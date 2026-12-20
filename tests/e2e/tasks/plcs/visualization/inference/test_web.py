@@ -184,7 +184,6 @@ def test_scene_detail_endpoint(
     assert body["num_cameras"] == 6
     assert body["supported"] is True
     assert body["window"]["max_length"] == 400
-    assert body["reference_required"] is False
 
 
 def test_scene_detail_reports_unknown_family_and_missing_scene(
@@ -259,7 +258,6 @@ def test_predict_returns_framed_binary(
     assert payload[11] == pytest.approx(11.0)
     assert captured["request"].cameras == (0, 1, 2, 3, 4, 5)
     assert captured["request"].window_start == 10
-    assert captured["request"].reference_camera_id is None
 
 
 def test_predict_rejects_invalid_body(

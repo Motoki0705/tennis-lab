@@ -1062,6 +1062,62 @@ If the latest generation cites pair rows outside the current assignment, the
 facts and QA snapshot omit that generation. Statistics match position samples to
 the input SHA-256 of their requested policy.
 
+### Measure hitter posture at shot contacts
+
+Upgrade to revision `0020_shot_pose`. `shot-pose` reads the same reviewed
+bounded sequence as `positioning`, with the same arguments, and stores
+`shot_pose.v1` in `shot_pose_samples`. `match-build` runs it after
+`positioning` for `reviewed_sequence`.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics shot-pose \
+  --match-directory "$match" --manifest-sha256 "$manifest" \
+  --owner-team "$OWNER_TEAM_ID" --match-context "$MATCH_CONTEXT_ID" \
+  --terminal-gt-sha256 "$TERMINAL_GT_SHA256" \
+  --terminal-gt-sources human_reviewed,human_corrected \
+  --terminal-gt-min-confidence high
+```
+
+There is one row per canonical contact of each eligible in-point annotated shot.
+The row uses the S2 hitter slot on the pinned SceneResult v5 archive. The
+definitions, gates and outcome rule reproduce
+[the V6 study](../../../knowledge/runs/run-meiji-v6-shot-pose/README.md).
+The constants are in [`shot_pose_contract.py`](shot_pose_contract.py).
+
+| Column | Rule |
+|---|---|
+| `trunk_lean_deg` | Angle between the hip-to-shoulder midpoint axis and +Z. |
+| `knee_flexion_deg` | Mean over both legs of 180° minus the hip-knee-ankle angle. |
+| `*_missing_reason` | The first failing step: `contact_input_missing` or `window_input_missing` from the 3D mask and identity, then `weak_views`, `timing_window_incomplete` and `timing_sensitivity_exceeded`. |
+| `pose_missing_reason` | `hitter_estimate_missing`, `hitter_unresolved`, `hitter_track_missing`, `hitter_scene_lineage_mismatch` or `scene_identity_unknown`. These rows have no features and no skeleton. |
+| `outcome`, `outcome_basis`, `miss_kind`, `outcome_held_reason` | The outcome is `success`, `miss` or `held` from the contact's own confirmation. The point result is not used. |
+| `skeleton_json` | COCO17 joints and the ball for frames −0.40 s to +0.20 s, in SceneResult court coordinates. |
+
+A joint counts only where `player_kp_3d_vis` holds, the slot shows the
+contact's frame identity and the player is observed. At least two views must
+support it. A view supports a joint when its confidence is at least 0.30,
+the observation lies inside the image, the joint is in front of the camera and
+the reprojection residual is at most 20 px at 1080 rows. Each feature is the
+median over ±50 ms. At least 80% of that window must be measurable, and
+frames outside the clip count as missing. Every candidate frame within the
+annotated `frame_uncertainty` must give a value. The values may differ from
+the annotated frame's value by at most 8° for the trunk and 12° for the knees.
+Nothing is interpolated. The skeleton shows only the joints that pass the same
+joint gates. Its window covers the take-back and follow-through, the study's
+−250 ms to +150 ms quality window and the widest contact uncertainty of 5
+frames. The Web API turns the skeleton into the shot list's court frame when
+it reads the row.
+
+Rows are keyed by `shot_pose_input_sha256`, the strict positioning-input
+fingerprint under `shot_pose.v1`. They are not a statistics input, so
+extraction leaves the saved generation current. A repeated extraction must
+match the saved rows. The receipt reports coverage, group summaries and
+`scene_player_mismatches`. That count records SceneResult frame identities
+that differ from the attributed global player. Group summaries come from
+`shot_pose_groups` and are computed when a row is read. They cover a player,
+stroke and outcome, and each miss kind separately. Quartiles require five
+measured shots from five points.
+
 ### Use S4 line calls in GT rates
 
 Pass `metrics generate --mode gt --geometry-line-call-reference` with the normal match, manifest and identity arguments. The selected `line_call` sources must include `geometry`. This choice is stored as `filters.input_policy.geometry_line_call_reference` and enters the generation digest. The geometry source applies to five rates. [Confirmation policies](statistics_confirmation.py)

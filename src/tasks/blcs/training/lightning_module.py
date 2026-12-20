@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -37,7 +36,6 @@ from src.tasks.blcs.model_io import (
     BLCSTrajectoryPrediction,
     TrajectoryBoundModelIO,
     TrajectoryModelIOAdapter,
-    blcs_reference_metadata_from_batch,
 )
 from src.tasks.blcs.models import build_blcs_discriminator
 from src.tasks.blcs.training.losses import PHYSICAL_TERMS, BLCSLoss
@@ -162,10 +160,7 @@ class BLCSLightningModule(ManualGANSupportMixin, BaseLightningModule):
     ) -> BLCSTrajectoryPrediction:
         """Delegate a validated model invocation to the bound adapter."""
         prediction: BLCSTrajectoryPrediction = self.model_io.run(batch)
-        return replace(
-            prediction,
-            reference_metadata=blcs_reference_metadata_from_batch(batch),
-        )
+        return prediction
 
     def _compute_supervised_result(
         self,
@@ -173,11 +168,8 @@ class BLCSLightningModule(ManualGANSupportMixin, BaseLightningModule):
         stage: str,
     ) -> dict[str, Any]:
         """Compute forward pass, supervised losses, and metrics."""
-        reference_metadata = blcs_reference_metadata_from_batch(batch)
         prepared = self.io_adapter.build_training_batch(batch)
-        prepared = replace(prepared, reference_metadata=reference_metadata)
         outputs = self.model_io.decode_output(self.model_io.execute_call(prepared.call))
-        outputs = replace(outputs, reference_metadata=reference_metadata)
 
         losses = self.loss_fn(outputs, prepared, step=int(self.global_step))
         if (
@@ -332,12 +324,6 @@ class BLCSLightningModule(ManualGANSupportMixin, BaseLightningModule):
             padded = value.new_full(shape, fill)
             padded[tuple(slice(0, n) for n in value.shape)] = value
             payload[key] = padded
-        if outputs.reference_metadata is not None:
-            payload.update(
-                outputs.reference_metadata.prediction_payload(
-                    max_views=int(self.config.data.num_views_range[1]),
-                )
-            )
         return payload
 
     def save_test_predictions(

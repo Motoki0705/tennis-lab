@@ -22,10 +22,7 @@ import numpy as np
 import torch
 from omegaconf import DictConfig, OmegaConf
 
-from src.tasks.base.generate_dataset import (
-    CourtKeypointContract,
-    resolve_court_keypoint_contract,
-)
+from src.tasks.base.generate_dataset import resolve_court_keypoint_contract
 from src.tasks.blcs.inference.predictor import BLCSPredictor
 from src.tasks.blcs.model_io import blcs_trajectory_prediction_to_physical
 from src.tasks.blcs.model_io.checkpoints import parse_checkpoint_runtime
@@ -46,8 +43,6 @@ from src.utils.schema.court import (
 )
 
 PHYSICAL_SELECTOR: Final = "physical_v1"
-CAMERA_VIEW_SELECTOR: Final = "camera_view_v2"
-CAMERA_VIEW_SUFFIX: Final = "_camera_view_v2"
 TRAJECTORY_MODEL_NAMES: Final = frozenset({"blcs_multiview_axial"})
 SINGLE_OBJECT_FORMS: Final[tuple[str, ...]] = ("single_object",)
 KNOWN_FORMS: Final = SINGLE_OBJECT_FORMS
@@ -134,12 +129,11 @@ def _model_family(name: str) -> str:
     raise ValueError(f"Unsupported BLCS checkpoint model name {name!r}.")
 
 
-def _validate_model_selector(name: str, selector: str) -> bool:
+def _validate_model_selector(name: str, selector: str) -> None:
     if name != "blcs_multiview_axial" or selector != PHYSICAL_SELECTOR:
         raise ValueError(
             "BLCS inference requires the axial model and physical_v1 court keypoints."
         )
-    return False
 
 
 def forms_for_model(name: str, selector: str) -> tuple[str, ...]:
@@ -170,7 +164,7 @@ def derive_checkpoint_metadata(config: object) -> dict[str, Any]:
     if not isinstance(selector, str) or not selector:
         raise ValueError("Checkpoint config.court_keypoints.selector must be a string.")
     family = _model_family(name)
-    reference = _validate_model_selector(name, selector)
+    _validate_model_selector(name, selector)
     object_mode = "single"
     raw_profile = _lookup(container, "model", "io", "input_profile")
     if not isinstance(raw_profile, str) or not raw_profile:
@@ -213,7 +207,6 @@ def derive_checkpoint_metadata(config: object) -> dict[str, Any]:
         "model_name": name,
         "model_family": family,
         "object_mode": object_mode,
-        "reference": reference,
         "input_profile": input_profile,
         "court_keypoint_selector": selector,
         "scene_dir": scene_dir_value,
@@ -238,7 +231,6 @@ class _ResolvedInference:
     bundle: SceneBundle
     scene: Mapping[str, Any]
     cameras: tuple[int, ...]
-    reference_camera_id: str | None
     device_key: str
     window: int
     warnings: tuple[str, ...]
@@ -269,7 +261,10 @@ class InferenceService:
             BLCSPredictor,
         ] = OrderedDict()
         self._predictor_cache_size = max(1, predictor_cache_size)
-        self._scenes: OrderedDict[tuple[str, str, str], SceneBundle] = OrderedDict()
+        self._court_keypoint_contract = resolve_court_keypoint_contract(
+            PHYSICAL_SELECTOR
+        )
+        self._scenes: OrderedDict[tuple[str, str], SceneBundle] = OrderedDict()
         self._scene_cache_size = max(1, scene_cache_size)
 
     # ------------------------------------------------------------- roots
@@ -359,7 +354,6 @@ class InferenceService:
                     "model_name": None,
                     "model_family": None,
                     "object_mode": None,
-                    "reference": False,
                     "input_profile": None,
                     "court_keypoint_selector": None,
                     "scene_dir": None,
@@ -482,7 +476,6 @@ class InferenceService:
             "path": str(path),
             "scene_count": len(scene_dirs),
             "object_mode": "multi" if form_id.startswith("multi") else "single",
-            "reference": form_id.endswith(CAMERA_VIEW_SUFFIX),
             "broadcast": form_id.endswith("_broadcast"),
             "splits": splits,
             "has_split_files": (path / "test.txt").is_file(),
@@ -597,21 +590,8 @@ class InferenceService:
             raise FileNotFoundError(f"Scene directory is missing: {scene_dir}")
         return scene_dir
 
-    def _contract_for_form(self, form: str) -> CourtKeypointContract:
-        selector = (
-            CAMERA_VIEW_SELECTOR
-            if form.endswith(CAMERA_VIEW_SUFFIX)
-            else PHYSICAL_SELECTOR
-        )
-        return resolve_court_keypoint_contract(selector)
-
-    def _load_bundle(
-        self,
-        form: str,
-        scene_id: str,
-        contract: CourtKeypointContract,
-    ) -> SceneBundle:
-        key = (form, scene_id, contract.contract_id)
+    def _load_bundle(self, form: str, scene_id: str) -> SceneBundle:
+        key = (form, scene_id)
         with self._lock:
             cached = self._scenes.get(key)
             if cached is not None:
@@ -622,7 +602,7 @@ class InferenceService:
             self._scene_dir(form_path, scene_id),
             0,
             "all",
-            contract,
+            self._court_keypoint_contract,
         )
         with self._lock:
             self._scenes[key] = bundle
@@ -634,13 +614,11 @@ class InferenceService:
         """Return ground truth and the camera list for one scene (no model)."""
         form_path = self._require_form(form)
         self._scene_dir(form_path, scene_id)
-        bundle = self._load_bundle(form, scene_id, self._contract_for_form(form))
+        bundle = self._load_bundle(form, scene_id)
         scene = bundle.scene
         cameras: list[dict[str, Any]] = []
-        reference_ids: list[str] = []
         for index, camera in enumerate(scene["cameras"]):
             camera_id = str(camera["camera_id"])
-            reference_ids.append(camera_id)
             entry: dict[str, Any] = {
                 "index": index,
                 "camera_id": camera_id,
@@ -661,7 +639,6 @@ class InferenceService:
             "num_balls": int(scene["num_balls"]),
             "world": world_payload(),
             "cameras": cameras,
-            "reference_candidate_ids": reference_ids,
             "gt": self._gt_payload(scene),
         }
 
@@ -707,14 +684,13 @@ class InferenceService:
         form: str,
         scene_id: str,
         cameras: Sequence[int] | None = None,
-        reference_camera_id: str | None = None,
         device: str | None = None,
         window: int | None = None,
     ) -> _ResolvedInference:
         """Resolve and validate one inference request without loading a model.
 
         Every request-level rejection (unknown checkpoint, disallowed form,
-        missing scene, invalid cameras/window/reference, or an unavailable
+        missing scene, invalid cameras/window, or an unavailable
         explicitly requested device) is raised here so a caller can answer with
         HTTP 422 before waiting for a GPU slot or loading model weights.
         """
@@ -729,17 +705,11 @@ class InferenceService:
                 f"forms are {entry['allowed_forms']!r}."
             )
         self._scene_dir(form_path, scene_id)
-        contract = self._contract_for_form(form)
-        bundle = self._load_bundle(form, scene_id, contract)
+        bundle = self._load_bundle(form, scene_id)
         scene = bundle.scene
         num_cameras = int(scene["num_cameras"])
         selected = self._select_cameras(cameras, num_cameras)
-        reference = self._resolve_reference(
-            entry,
-            scene,
-            selected,
-            reference_camera_id,
-        )
+        self._validate_camera_capacity(entry, selected)
         try:
             resolved_device = resolve_device(device if device else self.device)
         except DeviceSelectionError as error:
@@ -772,7 +742,6 @@ class InferenceService:
             bundle=bundle,
             scene=scene,
             cameras=tuple(selected),
-            reference_camera_id=reference,
             device_key=device_key,
             window=effective_window,
             warnings=tuple(warnings),
@@ -785,7 +754,6 @@ class InferenceService:
         form: str,
         scene_id: str,
         cameras: Sequence[int] | None = None,
-        reference_camera_id: str | None = None,
         device: str | None = None,
         window: int | None = None,
     ) -> dict[str, Any]:
@@ -796,7 +764,6 @@ class InferenceService:
             form=form,
             scene_id=scene_id,
             cameras=cameras,
-            reference_camera_id=reference_camera_id,
             device=device,
             window=window,
         )
@@ -806,7 +773,6 @@ class InferenceService:
             self._predictor(entry, request.device_key),
             scene,
             list(request.cameras),
-            request.reference_camera_id,
             request.window,
         )
         gt = self._gt_payload(scene)
@@ -858,7 +824,6 @@ class InferenceService:
             "fps": float(request.bundle.fps),
             "frames": frames,
             "window": request.window,
-            "reference_camera_id": request.reference_camera_id,
             "cameras": list(request.cameras),
             "gt": gt,
             "prediction": prediction,
@@ -912,36 +877,16 @@ class InferenceService:
                 )
         return selected
 
-    def _resolve_reference(
-        self,
+    @staticmethod
+    def _validate_camera_capacity(
         entry: Mapping[str, Any],
-        scene: Mapping[str, Any],
         selected: list[int],
-        reference_camera_id: str | None,
-    ) -> str | None:
+    ) -> None:
         if entry["input_profile"] == "single" and len(selected) != 1:
             raise ValueError("Single-view checkpoints require exactly one camera.")
         capacity = entry.get("max_num_cameras")
         if capacity is not None and len(selected) > int(capacity):
             raise ValueError(f"Checkpoint accepts at most {capacity} cameras.")
-        if not entry["reference"]:
-            if reference_camera_id is not None:
-                raise ValueError(
-                    "Non-reference checkpoints require reference_camera_id=null."
-                )
-            return None
-        raw_cameras = cast("Sequence[Mapping[str, Any]]", scene["cameras"])
-        selected_ids = [str(raw_cameras[index]["camera_id"]) for index in selected]
-        if reference_camera_id is None or not reference_camera_id.strip():
-            raise ValueError(
-                "Reference checkpoints require an explicit reference_camera_id."
-            )
-        if reference_camera_id not in selected_ids:
-            raise ValueError(
-                f"reference_camera_id {reference_camera_id!r} must be one of the "
-                "selected cameras."
-            )
-        return reference_camera_id
 
     def _predictor(self, entry: Mapping[str, Any], device_key: str) -> BLCSPredictor:
         """Load and cache the trajectory predictor bound to one checkpoint."""
@@ -1024,7 +969,6 @@ class InferenceService:
         predictor: BLCSPredictor,
         scene: Mapping[str, Any],
         cameras: list[int],
-        reference_camera_id: str | None,
         window: int,
     ) -> np.ndarray:
         frames = int(np.asarray(scene["ball_pos_world"]).shape[0])
@@ -1038,7 +982,6 @@ class InferenceService:
                 window_scene,
                 cameras,
                 denormalize=True,
-                reference_camera_id=reference_camera_id,
             )
             physical = blcs_trajectory_prediction_to_physical(prediction)
             chunks.append(physical.position.squeeze(0).detach().cpu().numpy())

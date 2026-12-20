@@ -25,7 +25,6 @@ from omegaconf import DictConfig
 from tqdm import tqdm
 
 from src.tasks.base.generate_dataset import (
-    CAMERA_VIEW_V2_SELECTOR,
     COURT_KEYPOINT_METADATA_KEY,
     CourtKeypointContract,
 )
@@ -104,7 +103,6 @@ def _score_scene(
     cameras_cfg: Any,
     candidates_per_scene: int,
     court_keypoint_contract: CourtKeypointContract,
-    reference_camera_id: str | None,
 ) -> list[dict[str, Any]]:
     scene: Any = load_scene(
         scene_path,
@@ -112,19 +110,7 @@ def _score_scene(
     )
     cameras = _resolve_cameras(cameras_cfg, int(scene.num_cameras))
     predictor.require_input_profile("multiview")
-    if court_keypoint_contract.selector == CAMERA_VIEW_V2_SELECTOR:
-        if not isinstance(reference_camera_id, str) or not reference_camera_id.strip():
-            raise ValueError(
-                "camera_view_v2 analysis requires explicit "
-                "visualization.reference_camera_id."
-            )
-    elif reference_camera_id is not None:
-        raise ValueError("physical_v1 analysis must not specify a reference camera.")
-    outputs = predictor.predict_scene(
-        scene,
-        cameras,
-        reference_camera_id=reference_camera_id,
-    )
+    outputs = predictor.predict_scene(scene, cameras)
     if not outputs.court_reference_provenance:
         raise ValueError("PLCS analysis prediction is missing Court provenance.")
     provenance = outputs.court_reference_provenance[0]
@@ -303,7 +289,6 @@ def _render_sample(
     style: SceneStyleConfig,
     view_3d: CameraController,
     court_keypoint_contract: CourtKeypointContract,
-    reference_camera_id: str | None,
 ) -> None:
     runtime = RuntimeConfig(
         mode="predict",
@@ -321,7 +306,6 @@ def _render_sample(
         canonical_pose_source="gt",
         resolver=resolver,
         court_keypoint_contract=court_keypoint_contract,
-        reference_camera_id=reference_camera_id,
     )
     exit_code = run_visualization(runtime)
     if exit_code != 0:
@@ -376,11 +360,6 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry
                 cfg.analysis.cameras,
                 candidates_per_scene=int(cfg.analysis.candidates_per_scene),
                 court_keypoint_contract=court_keypoint_contract,
-                reference_camera_id=(
-                    None
-                    if cfg.visualization.reference_camera_id is None
-                    else str(cfg.visualization.reference_camera_id)
-                ),
             )
         )
 
@@ -424,11 +403,6 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry
                 style=parse_scene_style(cfg.visualization.style),
                 view_3d=parse_view_3d(cfg.visualization.view_3d),
                 court_keypoint_contract=court_keypoint_contract,
-                reference_camera_id=(
-                    None
-                    if cfg.visualization.reference_camera_id is None
-                    else str(cfg.visualization.reference_camera_id)
-                ),
             )
 
     report = {

@@ -4,192 +4,928 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ポイント終了原因のレビュー</title>
 <style>
-  :root{font:16px system-ui;color:#172928;background:#f5f5ef;accent-color:#14655d}
-  body{max-width:1320px;margin:auto;padding:24px}
-  header,.actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
-  h1{margin:0;font-size:1.5rem}
-  main{display:grid;grid-template-columns:minmax(0,3fr) minmax(18em,2fr);gap:20px;margin-top:16px}
-  section,form{align-self:start;background:white;border:1px solid #bccbc0;border-radius:6px;padding:16px}
-  video{display:block;width:100%;background:#172928}
-  label{display:grid;gap:4px;padding-block:6px}
-  select,textarea,button{font:inherit;color:inherit;padding:6px;border:1px solid #80988f;border-radius:4px}
-  textarea{width:100%;box-sizing:border-box;min-height:4em}
-  button{background:#e2eee7;cursor:pointer}
-  button:disabled{opacity:.6;cursor:default}
-  .full{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  #message{min-height:1.5em}
-  @media(max-width:760px){main{grid-template-columns:1fr}}
+  :root{
+    --ink:#172928;--muted:#5b6b67;--paper:#f3f3ee;--card:#fff;--line:#cfd8d2;--accent:#14655d;--accent-soft:#dcece7;
+    --ok:#2f7d4f;--ok-soft:#e1f0e5;--fix:#a95a10;--fix-soft:#f8ead9;--todo:#d6dcd7;--danger:#a3261f;--danger-soft:#f8e3e0;
+    --decision:#14655d;--terminal:#b03a2e;
+    font:15px/1.5 system-ui,"Yu Gothic UI","Meiryo","Hiragino Sans",sans-serif;color:var(--ink);background:var(--paper);accent-color:var(--accent)
+  }
+  *{box-sizing:border-box}
+  body{margin:0;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+  button{font:inherit;color:inherit;border:1px solid #9fb0a8;border-radius:6px;background:#fff;padding:4px 10px;cursor:pointer}
+  button:hover:not(:disabled){border-color:var(--accent)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+  kbd{font:600 .72rem/1 ui-monospace,Consolas,monospace;border:1px solid #9fb0a8;border-bottom-width:2px;border-radius:4px;padding:2px 5px;background:#fff;color:var(--ink)}
+  input[type=text]{font:inherit;color:inherit;border:1px solid #9fb0a8;border-radius:6px;padding:5px 8px;width:100%}
+  [hidden]{display:none !important}
+
+  .bar{display:flex;align-items:center;gap:14px;padding:8px 20px;background:var(--ink);color:#fff;flex:none}
+  .bar h1{font-size:1rem;margin:0;white-space:nowrap;font-weight:600}
+  #progress{display:flex;gap:3px;flex:1;min-width:0;overflow-x:auto}
+  #progress button{flex:0 1 26px;min-width:12px;height:24px;padding:0;border:0;border-radius:4px;font-size:.68rem;line-height:24px;background:var(--todo);color:var(--ink)}
+  #progress button.confirmed{background:var(--ok);color:#fff}
+  #progress button.corrected{background:var(--fix);color:#fff}
+  #progress button.editing{box-shadow:inset 0 -4px 0 var(--fix)}
+  #progress button.current{outline:3px solid #ffd35c;outline-offset:1px}
+  #remaining{margin:0;white-space:nowrap;font-weight:600}
+  .bar #save{background:#ffd35c;border-color:#ffd35c;color:var(--ink);font-weight:700;padding:6px 16px;white-space:nowrap}
+  .bar #save:disabled{background:#56645f;border-color:#56645f;color:#cdd6d1;opacity:1}
+
+  #notice{flex:none;margin:8px 20px 0;padding:8px 12px;border-radius:6px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+  #notice.info{background:var(--accent-soft)}
+  #notice.success{background:var(--ok-soft);font-weight:600}
+  #notice.error{background:var(--danger-soft);color:var(--danger);font-weight:600}
+  #notice details{flex-basis:100%;font-weight:400;color:var(--ink);font-size:.8rem}
+  #notice .close{margin-left:auto;border:0;background:transparent;font-size:1.1rem;line-height:1}
+
+  /* The main view and its thumbnails are 3/4 as tall as wide; leave room for the timeline below. */
+  main{--video:min(calc((100vh - 196px) * 4 / 3),calc(100vw - 436px));flex:1;min-height:0;display:grid;
+    grid-template-columns:max(var(--video),760px) minmax(380px,640px);justify-content:center;gap:16px;padding:10px 20px 12px}
+  .viewer{min-width:0;min-height:0;display:flex;flex-direction:column;gap:6px;overflow:auto}
+  .viewer > *{flex:none}
+  .views{width:var(--video);display:flex;flex-direction:column;gap:6px}
+  .stage{position:relative;background:#0d1716;border-radius:6px;overflow:hidden;aspect-ratio:16/9}
+  .stage canvas{display:block;width:100%;height:100%}
+  .stage .tag{position:absolute;left:8px;top:8px;display:flex;gap:6px}
+  .stage .tag span,.thumb .tag{background:rgba(13,23,22,.78);color:#fff;border-radius:4px;padding:1px 8px;font-size:.8rem}
+  .stage .tag .cited,.thumb .cited{background:var(--accent)}
+  #clock{position:absolute;right:8px;top:8px;background:rgba(13,23,22,.78);color:#fff;border-radius:4px;padding:1px 8px;font:600 .85rem ui-monospace,Consolas,monospace}
+  #loading{position:absolute;inset:0;display:grid;place-items:center;color:#fff;background:rgba(13,23,22,.6)}
+  .thumbs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .thumb{position:relative;padding:0;border:2px solid transparent;border-radius:6px;overflow:hidden;background:#0d1716;aspect-ratio:16/9}
+  .thumb:hover{border-color:#ffd35c}
+  .thumb canvas{display:block;width:100%;height:100%}
+  .thumb .tag{position:absolute;left:6px;top:6px}
+  .thumb .swap{position:absolute;right:6px;bottom:6px;background:rgba(13,23,22,.78);color:#fff;border-radius:4px;padding:0 6px;font-size:.72rem}
+
+  .timeline{position:relative;height:74px;background:var(--card);border:1px solid var(--line);border-radius:6px;user-select:none}
+  #track{position:absolute;inset:0 12px;cursor:pointer}
+  #track .axis{position:absolute;left:0;right:0;top:37px;height:2px;background:#9fb0a8}
+  #track .focus{position:absolute;top:0;bottom:0;background:var(--accent-soft)}
+  #track .tick{position:absolute;bottom:1px;font-size:.66rem;color:var(--muted);transform:translateX(-50%)}
+  #track .tick::before{content:"";position:absolute;left:50%;top:-6px;height:5px;border-left:1px solid #9fb0a8}
+  #playhead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#e0a100;pointer-events:none}
+  .marker{position:absolute;transform:translateX(-50%);padding:0 5px;height:19px;font-size:.72rem;line-height:17px;border-radius:9px;white-space:nowrap;background:#fff;border:1px solid #8a9c94;z-index:1}
+  .marker::after{content:"";position:absolute;left:50%;width:0;border-left:2px solid #8a9c94;margin-left:-1px}
+  .marker.shot{top:6px}
+  .marker.shot::after{top:17px;height:14px}
+  .marker.other{top:48px}
+  .marker.other::after{bottom:17px;height:10px}
+  .marker.decision{background:var(--decision);border-color:var(--decision);color:#fff;font-weight:700;z-index:2}
+  .marker.decision::after{border-color:var(--decision)}
+  .marker.terminal{background:var(--terminal);border-color:var(--terminal);color:#fff;font-weight:700;z-index:2}
+  .marker.terminal::after{border-color:var(--terminal)}
+  .marker.was{outline:2px dashed var(--muted);outline-offset:1px}
+  .marker.outside{opacity:.45}
+  .timeline.picking .marker.pickable{box-shadow:0 0 0 3px #ffd35c}
+
+  .transport{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+  .transport .group{display:flex;gap:4px;align-items:center}
+  .transport .label{font-size:.8rem;color:var(--muted)}
+  #play{min-width:6.5em;font-weight:600}
+  .keys{margin-top:14px;padding:9px 12px;border-radius:8px;background:#e8eee9;font-size:.8rem;color:var(--muted);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px}
+  .keys kbd{font-size:.68rem;padding:1px 4px}
+
+  aside{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:2px}
+  .clip-nav{display:flex;align-items:center;gap:8px}
+  .clip-nav h2{font-size:1rem;margin:0;flex:1}
+  .clip-nav h2 small{color:var(--muted);font-weight:400;margin-left:6px}
+  .pill{border-radius:999px;padding:1px 10px;font-size:.8rem;font-weight:600;background:var(--todo)}
+  .pill.confirmed{background:var(--ok);color:#fff}
+  .pill.corrected{background:var(--fix);color:#fff}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px}
+  .eyebrow{margin:0;font-size:.78rem;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+  .card h3{margin:2px 0 4px;font-size:1.85rem;line-height:1.25}
+  .flow{margin:0 0 8px;font-size:1.1rem;font-weight:600}
+  .flow .arrow{color:var(--muted);margin:0 6px}
+  .facts{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0 0 8px;font-size:.92rem}
+  .facts dt{color:var(--muted)}
+  .facts dd{margin:0}
+  .why{border-top:1px solid var(--line);padding-top:8px}
+  .why p{margin:2px 0}
+  #ai-why{font-size:.98rem}
+  .score{font-size:.84rem;color:var(--muted)}
+  .score .mismatch{color:var(--danger);font-weight:700}
+  .warn{margin:8px 0 0;padding:6px 10px;border-radius:6px;background:var(--danger-soft);color:var(--danger);font-weight:600;font-size:.9rem}
+  .verdict{display:grid;grid-template-columns:1.4fr 1fr;gap:10px}
+  .verdict button{height:62px;font-size:1.2rem;font-weight:700;border-width:2px;display:flex;align-items:center;justify-content:center;gap:10px}
+  aside.correcting .verdict button{height:42px;font-size:1rem}
+  #agree{background:var(--ok);border-color:var(--ok);color:#fff}
+  #disagree{border-color:var(--fix);color:var(--fix)}
+  #disagree[aria-expanded="true"]{background:var(--fix);color:#fff}
+  #verdict-note{margin:0;font-size:.86rem;color:var(--muted);min-height:1.3em}
+  .decided{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;font-weight:600}
+  .decided.confirmed{background:var(--ok-soft);color:var(--ok)}
+  .decided.corrected{background:var(--fix-soft);color:var(--fix)}
+  .decided span{flex:1}
+  .done{background:var(--ink);color:#fff;border-radius:8px;padding:12px 16px;display:flex;flex-direction:column;gap:8px}
+  .done p{margin:0}
+  .done button{background:#ffd35c;border-color:#ffd35c;font-weight:700;font-size:1.05rem;padding:8px}
+
+  #correction{border-color:var(--fix);border-width:2px}
+  #correction h3{font-size:1.05rem;margin:0 0 6px;color:var(--fix)}
+  .field{padding:5px 0;border-top:1px solid #e6ebe7}
+  .field:first-of-type{border-top:0}
+  .field > .name{display:block;font-size:.82rem;font-weight:600;color:var(--muted);margin-bottom:4px}
+  .choices{display:flex;flex-wrap:wrap;gap:5px}
+  .choices button{padding:2px 9px;font-size:.86rem}
+  .choices button.ai::after{content:"AI";margin-left:5px;font-size:.66rem;font-weight:700;color:var(--accent)}
+  .choices button.ai[aria-pressed="true"]::after{color:#d7efe9}
+  .sub{margin-top:6px;padding-left:10px;border-left:3px solid var(--fix-soft)}
+  .hint{font-size:.78rem;color:var(--muted);margin:4px 0 0}
+  .target{float:right;font-size:.74rem;padding:0 8px}
+  .field.picking{background:#fff8de;margin:0 -8px;padding:7px 8px;border-radius:6px}
+  #rationale-preview{margin:6px 0 0;padding:6px 8px;background:#f6f7f4;border-radius:6px;font-size:.88rem;min-height:2em}
+  #correction-problem{margin:6px 0 0;color:var(--danger);font-weight:600;font-size:.9rem;min-height:1.3em}
+  .actions{display:flex;gap:8px;position:sticky;bottom:0;background:var(--card);padding:8px 0 4px;margin-top:2px;box-shadow:0 -6px 8px -6px rgba(0,0,0,.18)}
+  .actions #record{flex:1;background:var(--fix);border-color:var(--fix);color:#fff;font-weight:700;height:44px}
+  .fatal{margin:40px auto;max-width:720px;background:var(--danger-soft);color:var(--danger);padding:20px 24px;border-radius:8px}
 </style>
 <body>
-<header>
+<header class="bar">
   <h1>ポイント終了原因のレビュー</h1>
-  <label>クリップ<select id="clip"></select></label>
+  <nav id="progress" aria-label="クリップごとの進み具合"></nav>
+  <p id="remaining"></p>
+  <button type="button" id="save" disabled>レビューを保存</button>
 </header>
-<main>
-  <section aria-label="確認映像">
-    <video id="video" controls playsinline preload="metadata"></video>
-    <p id="range"></p>
-    <p id="draft"></p>
-    <p id="current"></p>
-    <p id="pending"></p>
+<div id="notice" role="status" hidden></div>
+<main id="app">
+  <section class="viewer" aria-label="映像">
+    <div class="views">
+      <div class="stage">
+        <canvas id="main-view" width="1280" height="720"></canvas>
+        <div class="tag"><span id="main-camera"></span><span id="main-cited" class="cited" hidden>AIの根拠カメラ</span></div>
+        <span id="clock"></span>
+        <div id="loading">映像を読み込んでいます…</div>
+      </div>
+      <div class="thumbs" id="thumbs"></div>
+    </div>
+    <div class="timeline" id="timeline"><div id="track"></div></div>
+    <div class="transport">
+      <button type="button" id="play">▶ 再生</button>
+      <div class="group"><button type="button" id="back" title="1コマ戻る（←）">◀ 1コマ</button><button type="button" id="forward" title="1コマ進む（→）">1コマ ▶</button></div>
+      <div class="group" id="speeds"><span class="label">速さ</span></div>
+      <div class="group"><span class="label">繰り返し</span><button type="button" id="loop-focus"></button><button type="button" id="loop-all" title="映像全体を繰り返す（L）">全体</button></div>
+    </div>
   </section>
-  <form id="decision">
-    <div class="full">
-      <label>終了原因<select name="cause"></select></label>
-      <label>確信度<select name="confidence"><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select></label>
-      <label>決め手の打球<select name="contact"></select></label>
-      <label>打球側<select name="side"><option value="">不明</option><option value="-1">−Y</option><option value="1">＋Y</option></select></label>
-      <label>終了イベント<select name="terminal"></select></label>
-      <label>詳細・不明の理由<input name="detail"></label>
+  <aside aria-label="判定">
+    <div id="done" class="done" hidden>
+      <p id="done-text"></p>
+      <button type="button" id="save-done">レビューを保存</button>
     </div>
-    <label>根拠<textarea name="rationale"></textarea></label>
-    <div class="actions">
-      <button type="button" id="confirm">現在の判定を確認</button>
-      <button type="submit">訂正を追加</button>
+    <div class="clip-nav">
+      <button type="button" id="prev" title="前のクリップ（↑）">◀</button>
+      <h2 id="clip-title"></h2>
+      <span id="clip-state" class="pill"></span>
+      <button type="button" id="next" title="次のクリップ（↓）">▶</button>
     </div>
-    <p id="message" role="status"></p>
-    <button type="button" id="save" disabled>レビューを保存</button>
-  </form>
+    <article class="card" aria-label="AIの判定">
+      <p class="eyebrow"><span>AIの判定</span><span id="ai-confidence"></span></p>
+      <h3 id="ai-cause"></h3>
+      <p class="flow" id="ai-flow"></p>
+      <dl class="facts" id="ai-facts"></dl>
+      <div class="why">
+        <p class="eyebrow">AIの根拠</p>
+        <p id="ai-why"></p>
+        <p id="ai-score" class="score"></p>
+      </div>
+      <p id="camera-issue" class="warn" hidden></p>
+      <p id="conflict" class="warn" hidden>得点の記録との食い違いがあります。このページでは確認も訂正もできません。試合のカウントと照合してください。</p>
+    </article>
+    <div id="decided" class="decided" hidden><span id="decided-text"></span><button type="button" id="undo">取り消す</button></div>
+    <div class="verdict">
+      <button type="button" id="agree">合っている <kbd>Enter</kbd></button>
+      <button type="button" id="disagree" aria-expanded="false" aria-controls="correction">違う <kbd>X</kbd></button>
+    </div>
+    <p id="verdict-note"></p>
+    <section id="correction" class="card" hidden aria-label="訂正">
+      <h3>訂正</h3>
+      <div class="field"><span class="name">終わり方</span><div class="choices" id="cause-choices"></div>
+        <div class="sub" id="unreturned-field" hidden><span class="name">返球なしの種類</span><div class="choices" id="unreturned-choices"></div></div>
+        <div class="sub" id="other-field" hidden><span class="name">その他の種類</span><div class="choices" id="other-choices"></div>
+          <p class="hint">一覧にない場合は、英小文字で始まるコード（英小文字・数字・_）を書く</p><input type="text" id="other-code" autocomplete="off" spellcheck="false" placeholder="例: body_hit"></div>
+        <div class="sub" id="reason-field" hidden><span class="name">判定できない理由</span><div class="choices" id="reason-choices"></div>
+          <input type="text" id="reason-text" autocomplete="off" placeholder="理由を書く"></div>
+      </div>
+      <div class="field" id="contact-field"><span class="name">決め手の打球 <button type="button" class="target" id="pick-contact">タイムラインで選ぶ</button></span><div class="choices" id="contact-choices"></div>
+        <div class="sub" id="side-field"><span class="name">打ったペア</span><div class="choices" id="side-choices"></div><p class="hint" id="side-hint"></p></div>
+      </div>
+      <div class="field" id="terminal-field"><span class="name">終わった出来事 <button type="button" class="target" id="pick-terminal">タイムラインで選ぶ</button></span><div class="choices" id="terminal-choices"></div><p class="hint" id="terminal-hint"></p></div>
+      <div class="field"><span class="name">確信度</span><div class="choices" id="confidence-choices"></div></div>
+      <div class="field"><span class="name">根拠（必須・選ぶか書く）</span><div class="choices" id="phrase-choices"></div>
+        <input type="text" id="note" autocomplete="off" placeholder="補足を書く（任意）" style="margin-top:6px">
+        <p id="rationale-preview"></p></div>
+      <p id="correction-problem" role="alert"></p>
+      <div class="actions"><button type="button" id="record">訂正を記録して次へ <kbd>Ctrl</kbd>+<kbd>Enter</kbd></button><button type="button" id="revert">訂正をやめる</button></div>
+    </section>
+    <div class="keys" aria-label="キー操作">
+      <span><kbd>Enter</kbd> 合っている</span><span><kbd>X</kbd> 違う</span>
+      <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 訂正を記録</span><span><kbd>↑</kbd><kbd>↓</kbd> 前後のクリップ</span>
+      <span><kbd>Space</kbd> 再生・停止</span><span><kbd>←</kbd><kbd>→</kbd> 1コマ</span>
+      <span><kbd>[</kbd><kbd>]</kbd> 前後の出来事</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 速さ</span>
+      <span><kbd>L</kbd> 繰り返しの切替</span>
+    </div>
+  </aside>
 </main>
+<video id="source" muted playsinline preload="auto" style="position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;pointer-events:none"></video>
 <script id="review-data" type="application/json">__POINT_REVIEW__</script>
-<script>
-const data = JSON.parse(document.querySelector('#review-data').textContent);
-const clip = document.querySelector('#clip');
-const form = document.querySelector('#decision');
-const video = document.querySelector('#video');
-const field = name => form.elements.namedItem(name);
-const message = document.querySelector('#message');
-const save = document.querySelector('#save');
-const pending = new Map();
+<script type="module">
+import * as M from './point_outcome.mjs';
+
+const $ = selector => document.querySelector(selector);
+function fatal(error) {
+  document.body.replaceChildren();
+  const box = document.createElement('div');
+  box.className = 'fatal';
+  box.innerHTML = '<h1>レビュー画面を表示できません</h1><p>データが想定と違うため、表示を止めました。端末のレビューのコマンドを確認してください。</p>';
+  const detail = document.createElement('p');
+  detail.textContent = error.message;
+  box.append(detail);
+  document.body.append(box);
+}
+let data;
+try {
+  data = M.checkPayload(JSON.parse($('#review-data').textContent));
+} catch (error) {
+  fatal(error);
+  throw error;
+}
+
+const storage = window.localStorage;
+const restored = M.restoreDecisions(storage, data);
+const decisions = restored.decisions;
+const editing = new Map();
+const video = $('#source');
+const mainCanvas = $('#main-view');
+const mainContext = mainCanvas.getContext('2d');
+const track = $('#track');
+const SPEEDS = [0.25, 0.5, 1];
+let index = 0;
+let form = null;
+let pickTarget = 'contact';
+let mainCamera = null;
+let thumbs = [];
+let speed = 0.5;
+let loop = 'focus';
+let shownFrame = 0;
+let pendingFrame = null;
+let frameRequest = null;
 let saving = false;
-const causes = {
-  winner:'ウィナー', unreturned:'返球なし', net_error:'ネット', double_fault:'ダブルフォルト',
-  out_long:'ロング', out_wide:'ワイド', out_both:'ロング・ワイド', unknown:'不明', other:'その他',
-  rules_violation:'ルール違反'
+let saved = false;
+
+const row = () => data.rows[index];
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
 };
-const choose = (el, pairs) => {
-  el.replaceChildren(...pairs.map(([value, name]) => new Option(name, value)));
+const clone = value => JSON.parse(JSON.stringify(value));
+const stateOf = name => decisions.get(name)?.kind ?? 'todo';
+const STATE_WORDS = {todo:'未着手', confirmed:'確認済み', corrected:'訂正済み'};
+const nextUndecided = from => {
+  for (let step = 1; step <= data.rows.length; step += 1) {
+    const candidate = (from + step) % data.rows.length;
+    if (!decisions.has(data.rows[candidate].name)) return candidate;
+  }
+  return null;
 };
-choose(clip, data.rows.map(row => [row.name, row.name]));
-choose(field('cause'), data.causes.map(cause => [cause, causes[cause] || cause]));
-const currentRow = () => data.rows.find(row => row.name === clip.value);
-const eventLabel = event => `${event.id} · ${event.subtype} · ${event.frame}f`;
-const contactChoices = (events, selected) => [
-  ['', 'なし'], ...events.map(e => [e.id, eventLabel(e)]),
-  ...(selected && !events.some(e => e.id === selected) ? [[selected, `${selected} · 採用外の参照`]] : [])
-];
-function render() {
-  const row = currentRow();
-  const point = row.point;
-  video.src = `${row.name}.mp4`;
-  document.querySelector('#range').textContent = `${row.camera_ids.join(' / ')} · 元フレーム ${row.start}–${row.stop - 1}`;
-  document.querySelector('#draft').textContent = `AIの推定　${causes[row.draft.terminal_cause] || row.draft.terminal_cause}`;
-  document.querySelector('#current').textContent = `現在の判定　${causes[point.terminal_cause] || point.terminal_cause}`;
-  document.querySelector('#pending').textContent = point.review_conflict ? '得点側とレビュー結果の食い違いを確認してください。' : '';
-  choose(field('contact'), contactChoices(row.contacts.filter(e => e.kind === 'shot'), point.deciding_contact_event_id));
-  choose(field('terminal'), contactChoices(row.contacts, point.terminal_event_id));
-  field('cause').value = point.terminal_cause;
-  field('confidence').value = point.confidence;
-  field('contact').value = point.deciding_contact_event_id ?? '';
-  field('side').value = point.deciding_contact_side ?? '';
-  field('terminal').value = point.terminal_event_id ?? '';
-  field('detail').value = point.cause_detail ?? point.undetermined_reason ?? '';
-  field('rationale').value = '';
-  message.textContent = pending.has(row.name) ? 'このクリップの判定を保存する準備ができています。' : '';
+const dirty = () => form !== null && M.isDirty(row(), form);
+const locked = () => saving || saved;
+
+// ---------- notices ----------
+
+function notice(kind, message, {clips = [], detail = null} = {}) {
+  const box = $('#notice');
+  box.className = kind;
+  box.hidden = false;
+  box.replaceChildren(el('span', {textContent:message}));
+  for (const name of clips) {
+    const target = data.rows.findIndex(item => item.name === name);
+    if (target >= 0) box.append(el('button', {type:'button', textContent:`${name} を開く`, onclick:() => go(target)}));
+  }
+  if (detail) {
+    const more = el('details', {}, el('summary', {textContent:'サーバからの説明（英語）'}), el('code', {textContent:detail}));
+    box.append(more);
+  }
+  if (kind !== 'success') box.append(el('button', {type:'button', className:'close', title:'閉じる', textContent:'×', onclick:() => { box.hidden = true; }}));
 }
-function record(provenance, changes) {
-  if (saving) return;
-  const row = currentRow();
-  pending.set(row.name, {
-    clip_name:row.name, input_sha256:row.input_sha256, provenance, changes, reviewed:null,
-    note:field('rationale').value.trim() || null
+
+// ---------- progress and navigation ----------
+
+function renderProgress() {
+  const cells = data.rows.map((item, position) => {
+    const state = stateOf(item.name);
+    const cell = el('button', {type:'button', textContent:String(position + 1), title:`${item.name} · ${STATE_WORDS[state]}`, onclick:() => go(position)});
+    cell.className = [state, position === index ? 'current' : '', editing.has(item.name) ? 'editing' : ''].join(' ');
+    cell.dataset.clip = item.name;
+    cell.dataset.state = state;
+    cell.disabled = saved;
+    return cell;
   });
-  save.disabled = false;
-  message.textContent = `${data.rows.length}件中${pending.size}件の判定を追加しました。`;
+  $('#progress').replaceChildren(...cells);
+  const left = data.rows.length - decisions.size;
+  $('#remaining').textContent = `残り ${left}件`;
+  const ready = left === 0 && !locked();
+  $('#prev').disabled = saved;
+  $('#next').disabled = saved;
+  $('#save').disabled = !ready;
+  const done = $('#done');
+  done.hidden = left !== 0 || saved;
+  const corrected = [...decisions.values()].filter(item => item.kind === 'corrected').length;
+  $('#done-text').textContent = `${data.rows.length}件すべて判定しました（確認 ${decisions.size - corrected}件・訂正 ${corrected}件）。「レビューを保存」で送信します。`;
+  $('#save-done').disabled = !ready;
 }
-document.querySelector('#confirm').onclick = () => {
-  if (currentRow().point.review_conflict) {
-    message.textContent = '得点側と食い違う判定は、確認として保存できません。';
+
+function go(target) {
+  if (saved || target === null || target < 0 || target >= data.rows.length) return;
+  if (form !== null && dirty() && !isRecorded(form)) editing.set(row().name, form);
+  else editing.delete(row().name);
+  index = target;
+  const decision = decisions.get(row().name);
+  form = editing.get(row().name) ?? (decision?.kind === 'corrected' ? clone(decision.form) : null);
+  pickTarget = 'contact';
+  openClip();
+}
+
+function isRecorded(candidate) {
+  const decision = decisions.get(row().name);
+  return decision?.kind === 'corrected' && JSON.stringify(decision.form) === JSON.stringify(candidate);
+}
+
+function advance() {
+  const target = nextUndecided(index);
+  if (target === null) {
+    form = null;
+    renderAll();
+    $('#save-done').focus({preventScroll:true});
     return;
   }
-  record('human_reviewed', {});
-};
-form.onsubmit = event => {
-  event.preventDefault();
-  const row = currentRow(), initial = row.point;
-  const cause = field('cause').value, detail = field('detail').value.trim();
-  const rationale = field('rationale').value.trim();
-  const terminalId = field('terminal').value || null;
-  const contactId = field('contact').value || null;
-  const terminal = row.contacts.find(c => c.id === terminalId);
-  const contact = row.contacts.find(c => c.id === contactId);
-  const side = field('side').value ? Number(field('side').value) : null;
-  const reject = text => { message.textContent = text; };
-  if (initial.review_conflict) return reject('得点側に関わる食い違いは試合のカウントと照合してください。');
-  if (cause !== initial.terminal_cause && (cause === 'double_fault' || initial.terminal_cause === 'double_fault')) {
-    return reject('ダブルフォルトの訂正にはサービス試行の確認が必要です。');
-  }
-  if (!rationale) return reject('訂正の根拠を入力してください。');
-  if (cause === 'unreturned' && !data.unreturned_details.includes(detail)) {
-    return reject('返球なしの詳細は serve_ace または rally_untouched を入力してください。');
-  }
-  if (cause === 'other' && !/^[a-z][a-z0-9_]*$/.test(detail)) {
-    return reject('その他の詳細には英小文字で始まるコードを入力してください。');
-  }
-  if (cause === 'unknown' && !detail) return reject('判定できない理由を入力してください。');
-  if (cause === 'double_fault' && contact && !['serve_overhead', 'serve_underhand'].includes(contact.subtype)) {
-    return reject('ダブルフォルトの打球はサービスを指定してください。');
-  }
-  if (contact && terminal && contact.frame > terminal.frame) return reject('終了イベントは打球より後に指定してください。');
-  const changed = {
-    terminal_cause:cause, cause_detail:['unreturned','other'].includes(cause) ? detail : null,
-    undetermined_reason:cause === 'unknown' ? detail : null,
-    terminal_event_id:terminalId, terminal_frame:terminal ? terminal.frame : terminalId ? initial.terminal_frame : null,
-    terminal_time_s:terminal ? terminal.frame / row.fps : terminalId ? initial.terminal_time_s : null,
-    deciding_contact_event_id:contactId, deciding_contact_side:contactId ? side : null,
-    confidence:field('confidence').value, rationale,
-  };
-  const changes = Object.fromEntries(Object.entries(changed).filter(([key,value]) => value !== initial[key]));
-  record('human_corrected', changes);
-};
-for (const control of ['contact','terminal']) {
-  field(control).onchange = () => {
-    const row = currentRow(), contact = row.contacts.find(event => event.id === field(control).value);
-    if (contact) video.currentTime = Math.max(0, (contact.frame - row.start) / row.fps);
-  };
+  go(target);
 }
-save.onclick = async () => {
-  const now = new Date();
-  const date = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0,10);
-  const latest = data.latest_review_date;
-  if (latest && date < latest) {
-    message.textContent = 'この端末の日付が保存済みのレビューより前です。';
+
+// ---------- the AI judgement and decisions ----------
+
+function renderCard() {
+  const current = row();
+  const point = current.point;
+  const said = M.describePoint(data, current, point);
+  $('#clip-title').replaceChildren(`${index + 1} / ${data.rows.length}`, el('small', {textContent:current.name}));
+  const state = stateOf(current.name);
+  $('#clip-state').className = `pill ${state}`;
+  $('#clip-state').textContent = STATE_WORDS[state];
+  $('#ai-confidence').textContent = `確信度 ${said.confidence}`;
+  $('#ai-cause').textContent = said.cause;
+  $('#ai-flow').replaceChildren(el('span', {textContent:said.hitter}), el('span', {className:'arrow', textContent:'→'}), el('span', {textContent:said.winner}));
+  const facts = [['決め手の打球', said.decision], ['終わり', said.end]];
+  if (said.reason) facts.push(['判定できない理由', said.reason]);
+  $('#ai-facts').replaceChildren(...facts.flatMap(([name, value]) => [el('dt', {textContent:name}), el('dd', {textContent:value})]));
+  $('#ai-why').textContent = current.rationale.observation || '（AIの説明はありません）';
+  const check = M.scoreCheck(current);
+  const score = $('#ai-score');
+  score.replaceChildren();
+  if (check) {
+    score.append(check.manual);
+    if (check.visual) score.append(' · ', check.visual);
+    if (check.agrees === false) score.append(' ', el('span', {className:'mismatch', textContent:'（食い違い）'}));
+  }
+  const issue = current.main_camera.issue;
+  $('#camera-issue').hidden = issue === null;
+  $('#camera-issue').textContent = issue === 'no_evidence_camera'
+    ? `AIは根拠のカメラを示していません。${current.main_camera.camera}を大きく表示しています。`
+    : issue === 'evidence_camera_missing'
+      ? `AIの根拠カメラ（${current.main_camera.cited}）はこのクリップの映像にありません。${current.main_camera.camera}を大きく表示しています。`
+      : '';
+  $('#conflict').hidden = !point.review_conflict;
+  renderVerdict();
+}
+
+function renderVerdict() {
+  const current = row();
+  $('aside').classList.toggle('correcting', form !== null);
+  const decision = decisions.get(current.name);
+  const decided = $('#decided');
+  decided.hidden = !decision;
+  if (decision) {
+    decided.className = `decided ${decision.kind}`;
+    if (decision.kind === 'confirmed') {
+      $('#decided-text').textContent = '✓ 「合っている」と記録しました';
+      $('#undo').textContent = '取り消す';
+    } else {
+      const after = M.describePoint(data, current, M.decidedPoint(current, decision));
+      $('#decided-text').textContent = `訂正を記録しました: ${after.cause} · ${after.hitter}`;
+      $('#undo').textContent = '訂正を取り消す';
+    }
+  }
+  const conflict = Boolean(current.point.review_conflict);
+  const isDirty = dirty();
+  $('#agree').disabled = locked() || conflict || isDirty;
+  $('#disagree').disabled = locked() || conflict;
+  $('#undo').disabled = locked();
+  $('#disagree').setAttribute('aria-expanded', String(form !== null));
+  $('#verdict-note').textContent = isDirty
+    ? '訂正中は「合っている」を押せません。'
+    : decision?.kind === 'confirmed' ? 'Enter で次の未着手のクリップへ進みます。' : '';
+}
+
+function agree() {
+  const current = row();
+  if (locked() || current.point.review_conflict) return;
+  if (dirty()) {
+    $('#verdict-note').textContent = '訂正中は「合っている」を押せません。「訂正をやめる」で戻せます。';
     return;
   }
-  const payload = {
-    date, reviewer:{kind:'human',role:'human'}, points:[...pending.values()]
-  };
-  saving = true;
-  save.disabled = true;
-  message.textContent = 'レビューを確認して保存しています。';
-  try {
-    const response = await fetch('/review', {
-      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+  decisions.set(current.name, {kind:'confirmed'});
+  M.storeDecision(storage, current, {kind:'confirmed'});
+  editing.delete(current.name);
+  form = null;
+  advance();
+}
+
+function disagree() {
+  const current = row();
+  if (locked() || current.point.review_conflict) return;
+  if (form === null) {
+    form = M.initialForm(current);
+    pickTarget = 'contact';
+  }
+  renderAll();
+  $('#correction').scrollIntoView({block:'nearest'});
+}
+
+function record() {
+  const current = row();
+  if (locked() || form === null) return;
+  if (!M.isDirty(current, form)) {
+    $('#correction-problem').textContent = '訂正する項目がありません。合っているなら「訂正をやめる」を押して「合っている」を選んでください。';
+    return;
+  }
+  const problem = M.correctionProblem(data, current, form);
+  if (problem) {
+    $('#correction-problem').textContent = problem;
+    return;
+  }
+  const decision = {kind:'corrected', form:clone(form)};
+  decisions.set(current.name, decision);
+  M.storeDecision(storage, current, decision);
+  editing.delete(current.name);
+  advance();
+}
+
+/** Discard unrecorded edits. A recorded correction that is unchanged is withdrawn instead. */
+function revert() {
+  if (locked() || form === null) return;
+  const current = row();
+  const decision = decisions.get(current.name);
+  if (decision?.kind === 'corrected' && isRecorded(form)) {
+    undo();
+    return;
+  }
+  editing.delete(current.name);
+  form = decision?.kind === 'corrected' ? clone(decision.form) : null;
+  renderAll();
+}
+
+function undo() {
+  if (locked()) return;
+  const current = row();
+  decisions.delete(current.name);
+  M.forgetDecision(storage, current);
+  editing.delete(current.name);
+  form = null;
+  renderAll();
+}
+
+// ---------- correction panel ----------
+
+function choice(text, pressed, onclick, {ai = false, disabled = false, title = '', value = null} = {}) {
+  const button = el('button', {type:'button', textContent:text, onclick, disabled:disabled || locked(), title});
+  button.setAttribute('aria-pressed', String(pressed));
+  if (ai) {
+    button.classList.add('ai');
+    button.title = title || 'AIの判定';
+  }
+  if (value !== null) button.dataset.value = value;
+  return button;
+}
+
+function update(changes) {
+  Object.assign(form, changes);
+  renderCorrection();
+  renderTimeline();
+  renderVerdict();
+  renderProgress();
+}
+
+function setContact(id) {
+  const current = row();
+  const contact = current.contacts.find(item => item.id === id);
+  const side = id === null ? form.side : id === current.point.deciding_contact_event_id ? current.point.deciding_contact_side : contact?.side ?? null;
+  update({contact:id, side});
+}
+
+function renderCorrection() {
+  const panel = $('#correction');
+  panel.hidden = form === null;
+  // A field keeps the focus until the browser notices it is hidden, and would swallow the next Enter.
+  if (form === null && panel.contains(document.activeElement)) document.activeElement.blur();
+  if (form === null) return;
+  const current = row();
+  const point = current.point;
+  const ai = M.initialForm(current);
+  const lockedDouble = point.terminal_cause === 'double_fault';
+  $('#cause-choices').replaceChildren(...data.causes.map(cause => choice(
+    data.labels.causes[cause], form.cause === cause, () => update({cause}),
+    {value:cause, ai:cause === ai.cause, disabled:cause !== point.terminal_cause && (lockedDouble || cause === 'double_fault'),
+      title:cause !== point.terminal_cause && (lockedDouble || cause === 'double_fault') ? 'ダブルフォルトに関わる訂正には、サーブ試行の確認が必要です' : ''},
+  )));
+  $('#unreturned-field').hidden = form.cause !== 'unreturned';
+  $('#unreturned-choices').replaceChildren(...data.unreturned_details.map(detail => choice(
+    data.labels.unreturned_details[detail], form.unreturned === detail, () => update({unreturned:detail}), {value:detail, ai:ai.unreturned === detail},
+  )));
+  $('#other-field').hidden = form.cause !== 'other';
+  $('#other-choices').replaceChildren(...Object.entries(data.labels.other_details).map(([code, name]) => choice(
+    name, form.other === code, () => { $('#other-code').value = ''; update({other:code}); }, {value:code, ai:ai.other === code},
+  )));
+  const known = form.other !== null && form.other in data.labels.other_details;
+  if (document.activeElement !== $('#other-code')) $('#other-code').value = known ? '' : form.other ?? '';
+  $('#reason-field').hidden = form.cause !== 'unknown';
+  $('#reason-choices').replaceChildren(...M.REASON_PHRASES.map(phrase => choice(
+    phrase, form.reason === phrase, () => { $('#reason-text').value = phrase; update({reason:phrase}); },
+  )));
+  if (document.activeElement !== $('#reason-text')) $('#reason-text').value = form.reason ?? '';
+
+  const shots = current.contacts.filter(item => item.kind === 'shot').sort((a, b) => a.frame - b.frame);
+  const contactButtons = [choice('なし', form.contact === null, () => setContact(null), {value:'', ai:ai.contact === null})];
+  for (const shot of shots) {
+    if (!M.inVideo(current, shot.frame) && shot.id !== form.contact && shot.id !== ai.contact) continue;
+    const outside = M.inVideo(current, shot.frame) ? '' : '（映像の外）';
+    contactButtons.push(choice(M.contactName(data, current, shot) + outside, form.contact === shot.id, () => { setContact(shot.id); seekSource(shot.frame); },
+      {value:shot.id, ai:ai.contact === shot.id, disabled:!shot.in_point, title:shot.in_point ? '' : 'ポイントの外の打球です'}));
+  }
+  if (form.contact !== null && !shots.some(item => item.id === form.contact)) {
+    contactButtons.push(choice('注釈にない打球（AIの指定）', true, () => {}, {ai:true}));
+  }
+  $('#contact-choices').replaceChildren(...contactButtons);
+  $('#contact-field').classList.toggle('picking', pickTarget === 'contact');
+  $('#terminal-field').classList.toggle('picking', pickTarget === 'terminal');
+  $('#pick-contact').setAttribute('aria-pressed', String(pickTarget === 'contact'));
+  $('#pick-terminal').setAttribute('aria-pressed', String(pickTarget === 'terminal'));
+
+  const sideField = $('#side-field');
+  sideField.hidden = form.contact === null;
+  const pairs = current.side_by_team;
+  const chosen = M.teamOfSide(current, form.side);
+  const sideButtons = pairs === null ? [] : ['A', 'B'].map(team => choice(M.pairName(team), chosen === team, () => update({side:pairs[team]}),
+    {value:team, ai:ai.contact === form.contact && ai.side === pairs[team]}));
+  sideButtons.push(choice('不明', form.side === null, () => update({side:null}), {value:'', ai:ai.contact === form.contact && ai.side === null}));
+  $('#side-choices').replaceChildren(...sideButtons);
+  const picked = current.contacts.find(item => item.id === form.contact);
+  $('#side-hint').textContent = pairs === null
+    ? 'このポイントはペアとコートの対応が分からないため、打ったペアは「不明」だけを選べます。'
+    : picked && picked.side !== null && picked.side !== form.side
+      ? `注釈の打球の向きでは ${M.pairName(M.teamOfSide(current, picked.side))} です。`
+      : picked && picked.side === null ? 'この打球は、注釈では打った側が分かりません。' : '';
+
+  const contacts = [...current.contacts].sort((a, b) => a.frame - b.frame);
+  const terminalButtons = [choice('なし', form.terminal === null, () => update({terminal:null}), {value:'', ai:ai.terminal === null})];
+  for (const contact of contacts) {
+    if (!M.inVideo(current, contact.frame) && contact.id !== form.terminal && contact.id !== ai.terminal) continue;
+    if (contact.kind === 'shot' && contact.id !== form.terminal && contact.id !== ai.terminal) continue;
+    const outside = M.inVideo(current, contact.frame) ? '' : '（映像の外）';
+    terminalButtons.push(choice(M.contactName(data, current, contact, {side:false}) + outside, form.terminal === contact.id,
+      () => { update({terminal:contact.id}); seekSource(contact.frame); }, {value:contact.id, ai:ai.terminal === contact.id}));
+  }
+  if (form.terminal !== null && !contacts.some(item => item.id === form.terminal)) {
+    terminalButtons.push(choice('注釈にない出来事（AIの指定）', true, () => {}, {ai:true}));
+  }
+  $('#terminal-choices').replaceChildren(...terminalButtons);
+  $('#terminal-hint').textContent = form.terminal === null && point.terminal_frame !== null
+    ? '「なし」にすると、終わりの時刻も空になります。' : '';
+
+  $('#confidence-choices').replaceChildren(...Object.entries(M.CONFIDENCES).map(([value, name]) => choice(
+    name, form.confidence === value, () => update({confidence:value}), {value, ai:ai.confidence === value},
+  )));
+  $('#phrase-choices').replaceChildren(...M.phraseChoices(data, current, form, mainCamera).map(phrase => choice(
+    phrase, form.phrases.includes(phrase),
+    () => update({phrases:form.phrases.includes(phrase) ? form.phrases.filter(item => item !== phrase) : [...form.phrases, phrase]}),
+  )));
+  if (document.activeElement !== $('#note')) $('#note').value = form.note;
+  const text = M.rationaleOf(form);
+  $('#rationale-preview').textContent = text ? `根拠: ${text}` : '根拠: （まだありません）';
+  const recordedForm = isRecorded(form);
+  $('#correction-problem').textContent = M.isDirty(current, form) ? M.correctionProblem(data, current, form) ?? '' : '';
+  $('#record').disabled = locked() || !M.isDirty(current, form) || recordedForm;
+  $('#record').firstChild.textContent = decisions.get(current.name)?.kind === 'corrected' && !recordedForm ? '訂正を記録し直して次へ ' : '訂正を記録して次へ ';
+  const revertButton = $('#revert');
+  revertButton.disabled = locked();
+  revertButton.textContent = recordedForm ? '訂正を取り消す' : decisions.get(current.name)?.kind === 'corrected' ? '記録した訂正に戻す' : '訂正をやめる';
+}
+
+$('#other-code').addEventListener('input', event => update({other:event.target.value}));
+$('#reason-text').addEventListener('input', event => update({reason:event.target.value}));
+$('#note').addEventListener('input', event => update({note:event.target.value}));
+$('#pick-contact').onclick = () => { pickTarget = 'contact'; renderCorrection(); renderTimeline(); };
+$('#pick-terminal').onclick = () => { pickTarget = 'terminal'; renderCorrection(); renderTimeline(); };
+
+// ---------- video ----------
+
+function seekVideoFrame(frame) {
+  const target = Math.min(M.videoFrames(row()) - 1, Math.max(0, frame));
+  pendingFrame = target;
+  video.currentTime = M.seekTime(row(), target);
+}
+const seekSource = frame => {
+  if (!M.inVideo(row(), frame)) return;
+  video.pause();
+  seekVideoFrame(frame - row().start);
+};
+const currentFrame = () => pendingFrame ?? shownFrame;
+
+function draw() {
+  if (video.readyState < 2) return;
+  const tiles = row().video.tiles;
+  const [x, y, w, h] = tiles[mainCamera];
+  mainContext.drawImage(video, x, y, w, h, 0, 0, mainCanvas.width, mainCanvas.height);
+  for (const thumb of thumbs) {
+    const [tx, ty, tw, th] = tiles[thumb.camera];
+    thumb.context.drawImage(video, tx, ty, tw, th, 0, 0, thumb.canvas.width, thumb.canvas.height);
+  }
+}
+
+function onFrame(_now, metadata) {
+  frameRequest = video.requestVideoFrameCallback(onFrame);
+  shownFrame = M.videoFrameAt(row(), metadata.mediaTime);
+  if (pendingFrame === shownFrame) pendingFrame = null;
+  draw();
+  renderClock();
+  if (!video.paused && loop === 'focus' && shownFrame >= row().focus.stop - row().start - 1) {
+    seekVideoFrame(row().focus.start - row().start);
+  }
+}
+
+function renderThumbs() {
+  const current = row();
+  const cited = new Set(current.point.evidence.cameras);
+  $('#main-camera').textContent = mainCamera;
+  $('#main-cited').hidden = !cited.has(mainCamera);
+  thumbs = current.camera_ids.filter(camera => camera !== mainCamera).map(camera => {
+    const canvas = el('canvas', {width:426, height:240});
+    const tag = el('span', {className:`tag${cited.has(camera) ? ' cited' : ''}`, textContent:cited.has(camera) ? `${camera} · 根拠` : camera});
+    const button = el('button', {type:'button', className:'thumb', title:`${camera}を大きく表示`, onclick:() => { mainCamera = camera; renderThumbs(); renderCorrection(); draw(); }},
+      canvas, tag, el('span', {className:'swap', textContent:'大きく表示'}));
+    button.dataset.camera = camera;
+    return {camera, canvas, context:canvas.getContext('2d'), button};
+  });
+  $('#thumbs').replaceChildren(...thumbs.map(thumb => thumb.button));
+  $('#thumbs').style.gridTemplateColumns = `repeat(${Math.max(3, thumbs.length)}, minmax(0, 1fr))`;
+}
+
+function renderClock() {
+  const current = row();
+  const frame = current.start + currentFrame();
+  $('#clock').textContent = `${(frame / current.fps).toFixed(2)}秒${video.paused ? '' : `  ×${speed}`}`;
+  $('#playhead')?.style.setProperty('left', `${M.position(current, frame) * 100}%`);
+  $('#play').textContent = video.paused ? '▶ 再生' : '❚❚ 停止';
+}
+
+function play() {
+  video.playbackRate = speed;
+  video.play().catch(error => {
+    if (error.name !== 'AbortError') notice('error', '再生を始められませんでした。Space か「再生」で再生してください。', {detail:String(error)});
+  });
+}
+function togglePlay() {
+  if (video.paused) play(); else video.pause();
+}
+function setSpeed(value) {
+  speed = value;
+  video.playbackRate = value;
+  renderTransport();
+}
+function setLoop(mode) {
+  loop = mode;
+  video.loop = mode === 'all';
+  seekVideoFrame(mode === 'all' ? 0 : row().focus.start - row().start);
+  play();
+  renderTransport();
+}
+function step(delta) {
+  video.pause();
+  seekVideoFrame(currentFrame() + delta);
+}
+function jumpMarker(direction) {
+  const contact = M.adjacentContact(row(), row().start + currentFrame(), direction);
+  if (contact) seekSource(contact.frame);
+}
+
+function renderTransport() {
+  $('#speeds').replaceChildren(el('span', {className:'label', textContent:'速さ'}), ...SPEEDS.map(value => {
+    const button = el('button', {type:'button', textContent:`×${value}`, onclick:() => setSpeed(value)});
+    button.setAttribute('aria-pressed', String(speed === value));
+    return button;
+  }));
+  $('#loop-focus').setAttribute('aria-pressed', String(loop === 'focus'));
+  $('#loop-all').setAttribute('aria-pressed', String(loop === 'all'));
+  const basis = M.FOCUS_BASES[row().focus.basis];
+  $('#loop-focus').textContent = basis.label;
+  $('#loop-focus').title = `${basis.title}を繰り返す（L）`;
+  renderClock();
+}
+
+video.addEventListener('loadedmetadata', () => {
+  const current = row();
+  if (!video.currentSrc.endsWith(`/${current.name}.mp4`)) return;
+  if (video.videoWidth !== current.video.width || video.videoHeight !== current.video.height) {
+    notice('error', `${current.name} の映像の大きさが想定と違います（${video.videoWidth}×${video.videoHeight}）。カメラを正しく切り出せないため表示を止めました。`, {clips:[]});
+    video.removeAttribute('src');
+    return;
+  }
+  $('#loading').hidden = true;
+  seekVideoFrame(loop === 'all' ? 0 : current.focus.start - current.start);
+  play();
+});
+video.addEventListener('error', () => {
+  if (saved || !video.getAttribute('src')) return;
+  $('#loading').textContent = '映像を読み込めませんでした。';
+  notice('error', `${row().name} の映像を読み込めませんでした。端末でレビューのコマンドが動いているか確認してください。`);
+});
+video.addEventListener('seeked', () => { draw(); renderClock(); });
+video.addEventListener('play', renderClock);
+video.addEventListener('pause', renderClock);
+video.addEventListener('ended', () => {
+  if (loop === 'focus') {
+    seekVideoFrame(row().focus.start - row().start);
+    play();
+  }
+});
+
+// ---------- timeline ----------
+
+function renderTimeline() {
+  const current = row();
+  const point = current.point;
+  const decision = form?.contact ?? (form ? null : point.deciding_contact_event_id);
+  const terminal = form?.terminal ?? (form ? null : point.terminal_event_id);
+  const children = [el('div', {className:'focus', style:`left:${M.position(current, current.focus.start) * 100 - 50 / M.videoFrames(current)}%;right:${100 - M.position(current, current.focus.stop - 1) * 100 - 50 / M.videoFrames(current)}%`}), el('div', {className:'axis'})];
+  const first = Math.ceil(current.start / current.fps);
+  for (let second = first; second * current.fps < current.stop; second += 1) {
+    children.push(el('span', {className:'tick', textContent:`${second}秒`, style:`left:${M.position(current, second * current.fps) * 100}%`}));
+  }
+  for (const contact of current.contacts) {
+    if (!M.inVideo(current, contact.frame)) continue;
+    const classes = ['marker', contact.kind === 'shot' ? 'shot' : 'other'];
+    let text = M.subtypeName(data, contact.subtype, true);
+    if (contact.id === decision) { classes.push('decision'); text = `決め手 ${text}`; }
+    if (contact.id === terminal) { classes.push('terminal'); text = `終わり ${text}`; }
+    if (form && (contact.id === point.deciding_contact_event_id || contact.id === point.terminal_event_id) && contact.id !== decision && contact.id !== terminal) classes.push('was');
+    if (form && (contact.kind === 'shot' || pickTarget === 'terminal')) classes.push('pickable');
+    const marker = el('button', {type:'button', className:classes.join(' '), textContent:text, title:M.contactName(data, current, contact)});
+    marker.style.left = `${M.position(current, contact.frame) * 100}%`;
+    marker.dataset.contact = contact.id;
+    marker.addEventListener('click', event => {
+      event.stopPropagation();
+      seekSource(contact.frame);
+      if (form === null || locked()) return;
+      if (contact.kind === 'shot' && pickTarget === 'contact') { if (contact.in_point) setContact(contact.id); }
+      else update({terminal:contact.id});
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.detail);
-    message.textContent = result.message;
-    clip.disabled = true;
-    for (const control of form.elements) control.disabled = true;
-  } catch (error) {
-    message.textContent = `保存できませんでした。 ${error.message}`;
-    save.disabled = false;
-  } finally {
-    saving = false;
+    children.push(marker);
   }
-};
-clip.onchange = render;
-render();
+  children.push(el('div', {id:'playhead'}));
+  track.replaceChildren(...children);
+  $('#timeline').classList.toggle('picking', form !== null);
+  renderClock();
+}
+
+track.addEventListener('click', event => {
+  const box = track.getBoundingClientRect();
+  const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+  video.pause();
+  seekVideoFrame(Math.floor(ratio * M.videoFrames(row())));
+});
+
+// ---------- whole page ----------
+
+function renderAll() {
+  renderProgress();
+  renderCard();
+  renderCorrection();
+  renderTimeline();
+  renderTransport();
+}
+
+function openClip() {
+  const current = row();
+  mainCamera = current.main_camera.camera;
+  shownFrame = current.focus.start - current.start;
+  pendingFrame = null;
+  loop = 'focus';
+  video.loop = false;
+  $('#loading').hidden = false;
+  $('#loading').textContent = '映像を読み込んでいます…';
+  mainContext.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
+  renderThumbs();
+  renderAll();
+  if (frameRequest !== null) video.cancelVideoFrameCallback(frameRequest);
+  video.src = `${current.name}.mp4`;
+  frameRequest = video.requestVideoFrameCallback(onFrame);
+}
+
+async function saveReview() {
+  if (locked()) return;
+  const result = M.reviewRound(data, decisions, new Date());
+  if (result.problem) {
+    notice('error', result.problem, {clips:result.clips.slice(0, 5)});
+    return;
+  }
+  saving = true;
+  renderAll();
+  notice('info', 'レビューを確認して保存しています…');
+  let response;
+  try {
+    response = await fetch('/review', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(result.round)});
+  } catch (error) {
+    saving = false;
+    renderAll();
+    notice('error', 'サーバにつながりませんでした。端末でレビューのコマンドが動いているか確認してください。判定はこのブラウザに控えてあります。', {detail:String(error)});
+    return;
+  }
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    saving = false;
+    renderAll();
+    const explained = M.explainSaveError(body?.detail ?? `HTTP ${response.status}`, data);
+    notice('error', `保存できませんでした。${explained.message}`, {clips:explained.clips, detail:explained.detail});
+    return;
+  }
+  saving = false;
+  saved = true;
+  M.clearDecisions(storage, data);
+  video.pause();
+  renderAll();
+  notice('success', body?.message ?? 'レビューを保存しました。');
+}
+
+$('#save').onclick = saveReview;
+$('#save-done').onclick = saveReview;
+$('#agree').onclick = agree;
+$('#disagree').onclick = disagree;
+$('#record').onclick = record;
+$('#revert').onclick = revert;
+$('#undo').onclick = undo;
+$('#prev').onclick = () => go((index - 1 + data.rows.length) % data.rows.length);
+$('#next').onclick = () => go((index + 1) % data.rows.length);
+$('#play').onclick = togglePlay;
+$('#back').onclick = () => step(-1);
+$('#forward').onclick = () => step(1);
+$('#loop-focus').onclick = () => setLoop('focus');
+$('#loop-all').onclick = () => setLoop('all');
+
+const LETTERS = {KeyX:'x', KeyL:'l', Digit1:'1', Digit2:'2', Digit3:'3'};
+document.addEventListener('keydown', event => {
+  if (event.isComposing || event.altKey || event.metaKey) return;
+  const typing = event.target instanceof HTMLElement && event.target.closest('input, textarea, select');
+  const key = event.key === 'Process' ? LETTERS[event.code] : event.key;
+  if (key === 'Enter' && event.ctrlKey) {
+    event.preventDefault();
+    record();
+    return;
+  }
+  if (typing || event.ctrlKey || locked()) return;
+  const actions = {
+    ' ':togglePlay, ArrowLeft:() => step(-1), ArrowRight:() => step(1), '[':() => jumpMarker(-1), ']':() => jumpMarker(1),
+    Enter:agree, x:disagree, X:disagree, ArrowUp:() => go((index - 1 + data.rows.length) % data.rows.length),
+    ArrowDown:() => go((index + 1) % data.rows.length), 1:() => setSpeed(0.25), 2:() => setSpeed(0.5), 3:() => setSpeed(1),
+    l:() => setLoop(loop === 'focus' ? 'all' : 'focus'), L:() => setLoop(loop === 'focus' ? 'all' : 'focus'),
+  };
+  const action = actions[key];
+  if (!action) return;
+  event.preventDefault();
+  event.stopPropagation();
+  action();
+}, true);
+
+// A focused button would otherwise also take Space on key-up.
+document.addEventListener('keyup', event => {
+  const typing = event.target instanceof HTMLElement && event.target.closest('input, textarea, select');
+  if (event.key === ' ' && !typing) event.preventDefault();
+}, true);
+
+const messages = [];
+if (decisions.size) messages.push(`このブラウザに控えてあった判定を${decisions.size}件復元しました。`);
+if (restored.stale.length) messages.push(`元のデータが変わったため、控えを${restored.stale.length}件削除しました（${restored.stale.join('、')}）。`);
+if (restored.broken.length) messages.push(`読み込めない控えを${restored.broken.length}件削除しました（${restored.broken.join('、')}）。`);
+if (messages.length) notice(restored.stale.length || restored.broken.length ? 'error' : 'info', messages.join(' '));
+index = decisions.has(data.rows[0].name) ? nextUndecided(0) ?? 0 : 0;
+const decision = decisions.get(row().name);
+form = decision?.kind === 'corrected' ? clone(decision.form) : null;
+openClip();
 </script>
 </body>
 </html>

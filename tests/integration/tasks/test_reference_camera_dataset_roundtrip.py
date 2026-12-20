@@ -1,4 +1,4 @@
-"""One-scene artifact-to-model reference metadata round-trip for both tasks."""
+"""One-scene artifact-to-reference-selection round-trip for both dataset schemas."""
 
 from __future__ import annotations
 
@@ -6,13 +6,8 @@ import json
 from copy import deepcopy
 
 import pytest
-import torch
 
-from src.tasks.base.data import (
-    ReferenceViewSelection,
-    StableCameraIdTable,
-    validate_reference_view_batch,
-)
+from src.tasks.base.data import ReferenceViewSelection, StableCameraIdTable
 from src.tasks.base.generate_dataset import (
     COURT_VIEW_METADATA_KEY,
     CourtKeypointArtifactMetadata,
@@ -29,7 +24,7 @@ from src.tasks.base.generate_dataset import (
     "dataset_schema_id",
     ["blcs_generated_dataset_v2", "plcs_generated_dataset_v2"],
 )
-def test_one_scene_camera_view_artifact_round_trips_to_model_ready_fields(
+def test_one_scene_camera_view_artifact_round_trips_to_reference_selection(
     tmp_path,
     dataset_schema_id: str,
 ) -> None:
@@ -84,20 +79,8 @@ def test_one_scene_camera_view_artifact_round_trips_to_model_ready_fields(
         selected_views=(loaded_views[1], loaded_views[0]),
         reference_camera_id="camera_1",
     )
-    fields = selection.to_tensor_fields(dtype=torch.float32)
-    reference_from_physical = fields["reference_from_physical"].unsqueeze(0)
-
-    validate_reference_view_batch(
-        reference_view_index=fields["reference_view_index"].unsqueeze(0),
-        view_camera_ids=fields["view_camera_ids"].unsqueeze(0),
-        reference_camera_id=fields["reference_camera_id"].unsqueeze(0),
-        stable_camera_id_table=table,
-        reference_from_physical=reference_from_physical,
-        physical_from_reference=reference_from_physical.transpose(-1, -2),
-        expected_device="cpu",
-    )
     assert selection.reference_camera_id == "camera_1"
-    assert selection.reference_view_index == 0
+    assert selection.provenance.reference_camera_local_index == 0
     assert selection.selected_camera_ids == ("camera_1", "camera_0")
 
 

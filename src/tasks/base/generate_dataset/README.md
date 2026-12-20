@@ -87,8 +87,7 @@ Import from `src.tasks.base.generate_dataset`:
   `inject_scene_court_keypoint_metadata()` in writers.
 - `validate_dataset_court_keypoint_contract[_documents]()` before readers index
   scene payloads.
-- `resolve_reference_court_view()`,
-  `align_court_keypoints_to_reference()` (geometry only), and
+- `resolve_reference_court_view()` and
   `build_reference_frame_provenance()` after selecting views.
 - `court_points_*`, `court_vectors_*`, `court_headings_*`,
   `court_world_joints_*`, and `camera_extrinsics_*` for reversible transforms.
@@ -148,9 +147,7 @@ rig positions.
 Scene datasets independently accept `data.camera_candidates`: an
 ordered list of local indices in the **saved** rig, or `null` for all saved
 cameras. `data.num_views_range` samples without replacement within this set.
-Duplicate, negative, out-of-range and undersized explicit sets fail; a fixed
-evaluation reference outside the set also fails. This selection never implies a reference camera:
-reference selection follows the stable-ID contract above.
+Duplicate, negative, out-of-range and undersized explicit sets fail.
 
 The single-object generation entrypoint in each task uses physical-v1 semantics.
 The four-corner rig is selected through the existing `camera=corners` profile.

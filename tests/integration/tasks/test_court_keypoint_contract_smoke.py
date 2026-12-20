@@ -52,7 +52,6 @@ from src.tasks.plcs.generate_dataset.scene_generator import (
 from src.tasks.plcs.generate_dataset.scene_generator import SceneData as PLCSSceneData
 from src.tasks.plcs.model_io import PLCSDecodedPrediction, PLCSPhysicalPrediction
 from src.tasks.plcs.training.lightning_module import PLCSLightningModule
-from src.utils.schema.court import COURT_KP20_HALF_TURN_INDEX
 from src.utils.schema.court_normalization import (
     denormalize_court_position,
     normalize_court_position,
@@ -332,7 +331,6 @@ def test_standard_datasets_models_losses_metrics_and_physical_predictions(
         split_file="test.txt",
         config=blcs_config,
         augment=False,
-        reference_camera_id=("cam_0" if selector == "camera_view_v2" else None),
     )
     blcs_sample = cast("dict[str, Any]", blcs_dataset[0])
     blcs_provenance = cast(
@@ -340,24 +338,13 @@ def test_standard_datasets_models_losses_metrics_and_physical_predictions(
         blcs_sample["court_reference_provenance"],
     )
     assert blcs_sample["court_kp"].shape == (2, 2, 20, 2)
-    if selector == "camera_view_v2":
-        assert not torch.equal(blcs_sample["court_kp"][0], blcs_sample["court_kp"][1])
-    else:
-        torch.testing.assert_close(
-            blcs_sample["court_kp"][0], blcs_sample["court_kp"][1]
-        )
-    expected_order = (
-        COURT_KP20_HALF_TURN_INDEX if selector == "camera_view_v2" else tuple(range(20))
-    )
+    torch.testing.assert_close(blcs_sample["court_kp"][0], blcs_sample["court_kp"][1])
     torch.testing.assert_close(
         blcs_sample["court_kp"][0, 0],
-        torch.from_numpy(_PHYSICAL_COURT_UV[np.asarray(expected_order)]),
+        torch.from_numpy(_PHYSICAL_COURT_UV),
     )
-    reference_sign = torch.tensor(
-        [-1.0, -1.0, 1.0] if selector == "camera_view_v2" else [1.0, 1.0, 1.0]
-    )
-    expected_blcs_position = torch.from_numpy(_BLCS_POSITIONS) * reference_sign
-    expected_blcs_velocity = torch.from_numpy(_BLCS_PHYSICS.velocity) * reference_sign
+    expected_blcs_position = torch.from_numpy(_BLCS_POSITIONS)
+    expected_blcs_velocity = torch.from_numpy(_BLCS_PHYSICS.velocity)
     torch.testing.assert_close(
         blcs_sample["position_3d"],
         normalize_court_position(expected_blcs_position),
@@ -372,14 +359,6 @@ def test_standard_datasets_models_losses_metrics_and_physical_predictions(
         "dict[str, Any]",
         dict(collate_multiview_trajectories([blcs_dataset[0]])),
     )
-    if selector == "camera_view_v2":
-        # Raw multiview Court no longer permits models without a reference selector.
-        # Reference-family forward/backward is covered by the dedicated runtime tests.
-        with pytest.raises(ValueError, match="reference-selector"):
-            compose_blcs_trajectory_model_io(blcs_config)
-        with pytest.raises(ValueError, match="reference-selector"):
-            PLCSLightningModule(_plcs_config(selector))
-        return
     blcs_module = (
         BLCSLightningModule(
             blcs_config,
@@ -407,9 +386,7 @@ def test_standard_datasets_models_losses_metrics_and_physical_predictions(
     assert torch.isfinite(physical_blcs.position).all()
 
     plcs_root = tmp_path / "plcs"
-    expected_plcs_position = (
-        torch.tensor([[1.0, 2.0, 0.5], [1.5, 2.5, 0.75]]) * reference_sign
-    )
+    expected_plcs_position = torch.tensor([[1.0, 2.0, 0.5], [1.5, 2.5, 0.75]])
     _write_plcs_dataset(plcs_root, contract)
     plcs_config = _plcs_config(selector)
     plcs_dataset = SceneDataset(
@@ -417,7 +394,6 @@ def test_standard_datasets_models_losses_metrics_and_physical_predictions(
         split_file="test.txt",
         config=plcs_config,
         augment=False,
-        reference_camera_id=("camera_0" if selector == "camera_view_v2" else None),
     )
     plcs_sample = plcs_dataset[0]
     plcs_provenance = cast(
@@ -439,10 +415,7 @@ def test_standard_datasets_models_losses_metrics_and_physical_predictions(
     )
     torch.testing.assert_close(
         plcs_sample["rotation"],
-        torch.tensor(
-            [[reference_sign[0].item(), 0.0]] * 2,
-            dtype=torch.float32,
-        ),
+        torch.tensor([[1.0, 0.0]] * 2, dtype=torch.float32),
     )
     torch.testing.assert_close(
         plcs_sample["human_kp_3d"][:, 0],

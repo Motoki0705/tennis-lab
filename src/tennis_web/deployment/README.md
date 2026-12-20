@@ -99,7 +99,7 @@ admin=(.venv/bin/python -m src.tennis_web.backend.admin)
 
 ### ポイント映像を配置する
 
-配信を許可できるポイントごとのMP4を、Git管理外の `TENNIS_WEB_MEDIA_ROOT/m-<試合ID>/p-<ポイントID>.mp4` に置きます。`/matches/m-…/points?point=p-…` が指す試合とポイントのIDを使います。管理用DBでは `points.clip_id` から `clips.id` を引き、`clips.clip_id` で元映像を確認できます。クリップに対象の1ポイントだけが収録されている場合は、試合内の `clips/clip_NNN/media/cam0.mp4` をコピーできます。複数ポイントを含む素材は許可したポイントの範囲を切り出します。ブラウザで再生できるH.264のMP4を使います。
+配信を許可できるポイントごとのMP4を、Git管理外の `TENNIS_WEB_MEDIA_ROOT/m-<試合ID>/p-<ポイントID>.mp4` に置きます。`/matches/m-…?point=p-…` が指す試合とポイントのIDを使います。管理用DBでは `points.clip_id` から `clips.id` を引き、`clips.clip_id` で元映像を確認できます。クリップに対象の1ポイントだけが収録されている場合は、試合内の `clips/clip_NNN/media/cam0.mp4` をコピーできます。複数ポイントを含む素材は許可したポイントの範囲を切り出します。ブラウザで再生できるH.264のMP4を使います。
 
 ```bash
 # MATCH_ID、POINT_ID は数字。POINT_MP4 は確認したローカル映像の絶対パス。
@@ -111,8 +111,8 @@ backendの `.env.local` で `TENNIS_WEB_MEDIA_ROOT`、`TENNIS_WEB_MEDIA_ORIGIN=h
 
 ### ローカルの表示確認と停止
 
-1. ログイン済みのブラウザで `/matches` から対象の試合を開き、まとめと「コート分析」を確認します。
-2. まとめの「試合の流れ」でポイントを選び、「映像を読み込む」を押します。開発者ツールのNetworkで、発行の応答はfrontendの `/api/matches/.../media`、映像の `200` または `206` は配信元の `/media/v0/.../video` から返ることを確認します。URLのクエリを除いて記録します。
+1. ログイン済みのブラウザで `/matches` から対象の試合を開き、選手を選んで試合ページを確認します。
+2. 「試合の流れ」でポイントを選び、開いた引き出しで「映像を読み込む」を押します。開発者ツールのNetworkで、発行の応答はfrontendの `/api/matches/.../media`、映像の `200` または `206` は配信元の `/media/v0/.../video` から返ることを確認します。URLのクエリを除いて記録します。
 3. frontendを起動したままAPIを `Ctrl+C` で止め、試合画面を再読み込みします。「試合データに接続できません」が出たら、同じ設定でAPIを起動し直して「再試行」を押します。`409 metrics_stale` で「試合の集計を更新する必要があります」が出た場合は、保存した入力ポリシーで `metrics generate` を実行し、`publish-match-list` で一覧を更新してから再試行します。
 4. 閲覧を終了する場合は、frontendとAPIを `Ctrl+C` で停止し、専用DBを `docker stop "$TENNIS_WEB_DB_CONTAINER"` で止めます。コンテナ作成時のボリュームを指定すると同じDBで再開できます。
 
@@ -225,7 +225,7 @@ OAuth を有効にする Preview と Production では、使う各オリジン�
 ### 初回の確認
 
 - `demo` と `open-demo` を設定したときの入口は `/matches`。左のサイドバーに合成データの試合が並ぶ。
-- `/matches/demo-001`（まとめ）、`/matches/demo-001/court`（コート分析）、`/matches/demo-001/points`（ポイントと映像）を確認する。
+- `/matches/demo-001`（試合ページ）で選手の選択と切り替え、`/matches/demo-001?point=demo-001-p5`（ポイントの引き出し）を確認する。
 
 ### 公開ドメイン取得後の HTTPS トンネル
 
@@ -253,4 +253,4 @@ ingress:
 
 自動プレビューは無効です。以下の確認には、対象のコミットから Vercel 管理画面で手動作成した Preview を使います。
 
-Previewで、サービス認証付きの `GET https://api.<取得ドメイン>/healthz` に `200` が返ることと、サービス認証なしでは拒否されることを確認します。承認済みログインでPreviewの `/api/access/check` が `204` を返したら、まとめ・コート分析・ポイント映像を確認します。映像のホスト名と応答コード、APIを停止したときの再試行表示を記録します。公開ドメインでの実接続と Vercel Preview の確認はドメイン取得後に行います。
+Previewで、サービス認証付きの `GET https://api.<取得ドメイン>/healthz` に `200` が返ることと、サービス認証なしでは拒否されることを確認します。承認済みログインでPreviewの `/api/access/check` が `204` を返したら、試合ページとポイント映像を確認します。映像のホスト名と応答コード、APIを停止したときの再試行表示を記録します。公開ドメインでの実接続と Vercel Preview の確認はドメイン取得後に行います。

@@ -24,7 +24,6 @@ def predict_positions(
     scene: Mapping[str, Any],
     cameras: list[int],
     court_keypoint_contract: CourtKeypointContract,
-    reference_camera_id: str | None,
 ) -> np.ndarray:
     """Run BLCS prediction and return denormalized 3D positions.
 
@@ -49,20 +48,7 @@ def predict_positions(
     raw_cameras = scene.get("cameras")
     if not isinstance(raw_cameras, list) or not cameras:
         raise ValueError("BLCS visualization requires selected scene cameras.")
-    if court_keypoint_contract.camera_view_semantics:
-        if not isinstance(reference_camera_id, str) or not reference_camera_id.strip():
-            raise ValueError(
-                "camera_view_v2 visualization requires an explicit stable "
-                "reference_camera_id."
-            )
-    elif reference_camera_id is not None:
-        raise ValueError("physical_v1 visualization must not specify a reference camera.")
-    prediction = predictor.predict_scene(
-        scene,
-        cameras,
-        denormalize=True,
-        reference_camera_id=reference_camera_id,
-    )
+    prediction = predictor.predict_scene(scene, cameras, denormalize=True)
     prediction = blcs_trajectory_prediction_to_physical(prediction)
     logger.info("  [Inference] Running prediction...")
     position: np.ndarray = prediction.position.squeeze(0).numpy()

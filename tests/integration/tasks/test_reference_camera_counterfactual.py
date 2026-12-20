@@ -12,7 +12,6 @@ from src.tasks.base.generate_dataset import (
     camera_extrinsics_physical_to_target,
     court_headings_physical_to_target,
     court_points_physical_to_target,
-    court_vectors_physical_to_target,
     court_world_joints_physical_to_target,
     resolve_court_keypoint_contract,
 )
@@ -58,9 +57,6 @@ def _assert_opposite_reference_contract(
     blcs_position = torch.tensor(
         [[[1.5, -2.0, 0.7], [-0.5, 4.0, 1.2]]], dtype=dtype
     )
-    blcs_vector = torch.tensor(
-        [[[0.2, 1.1, -0.3], [-1.5, 0.4, 0.8]]], dtype=dtype
-    )
     plcs_position = torch.tensor(
         [[[2.0, -3.0, 0.0], [-1.0, 2.5, 0.0]]], dtype=dtype
     )
@@ -73,11 +69,6 @@ def _assert_opposite_reference_contract(
         (
             court_points_physical_to_target(blcs_position, first),
             court_points_physical_to_target(blcs_position, second),
-            relative_rotation,
-        ),
-        (
-            court_vectors_physical_to_target(blcs_vector, first),
-            court_vectors_physical_to_target(blcs_vector, second),
             relative_rotation,
         ),
         (

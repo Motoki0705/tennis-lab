@@ -48,6 +48,7 @@ def _standard_adapter(
     profile: PLCSInputProfile = PLCSInputProfile.MULTIVIEW,
     output_rank: int = 3,
     min_views: int = 1,
+    court_keypoint_selector: str = "physical_v1",
 ) -> PLCSModelIOAdapter:
     return PLCSModelIOAdapter(
         model_type=_StandardModel,
@@ -60,8 +61,15 @@ def _standard_adapter(
         max_views=4,
         max_sequence_length=8,
         min_views=min_views,
-        court_keypoint_contract=resolve_court_keypoint_contract("physical_v1"),
+        court_keypoint_contract=resolve_court_keypoint_contract(
+            court_keypoint_selector
+        ),
     )
+
+
+def test_adapter_rejects_non_physical_court_keypoint_contract() -> None:
+    with pytest.raises(ValueError, match="only support physical_v1"):
+        _standard_adapter(court_keypoint_selector="camera_view_v2")
 
 
 def _canonical_batch(
@@ -108,32 +116,6 @@ def test_exact_model_adapter_pair_is_bound_once() -> None:
 def test_exact_model_adapter_pair_rejects_another_model_before_forward() -> None:
     with pytest.raises(ModelAdapterMismatchError, match="exact model type"):
         bind_plcs_model_io(_OtherModel(), _standard_adapter())
-
-
-def test_sequence_profile_flattens_call_and_restores_output() -> None:
-    adapter = _standard_adapter(
-        profile=PLCSInputProfile.SEQUENCE,
-        output_rank=2,
-    )
-    prepared = adapter.prepare_training_batch(_canonical_batch())
-    human_kp = cast(Tensor, prepared.call.kwargs["human_kp"])
-    assert human_kp.shape == (6, 17, 2)
-
-    decoded = adapter.decode_prepared_output(
-        {
-            "position": torch.zeros(6, 3),
-            "rotation": torch.ones(6, 2),
-        },
-        prepared,
-    )
-    assert decoded.position.shape == (2, 3, 3)
-    assert decoded.rotation.shape == (2, 3, 2)
-
-
-def test_frame_profile_rejects_temporal_training_batch() -> None:
-    adapter = _standard_adapter(profile=PLCSInputProfile.FRAME, output_rank=2)
-    with pytest.raises(ModelInputContractError, match="exactly one frame"):
-        adapter.prepare_training_batch(_canonical_batch(frames=2))
 
 
 def test_profile_rejects_static_output_rank_mismatch() -> None:

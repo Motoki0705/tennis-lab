@@ -1,50 +1,30 @@
-"""Reference-frame Dataset tests for BLCS camera-view CourtKP20."""
+"""Court-frame resolution of BLCS samples."""
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import numpy as np
+import pytest
 
 from src.tasks.base.generate_dataset import (
-    CAMERA_VIEW_V2_SELECTOR,
-    apply_court_view_record,
-    build_court_view_record,
+    build_physical_court_provenance,
     resolve_court_keypoint_contract,
 )
-from src.tasks.blcs.generate_dataset.scene_generator import CameraData
-
-_CONFIG_DIR = Path("src/tasks/blcs/configs").resolve()
+from src.tasks.blcs.data.court_view import resolve_blcs_sample_court_frame
 
 
-def _camera(
-    camera_id: str,
-    center: tuple[float, float, float],
-    physical_court: np.ndarray,
-) -> CameraData:
-    contract = resolve_court_keypoint_contract(CAMERA_VIEW_V2_SELECTOR)
-    view = build_court_view_record(
-        camera_id=camera_id,
-        camera_center_court_m=center,
-        contract=contract,
+def test_physical_sample_frame_uses_identity_provenance() -> None:
+    frame = resolve_blcs_sample_court_frame(
+        selected_camera_indices=(),
+        court_views=(),
+        contract=resolve_court_keypoint_contract("physical_v1"),
     )
-    disk = apply_court_view_record(physical_court, view, keypoint_axis=0)
-    assert isinstance(disk, np.ndarray)
-    return CameraData(
-        camera_params={
-            "R": np.eye(3).tolist(),
-            "C": list(center),
-            "f": 100.0,
-            "cx": 50.0,
-            "cy": 40.0,
-            "w": 100,
-            "h": 80,
-        },
-        ball_uv=np.full((2, 2), 0.5, dtype=np.float32),
-        ball_vis=np.ones(2, dtype=np.bool_),
-        ball_visibility_ratio=1.0,
-        court_kp_uv=disk,
-        court_kp_vis=np.ones(20, dtype=np.bool_),
-        court_visibility_count=20.0,
-        court_view=view,
-    )
+    assert frame.selected_views == ()
+    assert frame.provenance == build_physical_court_provenance()
+
+
+def test_sample_frame_rejects_non_physical_court_keypoint_contract() -> None:
+    with pytest.raises(ValueError, match="only support physical_v1"):
+        resolve_blcs_sample_court_frame(
+            selected_camera_indices=(),
+            court_views=(),
+            contract=resolve_court_keypoint_contract("camera_view_v2"),
+        )

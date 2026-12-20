@@ -3,23 +3,22 @@
  *
  * Everything here is invented: no name, score or position comes from a real
  * match. The generator plays the role of the backend, so it also produces the
- * metric cells and insights in the shape the API will return. When the API
- * exists, this module is only used by the explicit `demo` data source.
+ * metric cells in the shape the API will return. When the API exists, this
+ * module is only used by the explicit `demo` data source.
  */
 import { metricPresentation } from "@/lib/contract/statistics-copy";
-import { depthZone } from "@/lib/court/geometry";
 import type {
   EstimatedInputGroup,
   EstimationMode,
   EstimationSource,
   Game,
-  Insight,
   MatchDetail,
   MatchSide,
   MetricCell,
   MetricDefinition,
   MetricEvidence,
   MetricValue,
+  ServeAnalysisRow,
   Point,
   PointEndings,
   PointScore,
@@ -52,6 +51,7 @@ const METRIC_DEFINITIONS: Omit<MetricDefinition, "definitionVersion" | "scope" |
   { id: "double_faults", group: "serve", unit: "count", higherIsBetter: false },
   { id: "avg_serve_speed", group: "serve", unit: "kmh", higherIsBetter: true },
   { id: "return_error_rate", group: "return", unit: "ratio", higherIsBetter: false },
+  { id: "return.in_play_rate", group: "return", unit: "ratio", higherIsBetter: true },
   { id: "avg_rally_length", group: "rally", unit: "shots", higherIsBetter: null },
   { id: "net_errors", group: "rally", unit: "count", higherIsBetter: false },
   { id: "avg_net_clearance", group: "rally", unit: "m", higherIsBetter: null },
@@ -68,6 +68,8 @@ interface DemoSpec {
   sides: [MatchSide, MatchSide];
   /** Probability that side A wins a rally exchange, per shot. */
   edgeA: number;
+  /** A player whose rally shots of one stroke end in an error this many times as often (a weakness to find in the form section). */
+  weakStroke?: { playerId: string; stroke: StrokeType; errorFactor: number };
 }
 
 const PAIR_METRICS = new Set(["points_won_rate", "avg_rally_length", "volley_winner_rate"]);
@@ -111,6 +113,7 @@ const DEMO_SPECS: DemoSpec[] = [
       side("B", "デモペアD", ["前衛 D1", "後衛 D2"]),
     ],
     edgeA: 0.58,
+    weakStroke: { playerId: "A2", stroke: "forehand", errorFactor: 3.5 },
   },
 ];
 
@@ -276,7 +279,8 @@ function playPoint(
         : null,
     };
 
-    const errorP = (role === "return" ? 0.16 : 0.13) * (1.25 - edge);
+    const weak = spec.weakStroke?.playerId === player && spec.weakStroke.stroke === stroke && role === "rally";
+    const errorP = (role === "return" ? 0.16 : 0.13) * (1.25 - edge) * (weak ? spec.weakStroke!.errorFactor : 1);
     const winnerP = (atNet ? 0.32 : 0.07) * (0.6 + edge);
     const r = rng.next();
     const speed = maybeSpeed(atNet ? 55 : 70, stroke === "smash" ? 130 : 115);
@@ -473,14 +477,12 @@ function buildMatch(spec: DemoSpec, requested: EstimationMode): DemoGeneration {
       { ...DEMO_POSITION_DEFINITION, scope: "player" },
     ],
     metrics: [],
-    insights: [],
     games: gameRows,
     pointEndings: { causes: [], excludedPoints: 0 },
     points,
   };
-  detail.metrics = [...computeMetrics(detail, filledWinners), ...shotAnalysis.cells, ...serveAnalysis.metrics, ...positionAnalysis.cells];
+  detail.metrics = [...computeMetrics(detail, filledWinners, serveAnalysis.serves), ...shotAnalysis.cells, ...serveAnalysis.metrics, ...positionAnalysis.cells];
   detail.pointEndings = computePointEndings(detail.points, filledWinners);
-  detail.insights = buildInsights(detail);
   return { match: detail, shots: shotAnalysis.page, positions: positionAnalysis.data, serves: serveAnalysis };
 }
 
@@ -500,7 +502,30 @@ export function isResolved(p: Point): p is Point & { winner: { side: SideId; sta
   return p.winner?.status === "confirmed";
 }
 
-function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>): MetricCell[] {
+/**
+ * A player's serve rates from that player's `/serves` rows, as the backend
+ * counts them: first serves with a known result (lets left out), and the
+ * points served with a known outcome. The serve section reads the same rows.
+ */
+function playerServeRates(rows: readonly ServeAnalysisRow[], playerId: string): { firstIn: MetricValue; pointsWon: MetricValue } {
+  const own = rows.filter((row) => row.practicalPopulation?.playerId === playerId && row.practicalPopulation.result !== "let");
+  const firsts = own.filter((row) => row.serveNumber === 1);
+  const known = firsts.filter((row) => row.practicalPopulation!.result !== null);
+  const firstIn = known.filter((row) => row.practicalPopulation!.result === "in").length;
+  const served = new Map<string, "won" | "lost" | null>();
+  for (const row of own) if (row.pointId !== null) served.set(row.pointId, row.practicalPopulation!.pointOutcome);
+  const outcomes = [...served.values()].filter((outcome) => outcome !== null);
+  const won = outcomes.filter((outcome) => outcome === "won").length;
+  const rate = (numerator: number, denominator: number, unresolved: number, reason: string): MetricValue =>
+    denominator === 0 ? { kind: "unavailable", reason }
+      : { kind: "reference", value: numerator / denominator, numerator, denominator, unresolved };
+  return {
+    firstIn: rate(firstIn, known.length, firsts.length - known.length, "serve_result_unresolved"),
+    pointsWon: rate(won, outcomes.length, served.size - outcomes.length, "winner_unknown"),
+  };
+}
+
+function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>, serveRows: readonly ServeAnalysisRow[]): MetricCell[] {
   const cells: MetricCell[] = [];
   for (const { side: s, playerId } of match.sides.flatMap(({ id, players }) => [
     { side: id, playerId: null }, ...players.map((player) => ({ side: id, playerId: player.id })),
@@ -559,7 +584,9 @@ function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>):
     };
     pushPointRate("points_won_rate", match.points);
     const servePoints = match.points.filter((p) => p.server?.side === s && (playerId === null || p.server.playerId === playerId));
-    pushPointRate("service_points_won_rate", servePoints);
+    const serveRates = playerId === null ? null : playerServeRates(serveRows, playerId);
+    if (serveRates === null) pushPointRate("service_points_won_rate", servePoints);
+    else push("service_points_won_rate", serveRates.pointsWon);
     pushPointRate("score.break_point_saved_rate", servePoints.filter((point) => {
       const game = match.games.find(({ index }) => index === point.gameIndex);
       if (!point.scoreBefore || game?.isFinalGame !== false) return false;
@@ -588,7 +615,7 @@ function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>):
     // A first serve is in when the point continues without a second serve.
     const firstServes = servePoints.filter((p) => p.shots[0]?.role === "serve");
     const firstIn = firstServes.filter((p) => p.shots[1]?.role !== "serve").length;
-    push("first_serve_in_rate", playerId !== null && firstServes.length === 0 ? { kind: "unavailable", reason: "server_player_unknown" } : {
+    push("first_serve_in_rate", serveRates !== null ? serveRates.firstIn : {
       kind: "confirmed",
       value: ratio(firstIn, firstServes.length),
       numerator: firstIn,
@@ -636,6 +663,22 @@ function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>):
       denominator: returnKnown.length,
       unresolved: receivePoints.length - returnKnown.length,
     });
+
+    // Serves in to this side (or to this player, as its return's hitter) that came back.
+    // Every serve in has a return in the demo; one that ended the point lost is not in play.
+    const returns = match.points.flatMap((p) => {
+      const ret = p.shots.find((shot) => shot.role === "return");
+      return p.server && p.server.side !== s && ret && ownShot(ret) ? [{ point: p, last: p.shots.at(-1) === ret }] : [];
+    });
+    const returnsKnown = returns.filter(({ point, last }) => !last || point.winner !== null);
+    const inPlay = returnsKnown.filter(({ point, last }) => !last || point.winner?.side === s).length;
+    const returnsConfirmed = returnsKnown.length === returns.length && returns.every(({ point, last }) => !last || isResolved(point));
+    const inPlayRate = { value: inPlay / returnsKnown.length, numerator: inPlay, denominator: returnsKnown.length };
+    push("return.in_play_rate", returnsKnown.length === 0
+      ? { kind: "unavailable", reason: "designated_receiver_unknown" }
+      : returnsConfirmed
+        ? { kind: "confirmed", ...inPlayRate }
+        : { kind: "reference", ...inPlayRate, unresolved: returns.length - returnsKnown.length });
 
     const lengths = match.points.map((p) => p.rallyLength).filter((v): v is number => v !== null);
     push("avg_rally_length", {
@@ -712,91 +755,6 @@ export function computePointEndings(points: Point[], filledWinners: ReadonlySet<
     }),
     excludedPoints: points.length - confirmed.length,
   };
-}
-
-// --- Insights ---------------------------------------------------------------
-
-function metric(match: MatchDetail, id: string, s: SideId): MetricValue {
-  const cell = match.metrics.find((m) => m.metricId === id && m.side === s && m.condition === null);
-  if (!cell) throw new Error(`metric ${id} for side ${s} is missing`);
-  return cell.value;
-}
-
-function pct(v: number) {
-  return `${Math.round(v * 100)}%`;
-}
-
-function buildInsights(match: MatchDetail): Insight[] {
-  const insights: Insight[] = [];
-  for (const s of ["A", "B"] as const) {
-    const first = metric(match, "first_serve_in_rate", s);
-    const net = metric(match, "net_errors", s);
-    const ret = metric(match, "return_error_rate", s);
-
-    if (first.kind === "confirmed" && first.value >= 0.66) {
-      insights.push({
-        id: `${s}-serve`,
-        side: s,
-        tone: "strength",
-        title: "1stサーブが安定していました",
-        body: `1stサーブは${first.denominator}本中${first.numerator}本（${pct(first.value)}）入り、サービスゲームの土台になっていました。`,
-        support: "strong",
-        evidence: { metricIds: ["first_serve_in_rate"], link: { view: "court", query: { side: s, role: "serve" } } },
-      });
-    } else if (first.kind === "confirmed") {
-      insights.push({
-        id: `${s}-serve`,
-        side: s,
-        tone: "issue",
-        title: "1stサーブの確率を上げたい",
-        body: `1stサーブの成功は${pct(first.value)}でした。2ndサーブからのポイントが増え、相手に攻められる場面につながっています。`,
-        support: "strong",
-        evidence: { metricIds: ["first_serve_in_rate"], link: { view: "court", query: { side: s, role: "serve" } } },
-      });
-    }
-
-    if (net.kind === "reference" && net.value >= 5) {
-      insights.push({
-        id: `${s}-net`,
-        side: s,
-        tone: "issue",
-        title: "ネットミスでの失点が目立ちます",
-        body: `勝敗が確定したポイントのうち${net.value}ポイントをネットミスで失いました。勝敗が確定していないポイントが${net.unresolved}あるため、実際はもう少し多い可能性があります。`,
-        support: "moderate",
-        evidence: { metricIds: ["net_errors", "avg_net_clearance"], link: { view: "points", query: { cause: "net_error", loser: s } } },
-      });
-    }
-
-    const deep = match.points
-      .flatMap((p) => p.shots)
-      .filter((sh) => sh.role === "rally" && sh.hitter.side === s && sh.landing?.call === "in");
-    const deepShare = deep.filter((sh) => sh.landing && depthZone(Math.abs(sh.landing.y)) === "deep").length / Math.max(deep.length, 1);
-    insights.push({
-      id: `${s}-depth`,
-      side: s,
-      tone: "practice",
-      title: deepShare >= 0.45 ? "深いボールで押し込めています" : "ラリーのボールをもう一段深く",
-      body:
-        deepShare >= 0.45
-          ? `ラリーで入ったボールの${pct(deepShare)}がベースライン寄りに落ちていました。この深さを保ちながら、コースの打ち分けを増やすと次の一手になります。`
-          : `ラリーで入ったボールのうち、ベースライン寄りに落ちたのは${pct(deepShare)}でした。中間に浅く入ったボールから前衛に狙われやすいので、深さを意識した練習をおすすめします。`,
-      support: deep.length >= 30 ? "moderate" : "weak",
-      evidence: { metricIds: [], link: { view: "court", query: { side: s, role: "rally" } } },
-    });
-
-    if (ret.kind === "reference" && ret.value >= 0.2) {
-      insights.push({
-        id: `${s}-return`,
-        side: s,
-        tone: "issue",
-        title: "レシーブで先に崩れています",
-        body: `レシーブのミスが${ret.denominator}本中${ret.numerator}本（${pct(ret.value)}）ありました。まず確実に返す配球を決めておくと安定します。`,
-        support: "moderate",
-        evidence: { metricIds: ["return_error_rate"], link: { view: "court", query: { side: s, role: "return" } } },
-      });
-    }
-  }
-  return insights;
 }
 
 const generations = new Map<string, DemoGeneration>();

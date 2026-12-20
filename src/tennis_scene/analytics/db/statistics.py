@@ -62,6 +62,7 @@ from src.tennis_scene.analytics.shot_outcomes import (
     practical_zone,
     shot_analysis_outcome,
 )
+from src.tennis_scene.analytics.shot_pose_contract import SHOT_POSE_VERSION
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
@@ -280,6 +281,13 @@ def positioning_input_sha256(tables: Tables, policy: InputPolicy) -> str:
     version = f"{POSITION_VERSION}/{ZONE_VERSION}"
     # Position observations precede the choice of statistical reading.
     return _fingerprint(tables, replace(policy, best_estimate=False), version=version, positioning_input=True)
+
+
+def shot_pose_input_sha256(tables: Tables, policy: InputPolicy) -> str:
+    """Fingerprint the strict input rows that select and label shot pose samples."""
+    return _fingerprint(
+        tables, replace(policy, best_estimate=False), version=SHOT_POSE_VERSION, positioning_input=True,
+    )
 
 
 def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:
