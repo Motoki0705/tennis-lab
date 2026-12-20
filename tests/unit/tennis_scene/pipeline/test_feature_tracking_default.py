@@ -67,8 +67,7 @@ def test_default_assets_and_schema_wiring_are_explicit(tmp_path: Path, body_enab
         standard_definition(cfg, source, code_identity='test')
 
 
-@pytest.mark.parametrize('method', ['strongsort_pp', 'deep_ocsort_pose',
-                                   'deep_ocsort_pose_aflink_gsi', 'invalid'])
+@pytest.mark.parametrize('method', ['strongsort_pp', 'strongsort_pp_appearance', 'invalid'])
 def test_standard_pipeline_rejects_comparison_methods(method: str) -> None:
     with pytest.raises(ValueError, match='Production tracking requires'):
         _runtime([f'person_tracking.method={method}'])

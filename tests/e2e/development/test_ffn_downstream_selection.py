@@ -22,7 +22,6 @@ _EXPECTED_DIRECT_CONSUMERS = frozenset(
         "src/tasks/blcs/models/blcs_multiview_axial_model.py",
         "src/tasks/court_detection/models/dinov3_dpt.py",
         "src/tasks/plcs/models/plcs_multiview_axial_model.py",
-        "src/tasks/slcs/models/slcs_model.py",
         "src/utils/models/architectures/transformer_sequence_discriminator.py",
     }
 )
@@ -31,7 +30,6 @@ _CONFIGURATION_SURFACES = (
     "src/tasks/blcs/configuration.py",
     "src/tasks/court_detection/configuration.py",
     "src/tasks/plcs/configuration.py",
-    "src/tasks/slcs/configuration.py",
     "src/utils/models/architectures/transformer_sequence_discriminator.py",
 )
 

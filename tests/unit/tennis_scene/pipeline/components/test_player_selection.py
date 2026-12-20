@@ -28,7 +28,7 @@ from src.tennis_scene.pipeline.contracts import SourceVideo
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
 from src.utils.io import json_value
-from tests.unit.tasks.person_tracking.test_court_candidates import camera_tracks
+from tests.unit.tasks.person_tracking.test_court_linking import camera_tracks
 
 
 def _input(positions: list[tuple[float, float]], seen: np.ndarray) -> PlayerSelectionInput:

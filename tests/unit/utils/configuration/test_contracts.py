@@ -58,7 +58,6 @@ def test_removed_configuration_modules_do_not_redirect(old_module: str) -> None:
         "src.tasks.blcs",
         "src.tasks.court_detection",
         "src.tasks.plcs",
-        "src.tasks.slcs",
         "src.tennis_scene",
         "src.synthetic_data_generation",
         "src.submodules",
@@ -151,56 +150,6 @@ def test_hybrid_audit_declares_input_output_and_optional_scene_paths() -> None:
     assert "must-exist-before-side-effects" in scene.value_constraints
     assert "path-direction:output" in fields["output_dir"].value_constraints
 
-
-
-def test_slcs_boundaries_bind_only_their_actual_public_boundary_schema() -> None:
-    expected = {
-        "analyze_predictions": "SLCS_ANALYSIS_BOUNDARY_SCHEMA",
-        "evaluate": "SLCS_EVALUATION_BOUNDARY_SCHEMA",
-        "make_splits": "SLCS_SPLITS_BOUNDARY_SCHEMA",
-        "precompute_dino_tokens": "SLCS_PRECOMPUTE_BOUNDARY_SCHEMA",
-        "predict_clip": "SLCS_PREDICTION_BOUNDARY_SCHEMA",
-        "train": "SLCS_TRAINING_BOUNDARY_SCHEMA",
-    }
-
-    for script, schema_name in expected.items():
-        boundary = next(
-            contract
-            for contract in BOUNDARY_CONTRACTS
-            if contract.boundary_id == f"src.tasks.slcs.scripts.{script}:main"
-        )
-        schema_symbols = {
-            symbol
-            for symbol in boundary.authority_symbols
-            if symbol.endswith("_BOUNDARY_SCHEMA")
-        }
-        assert schema_symbols == {f"src.tasks.slcs.configuration.{schema_name}"}
-        assert boundary.path_role_authorities
-
-
-def test_slcs_review_declares_its_required_read_only_dataset_root() -> None:
-    boundary = next(
-        item
-        for item in BOUNDARY_CONTRACTS
-        if item.boundary_id == "src.tasks.slcs.scripts.review_dataset:main"
-    )
-    assert boundary.validator_callable == (
-        "src.utils.configuration.paths.NonHydraPathBoundary.validate"
-    )
-    contract = next(
-        item
-        for item in ADAPTER_CONTRACTS
-        if item.adapter_symbol == "src.tasks.slcs.scripts.review_dataset.PATH_BOUNDARY"
-    )
-    assert len(contract.fields) == 1
-    field = contract.fields[0]
-    assert field.path.endswith(".data_root")
-    assert field.required
-    assert {
-        "path-role:data",
-        "path-direction:input",
-        "must-exist-before-side-effects",
-    } <= set(field.value_constraints)
 
 
 def test_synthetic_registry_exposes_only_supported_runtime_boundaries() -> None:
@@ -374,7 +323,6 @@ def test_task_local_boundaries_keep_task_local_configuration_authority(
         "src.tasks.blcs",
         "src.tasks.court_detection",
         "src.tasks.plcs",
-        "src.tasks.slcs",
         "src.tennis_scene",
         "src.synthetic_data_generation",
         "src.submodules",
@@ -406,7 +354,6 @@ def test_every_strict_schema_field_rejects_an_invalid_exact_type() -> None:
         "src.tasks.blcs.configuration.AxialModelConfig",
         "src.tasks.court_detection.configuration.CourtTrainingConfig",
         "src.tasks.plcs.configuration.PLCSTrainingConfig",
-        "src.tasks.slcs.configuration.SLCSTrainingRuntimeConfig",
         "src.tennis_scene.configuration.pipeline.PipelineRuntimeConfig",
         "src.synthetic_data_generation.configuration.ScenePipelineConfiguration",
         "src.submodules.configuration.SubmoduleRuntimeConfig",

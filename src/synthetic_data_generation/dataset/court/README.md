@@ -614,7 +614,7 @@ They are evidence, not balancing objectives.
 CourtKP20 geometry, physical indices, and names. The existing
 `COURT_KP_NAMES`, `COURT_KP_IDX`, `court_keypoints_3d()`, and
 `COURT_SKELETON` must not change their current indices or coordinate meanings,
-because Court Detection, SLCS, BLCS, PLCS, and shared rendering consume them.
+because Court Detection, BLCS, PLCS, and shared rendering consume them.
 
 The shared schema may add aliases/constants that expose, rather than redefine,
 the existing ground contract:

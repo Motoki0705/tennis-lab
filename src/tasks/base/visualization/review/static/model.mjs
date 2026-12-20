@@ -1,19 +1,17 @@
 // Decode the review wire format without depending on the DOM or Three.js.
-// Legacy scenes contain one `entity`; mixed scenes contain `entities`, with
-// each group's buffer starting on the next four-byte boundary.
+// Every scene contains exactly one `entity` group.
 
 export function entityGroups(scene) {
-  const groups = scene.entities ?? [scene.entity];
-  if (!groups.length || groups.some((group) => !group || group.frames !== scene.frame_count)) {
-    throw new Error("Entity groups must share the scene timeline.");
+  const entity = scene.entity;
+  if (!entity || entity.frames !== scene.frame_count) {
+    throw new Error("The entity group must share the scene timeline.");
   }
-  return groups;
+  return [entity];
 }
 
 export function decodeBuffers(buffer, scene) {
   let offset = 0;
   const groups = entityGroups(scene).map((entity) => {
-    offset = Math.ceil(offset / 4) * 4;
     const values = entity.slots * entity.frames;
     const joints = values * entity.joint_count * 3;
     const size = joints * 4 + (entity.orientation ? values * 8 : 0) + (entity.presence ? values : 0);
@@ -36,7 +34,7 @@ export function decodeBuffers(buffer, scene) {
   return groups;
 }
 
-/** Build mixed ball/player entities, including players with only a 3D root. */
+/** Build one renderable entity per slot; single-joint entities use their position as the root. */
 export function buildModel(scene, groups) {
   const entities = [];
   for (const [groupIndex, group] of groups.entries()) {

@@ -13,7 +13,6 @@ import numpy as np
 import pytest
 from omegaconf import OmegaConf
 
-from src.tasks.slcs.data.annotation import load_slcs_annotation
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.multiview_scene import __main__ as scene_cli
@@ -39,6 +38,7 @@ from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import MissingConfigurationKeyError
 from src.utils.io import json_value
+from tests.support.tennis_scene.annotations import read_published_scene
 from tests.support.tennis_scene.video_dataset import add_clip
 from tests.unit.tennis_scene.conftest import v2_scene as v2_scene
 
@@ -249,7 +249,7 @@ def test_report_reads_the_saved_legacy_generation_after_publication(
         assert pending is not None and pending.receipt == journal
         message = r"pending .*updates/multiview_scene/.*match_pipeline"
         with pytest.raises(scene_pointers.ScenePointerUpdateError, match=message):
-            load_slcs_annotation(clip)
+            read_published_scene(clip.clip_dir)
         with pytest.raises(scene_pointers.ScenePointerUpdateError, match=message):
             indexed_scene_path(old.index_path)
         pending_report = tmp_path / "pending-report"
@@ -275,7 +275,7 @@ def test_report_reads_the_saved_legacy_generation_after_publication(
         indexed_scene_path(old.index_path)
         == old.root / "exports" / new_ref.artifact_id / "scene.npz"
     )
-    assert load_slcs_annotation(clip).player_track_ids.tolist() == [47]
+    assert read_published_scene(clip.clip_dir).player_track_ids.tolist() == [47]
     assert json.loads(published["annotation.json"])["scene_schema_version"] == 2
 
     reports = tmp_path / "reports"
@@ -316,7 +316,7 @@ def test_report_reads_the_saved_legacy_generation_after_publication(
         indexed_scene_path(old.index_path)
         == old.root / json.loads(before["annotation.json"])["scene_result"]
     )
-    assert load_slcs_annotation(clip).player_track_ids.size == 0
+    assert read_published_scene(clip.clip_dir).player_track_ids.size == 0
     report(reports)
 
 

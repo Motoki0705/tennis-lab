@@ -103,7 +103,7 @@ class _FixtureRunner(BaseTrainingRunner):
 
 
 @pytest.mark.parametrize(
-    "task", ["ball_detection", "court_detection", "blcs", "plcs", "slcs"]
+    "task", ["ball_detection", "court_detection", "blcs", "plcs"]
 )
 def test_named_run_writes_real_artifacts_on_cpu(
     task: str,
