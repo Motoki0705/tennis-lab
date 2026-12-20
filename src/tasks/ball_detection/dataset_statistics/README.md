@@ -6,7 +6,7 @@ CPUで注釈・pose・区間選択を調べる。モデルを実行せず、元�
 
 ## 構成と入力の固定
 
-[共通 reader](../data/datasets/README.md) が確認した Web・TrackNet・Meiji のサンプルを使う。
+[共通 reader](../data/datasets/README.md) が確認した各出自のサンプルを使う（一覧はそちらを参照）。
 概要は [counts.py](counts.py) の集計をレビュー画面と共有する。全 frame の処理状態、
 点種ごとの frame 数と instance 数、split の内訳を JPEG の復号なしで確認できる。
 

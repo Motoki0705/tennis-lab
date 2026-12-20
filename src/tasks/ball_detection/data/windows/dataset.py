@@ -24,6 +24,7 @@ from src.tasks.ball_detection.data.windows.plan import (
     TemporalTargets,
     build_records,
     manifest_summaries,
+    window_uv,
 )
 from src.utils.data.verification import SharedFileVerification
 
@@ -128,10 +129,8 @@ class FrozenBallWindowDataset(Dataset[dict[str, Any]]):
         codes = data.codes[indices]
         position_valid = (codes == 1) | (codes == 4)
         heatmap_valid = codes != 0
+        uv = window_uv(data.uv[indices], clip.native_size, endpoints=selected.endpoints)
         images = self._read_images(data, start)
-        uv = data.uv[indices]
-        if not np.isfinite(uv).all() or ((uv[position_valid] < 0) | (uv[position_valid] > 1)).any():
-            raise ValueError("Observed coordinates exceed the source endpoint grid")
         pts = data.pts[indices]
         seconds = ((pts - pts[0]).astype(np.float64) * float(Fraction(clip.time_base))).astype(np.float32)
         if not np.isfinite(seconds).all() or (np.diff(seconds) <= 0).any():

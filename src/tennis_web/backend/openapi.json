@@ -144,6 +144,37 @@
         "title": "CourtPoint",
         "type": "object"
       },
+      "EstimatedInputGroup": {
+        "additionalProperties": false,
+        "description": "Distinct substituted fields sharing the same rule, original hold and source table.",
+        "properties": {
+          "count": {
+            "exclusiveMinimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "reason",
+          "table",
+          "count"
+        ],
+        "title": "EstimatedInputGroup",
+        "type": "object"
+      },
       "EstimationMode": {
         "enum": [
           "best_estimate",
@@ -1321,6 +1352,21 @@
             "title": "Estimatekind",
             "type": "string"
           },
+          "estimatedInputBreakdown": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EstimatedInputGroup"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted for strict statistics.",
+            "title": "Estimatedinputbreakdown"
+          },
           "estimatedInputCount": {
             "minimum": 0.0,
             "title": "Estimatedinputcount",
@@ -1667,6 +1713,22 @@
               }
             ],
             "title": "Zonemissingreason"
+          },
+          "zonePopulation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PositionZonePopulation"
+              },
+              {
+                "const": "outside_play",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only present when best-estimate zone statistics use a different slot or omit the moment.",
+            "title": "Zonepopulation"
           }
         },
         "required": [
@@ -2085,6 +2147,17 @@
           },
           "confirmedLost": {
             "$ref": "#/components/schemas/LostCounts"
+          },
+          "estimatedInputBreakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SideEstimatedInputBreakdown"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted for strict statistics."
           },
           "estimatedInputCount": {
             "$ref": "#/components/schemas/SideCounts"
@@ -2749,6 +2822,101 @@
           "reason"
         ],
         "title": "PositionSupport",
+        "type": "object"
+      },
+      "PositionZonePopulation": {
+        "additionalProperties": false,
+        "description": "Attribution and bin used for zone shares, independent of drawable coordinates.",
+        "properties": {
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "won",
+                  "lost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "outcomeMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomemissingreason"
+          },
+          "playerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playerid"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "net_to_service_line",
+                  "service_line_to_baseline",
+                  "behind_baseline"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          },
+          "zoneMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zonemissingreason"
+          }
+        },
+        "required": [
+          "playerId",
+          "side",
+          "outcome",
+          "outcomeMissingReason",
+          "zone",
+          "zoneMissingReason"
+        ],
+        "title": "PositionZonePopulation",
         "type": "object"
       },
       "PracticalMetricEvidence": {
@@ -4869,6 +5037,31 @@
           "B"
         ],
         "title": "SideCounts",
+        "type": "object"
+      },
+      "SideEstimatedInputBreakdown": {
+        "additionalProperties": false,
+        "properties": {
+          "A": {
+            "items": {
+              "$ref": "#/components/schemas/EstimatedInputGroup"
+            },
+            "title": "A",
+            "type": "array"
+          },
+          "B": {
+            "items": {
+              "$ref": "#/components/schemas/EstimatedInputGroup"
+            },
+            "title": "B",
+            "type": "array"
+          }
+        },
+        "required": [
+          "A",
+          "B"
+        ],
+        "title": "SideEstimatedInputBreakdown",
         "type": "object"
       },
       "SidePracticalMetricEvidence": {

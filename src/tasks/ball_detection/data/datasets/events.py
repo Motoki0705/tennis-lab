@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field
 
 from src.tasks.ball_detection.data.datasets.contracts import (
+    EXACT_INTEGER,
     Index,
     Indices,
     PositiveFloat,
@@ -25,7 +26,7 @@ from src.tennis_scene.ball_event_labels import (
 )
 
 EventKind = Literal["shot", "bounce", "net", "unknown"]
-Sides = Literal[-1, 1]
+Sides = Annotated[Literal[-1, 1], EXACT_INTEGER]
 Window = Annotated[tuple[Index, Index], Field(strict=False)]
 CameraIds = Annotated[tuple[Identifier, ...], Field(strict=False)]
 
@@ -79,7 +80,7 @@ class ServeObservation(Document):
 
 
 class ServeAttempt(ServeObservation):
-    serve_number: Literal[1, 2] | None
+    serve_number: Annotated[Literal[1, 2], EXACT_INTEGER] | None
     replay_index: Index | None
 
 

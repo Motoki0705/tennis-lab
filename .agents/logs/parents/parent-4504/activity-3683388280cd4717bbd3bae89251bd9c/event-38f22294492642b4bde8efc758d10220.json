@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "ee225ad7a5f5da02d468bfbd9cf4b520f5ad67e74ee8eaa836345b068e961a5d",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "evaluation": "stop",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "8a9a72f16ed544b48b4b9d43984d8f60",
+          "instruction": "Execute parent.merge-hold",
+          "operation": "stop",
+          "summary": "parent.merge-hold",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "reason": "画面を変える PR。main に入ると Vercel が本番へ自動デプロイし、本番 API（12/6 版）と合わない。指摘の修正と再レビューは進め、マージは DB・API と同じ時間帯に、人が Vercel を確認できるときに行う。",
+      "recheck_scope": [],
+      "resume_conditions": [
+        "親が保留の理由を再確認し、同じ進行に続行を指示する。"
+      ],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "f7bf1d6f325449a1ac45a7fc9a4605d6",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-hold; artifact=operation judgement; content_sha256=86c5316c4cfb054562587d6d4adf8cafd557fb34f1b1da118f7858d228de397e; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "38f22294492642b4bde8efc758d10220",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "3683388280cd4717bbd3bae89251bd9c",
+      "delegation": null,
+      "issue": null,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-20T00:38:41.314193+00:00"
+      },
+      "recorded_at": "2026-12-20T00:38:41.314215+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

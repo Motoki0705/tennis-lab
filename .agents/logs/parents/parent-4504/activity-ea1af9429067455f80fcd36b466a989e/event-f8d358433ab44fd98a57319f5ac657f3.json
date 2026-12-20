@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "ce0a4afba2e01d586acd6592fa1c91998d619fa11e86cc2c27db6271200a7bdd",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "evaluation": "stop",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "81993422a40742699d52e319b15bab19",
+          "instruction": "Execute parent.merge-hold",
+          "operation": "stop",
+          "summary": "parent.merge-hold",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4504"
+        }
+      ],
+      "reason": "マージ前に人の確認を待つ（案Aのまま main に入れてよいか）。blocker が出ても #4850 に従い再レビューせず、回答と CI を人に渡して止める。",
+      "recheck_scope": [],
+      "resume_conditions": [
+        "親が保留の理由を再確認し、同じ進行に続行を指示する。"
+      ],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "4e702741bb224bf4877a57cab225584e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-hold; artifact=operation judgement; content_sha256=96fed9180cf35ccf1339eec6ee26419721d993cdf6cde5938d730bc032d29007; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "f8d358433ab44fd98a57319f5ac657f3",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "ea1af9429067455f80fcd36b466a989e",
+      "delegation": null,
+      "issue": null,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-20T07:42:53.993392+00:00"
+      },
+      "recorded_at": "2026-12-20T07:42:53.993448+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

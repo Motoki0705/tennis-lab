@@ -18,6 +18,8 @@ from src.tasks.ball_detection.data.augmentation.spatial import (
     BallDetectionAugmentation,
     make_sample_rng,
 )
+from src.tasks.ball_detection.data.coordinates import heatmap_center
+from src.tasks.ball_detection.data.datasets.contracts import inside
 from src.tasks.ball_detection.data.types import BallDetectionSample
 from src.utils.data.heatmaps import generate_gaussian_heatmaps
 
@@ -137,6 +139,12 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
                     f"{window.window_id} has {len(frame.points)} positive balls in "
                     f"one frame, exceeding data.max_instances={self.max_instances}."
                 )
+            for point in frame.points:
+                if not inside(point, window.original_size, pixel_centers=window.endpoints):
+                    raise ValueError(
+                        f"{window.window_id} frame {frame.frame_id}: ball {point} "
+                        f"outside the stored image {window.original_size}"
+                    )
             frames_hwc.append(self._to_model_rgb(frame.image_bgr))
             coords_image.append(
                 [(x * dst_w / src_w, y * dst_h / src_h) for x, y in frame.points]
@@ -149,6 +157,7 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
                 coords_image,
                 visibility,
                 rng=make_sample_rng(window_index),
+                endpoints=window.endpoints,
             )
 
         image_tensors: list[np.ndarray] = []
@@ -166,9 +175,11 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
                     for (x, y), vis in zip(frame_coords, frame_visibility, strict=True)
                 ]
             if frame_coords:
+                # Project only the Gaussian centre. Evaluation uses the
+                # original subpixel coordinates, even for edge observations.
                 normalized_centers = [
-                    self._to_normalized_xy(x_img=x, y_img=y, width=image_w, height=image_h)
-                    for x, y in frame_coords
+                    heatmap_center(x, y, image_w, image_h) if vis > 0 else (0.0, 0.0)
+                    for (x, y), vis in zip(frame_coords, frame_visibility, strict=True)
                 ]
                 instance_heatmaps = generate_gaussian_heatmaps(
                     size_hw=self.heatmap_size,
@@ -219,18 +230,6 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
         rgb: np.ndarray = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
         normalized: np.ndarray = rgb.astype(np.float32) / 255.0
         return normalized
-
-    @staticmethod
-    def _to_normalized_xy(
-        *,
-        x_img: float,
-        y_img: float,
-        width: int,
-        height: int,
-    ) -> tuple[float, float]:
-        x_norm = 0.0 if width <= 1 else x_img / float(width - 1)
-        y_norm = 0.0 if height <= 1 else y_img / float(height - 1)
-        return x_norm, y_norm
 
     @staticmethod
     def _parse_size(value: Any, *, name: str) -> tuple[int, int]:

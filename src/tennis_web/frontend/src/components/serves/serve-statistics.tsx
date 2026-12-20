@@ -1,4 +1,4 @@
-import { reasonLabel } from "@/lib/contract/statistics-copy";
+import { EstimateDetails, HoldReasons } from "@/components/metrics/evidence-details";
 import { EstimateMark, MetricText, PRACTICAL_SOURCE_LABEL } from "@/components/metrics/metric-value";
 import type { ServeMetric, ServeMetricGroup } from "@/lib/contract/serve-analysis";
 import type { MetricUnit, PracticalSource } from "@/lib/contract/types";
@@ -17,7 +17,6 @@ function MetricDetails({ label, metric, unit, sources, matchId }: {
 }) {
   const { value, evidence } = metric;
   const { denominator, numerator, unknownCount, bySource } = evidence.practical;
-  const reasons = Object.entries(evidence.unknownByReason).map(([reason, count]) => `${reasonLabel(reason)} ${count}本`);
   const estimates = (Object.entries(bySource) as [PracticalSource, number][])
     .map(([source, count]) => `${PRACTICAL_SOURCE_LABEL[source]} ${count}本`);
   return (
@@ -31,12 +30,14 @@ function MetricDetails({ label, metric, unit, sources, matchId }: {
           {unknownCount > 0 && ` ・ 保留 ${unknownCount}本`}
         </span>
         {estimates.length > 0 && <span className="block text-muted-foreground">{estimates.join("、")}</span>}
-        {(reasons.length > 0 || denominator !== evidence.denominator || numerator !== evidence.numerator) && (
+        <EstimateDetails evidence={evidence} />
+        {(evidence.unknownCount > 0 || denominator !== evidence.denominator || numerator !== evidence.numerator) && (
           <span className="block text-muted-foreground">
             厳格な集計 {evidence.denominator}本{unit === "ratio" && `中 ${evidence.numerator}本`}
-            {reasons.length > 0 && `（保留 ${reasons.join("、")}）`}
+            {evidence.unknownCount > 0 && `（保留 ${evidence.unknownCount}本）`}
           </span>
         )}
+        <HoldReasons counts={evidence.unknownByReason} excluded={evidence.excludedByReason} unit="本" />
         {sources.length > 0 && (
           <details className="mt-1">
             <summary className="cursor-pointer py-1 font-medium text-primary">

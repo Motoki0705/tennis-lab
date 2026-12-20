@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
+import { ServeList } from "../src/components/serves/serve-list";
+import { SelectionCard } from "../src/components/viz3d/controls";
 import { playerSubject } from "../src/lib/contract/metric-subject";
 import { checkServeAnalysis, serveConditionKey, serveMetricSpecs, type ServeMetricGroup } from "../src/lib/contract/serve-analysis";
 import type { Point, ServeAnalysis, ServeAnalysisRow } from "../src/lib/contract/types";
 import { serveSample } from "../src/lib/demo/analytics-rules";
 import { demoMatches, demoServeAnalysis } from "../src/lib/demo/generate";
 import { serveItem, serveItemsByTeam } from "../src/lib/viz3d/adapters";
+import { serveToTrajectory } from "../src/lib/viz3d/serves";
 import { labServes } from "../src/lib/viz3d/synthetic/lab";
 
 const [match] = demoMatches();
@@ -191,6 +196,39 @@ test("the adapter keeps flight pieces, bounce evidence and the authorized point 
   assert.deepEqual(held.point, item.point);
   assert.equal(serveItem({ ...row, pointId: null }, null).point, null);
   assert.throws(() => serveItem(row, match.points[1]), /Mismatched point/);
+});
+
+test("the serve list and trajectory distinguish number and result conflicts from missing facts", () => {
+  const row = response.serves.find((serve) => serve.trajectory);
+  assert.ok(row);
+  const conflict = "outcome_gt_serve_conflict";
+  const attempt = (serveNumber: 1 | null, result: "fault" | null, reason: string, conflictingAttemptFields: string[] = []) => serveItem({
+    ...row, pointId: null, displayName: null, practicalPopulation: undefined,
+    serveNumber, serveNumberMissingReason: serveNumber === null ? reason : null,
+    result, resultMissingReason: result === null ? reason : null,
+    evidence: { ...row.evidence, conflictingAttemptFields },
+    outcome: result === null
+      ? { result, kind: "unavailable", source: null, holdReason: reason }
+      : { result, kind: "confirmed", source: "reviewed_serve_outcome", holdReason: null },
+  }, null);
+  const reason = "サーブの確認結果と他の記録が食い違っていた";
+  for (const [item, expected] of [
+    [attempt(null, "fault", conflict), `サーブ番号に矛盾（${reason}） · フォルト`],
+    [attempt(1, null, conflict), `第1サーブ · サーブ結果に矛盾（${reason}）`],
+    [attempt(null, null, "serve_contact_uncertain", ["result"]), `番号不明のサーブ · サーブ結果に矛盾（${reason}）`],
+    [attempt(null, "fault", "serve_number_unknown"), "番号不明のサーブ · フォルト"],
+    [attempt(1, null, "serve_result_unresolved"), "第1サーブ · 結果不明"],
+  ] as const) {
+    const trajectory = serveToTrajectory(item);
+    const list = renderToStaticMarkup(createElement(ServeList, { matchId: match.id, serves: [item] }));
+    const card = renderToStaticMarkup(createElement(SelectionCard, {
+      title: trajectory.label, details: trajectory.details, point: trajectory.point, onClear: () => {},
+    }));
+    for (const html of [list, card]) {
+      assert.ok(html.includes(`>${expected}</p>`), expected);
+      assert.doesNotMatch(html, /outcome_gt_serve_conflict/);
+    }
+  }
 });
 
 test("serve details are grouped by the practical observation used by the saved cell", () => {

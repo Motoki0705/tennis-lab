@@ -73,6 +73,8 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 
 `evidence.estimatedInputCount` は選択したセルの `filters.confirmation_evidence.estimated_input_count` です。最善推定で補った入力の数で、strict では旧形式も含めて 0 です。失点グラフにも `pointEndings.causes[].estimatedInputCount` で A・B ごとの件数を渡します。`evidence.practical.estimatedCount` は実用集計で推定・自動判定を使った観測数で、strict でも正の値を取ります。
 
+最善推定では `estimatedInputBreakdown` に、保存した `estimated_inputs` を規則 `rule`・元の保留理由 `reason`・出所の表 `table` の組で数えた `count` を返します。行 ID と補った値は含みません。セル内の合計は `estimatedInputCount` と一致し、補った入力がなければ空配列です。失点内訳では同じ項目の `A` と `B` にそれぞれの配列を返します。strict ではこの項目を省きます。保存件数やモードの不一致、同じ入力フィールドの重複はエラーです。
+
 `evidence.practical` に実用集計の版、分子・分母、保留数、推定に使った根拠の種類別件数が入ります。`evidence.strictValue` に選択した世代内の実用集計適用前の値や区間を保持し、`evidence` の `numerator`、`denominator`、`unknownByReason`、`excludedByReason` には厳格な集計の件数が入ります。`snapshotId` は `metrics evidence --id` で照会できます。実用集計が保存される前の世代は `metrics_stale` になり、元の入力を指定して `metrics generate` を再実行すると閲覧できます。 [集計の規則](../../tennis_scene/analytics/README.md#regenerate-statistics-and-inspect-a-cell)
 
 セルは `(metricId, side, condition)` で一意です。得点側を対象とする定義は `scope: "side"` で、セルの `side` は `A` または `B` です。ペア、選手、点を対象とする定義は `scope: "match"` で、セルの `side` は `null` です。analytics の同じ指標 ID が両方の対象を持ちうるときは、Web の `match` 定義の ID に `:match` を付けます。`condition` は条件なしで `null` です。条件がある場合はフィルタ、bin 版、得点側以外の対象から作る安定した文字列です。内容の参照には `evidence` を使います。比較表には `scope: "side"` と `condition: null` を満たす A・B のセルを表示します。
@@ -138,6 +140,8 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 `*MissingReason` を返します。位置の観測・有効性と時間の不確かさは `quality`、同一性・ペア・確定勝敗の根拠は
 `evidence`、SceneResult の版と SHA-256 は `input` に入ります。`reviewed_sequence` の範囲外、
 または該当入力の位置を抽出していない試合では、空の応答に `unavailableReason` を付けます。
+
+最善推定でエリア集計に使う選手・ペア・得失点・ゾーンが観測と異なる行には、照合用の `zonePopulation` を付けます。プレー外の打点を集計から外した場合は `"outside_play"` です。行の絞り込み、`coverage` と図に描く座標は観測に基づきます。
 
 試合詳細の `metrics[]` に A/B 別の `position.zone_share` を返します。勝敗が確定した各局面で
 `candidateCount` は片側2枠を数えます。ゾーンが分かった枠が分母となり、残りは

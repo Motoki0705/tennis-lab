@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import asdict, replace
 from itertools import product
 from pathlib import Path
 from typing import Any, get_args
@@ -11,6 +12,7 @@ from scripts.tennis_web.verify_match import (
     _compare_position_point_ends,
     _compare_serve_analysis,
     _require_serve_inventory,
+    _sequence_cause_estimates,
 )
 from scripts.tennis_web.verify_match_positions import _require_position_page
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
@@ -23,6 +25,9 @@ from src.tennis_scene.analytics.positioning_contract import (
     PositionPhase,
     PositionZone,
 )
+from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
+from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
+from src.tennis_scene.analytics.statistics_outcomes import PointFacts
 from src.utils.tennis_scoring import ScoreCount
 
 
@@ -104,10 +109,7 @@ def test_verifier_rejects_serve_or_trajectory_loss(
         )
 
 
-@pytest.mark.parametrize("missing", ["winner_and_cause", "cause_only"])
-def test_verifier_rejects_missing_outcomes_even_when_api_and_receipt_agree(
-    missing: str,
-) -> None:
+def _reviewed_point(*, no_winner: bool = False) -> tuple[dict[str, Any], dict[str, Any], References]:
     clip = "match_001/clip_000"
     reference = References(
         (
@@ -122,9 +124,8 @@ def test_verifier_rejects_missing_outcomes_even_when_api_and_receipt_agree(
                 confidence="high",
             ),
         ),
-        {"terminal_cause_review_conflicts": []},
+        {"terminal_cause_review_conflicts": [], "terminal_gt_sha256": "a" * 64},
     )
-    no_winner = missing == "winner_and_cause"
     score = None if no_winner else {"games": [0, 0], "points": [1, 0]}
     row = {
         "clip_id": clip,
@@ -165,14 +166,82 @@ def test_verifier_rejects_missing_outcomes_even_when_api_and_receipt_agree(
         "points": [point],
         "pointEndings": {
             "excludedPoints": 1,
-            "causes": [{"cause": "net_error", "lost": {"A": None, "B": None}}],
+            "causes": [{"cause": "net_error", "confirmedLost": {"A": None, "B": None}}],
         },
         "coverage": {
             "pointsWithWinner": int(not no_winner),
             "pointsWithConfirmedWinner": int(not no_winner),
         },
     }
+    return detail, row, reference
+
+
+@pytest.mark.parametrize("missing", ["winner_and_cause", "cause_only"])
+def test_verifier_rejects_missing_outcomes_even_when_api_and_receipt_agree(
+    missing: str,
+) -> None:
+    no_winner = missing == "winner_and_cause"
+    detail, row, reference = _reviewed_point(no_winner=no_winner)
     with pytest.raises(
         ValueError, match="winner or score" if no_winner else "terminal cause or hold"
     ):
-        _compare_point_outcomes(detail, {"point_outcomes": [row]}, reference)
+        _compare_point_outcomes(detail, {"point_outcomes": [row]}, reference, {})
+
+
+@pytest.mark.parametrize(
+    ("source", "confidence", "hold", "rule"),
+    [
+        ("ai_draft", "high", "terminal_gt_source_not_selected", "unreviewed_point_sequence_cause"),
+        ("human_reviewed", "low", "terminal_gt_below_min_confidence", "sequence_cause_agrees_with_review"),
+    ],
+    ids=["draft", "review-agreement"],
+)
+def test_verifier_keeps_sequence_estimates_separate_from_confirmed_losses(
+    source: str, confidence: str, hold: str, rule: str,
+) -> None:
+    detail, row, reference = _reviewed_point()
+    [ref] = reference.points
+    ref = replace(ref, provenance=source, confidence=confidence)
+    reference = replace(reference, points=(ref,))
+    estimate = EstimatedInput("match_sequence_points", 17, "terminal_cause", hold, rule, "net_error")
+    point = PointFacts(
+        {"id": 1}, {"clip_id": ref.clip_id}, (), (), {}, {}, play_inputs={"terminal_cause": (estimate,)},
+    )
+    data = StatisticsInput((), (), {1: point}, (), (), (), best_estimate=True)
+    row.update(
+        label_source_kind=source, confidence=confidence, terminal_cause="net_error",
+        terminal_cause_source="match_sequence", terminal_cause_hold=None,
+    )
+    saved = asdict(estimate)
+    report = {
+        "mode": "reviewed_sequence", "estimation_mode": "best_estimate", "point_outcomes": [row],
+        "point_results": [{"point_id": 1, "estimated_inputs": [saved]}],
+    }
+    detail["points"][0].update(
+        terminalCause="net_error", terminalCauseHoldReason=None,
+        terminalCauseEvidence={"source": "match_sequence", "gtVersion": None, "reviewKind": None, "confidence": None},
+    )
+    practical = {"A": {"value": 0}, "B": {"value": 1}}
+    detail["pointEndings"]["causes"][0].update(lost={"A": 0, "B": 1}, practical=practical)
+    detail["metrics"] = [
+        {"metricId": "point.terminal_cause_count", "side": side,
+         "evidence": {"filters": {"terminal_cause": "net_error"}, "practical": evidence}}
+        for side, evidence in practical.items()
+    ]
+    estimates = _sequence_cause_estimates(data, report)
+    result = _compare_point_outcomes(detail, report, reference, estimates)
+    assert result["terminal_cause_estimates"] == {rule: 1}
+    assert result["terminal_causes_matching_evaluation"] == result["losses_counted_points"] == 0
+    assert not result["terminal_cause_holds"]
+
+    strict = {**report, "estimation_mode": "strict"}
+    strict_estimates = _sequence_cause_estimates(replace(data, best_estimate=False), strict)
+    with pytest.raises(ValueError, match="terminal cause or hold"):
+        _compare_point_outcomes(detail, strict, reference, strict_estimates)
+    if source == "human_reviewed":
+        unknown = replace(reference, points=(replace(ref, terminal_cause=None),))
+        with pytest.raises(ValueError, match="conflicts with the review"):
+            _compare_point_outcomes(detail, report, unknown, estimates)
+    saved["row_id"] = 18
+    with pytest.raises(ValueError, match="Terminal cause evidence differs"):
+        _sequence_cause_estimates(data, report)

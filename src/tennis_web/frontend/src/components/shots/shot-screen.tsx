@@ -1,6 +1,6 @@
 "use client";
 
-import { reasonLabel } from "@/lib/contract/statistics-copy";
+import { holdLabel } from "@/lib/contract/statistics-copy";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { parseParam, Segmented } from "@/components/controls/segmented";
@@ -62,7 +62,7 @@ function reasons(counts: Record<string, number>): string {
   return Object.entries(counts)
     .filter(([, n]) => n > 0)
     .sort((a, b) => b[1] - a[1])
-    .map(([code, n]) => `${reasonLabel(code)} ${n}本`)
+    .map(([code, n]) => `${holdLabel(code)} ${n}本`)
     .join("・");
 }
 

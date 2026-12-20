@@ -96,6 +96,18 @@ R4 の移動直前の `47ef662da` には全件の個別時間がないため、�
 | R5 `test_explicit_file_selection_keeps_previous_generations_without_recopying_them` | 復元した latest.json の参照を旧世代へ戻し、checkpoint-new.pt と checkpoint.pt の差を検出 | 0.036 | 0.034 |
 | R5 `test_domain_scores_use_existing_unweighted_metric_contract` | 選手位置誤差を700 m に置換し、期待値2 m との差を検出 | 0.153 | 0.061 |
 
+### main（`a7c790a31`）の取り込み
+
+main から入った CPU Unit のうち、外部4データセットの小さな動画を符号化して生成する23関数59件は、[実行時の検査](../unit_boundaries.py) の `VideoStream.encode` で失敗した。関数本体を変えずに Integration へ移した（distribution の1件は関数内の import を先頭へ移しただけ）。リリースの文字列・ファイル木・設定の解析と拒否を確かめる9関数は動画を作らないため、Unit に残した。
+
+| main の Unit（`tests/unit/tasks/ball_detection/` 以下） | 移動先 | 件数 |
+|---|---|---:|
+| `generate_dataset/test_external_sources.py` の19関数 | `tests/integration/tasks/ball_detection/generate_dataset/test_external_sources.py` | 54 |
+| `data/test_external_datasets.py` の全3関数 | `tests/integration/tasks/ball_detection/data/test_external_datasets.py` | 4 |
+| `data/test_distribution.py::test_external_datasets_travel_by_whole_recordings` | `tests/integration/tasks/ball_detection/data/test_distribution.py` | 1 |
+
+衝突した `tests/unit/tasks/ball_detection/data/datasets/test_dataset.py` では、main が追加した保存形式の整数・小数の検証2件を Unit に残した。Integration へ移した4カメラの選択試験には、main の `pseudo_labels` 引数を反映した。
+
 ### D:/E: の中断位置
 
 [全6,255件の変換規則](storage.tsv) は旧関数ごとに、旧 node の角括弧内の先頭に追加する文字列を示す。ファイルは `tests/integration/agents_ops/test_storage_tier_{crash,recovery}_boundaries.py` のまま。たとえば `test_mirror_new_persistence_boundary[000-…]` は `test_persistence_boundary[mirror-new-000-…]` になる。全6,255件で変換後の ID を照合した。代表の識別子は操作または復旧経路と0始まりの中断位置を示し、`-` は網羅版のみ。旧版と同じ書き込み順の27件、代表中断14件、再中断5件に所有者競合2件を加えた48件を通常実行する。残る6,209位置固有の問題には [網羅版](../../../.agents/ops/storage_tier/README.ja.md) が必要。統合前に計6,257件の収集を確認した。網羅版の全件実行は未確認。
