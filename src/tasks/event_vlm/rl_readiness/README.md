@@ -30,8 +30,8 @@ pilot は事前固定した A1 64問、DB QA 48問（各問種4問）の部分�
 
 ## 採点と分母
 
-- A1 は [`evaluation/scoring.py`](../evaluation/scoring.py) の厳格な `submit_contact` 採点に接続する。大分類は `kind` 一致、詳細分類は `(kind, subtype)` 一致。どちらも教師の `status=resolved` の816問が対象。完全一致は `(status, kind, subtype)` の一致を848問で測る。
-- DB QA は [`score_answer`](../db_qa/scoring.py) の型付き採点を全419問に使う。`contact_a1` 問は `submit_contact` を検査して JSON に変換して渡す。
+- A1 は [`evaluation/scoring.py`](../evaluation/scoring.py) の厳格な `submit_contact` 採点に接続する。大分類は `kind` 一致、詳細分類は `(kind, subtype)` 一致。どちらも教師の `status=resolved` が対象で、全 val は816問、quarter は204問。完全一致は `(status, kind, subtype)` の一致を全 val では848問、quarter では211問で測る。
+- DB QA は [`score_answer`](../db_qa/scoring.py) の型付き採点を全 val では419問、quarter では106問に使う。`contact_a1` 問は `submit_contact` を検査して JSON に変換して渡す。
 - 全問題で [`score_completion`](../rl/rewards.py) の階層報酬と内訳を保存し、A1 は大分類と完全一致の評価側・報酬側の比較件数と不一致件数を出す。評価側は `length` でも末尾まで構文が成立している回答を採点する。打ち切り時の報酬は常に0で、回答カテゴリは `truncated` とする。
 - 失敗カテゴリは `truncated`、`think_unclosed`（`</think>` が一意の終端として成立しない）、`parse_error`（ツールや回答の構文・型違反）、`invalid_label`（`submit_contact` の値がラベルの契約に違反）の順に判定する。型付き DB QA の enum は許容値外も既存採点器の `parse_error` に従う。構文失敗率には思考境界の失敗と採点器の `parse_error` を数え、打ち切り率とは独立に出す。
 - 正規化カテゴリは A1 大分類が `kind`、詳細と完全一致が `(status, kind, subtype)`。大分類で `no_event` と `unresolved` が出た場合はその status を保持する。DB QA は `score_answer` が返す正規化した enum、整数、未丸めの解析値から秒を 0.125 s 刻みへ最近接丸めした値（同距離では偶数刻み）、または contact の3要素。合法な `no_event`、`unresolved` も有効回答に含む。失敗は `['failure', <カテゴリ>]` で表す。

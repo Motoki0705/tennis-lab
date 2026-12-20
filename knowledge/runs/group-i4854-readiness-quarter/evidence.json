@@ -1,0 +1,470 @@
+{
+  "m2": {
+    "run": "20261220T084404Z-3b70",
+    "job": "4651",
+    "git": {
+      "commit": "71ad951fc06f76a3f0fb45652c91e6a6c3093956",
+      "branch": "origin/codex/parent-4327-issue-4854-primary",
+      "uv_lock_sha256": "e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958"
+    },
+    "state": "completed",
+    "exit_code": 0,
+    "resume_of": null,
+    "drive_record": "operations/meiji-ia/rl-readiness-4854/20261220T084404Z-3b70",
+    "drive_outputs": "outputs/event_vlm/rl-readiness/quarter-4854-m2/20261220T084404Z-3b70",
+    "command": [
+      "bash",
+      ".agents/skills/tennis-meiji-ia/scripts/remote/run_with_outputs.sh",
+      "bash",
+      "src/tasks/event_vlm/rl_readiness/meiji_ia.sh",
+      "--subset",
+      "quarter",
+      "--seed",
+      "0",
+      "--question-batch-size",
+      "2",
+      "--generation-profile",
+      "event_vlm.rl_readiness.generation.v1"
+    ],
+    "resources": {
+      "cpus": 1,
+      "memory_mb": 65536,
+      "gpu_wait_seconds": 0,
+      "wall_minutes": 177
+    },
+    "gpu": "NVIDIA A100 80GB PCIe",
+    "sampled_peak_mib": 80581,
+    "utc": {
+      "submitted": "2026-12-20T08:44:04Z",
+      "preflight": "2026-12-20T11:07:14Z",
+      "running": "2026-12-20T11:07:45Z",
+      "finalizing": "2026-12-20T13:23:40Z",
+      "completed": "2026-12-20T13:23:40Z"
+    },
+    "seconds_to_completion": {
+      "preflight": 8186,
+      "running": 8155
+    },
+    "phases": {
+      "entropy": {
+        "exit_code": 0,
+        "wall_seconds": 3260.73230993608
+      },
+      "generation": {
+        "exit_code": 0,
+        "wall_seconds": 4788.02374068019
+      },
+      "scoring": {
+        "exit_code": 0,
+        "wall_seconds": 13.149831723887473
+      }
+    },
+    "generated_tokens": 20444033,
+    "entropy_attempt": {
+      "direct_checks": 0,
+      "gpu": "NVIDIA A100 80GB PCIe",
+      "max_direct_error_nats": null,
+      "model_load_seconds": 14.761209972202778,
+      "peak_cuda_allocated_bytes": 10290822656,
+      "peak_cuda_reserved_bytes": 11056185344,
+      "scored_completions": 20288,
+      "scored_tokens": 20444033,
+      "wall_seconds": 3241.0773274791427
+    },
+    "entropy_runtime": {
+      "dtype": "bfloat16",
+      "generation_request_sha256": "ece688f35fbec79886ce236f5d3c54f0d104207e37006109f78ba882a98b9847",
+      "position_chunk_size": 32,
+      "torch": "2.15.0",
+      "transformers": "5.24.1",
+      "verify_direct": false,
+      "vocab_chunk_size": 32768
+    },
+    "questions": 317,
+    "completions": 20288,
+    "groups": 2536,
+    "sha256": {
+      "a1_manifest_sha256": "e391727d1d10eab3e1bc6831b690a83ea9298c1bbeb589bf728b7ea30adf53db",
+      "db_qa_jsonl_sha256": "65cfd621c4f3edc68f4cf8343a2fc2e108cc7ef612982be5092cb24f29c41543",
+      "db_qa_bundle_sha256": "37ded341706cb01cc00e0696ac8c30099d9f7a6a88e3460661f7fc202c1bea5c",
+      "manifest_sha256": "3afa4d5f679a308a9ccf939654a2a5ec553c057c22eb6854e04837a208401c36",
+      "question_ids_sha256": "d8d8c3df984efdfa105ce713c03725907eac549d88417d5be9faac3f7e84292b",
+      "model_files_sha256": "8a380278d0e2dd4ed030869add6de07df161a4b77275a533b29ac488fc878f45",
+      "cpu_budget": "192b3bf4b00a55a2c2dd79ec2444eb9b54c1967fb31a5d85b8da372936a6d377",
+      "status": "f145a472eb1dafe759dbf5c72888a74552267d303b7b86fd0b8a0f546c2168be",
+      "gpu_csv": "fe360d30e70b195efe45ac29e8571b966619a13c0fec70b539a725aa1ee84064",
+      "pipeline": "aa8cc018fb80c4e4812592e1bce93e91ac7b026135c11da14515d1856ef343e7",
+      "request": "ece688f35fbec79886ce236f5d3c54f0d104207e37006109f78ba882a98b9847",
+      "completions": "5614868f594d49d2ceccdbe8c81e34e7f5d74e76e752662daa0c9ffa7628a849",
+      "entropy": "e063a0ef229fc8911a89ac0450d9353cc4c3d67e3f7476a49a30f1afd30a36e4",
+      "scored_completions": "15cfee9cc7c699ddce0d386da45098c61bfbc274a6707fe850560639437be999",
+      "summary": "97bc4fa96b0c461be02488a159b47cbc05521e70264b14c29ad24301881495cf",
+      "common": "f135fbcbaaad96a58024f183273f04f80cbe1ad16693a269ccd63a7cefa1dc51",
+      "pilot_summary": "a6df39b1f071e41a285aac17ede9ee69155a1173fcea6040c6b06e68251ca3ec"
+    },
+    "lsf": {
+      "job_id": "4651",
+      "status": "DONE",
+      "queue": "gpu",
+      "run_seconds": 8196,
+      "source": {
+        "job_id_status_queue_name": "bacct -l",
+        "run_seconds": "bhist -a -w -n 0 (RUN)"
+      }
+    }
+  },
+  "epoch-01": {
+    "run": "20261220T121305Z-c4be",
+    "job": "4652",
+    "git": {
+      "commit": "71ad951fc06f76a3f0fb45652c91e6a6c3093956",
+      "branch": "origin/codex/parent-4327-issue-4854-primary",
+      "uv_lock_sha256": "e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958"
+    },
+    "state": "completed",
+    "exit_code": 0,
+    "resume_of": null,
+    "drive_record": "operations/meiji-ia/rl-readiness-4854/20261220T121305Z-c4be",
+    "drive_outputs": "outputs/event_vlm/rl-readiness/quarter-4854-epoch-01/20261220T121305Z-c4be",
+    "command": [
+      "bash",
+      ".agents/skills/tennis-meiji-ia/scripts/remote/run_with_outputs.sh",
+      "bash",
+      "src/tasks/event_vlm/rl_readiness/meiji_ia.sh",
+      "--subset",
+      "quarter",
+      "--seed",
+      "0",
+      "--question-batch-size",
+      "2",
+      "--generation-profile",
+      "event_vlm.rl_readiness.generation.v1",
+      "--checkpoint",
+      "/hpc_share/$USER/eval-3585/preparation/mixed-3696/merged/epoch-01",
+      "--expected-model-files-sha256",
+      "99ff91fcb34d673f172b66da7762e23d9376147b9334e847573ca68257a7d43e"
+    ],
+    "resources": {
+      "cpus": 1,
+      "memory_mb": 65536,
+      "gpu_wait_seconds": 0,
+      "wall_minutes": 177
+    },
+    "gpu": "NVIDIA A100 80GB PCIe",
+    "sampled_peak_mib": 80617,
+    "utc": {
+      "submitted": "2026-12-20T12:13:05Z",
+      "preflight": "2026-12-20T13:23:52Z",
+      "running": "2026-12-20T13:24:19Z",
+      "finalizing": "2026-12-20T15:32:08Z",
+      "completed": "2026-12-20T15:32:08Z"
+    },
+    "seconds_to_completion": {
+      "preflight": 7696,
+      "running": 7669
+    },
+    "phases": {
+      "entropy": {
+        "exit_code": 0,
+        "wall_seconds": 3173.569825052982
+      },
+      "generation": {
+        "exit_code": 0,
+        "wall_seconds": 4418.609445482958
+      },
+      "scoring": {
+        "exit_code": 0,
+        "wall_seconds": 13.631282815011218
+      }
+    },
+    "generated_tokens": 18210130,
+    "entropy_attempt": {
+      "direct_checks": 0,
+      "gpu": "NVIDIA A100 80GB PCIe",
+      "max_direct_error_nats": null,
+      "model_load_seconds": 6.820028892951086,
+      "peak_cuda_allocated_bytes": 10291277312,
+      "peak_cuda_reserved_bytes": 11182014464,
+      "scored_completions": 20288,
+      "scored_tokens": 18210130,
+      "wall_seconds": 3142.6365119849797
+    },
+    "entropy_runtime": {
+      "dtype": "bfloat16",
+      "generation_request_sha256": "4f8c6f55c4744fd57477ff8dc1c29c1446354ac10e2e038fddcf96790bf2da7f",
+      "position_chunk_size": 32,
+      "torch": "2.15.0",
+      "transformers": "5.24.1",
+      "verify_direct": false,
+      "vocab_chunk_size": 32768
+    },
+    "questions": 317,
+    "completions": 20288,
+    "groups": 2536,
+    "sha256": {
+      "a1_manifest_sha256": "e391727d1d10eab3e1bc6831b690a83ea9298c1bbeb589bf728b7ea30adf53db",
+      "db_qa_jsonl_sha256": "65cfd621c4f3edc68f4cf8343a2fc2e108cc7ef612982be5092cb24f29c41543",
+      "db_qa_bundle_sha256": "37ded341706cb01cc00e0696ac8c30099d9f7a6a88e3460661f7fc202c1bea5c",
+      "manifest_sha256": "3afa4d5f679a308a9ccf939654a2a5ec553c057c22eb6854e04837a208401c36",
+      "question_ids_sha256": "d8d8c3df984efdfa105ce713c03725907eac549d88417d5be9faac3f7e84292b",
+      "model_files_sha256": "4aa7d1ace631b8c09560e5f4c3ee0efc4ceedb5710967c7de1ec71c7b47ee913",
+      "cpu_budget": "1e07fba51750a00c91c9952f3828e200be32a8c76d2a1083e1f9348f2390ccd4",
+      "status": "f4acb8dcf3739bbcc90078a4335577bc614ea7836e179486154bfc2395b01eab",
+      "gpu_csv": "9dce9dbb951d2253db3ec82ade768b03be615379f65380feeec534f30d8f453f",
+      "pipeline": "352e5c4f5511ce0b732c79464ae82550e0c6af9d22f51bed6db17f09471e8cb4",
+      "request": "4f8c6f55c4744fd57477ff8dc1c29c1446354ac10e2e038fddcf96790bf2da7f",
+      "completions": "6dbd2174e07c49218f053764c8a616c7615ab68c6c18dcf187faacec6009abac",
+      "entropy": "45b76d233b5b41065e0d68f7d541823ddb1a51513dc04e0e74caa982d160ade0",
+      "scored_completions": "b1c0f7539f3c9dfd53bdfbfa84fceb9d47385aa84d08886480c0d77776988c6d",
+      "summary": "e2f9ab17f732f164470f70704125145551c7287ab3b7a14072a4f8d8a7a9e46d",
+      "common": "0cd474a5fbeacb203f1b36a664f84703748a6729cc6046649415c00ed9fa4e2c",
+      "pilot_summary": "e80b75afb9c168f805975b2ea8dce6725fa85fb0fa9ee56115224e238f89d24e"
+    },
+    "lsf": {
+      "job_id": "4652",
+      "status": "DONE",
+      "queue": "gpu",
+      "run_seconds": 7706,
+      "source": {
+        "job_id_status_queue_name": "bacct -l",
+        "run_seconds": "bhist -a -w -n 0 (RUN)"
+      }
+    }
+  },
+  "epoch-02": {
+    "run": "20261220T121414Z-10cc",
+    "job": "4653",
+    "git": {
+      "commit": "71ad951fc06f76a3f0fb45652c91e6a6c3093956",
+      "branch": "origin/codex/parent-4327-issue-4854-primary",
+      "uv_lock_sha256": "e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958"
+    },
+    "state": "completed",
+    "exit_code": 0,
+    "resume_of": null,
+    "drive_record": "operations/meiji-ia/rl-readiness-4854/20261220T121414Z-10cc",
+    "drive_outputs": "outputs/event_vlm/rl-readiness/quarter-4854-epoch-02/20261220T121414Z-10cc",
+    "command": [
+      "bash",
+      ".agents/skills/tennis-meiji-ia/scripts/remote/run_with_outputs.sh",
+      "bash",
+      "src/tasks/event_vlm/rl_readiness/meiji_ia.sh",
+      "--subset",
+      "quarter",
+      "--seed",
+      "0",
+      "--question-batch-size",
+      "2",
+      "--generation-profile",
+      "event_vlm.rl_readiness.generation.v1",
+      "--checkpoint",
+      "/hpc_share/$USER/eval-3585/preparation/mixed-3696/merged/epoch-02",
+      "--expected-model-files-sha256",
+      "5f34044b9dca180041e1b8c0ffd89e4e44acd3646cd93e046a9ed1bae5296d74"
+    ],
+    "resources": {
+      "cpus": 1,
+      "memory_mb": 65536,
+      "gpu_wait_seconds": 0,
+      "wall_minutes": 177
+    },
+    "gpu": "NVIDIA A100 80GB PCIe",
+    "sampled_peak_mib": 80619,
+    "utc": {
+      "submitted": "2026-12-20T12:14:14Z",
+      "preflight": "2026-12-20T15:32:18Z",
+      "running": "2026-12-20T15:32:37Z",
+      "finalizing": "2026-12-20T17:30:55Z",
+      "completed": "2026-12-20T17:30:55Z"
+    },
+    "seconds_to_completion": {
+      "preflight": 7117,
+      "running": 7098
+    },
+    "phases": {
+      "entropy": {
+        "exit_code": 0,
+        "wall_seconds": 2818.8710134669673
+      },
+      "generation": {
+        "exit_code": 0,
+        "wall_seconds": 4203.015684546903
+      },
+      "scoring": {
+        "exit_code": 0,
+        "wall_seconds": 12.875161587959155
+      }
+    },
+    "generated_tokens": 16609635,
+    "entropy_attempt": {
+      "direct_checks": 0,
+      "gpu": "NVIDIA A100 80GB PCIe",
+      "max_direct_error_nats": null,
+      "model_load_seconds": 5.225137231871486,
+      "peak_cuda_allocated_bytes": 10291277312,
+      "peak_cuda_reserved_bytes": 11182014464,
+      "scored_completions": 20288,
+      "scored_tokens": 16609635,
+      "wall_seconds": 2789.598601818783
+    },
+    "entropy_runtime": {
+      "dtype": "bfloat16",
+      "generation_request_sha256": "7a0b5847fbeb86daf58a9bbb2e5bc7a5b15efcc9671cdbcec30130aa03f8232b",
+      "position_chunk_size": 32,
+      "torch": "2.15.0",
+      "transformers": "5.24.1",
+      "verify_direct": false,
+      "vocab_chunk_size": 32768
+    },
+    "questions": 317,
+    "completions": 20288,
+    "groups": 2536,
+    "sha256": {
+      "a1_manifest_sha256": "e391727d1d10eab3e1bc6831b690a83ea9298c1bbeb589bf728b7ea30adf53db",
+      "db_qa_jsonl_sha256": "65cfd621c4f3edc68f4cf8343a2fc2e108cc7ef612982be5092cb24f29c41543",
+      "db_qa_bundle_sha256": "37ded341706cb01cc00e0696ac8c30099d9f7a6a88e3460661f7fc202c1bea5c",
+      "manifest_sha256": "3afa4d5f679a308a9ccf939654a2a5ec553c057c22eb6854e04837a208401c36",
+      "question_ids_sha256": "d8d8c3df984efdfa105ce713c03725907eac549d88417d5be9faac3f7e84292b",
+      "model_files_sha256": "68c8cba2640b0b9563977b51d00c6351cca55a336f14b746f88d292492ab149b",
+      "cpu_budget": "6a470555735e888155b2ced5be0cd89fb7ae4190d33ba6cbd7be416023a5bd68",
+      "status": "da8abc0bfdc93819bf62522f23bd565f3ced9966573eaee9abdde48615a3438b",
+      "gpu_csv": "a3c584c89098605d1aef3922231f24499f4bba7b9ef0980c77d4daa5460d0dd3",
+      "pipeline": "77f627034259bc8540303bf0fbcc57e82078a469d0ec32f10e3bb13eafd7d375",
+      "request": "7a0b5847fbeb86daf58a9bbb2e5bc7a5b15efcc9671cdbcec30130aa03f8232b",
+      "completions": "89763f50bfa60679a05fc1ca7d64c9d3aa3f16c7cdc046e6db10bf144eabb7ed",
+      "entropy": "2ce91313baf7bedda1689964c89eb1ef5687f6761f7bf09e7f52101c28206e9f",
+      "scored_completions": "26251a8de8c1cde760b6736e7ad4e5392e597ebc9dbfe64f51395146f1d83a71",
+      "summary": "166fd3db8c63520220da67c527e2e0372df9262bebf239af4b79c5372a6f2ab0",
+      "common": "4da0d067bd359f9e73251cf22984eb8d6b27d24c4bf2873465e10191891c0b90",
+      "pilot_summary": "0e5b658338dcd37903022a8dac0e9a5b6ac6ade58409c3849e275931a7c68865"
+    },
+    "lsf": {
+      "job_id": "4653",
+      "status": "DONE",
+      "queue": "gpu",
+      "run_seconds": 7127,
+      "source": {
+        "job_id_status_queue_name": "bacct -l",
+        "run_seconds": "bhist -a -w -n 0 (RUN)"
+      }
+    }
+  },
+  "epoch-03": {
+    "run": "20261220T121524Z-ea82",
+    "job": "4654",
+    "git": {
+      "commit": "71ad951fc06f76a3f0fb45652c91e6a6c3093956",
+      "branch": "origin/codex/parent-4327-issue-4854-primary",
+      "uv_lock_sha256": "e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958"
+    },
+    "state": "completed",
+    "exit_code": 0,
+    "resume_of": null,
+    "drive_record": "operations/meiji-ia/rl-readiness-4854/20261220T121524Z-ea82",
+    "drive_outputs": "outputs/event_vlm/rl-readiness/quarter-4854-epoch-03/20261220T121524Z-ea82",
+    "command": [
+      "bash",
+      ".agents/skills/tennis-meiji-ia/scripts/remote/run_with_outputs.sh",
+      "bash",
+      "src/tasks/event_vlm/rl_readiness/meiji_ia.sh",
+      "--subset",
+      "quarter",
+      "--seed",
+      "0",
+      "--question-batch-size",
+      "2",
+      "--generation-profile",
+      "event_vlm.rl_readiness.generation.v1",
+      "--checkpoint",
+      "/hpc_share/$USER/eval-3585/preparation/mixed-3696/merged/epoch-03",
+      "--expected-model-files-sha256",
+      "32d9bd6a09db81c1d0dd90f81ad4aaba57d4b501ffc27b971955780fbbe832f5"
+    ],
+    "resources": {
+      "cpus": 1,
+      "memory_mb": 65536,
+      "gpu_wait_seconds": 0,
+      "wall_minutes": 177
+    },
+    "gpu": "NVIDIA A100 80GB PCIe",
+    "sampled_peak_mib": 80553,
+    "utc": {
+      "submitted": "2026-12-20T12:15:24Z",
+      "preflight": "2026-12-20T17:31:05Z",
+      "running": "2026-12-20T17:31:25Z",
+      "finalizing": "2026-12-20T19:25:53Z",
+      "completed": "2026-12-20T19:25:53Z"
+    },
+    "seconds_to_completion": {
+      "preflight": 6888,
+      "running": 6868
+    },
+    "phases": {
+      "entropy": {
+        "exit_code": 0,
+        "wall_seconds": 2753.4345139970537
+      },
+      "generation": {
+        "exit_code": 0,
+        "wall_seconds": 4043.568973343121
+      },
+      "scoring": {
+        "exit_code": 0,
+        "wall_seconds": 13.358217542991042
+      }
+    },
+    "generated_tokens": 15715908,
+    "entropy_attempt": {
+      "direct_checks": 0,
+      "gpu": "NVIDIA A100 80GB PCIe",
+      "max_direct_error_nats": null,
+      "model_load_seconds": 6.093931500799954,
+      "peak_cuda_allocated_bytes": 10291277312,
+      "peak_cuda_reserved_bytes": 11182014464,
+      "scored_completions": 20288,
+      "scored_tokens": 15715908,
+      "wall_seconds": 2722.853479648009
+    },
+    "entropy_runtime": {
+      "dtype": "bfloat16",
+      "generation_request_sha256": "df5538118245b163186077496c9096be82739cdd5b9a53eab70e980e00f1cb90",
+      "position_chunk_size": 32,
+      "torch": "2.15.0",
+      "transformers": "5.24.1",
+      "verify_direct": false,
+      "vocab_chunk_size": 32768
+    },
+    "questions": 317,
+    "completions": 20288,
+    "groups": 2536,
+    "sha256": {
+      "a1_manifest_sha256": "e391727d1d10eab3e1bc6831b690a83ea9298c1bbeb589bf728b7ea30adf53db",
+      "db_qa_jsonl_sha256": "65cfd621c4f3edc68f4cf8343a2fc2e108cc7ef612982be5092cb24f29c41543",
+      "db_qa_bundle_sha256": "37ded341706cb01cc00e0696ac8c30099d9f7a6a88e3460661f7fc202c1bea5c",
+      "manifest_sha256": "3afa4d5f679a308a9ccf939654a2a5ec553c057c22eb6854e04837a208401c36",
+      "question_ids_sha256": "d8d8c3df984efdfa105ce713c03725907eac549d88417d5be9faac3f7e84292b",
+      "model_files_sha256": "e6c6b957b118e1bbc28baccb12fc4be150b3b896ac2b4917a38cd5f6026da2a7",
+      "cpu_budget": "613484e8e923c5280c3d2dfe55fdf4e9393d4c9b080983963d4f048295f7498d",
+      "status": "c100b71fbc1d38171e5855ce584256e000fe9259b5f9241805ef9814624873a8",
+      "gpu_csv": "dc8ff6639ffbfdb6bcb2c4aaaac3878c48b5c703702e349f4c479ba7c4678fb5",
+      "pipeline": "7c17ea5bb9045deffa77ac67a860e451eee117a655611cc70a2d9a9cf497489c",
+      "request": "df5538118245b163186077496c9096be82739cdd5b9a53eab70e980e00f1cb90",
+      "completions": "d2272f0edd9d14da5fc4d97423a3863ead1b2a435c5a66710f9fb1ed956cfbbb",
+      "entropy": "94522fe4fca723fb76cbf77c4435b1e4f905546c4d6e3063a424cb2d128434d6",
+      "scored_completions": "ba27a13f99cbd90f4c6a8cbc76e0372a7da9d1a36d85f6039d1a5b805b367311",
+      "summary": "9cf68e4e2095ce69fc74c663c2434087b163bd654fb35793bc6dfdb6b32882df",
+      "common": "28441e7d402d6e7e6dcb8b85c1d4fcdc2586eb1fe2e54dc02824c3ff72f9cb99",
+      "pilot_summary": "261d39262ee45b740bce6ba56184fc80b298a28fe36da36811e747ceb66f2855"
+    },
+    "lsf": {
+      "job_id": "4654",
+      "status": "DONE",
+      "queue": "gpu",
+      "run_seconds": 6897,
+      "source": {
+        "job_id_status_queue_name": "bacct -l",
+        "run_seconds": "bhist -a -w -n 0 (RUN)"
+      }
+    }
+  }
+}
