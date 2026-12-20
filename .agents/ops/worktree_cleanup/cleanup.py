@@ -13,6 +13,7 @@ from . import inventory, migration
 from .lifecycle import Stopper
 from .registry import assigned_roots
 from .storage import (
+    LIFETIME_HOURS,
     LIFETIME_NS,
     CleanupError,
     State,
@@ -188,7 +189,7 @@ class Cleaner:
         if error:
             raise CleanupError(error)
         if row["created_at_ns"] + LIFETIME_NS > now:
-            raise CleanupError("worktree has not reached 336 hours")
+            raise CleanupError(f"worktree has not reached {LIFETIME_HOURS} hours")
         quarantine = self.repo / ".claude/worktrees" / (".expired-" + row["id"])
         if row.get("quarantine") not in {None, str(quarantine)}:
             raise CleanupError("invalid persisted quarantine path")
@@ -301,17 +302,7 @@ class Cleaner:
             sync_directory(quarantine.parent)
         if quarantine.exists() or quarantine.is_symlink():
             raise CleanupError("worktree directory remains after removal")
-        state.log(
-            row,
-            decided_at=utc(now),
-            phase="done",
-            deleted=True,
-            **(
-                {"released_parents": row["released_parents"]}
-                if "released_parents" in row
-                else {}
-            ),
-        )
+        state.log(row, decided_at=utc(now), phase="done", deleted=True)
         row.update(phase="deleted", deleted_at=utc(now))
         state.save()
 
@@ -392,14 +383,7 @@ class Cleaner:
                         phase="failed",
                         deleted=False,
                         error=str(exc),
-                        **(
-                            {"released_parents": row["released_parents"]}
-                            if "released_parents" in row
-                            else {}
-                        ),
                     )
-                if "released_parents" in row:
-                    result["released_parents"] = row["released_parents"]
                 result["head"] = row.get("head")
                 results.append(result)
             # An expired unsafe path is a failure requiring repair, not a

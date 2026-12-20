@@ -69,7 +69,7 @@ For operational units, use `spin ops install` and then `spin ops on <target>` wi
 | `spin typecheck [PATHS...]` | Run mypy on changes from `origin/main` by default. Use `--all` to check the entire project |
 | `spin test [PYTEST_ARGS...]` | Run pytest with `local_data`, `cuda` and `postgres` markers excluded. Options include `--all`, `--coverage` and `--serial` |
 | `spin setup [OPTIONS]` | Update the checkout using the same options and steps as `bootstrap.sh` |
-| `spin worktrees scan\|cleanup [--dry-run]` | Check or enforce the 336-hour limit for registered worktrees. See [worktree cleanup](../.agents/ops/worktree_cleanup/README.md) |
+| `spin worktrees scan\|cleanup [--dry-run]` | Check or enforce the retention limit for registered worktrees. See [worktree cleanup](../.agents/ops/worktree_cleanup/README.md) |
 
 ```bash
 .venv/bin/python -m spin lint --changed

@@ -482,7 +482,7 @@ payloadを未照合のまま再帰削除する経路は使わない。
 既存symlinkのある初期化dry-runは、atimeを動かすリンク先の検査を読取り前に拒否する。
 初期化済みworktreeの検証には実際のprepare-worktreeを使う。正しいリンク先は維持する。
 
-既存の [336時間worktree期限削除](../worktree_cleanup/README.md) はworktree内のリンクだけを消し、参照先を辿らない。
+[worktree期限削除](../worktree_cleanup/README.md) はworktree内のリンクだけを消し、参照先を辿らない。
 永続outputsはworktree消失後も残り、storage_tierの照合付き削除だけが管理する。期限削除の規約は変更しない。
 
 移行と同UIDプロセスの検査を確認した後に導入する。

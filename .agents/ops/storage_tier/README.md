@@ -664,7 +664,7 @@ For existing symlinks, initialization dry-run refuses target validation before
 reading the link, because that would change its atime. Use actual prepare-worktree
 to validate an already initialized worktree; it preserves correct link targets.
 
-The existing [336-hour worktree expiration](../worktree_cleanup/README.md) removes
+The [worktree expiration](../worktree_cleanup/README.md) removes
 only the worktree and its symlink entries, never their targets. Persistent output
 units remain managed solely by this verified storage eviction after the worktree
 is gone. The expiration policy itself is unchanged.

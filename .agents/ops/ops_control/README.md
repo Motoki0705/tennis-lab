@@ -29,7 +29,7 @@ user managerが停止していても、過去のjournalは読める。
 |---|---|
 | `cleanup` | 既存のmerge済みbranch整理timer/service。worktreeの期限削除とは別 |
 | `git-sync` | [メインcheckoutの30分周期fast-forward](../git_sync/README.md) |
-| `worktree-cleanup` | [作成から336時間のworktree強制削除](../worktree_cleanup/README.md)。毎日04:30 Asia/Tokyo |
+| `worktree-cleanup` | [保持期間を過ぎたworktreeの強制削除](../worktree_cleanup/README.md)。毎日04:30 Asia/Tokyo |
 | `storage-tier` | [D:/E:のミラー・取得・未使用単位の削除と失敗時のWindows通知](../storage_tier/README.md) |
 | `d-capacity` | [物理D:の空き監視とWindows通知](../d_capacity/README.md)。常駐service。 |
 
@@ -127,10 +127,10 @@ serviceの `ExecStart` は `%h/.local/bin/tl <entry> …` とし、有効世代�
 | `tennis-lab-parent-publications.{service,timer}` | 旧ログの公開再試行。保存済みログは保持する |
 | `tennis-lab-parent-feedback.{service,timer}` | 親運用フィードバックの期間ローテーション |
 
-旧掲示板は[移行前の担当](../../README.md#担当の切替)がすべて完了してから廃止する。利用中は導入を保留し、サービスとリンクを維持する。完了後は次の手順で停止・無効化し、残ったリンクだけを取り除く。掲示板の保存データは残す。
+残った常駐serviceは、次の手順で停止・無効化し、リンクだけを取り除く。保存データは残す。
 
 ```bash
-unit=tennis-lab-board-web.service
+unit=tennis-lab-board-web.service           # 残っているunit
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 systemctl --user disable --now "$unit"
 for link in "$units/$unit" "$units/default.target.wants/$unit"; do
