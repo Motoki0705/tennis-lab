@@ -78,14 +78,14 @@ class AgyError(RuntimeError):
         self.command_summary = {} if command_summary is None else command_summary
 
 
-def load_config(config_file: Path = DEFAULT_CONFIG, *, profile: str = "issue_supplement") -> AgyConfig:
+def load_config(config_file: Path = DEFAULT_CONFIG, *, profile: str = "runner") -> AgyConfig:
     """Use only literal agents.conf pins, never same-named environment variables."""
     try:
         pins = read_pins(config_file)
-        if profile not in {"issue_supplement", "citation"}:
+        if profile not in {"runner", "citation"}:
             raise ValueError("unknown agy profile")
         prefix = "CITATION_" if profile == "citation" else ""
-        model_key = "CITATION_AGY_MODEL" if profile == "citation" else "ISSUE_SUPPLEMENT_AGY_MODEL"
+        model_key = "CITATION_AGY_MODEL" if profile == "citation" else "AGY_MODEL"
         config = AgyConfig(
             version=pins[prefix + "AGY_VERSION"],
             url=pins[prefix + "AGY_URL"],
@@ -339,7 +339,7 @@ def run_headless(
     timeout: float = DEFAULT_TIMEOUT,
     model: str | None = None,
     config_file: Path = DEFAULT_CONFIG,
-    profile: str = "issue_supplement",
+    profile: str = "runner",
 ) -> AgyResult:
     """Run one turn in a caller-owned disposable workspace, retaining private evidence."""
     config = load_config(config_file, profile=profile)

@@ -44,17 +44,18 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 
 | パス | 内容 |
 |---|---|
-| [研究用実行](ops/lib/README.md) | 文献調査、コーパス、動画評価の読み取り専用プロファイルと、Issue補足・引用読解のagy設定 |
+| [研究用実行](ops/lib/README.md) | 文献調査、コーパス、動画評価の読み取り専用プロファイルと、runner疎通・引用読解のagy設定 |
 | [ops/lib/opsproc.py](ops/lib/opsproc.py) | ops job 共通のサブプロセス実行。agent はプロセスグループごと起動・停止し、子孫プロセスを残さない |
 | [ops/ops_control/](ops/ops_control/README.md) | `spin ops` の対象表と実処理。運用unitの状態・導入・対象ごとのON/OFF・単発実行・ログを扱う |
 | [ops/install_units.sh](ops/install_units.sh) | `spin ops install` が使うunit導入処理。`ops/*/systemd/` を `~/.config/systemd/user` へリンクしdaemon-reloadする。有効化は `spin ops on <target>` |
 | [ops/native/](ops/native/README.md) | 独立 Launcher・Supervisor の世代契約、ビルドと手動復旧 |
+| [ops/runtime/](ops/runtime/README.md) | `tl` の入口登録（`entries.json`）と、Launcher 経由でない起動を拒否する Python 運用 runtime |
+| [ops/git_sync/](ops/git_sync/README.md) | メインcheckoutの `main` を30分ごとに `origin/main` へfast-forwardするuser timer |
 | [ops/cleanup/](ops/cleanup/README.md) | worktreeを持たないmerge済みbranchの自動削除と、期限前のcleanなworktreeの手動削除・候補一覧 |
 | [ops/storage_tier/](ops/storage_tier/README.md) | D:作業実体とE:正本ミラーの配置規約、SHA-256照合・手動取得・atimeによる単位削除と日次user timer |
 | [ops/d_capacity/](ops/d_capacity/README.md) | 物理D:の空き監視、queue・agentの新規起動判定、Windows通知 |
 | [ops/worktree_cleanup/](ops/worktree_cleanup/README.md) | `.claude/worktrees/` の担当中の作業を保護し、対象worktreeを作成から336時間で期限削除する |
-| [ops/issues/](ops/issues/README.md) | Issueの起票・ラベルと、既存Issueの読み取り・補足用の書式 |
-| [ops/issue_supplement/](ops/issue_supplement/README.md) | 作成直後の対象IssueにGeminiで背景を補足するworkflow。不変条件・独立した意味検査・照合付きの書き込みを行う |
+| [ops/issues/](ops/issues/README.md) | Issueの起票・ラベルと、既存Issueの読み取り |
 
 利用枠の不足などで自動運用が失敗したときは、黙ってskipせず記録する。
 

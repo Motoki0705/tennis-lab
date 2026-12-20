@@ -71,7 +71,6 @@ annotations/
 *.csv
 *.json
 !/src/tennis_web/backend/openapi.json
-!/.agents/ops/issue_supplement/schemas/*.schema.json
 !/.agents/skills/knowledge-control/scripts/kg_citation_reading.schema.json
 !scripts/ci_metrics/package.json
 !scripts/ci_metrics/package-lock.json

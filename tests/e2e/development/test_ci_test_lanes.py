@@ -117,7 +117,7 @@ def test_labeler_ignores_only_record_paths(changes: str) -> None:
         is should_run
     )
     for ordinary in (
-        ".agents/ops/issues/format.py",
+        ".agents/ops/issues/evidence.py",
         ".agents/ops/lib/publication.py",
         ".agents/ops/cleanup/README.md",
         "tests/e2e/agents_ops/test_agents_docs.py",

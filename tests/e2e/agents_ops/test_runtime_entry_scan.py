@@ -47,8 +47,6 @@ ALLOWED = {
     ".agents/ops/native/README.md": "tl-runtime runs runtime.verify",
     ".agents/ops/runtime/README.md": "tl-runtime runs runtime.verify",
     ".agents/ops/native/tl-runtime/src/verify.rs": "tl-runtime runs runtime.verify",
-    # Describe the GitHub Actions entry, an explicit development launch.
-    ".agents/ops/issue_supplement/README.md": "CI workflow entry",
     # Standalone path runs outside any generation (see UNGUARDED).
     ".agents/skills/training-queue/scripts/training_queue.sh": "d_capacity.py by path",
     "scripts/github_actions/install_queue_bundle.sh": "d_capacity.py bundle",

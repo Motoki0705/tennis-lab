@@ -5,11 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from .format import PROPOSAL_LABEL
-
 EVIDENCE_LABEL = "parent-evidence"
 EVIDENCE_PREFIX = "<!-- parent-evidence:v1 "
 FEEDBACK_LABEL = "parent-feedback"
+PROPOSAL_LABEL = "issue:proposal"
 
 
 def _container(issue: Mapping[str, Any], label: str, marker: str) -> bool:

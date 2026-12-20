@@ -74,13 +74,7 @@ def test_repository_manifest_lists_the_managed_labels() -> None:
         "module: tennis-scene",
         "issue:parent",
         "issue:standalone",
-        "supplement:done",
-        "supplement:failed",
-        "supplement:skipped",
     } == names
-    assert all(
-        spec.axis == "status" for spec in specs if spec.name.startswith("supplement:")
-    )
     assert {spec.name for spec in specs if spec.axis == "gpu-load"} == {
         "light",
         "heavy",

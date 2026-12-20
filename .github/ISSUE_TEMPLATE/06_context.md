@@ -1,6 +1,6 @@
 ---
-name: 背景を補足するIssue
-about: 目的と完了条件を記載し、背景の補足対象にする
+name: 全体方針と進捗を持つIssue
+about: 目的・スコープ・方針・完了条件・進捗を1件で記載する
 title: "[<識別名>] "
 labels: ["issue:parent"]
 ---
