@@ -895,33 +895,12 @@ class PointEndings(ResponseModel):
     excluded_points: int
 
 
-class InsightLink(ResponseModel):
-    view: Literal["court", "points"]
-    query: dict[str, str]
-
-
-class InsightEvidence(ResponseModel):
-    metric_ids: list[str]
-    link: InsightLink | None
-
-
-class Insight(ResponseModel):
-    id: str
-    side: Side
-    tone: Literal["strength", "issue", "practice"]
-    title: str
-    body: str
-    support: Literal["strong", "moderate", "weak"]
-    evidence: InsightEvidence
-
-
 class MatchDetail(MatchSummary):
     best_estimate_available: bool
     metric_definitions: list[MetricDefinition]
     metrics: list[MetricCell] = Field(
         description="Unique by (metricId, side, playerId, condition). The side comparison uses unconditioned cells."
     )
-    insights: list[Insight]
     games: list[Game]
     point_endings: PointEndings
     points: list[Point]

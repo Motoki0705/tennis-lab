@@ -438,49 +438,6 @@ export interface components {
              */
             status: "ok";
         };
-        /** Insight */
-        Insight: {
-            /** Body */
-            body: string;
-            evidence: components["schemas"]["InsightEvidence"];
-            /** Id */
-            id: string;
-            /**
-             * Side
-             * @enum {string}
-             */
-            side: "A" | "B";
-            /**
-             * Support
-             * @enum {string}
-             */
-            support: "strong" | "moderate" | "weak";
-            /** Title */
-            title: string;
-            /**
-             * Tone
-             * @enum {string}
-             */
-            tone: "strength" | "issue" | "practice";
-        };
-        /** InsightEvidence */
-        InsightEvidence: {
-            link: components["schemas"]["InsightLink"] | null;
-            /** Metricids */
-            metricIds: string[];
-        };
-        /** InsightLink */
-        InsightLink: {
-            /** Query */
-            query: {
-                [key: string]: string;
-            };
-            /**
-             * View
-             * @enum {string}
-             */
-            view: "court" | "points";
-        };
         /** IntervalValue */
         IntervalValue: {
             /** Denominator */
@@ -563,8 +520,6 @@ export interface components {
              * @description When the match was imported into the analytics database.
              */
             importedAt: string;
-            /** Insights */
-            insights: components["schemas"]["Insight"][];
             /** Isdemo */
             isDemo: boolean;
             /** Metricdefinitions */

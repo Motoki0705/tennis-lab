@@ -3,17 +3,15 @@
  *
  * Everything here is invented: no name, score or position comes from a real
  * match. The generator plays the role of the backend, so it also produces the
- * metric cells and insights in the shape the API will return. When the API
- * exists, this module is only used by the explicit `demo` data source.
+ * metric cells in the shape the API will return. When the API exists, this
+ * module is only used by the explicit `demo` data source.
  */
 import { metricPresentation } from "@/lib/contract/statistics-copy";
-import { depthZone } from "@/lib/court/geometry";
 import type {
   EstimatedInputGroup,
   EstimationMode,
   EstimationSource,
   Game,
-  Insight,
   MatchDetail,
   MatchSide,
   MetricCell,
@@ -479,14 +477,12 @@ function buildMatch(spec: DemoSpec, requested: EstimationMode): DemoGeneration {
       { ...DEMO_POSITION_DEFINITION, scope: "player" },
     ],
     metrics: [],
-    insights: [],
     games: gameRows,
     pointEndings: { causes: [], excludedPoints: 0 },
     points,
   };
   detail.metrics = [...computeMetrics(detail, filledWinners, serveAnalysis.serves), ...shotAnalysis.cells, ...serveAnalysis.metrics, ...positionAnalysis.cells];
   detail.pointEndings = computePointEndings(detail.points, filledWinners);
-  detail.insights = buildInsights(detail);
   return { match: detail, shots: shotAnalysis.page, positions: positionAnalysis.data, serves: serveAnalysis };
 }
 
@@ -759,91 +755,6 @@ export function computePointEndings(points: Point[], filledWinners: ReadonlySet<
     }),
     excludedPoints: points.length - confirmed.length,
   };
-}
-
-// --- Insights ---------------------------------------------------------------
-
-function metric(match: MatchDetail, id: string, s: SideId): MetricValue {
-  const cell = match.metrics.find((m) => m.metricId === id && m.side === s && m.condition === null);
-  if (!cell) throw new Error(`metric ${id} for side ${s} is missing`);
-  return cell.value;
-}
-
-function pct(v: number) {
-  return `${Math.round(v * 100)}%`;
-}
-
-function buildInsights(match: MatchDetail): Insight[] {
-  const insights: Insight[] = [];
-  for (const s of ["A", "B"] as const) {
-    const first = metric(match, "first_serve_in_rate", s);
-    const net = metric(match, "net_errors", s);
-    const ret = metric(match, "return_error_rate", s);
-
-    if (first.kind === "confirmed" && first.value >= 0.66) {
-      insights.push({
-        id: `${s}-serve`,
-        side: s,
-        tone: "strength",
-        title: "1stサーブが安定していました",
-        body: `1stサーブは${first.denominator}本中${first.numerator}本（${pct(first.value)}）入り、サービスゲームの土台になっていました。`,
-        support: "strong",
-        evidence: { metricIds: ["first_serve_in_rate"], link: { view: "court", query: { side: s, role: "serve" } } },
-      });
-    } else if (first.kind === "confirmed") {
-      insights.push({
-        id: `${s}-serve`,
-        side: s,
-        tone: "issue",
-        title: "1stサーブの確率を上げたい",
-        body: `1stサーブの成功は${pct(first.value)}でした。2ndサーブからのポイントが増え、相手に攻められる場面につながっています。`,
-        support: "strong",
-        evidence: { metricIds: ["first_serve_in_rate"], link: { view: "court", query: { side: s, role: "serve" } } },
-      });
-    }
-
-    if (net.kind === "reference" && net.value >= 5) {
-      insights.push({
-        id: `${s}-net`,
-        side: s,
-        tone: "issue",
-        title: "ネットミスでの失点が目立ちます",
-        body: `勝敗が確定したポイントのうち${net.value}ポイントをネットミスで失いました。勝敗が確定していないポイントが${net.unresolved}あるため、実際はもう少し多い可能性があります。`,
-        support: "moderate",
-        evidence: { metricIds: ["net_errors", "avg_net_clearance"], link: { view: "points", query: { cause: "net_error", loser: s } } },
-      });
-    }
-
-    const deep = match.points
-      .flatMap((p) => p.shots)
-      .filter((sh) => sh.role === "rally" && sh.hitter.side === s && sh.landing?.call === "in");
-    const deepShare = deep.filter((sh) => sh.landing && depthZone(Math.abs(sh.landing.y)) === "deep").length / Math.max(deep.length, 1);
-    insights.push({
-      id: `${s}-depth`,
-      side: s,
-      tone: "practice",
-      title: deepShare >= 0.45 ? "深いボールで押し込めています" : "ラリーのボールをもう一段深く",
-      body:
-        deepShare >= 0.45
-          ? `ラリーで入ったボールの${pct(deepShare)}がベースライン寄りに落ちていました。この深さを保ちながら、コースの打ち分けを増やすと次の一手になります。`
-          : `ラリーで入ったボールのうち、ベースライン寄りに落ちたのは${pct(deepShare)}でした。中間に浅く入ったボールから前衛に狙われやすいので、深さを意識した練習をおすすめします。`,
-      support: deep.length >= 30 ? "moderate" : "weak",
-      evidence: { metricIds: [], link: { view: "court", query: { side: s, role: "rally" } } },
-    });
-
-    if (ret.kind === "reference" && ret.value >= 0.2) {
-      insights.push({
-        id: `${s}-return`,
-        side: s,
-        tone: "issue",
-        title: "レシーブで先に崩れています",
-        body: `レシーブのミスが${ret.denominator}本中${ret.numerator}本（${pct(ret.value)}）ありました。まず確実に返す配球を決めておくと安定します。`,
-        support: "moderate",
-        evidence: { metricIds: ["return_error_rate"], link: { view: "court", query: { side: s, role: "return" } } },
-      });
-    }
-  }
-  return insights;
 }
 
 const generations = new Map<string, DemoGeneration>();

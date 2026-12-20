@@ -397,7 +397,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert summary == {
             key: value for key, value in detail.items()
             if key not in {
-                "bestEstimateAvailable", "metricDefinitions", "metrics", "insights", "games", "pointEndings", "points",
+                "bestEstimateAvailable", "metricDefinitions", "metrics", "games", "pointEndings", "points",
             }
         }
         strict_summary = client.get(f"{route}/summary", params={"estimationMode": "strict"}).raise_for_status().json()
@@ -433,7 +433,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert all(player["nameIsPlaceholder"] for player in detail["players"])
         assert all(player["displayName"] == player["id"] for player in detail["players"])
         assert all(not point["media"]["videoAvailable"] for point in detail["points"])
-        assert detail["insights"] == []
+        assert "insights" not in detail
         duplicate_detail = next(
             point
             for point in detail["points"]

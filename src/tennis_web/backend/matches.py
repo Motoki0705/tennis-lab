@@ -403,7 +403,6 @@ def get_match(
             definition for definition in inputs.definitions if definition.id in metric_ids
         ],
         metrics=metrics,
-        insights=[],
         games=data.games,
         point_endings=inputs.point_endings,
         points=points,
@@ -515,11 +514,12 @@ def get_shot_poses(
         read_shot_pose_rows(connection, inputs.match, inputs.shot_pose_input)
         if inputs.actual_policy.mode == REVIEWED_SEQUENCE else []
     )
-    return shot_pose_page(
+    page: ShotPosePage = shot_pose_page(
         rows, {row["id"]: row for row in inputs.tables["clips"]}, inputs.actual_policy.mode, query,
         generation=inputs.generation.id, source=inputs.source, names=inputs.display_names,
         ends=_shot_pose_ends(inputs),
     )
+    return page
 
 
 def get_shot_pose(
@@ -539,10 +539,11 @@ def get_shot_pose(
         return None
     [row] = rows
     clip = next(clip for clip in inputs.tables["clips"] if clip["id"] == row["clip_id"])
-    return shot_pose_detail(
+    detail: ShotPoseDetail = shot_pose_detail(
         row, clip, generation=inputs.generation.id, source=inputs.source, names=inputs.display_names,
         ends=_shot_pose_ends(inputs),
     )
+    return detail
 
 
 def get_serves(
@@ -672,7 +673,8 @@ class _MatchInputs:
 
     @cached_property
     def shot_pose_input(self) -> str:
-        return shot_pose_input_sha256(self.tables, self.actual_policy)
+        digest: str = shot_pose_input_sha256(self.tables, self.actual_policy)
+        return digest
 
     @cached_property
     def practical_data(self) -> StatisticsInput:

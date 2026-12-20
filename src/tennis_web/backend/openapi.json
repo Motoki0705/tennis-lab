@@ -300,117 +300,6 @@
         "title": "Health",
         "type": "object"
       },
-      "Insight": {
-        "additionalProperties": false,
-        "properties": {
-          "body": {
-            "title": "Body",
-            "type": "string"
-          },
-          "evidence": {
-            "$ref": "#/components/schemas/InsightEvidence"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "side": {
-            "enum": [
-              "A",
-              "B"
-            ],
-            "title": "Side",
-            "type": "string"
-          },
-          "support": {
-            "enum": [
-              "strong",
-              "moderate",
-              "weak"
-            ],
-            "title": "Support",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "tone": {
-            "enum": [
-              "strength",
-              "issue",
-              "practice"
-            ],
-            "title": "Tone",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "side",
-          "tone",
-          "title",
-          "body",
-          "support",
-          "evidence"
-        ],
-        "title": "Insight",
-        "type": "object"
-      },
-      "InsightEvidence": {
-        "additionalProperties": false,
-        "properties": {
-          "link": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/InsightLink"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "metricIds": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Metricids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "metricIds",
-          "link"
-        ],
-        "title": "InsightEvidence",
-        "type": "object"
-      },
-      "InsightLink": {
-        "additionalProperties": false,
-        "properties": {
-          "query": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Query",
-            "type": "object"
-          },
-          "view": {
-            "enum": [
-              "court",
-              "points"
-            ],
-            "title": "View",
-            "type": "string"
-          }
-        },
-        "required": [
-          "view",
-          "query"
-        ],
-        "title": "InsightLink",
-        "type": "object"
-      },
       "IntervalValue": {
         "additionalProperties": false,
         "properties": {
@@ -632,13 +521,6 @@
             "title": "Importedat",
             "type": "string"
           },
-          "insights": {
-            "items": {
-              "$ref": "#/components/schemas/Insight"
-            },
-            "title": "Insights",
-            "type": "array"
-          },
           "isDemo": {
             "title": "Isdemo",
             "type": "boolean"
@@ -763,7 +645,6 @@
           "bestEstimateAvailable",
           "metricDefinitions",
           "metrics",
-          "insights",
           "games",
           "pointEndings",
           "points"
