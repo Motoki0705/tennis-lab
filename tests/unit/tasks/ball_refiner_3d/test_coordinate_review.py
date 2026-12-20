@@ -25,8 +25,8 @@ def test_missing_switch_keeps_noise_settings_and_original_profile() -> None:
             gap_min=2,
             gap_max=6,
             noise_p95_px=5.0,
-            jitter_sigma_px=1.0,
-            outlier_probability=0.05,
+            jitter_sigma_px=0.5,
+            outlier_probability=0.1,
             triangulation_steps=1,
         ),
         augmentation_seed=1,
@@ -35,7 +35,7 @@ def test_missing_switch_keeps_noise_settings_and_original_profile() -> None:
     )
     corruption = request.corruption()
     assert corruption.event_probability == corruption.isolated_probability == 0
-    assert corruption.noise_p95_px == 5.0 and corruption.jitter_sigma_px == 1.0
+    assert corruption.noise_p95_px == 5.0 and corruption.jitter_sigma_px == 0.5
     assert request.profile()["augmentation"]["event_probability"] == 0.5
     assert request.profile()["missing_enabled"] is False
 
