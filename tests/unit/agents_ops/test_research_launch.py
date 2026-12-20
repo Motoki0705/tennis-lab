@@ -12,10 +12,6 @@ def test_standalone_research_launcher_uses_the_active_generation(
     launcher.parent.mkdir(parents=True)
     launcher.write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
     launcher.chmod(0o700)
-    # A file left from the retired migration must not switch to this checkout.
-    marker = tmp_path / ".config/agent-workflows/legacy-generation"
-    marker.parent.mkdir(parents=True)
-    marker.write_text("000001-000000000001\n")
     output = subprocess.check_output(
         [
             "/usr/bin/env",

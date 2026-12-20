@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 from contextlib import closing
@@ -241,6 +242,37 @@ def test_keeps_main_external_worktrees_and_symlink_targets(
         is False
     )
     assert lab.git("worktree", "list", "--porcelain").count("worktree ") == 2
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory modes")
+@pytest.mark.parametrize("mode", [0o555, 0o000], ids=["frozen", "no-owner-bits"])
+def test_removes_read_only_trees_without_changing_link_targets(
+    lab: Lab, tmp_path: Path, mode: int
+) -> None:
+    path = lab.add()
+    # tl-runtime freezes generation copies as 0o555 trees of 0o444 files.
+    frozen = path / ".native/probe/generation/runtime/generations/000001-0123456789ab"
+    (frozen / "nested").mkdir(parents=True)
+    for file in (frozen / ".pre-commit-config.yaml", frozen / "nested/file"):
+        file.write_text("frozen")
+        file.chmod(0o444)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep").write_text("outside the tree")
+    (frozen / "outside-link").symlink_to(outside, target_is_directory=True)
+    for directory in (frozen / "nested", frozen, frozen.parent):
+        directory.chmod(mode)
+    outside.chmod(0o555)
+    lab.now += LIFETIME
+    try:
+        code, report = lab.cleaner().run(cleanup=True)
+        assert (code, report["results"][0]["deleted"]) == (0, True), report
+        assert not path.exists()
+        # Permissions are restored only inside the tree; links are not followed.
+        assert stat.S_IMODE(outside.stat().st_mode) == 0o555
+        assert (outside / "keep").read_text() == "outside the tree"
+    finally:
+        outside.chmod(0o755)
 
 
 @pytest.mark.parametrize("component", ["leaf", "ancestor"])

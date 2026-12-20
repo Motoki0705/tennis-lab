@@ -10,15 +10,17 @@ import stat
 import struct
 import subprocess
 import uuid
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from lib.git_environment import git_environment
 
 from .storage import CleanupError
 
 TOKEN_FILE = "tennis-lab-expiry-id"
+T = TypeVar("T")
 
 
 class QuarantineConflict(CleanupError):
@@ -495,28 +497,96 @@ def remove_tree(path: Path, expected: dict[str, Any]) -> None:
         os.close(parent)
 
 
-def clear_directory(fd: int, *, administration: bool = False) -> None:
-    import shutil
+OWNER_BITS = stat.S_IRWXU
 
-    if not shutil.rmtree.avoids_symlink_attacks:
-        raise CleanupError("fd-based rmtree is required")
+
+def _grant(fd: int) -> None:
+    """Restore owner list/write/search bits on an opened directory being emptied.
+
+    fchmod acts on the open inode, so a name replaced by a link cannot redirect it.
+    """
+    mode = stat.S_IMODE(os.fstat(fd).st_mode)
+    if mode & OWNER_BITS != OWNER_BITS:
+        os.fchmod(fd, mode | OWNER_BITS)
+
+
+def _retry_writable(fd: int, operation: Callable[[], T]) -> T:
+    # tl-runtime freezes generation copies as 0o555 trees. Grant only the
+    # directory whose entry is being removed, and only after it refused.
+    try:
+        return operation()
+    except PermissionError:
+        _grant(fd)
+        return operation()
+
+
+def _open_child(parent: int, name: str, expected: os.stat_result) -> int:
+    def opened() -> int:
+        return os.open(
+            name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent
+        )
+
+    try:
+        child = _retry_writable(parent, opened)
+    except PermissionError:
+        # The child has no owner read/search bits. follow_symlinks=False makes
+        # fchmodat refuse a link that replaced the directory after lstat.
+        os.chmod(
+            name,
+            stat.S_IMODE(expected.st_mode) | OWNER_BITS,
+            dir_fd=parent,
+            follow_symlinks=False,
+        )
+        child = opened()
+    actual = os.fstat(child)
+    if (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino):
+        os.close(child)
+        raise CleanupError("directory replaced during removal")
+    return child
+
+
+def _remove_entry(parent: int, name: str) -> None:
+    """Delete one entry below an opened directory, never following a link."""
+    try:
+        st = _retry_writable(
+            parent, lambda: os.stat(name, dir_fd=parent, follow_symlinks=False)
+        )
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(st.st_mode):
+        child = _open_child(parent, name, st)
+        try:
+            _clear_entries(child, _names(child))
+        finally:
+            os.close(child)
+        _retry_writable(parent, lambda: os.rmdir(name, dir_fd=parent))
+    else:
+        # A link is unlinked itself; its target is never opened or changed.
+        _retry_writable(parent, lambda: os.unlink(name, dir_fd=parent))
+
+
+def _names(fd: int) -> list[str]:
     with os.scandir(fd) as entries:
-        names = [entry.name for entry in entries]
+        return [entry.name for entry in entries]
+
+
+def _clear_entries(fd: int, names: list[str]) -> None:
+    for name in names:
+        try:
+            _remove_entry(fd, name)
+        except FileNotFoundError:
+            continue
+
+
+def clear_directory(fd: int, *, administration: bool = False) -> None:
+    names = _names(fd)
     if administration:
         # Keep the token until Git's backlink has been removed, so a retry can
         # never create a new token for a half-unregistered old generation.
         names.sort(
             key=lambda name: 2 if name == TOKEN_FILE else 1 if name == "gitdir" else 0
         )
-    for name in names:
-        try:
-            mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
-            if stat.S_ISDIR(mode):
-                shutil.rmtree(name, dir_fd=fd)
-            else:
-                os.unlink(name, dir_fd=fd)
-        except FileNotFoundError:
-            continue
+    _clear_entries(fd, names)
     os.fsync(fd)
     if os.listdir(fd):
         raise CleanupError("pinned directory is still being written")
