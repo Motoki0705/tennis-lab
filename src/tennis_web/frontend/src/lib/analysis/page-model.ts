@@ -14,7 +14,7 @@ import { playerInsights, type PlayerInsight } from "./insights";
 import { keyNumbers, type KeyNumberId, type KeyNumberValue } from "./key-numbers";
 import { placement, type Placement } from "./placement";
 import { playerCards, type PlayerCard } from "./players";
-import { OWN_ERROR_KINDS, ownErrors, pointFinish, type OwnErrorKind } from "./point-finish";
+import { OWN_ERROR_KINDS, ownErrors, pointFinish, type OwnErrorKind, type OwnErrors } from "./point-finish";
 import { pressure, type Pressure } from "./pressure";
 import { serveSummary, type ServeSummary } from "./serves";
 import { shotGrid, type ShotGrid } from "./shot-grid";
@@ -64,7 +64,8 @@ export interface LossKind {
 
 export interface PlayerAnalysis {
   keyNumbers: Record<KeyNumberId, KeyNumberValue | null>;
-  losses: { lost: number | null; kinds: LossKind[]; estimated: boolean };
+  /** `unattributed`: points whose ending is unknown, which the loss breakdown and 重要ポイント leave out. */
+  losses: { lost: number | null; kinds: LossKind[]; unattributed: OwnErrors["unattributed"]; estimated: boolean };
   /** Null when the match has no shot analysis. */
   grid: ShotGrid | null;
   serve: ServeSummary;
@@ -187,6 +188,7 @@ export function buildAnalysisPage({ match, shotRows, shotTable, serves, position
       losses: {
         lost: errors.lostPoints?.length ?? null,
         kinds: OWN_ERROR_KINDS.flatMap((kind) => (errors.byKind[kind].length ? [{ kind, pointIds: errors.byKind[kind] }] : [])),
+        unattributed: errors.unattributed,
         estimated: errors.estimated,
       },
       grid: shotTable === null ? null : shotGrid(shotTable, shotRows, card.id),

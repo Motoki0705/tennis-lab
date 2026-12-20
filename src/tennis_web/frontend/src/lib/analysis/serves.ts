@@ -5,8 +5,9 @@
  * Lets are left out. The serve number is the row's own `serveNumber`; a first
  * serve whose number is unknown is not counted as a first serve.
  *
- * - 1st serve in: first serves in / first serves in or faulted.
+ * - 1st serve in: first serves in / first serves in or faulted, one per point (its first serve numbered 1 with a result).
  * - Points won: points the player served on that side (one per point) whose outcome is known.
+ *   A point's side is the side any of its serves gives; two different sides stop the page.
  */
 import { facingUp } from "@/lib/court/geometry";
 import type { ServeAnalysisRow, ServeSide } from "@/lib/contract/types";
@@ -39,6 +40,7 @@ export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string
   const sides = { deuce: { firstIn: { n: 0, m: 0 }, won: { n: 0, m: 0 } }, ad: { firstIn: { n: 0, m: 0 }, won: { n: 0, m: 0 } } };
   const unknownSide = { firstIn: { n: 0, m: 0 }, won: { n: 0, m: 0 } };
   const points = new Map<string, { side: ServeSide | null; won: boolean }>();
+  const firstServed = new Set<string>();
   const landings: ServeLanding[] = [];
   let estimated = false;
   for (const row of own) {
@@ -46,7 +48,10 @@ export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string
     const result = population.result;
     if (result === "let") continue;
     const usesEstimate = population.resultSources.length > 0 || row.outcome.kind === "reference";
-    if (result !== null && row.serveNumber === 1) {
+    // A point has one 1st serve: the first one numbered 1 with a known result. A later serve numbered 1 again
+    // (the numbering after a serve whose landing was uncertain) is not counted twice, as in the saved cell.
+    if (result !== null && row.serveNumber === 1 && !(row.pointId !== null && firstServed.has(row.pointId))) {
+      if (row.pointId !== null) firstServed.add(row.pointId);
       const counts = population.serveSide === null ? unknownSide.firstIn : sides[population.serveSide].firstIn;
       counts.n++;
       counts.m += Number(result === "in");
@@ -55,10 +60,12 @@ export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string
     if (population.pointOutcome !== null && row.pointId !== null) {
       const known = points.get(row.pointId);
       const entry = { side: population.serveSide, won: population.pointOutcome === "won" };
-      if (known && (known.side !== entry.side || known.won !== entry.won)) {
+      // A serve whose contact gives no side (e.g. its contact X is missing) leaves the point's side to its other serves.
+      const sidesDiffer = known !== undefined && known.side !== null && entry.side !== null && known.side !== entry.side;
+      if (known && (sidesDiffer || known.won !== entry.won)) {
         throw new Error(`The serves of point ${row.pointId} disagree on its side or outcome.`);
       }
-      points.set(row.pointId, entry);
+      points.set(row.pointId, { side: entry.side ?? known?.side ?? null, won: entry.won });
       estimated ||= population.resultSources.includes("inferred_winner");
     }
     if (row.landing !== null && result !== null && population.serverTeam !== null) {

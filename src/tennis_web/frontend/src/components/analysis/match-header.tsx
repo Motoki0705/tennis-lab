@@ -57,7 +57,7 @@ export function MatchHeader({ page, selected }: { page: AnalysisPage; selected: 
       </div>
       {page.strictOnly && (
         <p role="note" className="text-xs text-muted-foreground">
-          この試合は推定で補った集計がないため、記録で確かめられた値だけで集計しています。
+          この試合は推定で補った集計がないため、わからない値を補わずに集計しています。
         </p>
       )}
     </header>

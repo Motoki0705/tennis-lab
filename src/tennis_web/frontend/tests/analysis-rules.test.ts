@@ -13,6 +13,7 @@ import {
 import { defaultFormStroke, formAnalysis, formReading, formScale, type FormFeature, type FormMarks } from "../src/lib/analysis/form";
 import { playerInsights, type InsightInput } from "../src/lib/analysis/insights";
 import { buildAnalysisPage } from "../src/lib/analysis/page-model";
+import { ownErrors } from "../src/lib/analysis/point-finish";
 import { isImportantScore, pointImportance, pressure, rallyBucket, RALLY_BUCKETS, type Pressure } from "../src/lib/analysis/pressure";
 import { shotMetricTable } from "../src/lib/contract/shot-analysis";
 import { shotPoseGroups, type ShotPoseMissKind, type ShotPoseRow } from "../src/lib/contract/shot-pose";
@@ -292,6 +293,26 @@ test("for one player, the own-error share splits into 重要 and 通常, and eac
   assert.deepEqual([0, 3, 4, 6, 7, 30].map(rallyBucket), ["short", "short", "middle", "middle", "long", "long"]);
   assert.equal(rallyBucket(null), null);
   assert.throws(() => rallyBucket(-1), /Invalid rally length/);
+});
+
+test("points whose ending cannot be attributed are counted, with the ones the pair lost (#4838 Meiji V6: 12 of 69)", () => {
+  const unknownHitter = handPoint("q2", 0, { A: 1, B: 0 }, "A", "out_long", "A1", 3);
+  const points = [
+    handPoint("q1", 0, { A: 0, B: 0 }, "A", "unknown", "A1", 2),
+    { ...unknownHitter, shots: [{ ...unknownHitter.shots[0], hitter: { ...unknownHitter.shots[0].hitter, playerId: null } }] },
+    handPoint("q3", 0, { A: 1, B: 1 }, "B", "unknown", "B1", 2),
+    handPoint("q4", 0, { A: 1, B: 2 }, "A", "net_error", "A1", 2),
+    { ...handPoint("q5", 0, { A: 1, B: 3 }, "A", "net_error", "A1", 2), winner: null },
+  ];
+  const errors = ownErrors(points, "A1", "A");
+  // q1 and q2 were lost by A; q3 was lost by B; q5 has no winner, so nobody is known to have lost it.
+  assert.deepEqual(errors.unattributed, { all: 4, lost: 2 });
+  assert.deepEqual(errors.lostPoints, ["q4"]);
+  assert.deepEqual(ownErrors(points, "B1", "B").unattributed, { all: 4, lost: 1 });
+  assert.deepEqual(ownErrors(points, "nobody", null).unattributed, { all: 4, lost: null });
+  // The same points are the ones 重要ポイント leaves out of its shares.
+  const result = pressure(points, [{ index: 0, isFinalGame: false } as Game], "A1", "A");
+  assert.equal(result.ownErrors.important.n + result.ownErrors.normal.n, points.length - errors.unattributed.all);
 });
 
 test("the demo's regular and final games produce important points, and every rally bucket", () => {

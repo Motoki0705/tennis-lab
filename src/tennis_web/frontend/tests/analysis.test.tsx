@@ -7,6 +7,7 @@ import { FormSection } from "../src/components/analysis/form-section";
 import { FormationSection } from "../src/components/analysis/formation-section";
 import { Insights } from "../src/components/analysis/insights";
 import { KeyNumbers } from "../src/components/analysis/key-numbers";
+import { MatchHeader } from "../src/components/analysis/match-header";
 import { PressureSection } from "../src/components/analysis/pressure-section";
 import { SECTION_VIEWS, UPCOMING_SLOTS } from "../src/components/analysis/match-analysis";
 import { PlayerSwitcher } from "../src/components/analysis/player-bar";
@@ -398,6 +399,36 @@ test("serve sides count first serves without lets and each served point once, an
   assert.throws(() => serveSummary([row, twin], population.playerId!), /disagree on its side or outcome/);
 });
 
+test("a served point whose side one serve leaves unknown counts once on the side another serve gives", () => {
+  // Meiji V6 p-12: the 1st serve's contact gives the deuce side, the 2nd serve's contact X is missing (#4838).
+  const row = demoServeAnalysis(matches[0].id)!.serves.find((r) => r.pointId !== null && r.practicalPopulation?.pointOutcome
+    && r.practicalPopulation.serveSide !== null && r.practicalPopulation.result !== "let")!;
+  const population = row.practicalPopulation!;
+  const side = population.serveSide!;
+  const other = side === "deuce" ? "ad" : "deuce";
+  const unknown: ServeAnalysisRow = { ...row, id: "unknown-side", serveNumber: 2, serveSide: null, serveSideMissingReason: "contact_x_missing",
+    practicalPopulation: { ...population, serveSide: null } };
+  for (const rows of [[row, unknown], [unknown, row]]) {
+    const summary = serveSummary(rows, population.playerId!);
+    assert.equal(summary.sides[side].won.n, 1, `${rows[0].id} first`);
+    assert.equal(summary.sides[other].won.n, 0);
+    assert.equal(summary.unknownSide.won.n, 0);
+  }
+  // Meiji V6 p-27: a fault numbered 1, then a serve in that is numbered 1 again with no side. The point has
+  // one 1st serve, the earlier one, as in the saved cell (18本中12本, not 19本中13本).
+  const fault: ServeAnalysisRow = { ...row, id: "first-fault", serveNumber: 1, practicalPopulation: { ...population, result: "fault" } };
+  const again: ServeAnalysisRow = { ...unknown, id: "first-again", serveNumber: 1, practicalPopulation: { ...population, serveSide: null, result: "in" } };
+  const firsts = serveSummary([fault, again], population.playerId!);
+  assert.deepEqual(firsts.sides[side].firstIn, { n: 1, m: 0 });
+  assert.deepEqual(firsts.unknownSide.firstIn, { n: 0, m: 0 });
+  assert.equal(firsts.landings.length, [fault, again].filter((r) => r.landing !== null).length);
+  // Two known sides of one point still contradict each other.
+  const opposite: ServeAnalysisRow = { ...unknown, id: "opposite", practicalPopulation: { ...population, serveSide: other } };
+  for (const rows of [[row, opposite], [unknown, row, opposite]]) {
+    assert.throws(() => serveSummary(rows, population.playerId!), /disagree on its side or outcome/);
+  }
+});
+
 test("placement leaves out serves and splits the landings called in by depth", () => {
   for (const match of matches) {
     const rows = demoShotPage(match.id)!.shots;
@@ -446,6 +477,15 @@ test("a match without a best estimate is marked strict-only, and the others are 
   const strictOnly = pages.filter(({ strictOnly }) => strictOnly).map(({ match }) => match.id);
   assert.deepEqual(strictOnly, matches.filter((m) => !m.bestEstimateAvailable).map(({ id }) => id));
   assert.ok(strictOnly.length > 0 && strictOnly.length < pages.length);
+  // Strict still holds values read from the video (Meiji V6: every hitter), which the sections mark 「推定を含む」,
+  // so the note says only that unknown values are not filled in (#4838).
+  for (const page of pages) {
+    const html = renderToStaticMarkup(<MatchHeader page={page} selected={page.players[0]} />);
+    assert.equal(visibleText(html).includes("この試合は推定で補った集計がないため、わからない値を補わずに集計しています。"), page.strictOnly);
+    assert.doesNotMatch(html, /確かめ/);
+    const notes = visibleText(renderToStaticMarkup(<DataNotes page={page} player={page.players[0]} />));
+    assert.ok(notes.includes("「推定を含む」の節は、映像から推定した値（打った人など）を含みます。"));
+  }
 });
 
 // ---- The section registry --------------------------------------------------
@@ -525,4 +565,31 @@ test("「データについて」 counts the shots フォームの違い leaves 
     }
   }
   assert.ok(counted > 0);
+});
+
+test("「データについて」 counts the points whose ending is unknown, with the ones the pair lost", () => {
+  const page = pages[0];
+  const player = page.players[0];
+  const notes = (unattributed: { all: number; lost: number | null }) => {
+    const analysis = { ...page.byPlayer[player.id], losses: { ...page.byPlayer[player.id].losses, unattributed } };
+    return visibleText(renderToStaticMarkup(<DataNotes page={{ ...page, byPlayer: { ...page.byPlayer, [player.id]: analysis } }} player={player} />));
+  };
+  // Meiji V6 for pair A: 12 of 69 points, 6 of them lost (#4838).
+  assert.ok(notes({ all: 12, lost: 6 }).includes("終わり方がわからないポイント 12点・うち失点6点（重要ポイント・どう失点したかに含めない）"));
+  assert.ok(notes({ all: 3, lost: 0 }).includes("終わり方がわからないポイント 3点（重要ポイントに含めない）"));
+  assert.doesNotMatch(notes({ all: 0, lost: 0 }), /終わり方/);
+  // The page's own counts are the points' (the demo has unknown endings too).
+  let seen = 0;
+  for (const p of pages) for (const card of p.players) {
+    const { all, lost } = p.byPlayer[card.id].losses.unattributed;
+    const match = matches.find(({ id }) => id === p.match.id)!;
+    const unknown = match.points.filter((point) => {
+      const finish = pointFinish(point);
+      return finish === null || (finish.kind === "error" && finish.by === null);
+    });
+    assert.equal(all, unknown.length);
+    assert.equal(lost, unknown.filter((point) => point.winner !== null && point.winner.side !== card.side).length);
+    seen += all;
+  }
+  assert.ok(seen > 0);
 });

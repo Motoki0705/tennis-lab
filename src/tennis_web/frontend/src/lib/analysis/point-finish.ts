@@ -83,6 +83,12 @@ export interface OwnErrors {
   lostPoints: string[] | null;
   /** Points lost by the player's own error, by kind, in point order. */
   byKind: Record<OwnErrorKind, string[]>;
+  /**
+   * Points of the match whose ending is not attributable (no finish, or an
+   * error without its player), and those of them the pair is known to have
+   * lost (null without a side). The breakdowns leave them out; 「データについて」 counts them.
+   */
+  unattributed: { all: number; lost: number | null };
   /** Some counted point has an estimated winner or hitter. */
   estimated: boolean;
 }
@@ -90,9 +96,14 @@ export interface OwnErrors {
 export function ownErrors(points: readonly Point[], playerId: string, side: SideId | null): OwnErrors {
   const byKind = Object.fromEntries(OWN_ERROR_KINDS.map((kind) => [kind, [] as string[]])) as Record<OwnErrorKind, string[]>;
   const lostPoints: string[] = [];
+  const unattributed = { all: 0, lost: side === null ? null : 0 };
   let estimated = false;
   for (const point of points) {
     const finish = pointFinish(point);
+    if (finish === null || (finish.kind === "error" && finish.by === null)) {
+      unattributed.all++;
+      if (unattributed.lost !== null && point.winner !== null && point.winner.side !== side) unattributed.lost++;
+    }
     if (finish === null) continue;
     const mine = finish.kind === "error" && finish.by === playerId;
     if (mine) {
@@ -104,5 +115,5 @@ export function ownErrors(points: readonly Point[], playerId: string, side: Side
       estimated ||= finish.estimated;
     }
   }
-  return { lostPoints: side === null ? null : lostPoints, byKind, estimated };
+  return { lostPoints: side === null ? null : lostPoints, byKind, unattributed, estimated };
 }
