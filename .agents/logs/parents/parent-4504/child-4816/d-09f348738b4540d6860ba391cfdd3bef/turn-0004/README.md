@@ -14,13 +14,13 @@
 
 対応数は公開worker3ファイルのあるターンを分母にしたものです。イベントのみのターンを加えた和集合とは分けます。対応イベントの存在は、親判断の記録・受入・網羅性を保証しません。
 
-直近の観測（受入の判定とは別）: [結果 1727](../../../activity-09166a1a43cd4b09b390ac891e1a9d92/README.md#record-544d928390924ce8a863d2afa834e0d4) partial / machine: worker&#95;logs.receive: delegation&#95;key=d-09f348738b4540d6860ba391cfdd3bef / ターン: 4 / 状態: ready<br>[行動 1728](../../../activity-09166a1a43cd4b09b390ac891e1a9d92/README.md#record-b9f765e789404b308e6e485eca66cdb7) 記録 / 終了（成果受入とは別）
+直近の観測（受入の判定とは別）: [結果 850](../../../activity-09166a1a43cd4b09b390ac891e1a9d92/README.md#record-544d928390924ce8a863d2afa834e0d4) partial / machine: worker&#95;logs.receive: delegation&#95;key=d-09f348738b4540d6860ba391cfdd3bef / ターン: 4 / 状態: ready<br>[行動 851](../../../activity-09166a1a43cd4b09b390ac891e1a9d92/README.md#record-b9f765e789404b308e6e485eca66cdb7) 記録 / 終了（成果受入とは別）
 
 ## 活動別の結果と判断
 
 | 対象・期間 | 件数と未確認 | 最新の記録 |
 | --- | --- | --- |
-| [worker&#95;logs.receive / 担当issue &#35;4816](../../../activity-09166a1a43cd4b09b390ac891e1a9d92/README.md)<br>2026-12-20T02:23:54.905675+00:00 〜 2026-12-20T02:23:59.213840+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 1727](../../../activity-09166a1a43cd4b09b390ac891e1a9d92/README.md#record-544d928390924ce8a863d2afa834e0d4) partial / machine: worker&#95;logs.receive: delegation&#95;key=d-09f348738b4540d6860ba391cfdd3bef / ターン: 4 / 状態: ready<br>[行動 1728](../../../activity-09166a1a43cd4b09b390ac891e1a9d92/README.md#record-b9f765e789404b308e6e485eca66cdb7) 記録 / 終了（成果受入とは別） |
+| [worker&#95;logs.receive / 担当issue &#35;4816](../../../activity-09166a1a43cd4b09b390ac891e1a9d92/README.md)<br>2026-12-20T02:23:54.905675+00:00 〜 2026-12-20T02:23:59.213840+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 850](../../../activity-09166a1a43cd4b09b390ac891e1a9d92/README.md#record-544d928390924ce8a863d2afa834e0d4) partial / machine: worker&#95;logs.receive: delegation&#95;key=d-09f348738b4540d6860ba391cfdd3bef / ターン: 4 / 状態: ready<br>[行動 851](../../../activity-09166a1a43cd4b09b390ac891e1a9d92/README.md#record-b9f765e789404b308e6e485eca66cdb7) 記録 / 終了（成果受入とは別） |
 
 [既存workerログのフォルダー](../0004-resume/README.md)
 
