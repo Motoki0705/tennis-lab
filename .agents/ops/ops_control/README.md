@@ -57,6 +57,7 @@ user managerが停止していても、過去のjournalは読める。
 | `unreadable_processes` | 判定に必要な情報を読めなかったプロセスの警告 |
 
 `processes` が空なら `outcome: "clean"` と終了0、そうでなければ `legacy_found` と終了1。
+`-m` 起動として検出するのは、現在のcheckoutの[runtime entries](../runtime/entries.json)に含まれるpackageだけで、entriesから外した旧package（`parent` など）を `-m` で動かしていても `clean` になる。
 
 ## 導入と接続エラー
 
