@@ -16,7 +16,6 @@ from src.tasks.blcs.visualization.inference.service import (
 from src.utils.paths import PROJECT_ROOT
 from tests.support.tasks.blcs.visualization.inference.inference_service_fixtures import (
     MULTI_FORMS,
-    REFERENCE_SINGLE_FORMS,
     SINGLE_FORMS,
     _build_dataset,
     _service,
@@ -31,8 +30,6 @@ _AUGMENTATION_CONFIG = (
     Path(__file__).resolve().parents[6]
     / "src/tasks/blcs/configs/data/_augmentation.yaml"
 )
-
-REFERENCE_MULTI_FORMS = ("multi_object_camera_view_v2",)
 
 
 # --------------------------------------------------------------------- configs
@@ -223,7 +220,7 @@ def test_real_curated_checkpoints_include_a_strictly_loadable_predictor() -> Non
 @pytest.mark.local_data
 @pytest.mark.parametrize(
     "form",
-    SINGLE_FORMS + REFERENCE_SINGLE_FORMS + MULTI_FORMS + REFERENCE_MULTI_FORMS,
+    SINGLE_FORMS + MULTI_FORMS,
 )
 def test_real_form_scene_payloads(form: str) -> None:
     form_dir = REAL_DATA_ROOT / "blcs" / form

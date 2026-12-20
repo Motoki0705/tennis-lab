@@ -70,11 +70,6 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
             device: Inference device.
 
         """
-        self.model_io = model_io
-        self.model = model_io.model.to(device)
-        self.io_adapter = cast("TrajectoryModelIOAdapter", model_io.adapter)
-        self.device = device
-        self.norm_scale_xyz = norm_scale_xyz
         self.court_keypoint_contract = (
             court_keypoint_contract
             if isinstance(court_keypoint_contract, CourtKeypointContract)
@@ -84,6 +79,11 @@ class BLCSPredictor(BasePredictor[BLCSTrajectoryPrediction]):
             raise CourtKeypointContractMismatchError(
                 "BLCS inference only supports physical_v1 CourtKP20."
             )
+        self.model_io = model_io
+        self.model = model_io.model.to(device)
+        self.io_adapter = cast("TrajectoryModelIOAdapter", model_io.adapter)
+        self.device = device
+        self.norm_scale_xyz = norm_scale_xyz
         self.model.eval()
 
     @property

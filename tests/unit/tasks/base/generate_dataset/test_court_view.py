@@ -43,11 +43,10 @@ from src.tasks.base.generate_dataset.court_view import (
     court_headings_target_to_physical,
     court_points_physical_to_target,
     court_points_target_to_physical,
-    court_vectors_physical_to_target,
+    court_vectors_target_to_physical,
     court_world_joints_physical_to_target,
     inject_court_keypoint_artifact_metadata,
     inject_scene_court_keypoint_metadata,
-    reference_court_keypoint_indices,
     resolve_court_keypoint_contract,
     resolve_reference_camera_local_index,
     validate_court_keypoint_mapping,
@@ -246,19 +245,6 @@ def test_physical_projection_is_reordered_once_for_uv_and_visibility() -> None:
     )
 
 
-def test_reference_alignment_implements_h_source_inverse_after_h_reference() -> None:
-    negative = _negative()
-    positive = _positive()
-    physical: np.ndarray = np.arange(40, dtype=np.float64).reshape(20, 2)
-    negative_disk = apply_court_view_record(physical, negative, keypoint_axis=0)
-    positive_disk = apply_court_view_record(physical, positive, keypoint_axis=0)
-
-    remap = reference_court_keypoint_indices(negative, positive)
-    assert remap == COURT_KP20_HALF_TURN_INDEX
-    np.testing.assert_array_equal(negative_disk[np.asarray(remap)], positive_disk)
-    assert reference_court_keypoint_indices(positive, positive) == tuple(range(20))
-
-
 def test_stable_reference_identity_resolves_after_camera_reorder() -> None:
     selected = (_positive("cam_9"), _negative("cam_2"))
 
@@ -391,8 +377,11 @@ def test_float64_point_vector_heading_and_world_joint_transform_round_trip() -> 
         points * np.asarray([-1.0, -1.0, 1.0]),
     )
     np.testing.assert_array_equal(
-        court_vectors_physical_to_target(vectors, provenance),
-        vectors * np.asarray([-1.0, -1.0, 1.0]),
+        court_vectors_target_to_physical(
+            vectors * np.asarray([-1.0, -1.0, 1.0]),
+            provenance,
+        ),
+        vectors,
     )
     np.testing.assert_array_equal(
         court_headings_physical_to_target(headings, provenance),

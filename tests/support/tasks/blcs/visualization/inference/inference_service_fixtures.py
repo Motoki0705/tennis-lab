@@ -30,9 +30,6 @@ from tests.support.physics.ball_record import simulated_record
 SINGLE_FORMS = ("single_object",)
 
 
-REFERENCE_SINGLE_FORMS = ("single_object_camera_view_v2",)
-
-
 MULTI_FORMS = ("multi_object", "multi_object_broadcast")
 
 
@@ -95,10 +92,9 @@ def _write_form(
     frames: int,
     split_files: bool = True,
     present: bool = False,
+    court_keypoint_selector: str = "physical_v1",
 ) -> Path:
-    contract = resolve_court_keypoint_contract(
-        "camera_view_v2" if form.endswith("_camera_view_v2") else "physical_v1"
-    )
+    contract = resolve_court_keypoint_contract(court_keypoint_selector)
     form_dir = data_root / "blcs" / form
     (form_dir / "scenes").mkdir(parents=True)
     artifact = CourtKeypointArtifactMetadata.from_contract(
@@ -257,14 +253,6 @@ def _build_dataset(tmp_path: Path) -> None:
         num_balls=1,
         frames=6,
     )
-    _write_form(
-        tmp_path / "data",
-        "single_object_camera_view_v2",
-        scene_ids=["scene_000000", "scene_000001"],
-        num_cameras=4,
-        num_balls=1,
-        frames=6,
-    )
     for form in MULTI_FORMS:
         _write_form(
             tmp_path / "data",
@@ -275,15 +263,6 @@ def _build_dataset(tmp_path: Path) -> None:
             frames=6,
             present=True,
         )
-    _write_form(
-        tmp_path / "data",
-        "multi_object_camera_view_v2",
-        scene_ids=["scene_000000", "scene_000001"],
-        num_cameras=6,
-        num_balls=2,
-        frames=6,
-        present=True,
-    )
 
 
 def _service(tmp_path: Path, **kwargs: Any) -> InferenceService:

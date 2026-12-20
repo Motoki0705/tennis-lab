@@ -48,6 +48,7 @@ def _standard_adapter(
     profile: PLCSInputProfile = PLCSInputProfile.MULTIVIEW,
     output_rank: int = 3,
     min_views: int = 1,
+    court_keypoint_selector: str = "physical_v1",
 ) -> PLCSModelIOAdapter:
     return PLCSModelIOAdapter(
         model_type=_StandardModel,
@@ -60,8 +61,15 @@ def _standard_adapter(
         max_views=4,
         max_sequence_length=8,
         min_views=min_views,
-        court_keypoint_contract=resolve_court_keypoint_contract("physical_v1"),
+        court_keypoint_contract=resolve_court_keypoint_contract(
+            court_keypoint_selector
+        ),
     )
+
+
+def test_adapter_rejects_non_physical_court_keypoint_contract() -> None:
+    with pytest.raises(ValueError, match="only support physical_v1"):
+        _standard_adapter(court_keypoint_selector="camera_view_v2")
 
 
 def _canonical_batch(

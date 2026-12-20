@@ -881,7 +881,6 @@ COURT_VIEW_SYMBOL_AUTHORITIES = {
             "court_headings_target_to_physical",
             "court_points_physical_to_target",
             "court_points_target_to_physical",
-            "court_vectors_physical_to_target",
             "court_vectors_target_to_physical",
             "court_world_joints_physical_to_target",
             "court_world_joints_target_to_physical",

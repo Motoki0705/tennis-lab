@@ -2849,7 +2849,7 @@
     },
     {
       "count": 30,
-      "file": "tests/unit/tasks/base/data/test_reference_view.py",
+      "file": "tests/unit/tasks/base/data/test_track_query_reference.py",
       "phase_s": {
         "call": 0.2934936060000837,
         "setup": 0.04170117599983314,
@@ -4126,6 +4126,15 @@
       }
     },
     {
+      "count": 8,
+      "file": "tests/unit/tasks/base/evaluation/test_track_query_reference.py",
+      "phase_s": {
+        "call": 0.06678685000019868,
+        "setup": 0.011312534999888157,
+        "teardown": 0.0029892799998378905
+      }
+    },
+    {
       "count": 21,
       "file": "tests/unit/tasks/base/training/test_gan_training.py",
       "phase_s": {
@@ -4546,6 +4555,15 @@
         "call": 0.019290837999733412,
         "setup": 0.03038800599983915,
         "teardown": 0.008865629000638364
+      }
+    },
+    {
+      "count": 9,
+      "file": "tests/unit/tasks/base/models/test_track_query_reference.py",
+      "phase_s": {
+        "call": 0.04373592000001736,
+        "setup": 0.01140554099970359,
+        "teardown": 0.0031510069998148538
       }
     },
     {
@@ -5098,12 +5116,30 @@
       }
     },
     {
+      "count": 12,
+      "file": "tests/unit/tasks/base/model_io/test_track_query_reference.py",
+      "phase_s": {
+        "call": 0.018046069999854808,
+        "setup": 0.015700104000643478,
+        "teardown": 0.004174757999635403
+      }
+    },
+    {
       "count": 7,
       "file": "tests/unit/utils/artifact_store/test_rclone.py",
       "phase_s": {
         "call": 0.005128777999743761,
         "setup": 0.030329399000038393,
         "teardown": 0.0023902350003481843
+      }
+    },
+    {
+      "count": 5,
+      "file": "tests/unit/tasks/plcs/data/test_court_view_dataset.py",
+      "phase_s": {
+        "call": 0.028021155000260478,
+        "setup": 0.007565703000636859,
+        "teardown": 0.001928051999584568
       }
     },
     {
@@ -6088,6 +6124,15 @@
       }
     },
     {
+      "count": 4,
+      "file": "tests/unit/tasks/plcs/model_io/test_contracts.py",
+      "phase_s": {
+        "call": 0.011924254000859946,
+        "setup": 0.005931537000378739,
+        "teardown": 0.0017299409996667237
+      }
+    },
+    {
       "count": 10,
       "file": "tests/unit/tasks/base/visualization/test_style.py",
       "phase_s": {
@@ -6994,6 +7039,15 @@
         "call": 0.005658586999970794,
         "setup": 0.002657053000120868,
         "teardown": 0.0007522179998886713
+      }
+    },
+    {
+      "count": 2,
+      "file": "tests/unit/tasks/blcs/model_io/test_contracts.py",
+      "phase_s": {
+        "call": 0.006009423999785213,
+        "setup": 0.0021964810002828017,
+        "teardown": 0.000745060000099329
       }
     },
     {

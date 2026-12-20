@@ -22,10 +22,7 @@ import numpy as np
 import torch
 from omegaconf import DictConfig, OmegaConf
 
-from src.tasks.base.generate_dataset import (
-    CourtKeypointContract,
-    resolve_court_keypoint_contract,
-)
+from src.tasks.base.generate_dataset import resolve_court_keypoint_contract
 from src.tasks.blcs.inference.predictor import BLCSPredictor
 from src.tasks.blcs.model_io import blcs_trajectory_prediction_to_physical
 from src.tasks.blcs.model_io.checkpoints import parse_checkpoint_runtime
@@ -46,8 +43,6 @@ from src.utils.schema.court import (
 )
 
 PHYSICAL_SELECTOR: Final = "physical_v1"
-CAMERA_VIEW_SELECTOR: Final = "camera_view_v2"
-CAMERA_VIEW_SUFFIX: Final = "_camera_view_v2"
 TRAJECTORY_MODEL_NAMES: Final = frozenset({"blcs_multiview_axial"})
 SINGLE_OBJECT_FORMS: Final[tuple[str, ...]] = ("single_object",)
 KNOWN_FORMS: Final = SINGLE_OBJECT_FORMS
@@ -266,7 +261,10 @@ class InferenceService:
             BLCSPredictor,
         ] = OrderedDict()
         self._predictor_cache_size = max(1, predictor_cache_size)
-        self._scenes: OrderedDict[tuple[str, str, str], SceneBundle] = OrderedDict()
+        self._court_keypoint_contract = resolve_court_keypoint_contract(
+            PHYSICAL_SELECTOR
+        )
+        self._scenes: OrderedDict[tuple[str, str], SceneBundle] = OrderedDict()
         self._scene_cache_size = max(1, scene_cache_size)
 
     # ------------------------------------------------------------- roots
@@ -592,21 +590,8 @@ class InferenceService:
             raise FileNotFoundError(f"Scene directory is missing: {scene_dir}")
         return scene_dir
 
-    def _contract_for_form(self, form: str) -> CourtKeypointContract:
-        selector = (
-            CAMERA_VIEW_SELECTOR
-            if form.endswith(CAMERA_VIEW_SUFFIX)
-            else PHYSICAL_SELECTOR
-        )
-        return resolve_court_keypoint_contract(selector)
-
-    def _load_bundle(
-        self,
-        form: str,
-        scene_id: str,
-        contract: CourtKeypointContract,
-    ) -> SceneBundle:
-        key = (form, scene_id, contract.contract_id)
+    def _load_bundle(self, form: str, scene_id: str) -> SceneBundle:
+        key = (form, scene_id)
         with self._lock:
             cached = self._scenes.get(key)
             if cached is not None:
@@ -617,7 +602,7 @@ class InferenceService:
             self._scene_dir(form_path, scene_id),
             0,
             "all",
-            contract,
+            self._court_keypoint_contract,
         )
         with self._lock:
             self._scenes[key] = bundle
@@ -629,7 +614,7 @@ class InferenceService:
         """Return ground truth and the camera list for one scene (no model)."""
         form_path = self._require_form(form)
         self._scene_dir(form_path, scene_id)
-        bundle = self._load_bundle(form, scene_id, self._contract_for_form(form))
+        bundle = self._load_bundle(form, scene_id)
         scene = bundle.scene
         cameras: list[dict[str, Any]] = []
         for index, camera in enumerate(scene["cameras"]):
@@ -720,8 +705,7 @@ class InferenceService:
                 f"forms are {entry['allowed_forms']!r}."
             )
         self._scene_dir(form_path, scene_id)
-        contract = self._contract_for_form(form)
-        bundle = self._load_bundle(form, scene_id, contract)
+        bundle = self._load_bundle(form, scene_id)
         scene = bundle.scene
         num_cameras = int(scene["num_cameras"])
         selected = self._select_cameras(cameras, num_cameras)

@@ -9,17 +9,18 @@ import pytest
 import torch
 
 from src.tasks.base.generate_dataset import (
+    CourtKeypointContractMismatchError,
     build_physical_court_provenance,
 )
 from src.tasks.blcs.model_io import BLCSTrajectoryPrediction
 from tests.support.tasks.blcs.visualization.inference.inference_service_fixtures import (
-    REFERENCE_SINGLE_FORMS,
     SINGLE_FORMS,
     _build_dataset,
     _service,
     _single_checkpoint,
     _trajectory_config,
     _write_checkpoint,
+    _write_form,
 )
 
 
@@ -56,10 +57,10 @@ def test_catalog_reports_missing_roots(tmp_path: Path) -> None:
 def test_scenes_listing_and_ground_truth(tmp_path: Path) -> None:
     _build_dataset(tmp_path)
     service = _service(tmp_path)
-    default = service.scenes(form="single_object_camera_view_v2")
+    default = service.scenes(form="single_object_broadcast")
     assert default["split"] == "test"
     assert default["total"] == 2
-    assert default["scenes"][0]["num_cameras"] == 4
+    assert default["scenes"][0]["num_cameras"] == 2
     assert default["scenes"][0]["num_balls"] == 1
 
     multi = service.scenes(form="multi_object")
@@ -148,14 +149,27 @@ def test_infer_trajectory_windowed_single_object(
 
 @pytest.mark.parametrize(
     "form",
-    SINGLE_FORMS + REFERENCE_SINGLE_FORMS,
+    SINGLE_FORMS,
 )
 def test_every_single_form_loads_as_a_scene(tmp_path: Path, form: str) -> None:
     _build_dataset(tmp_path)
     payload = _service(tmp_path).scene(form=form, scene_id="scene_000000")
     assert payload["gt"]["tracks"] == 1
     assert payload["gt"]["frames"] == 6
-    expected_cameras = (
-        4 if form.endswith("camera_view_v2") else (2 if "broadcast" in form else 6)
+    assert len(payload["cameras"]) == 6
+
+
+def test_camera_view_v2_form_is_rejected_on_scene_load(tmp_path: Path) -> None:
+    _write_form(
+        tmp_path / "data",
+        "single_object_camera_view_v2",
+        scene_ids=["scene_000000"],
+        num_cameras=4,
+        num_balls=1,
+        frames=6,
+        court_keypoint_selector="camera_view_v2",
     )
-    assert len(payload["cameras"]) == expected_cameras
+    with pytest.raises(CourtKeypointContractMismatchError):
+        _service(tmp_path).scene(
+            form="single_object_camera_view_v2", scene_id="scene_000000"
+        )

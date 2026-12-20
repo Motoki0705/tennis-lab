@@ -6,6 +6,10 @@ import numpy as np
 import pytest
 import torch
 
+from src.tasks.base.generate_dataset import (
+    CourtKeypointContractMismatchError,
+    resolve_court_keypoint_contract,
+)
 from src.tasks.base.model_io import ModelInputContractError
 from src.tasks.blcs.model_io import AxialTrajectoryModelIOAdapter
 from tests.support.tasks.blcs_physics import physics_sample
@@ -48,6 +52,22 @@ def test_multiview_adapter_builds_exact_five_tensor_all_padding_call() -> None:
     }
     assert call.kwargs["padding_mask"] is batch["padding_mask"]
     assert not adapter._loss_mask(batch).any()
+
+
+def test_adapter_rejects_non_physical_court_keypoint_contract() -> None:
+    with pytest.raises(
+        CourtKeypointContractMismatchError, match="only support physical_v1"
+    ):
+        AxialTrajectoryModelIOAdapter(
+            num_court_tokens=14,
+            max_seq_len=8,
+            predict_velocity=False,
+            input_profile="multiview",
+            max_num_cameras=2,
+            court_keypoint_contract=resolve_court_keypoint_contract(
+                "camera_view_v2"
+            ),
+        )
 
 
 def _multiview_scene_adapter() -> AxialTrajectoryModelIOAdapter:
