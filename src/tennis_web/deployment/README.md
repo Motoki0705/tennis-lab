@@ -185,6 +185,18 @@ TENNIS_WEB_VERIFY_TOKEN="$(
 | Node.js | 24.x |
 | パッケージマネージャー | npm（`package-lock.json`） |
 
+### Git 連携の自動デプロイ
+
+[frontend](../frontend/vercel.json) と [site](../site/vercel.json) の [`git.deploymentEnabled`](https://vercel.com/docs/project-configuration/git-configuration#gitdeploymentenabled) で、公開元の `codex/tennis-web-public-policies` だけに自動デプロイを許可します。公開元を切り替えるときは、両プロジェクトの本番ブランチと両ファイルの許可ブランチを同時に更新します。
+
+両プロジェクトでシステム環境変数を有効にし、[Ignored Build Step](https://vercel.com/docs/project-configuration/project-settings#ignored-build-step) の Custom に次のコマンドを設定します。`tennis-lab-home` の Root Directory は `src/tennis_web/site` です。
+
+```sh
+[ "$VERCEL_ENV" = production ] || exit 0; [ -n "$VERCEL_GIT_PREVIOUS_SHA" ] || exit 1; git diff --quiet "$VERCEL_GIT_PREVIOUS_SHA" HEAD -- ../ || exit 1
+```
+
+各アプリの Root Directory から見た `../`（`src/tennis_web/` 全体）を前回の公開成功時と比較します。非本番と、Web に差分がない本番は中止します。初回や履歴不足で比較できない本番は、更新漏れを防ぐためビルドします。設定ファイルを含まない古いブランチや本番ブランチでは、このコマンドで中止してもデプロイ枠を消費します。
+
 ### 環境変数
 
 必要な設定値を Preview・Production の対象環境、またはローカルの `.env.local` に設定します。Git には名前だけを記録し、`NEXT_PUBLIC_` は付けません。
