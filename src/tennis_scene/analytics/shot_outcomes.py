@@ -106,6 +106,7 @@ class PracticalShotOutcome:
 
 def practical_shot_outcome(
     shot: Contact, reading: StatisticsReading | None,
+    *, include_reviewed_subtype: bool = True,
 ) -> PracticalShotOutcome | None:
     if (
         reading is None or shot.analysis_exclusion is not None or shot.eligibility_reason is not None
@@ -116,6 +117,10 @@ def practical_shot_outcome(
     records = [
         record for view in shot.views
         if (record := reading.admission(FactKind.SHOT_OUTCOME, "ball_events", view.id)) is not None
+        and (
+            include_reviewed_subtype
+            or (record.original.metadata or {}).get("confirmation_route") != ConfirmationRoute.REVIEWED_OUT_SUBTYPE
+        )
     ]
     selected = only_known(row.value for row in records)
     if selected is not None:

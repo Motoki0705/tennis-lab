@@ -1798,7 +1798,9 @@ def _ledger_shot_result(
     if metric_id in ("conditional.shot_error_rate", "shot.terminal_error_rate") and shot.role != "serve":
         if sample.route == ConfirmationRoute.ESTIMATED_SHOT_FAILURE:
             return sample
-        if (outcome := practical_shot_outcome(shot, reading)) is not None:
+        # A tie-break between two out subtypes is specific to miss analysis.
+        # Keep the prior admission requirements for these binary error rates.
+        if (outcome := practical_shot_outcome(shot, reading, include_reviewed_subtype=False)) is not None:
             return _result(shot.id, outcome.result in SHOT_FAILURES, practical_sources=outcome.sources)
         return _unknown(shot.id, "shot_outcome_not_admitted")
     return sample
@@ -2034,7 +2036,7 @@ def _shot_point_sample(
         )
         if reasons:
             if len(reasons) > 1 and point.selected is not None and (last := _last_contact(point)) is not None:
-                last_hold = holds[point.shots.index(last)]
+                last_hold: Sample = holds[point.shots.index(last)]
                 assert point.id is not None
                 return replace(last_hold, id=point.id, shots=(last.id,)).with_estimates(
                     *_shot_inputs(last, metric_id, filters), *last.attribution_inputs(subject.kind),
@@ -2075,7 +2077,7 @@ def _shot_point_sample(
             return _unknown(point.id, "unreturned_attribution_unknown").with_estimates(*estimated)
         estimated += credit.attribution_inputs(subject.kind)
         player_inputs = credit.attribution_inputs("player")
-        pair_inputs = credit.attribution_inputs("pair") if subject.kind == "pair" else ()
+        pair_inputs: tuple[EstimatedInput, ...] = credit.attribution_inputs("pair") if subject.kind == "pair" else ()
         if player_inputs or pair_inputs:
             # A held player can require both a hitter and a track lookup.
             # With an observed player, only the borrowed pair supplied credit.

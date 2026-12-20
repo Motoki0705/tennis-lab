@@ -4,6 +4,12 @@ from dataclasses import replace
 
 import pytest
 
+from src.tennis_scene.analytics.facts.context import Projection
+from src.tennis_scene.analytics.facts.contracts import FactLedger, Scope
+from src.tennis_scene.analytics.facts.observations import project_contacts
+from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
+from src.tennis_scene.analytics.facts.shot_outcomes import project_shot_outcomes
+from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.analytics.sequence_outcomes import (
@@ -218,6 +224,36 @@ def test_only_a_reviewed_out_subtype_can_replace_a_conflicting_out_call() -> Non
     assert BEST.outcome_gt is not None
     low = replace(BEST, outcome_gt=replace(BEST.outcome_gt, min_confidence="low"))
     assert shot_analysis_outcome(statistics_input(fixture.tables, input_policy=low).contacts[1]).hold_reason == reason
+
+
+def test_reviewed_out_subtype_does_not_admit_new_terminal_or_conditional_errors() -> None:
+    fixture = _review(source="human_reviewed")
+    for event in fixture.tables["ball_events"]:
+        event["event_source"] = "annotation"
+    fixture.tables["shot_geometry_features"][1]["landing_result"] = "out_wide"
+    data = statistics_input(fixture.tables, input_policy=BEST)
+    projection = Projection(fixture.tables)
+    contacts = project_contacts(projection)
+    project_shot_outcomes(projection, data.contacts, contacts)
+    ledger = FactLedger(Scope(1, 1, 1), tuple(projection.records.values()))
+    reading = StatisticsReading(read_view(ledger, ReadingMode.STRICT), ledger.records, practical=True)
+    # Only the shot analysis has a subtype decision. No independent landing
+    # was admitted for the other practical error rates.
+    _, cells = aggregate_statistics(
+        fixture.tables, input_policy=BEST, generation="subtype", practical=replace(data, reading=reading),
+    )
+    values = {
+        c.record.metric_id: c.record.filters["confirmation_evidence"]["practical_estimate"]
+        for c in cells if c.record.subject_id == "B" and (
+            c.record.metric_id == "shot.terminal_error_rate"
+            or c.record.filters.get("bins") == {"stroke": "forehand"}
+            or (c.record.filters.get("bins") == {"shot_subtype": "groundstroke_forehand"}
+                and c.record.filters.get("shot_role") == "non_serve")
+        )
+    }
+    assert values["shot.out_long_rate"]["value"] == 1 and values["shot.out_wide_rate"]["value"] == 0
+    for metric in ("shot.terminal_error_rate", "conditional.shot_error_rate"):
+        assert values[metric]["denominator"] == 0 and values[metric]["unknown_count"] == 1
 
 
 def test_unreturned_doubles_rally_excludes_individual_loss_but_keeps_team_result() -> None:
