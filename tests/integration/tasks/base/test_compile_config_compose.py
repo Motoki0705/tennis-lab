@@ -18,7 +18,6 @@ _SRC_TASKS = Path(__file__).resolve().parents[4] / "src/tasks"
         ("ball_detection", "train", []),
         ("court_detection", "train", []),
         ("plcs", "train", []),
-        ("slcs", "train", []),
     ],
 )
 def test_training_configs_enable_compile_by_default(

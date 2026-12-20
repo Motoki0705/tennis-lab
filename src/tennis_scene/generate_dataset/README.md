@@ -36,7 +36,7 @@ mediaとmanifestのhashを固定します。実mediaの同期条件はorchestrat
 `completed_annotation`で再利用を判定し、実行後に`publish_annotation`がscene契約と入力の未改変を
 確認してから完成markerを公開します。公開成功時に同じclipの失敗markerを削除し、
 例外時は`record_annotation_failure`がそのclipだけに失敗を記録します。
-SLCSとSLCS reviewはこのlayoutの `scene_index` を使って保存済みsceneを読みます。
+下流はこのlayoutの `scene_index` を使って保存済みsceneを読みます。
 markerが`scene.npz`を直接指す旧layout（v1）は読めないため、この入口で新しい出力先へ再生成してください。
 
 試合内の全クリップが完成したら、試合相対パスの `manifest.json` と `SHA256SUMS` を作成できます。

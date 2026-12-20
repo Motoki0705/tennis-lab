@@ -13,9 +13,7 @@ from typing import Any
 
 from .filesystem import StorageError, names, read_bytes, real_directory
 
-PURPOSES = frozenset(
-    {"train", "evaluate", "visualize", "analyze", "generate", "precompute"}
-)
+PURPOSES = frozenset({"train", "evaluate", "visualize", "analyze", "generate"})
 
 
 def relative_path(value: str) -> str:

@@ -234,6 +234,73 @@ CLEANUP_4875_TRACKING_REMOVED_MODULES = (
     "src.tasks.player_detection.evaluation.person_sources",
 )
 
+CLEANUP_4875_SLCS_REMOVED_MODULES = (
+    # #4875: the parked SLCS task (last run 2026-09-27) retired; its record stays in knowledge/.
+    "src.tasks.slcs",
+    "src.tasks.slcs.configuration",
+    "src.tasks.slcs.data",
+    "src.tasks.slcs.data.annotation",
+    "src.tasks.slcs.data.augmentation",
+    "src.tasks.slcs.data.datamodule",
+    "src.tasks.slcs.data.dataset",
+    "src.tasks.slcs.data.dino_precompute",
+    "src.tasks.slcs.data.dino_tokens",
+    "src.tasks.slcs.data.quality",
+    "src.tasks.slcs.data.sampling",
+    "src.tasks.slcs.data.splits",
+    "src.tasks.slcs.data.types",
+    "src.tasks.slcs.data.windows",
+    "src.tasks.slcs.evaluation",
+    "src.tasks.slcs.evaluation.ball_baseline",
+    "src.tasks.slcs.evaluation.comparison",
+    "src.tasks.slcs.evaluation.conditions",
+    "src.tasks.slcs.evaluation.evaluate",
+    "src.tasks.slcs.evaluation.motion",
+    "src.tasks.slcs.evaluation.run_evaluation",
+    "src.tasks.slcs.generate_dataset",
+    "src.tasks.slcs.generate_dataset.preparation",
+    "src.tasks.slcs.inference",
+    "src.tasks.slcs.inference.predictor",
+    "src.tasks.slcs.model_io",
+    "src.tasks.slcs.model_io.adapter",
+    "src.tasks.slcs.model_io.contracts",
+    "src.tasks.slcs.model_io.factory",
+    "src.tasks.slcs.model_io.frame_tokens",
+    "src.tasks.slcs.models",
+    "src.tasks.slcs.models.components",
+    "src.tasks.slcs.models.components.dino_adapter",
+    "src.tasks.slcs.models.components.heads",
+    "src.tasks.slcs.models.components.missing_ball_context",
+    "src.tasks.slcs.models.components.missing_ball_one_sided_context",
+    "src.tasks.slcs.models.components.missing_ball_temporal_context",
+    "src.tasks.slcs.models.components.padding",
+    "src.tasks.slcs.models.slcs_model",
+    "src.tasks.slcs.scripts",
+    "src.tasks.slcs.scripts._paths",
+    "src.tasks.slcs.scripts.analyze_predictions",
+    "src.tasks.slcs.scripts.evaluate",
+    "src.tasks.slcs.scripts.evaluate_run",
+    "src.tasks.slcs.scripts.generate_dataset",
+    "src.tasks.slcs.scripts.make_splits",
+    "src.tasks.slcs.scripts.precompute_dino_tokens",
+    "src.tasks.slcs.scripts.predict_clip",
+    "src.tasks.slcs.scripts.review_dataset",
+    "src.tasks.slcs.scripts.train",
+    "src.tasks.slcs.training",
+    "src.tasks.slcs.training.lightning_module",
+    "src.tasks.slcs.training.losses",
+    "src.tasks.slcs.training.metrics",
+    "src.tasks.slcs.training.runner",
+    "src.tasks.slcs.visualization",
+    "src.tasks.slcs.visualization._video",
+    "src.tasks.slcs.visualization.ground_projection",
+    "src.tasks.slcs.visualization.overlay_2d",
+    "src.tasks.slcs.visualization.renderer_3d",
+    "src.tasks.slcs.visualization.review",
+    "src.tasks.slcs.visualization.review.dataset_service",
+    "src.tasks.slcs.visualization.review.dataset_web",
+)
+
 PROHIBITED_SYMBOLS = frozenset(
     {
         "CLIP_MANIFEST_NAME",
@@ -814,14 +881,6 @@ PLCS_REFERENCE_BUILDER_PATH = (
     *PLCS_REFERENCE_SPATIAL_PATH,
     *REFERENCE_COMPRESSED_COORDINATE_BUILDER_SUFFIX,
 )
-SLCS_MASK_PATH = (
-    "src.tasks.slcs.models.slcs_model.SLCSFusionModel.forward",
-    "src.tasks.slcs.models.components.padding.build_slcs_padding_masks",
-)
-SLCS_PADDING_VALIDATION_PATH = (
-    *SLCS_MASK_PATH,
-    "src.tasks.slcs.models.components.padding._validate_padding_mask",
-)
 TRANSFORMER_SEQUENCE_DISCRIMINATOR_PATH = (
     "src.utils.models.architectures.transformer_sequence_discriminator."
     "TransformerSequenceDiscriminator.forward",
@@ -908,24 +967,6 @@ EXPECTED_TRANSITIVE_FORWARD_VALIDATION_BOUNDARIES_BY_PATH = {
         "src.tasks.blcs.models.blcs_multiview_axial_model.BLCSMultiViewAxialModel.forward",
         "src.tasks.blcs.models.components.padding.mask_trajectory_outputs",
     ): {"Python raise": 1, "Python shape/value validation branch": 1},
-    (
-        "src.tasks.slcs.models.slcs_model.SLCSFusionModel.forward",
-        "src.tasks.slcs.models.components.padding.build_slcs_padding_masks",
-    ): {
-        "Python raise": 2,
-        "Python shape/value validation branch": 2,
-        "forward validation helper _validate_padding_mask": 2,
-        "runtime implementation/type selection via type": 2,
-    },
-    (
-        "src.tasks.slcs.models.slcs_model.SLCSFusionModel.forward",
-        "src.tasks.slcs.models.components.padding.build_slcs_padding_masks",
-        "src.tasks.slcs.models.components.padding._validate_padding_mask",
-    ): {
-        "Python raise": 5,
-        "Python shape/value validation branch": 4,
-        "runtime implementation/type selection via isinstance": 1,
-    },
     (
         "src.utils.models.architectures.transformer_sequence_discriminator.TransformerSequenceDiscriminator.forward",
     ): {
@@ -2032,6 +2073,7 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
         *SINGLE_OBJECT_REMOVED_MODULES,
         *PERSON_TRACKING_REMOVED_MODULES,
         *CLEANUP_4875_TRACKING_REMOVED_MODULES,
+        *CLEANUP_4875_SLCS_REMOVED_MODULES,
     )
     unexpected = {
         module

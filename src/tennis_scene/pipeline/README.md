@@ -362,7 +362,7 @@ RTMPose-X 0.00983–1.08398、ViTPose-H 0.00422–1.04492 でした。
 | 標準三角測量・身体配置 | 0.30 以上の観測を使い、group 化で `[0,1]` に収めた score を DLT と残差に使う。身体配置は inlier の score と再投影誤差で重み付けする。 |
 | #1739 の3D候補・追跡・選別 | レイに 0.25、強い観測に 0.55 を使う。後者の通過率は RTMPose-X 80.44%、ViTPose-H 88.02%。3D追跡と選別は幾何・時間と3D候補スコアを使う。 |
 | 代表 view・GVHMR | coverage と平均 confidence で view を選ぶ。GVHMR の `> 0.50` を通る関節は RTMPose-X 86.53%、ViTPose-H 91.21%。 |
-| SceneResult・可視化・SLCS | `human_kp_vis` はマスク済み confidence。可視化は主に 0.15。SLCS は視点・関節平均 0.30 を既定の閾値とし、同平均をラベル重みに使う。 |
+| SceneResult・可視化 | `human_kp_vis` はマスク済み confidence。可視化は主に 0.15。 |
 
 ### 人物特徴の保存とCPU追跡
 

@@ -13,9 +13,7 @@ from src.utils.configuration.paths import PathRole, RuntimePathRoots
 from src.utils.paths import PROJECT_ROOT
 
 _COMPONENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
-OUTPUT_KINDS = frozenset(
-    {"train", "evaluate", "visualize", "analyze", "generate", "precompute"}
-)
+OUTPUT_KINDS = frozenset({"train", "evaluate", "visualize", "analyze", "generate"})
 
 
 def _component(value: str) -> str:

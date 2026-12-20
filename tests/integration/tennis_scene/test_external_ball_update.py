@@ -8,14 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.tasks.slcs.data.annotation import (
-    IncompleteAnnotationError,
-    has_slcs_annotation,
-    load_slcs_annotation,
-)
-from src.tasks.slcs.visualization.review.dataset_service import SLCSDatasetReviewService
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
@@ -46,6 +39,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
 from src.tennis_scene.pipeline.storage.scene_pointers import ScenePointerUpdateError
 from src.utils.io import json_value, write_json_atomic
 from tests.integration.tennis_scene.test_video_court_side import build, prefix_stores
+from tests.support.tennis_scene.annotations import read_published_scene
 
 
 def test_prepared_ball_checks_geometry_and_recovers_interrupted_publication(
@@ -157,8 +151,6 @@ def test_prepared_ball_checks_geometry_and_recovers_interrupted_publication(
         {**document, "metadata": {"camera_geometry_sha256": reference.sha256}},
     )
 
-    manifest = ClipManifest.load(clip.inputs.clip_dir)
-    review = SLCSDatasetReviewService(match.root)
     replace_text = scene_pointers._replace_text
 
     def interrupt_annotation(path, content):
@@ -171,11 +163,7 @@ def test_prepared_ball_checks_geometry_and_recovers_interrupted_publication(
         with pytest.raises(ScenePointerUpdateError, match=message):
             indexed_scene_path(store.index_path)
         with pytest.raises(ScenePointerUpdateError, match=message):
-            has_slcs_annotation(manifest.clip_dir)
-        with pytest.raises(ScenePointerUpdateError, match=message):
-            load_slcs_annotation(manifest)
-        with pytest.raises(ScenePointerUpdateError, match=message):
-            review.payload(match.match_id, clip.inputs.record.clip_name)
+            read_published_scene(clip.inputs.clip_dir)
         with pytest.raises(ScenePointerUpdateError, match=message):
             completed_annotation(clip.inputs, {"schema": "fixture"})
 
@@ -197,8 +185,7 @@ def test_prepared_ball_checks_geometry_and_recovers_interrupted_publication(
     assert marker is not None
     path = annotation_scene_path(root, marker)
     assert indexed_scene_path(store.index_path) == path
-    assert has_slcs_annotation(manifest.clip_dir)
-    scene = load_slcs_annotation(manifest)
+    scene = read_published_scene(clip.inputs.clip_dir)
     assert scene.schema_version == marker["scene_schema_version"] == 2
     assert report["valid_3d"] == source.num_frames - 1
     np.testing.assert_allclose(scene.ball_3d[0], truth, atol=2e-5)
@@ -231,7 +218,6 @@ def test_prepared_ball_checks_geometry_and_recovers_interrupted_publication(
     assert_recovery_needed()
     assert restore_publication(root)
     assert ScenePointers.read(root) == before
-    assert not has_slcs_annotation(manifest.clip_dir)
-    with pytest.raises(IncompleteAnnotationError, match="no completion marker"):
-        load_slcs_annotation(manifest)
+    with pytest.raises(FileNotFoundError, match="annotation.json"):
+        read_published_scene(clip.inputs.clip_dir)
     np.testing.assert_array_equal(load_scene_result(path).ball_3d, scene.ball_3d)

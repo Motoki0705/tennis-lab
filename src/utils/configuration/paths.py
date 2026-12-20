@@ -200,8 +200,8 @@ class RuntimePathRoots:
         all seven roots keeps custom layouts subject to the same policy as the
         repository defaults and prevents role selection through path spelling.
         The reason names the colliding root, because a root named like a task
-        (for example ``output_root=.../slcs``) rejects that task's own
-        ``slcs/...`` outputs and the bare prefix alone does not show why.
+        (for example ``output_root=.../plcs``) rejects that task's own
+        ``plcs/...`` outputs and the bare prefix alone does not show why.
         """
         reasons: dict[str, str] = {
             alias.casefold(): "a legacy root directory name"

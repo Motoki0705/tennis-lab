@@ -58,8 +58,11 @@ tasks:
       正式レビューの固定snapshot比較と再利用・復旧の実測。指摘の一致と採否は親が判定する。
       旧評価ツールの撤去後（#4768）も、比較時の入力と正解表は結果レポートから参照できる。
   slcs:
-    status: active
-    module: src/tasks/slcs
+    status: retired
+    since: '2026-12-21'
+    note: >-
+      単眼の2D観測と画像特徴からプレーヤーとボールの3D時系列を同時推定する学習モデル。
+      2026-09-27以降は停止し、旧layoutのdatasetでは再学習できないため、#4875で実装を削除した。結果は実験履歴として保持する。
   synthetic_data_generation:
     status: active
     module: src/synthetic_data_generation

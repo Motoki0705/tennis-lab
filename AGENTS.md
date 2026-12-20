@@ -24,7 +24,6 @@
 | `src/tasks/court_side` / `player_association` | カメラ間のコート向きの解決・同一人物の対応付け |
 | `src/submodules` | 人物検出・2D pose・画像特徴・GVHMRの推論モデル |
 | `src/tasks/blcs` / `plcs` | 複数カメラの2D観測とコートkeypointから、ボール軌道／プレーヤー位置・向きなどを推定する学習モデル |
-| `src/tasks/slcs` | 単眼の2D観測と画像特徴から、プレーヤーとボールの3D時系列を同時推定する学習モデル |
 | `src/tasks/ball_refiner_3d` | 三角測量したボール軌道の補正・欠損補完とイベント推定 |
 | `src/tasks/event_vlm` | 詳細イベント分類用の短窓、候補・教師・予測の入出力契約 |
 | `src/synthetic_data_generation` | 実映像のシーン復元・描画を利用した合成学習データ生成 |
