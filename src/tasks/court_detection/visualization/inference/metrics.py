@@ -15,7 +15,6 @@ from numpy.typing import NDArray
 from PIL import Image
 
 from src.tasks.court_detection.model_io.contracts import (
-    CourtDecodedPrediction,
     CourtKeypointPrediction,
     CourtLinePrediction,
     CourtSegmentationPrediction,
@@ -197,21 +196,8 @@ def resize_note(
     )
 
 
-def decoded_mask_shape(prediction: CourtDecodedPrediction) -> tuple[int, int]:
-    """Return the prediction grid of one decoded head."""
-    if isinstance(prediction, CourtSegmentationPrediction):
-        return (int(prediction.mask.shape[0]), int(prediction.mask.shape[1]))
-    if isinstance(prediction, CourtLinePrediction):
-        return (
-            int(prediction.probability.shape[0]),
-            int(prediction.probability.shape[1]),
-        )
-    return (0, 0)
-
-
 __all__ = [
     "categorical_metrics",
-    "decoded_mask_shape",
     "keypoint_metrics",
     "line_metrics",
     "resize_labels_nearest",

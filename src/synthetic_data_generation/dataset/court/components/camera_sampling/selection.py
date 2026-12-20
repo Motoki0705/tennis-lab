@@ -50,7 +50,6 @@ from src.synthetic_data_generation.dataset.court.contracts import (
     OrbitViewSpecV2,
     PlannedCourtSample,
     PlannedCourtSampleV2,
-    ResolvedTargetCourtV2,
     TrajectoryGroupPlan,
     TrajectoryGroupPlanV2,
 )
@@ -1122,37 +1121,6 @@ def _target_scene(
         ),
         dtype=np.float64,
     )
-
-
-def _target_scene_v2(
-    view: OrbitViewSpecV2,
-    *,
-    target_court: ResolvedTargetCourtV2,
-    layout: MultiCourtLayout,
-    complex_center: OrbitCenter,
-) -> NDArray[np.float64]:
-    """Resolve a v2 view without reading a static court from the view."""
-    if not isinstance(target_court, ResolvedTargetCourtV2):
-        raise TypeError("target_court must be a ResolvedTargetCourtV2.")
-    if view.target_kind is OrbitTargetKind.COMPLEX:
-        local = np.asarray(((0.0, 0.0, view.look_at_height_m),), dtype=np.float64)
-        return np.asarray(
-            complex_center.scene_from_center.apply(local)[0],
-            dtype=np.float64,
-        )
-    if view.target_mode is OrbitTargetMode.COURT_CENTER:
-        return resolved_court_look_at_scene(
-            target_court=target_court,
-            layout=layout,
-            look_at_height_m=view.look_at_height_m,
-        )
-    court = layout.court(target_court.binding.court_instance_id)
-    y = {
-        OrbitTargetMode.NEAR_BASELINE: -HALF_LENGTH,
-        OrbitTargetMode.FAR_BASELINE: HALF_LENGTH,
-    }[view.target_mode]
-    local = np.asarray(((0.0, y, view.look_at_height_m),), dtype=np.float64)
-    return np.asarray(court.scene_from_court.apply(local)[0], dtype=np.float64)
 
 
 def _intrinsics_from_hfov(

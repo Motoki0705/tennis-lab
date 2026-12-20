@@ -19,7 +19,6 @@ from src.tasks.base.data import (
     select_seeded_training_reference_camera_id,
 )
 from src.tasks.base.generate_dataset import (
-    CAMERA_VIEW_V2_SELECTOR,
     PHYSICAL_V1_SELECTOR,
     CameraCourtViewError,
     CourtKeypointArtifactMetadata,
@@ -30,7 +29,6 @@ from src.tasks.base.generate_dataset import (
     CourtViewRecord,
     DatasetCourtKeypointContract,
     InvalidCourtKeypointMetadataError,
-    align_court_keypoints_to_reference,
     build_court_view_record,
     court_headings_physical_to_target,
     court_headings_target_to_physical,
@@ -373,33 +371,6 @@ def choose_reference_selection(
     )
 
 
-def align_selected_court_array(
-    value: np.ndarray,
-    source_view: CourtViewRecord | None,
-    reference_view: CourtViewRecord | None,
-    *,
-    keypoint_axis: int,
-) -> np.ndarray:
-    """Align v2 Court slots; physical-v1 arrays remain byte-for-byte ordered."""
-    if reference_view is None and (
-        source_view is None or source_view.contract.selector == PHYSICAL_V1_SELECTOR
-    ):
-        return value
-    if source_view is None or reference_view is None:
-        raise CourtKeypointContractMismatchError(
-            "CourtKP20 source/reference metadata must either both exist or both be absent."
-        )
-    return cast(
-        np.ndarray,
-        align_court_keypoints_to_reference(
-            value,
-            source_view,
-            reference_view,
-            keypoint_axis=keypoint_axis,
-        ),
-    )
-
-
 def normalized_points_physical_to_target(
     value: Tensor,
     provenance: CourtReferenceFrameProvenance,
@@ -487,8 +458,3 @@ def validate_provenance_contract(
             f"{location}: provenance contract {provenance.contract_id!r} does not "
             f"match runtime {contract.contract_id!r}."
         )
-
-
-def contract_requires_provenance(contract: CourtKeypointContract) -> bool:
-    """Return whether identity cannot be assumed at a model boundary."""
-    return bool(contract.selector == CAMERA_VIEW_V2_SELECTOR)
