@@ -1,0 +1,75 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "2f6ee53bdfbbb7afe88950d092ffb415962b59d0c3b08f71b762654dd385b84c",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/4779"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "b1915d8f7eca43cbb4f14d3a0e78263a",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/4779"
+        }
+      ],
+      "reason": "## マージ後の不足（親の受入確認で見つかった）\n\nmain（a6dd680f9、#4787 と #4794 を含む）で match_001 の reviewed を strict・最善推定で作り、`scripts.tennis_web.verify_match` を両モードで実行した。strict は 3,412/3,412 で一致した。最善推定は次で止まる。\n\n- `ValueError: Shot page decisions differ from practical miss counts for snapshot 4240`（`_compare_practical_miss_rates`）\n- 照合を続けると、`Miss rate adopted an unavailable result for s-650`（`_compare_miss_numerators`）でも止まる\n\n食い違う 20 セル（画面の `practicalOutcome` から数えたミス/採用と、セルの `practical_estimate`）:\n\n| snapshot | 指標 | 対象 | 条件 | 画面（ミス/採用） | セル（ミス/採用） | 画面で other のショット |\n|---|---|---|---|---|---|---|\n| 4240 | shot.miss_rate | B | {\"stroke\": \"volley_forehand\"} | 4/14 | 5/14 | s-650 |\n| 4241 | shot.miss_rate | player_01 | {\"stroke\": \"volley_forehand\"} | 1/8 | 2/8 | s-650 |\n| 4245 | shot.miss_rate | A | {\"stroke\": \"volley_backhand\"} | 1/4 | 2/4 | s-883 |\n| 4246 | shot.miss_rate | B | {\"stroke\": \"volley_backhand\"} | 3/11 | 4/11 | s-184 |\n| 4247 | shot.miss_rate | player_01 | {\"stroke\": \"volley_backhand\"} | 1/7 | 2/7 | s-184 |\n| 4248 | shot.miss_rate | player_02 | {\"stroke\": \"volley_backhand\"} | 1/4 | 2/4 | s-883 |\n| 4252 | shot.miss_rate | B | {\"stroke\": \"smash\"} | 1/5 | 2/5 | s-94 |\n| 4253 | shot.miss_rate | player_01 | {\"stroke\": \"smash\"} | 0/4 | 1/4 | s-94 |\n| 4257 | shot.miss_rate | A | {\"zone\": \"net_front\"} | 1/10 | 2/10 | s-883 |\n| 4258 | shot.miss_rate | B | {\"zone\": \"net_front\"} | 4/23 | 7/23 | s-94, s-184, s-650 |\n| 4259 | shot.miss_rate | player_01 | {\"zone\": \"net_front\"} | 2/17 | 5/17 | s-94, s-184, s-650 |\n| 4260 | shot.miss_rate | player_02 | {\"zone\": \"net_front\"} | 1/10 | 2/10 | s-883 |\n| 4348 | shot.miss_rate | B | {\"stroke\": \"volley_forehand\", \"zone\": \"net_front\"} | 3/11 | 4/11 | s-650 |\n| 4349 | shot.miss_rate | player_01 | {\"stroke\": \"volley_forehand\", \"zone\": \"net_front\"} | 1/7 | 2/7 | s-650 |\n| 4377 | shot.miss_rate | A | {\"stroke\": \"volley_backhand\", \"zone\": \"net_front\"} | 1/4 | 2/4 | s-883 |\n| 4378 | shot.miss_rate | B | {\"stroke\": \"volley_backhand\", \"zone\": \"net_front\"} | 1/9 | 2/9 | s-184 |\n| 4379 | shot.miss_rate | player_01 | {\"stroke\": \"volley_backhand\", \"zone\": \"net_front\"} | 1/7 | 2/7 | s-184 |\n| 4380 | shot.miss_rate | player_02 | {\"stroke\": \"volley_backhand\", \"zone\": \"net_front\"} | 1/4 | 2/4 | s-883 |\n| 4408 | shot.miss_rate | B | {\"stroke\": \"smash\", \"zone\": \"net_front\"} | 0/3 | 1/3 | s-94 |\n| 4409 | shot.miss_rate | player_01 | {\"stroke\": \"smash\", \"zone\": \"net_front\"} | 0/3 | 1/3 | s-94 |\n\n親の見立て（確かめてから直す）:\n- `shot_outcomes.py` の `shot_outcome` は、`other` を失敗として採るのを `route == ConfirmationRoute.ESTIMATED_SHOT_FAILURE` のときだけに限っている。#4794 の reviewed の規則（R4d の自コートのバウンド、R5、採用ラベルの other など）が別の経路で `other` を出すため、ショットの画面（`[local path]`）の判定は「判定できない」になる。一方、統計のセルはミスに数えている。\n- 照合ツールの `SHOT_ERRORS` は `other` を含まない。README の決まり（自コートのバウンドは other で、ショットの率では失敗に数える）とどちらが正しいかを決めてから、集計・ショットの行・照合ツールをそろえる。\n\n受入条件（#4779 に足す）:\n- [ ] match_001 の reviewed・最善推定で `verify_match` が通る（strict も引き続き通る）。保留の数（main で 552）と、人の確認結果は変えない。\n- [ ] ショットの画面の判定（`outcome`・`practicalOutcome`）と、ミス率のセルの分子・分母が一致する試験がある。\n\n画面のコード（`src/tennis_web/frontend`）は変えない。PR #4804（#4781、画面）はマージを保留しているので、ここでの変更は main に入れ、#4804 は後で main に合わせる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "ac94f639d1744e71bfa33378ee61faad",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=32d1d6402759c36eeab1ad77abde9b24cf491d2c7ae9372d76b75d965c23ccea; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "6f2adeb49c63428084afeecbb1b08661",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "0048ac4b18434e769a64ad138abb6a36",
+      "delegation": {
+        "key": "d-65b170a3c42b4e60963ea6529f6eb5ba",
+        "turn": 6
+      },
+      "issue": 4779,
+      "parent": 4504,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-20T00:29:22.279315+00:00"
+      },
+      "recorded_at": "2026-12-20T00:29:22.279333+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}
