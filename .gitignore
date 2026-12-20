@@ -199,6 +199,8 @@ agents_workspace/tmp_cache/
 .worktrees/
 .storage-tier/
 .worktree-outputs/
+# The main checkout links its worktree outputs to the storage tier.
+/.worktree-outputs
 
 # Large files that should be tracked separately
 *.zip

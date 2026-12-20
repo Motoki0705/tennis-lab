@@ -6,8 +6,7 @@ CPU float64 の1同期frame用API。`CameraGMM` はsource画素の
 cameraは既存の `PinholeCamera`（歪み補正後のpinhole座標系）を使用。
 出力はworld座標の `GaussianMixture3D` と成分ごとのcamera集合。
 単位は呼び出し側のworld座標（ball refinerではm）に従う。
-task固有の変換は [BallGMM2D adapter](../../../tasks/ball_refiner/refiner_3d/triangulation.py)
-に置き、utilsからtaskへは依存しない。
+task固有の変換は呼び出し側のtaskに置き、utilsからtaskへは依存しない。
 
 ## 確率モデル
 
@@ -54,6 +53,5 @@ float32 exportの重み和の丸め誤差は、契約検証後に再正規化す
 線形極限の共役Gaussianの平均/共分散・積分evidence、
 Monte Carlo較正、成分間の分散、presence周辺化、単眼/全不在、
 画素スケールとcamera順の不変性、予算/失敗時のerrorを検証する。
-B（適応voxel）とC（2D標本化＋三角測量）は研究用の
-[comparison.py](../../../tasks/ball_refiner/refiner_3d/comparison.py) にあり、
-本APIの自動fallbackではない。測定・選定理由はknowledgeノードを正本とする。
+B（適応voxel）とC（2D標本化＋三角測量）は本APIに含めず、
+自動fallbackにも使わない。測定・選定理由はknowledgeノードを正本とする。

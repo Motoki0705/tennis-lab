@@ -106,6 +106,8 @@ If only publication failed, rerun the same scene command with
 `direct_annotation.resume=publication` and the same request, geometry, store, and
 DINO and ViTPose precision. Recovery requires the receipt to specify both model
 precisions and stops before publication if they differ from the current settings.
+The current body artifacts and their dependency on saved HMR2 features are checked
+under the [same contract as ordinary publication](../README.md#成果物).
 This validates completed annotations and the saved scene export, then resumes
 the publisher without building scene stages or admitting a worker. Interruption
 after publisher commit but before the workflow receipt resolves to the original

@@ -43,15 +43,19 @@ P=人数，F=stop-start，V=顶点数，N=面数。数组 key 与 `.npy` 文件 
 
 | key/file | shape | 类型、单位、含义 |
 |---|---|---|
-| `source_frames`, `source_time_seconds` | F / F | int64 原始零起始帧 / float64 帧÷原 FPS，秒 |
+| `source_frames` | F | int64，原始零起始帧号 |
+| `source_time_seconds` | F | float64，原始帧÷原 FPS，秒 |
 | `player_<index>.pc2` | F,V,3 | float32，已放置网格，m |
 | `player_observed`, `player_valid`, `player_heading_valid`, `player_smpl_valid` | P,F | bool，原 v2 mask |
 | `player_kp_3d_vis` | P,F,17 | bool，原关节 mask |
 | `player_rejection_code`, `player_kp_3d_rejection_code` | P,F / P,F,17 | uint8，原原因 |
 | `ball_positions`, `ball_3d_valid`, `ball_rejection_code` | F,3 / F / F | float32 m / bool / uint8 |
-| `smpl_body_pose`, `smpl_betas` | P,F,63 / P,10 | float32，父关节相对轴角 rad / 无量纲形状 |
-| `smpl_global_orient`, `player_yaw` | P,F,3 / P,F | float32，补偿旋转轴角 / 球场 +Z yaw，rad |
-| `player_position`, `smpl_root_local` | P,F,3 | float32，球场 joint0 平移 / 局部网格 row0 回归根点，m |
+| `smpl_body_pose` | P,F,63 | float32，父关节相对轴角，rad |
+| `smpl_betas` | P,10 | float32，无量纲形状系数 |
+| `smpl_global_orient` | P,F,3 | float32，v2 渲染器补偿旋转，轴角 rad |
+| `player_position` | P,F,3 | float32，SMPL joint0 的球场位置，m；`smpl.parameters.transl` |
+| `player_yaw` | P,F | float32，球场 +Z yaw，rad |
+| `smpl_root_local` | P,F,3 | float32，保存的局部网格 row0 回归根点，m |
 | `body_to_court_rotation` | P,F,3,3 | float32，解码旋转，列向量 |
 | `smpl_faces`, `smpl_joint_regressor` | N,3 / 24,V | int32 面索引 / float32 回归权重 |
 | `smplx_parents` | 22 | int32，根父节点=-1 |
