@@ -121,14 +121,8 @@ def test_public_data_profiles_compose_and_validate_contracts(
     assert runtime.data.scene_dir == runtime.paths.resolver.roots.data_root / scene_dir
 
     if views[0] > 1:
-        # The random 3-5-view profiles need two cameras as a lower bound;
-        # broadcast profiles are exactly two views and therefore also use 2.
-        expected_min_cameras = (
-            3 if profile == "multiview_sequence_camera_view_v2" else 2
-        )
-        assert config.data.min_cameras == expected_min_cameras
-    if profile in {"tracking_broadcast", "tracking_camera_view_v2"}:
-        assert config.data.evaluation_reference_camera_id == "camera_1"
+        # The random 3-5-view profiles need two cameras as a lower bound.
+        assert config.data.min_cameras == 2
 
 
 def test_public_profiles_cover_each_plcs_dataset_once_or_more() -> None:

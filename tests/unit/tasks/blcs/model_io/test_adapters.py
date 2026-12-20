@@ -7,17 +7,10 @@ import pytest
 import torch
 
 from src.tasks.base.generate_dataset import (
-    CourtReferenceFrameProvenance,
-    build_court_view_record,
-    build_reference_frame_provenance,
+    CourtKeypointContractMismatchError,
     resolve_court_keypoint_contract,
 )
-from src.tasks.base.model_io import (
-    ModelInputContractError,
-    TrackQueryReferenceContract,
-    write_track_query_reference_contract,
-)
-from src.tasks.base.models import ReferenceSelectorMode
+from src.tasks.base.model_io import ModelInputContractError
 from src.tasks.blcs.model_io import AxialTrajectoryModelIOAdapter
 from tests.support.tasks.blcs_physics import physics_sample
 
@@ -30,34 +23,6 @@ def _single_batch() -> dict[str, torch.Tensor]:
         "padding_mask": torch.zeros(2, 3, dtype=torch.bool),
         "court_vis": torch.ones(2, 14, dtype=torch.bool),
     }
-
-
-def _add_reference_fields(batch: dict[str, object]) -> None:
-    batch.update(
-        {
-            "reference_view_index": torch.tensor([0], dtype=torch.int64),
-            "view_camera_ids": torch.tensor([[0, 1]], dtype=torch.int64),
-            "reference_camera_id": torch.tensor([0], dtype=torch.int64),
-            "reference_from_physical": torch.eye(3).unsqueeze(0),
-        }
-    )
-    write_track_query_reference_contract(
-        batch,
-        TrackQueryReferenceContract.reference_v2(ReferenceSelectorMode.REFERENCE),
-    )
-
-
-def _positive_side_provenance() -> CourtReferenceFrameProvenance:
-    contract = resolve_court_keypoint_contract("camera_view_v2")
-    view = build_court_view_record(
-        camera_id="camera_positive",
-        camera_center_court_m=(2.0, 12.0, 5.0),
-        contract=contract,
-    )
-    return build_reference_frame_provenance(
-        (view,),
-        reference_camera_id=view.camera_id,
-    )
 
 
 def test_multiview_adapter_builds_exact_five_tensor_all_padding_call() -> None:
@@ -87,6 +52,22 @@ def test_multiview_adapter_builds_exact_five_tensor_all_padding_call() -> None:
     }
     assert call.kwargs["padding_mask"] is batch["padding_mask"]
     assert not adapter._loss_mask(batch).any()
+
+
+def test_adapter_rejects_non_physical_court_keypoint_contract() -> None:
+    with pytest.raises(
+        CourtKeypointContractMismatchError, match="only support physical_v1"
+    ):
+        AxialTrajectoryModelIOAdapter(
+            num_court_tokens=14,
+            max_seq_len=8,
+            predict_velocity=False,
+            input_profile="multiview",
+            max_num_cameras=2,
+            court_keypoint_contract=resolve_court_keypoint_contract(
+                "camera_view_v2"
+            ),
+        )
 
 
 def _multiview_scene_adapter() -> AxialTrajectoryModelIOAdapter:

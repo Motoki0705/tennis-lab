@@ -67,9 +67,6 @@ const dom = {
   ckptNotice: byId("ckpt-notice"),
   device: byId("device"),
   cameraList: byId("camera-list"),
-  cameraWarn: byId("camera-warn"),
-  refRow: byId("ref-row"),
-  refCamera: byId("ref-camera"),
   window: byId("window"),
   windowHint: byId("window-hint"),
   run: byId("run"),
@@ -92,7 +89,6 @@ const state = {
   listToken: 0,
   cameras: new Set(),
   device: "cuda",
-  referenceCameraId: null,
   window: null,
   running: false,
   prediction: null,
@@ -360,7 +356,6 @@ function checkpointButton(ckpt) {
   meta.textContent = [
     ckpt.model_name || ckpt.model_family,
     ckpt.object_mode,
-    ckpt.reference ? "reference" : "single-view",
     `${(ckpt.allowed_forms || []).length} forms`,
     formatBytes(ckpt.size_bytes),
   ]
@@ -552,7 +547,6 @@ function clearPrediction() {
 function clearScene() {
   state.scene = null;
   state.cameras = new Set();
-  state.referenceCameraId = null;
   state.frames = 0;
   state.frame = 0;
   state.phase = 0;
@@ -614,7 +608,6 @@ async function selectScene(sceneId) {
     state.frame = 0;
     state.phase = 0;
     state.cameras = new Set((data.cameras || []).map((camera) => camera.index));
-    state.referenceCameraId = null;
     state.prediction = null;
     state.metrics = null;
     state.warnings = [];
@@ -673,7 +666,6 @@ function renderInspector() {
       ["model", ckpt.model_name || ckpt.model_family],
       ["family", ckpt.model_family],
       ["object_mode", ckpt.object_mode],
-      ["reference", ckpt.reference ? "true" : "false"],
       ["scene_dir", ckpt.scene_dir],
       ["seq_len", ckpt.seq_len],
       ["court_tokens", ckpt.num_court_tokens],
@@ -697,7 +689,6 @@ function renderInspector() {
   }
 
   renderCameraList();
-  renderReferenceRow();
   renderWindowField();
 }
 
@@ -720,7 +711,6 @@ function renderCameraList() {
     empty.className = "empty";
     empty.textContent = "シーンを選択してください";
     dom.cameraList.append(empty);
-    updateCameraWarn();
     return;
   }
   for (const camera of cameras) {
@@ -743,45 +733,6 @@ function renderCameraList() {
     label.append(input, text);
     dom.cameraList.append(label);
   }
-  updateCameraWarn();
-}
-
-function updateCameraWarn() {
-  const reference = Boolean(state.checkpoint?.reference);
-  const count = state.cameras.size;
-  if (reference && (count < 3 || count > 4)) {
-    dom.cameraWarn.hidden = false;
-    dom.cameraWarn.textContent = `参照モデルは3〜4台のカメラを想定しています（現在 ${count} 台）。`;
-  } else {
-    dom.cameraWarn.hidden = true;
-    dom.cameraWarn.textContent = "";
-  }
-}
-
-function renderReferenceRow() {
-  const reference = Boolean(state.checkpoint?.reference);
-  dom.refRow.hidden = !reference;
-  if (!reference) return;
-  const candidates = state.scene?.reference_candidate_ids || [];
-  const selectedIds = (state.scene?.cameras || [])
-    .filter((camera) => state.cameras.has(camera.index))
-    .map((camera) => camera.camera_id)
-    .filter(Boolean);
-
-  const options = candidates.filter((id) => id !== null && id !== undefined);
-  const preferred = selectedIds.find((id) => options.includes(id)) ?? options[0] ?? null;
-  if (!options.includes(state.referenceCameraId)) {
-    state.referenceCameraId = preferred;
-  }
-  dom.refCamera.textContent = "";
-  for (const id of options) {
-    const option = document.createElement("option");
-    option.value = id;
-    option.textContent = id;
-    if (id === state.referenceCameraId) option.selected = true;
-    dom.refCamera.append(option);
-  }
-  dom.refCamera.disabled = state.running || options.length === 0;
 }
 
 function renderWindowField() {
@@ -796,8 +747,6 @@ function renderWindowField() {
 
 function onSettingsChanged() {
   clearPrediction();
-  renderReferenceRow();
-  updateCameraWarn();
   renderInspector();
   updateRunButton();
 }
@@ -821,7 +770,6 @@ function setRunning(running) {
   state.running = running;
   dom.device.disabled = running;
   dom.window.disabled = running;
-  dom.refCamera.disabled = running;
   for (const input of dom.cameraList.querySelectorAll("input")) input.disabled = running;
   updateRunButton();
 }
@@ -897,7 +845,6 @@ async function runInference() {
     form: state.form,
     scene: state.scene.scene_id,
     cameras: Array.from(state.cameras).sort((a, b) => a - b),
-    reference_camera_id: state.checkpoint.reference ? state.referenceCameraId : null,
     device: state.device,
     window: state.window,
   };
@@ -1110,10 +1057,6 @@ function wireEvents() {
     if (Number.isFinite(max) && max >= 1) value = Math.min(value, max);
     state.window = value;
     dom.window.value = String(value);
-    onSettingsChanged();
-  });
-  dom.refCamera.addEventListener("change", () => {
-    state.referenceCameraId = dom.refCamera.value;
     onSettingsChanged();
   });
   dom.run.addEventListener("click", () => runInference());

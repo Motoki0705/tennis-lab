@@ -37,7 +37,6 @@ def test_archive_fallback_reads_saved_config(tmp_path: Path) -> None:
     info = describe_checkpoint(tmp_path, "run_d/checkpoints/d.ckpt")
     assert info.metadata_source == "checkpoint"
     assert info.supported
-    assert not info.reference
     assert info.model_name == "plcs_multiview_axial"
     assert info.families == ("single_object",)
 

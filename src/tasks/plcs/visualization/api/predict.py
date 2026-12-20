@@ -10,7 +10,6 @@ from typing import Any, Literal
 import numpy as np
 
 from src.tasks.base.generate_dataset import (
-    CAMERA_VIEW_V2_SELECTOR,
     CourtKeypointContract,
 )
 from src.tasks.plcs.court_keypoint_contract import (
@@ -71,7 +70,6 @@ def predict_scene(
     *,
     resolver: PathResolver,
     court_keypoint_contract: CourtKeypointContract,
-    reference_camera_id: str | None,
 ) -> Any:
     """Run PLCS prediction and return a scene whose pose is replaced by prediction.
 
@@ -97,19 +95,7 @@ def predict_scene(
         court_keypoint_contract=court_keypoint_contract,
     )
     logger.info(f"Model loaded successfully on {device}.")
-    if court_keypoint_contract.selector == CAMERA_VIEW_V2_SELECTOR:
-        if not isinstance(reference_camera_id, str) or not reference_camera_id.strip():
-            raise ValueError(
-                "camera_view_v2 visualization requires an explicit stable "
-                "reference_camera_id."
-            )
-    elif reference_camera_id is not None:
-        raise ValueError("physical_v1 visualization must not specify a reference camera.")
-    decoded = predictor.predict_scene(
-        scene,
-        cameras,
-        reference_camera_id=reference_camera_id,
-    )
+    decoded = predictor.predict_scene(scene, cameras)
     if (
         decoded.court_reference_provenance is None
         or len(decoded.court_reference_provenance) != 1

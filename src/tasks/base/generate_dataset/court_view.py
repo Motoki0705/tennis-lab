@@ -1142,65 +1142,6 @@ def apply_court_view_record(
     )
 
 
-def reference_court_keypoint_indices(
-    source_view: CourtViewRecord,
-    reference_view: CourtViewRecord,
-) -> tuple[int, ...]:
-    """Return ``H_source^-1 o H_reference`` indices for disk arrays."""
-    if source_view.contract_id != reference_view.contract_id:
-        raise CourtKeypointContractMismatchError(
-            f"Cannot align camera {source_view.camera_id!r} contract "
-            f"{source_view.contract_id!r} to camera {reference_view.camera_id!r} "
-            f"contract {reference_view.contract_id!r}."
-        )
-    inverse_source = [0] * NUM_COURT_KP
-    for semantic_index, physical_index in enumerate(source_view.semantic_to_physical):
-        inverse_source[physical_index] = semantic_index
-    remap = tuple(
-        inverse_source[physical_index]
-        for physical_index in reference_view.semantic_to_physical
-    )
-    return validate_court_keypoint_mapping(
-        remap,
-        location=(f"H_{source_view.camera_id}^-1 o H_{reference_view.camera_id}"),
-    )
-
-
-@overload
-def align_court_keypoints_to_reference(
-    value: np.ndarray,
-    source_view: CourtViewRecord,
-    reference_view: CourtViewRecord,
-    *,
-    keypoint_axis: int,
-) -> np.ndarray: ...
-
-
-@overload
-def align_court_keypoints_to_reference(
-    value: Tensor,
-    source_view: CourtViewRecord,
-    reference_view: CourtViewRecord,
-    *,
-    keypoint_axis: int,
-) -> Tensor: ...
-
-
-def align_court_keypoints_to_reference(
-    value: CourtArray,
-    source_view: CourtViewRecord,
-    reference_view: CourtViewRecord,
-    *,
-    keypoint_axis: int,
-) -> CourtArray:
-    """Align one camera-local disk Court array to reference semantic order."""
-    return reorder_court_keypoints(
-        value,
-        reference_court_keypoint_indices(source_view, reference_view),
-        keypoint_axis=keypoint_axis,
-    )
-
-
 def resolve_reference_camera_local_index(
     selected_camera_ids: Sequence[str],
     reference_camera_id: str,
@@ -1669,33 +1610,6 @@ def court_points_target_to_physical(
         provenance.physical_from_reference,
         dimensions=3,
         quantity="court points",
-    )
-
-
-@overload
-def court_vectors_physical_to_target(
-    value: np.ndarray,
-    provenance: CourtReferenceFrameProvenance,
-) -> np.ndarray: ...
-
-
-@overload
-def court_vectors_physical_to_target(
-    value: Tensor,
-    provenance: CourtReferenceFrameProvenance,
-) -> Tensor: ...
-
-
-def court_vectors_physical_to_target(
-    value: CourtArray,
-    provenance: CourtReferenceFrameProvenance,
-) -> CourtArray:
-    """Rotate physical court vectors (for example velocity) into target frame."""
-    return _rotate_last_dimension(
-        value,
-        provenance.reference_from_physical,
-        dimensions=3,
-        quantity="court vectors",
     )
 
 

@@ -24,10 +24,7 @@ import torch
 import yaml
 from omegaconf import DictConfig, OmegaConf
 
-from src.tasks.base.generate_dataset import (
-    CAMERA_VIEW_V2_SELECTOR,
-    PHYSICAL_V1_SELECTOR,
-)
+from src.tasks.base.generate_dataset import PHYSICAL_V1_SELECTOR
 
 OBJECTNESS_SINGLE: Final = "single_object"
 
@@ -53,11 +50,6 @@ def objectness_for_model(model_name: str) -> str | None:
     if model_name in SINGLE_OBJECT_MODEL_NAMES:
         return OBJECTNESS_SINGLE
     return None
-
-
-def is_reference_model(model_name: str) -> bool:
-    """The supported physical-court axial model needs no reference camera."""
-    return False
 
 
 def scene_family_of(scene_dir: str | None) -> str | None:
@@ -96,7 +88,6 @@ class CheckpointInfo:
     selector: str
     input_profile: str | None
     objects: str | None
-    reference: bool
     trained_scene_dir: str | None
     max_views: int | None
     max_seq_len: int | None
@@ -128,7 +119,6 @@ class CheckpointInfo:
             "selector": self.selector,
             "input_profile": self.input_profile,
             "objects": self.objects,
-            "reference": self.reference,
             "trained_scene_dir": self.trained_scene_dir,
             "max_views": self.max_views,
             "max_seq_len": self.max_seq_len,
@@ -283,7 +273,6 @@ def _unsupported(
         selector="",
         input_profile=None,
         objects=None,
-        reference=False,
         trained_scene_dir=None,
         max_views=None,
         max_seq_len=None,
@@ -334,7 +323,6 @@ def _build_info(
     camera_candidates = _as_optional_int_tuple(
         _nested(config, "data", "camera_candidates")
     )
-    reference = is_reference_model(model_name)
 
     families = allowed_scene_families(model_name, selector)
     trained_family = scene_family_of(trained_scene_dir)
@@ -343,9 +331,7 @@ def _build_info(
 
     reason: str | None = None
     allowed_profiles = SUPPORTED_INPUT_PROFILES
-    if reference and selector != CAMERA_VIEW_V2_SELECTOR:
-        reason = "reference モデルは camera_view_v2 selector を要求します。"
-    elif not families:
+    if not families:
         reason = f"未対応の model/selector の組み合わせです: {model_name} / {selector}."
     elif input_profile not in allowed_profiles:
         reason = (
@@ -363,7 +349,6 @@ def _build_info(
         selector=selector,
         input_profile=input_profile,
         objects=objects,
-        reference=reference,
         trained_scene_dir=trained_scene_dir,
         max_views=max_views,
         max_seq_len=max_seq_len,
@@ -581,7 +566,6 @@ def scan_checkpoints(
 
 
 __all__ = [
-    "CAMERA_VIEW_V2_SELECTOR",
     "FAMILIES_BY_TARGET",
     "OBJECTNESS_SINGLE",
     "PHYSICAL_V1_SELECTOR",
@@ -591,7 +575,6 @@ __all__ = [
     "allowed_scene_families",
     "describe_checkpoint",
     "family_name",
-    "is_reference_model",
     "load_checkpoint_config",
     "objectness_for_model",
     "resolve_checkpoint",

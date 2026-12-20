@@ -63,7 +63,6 @@ def test_sidecar_metadata_narrows_families_without_reading_weights(
     assert info.model_name == "plcs_multiview_axial"
     assert info.selector == "physical_v1"
     assert info.objects == OBJECTNESS_SINGLE
-    assert not info.reference
     assert info.max_views == 4
     assert info.max_seq_len == 256
     assert info.families == ("single_object",)

@@ -35,7 +35,6 @@ class PredictBody(BaseModel):
     family: str = Field(min_length=1)
     scene: str = Field(min_length=1)
     cameras: list[int] = Field(min_length=1)
-    reference_camera_id: str | None = None
     window_start: int = Field(default=0, ge=0)
     window_length: int = Field(default=1, ge=1)
     canonical_pose_source: str = "gt"
@@ -48,7 +47,6 @@ def _resolve_body(service: InferenceService, body: PredictBody) -> PredictionReq
         family=body.family,
         scene=body.scene,
         cameras=tuple(body.cameras),
-        reference_camera_id=body.reference_camera_id,
         window_start=body.window_start,
         window_length=body.window_length,
         canonical_pose_source=body.canonical_pose_source,
@@ -143,7 +141,6 @@ def create_app(service: InferenceService) -> FastAPI:
         cameras: Annotated[list[int] | None, Query()] = None,
         window_start: Annotated[int, Query(ge=0)] = 0,
         window_length: Annotated[int | None, Query(ge=1)] = None,
-        reference_camera_id: Annotated[str | None, Query()] = None,
     ) -> Response:
         result = service.scene_preview(
             family,
@@ -151,7 +148,6 @@ def create_app(service: InferenceService) -> FastAPI:
             cameras=tuple(cameras) if cameras else None,
             window_start=window_start,
             window_length=window_length,
-            reference_camera_id=reference_camera_id,
         )
         return _binary_response(result)
 
