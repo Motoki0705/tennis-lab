@@ -16,7 +16,7 @@ from src.tasks.ball_detection.data.dataset import (
 )
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, open_dataset
 from src.tasks.ball_detection.data.selection import SelectedClip
-from src.tasks.ball_detection.data.teacher import teacher
+from src.tasks.ball_detection.data.teacher import preview_pseudo_labels, teacher
 
 
 class PreviewDataset(BallDetectionDataset):
@@ -31,7 +31,12 @@ class PreviewDataset(BallDetectionDataset):
         self.dataset: BallDataset = open_dataset(root)
         # Each clip has its own evaluation namespace, so row IDs are local.
         self.clips = tuple(
-            SelectedClip(clip, config.preview.split, first_row=0)
+            SelectedClip(
+                clip,
+                config.preview.split,
+                first_row=0,
+                pseudo_labels=preview_pseudo_labels(clip.dataset),
+            )
             for clip in self.dataset.split_clips(config.preview.split)
             if clip.frame_count >= self.num_frames
         )
@@ -69,7 +74,11 @@ class PreviewDataset(BallDetectionDataset):
         for i in range(start, start + self.num_frames):
             row = clip[i]
             target = teacher(
-                row, entry="convnext", policy="observed_only", endpoints=selected.endpoints
+                row,
+                entry="convnext",
+                policy="observed_only",
+                endpoints=selected.endpoints,
+                pseudo_labels=selected.pseudo_labels,
             )
             frames.append(
                 WindowFrame(

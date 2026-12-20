@@ -13,20 +13,30 @@ from typing import Any
 import cv2
 import numpy as np
 import pytest
+from pydantic import TypeAdapter
 
 from src.tasks.ball_detection.data.datasets.contracts import (
     BallObservation,
+    LatteMvFrame,
     MeijiClip,
     MeijiClipInfo,
     MeijiFrame,
+    ReportedVisibility,
     Split,
     TrackNetClip,
     TrackNetFrame,
+    TtaFrame,
+    TthqFrame,
     WebClip,
     WebFrame,
+    YoloBox,
     clip_paths,
 )
-from src.tasks.ball_detection.data.datasets.events import ClipEvents
+from src.tasks.ball_detection.data.datasets.events import (
+    ClipEvents,
+    ServeAttempt,
+    Sides,
+)
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, decode_bgr
 from src.tasks.ball_detection.data.datasets.writer import dataset_writer
 from tests.support.tasks.ball_detection.meiji import match_events
@@ -833,7 +843,8 @@ def test_4cam_selection_uses_sync_split_and_excludes_offscreen_reports(
     for key, selected in inputs.clips.items():
         assert selected.endpoints
         sample = inputs.read_clip(key)[0]
-        result = teacher(sample, entry="temporal", policy=inputs.selection.teacher, endpoints=selected.endpoints)
+        result = teacher(sample, entry="temporal", policy=inputs.selection.teacher, endpoints=selected.endpoints,
+                         pseudo_labels=selected.pseudo_labels)
         assert result.heatmap == "masked" and result.heatmap_weight == result.position_weight == 0
 
 
@@ -928,3 +939,53 @@ def test_meiji_holdout_scores_estimates_only_in_diagnostics(meiji_3cam_root: Pat
     for name in ("point_kind/interpolated", "point_kind/occlusion_estimated", "visibility/occluded"):
         assert result[name]["reference_frames"] == 1
         assert result[name]["recall"] == 0
+
+
+def test_integer_choices_take_json_integers_only() -> None:
+    """``Literal`` alone takes ``true`` as 1 and ``2.0`` as 2, even in strict mode: a
+    stored choice (visibility, flag, class, side) must be the integer the source wrote."""
+    choices: dict[str, Any] = {
+        "TrackNet visibility": TrackNetFrame.model_fields["visibility"].annotation,
+        "TrackNet status": TrackNetFrame.model_fields["raw_status"].annotation,
+        "TTHQ ball flag": TthqFrame.model_fields["ball_flag"].annotation,
+        "event side": Sides,
+        "serve number": ServeAttempt.model_fields["serve_number"].annotation,
+    }
+    for name, choice in choices.items():
+        adapter: TypeAdapter[Any] = TypeAdapter(choice)
+        for written in ("true", "false", "1.0", "2.0"):
+            with pytest.raises(ValueError, match="expected an integer"):
+                adapter.validate_json(written)
+        assert adapter.validate_json("1") == 1, name
+    # A reported visibility is either a flag or a code: true stays a flag, 2.0 is neither.
+    reported: TypeAdapter[Any] = TypeAdapter(ReportedVisibility)
+    assert reported.validate_json("true") is True
+    assert reported.validate_json("2") == 2
+    with pytest.raises(ValueError, match="expected an integer"):
+        reported.validate_json("2.0")
+    row = {"frame_index": 0, "pts": 0, "is_target": False}
+    with pytest.raises(ValueError, match="expected an integer, got True"):
+        LatteMvFrame.model_validate_json(json.dumps({**row, "visibility": True, "raw_x": 0, "raw_y": 0}))
+    box = {"cx": 0.5, "cy": 0.5, "w": 0.1, "h": 0.1}
+    with pytest.raises(ValueError, match="expected an integer, got False"):
+        YoloBox.model_validate_json(json.dumps({**box, "class_id": False}))
+    with pytest.raises(ValueError, match="expected an integer, got 0.0"):
+        YoloBox.model_validate_json(json.dumps({**box, "class_id": 0.0}))
+    assert YoloBox.model_validate_json(json.dumps({**box, "class_id": 0})).class_id == 0
+
+
+def test_stored_fractions_take_json_fractions_only() -> None:
+    """The writer stores external coordinates and boxes as fractions (``764.0``): a plain
+    ``float`` field would take ``764``, or an integer it cannot hold, without a sign."""
+    row = {"frame_index": 0, "pts": 0, "is_target": False}
+    tta = {**row, "visibility": "V0"}
+    tthq = {**row, "ball_flag": 2, "source_events": [], "event": "none"}
+    for model, document in ((TtaFrame, tta), (TthqFrame, tthq)):
+        assert model.model_validate_json(json.dumps({**document, "raw_x": 764.0, "raw_y": 585.0})).raw_x == 764.0
+        for written in (764, 2**53 + 1):
+            with pytest.raises(ValueError, match=f"expected a JSON fraction such as 764.0, got {written}"):
+                model.model_validate_json(json.dumps({**document, "raw_x": written, "raw_y": 585.0}))
+    box = {"class_id": 0, "cx": 0.5, "cy": 0.5, "h": 0.1}
+    assert YoloBox.model_validate_json(json.dumps({**box, "w": 1.0})).w == 1.0
+    with pytest.raises(ValueError, match="expected a JSON fraction such as 764.0, got 1"):
+        YoloBox.model_validate_json(json.dumps({**box, "w": 1}))
