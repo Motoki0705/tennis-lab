@@ -49,6 +49,7 @@ from src.tennis_scene.analytics.shot_analysis import (
     merged_contact_zone,
     stroke_type,
 )
+from src.tennis_scene.analytics.shot_outcomes import reviewed_out_subtype
 from src.tennis_scene.analytics.statistics_attribution import (
     AttributionReader,
     Row,
@@ -144,6 +145,7 @@ class Contact:
     estimated_line_hold: str | None = None
     geometry_inputs: GeometryInputs = field(default_factory=dict)
     alternate_landing: Row | None = None
+    reviewed_out: EstimatedInput | None = None
 
     @property
     def disputed_landing(self) -> bool:
@@ -830,6 +832,11 @@ def _canonical(
             key=lambda contact: _source_order(contact.views[0], clips),
         )
     )
+    if best_estimate and root.reviewed_play is not None:
+        contacts = tuple(
+            replace(shot, reviewed_out=estimate) if (estimate := reviewed_out_subtype(shot)) else shot
+            for shot in contacts
+        )
     second_serves = {
         attempt["id"]: attempt for point in local for attempt in point.attempts
         if attempt["serve_number"] == 2 and serve_number_evidence(attempt)[1] is None
@@ -1114,6 +1121,10 @@ def statistics_input(
                         gt_points[point["id"]], projection_row, review_frames,
                         has_recorded_end=point["end_frame"] is not None,
                         inactive_serves=tuple(inactive_serves.get(point["id"], ())),
+                        doubles=only_known(
+                            pair["evidence_json"].get("players_per_side")
+                            for pair in reader.pairs.get(clip["id"], ())
+                        ) == 2,
                     )
                     point, bounds = point_interval(point, ordered, required_frames=review.cited_frames())
                     if bounds is not None:
