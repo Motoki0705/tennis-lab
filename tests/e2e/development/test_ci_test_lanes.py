@@ -145,9 +145,13 @@ def test_all_pr_and_main_events_require_lint_and_cpu_units() -> None:
         )
     lint = "\n".join(step.get("run", "") for step in jobs["lint"]["steps"])
     assert "spin lint" in lint
-    assert "cargo clippy" in lint and "cargo test" in lint
+    assert all(cmd in lint for cmd in ("cargo fmt", "cargo clippy", "cargo test"))
     unit = jobs["tests"]
     assert "services" not in unit
+    assert all(
+        not re.search(r"\b(?:cargo|rustup)\b|\.native/bin", step.get("run", ""))
+        for step in unit["steps"]
+    )
     assert unit["env"]["CUDA_VISIBLE_DEVICES"] == ""
     for variable in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
         assert unit["env"][variable] == "1"
@@ -220,7 +224,10 @@ def test_actions_unit_command_enforces_collection_and_execution(
         next(step["run"] for step in job["steps"] if step["name"] == "Test")
     )
     assert command[:4] == [".venv/bin/python", "-m", "scripts.ci_metrics", "run"]
-    assert command[command.index("--workers") + 1] == "4"
+    workers = command.index("--workers") + 1
+    assert command[workers] == "4"
+    # Keep the local probe within two workers while exercising cross-worker checks.
+    command[workers] = "2"
     (tmp_path / ".spin").mkdir()
     for source in ("pyproject.toml", ".spin/cmds.py"):
         shutil.copyfile(REPO_ROOT / source, tmp_path / source)
