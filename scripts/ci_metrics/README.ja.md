@@ -44,6 +44,13 @@ PR CIで未選択の規約テストが失敗したら、失敗したnode ID、CI
 CPU で実際の matcher と loss を読み込めます。attention の forward と backward は例外のままです。
 ブラウザ検証には `npm ci --prefix scripts/ci_metrics` と
 `scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell` を使います。
+リポジトリ直下で次を実行します。
+
+```bash
+PLAYWRIGHT_MODULE="$PWD/scripts/ci_metrics/node_modules/playwright" \
+  bash .agents/ops/pytest_locked.sh -n 0 tests/e2e/development/test_javascript.py::test_detection_refresh_race_in_chromium
+```
+
 GPU・ローカル資産の検証は[ローカル runner の使い方](../github_actions/README.md#使い方)を参照してください。
 
 ## 固定したシステム実行環境

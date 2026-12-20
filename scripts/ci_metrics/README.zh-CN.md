@@ -43,6 +43,13 @@ CI run 与 attempt 的 URL，以及该 HEAD 的选择输出。
 此构建允许在 CPU 加载真实的 matcher 和 loss。attention 的 forward 和 backward 仍会抛出异常。
 浏览器测试使用 `npm ci --prefix scripts/ci_metrics` 和
 `scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell`。
+在仓库根目录运行以下命令。
+
+```bash
+PLAYWRIGHT_MODULE="$PWD/scripts/ci_metrics/node_modules/playwright" \
+  bash .agents/ops/pytest_locked.sh -n 0 tests/e2e/development/test_javascript.py::test_detection_refresh_race_in_chromium
+```
+
 GPU 和本地资源测试参见[本地 runner 说明](../github_actions/README.md#使い方)。
 
 ## 固定的系统运行环境

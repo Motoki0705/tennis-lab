@@ -48,6 +48,13 @@ Set `TENNIS_LAB_DINO_EXTENSION` to the absolute path of `.ci-dino-cpu/MultiScale
 The build permits real matcher and loss imports on CPU. Attention forward and backward still raise.
 For browser tests, run `npm ci --prefix scripts/ci_metrics` and
 `scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell`.
+From the repository root, run
+
+```bash
+PLAYWRIGHT_MODULE="$PWD/scripts/ci_metrics/node_modules/playwright" \
+  bash .agents/ops/pytest_locked.sh -n 0 tests/e2e/development/test_javascript.py::test_detection_refresh_race_in_chromium
+```
+
 For GPU and local assets, see the [local runner instructions](../github_actions/README.md#使い方).
 
 ## Pinned system runtimes
