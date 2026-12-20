@@ -3,13 +3,17 @@
  * responses, for all four players, so switching players only picks another
  * entry on the client. It carries no evidence, reasons or trajectories.
  */
+import type { PositionAnalysis } from "@/lib/contract/position-analysis";
 import type { ShotMetricTable } from "@/lib/contract/shot-analysis";
-import type { Game, Insight, MatchDetail, MatchResult, Point, ServeAnalysis, ShotAnalysisRow, SideId, TerminalCause } from "@/lib/contract/types";
+import type { Game, MatchDetail, MatchResult, Point, ServeAnalysis, ShotAnalysisRow, SideId, TerminalCause } from "@/lib/contract/types";
 import { CAUSE_LABEL, pointCall, ROLE_LABEL, shotResultLabel, STROKE_LABEL } from "@/lib/format";
+import { formationAnalysis, type FormationAnalysis } from "./formation";
+import { playerInsights, type PlayerInsight } from "./insights";
 import { keyNumbers, type KeyNumberId, type KeyNumberValue } from "./key-numbers";
 import { placement, type Placement } from "./placement";
 import { playerCards, type PlayerCard } from "./players";
 import { OWN_ERROR_KINDS, ownErrors, pointFinish, type OwnErrorKind } from "./point-finish";
+import { pressure, type Pressure } from "./pressure";
 import { serveSummary, type ServeSummary } from "./serves";
 import { shotGrid, type ShotGrid } from "./shot-grid";
 
@@ -63,6 +67,11 @@ export interface PlayerAnalysis {
   grid: ShotGrid | null;
   serve: ServeSummary;
   placement: Placement;
+  /** Null when the match generation has no positions. */
+  formation: FormationAnalysis | null;
+  pressure: Pressure;
+  /** 「今日の3つ」 of the player. */
+  insights: PlayerInsight[];
   /** Points the player served or hit in, in order. */
   pointIds: string[];
 }
@@ -80,7 +89,6 @@ export interface AnalysisPage {
   players: PlayerCard[];
   /** The match has no best estimate, so every value is the strict reading. */
   strictOnly: boolean;
-  insights: Insight[];
   flow: FlowGame[];
   points: PointView[];
   /** The match generation has shot analysis (the grid). */
@@ -95,6 +103,7 @@ export interface AnalysisInput {
   /** Null for a generation without shot analysis. */
   shotTable: ShotMetricTable | null;
   serves: ServeAnalysis;
+  positions: PositionAnalysis;
 }
 
 function shotView(shot: Point["shots"][number], names: ReadonlyMap<string, string>): ShotView {
@@ -140,14 +149,14 @@ function pointView(point: Point, games: ReadonlyMap<number, Game>, names: Readon
   };
 }
 
-export function buildAnalysisPage({ match, shotRows, shotTable, serves }: AnalysisInput): AnalysisPage {
+export function buildAnalysisPage({ match, shotRows, shotTable, serves, positions }: AnalysisInput): AnalysisPage {
   const players = playerCards(match.players, match.sides);
   const names = new Map(players.map((card) => [card.id, card.name]));
   const games = new Map(match.games.map((game) => [game.index, game]));
   const points = [...match.points].sort((a, b) => a.index - b.index).map((point) => pointView(point, games, names));
   const byPlayer = Object.fromEntries(players.map((card): [string, PlayerAnalysis] => {
     const errors = ownErrors(match.points, card.id, card.side);
-    return [card.id, {
+    const analysis = {
       keyNumbers: keyNumbers(match, card.id, card.side),
       losses: {
         lost: errors.lostPoints?.length ?? null,
@@ -157,8 +166,11 @@ export function buildAnalysisPage({ match, shotRows, shotTable, serves }: Analys
       grid: shotTable === null ? null : shotGrid(shotTable, shotRows, card.id),
       serve: serveSummary(serves.serves, card.id),
       placement: placement(shotRows, card.id),
+      formation: positions.unavailableReason === null ? formationAnalysis(shotRows, positions.positions, card.id) : null,
+      pressure: pressure(match.points, match.games, card.id, card.side),
       pointIds: points.filter((point) => point.players.includes(card.id)).map(({ id }) => id),
-    }];
+    };
+    return [card.id, { ...analysis, insights: playerInsights(analysis) }];
   }));
   return {
     match: {
@@ -172,7 +184,6 @@ export function buildAnalysisPage({ match, shotRows, shotTable, serves }: Analys
     },
     players,
     strictOnly: !match.bestEstimateAvailable,
-    insights: match.insights,
     flow: match.games.map(({ index, server, winner, gamesAfter, isFinalGame }) => ({
       index, server, winner, gamesAfter, isFinalGame,
       pointIds: points.filter((point) => point.gameIndex === index).map(({ id }) => id),

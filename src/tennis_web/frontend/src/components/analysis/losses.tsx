@@ -2,17 +2,9 @@
 
 import type { AnalysisPage } from "@/lib/analysis/page-model";
 import type { PlayerCard } from "@/lib/analysis/players";
-import type { OwnErrorKind } from "@/lib/analysis/point-finish";
+import { OWN_ERROR_LABEL as LOSS_KIND_LABEL, type OwnErrorKind } from "@/lib/analysis/point-finish";
 import type { OpenDrawer } from "./drawer-state";
 import { AnalysisSection } from "./section";
-
-export const LOSS_KIND_LABEL: Record<OwnErrorKind, string> = {
-  net_error: "ネット",
-  out_long: "ロング",
-  out_wide: "サイド",
-  out_both: "ロング＋サイド",
-  double_fault: "ダブルフォルト",
-};
 
 /** Categorical fills in a fixed order; the legend beside the bar names each kind with its count. */
 const KIND_FILL: Record<OwnErrorKind, string> = {

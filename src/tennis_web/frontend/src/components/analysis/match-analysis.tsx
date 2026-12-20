@@ -13,6 +13,7 @@ import {
 } from "@/lib/analysis/sections";
 import { DataNotes } from "./data-notes";
 import type { DrawerList, DrawerTarget, OpenDrawer } from "./drawer-state";
+import { FormationSection } from "./formation-section";
 import { GameFlow } from "./game-flow";
 import { Insights } from "./insights";
 import { KeyNumbers } from "./key-numbers";
@@ -23,6 +24,7 @@ import { PlayerBar } from "./player-bar";
 import { PlayerChooser } from "./player-chooser";
 import { PointDrawer } from "./point-drawer";
 import { PointsSection } from "./points-section";
+import { PressureSection } from "./pressure-section";
 import { ServeSection } from "./serve-section";
 import { ShotGrid } from "./shot-grid";
 
@@ -38,6 +40,8 @@ export const SECTION_VIEWS: Record<ImplementedSectionId, ComponentType<SectionPr
   "key-numbers": KeyNumbers,
   losses: Losses,
   shots: ShotGrid,
+  formation: FormationSection,
+  pressure: PressureSection,
   serve: ServeSection,
   placement: PlacementSection,
   points: PointsSection,
@@ -46,10 +50,9 @@ export const SECTION_VIEWS: Record<ImplementedSectionId, ComponentType<SectionPr
 /**
  * Insertion points of the sections other tasks build. Each renders nothing
  * until it gets a component here and in `SECTION_VIEWS`, and loses its
- * `upcoming` flag in the registry. The formation section reads the positions
- * that `loadMatchAnalysis` already loads and checks.
+ * `upcoming` flag in the registry.
  */
-export const UPCOMING_SLOTS: Record<UpcomingSectionId, null> = { form: null, formation: null, pressure: null };
+export const UPCOMING_SLOTS: Record<UpcomingSectionId, null> = { form: null };
 
 /**
  * The browser's remembered display name: undefined during the server render
@@ -232,7 +235,7 @@ export function MatchAnalysis({ page, protectedContent }: { page: AnalysisPage; 
             transition={{ duration: 0.18, ease: "easeOut" }}
             data-player-view={selected!.id}
           >
-            <Insights insights={page.insights} player={selected!} />
+            <Insights insights={page.byPlayer[selected!.id].insights} player={selected!} open={open} jump={jump} />
             {ANALYSIS_SECTIONS.map((section) => {
               if (isUpcoming(section)) return UPCOMING_SLOTS[section.id];
               const View = SECTION_VIEWS[section.id];
@@ -241,7 +244,7 @@ export function MatchAnalysis({ page, protectedContent }: { page: AnalysisPage; 
           </motion.div>
         </>
       )}
-      <DataNotes page={page} />
+      <DataNotes page={page} player={selected} />
       <PointDrawer
         page={page}
         view={{ point: urlPoint === null ? null : { id: urlPoint, shotId: params.get("shot") }, list, listOpen }}

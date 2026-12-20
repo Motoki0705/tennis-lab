@@ -2,10 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { FormationSection } from "../src/components/analysis/formation-section";
+import { Insights } from "../src/components/analysis/insights";
 import { KeyNumbers } from "../src/components/analysis/key-numbers";
+import { PressureSection } from "../src/components/analysis/pressure-section";
 import { SECTION_VIEWS, UPCOMING_SLOTS } from "../src/components/analysis/match-analysis";
 import { PlayerSwitcher } from "../src/components/analysis/player-bar";
 import { ShotGrid } from "../src/components/analysis/shot-grid";
+import { formationKeyText } from "../src/lib/analysis/formation";
 import { cellShare, KEY_NUMBER_IDS, KEY_NUMBERS, keyNumbers, playerCell } from "../src/lib/analysis/key-numbers";
 import { buildAnalysisPage, type AnalysisPage } from "../src/lib/analysis/page-model";
 import { DEPTH_ZONES, placement } from "../src/lib/analysis/placement";
@@ -13,21 +17,23 @@ import {
   nameToRemember, playerCards, queryWith, relation, rememberedPlayer, resolveSelection, type PlayerCard,
 } from "../src/lib/analysis/players";
 import { OWN_ERROR_KINDS, ownErrors, pointFinish } from "../src/lib/analysis/point-finish";
+import { RALLY_BUCKETS } from "../src/lib/analysis/pressure";
 import { ANALYSIS_SECTIONS, defineSections, IMPLEMENTED_SECTIONS, isUpcoming, sectionAnchor } from "../src/lib/analysis/sections";
 import { serveSummary } from "../src/lib/analysis/serves";
 import { shotGrid } from "../src/lib/analysis/shot-grid";
 import { shareRatio, shareText, SMALL_SAMPLE } from "../src/lib/analysis/small-sample";
 import { ANALYSIS_STROKES, CONTACT_ZONES, shotMetricTable } from "../src/lib/contract/shot-analysis";
 import type { MatchDetail, MatchSide, MetricCell, Point, PlayerRef, ServeAnalysisRow } from "../src/lib/contract/types";
-import { demoMatches, demoServeAnalysis, demoShotPage } from "../src/lib/demo/generate";
+import { demoMatches, demoPositionPage, demoServeAnalysis, demoShotPage } from "../src/lib/demo/generate";
 
 const matches = demoMatches();
 
 function pageOf(match: MatchDetail): AnalysisPage {
   const shots = demoShotPage(match.id);
   const serves = demoServeAnalysis(match.id);
-  assert.ok(shots && serves);
-  return buildAnalysisPage({ match, shotRows: shots.shots, shotTable: shotMetricTable(match), serves });
+  const positions = demoPositionPage(match.id, 0, 100_000);
+  assert.ok(shots && serves && positions);
+  return buildAnalysisPage({ match, shotRows: shots.shots, shotTable: shotMetricTable(match), serves, positions });
 }
 const pages = matches.map(pageOf);
 
@@ -270,20 +276,86 @@ test("a grid cell under ten shots shows its count uncoloured, and an empty cell 
   assert.doesNotMatch(html, /—|算出不可/);
 });
 
+// ---- Today's three, formations and pressure --------------------------------
+
+test("今日の3つ links each card to its section and renders nothing without a card", () => {
+  const withCards = pages.flatMap((page) => page.players.map((player) => ({ page, player }))).filter(({ page, player }) => page.byPlayer[player.id].insights.length > 0);
+  assert.ok(withCards.length > 0);
+  for (const { page, player } of withCards) {
+    const cards = page.byPlayer[player.id].insights;
+    const html = renderToStaticMarkup(<Insights insights={cards} player={player} open={() => {}} jump={() => {}} />);
+    assert.match(html, new RegExp(`今日の${cards.length}つ`));
+    for (const card of cards) {
+      assert.match(html, new RegExp(`href="#${sectionAnchor(card.section)}"`));
+      assert.ok(html.includes(card.figure));
+    }
+  }
+  assert.equal(renderToStaticMarkup(<Insights insights={[]} player={pages[0].players[0]} open={() => {}} jump={() => {}} />), "");
+});
+
+test("配置と打球 shows the largest arrangements and any marked one, the rest behind ほかの配置", () => {
+  for (const page of pages) {
+    for (const player of page.players) {
+      const formation = page.byPlayer[player.id].formation!;
+      const html = renderToStaticMarkup(<FormationSection page={page} player={player} open={() => {}} />);
+      const shown = [...html.matchAll(/data-formation="([^"]+)"/g)].map(([, key]) => key);
+      const keys = formation.groups.map(({ key }) => formationKeyText(key));
+      assert.deepEqual(shown.slice(0, 4), keys.slice(0, 4));
+      for (const mark of [formation.mostMisses, formation.courseSkew?.key]) if (mark) assert.ok(shown.includes(mark), `${page.match.id} ${player.id} ${mark}`);
+      assert.equal(/ほかの配置（/.test(html), shown.length < keys.length);
+      assert.equal(html.match(/>ミスが多い配置</g)?.length ?? 0, formation.mostMisses ? 1 : 0);
+      assert.equal(html.match(/が多い配置</g)?.length ?? 0, (formation.mostMisses ? 1 : 0) + (formation.courseSkew ? 1 : 0));
+    }
+  }
+  const page = pages[0];
+  const none: AnalysisPage = { ...page, byPlayer: Object.fromEntries(Object.entries(page.byPlayer).map(([id, analysis]) => [id, { ...analysis, formation: null }])) };
+  assert.match(renderToStaticMarkup(<FormationSection page={none} player={page.players[0]} open={() => {}} />), /位置の記録がありません/);
+});
+
+test("重要ポイント and rally shares under ten points show a count without a bar", () => {
+  const page = pages[0];
+  const player = page.players[0];
+  const analysis = page.byPlayer[player.id];
+  const small: AnalysisPage = {
+    ...page,
+    byPlayer: { ...page.byPlayer, [player.id]: { ...analysis, pressure: {
+      ...analysis.pressure,
+      ownErrors: { important: { n: 7, m: 2, pointIds: ["x", "y"] }, normal: { n: 40, m: 6, pointIds: [] } },
+    } } },
+  };
+  const html = renderToStaticMarkup(<PressureSection page={small} player={player} open={() => {}} />);
+  const text = html.replace(/<[^>]*>/g, "");
+  assert.ok(text.includes("7点中2点"));
+  assert.ok(text.includes("15%") && text.includes("40点中6点"));
+  // One bar for the 40 normal points, none for the seven important ones.
+  const important = html.slice(html.indexOf('data-share="pressure-important"'), html.indexOf('data-share="pressure-normal"'));
+  assert.doesNotMatch(important, /width:/);
+  for (const { id } of RALLY_BUCKETS) assert.match(html, new RegExp(`data-share="rally-${id}"`));
+});
+
 // ---- Serves and placement --------------------------------------------------
 
-test("serve sides count first serves without lets and each served point once", () => {
+test("serve sides count first serves without lets and each served point once, and add up to the key numbers", () => {
   for (const match of matches) {
     const rows = demoServeAnalysis(match.id)!.serves;
     for (const card of playerCards(match.players, match.sides)) {
       const summary = serveSummary(rows, card.id);
       const own = rows.filter((row) => row.practicalPopulation?.playerId === card.id);
       const firsts = own.filter((row) => row.serveNumber === 1 && row.practicalPopulation!.result !== null
-        && row.practicalPopulation!.result !== "let" && row.practicalPopulation!.serveSide !== null);
-      assert.equal(summary.sides.deuce.firstIn.n + summary.sides.ad.firstIn.n, firsts.length);
+        && row.practicalPopulation!.result !== "let");
+      const sum = (part: "firstIn" | "won") => ({
+        n: summary.sides.deuce[part].n + summary.sides.ad[part].n + summary.unknownSide[part].n,
+        m: summary.sides.deuce[part].m + summary.sides.ad[part].m + summary.unknownSide[part].m,
+      });
+      assert.equal(sum("firstIn").n, firsts.length);
+      assert.equal(summary.unknownSide.firstIn.n, firsts.filter((row) => row.practicalPopulation!.serveSide === null).length);
       const points = new Set(own.filter((row) => row.pointId !== null && row.practicalPopulation!.pointOutcome !== null
-        && row.practicalPopulation!.serveSide !== null && row.practicalPopulation!.result !== "let").map((row) => row.pointId));
-      assert.equal(summary.sides.deuce.won.n + summary.sides.ad.won.n, points.size);
+        && row.practicalPopulation!.result !== "let").map((row) => row.pointId));
+      assert.equal(sum("won").n, points.size);
+      // The key numbers read the same serves as the section (#4838).
+      const key = keyNumbers(match, card.id, card.side);
+      if (firsts.length > 0) assert.deepEqual([key.first_serve_in?.n, key.first_serve_in?.m], [sum("firstIn").n, sum("firstIn").m], `${match.id} ${card.id} first serve`);
+      if (points.size > 0) assert.deepEqual([key.serve_points_won?.n, key.serve_points_won?.m], [sum("won").n, sum("won").m], `${match.id} ${card.id} serve points`);
       assert.equal(summary.attempts, own.length);
       // Landings face up: every serve lands beyond the net.
       for (const landing of summary.landings) assert.ok(landing.y > 0, `${match.id} ${landing.shotId}`);
@@ -325,6 +397,12 @@ test("every drawer link of every player opens a point of the page, and a linked 
       for (const landing of analysis.serve.landings) if (landing.pointId !== null) check(landing.pointId, landing.shotId, `serve ${playerId}`);
       for (const mark of analysis.placement.marks) if (mark.pointId !== null) check(mark.pointId, mark.shotId, `placement ${playerId}`);
       for (const { pointIds } of analysis.losses.kinds) for (const id of pointIds) check(id, null, `losses ${playerId}`);
+      for (const group of analysis.formation?.groups ?? []) {
+        for (const shot of group.shots) if (shot.pointId !== null) check(shot.pointId, shot.shotId, `formation ${playerId}`);
+      }
+      for (const share of Object.values(analysis.pressure.ownErrors)) for (const id of share.pointIds) check(id, null, `pressure ${playerId}`);
+      for (const bucket of Object.values(analysis.pressure.rally)) for (const id of [...bucket.ownErrors, ...bucket.pointIds]) check(id, null, `rally ${playerId}`);
+      for (const card of analysis.insights) for (const item of card.items ?? []) check(item.pointId, item.shotId, `insight ${playerId} ${card.rule}`);
       for (const id of analysis.pointIds) {
         check(id, null, `points ${playerId}`);
         assert.ok(points.get(id)!.players.includes(playerId));

@@ -31,7 +31,9 @@ function PointDot({ point, player, onOpen }: { point: PointView; player: PlayerC
       aria-label={label}
       title={label}
       data-ending={ending ?? undefined}
-      className="grid size-7 place-items-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      data-point-dot={point.id}
+      // Drawn at 28px; the pseudo-element makes the press area 44px. Neighbours overlap, and the later dot wins.
+      className="relative grid size-7 place-items-center rounded-full outline-none after:absolute after:-inset-2 after:rounded-full focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <span
         className={cn(
@@ -54,7 +56,7 @@ export function GameFlow({ page, player, open }: { page: AnalysisPage; player: P
   return (
     <AnalysisSection id="flow" title="試合の流れ">
       <div className="rounded-2xl border bg-card p-3 sm:p-4">
-        <div className="overflow-x-auto pb-1">
+        <div className="overflow-x-auto px-1 pb-1">
           <ol className="flex min-w-max gap-1.5">
             {page.flow.map((game) => (
               <li

@@ -100,13 +100,11 @@ test("the list and the match page, before and after choosing a player, render wi
   expect(await nestedTabStops(page)).toEqual([]);
 
   await chooser(page).getByRole("button").first().click();
-  for (const heading of ["試合の流れ", "キー数値", "どう失点したか", "ショットと打った場所", "サーブ", "配球", "ポイントと映像"]) {
+  for (const heading of ["試合の流れ", "キー数値", "どう失点したか", "ショットと打った場所", "配置と打球", "重要ポイント・ラリーの長さ", "サーブ", "配球", "ポイントと映像"]) {
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
   }
-  // The coming sections reserve their place but render nothing.
-  for (const heading of ["フォームの違い", "配置と打球", "重要ポイント・ラリーの長さ"]) {
-    await expect(page.getByRole("heading", { name: heading })).toHaveCount(0);
-  }
+  // The coming section reserves its place but renders nothing.
+  await expect(page.getByRole("heading", { name: "フォームの違い" })).toHaveCount(0);
   await expect(page.locator("[data-key-number]")).toHaveCount(4);
   await expect(page.getByTestId("data-notes")).toHaveCount(1);
   await page.waitForLoadState("networkidle");
@@ -241,6 +239,83 @@ test("a grid cell opens its shots in the drawer, which steps through them and ke
   await page.goto("/matches/demo-001?point=demo-001-p999");
   await expect(drawer(page)).toContainText("指定されたポイントはこの試合にありません。");
   expect(errors).toEqual([]);
+});
+
+test("a formation card opens its shots in the drawer, and the cards beyond the first four wait behind ほかの配置", async ({ page }, info) => {
+  const errors = collectErrors(page);
+  await openAsFirstPlayer(page);
+  const section = page.locator("#section-formation");
+  await section.scrollIntoViewIfNeeded();
+  const cards = section.locator("[data-formation]");
+  const shown = await cards.count();
+  expect(shown).toBeGreaterThan(0);
+  const more = section.getByRole("button", { name: /^ほかの配置（\d+）$/ });
+  if (await more.count()) {
+    const rest = Number((await more.textContent())!.match(/\d+/)![0]);
+    await more.click();
+    await expect(cards).toHaveCount(shown + rest);
+    await section.getByRole("button", { name: "主な配置だけにする" }).click();
+    await expect(cards).toHaveCount(shown);
+  }
+  // Every card fits the phone width and is a large press target.
+  const width = await page.evaluate(() => window.innerWidth);
+  for (const card of await cards.all()) {
+    const box = (await card.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  await section.screenshot({ path: info.outputPath(`${info.project.name}-formation.png`) });
+  const card = cards.first();
+  const label = (await card.getAttribute("aria-label"))!;
+  const total = Number(label.match(/: (\d+)本/)![1]);
+  await card.click();
+  await expect(drawer(page)).toBeVisible();
+  await expect(drawer(page)).toContainText("相手");
+  // Each shot of the arrangement is in the list.
+  await expect(drawer(page).getByRole("list").getByRole("button")).toHaveCount(total);
+  await drawer(page).getByRole("list").getByRole("button").first().click();
+  await expect(page).toHaveURL(/[?&]point=[^&]+&shot=/);
+  expect(errors).toEqual([]);
+});
+
+test("今日の3つ cites the player's own numbers and jumps to the section it comes from", async ({ page }) => {
+  await openAsFirstPlayer(page);
+  const insights = page.getByTestId("insights");
+  await expect(insights.getByRole("heading", { name: /^今日の[1-3]つ$/ })).toBeVisible();
+  const cards = insights.getByRole("listitem");
+  const count = await cards.count();
+  expect(count).toBeGreaterThan(0);
+  expect(count).toBeLessThanOrEqual(3);
+  const link = cards.first().getByRole("link");
+  const target = (await link.getAttribute("href"))!;
+  await link.click();
+  await expect(page.locator(`${target} h2`)).toBeFocused();
+});
+
+test("game flow dots are drawn at 28px with a 44px press area", async ({ page }) => {
+  await openAsFirstPlayer(page);
+  const dot = page.locator("[data-point-dot]").first();
+  await dot.scrollIntoViewIfNeeded();
+  const sizes = await dot.evaluate((element) => {
+    const after = getComputedStyle(element, "::after");
+    const box = element.getBoundingClientRect();
+    return {
+      drawn: [box.width, box.height],
+      press: [box.width - parseFloat(after.left) - parseFloat(after.right), box.height - parseFloat(after.top) - parseFloat(after.bottom)],
+      position: after.position,
+    };
+  });
+  expect(sizes.drawn).toEqual([28, 28]);
+  expect(sizes.position).toBe("absolute");
+  expect(sizes.press[0]).toBeGreaterThanOrEqual(44);
+  expect(sizes.press[1]).toBeGreaterThanOrEqual(44);
+  // A press just outside the drawn dot still reaches it.
+  const reached = await dot.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top - 6);
+    return hit === element || element.contains(hit);
+  });
+  expect(reached).toBe(true);
 });
 
 test("numbers from under ten items are counts, and a strict-only match says so once", async ({ page }) => {

@@ -26,6 +26,8 @@ export interface ServeLanding {
 
 export interface ServeSummary {
   sides: Record<ServeSide, { firstIn: Share; won: Share }>;
+  /** Serves and served points whose court side is unknown: with the two sides they add up to the key numbers. */
+  unknownSide: { firstIn: Share; won: Share };
   landings: ServeLanding[];
   /** Serves the player hit (lets included), for the empty state. */
   attempts: number;
@@ -35,7 +37,8 @@ export interface ServeSummary {
 export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string): ServeSummary {
   const own = rows.filter((row) => row.practicalPopulation?.playerId === playerId);
   const sides = { deuce: { firstIn: { n: 0, m: 0 }, won: { n: 0, m: 0 } }, ad: { firstIn: { n: 0, m: 0 }, won: { n: 0, m: 0 } } };
-  const points = new Map<string, { side: ServeSide; won: boolean }>();
+  const unknownSide = { firstIn: { n: 0, m: 0 }, won: { n: 0, m: 0 } };
+  const points = new Map<string, { side: ServeSide | null; won: boolean }>();
   const landings: ServeLanding[] = [];
   let estimated = false;
   for (const row of own) {
@@ -43,12 +46,13 @@ export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string
     const result = population.result;
     if (result === "let") continue;
     const usesEstimate = population.resultSources.length > 0 || row.outcome.kind === "reference";
-    if (population.serveSide !== null && result !== null && row.serveNumber === 1) {
-      sides[population.serveSide].firstIn.n++;
-      sides[population.serveSide].firstIn.m += Number(result === "in");
+    if (result !== null && row.serveNumber === 1) {
+      const counts = population.serveSide === null ? unknownSide.firstIn : sides[population.serveSide].firstIn;
+      counts.n++;
+      counts.m += Number(result === "in");
       estimated ||= usesEstimate;
     }
-    if (population.serveSide !== null && population.pointOutcome !== null && row.pointId !== null) {
+    if (population.pointOutcome !== null && row.pointId !== null) {
       const known = points.get(row.pointId);
       const entry = { side: population.serveSide, won: population.pointOutcome === "won" };
       if (known && (known.side !== entry.side || known.won !== entry.won)) {
@@ -64,8 +68,9 @@ export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string
     }
   }
   for (const { side, won } of points.values()) {
-    sides[side].won.n++;
-    sides[side].won.m += Number(won);
+    const counts = side === null ? unknownSide.won : sides[side].won;
+    counts.n++;
+    counts.m += Number(won);
   }
-  return { sides, landings, attempts: own.length, estimated };
+  return { sides, unknownSide, landings, attempts: own.length, estimated };
 }

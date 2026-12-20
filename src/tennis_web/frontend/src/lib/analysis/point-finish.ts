@@ -13,6 +13,14 @@ import type { Point, SideId, TerminalCause } from "@/lib/contract/types";
 export const OWN_ERROR_KINDS = ["net_error", "out_long", "out_wide", "out_both", "double_fault"] as const satisfies readonly TerminalCause[];
 export type OwnErrorKind = (typeof OWN_ERROR_KINDS)[number];
 
+export const OWN_ERROR_LABEL: Record<OwnErrorKind, string> = {
+  net_error: "ネット",
+  out_long: "ロング",
+  out_wide: "サイド",
+  out_both: "ロング＋サイド",
+  double_fault: "ダブルフォルト",
+};
+
 export function isOwnErrorKind(cause: TerminalCause): cause is OwnErrorKind {
   return (OWN_ERROR_KINDS as readonly string[]).includes(cause);
 }
