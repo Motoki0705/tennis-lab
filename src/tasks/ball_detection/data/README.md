@@ -40,8 +40,26 @@ val/test の clip を抽選で増減させることはありません。
 [教師判定](teacher.py) は frame ごとに点列、位置の有効性、heatmap の正例・負例・対象外、各損失の重み（有効 1、対象外 0）、
 単一観測点の評価参照を返します。`teacher` の既定は `observed_only` です。train に限り `observed_and_interpolated`
 で補間を、`located` でさらに遮蔽推定・推定・候補支持を採用できます。未解決、未レビュー、4cam の画素中心範囲外と
-画面外申告付き推定は対象外です。保存座標・モデル入力座標・native 座標の相互変換は、収録ごとに
-[dataset の座標規約](datasets/README.md#ディレクトリ構成) に従います（`SelectedClip.endpoints` が端点の写し方を選びます）。
+画面外申告付き推定は対象外です。
+
+### 画像端の位置教師
+
+[保存座標と元画素](datasets/README.md#保存座標と元画素) の対応に従い、[選択設定](selection.py) の
+`SelectedClip.endpoints` で写し方を選びます。Meiji 4cam と外部4件は各軸の両端の画素中心を対応させます。
+
+以下は幅比を使う Web・TrackNet・Meiji 3cam の規則です。画像内の採用点が最終画素中心を超えたときは、
+超えた軸だけを最終中心へ寄せます。点の採否と損失の重みは変わりません。
+
+- [ConvNeXt](dataset.py) は保存画像から入力画像へ x を幅の比、y を高さの比で写します。
+  [heatmap の中心](coordinates.py) は入力画像の最終画素中心までに収め、x は `入力幅 − 1`、y は `入力高さ − 1` で割ります。
+  例えば幅 1280 の x = 1279 は幅 512 で 511.6 となり、中心は 511、正規化後は 1 です。
+  [左右反転](augmentation/spatial.py) のときは反転前に右端を最終中心に寄せ、列 0 に写します。
+  拡張なしの `coords` と単一観測点の評価参照には、端へ寄せる前の保存座標を使います。
+- [長系列](windows/plan.py) は保存座標を幅比で元画素に戻し、x は `W−1`、y は `H−1` で割ります（元画像は W×H）。
+  [窓の読込](windows/dataset.py) で画像内の点のうち 1 を超えた成分を 1 に収めます。
+  評価では正規化座標の差にそれぞれ `W−1`、`H−1` を掛けて元画素の差を求めます。
+
+### 教師の採否
 
 Web の `presence="unknown"` と、`blocking=true` の注記が1件でもある frame は、
 [レビュー・統計と共通の判定](datasets/observations.py)で下表の判定前に除外します。

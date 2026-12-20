@@ -6,6 +6,7 @@ import argparse
 import json
 from dataclasses import asdict, replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -17,11 +18,11 @@ from src.tasks.ball_detection.data.augmentation.video import (
     AugmentationConfig,
     VideoAugmenter,
 )
-from src.tasks.ball_detection.data.datasets.reader import open_dataset
+from src.tasks.ball_detection.data.datasets.reader import BallDataset, open_dataset
 from src.tasks.ball_detection.data.selection import SelectedClip
 from src.tasks.ball_detection.data.teacher import preview_pseudo_labels
 from src.tasks.ball_detection.data.windows.all_frames import LABEL_KINDS
-from src.tasks.ball_detection.data.windows.plan import clip_targets
+from src.tasks.ball_detection.data.windows.plan import clip_targets, window_uv
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -52,6 +53,40 @@ PATH_BOUNDARY = NonHydraPathBoundary(
         ),
     ),
 )
+
+
+def window_batch(dataset: BallDataset, clip_id: str, start: int) -> dict[str, Any]:
+    """Read one 32-frame window with the targets the long-sequence reader trains on."""
+    clip = dataset.read_clip(clip_id)
+    if not 0 <= start <= len(clip) - 32:
+        raise ValueError("Expected a complete 32-frame clip window")
+    dataset.verify_shard(clip_id)
+    selected = SelectedClip(
+        clip.metadata,
+        clip.split,
+        first_row=0,
+        pseudo_labels=preview_pseudo_labels(clip.metadata.dataset),
+    )
+    targets = clip_targets(clip, selected, "observed_only")
+    window = slice(start, start + 32)
+    codes = targets.codes[window]
+    valid = codes == LABEL_KINDS.index("observed")
+    uv = window_uv(
+        targets.uv[window], clip.metadata.native_size, endpoints=selected.endpoints
+    )
+    rgb_frames = np.stack(
+        [clip[i].image.read_bgr()[:, :, ::-1] for i in range(start, start + 32)]
+    )
+    return dict(
+        clip_id=[clip_id],
+        start=[start],
+        frame_step=[1],
+        rgb=torch.from_numpy(rgb_frames).permute(0, 3, 1, 2)[None],
+        uv=torch.from_numpy(uv)[None],
+        position_valid=torch.from_numpy(valid)[None],
+        label_kind=torch.from_numpy(codes)[None],
+        timestamps=torch.from_numpy(targets.axis.times[window])[None],
+    )
 
 
 def main() -> None:
@@ -87,34 +122,8 @@ def main() -> None:
     )
     torch.set_num_threads(2)
     dataset = open_dataset(args.dataset)
-    clip = dataset.read_clip(args.clip_id)
     start = args.start
-    if not 0 <= start <= len(clip) - 32:
-        raise ValueError("Expected a complete 32-frame clip window")
-    dataset.verify_shard(args.clip_id)
-    selected = SelectedClip(
-        clip.metadata,
-        clip.split,
-        first_row=0,
-        pseudo_labels=preview_pseudo_labels(clip.metadata.dataset),
-    )
-    targets = clip_targets(clip, selected, "observed_only")
-    window = slice(start, start + 32)
-    codes = targets.codes[window]
-    valid = codes == LABEL_KINDS.index("observed")
-    rgb_frames = np.stack(
-        [clip[i].image.read_bgr()[:, :, ::-1] for i in range(start, start + 32)]
-    )
-    batch = dict(
-        clip_id=[args.clip_id],
-        start=[start],
-        frame_step=[1],
-        rgb=torch.from_numpy(rgb_frames).permute(0, 3, 1, 2)[None],
-        uv=torch.from_numpy(targets.uv[window])[None],
-        position_valid=torch.from_numpy(valid)[None],
-        label_kind=torch.from_numpy(codes)[None],
-        timestamps=torch.from_numpy(targets.axis.times[window])[None],
-    )
+    batch = window_batch(dataset, args.clip_id, start)
     config = AugmentationConfig.load(args.augmentation_config)
     if args.targeted_demo:
         config = replace(config, targeted_probability=1.0)

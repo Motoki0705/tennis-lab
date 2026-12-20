@@ -23,7 +23,22 @@ Meiji は `recording_id` と `recording_kind`（`3cam` または `4cam`）で収
 | 外部4件 | `annotations/<clip>.jsonl`。配布物の値をそのまま保持する（TTA の visibility 符号と座標、TTHQ の球 flag・座標・イベント名、Ball-YOLO の補正後のラベル番号と全 box、LATTE-MV の visibility と座標）。`source.json` に配布元、原本の位置、手動注釈か擬似ラベルか、clip 化の規則、clip にしなかった原本の項目（ファイル・フォルダー、取得しなかったフォルダー）とその理由、どの clip にも入らない frame の行（`outside_clips`） |
 | Meiji | `recordings/<recording>/clips/<clip>/clip.json` に共有 frame 数、各 camera の元動画内の両端を含む frame 範囲、同期 offset と letterbox。各 `camN.jsonl` に点、遮蔽、申告 visibility／confidence、support、注記、元注釈の時刻。4cam の `events.json` は同期 clip 軸の採録イベント、除外、判定不能区間、ポイント判定を保持 |
 
-Web・TrackNet・Meiji 3cam の位置は保存画像の画素単位で、元素材の座標も別に保持します。
+### 保存座標と元画素
+
+元画像を W×H、保存画像を W′×H′ とします。Web・TrackNet・Meiji 3cam の保存位置は
+画素単位で、[読込時](rows.py) に `0 ≤ x < W′`、`0 ≤ y < H′` を検査します。
+保存位置から元画像上の位置を求めるときは、両軸とも幅比 `W′/W` で割ります。
+
+- Web・Meiji 3cam は元の画素位置 `xy_native` と、両軸に幅比を掛けた `xy_image` を保持します。
+  等倍なら比は 1 です。保存位置には最終画素中心と画像端の間の小数も含められます。
+- ただし Web のうち登録動画の注釈（`camera_id` を持つ clip）は、[動画注釈の契約](../../annotation/video/README.md) と同じく
+  元画素の中心だけを使います。`xy_image` は `xy_native` と同じ値で、`0 ≤ x ≤ W−1`、`0 ≤ y ≤ H−1` を検査します。
+- TrackNet は元画像と同寸です。配布 CSV の整数座標は `raw_x`・`raw_y` に残し、
+  [変換時](../../generate_dataset/sources/release.py) に x = W は W−1、y = H は H−1 に写して
+  `stored_x`・`stored_y` に保存します。例えば高さ 720 の y = 720 は保存画像上で 719 です。
+
+[画像端の位置教師](../README.md#画像端の位置教師) を作るときも、保存した値は書き換えません。
+
 Meiji 4cam は CPU で MP4 を復号し、OpenCV の `INTER_AREA` で 1280×720 へ縮小して JPEG Q90 で保存します。
 `xy_native` は元の座標です。`xy_image` は x に `(1280-1)/(1920-1)`、y に `(720-1)/(1080-1)`
 を掛けた位置です。範囲外の有限座標にも同じ変換を適用します。`reported_visibility` は元注釈の申告値です。
