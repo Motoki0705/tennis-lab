@@ -110,32 +110,6 @@ def test_exact_model_adapter_pair_rejects_another_model_before_forward() -> None
         bind_plcs_model_io(_OtherModel(), _standard_adapter())
 
 
-def test_sequence_profile_flattens_call_and_restores_output() -> None:
-    adapter = _standard_adapter(
-        profile=PLCSInputProfile.SEQUENCE,
-        output_rank=2,
-    )
-    prepared = adapter.prepare_training_batch(_canonical_batch())
-    human_kp = cast(Tensor, prepared.call.kwargs["human_kp"])
-    assert human_kp.shape == (6, 17, 2)
-
-    decoded = adapter.decode_prepared_output(
-        {
-            "position": torch.zeros(6, 3),
-            "rotation": torch.ones(6, 2),
-        },
-        prepared,
-    )
-    assert decoded.position.shape == (2, 3, 3)
-    assert decoded.rotation.shape == (2, 3, 2)
-
-
-def test_frame_profile_rejects_temporal_training_batch() -> None:
-    adapter = _standard_adapter(profile=PLCSInputProfile.FRAME, output_rank=2)
-    with pytest.raises(ModelInputContractError, match="exactly one frame"):
-        adapter.prepare_training_batch(_canonical_batch(frames=2))
-
-
 def test_profile_rejects_static_output_rank_mismatch() -> None:
     with pytest.raises(ValueError, match="requires output_rank=3"):
         _standard_adapter(output_rank=2)

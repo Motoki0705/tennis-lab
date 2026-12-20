@@ -11,13 +11,10 @@ import torch
 from torch import Tensor, nn
 
 from src.tasks.base.generate_dataset import (
-    CAMERA_VIEW_V2_SELECTOR,
     PHYSICAL_V1_SELECTOR,
     CourtKeypointContract,
     CourtReferenceFrameProvenance,
-    CourtViewRecord,
     build_physical_court_provenance,
-    build_reference_frame_provenance,
 )
 from src.tasks.base.model_io import (
     ModelCall,
@@ -52,7 +49,6 @@ from src.tasks.plcs.model_io.contracts import (
     PLCSInputProfile,
     PLCSPreparedBatch,
     PLCSReprojectionTarget,
-    plcs_reference_metadata_from_batch,
 )
 from src.tasks.plcs.models.plcs_monocular_gvhmr_model import NUM_STATIC_CONTACT_JOINTS
 from src.tasks.plcs.models.plcs_multiview_axial_model import PLCSMultiViewAxialModel
@@ -129,10 +125,6 @@ def _court_context(
 
     provenance_value = batch.get("court_reference_provenance")
     if provenance_value is None:
-        if contract.selector != PHYSICAL_V1_SELECTOR:
-            raise ModelInputContractError(
-                "camera_view_v2 input requires court_reference_provenance."
-            )
         return tuple(build_physical_court_provenance() for _ in documents)
     if isinstance(provenance_value, (CourtReferenceFrameProvenance, Mapping)):
         raw_provenance: tuple[object, ...] = (provenance_value,)
@@ -248,22 +240,17 @@ class PLCSModelIOAdapter:
         min_views: int = 1,
         court_keypoint_contract: CourtKeypointContract,
     ) -> None:
-        if profile is PLCSInputProfile.TRACK_QUERY:
-            raise ValueError("Use PLCSTrackQueryIOAdapter for track-query models.")
+        if court_keypoint_contract.selector != PHYSICAL_V1_SELECTOR:
+            raise ValueError("PLCS adapters only support physical_v1 CourtKP20.")
         if num_court_tokens <= 0 or camera_index < 0 or min_views <= 0:
             raise ValueError(
                 "num_court_tokens/min_views must be positive and camera_index "
                 "must be non-negative."
             )
-        expected_output_rank = (
-            3
-            if profile in {PLCSInputProfile.MULTIVIEW, PLCSInputProfile.MONOCULAR}
-            else 2
-        )
-        if output_rank != expected_output_rank:
+        if output_rank != 3:
             raise ValueError(
-                f"PLCS {profile.value!r} profile requires output_rank="
-                f"{expected_output_rank}, got {output_rank}."
+                f"PLCS {profile.value!r} profile requires output_rank=3, "
+                f"got {output_rank}."
             )
         if max_views is not None and max_views <= 0:
             raise ValueError("max_views must be positive when configured.")
@@ -303,23 +290,11 @@ class PLCSModelIOAdapter:
     def _validate_ready_inputs(
         self, batch: Mapping[str, object]
     ) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
-        human_shape: tuple[int | None, ...]
-        court_shape: tuple[int | None, ...]
-        human_vis_shape: tuple[int | None, ...]
-        padding_mask_shape: tuple[int | None, ...]
-        court_vis_shape: tuple[int | None, ...]
-        if self.profile in {PLCSInputProfile.FRAME, PLCSInputProfile.SEQUENCE}:
-            human_shape = (None, NUM_HUMAN_KP, 2)
-            court_shape = (None, self.num_court_tokens, 2)
-            human_vis_shape = (None, NUM_HUMAN_KP)
-            padding_mask_shape = (None,)
-            court_vis_shape = (None, self.num_court_tokens)
-        else:
-            human_shape = (None, None, None, NUM_HUMAN_KP, 2)
-            court_shape = (None, None, None, self.num_court_tokens, 2)
-            human_vis_shape = (None, None, None, NUM_HUMAN_KP)
-            padding_mask_shape = (None, None, None)
-            court_vis_shape = (None, None, None, self.num_court_tokens)
+        human_shape = (None, None, None, NUM_HUMAN_KP, 2)
+        court_shape = (None, None, None, self.num_court_tokens, 2)
+        human_vis_shape = (None, None, None, NUM_HUMAN_KP)
+        padding_mask_shape = (None, None, None)
+        court_vis_shape = (None, None, None, self.num_court_tokens)
 
         human_kp = require_tensor(
             batch,
@@ -614,10 +589,6 @@ class PLCSModelIOAdapter:
             self.court_keypoint_contract,
             batch_size=batch_size,
         )
-        try:
-            reference_metadata = plcs_reference_metadata_from_batch(batch)
-        except (TypeError, ValueError) as error:
-            raise ModelInputContractError(str(error)) from error
         if batch_size == 0 or views == 0 or frames == 0:
             raise ModelInputContractError(
                 "Canonical PLCS (B,V,T) axes must all be non-empty."
@@ -662,163 +633,115 @@ class PLCSModelIOAdapter:
                 target_padding_mask=padding_mask,
                 reprojection_target=reprojection_target,
                 court_reference_provenance=provenance,
-                reference_metadata=reference_metadata,
             )
         if self.camera_index >= views:
             raise ModelInputContractError(
                 f"adapter_camera_index={self.camera_index} is out of range for "
                 f"a batch with {views} views."
             )
-        if self.profile is PLCSInputProfile.MONOCULAR:
-            idx = self.camera_index
-            mono_pad = padding_mask[:, idx]
-            if "kp2d_norm" in batch:
-                mono_ready: dict[str, object] = {
-                    "kp2d_norm": require_tensor(batch, "kp2d_norm")[:, idx],
-                    "cliffcam": require_tensor(batch, "cliffcam")[:, idx],
-                    "cam_feat": require_tensor(batch, "cam_feat")[:, idx],
-                    "bbx_xys": require_tensor(batch, "bbx_xys")[:, idx],
-                    "frame_observed": require_tensor(batch, "frame_observed")[:, idx],
-                    "padding_mask": mono_pad,
-                    "camera_R_in": require_tensor(batch, "camera_R_in")[:, idx],
-                    "camera_C_in": require_tensor(batch, "camera_C_in")[:, idx],
-                    "camera_f_in": require_tensor(batch, "camera_f_in")[:, idx],
-                    "camera_cx_in": require_tensor(batch, "camera_cx_in")[:, idx],
-                    "camera_cy_in": require_tensor(batch, "camera_cy_in")[:, idx],
-                    "court_keypoint_metadata": batch.get("court_keypoint_metadata"),
-                    "court_reference_provenance": batch.get(
-                        "court_reference_provenance"
-                    ),
-                }
-            else:
-                cam_R = require_tensor(batch, "camera_R")[:, idx]
-                cam_C = require_tensor(batch, "camera_C")[:, idx]
-                cam_f = require_tensor(batch, "camera_f")[:, idx]
-                cam_cx = require_tensor(batch, "camera_cx")[:, idx]
-                cam_cy = require_tensor(batch, "camera_cy")[:, idx]
-                cam_w = require_tensor(batch, "camera_w")[:, idx]
-                cam_h = require_tensor(batch, "camera_h")[:, idx]
-                wh = torch.stack([cam_w, cam_h], dim=-1)
-                kp2d_px = human_kp[:, idx] * wh[:, None, None, :]
-                bbx_xys, frame_obs = compute_synthetic_bbx_xys(
-                    kp2d_px, human_vis[:, idx].float()
-                )
-                frame_obs = frame_obs & (~mono_pad)
-                bbx_xys = torch.where(
-                    frame_obs.unsqueeze(-1), bbx_xys, torch.zeros_like(bbx_xys)
-                )
-                kp2d_norm, _ = normalize_kp2d_bbox(
-                    kp2d_px, human_vis[:, idx].float(), bbx_xys, frame_obs
-                )
-                cliffcam = compute_cliffcam_features(
-                    bbx_xys, frame_obs, fx=cam_f, fy=cam_f, cx0=cam_cx, cy0=cam_cy
-                )
-                cam_feat = compute_camera_features(
-                    cam_R,
-                    cam_C,
-                    fx=cam_f,
-                    fy=cam_f,
-                    cx0=cam_cx,
-                    cy0=cam_cy,
-                    image_w=cam_w,
-                    image_h=cam_h,
-                    seq_len=frames,
-                )
-                cam_feat = torch.where(
-                    (~mono_pad).unsqueeze(-1), cam_feat, torch.zeros_like(cam_feat)
-                )
-                mono_ready = {
-                    "kp2d_norm": kp2d_norm,
-                    "cliffcam": cliffcam,
-                    "cam_feat": cam_feat,
-                    "bbx_xys": bbx_xys,
-                    "frame_observed": frame_obs,
-                    "padding_mask": mono_pad,
-                    "camera_R_in": cam_R,
-                    "camera_C_in": cam_C,
-                    "camera_f_in": cam_f,
-                    "camera_cx_in": cam_cx,
-                    "camera_cy_in": cam_cy,
-                    "court_keypoint_metadata": batch.get("court_keypoint_metadata"),
-                    "court_reference_provenance": batch.get(
-                        "court_reference_provenance"
-                    ),
-                }
-            fps_tensor = (
-                require_tensor(batch, "frame_rate_hz")
-                if "frame_rate_hz" in batch
-                else None
-            )
-            mono_reproj = reprojection_target
-            if mono_reproj is not None and views > 1:
-                mono_reproj = PLCSReprojectionTarget(
-                    target_uv=mono_reproj.target_uv[:, idx : idx + 1],
-                    target_vis=mono_reproj.target_vis[:, idx : idx + 1],
-                    padding_mask=mono_reproj.padding_mask[:, idx : idx + 1],
-                    camera_R=mono_reproj.camera_R[:, idx : idx + 1],
-                    camera_C=mono_reproj.camera_C[:, idx : idx + 1],
-                    camera_f=mono_reproj.camera_f[:, idx : idx + 1],
-                    camera_cx=mono_reproj.camera_cx[:, idx : idx + 1],
-                    camera_cy=mono_reproj.camera_cy[:, idx : idx + 1],
-                    camera_w=mono_reproj.camera_w[:, idx : idx + 1],
-                    camera_h=mono_reproj.camera_h[:, idx : idx + 1],
-                )
-            return PLCSPreparedBatch(
-                call=self.build_call(mono_ready),
-                target_position=target_position,
-                target_rotation=target_rotation,
-                target_human_kp_3d=target_human_kp_3d,
-                target_padding_mask=mono_pad,
-                reprojection_target=mono_reproj,
-                court_reference_provenance=provenance,
-                reference_metadata=reference_metadata,
-                frame_rate_hz=fps_tensor,
-                frame_observed=cast(Tensor, mono_ready["frame_observed"]),
-            )
-        if self.profile is PLCSInputProfile.FRAME and frames != 1:
-            raise ModelInputContractError(
-                f"Frame-profile PLCS requires exactly one frame, got {frames}."
-            )
-
-        ready = {
-            "human_kp": human_kp[:, self.camera_index].reshape(
-                batch_size * frames, NUM_HUMAN_KP, 2
-            ),
-            "court_kp": court_kp[:, self.camera_index].reshape(
-                batch_size * frames, self.num_court_tokens, 2
-            ),
-            "human_vis": human_vis[:, self.camera_index].reshape(
-                batch_size * frames, NUM_HUMAN_KP
-            ),
-            "padding_mask": padding_mask[:, self.camera_index].reshape(
-                batch_size * frames
-            ),
-            "court_vis": court_vis[:, self.camera_index].reshape(
-                batch_size * frames, self.num_court_tokens
-            ),
-            "court_keypoint_metadata": batch.get("court_keypoint_metadata"),
-            "court_reference_provenance": batch.get("court_reference_provenance"),
-        }
-        sequence_shape = (
-            (batch_size, frames) if self.profile is PLCSInputProfile.SEQUENCE else None
-        )
-        if self.profile is PLCSInputProfile.FRAME:
-            target_position = target_position[:, 0]
-            target_rotation = target_rotation[:, 0]
-            if target_human_kp_3d is not None:
-                target_human_kp_3d = target_human_kp_3d[:, 0]
-            target_padding_mask = padding_mask[:, self.camera_index, 0]
+        idx = self.camera_index
+        mono_pad = padding_mask[:, idx]
+        if "kp2d_norm" in batch:
+            mono_ready: dict[str, object] = {
+                "kp2d_norm": require_tensor(batch, "kp2d_norm")[:, idx],
+                "cliffcam": require_tensor(batch, "cliffcam")[:, idx],
+                "cam_feat": require_tensor(batch, "cam_feat")[:, idx],
+                "bbx_xys": require_tensor(batch, "bbx_xys")[:, idx],
+                "frame_observed": require_tensor(batch, "frame_observed")[:, idx],
+                "padding_mask": mono_pad,
+                "camera_R_in": require_tensor(batch, "camera_R_in")[:, idx],
+                "camera_C_in": require_tensor(batch, "camera_C_in")[:, idx],
+                "camera_f_in": require_tensor(batch, "camera_f_in")[:, idx],
+                "camera_cx_in": require_tensor(batch, "camera_cx_in")[:, idx],
+                "camera_cy_in": require_tensor(batch, "camera_cy_in")[:, idx],
+                "court_keypoint_metadata": batch.get("court_keypoint_metadata"),
+                "court_reference_provenance": batch.get(
+                    "court_reference_provenance"
+                ),
+            }
         else:
-            target_padding_mask = padding_mask[:, self.camera_index]
+            cam_R = require_tensor(batch, "camera_R")[:, idx]
+            cam_C = require_tensor(batch, "camera_C")[:, idx]
+            cam_f = require_tensor(batch, "camera_f")[:, idx]
+            cam_cx = require_tensor(batch, "camera_cx")[:, idx]
+            cam_cy = require_tensor(batch, "camera_cy")[:, idx]
+            cam_w = require_tensor(batch, "camera_w")[:, idx]
+            cam_h = require_tensor(batch, "camera_h")[:, idx]
+            wh = torch.stack([cam_w, cam_h], dim=-1)
+            kp2d_px = human_kp[:, idx] * wh[:, None, None, :]
+            bbx_xys, frame_obs = compute_synthetic_bbx_xys(
+                kp2d_px, human_vis[:, idx].float()
+            )
+            frame_obs = frame_obs & (~mono_pad)
+            bbx_xys = torch.where(
+                frame_obs.unsqueeze(-1), bbx_xys, torch.zeros_like(bbx_xys)
+            )
+            kp2d_norm, _ = normalize_kp2d_bbox(
+                kp2d_px, human_vis[:, idx].float(), bbx_xys, frame_obs
+            )
+            cliffcam = compute_cliffcam_features(
+                bbx_xys, frame_obs, fx=cam_f, fy=cam_f, cx0=cam_cx, cy0=cam_cy
+            )
+            cam_feat = compute_camera_features(
+                cam_R,
+                cam_C,
+                fx=cam_f,
+                fy=cam_f,
+                cx0=cam_cx,
+                cy0=cam_cy,
+                image_w=cam_w,
+                image_h=cam_h,
+                seq_len=frames,
+            )
+            cam_feat = torch.where(
+                (~mono_pad).unsqueeze(-1), cam_feat, torch.zeros_like(cam_feat)
+            )
+            mono_ready = {
+                "kp2d_norm": kp2d_norm,
+                "cliffcam": cliffcam,
+                "cam_feat": cam_feat,
+                "bbx_xys": bbx_xys,
+                "frame_observed": frame_obs,
+                "padding_mask": mono_pad,
+                "camera_R_in": cam_R,
+                "camera_C_in": cam_C,
+                "camera_f_in": cam_f,
+                "camera_cx_in": cam_cx,
+                "camera_cy_in": cam_cy,
+                "court_keypoint_metadata": batch.get("court_keypoint_metadata"),
+                "court_reference_provenance": batch.get(
+                    "court_reference_provenance"
+                ),
+            }
+        fps_tensor = (
+            require_tensor(batch, "frame_rate_hz")
+            if "frame_rate_hz" in batch
+            else None
+        )
+        mono_reproj = reprojection_target
+        if mono_reproj is not None and views > 1:
+            mono_reproj = PLCSReprojectionTarget(
+                target_uv=mono_reproj.target_uv[:, idx : idx + 1],
+                target_vis=mono_reproj.target_vis[:, idx : idx + 1],
+                padding_mask=mono_reproj.padding_mask[:, idx : idx + 1],
+                camera_R=mono_reproj.camera_R[:, idx : idx + 1],
+                camera_C=mono_reproj.camera_C[:, idx : idx + 1],
+                camera_f=mono_reproj.camera_f[:, idx : idx + 1],
+                camera_cx=mono_reproj.camera_cx[:, idx : idx + 1],
+                camera_cy=mono_reproj.camera_cy[:, idx : idx + 1],
+                camera_w=mono_reproj.camera_w[:, idx : idx + 1],
+                camera_h=mono_reproj.camera_h[:, idx : idx + 1],
+            )
         return PLCSPreparedBatch(
-            call=self.build_call(ready),
-            sequence_shape=sequence_shape,
+            call=self.build_call(mono_ready),
             target_position=target_position,
             target_rotation=target_rotation,
             target_human_kp_3d=target_human_kp_3d,
-            target_padding_mask=target_padding_mask,
+            target_padding_mask=mono_pad,
+            reprojection_target=mono_reproj,
             court_reference_provenance=provenance,
-            reference_metadata=reference_metadata,
+            frame_rate_hz=fps_tensor,
+            frame_observed=cast(Tensor, mono_ready["frame_observed"]),
         )
 
     def _validate_canonical_axes(self, batch: Mapping[str, Tensor]) -> None:
@@ -1053,39 +976,19 @@ class PLCSModelIOAdapter:
         output: Mapping[str, object],
         prepared: PLCSPreparedBatch,
     ) -> PLCSDecodedPrediction:
-        """Decode one output and restore a flattened sequence layout."""
+        """Decode one output and attach its court reference provenance."""
         decoded = self.decode_output(output)
-        if prepared.sequence_shape is None:
-            return replace(
-                decoded,
-                court_reference_provenance=prepared.court_reference_provenance,
-                reference_metadata=prepared.reference_metadata,
-            )
-        batch_size, frames = prepared.sequence_shape
-
-        def restore(value: Tensor | None) -> Tensor | None:
-            if value is None:
-                return None
-            return value.reshape(batch_size, frames, *value.shape[1:])
-
         return replace(
             decoded,
-            position=cast(Tensor, restore(decoded.position)),
-            rotation=cast(Tensor, restore(decoded.rotation)),
-            canonical_pose=restore(decoded.canonical_pose),
-            auxiliary_position=restore(decoded.auxiliary_position),
             court_reference_provenance=prepared.court_reference_provenance,
-            reference_metadata=prepared.reference_metadata,
         )
 
     def prepare_scene(
         self,
         scene: object,
         cameras: Sequence[int],
-        *,
-        reference_camera_id: str | None = None,
     ) -> PLCSPreparedBatch:
-        """Build a validated frame/sequence/multiview call from a loaded scene."""
+        """Build a validated multiview or monocular call from a loaded scene."""
         if not cameras:
             raise ModelInputContractError("At least one PLCS camera is required.")
         scene_cameras = getattr(scene, "cameras", None)
@@ -1108,33 +1011,7 @@ class PLCSModelIOAdapter:
         else:
             selected = [cameras[0]]
         selected_scene_cameras = [scene_cameras[index] for index in selected]
-        if self.court_keypoint_contract.selector == CAMERA_VIEW_V2_SELECTOR:
-            if reference_camera_id is None:
-                raise ModelInputContractError(
-                    "camera_view_v2 direct scene inference requires an explicit "
-                    "reference_camera_id."
-                )
-            court_views = tuple(
-                getattr(camera, "court_view", None) for camera in selected_scene_cameras
-            )
-            if any(view is None for view in court_views):
-                raise ModelInputContractError(
-                    "camera_view_v2 scene cameras require CourtKP20 metadata."
-                )
-            typed_views = cast(
-                "tuple[CourtViewRecord, ...]",
-                court_views,
-            )
-            try:
-                provenance = build_reference_frame_provenance(
-                    typed_views,
-                    reference_camera_id=reference_camera_id,
-                )
-            except ValueError as error:
-                raise ModelInputContractError(str(error)) from error
-        else:
-            provenance = build_physical_court_provenance()
-            typed_views = ()
+        provenance = build_physical_court_provenance()
         human = np.stack(
             [np.asarray(scene_cameras[index].human_kp_uv) for index in selected],
             axis=0,
@@ -1174,108 +1051,89 @@ class PLCSModelIOAdapter:
             "court_reference_provenance": provenance,
         }
         if self.profile is PLCSInputProfile.MULTIVIEW:
-            if provenance.reference_camera_local_index is not None:
-                ready["reference_view_index"] = torch.tensor(
-                    [provenance.reference_camera_local_index], dtype=torch.int64
-                )
             return PLCSPreparedBatch(
                 call=self.build_call(ready),
                 court_reference_provenance=(provenance,),
             )
-        if self.profile is PLCSInputProfile.MONOCULAR:
-            cam_obj = selected_scene_cameras[0]
-            cam_params = getattr(cam_obj, "params", None)
-            if cam_params is None:
-                cam_params = getattr(cam_obj, "camera_params", None)
-            if not isinstance(cam_params, Mapping):
-                raise ModelInputContractError(
-                    "Monocular PLCS scene inference requires calibrated camera params."
-                )
-            R_t = torch.as_tensor(cam_params["R"], dtype=torch.float32).unsqueeze(0)
-            C_t = torch.as_tensor(cam_params["C"], dtype=torch.float32).unsqueeze(0)
-            if "fx" in cam_params and "fy" in cam_params:
-                fx_val = float(cam_params["fx"])
-                fy_val = float(cam_params["fy"])
-            elif "f" in cam_params:
-                fx_val = float(cam_params["f"])
-                fy_val = fx_val
-            else:
-                raise ModelInputContractError(
-                    "Monocular PLCS camera params must provide 'f' or ('fx', 'fy')."
-                )
-            fx_t = torch.tensor([fx_val], dtype=torch.float32)
-            fy_t = torch.tensor([fy_val], dtype=torch.float32)
-            cx_t = torch.tensor([float(cam_params["cx"])], dtype=torch.float32)
-            cy_t = torch.tensor([float(cam_params["cy"])], dtype=torch.float32)
-            if "w" in cam_params and "h" in cam_params:
-                w_val = float(cam_params["w"])
-                h_val = float(cam_params["h"])
-            elif "image_size" in cam_params:
-                image_size = cam_params["image_size"]
-                w_val = float(image_size[0])
-                h_val = float(image_size[1])
-            else:
-                raise ModelInputContractError(
-                    "Monocular PLCS camera params must provide ('w', 'h') or 'image_size'."
-                )
-            w_t = torch.tensor([w_val], dtype=torch.float32)
-            h_t = torch.tensor([h_val], dtype=torch.float32)
-            wh = torch.stack([w_t, h_t], dim=-1)
-            kp2d_px = ready_human[:, 0] * wh[:, None, None, :]
-            bbx_xys, frame_obs = compute_synthetic_bbx_xys(
-                kp2d_px, ready_human_vis[:, 0].float()
+        cam_obj = selected_scene_cameras[0]
+        cam_params = getattr(cam_obj, "params", None)
+        if cam_params is None:
+            cam_params = getattr(cam_obj, "camera_params", None)
+        if not isinstance(cam_params, Mapping):
+            raise ModelInputContractError(
+                "Monocular PLCS scene inference requires calibrated camera params."
             )
-            kp2d_norm, _ = normalize_kp2d_bbox(
-                kp2d_px, ready_human_vis[:, 0].float(), bbx_xys, frame_obs
+        R_t = torch.as_tensor(cam_params["R"], dtype=torch.float32).unsqueeze(0)
+        C_t = torch.as_tensor(cam_params["C"], dtype=torch.float32).unsqueeze(0)
+        if "fx" in cam_params and "fy" in cam_params:
+            fx_val = float(cam_params["fx"])
+            fy_val = float(cam_params["fy"])
+        elif "f" in cam_params:
+            fx_val = float(cam_params["f"])
+            fy_val = fx_val
+        else:
+            raise ModelInputContractError(
+                "Monocular PLCS camera params must provide 'f' or ('fx', 'fy')."
             )
-            cliffcam = compute_cliffcam_features(
-                bbx_xys, frame_obs, fx=fx_t, fy=fy_t, cx0=cx_t, cy0=cy_t
+        fx_t = torch.tensor([fx_val], dtype=torch.float32)
+        fy_t = torch.tensor([fy_val], dtype=torch.float32)
+        cx_t = torch.tensor([float(cam_params["cx"])], dtype=torch.float32)
+        cy_t = torch.tensor([float(cam_params["cy"])], dtype=torch.float32)
+        if "w" in cam_params and "h" in cam_params:
+            w_val = float(cam_params["w"])
+            h_val = float(cam_params["h"])
+        elif "image_size" in cam_params:
+            image_size = cam_params["image_size"]
+            w_val = float(image_size[0])
+            h_val = float(image_size[1])
+        else:
+            raise ModelInputContractError(
+                "Monocular PLCS camera params must provide ('w', 'h') or 'image_size'."
             )
-            cam_feat = compute_camera_features(
-                R_t,
-                C_t,
-                fx=fx_t,
-                fy=fy_t,
-                cx0=cx_t,
-                cy0=cy_t,
-                image_w=w_t,
-                image_h=h_t,
-                seq_len=frames,
-            )
-            mono_scene_ready: dict[str, object] = {
-                "kp2d_norm": kp2d_norm,
-                "cliffcam": cliffcam,
-                "cam_feat": cam_feat,
-                "bbx_xys": bbx_xys,
-                "frame_observed": frame_obs,
-                "padding_mask": ready_padding[:, 0],
-                "camera_R_in": R_t,
-                "camera_C_in": C_t,
-                "camera_f_in": fx_t,
-                "camera_fy_in": fy_t,
-                "camera_cx_in": cx_t,
-                "camera_cy_in": cy_t,
-                "court_keypoint_metadata": ready["court_keypoint_metadata"],
-                "court_reference_provenance": provenance,
-            }
-            return PLCSPreparedBatch(
-                call=self.build_call(mono_scene_ready),
-                court_reference_provenance=(provenance,),
-                frame_observed=frame_obs,
-            )
-        flattened = {
-            "human_kp": ready_human[:, 0].reshape(frames, NUM_HUMAN_KP, 2),
-            "court_kp": ready_court[:, 0].reshape(frames, self.num_court_tokens, 2),
-            "human_vis": ready_human_vis[:, 0].reshape(frames, NUM_HUMAN_KP),
-            "padding_mask": ready_padding[:, 0].reshape(frames),
-            "court_vis": ready_court_vis[:, 0].reshape(frames, self.num_court_tokens),
+        w_t = torch.tensor([w_val], dtype=torch.float32)
+        h_t = torch.tensor([h_val], dtype=torch.float32)
+        wh = torch.stack([w_t, h_t], dim=-1)
+        kp2d_px = ready_human[:, 0] * wh[:, None, None, :]
+        bbx_xys, frame_obs = compute_synthetic_bbx_xys(
+            kp2d_px, ready_human_vis[:, 0].float()
+        )
+        kp2d_norm, _ = normalize_kp2d_bbox(
+            kp2d_px, ready_human_vis[:, 0].float(), bbx_xys, frame_obs
+        )
+        cliffcam = compute_cliffcam_features(
+            bbx_xys, frame_obs, fx=fx_t, fy=fy_t, cx0=cx_t, cy0=cy_t
+        )
+        cam_feat = compute_camera_features(
+            R_t,
+            C_t,
+            fx=fx_t,
+            fy=fy_t,
+            cx0=cx_t,
+            cy0=cy_t,
+            image_w=w_t,
+            image_h=h_t,
+            seq_len=frames,
+        )
+        mono_scene_ready: dict[str, object] = {
+            "kp2d_norm": kp2d_norm,
+            "cliffcam": cliffcam,
+            "cam_feat": cam_feat,
+            "bbx_xys": bbx_xys,
+            "frame_observed": frame_obs,
+            "padding_mask": ready_padding[:, 0],
+            "camera_R_in": R_t,
+            "camera_C_in": C_t,
+            "camera_f_in": fx_t,
+            "camera_fy_in": fy_t,
+            "camera_cx_in": cx_t,
+            "camera_cy_in": cy_t,
             "court_keypoint_metadata": ready["court_keypoint_metadata"],
-            "court_reference_provenance": ready["court_reference_provenance"],
+            "court_reference_provenance": provenance,
         }
         return PLCSPreparedBatch(
-            call=self.build_call(flattened),
-            sequence_shape=(1, frames),
+            call=self.build_call(mono_scene_ready),
             court_reference_provenance=(provenance,),
+            frame_observed=frame_obs,
         )
 
     def prepare_multiview_observations(
@@ -1335,17 +1193,6 @@ class PLCSModelIOAdapter:
             self.court_keypoint_contract,
             batch_size=batch_size,
         )
-        reference_indices = [item.reference_camera_local_index for item in provenance]
-        if any(index is not None for index in reference_indices):
-            if any(index is None for index in reference_indices):
-                raise ModelInputContractError(
-                    "Cannot mix physical and reference frames in a batch."
-                )
-            if len(reference_indices) == 1:
-                reference_indices *= batch_size
-            ready["reference_view_index"] = torch.tensor(
-                reference_indices, dtype=torch.int64
-            )
         return PLCSPreparedBatch(
             call=self.build_call(ready),
             court_reference_provenance=provenance,

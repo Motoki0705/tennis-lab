@@ -1166,41 +1166,6 @@ def reference_court_keypoint_indices(
     )
 
 
-@overload
-def align_court_keypoints_to_reference(
-    value: np.ndarray,
-    source_view: CourtViewRecord,
-    reference_view: CourtViewRecord,
-    *,
-    keypoint_axis: int,
-) -> np.ndarray: ...
-
-
-@overload
-def align_court_keypoints_to_reference(
-    value: Tensor,
-    source_view: CourtViewRecord,
-    reference_view: CourtViewRecord,
-    *,
-    keypoint_axis: int,
-) -> Tensor: ...
-
-
-def align_court_keypoints_to_reference(
-    value: CourtArray,
-    source_view: CourtViewRecord,
-    reference_view: CourtViewRecord,
-    *,
-    keypoint_axis: int,
-) -> CourtArray:
-    """Align one camera-local disk Court array to reference semantic order."""
-    return reorder_court_keypoints(
-        value,
-        reference_court_keypoint_indices(source_view, reference_view),
-        keypoint_axis=keypoint_axis,
-    )
-
-
 def resolve_reference_camera_local_index(
     selected_camera_ids: Sequence[str],
     reference_camera_id: str,

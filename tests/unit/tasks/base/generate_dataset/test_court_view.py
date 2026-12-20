@@ -32,7 +32,6 @@ from src.tasks.base.generate_dataset.court_view import (
     InvalidCourtKeypointMetadataError,
     MissingCourtKeypointMetadataError,
     MixedCourtKeypointMetadataError,
-    align_court_keypoints_to_reference,
     apply_court_view_record,
     build_court_view_record,
     build_physical_court_provenance,
@@ -256,42 +255,8 @@ def test_reference_alignment_implements_h_source_inverse_after_h_reference() -> 
 
     remap = reference_court_keypoint_indices(negative, positive)
     assert remap == COURT_KP20_HALF_TURN_INDEX
-    np.testing.assert_array_equal(
-        align_court_keypoints_to_reference(
-            negative_disk,
-            negative,
-            positive,
-            keypoint_axis=0,
-        ),
-        positive_disk,
-    )
-    np.testing.assert_array_equal(
-        align_court_keypoints_to_reference(
-            positive_disk,
-            positive,
-            positive,
-            keypoint_axis=0,
-        ),
-        positive_disk,
-    )
-
-
-def test_time_axis_court_alignment_precedes_tracking_prefix() -> None:
-    negative = _negative()
-    positive = _positive()
-    physical: np.ndarray = np.arange(2 * 20 * 2, dtype=np.float32).reshape(2, 20, 2)
-    negative_disk = apply_court_view_record(physical, negative, keypoint_axis=1)
-
-    aligned = align_court_keypoints_to_reference(
-        negative_disk,
-        negative,
-        positive,
-        keypoint_axis=1,
-    )
-
-    expected = physical[:, np.asarray(COURT_KP20_HALF_TURN_INDEX)]
-    np.testing.assert_array_equal(aligned, expected)
-    np.testing.assert_array_equal(aligned[:, :14], expected[:, :14])
+    np.testing.assert_array_equal(negative_disk[np.asarray(remap)], positive_disk)
+    assert reference_court_keypoint_indices(positive, positive) == tuple(range(20))
 
 
 def test_stable_reference_identity_resolves_after_camera_reorder() -> None:

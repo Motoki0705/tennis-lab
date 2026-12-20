@@ -27,7 +27,6 @@ class InferRequest(BaseModel):
     form: str = Field(min_length=1)
     scene: str = Field(min_length=1)
     cameras: list[int] | None = None
-    reference_camera_id: str | None = None
     device: str | None = None
     window: int | None = None
 
@@ -97,7 +96,6 @@ def create_app(service: InferenceService) -> FastAPI:
             "form": body.form,
             "scene_id": body.scene,
             "cameras": body.cameras,
-            "reference_camera_id": body.reference_camera_id,
             "device": body.device or service.device,
             "window": body.window,
         }

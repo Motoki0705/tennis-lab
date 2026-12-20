@@ -71,7 +71,6 @@ def _request(checkpoint: str, **overrides: object) -> PredictionRequest:
         "family": "single_object",
         "scene": "scene_000000",
         "cameras": (0, 1, 2, 3),
-        "reference_camera_id": None,
         "window_start": 0,
         "window_length": 256,
         "canonical_pose_source": "prediction",
@@ -99,7 +98,6 @@ def test_resolve_request_accepts_valid_settings(tmp_path: Path) -> None:
     checkpoint = _axial_checkpoint(service, checkpoint_root)
     resolved = service._resolve_request(_request(checkpoint))
     assert resolved["cameras"] == (0, 1, 2, 3)
-    assert resolved["reference_camera_id"] is None
     assert resolved["window_start"] == 0
     assert resolved["window_length"] == 256
     assert resolved["scene_id"] == "scene_000000"
@@ -112,8 +110,6 @@ def test_resolve_request_rejects_invalid_settings(tmp_path: Path) -> None:
         service._resolve_request(_request(checkpoint, cameras=(0, 1, 2, 9)))
     with pytest.raises(SceneCatalogError, match="distinct"):
         service._resolve_request(_request(checkpoint, cameras=(0, 0, 1)))
-    with pytest.raises(SceneCatalogError, match="reference_camera_id"):
-        service._resolve_request(_request(checkpoint, reference_camera_id="camera_9"))
     with pytest.raises(SceneCatalogError, match="max_seq_len"):
         service._resolve_request(_request(checkpoint, window_length=257))
     with pytest.raises(SceneCatalogError, match="num_frames"):
@@ -143,16 +139,6 @@ def test_physical_checkpoint_rules(tmp_path: Path) -> None:
                 checkpoint,
                 family="single_object",
                 cameras=(0, 1, 2, 3),
-                reference_camera_id=None,
-            )
-        )
-    with pytest.raises(SceneCatalogError, match="physical_v1"):
-        service._resolve_request(
-            _request(
-                checkpoint,
-                family="single_object",
-                cameras=(0, 1),
-                reference_camera_id="camera_0",
             )
         )
     resolved = service._resolve_request(
@@ -160,11 +146,9 @@ def test_physical_checkpoint_rules(tmp_path: Path) -> None:
             checkpoint,
             family="single_object",
             cameras=(0, 1, 2),
-            reference_camera_id=None,
             window_length=300,
         )
     )
-    assert resolved["reference_camera_id"] is None
     assert resolved["window_length"] == 300
 
 

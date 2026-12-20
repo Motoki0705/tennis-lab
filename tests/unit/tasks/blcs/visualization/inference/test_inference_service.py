@@ -118,7 +118,6 @@ def test_validate_inference_request_resolves_without_loading_a_model(
     )
     assert resolved.cameras == (0,)
     assert resolved.window == 4
-    assert resolved.reference_camera_id is None
     assert resolved.device_key == "cpu"
     assert resolved.warnings == ()
 
@@ -150,10 +149,6 @@ def test_validate_inference_request_rejects_bad_requests_before_model_load(
     ).cameras == (0, 1)
     with pytest.raises(ValueError, match="must be a positive integer"):
         service.validate_inference_request(**{**base, "cameras": [0], "window": 0})
-    with pytest.raises(ValueError, match="reference_camera_id=null"):
-        service.validate_inference_request(
-            **{**base, "cameras": [0], "reference_camera_id": "cam_0"}
-        )
     with pytest.raises(ValueError, match="CUDA"):
         service.validate_inference_request(
             **{**base, "cameras": [0], "device": "cuda:99"}

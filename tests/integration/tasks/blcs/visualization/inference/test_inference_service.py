@@ -71,7 +71,6 @@ def test_scenes_listing_and_ground_truth(tmp_path: Path) -> None:
     assert single["gt"]["tracks"] == 1
     assert len(single["gt"]["positions"]) == 18
     assert single["gt"]["active"] == [1] * 6
-    assert single["reference_candidate_ids"] == [f"cam_{i}" for i in range(6)]
 
     multi_scene = service.scene(form="multi_object", scene_id="scene_000000")
     assert multi_scene["gt"]["tracks"] == 2
@@ -102,9 +101,8 @@ class _StubTrajectoryPredictor:
         cameras: list[int],
         *,
         denormalize: bool,
-        reference_camera_id: str | None = None,
     ) -> BLCSTrajectoryPrediction:
-        del cameras, denormalize, reference_camera_id
+        del cameras, denormalize
         frames = int(np.asarray(scene["cameras"][0]["ball_uv"]).shape[0])
         self.calls += 1
         return BLCSTrajectoryPrediction(
