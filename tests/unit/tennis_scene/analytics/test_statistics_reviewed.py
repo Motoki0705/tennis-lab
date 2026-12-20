@@ -1,9 +1,13 @@
 """Reviewed scores and raw GT constrain every substitution in a best-estimate reading."""
 
+import csv
+import json
 from dataclasses import replace
+from io import StringIO
 
 import pytest
 
+from src.tennis_scene.analytics.export import write_csv, write_json
 from src.tennis_scene.analytics.facts.context import Projection
 from src.tennis_scene.analytics.facts.contracts import FactLedger, Scope
 from src.tennis_scene.analytics.facts.observations import project_contacts
@@ -226,6 +230,26 @@ def test_only_a_reviewed_out_subtype_can_replace_a_conflicting_out_call() -> Non
     assert shot_analysis_outcome(statistics_input(fixture.tables, input_policy=low).contacts[1]).hold_reason == reason
 
 
+def test_reviewed_out_subtype_keeps_inactive_contact_evidence() -> None:
+    fixture = _review(source="human_corrected")
+    fixture.tables["shot_geometry_features"][1]["landing_result"] = "out_both"
+    fixture.tables["clips"][0]["metadata_json"]["inactive_ball_intervals"] = [[55, 58]]
+    fixture.event(fixture.tables["points"][0], 56, "volley_forehand", -1)
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="subtype")
+    [omitted] = data.local_points[1].shots[1].immediate_estimates
+    assert omitted.reason == "no_active_ball" and omitted.value == [55, 58]
+    rates = {
+        c.record.metric_id: c for c in cells if c.record.subject_id == "B"
+        and c.record.filters.get("bins") == {"stroke": "forehand"}
+    }
+    for metric in ("shot.miss_rate", "shot.out_long_rate", "shot.out_both_rate"):
+        cell = rates[metric]
+        proof = cell.record.filters["confirmation_evidence"]
+        assert "prefer_reviewed_out_subtype" in _rules(cell)
+        assert [i["value"] for i in proof["estimated_inputs"] if i["reason"] == "no_active_ball"] == [[55, 58]]
+        assert proof["estimated_input_count"] == len(proof["estimated_inputs"])
+
+
 def test_reviewed_out_subtype_does_not_admit_new_terminal_or_conditional_errors() -> None:
     fixture = _review(source="human_reviewed")
     for event in fixture.tables["ball_events"]:
@@ -345,6 +369,60 @@ def test_second_serve_needs_a_fault_even_with_an_intervening_contact(
         assert {item.rule for item in delivery.number_estimates} == {"second_serve_after_fault", "out_call_followed_by_serve"}
     else:
         assert first.immediate is None and not delivery.number_estimates
+
+
+def _retry_after_fault() -> MatchFixture:
+    fixture = _review(source="human_reviewed")
+    [point] = fixture.tables["points"]
+    fixture.tables["serve_attempts"][0]["result"] = "fault"
+    fixture.tables["shot_attributions"][0].update(player_identity_map_id=1, team_pair_assignment_id=1)
+    second = fixture.event(point, 36, "serve_overhead", -1)
+    fixture.attribute_to(second, "A")
+    fixture.attempt(point, second, 2, "in").update(source_kind="match_sequence", serve_number=None)
+    return fixture
+
+
+@pytest.mark.parametrize("fmt", ["json", "csv"])
+def test_reviewed_second_serve_evidence_export(fmt: str) -> None:
+    tables = _retry_after_fault().tables
+    data = statistics_input(tables, input_policy=BEST)
+    # Point evidence exports the local attempts, including the basis of a substituted number.
+    evidence = {"serve_attempts": data.local_points[1].attempts}
+    stream = StringIO()
+    if fmt == "json":
+        write_json(stream, evidence)
+        saved = json.loads(stream.getvalue())
+    else:
+        write_csv(stream, ("record",), [{"record": evidence}])
+        stream.seek(0)
+        saved = json.loads(next(csv.DictReader(stream))["record"])
+    retry = saved["serve_attempts"][1]
+    assert retry["serve_number"] == 2
+    estimate = retry["number_estimate"]
+    assert estimate["rule"] == "second_serve_after_fault" and estimate["row_id"] == retry["id"]
+    assert estimate["value"]["previous_attempt_id"] == 1 and estimate["value"]["previous_result"] == "fault"
+    assert tables["serve_attempts"][1]["serve_number"] is None
+
+
+@pytest.mark.parametrize("unnumbered_gt", [False, True])
+def test_reviewed_server_conflict_blocks_second_serve_after_fault(unnumbered_gt: bool) -> None:
+    fixture = _retry_after_fault()
+    fixture.tables["match_sequence_points"][0]["facts"]["server_player"]["confirmed"] = "A2"
+    if unnumbered_gt:
+        fixture.tables["serve_attempts"][1]["serve_number"] = 2
+        fixture.gt_attempt(fixture.tables["point_outcome_gt_labels"][0], fixture.tables["ball_events"][-1], None, "in")
+    data, cells = aggregate_statistics(fixture.tables, input_policy=BEST, generation="conflict")
+    point = data.local_points[1]
+    first, retry, _ = point.shots
+    assert first.immediate == "fault" and first.attribution.player == retry.attribution.player == "A1"
+    assert point.server_player is None and point.server_player_hold == "reviewed_server_player_conflict"
+    assert not retry.number_estimates and point.attempts[1]["serve_number"] == (2 if unnumbered_gt else None)
+    assert serve_number_evidence(point.attempts[1])[1] == "reviewed_server_player_conflict"
+    for subject in ("A", "pair-A"):
+        [cell] = [c for c in cells if c.record.metric_id == "serve.second_point_win_rate"
+                  and c.record.subject_id == subject]
+        assert cell.record.denominator == 0 and cell.unknown_by_reason == {"reviewed_server_player_conflict": 1}
+        assert "second_serve_after_fault" not in _rules(cell)
 
 
 @pytest.mark.parametrize("block", [None, "different_player", "no_player", "missing_fault", "contrary_number"])

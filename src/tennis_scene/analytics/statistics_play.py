@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from itertools import pairwise
 
 from src.tennis_scene.analytics.geometry import (
@@ -176,6 +176,14 @@ def _number_serve(shot: ShotFacts, serves: list[ShotFacts], point: PointFacts) -
     table, key = ("serve_attempts", attempt["id"]) if attempt is not None else ("ball_events", shot.id)
     prior: tuple[EstimatedInput, ...] = ()
     if review is not None and previous is not None:
+        confirmed = review.sequence["facts"]["server_player"]["confirmed"]
+        if (
+            point.server_player_hold == "reviewed_server_player_conflict"
+            or confirmed not in (None, shot.attribution.player)
+        ):
+            if attempt is None:
+                return shot
+            return replace(shot, attempt={**attempt, "number_hold": "reviewed_server_player_conflict"})
         if point.server_player not in (None, shot.attribution.player) or any(
             delivery.attribution.team not in (None, point.server) for delivery in (previous, shot)
         ):
@@ -192,7 +200,7 @@ def _number_serve(shot: ShotFacts, serves: list[ShotFacts], point: PointFacts) -
             *previous.attribution.team_estimates, *shot.attribution.team_estimates,
         )
         if attempt is not None:
-            attempt = {**attempt, "serve_number": 2, "number_estimate": number}
+            attempt = {**attempt, "serve_number": 2, "number_estimate": asdict(number)}
     else:
         number = EstimatedInput(table, key, "serve_number", reason, "clip_serve_order", ordinal)
         if attempt is not None:

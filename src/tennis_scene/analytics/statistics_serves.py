@@ -160,6 +160,8 @@ def serve_number_evidence(attempt: Row) -> tuple[str, str | None]:
     basis = str(evidence.get("number_reason") or "numbering_basis_unavailable")
     if (hold := serve_context_hold(attempt)) is not None:
         return basis, hold
+    if (hold := attempt.get("number_hold")) is not None:
+        return basis, hold
     number = attempt["serve_number"]
     if number is None:
         return basis, "serve_number_unknown"

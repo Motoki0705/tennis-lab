@@ -283,6 +283,8 @@ filters. Use `snapshot_policy(filters).estimation_mode` to read the selection, i
 older strict snapshots. The JSON report also names `estimation_mode`. Both generations
 remain available to `metrics evidence`. For older statistics through v20, regenerate
 the required readings and use the new v21 IDs for evidence and the Web reader.
+Regenerate reviewed best estimates made before the server-conflict and out-subtype
+evidence fixes. Only their estimation fingerprint changes.
 Republish the Web summary after regeneration.
 
 The best-estimate rules apply when binding statistics. The published annotations and
@@ -375,7 +377,8 @@ successful sequence binding can use the following estimates.
 - Number serves in contact order, skipping lets. A first attempt needs more
   than half a second of lead-in. For `second_serve_after_fault`, require the
   same identified server and a fault on the immediately preceding non-let
-  delivery of this point. This can also establish the number independently
+  delivery of this point. A confirmed sequence server must agree with both
+  hitters. This can also establish the number independently
   when the review supplies a result without numbering the serve. Respect
   any GT number. Use the service-box call or the first adopted bounce after
   an excluded one. A later serve (including a let) or a double-fault label

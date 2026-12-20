@@ -263,7 +263,7 @@ def _fingerprint(
             "input_policy": policy.to_record(),
             **({"sequence_estimation": "minimum_rejection_path.v2"}
                if policy.mode == ANNOTATED_SEQUENCE and policy.best_estimate else {}),
-            **({"reviewed_estimation": 2} if policy.mode == REVIEWED_SEQUENCE and policy.best_estimate else {}),
+            **({"reviewed_estimation": 3} if policy.mode == REVIEWED_SEQUENCE and policy.best_estimate else {}),
             **({"fact_policy_sha256": fact_policy_sha256} if fact_policy_sha256 is not None else {}),
             "definitions": {} if positioning_input else {
                 key: definition.definition_version

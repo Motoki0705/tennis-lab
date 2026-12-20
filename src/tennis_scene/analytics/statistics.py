@@ -857,7 +857,12 @@ def _numbered_point(
         for attempt, basis, hold, value in evidence
         if hold is None and value is not None
     ]
-    if accepted:
+    # A result-dependent first fault cannot clear a disputed second serve.
+    if second and (number_hold := only_known(attempt.get("number_hold") for attempt in attempts)):
+        basis = _number_basis(serve_number_evidence(attempt)[0] for attempt in attempts)
+        support = tuple(attempt["id"] for attempt in attempts)
+        sample = _unknown(event_id, number_hold)
+    elif accepted:
         if second and any(attempt["serve_number"] == 2 for attempt, _, _ in accepted):
             # A numbered second serve is the direct evidence for the opportunity.
             # Preserve a conflict if an independent first serve was called in.
@@ -1717,7 +1722,9 @@ def _shot_sample(
     if sample.route == ConfirmationRoute.REVIEWED_OUT_SUBTYPE:
         assert shot.reviewed_out is not None and shot.shot_analysis_line_call is not None
         sample = replace(sample, geometry_ids=shot.shot_analysis_line_call.shot_geometry_ids)
-        sample = sample.with_estimates(shot.reviewed_out, *shot.geometry_inputs.get("line", ()))
+        sample = sample.with_estimates(
+            shot.reviewed_out, *shot.immediate_estimates, *shot.geometry_inputs.get("line", ()),
+        )
     # A conflict uses both inputs even though neither result enters the denominator.
     conflict = sample.reason == GEOMETRY_OUTCOME_CONFLICT
     if sample.geometry_line_call is not None or conflict or sample.reason in (
