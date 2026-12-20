@@ -16,8 +16,6 @@ from src.submodules.configuration import (
     SmplAssetPaths,
     SubmoduleRuntimeConfig,
 )
-from src.submodules.models.ecpose.runtime import ECPoseConfig
-from src.submodules.models.fasthmr.assets import FastHMRConfig
 from src.tasks.ball_detection.inference.trajectory_gate import TrajectoryGateConfig
 from src.tasks.ball_detection.model_io.contracts import BallCandidateConfig
 from src.tasks.court_detection.geometry.hybrid_homography import HybridHomographyConfig
@@ -53,10 +51,7 @@ from src.tennis_scene.configuration.dataset import (
     GenerateDatasetRuntimeConfig,
     _generate_dataset_runtime,
 )
-from src.tennis_scene.motion_alignment.configuration import (
-    GVHMR_PLACEMENT_FIELDS,
-    PLACEMENT_SCHEMA,
-)
+from src.tennis_scene.motion_alignment.configuration import PLACEMENT_SCHEMA
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionConfig
 from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsConfig
@@ -81,8 +76,6 @@ from src.tennis_scene.pipeline.orchestration.feature_flags import (
 )
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.recipes.registry import (
-    ECPOSE_RECIPE,
-    FASTHMR_RECIPE,
     STANDARD_RECIPE,
     RecipeName,
     parse_recipe,
@@ -273,21 +266,6 @@ _CACHE_SCHEMA = StrictConfigSchema(name="tennis_scene.cache", fields={"directory
 
 _EXECUTION_SCHEMA = StrictConfigSchema(name="tennis_scene.execution", fields={
     **{name: ConfigField.of(str, required=name != EVENT_DETECTION) for name in STANDARD_COMPONENTS},
-    FASTHMR_RECIPE: ConfigField.of(str, required=False),
-    ECPOSE_RECIPE: ConfigField.of(str, required=False),
-})
-
-_FASTHMR_SCHEMA = StrictConfigSchema(name="tennis_scene.fasthmr", fields={
-    "repository": ConfigField.of(str), "assets": ConfigField.of(str), "backend": ConfigField.of(str),
-    "feature_batch_size": ConfigField.of(int), "seed": ConfigField.of(int),
-})
-
-_ECPOSE_SCHEMA = StrictConfigSchema(name="tennis_scene.ecpose", fields={
-    "repository": ConfigField.of(str), "checkpoint": ConfigField.of(str),
-    "model": ConfigField.of(str), "backend": ConfigField.of(str),
-    "engine": ConfigField.of(str, type(None), required=False),
-    "batch_size": ConfigField.of(int), "confidence": ConfigField.of(float, int),
-    "box_margin": ConfigField.of(float, int),
 })
 
 _DIRECT_ANNOTATION_SCHEMA = StrictConfigSchema(name="tennis_scene.direct_annotation", fields={
@@ -298,8 +276,6 @@ _DIRECT_ANNOTATION_SCHEMA = StrictConfigSchema(name="tennis_scene.direct_annotat
 
 _PIPELINE_SCHEMA = StrictConfigSchema(name="tennis_scene.pipeline", fields={
     "recipe": ConfigField.of(str, required=False),
-    "fasthmr": ConfigField.mapping(_FASTHMR_SCHEMA, required=False),
-    "ecpose": ConfigField.mapping(_ECPOSE_SCHEMA, required=False),
     "person_tracking": ConfigField.mapping(StrictConfigSchema(name='tennis_scene.person_tracking', fields={
         'method': ConfigField.of(str), 'encoder': ConfigField.of(str), 'aflink_checkpoint': ConfigField.of(str),
     })),
@@ -422,31 +398,11 @@ class PipelineRuntimeConfig:
     video_court_side: VideoArtifactConfig | None
     court_side_unobservable_policy: str
     recipe: RecipeName
-    fasthmr: FastHMRConfig | None
-    ecpose: ECPoseConfig | None
     event_detection: EventDetectionConfig | None
     player_identity_linking: PlayerIdentityLinkingConfig | None
 
     def __post_init__(self) -> None:
         parse_recipe(self.recipe)
-        if self.people.uses_alternative_models and self.recipe in {ECPOSE_RECIPE, FASTHMR_RECIPE}:
-            raise SemanticConfigurationError("RF-DETR-L and RTMPose-X require a standard people recipe")
-        if (self.recipe == FASTHMR_RECIPE) != (self.fasthmr is not None):
-            raise SemanticConfigurationError("FastHMR options require recipe=fasthmr, and vice versa")
-        if (self.recipe == ECPOSE_RECIPE) != (self.ecpose is not None):
-            raise SemanticConfigurationError("ECPose options require recipe=ecpose, and vice versa")
-        if self.ecpose is not None:
-            if not self.enabled["person_observations"]:
-                raise SemanticConfigurationError("recipe=ecpose requires person_observations.enabled=true")
-            if self.merge_duplicate_person_boxes:
-                raise SemanticConfigurationError("recipe=ecpose requires merge_duplicate_person_boxes=false")
-            if self.direct_annotation is not None:
-                raise SemanticConfigurationError("recipe=ecpose is unavailable for direct_annotation")
-        if self.recipe == FASTHMR_RECIPE:
-            if not self.enabled["gvhmr"]:
-                raise SemanticConfigurationError("recipe=fasthmr requires body recovery enabled (gvhmr.enabled=true)")
-            if self.direct_annotation is not None:
-                raise SemanticConfigurationError("recipe=fasthmr is unavailable for direct_annotation")
         if self.omit_ball_components:
             requested = [f"execution.{stage}=load" for stage in ("ball_detection", "ball_points", "ball_triangulation")
                          if self.component_sources.get(stage) == "load"]
@@ -539,7 +495,7 @@ class PipelineRuntimeConfig:
                 "A custom people_models.dino_checkpoint requires people_models.detector=dino"
             )
         output_path = resolver.validate(
-            PathRole.OUTPUT, recipe_directory(output_directory, recipe, people_models=(detector, pose)) / f"{output_name}.npz",
+            PathRole.OUTPUT, recipe_directory(output_directory, people_models=(detector, pose)) / f"{output_name}.npz",
         )
         runtime = SubmoduleRuntimeConfig.from_mapping(
             _mapping(models["runtime"], name="people_models.runtime"), resolver=resolver)
@@ -644,12 +600,6 @@ class PipelineRuntimeConfig:
         joint_confidence = float(cast(float, player["joint_confidence"]))
         placement_values = dict(_mapping(player["placement"], name="player_reconstruction.placement"))
         placement = TemporalPlacementConfig(**cast(dict[str, Any], placement_values))
-        gvhmr_fields = placement_values.keys() & GVHMR_PLACEMENT_FIELDS.keys()
-        if recipe == FASTHMR_RECIPE and gvhmr_fields:
-            fields = ", ".join(sorted(gvhmr_fields))
-            raise SemanticConfigurationError(
-                f"recipe=fasthmr does not support GVHMR placement settings {fields}"
-            )
         _unit_interval(joint_confidence, name="joint_confidence")
         _positive(cast(int, ball["min_frames"]), name="ball_min_frames")
         enabled = {key: cast(bool, _mapping(value[key], name=key)["enabled"]) for key in OPTIONAL_FEATURES}
@@ -661,48 +611,6 @@ class PipelineRuntimeConfig:
             component_sources.pop(EVENT_DETECTION, None)
         if any(mode not in {"execute", "load"} for mode in component_sources.values()):
             raise SemanticConfigurationError("Component execution modes must be execute/load")
-        fasthmr = None
-        if recipe == FASTHMR_RECIPE:
-            if "fasthmr" not in value:
-                raise MissingConfigurationKeyError("recipe=fasthmr requires fasthmr configuration")
-            fast_options = _mapping(value["fasthmr"], name="fasthmr")
-            backend = fast_options["backend"]
-            if backend not in ("pt32", "pt16"):
-                raise SemanticConfigurationError("FastHMR supports pt32 and pt16; a TRT16 engine has not been validated")
-            batch_size = cast(int, fast_options["feature_batch_size"])
-            _positive(batch_size, name="fasthmr.feature_batch_size")
-            seed = cast(int, fast_options["seed"])
-            if not 0 <= seed < 2**63:
-                raise SemanticConfigurationError("fasthmr.seed must be a nonnegative signed 64-bit integer")
-            fasthmr = FastHMRConfig(
-                resolver.resolve(PathRole.EXTERNAL_ASSET, cast(str, fast_options["repository"])),
-                resolver.resolve(PathRole.CHECKPOINT, cast(str, fast_options["assets"])),
-                people.smpl_assets.smpl_coco17_regressor, device, backend, batch_size, seed,
-            )
-            for name in ("hmr2_features", "gvhmr"):
-                if component_sources.pop(name) == "load":
-                    raise SemanticConfigurationError(f"recipe=fasthmr has no execution.{name} stage")
-            component_sources.setdefault(FASTHMR_RECIPE, "execute")
-        elif "fasthmr" in value or FASTHMR_RECIPE in component_sources:
-            raise SemanticConfigurationError("FastHMR options and execution.fasthmr require recipe=fasthmr")
-        ecpose = None
-        if recipe == ECPOSE_RECIPE:
-            if "ecpose" not in value:
-                raise MissingConfigurationKeyError("recipe=ecpose requires ecpose configuration")
-            options = _mapping(value["ecpose"], name="ecpose")
-            engine = options.get("engine")
-            ecpose = ECPoseConfig(
-                repository=resolver.resolve(PathRole.EXTERNAL_ASSET, cast(str, options["repository"])),
-                checkpoint=resolver.resolve(PathRole.CHECKPOINT, cast(str, options["checkpoint"])),
-                model_id=cast(str, options["model"]), backend=cast(str, options["backend"]),
-                device=device, batch_size=cast(int, options["batch_size"]),
-                confidence=float(cast(float, options["confidence"])),
-                box_margin=float(cast(float, options["box_margin"])),
-                engine=None if engine is None else resolver.resolve(PathRole.CHECKPOINT, cast(str, engine)),
-            )
-            component_sources.setdefault(ECPOSE_RECIPE, "execute")
-        elif "ecpose" in value or ECPOSE_RECIPE in component_sources:
-            raise SemanticConfigurationError("ECPose options and execution.ecpose require recipe=ecpose")
         if ball_method == "gpt_annotation":
             if not enabled["ball_reconstruction"]:
                 raise SemanticConfigurationError("GPT scene annotation requires ball reconstruction")
@@ -742,7 +650,7 @@ class PipelineRuntimeConfig:
             cache_directory, cache_source, cast(bool, cache["overwrite"]), enabled, settings, component_sources,
             tracking, tracking_weights, aflink_checkpoint, cast(bool, models['merge_duplicate_person_boxes']), ball_smoothing,
             ball_points, ball_method, direct_config, cast(str | None, value["clip_id"]), video_court, video_court_drift, unobservable_policy,
-            video_court_side, side_policy, recipe, fasthmr, ecpose, event_detection, linking)
+            video_court_side, side_policy, recipe, event_detection, linking)
 
 
 _VIDEO_BATCH_SCHEMA = StrictConfigSchema(

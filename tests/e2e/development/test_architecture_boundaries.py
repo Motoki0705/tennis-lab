@@ -227,6 +227,45 @@ CLEANUP_4875_REMOVED_MODULES = (
     "src.utils.models.kimi_delta_attention",
 )
 
+CLEANUP_4875_CSWA_REMOVED_MODULES = (
+    # #4875: compressed sliding-window attention and its CUDA/Triton operators;
+    # no configuration selected attention_type="cswa".
+    "src.utils.models.components.compressor",
+    "src.utils.models.components.cswa",
+    "src.utils.models.components.ops.compressed_time_local",
+    "src.utils.models.components.ops.compressed_time_local._autograd",
+    "src.utils.models.components.ops.compressed_time_local._dispatcher",
+    "src.utils.models.components.ops.compressed_time_local.api",
+    "src.utils.models.components.ops.compressed_time_local.layout",
+    "src.utils.models.components.ops.compressed_time_local.reference",
+    "src.utils.models.components.ops.loader",
+    "src.utils.models.components.ops.token_compressor",
+    "src.utils.models.components.ops.token_compressor._triton",
+    "src.utils.models.components.ops.token_compressor.api",
+    "src.utils.models.components.ops.token_compressor.layout",
+    "src.utils.models.components.ops.token_compressor.reference",
+    # Its fixed-query padding builder lost its last model caller with the
+    # BLCS/PLCS track-query models.
+    "src.utils.models.multiview_padding",
+)
+
+CLEANUP_4875_RECIPES_REMOVED_MODULES = (
+    # #4875: the FastHMR and ECPose alternative body recipes; no deployment or
+    # pipeline configuration selected recipe=fasthmr or recipe=ecpose.
+    "src.submodules.models.ecpose",
+    "src.submodules.models.ecpose.inference",
+    "src.submodules.models.ecpose.releases",
+    "src.submodules.models.ecpose.runtime",
+    "src.submodules.models.fasthmr",
+    "src.submodules.models.fasthmr.assets",
+    "src.submodules.models.fasthmr.inference",
+    "src.submodules.models.fasthmr.upstream",
+    "src.tennis_scene.pipeline.components.body.ecpose",
+    "src.tennis_scene.pipeline.components.body.fasthmr",
+    "src.tennis_scene.pipeline.input_assembly.ecpose",
+    "src.tennis_scene.pipeline.orchestration.ecpose_artifacts",
+)
+
 PROHIBITED_SYMBOLS = frozenset(
     {
         "CLIP_MANIFEST_NAME",
@@ -2025,6 +2064,8 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
         *SINGLE_OBJECT_REMOVED_MODULES,
         *PERSON_TRACKING_REMOVED_MODULES,
         *CLEANUP_4875_REMOVED_MODULES,
+        *CLEANUP_4875_CSWA_REMOVED_MODULES,
+        *CLEANUP_4875_RECIPES_REMOVED_MODULES,
     )
     unexpected = {
         module

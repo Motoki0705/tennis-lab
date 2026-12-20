@@ -75,7 +75,7 @@ write_json_atomic(fresh_output / "detector-pt16-b1.json", report.to_dict())
 
 ## 出力のparity
 
-Meiji 4camの新規条件は `parity_not_evaluated_reason` に上記の文言を渡す。`parity_status="not_evaluated"` と理由をJSONに記録し、計時が完了すれば `status="ok"` で速度を返す。検出・姿勢の比較図には、疑似GTで測った精度と速度を載せる。新規のFastHMR条件は速度の参考値として記録する。
+Meiji 4camの新規条件は `parity_not_evaluated_reason` に上記の文言を渡す。`parity_status="not_evaluated"` と理由をJSONに記録し、計時が完了すれば `status="ok"` で速度を返す。検出・姿勢の比較図には、疑似GTで測った精度と速度を載せる。
 
 parityを要求する計測では、`check_parity` が全固定batchを一度ずつ流した `(Batch, output)` を受ける。参照は同じモデル、コード版、重み、設定、固定入力で得たPT32出力を使う。必須の参照が欠けた場合は `ConditionUnavailable(Status.PARITY_UNAVAILABLE, ...)` で理由を記録し、`parity_failed` として扱う。未判定の理由とcallbackの同時指定はエラーになる。共通の `compare_*` 関数は、保存済み予測の再集計にも使える。計測の再実行には新規出力を使う。
 

@@ -227,11 +227,10 @@ metadata欠落、不明なidentity、scale/単位不一致はload/resume/evaluat
 ### `models/`
 - **`state.py`**: dense CPU state_dictの名前・dtype・shape・tensor値からSHA-256を計算する。pickleやstorage IDに依存せず、全重み初期化の一致を検証する。
 - **`__init__.py`**: `__all__`に列挙した高頻度model primitiveのcanonical public API。列挙外の専門APIは責務別sub-packageが公開元となる。
-- **`components/`**: Transformer の基本部品。attention、RoPE、FFN、norm、`TransformerBlock`、`CrossAttnBlock`。attention forwardはboundaryで検証済みのsame-device `(B,Q,K)` maskと、`RotaryFrequencyComputer`がconstructor時に固定した`(...,T,1,D/2)` complex RoPEだけを受け取り、rank/dtype/device補完や実装選択を行わない。
-- **`components/ops/`**: compressed time-local attention の CUDA / reference 実装、autograd bridge、extension loader/build。backendはCSWAの構築時に固定する。
+- **`components/`**: Transformer の基本部品。attention、RoPE、FFN、norm、`TransformerBlock`、`CrossAttnBlock`。attention forwardはboundaryで検証済みのsame-device `(B,Q,K)` maskと、`RotaryFrequencyComputer`がconstructor時に固定した`(...,T,1,D/2)` complex RoPEだけを受け取り、rank/dtype/device補完や実装選択を行わない。mHC・FFN の性能判断は[`components/benchmarks.md`](models/components/benchmarks.md)に記録する。
+- **`components/ops/`**: DINO の MSDA CUDA extension を包む`msda/`境界と、`setup.py`が読む extension build（`build.py`）。
 - **`embeddings/`**: court / object 観測のgroup token埋め込みと、その構成要素（不可視token、座標projection）。`CourtBallGroupEmbedding` / `CourtPlayerGroupEmbedding`はcourtとobject観測を1 element = 1 tokenへ写像し、呼び出し側が与えたleading-axis順を変えずにtoken軸へ保持する。入力はadapterで検証済みの構造化shape（court/playerは末尾`(K,2)`、ballは末尾`2`、visibilityはleading shape）に統一し、flattened旧variantやrank補完は受け付けない。
 - **`loading/`**: DINOv3 backbone 読み込み、LoRA 適用、trainability 切り替え。dynamic `forward_features` responseはmodel forward内で検査せず、外部model-I/O boundaryの`require_dinov3_patch_tokens()`が型・key・shapeを検証する。
-- **`multiview_padding.py`**: `padding_mask[B,V,T]`（`True=padding`、viewごとに異なる非矩形padding可）からfixed-Q model用のcontext/frame/state validityとdense attention keep-mask（`True=keep`）を一意に構築する。delayed mHC writeback用の`build_compressed_spatial_attention_keep_mask()`も同じpadding-only validityとtoken-0 repairで`Q+V` maskを構築する。
 - **`architectures/`**: 現状は `TransformerSequenceDiscriminator` を配置。公開forwardは`sequence[B,T,F]`と`padding_mask[B,T]`（`True=padding`）だけを受け、invalid-token置換、CLS validity、dense attention keep-maskを内部で構築する。
 - **`blocks.py`**: `DepthwiseSeparableConv2d` と `Conv2dWiseWiseBlock`。CNN 系の共通ブロック。
 - **`heads.py`**: `MLPHead`。

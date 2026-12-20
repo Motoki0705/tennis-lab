@@ -51,8 +51,6 @@ print(json.dumps({
     "source": "DINO/models/dino/ops/src",
     "destination_role": "cache",
     "destination": "dino_ops_sources",
-    "compressed_time_local_bindings": "src/utils/models/components/ops/compressed_time_local/bindings.cpp",
-    "compressed_time_local_kernels": "src/utils/models/components/ops/compressed_time_local/kernels.cu",
 }, sort_keys=True))
 PY
 )"
@@ -84,7 +82,7 @@ with open(path, "w", encoding="utf-8") as handle:
               handle, indent=2, sort_keys=True)
 PY
 cd "$code_root"
-CUDA_VISIBLE_DEVICES="" TENNIS_LAB_BUILD_CUDA_OPS=1 TENNIS_LAB_CUDA_OPS_BUILD_TARGET=all \
+CUDA_VISIBLE_DEVICES="" TENNIS_LAB_BUILD_CUDA_OPS=1 \
     TENNIS_LAB_DINO_OPS_BUILD_CONFIG="$config" \
     "$python" setup.py build_ext --build-lib "$output/lib" --build-temp "$output/temp" --force \
     egg_info --egg-base "$output"

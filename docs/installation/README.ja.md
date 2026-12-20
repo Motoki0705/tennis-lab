@@ -79,7 +79,7 @@ bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acq
   --cuda-home /usr/local/cuda-13.0 --cuda-arch 12.0
 ```
 
-`scripts/build_dino_extension.sh`でビルドします。再実行では適合する検証済みのビルドを再利用します。ビルド入力が変わった場合は`outputs/dino_extension/`の下の新しいディレクトリへ出力します。両拡張をimportし、CPU tensorでDINOのdispatchを確認します。
+`scripts/build_dino_extension.sh`でビルドします。再実行では適合する検証済みのビルドを再利用します。ビルド入力が変わった場合は`outputs/dino_extension/`の下の新しいディレクトリへ出力します。DINO拡張をimportし、CPU tensorでdispatchを確認します。
 
 新しいシェルでpreflightやpipelineを実行する前に`.spin/scene.env`を読み込みます。`PYTHONPATH`に拡張のディレクトリを、`TENNIS_LAB_DINO_EXTENSION`に使用するDINOバイナリを設定します。
 
