@@ -460,9 +460,28 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         assert evidence["unknownByReason"] == {"player_side_unresolved": 2}
     assert end_zones["A", "won"]["candidateCount"] == end_zones["B", "lost"]["candidateCount"] == 0
     snapshot_id = int(zone["evidence"]["snapshotId"])
+    # The review cites no end. The only adopted event supplies a private
+    # sample for each slot, while the strict end above remains unobserved.
+    end_support = select(
+        PlayerPositionSample.id, PlayerPositionSample.estimation_support,
+    ).where(PlayerPositionSample.phase == "point_end").order_by(PlayerPositionSample.id)
     with postgres_db.connect() as connection:
         trace = statistics_evidence(connection, owner_team_id=owner, snapshot_id=snapshot_id)
+        samples = connection.execute(end_support).all()
     assert {row["table"] for row in trace["evidence"]} == {"player_position_samples"}
+    assert len(samples) == 4
+    assert all(
+        support is not None and support["point_end"]["source_event_id"] == clip.events[0].source_event_id
+        for _, support in samples
+    )
+    assert main(["db", "downgrade", "0012"]) == 1
+    assert "requires analytics revision 0019_position_support" in capsys.readouterr().err
+    with postgres_db.begin() as connection:
+        assert connection.execute(end_support).all() == samples
+        # Isolate the older position and snapshot guards in this test schema.
+        connection.execute(update(PlayerPositionSample).where(
+            PlayerPositionSample.phase == "point_end"
+        ).values(estimation_support=None))
     assert main(["db", "downgrade", "0012"]) == 1
     assert "require analytics revision 0013_positioning" in capsys.readouterr().err
     with postgres_db.connect() as connection:
