@@ -28,7 +28,6 @@ from src.utils.paths import PROJECT_ROOT
 _CONFIG_DIR = PROJECT_ROOT / "src/tasks/plcs/configs"
 
 _STANDARD = "standard"
-_TRACKING = "tracking"
 
 _TINY_OVERRIDES: dict[str, tuple[str, ...]] = {
     _STANDARD: (
@@ -40,23 +39,9 @@ _TINY_OVERRIDES: dict[str, tuple[str, ...]] = {
         "model.dropout=0.0",
         "training.compile.enabled=false",
     ),
-    _TRACKING: (
-        "model.hidden_dim=16",
-        "model.num_heads=2",
-        "model.ffn_dim=32",
-        "model.rope_dim=6",
-        "model.num_stages=4",
-        "model.dropout=0.0",
-        "model.mhc.coefficient_dim=8",
-        "model.mhc.sinkhorn_iters=3",
-        "model.cswa.compression_ratio=2",
-        "model.cswa.window_radius=1",
-        "model.cswa.backend=reference",
-        "model.num_queries=4",
-    ),
 }
 
-_CONFIG_NAME = {_STANDARD: "train_axial_reference", _TRACKING: "train_tracking"}
+_CONFIG_NAME = {_STANDARD: "train_axial_reference"}
 
 
 @lru_cache(maxsize=4)

@@ -1,3 +1,0 @@
-PR #4651 の HEAD `59817bf95` を維持し、登録済みの全体 CI 比較 job の結果を待ちます。収集エラー・PostgreSQL を含む PR 固有の失敗が残っていれば、修正前に報告します。
-
-PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261213T050908Z_c815be0a102e_i4570-ci-4651-59817bf95"]},"pr":4651,"head":"59817bf95813d272be9aafea512ba069cd1f3d73","verification":[{"status":"passed","summary":"対象HEADでCPU回帰1760件、規約374件合格。実データの不明・保留は各0件"},{"status":"not_run","summary":"全体CI比較結果の受取とPR固有の失敗件数の確認待ち"}]}

@@ -32,13 +32,6 @@ class BodyParameters:
 
 
 @dataclass(frozen=True)
-class NativeSMPLParameters(BodyParameters):
-    """SMPL (23 local joints), in the selected camera frame in metres."""
-
-    pose_width: ClassVar[int] = 69
-
-
-@dataclass(frozen=True)
 class BodyRecoveryRequest:
     video_path: Path
     source_frames: NDArray[np.int64]

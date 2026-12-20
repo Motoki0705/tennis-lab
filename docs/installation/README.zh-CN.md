@@ -79,7 +79,7 @@ bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acq
   --cuda-home /usr/local/cuda-13.0 --cuda-arch 12.0
 ```
 
-配置会调用 `scripts/build_dino_extension.sh` 并复用匹配且已验证的构建。构建输入变化时，结果写入 `outputs/dino_extension/` 下的新目录。验证会导入两个扩展，并使用 CPU 张量检查 DINO 的调用分派。
+配置会调用 `scripts/build_dino_extension.sh` 并复用匹配且已验证的构建。构建输入变化时，结果写入 `outputs/dino_extension/` 下的新目录。验证会导入 DINO 扩展，并使用 CPU 张量检查其调用分派。
 
 在新的 shell 中先加载 `.spin/scene.env`，再运行预检或处理流程。该文件将 `PYTHONPATH` 设为扩展目录，并通过 `TENNIS_LAB_DINO_EXTENSION` 指定实际使用的 DINO 二进制文件。
 

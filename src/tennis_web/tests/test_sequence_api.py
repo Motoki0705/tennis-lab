@@ -249,6 +249,41 @@ def _prepare_reviewed_sequence(
     return source_args, observed, fixture, stored["gt_sha256"]
 
 
+def test_positioning_backfills_missing_end_support_atomically(
+    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source, _, _, gt_sha = _prepare_reviewed_sequence(postgres_db, tmp_path, monkeypatch)
+    args = dict(
+        match_context_id=source["match_context_id"], owner_team_id=source["owner_team_id"],
+        manifest_sha256=source["manifest_sha256"], outcome_gt=OutcomeGtPolicy(gt_sha, ("human_reviewed",), "high"),
+    )
+    receipt = store_positioning(postgres_db, tmp_path, **args)
+    samples = PlayerPositionSample.__table__
+    ends = (samples.c.match_context_id == source["match_context_id"]) & (samples.c.missing_reason == "point_end_unresolved")
+
+    def support() -> dict[int, Row | None]:
+        with postgres_db.connect() as connection:
+            rows = connection.execute(select(samples.c.id, samples.c.estimation_support).where(ends))
+            return {key: value for key, value in rows}
+
+    original = support()
+    assert len(original) == 4 and all(value and "point_end" in value for value in original.values())
+    with postgres_db.begin() as connection:
+        connection.execute(samples.update().where(ends).values(estimation_support=None))
+    assert store_positioning(postgres_db, tmp_path, **args) == receipt
+    assert support() == original
+
+    # The first update must roll back when a later row already has different support.
+    first, *_, last = sorted(original)
+    conflict = {"point_end": {"event_id": -1}}
+    with postgres_db.begin() as connection:
+        connection.execute(samples.update().where(samples.c.id == first).values(estimation_support=None))
+        connection.execute(samples.update().where(samples.c.id == last).values(estimation_support=conflict))
+    with pytest.raises(ValueError, match="Saved positioning disagrees"):
+        store_positioning(postgres_db, tmp_path, **args)
+    assert support() == {**original, first: None, last: conflict}
+
+
 def test_verify_match_selects_each_receipt_with_both_readings_saved(
     postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -460,9 +495,28 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         assert evidence["unknownByReason"] == {"player_side_unresolved": 2}
     assert end_zones["A", "won"]["candidateCount"] == end_zones["B", "lost"]["candidateCount"] == 0
     snapshot_id = int(zone["evidence"]["snapshotId"])
+    # The review cites no end. The only adopted event supplies a private
+    # sample for each slot, while the strict end above remains unobserved.
+    end_support = select(
+        PlayerPositionSample.id, PlayerPositionSample.estimation_support,
+    ).where(PlayerPositionSample.phase == "point_end").order_by(PlayerPositionSample.id)
     with postgres_db.connect() as connection:
         trace = statistics_evidence(connection, owner_team_id=owner, snapshot_id=snapshot_id)
+        samples = connection.execute(end_support).all()
     assert {row["table"] for row in trace["evidence"]} == {"player_position_samples"}
+    assert len(samples) == 4
+    assert all(
+        support is not None and support["point_end"]["source_event_id"] == clip.events[0].source_event_id
+        for _, support in samples
+    )
+    assert main(["db", "downgrade", "0012"]) == 1
+    assert "requires analytics revision 0019_position_support" in capsys.readouterr().err
+    with postgres_db.begin() as connection:
+        assert connection.execute(end_support).all() == samples
+        # Isolate the older position and snapshot guards in this test schema.
+        connection.execute(update(PlayerPositionSample).where(
+            PlayerPositionSample.phase == "point_end"
+        ).values(estimation_support=None))
     assert main(["db", "downgrade", "0012"]) == 1
     assert "require analytics revision 0013_positioning" in capsys.readouterr().err
     with postgres_db.connect() as connection:

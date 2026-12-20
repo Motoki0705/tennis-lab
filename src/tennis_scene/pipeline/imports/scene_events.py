@@ -10,7 +10,6 @@ from zipfile import ZipFile
 
 import numpy as np
 
-from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
@@ -132,26 +131,3 @@ def replay_scene_events(
     derived = export_scene(store, result, reference, node=EVENT_DETECTION, save=save_verified)
     adopted = json.loads(index_path.read_text(encoding="utf-8"))
     return result, derived, adopted
-
-
-def verify_replayed_scene(
-    base: Path,
-    derived: Path,
-    *,
-    expected_version: int | None = None,
-) -> SceneResult:
-    """Recheck a published archive against its pinned predecessor."""
-    path = indexed_scene_path(derived)
-    base_index = json.loads(base.read_text(encoding="utf-8"))
-    assembly = base_index["artifacts"]["scene_assembly"]
-    if base_index["exports"]["scene"]["inputs"] == {"scene_assembly": assembly}:
-        base_archive = indexed_scene_path(base)
-    else:
-        base_archive = base.parent / "exports" / assembly["artifact_id"] / "scene.npz"
-        verify_archive_extension(base_archive, indexed_scene_path(base))
-    verify_archive_extension(base_archive, path)
-    scene = load_scene_result(path)
-    allowed = (3, 4) if expected_version is None else (expected_version,)
-    if scene.schema_version not in allowed:
-        raise ValueError(f"Expected an adopted SceneResult v{allowed} archive, got v{scene.schema_version}")
-    return scene

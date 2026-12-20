@@ -9,7 +9,7 @@
 - 第1段のdry-runは保存した出力と同じ対象を列挙し、`stage1 --apply` は終了値0でした。保管側の `archive/tennis-recordings/` に移した7件のファイル数は、出力順に21、1、1、592、1、7、58で、移設前と一致しました。作業側の旧参照リンク7本と両ディスクの旧別名ツリーを解除し、`point_outcome_gt` の57ファイル（割当量962,433,024バイト）と旧案内文1件を削除しました。新設定での `storage-tier scan` は終了値0でした。 [保存した第1段の出力](dry-run.txt)
 - 保管側の497ファイルと旧分類の保管レコードを `archive/match_001-before-resident/` に保全し、`index`、`mirror` の順に実行しました。保管側の `match_manifest verify` は作業側と同じ69クリップ・36,605ファイル・目録のSHA-256で成功しました。両ディスクの `SHA256SUMS` は `cmp` で一致し、`storage-tier verify` は終了値0でした。インストール済みの実行環境での `storage-tier scan` は、`match_001` を `resident` として両ディスクで検出しました。
 
-[第1段の実行報告](../../../.agents/logs/parents/parent-3780/activity-eba37e9836cf48a997b4396d15744077/event-d919e6ebed6e40a9bbf433962277375c.json)
+[第1段の実行報告](https://github.com/Motoki0705/tennis-lab/blob/72c44002a/.agents/logs/parents/parent-3780/activity-eba37e9836cf48a997b4396d15744077/event-d919e6ebed6e40a9bbf433962277375c.json)
 
 ## 2026-12-08 の第2段の実行結果
 
@@ -21,7 +21,7 @@
 4. 両ディスクの `data/tennis_multiview/` 直下は `matches` だけになりました。D/Eで `match_manifest verify` が成功し、どちらも69クリップ・36,605ファイル、目録のSHA-256は `da5fda32774e7668c3976230e737b2911572c994a5a331704d1383529cc6bf6d` でした。`SHA256SUMS` は `cmp` で一致し、インストール済みの環境の `storage-tier scan` は `match_001` が `resident` で両ディスクにあると報告しました。日次タイマーは `start` で再開しました。
 5. Eの `archive/match_001-before-resident/`（497ファイルと保管レコード1件、37,295,053,725バイト）は、497ファイルすべてが完全なコピーに同じ相対パス・同じサイズで存在することを照合して削除しました。`archive/` に残ったのは `tennis-recordings` だけです。
 
-この目録のSHA-256は第2段の時点の値で、親がその後に子 #3992 の変換を `match_001` に適用したため現在の値は変わっています。 [第2段の実行報告](../../../.agents/logs/parents/parent-3780/activity-dbe81aa9611647ff9108c9b60a165a97/event-cff71e1982044dcbbbc3666733ee8d07.json)
+この目録のSHA-256は第2段の時点の値で、親がその後に子 #3992 の変換を `match_001` に適用したため現在の値は変わっています。 [第2段の実行報告](https://github.com/Motoki0705/tennis-lab/blob/72c44002a/.agents/logs/parents/parent-3780/activity-dbe81aa9611647ff9108c9b60a165a97/event-cff71e1982044dcbbbc3666733ee8d07.json)
 
 ## dry-run
 

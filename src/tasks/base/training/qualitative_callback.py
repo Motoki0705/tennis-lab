@@ -11,7 +11,6 @@ import random
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
-import numpy as np
 import pytorch_lightning as pl
 import torch
 from lightning_utilities.core.apply_func import apply_to_collection
@@ -271,31 +270,3 @@ def _get_log_dir(trainer: pl.Trainer) -> Path:
             "Qualitative logging requires a TensorBoardLogger with an explicit log_dir."
         )
     return Path(logger.log_dir)
-
-
-def save_image_to_tensorboard(
-    tb_writer: Any,
-    tag: str,
-    image: np.ndarray,
-    global_step: int,
-) -> None:
-    """Write a BGR/RGB numpy image to TensorBoard.
-
-    Args:
-        tb_writer: TensorBoard SummaryWriter.
-        tag: Tag name for the image.
-        image: ``(H, W, 3)`` uint8 image (BGR from cv2 — will be converted to RGB).
-        global_step: Global step for TensorBoard.
-    """
-    if tb_writer is None:
-        return
-    import cv2
-
-    if image.ndim == 3 and image.shape[2] == 3:
-        image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-    else:
-        image_rgb = image
-    # TensorBoard expects (C, H, W) for add_image
-    if image_rgb.ndim == 3:
-        image_rgb = np.transpose(image_rgb, (2, 0, 1))
-    tb_writer.add_image(tag, image_rgb, global_step)

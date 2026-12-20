@@ -13,23 +13,6 @@ import torch
 from src.tasks.base.generate_dataset import CourtReferenceFrameProvenance
 
 
-class BLCSSample(TypedDict):
-    """Schema for single BLCS dataset sample.
-
-    Used by BallTrajectoryDataset.__getitem__(). Represents a single
-    ball trajectory sequence from one camera view.
-    """
-
-    ball_uv: torch.Tensor  # (T, 2) ball 2D trajectory in normalized UV
-    ball_vis: torch.Tensor  # (T,) ball visibility flags
-    court_kp: torch.Tensor  # (20, 2) court 2D keypoints in normalized UV
-    court_vis: torch.Tensor  # (20,) court keypoint visibility flags
-    position_3d: torch.Tensor  # (T, 3) ground truth 3D trajectory (normalized)
-    velocity_3d: torch.Tensor  # (T, 3) 3D velocity vectors
-    seq_len: torch.Tensor  # scalar, actual sequence length
-    court_reference_provenance: CourtReferenceFrameProvenance
-
-
 class BLCSBatch(TypedDict):
     """Schema for batched BLCS dataset samples.
 

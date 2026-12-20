@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from typing import Any, cast
+from typing import cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -395,16 +395,7 @@ def _measured_partition_points(
     return np.concatenate(selected)
 
 
-def apply_transform(
-    transform: RigidTransform,
-    points: Sequence[Sequence[float]] | NDArray[np.floating[Any]],
-) -> NDArray[np.float64]:
-    """Apply a shared rigid transform through its validated public contract."""
-    return transform.apply(np.asarray(points, dtype=np.float64))
-
-
 __all__ = [
-    "apply_transform",
     "fit_alignment",
     "fit_rigid_transform",
     "validate_whole_court_evidence",

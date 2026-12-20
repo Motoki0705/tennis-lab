@@ -29,6 +29,7 @@ export function EstimateDetails({ evidence }: { evidence: InputEvidence }) {
             </p>
             {entries.map(({ table, reason, count }) => (
               <p key={`${table}/${reason}`}>
+                {isConflictReason(reason) && <span className="font-semibold text-status-critical">矛盾　</span>}
                 出所　{estimateTableLabel(table)}{entries.length > 1 && `（${count}件）`} ・ {reasonLabel(reason)}
               </p>
             ))}

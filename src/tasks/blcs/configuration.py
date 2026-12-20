@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, cast
@@ -119,14 +119,6 @@ def _numeric_sequence(
     if any(not math.isfinite(item) for item in values):
         raise SemanticConfigurationError(f"{path}: values must be finite.")
     return values
-
-
-def _optional_numeric_sequence(
-    value: object, *, path: str, length: int | None = None
-) -> tuple[float, ...] | None:
-    if value is None:
-        return None
-    return _numeric_sequence(value, path=path, length=length)
 
 
 def _validate_types(
@@ -1849,148 +1841,6 @@ register_boundary_validator("blcs.preview_augmentation", validate_preview_bounda
 register_boundary_validator("blcs.api_server", validate_api_boundary)
 
 
-def run_negative_matrix() -> None:
-    """Exercise representative BLCS missing/unknown/type/path failures."""
-    from copy import deepcopy
-
-    from hydra import compose, initialize_config_dir
-    from omegaconf import open_dict
-
-    from src.utils.configuration import ConfigurationError, PathContractError
-
-    valid_paths = {
-        "project_root": ".",
-        "data_root": "data",
-        "checkpoint_root": "ckpt",
-        "artifact_root": "artifacts",
-        "output_root": "outputs",
-        "cache_root": ".cache",
-        "external_asset_root": "third_party",
-    }
-    invalid = (
-        (
-            {
-                "paths": {
-                    key: value
-                    for key, value in valid_paths.items()
-                    if key != "data_root"
-                }
-            },
-            MissingConfigurationKeyError,
-        ),
-        (
-            {"paths": {**valid_paths, "legacy_root": "legacy"}},
-            UnknownConfigurationKeyError,
-        ),
-        ({"paths": {**valid_paths, "data_root": 3}}, ConfigurationTypeError),
-    )
-    for candidate, expected in invalid:
-        try:
-            build_path_resolver(candidate)
-        except expected:
-            continue
-        except ConfigurationError:
-            raise
-        raise AssertionError(f"BLCS negative matrix accepted {candidate!r}.")
-    resolver = build_path_resolver({"paths": valid_paths})
-    try:
-        resolver.resolve(PathRole.DATA, "../escape")
-    except PathContractError:
-        pass
-    else:
-        raise AssertionError("BLCS negative matrix accepted a root-escaping path.")
-
-    def expect_failure(
-        name: str,
-        operation: Callable[[], object],
-        expected: type[BaseException],
-        message_fragment: str,
-    ) -> None:
-        try:
-            operation()
-        except expected as error:
-            if message_fragment not in str(error):
-                raise AssertionError(
-                    f"BLCS case {name!r} raised {expected.__name__} without "
-                    f"{message_fragment!r}: {error}"
-                ) from error
-            return
-        raise AssertionError(f"BLCS negative matrix accepted {name}.")
-
-    config_dir = str((Path(__file__).parent / "configs").resolve())
-    with initialize_config_dir(config_dir=config_dir, version_base="1.3"):
-        training = compose(config_name="train")
-        gan_training = compose(config_name="train_chunked_gan")
-        generation = compose(config_name="generate_dataset")
-        visualization = compose(config_name="visualize")
-
-    nested_trainer_typo = deepcopy(training)
-    with open_dict(nested_trainer_typo.training.trainer):
-        nested_trainer_typo.training.trainer["__unknown__"] = 1
-    expect_failure(
-        "nested-training-trainer-typo",
-        lambda: validate_training_boundary(nested_trainer_typo),
-        UnknownConfigurationKeyError,
-        "training.trainer.__unknown__",
-    )
-
-    gan_global_clip = deepcopy(gan_training)
-    gan_global_clip.training.trainer.gradient_clip_val = 1.0
-    expect_failure(
-        "gan-global-gradient-clip-conflict",
-        lambda: validate_training_boundary(gan_global_clip),
-        SemanticConfigurationError,
-        "must be null when GAN is enabled",
-    )
-
-    gan_early_stop = deepcopy(gan_training)
-    gan_early_stop.training.early_stopping.enabled = True
-    expect_failure(
-        "gan-early-stopping-conflict",
-        lambda: validate_training_boundary(gan_early_stop),
-        SemanticConfigurationError,
-        "must be false when GAN is enabled",
-    )
-
-    unsupported_generation_device = deepcopy(generation)
-    unsupported_generation_device.run.device = "cuda"
-    expect_failure(
-        "unsupported-generation-device",
-        lambda: parse_generation_run(unsupported_generation_device),
-        SemanticConfigurationError,
-        "run.device",
-    )
-
-    visualization_unknown = deepcopy(visualization)
-    with open_dict(visualization_unknown.visualization):
-        visualization_unknown.visualization["__unknown__"] = 1
-    expect_failure(
-        "visualization-unknown",
-        lambda: validate_visualization_boundary(visualization_unknown),
-        UnknownConfigurationKeyError,
-        "visualization.__unknown__",
-    )
-
-    visualization_wrong_type = deepcopy(visualization)
-    visualization_wrong_type.visualization.style.show_shadow = "true"
-    expect_failure(
-        "visualization-style-wrong-type",
-        lambda: validate_visualization_boundary(visualization_wrong_type),
-        ConfigurationTypeError,
-        "visualization.style.show_shadow",
-    )
-
-    removed_run_device = deepcopy(visualization)
-    with open_dict(removed_run_device):
-        removed_run_device["run"] = {"device": "cpu"}
-    expect_failure(
-        "removed-visualization-run-device",
-        lambda: validate_visualization_boundary(removed_run_device),
-        UnknownConfigurationKeyError,
-        "configuration.run",
-    )
-
-
 __all__ = [
     "AxialModelConfig",
     "BLCSModelConfig",
@@ -2003,7 +1853,6 @@ __all__ = [
     "parse_model_config",
     "parse_preview_config",
     "parse_qualitative_rendering",
-    "run_negative_matrix",
     "validate_api_boundary",
     "validate_generator_sections",
     "validate_training_boundary",

@@ -21,7 +21,7 @@ _tennis_meiji_ia_hash_artifacts() (
         fi
     done
     for artifact in "${executables[@]}" venv/pyvenv.cfg \
-        "$extension/lib/"{MultiScaleDeformableAttention,tennis_lab_compressed_time_local_cuda}.so \
+        "$extension/lib/MultiScaleDeformableAttention.so" \
         "$compat"/*.so*; do
         if ! resolved=$(realpath -e -- "$artifact") ||
             [[ "$resolved" != "$work_root/"* || ! -f "$resolved" || ! -s "$resolved" || ! -r "$resolved" ]]; then
