@@ -35,13 +35,11 @@ def _window_uv(
     if not np.isfinite(uv).all() or (uv < 0).any():
         raise ValueError("Ball coordinates must be finite and non-negative")
     if (uv > 1).any():
-        # clip_targets divides by scale * (native_size - 1). The reader
-        # validates both stored and native pixels before this normalization.
-        size = np.asarray(native_size, np.float32)
-        # A valid subpixel just inside the image can round to the upper
-        # bound in float32. The strict half-open check belongs to the reader.
-        if endpoints or (size <= 1).any() or (uv > size / (size - 1)).any():
+        if endpoints or min(native_size) <= 1:
             raise ValueError("Ball coordinates outside the native image")
+        # The reader checks the half-open bounds in pixel space. Reconstructing
+        # an upper bound from native_size would round differently from the
+        # scaled float32 denominator in clip_targets and reject valid subpixels.
         return np.minimum(uv, 1.0)
     return uv
 

@@ -102,6 +102,42 @@ def test_temporal_window_retains_native_last_pixel_and_fractional_edge(
     )
 
 
+def test_inexact_resize_ratio_keeps_the_last_in_image_subpixel(tmp_path: Path) -> None:
+    # At 1024/3920 scale, this stored x is one float32 step below 1024.
+    # Its normalized u rounds one step above float32(3920/3919).
+    edge = ball(xy=(1023.9999389648438, 192.0)).model_copy(
+        update={"xy_native": (3919.9998, 735.0)}
+    )
+    write_web_clip(
+        tmp_path / "ball_detection/web",
+        "chat_annotation/match__edge",
+        [frame(0, edge), frame(1)],
+        size=(1024, 768),
+        native_size=(3920, 2940),
+    )
+    data = inputs(tmp_path, "web")
+    config = training_config(tmp_path, names=("web",))
+    config.data.image_size = [288, 512]
+    config.data.heatmap_size = [288, 512]
+    conv = SequenceDataset(data, "train", stride=1, config=config)[0]
+    assert conv["visibility"][0, 0] == 1 and conv["supervised"][0]
+    assert conv["heatmaps"][0, 72, 511].item() == pytest.approx(1.0)
+
+    plan = tmp_path / "windows"
+    prepare_windows(
+        data,
+        plan,
+        configs=[
+            AllFrameWindowConfig(2, max_window_length=2, pack_length=2, pack_stride=2)
+        ],
+    )
+    sample = FrozenBallWindowDataset(plan / "train_T2.json", split="train")[0]
+    assert sample["position_valid"][0] and sample["heatmap_valid"][0]
+    assert sample["position_weight"][0] == sample["heatmap_weight"][0] == 1
+    assert sample["uv"][0, 0] == 1
+    assert sample["uv"][0, 1].item() == pytest.approx(735 / 2939)
+
+
 def test_tracknet_corner_survives_downsampling(tmp_path: Path) -> None:
     tracknet(tmp_path, ["train"], ["observed", "observed"], xy=(63, 47))
     config = training_config(tmp_path)
