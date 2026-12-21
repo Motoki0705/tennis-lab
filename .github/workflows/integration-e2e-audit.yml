@@ -36,11 +36,13 @@ jobs:
             select: ""
             storage_boundaries: sample
             browser: false
+            namespaces: false
           - shard: integration-scene
             paths: tests/integration/tennis_scene tests/integration/synthetic_data_generation
             select: ""
             storage_boundaries: sample
             browser: false
+            namespaces: false
           # The complement of the shards above, so a new test directory is never left out.
           - shard: remaining
             paths: >-
@@ -51,11 +53,13 @@ jobs:
             select: ""
             storage_boundaries: sample
             browser: true
+            namespaces: true
           - shard: web
             paths: src/tennis_web/tests
             select: integration or e2e
             storage_boundaries: sample
             browser: false
+            namespaces: false
           - shard: storage-boundaries
             paths: >-
               tests/integration/agents_ops/test_storage_tier_crash_boundaries.py
@@ -63,6 +67,7 @@ jobs:
             select: ""
             storage_boundaries: all
             browser: false
+            namespaces: false
     env:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -72,7 +77,8 @@ jobs:
       SHARD: ${{ matrix.shard }}
       SHARD_PATHS: ${{ matrix.paths }}
       SHARD_SELECT: ${{ matrix.select }}
-      OUTPUT: .ci-audit/${{ matrix.shard }}
+      # Under RUNNER_TEMP, outside the checkout: tests compare the working tree before and after a run.
+      AUDIT_DIR: ci-audit/${{ matrix.shard }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -103,38 +109,45 @@ jobs:
           npm ci --prefix scripts/ci_metrics
           scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell
           echo "PLAYWRIGHT_MODULE=$PWD/scripts/ci_metrics/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Allow unprivileged user namespaces for the mount tests
+        if: matrix.namespaces
+        # Ubuntu 24.04 runners restrict them through AppArmor. The D:/E: mount tests
+        # skip, with that reason in the summary, when a private namespace is unavailable.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: List the tests excluded by marker
         run: |
           set -euo pipefail
-          mkdir -p "$OUTPUT"
+          output="$RUNNER_TEMP/$AUDIT_DIR"
+          mkdir -p "$output"
           read -ra paths <<< "$SHARD_PATHS"
           excluded="$EXCLUDED_MARKERS"
           if [[ -n "$SHARD_SELECT" ]]; then excluded="($SHARD_SELECT) and ($EXCLUDED_MARKERS)"; fi
           status=0
           .venv/bin/python -m pytest -n 0 -p no:cacheprovider --collect-only -qq \
-            -m "$excluded" "${paths[@]}" > "$OUTPUT/excluded.txt" || status=$?
+            -m "$excluded" "${paths[@]}" > "$output/excluded.txt" || status=$?
           # pytest exits 5 when every collected test is selected for the run.
-          test "$status" -eq 0 || test "$status" -eq 5 || { cat "$OUTPUT/excluded.txt"; exit "$status"; }
+          test "$status" -eq 0 || test "$status" -eq 5 || { cat "$output/excluded.txt"; exit "$status"; }
       - name: Test
         run: |
           set -euo pipefail
+          output="$RUNNER_TEMP/$AUDIT_DIR"
           read -ra paths <<< "$SHARD_PATHS"
           selected="not ($EXCLUDED_MARKERS)"
           if [[ -n "$SHARD_SELECT" ]]; then selected="($SHARD_SELECT) and not ($EXCLUDED_MARKERS)"; fi
           .venv/bin/python -m pytest -n 4 -p no:cacheprovider -rfEs \
-            -m "$selected" "${paths[@]}" --junitxml="$OUTPUT/junit.xml" 2>&1 | tee "$OUTPUT/pytest.log"
+            -m "$selected" "${paths[@]}" --junitxml="$output/junit.xml" 2>&1 | tee "$output/pytest.log"
       - name: Summarize the audit
         if: always()
         run: >-
           .venv/bin/python -m scripts.ci_metrics.audit_summary
-          --shard "$SHARD" --junit "$OUTPUT/junit.xml"
-          --excluded "$OUTPUT/excluded.txt" --markers "$EXCLUDED_MARKERS"
+          --shard "$SHARD" --junit "$RUNNER_TEMP/$AUDIT_DIR/junit.xml"
+          --excluded "$RUNNER_TEMP/$AUDIT_DIR/excluded.txt" --markers "$EXCLUDED_MARKERS"
           --summary "$GITHUB_STEP_SUMMARY"
       - name: Upload JUnit and logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: integration-e2e-audit-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .ci-audit/${{ matrix.shard }}/
+          path: ${{ runner.temp }}/${{ env.AUDIT_DIR }}/
           if-no-files-found: error
           retention-days: 30

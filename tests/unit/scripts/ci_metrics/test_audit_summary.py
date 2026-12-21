@@ -120,5 +120,9 @@ def test_audit_never_runs_for_pull_requests_and_covers_each_test_once() -> None:
     for name in ("Summarize the audit", "Upload JUnit and logs"):
         assert steps[name]["if"] == "always()"
     upload = steps["Upload JUnit and logs"]["with"]
+    # Writing results into the checkout changes the tree that source-integrity tests compare.
+    assert upload["path"].startswith("${{ runner.temp }}/")
+    runs = "\n".join(step.get("run", "") for step in job["steps"])
+    assert runs.count("$AUDIT_DIR") == runs.count("$RUNNER_TEMP/$AUDIT_DIR") == 4
     assert upload["if-no-files-found"] == "error"
     assert all(part in upload["name"] for part in ("matrix.shard", "github.run_id", "github.run_attempt"))
