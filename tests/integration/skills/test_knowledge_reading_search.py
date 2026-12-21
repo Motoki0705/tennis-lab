@@ -1,19 +1,22 @@
 """Search through the JSON entry point against the reading library and Git history."""
 from __future__ import annotations
 
-import importlib
 import json
 import os
 import subprocess
-from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import pytest
-import yaml
 
-ROOT = Path(__file__).resolve().parents[3]
-SCRIPTS = ROOT / ".agents/skills/knowledge-control/scripts"
+from tests.support.reading_search import (
+    ROOT,
+    Search,
+    reading_event,
+    write_paper,
+    write_record,
+)
+from tests.support.reading_search import search as search
+
 QUERIES = json.loads((ROOT / "tests/fixtures/knowledge/reading-search-queries.json").read_text(encoding="utf-8"))
 PAPER_A = "paper-2024-ecliptic"
 PAPER_B = "paper-2024-focusing"
@@ -21,23 +24,6 @@ PAPER_C = "paper-2024-tangent"
 NODE = "run-fixture"
 USER_NOTE = "note-" + "1" * 32
 AI_NOTE = "note-" + "2" * 32
-Search = Callable[..., dict[str, Any]]
-
-
-@pytest.fixture
-def search(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Search:
-    monkeypatch.syspath_prepend(str(SCRIPTS))
-    main = importlib.import_module("kg_search_reading").main
-
-    def invoke(*args: str, status: int = 0) -> dict[str, Any]:
-        assert main(list(args)) == status
-        captured = capsys.readouterr()
-        assert not captured.err
-        result: dict[str, Any] = json.loads(captured.out)
-        assert result["ok"] is (status == 0)
-        return result
-
-    return invoke
 
 
 @pytest.mark.parametrize("case", QUERIES, ids=[case["paper_id"] for case in QUERIES])
@@ -70,29 +56,8 @@ def test_search_finds_the_registered_bibliographic_author(search: Search, monkey
     assert "authors" in result["matched_fields"]
 
 
-def _record(path: Path, meta: dict[str, Any], body: str = "") -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"---\n{yaml.safe_dump(meta)}---\n\n{body}\n", encoding="utf-8")
-
-
-def _reading(author: str, status: str, date: str | None = None) -> dict[str, str]:
-    return {"author": author, "status": status} | ({"date": date} if date is not None else {})
-
-
-def _paper(root: Path, identity: str, title: str, summary: str, **fields: Any) -> Path:
-    doi = f"10.5555/{identity}"
-    path = root / f"reading_library/papers/{identity}.md"
-    _record(path, {
-        "id": identity, "type": "paper", "schema_version": 1, "author": "ai",
-        "title": title, "year": 2024, "authors": ["Fixture Author"], "source": f"https://doi.org/{doi}",
-        "external_ids": {"doi": doi}, "summaries": [summary], "registrations": [{"source": "user_request"}],
-        "reading": [_reading("ai", "unverified")],
-    } | fields)
-    return path
-
-
 def _note(root: Path, identity: str, author: str, body: str) -> None:
-    _record(root / f"reading_library/notes/{identity}.md", {
+    write_record(root / f"reading_library/notes/{identity}.md", {
         "id": identity, "type": "note", "schema_version": 1, "author": author,
         "recorded_at": "2026-12-10T10:00:00Z", "papers": [PAPER_A], "edited_by_ai": author == "user",
     }, body)
@@ -103,7 +68,7 @@ def _link(
     *, status: str = "confirmed",
 ) -> None:
     identity = f"relation-{serial:032x}"
-    _record(root / f"reading_library/relations/{identity}.md", {
+    write_record(root / f"reading_library/relations/{identity}.md", {
         "id": identity, "type": "relation", "schema_version": 1, "author": "ai", "kind": "used_in", "status": status,
         "from": {"type": source[0], "id": source[1]}, "to": {"type": target[0], "id": target[1]}, "evidence": evidence,
     })
@@ -113,20 +78,20 @@ def _link(
 def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "knowledge"
     monkeypatch.setenv("KNOWLEDGE_DIR", str(root))
-    _paper(root, PAPER_A, "Ecliptic Deconvolution", "Calibration workflow", reading=[
-        _reading("ai", "unverified"), _reading("user", "read", "2026-10-02"), _reading("user", "read", "2026-12-27"),
+    write_paper(root, PAPER_A, "Ecliptic Deconvolution", "Calibration workflow", reading=[
+        reading_event("ai", "unverified"), reading_event("user", "read", "2026-10-02"), reading_event("user", "read", "2026-12-27"),
     ], adoptions={"event_vlm": [{"author": "ai", "reason": "Comparison under colored illumination"}]})
-    _paper(root, PAPER_B, "Focusing Methods", "Temporal frequency estimate", reading=[
-        _reading("ai", "read", "2026-11-15"), _reading("ai", "unverified"),
+    write_paper(root, PAPER_B, "Focusing Methods", "Temporal frequency estimate", reading=[
+        reading_event("ai", "read", "2026-11-15"), reading_event("ai", "unverified"),
     ])
-    _paper(root, PAPER_C, "Tangent Lens", "Curved lens model")
+    write_paper(root, PAPER_C, "Tangent Lens", "Curved lens model")
     _note(root, USER_NOTE, "user", "Bloom transport")
     _note(root, AI_NOTE, "ai", "Retroreflective")
     for directory in ("tracker", "tracker_extra"):
         source = tmp_path / f"src/{directory}/solver.py"
         source.parent.mkdir(parents=True)
         source.touch()
-    _record(root / f"nodes/fixture/000001-{NODE}.md", {"id": NODE, "type": "run", "papers": [PAPER_B]})
+    write_record(root / f"nodes/fixture/000001-{NODE}.md", {"id": NODE, "type": "run", "papers": [PAPER_B]})
     _link(root, 1, ("note", USER_NOTE), ("code", "src/tracker/solver.py"), "Specular glints")
     _link(root, 2, ("paper", PAPER_A), ("node", NODE), "Used in calibration run")
     _link(root, 3, ("paper", PAPER_B), ("issue", 42), "Related issue")
@@ -206,18 +171,18 @@ def test_registered_dates_follow_first_parent_integration_not_edit_dates(
     root = repo / "knowledge"
     monkeypatch.setenv("KNOWLEDGE_DIR", str(root))
     _git(repo, "init", "--initial-branch=main")
-    _paper(root, PAPER_A, "First", "Base paper")
+    write_paper(root, PAPER_A, "First", "Base paper")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "Initial registration", date="2026-10-28T12:00:00+09:00")
     _git(repo, "checkout", "-b", "import")
-    paper_b = _paper(root, PAPER_B, "Second", "Imported paper")
+    paper_b = write_paper(root, PAPER_B, "Second", "Imported paper")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "Prepare import", date="2026-11-02T12:00:00+09:00")
     _git(repo, "checkout", "main")
     _git(repo, "merge", "--no-ff", "--no-edit", "import", date="2026-12-01T00:05:00+09:00")
     paper_b.write_text(paper_b.read_text(encoding="utf-8") + "New explanation.\n", encoding="utf-8")
     _git(repo, "commit", "-am", "Revise the card")
-    _paper(root, PAPER_C, "Third", "Uncommitted card")
+    write_paper(root, PAPER_C, "Third", "Uncommitted card")
     assert search()["total"] == 3
     current = search("--registered-from", "2026-12-01", "--registered-to", "2026-12-01")["results"]
     assert [(paper["id"], paper["registered_date"]) for paper in current] == [(PAPER_B, "2026-12-01")]

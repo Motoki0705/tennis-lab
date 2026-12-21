@@ -11,6 +11,7 @@ import subprocess
 import sys
 import unicodedata
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
@@ -41,6 +42,9 @@ TERM_WEIGHTS = {
 FIELD_WEIGHTS = {
     "title": 2.0, "authors": 1.0, "summary": 1.5, "note": 1.5, "relation": 1.0, "adoption": 0.8, "identifier": 1.5,
 }
+# Standard BM25 constants for one occurrence. Field lengths count distinct terms.
+BM25_K1 = 1.2
+BM25_B = 0.75
 # Vocabulary entries apply to text on both sides. No entry identifies a paper.
 EQUIVALENT_TERMS = (
     ("正解率", "正答率", "accuracy"),
@@ -53,6 +57,7 @@ EQUIVALENT_TERMS = (
     ("複数人物", "複数人", "複数の人", "二人", "2人", "multi-person"),
 )
 Term = tuple[str, str]
+Span = tuple[Term, int, int]
 Endpoint = tuple[str, str]
 
 
@@ -205,31 +210,59 @@ EQUIVALENTS = tuple(
 )
 
 
-def _terms(text: str, *, query: bool = False) -> set[Term]:
-    terms: set[Term] = set()
+def _term_spans(text: str, *, query: bool = False) -> Iterator[Span]:
+    """Yield each term with the character range it covers in the normalized text."""
     normalized = _normalize(text)
+    kana_folded = normalized.translate(KANA_FOLD)
+    offset = 0
     for index, segment in enumerate(JAPANESE_RUN.split(normalized)):
         if index % 2:
-            kana_folded = segment.translate(KANA_FOLD)
+            folded = kana_folded[offset:offset + len(segment)]
             if not query or len(segment) == 1:
-                terms.update(("ja-1", character) for character in kana_folded)
+                yield from ((("ja-1", character), offset + i, offset + i + 1) for i, character in enumerate(folded))
             for size in (2, 3):
                 for start in range(len(segment) - size + 1):
                     end = start + size
-                    gram = kana_folded[start:end]
-                    terms.add((f"ja-{size}", gram))
+                    gram = folded[start:end]
+                    yield (f"ja-{size}", gram), offset + start, offset + end
                     # Kana folding accepts phonetic queries. In documents, kanji
                     # and katakana chunks score above fragments of grammar.
                     if query or not HIRAGANA.search(segment[start:end]):
-                        terms.add((f"ja-content-{size}", gram))
+                        yield (f"ja-content-{size}", gram), offset + start, offset + end
         else:
-            for word in WORD.findall(segment):
-                terms.add(("word", word))
+            for match in WORD.finditer(segment):
+                word, start = match.group(), offset + match.start()
+                yield ("word", word), start, start + len(word)
                 if len(word) >= 4:
-                    terms.update(("latin-3", word[i:i + 3]) for i in range(len(word) - 2))
-    kana_folded = normalized.translate(KANA_FOLD)
-    terms.update(("equivalent", name) for name, pattern in EQUIVALENTS if pattern.search(kana_folded))
-    return terms
+                    yield from ((("latin-3", word[i:i + 3]), start + i, start + i + 3) for i in range(len(word) - 2))
+        offset += len(segment)
+    for name, pattern in EQUIVALENTS:
+        yield from ((("equivalent", name), match.start(), match.end()) for match in pattern.finditer(kana_folded))
+
+
+def _terms(text: str) -> set[Term]:
+    return {term for term, _, _ in _term_spans(text)}
+
+
+def _length_factor(length: int, average: float) -> float:
+    """BM25 weight of one occurrence in a field of ``length`` distinct terms."""
+    return (BM25_K1 + 1) / (1 + BM25_K1 * (1 - BM25_B + BM25_B * length / average))
+
+
+def _coverage(spans: list[Span], evidence: dict[Term, float], size: int) -> float:
+    """Credit each query character once, with the strongest matched term covering it.
+
+    Overlapping n-grams of one word and the gram families describe the same text.
+    Each term spreads its weight over its own span, so a long word counts about
+    once instead of once per overlapping n-gram.
+    """
+    credit = [0.0] * size
+    for term, start, end in spans:
+        if term in evidence:
+            share = evidence[term] / (end - start)
+            for position in range(start, end):
+                credit[position] = max(credit[position], share)
+    return math.fsum(credit)
 
 
 def _indexed_fields(
@@ -298,13 +331,19 @@ def _search(args: argparse.Namespace) -> dict[str, Any]:
     with_dates = bool(args.registered_from or args.registered_to)
     dates = _registration_dates() if with_dates else {}
     query = _normalize(args.query).translate(KANA_FOLD)
-    query_terms = _terms(args.query, query=True)
+    query_spans = list(_term_spans(args.query, query=True))
+    query_terms = {term for term, _, _ in query_spans}
     if query and not query_terms:
         raise ValueError("query has no searchable text")
 
     fields = {paper_id: _indexed_fields(record, library, args.author) for paper_id, record in records.items()} if query else {}
     counts = Counter(term for by_field in fields.values() for term in set().union(*by_field.values()) & query_terms)
     idf = {term: math.log1p((len(records) - count + 0.5) / (count + 0.5)) for term, count in counts.items()}
+    average_length = {
+        name: math.fsum(lengths) / len(lengths) if lengths else 1.0
+        for name in FIELD_WEIGHTS
+        for lengths in [[len(by_field[name]) for by_field in fields.values() if by_field[name]]]
+    }
 
     knowledge_root = reading_root().parent
     results: list[dict[str, Any]] = []
@@ -317,11 +356,15 @@ def _search(args: argparse.Namespace) -> dict[str, Any]:
         for name, tokens in fields.get(paper_id, {}).items():
             if matches := query_terms & tokens:
                 matched_fields.append(name)
+                # A match in a long field is weaker evidence: long notes and relations
+                # contain more fragments of any query by chance.
+                weight = FIELD_WEIGHTS[name] * _length_factor(len(tokens), average_length[name])
                 for term in matches:
-                    weights[term] = max(weights.get(term, 0.0), FIELD_WEIGHTS[name])
+                    weights[term] = max(weights.get(term, 0.0), weight)
         if query and not weights:
             continue
-        score = math.fsum(weight * TERM_WEIGHTS[term[0]] * idf[term] for term, weight in weights.items())
+        evidence = {term: weight * TERM_WEIGHTS[term[0]] * idf[term] for term, weight in weights.items()}
+        score = _coverage(query_spans, evidence, len(query))
         paper = record.paper
         exact = bool(query) and any(query == _normalize(value).translate(KANA_FOLD) for value in (
             paper.title, *paper.meta["authors"], paper.id, paper.meta["source"], *paper.meta["external_ids"].values(),

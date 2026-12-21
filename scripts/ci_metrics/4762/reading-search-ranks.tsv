@@ -1,0 +1,61 @@
+set	kind	paper_id	query	before_126	after_126	before_120	after_120	before_1111	after_1111
+fixture	fixed	paper-2025-beyond-pass-k	pass@k の代わりに課題ごとの正解率の分布を見る指標	1	1	1	1	2	1
+fixture	fixed	paper-2020-tracknetv2	バドミントンのシャトルを連続フレームのヒートマップで追跡する	1	1	1	1	1	1
+fixture	fixed	paper-2024-gvhmr	人の動きを重力方向を揃えた世界座標で復元する	1	1	1	1	1	1
+fixture	fixed	paper-2022-lora	元のモデルは固定して小さな二つの行列だけを学習するやり方	3	1	2	1	135	10
+fixture	fixed	paper-2018-group-normalization	バッチが小さくてもチャンネルをまとめて平均と分散を取る	1	1	1	1	4	1
+fixture	fixed	paper-2019-rotation-6d	ニューラルネットで姿勢の回転を表すのに四次元では連続にできず六つの数を使う	1	1	1	1	1	1
+fixture	fixed	paper-2019-centernet-objects-as-points	検出で箱の代わりにひーとまっぷ上の中心と大きさを予測する	1	1	1	1	1	1
+fixture	fixed	paper-2019-adamw	正則化で重みを縮める処理を損失の勾配ステップから切り離す	2	1	2	1	3	1
+fixture	fixed	paper-2024-matchtime	サッカー中継の実況と映像のズレを人が直した評価データ	2	2	2	2	2	1
+fixture	fixed	paper-1981-ransac	アウトライアが多いとき少数をランダムに選んで仮説に合う観測を数える	2	1	1	1	19	1
+fixture	fixed	paper-2025-invisible-leash	強化学習で平均は上がっても前は解けた問題に正解できなくなる話	2	4	1	1	2	3
+fixture	fixed	paper-2023-doremi	小さな事前学習モデルで文書の種類ごとの混ぜる比率を決める	7	1	5	1	38	1
+fixture	fixed	paper-1967-sinkhorn-knopp	行列の行と列を交互に正規化して両方の和を一に揃える	1	1	1	1	2	1
+fixture	fixed	paper-2024-avatarpose	絡み合う二人の姿勢をそれぞれの見た目を合成して分離する	1	1	1	1	2	1
+fixture	fixed	paper-2026-tennis-camera-transfer	テニスで中継用カメラからコート脇の固定カメラに変えると打球の検出はどうなる	3	2	3	2	98	25
+heldout	paraphrase	paper-2022-deduplicating-training-data	訓練データに長い同じ文が何度も入っていると、丸暗記して吐き出す話	1	1	1	1	1	1
+heldout	keyword	paper-2023-d4	MinHashのあとに埋め込みで再クラスタリングして密集部分を間引くデータ選別	1	1	1	1	1	1
+heldout	keyword	paper-2024-datacomp-lm	候補プールと学習予算を固定して、品質選別や混合の効果をモデル規模ごとに測った	1	1	1	1	1	1
+heldout	paraphrase	paper-2024-fineweb	クロールしたWebの本文の取り出し方を比べて、教材向きのページだけ選んだやつ	4	1	1	1	30	1
+heldout	paraphrase	paper-2025-fineweb2	英語用のWebテキスト処理を、日本語を含む色々な言語向けに作り直した	1	1	1	1	1	1
+heldout	paraphrase	paper-2024-rho-1	文脈には全部の単語を残したまま、別モデルとの比べで学ぶ単語だけを選ぶ	1	2	1	2	35	2
+heldout	keyword	paper-2025-demystifying-synthetic-data	Webの書き換えとキーワードから作った教科書を自然文と混ぜて検証損失で比べた	1	1	1	1	1	1
+heldout	paraphrase	paper-2026-beyond-rephrasing	生成した学習用の文章を、目次のある章と節に組み立てて並び順の効果を見た	1	1	1	1	2	1
+heldout	paraphrase	paper-2026-finephrase	Webの記事をQ&Aや表や手順の解説に書き直させて、どの形がいいか比べた	2	2	2	2	14	2
+heldout	paraphrase	paper-2026-datacomp-vlm	画像と文章のモデルの最初の学習で、データの選び方と混ぜ方を比べた	16	5	14	5	212	14
+heldout	paraphrase	paper-2024-deepseekmath	同じ問題に何通りも答えさせ、報酬の相対的な良さで学ぶ方式を出した数学の研究	1	1	1	1	1	1
+heldout	keyword	paper-2025-brorl	学習ステップを伸ばす代わりに、1問あたりのロールアウト数を数百に増やす	1	1			1	1
+heldout	paraphrase	paper-2025-does-rl-incentivize-reasoning	少ない試行だと正解が増えるのに、回数をうんと増やすと強化学習前のほうが広く解ける	1	1	1	1	1	1
+heldout	paraphrase	paper-2025-justrl	ハイパラ固定の一段だけの強化学習で小型推論モデルを伸ばし、工夫の追加は逆効果にも	1	1			1	1
+heldout	keyword	paper-2025-prorl	参照方策を定期的にリセットし、KLを制御しながら強化学習を続ける	1	1			1	1
+heldout	keyword	paper-2026-aesl-lightweight-sft	コールドスタートのSFTをエントロピーやself-BLEUで早期終了する	1	1			1	1
+heldout	paraphrase	paper-2026-sft-rl-quagmires	微調整直後の点数より、取り置いた問題での損失や大きいkの成績でRL後を予想	1	1	1	1	1	1
+heldout	keyword	paper-2024-llm-continual-learning-survey	言語モデルの継続事前学習から指示チューニング、アラインメントまでの忘却の整理	1	1	1	1	1	1
+heldout	paraphrase	paper-2025-mllm-continual-learning-survey	画像や動画も扱うモデルに後から学ばせると前の能力を忘れる問題のまとめ	47	25	42	24	643	262
+heldout	keyword	paper-2018-integral-pose-regression	ヒートマップを正規化して座標の期待値を取り、回帰の損失で姿勢を学ぶ	1	1	1	1	1	1
+heldout	paraphrase	paper-2020-dark-pose	ヒートマップの格子の山から、周りの分布の形を使って細かい位置まで補正する	1	1	1	1	1	1
+heldout	keyword	paper-2018-simple-pose-baselines	バックボーンの出力を転置畳み込みで広げて関節ヒートマップを得る2D姿勢推定	1	1	1	1	1	1
+heldout	paraphrase	paper-2023-rtmpose	画像の解像度や学習設定を一つずつ比べて、現場で速く動く人の関節検出を作った	1	1	1	1	51	3
+heldout	paraphrase	paper-2020-voxelpose	何台ものカメラのヒートマップを立体の格子に集め、先に人の位置を探してから関節を出す	1	2	1	2	1	1
+heldout	keyword	paper-2022-faster-voxelpose	3Dボクセル特徴を三つの直交平面に投影して計算量を減らした多視点の姿勢推定	1	1	1	1	1	1
+heldout	paraphrase	paper-2023-tempo	複数カメラの特徴を上から見た図にまとめて、見た目の照合なしで追跡し先の姿勢も予測	3	1	3	1	6	1
+heldout	paraphrase	paper-2019-tracknet	テレビ中継のテニスで、ぶれたり一瞬消えたりする小さな球を連続フレームから探す	1	1	1	1	1	1
+heldout	keyword	paper-2023-wasb	ハードサンプルマイニングと実数値の正解マップで、いろんな競技の球を見つける	1	1	1	1	1	1
+heldout	paraphrase	paper-2026-totnet	パラ卓球で球が隠れているコマを記録したデータと、隠れている間も位置を当てる方法	1	1	1	1	1	1
+heldout	paraphrase	paper-2020-detr	検出を集合の予測と考え、正解と一対一に割り当てて重複した箱を出さない	1	1	1	1	8	1
+heldout	keyword	paper-2021-deformable-detr	参照点の周りから少数のサンプルだけ取る注意で、収束と小物体の精度を改善	1	1	1	1	1	1
+heldout	keyword	paper-2023-dino-detr	対照的なノイズ除去の学習とクエリの初期化を改良して、収束を速めた検出器	1	1	1	1	1	1
+heldout	paraphrase	paper-2019-sports-camera-calibration	カメラの向きと線の画像を大量に作っておき、中継画像の線に近いものを引いて合わせる	1	1	1	1	9	1
+heldout	keyword	paper-2026-pnlcalib	サッカー場のキーポイントでカメラを校正し、検出したラインで非線形に精密化	1	1	1	1	1	1
+heldout	paraphrase	paper-2019-rmsnorm	正規化で平均を引く手間を省き、値の大きさだけで割って揃えたら速さと精度は	1	1	1	1	4	1
+heldout	keyword	paper-2017-large-minibatch-sgd	バッチサイズに比例して学習率を上げ、最初はウォームアップする分散学習	1	1	1	1	1	1
+heldout	paraphrase	paper-2017-sgdr	学習率をコサインの形で下げて、ときどき一気に上げ直すのを繰り返す	1	1	1	1	1	1
+heldout	keyword	paper-2026-mhc	複数の残差ストリームを混ぜる行列を二重確率行列に限って、恒等写像を保つ	1	1	1	1	1	1
+heldout	paraphrase	paper-2025-f3set	テニスで打った瞬間をコマ単位で拾い、いくつもの属性まで付けた評価データ	1	1	1	1	15	1
+heldout	keyword	paper-2025-tennistv	テニスの一打ごとと打ち合い全体の映像QAで、VLMとフレームの抜き方を比べた	1	1	1	1	1	1
+heldout	paraphrase	paper-1945-dice-coefficient	二種類の生き物がどれだけ一緒に出てくるかを、重なりと出現数で表す係数	1	1	1	1	1	1
+heldout	paraphrase	paper-2005-prosac	対応点を信頼できる順に並べ、上の方から少しずつ範囲を広げて標本を引く	1	1	1	1	2	1
+heldout	keyword	paper-1992-huber-location-estimation	外れ値が混じるとき、中心近くは二乗で遠くは線形に効く損失で中心を推定する	1	1	1	1	1	1
+heldout	paraphrase	paper-2007-markley-quaternion-averaging	いくつもの回転の平均を、外積を足した4×4行列の一番大きい固有ベクトルで出す	1	1	1	1	1	1
+heldout	paraphrase	paper-2017-cutout	訓練画像の正方形の一部をランダムに隠す、ほかの水増しとも併用できる工夫	1	1	1	1	1	1
