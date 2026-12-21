@@ -1,0 +1,228 @@
+"""Fixed-budget one-example updates. A restart writes to a fresh run."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import torch
+from torch import Tensor
+
+from src.tennis_scene.analytics.ingest.input_files import file_sha256
+from src.utils.artifact_store import ArtifactStore
+from src.utils.io import save_json
+
+from ..configuration.flow import FlowConfig
+from ..features.inputs import Row
+from ..inference.euler import generate
+from ..models.state import Scene, Statistics
+from ..models.transformer import Velocity
+from .data import Dataset, Example, statistics
+from .objective import flow_loss
+
+SEED = 42
+LAST = Path("logs/version_0/checkpoints/last.ckpt")
+RECOVERY = (LAST.with_name("resume-0.ckpt"), LAST.with_name("resume-1.ckpt"))
+
+
+def restore(
+    path: Path,
+    cfg: FlowConfig,
+    data: Dataset,
+    commit: str,
+    device: torch.device,
+    *,
+    final: bool = True,
+) -> tuple[Velocity, Statistics, Row]:
+    saved = torch.load(path, map_location="cpu", weights_only=True)
+    if (
+        saved["config"] != cfg.model_dump()
+        or saved["dataset"] != data.identity
+        or saved["commit"] != commit
+        or saved["seed"] != SEED
+        or saved["torch"] != str(torch.__version__)
+        or saved["device"] != device.type
+        or not 0 < saved["step"] <= cfg.updates
+        or final
+        and saved["step"] != cfg.updates
+    ):
+        raise ValueError("Incompatible checkpoint provenance, settings or step")
+    model = Velocity(cfg)
+    model.load_state_dict(saved["model"], strict=True)
+    stats = Statistics(Scene(*saved["mean"]), Scene(*saved["std"]))
+    return model.to(device).eval(), stats.to(device), saved
+
+
+def numbers(terms: dict[str, Tensor]) -> dict[str, float]:
+    values = torch.stack(list(terms.values())).detach().cpu()
+    if not values.isfinite().all():
+        raise FloatingPointError("Non-finite flow loss")
+    return dict(zip(terms, values.tolist(), strict=True))
+
+
+def monitor(
+    model: Velocity, stats: Statistics, examples: list[Example], device: torch.device
+) -> dict[str, float]:
+    model.eval()
+    rng = torch.Generator(device=device).manual_seed(SEED)
+    with torch.no_grad():
+        losses = [flow_loss(model, e, stats, rng) for e in examples]
+    return numbers(
+        {key: torch.stack([item[key] for item in losses]).mean() for key in losses[0]}
+    )
+
+
+def order_at(step: int, size: int) -> int:
+    epoch, pos = divmod(step, size)
+    g = torch.Generator().manual_seed(SEED + epoch)
+    return int(torch.randperm(size, generator=g)[pos])
+
+
+def train(
+    cfg: FlowConfig,
+    data: Dataset,
+    store: ArtifactStore,
+    commit: str,
+    device: torch.device,
+    resume: Path | None = None,
+) -> Row:
+    smoke = cfg.purpose == "smoke"
+    if smoke != data.identity["smoke"] or (not smoke and not data.val):
+        raise ValueError("Configuration and split disagree")
+    root = store.local_root
+    (root / LAST.parent).mkdir(parents=True, exist_ok=False)
+    torch.manual_seed(SEED)
+    rng = torch.Generator(device=device).manual_seed(SEED)
+    start = 0
+    probe = None
+    if resume is None:
+        stats = statistics(data.train).to(device)
+        model = Velocity(cfg).to(device)
+        if smoke:
+            probe = monitor(model, stats, data.train, device)
+    else:
+        model, stats, saved = restore(resume, cfg, data, commit, device, final=False)
+        start = saved["step"]
+        if start == cfg.updates:
+            raise ValueError("Training already finished")
+        rng.set_state(saved["rng"])
+        probe = saved["initial_probe"]
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=cfg.learning_rate, weight_decay=0.01
+    )
+    if resume is not None:
+        optimizer.load_state_dict(saved["optimizer"])
+        del saved
+    provenance = dict(
+        config=cfg.model_dump(),
+        commit=commit,
+        seed=SEED,
+        dataset=data.identity,
+        device=device.type,
+        torch=str(torch.__version__),
+        initial_probe=probe,
+    )
+    store.publish_file(save_json(dict(**provenance, start=start), root / "config.json"))
+    log = root / "logs/version_0/metrics.jsonl"
+    for i in range(start, cfg.updates):
+        sample = data.train[order_at(i, len(data.train))]
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+            torch.cuda.reset_peak_memory_stats(device)
+        tic = time.monotonic()
+        model.train()
+        optimizer.zero_grad(set_to_none=True)
+        terms = flow_loss(model, sample, stats, rng)
+        terms["total"].backward()
+        loss = numbers(terms)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
+        optimizer.step()
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        step = i + 1
+        last = step == cfg.updates
+        row: Row = dict(
+            step=step,
+            name=sample.name,
+            frames=sample.frames,
+            seconds=time.monotonic() - tic,
+            train=loss,
+        )
+        if device.type == "cuda":
+            row.update(
+                peak_allocated=torch.cuda.max_memory_allocated(device),
+                peak_reserved=torch.cuda.max_memory_reserved(device),
+            )
+        if step % cfg.validate_every == 0 or last:
+            if smoke:
+                row["probe"] = monitor(model, stats, data.train, device)
+            else:
+                row["val"] = monitor(model, stats, data.val, device)
+        with log.open("a") as f:
+            print(json.dumps(row, allow_nan=False), file=f)
+        print(json.dumps(row), flush=True)
+        if step % cfg.checkpoint_every == 0 or last:
+            # S4 compares against what the in-memory S3 model actually produced.
+            reference = {}
+            if last and smoke:
+                reference = {
+                    e.name: tuple(generate(model.eval(), stats, e.features, e.frames))
+                    for e in data.train
+                }
+            # Never overwrite the file referenced by the published manifest
+            # while uploading its successor. Only the final step produces LAST.
+            checkpoint = root / (
+                LAST if last else RECOVERY[(step // cfg.checkpoint_every) % 2]
+            )
+            pending = checkpoint.with_suffix(".tmp")
+            torch.save(
+                dict(
+                    **provenance,
+                    step=step,
+                    model=model.state_dict(),
+                    optimizer=optimizer.state_dict(),
+                    rng=rng.get_state(),
+                    mean=tuple(stats.mean),
+                    std=tuple(stats.std),
+                    reference=reference,
+                ),
+                pending,
+            )
+            pending.replace(checkpoint)
+            store.publish_file(log)
+            store.publish_file(checkpoint)
+            store.publish_file(
+                save_json(
+                    dict(
+                        step=step, file=checkpoint.name, sha256=file_sha256(checkpoint)
+                    ),
+                    root / "checkpoint.json",
+                )
+            )
+    if smoke and (probe is None or row["probe"]["total"] >= probe["total"]):
+        raise RuntimeError("S3 fixed-noise two-example loss did not decrease")
+    return dict(
+        initial_probe=probe,
+        final=row,
+        parameters=sum(p.numel() for p in model.parameters()),
+        checkpoint_sha256=file_sha256(root / LAST),
+    )
+
+
+def reproduce(
+    model: Velocity, stats: Statistics, examples: list[Example], saved: Row
+) -> Row:
+    if model.cfg.purpose != "smoke" or saved["step"] != model.cfg.updates:
+        raise ValueError("S4 requires a final smoke checkpoint")
+    differences: Row = {}
+    for sample in examples:
+        result = generate(model, stats, sample.features, sample.frames)
+        errors = {}
+        for name, x, y in zip(
+            Scene._fields, result, saved["reference"][sample.name], strict=True
+        ):
+            torch.testing.assert_close(x, y, atol=0, rtol=0)
+            errors[name] = float((x - y).abs().max())
+        differences[sample.name] = errors
+    return differences

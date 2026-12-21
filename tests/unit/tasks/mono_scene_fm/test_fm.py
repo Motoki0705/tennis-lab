@@ -1,0 +1,223 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+from src.tasks.mono_scene_fm.configuration.flow import FlowConfig
+from src.tasks.mono_scene_fm.evaluation.body import Motion
+from src.tasks.mono_scene_fm.evaluation.metrics import correspondence, pa_errors, score
+from src.tasks.mono_scene_fm.evaluation.report import aggregate
+from src.tasks.mono_scene_fm.inference.euler import generate
+from src.tasks.mono_scene_fm.models.state import Scene, Statistics, noise
+from src.tasks.mono_scene_fm.models.transformer import Velocity
+from src.tasks.mono_scene_fm.training.data import Example
+from src.tasks.mono_scene_fm.training.objective import masked_mse
+from src.utils.paths import PROJECT_ROOT
+
+
+def config(**changes: object) -> FlowConfig:
+    values = dict(
+        purpose="smoke",
+        width=16,
+        heads=2,
+        layers=1,
+        steps=4,
+        tau="uniform",
+        projection="linear",
+        projection_rank=None,
+        updates=4,
+        learning_rate=0.001,
+        checkpoint_every=2,
+        validate_every=2,
+    )
+    return FlowConfig(**{**values, **changes})
+
+
+def test_smoke_and_explicit_dimensions() -> None:
+    path: Path = PROJECT_ROOT / "src/tasks/mono_scene_fm/configs/fm_smoke.json"
+    cfg = FlowConfig.model_validate_json(path.read_bytes())
+    assert cfg.purpose == "smoke"
+    assert sum(p.numel() for p in Velocity(cfg).parameters()) == 1_174_731
+    with pytest.raises(ValueError, match="RoPE"):
+        config(heads=3)
+    with pytest.raises(ValueError, match="rank"):
+        config(projection="factorized")
+
+
+def test_patch_isolation_odd_last_center_and_temporal_positions() -> None:
+    m = Velocity(config())
+    with torch.no_grad():
+        m.offset.weight.fill_(1)
+        m.offset.bias.zero_()
+    features = torch.randn(2, 14, 24, 2048)
+    cond = m.condition(features, 3)
+    torch.testing.assert_close(
+        cond.offset[:, 0, 0], torch.tensor([-1 / 60, 1 / 60, 0.0])
+    )
+    expected = torch.tensor([0.0] * 5 + [1 / 30] * 5 + [2 / 30] * 5 + [0.0] * 4)
+    torch.testing.assert_close(cond.phase[:, 0], expected)
+    assert m.grid[1, 0] == 0 and m.grid[24, 8] == 0
+    assert m.grid[1, 8] == pytest.approx(np.sin(1)) and m.grid[24, 0] == pytest.approx(
+        np.sin(1)
+    )
+    block = m.layers[0]
+    q = torch.randn(3, 5, 16)
+    x = block.attend_video(q, cond)
+    features[1].fill_(9.0)
+    y = block.attend_video(q, m.condition(features, 3))
+    assert torch.equal(x[:2], y[:2]) and not torch.allclose(x[2], y[2])
+    q[0].zero_()
+    z = block.attend_video(q, cond)
+    assert torch.equal(x[1:], z[1:]) and not torch.allclose(x[0], z[0])
+    with pytest.raises(ValueError, match="ceil"):
+        m.condition(features, 2)
+
+
+def test_future_patch_reaches_first_time_and_static_through_self_attention() -> None:
+    model = Velocity(config(projection="factorized", projection_rank=8))
+    features = torch.randn(2, 14, 24, 2048, requires_grad=True)
+    scene = noise(4, torch.Generator())
+    out = model(scene, torch.tensor(0.25), model.condition(features, 4))
+    for value in (out.ball[0], out.static[2]):
+        (grad,) = torch.autograd.grad(value.sum(), features, retain_graph=True)
+        assert grad[1].abs().sum() > 0
+    sum(x.square().mean() for x in out).backward()
+    assert all(
+        p.grad is not None and p.grad.isfinite().all() and p.grad.abs().max() > 0
+        for p in model.parameters()
+    )
+
+
+def test_mse_uses_valid_tokens_and_means_over_dimensions() -> None:
+    target = Scene(
+        torch.tensor([[3.0, 0.0, 0.0], [50.0, 50.0, 50.0]]),
+        torch.full((2, 4, 135), 2.0),
+        torch.full((4, 11), 3.0),
+    )
+    target.players[:, 0] = 99
+    target.static[0] = 99
+    pred = Scene(*(torch.zeros_like(x, requires_grad=True) for x in target))
+    w = Scene(
+        torch.tensor([1.0, 0.0]),
+        torch.tensor([[0, 1, 1, 0], [0, 1, 1, 1]]),
+        torch.tensor([0, 1, 1, 1]),
+    )
+    terms = masked_mse(pred, target, w)
+    assert {k: v.item() for k, v in terms.items()} == dict(
+        ball=3, players=4, static=9, total=16
+    )
+    terms["total"].backward()
+    for x, mask in zip(pred, w, strict=True):
+        assert torch.equal(x.grad.abs().sum(-1) > 0, mask.bool())
+    assert masked_mse(pred, target, w._replace(ball=torch.zeros(2)))["ball"] == 0
+
+
+def test_euler_left_endpoints_and_physical_units(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = Velocity(config()).eval()
+    calls = []
+
+    def field(state, tau, cond):
+        calls.append(tau.item())
+        return Scene(*(torch.ones_like(x) * tau for x in state))
+
+    monkeypatch.setattr(model, "forward", field)
+    init = noise(1, torch.Generator().manual_seed(0))
+    stats = Statistics(
+        Scene(*(torch.full_like(x, 3.0) for x in init)),
+        Scene(*(torch.full_like(x, 2.0) for x in init)),
+    )
+    out = generate(model, stats, torch.zeros(1, 14, 24, 2048), 1)
+    assert calls == [0, 0.25, 0.5, 0.75]
+    for value, x in zip(out, init, strict=True):
+        torch.testing.assert_close(value, 2 * x + 3.75)
+
+
+def test_assignment_is_fixed_for_whole_clip_and_counts_two_changed_ids() -> None:
+    t = np.tile(np.array([0.0, 2.0, 4.0, 8.0])[None, :, None], (4, 1, 3))
+    p = t[:, [1, 0, 2, 3]].copy()
+    p[2, :2] = t[2, :2]
+    p[3, 3] = 100
+    valid: np.ndarray = np.ones((4, 4), bool)
+    valid[3, 3] = False
+    order, changes = correspondence(p, t, valid)
+    assert order == [1, 0, 2, 3]
+    assert changes.tolist() == [2, 2, 0, 0]
+
+
+def test_masked_pa_excludes_mirrors_and_degenerate_frames(
+    rng: np.random.Generator,
+) -> None:
+    pred = rng.normal(size=(3, 17, 3))
+    truth = pred[:, :, [1, 2, 0]] * 4 + [1, 2, 3]
+    truth[1, :, 0] *= -1
+    valid: np.ndarray = np.ones((3, 17), bool)
+    valid[2, 2:] = False
+    valid[:, 5] = False
+    truth[:, 5] = np.nan
+    errors = pa_errors(pred, truth, valid)
+    assert np.nanmax(errors[0]) < 1e-12 and np.nanmean(errors[1]) > 1
+    assert np.isnan(errors[2]).all() and np.isnan(errors[:, 5]).all()
+
+
+def test_metric_units_masks_reprojection_and_strata() -> None:
+    valid: np.ndarray = np.ones((4, 4), bool)
+    valid[2, 3] = False
+    truth = Motion(
+        np.zeros((4, 3)),
+        np.zeros((4, 4, 3)),
+        np.tile(np.eye(3), (4, 4, 1, 1)),
+        np.zeros((4, 4, 22, 3)),
+        np.zeros((4, 4, 17, 3)),
+    )
+    teacher = dict(
+        ball_weight=np.array([1, 1, 1, 0]),
+        player_smpl_valid=valid,
+        player_kp_3d=truth.coco,
+        player_kp_3d_vis=np.ones((4, 4, 17), bool),
+        body_camera_matches=np.array([True, False, False, False]),
+    )
+    table = dict(
+        frame=np.arange(4),
+        K=np.diag([100.0, 100.0, 1.0]),
+        R=np.eye(3),
+        t=np.array([0.0, 0.0, 10.0]),
+    )
+    example = Example(dict(clip="a", camera="cam1"), table, teacher, torch.empty(0))
+    pred = Motion(
+        truth.ball.copy(),
+        truth.pelvis.copy(),
+        np.tile([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], (4, 4, 1, 1)),
+        truth.relative.copy(),
+        truth.coco.copy(),
+    )
+    pred.ball[:, 0] = [0, 1, 4, 400]
+    pred.pelvis[:, 0, 0] = 1
+    pred.pelvis[2, 3] = 900
+    pred.relative[:, :, 1, 0] = 0.022
+    pred.coco[..., 2] = 0.1
+    result = score(example, truth, pred)
+    metrics = result["metrics"]
+    assert metrics["ball_m"] == pytest.approx(5 / 3)
+    assert metrics["ball_m_p90"] == pytest.approx(3.4)
+    assert metrics["ball_px"] == pytest.approx(50 / 3)
+    assert metrics["ball_max_mps"] == 90 and metrics["ball_over_70_fraction"] == 0.5
+    assert metrics["pelvis_m"] == pytest.approx(4 / 15)
+    assert metrics["orientation_deg"] == 90
+    assert metrics["mpjpe_mm"] == pytest.approx(1)
+    assert metrics["coco17_mm"] == pytest.approx(100)
+    assert metrics["player_coverage"] == 15 / 16
+    assert (
+        result["body_match"]["pelvis_m"] == 1 and result["body_other"]["pelvis_m"] == 0
+    )
+
+
+def test_clips_weighted_equally_even_with_missing_body_match() -> None:
+    rows = [
+        dict(clip=c, body_match={} if x is None else dict(pelvis_m=x))
+        for c, x in [("a", 1), ("a", 3), ("b", 10), ("b", None)]
+    ]
+    out = aggregate(rows, "body_match")
+    assert out["mean"]["pelvis_m"] == 6 and out["views"] == 3
