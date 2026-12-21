@@ -114,24 +114,55 @@ main から入った CPU Unit のうち、外部4データセットの小さな�
 
 ## CI 外の試験の監査
 
-[PR #4889](https://github.com/Motoki0705/tennis-lab/pull/4889) で、[監査の手順](../../../tests/README.md#ci-外の試験の監査)に沿って実行した記録。ローカル CPU、Python 3.11、CPU 版の torch、`-n 2`。時間は pytest の壁時計。
+[PR #4889](https://github.com/Motoki0705/tennis-lab/pull/4889) で、[監査の手順](../../../tests/README.md#ci-外の試験の監査)に沿って実行した記録。ローカル CPU（12 論理 CPU）、Python 3.11.17、pytest 9.2.0、CPU 版の torch 2.15.0、`-n 2`。時間は pytest の壁時計。版の根拠は JUnit の開始時刻と worktree の reflog。
 
 | 対象 | 版 | 収集 | 結果 | 秒 |
 |---|---|---:|---|---:|
-| CPU Unit（`--unit-ci`、`--workers 2`） | `2fc6c5785` | 9,984 | 全成功。skip・収集エラー・不完全な call は0件 | 548.9 |
-| `tests/integration` と `tests/e2e`（`cuda`・`local_data`・`postgres`・`system_deps` を除く） | `2fc6c5785` | 6,665 | 6,602 成功、52 失敗、11 skip | 3,714 |
-| 上の失敗52件の再実行 | `f8b03884b` | 52 | 51 成功、1 失敗 | 34.4 |
-| Web の integration・e2e | `f8b03884b` | 18 | 全成功 | 12.1 |
+| CPU Unit（`--unit-ci`、`--workers 2`） | `2fc6c5785`（作業ツリーの差分なし） | 9,984 | 全成功。skip・収集エラー・不完全な call は0件 | 548.9 |
+| `tests/integration` と `tests/e2e`（`cuda`・`local_data`・`postgres`・`system_deps` を除く） | ツリー `9cccf3673`（[下記](#初回の監査の版と条件)） | 6,665 | 6,602 成功、52 失敗、11 skip | 3,714 |
+| 上の失敗52件の再実行（Playwright なし） | `2184493a4` | 52 | 52 失敗 | 37.7 |
+| 上の失敗52件の再実行（Playwright あり） | `235128b3a` | 52 | 51 成功、1 失敗 | 34.4 |
+| Web の integration・e2e | `235128b3a` | 18 | 全成功 | 12.1 |
 | D:/E: の網羅版（`TL_STORAGE_BOUNDARIES=all`） | `f8b03884b` | 6,257 | 全成功 | 2,294 |
 
-52件の失敗の内訳は次のとおり。各修正の原因コミットと故障注入は PR に記載した。#4768 に追従していなかった `test_detached_runtime_launches_remove_generation_fd` は監査の前に直したため、52件には含まない。
+`f8b03884b` は `235128b3a` に `tests/README.md` だけを加えた版で、試験と実装は同じ。
 
-| 区別 | 件数 | 原因 |
-|---|---:|---|
-| 試験が古い | 12 | 試験の前提が、自動 CI の停止中に入った契約の変更に追従していなかった。該当するのは 09f414a71、2730804f4、98a792229、`src/tennis_web/tests` の testpaths 追加と 0bbf00ffe、72a536dc1 で残った旧パス |
-| 環境への依存 | 39 | 38件は既定の `paths` のまま E: に退避済みの `data/` を解決していた。1件は Playwright の準備が監査コマンドになかった |
+### 初回の監査の版と条件
 
-残る1件の `test_migrated_papers_rank_in_top_five[paper-2023-doremi]` は、読書ライブラリに論文を加えた 7d528a8de 以降、DoReMi が上位5件から外れ、7位になった。検索の順位付けを直した（[下記](#読書ライブラリ検索の順位)）。
+初回の監査は 2026-12-21 07:54:42（JST）に始まった。このとき worktree の HEAD は `2fc6c5785`（当時の main）で、
+`tests/e2e/agents_ops/test_runtime_generation.py` の修正を未コミットのまま含んでいた。
+この修正は 07:56:34 に `2fc6c5785` を親とするローカルのコミット `f813df795` になり、08:58 に main（`8ff6a1cb5`）へ rebase して `9db0cbc2d` になった。
+両者の patch-id は同じ（`2faf7f022`）。計測したツリーは `2fc6c5785` に `git diff 8ff6a1cb5 9db0cbc2d` を当てたもの（`git write-tree` で `9cccf3673`）で、
+JUnit で `test_detached_runtime_launches_remove_generation_fd` が成功していることと合う（`2fc6c5785` だけでは `local_jobs.py` の拒否で失敗する）。
+07:56:46 にコミットした `2184493a4` の元（`report.py` の型注釈1行、実行時の挙動は変えない）が作業ツリーにあったかは不明。
+
+| 条件 | 初回 | 現在の[手順](../../../tests/README.md#ci-外の試験の監査) |
+|---|---|---|
+| コマンド | 記録なし。ログから `-n 2`、`--durations=60`、`-rs` なし。JUnit に `local_data` などの node がないため marker の除外は効いていた | `pytest_locked.sh -n 2 -p no:cacheprovider -rfEs` と同じ marker 式 |
+| Playwright | `PLAYWRIGHT_MODULE` も `scripts/ci_metrics/node_modules` もなく、`test_detection_refresh_race_in_chromium` が `Cannot find module 'playwright'` で失敗 | 先に準備し、`PLAYWRIGHT_MODULE` を渡す |
+| ローカル資産 | worktree の `data`・`ckpt` は main checkout を指し、`data/{plcs,blcs}/single_object` は E: に退避済み。`test_domain_corpus.py` の match のケースは試合の評価資産を読んで成功した（`local_data` を付けた。[下記](#実データを読む試験の洗い出し)） | 同じ。`local_data` を付けた試験は選ばない |
+| その他の環境変数 | `CUDA_VISIBLE_DEVICES` などは記録なし（不明）。torch は CPU 版で、CUDA の試験6件は skip | `CUDA_VISIBLE_DEVICES=` |
+
+計測したツリーで初回を再現した。`f813df795`（ツリー `9cccf3673`）を detached で checkout した worktree に `uv sync --locked --no-group gpu --group cpu` で venv を作り、
+`data`・`ckpt` は main checkout へのリンク、Playwright は準備せず、`CUDA_VISIBLE_DEVICES=` で次を実行した（2026-12-21 13:48、`outputs` は一時ディレクトリへのリンク）。
+
+```bash
+.venv/bin/python -m pytest -n 0 -p no:cacheprovider --collect-only -m "$M" tests/integration tests/e2e --verbosity=-1
+bash .agents/ops/pytest_locked.sh -n 2 -p no:cacheprovider --durations=60 -rfEs -m "$M" tests/integration tests/e2e
+# M='not cuda and not local_data and not postgres and not system_deps'
+```
+
+収集は 6,665件（147件を除外）で、6,602件成功、52件失敗、11件 skip（3,506 秒）。node ID の集合と各 node の結果は、初回の JUnit と全件一致した。
+
+[52件の node ごとの区別・原因・修正・再実行の結果](first-audit-failures.tsv)は、初回の JUnit、`2184493a4` と `235128b3a` での再実行の JUnit、
+週1回の監査の2回目（[50713175094](https://github.com/Motoki0705/tennis-lab/actions/runs/50713175094)、`afba3bb55`）の5ジョブの JUnit から作った。
+52件とも、2回目の監査では成功した。区別ごとの件数は次のとおり。原因のコミットと故障注入は各修正のコミットに記載した。
+
+| 区別 | 件数 | 原因 | 修正 |
+|---|---:|---|---|
+| 試験が古い | 12 | 試験の前提が、自動 CI の停止中に入った契約の変更に追従していなかった。09f414a71（5件）、2730804f4（2件）、98a792229（2件）、`src/tennis_web/tests` の testpaths 追加と 0bbf00ffe（1件）、72a536dc1 で残った旧パス（2件） | 99bf9fa90、f2ef17071、2b87f8e95、e742d2886、9fbfa1b71、7ba087b3e |
+| 環境への依存 | 39 | 38件は既定の `paths` のまま E: に退避済みの `data/` を解決していた。1件は Playwright の準備が監査コマンドになかった | 235128b3a、手順（f8b03884b） |
+| 実装の不具合 | 1 | `test_migrated_papers_rank_in_top_five[paper-2023-doremi]`。読書ライブラリに論文を加えた 7d528a8de 以降、DoReMi が上位5件から外れ、7位になった（[下記](#読書ライブラリ検索の順位)） | 14b5c3cf6 |
 
 skip した11件の理由は次のとおり。
 
@@ -154,7 +185,7 @@ skip した11件の理由は次のとおり。
 ### 週1回の監査の試行
 
 [週1回の監査](../../../.github/workflows/integration-e2e-audit.yml)は main にないうちは `workflow_dispatch` で起動できない（`gh workflow run` は HTTP 404）。
-PR の版に push の発火条件だけを足した一時コミットを専用ブランチへ push して2回実行し、終了後にブランチを消した。
+PR の版に push の発火条件だけを足した一時コミットを専用ブランチへ push して実行し、終了後にブランチを消した（3回）。
 GitHub-hosted の `ubuntu-latest`（4 vCPU）、各ジョブ `-n 4`。分はジョブの開始から終了まで。
 
 | ジョブ | [50710960453](https://github.com/Motoki0705/tennis-lab/actions/runs/50710960453)（`1d359f500`） | 分 | [50713175094](https://github.com/Motoki0705/tennis-lab/actions/runs/50713175094)（`afba3bb55`） | 分 |
@@ -164,6 +195,11 @@ GitHub-hosted の `ubuntu-latest`（4 vCPU）、各ジョブ `-n 4`。分はジ�
 | remaining | 3,189 成功、3 失敗、13 skip | 12.4 | 3,202 成功、3 skip | 7.7 |
 | web | 18 成功 | 1.0 | 18 成功 | 1.0 |
 | storage-boundaries | 6,257 成功 | 8.5 | 6,257 成功 | 11.0 |
+| 実行回数の合計 | 12,465（12,437 成功、5 失敗、23 skip） | | 12,463（12,450 成功、13 skip） | |
+| 固有の node | 12,417（12,389 成功） | | 12,415（12,402 成功） | |
+
+表の件数は実行回数。remaining の通常版と storage-boundaries の網羅版は、D:/E: の中断位置の通常実行48件（[上記](#de-の中断位置)）を同じ node ID で実行するため、
+固有の node は実行回数より48件少ない。integration-tasks・integration-scene・remaining・web の4ジョブの間に重複する node はない。各ジョブの JUnit で数えた。
 
 1回目の失敗5件と skip 10件は次のとおり直した。2回目はすべてのジョブが成功した。
 
@@ -175,6 +211,69 @@ GitHub-hosted の `ubuntu-latest`（4 vCPU）、各ジョブ `-n 4`。分はジ�
 | 10 skip | 環境の差 | Ubuntu 24.04 の runner は AppArmor で非特権の user namespace を止め、D:/E: の mount 試験が skip した。remaining のジョブだけで解除した |
 
 2回目に残る skip は13件。CUDA が必要な6件、DINO の CPU 拡張が未準備の2件、実データの2件（`NHT_SOURCE_WORKSPACE` と試合の評価資産）、Codex CLI・onnxruntime・Typst がない各1件。
+実データの2件には、PR #4889 のレビュー1回目の指摘を受けて `local_data` を付け、選択から外した（[下記](#実データを読む試験の洗い出し)）。
+
+レビュー1回目の対応後の版（`3cbb86ec4` に push の発火条件を足した一時コミット）で、同じ方法で3回目を実行した。
+
+| ジョブ | [50730705999](https://github.com/Motoki0705/tennis-lab/actions/runs/50730705999) | 除外 | 分 |
+|---|---|---:|---:|
+| integration-tasks | 2,107 成功、7 skip | 29 | 9.9 |
+| integration-scene | 866 成功、1 skip | 97 | 17.9 |
+| remaining | 3,209 成功、3 skip | 23 | 9.5 |
+| web | 18 成功 | 17 | 1.3 |
+| storage-boundaries | 6,257 成功 | 0 | 12.4 |
+| 実行回数の合計 | 12,468（12,457 成功、11 skip） | | |
+| 固有の node | 12,420（12,409 成功） | | |
+
+5ジョブとも成功した。各ジョブの `excluded.txt` の件数は、下記のローカルでの収集と一致した。
+skip の11件は、CUDA が必要な6件、DINO の CPU 拡張が未準備の2件、Codex CLI・onnxruntime・Typst がない各1件で、実データによる skip はなくなった。
+
+### 実データを読む試験の洗い出し
+
+marker のない試験が実データを読むと、資産のある環境の監査はそれを実行し、資産のない runner では skip になる。
+`test_domain_corpus.py` の match のケース（試合の AI 注釈と評価の分割を読む）と `test_appearance_import.py`（`NHT_SOURCE_WORKSPACE` の実画像を読み、NHT の実行環境を起動する）がこれにあたり、
+該当のケースだけに `local_data` を付けた。同じ見落としを2つの方法で探した。
+
+1. 読み込み先が環境で変わる箇所を読んだ。`tests/integration`・`tests/e2e`・`tests/support`・`src/tennis_web/tests` の
+   `os.environ`・`getenv`、`data/`・`ckpt/`・`outputs/` を含むパス、`exists()` による分岐、`skipif`・`pytest.skip`。
+2. 監査と同じ選択（`tests/integration` と `tests/e2e`、4つの marker を除外、D:/E: は通常版）の 6,188 件を、ファイルへの access を node ごとに記録して実行した（`-n 2`、3,479 秒、`bd04b4670`）。
+   Python の audit hook（`open`、`os.listdir`・`os.scandir`・`glob`、コピー・削除・移動、子プロセスの引数と作業ディレクトリ）と、`os.stat`・`os.lstat` の置き換えで記録した。
+   venv の `.pth` で、子の Python プロセスにも同じ記録を入れた。対象は main checkout と worktree の `data`・`ckpt`・`outputs`、E: の退避先、ホームディレクトリ。
+
+| 見つかったもの | node | 扱い |
+|---|---:|---|
+| 実データの中身を読む | 1（`test_domain_corpus.py` の match） | `local_data` を付けた |
+| 環境変数で実データの場所を受け取る | 1（`test_appearance_import.py`） | `local_data` を付けた |
+| 環境変数で実データ・GPU を受け取る、付与済み | `TENNIS_VLM_HUB_CACHE`（2ファイル）、`PLAYER_DETECTION_ARTIFACT_ROOT`、`TENNIS_REPRO_DIR`、`TENNIS_COURT_TEST_ROOT` | 変えない（`local_data` か `cuda` が付いている） |
+| 設定のパスの解決と存在の確認だけ（中身を読まない） | 62（24ファイル） | 変えない。資産のない runner（[50713175094](https://github.com/Motoki0705/tennis-lab/actions/runs/50713175094)）でも全件成功 |
+| `data/synthetic_data_generation` のリンクの検査（`O_PATH` で開く） | 6（court の設定2ファイル） | 変えない。同上 |
+| 収集時の skipif の存在確認 | `local_data` 付きの2ファイル | 選択されない |
+| 実データではないが、外部の道具がないと skip | DINO の拡張、onnxruntime、Typst、Codex CLI、CUDA | 変えない。skip の理由として要約に出る |
+
+記録の限界は2つ。C 拡張や外部コマンドが直接開くファイルは、コマンドの引数にある絶対パス以外は記録できない。
+`dir_fd` を使う相対パスの open は作業ディレクトリ基準で記録されるため、`storage_tier` などの試験は worktree の `data` 自体を開いたように見える。
+分類では、各ルートとリンクそのものへの access を除き、その下のパスだけを数えた。
+
+この実行では 6,088 件が成功、11 件が skip、89 件が失敗した。失敗はすべて `tests/e2e/agents_ops` の worktree と D:/E: の CLI の試験で、記録による。
+置き換えた `os.stat` は `os.supports_dir_fd` に含まれないため、`shutil.rmtree.avoids_symlink_attacks` が False になり、
+worktree の削除は `fd-based rmtree is required` で止まる（ログに出た例で確認）。
+記録なしで同じ89件を再実行すると、すべて成功した（47.7 秒）。2回目の週1回の監査でも成功している。
+
+実データではないが、`CODEX_HOME` を渡さない annotation の worker の試験5件は、既定の `~/.codex/auth.json` を pytest の一時ディレクトリへ複製していた。
+試験は偽のコマンドを使うので資格情報は使われないが、開発者の資格情報を複製する。この PR では変えていない。
+
+marker を付けた後の選択は次のとおり。各ジョブと同じパスと marker 式で `--collect-only` を実行して数えた（`D:/E: の網羅版`は `TL_STORAGE_BOUNDARIES=all`）。
+
+| ジョブ | 収集 | 除外（前回 → 今回） | 選択（前回 → 今回） |
+|---|---:|---:|---:|
+| integration-tasks | 2,143 | 28 → 29 | 2,115 → 2,114 |
+| integration-scene | 964 | 96 → 97 | 868 → 867 |
+| remaining | 3,228 → 3,235 | 23 → 23 | 3,205 → 3,212 |
+| web | 157 | 17 → 17 | 18 → 18 |
+| storage-boundaries | 6,257 | 0 → 0 | 6,257 → 6,257 |
+
+前回は2回目の週1回の監査の `excluded.txt` と JUnit、今回はローカルでの収集で、3回目の監査の `excluded.txt` とも一致した。除外に増えたのは上の2件だけで、ほかの除外の node は前回と同じ。
+remaining の7件の増加は、一覧の表示形式の試験（`tests/e2e/development/test_ci_audit_listing.py`）の追加による。
 
 ### 読書ライブラリ検索の順位
 
@@ -184,35 +283,53 @@ GitHub-hosted の `ubuntu-latest`（4 vCPU）、各ジョブ `-n 4`。分はジ�
 DoReMi の質問では、この論文が「事前学習」「モデル」の重なった n-gram と断片で1位になった。DoReMi は、「混ぜる比率」の同義語（文書頻度3）で一致しても7位に下がった。
 
 直した点は2つ。検索語の各文字を、それを含む一致のうち最も重いもの一つだけで数える。各フィールドの一致を BM25 の長さ正規化（k1=1.2、b=0.75）で弱める。
+検索語に同じ語が繰り返し現れるときは、最初の出現だけを数える。旧版が語の集合で重複を除いていた扱いと同じで、14b5c3cf6 では出現ごとに加点していた（PR #4889 のレビュー1回目の指摘、`1ecd1fc71` で修正）。
 語彙・重み・同義語の表は変えていない。評価には固定質問15件のほか、検索器を見ずに別のワーカーが書いた保持質問45件（言い換え27件、技術用語18件）を使った。
 コーパスは現在の126件、7d528a8de の直前の120件、現在の126件に `knowledge/nodes` の本文985件を偽の論文として加えた1,111件。
-[全60件の順位](reading-search-ranks.tsv)は、変更前（`cf7b7ca53`）と変更後の実装による。
+[全60件の順位](reading-search-ranks.tsv)と[偽の論文の数を変えた結果](reading-search-growth.tsv)は、[評価スクリプト](reading_search_eval.py)と[保持質問](reading-search-heldout.json)で再現できる。
+変更前は `cf7b7ca53`、変更後は `1ecd1fc71` の実装、コーパスは `8ff6a1cb5` と `7d528a8de^`（`fedc4793a`）の `knowledge/`。
+
+```bash
+.venv/bin/python scripts/ci_metrics/4762/reading_search_eval.py \
+  --before cf7b7ca53 --after 1ecd1fc71 --corpus 8ff6a1cb5 --previous-corpus '7d528a8de^' \
+  --ranks scripts/ci_metrics/4762/reading-search-ranks.tsv \
+  --growth scripts/ci_metrics/4762/reading-search-growth.tsv
+```
+
+偽の論文は、コーパスの版の `knowledge/nodes` の各カードを1本ずつ論文にしたもの（題名は `title` かカードの ID、要約は本文）。
+125・250・500本は `random.Random(seed)` で seed 0・1・2 の3通りに抜き出す。各実装は、コーパスごとに一つのプロセスで読み込み・検証・索引を1回だけ行い、
+各質問を CLI と同じ `main(["--limit", "0", "--", 質問])` で検索する。
 
 | 質問 | コーパス | 上位5件 | 1位 | MRR | 最も低い順位 |
 |---|---:|---:|---:|---:|---:|
-| 固定15件 | 126 | 14 → 15 | 8 → 12 | 0.721 → 0.883 | 7 → 4 |
+| 固定15件 | 126 | 14 → 15 | 8 → 13 | 0.721 → 0.917 | 7 → 4 |
 | 固定15件 | 120 | 15 → 15 | 10 → 13 | 0.802 → 0.933 | 5 → 2 |
-| 固定15件 | 1,111 | 11 → 13 | 4 → 12 | 0.479 → 0.832 | 135 → 25 |
-| 保持45件 | 126 | 43 → 44 | 40 → 40 | 0.915 → 0.928 | 47 → 25 |
-| 保持41件（4件は未登録） | 120 | 39 → 40 | 37 → 36 | 0.925 → 0.921 | 42 → 24 |
+| 固定15件 | 1,111 | 11 → 13 | 4 → 12 | 0.479 → 0.832 | 135 → 24 |
+| 保持45件 | 126 | 43 → 44 | 40 → 41 | 0.915 → 0.939 | 47 → 25 |
+| 保持41件（4件は未登録） | 120 | 39 → 40 | 37 → 37 | 0.925 → 0.933 | 42 → 24 |
 | 保持45件 | 1,111 | 35 → 43 | 32 → 40 | 0.753 → 0.920 | 643 → 262 |
 
-現在の126件では、60件のうち9件の順位が上がり、3件が下がり、48件は変わらない。
-下がった3件はいずれも上位5件に残る。`paper-2025-invisible-leash` は2位から4位になり、上は同じ強化学習の3本。
-`paper-2024-rho-1` は1位から2位になり、上は `paper-2025-fineweb2`。`paper-2020-voxelpose` も1位から2位で、上は `paper-2018-integral-pose-regression`。
+現在の126件では、60件のうち9件の順位が上がり、2件が下がり、49件は変わらない。
+下がった2件はいずれも上位5件に残る。`paper-2025-invisible-leash` は2位から4位になり、上は同じ強化学習の3本。
+`paper-2020-voxelpose` は1位から2位で、上は `paper-2018-integral-pose-regression`。
+検索語の繰り返しを1回と数える修正で変わったのは2件で、どちらも検索語に同じ語が2回ある。
+固定質問の `paper-2026-tennis-camera-transfer`（「カメラ」）は2位から1位、保持質問の `paper-2024-rho-1`（「単語」）は2位から1位（変更前と同じ）になった。
 保持質問の `paper-2025-mllm-continual-learning-survey` は47位から25位に上がったが、上位5件には入らない。「後から学ばせると忘れる」と「継続学習・忘却」は、共通の語がほとんどないためである。
 
 60件で、偽の論文の数を変えて3通りの抽出の平均をとった。
 
 | 加えた偽の論文 | 0 | 125 | 250 | 500 | 985 |
 |---|---:|---:|---:|---:|---:|
-| MRR（変更前） | 0.866 | 0.755 | 0.735 | 0.722 | 0.684 |
-| MRR（変更後） | 0.916 | 0.909 | 0.910 | 0.900 | 0.898 |
-| 上位5件（変更前） | 57 | 52 | 50 | 49 | 46 |
-| 上位5件（変更後） | 59 | 58 | 57.3 | 56 | 56 |
+| MRR（変更前） | 0.866 | 0.772 | 0.742 | 0.719 | 0.684 |
+| MRR（変更後） | 0.933 | 0.917 | 0.917 | 0.901 | 0.898 |
+| 上位5件（変更前） | 57 | 51.3 | 50 | 48.7 | 46 |
+| 上位5件（変更後） | 59 | 58.3 | 57 | 57 | 56 |
+
+レビュー1回目の時点の表の125・250・500本は、記録のない抽出によるものだったため、上のスクリプトの抽出で作り直した。`--after 14b5c3cf6` で実行すると、全60件の順位と0本・985本の値は、レビュー1回目の時点の記録と一致した。
 
 [Unit の順位の契約](../../../tests/unit/skills/test_knowledge_reading_search.py)は、変更前の実装では2件とも失敗する。
 文字ごとの加点を n-gram の単純な和に戻すと、重なった n-gram の試験が失敗する。長さ正規化を外すと、長いフィールドの試験が失敗する。元に戻すと2件とも成功する。
+検索語の繰り返しの試験（4通りの検索語と、繰り返しが他方の語を追い越さないことの計5件）は、14b5c3cf6 の実装では5件とも失敗し、`1ecd1fc71` では成功する。
 
 ## 故障注入
 
