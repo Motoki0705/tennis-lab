@@ -831,62 +831,6 @@ EXPECTED_DIRECT_FORWARD_VALIDATION_BOUNDARIES = {
         "runtime implementation/type selection via isinstance",
     ): 2,
 }
-BLCS_SINGLE_VIEW_MASK_PATH = (
-    "src.tasks.blcs.models.blcs_model.BLCSModel.forward",
-    "src.tasks.blcs.models.components.padding.build_single_view_padding_masks",
-)
-BLCS_SINGLE_VIEW_COURT_COUNT_VALIDATION_PATH = (
-    *BLCS_SINGLE_VIEW_MASK_PATH,
-    "src.tasks.blcs.models.components.padding._validate_num_court_tokens",
-)
-BLCS_SINGLE_VIEW_PADDING_VALIDATION_PATH = (
-    *BLCS_SINGLE_VIEW_MASK_PATH,
-    "src.tasks.blcs.models.components.padding._validate_padding_mask",
-)
-BLCS_SINGLE_VIEW_OUTPUT_MASK_PATH = (
-    "src.tasks.blcs.models.blcs_model.BLCSModel.forward",
-    "src.tasks.blcs.models.components.padding.mask_trajectory_outputs",
-)
-BLCS_AXIAL_MASK_PATH = (
-    "src.tasks.blcs.models.blcs_multiview_axial_model.BLCSMultiViewAxialModel.forward",
-    "src.tasks.blcs.models.blcs_multiview_axial_model.BLCSMultiViewAxialModel._encode_views",
-    "src.tasks.blcs.models.components.padding.build_axial_padding_masks",
-)
-BLCS_AXIAL_PADDING_VALIDATION_PATH = (
-    *BLCS_AXIAL_MASK_PATH,
-    "src.tasks.blcs.models.components.padding._validate_padding_mask",
-)
-BLCS_AXIAL_OUTPUT_MASK_PATH = (
-    "src.tasks.blcs.models.blcs_multiview_axial_model.BLCSMultiViewAxialModel.forward",
-    "src.tasks.blcs.models.components.padding.mask_trajectory_outputs",
-)
-TRANSFORMER_SEQUENCE_DISCRIMINATOR_PATH = (
-    "src.utils.models.architectures.transformer_sequence_discriminator."
-    "TransformerSequenceDiscriminator.forward",
-)
-COURT_POSE_HEAD_PATH = (
-    "src.tasks.court_detection.models.dinov3_dpt.CourtPose10DHead.forward",
-)
-COURT_HIERARCHICAL_PATH = (
-    "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel.forward",
-)
-COURT_TRANSFORMER_PATH = (
-    "src.tasks.court_detection.models.dinov3_dpt.CourtTransformerEncoder.forward",
-)
-COURT_TRANSFORMER_INPUT_VALIDATION_PATH = (
-    *COURT_TRANSFORMER_PATH,
-    "src.tasks.court_detection.models.dinov3_dpt."
-    "CourtTransformerEncoder._validate_input",
-)
-COURT_TRANSFORMER_PATCH_VALIDATION_PATH = (
-    *COURT_TRANSFORMER_PATH,
-    "src.tasks.court_detection.models.dinov3_dpt."
-    "CourtTransformerEncoder._validate_patch_valid_mask",
-)
-COURT_TRANSFORMER_PATCH_POSITIONS_PATH = (
-    *COURT_TRANSFORMER_PATH,
-    "src.tasks.court_detection.models.dinov3_dpt.build_patch_positions",
-)
 EXPECTED_TRANSITIVE_FORWARD_VALIDATION_BOUNDARIES_BY_PATH = {
     ("src.utils.models.components.ops.msda.api.OfficialMSDeformAttn.forward",): {
         "Python raise": 9, "Python shape/value validation branch": 6,
@@ -2846,3 +2790,27 @@ def test_repository_snapshot_is_fresh_and_detects_mutation(
     second.trees[probe].body.clear()
     with pytest.raises(AssertionError, match="shared repository AST mutated"):
         second.assert_unchanged()
+
+
+def test_module_constants_of_this_audit_are_read() -> None:
+    # A path or removal list that no test reads looks like a guard but checks
+    # nothing, and silently outlives the code it names.
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    defined = {
+        target.id
+        for node in tree.body
+        for target in (
+            node.targets
+            if isinstance(node, ast.Assign)
+            else [node.target]
+            if isinstance(node, ast.AnnAssign)
+            else []
+        )
+        if isinstance(target, ast.Name) and target.id.isupper()
+    }
+    read = {
+        node.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+    }
+    assert sorted(defined - read) == []
