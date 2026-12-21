@@ -13,6 +13,7 @@ export PYTHONDONTWRITEBYTECODE=1 USE_HUB_KERNELS=0 HF_HUB_OFFLINE=1 TOKENIZERS_P
 export TIKTOKEN_CACHE_DIR="$root/cache/tiktoken-4891"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTORCH_ALLOC_CONF=expandable_segments:True
 export PYTHONPATH="$PWD:$m5/m5-overlay:$m5/linear-kernel${PYTHONPATH:+:$PYTHONPATH}"
+destination=$("$root/venv/bin/python" -m src.tasks.mono_scene_fm.features.paths "$2")
 exec "$root/venv/bin/python" -u -m src.tasks.mono_scene_fm.features.extract "$1" \
     --data "$base/data/4891-match001-v1" --cache "$cache" --chunk "$3" \
-    --destination "$base/data/mono_scene_fm_features/$2"
+    --destination "$destination"

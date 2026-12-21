@@ -18,7 +18,7 @@ train 176 例と val 44 例で構成し、教師と test を開かない。
   区切り、各 336 個の video pad、全長、`mm_token_type_ids==2` との一致を検査する。
   総長は `20 + 338T + Σ 時刻文字列のトークン数`。表示秒が重なっても位置は統合しない。
 - [prefill.py](prefill.py) で最終 mixer の `last_hidden_state` から映像位置を時系列・行・列順に抜く。
-  [store.py](store.py) は `/hpc_share/$USER/data/mono_scene_fm_features/<版>/<clip>-<camera>/`
+  [store.py](store.py) は `/var/tmp/$USER/mono_scene_fm_features/<版>/<clip>-<camera>/`
   に `features.safetensors`（キー `features`、BF16 `[T,14,24,2048]`）、
   `meta.json` と `meta.sha256` をまとめて未使用の名前に公開する。
   37,176 パッチ群でテンソル本体は 47.65 GiB。
@@ -192,14 +192,16 @@ OOM 時は解像度・fps・長さを変えない。分割長や commit を変�
 
 ### 特徴を回収する
 
-特徴本体は全例が確定するまでサーバーの data に残る。回収時は
+特徴は抽出ホストのローカル XFS に保存し、30 日間アクセスがないと削除されることがある。
+全例が確定したら同じホストから Drive へ転送し、照合を終えてから本番学習に進む。
+
 `all` の `summary.json` にある `manifest_sha256` を両側の `digest` に設定する。
 Drive の転送は GPU を解放してから行う。入力時と同じ側ごとの環境変数・`drive` 配列を使う。
 
 ```bash
-# meiji-ia の CPU ジョブ内
+# meiji-ia の抽出ホスト上の CPU ジョブ内
 version=m001-qwen4-v1
-features="/hpc_share/$USER/data/mono_scene_fm_features/$version"
+features=$(python -m src.tasks.mono_scene_fm.features.paths "$version")
 python -m src.tasks.mono_scene_fm.features.transfer --data "$data" verify-features "$features" "$digest"
 "${drive[@]}" upload "$features" "data/mono_scene_fm_features/$version" --verify
 

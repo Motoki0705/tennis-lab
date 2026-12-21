@@ -171,12 +171,15 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=''
 特徴側等を含めて計40 GPU時間、2027-01-04 まで。`plan` はコマンド表示だけを行う。
 `submit` は共通ランナーの gpu 排他指定、1 CPU、空き待ち15分で投入する。
 
-| サーバー上の場所（`/hpc_share/$USER/` 起点） | 用途 |
+| サーバー上の場所 | 用途 |
 |---|---|
-| `data/4891-match001-v1/` | B と同じ入力表・動画 |
-| `data/mono_scene_fm_features/<特徴版>/` | S2 の2例または all の全件 |
-| `data/mono_scene_fm/<教師版>/teacher/` | `manifest.json` と NPZ。入力と同様に版別に転送し照合する |
-| `ckpt/body_models/smplx/SMPLX_NEUTRAL.npz` と `ckpt/body_models/gvhmr/` | 評価・動画用。許諾済みの [SMPL 資産](../../../submodules/README.md#smpl補助資産の取得) を用意する |
+| `/hpc_share/$USER/data/4891-match001-v1/` | B と同じ入力表・動画 |
+| `/var/tmp/$USER/mono_scene_fm_features/<特徴版>/` | S2 の2例または all の全件 |
+| `/hpc_share/$USER/data/mono_scene_fm/<教師版>/teacher/` | `manifest.json` と NPZ。入力と同様に版別に転送し照合する |
+| `/hpc_share/$USER/ckpt/body_models/smplx/SMPLX_NEUTRAL.npz` と `/hpc_share/$USER/ckpt/body_models/gvhmr/` | 評価・動画用。許諾済みの [SMPL 資産](../../../submodules/README.md#smpl補助資産の取得) を用意する |
+
+特徴は抽出ホストのローカルディスクにあり、30 日間アクセスがないと削除されることがある。
+全例確定後に [Drive への回収と照合](../features/README.md#特徴を回収する) を済ませ、同じホストで本番学習に進む。
 
 投入前に `entry`、`features`、`draft` を設定する。以下は計画表示の例。
 各行で内容を確認し、実行する段階だけ `plan` を `submit` に替える。

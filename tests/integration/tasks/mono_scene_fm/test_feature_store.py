@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -5,6 +7,7 @@ import pytest
 import torch
 from safetensors.torch import load_file
 
+from src.tasks.mono_scene_fm.features.paths import feature_directory
 from src.tasks.mono_scene_fm.features.store import (
     bind_version,
     check_example,
@@ -12,6 +15,20 @@ from src.tasks.mono_scene_fm.features.store import (
     metadata,
     save_example,
 )
+
+
+def test_meiji_feature_directory(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("USER", "player1")
+    version = "m001-qwen4-v1"
+    expected = Path("/var/tmp/player1/mono_scene_fm_features/m001-qwen4-v1")
+    destination = subprocess.check_output(
+        [sys.executable, "-m", "src.tasks.mono_scene_fm.features.paths", version],
+        text=True,
+    )
+    assert Path(destination.strip()) == feature_directory(version) == expected
+    for invalid in ("/hpc_share/shared", "../other"):
+        with pytest.raises(ValueError, match="path component"):
+            feature_directory(invalid)
 
 
 def test_immutable_feature_resume(tmp_path: Path) -> None:

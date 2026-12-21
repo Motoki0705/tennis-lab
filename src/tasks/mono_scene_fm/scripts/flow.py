@@ -26,6 +26,7 @@ from ..configuration.flow import FlowConfig
 from ..evaluation.body import Body
 from ..evaluation.report import evaluate
 from ..features.inputs import Row, VideoInputs
+from ..features.paths import feature_directory
 from ..inference.euler import generate
 from ..training.data import load_dataset
 from ..training.runner import LAST, RECOVERY, reproduce, restore, train
@@ -93,7 +94,7 @@ def main() -> None:
     source = VideoInputs(root / "data/4891-match001-v1")
     dataset = load_dataset(
         source,
-        root / "data/mono_scene_fm_features" / args.features,
+        feature_directory(args.features),
         root / "data/mono_scene_fm" / args.teacher / "teacher",
         smoke=smoke,
     )
