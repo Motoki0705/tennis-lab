@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from src.tasks.event_vlm.db_qa.bundle import (
     decode_bundle_entry,
@@ -27,7 +28,13 @@ from .records import Task, question_ids_sha256
 
 MANIFEST_PATH = Path(__file__).with_name("val_manifest.json")
 MANIFEST_VERSION = "event_vlm.rl_readiness.val.v1"
-Subset = Literal["full", "pilot", "smoke"]
+Subset = Literal["full", "pilot", "quarter", "smoke"]
+SUBSETS: tuple[Subset, ...] = get_args(Subset)
+# Keep the original manifest byte-identical for saved pilot and full runs.
+QUARTER_SEED = 4854
+QUARTER_QUESTION_IDS_SHA256 = (
+    "d8d8c3df984efdfa105ce713c03725907eac549d88417d5be9faac3f7e84292b"
+)
 
 
 def json_digest(value: Any) -> str:
@@ -42,6 +49,43 @@ def _roster_digest(ids: dict[Task, list[str]]) -> str:
         (task, qid) for task, keys in ids.items() for qid in keys
     )
     return digest
+
+
+def stratified_quarter(strata: Mapping[str, str], pilot: Sequence[str]) -> list[str]:
+    """Take floor(n/4) per stratum, retaining every pilot question."""
+    selected = set(pilot)
+    if len(selected) != len(pilot) or not selected <= strata.keys():
+        raise ValueError("Expected distinct pilot IDs from the val population")
+    groups: dict[str, set[str]] = defaultdict(set)
+    for qid, label in strata.items():
+        groups[label].add(qid)
+
+    def rank(qid: str) -> tuple[bytes, str]:
+        return hashlib.sha256(f"{QUARTER_SEED}\0{qid}".encode()).digest(), qid
+
+    for group in groups.values():
+        needed = max(0, len(group) // 4 - len(group & selected))
+        selected.update(sorted(group - selected, key=rank)[:needed])
+    return sorted(selected)
+
+
+def quarter_question_ids(
+    manifest: dict[str, Any], a1: Iterable[Example], qa: Iterable[QaRecord]
+) -> dict[Task, list[str]]:
+    """Reconstruct the pinned list from the val metadata, without media or labels."""
+    pilot = manifest["pilot"]["question_ids"]
+    ids: dict[Task, list[str]] = {
+        "a1": stratified_quarter(
+            {row.candidate.candidate_id: row.candidate.source for row in a1},
+            pilot["a1"],
+        ),
+        "db_qa": stratified_quarter(
+            {row.question_id: row.question_type for row in qa}, pilot["db_qa"]
+        ),
+    }
+    if _roster_digest(ids) != QUARTER_QUESTION_IDS_SHA256:
+        raise ValueError("Question IDs differ from the fixed val quarter")
+    return ids
 
 
 @dataclass(frozen=True)
@@ -118,6 +162,8 @@ def _select_question_ids(
     ):
         raise ValueError("Fixed pilot or smoke has the wrong question composition")
 
+    if subset == "quarter":
+        return quarter_question_ids(manifest, a1_by_id.values(), qa_by_id.values())
     selected: dict[Task, list[str]] = (
         all_ids if subset == "full" else manifest[subset]["question_ids"]
     )
@@ -137,7 +183,7 @@ def load_val_inputs(
 ) -> ValInputs:
     if split != "val":
         raise ValueError("RL readiness generation only accepts split='val'")
-    if subset not in ("full", "pilot", "smoke"):
+    if subset not in SUBSETS:
         raise ValueError(f"Unknown fixed val subset: {subset}")
 
     raw = (

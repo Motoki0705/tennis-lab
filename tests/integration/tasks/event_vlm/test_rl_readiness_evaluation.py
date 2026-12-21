@@ -11,6 +11,7 @@ import pytest
 from src.tasks.event_vlm.db_qa.schema import AnswerSpec, DbQaRecord
 from src.tasks.event_vlm.db_qa.scoring import score_answer
 from src.tasks.event_vlm.rl_readiness import __main__ as cli
+from src.tasks.event_vlm.rl_readiness import manifest as fixed_val
 from src.tasks.event_vlm.rl_readiness.__main__ import main
 from src.tasks.event_vlm.rl_readiness.aggregation import (
     Bootstrap,
@@ -353,6 +354,36 @@ def _entropy_artifact(root: Path, rows: list[dict[str, Any]]) -> Path:
     return entropy
 
 
+def test_quarter_score_reconstructs_the_roster_and_checks_its_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = _run_data(tmp_path)
+    path = tmp_path / "val-manifest.json"
+    manifest = json.loads(path.read_bytes())
+    manifest["pilot"] = {"question_ids": {"a1": ["same"], "db_qa": ["same"]}}
+    write_json_atomic(path, manifest)
+    digest = question_ids_sha256([("a1", "same"), ("db_qa", "same")])
+    request_path = tmp_path / "run_request.json"
+    request = json.loads(request_path.read_bytes())
+    request.update(
+        subset="quarter", manifest_sha256=_digest(path), question_ids_sha256=digest
+    )
+    write_json_atomic(request_path, request)
+    write_jsonl(
+        tmp_path / "completions.jsonl", [r for r in rows if r["question_id"] == "same"]
+    )
+    with pytest.raises(ValueError, match="fixed val quarter"):
+        _evaluate_fixture(tmp_path)
+    monkeypatch.setattr(fixed_val, "QUARTER_QUESTION_IDS_SHA256", digest)
+    summary = _evaluate_fixture(tmp_path).summary
+    assert summary["overall"]["questions"] == 2
+    assert summary["overall"]["completions"] == 16
+    request["question_ids_sha256"] = manifest["smoke"]["question_ids_sha256"]
+    write_json_atomic(request_path, request)
+    with pytest.raises(ValueError, match="roster differs"):
+        _evaluate_fixture(tmp_path)
+
+
 def test_score_command_writes_joined_metrics_and_scored_completions(
     tmp_path: Path,
 ) -> None:
@@ -559,6 +590,11 @@ def test_saved_run_preserves_grading_denominators_and_joins_entropy(
     entropy = _entropy_artifact(tmp_path, rows)
     result = _evaluate_fixture(tmp_path, entropy)
     overview = result.summary["overall"]
+    tasks = result.summary["by_task"]
+    assert tasks["a1"]["questions"] == 2
+    assert tasks["a1"]["diagnostics"]["zero_variance_rate"]["value"] == 0.5
+    assert tasks["a1"]["diagnostics"]["zero_variance_rate"]["ci95"] == [0, 1]
+    assert tasks["db_qa"] == result.summary["by_source"]["db_qa"]
     scores = overview["scores"]
     assert len(result.scored) == overview["completions"] == 24
     assert scores["a1_kind"]["pass@1"]["value"] == 5 / 8
