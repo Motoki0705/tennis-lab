@@ -123,9 +123,11 @@ jobs:
           excluded="$EXCLUDED_MARKERS"
           if [[ -n "$SHARD_SELECT" ]]; then excluded="($SHARD_SELECT) and ($EXCLUDED_MARKERS)"; fi
           status=0
-          .venv/bin/python -m pytest -n 0 -p no:cacheprovider --collect-only -qq \
-            -m "$excluded" "${paths[@]}" > "$output/excluded.txt" || status=$?
-          # pytest exits 5 when every collected test is selected for the run.
+          # Node IDs are printed only at verbosity -1. Set it last, so addopts and
+          # PYTEST_ADDOPTS cannot change the format that the summary step checks.
+          .venv/bin/python -m pytest -n 0 -p no:cacheprovider --collect-only \
+            -m "$excluded" "${paths[@]}" --verbosity=-1 > "$output/excluded.txt" || status=$?
+          # pytest exits 5 when no test carries an excluded marker.
           test "$status" -eq 0 || test "$status" -eq 5 || { cat "$output/excluded.txt"; exit "$status"; }
       - name: Test
         run: |

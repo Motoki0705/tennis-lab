@@ -9,7 +9,12 @@ from typing import Any, cast
 import pytest
 import yaml
 
-from scripts.ci_metrics.audit_summary import main, read_excluded, read_junit
+from scripts.ci_metrics.audit_summary import (
+    ListingError,
+    main,
+    read_excluded,
+    read_junit,
+)
 
 ROOT = Path(__file__).resolve().parents[4]
 JUNIT = """<?xml version="1.0" encoding="utf-8"?>
@@ -39,10 +44,10 @@ tests/e2e/test_b.py::TestLocal::test_assets
 """
 
 
-def _audit(tmp_path: Path, *, junit: bool) -> tuple[int, str]:
+def _audit(tmp_path: Path, *, junit: bool, collected: str = COLLECTED) -> tuple[int, str]:
     if junit:
         (tmp_path / "junit.xml").write_text(JUNIT, encoding="utf-8")
-    (tmp_path / "excluded.txt").write_text(COLLECTED, encoding="utf-8")
+    (tmp_path / "excluded.txt").write_text(collected, encoding="utf-8")
     summary = tmp_path / "summary.md"
     status = main([
         "--shard", "remaining", "--junit", str(tmp_path / "junit.xml"),
@@ -88,6 +93,49 @@ def test_missing_junit_fails_the_summary(tmp_path: Path) -> None:
     assert "pytest produced no JUnit report" in summary
 
 
+@pytest.mark.parametrize(
+    "collected",
+    [
+        "no tests collected (6257 deselected) in 0.36s\n",
+        "\nno tests collected (40 deselected) in 75.12s (0:01:15)\n\n",
+    ],
+)
+def test_a_shard_without_excluded_tests_reports_zero(tmp_path: Path, collected: str) -> None:
+    (tmp_path / "excluded.txt").write_text(collected, encoding="utf-8")
+    assert read_excluded(tmp_path / "excluded.txt") == []
+    status, summary = _audit(tmp_path, junit=True, collected=collected)
+    assert status == 0
+    assert "Excluded by marker `cuda or local_data`: **0** tests" in summary
+
+
+@pytest.mark.parametrize(
+    "collected,reason",
+    [
+        # Below verbosity -1, pytest prints file counts and no summary line.
+        ("tests/integration/test_a.py: 1\ntests/e2e/test_b.py: 1\n", "not pytest's collection summary"),
+        # Without addopts' --disable-warnings, a warnings summary precedes the count.
+        ("tests/integration/test_a.py::test_gpu[cpu]\n\n=== warnings summary ===\nsrc/a.py:1\n  DeprecationWarning: old\n\n"
+         "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n1/40 tests collected (39 deselected) in 3.10s\n",
+         "not node IDs"),
+        ("tests/integration/test_a.py::test_gpu[cpu]\n\n2/40 tests collected (38 deselected) in 3.10s\n",
+         "reported 2 selected tests but listed 1"),
+        ("tests/integration/test_a.py::test_gpu[cpu]\n\n1/40 tests collected (39 deselected), 1 error in 3.10s\n",
+         "collection errors"),
+        ("no tests collected in 0.02s\n", "collected no tests"),
+        ("ERROR: file or directory not found: tests/integration/missing\n", "not pytest's collection summary"),
+        ("", "not pytest's collection summary"),
+    ],
+)
+def test_a_listing_that_is_not_a_complete_collection_fails(tmp_path: Path, collected: str, reason: str) -> None:
+    (tmp_path / "excluded.txt").write_text(collected, encoding="utf-8")
+    with pytest.raises(ListingError, match=reason):
+        read_excluded(tmp_path / "excluded.txt")
+    status, summary = _audit(tmp_path, junit=True, collected=collected)
+    # The JUnit report exists, but a listing failure must not read as zero exclusions.
+    assert status == 1
+    assert "The marker exclusion list could not be read" in summary and "**0** tests" not in summary
+
+
 def _workflow() -> dict[str, Any]:
     workflow = yaml.safe_load((ROOT / ".github/workflows/integration-e2e-audit.yml").read_text(encoding="utf-8"))
     # PyYAML treats the unquoted key `on` as a YAML 1.1 boolean.
@@ -124,5 +172,10 @@ def test_audit_never_runs_for_pull_requests_and_covers_each_test_once() -> None:
     assert upload["path"].startswith("${{ runner.temp }}/")
     runs = "\n".join(step.get("run", "") for step in job["steps"])
     assert runs.count("$AUDIT_DIR") == runs.count("$RUNNER_TEMP/$AUDIT_DIR") == 4
+    # The listing fixes the verbosity last; addopts and PYTEST_ADDOPTS cannot change its format.
+    command = steps["List the tests excluded by marker"]["run"].replace("\\\n", " ")
+    listing = shlex.split(command.split("-m pytest", 1)[1].split(">", 1)[0])
+    assert listing[-1] == "--verbosity=-1" and "--collect-only" in listing
+    assert not {"-q", "-qq", "-v", "--quiet", "--verbose"} & set(listing)
     assert upload["if-no-files-found"] == "error"
     assert all(part in upload["name"] for part in ("matrix.shard", "github.run_id", "github.run_attempt"))
