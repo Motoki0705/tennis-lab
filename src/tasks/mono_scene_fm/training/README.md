@@ -3,7 +3,7 @@
 [入力表と教師](../README.md) と [凍結特徴](../features/README.md) から、1視点ずつ全長を扱う。
 [設定の検証](../configuration/flow.py) では全項目を必須とする。
 [fm_smoke.json](../configs/fm_smoke.json) は S3・S4 専用。
-[fm_d384_l6.json](../configs/fm_d384_l6.json) は 2026-12-21 に決定した本番設定で、`s3time` でも使う。
+[fm_d384_l6.json](../configs/fm_d384_l6.json) は本番設定で、`s3time` でも使う。
 
 | 設定 | smoke | 本番 | 意味 |
 |---|---|---|---|
@@ -13,15 +13,16 @@
 | `steps` | 4 | 16 | Euler の K |
 | `tau` | `uniform` | `logit_normal` | U[0,1) または sigmoid(N(0,1)) |
 | `projection`, `projection_rank` | `linear`, null | `linear`, null | 2048→D。`factorized` は正の rank r で 2048→r→D、バイアスは最後だけ |
-| `updates` | 32 | **1（仮）** | 固定更新回数 |
+| `updates` | 32 | 320000 | 固定更新回数 |
 | `learning_rate` | 0.0003 | 0.0002 | 最大学習率 |
 | `warmup_updates`, `schedule` | 4, `constant` | 1000, `cosine` | 線形ウォームアップの更新数（0で無効）と以降の減衰方式 |
 | `ema_decay` | 0.9 | 0.999 | EMA の減衰率（0以上1未満）。明示的な null で無効 |
-| `checkpoint_every`, `validate_every` | 16, 16 | 2000, 2000 | 保存・損失監視の更新間隔。最終更新でも実施 |
+| `checkpoint_every`, `validate_every` | 16, 16 | 10000, 4000 | 保存・損失監視の更新間隔。最終更新でも実施 |
 
-本番で未決定の項目は `updates` だけ。リードが `s3time` の結果から決め、val を見る前に評価コマンドと一緒に固定する。
+本番は A100 の `s3time`（LSF 4680、commit `d02b4efb8`）を基に32万更新に固定した。
+train 176例の予測平均は1更新あたり0.078秒で、計算に約6.9時間、検証・保存を含めて約7.2時間を見込む。
+所要時間が見積もりより35%延びても約583分で、上限600分に収まる。
 `train` は設定読込時に `cosine` で `updates <= max(1, warmup_updates)` を拒否する。
-仮値のままでは学習を開始できない。
 
 ## 状態と速度場
 
@@ -71,6 +72,9 @@
    val は固定乱数の損失監視だけに使う。S3 では2例の固定乱数損失を開始前と最後で比べ、
    低下しなければ停止する。S3 の probe と val は常に学習中の重みで計算する。
 4. `config.json`、`logs/version_0/metrics.jsonl`、`logs/version_0/checkpoints/` に保存する。
+   `metrics.jsonl` には全更新を記録する。meiji-ia では45秒ごとに `stdout.log` 全体を Drive に同期するため、
+   本番の標準出力には最初の10更新、val 計算時、checkpoint 保存時、最終更新の行を重複なく出す。
+   S3 は標準出力にも全更新を出す。
    途中は `resume-0.ckpt` と `resume-1.ckpt` を交互に使い、最終だけ `last.ckpt` にする。
    学習中の重み、設定時の EMA、optimizer、学習率スケジューラ、更新番号、乱数状態、
    train 統計、設定、commit、Torch 版、データ・特徴の版と SHA-256 を保持する。
@@ -219,7 +223,7 @@ S3 と同様に2例から標準化統計を作り、本番と同じ [更新処�
 
 ### 本番学習・評価・可視化
 
-レビュー済みの `teacher` と `updates` 確定後の `config`（拡張子なし）を使う。
+レビュー済みの `teacher` と `config=fm_d384_l6` を使い、val を見る前に評価コマンドを固定する。
 学習の run ID を `train_run` に設定し、可視化は評価の `ranking.json` から
 `hard` と `easy` に `<clip>-<camera>` を選ぶ。評価と可視化は同じ最終重みを使う。
 

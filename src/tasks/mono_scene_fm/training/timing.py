@@ -24,10 +24,10 @@ def timing_config(raw: bytes) -> FlowConfig:
     warmup = values.get("warmup_updates")
     if values.get("purpose") != "production" or type(warmup) is not int:
         raise ValueError("s3time requires a production config with warmup_updates")
-    # Never read the tentative training budget. For a long warmup all measured
-    # steps use j/W, independent of the endpoint of the cosine schedule.
+    # During warmup the measured steps use j/W regardless of the cosine endpoint.
     values["updates"] = max(2 * PAIRS, warmup + 1)
-    return FlowConfig.model_validate(values)
+    cfg: FlowConfig = FlowConfig.model_validate(values)
+    return cfg
 
 
 def peaks(rows: list[Row]) -> Row:

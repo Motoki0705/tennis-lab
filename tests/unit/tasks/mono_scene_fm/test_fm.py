@@ -70,28 +70,23 @@ def test_smoke_and_explicit_dimensions() -> None:
 def test_production_config_and_timing_are_independent_of_training_budget() -> None:
     path: Path = PROJECT_ROOT / "src/tasks/mono_scene_fm/configs/fm_d384_l6.json"
     raw = path.read_bytes()
-    cfg = timing_config(raw)
+    cfg = FlowConfig.model_validate_json(raw)
     assert cfg.purpose == "production" and cfg.generation_weights == "ema"
     assert (cfg.width, cfg.heads, cfg.layers, cfg.steps) == (384, 6, 6, 16)
     assert (cfg.tau, cfg.schedule, cfg.ema_decay) == ("logit_normal", "cosine", 0.999)
-    assert (cfg.warmup_updates, cfg.checkpoint_every, cfg.validate_every) == (
-        1000,
-        2000,
-        2000,
-    )
+    assert (cfg.updates, cfg.warmup_updates) == (320_000, 1000)
+    assert (cfg.checkpoint_every, cfg.validate_every) == (10_000, 4000)
     with torch.device("meta"):
         assert sum(p.numel() for p in Velocity(cfg).parameters()) == 21_050_315
-    for budget in (1, 1000, 50000):
+    timed = timing_config(raw)
+    assert [timed.learning_rate * lr_factor(timed, i) for i in range(40)] == [
+        cfg.learning_rate * lr_factor(cfg, i) for i in range(40)
+    ]
+    for budget in (1, 1000):
         values = dict(json.loads(raw), updates=budget)
-        assert timing_config(json.dumps(values).encode()) == cfg
-        if budget <= 1000:
-            with pytest.raises(ValueError, match="warmup|cosine"):
-                FlowConfig.model_validate(values)
-        else:
-            train = FlowConfig.model_validate(values)
-            assert [cfg.learning_rate * lr_factor(cfg, i) for i in range(40)] == [
-                train.learning_rate * lr_factor(train, i) for i in range(40)
-            ]
+        assert timing_config(json.dumps(values).encode()) == timed
+        with pytest.raises(ValueError, match="warmup|cosine"):
+            FlowConfig.model_validate(values)
     with pytest.raises(ValueError, match="production"):
         timing_config(smoke_config().model_dump_json().encode())
 

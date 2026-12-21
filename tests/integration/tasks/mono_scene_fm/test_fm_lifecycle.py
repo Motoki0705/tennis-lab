@@ -250,6 +250,29 @@ def test_s3time_updates_the_draft_pair_without_saving_weights(
     assert result["last_learning_rate"] == pytest.approx(8e-6)
 
 
+@pytest.mark.parametrize("purpose", ["production", "smoke"])
+def test_stdout_selection_preserves_all_metrics(
+    files, tmp_path: Path, capsys: pytest.CaptureFixture[str], purpose: str
+) -> None:
+    data = load_dataset(*files, smoke=True)
+    if purpose == "production":
+        data = Dataset(data.train, [example("clip_val", 3, "val")], dict(smoke=False))
+    cfg = config(purpose, ema_decay=None, schedule="constant").model_copy(
+        update={"updates": 19, "validate_every": 4, "checkpoint_every": 6}
+    )
+    run = LocalArtifactStore(tmp_path / "run")
+    train(cfg, data, run, "abc", CPU)
+    stdout = capsys.readouterr().out.splitlines()
+    metrics = (run.local_root / "logs/version_0/metrics.jsonl").read_text().splitlines()
+    assert [json.loads(line)["step"] for line in metrics] == list(range(1, 20))
+    if purpose == "smoke":
+        assert stdout == metrics
+    else:
+        # After step 10: both, validation only, checkpoint only, off-cycle final.
+        expected = [*range(1, 11), 12, 16, 18, 19]
+        assert stdout == [metrics[step - 1] for step in expected]
+
+
 def test_resume_replays_optimizer_schedule_ema_rng_and_next_example(
     files, tmp_path: Path
 ) -> None:

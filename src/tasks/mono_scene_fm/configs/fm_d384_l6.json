@@ -9,11 +9,11 @@
   "tau": "logit_normal",
   "projection": "linear",
   "projection_rank": null,
-  "updates": 1,
+  "updates": 320000,
   "learning_rate": 2e-4,
   "warmup_updates": 1000,
   "schedule": "cosine",
   "ema_decay": 0.999,
-  "checkpoint_every": 2000,
-  "validate_every": 2000
+  "checkpoint_every": 10000,
+  "validate_every": 4000
 }

@@ -217,15 +217,19 @@ def train(
         row = updater.step(sample)
         step = row["step"]
         last = step == cfg.updates
-        if step % cfg.validate_every == 0 or last:
+        validate = step % cfg.validate_every == 0 or last
+        save_checkpoint = step % cfg.checkpoint_every == 0 or last
+        if validate:
             if smoke:
                 row["probe"] = monitor(model, stats, data.train, device)
             else:
                 row["val"] = monitor(model, stats, data.val, device)
+        line = json.dumps(row, allow_nan=False)
         with log.open("a") as f:
-            print(json.dumps(row, allow_nan=False), file=f)
-        print(json.dumps(row), flush=True)
-        if step % cfg.checkpoint_every == 0 or last:
+            print(line, file=f)
+        if smoke or step <= 10 or validate or save_checkpoint:
+            print(line, flush=True)
+        if save_checkpoint:
             # S4 compares against what the in-memory S3 model actually produced.
             reference = {}
             if last and smoke:
