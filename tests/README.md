@@ -141,6 +141,8 @@ Integration と E2E は PR の CI では実行しない。週1回の[監査](#ci
 実 DB は使い捨ての PostgreSQL で検証し、実際の ffmpeg・rclone を使う試験だけに
 `system_deps` を付ける（[固定版の準備](../scripts/ci_metrics/README.ja.md#固定したシステム実行環境)）。
 GPU・ローカル資産が必要な試験には `cuda`・`local_data` を明記し、対応する環境で確認する。
+環境変数や実データ・評価資産の有無で読み込み先が変わる試験も `local_data` にする。資産がないときの skip だけでは、
+資産のある環境で監査が実データを読む。パラメーターの一部だけが読む場合は、`pytest.param(..., marks=pytest.mark.local_data)` でそのケースに付ける。
 
 ### CI 外の試験の監査
 

@@ -70,7 +70,11 @@ _HTML_BODY = (
 )
 
 
-@pytest.mark.parametrize("meiji", [False, True], ids=["fixture", "match"])
+@pytest.mark.parametrize(
+    "meiji",
+    # The match case reads the evaluation split and AI annotations under data/.
+    [pytest.param(False, id="fixture"), pytest.param(True, id="match", marks=pytest.mark.local_data)],
+)
 def test_training_admission_rejects_short_gt_and_misattributed_holdout(
     meiji: bool,
 ) -> None:
