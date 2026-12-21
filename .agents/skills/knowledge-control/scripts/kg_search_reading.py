@@ -254,11 +254,14 @@ def _coverage(spans: list[Span], evidence: dict[Term, float], size: int) -> floa
 
     Overlapping n-grams of one word and the gram families describe the same text.
     Each term spreads its weight over its own span, so a long word counts about
-    once instead of once per overlapping n-gram.
+    once instead of once per overlapping n-gram. A term repeated in the query
+    covers only its first occurrence, so repeating a word adds nothing.
     """
     credit = [0.0] * size
+    counted: set[Term] = set()
     for term, start, end in spans:
-        if term in evidence:
+        if term in evidence and term not in counted:
+            counted.add(term)
             share = evidence[term] / (end - start)
             for position in range(start, end):
                 credit[position] = max(credit[position], share)
