@@ -2,32 +2,26 @@
 
 [入力表と教師](../README.md) と [凍結特徴](../features/README.md) から、1視点ずつ全長を扱う。
 [設定の検証](../configuration/flow.py) では全項目を必須とする。
-[fm_smoke.json](../configs/fm_smoke.json) は S3・S4 専用。本番の設定は本人決定後に
-`configs/<設定名>.json` として別に作り、学習前に評価コマンドと一緒に固定する。
+[fm_smoke.json](../configs/fm_smoke.json) は S3・S4 専用。
+[fm_d384_l6.json](../configs/fm_d384_l6.json) は 2026-12-21 に決定した本番設定で、`s3time` でも使う。
 
-| 設定 | smoke | 意味 |
-|---|---|---|
-| `purpose` | `smoke` | 本番のみ `production` |
-| `width`, `heads`, `layers` | 128, 4, 2 | 幅 D は4の倍数、head 幅は偶数。層数 L |
-| `rope_max_rad_per_s`, `rope_base` | 30, 10000 | 時間 RoPE の最高角周波数（正、rad/s）と底（1より大） |
-| `steps` | 4 | Euler の K |
-| `tau` | `uniform` | U[0,1) または `logit_normal` で sigmoid(N(0,1)) |
-| `projection`, `projection_rank` | `linear`, null | 2048→D。`factorized` は正の rank r で 2048→r→D、バイアスは最後だけ |
-| `updates`, `learning_rate` | 32, 0.0003 | 固定更新回数と最大学習率 |
-| `warmup_updates`, `schedule` | 4, `constant` | 線形ウォームアップの更新数（0で無効）、その後は `constant` または `cosine` |
-| `ema_decay` | 0.9 | EMA の減衰率（0以上1未満）。明示的な null で無効 |
-| `checkpoint_every`, `validate_every` | 16, 16 | 保存・損失監視の更新間隔。最終更新でも実施 |
+| 設定 | smoke | 本番 | 意味 |
+|---|---|---|---|
+| `purpose` | `smoke` | `production` | 設定の用途 |
+| `width`, `heads`, `layers` | 128, 4, 2 | 384, 6, 6 | 幅 D は4の倍数、head 幅は偶数。層数 L |
+| `rope_max_rad_per_s`, `rope_base` | 30, 10000 | 30, 10000 | 時間 RoPE の最高角周波数（正、rad/s）と底（1より大） |
+| `steps` | 4 | 16 | Euler の K |
+| `tau` | `uniform` | `logit_normal` | U[0,1) または sigmoid(N(0,1)) |
+| `projection`, `projection_rank` | `linear`, null | `linear`, null | 2048→D。`factorized` は正の rank r で 2048→r→D、バイアスは最後だけ |
+| `updates` | 32 | **1（仮）** | 固定更新回数 |
+| `learning_rate` | 0.0003 | 0.0002 | 最大学習率 |
+| `warmup_updates`, `schedule` | 4, `constant` | 1000, `cosine` | 線形ウォームアップの更新数（0で無効）と以降の減衰方式 |
+| `ema_decay` | 0.9 | 0.999 | EMA の減衰率（0以上1未満）。明示的な null で無効 |
+| `checkpoint_every`, `validate_every` | 16, 16 | 2000, 2000 | 保存・損失監視の更新間隔。最終更新でも実施 |
 
-本番で本人が決める項目は次の通り。更新回数は val を見る前に固定する。
-
-- モデル幅、ヘッド数、層数
-- 時間 RoPE の最高角周波数と底
-- Euler ステップ数 K と生成時刻 τ の分布
-- 視覚特徴 c の射影方式と、低ランク射影の場合のランク
-- 更新回数、最大学習率、ウォームアップ更新数、学習率スケジュール
-- EMA の有無と減衰率
-
-本番設定には保存と損失監視の間隔も明記する。
+本番で未決定の項目は `updates` だけ。リードが `s3time` の結果から決め、val を見る前に評価コマンドと一緒に固定する。
+`train` は設定読込時に `cosine` で `updates <= max(1, warmup_updates)` を拒否する。
+仮値のままでは学習を開始できない。
 
 ## 状態と速度場
 
@@ -57,9 +51,9 @@
 
 [データ読込](data.py) は固定入力 manifest と [特徴ストア](../features/store.py) の
 `check_example` を使い、Qwen4 の revision・凍結記録、入力行、frame、PTS、格子、各 SHA-256、
-教師の行・重み・有効数を検査する。S3/S4 は S2 の `version.json` と
-`clip_057-cam0`、`clip_035-cam0` の2例を使用できる。S5 の test_only draft 教師もこの経路だけで使う。
-本番は全220例の特徴 manifest と reviewed・test_only=false の教師が必要。test は開かない。
+教師の行・重み・有効数を検査する。S3・S4・`s3time` は S2 の `version.json` と
+`clip_057-cam0`、`clip_035-cam0` の2例を使う。この3段階では reviewed と S5 の test_only draft のどちらの教師も使える。
+本番学習・評価・可視化は全220例の特徴 manifest と reviewed・test_only=false の教師が必要。test は開かない。
 
 1. train のみでスロット別・次元別に有効値の母平均・母標準偏差（下限 1e−6）を求める。
    動的な値は有効な時刻単位、静的な値は有効時刻が1つ以上ある選手×例を1票とする。
@@ -123,7 +117,8 @@ val 11クリップの単純平均の順に行う。p90・最高速度も例別�
 ## 計算量と I/O の見積もり
 
 直接射影のパラメータ数は `2D² + 3247D + 587 + L(22D² + 19D)`。
-低ランク射影では `2048D` を `r(2048+D)` に置換する。smoke は **1,174,731**。
+低ランク射影では `2048D` を `r(2048+D)` に置換する。smoke は **1,174,731**、
+本番の `D=384, L=6` は **21,050,315**。
 `T=ceil(F/2), M=336T, Q=10T, N=5F+4` とし、積和を2 FLOP と数える。
 主な順伝播は視覚射影 `A=2×2048MD` と各層の
 `B=4(M+Q)D²+4×336QD+24ND²+4N²D`。
@@ -136,7 +131,7 @@ val 11クリップの単純平均の順に行う。p90・最高速度も例別�
 | 318 | 1,594 | 90.9 GFLOP | 208.7 MiB | 13.0 MiB |
 | 1,056 | 5,284 | 361.6 GFLOP | 693 MiB | 43.3 MiB |
 
-最長時に学習パラメータ・勾配・AdamW の FP32 状態で約18 MiB。EMA は学習パラメータ数を変えず、
+smoke の最長時に学習パラメータ・勾配・AdamW の FP32 状態で約18 MiB。EMA は学習パラメータ数を変えず、
 FP32 重みの複製に約4.5 MiB を使う。特徴、射影、全層の K/V を加え約932 MiB。
 逆伝播の作業域に射影4個分、層ごとに FP32 `N×D` を40個分と仮定すると約1.28 GiB。
 CUDA context、allocator の予約、SDPA 実装の差を除く概算。上限は S3 の allocated / reserved と LSF で確認する。
@@ -159,7 +154,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=''
   -q -p no:cacheprovider -n 0
 ```
 
-合成データで時間位置・注意範囲、勾配、損失、固定対応と評価、実ファイルの読込、途中再開、
+本番設定の読込とパラメータ数、合成データで計時・予測、時間位置・注意範囲、勾配、損失、固定対応と評価、実ファイルの読込、途中再開、
 再生成、動画の復号を検査する。小さい合成メッシュに実際の GVHMR 順運動学・スキニングを使う。
 
 ## meiji-ia での段階実行
@@ -181,7 +176,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=''
 特徴は抽出ホストのローカルディスクにあり、30 日間アクセスがないと削除されることがある。
 全例確定後に [Drive への回収と照合](../features/README.md#特徴を回収する) を済ませ、同じホストで本番学習に進む。
 
-投入前に `entry`、`features`、`draft` を設定する。以下は計画表示の例。
+投入前に `entry`、`features`、`teacher` を設定する。以下は計画表示の例。
 各行で内容を確認し、実行する段階だけ `plan` を `submit` に替える。
 終了状態 `completed` と `summary.json` を確認してから次へ進む。
 S3 の run ID を `s3_run` に設定する。
@@ -189,14 +184,42 @@ S3 の run ID を `s3_run` に設定する。
 ```bash
 entry=src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh
 features=m001-qwen4-v1
-draft=s5-test-only
-bash "$entry" plan s3 "$features" "$draft" fm_smoke
-bash "$entry" plan s4 "$features" "$draft" fm_smoke "$s3_run"
+teacher=match001-v1
+config=fm_d384_l6
+bash "$entry" plan s3 "$features" "$teacher" fm_smoke
+bash "$entry" plan s4 "$features" "$teacher" fm_smoke "$s3_run"
+bash "$entry" plan s3time "$features" "$teacher" "$config"
 ```
 
 S3 は最短・最長を全長のまま各 epoch で1回ずつ使い、損失と各長さの時間・メモリを確認する。
 S4 は別プロセスで再読込し、各出力の最大絶対差を出す。
-本番はレビュー済みの `teacher` と本人決定後の `config`（拡張子なし）を設定する。
+
+### 本番寸法の計時 `s3time`
+
+[計時処理](timing.py) は S2 準備後、`clip_057-cam0`（143フレーム）と
+`clip_035-cam0`（1,056フレーム）をこの順に交互に20回ずつ更新する。
+S3 と同様に2例から標準化統計を作り、本番と同じ [更新処理](runner.py) で
+特徴転送から逆伝播、AdamW、EMA、GPU 同期までを測る。seed は42。
+本番の `updates` は使わず、計時用スケジューラの終点だけを `max(40, warmup_updates + 1)` とする。
+本番設定では全40更新が線形ウォームアップ中で、学習率は本番の最初の40回と一致する。
+
+上限30分。再開・val 監視・checkpoint 保存は行わず、成果物は Drive に送らない。
+共通ランナーの運用記録は通常どおり同期する。サーバーの
+`/hpc_share/$USER/qwen4-4891/runs/<run-id>/result-files/summary.json` の `result` を読む。
+
+- `examples` は例ごとの `median_seconds` と `mean_seconds`（秒/更新）。初期化の影響を避けるため
+  最初の各2回を外し、各18回を集計する。`peak_allocated` と `peak_reserved` はバイト単位。
+  例ごとのピークは集計対象の18回、`result` 直下のピークは初期化も含む全40回から取る。
+- `linear_fit` の `a`（秒）と `b`（秒/フレーム）は2例の平均更新秒を通る直線 `a + b × F` の係数。
+  `VideoInputs` の入力 manifest から train 全176例のフレーム数 F を読み、予測秒の総和を
+  `predicted_epoch_seconds`、平均を `predicted_update_seconds` とする。
+- `updates_in_8h` は `floor(28800 / predicted_update_seconds)`。
+  2点からの近似で、初回の読込、キャッシュミス、検証、保存、ジョブの再開などの時間は別途見込む。
+  8時間は更新回数の見積もりに使う。ジョブごとの LSF 時間上限は変わらない。
+
+### 本番学習・評価・可視化
+
+レビュー済みの `teacher` と `updates` 確定後の `config`（拡張子なし）を使う。
 学習の run ID を `train_run` に設定し、可視化は評価の `ranking.json` から
 `hard` と `easy` に `<clip>-<camera>` を選ぶ。評価と可視化は同じ最終重みを使う。
 
@@ -208,7 +231,7 @@ bash "$entry" plan visualize "$features" "$teacher" "$config" "$train_run" "$har
 ```
 
 S3・S4・学習・評価・可視化の LSF 時間上限は順に30、20、360、90、45分。
-運用記録は `operations/meiji-ia/mono-fm-4891/<run-id>/`、成果物は
+運用記録は `operations/meiji-ia/mono-fm-4891/<run-id>/`、`s3time` を除く成果物は
 `outputs/mono_scene_fm/<用途>/fm-<段階>/<run-id>/` に保存する。
 用途は S3・学習が `train`、S4・評価が `evaluate`、可視化が `visualize`。
 [復旧](../../../../.agents/skills/tennis-meiji-ia/references/recovery.md) では

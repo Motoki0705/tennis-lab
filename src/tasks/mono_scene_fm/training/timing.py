@@ -1,0 +1,110 @@
+"""Estimate the training budget from two S2 examples without writing weights."""
+
+from __future__ import annotations
+
+import math
+from statistics import fmean, median
+
+import torch
+
+from src.tennis_scene.analytics.ingest.input_files import json_object
+
+from ..configuration.flow import FlowConfig
+from ..features.inputs import Row, VideoInputs
+from ..models.transformer import Velocity
+from .data import Dataset, statistics
+from .runner import SEED, Updater
+
+PAIRS = 20
+SKIP_PAIRS = 2
+
+
+def timing_config(raw: bytes) -> FlowConfig:
+    values = json_object(raw, "s3time config")
+    warmup = values.get("warmup_updates")
+    if values.get("purpose") != "production" or type(warmup) is not int:
+        raise ValueError("s3time requires a production config with warmup_updates")
+    # Never read the tentative training budget. For a long warmup all measured
+    # steps use j/W, independent of the endpoint of the cosine schedule.
+    values["updates"] = max(2 * PAIRS, warmup + 1)
+    return FlowConfig.model_validate(values)
+
+
+def peaks(rows: list[Row]) -> Row:
+    return {
+        key: max((row[key] for row in rows if key in row), default=None)
+        for key in ("peak_allocated", "peak_reserved")
+    }
+
+
+def summarize(rows: list[Row], manifest: list[Row]) -> Row:
+    frames = [row["frames"] for row in manifest if row["split"] == "train"]
+    if len(frames) != 176 or min(frames) <= 0:
+        raise ValueError("Expected 176 train examples with positive frame counts")
+    if len(rows) != 2 * PAIRS:
+        raise ValueError("Expected two updates per timing pair")
+    measured = rows[2 * SKIP_PAIRS :]
+    examples: dict[str, Row] = {}
+    for index in (0, 1):
+        group = measured[index::2]
+        first = group[0]
+        seconds = [row["seconds"] for row in group]
+        if any(
+            row["name"] != first["name"] or row["frames"] != first["frames"]
+            for row in group
+        ) or any(t <= 0 or not math.isfinite(t) for t in seconds):
+            raise ValueError("Expected alternating examples with positive timings")
+        examples[first["name"]] = dict(
+            frames=first["frames"],
+            measured_updates=len(group),
+            median_seconds=median(seconds),
+            mean_seconds=fmean(seconds),
+            **peaks(group),
+        )
+    short, long = examples.values()
+    if short["frames"] >= long["frames"]:
+        raise ValueError("Expected short then long timing examples")
+    b = (long["mean_seconds"] - short["mean_seconds"]) / (
+        long["frames"] - short["frames"]
+    )
+    a = short["mean_seconds"] - b * short["frames"]
+    predicted = [a + b * f for f in frames]
+    if min(predicted) <= 0:
+        raise ValueError("Non-positive predicted update duration")
+    epoch = math.fsum(predicted)
+    mean = epoch / len(frames)
+    return dict(
+        updates=len(rows),
+        excluded_updates=len(rows) - len(measured),
+        examples=examples,
+        **peaks(rows),
+        linear_fit=dict(a=a, b=b),
+        train_examples=len(frames),
+        train_frames=sum(frames),
+        predicted_epoch_seconds=epoch,
+        predicted_update_seconds=mean,
+        updates_in_8h=math.floor(8 * 3600 / mean),
+    )
+
+
+def time_updates(
+    cfg: FlowConfig, data: Dataset, source: VideoInputs, device: torch.device
+) -> Row:
+    if (
+        cfg.purpose != "production"
+        or not data.identity["smoke"]
+        or len(data.train) != 2
+    ):
+        raise ValueError("s3time requires production settings and the S2 pair")
+    pair = sorted(data.train, key=lambda e: e.frames)
+    torch.manual_seed(SEED)
+    rng = torch.Generator(device=device).manual_seed(SEED)
+    stats = statistics(pair).to(device)
+    updater = Updater(Velocity(cfg).to(device), stats, rng)
+    rows = [updater.step(example) for _ in range(PAIRS) for example in pair]
+    return dict(
+        seed=SEED,
+        first_learning_rate=rows[0]["learning_rate"],
+        last_learning_rate=rows[-1]["learning_rate"],
+        **summarize(rows, source.rows),
+    )

@@ -41,6 +41,7 @@ from src.tasks.mono_scene_fm.training.runner import (
     restore,
     train,
 )
+from src.tasks.mono_scene_fm.training.timing import time_updates, timing_config
 from src.tasks.mono_scene_fm.visualization.replay import replay
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.artifact_store import LocalArtifactStore
@@ -225,6 +226,28 @@ def config(purpose: str, *, ema_decay: float | None, schedule: str) -> FlowConfi
         checkpoint_every=3,
         validate_every=3,
     )
+
+
+def test_s3time_updates_the_draft_pair_without_saving_weights(
+    files, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, _, _ = files
+    data = load_dataset(*files, smoke=True)
+    # The S2 files cover only two rows. Other examples contribute lengths only.
+    source.rows.extend(dict(split="train", frames=3) for _ in range(174))
+    source.rows.extend(dict(split="val", frames=900) for _ in range(44))
+    values = config("production", ema_decay=0.999, schedule="cosine").model_dump()
+    values.update(updates=1, warmup_updates=1000, learning_rate=2e-4)
+    cfg = timing_config(json.dumps(values).encode())
+    monkeypatch.setattr(
+        torch, "save", lambda *a, **kw: pytest.fail("unexpected checkpoint")
+    )
+    result = time_updates(cfg, data, source, CPU)
+    assert (result["updates"], result["excluded_updates"]) == (40, 4)
+    assert list(result["examples"]) == ["clip_057-cam0", "clip_035-cam0"]
+    assert result["train_frames"] == 529
+    assert result["first_learning_rate"] == pytest.approx(2e-7)
+    assert result["last_learning_rate"] == pytest.approx(8e-6)
 
 
 def test_resume_replays_optimizer_schedule_ema_rng_and_next_example(

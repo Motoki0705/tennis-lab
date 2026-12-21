@@ -30,6 +30,7 @@ from ..features.paths import feature_directory
 from ..inference.euler import generate
 from ..training.data import load_dataset
 from ..training.runner import LAST, RECOVERY, reproduce, restore, train
+from ..training.timing import time_updates, timing_config
 from ..visualization.replay import replay
 
 
@@ -65,7 +66,9 @@ def fetch(directory: Path, run: str, smoke: bool) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("s3", "s4", "train", "evaluate", "visualize"))
+    parser.add_argument(
+        "stage", choices=("s3", "s3time", "s4", "train", "evaluate", "visualize")
+    )
     parser.add_argument("features")
     parser.add_argument("teacher")
     parser.add_argument("config")
@@ -74,9 +77,11 @@ def main() -> None:
     args = parser.parse_args()
     stage = args.stage
     smoke = stage in ("s3", "s4")
-    cfg = FlowConfig.model_validate_json(
-        (Path(__file__).parents[1] / "configs" / f"{args.config}.json").read_bytes()
-    )
+    timing = stage == "s3time"
+    if timing and args.run is not None:
+        parser.error("s3time takes no run ID or example names")
+    raw = (Path(__file__).parents[1] / "configs" / f"{args.config}.json").read_bytes()
+    cfg = timing_config(raw) if timing else FlowConfig.model_validate_json(raw)
     if smoke != (cfg.purpose == "smoke") or os.environ["LSB_QUEUE"] != "gpu":
         raise ValueError("Incompatible config purpose or LSF queue")
     device = torch.device("cuda:0")
@@ -96,12 +101,12 @@ def main() -> None:
         source,
         feature_directory(args.features),
         root / "data/mono_scene_fm" / args.teacher / "teacher",
-        smoke=smoke,
+        smoke=smoke or timing,
     )
     info: Row = dict(
         stage=stage,
         commit=commit,
-        config=cfg.model_dump(),
+        config=cfg.model_dump(exclude={"updates"} if timing else None),
         dataset=dataset.identity,
         job=os.environ["LSB_JOBID"],
         torch=str(torch.__version__),
@@ -110,7 +115,8 @@ def main() -> None:
         data_seconds=time.monotonic() - start,
         source_run=args.run,
     )
-    print(json.dumps(info), flush=True)
+    if not timing:
+        print(json.dumps(info), flush=True)
     with (
         TemporaryDirectory(dir=os.environ["TENNIS_MEIJI_IA_INPUT_DIR"]) as temp,
         sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]),
@@ -119,7 +125,9 @@ def main() -> None:
         if args.run:
             checkpoint = fetch(Path(temp), args.run, smoke)
             info["source_sha256"] = file_sha256(checkpoint)
-        if stage in ("train", "s3"):
+        if timing:
+            info["result"] = time_updates(cfg, dataset, source, device)
+        elif stage in ("train", "s3"):
             archive = store(output, os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"])
             info["generation_weights"] = cfg.generation_weights
             info["result"] = train(cfg, dataset, archive, commit, device, checkpoint)
@@ -150,8 +158,8 @@ def main() -> None:
                             output / name,
                         )
     info["seconds"] = time.monotonic() - start
-    save_json(info, output / "summary.json")
-    print(json.dumps(info), flush=True)
+    summary = save_json(info, output / "summary.json")
+    print(summary if timing else json.dumps(info), flush=True)
 
 
 if __name__ == "__main__":

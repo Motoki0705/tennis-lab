@@ -99,6 +99,64 @@ def order_at(step: int, size: int) -> int:
     return int(torch.randperm(size, generator=g)[pos])
 
 
+class Updater:
+    """One synchronized optimizer update, shared by training and S3 timing."""
+
+    def __init__(self, model: Velocity, stats: Statistics, rng: torch.Generator):
+        self.model = model
+        self.stats = stats
+        self.rng = rng
+        cfg = model.cfg
+        self.optimizer = torch.optim.AdamW(
+            model.parameters(), lr=cfg.learning_rate, weight_decay=0.01
+        )
+        self.scheduler = torch.optim.lr_scheduler.LambdaLR(
+            self.optimizer, lambda completed: lr_factor(cfg, completed)
+        )
+        self.ema: Velocity | None = None
+        if cfg.ema_decay is not None:
+            self.ema = deepcopy(model).eval().requires_grad_(False)
+            self.ema.weight_source = "ema"
+
+    def step(self, sample: Example) -> Row:
+        model, optimizer, ema = self.model, self.optimizer, self.ema
+        cfg, device = model.cfg, self.rng.device
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+            torch.cuda.reset_peak_memory_stats(device)
+        tic = time.monotonic()
+        model.train()
+        optimizer.zero_grad(set_to_none=True)
+        terms = flow_loss(model, sample, self.stats, self.rng)
+        terms["total"].backward()
+        loss = numbers(terms)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
+        lr = optimizer.param_groups[0]["lr"]
+        optimizer.step()
+        self.scheduler.step()
+        if ema is not None:
+            assert cfg.ema_decay is not None
+            with torch.no_grad():
+                for avg, live in zip(ema.parameters(), model.parameters(), strict=True):
+                    avg.lerp_(live, 1 - cfg.ema_decay)
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        row: Row = dict(
+            step=self.scheduler.last_epoch,
+            name=sample.name,
+            frames=sample.frames,
+            learning_rate=lr,
+            seconds=time.monotonic() - tic,
+            train=loss,
+        )
+        if device.type == "cuda":
+            row.update(
+                peak_allocated=torch.cuda.max_memory_allocated(device),
+                peak_reserved=torch.cuda.max_memory_reserved(device),
+            )
+        return row
+
+
 def train(
     cfg: FlowConfig,
     data: Dataset,
@@ -128,16 +186,8 @@ def train(
             raise ValueError("Training already finished")
         rng.set_state(saved["rng"])
         probe = saved["initial_probe"]
-    optimizer = torch.optim.AdamW(
-        model.parameters(), lr=cfg.learning_rate, weight_decay=0.01
-    )
-    scheduler = torch.optim.lr_scheduler.LambdaLR(
-        optimizer, lambda completed: lr_factor(cfg, completed)
-    )
-    ema = None
-    if cfg.ema_decay is not None:
-        ema = deepcopy(model).eval().requires_grad_(False)
-        ema.weight_source = "ema"
+    updater = Updater(model, stats, rng)
+    optimizer, scheduler, ema = updater.optimizer, updater.scheduler, updater.ema
     if resume is not None:
         optimizer.load_state_dict(saved["optimizer"])
         scheduler.load_state_dict(saved["scheduler"])
@@ -164,41 +214,9 @@ def train(
     log = root / "logs/version_0/metrics.jsonl"
     for i in range(start, cfg.updates):
         sample = data.train[order_at(i, len(data.train))]
-        if device.type == "cuda":
-            torch.cuda.synchronize(device)
-            torch.cuda.reset_peak_memory_stats(device)
-        tic = time.monotonic()
-        model.train()
-        optimizer.zero_grad(set_to_none=True)
-        terms = flow_loss(model, sample, stats, rng)
-        terms["total"].backward()
-        loss = numbers(terms)
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
-        lr = optimizer.param_groups[0]["lr"]
-        optimizer.step()
-        scheduler.step()
-        if ema is not None:
-            assert cfg.ema_decay is not None
-            with torch.no_grad():
-                for avg, live in zip(ema.parameters(), model.parameters(), strict=True):
-                    avg.lerp_(live, 1 - cfg.ema_decay)
-        if device.type == "cuda":
-            torch.cuda.synchronize(device)
-        step = i + 1
+        row = updater.step(sample)
+        step = row["step"]
         last = step == cfg.updates
-        row: Row = dict(
-            step=step,
-            name=sample.name,
-            frames=sample.frames,
-            learning_rate=lr,
-            seconds=time.monotonic() - tic,
-            train=loss,
-        )
-        if device.type == "cuda":
-            row.update(
-                peak_allocated=torch.cuda.max_memory_allocated(device),
-                peak_reserved=torch.cuda.max_memory_reserved(device),
-            )
         if step % cfg.validate_every == 0 or last:
             if smoke:
                 row["probe"] = monitor(model, stats, data.train, device)

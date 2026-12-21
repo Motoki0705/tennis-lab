@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,7 @@ from src.tasks.mono_scene_fm.models.transformer import Velocity, temporal_phase
 from src.tasks.mono_scene_fm.training.data import Example
 from src.tasks.mono_scene_fm.training.objective import masked_mse
 from src.tasks.mono_scene_fm.training.runner import lr_factor
+from src.tasks.mono_scene_fm.training.timing import summarize, timing_config
 from src.utils.paths import PROJECT_ROOT
 
 
@@ -63,6 +65,68 @@ def test_smoke_and_explicit_dimensions() -> None:
         config(heads=3)
     with pytest.raises(ValueError, match="rank"):
         config(projection="factorized")
+
+
+def test_production_config_and_timing_are_independent_of_training_budget() -> None:
+    path: Path = PROJECT_ROOT / "src/tasks/mono_scene_fm/configs/fm_d384_l6.json"
+    raw = path.read_bytes()
+    cfg = timing_config(raw)
+    assert cfg.purpose == "production" and cfg.generation_weights == "ema"
+    assert (cfg.width, cfg.heads, cfg.layers, cfg.steps) == (384, 6, 6, 16)
+    assert (cfg.tau, cfg.schedule, cfg.ema_decay) == ("logit_normal", "cosine", 0.999)
+    assert (cfg.warmup_updates, cfg.checkpoint_every, cfg.validate_every) == (
+        1000,
+        2000,
+        2000,
+    )
+    with torch.device("meta"):
+        assert sum(p.numel() for p in Velocity(cfg).parameters()) == 21_050_315
+    for budget in (1, 1000, 50000):
+        values = dict(json.loads(raw), updates=budget)
+        assert timing_config(json.dumps(values).encode()) == cfg
+        if budget <= 1000:
+            with pytest.raises(ValueError, match="warmup|cosine"):
+                FlowConfig.model_validate(values)
+        else:
+            train = FlowConfig.model_validate(values)
+            assert [cfg.learning_rate * lr_factor(cfg, i) for i in range(40)] == [
+                train.learning_rate * lr_factor(train, i) for i in range(40)
+            ]
+    with pytest.raises(ValueError, match="production"):
+        timing_config(smoke_config().model_dump_json().encode())
+
+
+def test_timing_fits_means_after_warmup_and_weights_by_train_frames() -> None:
+    rows = []
+    for i in range(20):
+        # First two pairs are slow. The final short sample separates mean and median.
+        for name, frames, seconds in (
+            ("short", 10, 10.0 if i == 19 else 1.0),
+            ("long", 30, 3.5),
+        ):
+            rows.append(
+                dict(
+                    name=name,
+                    frames=frames,
+                    seconds=100.0 if i < 2 else seconds,
+                    peak_allocated=frames + i,
+                    peak_reserved=frames + 100 - i,
+                )
+            )
+    manifest = [dict(split="train", frames=f) for f in [10] * 120 + [30] * 56]
+    manifest += [dict(split="val", frames=900)] * 44
+    result = summarize(rows, manifest)
+    short = result["examples"]["short"]
+    assert short["measured_updates"] == 18
+    assert (short["median_seconds"], short["mean_seconds"]) == (1.0, 1.5)
+    assert (short["peak_allocated"], short["peak_reserved"]) == (29, 108)
+    assert (result["peak_allocated"], result["peak_reserved"]) == (49, 130)
+    assert result["linear_fit"] == pytest.approx(dict(a=0.5, b=0.1))
+    assert result["predicted_epoch_seconds"] == pytest.approx(376)
+    assert result["predicted_update_seconds"] == pytest.approx(376 / 176)
+    assert result["updates_in_8h"] == 13_480
+    with pytest.raises(ValueError, match="176"):
+        summarize(rows, manifest[1:])
 
 
 @pytest.mark.parametrize(

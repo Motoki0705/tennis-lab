@@ -1,0 +1,19 @@
+{
+  "purpose": "production",
+  "width": 384,
+  "heads": 6,
+  "layers": 6,
+  "rope_max_rad_per_s": 30.0,
+  "rope_base": 10000.0,
+  "steps": 16,
+  "tau": "logit_normal",
+  "projection": "linear",
+  "projection_rank": null,
+  "updates": 1,
+  "learning_rate": 2e-4,
+  "warmup_updates": 1000,
+  "schedule": "cosine",
+  "ema_decay": 0.999,
+  "checkpoint_every": 2000,
+  "validate_every": 2000
+}
