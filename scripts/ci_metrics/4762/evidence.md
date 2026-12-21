@@ -110,7 +110,46 @@ main から入った CPU Unit のうち、外部4データセットの小さな�
 
 ### D:/E: の中断位置
 
-[全6,255件の変換規則](storage.tsv) は旧関数ごとに、旧 node の角括弧内の先頭に追加する文字列を示す。ファイルは `tests/integration/agents_ops/test_storage_tier_{crash,recovery}_boundaries.py` のまま。たとえば `test_mirror_new_persistence_boundary[000-…]` は `test_persistence_boundary[mirror-new-000-…]` になる。全6,255件で変換後の ID を照合した。代表の識別子は操作または復旧経路と0始まりの中断位置を示し、`-` は網羅版のみ。旧版と同じ書き込み順の27件、代表中断14件、再中断5件に所有者競合2件を加えた48件を通常実行する。残る6,209位置固有の問題には [網羅版](../../../.agents/ops/storage_tier/README.ja.md) が必要。統合前に計6,257件の収集を確認した。網羅版の全件実行は未確認。
+[全6,255件の変換規則](storage.tsv) は旧関数ごとに、旧 node の角括弧内の先頭に追加する文字列を示す。ファイルは `tests/integration/agents_ops/test_storage_tier_{crash,recovery}_boundaries.py` のまま。たとえば `test_mirror_new_persistence_boundary[000-…]` は `test_persistence_boundary[mirror-new-000-…]` になる。全6,255件で変換後の ID を照合した。代表の識別子は操作または復旧経路と0始まりの中断位置を示し、`-` は網羅版のみ。旧版と同じ書き込み順の27件、代表中断14件、再中断5件に所有者競合2件を加えた48件を通常実行する。残る6,209位置固有の問題には [網羅版](../../../.agents/ops/storage_tier/README.ja.md) が必要。統合前に計6,257件の収集を確認した。網羅版の全件は `f8b03884b` で実行した（下記）。
+
+## CI 外の試験の監査
+
+[PR #4889](https://github.com/Motoki0705/tennis-lab/pull/4889) で、[監査の手順](../../../tests/README.md#ci-外の試験の監査)に沿って実行した記録。ローカル CPU、Python 3.11、CPU 版の torch、`-n 2`。時間は pytest の壁時計。
+
+| 対象 | 版 | 収集 | 結果 | 秒 |
+|---|---|---:|---|---:|
+| CPU Unit（`--unit-ci`、`--workers 2`） | `2fc6c5785` | 9,984 | 全成功。skip・収集エラー・不完全な call は0件 | 548.9 |
+| `tests/integration` と `tests/e2e`（`cuda`・`local_data`・`postgres`・`system_deps` を除く） | `2fc6c5785` | 6,665 | 6,602 成功、52 失敗、11 skip | 3,714 |
+| 上の失敗52件の再実行 | `f8b03884b` | 52 | 51 成功、1 失敗 | 34.4 |
+| Web の integration・e2e | `f8b03884b` | 18 | 全成功 | 12.1 |
+| D:/E: の網羅版（`TL_STORAGE_BOUNDARIES=all`） | `f8b03884b` | 6,257 | 全成功 | 2,294 |
+
+52件の失敗の内訳は次のとおり。各修正の原因コミットと故障注入は PR に記載した。#4768 に追従していなかった `test_detached_runtime_launches_remove_generation_fd` は監査の前に直したため、52件には含まない。
+
+| 区別 | 件数 | 原因 |
+|---|---:|---|
+| 試験が古い | 12 | 試験の前提が、自動 CI の停止中に入った契約の変更に追従していなかった。該当するのは 09f414a71、2730804f4、98a792229、`src/tennis_web/tests` の testpaths 追加と 0bbf00ffe、72a536dc1 で残った旧パス |
+| 環境への依存 | 39 | 38件は既定の `paths` のまま E: に退避済みの `data/` を解決していた。1件は Playwright の準備が監査コマンドになかった |
+
+残る1件は判断待ち。`test_migrated_papers_rank_in_top_five[paper-2023-doremi]` は、読書ライブラリに論文を加えた 7d528a8de 以降、DoReMi が上位5件から外れ、7位になった。
+
+skip した11件の理由は次のとおり。
+
+| 件数 | 理由 |
+|---:|---|
+| 6 | CUDA が必要 |
+| 2 | DINO の CPU 拡張が未準備 |
+| 1 | onnxruntime がない |
+| 1 | `NHT_SOURCE_WORKSPACE` の実データが必要 |
+| 1 | Typst がない |
+
+網羅版の worker 時間は次のとおり。
+
+| 試験 | 件数 | 合計秒 | 1件あたり平均秒 |
+|---|---:|---:|---:|
+| `test_persistence_boundary` | 1,622 | 1,263 | 0.78 |
+| `test_recovery_boundary` | 4,606 | 3,292 | 0.71 |
+| その他 | 29 | 15 | — |
 
 ## 故障注入
 
