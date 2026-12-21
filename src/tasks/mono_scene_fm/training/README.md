@@ -230,7 +230,7 @@ bash "$entry" plan visualize "$features" "$teacher" "$config" "$train_run" "$har
 .venv/bin/python scripts/meiji_ia.py status --via auto --run-id "$run"
 ```
 
-S3・S4・学習・評価・可視化の LSF 時間上限は順に30、20、360、90、45分。
+S3・S4・学習・評価・可視化の LSF 時間上限は順に30、20、600、90、45分。
 運用記録は `operations/meiji-ia/mono-fm-4891/<run-id>/`、`s3time` を除く成果物は
 `outputs/mono_scene_fm/<用途>/fm-<段階>/<run-id>/` に保存する。
 用途は S3・学習が `train`、S4・評価が `evaluate`、可視化が `visualize`。

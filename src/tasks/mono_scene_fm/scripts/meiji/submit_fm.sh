@@ -19,7 +19,7 @@ resume=()
 case "$1" in
     s3|train)
         purpose=train
-        minutes=360
+        minutes=600
         [[ $1 != s3 ]] || minutes=30
         (( $# <= 5 )) || usage
         if [[ $# == 5 ]]; then resume=(--resume-of "$5"); fi ;;
