@@ -1,8 +1,10 @@
 # 単眼クリップの 3D シーン復元
 
-[研究 #4891](https://github.com/Motoki0705/tennis-lab/issues/4891) の A1・A2。1例は
+[研究 #4891](https://github.com/Motoki0705/tennis-lab/issues/4891) の A1・A2 と特徴抽出。1例は
 `match_001` の1クリップ全長と1カメラ。入力表、トス注釈用の資料、多視点疑似教師を分けて作る。
 [固定条件と進捗](../../../knowledge/research/4891-qwen4-fm/state.md) も参照。
+
+入力表から [凍結 Qwen4 の映像特徴](features/README.md) を抽出する。CPU 検査、A100 での同値性の比較、全例の保存と再開の手順を掲載する。
 
 ## CPU での生成
 
