@@ -35,7 +35,7 @@ FIXED_CODE_IDENTITY = "scene-entrypoint-comparison-v1"
 CLIP_ID = "match_001/clip_000"
 DRIVER_PATH = Path("tests/support/tennis_scene/entrypoint_comparison.py")
 FIXTURE_MODULE = "tests.support.tennis_scene.pipeline.auto_pipeline"
-FIXTURE_PATH = Path("tests/unit/tennis_scene/pipeline/test_auto_pipeline.py")
+FIXTURE_PATH = Path("tests/support/tennis_scene/pipeline/auto_pipeline.py")
 
 
 def _git(checkout: Path, *arguments: str) -> str:
