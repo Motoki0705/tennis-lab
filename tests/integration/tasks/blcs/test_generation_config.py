@@ -40,16 +40,14 @@ _TRAINING_PROFILES = (
 )
 
 
-def test_generation_default_uses_canonical_single_object_path() -> None:
+def test_generation_default_uses_canonical_single_object_path(tmp_path: Path) -> None:
+    # The default data root stays relative; only the project root is isolated.
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
-        config = compose(config_name="generate_dataset")
+        config = compose(config_name="generate_dataset", overrides=[f"paths.project_root={tmp_path.as_posix()}"])
 
     runtime, _resolver = parse_generation_run(config)
 
-    assert (
-        runtime.output_dir
-        == (_CONFIG_DIR.parents[3] / "data/blcs/single_object").resolve()
-    )
+    assert runtime.output_dir == (tmp_path / "data/blcs/single_object").resolve()
 
 
 @pytest.mark.parametrize(
@@ -199,13 +197,14 @@ def test_blcs_public_data_profiles_cover_all_datasets() -> None:
     [("physical_v1", "physical_courtkp20_v1")],
 )
 def test_generation_composes_explicit_court_keypoint_selector(
+    tmp_path: Path,
     selector: str,
     contract_id: str,
 ) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(
             config_name="generate_dataset",
-            overrides=[f"court_keypoints={selector}"],
+            overrides=[f"paths.project_root={tmp_path.as_posix()}", f"court_keypoints={selector}"],
         )
     validate_generation_boundary(config)
     assert parse_court_keypoint_contract(config).contract_id == contract_id
@@ -217,9 +216,9 @@ def test_generation_default_court_keypoints_remains_physical_v1() -> None:
     assert config.court_keypoints.selector == "physical_v1"
 
 
-def test_single_object_generation_has_explicit_bounded_physics_budget() -> None:
+def test_single_object_generation_has_explicit_bounded_physics_budget(tmp_path: Path) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
-        config = compose(config_name="generate_dataset")
+        config = compose(config_name="generate_dataset", overrides=[f"paths.project_root={tmp_path.as_posix()}"])
 
     assert config.generation.maximum_physics_attempts_per_scene == 64
     validate_generation_boundary(config)

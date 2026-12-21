@@ -63,6 +63,7 @@ _TRAINING_PROFILES = (
 
 
 def _compose_training_profile(
+    tmp_path: Path,
     config_name: str,
     profile: str,
     extra_overrides: tuple[str, ...],
@@ -71,7 +72,7 @@ def _compose_training_profile(
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(
             config_name=config_name,
-            overrides=[f"data={profile}", *extra_overrides],
+            overrides=[f"paths.project_root={tmp_path.as_posix()}", f"data={profile}", *extra_overrides],
         )
     runtime = PLCSTrainingConfig.from_config(config)
     return config, runtime
@@ -101,6 +102,7 @@ def test_public_data_profile_catalogue_is_exact() -> None:
     ids=[row[0] for row in _TRAINING_PROFILES],
 )
 def test_public_data_profiles_compose_and_validate_contracts(
+    tmp_path: Path,
     profile: str,
     config_name: str,
     extra_overrides: tuple[str, ...],
@@ -110,7 +112,7 @@ def test_public_data_profiles_compose_and_validate_contracts(
     court_selector: str,
     model_name: str,
 ) -> None:
-    config, runtime = _compose_training_profile(config_name, profile, extra_overrides)
+    config, runtime = _compose_training_profile(tmp_path, config_name, profile, extra_overrides)
 
     assert runtime.model.name == model_name
     assert runtime.court_keypoint_contract.selector == court_selector
@@ -139,10 +141,11 @@ def test_public_profiles_cover_each_plcs_dataset_once_or_more() -> None:
     ],
 )
 def test_monocular_model_loss_mismatch_is_rejected_at_train_boundary(
+    tmp_path: Path,
     overrides: tuple[str, ...],
 ) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
-        config = compose(config_name="train", overrides=list(overrides))
+        config = compose(config_name="train", overrides=[f"paths.project_root={tmp_path.as_posix()}", *overrides])
     with pytest.raises(SemanticConfigurationError):
         PLCSTrainingConfig.from_config(config)
 
@@ -185,12 +188,13 @@ def test_generation_variants_resolve_canonical_dataset_paths(
     ),
 )
 def test_training_profiles_use_canonical_dataset_paths(
+    tmp_path: Path,
     config_name: str,
     scene_dir: str,
     chunks_dir: str | None,
 ) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
-        config = compose(config_name=config_name)
+        config = compose(config_name=config_name, overrides=[f"paths.project_root={tmp_path.as_posix()}"])
 
     runtime = PLCSTrainingConfig.from_config(config)
 
@@ -204,12 +208,14 @@ def test_training_profiles_use_canonical_dataset_paths(
 
 @pytest.mark.parametrize("court_selector", ["physical_v1"])
 def test_generation_composes_court_keypoint_contract(
+    tmp_path: Path,
     court_selector: str,
 ) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(
             config_name="generate_dataset",
             overrides=[
+                f"paths.project_root={tmp_path.as_posix()}",
                 f"court_keypoints={court_selector}",
                 "run.device=cpu",
                 "run.num_workers=1",
@@ -220,21 +226,21 @@ def test_generation_composes_court_keypoint_contract(
     assert runtime.court_keypoint_contract.selector == court_selector
 
 
-def test_generation_rejects_unknown_typed_selector() -> None:
+def test_generation_rejects_unknown_typed_selector(tmp_path: Path) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(
             config_name="generate_dataset",
-            overrides=["court_keypoints.selector=unknown"],
+            overrides=[f"paths.project_root={tmp_path.as_posix()}", "court_keypoints.selector=unknown"],
         )
     with pytest.raises(ValueError, match="physical_v1"):
         PLCSGenerationConfig.from_config(config)
 
 
-def test_generation_rejects_unknown_selector_field() -> None:
+def test_generation_rejects_unknown_selector_field(tmp_path: Path) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(
             config_name="generate_dataset",
-            overrides=["+court_keypoints.fallback=true"],
+            overrides=[f"paths.project_root={tmp_path.as_posix()}", "+court_keypoints.fallback=true"],
         )
     with pytest.raises(UnknownConfigurationKeyError):
         PLCSGenerationConfig.from_config(config)
@@ -243,10 +249,11 @@ def test_generation_rejects_unknown_selector_field() -> None:
 @pytest.mark.parametrize("config_name", ["train"])
 @pytest.mark.parametrize("court_selector", ["physical_v1"])
 def test_training_composes_court_keypoint_contract(
+    tmp_path: Path,
     config_name: str,
     court_selector: str,
 ) -> None:
-    overrides = [f"court_keypoints={court_selector}"]
+    overrides = [f"paths.project_root={tmp_path.as_posix()}", f"court_keypoints={court_selector}"]
     if config_name == "train_tracking" and court_selector == "camera_view_v2":
         overrides.append("model=tracking_query_reference")
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):

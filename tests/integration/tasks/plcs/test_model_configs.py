@@ -16,11 +16,12 @@ from src.tasks.plcs.training.metrics import CANONICAL_POSE_HEADLINE_KEYS
 _CONFIG_DIR = Path("src/tasks/plcs/configs").resolve()
 
 
-def test_axial_all_outputs_beta01_config_composes_and_binds_model() -> None:
+def test_axial_all_outputs_beta01_config_composes_and_binds_model(tmp_path: Path) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(
             config_name="train",
             overrides=[
+                f"paths.project_root={tmp_path.as_posix()}",
                 "model=multiview_axial_base",
                 "loss=all_outputs_beta01",
                 "model.hidden_dim=16",
@@ -51,11 +52,12 @@ def test_axial_all_outputs_beta01_config_composes_and_binds_model() -> None:
     )
 
 
-def test_noncanonical_axial_model_keeps_trajectory_only_metric_contract() -> None:
+def test_noncanonical_axial_model_keeps_trajectory_only_metric_contract(tmp_path: Path) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(
             config_name="train",
             overrides=[
+                f"paths.project_root={tmp_path.as_posix()}",
                 "model=multiview_axial_base",
                 "loss=no_canonical",
                 "model.predict_canonical_pose=false",
@@ -77,11 +79,12 @@ def test_noncanonical_axial_model_keeps_trajectory_only_metric_contract() -> Non
     )
 
 
-def test_axial_reprojection_config_composes_and_binds_loss() -> None:
+def test_axial_reprojection_config_composes_and_binds_loss(tmp_path: Path) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(
             config_name="train",
             overrides=[
+                f"paths.project_root={tmp_path.as_posix()}",
                 "model=multiview_axial_base",
                 "loss=all_outputs_beta01_reprojection",
                 "model.hidden_dim=16",
@@ -104,11 +107,12 @@ def test_axial_reprojection_config_composes_and_binds_loss() -> None:
     assert module.loss_fn.config.reprojection_smooth_l1_beta == 0.01
 
 
-def test_temporal_canonical_pose_model_config_composes_and_binds_head() -> None:
+def test_temporal_canonical_pose_model_config_composes_and_binds_head(tmp_path: Path) -> None:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(
             config_name="train",
             overrides=[
+                f"paths.project_root={tmp_path.as_posix()}",
                 "model=multiview_axial_base_temporal_pose",
                 "loss=canonical_only",
                 "model.hidden_dim=16",

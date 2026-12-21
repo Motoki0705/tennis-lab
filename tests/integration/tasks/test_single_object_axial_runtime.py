@@ -34,6 +34,8 @@ def _config(task: str, root: Path, *, gan: bool = False) -> DictConfig:
         "data.batch_size=1",
         "training.compile.enabled=false",
         f"paths.checkpoint_root={root}",
+        # The default scene directory must not depend on the host's data root.
+        f"paths.data_root={root / 'data'}",
     ]
     if task == "blcs":
         overrides.extend(
