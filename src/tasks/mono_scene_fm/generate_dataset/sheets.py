@@ -25,16 +25,9 @@ WIDTH, HEIGHT = 240, 300
 CAPTION = 24
 
 
-def _tiles(
-    path: Path, first_pts: int, start: int, end: int, box: list[int]
-) -> Iterator[tuple[int, NDArray[np.uint8]]]:
-    x, y, width, height = box
-    if not (
-        0 <= x < x + width <= SOURCE_SIZE[0]
-        and 0 <= y < y + height <= SOURCE_SIZE[1]
-        and 5 * width == 4 * height
-    ):
-        raise ValueError(f"Invalid server crop {box}")
+def source_frames(
+    path: Path, first_pts: int, start: int, end: int
+) -> Iterator[tuple[int, av.VideoFrame]]:
     with av.open(str(path)) as container:
         (stream,) = container.streams.video
         stream.thread_count = 2
@@ -50,26 +43,38 @@ def _tiles(
                 continue
             if number != expected:
                 raise ValueError(f"{path}: expected f{expected}, got f{number}")
-            crop = frame.to_ndarray(format="bgr24")[y : y + height, x : x + width]
-            tile: NDArray[np.uint8] = np.zeros((HEIGHT + CAPTION, WIDTH, 3), np.uint8)
-            tile[CAPTION:] = cv2.resize(
-                crop, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA
-            )
-            cv2.putText(
-                tile,
-                f"f{number}",
-                (6, 18),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.58,
-                (255, 255, 255),
-                1,
-                cv2.LINE_AA,
-            )
-            yield number, tile
+            yield number, frame
             if number == end:
                 return
             expected += 1
     raise ValueError(f"{path}: missing frame {expected}")
+
+
+def _tiles(
+    path: Path, first_pts: int, start: int, end: int, box: list[int]
+) -> Iterator[tuple[int, NDArray[np.uint8]]]:
+    x, y, width, height = box
+    if not (
+        0 <= x < x + width <= SOURCE_SIZE[0]
+        and 0 <= y < y + height <= SOURCE_SIZE[1]
+        and 5 * width == 4 * height
+    ):
+        raise ValueError(f"Invalid server crop {box}")
+    for number, frame in source_frames(path, first_pts, start, end):
+        crop = frame.to_ndarray(format="bgr24")[y : y + height, x : x + width]
+        tile: NDArray[np.uint8] = np.zeros((HEIGHT + CAPTION, WIDTH, 3), np.uint8)
+        tile[CAPTION:] = cv2.resize(crop, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
+        cv2.putText(
+            tile,
+            f"f{number}",
+            (6, 18),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.58,
+            (255, 255, 255),
+            1,
+            cv2.LINE_AA,
+        )
+        yield number, tile
 
 
 def _sheets(

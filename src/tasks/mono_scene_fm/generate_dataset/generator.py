@@ -24,6 +24,10 @@ def generate(request: Request) -> dict[str, Any]:
             directory=str(dataset / "inputs"), counts=generate_inputs(match, dataset)
         )
     inputs = Inputs(match, dataset)
+    if g.stage.startswith("toss_"):
+        from ..toss.pipeline import propose
+
+        return propose(request, match, inputs)
     if g.stage == "tasks":
         return dict(directory=str(dataset), **generate_tasks(match, dataset, inputs))
     if g.stage == "annotate":

@@ -14,6 +14,17 @@ paths:
 
 generation:
   stage: inputs
+  toss:
+    tile: 160
+    radius: 8
+    columns: 6
+    stride: 3
+    retry_stride: 2
+    review_tile: 240
+    review_radius: 6
+    batch_size: 20
+    model: gpt-6.2-sol
+    effort: medium
   dataset: ${tennis_dataset:mono_scene_fm,match001-v1}
   release_file: toss_releases.json
   allow_unreviewed_release: false

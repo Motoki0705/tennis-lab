@@ -1,6 +1,6 @@
 # 単眼クリップの 3D シーン復元
 
-[研究 #4891](https://github.com/Motoki0705/tennis-lab/issues/4891) の A1。1例は
+[研究 #4891](https://github.com/Motoki0705/tennis-lab/issues/4891) の A1・A2。1例は
 `match_001` の1クリップ全長と1カメラ。入力表、トス注釈用の資料、多視点疑似教師を分けて作る。
 [固定条件と進捗](../../../knowledge/research/4891-qwen4-fm/state.md) も参照。
 
@@ -85,6 +85,61 @@ cam0/1 が −Y、cam2/3 が +Y と一致しなければ停止する。
 提案と採用フレームは 0 以上、前区間末尾以降、対象サーブ以下。
 未レビューがある場合は `generation.allow_unreviewed_release=true` が必要。
 このフラグで生成した版は manifest に `status=draft` と記録する。
+
+### A2 のトス提案と本人レビュー
+
+A1 の `inputs` と `tasks` を読む。元動画（60000/1001 Hz）で**ボールと手の間にすき間が初めて見えるフレーム**がリリース。
+3D は探索範囲を絞るためだけに使う。本人が確認・訂正するまではすべて未レビューとする。
+
+worktree のルートで実行する。各段階で同じ新規 run ID と設定を指定する。
+`toss_run` と `toss_retry` は認証済みの Codex CLI とネットワークを使う。
+`lead` と `codex` を PATH に置く。通常は追加の環境変数は不要。
+出力先は `outputs/mono_scene_fm/annotate/match001-v1/<run-id>/`。
+実体が Git 管理下の場合は全段階で `paths.output_root=/絶対パス` をリポジトリ外に設定する。
+
+```bash
+set -e
+run_id=a2-v1
+for stage in toss_prepare toss_run toss_retry toss_finish
+do
+  .venv/bin/python -m src.tasks.mono_scene_fm.scripts.generate_dataset \
+    generation.stage="$stage" generation.run_id="$run_id"
+done
+```
+
+- `toss_prepare` は CPU で候補と画像を作り、元タスクの SHA-256、設定、候補、カメラ、コマ番号、画像の SHA-256 を `manifest.json` に残す。
+  ID は A1 の列挙順に T001 から付ける。`clip_039/e001` は AI に送らず、f0、根拠「クリップ開始時点でリリース済み」、`special=true` とする。
+  `clip_058/e015` は通常どおり対象に含める。非サーブ開始区間の判定や教師は変更しない。
+- `toss_run` は `batch_XX/` の JPEG と `prompt.txt` だけを使い、既定20件ずつ順番に実行する。
+  モデルと推論強度は `generation.toss.model` と `generation.toss.effort`（既定 gpt-6.2-sol、medium）。
+  `lead` 実体と同じディレクトリの `agents.conf` の `CODEX_ALLOWED_PAIRS` と照合する。
+  ユーザー設定と通知、プロジェクト文書、ホストのスキル探索、MCP 設定、アプリ、プラグイン、フック、シェル、マルチエージェント、検索を無効化し、読み取り専用で添付画像を渡す。
+  `logs/<batch>/` にコマンド、JSONL、標準エラー、応答 CSV、`usage.json` を分けて保存する。
+  不正行・未表示フレーム・使用量の欠落で停止し、既存バッチを再送・上書きしない。
+- `toss_retry` は conf 0 または `out` だけを同じ視点の広い窓で1回にまとめる。対象なしなら呼び出さない。
+  CSV はヘッダーなしで指定順に `task_id,frame,conf`。conf は 2 が連続コマで明瞭、1 が有力または間引き、0 が不確か。0 のときだけ第4列に10語以内の理由を付ける。
+  窓外は `out`。間引き時はすき間が見える最初の**表示コマ**を提案し、レビューで元フレームを確かめる。
+- `toss_finish` は見直し時には2回目を採用し、`review/review.json` と、前後6コマ（映像端で切る）を含む拡大 JPEG を出す。
+  黄枠が提案コマ。JSON の `items` は `task_id, clip, serve_id, serve_frame, proposal, conf, estimate, camera, special, attempts, image` 等を持つ。
+  `image.file` は JSON からの相対パス。`summary` に AI 対象のみの conf 分布、再照会数、未解決 ID、入力・キャッシュ・出力の合計と、入力＋出力を AI 対象件数で割った値を保存する。キャッシュは入力の内数。
+  A1 の `validate_releases` で検証後、`review/toss_releases.json` に保存する。版は run ID、`confidence=conf/2`、`reviewer=null`。
+  通常項目の `evidence` は run ID と各回の窓・応答を含む JSON 文字列。
+  再度 `out` の場合はその ID をレビューに残し、推定位置（なければ窓の先頭）周辺を枠なしで示す。
+  A1 は整数必須なので、数値が決まったサーブだけ検証して `toss_releases.partial.json` とし、全件版は作らない。
+
+#### 探索窓と切り出し
+
+1. サーブ直前の最大120フレームを、前区間末尾と f0 より前に出ない範囲で調べる。
+   A1 のサーバー track ID で配列を引く。f−1 から f＋4 がすべて範囲内で球3Dが有効、f から f＋4 の Z が毎フレーム上昇し計 0.16 m 以上増えることを求める。
+2. この6コマで両手首（COCO17 の左9・右10）がともに可視かつ有限のコマが2つ以上あれば、球との3D距離の中央値を左右で比べる。
+   0.10 m 以上近い方をトス手とし、f−1、f ともにその手が有効で距離が 0.28 m 以下から 0.28 m 超になる最初の f を `estimate` とする。
+   上昇なしは `no_valid_rise`、手や閾値通過を特定できない場合は `no_clear_crossing`。どちらも推定と手首は null。
+3. `generation.toss` の `radius=8` で推定の前後を取り、範囲端で切る。推定なしなら窓の先頭から `stride=3`、再照会は推定によらず `retry_stride=2`。
+   A1 の選択カメラと PTS 照合を使い、球と可視のトス手首（不明なら両手首）を囲んだ最小96 pxの正方形を切り出す。
+   球の2D欠測時は校正による3D再投影を切り出し位置にだけ用い、画面外なら端までに制限する。
+   使用コマはそれぞれ `projected_ball`、`offscreen`、手首欠測は `missing_wrist` に記録する。
+   通常は `tile=160`、`columns=6` の 960×480 px。コマ数が多いときは列数を増やし、幅を抑えるため最小96 pxまで縮小する。
+   レビューは `review_tile=240`、`review_radius=6`。JPEG は200 KBを目安に品質を調整する。
 
 ## 教師と評価列
 

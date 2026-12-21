@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from omegaconf import DictConfig, OmegaConf
+from pydantic import Field
 
 from src.tasks.base.annotation.contracts import Document, Identifier
 from src.utils.configuration import PathResolver, PathRole, RuntimePathRoots
@@ -14,8 +15,32 @@ from src.utils.configuration.output_layout import dataset_output_path
 from src.utils.paths import PROJECT_ROOT
 
 
+class TossSettings(Document):
+    tile: int = Field(default=160, ge=96, le=320)
+    radius: int = Field(default=8, ge=1, le=59)
+    columns: int = Field(default=6, ge=1, le=12)
+    stride: int = Field(default=3, ge=1, le=10)
+    retry_stride: int = Field(default=2, ge=1, le=10)
+    review_tile: int = Field(default=240, ge=160, le=400)
+    review_radius: int = Field(default=6, ge=1, le=12)
+    batch_size: int = Field(default=20, ge=1, le=75)
+    model: Identifier = "gpt-6.2-sol"
+    effort: Identifier = "medium"
+
+
 class Generation(Document):
-    stage: Literal["inputs", "tasks", "annotate", "teacher", "smoke"]
+    stage: Literal[
+        "inputs",
+        "tasks",
+        "annotate",
+        "teacher",
+        "smoke",
+        "toss_prepare",
+        "toss_run",
+        "toss_retry",
+        "toss_finish",
+    ]
+    toss: TossSettings = TossSettings()
     dataset: str
     release_file: Identifier
     allow_unreviewed_release: bool
