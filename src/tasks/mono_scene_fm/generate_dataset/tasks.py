@@ -57,6 +57,27 @@ class TaskList:
                 raise ValueError("Contact overrides differ from the task manifest")
         return cls(doc, sha256(raw).hexdigest(), overrides)
 
+    def check_runs(self, runs: dict[str, list[Run]], identity: dict[str, str]) -> None:
+        """Validate against the current contacts, never use task ends as targets."""
+        current = self.document["schema_version"] == 2
+        if current and not identity.items() <= self.document.items():
+            raise ValueError("Contact overrides differ from the task manifest")
+        tasks = self.document["tasks"]
+        if len(tasks) != sum(map(len, runs.values())):
+            raise ValueError("Task count differs from contact runs")
+        for task in tasks:
+            clip = task["clip"]
+            index = task["run"] - 1
+            spans = runs[clip]
+            if (
+                not 0 <= index < len(spans)
+                or task["serve_id"] != spans[index].first.source_event_id
+                or task["serve_frame"] != spans[index].first.frame
+                or task["previous_end"] != (spans[index - 1].end if index else None)
+                or (current and task["end_frame"] != spans[index].end)
+            ):
+                raise ValueError(f"{clip}: tasks differ from contact runs")
+
     def spans(self, scene: Scene) -> list[Run]:
         if self.overrides is None:
             return audit_spans(scene.events)

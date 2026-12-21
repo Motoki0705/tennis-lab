@@ -30,6 +30,7 @@ from .runner import execute, prompt, read_result
 from .windows import estimate, window
 
 Row = dict[str, Any]
+SPECIAL_SERVE = ("clip_039", "e001", 0)
 SPECIAL = "クリップ開始時点でリリース済み"
 
 
@@ -73,7 +74,7 @@ def _prepare(
         ):
             raise ValueError(f"{name}: inconsistent serve")
         t.update(task_id=f"T{i:03}", estimate=None, wrist=None, batch=None)
-        if (name, t["serve_id"], f) == ("clip_039", "e001", 0):
+        if (name, t["serve_id"], f) == SPECIAL_SERVE:
             t["estimate_reason"] = SPECIAL
             continue
         server = scene.arrays["player_track_ids"].tolist().index(t["server_track_id"])
@@ -178,7 +179,7 @@ def _decision(t: Row, retry: Row | None) -> Row:
         conf = last["conf"]
         reason = last["reason"]
     else:
-        if (t["clip"], t["serve_id"], t["serve_frame"]) != ("clip_039", "e001", 0):
+        if (t["clip"], t["serve_id"], t["serve_frame"]) != SPECIAL_SERVE:
             raise ValueError("Unexpected non-AI task")
         frame, conf, reason = 0, 0, SPECIAL
     return dict(
@@ -198,14 +199,17 @@ def _decision(t: Row, retry: Row | None) -> Row:
     )
 
 
-def release(row: Row, run_id: str) -> Release:
-    evidence = (
+def proposal_evidence(row: Row, run_id: str) -> str:
+    return (
         SPECIAL
         if row["special"]
         else json.dumps(
             dict(run_id=run_id, **row), ensure_ascii=False, separators=(",", ":")
         )
     )
+
+
+def release(row: Row, run_id: str) -> Release:
     return Release(
         clip=row["clip"],
         serve_id=row["serve_id"],
@@ -213,7 +217,8 @@ def release(row: Row, run_id: str) -> Release:
         release_frame=row["proposal"],
         ai_proposal=row["proposal"],
         confidence=row["conf"] / 2,
-        evidence=evidence,
+        evidence=proposal_evidence(row, run_id),
+        release_before_clip=row["special"],
         provenance="ai_proposed",
         reviewer=None,
         timestamp=datetime.now(UTC),
@@ -271,7 +276,7 @@ def _finish(
             )
             review.append(row)
         document = Releases(
-            schema_version=1,
+            schema_version=2,
             version=root.name,
             created_by="mono_scene_fm/A2",
             test_only=False,
@@ -306,6 +311,23 @@ def _finish(
     return summary
 
 
+def check_plan(plan: Row, run_id: str, source: TaskList) -> list[Row]:
+    original = source.document["tasks"]
+    if (
+        plan["schema_version"] != 1
+        or plan["version"] != run_id
+        or plan["tasks_sha256"] != source.sha256
+    ):
+        raise ValueError("Run ID or task file changed")
+    tasks: list[Row] = plan["tasks"]
+    if len(tasks) != len(original) or any(
+        t["task_id"] != f"T{i:03}" or not row.items() <= t.items()
+        for i, (t, row) in enumerate(zip(tasks, original, strict=True), 1)
+    ):
+        raise ValueError("Run tasks differ from A1")
+    return tasks
+
+
 def propose(request: Request, match: Match, inputs: Inputs) -> Row:
     root = request.sheets
     stage = request.generation.stage
@@ -327,19 +349,9 @@ def propose(request: Request, match: Match, inputs: Inputs) -> Row:
             )
     else:
         plan = _read(root / "manifest.json")
-        if (
-            plan["schema_version"] != 1
-            or plan["version"] != root.name
-            or plan["tasks_sha256"] != source.sha256
-            or plan["settings"] != cfg.model_dump()
-        ):
-            raise ValueError("Run ID, settings or task file changed")
-        tasks = plan["tasks"]
-        if len(tasks) != len(original) or any(
-            t["task_id"] != f"T{i:03}" or not row.items() <= t.items()
-            for i, (t, row) in enumerate(zip(tasks, original, strict=True), 1)
-        ):
-            raise ValueError("Run tasks differ from A1")
+        tasks = check_plan(plan, root.name, source)
+        if plan["settings"] != cfg.model_dump():
+            raise ValueError("Run settings changed")
         if stage == "toss_run":
             summary = {
                 name: _run(root, batch, cfg)["usage"]

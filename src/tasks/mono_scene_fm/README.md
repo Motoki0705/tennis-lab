@@ -16,8 +16,7 @@
 .venv/bin/python -m src.tasks.mono_scene_fm.scripts.generate_dataset generation.stage=tasks
 .venv/bin/python -m src.tasks.mono_scene_fm.scripts.generate_dataset generation.stage=annotate
 .venv/bin/python -m src.tasks.mono_scene_fm.scripts.generate_dataset generation.stage=smoke
-# レビュー済み toss_releases.json を用意した後に実行する
-.venv/bin/python -m src.tasks.mono_scene_fm.scripts.generate_dataset generation.stage=teacher
+# 本人の判定後は下記 A3 の手順で toss_review、teacher を順に実行する
 ```
 
 - `paths.data_root` 下の `tennis_multiview/matches/match_001` を読み、
@@ -64,7 +63,7 @@ cam0/1 が −Y、cam2/3 が +Y と一致しなければ停止する。
 
 ## 区間判定用の派生注釈
 
-`tasks`・`teacher`・`smoke` は版直下の [contact_overrides.json](generate_dataset/contacts.py)
+`tasks`・`toss_review`・`teacher`・`smoke` は版直下の [contact_overrides.json](generate_dataset/contacts.py)
 を必須とする。対象がない版でも `items: []` を明記する。既存の正本や接触の採否は変えない。
 
 | 範囲 | 必須フィールド |
@@ -79,7 +78,7 @@ cam0/1 が −Y、cam2/3 が +Y と一致しなければ停止する。
 ### match001-v1 の本人決定（2026-12-21）
 
 既存の `inputs/` と `toss_release_tasks.json` は保持する。次のコマンドで派生注釈を一度だけ作り、
-リリースの本人レビュー後に上記の `teacher` だけを実行する。
+リリースの本人レビュー後に A3 に進む。
 
 ```bash
 .venv/bin/python - <<'PY'
@@ -132,14 +131,21 @@ A2 は準備時の末尾照合と完了時の区間復元に同じ派生注釈�
 
 | 範囲 | 必須フィールド |
 |---|---|
-| ファイル | `schema_version=1`, `version`（注釈版）, `created_by`, `test_only=false`, `items`（配列） |
-| 各項目 | `clip`, `serve_id`, `serve_frame`, `release_frame`, `provenance`, `ai_proposal`（元フレーム番号）, `confidence`（0〜1）, `evidence`, `reviewer`, `timestamp`（時差付き ISO 8601） |
+| ファイル | `schema_version=2`, `version`（注釈版）, `created_by`, `test_only=false`, `items`（配列） |
+| 各項目 | `clip`, `serve_id`, `serve_frame`, `release_frame`, `release_before_clip`（bool）, `provenance`, `ai_proposal`（元フレーム番号または null）, `confidence`（0〜1）, `evidence`, `reviewer`, `timestamp`（時差付き ISO 8601） |
 
-`ai_proposed` は提案値と同じで reviewer は null。`human_reviewed` は提案値を採用、
-`human_corrected` は訂正し、どちらもレビュアー名を残す。
-提案と採用フレームは 0 以上、前区間末尾以降、対象サーブ以下。
-未レビューがある場合は `generation.allow_unreviewed_release=true` が必要。
-このフラグで生成した版は manifest に `status=draft` と記録する。
+| provenance | reviewer | ai_proposal |
+|---|---|---|
+| `ai_proposed` | null | 採用フレームと一致 |
+| `human_reviewed` | 本人の記録名 | 採用フレームと一致 |
+| `human_corrected` | 本人の記録名 | 数値提案と採用フレームが異なる |
+| `human_annotated` | 本人の記録名 | null（AI の回答が `out`） |
+
+数値提案と採用フレームは 0 以上、前区間末尾以降、対象サーブ以下。
+全種別で `release_before_clip=true` はクリップ最初の区間で `release_frame=0` の場合に限る。
+区間は f0 から始まり、f0 で実際にリリースした場合は false で区別する。
+開始前の判定でも提案 0 の採用は reviewed、正の提案からの訂正は corrected、提案なしは annotated。
+未レビューを含む教師には `generation.allow_unreviewed_release=true` が必要で、指定すると manifest は `status=draft` になる。
 
 ### A2 のトス提案と本人レビュー
 
@@ -180,7 +186,7 @@ done
   A1 の `validate_releases` で検証後、`review/toss_releases.json` に保存する。版は run ID、`confidence=conf/2`、`reviewer=null`。
   通常項目の `evidence` は run ID と各回の窓・応答を含む JSON 文字列。
   再度 `out` の場合はその ID をレビューに残し、推定位置（なければ窓の先頭）周辺を枠なしで示す。
-  A1 は整数必須なので、数値が決まったサーブだけ検証して `toss_releases.partial.json` とし、全件版は作らない。
+  未解決があれば数値提案だけを検証して `toss_releases.partial.json` に保存し、全件版は作らない。どちらも schema 2。
 
 #### 探索窓と切り出し
 
@@ -195,6 +201,29 @@ done
    使用コマはそれぞれ `projected_ball`、`offscreen`、手首欠測は `missing_wrist` に記録する。
    通常は `tile=160`、`columns=6` の 960×480 px。コマ数が多いときは列数を増やし、幅を抑えるため最小96 pxまで縮小する。
    レビューは `review_tile=240`、`review_radius=6`。JPEG は200 KBを目安に品質を調整する。
+
+### A3 の本人判定と教師生成
+
+既存の `match001-v1` では A2 を再実行しない。版直下の `toss_review_decisions.json` と
+`outputs/mono_scene_fm/annotate/match001-v1/a2-v1/` の `manifest.json`、
+`review/review.json`、`review/toss_releases.partial.json` の SHA-256 を
+[固定値](toss/review.py) と照合する。旧 partial（schema 1、68件）のみここで明示的に変換する。
+タスク一覧は A2 が参照した schema 1 を保持する。新規一覧（schema 2）では派生注釈の版と SHA-256 も照合する。
+
+```bash
+.venv/bin/python -m src.tasks.mono_scene_fm.scripts.generate_dataset generation.stage=toss_review generation.run_id=a2-v1
+.venv/bin/python -m src.tasks.mono_scene_fm.scripts.generate_dataset generation.stage=teacher
+```
+
+- `toss_review` は全タスクの ID、clip、サーブ ID・フレーム、提案、conf を照合する。
+  `accept` は提案と同じ数値、`frame` は本人指定の数値、`before_clip` は null を要求する。
+  reviewer と reviewed_at を引き継ぎ、confidence は conf/2（AI 未送信の T034 は 0）。
+  evidence に A2 の根拠、各入力の SHA-256 と判定を記録する。
+- 現行の接触列と派生注釈で全区間を検証し、未レビューがなければ版直下に
+  `toss_releases.json`（`match001-releases-v1`）を新規作成する。
+  75件のうち reviewed 68件、annotated 7件、corrected 0件。開始前は T007 と T034。
+- `teacher/manifest.json` の期待値は `status=reviewed`、`test_only=false`、`runs=75`。
+  train 176例、val 44例。タスク一覧、派生注釈、リリースの SHA-256 を記録する。両段階とも既存出力は上書きしない。
 
 ## 教師と評価列
 

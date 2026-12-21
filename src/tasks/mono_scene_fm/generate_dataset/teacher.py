@@ -23,6 +23,7 @@ from .dataset import Inputs, counts, example_name, provenance, publish
 from .inputs import CAMERAS, Arrays, court_rotation
 from .players import player_arrays
 from .scene import Scene
+from .tasks import TaskList
 
 
 def targets(
@@ -50,6 +51,7 @@ def generate_teacher(
     *,
     allow_unreviewed_release: bool,
     test_only: bool,
+    tasks: TaskList | None = None,
 ) -> dict[str, Any]:
     selected = {name for name, _ in inputs.rows}
     overrides, identity = read_overrides(inputs.root.parent, selected)
@@ -66,6 +68,11 @@ def generate_teacher(
         runs[name] = contact_runs(name, scene.events, ignored)
     if not test_only and set(runs) != selected:
         raise ValueError("Expected exactly one scene per selected clip")
+    if not test_only:
+        if tasks is None:
+            raise ValueError("Teacher requires the toss task list")
+        tasks.check_runs(runs, identity)
+        identity["tasks_sha256"] = tasks.sha256
     raw = release_path.read_bytes()
     json_object(
         raw, release_path.name

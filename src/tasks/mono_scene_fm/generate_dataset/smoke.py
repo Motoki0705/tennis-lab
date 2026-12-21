@@ -31,6 +31,7 @@ def _test_releases(by_clip: dict[str, list[Run]], path: Path) -> None:
                     serve_id=run.first.source_event_id,
                     serve_frame=run.first.frame,
                     release_frame=run.first.frame,
+                    release_before_clip=False,
                     provenance="ai_proposed",
                     ai_proposal=run.first.frame,
                     confidence=0.0,
@@ -40,7 +41,7 @@ def _test_releases(by_clip: dict[str, list[Run]], path: Path) -> None:
                 )
             )
     releases = Releases(
-        schema_version=1,
+        schema_version=2,
         version="s5-test-only",
         test_only=True,
         created_by="S5",

@@ -179,3 +179,34 @@ def test_clip_058_other_ball_preserved_in_teacher_and_skipped_only_for_runs(
             f = archive["frame"]
             expected = ((f >= 145) & (f <= 193)) | ((f >= 450) & (f <= 707))
             np.testing.assert_array_equal(archive["ball_weight"], expected)
+
+
+@pytest.mark.local_data
+def test_frozen_a2_and_decisions_cover_all_reviewed_runs() -> None:
+    from collections import Counter
+
+    from src.tasks.mono_scene_fm.toss.review import reviewed_releases
+
+    dataset = PROJECT_ROOT / "data/mono_scene_fm/match001-v1"
+    root = PROJECT_ROOT / "outputs/mono_scene_fm/annotate/match001-v1/a2-v1"
+    match = Match.open(MatchLayout.under(PROJECT_ROOT / "data", "match_001").root)
+    doc = reviewed_releases(dataset, root, match, Inputs(match, dataset))
+    assert doc.version == "match001-releases-v1" and not doc.test_only
+    assert Counter(r.provenance for r in doc.items) == {
+        "human_reviewed": 68,
+        "human_annotated": 7,
+    }
+    assert [
+        (r.clip, r.serve_id, r.release_frame, r.ai_proposal, r.confidence)
+        for r in doc.items
+        if r.release_before_clip
+    ] == [("clip_008", "e001", 0, None, 0), ("clip_039", "e001", 0, 0, 0)]
+    assert [r.release_frame for r in doc.items if r.ai_proposal is None] == [
+        0,
+        591,
+        42,
+        44,
+        404,
+        20,
+        44,
+    ]

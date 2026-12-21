@@ -39,6 +39,7 @@ class Generation(Document):
         "toss_run",
         "toss_retry",
         "toss_finish",
+        "toss_review",
     ]
     toss: TossSettings = TossSettings()
     dataset: str

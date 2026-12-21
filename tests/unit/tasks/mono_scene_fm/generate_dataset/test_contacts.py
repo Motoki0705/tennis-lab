@@ -197,6 +197,7 @@ def _release(frame: int, toss: int) -> Release:
         serve_id=f"e{frame}",
         serve_frame=frame,
         release_frame=toss,
+        release_before_clip=False,
         provenance="ai_proposed",
         ai_proposal=toss,
         confidence=0.8,
@@ -208,7 +209,7 @@ def _release(frame: int, toss: int) -> Release:
 
 def _validate(items: list[Release], *, draft: bool = False) -> np.ndarray:
     document = Releases(
-        schema_version=1, version="v1", created_by="A2", test_only=False, items=items
+        schema_version=2, version="v1", created_by="A2", test_only=False, items=items
     )
     intervals: np.ndarray = validate_releases(
         document,
@@ -272,7 +273,7 @@ def test_rejects_missing_duplicate_test_only_and_nonserve_starts() -> None:
     with pytest.raises(ValueError, match="Duplicate"):
         _validate([item, item], draft=True)
     doc = Releases(
-        schema_version=1, version="s5", created_by="test", test_only=True, items=[item]
+        schema_version=2, version="s5", created_by="test", test_only=True, items=[item]
     )
     with pytest.raises(ValueError, match="Test-only"):
         validate_releases(doc, {}, allow_unreviewed_release=True, test_only=False)
@@ -298,3 +299,89 @@ def test_rejects_missing_duplicate_test_only_and_nonserve_starts() -> None:
 def test_strict_json_record(invalid: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         Release.model_validate({**_release(78, 42).model_dump(), **invalid})
+
+
+@pytest.mark.parametrize(
+    ("provenance", "proposal"),
+    [
+        ("ai_proposed", 0),
+        ("human_reviewed", 0),
+        ("human_corrected", 12),
+        ("human_annotated", None),
+    ],
+)
+def test_before_clip_and_observed_zero_have_same_interval(
+    provenance: str,
+    proposal: int | None,
+) -> None:
+    for before in (True, False):
+        first = _release(78, 0).model_copy(
+            update=dict(
+                provenance=provenance,
+                ai_proposal=proposal,
+                reviewer=None if provenance == "ai_proposed" else "reviewer",
+                release_before_clip=before,
+            )
+        )
+        second = _release(659, 600).model_copy(
+            update=dict(
+                provenance="human_annotated", ai_proposal=None, reviewer="reviewer"
+            )
+        )
+        assert _validate(
+            [first, second], draft=provenance == "ai_proposed"
+        ).tolist() == [[0, 124], [600, 700]]
+
+
+@pytest.mark.parametrize(
+    ("provenance", "proposal", "reviewer"),
+    [
+        ("ai_proposed", None, None),
+        ("ai_proposed", 1, None),
+        ("human_reviewed", None, "reviewer"),
+        ("human_reviewed", 1, "reviewer"),
+        ("human_corrected", None, "reviewer"),
+        ("human_corrected", 0, "reviewer"),
+        ("human_annotated", 0, "reviewer"),
+        ("human_annotated", None, None),
+    ],
+)
+def test_before_clip_does_not_relax_review_requirements(
+    provenance: str,
+    proposal: int | None,
+    reviewer: str | None,
+) -> None:
+    first = _release(78, 0).model_copy(
+        update=dict(
+            provenance=provenance,
+            ai_proposal=proposal,
+            reviewer=reviewer,
+            release_before_clip=True,
+        )
+    )
+    with pytest.raises(ValueError, match="inconsistent review"):
+        _validate([first, _release(659, 600)], draft=True)
+
+
+def test_before_clip_requires_first_run_even_if_previous_end_is_zero() -> None:
+    first = _release(78, 1).model_copy(update={"release_before_clip": True})
+    with pytest.raises(ValueError, match="before_clip"):
+        _validate([first, _release(659, 600)], draft=True)
+    runs = contact_runs("clip_002", _contacts())[:2]
+    runs[0] = Run(replace(runs[0].first, frame=0, source_event_id="e0"), 0)
+    doc = Releases(
+        schema_version=2,
+        version="test",
+        created_by="test",
+        test_only=False,
+        items=[
+            _release(0, 0),
+            _release(659, 0).model_copy(update={"release_before_clip": True}),
+        ],
+    )
+    with pytest.raises(ValueError, match="before_clip"):
+        validate_releases(
+            doc, {"clip_002": runs}, allow_unreviewed_release=True, test_only=False
+        )
+    with pytest.raises(ValueError, match="schema_version"):
+        Releases.model_validate({**doc.model_dump(), "schema_version": 1})

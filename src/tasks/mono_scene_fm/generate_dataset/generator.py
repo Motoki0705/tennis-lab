@@ -11,7 +11,7 @@ from .scene import read_scene
 from .sheets import render_tasks
 from .smoke import smoke
 from .source import Match
-from .tasks import generate_tasks
+from .tasks import TaskList, generate_tasks
 from .teacher import generate_teacher
 
 
@@ -24,6 +24,10 @@ def generate(request: Request) -> dict[str, Any]:
             directory=str(dataset / "inputs"), counts=generate_inputs(match, dataset)
         )
     inputs = Inputs(match, dataset)
+    if g.stage == "toss_review":
+        from ..toss.review import review
+
+        return review(request, match, inputs)
     if g.stage.startswith("toss_"):
         from ..toss.pipeline import propose
 
@@ -50,6 +54,7 @@ def generate(request: Request) -> dict[str, Any]:
             release,
             allow_unreviewed_release=g.allow_unreviewed_release,
             test_only=False,
+            tasks=TaskList.read(match, dataset, inputs),
         )
         return dict(directory=str(dataset / "teacher"), **summary)
     raise ValueError(f"Unknown stage {g.stage}")

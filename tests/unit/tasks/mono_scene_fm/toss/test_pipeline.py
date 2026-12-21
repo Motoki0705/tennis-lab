@@ -59,6 +59,7 @@ def test_only_explicit_clip_start_exception_gets_fixed_frame() -> None:
     row = _decision(special, None)
     assert row["special"] and not row["attempts"]
     item = release(row, "v1")
+    assert item.release_before_clip
     assert item.release_frame == 0 and item.evidence == "クリップ開始時点でリリース済み"
     with pytest.raises(ValueError):
         _decision(dict(special, clip="clip_058"), None)

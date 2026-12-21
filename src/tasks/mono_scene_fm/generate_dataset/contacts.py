@@ -33,6 +33,9 @@ def _iso_timestamp(value: object) -> object:
     return value
 
 
+Timestamp = Annotated[AwareDatetime, BeforeValidator(_iso_timestamp)]
+
+
 class ContactOverride(Document):
     clip: Text
     event_id: Text
@@ -40,7 +43,7 @@ class ContactOverride(Document):
     action: Literal["ignore_for_runs"]
     reason: Text
     decided_by: Text
-    timestamp: Annotated[AwareDatetime, BeforeValidator(_iso_timestamp)]
+    timestamp: Timestamp
 
 
 class ContactOverrides(Document):
@@ -94,21 +97,31 @@ def read_overrides(
     )
 
 
+HumanProvenance = Literal["human_reviewed", "human_corrected", "human_annotated"]
+
+
+def human_provenance(frame: int, proposal: int | None) -> HumanProvenance:
+    if proposal is None:
+        return "human_annotated"
+    return "human_reviewed" if frame == proposal else "human_corrected"
+
+
 class Release(Document):
     clip: Text
     serve_id: Text
     serve_frame: Frame
     release_frame: Frame
-    provenance: Literal["ai_proposed", "human_reviewed", "human_corrected"]
-    ai_proposal: Frame
+    release_before_clip: bool
+    provenance: Literal["ai_proposed"] | HumanProvenance
+    ai_proposal: Frame | None
     confidence: Annotated[float, Field(ge=0, le=1)]
     evidence: Text
     reviewer: Text | None
-    timestamp: AwareDatetime
+    timestamp: Timestamp
 
 
 class Releases(Document):
-    schema_version: Literal[1]
+    schema_version: Annotated[int, Field(ge=2, le=2)]
     version: Text
     created_by: Text
     test_only: bool
@@ -187,23 +200,34 @@ def validate_releases(
     for name, runs in by_clip.items():
         spans = []
         previous = 0
-        for run in runs:
+        for index, run in enumerate(runs):
             run.require_serve(name)
             key = name, run.first.source_event_id
             if key not in records:
                 raise ValueError(f"Missing release {key}")
             item = records.pop(key)
+            if item.release_before_clip and (index != 0 or item.release_frame != 0):
+                raise ValueError(
+                    f"{key}: before_clip requires frame 0 of the first run"
+                )
+            proposal = item.ai_proposal
             if (
                 item.serve_frame != run.first.frame
                 or not previous <= item.release_frame <= item.serve_frame
-                or not previous <= item.ai_proposal <= item.serve_frame
+                or (
+                    proposal is not None
+                    and not previous <= proposal <= item.serve_frame
+                )
             ):
                 raise ValueError(f"{key}: invalid serve or release frame")
             unreviewed = item.provenance == "ai_proposed"
-            corrected = item.provenance == "human_corrected"
-            if unreviewed != (item.reviewer is None) or corrected != (
-                item.release_frame != item.ai_proposal
-            ):
+            if item.reviewer is None:
+                consistent = unreviewed and proposal == item.release_frame
+            else:
+                consistent = item.provenance == human_provenance(
+                    item.release_frame, proposal
+                )
+            if not consistent:
                 raise ValueError(f"{key}: inconsistent review provenance")
             if unreviewed and not allow_unreviewed_release:
                 raise ValueError(f"{key}: unreviewed release")
