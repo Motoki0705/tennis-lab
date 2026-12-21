@@ -9,13 +9,25 @@
 |---|---|---|
 | `purpose` | `smoke` | 本番のみ `production` |
 | `width`, `heads`, `layers` | 128, 4, 2 | 幅 D は4の倍数、head 幅は偶数。層数 L |
+| `rope_max_rad_per_s`, `rope_base` | 30, 10000 | 時間 RoPE の最高角周波数（正、rad/s）と底（1より大） |
 | `steps` | 4 | Euler の K |
 | `tau` | `uniform` | U[0,1) または `logit_normal` で sigmoid(N(0,1)) |
 | `projection`, `projection_rank` | `linear`, null | 2048→D。`factorized` は正の rank r で 2048→r→D、バイアスは最後だけ |
-| `updates`, `learning_rate` | 32, 0.0003 | 固定更新回数と固定学習率 |
+| `updates`, `learning_rate` | 32, 0.0003 | 固定更新回数と最大学習率 |
+| `warmup_updates`, `schedule` | 4, `constant` | 線形ウォームアップの更新数（0で無効）、その後は `constant` または `cosine` |
+| `ema_decay` | 0.9 | EMA の減衰率（0以上1未満）。明示的な null で無効 |
 | `checkpoint_every`, `validate_every` | 16, 16 | 保存・損失監視の更新間隔。最終更新でも実施 |
 
-幅・heads・層数・K・τ の分布・c の射影は本人の判断待ち。本番の更新回数も val を見る前に決める。
+本番で本人が決める項目は次の通り。更新回数は val を見る前に固定する。
+
+- モデル幅、ヘッド数、層数
+- 時間 RoPE の最高角周波数と底
+- Euler ステップ数 K と生成時刻 τ の分布
+- 視覚特徴 c の射影方式と、低ランク射影の場合のランク
+- 更新回数、最大学習率、ウォームアップ更新数、学習率スケジュール
+- EMA の有無と減衰率
+
+本番設定には保存と損失監視の間隔も明記する。
 
 ## 状態と速度場
 
@@ -26,11 +38,18 @@
 - 視覚特徴を共有線形射影し、行・列に幅の半分ずつの2D sinusoidal位置を加算。
   各層で時刻 k の5トークンだけが `k//2` 番の 14×24 特徴へ cross attention する。
   隣り合う2時刻の10クエリを束ねて鍵・値を共有する。softmax の範囲は各クエリの336点。
-  奇数長で余る5クエリは出力を即座に捨てる。クエリには `k/30 − patch_center_s` 秒の
-  線形射影を加える。通常は −1/60、+1/60、末尾複製時は0。
+  奇数長で余る5クエリは出力を即座に捨てる。中心からのずれを半フレーム（1/60秒）単位の
+  `60 × (k/30 − patch_center_s)` に変換し、−1、+1、末尾複製時は0を線形射影して加える。
+  smoke の初期値（seed 42）で同じ状態を2時刻に入力し、各層・各物体で Q 射影後の差の
+  次元方向 RMS が 1/3 以上かを検査する。線形層2段の標準初期化で差の期待二乗平均は
+  4/9 になるため、その平方根 2/3 の半分を基準とした。
 - 続いて全 `5F+4` トークンで双方向 self attention、幅4D の GELU FFN。
-  RoPE の位置は5物体で同じ経過秒。静的4個は回転を恒等に保ち、cross attention を通さず、
-  全時刻と self attention で情報を交換する。各副層の前に `1000τ` の sinusoidal 埋め込みと
+  時間 RoPE の位置は5物体で共通の経過秒。head 内のペア i の角周波数は
+  `ω_i = rope_max_rad_per_s × rope_base^(−2i/d_head)`。smoke の最高周波数では
+  隣の時刻と 1 rad 差になり、フレーム番号を使う標準 RoPE と同じ位相になる。
+  静的4個は cross attention を通さず、恒等回転のため先頭時刻（位置0）と同じ相対位置の偏りを持つ。
+  β と scale はクリップ全体で共有し、専用の埋め込みと双方向 self attention で全時刻から情報を集められるため、今回はこの偏りを許容する。
+  各副層の前に `1000τ` の sinusoidal 埋め込みと
   MLP から得た AdaLN の倍率とシフトを使う。CUDA では BF16 autocast と Flash / efficient SDPA を使う。
   窓分割・時刻の間引き・系列長による切り捨ては行わない。
 
@@ -51,16 +70,24 @@
    時刻・物体をまとめて平均する。重みの総和が0ならその項は0。3項を等係数で加算し、
    `ball`、`players`、`static`、`total` を別々に記録する。
 3. [runner](runner.py) は seed 42、1更新1例、epoch ごとに `42 + epoch` でシャッフル。
-   AdamW（weight decay 0.01、勾配ノルム上限1）で固定回数更新する。val は固定乱数の
-   損失監視だけに使う。S3 では2例の固定乱数損失を開始前と最後で比べ、低下しなければ停止する。
+   AdamW（weight decay 0.01、勾配ノルム上限1）で固定回数更新する。1始まりの更新番号を j、
+   ウォームアップ長を W とし、最初の W 更新は最大学習率の j/W 倍を使う。
+   `constant` はその後一定。`cosine` は `max(1,W)` 回目の最大値から半周期で減衰し、
+   最終更新に0を使う。各更新で実際に使った値を `learning_rate` に記録する。
+   val は固定乱数の損失監視だけに使う。S3 では2例の固定乱数損失を開始前と最後で比べ、
+   低下しなければ停止する。S3 の probe と val は常に学習中の重みで計算する。
 4. `config.json`、`logs/version_0/metrics.jsonl`、`logs/version_0/checkpoints/` に保存する。
    途中は `resume-0.ckpt` と `resume-1.ckpt` を交互に使い、最終だけ `last.ckpt` にする。
-   重み、optimizer、更新番号、乱数状態、train 統計、設定、commit、Torch 版、データ・特徴の版と
-   SHA-256 を保持する。保存ごとに ArtifactStore で Drive に送り、最後に `checkpoint.json`
+   学習中の重み、設定時の EMA、optimizer、学習率スケジューラ、更新番号、乱数状態、
+   train 統計、設定、commit、Torch 版、データ・特徴の版と SHA-256 を保持する。
+   再開時は保存した学習率と更新番号の整合性も検査する。保存ごとに ArtifactStore で Drive に送り、最後に `checkpoint.json`
    でファイル名と SHA-256 を公開する。再開は未完の同一条件に限り、次の更新から新しい run に保存する。
 5. [推論](../inference/euler.py) の入力は学習済みモデルと保存統計、1例の特徴・時刻数・seed。
    初期ノイズから `τ=i/K` で速度の 1/K を加える操作を i=0,…,K−1 で反復し、物理単位に戻す。
-   S4 では S3 保存直前の seed 0 出力を全要素で照合する。許容差は絶対・相対とも0。
+   `ema_decay` が数値なら初期重みを複製し、AdamW 更新後に毎回 `EMA ← decay × EMA + (1−decay) × model`
+   とする。S3 保存直前の参照生成、S4、評価、可視化にはこの EMA を使い、null のときだけ学習中の重みを使う。
+   `summary.json`、`seed0.json`、`diversity.json`、`best_of_8.json` の `generation_weights` に
+   `ema` または `model` を記録する。S4 は参照生成の seed 0 出力を全要素で照合する。許容差は絶対・相対とも0。
    判定は同じ実行環境に限定し、CPU と A100 の間の一致は要求しない。
 
 ## 評価表と再生
@@ -109,7 +136,8 @@ val 11クリップの単純平均の順に行う。p90・最高速度も例別�
 | 318 | 1,594 | 90.9 GFLOP | 208.7 MiB | 13.0 MiB |
 | 1,056 | 5,284 | 361.6 GFLOP | 693 MiB | 43.3 MiB |
 
-最長時に学習パラメータ・勾配・AdamW の FP32 状態で約18 MiB。特徴、射影、全層の K/V を加え約928 MiB。
+最長時に学習パラメータ・勾配・AdamW の FP32 状態で約18 MiB。EMA は学習パラメータ数を変えず、
+FP32 重みの複製に約4.5 MiB を使う。特徴、射影、全層の K/V を加え約932 MiB。
 逆伝播の作業域に射影4個分、層ごとに FP32 `N×D` を40個分と仮定すると約1.28 GiB。
 CUDA context、allocator の予約、SDPA 実装の差を除く概算。上限は S3 の allocated / reserved と LSF で確認する。
 

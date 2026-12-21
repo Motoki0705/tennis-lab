@@ -120,11 +120,13 @@ def main() -> None:
             info["source_sha256"] = file_sha256(checkpoint)
         if stage in ("train", "s3"):
             archive = store(output, os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"])
+            info["generation_weights"] = cfg.generation_weights
             info["result"] = train(cfg, dataset, archive, commit, device, checkpoint)
         else:
             if checkpoint is None:
                 raise ValueError("A training run is required")
             model, stats, saved = restore(checkpoint, cfg, dataset, commit, device)
+            info["generation_weights"] = model.weight_source
             if stage == "s4":
                 info["max_abs"] = reproduce(model, stats, dataset.train, saved)
             else:

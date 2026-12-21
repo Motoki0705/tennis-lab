@@ -10,9 +10,10 @@ from src.tasks.mono_scene_fm.evaluation.metrics import correspondence, pa_errors
 from src.tasks.mono_scene_fm.evaluation.report import aggregate
 from src.tasks.mono_scene_fm.inference.euler import generate
 from src.tasks.mono_scene_fm.models.state import Scene, Statistics, noise
-from src.tasks.mono_scene_fm.models.transformer import Velocity
+from src.tasks.mono_scene_fm.models.transformer import Velocity, temporal_phase
 from src.tasks.mono_scene_fm.training.data import Example
 from src.tasks.mono_scene_fm.training.objective import masked_mse
+from src.tasks.mono_scene_fm.training.runner import lr_factor
 from src.utils.paths import PROJECT_ROOT
 
 
@@ -22,41 +23,110 @@ def config(**changes: object) -> FlowConfig:
         width=16,
         heads=2,
         layers=1,
+        rope_max_rad_per_s=30.0,
+        rope_base=10000.0,
         steps=4,
         tau="uniform",
         projection="linear",
         projection_rank=None,
         updates=4,
         learning_rate=0.001,
+        warmup_updates=0,
+        schedule="constant",
+        ema_decay=None,
         checkpoint_every=2,
         validate_every=2,
     )
     return FlowConfig(**{**values, **changes})
 
 
-def test_smoke_and_explicit_dimensions() -> None:
+def smoke_config() -> FlowConfig:
     path: Path = PROJECT_ROOT / "src/tasks/mono_scene_fm/configs/fm_smoke.json"
-    cfg = FlowConfig.model_validate_json(path.read_bytes())
+    cfg: FlowConfig = FlowConfig.model_validate_json(path.read_bytes())
+    return cfg
+
+
+def test_smoke_and_explicit_dimensions() -> None:
+    cfg = smoke_config()
     assert cfg.purpose == "smoke"
     assert sum(p.numel() for p in Velocity(cfg).parameters()) == 1_174_731
+    for key in (
+        "rope_max_rad_per_s",
+        "rope_base",
+        "warmup_updates",
+        "schedule",
+        "ema_decay",
+    ):
+        with pytest.raises(ValueError, match=key):
+            FlowConfig.model_validate(cfg.model_dump(exclude={key}))
     with pytest.raises(ValueError, match="RoPE"):
         config(heads=3)
     with pytest.raises(ValueError, match="rank"):
         config(projection="factorized")
 
 
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"rope_max_rad_per_s": 0.0},
+        {"rope_base": 1.0},
+        {"warmup_updates": -1},
+        {"warmup_updates": 5},
+        {"schedule": "cosine", "warmup_updates": 4},
+        {"schedule": "linear"},
+        {"ema_decay": -0.1},
+        {"ema_decay": 1.0},
+    ],
+)
+def test_invalid_frequency_schedule_or_decay(changes: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        config(**changes)
+
+
+def test_warmup_and_zero_based_scheduler_endpoints() -> None:
+    smoke = smoke_config()
+    assert [lr_factor(smoke, n) for n in range(6)] == [0.25, 0.5, 0.75, 1, 1, 1]
+    assert lr_factor(smoke, smoke.updates - 1) == 1
+    cosine = config(schedule="cosine", warmup_updates=0)
+    assert [lr_factor(cosine, n) for n in range(4)] == pytest.approx([1, 0.75, 0.25, 0])
+
+
+def test_smoke_angular_step_through_longest_clip() -> None:
+    phase = temporal_phase(torch.arange(1056), smoke_config())
+    fastest = phase[:-4, 0].view(1056, 5)
+    assert torch.equal(fastest.diff(dim=0), torch.ones(1055, 5))
+    assert torch.count_nonzero(phase[-4:]) == 0
+
+
+def test_initial_paired_queries() -> None:
+    torch.manual_seed(42)
+    model = Velocity(smoke_config())
+    cond = model.condition(torch.zeros(1, 14, 24, 2048), 2)
+    # Inspect actual Q after the learned projection. Each pair has identical state.
+    projected = []
+    for block in model.layers:
+        with block.cross.query.register_forward_hook(
+            lambda _layer, _inputs, q: projected.append(q.detach())
+        ):
+            block.attend_video(torch.zeros(2, 5, model.cfg.width), cond)
+    assert len(projected) == 2
+    for q in projected:
+        diff = q[0, :5] - q[0, 5:]
+        assert diff.square().mean(-1).sqrt().min() >= 1 / 3
+
+
 def test_patch_isolation_odd_last_center_and_temporal_positions() -> None:
-    m = Velocity(config())
+    m = Velocity(config(rope_max_rad_per_s=15.0, rope_base=16.0))
     with torch.no_grad():
         m.offset.weight.fill_(1)
         m.offset.bias.zero_()
     features = torch.randn(2, 14, 24, 2048)
     cond = m.condition(features, 3)
-    torch.testing.assert_close(
-        cond.offset[:, 0, 0], torch.tensor([-1 / 60, 1 / 60, 0.0])
-    )
-    expected = torch.tensor([0.0] * 5 + [1 / 30] * 5 + [2 / 30] * 5 + [0.0] * 4)
-    torch.testing.assert_close(cond.phase[:, 0], expected)
+    torch.testing.assert_close(cond.offset[:, 0, 0], torch.tensor([-1.0, 1.0, 0.0]))
+    # With head width 8 and base 16 the frequency halves at each pair.
+    step = torch.tensor([0.5, 0.25, 0.125, 0.0625])
+    expected = torch.tensor([0] * 5 + [1] * 5 + [2] * 5 + [0] * 4)
+    torch.testing.assert_close(cond.phase, expected[:, None] * step)
     assert m.grid[1, 0] == 0 and m.grid[24, 8] == 0
     assert m.grid[1, 8] == pytest.approx(np.sin(1)) and m.grid[24, 0] == pytest.approx(
         np.sin(1)

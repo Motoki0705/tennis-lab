@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 import time
+from copy import deepcopy
 from pathlib import Path
 
 import torch
@@ -26,6 +28,20 @@ LAST = Path("logs/version_0/checkpoints/last.ckpt")
 RECOVERY = (LAST.with_name("resume-0.ckpt"), LAST.with_name("resume-1.ckpt"))
 
 
+def lr_factor(cfg: FlowConfig, completed: int) -> float:
+    """LambdaLR prepares the *next* update, including update 1 at construction."""
+    step = completed + 1
+    if step <= cfg.warmup_updates:
+        return float(step / cfg.warmup_updates)
+    if cfg.schedule == "constant":
+        return 1.0
+    if step >= cfg.updates:
+        return 0.0
+    peak = max(1, cfg.warmup_updates)
+    progress = (step - peak) / (cfg.updates - peak)
+    return 0.5 * (1.0 + math.cos(math.pi * progress))
+
+
 def restore(
     path: Path,
     cfg: FlowConfig,
@@ -43,13 +59,17 @@ def restore(
         or saved["seed"] != SEED
         or saved["torch"] != str(torch.__version__)
         or saved["device"] != device.type
+        or saved["generation_weights"] != cfg.generation_weights
+        or ("ema" in saved) != (cfg.ema_decay is not None)
         or not 0 < saved["step"] <= cfg.updates
         or final
         and saved["step"] != cfg.updates
     ):
         raise ValueError("Incompatible checkpoint provenance, settings or step")
     model = Velocity(cfg)
-    model.load_state_dict(saved["model"], strict=True)
+    # The optimizer always resumes from the live parameters.
+    model.weight_source = cfg.generation_weights if final else "model"
+    model.load_state_dict(saved[model.weight_source], strict=True)
     stats = Statistics(Scene(*saved["mean"]), Scene(*saved["std"]))
     return model.to(device).eval(), stats.to(device), saved
 
@@ -111,8 +131,24 @@ def train(
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=cfg.learning_rate, weight_decay=0.01
     )
+    scheduler = torch.optim.lr_scheduler.LambdaLR(
+        optimizer, lambda completed: lr_factor(cfg, completed)
+    )
+    ema = None
+    if cfg.ema_decay is not None:
+        ema = deepcopy(model).eval().requires_grad_(False)
+        ema.weight_source = "ema"
     if resume is not None:
         optimizer.load_state_dict(saved["optimizer"])
+        scheduler.load_state_dict(saved["scheduler"])
+        if (
+            scheduler.last_epoch != start
+            or scheduler.get_last_lr() != [cfg.learning_rate * lr_factor(cfg, start)]
+            or scheduler.get_last_lr() != [optimizer.param_groups[0]["lr"]]
+        ):
+            raise ValueError("Scheduler and optimizer disagree with the saved step")
+        if ema is not None:
+            ema.load_state_dict(saved["ema"], strict=True)
         del saved
     provenance = dict(
         config=cfg.model_dump(),
@@ -122,6 +158,7 @@ def train(
         device=device.type,
         torch=str(torch.__version__),
         initial_probe=probe,
+        generation_weights=cfg.generation_weights,
     )
     store.publish_file(save_json(dict(**provenance, start=start), root / "config.json"))
     log = root / "logs/version_0/metrics.jsonl"
@@ -137,7 +174,14 @@ def train(
         terms["total"].backward()
         loss = numbers(terms)
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
+        lr = optimizer.param_groups[0]["lr"]
         optimizer.step()
+        scheduler.step()
+        if ema is not None:
+            assert cfg.ema_decay is not None
+            with torch.no_grad():
+                for avg, live in zip(ema.parameters(), model.parameters(), strict=True):
+                    avg.lerp_(live, 1 - cfg.ema_decay)
         if device.type == "cuda":
             torch.cuda.synchronize(device)
         step = i + 1
@@ -146,6 +190,7 @@ def train(
             step=step,
             name=sample.name,
             frames=sample.frames,
+            learning_rate=lr,
             seconds=time.monotonic() - tic,
             train=loss,
         )
@@ -166,8 +211,9 @@ def train(
             # S4 compares against what the in-memory S3 model actually produced.
             reference = {}
             if last and smoke:
+                generator = model.eval() if ema is None else ema
                 reference = {
-                    e.name: tuple(generate(model.eval(), stats, e.features, e.frames))
+                    e.name: tuple(generate(generator, stats, e.features, e.frames))
                     for e in data.train
                 }
             # Never overwrite the file referenced by the published manifest
@@ -182,6 +228,8 @@ def train(
                     step=step,
                     model=model.state_dict(),
                     optimizer=optimizer.state_dict(),
+                    scheduler=scheduler.state_dict(),
+                    **({"ema": ema.state_dict()} if ema is not None else {}),
                     rng=rng.get_state(),
                     mean=tuple(stats.mean),
                     std=tuple(stats.std),

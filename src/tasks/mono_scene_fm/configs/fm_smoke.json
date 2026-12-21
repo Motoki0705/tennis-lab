@@ -1,0 +1,19 @@
+{
+  "purpose": "smoke",
+  "width": 128,
+  "heads": 4,
+  "layers": 2,
+  "rope_max_rad_per_s": 30.0,
+  "rope_base": 10000.0,
+  "steps": 4,
+  "tau": "uniform",
+  "projection": "linear",
+  "projection_rank": null,
+  "updates": 32,
+  "learning_rate": 0.0003,
+  "warmup_updates": 4,
+  "schedule": "constant",
+  "ema_decay": 0.9,
+  "checkpoint_every": 16,
+  "validate_every": 16
+}

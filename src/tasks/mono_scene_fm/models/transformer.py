@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import torch
 from torch import Tensor, nn
@@ -12,14 +12,26 @@ from ..configuration.flow import FlowConfig
 from .state import Scene
 
 
-def angles(x: Tensor, width: int) -> Tensor:
+def angles(x: Tensor, width: int, *, max_frequency: float, base: float) -> Tensor:
     i = torch.arange(0, width, 2, device=x.device, dtype=torch.float32)
-    return x[..., None] * (10000.0 ** (-i / width))
+    return x[..., None] * (max_frequency * base ** (-i / width))
 
 
 def sinusoid(x: Tensor, width: int) -> Tensor:
-    phase = angles(x, width)
+    phase = angles(x, width, max_frequency=1.0, base=10000.0)
     return torch.cat((phase.sin(), phase.cos()), -1)
+
+
+def temporal_phase(k: Tensor, cfg: FlowConfig) -> Tensor:
+    # Avoid rounding k/30 before applying the angular frequencies. At 30 rad/s
+    # the first channel then advances by exactly one even late in long clips.
+    seconds = F.pad((k.double() / 30).repeat_interleave(5), (0, 4))
+    return angles(
+        seconds,
+        cfg.width // cfg.heads,
+        max_frequency=cfg.rope_max_rad_per_s,
+        base=cfg.rope_base,
+    ).float()
 
 
 def spatial_grid(width: int) -> Tensor:
@@ -95,6 +107,7 @@ class Velocity(nn.Module):
     def __init__(self, cfg: FlowConfig):
         super().__init__()
         self.cfg = cfg
+        self.weight_source: Literal["model", "ema"] = "model"
         d = cfg.width
         sizes = [3] + [135] * 4 + [11] * 4
         self.inputs = nn.ModuleList(nn.Linear(n, d) for n in sizes)
@@ -124,15 +137,14 @@ class Velocity(nn.Module):
         projected = self.visual(features.flatten(1, 2))
         visual = projected + self.grid.to(projected.dtype)
         k = torch.arange(frames, device=features.device)
-        # k/30 - patch_center_s. The unpaired last frame is its own centre.
-        offset = (2 * (k % 2) - 1).float() / 60
+        # 60 * (k/30 - patch_center_s), in half-frames. The odd tail is centred.
+        offset = (2 * (k % 2) - 1).float()
         if frames % 2:
             offset[-1] = 0
-        seconds = F.pad((k / 30).repeat_interleave(5), (0, 4))
         return Condition(
             visual,
             self.offset(offset[:, None, None]),
-            angles(seconds, self.cfg.width // self.cfg.heads),
+            temporal_phase(k, self.cfg),
         )
 
     def forward(self, state: Scene, tau: Tensor, cond: Condition) -> Scene:

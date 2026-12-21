@@ -26,6 +26,7 @@ from src.tasks.mono_scene_fm.features.runtime import MODEL_SHA
 from src.tasks.mono_scene_fm.features.store import bind_version, metadata, save_example
 from src.tasks.mono_scene_fm.inference.euler import generate
 from src.tasks.mono_scene_fm.models.state import Scene
+from src.tasks.mono_scene_fm.models.transformer import Velocity
 from src.tasks.mono_scene_fm.training.data import (
     Dataset,
     Example,
@@ -35,6 +36,7 @@ from src.tasks.mono_scene_fm.training.data import (
 from src.tasks.mono_scene_fm.training.runner import (
     LAST,
     RECOVERY,
+    monitor,
     reproduce,
     restore,
     train,
@@ -203,29 +205,36 @@ def test_verified_rows_and_train_moments_do_not_use_fills(files) -> None:
         load_dataset(*files, smoke=True)
 
 
-def config(purpose="smoke") -> FlowConfig:
+def config(purpose: str, *, ema_decay: float | None, schedule: str) -> FlowConfig:
     return FlowConfig(
         purpose=purpose,
         width=16,
         heads=2,
         layers=1,
+        rope_max_rad_per_s=30.0,
+        rope_base=10000.0,
         steps=2,
         tau="logit_normal",
         projection="linear",
         projection_rank=None,
         updates=6,
         learning_rate=0.001,
+        warmup_updates=2,
+        schedule=schedule,
+        ema_decay=ema_decay,
         checkpoint_every=3,
         validate_every=3,
     )
 
 
-def test_resume_replays_optimizer_rng_and_next_example(files, tmp_path: Path) -> None:
+def test_resume_replays_optimizer_schedule_ema_rng_and_next_example(
+    files, tmp_path: Path
+) -> None:
     d = load_dataset(*files, smoke=True)
     val = example("clip_val", 3, "val")
     data = Dataset(d.train, [val], dict(smoke=False))
     run = LocalArtifactStore(tmp_path / "full")
-    cfg = config("production")
+    cfg = config("production", ema_decay=0.9, schedule="cosine")
     full = train(cfg, data, run, "abc", CPU)
     interrupted = run.local_root / RECOVERY[1]
     with pytest.raises(ValueError, match="step"):
@@ -234,32 +243,85 @@ def test_resume_replays_optimizer_rng_and_next_example(files, tmp_path: Path) ->
     after = train(cfg, data, resumed, "abc", CPU, interrupted)
     assert full["final"]["val"] == after["final"]["val"]
     assert full["final"]["train"] == after["final"]["train"]
-    logs = [
-        json.loads(
-            (store.local_root / "logs/version_0/metrics.jsonl")
-            .read_text()
-            .splitlines()[idx]
-        )
-        for store, idx in ((run, 3), (resumed, 0))
-    ]
-    assert logs[0]["name"] == logs[1]["name"] and logs[0]["train"] == logs[1]["train"]
+
+    def updates(store: LocalArtifactStore):
+        path = store.local_root / "logs/version_0/metrics.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()]
+
+    logs = updates(run)
+    assert [row["learning_rate"] for row in logs] == pytest.approx(
+        [0.0005, 0.001, 0.00085355339, 0.0005, 0.00014644661, 0.0]
+    )
+    for original, recovered in zip(logs[3:], updates(resumed), strict=True):
+        for key in ("name", "step", "learning_rate", "train"):
+            assert original[key] == recovered[key]
     a, b = (
         torch.load(store.local_root / LAST, weights_only=True)
         for store in (run, resumed)
     )
-    for key in ("model", "optimizer", "rng", "mean", "std"):
+    for key in ("model", "ema", "optimizer", "scheduler", "rng", "mean", "std"):
         torch.testing.assert_close(a[key], b[key], atol=0, rtol=0)
+    assert a["scheduler"]["last_epoch"] == 6
+    assert a["scheduler"]["_last_lr"] == [0.0]
     with pytest.raises(ValueError, match="provenance"):
         restore(run.local_root / LAST, cfg, data, "different", CPU)
+    damaged = torch.load(interrupted, weights_only=True)
+    damaged["scheduler"]["last_epoch"] -= 1
+    torch.save(damaged, tmp_path / "inconsistent.ckpt")
+    with pytest.raises(ValueError, match="Scheduler"):
+        train(
+            cfg,
+            data,
+            LocalArtifactStore(tmp_path / "bad"),
+            "abc",
+            CPU,
+            tmp_path / "inconsistent.ckpt",
+        )
 
 
-def test_train_reload_generate_evaluate_and_rank(files, tmp_path: Path) -> None:
+def test_ema_starts_at_initial_parameters_and_uses_post_update_weights(
+    files, tmp_path: Path
+) -> None:
+    d = load_dataset(*files, smoke=True)
+    data = Dataset(d.train, [example("clip_val", 3, "val")], dict(smoke=False))
+    cfg = config("production", ema_decay=0.9, schedule="constant").model_copy(
+        update={"updates": 2, "checkpoint_every": 1}
+    )
+    torch.manual_seed(42)
+    initial = Velocity(cfg).state_dict()
+    store = LocalArtifactStore(tmp_path / "two")
+    train(cfg, data, store, "abc", CPU)
+    first = torch.load(store.local_root / RECOVERY[1], weights_only=True)
+    last = torch.load(store.local_root / LAST, weights_only=True)
+    for name, value in initial.items():
+        expected = (
+            0.81 * value + 0.09 * first["model"][name] + 0.1 * last["model"][name]
+        )
+        torch.testing.assert_close(last["ema"][name], expected, atol=2e-7, rtol=1e-6)
+    del last["ema"]
+    torch.save(last, tmp_path / "missing.ckpt")
+    with pytest.raises(ValueError, match="provenance"):
+        restore(tmp_path / "missing.ckpt", cfg, data, "abc", CPU)
+
+
+@pytest.mark.parametrize(("decay", "source"), [(None, "model"), (0.9, "ema")])
+def test_train_reload_generate_evaluate_and_rank(
+    files, tmp_path: Path, decay: float | None, source: str
+) -> None:
     data = load_dataset(*files, smoke=True)
-    cfg = config()
+    cfg = config("smoke", ema_decay=decay, schedule="constant")
     store = LocalArtifactStore(tmp_path / "run")
     result = train(cfg, data, store, "abc", CPU)
     assert result["final"]["probe"]["total"] < result["initial_probe"]["total"]
     model, stats, saved = restore(store.local_root / LAST, cfg, data, "abc", CPU)
+    assert model.weight_source == saved["generation_weights"] == source
+    assert ("ema" in saved) == (decay is not None)
+    torch.testing.assert_close(model.state_dict(), saved[source], atol=0, rtol=0)
+    live = Velocity(cfg)
+    live.load_state_dict(saved["model"])
+    assert monitor(live, stats, data.train, CPU) == result["final"]["probe"]
+    if decay is not None:
+        assert monitor(model, stats, data.train, CPU) != result["final"]["probe"]
     diffs = reproduce(model, stats, data.train, saved)
     assert all(max(v.values()) == 0 for v in diffs.values())
     sample = example("clip_val", 3, "val")
@@ -269,6 +331,12 @@ def test_train_reload_generate_evaluate_and_rank(files, tmp_path: Path) -> None:
     )
     output = tmp_path / "eval"
     report = evaluate(model, stats, [sample], mini_body(tmp_path), output)
+    assert report["generation_weights"] == source
+    for name in ("seed0", "diversity", "best_of_8"):
+        assert (
+            json.loads((output / f"{name}.json").read_text())["generation_weights"]
+            == source
+        )
     assert report["constant"]["ball_m"] == pytest.approx(0.5)
     with np.load(output / "predictions/clip_val-cam0.npz", allow_pickle=False) as z:
         for k, v in prediction.arrays().items():

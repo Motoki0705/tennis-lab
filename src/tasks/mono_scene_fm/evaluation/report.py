@@ -63,7 +63,13 @@ def stratified(rows: list[Row]) -> Row:
     )
 
 
-def summarize(samples: list[list[Row]], baseline: list[Row], output: Path) -> Row:
+def summarize(
+    samples: list[list[Row]],
+    baseline: list[Row],
+    output: Path,
+    *,
+    generation_weights: str,
+) -> Row:
     if len(samples) != 8 or not baseline:
         raise ValueError("Expected one baseline and eight seeds per example")
     seeds = [aggregate(rows)["mean"] for rows in samples]
@@ -94,11 +100,12 @@ def summarize(samples: list[list[Row]], baseline: list[Row], output: Path) -> Ro
         else None
         for k in PRIMARY
     }
-    main = stratified(samples[0])
+    main = dict(generation_weights=generation_weights, **stratified(samples[0]))
     save_json(main, output / "seed0.json")
     save_json(stratified(baseline), output / "constant.json")
     save_json(
         dict(
+            generation_weights=generation_weights,
             seed_scores=seeds,
             seed_score_std=seed_std,
             per_example_std=aggregate(spread),
@@ -107,7 +114,11 @@ def summarize(samples: list[list[Row]], baseline: list[Row], output: Path) -> Ro
         output / "diversity.json",
     )
     save_json(
-        dict(per_metric_minimum=aggregate(oracle), examples=oracle),
+        dict(
+            generation_weights=generation_weights,
+            per_metric_minimum=aggregate(oracle),
+            examples=oracle,
+        ),
         output / "best_of_8.json",
     )
     rankings = {}
@@ -118,12 +129,18 @@ def summarize(samples: list[list[Row]], baseline: list[Row], output: Path) -> Ro
             for r in sorted(rows, key=lambda r: -r["metrics"][metric])
         ]
     save_json(rankings, output / "ranking.json")
-    return dict(seed0=seeds[0], constant=aggregate(baseline)["mean"])
+    return dict(
+        generation_weights=generation_weights,
+        seed0=seeds[0],
+        constant=aggregate(baseline)["mean"],
+    )
 
 
 def evaluate(
     model: Velocity, stats: Statistics, val: list[Example], body: Body, output: Path
 ) -> Row:
+    if model.weight_source != model.cfg.generation_weights:
+        raise ValueError("Evaluation requires the configured generation weights")
     samples: list[list[Row]] = [[] for _ in range(8)]
     baseline = []
     directory = output / "predictions"
@@ -139,4 +156,4 @@ def evaluate(
             if seed == 0:
                 np.savez(directory / f"{e.name}.npz", **scene.arrays())
         print(e.name, samples[0][-1]["metrics"], flush=True)
-    return summarize(samples, baseline, output)
+    return summarize(samples, baseline, output, generation_weights=model.weight_source)
