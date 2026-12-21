@@ -79,14 +79,16 @@ export HF_HUB_CACHE="$PWD/$o/hf/hub" HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 
 
 CPU FP32 の乱数モデルは 4 層、幅 32、専門家 4、GDN 3 層、QSA 1 層、PLE 有効。
 141 トークンを 64 + 64 + 13 に分け、通常と同点の両方で全位置を比較する。
-実機の BF16・FLA・grouped_mm は S1 で確認する。
+診断テストでは QSA の選択消失と GDN の畳み込み履歴欠落も別々に注入する。
+CPU の SDPA 比較は Math と CPU Flash を指定する。CUDA の Efficient と Flash、
+実機の BF16・FLA・grouped_mm は A100 で確認する。
 
 ## A100 80 GB の見積もり
 
 [モデル読込](runtime.py) は #4759 の commit `10ddbc08b` にある
 `src/tasks/event_vlm/sft/training/model.py:65–111,276–299` の配置・カーネル確認を移植。
 固定版の meta device 構築で MTP 除外後 104.24 GiB。N-gram 表 38.15 GiB を CPU に残し、
-GPU の読込時は約 66.09 GiB（語彙ヘッド込み）。語彙 logits、全層出力は作らない。
+GPU の読込時は約 66.09 GiB（語彙ヘッド込み）。本番抽出では語彙 logits、全層出力は作らない。
 最長 L=182,030、圧縮群 G=45,508 の KV と圧縮キーは約 3.58 GiB、再帰行列等を含め約 3.64 GiB。
 
 | 分割長 B | Indexer 一時量 | SDPA 一時量 | 主要項合計 | 余裕 2.5 GiB 込み |
@@ -169,6 +171,7 @@ bash "$entry" submit s0 "$version" 1024
 |---|---:|---|
 | `s0` | 30 | 全入力の SHA、保存先の排他的 rename、A100、Torch 2.15、Transformers 5.27.1、FLA・conv の実装、33 shard を含む固定版 SHA、凍結と配置 |
 | `s1` | 45 | 最短 cam0 の先頭 64 枚。一括・分割の差、QSA の一致率、秒とメモリ。許容差は未設定のため実測値をリードが確認する |
+| `s1diag` | 60 | S1 の差の診断。下記の一括・分割と対照実験を 1 ジョブで行う。原因が判明するまで S2 以降を保留する |
 | `s2` | 90 | 最短 `clip_057` と最長 `clip_035` の cam0 全長。トークン数、メモリ、所要秒、2 例の保存・再読込 |
 | `all` | 300 | 同条件で S2 を再利用し、全 220 例を照合して manifest SHA-256 を報告 |
 
@@ -189,6 +192,47 @@ OOM 時は解像度・fps・長さを変えない。分割長や commit を変�
 旧 LSF の終端を確認して `bash "$entry" submit all "$version" 1024 "$run"` で
 同一条件の新しい attempt を作る。途中で止まった例は先頭から処理する。
 作業中の一時領域や破損例を完成品として採用しない。
+
+### S1 の差を診断する
+
+```bash
+entry=src/tasks/mono_scene_fm/scripts/meiji/submit.sh
+bash "$entry" plan s1diag m001-qwen4-v1 1024
+bash "$entry" submit s1diag m001-qwen4-v1 1024
+```
+
+[diagnostics.py](diagnostics.py) は S1 と同じ `clip_057` cam0 先頭64枚、11,028 トークンを使う。
+重みの照合・読込は 1 回、forward は計 13 回。層ごとの出力は hook で CPU に移し、
+抽出用の版ディレクトリには書き込まない。
+上記の回収手順で `stage=s1diag` と指定する。`summary.json` の `diagnostic` 以下を読む。
+
+| `comparisons` のキー | 比較対象と見方 |
+|---|---|
+| `split_1024` | S1 の再測定。`embeddings` は動画挿入後、`layers[0..39]` は各層の4枝を連結した出力。`attention` と `ple` はそれぞれの演算直後。`all_tokens` は最終混合後、`video` は映像位置のみ |
+| `split_2048`, `split_4096` | 境界を移すと誤差の位置も移るか。`positions_equal` と `ple_ids_equal` は M-RoPE と PLE に渡す ID の一致 |
+| `repeat`, `one_ulp` | 一括の再実行、一括の LM 入力の各成分を BF16 で隣接する値へ動かした場合（符号は seed 4891 で固定） |
+| `packed_flash` | 一括の Efficient (`packed_base`) と Flash の比較。任意マスクを Flash に直接渡せないため、両者で同じ方法で選択済み KV を元の位置順に集める。先頭 2,048 個は通常の因果 attention。両者とも指定 backend 限定で、視覚側も切り替わる。`packed_base` は通常の一括との差も示す |
+| `fixed_qsa` | 分割側の各 indexer の出力を一括の同じ絶対位置の選択で置き換える。未完成群も含む。`qsa_recall` は置換後で、1 になる |
+| `same_embeddings`, `isolated` | 前者は LM 入力を一括とそろえる。後者はさらに各層への入力を一括の値に戻し、当該層の cache を維持して前層からの誤差伝播を除く |
+| `torch_split` | 一括 (`torch_full`) と分割の GDN・PLE 畳み込みをともに参照実装に固定。元の経路が同じでも、入力の stride による影響を調べる |
+
+各比較の `reference` は基準の実行名。`runs.<実行名>` に所要秒、ピークメモリ、
+実際の backend 指定と `convolutions` を記録する。[diagnostic_kernels.py](diagnostic_kernels.py)
+で参照実装の `F.conv1d` 呼出しを観測し、層・開始位置・形・stride・dilation・実装を残す。
+PLE は dilation 3 のため通常も参照実装になる。`different_conv` は一括と 1,024 分割の経路差、
+`prefix_matches` は次の畳み込みに前区間末尾の必要な値がそのまま渡ったかを示す。
+
+層番号とトークン位置は 0 始まり。`first_changed_layer` は最初の非ゼロ差、
+`first_low_cosine_layer` は平均 cosine が初めて 0.99 を下回る層で、探索の目安に使う。
+`split_1024` の各層と `all_tokens` に `cosine_by_token` と `max_abs_by_token` を収録する。
+`first_chunk.changed_tokens` が 0 なら最初の区間は一致。`mean_cosine_64` と `max_abs_64` の
+要素 i は位置 64i からの最大64個で、1,024 境界の直前と直後は要素 15 と 16 に当たる。
+
+- 一括同士の摂動でも分割と同程度に崩れ、`isolated` の境界に段差がなく、
+  `fixed_qsa` で改善すれば丸めと QSA 選択による増幅を支持する。
+- `isolated` の特定層で境界に沿った急落が続く場合や、ID・畳み込み履歴が異なる場合は
+  履歴の不整合を調べる。先頭区間の差だけで後続区間の履歴欠落は除外できない。
+  選択固定後も差が残る場合は MoE の離散選択などもあり、二択を即断しない。
 
 ### 特徴を回収する
 

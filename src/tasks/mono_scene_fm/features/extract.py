@@ -144,15 +144,23 @@ def run(stage: str, data: Path, cache: Path, destination: Path, chunk: int) -> R
     ]
     if stage == "s0":
         report["verified_examples"] = len(source.rows)
-    elif stage == "s1":
+    elif stage in {"s1", "s1diag"}:
         row = samples[0]
         batch = encode(processor, source.decode(row, source.read(row))[:64])
-        report["comparison"] = dict(
-            clip=row["clip"],
-            camera=row["camera"],
-            frames=64,
-            **compare(model, batch, chunk),
-        )
+        sample = dict(clip=row["clip"], camera=row["camera"], frames=64)
+        if stage == "s1diag":
+            from .diagnostics import diagnose
+
+            if (
+                batch["input_ids"].shape != (1, 11028)
+                or len(model.language_model.layers) != 40
+            ):
+                raise ValueError("Expected the 11,028-token S1 input and 40 LM layers")
+            report["diagnostic"] = dict(
+                **sample, **token_info(batch), **diagnose(model, batch, chunk)
+            )
+        else:
+            report["comparison"] = dict(**sample, **compare(model, batch, chunk))
     else:
         bind_version(destination, identity)
         records = [
@@ -168,12 +176,14 @@ def run(stage: str, data: Path, cache: Path, destination: Path, chunk: int) -> R
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["s0", "s1", "s2", "all"])
+    parser.add_argument("stage", choices=["s0", "s1", "s1diag", "s2", "all"])
     parser.add_argument("--data", required=True, type=Path)
     parser.add_argument("--cache", required=True, type=Path)
     parser.add_argument("--destination", required=True, type=Path)
     parser.add_argument("--chunk", required=True, type=int, choices=[1024, 2048, 4096])
     args = parser.parse_args()
+    if args.stage == "s1diag" and args.chunk != 1024:
+        parser.error("s1diag requires --chunk 1024")
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
     # Disallow SDPA math materialization of [1,16,chunk,L] on a long clip.
     with sdpa_kernel([SDPBackend.EFFICIENT_ATTENTION, SDPBackend.FLASH_ATTENTION]):
@@ -181,7 +191,11 @@ def main() -> None:
     save_json(report, output / "summary.json")
     print(
         json.dumps(
-            {k: v for k, v in report.items() if k not in ("examples", "identity")}
+            {
+                k: v
+                for k, v in report.items()
+                if k not in ("examples", "identity", "diagnostic")
+            }
         )
     )
 

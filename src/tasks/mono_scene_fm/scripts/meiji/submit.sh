@@ -4,12 +4,13 @@ set -euo pipefail
 umask 077
 if [[ $# -lt 4 || $# -gt 5 || ! $1 =~ ^(plan|submit)$ ||
       ! $3 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ || ! $4 =~ ^(1024|2048|4096)$ ]]; then
-    echo 'usage: bash submit.sh plan|submit s0|s1|s2|all VERSION CHUNK [RESUME_RUN_ID]' >&2
+    echo 'usage: bash submit.sh plan|submit s0|s1|s1diag|s2|all VERSION CHUNK [RESUME_RUN_ID]' >&2
     exit 2
 fi
 case "$2" in
     s0) minutes=30 ;;
     s1) minutes=45 ;;
+    s1diag) [[ $4 == 1024 ]] || exit 2; minutes=60 ;;
     s2) minutes=90 ;;
     all) minutes=300 ;;
     *) exit 2 ;;
