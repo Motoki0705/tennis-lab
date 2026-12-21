@@ -142,6 +142,37 @@ Integration と E2E は定期実行せず、該当する接続・公開入口の
 `system_deps` を付ける（[固定版の準備](../scripts/ci_metrics/README.ja.md#固定したシステム実行環境)）。
 GPU・ローカル資産が必要な試験には `cuda`・`local_data` を明記し、対応する環境で確認する。
 
+### CI 外の試験の監査
+
+CI から外した試験が壊れても、`Python` のチェックは成功する。外した試験に失敗が残っていないかは、
+main の固定した版で次の3つを実行して確かめる。`tests/integration` と `tests/e2e` には
+`integration`・`e2e` の marker を付けていないため、Web と同じ marker 式では絞れない。
+ブラウザ試験の Playwright は先に[追加のテスト実行環境](../scripts/ci_metrics/README.ja.md#追加のテスト実行環境)の手順で用意する。
+
+```bash
+out=/absolute/new/output
+export CUDA_VISIBLE_DEVICES= PLAYWRIGHT_MODULE="$PWD/scripts/ci_metrics/node_modules/playwright"
+run=(bash .agents/ops/pytest_locked.sh -n 2 -p no:cacheprovider -rfEs)
+"${run[@]}" tests/integration tests/e2e \
+  -m 'not cuda and not local_data and not postgres and not system_deps' --junitxml="$out/tests.xml"
+"${run[@]}" src/tennis_web/tests \
+  -m '(integration or e2e) and not cuda and not local_data and not postgres and not system_deps' \
+  --junitxml="$out/web.xml"
+TL_STORAGE_BOUNDARIES=all "${run[@]}" \
+  tests/integration/agents_ops/test_storage_tier_{crash,recovery}_boundaries.py --junitxml="$out/storage-all.xml"
+```
+
+CI と同じ依存で確かめる場合は、共有の `.venv` を書き換えずに、別のチェックアウトの `.venv` へ
+`uv sync --locked --no-group gpu --group cpu` で CPU 版を入れる。担当 Issue には、版、コマンド、
+収集数、成功・失敗・skip・収集エラーの件数、pytest の所要時間、失敗した node と skip の理由を残す。
+失敗は次のどれに当たるかを区別して直す。修正 PR には、失敗した node、原因のコミット、区別の根拠を書く。
+
+| 区別 | 判断の根拠 | 直し方 |
+|---|---|---|
+| 試験が古い | 意図した契約の変更（PR・コミット）に、試験の前提が追従していない | 試験を現行の契約に合わせる。守っていた契約が残ることを故障注入で確かめる |
+| 実装の不具合 | 現行の契約・仕様に反する | 実装を直し、同じ試験で再発を検出する |
+| 環境への依存 | 宣言していないツール・通信・認証・GPU・ローカル資産を使う。リポジトリの `data`・`outputs`・`ckpt` を既定の `paths` のまま解決し、E: への退避状態で結果が変わる場合も含む | 必要な資源の marker を付けるか、`paths.*` を `tmp_path` に向けて入力を固定する。失敗を隠すための skip や marker は付けない |
+
 ## 配置例
 
 - `src/utils/geometry/angles.py` のような純粋ロジックは `tests/unit/utils/geometry/test_angles.py` に置く。
