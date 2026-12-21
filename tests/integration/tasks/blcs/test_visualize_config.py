@@ -23,19 +23,23 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[4]
 _CONFIG_DIR = _PROJECT_ROOT / "src" / "tasks" / "blcs" / "configs"
 
 
-def _build(overrides: list[str]) -> RuntimeConfig:
+def _build(root: Path, overrides: list[str]) -> RuntimeConfig:
+    # Resolve the repository-relative roots below a fresh directory, not the host's data.
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
-        cfg = compose(config_name="visualize", overrides=overrides)
+        cfg = compose(
+            config_name="visualize",
+            overrides=[f"paths.project_root={root.as_posix()}", *overrides],
+        )
     return build_runtime_config(cfg)
 
 
-def test_default_config_parses_style_and_view() -> None:
-    runtime = _build([])
+def test_default_config_parses_style_and_view(tmp_path: Path) -> None:
+    runtime = _build(tmp_path, [])
 
     assert runtime.mode == "visualize"
     assert (
         runtime.scene_path
-        == (_PROJECT_ROOT / "data/blcs/single_object/scenes/scene_000000").resolve()
+        == (tmp_path / "data/blcs/single_object/scenes/scene_000000").resolve()
     )
     assert runtime.animation_view == "3d"
     assert runtime.style.theme == "dark"
@@ -44,17 +48,18 @@ def test_default_config_parses_style_and_view() -> None:
     assert runtime.view_3d.base == CAMERA_PRESETS["broadcast"]
 
 
-def test_multiview_config_uses_canonical_single_object_scene() -> None:
-    runtime = _build(["visualization=multiview"])
+def test_multiview_config_uses_canonical_single_object_scene(tmp_path: Path) -> None:
+    runtime = _build(tmp_path, ["visualization=multiview"])
 
     assert (
         runtime.scene_path
-        == (_PROJECT_ROOT / "data/blcs/single_object/scenes/scene_000000").resolve()
+        == (tmp_path / "data/blcs/single_object/scenes/scene_000000").resolve()
     )
 
 
-def test_style_and_view_hydra_overrides() -> None:
+def test_style_and_view_hydra_overrides(tmp_path: Path) -> None:
     runtime = _build(
+        tmp_path,
         [
             "visualization.style.theme=light",
             "visualization.style.show_hud=false",
@@ -71,11 +76,11 @@ def test_style_and_view_hydra_overrides() -> None:
     assert runtime.view_3d.base == CAMERA_PRESETS["corner"]
 
 
-def test_style_rejects_wrong_exact_type() -> None:
+def test_style_rejects_wrong_exact_type(tmp_path: Path) -> None:
     with pytest.raises(ConfigurationTypeError, match="visualization.style.show_hud"):
-        _build(["visualization.style.show_hud=truthy"])
+        _build(tmp_path, ["visualization.style.show_hud=truthy"])
 
 
-def test_removed_run_device_is_rejected() -> None:
+def test_removed_run_device_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(UnknownConfigurationKeyError, match="configuration.run"):
-        _build(["+run.device=cpu"])
+        _build(tmp_path, ["+run.device=cpu"])

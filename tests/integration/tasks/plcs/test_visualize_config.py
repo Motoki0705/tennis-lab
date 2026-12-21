@@ -24,20 +24,24 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[4]
 _CONFIG_DIR = _PROJECT_ROOT / "src" / "tasks" / "plcs" / "configs"
 
 
-def _build(overrides: list[str]) -> RuntimeConfig:
+def _build(root: Path, overrides: list[str]) -> RuntimeConfig:
+    # Resolve the repository-relative roots below a fresh directory, not the host's data.
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
-        cfg = compose(config_name="visualize", overrides=overrides)
+        cfg = compose(
+            config_name="visualize",
+            overrides=[f"paths.project_root={root.as_posix()}", *overrides],
+        )
     validate_boundary("plcs.visualize", cfg)
     return build_runtime_config(cfg)
 
 
-def test_default_config_parses_style_and_view() -> None:
-    runtime = _build([])
+def test_default_config_parses_style_and_view(tmp_path: Path) -> None:
+    runtime = _build(tmp_path, [])
 
     assert runtime.mode == "visualize"
     assert (
         runtime.scene_path
-        == (_PROJECT_ROOT / "data/plcs/single_object/scenes/scene_000000").resolve()
+        == (tmp_path / "data/plcs/single_object/scenes/scene_000000").resolve()
     )
     assert runtime.animation_view == "3d"
     assert runtime.canonical_pose_source == "gt"
@@ -47,17 +51,18 @@ def test_default_config_parses_style_and_view() -> None:
     assert runtime.view_3d.base == CAMERA_PRESETS["broadcast"]
 
 
-def test_multiview_config_uses_canonical_single_object_scene() -> None:
-    runtime = _build(["visualization=multiview"])
+def test_multiview_config_uses_canonical_single_object_scene(tmp_path: Path) -> None:
+    runtime = _build(tmp_path, ["visualization=multiview"])
 
     assert (
         runtime.scene_path
-        == (_PROJECT_ROOT / "data/plcs/single_object/scenes/scene_000001").resolve()
+        == (tmp_path / "data/plcs/single_object/scenes/scene_000001").resolve()
     )
 
 
-def test_style_and_view_hydra_overrides() -> None:
+def test_style_and_view_hydra_overrides(tmp_path: Path) -> None:
     runtime = _build(
+        tmp_path,
         [
             "visualization.style.theme=light",
             "visualization.style.show_shadow=false",
@@ -72,25 +77,25 @@ def test_style_and_view_hydra_overrides() -> None:
     assert runtime.view_3d.base == CAMERA_PRESETS["side"]
 
 
-def test_invalid_canonical_pose_source_is_rejected() -> None:
+def test_invalid_canonical_pose_source_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(
         ValueError,
         match="visualization.canonical_pose_source must be 'gt' or 'prediction'",
     ):
-        _build(["visualization.canonical_pose_source=invalid"])
+        _build(tmp_path, ["visualization.canonical_pose_source=invalid"])
 
 
-def test_style_rejects_wrong_exact_type() -> None:
+def test_style_rejects_wrong_exact_type(tmp_path: Path) -> None:
     with pytest.raises(
         ConfigurationTypeError,
         match="visualization.style.show_shadow",
     ):
-        _build(["visualization.style.show_shadow=truthy"])
+        _build(tmp_path, ["visualization.style.show_shadow=truthy"])
 
 
-def test_view_rejects_unknown_nested_key() -> None:
+def test_view_rejects_unknown_nested_key(tmp_path: Path) -> None:
     with pytest.raises(
         UnknownConfigurationKeyError,
         match="visualization.view_3d.typo",
     ):
-        _build(["+visualization.view_3d.typo=1"])
+        _build(tmp_path, ["+visualization.view_3d.typo=1"])

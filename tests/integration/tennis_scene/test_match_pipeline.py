@@ -493,6 +493,7 @@ def _estimate() -> dict:
     }
 
 
+@pytest.mark.system_deps
 def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1336,6 +1337,7 @@ def test_resume_after_saving_match_inputs(
     assert {path: path.read_bytes() for path in output.annotation_files} == saved
 
 
+@pytest.mark.system_deps
 def test_review_video_contains_all_five_synchronized_views(tmp_path: Path) -> None:
     layout = MatchLayout(tmp_path / "match_001")
     clip_id = layout.clip_id(CLIP)

@@ -238,8 +238,10 @@ def _write_plcs_dataset(
     (root / "test.txt").write_text("scene_000000\n", encoding="utf-8")
 
 
-def _blcs_config(selector: str) -> DictConfig:
+def _blcs_config(selector: str, data_root: Path) -> DictConfig:
     overrides = [
+        # Configured scene paths must not depend on the host's data root.
+        f"paths.data_root={data_root.as_posix()}",
         f"court_keypoints={selector}",
         "model=multiview_axial_small",
         "model.hidden_dim=16",
@@ -269,8 +271,10 @@ def _blcs_config(selector: str) -> DictConfig:
         return compose(config_name="train", overrides=overrides)
 
 
-def _plcs_config(selector: str) -> DictConfig:
+def _plcs_config(selector: str, data_root: Path) -> DictConfig:
     overrides = [
+        # Configured scene paths must not depend on the host's data root.
+        f"paths.data_root={data_root.as_posix()}",
         f"court_keypoints={selector}",
         "model=multiview_axial_base",
         "loss=no_canonical",
@@ -325,7 +329,7 @@ def test_standard_datasets_models_losses_metrics_and_physical_predictions(
 
     blcs_root = tmp_path / "blcs"
     _write_blcs_dataset(blcs_root, contract)
-    blcs_config = _blcs_config(selector)
+    blcs_config = _blcs_config(selector, tmp_path)
     blcs_dataset = BallTrajectoryDataset(
         scene_dir=blcs_root,
         split_file="test.txt",
@@ -388,7 +392,7 @@ def test_standard_datasets_models_losses_metrics_and_physical_predictions(
     plcs_root = tmp_path / "plcs"
     expected_plcs_position = torch.tensor([[1.0, 2.0, 0.5], [1.5, 2.5, 0.75]])
     _write_plcs_dataset(plcs_root, contract)
-    plcs_config = _plcs_config(selector)
+    plcs_config = _plcs_config(selector, tmp_path)
     plcs_dataset = SceneDataset(
         scene_dir=plcs_root,
         split_file="test.txt",
@@ -459,7 +463,7 @@ def test_single_camera_keeps_the_physical_court_frame(
 
     blcs_root = tmp_path / "blcs_single"
     _write_blcs_dataset(blcs_root, contract)
-    blcs_config = _blcs_config("physical_v1")
+    blcs_config = _blcs_config("physical_v1", tmp_path)
     blcs_config.data.num_views_range = [1, 1]
     blcs_sample = cast(
         "dict[str, Any]",
@@ -490,7 +494,7 @@ def test_single_camera_keeps_the_physical_court_frame(
 
     plcs_root = tmp_path / "plcs_single"
     _write_plcs_dataset(plcs_root, contract)
-    plcs_config = _plcs_config("physical_v1")
+    plcs_config = _plcs_config("physical_v1", tmp_path)
     plcs_config.data.num_views_range = [1, 1]
     plcs_sample = SceneDataset(
         scene_dir=plcs_root,
