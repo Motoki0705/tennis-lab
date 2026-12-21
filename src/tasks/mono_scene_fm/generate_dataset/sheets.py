@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -12,13 +11,13 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_object
+from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.io import save_json
 
 from .dataset import Inputs, provenance, publish
 from .inputs import SOURCE_SIZE, STEP, TIME_BASE
 from .source import Match
-from .tasks import TASKS
+from .tasks import TaskList
 
 COLS, ROWS = 5, 5
 WIDTH, HEIGHT = 240, 300
@@ -125,18 +124,8 @@ def _sheets(
 def render_tasks(
     match: Match, dataset: Path, inputs: Inputs, destination: Path
 ) -> dict[str, int]:
-    path = dataset / TASKS
-    raw = path.read_bytes()
-    document = json_object(raw, TASKS)
-    tasks = document["tasks"]
-    if (
-        document["schema_version"] != 1
-        or document["version"] != dataset.name
-        or document["inputs_sha256"] != inputs.sha256
-        or len(tasks) != document["tasks_count"]
-        or {t["clip"] for t in tasks} != set(match.selected)
-    ):
-        raise ValueError("Tasks disagree with selected clips or inputs")
+    source = TaskList.read(match, dataset, inputs)
+    tasks = source.document["tasks"]
     rows = []
     with publish(destination) as directory:
         for task in tasks:
@@ -166,7 +155,7 @@ def render_tasks(
         save_json(
             {
                 **provenance(dataset.name),
-                "tasks_sha256": sha256(raw).hexdigest(),
+                "tasks_sha256": source.sha256,
                 "counts": summary,
                 "sheets": rows,
             },

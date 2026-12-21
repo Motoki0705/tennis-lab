@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tennis_scene.analytics.ingest.input_files import json_object
 from src.utils.io import save_json
 
-from .contacts import Run, audit_spans, is_serve
+from .contacts import ContactOverrides, Run, audit_spans, is_serve, read_overrides
 from .dataset import Inputs, provenance, publish
 from .inputs import CAMERAS, SOURCE_SIZE, calibration
 from .players import slot_order
@@ -18,6 +21,47 @@ from .scene import Scene, read_scene
 from .source import Match
 
 TASKS = "toss_release_tasks.json"
+
+
+@dataclass(frozen=True)
+class TaskList:
+    """Replay the run definition pinned by the task producer, including A1 v1."""
+
+    document: dict[str, Any]
+    sha256: str
+    overrides: ContactOverrides | None
+
+    @classmethod
+    def read(cls, match: Match, dataset: Path, inputs: Inputs) -> TaskList:
+        raw = (dataset / TASKS).read_bytes()
+        doc = json_object(raw, TASKS)
+        tasks = doc["tasks"]
+        if (
+            doc["version"] != dataset.name
+            or doc["inputs_sha256"] != inputs.sha256
+            or len(tasks) != doc["tasks_count"]
+            or {t["clip"] for t in tasks} != set(match.selected)
+            or len({(t["clip"], t["serve_id"]) for t in tasks}) != len(tasks)
+        ):
+            raise ValueError("Inconsistent A1 task manifest")
+        schema = doc["schema_version"]
+        if type(schema) is not int or schema not in (1, 2):
+            raise ValueError(f"Unknown task schema: {schema}")
+        if schema == 1:
+            if "contact_overrides_sha256" in doc or "contact_overrides_version" in doc:
+                raise ValueError("Legacy tasks cannot declare contact overrides")
+            overrides = None
+        else:
+            overrides, identity = read_overrides(dataset, match.selected)
+            if not identity.items() <= doc.items():
+                raise ValueError("Contact overrides differ from the task manifest")
+        return cls(doc, sha256(raw).hexdigest(), overrides)
+
+    def spans(self, scene: Scene) -> list[Run]:
+        if self.overrides is None:
+            return audit_spans(scene.events)
+        ignored = self.overrides.ignored_for(scene.clip.name, scene.events)
+        return audit_spans(scene.events, ignored)
 
 
 def _camera_crop(
@@ -95,7 +139,9 @@ def generate_tasks(match: Match, dataset: Path, inputs: Inputs) -> dict[str, Any
     path = dataset / TASKS
     if path.exists():
         raise FileExistsError(path)
+    overrides, identity = read_overrides(dataset, match.selected)
     manifest = provenance(dataset.name)
+    manifest.update(schema_version=2, **identity)
     tasks = []
     invalid = []
     for name in match.selected:
@@ -109,7 +155,8 @@ def generate_tasks(match: Match, dataset: Path, inputs: Inputs) -> dict[str, Any
             data["player_position"][:, frame], data["player_smpl_valid"][:, frame]
         )
         previous = None
-        for number, run in enumerate(audit_spans(scene.events), 1):
+        ignored = overrides.ignored_for(name, scene.events)
+        for number, run in enumerate(audit_spans(scene.events, ignored), 1):
             if is_serve(run.first):
                 tasks.append(_task(scene, run, number, previous, slots))
             else:

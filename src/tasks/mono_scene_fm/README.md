@@ -8,10 +8,11 @@
 
 ```bash
 .venv/bin/python -m src.tasks.mono_scene_fm.scripts.generate_dataset generation.stage=inputs
+# 版ディレクトリに下記の contact_overrides.json を作る
 .venv/bin/python -m src.tasks.mono_scene_fm.scripts.generate_dataset generation.stage=tasks
 .venv/bin/python -m src.tasks.mono_scene_fm.scripts.generate_dataset generation.stage=annotate
 .venv/bin/python -m src.tasks.mono_scene_fm.scripts.generate_dataset generation.stage=smoke
-# 区間の矛盾を解決し、レビュー済み toss_releases.json を用意した後に実行する
+# レビュー済み toss_releases.json を用意した後に実行する
 .venv/bin/python -m src.tasks.mono_scene_fm.scripts.generate_dataset generation.stage=teacher
 ```
 
@@ -57,6 +58,51 @@ OpenCV `INTER_AREA` で幅768・高さ448に非等比縮小する。左上の画
 cam0/1 が −Y、cam2/3 が +Y と一致しなければ停止する。
 正準点は `Q X`、外部行列は `[R Qᵀ | t]`。逆変換にも Q を使う。
 
+## 区間判定用の派生注釈
+
+`tasks`・`teacher`・`smoke` は版直下の [contact_overrides.json](generate_dataset/contacts.py)
+を必須とする。対象がない版でも `items: []` を明記する。既存の正本や接触の採否は変えない。
+
+| 範囲 | 必須フィールド |
+|---|---|
+| ファイル | `schema_version=1`, `version`（注釈版）, `created_by`, `items`（配列） |
+| 各項目 | `clip`, `event_id`, `frame`（元フレーム番号）, `action="ignore_for_runs"`, `reason`, `decided_by`, `timestamp`（時差付き ISO 8601 の記録日時） |
+
+未知フィールド・重複キー・同一 (clip, event_id) の重複は拒否する。対象は選択済みクリップの
+実在する接触で、フレームが一致し `in_point=False` のものに限る。教師 manifest と新規タスク一覧に
+`contact_overrides_version` とファイル全体の `contact_overrides_sha256` を残す。
+
+### match001-v1 の本人決定（2026-12-21）
+
+既存の `inputs/` と `toss_release_tasks.json` は保持する。次のコマンドで派生注釈を一度だけ作り、
+リリースの本人レビュー後に上記の `teacher` だけを実行する。
+
+```bash
+.venv/bin/python - <<'PY'
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+from src.tasks.mono_scene_fm.generate_dataset.contacts import ContactOverride, ContactOverrides
+
+item = ContactOverride(
+    clip="clip_058", event_id="e016", frame=480, action="ignore_for_runs",
+    reason="1本目のフォルト後に残った別球（e005〜e014 と同じ球）のバウンド。間隔は40→11フレームに縮み、"
+           "f469→480も11。ball_3d は f479 のサーブから f530 のバウンドまでラリーの球を追う。",
+    decided_by="本人", timestamp=datetime.now(ZoneInfo("Asia/Tokyo")),
+)
+doc = ContactOverrides(
+    schema_version=1, version="match001-contacts-v1", created_by="Issue #4891 リード", items=(item,),
+)
+path = Path("data/mono_scene_fm/match001-v1/contact_overrides.json")
+with path.open("x", encoding="utf-8") as f:
+    f.write(doc.model_dump_json(indent=2) + "\n")
+PY
+```
+
+`clip_058` のサーブからの区間は f145〜193 と f479〜707（e022 net_fault）。
+教師は接触列と派生注釈から末尾を再計算し、e015 のリリースから f707 までを連続して使う。
+タスク一覧の `end_frame` は教師に使わない。
+
 ## トスのリリース
 
 `tasks` は `toss_release_tasks.json` に clip、1 始まりの run、接触 ID、サーブ・前区間末尾・
@@ -64,6 +110,11 @@ cam0/1 が −Y、cam2/3 が +Y と一致しなければ停止する。
 カメラ、開始フレーム、切り出し矩形を保存する。サーバーは打球側2人のうち、接触時に
 骨盤 XY が球 XY に近い選手。接触時の可視 COCO17 の外接矩形面積が最大の視点を選ぶ。
 同面積ではカメラ番号の小さい方。区間全体の可視関節を囲み、頭上に余白を持つ固定矩形を使う。
+
+新規一覧は `schema_version=2`。画像生成と A2 は注釈版・SHA-256 の一致を求め、
+A2 は準備時の末尾照合と完了時の区間復元に同じ派生注釈を使う。
+既存の一覧（`schema_version=1`）は生成当時の接触列で照合する。
+`match001-v1` の e015 は一覧上の末尾が f479 のままでも、サーブ・前区間末尾・探索窓は変わらない。
 
 `annotate` は元映像の `max(0, serve_frame - 120)` から打球まで全コマを PTS で照合し、
 元番号入りで左から右、上から下へ最大25コマずつ JPEG にする。保存先は
@@ -109,7 +160,7 @@ done
 
 - `toss_prepare` は CPU で候補と画像を作り、元タスクの SHA-256、設定、候補、カメラ、コマ番号、画像の SHA-256 を `manifest.json` に残す。
   ID は A1 の列挙順に T001 から付ける。`clip_039/e001` は AI に送らず、f0、根拠「クリップ開始時点でリリース済み」、`special=true` とする。
-  `clip_058/e015` は通常どおり対象に含める。非サーブ開始区間の判定や教師は変更しない。
+  `clip_058/e015` は通常どおり対象に含める。
 - `toss_run` は `batch_XX/` の JPEG と `prompt.txt` だけを使い、既定20件ずつ順番に実行する。
   モデルと推論強度は `generation.toss.model` と `generation.toss.effort`（既定 gpt-6.2-sol、medium）。
   `lead` 実体と同じディレクトリの `agents.conf` の `CODEX_ALLOWED_PAIRS` と照合する。
@@ -161,6 +212,7 @@ done
 | `body_camera`, `body_camera_matches` | int8 [P], bool [P] | `body_view_selection` の GVHMR 由来カメラ番号と入力視点への一致 |
 | `event_id`, `event_kind`, `event_subtype` | Unicode [E] 各列 | 原接触 ID、種類、詳細（null は空文字） |
 | `event_frame`, `event_in_point` | int32 [E], bool [E] | 元フレーム番号と接触単位の採否 |
+| `event_ignored_for_runs` | bool [E] | 派生注釈により区間判定だけから外した接触で True |
 | `ball_intervals` | int32 [N,2] | 各リリースと最終接触の元フレーム、両端を含む |
 
 全身は `Q · Rz(player_yaw) · Yup→Zup · R(smpl_global_orient)ᵀ`。身体21関節の
@@ -169,7 +221,8 @@ SLERP で埋め、端は直近の有効値を保持する。欠測の損失重�
 
 [DB と共通の接触復元](../../tennis_scene/analytics/ingest/annotation.py) に採用 scene の
 接触列と event_detection の根拠を渡す。元の in_point を復元し、除外接触とレット直後の
-バウンドは False。True の連続区間を False または次のサーブで区切る。
+バウンドは False。区間判定では `ignore_for_runs` の行を読み飛ばし、残る接触の
+True の連続区間を False または次のサーブで区切る。飛ばした行で末尾を延ばさない。
 先頭は shot かつ serve_* とし、リリースから最後の接触までを教師とする。
 推定・補間点を含め、`ball_event_coverage` は重みに使わない。
 

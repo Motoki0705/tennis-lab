@@ -11,6 +11,7 @@ import pytest
 
 from src.tasks.mono_scene_fm.configuration.generation import TossSettings
 from src.tasks.mono_scene_fm.generate_dataset.contacts import Releases
+from src.tasks.mono_scene_fm.generate_dataset.tasks import TaskList
 from src.tasks.mono_scene_fm.toss import pipeline
 from src.tasks.mono_scene_fm.toss.images import render
 
@@ -102,7 +103,8 @@ def test_retry_usage_and_partial_review(tmp_path: Path) -> None:
         pipeline._run(tmp_path, tasks, cfg)
         results = pipeline._results(tmp_path, tasks)
         pipeline._retry(tmp_path, tasks, match, inputs, cfg)
-        summary = pipeline._finish(tmp_path, tasks, results, match, inputs, cfg)
+        source = TaskList({"schema_version": 1}, "synthetic", None)
+        summary = pipeline._finish(tmp_path, tasks, results, match, inputs, cfg, source)
         with pytest.raises(FileExistsError):
             pipeline._run(tmp_path, tasks, cfg)
         assert calls.call_count == 2

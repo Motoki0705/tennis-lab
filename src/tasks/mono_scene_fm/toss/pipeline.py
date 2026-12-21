@@ -10,7 +10,7 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_object
+from src.tennis_scene.analytics.ingest.input_files import json_object
 from src.utils.io import save_json
 
 from ..configuration.generation import Request, TossSettings
@@ -18,14 +18,13 @@ from ..generate_dataset.contacts import (
     Release,
     Releases,
     Run,
-    audit_spans,
     is_serve,
     validate_releases,
 )
 from ..generate_dataset.dataset import Inputs, provenance, publish
 from ..generate_dataset.scene import Scene, read_scene
 from ..generate_dataset.source import Match
-from ..generate_dataset.tasks import TASKS
+from ..generate_dataset.tasks import TaskList
 from .images import render
 from .runner import execute, prompt, read_result
 from .windows import estimate, window
@@ -46,24 +45,17 @@ def _start(task: Row) -> int:
 
 
 def _prepare(
-    root: Path, match: Match, inputs: Inputs, source: Row, cfg: TossSettings
+    root: Path, match: Match, inputs: Inputs, source: TaskList, cfg: TossSettings
 ) -> Row:
-    tasks = source["tasks"]
-    if (
-        source["schema_version"] != 1
-        or source["inputs_sha256"] != inputs.sha256
-        or len(tasks) != source["tasks_count"]
-        or {t["clip"] for t in tasks} != set(match.selected)
-        or len({(t["clip"], t["serve_id"]) for t in tasks}) != len(tasks)
-    ):
-        raise ValueError("Inconsistent A1 task manifest")
+    tasks = source.document["tasks"]
+    hashes = source.document["source_sha256"]
     index = 0
     seen = set()
     for i, (scene, t) in enumerate(_scenes(match, tasks), 1):
         name = scene.clip.name
-        runs = audit_spans(scene.events)
+        runs = source.spans(scene)
         if name not in seen:
-            if not scene.hashes.items() <= source["source_sha256"].items() or [
+            if not scene.hashes.items() <= hashes.items() or [
                 r.first.source_event_id for r in runs if is_serve(r.first)
             ] != [row["serve_id"] for row in tasks if row["clip"] == name]:
                 raise ValueError(f"{name}: inconsistent A1 scene or serves")
@@ -123,7 +115,8 @@ def _run(root: Path, batch: list[Row], cfg: TossSettings) -> Row:
     log = root / "logs" / name
     with (folder / "prompt.txt").open("x") as out:
         out.write(prompt([t["task_id"] for t in batch]))
-    return execute(folder, log, batch, cfg)
+    result: Row = execute(folder, log, batch, cfg)
+    return result
 
 
 def _read(path: Path) -> Row:
@@ -234,6 +227,7 @@ def _finish(
     match: Match,
     inputs: Inputs,
     cfg: TossSettings,
+    source: TaskList,
 ) -> Row:
     expected = [t["task_id"] for t in tasks if _uncertain(t)]
     retries = _read(root / "retry.json")["tasks"] if expected else []
@@ -256,7 +250,7 @@ def _finish(
                 if not _start(t) <= frame <= t["serve_frame"]:
                     raise ValueError("Release outside allowed interval")
                 items.append(release(row, root.name))
-                run = audit_spans(scene.events)[t["run"] - 1]
+                run = source.spans(scene)[t["run"] - 1]
                 by_clip.setdefault(t["clip"], []).append(run)
                 center = frame
             frames = list(
@@ -316,21 +310,18 @@ def propose(request: Request, match: Match, inputs: Inputs) -> Row:
     root = request.sheets
     stage = request.generation.stage
     cfg = request.generation.toss
-    path = request.dataset / TASKS
-    digest = file_sha256(path)
+    source = TaskList.read(match, request.dataset, inputs)
+    original = source.document["tasks"]
     if stage == "toss_prepare":
-        source = _read(path)
-        if source["version"] != request.dataset.name:
-            raise ValueError("Wrong task version")
         with publish(root) as folder:
             summary = _prepare(folder, match, inputs, source, cfg)
             save_json(
                 dict(
                     **provenance(root.name),
-                    tasks_sha256=digest,
+                    tasks_sha256=source.sha256,
                     settings=cfg.model_dump(),
                     counts=summary,
-                    tasks=source["tasks"],
+                    tasks=original,
                 ),
                 folder / "manifest.json",
             )
@@ -339,21 +330,14 @@ def propose(request: Request, match: Match, inputs: Inputs) -> Row:
         if (
             plan["schema_version"] != 1
             or plan["version"] != root.name
-            or plan["tasks_sha256"] != digest
+            or plan["tasks_sha256"] != source.sha256
             or plan["settings"] != cfg.model_dump()
         ):
             raise ValueError("Run ID, settings or task file changed")
         tasks = plan["tasks"]
-        original = _read(path)
-        if (
-            original["inputs_sha256"] != inputs.sha256
-            or len(tasks) != len(original["tasks"])
-            or any(
-                t["task_id"] != f"T{i:03}" or not row.items() <= t.items()
-                for i, (t, row) in enumerate(
-                    zip(tasks, original["tasks"], strict=True), 1
-                )
-            )
+        if len(tasks) != len(original) or any(
+            t["task_id"] != f"T{i:03}" or not row.items() <= t.items()
+            for i, (t, row) in enumerate(zip(tasks, original, strict=True), 1)
         ):
             raise ValueError("Run tasks differ from A1")
         if stage == "toss_run":
@@ -365,7 +349,9 @@ def propose(request: Request, match: Match, inputs: Inputs) -> Row:
             _results(root, tasks)
             summary = _retry(root, tasks, match, inputs, cfg)
         elif stage == "toss_finish":
-            summary = _finish(root, tasks, _results(root, tasks), match, inputs, cfg)
+            summary = _finish(
+                root, tasks, _results(root, tasks), match, inputs, cfg, source
+            )
         else:
             raise ValueError(stage)
     return dict(directory=str(root), **summary)

@@ -44,7 +44,7 @@ def generate(request: Request) -> dict[str, Any]:
         if not release.is_file() or release.is_symlink():
             raise ValueError(f"Expected local release file {release}")
         summary = generate_teacher(
-            [read_scene(match.clip(name)) for name in match.selected],
+            (read_scene(match.clip(name)) for name in match.selected),
             dataset,
             inputs,
             release,

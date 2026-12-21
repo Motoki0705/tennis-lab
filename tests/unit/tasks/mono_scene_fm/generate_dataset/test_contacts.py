@@ -1,17 +1,24 @@
 """Dead-ball evidence, consecutive serves, and audited release boundaries."""
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
 from src.tasks.mono_scene_fm.generate_dataset.contacts import (
+    OVERRIDES,
+    ContactOverrides,
     Release,
     Releases,
     Run,
+    audit_spans,
     contact_arrays,
     contact_runs,
+    read_overrides,
     validate_releases,
 )
 from src.tennis_scene.analytics.ingest.annotation import (
@@ -78,6 +85,110 @@ def test_exclusions_and_let_bounce_close_runs_and_each_new_serve_opens_one() -> 
     ]
     adopted = replace(contacts[1], in_point=False)
     assert contact_runs("clip_002", (contacts[0], adopted))[0].end == 78
+
+
+def _other_ball() -> tuple[AnnotatedEvent, ...]:
+    serve, bounce, excluded = _contacts()[:3]
+    return (
+        replace(serve, source_event_id="e015", frame=479),
+        replace(excluded, source_event_id="e016", frame=480, kind="bounce"),
+        replace(bounce, source_event_id="e017", frame=530),
+        replace(
+            bounce, source_event_id="e022", frame=707, kind="net", subtype="net_fault"
+        ),
+    )
+
+
+def _overrides(**changes: object) -> dict[str, Any]:
+    item = dict(
+        clip="clip_058",
+        event_id="e016",
+        frame=480,
+        action="ignore_for_runs",
+        reason="Bounce of the first ball",
+        decided_by="本人",
+        timestamp="2026-12-21T12:00:00+09:00",
+    )
+    return dict(
+        schema_version=1, version="test", created_by="test", items=[{**item, **changes}]
+    )
+
+
+def test_other_ball_does_not_split_or_extend_a_run() -> None:
+    events = _other_ball()
+    document = ContactOverrides.model_validate_json(json.dumps(_overrides()))
+    ignored = document.ignored_for("clip_058", events)
+    assert ignored == {"e016"} and not document.ignored_for("clip_000", events)
+    assert [r.end for r in audit_spans(events)] == [479, 707]
+    with pytest.raises(ValueError, match="without serve"):
+        contact_runs("clip_058", events)
+    assert contact_runs("clip_058", events, ignored) == [Run(events[0], 707)]
+    assert audit_spans(events[:2], ignored) == [Run(events[0], 479)]
+    assert audit_spans((*events[:2], replace(events[2], in_point=False)), ignored) == [
+        Run(events[0], 479)
+    ]
+    assert not events[1].in_point
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (dict(event_id="missing"), "unknown contact"),
+        (dict(frame=481), "frame mismatch"),
+        (dict(event_id="e015", frame=479), "in_point"),
+    ],
+)
+def test_contact_override_must_match_one_excluded_contact(
+    changes: dict[str, object], message: str
+) -> None:
+    document = ContactOverrides.model_validate_json(json.dumps(_overrides(**changes)))
+    with pytest.raises(ValueError, match=message):
+        document.ignored_for("clip_058", _other_ball())
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        dict(_overrides(), unexpected=True),
+        dict(_overrides(), schema_version=2),
+        dict(_overrides(), schema_version=True),
+        dict(_overrides(), created_by=" "),
+        dict(_overrides(), version=""),
+        dict(_overrides(), items=_overrides()["items"] * 2),
+        _overrides(extra="x"),
+        _overrides(decided_by=""),
+        _overrides(reason=" "),
+        _overrides(action="drop"),
+        _overrides(frame=-1),
+        _overrides(frame=True),
+        _overrides(timestamp="2026-12-21T12:00:00"),
+        _overrides(timestamp="1234567890"),
+        _overrides(timestamp="yesterday"),
+    ],
+)
+def test_strict_contact_override_schema(record: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        ContactOverrides.model_validate_json(json.dumps(record))
+
+
+def test_override_file_required_even_when_empty_and_scoped_to_split(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / OVERRIDES
+    selected = {"clip_058"}
+    with pytest.raises(ValueError, match=OVERRIDES):
+        read_overrides(tmp_path, selected)
+    path.write_text(json.dumps(_overrides(clip="clip_013")))
+    with pytest.raises(ValueError, match="Unselected"):
+        read_overrides(tmp_path, selected)
+    path.write_text(
+        json.dumps(_overrides()).replace('"frame":', '"frame": 480, "frame":')
+    )
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        read_overrides(tmp_path, selected)
+    path.write_text(json.dumps(dict(_overrides(), items=[])))
+    document, _ = read_overrides(tmp_path, selected)
+    assert not document.ignored_for("clip_058", _other_ball())
 
 
 def _release(frame: int, toss: int) -> Release:

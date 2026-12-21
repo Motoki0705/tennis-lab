@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -11,26 +12,38 @@ import numpy as np
 from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_object
 from src.utils.io import save_json
 
-from .contacts import Releases, contact_arrays, contact_runs, validate_releases
+from .contacts import (
+    Releases,
+    contact_arrays,
+    contact_runs,
+    read_overrides,
+    validate_releases,
+)
 from .dataset import Inputs, counts, example_name, provenance, publish
 from .inputs import CAMERAS, Arrays, court_rotation
 from .players import player_arrays
 from .scene import Scene
 
 
-def targets(scene: Scene, table: Arrays, camera: str, intervals: np.ndarray) -> Arrays:
+def targets(
+    scene: Scene,
+    table: Arrays,
+    camera: str,
+    intervals: np.ndarray,
+    ignored: frozenset[str],
+) -> Arrays:
     frame = table["frame"]
     turn = bool(table["half_turn"])
     return {
         "frame": frame,
         "ball_3d": scene.arrays["ball_3d"][frame] @ court_rotation(turn).T,
-        **contact_arrays(scene.events, intervals, frame),
+        **contact_arrays(scene.events, intervals, frame, ignored),
         **player_arrays(scene, frame, CAMERAS.index(camera), turn),
     }
 
 
 def generate_teacher(
-    scenes: list[Scene],
+    scenes: Iterable[Scene],
     dataset: Path,
     inputs: Inputs,
     release_path: Path,
@@ -38,10 +51,20 @@ def generate_teacher(
     allow_unreviewed_release: bool,
     test_only: bool,
 ) -> dict[str, Any]:
-    runs = {s.clip.name: contact_runs(s.clip.name, s.events) for s in scenes}
-    if len(runs) != len(scenes) or (
-        not test_only and set(runs) != {name for name, _ in inputs.rows}
-    ):
+    selected = {name for name, _ in inputs.rows}
+    overrides, identity = read_overrides(inputs.root.parent, selected)
+    # A pre-existing toss task can have an older end_frame. Only the contacts
+    # and the current override file determine supervision intervals.
+    by_clip = {}
+    runs = {}
+    for scene in scenes:
+        name = scene.clip.name
+        if name in by_clip or name not in selected:
+            raise ValueError(f"Duplicate or unselected scene: {name}")
+        ignored = overrides.ignored_for(name, scene.events)
+        by_clip[name] = (scene, ignored)
+        runs[name] = contact_runs(name, scene.events, ignored)
+    if not test_only and set(runs) != selected:
         raise ValueError("Expected exactly one scene per selected clip")
     raw = release_path.read_bytes()
     json_object(
@@ -58,12 +81,12 @@ def generate_teacher(
     status = "draft" if allow_unreviewed_release else "reviewed"
     rows = []
     with publish(dataset / "teacher") as directory:
-        for scene in scenes:
+        for scene, ignored in by_clip.values():
             clip = scene.clip
             manifest["source_sha256"].update(scene.hashes)
             for camera in CAMERAS:
                 table = inputs.load(clip, camera)
-                arrays = targets(scene, table, camera, intervals[clip.name])
+                arrays = targets(scene, table, camera, intervals[clip.name], ignored)
                 path = directory / example_name(clip.name, camera)
                 np.savez(path, **arrays)
                 rows.append(
@@ -82,6 +105,7 @@ def generate_teacher(
         save_json(
             {
                 **manifest,
+                **identity,
                 "status": status,
                 "test_only": test_only,
                 "inputs_sha256": inputs.sha256,

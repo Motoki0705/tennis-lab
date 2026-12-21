@@ -1,21 +1,97 @@
-"""Chronological contact spans and the reviewed toss-release file contract."""
+"""Chronological contact spans, explicit exclusions and reviewed toss releases."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import datetime
+from hashlib import sha256
+from pathlib import Path
 from typing import Annotated, Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import AwareDatetime, Field, StringConstraints
+from pydantic import AwareDatetime, BeforeValidator, Field, StringConstraints
 
 from src.tasks.base.annotation.contracts import Document
 from src.tennis_scene.analytics.ingest.annotation import AnnotatedEvent
+from src.tennis_scene.analytics.ingest.input_files import json_object
 
 from .inputs import Arrays
 
 Text = Annotated[str, StringConstraints(pattern=r"\S")]
 Frame = Annotated[int, Field(ge=0)]
+OVERRIDES = "contact_overrides.json"
+
+
+def _iso_timestamp(value: object) -> object:
+    # AwareDatetime alone also accepts Unix timestamps encoded as strings.
+    if isinstance(value, str):
+        if "T" not in value:
+            raise ValueError("Expected an ISO 8601 timestamp with UTC offset")
+        return datetime.fromisoformat(value)
+    return value
+
+
+class ContactOverride(Document):
+    clip: Text
+    event_id: Text
+    frame: Frame
+    action: Literal["ignore_for_runs"]
+    reason: Text
+    decided_by: Text
+    timestamp: Annotated[AwareDatetime, BeforeValidator(_iso_timestamp)]
+
+
+class ContactOverrides(Document):
+    schema_version: Annotated[int, Field(ge=1, le=1)]
+    version: Text
+    created_by: Text
+    items: tuple[ContactOverride, ...]
+
+    def model_post_init(self, context: object) -> None:
+        if len({(i.clip, i.event_id) for i in self.items}) != len(self.items):
+            raise ValueError("Duplicate contact override")
+
+    def ignored_for(
+        self, clip: str, events: tuple[AnnotatedEvent, ...]
+    ) -> frozenset[str]:
+        contacts = {e.source_event_id: e for e in events}
+        if len(contacts) != len(events):
+            raise ValueError(f"{clip}: duplicate contact ID")
+        ignored = set()
+        for item in self.items:
+            if item.clip != clip:
+                continue
+            event = contacts.get(item.event_id)
+            if event is None:
+                raise ValueError(f"{clip}: unknown contact {item.event_id}")
+            if event.frame != item.frame:
+                raise ValueError(f"{clip}/{item.event_id}: contact frame mismatch")
+            if event.in_point:
+                raise ValueError(
+                    f"{clip}/{item.event_id}: cannot ignore in_point contact"
+                )
+            ignored.add(item.event_id)
+        return frozenset(ignored)
+
+
+def read_overrides(
+    dataset: Path, selected: Collection[str]
+) -> tuple[ContactOverrides, dict[str, str]]:
+    path = dataset / OVERRIDES
+    if not path.is_file() or path.is_symlink():
+        raise ValueError(f"Expected local contact overrides file {path}")
+    raw = path.read_bytes()
+    json_object(raw, OVERRIDES)  # Reject duplicate keys, including within items.
+    document = ContactOverrides.model_validate_json(raw)
+    unknown = {i.clip for i in document.items} - set(selected)
+    if unknown:
+        raise ValueError(f"Unselected clips in contact overrides: {sorted(unknown)}")
+    return document, dict(
+        contact_overrides_version=document.version,
+        contact_overrides_sha256=sha256(raw).hexdigest(),
+    )
 
 
 class Release(Document):
@@ -60,29 +136,36 @@ class Run:
             )
 
 
-def audit_spans(events: tuple[AnnotatedEvent, ...]) -> list[Run]:
+def audit_spans(
+    events: tuple[AnnotatedEvent, ...], ignored: frozenset[str] = frozenset()
+) -> list[Run]:
     """Keep every True span visible to the audit, including malformed starts."""
     runs: list[Run] = []
     start = None
-    previous = -1
+    previous = end = -1
     for event in events:
         if event.frame < previous:
             raise ValueError("Contacts must be in presentation order")
+        previous = event.frame
+        if event.source_event_id in ignored:
+            continue
         if start is not None and (not event.in_point or is_serve(event)):
-            runs.append(Run(start, previous))
+            runs.append(Run(start, end))
             start = None
         if event.in_point and start is None:
             start = event
-        previous = event.frame
+        end = event.frame
     if start is not None:
-        runs.append(Run(start, previous))
+        runs.append(Run(start, end))
     if not runs:
         raise ValueError("No in_point contacts")
     return runs
 
 
-def contact_runs(clip: str, events: tuple[AnnotatedEvent, ...]) -> list[Run]:
-    runs = audit_spans(events)
+def contact_runs(
+    clip: str, events: tuple[AnnotatedEvent, ...], ignored: frozenset[str] = frozenset()
+) -> list[Run]:
+    runs = audit_spans(events, ignored)
     for run in runs:
         run.require_serve(clip)
     return runs
@@ -136,6 +219,7 @@ def contact_arrays(
     events: tuple[AnnotatedEvent, ...],
     intervals: NDArray[np.int32],
     frame: NDArray[np.int32],
+    ignored: frozenset[str] = frozenset(),
 ) -> Arrays:
     start, end = intervals.T
     inside = ((frame[:, None] >= start) & (frame[:, None] <= end)).any(axis=1)
@@ -149,4 +233,7 @@ def contact_arrays(
             [e.subtype if e.subtype is not None else "" for e in events]
         ),
         event_in_point=np.array([e.in_point for e in events], np.bool_),
+        event_ignored_for_runs=np.array(
+            [e.source_event_id in ignored for e in events], np.bool_
+        ),
     )

@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import save_json
 
-from .contacts import Release, Releases, contact_runs
+from .contacts import Release, Releases, Run, contact_runs, read_overrides
 from .dataset import Inputs, example_name, publish
 from .inputs import CAMERAS, SOURCE_SIZE, STEP, TIME_BASE, Arrays, resize_pixels
 from .scene import Scene, read_scene
@@ -21,13 +21,13 @@ from .source import Clip, Match
 from .teacher import generate_teacher
 
 
-def _test_releases(scenes: list[Scene], path: Path) -> None:
+def _test_releases(by_clip: dict[str, list[Run]], path: Path) -> None:
     items = []
-    for scene in scenes:
-        for run in contact_runs(scene.clip.name, scene.events):
+    for clip, runs in by_clip.items():
+        for run in runs:
             items.append(
                 Release(
-                    clip=scene.clip.name,
+                    clip=clip,
                     serve_id=run.first.source_event_id,
                     serve_frame=run.first.frame,
                     release_frame=run.first.frame,
@@ -101,8 +101,11 @@ def _summary(errors: NDArray[np.float64]) -> dict[str, float]:
     return dict(median=float(median), p90=float(p90), samples=len(errors))
 
 
-def _check_scene(scene: Scene, inputs: Inputs, output: Path) -> dict[str, Any]:
+def _check_scene(
+    scene: Scene, inputs: Inputs, output: Path, runs: list[Run]
+) -> dict[str, Any]:
     clip, data = scene.clip, scene.arrays
+    expected = [[r.first.frame, r.end] for r in runs]
     rows, balls, joints = [], [], []
     for i, camera in enumerate(CAMERAS):
         table = inputs.load(clip, camera)
@@ -112,9 +115,6 @@ def _check_scene(scene: Scene, inputs: Inputs, output: Path) -> dict[str, Any]:
         ) as z:
             target = dict(z)
         frame = table["frame"]
-        expected = [
-            [r.first.frame, r.end] for r in contact_runs(clip.name, scene.events)
-        ]
         active = [any(start <= f <= end for start, end in expected) for f in frame]
         if (
             not np.array_equal(target["ball_weight"], active)
@@ -199,10 +199,17 @@ def smoke(match: Match, inputs: Inputs, output: Path) -> list[dict[str, Any]]:
     shortest = min(lengths, key=lambda n: lengths[n])
     if lengths["clip_035"] != max(lengths.values()):
         raise ValueError("Expected clip_035 to be longest")
+    overrides, _ = read_overrides(inputs.root.parent, match.selected)
     scenes = [read_scene(match.clip(n)) for n in (shortest, "clip_035")]
+    runs = {
+        s.clip.name: contact_runs(
+            s.clip.name, s.events, overrides.ignored_for(s.clip.name, s.events)
+        )
+        for s in scenes
+    }
     with publish(output) as directory:
         release = directory / "s5-test-only.json"
-        _test_releases(scenes, release)
+        _test_releases(runs, release)
         generate_teacher(
             scenes,
             directory,
@@ -211,6 +218,9 @@ def smoke(match: Match, inputs: Inputs, output: Path) -> list[dict[str, Any]]:
             allow_unreviewed_release=True,
             test_only=True,
         )
-        report = [_check_scene(scene, inputs, directory) for scene in scenes]
+        report = [
+            _check_scene(scene, inputs, directory, runs[scene.clip.name])
+            for scene in scenes
+        ]
         save_json(report, directory / "s5.json")
     return report
