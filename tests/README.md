@@ -136,8 +136,8 @@ LightningModule の checkpoint 復元、PyTorch の Optimizer と LRScheduler �
 独自の保存形式や複数モジュールの接続は、fixture での実行も含めてレビューする。同一プロセスで引数の拒否や代替処理への値渡しを検査する場合も、
 公開 CLI で成果物を生成・再読込する経路は E2E に分ける。
 
-Integration と E2E は定期実行せず、該当する接続・公開入口の変更時や大規模変更時に、担当者が
-`bash .agents/ops/pytest_locked.sh <対象パス>` でローカル実行する。
+Integration と E2E は PR の CI では実行しない。週1回の[監査](#ci-外の試験の監査)に加え、該当する接続・公開入口の
+変更時や大規模変更時に、担当者が `bash .agents/ops/pytest_locked.sh <対象パス>` でローカル実行する。
 実 DB は使い捨ての PostgreSQL で検証し、実際の ffmpeg・rclone を使う試験だけに
 `system_deps` を付ける（[固定版の準備](../scripts/ci_metrics/README.ja.md#固定したシステム実行環境)）。
 GPU・ローカル資産が必要な試験には `cuda`・`local_data` を明記し、対応する環境で確認する。
@@ -145,7 +145,18 @@ GPU・ローカル資産が必要な試験には `cuda`・`local_data` を明記
 ### CI 外の試験の監査
 
 CI から外した試験が壊れても、`Python` のチェックは成功する。外した試験に失敗が残っていないかは、
-main の固定した版で次の3つを実行して確かめる。`tests/integration` と `tests/e2e` には
+[週1回の監査](../.github/workflows/integration-e2e-audit.yml)が、毎週月曜 03:23（JST）に main の版で
+下の3つのコマンドと同じ対象を GitHub Actions の CPU で実行して確かめる。PR と push では動かず、必須チェックにもしない。
+`gh workflow run integration-e2e-audit.yml --ref <ブランチ>` で手動でも実行できる。
+
+| 項目 | 決まり |
+|---|---|
+| 分割 | 5つのジョブに分け、各ジョブは4並列。Integration の `tasks`、`tennis_scene` と `synthetic_data_generation`、その残りと E2E、Web、D:/E: の網羅版。残りのジョブは他のジョブのディレクトリを `--ignore` で除くので、新しいディレクトリも漏れない |
+| 除外 | workflow の `EXCLUDED_MARKERS`（`cuda`・`local_data`・`postgres`・`system_deps`）だけ。各ジョブは除外した試験の一覧を実行前に `excluded.txt` へ保存する。実行中の skip は理由ごとに要約へ出し、run に警告を付ける |
+| 時間と取消 | 各ジョブの上限は60分。同じブランチで新しい実行が始まると古い実行を取り消す。一つのジョブが失敗しても、ほかのジョブは最後まで実行する |
+| 失敗したとき | GitHub は cron を最後に変更した利用者に失敗を通知する（担当は `Motoki0705`）。run の Summary で失敗した node と skip の理由を見て、成果物 `integration-e2e-audit-<ジョブ>-<run>-<attempt>`（30日保存）の `junit.xml`・`pytest.log`・`excluded.txt` を確かめる。下の表で区別して直し、修正 PR に run の URL を書く |
+
+ローカルで確かめるときは、main の固定した版で次の3つを実行する。`tests/integration` と `tests/e2e` には
 `integration`・`e2e` の marker を付けていないため、Web と同じ marker 式では絞れない。
 ブラウザ試験の Playwright は先に[追加のテスト実行環境](../scripts/ci_metrics/README.ja.md#追加のテスト実行環境)の手順で用意する。
 
