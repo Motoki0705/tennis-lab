@@ -1,8 +1,9 @@
-"""Retired real-RGB root scripts stay removed and src never imports root scripts."""
+"""Retired real-RGB root scripts stay removed and production src never imports root scripts."""
 
 from __future__ import annotations
 
 import ast
+import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -41,8 +42,15 @@ def test_removed_real_rgb_entrypoints_have_no_root_shims() -> None:
 
 
 def test_production_code_has_no_reverse_imports_from_root_scripts() -> None:
+    # Pytest's configured test paths under src (src/tennis_web/tests) are tests
+    # of root scripts as well as of src, so they are not production code.
+    settings = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    test_roots = [REPO_ROOT / name for name in settings["tool"]["pytest"]["ini_options"]["testpaths"]]
+    assert REPO_ROOT / "src/tennis_web/tests" in test_roots
     offenders: list[str] = []
     for path in sorted((REPO_ROOT / "src").rglob("*.py")):
+        if any(path.is_relative_to(root) for root in test_roots):
+            continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             modules: list[str] = []
             if isinstance(node, ast.Import):
