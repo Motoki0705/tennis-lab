@@ -158,6 +158,7 @@ _PATH_AUTHORITY = "src.utils.configuration.paths.PathResolver.resolve"
 _BOUNDARY_VALIDATOR_KEYS: Mapping[str, str] = {
     "src.tasks.ball_refiner_3d.scripts.train": "ball_refiner_3d.train",
     "src.tasks.ball_refiner_3d.scripts.generate_dataset": "ball_refiner_3d.generate_dataset",
+    "src.tasks.mono_scene_fm.scripts.generate_dataset": "mono_scene_fm.generate_dataset",
     "src.synthetic_data_generation.scripts.run_appearance_variant": "synthetic.appearance_variant",
     "src.synthetic_data_generation.scripts.generate_publication_visualizations": "synthetic.publication_visualization",
     "src.synthetic_data_generation.scripts.run_scene_pipeline": "synthetic.scene_pipeline",
@@ -209,6 +210,7 @@ _BOUNDARY_VALIDATOR_KEYS: Mapping[str, str] = {
 _BOUNDARY_VALIDATOR_CALLABLES: Mapping[str, str] = {
     "src.tasks.ball_refiner_3d.scripts.train": "src.tasks.ball_refiner_3d.configuration.training.validate_training",
     "src.tasks.ball_refiner_3d.scripts.generate_dataset": "src.tasks.ball_refiner_3d.configuration.generation.validate_generation",
+    "src.tasks.mono_scene_fm.scripts.generate_dataset": "src.tasks.mono_scene_fm.configuration.generation.validate_generation",
     "src.synthetic_data_generation.scripts.run_appearance_variant": "src.synthetic_data_generation.appearance.configuration.validate_appearance_boundary",
     "src.synthetic_data_generation.scripts.generate_publication_visualizations": "src.synthetic_data_generation.visualization.publication.configuration.validate_publication_boundary",
     "src.synthetic_data_generation.scripts.run_scene_pipeline": "src.synthetic_data_generation.configuration.validate_scene_pipeline_boundary",
@@ -822,6 +824,7 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     ),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.train"),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.generate_dataset"),
+    _runtime_boundary("mono_scene_fm", "src.tasks.mono_scene_fm.scripts.generate_dataset"),
     _non_hydra_boundary("src.tasks.player_detection.annotation.pose.__main__", "main",
                         domain="player_detection", executable_module=True),
     _non_hydra_boundary(

@@ -1,0 +1,189 @@
+"""Dead-ball evidence, consecutive serves, and audited release boundaries."""
+
+from dataclasses import replace
+from datetime import UTC, datetime
+
+import numpy as np
+import pytest
+
+from src.tasks.mono_scene_fm.generate_dataset.contacts import (
+    Release,
+    Releases,
+    Run,
+    contact_arrays,
+    contact_runs,
+    validate_releases,
+)
+from src.tennis_scene.analytics.ingest.annotation import (
+    AnnotatedEvent,
+    decode_annotation_events,
+)
+
+
+def _contacts() -> tuple[AnnotatedEvent, ...]:
+    labels = dict(
+        classes=["shot", "net", "bounce"],
+        subtypes=["serve_overhead", "service_let", "bounce"],
+        statuses=["certain"],
+    )
+    frames = [78, 124, 659, 700, 741, 840, 910, 1465]
+    codes = [0, 2, 0, 1, 2, 0, 0, 2]
+    arrays = dict(
+        ball_event_frame=np.array(frames),
+        ball_event_kind=np.array(codes),
+        ball_event_subtype=np.array(codes),
+        ball_event_status=np.zeros(8, int),
+        ball_event_frame_uncertainty=np.ones(8, int),
+        ball_event_side=np.zeros(8, int),
+    )
+    events = [
+        dict(
+            source_event_id=f"e{f}",
+            frame=f,
+            kind=labels["classes"][code],
+            subtype=labels["subtypes"][code],
+            old_in_point=True,
+            status="certain",
+            frame_uncertainty=1,
+        )
+        for f, code in zip(frames, codes, strict=True)
+    ]
+    evidence = dict(
+        player_hint_reference={},
+        events=events,
+        excluded_events=[
+            dict(
+                source_event_id="dead",
+                frame=150,
+                old_in_point=True,
+                old_kind="shot",
+                reason="fault return",
+            )
+        ],
+    )
+    rows: tuple[AnnotatedEvent, ...] = decode_annotation_events(
+        arrays, labels, evidence, 1516
+    )
+    return rows
+
+
+def test_exclusions_and_let_bounce_close_runs_and_each_new_serve_opens_one() -> None:
+    contacts = _contacts()
+    assert [e.frame for e in contacts if not e.in_point] == [150, 741]
+    assert [(r.first.frame, r.end) for r in contact_runs("clip_002", contacts)] == [
+        (78, 124),
+        (659, 700),
+        (840, 840),
+        (910, 1465),
+    ]
+    adopted = replace(contacts[1], in_point=False)
+    assert contact_runs("clip_002", (contacts[0], adopted))[0].end == 78
+
+
+def _release(frame: int, toss: int) -> Release:
+    return Release(
+        clip="clip_002",
+        serve_id=f"e{frame}",
+        serve_frame=frame,
+        release_frame=toss,
+        provenance="ai_proposed",
+        ai_proposal=toss,
+        confidence=0.8,
+        evidence="ball separates from palm",
+        reviewer=None,
+        timestamp=datetime(2026, 12, 21, tzinfo=UTC),
+    )
+
+
+def _validate(items: list[Release], *, draft: bool = False) -> np.ndarray:
+    document = Releases(
+        schema_version=1, version="v1", created_by="A2", test_only=False, items=items
+    )
+    intervals: np.ndarray = validate_releases(
+        document,
+        {"clip_002": contact_runs("clip_002", _contacts())[:2]},
+        allow_unreviewed_release=draft,
+        test_only=False,
+    )["clip_002"]
+    return intervals
+
+
+def test_intervals_use_source_rows_include_edges_and_leave_the_gap_unsupervised() -> (
+    None
+):
+    first, second = _release(78, 42), _release(659, 600)
+    with pytest.raises(ValueError, match="unreviewed"):
+        _validate([first, second])
+    intervals = _validate([first, second], draft=True)
+    np.testing.assert_array_equal(intervals, [[42, 124], [600, 700]])
+    result = contact_arrays(
+        _contacts(),
+        intervals,
+        np.array([41, 42, 78, 124, 125, 598, 600, 700, 702], np.int32),
+    )
+    np.testing.assert_array_equal(result["ball_weight"], [0, 1, 1, 1, 0, 0, 1, 1, 0])
+    reviewed = first.model_copy(
+        update=dict(provenance="human_reviewed", reviewer="reviewer")
+    )
+    corrected = second.model_copy(
+        update=dict(
+            provenance="human_corrected", reviewer="reviewer", release_frame=607
+        )
+    )
+    assert _validate([corrected, reviewed])[1, 0] == 607
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"release_frame": 123}, "frame"),
+        ({"release_frame": 660}, "frame"),
+        ({"serve_frame": 657}, "frame"),
+        ({"serve_id": "wrong"}, "Missing"),
+        ({"provenance": "human_reviewed"}, "review"),
+        ({"reviewer": "name"}, "review"),
+        ({"release_frame": 608}, "review"),
+    ],
+)
+def test_release_identity_bounds_and_review_consistency(
+    change: dict[str, object], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _validate(
+            [_release(78, 42), _release(659, 600).model_copy(update=change)], draft=True
+        )
+
+
+def test_rejects_missing_duplicate_test_only_and_nonserve_starts() -> None:
+    item = _release(78, 42)
+    with pytest.raises(ValueError, match="Missing"):
+        _validate([item], draft=True)
+    with pytest.raises(ValueError, match="Duplicate"):
+        _validate([item, item], draft=True)
+    doc = Releases(
+        schema_version=1, version="s5", created_by="test", test_only=True, items=[item]
+    )
+    with pytest.raises(ValueError, match="Test-only"):
+        validate_releases(doc, {}, allow_unreviewed_release=True, test_only=False)
+    with pytest.raises(ValueError, match="without serve"):
+        validate_releases(
+            doc,
+            {"clip_002": [Run(_contacts()[1], 124)]},
+            allow_unreviewed_release=True,
+            test_only=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"confidence": 1.1},
+        {"release_frame": True},
+        {"timestamp": "yesterday"},
+        {"evidence": " "},
+        {"provenance": "verified"},
+    ],
+)
+def test_strict_json_record(invalid: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        Release.model_validate({**_release(78, 42).model_dump(), **invalid})

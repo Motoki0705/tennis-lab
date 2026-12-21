@@ -1,0 +1,137 @@
+"""Index every toss that can be reviewed without repairing any point labels."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from src.utils.io import save_json
+
+from .contacts import Run, audit_spans, is_serve
+from .dataset import Inputs, provenance, publish
+from .inputs import CAMERAS, SOURCE_SIZE, calibration
+from .players import slot_order
+from .scene import Scene, read_scene
+from .source import Match
+
+TASKS = "toss_release_tasks.json"
+
+
+def _camera_crop(
+    scene: Scene, server: int, start: int, end: int
+) -> tuple[int, list[int]]:
+    data = scene.arrays
+    xy = data["human_kp_2d"][server, :, start : end + 1] * SOURCE_SIZE
+    visible = data["human_kp_vis"][server, :, start : end + 1] > 0
+    areas = np.zeros(4)
+    for i in range(4):
+        joints = xy[i, -1, visible[i, -1]]
+        if len(joints) >= 2:
+            areas[i] = np.prod(np.ptp(joints, axis=0))
+    if not np.isfinite(areas).all() or not areas.max() > 0:
+        raise ValueError(f"{scene.clip.name} f{end}: no visible server box")
+    camera = int(areas.argmax())
+    # One stable rectangle for the whole sequence, including space above the head.
+    points = xy[camera][visible[camera]]
+    left, top = points.min(axis=0)
+    right, bottom = points.max(axis=0)
+    height = bottom - top
+    unit = int(np.ceil(max((right - left + height * 0.6) / 4, height * 1.6 / 5)))
+    width, size = 4 * unit, 5 * unit
+    if not (0 < width <= SOURCE_SIZE[0] and 0 < size <= SOURCE_SIZE[1]):
+        raise ValueError(f"{scene.clip.name} f{end}: bad crop")
+    x = int(np.clip(round((left + right - width) / 2), 0, SOURCE_SIZE[0] - width))
+    y = int(np.clip(round(bottom + 0.08 * height - size), 0, SOURCE_SIZE[1] - size))
+    return camera, [x, y, width, size]
+
+
+def _task(
+    scene: Scene, run: Run, number: int, previous: int | None, slots: NDArray[np.int64]
+) -> dict[str, Any]:
+    event = run.first
+    f = event.frame
+    data = scene.arrays
+    side = event.court_side
+    if side not in (-1, 1):
+        raise ValueError(f"{scene.clip.name} f{f}: missing serve side")
+    team = slots[:2] if side == -1 else slots[2:]
+    if not data["player_smpl_valid"][team, f].all():
+        raise ValueError(f"{scene.clip.name} f{f}: missing server position")
+    distance = np.linalg.norm(
+        data["player_position"][team, f, :2] - data["ball_3d"][f, :2], axis=1
+    )
+    if not np.isfinite(distance).all() or distance[0] == distance[1]:
+        raise ValueError(f"{scene.clip.name} f{f}: ambiguous server")
+    server = int(team[distance.argmin()])
+    start = max(0, f - 120)
+    camera, crop = _camera_crop(scene, server, start, f)
+    turn = bool(calibration(scene.clip.camera(CAMERAS[camera]))["half_turn"])
+    # A half-turn swaps both teams and reverses each team's X order.
+    ordered = slots[::-1] if turn else slots
+    return dict(
+        clip=scene.clip.name,
+        split=scene.clip.split,
+        run=number,
+        serve_id=event.source_event_id,
+        serve_frame=f,
+        serve_subtype=event.subtype,
+        previous_end=previous,
+        end_frame=run.end,
+        server_track_id=int(data["player_track_ids"][server]),
+        server_slot=int(np.flatnonzero(ordered == server)[0] + 1),
+        court_side=side,
+        canonical_side=-side if turn else side,
+        camera=CAMERAS[camera],
+        start_frame=start,
+        crop_xywh=crop,
+        has_pre_serve_frame=f > 0,
+    )
+
+
+def generate_tasks(match: Match, dataset: Path, inputs: Inputs) -> dict[str, Any]:
+    path = dataset / TASKS
+    if path.exists():
+        raise FileExistsError(path)
+    manifest = provenance(dataset.name)
+    tasks = []
+    invalid = []
+    for name in match.selected:
+        clip = match.clip(name)
+        scene = read_scene(clip)
+        manifest["source_sha256"].update(scene.hashes)
+        table = inputs.load(clip, "cam0")
+        frame = table["frame"]
+        data = scene.arrays
+        slots = slot_order(
+            data["player_position"][:, frame], data["player_smpl_valid"][:, frame]
+        )
+        previous = None
+        for number, run in enumerate(audit_spans(scene.events), 1):
+            if is_serve(run.first):
+                tasks.append(_task(scene, run, number, previous, slots))
+            else:
+                invalid.append(
+                    dict(
+                        clip=name,
+                        run=number,
+                        start_id=run.first.source_event_id,
+                        start_frame=run.first.frame,
+                        end_frame=run.end,
+                        kind=run.first.kind,
+                    )
+                )
+            previous = run.end
+    audit = dict(
+        tasks_count=len(tasks),
+        invalid_runs=invalid,
+        no_pre_serve_frame=[t["clip"] for t in tasks if not t["has_pre_serve_frame"]],
+    )
+    with publish(path, file=True) as pending:
+        save_json(
+            {**manifest, "inputs_sha256": inputs.sha256, **audit, "tasks": tasks},
+            pending,
+        )
+    return audit
