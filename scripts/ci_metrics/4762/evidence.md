@@ -151,6 +151,31 @@ skip した11件の理由は次のとおり。
 | `test_recovery_boundary` | 4,606 | 3,292 | 0.71 |
 | その他 | 29 | 15 | — |
 
+### 週1回の監査の試行
+
+[週1回の監査](../../../.github/workflows/integration-e2e-audit.yml)は main にないうちは `workflow_dispatch` で起動できない（`gh workflow run` は HTTP 404）。
+PR の版に push の発火条件だけを足した一時コミットを専用ブランチへ push して2回実行し、終了後にブランチを消した。
+GitHub-hosted の `ubuntu-latest`（4 vCPU）、各ジョブ `-n 4`。分はジョブの開始から終了まで。
+
+| ジョブ | [50710960453](https://github.com/Motoki0705/tennis-lab/actions/runs/50710960453)（`1d359f500`） | 分 | [50713175094](https://github.com/Motoki0705/tennis-lab/actions/runs/50713175094)（`afba3bb55`） | 分 |
+|---|---|---:|---|---:|
+| integration-tasks | 2,107 成功、8 skip | 9.3 | 2,107 成功、8 skip | 7.8 |
+| integration-scene | 866 成功、2 失敗、2 skip | 14.3 | 866 成功、2 skip | 18.4 |
+| remaining | 3,189 成功、3 失敗、13 skip | 12.4 | 3,202 成功、3 skip | 7.7 |
+| web | 18 成功 | 1.0 | 18 成功 | 1.0 |
+| storage-boundaries | 6,257 成功 | 8.5 | 6,257 成功 | 11.0 |
+
+1回目の失敗5件と skip 10件は次のとおり直した。2回目はすべてのジョブが成功した。
+
+| 件数 | 区別 | 原因と対処 |
+|---:|---|---|
+| 1 | 実装の不具合 | DoReMi の順位（[下記](#読書ライブラリ検索の順位)） |
+| 2 | 環境への依存 | `test_match_pipeline` の2件は実際の ffmpeg を使う（08a6575dc1、bcab635e1）。ffmpeg のない runner で失敗し、ローカルではホストの ffmpeg で通っていた。`system_deps` を付けた |
+| 2 | workflow の不具合 | 結果を checkout 内に書いたため、作業ツリーの不変を確かめる `test_ci_metrics.py` の2件が失敗した。結果を `RUNNER_TEMP` に移した |
+| 10 skip | 環境の差 | Ubuntu 24.04 の runner は AppArmor で非特権の user namespace を止め、D:/E: の mount 試験が skip した。remaining のジョブだけで解除した |
+
+2回目に残る skip は13件。CUDA が必要な6件、DINO の CPU 拡張が未準備の2件、実データの2件（`NHT_SOURCE_WORKSPACE` と試合の評価資産）、Codex CLI・onnxruntime・Typst がない各1件。
+
 ### 読書ライブラリ検索の順位
 
 旧版は、検索語から作る日本語の1〜3文字の n-gram を、内容語と文法の2系列とも独立の語として足し、フィールドの長さを考慮しなかった。
