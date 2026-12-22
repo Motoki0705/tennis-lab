@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 usage() {
     echo 'usage: bash submit_fm.sh plan|submit s3|s3time|s4|train|evaluate|visualize|probe FEATURES TEACHER CONFIG [RUN_ID [CLIP-CAMERA ...]]
-       bash submit_fm.sh plan|submit train-group|time-group TEACHER PARALLEL --feature-placement gpu|host NAME[@RUN_ID] ...
+       bash submit_fm.sh plan|submit train-group|time-group TEACHER PARALLEL --feature-placement gpu|pinned|host NAME[@RUN_ID] ...
        bash submit_fm.sh plan|submit evaluate-group TEACHER PARALLEL NAME@RUN_ID ...' >&2
     exit 2
 }
@@ -29,16 +29,19 @@ elif [[ $1 == *-group ]]; then
     names=("${@:4}")
     placement=host
     if [[ $1 != evaluate-group ]]; then
-        [[ $# -ge 6 && $4 == --feature-placement && $5 =~ ^(gpu|host)$ ]] || usage
+        [[ $# -ge 6 && $4 == --feature-placement && $5 =~ ^(gpu|pinned|host)$ ]] || usage
         names=("${@:6}")
         placement=$5
     fi
-    # The producer also holds a CUDA context. Export a regular allocation by IPC.
-    if [[ $3 != 1 || $placement == gpu ]]; then gpu_mode=(--gpu-mode shared); fi
+    # The producer needs a CUDA context for IPC or host registration.
+    if [[ $3 != 1 || $placement != host ]]; then gpu_mode=(--gpu-mode shared); fi
     if [[ $placement == gpu ]]; then expandable=False; fi
     memory=192G
     case "$1" in
-        time-group) minutes=15; memory=96G; [[ ${#names[@]} == 1 ]] || usage ;;
+        time-group)
+            minutes=15
+            if [[ $placement != pinned ]]; then memory=96G; fi
+            [[ ${#names[@]} == 1 ]] || usage ;;
         train-group) purpose=train; minutes=600 ;;
         evaluate-group) purpose=evaluate; minutes=240 ;;
         *) usage ;;

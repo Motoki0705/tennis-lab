@@ -99,7 +99,7 @@ k・l は [順運動学と投影](../models/feedback.py) で肩・肘・手首�
 ## 教師・統計・学習と復元
 
 S3・S4・`s3time`・host 配置の `time-group` は `clip_057-cam0`、`clip_035-cam0` の2例と reviewed または S5 draft 教師を使う。
-本番学習・評価と GPU 配置の `time-group` は全220例と reviewed・test_only=false の教師が必要。test は開かない。
+本番学習・評価と gpu・pinned 配置の `time-group` は全220例と reviewed・test_only=false の教師が必要。test は開かない。
 
 1. train のみでスロット別・次元別に有効値の母平均・母標準偏差（下限 1e−6）を求める。
    動的な値は有効な時刻単位、静的な値は有効時刻が1つ以上ある選手×例を1票とする。
@@ -225,13 +225,38 @@ CUDA 時はページ固定。5120次元で約3.4 GiB、DINOv3 で約5.4 GiB/プ�
 `feature_bytes` と `prefetch_wait_seconds` を毎更新記録し、待ちを `seconds` に含める。
 初回の全件 SHA 照合は別。版別に投入して同じファイルのページキャッシュを共有する。
 
-`train-group` と `time-group` は並列数の後に `--feature-placement host` または
-`--feature-placement gpu` を指定する。[親プロセス](placement.py) が同じ特徴構成のデータを1回照合する。
-host の特徴と val は照合済みファイルを子で再マップし、必要な例だけ GPU に転送する。
-gpu は Qwen4 の train 176例（約38.6 GB）を親が1つの BF16 領域に順にコピーする。
-子は spawn と CUDA IPC でこの領域のビューを読み、更新ごとの特徴転送量と先読み待ちは0になる。
-親は最後の子が終わるまで領域を保持する。確保できなければ必要量と空きを示して終了する。
-27B と映像エンコーダは host を指定する。
+### グループの特徴配置
+
+`train-group` と `time-group` は並列数の後に `--feature-placement gpu|pinned|host` を指定する。
+[親](placement.py) が特徴構成ごとに照合する。val と host の train は子ごとに mmap する。
+gpu・pinned は単一ストリームの train を版ごとに1回だけ共有し、最後の子が終わるまで保持する。
+容量不足なら必要量と空きを示して停止する。配置は実行記録にだけ残し、再開時に変更できる。
+
+- gpu は実際の BF16 要素数で空き VRAM を検査する。子は CUDA IPC のビューを直接読む。
+- [pinned](pinned.py) は `/dev/shm` の無名ファイルを親が事前確保し、BF16 を詰める。
+  spawn 時にファイル記述子を渡し、親と子が各自のマッピングを1回ずつ `cudaHostRegister` する。
+  子は GPU に最長2例分を確保し、専用ストリームで次の1例を現在の更新と並行して転送する。
+  登録失敗時はバイト数・CUDA エラー・経過秒を表示する。親なら全体を停止し、子ならその run を失敗とし残りを続ける。
+
+下表は十進 GB の概算。pinned は共有する全版のページ単位の合計を `/dev/shm` の空きと照合する。
+さらに親4 GB＋子1本8 GB（教師、Python、CUDA 管理分の仮定）を足し、192 GB と `MemAvailable` の両方を確認する。
+共有ページは物理 RAM で1回分とした。LSF の使用量集計と登録の可否は実機で確認する。
+VRAM は上表と[最長1例](../features/backbones.md#保存量と時間)を基にした概算で、コンテキスト・予約分は別途必要。
+
+| 配置・特徴 | train 176例 | 共有 RAM | RAM 見積（子3本） | VRAM 見積 |
+|---|---:|---:|---:|---:|
+| gpu Qwen4 / 3.5-4B | 38.6 / 48 | 0 | 特徴の常駐なし | 3本で約49 / 60 |
+| pinned 3.8-27B | 97 | 97 | 125 | 3本で約21 |
+| pinned V-JEPA | 126 | 126 | 154 | 3本で約45 |
+| pinned DINOv3 | 155 | 155 | 183 | 2本で約51、3本で約76 |
+| host DA3 | 398 | 0 | 先読み約15/本＋ページキャッシュ等 | 1本で約32 |
+
+DINOv3 は子3本で RAM の残りが約9 GB、80 GB の GPU は約4 GB。まず2本まで計測して予約量を確認する。
+DA3 と複数ストリームの連結は host を使う。
+
+通常終了時は転送完了後に登録を解除する。強制終了・取消時も最後のファイル記述子とマッピングが閉じると OS が解放する。
+残量は `df -B1 /dev/shm`、保持元は `lsof -nP +aL1 /dev/shm` または `grep /dev/shm /proc/$pid/maps` で確認する。
+`(deleted)` の領域は手動削除不要。残っていれば所有者・run・PID を照合し、リードが該当ジョブの残存プロセスだけを終了させる。
 
 ## CPU 検査
 
@@ -266,23 +291,32 @@ E005 の正本は `/hpc_share` に置き、使う版だけを `/var/tmp` に用�
 ### E003〜E005・E007・E008
 
 `plan` で確認し、投入時だけ `submit` に替える。`time-group` は1から指定上限（最大3）までを
-順に計測する（上限15分）。S2 の短・長を交互に各20回、先頭各2回後に同期する。重みは保存しない。
+順に計測する（上限15分、重みの保存なし）。host・gpu は S2 の短・長を交互に各20回、先頭各2回後に同期する。
+pinned は本番と同じ転送経路で4更新後に同期し、先頭の転送から train 全176例を本番の順序で1周測る。
+計時のメモリ指定は pinned が192G、他は96G。登録時間は更新時間から除外する。
+子の準備完了を待つ各回の上限は120秒で、超過した並列数は計測失敗とする。
 サーバーの `runs/<run-id>/result-files/summary.json` で `results` の実測総更新数/秒、
 `predicted_train_updates_per_second` と1本比 `speedup`、メモリを見て総時間が縮む場合だけ並列数を増やす。
 `train-group` は上限600分、`evaluate-group` は240分。各1ジョブ内で同時1〜3本を指定する。
-`submit_fm.sh` は並列数が2以上、または親も CUDA を使う gpu 配置なら `--gpu-mode shared` を付ける。
+`submit_fm.sh` は並列数が2以上、または親も CUDA を使う gpu・pinned 配置なら `--gpu-mode shared` を付ける。
 他ジョブとの排他は維持する。共有時に GPU の `compute_mode` が `Default` 以外または取得失敗なら子を起動しない。
 gpu 配置では IPC 用に `expandable_segments:False` を指定する。
 
-gpu 配置の計時では全 train を保持して S2 の2例を測る。計時と各学習の `summary.json` で
-`feature_placement`、`loaded_train_examples`、`shared_train_bytes`、`free_before_bytes`、`prepare_seconds` を確認する。
-共有分はジョブ全体で1回だけ数える。各子のピークと CUDA コンテキスト用にも空きが必要。
-配置は checkpoint の照合対象に含めない。計時で子が失敗した並列数は速度比較から外し、後続も測って終了コード1を返す。
+gpu 配置の計時では全 train を保持して S2 の2例を測る。計時と各学習の `summary.json` に
+`feature_placement`、`loaded_train_examples`、`shared_train_bytes`、`prepare_seconds` と、
+gpu は `free_before_bytes`、pinned は `memory_plan` と親・子の登録秒（`parent_register_seconds`・`worker_register_seconds`）を残す。
+pinned の `results` は子ごとの転送秒（CUDA イベントの `transfer_seconds`）と待ち秒（`prefetch_wait_seconds`）を合計する。
+転送量の合計を転送秒の合計で割った値が `transfer_gb_per_s`、全体の実経過秒で割った値が `effective_gb_per_s`。
+`results[].workers` で子ごとの値を確認できる。失敗した並列数は速度比較から外し、後続も測って終了コード1を返す。
 
 ```bash
 entry=src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh
 teacher=match001-v1
 bash "$entry" plan time-group "$teacher" 3 --feature-placement gpu e003c
+bash "$entry" plan time-group "$teacher" 3 --feature-placement gpu e004-4b-fm
+bash "$entry" plan time-group "$teacher" 3 --feature-placement pinned e004-27b-fm
+bash "$entry" plan time-group "$teacher" 3 --feature-placement pinned e005-vjepa-fm
+bash "$entry" plan time-group "$teacher" 2 --feature-placement pinned e005-dinov3-fm
 bash "$entry" plan train-group "$teacher" 3 --feature-placement gpu e003a e003b e003d e003e e003f
 bash "$entry" plan train-group "$teacher" 1 --feature-placement host "e003b@$interrupted_run"
 bash "$entry" plan evaluate-group "$teacher" 1 "e003a@$train_run" "e003b@$resumed_run"
@@ -322,7 +356,7 @@ bash "$entry" plan evaluate-group match001-v1 1 "$m@$m_run"
    `summary.json` の `points_sha256` が共通か確認し、768×448での中央値・16/32/64 px以内率を見る。
    16 px 格子は `mean_2x2` に32 px平均の結果も残す。
 2. 映像エンコーダの球・骨盤の順位和の上位2つ（同点は骨盤）で c・d を実行する。
-   先に `bash "$entry" plan time-group "$teacher" 1 --feature-placement host e005-dinov3-fm` などで
+   先に上記の `time-group`（全例の準備前は S2 の2例で host）で
    `results[0].projected_update_hours` を確認し、1.5 GPU時間を超える見込みなら開始前にリードが判断する。
 3. DINOv3 と V-JEPA が同方式の Qwen4 以上の骨盤精度で予算が残る場合だけ
    `e005-concat-fm`・`e005-concat-diffusion` を使う。

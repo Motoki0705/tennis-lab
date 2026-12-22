@@ -961,13 +961,27 @@ def test_progress_h264_has_synchronized_tracks(tmp_path: Path, view: str) -> Non
             assert all(f.pts * f.time_base * 30 == k for k, f in enumerate(frames))
 
 
+def _fake_registration(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    from src.tasks.mono_scene_fm.training import pinned
+
+    runtime = Mock()
+    runtime.cudaHostRegister.return_value = runtime.cudaHostUnregister.return_value = 0
+    monkeypatch.setattr(pinned, "SHM", tmp_path)
+    monkeypatch.setattr(torch.cuda, "cudart", lambda: runtime)
+    monkeypatch.setattr(torch.cuda, "synchronize", Mock())
+    return runtime
+
+
 def test_resident_matches_host_and_cross_placement_resume(
-    files, tmp_path: Path
+    files, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from dataclasses import replace
 
     from src.tasks.mono_scene_fm.configuration.experiments import experiments
     from src.tasks.mono_scene_fm.training.data import verify_dataset
+    from src.tasks.mono_scene_fm.training.pinned import share_train
     from src.tasks.mono_scene_fm.training.placement import (
         PreparedData,
         resident_storage,
@@ -1033,6 +1047,33 @@ def test_resident_matches_host_and_cross_placement_resume(
     assert trace(runs[0]) == trace(runs[1])
     assert trace(runs[0])[2:] == trace(runs[2])
     original = torch.load(runs[0].local_root / LAST, weights_only=True)
+
+    runtime = _fake_registration(monkeypatch, tmp_path)
+    with share_train(verified, CPU) as (region, elapsed):
+        bank = PreparedData(
+            verified, None, 0, None, region=region, parent_register_seconds=elapsed
+        )
+        with bank.worker(CPU) as (pinned, info):
+            assert pinned.pinned and not pinned.resident
+            assert info["shared_train_bytes"] == required
+            assert info["worker_register_seconds"] >= 0
+            assert info["feature_placement"] == "pinned"
+            for name, resume in (
+                ("pinned", None),
+                ("pinned-resume", runs[1].local_root / RECOVERY[1]),
+            ):
+                store = LocalArtifactStore(tmp_path / name)
+                report = train(cfg, pinned, store, "same", CPU, resume)
+                runs.append(store)
+                assert trace(store) == trace(runs[0])[2 if resume else 0 :]
+                assert report["feature_bytes"] == required * (1 if resume else 2)
+                assert report["transfer_seconds"] > 0
+    assert (
+        runtime.cudaHostRegister.call_count
+        == runtime.cudaHostUnregister.call_count
+        == 2
+    )
+    assert region.file.closed
     for run in runs[1:]:
         saved = torch.load(run.local_root / LAST, weights_only=True)
         assert original["config"] == saved["config"]
@@ -1044,19 +1085,30 @@ def test_resident_matches_host_and_cross_placement_resume(
 def _shared_reader(prepared, gate, fail: bool, output: Path) -> None:
     import os
 
-    assert prepared.storage.is_shared()
-    data = prepared.open()
-    gate.wait()
-    if fail:
-        os._exit(17)  # Simulate a process dying without any Python cleanup.
-    torch.save([e.features.clone() for e in data.train], output)
+    with pytest.MonkeyPatch.context() as patch:
+        if prepared.region is None:
+            assert prepared.storage.is_shared()
+        else:
+            _fake_registration(patch, output.parent)
+            assert os.fstat(prepared.region.file.fileno()).st_nlink == 0
+        with prepared.worker(CPU) as (data, _):
+            gate.wait()
+            if fail:
+                os._exit(17)  # Simulate a process dying without any Python cleanup.
+            torch.save([e.features.clone() for e in data.train], output)
 
 
-def test_spawn_keeps_parent_features_after_abnormal_exit(files, tmp_path: Path) -> None:
+@pytest.mark.parametrize("pinned", [False, True])
+def test_spawn_keeps_parent_features_after_abnormal_exit(
+    files, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: bool
+) -> None:
     import multiprocessing as mp
+    import os
+    from contextlib import ExitStack
 
     from src.tasks.mono_scene_fm.scripts.group import parse_jobs, supervise
     from src.tasks.mono_scene_fm.training.data import verify_dataset
+    from src.tasks.mono_scene_fm.training.pinned import share_train
     from src.tasks.mono_scene_fm.training.placement import (
         PreparedData,
         resident_storage,
@@ -1064,28 +1116,35 @@ def test_spawn_keeps_parent_features_after_abnormal_exit(files, tmp_path: Path) 
     )
 
     verified = verify_dataset(*files, smoke=True)
-    storage = resident_storage(verified, CPU, 10**8)
-    prepared = PreparedData(verified, storage, 0, None)
-    expected = storage.clone()
-    # Neither child should reopen train grids after the parent has staged them.
-    for row in verified.train:
-        row.files[0].path.unlink()
-    gate = mp.get_context("spawn").Barrier(2, timeout=30)
-    target = tmp_path / "survivor.pt"
+    expected = resident_storage(verified, CPU, 10**8)
+    with ExitStack() as resources:
+        if pinned:
+            _fake_registration(monkeypatch, tmp_path)
+            region, _ = resources.enter_context(share_train(verified, CPU))
+            assert os.fstat(region.file.fileno()).st_nlink == 0
+            prepared = PreparedData(verified, None, 0, None, region=region)
+        else:
+            prepared = PreparedData(verified, expected.clone(), 0, None)
+        # Neither child should reopen train grids after the parent has staged them.
+        for row in verified.train:
+            row.files[0].path.unlink()
+        gate = mp.get_context("spawn").Barrier(2, timeout=30)
+        target = tmp_path / "survivor.pt"
 
-    def launch(job):
-        return spawn_and_join(
-            _shared_reader, prepared, gate, job.name == "e003a", target
-        )
+        def launch(job):
+            return spawn_and_join(
+                _shared_reader, prepared, gate, job.name == "e003a", target
+            )
 
-    statuses = supervise(parse_jobs(["e003a", "e003b"], "train-group"), 2, launch)
-    assert [r["returncode"] for r in statuses] == [17, 0]
-    assert torch.equal(storage, expected)
-    surviving = torch.load(target, weights_only=True)
-    assert torch.equal(torch.cat([t.flatten() for t in surviving]), expected)
-    torch.testing.assert_close(
-        prepared.open().train[0].features, surviving[0], atol=0, rtol=0
-    )
+        statuses = supervise(parse_jobs(["e003a", "e003b"], "train-group"), 2, launch)
+        assert [r["returncode"] for r in statuses] == [17, 0]
+        surviving = torch.load(target, weights_only=True)
+        assert torch.equal(torch.cat([t.flatten() for t in surviving]), expected)
+        current = region.tensor() if pinned else prepared.storage
+        assert current is not None and torch.equal(current, expected)
+        del current
+    if pinned:
+        assert region.file.closed
 
 
 def test_resident_timing_uses_s2_only_and_host_detects_replaced_grid(
@@ -1227,3 +1286,87 @@ def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
                 check_pair(i)
                 values = calls[i + 1][2].error.reshape(4, 4, 12, 5)
                 assert not values[1:, :, :, :3].any() and values[..., 4].all()
+
+
+def test_pinned_worker_times_full_epoch_without_s2_repetition(
+    files, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import ExitStack, nullcontext
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+    from src.tasks.mono_scene_fm.scripts import flow
+    from src.tasks.mono_scene_fm.training import benchmark, pinned, placement
+    from src.tasks.mono_scene_fm.training.data import verify_dataset
+    from src.tasks.mono_scene_fm.training.runner import Updater, order_at
+
+    runtime = _fake_registration(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        placement,
+        "budget",
+        lambda sizes, n: pinned.check_capacity(
+            sum(map(pinned.mapped_bytes, sizes)), n, 189 * 10**9, 376 * 10**9
+        ),
+    )
+    original = experiments()["e003c"]
+    spec = original.features[0].model_copy(update={"version": files[1].name})
+    cfg = original.model_copy(
+        update=dict(width=16, heads=2, layers=1, features=(spec,))
+    )
+    pair = verify_dataset(*files, smoke=True, specs=cfg.features)
+    train = [
+        replace(
+            pair.train[i % 2], row={**pair.train[i % 2].row, "clip": f"clip_{i:03}"}
+        )
+        for i in range(5)
+    ]
+    data = replace(pair, train=train, identity=dict(smoke=False))
+    monkeypatch.setattr(placement, "VideoInputs", Mock(return_value=files[0]))
+    verify = Mock(return_value=data)
+    monkeypatch.setattr(placement, "verify_dataset", verify)
+    monkeypatch.setattr(flow, "gpu_device", lambda: CPU)
+    monkeypatch.setattr(benchmark, "experiments", lambda: {"e003c": cfg})
+    monkeypatch.setattr(benchmark, "sdpa_kernel", lambda _: nullcontext())
+    order = []
+    previous = Updater.step
+
+    def capture(self, example, **kwargs):
+        order.append(example.name)
+        return previous(self, example, **kwargs)
+
+    monkeypatch.setattr(Updater, "step", capture)
+    with ExitStack() as resources:
+        source, group = placement.prepare_group(
+            ["e003a", "e003c"],
+            "v1",
+            "pinned",
+            timing=True,
+            parallel=2,
+            resources=resources,
+        )
+        assert group["e003a"] is group["e003c"]
+        verify.assert_called_once()
+        assert not verify.call_args.kwargs["smoke"]
+        benchmark._worker(0, "e003c", tmp_path, Mock(), Mock(), source, group["e003c"])
+        assert runtime.cudaHostRegister.call_count == 2
+        assert runtime.cudaHostUnregister.call_count == 1
+    assert runtime.cudaHostUnregister.call_count == 2
+    result = json.loads((tmp_path / "0.json").read_text())
+    assert result["updates"] - result["excluded_updates"] == 5
+    assert order[4:] == [f"clip_{order_at(i, 5, cfg.seed):03}-cam0" for i in range(5)]
+    assert result["train_examples"] == result["loaded_train_examples"] == 5
+    assert (
+        result["feature_bytes"]
+        == result["shared_train_bytes"]
+        == 2 * sum(data.train_sizes())
+    )
+    assert (
+        result["worker_register_seconds"] >= 0 and result["prefetch_wait_seconds"] >= 0
+    )
+    assert result["transfer_gb_per_s"] == pytest.approx(
+        result["feature_bytes"] / 1e9 / result["transfer_seconds"]
+    )
+    assert result["effective_gb_per_s"] == pytest.approx(
+        result["feature_bytes"] / 1e9 / (result["end"] - result["start"])
+    )

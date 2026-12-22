@@ -11,6 +11,7 @@ import sys
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -93,13 +94,19 @@ def require_shared_gpu(parser: argparse.ArgumentParser) -> None:
 
 
 def main() -> None:
+    # Close parent mappings after all workers join, including on exceptions.
+    with ExitStack() as resources:
+        _run(resources)
+
+
+def _run(resources: ExitStack) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "stage", choices=["train-group", "evaluate-group", "time-group"]
     )
     parser.add_argument("teacher")
     parser.add_argument("parallel", type=int, choices=[1, 2, 3])
-    parser.add_argument("--feature-placement", choices=["host", "gpu"])
+    parser.add_argument("--feature-placement", choices=["host", "gpu", "pinned"])
     parser.add_argument("experiments", nargs="+")
     args = parser.parse_args()
     placement = args.feature_placement
@@ -107,12 +114,14 @@ def main() -> None:
         if placement is not None:
             parser.error("evaluate-group does not use --feature-placement")
     elif placement is None:
-        parser.error("train-group and time-group require --feature-placement gpu|host")
+        parser.error(
+            "train-group and time-group require --feature-placement gpu|pinned|host"
+        )
     jobs = parse_jobs(args.experiments, args.stage)
     if args.stage == "time-group" and (len(jobs) != 1 or jobs[0].run):
         parser.error("time-group requires a single fresh experiment")
     # A resident producer holds a CUDA context even with a single consumer.
-    if args.parallel >= 2 or placement == "gpu":
+    if args.parallel >= 2 or placement in ("gpu", "pinned"):
         require_shared_gpu(parser)
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
     prepared: dict[str, PreparedData] = {}
@@ -123,6 +132,8 @@ def main() -> None:
                 args.teacher,
                 placement,
                 timing=args.stage == "time-group",
+                parallel=args.parallel,
+                resources=resources,
             )
         except MemoryError as exc:
             save_json(

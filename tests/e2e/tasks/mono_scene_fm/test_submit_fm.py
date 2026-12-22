@@ -24,6 +24,11 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
         ("time-group match001-v1 3 --feature-placement gpu e003c", True),
         ("train-group match001-v1 1 --feature-placement gpu e003c", True),
         ("time-group match001-v1 1 --feature-placement host e003c", False),
+        ("time-group match001-v1 1 --feature-placement pinned e004-27b-fm", True),
+        ("time-group match001-v1 2 --feature-placement pinned e005-dinov3-fm", True),
+        ("train-group match001-v1 3 --feature-placement pinned e005-vjepa-fm", True),
+        ("time-group match001-v1 3 --feature-placement gpu e004-4b-fm", True),
+        ("time-group match001-v1 1 --feature-placement host e005-da3-fm", False),
     ],
 )
 def test_sharing_includes_the_gpu_feature_producer(
@@ -38,6 +43,10 @@ def test_sharing_includes_the_gpu_feature_producer(
     if shared:
         assert options[options.index("--gpu-mode") + 1] == "shared"
     assert command[-len(arguments.split()) :] == arguments.split()
+    if "--feature-placement pinned" in arguments:
+        assert options[options.index("--mem") + 1] == "192G"
+    elif arguments.startswith("time-group"):
+        assert options[options.index("--mem") + 1] == "96G"
     expandable = "--feature-placement gpu" not in arguments
     assert f"PYTORCH_ALLOC_CONF=expandable_segments:{expandable}" in command
 

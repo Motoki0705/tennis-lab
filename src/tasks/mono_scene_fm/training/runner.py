@@ -25,7 +25,7 @@ from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from .data import Dataset, Example, statistics
 from .objective import flow_loss
-from .prefetch import prefetch
+from .prefetch import pinned_prefetch, prefetch
 
 SEED = 42
 LAST = Path("logs/version_0/checkpoints/last.ckpt")
@@ -157,11 +157,12 @@ class Updater:
             self.ema = deepcopy(model).eval().requires_grad_(False)
             self.ema.weight_source = "ema"
 
-    def step(self, sample: Example) -> Row:
+    def step(self, sample: Example, *, overlap: bool = False) -> Row:
         model, optimizer, ema = self.model, self.optimizer, self.ema
         cfg, device = model.cfg, self.rng.device
         if device.type == "cuda":
-            torch.cuda.synchronize(device)
+            if not overlap:
+                torch.cuda.synchronize(device)
             torch.cuda.reset_peak_memory_stats(device)
         tic = time.monotonic()
         model.train()
@@ -187,7 +188,11 @@ class Updater:
                 for avg, live in zip(ema.parameters(), model.parameters(), strict=True):
                     avg.lerp_(live, 1 - cfg.ema_decay)
         if device.type == "cuda":
-            torch.cuda.synchronize(device)
+            if overlap:
+                # Release the current slot without blocking the next H2D copy.
+                torch.cuda.current_stream(device).synchronize()
+            else:
+                torch.cuda.synchronize(device)
         row: Row = dict(
             step=self.scheduler.last_epoch,
             name=sample.name,
@@ -213,7 +218,22 @@ def updates(
     order: Iterable[int],
     *,
     resident: bool = False,
+    pinned: bool = False,
 ) -> Iterator[Row]:
+    if pinned:
+        for sample, waited, copied, size in pinned_prefetch(
+            examples, order, updater.rng.device
+        ):
+            row = updater.step(sample, overlap=True)
+            row.update(
+                feature_bytes=size,
+                transfer_seconds=copied,
+                transfer_gb_per_s=size / (1e9 * copied) if copied else None,
+                prefetch_wait_seconds=waited,
+                seconds=row["seconds"] + waited,
+            )
+            yield row
+        return
     if resident or not updater.model.cfg.features:
         for index in order:
             row = updater.step(examples[index])
@@ -302,7 +322,11 @@ def train(
     order = (order_at(i, len(data.train), cfg.seed) for i in range(start, cfg.updates))
     io_wait = 0.0
     byte_count = 0
-    for row in updates(updater, data.train, order, resident=data.resident):
+    transfer_time = 0.0
+    for row in updates(
+        updater, data.train, order, resident=data.resident, pinned=data.pinned
+    ):
+        transfer_time += row.get("transfer_seconds", 0.0)
         io_wait += row.get("prefetch_wait_seconds", 0.0)
         byte_count += row.get("feature_bytes", 0)
         step = row["step"]
@@ -378,6 +402,16 @@ def train(
         **(
             {"feature_bytes": byte_count, "prefetch_wait_seconds": io_wait}
             if cfg.features
+            else {}
+        ),
+        **(
+            dict(
+                transfer_seconds=transfer_time,
+                transfer_gb_per_s=byte_count / (1e9 * transfer_time)
+                if transfer_time
+                else None,
+            )
+            if data.pinned
             else {}
         ),
         parameters=sum(p.numel() for p in model.parameters()),

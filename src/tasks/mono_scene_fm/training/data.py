@@ -123,6 +123,7 @@ class Dataset:
     identity: Row
     specs: tuple[FeatureSpec, ...] = ()
     resident: bool = False
+    pinned: bool = False
 
     def bind(self, cfg: FlowConfig) -> FlowConfig:
         """Use the verified manifest dimensions and revisions for the checkpoint."""

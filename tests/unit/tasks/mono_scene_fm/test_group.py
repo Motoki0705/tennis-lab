@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from subprocess import CalledProcessError, CompletedProcess, TimeoutExpired
 from threading import Barrier
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import numpy as np
 import pytest
@@ -75,7 +75,12 @@ def test_failure_keeps_later_experiments_and_returns_nonzero(
     report = json.loads((tmp_path / "group.json").read_text())
     placement = "host" if parallel == 1 else "gpu"
     prepare.assert_called_once_with(
-        ["e003a", "e003b", "e003c"], "match001-v1", placement, timing=False
+        ["e003a", "e003b", "e003c"],
+        "match001-v1",
+        placement,
+        timing=False,
+        parallel=parallel,
+        resources=ANY,
     )
     assert report["feature_placement"] == placement
     assert report["feature_data"] == {"v1": {"shared_train_bytes": 128}}
@@ -390,3 +395,191 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
     }
     assert "seed0 minus wrong" in out["controls"]["e009i"]
     assert "seed0 minus wrong" not in out["controls"]["e009m-fm"]
+
+
+def test_gpu_placement_accepts_4b_and_charges_one_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import torch
+
+    from src.tasks.mono_scene_fm.scripts import flow
+    from src.tasks.mono_scene_fm.training import placement
+
+    names = ["e004-4b-fm", "e004-4b-diffusion"]
+    device = torch.device("cpu")
+    monkeypatch.setattr(placement, "VideoInputs", Mock())
+    monkeypatch.setattr(flow, "gpu_device", lambda: device)
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _: (51 * 10**9, 80 * 10**9))
+    verify = Mock(return_value=Mock(train=[1]))
+    allocate = Mock(return_value=Mock(nbytes=48 * 10**9))
+    monkeypatch.setattr(placement, "verify_dataset", verify)
+    monkeypatch.setattr(placement, "resident_storage", allocate)
+    _, result = placement.prepare_group(names, "test", "gpu", timing=True)
+    assert result[names[0]] is result[names[1]]
+    assert verify.call_args.kwargs["specs"][0].dim == 2560
+    allocate.assert_called_once_with(verify.return_value, device, 51 * 10**9)
+
+
+def test_pinned_capacity_checks_job_shm_and_available_ram_independently() -> None:
+    from src.tasks.mono_scene_fm.training.pinned import check_capacity
+
+    gb = 10**9
+    plan = check_capacity(155 * gb, 3, 189 * gb, 376 * gb)
+    assert plan["ram_required_bytes"] == 183 * gb
+    assert plan["shm_required_bytes"] == 155 * gb
+    with pytest.raises(MemoryError, match="193000000000"):
+        check_capacity(165 * gb, 3, 189 * gb, 376 * gb)
+    with pytest.raises(MemoryError, match="155000000000 bytes on /dev/shm"):
+        check_capacity(155 * gb, 1, 154 * gb, 376 * gb)
+    with pytest.raises(MemoryError, match="182000000000 available"):
+        check_capacity(155 * gb, 3, 189 * gb, 182 * gb)
+
+
+def test_pinned_group_checks_all_versions_before_allocating(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from src.tasks.mono_scene_fm.scripts import flow
+    from src.tasks.mono_scene_fm.training import pinned, placement
+
+    names = ["e004-27b-fm", "e004-27b-diffusion", "e005-vjepa-fm"]
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["group", "train-group", "v1", "3", "--feature-placement", "pinned", *names],
+    )
+    monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(group.subprocess, "check_output", Mock(return_value="Default"))
+    monkeypatch.setattr(flow, "gpu_device", Mock())
+    monkeypatch.setattr(placement, "VideoInputs", Mock())
+    datasets = [Mock(), Mock()]
+    for data, gb in zip(datasets, [97, 126], strict=True):
+        data.train_sizes.return_value = [gb * 10**9 // 2]
+    verify = Mock(side_effect=datasets)
+    monkeypatch.setattr(placement, "verify_dataset", verify)
+    allocate, launch = Mock(), Mock()
+    monkeypatch.setattr(placement, "share_train", allocate)
+    monkeypatch.setattr(group, "spawn_and_join", launch)
+    required = sum(pinned.mapped_bytes(gb * 10**9 // 2) for gb in (97, 126))
+    with pytest.raises(SystemExit, match=f"pinned needs {required} bytes"):
+        group.main()
+    assert verify.call_count == 2
+    allocate.assert_not_called()
+    launch.assert_not_called()
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    assert summary["failed"] and summary["feature_placement"] == "pinned"
+    assert str(required + 28 * 10**9) in summary["error"]
+
+
+def test_pinned_timing_accounts_for_overlapping_transfers() -> None:
+    row = dict(
+        start=0,
+        end=10,
+        updates=180,
+        excluded_updates=4,
+        predicted_update_seconds=0.1,
+        feature_bytes=100_000_000_000,
+        transfer_seconds=5.0,
+        prefetch_wait_seconds=0.2,
+    )
+    result = benchmark.throughput(
+        [row, dict(row, start=1, end=12, transfer_seconds=3.0)]
+    )
+    assert result["transfer_seconds"] == 8
+    assert result["transfer_gb_per_s"] == 25
+    assert result["effective_gb_per_s"] == pytest.approx(200 / 12)
+    assert result["prefetch_wait_seconds"] == pytest.approx(0.4)
+
+
+def test_pinned_registration_cleanup_and_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import torch
+
+    from src.tasks.mono_scene_fm.training.pinned import register
+
+    runtime = Mock()
+    runtime.cudaHostRegister.side_effect = [0, 2]
+    runtime.cudaHostUnregister.return_value = 0
+    monkeypatch.setattr(torch.cuda, "cudart", lambda: runtime)
+    sync = Mock()
+    monkeypatch.setattr(torch.cuda, "synchronize", sync)
+    data = torch.empty(64, dtype=torch.bfloat16)
+    cpu = torch.device("cpu")
+    with pytest.raises(KeyboardInterrupt), register(data, cpu):
+        raise KeyboardInterrupt
+    with (
+        pytest.raises(MemoryError, match="cudaHostRegister.*error 2"),
+        register(data, cpu),
+    ):
+        pytest.fail("registration failure must not fall back")
+    sync.assert_called_once_with(cpu)
+    runtime.cudaHostUnregister.assert_called_once_with(data.data_ptr())
+
+
+def test_pinned_queues_next_transfer_before_compute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    import torch
+
+    from src.tasks.mono_scene_fm.training.data import Example
+    from src.tasks.mono_scene_fm.training.runner import updates
+
+    samples = [
+        Example({}, {}, {}, torch.full((i,), i, dtype=torch.bfloat16))
+        for i in (1, 2, 3)
+    ]
+    log = []
+    cpu_empty = torch.empty
+    copy = torch.Tensor.copy_
+
+    def transfer(dst, src, *, non_blocking):
+        assert non_blocking
+        log.append(("enqueue", src.numel()))
+        return copy(dst, src)
+
+    class Event:
+        def __init__(self, *, enable_timing):
+            assert enable_timing
+
+        def record(self):
+            pass
+
+        def synchronize(self):
+            log.append(("wait", 0))
+
+        def elapsed_time(self, end):
+            return 3.5
+
+    def step(sample, *, overlap):
+        assert overlap
+        log.append(("compute", int(sample.features[0])))
+        return dict(seconds=0.1)
+
+    stream = Mock()
+    monkeypatch.setattr(
+        torch, "empty", lambda shape, dtype, device: cpu_empty(shape, dtype=dtype)
+    )
+    monkeypatch.setattr(torch.Tensor, "record_stream", lambda *args: None)
+    monkeypatch.setattr(torch.Tensor, "copy_", transfer)
+    monkeypatch.setattr(torch.cuda, "Stream", lambda **kw: stream)
+    monkeypatch.setattr(torch.cuda, "current_stream", Mock())
+    monkeypatch.setattr(torch.cuda, "stream", lambda s: nullcontext())
+    monkeypatch.setattr(torch.cuda, "Event", Event)
+    updater = Mock(rng=SimpleNamespace(device=torch.device("cuda:0")), step=step)
+    rows = list(updates(updater, samples, [0, 2, 1], pinned=True))
+    assert log == [
+        ("enqueue", 1),
+        ("wait", 0),
+        ("enqueue", 3),
+        ("compute", 1),
+        ("wait", 0),
+        ("enqueue", 2),
+        ("compute", 3),
+        ("wait", 0),
+        ("compute", 2),
+    ]
+    assert [r["feature_bytes"] for r in rows] == [2, 6, 4]
+    assert all(r["transfer_seconds"] == 0.0035 for r in rows)

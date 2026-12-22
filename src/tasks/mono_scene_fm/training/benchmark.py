@@ -33,21 +33,23 @@ def _worker(
     from ..scripts.flow import gpu_device
 
     device = gpu_device()
-    data = prepared.open()
-    cfg = data.bind(experiments()[name])
 
     def ready() -> None:
         arrived.release()
         start.acquire()
 
-    with sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]):
+    with (
+        prepared.worker(device) as (data, placement),
+        sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]),
+    ):
+        cfg = data.bind(experiments()[name])
         measurement = time_updates(cfg, data, source, device, ready=ready)
     save_json(
         dict(
             **measurement,
             dataset=data.identity,
             config=cfg.model_dump(),
-            **prepared.summary(),
+            **placement,
         ),
         directory / f"{index}.json",
     )
@@ -91,7 +93,7 @@ def _trial(
 def throughput(workers: list[Row]) -> Row:
     elapsed = max(w["end"] for w in workers) - min(w["start"] for w in workers)
     total = sum(w["updates"] - w["excluded_updates"] for w in workers)
-    return dict(
+    result = dict(
         processes=len(workers),
         workers=workers,
         elapsed_seconds=elapsed,
@@ -101,6 +103,18 @@ def throughput(workers: list[Row]) -> Row:
             1 / w["predicted_update_seconds"] for w in workers
         ),
     )
+
+    if all("transfer_seconds" in w for w in workers):
+        size = sum(w["feature_bytes"] for w in workers)
+        copied = sum(w["transfer_seconds"] for w in workers)
+        result.update(
+            feature_bytes=size,
+            transfer_seconds=copied,
+            prefetch_wait_seconds=sum(w["prefetch_wait_seconds"] for w in workers),
+            transfer_gb_per_s=size / (1e9 * copied) if copied else None,
+            effective_gb_per_s=size / (1e9 * elapsed),
+        )
+    return result
 
 
 def benchmark(

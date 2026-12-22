@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import time
+from contextlib import ExitStack
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
@@ -87,6 +88,13 @@ def gpu_device() -> torch.device:
 
 
 def main(argv: list[str] | None = None, prepared: PreparedData | None = None) -> None:
+    with ExitStack() as resources:
+        _run(argv, prepared, resources)
+
+
+def _run(
+    argv: list[str] | None, prepared: PreparedData | None, resources: ExitStack
+) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "stage",
@@ -132,6 +140,7 @@ def main(argv: list[str] | None = None, prepared: PreparedData | None = None) ->
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     start = time.monotonic()
     source = None
+    placement: Row = {}
     if prepared is None:
         source = VideoInputs(root / "data/4891-match001-v1")
         dataset = load_dataset(
@@ -146,7 +155,7 @@ def main(argv: list[str] | None = None, prepared: PreparedData | None = None) ->
     else:
         if not grouped or stage != "train":
             raise ValueError("Only train-group can supply prepared features")
-        dataset = prepared.open()
+        dataset, placement = resources.enter_context(prepared.worker(device))
     cfg = dataset.bind(cfg)
     info: Row = dict(
         stage=stage,
@@ -160,8 +169,7 @@ def main(argv: list[str] | None = None, prepared: PreparedData | None = None) ->
         data_seconds=time.monotonic() - start,
         source_run=args.run,
     )
-    if prepared is not None:
-        info.update(prepared.summary())
+    info.update(placement)
     if grouped:
         info["experiment"] = args.config
     if not timing:

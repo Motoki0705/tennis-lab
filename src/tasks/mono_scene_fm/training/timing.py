@@ -1,4 +1,4 @@
-"""Estimate the training budget from two S2 examples without writing weights."""
+"""Estimate training throughput from the S2 pair or a full pinned train epoch."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from src.tennis_scene.analytics.ingest.input_files import json_object
 from ..configuration.flow import FlowConfig
 from ..features.inputs import Row, VideoInputs
 from .data import S2_KEYS, Dataset, statistics
-from .runner import Updater, network, updates
+from .runner import Updater, network, order_at, updates
 
 PAIRS = 20
 SKIP_PAIRS = 2
@@ -97,6 +97,8 @@ def time_updates(
     *,
     ready: Callable[[], object] | None = None,
 ) -> Row:
+    if data.pinned:
+        return time_pinned_epoch(cfg, data, device, ready)
     # GPU timing keeps the full production train set resident during all trials.
     pair = sorted((e for e in data.train if e.name in S2_KEYS), key=lambda e: e.frames)
     if (
@@ -135,4 +137,53 @@ def time_updates(
             else {}
         ),
         **summarize(rows, source.rows),
+    )
+
+
+def time_pinned_epoch(
+    cfg: FlowConfig,
+    data: Dataset,
+    device: torch.device,
+    ready: Callable[[], object] | None,
+) -> Row:
+    """Measure the entire shuffled train split, including pipeline fill and drain."""
+    if cfg.purpose != "production" or data.identity["smoke"] or not data.train:
+        raise ValueError("Pinned timing requires the full training split")
+    torch.manual_seed(cfg.seed)
+    rng = torch.Generator(device=device).manual_seed(cfg.seed)
+    stats = statistics(data.train, temporal=bool(cfg.temporal_weight)).to(device)
+    updater = Updater(network(cfg, device).to(device), stats, rng)
+    n = len(data.train)
+    skip = 2 * SKIP_PAIRS
+    warmup = (order_at(n + i, n, cfg.seed) for i in range(skip))
+    initial = list(updates(updater, data.train, warmup, pinned=True))
+    # Start a fresh pipeline at the barrier so no measured copy runs before it.
+    if ready is not None:
+        ready()
+    start = time.monotonic()
+    order = (order_at(i, n, cfg.seed) for i in range(n))
+    rows = list(updates(updater, data.train, order, pinned=True))
+    end = time.monotonic()
+    elapsed = end - start
+    copied = math.fsum(r["transfer_seconds"] for r in rows)
+    size = sum(r["feature_bytes"] for r in rows)
+    return dict(
+        seed=cfg.seed,
+        start=start,
+        end=end,
+        updates=n + skip,
+        excluded_updates=skip,
+        first_learning_rate=initial[0]["learning_rate"],
+        last_learning_rate=rows[-1]["learning_rate"],
+        train_examples=n,
+        train_frames=sum(r["frames"] for r in rows),
+        feature_bytes=size,
+        transfer_seconds=copied,
+        prefetch_wait_seconds=math.fsum(r["prefetch_wait_seconds"] for r in rows),
+        transfer_gb_per_s=size / (1e9 * copied) if copied else None,
+        effective_gb_per_s=size / (1e9 * elapsed),
+        predicted_epoch_seconds=elapsed,
+        predicted_update_seconds=elapsed / n,
+        updates_in_8h=math.floor(8 * 3600 * n / elapsed),
+        **peaks(initial + rows),
     )

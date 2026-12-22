@@ -6,7 +6,8 @@ import json
 import os
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -17,9 +18,10 @@ from torch import Tensor
 
 from ..configuration.experiments import experiments
 from ..configuration.flow import FeatureSpec
-from ..features.inputs import MODEL, Row, VideoInputs
+from ..features.inputs import Row, VideoInputs
 from ..features.paths import feature_directory
 from .data import Dataset, VerifiedDataset, verify_dataset
+from .pinned import SharedRegion, budget, register, share_train
 
 
 def resident_storage(data: VerifiedDataset, device: torch.device, free: int) -> Tensor:
@@ -50,11 +52,37 @@ class PreparedData:
     seconds: float
     free_before: int | None
     pose_bytes: int = 0
+    region: SharedRegion | None = None
+    parent_register_seconds: float = 0.0
+    memory_plan: dict[str, int] | None = None
 
     def open(self) -> Dataset:
+        if self.region is not None:
+            raise RuntimeError("Pinned data must stay registered for the entire worker")
         return self.verified.open(self.storage)
 
+    @contextmanager
+    def worker(self, device: torch.device) -> Iterator[tuple[Dataset, Row]]:
+        info = self.summary()
+        if self.region is None:
+            yield self.open(), info
+            return
+        storage = self.region.tensor()
+        with register(storage, device) as elapsed:
+            info["worker_register_seconds"] = elapsed
+            data = self.verified.open(storage)
+            yield replace(data, resident=False, pinned=True), info
+
     def summary(self) -> Row:
+        if self.region is not None:
+            return dict(
+                feature_placement="pinned",
+                loaded_train_examples=len(self.verified.train),
+                shared_train_bytes=self.region.elements * torch.bfloat16.itemsize,
+                prepare_seconds=self.seconds,
+                parent_register_seconds=self.parent_register_seconds,
+                memory_plan=self.memory_plan,
+            )
         return dict(
             feature_placement="gpu"
             if self.storage is not None or self.pose_bytes
@@ -68,20 +96,25 @@ class PreparedData:
 
 
 def prepare_group(
-    names: Sequence[str], teacher: str, placement: str, *, timing: bool
+    names: Sequence[str],
+    teacher: str,
+    placement: str,
+    *,
+    timing: bool,
+    parallel: int = 1,
+    resources: ExitStack | None = None,
 ) -> tuple[VideoInputs, dict[str, PreparedData]]:
     """Verify one dataset per distinct feature specification, once across all trials."""
-    if placement not in ("gpu", "host"):
-        raise ValueError("Specify gpu or host for training features")
+    if placement not in ("gpu", "host", "pinned"):
+        raise ValueError("Specify gpu, pinned or host for training features")
     configs = experiments()
     specs = {name: (configs[name].features, configs[name].skeleton) for name in names}
     device = None
-    if placement == "gpu":
-        if any(
-            key and (len(key) != 1 or key[0].backbone != MODEL)
-            for key, _ in specs.values()
-        ):
-            raise ValueError("GPU placement supports only the Qwen4 feature stream")
+    if placement == "pinned" and (
+        resources is None or any(len(key) != 1 for key, _ in specs.values())
+    ):
+        raise ValueError("Pinned placement requires a managed single stream per run")
+    if placement in ("gpu", "pinned"):
         from ..scripts.flow import gpu_device
 
         device = gpu_device()
@@ -101,7 +134,7 @@ def prepare_group(
             skeleton=skeleton,
         )
         free_before, storage = None, None
-        if device is not None:
+        if placement == "gpu" and device is not None:
             free_before, _ = torch.cuda.mem_get_info(device)
             free = free_before
             if skeleton:
@@ -123,11 +156,29 @@ def prepare_group(
             free_before,
             poses.nbytes if skeleton and poses is not None else 0,
         )
+        cache[key, skeleton] = cached
+    if placement == "pinned":
+        assert resources is not None and device is not None
+        unique = {key: item.verified for (key, _), item in cache.items()}
+        plan = budget([sum(d.train_sizes()) for d in unique.values()], parallel)
+        for key, data in unique.items():
+            start = time.monotonic()
+            region, elapsed = resources.enter_context(share_train(data, device))
+            seconds = time.monotonic() - start
+            for pair, item in cache.items():
+                if pair[0] == key:
+                    cache[pair] = replace(
+                        item,
+                        region=region,
+                        seconds=item.seconds + seconds,
+                        parent_register_seconds=elapsed,
+                        memory_plan=plan,
+                    )
+    for (key, _), item in cache.items():
         print(
-            json.dumps(dict(features=[s.version for s in key], **cached.summary())),
+            json.dumps(dict(features=[s.version for s in key], **item.summary())),
             flush=True,
         )
-        cache[key, skeleton] = cached
     return source, {name: cache[key] for name, key in specs.items()}
 
 
