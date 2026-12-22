@@ -12,12 +12,12 @@ from torch import Tensor, nn
 from .inputs import Batch
 
 
-def _vision(model: Any, batch: Batch, device: torch.device) -> Tensor:
+def _vision(model: Any, batch: Batch, device: torch.device, group: int = 1) -> Tensor:
     grid = batch["video_grid_thw"]
     ((_, h, w),) = grid.tolist()
-    patch_grid = grid.new_tensor([[1, h, w]], device=device)
     patches = []
-    for pixels in batch["pixel_values_videos"].split(h * w):
+    for pixels in batch["pixel_values_videos"].split(group * h * w):
+        patch_grid = grid.new_tensor([[len(pixels) // (h * w), h, w]], device=device)
         output = model.visual(
             pixels.to(device, model.visual.dtype), grid_thw=patch_grid
         )
@@ -32,10 +32,15 @@ def prefill(model: Any, batch: Batch, chunk: int) -> Tensor:
 
 
 def _stream(model: Any, batch: Batch, chunk: int) -> Tensor:
-    from transformers import StaticCache
+    from transformers import DynamicCache, StaticCache
 
     lm = model.language_model
-    if chunk <= 0 or chunk % 64 or lm.config.indexer_compress_ratio != 4:
+    dense = lm.config.model_type == "qwen3_5_text"
+    if (
+        chunk <= 0
+        or chunk % 64
+        or (not dense and lm.config.indexer_compress_ratio != 4)
+    ):
         raise ValueError("Align chunks with GDN (64) and QSA (4)")
     ids = batch["input_ids"]
     if ids.shape[0] != 1 or not batch["attention_mask"].all():
@@ -47,10 +52,14 @@ def _stream(model: Any, batch: Batch, chunk: int) -> Tensor:
         mm_token_type_ids=batch["mm_token_type_ids"],
         video_grid_thw=batch["video_grid_thw"],
     )
-    video = _vision(model, batch, device)
+    video = _vision(model, batch, device, group=8 if dense else 1)
     # Keep the candidate dimension identical even on the first call. A shorter
     # topk vector can break ties differently (see the zero-indexer test).
-    cache = StaticCache(config=lm.config, max_cache_len=ids.shape[1])
+    cache = (
+        DynamicCache(config=lm.config)
+        if dense
+        else StaticCache(config=lm.config, max_cache_len=ids.shape[1])
+    )
     cursor = 0
     result = []
     for start in range(0, ids.shape[1], chunk):
@@ -63,7 +72,7 @@ def _stream(model: Any, batch: Batch, chunk: int) -> Tensor:
         cursor = end
         output = lm(
             inputs_embeds=embeds,
-            ple_input_ids=tokens,
+            **({} if dense else {"ple_input_ids": tokens}),
             position_ids=positions[:, :, part].to(device),
             cache=cache,
             use_cache=True,
@@ -73,7 +82,7 @@ def _stream(model: Any, batch: Batch, chunk: int) -> Tensor:
             output.cache is not cache
             or cache.get_seq_length() != start + tokens.shape[1]
         ):
-            raise RuntimeError("Qwen4 cache lost its prefix")
+            raise RuntimeError("Qwen cache lost its prefix")
         result.append(output.last_hidden_state.cpu())
     if cursor != len(video):
         raise ValueError("Unconsumed video patches")

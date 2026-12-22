@@ -26,17 +26,28 @@ def example_key(row: Row) -> str:
 
 
 def metadata(row: Row, table: Arrays, identity: Row) -> Row:
-    t = (row["frames"] + 1) // 2
+    # Preserve the original Qwen4 metadata byte-for-byte.
+    layout = {"grid", "frame_stride", "dim", "kind"}
+    n = row["frames"]
+    if layout.intersection(identity):
+        if not layout.issubset(identity) or identity["frame_stride"] not in (1, 2):
+            raise ValueError("Invalid feature layout")
+        stride = identity["frame_stride"]
+        shape = [(n + stride - 1) // stride, *identity["grid"], identity["dim"]]
+        centers = [(i + min(i + stride - 1, n - 1)) / 60 for i in range(0, n, stride)]
+    else:
+        shape = [(n + 1) // 2, 14, 24, 2048]
+        centers = table["patch_center_s"].tolist()
     return dict(
         schema_version=1,
         identity=identity,
         input_manifest_sha256=INPUT_SHA,
         input=row,
-        shape=[t, 14, 24, 2048],
+        shape=shape,
         dtype="bf16",
         frame=table["frame"].tolist(),
         pts=table["pts"].tolist(),
-        patch_center_s=table["patch_center_s"].tolist(),
+        patch_center_s=centers,
     )
 
 
@@ -44,9 +55,9 @@ def save_example(root: Path, features: Tensor, meta: Row) -> None:
     if (
         list(features.shape) != meta["shape"]
         or features.dtype != torch.bfloat16
-        or not torch.isfinite(features).all()
+        or not all(torch.isfinite(x).all() for x in features.split(8))
     ):
-        raise ValueError("Expected finite BF16 [T,14,24,2048]")
+        raise ValueError("Expected finite BF16 [T,H,W,D]")
     with publish(root / example_key(meta["input"])) as directory:
         path = directory / "features.safetensors"
         save_file({"features": features.contiguous()}, path)
@@ -63,14 +74,22 @@ def check_example(root: Path, expected: Row) -> Row:
     meta_sha = sha256_value((directory / "meta.sha256").read_text().strip(), key)
     meta = FileRef(directory / "meta.json", meta_sha).read_json()
     t = expected["shape"][0]
-    if (
-        any(meta[k] != v for k, v in expected.items())
-        or meta["video_grid_thw"] != [[t, 28, 48]]
-        or meta["video_tokens"] != t * 336
-        or meta["tokens"] <= meta["video_tokens"]
-    ):
+    if any(meta[k] != v for k, v in expected.items()):
         raise ValueError(f"{key}: incompatible feature metadata")
-    sha256_value(meta["input_ids_sha256"], key)
+    fields = ["shape", "seconds", "peak_allocated", "peak_reserved"]
+    if expected["identity"].get("kind", "lm") == "lm":
+        if (
+            meta["video_grid_thw"] != [[t, 28, 48]]
+            or meta["video_tokens"] != t * 336
+            or meta["tokens"] <= meta["video_tokens"]
+        ):
+            raise ValueError(f"{key}: incompatible feature metadata")
+        sha256_value(meta["input_ids_sha256"], key)
+        fields[1:1] = ["tokens", "video_tokens"]
+    else:
+        if meta["video_tokens"] != t * expected["shape"][1] * expected["shape"][2]:
+            raise ValueError(f"{key}: incompatible encoder token count")
+        fields.append("video_tokens")
     path = FileRef(directory / "features.safetensors", meta["sha256"]).verify()
     with safe_open(path, framework="pt", device="cpu") as reader:
         tensor = reader.get_tensor("features")
@@ -84,17 +103,7 @@ def check_example(root: Path, expected: Row) -> Row:
         sha256=meta["sha256"],
         meta=f"{key}/meta.json",
         meta_sha256=meta_sha,
-        **{
-            k: meta[k]
-            for k in (
-                "shape",
-                "tokens",
-                "video_tokens",
-                "seconds",
-                "peak_allocated",
-                "peak_reserved",
-            )
-        },
+        **{k: meta[k] for k in fields},
     )
 
 

@@ -1,5 +1,8 @@
 # 凍結 Qwen4 の全長映像特徴
 
+E004 の Qwen3.5 / 3.8 と E005 の DINOv3 / V-JEPA 2.1 / DA3 については
+[追加 backbone の抽出と回収](backbones.md) を参照。
+
 [単眼入力](../README.md#単眼入力) の 1 行ごとに 1 回、全長を因果的に処理する。
 `Qwen/Qwen4-35B-A3B` の `c06f0c19d9411aba77f8d5948f69ae825c7161cb` を
 BF16 で凍結し、アダプタ・量子化・生成・学習は使わない。入力は

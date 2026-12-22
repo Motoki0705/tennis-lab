@@ -2,31 +2,50 @@
 # Plan anywhere. Submit one stage from a clean checkout of the committed revision on meiji-ia.
 set -euo pipefail
 umask 077
-if [[ $# -lt 4 || $# -gt 5 || ! $1 =~ ^(plan|submit)$ ||
-      ! $3 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ || ! $4 =~ ^(1024|2048|4096)$ ]]; then
-    echo 'usage: bash submit.sh plan|submit s0|s1|s1diag|s2|all VERSION CHUNK [RESUME_RUN_ID]' >&2
-    exit 2
+if [[ ${3:-} =~ ^(q35|q38|dinov3|vjepa|da3)$ ]]; then
+    [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ ]] || exit 2
+    case "$2" in
+        smoke) minutes=45 ;;
+        subset|extremes) minutes=60 ;;
+        all) minutes=240 ;;
+        *) exit 2 ;;
+    esac
+    script=feature_env.sh
+    args=("$2" "$3")
+    experiment="$3-$2"
+    prior=${4:-}
+else
+    if [[ $# -lt 4 || $# -gt 5 || ! $1 =~ ^(plan|submit)$ ||
+          ! $3 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ || ! $4 =~ ^(1024|2048|4096)$ ]]; then
+        echo 'usage: bash submit.sh plan|submit s0|s1|s1diag|s2|all VERSION CHUNK [RESUME_RUN_ID]' >&2
+        exit 2
+    fi
+    case "$2" in
+        s0) minutes=30 ;;
+        s1) minutes=45 ;;
+        s1diag) [[ $4 == 1024 ]] || exit 2; minutes=60 ;;
+        s2) minutes=90 ;;
+        all) minutes=300 ;;
+        *) exit 2 ;;
+    esac
+    script=job.sh
+    args=("$2" "$3" "$4")
+    experiment="qwen4-$2"
+    prior=${5:-}
 fi
-case "$2" in
-    s0) minutes=30 ;;
-    s1) minutes=45 ;;
-    s1diag) [[ $4 == 1024 ]] || exit 2; minutes=60 ;;
-    s2) minutes=90 ;;
-    all) minutes=300 ;;
-    *) exit 2 ;;
-esac
 export TENNIS_MEIJI_IA_ROOT="${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$USER/qwen4-4891}"
 remote=.agents/skills/tennis-meiji-ia/scripts/remote
 commit=$(git rev-parse HEAD)
 resume=()
-if [[ $# == 5 ]]; then
-    resume=(--resume-of "$5")
+if [[ -n $prior ]]; then
+    [[ $prior =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
+    resume=(--resume-of "$prior")
 fi
 command=(bash "$remote/submit.sh"
     --session mono-fm-4891 --issue 4891 --provider codex --commit "$commit"
     --cpus 1 --gpu-wait 15m --mem 192G --wall-minutes "$minutes" "${resume[@]}"
-    --outputs "outputs/mono_scene_fm/generate/qwen4-$2"
-    -- bash "$remote/run_with_outputs.sh" bash src/tasks/mono_scene_fm/scripts/meiji/job.sh "$2" "$3" "$4")
+    --outputs "outputs/mono_scene_fm/generate/$experiment"
+    -- bash "$remote/run_with_outputs.sh" bash "src/tasks/mono_scene_fm/scripts/meiji/$script" "${args[@]}")
 if [[ $1 == plan ]]; then
     printf '%q ' "${command[@]}"
     printf '\n'
