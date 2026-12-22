@@ -3,61 +3,104 @@
 set -euo pipefail
 umask 077
 usage() {
-    echo 'usage: bash submit_fm.sh plan|submit s3|s3time|s4|train|evaluate|visualize FEATURES TEACHER CONFIG [RUN_ID [CLIP-CAMERA ...]]' >&2
+    echo 'usage: bash submit_fm.sh plan|submit s3|s3time|s4|train|evaluate|visualize|probe FEATURES TEACHER CONFIG [RUN_ID [CLIP-CAMERA ...]]
+       bash submit_fm.sh plan|submit train-group|evaluate-group|time-group TEACHER PARALLEL NAME[@RUN_ID] ...' >&2
     exit 2
 }
 [[ $# -ge 5 && $1 =~ ^(plan|submit)$ ]] || usage
 mode=$1
 shift
-for component in "$2" "$3" "$4"; do
-    [[ $component =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || usage
-done
-if (( $# >= 5 )); then
-    [[ $5 =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || usage
-fi
-resume=()
-case "$1" in
-    s3|train)
-        purpose=train
-        minutes=600
-        [[ $1 != s3 ]] || minutes=30
-        (( $# <= 5 )) || usage
-        if [[ $# == 5 ]]; then resume=(--resume-of "$5"); fi ;;
-    s3time) minutes=30; [[ $# == 4 ]] || usage ;;
-    s4) purpose=evaluate; minutes=20; [[ $# == 5 ]] || usage ;;
-    evaluate) purpose=evaluate; minutes=90; [[ $# == 5 ]] || usage ;;
-    visualize)
-        purpose=visualize
-        minutes=45
-        (( $# >= 6 )) || usage
-        for name in "${@:6}"; do [[ $name =~ ^clip_[0-9]{3}-cam[0-3]$ ]] || usage; done ;;
-    *) usage ;;
-esac
 task=src/tasks/mono_scene_fm
-[[ -f "$task/configs/$4.json" ]] || usage
-if [[ $1 == s3 || $1 == s4 ]]; then
-    [[ $4 == fm_smoke ]] || usage
+resume=()
+memory=96G
+module=flow
+if [[ $1 == probe ]]; then
+    [[ $# == 4 && $2 == configured && $3 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $4 == e005-fm ]] || usage
+    config="$task/configs/experiments.json"
+    purpose=evaluate
+    minutes=20
+elif [[ $1 == *-group ]]; then
+    module=group
+    config="$task/configs/experiments.json"
+    [[ $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $3 =~ ^[123]$ ]] || usage
+    memory=192G
+    case "$1" in
+        time-group) minutes=15; memory=96G; [[ $# == 4 && $3 == 3 ]] || usage ;;
+        train-group) purpose=train; minutes=600 ;;
+        evaluate-group) purpose=evaluate; minutes=240 ;;
+        *) usage ;;
+    esac
+    previous=
+    declare -A seen=()
+    for item in "${@:4}"; do
+        [[ $item =~ ^([a-z0-9][a-z0-9_-]*)(@([0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}))?$ ]] || usage
+        name=${BASH_REMATCH[1]}
+        run=${BASH_REMATCH[3]:-}
+        [[ ! -v seen[$name] ]] || usage
+        seen[$name]=1
+        [[ $1 != evaluate-group || -n $run ]] || usage
+        [[ $1 != time-group || -z $run ]] || usage
+        if [[ $1 == train-group && -n $run ]]; then
+            [[ -z $previous || $previous == "$run" ]] || usage
+            previous=$run
+            resume=(--resume-of "$run")
+        fi
+    done
+    python_bin="${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$USER/qwen4-4891}/venv/bin/python"
+    if [[ $mode == plan && -x .venv/bin/python ]]; then python_bin=.venv/bin/python; fi
+    "$python_bin" -B -c 'import json,sys
+runs=json.load(open(sys.argv[1]))["runs"]
+if not all(i.split("@")[0] in runs for i in sys.argv[2:]): sys.exit("Unknown experiment")' "$config" "${@:4}" || usage
 else
-    [[ $4 != fm_smoke ]] || usage
+    for component in "$2" "$3" "$4"; do
+        [[ $component =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || usage
+    done
+    if (( $# >= 5 )); then
+        [[ $5 =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || usage
+    fi
+    case "$1" in
+        s3|train)
+            purpose=train
+            minutes=600
+            [[ $1 != s3 ]] || minutes=30
+            (( $# <= 5 )) || usage
+            if [[ $# == 5 ]]; then resume=(--resume-of "$5"); fi ;;
+        s3time) minutes=30; [[ $# == 4 ]] || usage ;;
+        s4) purpose=evaluate; minutes=20; [[ $# == 5 ]] || usage ;;
+        evaluate) purpose=evaluate; minutes=90; [[ $# == 5 ]] || usage ;;
+        visualize)
+            purpose=visualize
+            minutes=45
+            (( $# >= 6 )) || usage
+            for name in "${@:6}"; do [[ $name =~ ^clip_[0-9]{3}-cam[0-3]$ ]] || usage; done ;;
+        *) usage ;;
+    esac
+    config="$task/configs/$4.json"
+    [[ -f "$config" ]] || usage
+    if [[ $1 == s3 || $1 == s4 ]]; then
+        [[ $4 == fm_smoke ]] || usage
+    else
+        [[ $4 != fm_smoke ]] || usage
+    fi
 fi
 export TENNIS_MEIJI_IA_ROOT="${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$USER/qwen4-4891}"
 remote=.agents/skills/tennis-meiji-ia/scripts/remote
 outputs=(--)
-if [[ $1 != s3time ]]; then
+if [[ $1 != s3time && $1 != time-group ]]; then
     outputs=(--outputs "outputs/mono_scene_fm/$purpose/fm-$1" -- bash "$remote/run_with_outputs.sh")
 fi
 commit=$(git rev-parse HEAD)
 command=(bash "$remote/submit.sh" --session mono-fm-4891 --issue 4891 --provider codex
-    --commit "$commit" --cpus 1 --gpu-wait 15m --mem 96G --wall-minutes "$minutes" "${resume[@]}"
+    --commit "$commit" --cpus 1 --gpu-wait 15m --mem "$memory" --wall-minutes "$minutes" "${resume[@]}"
     "${outputs[@]}" env PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTORCH_ALLOC_CONF=expandable_segments:True
-    "$TENNIS_MEIJI_IA_ROOT/venv/bin/python" -u -m src.tasks.mono_scene_fm.scripts.flow "$@")
+    "$TENNIS_MEIJI_IA_ROOT/venv/bin/python" -u -m "src.tasks.mono_scene_fm.scripts.$module" "$@")
 if [[ $mode == plan ]]; then
     printf '%q ' "${command[@]}"
     printf '\n'
     exit 0
 fi
-git ls-files --error-unmatch "$task/configs/$4.json" >/dev/null
+git ls-files --error-unmatch "$config" >/dev/null
 [[ -z "$(git status --porcelain --untracked-files=no)" ]]
 nvidia-smi
 jobs=$(bjobs -u all -q gpu -noheader -o 'jobid stat' 2>&1)

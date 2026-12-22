@@ -12,6 +12,15 @@ from pydantic import (
 )
 
 
+class FeatureSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    version: Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")]
+    backbone: str
+    revision: Annotated[str, Field(pattern="^[a-f0-9]{40}$")]
+    dim: PositiveInt
+    kind: Literal["lm", "vit"]
+
+
 class FlowConfig(BaseModel):
     model_config = ConfigDict(
         extra="forbid", frozen=True, strict=True, allow_inf_nan=False
@@ -24,7 +33,7 @@ class FlowConfig(BaseModel):
     rope_max_rad_per_s: PositiveFloat
     rope_base: Annotated[float, Field(gt=1)]
     steps: PositiveInt
-    tau: Literal["uniform", "logit_normal"]
+    tau: Literal["uniform", "logit_normal", "zero_mix"] | None
     projection: Literal["linear", "factorized"]
     projection_rank: PositiveInt | None
     updates: PositiveInt
@@ -35,11 +44,30 @@ class FlowConfig(BaseModel):
     checkpoint_every: PositiveInt
     validate_every: PositiveInt
 
+    # Values for the original E002 and S3 files, which predate these fields.
+    method: Literal["fm", "diffusion", "regression"] = "fm"
+    loss: Literal["grouped", "split"] = "grouped"
+    static_weight: Annotated[float, Field(ge=0)] = 1.0
+    projection_weight: Annotated[float, Field(ge=0)] = 0.0
+    dropout: Annotated[float, Field(ge=0, lt=1)] = 0.0
+    weight_decay: Annotated[float, Field(ge=0)] = 0.01
+    exclude_from_decay: bool = False
+    seed: NonNegativeInt = 42
+    features: tuple[FeatureSpec, ...] = ()
+
+    @property
+    def feature_dims(self) -> tuple[int, ...]:
+        return tuple(f.dim for f in self.features) or (2048,)
+
     @property
     def generation_weights(self) -> Literal["model", "ema"]:
         return "model" if self.ema_decay is None else "ema"
 
     def model_post_init(self, __context: object) -> None:
+        if len({f.version for f in self.features}) != len(self.features):
+            raise ValueError("Duplicate feature version")
+        if (self.method == "regression") != (self.tau is None):
+            raise ValueError("Only regression requires tau=null")
         if self.width % 4 or self.width % (2 * self.heads):
             raise ValueError(
                 "Spatial sinusoids need 4 | width and RoPE needs even head size"

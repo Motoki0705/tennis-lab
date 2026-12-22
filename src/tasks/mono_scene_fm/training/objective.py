@@ -1,40 +1,125 @@
-"""Conditional flow matching in standardized coordinates."""
+"""Masked scene supervision. Calibration is used only by the training objective."""
 
 from __future__ import annotations
 
 import torch
 from torch import Tensor
+from torch.nn import functional as F
 
-from ..models.state import Scene, Statistics, noise
+from ..models.process import Process
+from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from .data import Example
 
 
-def masked_mse(prediction: Scene, velocity: Scene, weights: Scene) -> dict[str, Tensor]:
-    result = {}
-    for key, p, v, w in zip(Scene._fields, prediction, velocity, weights, strict=True):
-        error = (p.float() - v).square().mean(-1)
-        result[key] = (error * w).sum() / w.sum().clamp_min(1)
+def weighted(values: Tensor, weights: Tensor) -> Tensor:
+    return (values * weights).sum() / weights.sum().clamp_min(1)
+
+
+def components(
+    prediction: Scene, target: Scene, weights: Scene, *, split_static: bool = False
+) -> dict[str, Tensor]:
+    errors = Scene(
+        *((p.float() - t).square() for p, t in zip(prediction, target, strict=True))
+    )
+    terms = {
+        "ball": weighted(errors.ball.mean(-1), weights.ball),
+        "pelvis": weighted(errors.players[..., :3].mean(-1), weights.players),
+        "root": weighted(errors.players[..., 3:9].mean(-1), weights.players),
+        "body": weighted(errors.players[..., 9:].mean(-1), weights.players),
+    }
+    if split_static:
+        terms["beta"] = weighted(errors.static[..., :10].mean(-1), weights.static)
+        terms["scale"] = weighted(errors.static[..., 10], weights.static)
+    else:
+        terms["static"] = weighted(errors.static.mean(-1), weights.static)
+    return terms
+
+
+def masked_mse(
+    prediction: Scene,
+    target: Scene,
+    weights: Scene,
+    *,
+    loss: str = "grouped",
+    static_weight: float = 1.0,
+) -> dict[str, Tensor]:
+    if loss == "split":
+        result = components(prediction, target, weights)
+    elif loss == "grouped":
+        result = {
+            key: weighted((p.float() - t).square().mean(-1), w)
+            for key, p, t, w in zip(
+                Scene._fields, prediction, target, weights, strict=True
+            )
+        }
+    else:
+        raise ValueError("Unknown scene loss")
+    result["static"] = result["static"] * static_weight
     result["total"] = torch.stack(list(result.values())).sum()
     return result
+
+
+def projected_huber(
+    pred: Tensor, truth: Tensor, weight: Tensor, K: Tensor, R: Tensor, t: Tensor
+) -> tuple[Tensor, Tensor]:
+    """Mean component Huber in patch units, plus fraction of valid points excluded."""
+    p, q = pred @ R.T + t, truth @ R.T + t
+    excluded = p[..., 2] < 0.1
+    keep = (weight > 0) & ~excluded
+
+    def pixels(points: Tensor) -> Tensor:
+        # Mask before division, including points on the camera plane.
+        hom = points @ K.T
+        depth = torch.where(keep, hom[..., 2], 1.0)
+        return torch.where(keep[..., None], hom[..., :2], 0.0) / depth[..., None]
+
+    error = (pixels(p) - pixels(q)) / 32
+    loss = F.huber_loss(
+        error, torch.zeros_like(error), reduction="none", delta=1.0
+    ).mean(-1)
+    return weighted(loss, weight * keep), weighted(excluded.float(), weight)
 
 
 def flow_loss(
     model: Velocity, example: Example, stats: Statistics, rng: torch.Generator
 ) -> dict[str, Tensor]:
     device = rng.device
-    x1 = stats.normalize(example.target().to(device))
-    x0 = noise(example.frames, rng)
-    if model.cfg.tau == "uniform":
-        tau = torch.rand((), generator=rng, device=device)
-    else:
-        tau = torch.randn((), generator=rng, device=device).sigmoid()
-    velocity = Scene(*(b - a for a, b in zip(x0, x1, strict=True)))
-    state = Scene(*(a + tau * v for a, v in zip(x0, velocity, strict=True)))
-    # Keep state, interpolation, targets and reductions FP32.
+    cfg = model.cfg
+    path = Process(cfg)
+    truth = example.target().to(device)
+    x = stats.normalize(truth)
+    eps = path.initial(example.frames, rng)
+    s = path.time(rng)
+    state, target = path.training_pair(x, eps, s)
     with torch.autocast(
         device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
     ):
         cond = model.condition(example.features, example.frames)
-        prediction = model(state, tau, cond)
-    return masked_mse(prediction, velocity, example.weights().to(device))
+        prediction = model(state, s, cond)
+    weights = example.weights().to(device)
+    terms = masked_mse(
+        prediction, target, weights, loss=cfg.loss, static_weight=cfg.static_weight
+    )
+    if cfg.projection_weight:
+        estimate = stats.decode(path.estimate(state, prediction, s))
+        K, R, t = (
+            torch.as_tensor(example.table[key], dtype=torch.float32, device=device)
+            for key in ("K", "R", "t")
+        )
+        for name, p, q, w in (
+            ("ball", estimate.ball, truth.ball, weights.ball),
+            (
+                "pelvis",
+                estimate.players[..., :3],
+                truth.players[..., :3],
+                weights.players,
+            ),
+        ):
+            value, excluded = projected_huber(p, q, w, K, R, t)
+            terms[f"projection_{name}"] = value
+            terms[f"excluded_{name}_fraction"] = excluded
+        terms["total"] = terms["total"] + cfg.projection_weight * (
+            terms["projection_ball"] + terms["projection_pelvis"]
+        )
+    return terms

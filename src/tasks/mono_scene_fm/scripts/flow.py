@@ -22,8 +22,11 @@ from src.tennis_scene.analytics.ingest.input_files import (
 from src.utils.artifact_store import RcloneArtifactStore
 from src.utils.io import save_json
 
+from ..configuration.experiments import CONFIGS, experiments
 from ..configuration.flow import FlowConfig
 from ..evaluation.body import Body
+from ..evaluation.diagnostics import evaluate_development
+from ..evaluation.probe import probe
 from ..evaluation.report import evaluate
 from ..features.inputs import Row, VideoInputs
 from ..features.paths import feature_directory
@@ -43,7 +46,7 @@ def store(directory: Path, remote_root: str) -> RcloneArtifactStore:
     )
 
 
-def fetch(directory: Path, run: str, smoke: bool) -> Path:
+def fetch(directory: Path, run: str, smoke: bool, name: str | None = None) -> Path:
     experiment = "fm-s3" if smoke else "fm-train"
     if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}", run):
         raise ValueError("Invalid training run ID")
@@ -52,7 +55,12 @@ def fetch(directory: Path, run: str, smoke: bool) -> Path:
     task = current.parents[2]
     if task.parts[-2:] != ("outputs", "mono_scene_fm"):
         raise ValueError("Unexpected Drive outputs path")
-    archive = store(directory, str(task / "train" / experiment / run))
+    if name is not None:
+        if smoke or name not in experiments():
+            raise ValueError("Invalid grouped checkpoint")
+        archive = store(directory, str(task / "train" / "fm-train-group" / run / name))
+    else:
+        archive = store(directory, str(task / "train" / experiment / run))
     manifest = directory / "checkpoint.json"
     archive.fetch_file(manifest)
     doc = json_object(manifest.read_bytes(), "checkpoint")
@@ -64,10 +72,24 @@ def fetch(directory: Path, run: str, smoke: bool) -> Path:
     return checkpoint
 
 
+def gpu_device() -> torch.device:
+    device = torch.device("cuda:0")
+    gpu = torch.cuda.get_device_properties(device)
+    if (
+        os.environ["LSB_QUEUE"] != "gpu"
+        or torch.cuda.device_count() != 1
+        or "A100" not in gpu.name
+        or gpu.total_memory < 78 * 2**30
+    ):
+        raise RuntimeError("Expected a single A100 80GB on the gpu queue")
+    return device
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "stage", choices=("s3", "s3time", "s4", "train", "evaluate", "visualize")
+        "stage",
+        choices=("s3", "s3time", "s4", "train", "evaluate", "visualize", "probe"),
     )
     parser.add_argument("features")
     parser.add_argument("teacher")
@@ -80,28 +102,37 @@ def main() -> None:
     timing = stage == "s3time"
     if timing and args.run is not None:
         parser.error("s3time takes no run ID or example names")
-    raw = (Path(__file__).parents[1] / "configs" / f"{args.config}.json").read_bytes()
-    cfg = timing_config(raw) if timing else FlowConfig.model_validate_json(raw)
-    if smoke != (cfg.purpose == "smoke") or os.environ["LSB_QUEUE"] != "gpu":
-        raise ValueError("Incompatible config purpose or LSF queue")
-    device = torch.device("cuda:0")
+    grouped = args.features == "configured"
+    if stage == "probe" and (not grouped or args.config != "e005-fm" or args.run):
+        parser.error("Use probe configured TEACHER e005-fm")
+    if grouped:
+        if smoke or timing:
+            parser.error("Use a production stage for experiments")
+        cfg = experiments()[args.config]
+        directories = tuple(feature_directory(f.version) for f in cfg.features)
+    else:
+        raw = (CONFIGS / f"{args.config}.json").read_bytes()
+        cfg = timing_config(raw) if timing else FlowConfig.model_validate_json(raw)
+        directories = (feature_directory(args.features),)
+    if smoke != (cfg.purpose == "smoke"):
+        raise ValueError("Incompatible config purpose")
+    device = gpu_device()
     gpu = torch.cuda.get_device_properties(device)
-    if (
-        torch.cuda.device_count() != 1
-        or "A100" not in gpu.name
-        or gpu.total_memory < 78 * 2**30
-    ):
-        raise RuntimeError("Expected a single A100 80GB")
     root = Path("/hpc_share") / os.environ["USER"]
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
+    if grouped:
+        output = output / args.config
+        output.mkdir()
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     start = time.monotonic()
     source = VideoInputs(root / "data/4891-match001-v1")
     dataset = load_dataset(
         source,
-        feature_directory(args.features),
+        directories,
         root / "data/mono_scene_fm" / args.teacher / "teacher",
         smoke=smoke or timing,
+        specs=cfg.features,
+        probe=stage == "probe",
     )
     info: Row = dict(
         stage=stage,
@@ -115,6 +146,8 @@ def main() -> None:
         data_seconds=time.monotonic() - start,
         source_run=args.run,
     )
+    if grouped:
+        info["experiment"] = args.config
     if not timing:
         print(json.dumps(info), flush=True)
     with (
@@ -123,12 +156,23 @@ def main() -> None:
     ):
         checkpoint = None
         if args.run:
-            checkpoint = fetch(Path(temp), args.run, smoke)
+            checkpoint = fetch(
+                Path(temp), args.run, smoke, args.config if grouped else None
+            )
             info["source_sha256"] = file_sha256(checkpoint)
         if timing:
             info["result"] = time_updates(cfg, dataset, source, device)
+        elif stage == "probe":
+            info["result"] = dict(
+                development_only=True,
+                scores={
+                    spec.version: probe(dataset, i, device)
+                    for i, spec in enumerate(cfg.features)
+                },
+            )
         elif stage in ("train", "s3"):
-            archive = store(output, os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"])
+            remote = PurePosixPath(os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"])
+            archive = store(output, str(remote / args.config if grouped else remote))
             info["generation_weights"] = cfg.generation_weights
             info["result"] = train(cfg, dataset, archive, commit, device, checkpoint)
         else:
@@ -141,7 +185,11 @@ def main() -> None:
             else:
                 body, info["body_sha256"] = Body.load(root / "ckpt", device)
                 if stage == "evaluate":
-                    info["result"] = evaluate(model, stats, dataset.val, body, output)
+                    info["result"] = (
+                        evaluate_development(model, stats, dataset, body, output)
+                        if grouped
+                        else evaluate(model, stats, dataset.val, body, output)
+                    )
                 else:
                     val = {e.name: e for e in dataset.val}
                     if not args.names or not set(args.names) <= val.keys():

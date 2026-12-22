@@ -11,6 +11,7 @@ from ..training.data import Example
 from .body import Motion
 
 PRIMARY = ("ball_m", "pelvis_m", "mpjpe_mm")
+DEVELOPMENT = (*PRIMARY, "pelvis_px", "ball_motion_m", "pelvis_motion_m")
 Metrics = dict[str, float | None]
 
 
@@ -87,7 +88,19 @@ def reprojection(
     }
 
 
-def score(example: Example, truth: Motion, prediction: Motion) -> Row:
+def motion_error(
+    pred: np.ndarray, truth: np.ndarray, valid: np.ndarray
+) -> float | None:
+    """Subtract one mean residual per object, using only its valid times."""
+    residual = np.where(valid[..., None], pred - truth, 0.0)
+    count = valid.sum(0)
+    offset = residual.sum(0) / np.maximum(count, 1)[..., None]
+    return avg(np.linalg.norm(residual - offset, axis=-1)[valid & (count >= 2)])
+
+
+def score(
+    example: Example, truth: Motion, prediction: Motion, *, development: bool = False
+) -> Row:
     t = example.teacher
     valid = t["player_smpl_valid"]
     ball = t["ball_weight"].astype(bool)
@@ -144,6 +157,11 @@ def score(example: Example, truth: Motion, prediction: Motion) -> Row:
         **reprojection(camera, p.ball, truth.ball, ball, "ball"),
         **players(np.ones(4, bool)),
     }
+    if development:
+        metrics.update(
+            ball_motion_m=motion_error(p.ball, truth.ball, ball),
+            pelvis_motion_m=motion_error(p.pelvis, truth.pelvis, valid),
+        )
     return dict(
         clip=example.row["clip"],
         camera=example.row["camera"],

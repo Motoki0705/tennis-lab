@@ -456,3 +456,249 @@ def test_fetch_uses_meiji_drive_prefix_and_rejects_bad_bytes(
     archived.write_bytes(b"damaged")
     with pytest.raises(ValueError, match="SHA-256"):
         flow.fetch(tmp_path / "different_run", run, True)
+
+
+@pytest.mark.parametrize("name", ["e003c", "e003d", "e003e"])
+def test_three_methods_fit_and_resume_with_dropout(
+    files, tmp_path: Path, name: str
+) -> None:
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+
+    data = load_dataset(*files, smoke=True)
+    cfg = experiments()[name].model_copy(
+        update=dict(
+            purpose="smoke",
+            width=16,
+            heads=2,
+            layers=1,
+            updates=32,
+            warmup_updates=2,
+            learning_rate=0.003,
+            checkpoint_every=28,
+            validate_every=28,
+            seed=43,
+        )
+    )
+    run = LocalArtifactStore(tmp_path / "full")
+    result = train(cfg, data, run, "trial", CPU)
+    assert result["final"]["probe"]["total"] < result["initial_probe"]["total"]
+    assert "excluded_pelvis_fraction" in result["final"]["train"]
+    resumed = LocalArtifactStore(tmp_path / "resume")
+    after = train(cfg, data, resumed, "trial", CPU, run.local_root / RECOVERY[1])
+    assert after["final"]["train"] == result["final"]["train"]
+    model, stats, saved = restore(resumed.local_root / LAST, cfg, data, "trial", CPU)
+    assert saved["seed"] == 43
+    assert saved["scheduler"]["last_epoch"] == 32
+    reproduce(model, stats, data.train, saved)
+
+
+def test_legacy_checkpoint_and_exact_original_fm_objective(
+    files, tmp_path: Path
+) -> None:
+    from src.tasks.mono_scene_fm.models.state import noise
+    from src.tasks.mono_scene_fm.training.objective import flow_loss
+    from src.utils.paths import PROJECT_ROOT
+
+    data = load_dataset(*files, smoke=True)
+    cfg = config("smoke", ema_decay=0.9, schedule="constant")
+    run = LocalArtifactStore(tmp_path / "v1")
+    train(cfg, data, run, "v1", CPU)
+    doc = torch.load(run.local_root / LAST, weights_only=True)
+    keys = json.loads(
+        (PROJECT_ROOT / "src/tasks/mono_scene_fm/configs/fm_d384_l6.json").read_text()
+    )
+    doc["config"] = {k: doc["config"][k] for k in keys}
+    del doc["dropout_rng"]
+    path = tmp_path / "legacy.ckpt"
+    torch.save(doc, path)
+    model, stats, saved = restore(path, cfg, data, "v1", CPU)
+    reproduce(model, stats, data.train, saved)
+    e = data.train[0]
+    actual = flow_loss(model, e, stats, torch.Generator().manual_seed(61))
+    rng = torch.Generator().manual_seed(61)
+    x = stats.normalize(e.target())
+    eps = noise(e.frames, rng)
+    tau = torch.randn((), generator=rng).sigmoid()
+    velocity = Scene(*(b - a for a, b in zip(eps, x, strict=True)))
+    state = Scene(*(a + tau * v for a, v in zip(eps, velocity, strict=True)))
+    pred = model(state, tau, model.condition(e.features, e.frames))
+    terms = [
+        ((p.float() - v).square().mean(-1) * w).sum() / w.sum().clamp_min(1)
+        for p, v, w in zip(pred, velocity, e.weights(), strict=True)
+    ]
+    torch.testing.assert_close(
+        actual["total"], torch.stack(terms).sum(), atol=0, rtol=0
+    )
+
+
+def test_streams_use_the_same_pinned_rows_pts_and_shape(files, tmp_path: Path) -> None:
+    from src.tasks.mono_scene_fm.configuration.flow import FeatureSpec
+    from src.tasks.mono_scene_fm.features.store import check_example
+    from src.tasks.mono_scene_fm.training.features import Stream
+
+    src, cache, teacher = files
+    other = tmp_path / "vit"
+    identity = dict(
+        json.loads((cache / "version.json").read_text())["identity"], version=other.name
+    )
+    version = bind_version(other, identity)
+    records = []
+    for row in src.rows:
+        e = example(row["clip"], row["frames"], "train")
+        meta = metadata(row, src.read(row), identity)
+        meta["shape"][-1] = 8
+        info = json.loads((cache / e.name / "meta.json").read_text())
+        save_example(
+            other, torch.ones(*meta["shape"], dtype=torch.bfloat16), dict(info, **meta)
+        )
+        records.append(check_example(other, meta))
+    specs = tuple(
+        FeatureSpec(version=name, backbone=MODEL, revision=REVISION, dim=d, kind=kind)
+        for name, d, kind in (("v1", 2048, "lm"), ("vit", 8, "vit"))
+    )
+    data = load_dataset(src, (cache, other), teacher, smoke=True, specs=specs)
+    assert [tuple(x.shape) for x in data.train[0].features] == [
+        (2, 14, 24, 2048),
+        (2, 14, 24, 8),
+    ]
+    manifest = dict(
+        schema_version=1,
+        input_manifest_sha256=INPUT_SHA,
+        identity=identity,
+        version_sha256=version,
+        examples=records,
+    )
+    save_json(manifest, other / "manifest.json")
+    Stream(src, other, specs[1], False)
+    records[0]["shape"][-1] = 7
+    save_json(manifest, other / "manifest.json")
+    with pytest.raises(ValueError, match="dimensions"):
+        Stream(src, other, specs[1], False)
+    with pytest.raises(ValueError, match="backbone"):
+        Stream(src, other, specs[1].model_copy(update={"revision": "a" * 40}), True)
+    meta_path = other / records[0]["meta"]
+    doc = json.loads(meta_path.read_text())
+    doc["pts"][1] += 1
+    save_json(doc, meta_path)
+    meta_path.with_suffix(".sha256").write_text(file_sha256(meta_path))
+    with pytest.raises(ValueError, match="metadata"):
+        load_dataset(src, (cache, other), teacher, smoke=True, specs=specs)
+
+
+def test_endpoint_compares_clean_state_in_all_methods(
+    files, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.tasks.mono_scene_fm.evaluation.diagnostics import endpoint
+
+    data = load_dataset(*files, smoke=True)
+    e = data.train[0]
+    stats = statistics(data.train)
+    truth = stats.normalize(e.target())
+    for method in ("fm", "diffusion", "regression"):
+        cfg = config("production", ema_decay=None, schedule="cosine").model_copy(
+            update=dict(
+                method=method, tau=None if method == "regression" else "zero_mix"
+            )
+        )
+        model = Velocity(cfg).eval()
+
+        def oracle(state, s, cond, kind=method):
+            assert s.item() == 0
+            if kind == "fm":
+                return Scene(*(t - a for t, a in zip(truth, state, strict=True)))
+            return truth
+
+        monkeypatch.setattr(model, "forward", oracle)
+        doc = endpoint(model, stats, e, e.features)
+        assert max(doc["real"].values()) < 1e-10
+        assert doc["constant"]["ball"] > 0
+
+
+def test_development_evaluation_and_fixed_controls(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from src.tasks.mono_scene_fm.evaluation.compare import compare
+    from src.tasks.mono_scene_fm.evaluation.diagnostics import evaluate_development
+
+    src = example("clip_001", 3, "train")
+
+    def split(count, part):
+        return [
+            replace(
+                src,
+                row=dict(src.row, split=part, clip=f"clip_{i:03d}", camera=f"cam{j}"),
+            )
+            for i in range(count)
+            for j in range(4)
+        ]
+
+    data = Dataset(split(44, "train"), split(11, "val"), dict(smoke=False))
+    cfg = config("production", ema_decay=None, schedule="constant").model_copy(
+        update={"method": "regression", "tau": None}
+    )
+    model = Velocity(cfg).eval()
+    stats = statistics([src, example("clip_002", 4, "train")])
+    output = tmp_path / "evaluation"
+    result = evaluate_development(model, stats, data, mini_body(tmp_path), output)
+    assert result["development_only"]
+    assert set(result["s0"]) == {"train", "val"}
+    assert "pelvis_motion_m" in result["seed0"]
+    assert "pelvis_px" in result["wrong_video"]
+    diag = json.loads((output / "diagnostics.json").read_text())
+    assert diag["pairs"]["val"]["clip_010-cam2"] == "clip_000-cam2"
+    assert diag["s0"]["train"]["real"]["views"] == 11
+    assert diag["s0"]["val"]["real"]["views"] == 11
+    assert len(json.loads((output / "diversity.json").read_text())["per_seed"]) == 8
+    summary = dict(
+        experiment="a",
+        source_sha256="a",
+        source_run="one",
+        config=cfg.model_dump(),
+        body_sha256={},
+        dataset=dict(inputs_sha256="i", teacher_sha256="t"),
+        result=result,
+    )
+    save_json(summary, output / "summary.json")
+    other = tmp_path / "other"
+    other.mkdir()
+    for name in ("seed0", "constant", "diagnostics"):
+        (other / f"{name}.json").write_bytes((output / f"{name}.json").read_bytes())
+    save_json(dict(summary, experiment="b"), other / "summary.json")
+    paired = compare([other, output])
+    assert paired["comparisons"]["a minus b"]["seed0"]["ball_m"]["ci95"] == [0, 0]
+    diag["pairs"]["val"]["clip_010-cam2"] = "clip_001-cam2"
+    save_json(diag, other / "diagnostics.json")
+    with pytest.raises(ValueError, match="Mismatched"):
+        compare([other, output])
+
+
+def test_patch_probe_scores_each_stream_on_held_out_clips(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from src.tasks.mono_scene_fm.evaluation.probe import locations, probe, ranks
+
+    base = example("clip_000", 4, "train")
+    where = locations(base, 12)
+    assert where[1][0, 0] == 7 * 24 + 12
+    grids = []
+    for dim in (3, 5):
+        grid = torch.zeros((2, 336, dim), dtype=torch.bfloat16)
+        for j, indices in enumerate(where):
+            grid[0, indices[0], j] = 1
+        grids.append(grid.view(2, 14, 24, dim))
+    sample = replace(base, features=tuple(grids))
+    val = replace(sample, row=dict(sample.row, split="val", clip="clip_002"))
+    data = Dataset([sample], [val], dict(probe=True, smoke=False))
+    for i in range(2):
+        result = probe(data, i, CPU)
+        assert result["player"]["feature"]["top4"] == 1.0
+        assert result["ball"]["feature"]["auc"] == 1.0
+    np.testing.assert_allclose(ranks(np.zeros((1, 336)), np.array([[3]])), [[0.5, 0.0]])
+    with pytest.raises(ValueError, match="split"):
+        train(
+            config("production", ema_decay=None, schedule="cosine"),
+            data,
+            LocalArtifactStore(tmp_path / "bad"),
+            "v2",
+            CPU,
+        )

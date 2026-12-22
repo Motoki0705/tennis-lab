@@ -16,7 +16,7 @@ from ..models.state import Statistics
 from ..models.transformer import Velocity
 from ..training.data import Example
 from .body import Body
-from .metrics import PRIMARY, Metrics, score
+from .metrics import DEVELOPMENT, PRIMARY, Metrics, score
 
 
 def average(rows: Sequence[Metrics]) -> Metrics:
@@ -69,10 +69,13 @@ def summarize(
     output: Path,
     *,
     generation_weights: str,
+    development: bool = False,
 ) -> Row:
     if len(samples) != 8 or not baseline:
         raise ValueError("Expected one baseline and eight seeds per example")
-    seeds = [aggregate(rows)["mean"] for rows in samples]
+    measures = DEVELOPMENT if development else PRIMARY
+    by_seed = [aggregate(rows) for rows in samples]
+    seeds = [r["mean"] for r in by_seed]
     oracle, spread = [], []
     for ref, *draws in zip(baseline, *samples, strict=True):
         key = {k: ref[k] for k in ("clip", "camera", "frames")}
@@ -81,9 +84,11 @@ def summarize(
         best: Metrics = {}
         std: Metrics = {}
         indices: dict[str, int | None] = {}
-        for metric in PRIMARY:
+        for metric in measures:
             values = [r["metrics"][metric] for r in draws]
-            if all(v is None for v in values):
+            if all(v is None for v in values) or (
+                metric == "pelvis_px" and any(v is None for v in values)
+            ):
                 best[metric] = std[metric] = indices[metric] = None
             elif any(v is None for v in values):
                 raise ValueError("Seed-dependent teacher coverage")
@@ -98,15 +103,20 @@ def summarize(
         k: float(np.std([s[k] for s in seeds]))
         if all(s[k] is not None for s in seeds)
         else None
-        for k in PRIMARY
+        for k in measures
     }
-    main = dict(generation_weights=generation_weights, **stratified(samples[0]))
+    label = {"development_only": True} if development else {}
+    main = dict(
+        **label, generation_weights=generation_weights, **stratified(samples[0])
+    )
     save_json(main, output / "seed0.json")
-    save_json(stratified(baseline), output / "constant.json")
+    save_json(dict(**label, **stratified(baseline)), output / "constant.json")
     save_json(
         dict(
+            **label,
             generation_weights=generation_weights,
             seed_scores=seeds,
+            **({"per_seed": by_seed} if development else {}),
             seed_score_std=seed_std,
             per_example_std=aggregate(spread),
             examples=spread,
@@ -115,6 +125,7 @@ def summarize(
     )
     save_json(
         dict(
+            **label,
             generation_weights=generation_weights,
             per_metric_minimum=aggregate(oracle),
             examples=oracle,
@@ -122,7 +133,7 @@ def summarize(
         output / "best_of_8.json",
     )
     rankings = {}
-    for metric in PRIMARY:
+    for metric in measures:
         rows = [r for r in samples[0] if r["metrics"][metric] is not None]
         rankings[metric] = [
             {"name": f"{r['clip']}-{r['camera']}", metric: r["metrics"][metric]}
@@ -137,7 +148,13 @@ def summarize(
 
 
 def evaluate(
-    model: Velocity, stats: Statistics, val: list[Example], body: Body, output: Path
+    model: Velocity,
+    stats: Statistics,
+    val: list[Example],
+    body: Body,
+    output: Path,
+    *,
+    development: bool = False,
 ) -> Row:
     if model.weight_source != model.cfg.generation_weights:
         raise ValueError("Evaluation requires the configured generation weights")
@@ -149,11 +166,19 @@ def evaluate(
         if e.row["split"] != "val":
             raise ValueError("Validation examples only")
         target = body(e.target())
-        baseline.append(score(e, target, body(stats.constant(e.frames))))
+        baseline.append(
+            score(e, target, body(stats.constant(e.frames)), development=development)
+        )
         draws = generate_many(model, stats, e.features, e.frames, range(8))
         for seed, scene in enumerate(draws):
-            samples[seed].append(score(e, target, body(scene)))
+            samples[seed].append(score(e, target, body(scene), development=development))
             if seed == 0:
                 np.savez(directory / f"{e.name}.npz", **scene.arrays())
         print(e.name, samples[0][-1]["metrics"], flush=True)
-    return summarize(samples, baseline, output, generation_weights=model.weight_source)
+    return summarize(
+        samples,
+        baseline,
+        output,
+        generation_weights=model.weight_source,
+        development=development,
+    )

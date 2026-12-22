@@ -1,8 +1,8 @@
-"""Single-clip conditional velocity field. No padding mask or causal mask."""
+"""Single-clip conditional scene network. No padding mask or causal mask."""
 
 from __future__ import annotations
 
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, TypeAlias
 
 import torch
 from torch import Tensor, nn
@@ -37,6 +37,9 @@ def temporal_phase(k: Tensor, cfg: FlowConfig) -> Tensor:
 def spatial_grid(width: int) -> Tensor:
     y, x = torch.meshgrid(torch.arange(14), torch.arange(24), indexing="ij")
     return torch.cat([sinusoid(a.flatten(), width // 2) for a in (y, x)], -1)
+
+
+FeatureGrid: TypeAlias = Tensor | tuple[Tensor, ...]
 
 
 class Condition(NamedTuple):
@@ -74,13 +77,14 @@ class Attention(nn.Module):
 
 
 class Block(nn.Module):
-    def __init__(self, d: int, heads: int):
+    def __init__(self, d: int, heads: int, dropout: float):
         super().__init__()
         self.cross = Attention(d, heads)
         self.self_attn = Attention(d, heads)
         self.ffn = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d))
         self.norm = nn.LayerNorm(d, elementwise_affine=False)
         self.modulate = nn.Linear(d, 6 * d)
+        self.dropout = nn.Dropout(dropout)
 
     def attend_video(self, queries: Tensor, cond: Condition) -> Tensor:
         f, _, d = queries.shape
@@ -93,10 +97,10 @@ class Block(nn.Module):
         a, b, c, d, e, f = self.modulate(time).chunk(6)
         dynamic = x[:-4].unflatten(0, (-1, 5))
         cross = self.attend_video(self.norm(dynamic) * (1 + a) + b, cond)
-        x = torch.cat(((dynamic + cross).flatten(0, 1), x[-4:]))
+        x = torch.cat(((dynamic + self.dropout(cross)).flatten(0, 1), x[-4:]))
         y = (self.norm(x) * (1 + c) + d).unsqueeze(0)
-        x = x + self.self_attn(y, y, cond.phase).squeeze(0)
-        return x + self.ffn(self.norm(x) * (1 + e) + f)
+        x = x + self.dropout(self.self_attn(y, y, cond.phase).squeeze(0))
+        return x + self.dropout(self.ffn(self.norm(x) * (1 + e) + f))
 
 
 def tokens(scene: Scene) -> tuple[Tensor, ...]:
@@ -114,29 +118,42 @@ class Velocity(nn.Module):
         self.outputs = nn.ModuleList(nn.Linear(d, n) for n in sizes)
         self.object_id = nn.Parameter(torch.randn(9, d) * 0.02)
         r = cfg.projection_rank
+        channels = sum(cfg.feature_dims)
         self.visual = (
-            nn.Linear(2048, d)
+            nn.Linear(channels, d)
             if r is None
-            else nn.Sequential(nn.Linear(2048, r, bias=False), nn.Linear(r, d))
+            else nn.Sequential(nn.Linear(channels, r, bias=False), nn.Linear(r, d))
         )
         self.register_buffer("grid", spatial_grid(d), persistent=False)
         self.offset = nn.Linear(1, d)
         self.time = nn.Sequential(
             nn.Linear(d, d), nn.SiLU(), nn.Linear(d, d), nn.SiLU()
         )
-        self.layers = nn.ModuleList(Block(d, cfg.heads) for _ in range(cfg.layers))
+        self.layers = nn.ModuleList(
+            Block(d, cfg.heads, cfg.dropout) for _ in range(cfg.layers)
+        )
         self.norm = nn.LayerNorm(d)
 
-    def condition(self, features: Tensor, frames: int) -> Condition:
-        if frames <= 0 or features.shape != ((frames + 1) // 2, 14, 24, 2048):
-            raise ValueError("Expected ceil(F/2) full 14x24 grids of 2048-vectors")
+    def condition(self, features: FeatureGrid, frames: int) -> Condition:
+        grids = features if isinstance(features, tuple) else (features,)
+        if (
+            frames <= 0
+            or len(grids) != len(self.cfg.feature_dims)
+            or any(
+                grid.shape != ((frames + 1) // 2, 14, 24, dim)
+                for grid, dim in zip(grids, self.cfg.feature_dims, strict=True)
+            )
+        ):
+            raise ValueError(
+                "Expected ceil(F/2) full 14x24 grids with configured channels"
+            )
         device = self.object_id.device
-        features = features.to(
-            device, dtype=torch.bfloat16 if device.type == "cuda" else torch.float32
-        )
-        projected = self.visual(features.flatten(1, 2))
+        dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
+        parts = [grid.to(device, dtype=dtype) for grid in grids]
+        visual_input = parts[0] if len(parts) == 1 else torch.cat(parts, dim=-1)
+        projected = self.visual(visual_input.flatten(1, 2))
         visual = projected + self.grid.to(projected.dtype)
-        k = torch.arange(frames, device=features.device)
+        k = torch.arange(frames, device=device)
         # 60 * (k/30 - patch_center_s), in half-frames. The odd tail is centred.
         offset = (2 * (k % 2) - 1).float()
         if frames % 2:

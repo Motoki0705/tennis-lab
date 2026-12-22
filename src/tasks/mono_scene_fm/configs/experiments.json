@@ -1,0 +1,46 @@
+{
+  "common": {
+    "purpose": "production", "width": 384, "heads": 6, "layers": 6,
+    "rope_max_rad_per_s": 30, "rope_base": 10000, "steps": 16,
+    "projection": "linear", "projection_rank": null,
+    "updates": 30000, "learning_rate": 2e-4, "warmup_updates": 1000,
+    "schedule": "cosine", "ema_decay": 0.999,
+    "checkpoint_every": 10000, "validate_every": 4000,
+    "static_weight": 0.1, "dropout": 0.1,
+    "weight_decay": 0.05, "exclude_from_decay": true
+  },
+  "sources": {
+    "q4": {"version": "m001-qwen4-v1", "backbone": "Qwen/Qwen4-35B-A3B", "revision": "c06f0c19d9411aba77f8d5948f69ae825c7161cb", "dim": 2048, "kind": "lm"},
+    "q38": {"version": "m001-qwen38-27b-v1", "backbone": "Qwen/Qwen3.8-27B", "revision": "37561816e66b5b9153b1b64c10968c18c1e6f4a0", "dim": 5120, "kind": "lm"},
+    "q35": {"version": "m001-qwen35-4b-v1", "backbone": "Qwen/Qwen3.5-4B", "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a", "dim": 2560, "kind": "lm"},
+    "vit": {"version": "m001-qwen4-vit-v1", "backbone": "Qwen/Qwen4-35B-A3B", "revision": "c06f0c19d9411aba77f8d5948f69ae825c7161cb", "dim": 4608, "kind": "vit"}
+  },
+  "recipes": {
+    "a": {"method": "fm",         "tau": "logit_normal", "loss": "grouped", "projection_weight": 0.0},
+    "b": {"method": "fm",         "tau": "zero_mix",     "loss": "grouped", "projection_weight": 0.0},
+    "c": {"method": "fm",         "tau": "zero_mix",     "loss": "split",   "projection_weight": 0.5},
+    "d": {"method": "diffusion",  "tau": "zero_mix",     "loss": "split",   "projection_weight": 0.5},
+    "e": {"method": "regression", "tau": null,           "loss": "split",   "projection_weight": 0.5},
+    "f": {"method": "fm",         "tau": "zero_mix",     "loss": "split",   "projection_weight": 0.0}
+  },
+  "runs": {
+    "e003a": ["a", ["q4"], 42],
+    "e003b": ["b", ["q4"], 42],
+    "e003c": ["c", ["q4"], 42],
+    "e003d": ["d", ["q4"], 42],
+    "e003e": ["e", ["q4"], 42],
+    "e003f": ["f", ["q4"], 42],
+    "e004-27b-fm": ["c", ["q38"], 42],
+    "e004-27b-diffusion": ["d", ["q38"], 42],
+    "e004-4b-fm": ["c", ["q35"], 42],
+    "e004-4b-diffusion": ["d", ["q35"], 42],
+    "e004-q4-fm-43": ["c", ["q4"], 43],
+    "e004-q4-diffusion-43": ["d", ["q4"], 43],
+    "e004-27b-fm-43": ["c", ["q38"], 43],
+    "e004-27b-diffusion-43": ["d", ["q38"], 43],
+    "e004-4b-fm-43": ["c", ["q35"], 43],
+    "e004-4b-diffusion-43": ["d", ["q35"], 43],
+    "e005-fm": ["c", ["q4", "vit"], 42],
+    "e005-diffusion": ["d", ["q4", "vit"], 42]
+  }
+}

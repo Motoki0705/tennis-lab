@@ -7,8 +7,6 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from safetensors.torch import load_file
-from torch import Tensor
 
 from src.tennis_scene.analytics.ingest.input_files import (
     FileRef,
@@ -17,11 +15,13 @@ from src.tennis_scene.analytics.ingest.input_files import (
 )
 from src.utils.geometry.triangulation import PinholeCamera
 
-from ..features.inputs import INPUT_SHA, MODEL, REVISION, Row, VideoInputs
-from ..features.runtime import MODEL_SHA
-from ..features.store import check_example, example_key, metadata
+from ..configuration.flow import FeatureSpec
+from ..features.inputs import INPUT_SHA, Row, VideoInputs
+from ..features.store import example_key
 from ..generate_dataset.inputs import CAMERAS, Arrays
 from ..models.state import Scene, Statistics
+from ..models.transformer import FeatureGrid
+from .features import Stream
 
 
 @dataclass(frozen=True)
@@ -29,7 +29,7 @@ class Example:
     row: Row
     table: Arrays
     teacher: Arrays
-    features: Tensor  # immutable CPU mapping
+    features: FeatureGrid  # immutable CPU mappings
 
     @property
     def name(self) -> str:
@@ -117,31 +117,47 @@ class Dataset:
 
 
 def load_dataset(
-    source: VideoInputs, features: Path, teacher: Path, *, smoke: bool
+    source: VideoInputs,
+    features: Path | tuple[Path, ...],
+    teacher: Path,
+    *,
+    smoke: bool,
+    specs: tuple[FeatureSpec, ...] = (),
+    probe: bool = False,
 ) -> Dataset:
     """S2 may have only version.json and two verified examples, before 'all'."""
+    if probe and (smoke or [s.kind for s in specs] != ["lm", "vit"]):
+        raise ValueError(
+            "A probe requires paired LM/vision streams and reviewed labels"
+        )
     teacher = teacher.resolve(strict=True)
     label_path = teacher / "manifest.json"
     labels = json_object(label_path.read_bytes(), "teacher")
-    version_path = features / "version.json"
-    version = json_object(version_path.read_bytes(), "features")
-    identity = version["identity"]
+    roots = (features,) if isinstance(features, Path) else features
+    if len(roots) != (len(specs) or 1):
+        raise ValueError("Feature directories must match the configured streams")
     if (
-        version["schema_version"] != 1
-        or version["input_manifest_sha256"] != INPUT_SHA
-        or identity["version"] != features.name
-        or identity["revision"] != REVISION
-        or identity["model"] != MODEL
-        or identity["model_files_sha256"] != MODEL_SHA
-        or identity["frozen"]["trainable"] != 0
-        or identity["frozen"]["training_modules"] != 0
-        or labels["schema_version"] != 1
+        labels["schema_version"] != 1
         or labels["inputs_sha256"] != INPUT_SHA
         or labels["status"] not in ("draft", "reviewed")
         or not smoke
         and (labels["status"] != "reviewed" or labels["test_only"] is not False)
     ):
-        raise ValueError("Incompatible Qwen4 cache, input or unreviewed teacher")
+        raise ValueError("Incompatible input or unreviewed teacher")
+    streams = [
+        Stream(
+            source,
+            root,
+            specs[i] if specs else None,
+            smoke
+            or (
+                probe
+                and specs[i].kind == "vit"
+                and not (root / "manifest.json").exists()
+            ),
+        )
+        for i, root in enumerate(roots)
+    ]
     targets = {example_key(r): r for r in labels["examples"]}
     known = {example_key(r) for r in source.rows}
     if (
@@ -151,24 +167,15 @@ def load_dataset(
         and targets.keys() != known
     ):
         raise ValueError("Duplicate, missing or unselected teacher examples")
-    manifest = features / "manifest.json"
-    records = {}
-    if not smoke:
-        doc = json_object(manifest.read_bytes(), "features manifest")
-        if (
-            doc["schema_version"] != 1
-            or doc["input_manifest_sha256"] != INPUT_SHA
-            or doc["identity"] != identity
-            or doc["version_sha256"] != file_sha256(version_path)
-            or [example_key(r) for r in doc["examples"]]
-            != [example_key(r) for r in source.rows]
-        ):
-            raise ValueError("Feature manifest disagrees with input or version")
-        records = {example_key(r): r for r in doc["examples"]}
-
     splits: dict[str, list[Example]] = {"train": [], "val": []}
-    checked = {}
+    selected = set()
+    if probe:
+        for split, stride in (("train", 11), ("val", 3)):
+            clips = sorted({r["clip"] for r in source.rows if r["split"] == split})
+            selected.update(clips[::stride])
     for row in source.rows:
+        if probe and row["clip"] not in selected:
+            continue
         key = example_key(row)
         if smoke and key not in {"clip_057-cam0", "clip_035-cam0"}:
             continue
@@ -184,16 +191,13 @@ def load_dataset(
         with np.load(ref.verify(), allow_pickle=False) as z:
             t = dict(z)
         check_teacher(t, table, row, target)
-        record = check_example(features, metadata(row, table, identity))
-        if not smoke and records[key] != record:
-            raise ValueError(f"{key}: feature record mismatch")
-        checked[key] = record["meta_sha256"]
-        tensor = load_file(features / record["file"], device="cpu", backend="mmap")[
-            "features"
-        ]
-        splits[row["split"]].append(Example(row, table, t, tensor))
+        grids = tuple(stream.read(row, table) for stream in streams)
+        splits[row["split"]].append(
+            Example(row, table, t, grids[0] if len(grids) == 1 else grids)
+        )
 
-    if (len(splits["train"]), len(splits["val"])) != ((2, 0) if smoke else (176, 44)):
+    expected = (16, 16) if probe else (2, 0) if smoke else (176, 44)
+    if (len(splits["train"]), len(splits["val"])) != expected:
         raise ValueError("Unexpected split sizes")
     return Dataset(
         **splits,
@@ -204,12 +208,13 @@ def load_dataset(
             test_only=labels["test_only"],
             release=labels["release_version"],
             teacher_sha256=file_sha256(label_path),
-            features=identity["version"],
-            revision=identity["revision"],
-            version_sha256=file_sha256(version_path),
-            feature_manifest_sha256=None if smoke else file_sha256(manifest),
-            feature_metadata_sha256=checked,
+            **(
+                streams[0].provenance()
+                if len(streams) == 1
+                else {"streams": [s.provenance() for s in streams]}
+            ),
             smoke=smoke,
+            **({"probe": sorted(selected)} if probe else {}),
         ),
     )
 

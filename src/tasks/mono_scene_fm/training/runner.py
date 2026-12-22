@@ -53,10 +53,10 @@ def restore(
 ) -> tuple[Velocity, Statistics, Row]:
     saved = torch.load(path, map_location="cpu", weights_only=True)
     if (
-        saved["config"] != cfg.model_dump()
+        FlowConfig.model_validate(saved["config"]) != cfg
         or saved["dataset"] != data.identity
         or saved["commit"] != commit
-        or saved["seed"] != SEED
+        or saved["seed"] != cfg.seed
         or saved["torch"] != str(torch.__version__)
         or saved["device"] != device.type
         or saved["generation_weights"] != cfg.generation_weights
@@ -85,7 +85,7 @@ def monitor(
     model: Velocity, stats: Statistics, examples: list[Example], device: torch.device
 ) -> dict[str, float]:
     model.eval()
-    rng = torch.Generator(device=device).manual_seed(SEED)
+    rng = torch.Generator(device=device).manual_seed(model.cfg.seed)
     with torch.no_grad():
         losses = [flow_loss(model, e, stats, rng) for e in examples]
     return numbers(
@@ -93,10 +93,32 @@ def monitor(
     )
 
 
-def order_at(step: int, size: int) -> int:
+def order_at(step: int, size: int, seed: int = SEED) -> int:
     epoch, pos = divmod(step, size)
-    g = torch.Generator().manual_seed(SEED + epoch)
+    g = torch.Generator().manual_seed(seed + epoch)
     return int(torch.randperm(size, generator=g)[pos])
+
+
+def optimizer_for(model: Velocity) -> torch.optim.AdamW:
+    cfg = model.cfg
+    if not cfg.exclude_from_decay:
+        return torch.optim.AdamW(
+            model.parameters(), lr=cfg.learning_rate, weight_decay=cfg.weight_decay
+        )
+    decay: list[Tensor] = []
+    excluded: list[Tensor] = []
+    for name, parameter in model.named_parameters():
+        # Only the linear matrices decay. LayerNorm parameters, biases and
+        # the learned object embedding are exempt.
+        group = excluded if parameter.ndim < 2 or name == "object_id" else decay
+        group.append(parameter)
+    return torch.optim.AdamW(
+        [
+            {"params": decay, "weight_decay": cfg.weight_decay},
+            {"params": excluded, "weight_decay": 0.0},
+        ],
+        lr=cfg.learning_rate,
+    )
 
 
 class Updater:
@@ -107,9 +129,7 @@ class Updater:
         self.stats = stats
         self.rng = rng
         cfg = model.cfg
-        self.optimizer = torch.optim.AdamW(
-            model.parameters(), lr=cfg.learning_rate, weight_decay=0.01
-        )
+        self.optimizer = optimizer_for(model)
         self.scheduler = torch.optim.lr_scheduler.LambdaLR(
             self.optimizer, lambda completed: lr_factor(cfg, completed)
         )
@@ -166,12 +186,16 @@ def train(
     resume: Path | None = None,
 ) -> Row:
     smoke = cfg.purpose == "smoke"
-    if smoke != data.identity["smoke"] or (not smoke and not data.val):
+    if (
+        data.identity.get("probe")
+        or smoke != data.identity["smoke"]
+        or (not smoke and not data.val)
+    ):
         raise ValueError("Configuration and split disagree")
     root = store.local_root
     (root / LAST.parent).mkdir(parents=True, exist_ok=False)
-    torch.manual_seed(SEED)
-    rng = torch.Generator(device=device).manual_seed(SEED)
+    torch.manual_seed(cfg.seed)
+    rng = torch.Generator(device=device).manual_seed(cfg.seed)
     start = 0
     probe = None
     if resume is None:
@@ -193,17 +217,23 @@ def train(
         scheduler.load_state_dict(saved["scheduler"])
         if (
             scheduler.last_epoch != start
-            or scheduler.get_last_lr() != [cfg.learning_rate * lr_factor(cfg, start)]
-            or scheduler.get_last_lr() != [optimizer.param_groups[0]["lr"]]
+            or scheduler.get_last_lr()
+            != [cfg.learning_rate * lr_factor(cfg, start)] * len(optimizer.param_groups)
+            or scheduler.get_last_lr() != [g["lr"] for g in optimizer.param_groups]
         ):
             raise ValueError("Scheduler and optimizer disagree with the saved step")
         if ema is not None:
             ema.load_state_dict(saved["ema"], strict=True)
+        if cfg.dropout:
+            if device.type == "cuda":
+                torch.cuda.set_rng_state(saved["dropout_rng"], device)
+            else:
+                torch.set_rng_state(saved["dropout_rng"])
         del saved
     provenance = dict(
         config=cfg.model_dump(),
         commit=commit,
-        seed=SEED,
+        seed=cfg.seed,
         dataset=data.identity,
         device=device.type,
         torch=str(torch.__version__),
@@ -213,7 +243,7 @@ def train(
     store.publish_file(save_json(dict(**provenance, start=start), root / "config.json"))
     log = root / "logs/version_0/metrics.jsonl"
     for i in range(start, cfg.updates):
-        sample = data.train[order_at(i, len(data.train))]
+        sample = data.train[order_at(i, len(data.train), cfg.seed)]
         row = updater.step(sample)
         step = row["step"]
         last = step == cfg.updates
@@ -253,6 +283,13 @@ def train(
                     scheduler=scheduler.state_dict(),
                     **({"ema": ema.state_dict()} if ema is not None else {}),
                     rng=rng.get_state(),
+                    dropout_rng=(
+                        torch.cuda.get_rng_state(device)
+                        if device.type == "cuda"
+                        else torch.get_rng_state()
+                    )
+                    if cfg.dropout
+                    else None,
                     mean=tuple(stats.mean),
                     std=tuple(stats.std),
                     reference=reference,

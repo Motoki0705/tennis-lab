@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import time
+from collections.abc import Callable
 from statistics import fmean, median
 
 import torch
@@ -13,7 +15,7 @@ from ..configuration.flow import FlowConfig
 from ..features.inputs import Row, VideoInputs
 from ..models.transformer import Velocity
 from .data import Dataset, statistics
-from .runner import SEED, Updater
+from .runner import Updater
 
 PAIRS = 20
 SKIP_PAIRS = 2
@@ -26,6 +28,8 @@ def timing_config(raw: bytes) -> FlowConfig:
         raise ValueError("s3time requires a production config with warmup_updates")
     # During warmup the measured steps use j/W regardless of the cosine endpoint.
     values["updates"] = max(2 * PAIRS, warmup + 1)
+    if "features" in values:
+        values["features"] = tuple(values["features"])
     cfg: FlowConfig = FlowConfig.model_validate(values)
     return cfg
 
@@ -88,7 +92,12 @@ def summarize(rows: list[Row], manifest: list[Row]) -> Row:
 
 
 def time_updates(
-    cfg: FlowConfig, data: Dataset, source: VideoInputs, device: torch.device
+    cfg: FlowConfig,
+    data: Dataset,
+    source: VideoInputs,
+    device: torch.device,
+    *,
+    ready: Callable[[], object] | None = None,
 ) -> Row:
     if (
         cfg.purpose != "production"
@@ -97,13 +106,19 @@ def time_updates(
     ):
         raise ValueError("s3time requires production settings and the S2 pair")
     pair = sorted(data.train, key=lambda e: e.frames)
-    torch.manual_seed(SEED)
-    rng = torch.Generator(device=device).manual_seed(SEED)
+    torch.manual_seed(cfg.seed)
+    rng = torch.Generator(device=device).manual_seed(cfg.seed)
     stats = statistics(pair).to(device)
     updater = Updater(Velocity(cfg).to(device), stats, rng)
-    rows = [updater.step(example) for _ in range(PAIRS) for example in pair]
+    rows = [updater.step(e) for _ in range(SKIP_PAIRS) for e in pair]
+    if ready is not None:
+        ready()
+    start = time.monotonic()
+    rows.extend(updater.step(e) for _ in range(PAIRS - SKIP_PAIRS) for e in pair)
+    end = time.monotonic()
     return dict(
-        seed=SEED,
+        seed=cfg.seed,
+        **({"start": start, "end": end} if ready is not None else {}),
         first_learning_rate=rows[0]["learning_rate"],
         last_learning_rate=rows[-1]["learning_rate"],
         **summarize(rows, source.rows),
