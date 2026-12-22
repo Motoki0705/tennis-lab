@@ -16,7 +16,13 @@ from src.tasks.mono_scene_fm.training.runner import optimizer_for
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     configs = experiments()
-    assert len(configs) == 43
+    assert len(configs) == 44
+    assert configs["e010d-fm"] == configs["e009k"].model_copy(
+        update={"visual": False, "features": ()}
+    )
+    assert configs["e010d-fm"] == configs["e009m-fm"].model_copy(
+        update={"feedback_limit": 4.0}
+    )
     assert configs["e010a-fm"] == configs["e009k"].model_copy(
         update={"noise_sigma_frames": 4.0}
     )

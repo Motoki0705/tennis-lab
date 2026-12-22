@@ -342,9 +342,13 @@ def test_mixed_group_shares_pose_and_skips_visual_files_for_m(monkeypatch):
     monkeypatch.setattr(flow, "gpu_device", lambda: torch.device("cpu"))
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda device: (4096, 8192))
     _, items = placement.prepare_group(
-        ["e009m-fm", "e009i", "e009k", "e003c"], "teacher", "gpu", timing=False
+        ["e009m-fm", "e009i", "e009k", "e003c", "e010d-fm"],
+        "teacher",
+        "gpu",
+        timing=False,
     )
     m = items["e009m-fm"]
+    assert items["e010d-fm"] is m
     assert m.storage is None and m.verified.specs == ()
     assert m.verified.poses is items["e009i"].verified.poses
     assert m.summary()["shared_pose_bytes"] == 168
@@ -354,7 +358,50 @@ def test_mixed_group_shares_pose_and_skips_visual_files_for_m(monkeypatch):
     grids.assert_called_once()
 
 
+def test_pinned_only_charges_visual_runs_in_a_mixed_group(monkeypatch):
+    from contextlib import ExitStack, nullcontext
+
+    import torch
+
+    from src.tasks.mono_scene_fm.scripts import flow
+    from src.tasks.mono_scene_fm.training import placement
+    from src.tasks.mono_scene_fm.training.data import VerifiedDataset
+
+    pose = torch.arange(21.0)
+    skeleton = VerifiedDataset([], [], {}, (), pose)
+    visual = Mock(train=[1])
+    visual.train_sizes.return_value = [123]
+    directory = Mock(return_value=Path("q4"))
+    allocate = Mock(return_value=nullcontext((Mock(elements=123), 0.1)))
+    budget = Mock(return_value={"shm_required_bytes": 4096})
+    verify = Mock(side_effect=[skeleton, visual])
+    monkeypatch.setattr(placement, "feature_directory", directory)
+    monkeypatch.setattr(placement, "VideoInputs", Mock())
+    monkeypatch.setattr(placement, "verify_dataset", verify)
+    monkeypatch.setattr(placement, "share_train", allocate)
+    monkeypatch.setattr(placement, "budget", budget)
+    monkeypatch.setattr(flow, "gpu_device", lambda: torch.device("cpu"))
+    with ExitStack() as resources:
+        _, items = placement.prepare_group(
+            ["e010d-fm", "e009k"],
+            "teacher",
+            "pinned",
+            timing=False,
+            resources=resources,
+        )
+        d = items["e010d-fm"]
+        assert d.region is None and d.verified.poses is pose
+        assert d.summary()["shared_train_bytes"] == 0
+        assert d.summary()["feature_placement"] == "pinned"
+        assert items["e009k"].summary()["shared_train_bytes"] == 246
+    assert verify.call_args_list[0].args[1] == ()
+    directory.assert_called_once_with("m001-qwen4-v1")
+    budget.assert_called_once_with([123], 1)
+    allocate.assert_called_once_with(visual, torch.device("cpu"))
+
+
 def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
     from src.tasks.mono_scene_fm.evaluation.compare import compare
     from src.tasks.mono_scene_fm.evaluation.metrics import DEVELOPMENT
 
@@ -363,7 +410,10 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
         dict(clip=str(i), camera=str(j), frames=3) for i in range(11) for j in range(4)
     ]
     data = dict(examples=examples, overall=dict(clips=scores))
-    for name, visual in (("e009m-fm", False), ("e009i", True)):
+    configs = experiments()
+    runs = ["e009m-fm", "e009i", "e009k", "e010d-fm"]
+    for name in runs:
+        visual = configs[name].visual
         directory = tmp_path / name
         directory.mkdir()
         summary = dict(
@@ -373,13 +423,13 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
             source_run="x",
             source_sha256="y",
             dataset=dict(inputs_sha256="a", teacher_sha256="b", skeleton_sha256="c"),
-            config=dict(skeleton=True, visual=visual),
+            config=configs[name].model_dump(),
         )
         split = dict(examples=examples, real=data["overall"], constant=data["overall"])
         if visual:
             split["wrong"] = data["overall"]
         diag = dict(
-            pairs={"val": name},
+            pairs={"val": "donor"} if visual else {},
             wrong_video=data if visual else None,
             s0=dict(train=split, val=split),
         )
@@ -387,7 +437,7 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
             summary=summary, diagnostics=diag, seed0=data, constant=data
         ).items():
             (directory / f"{key}.json").write_text(json.dumps(obj))
-    out = compare([tmp_path / "e009m-fm", tmp_path / "e009i"])
+    out = compare([tmp_path / name for name in runs])
     assert set(out["comparisons"]["e009i minus e009m-fm"]) == {
         "seed0",
         "s0_train_real",
@@ -395,6 +445,13 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
     }
     assert "seed0 minus wrong" in out["controls"]["e009i"]
     assert "seed0 minus wrong" not in out["controls"]["e009m-fm"]
+    assert "seed0 minus wrong" not in out["controls"]["e010d-fm"]
+    for baseline in ("e009m-fm", "e009k"):
+        assert out["comparisons"][f"{baseline} minus e010d-fm"].keys() == {
+            "seed0",
+            "s0_train_real",
+            "s0_val_real",
+        }
 
 
 def test_gpu_placement_accepts_4b_and_charges_one_copy(

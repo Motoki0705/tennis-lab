@@ -631,13 +631,8 @@ def test_endpoint_compares_clean_state_in_all_methods(
         assert doc["constant"]["ball"] > 0
 
 
-def test_development_evaluation_and_fixed_controls(tmp_path: Path) -> None:
+def development_data(src: Example) -> Dataset:
     from dataclasses import replace
-
-    from src.tasks.mono_scene_fm.evaluation.compare import compare
-    from src.tasks.mono_scene_fm.evaluation.diagnostics import evaluate_development
-
-    src = example("clip_001", 3, "train")
 
     def split(count, part):
         return [
@@ -649,7 +644,15 @@ def test_development_evaluation_and_fixed_controls(tmp_path: Path) -> None:
             for j in range(4)
         ]
 
-    data = Dataset(split(44, "train"), split(11, "val"), dict(smoke=False))
+    return Dataset(split(44, "train"), split(11, "val"), dict(smoke=False))
+
+
+def test_development_evaluation_and_fixed_controls(tmp_path: Path) -> None:
+    from src.tasks.mono_scene_fm.evaluation.compare import compare
+    from src.tasks.mono_scene_fm.evaluation.diagnostics import evaluate_development
+
+    src = example("clip_001", 3, "train")
+    data = development_data(src)
     cfg = config("production", ema_decay=None, schedule="constant").model_copy(
         update={"method": "regression", "tau": None}
     )
@@ -1210,6 +1213,54 @@ def test_resident_timing_uses_s2_only_and_host_detects_replaced_grid(
         verified.open()
 
 
+def feedback_body(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Body:
+    from src.tasks.mono_scene_fm.models import feedback
+
+    body = mini_body(tmp_path)
+    asset = tmp_path / "ckpt/body_models/smplx/SMPLX_NEUTRAL.npz"
+    asset.parent.mkdir(parents=True)
+    (tmp_path / "model.npz").rename(asset)
+    monkeypatch.setattr(feedback, "SMPL_SHA", file_sha256(asset))
+    return body
+
+
+def test_skeleton_only_feedback_train_restore_and_evaluate(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+    from src.tasks.mono_scene_fm.evaluation.diagnostics import evaluate_development
+    from src.tasks.mono_scene_fm.skeleton.store import Skeleton
+
+    monkeypatch.chdir(tmp_path)
+    body = feedback_body(tmp_path, monkeypatch)
+    cfg = experiments()["e010d-fm"].model_copy(
+        update=dict(width=16, heads=2, layers=1, steps=2, updates=4, warmup_updates=1)
+    )
+    src = example("clip_001", 3, "train")
+    camera = torch.tensor(
+        np.column_stack([src.table[k] for k in ("K", "R", "t")])
+    ).float()
+    joints = torch.zeros(3, 4, 17, 4)
+    joints[:, :, 5:] = torch.tensor([380.0, 200.0, 0.9, 1.0])
+    data = development_data(replace(src, features=(), pose=Skeleton(joints, camera)))
+    data.identity["skeleton_sha256"] = "synthetic"
+    cfg = data.bind(cfg)
+    store = LocalArtifactStore(tmp_path / "run")
+    train(cfg, data, store, "train", CPU)
+    logs = (store.local_root / "logs/version_0/metrics.jsonl").read_text().splitlines()
+    assert {json.loads(line)["feedback"] for line in logs} == {False, True}
+    model, stats, _ = restore(store.local_root / LAST, cfg, data, "eval", CPU)
+    output = tmp_path / "eval"
+    result = evaluate_development(model, stats, data, body, output)
+    assert result["generation_weights"] == "ema"
+    assert result["wrong_video"] is None
+    assert set(result["s0"]["val"]) == {"real", "constant"}
+    assert np.isfinite(result["seed0"]["pelvis_m"])
+    assert len(list((output / "predictions").glob("*.npz"))) == 44
+    diag = json.loads((output / "diagnostics.json").read_text())
+    assert diag["pairs"] == {"train": {}, "val": {}}
+
+
 @pytest.mark.parametrize(
     "name",
     [
@@ -1220,6 +1271,7 @@ def test_resident_timing_uses_s2_only_and_host_detects_replaced_grid(
         "e010a-fm",
         "e010b-diffusion",
         "e010c-fm",
+        "e010d-fm",
     ],
 )
 def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
@@ -1227,7 +1279,6 @@ def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
 
     from src.tasks.mono_scene_fm.configuration.experiments import experiments
     from src.tasks.mono_scene_fm.inference.euler import generate_many
-    from src.tasks.mono_scene_fm.models import feedback
     from src.tasks.mono_scene_fm.models.process import Process
     from src.tasks.mono_scene_fm.skeleton.store import Skeleton
     from src.tasks.mono_scene_fm.training.objective import flow_loss
@@ -1237,21 +1288,17 @@ def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
         update=dict(width=32, heads=2, layers=1, steps=3)
     )
     if cfg.feedback_limit:
-        mini_body(tmp_path)
-        asset = tmp_path / "body_models/smplx/SMPLX_NEUTRAL.npz"
-        asset.parent.mkdir(parents=True)
-        (tmp_path / "model.npz").rename(asset)
-        monkeypatch.setattr(feedback, "SMPL_SHA", file_sha256(asset))
-    model = Velocity(cfg, tmp_path)
+        feedback_body(tmp_path, monkeypatch)
+    model = Velocity(cfg, tmp_path / "ckpt")
     e = example("clip_001", 4, "train")
     stats = statistics([e], temporal=bool(cfg.temporal_weight))
     camera = torch.from_numpy(
         np.column_stack([e.table[k] for k in ("K", "R", "t")])
     ).float()
     joints = torch.zeros(4, 4, 17, 4)
-    if cfg.visual:
+    if cfg.visual or cfg.feedback_limit:
         joints[0, 0, 5:] = torch.tensor([380.0, 200.0, 0.9, 1.0])
-    else:
+    if not cfg.visual:
         assert not hasattr(model, "visual") and all(
             layer.cross is None for layer in model.layers
         )

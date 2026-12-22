@@ -74,11 +74,13 @@ class PreparedData:
             yield replace(data, resident=False, pinned=True), info
 
     def summary(self) -> Row:
-        if self.region is not None:
+        if self.region is not None or self.memory_plan is not None:
             return dict(
                 feature_placement="pinned",
                 loaded_train_examples=len(self.verified.train),
-                shared_train_bytes=self.region.elements * torch.bfloat16.itemsize,
+                shared_train_bytes=0
+                if self.region is None
+                else self.region.elements * torch.bfloat16.itemsize,
                 prepare_seconds=self.seconds,
                 parent_register_seconds=self.parent_register_seconds,
                 memory_plan=self.memory_plan,
@@ -111,9 +113,13 @@ def prepare_group(
     specs = {name: (configs[name].features, configs[name].skeleton) for name in names}
     device = None
     if placement == "pinned" and (
-        resources is None or any(len(key) != 1 for key, _ in specs.values())
+        resources is None or any(len(key) > 1 for key, _ in specs.values())
     ):
-        raise ValueError("Pinned placement requires a managed single stream per run")
+        raise ValueError(
+            "Pinned placement supports at most one managed visual stream per run"
+        )
+    if placement == "pinned" and timing and any(not key for key, _ in specs.values()):
+        raise ValueError("Pinned transfer timing requires a visual stream")
     if placement in ("gpu", "pinned"):
         from ..scripts.flow import gpu_device
 
@@ -159,8 +165,12 @@ def prepare_group(
         cache[key, skeleton] = cached
     if placement == "pinned":
         assert resources is not None and device is not None
-        unique = {key: item.verified for (key, _), item in cache.items()}
+        unique = {key: item.verified for (key, _), item in cache.items() if key}
         plan = budget([sum(d.train_sizes()) for d in unique.values()], parallel)
+        # Skeleton-only runs share the allocation budget but have no grids to pin.
+        for pair, item in cache.items():
+            if not pair[0]:
+                cache[pair] = replace(item, memory_plan=plan)
         for key, data in unique.items():
             start = time.monotonic()
             region, elapsed = resources.enter_context(share_train(data, device))

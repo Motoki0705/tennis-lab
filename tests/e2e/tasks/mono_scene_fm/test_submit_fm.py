@@ -20,6 +20,8 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
             True,
         ),
         ("evaluate-group match001-v1 2 e003a@20261222T015100Z-00ff", True),
+        ("train-group match001-v1 1 --feature-placement gpu e010d-fm", True),
+        ("evaluate-group match001-v1 1 e010d-fm@20261223T015100Z-00ff", False),
         ("time-group match001-v1 2 --feature-placement host e003c", True),
         ("time-group match001-v1 3 --feature-placement gpu e003c", True),
         ("train-group match001-v1 1 --feature-placement gpu e003c", True),
