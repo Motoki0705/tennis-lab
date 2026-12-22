@@ -118,7 +118,8 @@ def submit(root, args):
         "provider": args.provider, "issue": args.issue, "lsf_job_id": None,
         "git": {"commit": args.commit, "branch": branch, "uv_lock_sha256": digest},
         "command": args.command, "resume_of": args.resume_of,
-        "resources": {"cpus": args.cpus, "memory_mb": args.mem, "gpu_wait_seconds": args.gpu_wait},
+        "resources": {"cpus": args.cpus, "memory_mb": args.mem,
+                      "gpu_mode": args.gpu_mode, "gpu_wait_seconds": args.gpu_wait},
         "drive_record": f"operations/meiji-ia/{args.session}/{run.name}",
         "record_synced_at": None, "inputs": [{"drive_path": path} for path in args.input],
         "outputs": {"drive_path": args.outputs + "/" + run.name if args.outputs else None,
@@ -143,7 +144,7 @@ def submit(root, args):
             reason = "submission_unconfirmed"
             job = " ".join(shlex.quote(str(arg)) for arg in ("bash", control / "lsf_job.sh", root, run.name))
             bsub = run_text([
-                "bsub", "-q", "gpu", "-gpu", "num=1:mode=exclusive_process:j_exclusive=yes",
+                "bsub", "-q", "gpu", "-gpu", f"num=1:mode={args.gpu_mode}:j_exclusive=yes",
                 "-n", str(args.cpus), "-R", f"span[hosts=1] rusage[mem={args.mem}]",
                 "-J", "tl-" + run.name, "-o", str(record / "lsf.%J.out"), "-e", str(record / "lsf.%J.err"),
                 *wall, job,
@@ -228,6 +229,8 @@ def _parser():
     add.add_argument("--cpus", type=int, choices=range(1, 17), default=8)
     add.add_argument("--wall-minutes", type=int, help="LSF -W runtime limit in minutes")
     add.add_argument("--mem", type=_quantity(r"([1-9][0-9]*)([MG])", {"M": 1, "G": 1024}), default=65536)
+    add.add_argument("--gpu-mode", choices=("exclusive_process", "shared"), default="exclusive_process",
+                     help="use shared for multiple GPU processes within one exclusive LSF job")
     add.add_argument("--gpu-wait", type=_quantity(r"([0-9]+)([smh])", {"s": 1, "m": 60, "h": 3600}), default=900)
     add.add_argument("--input", action="append", type=lambda p: _drive_path(p, {"data", "ckpt"}, 2), default=[])
     add.add_argument("--outputs", type=lambda p: _drive_path(p, {"outputs"}, 4))

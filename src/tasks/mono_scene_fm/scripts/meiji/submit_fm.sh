@@ -12,6 +12,7 @@ mode=$1
 shift
 task=src/tasks/mono_scene_fm
 resume=()
+gpu_mode=()
 memory=96G
 module=flow
 if [[ $1 == probe ]]; then
@@ -23,6 +24,7 @@ elif [[ $1 == *-group ]]; then
     module=group
     config="$task/configs/experiments.json"
     [[ $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $3 =~ ^[123]$ ]] || usage
+    if (( $3 >= 2 )); then gpu_mode=(--gpu-mode shared); fi
     memory=192G
     case "$1" in
         time-group) minutes=15; memory=96G; [[ $# == 4 ]] || usage ;;
@@ -92,7 +94,7 @@ fi
 commit=$(git rev-parse HEAD)
 command=(bash "$remote/submit.sh" --session mono-fm-4891 --issue 4891 --provider codex
     --commit "$commit" --cpus 1 --gpu-wait 15m --mem "$memory" --wall-minutes "$minutes" "${resume[@]}"
-    "${outputs[@]}" env PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
+    "${gpu_mode[@]}" "${outputs[@]}" env PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTORCH_ALLOC_CONF=expandable_segments:True
     "$TENNIS_MEIJI_IA_ROOT/venv/bin/python" -u -m "src.tasks.mono_scene_fm.scripts.$module" "$@")
 if [[ $mode == plan ]]; then

@@ -224,7 +224,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=''
 リードは [特徴側の手順](../features/README.md#meiji-ia-での実行) と同じ
 `/hpc_share/$USER/qwen4-4891` の環境と、統合済み commit の checkout を使う。
 [排他ジョブの手順](../../../../.agents/skills/tennis-meiji-ia/references/jobs.md) に従い、
-各投入直前に GPU の利用者と残予算を確認する。A100 80 GB 1枚、同時1本、
+各投入直前に GPU の利用者と残予算を確認する。A100 80 GB 1枚、同時1ジョブ、
 特徴側等を含めて計40 GPU時間、2027-01-04 まで。`plan` はコマンド表示だけを行う。
 `submit` は共通ランナーの gpu 排他指定、1 CPU、空き待ち15分で投入する。
 
@@ -244,6 +244,9 @@ E005 の正本は `/hpc_share` に置き、使う版だけを `/var/tmp` に用�
 サーバーの `runs/<run-id>/result-files/summary.json` で `results` の実測総更新数/秒、
 `predicted_train_updates_per_second` と1本比 `speedup`、メモリを見て総時間が縮む場合だけ並列数を増やす。
 `train-group` は上限600分、`evaluate-group` は240分。各1ジョブ内で同時1〜3本を指定する。
+`*-group` の並列数が2以上のときだけ `submit_fm.sh` が `--gpu-mode shared` を付ける。
+他ジョブとの排他は維持する。並列時は起動前に GPU の `compute_mode` を確認し、
+`Default` 以外または取得失敗なら子を起動せず終了する。
 
 ```bash
 entry=src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh
@@ -256,7 +259,9 @@ bash "$entry" plan evaluate-group "$teacher" 1 "e003a@$train_run" "e003b@$resume
 ```
 
 [グループ実行](../scripts/group.py) は `outputs/mono_scene_fm/{train,evaluate}/fm-<stage>/<run-id>/<実験名>/`
-に独立して保存する。失敗しても後続を続行し、`group.json` に終了コードを残し、全体は失敗にする。
+に独立して保存する。学習・評価では1本が失敗しても残りを続ける。全実験の名前と終了コードは
+`<run-id>/summary.json` の `runs`（従来の `group.json` にも同じ内容）に記録する。
+1本でも失敗すると `failed=true` とし、集計と成功分を Drive に送って全体は終了コード1で終える。
 再開時は未完の実験に旧グループ ID を付ける。同じ commit・設定・データで新しい run に続ける。
 評価時は実験ごとに最終重みを持つ学習 run ID を付ける。別ジョブ間の比較には回収済みの各実験ディレクトリを使う。
 

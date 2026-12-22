@@ -72,6 +72,25 @@ def supervise(
         return list(pool.map(execute, jobs))
 
 
+def require_shared_gpu(parser: argparse.ArgumentParser) -> None:
+    # The LSF supervisor checks that the host has a single physical GPU.
+    try:
+        mode = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=compute_mode", "--format=csv,noheader,nounits"],
+            text=True,
+            stderr=subprocess.PIPE,
+            timeout=8,
+        ).strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        parser.error(f"Cannot verify GPU compute_mode for parallel runs: {exc}")
+    if mode != "Default":
+        parser.error(
+            f"GPU compute_mode={mode!r}. Parallel runs require Default. "
+            "Exclusive_Process allows only one GPU process. "
+            "Submit with --gpu-mode shared (j_exclusive=yes)."
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -82,10 +101,12 @@ def main() -> None:
     parser.add_argument("experiments", nargs="+")
     args = parser.parse_args()
     jobs = parse_jobs(args.experiments, args.stage)
+    if args.stage == "time-group" and (len(jobs) != 1 or jobs[0].run):
+        parser.error("time-group requires a single fresh experiment")
+    if args.parallel >= 2:
+        require_shared_gpu(parser)
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
     if args.stage == "time-group":
-        if len(jobs) != 1 or jobs[0].run:
-            parser.error("time-group requires a single fresh experiment")
         from ..training.benchmark import benchmark
 
         benchmark(jobs[0].name, args.teacher, output, args.parallel)
@@ -110,26 +131,28 @@ def main() -> None:
     statuses = supervise(jobs, args.parallel, launch)
     successful = [output / s["experiment"] for s in statuses if s["returncode"] == 0]
     failed = len(successful) != len(jobs)
-    save_json(
-        dict(stage=args.stage, parallel=args.parallel, runs=statuses, failed=failed),
-        output / "group.json",
+    report = dict(
+        stage=args.stage, parallel=args.parallel, runs=statuses, failed=failed
     )
+    summary = save_json(report, output / "summary.json")
+    legacy = save_json(report, output / "group.json")
     if failed:
         # The normal output wrapper publishes only on success. Preserve
         # completed evaluations as well as the individually published checkpoints.
         remote = os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUTS"]
-        for path in [*successful, output / "group.json"]:
-            subprocess.run(
-                [
-                    "rclone",
-                    "copyto" if path.is_file() else "copy",
-                    "--checksum",
-                    "--no-traverse",
-                    str(path),
-                    f"{remote}/{path.name}",
-                ],
-                check=True,
-            )
+        for path in [summary, legacy, *successful]:
+            command = [
+                "rclone",
+                "copyto" if path.is_file() else "copy",
+                "--checksum",
+                "--no-traverse",
+                str(path),
+                f"{remote}/{path.name}",
+            ]
+            try:
+                subprocess.run(command, check=True)
+            except (OSError, subprocess.CalledProcessError) as exc:
+                print(f"Failed to publish {path.name}: {exc}", file=sys.stderr)
         raise SystemExit(1)
     if stage == "evaluate":
         from ..evaluation.compare import compare

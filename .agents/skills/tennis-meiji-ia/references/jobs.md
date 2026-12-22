@@ -18,6 +18,10 @@ bash "$remote_scripts/submit.sh" --session "$session" --commit "$commit" \
   -- bash path/to/workload.sh
 ```
 
+GPU は既定で `exclusive_process`。同一ジョブ内で複数プロセスが GPU を使う場合は
+`--gpu-mode shared` を `--` の前に付ける。どちらも `j_exclusive=yes` で他ジョブとの排他を保ち、
+選択したモードを `status.json` の `resources.gpu_mode` に記録する。
+
 `--issue` と `--provider` は training-queue と同じ用途。必要なら `--branch` で commit を指す ref を
 明記する。LSF のメモリ申告は既定 64 GiB。
 LSF の実メモリ制限は今回のサーバー設定では強制されないため、申告に収める。

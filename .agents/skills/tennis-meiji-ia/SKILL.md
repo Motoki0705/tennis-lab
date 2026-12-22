@@ -5,7 +5,8 @@ description: Run tennis-lab GPU jobs on meiji-ia through LSF. Use for Meiji VPN 
 
 # Tennis Lab on meiji-ia
 
-GPU を使う処理はすべて LSF の gpu キューに排他指定で投入する。投入の直前に
+GPU を使う処理はすべて LSF の gpu キューに投入し、ジョブ間の排他を保つ。
+同一ジョブ内の複数プロセスで GPU を使う場合だけ [共有指定](references/jobs.md#投入) を付ける。投入の直前に
 `nvidia-smi` で利用状況を確かめ、他の利用者が使っていれば空くまで待つ。
 
 - [セットアップ・SSH・コードの同期](references/setup.md) で VPN、doctor、bootstrap、
