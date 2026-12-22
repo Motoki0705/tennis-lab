@@ -145,7 +145,9 @@ def load(config: Backbone, cache: Path) -> tuple[Any, Row]:
         raise ValueError("Missing or extra Qwen shards")
     for shard, digest in shards.items():
         path = root / shard
-        if path.is_symlink() and path.resolve().name != digest:
+        # Only the first link names the model's LFS SHA-256. Its target may
+        # itself link to a shared store that uses a different key.
+        if path.is_symlink() and path.readlink().name != digest:
             raise ValueError(f"Corrupt HF blob {shard}")
         with safe_open(path, framework="pt", device="cpu") as reader:
             if set(reader.keys()) != {key for key, v in index.items() if v == shard}:

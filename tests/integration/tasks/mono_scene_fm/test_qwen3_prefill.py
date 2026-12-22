@@ -139,9 +139,11 @@ def test_gdn_control_with_grouped_values() -> None:
         assert row[key]["mean_cosine"] > 0.99999
 
 
-def test_pinned_loader_two_shards_and_mtp_only(tmp_path: Path) -> None:
+@pytest.mark.parametrize("links", [0, 1, 2], ids=["regular", "lfs", "shared"])
+def test_pinned_loader_two_shards_and_mtp_only(tmp_path: Path, links: int) -> None:
     import json
     from dataclasses import replace
+    from hashlib import sha256
 
     from safetensors.torch import save_file
 
@@ -166,9 +168,31 @@ def test_pinned_loader_two_shards_and_mtp_only(tmp_path: Path) -> None:
         index.update(dict.fromkeys(part, name))
     path = root / "model.safetensors.index.json"
     path.write_text(json.dumps(dict(weight_map=index, metadata={})))
+    shard = root / next(iter(index.values()))
+    if links:
+        payload = shard.read_bytes()
+        digest = sha256(payload).hexdigest()
+        blob = root.parents[1] / "blobs" / digest
+        blob.parent.mkdir()
+        shard.rename(blob)
+        shard.symlink_to(f"../../blobs/{digest}")
+        if links == 2:
+            # The hub-wide store uses a different key from the model's LFS SHA.
+            shared = tmp_path / "blobs" / "ee" / ("ee" + "0" * 62)
+            shared.parent.mkdir(parents=True)
+            blob.rename(shared)
+            blob.symlink_to(f"../../blobs/ee/{shared.name}")
+
     loaded, row = qwen3.load(b, tmp_path)
     assert row["excluded_mtp"] == ["mtp.test"]
     assert torch.equal(loaded.language_model.embed_tokens.weight, model.lm_head.weight)
+    if links:
+        assert row["weights_sha256"][shard.name] == digest
+        shard.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
+        with pytest.raises(ValueError, match="Corrupt HF blob"):
+            qwen3.load(b, tmp_path)
+        shard.write_bytes(payload)
+
     index.pop("mtp.test")
     path.write_text(json.dumps(dict(weight_map=index, metadata={})))
     with pytest.raises(ValueError, match="Unexpected weights"):
