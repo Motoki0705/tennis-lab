@@ -35,9 +35,13 @@ def _worker(index: int, name: str, teacher: str, directory: Path, barrier: Any) 
         smoke=True,
         specs=cfg.features,
     )
+    cfg = data.bind(cfg)
     with sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]):
         measurement = time_updates(cfg, data, source, device, ready=barrier.wait)
-    save_json(dict(**measurement, dataset=data.identity), directory / f"{index}.json")
+    save_json(
+        dict(**measurement, dataset=data.identity, config=cfg.model_dump()),
+        directory / f"{index}.json",
+    )
 
 
 def throughput(workers: list[Row]) -> Row:
@@ -55,7 +59,7 @@ def throughput(workers: list[Row]) -> Row:
     )
 
 
-def benchmark(name: str, teacher: str, output: Path) -> None:
+def benchmark(name: str, teacher: str, output: Path, parallel: int) -> None:
     summary: Row = dict(
         experiment=name,
         config=experiments()[name].model_dump(),
@@ -64,7 +68,7 @@ def benchmark(name: str, teacher: str, output: Path) -> None:
         commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
         results=[],
     )
-    for n in (1, 2, 3):
+    for n in range(1, parallel + 1):
         directory = output / f"workers-{n}"
         directory.mkdir()
         barrier = mp.get_context("spawn").Barrier(n, timeout=120)
@@ -73,6 +77,13 @@ def benchmark(name: str, teacher: str, output: Path) -> None:
         )
         result = throughput(
             [json.loads((directory / f"{i}.json").read_bytes()) for i in range(n)]
+        )
+        summary["config"] = result["workers"][0]["config"]
+        result["projected_update_hours"] = (
+            summary["config"]["updates"]
+            / result["predicted_train_updates_per_second"]
+            * n
+            / 3600
         )
         summary["results"].append(result)
         result["speedup"] = (

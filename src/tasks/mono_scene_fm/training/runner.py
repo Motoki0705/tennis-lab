@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import time
+from collections.abc import Iterable, Iterator
 from copy import deepcopy
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from .data import Dataset, Example, statistics
 from .objective import flow_loss
+from .prefetch import prefetch
 
 SEED = 42
 LAST = Path("logs/version_0/checkpoints/last.ckpt")
@@ -55,7 +57,7 @@ def restore(
     if (
         FlowConfig.model_validate(saved["config"]) != cfg
         or saved["dataset"] != data.identity
-        or saved["commit"] != commit
+        or (not final and saved["commit"] != commit)
         or saved["seed"] != cfg.seed
         or saved["torch"] != str(torch.__version__)
         or saved["device"] != device.type
@@ -70,7 +72,15 @@ def restore(
     # The optimizer always resumes from the live parameters.
     model.weight_source = cfg.generation_weights if final else "model"
     model.load_state_dict(saved[model.weight_source], strict=True)
-    stats = Statistics(Scene(*saved["mean"]), Scene(*saved["std"]))
+    rms = saved.get("temporal_rms")
+    if cfg.temporal_weight and (
+        not isinstance(rms, Tensor)
+        or rms.shape != (2, 3)
+        or not torch.isfinite(rms).all()
+        or not (rms > 0).all()
+    ):
+        raise ValueError("Missing or invalid train temporal RMS")
+    stats = Statistics(Scene(*saved["mean"]), Scene(*saved["std"]), rms)
     return model.to(device).eval(), stats.to(device), saved
 
 
@@ -150,7 +160,9 @@ class Updater:
         terms = flow_loss(model, sample, self.stats, self.rng)
         terms["total"].backward()
         loss = numbers(terms)
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
+        grad_norm = torch.nn.utils.clip_grad_norm_(
+            model.parameters(), 1.0, error_if_nonfinite=True
+        )
         lr = optimizer.param_groups[0]["lr"]
         optimizer.step()
         self.scheduler.step()
@@ -166,6 +178,7 @@ class Updater:
             name=sample.name,
             frames=sample.frames,
             learning_rate=lr,
+            grad_norm_before_clip=float(grad_norm),
             seconds=time.monotonic() - tic,
             train=loss,
         )
@@ -175,6 +188,26 @@ class Updater:
                 peak_reserved=torch.cuda.max_memory_reserved(device),
             )
         return row
+
+
+def updates(
+    updater: Updater, examples: list[Example], order: Iterable[int]
+) -> Iterator[Row]:
+    if not updater.model.cfg.features:
+        for index in order:
+            yield updater.step(examples[index])
+        return
+    for sample, waited, size in prefetch(
+        examples, order, pin=updater.rng.device.type == "cuda"
+    ):
+        # step synchronizes CUDA, so the consumed host slot can now be reused.
+        row = updater.step(sample)
+        row.update(
+            feature_bytes=size,
+            prefetch_wait_seconds=waited,
+            seconds=row["seconds"] + waited,
+        )
+        yield row
 
 
 def train(
@@ -199,7 +232,7 @@ def train(
     start = 0
     probe = None
     if resume is None:
-        stats = statistics(data.train).to(device)
+        stats = statistics(data.train, temporal=bool(cfg.temporal_weight)).to(device)
         model = Velocity(cfg).to(device)
         if smoke:
             probe = monitor(model, stats, data.train, device)
@@ -242,9 +275,12 @@ def train(
     )
     store.publish_file(save_json(dict(**provenance, start=start), root / "config.json"))
     log = root / "logs/version_0/metrics.jsonl"
-    for i in range(start, cfg.updates):
-        sample = data.train[order_at(i, len(data.train), cfg.seed)]
-        row = updater.step(sample)
+    order = (order_at(i, len(data.train), cfg.seed) for i in range(start, cfg.updates))
+    io_wait = 0.0
+    byte_count = 0
+    for row in updates(updater, data.train, order):
+        io_wait += row.get("prefetch_wait_seconds", 0.0)
+        byte_count += row.get("feature_bytes", 0)
         step = row["step"]
         last = step == cfg.updates
         validate = step % cfg.validate_every == 0 or last
@@ -292,6 +328,7 @@ def train(
                     else None,
                     mean=tuple(stats.mean),
                     std=tuple(stats.std),
+                    temporal_rms=stats.temporal_rms,
                     reference=reference,
                 ),
                 pending,
@@ -312,6 +349,11 @@ def train(
     return dict(
         initial_probe=probe,
         final=row,
+        **(
+            {"feature_bytes": byte_count, "prefetch_wait_seconds": io_wait}
+            if cfg.features
+            else {}
+        ),
         parameters=sum(p.numel() for p in model.parameters()),
         checkpoint_sha256=file_sha256(root / LAST),
     )

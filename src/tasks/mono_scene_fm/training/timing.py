@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import time
 from collections.abc import Callable
@@ -15,7 +16,7 @@ from ..configuration.flow import FlowConfig
 from ..features.inputs import Row, VideoInputs
 from ..models.transformer import Velocity
 from .data import Dataset, statistics
-from .runner import Updater
+from .runner import Updater, updates
 
 PAIRS = 20
 SKIP_PAIRS = 2
@@ -28,9 +29,7 @@ def timing_config(raw: bytes) -> FlowConfig:
         raise ValueError("s3time requires a production config with warmup_updates")
     # During warmup the measured steps use j/W regardless of the cosine endpoint.
     values["updates"] = max(2 * PAIRS, warmup + 1)
-    if "features" in values:
-        values["features"] = tuple(values["features"])
-    cfg: FlowConfig = FlowConfig.model_validate(values)
+    cfg: FlowConfig = FlowConfig.model_validate_json(json.dumps(values))
     return cfg
 
 
@@ -108,18 +107,31 @@ def time_updates(
     pair = sorted(data.train, key=lambda e: e.frames)
     torch.manual_seed(cfg.seed)
     rng = torch.Generator(device=device).manual_seed(cfg.seed)
-    stats = statistics(pair).to(device)
+    stats = statistics(pair, temporal=bool(cfg.temporal_weight)).to(device)
     updater = Updater(Velocity(cfg).to(device), stats, rng)
-    rows = [updater.step(e) for _ in range(SKIP_PAIRS) for e in pair]
+    sequence = updates(updater, pair, [0, 1] * PAIRS)
+    rows = [next(sequence) for _ in range(2 * SKIP_PAIRS)]
     if ready is not None:
         ready()
     start = time.monotonic()
-    rows.extend(updater.step(e) for _ in range(PAIRS - SKIP_PAIRS) for e in pair)
+    rows.extend(sequence)
     end = time.monotonic()
     return dict(
         seed=cfg.seed,
         **({"start": start, "end": end} if ready is not None else {}),
         first_learning_rate=rows[0]["learning_rate"],
         last_learning_rate=rows[-1]["learning_rate"],
+        **(
+            {
+                "prefetch_wait_seconds": sum(
+                    row["prefetch_wait_seconds"] for row in rows[2 * SKIP_PAIRS :]
+                ),
+                "feature_bytes": sum(
+                    row["feature_bytes"] for row in rows[2 * SKIP_PAIRS :]
+                ),
+            }
+            if cfg.features
+            else {}
+        ),
         **summarize(rows, source.rows),
     )

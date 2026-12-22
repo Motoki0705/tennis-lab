@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+import numpy as np
 import torch
 from torch import Tensor
 
@@ -17,6 +18,24 @@ class Scene(NamedTuple):
 
     def to(self, device: torch.device) -> Scene:
         return Scene(*(x.to(device) for x in self))
+
+    @classmethod
+    def from_arrays(cls, t: Arrays) -> Scene:
+        frames = len(t["ball_3d"])
+        return cls(
+            torch.from_numpy(t["ball_3d"]),
+            torch.from_numpy(
+                np.concatenate(
+                    (
+                        t["player_position"],
+                        t["root_6d"],
+                        t["body_6d"].reshape(frames, 4, 126),
+                    ),
+                    -1,
+                )
+            ),
+            torch.from_numpy(np.column_stack((t["smpl_betas"], t["scale"]))),
+        )
 
     def arrays(self) -> Arrays:
         ball, players, static = (x.detach().cpu().numpy() for x in self)
@@ -42,9 +61,14 @@ def noise(frames: int, rng: torch.Generator) -> Scene:
 class Statistics(NamedTuple):
     mean: Scene
     std: Scene
+    temporal_rms: Tensor | None = None
 
     def to(self, device: torch.device) -> Statistics:
-        return Statistics(self.mean.to(device), self.std.to(device))
+        return Statistics(
+            self.mean.to(device),
+            self.std.to(device),
+            None if self.temporal_rms is None else self.temporal_rms.to(device),
+        )
 
     def normalize(self, target: Scene) -> Scene:
         return Scene(

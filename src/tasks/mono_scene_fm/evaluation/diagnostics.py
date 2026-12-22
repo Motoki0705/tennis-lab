@@ -47,10 +47,12 @@ def subset(examples: list[Example], stride: int) -> list[Example]:
     return selected
 
 
-def swapped_grid(donor: Example, frames: int) -> FeatureGrid:
+def swapped_grid(donor: Example, frames: int, strides: tuple[int, ...]) -> FeatureGrid:
     grids = donor.features if isinstance(donor.features, tuple) else (donor.features,)
-    index = torch.arange((frames + 1) // 2) % ((donor.frames + 1) // 2)
-    parts = tuple(grid.index_select(0, index) for grid in grids)
+    parts = tuple(
+        grid.index_select(0, torch.arange((frames + stride - 1) // stride) % len(grid))
+        for grid, stride in zip(grids, strides, strict=True)
+    )
     return parts[0] if len(parts) == 1 else parts
 
 
@@ -102,7 +104,12 @@ def diagnostics(
         rows = []
         for e in selected:
             correct = endpoint(model, stats, e, e.features)
-            other = endpoint(model, stats, e, swapped_grid(donors[e.name], e.frames))
+            other = endpoint(
+                model,
+                stats,
+                e,
+                swapped_grid(donors[e.name], e.frames, model.cfg.strides),
+            )
             rows.append(
                 dict(
                     clip=e.row["clip"],
@@ -121,7 +128,13 @@ def diagnostics(
     donors = replacement_pairs(data.val)
     for e in data.val:
         donor = donors[e.name]
-        scene = generate(model, stats, swapped_grid(donor, e.frames), e.frames, seed=0)
+        scene = generate(
+            model,
+            stats,
+            swapped_grid(donor, e.frames, model.cfg.strides),
+            e.frames,
+            seed=0,
+        )
         row = score(e, body(e.target()), body(scene), development=True)
         replaced.append(dict(**row, donor=donor.name))
     result["wrong_video"] = stratified(replaced)

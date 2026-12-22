@@ -15,13 +15,14 @@ from src.tennis_scene.analytics.ingest.input_files import (
 )
 from src.utils.geometry.triangulation import PinholeCamera
 
-from ..configuration.flow import FeatureSpec
+from ..configuration.flow import FeatureSpec, FlowConfig
 from ..features.inputs import INPUT_SHA, Row, VideoInputs
 from ..features.store import example_key
 from ..generate_dataset.inputs import CAMERAS, Arrays
 from ..models.state import Scene, Statistics
 from ..models.transformer import FeatureGrid
 from .features import Stream
+from .temporal import train_rms
 
 
 @dataclass(frozen=True)
@@ -45,21 +46,7 @@ class Example:
         )
 
     def target(self) -> Scene:
-        t = self.teacher
-        return Scene(
-            torch.from_numpy(t["ball_3d"]),
-            torch.from_numpy(
-                np.concatenate(
-                    (
-                        t["player_position"],
-                        t["root_6d"],
-                        t["body_6d"].reshape(self.frames, 4, 126),
-                    ),
-                    -1,
-                )
-            ),
-            torch.from_numpy(np.column_stack((t["smpl_betas"], t["scale"]))),
-        )
+        return Scene.from_arrays(self.teacher)
 
     def weights(self) -> Scene:
         p = torch.from_numpy(self.teacher["player_weight"])
@@ -109,11 +96,34 @@ def check_teacher(t: Arrays, table: Arrays, row: Row, record: Row) -> None:
         )
 
 
+def read_teacher(teacher: Path, target: Row, row: Row, table: Arrays) -> Arrays:
+    key = example_key(row)
+    if any(row[k] != target[k] for k in ("file", "frames", "split", "clip", "camera")):
+        raise ValueError(f"{key}: teacher row mismatch")
+    ref = FileRef.from_manifest(
+        teacher, dict(path=row["file"], sha256=target["sha256"])
+    )
+    with np.load(ref.verify(), allow_pickle=False) as z:
+        t = dict(z)
+    check_teacher(t, table, row, target)
+    return t
+
+
 @dataclass(frozen=True)
 class Dataset:
     train: list[Example]
     val: list[Example]
     identity: Row
+    specs: tuple[FeatureSpec, ...] = ()
+
+    def bind(self, cfg: FlowConfig) -> FlowConfig:
+        """Use the verified manifest dimensions and revisions for the checkpoint."""
+        if tuple(f.version for f in self.specs) != tuple(
+            f.version for f in cfg.features
+        ):
+            raise ValueError("Unexpected feature versions")
+        resolved: FlowConfig = cfg.model_copy(update={"features": self.specs})
+        return resolved
 
 
 def load_dataset(
@@ -126,9 +136,9 @@ def load_dataset(
     probe: bool = False,
 ) -> Dataset:
     """S2 may have only version.json and two verified examples, before 'all'."""
-    if probe and (smoke or [s.kind for s in specs] != ["lm", "vit"]):
+    if probe and (smoke or len(specs) != 1):
         raise ValueError(
-            "A probe requires paired LM/vision streams and reviewed labels"
+            "A probe requires a single feature version and reviewed labels"
         )
     teacher = teacher.resolve(strict=True)
     label_path = teacher / "manifest.json"
@@ -149,15 +159,12 @@ def load_dataset(
             source,
             root,
             specs[i] if specs else None,
-            smoke
-            or (
-                probe
-                and specs[i].kind == "vit"
-                and not (root / "manifest.json").exists()
-            ),
+            (smoke or probe) and not (root / "manifest.json").exists(),
         )
         for i, root in enumerate(roots)
     ]
+    if len({stream.spec.grid for stream in streams}) != 1:
+        raise ValueError("Cannot concatenate mismatched spatial grids")
     targets = {example_key(r): r for r in labels["examples"]}
     known = {example_key(r) for r in source.rows}
     if (
@@ -179,18 +186,8 @@ def load_dataset(
         key = example_key(row)
         if smoke and key not in {"clip_057-cam0", "clip_035-cam0"}:
             continue
-        target = targets[key]
-        if any(
-            row[k] != target[k] for k in ("file", "frames", "split", "clip", "camera")
-        ):
-            raise ValueError(f"{key}: teacher row mismatch")
         table = source.read(row)
-        ref = FileRef.from_manifest(
-            teacher, dict(path=row["file"], sha256=target["sha256"])
-        )
-        with np.load(ref.verify(), allow_pickle=False) as z:
-            t = dict(z)
-        check_teacher(t, table, row, target)
+        t = read_teacher(teacher, targets[key], row, table)
         grids = tuple(stream.read(row, table) for stream in streams)
         splits[row["split"]].append(
             Example(row, table, t, grids[0] if len(grids) == 1 else grids)
@@ -201,6 +198,7 @@ def load_dataset(
         raise ValueError("Unexpected split sizes")
     return Dataset(
         **splits,
+        specs=tuple(stream.spec for stream in streams) if specs else (),
         identity=dict(
             inputs_sha256=INPUT_SHA,
             teacher=labels["version"],
@@ -219,7 +217,7 @@ def load_dataset(
     )
 
 
-def statistics(train: list[Example]) -> Statistics:
+def statistics(train: list[Example], *, temporal: bool = False) -> Statistics:
     """Per coordinate and canonical slot. Static observations count once per clip-view."""
     if not train or any(e.row["split"] != "train" for e in train):
         raise ValueError("Statistics require train examples only")
@@ -236,4 +234,11 @@ def statistics(train: list[Example]) -> Statistics:
         std = ((x - mu).square() * w).sum(0).sqrt()
         means.append(mu.float())
         stds.append(std.clamp_min(1e-6).float())
-    return Statistics(Scene(*means), Scene(*stds))
+    stats = Statistics(Scene(*means), Scene(*stds))
+    if temporal:
+        rms = train_rms(
+            (stats.normalize(t).players, w.players)
+            for t, w in zip(targets, weights, strict=True)
+        )
+        stats = stats._replace(temporal_rms=rms)
+    return stats

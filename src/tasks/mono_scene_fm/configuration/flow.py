@@ -1,5 +1,6 @@
 """All experimental sizes are explicit, including the visual projection."""
 
+import re
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -16,9 +17,38 @@ class FeatureSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     version: Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")]
     backbone: str
-    revision: Annotated[str, Field(pattern="^[a-f0-9]{40}$")]
-    dim: PositiveInt
-    kind: Literal["lm", "vit"]
+    revision: Annotated[str, Field(min_length=1)] | None
+    dim: PositiveInt | None
+    kind: Literal["lm", "image", "video"]
+    grid: tuple[PositiveInt, PositiveInt] = (14, 24)
+    frame_stride: Literal[1, 2] = 2
+
+    def model_post_init(self, __context: object) -> None:
+        if self.kind == "lm" and (
+            self.dim is None
+            or self.revision is None
+            or not re.fullmatch("[0-9a-f]{40}", self.revision)
+            or self.grid != (14, 24)
+            or self.frame_stride != 2
+        ):
+            raise ValueError("LM features require the pinned revision and Qwen layout")
+        if self.kind == "image" and self.frame_stride != 1:
+            raise ValueError("Image features require one grid per frame")
+
+    def shape(self, frames: int) -> list[int]:
+        return [
+            (frames + self.frame_stride - 1) // self.frame_stride,
+            *self.grid,
+            self.channels,
+        ]
+
+    @property
+    def channels(self) -> int:
+        if self.dim is None:
+            raise ValueError(
+                "Read the feature manifest before constructing the network"
+            )
+        return int(self.dim)
 
 
 class FlowConfig(BaseModel):
@@ -55,9 +85,20 @@ class FlowConfig(BaseModel):
     seed: NonNegativeInt = 42
     features: tuple[FeatureSpec, ...] = ()
 
+    temporal_weight: Annotated[float, Field(ge=0)] = 0.0
+    pack_2x2: bool = False
+
+    @property
+    def grid(self) -> tuple[int, int]:
+        return self.features[0].grid if self.features else (14, 24)
+
+    @property
+    def strides(self) -> tuple[int, ...]:
+        return tuple(f.frame_stride for f in self.features) or (2,)
+
     @property
     def feature_dims(self) -> tuple[int, ...]:
-        return tuple(f.dim for f in self.features) or (2048,)
+        return tuple(f.channels for f in self.features) or (2048,)
 
     @property
     def generation_weights(self) -> Literal["model", "ema"]:
@@ -66,6 +107,10 @@ class FlowConfig(BaseModel):
     def model_post_init(self, __context: object) -> None:
         if len({f.version for f in self.features}) != len(self.features):
             raise ValueError("Duplicate feature version")
+        if any(f.grid != self.grid for f in self.features):
+            raise ValueError("Only matching spatial grids can be concatenated")
+        if self.pack_2x2 and any(n % 2 for n in self.grid):
+            raise ValueError("2x2 packing requires even grid dimensions")
         if (self.method == "regression") != (self.tau is None):
             raise ValueError("Only regression requires tau=null")
         if self.width % 4 or self.width % (2 * self.heads):

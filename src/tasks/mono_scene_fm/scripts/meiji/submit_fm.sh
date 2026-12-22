@@ -15,7 +15,7 @@ resume=()
 memory=96G
 module=flow
 if [[ $1 == probe ]]; then
-    [[ $# == 4 && $2 == configured && $3 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $4 == e005-fm ]] || usage
+    [[ $# == 4 && $2 == configured && $3 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $4 =~ ^(e003c|e005-(dinov3|vjepa|da3)-fm)$ ]] || usage
     config="$task/configs/experiments.json"
     purpose=evaluate
     minutes=20
@@ -25,7 +25,7 @@ elif [[ $1 == *-group ]]; then
     [[ $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $3 =~ ^[123]$ ]] || usage
     memory=192G
     case "$1" in
-        time-group) minutes=15; memory=96G; [[ $# == 4 && $3 == 3 ]] || usage ;;
+        time-group) minutes=15; memory=96G; [[ $# == 4 ]] || usage ;;
         train-group) purpose=train; minutes=600 ;;
         evaluate-group) purpose=evaluate; minutes=240 ;;
         *) usage ;;

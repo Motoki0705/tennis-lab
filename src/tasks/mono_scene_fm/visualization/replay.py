@@ -77,12 +77,17 @@ def draw(
     color: Color,
     valid: np.ndarray,
     active: np.ndarray,
+    *,
+    far_color: Color | None = None,
+    ball_color: Color | None = None,
 ) -> None:
     joints = motion.pelvis[index, :, None, :] + motion.relative[index]
     xy, front = project(joints)
     # Clipping protects OpenCV's int coordinates near the camera plane.
     points = np.rint(xy.clip(-1e6, 1e6)).astype(np.int32)
+    near = color
     for player in np.flatnonzero(valid[index]):
+        color = far_color if player >= 2 and far_color is not None else near
         pose = points[player]
         for a, b in SMPLH_SKELETON:
             if front[player, a] and front[player, b]:
@@ -97,6 +102,7 @@ def draw(
                 image, str(player + 1), int(pose[0, 0]) + 6, int(pose[0, 1]) - 5, color
             )
 
+    color = ball_color or near
     trail = slice(max(0, index - 7), index + 1)
     xy, front = project(motion.ball[trail])
     keep = front & active[trail]

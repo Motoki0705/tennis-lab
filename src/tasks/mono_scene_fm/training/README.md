@@ -10,10 +10,14 @@
 | E003 c / d / e | FM / diffusion / 回帰 | zero_mix（回帰は固定） | split＋投影 |
 | E003 f | FM | zero_mix | split |
 | E004 Qwen3.8-27B / 3.5-4B | FM / diffusion | zero_mix | split＋投影 |
-| E005 Qwen4 LM＋画像特徴 | FM / diffusion | zero_mix | split＋投影 |
+| E005 DINOv3 L / V-JEPA 2.1 G / DA3 L / DINOv3＋V-JEPA | FM / diffusion | zero_mix | split＋投影 |
+| E007 g / h | FM / diffusion | zero_mix | split＋投影＋選手の時系列 |
+| E008 S / L / XL | FM / diffusion | zero_mix | split＋投影 |
 
 E004・E005 は c・d のレシピを固定する。E004 では Qwen4 を含む全3 backbone × 2方式で seed 43 も反復する。
-共通は D=384、6 head、6層、seed 42（反復は43）、30,000更新、warmup 1,000、cosine、
+E008 は Qwen4 の c・d から幅・head・層だけを S=256/4/4、L=512/8/8、XL=768/12/12 に変更。
+L は両方式、S・XL は E003 で骨盤誤差が小さかった方式だけを実行する。
+基本は D=384、6 head、6層、seed 42（反復は43）、30,000更新、warmup 1,000、cosine、
 最大学習率 2e−4、EMA 0.999、4,000更新ごとに val、10,000更新ごとに保存。
 両 attention と FFN の出力に学習時のみ dropout 0.1。AdamW の weight decay 0.05 は線形層の重みだけに掛ける。
 [従来の E002](../configs/fm_d384_l6.json) と [S3・S4](../configs/fm_smoke.json) の設定・重みも読める。
@@ -37,11 +41,13 @@ E002 の32万更新は A100 の `s3time`（LSF 4680）で1更新0.078秒、計�
   静的属性 `[4,11]` の組。選手は骨盤 XYZ、全身と身体21関節の6D（回転行列の先頭2行）。
   順番・単位・カメラ側の正準化は教師と共通。β 10個と配置倍率1個は選手ごとに1トークン。
   [Transformer](../models/transformer.py) は9種類それぞれに独立した入出力線形層と学習埋め込みを持つ。
-- 視覚特徴を共有線形射影し、行・列に幅の半分ずつの2D sinusoidal位置を加算。
-  各層で時刻 k の5トークンだけが `k//2` 番の 14×24 特徴へ cross attention する。
-  隣り合う2時刻の10クエリを束ねて鍵・値を共有する。softmax の範囲は各クエリの336点。
-  奇数長で余る5クエリは出力を即座に捨てる。中心からのずれを半フレーム（1/60秒）単位の
-  `60 × (k/30 − patch_center_s)` に変換し、−1、+1、末尾複製時は0を線形射影して加える。
+- 各層で時刻 k の5トークンは `k//frame_stride` の1格子だけへ cross attention する。
+  線形射影後に行・列別の2D sinusoidal位置を加算する。2時刻共有なら10クエリをまとめ、
+  奇数長の末尾で余る5クエリを捨てる。中心差は半フレーム単位で −1、+1、単独なら0。
+  同じ格子の連結では線形層の列を分けて各特徴を射影し、共有側を2時刻に展開して足す。
+  全解像度での連結と線形射影に等価で、共有側の中心差もクエリに残す。
+  `pack_2x2` は既定 false。実験行の4番目で true にすると各特徴を左上・右上・左下・右下順に
+  チャネルへ連結し、格子数を1/4にする。設定・checkpoint・計時と評価の summary に残す。
   smoke の初期値（seed 42）で同じ状態を2時刻に入力し、各層・各物体で Q 射影後の差の
   次元方向 RMS が 1/3 以上かを検査する。線形層2段の標準初期化で差の期待二乗平均は
   4/9 になるため、その平方根 2/3 の半分を基準とした。
@@ -55,13 +61,29 @@ E002 の32万更新は A100 の `s3time`（LSF 4680）で1更新0.078秒、計�
   MLP から得た AdaLN の倍率とシフトを使う。CUDA では BF16 autocast と Flash / efficient SDPA を使う。
   窓分割・時刻の間引き・系列長による切り捨ては行わない。
 
+## 特徴 manifest の契約
+
+[読込](features.py) は `version.json` と全件版 `manifest.json` の `identity` の一致を要求する。
+既存の `version`、`model`（実験表の backbone）、`revision`、`model_files_sha256`、`frozen` に次を追加する。
+旧 Qwen のみ4項目が全てなければ従来の 14×24・2時刻共有・LM と設定次元で検査する。
+
+| identity の項目 | 意味 |
+|---|---|
+| `kind` | `lm` は Qwen、`image` は DINOv3 / DA3、`video` は V-JEPA |
+| `grid` | 保存格子の [高さ, 幅]。モデル内での2×2連結前 |
+| `frame_stride` | 30 Hz 出力何時刻に1格子か。1 または 2 |
+| `dim` | 1マスのチャネル数。DA3 はこの値と実テンソルで確定する |
+
+各例の shape は `[ceil(F/frame_stride), 高さ, 幅, dim]`。BF16、キー `features`。
+入力行、全 frame・PTS、メタデータ SHA とファイル SHA を照合する。
+`meta.json` の `patch_center_s` は各格子が担当する出力時刻の平均秒。
+奇数末尾に1時刻しか残らなければその時刻を使う。抽出窓にパディングを要求しない。
+新しい版の revision と次元を展開した設定を保存する。モデル名は [実験表](../configs/experiments.json) の sources に従う。
+
 ## 教師・統計・学習と復元
 
-[データ読込](data.py) は固定入力 manifest と [特徴ストア](../features/store.py) の
-`check_example` を使い、各モデルの revision・凍結記録、入力行、frame、PTS、格子、各 SHA-256、
-教師の行・重み・有効数を検査する。S3・S4・`s3time`・`time-group` は S2 の `version.json` と
-`clip_057-cam0`、`clip_035-cam0` の2例を使う。この4段階では reviewed と S5 の test_only draft のどちらの教師も使える。
-本番学習・評価・可視化は全220例の特徴 manifest と reviewed・test_only=false の教師が必要。test は開かない。
+S3・S4・`s3time`・`time-group` は `clip_057-cam0`、`clip_035-cam0` の2例と reviewed または S5 draft 教師を使う。
+本番学習・評価は全220例と reviewed・test_only=false の教師が必要。test は開かない。
 
 1. train のみでスロット別・次元別に有効値の母平均・母標準偏差（下限 1e−6）を求める。
    動的な値は有効な時刻単位、静的な値は有効時刻が1つ以上ある選手×例を1票とする。
@@ -72,8 +94,12 @@ E002 の32万更新は A100 の `s3time`（LSF 4680）で1更新0.078秒、計�
    画素差を32で割った各座標の Huber（δ=1）を物体種別に平均し、2項の和を0.5倍して加える。
    3Dと同じマスク内で予測奥行きが0.1 m未満の点は除き、`excluded_{ball,pelvis}_fraction` に記録する。
    有効数0の項は0。校正は損失と評価専用で、生成の引数には含めない。
+   [E007](temporal.py) は球を除き、標準化した誤差 x̂−x の1階・2階差分を選手別に求める。
+   連続する有効な2・3時刻だけを使う。train の標準化教師の差分 RMS を全有効要素で
+   pelvis・root・body × 各階ごとに求め（下限 1e−6）、`temporal_rms` として保存する。
+   誤差の差分をこの RMS で割った Huber（δ=1）の6群平均を0.5倍して足す。重み0では計算しない。
 3. [runner](runner.py) は1更新1例、epoch ごとに `seed + epoch` でシャッフル。
-   AdamW（勾配ノルム上限1）で固定回数更新する。1始まりの更新番号を j、
+   全体の L2 ノルムを `grad_norm_before_clip` に記録し、上限1で切って AdamW 更新する。1始まりの更新番号を j、
    ウォームアップ長を W とし、最初の W 更新は最大学習率の j/W 倍を使う。
    `constant` はその後一定。`cosine` は `max(1,W)` 回目の最大値から半周期で減衰し、
    最終更新に0を使う。各更新で実際に使った値を `learning_rate` に記録する。
@@ -89,6 +115,7 @@ E002 の32万更新は A100 の `s3time`（LSF 4680）で1更新0.078秒、計�
    再開時は保存した学習率と更新番号の整合性も検査する。保存ごとに ArtifactStore で Drive に送り、最後に `checkpoint.json`
    でファイル名と SHA-256 を公開する。再開は未完の同一条件に限り、次の更新から新しい run に保存する。
 5. [推論](../inference/euler.py) の入力は学習済みモデルと保存統計、1例の特徴・時刻数・seed。
+   最終重みの評価は別 commit でも許可し、学習版を `training_commit` に記録する。学習再開は同一 commit に限る。
    生成後に物理単位に戻す。再開時は dropout 用の乱数状態も復元する。
    `ema_decay` が数値なら初期重みを複製し、AdamW 更新後に毎回 `EMA ← decay × EMA + (1−decay) × model`
    とする。S3 保存直前の参照生成、S4、評価、可視化にはこの EMA を使い、null のときだけ学習中の重みを使う。
@@ -100,6 +127,9 @@ E002 の32万更新は A100 の `s3time`（LSF 4680）で1更新0.078秒、計�
 
 **val は設計に使った開発用の値**。最終 test は開かない。`evaluate-group` は各 run の通常の評価表に
 球・骨盤の動きの誤差（有効2時刻以上の物体ごとに位置残差の時間平均を引いてから距離を平均）を加える。
+ジッターは対応付け後に3時刻連続で有効な骨盤とコート座標の SMPL22 関節で評価する。
+`{pelvis,smpl22}_accel_mm` は2階差分の教師との距離（mm/フレーム²）、
+`_accel_ratio` は加速度の大きさの平均の予測/教師比。分母0は null。比は最小値選択から外す。
 [diagnostics.json](../evaluation/diagnostics.py) は同じ split・視点でソート順の次クリップに特徴を差し替え、
 時間パッチを先頭から必要数だけ循環して val 44例の seed 0 を再評価する。対応は `pairs` に保存する。
 `s0` は train のソート順4本ごとと val 全11本の各 i 番目で cam(i mod 4) を選ぶ。
@@ -135,42 +165,47 @@ val 11クリップの単純平均の順に行う。p90・最高速度も例別�
   `input.mp4` は B と同じ PTS で復号した入力に再投影、`court.mp4` は同時刻の上面・側面図。
   水色は教師、橙色は seed 0。教師が有効な球と選手の骨盤・関節、固定対応後の番号を30 fps で示す。
 
+### 進捗ページの動画（CPU）
+
+```bash
+.venv/bin/python -m src.tasks.mono_scene_fm.visualization.progress \
+  --teacher data/mono_scene_fm/match001-v1/teacher --view side --output "$dest" \
+  --example clip_063-cam0 "$eval/e003c" "$eval/e003d"
+```
+
+`--example` を固定3例分繰り返す。視点は横の `side` または校正を使う `camera`。
+入力・教師・各 run の seed 0 を `<出力>/<視点>/<例>/` に H.264・576×336・30 fps・各2 MB以下で別々に保存する。
+評価ディレクトリの summary と教師・身体資産のハッシュを照合する。
+NPZ だけを回収した場合は `--npz-only` で `<run名>/<例>.npz` を置いた各ディレクトリを渡す。
+その場合は元 run の照合を行えない。動画生成は凍結特徴やモデルの再読込を要しない。
+
 ## 計算量と I/O の見積もり
 
-直接射影のパラメータ数は `2D² + 3247D + 587 + L(22D² + 19D)`。
-特徴次元 C では `2048D` を直接射影で `CD`、低ランクで `r(C+D)` に置換する。smoke は **1,174,731**、
-Qwen4 LM の `D=384, L=6` は **21,050,315**。
-`T=ceil(F/2), M=336T, Q=10T, N=5F+4` とし、積和を2 FLOP と数える。
-主な順伝播は視覚射影 `A=2CMD` と各層の
-`B=4(M+Q)D²+4×336QD+24ND²+4N²D`。
-特徴へ逆伝播しない直接射影の学習1更新を `2A+3LB` と近似する。
-入出力・時間変調・活性化・softmax・optimizer・カーネル固有の再計算は含めない。
+直接射影は `2D² + (1199+C)D + 587 + L(22D² + 19D)` パラメータ。C は連結・変換後の幅。
+低ランクでは `CD` を `r(C+D)` に置換する。smoke は 1,174,731、Qwen4 M は 21,050,315。
+BF16 入力のバイト数 B、1時刻分の格子数 G、全格子数 M、物体クエリ数 Q、N=5F+4 のとき、
+学習1更新は概ね `2DB+3L[4(M+Q)D²+4GQD+24ND²+4N²D]` FLOP。
 
-| F | N | smoke の1更新 | BF16 特徴 | BF16 射影後 |
-|---:|---:|---:|---:|---:|
-| 143 | 719 | 39.2 GFLOP | 94.5 MiB | 5.9 MiB |
-| 318 | 1,594 | 90.9 GFLOP | 208.7 MiB | 13.0 MiB |
-| 1,056 | 5,284 | 361.6 GFLOP | 693 MiB | 43.3 MiB |
+以下は train 176例の平均と最長1,056時刻での概算。右側が2×2連結時。DA3 は次元確定前の試算。
+E002 の0.078秒に計算量差を40 TFLOP/s、転送量差を18 GiB/sで換算して加えた。
+GPU は E002 の3.98 GB に入力・FP32モデル状態・BF16格子（2L+5組）・連結用一時領域の差を加えた。
+実効性能・予約メモリ・ストレージ待ち・検証・保存は現地で確認する。
 
-smoke の最長時に学習パラメータ・勾配・AdamW の FP32 状態で約18 MiB。EMA は学習パラメータ数を変えず、
-FP32 重みの複製に約4.5 MiB を使う。特徴、射影、全層の K/V を加え約932 MiB。
-逆伝播の作業域に射影4個分、層ごとに FP32 `N×D` を40個分と仮定すると約1.28 GiB。
-CUDA context、allocator の予約、SDPA 実装の差を除く概算。上限は S3 の allocated / reserved と LSF で確認する。
+| 特徴 | 平均 MiB/更新 | 全220例 GB | 秒/更新 | 最長 GPU GB | 3万更新 h |
+|---|---:|---:|---:|---:|---:|
+| Qwen4 | 209 | 51 | 0.078 | 4.0 | 0.65 |
+| 3.8-27B | 523 | 128 | 0.101 | 5.1 | 0.85 |
+| DINOv3 | 835 | 204 | 0.225 / 0.139 | 22.4 / 11.4 | 1.88 / 1.16 |
+| V-JEPA | 680 | 166 | 0.157 / 0.113 | 12.6 / 8.0 | 1.31 / 0.94 |
+| DA3 仮1024次元 | 1074 | 263 | 0.276 / 0.165 | 28.5 / 14.4 | 2.30 / 1.37 |
+| DA3 仮2048次元 | 2148 | 525 | 0.355 / 0.245 | 32.2 / 21.9 | 2.96 / 2.04 |
+| DINOv3＋V-JEPA | 1515 | 371 | 0.276 / 0.189 | 24.7 / 13.8 | 2.30 / 1.58 |
 
-[各特徴版](features.py) は同一入力行、frame・PTS・パッチ中心、14×24格子、manifest と実テンソルの次元、
-backbone・revision・SHA-256 を照合する。全件は BF16 の mmap のまま保ち、1例ずつ転送し GPU 上で連結する。
-
-| 特徴 | C | train / val（GiB） |
-|---|---:|---:|
-| Qwen4 LM | 2048 | 35.96 / 11.69 |
-| 3.5-4B | 2560 | 44.94 / 14.62 |
-| 3.8-27B | 5120 | 89.89 / 29.24 |
-| Qwen4 LM＋merger 前の2×2 | 6656 | 116.85 / 38.01 |
-
-5120次元の全件キャッシュには約119 GiB。実効0.5〜1.5 GiB/sなら初回走査は約79〜238秒、
-キャッシュなしの train 1周は約60〜180秒。ホスト→GPU が12〜24 GiB/sなら転送は1周約3.7〜7.5秒。
-各プロセスは初回に独立に検証する。同一版をまとめると OS のページキャッシュを共有できる。
-異なる版を同時に回すと容量を超えうるため、版別に計時して投入する。学習・評価グループはホスト192 GiBを申告する。
+[先読み](prefetch.py) は mmap 上の次例を別スレッドで読み、最長2例分のバッファを再利用する。
+CUDA 時はページ固定。5120次元で約3.4 GiB、DINOv3 で約5.4 GiB/プロセス。OS のページキャッシュは別。
+キャッシュなしで待ちを隠すにはそれぞれ約5.0、3.6 GiB/s以上必要。2×2連結も転送量は同じ。
+`feature_bytes` と `prefetch_wait_seconds` を毎更新記録し、待ちを `seconds` に含める。
+初回の全件 SHA 照合は別。版別に投入して同じファイルのページキャッシュを共有する。
 
 ## CPU 検査
 
@@ -196,16 +231,15 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=''
 | サーバー上の場所 | 用途 |
 |---|---|
 | `/hpc_share/$USER/data/4891-match001-v1/` | B と同じ入力表・動画 |
-| `/var/tmp/$USER/mono_scene_fm_features/<特徴版>/` | S2 の2例または all の全件 |
+| `/var/tmp/$USER/mono_scene_fm_features/<特徴版>/` | S2、probe または全件の作業用コピー |
 | `/hpc_share/$USER/data/mono_scene_fm/<教師版>/teacher/` | `manifest.json` と NPZ。入力と同様に版別に転送し照合する |
 | `/hpc_share/$USER/ckpt/body_models/smplx/SMPLX_NEUTRAL.npz` と `/hpc_share/$USER/ckpt/body_models/gvhmr/` | 評価・動画用。許諾済みの [SMPL 資産](../../../submodules/README.md#smpl補助資産の取得) を用意する |
 
-特徴は抽出ホストのローカルディスクにあり、30 日間アクセスがないと削除されることがある。
-全例確定後に [Drive への回収と照合](../features/README.md#特徴を回収する) を済ませ、同じホストで本番学習に進む。
+E005 の正本は `/hpc_share` に置き、使う版だけを `/var/tmp` に用意する。
 
-### E003〜E005
+### E003〜E005・E007・E008
 
-`plan` で確認し、投入時だけ `submit` に替える。`time-group` は同じ実験の1・2・3プロセスを
+`plan` で確認し、投入時だけ `submit` に替える。`time-group` は1から指定上限（最大3）までを
 順に計測する（上限15分）。S2 の短・長を交互に各20回、先頭各2回後に同期する。重みは保存しない。
 サーバーの `runs/<run-id>/result-files/summary.json` で `results` の実測総更新数/秒、
 `predicted_train_updates_per_second` と1本比 `speedup`、メモリを見て総時間が縮む場合だけ並列数を増やす。
@@ -226,11 +260,21 @@ bash "$entry" plan evaluate-group "$teacher" 1 "e003a@$train_run" "e003b@$resume
 再開時は未完の実験に旧グループ ID を付ける。同じ commit・設定・データで新しい run に続ける。
 評価時は実験ごとに最終重みを持つ学習 run ID を付ける。別ジョブ間の比較には回収済みの各実験ディレクトリを使う。
 
-E005 の前に `bash "$entry" plan probe configured "$teacher" e005-fm` を使う。
-[線形プローブ](../evaluation/probe.py) はソート順の train 11本ごと・val 3本ごと（各4クリップ×4視点）で、
-球・骨盤のパッチ分類を LM と画像特徴で別々に調べる。画像版は全件確定前でも対象32例を SHA 照合して使える。
-train の12パッチごとに正例と背景を等重みでリッジ回帰し、val の6パッチごとに特徴・位置頻度・併用の
-AUC と top4 を `summary.json` に保存する。座標はパッチの先頭フレームで決める。
+### E005 の段階
+
+1. `bash "$entry" plan probe configured "$teacher" e003c` の実験名を
+   `e003c`、`e005-dinov3-fm`、`e005-vjepa-fm`、`e005-da3-fm` に替えて各1回。
+   ソート順で train 11本ごと・val 3本ごと（各4クリップ×4視点）の32例と
+   `version.json` だけでよい。教師は reviewed。先頭から train は24時刻、val は12時刻ごと。
+   [リッジ回帰](../evaluation/probe.py) は特徴・視点別位置頻度・併用の各条件で骨盤と球を別々に評価する。
+   球は最高点、骨盤は32 px未満を抑制した4ピークから有効な教師へ最小総距離で対応付ける。
+   `summary.json` の `points_sha256` が共通か確認し、768×448での中央値・16/32/64 px以内率を見る。
+   16 px 格子は `mean_2x2` に32 px平均の結果も残す。
+2. 映像エンコーダの球・骨盤の順位和の上位2つ（同点は骨盤）で c・d を実行する。
+   先に `bash "$entry" plan time-group "$teacher" 1 e005-dinov3-fm` などで
+   `results[0].projected_update_hours` を確認し、1.5 GPU時間を超える見込みなら開始前にリードが判断する。
+3. DINOv3 と V-JEPA が同方式の Qwen4 以上の骨盤精度で予算が残る場合だけ
+   `e005-concat-fm`・`e005-concat-diffusion` を使う。
 
 ### E002 と S3・S4
 

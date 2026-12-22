@@ -11,7 +11,16 @@ from ..training.data import Example
 from .body import Motion
 
 PRIMARY = ("ball_m", "pelvis_m", "mpjpe_mm")
-DEVELOPMENT = (*PRIMARY, "pelvis_px", "ball_motion_m", "pelvis_motion_m")
+ACCELERATION = ("pelvis_accel_mm", "smpl22_accel_mm")
+RATIOS = ("pelvis_accel_ratio", "smpl22_accel_ratio")
+DEVELOPMENT = (
+    *PRIMARY,
+    "pelvis_px",
+    "ball_motion_m",
+    "pelvis_motion_m",
+    *ACCELERATION,
+    *RATIOS,
+)
 Metrics = dict[str, float | None]
 
 
@@ -98,6 +107,21 @@ def motion_error(
     return avg(np.linalg.norm(residual - offset, axis=-1)[valid & (count >= 2)])
 
 
+def acceleration(
+    pred: np.ndarray, truth: np.ndarray, valid: np.ndarray, name: str
+) -> Metrics:
+    """World-space acceleration, using the same consecutive triples on both sides."""
+    keep = valid[:-2] & valid[1:-1] & valid[2:]
+    p, t = (np.diff(x.astype(np.float64), n=2, axis=0)[keep] for x in (pred, truth))
+    reference = avg(np.linalg.norm(t, axis=-1))
+    return {
+        name + "_accel_mm": avg(distance(p, t) * 1000),
+        name + "_accel_ratio": float(np.linalg.norm(p, axis=-1).mean() / reference)
+        if reference
+        else None,
+    }
+
+
 def score(
     example: Example, truth: Motion, prediction: Motion, *, development: bool = False
 ) -> Row:
@@ -128,6 +152,13 @@ def score(
         seen = visible & slots[:, None]
         keep_pa = seen & np.isfinite(pa)
         return {
+            **acceleration(p.pelvis, truth.pelvis, use, "pelvis"),
+            **acceleration(
+                p.relative + p.pelvis[..., None, :],
+                truth.relative + truth.pelvis[..., None, :],
+                use,
+                "smpl22",
+            ),
             **distribution("pelvis_m", pelvis[use]),
             **distribution("mpjpe_mm", joints[use]),
             "orientation_deg": avg(angle[use]),

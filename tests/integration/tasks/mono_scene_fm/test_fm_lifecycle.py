@@ -309,8 +309,10 @@ def test_resume_replays_optimizer_schedule_ema_rng_and_next_example(
         torch.testing.assert_close(a[key], b[key], atol=0, rtol=0)
     assert a["scheduler"]["last_epoch"] == 6
     assert a["scheduler"]["_last_lr"] == [0.0]
+    _, _, previous = restore(run.local_root / LAST, cfg, data, "different", CPU)
+    assert previous["commit"] == "abc"
     with pytest.raises(ValueError, match="provenance"):
-        restore(run.local_root / LAST, cfg, data, "different", CPU)
+        restore(interrupted, cfg, data, "different", CPU, final=False)
     damaged = torch.load(interrupted, weights_only=True)
     damaged["scheduler"]["last_epoch"] -= 1
     torch.save(damaged, tmp_path / "inconsistent.ckpt")
@@ -554,7 +556,7 @@ def test_streams_use_the_same_pinned_rows_pts_and_shape(files, tmp_path: Path) -
         records.append(check_example(other, meta))
     specs = tuple(
         FeatureSpec(version=name, backbone=MODEL, revision=REVISION, dim=d, kind=kind)
-        for name, d, kind in (("v1", 2048, "lm"), ("vit", 8, "vit"))
+        for name, d, kind in (("v1", 2048, "lm"), ("vit", 8, "lm"))
     )
     data = load_dataset(src, (cache, other), teacher, smoke=True, specs=specs)
     assert [tuple(x.shape) for x in data.train[0].features] == [
@@ -576,6 +578,8 @@ def test_streams_use_the_same_pinned_rows_pts_and_shape(files, tmp_path: Path) -
         Stream(src, other, specs[1], False)
     with pytest.raises(ValueError, match="backbone"):
         Stream(src, other, specs[1].model_copy(update={"revision": "a" * 40}), True)
+    records[0]["shape"][-1] = 8
+    save_json(manifest, other / "manifest.json")
     meta_path = other / records[0]["meta"]
     doc = json.loads(meta_path.read_text())
     doc["pts"][1] += 1
@@ -644,6 +648,8 @@ def test_development_evaluation_and_fixed_controls(tmp_path: Path) -> None:
     assert set(result["s0"]) == {"train", "val"}
     assert "pelvis_motion_m" in result["seed0"]
     assert "pelvis_px" in result["wrong_video"]
+    assert "smpl22_accel_mm" in result["seed0"]
+    assert "pelvis_accel_ratio" in result["constant"]
     diag = json.loads((output / "diagnostics.json").read_text())
     assert diag["pairs"]["val"]["clip_010-cam2"] == "clip_000-cam2"
     assert diag["s0"]["train"]["real"]["views"] == 11
@@ -672,33 +678,270 @@ def test_development_evaluation_and_fixed_controls(tmp_path: Path) -> None:
         compare([other, output])
 
 
-def test_patch_probe_scores_each_stream_on_held_out_clips(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["e007g", "e007h"])
+def test_train_only_temporal_stats_weight_and_recovery(
+    files, tmp_path: Path, name: str
+) -> None:
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+    from src.tasks.mono_scene_fm.training.objective import flow_loss
+
+    data = load_dataset(*files, smoke=True)
+    val = example("clip_064", 4, "val")
+    val.teacher["player_position"][2] += 1e3
+    data = Dataset(data.train, [val], dict(smoke=False))
+    stats = statistics(data.train, temporal=True)
+    assert stats.temporal_rms is not None
+    with pytest.raises(ValueError, match="train"):
+        statistics(data.train + [val], temporal=True)
+    configs = experiments()
+    dims = dict(
+        width=16,
+        heads=2,
+        layers=1,
+        updates=4,
+        warmup_updates=1,
+        checkpoint_every=2,
+        validate_every=4,
+    )
+    cfg = configs[name].model_copy(update=dims)
+    original = configs["e003c" if name == "e007g" else "e003d"].model_copy(update=dims)
+    assert cfg.model_copy(update={"temporal_weight": 0.0}) == original
+    torch.manual_seed(42)
+    model = Velocity(cfg).eval()
+    e = data.train[0]
+    full = flow_loss(model, e, stats, torch.Generator().manual_seed(0))
+    model.cfg = original
+    ref = flow_loss(model, e, statistics(data.train), torch.Generator().manual_seed(0))
+    zero = flow_loss(model, e, stats, torch.Generator().manual_seed(0))
+    torch.testing.assert_close(zero, ref, rtol=0, atol=0)
+    expected = sum(v for k, v in full.items() if k.startswith("delta")) / 6
+    torch.testing.assert_close(full["temporal"], expected)
+    torch.testing.assert_close(full["total"], ref["total"] + 0.5 * expected)
+    run = LocalArtifactStore(tmp_path / "full")
+    result = train(cfg, data, run, "train", CPU)
+    assert result["final"]["grad_norm_before_clip"] > 1
+    assert (
+        result["feature_bytes"]
+        == sum(
+            a.features.nbytes
+            for a in data.train
+            if isinstance(a.features, torch.Tensor)
+        )
+        * 2
+    )
+    _, restored, doc = restore(run.local_root / LAST, cfg, data, "next", CPU)
+    torch.testing.assert_close(restored.temporal_rms, stats.temporal_rms)
+    assert doc["config"]["temporal_weight"] == 0.5
+    resumed = train(
+        cfg,
+        data,
+        LocalArtifactStore(tmp_path / "again"),
+        "train",
+        CPU,
+        run.local_root / RECOVERY[1],
+    )
+    assert resumed["final"]["train"] == result["final"]["train"]
+
+
+def test_preclip_norm_and_bounded_feature_lookahead(files) -> None:
     from dataclasses import replace
 
-    from src.tasks.mono_scene_fm.evaluation.probe import locations, probe, ranks
+    from src.tasks.mono_scene_fm.training.objective import flow_loss
+    from src.tasks.mono_scene_fm.training.prefetch import prefetch
+    from src.tasks.mono_scene_fm.training.runner import Updater
+
+    data = load_dataset(*files, smoke=True)
+    cfg = config("production", ema_decay=None, schedule="cosine")
+    stats = statistics(data.train)
+    model = Velocity(cfg)
+    loss = flow_loss(model, data.train[0], stats, torch.Generator().manual_seed(0))[
+        "total"
+    ]
+    gradients = torch.autograd.grad(loss, tuple(model.parameters()))
+    expected = torch.linalg.vector_norm(torch.stack([g.norm() for g in gradients]))
+    update = Updater(model, stats, torch.Generator().manual_seed(0))
+    report = update.step(data.train[0])
+    assert report["grad_norm_before_clip"] == pytest.approx(expected.item())
+    assert (
+        torch.linalg.vector_norm(
+            torch.stack([p.grad.norm() for p in model.parameters()])
+        )
+        <= 1.00001
+    )
+    options = [
+        replace(e, features=(e.features, torch.full((e.frames, 2, 2, 3), i)))
+        for i, e in enumerate(data.train)
+    ]
+    order = [1, 0, 0, 1, 1, 0]
+    addresses = []
+    for index, (e, wait, size) in zip(
+        order, prefetch(options, order, pin=False), strict=True
+    ):
+        assert wait >= 0 and size == sum(x.nbytes for x in options[index].features)
+        torch.testing.assert_close(e.features, options[index].features)
+        addresses.append(e.features[0].data_ptr())
+    assert len(set(addresses)) == 2
+
+
+@pytest.mark.parametrize(
+    ("kind", "grid", "stride"),
+    [("image", (28, 48), 1), ("video", (28, 48), 2), ("image", (32, 54), 1)],
+)
+def test_encoder_manifest_layout_and_timestamps(
+    files, tmp_path: Path, kind, grid, stride
+) -> None:
+    from src.tasks.mono_scene_fm.configuration.flow import FeatureSpec
+    from src.tasks.mono_scene_fm.training.features import Stream
+
+    src, _, teacher = files
+    cache = tmp_path / "encoder"
+    identity = dict(
+        version="encoder",
+        model="encoder",
+        revision="asset",
+        model_files_sha256="a" * 64,
+        dim=3,
+        grid=list(grid),
+        kind=kind,
+        frame_stride=stride,
+        frozen=dict(trainable=0, training_modules=0),
+    )
+    version = bind_version(cache, identity)
+    specs = (
+        FeatureSpec(
+            version="encoder",
+            backbone="encoder",
+            revision=None,
+            kind=kind,
+            dim=None,
+            grid=grid,
+            frame_stride=stride,
+        ),
+    )
+    records = []
+    for row in src.rows:
+        n = row["frames"]
+        meta = metadata(row, src.read(row), identity)
+        meta["shape"] = [(n + stride - 1) // stride, *grid, 3]
+        if stride == 1:
+            meta["patch_center_s"] = (np.arange(n) / 30).tolist()
+        save_example(cache, torch.ones(meta["shape"], dtype=torch.bfloat16), meta)
+        key = f"{row['clip']}-cam0"
+        records.append(
+            dict(
+                clip=row["clip"],
+                camera="cam0",
+                split="train",
+                file=f"{key}/features.safetensors",
+                meta=f"{key}/meta.json",
+                sha256=file_sha256(cache / key / "features.safetensors"),
+                meta_sha256=file_sha256(cache / key / "meta.json"),
+                shape=meta["shape"],
+            )
+        )
+    partial = load_dataset(src, cache, teacher, smoke=True, specs=specs)
+    assert partial.specs[0].dim == 3 and partial.specs[0].revision == "asset"
+    manifest = dict(
+        schema_version=1,
+        identity=identity,
+        input_manifest_sha256=INPUT_SHA,
+        version_sha256=version,
+        examples=records,
+    )
+    save_json(manifest, cache / "manifest.json")
+    full = load_dataset(src, cache, teacher, smoke=True, specs=specs)
+    assert isinstance(full.train[1].features, torch.Tensor)
+    assert full.train[1].features.shape == ((3 + stride - 1) // stride, *grid, 3)
+    with pytest.raises(ValueError, match="grid"):
+        Stream(src, cache, specs[0].model_copy(update={"grid": grid[::-1]}), False)
+    with pytest.raises(ValueError, match="stride"):
+        Stream(
+            src, cache, specs[0].model_copy(update={"frame_stride": 3 - stride}), False
+        )
+    meta_path = cache / records[0]["meta"]
+    doc = json.loads(meta_path.read_bytes())
+    doc["patch_center_s"][0] += 0.01
+    save_json(doc, meta_path)
+    meta_path.with_suffix(".sha256").write_text(file_sha256(meta_path))
+    with pytest.raises(ValueError, match="metadata"):
+        load_dataset(src, cache, teacher, smoke=True, specs=specs)
+
+
+def test_probe_uses_same_targets_for_single_encoders_and_partial_versions(
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+
+    from src.tasks.mono_scene_fm.configuration.flow import FeatureSpec
+    from src.tasks.mono_scene_fm.evaluation.probe import cell_ids, probe, targets
 
     base = example("clip_000", 4, "train")
-    where = locations(base, 12)
-    assert where[1][0, 0] == 7 * 24 + 12
-    grids = []
-    for dim in (3, 5):
-        grid = torch.zeros((2, 336, dim), dtype=torch.bfloat16)
-        for j, indices in enumerate(where):
-            grid[0, indices[0], j] = 1
-        grids.append(grid.view(2, 14, 24, dim))
-    sample = replace(base, features=tuple(grids))
-    val = replace(sample, row=dict(sample.row, split="val", clip="clip_002"))
-    data = Dataset([sample], [val], dict(probe=True, smoke=False))
-    for i in range(2):
-        result = probe(data, i, CPU)
-        assert result["player"]["feature"]["top4"] == 1.0
-        assert result["ball"]["feature"]["auc"] == 1.0
-    np.testing.assert_allclose(ranks(np.zeros((1, 336)), np.array([[3]])), [[0.5, 0.0]])
-    with pytest.raises(ValueError, match="split"):
-        train(
-            config("production", ema_decay=None, schedule="cosine"),
-            data,
-            LocalArtifactStore(tmp_path / "bad"),
-            "v2",
-            CPU,
+    locations = targets(base, 24)
+    keys = set()
+    for grid, step, kind in [
+        ((14, 24), 2, "lm"),
+        ((28, 48), 1, "image"),
+        ((28, 48), 2, "video"),
+        ((32, 54), 1, "image"),
+    ]:
+        spec = FeatureSpec(
+            version="one",
+            backbone="test",
+            revision=REVISION,
+            dim=3,
+            kind=kind,
+            grid=grid,
+            frame_stride=step,
         )
+        x = torch.zeros(spec.shape(4), dtype=torch.bfloat16)
+        for channel, points in enumerate(locations):
+            ids = cell_ids(points[0], grid)
+            x[0].view(-1, 3)[ids, channel] = 1
+        sample = replace(base, features=x)
+        val = replace(sample, row=dict(sample.row, split="val", clip="clip_001"))
+        data = Dataset(
+            [sample], [val], dict(probe=["clip_000", "clip_001"], smoke=False), (spec,)
+        )
+        report = probe(data, CPU)
+        keys.add(report["points_sha256"])
+        assert ("mean_2x2" in report) == (grid == (28, 48))
+        for name in ["native"] + (["mean_2x2"] if grid == (28, 48) else []):
+            for target, count in (("pelvis", 4), ("ball", 1)):
+                assert report[name][target]["prior"]["points"] == count
+                assert report[name][target]["feature"]["within_32px"] == 1.0
+        with pytest.raises(ValueError, match="split"):
+            train(
+                config("production", ema_decay=None, schedule="constant"),
+                data,
+                LocalArtifactStore(tmp_path / "bad"),
+                "v2",
+                CPU,
+            )
+    assert len(keys) == 1
+
+
+@pytest.mark.parametrize("view", ["side", "camera"])
+def test_progress_h264_has_synchronized_tracks(tmp_path: Path, view: str) -> None:
+    from src.tasks.mono_scene_fm.visualization.progress import render
+
+    e = example("clip_001", 5, "val")
+    motion = mini_body(tmp_path)(e.target())
+    rgb: np.ndarray = np.zeros((e.frames, 448, 768, 3), dtype=np.uint8)
+    result = render(
+        tmp_path, view, e.camera(), rgb, e.teacher, motion, [("run", motion)]
+    )
+    assert result["videos"]["teacher"]["sha256"] == result["videos"]["run"]["sha256"]
+    for name in ("input", "teacher", "run"):
+        path = tmp_path / f"{name}.mp4"
+        assert 0 < path.stat().st_size <= 2_000_000
+        with av.open(str(path)) as container:
+            (stream,) = container.streams.video
+            assert (
+                stream.codec_context.name,
+                stream.width,
+                stream.height,
+                stream.average_rate,
+            ) == ("h264", 576, 336, 30)
+            frames = list(container.decode(stream))
+            assert len(frames) == e.frames
+            assert all(f.pts * f.time_base * 30 == k for k, f in enumerate(frames))

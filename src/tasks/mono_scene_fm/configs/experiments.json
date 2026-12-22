@@ -13,7 +13,14 @@
     "q4": {"version": "m001-qwen4-v1", "backbone": "Qwen/Qwen4-35B-A3B", "revision": "c06f0c19d9411aba77f8d5948f69ae825c7161cb", "dim": 2048, "kind": "lm"},
     "q38": {"version": "m001-qwen38-27b-v1", "backbone": "Qwen/Qwen3.8-27B", "revision": "37561816e66b5b9153b1b64c10968c18c1e6f4a0", "dim": 5120, "kind": "lm"},
     "q35": {"version": "m001-qwen35-4b-v1", "backbone": "Qwen/Qwen3.5-4B", "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a", "dim": 2560, "kind": "lm"},
-    "vit": {"version": "m001-qwen4-vit-v1", "backbone": "Qwen/Qwen4-35B-A3B", "revision": "c06f0c19d9411aba77f8d5948f69ae825c7161cb", "dim": 4608, "kind": "vit"}
+    "dinov3": {"version": "m001-dinov3-l-v1", "backbone": "dinov3_vitl16", "revision": null, "dim": 1024, "kind": "image", "grid": [28, 48], "frame_stride": 1},
+    "vjepa": {"version": "m001-vjepa21-g-v1", "backbone": "vjepa21_vitg16", "revision": null, "dim": 1664, "kind": "video", "grid": [28, 48], "frame_stride": 2},
+    "da3": {"version": "m001-da3-l-v1", "backbone": "DA3-LARGE-1.1", "revision": null, "dim": null, "kind": "image", "grid": [32, 54], "frame_stride": 1}
+  },
+  "sizes": {
+    "s":  {"width": 256, "heads": 4, "layers": 4},
+    "l":  {"width": 512, "heads": 8, "layers": 8},
+    "xl": {"width": 768, "heads": 12, "layers": 12}
   },
   "recipes": {
     "a": {"method": "fm",         "tau": "logit_normal", "loss": "grouped", "projection_weight": 0.0},
@@ -40,7 +47,21 @@
     "e004-27b-diffusion-43": ["d", ["q38"], 43],
     "e004-4b-fm-43": ["c", ["q35"], 43],
     "e004-4b-diffusion-43": ["d", ["q35"], 43],
-    "e005-fm": ["c", ["q4", "vit"], 42],
-    "e005-diffusion": ["d", ["q4", "vit"], 42]
+    "e005-dinov3-fm": ["c", ["dinov3"], 42, {"pack_2x2": false}],
+    "e005-dinov3-diffusion": ["d", ["dinov3"], 42, {"pack_2x2": false}],
+    "e005-vjepa-fm": ["c", ["vjepa"], 42, {"pack_2x2": false}],
+    "e005-vjepa-diffusion": ["d", ["vjepa"], 42, {"pack_2x2": false}],
+    "e005-da3-fm": ["c", ["da3"], 42, {"pack_2x2": false}],
+    "e005-da3-diffusion": ["d", ["da3"], 42, {"pack_2x2": false}],
+    "e005-concat-fm": ["c", ["dinov3", "vjepa"], 42, {"pack_2x2": false}],
+    "e005-concat-diffusion": ["d", ["dinov3", "vjepa"], 42, {"pack_2x2": false}],
+    "e007g": ["c", ["q4"], 42, {"temporal_weight": 0.5}],
+    "e007h": ["d", ["q4"], 42, {"temporal_weight": 0.5}],
+    "e008-s-fm": ["c", ["q4"], 42, {"size": "s"}],
+    "e008-s-diffusion": ["d", ["q4"], 42, {"size": "s"}],
+    "e008-l-fm": ["c", ["q4"], 42, {"size": "l"}],
+    "e008-l-diffusion": ["d", ["q4"], 42, {"size": "l"}],
+    "e008-xl-fm": ["c", ["q4"], 42, {"size": "xl"}],
+    "e008-xl-diffusion": ["d", ["q4"], 42, {"size": "xl"}]
   }
 }

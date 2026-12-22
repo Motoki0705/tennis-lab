@@ -16,7 +16,7 @@ from ..models.state import Statistics
 from ..models.transformer import Velocity
 from ..training.data import Example
 from .body import Body
-from .metrics import DEVELOPMENT, PRIMARY, Metrics, score
+from .metrics import DEVELOPMENT, PRIMARY, RATIOS, Metrics, score
 
 
 def average(rows: Sequence[Metrics]) -> Metrics:
@@ -89,10 +89,16 @@ def summarize(
             if all(v is None for v in values) or (
                 metric == "pelvis_px" and any(v is None for v in values)
             ):
-                best[metric] = std[metric] = indices[metric] = None
+                std[metric] = None
+                if metric not in RATIOS:
+                    best[metric] = indices[metric] = None
             elif any(v is None for v in values):
                 raise ValueError("Seed-dependent teacher coverage")
             else:
+                if metric in RATIOS:
+                    # A smaller norm ratio can mean excessive smoothing.
+                    std[metric] = float(np.std(values))
+                    continue
                 indices[metric] = int(np.argmin(values))
                 best[metric] = min(values)
                 std[metric] = float(np.std(values))
@@ -134,6 +140,8 @@ def summarize(
     )
     rankings = {}
     for metric in measures:
+        if metric in RATIOS:
+            continue
         rows = [r for r in samples[0] if r["metrics"][metric] is not None]
         rankings[metric] = [
             {"name": f"{r['clip']}-{r['camera']}", metric: r["metrics"][metric]}

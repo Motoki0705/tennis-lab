@@ -84,11 +84,11 @@ def main() -> None:
     jobs = parse_jobs(args.experiments, args.stage)
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
     if args.stage == "time-group":
-        if len(jobs) != 1 or jobs[0].run or args.parallel != 3:
-            parser.error("time-group measures 1/2/3 copies of one fresh experiment")
+        if len(jobs) != 1 or jobs[0].run:
+            parser.error("time-group requires a single fresh experiment")
         from ..training.benchmark import benchmark
 
-        benchmark(jobs[0].name, args.teacher, output)
+        benchmark(jobs[0].name, args.teacher, output, args.parallel)
         return
     stage = args.stage.removesuffix("-group")
 

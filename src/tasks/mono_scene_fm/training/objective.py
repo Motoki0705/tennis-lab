@@ -10,6 +10,7 @@ from ..models.process import Process
 from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from .data import Example
+from .temporal import temporal_loss
 
 
 def weighted(values: Tensor, weights: Tensor) -> Tensor:
@@ -101,8 +102,20 @@ def flow_loss(
     terms = masked_mse(
         prediction, target, weights, loss=cfg.loss, static_weight=cfg.static_weight
     )
+    if not (cfg.temporal_weight or cfg.projection_weight):
+        return terms
+    clean = path.estimate(state, prediction, s)
+    if cfg.temporal_weight:
+        if stats.temporal_rms is None:
+            raise ValueError("Missing train RMS for temporal loss")
+        deltas = temporal_loss(
+            clean.players - x.players, weights.players, stats.temporal_rms
+        )
+        terms.update(deltas)
+        terms["temporal"] = torch.stack(list(deltas.values())).mean()
+        terms["total"] = terms["total"] + cfg.temporal_weight * terms["temporal"]
     if cfg.projection_weight:
-        estimate = stats.decode(path.estimate(state, prediction, s))
+        estimate = stats.decode(clean)
         K, R, t = (
             torch.as_tensor(example.table[key], dtype=torch.float32, device=device)
             for key in ("K", "R", "t")

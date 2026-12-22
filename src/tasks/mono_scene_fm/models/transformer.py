@@ -34,18 +34,29 @@ def temporal_phase(k: Tensor, cfg: FlowConfig) -> Tensor:
     ).float()
 
 
-def spatial_grid(width: int) -> Tensor:
-    y, x = torch.meshgrid(torch.arange(14), torch.arange(24), indexing="ij")
+def spatial_grid(width: int, rows: int, columns: int) -> Tensor:
+    y, x = torch.meshgrid(torch.arange(rows), torch.arange(columns), indexing="ij")
     return torch.cat([sinusoid(a.flatten(), width // 2) for a in (y, x)], -1)
 
 
 FeatureGrid: TypeAlias = Tensor | tuple[Tensor, ...]
 
 
+def pack_cells(grid: Tensor) -> Tensor:
+    """Row-major 2x2 space-to-depth, never averaging adjacent cells."""
+    t, h, w, c = grid.shape
+    return (
+        grid.view(t, h // 2, 2, w // 2, 2, c)
+        .transpose(2, 3)
+        .reshape(t, h // 2, w // 2, 4 * c)
+    )
+
+
 class Condition(NamedTuple):
-    visual: Tensor  # T,336,D
+    visual: Tensor  # T,rows*columns,D
     offset: Tensor  # F,1,D
     phase: Tensor  # 5F+4,D_head/2
+    stride: int
 
 
 def rotate(x: Tensor, phase: Tensor) -> Tensor:
@@ -88,8 +99,10 @@ class Block(nn.Module):
 
     def attend_video(self, queries: Tensor, cond: Condition) -> Tensor:
         f, _, d = queries.shape
-        # Two independent rows of five queries share K,V. SDPA normalizes over
-        # 336 keys per query. A dummy tail query never becomes a key.
+        # Each output queries just one feature grid. A dummy tail query
+        # for an odd clip never becomes a key.
+        if cond.stride == 1:
+            return self.cross(queries + cond.offset, cond.visual)
         paired = F.pad(queries + cond.offset, (0, 0, 0, 0, 0, f % 2)).reshape(-1, 10, d)
         return self.cross(paired, cond.visual).reshape(-1, 5, d)[:f]
 
@@ -118,13 +131,18 @@ class Velocity(nn.Module):
         self.outputs = nn.ModuleList(nn.Linear(d, n) for n in sizes)
         self.object_id = nn.Parameter(torch.randn(9, d) * 0.02)
         r = cfg.projection_rank
-        channels = sum(cfg.feature_dims)
+        factor = 2 if cfg.pack_2x2 else 1
+        channels = sum(cfg.feature_dims) * factor**2
         self.visual = (
             nn.Linear(channels, d)
             if r is None
             else nn.Sequential(nn.Linear(channels, r, bias=False), nn.Linear(r, d))
         )
-        self.register_buffer("grid", spatial_grid(d), persistent=False)
+        self.register_buffer(
+            "grid",
+            spatial_grid(d, cfg.grid[0] // factor, cfg.grid[1] // factor),
+            persistent=False,
+        )
         self.offset = nn.Linear(1, d)
         self.time = nn.Sequential(
             nn.Linear(d, d), nn.SiLU(), nn.Linear(d, d), nn.SiLU()
@@ -134,34 +152,63 @@ class Velocity(nn.Module):
         )
         self.norm = nn.LayerNorm(d)
 
-    def condition(self, features: FeatureGrid, frames: int) -> Condition:
-        grids = features if isinstance(features, tuple) else (features,)
-        if (
-            frames <= 0
-            or len(grids) != len(self.cfg.feature_dims)
-            or any(
-                grid.shape != ((frames + 1) // 2, 14, 24, dim)
-                for grid, dim in zip(grids, self.cfg.feature_dims, strict=True)
-            )
-        ):
-            raise ValueError(
-                "Expected ceil(F/2) full 14x24 grids with configured channels"
-            )
+    def project_grids(self, grids: tuple[Tensor, ...], frames: int) -> Tensor:
+        cfg = self.cfg
         device = self.object_id.device
         dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
-        parts = [grid.to(device, dtype=dtype) for grid in grids]
-        visual_input = parts[0] if len(parts) == 1 else torch.cat(parts, dim=-1)
-        projected = self.visual(visual_input.flatten(1, 2))
+        stride = min(cfg.strides)
+        projected: Tensor | None = None
+        offset = 0
+        for raw, step, channels in zip(
+            grids, cfg.strides, cfg.feature_dims, strict=True
+        ):
+            if raw.shape != ((frames + step - 1) // step, *cfg.grid, channels):
+                raise ValueError(
+                    "Expected ceil(F/stride) grids with configured dimensions"
+                )
+            part = raw.to(device, dtype=dtype, non_blocking=True)
+            if cfg.pack_2x2:
+                part = pack_cells(part)
+            x = part.flatten(1, 2)
+            if len(grids) == 1:
+                return self.visual(x)
+            # Split the columns of the same linear map. This is equivalent to
+            # concatenation but never materializes two copies of a 1664-d grid.
+            layer = (
+                self.visual if isinstance(self.visual, nn.Linear) else self.visual[0]
+            )
+            weight = layer.weight[:, offset : offset + x.shape[-1]]
+            value = F.linear(x, weight, layer.bias if offset == 0 else None)
+            offset += x.shape[-1]
+            if step != stride:
+                value = value.repeat_interleave(2, 0)[:frames]
+            projected = value if projected is None else projected + value
+        assert projected is not None
+        if isinstance(self.visual, nn.Sequential):
+            projected = self.visual[1](projected)
+        return projected
+
+    def condition(self, features: FeatureGrid, frames: int) -> Condition:
+        grids = features if isinstance(features, tuple) else (features,)
+        if frames <= 0 or len(grids) != len(self.cfg.feature_dims):
+            raise ValueError(
+                "Expected configured feature grids and positive frame count"
+            )
+        projected = self.project_grids(grids, frames)
         visual = projected + self.grid.to(projected.dtype)
-        k = torch.arange(frames, device=device)
-        # 60 * (k/30 - patch_center_s), in half-frames. The odd tail is centred.
-        offset = (2 * (k % 2) - 1).float()
-        if frames % 2:
-            offset[-1] = 0
+        k = torch.arange(frames, device=self.object_id.device)
+        # Per-frame streams are centered. Preserve the half-frame phase of
+        # any shared stream, including a single covered frame at the end.
+        offset = torch.zeros_like(k, dtype=torch.float32)
+        if 2 in self.cfg.strides:
+            offset = (2 * (k % 2) - 1).float()
+            if frames % 2:
+                offset[-1] = 0
         return Condition(
             visual,
             self.offset(offset[:, None, None]),
             temporal_phase(k, self.cfg),
+            min(self.cfg.strides),
         )
 
     def forward(self, state: Scene, tau: Tensor, cond: Condition) -> Scene:

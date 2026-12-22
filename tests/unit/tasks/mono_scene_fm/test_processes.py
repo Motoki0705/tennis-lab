@@ -16,7 +16,7 @@ from src.tasks.mono_scene_fm.training.runner import optimizer_for
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     configs = experiments()
-    assert len(configs) == 18
+    assert len(configs) == 32
     assert [configs["e003" + c].method for c in "abcdef"] == [
         "fm",
         "fm",
@@ -26,7 +26,11 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         "fm",
     ]
     for name, cfg in configs.items():
-        assert (cfg.width, cfg.heads, cfg.layers, cfg.steps) == (384, 6, 6, 16)
+        sizes = {"s": (256, 4, 4), "l": (512, 8, 8), "xl": (768, 12, 12)}
+        size = sizes[name.split("-")[1]] if name.startswith("e008") else (384, 6, 6)
+        assert (cfg.width, cfg.heads, cfg.layers, cfg.steps) == (*size, 16)
+        assert cfg.temporal_weight == (0.5 if name.startswith("e007") else 0)
+        assert not cfg.pack_2x2
         assert (cfg.updates, cfg.warmup_updates, cfg.schedule, cfg.learning_rate) == (
             30000,
             1000,
@@ -42,7 +46,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         assert cfg.ema_decay == 0.999 and cfg.seed == (
             43 if name.endswith("-43") else 42
         )
-        if name.startswith(("e004", "e005")):
+        if not name.startswith("e003"):
             assert (cfg.tau, cfg.loss, cfg.projection_weight) == (
                 "zero_mix",
                 "split",
@@ -53,9 +57,18 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         for method in ("fm", "diffusion"):
             assert sorted(
                 c.feature_dims
-                for c in configs.values()
-                if c.seed == seed and c.method == method and c.projection_weight
-            ) == [(2048,)] + ([(2048, 4608)] if seed == 42 else []) + [(2560,), (5120,)]
+                for key, c in configs.items()
+                if key.startswith(("e003", "e004"))
+                and c.seed == seed
+                and c.method == method
+                and c.projection_weight
+            ) == [(2048,), (2560,), (5120,)]
+    for method in ("fm", "diffusion"):
+        for source in ("dinov3", "vjepa", "da3", "concat"):
+            assert configs[f"e005-{source}-{method}"].method == method
+        for label in ("s", "l", "xl"):
+            assert configs[f"e008-{label}-{method}"].method == method
+    assert configs["e007g"].method == "fm" and configs["e007h"].method == "diffusion"
     for field in ("method", "tau", "loss"):
         with pytest.raises(ValueError):
             FlowConfig.model_validate(
@@ -189,7 +202,7 @@ def test_dropout_only_in_training_and_adamw_exclusions() -> None:
         assert decay[id(p)] == (0 if exempt else 0.05)
 
 
-@pytest.mark.parametrize("name", ["e004-27b-fm", "e004-4b-fm", "e005-fm"])
+@pytest.mark.parametrize("name", ["e004-27b-fm", "e004-4b-fm", "e003c"])
 def test_full_width_feature_projection_and_shape_rejection(name) -> None:
     cfg = experiments()[name].model_copy(update=dict(width=16, heads=2, layers=1))
     model = Velocity(cfg)

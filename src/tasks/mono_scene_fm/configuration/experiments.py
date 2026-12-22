@@ -1,5 +1,6 @@
 """Expand the shared, versioned experiment matrix into strict checkpoint configs."""
 
+import json
 import re
 from pathlib import Path
 
@@ -12,15 +13,29 @@ CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 
 def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConfig]:
     doc = json_object(path.read_bytes(), "experiments")
-    if doc.keys() != {"common", "sources", "recipes", "runs"}:
+    if doc.keys() != {"common", "sources", "recipes", "runs", "sizes"}:
         raise ValueError("Unknown experiment sections")
-    sources = {key: FeatureSpec(**v) for key, v in doc["sources"].items()}
+    sources = {
+        key: FeatureSpec.model_validate_json(json.dumps(v))
+        for key, v in doc["sources"].items()
+    }
     result = {}
-    for name, (recipe, keys, seed) in doc["runs"].items():
+    for name, row in doc["runs"].items():
+        recipe, keys, seed, *options = row
+        if len(options) > 1:
+            raise ValueError("Expected one optional run settings object")
+        overrides = dict(options[0]) if options else {}
+        size = overrides.pop("size", None)
+        if overrides.keys() - {"pack_2x2", "temporal_weight"}:
+            raise ValueError("Unknown run settings")
+        dimensions = doc["sizes"][size] if size is not None else {}
+        if size is not None and dimensions.keys() != {"width", "heads", "layers"}:
+            raise ValueError("Only model dimensions can change with size")
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name) or not keys:
             raise ValueError("Invalid experiment name or empty features")
         result[name] = FlowConfig(
-            **doc["common"],
+            **(doc["common"] | dimensions),
+            **overrides,
             **doc["recipes"][recipe],
             features=tuple(sources[key] for key in keys),
             seed=seed,

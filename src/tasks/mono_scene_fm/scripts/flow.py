@@ -103,8 +103,13 @@ def main() -> None:
     if timing and args.run is not None:
         parser.error("s3time takes no run ID or example names")
     grouped = args.features == "configured"
-    if stage == "probe" and (not grouped or args.config != "e005-fm" or args.run):
-        parser.error("Use probe configured TEACHER e005-fm")
+    if stage == "probe" and (
+        not grouped
+        or args.config
+        not in {"e003c", "e005-dinov3-fm", "e005-vjepa-fm", "e005-da3-fm"}
+        or args.run
+    ):
+        parser.error("Use probe configured TEACHER followed by one encoder experiment")
     if grouped:
         if smoke or timing:
             parser.error("Use a production stage for experiments")
@@ -134,6 +139,7 @@ def main() -> None:
         specs=cfg.features,
         probe=stage == "probe",
     )
+    cfg = dataset.bind(cfg)
     info: Row = dict(
         stage=stage,
         commit=commit,
@@ -165,10 +171,7 @@ def main() -> None:
         elif stage == "probe":
             info["result"] = dict(
                 development_only=True,
-                scores={
-                    spec.version: probe(dataset, i, device)
-                    for i, spec in enumerate(cfg.features)
-                },
+                scores={cfg.features[0].version: probe(dataset, device)},
             )
         elif stage in ("train", "s3"):
             remote = PurePosixPath(os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"])
@@ -179,6 +182,7 @@ def main() -> None:
             if checkpoint is None:
                 raise ValueError("A training run is required")
             model, stats, saved = restore(checkpoint, cfg, dataset, commit, device)
+            info["training_commit"] = saved["commit"]
             info["generation_weights"] = model.weight_source
             if stage == "s4":
                 info["max_abs"] = reproduce(model, stats, dataset.train, saved)
