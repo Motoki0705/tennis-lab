@@ -4,7 +4,8 @@ set -euo pipefail
 umask 077
 usage() {
     echo 'usage: bash submit_fm.sh plan|submit s3|s3time|s4|train|evaluate|visualize|probe FEATURES TEACHER CONFIG [RUN_ID [CLIP-CAMERA ...]]
-       bash submit_fm.sh plan|submit train-group|evaluate-group|time-group TEACHER PARALLEL NAME[@RUN_ID] ...' >&2
+       bash submit_fm.sh plan|submit train-group|time-group TEACHER PARALLEL --feature-placement gpu|host NAME[@RUN_ID] ...
+       bash submit_fm.sh plan|submit evaluate-group TEACHER PARALLEL NAME@RUN_ID ...' >&2
     exit 2
 }
 [[ $# -ge 5 && $1 =~ ^(plan|submit)$ ]] || usage
@@ -13,6 +14,7 @@ shift
 task=src/tasks/mono_scene_fm
 resume=()
 gpu_mode=()
+expandable=True
 memory=96G
 module=flow
 if [[ $1 == probe ]]; then
@@ -24,17 +26,26 @@ elif [[ $1 == *-group ]]; then
     module=group
     config="$task/configs/experiments.json"
     [[ $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $3 =~ ^[123]$ ]] || usage
-    if (( $3 >= 2 )); then gpu_mode=(--gpu-mode shared); fi
+    names=("${@:4}")
+    placement=host
+    if [[ $1 != evaluate-group ]]; then
+        [[ $# -ge 6 && $4 == --feature-placement && $5 =~ ^(gpu|host)$ ]] || usage
+        names=("${@:6}")
+        placement=$5
+    fi
+    # The producer also holds a CUDA context. Export a regular allocation by IPC.
+    if [[ $3 != 1 || $placement == gpu ]]; then gpu_mode=(--gpu-mode shared); fi
+    if [[ $placement == gpu ]]; then expandable=False; fi
     memory=192G
     case "$1" in
-        time-group) minutes=15; memory=96G; [[ $# == 4 ]] || usage ;;
+        time-group) minutes=15; memory=96G; [[ ${#names[@]} == 1 ]] || usage ;;
         train-group) purpose=train; minutes=600 ;;
         evaluate-group) purpose=evaluate; minutes=240 ;;
         *) usage ;;
     esac
     previous=
     declare -A seen=()
-    for item in "${@:4}"; do
+    for item in "${names[@]}"; do
         [[ $item =~ ^([a-z0-9][a-z0-9_-]*)(@([0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}))?$ ]] || usage
         name=${BASH_REMATCH[1]}
         run=${BASH_REMATCH[3]:-}
@@ -52,7 +63,7 @@ elif [[ $1 == *-group ]]; then
     if [[ $mode == plan && -x .venv/bin/python ]]; then python_bin=.venv/bin/python; fi
     "$python_bin" -B -c 'import json,sys
 runs=json.load(open(sys.argv[1]))["runs"]
-if not all(i.split("@")[0] in runs for i in sys.argv[2:]): sys.exit("Unknown experiment")' "$config" "${@:4}" || usage
+if not all(i.split("@")[0] in runs for i in sys.argv[2:]): sys.exit("Unknown experiment")' "$config" "${names[@]}" || usage
 else
     for component in "$2" "$3" "$4"; do
         [[ $component =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || usage
@@ -95,7 +106,7 @@ commit=$(git rev-parse HEAD)
 command=(bash "$remote/submit.sh" --session mono-fm-4891 --issue 4891 --provider codex
     --commit "$commit" --cpus 1 --gpu-wait 15m --mem "$memory" --wall-minutes "$minutes" "${resume[@]}"
     "${gpu_mode[@]}" "${outputs[@]}" env PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
-    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTORCH_ALLOC_CONF=expandable_segments:True
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "PYTORCH_ALLOC_CONF=expandable_segments:$expandable"
     "$TENNIS_MEIJI_IA_ROOT/venv/bin/python" -u -m "src.tasks.mono_scene_fm.scripts.$module" "$@")
 if [[ $mode == plan ]]; then
     printf '%q ' "${command[@]}"

@@ -6,41 +6,85 @@ import json
 import multiprocessing as mp
 import os
 import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from multiprocessing.synchronize import Semaphore
 from pathlib import Path
-from typing import Any
 
-import torch
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from src.utils.io import save_json
 
 from ..configuration.experiments import experiments
 from ..features.inputs import Row, VideoInputs
-from ..features.paths import feature_directory
-from .data import load_dataset
+from .placement import PreparedData, spawn_and_join
 from .timing import time_updates
 
 
-def _worker(index: int, name: str, teacher: str, directory: Path, barrier: Any) -> None:
+def _worker(
+    index: int,
+    name: str,
+    directory: Path,
+    arrived: Semaphore,
+    start: Semaphore,
+    source: VideoInputs,
+    prepared: PreparedData,
+) -> None:
     from ..scripts.flow import gpu_device
 
     device = gpu_device()
-    cfg = experiments()[name]
-    root = Path("/hpc_share") / os.environ["USER"] / "data"
-    source = VideoInputs(root / "4891-match001-v1")
-    data = load_dataset(
-        source,
-        tuple(feature_directory(f.version) for f in cfg.features),
-        root / "mono_scene_fm" / teacher / "teacher",
-        smoke=True,
-        specs=cfg.features,
-    )
-    cfg = data.bind(cfg)
+    data = prepared.open()
+    cfg = data.bind(experiments()[name])
+
+    def ready() -> None:
+        arrived.release()
+        start.acquire()
+
     with sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]):
-        measurement = time_updates(cfg, data, source, device, ready=barrier.wait)
+        measurement = time_updates(cfg, data, source, device, ready=ready)
     save_json(
-        dict(**measurement, dataset=data.identity, config=cfg.model_dump()),
+        dict(
+            **measurement,
+            dataset=data.identity,
+            config=cfg.model_dump(),
+            **prepared.summary(),
+        ),
         directory / f"{index}.json",
+    )
+
+
+def _trial(
+    n: int, directory: Path, name: str, source: VideoInputs, prepared: PreparedData
+) -> Row:
+    # No shared condition lock: a dead worker must not strand the other consumers.
+    ctx = mp.get_context("spawn")
+    arrived, start = ctx.Semaphore(0), ctx.Semaphore(0)
+
+    def run(index: int) -> int:
+        try:
+            code = spawn_and_join(
+                _worker, index, name, directory, arrived, start, source, prepared
+            )
+        except Exception as exc:
+            print(f"Failed to launch timing worker {index}: {exc}", file=sys.stderr)
+            code = 1
+        if code:
+            # Also signal early exits that never finished warmup. The trial is invalid.
+            arrived.release()
+        return code
+
+    with ThreadPoolExecutor(max_workers=n) as pool:
+        workers = [pool.submit(run, i) for i in range(n)]
+        synchronized = all(arrived.acquire(timeout=120) for _ in workers)
+        for _ in workers:
+            start.release()
+        codes = [worker.result() for worker in workers]
+    if any(codes) or not synchronized:
+        return dict(
+            processes=n, failed=True, returncodes=codes, ready_timeout=not synchronized
+        )
+    return throughput(
+        [json.loads((directory / f"{i}.json").read_bytes()) for i in range(n)]
     )
 
 
@@ -59,7 +103,14 @@ def throughput(workers: list[Row]) -> Row:
     )
 
 
-def benchmark(name: str, teacher: str, output: Path, parallel: int) -> None:
+def benchmark(
+    name: str,
+    teacher: str,
+    output: Path,
+    parallel: int,
+    source: VideoInputs,
+    prepared: PreparedData,
+) -> None:
     summary: Row = dict(
         experiment=name,
         config=experiments()[name].model_dump(),
@@ -67,27 +118,24 @@ def benchmark(name: str, teacher: str, output: Path, parallel: int) -> None:
         job=os.environ["LSB_JOBID"],
         commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
         results=[],
+        failed=False,
+        **prepared.summary(),
     )
     for n in range(1, parallel + 1):
         directory = output / f"workers-{n}"
         directory.mkdir()
-        barrier = mp.get_context("spawn").Barrier(n, timeout=120)
-        torch.multiprocessing.spawn(
-            _worker, args=(name, teacher, directory, barrier), nprocs=n, join=True
-        )
-        result = throughput(
-            [json.loads((directory / f"{i}.json").read_bytes()) for i in range(n)]
-        )
-        summary["config"] = result["workers"][0]["config"]
-        result["projected_update_hours"] = (
-            summary["config"]["updates"]
-            / result["predicted_train_updates_per_second"]
-            * n
-            / 3600
-        )
+        result = _trial(n, directory, name, source, prepared)
         summary["results"].append(result)
-        result["speedup"] = (
-            result["predicted_train_updates_per_second"]
-            / summary["results"][0]["predicted_train_updates_per_second"]
-        )
+        if result.get("failed"):
+            summary["failed"] = True
+        else:
+            summary["config"] = result["workers"][0]["config"]
+            rate = result["predicted_train_updates_per_second"]
+            result["projected_update_hours"] = (
+                summary["config"]["updates"] * n / rate / 3600
+            )
+            baseline = summary["results"][0].get("predicted_train_updates_per_second")
+            result["speedup"] = rate / baseline if baseline else None
         save_json(summary, output / "summary.json")
+    if summary["failed"]:
+        raise SystemExit(1)

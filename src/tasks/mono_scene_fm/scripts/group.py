@@ -17,6 +17,7 @@ from pathlib import Path
 from src.utils.io import save_json
 
 from ..configuration.experiments import experiments
+from ..training.placement import PreparedData, prepare_group, spawn_and_join
 
 
 @dataclass(frozen=True)
@@ -98,34 +99,65 @@ def main() -> None:
     )
     parser.add_argument("teacher")
     parser.add_argument("parallel", type=int, choices=[1, 2, 3])
+    parser.add_argument("--feature-placement", choices=["host", "gpu"])
     parser.add_argument("experiments", nargs="+")
     args = parser.parse_args()
+    placement = args.feature_placement
+    if args.stage == "evaluate-group":
+        if placement is not None:
+            parser.error("evaluate-group does not use --feature-placement")
+    elif placement is None:
+        parser.error("train-group and time-group require --feature-placement gpu|host")
     jobs = parse_jobs(args.experiments, args.stage)
     if args.stage == "time-group" and (len(jobs) != 1 or jobs[0].run):
         parser.error("time-group requires a single fresh experiment")
-    if args.parallel >= 2:
+    # A resident producer holds a CUDA context even with a single consumer.
+    if args.parallel >= 2 or placement == "gpu":
         require_shared_gpu(parser)
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
-    if args.stage == "time-group":
-        from ..training.benchmark import benchmark
+    prepared: dict[str, PreparedData] = {}
+    if placement is not None:
+        try:
+            source, prepared = prepare_group(
+                [job.name for job in jobs],
+                args.teacher,
+                placement,
+                timing=args.stage == "time-group",
+            )
+        except MemoryError as exc:
+            save_json(
+                dict(
+                    stage=args.stage,
+                    feature_placement=placement,
+                    failed=True,
+                    error=str(exc),
+                ),
+                output / "summary.json",
+            )
+            raise SystemExit(str(exc)) from exc
+        if args.stage == "time-group":
+            from ..training.benchmark import benchmark
 
-        benchmark(jobs[0].name, args.teacher, output, args.parallel)
-        return
+            name = jobs[0].name
+            benchmark(name, args.teacher, output, args.parallel, source, prepared[name])
+            return
     stage = args.stage.removesuffix("-group")
 
     def launch(job: Job) -> int:
+        argv = [stage, "configured", args.teacher, job.name]
+        if job.run:
+            argv.append(job.run)
+        if stage == "train":
+            from .flow import main as run_flow
+
+            return spawn_and_join(run_flow, argv, prepared[job.name])
         command = [
             sys.executable,
             "-u",
             "-m",
             "src.tasks.mono_scene_fm.scripts.flow",
-            stage,
-            "configured",
-            args.teacher,
-            job.name,
+            *argv,
         ]
-        if job.run:
-            command.append(job.run)
         return subprocess.run(command, check=False).returncode
 
     statuses = supervise(jobs, args.parallel, launch)
@@ -134,6 +166,12 @@ def main() -> None:
     report = dict(
         stage=args.stage, parallel=args.parallel, runs=statuses, failed=failed
     )
+    if prepared:
+        report["feature_placement"] = placement
+        report["feature_data"] = {
+            "+".join(f.version for f in data.verified.specs): data.summary()
+            for data in prepared.values()
+        }
     summary = save_json(report, output / "summary.json")
     legacy = save_json(report, output / "group.json")
     if failed:

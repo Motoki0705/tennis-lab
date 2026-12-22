@@ -32,6 +32,8 @@ def test_failure_keeps_later_experiments_and_returns_nonzero(
             "train-group",
             "match001-v1",
             str(parallel),
+            "--feature-placement",
+            "host" if parallel == 1 else "gpu",
             "e003a",
             "e003b",
             f"e003c@{run}",
@@ -44,21 +46,39 @@ def test_failure_keeps_later_experiments_and_returns_nonzero(
     query = Mock(return_value="Default\n")
     monkeypatch.setattr(group.subprocess, "check_output", query)
 
-    def simulate(command, check):
-        if command[0] == "rclone":
-            copied.append(command[-1])
-            if parallel == 3 and command[-1] == "gdrive:test/group.json":
-                raise CalledProcessError(1, command)
-            return CompletedProcess(command, 0)
-        assert query.call_count == int(parallel > 1)
-        commands.append(command)
-        return CompletedProcess(command, 7 if "e003b" in command else 0)
+    prepared = Mock()
+    prepared.verified.specs = [Mock(version="v1")]
+    prepared.summary.return_value = {"shared_train_bytes": 128}
+    prepare = Mock(
+        return_value=(Mock(), dict.fromkeys(["e003a", "e003b", "e003c"], prepared))
+    )
+    monkeypatch.setattr(group, "prepare_group", prepare)
 
-    monkeypatch.setattr(group.subprocess, "run", simulate)
+    def launch(target, command, data):
+        assert query.call_count == int(parallel > 1)
+        assert data is prepared
+        commands.append(command)
+        return 7 if "e003b" in command else 0
+
+    def publish(command, check):
+        assert command[0] == "rclone"
+        copied.append(command[-1])
+        if parallel == 3 and command[-1] == "gdrive:test/group.json":
+            raise CalledProcessError(1, command)
+        return CompletedProcess(command, 0)
+
+    monkeypatch.setattr(group, "spawn_and_join", launch)
+    monkeypatch.setattr(group.subprocess, "run", publish)
     with pytest.raises(SystemExit) as stop:
         group.main()
     assert stop.value.code == 1
     report = json.loads((tmp_path / "group.json").read_text())
+    placement = "host" if parallel == 1 else "gpu"
+    prepare.assert_called_once_with(
+        ["e003a", "e003b", "e003c"], "match001-v1", placement, timing=False
+    )
+    assert report["feature_placement"] == placement
+    assert report["feature_data"] == {"v1": {"shared_train_bytes": 128}}
     assert report["failed"] and [j["returncode"] for j in report["runs"]] == [0, 7, 0]
     assert report == json.loads((tmp_path / "summary.json").read_text())
     assert report["runs"][1]["experiment"] == "e003b"
@@ -98,13 +118,18 @@ def test_parallel_refuses_unconfirmed_sharing_before_launch(
     reason: str,
 ) -> None:
     name = "e003c@20261222T015100Z-00ff" if stage == "evaluate-group" else "e003c"
-    monkeypatch.setattr(sys, "argv", ["group", stage, "match001-v1", "2", name])
+    placement = [] if stage == "evaluate-group" else ["--feature-placement", "gpu"]
+    count = "1" if stage == "time-group" else "2"
+    monkeypatch.setattr(
+        sys, "argv", ["group", stage, "match001-v1", count, *placement, name]
+    )
     monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path))
     query = Mock(side_effect=[result])
     launch = Mock()
     monkeypatch.setattr(group.subprocess, "check_output", query)
     monkeypatch.setattr(group.subprocess, "run", launch)
     monkeypatch.setattr(benchmark, "benchmark", launch)
+    monkeypatch.setattr(group, "prepare_group", launch)
     with pytest.raises(SystemExit) as stop:
         group.main()
     assert stop.value.code == 2
@@ -173,3 +198,119 @@ def test_motion_residual_removes_per_object_offsets_and_invalid_frames() -> None
     mask = np.array([[1, 1], [1, 1], [0, 1]], bool)
     assert motion_error(x, np.zeros_like(x), mask) == pytest.approx(0.8)
     assert motion_error(x[:, 0], np.zeros_like(x[:, 0]), mask[:, 0]) == 2.0
+
+
+@pytest.mark.parametrize(
+    ("where", "timing"),
+    [("gpu", True), ("gpu", False), ("host", True), ("host", False)],
+)
+def test_prepare_once_across_runs_or_counts(
+    monkeypatch: pytest.MonkeyPatch, where: str, timing: bool
+) -> None:
+    from src.tasks.mono_scene_fm.scripts import flow
+    from src.tasks.mono_scene_fm.training import placement
+
+    source = Mock()
+    verified = Mock(train=list(range(2 if timing and where == "host" else 176)))
+    verify = Mock(return_value=verified)
+    allocate = Mock(return_value=Mock(nbytes=1234))
+    device = Mock(return_value="device")
+    monkeypatch.setattr(placement, "VideoInputs", Mock(return_value=source))
+    monkeypatch.setattr(placement, "verify_dataset", verify)
+    monkeypatch.setattr(placement, "resident_storage", allocate)
+    monkeypatch.setattr(flow, "gpu_device", device)
+    monkeypatch.setattr(
+        placement.torch.cuda, "mem_get_info", Mock(return_value=(4567, 8901))
+    )
+    _, data = placement.prepare_group(
+        ["e003a", "e003d"], "match001-v1", where, timing=timing
+    )
+    assert data["e003a"] is data["e003d"]
+    verify.assert_called_once()
+    assert verify.call_args.kwargs["smoke"] == (timing and where == "host")
+    info = data["e003a"].summary()
+    assert info["feature_placement"] == where
+    if where == "gpu":
+        allocate.assert_called_once_with(verified, "device", 4567)
+        assert info["shared_train_bytes"] == 1234
+    else:
+        device.assert_not_called()
+        allocate.assert_not_called()
+        assert info["shared_train_bytes"] == 0
+
+
+def test_failed_timing_does_not_suppress_later_trials_or_claim_speedup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LSB_JOBID", "1")
+    monkeypatch.setattr(benchmark.subprocess, "check_output", Mock(return_value="abc"))
+    starts = []
+
+    def simulated_worker(
+        target, index, name, directory, arrived, start, source, prepared
+    ):
+        starts.append((directory.name, index))
+        if directory.name == "workers-2" and index == 0:
+            return 7
+        arrived.release()
+        assert start.acquire(timeout=3)
+        (directory / f"{index}.json").write_text(
+            json.dumps(
+                dict(
+                    updates=40,
+                    excluded_updates=4,
+                    start=1,
+                    end=10,
+                    predicted_update_seconds=0.3,
+                    config=dict(updates=30000),
+                )
+            )
+        )
+        return 0
+
+    monkeypatch.setattr(benchmark, "spawn_and_join", simulated_worker)
+    prepared = Mock()
+    prepared.summary.return_value = dict(
+        feature_placement="gpu", shared_train_bytes=456
+    )
+    with pytest.raises(SystemExit) as failure:
+        benchmark.benchmark("e003c", "match001-v1", tmp_path, 3, Mock(), prepared)
+    assert failure.value.code == 1 and len(starts) == 6
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    assert summary["failed"] and summary["feature_placement"] == "gpu"
+    _, failed, last = summary["results"]
+    assert failed["returncodes"] == [7, 0] and "speedup" not in failed
+    assert last["speedup"] == pytest.approx(3)
+
+
+def test_gpu_capacity_failure_is_recorded_without_launch_or_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "group",
+            "train-group",
+            "match001-v1",
+            "1",
+            "--feature-placement",
+            "gpu",
+            "e003c",
+        ],
+    )
+    monkeypatch.setattr(group.subprocess, "check_output", Mock(return_value="Default"))
+    prepare = Mock(side_effect=MemoryError("require 101 bytes, 100 bytes free"))
+    launch = Mock()
+    monkeypatch.setattr(group, "prepare_group", prepare)
+    monkeypatch.setattr(group, "spawn_and_join", launch)
+    with pytest.raises(SystemExit, match="101 bytes, 100 bytes free"):
+        group.main()
+    launch.assert_not_called()
+    prepare.assert_called_once()
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    assert summary["failed"] and summary["feature_placement"] == "gpu"
+    assert summary["error"] == "require 101 bytes, 100 bytes free"

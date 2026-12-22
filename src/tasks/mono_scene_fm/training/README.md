@@ -82,8 +82,8 @@ E002 の32万更新は A100 の `s3time`（LSF 4680）で1更新0.078秒、計�
 
 ## 教師・統計・学習と復元
 
-S3・S4・`s3time`・`time-group` は `clip_057-cam0`、`clip_035-cam0` の2例と reviewed または S5 draft 教師を使う。
-本番学習・評価は全220例と reviewed・test_only=false の教師が必要。test は開かない。
+S3・S4・`s3time`・host 配置の `time-group` は `clip_057-cam0`、`clip_035-cam0` の2例と reviewed または S5 draft 教師を使う。
+本番学習・評価と GPU 配置の `time-group` は全220例と reviewed・test_only=false の教師が必要。test は開かない。
 
 1. train のみでスロット別・次元別に有効値の母平均・母標準偏差（下限 1e−6）を求める。
    動的な値は有効な時刻単位、静的な値は有効時刻が1つ以上ある選手×例を1票とする。
@@ -201,11 +201,19 @@ GPU は E002 の3.98 GB に入力・FP32モデル状態・BF16格子（2L+5組�
 | DA3 仮2048次元 | 2148 | 525 | 0.355 / 0.245 | 32.2 / 21.9 | 2.96 / 2.04 |
 | DINOv3＋V-JEPA | 1515 | 371 | 0.276 / 0.189 | 24.7 / 13.8 | 2.30 / 1.58 |
 
-[先読み](prefetch.py) は mmap 上の次例を別スレッドで読み、最長2例分のバッファを再利用する。
+host 配置の[先読み](prefetch.py) は mmap 上の次例を別スレッドで読み、最長2例分のバッファを再利用する。
 CUDA 時はページ固定。5120次元で約3.4 GiB、DINOv3 で約5.4 GiB/プロセス。OS のページキャッシュは別。
 キャッシュなしで待ちを隠すにはそれぞれ約5.0、3.6 GiB/s以上必要。2×2連結も転送量は同じ。
 `feature_bytes` と `prefetch_wait_seconds` を毎更新記録し、待ちを `seconds` に含める。
 初回の全件 SHA 照合は別。版別に投入して同じファイルのページキャッシュを共有する。
+
+`train-group` と `time-group` は並列数の後に `--feature-placement host` または
+`--feature-placement gpu` を指定する。[親プロセス](placement.py) が同じ特徴構成のデータを1回照合する。
+host の特徴と val は照合済みファイルを子で再マップし、必要な例だけ GPU に転送する。
+gpu は Qwen4 の train 176例（約38.6 GB）を親が1つの BF16 領域に順にコピーする。
+子は spawn と CUDA IPC でこの領域のビューを読み、更新ごとの特徴転送量と先読み待ちは0になる。
+親は最後の子が終わるまで領域を保持する。確保できなければ必要量と空きを示して終了する。
+27B と映像エンコーダは host を指定する。
 
 ## CPU 検査
 
@@ -244,16 +252,21 @@ E005 の正本は `/hpc_share` に置き、使う版だけを `/var/tmp` に用�
 サーバーの `runs/<run-id>/result-files/summary.json` で `results` の実測総更新数/秒、
 `predicted_train_updates_per_second` と1本比 `speedup`、メモリを見て総時間が縮む場合だけ並列数を増やす。
 `train-group` は上限600分、`evaluate-group` は240分。各1ジョブ内で同時1〜3本を指定する。
-`*-group` の並列数が2以上のときだけ `submit_fm.sh` が `--gpu-mode shared` を付ける。
-他ジョブとの排他は維持する。並列時は起動前に GPU の `compute_mode` を確認し、
-`Default` 以外または取得失敗なら子を起動せず終了する。
+`submit_fm.sh` は並列数が2以上、または親も CUDA を使う gpu 配置なら `--gpu-mode shared` を付ける。
+他ジョブとの排他は維持する。共有時に GPU の `compute_mode` が `Default` 以外または取得失敗なら子を起動しない。
+gpu 配置では IPC 用に `expandable_segments:False` を指定する。
+
+gpu 配置の計時では全 train を保持して S2 の2例を測る。計時と各学習の `summary.json` で
+`feature_placement`、`loaded_train_examples`、`shared_train_bytes`、`free_before_bytes`、`prepare_seconds` を確認する。
+共有分はジョブ全体で1回だけ数える。各子のピークと CUDA コンテキスト用にも空きが必要。
+配置は checkpoint の照合対象に含めない。計時で子が失敗した並列数は速度比較から外し、後続も測って終了コード1を返す。
 
 ```bash
 entry=src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh
 teacher=match001-v1
-bash "$entry" plan time-group "$teacher" 3 e003c
-bash "$entry" plan train-group "$teacher" 1 e003a e003b e003c e003d e003e e003f
-bash "$entry" plan train-group "$teacher" 1 "e003b@$interrupted_run"
+bash "$entry" plan time-group "$teacher" 3 --feature-placement gpu e003c
+bash "$entry" plan train-group "$teacher" 3 --feature-placement gpu e003a e003b e003d e003e e003f
+bash "$entry" plan train-group "$teacher" 1 --feature-placement host "e003b@$interrupted_run"
 bash "$entry" plan evaluate-group "$teacher" 1 "e003a@$train_run" "e003b@$resumed_run"
 .venv/bin/python -m src.tasks.mono_scene_fm.evaluation.compare paired.json "$eval_a/e003a" "$eval_b/e003b"
 ```
@@ -276,7 +289,7 @@ bash "$entry" plan evaluate-group "$teacher" 1 "e003a@$train_run" "e003b@$resume
    `summary.json` の `points_sha256` が共通か確認し、768×448での中央値・16/32/64 px以内率を見る。
    16 px 格子は `mean_2x2` に32 px平均の結果も残す。
 2. 映像エンコーダの球・骨盤の順位和の上位2つ（同点は骨盤）で c・d を実行する。
-   先に `bash "$entry" plan time-group "$teacher" 1 e005-dinov3-fm` などで
+   先に `bash "$entry" plan time-group "$teacher" 1 --feature-placement host e005-dinov3-fm` などで
    `results[0].projected_update_hours` を確認し、1.5 GPU時間を超える見込みなら開始前にリードが判断する。
 3. DINOv3 と V-JEPA が同方式の Qwen4 以上の骨盤精度で予算が残る場合だけ
    `e005-concat-fm`・`e005-concat-diffusion` を使う。

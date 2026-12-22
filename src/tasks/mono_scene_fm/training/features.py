@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,30 @@ from ..features.inputs import INPUT_SHA, MODEL, REVISION, Row, VideoInputs
 from ..features.runtime import MODEL_SHA
 from ..features.store import check_example, example_key, metadata
 from ..generate_dataset.inputs import Arrays
+
+
+def file_identity(path: Path) -> tuple[int, int, int, int]:
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+@dataclass(frozen=True)
+class GridFile:
+    """A verified mmap descriptor, never a huge pickled CPU tensor."""
+
+    path: Path
+    shape: tuple[int, ...]
+    stamp: tuple[int, int, int, int]
+
+    def open(self) -> Tensor:
+        grid = load_file(self.path, device="cpu", backend="mmap")["features"]
+        if (
+            grid.shape != self.shape
+            or grid.dtype != torch.bfloat16
+            or file_identity(self.path) != self.stamp
+        ):
+            raise ValueError(f"Feature tensor changed after verification: {self.path}")
+        return grid
 
 
 class Stream:
@@ -110,7 +135,7 @@ class Stream:
             self.manifest_sha = file_sha256(path)
             self.records = {example_key(r): r for r in doc["examples"]}
 
-    def read(self, row: Row, table: Arrays) -> Tensor:
+    def verify(self, row: Row, table: Arrays) -> GridFile:
         key = example_key(row)
         expected = metadata(row, table, self.identity)
         expected["shape"] = self.spec.shape(row["frames"])
@@ -125,6 +150,8 @@ class Stream:
         if stride == 2 and not np.array_equal(table["patch_center_s"], centers):
             raise ValueError("Feature centers disagree with the output timeline")
         expected["patch_center_s"] = centers.tolist()
+        path = self.root / key / "features.safetensors"
+        stamp = file_identity(path)
         if self.spec.kind == "lm":
             record = check_example(self.root, expected)
             if not self.smoke and self.records[key] != record:
@@ -153,12 +180,7 @@ class Stream:
             ):
                 raise ValueError(f"{key}: encoder record mismatch")
         self.checked[key] = record["meta_sha256"]
-        grid = load_file(self.root / record["file"], device="cpu", backend="mmap")[
-            "features"
-        ]
-        if list(grid.shape) != expected["shape"] or grid.dtype != torch.bfloat16:
-            raise ValueError("Feature tensor changed after verification")
-        return grid
+        return GridFile(self.root / record["file"], tuple(expected["shape"]), stamp)
 
     def provenance(self) -> Row:
         return dict(

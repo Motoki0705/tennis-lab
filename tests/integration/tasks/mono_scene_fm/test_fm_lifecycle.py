@@ -945,3 +945,180 @@ def test_progress_h264_has_synchronized_tracks(tmp_path: Path, view: str) -> Non
             frames = list(container.decode(stream))
             assert len(frames) == e.frames
             assert all(f.pts * f.time_base * 30 == k for k, f in enumerate(frames))
+
+
+def test_resident_matches_host_and_cross_placement_resume(
+    files, tmp_path: Path
+) -> None:
+    from dataclasses import replace
+
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+    from src.tasks.mono_scene_fm.training.data import verify_dataset
+    from src.tasks.mono_scene_fm.training.placement import (
+        PreparedData,
+        resident_storage,
+    )
+
+    cfg = experiments()["e003c"].model_copy(
+        update=dict(
+            width=16,
+            heads=2,
+            layers=1,
+            updates=4,
+            warmup_updates=1,
+            checkpoint_every=2,
+            validate_every=2,
+        )
+    )
+    spec = cfg.features[0].model_copy(update={"version": files[1].name})
+    cfg = cfg.model_copy(update={"features": (spec,)})
+    pair = verify_dataset(*files, smoke=True, specs=cfg.features)
+    first = pair.train[0]
+    val = replace(first, row={**first.row, "split": "val"})
+    verified = replace(pair, val=[val], identity={**pair.identity, "smoke": False})
+    host = load_dataset(*files, smoke=True, specs=cfg.features)
+    host = replace(host, identity=verified.identity, val=[val.open()])
+    required = sum(
+        e.features.nbytes for e in host.train if isinstance(e.features, torch.Tensor)
+    )
+    with pytest.raises(
+        MemoryError, match=f"{required} bytes, {required - 1} bytes free"
+    ):
+        resident_storage(verified, CPU, required - 1)
+    rng = torch.get_rng_state()
+    storage = resident_storage(verified, CPU, required)
+    cached = PreparedData(verified, storage, 0, required)
+    shared = cached.open()
+    assert torch.equal(rng, torch.get_rng_state())
+    assert storage.dtype == torch.bfloat16 and storage.nbytes == required
+    assert shared.identity == host.identity
+    assert shared.resident and not host.resident
+    for a, b in zip(shared.train, host.train, strict=True):
+        assert isinstance(a.features, torch.Tensor)
+        assert a.features.untyped_storage().data_ptr() == storage.data_ptr()
+        torch.testing.assert_close(a.features, b.features, atol=0, rtol=0)
+    grid = shared.val[0].features
+    assert isinstance(grid, torch.Tensor) and grid.device == CPU
+    assert grid.untyped_storage().data_ptr() != storage.data_ptr()
+    runs = [
+        LocalArtifactStore(tmp_path / name) for name in ("host", "resident", "resumed")
+    ]
+    baseline = train(cfg, host, runs[0], "same", CPU)
+    result = train(cfg, shared, runs[1], "same", CPU)
+    train(cfg, shared, runs[2], "same", CPU, runs[0].local_root / RECOVERY[1])
+    assert baseline["feature_bytes"] == 2 * required
+    assert result["feature_bytes"] == result["prefetch_wait_seconds"] == 0
+
+    def trace(run: LocalArtifactStore):
+        log = run.local_root / "logs/version_0/metrics.jsonl"
+        return [
+            (r["name"], r["train"], r.get("val"), r["grad_norm_before_clip"])
+            for r in map(json.loads, log.read_text().splitlines())
+        ]
+
+    assert trace(runs[0]) == trace(runs[1])
+    assert trace(runs[0])[2:] == trace(runs[2])
+    original = torch.load(runs[0].local_root / LAST, weights_only=True)
+    for run in runs[1:]:
+        saved = torch.load(run.local_root / LAST, weights_only=True)
+        assert original["config"] == saved["config"]
+        assert original["dataset"] == saved["dataset"]
+        for key in ("model", "ema", "optimizer", "scheduler", "rng", "dropout_rng"):
+            torch.testing.assert_close(original[key], saved[key], atol=0, rtol=0)
+
+
+def _shared_reader(prepared, gate, fail: bool, output: Path) -> None:
+    import os
+
+    assert prepared.storage.is_shared()
+    data = prepared.open()
+    gate.wait()
+    if fail:
+        os._exit(17)  # Simulate a process dying without any Python cleanup.
+    torch.save([e.features.clone() for e in data.train], output)
+
+
+def test_spawn_keeps_parent_features_after_abnormal_exit(files, tmp_path: Path) -> None:
+    import multiprocessing as mp
+
+    from src.tasks.mono_scene_fm.scripts.group import parse_jobs, supervise
+    from src.tasks.mono_scene_fm.training.data import verify_dataset
+    from src.tasks.mono_scene_fm.training.placement import (
+        PreparedData,
+        resident_storage,
+        spawn_and_join,
+    )
+
+    verified = verify_dataset(*files, smoke=True)
+    storage = resident_storage(verified, CPU, 10**8)
+    prepared = PreparedData(verified, storage, 0, None)
+    expected = storage.clone()
+    # Neither child should reopen train grids after the parent has staged them.
+    for row in verified.train:
+        row.files[0].path.unlink()
+    gate = mp.get_context("spawn").Barrier(2, timeout=30)
+    target = tmp_path / "survivor.pt"
+
+    def launch(job):
+        return spawn_and_join(
+            _shared_reader, prepared, gate, job.name == "e003a", target
+        )
+
+    statuses = supervise(parse_jobs(["e003a", "e003b"], "train-group"), 2, launch)
+    assert [r["returncode"] for r in statuses] == [17, 0]
+    assert torch.equal(storage, expected)
+    surviving = torch.load(target, weights_only=True)
+    assert torch.equal(torch.cat([t.flatten() for t in surviving]), expected)
+    torch.testing.assert_close(
+        prepared.open().train[0].features, surviving[0], atol=0, rtol=0
+    )
+
+
+def test_resident_timing_uses_s2_only_and_host_detects_replaced_grid(
+    files, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from contextlib import nullcontext
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+    from src.tasks.mono_scene_fm.scripts import flow
+    from src.tasks.mono_scene_fm.training import benchmark, timing
+    from src.tasks.mono_scene_fm.training.data import verify_dataset
+    from src.tasks.mono_scene_fm.training.placement import (
+        PreparedData,
+        resident_storage,
+    )
+
+    source, cache, _ = files
+    original = experiments()["e003c"]
+    spec = original.features[0].model_copy(update={"version": cache.name})
+    cfg = original.model_copy(
+        update=dict(width=16, heads=2, layers=1, features=(spec,))
+    )
+    verified = verify_dataset(*files, smoke=True, specs=cfg.features)
+    extra = replace(
+        verified.train[0], row={**verified.train[0].row, "clip": "clip_001"}
+    )
+    verified = replace(
+        verified, train=[extra, *verified.train], identity=dict(smoke=False)
+    )
+    storage = resident_storage(verified, CPU, 10**8)
+    source.rows.extend(dict(split="train", frames=3) for _ in range(174))
+    monkeypatch.setattr(timing, "PAIRS", 4)
+    monkeypatch.setattr(flow, "gpu_device", lambda: CPU)
+    monkeypatch.setattr(benchmark, "experiments", lambda: {"e003c": cfg})
+    monkeypatch.setattr(benchmark, "sdpa_kernel", lambda _: nullcontext())
+    prepared = PreparedData(verified, storage, 0, 10**8)
+    benchmark._worker(0, "e003c", tmp_path, Mock(), Mock(), source, prepared)
+    measurements = json.loads((tmp_path / "0.json").read_text())
+    assert measurements["loaded_train_examples"] == 3
+    assert measurements["train_examples"] == 176
+    assert list(measurements["examples"]) == ["clip_057-cam0", "clip_035-cam0"]
+    assert measurements["feature_bytes"] == measurements["prefetch_wait_seconds"] == 0
+    path = extra.files[0].path
+    newer = path.with_suffix(".new")
+    newer.write_bytes(path.read_bytes())
+    newer.replace(path)
+    with pytest.raises(ValueError, match="changed after verification"):
+        verified.open()

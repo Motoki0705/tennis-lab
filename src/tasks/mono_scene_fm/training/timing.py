@@ -15,7 +15,7 @@ from src.tennis_scene.analytics.ingest.input_files import json_object
 from ..configuration.flow import FlowConfig
 from ..features.inputs import Row, VideoInputs
 from ..models.transformer import Velocity
-from .data import Dataset, statistics
+from .data import S2_KEYS, Dataset, statistics
 from .runner import Updater, updates
 
 PAIRS = 20
@@ -98,18 +98,20 @@ def time_updates(
     *,
     ready: Callable[[], object] | None = None,
 ) -> Row:
+    # GPU timing keeps the full production train set resident during all trials.
+    pair = sorted((e for e in data.train if e.name in S2_KEYS), key=lambda e: e.frames)
     if (
         cfg.purpose != "production"
-        or not data.identity["smoke"]
-        or len(data.train) != 2
+        or (not data.identity["smoke"] and not data.resident)
+        or len(pair) != 2
+        or {e.name for e in pair} != S2_KEYS
     ):
-        raise ValueError("s3time requires production settings and the S2 pair")
-    pair = sorted(data.train, key=lambda e: e.frames)
+        raise ValueError("Timing requires production settings and the S2 pair")
     torch.manual_seed(cfg.seed)
     rng = torch.Generator(device=device).manual_seed(cfg.seed)
     stats = statistics(pair, temporal=bool(cfg.temporal_weight)).to(device)
     updater = Updater(Velocity(cfg).to(device), stats, rng)
-    sequence = updates(updater, pair, [0, 1] * PAIRS)
+    sequence = updates(updater, pair, [0, 1] * PAIRS, resident=data.resident)
     rows = [next(sequence) for _ in range(2 * SKIP_PAIRS)]
     if ready is not None:
         ready()

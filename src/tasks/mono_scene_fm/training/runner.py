@@ -191,11 +191,18 @@ class Updater:
 
 
 def updates(
-    updater: Updater, examples: list[Example], order: Iterable[int]
+    updater: Updater,
+    examples: list[Example],
+    order: Iterable[int],
+    *,
+    resident: bool = False,
 ) -> Iterator[Row]:
-    if not updater.model.cfg.features:
+    if resident or not updater.model.cfg.features:
         for index in order:
-            yield updater.step(examples[index])
+            row = updater.step(examples[index])
+            if resident:
+                row.update(feature_bytes=0, prefetch_wait_seconds=0.0)
+            yield row
         return
     for sample, waited, size in prefetch(
         examples, order, pin=updater.rng.device.type == "cuda"
@@ -278,7 +285,7 @@ def train(
     order = (order_at(i, len(data.train), cfg.seed) for i in range(start, cfg.updates))
     io_wait = 0.0
     byte_count = 0
-    for row in updates(updater, data.train, order):
+    for row in updates(updater, data.train, order, resident=data.resident):
         io_wait += row.get("prefetch_wait_seconds", 0.0)
         byte_count += row.get("feature_bytes", 0)
         step = row["step"]

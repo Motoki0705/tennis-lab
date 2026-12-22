@@ -32,6 +32,7 @@ from ..features.inputs import Row, VideoInputs
 from ..features.paths import feature_directory
 from ..inference.euler import generate
 from ..training.data import load_dataset
+from ..training.placement import PreparedData
 from ..training.runner import LAST, RECOVERY, reproduce, restore, train
 from ..training.timing import time_updates, timing_config
 from ..visualization.replay import replay
@@ -85,7 +86,7 @@ def gpu_device() -> torch.device:
     return device
 
 
-def main() -> None:
+def main(argv: list[str] | None = None, prepared: PreparedData | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "stage",
@@ -96,7 +97,7 @@ def main() -> None:
     parser.add_argument("config")
     parser.add_argument("run", nargs="?")
     parser.add_argument("names", nargs="*")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     stage = args.stage
     smoke = stage in ("s3", "s4")
     timing = stage == "s3time"
@@ -130,15 +131,21 @@ def main() -> None:
         output.mkdir()
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     start = time.monotonic()
-    source = VideoInputs(root / "data/4891-match001-v1")
-    dataset = load_dataset(
-        source,
-        directories,
-        root / "data/mono_scene_fm" / args.teacher / "teacher",
-        smoke=smoke or timing,
-        specs=cfg.features,
-        probe=stage == "probe",
-    )
+    source = None
+    if prepared is None:
+        source = VideoInputs(root / "data/4891-match001-v1")
+        dataset = load_dataset(
+            source,
+            directories,
+            root / "data/mono_scene_fm" / args.teacher / "teacher",
+            smoke=smoke or timing,
+            specs=cfg.features,
+            probe=stage == "probe",
+        )
+    else:
+        if not grouped or stage != "train":
+            raise ValueError("Only train-group can supply prepared features")
+        dataset = prepared.open()
     cfg = dataset.bind(cfg)
     info: Row = dict(
         stage=stage,
@@ -152,6 +159,8 @@ def main() -> None:
         data_seconds=time.monotonic() - start,
         source_run=args.run,
     )
+    if prepared is not None:
+        info.update(prepared.summary())
     if grouped:
         info["experiment"] = args.config
     if not timing:
@@ -167,6 +176,7 @@ def main() -> None:
             )
             info["source_sha256"] = file_sha256(checkpoint)
         if timing:
+            assert source is not None
             info["result"] = time_updates(cfg, dataset, source, device)
         elif stage == "probe":
             info["result"] = dict(
@@ -195,6 +205,7 @@ def main() -> None:
                         else evaluate(model, stats, dataset.val, body, output)
                     )
                 else:
+                    assert source is not None
                     val = {e.name: e for e in dataset.val}
                     if not args.names or not set(args.names) <= val.keys():
                         raise ValueError("Select val examples from ranking.json")

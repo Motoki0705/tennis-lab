@@ -21,8 +21,10 @@ from ..features.store import example_key
 from ..generate_dataset.inputs import CAMERAS, Arrays
 from ..models.state import Scene, Statistics
 from ..models.transformer import FeatureGrid
-from .features import Stream
+from .features import GridFile, Stream
 from .temporal import train_rms
+
+S2_KEYS = {"clip_057-cam0", "clip_035-cam0"}
 
 
 @dataclass(frozen=True)
@@ -30,7 +32,9 @@ class Example:
     row: Row
     table: Arrays
     teacher: Arrays
-    features: FeatureGrid  # immutable CPU mappings
+    features: (
+        FeatureGrid  # read-only host mappings or views into the shared train storage
+    )
 
     @property
     def name(self) -> str:
@@ -115,6 +119,7 @@ class Dataset:
     val: list[Example]
     identity: Row
     specs: tuple[FeatureSpec, ...] = ()
+    resident: bool = False
 
     def bind(self, cfg: FlowConfig) -> FlowConfig:
         """Use the verified manifest dimensions and revisions for the checkpoint."""
@@ -126,6 +131,55 @@ class Dataset:
         return resolved
 
 
+@dataclass(frozen=True)
+class VerifiedExample:
+    row: Row
+    table: Arrays
+    teacher: Arrays
+    files: tuple[GridFile, ...]
+
+    def open(self, resident: torch.Tensor | None = None) -> Example:
+        features: FeatureGrid
+        if resident is not None:
+            features = resident.view(self.files[0].shape)
+        else:
+            grids = tuple(file.open() for file in self.files)
+            features = grids[0] if len(grids) == 1 else grids
+        return Example(self.row, self.table, self.teacher, features)
+
+
+@dataclass(frozen=True)
+class VerifiedDataset:
+    train: list[VerifiedExample]
+    val: list[VerifiedExample]
+    identity: Row
+    specs: tuple[FeatureSpec, ...]
+
+    def train_sizes(self) -> list[int]:
+        if not self.train or any(len(e.files) != 1 for e in self.train):
+            raise ValueError("Resident training requires a single stream")
+        return [torch.Size(e.files[0].shape).numel() for e in self.train]
+
+    def open(self, storage: torch.Tensor | None = None) -> Dataset:
+        if storage is None:
+            train = [e.open() for e in self.train]
+        else:
+            if storage.dtype != torch.bfloat16 or storage.ndim != 1:
+                raise ValueError("Expected flat BF16 train storage")
+            sizes = self.train_sizes()
+            train = [
+                e.open(view)
+                for e, view in zip(self.train, storage.split(sizes), strict=True)
+            ]
+        return Dataset(
+            train,
+            [e.open() for e in self.val],
+            self.identity,
+            self.specs,
+            resident=storage is not None,
+        )
+
+
 def load_dataset(
     source: VideoInputs,
     features: Path | tuple[Path, ...],
@@ -135,6 +189,20 @@ def load_dataset(
     specs: tuple[FeatureSpec, ...] = (),
     probe: bool = False,
 ) -> Dataset:
+    return verify_dataset(
+        source, features, teacher, smoke=smoke, specs=specs, probe=probe
+    ).open()
+
+
+def verify_dataset(
+    source: VideoInputs,
+    features: Path | tuple[Path, ...],
+    teacher: Path,
+    *,
+    smoke: bool,
+    specs: tuple[FeatureSpec, ...] = (),
+    probe: bool = False,
+) -> VerifiedDataset:
     """S2 may have only version.json and two verified examples, before 'all'."""
     if probe and (smoke or len(specs) != 1):
         raise ValueError(
@@ -174,7 +242,7 @@ def load_dataset(
         and targets.keys() != known
     ):
         raise ValueError("Duplicate, missing or unselected teacher examples")
-    splits: dict[str, list[Example]] = {"train": [], "val": []}
+    splits: dict[str, list[VerifiedExample]] = {"train": [], "val": []}
     selected = set()
     if probe:
         for split, stride in (("train", 11), ("val", 3)):
@@ -184,19 +252,17 @@ def load_dataset(
         if probe and row["clip"] not in selected:
             continue
         key = example_key(row)
-        if smoke and key not in {"clip_057-cam0", "clip_035-cam0"}:
+        if smoke and key not in S2_KEYS:
             continue
         table = source.read(row)
         t = read_teacher(teacher, targets[key], row, table)
-        grids = tuple(stream.read(row, table) for stream in streams)
-        splits[row["split"]].append(
-            Example(row, table, t, grids[0] if len(grids) == 1 else grids)
-        )
+        files = tuple(stream.verify(row, table) for stream in streams)
+        splits[row["split"]].append(VerifiedExample(row, table, t, files))
 
     expected = (16, 16) if probe else (2, 0) if smoke else (176, 44)
     if (len(splits["train"]), len(splits["val"])) != expected:
         raise ValueError("Unexpected split sizes")
-    return Dataset(
+    return VerifiedDataset(
         **splits,
         specs=tuple(stream.spec for stream in streams) if specs else (),
         identity=dict(
