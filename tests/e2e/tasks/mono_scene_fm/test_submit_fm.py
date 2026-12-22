@@ -28,7 +28,20 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
         ("time-group match001-v1 1 --feature-placement host e003c", False),
         ("time-group match001-v1 1 --feature-placement pinned e004-27b-fm", True),
         ("time-group match001-v1 2 --feature-placement pinned e005-dinov3-fm", True),
-        ("train-group match001-v1 3 --feature-placement pinned e005-vjepa-fm", True),
+        (
+            "time-group match001-v1 3 --feature-placement pinned e011-vjepa-diffusion",
+            True,
+        ),
+        (
+            "train-group match001-v1 3 --feature-placement pinned "
+            "e005-vjepa-fm e005-vjepa-diffusion e011-vjepa-fm e011-vjepa-diffusion",
+            True,
+        ),
+        (
+            "evaluate-group match001-v1 1 e011-vjepa-fm@20261223T015100Z-00ff "
+            "e011-vjepa-diffusion@20261223T015100Z-00ff",
+            False,
+        ),
         ("time-group match001-v1 3 --feature-placement gpu e004-4b-fm", True),
         ("time-group match001-v1 1 --feature-placement host e005-da3-fm", False),
     ],

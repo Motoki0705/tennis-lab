@@ -16,7 +16,12 @@ from src.tasks.mono_scene_fm.training.runner import optimizer_for
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     configs = experiments()
-    assert len(configs) == 44
+    assert len(configs) == 46
+    for method, base in (("fm", "e009k"), ("diffusion", "e010b-diffusion")):
+        vjepa = configs[f"e005-vjepa-{method}"].features
+        assert configs[f"e011-vjepa-{method}"] == configs[base].model_copy(
+            update={"features": vjepa}
+        )
     assert configs["e010d-fm"] == configs["e009k"].model_copy(
         update={"visual": False, "features": ()}
     )
@@ -62,7 +67,9 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         size = sizes[name.split("-")[1]] if name.startswith("e008") else (384, 6, 6)
         assert (cfg.width, cfg.heads, cfg.layers, cfg.steps) == (*size, 16)
         assert cfg.temporal_weight == (
-            0.5 if name in {"e007g", "e007h", "e010b-diffusion"} else 0
+            0.5
+            if name in {"e007g", "e007h", "e010b-diffusion", "e011-vjepa-diffusion"}
+            else 0
         )
         assert cfg.noise_sigma_frames == (
             4 if name in smooth or name == "e010a-fm" else 0

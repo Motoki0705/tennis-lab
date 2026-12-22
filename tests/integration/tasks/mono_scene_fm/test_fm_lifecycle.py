@@ -1463,3 +1463,109 @@ def test_pinned_worker_times_full_epoch_without_s2_repetition(
     assert result["effective_gb_per_s"] == pytest.approx(
         result["feature_bytes"] / 1e9 / (result["end"] - result["start"])
     )
+
+
+def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypatch):
+    from contextlib import ExitStack
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+    from src.tasks.mono_scene_fm.evaluation.diagnostics import evaluate_development
+    from src.tasks.mono_scene_fm.scripts import flow
+    from src.tasks.mono_scene_fm.training import placement
+    from src.tasks.mono_scene_fm.training.data import verify_dataset
+
+    monkeypatch.chdir(tmp_path)
+    body = feedback_body(tmp_path, monkeypatch)
+    runtime = _fake_registration(monkeypatch, tmp_path)
+    source, _, teacher = files
+    configs = experiments()
+    names = [f"e{n}-vjepa-{m}" for n in ("005", "011") for m in ("fm", "diffusion")]
+    (spec,) = configs[names[0]].features
+    root = tmp_path / spec.version
+    identity = dict(
+        version=root.name,
+        model=spec.backbone,
+        revision="test",
+        model_files_sha256="a" * 64,
+        frozen=dict(trainable=0, training_modules=0),
+        kind="video",
+        grid=[28, 48],
+        dim=1664,
+        frame_stride=2,
+    )
+    bind_version(root, identity)
+    poses = []
+    for row in source.rows:
+        table = source.read(row)
+        meta = metadata(row, table, identity)
+        save_example(root, torch.randn(meta["shape"], dtype=torch.bfloat16), meta)
+        joints = torch.zeros(row["frames"], 4, 17, 4)
+        joints[:, :, 5:] = torch.tensor([380.0, 200.0, 0.9, 1.0])
+        camera = torch.tensor(np.column_stack([table[k] for k in ("K", "R", "t")]))
+        poses.append(torch.cat((joints.flatten(), camera.float().flatten())))
+
+    # Reuse the short S2 fixture for both modalities and one validation view.
+    pair = verify_dataset(source, root, teacher, smoke=True, specs=(spec,))
+    val = replace(pair.train[0], row=dict(pair.train[0].row, split="val"))
+    plain = replace(pair, val=[val], identity=dict(pair.identity, smoke=False))
+    posed = replace(
+        plain,
+        poses=torch.cat([*poses, poses[0]]),
+        identity=dict(plain.identity, skeleton_sha256="synthetic"),
+    )
+    monkeypatch.setattr(flow, "gpu_device", lambda: CPU)
+    monkeypatch.setattr(placement, "VideoInputs", lambda _: source)
+    monkeypatch.setattr(
+        placement,
+        "verify_dataset",
+        lambda *args, skeleton, **kw: posed if skeleton else plain,
+    )
+    budget = Mock(return_value={})
+    monkeypatch.setattr(placement, "budget", budget)
+    with ExitStack() as resources:
+        _, group = placement.prepare_group(
+            names, "v1", "pinned", timing=False, parallel=3, resources=resources
+        )
+        budget.assert_called_once_with([sum(pair.train_sizes())], 3)
+        assert runtime.cudaHostRegister.call_count == 1
+        assert len({id(g.region) for g in group.values()}) == 1
+        assert group[names[0]].verified.poses is None
+        for name in names[2:]:
+            store = LocalArtifactStore(tmp_path / name)
+            with group[name].worker(CPU) as (data, info):
+                cfg = data.bind(configs[name]).model_copy(
+                    update=dict(
+                        width=16,
+                        heads=2,
+                        layers=1,
+                        steps=2,
+                        updates=6,
+                        warmup_updates=1,
+                    )
+                )
+                assert data.pinned and data.train[0].pose is not None
+                timed = time_updates(cfg, data, source, CPU)
+                assert timed["feature_bytes"] == info["shared_train_bytes"]
+                result = train(cfg, data, store, "train", CPU)
+                assert result["feature_bytes"] == 3 * timed["feature_bytes"]
+                log = (store.local_root / "logs/version_0/metrics.jsonl").read_text()
+                assert {json.loads(line)["feedback"] for line in log.splitlines()} == {
+                    True,
+                    False,
+                }
+                assert ("temporal" in result["final"]["train"]) == bool(
+                    cfg.temporal_weight
+                )
+            # Evaluation reopens the BF16 files on the host, without pinned storage.
+            host = posed.open()
+            assert host.bind(configs[name]).features == cfg.features
+            model, stats, _ = restore(store.local_root / LAST, cfg, host, "eval", CPU)
+            dev = development_data(host.val[0])
+            report = evaluate_development(
+                model, stats, dev, body, tmp_path / f"eval-{name}"
+            )
+            assert report["generation_weights"] == "ema"
+            assert np.isfinite(report["seed0"]["ball_m"])
+            assert np.isfinite(report["wrong_video"]["pelvis_m"])
