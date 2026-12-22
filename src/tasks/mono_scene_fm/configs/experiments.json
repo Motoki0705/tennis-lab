@@ -63,6 +63,8 @@
     "e009m-diffusion": ["d", [], 42, {"skeleton": true, "visual": false}],
     "e007g": ["c", ["q4"], 42, {"temporal_weight": 0.5}],
     "e007h": ["d", ["q4"], 42, {"temporal_weight": 0.5}],
+    "e007n-fm": ["c", ["q4"], 42, {"noise_sigma_frames": 4}],
+    "e007o-diffusion": ["d", ["q4"], 42, {"noise_sigma_frames": 4}],
     "e008-s-fm": ["c", ["q4"], 42, {"size": "s"}],
     "e008-s-diffusion": ["d", ["q4"], 42, {"size": "s"}],
     "e008-l-fm": ["c", ["q4"], 42, {"size": "l"}],

@@ -29,6 +29,7 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
         if overrides.keys() - {
             "pack_2x2",
             "temporal_weight",
+            "noise_sigma_frames",
             "skeleton",
             "feedback_limit",
             "visual",

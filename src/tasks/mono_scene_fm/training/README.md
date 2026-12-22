@@ -12,6 +12,7 @@
 | E004 Qwen3.8-27B / 3.5-4B | FM / diffusion | zero_mix | split＋投影 |
 | E005 DINOv3 L / V-JEPA 2.1 G / DA3 L / DINOv3＋V-JEPA | FM / diffusion | zero_mix | split＋投影 |
 | E007 g / h | FM / diffusion | zero_mix | split＋投影＋選手の時系列 |
+| E007 n / o（選手の初期雑音に時間相関） | FM / diffusion | zero_mix | split＋投影 |
 | E008 S / L / XL | FM / diffusion | zero_mix | split＋投影 |
 | E009 i / j、k / l、m | FM / diffusion | zero_mix | split＋投影 |
 
@@ -35,6 +36,13 @@ E002 の32万更新は A100 の `s3time`（LSF 4680）で1更新0.078秒、計�
 - diffusion は `x_s=sin(πs/2)x+cos(πs/2)ε`、目標 x の等重み MSE。出力が x̂。
   DDIM（η=0）で各左端の x̂ から ε を求め、次の係数で混ぜ直す。16歩目は x̂ を返す。
 - 回帰は s と状態入力を0に固定し、x を1回で予測する。8 seed の結果は同一。
+
+`noise_sigma_frames` は出力の30 Hz 時間軸で測る。既定の0では従来の独立雑音を同じ順で引く。
+正の σ では学習・生成・s=0 診断で、各選手の骨盤・全身向き・身体姿勢の雑音だけを成分別に平滑する。
+時刻 k の重みはクリップ内の全 j に対して `exp(−(k−j)²/(2σ²))` を並べたベクトルを長さ1に正規化する。
+長さごとに計算し、両端や1時刻のクリップでも分散は1。球・β・scale は独立雑音のまま。
+元映像が30 fps 以外でも、[入力表](../generate_dataset/inputs.py)で30 Hz に対応付けた時刻を使う。別の出力 fps は扱わない。
+回帰は σ=0 のみ。旧 checkpoint の省略値は0とし、再開・評価では設定との一致を検査する。
 
 ## 共通ネットワーク
 
@@ -110,7 +118,7 @@ S3・S4・`s3time`・host 配置の `time-group` は `clip_057-cam0`、`clip_035
    画素差を32で割った各座標の Huber（δ=1）を物体種別に平均し、2項の和を0.5倍して加える。
    3Dと同じマスク内で予測奥行きが0.1 m未満の点は除き、`excluded_{ball,pelvis}_fraction` に記録する。
    有効数0の項は0。E009 の k・l に限り、生成中の投影にも校正を使う。
-   [E007](temporal.py) は球を除き、標準化した誤差 x̂−x の1階・2階差分を選手別に求める。
+   [E007 g・h](temporal.py) は球を除き、標準化した誤差 x̂−x の1階・2階差分を選手別に求める。
    連続する有効な2・3時刻だけを使う。train の標準化教師の差分 RMS を全有効要素で
    pelvis・root・body × 各階ごとに求め（下限 1e−6）、`temporal_rms` として保存する。
    誤差の差分をこの RMS で割った Huber（δ=1）の6群平均を0.5倍して足す。重み0では計算しない。

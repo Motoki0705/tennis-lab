@@ -16,7 +16,12 @@ from src.tasks.mono_scene_fm.training.runner import optimizer_for
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     configs = experiments()
-    assert len(configs) == 38
+    assert len(configs) == 40
+    smooth = {"e007n-fm": "e003c", "e007o-diffusion": "e003d"}
+    for name, base in smooth.items():
+        assert configs[name] == configs[base].model_copy(
+            update={"noise_sigma_frames": 4.0}
+        )
     for base, observed, feedback in (
         ("e003c", "e009i", "e009k"),
         ("e003d", "e009j", "e009l"),
@@ -43,7 +48,8 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         sizes = {"s": (256, 4, 4), "l": (512, 8, 8), "xl": (768, 12, 12)}
         size = sizes[name.split("-")[1]] if name.startswith("e008") else (384, 6, 6)
         assert (cfg.width, cfg.heads, cfg.layers, cfg.steps) == (*size, 16)
-        assert cfg.temporal_weight == (0.5 if name.startswith("e007") else 0)
+        assert cfg.temporal_weight == (0.5 if name in {"e007g", "e007h"} else 0)
+        assert cfg.noise_sigma_frames == (4 if name in smooth else 0)
         assert not cfg.pack_2x2
         assert (cfg.updates, cfg.warmup_updates, cfg.schedule, cfg.learning_rate) == (
             30000,
@@ -225,3 +231,104 @@ def test_full_width_feature_projection_and_shape_rejection(name) -> None:
     torch.testing.assert_close(model.condition(grids, 2).visual, expected)
     with pytest.raises(ValueError, match="grids"):
         model.condition((*grids[:-1], grids[-1][:, :, :23]), 2)
+
+
+@pytest.mark.parametrize("name", ["e003c", "e003d"])
+def test_zero_sigma_preserves_original_draws_and_rng(name) -> None:
+    cfg = experiments()[name]
+    legacy = FlowConfig.model_validate(cfg.model_dump(exclude={"noise_sigma_frames"}))
+    assert legacy == cfg
+    reference = torch.Generator().manual_seed(73)
+    actual = torch.Generator().manual_seed(73)
+    for frames in (1, 17, 26):
+        expected = Scene(
+            *(
+                torch.randn(shape, generator=reference)
+                for shape in ((frames, 3), (frames, 4, 135), (4, 11))
+            )
+        )
+        observed = Process(legacy).initial(frames, actual)
+        torch.testing.assert_close(observed, expected, atol=0, rtol=0)
+        assert torch.equal(actual.get_state(), reference.get_state())
+
+
+def test_invalid_noise_settings_are_rejected() -> None:
+    configs = experiments()
+    for sigma in (-1.0, math.inf, math.nan, True):
+        with pytest.raises(ValueError, match="noise_sigma_frames"):
+            FlowConfig.model_validate(
+                {**configs["e003c"].model_dump(), "noise_sigma_frames": sigma}
+            )
+    with pytest.raises(ValueError, match="noise_sigma_frames"):
+        FlowConfig.model_validate(
+            {**configs["e003e"].model_dump(), "noise_sigma_frames": 4.0}
+        )
+
+
+@pytest.mark.parametrize("frames,sigma", [(1, 4.0), (3, 4.0), (18, 1.25), (71, 4.0)])
+def test_smooth_noise_only_mixes_time_within_each_player_coordinate(
+    frames, sigma
+) -> None:
+    cfg = experiments()["e003c"].model_copy(update={"noise_sigma_frames": sigma})
+    rng = torch.Generator().manual_seed(19)
+    ref = torch.Generator().manual_seed(19)
+    white = noise(frames, ref)
+    actual = Process(cfg).initial(frames, rng)
+    assert torch.equal(rng.get_state(), ref.get_state())
+    assert torch.equal(white.ball, actual.ball)
+    assert torch.equal(white.static, actual.static)
+    assert actual.players.dtype == white.players.dtype
+    for t in range(frames):
+        weights = torch.tensor(
+            [math.exp(-0.5 * ((t - i) / sigma) ** 2) for i in range(frames)],
+            dtype=torch.float64,
+        )
+        expected = (weights[:, None, None] * white.players).sum(
+            0
+        ) / weights.square().sum().sqrt()
+        torch.testing.assert_close(
+            actual.players[t], expected.float(), atol=1e-6, rtol=1e-6
+        )
+
+
+def test_sigma_four_variance_at_every_frame_and_temporal_covariance(
+    monkeypatch,
+) -> None:
+    from src.tasks.mono_scene_fm.models import process
+
+    # Each input time has its own unit vector, exposing the exact linear filter.
+    n = 81
+    basis = noise(n, torch.Generator())
+    basis.players.zero_()
+    basis.players[:, 0, :n] = torch.eye(n)
+    monkeypatch.setattr(process, "noise", lambda frames, rng: basis)
+    eps = Process(experiments()["e007n-fm"]).initial(n, torch.Generator())
+    kernel = eps.players[:, 0, :n].double()
+    cov = kernel @ kernel.T
+    torch.testing.assert_close(
+        cov.diag(), torch.ones(n, dtype=torch.float64), atol=5e-7, rtol=0
+    )
+    for lag in (1, 4, 8, 16):
+        assert cov[40, 40 + lag].item() == pytest.approx(
+            math.exp(-(lag**2) / 64), abs=5e-7
+        )
+    assert (kernel[39] - 2 * kernel[40] + kernel[41]).norm().item() == pytest.approx(
+        0.05343, abs=1e-5
+    )
+
+
+@pytest.mark.parametrize("name", ["e007n-fm", "e007o-diffusion"])
+def test_training_and_autocast_sampling_share_initial_noise(name) -> None:
+    path = Process(experiments()[name])
+    initial = path.initial(1056, torch.Generator().manual_seed(0))
+    calls: list[torch.Tensor] = []
+
+    def predict(state, s):
+        if not calls:
+            torch.testing.assert_close(state, initial, atol=0, rtol=0)
+        calls.append(s)
+        return Scene(*(torch.zeros_like(x) for x in state))
+
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        path.sample(1056, torch.Generator().manual_seed(0), predict)
+    assert len(calls) == 16

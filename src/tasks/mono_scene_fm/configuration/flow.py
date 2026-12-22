@@ -85,6 +85,7 @@ class FlowConfig(BaseModel):
     seed: NonNegativeInt = 42
     features: tuple[FeatureSpec, ...] = ()
 
+    noise_sigma_frames: Annotated[float, Field(ge=0)] = 0.0
     temporal_weight: Annotated[float, Field(ge=0)] = 0.0
     pack_2x2: bool = False
     skeleton: bool = False
@@ -114,6 +115,10 @@ class FlowConfig(BaseModel):
             raise ValueError("Projection feedback requires skeleton inputs")
         if not self.visual and (self.features or not self.skeleton or self.pack_2x2):
             raise ValueError("A skeleton-only model must omit visual streams")
+        if self.method == "regression" and self.noise_sigma_frames:
+            raise ValueError(
+                "Regression has no initial noise. Set noise_sigma_frames to zero"
+            )
         if self.skeleton and self.method == "regression":
             raise ValueError("Skeleton experiments require FM or diffusion")
         if len({f.version for f in self.features}) != len(self.features):

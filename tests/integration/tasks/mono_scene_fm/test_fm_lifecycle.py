@@ -460,7 +460,9 @@ def test_fetch_uses_meiji_drive_prefix_and_rejects_bad_bytes(
         flow.fetch(tmp_path / "different_run", run, True)
 
 
-@pytest.mark.parametrize("name", ["e003c", "e003d", "e003e"])
+@pytest.mark.parametrize(
+    "name", ["e003c", "e003d", "e003e", "e007n-fm", "e007o-diffusion"]
+)
 def test_three_methods_fit_and_resume_with_dropout(
     files, tmp_path: Path, name: str
 ) -> None:
@@ -492,6 +494,17 @@ def test_three_methods_fit_and_resume_with_dropout(
     assert saved["seed"] == 43
     assert saved["scheduler"]["last_epoch"] == 32
     reproduce(model, stats, data.train, saved)
+    assert saved["config"]["noise_sigma_frames"] == cfg.noise_sigma_frames
+    if cfg.noise_sigma_frames:
+        full = torch.load(run.local_root / LAST, weights_only=True)
+        for key in ("model", "ema", "optimizer", "scheduler", "rng", "dropout_rng"):
+            torch.testing.assert_close(full[key], saved[key], atol=0, rtol=0)
+        wrong = cfg.model_copy(update={"noise_sigma_frames": 0.0})
+        for checkpoint, final in [(LAST, True), (RECOVERY[1], False)]:
+            with pytest.raises(ValueError, match="Incompatible checkpoint"):
+                restore(
+                    run.local_root / checkpoint, wrong, data, "trial", CPU, final=final
+                )
 
 
 def test_legacy_checkpoint_and_exact_original_fm_objective(

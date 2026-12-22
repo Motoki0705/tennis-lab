@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 import torch
 from torch import Tensor
+from torch.nn.functional import normalize
 
 from ..configuration.flow import FlowConfig
 from .state import Scene, noise
@@ -31,6 +32,7 @@ class Process:
     def __init__(self, cfg: FlowConfig):
         self.method = cfg.method
         self.distribution = cfg.tau
+        self.noise_sigma_frames = cfg.noise_sigma_frames
         self.steps = 1 if self.method == "regression" else cfg.steps
 
     def time(self, rng: torch.Generator, shape: tuple[int, ...] = ()) -> Tensor:
@@ -53,7 +55,20 @@ class Process:
                     for shape in ((frames, 3), (frames, 4, 135), (4, 11))
                 )
             )
-        return noise(frames, rng)
+        eps = noise(frames, rng)
+        sigma = self.noise_sigma_frames
+        if sigma == 0:
+            return eps
+
+        # Sampling may run inside BF16 autocast. Match training precision here.
+        with torch.autocast(rng.device.type, enabled=False):
+            t = torch.arange(frames, device=rng.device, dtype=torch.float64)
+            lag = ((t[:, None] - t) / sigma).to(eps.players.dtype)
+            # Restrict each row to this clip. Unit L2 norm gives variance one
+            # even at either end, with no duplicated or wrapped noise.
+            weights = normalize(torch.exp(-0.5 * lag.square()), p=2, dim=1)
+            players = weights @ eps.players.flatten(1)
+        return eps._replace(players=players.view_as(eps.players))
 
     def training_pair(self, x: Scene, eps: Scene, s: Tensor) -> tuple[Scene, Scene]:
         if self.method == "fm":
