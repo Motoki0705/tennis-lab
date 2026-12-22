@@ -56,6 +56,26 @@ bash "$s/prepare_features.sh" da3
   SHA-256 で識別する。追加の公式コードは `cache/encoder-code/{vjepa,da3}` へ取得し、commit と未変更を確認する。
   リポジトリのライセンスと著作権表示を保つ。下記の固定版以外は読み込まない。
 
+LSF の GPU を予約する前に、ログインノードの統合済み checkout で対象モデルを 1 つずつ検証する。
+`q35` は 4B、`q38` は 27B。smoke と全例抽出には同じ記録を使える。
+
+```bash
+export TENNIS_MEIJI_IA_ROOT="/hpc_share/$USER/qwen4-4891"
+s=src/tasks/mono_scene_fm/scripts/meiji
+bash "$s/prepare_features.sh" q35
+bash "$s/prepare_features.sh" q38
+```
+
+- [CPU 検証](weight_check.py) は 2 並列で隠しファイルを含む全ファイルの SHA-256 を計算する。
+  1 段目のリンク名は LFS なら SHA-256、Git 管理ファイルならヘッダー込みの Git blob ID と照合する。
+  2 段目の共有先の名前はハッシュ照合に使わない。
+- `$TENNIS_MEIJI_IA_ROOT/cache/verified-weights/<選択名>-<revision>.json` に検証時刻・commit・ファイルごとの記録を保存する。
+  GPU 側はファイルの一覧、リンク、実体のパス・サイズ・mtime_ns・inode・ctime_ns を照合する。
+  記録の欠落や不一致で停止したら、変更理由を確認してから CPU 検証をやり直す。GPU 側で重みの SHA は再計算しない。
+- `identity.weights_sha256` と `identity.model_files_sha256` は従来どおりで、`identity.weights_preverified` が真になる。
+  `summary.json` の `weight_verification` に検証時刻・検証時の commit・記録の SHA-256 を残す。
+  検証時刻は特徴版の同一性に含めない。27B の速度判定は抽出と同じ commit の smoke を使う。
+
 ```bash
 # サーバーの統合済み checkout。計画を確認し、各段階は 1 本ずつ投入
 s=src/tasks/mono_scene_fm/scripts/meiji
@@ -129,7 +149,7 @@ fi
 ## ローカル RTX 5060 Ti で 4B のみ確認する
 
 WSL の worktree で固定 revision を通常の HF cache に用意する。`prepare_features.sh local` は CPU で
-4B と 2 wheel を取得する。`../lead-4759-qa-expand/outputs/{m5-overlay,hf/hub}` は読み取りのみ。
+4B と 2 wheel を取得し、ローカルの専用 cache に 4B の事前検証記録を作る。`../lead-4759-qa-expand/outputs/{m5-overlay,hf/hub}` は読み取りのみ。
 リードが [共有キュー](../../../../.agents/skills/training-queue/SKILL.md) から実行する。
 
 ```bash
@@ -148,7 +168,7 @@ bash .agents/skills/training-queue/scripts/training_queue.sh add \
 - [Qwen3.5 の実装](https://github.com/huggingface/transformers/blob/v5.27.1/src/transformers/models/qwen3_5/modeling_qwen3_5.py)
   で M-RoPE を全系列で作り、GDN の再帰・畳み込みと full KV を同一 DynamicCache で継承する。
   映像と user メッセージは共通、非思考・生成接頭辞なし。`identity.prompt` に公式テンプレートの差を残す。
-  Qwen4 は system 文と外側の区切りがあり、最初の映像位置は 24、3 系は 10。全 shard の SHA とキーを照合する。
+  Qwen4 は system 文と外側の区切りがあり、最初の映像位置は 24、3 系は 10。全 shard の SHA は CPU で、キーは読み込み時に照合する。
   生成しないため `mtp.*` は除外し、LM head を呼ばない。4B の共有埋め込みは同一性を検査する。
 - 映像 3 種は RGB を 255 で割り、平均 (0.485, 0.456, 0.406)、標準偏差 (0.229, 0.224, 0.225) で正規化する。
   正方形化、切り抜き、間引きなし。[DINOv3](https://github.com/facebookresearch/dinov3/blob/4add255125e6cbf446c6a43c5f3028aa41b63648/LICENSE.md)

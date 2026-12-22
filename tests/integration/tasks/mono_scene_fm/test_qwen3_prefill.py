@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 import torch
 
-from src.tasks.mono_scene_fm.features import qwen3
+from src.tasks.mono_scene_fm.features import qwen3, weight_check
 from src.tasks.mono_scene_fm.features.backbones import backbone
 from src.tasks.mono_scene_fm.features.inputs import (
     VideoInputs,
@@ -144,6 +144,7 @@ def test_pinned_loader_two_shards_and_mtp_only(tmp_path: Path, links: int) -> No
     import json
     from dataclasses import replace
     from hashlib import sha256
+    from unittest.mock import patch
 
     from safetensors.torch import save_file
 
@@ -155,7 +156,8 @@ def test_pinned_loader_two_shards_and_mtp_only(tmp_path: Path, links: int) -> No
     cfg.text_config.layer_types *= 8
     cfg.text_config.tie_word_embeddings = cfg.tie_word_embeddings = True
     model = tf.Qwen3_5ForConditionalGeneration(cfg).bfloat16()
-    root = tmp_path / "models--Qwen--Qwen3.5-4B" / "snapshots" / b.spec.revision
+    cache, private = tmp_path / "hf", tmp_path / "private"
+    root = cache / "models--Qwen--Qwen3.5-4B" / "snapshots" / b.spec.revision
     cfg.save_pretrained(root)
     state = dict(model.state_dict())
     state.pop("lm_head.weight")
@@ -178,25 +180,41 @@ def test_pinned_loader_two_shards_and_mtp_only(tmp_path: Path, links: int) -> No
         shard.symlink_to(f"../../blobs/{digest}")
         if links == 2:
             # The hub-wide store uses a different key from the model's LFS SHA.
-            shared = tmp_path / "blobs" / "ee" / ("ee" + "0" * 62)
+            shared = cache / "blobs" / "ee" / ("ee" + "0" * 62)
             shared.parent.mkdir(parents=True)
             blob.rename(shared)
             blob.symlink_to(f"../../blobs/ee/{shared.name}")
 
-    loaded, row = qwen3.load(b, tmp_path)
+    record = weight_check.prepare(b, cache, private)
+    with patch.object(
+        weight_check, "file_sha256", side_effect=AssertionError("rehash")
+    ):
+        loaded, row = qwen3.load(b, cache, private)
+    assert row["weights_preverified"] is True
+    assert (
+        row["weight_verification"]["record_sha256"]
+        == sha256(record.read_bytes()).hexdigest()
+    )
+    assert row["weights_sha256"] == {
+        name: sha256((root / name).read_bytes()).hexdigest()
+        for name in set(index.values())
+    }
     assert row["excluded_mtp"] == ["mtp.test"]
     assert torch.equal(loaded.language_model.embed_tokens.weight, model.lm_head.weight)
     if links:
         assert row["weights_sha256"][shard.name] == digest
         shard.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
+        with pytest.raises(ValueError, match="Qwen snapshot changed"):
+            qwen3.load(b, cache, private)
         with pytest.raises(ValueError, match="Corrupt HF blob"):
-            qwen3.load(b, tmp_path)
+            weight_check.prepare(b, cache, private)
         shard.write_bytes(payload)
 
     index.pop("mtp.test")
     path.write_text(json.dumps(dict(weight_map=index, metadata={})))
+    weight_check.prepare(b, cache, private)
     with pytest.raises(ValueError, match="Unexpected weights"):
-        qwen3.load(b, tmp_path)
+        qwen3.load(b, cache, private)
 
 
 def test_missing_fast_kernel_fails_even_if_version_matches(

@@ -2,7 +2,7 @@
 # CPU setup, run once per component. Never install into the shared venv.
 set -euo pipefail
 umask 077
-[[ $# == 1 && $1 =~ ^(local|fla|da3|vjepa)$ ]] || exit 2
+[[ $# == 1 && $1 =~ ^(local|q35|q38|fla|da3|vjepa)$ ]] || exit 2
 export CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1
 if [[ $1 == local ]]; then
     cache="${XDG_CACHE_HOME:-$HOME/.cache}/tennis-lab/4891"
@@ -14,7 +14,15 @@ else
     python_bin="$root/venv/bin/python"
     uv="$root/opt/bin/uv"
 fi
-mkdir -p "$cache/encoder-code"
+verify_qwen_weights() {
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 HF_HUB_OFFLINE=1 \
+        "$python_bin" -m src.tasks.mono_scene_fm.features.weight_check "$1" \
+        --cache "$2" --weight-cache "$cache"
+}
+if [[ $1 == q35 || $1 == q38 ]]; then
+    verify_qwen_weights "$1" "/hpc_share/$USER/eval-3388/cache/hf"
+    exit
+fi
 if [[ $1 == local || $1 == fla ]]; then
     dest="$cache/fla-0.6.2"
     if [[ ! -e "$dest" ]]; then
@@ -26,7 +34,8 @@ if [[ $1 == local || $1 == fla ]]; then
     fi
     (cd "$dest" && sha256sum --quiet -c wheels-installed.sha256)
     if [[ $1 == local ]]; then
-        "$python_bin" - "${QWEN35_CACHE:-$HOME/.cache/huggingface/hub}" <<'PY'
+        hf="${QWEN35_CACHE:-$HOME/.cache/huggingface/hub}"
+        "$python_bin" - "$hf" <<'PY'
 import sys
 from huggingface_hub import snapshot_download
 from src.tasks.mono_scene_fm.features.backbones import backbone
@@ -37,9 +46,11 @@ snapshot_download(
     allow_patterns=["*.json", "*.jinja", "*.safetensors", "*.txt"],
 )
 PY
+        verify_qwen_weights q35 "$hf"
     fi
     exit
 fi
+mkdir -p "$cache/encoder-code"
 case $1 in
     vjepa) repo=facebookresearch/vjepa2 ;;
     da3) repo=ByteDance-Seed/Depth-Anything-3 ;;

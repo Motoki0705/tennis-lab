@@ -244,8 +244,18 @@ def run(args: argparse.Namespace, output: Path) -> Row:
     ):
         raise RuntimeError("27B requires a passing 1000 token/s smoke at this commit")
     lm = config.spec.kind == "lm"
-    processor = qwen3.processor(config, args.cache) if lm else None
-    model, weights = (qwen3.load if lm else encoders.load)(config, args.cache)
+    if lm:
+        if args.weight_cache is None:
+            raise ValueError(
+                "Qwen requires --weight-cache with the CPU verification record"
+            )
+        model, weights = qwen3.load(config, args.cache, args.weight_cache)
+        # A fresh check of identical bytes must not change the version on resume.
+        verification = weights.pop("weight_verification")
+        processor = qwen3.processor(config, args.cache)
+    else:
+        model, weights = encoders.load(config, args.cache)
+        processor = None
     model.eval().requires_grad_(False).to("cuda")
     frozen = dict(
         trainable=sum(p.numel() for p in model.parameters() if p.requires_grad),
@@ -279,6 +289,8 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         setup_seconds=time.monotonic() - start,
         total_feature_bytes=sum(config.size(r) for r in source.rows),
     )
+    if lm:
+        report["weight_verification"] = verification
     with ExitStack() as stack:
         if lm and (
             args.stage == "smoke"
@@ -323,6 +335,9 @@ def main() -> None:
     parser.add_argument("source", choices=["q35", "q38", *ENCODERS])
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument(
+        "--weight-cache", type=Path, help="Private CPU verification cache"
+    )
     parser.add_argument("--local", type=Path, help="RTX 5060 Ti smoke output directory")
     args = parser.parse_args()
     run(args, args.local or Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"]))

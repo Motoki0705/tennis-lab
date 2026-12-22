@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import inspect
-import json
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -18,16 +17,13 @@ from numpy.typing import NDArray
 from safetensors import safe_open
 from torch import Tensor, nn
 
-from src.tasks.event_vlm.evaluation.model_files import (
-    model_file_digests,
-    model_identity_sha256,
-    model_snapshot,
-)
+from src.tasks.event_vlm.evaluation.model_files import model_identity_sha256
 from src.tasks.event_vlm.vlm_inputs import load_inputs
 
 from .backbones import QWEN, Backbone
 from .inputs import TRANSFORMERS, Batch, Row, encode
 from .prefill import differences
+from .weight_check import shard_index, verified_snapshot
 
 CHAT = "<|im_start|>user\n<|vision_start|><|video_pad|><|vision_end|><|im_end|>\n"
 PROMPT = dict(
@@ -129,29 +125,17 @@ def compare_pixels(batch: Batch, rgb: NDArray[np.uint8], q4: Any) -> Row:
     )
 
 
-def load(config: Backbone, cache: Path) -> tuple[Any, Row]:
-    from transformers import Qwen3_5ForConditionalGeneration
-
-    root = model_snapshot(cache, QWEN[config.name])
-    index = json.loads((root / "model.safetensors.index.json").read_bytes())[
-        "weight_map"
-    ]
-    digests = model_file_digests(root)
+def load(config: Backbone, cache: Path, weight_cache: Path) -> tuple[Any, Row]:
+    root, digests, audit = verified_snapshot(config, cache, weight_cache)
+    index = shard_index(config, root, digests)
     shards = {k: v for k, v in digests.items() if k.endswith(".safetensors")}
-    if (
-        set(index.values()) != shards.keys()
-        or len(shards) != {"q35": 2, "q38": 18}[config.name]
-    ):
-        raise ValueError("Missing or extra Qwen shards")
-    for shard, digest in shards.items():
+    for shard in shards:
         path = root / shard
-        # Only the first link names the model's LFS SHA-256. Its target may
-        # itself link to a shared store that uses a different key.
-        if path.is_symlink() and path.readlink().name != digest:
-            raise ValueError(f"Corrupt HF blob {shard}")
         with safe_open(path, framework="pt", device="cpu") as reader:
             if set(reader.keys()) != {key for key, v in index.items() if v == shard}:
                 raise ValueError(f"Unexpected weights in {shard}")
+    from transformers import Qwen3_5ForConditionalGeneration
+
     model, info = Qwen3_5ForConditionalGeneration.from_pretrained(
         root,
         dtype=torch.bfloat16,
@@ -183,6 +167,8 @@ def load(config: Backbone, cache: Path) -> tuple[Any, Row]:
     # No generation or multi-token prediction. Do not move the unused LM head.
     return model.model, dict(
         weights_sha256=shards,
+        weights_preverified=True,
+        weight_verification=audit,
         model_files_sha256=model_identity_sha256(digests),
         excluded_mtp=excluded,
         prompt=PROMPT,

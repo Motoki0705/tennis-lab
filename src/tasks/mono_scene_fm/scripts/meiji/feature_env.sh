@@ -32,6 +32,7 @@ if [[ $2 == q35 || $2 == q38 ]]; then
     (cd "$fla" && sha256sum --quiet -c wheels-installed.sha256)
     export TIKTOKEN_CACHE_DIR="$cache/tiktoken-4891"
     export PYTHONPATH="$PWD:$fla:$m5/m5-overlay${PYTHONPATH:+:$PYTHONPATH}"
+    extra+=(--weight-cache "$cache")
     cache=$hf
 fi
 exec "$python_bin" -u -m src.tasks.mono_scene_fm.features.run "$@" --data "$data" --cache "$cache" "${extra[@]}"
