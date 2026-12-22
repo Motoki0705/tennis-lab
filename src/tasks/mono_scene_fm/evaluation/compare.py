@@ -59,6 +59,8 @@ def compare(directories: list[Path]) -> Row:
     runs: dict[str, Row] = {}
     sources: Row = {}
     reference = None
+    pairs = None
+    skeleton = None
     for directory in directories:
 
         def read(name: str, root: Path = directory) -> Row:
@@ -81,18 +83,25 @@ def compare(directories: list[Path]) -> Row:
             teacher=summary["dataset"]["teacher_sha256"],
             body=summary["body_sha256"],
             views=views,
-            pairs=diag["pairs"],
             diagnostic_views={
                 k: sorted((r["clip"], r["camera"]) for r in v["examples"])
                 for k, v in diag["s0"].items()
             },
         )
+        visual = summary["config"].get("visual", True)
+        digest = summary["dataset"].get("skeleton_sha256")
+        if summary["config"].get("skeleton", False):
+            if not digest or (skeleton is not None and skeleton != digest):
+                raise ValueError("Mismatched skeleton inputs")
+            skeleton = digest
+        if visual:
+            if pairs is not None and pairs != diag["pairs"]:
+                raise ValueError("Mismatched replacement pairs")
+            pairs = diag["pairs"]
         if reference is None:
             reference = signature
         if signature != reference:
-            raise ValueError(
-                "Mismatched inputs, teachers, body, views or replacement pairs"
-            )
+            raise ValueError("Mismatched inputs, teachers, body or views")
         sources[name] = dict(
             run=summary["source_run"],
             checkpoint=summary["source_sha256"],
@@ -100,15 +109,15 @@ def compare(directories: list[Path]) -> Row:
         )
         main_scores = measures(main)
         constant = measures(baseline)
-        wrong = measures(diag["wrong_video"])
+        kinds = ("real", "wrong", "constant") if visual else ("real", "constant")
         runs[name] = dict(
             seed0=main_scores,
             constant=constant,
-            wrong=wrong,
+            **({"wrong": measures(diag["wrong_video"])} if visual else {}),
             **{
                 f"s0_{split}_{kind}": data[kind]["clips"]
                 for split, data in diag["s0"].items()
-                for kind in ("real", "wrong", "constant")
+                for kind in kinds
             },
         )
     if not runs:
@@ -118,7 +127,7 @@ def compare(directories: list[Path]) -> Row:
         comparisons[f"{a} minus {b}"] = {
             key: paired(runs[a][key], runs[b][key])
             for key in runs[a]
-            if "constant" not in key
+            if "constant" not in key and key in runs[b]
         }
     controls = {}
     for name, run in runs.items():
@@ -130,6 +139,7 @@ def compare(directories: list[Path]) -> Row:
                 for split in ("train", "val")
                 for kind in ("wrong", "constant")
             ]
+            if control in run
         }
     return dict(
         development_only=True,

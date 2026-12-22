@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Literal, NamedTuple, TypeAlias
 
 import torch
@@ -9,6 +10,8 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from ..configuration.flow import FlowConfig
+from ..skeleton.store import Skeleton
+from .feedback import LimbFK, residual
 from .state import Scene
 
 
@@ -57,6 +60,9 @@ class Condition(NamedTuple):
     offset: Tensor  # F,1,D
     phase: Tensor  # 5F+4,D_head/2
     stride: int
+    pose: Skeleton | None = None
+    pose_embedding: Tensor | None = None
+    error: Tensor | None = None
 
 
 def rotate(x: Tensor, phase: Tensor) -> Tensor:
@@ -88,16 +94,17 @@ class Attention(nn.Module):
 
 
 class Block(nn.Module):
-    def __init__(self, d: int, heads: int, dropout: float):
+    def __init__(self, d: int, heads: int, dropout: float, visual: bool = True):
         super().__init__()
-        self.cross = Attention(d, heads)
+        self.cross = Attention(d, heads) if visual else None
         self.self_attn = Attention(d, heads)
         self.ffn = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d))
         self.norm = nn.LayerNorm(d, elementwise_affine=False)
-        self.modulate = nn.Linear(d, 6 * d)
+        self.modulate = nn.Linear(d, (6 if visual else 4) * d)
         self.dropout = nn.Dropout(dropout)
 
     def attend_video(self, queries: Tensor, cond: Condition) -> Tensor:
+        assert self.cross is not None
         f, _, d = queries.shape
         # Each output queries just one feature grid. A dummy tail query
         # for an odd clip never becomes a key.
@@ -107,10 +114,13 @@ class Block(nn.Module):
         return self.cross(paired, cond.visual).reshape(-1, 5, d)[:f]
 
     def forward(self, x: Tensor, cond: Condition, time: Tensor) -> Tensor:
-        a, b, c, d, e, f = self.modulate(time).chunk(6)
-        dynamic = x[:-4].unflatten(0, (-1, 5))
-        cross = self.attend_video(self.norm(dynamic) * (1 + a) + b, cond)
-        x = torch.cat(((dynamic + self.dropout(cross)).flatten(0, 1), x[-4:]))
+        if self.cross is None:
+            c, d, e, f = self.modulate(time).chunk(4)
+        else:
+            a, b, c, d, e, f = self.modulate(time).chunk(6)
+            dynamic = x[:-4].unflatten(0, (-1, 5))
+            cross = self.attend_video(self.norm(dynamic) * (1 + a) + b, cond)
+            x = torch.cat(((dynamic + self.dropout(cross)).flatten(0, 1), x[-4:]))
         y = (self.norm(x) * (1 + c) + d).unsqueeze(0)
         x = x + self.dropout(self.self_attn(y, y, cond.phase).squeeze(0))
         return x + self.dropout(self.ffn(self.norm(x) * (1 + e) + f))
@@ -121,7 +131,10 @@ def tokens(scene: Scene) -> tuple[Tensor, ...]:
 
 
 class Velocity(nn.Module):
-    def __init__(self, cfg: FlowConfig):
+    pose_scale: Tensor
+    grid: Tensor
+
+    def __init__(self, cfg: FlowConfig, checkpoint_root: Path = Path("ckpt")):
         super().__init__()
         self.cfg = cfg
         self.weight_source: Literal["model", "ema"] = "model"
@@ -130,27 +143,35 @@ class Velocity(nn.Module):
         self.inputs = nn.ModuleList(nn.Linear(n, d) for n in sizes)
         self.outputs = nn.ModuleList(nn.Linear(d, n) for n in sizes)
         self.object_id = nn.Parameter(torch.randn(9, d) * 0.02)
-        r = cfg.projection_rank
-        factor = 2 if cfg.pack_2x2 else 1
-        channels = sum(cfg.feature_dims) * factor**2
-        self.visual = (
-            nn.Linear(channels, d)
-            if r is None
-            else nn.Sequential(nn.Linear(channels, r, bias=False), nn.Linear(r, d))
-        )
-        self.register_buffer(
-            "grid",
-            spatial_grid(d, cfg.grid[0] // factor, cfg.grid[1] // factor),
-            persistent=False,
-        )
-        self.offset = nn.Linear(1, d)
+        if cfg.visual:
+            r = cfg.projection_rank
+            factor = 2 if cfg.pack_2x2 else 1
+            channels = sum(cfg.feature_dims) * factor**2
+            self.visual = (
+                nn.Linear(channels, d)
+                if r is None
+                else nn.Sequential(nn.Linear(channels, r, bias=False), nn.Linear(r, d))
+            )
+            self.register_buffer(
+                "grid",
+                spatial_grid(d, cfg.grid[0] // factor, cfg.grid[1] // factor),
+                persistent=False,
+            )
+            self.offset = nn.Linear(1, d)
         self.time = nn.Sequential(
             nn.Linear(d, d), nn.SiLU(), nn.Linear(d, d), nn.SiLU()
         )
         self.layers = nn.ModuleList(
-            Block(d, cfg.heads, cfg.dropout) for _ in range(cfg.layers)
+            Block(d, cfg.heads, cfg.dropout, cfg.visual) for _ in range(cfg.layers)
         )
         self.norm = nn.LayerNorm(d)
+        self.pose = nn.Linear(17 * 4, d) if cfg.skeleton else None
+        self.error = nn.Linear(12 * 5, d) if cfg.feedback_limit is not None else None
+        self.fk = LimbFK(checkpoint_root) if self.error is not None else None
+        if cfg.skeleton:
+            self.register_buffer(
+                "pose_scale", torch.tensor([768.0, 448.0, 1.0, 1.0]), persistent=False
+            )
 
     def project_grids(self, grids: tuple[Tensor, ...], frames: int) -> Tensor:
         cfg = self.cfg
@@ -188,15 +209,34 @@ class Velocity(nn.Module):
             projected = self.visual[1](projected)
         return projected
 
-    def condition(self, features: FeatureGrid, frames: int) -> Condition:
+    def condition(
+        self, features: FeatureGrid, frames: int, pose: Skeleton | None = None
+    ) -> Condition:
         grids = features if isinstance(features, tuple) else (features,)
         if frames <= 0 or len(grids) != len(self.cfg.feature_dims):
             raise ValueError(
                 "Expected configured feature grids and positive frame count"
             )
+        device = self.object_id.device
+        if (self.pose is None) != (pose is None):
+            raise ValueError("Skeleton and model settings disagree")
+        embedding = None
+        if pose is not None and self.pose is not None:
+            if pose.joints.shape != (frames, 4, 17, 4) or pose.camera.shape != (3, 7):
+                raise ValueError("Skeleton shape or timing mismatch")
+            pose = pose.to(device)
+            embedding = self.pose((pose.joints / self.pose_scale).flatten(-2))
+        k = torch.arange(frames, device=device)
+        if not self.cfg.visual:
+            empty = self.object_id.new_empty(0)
+            return self.feedback(
+                Condition(
+                    empty, empty, temporal_phase(k, self.cfg), 1, pose, embedding
+                ),
+                None,
+            )
         projected = self.project_grids(grids, frames)
         visual = projected + self.grid.to(projected.dtype)
-        k = torch.arange(frames, device=self.object_id.device)
         # Per-frame streams are centered. Preserve the half-frame phase of
         # any shared stream, including a single covered frame at the end.
         offset = torch.zeros_like(k, dtype=torch.float32)
@@ -204,17 +244,43 @@ class Velocity(nn.Module):
             offset = (2 * (k % 2) - 1).float()
             if frames % 2:
                 offset[-1] = 0
-        return Condition(
-            visual,
-            self.offset(offset[:, None, None]),
-            temporal_phase(k, self.cfg),
-            min(self.cfg.strides),
+        return self.feedback(
+            Condition(
+                visual,
+                self.offset(offset[:, None, None]),
+                temporal_phase(k, self.cfg),
+                min(self.cfg.strides),
+                pose,
+                embedding,
+            ),
+            None,
         )
+
+    def feedback(self, cond: Condition, estimate: Scene | None) -> Condition:
+        if self.error is None:
+            if estimate is not None:
+                raise ValueError("Feedback is disabled")
+            return cond
+        assert (
+            self.fk is not None
+            and cond.pose is not None
+            and self.cfg.feedback_limit is not None
+        )
+        with torch.no_grad(), torch.autocast(self.object_id.device.type, enabled=False):
+            points = None if estimate is None else self.fk(estimate)
+            values = residual(cond.pose, points, self.cfg.feedback_limit)
+        return cond._replace(error=values.flatten(-2))
 
     def forward(self, state: Scene, tau: Tensor, cond: Condition) -> Scene:
         t = self.time(sinusoid(1000 * tau.reshape(()), self.cfg.width))
         entries = [proj(x) for proj, x in zip(self.inputs, tokens(state), strict=True)]
         dynamic = torch.stack(entries[:5], 1) + self.object_id[:5]
+        if cond.pose_embedding is not None:
+            addition = cond.pose_embedding
+            if self.error is not None:
+                assert cond.error is not None
+                addition = addition + self.error(cond.error)
+            dynamic = torch.cat((dynamic[:, :1], dynamic[:, 1:] + addition), 1)
         static = torch.stack(entries[5:]) + self.object_id[5:]
         x = torch.cat((dynamic.flatten(0, 1), static))
         for layer in self.layers:

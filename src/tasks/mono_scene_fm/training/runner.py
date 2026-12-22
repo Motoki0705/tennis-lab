@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import random
 import time
 from collections.abc import Iterable, Iterator
 from copy import deepcopy
@@ -44,6 +46,13 @@ def lr_factor(cfg: FlowConfig, completed: int) -> float:
     return 0.5 * (1.0 + math.cos(math.pi * progress))
 
 
+def network(cfg: FlowConfig, device: torch.device) -> Velocity:
+    root = (
+        Path("/hpc_share") / os.environ["USER"] if device.type == "cuda" else Path(".")
+    )
+    return Velocity(cfg, root / "ckpt")
+
+
 def restore(
     path: Path,
     cfg: FlowConfig,
@@ -68,7 +77,7 @@ def restore(
         and saved["step"] != cfg.updates
     ):
         raise ValueError("Incompatible checkpoint provenance, settings or step")
-    model = Velocity(cfg)
+    model = network(cfg, device)
     # The optimizer always resumes from the live parameters.
     model.weight_source = cfg.generation_weights if final else "model"
     model.load_state_dict(saved[model.weight_source], strict=True)
@@ -157,7 +166,13 @@ class Updater:
         tic = time.monotonic()
         model.train()
         optimizer.zero_grad(set_to_none=True)
-        terms = flow_loss(model, sample, self.stats, self.rng)
+        # CPU coin keyed by update for exact resume, independent of GPU noise.
+        feedback = (
+            cfg.feedback_limit is not None
+            and random.Random((cfg.seed << 32) + self.scheduler.last_epoch).random()
+            < 0.5
+        )
+        terms = flow_loss(model, sample, self.stats, self.rng, feedback=feedback)
         terms["total"].backward()
         loss = numbers(terms)
         grad_norm = torch.nn.utils.clip_grad_norm_(
@@ -182,6 +197,8 @@ class Updater:
             seconds=time.monotonic() - tic,
             train=loss,
         )
+        if cfg.feedback_limit is not None:
+            row["feedback"] = feedback
         if device.type == "cuda":
             row.update(
                 peak_allocated=torch.cuda.max_memory_allocated(device),
@@ -240,7 +257,7 @@ def train(
     probe = None
     if resume is None:
         stats = statistics(data.train, temporal=bool(cfg.temporal_weight)).to(device)
-        model = Velocity(cfg).to(device)
+        model = network(cfg, device).to(device)
         if smoke:
             probe = monitor(model, stats, data.train, device)
     else:
@@ -308,7 +325,9 @@ def train(
             if last and smoke:
                 generator = model.eval() if ema is None else ema
                 reference = {
-                    e.name: tuple(generate(generator, stats, e.features, e.frames))
+                    e.name: tuple(
+                        generate(generator, stats, e.features, e.frames, pose=e.pose)
+                    )
                     for e in data.train
                 }
             # Never overwrite the file referenced by the published manifest
@@ -373,7 +392,9 @@ def reproduce(
         raise ValueError("S4 requires a final smoke checkpoint")
     differences: Row = {}
     for sample in examples:
-        result = generate(model, stats, sample.features, sample.frames)
+        result = generate(
+            model, stats, sample.features, sample.frames, pose=sample.pose
+        )
         errors = {}
         for name, x, y in zip(
             Scene._fields, result, saved["reference"][sample.name], strict=True

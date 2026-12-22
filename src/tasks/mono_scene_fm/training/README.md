@@ -13,6 +13,7 @@
 | E005 DINOv3 L / V-JEPA 2.1 G / DA3 L / DINOv3＋V-JEPA | FM / diffusion | zero_mix | split＋投影 |
 | E007 g / h | FM / diffusion | zero_mix | split＋投影＋選手の時系列 |
 | E008 S / L / XL | FM / diffusion | zero_mix | split＋投影 |
+| E009 i / j、k / l、m | FM / diffusion | zero_mix | split＋投影 |
 
 E004・E005 は c・d のレシピを固定する。E004 では Qwen4 を含む全3 backbone × 2方式で seed 43 も反復する。
 E008 は Qwen4 の c・d から幅・head・層だけを S=256/4/4、L=512/8/8、XL=768/12/12 に変更。
@@ -61,6 +62,21 @@ E002 の32万更新は A100 の `s3time`（LSF 4680）で1更新0.078秒、計�
   MLP から得た AdaLN の倍率とシフトを使う。CUDA では BF16 autocast と Flash / efficient SDPA を使う。
   窓分割・時刻の間引き・系列長による切り捨ては行わない。
 
+## E009 の単眼入力
+
+[前処理と照合](../README.md#e009-の単眼骨格の監査)を済ませた骨格を使う。
+i・j は各選手の COCO17 の (u/768, v/448, 信頼度, 有効フラグ) を共通の線形層で射影し、
+時刻ごとの選手トークンに足す。全員欠測の時刻も残し、乱数による骨格の欠落は加えない。
+m は i・j で選んだ一方の方式から格子射影・cross attention とその時刻変調を外す。
+特徴ファイルは開かず、動画差し替え対照も計算しない。
+
+k・l は [順運動学と投影](../models/feedback.py) で肩・肘・手首・腰・膝・足首の左右12点を求める。
+投影値から観測を引き32 pxで割った XY を各軸 ±`feedback_limit` に制限する。実験表の4（128 px）は暫定値。
+欠測・奥行き非正・初回なら差を0にし、観測あり・奥行き非正・前回ありの3フラグとともに線形射影して加える。
+学習は seed と更新番号から確率1/2で同じ状態の勾配なしの予測を先行させる。結果を `feedback` に記録する。
+生成は各 seed の2ステップ目以降で直前の x̂ を使う。FM は `x_s + (1−s) v`、diffusion は予測そのものを
+保存統計で物理単位へ戻す。時刻と関節は一括して計算する。設定を省略すると追加の学習パラメータはない。
+
 ## 特徴 manifest の契約
 
 [読込](features.py) は `version.json` と全件版 `manifest.json` の `identity` の一致を要求する。
@@ -93,7 +109,7 @@ S3・S4・`s3time`・host 配置の `time-group` は `clip_057-cam0`、`clip_035
    v2 の静的項は0.1倍。投影ありでは x̂ を m に戻し、球と骨盤を教師と同じ K・R・t で投影する。
    画素差を32で割った各座標の Huber（δ=1）を物体種別に平均し、2項の和を0.5倍して加える。
    3Dと同じマスク内で予測奥行きが0.1 m未満の点は除き、`excluded_{ball,pelvis}_fraction` に記録する。
-   有効数0の項は0。校正は損失と評価専用で、生成の引数には含めない。
+   有効数0の項は0。E009 の k・l に限り、生成中の投影にも校正を使う。
    [E007](temporal.py) は球を除き、標準化した誤差 x̂−x の1階・2階差分を選手別に求める。
    連続する有効な2・3時刻だけを使う。train の標準化教師の差分 RMS を全有効要素で
    pelvis・root・body × 各階ごとに求め（下限 1e−6）、`temporal_rms` として保存する。
@@ -114,7 +130,7 @@ S3・S4・`s3time`・host 配置の `time-group` は `clip_057-cam0`、`clip_035
    train 統計、設定、commit、Torch 版、データ・特徴の版と SHA-256 を保持する。
    再開時は保存した学習率と更新番号の整合性も検査する。保存ごとに ArtifactStore で Drive に送り、最後に `checkpoint.json`
    でファイル名と SHA-256 を公開する。再開は未完の同一条件に限り、次の更新から新しい run に保存する。
-5. [推論](../inference/euler.py) の入力は学習済みモデルと保存統計、1例の特徴・時刻数・seed。
+5. [推論](../inference/euler.py) の入力は学習済みモデルと保存統計、1例の設定済みの観測（視覚特徴・骨格）と時刻数・seed。
    最終重みの評価は別 commit でも許可し、学習版を `training_commit` に記録する。学習再開は同一 commit に限る。
    生成後に物理単位に戻す。再開時は dropout 用の乱数状態も復元する。
    `ema_decay` が数値なら初期重みを複製し、AdamW 更新後に毎回 `EMA ← decay × EMA + (1−decay) × model`
@@ -178,6 +194,8 @@ val 11クリップの単純平均の順に行う。p90・最高速度も例別�
 評価ディレクトリの summary と教師・身体資産のハッシュを照合する。
 NPZ だけを回収した場合は `--npz-only` で `<run名>/<例>.npz` を置いた各ディレクトリを渡す。
 その場合は元 run の照合を行えない。動画生成は凍結特徴やモデルの再読込を要しない。
+骨格を使う run があれば、入力映像に有効点と両端が有効な骨を重ねた `input_skeleton.mp4` も作る。
+`--npz-only` では実験表の名前で判定する。骨格を別置きした場合は `--skeleton-dir /path/to/m001-skeleton-v2` を渡す。
 
 ## 計算量と I/O の見積もり
 
@@ -277,6 +295,21 @@ bash "$entry" plan evaluate-group "$teacher" 1 "e003a@$train_run" "e003b@$resume
 1本でも失敗すると `failed=true` とし、集計と成功分を Drive に送って全体は終了コード1で終える。
 再開時は未完の実験に旧グループ ID を付ける。同じ commit・設定・データで新しい run に続ける。
 評価時は実験ごとに最終重みを持つ学習 run ID を付ける。別ジョブ間の比較には回収済みの各実験ディレクトリを使う。
+
+### E009 の投入
+
+k・l では上表の `SMPLX_NEUTRAL.npz` が学習時から必要。親は train・val の骨格と校正を1本の FP32 テンソルに
+まとめて子に共有し、`shared_pose_bytes` に記録する。i〜l の Qwen4 の共有は E003 と同じ。
+次は並列数2の例。実測と残予算で並列数を決め、`plan` の確認後に `submit` に替える。
+
+```bash
+entry=src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh
+bash "$entry" plan train-group match001-v1 2 --feature-placement gpu e009i e009j e009k e009l
+bash "$entry" plan evaluate-group match001-v1 1 "e009i@$run" "e009j@$run" "e009k@$run" "e009l@$run"
+# i 採用時は e009m-fm、j 採用時は e009m-diffusion の一方だけ
+bash "$entry" plan train-group match001-v1 1 --feature-placement gpu "$m"
+bash "$entry" plan evaluate-group match001-v1 1 "$m@$m_run"
+```
 
 ### E005 の段階
 

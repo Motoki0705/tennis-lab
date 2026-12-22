@@ -140,6 +140,7 @@ def main(argv: list[str] | None = None, prepared: PreparedData | None = None) ->
             root / "data/mono_scene_fm" / args.teacher / "teacher",
             smoke=smoke or timing,
             specs=cfg.features,
+            skeleton=cfg.skeleton,
             probe=stage == "probe",
         )
     else:
@@ -212,7 +213,9 @@ def main(argv: list[str] | None = None, prepared: PreparedData | None = None) ->
                     info["names"] = args.names
                     for name in args.names:
                         e = val[name]
-                        prediction = generate(model, stats, e.features, e.frames)
+                        prediction = generate(
+                            model, stats, e.features, e.frames, pose=e.pose
+                        )
                         replay(
                             e,
                             source.decode(e.row, e.table),

@@ -314,3 +314,79 @@ def test_gpu_capacity_failure_is_recorded_without_launch_or_fallback(
     summary = json.loads((tmp_path / "summary.json").read_text())
     assert summary["failed"] and summary["feature_placement"] == "gpu"
     assert summary["error"] == "require 101 bytes, 100 bytes free"
+
+
+def test_mixed_group_shares_pose_and_skips_visual_files_for_m(monkeypatch):
+    import torch
+
+    from src.tasks.mono_scene_fm.scripts import flow
+    from src.tasks.mono_scene_fm.training import placement
+    from src.tasks.mono_scene_fm.training.data import VerifiedDataset
+
+    def verify(source, roots, teacher, *, specs, skeleton, smoke):
+        assert not smoke and len(roots) == len(specs)
+        return VerifiedDataset(
+            [], [], {}, specs, torch.arange(42.0) if skeleton else None
+        )
+
+    grids = Mock(return_value=torch.zeros(4, dtype=torch.bfloat16))
+    monkeypatch.setattr(placement, "verify_dataset", verify)
+    monkeypatch.setattr(placement, "VideoInputs", Mock())
+    monkeypatch.setattr(placement, "resident_storage", grids)
+    monkeypatch.setattr(placement, "feature_directory", Mock(return_value=Path("q4")))
+    monkeypatch.setattr(flow, "gpu_device", lambda: torch.device("cpu"))
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda device: (4096, 8192))
+    _, items = placement.prepare_group(
+        ["e009m-fm", "e009i", "e009k", "e003c"], "teacher", "gpu", timing=False
+    )
+    m = items["e009m-fm"]
+    assert m.storage is None and m.verified.specs == ()
+    assert m.verified.poses is items["e009i"].verified.poses
+    assert m.summary()["shared_pose_bytes"] == 168
+    assert items["e009i"] is items["e009k"]
+    assert items["e003c"].verified.poses is None
+    assert items["e003c"].storage is items["e009i"].storage
+    grids.assert_called_once()
+
+
+def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
+    from src.tasks.mono_scene_fm.evaluation.compare import compare
+    from src.tasks.mono_scene_fm.evaluation.metrics import DEVELOPMENT
+
+    scores = {str(i): dict.fromkeys(DEVELOPMENT, 1.0) for i in range(11)}
+    examples = [
+        dict(clip=str(i), camera=str(j), frames=3) for i in range(11) for j in range(4)
+    ]
+    data = dict(examples=examples, overall=dict(clips=scores))
+    for name, visual in (("e009m-fm", False), ("e009i", True)):
+        directory = tmp_path / name
+        directory.mkdir()
+        summary = dict(
+            experiment=name,
+            result=dict(development_only=True),
+            body_sha256={},
+            source_run="x",
+            source_sha256="y",
+            dataset=dict(inputs_sha256="a", teacher_sha256="b", skeleton_sha256="c"),
+            config=dict(skeleton=True, visual=visual),
+        )
+        split = dict(examples=examples, real=data["overall"], constant=data["overall"])
+        if visual:
+            split["wrong"] = data["overall"]
+        diag = dict(
+            pairs={"val": name},
+            wrong_video=data if visual else None,
+            s0=dict(train=split, val=split),
+        )
+        for key, obj in dict(
+            summary=summary, diagnostics=diag, seed0=data, constant=data
+        ).items():
+            (directory / f"{key}.json").write_text(json.dumps(obj))
+    out = compare([tmp_path / "e009m-fm", tmp_path / "e009i"])
+    assert set(out["comparisons"]["e009i minus e009m-fm"]) == {
+        "seed0",
+        "s0_train_real",
+        "s0_val_real",
+    }
+    assert "seed0 minus wrong" in out["controls"]["e009i"]
+    assert "seed0 minus wrong" not in out["controls"]["e009m-fm"]

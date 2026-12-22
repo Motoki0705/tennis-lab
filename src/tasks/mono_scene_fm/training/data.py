@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +21,7 @@ from ..features.store import example_key
 from ..generate_dataset.inputs import CAMERAS, Arrays
 from ..models.state import Scene, Statistics
 from ..models.transformer import FeatureGrid
+from ..skeleton.store import MANIFEST_SHA, Skeleton, SkeletonStore
 from .features import GridFile, Stream
 from .temporal import train_rms
 
@@ -35,6 +36,8 @@ class Example:
     features: (
         FeatureGrid  # read-only host mappings or views into the shared train storage
     )
+
+    pose: Skeleton | None = None
 
     @property
     def name(self) -> str:
@@ -127,6 +130,8 @@ class Dataset:
             f.version for f in cfg.features
         ):
             raise ValueError("Unexpected feature versions")
+        if cfg.skeleton != ("skeleton_sha256" in self.identity):
+            raise ValueError("Skeleton configuration and dataset differ")
         resolved: FlowConfig = cfg.model_copy(update={"features": self.specs})
         return resolved
 
@@ -155,6 +160,8 @@ class VerifiedDataset:
     identity: Row
     specs: tuple[FeatureSpec, ...]
 
+    poses: torch.Tensor | None = None
+
     def train_sizes(self) -> list[int]:
         if not self.train or any(len(e.files) != 1 for e in self.train):
             raise ValueError("Resident training requires a single stream")
@@ -171,12 +178,22 @@ class VerifiedDataset:
                 e.open(view)
                 for e, view in zip(self.train, storage.split(sizes), strict=True)
             ]
+        val = [e.open() for e in self.val]
+        if self.poses is not None:
+            samples = train + val
+            views = self.poses.split([e.frames * 4 * 17 * 4 + 21 for e in samples])
+            samples = [
+                replace(e, pose=Skeleton.unpack(v, e.frames))
+                for e, v in zip(samples, views, strict=True)
+            ]
+            train, val = samples[: len(train)], samples[len(train) :]
         return Dataset(
             train,
-            [e.open() for e in self.val],
+            val,
             self.identity,
             self.specs,
-            resident=storage is not None,
+            resident=storage is not None
+            or (self.poses is not None and self.poses.is_cuda),
         )
 
 
@@ -188,9 +205,16 @@ def load_dataset(
     smoke: bool,
     specs: tuple[FeatureSpec, ...] = (),
     probe: bool = False,
+    skeleton: bool = False,
 ) -> Dataset:
     return verify_dataset(
-        source, features, teacher, smoke=smoke, specs=specs, probe=probe
+        source,
+        features,
+        teacher,
+        smoke=smoke,
+        specs=specs,
+        probe=probe,
+        skeleton=skeleton,
     ).open()
 
 
@@ -202,6 +226,7 @@ def verify_dataset(
     smoke: bool,
     specs: tuple[FeatureSpec, ...] = (),
     probe: bool = False,
+    skeleton: bool = False,
 ) -> VerifiedDataset:
     """S2 may have only version.json and two verified examples, before 'all'."""
     if probe and (smoke or len(specs) != 1):
@@ -212,7 +237,7 @@ def verify_dataset(
     label_path = teacher / "manifest.json"
     labels = json_object(label_path.read_bytes(), "teacher")
     roots = (features,) if isinstance(features, Path) else features
-    if len(roots) != (len(specs) or 1):
+    if len(roots) != (len(specs) if skeleton else len(specs) or 1):
         raise ValueError("Feature directories must match the configured streams")
     if (
         labels["schema_version"] != 1
@@ -231,7 +256,7 @@ def verify_dataset(
         )
         for i, root in enumerate(roots)
     ]
-    if len({stream.spec.grid for stream in streams}) != 1:
+    if streams and len({stream.spec.grid for stream in streams}) != 1:
         raise ValueError("Cannot concatenate mismatched spatial grids")
     targets = {example_key(r): r for r in labels["examples"]}
     known = {example_key(r) for r in source.rows}
@@ -262,11 +287,24 @@ def verify_dataset(
     expected = (16, 16) if probe else (2, 0) if smoke else (176, 44)
     if (len(splits["train"]), len(splits["val"])) != expected:
         raise ValueError("Unexpected split sizes")
+    poses = None
+    if skeleton:
+        store = SkeletonStore(source)
+        poses = torch.cat(
+            [
+                x.flatten()
+                for group in ("train", "val")
+                for e in splits[group]
+                for x in store.read(e.row, e.table)
+            ]
+        )
     return VerifiedDataset(
+        poses=poses,
         **splits,
         specs=tuple(stream.spec for stream in streams) if specs else (),
         identity=dict(
             inputs_sha256=INPUT_SHA,
+            **({"skeleton_sha256": MANIFEST_SHA} if skeleton else {}),
             teacher=labels["version"],
             teacher_status=labels["status"],
             test_only=labels["test_only"],

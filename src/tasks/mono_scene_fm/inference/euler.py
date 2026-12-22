@@ -1,4 +1,4 @@
-"""Teacher-free inference. The caller supplies only the feature grid and length."""
+"""Teacher-free inference. Inputs are the configured observations and length."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import torch
 from ..models.process import Process
 from ..models.state import Scene, Statistics
 from ..models.transformer import FeatureGrid, Velocity
+from ..skeleton.store import Skeleton
 
 
 def generate_many(
@@ -17,6 +18,8 @@ def generate_many(
     features: FeatureGrid,
     frames: int,
     seeds: Sequence[int],
+    *,
+    pose: Skeleton | None = None,
 ) -> list[Scene]:
     """Reuse the immutable condition for K steps and all seeds of a view."""
     if model.training:
@@ -31,13 +34,25 @@ def generate_many(
             device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
         ),
     ):
-        cond = model.condition(features, frames)
+        cond = model.condition(features, frames, pose)
         for seed in seeds:
             if process.method == "regression" and outputs:
                 outputs.append(outputs[0])
                 continue
             rng = torch.Generator(device=device).manual_seed(seed)
-            state = process.sample(frames, rng, lambda x, s: model(x, s, cond))
+            current = cond
+            step = 0
+
+            def predict(x: Scene, s: torch.Tensor) -> Scene:
+                nonlocal current, step
+                prediction: Scene = model(x, s, current)
+                step += 1
+                if model.cfg.feedback_limit is not None and step < process.steps:
+                    estimate = stats.decode(process.estimate(x, prediction, s))
+                    current = model.feedback(cond, estimate)
+                return prediction
+
+            state = process.sample(frames, rng, predict)
             result = stats.decode(state).to(torch.device("cpu"))
             if not all(x.isfinite().all() for x in result):
                 raise FloatingPointError("Non-finite generated state")
@@ -51,5 +66,7 @@ def generate(
     features: FeatureGrid,
     frames: int,
     seed: int = 0,
+    *,
+    pose: Skeleton | None = None,
 ) -> Scene:
-    return generate_many(model, stats, features, frames, [seed])[0]
+    return generate_many(model, stats, features, frames, [seed], pose=pose)[0]

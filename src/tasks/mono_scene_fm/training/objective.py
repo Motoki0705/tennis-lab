@@ -1,4 +1,4 @@
-"""Masked scene supervision. Calibration is used only by the training objective."""
+"""Masked scene supervision. Optional previous clean prediction for E009."""
 
 from __future__ import annotations
 
@@ -83,7 +83,12 @@ def projected_huber(
 
 
 def flow_loss(
-    model: Velocity, example: Example, stats: Statistics, rng: torch.Generator
+    model: Velocity,
+    example: Example,
+    stats: Statistics,
+    rng: torch.Generator,
+    *,
+    feedback: bool = False,
 ) -> dict[str, Tensor]:
     device = rng.device
     cfg = model.cfg
@@ -96,7 +101,22 @@ def flow_loss(
     with torch.autocast(
         device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
     ):
-        cond = model.condition(example.features, example.frames)
+        cond = model.condition(example.features, example.frames, example.pose)
+        if feedback:
+            # Never cache no-grad BF16 weights for the differentiated pass.
+            with (
+                torch.no_grad(),
+                torch.autocast(
+                    device.type,
+                    dtype=torch.bfloat16,
+                    enabled=device.type == "cuda",
+                    cache_enabled=False,
+                ),
+            ):
+                first = model(state, s, cond)
+                cond = model.feedback(
+                    cond, stats.decode(path.estimate(state, first, s))
+                )
         prediction = model(state, s, cond)
     weights = example.weights().to(device)
     terms = masked_mse(
@@ -116,10 +136,14 @@ def flow_loss(
         terms["total"] = terms["total"] + cfg.temporal_weight * terms["temporal"]
     if cfg.projection_weight:
         estimate = stats.decode(clean)
-        K, R, t = (
-            torch.as_tensor(example.table[key], dtype=torch.float32, device=device)
-            for key in ("K", "R", "t")
-        )
+        if cond.pose is not None:
+            K, R, t = cond.pose.camera.split((3, 3, 1), -1)
+            t = t.flatten()
+        else:
+            K, R, t = (
+                torch.as_tensor(example.table[key], dtype=torch.float32, device=device)
+                for key in ("K", "R", "t")
+            )
         for name, p, q, w in (
             ("ball", estimate.ball, truth.ball, weights.ball),
             (

@@ -16,7 +16,21 @@ from src.tasks.mono_scene_fm.training.runner import optimizer_for
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     configs = experiments()
-    assert len(configs) == 32
+    assert len(configs) == 38
+    for base, observed, feedback in (
+        ("e003c", "e009i", "e009k"),
+        ("e003d", "e009j", "e009l"),
+    ):
+        assert configs[observed] == configs[base].model_copy(update={"skeleton": True})
+        assert configs[feedback].feedback_limit is not None
+        assert (
+            configs[feedback].model_copy(update={"feedback_limit": None})
+            == configs[observed]
+        )
+        assert configs["e009m-" + configs[base].method] == configs[observed].model_copy(
+            update={"visual": False, "features": ()}
+        )
+
     assert [configs["e003" + c].method for c in "abcdef"] == [
         "fm",
         "fm",

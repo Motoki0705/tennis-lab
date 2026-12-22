@@ -87,6 +87,9 @@ class FlowConfig(BaseModel):
 
     temporal_weight: Annotated[float, Field(ge=0)] = 0.0
     pack_2x2: bool = False
+    skeleton: bool = False
+    feedback_limit: PositiveFloat | None = None
+    visual: bool = True
 
     @property
     def grid(self) -> tuple[int, int]:
@@ -98,6 +101,8 @@ class FlowConfig(BaseModel):
 
     @property
     def feature_dims(self) -> tuple[int, ...]:
+        if not self.visual:
+            return ()
         return tuple(f.channels for f in self.features) or (2048,)
 
     @property
@@ -105,6 +110,12 @@ class FlowConfig(BaseModel):
         return "model" if self.ema_decay is None else "ema"
 
     def model_post_init(self, __context: object) -> None:
+        if self.feedback_limit is not None and not self.skeleton:
+            raise ValueError("Projection feedback requires skeleton inputs")
+        if not self.visual and (self.features or not self.skeleton or self.pack_2x2):
+            raise ValueError("A skeleton-only model must omit visual streams")
+        if self.skeleton and self.method == "regression":
+            raise ValueError("Skeleton experiments require FM or diffusion")
         if len({f.version for f in self.features}) != len(self.features):
             raise ValueError("Duplicate feature version")
         if any(f.grid != self.grid for f in self.features):

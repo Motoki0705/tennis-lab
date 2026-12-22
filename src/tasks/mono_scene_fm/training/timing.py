@@ -14,9 +14,8 @@ from src.tennis_scene.analytics.ingest.input_files import json_object
 
 from ..configuration.flow import FlowConfig
 from ..features.inputs import Row, VideoInputs
-from ..models.transformer import Velocity
 from .data import S2_KEYS, Dataset, statistics
-from .runner import Updater, updates
+from .runner import Updater, network, updates
 
 PAIRS = 20
 SKIP_PAIRS = 2
@@ -110,7 +109,7 @@ def time_updates(
     torch.manual_seed(cfg.seed)
     rng = torch.Generator(device=device).manual_seed(cfg.seed)
     stats = statistics(pair, temporal=bool(cfg.temporal_weight)).to(device)
-    updater = Updater(Velocity(cfg).to(device), stats, rng)
+    updater = Updater(network(cfg, device).to(device), stats, rng)
     sequence = updates(updater, pair, [0, 1] * PAIRS, resident=data.resident)
     rows = [next(sequence) for _ in range(2 * SKIP_PAIRS)]
     if ready is not None:

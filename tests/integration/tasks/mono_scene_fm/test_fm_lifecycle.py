@@ -927,11 +927,22 @@ def test_progress_h264_has_synchronized_tracks(tmp_path: Path, view: str) -> Non
     e = example("clip_001", 5, "val")
     motion = mini_body(tmp_path)(e.target())
     rgb: np.ndarray = np.zeros((e.frames, 448, 768, 3), dtype=np.uint8)
+    from src.tasks.mono_scene_fm.skeleton.store import Skeleton
+
+    joints = torch.zeros(e.frames, 4, 17, 4)
+    joints[0, 0, 5:7] = torch.tensor(
+        [[120.0, 100.0, 1.0, 1.0], [200.0, 100.0, 1.0, 1.0]]
+    )
+    pose = Skeleton(joints, torch.zeros(3, 7)) if view == "camera" else None
     result = render(
-        tmp_path, view, e.camera(), rgb, e.teacher, motion, [("run", motion)]
+        tmp_path, view, e.camera(), rgb, e.teacher, motion, [("run", motion)], pose
     )
     assert result["videos"]["teacher"]["sha256"] == result["videos"]["run"]["sha256"]
-    for name in ("input", "teacher", "run"):
+    assert not rgb.any()
+    assert set(result["videos"]) == {"input", "teacher", "run"} | (
+        {"input_skeleton"} if pose else set()
+    )
+    for name in result["videos"]:
         path = tmp_path / f"{name}.mp4"
         assert 0 < path.stat().st_size <= 2_000_000
         with av.open(str(path)) as container:
@@ -944,6 +955,9 @@ def test_progress_h264_has_synchronized_tracks(tmp_path: Path, view: str) -> Non
             ) == ("h264", 576, 336, 30)
             frames = list(container.decode(stream))
             assert len(frames) == e.frames
+            if name == "input_skeleton":
+                assert frames[0].to_ndarray(format="rgb24").max() > 100
+                assert frames[1].to_ndarray(format="rgb24").max() < 50
             assert all(f.pts * f.time_base * 30 == k for k, f in enumerate(frames))
 
 
@@ -1122,3 +1136,94 @@ def test_resident_timing_uses_s2_only_and_host_detects_replaced_grid(
     newer.replace(path)
     with pytest.raises(ValueError, match="changed after verification"):
         verified.open()
+
+
+@pytest.mark.parametrize("name", ["e009k", "e009l", "e009m-fm", "e009m-diffusion"])
+def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+    from src.tasks.mono_scene_fm.inference.euler import generate_many
+    from src.tasks.mono_scene_fm.models import feedback
+    from src.tasks.mono_scene_fm.skeleton.store import Skeleton
+    from src.tasks.mono_scene_fm.training.objective import flow_loss
+
+    monkeypatch.chdir(tmp_path)
+    cfg = experiments()[name].model_copy(
+        update=dict(width=32, heads=2, layers=1, steps=3)
+    )
+    if cfg.feedback_limit:
+        mini_body(tmp_path)
+        asset = tmp_path / "body_models/smplx/SMPLX_NEUTRAL.npz"
+        asset.parent.mkdir(parents=True)
+        (tmp_path / "model.npz").rename(asset)
+        monkeypatch.setattr(feedback, "SMPL_SHA", file_sha256(asset))
+    model = Velocity(cfg, tmp_path)
+    e = example("clip_001", 4, "train")
+    stats = statistics([e])
+    camera = torch.from_numpy(
+        np.column_stack([e.table[k] for k in ("K", "R", "t")])
+    ).float()
+    joints = torch.zeros(4, 4, 17, 4)
+    if cfg.visual:
+        joints[0, 0, 5:] = torch.tensor([380.0, 200.0, 0.9, 1.0])
+    else:
+        assert not hasattr(model, "visual") and all(
+            layer.cross is None for layer in model.layers
+        )
+        with pytest.raises(ValueError, match="feature grids"):
+            model.condition(e.features, 4, Skeleton(joints, camera))
+        e = replace(e, features=())
+    pose = Skeleton(joints, camera)
+    e = replace(e, pose=pose)
+    calls = []
+
+    def remember(module, args, output):
+        calls.append((*args, output, torch.is_grad_enabled()))
+
+    model.register_forward_hook(remember)
+    loss = flow_loss(
+        model, e, stats, torch.Generator(), feedback=bool(cfg.feedback_limit)
+    )
+    loss["total"].backward()
+    assert model.pose is not None
+    assert model.pose.weight.grad is not None and torch.isfinite(loss["total"])
+
+    def check_pair(index):
+        state, s, cond, pred, _ = calls[index]
+        expected = pred
+        if cfg.method == "fm":
+            expected = Scene(
+                *(x + (1 - s) * y for x, y in zip(state, pred, strict=True))
+            )
+        expected_cond = model.feedback(cond, stats.decode(expected))
+        torch.testing.assert_close(calls[index + 1][2].error, expected_cond.error)
+
+    if cfg.feedback_limit:
+        assert [args[-1] for args in calls] == [False, True]
+        assert model.error is not None and model.fk is not None
+        assert model.error.weight.grad is not None
+        assert not calls[1][2].error.requires_grad
+        check_pair(0)
+        # Mini skin joint 1 has rest X=1 + beta0/4, at pelvis (-2,-5,0).
+        gt = e.target()
+        points = model.fk(gt)
+        torch.testing.assert_close(points[0, 0, 6], torch.tensor([0.0, -5.0, 0.0]))
+        teacher_cond = model.feedback(calls[0][2], gt)
+        assert teacher_cond.error is not None
+        torch.testing.assert_close(
+            teacher_cond.error[0, 0, 30:32], torch.tensor([4.0, -76.0]) / 32
+        )
+    calls.clear()
+    grids = e.features
+    del e
+    samples = generate_many(model.eval(), stats, grids, 4, [7, 7], pose=pose)
+    assert len(calls) == 6
+    assert torch.equal(samples[0].players, samples[1].players)
+    if cfg.feedback_limit:
+        for start in (0, 3):
+            assert not calls[start][2].error[..., 4::5].any()
+            for i in (start, start + 1):
+                check_pair(i)
+                values = calls[i + 1][2].error.reshape(4, 4, 12, 5)
+                assert not values[1:, :, :, :3].any() and values[..., 4].all()

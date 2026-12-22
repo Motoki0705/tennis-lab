@@ -61,6 +61,50 @@ OpenCV `INTER_AREA` で幅768・高さ448に非等比縮小する。左上の画
 cam0/1 が −Y、cam2/3 が +Y と一致しなければ停止する。
 正準点は `Q X`、外部行列は `[R Qᵀ | t]`。逆変換にも Q を使う。
 
+## E009 の単眼骨格の監査
+
+[単眼追跡](skeleton/tracks.py) は保存済みの camera 別選別結果を使う。
+追跡が未保存の例だけ、元 FPS の検出、ViTPose、CLIP-ReID と AFLink から CPU で再追跡して既定の候補選別を行う。
+[列の割当](skeleton/slots.py) は30 Hz の有効足元を使う。長さが同じ場合は候補順、複数のつなぎ目があるときは
+全境界で移動制限を確認し距離の和で比べる。足元の無効と関節の欠測は別に扱う。
+1段目は Y の符号の多数決で側を決め、有効時刻の多い順に重複5時刻以内かつ移動が 8 m/s × 経過秒＋1 m
+以内なら連結する。各側2列までとし、最初の共通時刻の X 順、共通時刻がなければ X 中央値順に固定する。
+1列だけの側は X 中央値が負なら左、他は右に置く。
+2段目は選別から外れた単眼追跡を同じ側で使う。コートを横1 m・縦5 m 広げた範囲の有効時間順に、
+空き列を新設するか、同じ移動制限で既存列の欠けだけに足す。1段目と同じ追跡の残りは元の列にだけ足す。
+元検出行、列の結合・破棄・単独側・補充を追跡できる。共有校正には最終 test を含む同一カメラの白線を使う。
+
+統合後、空の出力先を指定して実行する。品質判定は保存後の別処理でのみ教師と公開シーンを読む。
+選択した検出行のうち公開の同時刻・同 slot の行に一致する割合が train・val のいずれかで97%未満なら終了値1で止まる。
+
+```bash
+export CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+.venv/bin/python - <<'PY'
+from pathlib import Path
+from src.tasks.mono_scene_fm.features.inputs import VideoInputs
+from src.tasks.mono_scene_fm.skeleton.build import build
+from src.tasks.mono_scene_fm.skeleton.slots import VERSION
+from src.tasks.mono_scene_fm.skeleton.audit import audit
+from src.utils.io import save_json
+
+source = VideoInputs(Path("data"))
+out = Path("outputs/mono_scene_fm") / VERSION
+build(source, Path("ckpt/person_tracking/AFLink_epoch20.pth"), out)
+report = audit(source, out)
+save_json(report, out.with_suffix(".audit.json"))
+print(report["summary"])
+raise SystemExit(0 if report["passed"] else 1)
+PY
+```
+
+NPZ は `frame`、元検出行 `rows`（欠測 −1）、768×448 の `uv`、`score`、`valid`、規則版・出典 SHA-256・校正由来を持つ。
+関節は実測・元画面内・信頼度0.15以上を有効とし、信頼度上限は1、無効値は0。補間はしない。
+品質判定を通過した版のみ、版ディレクトリごとサーバーの
+`/hpc_share/$USER/data/4891-match001-v1/mono_scene_fm/match001-v1/` 直下に配置する。
+監査 JSON は送らない。転送前後に tar の SHA-256 を照合して展開し、`m001-skeleton-v2/` で
+`sha256sum manifest.json` を [読込時の固定値](skeleton/store.py) と照合する。続いて
+`jq -r '.examples[] | "\(.sha256)  \(.file)"' manifest.json | sha256sum -c -` で全例を検査する。
+
 ## 区間判定用の派生注釈
 
 `tasks`・`toss_review`・`teacher`・`smoke` は版直下の [contact_overrides.json](generate_dataset/contacts.py)

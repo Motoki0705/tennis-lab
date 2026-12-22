@@ -26,13 +26,21 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             raise ValueError("Expected one optional run settings object")
         overrides = dict(options[0]) if options else {}
         size = overrides.pop("size", None)
-        if overrides.keys() - {"pack_2x2", "temporal_weight"}:
+        if overrides.keys() - {
+            "pack_2x2",
+            "temporal_weight",
+            "skeleton",
+            "feedback_limit",
+            "visual",
+        }:
             raise ValueError("Unknown run settings")
         dimensions = doc["sizes"][size] if size is not None else {}
         if size is not None and dimensions.keys() != {"width", "heads", "layers"}:
             raise ValueError("Only model dimensions can change with size")
-        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name) or not keys:
-            raise ValueError("Invalid experiment name or empty features")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name) or bool(
+            keys
+        ) != overrides.get("visual", True):
+            raise ValueError("Invalid experiment name or visual feature settings")
         result[name] = FlowConfig(
             **(doc["common"] | dimensions),
             **overrides,

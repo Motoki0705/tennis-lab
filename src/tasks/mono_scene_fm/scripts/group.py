@@ -167,10 +167,14 @@ def main() -> None:
         stage=args.stage, parallel=args.parallel, runs=statuses, failed=failed
     )
     if prepared:
+        configs = experiments()
         report["feature_placement"] = placement
         report["feature_data"] = {
-            "+".join(f.version for f in data.verified.specs): data.summary()
-            for data in prepared.values()
+            "+".join(
+                [f.version for f in data.verified.specs]
+                + (["skeleton"] if configs[name].skeleton else [])
+            ): data.summary()
+            for name, data in prepared.items()
         }
     summary = save_json(report, output / "summary.json")
     legacy = save_json(report, output / "group.json")

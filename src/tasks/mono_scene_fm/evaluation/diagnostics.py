@@ -73,7 +73,7 @@ def endpoint(
             device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
         ),
     ):
-        out = model(initial, zero, model.condition(features, e.frames))
+        out = model(initial, zero, model.condition(features, e.frames, e.pose))
     estimate = path.estimate(initial, out, zero).to(torch.device("cpu"))
     target = stats.to(torch.device("cpu")).normalize(e.target())
     weights = e.weights()
@@ -95,35 +95,34 @@ def diagnostics(
         raise ValueError("Diagnostics require the configured generation weights")
     result: Row = {"development_only": True, "s0": {}, "pairs": {}}
     for split, examples, stride in (("train", data.train, 4), ("val", data.val, 1)):
-        donors = replacement_pairs(examples)
+        donors = replacement_pairs(examples) if model.cfg.visual else {}
         selected = subset(examples, stride)
         result["pairs"][split] = {
             e.name: donors[e.name].name
             for e in (examples if split == "val" else selected)
+            if donors
         }
         rows = []
         for e in selected:
             correct = endpoint(model, stats, e, e.features)
-            other = endpoint(
-                model,
-                stats,
-                e,
-                swapped_grid(donors[e.name], e.frames, model.cfg.strides),
-            )
-            rows.append(
-                dict(
-                    clip=e.row["clip"],
-                    camera=e.row["camera"],
-                    donor=donors[e.name].name,
-                    real=correct["real"],
-                    constant=correct["constant"],
-                    wrong=other["real"],
+            item = dict(clip=e.row["clip"], camera=e.row["camera"], **correct)
+            if donors:
+                other = endpoint(
+                    model,
+                    stats,
+                    e,
+                    swapped_grid(donors[e.name], e.frames, model.cfg.strides),
                 )
-            )
+                item.update(donor=donors[e.name].name, wrong=other["real"])
+            rows.append(item)
         result["s0"][split] = {
-            k: aggregate(rows, k) for k in ("real", "constant", "wrong")
+            k: aggregate(rows, k) for k in ("real", "constant", "wrong") if k in rows[0]
         }
         result["s0"][split]["examples"] = rows
+    if not model.cfg.visual:
+        result["wrong_video"] = None
+        save_json(result, output / "diagnostics.json")
+        return result
     replaced = []
     donors = replacement_pairs(data.val)
     for e in data.val:
@@ -134,6 +133,7 @@ def diagnostics(
             swapped_grid(donor, e.frames, model.cfg.strides),
             e.frames,
             seed=0,
+            pose=e.pose,
         )
         row = score(e, body(e.target()), body(scene), development=True)
         replaced.append(dict(**row, donor=donor.name))
@@ -152,9 +152,13 @@ def evaluate_development(
     return dict(
         **report,
         development_only=True,
-        wrong_video=diag["wrong_video"]["overall"]["mean"],
+        wrong_video=diag["wrong_video"]["overall"]["mean"]
+        if model.cfg.visual
+        else None,
         s0={
-            split: {key: d[key]["mean"] for key in ("real", "wrong", "constant")}
+            split: {
+                key: d[key]["mean"] for key in ("real", "wrong", "constant") if key in d
+            }
             for split, d in diag["s0"].items()
         },
     )

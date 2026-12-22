@@ -19,8 +19,10 @@ from src.utils.schema.court import (
     STANDARD_COURT_CONFIG,
     court_keypoints_3d,
 )
+from src.utils.schema.player import COCO17_SKELETON
 from src.utils.video.writer import VideoWriter
 
+from ..configuration.experiments import experiments
 from ..evaluation.body import Body, Motion
 from ..evaluation.metrics import correspondence
 from ..features.inputs import INPUT_SHA, Row, VideoInputs
@@ -28,6 +30,7 @@ from ..features.store import example_key
 from ..generate_dataset.dataset import publish
 from ..generate_dataset.inputs import Arrays
 from ..models.state import Scene
+from ..skeleton.store import MANIFEST_SHA, Skeleton, SkeletonStore
 from ..training.data import read_teacher
 from .replay import INK, PRED, TRUTH, Project, draw
 
@@ -92,6 +95,31 @@ def encode(path: Path, frames: Callable[[], Iterable[np.ndarray]], count: int) -
     raise ValueError(f"Video exceeds {LIMIT} bytes even at maximum CRF")
 
 
+def overlay(rgb: np.ndarray, pose: Skeleton) -> Iterable[np.ndarray]:
+    colors = ((255, 223, 65), (63, 255, 187), (255, 127, 203), (78, 204, 255))
+    for image, joints in zip(rgb, pose.joints.cpu().numpy(), strict=True):
+        canvas = image.copy()
+        for color, player in zip(colors, joints, strict=True):
+            points = np.rint(player[:, :2]).astype(np.int32)
+            valid = player[:, 3] > 0
+            for a, b in COCO17_SKELETON:
+                if valid[a] and valid[b]:
+                    cv2.line(
+                        canvas, tuple(points[a]), tuple(points[b]), INK, 4, cv2.LINE_AA
+                    )
+                    cv2.line(
+                        canvas,
+                        tuple(points[a]),
+                        tuple(points[b]),
+                        color,
+                        2,
+                        cv2.LINE_AA,
+                    )
+            for point in points[valid]:
+                cv2.circle(canvas, tuple(point), 2, color, -1, cv2.LINE_AA)
+        yield canvas
+
+
 def render(
     directory: Path,
     view: str,
@@ -100,6 +128,7 @@ def render(
     teacher: Arrays,
     truth: Motion,
     runs: Iterable[tuple[str, Motion]],
+    pose: Skeleton | None = None,
 ) -> Row:
     valid = teacher["player_smpl_valid"]
     active = teacher["ball_weight"].astype(bool)
@@ -132,6 +161,10 @@ def render(
         input=encode(directory / "input.mp4", lambda: iter(rgb), frames),
         teacher=movie("teacher", truth),
     )
+    if pose is not None:
+        videos["input_skeleton"] = encode(
+            directory / "input_skeleton.mp4", lambda: overlay(rgb, pose), frames
+        )
     for name, motion in runs:
         if (
             name in videos
@@ -154,6 +187,7 @@ def export(
     runs: list[Path],
     *,
     npz_only: bool = False,
+    skeleton_dir: Path | None = None,
 ) -> None:
     teacher = teacher.resolve(strict=True)
     labels = json_object((teacher / "manifest.json").read_bytes(), "teacher")
@@ -170,8 +204,12 @@ def export(
     body, digests = Body.load(ckpt, torch.device("cpu"))
     targets = file_sha256(teacher / "manifest.json")
     summaries: list[tuple[Path, str, str | None]] = []
+    pose_runs = []
+    configs = experiments()
     for root in runs:
         if npz_only:
+            if root.name in configs and configs[root.name].skeleton:
+                pose_runs.append(root.name)
             summaries.append((root, root.name, None))
             continue
         doc = json_object((root / "summary.json").read_bytes(), "evaluation")
@@ -182,7 +220,12 @@ def export(
             or doc["body_sha256"] != digests
         ):
             raise ValueError("Mismatched evaluation assets, input or teacher")
+        if doc["dataset"].get("skeleton_sha256") is not None:
+            if doc["dataset"]["skeleton_sha256"] != MANIFEST_SHA:
+                raise ValueError("Wrong skeleton version")
+            pose_runs.append(doc["experiment"])
         summaries.append((root / "predictions", doc["experiment"], doc["source_run"]))
+    store = SkeletonStore(source, skeleton_dir) if pose_runs else None
 
     def predictions(name: str, truth: Scene) -> Iterable[tuple[str, Motion]]:
         for root, key, _ in summaries:
@@ -209,12 +252,18 @@ def export(
                 t,
                 body(truth),
                 predictions(name, truth),
+                pose=store.read(row, table) if store is not None else None,
             )
             save_json(
                 dict(
                     **result,
                     example=name,
                     seed=0,
+                    **(
+                        dict(skeleton_runs=pose_runs, skeleton_sha256=MANIFEST_SHA)
+                        if pose_runs
+                        else {}
+                    ),
                     source_runs={key: run for _, key, run in summaries},
                 ),
                 directory / "manifest.json",
@@ -224,6 +273,7 @@ def export(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=Path("data"))
+    parser.add_argument("--skeleton-dir", type=Path)
     parser.add_argument("--teacher", type=Path, required=True)
     parser.add_argument("--ckpt", type=Path, default=Path("ckpt"))
     parser.add_argument("--output", type=Path, required=True)
@@ -245,6 +295,7 @@ def main() -> None:
         a.view,
         a.evaluations,
         npz_only=a.npz_only,
+        skeleton_dir=a.skeleton_dir,
     )
 
 
