@@ -1210,13 +1210,25 @@ def test_resident_timing_uses_s2_only_and_host_detects_replaced_grid(
         verified.open()
 
 
-@pytest.mark.parametrize("name", ["e009k", "e009l", "e009m-fm", "e009m-diffusion"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "e009k",
+        "e009l",
+        "e009m-fm",
+        "e009m-diffusion",
+        "e010a-fm",
+        "e010b-diffusion",
+        "e010c-fm",
+    ],
+)
 def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
     from dataclasses import replace
 
     from src.tasks.mono_scene_fm.configuration.experiments import experiments
     from src.tasks.mono_scene_fm.inference.euler import generate_many
     from src.tasks.mono_scene_fm.models import feedback
+    from src.tasks.mono_scene_fm.models.process import Process
     from src.tasks.mono_scene_fm.skeleton.store import Skeleton
     from src.tasks.mono_scene_fm.training.objective import flow_loss
 
@@ -1232,7 +1244,7 @@ def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
         monkeypatch.setattr(feedback, "SMPL_SHA", file_sha256(asset))
     model = Velocity(cfg, tmp_path)
     e = example("clip_001", 4, "train")
-    stats = statistics([e])
+    stats = statistics([e], temporal=bool(cfg.temporal_weight))
     camera = torch.from_numpy(
         np.column_stack([e.table[k] for k in ("K", "R", "t")])
     ).float()
@@ -1254,9 +1266,8 @@ def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
         calls.append((*args, output, torch.is_grad_enabled()))
 
     model.register_forward_hook(remember)
-    loss = flow_loss(
-        model, e, stats, torch.Generator(), feedback=bool(cfg.feedback_limit)
-    )
+    rng = torch.Generator().manual_seed(cfg.seed)
+    loss = flow_loss(model, e, stats, rng, feedback=bool(cfg.feedback_limit))
     loss["total"].backward()
     assert model.pose is not None
     assert model.pose.weight.grad is not None and torch.isfinite(loss["total"])
@@ -1277,6 +1288,28 @@ def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
         assert model.error.weight.grad is not None
         assert not calls[1][2].error.requires_grad
         check_pair(0)
+        # Both passes see the same draw, including the E010a temporal filter.
+        path = Process(cfg)
+        reference = torch.Generator().manual_seed(cfg.seed)
+        eps = path.initial(e.frames, reference)
+        time = path.time(reference)
+        state, _ = path.training_pair(stats.normalize(e.target()), eps, time)
+        assert torch.equal(rng.get_state(), reference.get_state())
+        for inputs, s, *_ in calls:
+            torch.testing.assert_close(inputs, state, atol=0, rtol=0)
+            assert torch.equal(s, time)
+        first, second = calls[0][3], calls[1][3]
+        assert not any(x.requires_grad for x in first)
+        assert all(x.requires_grad for x in second)
+        assert not torch.equal(first.players, second.players)
+        # Replay a single pass returning just the second output. Every loss
+        # (including projection and E010b temporal terms) must be identical.
+        with monkeypatch.context() as patch:
+            patch.setattr(model, "forward", lambda *_: second)
+            replay = flow_loss(model, e, stats, torch.Generator().manual_seed(cfg.seed))
+        torch.testing.assert_close(loss, replay, atol=0, rtol=0)
+        assert ("temporal" in loss) == bool(cfg.temporal_weight)
+        assert "projection_pelvis" in loss and "projection_ball" in loss
         # Mini skin joint 1 has rest X=1 + beta0/4, at pelvis (-2,-5,0).
         gt = e.target()
         points = model.fk(gt)

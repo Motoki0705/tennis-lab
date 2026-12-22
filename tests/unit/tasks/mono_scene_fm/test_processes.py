@@ -16,7 +16,14 @@ from src.tasks.mono_scene_fm.training.runner import optimizer_for
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     configs = experiments()
-    assert len(configs) == 40
+    assert len(configs) == 43
+    assert configs["e010a-fm"] == configs["e009k"].model_copy(
+        update={"noise_sigma_frames": 4.0}
+    )
+    assert configs["e010b-diffusion"] == configs["e009l"].model_copy(
+        update={"temporal_weight": 0.5}
+    )
+    assert configs["e010c-fm"] == configs["e009k"].model_copy(update={"seed": 43})
     smooth = {"e007n-fm": "e003c", "e007o-diffusion": "e003d"}
     for name, base in smooth.items():
         assert configs[name] == configs[base].model_copy(
@@ -48,8 +55,12 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         sizes = {"s": (256, 4, 4), "l": (512, 8, 8), "xl": (768, 12, 12)}
         size = sizes[name.split("-")[1]] if name.startswith("e008") else (384, 6, 6)
         assert (cfg.width, cfg.heads, cfg.layers, cfg.steps) == (*size, 16)
-        assert cfg.temporal_weight == (0.5 if name in {"e007g", "e007h"} else 0)
-        assert cfg.noise_sigma_frames == (4 if name in smooth else 0)
+        assert cfg.temporal_weight == (
+            0.5 if name in {"e007g", "e007h", "e010b-diffusion"} else 0
+        )
+        assert cfg.noise_sigma_frames == (
+            4 if name in smooth or name == "e010a-fm" else 0
+        )
         assert not cfg.pack_2x2
         assert (cfg.updates, cfg.warmup_updates, cfg.schedule, cfg.learning_rate) == (
             30000,
@@ -64,7 +75,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
             cfg.exclude_from_decay,
         ) == (0.1, 0.1, 0.05, True)
         assert cfg.ema_decay == 0.999 and cfg.seed == (
-            43 if name.endswith("-43") else 42
+            43 if name.endswith("-43") or name == "e010c-fm" else 42
         )
         if not name.startswith("e003"):
             assert (cfg.tau, cfg.loss, cfg.projection_weight) == (
