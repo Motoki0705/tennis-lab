@@ -2,10 +2,11 @@
 
 The gallery reads ``scene.json`` and the artifacts it adopts, read-only; it never
 runs inference or writes to the store. Components appear in
-``contracts.STANDARD_COMPONENTS`` order with every camera-scoped node found in
-the index. Each renderer declares the output schema/version it understands; an
-artifact of another schema is reported, not guessed. Imported artifacts are
-rendered like any other, with their ``provenance.origin`` shown.
+``contracts.STANDARD_COMPONENTS`` order, followed by those only a match store
+holds, with every camera-scoped node found in the index. Each renderer declares
+the output schema/version it understands; an artifact of another schema is
+reported, not guessed. Imported artifacts are rendered like any other, with
+their ``provenance.origin`` shown.
 
 Usage: python -m src.tennis_scene.scripts.visualize_component_store --store <store> --output <dir> [--videos]
 """
