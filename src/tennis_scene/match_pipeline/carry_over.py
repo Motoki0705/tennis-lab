@@ -231,28 +231,39 @@ class CarriedMatch:
     def _positions(
         self, output: MatchLayout, name: str, media: Mapping[str, str]
     ) -> tuple[Path, dict[str, Any]]:
-        """Carry the ball positions, adding the media hashes older files leave out."""
+        """Carry the ball positions, stating the metadata that older files leave out."""
         path = self.source.ball_positions_json(name)
         document = self.inventory.read_json(path)
-        if "media_sha256" in (document.get("metadata") or {}):
+        metadata = document.get("metadata") or {}
+        added: dict[str, Any] = {}
+        if "media_sha256" not in metadata:
+            self._require_annotated_media(name, media)
+            added["media_sha256"] = dict(media)
+        if "annotation" not in metadata:
+            added["annotation"] = {"model": document["created_by"], "effort": None}
+        if not added:
             return self._copy(output, path), {}
-        # The published scene pins both this file and the videos it was drawn on.
+        destination = output.ball_positions_json(name)
+        write_json_atomic(destination, {**document, "metadata": {**metadata, **added}})
+        return destination, {
+            "added_metadata": added,
+            "source_sha256": self.inventory.reference(path)["sha256"],
+        }
+
+    def _require_annotated_media(self, name: str, media: Mapping[str, str]) -> None:
+        """The published scene pins the positions file and the videos it belongs to."""
         index = self.source.clip_scene_dir(name) / "scene.json"
         self.inventory.verify_file(index)
         scene = StoreReader(index)
-        digest = self.inventory.reference(path)["sha256"]
+        positions = self.inventory.reference(self.source.ball_positions_json(name))
         videos = {row["camera_id"]: row["sha256"] for row in scene.source["videos"]}
-        if scene.descriptor(POSITIONS_NODE)["payload"][
+        if scene.descriptor(POSITIONS_NODE)["payload"]["sha256"] != positions[
             "sha256"
-        ] != digest or videos != dict(media):
+        ] or videos != dict(media):
             raise ValueError(
                 f"{name}: neither the ball positions nor the published scene show "
                 "which media the positions belong to"
             )
-        metadata = {**(document["metadata"] or {}), "media_sha256": dict(media)}
-        destination = output.ball_positions_json(name)
-        write_json_atomic(destination, {**document, "metadata": metadata})
-        return destination, {"added": "metadata.media_sha256", "source_sha256": digest}
 
     def court(self, output: MatchLayout) -> StageResult:
         pointer = self.source.shared_scene_dir / "court.json"

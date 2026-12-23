@@ -386,7 +386,11 @@ def test_positions_without_media_hashes_need_the_published_scene(
 ) -> None:
     source, output = (MatchLayout(tmp_path / side / "match_001") for side in "ab")
     path = source.ball_positions_json(built.CLIP)
-    document = {"cameras": {"cam0": [0.1, 0.2]}, "metadata": {"task": "ball"}}
+    document = {
+        "cameras": {"cam0": [0.1, 0.2]},
+        "created_by": "someone",
+        "metadata": {"task": "ball"},
+    }
     write_json_atomic(path, document)
     digest, media = dual_sha256(path), {"cam0": "a" * 64}
     inventory = SimpleNamespace(
@@ -416,9 +420,10 @@ def test_positions_without_media_hashes_need_the_published_scene(
         assert not output.root.exists()
         return
     copy, details = carried._positions(output, built.CLIP, media)
-    assert details == {"added": "metadata.media_sha256", "source_sha256": digest}
+    added = {"media_sha256": media, "annotation": {"model": "someone", "effort": None}}
+    assert details == {"added_metadata": added, "source_sha256": digest}
     assert json.loads(copy.read_text()) == {
         **document,
-        "metadata": {"task": "ball", "media_sha256": media},
+        "metadata": {"task": "ball", **added},
     }
     assert json.loads(path.read_text()) == document
