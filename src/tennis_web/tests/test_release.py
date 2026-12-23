@@ -22,6 +22,7 @@ pytestmark = pytest.mark.e2e
 
 SCRIPT = "src/tennis_web/deployment/release.sh"
 API = "src/tennis_web/backend/app.py"
+UNIT = "src/tennis_web/deployment/systemd/tennis-web-production-api.service"
 MODULES = ("src/tennis_scene/analytics/__main__.py", "src/tennis_web/backend/admin/__main__.py", API)
 FAKE_UV = """#!/bin/bash
 echo "$PWD $*" >>"$HOME/uv.log"
@@ -35,8 +36,9 @@ cp uv.lock .venv/lib/library.so
 FAKE_SYSTEMCTL = """#!/bin/bash
 echo "$*" >>"$HOME/systemctl.log"
 case "$*" in
-  "--user daemon-reload") ;;
+  "--user daemon-reload") touch "$HOME/reloaded" ;;
   "--user restart tennis-web-production-api.service")
+    rm "$HOME/reloaded"
     if [ -s "$HOME/pid" ]; then
       kill "$(cat "$HOME/pid")"
       tail --pid="$(cat "$HOME/pid")" -f /dev/null
@@ -113,6 +115,12 @@ class Production:
         script = self.repo / SCRIPT
         script.parent.mkdir(parents=True)
         script.write_text((PROJECT_ROOT / SCRIPT).read_text())
+        (self.repo / UNIT).parent.mkdir()
+        self.unit = self.home / ".config/systemd/user" / Path(UNIT).name
+        # The first switch replaces a unit that an operator linked by hand.
+        self.unit.parent.mkdir(parents=True)
+        (self.home / "legacy.service").write_text("# legacy\n")
+        self.unit.symlink_to(self.home / "legacy.service")
         (self.repo / "pyproject.toml").write_text("")
         (self.repo / ".python-version").write_text("3.11\n")
         self.git("init", "-q", "-b", "main")
@@ -131,6 +139,7 @@ class Production:
         libraries: tuple[str, ...] = (".venv/lib/library.so",),
     ) -> str:
         (self.repo / "uv.lock").write_text(f"lock-{name}\n")
+        (self.repo / UNIT).write_text(f"# unit-{name}\n")
         (self.repo / API).write_text(
             f"NAME = {name!r}\nHEALTH = {health}\nMATCHES = {matches}\nLIBRARIES = {libraries}\n"
         )
@@ -151,10 +160,12 @@ class Production:
         self.run("activate", commit)
 
     def served(self) -> str:
-        return subprocess.run(
+        """Name, environment and unit of the running release."""
+        response = subprocess.run(
             ["curl", "-s", f"http://127.0.0.1:{self.port}/version"],
             check=True, capture_output=True, text=True, timeout=10,
         ).stdout
+        return f"{response} {self.unit.read_text().removeprefix('# ').strip()}"
 
     def links(self) -> tuple[str, ...]:
         return tuple(
@@ -175,23 +186,24 @@ def production(tmp_path: Path) -> Iterator[Production]:
     host.stop()
 
 
-def test_update_and_rollback_switch_source_and_environment_together(
+def test_update_and_rollback_switch_source_environment_and_unit_together(
     production: Production,
 ) -> None:
     first, second = production.commit("one"), production.commit("two", health=(503, 200))
     production.deploy(first)
-    assert production.served() == "one lock-one"
+    assert production.served() == "one lock-one unit-one"
     assert production.links() == (first, "")
 
     # Building the next release leaves the running one alone.
     production.run("build", second)
-    assert (production.served(), production.links()) == ("one lock-one", (first, ""))
+    assert (production.served(), production.links()) == ("one lock-one unit-one", (first, ""))
     production.run("activate", second)
-    assert (production.served(), production.links()) == ("two lock-two", (second, first))
+    assert (production.served(), production.links()) == ("two lock-two unit-two", (second, first))
 
     production.run("rollback")
-    assert (production.served(), production.links()) == ("one lock-one", (first, second))
+    assert (production.served(), production.links()) == ("one lock-one unit-one", (first, second))
     production.run("check")
+    assert (production.home / "legacy.service").read_text() == "# legacy\n"
 
     syncs = (production.home / "uv.log").read_text().splitlines()
     locked = "sync --locked --no-default-groups --only-group web --only-group cpu"
@@ -225,7 +237,7 @@ def test_changed_release_is_refused_before_the_running_api_is_touched(
     with (production.root / "releases" / second / path).open("a") as stream:
         stream.write("# edited\n")
     assert "was changed after it was built" in production.run("activate", second, code=1).stderr
-    assert (production.served(), production.links()) == ("one lock-one", (first, ""))
+    assert (production.served(), production.links()) == ("one lock-one unit-one", (first, ""))
 
 
 def test_missing_port_is_refused_before_switching(production: Production) -> None:
@@ -260,7 +272,7 @@ def test_check_failure_is_reported_and_rollback_restores_service(
     assert message in production.run("activate", bad, code=1).stderr
     assert production.links() == (bad, good)
     production.run("rollback")
-    assert (production.served(), production.links()) == ("good lock-good", (good, bad))
+    assert (production.served(), production.links()) == ("good lock-good unit-good", (good, bad))
 
 
 def test_check_rejects_a_process_that_predates_the_switch_or_has_pythonpath(
@@ -292,4 +304,4 @@ def test_prune_keeps_the_active_and_previous_releases(production: Production) ->
     kept = {path.name for path in (production.root / "releases").iterdir()}
     assert kept == set(commits[1:])
     production.run("rollback")
-    assert production.served() == "two lock-two"
+    assert production.served() == "two lock-two unit-two"

@@ -3,6 +3,7 @@
 set -euo pipefail
 
 root="$HOME/.config/tennis-web-production"
+units="$HOME/.config/systemd/user"
 unit=tennis-web-production-api.service
 
 usage() {
@@ -105,7 +106,9 @@ activate() {
     point previous "$active"
   fi
   point current "$target"
-  # The unit files are part of the release.
+  # The unit files are part of the release. A changed tunnel unit takes effect when
+  # the tunnel is next restarted.
+  install -D -m 644 -t "$units" -- "$root/$target/src/tennis_web/deployment/systemd/"*.service
   systemctl --user daemon-reload
   systemctl --user restart "$unit"
   check
