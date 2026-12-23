@@ -404,7 +404,8 @@ class DetectionService:
             raise DetectionRequestError(
                 f"frame {frame} is out of range [0, {frames - 1}]."
             )
-        return resolved.frames.read_jpeg(frame)
+        jpeg: bytes = resolved.frames.read_jpeg(frame)
+        return jpeg
 
     # ----------------------------------------------------------- inference
 
@@ -457,13 +458,8 @@ class DetectionService:
         *,
         threshold: float,
     ) -> dict[str, Any]:
-        size = loaded.image_size_hw
-        if size is None:
-            raise DetectionRequestError(
-                f"Checkpoint {info.id!r} does not declare an input image size."
-            )
         warnings: list[str] = []
-        images = self._window_tensor(resolved.frames, plan, size=size)
+        images = self._window_tensor(resolved.frames, plan, size=loaded.image_size_hw)
         with torch.no_grad():
             call = loaded.adapter.prepare_model_call(
                 images.to(loaded.device), image_normalization=loaded.image_normalization,

@@ -220,6 +220,34 @@ def test_epoch_flush_logs_only_the_fixed_headline_contract() -> None:
         module.names.clear()
 
 
+def test_an_epoch_end_reports_only_when_the_epoch_trained() -> None:
+    # A run resumed from a checkpoint that validation saved first ends that epoch.
+    class _Module(ManualGANSupportMixin):
+        gan_training = None
+
+        def __init__(self) -> None:
+            self.flushed: list[str] = []
+
+        def _shared_stage_step(self, batch: Any, stage: str) -> tuple[torch.Tensor, dict[str, Any]]:
+            return batch.sum(), {}
+
+        def _log_stage_metrics(self, *_: Any) -> None:
+            pass
+
+        def _flush_stage_metrics(self, stage: str) -> None:
+            self.flushed.append(stage)
+
+    module = _Module()
+
+    module.on_train_epoch_end()
+    assert module.flushed == []
+
+    module.training_step(torch.ones(1), 0)
+    module.on_train_epoch_end()
+    module.on_train_epoch_end()
+    assert module.flushed == ["train"]
+
+
 def test_activate_phase_sets_flags() -> None:
     s = _strategy()
     s.activate_phase(5)
