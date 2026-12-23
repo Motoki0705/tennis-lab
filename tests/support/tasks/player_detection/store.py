@@ -28,7 +28,7 @@ from src.tasks.player_detection.generate_dataset import builder
 def build_fixture_store(config: GenerateDatasetConfig) -> Path:
     """Encode the same tiny clips inline. Integration exercises the real process pool."""
     executor = nullcontext(SimpleNamespace(map=map))
-    with patch.object(builder, "ProcessPoolExecutor", return_value=executor):
+    with patch.object(builder, "spawn_pool", return_value=executor):
         path: Path = builder.build_dataset(config)
     return path
 

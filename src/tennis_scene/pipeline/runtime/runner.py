@@ -116,7 +116,7 @@ class PlanExecutor:
             on_clip_error: Callable[[str, Exception], None] | None = None,
             before_export: Callable[[str], None] | None = None) -> dict[NodeKey, ArtifactRef]:
         """Execute the plan and optionally export finished scenes before notification."""
-        pool = CpuPool(self.batching.cpu_workers)
+        pool = CpuPool(self.batching.cpu_workers, self._worker_modules(self.plan.required))
         return self._run(pool, targets=targets, on_clip_complete=on_clip_complete,
                          continue_on_error=continue_on_error, on_clip_error=on_clip_error,
                          before_export=before_export)
@@ -127,6 +127,12 @@ class PlanExecutor:
     def _is_cpu_node(self, key: NodeKey) -> bool:
         node = self.plan.nodes[key]
         return node.source == "execute" and not isinstance(node.component, InferenceComponent)
+
+    def _worker_modules(self, keys: Iterable[NodeKey]) -> list[str]:
+        """Modules a worker needs before it can unpickle the CPU nodes among these keys."""
+        nodes = [self.plan.nodes[key] for key in keys if self._is_cpu_node(key)]
+        return sorted({owner.__module__ for node in nodes for owner in (
+            type(node.component), type(node.assembler), node.io.input_type, node.io.output_type)})
 
     def _select_ready(self, ready: tuple[NodeKey, ...], runtime: InferenceRuntime,
                       priorities: dict[NodeKey, int]) -> NodeKey:
@@ -485,7 +491,7 @@ class PlanExecutor:
         with self._runtime(required) as runtime:
             if not self._is_cpu_node(key):
                 return self._execute(key, runtime, required=required)
-            pool = CpuPool(1)
+            pool = CpuPool(1, self._worker_modules(required))
             work = None
             completed = False
             try:

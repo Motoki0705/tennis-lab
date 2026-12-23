@@ -37,11 +37,10 @@ import hashlib
 import os
 import re
 from collections.abc import Collection, Iterator, Mapping, Sequence, Set
-from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
-from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -70,6 +69,7 @@ from src.tasks.ball_detection.data.datasets.writer import DatasetWriter
 from src.tasks.base.annotation.contracts import Document, PositiveInt, relative_path
 from src.tasks.base.annotation.media import Timeline, decode_range, probe_video
 from src.utils.data.verification import FileVersion, file_version
+from src.utils.processes import spawn_pool
 
 
 class Segments(Document):
@@ -290,9 +290,7 @@ def probe_all(paths: Sequence[Path], workers: int) -> dict[Path, Timeline]:
     """Fully decoded timelines, probed in parallel processes."""
     if len(set(paths)) != len(paths):
         raise ValueError("Each video must be probed once")
-    with ProcessPoolExecutor(
-        max_workers=min(workers, len(paths)), mp_context=get_context("spawn")
-    ) as pool:
+    with spawn_pool(min(workers, len(paths))) as pool:
         return dict(zip(paths, pool.map(probe_video, paths), strict=True))
 
 

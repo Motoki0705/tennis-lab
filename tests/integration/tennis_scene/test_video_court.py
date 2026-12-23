@@ -536,9 +536,8 @@ def test_drift_preparation_uses_exact_plan_and_preserves_common_artifact(tmp_pat
         return {**template, 'frame_index': frame}
 
     class Pool:
-        def __init__(self, *, max_workers, mp_context):
-            assert max_workers == 2
-            assert mp_context.get_start_method() == 'spawn'
+        def __init__(self, workers):
+            assert workers == 2
 
         def __enter__(self):
             return self
@@ -549,7 +548,7 @@ def test_drift_preparation_uses_exact_plan_and_preserves_common_artifact(tmp_pat
         map = staticmethod(map)
 
     monkeypatch.setattr(drift_build, '_measure', measure)
-    monkeypatch.setattr(drift_build, 'ProcessPoolExecutor', Pool)
+    monkeypatch.setattr(drift_build, 'spawn_pool', Pool)
     plan = {camera: {clip: [3, 7] for clip in CLIPS} for camera in CAMERAS}
     before = base.digest
     result = drift_build.build_video_drift(base, tuple(sources), frame_plan=plan, directory=tmp_path / 'drift',

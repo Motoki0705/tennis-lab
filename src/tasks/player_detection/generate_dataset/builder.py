@@ -13,10 +13,8 @@ import os
 import shutil
 import uuid
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +41,7 @@ from src.tasks.player_detection.generate_dataset.sources import (
     collect_clip_sources,
 )
 from src.utils.data.splits import GroupSplitConfig, make_group_split_map
+from src.utils.processes import spawn_pool
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,7 +194,7 @@ def build_dataset(config: GenerateDatasetConfig) -> Path:
             (source, staging / SHARDS_DIR / shard_name(index), config.jpeg_quality)
             for index, source in enumerate(sources)
         ]
-        with ProcessPoolExecutor(max_workers=config.workers, mp_context=get_context("spawn")) as pool:
+        with spawn_pool(config.workers) as pool:
             tables = list(pool.map(_encode_job, jobs))
         columns = merge_tables(tables)
         savez: Any = np.savez  # numpy stubs type **arrays as allow_pickle

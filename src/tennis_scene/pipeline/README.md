@@ -84,7 +84,11 @@ nodeを`(clip_id, node名)`で識別する。bindingsは同じclip内のproducer
 異なるclipに同じnode名があってもstoreと依存参照は混ざらない。clip IDとstoreの重複は拒否する。
 `targets`を指定すると、その依存閉包だけを実行する。
 
-`PlanExecutor.run()`は、実行するCPU nodeをspawnで作成したプロセスに渡す。
+`PlanExecutor.run()`は、実行するCPU nodeをCUDAを使わないワーカープロセスに渡す。
+ワーカーは、主プロセスごとに1つの分岐元（`forkserver`）から作る。分岐元は計画中のCPU nodeの
+モジュールを1回だけ読み込み、ワーカーはそのメモリを共有する（分岐元は主プロセスの終了まで約0.5GBを使う）。
+環境変数は、実行開始時の主プロセスの値を使う。
+主プロセスが強制終了されたときは、ワーカーも処理を打ち切って終了する。
 `InferenceComponent`の実行、cache/load判定、公開と進捗は主プロセスが担当する。
 `select_ready(ready_keys) -> key`で、その時点で実行可能なnodeの選択方針を差し替えられる。
 2ワーカー以上では、空き枠にCPU nodeを先に投入する。その候補内と主プロセスの候補内では、
