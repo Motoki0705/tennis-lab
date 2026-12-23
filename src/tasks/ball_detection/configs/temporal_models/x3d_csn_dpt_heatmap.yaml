@@ -1,0 +1,19 @@
+# The X3D/CSN + DPT of ckpt/ball_detection/x3d-csn-dpt-T32-common-u10000-scene.pt.
+# Fine-tuning refuses any other architecture than its parent's.
+name: mdd_dpt_heatmap
+input_channels: 5
+stem_channels: [16, 32, 64, 128]
+mixed_channels: [256, 512]
+residual_blocks: [0, 1, 2, 3, 3, 2]
+decoder_channels: 128
+dim: 256
+heads: 4
+layers: 4
+ffn_dim: 704
+dropout: 0.1
+rope_base: 10000.0
+activation_checkpointing: false
+encoder_variant: x3d_csn
+temporal_mixing: depthwise3d
+frames: 32
+frame_chunk_size: null

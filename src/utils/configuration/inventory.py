@@ -349,6 +349,9 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     "src.tasks.ball_detection.scripts.prepare_data": (
         "ball_detection.prepare_windows", "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tasks.ball_detection.scripts.adapt_to_match": (
+        "ball_detection.adapt_to_match", "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tasks.ball_refiner_3d.scripts.review_dataset": (
         "ball_refiner_3d.review_dataset",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -1207,6 +1210,7 @@ _RUNTIME_BOUNDARIES += tuple(
                    "src.tasks.ball_detection.vjepa.predict_cli")
 )
 _RUNTIME_BOUNDARIES += (_non_hydra_boundary("src.tasks.ball_detection.scripts.prepare_data", "main", domain="ball_detection", executable_module=True),)
+_RUNTIME_BOUNDARIES += (_non_hydra_boundary("src.tasks.ball_detection.scripts.adapt_to_match", "main", domain="ball_detection", kind=BoundaryKind.ARGPARSE, executable_module=True),)
 
 _RUNTIME_BOUNDARIES += (
     _non_hydra_boundary(
