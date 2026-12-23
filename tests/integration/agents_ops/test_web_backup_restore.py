@@ -66,13 +66,17 @@ def _run(
     return result
 
 
-def _containers() -> set[str]:
-    return set(
-        _run(
-            "docker", "ps", "--all", "--no-trunc", "--quiet",
-            "--filter", "label=org.tennis-lab.role=tennis-web-restore-check",
-        ).stdout.split()
+def _restore_check(backup: Path, environment: dict[str, str], code: int = 0) -> str:
+    """Run the check and confirm that its own container is gone."""
+    process = subprocess.Popen(
+        ["bash", str(DEPLOYMENT / "restore-check.sh"), str(backup)],
+        env=environment, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )  # fmt: skip
+    output, _ = process.communicate(timeout=180)
+    assert process.returncode == code, output
+    name = f"name=^/tennis-web-restore-check-{process.pid}$"
+    assert _run("docker", "ps", "--all", "--quiet", "--filter", name).stdout == ""
+    return output
 
 
 @contextmanager
@@ -141,9 +145,7 @@ def test_backup_restores_into_an_empty_database_and_is_served(
     source: Database, environment: dict[str, str]
 ) -> None:
     backup = _back_up(environment)
-    result = _run("bash", str(DEPLOYMENT / "restore-check.sh"), str(backup), env=environment)
-    assert "ok; accounts=2 matches=0;" in result.stdout
-    assert _containers() == set()
+    assert "ok; accounts=2 matches=0;" in _restore_check(backup, environment)
 
     with _database() as target:
         restore = ("bash", str(DEPLOYMENT / "restore.sh"), str(backup), target.container)
@@ -170,9 +172,7 @@ def test_changed_or_unlisted_backup_file_is_refused_before_the_database_is_used(
     (backup / "extra.tar").unlink()
     with (backup / "tennis_web_dev.dump").open("ab") as stream:
         stream.write(b"\0")
-    result = _run("bash", str(DEPLOYMENT / "restore-check.sh"), str(backup), env=environment, code=1)
-    assert "tennis_web_dev.dump: FAILED" in result.stdout + result.stderr
-    assert _containers() == set()
+    assert "tennis_web_dev.dump: FAILED" in _restore_check(backup, environment, code=1)
 
 
 def test_cut_dump_never_becomes_a_backup(environment: dict[str, str], tmp_path: Path) -> None:
@@ -195,6 +195,4 @@ def test_backup_from_another_schema_version_is_reported(
         backup = _back_up(environment)
     finally:
         source.migrate("src.tennis_scene.analytics", "upgrade")
-    result = _run("bash", str(DEPLOYMENT / "restore-check.sh"), str(backup), env=environment, code=1)
-    assert "run the deployed release" in result.stderr
-    assert _containers() == set()
+    assert "run the deployed release" in _restore_check(backup, environment, code=1)
