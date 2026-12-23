@@ -1,18 +1,18 @@
 ---
 name: research-session
-description: 人間が起動した研究issueを担当する。評価と予算を合意し、lead-session で仮説検証を反復する。研究記録、独立した外部知識の取り込み、成果の検証と終了・再開に使う。
+description: 人間が起動した研究issueを担当する。評価と予算を合意し、仮説検証を反復する。研究記録、独立した外部知識の取り込み、成果の検証と終了・再開に使う。
 ---
 
 # 研究セッション
 
 人間が [研究issue](../../../.github/ISSUE_TEMPLATE/04_research_theme.md) で対象を指定する。
-共通の `lead guide` に従って担当し、実験IDで仕事を分ける。
+その会話がリードとして研究を最後まで受け持ち、実験IDで仕事を分ける。
 リードが固定条件の合意を確認し、その範囲で仮説と実験順を決める。
 
 | 場面 | 参照先 |
 |---|---|
 | 担当開始、評価・範囲・予算の合意や変更 | [固定条件](references/fixed-conditions.md) |
-| 仮説選択、実験ワーカーの起動、結果の判断 | [研究の進め方](references/loop.md) |
+| 仮説選択、実験の実施、結果の判断 | [研究の進め方](references/loop.md) |
 | 実験・失敗・費用の記録、draft PR、確定した知見の保存 | [研究記録](references/records.md) |
 | 実測がどの主張を支えるか判断する | [主張チェックリスト](references/evidence-checklist.md) |
 | 開始・停滞・成果確定時の独立した調査 | [外部知識ワーカー](references/external-knowledge.md)・[文献調査](references/literature.md) |

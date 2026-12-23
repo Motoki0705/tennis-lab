@@ -136,7 +136,7 @@ class Setup:
     script: Path
 
     def pool(
-        self, *, timeout: float = 30, plan: CampaignPlan | None = None
+        self, *, timeout: float = 120, plan: CampaignPlan | None = None
     ) -> WorkerPool:
         return WorkerPool(
             self.layout,

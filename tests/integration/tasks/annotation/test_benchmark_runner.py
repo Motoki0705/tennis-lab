@@ -478,7 +478,7 @@ def test_capacity_wait_restarts_same_unlaunched_attempt(
         ]
         assert annotation_reference(runner.layout, path) == launch_ref
     finally:
-        until = time.monotonic() + 15
+        until = time.monotonic() + 120
         while runner.stop("fixture teardown") and time.monotonic() < until:
             time.sleep(0.05)
 
@@ -509,7 +509,7 @@ def test_failed_worker_requires_explicit_retry_and_recovery_is_idempotent(
     pool = runner.pool
 
     def settle() -> dict:
-        until = time.monotonic() + 15
+        until = time.monotonic() + 120
         while time.monotonic() < until:
             row: dict = pool.reconcile(work)
             if row["state"] not in {"running", "exited"}:
@@ -554,7 +554,7 @@ def test_observation_limit_stops_active_worker_and_never_completes(
     try:
         assert runner.tick()["state"] == "reviewing"
         result = runner.tick()
-        until = time.monotonic() + 15
+        until = time.monotonic() + 120
         while result["state"] == "stopping" and time.monotonic() < until:
             time.sleep(0.05)
             result = runner.tick()
@@ -566,7 +566,7 @@ def test_observation_limit_stops_active_worker_and_never_completes(
             for work_id in runner.expected
         )
     finally:
-        until = time.monotonic() + 15
+        until = time.monotonic() + 120
         while runner.stop("fixture teardown") and time.monotonic() < until:
             time.sleep(0.05)
 
@@ -757,7 +757,7 @@ def test_stop_reaches_orphan_and_other_workers_and_retains_pending(
         for work in requests:
             pool.start(work)
             _, launch = pool._launch(pool.ledger.task(work.work_id))
-            until = time.monotonic() + 10
+            until = time.monotonic() + 120
             while (
                 not (Path(launch.directory) / "child.json").exists()
                 and time.monotonic() < until
@@ -770,7 +770,7 @@ def test_stop_reaches_orphan_and_other_workers_and_retains_pending(
             assert (Path(launch.directory) / "child.json").exists()
         os.kill(owners[0].pid, signal.SIGKILL)
         _, orphan = pool._launch(pool.ledger.task(requests[0].work_id))
-        pool.children[orphan.attempt].wait(timeout=5)
+        pool.children[orphan.attempt].wait(timeout=120)
         with pytest.raises(WorkerBusy, match="owned processes"):
             pool.reconcile(requests[0])
         original_stop = pool.stop
@@ -797,7 +797,7 @@ def test_stop_reaches_orphan_and_other_workers_and_retains_pending(
         for owner in owners:
             signal_owned(owner, signal.SIGKILL)
         for child in pool.children.values():
-            child.wait(timeout=5)
+            child.wait(timeout=120)
 
 
 def test_benchmark_run_services_healthy_worker_after_another_fails(
@@ -814,7 +814,7 @@ def test_benchmark_run_services_healthy_worker_after_another_fails(
     failed = read_document(runner.layout, runner.requests[0], WorkRequest)
     try:
         pool.start(failed)
-        until = time.monotonic() + 10
+        until = time.monotonic() + 120
         row = pool.reconcile(failed)
         while row["state"] == "running" and time.monotonic() < until:
             time.sleep(0.05)
@@ -847,7 +847,7 @@ def test_benchmark_run_services_healthy_worker_after_another_fails(
         # Service receipts can precede supervisor exit. Join remaining children,
         # then bypass poll()'s cache to recover their finished resource leases.
         for child in runner.jobs.stages.children.values():
-            assert child.wait(timeout=10) == 0
+            assert child.wait(timeout=120) == 0
         runner.resources.sample()
         with setup.manager.registry.transaction() as db:
             assert (

@@ -84,7 +84,11 @@ nodeを`(clip_id, node名)`で識別する。bindingsは同じclip内のproducer
 異なるclipに同じnode名があってもstoreと依存参照は混ざらない。clip IDとstoreの重複は拒否する。
 `targets`を指定すると、その依存閉包だけを実行する。
 
-`PlanExecutor.run()`は、実行するCPU nodeをspawnで作成したプロセスに渡す。
+`PlanExecutor.run()`は、実行するCPU nodeをCUDAを使わないワーカープロセスに渡す。
+ワーカーは、主プロセスごとに1つの分岐元（`forkserver`）から作る。分岐元は、主プロセスが
+読み込み済みの `src` のモジュールを1回だけ読み込み、ワーカーはそのメモリを共有する（分岐元は主プロセスの終了まで約0.5GBを使う）。
+環境変数は、実行開始時の主プロセスの値を使う。
+主プロセスが強制終了されたときは、ワーカーも処理を打ち切って終了する。
 `InferenceComponent`の実行、cache/load判定、公開と進捗は主プロセスが担当する。
 `select_ready(ready_keys) -> key`で、その時点で実行可能なnodeの選択方針を差し替えられる。
 2ワーカー以上では、空き枠にCPU nodeを先に投入する。その候補内と主プロセスの候補内では、
@@ -224,6 +228,7 @@ runtimeはnodeの成果物settingsに`file_identity`で束縛したSHAを`expect
 Courtはcheckpoint metadataをCPUで読み、同じresolverで解決した外部DINOv3 backboneとrepository内の
 全Python source（相対名と内容SHA）を共有キーと成果物settingsの`external_assets`に含める。
 通常clipの完成markerを照合するpublication identityにも同じCourt資産を含め、外部資産の変更を再利用で見逃さない。
+人物対応の係数は`pipeline.yaml`の外のYAMLから読むため、読み込んだ値をpublication identityの`player_association`に含める。
 cache/loadでも資産の宣言・metadata検証は行うが、推論モデルは構築しない。
 同じ`CourtKPConfig`で構築するnode/clipは`asset_catalog`でmetadataと内容digestを共有する。
 checkpointのCPU metadata読込と全量hashは同じ資産につき各1回。statの変更でcacheを無効にし、

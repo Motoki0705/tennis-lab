@@ -45,7 +45,11 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
 入口は同期クリップを書き出して検証します。Codex は1クリップの全視点を1回で見て、
 [注釈の定義](match_pipeline/ai_annotation_schema.md)に沿ってボール、イベントとポイントの結果を推定します。
 続いて共有コート、ドリフト、人物の検出・姿勢・外見を調べ、Codex の各カメラのボール位置から共有コート向きを決めます。
-`no_active_ball` のフレームはそのカメラのボール観測から除きます。向きを決められない場合は、理由を記録して停止します。
+`no_active_ball` のフレームはそのカメラのボール観測から除きます。向きは試合の全クリップで共通です。
+観測が足りない、または向きの差が小さくて単独では決まらないクリップは試合全体の判定を使い、クリップと理由を
+`progress.json` の `court_side` 段の `clips_using_video_decision` に記録します。試合全体で決まらない場合、
+クリップ単独の判定が試合全体と矛盾する場合、クリップの観測がどの向きにも合わない場合は、理由を記録して停止します。
+ボールの3Dが1フレームも求まらないクリップは、後の `ball_3d` 段で停止します。
 多視点の3D候補と時間追跡から公開する選手を選び、`prepare_geometry/<clip>` で校正に共有コート向きを適用します。
 ここで再投影とドリフト、コート向きに使った観測と校正を照合します。選手の3D候補には同じ校正で関節の再投影と観測の支持を確認します。
 固定した向きから勝者と決定打のコート側を変換し、推定後に人のスコアとの整合性を記録します。
@@ -119,6 +123,9 @@ DINO を選ぶ場合の CUDA 拡張は[導入案内](../../docs/installation/REA
   event_detection.method=rule \
   'camera_ids=[cam0,cam1,cam2]'
 ```
+
+試合に登録したクリップの映像(`tennis_multiview/matches/match_NNN/clips/clip_NNN/media/`)を渡すときは、
+`clip_id=match_NNN/clip_NNN` も付けます。省略や名前の違いは、計算を始める前に止めます。
 
 動画はDATA、checkpointはCHECKPOINT、外部モデルはEXTERNAL_ASSET、sceneはOUTPUT、
 component storeはARTIFACTのrootから解決します。[タスク出力パス](../tasks/OUTPUTS.md)を参照。
@@ -338,6 +345,8 @@ sideはball観測だけで決め、最低evidence、referenceとの接続性、�
 
 無効な座標は0で保存し、座標値0から有効性を推定しません。理由コード0は有効を意味します。
 heading・meshは有効なrootを、3Dの人物は実2D観測を、球の3Dは方式の方針で利用可能な2 view以上の2D位置を必要とします。
+標準の再構成は、球の軌道を採用したかを `metadata.ball_reconstruction.status` に残します。`ball_insufficient_support` は、
+有効なフレームが必要数に届かず軌道全体を無効にした場合を含みます。球の3Dを計算しない設定では `ball_reconstruction` がnullです。
 有効な3Dを持つsceneは `metadata.court_reference` を必須とします。検証の正本は
 `schema.validate_scene_result_arrays` です。v2では `gvhmr_aligned_*` を使いません。
 rendererはmaskに従い、mesh不足frameでは有効COCO17を描画し、軌跡・速度・bounceは欠測を跨ぎません。
@@ -455,8 +464,7 @@ match=data/tennis_multiview/matches/match_001
 ファイルとレジストリ参照、各クリップのリンク行を検証できます。`validate_scene(clip_id, scene)` はシーンの
 レジストリ、リンクファイルのハッシュ、P 軸順の行を照合します。
 
-275 件が `accepted` で、`clip_062` の P=0 が `mixed_track`（`[0,271)` は `player_04`、
-`[271,430)` は `player_02`）です。各シーンの `links_manifest_sha256` はこのリンクファイルを指します。
+`match_001` で採用しているリンクは、69 クリップ × 4 人の 276 件すべてが `accepted` です。各シーンの `links_manifest_sha256` はこのリンクファイルを指します。
 
 ## 同期入力と3Dの並列表示
 

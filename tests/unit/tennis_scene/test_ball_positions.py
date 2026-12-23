@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -31,7 +32,7 @@ def test_match_ball_positions_use_half_open_image_bounds_before_float32(tmp_path
         ))
     ]
     payload = {
-        "clip_id": clip.clip_id, "created_by": "unknown_external_ai",
+        "schema_version": 1, "clip_id": clip.clip_id, "created_by": "unknown_external_ai",
         "width": 20, "height": 10, "fps": 30.0, "num_frames": 4, "metadata": None,
         "coordinate_system": "native_pixels_top_left",
         "cameras": {"cam0": {"input_file": "cam0.mp4", "source": None, "target": None, "metadata": None, "frames": rows}},
@@ -60,7 +61,7 @@ def test_match_ball_positions_reject_swapped_outside_camera_streams(tmp_path: Pa
         }],
     }
     document = {
-        "clip_id": clip.clip_id, "created_by": "fixture",
+        "schema_version": 1, "clip_id": clip.clip_id, "created_by": "fixture",
         "coordinate_system": "native_pixels_top_left", "width": clip.width, "height": clip.height,
         "fps": clip.fps, "num_frames": clip.num_frames, "metadata": None,
         "cameras": {
@@ -75,4 +76,35 @@ def test_match_ball_positions_reject_swapped_outside_camera_streams(tmp_path: Pa
     cameras["cam0"], cameras["cam1"] = cameras["cam1"], cameras["cam0"]
     write_json_atomic(path, document)
     with pytest.raises(ValueError, match="cam0: input filename disagrees"):
+        read_ball_positions(path, clip)
+
+
+@pytest.mark.parametrize(
+    ("version", "message"),
+    [({}, "Field required"), ({"schema_version": 2}, "Input should be 1"), ({"schema_version": "1"}, "Input should be 1")],
+    ids=["missing", "other", "text"],
+)
+def test_match_ball_positions_require_the_published_file_version(
+    tmp_path: Path, version: dict[str, Any], message: str
+) -> None:
+    layout = MatchLayout(tmp_path / "match_001")
+    clip = ClipManifest.load(write_clip_metadata(layout.root, "match_001/clip_012", frames=1, cameras=1))
+    document = {
+        "clip_id": clip.clip_id, "created_by": "unknown_external_ai",
+        "coordinate_system": "native_pixels_top_left", "width": clip.width, "height": clip.height,
+        "fps": clip.fps, "num_frames": clip.num_frames, "metadata": None,
+        "cameras": {"cam0": {
+            "input_file": "cam0.mp4", "source": None, "target": None, "metadata": None,
+            "frames": [{
+                "frame": 0, "xy": None, "state": "unknown", "confidence": None,
+                "reported_visibility": None, "support_frames": None, "time_seconds": None,
+                "pts": None, "occlusion": None, "break_before": None, "notes": None,
+            }],
+        }},
+    }
+    path = layout.ball_positions_json(clip.clip_name)
+    write_json_atomic(path, {"schema_version": 1, **document})
+    assert not read_ball_positions(path, clip).usable.any()
+    write_json_atomic(path, {**version, **document})
+    with pytest.raises(ValueError, match=rf"(?s)schema_version.*{message}"):
         read_ball_positions(path, clip)

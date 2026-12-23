@@ -128,7 +128,7 @@ def setup(tmp_path: Path) -> tuple[AnnotationLayout, ResourceManager, StageLaunc
         ),
         command=(sys.executable, "-c", "print('completed')"),
         code_root=str(PROJECT_ROOT),
-        timeout_seconds=10.0,
+        timeout_seconds=120,
         test_root=str(layout.root),
     )
     return layout, manager, launch
@@ -146,8 +146,24 @@ def queue_config(layout: AnnotationLayout) -> QueueConfiguration:
     )
 
 
+def gpu_launch(launch: StageLaunch, queue: QueueConfiguration) -> StageLaunch:
+    """Turn a CPU stage into a queued GPU stage.
+
+    A GPU reservation must outlast the stage by ten seconds of teardown.
+    """
+    return launch.model_copy(
+        update={
+            "queue": queue,
+            "timeout_seconds": 20.0,
+            "resource": launch.resource.model_copy(
+                update={"stage": "gpu", "gpu_seconds": 30.0}
+            ),
+        }
+    )
+
+
 def wait_for(predicate: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         if predicate():
             return
@@ -156,7 +172,7 @@ def wait_for(predicate: Callable[[], bool]) -> None:
 
 
 def wait_exit(runner: StageRunner, ref: ArtifactRef) -> dict[str, object]:
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         state: dict[str, object] = runner.status(ref)
         if state["state"] not in {

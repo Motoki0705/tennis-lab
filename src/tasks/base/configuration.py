@@ -1365,7 +1365,7 @@ class TrainingRuntimeConfig:
         resolver = PathResolver(
             RuntimePathRoots.from_mapping(paths, repository_root=repository_root)
         )
-        return cls(
+        result = cls(
             run=BaseRunConfig.from_mapping(
                 require_config_mapping(config, "run", path="configuration"),
                 resolver=resolver,
@@ -1375,6 +1375,19 @@ class TrainingRuntimeConfig:
             ),
             resolver=resolver,
         )
+        # A chunk switch replaces the dataset. The trainer keeps reading the old
+        # one until it builds a new loader.
+        data = config.get("data")
+        if (
+            isinstance(data, Mapping)
+            and data.get("backend") == "chunked"
+            and result.training.trainer.reload_dataloaders_every_n_epochs != 1
+        ):
+            raise SemanticConfigurationError(
+                "training.trainer.reload_dataloaders_every_n_epochs must be 1 with "
+                "data.backend=chunked; otherwise training never reads the new chunks."
+            )
+        return result
 
 
 @dataclass(frozen=True, slots=True)

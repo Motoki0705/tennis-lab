@@ -50,6 +50,7 @@ from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.scene_index import resolve_indexed_scene
 from src.tennis_scene.schema import SceneResult
 from src.utils.inference_recording import InferenceRecorder, span, wall_breakdown
+from tests.support.process_end import running, wait_until
 from tests.support.time_limit import time_limit
 
 
@@ -136,6 +137,26 @@ class SceneStage:
         )
 
 
+@dataclass(frozen=True)
+class DescribeWorker:
+    """Write facts about the process that runs this component, then optionally stay busy."""
+
+    report: Path
+    busy_seconds: float = 0.
+
+    def process(self, inputs: dict[str, Any]) -> Number:
+        pages = Path("/proc/self/smaps_rollup").read_text().splitlines()
+        partial = self.report.with_suffix(".partial")
+        partial.write_text(json.dumps({
+            "pid": os.getpid(), "server": os.getppid(), "cuda": os.environ["CUDA_VISIBLE_DEVICES"],
+            "value": os.environ.get("TENNIS_TEST_WORKER_VALUE"),
+            "private_mib": sum(int(line.split()[1]) for line in pages if line.startswith("Private_")) / 1024,
+        }))
+        partial.rename(self.report)
+        Event().wait(self.busy_seconds)
+        return Number(np.array([2., -1.], np.float32))
+
+
 class Forward(InferenceComponent[dict[str, Any], Number]):
     def __init__(self, run: Callable[[], None]) -> None:
         self.run = run
@@ -148,7 +169,7 @@ class Forward(InferenceComponent[dict[str, Any], Number]):
         return Number(np.array([4., -1.], np.float32))
 
 
-def clip_at(root: Path, clip: str, component: CpuStage | Forward, *, deferred: bool = False) -> ClipExecution:
+def clip_at(root: Path, clip: str, component: CpuStage | DescribeWorker | Forward, *, deferred: bool = False) -> ClipExecution:
     context = AssemblyContext(ClipSource(clip, (SourceVideo("cam0", root / "cam.mp4", "fixed", 2, 30., 64, 36),)))
     nodes = (
         ComponentNode("number", component, ComponentIO("number", dict, Number, {}, "numbers"),
@@ -290,6 +311,59 @@ def test_interrupt_reaps_running_worker_and_discards_private_files(tmp_path: Pat
         assert not list(root.rglob(".writing-*"))
     finally:
         shutdown(wait=True, cancel_futures=True)
+
+
+def _run_three_pools(root: Path) -> None:
+    # The pool that starts the server may have none of the nodes that later pools run.
+    export = CpuPool(1)
+    export._pool.submit(os.getpid).result()
+    export.close()
+    os.environ.pop("TENNIS_TEST_WORKER_VALUE", None)
+    for name in ("first", "second"):
+        PlanExecutor(ExecutionPlan([clip_at(root / name, name, DescribeWorker(root / f"{name}.json"))])).run(targets=[(name, "number")])
+        os.environ["TENNIS_TEST_WORKER_VALUE"] = "set after the server started"
+
+
+def test_later_pools_share_loaded_libraries_and_use_the_callers_environment(tmp_path: Path) -> None:
+    # The server belongs to a process, so this one must not have used it before.
+    owner = multiprocessing.get_context("spawn").Process(target=_run_three_pools, args=(tmp_path,))
+    owner.start()
+    try:
+        owner.join(90)
+        assert owner.exitcode == 0
+    finally:
+        owner.kill()
+    first, second = (json.loads((tmp_path / f"{name}.json").read_text()) for name in ("first", "second"))
+
+    assert first["value"] is None and second["value"] == "set after the server started"
+    assert first["cuda"] == second["cuda"] == ""
+    assert first["pid"] != second["pid"]
+    assert first["server"] == second["server"] != owner.pid
+    # A process that imports Torch and OpenCV by itself keeps about 280 MiB of private pages.
+    assert second["private_mib"] < 150, second
+
+
+def _run_long_task(root: Path) -> None:
+    PlanExecutor(ExecutionPlan([clip_at(root / "clip", "clip", DescribeWorker(root / "worker.json", busy_seconds=120))])).run()
+
+
+def test_workers_end_when_their_parent_is_killed(tmp_path: Path) -> None:
+    report = tmp_path / "worker.json"
+    parent = multiprocessing.get_context("spawn").Process(target=_run_long_task, args=(tmp_path,))
+    parent.start()
+    processes: list[int] = []
+    try:
+        wait_until(report.exists, seconds=60)
+        worker = json.loads(report.read_text())
+        processes = [worker["pid"], worker["server"]]
+        assert all(map(running, processes))
+        parent.kill()
+        wait_until(lambda: not any(map(running, processes)), seconds=15)
+    finally:
+        parent.kill()
+        parent.join(10)
+        for pid in filter(running, processes):
+            os.kill(pid, signal.SIGKILL)
 
 
 def test_cancelled_export_can_be_retried_in_the_same_executor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

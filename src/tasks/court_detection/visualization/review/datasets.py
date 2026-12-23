@@ -260,10 +260,13 @@ class CourtDatasetCatalog:
             project_root=self.project_root,
             data_root=self.data_root,
         )
+        # The source configurations hold resolved paths, which follow a declared E: link.
         self._tennis_root = (
             self.data_root / "court_detection" / "tennis_court_detector-v1"
-        )
-        self._synthetic_workspace = self.data_root / _SYNTHETIC_SOURCE_RELATIVE
+        ).resolve(strict=False)
+        self._synthetic_workspace = (
+            self.data_root / _SYNTHETIC_SOURCE_RELATIVE
+        ).resolve(strict=False)
         self._entries: tuple[CourtDatasetEntry, ...] | None = None
         self._scan_signature: tuple[tuple[str, int], ...] | None = None
         self._inputs: dict[str, CourtInput] = {}

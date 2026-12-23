@@ -15,7 +15,7 @@ from src.tennis_scene.analytics.facts.contracts import (
 )
 from src.tennis_scene.analytics.facts.metric_evidence import PracticalSource
 from src.tennis_scene.analytics.facts.outcomes import POINT_FIELDS
-from src.tennis_scene.analytics.facts.policy import FactPolicy, GroupKey, group_key
+from src.tennis_scene.analytics.facts.policy import FactPolicy
 from src.tennis_scene.analytics.facts.readings import (
     AdoptedFact,
     AdoptionBasis,
@@ -76,21 +76,6 @@ class StatisticsReading:
                 self.points[record.subject.point_id].append(record)
             if record.subject.event_id is not None:
                 self.events[record.subject.event_id].append(record)
-
-    def cause_groups(self, records: Iterable[FactRecord]) -> set[tuple[GroupKey, str]]:
-        result = set()
-        for row in records:
-            if row.prediction is None:
-                continue
-            key = group_key(row)
-            if self.policy is None:
-                decision = "policy_not_supplied"
-            elif key not in self.policy.decisions:
-                decision = "unknown_group"
-            else:
-                decision = self.policy.decisions[key] or "unmeasured"
-            result.add((key, decision))
-        return result
 
     def fact(
         self, kind: FactKind, table: str, row_id: int, *, field: str | None = None,

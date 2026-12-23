@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Engine, delete, select, update
 
 from scripts.tennis_web import verify_match
 from src.tennis_scene.analytics.__main__ import main
@@ -269,7 +269,7 @@ def test_positioning_backfills_missing_end_support_atomically(
     original = support()
     assert len(original) == 4 and all(value and "point_end" in value for value in original.values())
     with postgres_db.begin() as connection:
-        connection.execute(samples.update().where(ends).values(estimation_support=None))
+        connection.execute(update(PlayerPositionSample).where(ends).values(estimation_support=None))
     assert store_positioning(postgres_db, tmp_path, **args) == receipt
     assert support() == original
 
@@ -277,8 +277,8 @@ def test_positioning_backfills_missing_end_support_atomically(
     first, *_, last = sorted(original)
     conflict = {"point_end": {"event_id": -1}}
     with postgres_db.begin() as connection:
-        connection.execute(samples.update().where(samples.c.id == first).values(estimation_support=None))
-        connection.execute(samples.update().where(samples.c.id == last).values(estimation_support=conflict))
+        connection.execute(update(PlayerPositionSample).where(samples.c.id == first).values(estimation_support=None))
+        connection.execute(update(PlayerPositionSample).where(samples.c.id == last).values(estimation_support=conflict))
     with pytest.raises(ValueError, match="Saved positioning disagrees"):
         store_positioning(postgres_db, tmp_path, **args)
     assert support() == {**original, first: None, last: conflict}
@@ -537,7 +537,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     source_ids = select(MetricSnapshot.source_ids).where(MetricSnapshot.id == snapshot_id)
     with postgres_db.begin() as connection:
         saved = connection.execute(source_ids).scalar_one()
-        connection.execute(PlayerPositionSample.__table__.delete())
+        connection.execute(delete(PlayerPositionSample))
     assert main(["db", "downgrade", "0012"]) == 1
     assert "require analytics revision 0013_positioning" in capsys.readouterr().err
     with postgres_db.connect() as connection:

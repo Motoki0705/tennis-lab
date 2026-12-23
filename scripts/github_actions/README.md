@@ -41,11 +41,15 @@ sudoパスワードの後、別の非表示プロンプトでGitHub登録トー�
 
 D:/E:切替時の再導入・sudoコマンド・停止対象と順序は、上記ストレージ規約の正本を参照する。
 
-queue runtimeの配置は `install_queue_bundle.sh` に集約している。履歴helperや
-共有Python moduleの追加を既存runnerへ反映するには再インストールが必要。
-実行中workerの切替と履歴整理の手順は
-[Training Queue skill](../../.agents/skills/training-queue/SKILL.md#filenames-and-automatic-history-retention)
-を参照し、worker終了後に更新する。
+queue runtimeの配置は `install_queue_bundle.sh` に集約している。リポジトリ側の変更は自動では届かない。
+導入済みの配布物が古くないかは、sudoなしで次のコマンドで調べる。古いファイルを表示し、あれば終了値1を返す。
+
+```bash
+bash scripts/github_actions/install_queue_bundle.sh --check /opt/tennis-lab-actions/bin
+```
+
+古ければ、CIキューのworkerを止めてから再インストールする。
+[動作中のworkerと版の扱い](../../.agents/skills/training-queue/reference/internals.md#updating)
 
 WSLのsystemd serviceだけではWSL instance自体を維持できないため、Windowsログオン時に
 WSLへのhandleを保持するTask Scheduler taskも登録する。
@@ -69,8 +73,8 @@ CIキューは `/mnt/d` を隔離したまま、[物理D:のwatchdog](../../.age
 ```bash
 sudo systemctl stop tennis-lab-training-queue.service
 sudo bash scripts/github_actions/install_self_hosted_runner.sh
-spin ops install d-capacity
-spin ops on d-capacity
+tl ops install d-capacity
+tl ops on d-capacity
 ```
 
 インストーラーが `/etc/tmpfiles.d/tennis-lab-d-capacity.conf` を配置し、

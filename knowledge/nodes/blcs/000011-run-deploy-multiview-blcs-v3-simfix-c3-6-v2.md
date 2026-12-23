@@ -62,6 +62,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 knowledge 上に存在しなかった BLCS の3カメラ対応 deploy run。単眼 simfix baseline [[run-mono3d-blcs-bcast-v3-simfix]] を基礎に3--6 cameraへ拡張し、test位置誤差 **1.065m**、endpoint **2.025m**を得た。val loss 最良の epoch 129 を `ckpt/` に配備する。
 

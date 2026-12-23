@@ -84,17 +84,6 @@ class CourtTargetBundleSpec:
             {kind: spec.output_channels for kind, spec in self.targets.items()}
         )
 
-    def require_single(self, kind: CourtTargetKind | None = None) -> CourtTargetSpec:
-        if len(self.targets) != 1:
-            raise ValueError("This operation requires a single-target Court bundle.")
-        spec = next(iter(self.targets.values()))
-        if kind is not None and spec.kind != kind:
-            raise ValueError(
-                f"Court bundle contains {spec.kind!r}, not required target {kind!r}."
-            )
-        return spec
-
-
 @dataclass(frozen=True, slots=True)
 class CourtInputSpec:
     """Stable source schema and capabilities resolved before workers start."""

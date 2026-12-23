@@ -6,7 +6,7 @@ import ast
 import importlib
 import inspect
 from collections import deque
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import MISSING, dataclass, fields, is_dataclass
 from functools import cache
 from pathlib import Path
@@ -19,6 +19,12 @@ from src.utils.configuration.schema import (
     ConfigurationDefaultPolicy,
     ConfigurationPrecedence,
     StrictConfigSchema,
+)
+from src.utils.configuration.sources import (
+    SourceModule,
+    iter_source_modules,
+    parse_source,
+    parse_source_module,
 )
 
 
@@ -100,32 +106,28 @@ def _schema_constructor_name(value: ast.expr | None) -> str:
     return ""
 
 
-def _module_name(source_root: Path, path: Path) -> str:
-    return ".".join(path.relative_to(source_root.parent).with_suffix("").parts)
-
-
-def discover_contract_declarations(source_root: Path) -> ContractDeclarations:
-    """Discover runtime adapter/schema declarations directly from raw source.
+class ContractDeclarationCollector:
+    """Collect runtime adapter/schema declarations directly from raw source.
 
     Dataclass adapters are either owned by a conventional configuration module
     or explicitly named as a ``*Config``/``*Configuration``/``*Paths`` runtime
     type. Strict schemas are discovered by their module-level ``*_SCHEMA``
     declaration, independent of the source audit and runtime catalog.
     """
-    if not source_root.is_absolute() or source_root.name != "src":
-        raise ValueError("configuration contract discovery requires an absolute src root")
-    adapters: set[str] = set()
-    schemas: set[str] = set()
-    path_boundaries: set[str] = set()
-    for path in sorted(source_root.rglob("*.py")):
-        module = _module_name(source_root, path)
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        relative = path.relative_to(source_root).as_posix()
+
+    def __init__(self) -> None:
+        self._adapters: set[str] = set()
+        self._schemas: set[str] = set()
+        self._path_boundaries: set[str] = set()
+
+    def add(self, source: SourceModule) -> None:
+        """Record the declarations of one module."""
+        module = source.name
         adapter_module = (
-            path.name in {"configuration.py", "config.py", "operations.py"}
-            or relative == "utils/schema/court.py"
+            source.path.name in {"configuration.py", "config.py", "operations.py"}
+            or module == "src.utils.schema.court"
         )
-        for statement in tree.body:
+        for statement in source.tree.body:
             if isinstance(statement, ast.ClassDef) and any(
                 _decorator_name(decorator) == "dataclass"
                 for decorator in statement.decorator_list
@@ -143,7 +145,7 @@ def discover_contract_declarations(source_root: Path) -> ContractDeclarations:
                 if adapter_module or (
                     explicitly_named_adapter and not has_field_default
                 ):
-                    adapters.add(f"{module}.{statement.name}")
+                    self._adapters.add(f"{module}.{statement.name}")
             if isinstance(statement, (ast.Assign, ast.AnnAssign)):
                 constructor = _schema_constructor_name(statement.value)
                 for name in _assigned_names(statement):
@@ -153,14 +155,27 @@ def discover_contract_declarations(source_root: Path) -> ContractDeclarations:
                         "_mapping_schema",
                         "_numeric_mapping",
                     } and (name == "SCHEMA" or name.endswith("_SCHEMA")):
-                        schemas.add(f"{module}.{name}")
+                        self._schemas.add(f"{module}.{name}")
                     if constructor == "NonHydraPathBoundary":
-                        path_boundaries.add(f"{module}.{name}")
-    return ContractDeclarations(
-        frozenset(adapters),
-        frozenset(schemas),
-        frozenset(path_boundaries),
-    )
+                        self._path_boundaries.add(f"{module}.{name}")
+
+    def declarations(self) -> ContractDeclarations:
+        """Return everything recorded so far."""
+        return ContractDeclarations(
+            frozenset(self._adapters),
+            frozenset(self._schemas),
+            frozenset(self._path_boundaries),
+        )
+
+
+def discover_contract_declarations(source_root: Path) -> ContractDeclarations:
+    """Read every source module and return its raw contract declarations."""
+    if not source_root.is_absolute() or source_root.name != "src":
+        raise ValueError("configuration contract discovery requires an absolute src root")
+    collector = ContractDeclarationCollector()
+    for source in iter_source_modules(source_root):
+        collector.add(source)
+    return collector.declarations()
 
 
 def inspect_typed_adapter(adapter: type[object]) -> TypedAdapterContract:
@@ -355,12 +370,9 @@ def _path_boundary_contracts(
     symbols: frozenset[str],
 ) -> tuple[TypedAdapterContract, ...]:
     by_symbol: dict[str, TypedAdapterContract] = {}
-    for path in sorted(source_root.rglob("*.py")):
-        module = _module_name(source_root, path)
-        if not any(symbol.startswith(f"{module}.") for symbol in symbols):
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for statement in tree.body:
+    for module in sorted({symbol.rpartition(".")[0] for symbol in symbols}):
+        path = source_root.parent.joinpath(*module.split(".")).with_suffix(".py")
+        for statement in parse_source_module(source_root, path).tree.body:
             if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
                 continue
             if not isinstance(statement.value, ast.Call):
@@ -411,12 +423,23 @@ class _SourceDefinition:
 
 
 @dataclass(frozen=True, slots=True)
-class _SourceIndex:
-    definitions: Mapping[str, _SourceDefinition]
+class SourceIndex:
+    """Symbols, imports and validator registries of one source snapshot.
+
+    Boundaries reach a small part of the source, so the index keeps the text of
+    each module and parses a definition again when a traversal arrives at it.
+    """
+
+    texts: Mapping[str, str]
+    definition_modules: Mapping[str, str]
     imports: Mapping[str, Mapping[str, str]]
     registries: Mapping[tuple[str, str], str]
     registry_symbols: frozenset[str]
     global_names: Mapping[str, set[str]]
+
+    def module_definitions(self, module: str) -> Mapping[str, _SourceDefinition]:
+        """Parse the indexed text of ``module`` into its definitions."""
+        return _module_definitions(module, parse_source(self.texts[module], module))
 
 
 def _import_bindings(tree: ast.Module, module: str) -> dict[str, str]:
@@ -483,73 +506,89 @@ def _canonical_source_reference(
     return resolved
 
 
-def _source_index(source_root: Path) -> _SourceIndex:
+def _module_definitions(
+    module: str, tree: ast.Module
+) -> dict[str, _SourceDefinition]:
+    """Return module-level functions, classes, methods and assigned values."""
     definitions: dict[str, _SourceDefinition] = {}
-    imports_by_module: dict[str, Mapping[str, str]] = {}
-    registries: dict[tuple[str, str], str] = {}
-    registry_symbols: set[str] = set()
-    for path in sorted(source_root.rglob("*.py")):
-        module = _module_name(source_root, path)
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        imports = _import_bindings(tree, module)
-        imports_by_module[module] = imports
-        if module.endswith(".__init__"):
-            imports_by_module[module.removesuffix(".__init__")] = imports
-        for statement in tree.body:
-            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                symbol = f"{module}.{statement.name}"
-                definitions[symbol] = _SourceDefinition(module, symbol, statement)
-                continue
-            if isinstance(statement, ast.ClassDef):
-                class_symbol = f"{module}.{statement.name}"
-                definitions[class_symbol] = _SourceDefinition(
-                    module,
-                    class_symbol,
-                    statement,
-                )
-                for child in statement.body:
-                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        method_symbol = f"{class_symbol}.{child.name}"
-                        definitions[method_symbol] = _SourceDefinition(
-                            module,
-                            method_symbol,
-                            child,
-                        )
-                continue
-            if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
-                continue
-            value = statement.value
-            if value is None:
-                continue
+
+    def define(symbol: str, node: ast.AST) -> None:
+        definitions[symbol] = _SourceDefinition(module, symbol, node)
+
+    for statement in tree.body:
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            define(f"{module}.{statement.name}", statement)
+        elif isinstance(statement, ast.ClassDef):
+            class_symbol = f"{module}.{statement.name}"
+            define(class_symbol, statement)
+            for child in statement.body:
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    define(f"{class_symbol}.{child.name}", child)
+        elif (
+            isinstance(statement, (ast.Assign, ast.AnnAssign))
+            and statement.value is not None
+        ):
             for name in _assigned_names(statement):
-                symbol = f"{module}.{name}"
-                definitions[symbol] = _SourceDefinition(module, symbol, value)
-            if not isinstance(value, ast.Dict):
+                define(f"{module}.{name}", statement.value)
+    return definitions
+
+
+class SourceIndexBuilder:
+    """Index one module at a time without keeping its tree."""
+
+    def __init__(self) -> None:
+        self._texts: dict[str, str] = {}
+        self._definition_modules: dict[str, str] = {}
+        self._imports: dict[str, Mapping[str, str]] = {}
+        self._registries: dict[tuple[str, str], str] = {}
+        self._registry_symbols: set[str] = set()
+
+    def add(self, source: SourceModule) -> None:
+        """Record the symbols, imports and literal registries of one module."""
+        module = source.name
+        self._texts[module] = source.text
+        imports = _import_bindings(source.tree, module)
+        self._imports[module] = imports
+        if module.endswith(".__init__"):
+            self._imports[module.removesuffix(".__init__")] = imports
+        self._definition_modules.update(
+            dict.fromkeys(_module_definitions(module, source.tree), module)
+        )
+        for statement in source.tree.body:
+            if not isinstance(statement, (ast.Assign, ast.AnnAssign)) or not isinstance(
+                statement.value, ast.Dict
+            ):
                 continue
             found_registry_entry = False
-            for key_node, value_node in zip(value.keys, value.values, strict=True):
+            for key_node, value_node in zip(
+                statement.value.keys, statement.value.values, strict=True
+            ):
                 key = _literal_text(key_node)
                 target = _resolved_reference(module, imports, value_node)
                 if key is not None and target is not None:
-                    registries[(module, key)] = target
+                    self._registries[(module, key)] = target
                     found_registry_entry = True
             if found_registry_entry:
-                registry_symbols.update(
+                self._registry_symbols.update(
                     f"{module}.{name}" for name in _assigned_names(statement)
                 )
-    # Index each immediate child once, including submodules and class members.
-    global_names: dict[str, set[str]] = {}
-    for symbol in definitions:
-        while "." in symbol:
-            symbol, _, name = symbol.rpartition(".")
-            global_names.setdefault(symbol, set()).add(name)
-    return _SourceIndex(
-        definitions,
-        imports_by_module,
-        registries,
-        frozenset(registry_symbols),
-        global_names,
-    )
+
+    def index(self) -> SourceIndex:
+        """Return the index of every module added so far."""
+        # Index each immediate child once, including submodules and class members.
+        global_names: dict[str, set[str]] = {}
+        for symbol in self._definition_modules:
+            while "." in symbol:
+                symbol, _, name = symbol.rpartition(".")
+                global_names.setdefault(symbol, set()).add(name)
+        return SourceIndex(
+            self._texts,
+            self._definition_modules,
+            self._imports,
+            self._registries,
+            frozenset(self._registry_symbols),
+            global_names,
+        )
 
 
 def _callable_symbol(expression: str) -> tuple[str, tuple[str, ...]]:
@@ -570,7 +609,7 @@ def _callable_symbol(expression: str) -> tuple[str, tuple[str, ...]]:
 
 def _definition_references(
     definition: _SourceDefinition,
-    index: _SourceIndex,
+    index: SourceIndex,
 ) -> tuple[str, ...]:
     imports = index.imports[definition.module]
     references: set[str] = set()
@@ -645,6 +684,28 @@ def discover_boundary_authorities(
     boundaries: Sequence[RuntimeBoundaryReference],
     contracts: Sequence[TypedAdapterContract],
 ) -> Mapping[str, BoundaryAuthorityBinding]:
+    """Read every source module, then bind ``boundaries`` to their authorities."""
+    builder = SourceIndexBuilder()
+    for source in iter_source_modules(source_root):
+        builder.add(source)
+    return bind_boundary_authorities(builder.index(), boundaries, contracts)
+
+
+def _owning_contract(symbol: str, contract_symbols: Collection[str]) -> str | None:
+    """Return the contract that is ``symbol`` or its closest dotted prefix."""
+    candidate = symbol
+    while candidate:
+        if candidate in contract_symbols:
+            return candidate
+        candidate = candidate.rpartition(".")[0]
+    return None
+
+
+def bind_boundary_authorities(
+    index: SourceIndex,
+    boundaries: Sequence[RuntimeBoundaryReference],
+    contracts: Sequence[TypedAdapterContract],
+) -> Mapping[str, BoundaryAuthorityBinding]:
     """Bind each boundary only to authorities reachable from its real validator.
 
     The traversal is source-only.  It starts from both the configured validator
@@ -652,18 +713,27 @@ def discover_boundary_authorities(
     literal validator-key schema registries.  This avoids domain-wide overclaim
     while still covering adapters reached through helper functions.
     """
-    index = _source_index(source_root)
     contract_symbols = {contract.adapter_symbol for contract in contracts}
+    path_contract_symbols = {
+        contract.adapter_symbol
+        for contract in contracts
+        if contract.authority_kind == "non-hydra-path-boundary"
+    }
 
     # Shared helpers are reachable from many boundaries. Cache only for this
     # source snapshot, so a subsequent discovery sees edits immediately.
+    definitions_of = cache(index.module_definitions)
+
+    def definition_of(symbol: str) -> _SourceDefinition:
+        return definitions_of(index.definition_modules[symbol])[symbol]
+
     @cache
     def references(symbol: str) -> tuple[str, ...]:
-        return _definition_references(index.definitions[symbol], index)
+        return _definition_references(definition_of(symbol), index)
 
     @cache
     def path_roles_for(symbol: str) -> tuple[str, ...]:
-        return _path_role_references(index.definitions[symbol])
+        return _path_role_references(definition_of(symbol))
 
     bindings: dict[str, BoundaryAuthorityBinding] = {}
     for boundary in boundaries:
@@ -674,14 +744,8 @@ def discover_boundary_authorities(
         literal_arguments: tuple[str, ...] = ()
         local_path_contracts = tuple(
             symbol
-            for symbol in contract_symbols
+            for symbol in path_contract_symbols
             if symbol.startswith(f"{boundary.module}.")
-            and next(
-                contract.authority_kind
-                for contract in contracts
-                if contract.adapter_symbol == symbol
-            )
-            == "non-hydra-path-boundary"
         )
         if boundary.validator_callable is not None:
             validator_symbol, literal_arguments = _callable_symbol(
@@ -747,20 +811,12 @@ def discover_boundary_authorities(
             if symbol in visited:
                 continue
             visited.add(symbol)
-            matched_contract = next(
-                (
-                    contract_symbol
-                    for contract_symbol in contract_symbols
-                    if symbol == contract_symbol
-                    or symbol.startswith(f"{contract_symbol}.")
-                ),
-                None,
-            )
+            matched_contract = _owning_contract(symbol, contract_symbols)
             if matched_contract is not None:
                 reached_contracts.add(matched_contract)
-            definition = index.definitions.get(symbol)
-            if definition is None:
+            if symbol not in index.definition_modules:
                 continue
+            definition = definition_of(symbol)
             if isinstance(
                 definition.node,
                 (ast.FunctionDef, ast.AsyncFunctionDef),
@@ -770,18 +826,10 @@ def discover_boundary_authorities(
             if definition.symbol in index.registry_symbols:
                 continue
             for reference in references(symbol):
-                matched_contract = next(
-                    (
-                        contract_symbol
-                        for contract_symbol in contract_symbols
-                        if reference == contract_symbol
-                        or reference.startswith(f"{contract_symbol}.")
-                    ),
-                    None,
-                )
+                matched_contract = _owning_contract(reference, contract_symbols)
                 if matched_contract is not None:
                     reached_contracts.add(matched_contract)
-                if reference in index.definitions:
+                if reference in index.definition_modules:
                     pending.append(reference)
 
         if boundary.validator_callable is not None:
@@ -797,13 +845,22 @@ def discover_boundary_authorities(
 def discover_configuration_contracts(
     source_root: Path,
 ) -> tuple[TypedAdapterContract, ...]:
-    """Import and inspect every source-declared configuration authority.
+    """Read every source module, then inspect the authorities they declare."""
+    return inspect_declared_contracts(
+        source_root, discover_contract_declarations(source_root)
+    )
+
+
+def inspect_declared_contracts(
+    source_root: Path,
+    declarations: ContractDeclarations,
+) -> tuple[TypedAdapterContract, ...]:
+    """Import and inspect every declared configuration authority.
 
     Field-typed dataclasses are followed transitively, so secondary component
     adapters cannot disappear merely because a top-level catalog forgot to list
     them. Source/schema disappearance fails closed instead of shrinking silently.
     """
-    declarations = discover_contract_declarations(source_root)
     modules: dict[str, ModuleType] = {}
     adapters: dict[str, type[object]] = {}
     pending: list[type[object]] = []
@@ -856,11 +913,16 @@ def discover_configuration_contracts(
 
 __all__ = [
     "BoundaryAuthorityBinding",
+    "ContractDeclarationCollector",
     "ContractDeclarations",
     "RuntimeBoundaryReference",
+    "SourceIndex",
+    "SourceIndexBuilder",
     "TypedAdapterContract",
+    "bind_boundary_authorities",
     "discover_boundary_authorities",
     "discover_configuration_contracts",
     "discover_contract_declarations",
+    "inspect_declared_contracts",
     "inspect_typed_adapter",
 ]

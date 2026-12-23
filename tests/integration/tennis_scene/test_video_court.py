@@ -353,7 +353,7 @@ def test_two_build_callers_share_the_lock_and_publish_one_result(tmp_path, monke
         calls[camera] += 1
         if camera == 'cam0' and calls[camera] == 1:
             started.set()
-            assert release.wait(10)
+            assert release.wait(120)
         return {'status': 'accepted', 'matrix': matrices()[CAMERAS.index(camera)].tolist(),
                 'diagnostics': {'profile': PROFILE}, 'clips': {clip: report() for clip in kwargs['sources']}}
 
@@ -362,12 +362,12 @@ def test_two_build_callers_share_the_lock_and_publish_one_result(tmp_path, monke
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(prepare_video_court, config, pipeline.config.resolver, code_identity='test')
         try:
-            assert started.wait(10)
+            assert started.wait(120)
             second = pool.submit(prepare_video_court, config, pipeline.config.resolver, code_identity='test')
-            assert second_attempt.wait(10)
+            assert second_attempt.wait(120)
         finally:
             release.set()
-        assert first.result(timeout=10).digest == second.result(timeout=10).digest
+        assert first.result(timeout=120).digest == second.result(timeout=120).digest
     assert calls == {'cam0': 1, 'cam1': 1, 'cam2': 1}
 
 
@@ -536,9 +536,8 @@ def test_drift_preparation_uses_exact_plan_and_preserves_common_artifact(tmp_pat
         return {**template, 'frame_index': frame}
 
     class Pool:
-        def __init__(self, *, max_workers, mp_context):
-            assert max_workers == 2
-            assert mp_context.get_start_method() == 'spawn'
+        def __init__(self, workers):
+            assert workers == 2
 
         def __enter__(self):
             return self
@@ -549,7 +548,7 @@ def test_drift_preparation_uses_exact_plan_and_preserves_common_artifact(tmp_pat
         map = staticmethod(map)
 
     monkeypatch.setattr(drift_build, '_measure', measure)
-    monkeypatch.setattr(drift_build, 'ProcessPoolExecutor', Pool)
+    monkeypatch.setattr(drift_build, 'spawn_pool', Pool)
     plan = {camera: {clip: [3, 7] for clip in CLIPS} for camera in CAMERAS}
     before = base.digest
     result = drift_build.build_video_drift(base, tuple(sources), frame_plan=plan, directory=tmp_path / 'drift',

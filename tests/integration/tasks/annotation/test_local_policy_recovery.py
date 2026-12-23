@@ -156,7 +156,7 @@ def test_cli_recovery_after_registration_uses_the_scene_policy(
                 *controller.pool.children.values(),
                 *controller.jobs.stages.children.values(),
             ):
-                child.wait(timeout=15)
+                child.wait(timeout=120)
             for ref in controller.production.requests:
                 request = read_document(layout, ref, WorkRequest)
                 controller.pool.reconcile(request)

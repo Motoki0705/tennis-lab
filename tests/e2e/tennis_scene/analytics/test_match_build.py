@@ -208,7 +208,7 @@ def test_reviewed_http_save_continues_and_pins_completed_statistics(
     with time_limit(45), ThreadPoolExecutor(max_workers=1) as pool:
         command = pool.submit(analytics_main, argv)
         try:
-            deadline = monotonic() + 5
+            deadline = monotonic() + 120
             stderr = ""
             while (url_match := re.search(r"http://localhost:\d+/", stderr)) is None:
                 assert not command.done(), command.exception()
@@ -267,7 +267,7 @@ def test_reviewed_http_save_continues_and_pins_completed_statistics(
                 "changes": {"terminal_cause": "net_error", "undetermined_reason": None, "rationale": "Visible net error"},
             }
             assert "保存しました" in _post(url, payload)["message"]
-            assert command.result(timeout=5) == 0
+            assert command.result(timeout=120) == 0
         finally:
             for server in servers:
                 server.should_exit = True

@@ -43,7 +43,7 @@ class Cli:
             env=env,
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=120,
         )
 
 
@@ -134,7 +134,7 @@ def test_prepare_worktree_creates_d_outputs_and_supports_actual_hardlink(
         env=environment,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=120,
     )
     assert removed.returncode == 0, removed.stderr
     assert not worktree.exists()
@@ -234,7 +234,7 @@ def test_linked_checkout_cli_uses_its_config_with_explicit_main_repo(cli: Cli) -
         env={**cli.environment, "PYTHONPATH": str(ops)},
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=120,
     )
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)

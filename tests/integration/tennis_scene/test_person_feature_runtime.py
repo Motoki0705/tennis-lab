@@ -62,9 +62,9 @@ class IdentityLinker:
         return {i: i for i in range(len(boxes))}, []
 
 
-def _initialize_feature_worker(threads: int) -> None:
-    # The fresh interpreter must substitute the test checkpoint backend too.
-    cpu_workers._initialize_worker(threads)
+def _initialize_feature_worker(threads: int, environment: dict[str, str]) -> None:
+    # The worker process must substitute the test checkpoint backend too.
+    cpu_workers._initialize_worker(threads, environment)
     patch.object(person_tracking, "AFLink", IdentityLinker).start()
 
 

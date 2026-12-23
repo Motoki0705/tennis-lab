@@ -75,6 +75,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 S=6/H=0 fully separate ＋ aux OFF ＋ `position_weight=8`。回転 8.46°/位置 **0.166m** で、**#545 全体の位置ベスト**（従来最良 [[run-i545-s6-h0]] の 0.186m を更新）。回転も無傷。同じ aux-off+posw8 が共有構成を崩壊させたのと対照的に、完全分岐では位置 8× が安全かつ有効。
 

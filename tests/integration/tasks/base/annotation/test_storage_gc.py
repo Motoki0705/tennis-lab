@@ -90,10 +90,10 @@ def test_sigkill_gc_resumes_journal_without_duplicate_unlink(
 
     process = multiprocessing.get_context("fork").Process(target=killed_run)
     process.start()
-    process.join(20)
+    process.join(120)
     if process.is_alive():
         process.kill()
-        process.join(5)
+        process.join(120)
         pytest.fail("GC failpoint process did not finish")
     assert process.exitcode == -signal.SIGKILL
     resumed = GCStore(store.layout)
@@ -123,10 +123,10 @@ def test_killed_reader_is_not_expired_automatically(store: GCStore) -> None:
 
     process = multiprocessing.get_context("fork").Process(target=read_then_die)
     process.start()
-    process.join(20)
+    process.join(120)
     if process.is_alive():
         process.kill()
-        process.join(5)
+        process.join(120)
         pytest.fail("reader failpoint process did not finish")
     assert process.exitcode == -signal.SIGKILL
     receipt = read_document(

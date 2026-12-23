@@ -70,6 +70,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 PLCS v2 simfix checkpoint から position jerk smoothness(1.5) を加えた memory-safe fine-tune。in-dist position は 0.345→0.471m と悪化したが、real clip では far player の >10m/s speed spike が 20→9 に減少した。位置精度とのトレードオフが大きく、標準ckpt置換ではなく出力平滑化/後処理の設計材料として扱うべき。
 

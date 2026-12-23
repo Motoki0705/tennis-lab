@@ -59,6 +59,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 射影鏡像バグ修正 + 広域カメラランダム化 + burst延長後の単眼BLCS再学習、200ep (PR #603)。実映像で崩壊した [[run-mono3d-blcs-bcast-v2-yw4]] を置き換える。in-dist pos_error は 1.46m→1.85m と増加したが、これはカメラ分布の大幅拡大(setback 15-40m / height 5-15m / 幅比 0.5-0.9)による難化で、実映像転移の有効性は本runが初の測定になる。
 

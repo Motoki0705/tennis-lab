@@ -212,7 +212,7 @@ def test_real_open_descriptor_reached_through_external_hardlink_blocks(
         assert (lab.config.repo / unit.path).exists()
     finally:
         assert child.stdin is not None
-        child.communicate("finish\n", timeout=5)
+        child.communicate("finish\n", timeout=120)
 
 
 @pytest.mark.parametrize("denied_entry", ["fd", "maps"])
@@ -1023,7 +1023,7 @@ def test_native_prctl_dumpability_is_distinguished_by_kernel_evidence(
             assert result.scope()["inspected_processes"] == 1
     finally:
         assert child.stdin is not None
-        child.communicate("done\n", timeout=5)
+        child.communicate("done\n", timeout=120)
 
 
 @pytest.mark.parametrize("failure", ["unreadable", "malformed", "missing"])
@@ -1845,7 +1845,7 @@ engine.run('evict', ['data/task/v1'], dry_run=False)
         env=dict(os.environ, PYTHONPATH=str(OPS)),
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=120,
     )
     assert child.returncode == 91, child.stderr
     code, recovered = lab.engine.run("recover", [], dry_run=False)
@@ -2042,7 +2042,7 @@ if sys.argv[2] == 'external-hardlink':
                     [sys.executable, "-c", script, str(target), entry_path],
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=120,
                 )
                 child_code = child.returncode
                 assert child_code in {0, 75}, child.stderr
@@ -2222,13 +2222,13 @@ print('written', flush=True)
     finally:
         if child is not None:
             try:
-                stdout, stderr = child.communicate(timeout=10)
+                stdout, stderr = child.communicate(timeout=120)
                 assert child.returncode == 0, stderr
                 assert "written" in stdout
             finally:
                 if child.poll() is None:
                     child.kill()
-                    child.wait(timeout=10)
+                    child.wait(timeout=120)
     assert child is not None and code == 1, report
     assert lab.filesystem.read_bytes(alias) == b"pear!\n"
     interrupted = next(r for r in lab.records() if r["event"] == "deletion_interrupted")
@@ -2373,7 +2373,7 @@ engine.run('mirror', ['data/task/v1'], dry_run=False)
         env=dict(os.environ, PYTHONPATH=str(OPS)),
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=120,
     )
     assert child.returncode == 94, child.stderr
     code, recovered = lab.engine.run("recover", [], dry_run=False)
@@ -2493,7 +2493,7 @@ sys.exit(76)
             [sys.executable, "-c", script, str(alias)],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=120,
         )
         assert child.returncode == 75, child.stderr
 

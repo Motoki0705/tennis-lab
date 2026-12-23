@@ -71,6 +71,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 S=6/H=0 fully separate で canonical head を消したまま rotation supervision を `canonical_rot` 相当（`rotation_weight=0.5`, `angle_weight=1.0`）に戻した Wave B 端点。回転 8.49°/位置 0.207m で**両立**。canonical pose head 無しでも回転は十分育つ（head 不要を示す）。
 

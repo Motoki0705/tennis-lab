@@ -684,19 +684,19 @@ is gone. The expiration policy itself is unchanged.
 After migration and successful own-process inspection:
 
 ```bash
-spin ops install storage-tier --dry-run
-spin ops install storage-tier
-spin ops on storage-tier
-spin ops status storage-tier
-spin ops logs storage-tier --lines 100
-spin ops off storage-tier
+tl ops install storage-tier --dry-run
+tl ops install storage-tier
+tl ops on storage-tier
+tl ops status storage-tier
+tl ops logs storage-tier --lines 100
+tl ops off storage-tier
 ```
 
 The user timer runs daily at 05:30 Asia/Tokyo with up to 15 minutes of jitter.
 If the service fails, systemd starts a notifier that sends a Windows toast
 with the failed unit's name and its `journalctl --user -u` command. The notifier
 records submission or the send error in the user journal.
-`spin ops logs storage-tier` includes those records. The cycle can run while
+`tl ops logs storage-tier` includes those records. The cycle can run while
 the [D: capacity gate](../d_capacity/README.md) blocks new workloads.
 
 Host validation must confirm inspection of the execution user's processes.

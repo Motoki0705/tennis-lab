@@ -70,7 +70,7 @@ runner_service="$(sudo cat /opt/actions-runner/.service)" || exit 1
 [[ "$runner_service" =~ ^actions\.runner\.[A-Za-z0-9_.@-]+\.service$ ]] || exit 1
 system_units=(tennis-lab-training-queue.service "$runner_service")
 user_units=(
-    tennis-lab-d-capacity.service
+    tennis-lab-{d-capacity,gpu-queue}.service
     tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup}.{timer,service}
 )
 fields=Id,LoadState,UnitFileState,ActiveState,FragmentPath
@@ -85,8 +85,9 @@ storage-tier timer 设置了 `Persistent=true`，启动 timer 时可能补执行
 [CI 安装脚本](../../../scripts/github_actions/install_self_hosted_runner.sh) · [运维目标定义](../ops_control/targets.py) · [watchdog unit](https://github.com/Motoki0705/tennis-lab/blob/7fce1cbce63a262d3c1746a8a3d1b72917e18698/.agents/ops/d_capacity/systemd/tennis-lab-d-capacity.service) · [storage-tier timer](systemd/tennis-lab-storage-tier.timer) · [timer 行为](https://www.freedesktop.org/software/systemd/man/255/systemd.timer.html#Persistent=)
 
 对于本地 queue，从主 checkout 使用原 worker 的 `TRAINING_QUEUE_DIR` 保存 `status` 输出。
-如果通过临时 user service 运行，从已加载的 unit 中按 `ExecStart` 中的 `training_queue.sh serve` 确认实际名称。
-记录原启动方式和参数，再对同一 queue 目录运行 `stop`，确认运行中的任务和 worker 都已结束。
+同时记录 worker 的启动方式：常驻的 `tennis-lab-gpu-queue.service`、带参数的 `start`，或临时 user service。
+临时 user service 的实际名称可从已加载的 unit 中按 `ExecStart` 中的 `training_queue.sh serve` 确认。
+记录后再对同一 queue 目录运行 `stop`，确认运行中的任务和 worker 都已结束。
 同时结束或暂停现有的本地任务和其他定时启动程序。
 [本地 queue 操作](../../skills/training-queue/SKILL.md#subcommands)
 

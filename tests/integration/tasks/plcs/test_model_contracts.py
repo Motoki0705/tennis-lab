@@ -18,6 +18,7 @@ from tests.support.model_contracts.exercise import exercise_family
 from tests.support.model_contracts.lifecycle import (
     exercise_checkpoint,
     exercise_resume,
+    exercise_resume_after_validation,
     omit_head,
     resume_fault,
 )
@@ -91,6 +92,10 @@ def test_contract_detects_disconnected_canonical_head(
 )
 def test_checkpoint_all_public_outputs(tmp_path, family):
     exercise_checkpoint(family, tmp_path)
+
+
+def test_training_resumes_from_the_best_checkpoint(tmp_path):
+    exercise_resume_after_validation(AXIAL, tmp_path)
 
 
 def test_checkpoint_missing_head_is_detected(tmp_path):

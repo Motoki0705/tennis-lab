@@ -103,18 +103,17 @@ class BallEventAnnotation(Document):
         split_match_clip_id(self.clip_id)
         if LEGACY_NOTE_SOURCE.search(self.notes):
             raise ValueError("Event annotation notes must use version-independent descriptions")
-        if len({event.id for event in (*self.events, *self.excluded_events)}) != len(
-            self.events
-        ) + len(self.excluded_events):
+        contacts: list[AnnotatedEvent | ExcludedEvent] = [
+            *self.events,
+            *self.excluded_events,
+        ]
+        if len({event.id for event in contacts}) != len(contacts):
             raise ValueError("Annotation event IDs must be unique")
         if len({(event.frame, event.kind) for event in self.events}) != len(
             self.events
         ):
             raise ValueError("Duplicate ball-event kind and frame")
-        if any(
-            event.frame >= self.num_frames
-            for event in (*self.events, *self.excluded_events)
-        ):
+        if any(event.frame >= self.num_frames for event in contacts):
             raise ValueError("Annotation frame is outside the clip")
         if any(
             not 0 <= interval.start <= interval.end < self.num_frames

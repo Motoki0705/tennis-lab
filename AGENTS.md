@@ -40,7 +40,8 @@
 
 ## 開発ルール
 
-- **worktreeで作業する**: コードを変更するタスクは、メインworktree配下の `.claude/worktrees/<task-name>` に専用のgit worktreeを作り、その中で行う。メインworktreeのファイルは変更しない。他の場所にworktreeを作らない。
+- **worktreeで作業する**: コードを変更するタスクは、メインworktree配下の `.claude/worktrees/<task-name>` に専用のgit worktreeを作り、その中で行い、関係するテストを通してからPRを出す。メインworktreeのファイルは変更しない。他の場所にworktreeを作らない。
+  作成から7日を過ぎると、保存済みのworktreeは[自動で削除](.agents/ops/worktree_cleanup/README.md)される。それより長く使うものは `git worktree lock --reason agent-workflows <path>` で保護し、使い終えたら解除する。
   D:/E:の配置切替後は、作成後のoutputs・共有入力・venvを [ローカルストレージの初期化手順](.agents/ops/storage_tier/README.md#worktrees-and-service) に従って作る。
 - **PR本文は日本語で書く。**
 - **意味のあるテストを書く**: モジュールを実装・改善したら、テストを作成・改善する。テストは設計してから実装する（詳細は [tests/README.md](tests/README.md#テスト作成方針)）。`src/utils` や `src/tasks/base` など、下流への影響が大きいモジュールでは必須。
@@ -49,14 +50,15 @@
 - **不明点は積極的に質問する**: 方針を人間に明確にしてもらう必要があれば質問する。あいまいなまま動くだけのコードは技術負債になる。時間をかけて品質を追求する。
 - **モジュラーに作る**: 再利用が見込めるものは `src/utils` へ切り出す。タスクドメインに閉じたモジュールは、該当タスクのディレクトリ配下に新しいフォルダを作って置いてよい。
 - **ドキュメントを二重管理しない**: 同じ事柄を2か所に書かない。置き場所は [.agents/README.md](.agents/README.md#ファイル地図情報の住み分け) で決める。
-- **Issueの担当**は、研究も含め全プロジェクト共通の `lead-session` を使う。`lead guide` と `lead list` を確認し、新規担当は専用worktreeで `lead start N --summary "短い担当名"`。説明・要約・起票だけなら登録しない。既に委任されたワーカーは登録・再委任しない。
-- **委任・連絡・正式レビュー**には共通の `lead work`、`lead post`、`lead review` を使う。研究の[外部知識調査](.agents/skills/research-session/references/external-knowledge.md)は、入力を隔離した読み取り専用の実験として扱う。
+- **作業は自分で行う**: サブエージェントは、独立した作業を並行できるときか、大量の読み取りを任せたいときだけ使う。研究の[外部知識調査](.agents/skills/research-session/references/external-knowledge.md)は、入力を隔離した読み取り専用の実験として扱う。
+- **レビューは対象を絞る**: データやworktreeの削除、本番環境、公表する数値の計算に関わる変更だけ、マージ前に、実装に関わっていないサブエージェントが差分を1回読む。指摘は直すか、直さない理由をPRに書く。再レビューは人間が指示したときだけ行う。
+- **CIが成功したらマージする**: 条件は [GitHub運用ルール](.agents/README.md#github運用ルール初版) に従う。
 - **READMEから探索する**: 大きなディレクトリには実装を簡潔にまとめたREADMEがある。まずそれを読む。
 - **リファクタリングを優先する**: 単純な追加を続けるとコードが肥大化する。有効なリファクタリング案があれば、機能実装より先に自律的に行ってよい。
 
 ## 学習の実行
 
-- **ローカルGPU（既定）**: 必ず [.agents/skills/training-queue/SKILL.md](.agents/skills/training-queue/SKILL.md) を読み、training queue 経由で実行する。GPUに対して複数の学習プロセスを直接・同時に起動しない。worktreeで作業していても、queue state はworktree内に作らず、元のrepo rootの `.training_queue/` を共有する（必要なら `TRAINING_QUEUE_DIR` をrepo rootの `.training_queue/` に明示する）。
+- **ローカルGPU（既定）**: 必ず [.agents/skills/training-queue/SKILL.md](.agents/skills/training-queue/SKILL.md) を読み、training queue 経由で実行する。GPUに対して複数の学習プロセスを直接・同時に起動しない。どのworktreeから投入しても、元のrepo rootの `.training_queue/` を共有する。worktree内に別のqueueを作らない。
 - **Colab（ユーザーが指定した場合のみ）**: [.agents/skills/tennis-colab/SKILL.md](.agents/skills/tennis-colab/SKILL.md) を読み、ローカルでの開発とGit経由の反映、Colabでの実行・調査・修正・差分回収を行う。Driveの操作と管理方針は [.agents/skills/tennis-drive/SKILL.md](.agents/skills/tennis-drive/SKILL.md) とそのreferencesを正本とする。
 - **meiji-ia**: [tennis-meiji-ia skill](.agents/skills/tennis-meiji-ia/SKILL.md) に従い、GPUを使う処理はLSFの排他ジョブで実行する。
-- **ローカルの学習・評価・計測・長時間コマンド**: 共有キューやジョブ管理先への書き込みが権限外の場合、`lead guide --workers` に従ってリードが仕様を確認し、承認範囲内で一度だけ投入して結果を同じワーカーに返す。ワーカー終了後も続く処理は独立したジョブとして投入し、投入先・job ID・状態とログの確認方法をリードに返す。CPUの長時間処理は [ローカルジョブ](.agents/ops/lib/README.md#ローカルジョブ) を使う。
+- **ローカルの学習・評価・計測・長時間コマンド**: 予算と承認範囲、同じジョブの有無を確かめ、投入は一度だけ行う。会話の終了後も続く処理は独立したジョブとして投入し、投入先・job ID・状態とログの確認方法を記録する。サブエージェントは投入せず、仕様を返す。CPUの長時間処理は [ローカルジョブ](.agents/ops/lib/README.md#ローカルジョブ) を使う。

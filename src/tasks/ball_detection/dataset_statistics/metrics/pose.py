@@ -123,7 +123,7 @@ def compute(data: ClipInput, scope: NDArray[np.bool_], config: StatisticsConfig,
         result.rates[prefix + '/frames'] = (int(flagged.any(axis=(1, 2)).sum()), n)
         result.rates[prefix + '/wrists'] = (int(flagged[:, :, [9, 10]].sum()), int(np.isfinite(values.speed[pair][:, :, [9, 10]]).sum()))
         remaining = values.valid & ~flagged
-        before = values.valid.any(axis=2)
+        before: NDArray[np.bool_] = values.valid.any(axis=2)
         lost = before & ~remaining.any(axis=2) & scope[:, None]
         result.rates[prefix + '/people_lost'] = (int(lost.sum()), int(before[scope].sum()))
         result.rates[prefix + '/all_people_lost'] = (int((before.any(axis=1) & ~remaining.any(axis=(1, 2)) & scope).sum()), int((before.any(axis=1) & scope).sum()))

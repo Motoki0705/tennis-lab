@@ -1,15 +1,26 @@
 """Run records shared by the host control scripts (Python 3.6)."""
 
 import fcntl
+import hashlib
 import json
 import os
+import re
+import shutil
 import stat
+import subprocess
 import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from probes import DRIVE_CONFIG, DRIVE_ROOT, TERMINAL
+from probes import (
+    DRIVE_CONFIG,
+    DRIVE_ROOT,
+    TERMINAL,
+    Refused,
+    checked_text,
+    run_text,
+)
 
 OUTPUT_DIRECTORY = "result-files"
 SOURCE_DIRECTORY = "checkout"
@@ -47,6 +58,10 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def file_digest(path):
+    return hashlib.md5(path.read_bytes()).hexdigest()  # noqa: S324 - the hash that Drive reports.
+
+
 @contextmanager
 def lease(path, *, shared=False, wait=False):
     with path.open("a") as handle:
@@ -74,3 +89,30 @@ def rclone_args(root, *args):
         str(root / "opt/system/bin/rclone"), "--config", str(config),
         "--retries", "1", "--low-level-retries", "2", *args,
     ]
+
+
+def queue_job(*args, **env):
+    """Submit one LSF job and return its ID."""
+    result = run_text(["bsub", *args], timeout=30, env=dict(os.environ, LC_ALL="C", **env))
+    match = re.search(r"\bJob <([0-9]+)>", result.stdout)
+    if result.returncode or not match:
+        message = (result.stderr or result.stdout).strip().splitlines()[-1:]
+        raise Refused("submission_unconfirmed",
+                      f"bsub did not confirm an LSF job ID; inspect bjobs before retrying {message}")
+    return match[1]
+
+
+def publish(root, record, status):
+    """Write a record outside the supervisor: first to Drive, then to the host."""
+    stamp = utc_now()
+    try:
+        with tempfile.TemporaryDirectory(dir=str(record.parent), prefix=".publish-") as stage:
+            shutil.copyfile(str(record / "command.sh"), str(Path(stage) / "command.sh"))
+            write_json(Path(stage) / "status.json", dict(status, record_synced_at=stamp))
+            checked_text(rclone_args(root, "copy", "--checksum", "--no-traverse", stage,
+                                     drive_uri(status["drive_record"])), timeout=20)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        status["warnings"].append(status["state"] + "_record_not_saved")
+    else:
+        status["record_synced_at"] = stamp
+    write_json(record / "status.json", status)

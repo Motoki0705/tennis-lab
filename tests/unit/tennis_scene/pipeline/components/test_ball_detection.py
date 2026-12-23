@@ -129,6 +129,22 @@ def test_checkpoint_normalization_mismatch_is_rejected_before_inference(
         module._load_predictor()
 
 
+def test_an_input_size_other_than_the_trained_one_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.tasks.ball_detection.model_io.normalization import BallImageNormalization
+
+    config = make_ball_config(tmp_path)
+    fake = SimpleNamespace(image_normalization=BallImageNormalization(), image_size_hw=(360, 640),
+        configured_frames=config.num_frames,
+        adapter=SimpleNamespace(spec=SimpleNamespace(in_channels=config.input_channels, model_name=config.model_type)))
+    monkeypatch.setattr(ball_component.BallDetectionPredictor, "load_from_checkpoint", lambda *args, **kwargs: fake)
+
+    assert BallDetectionModule(replace(config, image_size=(360, 640)))._load_predictor() is fake
+    with pytest.raises(ValueError, match=r"image_size \(288, 512\) does not match .* \(360, 640\)"):
+        BallDetectionModule(replace(config, image_size=(288, 512)))._load_predictor()
+
+
 @pytest.mark.parametrize("batch_size", [1, 3])
 def test_centre_policy_matches_training_owners_without_score_selection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, batch_size: int,

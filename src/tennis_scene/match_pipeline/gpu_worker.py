@@ -13,18 +13,10 @@ from pathlib import Path
 from typing import Any
 
 from src.utils.io import write_json_atomic
-from src.utils.training_queue import NEW_NAME, regular
+from src.utils.training_queue import NEW_NAME, regular, state_values
 
 from .deadline import record_timeout
-from .gpu_queue import (
-    BOOT_ID,
-    GPU_WORKER_ARGS,
-    GPUStage,
-    attempt_key,
-    execution_path,
-    job_state,
-    result_path,
-)
+from .gpu_queue import GPU_WORKER_ARGS, GPUStage, attempt_key, result_path
 from .progress import StageResult
 
 
@@ -39,7 +31,7 @@ def _require_allocation(request: dict[str, Any]) -> str:
         / "registrations"
         / (sha256(attempt_key(attempt).encode()).hexdigest() + ".receipt")
     )
-    state = job_state(queue, job)
+    state = state_values(queue, job)
     if (
         not regular(registration)
         or registration.read_text().split()[1:] != [job]
@@ -128,11 +120,6 @@ def run_worker(
         request = json.loads(contents)
         stage = GPUStage(request["stage"])
         job = _require_allocation(request)
-        if not compute:
-            write_json_atomic(
-                execution_path(launch, request),
-                {"job": job, "boot_id": BOOT_ID.read_text().strip()},
-            )
     except (OSError, ValueError, KeyError) as error:
         print(error, file=sys.stderr, flush=True)
         return 2

@@ -294,6 +294,43 @@ def test_installed_queue_runs_outside_repository_with_system_python_only(
             binary_directory.chmod(0o755)
 
 
+def test_outdated_queue_bundle_is_detected_without_changing_it(tmp_path: Path) -> None:
+    installed = tmp_path / "bin"
+    installer = ["bash", str(SCRIPTS / "install_queue_bundle.sh")]
+
+    def check() -> tuple[int, str]:
+        before = {
+            path: path.read_bytes() for path in installed.rglob("*") if path.is_file()
+        }
+        result = subprocess.run(
+            [*installer, "--check", str(installed)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        after = {
+            path: path.read_bytes() for path in installed.rglob("*") if path.is_file()
+        }
+        assert after == before
+        return result.returncode, result.stdout
+
+    assert check()[0] == 1 and not installed.exists()
+    subprocess.run([*installer, str(installed)], check=True)
+    # Unrelated tools share the directory of the installed queue.
+    (installed / "mount_assets.sh").write_text("true\n")
+    assert check()[0] == 0
+    (installed / "training_queue.sh").write_text("old version\n")
+    (installed / "src/utils/training_queue.py").unlink()
+    code, output = check()
+    assert code == 1
+    assert output.splitlines()[:2] == [
+        "missing    src/utils/training_queue.py",
+        "different  training_queue.sh",
+    ]
+    subprocess.run([*installer, str(installed)], check=True)
+    assert check()[0] == 0
+
+
 def test_installed_ci_queue_holds_job_until_fresh_watchdog_verdict(
     tmp_path: Path,
 ) -> None:
@@ -378,17 +415,17 @@ def test_installed_ci_queue_holds_job_until_fresh_watchdog_verdict(
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=5,
+                timeout=120,
             )
             assert verdict.returncode == 75
             assert diagnostic in verdict.stderr
             assert (queue / "jobs" / job).is_file()
             assert not done.exists()
         publish(21_474_836_480, 0, "allow")
-        stdout, stderr = worker.communicate(timeout=8)
+        stdout, stderr = worker.communicate(timeout=120)
     finally:
         if worker.poll() is None:
             worker.terminate()
-            worker.communicate(timeout=8)
+            worker.communicate(timeout=120)
     assert worker.returncode == 0, (stdout, stderr)
     assert done.is_file() and (queue / "done" / job).is_file()

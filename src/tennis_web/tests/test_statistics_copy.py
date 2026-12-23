@@ -28,15 +28,18 @@ ANALYTICS = PROJECT_ROOT / "src/tennis_scene/analytics"
 COPY = WEB / "frontend/src/lib/contract/statistics-ja.json"
 JAPANESE = re.compile(r"[ぁ-んァ-ン一-龯]")
 CODE = re.compile(r"[a-z][a-z0-9_]*")
+# Helpers found by name: the position of the reason in a call, and the functions
+# that return one.
 REASON_ARGUMENTS = {
-    "_unknown": 1,
-    "_excluded": 1,
-    "_geometry_unresolved": 1,
+    "unknown_unit": 1,
+    "excluded_unit": 1,
+    "geometry_unresolved": 1,
     "ContactZoneEvidence": 1,
     "Fact": 1,
     "Moment": 2,
     "_missing": 0,
 }
+REASON_FUNCTIONS = {"_missing_bin", "_point_contact_coverage"}
 
 
 def _is_reason_field(name: str) -> bool:
@@ -70,8 +73,7 @@ def _reason_expressions(tree: ast.Module) -> Iterator[ast.expr]:
             ):
                 yield node.value
         if isinstance(node, ast.FunctionDef) and (
-            _is_reason_field(node.name)
-            or node.name in {"_missing_bin", "_point_contact_coverage"}
+            _is_reason_field(node.name) or node.name in REASON_FUNCTIONS
         ):
             for child in ast.walk(node):
                 if isinstance(child, ast.Return) and child.value is not None:
@@ -95,7 +97,7 @@ def _literal_codes(node: ast.expr, constants: dict[str, str]) -> Iterator[str]:
             yield from _literal_codes(value, constants)
 
 
-def _produced_reason_codes() -> set[str]:
+def _reason_sources() -> list[ast.Module]:
     # The UI consumes projected reasons, including pass-through GT and score holds.
     # The API browser test also checks values retrieved from an actual match generation.
     paths = [
@@ -119,7 +121,10 @@ def _produced_reason_codes() -> set[str]:
         ),
         WEB / "backend/snapshots.py",
     ]
-    trees = [ast.parse(path.read_text(encoding="utf-8")) for path in paths]
+    return [ast.parse(path.read_text(encoding="utf-8")) for path in paths]
+
+
+def _produced_reason_codes(trees: list[ast.Module]) -> set[str]:
     constants = {
         node.targets[0].id: node.value.value
         for tree in trees
@@ -157,8 +162,20 @@ def test_every_analytics_metric_has_distinct_japanese_copy() -> None:
 
 
 def test_every_known_statistics_reason_has_japanese_copy() -> None:
+    trees = _reason_sources()
+    nodes = [node for tree in trees for node in ast.walk(tree)]
+    called = {
+        node.func.id
+        for node in nodes
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+    defined = {node.name for node in nodes if isinstance(node, ast.FunctionDef)}
+    # A renamed helper would silently take its reasons out of this check.
+    assert REASON_ARGUMENTS.keys() - called == set()
+    assert REASON_FUNCTIONS - defined == set()
+
     reasons = json.loads(COPY.read_text(encoding="utf-8"))["reasons"]
-    assert _produced_reason_codes() - reasons.keys() == set()
+    assert _produced_reason_codes(trees) - reasons.keys() == set()
     assert all(JAPANESE.search(label) for label in reasons.values())
 
 

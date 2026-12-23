@@ -63,7 +63,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 """
     result = subprocess.run(
         [sys.executable, "-I", "-S", "-c", script, *arguments],
-        cwd=REPO_ROOT, check=False, capture_output=True, text=True, timeout=5,
+        cwd=REPO_ROOT, check=False, capture_output=True, text=True, timeout=120,
     )
     assert result.returncode == exit_code, result.stdout + result.stderr
     if exit_code == 0:

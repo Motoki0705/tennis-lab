@@ -60,6 +60,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 [[run-mono3d-blcs-bcast-v3-simfix]] へ jerk smoothness(1.0) + gravity curvature(0.5) を足して 200ep from-scratch 学習した初回物理prior run。prior は jitter と depth correlation には効いたが、from-scratch では物理lossが序盤から強く、軌道振幅を縮める逃げ方を学び in-dist pos_error は 1.845m→2.438m に悪化した。
 

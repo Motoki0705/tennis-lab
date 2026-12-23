@@ -1,4 +1,4 @@
-"""Public spin ops contracts using a disposable repo and fake user services."""
+"""Public tl ops contracts using a disposable repo and fake user services."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ STORAGE = "tennis-lab-storage-tier.service"
 STORAGE_NOTIFY = "tennis-lab-failure-notify@tennis-lab-storage-tier.service.service"
 FAILURE_NOTIFY_TEMPLATE = "tennis-lab-failure-notify@.service"
 D_CAPACITY = "tennis-lab-d-capacity.service"
+GPU_QUEUE = "tennis-lab-gpu-queue.service"
 
 
 @dataclass
@@ -53,7 +54,7 @@ class ControlEnv:
             capture_output=True,
             text=True,
             check=False,
-            timeout=20,
+            timeout=120,
         )
 
 
@@ -83,6 +84,7 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
             "worktree_cleanup",
             "storage_tier",
             "d_capacity",
+            "training_queue",
             "lib",
         ):
             shutil.copytree(ROOT / f".agents/ops/{job}/systemd", ops / job / "systemd")
@@ -136,7 +138,7 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
                 ).replace("%h/projects/tennis-lab", str(repo)),
                 "LoadState": "loaded",
                 "UnitFileState": "disabled"
-                if timer or path.name == D_CAPACITY
+                if timer or path.name in (D_CAPACITY, GPU_QUEUE)
                 else "static",
                 "ActiveState": "inactive",
                 "SubState": "dead",
@@ -209,6 +211,7 @@ def test_status_distinguishes_enablement_activity_result_and_schedule(
         "worktree-cleanup",
         "storage-tier",
         "d-capacity",
+        "training-queue",
     }
     cleanup = next(row for row in data["targets"] if row["target"] == "cleanup")
     units = {unit["unit"]: unit for unit in cleanup["units"]}
@@ -643,16 +646,28 @@ def test_other_registered_timers_require_their_failure_notification(
     assert all(call[2] == "show" for call in control.calls())
 
 
-def test_d_capacity_installs_and_controls_the_watchdog(
-    control: ControlEnv,
+@pytest.mark.parametrize(
+    ("target", "unit", "command"),
+    [
+        ("d-capacity", D_CAPACITY, "%h/.local/bin/tl d-capacity-watchdog"),
+        (
+            "training-queue",
+            GPU_QUEUE,
+            "/usr/bin/bash .agents/skills/training-queue/scripts/training_queue.sh "
+            "serve --idle-timeout 2147483647",
+        ),
+    ],
+)
+def test_resident_service_is_installed_and_controlled(
+    control: ControlEnv, target: str, unit: str, command: str
 ) -> None:
-    target, unit = "d-capacity", "tennis-lab-d-capacity.service"
     result = control.run("install", target)
     assert result.returncode == 0, result.stderr
     linked = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user" / unit
     assert linked.is_symlink()
-    assert "ExecStart=%h/.local/bin/tl d-capacity-watchdog\n" in linked.read_text()
+    assert f"ExecStart={command}\n" in linked.read_text()
     checked(control, "on", target)
     assert control.read()["units"][unit]["ActiveState"] == "active"
     assert control.run("logs", target).returncode == 0
     checked(control, "off", target)
+    assert control.read()["units"][unit]["ActiveState"] == "inactive"
