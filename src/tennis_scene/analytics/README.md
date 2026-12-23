@@ -323,12 +323,15 @@ the evidence rows stay intact.
   same court and service box. Use the centre for serve thirds and project an
   outside landing to the nearest point in the diagonal half for course only.
   A net stop excludes the shot from landing metrics, including serve course.
-- Use the best rejected paired fit for a residual hold. Use the annotated frame
+- Use the best rejected paired fit when its residual is too large or its two
+  flights miss each other. Use the annotated frame
   for unresolved timing and the annotated bounce at ball radius for unresolved
   ground contact. At a coverage cut, fit across the cut with the original 3D
   validity mask, then interpolate if that fit fails. Interpolate missing heights
-  and unassigned height bins between the bracketing observations. Estimate a
-  missing speed from their 3D displacement divided by elapsed time.
+  and unassigned height bins between the bracketing observations. Take a missing
+  speed from the outgoing flight of the rejected fit or of the fit across the cut.
+  Without either, divide the 3D displacement between the bracketing observations
+  by the elapsed time.
 - Follow annotation order when timing windows overlap. Interpolate only missing
   3D positions. Keep the measured bounce centre when a gap occurred earlier in
   flight. Record a position interpolation separately from the chosen annotation

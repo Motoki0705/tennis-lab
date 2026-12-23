@@ -1009,6 +1009,7 @@ def _event_support(
             support["refit"] = {
                 "frame": refit.estimate.fractional_frame,
                 "xyz": list(refit.estimate.position_xyz_m),
+                "outgoing_velocity_mps": list(refit.estimate.after.velocity_xyz_mps),
                 "frames": list(refit.estimate.frames),
             }
     return support
