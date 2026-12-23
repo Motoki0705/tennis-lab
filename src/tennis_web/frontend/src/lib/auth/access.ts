@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 
 import { auth, signOut } from "@/auth";
-import { backend, readBackend } from "@/lib/data/backend";
+import { backend, BackendFailure, readBackend } from "@/lib/data/backend";
 import type { ServerIdentity } from "./token";
 
 const currentSession = cache(async () => {
@@ -55,11 +55,13 @@ export async function requireApprovedAccount() {
 
 export const matchBackend = cache(async () => backend(await requireApprovedAccount()));
 
-export async function revokeAndSignOut() {
+/** The cookie is cleared only after the session is revoked: a copy of it must not keep working after a log out. */
+export async function revokeAndSignOut(): Promise<never> {
   const google = await currentSession();
   if (google) {
     const { response } = await backend({ aud: "tennis-web-google", ...google }).DELETE("/v0/session");
-    if (response.status !== 204) throw new Error("Tennis Web could not revoke the session.");
+    if (response.status !== 204) throw new BackendFailure("failed");
   }
   await signOut({ redirectTo: "/login" });
+  throw new Error("Signing out did not redirect.");
 }

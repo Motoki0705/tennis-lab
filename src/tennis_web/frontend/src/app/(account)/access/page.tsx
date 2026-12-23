@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { AccountForm, LogOutForm } from "@/components/app/account-form";
 import { withBackendFeedback } from "@/components/app/with-backend-feedback";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { currentAccess, requestAccess } from "@/lib/auth/access";
-import { logOut } from "@/lib/auth/actions";
+import { currentAccess } from "@/lib/auth/access";
+import { sendAccessRequest } from "@/lib/auth/actions";
 import { authRequired } from "@/lib/data/settings";
 
 export const metadata: Metadata = { title: "アクセス状況" };
@@ -36,20 +37,15 @@ async function renderAccess() {
       </CardHeader>
       <CardContent className="flex flex-wrap gap-3">
         {status === "unrequested" && (
-          <form action={async () => {
-            "use server";
-            if (!authRequired()) redirect("/matches");
-            await requestAccess();
-            redirect("/access");
-          }}>
+          <AccountForm action={sendAccessRequest} failure="申請を送れませんでした。時間をおいてもう一度お試しください。">
             <Button type="submit">アクセスを申請</Button>
-          </form>
+          </AccountForm>
         )}
         {status === "approved" && <Button asChild><Link href="/matches">試合を見る</Link></Button>}
         {status !== "signed-out" && (
-          <form action={logOut}>
+          <LogOutForm>
             <Button type="submit" variant="outline">ログアウト</Button>
-          </form>
+          </LogOutForm>
         )}
         {(status === "signed-out" || status === "expired") && <Button asChild><Link href="/login">ログインへ</Link></Button>}
       </CardContent>

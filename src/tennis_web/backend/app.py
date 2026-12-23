@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -29,7 +28,8 @@ from src.tennis_web.backend.match_list import (
     prepare_revision_queries,
     registered_c16,
 )
-from src.tennis_web.backend.media import MEDIA_PATH, MediaFiles, stored_point_id
+from src.tennis_web.backend.media import MEDIA_PATH, MediaFiles
+from src.tennis_web.backend.public_ids import stored_id
 from src.tennis_web.backend.schemas import (
     CONTRACT_VERSION,
     ApiError,
@@ -62,7 +62,6 @@ from src.tennis_web.backend.tokens import (
 _DSN_ENV = "TENNIS_WEB_DATABASE_URL"
 _REQUEST_DSN_ENV = "TENNIS_WEB_REQUEST_DATABASE_URL"
 _LOGGER = logging.getLogger(__name__)
-_MATCH_ID = re.compile(r"m-([1-9][0-9]{0,18})")
 _NOT_FOUND = "Resource not found"
 _DB_UNAVAILABLE = "Tennis Web database unavailable"
 EstimationQuery = Annotated[EstimationMode, Query(alias="estimationMode")]
@@ -100,8 +99,8 @@ class _PlaybackGrant:
 
 
 def _match_id(public_id: str) -> int:
-    key = _MATCH_ID.fullmatch(public_id)
-    if key is None or (match_id := int(key[1])) >= 2**63:
+    match_id = stored_id("m", public_id)
+    if match_id is None:
         raise HTTPException(404, _NOT_FOUND)
     return match_id
 
@@ -207,9 +206,9 @@ def _signed_playback(
     token: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> _PlaybackGrant:
     match_id = _match_id(id)
-    stored_id = stored_point_id(point_id)
+    media_point_id = stored_id("p", point_id)
     media_files: MediaFiles | None = request.app.state.media_files
-    if stored_id is None or media_files is None:
+    if media_point_id is None or media_files is None:
         raise HTTPException(404, _NOT_FOUND)
     unauthorized = HTTPException(401, "Valid playback token required")
     if token is None:
@@ -218,7 +217,7 @@ def _signed_playback(
         account_id, session_id = media_files.verify(token, match_id, point_id)
     except (KeyError, TypeError, ValueError, AttributeError):
         raise unauthorized from None
-    return _PlaybackGrant(match_id, stored_id, account_id, session_id)
+    return _PlaybackGrant(match_id, media_point_id, account_id, session_id)
 
 
 def create_app(
