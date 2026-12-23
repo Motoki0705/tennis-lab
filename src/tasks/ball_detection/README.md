@@ -47,7 +47,6 @@ SHA検査・既存ファイルの扱い・再現手順は[重み取得CLI](../..
 |---|---|
 | `generate_dataset` | TrackNet・Meiji・外部ラケットスポーツ4件の生成、Web への公開 |
 | `prepare_data` | 長系列の共通packと評価窓を準備 |
-| `adapt_to_match` | match_001への追加学習の窓の準備、速度の集計、scene形式への書き出し。手順は[学習](training/README.md#別データへの追加学習match_001) |
 | `train` | `--stage convnext_heatmap\|temporal`。temporalはarchitectureとphaseも明示 |
 | `evaluate` | `--mode heatmap\|manifest\|temporal\|top_point`。保存checkpointで採点。manifestはConvNeXtの複数checkpoint比較、top_pointは[1コマ1点の方式比較](evaluation/top_point/README.md) |
 | `review` | `--mode dataset\|inference`でWebUIを起動 |
@@ -55,6 +54,7 @@ SHA検査・既存ファイルの扱い・再現手順は[重み取得CLI](../..
 | `visualize_temporal_heatmaps` | heatmap評価の同じclip区間のowner予測を複数のT/アーキテクチャで横に並べてMP4へ出力 |
 | `visualize_annotation_correction` | 既存のモデル候補とCodex確定注釈をrank／左右比較。手順は[可視化ガイド](visualization/README.md#モデル候補とcodex確定注釈の発表用比較) |
 | `preview` | `--kind spatial\|heatmaps\|video`で教師・画像変換を確認 |
+| `adapt_to_match` | match_001への追加学習の窓の準備、速度の集計、scene形式への書き出し。手順は[学習](training/README.md#別データへの追加学習match_001) |
 
 BLCS損失比較の入口もこの`scripts/`配下に集約する。`train_blcs_ablation`は明示した条件・seed・更新数で学習し、`evaluate_blcs_ablation`はcheckpoint／対照を保存評価する。実装と仕様は[BLCS ablation](../blcs/ablation/README.md)に置く。
 
