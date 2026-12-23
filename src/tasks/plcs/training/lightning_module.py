@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING, Any, cast
 import torch
 from torch import Tensor, nn
 
-from src.tasks.base.configuration import require_config_mapping, require_config_value
+from src.tasks.base.configuration import (
+    as_config_mapping,
+    require_config_mapping,
+    require_config_value,
+)
 from src.tasks.base.training.gan_training import (
     ManualGANSupportMixin,
     loss_component_metrics,
@@ -110,7 +114,9 @@ class PLCSLightningModule(ManualGANSupportMixin, BaseLightningModule):
         )
 
         root = runtime.raw
-        loss_cfg = PLCSLossConfig.from_dict(dict(root.loss))
+        loss_cfg = PLCSLossConfig.from_dict(
+            dict(as_config_mapping(root.loss, path="loss"))
+        )
         if loss_cfg.reprojection_weight > 0.0:
             if adapter.profile not in {
                 PLCSInputProfile.MULTIVIEW,

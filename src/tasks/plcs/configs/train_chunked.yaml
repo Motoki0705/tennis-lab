@@ -13,6 +13,10 @@ defaults:
   - motion_sources: accad
   - _self_
 
+training:
+  trainer:
+    reload_dataloaders_every_n_epochs: 1
+
 external_assets:
   smplh_model_path: body_models/smplh
   coco17_regressor_path: body_models/gvhmr/smpl_coco17_J_regressor.pt
