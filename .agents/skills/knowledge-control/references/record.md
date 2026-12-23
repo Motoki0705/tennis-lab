@@ -60,9 +60,9 @@ files and conflicting recorded values instead of overwriting them.
 
 ## meiji-ia run from its Drive record
 
-Fetch the terminal `status.json`, `command.sh` and relevant logs from
-`operations/meiji-ia/<session>/<run-id>/` with
-[tennis-drive](../../tennis-drive/SKILL.md). Compare the run ID, LSF ID, Git
+Read the terminal record with `scripts/meiji_ia.py status <run-id> --via drive`
+([tennis-meiji-ia](../../tennis-meiji-ia/SKILL.md)). `command.sh` and the full logs are
+in `operations/meiji-ia/<session>/<run-id>/` on Drive. Compare the run ID, LSF ID, Git
 commit, input receipts, and status to the claimed result. Use the reported
 `outputs.drive_path` to locate metrics and the verified checkpoint.
 

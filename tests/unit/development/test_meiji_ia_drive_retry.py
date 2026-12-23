@@ -1,9 +1,10 @@
-"""Run the record and final-save retry loops against a virtual outage."""
+"""Run the record, output and final-save retry loops against a virtual outage."""
 
 from __future__ import annotations
 
 import importlib
 import json
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,7 +25,7 @@ class Clock:
         self.seconds += seconds
 
 
-@pytest.mark.parametrize("phase", ["monitor", "final"])
+@pytest.mark.parametrize("phase", ["monitor", "outputs", "final"])
 @pytest.mark.parametrize("recovery", [620, None], ids=["recovers-before-cutoff", "unavailable-for-window"])
 def test_drive_retry_takes_an_actual_attempt_at_the_cutoff(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str, recovery: int | None,
@@ -36,7 +37,7 @@ def test_drive_retry_takes_an_actual_attempt_at_the_cutoff(
     job = runtime.Job(tmp_path, "20261201T100000Z-123a")
     job.record.mkdir(parents=True)
     job.status = {
-        "state": "preflight" if phase == "monitor" else "finalizing",
+        "state": {"monitor": "preflight", "outputs": "running", "final": "finalizing"}[phase],
         "history": [], "warnings": [], "outputs": {"drive_path": None},
     }
     attempts: list[float] = []
@@ -62,6 +63,10 @@ def test_drive_retry_takes_an_actual_attempt_at_the_cutoff(
         else:
             assert job.watch_failure is None
             assert job.drive_failed_since is None
+    elif phase == "outputs":
+        job._drive = lambda *_args: transfer(job.status, deadline=float("inf"))
+        with nullcontext() if recovery else pytest.raises(runtime.JobFailure, match="drive_save_failed"):
+            job._save_outputs("outputs/test/eval/sample/run")
     else:
         code = job._final_save("completed", None, 0)
         status = json.loads(job.status_path.read_text())

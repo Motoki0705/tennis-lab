@@ -16,8 +16,8 @@ sampling disabled.
 
 Populate the Hub cache on the GPU host with the pinned snapshots. The
 evaluator uses one CUDA device and BF16 weights. Default decoding is greedy
-and vLLM receives `temperature=0`. On meiji-ia, use an
-[exclusive LSF GPU job](../../../../.agents/skills/tennis-meiji-ia/references/jobs.md).
+and vLLM receives `temperature=0`. On meiji-ia, run it as an
+[LSF GPU job](../../../../.agents/skills/tennis-meiji-ia/SKILL.md).
 
 vLLM fills each slot as soon as a request finishes. Frame decoding and the
 multimodal renderer prepare upcoming inputs while the engine generates.
@@ -244,21 +244,18 @@ used by the #4451 RL rollout. Before submitting, verify every expanded prompt
 fits in the remaining 6,800 tokens. [CPU prompt budget check](../rl_readiness/README.md#rl-前後の-5120-tok-評価)
 
 Set `checkpoint` to the merged RL checkpoint directory and obtain `checkpoint_sha256`
-using the [merged checkpoint procedure](#merged-checkpoints). Submit each task and
-mode on meiji-ia using the same evaluator commit and the same input pins.
-Check GPU availability and the queue before submitting.
-[LSF submission procedure](../../../../.agents/skills/tennis-meiji-ia/references/jobs.md#投入)
+using the [merged checkpoint procedure](#merged-checkpoints). From WSL, submit each task
+and mode to meiji-ia with the same evaluator commit and the same input pins.
+[Choosing the root, waiting and collecting results](../../../../.agents/skills/tennis-meiji-ia/SKILL.md)
 
 ```bash
-scripts=.agents/skills/tennis-meiji-ia/scripts/remote
 workload=src/tasks/event_vlm/evaluation/meiji_ia_rl_val.sh
 for task in a1 db-qa; do
   for mode in greedy sampled; do
-    bash "$scripts/submit.sh" --session "$session" --issue "$issue" --provider codex \
-      --commit "$commit" --cpus 1 --mem 64G \
+    .venv/bin/python scripts/meiji_ia.py submit --root "$root" --commit "$commit" \
+      --session "$session" --issue "$issue" \
       --outputs "outputs/event_vlm/eval/$experiment/$task-$mode" \
-      -- bash "$scripts/run_with_outputs.sh" bash "$workload" \
-        "$task" "$mode" "$checkpoint" "$checkpoint_sha256"
+      -- bash "$workload" "$task" "$mode" "$checkpoint" "$checkpoint_sha256"
   done
 done
 ```

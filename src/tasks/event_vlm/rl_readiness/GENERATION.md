@@ -21,7 +21,7 @@ JPEG のバイト列を取り出して元の符号化と照合し、共通の JP
 
 ## 実行
 
-meiji-ia では [LSF の排他 GPU ジョブ](../../../../.agents/skills/tennis-meiji-ia/references/jobs.md)
+meiji-ia では [LSF の GPU ジョブ](../../../../.agents/skills/tennis-meiji-ia/SKILL.md)
 で vLLM 0.34.0 の環境から実行する。`--checkpoint` を省略すると固定 snapshot の
 未学習 M2 を使う。統合重みの指定は [照合手順](../evaluation/README.md#merged-checkpoints)
 に従う。

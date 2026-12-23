@@ -77,18 +77,16 @@ entropy の開始前に vLLM が GPU メモリを解放する。vLLM が別環�
 
 ### meiji-ia
 
-[LSF の投入手順](../../../../.agents/skills/tennis-meiji-ia/references/jobs.md#投入)に従い、
-環境のビルド入力に合う完全 commit SHA を指定する。投入直前に `nvidia-smi` と
-`bjobs -u all -q gpu` で空きを確認する。workload は #4335・#4336 が照合した
-`/hpc_share/$USER/eval-3585` の val 資産と環境を参照する。
+WSL から投入する。作業ルートの選び方、待機、回収は
+[tennis-meiji-ia](../../../../.agents/skills/tennis-meiji-ia/SKILL.md) に従う。
+workload は #4335・#4336 が照合した `/hpc_share/$USER/eval-3585` の val 資産と環境を参照する。
 
 ```bash
-scripts=.agents/skills/tennis-meiji-ia/scripts/remote
 workload=src/tasks/event_vlm/rl_readiness/meiji_ia.sh
-bash "$scripts/submit.sh" --session "$session" --issue "$issue" --provider codex \
-  --commit "$commit" --cpus 1 --mem 64G --gpu-wait 0s --wall-minutes "$minutes" \
+.venv/bin/python scripts/meiji_ia.py submit --root "$root" --commit "$commit" \
+  --session "$session" --issue "$issue" --if-idle --gpu-wait 0s --wall-minutes "$minutes" \
   --outputs outputs/event_vlm/rl-readiness/"$experiment" \
-  -- bash "$scripts/run_with_outputs.sh" bash "$workload" --subset pilot
+  -- bash "$workload" --subset pilot
 ```
 
 混合 SFT は workload に
@@ -97,8 +95,8 @@ bash "$scripts/submit.sh" --session "$session" --issue "$issue" --provider codex
 生成後の `generation/run_request.json` と比較できる。事前にディレクトリ単体を固定するときは、
 [統合重みの照合手順](../evaluation/README.md#merged-checkpoints) で算出した値を
 `--expected-model-files-sha256` に渡す。
-中断したジョブの終端を確認し、[復旧手順](../../../../.agents/skills/tennis-meiji-ia/references/recovery.md)
-に従って同じ commit・引数で `submit.sh` に `--resume-of "$previous_run_id"` を付ける。
+中断したジョブの終端を確認し、[再開の手順](../../../../.agents/skills/tennis-meiji-ia/references/recovery.md#再開)
+に従って同じ commit・引数に `--resume-of "$previous_run_id"` を付けて投入する。
 workload は `bash "$workload" --restore "$previous_results" --subset pilot` の形で実行する。
 `previous_results` に旧 run の `result-files/` を指定すると、工程途中の保存済み行も
 再利用できる。サーバーの出力が失われた場合は、照合済みの工程が入った Drive の
@@ -124,7 +122,7 @@ CUDA_VISIBLE_DEVICES="" python -m src.tasks.event_vlm.rl_readiness check-prompt-
 で確認したディレクトリの digest。
 
 ```bash
-bash "$scripts/run_with_outputs.sh" bash "$workload" \
+bash "$workload" \
   --subset pilot --seed 0 --question-batch-size 2 \
   --generation-profile event_vlm.rl_readiness.generation.v2 \
   --checkpoint "$checkpoint" --expected-model-files-sha256 "$checkpoint_sha256"
