@@ -22,6 +22,7 @@ target_margin_m: 0.35
 # Serve launch. Speed, spin about the serve's own direction and landing depth are
 # drawn, then the elevation is solved with the full-physics integrator. A draw that
 # hits the net or lands elsewhere is redrawn; running out of draws stops generation.
+# Speeds cover measured overhead serves; the spins are assumed, not measured.
 serve_speed_range: [22.0, 45.0]  # m/s at contact
 serve_topspin_range: [50.0, 300.0]  # rad/s; positive pulls the ball down
 serve_sidespin_range: [-150.0, 150.0]  # rad/s about the vertical

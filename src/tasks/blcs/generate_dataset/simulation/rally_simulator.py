@@ -37,6 +37,7 @@ from src.tasks.blcs.generate_dataset.simulation.net_contact import (
 from src.tasks.blcs.generate_dataset.simulation.targeted_velocity_sampler import (
     TargetedVelocityConfig,
     TargetedVelocitySampler,
+    sample_uniform,
 )
 from src.utils.schema.court import HALF_LENGTH
 
@@ -292,19 +293,14 @@ class RallySimulator:
             pre_velocities_sim=[],
         )
 
-    @staticmethod
-    def _uniform(bounds: tuple[float, float]) -> float:
-        low, high = bounds
-        return float(low + torch.rand(1).item() * (high - low))
-
     def _sample_serve_contact_xy(self, from_side: str, target_cell: int) -> Tensor:
         """Sample where the serve is struck, diagonally opposite its service box."""
         cfg = self.rally_config
         target_side = "far" if from_side == "near" else "near"
         box = self.cell_manager.cell_id_to_bounds(target_cell, target_side)
         away_from_box = -1.0 if box.x_min + box.x_max > 0 else 1.0
-        x = away_from_box * self._uniform(cfg.serve_contact_x_range)
-        y = HALF_LENGTH + self._uniform(cfg.serve_contact_behind_baseline_range)
+        x = away_from_box * sample_uniform(cfg.serve_contact_x_range)
+        y = HALF_LENGTH + sample_uniform(cfg.serve_contact_behind_baseline_range)
         return torch.tensor([x, y if from_side == "far" else -y], device=self.device)
 
     def _sample_serve_target_cell(self) -> int:
@@ -322,12 +318,12 @@ class RallySimulator:
         """
         cfg = self.rally_config
         low, high = cfg.serve_contact_z_range
-        release_z = self._uniform(cfg.toss_release_z_range)
+        release_z = sample_uniform(cfg.toss_release_z_range)
         velocity = torch.tensor(
             [
-                self._uniform(cfg.toss_xy_noise_range),
-                self._uniform(cfg.toss_xy_noise_range),
-                self._uniform(cfg.toss_vz_range),
+                sample_uniform(cfg.toss_xy_noise_range),
+                sample_uniform(cfg.toss_xy_noise_range),
+                sample_uniform(cfg.toss_vz_range),
             ],
             device=self.device,
         )

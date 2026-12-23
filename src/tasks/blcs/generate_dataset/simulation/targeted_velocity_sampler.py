@@ -39,7 +39,8 @@ def is_retryable_full_physics_rejection(error: RuntimeError) -> bool:
     return str(error).startswith(FULL_PHYSICS_REJECTION_PREFIX)
 
 
-def _uniform(bounds: tuple[float, float]) -> float:
+def sample_uniform(bounds: tuple[float, float]) -> float:
+    """Draw one value from ``[low, high]`` with the global torch generator."""
     low, high = bounds
     return float(low + torch.rand(1).item() * (high - low))
 
@@ -587,13 +588,13 @@ class TargetedVelocitySampler:
         rejections: Counter[str] = Counter()
         for draw in range(1, cfg.serve_max_draws + 1):
             target_pos = self._sample_serve_target(target_cell, target_side)
-            speed = _uniform(cfg.serve_speed_range)
+            speed = sample_uniform(cfg.serve_speed_range)
             forward = (target_pos - start_pos) * (1.0 - up)
             forward = forward / torch.linalg.norm(forward)
             spin = (
-                _uniform(cfg.serve_topspin_range) * torch.linalg.cross(up, forward)
-                + _uniform(cfg.serve_sidespin_range) * up
-                + _uniform(cfg.serve_gyrospin_range) * forward
+                sample_uniform(cfg.serve_topspin_range) * torch.linalg.cross(up, forward)
+                + sample_uniform(cfg.serve_sidespin_range) * up
+                + sample_uniform(cfg.serve_gyrospin_range) * forward
             )
             velocity = self._solve_serve_velocity(
                 start_pos=start_pos,
@@ -627,8 +628,8 @@ class TargetedVelocitySampler:
         """Sample a landing point in one service box and the serve depth range."""
         bounds = self.cell_manager.cell_id_to_bounds(target_cell, target_side)
         margin = self.config.target_margin_m
-        x = _uniform((bounds.x_min + margin, bounds.x_max - margin))
-        depth = _uniform(self.config.serve_landing_depth_range)
+        x = sample_uniform((bounds.x_min + margin, bounds.x_max - margin))
+        depth = sample_uniform(self.config.serve_landing_depth_range)
         y = depth if target_side == "far" else -depth
         return torch.tensor([x, y, 0.0], device=self.device)
 

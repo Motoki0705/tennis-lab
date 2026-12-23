@@ -43,8 +43,10 @@ def shared(tmp_path_factory):
                 "generation.val_rallies=1",
                 "generation.test_rallies=1",
                 "generation.workers=1",
-                # Keep multi-flight validation/test rallies after truncation.
+                # Keep multi-flight validation/test rallies after truncation, which
+                # the toss of an opening serve would fill on its own.
                 "generation.seed=992",
+                "rally.serve_probability=0.0",
                 "generation.min_frames=32",
                 "rally.max_total_frames=256",
             ],
