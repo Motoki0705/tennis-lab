@@ -24,6 +24,7 @@ from src.tennis_scene.human_annotation.export import (
 )
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import MatchInventory, read_match_inventory
+from src.tennis_scene.pipeline.imports.external_ball_update import POSITIONS_NODE
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
@@ -216,10 +217,10 @@ class CarriedMatch:
 
     def annotation(self, output: MatchLayout, clip: PreparedDatasetClip) -> StageResult:
         name, inputs = clip.inputs.record.clip_name, clip.inputs
-        positions = self._copy(output, self.source.ball_positions_json(name))
+        media = inputs.media_sha256
+        positions, details = self._positions(output, name, media)
         events = self._copy(output, self.source.ball_events_json(name))
         manifest = ClipManifest.load(inputs.clip_dir)
-        media = inputs.media_sha256
         load_ball_positions(positions, manifest, media_sha256=media)
         saved = read_event_annotation(events)
         if (saved.clip_id, saved.num_frames, dict(saved.media_sha256)) != (
@@ -228,7 +229,33 @@ class CarriedMatch:
             dict(media),
         ):
             raise ValueError(f"{name}: saved events name other clip media")
-        return StageResult((positions, events))
+        return StageResult((positions, events), details)
+
+    def _positions(
+        self, output: MatchLayout, name: str, media: Mapping[str, str]
+    ) -> tuple[Path, dict[str, Any]]:
+        """Carry the ball positions, adding the media hashes older files leave out."""
+        path = self.source.ball_positions_json(name)
+        document = self.inventory.read_json(path)
+        if "media_sha256" in (document.get("metadata") or {}):
+            return self._copy(output, path), {}
+        # The published scene pins both this file and the videos it was drawn on.
+        index = self.source.clip_scene_dir(name) / "scene.json"
+        self.inventory.verify_file(index)
+        scene = StoreReader(index)
+        digest = self.inventory.reference(path)["sha256"]
+        videos = {row["camera_id"]: row["sha256"] for row in scene.source["videos"]}
+        if scene.descriptor(POSITIONS_NODE)["payload"][
+            "sha256"
+        ] != digest or videos != dict(media):
+            raise ValueError(
+                f"{name}: neither the ball positions nor the published scene show "
+                "which media the positions belong to"
+            )
+        metadata = {**(document["metadata"] or {}), "media_sha256": dict(media)}
+        destination = output.ball_positions_json(name)
+        write_json_atomic(destination, {**document, "metadata": metadata})
+        return destination, {"added": "metadata.media_sha256", "source_sha256": digest}
 
     def court(self, output: MatchLayout) -> StageResult:
         pointer = self.source.shared_scene_dir / "court.json"
@@ -281,11 +308,18 @@ class CarriedMatch:
             for field in ("schema", "version", "scope", "dependencies"):
                 if saved[field] != current[field]:
                     raise ValueError(f"{clip_id}: saved {node} has another {field}")
-            if model_weights(saved) != model_weights(current):
+            used, selected = model_weights(saved), model_weights(current)
+            if used != selected:
+                names_used, names_selected = (
+                    sorted(model["architecture"] for model in models.values())
+                    for models in (used, selected)
+                )
+                changed = sorted(identity_differences(used, selected))
                 raise ValueError(
-                    f"{clip_id}: saved {node} used other weights: "
-                    f"{model_weights(saved)}, selected {model_weights(current)}. "
-                    "Select its models with --person-detector and --person-pose."
+                    f"{clip_id}: saved {node} used other weights: {names_used}, "
+                    f"selected {names_selected}, {len(changed)} differences such as "
+                    f"{changed[0]}. Select the saved models with --person-detector "
+                    "and --person-pose"
                 )
             fields = found.setdefault(component, {})
             for field, row in identity_differences(saved, current).items():
@@ -299,12 +333,12 @@ class CarriedMatch:
         details = {"differences": differences, "accepted": digest}
         if digest is not None and accepted != digest:
             write_json_atomic(report, {"digest": digest, "differences": differences})
-            summary = "; ".join(
-                f"{name}: {', '.join(fields)}" for name, fields in differences.items()
+            summary = ", ".join(
+                f"{name}: {len(fields)}" for name, fields in differences.items()
             )
             raise StageFailure(
                 "Saved observations were computed with other code or settings "
-                f"({summary}). Check {report.name} in the build workspace. "
+                f"(differing fields: {summary}). Read {report.name} in the build workspace. "
                 f"To use them unchanged, pass --accept-observations {digest}",
                 {"differences": differences, "digest": digest},
             )
@@ -381,6 +415,13 @@ class CarriedMatch:
                     for file, digest in row["files"].items()
                 },
                 "observations": carried["carry_over/observations"]["details"],
+                "amended": {
+                    f"ai_annotation/ball_positions/{name.rsplit('/', 1)[1]}.json": row[
+                        "details"
+                    ]
+                    for name, row in carried.items()
+                    if name.startswith("carry_over/annotation/") and row["details"]
+                },
                 "not_carried": carried["carry_over/labels"]["details"]["not_carried"],
             },
         )

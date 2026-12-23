@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -33,7 +33,7 @@ from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
-from src.utils.io import json_value
+from src.utils.io import json_value, write_json_atomic
 from tests.integration.tennis_scene import test_match_pipeline as built
 
 SETTINGS: dict[str, Any] = {
@@ -340,7 +340,12 @@ def test_rebuild_carries_saved_inputs_and_stops_on_any_mismatch(
     monkeypatch.setattr(geometry_stage, "standard_definition", _declare(threshold))
     status, log, _ = rebuild("threshold", *accept)
     assert status == 1
-    assert "settings.threshold" in log
+    report = (
+        tmp_path / "threshold" / ".match_001-build" / "observation-differences.json"
+    )
+    assert json.loads(report.read_text())["differences"]["person_detection"][
+        "settings.threshold"
+    ] == [{"saved": 0.3, "current": 0.5}]
     monkeypatch.setattr(geometry_stage, "standard_definition", _declare(SETTINGS))
 
     side = command.build_court_side
@@ -370,3 +375,47 @@ def test_identity_differences_ignore_where_an_equal_file_is_stored() -> None:
     }
     current["model"]["sha256"] = "2"
     assert "model.sha256" in carry_over.identity_differences(saved, current)
+
+
+@pytest.mark.parametrize("proof", ["scene", "other_positions", "other_media"])
+def test_positions_without_media_hashes_need_the_published_scene(
+    tmp_path, monkeypatch, proof
+) -> None:
+    source, output = (MatchLayout(tmp_path / side / "match_001") for side in "ab")
+    path = source.ball_positions_json(built.CLIP)
+    document = {"cameras": {"cam0": [0.1, 0.2]}, "metadata": {"task": "ball"}}
+    write_json_atomic(path, document)
+    digest, media = dual_sha256(path), {"cam0": "a" * 64}
+    inventory = SimpleNamespace(
+        layout=source,
+        read_json=lambda file: json.loads(file.read_text()),
+        reference=lambda _: {"sha256": digest},
+        verify_file=lambda _: None,
+    )
+    scene = SimpleNamespace(
+        source={
+            "videos": [
+                {
+                    "camera_id": "cam0",
+                    "sha256": ("b" if proof == "other_media" else "a") * 64,
+                }
+            ]
+        },
+        descriptor=lambda _: {
+            "payload": {"sha256": "c" * 64 if proof == "other_positions" else digest}
+        },
+    )
+    monkeypatch.setattr(carry_over, "StoreReader", lambda _: scene)
+    carried = carry_over.CarriedMatch(cast(Any, inventory))
+    if proof != "scene":
+        with pytest.raises(ValueError, match="which media the positions belong to"):
+            carried._positions(output, built.CLIP, media)
+        assert not output.root.exists()
+        return
+    copy, details = carried._positions(output, built.CLIP, media)
+    assert details == {"added": "metadata.media_sha256", "source_sha256": digest}
+    assert json.loads(copy.read_text()) == {
+        **document,
+        "metadata": {"task": "ball", "media_sha256": media},
+    }
+    assert json.loads(path.read_text()) == document
