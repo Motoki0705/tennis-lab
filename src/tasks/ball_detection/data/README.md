@@ -16,6 +16,7 @@ LATTE-MV にはほかに教師がないため、選択肢は `positive` だけ�
 指定は全 split に適用し、他の出自では指定を拒否します。
 Meiji の `recording_kinds` は `[3cam]`、`[4cam]`、`[3cam, 4cam]` から選べます。省略時は両方です。
 任意の `recording_ids`、`clip_ids` は収録 ID・完全な clip ID のリストです。指定した ID が揃わないときは停止します。
+`clip_ids` を指定すると、ほかの clip の共有情報（`clip.json`・`events.json`）・注釈・画像は読みません。
 `clip_limit` は選択後の先頭からの件数で、`clip_ids` と併用できません。
 
 [ConvNeXt の設定](../configs/data/rgb_sequence.yaml) は TrackNet、Meiji 3cam、Web の先頭 1,034 件の順で計 1,300 件です。
