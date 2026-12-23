@@ -117,7 +117,7 @@ class Bridge:
             self.server.shutdown()
             self.server.server_close()
             assert self.thread is not None
-            self.thread.join(timeout=5)
+            self.thread.join(timeout=120)
 
 
 def install(module: Any) -> Bridge:

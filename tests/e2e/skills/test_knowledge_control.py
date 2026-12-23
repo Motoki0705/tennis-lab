@@ -66,6 +66,8 @@ def test_register_promotes_headline_and_diagnostic_metric_artifacts(
         json.dumps(diagnostic_metrics),
         encoding="utf-8",
     )
+    tested = {"checkpoint": None, "completed_epochs": 100, "optimizer_steps": 5000}
+    (predictions_dir / "test_weights.json").write_text(json.dumps(tested))
 
     knowledge_dir = tmp_path / "knowledge"
     seed_registry(knowledge_dir, "plcs")
@@ -106,6 +108,7 @@ def test_register_promotes_headline_and_diagnostic_metric_artifacts(
         )
         == diagnostic_metrics
     )
+    assert json.loads((promoted_dir / "test_weights.json").read_text()) == tested
 
     node_text = (
         knowledge_dir / "nodes" / "plcs" / "000001-run-register-metrics.md"
@@ -114,6 +117,60 @@ def test_register_promotes_headline_and_diagnostic_metric_artifacts(
     assert frontmatter["metrics"] == headline_metrics
     assert "predictions" not in frontmatter["artifacts"]
     assert not set(diagnostic_metrics) & set(frontmatter["metrics"])
+    assert "最後の重み（100 epoch、5000 step）" in node_text
+
+
+@pytest.mark.parametrize(
+    ("saved", "recorded", "message"),
+    [
+        (
+            '{"position_error_m": 0.25, "reprojection_rmse_px": null}',
+            {"position_error_m": 0.25},
+            "not recorded (undefined in metrics.json): reprojection_rmse_px",
+        ),
+        ('{"position_error_m": 0.2', None, "unreadable metrics"),
+        ('{"position_error_m": "unknown"}', None, "unreadable metrics"),
+    ],
+    ids=["undefined", "truncated", "not_a_number"],
+)
+def test_register_never_replaces_saved_metrics_by_the_log(
+    tmp_path: Path, saved: str, recorded: dict[str, float] | None, message: str
+) -> None:
+    queue = tmp_path / "queue"
+    repro = queue / "repro" / "job"
+    (repro / "predictions").mkdir(parents=True)
+    (repro / "run.json").write_text('{"name": "partial"}')
+    (repro / "predictions/metrics.json").write_text(saved)
+    (queue / "logs").mkdir()
+    (queue / "logs/job.log").write_text("│ test/position_error_m │ 9.0 │\n")
+    knowledge = tmp_path / "knowledge"
+    seed_registry(knowledge, "plcs")
+
+    registered = subprocess.run(
+        [
+            sys.executable,
+            str(REGISTER_SCRIPT),
+            *("--task", "plcs", "--repro-dir", str(repro), "--id", "run-partial"),
+        ],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "KNOWLEDGE_DIR": str(knowledge),
+            "TRAINING_QUEUE_DIR": str(queue),
+        },
+        capture_output=True,
+        text=True,
+    )
+
+    assert message in registered.stdout + registered.stderr
+    node = knowledge / "nodes/plcs/000001-run-partial.md"
+    if recorded is None:
+        assert registered.returncode == 2
+        assert not node.exists()
+    else:
+        assert registered.returncode == 0, registered.stderr
+        frontmatter = yaml.safe_load(node.read_text().split("---", maxsplit=2)[1])
+        assert frontmatter["metrics"] == recorded
 
 
 @pytest.mark.parametrize("expired", [False, True])

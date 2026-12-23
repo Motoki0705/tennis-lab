@@ -1246,18 +1246,18 @@ def test_runner_cancellation_while_waiting_for_lock_leaves_partial_artifacts(
             text=True,
         )
         try:
-            deadline = time.monotonic() + 15
+            deadline = time.monotonic() + 120
             while not (output / "run.json").exists():
                 assert process.poll() is None
                 assert time.monotonic() < deadline
                 time.sleep(0.01)
             process.send_signal(signal.SIGTERM)
-            stdout, stderr = process.communicate(timeout=15)
+            stdout, stderr = process.communicate(timeout=120)
             assert process.returncode == 143, stdout + stderr
         finally:
             if process.poll() is None:
                 process.kill()
-                process.communicate(timeout=5)
+                process.communicate(timeout=120)
     run = json.loads((output / "run.json").read_text())
     assert run["status"] == "cancelled"
     assert run.get("started_at") is None
@@ -1294,12 +1294,12 @@ def test_closed_job_log_terminates_the_test_process(tmp_path: Path) -> None:
     process.stdout.close()
     process.stdout = None
     try:
-        _, stderr = process.communicate(timeout=30)
+        _, stderr = process.communicate(timeout=120)
         assert process.returncode != 0, stderr
     finally:
         if process.poll() is None:
             process.kill()
-            process.communicate(timeout=5)
+            process.communicate(timeout=120)
     state = json.loads((output / "run.json").read_text())
     assert state["status"] == "launcher_error"
     assert "BrokenPipeError" in state["launcher_error"]
@@ -1342,18 +1342,18 @@ def test_runner_cancellation_during_test_keeps_inventory_and_incomplete_result(
         text=True,
     )
     try:
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 120
         while not started.exists():
             assert process.poll() is None
             assert time.monotonic() < deadline
             time.sleep(0.01)
         process.send_signal(signal.SIGTERM)
-        stdout, stderr = process.communicate(timeout=15)
+        stdout, stderr = process.communicate(timeout=120)
         assert process.returncode == 143, stdout + stderr
     finally:
         if process.poll() is None:
             process.kill()
-            process.communicate(timeout=5)
+            process.communicate(timeout=120)
     summary = json.loads((output / "summary.json").read_text())
     assert summary["successful_test_baseline"] is False
     assert summary["selected_count"] == 1

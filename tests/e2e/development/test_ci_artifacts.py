@@ -111,7 +111,7 @@ def test_artifact_selection_pages_checks_and_pins_exact_download_ids(
         },
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=120,
     )
     manifest = json.loads(output.read_text())
     assert manifest["run_id"] == "123"

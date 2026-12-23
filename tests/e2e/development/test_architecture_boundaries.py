@@ -763,13 +763,9 @@ EXPECTED_DIRECT_FORWARD_VALIDATION_BOUNDARIES = {
         "Python shape/value validation branch",
     ): 1,
     (
-        "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel.forward",
-        "Python assert",
-    ): 1,
-    (
         "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel._decode_with_transformer",
         "Python raise",
-    ): 2,
+    ): 1,
     (
         "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel._feature_forward_values",
         "Python raise",
@@ -901,13 +897,10 @@ EXPECTED_TRANSITIVE_FORWARD_VALIDATION_BOUNDARIES_BY_PATH = {
         "Python raise": 1,
         "Python shape/value validation branch": 1,
     },
-    ("src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel.forward",): {
-        "Python assert": 1
-    },
     (
         "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel.forward",
         "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel._decode_with_transformer",
-    ): {"Python raise": 2},
+    ): {"Python raise": 1},
     (
         "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel.forward",
         "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel._feature_forward_values",

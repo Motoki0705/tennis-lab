@@ -191,6 +191,17 @@ GC は排他区間で `.removing-<id>` へ rename し、削除はその区間の
 systemctl --user stop tennis-lab-runtime-update.timer tennis-lab-runtime-update.service
 ```
 
+`outcome` が `held`、`pending.reason` が `dependency_mismatch` のときは、`uv.lock` の運用依存を上げた変更が `main` に入り、共有環境がまだ古い。
+動いている世代はそのまま使えるが、それ以降の運用コードの変更は反映されない。`pending.detail` に出たパッケージだけを、必要とされた版で共有環境へ入れ、検査し直す。
+共有環境は実行中の学習や他の会話も使うので、入れる前に所有者の確認を取る。
+
+```bash
+uv pip install --python <共有環境のpython> '<名前>==<required の版>' …
+tl-runtime update --recheck
+```
+
+`uv sync` は使わない。学習用のパッケージまで入れ替え、共有環境にだけ入れてあるものを消す。
+
 `bin/tl-runtime` を起動できない場合は、`bin/versions/<版>/tl-runtime`（この形式より前の版は `bin/tl-runtime-<版>`）のうち信頼できる版を絶対パスで起動する。
 版別バイナリも壊れている場合は、正常な checkout のこのディレクトリでオフラインビルドし、`./target/release/tl-runtime` を使う。
 その実行ファイルで次の順に復旧する。

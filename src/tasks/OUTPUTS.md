@@ -37,6 +37,7 @@ outputs/<task>/train/<experiment>/<run-id>/
     pred_test.npz
     metrics.json
     diagnostic_metrics.json
+    test_weights.json              # 上の値を測った重み
 ```
 
 queue実行は予測を共有queueの `repro/<job-id>/predictions/` にも保存する。

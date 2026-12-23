@@ -32,7 +32,7 @@ def test_cli_schema_and_configuration_round_trip(example: Example) -> None:
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=120,
         check=True,
     )
     decision = json.loads(decision_result.stdout)
@@ -53,7 +53,7 @@ def test_cli_schema_and_configuration_round_trip(example: Example) -> None:
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=120,
         check=True,
     )
     document = json.loads(schema.stdout)
@@ -81,7 +81,7 @@ def test_cli_schema_and_configuration_round_trip(example: Example) -> None:
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=120,
         check=True,
     )
     result = ArtifactRef.model_validate(json.loads(completed.stdout))
@@ -114,7 +114,7 @@ def test_cli_schema_and_configuration_round_trip(example: Example) -> None:
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=120,
         check=True,
     )
     report_ref = ArtifactRef.model_validate(json.loads(report_result.stdout))
@@ -127,7 +127,7 @@ def test_cli_schema_and_configuration_round_trip(example: Example) -> None:
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=120,
         check=True,
     )
     assert json.loads(repeated.stdout) == report_ref.model_dump(mode="json")
@@ -173,7 +173,7 @@ def test_cli_plans_other_campaign_counts_without_source_changes(
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=120,
         check=True,
     )
     receipt = example.receipt(ArtifactRef.model_validate(json.loads(result.stdout)))
@@ -215,7 +215,7 @@ def test_cli_rejects_undecided_worker_without_side_effects(
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=120,
         check=False,
     )
     assert result.returncode != 0

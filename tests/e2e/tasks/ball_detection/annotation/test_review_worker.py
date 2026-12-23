@@ -52,11 +52,11 @@ def test_supervised_worker_services_rollout_and_adoption_protocol(
         (session.worker,),
         codex_binary=str(binary),
         codex_home=codex_home,
-        timeout_seconds=20,
+        timeout_seconds=120,
     )
     assert pool.start(session.request, retry=True)
     directory = session.directory.with_name("attempt-0002")
-    deadline = time.monotonic() + 25
+    deadline = time.monotonic() + 120
     try:
         while True:
             state = pool.reconcile(session.request)

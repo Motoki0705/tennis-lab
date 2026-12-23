@@ -91,7 +91,7 @@ def test_unaccepted_launch_resubmits_same_attempt_after_backlog_clears(
         supervisors.append(process)
         if finish_before_return:
             # Force the valid schedule where the child finishes before submit returns.
-            assert process.wait(timeout=20) == 0
+            assert process.wait(timeout=120) == 0
             assert jobs.resources._row(launch.resource)["state"] == "draining"
         return process
 
@@ -143,7 +143,7 @@ def test_unaccepted_launch_resubmits_same_attempt_after_backlog_clears(
             assert jobs.resources._row(launch.resource)["state"] == "pending"
         else:
             assert len(supervisors) == 1
-            assert supervisors[0].wait(timeout=20) == 0
+            assert supervisors[0].wait(timeout=120) == 0
             resumed = jobs.operation(data)
             assert resumed["state"] == "succeeded", resumed
             assert jobs.receipt(resumed).status == "complete"

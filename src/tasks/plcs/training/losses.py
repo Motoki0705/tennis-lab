@@ -418,6 +418,11 @@ class PLCSLossInputs:
         )
 
 
+def _at_least_float32(prediction: Tensor) -> Tensor:
+    """Raise a prediction that autocast left in bfloat16 or float16."""
+    return prediction.to(torch.promote_types(prediction.dtype, torch.float32))
+
+
 @dataclass(frozen=True)
 class PLCSPreparedLossTerms:
     """Named scalar terms prepared before entering the loss ``forward``."""
@@ -1161,7 +1166,23 @@ class PLCSLoss(nn.Module):
         frame_rate_hz: Tensor | None = None,
         frame_observed: Tensor | None = None,
     ) -> PLCSPreparedLossTerms:
-        """Validate inputs and compute named scalar terms before ``forward``."""
+        """Validate inputs and compute named scalar terms before ``forward``.
+
+        Predictions in a lower precision are raised to float32 first: angles and
+        court coordinates computed in bfloat16 move the gradients by percents.
+        """
+        pred_position = _at_least_float32(pred_position)
+        pred_rotation = _at_least_float32(pred_rotation)
+        if pred_canonical_pose is not None:
+            pred_canonical_pose = _at_least_float32(pred_canonical_pose)
+        if pred_world_kp_3d is not None:
+            pred_world_kp_3d = _at_least_float32(pred_world_kp_3d)
+        if pred_vel_3d is not None:
+            pred_vel_3d = _at_least_float32(pred_vel_3d)
+        if pred_acc_3d is not None:
+            pred_acc_3d = _at_least_float32(pred_acc_3d)
+        if pred_static_contact_logits is not None:
+            pred_static_contact_logits = _at_least_float32(pred_static_contact_logits)
         frame_mask = None
         if padding_mask is not None:
             frame_mask = ~(

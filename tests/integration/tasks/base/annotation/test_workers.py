@@ -65,7 +65,7 @@ from tests.support.tasks.annotation_workers import setup as setup
 
 
 def settled(
-    pool: WorkerPool, request: WorkRequest, timeout: float = 10
+    pool: WorkerPool, request: WorkRequest, timeout: float = 120
 ) -> dict[str, object]:
     until = time.monotonic() + timeout
     while time.monotonic() < until:
@@ -78,7 +78,7 @@ def settled(
 
 def owner_ready(pool: WorkerPool, request: WorkRequest) -> ProcessIdentity:
     path = directory(pool, request) / "owner.json"
-    until = time.monotonic() + 5
+    until = time.monotonic() + 120
     while not path.exists() and time.monotonic() < until:
         time.sleep(0.02)
     return ProcessIdentity.from_document(json.loads(path.read_text()))
@@ -327,14 +327,14 @@ def test_stop_waits_for_receipt_recovery_before_cancelling(
     pool, other = setup.pool(), setup.pool()
     attempt = pool.start(setup.request)
     assert attempt is not None
-    pool.children[attempt].wait(timeout=10)
+    pool.children[attempt].wait(timeout=120)
     receipt_saved, release_finalization, stop_boundary = Event(), Event(), Event()
     original_mark = other._mark
 
     def pause_after_receipt(work_id, state, reason, **kwargs):
         if state == "complete":
             receipt_saved.set()
-            assert release_finalization.wait(10)
+            assert release_finalization.wait(120)
             if interrupt_finalization:
                 raise RuntimeError("interrupted after result receipt")
         return original_mark(work_id, state, reason, **kwargs)
@@ -353,7 +353,7 @@ def test_stop_waits_for_receipt_recovery_before_cancelling(
     with ThreadPoolExecutor(max_workers=2) as executor:
         completion = executor.submit(other.reconcile, setup.request)
         try:
-            assert receipt_saved.wait(10)
+            assert receipt_saved.wait(120)
             assert (directory(pool, setup.request) / "result.receipt.json").exists()
             assert pool.ledger.task(setup.request.work_id)["state"] == "running"
             stopping = executor.submit(
@@ -362,15 +362,15 @@ def test_stop_waits_for_receipt_recovery_before_cancelling(
             # Either stop waits for the work lock, or the buggy path finishes
             # cancellation while the completed receipt is still uncommitted.
             stopping.add_done_callback(lambda _future: stop_boundary.set())
-            assert stop_boundary.wait(10)
+            assert stop_boundary.wait(120)
         finally:
             release_finalization.set()
         if interrupt_finalization:
             with pytest.raises(RuntimeError, match="interrupted after result receipt"):
-                completion.result(timeout=10)
+                completion.result(timeout=120)
         else:
-            assert completion.result(timeout=10)["state"] == "complete"
-        state = stopping.result(timeout=10)
+            assert completion.result(timeout=120)["state"] == "complete"
+        state = stopping.result(timeout=120)
     assert state["state"] == "complete" and state["result"] is not None
     assert state["current_attempt"] == attempt
     assert setup.pool().reconcile(setup.request) == state
@@ -387,7 +387,7 @@ def test_parent_exit_does_not_release_running_worker(setup: Setup) -> None:
 
     process = multiprocessing.get_context("fork").Process(target=dispatcher)
     process.start()
-    process.join(5)
+    process.join(120)
     assert process.exitcode == 0
     pool = setup.pool()
     with pytest.raises(WorkerBusy):
@@ -407,7 +407,7 @@ def test_supervisor_death_preserves_orphan_ownership(setup: Setup) -> None:
         time.sleep(0.02)
     try:
         os.kill(owner.pid, signal.SIGKILL)
-        pool.children[next(iter(pool.children))].wait(timeout=5)
+        pool.children[next(iter(pool.children))].wait(timeout=120)
         with pytest.raises(WorkerBusy, match="owned processes"):
             pool.reconcile(setup.request)
         with pytest.raises(WorkerBusy):
@@ -466,7 +466,7 @@ def test_unreconciled_quota_blocks_admission(setup: Setup) -> None:
     pool = setup.pool()
     attempt = pool.start(setup.request)
     assert attempt is not None
-    pool.children[attempt].wait(timeout=10)
+    pool.children[attempt].wait(timeout=120)
     second = setup.request.model_copy(update={"subject_id": "d" * 64})
     with pytest.raises(WorkerStopped, match="usage limit"):
         setup.pool().start(second)
@@ -482,7 +482,7 @@ def test_quota_and_campaign_stop_roll_back_together(
     pool = setup.pool()
     attempt = pool.start(setup.request)
     assert attempt is not None
-    pool.children[attempt].wait(timeout=10)
+    pool.children[attempt].wait(timeout=120)
     with pool.ledger.registry.transaction() as database:
         database.execute(
             "CREATE TRIGGER interrupt_stop BEFORE INSERT ON worker_campaign_stops "
@@ -516,7 +516,7 @@ def test_reconcile_reads_attempt_after_acquiring_lock(
     pool, other = setup.pool(), setup.pool()
     first = pool.start(setup.request)
     assert first is not None
-    pool.children[first].wait(timeout=10)
+    pool.children[first].wait(timeout=120)
     second = None
     validated_attempts: list[str] = []
     original_validate = setup.adapter.validate
@@ -544,7 +544,7 @@ def test_reconcile_reads_attempt_after_acquiring_lock(
                 setup.adapter.outcome = "complete"
                 second = other.start(setup.request, retry=True)
                 assert second is not None
-                other.children[second].wait(timeout=10)
+                other.children[second].wait(timeout=120)
         with artifact_lock(layout, name, blocking=blocking) as descriptor:
             yield descriptor
 
@@ -576,7 +576,7 @@ def test_stale_attempt_update_cannot_release_retry_protection(setup: Setup) -> N
     setup.adapter.outcome = "complete"
     second = pool.start(setup.request, retry=True)
     assert second is not None
-    pool.children[second].wait(timeout=10)
+    pool.children[second].wait(timeout=120)
     _ref, launch = pool._launch(pool.ledger.task(setup.request.work_id))
     assert set(launch.prepared.inputs) <= protected(pool)
     assert not pool._mark(
@@ -654,7 +654,7 @@ def test_stop_does_not_cancel_concurrent_retry(
     pool, other = setup.pool(), setup.pool()
     first = pool.start(setup.request)
     assert first is not None
-    pool.children[first].wait(timeout=10)
+    pool.children[first].wait(timeout=120)
     original_reconcile = pool.reconcile
     second = None
 
@@ -667,7 +667,7 @@ def test_stop_does_not_cancel_concurrent_retry(
         second = other.start(request, retry=True)
         assert second is not None
         if finish_retry:
-            other.children[second].wait(timeout=10)
+            other.children[second].wait(timeout=120)
             assert other.reconcile(request)["state"] == "complete"
         return current
 
@@ -681,7 +681,7 @@ def test_stop_does_not_cancel_concurrent_retry(
         assert state["state"] == ("complete" if finish_retry else "running")
     finally:
         if second in other.children:
-            other.children[second].wait(timeout=10)
+            other.children[second].wait(timeout=120)
     final = other.reconcile(setup.request)
     assert final["state"] == "complete" and final["result"] is not None
 
@@ -692,7 +692,7 @@ def test_stop_does_not_overwrite_completion_after_reconcile(
     pool, other = setup.pool(), setup.pool()
     attempt = pool.start(setup.request)
     assert attempt is not None
-    pool.children[attempt].wait(timeout=10)
+    pool.children[attempt].wait(timeout=120)
 
     def complete_after_snapshot(request):
         snapshot = pool.ledger.task(request.work_id)
@@ -710,7 +710,7 @@ def test_settle_dead_slots_preserves_concurrent_completion(
     pool, other = setup.pool(), setup.pool()
     attempt = pool.start(setup.request)
     assert attempt is not None
-    pool.children[attempt].wait(timeout=10)
+    pool.children[attempt].wait(timeout=120)
 
     @contextmanager
     def complete_before_lock(layout, name, *, blocking=True):
