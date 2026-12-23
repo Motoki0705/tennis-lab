@@ -234,9 +234,12 @@ def associate(cameras: Sequence[CameraTracks], fps: float, config: AssociationCo
                 record.update(shared_frames=distance.shared_frames, median_m=None if distance.shared_frames == 0 else distance.median_m,
                               geometry=score)
                 left, right = embeddings[a], embeddings[b]
-                if config.appearance is not None and left is not None and right is not None:
-                    record.update(appearance_evidence(left, right, config.appearance))
-                    score += record["appearance"]
+                if config.appearance is not None:
+                    if left is None or right is None:
+                        record["appearance_missing"] = "no_usable_crops"  # scored by geometry only
+                    else:
+                        record.update(appearance_evidence(left, right, config.appearance))
+                        score += record["appearance"]
                 scores[a, b] = scores[b, a] = score
             if len(record) > 2:
                 evidence.append(record)
