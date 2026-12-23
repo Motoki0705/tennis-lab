@@ -339,6 +339,7 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     "src.tasks.ball_detection.visualization.inference.cli": ("ball_detection.inference_ui", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.training.temporal.cli": ("ball_detection.train_temporal_model", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.evaluation.temporal_cli": ("ball_detection.evaluate_temporal", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
+    "src.tasks.ball_detection.evaluation.top_point.cli": ("ball_detection.evaluate_top_point", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.scripts.visualize_temporal_heatmaps": ("ball_detection.visualize_temporal_heatmaps", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.player_detection.training.annotation.__main__": ("player_detection.annotation_learning", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.player_detection.scripts.preview_predictions": ("player_detection.preview_predictions", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
@@ -1215,6 +1216,7 @@ _RUNTIME_BOUNDARIES += (
 _RUNTIME_BOUNDARIES += (
     _non_hydra_boundary("src.tasks.ball_detection.training.temporal.cli", "main", domain="ball_detection", kind=BoundaryKind.ARGPARSE, executable_module=False),
     _non_hydra_boundary("src.tasks.ball_detection.evaluation.temporal_cli", "main", domain="ball_detection", kind=BoundaryKind.ARGPARSE, executable_module=False),
+    _non_hydra_boundary("src.tasks.ball_detection.evaluation.top_point.cli", "main", domain="ball_detection", kind=BoundaryKind.ARGPARSE, executable_module=False),
     _non_hydra_boundary("src.tasks.ball_detection.scripts.visualize_temporal_heatmaps", "main", domain="ball_detection", executable_module=True),
     _non_hydra_boundary("src.tasks.player_detection.training.annotation.__main__", "main", domain="player_detection", kind=BoundaryKind.ARGPARSE, executable_module=True),
     _non_hydra_boundary("src.tasks.player_detection.scripts.preview_predictions", "main", domain="player_detection", kind=BoundaryKind.ARGPARSE, executable_module=True),
@@ -1245,6 +1247,7 @@ _RUNTIME_BOUNDARIES += (
         "heatmap": "src.tasks.ball_detection.evaluation.heatmap_cli",
         "manifest": "src.tasks.ball_detection.evaluation.manifest_cli",
         "temporal": "src.tasks.ball_detection.evaluation.temporal_cli",
+        "top_point": "src.tasks.ball_detection.evaluation.top_point.cli",
     }, executable=True),
     _cli_dispatch("src.tasks.ball_detection.scripts.review", "mode", {
         "dataset": "src.tasks.ball_detection.visualization.review.cli",

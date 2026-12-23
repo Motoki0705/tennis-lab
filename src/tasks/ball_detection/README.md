@@ -48,7 +48,7 @@ SHA検査・既存ファイルの扱い・再現手順は[重み取得CLI](../..
 | `generate_dataset` | TrackNet・Meiji・外部ラケットスポーツ4件の生成、Web への公開 |
 | `prepare_data` | 長系列の共通packと評価窓を準備 |
 | `train` | `--stage convnext_heatmap\|temporal`。temporalはarchitectureとphaseも明示 |
-| `evaluate` | `--mode heatmap\|manifest\|temporal`。保存checkpointで採点。manifestはConvNeXtの複数checkpoint比較 |
+| `evaluate` | `--mode heatmap\|manifest\|temporal\|top_point`。保存checkpointで採点。manifestはConvNeXtの複数checkpoint比較、top_pointは[1コマ1点の方式比較](evaluation/top_point/README.md) |
 | `review` | `--mode dataset\|inference`でWebUIを起動 |
 | `visualize` | checkpointのclip推論をGIFへ描画（overlayはMP4も出力） |
 | `visualize_temporal_heatmaps` | heatmap評価の同じclip区間のowner予測を複数のT/アーキテクチャで横に並べてMP4へ出力 |
