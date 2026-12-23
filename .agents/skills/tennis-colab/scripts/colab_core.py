@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+# Version 1.0 will move to Colab's public API, and need a new sign-in and a Google
+# Cloud quota project: github.com/googlecolab/google-colab-cli/issues/289
 CLI_VERSION = "0.8.1"
 COLAB_BIN = (
     Path.home() / ".local/share/tennis-lab/colab-tools" / CLI_VERSION / "bin/colab"
