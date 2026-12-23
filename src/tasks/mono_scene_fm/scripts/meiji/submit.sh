@@ -2,7 +2,15 @@
 # Plan anywhere. Submit one stage from a clean checkout of the committed revision on meiji-ia.
 set -euo pipefail
 umask 077
-if [[ ${3:-} =~ ^(q35|q38|dinov3|vjepa|da3)$ ]]; then
+if [[ ${2:-} == e020 ]]; then
+    [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 =~ ^(val|a512|a768|a1024|b1024)$ ]] || exit 2
+    minutes=100
+    if [[ $3 == b1024 ]]; then minutes=160; fi
+    script=hires.sh
+    prior=${4:-}
+    args=("$3" "$prior")
+    experiment="e020-$3"
+elif [[ ${3:-} =~ ^(q35|q38|dinov3|vjepa|da3)$ ]]; then
     [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ ]] || exit 2
     case "$2" in
         smoke) minutes=45 ;;
