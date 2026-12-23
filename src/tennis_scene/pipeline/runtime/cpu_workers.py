@@ -6,8 +6,9 @@ import multiprocessing
 import os
 import pickle
 import signal
+import sys
 import traceback
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from concurrent.futures import Future, ProcessPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -256,25 +257,27 @@ def _environment(values: Mapping[str, str]) -> Iterator[None]:
 class CpuPool:
     """A bounded submission queue is owned by PlanExecutor; workers have no CUDA devices.
 
-    Workers fork from one server, which imports ``modules`` once and serves every
-    pool of this process until it exits. Starting each worker from scratch would
-    repeat seconds of imports and keep a separate copy of the libraries.
-    ``modules`` holds the code of the planned CPU nodes; without any, the server
-    starts only when work is submitted.
+    Workers fork from one server, which imports the pipeline code once and serves
+    every pool of this process until it exits. Starting each worker from scratch
+    would repeat seconds of imports and keep a separate copy of the libraries.
     """
 
-    def __init__(self, workers: int, modules: Sequence[str] = ()) -> None:
+    def __init__(self, workers: int) -> None:
         threads = 2
         self._env = {name: str(threads) for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")}
         self._env["CUDA_VISIBLE_DEVICES"] = ""
         context = multiprocessing.get_context("forkserver")
-        context.set_forkserver_preload([__name__, *modules])
-        if modules:
-            # Start importing now, while the parent prepares its own models.
-            with _environment(self._env):
-                forkserver.ensure_running()
+        # The first pool fixes this list for all later ones. Whatever this process has
+        # loaded of its own code covers their nodes too.
+        package = __name__.partition(".")[0]
+        context.set_forkserver_preload(["cv2", "torch", *(name for name in sys.modules if name.partition(".")[0] == package)])
         self._pool = ProcessPoolExecutor(max_workers=workers, mp_context=context, initializer=_initialize_worker,
                                          initargs=(threads, {**os.environ, **self._env}))
+
+    def start_server(self) -> None:
+        """Let the server import now, while the caller prepares its own models."""
+        with _environment(self._env):
+            forkserver.ensure_running()
 
     def submit(self, task: NodeWork | ExportWork, recording: WorkerRecording | None) -> Future[bytes]:
         if isinstance(task, NodeWork):

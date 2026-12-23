@@ -313,24 +313,34 @@ def test_interrupt_reaps_running_worker_and_discards_private_files(tmp_path: Pat
         shutdown(wait=True, cancel_futures=True)
 
 
-def test_later_pools_share_loaded_libraries_and_use_the_callers_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def describe(name: str) -> dict[str, Any]:
-        report = tmp_path / f"{name}.json"
-        with time_limit(30):
-            PlanExecutor(ExecutionPlan([clip_at(tmp_path / name, name, DescribeWorker(report))])).run(targets=[(name, "number")])
-        return dict(json.loads(report.read_text()))
+def _run_three_pools(root: Path) -> None:
+    # The pool that starts the server may have none of the nodes that later pools run.
+    export = CpuPool(1)
+    export._pool.submit(os.getpid).result()
+    export.close()
+    os.environ.pop("TENNIS_TEST_WORKER_VALUE", None)
+    for name in ("first", "second"):
+        PlanExecutor(ExecutionPlan([clip_at(root / name, name, DescribeWorker(root / f"{name}.json"))])).run(targets=[(name, "number")])
+        os.environ["TENNIS_TEST_WORKER_VALUE"] = "set after the server started"
 
-    monkeypatch.delenv("TENNIS_TEST_WORKER_VALUE", raising=False)
-    first = describe("first")
-    monkeypatch.setenv("TENNIS_TEST_WORKER_VALUE", "set after the server started")
-    second = describe("second")
+
+def test_later_pools_share_loaded_libraries_and_use_the_callers_environment(tmp_path: Path) -> None:
+    # The server belongs to a process, so this one must not have used it before.
+    owner = multiprocessing.get_context("spawn").Process(target=_run_three_pools, args=(tmp_path,))
+    owner.start()
+    try:
+        owner.join(90)
+        assert owner.exitcode == 0
+    finally:
+        owner.kill()
+    first, second = (json.loads((tmp_path / f"{name}.json").read_text()) for name in ("first", "second"))
 
     assert first["value"] is None and second["value"] == "set after the server started"
     assert first["cuda"] == second["cuda"] == ""
     assert first["pid"] != second["pid"]
-    assert first["server"] == second["server"] != os.getpid()
+    assert first["server"] == second["server"] != owner.pid
     # A process that imports Torch and OpenCV by itself keeps about 280 MiB of private pages.
-    assert second["private_mib"] < 150
+    assert second["private_mib"] < 150, second
 
 
 def _run_long_task(root: Path) -> None:
