@@ -312,9 +312,10 @@ test("the name and value on a comparison mark stay on the screen, at both ends o
 
 test("the pair marker of the flow is announced as the pair, not as a letter", async ({ page }) => {
   await openAsFirstPlayer(page);
-  const [first, second] = await page.locator("#section-flow").getByRole("img", { name: /^ペア[AB]$/ }).all();
-  await expect(first).toHaveAccessibleName("ペアB");
-  await expect(second).toHaveAccessibleName("ペアA");
+  // The demo's first game is served by pair B, the second by pair A.
+  const servers = page.locator("#section-flow").getByRole("img");
+  await expect(servers.nth(0)).toHaveAccessibleName("ペアB");
+  await expect(servers.nth(1)).toHaveAccessibleName("ペアA");
 });
 
 test("game flow dots are drawn at 28px with a 44px press area", async ({ page }) => {
