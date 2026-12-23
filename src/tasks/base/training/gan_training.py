@@ -276,6 +276,7 @@ class ManualGANSupportMixin:
     lr_schedulers: Any
     _estimate_total_steps: Any
     metric_logging_contract: MetricLoggingContract
+    _trained_since_epoch_end: bool = False
 
     def additional_compilation_targets(self) -> dict[str, nn.Module]:
         """Compile the independently invoked discriminator when GAN is active."""
@@ -444,6 +445,7 @@ class ManualGANSupportMixin:
         _ = batch_idx
         loss, metrics = self._shared_stage_step(batch, "train")
         self._log_stage_metrics("train", loss, metrics)
+        self._trained_since_epoch_end = True
         return loss
 
     def validation_step(self, batch: Any, batch_idx: int) -> None:
@@ -469,7 +471,11 @@ class ManualGANSupportMixin:
         self.collect_test_predictions(batch, result)
 
     def on_train_epoch_end(self) -> None:
-        self._flush_stage_metrics("train")
+        # The monitored checkpoint is saved by the validation, before its epoch ends.
+        # A run resumed from it first ends that epoch, with no batch to report.
+        if self._trained_since_epoch_end:
+            self._flush_stage_metrics("train")
+            self._trained_since_epoch_end = False
         if self.gan_training is not None:
             self.gan_training.on_train_epoch_end(self)
 
