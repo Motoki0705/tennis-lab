@@ -1,4 +1,4 @@
-"""Opt-in net contact proposals for synthetic rallies."""
+"""Net contact of a simulated step, and opt-in shots that aim at the net."""
 
 from __future__ import annotations
 
