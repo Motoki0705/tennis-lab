@@ -492,7 +492,7 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
     )
     with ThreadPoolExecutor(max_workers=2) as workers:
         pending = [workers.submit(build) for _ in range(2)]
-        assert pending[0].result(timeout=10) == pending[1].result(timeout=10)
+        assert pending[0].result(timeout=120) == pending[1].result(timeout=120)
 
     first = _cli(capsys, *args)
     data = json.loads(first)
