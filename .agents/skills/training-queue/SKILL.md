@@ -222,7 +222,8 @@ the `commit` of `run.json` and apply `uncommitted.patch` there.
 
 The job gets `TENNIS_RUN_ID` and `TENNIS_REPRO_DIR` in its environment. The
 training Lightning module writes test-split results to
-`$TENNIS_REPRO_DIR/predictions/{pred_test.npz, metrics.json}`, so metrics can be
+`$TENNIS_REPRO_DIR/predictions/{pred_test.npz, metrics.json}`, with the tested
+weights named in `test_weights.json` beside them, so metrics can be
 recomputed after the checkpoints are gone.
 
 `--prune-ckpt` deletes the `*.ckpt` files of a successful run, in the directory

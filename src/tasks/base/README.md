@@ -70,6 +70,8 @@ BLCS standardの軌道指標は `trajectory_rmse_m`, `trajectory_mean_m`, `traje
 
 PLCS standardでcanonical pose headが有効かつ有効なcanonical pose教師がある場合に限り、全stageの上記headlineへ`canonical_mpjpe_m`（関節距離の平均、低いほど良い）と`canonical_pck_0.1m`（誤差0.1 m以内の関節割合、高いほど良い）を追加する。pose教師がないbatch/epochへ0を補完しない。testの診断値には`canonical_joint_error_median_m`と、17関節それぞれの`canonical_joint_error_<name>_m`を保存する。tracking modelはpose headを持たないため対象外である。PA-MPJPEはProcrustes整列がcanonical poseの回転・scale誤差を消して世界座標再構成の品質を過大評価し得るため、headline/診断値のどちらにも出さない。旧`canonical_mpjpe`はknowledge artifactの読み込み互換だけに使い、新規出力は`canonical_mpjpe_m`へ統一する。
 
+学習後の自動testは、学習を終えた重みをそのまま使う（`test_after_fit`を上書きするBall Refiner 3DとPlayer Detectionを除く）。validationで選んだcheckpointの値と取り違えないように、測った重みを`metrics.json`と同じ場所の`test_weights.json`に残す。
+
 ## Training checkpoint state
 
 学習checkpointは`training_random_state`にプロセス乱数、DataModuleのstateにloader/窓抽選の乱数を保存する。
