@@ -18,10 +18,11 @@
 
 ### data/
 - **`scene_dataset.py`**: `SceneDatasetBase`。シーンディレクトリ読込・window/camera選択・`build_sample()`拡張点を持つDataset基底。`meta.num_frames` は正の整数、`num_cameras` は非負の整数として必須で、欠損・不正値やpayload長との矛盾は `SceneDataContractError` によりindex作成前に失敗する。使うsceneの最短frame数は `SceneDatasetConfig.min_num_frames` だけで決まり、除いたsceneは件数と名前を警告に出して `excluded_scene_headers` に残す。
-- **`datamodule.py`**: `SceneDirectoryDataModule`。固定 `scene_dir`+split txt を扱うDataModule基底。
+- **`datamodule.py`**: `SceneDirectoryDataModule`。固定 `scene_dir`+split txt を扱うDataModule基底。trainは端数batchを捨てるので、1 batchに満たないsplitは学習前に拒否する。
 - **`loader_state.py`**: `LoaderRNGDataModule`。train/val/testのloader・shuffle乱数をモデル乱数から分離してcheckpointへ保存する。task固有のdataset乱数は各DataModuleで別に保存する。
-- **`chunked_datamodule.py`**: `BaseChunkedDataModule`。trainのみバックグラウンド生成chunkに切替え。
-- **`chunk_manager.py`**: `ChunkManager`。chunk生成スレッドのライフサイクル管理。
+- **`chunked_datamodule.py`**: `BaseChunkedDataModule`。trainのみバックグラウンド生成chunkに切替え。切替えはdatasetの差し替えなので、`data.backend=chunked` では `training.trainer.reload_dataloaders_every_n_epochs` を1に限る（他の値では古いデータを読み続けるため、学習前に拒否する）。
+- **`chunk_manager.py`**: `ChunkManager`。chunk生成スレッドのライフサイクル管理。生成器を作れないか、生成が3回続けて失敗すると生成をやめ、準備済みchunkがなくなった時点で待機中の学習を例外で止める。
+- **`rng.py`**: runのseedから用途別の乱数seedを作る。学習中に作るsceneのseed（`derive_training_scene_seed()`）は、保存済みデータセットのsceneと同じ乱数列にならない範囲から取る。
 - **`dataset_writer.py`**: `BaseDatasetWriter`。npy+jsonシーン書き出しの共通実装。
 - **`augmentation.py`**: `BaseObservationAugmentation`。augmentation config解析・dispatchガードの共通部分。
 

@@ -109,6 +109,13 @@ class BaseTrainingRunner:
                     datamodule=datamodule,
                     ckpt_path=resume_ckpt,
                 )
+            # Lightning only logs this case and returns as if training had finished.
+            if trainer.num_training_batches == 0:
+                raise RuntimeError(
+                    "Trainer.fit stopped because the train loader has no training "
+                    "batches. Compare the number of training samples with the batch "
+                    "size."
+                )
 
             if not self.skip_test(config):
                 self.test_after_fit(trainer, lightning_module, datamodule, callbacks)

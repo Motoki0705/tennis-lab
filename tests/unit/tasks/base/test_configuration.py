@@ -42,6 +42,29 @@ def test_complete_shared_training_contract_is_accepted(
 
 
 @pytest.mark.parametrize(
+    ("backend", "reload_every_n_epochs", "accepted"),
+    [("chunked", 1, True), ("default", 0, True), ("chunked", 0, False), ("chunked", 5, False)],
+)
+def test_chunked_data_requires_a_new_loader_every_epoch(
+    make_training_config: Any,
+    tmp_path: Any,
+    backend: str,
+    reload_every_n_epochs: int,
+    accepted: bool,
+) -> None:
+    config = make_training_config(
+        trainer={"reload_dataloaders_every_n_epochs": reload_every_n_epochs}
+    )
+    config["data"] = {"backend": backend}
+
+    if accepted:
+        _validate(config, tmp_path)
+        return
+    with pytest.raises(SemanticConfigurationError, match="never reads the new chunks"):
+        _validate(config, tmp_path)
+
+
+@pytest.mark.parametrize(
     ("dotted_path", "value"),
     [
         ("run.seed", -1),

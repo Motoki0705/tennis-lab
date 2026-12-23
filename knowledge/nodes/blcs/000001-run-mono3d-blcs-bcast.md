@@ -56,6 +56,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 単眼 broadcast カメラでの BLCS 初回 run(knowledge 上初の BLCS ノード)。test **mean_position_error 2.99m** で、内訳 X 0.81 / **Y 2.64** / Z 0.52m と視線方向(コート長手 Y)の深度誤差が支配的。early stopping(val/pos_error_m, patience 10)が epoch 29 で発火した真のプラトーであり、単純な学習延長では改善しない。
 

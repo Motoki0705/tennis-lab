@@ -24,6 +24,8 @@ tags:
 
 ## まとめ
 
+**訂正（2026-12-24）:** 3本ともchunkを一度も読まず、固定データだけで学習していた。結論1〜4のうち、データを増やしたこと（data-rich）やchunkの切り替えで説明している部分は成り立たない。wideが崩壊から回復したrunは、学習データも設定も固定データのrunと同じで、違いは勾配累積で実効batchを2から8にしたことだけだった。3本の順位は、同じ固定データでの結果として残る（ex10とdeep16は早期終了）。データを増やしたときに容量が効くかは、まだ調べていない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 #539 Phase1: #535/#536 の固定小データ結論を **chunked backend(生成データ連続供給=data-rich)**で引き直す。固定データでは「大容量(wide 228.7M)が崩壊・EX10 が最良」だったが、これがデータ枯渇＋小バッチの交絡なのかを、`exp/i525-asym` worktree から effective batch=8(勾配累積)・`seq_len_range=[64,256]`・test=固定 scene_dir(直接比較可)で検証した。
 
 | run | 容量 | params | physical bs × accum | 回転°(mean/med) | 位置m | 収束 |

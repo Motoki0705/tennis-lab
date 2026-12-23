@@ -59,7 +59,6 @@ class PLCSGenerationConfig:
     seed: int
     num_workers: int
     num_scenes: int
-    generation_mode: str
     external_assets: PLCSExternalAssets
     train_ratio: float
     val_ratio: float
@@ -116,7 +115,6 @@ class PLCSGenerationConfig:
             raise SemanticConfigurationError(
                 "motion_source splits require single_object generation."
             )
-        mode = components.mode
         output_relative = cast(
             "str", require_config_value(run, "output_dir", str, path="run")
         )
@@ -178,7 +176,6 @@ class PLCSGenerationConfig:
             seed=cast("int", require_config_value(run, "seed", int, path="run")),
             num_workers=workers,
             num_scenes=scenes,
-            generation_mode=mode,
             external_assets=PLCSExternalAssets(
                 smplh_model_path=Path(str(resolved.external_assets.smplh_model_path)),
                 coco17_regressor_path=Path(

@@ -74,6 +74,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 S=5/H=2（少量共有）で canonical head を消したまま rot-strong（`rotation_weight=0.5`, `angle_weight=1.0`）。回転 **7.54° / median 5.51°** で **#545+#560 全体の回転ベスト**（従来最良 [[run-i545-s4-h4]] 8.23° を更新）。ただし位置は 0.332m と凡庸（strict 0.181m から再悪化）。回転フロンティアの代表点。
 

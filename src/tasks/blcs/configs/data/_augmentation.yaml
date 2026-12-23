@@ -18,6 +18,7 @@
 # from the eval config: sqrt(512^2 + 288^2) ~= 587 px.
 augmentation:
   enabled: true
+  # Only true is accepted; the clean 2D targets above are always kept.
   preserve_clean_targets: true
 
   # The ball detector eval does not measure global camera/zoom scale bias, and
