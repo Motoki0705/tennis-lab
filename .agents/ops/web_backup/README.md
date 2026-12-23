@@ -72,7 +72,7 @@ bash src/tennis_web/deployment/restore-check.sh "$TENNIS_WEB_BACKUP_DIR/<世代>
 
    ```bash
    systemctl --user stop tennis-web-production-tunnel.service tennis-web-production-api.service
-   docker stop --time 60 "$old"
+   docker stop --timeout 60 "$old"
    ```
 
 2. 空の PostgreSQL 17 を、新しい名前とボリュームで作る。`$port` は `api.env` の接続先と同じにする。
