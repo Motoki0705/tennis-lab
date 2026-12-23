@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from itertools import chain
+from typing import TypeAlias
 
 import torch
 from torch import Tensor
 
 from ..models.transformer import FeatureGrid
 from .data import Example
+from .web_2d import WebExample
+
+Sample: TypeAlias = Example | WebExample
 
 
 def streams(features: FeatureGrid) -> tuple[Tensor, ...]:
@@ -20,8 +24,8 @@ def streams(features: FeatureGrid) -> tuple[Tensor, ...]:
 
 
 def prefetch(
-    examples: list[Example], indices: Iterable[int], *, pin: bool
-) -> Iterator[tuple[Example, float, int]]:
+    examples: Sequence[Sample], indices: Iterable[int], *, pin: bool
+) -> Iterator[tuple[Sample, float, int]]:
     """Two reusable CPU slots. Consumers must finish an update before advancing."""
     order = iter(indices)
     first = next(order, None)
@@ -39,7 +43,7 @@ def prefetch(
 
     slots = buffers(), buffers()
 
-    def stage(slot: int, index: int) -> Example:
+    def stage(slot: int, index: int) -> Sample:
         parts = tuple(
             dst[: src.numel()].view_as(src).copy_(src)
             for dst, src in zip(slots[slot], grids[index], strict=True)
@@ -58,8 +62,8 @@ def prefetch(
 
 
 def pinned_prefetch(
-    examples: list[Example], indices: Iterable[int], device: torch.device
-) -> Iterator[tuple[Example, float, float, int]]:
+    examples: Sequence[Sample], indices: Iterable[int], device: torch.device
+) -> Iterator[tuple[Sample, float, float, int]]:
     """Queue k+1 while the caller computes k. It must finish k before advancing."""
     order = iter(indices)
     first = next(order, None)
@@ -86,7 +90,7 @@ def pinned_prefetch(
         copy.wait_stream(torch.cuda.current_stream(device))
         slots.record_stream(copy)
 
-    def enqueue(index: int, slot: int) -> tuple[Example, Callable[[], float]]:
+    def enqueue(index: int, slot: int) -> tuple[Sample, Callable[[], float]]:
         src = sources[index]
         dst = slots[slot, : src.numel()].view_as(src)
         sample = replace(examples[index], features=dst)

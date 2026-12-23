@@ -2171,3 +2171,104 @@ def test_post2_scores_saved_view_and_keeps_missing_inputs_separate(
     torch.testing.assert_close(load_prediction(path, 5).players, raw.players)
     with pytest.raises(ValueError, match="camera"):
         post(raw, e.camera(), pose._replace(camera=camera + 1), detector.numpy())
+
+
+def test_web_mixture_updates_only_from_detections_and_replays(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+    from src.tasks.mono_scene_fm.configuration.flow import FeatureSpec
+    from src.tasks.mono_scene_fm.skeleton.store import Skeleton
+    from src.tasks.mono_scene_fm.training.objective import flow_loss
+    from src.tasks.mono_scene_fm.training.web_2d import (
+        MixedDataset,
+        WebExample,
+        web_loss,
+    )
+
+    monkeypatch.chdir(tmp_path)
+    feedback_body(tmp_path, monkeypatch)
+    spec = FeatureSpec(
+        version="tiny", backbone="tiny", revision=None, kind="video", dim=8, grid=(2, 3)
+    )
+    cfg = experiments()["e013-vjepa-fm"].model_copy(
+        update=dict(
+            width=16,
+            heads=2,
+            layers=2,
+            features=(spec,),
+            updates=8,
+            warmup_updates=1,
+            checkpoint_every=4,
+        )
+    )
+    src = example("clip_001", 3, "train")
+    camera = torch.tensor(
+        np.column_stack([src.table[k] for k in ("K", "R", "t")])
+    ).float()
+    joints = torch.zeros(3, 4, 17, 4)
+    joints[:, :, 5:] = torch.tensor([380.0, 200.0, 0.8, 1])
+    pose = Skeleton(joints, camera)
+    points = torch.tensor([[352.0, 400.0, 0.9, 1]]).expand(3, -1)
+    grid = torch.randn(spec.shape(3)).bfloat16()
+    src = replace(src, features=grid, pose=pose, ball_2d=points)
+    web = WebExample("web-a", "train", grid, pose, points, (True, False, True, False))
+    val = replace(src, row=dict(src.row, clip="clip_val", split="val"))
+    data = MixedDataset(
+        [src],
+        [val],
+        dict(smoke=False),
+        (spec,),
+        web_train=(web,),
+        web_manifest_sha256="a" * 64,
+    )
+    with pytest.raises(ValueError, match="train"):
+        replace(data, web_train=(replace(web, split="val"),))
+    stats = statistics([src])
+    model = Velocity(cfg)
+    with pytest.raises(TypeError, match="3D teacher"):
+        flow_loss(model, web, stats, torch.Generator())  # type: ignore[arg-type]
+    calls = []
+    model.register_forward_pre_hook(lambda _, args: calls.append(args[1].item()))
+    web_loss(model, web, stats, torch.Generator())["total"].backward()
+    assert calls == [0.0]
+    for layer in (model.visual, model.outputs[0], model.outputs[1], model.outputs[5]):
+        assert layer.weight.grad.abs().sum() > 0
+
+    run = LocalArtifactStore(tmp_path / "full")
+    train(cfg, data, run, "abc", CPU)
+    rows = [
+        json.loads(line)
+        for line in (run.local_root / "logs/version_0/metrics.jsonl")
+        .read_text()
+        .splitlines()
+    ]
+    assert sum(row["example_kind"] == "3d" for row in rows) == 6
+    weak = [row for row in rows if row["example_kind"] == "web_2d"]
+    assert len(weak) == 2
+    for row in weak:
+        assert row["name"] == "web-a" and not row["feedback"]
+        assert set(row["train"]) == {
+            "detected_ball",
+            "detected_limbs",
+            "ball_points",
+            "limbs_points",
+            "ball_excluded",
+            "limbs_excluded",
+            "total",
+        }
+    interrupted = run.local_root / RECOVERY[1]
+    with pytest.raises(ValueError, match="provenance"):
+        restore(
+            interrupted,
+            cfg,
+            replace(data, web_manifest_sha256="b" * 64),
+            "abc",
+            CPU,
+            final=False,
+        )
+    resumed = LocalArtifactStore(tmp_path / "resumed")
+    train(cfg, data, resumed, "abc", CPU, interrupted)
+    a, b = (torch.load(s.local_root / LAST, weights_only=True) for s in (run, resumed))
+    for key in ("model", "ema", "optimizer", "scheduler", "rng", "dropout_rng"):
+        torch.testing.assert_close(a[key], b[key], atol=0, rtol=0)

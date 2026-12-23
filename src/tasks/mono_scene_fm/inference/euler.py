@@ -8,7 +8,7 @@ import torch
 
 from ..models.process import Process
 from ..models.state import Scene, Statistics
-from ..models.transformer import FeatureGrid, Velocity
+from ..models.transformer import FeatureGrid, PlayerSlots, Velocity
 from ..skeleton.store import Skeleton
 
 
@@ -21,6 +21,7 @@ def generate_many(
     *,
     pose: Skeleton | None = None,
     ball_2d: torch.Tensor | None = None,
+    player_slots: PlayerSlots | None = None,
 ) -> list[Scene]:
     """Reuse the immutable condition for K steps and all seeds of a view."""
     if model.training:
@@ -35,7 +36,9 @@ def generate_many(
             device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
         ),
     ):
-        cond = model.condition(features, frames, pose, ball_2d)
+        cond = model.condition(
+            features, frames, pose, ball_2d, player_slots=player_slots
+        )
         for seed in seeds:
             if process.method == "regression" and outputs:
                 outputs.append(outputs[0])
@@ -70,7 +73,15 @@ def generate(
     *,
     pose: Skeleton | None = None,
     ball_2d: torch.Tensor | None = None,
+    player_slots: PlayerSlots | None = None,
 ) -> Scene:
     return generate_many(
-        model, stats, features, frames, [seed], pose=pose, ball_2d=ball_2d
+        model,
+        stats,
+        features,
+        frames,
+        [seed],
+        pose=pose,
+        ball_2d=ball_2d,
+        player_slots=player_slots,
     )[0]

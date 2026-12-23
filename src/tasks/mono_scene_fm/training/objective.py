@@ -91,6 +91,8 @@ def flow_loss(
     feedback: bool = False,
     hide_video: bool = False,
 ) -> dict[str, Tensor]:
+    if not isinstance(example, Example):
+        raise TypeError("flow_loss requires a 3D teacher")
     device = rng.device
     cfg = model.cfg
     path = Process(cfg)

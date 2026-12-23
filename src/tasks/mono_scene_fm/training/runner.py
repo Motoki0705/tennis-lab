@@ -7,7 +7,7 @@ import math
 import os
 import random
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from copy import deepcopy
 from pathlib import Path
 
@@ -26,6 +26,7 @@ from ..models.transformer import Velocity
 from .data import Dataset, Example, statistics
 from .objective import flow_loss
 from .prefetch import pinned_prefetch, prefetch
+from .web_2d import MixedDataset, WebExample, draw_at, validate_web_config, web_loss
 
 SEED = 42
 LAST = Path("logs/version_0/checkpoints/last.ckpt")
@@ -143,7 +144,15 @@ def optimizer_for(model: Velocity) -> torch.optim.AdamW:
 class Updater:
     """One synchronized optimizer update, shared by training and S3 timing."""
 
-    def __init__(self, model: Velocity, stats: Statistics, rng: torch.Generator):
+    def __init__(
+        self,
+        model: Velocity,
+        stats: Statistics,
+        rng: torch.Generator,
+        *,
+        mixed: bool = False,
+    ):
+        self.mixed = mixed
         self.model = model
         self.stats = stats
         self.rng = rng
@@ -157,7 +166,7 @@ class Updater:
             self.ema = deepcopy(model).eval().requires_grad_(False)
             self.ema.weight_source = "ema"
 
-    def step(self, sample: Example, *, overlap: bool = False) -> Row:
+    def step(self, sample: Example | WebExample, *, overlap: bool = False) -> Row:
         model, optimizer, ema = self.model, self.optimizer, self.ema
         cfg, device = model.cfg, self.rng.device
         if device.type == "cuda":
@@ -178,14 +187,18 @@ class Updater:
             random.Random(f"video:{cfg.seed}:{self.scheduler.last_epoch}").random()
             < cfg.video_dropout
         )
-        terms = flow_loss(
-            model,
-            sample,
-            self.stats,
-            self.rng,
-            feedback=feedback,
-            hide_video=hide_video,
-        )
+        if isinstance(sample, WebExample):
+            feedback = False
+            terms = web_loss(model, sample, self.stats, self.rng)
+        else:
+            terms = flow_loss(
+                model,
+                sample,
+                self.stats,
+                self.rng,
+                feedback=feedback,
+                hide_video=hide_video,
+            )
         terms["total"].backward()
         loss = numbers(terms)
         grad_norm = torch.nn.utils.clip_grad_norm_(
@@ -214,6 +227,10 @@ class Updater:
             seconds=time.monotonic() - tic,
             train=loss,
         )
+        if isinstance(sample, WebExample):
+            row["example_kind"] = "web_2d"
+        elif self.mixed:
+            row["example_kind"] = "3d"
         if cfg.feedback_limit is not None:
             row["feedback"] = feedback
         if cfg.video_dropout:
@@ -226,9 +243,17 @@ class Updater:
         return row
 
 
+def mixed_index(step: int, supervised: int, web: int, seed: int) -> int:
+    """Index into the two concatenated pools, preserving 3D presentation order."""
+    kind, ordinal = draw_at(seed, step)
+    if kind == "3d":
+        return order_at(ordinal, supervised, seed)
+    return supervised + order_at(ordinal, web, seed)
+
+
 def updates(
     updater: Updater,
-    examples: list[Example],
+    examples: Sequence[Example | WebExample],
     order: Iterable[int],
     *,
     resident: bool = False,
@@ -283,6 +308,8 @@ def train(
         or (not smoke and not data.val)
     ):
         raise ValueError("Configuration and split disagree")
+    if isinstance(data, MixedDataset):
+        validate_web_config(cfg)
     samples = data.update_examples(cfg)
     root = store.local_root
     (root / LAST.parent).mkdir(parents=True, exist_ok=False)
@@ -302,7 +329,7 @@ def train(
             raise ValueError("Training already finished")
         rng.set_state(saved["rng"])
         probe = saved["initial_probe"]
-    updater = Updater(model, stats, rng)
+    updater = Updater(model, stats, rng, mixed=isinstance(data, MixedDataset))
     optimizer, scheduler, ema = updater.optimizer, updater.scheduler, updater.ema
     if resume is not None:
         optimizer.load_state_dict(saved["optimizer"])
@@ -334,12 +361,20 @@ def train(
     )
     store.publish_file(save_json(dict(**provenance, start=start), root / "config.json"))
     log = root / "logs/version_0/metrics.jsonl"
-    order = (order_at(i, len(samples), cfg.seed) for i in range(start, cfg.updates))
+    pool: Sequence[Example | WebExample] = samples
+    if isinstance(data, MixedDataset):
+        pool = [*samples, *data.web_train]
+        order = (
+            mixed_index(i, len(samples), len(data.web_train), cfg.seed)
+            for i in range(start, cfg.updates)
+        )
+    else:
+        order = (order_at(i, len(samples), cfg.seed) for i in range(start, cfg.updates))
     io_wait = 0.0
     byte_count = 0
     transfer_time = 0.0
     for row in updates(
-        updater, samples, order, resident=data.resident, pinned=data.pinned
+        updater, pool, order, resident=data.resident, pinned=data.pinned
     ):
         transfer_time += row.get("transfer_seconds", 0.0)
         io_wait += row.get("prefetch_wait_seconds", 0.0)

@@ -136,6 +136,8 @@ def acceleration(
 def score(
     example: Example, truth: Motion, prediction: Motion, *, development: bool = False
 ) -> Row:
+    if not isinstance(example, Example):
+        raise TypeError("3D metrics require a teacher")
     t = example.teacher
     valid = t["player_smpl_valid"]
     ball = t["ball_weight"].astype(bool)

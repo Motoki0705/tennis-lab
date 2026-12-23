@@ -1,4 +1,4 @@
-"""Single-clip conditional scene network. No padding mask or causal mask."""
+"""Single-clip conditional scene network. Optional clip-wide player slots."""
 
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ def spatial_grid(width: int, rows: int, columns: int) -> Tensor:
     return torch.cat([sinusoid(a.flatten(), width // 2) for a in (y, x)], -1)
 
 
+PlayerSlots: TypeAlias = tuple[bool, bool, bool, bool]
 FeatureGrid: TypeAlias = Tensor | tuple[Tensor, ...]
 
 
@@ -66,6 +67,7 @@ class Condition(NamedTuple):
     ball_2d: Tensor | None = None
     ball_embedding: Tensor | None = None
     ball_error: Tensor | None = None
+    key_mask: Tensor | None = None
 
 
 def rotate(x: Tensor, phase: Tensor) -> Tensor:
@@ -83,7 +85,12 @@ class Attention(nn.Module):
         self.out = nn.Linear(width, width)
 
     def forward(
-        self, x: Tensor, context: Tensor, phase: Tensor | None = None
+        self,
+        x: Tensor,
+        context: Tensor,
+        phase: Tensor | None = None,
+        *,
+        key_mask: Tensor | None = None,
     ) -> Tensor:
         def split(t: Tensor) -> Tensor:
             return t.unflatten(-1, (self.heads, -1)).transpose(1, 2)
@@ -92,7 +99,7 @@ class Attention(nn.Module):
         k, v = (split(t) for t in self.kv(context).chunk(2, dim=-1))
         if phase is not None:
             q, k = rotate(q, phase), rotate(k, phase)
-        result = F.scaled_dot_product_attention(q, k, v)
+        result = F.scaled_dot_product_attention(q, k, v, attn_mask=key_mask)
         return self.out(result.transpose(1, 2).flatten(2))
 
 
@@ -141,7 +148,9 @@ class Block(nn.Module):
                 updated = torch.cat((dynamic[:, :1], updated), dim=1)
             x = torch.cat((updated.flatten(0, 1), x[-4:]))
         y = (self.norm(x) * (1 + c) + d).unsqueeze(0)
-        x = x + self.dropout(self.self_attn(y, y, cond.phase).squeeze(0))
+        x = x + self.dropout(
+            self.self_attn(y, y, cond.phase, key_mask=cond.key_mask).squeeze(0)
+        )
         return x + self.dropout(self.ffn(self.norm(x) * (1 + e) + f))
 
 
@@ -241,6 +250,8 @@ class Velocity(nn.Module):
         frames: int,
         pose: Skeleton | None = None,
         ball_2d: Tensor | None = None,
+        *,
+        player_slots: PlayerSlots | None = None,
     ) -> Condition:
         grids = (
             ()
@@ -294,6 +305,16 @@ class Velocity(nn.Module):
         else:
             visual = query_offset = self.object_id.new_empty(0)
             stride = 1
+        # The ball stays visible. Empty queries cannot influence other tokens:
+        # video keys are shared and every self-attention layer excludes empty keys.
+        key_mask = None
+        if player_slots is not None:
+            if len(player_slots) != 4 or any(type(v) is not bool for v in player_slots):
+                raise ValueError("Expected four boolean player slots")
+            if not all(player_slots):
+                slots = torch.tensor(player_slots, device=device)
+                dynamic = F.pad(slots, (1, 0), value=True).repeat(frames)
+                key_mask = torch.cat((dynamic, slots))[None, :]
         return self.feedback(
             Condition(
                 visual,
@@ -304,6 +325,7 @@ class Velocity(nn.Module):
                 embedding,
                 ball_2d=ball_2d,
                 ball_embedding=ball_embedding,
+                key_mask=key_mask,
             ),
             None,
         )
