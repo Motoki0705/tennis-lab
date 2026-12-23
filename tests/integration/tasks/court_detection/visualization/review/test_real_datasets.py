@@ -1,4 +1,4 @@
-"""Canonical dataset catalog and ground-truth contract for the Court review UI."""
+"""The review screen opens the datasets stored on this PC."""
 
 from __future__ import annotations
 
@@ -12,8 +12,6 @@ from src.tasks.court_detection.visualization.inference.service import (
 from tests.support.tasks.court_detection.visualization.review.dataset_review_fixtures import (
     _service,
 )
-
-pytestmark = pytest.mark.unit
 
 REAL_DATA_ROOT = Path("/home/kamimura/projects/tennis-lab/data")
 
