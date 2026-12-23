@@ -290,6 +290,33 @@ test("今日の3つ cites the player's own numbers and jumps to the section it c
   await expect(page.locator(`${target} h2`)).toBeFocused();
 });
 
+test("the name and value on a comparison mark stay on the screen, at both ends of the scale", async ({ page }) => {
+  await openAsFirstPlayer(page);
+  const width = page.viewportSize()!.width;
+  const marks = await page.getByTestId("comparison-scale").getByRole("button").all();
+  expect(marks.length).toBeGreaterThan(4);
+  for (const mark of marks) {
+    await mark.focus();
+    const tooltip = page.getByRole("tooltip");
+    const name = (await mark.getAttribute("aria-label"))!;
+    await expect(tooltip).toHaveText(name);
+    const box = (await tooltip.boundingBox())!;
+    expect(box.x, name).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, name).toBeLessThanOrEqual(width);
+    // The mark is still under its own text.
+    const at = (await mark.boundingBox())!;
+    expect(at.x + at.width / 2, name).toBeGreaterThanOrEqual(box.x - 1);
+    expect(at.x + at.width / 2, name).toBeLessThanOrEqual(box.x + box.width + 1);
+  }
+});
+
+test("the pair marker of the flow is announced as the pair, not as a letter", async ({ page }) => {
+  await openAsFirstPlayer(page);
+  const [first, second] = await page.locator("#section-flow").getByRole("img", { name: /^ペア[AB]$/ }).all();
+  await expect(first).toHaveAccessibleName("ペアB");
+  await expect(second).toHaveAccessibleName("ペアA");
+});
+
 test("game flow dots are drawn at 28px with a 44px press area", async ({ page }) => {
   await openAsFirstPlayer(page);
   const dot = page.locator("[data-point-dot]").first();
