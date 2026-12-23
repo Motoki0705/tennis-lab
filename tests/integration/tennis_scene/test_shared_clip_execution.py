@@ -157,6 +157,19 @@ def test_existing_entries_and_multi_clip_plan_publish_the_same_scene(tmp_path: P
     assert second[0].status == "skipped" and calls == [1]
 
 
+@pytest.mark.parametrize("clip_id", [None, "clip_000", "match_001/clip_001"])
+def test_registered_media_need_their_own_clip_id_before_any_component(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clip_id: str | None
+) -> None:
+    pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
+    _, clip, paths = _register_clip(tmp_path, paths)
+    with pytest.raises(ValueError, match="registered clip 'match_001/clip_000': set clip_id to it"):
+        pipeline.run(paths, video_role=PathRole.DATA, camera_ids=("cam0", "cam1", "cam2"),
+                     store_root=clip / "scene", clip_id=clip_id)
+    assert all(stage.calls == 0 for stage in stages.values())
+    assert not (clip / "scene").exists()
+
+
 @pytest.mark.parametrize("entry", ["single", "batch"])
 def test_alternative_people_publication_requires_overwrite_of_the_match_scene(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str,

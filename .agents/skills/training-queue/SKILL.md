@@ -90,8 +90,9 @@ Options of `add`:
 - `--preflight "<command>"`: run this check first, in the same directory and
   without a GPU. If it fails, or takes more than 120 seconds
   (`TRAINING_QUEUE_PREFLIGHT_SECONDS`), nothing is queued. For a Hydra entry
-  point, repeat the command with `--cfg job`: this finds a misspelled option
-  before the job waits for its turn. Bash syntax errors are always rejected.
+  point, repeat the command with `--cfg all --resolve`: this finds a misspelled
+  option or a refused output path before the job waits for its turn. `--cfg job`
+  does not resolve the output path. Bash syntax errors are always rejected.
 - `--after <job-file>`: start only after that job is done; repeatable. If it
   fails or is cancelled, this job is cancelled too. It keeps its place in the
   FIFO, so later jobs also wait until it starts.
