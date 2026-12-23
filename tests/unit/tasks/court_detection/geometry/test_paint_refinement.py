@@ -10,7 +10,10 @@ from src.tasks.court_detection.geometry.homography import (
     COURT_HOMOGRAPHY_EDGES,
     court_template_xy,
 )
-from src.tasks.court_detection.geometry.paint_observations import PaintConfig
+from src.tasks.court_detection.geometry.paint_observations import (
+    PaintConfig,
+    _fit_line,
+)
 from src.tasks.court_detection.geometry.paint_refinement import refine_paint
 
 
@@ -28,6 +31,36 @@ def painted_court(*, occluded=False, partial=False, lines=range(9), net=False):
     if occluded:
         cv2.rectangle(high, (900, 450), (1040, 990), (20, 25, 30), -1)
     return cv2.resize(high, (640, 480), interpolation=cv2.INTER_AREA), matrix, points
+
+
+def stripe_samples(*stripes):
+    """Rows of x, y, location and contrast for horizontal stripes, by location."""
+    rows = [[10. * at, y, at, contrast] for y, locations, contrast in stripes for at in locations]
+    return np.array(sorted(rows, key=lambda row: row[2]))
+
+
+def fit_horizontal(samples):
+    return _fit_line(0, samples, 20, np.array([0., 1.]), 190., PaintConfig())
+
+
+def test_a_line_ranks_by_supporting_locations_and_reports_its_rival():
+    # The stripe at -12 has the most samples, but only nine locations carry it.
+    result = fit_horizontal(stripe_samples(
+        (0., range(20), 20.), (12., range(17), 20.), (-12., [*range(9)] * 5, 20.)
+    ))
+    assert result.status == "ok"
+    assert result.points[:, 1].tolist() == [0.] * 20
+    assert result.ambiguous
+    assert [set(points[:, 1]) for points in result.alternatives] == [{12.}]
+
+
+@pytest.mark.parametrize("bright", [0., 12.])
+def test_equally_supported_lines_rank_by_contrast(bright):
+    result = fit_horizontal(stripe_samples(
+        *((y, range(20), 30. if y == bright else 10.) for y in (0., 12.))
+    ))
+    assert set(result.points[:, 1]) == {bright}
+    assert [set(points[:, 1]) for points in result.alternatives] == [{12. - bright}]
 
 
 @pytest.mark.parametrize("occluded,partial", [(False, False), (True, False), (False, True)])

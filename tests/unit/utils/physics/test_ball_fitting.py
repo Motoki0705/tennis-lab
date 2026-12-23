@@ -6,7 +6,12 @@ import numpy as np
 import pytest
 import torch
 
-from src.utils.physics.ball.fitting import FitSettings, fit_flight_physics
+from src.utils.physics.ball.fitting import (
+    FitSettings,
+    fit_flight_physics,
+    flight_jacobian,
+    simulate_flights,
+)
 from src.utils.physics.ball.record import BallPhysicsRecord
 from tests.support.physics.ball_record import simulated_record
 
@@ -128,3 +133,26 @@ def test_each_rally_keeps_its_best_start() -> None:
     )
     assert np.nansum(mixed.residual**2) < np.nansum(alone.residual**2)
     assert np.abs(mixed.residual[mixed.fitted]).max() < 1e-4
+
+
+def test_flight_jacobian_is_the_derivative_of_the_simulated_flight() -> None:
+    """The hand-integrated derivative must follow every term of the force model."""
+    log_field = [np.log(0.013), np.log(0.0011), 1.2, -0.7]
+    params = torch.tensor(
+        [
+            [0.5, -11.0, 1.1, -1.0, 28.0, 4.5, -1.5, -0.6, 0.4, *log_field],
+            # Starts at the wind velocity, where drag switches off.
+            [-2.0, 3.0, 0.4, 1.2, -0.7, 0.0, 0.3, -2.0, 1.1, *log_field],
+        ],
+        dtype=torch.float64,
+    )
+    settings = _settings(1 / 120, stride=3)
+    expected = torch.stack(
+        [
+            torch.func.jacfwd(lambda p: simulate_flights(p[None], settings, 5)[0])(row)
+            for row in params
+        ]
+    )
+    actual = flight_jacobian(params, settings, 5)
+    assert actual.shape == (2, 5, 3, 13)
+    torch.testing.assert_close(actual, expected, rtol=1e-11, atol=1e-13)

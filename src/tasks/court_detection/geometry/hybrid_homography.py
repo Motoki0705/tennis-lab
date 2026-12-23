@@ -17,7 +17,13 @@ from .confidence_homography import (
     _has_support,
     estimate_confidence_homography,
 )
-from .line_evidence import FloatArray, LineDiagnostics, LineEvidence, line_residuals
+from .line_evidence import (
+    FloatArray,
+    LineDiagnostics,
+    LineEvidence,
+    line_residual_vector,
+    line_residuals,
+)
 from .observations import KeypointSupport, keypoint_support
 
 
@@ -462,7 +468,7 @@ def estimate_hybrid_homography(
                         projected = project_candidate(unpack(parameters), template)
                         if projected is None:
                             return np.full(2 * int(fixed.sum()) + 2 * len(segments) * config.samples_per_line + len(evidence.points), 100.)
-                        line, _ = line_residuals(projected, segments, evidence, threshold,
+                        line = line_residual_vector(projected, segments, evidence, threshold,
                             samples_per_line=config.samples_per_line, distance_field=field,
                             required_visible=required_visible)
                         kp = selected_kp_residuals(projected, observed, quality, fixed, threshold, support)
@@ -530,7 +536,7 @@ def estimate_hybrid_homography(
                     )
                     if projected is None:
                         return np.full(size, 100.0)
-                    line, _ = line_residuals(
+                    line = line_residual_vector(
                         projected,
                         segments,
                         evidence,
