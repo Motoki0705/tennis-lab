@@ -6,7 +6,7 @@ name (or an explicit ``--repro-dir``) it:
 
 1. Copies the reproducibility bundle (``run.json`` / ``repro.sh`` /
    ``uncommitted.patch`` / ``git_status.txt``) and small metric summaries
-   (``metrics.json`` / ``diagnostic_metrics.json``) out of
+   (``metrics.json`` / ``diagnostic_metrics.json`` / ``test_weights.json``) out of
    the gitignored
    ``.training_queue/`` staging area into git-tracked
    ``knowledge/runs/<run-id>/``.
@@ -54,6 +54,7 @@ BUNDLE_FILES = ("run.json", "repro.sh", "uncommitted.patch", "git_status.txt", "
 METRIC_FILES = (
     "metrics.json",
     "diagnostic_metrics.json",
+    "test_weights.json",
 )
 
 
@@ -91,15 +92,31 @@ def parse_metrics_from_log(log: Path | None) -> dict[str, float]:
     return {}
 
 
-def load_metrics(repro: Path, name: str) -> dict[str, float]:
-    mj = repro / "predictions" / "metrics.json"
-    if mj.exists():
-        try:
-            raw = json.loads(mj.read_text(encoding="utf-8"))
-            return {k: round(float(v), 6) for k, v in raw.items()}
-        except (ValueError, TypeError):
-            pass
-    return parse_metrics_from_log(find_log(name, run_id=repro.name))
+def load_metrics(repro: Path, name: str) -> tuple[dict[str, float], list[str]]:
+    """The headline metrics, and the names of those that the run left undefined."""
+    path = repro / "predictions" / "metrics.json"
+    if not path.exists():
+        return parse_metrics_from_log(find_log(name, run_id=repro.name)), []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        metrics = {k: round(float(v), 6) for k, v in raw.items() if v is not None}
+    except (ValueError, TypeError, AttributeError) as error:
+        raise ValueError(f"unreadable metrics: {path}: {error}") from error
+    return metrics, sorted(raw.keys() - metrics.keys())
+
+
+def tested_weights(repro: Path) -> str:
+    """One line on the weights behind the metrics; empty for runs that did not record them."""
+    path = repro / "predictions" / "test_weights.json"
+    if not path.exists():
+        return ""
+    weights = json.loads(path.read_text(encoding="utf-8"))
+    if weights["checkpoint"] is not None:
+        return f"- metrics は checkpoint `{weights['checkpoint']}` での test の値。\n"
+    return (
+        f"- metrics は学習の最後の重み（{weights['completed_epochs']} epoch、{weights['optimizer_steps']} step）での"
+        " test の値。validation で選んだ checkpoint の値ではない。\n"
+    )
 
 
 def main() -> int:
@@ -138,7 +155,10 @@ def main() -> int:
         issue = int(run["issue"])
     cmd = run.get("command", "")
     config = config_from_command(cmd) or {"model": "", "loss": "", "data": ""}
-    metrics = load_metrics(repro, name)
+    try:
+        metrics, undefined = load_metrics(repro, name)
+    except ValueError as exc:
+        p.error(str(exc))
 
     node_id = args.id or f"run-{name.replace('_', '-')}"
     with registration_lock():
@@ -215,6 +235,7 @@ def main() -> int:
             "## 考察 / Findings\n\n"
             f"<!-- run `{name}` の結果と考察を書く。parents/tags も埋め、"
             " 主要 metrics は frontmatter と一致させること。 -->\n"
+            f"{tested_weights(repro)}"
         )
         write_node(node_path, meta, body)
 
@@ -233,6 +254,8 @@ def main() -> int:
     if run.get("untracked_files") or run.get("unsaved_files"):
         print(f"  not copied (untracked files of the run; knowledge/ is public): {repro / 'untracked.json'}")
     print(f"  metrics: {len(metrics)} | config: {list(config)}")
+    if undefined:
+        print(f"  not recorded (undefined in metrics.json): {', '.join(undefined)}")
     print("Next: write the 考察 body, set parents/tags, then run kg_validate.py")
     return 0
 

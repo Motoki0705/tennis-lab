@@ -398,6 +398,8 @@ class BaseLightningModule(pl.LightningModule):
     ) -> Path | None:
         """Write predictions plus separated headline/diagnostic metric artifacts.
 
+        ``test_weights.json`` names the weights that produced them.
+
         Queue jobs write below their isolated
         ``$TENNIS_REPRO_DIR/predictions`` directory and copy the same files to
         ``run.output_dir/predictions``. Non-queue runs use that run directory
@@ -434,13 +436,36 @@ class BaseLightningModule(pl.LightningModule):
                 json.dumps(diagnostic_metrics, indent=2, ensure_ascii=False),
                 encoding="utf-8",
             )
+        (out_dir / "test_weights.json").write_text(
+            json.dumps(self._tested_weights(), indent=2) + "\n", encoding="utf-8"
+        )
         if run_predictions != out_dir:
             run_predictions.mkdir(parents=True, exist_ok=True)
-            for name in ("pred_test.npz", "metrics.json", "diagnostic_metrics.json"):
+            for name in (
+                "pred_test.npz",
+                "metrics.json",
+                "diagnostic_metrics.json",
+                "test_weights.json",
+            ):
                 source = out_dir / name
                 if source.is_file():
                     shutil.copy2(source, run_predictions / name)
         return npz_path
+
+    def _tested_weights(self) -> dict[str, Any]:
+        """Name the tested checkpoint file, or the training progress of a live model.
+
+        The automatic test after training runs on the final weights, which are
+        easily mistaken for the checkpoint that validation selected.
+        """
+        checkpoint = self.trainer.ckpt_path
+        if checkpoint is not None:
+            return {"checkpoint": Path(checkpoint).name}
+        return {
+            "checkpoint": None,
+            "completed_epochs": self.trainer.current_epoch,
+            "optimizer_steps": self.trainer.global_step,
+        }
 
     def _estimate_total_steps(self) -> int:
         max_epochs = int(self.max_epochs)

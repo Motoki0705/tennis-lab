@@ -22,6 +22,9 @@ from src.tasks.base.training.lightning_module import BaseLightningModule
 from src.tasks.base.training.qualitative_saving import save_qualitative_clip
 from src.tasks.base.training.runner import BaseTrainingRunner
 from src.utils.paths import PROJECT_ROOT
+from tests.support.tasks.base.training.lightning_module_fixtures import (
+    attach_trainer,
+)
 
 
 class _FixtureData(pl.LightningDataModule):
@@ -169,6 +172,18 @@ def test_named_run_writes_real_artifacts_on_cpu(
     assert json.loads((run / "predictions/diagnostic_metrics.json").read_text()) == {
         "fixture_batches": 1
     }
+    # The automatic test runs on the final weights, not on the best checkpoint.
+    weights = run / "predictions/test_weights.json"
+    assert json.loads(weights.read_text()) == {
+        "checkpoint": None,
+        "completed_epochs": 1,
+        "optimizer_steps": 1,
+    }
+    module = _FixtureModel(cfg)
+    trainer = attach_trainer(module)
+    with runner.resume_checkpoint_load_env(str(checkpoint)):
+        trainer.test(module, datamodule=_FixtureData(), ckpt_path=checkpoint)
+    assert json.loads(weights.read_text()) == {"checkpoint": "last.ckpt"}
     assert not (tmp_path / "media").exists()
     assert not (tmp_path / "weights").exists()
     before = (run / "config.yaml").read_bytes()
