@@ -1,34 +1,22 @@
 # Session id — Claude Code
 
-Status: **validated** (Claude Code 2.x, this repo).
-
-## Your own session id
-
-Claude Code exports it as an environment variable:
+Claude Code exports its session id to every command it runs:
 
 ```bash
 echo "$CLAUDE_CODE_SESSION_ID"     # e.g. d22b7d68-7d91-4a6f-862d-434085e5d2d9
 ```
 
-It equals the transcript filename under
-`~/.claude/projects/<cwd-with-slashes-as-dashes>/<session-id>.jsonl`. As a
-fallback (e.g. if the env var is unset), the newest transcript for this repo:
+It is the name of the transcript,
+`~/.claude/projects/<cwd-with-slashes-as-dashes>/<session-id>.jsonl`. Several
+sessions work on this repository at the same time, so do not take the newest
+transcript for your own.
 
-```bash
-ls -t ~/.claude/projects/-home-kamimura-projects-tennis-lab/*.jsonl \
-  | head -1 | xargs -n1 basename | sed 's/\.jsonl$//'
-```
-
-## Enqueue training with attribution
+Subagents of the Agent tool run in the same session and see the same id. They do
+not add jobs: they return the specification, and the conversation that owns the
+work [adds it](../SKILL.md#reserving-a-place-in-the-queue).
 
 ```bash
 Q=.agents/skills/training-queue/scripts/training_queue.sh
 bash "$Q" add "python -m src.tasks.plcs.scripts.train model=... loss=... data=..." \
     --name i525_asym --provider claude --session "$CLAUDE_CODE_SESSION_ID" --issue 525
 ```
-
-## Delegating to a fresh sub-session (orchestration)
-
-Sub-agents spawned via the Agent tool are themselves Claude Code sessions and
-each has its own `$CLAUDE_CODE_SESSION_ID`; the sub-agent reads it the same way
-and passes it to `training_queue.sh add`.

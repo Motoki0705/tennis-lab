@@ -54,6 +54,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [ops/cleanup/](ops/cleanup/README.md) | worktreeを持たないmerge済みbranchの自動削除と、期限前のcleanなworktreeの手動削除・候補一覧 |
 | [ops/storage_tier/](ops/storage_tier/README.md) | D:作業実体とE:正本ミラーの配置規約、SHA-256照合・手動取得・atimeによる単位削除と日次user timer |
 | [ops/d_capacity/](ops/d_capacity/README.md) | 物理D:の空き監視、queue・agentの新規起動判定、Windows通知 |
+| [ops/training_queue/](ops/training_queue/systemd/tennis-lab-gpu-queue.service) | ローカルGPUの[training queue](skills/training-queue/SKILL.md#resident-service)を常駐させるuser service |
 | [ops/worktree_cleanup/](ops/worktree_cleanup/README.md) | `.claude/worktrees/` のうち、未保存の作業も保護ロックもないworktreeを、作成から保持期間の経過後に期限削除する |
 | [ops/issues/](ops/issues/README.md) | Issueの起票・ラベルと、既存Issueの読み取り |
 

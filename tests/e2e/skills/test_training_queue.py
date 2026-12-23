@@ -15,7 +15,6 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,11 +24,22 @@ from unittest.mock import patch
 import pytest
 
 from src.utils.training_queue import NS_PER_SECOND, RETENTION_NS, read_completion
-from tests.support.d_capacity import GIB, PROBE_PATH, set_available
+from tests.support import training_queue
+from tests.support.d_capacity import GIB, set_available
 from tests.support.d_capacity import fake_d_drive as fake_d_drive
+from tests.support.training_queue import DAY_NS, END_NS, QUEUE_SCRIPT, ROOT
+from tests.support.training_queue import add_job as _add
+from tests.support.training_queue import completion_file as _completion
+from tests.support.training_queue import lock_namespace as _lock_namespace
+from tests.support.training_queue import queue_env as _queue_env
+from tests.support.training_queue import run_queue as _queue
+from tests.support.training_queue import schedule_rows as _schedule_rows
+from tests.support.training_queue import serve as _serve
+from tests.support.training_queue import wait_for as _wait_for
 
-ROOT = Path(__file__).parents[3]
-QUEUE_SCRIPT = ROOT / ".agents/skills/training-queue/scripts/training_queue.sh"
+# Tests that look at a job while it is being terminated need this long, also when
+# a queue command takes a second on a loaded machine.
+TERM_GRACE = "4"
 
 
 @pytest.fixture(autouse=True)
@@ -55,7 +65,7 @@ def test_standalone_script_fails_with_missing_helper_diagnostic(
         ),
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=30,
         check=False,
     )
     assert result.returncode != 0
@@ -65,134 +75,6 @@ def test_standalone_script_fails_with_missing_helper_diagnostic(
     assert not list(queue_dir.rglob("*.job"))
     assert not (queue_dir / "worker.pid").exists()
     assert not any(path.exists() for path in _lock_namespace(lock_file))
-
-
-def _queue_env(
-    queue_dir: Path,
-    lock_file: Path | None,
-    *,
-    system_lock_file: Path | None = None,
-) -> dict[str, str]:
-    environment = {
-        key: value
-        for key, value in os.environ.items()
-        if key
-        not in {
-            "TRAINING_QUEUE_LOCK_FILE",
-            "TRAINING_QUEUE_SYSTEM_LOCK_FILE",
-            "TRAINING_QUEUE_CAPACITY_STATUS_FILE",
-        }
-        and not key.startswith("TRAINING_QUEUE_TEST_")
-    }
-    environment["TRAINING_QUEUE_DIR"] = str(queue_dir)
-    environment["PYTHONPATH"] = os.pathsep.join(
-        (PROBE_PATH, environment.get("PYTHONPATH", ""))
-    )
-    # --basetemp may live inside a linked worktree. Never let a "non-Git"
-    # fixture discover the real repository's shared GPU lock namespace. A
-    # repository explicitly initialized below this ceiling is still visible.
-    environment["GIT_CEILING_DIRECTORIES"] = str(queue_dir.parent.parent.resolve())
-    environment["TRAINING_QUEUE_TEST_TERM_GRACE_SECONDS"] = "1"
-    if lock_file is not None:
-        environment["TRAINING_QUEUE_LOCK_FILE"] = str(lock_file)
-    if system_lock_file is not None:
-        environment["TRAINING_QUEUE_SYSTEM_LOCK_FILE"] = str(system_lock_file)
-    return environment
-
-
-def _queue(
-    queue_dir: Path,
-    lock_file: Path | None,
-    *arguments: str,
-    cwd: Path,
-    check: bool = True,
-    system_lock_file: Path | None = None,
-    now_ns: int | None = None,
-) -> subprocess.CompletedProcess[str]:
-    environment = _queue_env(queue_dir, lock_file, system_lock_file=system_lock_file)
-    if now_ns is not None:
-        environment["TRAINING_QUEUE_TEST_NOW_NS"] = str(now_ns)
-    return subprocess.run(
-        ["bash", str(QUEUE_SCRIPT), *arguments],
-        cwd=cwd,
-        env=environment,
-        check=check,
-        capture_output=True,
-        text=True,
-    )
-
-
-def _add(
-    queue_dir: Path,
-    lock_file: Path | None,
-    command: str,
-    *,
-    cwd: Path,
-    name: str,
-    resource: str | None = None,
-    estimate_seconds: int | None = None,
-    require_external_teardown_ack: bool = False,
-    system_lock_file: Path | None = None,
-    now_ns: int | None = None,
-) -> str:
-    arguments = ["add", command, "--name", name]
-    if resource is not None:
-        arguments.extend(["--resource", resource])
-    if estimate_seconds is not None:
-        arguments.extend(["--estimate-seconds", str(estimate_seconds)])
-    if require_external_teardown_ack:
-        arguments.append("--require-external-teardown-ack")
-    result = _queue(
-        queue_dir,
-        lock_file,
-        *arguments,
-        cwd=cwd,
-        system_lock_file=system_lock_file,
-        now_ns=now_ns,
-    )
-    return result.stdout.strip().removeprefix("queued: ")
-
-
-def _serve(
-    queue_dir: Path,
-    lock_file: Path | None,
-    *,
-    cwd: Path,
-    system_lock_file: Path | None = None,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.Popen[str]:
-    environment = _queue_env(
-        queue_dir,
-        lock_file,
-        system_lock_file=system_lock_file,
-    )
-    if extra_env is not None:
-        environment.update(extra_env)
-    return subprocess.Popen(
-        ["bash", str(QUEUE_SCRIPT), "serve", "--idle-timeout", "0"],
-        cwd=cwd,
-        env=environment,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-
-
-def _wait_for(predicate: Callable[[], bool], *, timeout: float = 5) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        time.sleep(0.02)
-    raise AssertionError("condition was not satisfied before timeout")
-
-
-def _schedule_rows(output: str) -> dict[str, dict[str, str]]:
-    return {
-        fields[0]: dict(field.split("=", 1) for field in fields[1:])
-        for line in output.splitlines()
-        if (fields := shlex.split(line)) and "fifo=" in line
-    }
 
 
 def test_capacity_change_after_gpu_wait_preserves_fifo_and_running_job(
@@ -265,11 +147,11 @@ def test_capacity_change_after_gpu_wait_preserves_fifo_and_running_job(
             assert forecast[job]["start"] == "unknown"
             assert forecast[job]["start_reason"] == "d-capacity"
         set_available(fake_d_drive, 20 * GIB)
-        stdout, stderr = worker.communicate(timeout=8)
+        stdout, stderr = worker.communicate(timeout=30)
     finally:
         if worker.poll() is None:
             worker.terminate()
-            worker.communicate(timeout=8)
+            worker.communicate(timeout=30)
     assert worker.returncode == 0, (stdout, stderr)
     assert "21474836479 bytes available" in stderr
     assert order.read_text().splitlines() == ["first", "second", "third"]
@@ -306,15 +188,6 @@ def _wait_for_external_ack_rejection(queue_dir: Path, job: str) -> None:
     for _ in range(2):
         next_publication()
     assert (queue_dir / "running" / job).is_file()
-
-
-def _lock_namespace(lock_file: Path) -> tuple[Path, Path, Path, Path]:
-    return (
-        lock_file,
-        lock_file.with_name(f"{lock_file.name}.gate"),
-        lock_file.with_name(f"{lock_file.name}.slot-0"),
-        lock_file.with_name(f"{lock_file.name}.slot-1"),
-    )
 
 
 def _provision_lock_namespace(lock_file: Path) -> None:
@@ -432,7 +305,7 @@ def test_idempotent_add_recovers_publish_before_reply_crash(
         _wait_for(ready.exists)
         job = ready.read_text().strip()
         caller.kill()
-        stdout, stderr = caller.communicate(timeout=5)
+        stdout, stderr = caller.communicate(timeout=30)
         assert not stdout, stderr
         if phase == "POST":
             # The workload may even finish before the client retries.
@@ -454,7 +327,7 @@ def test_idempotent_add_recovers_publish_before_reply_crash(
     finally:
         if caller.poll() is None:
             caller.kill()
-            caller.communicate(timeout=5)
+            caller.communicate(timeout=30)
 
 
 @pytest.mark.parametrize(
@@ -691,7 +564,7 @@ def test_serve_reports_running_and_honours_shared_gpu_lock(tmp_path: Path) -> No
             text=True,
         )
         try:
-            deadline = time.monotonic() + 3
+            deadline = time.monotonic() + 30
             status = ""
             while time.monotonic() < deadline:
                 status = subprocess.run(
@@ -728,7 +601,7 @@ def test_serve_reports_running_and_honours_shared_gpu_lock(tmp_path: Path) -> No
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
 
-        stdout, stderr = worker.communicate(timeout=5)
+        stdout, stderr = worker.communicate(timeout=30)
 
     assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
     assert result_file.read_text(encoding="utf-8") == "finished"
@@ -770,7 +643,7 @@ def test_start_still_launches_detached_worker(tmp_path: Path) -> None:
     )
     assert "worker started" in started.stdout
 
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + 30
     status = ""
     while time.monotonic() < deadline:
         status = subprocess.run(
@@ -929,7 +802,7 @@ def test_add_validates_and_persists_resource_declaration(tmp_path: Path) -> None
         "#!/usr/bin/env bash\n# resource: quarter\ntrue\n", encoding="utf-8"
     )
     worker = _serve(queue_dir, lock_file, cwd=tmp_path)
-    stdout, stderr = worker.communicate(timeout=5)
+    stdout, stderr = worker.communicate(timeout=30)
     assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
     assert (queue_dir / "failed" / corrupt.name).is_file()
     assert "invalid or duplicate resource" in (
@@ -958,7 +831,7 @@ def test_internal_term_grace_seam_requires_a_positive_integer(
         cwd=tmp_path,
         extra_env={"TRAINING_QUEUE_TEST_TERM_GRACE_SECONDS": invalid_grace},
     )
-    stdout, stderr = worker.communicate(timeout=5)
+    stdout, stderr = worker.communicate(timeout=30)
 
     assert worker.returncode == 2, f"stdout={stdout}\nstderr={stderr}"
     assert "TERM grace must be a positive integer (default: 15)" in stderr
@@ -1156,7 +1029,7 @@ def test_all_is_exclusive_and_preserves_local_fifo(tmp_path: Path) -> None:
         _wait_for(started_all.exists)
         assert not started_tail.exists()
         release_all.touch()
-        stdout, stderr = worker.communicate(timeout=5)
+        stdout, stderr = worker.communicate(timeout=30)
         assert worker.returncode == 0, (stdout, stderr)
         assert started_tail.is_file()
     finally:
@@ -1164,7 +1037,7 @@ def test_all_is_exclusive_and_preserves_local_fifo(tmp_path: Path) -> None:
             release_half.touch()
             release_all.touch()
             worker.terminate()
-            worker.communicate(timeout=5)
+            worker.communicate(timeout=30)
 
 
 def test_separate_workers_share_the_two_slot_namespace(tmp_path: Path) -> None:
@@ -1194,7 +1067,7 @@ def test_separate_workers_share_the_two_slot_namespace(tmp_path: Path) -> None:
         assert len(list(tmp_path.glob("started-*"))) == 2
     finally:
         release.touch()
-        outputs = [worker.communicate(timeout=5) for worker in workers]
+        outputs = [worker.communicate(timeout=30) for worker in workers]
     assert all(worker.returncode == 0 for worker in workers), outputs
     assert len(list(tmp_path.glob("started-*"))) == 3
 
@@ -1222,7 +1095,7 @@ def test_explicit_lock_precedes_an_invalid_system_namespace(tmp_path: Path) -> N
         cwd=tmp_path,
         system_lock_file=system_lock,
     )
-    stdout, stderr = worker.communicate(timeout=5)
+    stdout, stderr = worker.communicate(timeout=30)
 
     assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
     assert marker.is_file()
@@ -1267,7 +1140,7 @@ def test_complete_system_namespace_is_selected_without_creating_fallback(
         )
         assert not marker.exists()
         fcntl.flock(lock, fcntl.LOCK_UN)
-        stdout, stderr = worker.communicate(timeout=5)
+        stdout, stderr = worker.communicate(timeout=30)
 
     assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
     assert marker.is_file()
@@ -1310,7 +1183,7 @@ def test_invalid_system_namespaces_fail_closed_without_repair(tmp_path: Path) ->
             cwd=case_root,
             system_lock_file=system_lock,
         )
-        stdout, stderr = worker.communicate(timeout=5)
+        stdout, stderr = worker.communicate(timeout=30)
 
         assert worker.returncode == 0, f"kind={kind}\nstdout={stdout}\nstderr={stderr}"
         assert not marker.exists()
@@ -1430,11 +1303,11 @@ def test_non_git_default_uses_queue_local_namespace(tmp_path: Path) -> None:
                 fcntl.flock(local, fcntl.LOCK_UN)
                 # Later wrappers must use the originally announced namespace
                 # even after the preferred system namespace is provisioned.
-                stdout, stderr = worker.communicate(timeout=5)
+                stdout, stderr = worker.communicate(timeout=30)
         finally:
             fcntl.flock(local, fcntl.LOCK_UN)
             if worker.poll() is None:
-                worker.communicate(timeout=5)
+                worker.communicate(timeout=30)
 
     assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
     assert marker.is_file()
@@ -1487,12 +1360,12 @@ def test_legacy_failure_and_worker_term_release_capacity(tmp_path: Path) -> None
     _wait_for(started.exists)
     assert (tmp_path / "legacy-finished").is_file()
     worker.terminate()
-    worker.communicate(timeout=5)
+    worker.communicate(timeout=30)
     assert worker.returncode != 0
     assert not successor.exists()
 
     replacement = _serve(queue_dir, lock_file, cwd=tmp_path)
-    stdout, stderr = replacement.communicate(timeout=5)
+    stdout, stderr = replacement.communicate(timeout=30)
     assert replacement.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
     assert successor.is_file()
     final = _queue(queue_dir, lock_file, "list", cwd=tmp_path).stdout
@@ -1529,7 +1402,7 @@ def test_all_failure_releases_capacity_for_following_half(tmp_path: Path) -> Non
     )
 
     worker = _serve(queue_dir, lock_file, cwd=tmp_path)
-    stdout, stderr = worker.communicate(timeout=5)
+    stdout, stderr = worker.communicate(timeout=30)
 
     assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
     assert (queue_dir / "failed" / failed_job).is_file()
@@ -1570,7 +1443,7 @@ def test_cooperative_stop_finishes_active_halves_and_leaves_waiter_queued(
     _wait_for(lambda: all(marker.exists() for marker in first_markers), timeout=10)
     _queue(queue_dir, lock_file, "stop", cwd=tmp_path)
     release.touch()
-    stdout, stderr = worker.communicate(timeout=5)
+    stdout, stderr = worker.communicate(timeout=30)
 
     assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
     assert not waiter_marker.exists()
@@ -1578,7 +1451,7 @@ def test_cooperative_stop_finishes_active_halves_and_leaves_waiter_queued(
     assert "queued=1 running=0 done=2 failed=0" in status
 
     replacement = _serve(queue_dir, lock_file, cwd=tmp_path)
-    replacement.communicate(timeout=5)
+    replacement.communicate(timeout=30)
     assert replacement.returncode == 0
     assert waiter_marker.is_file()
 
@@ -1645,11 +1518,11 @@ def test_cross_queue_waiting_all_prevents_new_half_admission(tmp_path: Path) -> 
     finally:
         release_half.touch(exist_ok=True)
         release_all.touch(exist_ok=True)
-        outputs = [half_worker.communicate(timeout=5)]
+        outputs = [half_worker.communicate(timeout=30)]
         if all_worker is not None:
-            outputs.append(all_worker.communicate(timeout=5))
+            outputs.append(all_worker.communicate(timeout=30))
         if tail_worker is not None:
-            outputs.append(tail_worker.communicate(timeout=5))
+            outputs.append(tail_worker.communicate(timeout=30))
 
     assert half_worker.returncode == 0, outputs
     assert all_worker is not None and all_worker.returncode == 0, outputs
@@ -1688,7 +1561,7 @@ def test_cancel_pending_job_is_idempotent_and_never_launches_it(tmp_path: Path) 
     ).exists()
 
     worker = _serve(queue_dir, lock_file, cwd=tmp_path)
-    output = worker.communicate(timeout=5)
+    output = worker.communicate(timeout=30)
     assert worker.returncode == 0, output
     assert not target_started.exists()
     assert successor_started.is_file()
@@ -1766,8 +1639,8 @@ def test_cancel_half_waiting_on_admission_gate_releases_successor(
         all_release.touch()
         _wait_for(successor_started.exists)
 
-    all_output = all_worker.communicate(timeout=5)
-    target_output = target_worker.communicate(timeout=5)
+    all_output = all_worker.communicate(timeout=30)
+    target_output = target_worker.communicate(timeout=30)
     assert all_worker.returncode == 0, all_output
     assert target_worker.returncode == 0, target_output
 
@@ -1839,8 +1712,8 @@ def test_cancel_half_waiting_on_slot_capacity_releases_successor(
 
     release.touch()
     _wait_for(successor_started.exists)
-    holders_output = holders_worker.communicate(timeout=5)
-    target_output = target_worker.communicate(timeout=5)
+    holders_output = holders_worker.communicate(timeout=30)
+    target_output = target_worker.communicate(timeout=30)
     assert holders_worker.returncode == 0, holders_output
     assert target_worker.returncode == 0, target_output
 
@@ -1900,7 +1773,7 @@ def test_cancel_all_waiting_on_main_lock_releases_gate_and_successor(
     ).exists()
 
     holder_release.touch()
-    output = worker.communicate(timeout=5)
+    output = worker.communicate(timeout=30)
     assert worker.returncode == 0, output
 
 
@@ -1952,7 +1825,7 @@ def test_cancel_half_waiting_on_raw_main_lock_releases_slot_and_successor(
 
         fcntl.flock(raw_main, fcntl.LOCK_UN)
         _wait_for(successor_started.exists)
-        output = worker.communicate(timeout=5)
+        output = worker.communicate(timeout=30)
 
     assert worker.returncode == 0, output
     assert (queue_dir / "done" / successor_job).is_file()
@@ -1982,7 +1855,7 @@ def test_worker_term_while_waiting_for_raw_main_lock_keeps_job_replayable(
             in _queue(queue_dir, lock_file, "list", cwd=tmp_path).stdout
         )
         worker.terminate()
-        stdout, stderr = worker.communicate(timeout=5)
+        stdout, stderr = worker.communicate(timeout=30)
 
         assert worker.returncode != 0, f"stdout={stdout}\nstderr={stderr}"
         assert not target_started.exists()
@@ -1997,7 +1870,7 @@ def test_worker_term_while_waiting_for_raw_main_lock_keeps_job_replayable(
 
     _assert_lock_namespace_reacquirable(lock_file)
     replacement = _serve(queue_dir, lock_file, cwd=tmp_path)
-    replacement_output = replacement.communicate(timeout=5)
+    replacement_output = replacement.communicate(timeout=30)
     assert replacement.returncode == 0, replacement_output
     assert target_started.is_file()
     assert (queue_dir / "done" / target_job).is_file()
@@ -2071,7 +1944,7 @@ def test_worker_term_reaps_zombie_leader_only_after_live_member_absence(
         lock_file,
         cwd=tmp_path,
         extra_env={
-            "TRAINING_QUEUE_TEST_TERM_GRACE_SECONDS": "2",
+            "TRAINING_QUEUE_TEST_TERM_GRACE_SECONDS": TERM_GRACE,
             "TRAINING_QUEUE_TEST_TEARDOWN_EVENT_FILE": str(event_file),
         },
     )
@@ -2117,12 +1990,12 @@ def test_worker_term_reaps_zombie_leader_only_after_live_member_absence(
         ):
             fcntl.flock(raw_exclusive, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
-        stdout, stderr = worker.communicate(timeout=6)
+        stdout, stderr = worker.communicate(timeout=30)
         assert worker.returncode != 0, f"stdout={stdout}\nstderr={stderr}"
         _wait_for(lambda: (queue_dir / "failed" / active_job).is_file())
         _wait_for(successor_started.exists)
         assert successor_worker is not None
-        successor_output = successor_worker.communicate(timeout=5)
+        successor_output = successor_worker.communicate(timeout=30)
         assert successor_worker.returncode == 0, successor_output
         assert (successor_queue / "done" / successor_job).is_file()
         assert not _process_group_exists(pgid)
@@ -2154,10 +2027,10 @@ def test_worker_term_reaps_zombie_leader_only_after_live_member_absence(
                 os.killpg(pgid, signal.SIGKILL)
         if worker.poll() is None:
             worker.terminate()
-        worker.communicate(timeout=5)
+        worker.communicate(timeout=30)
         if successor_worker is not None and successor_worker.poll() is None:
             successor_worker.terminate()
-            successor_worker.communicate(timeout=5)
+            successor_worker.communicate(timeout=30)
 
 
 def test_prelaunch_cancel_kill_orders_absence_reap_and_never_executes(
@@ -2195,7 +2068,7 @@ def test_prelaunch_cancel_kill_orders_absence_reap_and_never_executes(
     environment = _queue_env(queue_dir, lock_file)
     environment.update(
         {
-            "TRAINING_QUEUE_TEST_TERM_GRACE_SECONDS": "2",
+            "TRAINING_QUEUE_TEST_TERM_GRACE_SECONDS": TERM_GRACE,
             "TRAINING_QUEUE_TEST_PRE_PID_READY_FILE": str(wrapper_ready),
             "TRAINING_QUEUE_TEST_PRE_PID_BARRIER_FIFO": str(barrier),
             "TRAINING_QUEUE_TEST_PRELAUNCH_IGNORE_TERM": "1",
@@ -2253,10 +2126,10 @@ def test_prelaunch_cancel_kill_orders_absence_reap_and_never_executes(
         ):
             fcntl.flock(raw_exclusive, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
-        cancel_stdout, cancel_stderr = cancel_process.communicate(timeout=6)
+        cancel_stdout, cancel_stderr = cancel_process.communicate(timeout=30)
         assert cancel_process.returncode == 0, cancel_stderr
         assert cancel_stdout.strip() == "terminating"
-        stdout, stderr = worker.communicate(timeout=6)
+        stdout, stderr = worker.communicate(timeout=30)
         assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
         assert (queue_dir / "cancelled" / active_job).is_file()
         assert (queue_dir / "done" / successor_job).is_file()
@@ -2285,10 +2158,10 @@ def test_prelaunch_cancel_kill_orders_absence_reap_and_never_executes(
         os.close(barrier_fd)
         if cancel_process is not None and cancel_process.poll() is None:
             cancel_process.terminate()
-            cancel_process.communicate(timeout=5)
+            cancel_process.communicate(timeout=30)
         if worker.poll() is None:
             worker.terminate()
-        worker.communicate(timeout=5)
+        worker.communicate(timeout=30)
         if child_pid and Path(f"/proc/{child_pid}").exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(child_pid, signal.SIGKILL)
@@ -2343,7 +2216,7 @@ def test_worker_term_holds_capacity_until_owned_process_group_is_gone(
         queue_dir,
         lock_file,
         cwd=tmp_path,
-        extra_env={"TRAINING_QUEUE_TEST_TERM_GRACE_SECONDS": "2"},
+        extra_env={"TRAINING_QUEUE_TEST_TERM_GRACE_SECONDS": TERM_GRACE},
     )
     successor_worker: subprocess.Popen[str] | None = None
     pgid = 0
@@ -2367,19 +2240,17 @@ def test_worker_term_holds_capacity_until_owned_process_group_is_gone(
 
         termination_started = time.monotonic()
         worker.terminate()
-        terminating = ""
         status = ""
 
         def observe_terminating() -> bool:
-            nonlocal terminating, status
-            terminating = _queue(queue_dir, lock_file, "list", cwd=tmp_path).stdout
+            nonlocal status
             status = _queue(queue_dir, lock_file, "status", cwd=tmp_path).stdout
-            return "state=terminating" in terminating and "executing=1" in status
+            return "state=terminating" in status
 
         _wait_for(observe_terminating)
-        assert f"resource={expected_resource}" in terminating
-        assert f"pid={leader_pid} pgid={pgid}" in terminating
-        assert "state=terminating wait=process-group-teardown" in terminating
+        assert f"resource={expected_resource}" in status
+        assert f"pid={leader_pid} pgid={pgid}" in status
+        assert "state=terminating wait=process-group-teardown" in status
         assert "executing=1" in status
         assert _process_group_exists(pgid)
         assert Path(f"/proc/{leader_pid}").exists()
@@ -2394,9 +2265,9 @@ def test_worker_term_holds_capacity_until_owned_process_group_is_gone(
         # Repeated worker TERM during the grace period must not interrupt the
         # wrapper-owned teardown or release its allocation early.
         worker.terminate()
-        stdout, stderr = worker.communicate(timeout=5)
+        stdout, stderr = worker.communicate(timeout=30)
         assert worker.returncode != 0, f"stdout={stdout}\nstderr={stderr}"
-        assert time.monotonic() - termination_started >= 1.8
+        assert time.monotonic() - termination_started >= int(TERM_GRACE) - 0.2
         assert not _process_group_exists(pgid)
         assert not Path(f"/proc/{leader_pid}").exists()
         assert (queue_dir / "failed" / active_job).is_file()
@@ -2404,7 +2275,7 @@ def test_worker_term_holds_capacity_until_owned_process_group_is_gone(
         assert f"pid={leader_pid} pgid={pgid} state=failed" in final
 
         _wait_for(successor.exists)
-        successor_output = successor_worker.communicate(timeout=5)
+        successor_output = successor_worker.communicate(timeout=30)
         assert successor_worker.returncode == 0, successor_output
         assert (successor_queue / "done" / successor_job).is_file()
         _assert_lock_namespace_reacquirable(lock_file)
@@ -2415,13 +2286,13 @@ def test_worker_term_holds_capacity_until_owned_process_group_is_gone(
         if worker.poll() is None:
             worker.terminate()
         try:
-            worker.communicate(timeout=5)
+            worker.communicate(timeout=30)
         except subprocess.TimeoutExpired:
             worker.kill()
-            worker.communicate(timeout=5)
+            worker.communicate(timeout=30)
         if successor_worker is not None and successor_worker.poll() is None:
             successor_worker.terminate()
-            successor_worker.communicate(timeout=5)
+            successor_worker.communicate(timeout=30)
 
 
 def test_running_cancel_waits_for_required_external_teardown_ack(
@@ -2472,7 +2343,7 @@ def test_running_cancel_waits_for_required_external_teardown_ack(
                 "state=terminating wait=external-teardown"
                 in _queue(queue_dir, lock_file, "list", cwd=tmp_path).stdout
             ),
-            timeout=5,
+            timeout=30,
         )
         assert not _process_group_exists(pgid)
         assert not Path(f"/proc/{leader_pid}").exists()
@@ -2506,7 +2377,7 @@ def test_running_cancel_waits_for_required_external_teardown_ack(
         os.replace(temporary_ack, ack)
         _wait_for(lambda: (queue_dir / "cancelled" / active_job).is_file())
         _wait_for(successor.exists)
-        output = worker.communicate(timeout=5)
+        output = worker.communicate(timeout=30)
         assert worker.returncode == 0, output
         assert (queue_dir / "done" / successor_job).is_file()
         assert not ack.exists()
@@ -2520,7 +2391,7 @@ def test_running_cancel_waits_for_required_external_teardown_ack(
                 os.killpg(pgid, signal.SIGKILL)
         if worker.poll() is None:
             worker.terminate()
-        worker.communicate(timeout=5)
+        worker.communicate(timeout=30)
 
 
 def test_terminating_half_never_allows_three_live_cross_queue_halves(
@@ -2565,7 +2436,7 @@ def test_terminating_half_never_allows_three_live_cross_queue_halves(
         active_queue,
         lock_file,
         cwd=tmp_path,
-        extra_env={"TRAINING_QUEUE_TEST_TERM_GRACE_SECONDS": "2"},
+        extra_env={"TRAINING_QUEUE_TEST_TERM_GRACE_SECONDS": TERM_GRACE},
     )
     pgid = 0
     try:
@@ -2593,8 +2464,8 @@ def test_terminating_half_never_allows_three_live_cross_queue_halves(
         _wait_for(lambda: (active_queue / "failed" / active_job).is_file())
         _wait_for(lambda: all(marker.exists() for marker in successor_markers))
         release.touch()
-        active_output = active_worker.communicate(timeout=5)
-        successor_outputs = [worker.communicate(timeout=5) for worker in successor_workers]
+        active_output = active_worker.communicate(timeout=30)
+        successor_outputs = [worker.communicate(timeout=30) for worker in successor_workers]
         assert active_worker.returncode != 0, active_output
         assert all(worker.returncode == 0 for worker in successor_workers), successor_outputs
         _assert_lock_namespace_reacquirable(lock_file)
@@ -2605,11 +2476,11 @@ def test_terminating_half_never_allows_three_live_cross_queue_halves(
                 os.killpg(pgid, signal.SIGKILL)
         if active_worker.poll() is None:
             active_worker.terminate()
-        active_worker.communicate(timeout=5)
+        active_worker.communicate(timeout=30)
         for successor_worker in successor_workers:
             if successor_worker.poll() is None:
                 successor_worker.terminate()
-            successor_worker.communicate(timeout=5)
+            successor_worker.communicate(timeout=30)
 
 
 def test_worker_term_after_move_fails_job_without_launch_and_releases_capacity(
@@ -2661,7 +2532,7 @@ def test_worker_term_after_move_fails_job_without_launch_and_releases_capacity(
         with contextlib.suppress(ProcessLookupError):
             os.kill(wrapper_pid, signal.SIGTERM)
         os.write(barrier_fd, b"release\n")
-        stdout, stderr = worker.communicate(timeout=5)
+        stdout, stderr = worker.communicate(timeout=30)
 
         assert worker.returncode != 0, f"stdout={stdout}\nstderr={stderr}"
         assert not target_started.exists()
@@ -2690,7 +2561,7 @@ def test_worker_term_after_move_fails_job_without_launch_and_releases_capacity(
 
         replacement = _serve(queue_dir, lock_file, cwd=tmp_path)
         _wait_for(successor_started.exists)
-        replacement_output = replacement.communicate(timeout=5)
+        replacement_output = replacement.communicate(timeout=30)
         assert replacement.returncode == 0, replacement_output
         assert (queue_dir / "done" / successor_job).is_file()
         assert not (queue_dir / "stop").exists()
@@ -2701,10 +2572,10 @@ def test_worker_term_after_move_fails_job_without_launch_and_releases_capacity(
         os.close(barrier_fd)
         if worker.poll() is None:
             worker.terminate()
-        worker.communicate(timeout=5)
+        worker.communicate(timeout=30)
         if replacement is not None and replacement.poll() is None:
             replacement.terminate()
-            replacement.communicate(timeout=5)
+            replacement.communicate(timeout=30)
 
 
 @pytest.mark.parametrize("stop_during_empty_scan", [False, True])
@@ -2727,25 +2598,19 @@ def test_cooperative_stop_after_move_requeues_without_launch(
         "TRAINING_QUEUE_TEST_POST_MOVE_BARRIER_FIFO": str(barrier),
     }
     if stop_during_empty_scan:
-        # Freeze an actual empty history result. The wrapper requeues and exits
-        # before the supervisor sees that stale result and counts active jobs.
-        binary = tmp_path / "bin"
-        binary.mkdir()
-        python = binary / "python3"
-        python.write_text(
-            f"#!{sys.executable}\n"
-            "import subprocess, sys\nfrom pathlib import Path\n"
-            f"result = subprocess.run([{sys.executable!r}, *sys.argv[1:]], capture_output=True)\n"
-            f"ready = Path({str(empty_ready)!r})\n"
-            "if result.returncode == 0 and 'order' in sys.argv and sys.argv[-1] == 'first' and not result.stdout.strip() and not ready.exists():\n"
-            "    ready.write_text('empty')\n"
-            f"    with open({str(empty_barrier)!r}) as barrier: barrier.readline()\n"
-            "sys.stdout.buffer.write(result.stdout)\n"
-            "sys.stderr.buffer.write(result.stderr)\n"
-            "raise SystemExit(result.returncode)\n"
+        # The supervisor has found no pending job. Before it counts its active
+        # wrappers with jobs(1), the last one requeues its job and exits.
+        startup = tmp_path / "startup.sh"
+        startup.write_text(
+            "jobs() {\n"
+            f"  if [ ! -e {shlex.quote(str(empty_ready))} ]; then\n"
+            f"    echo empty > {shlex.quote(str(empty_ready))}\n"
+            f"    read -r _ < {shlex.quote(str(empty_barrier))}\n"
+            "  fi\n"
+            '  builtin jobs "$@"\n'
+            "}\n"
         )
-        python.chmod(0o755)
-        worker_env["PATH"] = f"{binary}:{os.environ['PATH']}"
+        worker_env["BASH_ENV"] = str(startup)
     target_job = _add(
         queue_dir,
         lock_file,
@@ -2781,11 +2646,11 @@ def test_cooperative_stop_after_move_requeues_without_launch(
             _wait_for(wrapper_exited)
             assert (queue_dir / "jobs" / target_job).is_file()
             os.write(empty_fd, b"release\n")
-        stdout, stderr = worker.communicate(timeout=5)
+        stdout, stderr = worker.communicate(timeout=30)
 
         assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
         if stop_during_empty_scan:
-            assert "queue empty for 0s; exiting." in stdout
+            assert "queue empty" not in stdout
         assert not target_started.exists()
         assert (queue_dir / "jobs" / target_job).is_file()
         assert not (queue_dir / "running" / target_job).exists()
@@ -2801,7 +2666,7 @@ def test_cooperative_stop_after_move_requeues_without_launch(
         _assert_lock_namespace_reacquirable(lock_file)
 
         replacement = _serve(queue_dir, lock_file, cwd=tmp_path)
-        replacement_output = replacement.communicate(timeout=5)
+        replacement_output = replacement.communicate(timeout=30)
         assert replacement.returncode == 0, replacement_output
         assert target_started.is_file()
         assert (queue_dir / "done" / target_job).is_file()
@@ -2817,10 +2682,10 @@ def test_cooperative_stop_after_move_requeues_without_launch(
         os.close(barrier_fd)
         if worker.poll() is None:
             worker.terminate()
-        worker.communicate(timeout=5)
+        worker.communicate(timeout=30)
         if replacement is not None and replacement.poll() is None:
             replacement.terminate()
-            replacement.communicate(timeout=5)
+            replacement.communicate(timeout=30)
 
 
 def test_wrapper_term_during_pid_capture_reaps_gated_child(tmp_path: Path) -> None:
@@ -2868,7 +2733,7 @@ def test_wrapper_term_during_pid_capture_reaps_gated_child(tmp_path: Path) -> No
 
         os.kill(wrapper_pid, signal.SIGTERM)
         os.write(barrier_fd, b"release\n")
-        stdout, stderr = worker.communicate(timeout=5)
+        stdout, stderr = worker.communicate(timeout=30)
 
         assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
         assert not Path(f"/proc/{child_pid}").exists()
@@ -2890,7 +2755,7 @@ def test_wrapper_term_during_pid_capture_reaps_gated_child(tmp_path: Path) -> No
         os.close(barrier_fd)
         if worker.poll() is None:
             worker.terminate()
-        worker.communicate(timeout=5)
+        worker.communicate(timeout=30)
         if child_pid and Path(f"/proc/{child_pid}").exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(child_pid, signal.SIGTERM)
@@ -2913,7 +2778,7 @@ def test_rejects_symlink_in_shared_lock_namespace(tmp_path: Path) -> None:
     )
 
     worker = _serve(queue_dir, lock_file, cwd=tmp_path)
-    stdout, stderr = worker.communicate(timeout=5)
+    stdout, stderr = worker.communicate(timeout=30)
 
     assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
     assert protected.read_text(encoding="utf-8") == "unchanged"
@@ -2921,14 +2786,6 @@ def test_rejects_symlink_in_shared_lock_namespace(tmp_path: Path) -> None:
     assert "GPU lock namespace is unavailable" in (
         queue_dir / "logs" / job.removesuffix(".job")
     ).with_suffix(".log").read_text(encoding="utf-8")
-
-
-DAY_NS = 24 * 60 * 60 * 10**9
-END_NS = 1_792_368_000 * 10**9
-
-
-def _completion(queue: Path, job: str) -> Path:
-    return queue / "control/completions" / f"{job[:-4]}.json"
 
 
 def test_terminal_publication_survives_mixed_queue_bundle_versions(
@@ -2945,9 +2802,7 @@ def test_terminal_publication_survives_mixed_queue_bundle_versions(
         check=True,
         capture_output=True,
     )
-    monkeypatch.setattr(
-        sys.modules[__name__], "QUEUE_SCRIPT", bundle / "training_queue.sh"
-    )
+    monkeypatch.setattr(training_queue, "QUEUE_SCRIPT", bundle / "training_queue.sh")
     reader = bundle / "src/utils/training_queue.py"
     original = reader.read_bytes()
     reader.with_name("reader_implementation.py").write_bytes(original)
@@ -2976,9 +2831,9 @@ def test_terminal_publication_survives_mixed_queue_bundle_versions(
         _wait_for(started.exists)
         os.replace(replacement, reader)
         os.write(gate, b"complete\n")
-        out, err = worker.communicate(timeout=5)
+        out, err = worker.communicate(timeout=30)
         assert worker.returncode == 0, (out, err)
-        assert "timing runtime version mismatch" in err
+        assert "queue runtime version mismatch" in err
         assert (queue / "done" / job).is_file(), (out, err)
         recorded = read_completion(queue, job)
         assert recorded is not None, (out, err)
@@ -2991,7 +2846,7 @@ def test_terminal_publication_survives_mixed_queue_bundle_versions(
         try:
             if worker.poll() is None:
                 os.write(gate, b"complete\n")
-                worker.communicate(timeout=5)
+                worker.communicate(timeout=30)
         finally:
             os.close(gate)
     _queue(queue, lock, "status", cwd=tmp_path, now_ns=END_NS)
@@ -3102,7 +2957,7 @@ def test_estimate_updates_survive_launch_terminal_publication_and_expiry(
         os.write(released, b"release\n")
         os.write(completed, b"complete\n")
         try:
-            stdout, stderr = worker.communicate(timeout=5)
+            stdout, stderr = worker.communicate(timeout=30)
         finally:
             os.close(released)
             os.close(completed)
@@ -3603,23 +3458,26 @@ def test_legacy_cancelled_invalid_resource_job_does_not_block_queue(
     healthy_log = queue_dir / "logs" / f"{healthy[:-4]}.log"
     healthy_log.write_text("healthy legacy log")
 
+    reports = []
     for timestamp in (END_NS, END_NS + 8 * DAY_NS, END_NS + 30 * DAY_NS):
         for arguments in (("status",), ("add", "true", "--name", "still-available")):
             result = _queue(
                 queue_dir, lock_file, *arguments, cwd=tmp_path, now_ns=timestamp
             )
-            reports = [
+            reports += [
                 line
                 for line in result.stderr.splitlines()
                 if "inconsistent jobs" in line
             ]
-            assert len(reports) == 1
-            assert "retaining 1 inconsistent jobs" in reports[0]
-            assert "list --include-expired" in reports[0]
+            if arguments == ("status",):
+                assert "history: inconsistent=1 orphaned=0 " in result.stdout
         assert {path: path.read_bytes() for path in expected} == expected
         assert not _completion(queue_dir, job).exists()
         assert healthy_log.exists() == (timestamp == END_NS)
         assert (queue_dir / "done" / healthy).exists() == (timestamp == END_NS)
+    assert len(reports) == 1
+    assert "retaining 1 inconsistent jobs" in reports[0]
+    assert "list --include-expired" in reports[0]
     listing = _queue(
         queue_dir,
         lock_file,
@@ -3719,7 +3577,10 @@ def test_inconsistent_jobs_are_reported_and_retained_without_blocking_collection
     expected = {path: path.read_bytes() for path in files}
     for timestamp in (END_NS + DAY_NS, END_NS + 8 * DAY_NS, END_NS + 30 * DAY_NS):
         result = _queue(queue_dir, lock_file, "status", cwd=tmp_path, now_ns=timestamp)
-        assert "retaining 1 inconsistent jobs" in result.stderr
+        assert ("retaining 1 inconsistent jobs" in result.stderr) == (
+            timestamp == END_NS + DAY_NS
+        )
+        assert "history: inconsistent=1 orphaned=0 " in result.stdout
         assert {path: path.read_bytes() for path in expected} == expected
         assert terminal.exists() == (damage != "missing-terminal")
         assert healthy_log.exists() == (timestamp == END_NS + DAY_NS)

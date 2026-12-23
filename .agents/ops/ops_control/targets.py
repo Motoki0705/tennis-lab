@@ -85,6 +85,9 @@ TARGETS = {
         "storage-tier", "tennis-lab-storage-tier", notify_on_failure=True
     ),
     "d-capacity": service_target("d-capacity", "tennis-lab-d-capacity"),
+    # Runs the queue script of the main checkout, not a tl entry: its jobs last
+    # longer than runtime generations.
+    "training-queue": service_target("training-queue", "tennis-lab-gpu-queue"),
 }
 
 

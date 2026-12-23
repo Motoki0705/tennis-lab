@@ -58,7 +58,7 @@
 
 ## 学習の実行
 
-- **ローカルGPU（既定）**: 必ず [.agents/skills/training-queue/SKILL.md](.agents/skills/training-queue/SKILL.md) を読み、training queue 経由で実行する。GPUに対して複数の学習プロセスを直接・同時に起動しない。worktreeで作業していても、queue state はworktree内に作らず、元のrepo rootの `.training_queue/` を共有する（必要なら `TRAINING_QUEUE_DIR` をrepo rootの `.training_queue/` に明示する）。
+- **ローカルGPU（既定）**: 必ず [.agents/skills/training-queue/SKILL.md](.agents/skills/training-queue/SKILL.md) を読み、training queue 経由で実行する。GPUに対して複数の学習プロセスを直接・同時に起動しない。どのworktreeから投入しても、元のrepo rootの `.training_queue/` を共有する。worktree内に別のqueueを作らない。
 - **Colab（ユーザーが指定した場合のみ）**: [.agents/skills/tennis-colab/SKILL.md](.agents/skills/tennis-colab/SKILL.md) を読み、ローカルでの開発とGit経由の反映、Colabでの実行・調査・修正・差分回収を行う。Driveの操作と管理方針は [.agents/skills/tennis-drive/SKILL.md](.agents/skills/tennis-drive/SKILL.md) とそのreferencesを正本とする。
 - **meiji-ia**: [tennis-meiji-ia skill](.agents/skills/tennis-meiji-ia/SKILL.md) に従い、GPUを使う処理はLSFの排他ジョブで実行する。
 - **ローカルの学習・評価・計測・長時間コマンド**: 予算と承認範囲、同じジョブの有無を確かめ、投入は一度だけ行う。会話の終了後も続く処理は独立したジョブとして投入し、投入先・job ID・状態とログの確認方法を記録する。サブエージェントは投入せず、仕様を返す。CPUの長時間処理は [ローカルジョブ](.agents/ops/lib/README.md#ローカルジョブ) を使う。

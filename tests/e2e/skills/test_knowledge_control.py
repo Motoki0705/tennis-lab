@@ -45,7 +45,10 @@ def test_register_promotes_headline_and_diagnostic_metric_artifacts(
         "command": "python -m train model=baseline loss=mse data=fixture",
         "resource": "half",
         "logical_gpu_slot": "1",
+        "untracked_files": 1,
     }
+    for name in ("untracked.json", "untracked.tar.gz"):
+        (repro_dir / name).write_text("private work in progress")
     (repro_dir / "run.json").write_text(
         json.dumps(run_metadata),
         encoding="utf-8",
@@ -66,7 +69,7 @@ def test_register_promotes_headline_and_diagnostic_metric_artifacts(
 
     knowledge_dir = tmp_path / "knowledge"
     seed_registry(knowledge_dir, "plcs")
-    subprocess.run(
+    registered = subprocess.run(
         [
             sys.executable,
             str(REGISTER_SCRIPT),
@@ -90,6 +93,9 @@ def test_register_promotes_headline_and_diagnostic_metric_artifacts(
     )
     assert (promoted_dir / "repro.sh").read_text(encoding="utf-8") == repro_script
     assert not (promoted_dir / "pred_test.npz").exists()
+    # knowledge/ is public; the person who registers decides about these files.
+    assert not list(promoted_dir.glob("untracked*"))
+    assert str(repro_dir / "untracked.json") in registered.stdout
     assert (predictions_dir / "pred_test.npz").read_bytes() == b"prediction-fixture"
     assert json.loads((promoted_dir / "metrics.json").read_text(encoding="utf-8")) == (
         headline_metrics

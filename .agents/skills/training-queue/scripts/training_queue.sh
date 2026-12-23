@@ -9,10 +9,20 @@
 # Subcommands:
 #   add "<command>" [--name NAME] [--resource half|all] [--prune-ckpt]
 #                  [--idempotency-key KEY] [--estimate-seconds N]
+#                  [--after JOB-FILE]... [--preflight "<command>"]
 #                                   Enqueue a command (runs in the current CWD).
+#                                   --after: start only once JOB-FILE is done; if
+#                                   it does not succeed, cancel this job.
+#                                   --preflight: first run this check here,
+#                                   without a GPU; if it fails, add nothing.
 #                                   --prune-ckpt: after the run succeeds, delete
 #                                   its checkpoints iff the test-split
 #                                   predictions were saved (issue #533).
+#   wait <job-file> [--timeout S]   Wait until a job ends and show its result.
+#                                   Exit code: 0 done, 3 failed, 4 cancelled,
+#                                   5 timeout, 6 cannot progress (for example
+#                                   the worker is stopped). 1 and 2 are errors
+#                                   of this command, not results of the job.
 #   start [--after-pid PID] [--idle-timeout S]
 #                                   Launch the background worker (nohup-style).
 #   serve [--after-pid PID] [--idle-timeout S]
@@ -22,12 +32,17 @@
 #                                   List jobs with optional FIFO timing estimates.
 #   set-estimate <job-file> N       Update the total estimated run time in seconds.
 #   cancel <job-file>               Cancel one queued/waiting job idempotently.
+#   resolve <job-file> <state>      Settle a job listed as history=inconsistent
+#                                   as done, failed or cancelled.
+#   prune-repro [--older-than DAYS] [--min-size MIB] [--job RUN]... [--delete]
+#                                   List, or delete, large outputs of old jobs.
 #   stop                            Stop after currently active jobs finish.
 #   clear                           Remove all pending (not-yet-started) jobs.
 #
-# State dir: $TRAINING_QUEUE_DIR (default: .training_queue under the CWD).
-# Prune python: $TRAINING_QUEUE_PYTHON (default: $VIRTUAL_ENV or repo .venv).
+# State dir: $TRAINING_QUEUE_DIR, or else .training_queue of the main checkout,
+# from any of its worktrees.
 # GPU locks: $TRAINING_QUEUE_LOCK_FILE plus derived .gate/.slot-0/.slot-1 files.
+# Preflight limit: $TRAINING_QUEUE_PREFLIGHT_SECONDS (default: 120).
 #
 # Examples:
 #   training_queue.sh add "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
@@ -36,27 +51,6 @@
 #   training_queue.sh status
 
 set -uo pipefail
-
-QUEUE_DIR="${TRAINING_QUEUE_DIR:-.training_queue}"
-JOBS_DIR="$QUEUE_DIR/jobs"
-LOGS_DIR="$QUEUE_DIR/logs"
-DONE_DIR="$QUEUE_DIR/done"
-FAILED_DIR="$QUEUE_DIR/failed"
-RUNNING_DIR="$QUEUE_DIR/running"
-CANCELLED_DIR="$QUEUE_DIR/cancelled"
-REPRO_DIR="$QUEUE_DIR/repro"
-STATE_DIR="$QUEUE_DIR/state"
-CANCEL_REQUEST_DIR="$QUEUE_DIR/cancel-requests"
-CONTROL_DIR="$QUEUE_DIR/control"
-EXTERNAL_ACK_DIR="$CONTROL_DIR/external-acks"
-REGISTRATION_DIR="$CONTROL_DIR/registrations"
-COMPLETION_DIR="$CONTROL_DIR/completions"
-WORKER_PID_FILE="$QUEUE_DIR/worker.pid"
-WORKER_LOCK_FILE="$QUEUE_DIR/worker.lock"
-WORKER_PROTOCOL_FILE="$CONTROL_DIR/worker.protocol"
-WORKER_ADMISSION_FILE="$CONTROL_DIR/worker.admission"
-WORKER_LOG="$QUEUE_DIR/worker.log"
-STOP_FILE="$QUEUE_DIR/stop"
 
 # Tests redirect only the production-namespace probe through this seam; normal
 # callers either use the fixed system namespace or TRAINING_QUEUE_LOCK_FILE.
@@ -67,10 +61,76 @@ GPU_SLOT_0_FILE=""
 GPU_SLOT_1_FILE=""
 GPU_LOCK_NAMESPACE_KIND=""
 
-SCRIPT_PATH="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
-HISTORY_HELPER="${SCRIPT_PATH%/*}/queue_history.py"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_PATH="$SCRIPT_DIR/$(basename "$0")"
 TERM_GRACE_SECONDS=15
 CAPACITY_WAIT_STATUS=75
+# Pause before starting the head of the queue again after it could not start.
+RETRY_SECONDS=3
+# Exit code of a job whose command was not run. The log then ends with a line
+# `[queue] not started: <reason>`, which the completion record keeps.
+NOT_STARTED_STATUS=97
+
+_use_queue_dir() {
+  QUEUE_DIR="$1"
+  JOBS_DIR="$QUEUE_DIR/jobs"
+  LOGS_DIR="$QUEUE_DIR/logs"
+  DONE_DIR="$QUEUE_DIR/done"
+  FAILED_DIR="$QUEUE_DIR/failed"
+  RUNNING_DIR="$QUEUE_DIR/running"
+  CANCELLED_DIR="$QUEUE_DIR/cancelled"
+  REPRO_DIR="$QUEUE_DIR/repro"
+  STATE_DIR="$QUEUE_DIR/state"
+  CANCEL_REQUEST_DIR="$QUEUE_DIR/cancel-requests"
+  CONTROL_DIR="$QUEUE_DIR/control"
+  EXTERNAL_ACK_DIR="$CONTROL_DIR/external-acks"
+  REGISTRATION_DIR="$CONTROL_DIR/registrations"
+  COMPLETION_DIR="$CONTROL_DIR/completions"
+  WORKER_PID_FILE="$QUEUE_DIR/worker.pid"
+  WORKER_LOCK_FILE="$QUEUE_DIR/worker.lock"
+  WORKER_PROTOCOL_FILE="$CONTROL_DIR/worker.protocol"
+  WORKER_ADMISSION_FILE="$CONTROL_DIR/worker.admission"
+  WORKER_LOG="$QUEUE_DIR/worker.log"
+  STOP_FILE="$QUEUE_DIR/stop"
+}
+
+_main_checkout() {
+  local common
+  common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  printf '%s' "${common%/*}"
+}
+
+# All worktrees share the queue of their main checkout. Anywhere else a queue
+# has to be named: a wrong guess would leave jobs where no worker looks.
+_resolve_queue_dir() {
+  local directory="${TRAINING_QUEUE_DIR:-}" script_checkout caller_checkout=""
+  if [ -z "$directory" ]; then
+    if ! script_checkout="$(_main_checkout "$SCRIPT_DIR")"; then
+      echo "error: set TRAINING_QUEUE_DIR: $SCRIPT_PATH is outside a Git checkout" >&2
+      return 2
+    fi
+    caller_checkout="$(_main_checkout "$PWD")" || true
+    if [ "$caller_checkout" != "$script_checkout" ]; then
+      echo "error: $PWD is not in a worktree of $script_checkout; change to one or set TRAINING_QUEUE_DIR" >&2
+      return 2
+    fi
+    directory="$script_checkout/.training_queue"
+  elif [[ "$directory" != /* ]]; then
+    directory="$PWD/$directory"
+  fi
+  _use_queue_dir "$directory"
+}
+
+# Waiting loops look again after 50 ms, then ever later up to a limit of one
+# second or $1 milliseconds. A quick change is noticed quickly, and a long wait
+# costs next to nothing. Reset PAUSE_MS where a new wait begins.
+PAUSE_MS=50
+_pause() {
+  local limit_ms="${1:-1000}" seconds
+  printf -v seconds '%d.%03d' "$((PAUSE_MS / 1000))" "$((PAUSE_MS % 1000))"
+  sleep "$seconds"
+  PAUSE_MS=$((PAUSE_MS * 2 < limit_ms ? PAUSE_MS * 2 : limit_ms))
+}
 
 _ensure_dirs() {
   if [ -L "$CONTROL_DIR" ] || [ -L "$EXTERNAL_ACK_DIR" ] || [ -L "$REGISTRATION_DIR" ] || [ -L "$COMPLETION_DIR" ]; then
@@ -284,8 +344,33 @@ _write_owner_record() {
     printf 'pid=%s\n' "$$"
     printf 'start_time=%s\n' "$start_time"
     printf 'job=%s\n' "$job"
+    # Processes of an earlier boot are gone, whatever has their numbers now.
+    printf 'boot_id=%s\n' "$(cat /proc/sys/kernel/random/boot_id)"
   } > "$tmp"
   mv -f "$tmp" "$owner"
+}
+
+# The directory that `add` wrote as the first command of a job. A job file made
+# by hand can begin with anything else; its directory stays unknown.
+_job_directory() {
+  local line directory=""
+  local word='/(\\.|[^][[:space:]"'"'"'`$&|;<>(){}*?!^\])*'
+  local control_word='\$'"'"'(\\.|[^'"'"'\])*'"'"
+  line="$(grep -m 1 -v -e '^#' -e '^$' "$1" 2>/dev/null)"
+  # Both patterns match exactly one word quoted by printf %q.
+  if [[ "$line" =~ ^cd\ ($word|$control_word)(\ \|\|\ .*)?$ ]]; then
+    eval "directory=${BASH_REMATCH[1]}"
+  fi
+  printf '%s' "$directory"
+}
+
+_job_prerequisites() {
+  awk '
+    NR == 1 && /^#!/ { next }
+    /^# after: / { print substr($0, 10); exit }
+    /^#/ { next }
+    { exit }
+  ' "$1" 2>/dev/null
 }
 
 _verified_owner_pid() {
@@ -390,57 +475,13 @@ _state_value() {
   sed -n "s/^${key}=//p" "$(_state_file "$job")" 2>/dev/null | head -1
 }
 
-_print_job_record() {
-  local directory="$1" job="$2" fallback_state="$3" fallback_wait="$4"
-  local resource state slot pid pgid wait_reason
-  resource="$(_job_resource "$directory/$job" 2>/dev/null || printf 'invalid')"
-  state="$(_state_value "$job" state)"; state="${state:-$fallback_state}"
-  slot="$(_state_value "$job" slot)"; slot="${slot:--}"
-  pid="$(_state_value "$job" pid)"; pid="${pid:--}"
-  pgid="$(_state_value "$job" pgid)"; pgid="${pgid:--}"
-  wait_reason="$(_state_value "$job" wait)"; wait_reason="${wait_reason:-$fallback_wait}"
-  printf '%s resource=%s slot=%s pid=%s pgid=%s state=%s wait=%s\n' \
-    "$job" "$resource" "$slot" "$pid" "$pgid" "$state" "$wait_reason"
-}
-
-_poll_flock() {
-  local job="$1" resource="$2" slot="$3" fd="$4" mode="$5" wait_reason="$6"
-  while true; do
-    if _waiting_cancel_requested "$job"; then
-      return 125
-    fi
-    if [ "$wrapper_signal" -ne 0 ]; then
-      return 143
-    fi
-    if [ "$mode" = "shared" ]; then
-      if flock -n -s "$fd"; then
-        return 0
-      fi
-    elif flock -n -x "$fd"; then
-      return 0
-    fi
-    _write_job_state "$job" waiting "$resource" "$slot" "$$" "$wait_reason"
-    sleep 0.05
-  done
-}
-
-# Minimal JSON string escaper (backslash, double-quote, newline) so run.json is
-# valid without depending on jq/python (this is the dependency-light bash tool).
-_json_str() {
-  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | sed ':a;N;$!ba;s/\n/\\n/g'
-}
-
-_worker_running() {
-  [ -f "$WORKER_PID_FILE" ] || return 1
-  local pid
-  pid="$(cat "$WORKER_PID_FILE" 2>/dev/null)"
-  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+_worker_pid() {
+  [ -f "$WORKER_PID_FILE" ] && _history worker-pid "$QUEUE_DIR"
 }
 
 _require_compatible_worker() {
   local pid
-  _worker_running || return 0
-  pid="$(cat "$WORKER_PID_FILE")"
+  pid="$(_worker_pid)" || return 0
   if [ ! -f "$WORKER_PROTOCOL_FILE" ] || [ -L "$WORKER_PROTOCOL_FILE" ] \
     || [ "$(cat "$WORKER_PROTOCOL_FILE" 2>/dev/null)" != "$pid reverse-name-v1" ]; then
     echo "error: incompatible legacy queue worker; let it finish and start the new worker before adding jobs" >&2
@@ -448,42 +489,46 @@ _require_compatible_worker() {
   fi
 }
 
-# Resolve a python that can import numpy (for the post-run ckpt pruner). Prefer
-# an explicit override, then the active venv, then the repo's .venv (resolved via
-# the *main* git dir so it works from a linked worktree too), then python3.
-_queue_python() {
-  if [ -n "${TRAINING_QUEUE_PYTHON:-}" ] && [ -x "${TRAINING_QUEUE_PYTHON}" ]; then
-    printf '%s' "$TRAINING_QUEUE_PYTHON"; return
+# A worker outlives linked worktrees, so prefer the script of the checkout that
+# contains the queue.
+_start_command() {
+  local script="${QUEUE_DIR%/*}/.agents/skills/training-queue/scripts/training_queue.sh"
+  [ -f "$script" ] || script="$SCRIPT_PATH"
+  [ -z "${TRAINING_QUEUE_DIR:-}" ] || printf 'TRAINING_QUEUE_DIR=%q ' "$QUEUE_DIR"
+  printf 'bash %q start --idle-timeout 86400' "$script"
+}
+
+# Jobs wait silently when no worker is going to start them.
+_warn_if_unattended() {
+  local problem
+  problem="$(_history admission-problem "$QUEUE_DIR")" || return 0
+  case "$problem" in
+    "") ;;
+    *stopped*) echo "warning: $problem; pending jobs in $QUEUE_DIR do not start. Start one with: $(_start_command)" >&2 ;;
+    *) echo "warning: $problem ($QUEUE_DIR)" >&2 ;;
+  esac
+}
+
+# Run one of the scripts that are deployed beside this one.
+_run_helper() {
+  local helper="$SCRIPT_DIR/$1"
+  shift
+  if [ ! -f "$helper" ]; then
+    echo "error: required training queue helper is missing: $helper; deploy the complete runtime with scripts/github_actions/install_queue_bundle.sh" >&2
+    return 1
   fi
-  if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "${VIRTUAL_ENV}/bin/python" ]; then
-    printf '%s' "${VIRTUAL_ENV}/bin/python"; return
-  fi
-  local common main_root
-  common="$(git -C "$(dirname "$SCRIPT_PATH")" rev-parse --git-common-dir 2>/dev/null || echo '')"
-  if [ -n "$common" ]; then
-    main_root="$(cd "$(dirname "$common")" && pwd)"
-    if [ -x "$main_root/.venv/bin/python" ]; then
-      printf '%s' "$main_root/.venv/bin/python"; return
-    fi
-  fi
-  printf 'python3'
+  python3 -B "$helper" "$@"
 }
 
 _history() {
-  if [ ! -f "$HISTORY_HELPER" ]; then
-    echo "error: required training queue helper is missing: $HISTORY_HELPER; deploy the complete runtime with scripts/github_actions/install_queue_bundle.sh" >&2
-    return 1
-  fi
-  python3 -B "$HISTORY_HELPER" "$@"
+  _run_helper queue_history.py "$@"
 }
 
 _check_d_capacity() {
-  local script_dir="${SCRIPT_PATH%/*}" helper
+  local helper="$SCRIPT_DIR/d_capacity.py"
   local checkout_suffix="/.agents/skills/training-queue/scripts"
-  if [[ "$script_dir" == *"$checkout_suffix" ]]; then
-    helper="${script_dir%"$checkout_suffix"}/.agents/ops/lib/d_capacity.py"
-  else
-    helper="$script_dir/d_capacity.py"
+  if [[ "$SCRIPT_DIR" == *"$checkout_suffix" ]]; then
+    helper="${SCRIPT_DIR%"$checkout_suffix"}/.agents/ops/lib/d_capacity.py"
   fi
   if [ ! -f "$helper" ]; then
     echo "error: D: capacity helper is missing: $helper; deploy the complete runtime with scripts/github_actions/install_queue_bundle.sh" >&2
@@ -504,28 +549,14 @@ _complete_job() {
   _history complete "$QUEUE_DIR" "$1" "$2"
 }
 
-_fifo_jobs() {
-  _history order "$JOBS_DIR"
-}
-
 # Opt-in post-run hook: when a job was added with --prune-ckpt and succeeded,
 # delete its checkpoints iff its repro bundle has a verified pred_test.npz.
 # Non-fatal: a prune failure never changes the job's done/failed status.
 _maybe_prune_ckpt() {
-  local job="$1" jobfile="$DONE_DIR/$1"
-  grep -q '^# prune_ckpt: 1$' "$jobfile" 2>/dev/null || return 0
-  local prune repro_root_abs repro py
-  prune="$(dirname "$SCRIPT_PATH")/prune_ckpts.py"
-  if [ ! -f "$prune" ]; then
-    echo "[worker] prune-ckpt skipped: $prune not found"; return 0
-  fi
-  repro_root_abs="$(cd "$REPRO_DIR" 2>/dev/null && pwd)" || {
-    echo "[worker] prune-ckpt skipped: repro dir $REPRO_DIR missing"; return 0
-  }
-  repro="$repro_root_abs/${job%.job}"
-  py="$(_queue_python)"
-  echo "[worker] $(date -Iseconds) prune-ckpt: $job (py=$py repro=$repro)"
-  "$py" "$prune" --repro-dir "$repro" --delete \
+  local job="$1"
+  grep -q '^# prune_ckpt: 1$' "$DONE_DIR/$job" 2>/dev/null || return 0
+  echo "[worker] $(date -Iseconds) prune-ckpt: $job"
+  _run_helper prune_ckpts.py --repro-dir "$REPRO_DIR/${job%.job}" --delete \
     || echo "[worker] prune-ckpt non-fatal error for $job (rc=$?)"
 }
 
@@ -559,6 +590,7 @@ _recover_registration() {
   for directory in "$JOBS_DIR" "$RUNNING_DIR" "$DONE_DIR" "$FAILED_DIR" "$CANCELLED_DIR"; do
     if [ -f "$directory/$job" ] && [ ! -L "$directory/$job" ]; then
       printf 'queued: %s\n' "$job"
+      [ "$directory" != "$JOBS_DIR" ] || _warn_if_unattended
       return 0
     fi
   done
@@ -570,12 +602,51 @@ _recover_registration() {
   return 1
 }
 
+# A prerequisite that has ended badly, or never existed, can never be met.
+_check_prerequisite() {
+  local job="$1" result _
+  if ! [[ "$job" =~ ^[0-9][A-Za-z0-9._-]*\.job$ ]]; then
+    echo "error: --after requires a published job filename (got: $job)" >&2
+    return 2
+  fi
+  for _ in 1 2 3 4 5; do
+    result="$(_history prerequisite "$QUEUE_DIR" "$job")" || return 1
+    case "$result" in
+      ""|done) return 0 ;;
+      failed|cancelled) break ;;
+    esac
+    # It may just be moving from one directory to the next.
+    sleep 0.3
+  done
+  echo "error: --after requires a queued, running or done job; $job: $result" >&2
+  return 2
+}
+
+# Run a caller's own check before queuing. It gets no GPU: only queued jobs do.
+_run_preflight() {
+  local limit="${TRAINING_QUEUE_PREFLIGHT_SECONDS:-120}" output rc=0
+  output="$(mktemp)" || return 1
+  (
+    # A process that the check leaves behind must not keep the registration.
+    [ -z "${registration_lock_fd:-}" ] || exec {registration_lock_fd}>&-
+    CUDA_VISIBLE_DEVICES="" exec timeout --kill-after=5 "$limit" bash -c "$1"
+  ) > "$output" 2>&1 < /dev/null || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    tail -n 30 "$output" >&2
+    echo "error: preflight failed (exit code $rc, limit ${limit}s); nothing was queued" >&2
+  fi
+  rm -f "$output"
+  return "$rc"
+}
+
 cmd_add() {
   local name="" command="" provider="" session="" issue="" resource="all"
   local prune_ckpt=0 external_teardown_ack=0 idempotency_key="" estimate_seconds=""
+  local preflight=""
+  local -a after=()
   while [ $# -gt 0 ]; do
     case "$1" in
-      --name|--provider|--session|--issue|--resource|--idempotency-key|--estimate-seconds)
+      --name|--provider|--session|--issue|--resource|--idempotency-key|--estimate-seconds|--after|--preflight)
         if [ $# -lt 2 ] || [[ "$2" == --* ]]; then
           echo "error: $1 requires a value" >&2
           exit 2
@@ -586,6 +657,8 @@ cmd_add() {
           --session) session="$2" ;;
           --issue) issue="$2" ;;
           --resource) resource="$2" ;;
+          --after) after+=("$2") ;;
+          --preflight) preflight="$2" ;;
           --estimate-seconds) estimate_seconds="$(_history estimate "$2")" || return 2 ;;
           --idempotency-key)
             if ! [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,255}$ ]]; then
@@ -621,6 +694,16 @@ cmd_add() {
     half|all) ;;
     *) echo "error: --resource must be half or all (got: $resource)" >&2; exit 2 ;;
   esac
+  if [[ "$provider$session$issue" == *$'\n'* ]]; then
+    echo "error: --provider, --session and --issue must be single lines" >&2
+    return 2
+  fi
+  local syntax
+  # extglob only widens what is accepted; the command may enable it itself.
+  if ! syntax="$(bash -O extglob -n -c -- "$command" 2>&1)"; then
+    printf '%s\nerror: the command has a syntax error; nothing was queued\n' "$syntax" >&2
+    return 2
+  fi
   _ensure_dirs || return 1
   _require_compatible_worker || return 1
   if [ -n "$estimate_seconds" ]; then
@@ -632,14 +715,17 @@ cmd_add() {
   local key_digest="" request_digest="" registration="" registration_lock_fd
   if [ -n "$idempotency_key" ]; then
     key_digest="$(printf '%s' "$idempotency_key" | sha256sum | cut -d ' ' -f 1)" || return 1
-    # Keep the original hash byte for byte when no initial estimate is supplied.
-    local -a estimate_fields=()
+    # Keep the original hash byte for byte when the later options are not used.
+    local -a optional_fields=()
     if [ -n "$estimate_seconds" ]; then
-      estimate_fields=(estimate_seconds "$estimate_seconds")
+      optional_fields+=(estimate_seconds "$estimate_seconds")
+    fi
+    if [ "${#after[@]}" -gt 0 ]; then
+      optional_fields+=(after "${after[*]}")
     fi
     request_digest="$(printf '%s\0' queue.add.v1 "$command" "$PWD" "$name" \
       "$provider" "$session" "$issue" "$resource" "$prune_ckpt" \
-      "$external_teardown_ack" "${estimate_fields[@]}" | sha256sum | cut -d ' ' -f 1)" || return 1
+      "$external_teardown_ack" "${optional_fields[@]}" | sha256sum | cut -d ' ' -f 1)" || return 1
     registration="$REGISTRATION_DIR/$key_digest.receipt"
     if [ -L "$REGISTRATION_DIR/$key_digest.lock" ]; then
       echo "error: registration lock must not be a symlink" >&2
@@ -652,10 +738,17 @@ cmd_add() {
       return $?
     fi
   fi
+  local prerequisite
+  for prerequisite in "${after[@]}"; do
+    _check_prerequisite "$prerequisite" || return $?
+  done
+  if [ -n "$preflight" ]; then
+    _run_preflight "$preflight" || return 1
+  fi
   # Display newest first in name-ascending file explorers. The immutable stem
   # is also the run id; admission recovers chronological order separately.
   local jobid
-  jobid="$(_history name "$$" "$name")" || return 1
+  jobid="$(_history name "$$" "$name" "${after[@]}")" || return 1
   local tmp="$JOBS_DIR/.tmp.${jobid}.job"
   local final="$JOBS_DIR/${jobid}.job"
   # Absolute paths so the injected preamble still resolves after the job cd's
@@ -664,6 +757,8 @@ cmd_add() {
   queue_abs="$(cd "$QUEUE_DIR" && pwd)"
   repro_job_abs="$queue_abs/repro/$jobid"
   external_ack_abs="$queue_abs/control/external-acks/$jobid.ack"
+  local after_arguments=""
+  [ "${#after[@]}" -eq 0 ] || printf -v after_arguments ' --after %q' "${after[@]}"
   {
     echo "#!/usr/bin/env bash"
     echo "# name: ${name}"
@@ -675,13 +770,19 @@ cmd_add() {
     if [ -n "$estimate_seconds" ]; then
       echo "# estimate_seconds: $estimate_seconds"
     fi
+    if [ "${#after[@]}" -gt 0 ]; then
+      echo "# after: ${after[*]}"
+    fi
     echo "# external_teardown_ack: ${external_teardown_ack}"
     echo "# prune_ckpt: ${prune_ckpt}"
     if [ -n "$key_digest" ]; then
       echo "# idempotency_key_sha256: $key_digest"
       echo "# request_sha256: $request_digest"
     fi
-    echo "cd $(printf '%q' "$PWD")"
+    # The worker checks the directory and the prerequisites too. These lines
+    # also hold for a worker of another version.
+    printf 'cd %q || { echo "[queue] not started: its directory is missing"; exit %s; }\n' \
+      "$PWD" "$NOT_STARTED_STATUS"
     echo "export TENNIS_RUN_ID=$(printf '%q' "$jobid")"
     echo "export TENNIS_REPRO_DIR=$(printf '%q' "$repro_job_abs")"
     echo "export TENNIS_GPU_RESOURCE=$(printf '%q' "$resource")"
@@ -690,8 +791,9 @@ cmd_add() {
     fi
     # Capture git/repro state at *run* time, in this job's CWD (worktree-aware),
     # so commit/branch/patch reflect exactly what is executed.
-    printf 'bash %q __capture-repro --dir %q --name %q --provider %q --session %q --issue %q --cmd %q\n' \
-      "$SCRIPT_PATH" "$repro_job_abs" "$name" "$provider" "$session" "$issue" "$command"
+    printf 'bash %q __capture-repro --dir %q --name %q --provider %q --session %q --issue %q --cmd %q%s || exit %s\n' \
+      "$SCRIPT_PATH" "$repro_job_abs" "$name" "$provider" "$session" "$issue" "$command" \
+      "$after_arguments" "$NOT_STARTED_STATUS"
     echo "$command"
   } > "$tmp" || return 1
   if [ -n "$registration" ]; then
@@ -704,6 +806,8 @@ cmd_add() {
   _test_transition_barrier "${TRAINING_QUEUE_TEST_POST_PUBLISH_READY_FILE:-}" \
     "${TRAINING_QUEUE_TEST_POST_PUBLISH_BARRIER_FIFO:-}" "$jobid.job" || return 1
   echo "queued: ${jobid}.job"
+  # Only after publishing: a worker that goes idle now looks for jobs once more.
+  _warn_if_unattended
 }
 
 cmd_set_estimate() {
@@ -715,101 +819,16 @@ cmd_set_estimate() {
   printf 'estimate updated: %s\n' "$1"
 }
 
-# Internal: capture git/reproducibility state for a job into its repro dir.
-# Writes run.json (commit/branch/remote/cmd/provider/session/issue), the
-# uncommitted patch, and a one-shot repro.sh. Runs in the job's CWD.
-cmd_capture_repro() {
-  local dir="" name="" provider="" session="" issue="" cmd=""
-  local resource="${TENNIS_GPU_RESOURCE:-all}" slot="${TENNIS_GPU_SLOT:-all}"
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --dir) dir="$2"; shift 2 ;;
-      --name) name="$2"; shift 2 ;;
-      --provider) provider="$2"; shift 2 ;;
-      --session) session="$2"; shift 2 ;;
-      --issue) issue="$2"; shift 2 ;;
-      --cmd) cmd="$2"; shift 2 ;;
-      --resource) resource="$2"; shift 2 ;;
-      --slot) slot="$2"; shift 2 ;;
-      *) shift ;;
-    esac
-  done
-  if [ -z "$dir" ]; then
-    echo "error: __capture-repro requires --dir" >&2
-    exit 2
-  fi
-  case "$resource" in
-    half|all) ;;
-    *) echo "error: invalid repro GPU resource: $resource" >&2; exit 2 ;;
-  esac
-  mkdir -p "$dir"
-
-  local commit branch remote toplevel
-  commit="$(git rev-parse HEAD 2>/dev/null || echo '')"
-  branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
-  remote="$(git remote get-url origin 2>/dev/null || echo '')"
-  toplevel="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-
-  # Uncommitted tracked changes (apply-able patch) + a porcelain status snapshot
-  # that also reveals untracked files.
-  if [ -n "$commit" ]; then
-    git diff HEAD > "$dir/uncommitted.patch" 2>/dev/null || : > "$dir/uncommitted.patch"
-    git status --porcelain > "$dir/git_status.txt" 2>/dev/null || true
-  else
-    : > "$dir/uncommitted.patch"
-  fi
-
-  {
-    printf '{\n'
-    printf '  "run_id": "%s",\n' "$(_json_str "$(basename "$dir")")"
-    printf '  "name": "%s",\n' "$(_json_str "$name")"
-    printf '  "command": "%s",\n' "$(_json_str "$cmd")"
-    printf '  "provider": "%s",\n' "$(_json_str "$provider")"
-    printf '  "session": "%s",\n' "$(_json_str "$session")"
-    printf '  "issue": "%s",\n' "$(_json_str "$issue")"
-    printf '  "resource": "%s",\n' "$(_json_str "$resource")"
-    printf '  "logical_gpu_slot": "%s",\n' "$(_json_str "$slot")"
-    printf '  "commit": "%s",\n' "$(_json_str "$commit")"
-    printf '  "branch": "%s",\n' "$(_json_str "$branch")"
-    printf '  "remote": "%s",\n' "$(_json_str "$remote")"
-    printf '  "cwd": "%s",\n' "$(_json_str "$PWD")"
-    printf '  "repo_root": "%s",\n' "$(_json_str "$toplevel")"
-    printf '  "captured_at": "%s"\n' "$(date -Iseconds)"
-    printf '}\n'
-  } > "$dir/run.json"
-
-  {
-    echo "#!/usr/bin/env bash"
-    echo "# Auto-generated by training_queue.sh — reproduce run: ${name}"
-    echo "# provider=${provider} session=${session} issue=${issue} resource=${resource} logical_slot=${slot}"
-    echo "set -uo pipefail"
-    printf 'export TENNIS_GPU_RESOURCE=%q\n' "$resource"
-    printf 'export TENNIS_GPU_SLOT=%q\n' "$slot"
-    echo 'SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"'
-    printf 'REPO="${TENNIS_REPO:-%q}"\n' "$toplevel"
-    echo 'cd "$REPO" || { echo "[repro] cannot cd to $REPO" >&2; exit 1; }'
-    printf 'echo "[repro] target commit: %s (branch %s)"\n' "$commit" "$branch"
-    if [ -n "$commit" ]; then
-      printf 'git checkout %q 2>/dev/null || echo "[repro] WARN: checkout %s failed; using current HEAD"\n' "$commit" "$commit"
-    fi
-    echo 'PATCH="$SCRIPT_DIR/uncommitted.patch"'
-    echo 'if [ -s "$PATCH" ]; then git apply "$PATCH" 2>/dev/null || echo "[repro] WARN: patch did not apply cleanly"; fi'
-    echo "# --- original training command ---"
-    echo "$cmd"
-  } > "$dir/repro.sh"
-  chmod +x "$dir/repro.sh"
-  echo "[capture-repro] wrote $dir (commit=${commit:0:12} provider=${provider} session=${session})"
-}
-
 # Internal: acquire one logical allocation, execute the job, and retain the
 # lock descriptors for the complete child lifecycle. One wrapper is created per
 # admitted FIFO head so two half jobs can overlap without queue-local counters.
 cmd_run_job() {
-  local job="${1:-}" jobfile="$JOBS_DIR/${1:-}" log resource slot="all"
+  local job="${1:-}" jobfile="$JOBS_DIR/${1:-}" log resource="invalid" slot="all"
   local external_required=0 gate_fd="" slot_fd="" main_fd=""
   local job_pid="" job_pgid="" last_pid="-" last_pgid="-" rc=0
   local leader_rc=0 leader_rc_known=0 wrapper_signal=0 finalized=0 user_released=0
   local launch_gate="" transition_rc=0 group_probe_failed_logged=0
+  local directory="" noted_wait=""
   if [ -z "$job" ] || [ ! -f "$jobfile" ]; then
     return 0
   fi
@@ -818,26 +837,6 @@ cmd_run_job() {
   fi
   _validate_term_grace || return 2
   log="$LOGS_DIR/${job%.job}.log"
-  if ! resource="$(_job_resource "$jobfile")" \
-    || ! external_required="$(_job_external_teardown_required "$jobfile")"; then
-    echo "error: invalid or duplicate resource or teardown metadata in $job" > "$log"
-    mv "$jobfile" "$FAILED_DIR/$job"
-    _write_job_state "$job" failed invalid - - invalid-resource
-    _complete_job "$job" failed || return 1
-    echo "[worker] $(date -Iseconds) FAILED (invalid metadata): $job"
-    return 2
-  fi
-  if _waiting_cancel_requested "$job"; then
-    _finish_waiting_cancellation "$job"
-    return 0
-  fi
-  if ! _ensure_gpu_lock_namespace; then
-    echo "error: GPU lock namespace is unavailable for $job" > "$log"
-    mv "$jobfile" "$FAILED_DIR/$job"
-    _write_job_state "$job" failed "$resource" - - lock-namespace
-    _complete_job "$job" failed || return 1
-    return 1
-  fi
 
   _job_wrapper_signal() {
     wrapper_signal=143
@@ -903,8 +902,7 @@ cmd_run_job() {
     if ! [[ "$started_ns" =~ ^[0-9]+$ ]]; then
       echo "error: cannot read the teardown grace clock; retaining capacity" >> "$log"
       while _owned_group_has_live_members; do
-        _publish_terminating process-group-teardown
-        sleep 0.10
+        _pause
       done
     else
       deadline_ns=$((started_ns + TERM_GRACE_SECONDS * 1000000000))
@@ -913,8 +911,7 @@ cmd_run_job() {
         if ! [[ "$now_ns" =~ ^[0-9]+$ ]]; then
           echo "error: teardown grace clock failed; retaining capacity" >> "$log"
           while _owned_group_has_live_members; do
-            _publish_terminating process-group-teardown
-            sleep 0.10
+            _pause
           done
           break
         fi
@@ -929,9 +926,9 @@ cmd_run_job() {
       # wrapper, allocation FDs, and nonterminal state forever rather than
       # oversubscribe. Z/X members are exited and may remain until their parent
       # is reaped, so they do not block this first phase.
+      PAUSE_MS=50
       while _owned_group_has_live_members; do
-        _publish_terminating process-group-teardown
-        sleep 0.10
+        _pause
       done
     fi
 
@@ -940,9 +937,9 @@ cmd_run_job() {
     _record_test_teardown_event "$job" leader-reaped
     # Reaping the direct zombie leader permits the kernel PGID itself to
     # disappear. Retain capacity until that final identity proof succeeds.
+    PAUSE_MS=50
     while _owned_group_exists; do
-      _publish_terminating process-group-teardown
-      sleep 0.10
+      _pause
     done
     _record_test_teardown_event "$job" pgid-absent
     job_pgid=""
@@ -950,9 +947,10 @@ cmd_run_job() {
 
   _wait_for_external_ack() {
     [ "$external_required" -eq 1 ] && [ "$user_released" -eq 1 ] || return 0
-    while ! _external_ack_valid "$job"; do
+    PAUSE_MS=50
+    until _external_ack_valid "$job"; do
       _publish_terminating external-teardown
-      sleep 0.10
+      _pause
     done
   }
 
@@ -981,16 +979,34 @@ cmd_run_job() {
     finalized=1
   }
 
+  # End the log with what the completion record keeps of it.
+  _close_log() {
+    local exit_code="$1" reason="${2:-}"
+    # The command can leave its last line unfinished.
+    { [ -z "$(tail -c 1 "$log")" ] || echo >> "$log"; } 2>/dev/null
+    [ -z "$reason" ] || printf '[queue] %s\n' "$reason" >> "$log"
+    printf 'exit_code=%s\n' "$exit_code" >> "$log"
+  }
+
+  _interruption() {
+    [ "$user_released" -eq 1 ] || printf 'not started: '
+    if [ "$wrapper_signal" -ne 0 ]; then
+      printf 'stopped together with the queue worker'
+    else
+      printf 'the queue wrapper failed'
+    fi
+  }
+
   _finalize_after_teardown() {
     local terminal_rc="$1"
     _teardown_owned_group
     _wait_for_external_ack
     if [ -f "$(_cancel_request_file "$job")" ]; then
-      printf 'exit_code=%s\n' "$terminal_rc" >> "$log"
+      _close_log "$terminal_rc" "cancelled while running"
       _finalize_terminal cancelled none || exit 1
       echo "[worker] $(date -Iseconds) cancelled: $job resource=$resource slot=$slot"
     else
-      printf 'exit_code=%s\n' "$terminal_rc" >> "$log"
+      _close_log "$terminal_rc" "$(_interruption)"
       _finalize_terminal failed signal || exit 1
       echo "[worker] $(date -Iseconds) FAILED (signal): $job resource=$resource slot=$slot"
     fi
@@ -1018,7 +1034,7 @@ cmd_run_job() {
         if [ -f "$(_cancel_request_file "$job")" ]; then
           _finish_waiting_cancellation "$job"
         elif [ -f "$RUNNING_DIR/$job" ]; then
-          printf 'exit_code=%s\n' "$exit_rc" >> "$log"
+          _close_log "$exit_rc" "$(_interruption)"
           _finalize_terminal failed signal || exit 1
         elif [ -f "$JOBS_DIR/$job" ]; then
           rm -f "$(_state_file "$job")" "$(_owner_file "$job")"
@@ -1089,30 +1105,130 @@ cmd_run_job() {
       *) exit "$transition_rc" ;;
     esac
   }
+  # Leave the queue without running the command.
+  _leave_cancelled() {
+    _finish_waiting_cancellation "$job"
+    finalized=1
+    trap - EXIT TERM INT HUP
+  }
+
+  _end_not_started() {
+    local terminal_state="$1" wait_reason="$2" detail="$3"
+    slot="-"
+    # From here on a signal must not interrupt the publication.
+    trap '' TERM INT HUP
+    if ! mv "$jobfile" "$QUEUE_DIR/$terminal_state/$job" 2>/dev/null; then
+      # Cancellation took the job first.
+      _leave_cancelled
+      return
+    fi
+    printf '[queue] not started: %s\n' "$detail" > "$log"
+    if [ "$terminal_state" = "failed" ]; then
+      printf 'exit_code=%s\n' "$NOT_STARTED_STATUS" >> "$log"
+    fi
+    _finalize_terminal "$terminal_state" "$wait_reason" || exit 1
+    echo "[worker] $(date -Iseconds) $terminal_state, not started: $job ($detail)"
+    trap - EXIT TERM INT HUP
+  }
+
+  _note_wait() {
+    [ "$noted_wait" != "$*" ] || return 0
+    noted_wait="$*"
+    _write_job_state "$job" waiting "$resource" "$1" "$$" "$2"
+  }
+
+  # Take a lock while the job stays cancellable. flock wakes up as soon as the
+  # lock is free; its limit bounds the reaction to a cancellation or signal.
+  _acquire() {
+    local fd="$1" mode="$2" wait_slot="$3" wait_reason="$4" flock_rc=0
+    flock -n "$mode" "$fd" && return 0
+    while true; do
+      if _waiting_cancel_requested "$job"; then
+        return 125
+      fi
+      [ "$wrapper_signal" -eq 0 ] || return 143
+      _note_wait "$wait_slot" "$wait_reason"
+      flock_rc=0
+      flock -w 0.5 "$mode" "$fd" || flock_rc=$?
+      case "$flock_rc" in
+        0) return 0 ;;
+        1) ;;
+        *) echo "[worker] cannot lock the GPU for $job (flock exit code $flock_rc)" >&2; return 1 ;;
+      esac
+    done
+  }
+
+  _stop_waiting() {
+    [ "$1" -eq 125 ] || exit "$1"
+    _leave_cancelled
+  }
+
+  # Prerequisites precede this job in the queue, so each has been started.
+  _await_prerequisites() {
+    local prerequisite result previous next_look
+    local -a prerequisites=()
+    read -ra prerequisites <<< "$(_job_prerequisites "$jobfile")"
+    for prerequisite in "${prerequisites[@]}"; do
+      PAUSE_MS=50
+      result=""
+      next_look=$SECONDS
+      while true; do
+        if _waiting_cancel_requested "$job"; then
+          return 125
+        fi
+        [ "$wrapper_signal" -eq 0 ] || return 143
+        # Its record appears when it ends. Look at its owner only now and then,
+        # and believe that one is lost only when it still is the next time.
+        if [ -f "$COMPLETION_DIR/${prerequisite%.job}.json" ] || [ "$SECONDS" -ge "$next_look" ]; then
+          previous="$result"
+          result="$(_history prerequisite "$QUEUE_DIR" "$prerequisite")" || return 1
+          case "$result" in
+            "") ;;
+            done) break ;;
+            failed|cancelled|"$previous")
+              _end_not_started cancelled prerequisite "prerequisite $prerequisite: $result"
+              return 0
+              ;;
+          esac
+          next_look=$((SECONDS + 5))
+        fi
+        _note_wait - dependency
+        _pause
+      done
+    done
+  }
+
   trap _job_wrapper_signal TERM INT HUP
   trap _job_wrapper_cleanup EXIT
 
+  if ! resource="$(_job_resource "$jobfile")" \
+    || ! external_required="$(_job_external_teardown_required "$jobfile")"; then
+    resource="invalid"
+    _end_not_started failed invalid-resource "invalid or duplicate resource or teardown metadata"
+    return 0
+  fi
+  if _waiting_cancel_requested "$job"; then
+    _leave_cancelled
+    return 0
+  fi
+  directory="$(_job_directory "$jobfile")"
+  if [ -n "$directory" ] && ! (cd "$directory") 2>/dev/null; then
+    _end_not_started failed missing-directory "its directory is missing: $(printf '%q' "$directory")"
+    return 0
+  fi
+  if ! _ensure_gpu_lock_namespace; then
+    _end_not_started failed lock-namespace "the GPU lock namespace is unavailable"
+    return 0
+  fi
+  _await_prerequisites || { _stop_waiting $?; return 0; }
+  [ "$finalized" -eq 0 ] || return 0
+
   if [ "$resource" = "half" ]; then
     slot="-"
-    while [ "$wrapper_signal" -eq 0 ]; do
+    PAUSE_MS=50
+    while true; do
       exec {gate_fd}> "$GPU_GATE_FILE" || exit 1
-      if ! flock -n -s "$gate_fd"; then
-        _write_job_state "$job" waiting "$resource" - "$$" admission-gate
-        _poll_flock "$job" "$resource" - "$gate_fd" shared admission-gate
-        case "$?" in
-          0) ;;
-          125) _finish_waiting_cancellation "$job"; finalized=1; trap - EXIT TERM INT HUP; return 0 ;;
-          *) exit 143 ;;
-        esac
-      fi
-
-      if _waiting_cancel_requested "$job"; then
-        _finish_waiting_cancellation "$job"
-        finalized=1
-        trap - EXIT TERM INT HUP
-        return 0
-      fi
-      _write_job_state "$job" waiting "$resource" - "$$" slot-capacity
+      _acquire "$gate_fd" -s - admission-gate || { _stop_waiting $?; return 0; }
       exec {slot_fd}> "$GPU_SLOT_0_FILE" || exit 1
       if flock -n "$slot_fd"; then
         slot="0"
@@ -1125,46 +1241,28 @@ cmd_run_job() {
           exec {slot_fd}>&-
           flock -u "$gate_fd" || true
           exec {gate_fd}>&-
-          sleep 0.05
+          if _waiting_cancel_requested "$job"; then
+            _leave_cancelled
+            return 0
+          fi
+          [ "$wrapper_signal" -eq 0 ] || exit 143
+          _note_wait - slot-capacity
+          _pause 500
           continue
         fi
       fi
 
       exec {main_fd}> "$GPU_LOCK_FILE" || exit 1
-      if ! flock -n -s "$main_fd"; then
-        _write_job_state "$job" waiting "$resource" "$slot" "$$" main-shared-lock
-        _poll_flock "$job" "$resource" "$slot" "$main_fd" shared main-shared-lock
-        case "$?" in
-          0) ;;
-          125) _finish_waiting_cancellation "$job"; finalized=1; trap - EXIT TERM INT HUP; return 0 ;;
-          *) exit 143 ;;
-        esac
-      fi
+      _acquire "$main_fd" -s "$slot" main-shared-lock || { _stop_waiting $?; return 0; }
       flock -u "$gate_fd" || true
       exec {gate_fd}>&-
       break
     done
   else
     exec {gate_fd}> "$GPU_GATE_FILE" || exit 1
-    if ! flock -n -x "$gate_fd"; then
-      _write_job_state "$job" waiting "$resource" all "$$" admission-gate
-      _poll_flock "$job" "$resource" all "$gate_fd" exclusive admission-gate
-      case "$?" in
-        0) ;;
-        125) _finish_waiting_cancellation "$job"; finalized=1; trap - EXIT TERM INT HUP; return 0 ;;
-        *) exit 143 ;;
-      esac
-    fi
+    _acquire "$gate_fd" -x all admission-gate || { _stop_waiting $?; return 0; }
     exec {main_fd}> "$GPU_LOCK_FILE" || exit 1
-    if ! flock -n -x "$main_fd"; then
-      _write_job_state "$job" waiting "$resource" all "$$" main-exclusive-lock
-      _poll_flock "$job" "$resource" all "$main_fd" exclusive main-exclusive-lock
-      case "$?" in
-        0) ;;
-        125) _finish_waiting_cancellation "$job"; finalized=1; trap - EXIT TERM INT HUP; return 0 ;;
-        *) exit 143 ;;
-      esac
-    fi
+    _acquire "$main_fd" -x all main-exclusive-lock || { _stop_waiting $?; return 0; }
     flock -u "$gate_fd" || true
     exec {gate_fd}>&-
   fi
@@ -1182,9 +1280,7 @@ cmd_run_job() {
   # Queued cancellation may have moved the file while the wrapper waited. A
   # cooperative stop also forbids a waiting head from becoming newly active.
   if _waiting_cancel_requested "$job"; then
-    _finish_waiting_cancellation "$job"
-    finalized=1
-    trap - EXIT TERM INT HUP
+    _leave_cancelled
     return 0
   fi
   if [ -f "$STOP_FILE" ]; then
@@ -1238,6 +1334,8 @@ cmd_run_job() {
     jobfile="$4"
     resource="$5"
     slot="$6"
+    directory="${10}"
+    not_started="${11}"
     exec {main_fd}>&-
     if [ -n "$slot_fd" ]; then exec {slot_fd}>&-; fi
     if [ "${TRAINING_QUEUE_TEST_PRELAUNCH_IGNORE_TERM:-}" = "1" ]; then
@@ -1249,11 +1347,21 @@ cmd_run_job() {
     release=""
     IFS= read -r release < "$launch_gate" || exit 143
     [ "$release" = "launch" ] || exit 143
-    python3 -B "$7" record-start "$8" "$9" || exit 1
+    if ! python3 -B "$7" record-start "$8" "$9"; then
+      echo "[queue] not started: its start could not be recorded"
+      exit "$not_started"
+    fi
+    # Job files of earlier versions run on in the current directory when their
+    # own cd fails. Enter it here, so that they cannot run the code found there.
+    if [ -n "$directory" ] && ! cd "$directory"; then
+      printf "[queue] not started: its directory is missing: %q\n" "$directory"
+      exit "$not_started"
+    fi
     TENNIS_GPU_RESOURCE="$resource" TENNIS_GPU_SLOT="$slot" exec bash "$jobfile"
   ' queue-job-launcher \
     "$main_fd" "$slot_fd" "$launch_gate" "$RUNNING_DIR/$job" \
-    "$resource" "$slot" "$HISTORY_HELPER" "$QUEUE_DIR" "$job" > "$log" 2>&1 &
+    "$resource" "$slot" "$SCRIPT_DIR/queue_history.py" "$QUEUE_DIR" "$job" \
+    "$directory" "$NOT_STARTED_STATUS" > "$log" 2>&1 &
   job_pid=$!
   last_pid="$job_pid"
   _test_transition_barrier \
@@ -1329,7 +1437,7 @@ cmd_run_job() {
     echo "[worker] $(date -Iseconds) done: $job resource=$resource slot=$slot"
     _maybe_prune_ckpt "$job"
   else
-    echo "exit_code=$rc" >> "$log"
+    _close_log "$rc"
     _finalize_terminal failed none || exit 1
     echo "[worker] $(date -Iseconds) FAILED (rc=$rc): $job resource=$resource slot=$slot"
   fi
@@ -1357,12 +1465,21 @@ _wait_worker_children() {
   wait 2>/dev/null || true
 }
 
-# Internal: supervise wrappers. Only the current FIFO head may wait for
-# admission; the next local job is considered only after that head starts.
 _write_worker_admission() {
   _history worker-admission "$QUEUE_DIR" "$$" "$1" "$GPU_LOCK_FILE"
 }
 
+_has_pending_jobs() {
+  local job
+  for job in "$JOBS_DIR"/*.job; do
+    [ ! -f "$job" ] || return 0
+  done
+  return 1
+}
+
+# Internal: supervise wrappers. Only the current FIFO head may wait for
+# admission; the next local job is considered only after that head starts.
+# While nothing changes, the loop costs one file name lookup per second.
 cmd_worker() {
   local after_pid="" idle_timeout=30 worker_signal=0
   while [ $# -gt 0 ]; do
@@ -1374,6 +1491,8 @@ cmd_worker() {
   done
   _ensure_dirs || return 1
   _validate_term_grace || return 2
+  # Wrappers and queue commands inside jobs must use this very queue.
+  export TRAINING_QUEUE_DIR="$QUEUE_DIR"
   rm -f "$STOP_FILE"
 
   _worker_signal_handler() {
@@ -1398,7 +1517,8 @@ cmd_worker() {
   fi
   _write_worker_admission ready || return 1
 
-  local idle_elapsed=0 history_checked_at=$SECONDS blocked_job=""
+  local idle_since=$SECONDS history_checked_at=$SECONDS
+  local job active_pid admission_pid admission_rc blocked_job="" failed_job=""
   while [ "$worker_signal" -eq 0 ]; do
     # A foreground worker may remain in use for weeks. Sweep at most once a
     # minute, in addition to public command entry, without a separate timer.
@@ -1416,44 +1536,55 @@ cmd_worker() {
       break
     fi
 
-    local job active active_pid
-    job="$(_history order "$JOBS_DIR" first)" || {
-      _wait_worker_children
-      return 1
-    }
-    if [ -z "$job" ]; then
+    if ! _has_pending_jobs; then
       # Keep jobs(1) in a process substitution that inherits this shell's job
       # table. A command-substitution pipeline reports zero and can let an
       # idle-timeout=0 worker exit before its moved-to-running wrapper finishes.
-      active=0
-      while read -r active_pid; do
-        [ -n "$active_pid" ] && active=$((active + 1))
-      done < <(_running_worker_children)
-      if [ "$active" -gt 0 ]; then
-        idle_elapsed=0
-        sleep 0.05
+      active_pid=""
+      read -r active_pid < <(_running_worker_children) || true
+      if [ -n "$active_pid" ]; then
+        idle_since=$SECONDS
+        _pause
         continue
       fi
       wait 2>/dev/null || true
-      if [ "$idle_elapsed" -ge "$idle_timeout" ]; then
-        echo "[worker] queue empty for ${idle_timeout}s; exiting."
-        break
+      if [ "$((SECONDS - idle_since))" -lt "$idle_timeout" ]; then
+        _pause
+        continue
       fi
-      sleep 1
-      idle_elapsed=$((idle_elapsed + 1))
-      continue
+      _test_transition_barrier "${TRAINING_QUEUE_TEST_IDLE_EXIT_READY_FILE:-}" \
+        "${TRAINING_QUEUE_TEST_IDLE_EXIT_BARRIER_FIFO:-}" "$$" || return 1
+      # `add` publishes its job before it looks for a worker. Withdraw before
+      # the last look at the jobs, so that one side always notices the other.
+      rm -f "$WORKER_PID_FILE"
+      if _has_pending_jobs; then
+        echo "$$" > "$WORKER_PID_FILE"
+        continue
+      fi
+      echo "[worker] queue empty for ${idle_timeout}s; exiting."
+      break
     fi
-    idle_elapsed=0
-    if [ "$job" = "$blocked_job" ] && ! _check_d_capacity >/dev/null 2>&1; then
-      sleep 1
-      continue
+    idle_since=$SECONDS
+    PAUSE_MS=50
+    if [ -n "$blocked_job" ] && [ -f "$JOBS_DIR/$blocked_job" ]; then
+      # It keeps its place at the head while the disk is full.
+      if ! _check_d_capacity >/dev/null 2>&1; then
+        sleep "$RETRY_SECONDS"
+        continue
+      fi
+    else
+      job="$(_history order "$JOBS_DIR" first)" || {
+        _wait_worker_children
+        return 1
+      }
+      [ -n "$job" ] || continue
     fi
     blocked_job=""
 
     # worker.lock belongs only to serve; wrappers must not keep it alive after
     # a supervised worker termination.
     bash "$SCRIPT_PATH" __run-job "$job" "$GPU_LOCK_FILE" "$GPU_LOCK_NAMESPACE_KIND" 9>&- &
-    local admission_pid=$!
+    admission_pid=$!
     # Preserve strict FIFO: do not inspect the next job until this head has
     # actually moved to running (or failed/cancelled before execution).
     while [ -f "$JOBS_DIR/$job" ] && kill -0 "$admission_pid" 2>/dev/null; do
@@ -1462,14 +1593,25 @@ cmd_worker() {
         wait "$admission_pid" 2>/dev/null || true
         break
       fi
-      sleep 0.05
+      _pause
     done
-    if [ -f "$JOBS_DIR/$job" ]; then
-      local admission_rc=0
-      wait "$admission_pid" || admission_rc=$?
-      if [ "$admission_rc" -eq "$CAPACITY_WAIT_STATUS" ]; then
-        blocked_job="$job"
+    PAUSE_MS=50
+    [ -f "$JOBS_DIR/$job" ] || continue
+    admission_rc=0
+    wait "$admission_pid" || admission_rc=$?
+    if [ "$admission_rc" -eq "$CAPACITY_WAIT_STATUS" ]; then
+      blocked_job="$job"
+    elif [ "$admission_rc" -ne 0 ] && [ ! -f "$STOP_FILE" ] && [ "$worker_signal" -eq 0 ]; then
+      if [ ! -f "$SCRIPT_PATH" ]; then
+        echo "[worker] error: this worker's script is gone: $SCRIPT_PATH; exiting" >&2
+        touch "$STOP_FILE"
+        _wait_worker_children
+        return 1
       fi
+      [ "$failed_job" = "$job" ] \
+        || echo "[worker] error: could not start $job (wrapper exit code $admission_rc); retrying" >&2
+      failed_job="$job"
+      sleep "$RETRY_SECONDS"
     fi
   done
   if [ "$worker_signal" -ne 0 ]; then
@@ -1488,7 +1630,9 @@ cmd_serve() {
   _ensure_dirs || return 1
   _validate_term_grace || exit 2
   exec 9> "$WORKER_LOCK_FILE"
-  if ! flock -n 9; then
+  # A worker that is exiting has withdrawn its PID, but holds the lock a moment
+  # longer.
+  if ! flock -w 2 9; then
     echo "worker already running (lock: $WORKER_LOCK_FILE)." >&2
     exit 1
   fi
@@ -1511,9 +1655,8 @@ cmd_serve() {
     printf '%s\n' "$$" > "$TRAINING_QUEUE_START_READY_FILE"
   fi
   _cleanup_serve() {
-    if [ "$(cat "$WORKER_PID_FILE" 2>/dev/null)" = "$$" ]; then
-      rm -f "$WORKER_PID_FILE" "$WORKER_PROTOCOL_FILE" "$WORKER_ADMISSION_FILE"
-    fi
+    # worker.lock is still held, so these files are this worker's own.
+    rm -f "$WORKER_PID_FILE" "$WORKER_PROTOCOL_FILE" "$WORKER_ADMISSION_FILE"
   }
   trap _cleanup_serve EXIT
   cmd_worker "$@"
@@ -1522,8 +1665,9 @@ cmd_serve() {
 cmd_start() {
   _ensure_dirs || return 1
   _validate_term_grace || exit 2
-  if _worker_running; then
-    echo "worker already running (PID $(cat "$WORKER_PID_FILE"))." >&2
+  local running_pid
+  if running_pid="$(_worker_pid)"; then
+    echo "worker already running (PID $running_pid)." >&2
     exit 1
   fi
   # Detached background worker. Prefer a new session so agent/CI launchers that
@@ -1539,7 +1683,7 @@ cmd_start() {
   nohup "${worker_cmd[@]}" >> "$WORKER_LOG" 2>&1 < /dev/null &
   local pid=$!
   local ready=0
-  for _ in $(seq 1 100); do
+  for _ in $(seq 1 500); do
     if [ "$(cat "$ready_file" 2>/dev/null)" = "$pid" ]; then
       ready=1
       break
@@ -1557,123 +1701,60 @@ cmd_start() {
   echo "worker started (PID $pid). log: $WORKER_LOG"
 }
 
-_print_schedule() {
-  local lock_file=""
-  if _resolve_gpu_lock_namespace; then
-    lock_file="$GPU_LOCK_FILE"
-  fi
-  _history schedule "$QUEUE_DIR" "$lock_file"
+# The observer's own resolution; the schedule compares it with the worker's.
+_schedule_options() {
+  _resolve_gpu_lock_namespace
+  VIEW_OPTIONS+=(--schedule --lock-file "$GPU_LOCK_FILE")
 }
 
 cmd_status() {
-  local schedule=0
+  local -a VIEW_OPTIONS=()
   if [ "$#" -eq 1 ] && [ "$1" = "--schedule" ]; then
-    schedule=1
+    _schedule_options
   elif [ "$#" -ne 0 ]; then
     echo "error: status accepts only --schedule" >&2
     return 2
   fi
-  _ensure_dirs || return 1
-  if _worker_running; then
-    echo "worker: RUNNING (PID $(cat "$WORKER_PID_FILE"))"
-  else
-    echo "worker: stopped"
-  fi
-  local q q_total r r_executing waiting d f c job state
-  q_total=$(find "$JOBS_DIR" -maxdepth 1 -name '*.job' ! -name '.tmp.*' 2>/dev/null | wc -l)
-  r_executing=$(find "$RUNNING_DIR" -maxdepth 1 -name '*.job' 2>/dev/null | wc -l)
-  waiting=0
-  while read -r job; do
-    [ -n "$job" ] || continue
-    state="$(_state_value "$job" state)"
-    [ "$state" = "waiting" ] && waiting=$((waiting + 1))
-  done < <(find "$JOBS_DIR" -maxdepth 1 -name '*.job' ! -name '.tmp.*' -printf '%f\n' 2>/dev/null)
-  q=$((q_total - waiting))
-  r=$((r_executing + waiting))
-  d=$(find "$DONE_DIR" -maxdepth 1 -name '*.job' 2>/dev/null | wc -l)
-  f=$(find "$FAILED_DIR" -maxdepth 1 -name '*.job' 2>/dev/null | wc -l)
-  c=$(find "$CANCELLED_DIR" -maxdepth 1 -name '*.job' 2>/dev/null | wc -l)
-  echo "gpu-capacity: slots=2 mode=logical-only mig=unchanged vram-hard-cap=none"
-  echo "queued=$q running=$r done=$d failed=$f cancelled=$c"
-  echo "executing=$r_executing waiting=$waiting"
-  if [ "$schedule" -eq 1 ]; then
-    _print_schedule || return 1
-  elif [ "$r_executing" -gt 0 ]; then
-    echo "running:"
-    while read -r job; do
-      [ -n "$job" ] && _print_job_record "$RUNNING_DIR" "$job" running none | sed 's/^/  /'
-    done < <(find "$RUNNING_DIR" -maxdepth 1 -name '*.job' -printf '%f\n' | sort)
-  fi
-  if [ "$schedule" -eq 0 ] && [ "$q_total" -gt 0 ]; then
-    echo "pending (run order):"
-    local index=0 job wait_reason
-    while read -r job; do
-      [ -n "$job" ] || continue
-      wait_reason="fifo"
-      [ "$index" -eq 0 ] && wait_reason="next"
-      _print_job_record "$JOBS_DIR" "$job" queued "$wait_reason" | sed 's/^/  /'
-      index=$((index + 1))
-    done < <(_fifo_jobs)
-  fi
-  if [ "$d" -gt 0 ]; then
-    echo "completed (latest 10):"
-    while read -r job; do
-      [ -n "$job" ] && _print_job_record "$DONE_DIR" "$job" done none | sed 's/^/  /'
-    done < <(_history order "$DONE_DIR" newest ten)
-  fi
-  if [ "$f" -gt 0 ]; then
-    echo "failed (latest 10):"
-    while read -r job; do
-      [ -n "$job" ] && _print_job_record "$FAILED_DIR" "$job" failed none | sed 's/^/  /'
-    done < <(_history order "$FAILED_DIR" newest ten)
-  fi
-  if [ "$c" -gt 0 ]; then
-    echo "cancelled (latest 10):"
-    while read -r job; do
-      [ -n "$job" ] && _print_job_record "$CANCELLED_DIR" "$job" cancelled none | sed 's/^/  /'
-    done < <(_history order "$CANCELLED_DIR" newest ten)
-  fi
+  _run_helper queue_view.py status "$QUEUE_DIR" "${VIEW_OPTIONS[@]}" || return 1
+  ! _has_pending_jobs || _warn_if_unattended
 }
 
 cmd_list() {
-  local include_expired=0 schedule=0 option
+  local option
+  local -a VIEW_OPTIONS=()
   for option in "$@"; do
     case "$option" in
-      --include-expired) include_expired=1 ;;
-      --schedule) schedule=1 ;;
+      --include-expired) VIEW_OPTIONS+=(--include-expired) ;;
+      --schedule) _schedule_options ;;
       *) echo "error: list accepts only --include-expired and --schedule" >&2; return 2 ;;
     esac
   done
+  _run_helper queue_view.py list "$QUEUE_DIR" "${VIEW_OPTIONS[@]}"
+}
+
+cmd_wait() {
+  local job="${1:-}" rc=0
+  local -a timeout=()
+  if [ "$#" -eq 3 ] && [ "$2" = "--timeout" ] && [[ "$3" =~ ^[0-9]+$ ]]; then
+    timeout=(--timeout "$3")
+  elif [ "$#" -ne 1 ]; then
+    echo "error: usage: wait <job-file> [--timeout SECONDS]" >&2
+    return 2
+  fi
+  _run_helper queue_view.py wait "$QUEUE_DIR" "$job" "${timeout[@]}" || rc=$?
+  [ "$rc" -ne 6 ] || _warn_if_unattended
+  return "$rc"
+}
+
+cmd_resolve() {
+  if [ "$#" -ne 2 ]; then
+    echo "error: usage: resolve <job-file> done|failed|cancelled" >&2
+    return 2
+  fi
   _ensure_dirs || return 1
-  local directory state job index=0 wait_reason
-  if [ "$schedule" -eq 1 ]; then
-    _print_schedule || return 1
-  else
-    while read -r job; do
-      [ -n "$job" ] || continue
-      wait_reason="fifo"
-      [ "$index" -eq 0 ] && wait_reason="next"
-      _print_job_record "$JOBS_DIR" "$job" queued "$wait_reason"
-      index=$((index + 1))
-    done < <(_fifo_jobs)
-  fi
-  for directory in "$RUNNING_DIR" "$DONE_DIR" "$FAILED_DIR" "$CANCELLED_DIR"; do
-    case "$directory" in
-      "$RUNNING_DIR")
-        [ "$schedule" -eq 1 ] && continue
-        state=running ;;
-      "$DONE_DIR") state=done ;;
-      "$FAILED_DIR") state=failed ;;
-      *) state=cancelled ;;
-    esac
-    while read -r job; do
-      [ -n "$job" ] && _print_job_record "$directory" "$job" "$state" none
-    done < <(find "$directory" -maxdepth 1 -name '*.job' -printf '%f\n' 2>/dev/null | sort)
-  done
-  if [ "$include_expired" -eq 1 ]; then
-    _history list-history "$QUEUE_DIR" || return 1
-  fi
-  return 0
+  _history resolve "$QUEUE_DIR" "$1" "$2" || return 1
+  echo "resolved: $1 $2"
+  _maintain_history
 }
 
 cmd_cancel() {
@@ -1799,7 +1880,15 @@ main() {
   local sub="${1:-}"
   [ $# -gt 0 ] && shift || true
   case "$sub" in
-    add|set-estimate|start|serve|__worker|status|list|cancel|stop|clear)
+    ""|-h|--help|help|__capture-repro) ;;
+    __run-job)
+      # A worker started by the version before absolute queue directories does
+      # not export its default, which was relative to its own directory.
+      TRAINING_QUEUE_DIR="${TRAINING_QUEUE_DIR:-.training_queue}" _resolve_queue_dir || return $? ;;
+    *) _resolve_queue_dir || return $? ;;
+  esac
+  case "$sub" in
+    add|set-estimate|start|serve|status|list|cancel|stop|clear)
       _maintain_history || return 1 ;;
   esac
   case "$sub" in
@@ -1807,14 +1896,16 @@ main() {
     set-estimate)     cmd_set_estimate "$@" ;;
     start)            cmd_start "$@" ;;
     serve)            cmd_serve "$@" ;;
-    __worker)         cmd_worker "$@" ;;
     __run-job)        cmd_run_job "$@" ;;
-    __capture-repro)  cmd_capture_repro "$@" ;;
-    status)   cmd_status "$@" ;;
-    list)     cmd_list "$@" ;;
-    cancel)   cmd_cancel "$@" ;;
-    stop)     cmd_stop "$@" ;;
-    clear)    cmd_clear "$@" ;;
+    __capture-repro)  _run_helper queue_repro.py capture "$@" ;;
+    status)           cmd_status "$@" ;;
+    list)             cmd_list "$@" ;;
+    wait)             cmd_wait "$@" ;;
+    cancel)           cmd_cancel "$@" ;;
+    resolve)          cmd_resolve "$@" ;;
+    prune-repro)      _run_helper queue_repro.py prune "$QUEUE_DIR" "$@" ;;
+    stop)             cmd_stop "$@" ;;
+    clear)            cmd_clear "$@" ;;
     -h|--help|help|"")
       sed '1d; /^$/q; s/^# \{0,1\}//' "$SCRIPT_PATH" ;;
     *)

@@ -230,6 +230,8 @@ def main() -> int:
     raw_predictions = repro / "predictions" / "pred_test.npz"
     if raw_predictions.exists():
         print(f"  not copied (raw predictions): {raw_predictions}")
+    if run.get("untracked_files") or run.get("unsaved_files"):
+        print(f"  not copied (untracked files of the run; knowledge/ is public): {repro / 'untracked.json'}")
     print(f"  metrics: {len(metrics)} | config: {list(config)}")
     print("Next: write the 考察 body, set parents/tags, then run kg_validate.py")
     return 0
