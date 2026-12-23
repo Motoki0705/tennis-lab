@@ -212,6 +212,41 @@ def test_results_are_read_and_fetched_by_run_id(host: Host, tmp_path: Path) -> N
     assert (code, report["reason"]) == (1, "not_on_drive")
 
 
+def test_cleanup_keeps_whatever_drive_or_git_could_not_restore(host: Host) -> None:
+    unsaved, unsynced, legacy, waiting = runs = [host.submit(command=("true",))[1] for _ in range(4)]
+    for run in runs[:3]:
+        host.remote_record(run).write_text(json.dumps(_edit_record(run, state="completed")))
+    (unsaved / "checkout/forgotten.txt").write_text("result\n")
+    (legacy / "checkout/src/__pycache__").mkdir()
+    (legacy / "checkout/src/__pycache__/x.pyc").touch()
+    git(host.root / "checkout", "worktree", "move", str(legacy / "checkout"), str(legacy / "src"))
+    _edit_record(unsynced, warnings=["changed after the last upload"])
+
+    code, report = host.cli("cleanup", "--all")
+    assert (code, report["removable"]) == (0, [legacy.name])
+    assert {item["run_id"]: item["reason"] for item in report["kept"]} == {
+        unsaved.name: "unsaved_files", unsynced.name: "record_not_on_drive",
+    }
+    assert next(item["examples"] for item in report["kept"] if "examples" in item) == ["forgotten.txt"]
+    assert (legacy / "src").is_dir()  # Nothing is removed without --apply.
+
+    code, report = host.cli("cleanup", unsaved.name, waiting.name, legacy.name, "--apply")
+    assert (code, report["removed"]) == (1, [legacy.name])
+    assert {item["run_id"]: item["reason"] for item in report["kept"]} == {
+        unsaved.name: "unsaved_files", waiting.name: "not_finished",
+    }
+    assert (legacy / "record/status.json").is_file()
+
+    # Discarding files needs explicit run IDs, and never covers an unsaved record.
+    assert host.cli("cleanup", "--all", "--apply", "--discard-files")[0] == 2
+    assert (unsaved / "checkout/forgotten.txt").is_file()
+    report = host.cli("cleanup", unsaved.name, unsynced.name, "--apply", "--discard-files")[1]
+    assert report["removed"] == [unsaved.name]
+    listed = git(host.root / "checkout", "worktree", "list", "--porcelain")
+    assert [run for run in runs if run.name in listed] == [unsynced, waiting]
+    assert not (unsaved / "checkout").exists() and not (legacy / "src").exists()
+
+
 def test_doctor_separates_connection_root_and_environment_problems(host: Host) -> None:
     code, report = host.cli("doctor", vpn=False)
     assert (code, report["reason"]) == (1, "vpn_unavailable")
