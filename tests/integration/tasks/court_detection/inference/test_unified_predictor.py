@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from unittest.mock import Mock
 
 import numpy as np
@@ -102,7 +102,7 @@ def test_prepared_batch_keeps_per_image_pixel_geometry() -> None:
         height, width = prediction.native_size_hw
         original_h, original_w = image.shape[:2]
         torch.testing.assert_close(raw.keypoints[0, 0], torch.tensor([
-            model_x * (original_w - 1) / (width - 1), 7 * (original_h - 1) / (height - 1),
+            (model_x + 0.5) * original_w / width - 0.5, 7.5 * original_h / height - 0.5,
         ]))
 
 
@@ -162,9 +162,9 @@ def test_hybrid_receives_one_forward_original_pixel_kp_and_native_line(
         captured.update(
             template=template, points=points, scores=scores, line=line, **kwargs
         )
-        result = geometry_prediction().homography
+        result: HybridHomographyResult | None = geometry_prediction().homography
         assert result is not None
-        return cast(HybridHomographyResult, result)
+        return result
 
     monkeypatch.setattr(module, "estimate_hybrid_homography", fit)
     result = predictor.predict(Image.new("RGB", (31, 17)))
@@ -176,11 +176,17 @@ def test_hybrid_receives_one_forward_original_pixel_kp_and_native_line(
         np.tile(
             [10 * 31 / 32, 10 * 31 / 32]
             if pose_long_side
-            else [10 / (native_w - 1) * 30, 10 / (native_h - 1) * 16],
+            else [10.5 * 31 / native_w - 0.5, 10.5 * 17 / native_h - 0.5],
             (14, 1),
         ),
         atol=1e-5,
     )
+    # LINE returns to the image through the same mapping as the KP above.
+    line_mapping = captured["image_from_line"]
+    np.testing.assert_allclose(
+        np.multiply(10, line_mapping.scale_xy) + line_mapping.offset_xy, captured["points"][0], atol=1e-5,
+    )
+    assert result.source_from_model == line_mapping
     if pose_long_side:
         assert result.native_size_hw == (18, 32)
         assert captured["line"].shape == (18, 32)

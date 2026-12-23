@@ -23,6 +23,7 @@ from src.tasks.court_detection.geometry.line_evidence import (
     line_residuals,
     segment_distances,
 )
+from src.utils.geometry.image_size import ResizeMapping
 
 EDGES = np.array(
     [(0, 1), (2, 3), (0, 2), (1, 3), (4, 5), (6, 7), (8, 9), (10, 11), (12, 13)]
@@ -62,6 +63,42 @@ def scene() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
             3,
         )
     return template, truth, probability
+
+
+def native_scene() -> tuple[np.ndarray, np.ndarray, np.ndarray, ResizeMapping]:
+    """The same court in a 1280 px image, with LINE on the checkpoint's 320 px grid.
+
+    LINE is made by the warp that makes the model input, so image pixel ``4 * x``
+    is native pixel ``x``. ``cv2.resize`` would place it 1.5 px to the right.
+    """
+    template, truth, _ = scene()
+    truth = 4 * truth
+    image: np.ndarray = np.zeros((1280, 1280), dtype=np.float32)
+    for a, b in EDGES:
+        start, stop = (tuple(np.rint(16 * truth[i]).astype(int)) for i in (a, b))
+        cv2.line(image, start, stop, 0.95, 13, cv2.LINE_8, shift=4)
+    native = cv2.warpPerspective(
+        cv2.GaussianBlur(image, (0, 0), 2), np.diag([0.25, 0.25, 1.0]), (320, 320)
+    )
+    return template, truth, native, ResizeMapping((4.0, 4.0))
+
+
+def test_native_line_agrees_with_exact_kp_in_image_pixels() -> None:
+    """KP and LINE describe one court, so LINE must not pull the fit off exact KP."""
+    template, truth, native, mapping = native_scene()
+    result = estimate_hybrid_homography(
+        template, truth, np.full(14, 0.9), native, edges=EDGES, image_size_hw=(1280, 1280),
+        image_from_line=mapping, config=replace(CONFIG, max_candidates=100, refine_candidates=1),
+    )
+    assert result.status == "ok"
+    np.testing.assert_allclose((result.projected - truth).mean(axis=0), 0, atol=0.3)
+
+
+def test_native_line_without_its_mapping_is_rejected() -> None:
+    _, _, native, mapping = native_scene()
+    with pytest.raises(ValueError, match="needs its mapping"):
+        LineEvidence.from_probability(native, (1280, 1280))
+    assert LineEvidence.from_probability(native, (1280, 1280), image_from_line=mapping).width == 1280
 
 
 @pytest.mark.parametrize("support_method", ["legacy", "candidate_subsets"])

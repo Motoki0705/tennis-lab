@@ -12,6 +12,8 @@ from numpy.typing import NDArray
 from scipy.ndimage import gaussian_filter
 from scipy.optimize import least_squares
 
+from src.utils.geometry.image_size import ResizeMapping
+
 from .confidence_homography import (
     ConfidenceHomographyResult,
     _has_support,
@@ -224,6 +226,7 @@ def estimate_hybrid_homography(
     *,
     edges: NDArray[np.integer],
     image_size_hw: tuple[int, int],
+    image_from_line: ResizeMapping | None = None,
     config: HybridHomographyConfig = DEFAULT_HYBRID_CONFIG,
 ) -> HybridHomographyResult:
     """KP-generated multiple hypotheses -> LINE selection -> trimmed joint fit.
@@ -232,6 +235,7 @@ def estimate_hybrid_homography(
     enumerates four-point combinations in increasing worst confidence rank;
     this is deterministic enumeration, not a second call to PROSAC. No semantic
     LINE labels, camera intrinsics, LINE-only initializer or GT are assumed.
+    ``image_from_line`` is required when LINE is not on the image grid.
     """
     template = np.asarray(template_xy, dtype=np.float64)
     observed = np.array(image_xy, dtype=np.float64, copy=True)
@@ -313,6 +317,7 @@ def estimate_hybrid_homography(
         evidence = LineEvidence.from_probability(
             line_probability,
             image_size_hw,
+            image_from_line=image_from_line,
             threshold=config.line_probability_threshold,
             max_observations=config.max_line_observations,
         )
