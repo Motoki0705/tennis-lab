@@ -23,6 +23,7 @@ from src.tasks.blcs.data.dataset import (
     BallTrajectoryDataset,
     collate_multiview_trajectories,
 )
+from src.tasks.blcs.model_io.adapters import TrajectoryModelIOAdapter
 from src.tasks.blcs.model_io.contracts import BLCSTrajectoryPrediction
 from src.tasks.blcs.model_io.factory import (
     TrajectoryBoundModelIO,
@@ -114,6 +115,13 @@ def load_binding(
     binding.model.load_state_dict(state, strict=True)
     del raw, state
     return binding, config
+
+
+def _trajectory_adapter(binding: TrajectoryBoundModelIO) -> TrajectoryModelIOAdapter:
+    adapter = binding.adapter
+    if not isinstance(adapter, TrajectoryModelIOAdapter):
+        raise TypeError("BLCS evaluation received an unsupported I/O adapter.")
+    return adapter
 
 
 @torch.no_grad()  # type: ignore[untyped-decorator]
@@ -392,6 +400,7 @@ def evaluate(
         )
         config.data.seq_len_range = [1, 10240]
         binding = compose_blcs_model_io(config)
+    adapter = _trajectory_adapter(binding)
     dataset = BallTrajectoryDataset(
         scene_dir=data_root / str(config.data.scene_dir),
         split_file=f"{split}.txt",
@@ -405,7 +414,7 @@ def evaluate(
     for index in range(len(dataset) if limit is None else min(limit, len(dataset))):
         sample = dataset[index]
         batch = cast("dict[str, Any]", collate_multiview_trajectories([sample]))
-        target = binding.adapter.build_training_batch(batch)
+        target = adapter.build_training_batch(batch)
         extra: dict[str, Any] = {}
         if baseline is None:
             prediction = predict_windows(binding, batch, device=device)
@@ -585,7 +594,7 @@ def recompute(bundle: Path, *, include_diagnostics: bool = False) -> dict[str, A
         config = experiment_config(
             data_root=Path("/tmp"), output="unused", arm="reprojection", seed=42
         )
-        binding = compose_blcs_model_io(config)
+        adapter = _trajectory_adapter(compose_blcs_model_io(config))
         tracker = BLCSMetrics()
         integrated_trackers = {mode: BLCSMetrics() for mode in ("oracle", "predicted")}
         diagnostics = []
@@ -596,7 +605,7 @@ def recompute(bundle: Path, *, include_diagnostics: bool = False) -> dict[str, A
                 if key != "scene_ids"
             }
             batch["court_reference_provenance"] = (build_physical_court_provenance(),)
-            target = binding.adapter.build_training_batch(batch)
+            target = adapter.build_training_batch(batch)
             prediction = BLCSTrajectoryPrediction(
                 batch["pred_position"],
                 batch.get("pred_velocity"),

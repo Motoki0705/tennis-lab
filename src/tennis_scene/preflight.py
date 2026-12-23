@@ -184,9 +184,9 @@ def configured_requirements(cfg: DictConfig) -> tuple[AssetRequirement, ...]:
         requirements[-1] = replace(requirement, sha256=sample_pins.get(requirement.path))
         video_requirements.append(requirements[-1])
     if video_requirements and all(item.path in sample_pins for item in video_requirements):
-        for path, digest in sample_pins.items():
-            if path.suffix != ".mp4":
-                add(f"sample_{path.name}", PathRole.DATA, path.relative_to(roots.data_root), digest=digest)
+        for sample, digest in sample_pins.items():
+            if sample.suffix != ".mp4":
+                add(f"sample_{sample.name}", PathRole.DATA, sample.relative_to(roots.data_root), digest=digest)
     return tuple(requirements)
 
 

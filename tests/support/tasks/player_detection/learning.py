@@ -291,7 +291,8 @@ def tiny_evaluation(config: EvaluateConfig) -> dict[str, dict[str, float]]:
         )
         metrics = PlayerDetectionMetrics(config.evaluation)
         predictions = []
-        for sample in dataset:
+        for index in range(len(dataset)):
+            sample = dataset[index]
             with torch.no_grad():
                 prediction = decode_player_detections(
                     model([sample.image]),

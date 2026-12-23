@@ -318,10 +318,10 @@ def retire_source(
                         + record.protection_id
                     )
             for row in database.execute("SELECT document FROM storage_artifacts"):
-                record = ManagedArtifact.model_validate_json(row[0])
+                artifact = ManagedArtifact.model_validate_json(row[0])
                 if any(
                     layout.artifact_path(ref) == path
-                    for ref in (record.reference, *record.dependencies)
+                    for ref in (artifact.reference, *artifact.dependencies)
                 ):
                     raise ValueError("source is still retained by the storage catalog")
             if path.exists():
