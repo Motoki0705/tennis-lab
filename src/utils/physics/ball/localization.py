@@ -224,11 +224,12 @@ def _intersection(
     post, _, _ = after.state(frame, fps)
     distance2 = float((pre - post) @ (pre - post))
     ground_error = 0.0 if ground is None else float((pre[2] + post[2]) / 2 - ground)
-    score = (
-        (before.residual_rms_m**2 + after.residual_rms_m**2) / 2
-        + 0.30 * distance2
-        + weight * ground_error**2
-    )
+    # Weight every sample equally, whichever flight explains it.
+    counts = len(before.frames), len(after.frames)
+    residual2 = (
+        counts[0] * before.residual_rms_m**2 + counts[1] * after.residual_rms_m**2
+    ) / sum(counts)
+    score = residual2 + 0.30 * distance2 + weight * ground_error**2
     return frame, score, unconstrained_frame
 
 
@@ -332,7 +333,9 @@ def fit_ball_event(
     Inputs and results use original clip frames and metres. A bounce uses the
     ball-centre height at contact. A racket contact has no height constraint.
     The search partitions the annotated time interval by frame, allowing clean
-    observations within the interval to support the appropriate flight.
+    observations within the interval to support the appropriate flight. All the
+    partitions are compared on the same samples, and the best one is the answer
+    even when its fit is rejected.
     """
     if (
         positions.ndim != 2 or positions.shape[1:] != (3,)
@@ -363,44 +366,47 @@ def fit_ball_event(
         wind=torch.zeros(3, dtype=torch.float64),
     )
     support = max(_MINIMUM_SAMPLES, round(_FLIGHT_DURATION_S * fps))
+
+    def flights(first: int, left: int, last: int) -> tuple[_Flight, _Flight] | FitFailure:
+        before, pre_reason = _flight_samples(first, left, valid, covered, before=True)
+        after, post_reason = _flight_samples(left + 1, last, valid, covered, before=False)
+        if failure := pre_reason or post_reason:
+            return failure
+        if not np.isfinite(positions[list(before + after)]).all():
+            return "trajectory_missing_3d"
+        return _fit_flight(positions, before, fps, field), _fit_flight(positions, after, fps, field)
+
+    # Rank every split on the same samples. Windows that move with the split
+    # favour a smooth stretch before or after the contact, because the samples
+    # that contradict it fall outside. The adjacent flights then measure the contact.
+    splits = range(floor(search[0]), ceil(search[1]))
+    window = max(first_frame, splits[0] - support + 1), min(last_frame, splits[-1] + support)
     failures: Counter[FitFailure] = Counter()
     candidates: list[tuple[float, float, _Flight, _Flight, float]] = []
-    for left in range(floor(search[0]), ceil(search[1])):
-        before, pre_reason = _flight_samples(
-            max(first_frame, left - support + 1), left, valid, covered, before=True
-        )
-        after, post_reason = _flight_samples(
-            left + 1, min(last_frame, left + support), valid, covered, before=False
-        )
-        failure = pre_reason or post_reason
-        if failure is not None:
-            failures[failure] += 1
+    for left in splits:
+        adjacent = flights(max(first_frame, left - support + 1), left, min(last_frame, left + support))
+        if isinstance(adjacent, str):
+            failures[adjacent] += 1
             continue
-        if not np.isfinite(positions[list(before + after)]).all():
-            failures["trajectory_missing_3d"] += 1
+        shared = flights(window[0], left, window[1])
+        if isinstance(shared, str):
+            failures[shared] += 1
             continue
-        pre = _fit_flight(positions, before, fps, field)
-        post = _fit_flight(positions, after, fps, field)
-        frame, score, unconstrained = _intersection(
-            pre, post, fps, (max(left, search[0]), min(left + 1, search[1])),
-            bounce_height_m,
+        # The contact falls between the two samples, also where the search ends sooner.
+        _, score, _ = _intersection(*shared, fps, (left, left + 1), bounce_height_m)
+        frame, _, unconstrained = _intersection(
+            *adjacent, fps, (max(left, search[0]), min(left + 1, search[1])), bounce_height_m,
         )
         if isfinite(score):
             edge_shift_s = abs(unconstrained - frame) / fps if frame in search else 0.0
-            candidates.append((score, frame, pre, post, edge_shift_s))
+            candidates.append((score, frame, *adjacent, edge_shift_s))
     if not candidates:
         reason = failures.most_common(1)[0][0] if failures else "trajectory_residual_too_large"
         return EventFit(None, reason)
 
-    # Rank only partitions with an observable contact. A smooth portion
-    # within a wide label window can otherwise win on its small residuals.
-    candidates.sort(key=lambda item: (item[0], abs(item[1] - center_frame)))
-    rejected = None
-    for _, frame, pre, post, edge_shift_s in candidates:
-        fit = _estimate(pre, post, frame, fps, search, bounce_height_m, edge_shift_s)
-        if fit.estimate is not None:
-            return fit
-        if rejected is None:
-            rejected = fit
-    assert rejected is not None
-    return rejected
+    # Another split explains the same observations less well, so passing the
+    # checks there would not locate the contact.
+    _, frame, pre, post, edge_shift_s = min(
+        candidates, key=lambda item: (item[0], abs(item[1] - center_frame))
+    )
+    return _estimate(pre, post, frame, fps, search, bounce_height_m, edge_shift_s)

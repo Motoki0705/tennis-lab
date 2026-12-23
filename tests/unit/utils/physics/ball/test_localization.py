@@ -12,6 +12,8 @@ FRAME = 12.35
 DRAG = 0.035
 BEFORE = (2.1, 18.0, -4.5)
 GRAVITY = np.array([0.0, 0.0, -9.81])
+SERVE_CONTACT = (2.0, 11.8, 2.7)
+SERVE = (4.0, -38.0, -3.0)
 
 
 def _samples(
@@ -110,6 +112,37 @@ def test_fit_rejects_large_residual_and_returns_diagnostics() -> None:
     assert fit.missing_reason == "trajectory_residual_too_large"
     assert fit.candidate is not None
     assert max(fit.candidate.before.max_residual_m, fit.candidate.after.max_residual_m) > 0.30
+
+
+def _wide_label_serve(label: int, lag: tuple[float, float, float]) -> EventFit:
+    """A 138 km/h serve after a slow toss. Its reconstruction lags just after the
+    hit and wavers once during the toss, as real tracks do."""
+    samples = _samples(SERVE_CONTACT, SERVE, before=(0.3, 0.1, -3.5))
+    samples[[13, 14]] += lag
+    samples[8, 1] += 0.06
+    return fit_ball_event(
+        samples, np.ones(len(samples), dtype=bool), fps=FPS, center_frame=label, frame_uncertainty=4,
+        first_frame=0, last_frame=27, drag_per_m=DRAG,
+    )
+
+
+@pytest.mark.parametrize("label", [11, 14])
+def test_smoother_samples_inside_a_wide_label_do_not_replace_the_contact(label: int) -> None:
+    # Judged on its own neighbours, frame 8 of the toss gives a 14 km/h serve,
+    # and frame 18 of the flight gives a contact 3.4 m inside the court.
+    estimate = _wide_label_serve(label, (0.18, 0.24, 0.0)).estimate
+    assert estimate is not None
+    assert estimate.fractional_frame == pytest.approx(FRAME, abs=0.5)
+    assert estimate.position_xyz_m == pytest.approx(SERVE_CONTACT, abs=0.15)
+    speed = np.linalg.norm(estimate.after.velocity_xyz_mps)
+    assert speed == pytest.approx(np.linalg.norm(SERVE), rel=0.1)
+
+
+def test_a_rejected_contact_is_not_replaced_by_a_worse_split() -> None:
+    fit = _wide_label_serve(15, (0.36, 0.48, 0.0))
+    assert fit.estimate is None and fit.missing_reason == "trajectory_flights_disagree"
+    assert fit.candidate is not None
+    assert fit.candidate.fractional_frame == pytest.approx(FRAME, abs=1.0)
 
 
 def test_bounce_bounds_cover_the_shift_from_vertical_calibration_error() -> None:
