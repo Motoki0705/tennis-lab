@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 import pytorch_lightning as pl
 import torch
-from omegaconf import open_dict
+from hydra import compose, initialize_config_dir
+from omegaconf import OmegaConf, open_dict
 
 from src.tasks.base.model_io import ModelCall
 from src.tasks.plcs.model_io import PLCSDecodedPrediction, PLCSPreparedBatch
@@ -19,6 +20,21 @@ from src.utils.geometry.court_pose import canonical_pose_to_world_pose
 from src.utils.schema.court import COURT_COORD_SCALE_XYZ
 from tests.integration.tasks.plcs.model_contracts import AXIAL, MONOCULAR_GVHMR
 from tests.support.model_contracts.registry import ModelFamily
+
+
+def test_loss_with_per_angle_weights_can_be_used_for_training(tmp_path: Path) -> None:
+    config_dir = Path("src/tasks/plcs/configs").resolve()
+    with initialize_config_dir(config_dir=str(config_dir), version_base="1.3"):
+        config = compose(
+            config_name="train",
+            overrides=["loss=canonical_rot_vel", f"paths.project_root={tmp_path}"],
+        )
+
+    loss = PLCSLightningModule(config).loss_fn.config
+
+    expected = OmegaConf.load(config_dir / "loss/canonical_rot_vel.yaml")
+    for name in ("joint_angle_velocity_angle_weights", "torsion_angle_velocity_angle_weights"):
+        assert getattr(loss, name) == tuple(expected[name])
 
 
 def test_canonical_test_payload_persists_prediction_and_physical_target() -> None:
