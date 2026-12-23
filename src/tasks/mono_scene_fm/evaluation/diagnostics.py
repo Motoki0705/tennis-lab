@@ -126,6 +126,7 @@ def diagnostics(
         save_json(result, output / "diagnostics.json")
         return result
     replaced = []
+    without_video = []
     donors = replacement_pairs(data.val)
     for e in data.val:
         donor = donors[e.name]
@@ -140,6 +141,15 @@ def diagnostics(
         )
         row = score(e, body(e.target()), body(scene), development=True)
         replaced.append(dict(**row, donor=donor.name))
+        if model.cfg.video_dropout:
+            empty = generate(
+                model, stats, None, e.frames, seed=0, pose=e.pose, ball_2d=e.ball_2d
+            )
+            without_video.append(
+                score(e, body(e.target()), body(empty), development=True)
+            )
+    if without_video:
+        result["no_video"] = stratified(without_video)
     result["wrong_video"] = stratified(replaced)
     save_json(result, output / "diagnostics.json")
     return result
@@ -155,6 +165,11 @@ def evaluate_development(
     return dict(
         **report,
         development_only=True,
+        **(
+            {"no_video": diag["no_video"]["overall"]["mean"]}
+            if "no_video" in diag
+            else {}
+        ),
         wrong_video=diag["wrong_video"]["overall"]["mean"]
         if model.cfg.visual
         else None,

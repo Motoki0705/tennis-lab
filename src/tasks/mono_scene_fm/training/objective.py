@@ -89,6 +89,7 @@ def flow_loss(
     rng: torch.Generator,
     *,
     feedback: bool = False,
+    hide_video: bool = False,
 ) -> dict[str, Tensor]:
     device = rng.device
     cfg = model.cfg
@@ -102,7 +103,10 @@ def flow_loss(
         device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
     ):
         cond = model.condition(
-            example.features, example.frames, example.pose, example.ball_2d
+            None if hide_video else example.features,
+            example.frames,
+            example.pose,
+            example.ball_2d,
         )
         if feedback:
             # Never cache no-grad BF16 weights for the differentiated pass.
@@ -124,6 +128,9 @@ def flow_loss(
     terms = masked_mse(
         prediction, target, weights, loss=cfg.loss, static_weight=cfg.static_weight
     )
+    weight = path.mse_weight(s)
+    if weight is not None:
+        terms = {key: value * weight for key, value in terms.items()}
     if not (cfg.temporal_weight or cfg.projection_weight):
         return terms
     clean = path.estimate(state, prediction, s)

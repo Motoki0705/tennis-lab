@@ -37,8 +37,15 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "ball_2d",
             "ball_feedback",
             "ball_version",
+            "fm_target",
+            "video_dropout",
+            "train_clips",
         }:
             raise ValueError("Unknown run settings")
+        if "train_clips" in overrides:
+            if not isinstance(overrides["train_clips"], list):
+                raise ValueError("Expected an explicit list of training clips")
+            overrides["train_clips"] = tuple(overrides["train_clips"])
         if "ball_visual" in overrides and not keys:
             raise ValueError("Omit ball_visual when visual is disabled")
         dimensions = doc["sizes"][size] if size is not None else {}
@@ -55,6 +62,8 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             features=tuple(sources[key] for key in keys),
             seed=seed,
         )
+        if (result[name].train_clips is not None) != (name == "e019-vjepa-half"):
+            raise ValueError("Only E019 must select the half training split")
         if (result[name].ball_version is not None) != (name == "e016-vjepa-fm-ai2d"):
             raise ValueError("Only the E016 reference must select AI ball inputs")
     return result

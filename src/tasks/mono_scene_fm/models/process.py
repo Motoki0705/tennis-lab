@@ -31,6 +31,7 @@ def ddim_coefficients(step: int, steps: int) -> tuple[float, float]:
 class Process:
     def __init__(self, cfg: FlowConfig):
         self.method = cfg.method
+        self.predict_x0 = cfg.fm_target == "x0"
         self.distribution = cfg.tau
         self.noise_sigma_frames = cfg.noise_sigma_frames
         self.steps = 1 if self.method == "regression" else cfg.steps
@@ -73,7 +74,8 @@ class Process:
     def training_pair(self, x: Scene, eps: Scene, s: Tensor) -> tuple[Scene, Scene]:
         if self.method == "fm":
             velocity = combine(x, eps, torch.sub)
-            return combine(eps, velocity, lambda a, b: a + s * b), velocity
+            state = combine(eps, velocity, lambda a, b: a + s * b)
+            return state, x if self.predict_x0 else velocity
         if self.method == "diffusion":
             alpha = torch.sin(s * (math.pi / 2))
             sigma = torch.sin((1 - s) * (math.pi / 2))
@@ -81,9 +83,19 @@ class Process:
         return Scene(*(torch.zeros_like(v) for v in x)), x
 
     def estimate(self, state: Scene, output: Scene, s: Tensor) -> Scene:
-        if self.method == "fm":
+        if self.method == "fm" and not self.predict_x0:
             return combine(state, output, lambda a, b: a + (1 - s) * b.float())
         return Scene(*(v.float() for v in output))
+
+    def mse_weight(self, s: Tensor) -> Tensor | None:
+        # Weight the clean residual directly, avoiding cancellation near s=1.
+        return (1 - s).clamp_min(0.05).pow(-2) if self.predict_x0 else None
+
+    def velocity(self, state: Scene, output: Scene, s: Tensor) -> Scene:
+        """Euler samples only left endpoints s < 1. Do not clip the sampler."""
+        if not self.predict_x0:
+            return output
+        return combine(state, output, lambda a, b: (b.float() - a) / (1 - s))
 
     def sample(
         self,
@@ -99,7 +111,10 @@ class Process:
         for step, s in enumerate(times.unbind()):
             output = network(state, s)
             if self.method == "fm":
-                state = combine(state, output, lambda a, b: a + b.float() / self.steps)
+                velocity = self.velocity(state, output, s)
+                state = combine(
+                    state, velocity, lambda a, b: a + b.float() / self.steps
+                )
             elif self.method == "diffusion":
                 ratio, scale = ddim_coefficients(step, self.steps)
                 state = Scene(

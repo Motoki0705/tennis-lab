@@ -156,6 +156,10 @@ class Velocity(nn.Module):
     def __init__(self, cfg: FlowConfig, checkpoint_root: Path = Path("ckpt")):
         super().__init__()
         self.cfg = cfg
+        # E018 shares one learned key/value input across the whole missing video.
+        self.empty_video = (
+            nn.Parameter(torch.zeros(cfg.width)) if cfg.video_dropout else None
+        )
         self.weight_source: Literal["model", "ema"] = "model"
         d = cfg.width
         sizes = [3] + [135] * 4 + [11] * 4
@@ -233,13 +237,23 @@ class Velocity(nn.Module):
 
     def condition(
         self,
-        features: FeatureGrid,
+        features: FeatureGrid | None,
         frames: int,
         pose: Skeleton | None = None,
         ball_2d: Tensor | None = None,
     ) -> Condition:
-        grids = features if isinstance(features, tuple) else (features,)
-        if frames <= 0 or len(grids) != len(self.cfg.feature_dims):
+        grids = (
+            ()
+            if features is None
+            else features
+            if isinstance(features, tuple)
+            else (features,)
+        )
+        if features is None and self.empty_video is None:
+            raise ValueError("Missing video requires video dropout training")
+        if frames <= 0 or (
+            features is not None and len(grids) != len(self.cfg.feature_dims)
+        ):
             raise ValueError(
                 "Expected configured feature grids and positive frame count"
             )
@@ -262,8 +276,13 @@ class Velocity(nn.Module):
             embedding = self.pose((pose.joints / self.pose_scale).flatten(-2))
         k = torch.arange(frames, device=device)
         if self.cfg.visual:
-            projected = self.project_grids(grids, frames)
-            visual = projected + self.grid.to(projected.dtype)
+            stride = min(self.cfg.strides)
+            if features is None:
+                assert self.empty_video is not None
+                visual = self.empty_video.expand((frames + stride - 1) // stride, 1, -1)
+            else:
+                projected = self.project_grids(grids, frames)
+                visual = projected + self.grid.to(projected.dtype)
             # Per-frame streams are centered. Preserve the half-frame phase of
             # any shared stream, including a single covered frame at the end.
             offset = torch.zeros_like(k, dtype=torch.float32)
@@ -272,7 +291,6 @@ class Velocity(nn.Module):
                 if frames % 2:
                     offset[-1] = 0
             query_offset = self.offset(offset[:, None, None])
-            stride = min(self.cfg.strides)
         else:
             visual = query_offset = self.object_id.new_empty(0)
             stride = 1

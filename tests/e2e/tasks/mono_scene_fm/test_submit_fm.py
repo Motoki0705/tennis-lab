@@ -13,6 +13,17 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
 @pytest.mark.parametrize(
     ("arguments", "shared"),
     [
+        (
+            "train-group match001-v1 3 --feature-placement pinned "
+            "e017-vjepa-x0-temporal e019-vjepa-half e017-vjepa-x0 e018-vjepa-videodrop",
+            True,
+        ),
+        (
+            "evaluate-group match001-v1 1 e017-vjepa-x0-temporal@20261224T015100Z-00ff "
+            "e019-vjepa-half@20261224T015100Z-00ff e017-vjepa-x0@20261224T015100Z-00ff "
+            "e018-vjepa-videodrop@20261224T015100Z-00ff",
+            False,
+        ),
         ("train m001-qwen4-v1 match001-v1 fm_d384_l6", False),
         ("train-group match001-v1 1 --feature-placement host e003a e003b", False),
         (

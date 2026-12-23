@@ -15,7 +15,7 @@ from ..skeleton.store import Skeleton
 def generate_many(
     model: Velocity,
     stats: Statistics,
-    features: FeatureGrid,
+    features: FeatureGrid | None,
     frames: int,
     seeds: Sequence[int],
     *,
@@ -64,7 +64,7 @@ def generate_many(
 def generate(
     model: Velocity,
     stats: Statistics,
-    features: FeatureGrid,
+    features: FeatureGrid | None,
     frames: int,
     seed: int = 0,
     *,

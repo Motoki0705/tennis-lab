@@ -99,6 +99,15 @@ class FlowConfig(BaseModel):
         default=None, exclude_if=lambda v: v is None
     )
 
+    # Keep the old serialized configs (including their digests) byte-for-byte.
+    fm_target: Literal["velocity", "x0"] = Field(
+        default="velocity", exclude_if=lambda v: v == "velocity"
+    )
+    video_dropout: float = Field(default=0.0, ge=0, lt=1, exclude_if=lambda v: v == 0)
+    train_clips: tuple[str, ...] | None = Field(
+        default=None, min_length=22, max_length=22, exclude_if=lambda v: v is None
+    )
+
     @property
     def grid(self) -> tuple[int, int]:
         return self.features[0].grid if self.features else (14, 24)
@@ -118,6 +127,15 @@ class FlowConfig(BaseModel):
         return "model" if self.ema_decay is None else "ema"
 
     def model_post_init(self, __context: object) -> None:
+        if self.fm_target == "x0" and self.method != "fm":
+            raise ValueError("The x0 FM target requires flow matching")
+        if self.video_dropout and not self.visual:
+            raise ValueError("Video dropout requires visual features")
+        if self.train_clips is not None and (
+            self.purpose != "production"
+            or tuple(sorted(set(self.train_clips))) != self.train_clips
+        ):
+            raise ValueError("Expected sorted, distinct training clips in production")
         if not self.visual and not self.ball_visual:
             raise ValueError("Ball visual exclusion requires a visual stream")
         if self.ball_version is not None and not self.ball_2d:

@@ -153,16 +153,17 @@ def time_pinned_epoch(
     rng = torch.Generator(device=device).manual_seed(cfg.seed)
     stats = statistics(data.train, temporal=bool(cfg.temporal_weight)).to(device)
     updater = Updater(network(cfg, device).to(device), stats, rng)
-    n = len(data.train)
+    samples = data.update_examples(cfg)
+    n = len(samples)
     skip = 2 * SKIP_PAIRS
     warmup = (order_at(n + i, n, cfg.seed) for i in range(skip))
-    initial = list(updates(updater, data.train, warmup, pinned=True))
+    initial = list(updates(updater, samples, warmup, pinned=True))
     # Start a fresh pipeline at the barrier so no measured copy runs before it.
     if ready is not None:
         ready()
     start = time.monotonic()
     order = (order_at(i, n, cfg.seed) for i in range(n))
-    rows = list(updates(updater, data.train, order, pinned=True))
+    rows = list(updates(updater, samples, order, pinned=True))
     end = time.monotonic()
     elapsed = end - start
     copied = math.fsum(r["transfer_seconds"] for r in rows)

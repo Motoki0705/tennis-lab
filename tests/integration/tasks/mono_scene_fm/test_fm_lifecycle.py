@@ -1869,3 +1869,244 @@ def test_ball_group_resident_training_and_host_evaluation(
         assert (report["wrong_video"] is not None) == cfg.visual
         for field in ("ball_m", "ball_px", "ball_depth_m", "ball_height_m"):
             assert np.isfinite(report["seed0"][field])
+
+
+def _vjepa_example(name: str) -> tuple[FlowConfig, Example]:
+    from dataclasses import replace
+
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+    from src.tasks.mono_scene_fm.skeleton.store import Skeleton
+
+    cfg = experiments()[name]
+    spec = cfg.features[0].model_copy(update=dict(dim=8, grid=(2, 4)))
+    cfg = cfg.model_copy(
+        update=dict(
+            features=(spec,),
+            width=16,
+            heads=2,
+            layers=1,
+            steps=2,
+            updates=1,
+            warmup_updates=0,
+            schedule="constant",
+        )
+    )
+    src = example("clip_000", 5, "train")
+    camera = torch.tensor(
+        np.column_stack([src.table[k] for k in ("K", "R", "t")])
+    ).float()
+    joints = torch.tensor([380.0, 200.0, 0.8, 1.0]).expand(5, 4, 17, 4)
+    points = torch.tensor([355.0, 182.0, 0.9, 1.0]).expand(5, 4)
+    return cfg, replace(
+        src,
+        features=torch.randn(spec.shape(5)).bfloat16(),
+        pose=Skeleton(joints, camera),
+        ball_2d=points,
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "e017-vjepa-x0",
+        "e017-vjepa-x0-temporal",
+        "e018-vjepa-videodrop",
+        "e019-vjepa-half",
+    ],
+)
+def test_vjepa_variants_one_update_and_full_train_statistics(
+    name, tmp_path, monkeypatch
+):
+    from dataclasses import replace
+
+    from src.tasks.mono_scene_fm.training.runner import order_at
+
+    monkeypatch.chdir(tmp_path)
+    feedback_body(tmp_path, monkeypatch)
+    cfg, src = _vjepa_example(name)
+    # The IDs from the pinned train manifest, in reverse order to catch row slicing.
+    ids = (
+        0,
+        1,
+        3,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        14,
+        15,
+        16,
+        17,
+        18,
+        20,
+        21,
+        25,
+        26,
+        30,
+        31,
+        34,
+        35,
+        36,
+        38,
+        39,
+        41,
+        42,
+        44,
+        46,
+        49,
+        50,
+        51,
+        52,
+        55,
+        57,
+        58,
+        59,
+        60,
+        61,
+        65,
+        66,
+        67,
+        68,
+    )
+    shifted = dict(src.teacher, ball_3d=src.teacher["ball_3d"] + 10)
+    examples = [
+        replace(
+            src,
+            row=dict(src.row, clip=f"clip_{clip:03d}", camera=f"cam{cam}"),
+            teacher=shifted if clip == 1 else src.teacher,
+        )
+        for clip in reversed(ids)
+        for cam in range(4)
+    ]
+    val = replace(src, row=dict(src.row, split="val", clip="clip_002"))
+    data = Dataset(examples, [val], dict(smoke=False), cfg.features, pinned=True)
+    samples = data.update_examples(cfg)
+    if name == "e019-vjepa-half":
+        assert len(samples) == 88
+        assert cfg.train_clips == tuple(f"clip_{i:03d}" for i in ids[::2])
+        assert {e.name for e in samples} == {
+            f"{c}-cam{i}" for c in cfg.train_clips for i in range(4)
+        }
+        with pytest.raises(ValueError, match="disjoint"):
+            replace(data, val=[samples[0]]).update_examples(cfg)
+        with pytest.raises(ValueError, match="alternating"):
+            data.update_examples(
+                cfg.model_copy(
+                    update={"train_clips": tuple(f"clip_{i:03d}" for i in ids[1::2])}
+                )
+            )
+        with pytest.raises(ValueError, match="four views"):
+            replace(data, train=examples[:-1]).update_examples(cfg)
+    else:
+        assert samples is data.train
+    store = LocalArtifactStore(tmp_path / name)
+    result = train(cfg, data, store, "training", CPU)
+    row = result["final"]
+    assert row["step"] == 1 and row["name"] == samples[order_at(0, len(samples))].name
+    assert np.isfinite(row["grad_norm_before_clip"]) and row["feedback"]
+    assert ("temporal" in row["train"]) == bool(cfg.temporal_weight)
+    assert ("video_dropped" in row) == bool(cfg.video_dropout)
+    _, stats, saved = restore(store.local_root / LAST, cfg, data, "eval", CPU)
+    assert saved["config"] == cfg.model_dump()
+    reference = statistics(examples)
+    torch.testing.assert_close(stats.constant(5), reference.constant(5), rtol=0, atol=0)
+    torch.testing.assert_close(stats.std, reference.std, rtol=0, atol=0)
+    if cfg.train_clips:
+        assert not torch.equal(stats.mean.ball, statistics(samples).mean.ball)
+
+
+def test_clean_fm_weights_only_the_split_loss_and_reuses_clean_feedback(
+    tmp_path, monkeypatch
+):
+    from src.tasks.mono_scene_fm.models.process import Process
+    from src.tasks.mono_scene_fm.training.objective import flow_loss, masked_mse
+
+    monkeypatch.chdir(tmp_path)
+    feedback_body(tmp_path, monkeypatch)
+    cfg, src = _vjepa_example("e017-vjepa-x0-temporal")
+    model = Velocity(cfg).eval()
+    stats = statistics([src], temporal=True)
+    calls = []
+    model.register_forward_hook(lambda _, args, out: calls.append((args, out)))
+    monkeypatch.setattr(Process, "time", lambda *_: torch.tensor(0.99))
+    losses = flow_loss(model, src, stats, torch.Generator(), feedback=True)
+    (_, _, first), pred = calls[0]
+    (_, _, second), output = calls[1]
+    expected = model.feedback(first, stats.decode(pred))
+    torch.testing.assert_close(second.ball_error, expected.ball_error)
+    torch.testing.assert_close(second.error, expected.error)
+    terms = masked_mse(
+        output,
+        stats.normalize(src.target()),
+        src.weights(),
+        loss="split",
+        static_weight=cfg.static_weight,
+    )
+    for key in terms.keys() - {"total"}:
+        torch.testing.assert_close(losses[key], terms[key] * 400)
+    expected_total = terms["total"] * 400 + 0.5 * (
+        losses["projection_ball"] + losses["projection_pelvis"] + losses["temporal"]
+    )
+    torch.testing.assert_close(losses["total"], expected_total)
+
+
+def test_video_dropout_no_leak_train_and_diagnostic(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from src.tasks.mono_scene_fm.evaluation.diagnostics import diagnostics
+    from src.tasks.mono_scene_fm.training.objective import flow_loss
+    from src.tasks.mono_scene_fm.training.runner import Updater
+
+    monkeypatch.chdir(tmp_path)
+    body = feedback_body(tmp_path, monkeypatch)
+    cfg, src = _vjepa_example("e018-vjepa-videodrop")
+    model = Velocity(cfg)
+    stats = statistics([src])
+    preds = []
+    handle = model.register_forward_hook(lambda _, args, out: preds.append(out))
+    # Same FM draw and dropout masks. Both feedback passes must ignore the video.
+    for example_input in (
+        src,
+        replace(src, features=torch.full_like(src.features, float("nan"))),
+    ):
+        torch.manual_seed(123)
+        losses = flow_loss(
+            model,
+            example_input,
+            stats,
+            torch.Generator(),
+            feedback=True,
+            hide_video=True,
+        )
+        assert torch.isfinite(losses["total"])
+    handle.remove()
+    assert len(preds) == 4
+    torch.testing.assert_close(preds[:2], preds[2:], atol=0, rtol=0)
+    losses["total"].backward()
+    assert model.empty_video is not None and model.empty_video.grad is not None
+    assert model.empty_video.grad.abs().sum() > 0
+    assert all(p.grad is None for p in model.visual.parameters())
+    # All joints and the ball can be absent simultaneously, with calibration retained.
+    assert src.pose is not None and src.ball_2d is not None
+    pose = src.pose._replace(joints=torch.zeros_like(src.pose.joints))
+    empty = model.condition(None, src.frames, pose, torch.zeros_like(src.ball_2d))
+    state = model.feedback(empty, src.target())
+    assert state.error is not None and state.ball_error is not None
+    assert (
+        not state.ball_error.any() and not state.error.view(5, 4, 12, 5)[..., :3].any()
+    )
+    updater = Updater(model, stats, torch.Generator())
+    records = [updater.step(src) for _ in range(6)]
+    assert [row["video_dropped"] for row in records] == [False] * 5 + [True]
+    assert updater.ema is not None
+    full = generate(
+        updater.ema, stats, src.features, 5, pose=src.pose, ball_2d=src.ball_2d
+    )
+    hidden = generate(updater.ema, stats, None, 5, pose=src.pose, ball_2d=src.ball_2d)
+    assert not torch.equal(full.ball, hidden.ball)
+    report = diagnostics(updater.ema, stats, development_data(src), body, tmp_path)
+    assert report["no_video"]["overall"]["views"] == 44
+    assert report["wrong_video"]["overall"]["views"] == 44

@@ -129,6 +129,29 @@ class Dataset:
     resident: bool = False
     pinned: bool = False
 
+    def update_examples(self, cfg: FlowConfig) -> list[Example]:
+        """Restrict optimizer draws only. All train rows still define the statistics."""
+        if cfg.train_clips is None:
+            return self.train
+        clips = sorted({e.row["clip"] for e in self.train})
+        if (
+            len(clips) != 44
+            or cfg.train_clips != tuple(clips[::2])
+            or any(e.row["split"] != "train" for e in self.train)
+            or any(e.row["clip"] in clips for e in self.val)
+        ):
+            raise ValueError(
+                "Expected alternating IDs from 44 train clips, disjoint from val"
+            )
+        samples = [e for e in self.train if e.row["clip"] in cfg.train_clips]
+        expected = {(c, v) for c in cfg.train_clips for v in CAMERAS}
+        if (
+            len(samples) != len(expected)
+            or {(e.row["clip"], e.row["camera"]) for e in samples} != expected
+        ):
+            raise ValueError("Expected all four views for each training clip")
+        return samples
+
     def bind(self, cfg: FlowConfig) -> FlowConfig:
         """Use the verified manifest dimensions and revisions for the checkpoint."""
         if tuple(f.version for f in self.specs) != tuple(

@@ -1,5 +1,6 @@
 """Numerical contracts shared by E003 through E005."""
 
+import hashlib
 import json
 import math
 
@@ -27,8 +28,30 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     configs = experiments()
-    assert len(configs) == 61
+    assert len(configs) == 65
+    original = {
+        k: v.model_dump(mode="json")
+        for k, v in configs.items()
+        if not k.startswith(("e017", "e018", "e019"))
+    }
+    assert len(original) == 61
+    # The expanded settings recorded before E017, including E016's explicit version.
+    assert hashlib.sha256(
+        json.dumps(original, sort_keys=True).encode()
+    ).hexdigest() == (
+        "cebdb7cec12848385c8d53f5d4e0e0443e4bf24a3a6f561779f6b44589eab420"
+    )
     baseline = configs["e013-vjepa-fm"]
+    for name, change in (
+        ("e017-vjepa-x0", dict(fm_target="x0")),
+        (
+            "e017-vjepa-x0-temporal",
+            dict(fm_target="x0", temporal_weight=configs["e007g"].temporal_weight),
+        ),
+        ("e018-vjepa-videodrop", dict(video_dropout=0.3)),
+        ("e019-vjepa-half", dict(train_clips=configs["e019-vjepa-half"].train_clips)),
+    ):
+        assert configs[name] == baseline.model_copy(update=change)
     assert configs["e016-vjepa-fm-ai2d"] == baseline.model_copy(
         update={"ball_version": "m001-ball-ai2d-v1"}
     )
@@ -80,7 +103,9 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
                 FlowConfig.model_validate(cfg.model_dump(exclude={"ball_visual"}))
                 == cfg
             )
-        if not cfg_name.startswith(("e012", "e013", "e014", "e015", "e016")):
+        if not cfg_name.startswith(
+            ("e012", "e013", "e014", "e015", "e016", "e017", "e018", "e019")
+        ):
             assert not cfg.ball_2d and not cfg.ball_feedback
             assert cfg == FlowConfig.model_validate(
                 cfg.model_dump(exclude={"ball_2d", "ball_feedback"})
@@ -156,6 +181,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
                 "e012b-diffusion",
                 "e014-diffusion",
                 "e015-vjepa-diffusion",
+                "e017-vjepa-x0-temporal",
             }
             else 0
         )
@@ -461,3 +487,53 @@ def test_ai_ball_input_is_exclusive_to_e016(tmp_path, name, version) -> None:
     path.write_text(json.dumps(doc))
     with pytest.raises(ValueError, match="E016|ball_version"):
         experiments(path)
+
+
+def test_clean_fm_conversions_velocity_weight_and_euler() -> None:
+    configs = experiments()
+    path = Process(configs["e017-vjepa-x0"])
+    baseline = Process(configs["e013-vjepa-fm"])
+    rng = torch.Generator().manual_seed(9)
+    x, eps = noise(3, rng), noise(3, rng)
+    for value in (0.0, 0.5, 15 / 16, 0.99, 1.0):
+        s = torch.tensor(value)
+        state, target = path.training_pair(x, eps, s)
+        base_state, velocity = baseline.training_pair(x, eps, s)
+        torch.testing.assert_close(state, base_state, atol=0, rtol=0)
+        torch.testing.assert_close(target, x)
+        torch.testing.assert_close(path.estimate(state, target, s), x)
+        weight = path.mse_weight(s)
+        assert weight is not None and weight.item() == pytest.approx(
+            1 / max(1 - value, 0.05) ** 2
+        )
+        assert baseline.mse_weight(s) is None
+        if value < 1:
+            v = path.velocity(state, target, s)
+            torch.testing.assert_close(v, velocity, rtol=0, atol=6e-5)
+            torch.testing.assert_close(baseline.estimate(state, v, s), x)
+    states = []
+
+    def oracle(state, s):
+        states.append(state)
+        return x
+
+    sample = path.sample(3, rng, oracle)
+    assert len(states) == 16
+    for step, state in enumerate(states):
+        torch.testing.assert_close(
+            state, path.training_pair(x, states[0], torch.tensor(step / 16))[0]
+        )
+    torch.testing.assert_close(sample, x)
+
+
+def test_new_controls_reject_incompatible_paths() -> None:
+    configs = experiments()
+    for name, fields in (
+        ("e003d", dict(fm_target="x0")),
+        ("e003c", dict(fm_target="unknown")),
+        ("e010d-fm", dict(video_dropout=0.3)),
+        ("e003c", dict(video_dropout=1.0)),
+        ("e019-vjepa-half", dict(train_clips=("clip_000",) * 22)),
+    ):
+        with pytest.raises(ValueError):
+            FlowConfig.model_validate(configs[name].model_dump() | fields)

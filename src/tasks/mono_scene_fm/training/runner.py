@@ -173,7 +173,19 @@ class Updater:
             and random.Random((cfg.seed << 32) + self.scheduler.last_epoch).random()
             < 0.5
         )
-        terms = flow_loss(model, sample, self.stats, self.rng, feedback=feedback)
+        # Separate from both the feedback coin and the FM noise stream.
+        hide_video = cfg.video_dropout > 0 and (
+            random.Random(f"video:{cfg.seed}:{self.scheduler.last_epoch}").random()
+            < cfg.video_dropout
+        )
+        terms = flow_loss(
+            model,
+            sample,
+            self.stats,
+            self.rng,
+            feedback=feedback,
+            hide_video=hide_video,
+        )
         terms["total"].backward()
         loss = numbers(terms)
         grad_norm = torch.nn.utils.clip_grad_norm_(
@@ -204,6 +216,8 @@ class Updater:
         )
         if cfg.feedback_limit is not None:
             row["feedback"] = feedback
+        if cfg.video_dropout:
+            row["video_dropped"] = hide_video
         if device.type == "cuda":
             row.update(
                 peak_allocated=torch.cuda.max_memory_allocated(device),
@@ -269,6 +283,7 @@ def train(
         or (not smoke and not data.val)
     ):
         raise ValueError("Configuration and split disagree")
+    samples = data.update_examples(cfg)
     root = store.local_root
     (root / LAST.parent).mkdir(parents=True, exist_ok=False)
     torch.manual_seed(cfg.seed)
@@ -319,12 +334,12 @@ def train(
     )
     store.publish_file(save_json(dict(**provenance, start=start), root / "config.json"))
     log = root / "logs/version_0/metrics.jsonl"
-    order = (order_at(i, len(data.train), cfg.seed) for i in range(start, cfg.updates))
+    order = (order_at(i, len(samples), cfg.seed) for i in range(start, cfg.updates))
     io_wait = 0.0
     byte_count = 0
     transfer_time = 0.0
     for row in updates(
-        updater, data.train, order, resident=data.resident, pinned=data.pinned
+        updater, samples, order, resident=data.resident, pinned=data.pinned
     ):
         transfer_time += row.get("transfer_seconds", 0.0)
         io_wait += row.get("prefetch_wait_seconds", 0.0)
