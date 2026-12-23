@@ -16,6 +16,8 @@ class DifferentiablePinholeProjection(nn.Module):
 
     The projection never runs below float32, whatever autocast or the dtype of
     ``world_points`` ask for: bfloat16 displaces the points by several pixels.
+    It therefore avoids matrix products, which autocast runs in bfloat16 and
+    ``torch.set_float32_matmul_precision`` may round to ten bits on CUDA.
     """
 
     def __init__(self, *, depth_eps: float = 1e-6) -> None:
@@ -103,14 +105,9 @@ class DifferentiablePinholeProjection(nn.Module):
 
         view_shape = (batch_size, num_views, *([1] * point_rank))
         center = fixed(camera_C).view(*view_shape, 3)
-        rotation = fixed(camera_R)
+        rotation = fixed(camera_R).view(*view_shape, 3, 3)
         relative = world_points.unsqueeze(1) - center
-        with torch.autocast(device_type=device.type, enabled=False):
-            camera_points = torch.einsum(
-                "bv...j,bvkj->bv...k",
-                relative,
-                rotation,
-            )
+        camera_points = (rotation * relative.unsqueeze(-2)).sum(dim=-1)
 
         depth = camera_points[..., 2]
         in_front = depth > self.depth_eps
