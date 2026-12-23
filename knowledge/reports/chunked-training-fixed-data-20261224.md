@@ -39,7 +39,10 @@ BLCSは [#1044の作業](../nodes/blcs/000053-group-i1044-qualification.md) で1
 - PLCS 33件: `run-i539-*-chunked` 3件、`run-i545-*` 14件、`run-i560-nocanon-*` 8件、`run-i576-camtoken-*` 3件、`run-i590-courtkp14`、`run-deploy-multiview-plcs-i590-courtkp14-v2`、`run-mono3d-plcs-*` 3件
 - BLCS 10件: `run-deploy-multiview-blcs-v3-simfix-c3-6-v2`、`run-mono3d-blcs-*` 9件
 
-`run-i648-*` と `run-i1044-smoke-chunked-*` は、読み込み部を毎epoch作り直す設定か、切り替え後のデータを読みに行って止まった記録なので、対象ではない。
+次の記録は、chunkを読んでいたので対象ではない。
+
+- [`run-i648-*`](../nodes/blcs/000013-run-i648-blcs-lifecycle-v4-large-pointattn32-rope2d-t512-b1-100ep.md)（2026-07-21）: 読み込み部を毎epoch作り直す設定だった。別の問題として、val/testのシーンが学習に入っていた可能性がある（ノードの注記）。
+- `run-i1044-smoke-chunked-v1`、`v2`（2026-10-13）: 4 stepの動作確認で、性能の記録ではない。
 
 ## 確認していないこと
 
