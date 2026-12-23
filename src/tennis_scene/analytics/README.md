@@ -295,8 +295,12 @@ remain available to `metrics evidence`. For older statistics through v20, regene
 the required readings and use the new v21 IDs for evidence and the Web reader.
 Regenerate reviewed best estimates made before the server-conflict and out-subtype
 evidence fixes. Only their estimation fingerprint changes.
-Also regenerate best estimates of any mode made before missing speeds came from the
-outgoing flight.
+Best estimates of any mode made before missing speeds came from the outgoing flight
+also use contacts from `s4_geometry.v5` or older. Renew the geometry first, because
+`metrics generate` alone would combine the old contacts with the new speed rule. Rerun
+`geometry` on an annotated ingest or reingest the Auto observations. For a reviewed
+sequence, rerun `positioning` and `shot-pose` next, since both pin the geometry. Then
+generate both readings.
 Republish the Web summary after regeneration.
 
 The best-estimate rules apply when binding statistics. The published annotations and
