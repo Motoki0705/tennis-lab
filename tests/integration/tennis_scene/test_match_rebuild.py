@@ -312,6 +312,9 @@ def test_rebuild_carries_saved_inputs_and_stops_on_any_mismatch(
     ball = [store.payload("ball_triangulation")[0] for store in (old, new)]
     np.testing.assert_equal(ball[0], ball[1])
 
+    with pytest.raises(ValueError, match="--rebuild cannot select or add clips"):
+        carry_over.CarriedMatch.open(source, {}, built.CLIPS[:2])
+
     raw = source.raw_video("cam0")
     for number, (path, reason) in enumerate(
         (

@@ -285,11 +285,14 @@ def _run(
             raise ValueError(
                 "Output already contains files without a match build receipt"
             )
-        carried = CarriedMatch.open(source, fingerprints) if args.rebuild else None
+        names = [clip.clip_key for clip in project.clips]
+        carried = (
+            CarriedMatch.open(source, fingerprints, names) if args.rebuild else None
+        )
         identity = {
             "match_id": source.match_id,
             "inputs": fingerprints,
-            "clips": [clip.clip_key for clip in project.clips],
+            "clips": names,
             "code": list(code),
             "reconstruction": document_digest(reconstruction_identity),
             "export": {
@@ -323,9 +326,8 @@ def _run(
             print("manifest: reused", flush=True)
             return verified
         output.root.mkdir(parents=True, exist_ok=True)
-        names = [clip.clip_key for clip in project.clips]
         if carried is not None:
-            state.run("carry_over/labels", partial(carried.labels, output, names))
+            state.run("carry_over/labels", partial(carried.labels, output))
         state.run(
             "match_inputs",
             lambda: prepare_inputs(source, output, project, fingerprints),
@@ -339,17 +341,12 @@ def _run(
                 )
         else:
             # Check the published clips against what these edits would export now.
-            for plan in media_plans(source, replace(settings, output_dir=source.root)):
-                if plan.clip_name in names:
-                    state.run(
-                        f"carry_over/media/{plan.clip_name}",
-                        partial(
-                            carried.media,
-                            output,
-                            plan,
-                            replace(settings, output_dir=source.root),
-                        ),
-                    )
+            published = replace(settings, output_dir=source.root)
+            for plan in media_plans(source, published):
+                state.run(
+                    f"carry_over/media/{plan.clip_name}",
+                    partial(carried.media, output, plan, published),
+                )
 
         announce_stage("clip_inputs", workspace)
         clips = prepare_video_inputs(output.root)

@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.ball_positions import load_ball_positions
-from src.tennis_scene.evaluation.match import read_match_splits
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.human_annotation.export import (
     ClipExportPlan,
@@ -125,11 +124,21 @@ class CarriedMatch:
     inventory: MatchInventory
 
     @classmethod
-    def open(cls, source: MatchLayout, fingerprints: Mapping[str, str]) -> CarriedMatch:
+    def open(
+        cls,
+        source: MatchLayout,
+        fingerprints: Mapping[str, str],
+        names: Sequence[str],
+    ) -> CarriedMatch:
         """Require a published match whose videos and human inputs are unchanged."""
         if not source.manifest_json.is_file():
             raise ValueError("--rebuild requires a published match with manifest.json")
         inventory = read_match_inventory(source.root)
+        if set(names) != set(source.clip_names()):
+            raise ValueError(
+                "The shared court belongs to all published clips. "
+                "--rebuild cannot select or add clips"
+            )
         changed = [
             name
             for name, digest in fingerprints.items()
@@ -157,23 +166,11 @@ class CarriedMatch:
         copy_verified(path, destination, reference["sha256"], output)
         return destination
 
-    def labels(self, output: MatchLayout, names: Sequence[str]) -> StageResult:
+    def labels(self, output: MatchLayout) -> StageResult:
         """Carry the labels that name clips, frames and events, not tracked players."""
         source = self.source
-        self.inventory.verify_file(source.evaluation_splits_json)
-        splits, _ = read_match_splits(source)
-        document = {
-            "schema_version": 1,
-            "match_id": output.match_id,
-            "splits": {
-                part: [name for name in getattr(splits, part) if name in names]
-                for part in ("train", "val", "test")
-            },
-        }
-        output.evaluation_dir.mkdir(parents=True, exist_ok=True)
-        write_json_atomic(output.evaluation_splits_json, document)
-        files = [output.evaluation_splits_json]
-        for name in names:
+        files = [self._copy(output, source.evaluation_splits_json)]
+        for name in source.clip_names():
             path = source.evaluation_dir / INDEPENDENT_EVENTS / f"{name}.json"
             if path.exists():
                 files.append(self._copy(output, path))
