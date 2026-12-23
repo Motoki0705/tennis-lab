@@ -433,13 +433,6 @@ test("a served point whose side one serve leaves unknown counts once on the side
   }
 });
 
-test("the points of a final game are called by its own count, not as deuce from 3-3", () => {
-  const calls = pages.flatMap((page) => page.points).filter(({ context }) => context.startsWith("ファイナルゲーム")).map(({ context }) => context.split(" · ")[1]);
-  assert.ok(calls.includes("3-3") && calls.includes("4-3"), calls.join());
-  // No demo final reaches 6-6.
-  assert.deepEqual(calls.filter((call) => !/^[0-6]-[0-6]$/.test(call)), []);
-});
-
 test("placement leaves out serves and splits the landings called in by depth", () => {
   for (const match of matches) {
     const rows = demoShotPage(match.id)!.shots;

@@ -151,7 +151,7 @@ function shotView(shot: Point["shots"][number], names: ReadonlyMap<string, strin
 function pointView(point: Point, games: ReadonlyMap<number, Game>, names: ReadonlyMap<string, string>): PointView {
   const game = point.gameIndex === null ? undefined : games.get(point.gameIndex);
   const gameLabel = point.gameIndex === null ? "ゲーム不明" : game?.isFinalGame ? "ファイナルゲーム" : `第${point.gameIndex + 1}ゲーム`;
-  const score = point.scoreBefore ? pointCall(point.scoreBefore, point.server?.side ?? null, game?.isFinalGame) : null;
+  const score = point.scoreBefore ? pointCall(point.scoreBefore, point.server?.side ?? null) : null;
   const finish = pointFinish(point);
   const players = new Set<string>();
   if (point.server?.playerId) players.add(point.server.playerId);
