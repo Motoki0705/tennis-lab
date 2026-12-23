@@ -335,6 +335,8 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "blcs.ablation.evaluation",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tasks.ball_detection.vjepa.train_cli": ("ball_detection.train_vjepa_decoder", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
+    "src.tasks.ball_detection.vjepa.predict_cli": ("ball_detection.predict_vjepa_decoder", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.visualization.review.cli": ("ball_detection.review_dataset", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.visualization.inference.cli": ("ball_detection.inference_ui", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
     "src.tasks.ball_detection.training.temporal.cli": ("ball_detection.train_temporal_model", "src.utils.configuration.paths.NonHydraPathBoundary.validate"),
@@ -1200,7 +1202,9 @@ _RUNTIME_BOUNDARIES += tuple(
 _RUNTIME_BOUNDARIES += tuple(
     _non_hydra_boundary(module, "main", domain="ball_detection", executable_module=False)
     for module in ("src.tasks.ball_detection.visualization.review.cli",
-                   "src.tasks.ball_detection.visualization.inference.cli")
+                   "src.tasks.ball_detection.visualization.inference.cli",
+                   "src.tasks.ball_detection.vjepa.train_cli",
+                   "src.tasks.ball_detection.vjepa.predict_cli")
 )
 _RUNTIME_BOUNDARIES += (_non_hydra_boundary("src.tasks.ball_detection.scripts.prepare_data", "main", domain="ball_detection", executable_module=True),)
 
@@ -1242,9 +1246,11 @@ _RUNTIME_BOUNDARIES += (
     _cli_dispatch("src.tasks.ball_detection.scripts.train", "stage", {
         "convnext_heatmap": "src.tasks.ball_detection.training.convnext_heatmap.cli",
         "temporal": "src.tasks.ball_detection.training.temporal.cli",
+        "vjepa": "src.tasks.ball_detection.vjepa.train_cli",
     }, executable=True),
     _cli_dispatch("src.tasks.ball_detection.scripts.evaluate", "mode", {
         "heatmap": "src.tasks.ball_detection.evaluation.heatmap_cli",
+        "vjepa": "src.tasks.ball_detection.vjepa.predict_cli",
         "manifest": "src.tasks.ball_detection.evaluation.manifest_cli",
         "temporal": "src.tasks.ball_detection.evaluation.temporal_cli",
         "top_point": "src.tasks.ball_detection.evaluation.top_point.cli",
