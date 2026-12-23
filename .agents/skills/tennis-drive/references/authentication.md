@@ -7,14 +7,13 @@ Google Cloud ConsoleでDrive APIを有効化し、OAuth同意画面を設定し�
 手順の正本は [rclone公式](https://rclone.org/drive/#making-your-own-client-id) と
 [Google OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)。
 
-JSONとrclone設定はrepository外に置く。例えば:
+JSONとrclone設定はrepository外に置く。設定を次の場所に作れば、`drive.py` と `colab.py` は指定なしで使う。
 
 ```bash
 .venv/bin/python .agents/skills/tennis-drive/scripts/configure_oauth.py \
   --client-json /private/path/desktop-client.json \
   --config-output "$HOME/.config/tennis-lab/rclone-drive.conf"
-export RCLONE_CONFIG="$HOME/.config/tennis-lab/rclone-drive.conf"
-rclone config reconnect gdrive: --auto-confirm
+rclone --config "$HOME/.config/tennis-lab/rclone-drive.conf" config reconnect gdrive: --auto-confirm
 ```
 
 補助scriptは新規のmode 0600設定だけを作り、既存設定を上書きしない。
@@ -47,7 +46,6 @@ access tokenの`expiry`はrefresh tokenの期限ではない。
 
 ## Colabへの反映
 
-`RCLONE_CONFIG`を設定したprocessからDrive skillとColab `start`を呼ぶ。
-既存Colab sessionは開始時に設定を複製済みなので、ローカルの設定変更だけでは更新されない。
-実行中jobを終えて保存を確認し、設定を更新したsessionまたは新sessionで接続を検証する。
+Colabも[同じ順序](commands.md#接続設定)で設定を選び、`start` のときにVMへ複製する。
+ローカルの設定を更新しても、動いているVMには届かない。`colab.py setup <session>` で送り直す。
 認証変更のためにdatasetや成果物のDrive path/IDを変えない。

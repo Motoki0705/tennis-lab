@@ -51,7 +51,7 @@ Drive の `<--outputs>/<run_id>/` へ送り、照合できたときだけ `compl
 
 - コマンドが失敗した run の成果物は送らない。`fetch` で取得する。
 - 長い処理では、途中の checkpoint を `TENNIS_MEIJI_IA_DRIVE_OUTPUTS` へ自分で送る。サーバーの停止に備えるため。
-- [共通 training runner](../../tennis-colab/references/commands.md) を使う学習では、`run.artifact_store.mode=rclone`、
+- [共通 training runner](../../tennis-colab/references/commands.md#学習) を使う学習では、`run.artifact_store.mode=rclone`、
   `remote=gdrive`、`remote_root=$TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT` と周期同期を設定する。
   `paths.output_root` は `"${TENNIS_MEIJI_IA_OUTPUT_DIR%/*}"`、`run.output_dir` は `"${TENNIS_MEIJI_IA_OUTPUT_DIR##*/}"`、
   入力は `paths.data_root="$TENNIS_MEIJI_IA_INPUT_DIR/data"` と `paths.checkpoint_root="$TENNIS_MEIJI_IA_INPUT_DIR/ckpt"` にする。

@@ -1,75 +1,70 @@
-# 状態と復旧の契約
+# 状態と保存の契約
 
-ローカルstateは `~/.local/state/tennis-lab/colab/<session>/`。
-`state.json` はskillのmetadata、`cli-sessions.json` は公式CLI所有のregistry、
-`identity` はこのsessionのSSH鍵、`jobs/<job-id>/transport.log` は接続・workerのログ。
-registry・鍵・rclone資格情報を成果物や会話へ出さない。registryを手編集しない。
+## どこに何があるか
 
-VM側の管理領域は `/content/.tennis-colab/<session>/`、通常のcheckoutは `/content/tennis-lab`。
-接続先・保存先・Gitの版はstartのJSONで確認する。任意コードはこのcheckout等の明示cwdで実行する。
+| 場所 | 内容 |
+|---|---|
+| 手元 `~/.local/state/tennis-lab/colab/<session>/` | `state.json`（セッションの状態）、`cli-sessions.json`（公式CLIの登録簿。VMの接続tokenを含む）、`identity`（SSH鍵）、`ssh-proxy.log`（接続失敗の理由）、`jobs/<job>/transport.log`（投入時の記録）、`recovered/`（`stop` が回収した差分） |
+| VM `/content/tennis-lab` | commitのcheckout。相対pathとジョブの既定の作業フォルダはここから数える |
+| VM `/content/.tennis-colab/<session>/` | 管理用のhelper、Driveの認証設定、ジョブの記録。直接は編集しない |
+| Drive `operations/colab/<session>/<job>/` | `request.json`（コマンド）、`source_changes.json`（commitとコードの差分）、`stdout.log`、`status.json` |
 
-## 接続と作成を区別する
+登録簿は手で編集しない。Driveの記録は、VMが消えても残る。
 
-公式CLI 0.7.4のSSH proxyは、local registryにないsession名を自動作成する。
-skillはowned stateとregistryの存在を先に確認し、欠落時はproxyを呼ばない。
-startも既存のstate名を上書きしない。読み取りや再接続をGPU新規割当として扱わない。
+## 確保と接続
 
-公式CLIのglobal `--config` / `--auth oauth2` をOpenSSH ProxyCommandにも明示する。
-独立したSSH tunnelの同時接続は429になり得るため、ControlMasterと同じControlPathを使う。
-コマンド・status・file操作は同じ接続を共有する。セッション終了は明示的なstopが担当する。
+- 公式CLIは、登録簿にない名前を渡されるとVMを新しく確保する。そのため、接続の前に必ず登録と、Colab側に
+  そのVMが実在することを確かめる。VMがなければ失敗し、確保するのは `start` だけに限る。
+- 状態確認とファイル操作は、1本のSSH接続を共用する。切れていれば、次のコマンドが自動で張り直す。
+- ジョブはSSHではなく、公式CLIの `exec` でNotebook kernelに渡す。Colabはkernelが動いている間だけVMを保つ。
+  手元の投入プロセスが消えても、VMのジョブは続く。
+- `setup` は、helper・Driveの認証・設定を送り直す。checkoutは `--ref` を付けたときだけ動かす。
+  `start` の途中で失敗したときや、手元のスキルを更新したときに使う。
 
-## 非同期コマンド
+## ジョブの状態
 
-execはVMにrequestを準備し、公式CLIの`exec`をbackgroundで起動して既存Notebook kernelへ提出する。
-kernel内の`subprocess.run`が実workerの処理・最終保存の終了を待つ。
-SSHは状態・ログ・ファイル操作に使い、実ジョブのdispatchには使わない。
-公式CLIはkernelの実行状態に基づくlivenessを案内しているため、この実行経路を使用する。
-[公式CLI 0.7.4 README](https://github.com/googlecolab/google-colab-cli/blob/v0.7.4/README.md#key-features)
-CLIの提出応答と実際のコマンド完了は別である。
-GitのHEAD・差分・選ばれたuntracked sourceも実行記録に残す。コードの正本はローカルGitで維持する。
+`pending` → `starting` → `running` → `finalizing` → `completed` / `failed` / `cancelled`
 
-`--kernel-timeout-seconds`はCLIの応答待ち時間で、既定は86400秒。VMの寿命を延長する設定ではない。
-待機側のtimeoutや切断後もremote workerが続く場合があるため、既存jobの状態を確認してから対応する。
+| 状態 | 意味 | 次にすること |
+|---|---|---|
+| `pending` のまま | kernelがまだ受け取っていない | `wait` で待つ。もう始まらないと分かれば知らせるので、`cancel` する |
+| `save_failed` | 処理は終わったか止められたが、Driveに保存できていない | 原因を直して `save` |
+| `unknown` | workerが結果を残さずに消えた | `recover` |
+| `abandoned` | `recover` で片付けた。成否は分からない | 出力を確かめ、必要なら別名でやり直す |
 
-状態はpending → starting → running → finalizing → completed/failed/cancelled。
-Drive保存が失敗した場合はsave_failed。workerが完了receiptを残さず消えた場合はunknownとして扱う。
-`recover`で結果不明のjobを整理した後はabandoned。正常終了やreturncodeを推定しない。
-local SSH dispatcherだけが終了したpendingはdispatch_failedと表示する。
+- workerは、Driveへ書けることを確かめてからコマンドを始める。保存していないジョブが残っている間は、次の `exec` を断る。
+- 最終の成果物を保存したあとで、`status.json` を終了状態にする。終了状態で `drive_saved_at` があれば、保存は済んでいる。
+- PIDはプロセスの開始時刻と組で記録し、別のプロセスに再利用されたPIDを動作中と誤認しない。
 
-workerは実行前にDriveへ書けることを確認し、実行中はログと指定outputを周期保存する。
-コマンドが失敗しても生成済みの成果物とログを残す。最終成果物の保存後に完了statusを公開する。
-PIDだけでなくprocess start tokenを保持し、別processへ再利用されたPIDを稼働中と誤認しない。
-実コマンドはPID/tokenを永続化してから起動許可を渡す。保存前にworkerが消えた場合は、
-起動待ちの子processがEOFで終了し、未記録のユーザーコマンドを残さない。
-workerと明示的な保存・復旧はjob単位のlockで排他する。未保存jobが残る間は次のexecを拒否する。
+## 保存
+
+- 保存に失敗したら、コマンドを止めて `save_failed` にする。VMにしかない結果を増やさないため。
+  1回の保存の上限は1時間で、書き込み中のログは、その時点までの内容を保存する。
+- `--persist` のフォルダは、最後に存在しないと保存の失敗になる。シンボリックリンクは含められない。
+- 同じ場所を2つの保存先に宣言できない。`--runner-output` の下をworkerが実行中に触ることはない。
+- コードの記録は、追跡中のファイルの差分と、小さな新規ファイル（合計16MiBまで）を対象にする。`data/` `ckpt/` `outputs/`
+  `.cache/` `.venv/` の下は対象外で、Driveで管理する。鍵らしい名前のファイルも記録しない。
+
+## 解放
+
+`stop` は、全ジョブの保存を確かめ、コードの差分を手元に回収してから解放し、Colab側の一覧から消えたことを確かめる。
+次の場合だけ、回収せずに解放する。
+
+- 準備が一度も終わっていない（ジョブを実行できないので、失われるものがない）
+- ColabがすでにVMを終了していた
+- `--discard` を付けた
+
+回収できないファイル（鍵らしい名前やシンボリックリンク）があると、名前を示して止まる。
 
 ## 障害からの再開
 
-source snapshotはtracked差分と小さなuntrackedコードを扱う。標準の`data/`、`ckpt/`、
-`outputs/`、`.cache/`、`.venv/`配下のuntrackedファイルは対象外で、receiptに理由を記録する。
-これらの入力・成果物はDrive経由で検証・保存する。大量のdataset取得によって次のexecが
-コード差分の16 MiB上限に達しないようにする。対象外treeの新しいコードは別途明示して回収する。
-storageの除外と未回収sourceを区別し、前者だけでstopを拒否しない。成果物は実行時に
-`--persist`または`--runner-output`へ宣言し、stop前の全job保存確認を必ず通す。
-
-- **提出・通信が失敗:** 同じjobを再投入せず、local transport.log、remote status、Drive運用記録を調べる。
-  SSHが切れた場合は`reconnect --session ...`で公式CLIの既存assignment情報を更新して状態を取得する。
-  更新前後にsessionの存在を検証し、期限切れなら停止する。有効なら古いローカルSSH接続を閉じて張り直す。
-  実行中のNotebook jobには触れず、新VMの割当やコマンドの再実行は行わない。
-  `transport_alive`は提出client processの生存だけを示す。Notebook接続エラー後もclientのthreadが残り、
-  remoteが`pending`のままになることがある。remoteが`running`ならその処理を監視する。
-  提出のやり直しが必要な場合は元jobをcancelし、terminal状態とDrive保存を確認してから新しいjob IDを使う。
-  cancel markerにより遅れて届いた元要求も実コマンドを開始しない。clientの終了だけをremoteの終了とは扱わない。
-- **実行が失敗:** returncodeとログを読み、同じVMで必要な調査・修正を行う。修正差分を回収する。
-- **workerが消失・保存が中断:** `status`がunknownなら、既存jobに`recover`を実行する。
-  worker/save操作の不在を確かめ、記録済みPID/tokenが一致する孤立コマンドのprocess groupを
-  強制終了してから成果物を保存する。結果不明はabandonedと理由を記録し、Drive保存成功後だけ
-  stopや次のexecを許す。復旧の保存に失敗した場合は原因を直して同jobをsaveし、abandonedを保つ。
-  PID/token欠落・再利用、旧workerの未記録コマンドなど停止対象を検証できない場合は拒否する。
-  実行中のworkerにrecoverを使わず、通常はcancelして終了を待つ。
-- **保存が失敗:** 原因を直して、停止済みjobをsaveする。保存できていない状態でstopしない。
-- **VMが消失:** Drive上の記録・checkpointの保存完了を確認し、新sessionへ同じGit・データ・設定を用意する。
-  任意processのメモリ状態は復元しない。学習側が対応するcheckpoint再開を使う。
-
-コマンドにcredentialを埋め込むと実行記録に残るため、資格情報は管理された設定fileや環境の仕組みで渡す。
-任意shellの副作用まで一般的に巻き戻すことはできない。再実行前に既存出力と実行状態を確認する。
+- **`start` が途中で失敗した:** VMが確保済みなら、JSONの `next_step` にそう出る。原因を直して `setup` で続けるか、`stop` で解放する。
+- **`start` が中断された（時間切れなど）:** 同じ `start` をもう一度実行する。確保だけ済んだVMがあれば、新しく確保せずに知らせる。
+- **手元に記録のないVMがある:** `doctor` の `vms_without_a_session_here` に出る。ブラウザのノートブックや別のPCのものかもしれない。
+  利用者に確かめてから、`colab.py stop <VMの名前> --discard` で解放する。
+- **接続できない:** もう一度同じコマンドを実行する。続くときは `doctor` でVMの有無を見る。VMのジョブは続いているので、投入し直さない。
+- **VMが消えた:** Driveの `operations/colab/<session>/` と出力先で、最後に保存されたcheckpointを確かめる。新しい名前のセッションで、
+  同じcommit・データ・設定を用意し、そこから再開する。メモリ上の状態は戻らない。
+- **ジョブが `unknown` になった:** `recover` は、workerの不在を確かめ、残ったコマンドを強制終了してから保存する。動いているworkerには使えない。
+  PIDと開始時刻が一致しない、または記録がないときは、別のプロセスを止めないように拒否する。
+- **実行が失敗した:** セッションは残る。`logs` を読み、同じVMで直して別のジョブ名で実行する。
