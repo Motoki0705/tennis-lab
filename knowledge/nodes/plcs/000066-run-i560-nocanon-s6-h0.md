@@ -71,6 +71,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 S=6/H=0 fully separate で canonical pose head を消し（`predict_canonical_pose=false`, `loss=no_canonical`, rotation 弱め ≈0.02）位置・回転の二項に絞った Wave A 端点。位置 0.162m（baseline [[run-i545-s6-h0]] 0.186m を更新）だが、回転は 14.66° と弱い（rotation supervision がほぼ off のため）。
 
