@@ -19,6 +19,9 @@ from typing import Protocol
 
 logger = logging.getLogger(__name__)
 
+# Every attempt draws new scenes, so one failure may concern only those scenes.
+_MAX_CONSECUTIVE_FAILURES = 3
+
 
 class ChunkGenerator(Protocol):
     """Callable that fills a chunk directory with generated scene data."""
@@ -80,12 +83,14 @@ class ChunkManager:
         self._ready_event = threading.Event()
         self._stop_event = threading.Event()
         self._worker_thread: threading.Thread | None = None
+        self._generation_error: BaseException | None = None
 
     def start(self) -> None:
         """Start the background chunk generation thread."""
         if self._worker_thread is not None and self._worker_thread.is_alive():
             return
         self._stop_event.clear()
+        self._generation_error = None
         self._worker_thread = threading.Thread(
             target=self._generation_loop,
             daemon=True,
@@ -105,12 +110,23 @@ class ChunkManager:
         logger.info("ChunkManager: background generation stopped.")
 
     def wait_for_ready_chunk(self, timeout: float | None = None) -> ChunkInfo | None:
-        """Block until a ready chunk is available and return it."""
+        """Block until a ready chunk is available and return it.
+
+        Raises once generation has given up and every ready chunk is used.
+        """
         while not self._stop_event.is_set():
+            # Read this first: a chunk may still become ready before the failure.
+            generation_error = self._generation_error
             with self._lock:
                 for info in self._chunks.values():
                     if info.state is ChunkState.READY:
                         return info
+            if generation_error is not None:
+                raise RuntimeError(
+                    "No more training chunks will arrive: the chunk generator could "
+                    f"not be built or failed {_MAX_CONSECUTIVE_FAILURES} consecutive "
+                    "times."
+                ) from generation_error
             signalled = self._ready_event.wait(timeout=timeout or 5.0)
             self._ready_event.clear()
             if timeout is not None and not signalled:
@@ -132,7 +148,16 @@ class ChunkManager:
         ).start()
 
     def _generation_loop(self) -> None:
+        try:
+            self._generate_chunks()
+        except BaseException as error:
+            # An error that stays in this thread would leave training waiting forever.
+            self._generation_error = error
+            self._ready_event.set()
+
+    def _generate_chunks(self) -> None:
         chunk_generator = self.chunk_generator_factory()
+        consecutive_failures = 0
 
         while not self._stop_event.is_set():
             with self._lock:
@@ -180,8 +205,12 @@ class ChunkManager:
                 with self._lock:
                     info.state = ChunkState.USED
                 self._delete_chunk(chunk_id)
+                consecutive_failures += 1
+                if consecutive_failures == _MAX_CONSECUTIVE_FAILURES:
+                    raise
                 continue
 
+            consecutive_failures = 0
             with self._lock:
                 info.state = ChunkState.READY
             self._ready_event.set()

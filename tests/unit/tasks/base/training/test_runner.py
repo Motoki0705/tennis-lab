@@ -50,6 +50,8 @@ def test_run_compiles_after_init_weights_and_before_trainer_construction(
     datamodule = cast(Any, object())
 
     class _Trainer:
+        num_training_batches = 1
+
         def fit(self, *args: object, **kwargs: object) -> None:
             del args, kwargs
             events.append("fit")

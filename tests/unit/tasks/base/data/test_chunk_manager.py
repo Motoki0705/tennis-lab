@@ -15,10 +15,12 @@ from pathlib import Path
 import pytest
 
 from src.tasks.base.data.chunk_manager import (
+    ChunkGenerator,
     ChunkInfo,
     ChunkManager,
     ChunkState,
 )
+from tests.support.time_limit import time_limit
 
 pytestmark = pytest.mark.unit
 
@@ -156,3 +158,103 @@ def test_generation_stop_does_not_validate_an_intentionally_partial_chunk(
     mgr._generation_loop()
 
     assert not mgr._chunks
+
+
+def _scripted_manager(
+    tmp_path: Path, outcomes: list[str], *, prefetch_chunks: int
+) -> tuple[ChunkManager, list[RuntimeError]]:
+    """Generate chunks by script ("ok" or "fail"); the last outcome repeats."""
+    failures: list[RuntimeError] = []
+    write_scenes = _fast_generator_factory(1)()
+    attempt = 0
+
+    def _generate(
+        chunk_dir: Path, *, num_scenes: int, stop_event: threading.Event
+    ) -> None:
+        nonlocal attempt
+        outcome = outcomes[min(attempt, len(outcomes) - 1)]
+        attempt += 1
+        if outcome == "fail":
+            failures.append(RuntimeError(f"attempt {attempt} failed"))
+            raise failures[-1]
+        write_scenes(chunk_dir, num_scenes=num_scenes, stop_event=stop_event)
+
+    manager = ChunkManager(
+        chunks_dir=tmp_path / "chunks",
+        chunk_generator_factory=lambda: _generate,
+        scenes_per_chunk=1,
+        prefetch_chunks=prefetch_chunks,
+    )
+    return manager, failures
+
+
+def test_wait_raises_when_generation_keeps_failing(tmp_path: Path) -> None:
+    """Training waits without a time limit, so a broken generator must end the wait."""
+    manager, failures = _scripted_manager(tmp_path, ["fail"], prefetch_chunks=0)
+    manager.start()
+    try:
+        with (
+            time_limit(5),
+            pytest.raises(RuntimeError, match="3 consecutive") as raised,
+        ):
+            manager.wait_for_ready_chunk()
+        assert len(failures) == 3
+        assert raised.value.__cause__ is failures[-1]
+        assert not list(manager.session_dir.iterdir())
+    finally:
+        manager.stop()
+
+
+def test_wait_raises_when_the_generator_cannot_be_built(tmp_path: Path) -> None:
+    broken = ValueError("generator_device must be cpu")
+
+    def _factory() -> ChunkGenerator:
+        raise broken
+
+    manager = ChunkManager(
+        chunks_dir=tmp_path / "chunks", chunk_generator_factory=_factory
+    )
+    manager.start()
+    try:
+        with time_limit(5), pytest.raises(RuntimeError) as raised:
+            manager.wait_for_ready_chunk()
+        assert raised.value.__cause__ is broken
+    finally:
+        manager.stop()
+
+
+def test_isolated_generation_failures_do_not_stop_training(tmp_path: Path) -> None:
+    """A success restarts the count, as every attempt draws new scenes."""
+    manager, failures = _scripted_manager(
+        tmp_path, ["fail", "fail", "ok"] * 2, prefetch_chunks=1
+    )
+    manager.start()
+    try:
+        served = []
+        with time_limit(5):
+            for _ in range(2):
+                chunk = manager.wait_for_ready_chunk()
+                assert chunk is not None
+                served.append(chunk.chunk_id)
+                manager.mark_used(chunk.chunk_id)
+        assert served == [2, 5]
+        assert len(failures) == 4
+    finally:
+        manager.stop()
+
+
+def test_ready_chunks_are_served_before_the_failure_is_raised(tmp_path: Path) -> None:
+    manager, failures = _scripted_manager(tmp_path, ["ok", "fail"], prefetch_chunks=1)
+    manager.start()
+    try:
+        assert manager._worker_thread is not None
+        manager._worker_thread.join(timeout=5)
+        assert len(failures) == 3
+        with time_limit(5):
+            chunk = manager.wait_for_ready_chunk()
+            assert chunk is not None and (chunk.path / "train.txt").is_file()
+            manager.mark_used(chunk.chunk_id)
+            with pytest.raises(RuntimeError, match="3 consecutive"):
+                manager.wait_for_ready_chunk()
+    finally:
+        manager.stop()
