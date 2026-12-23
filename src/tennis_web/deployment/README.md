@@ -118,37 +118,11 @@ backendの `.env.local` で `TENNIS_WEB_MEDIA_ROOT`、`TENNIS_WEB_MEDIA_ORIGIN=h
 
 ## バックアップと復旧
 
-管理操作や再集計を止め、専用Web DBのダンプ、C16登録内容、ポイント映像をアクセス制限のあるストレージに保管します。Web専用スキーマのアカウント・承認・同意と、映像の対応を同じバックアップに含めます。環境変数の秘密は秘密管理先に保管します。
+本番の DB・C16 の登録ファイル・ポイント映像は、毎日自動で D: の外へ保存します。設定、手動での実行、復旧の試し方、
+本番の復旧手順は [web_backup](../../../.agents/ops/web_backup/README.md) を参照してください。環境変数の秘密はバックアップに入らないので、秘密管理先に保管します。
 
-```bash
-umask 077
-backup="${TENNIS_WEB_BACKUP_DIR:?}/$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir -p "$backup"
-docker exec "$TENNIS_WEB_DB_CONTAINER" pg_dump -Fc --no-owner --no-privileges \
-  -U tennis_web_builder -d tennis_web_dev > "$backup/tennis_web_dev.dump"
-bundle=(tennis_web_dev.dump)
-if [[ -n "${TENNIS_WEB_C16_DIR:-}" ]]; then
-  tar --dereference -C "$TENNIS_WEB_C16_DIR" -cf "$backup/c16.tar" .
-  bundle+=(c16.tar)
-fi
-if [[ -n "${TENNIS_WEB_MEDIA_ROOT:-}" ]]; then
-  tar -C "$TENNIS_WEB_MEDIA_ROOT" -cf "$backup/media.tar" .
-  bundle+=(media.tar)
-fi
-(cd "$backup" && sha256sum "${bundle[@]}" > SHA256SUMS)
-```
-
-復旧時はチェックサムを照合し、分離した空のPostgreSQL 17コンテナとボリュームへロードします。`TENNIS_WEB_DB_CONTAINER` と各接続URLは復旧先を指定します。
-
-```bash
-(cd "$backup" && sha256sum -c SHA256SUMS)
-docker exec -i "$TENNIS_WEB_DB_CONTAINER" pg_restore --exit-on-error \
-  --no-owner --no-privileges -U tennis_web_builder -d tennis_web_dev < "$backup/tennis_web_dev.dump"
-docker exec -i "$TENNIS_WEB_DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 \
-  -U tennis_web_builder -d tennis_web_dev < src/tennis_web/deployment/init-reader.sql
-```
-
-`c16.tar` と `media.tar` があれば、設定した空のディレクトリにそれぞれ `tar -xf … -C …` で戻します。復旧先の行バージョンで一覧を公開するため、[ローカルAPI](#ローカル-api) の手順で `publish-match-list` を実行します。同じ手順で申請用ロールとパスワードを適用し、APIを起動します。`/healthz`、認証後の試合表示、同意済みポイントの映像を復旧先で確認します。
+- [restore.sh](restore.sh): 1つのバックアップを、空の PostgreSQL 17 のコンテナへ復旧し、読み取り用と申請用のロールに権限を付けます。
+- [restore-check.sh](restore-check.sh): 使い捨ての DB へ復旧し、DB の版の差がないことと、API の `/healthz` が 200 を返すことを確かめます。
 
 ## 試合の全セルの照合
 

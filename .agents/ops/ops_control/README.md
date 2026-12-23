@@ -31,6 +31,7 @@ user managerが停止していても、過去のjournalは読める。
 | `git-sync` | [メインcheckoutの30分周期fast-forward](../git_sync/README.md) |
 | `worktree-cleanup` | [保持期間を過ぎた保存済みworktreeの削除](../worktree_cleanup/README.md)。毎日04:30 Asia/Tokyo |
 | `storage-tier` | [D:/E:のミラー・取得・未使用単位の削除と失敗時のWindows通知](../storage_tier/README.md) |
+| `web-backup` | [本番 Web の DB の D: の外へのバックアップと失敗時のWindows通知](../web_backup/README.md)。毎日04:00 Asia/Tokyo |
 | `d-capacity` | [物理D:の空き監視とWindows通知](../d_capacity/README.md)。常駐service。 |
 | `training-queue` | [ローカルGPUのキュー](../../skills/training-queue/SKILL.md#resident-service)。常駐service。CI用のsystem service `tennis-lab-training-queue` とは別 |
 
