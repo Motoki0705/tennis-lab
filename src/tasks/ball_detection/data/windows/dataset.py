@@ -26,6 +26,7 @@ from src.tasks.ball_detection.data.windows.plan import (
     manifest_summaries,
     window_uv,
 )
+from src.tasks.ball_detection.data.windows.teacher_frames import TeacherFrames
 from src.utils.data.verification import SharedFileVerification
 
 
@@ -43,17 +44,24 @@ class FrozenBallWindowDataset(Dataset[dict[str, Any]]):
             raise ValueError("Expected an all-frame manifest")
         if (manifest.parent / "PREPARATION_INCOMPLETE").exists():
             raise ValueError("All-frame preparation is incomplete")
-        if set(self.manifest) != {"schema", "mode", "config", "input_kind", "inputs", "clips", "summaries"} or (
+        # Only plans that restrict their teachers have the optional key.
+        if set(self.manifest) - {"teacher_frames"} != {"schema", "mode", "config", "input_kind", "inputs", "clips", "summaries"} or (
             self.manifest["mode"] not in {"train", "evaluation"} or self.manifest["input_kind"] != "mdd_only"
         ):
             raise ValueError("Invalid dataset window plan")
         self.inputs = TrainingInputs.reopen(self.manifest["inputs"])
+        self.teacher_frames: TeacherFrames | None = None
+        if "teacher_frames" in self.manifest:
+            self.teacher_frames = TeacherFrames.model_validate(self.manifest["teacher_frames"])
+            self.teacher_frames.check(self.inputs)
         if self.manifest["config"].keys() != AllFrameWindowConfig.__dataclass_fields__.keys():
             raise ValueError("Incomplete window settings")
         config = AllFrameWindowConfig(**self.manifest["config"])
         self.window_length = config.window_length
         self.targets: dict[str, TemporalTargets] = {}
-        self.records = build_records(self.inputs, config, split=split, targets=self.targets)
+        self.records = build_records(
+            self.inputs, config, split=split, targets=self.targets, teacher_frames=self.teacher_frames
+        )
         expected = [r for r in self.manifest["clips"] if r["clip"]["split"] == split]
         if expected != [dict(clip=r["clip"], rgb_shard_sha256=r["rgb_shard_sha256"]) for r in self.records]:
             raise ValueError("Dataset clip or RGB shard identities differ")

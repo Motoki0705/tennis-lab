@@ -130,6 +130,11 @@ def main() -> None:
     parser.add_argument("--initial-artifact", type=Path)
     parser.add_argument("--initial-artifact-sha256")
     parser.add_argument("--parent-update", type=int)
+    parser.add_argument(
+        "--adapt-to-other-data",
+        action="store_true",
+        help="Fine-tune on another snapshot or decoder than the parent's and record the difference",
+    )
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--stop-after-update", type=int)
     add_runtime_arguments(parser)
@@ -186,6 +191,7 @@ def main() -> None:
         initial_artifact=args.initial_artifact,
         initial_artifact_sha256=args.initial_artifact_sha256,
         parent_update=args.parent_update,
+        adapt_to_other_data=args.adapt_to_other_data,
         resume=args.resume,
         stop_after_update=args.stop_after_update,
     )

@@ -33,6 +33,10 @@ pack開始stride16、frame_step=1、gap factor=2.5。Tはpack長を割り切る2
 `--input-verification lazy` は各画像 shard の初回読込前、`upfront` は読込開始前に対象 shard 全体の SHA-256 を照合する。
 照合結果は同じ dataset の worker 間で共有し、その後のファイル変更も検出する。新規実行や再開では改めて照合する。
 
+`prepare_windows(..., teacher_frames=TeacherFrames(...))` は、教師に使うコマを clip ごとの一覧に絞る（`teacher_frames.py`）。
+一覧にないコマは画像を入力に残し、教師 code を 0（masked）にする。不在としては教えない。
+計画には一覧と出典を `teacher_frames` として保存し、読込時の再計算にも使う。指定しない計画にこの key はない。
+
 各manifestの`summaries[split]`には全共通区間の`common_intervals_sha256`、全frameの`target_identity_sha256`、
 frame key末尾に教師codeを加えた`teacher_identity_sha256`、既知教師だけの`scored_frame_sha256`、
 pack列の`training_packs_sha256`と件数を保存する。これらはT・学習/評価で一致する。
