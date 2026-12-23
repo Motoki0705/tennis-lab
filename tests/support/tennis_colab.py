@@ -54,6 +54,7 @@ def finish(message="", code=0):
     print(message, file=sys.stderr if code else sys.stdout)
     raise SystemExit(code)
 assert os.environ["PYTHON_KEYRING_BACKEND"].endswith("PlaintextKeyring")
+assert int(os.environ["REQUEST_TIMEOUT"]) > 40, "too short for the kernel of a new VM"
 if command == "version":
     finish("Version: " + state["version"])
 if command == "usage":
@@ -62,6 +63,7 @@ if command == "new":
     if state["refuse"]:
         message, state["refusals"] = state["refuse"], state["refusals"] - 1
         state["refuse"] = message if state["refusals"] else ""
+        vms.update(state["stray"])
         finish(message, 1)
     name, gpu = option("-s"), option("--gpu")
     state["created"] += 1
@@ -92,7 +94,9 @@ if command == "ssh":
         finish("[colab] " + state["ssh"], 1)
     finish()
 if command == "exec":
-    if state["kernel"] == "busy":
+    if state["kernel"] == "lost":
+        print("RuntimeError: Connection was lost.", file=sys.stderr, flush=True)
+    if state["kernel"] in {"busy", "lost"}:
         time.sleep(60)
     if state["kernel"] != "ok":
         finish(state["kernel"], 1)
@@ -170,6 +174,7 @@ class ColabWorld:
             created=0,
             refuse="",
             refusals=0,
+            stray={},
             cut=False,
             ssh="ok",
             stale=False,

@@ -78,9 +78,11 @@ def test_nothing_is_allocated_before_every_check_has_passed(
 
 def test_a_missing_gpu_is_worth_the_same_command_later(world: ColabWorld) -> None:
     full = "Backend returned HTTP 503 while allocating L4."
-    world.account(refuse=full, refusals=2)
-    assert "later" in world("start", "s", expected=4)["next_step"]
+    world.account(refuse=full, refusals=1)
+    advice = world("start", "s", expected=4)["next_step"]
+    assert "later" in advice and "accept the terms" in advice
     assert world("exec", "s", "--", "true", expected=1)["next_step"]
+    world.account(refuse="Allocation request for L4 timed out.", refusals=1)
     assert "later" in world("start", "s", "--wait", "1", expected=4)["next_step"]
     world.account(refuse=full, refusals=2)
     assert world("start", "s", "--wait", "600")["status"] == "ready"
@@ -91,6 +93,19 @@ def test_waiting_for_a_gpu_does_not_repeat_a_refusal(world: ColabWorld) -> None:
     world.account(refuse="Backend rejected accelerator 'L4'.", refusals=1)
     refused = world("start", "s", "--wait", "600", expected=1)
     assert "rejected accelerator" in refused["error"] and not world.vms
+
+
+def test_a_vm_that_colab_allocates_in_spite_of_an_error_is_reported(
+    world: ColabWorld,
+) -> None:
+    full = "Backend returned HTTP 503 while allocating L4."
+    world.account(vms={"cpu-notebook": "NONE"}, refuse=full, refusals=5)
+    assert "Nothing is allocated" in world("start", "s", expected=4)["error"]
+    world.account(stray={"gpu-stray": "L4"})
+    answer = world("start", "s", "--wait", "6000", expected=1)
+    assert "gpu-stray" in answer["error"] and "cpu-notebook" not in answer["error"]
+    assert "colab.py stop gpu-stray --discard" in answer["next_step"]
+    assert world.account()["refusals"] == 3  # Each request could allocate another one.
 
 
 @pytest.fixture
@@ -210,19 +225,24 @@ def test_a_dead_connection_is_replaced_on_the_same_vm(world: ColabWorld) -> None
     assert not session.socket.exists() and world.account()["created"] == 1
 
 
-def test_a_command_that_the_kernel_never_takes_is_cancelled(world: ColabWorld) -> None:
+@pytest.mark.parametrize("kernel", ["Kernel connection failed", "lost"])
+def test_a_command_that_the_kernel_never_takes_is_cancelled(
+    world: ColabWorld, kernel: str
+) -> None:
     world("start", "s")
-    world.account(kernel="Kernel connection failed")
-    answer = world("exec", "s", "--job", "lost", "--", "touch", "ran", expected=1)
-    assert "Kernel connection failed" in answer["error"]
+    world.account(kernel=kernel)
+    with time_limit(30):
+        answer = world("exec", "s", "--job", "lost", "--", "touch", "ran", expected=1)
+    assert ("Connection was lost" if kernel == "lost" else kernel) in answer["error"]
     assert world.record("s", "lost")["status"] == "cancelled"
     world.account(kernel="ok")
     assert world("exec", "s", "--wait", "--", "true")["status"] == "completed"
     assert not (world.checkout / "ran").exists()
 
 
+@pytest.mark.parametrize("end", ["killed", "gave up"])
 def test_a_job_that_nothing_will_start_is_noticed(
-    world: ColabWorld, monkeypatch: pytest.MonkeyPatch
+    world: ColabWorld, monkeypatch: pytest.MonkeyPatch, end: str
 ) -> None:
     world("start", "s")
     world.account(kernel="busy")
@@ -231,7 +251,11 @@ def test_a_job_that_nothing_will_start_is_noticed(
     assert waiting["status"] == "pending"
     assert "next_step" not in world("status", "s")["jobs"][0]
     sender = json.loads((world.state_dir / "s/state.json").read_text())["jobs"]["held"]
-    os.kill(sender["transport_pid"], signal.SIGKILL)
+    if end == "killed":
+        os.kill(sender["transport_pid"], signal.SIGKILL)
+    else:
+        with Path(sender["local_dir"], "transport.log").open("a") as log:
+            log.write("RuntimeError: Connection was lost.")
     advice = "never started: colab.py cancel s held"
     with time_limit(30):
         assert advice in world("wait", "s", expected=3)["next_step"]

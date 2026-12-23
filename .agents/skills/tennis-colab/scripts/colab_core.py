@@ -29,10 +29,18 @@ COLAB_BIN = (
 )
 STATE_ROOT = Path.home() / ".local/state/tennis-lab/colab"
 VM_ROOT = "/content"  # Where Colab keeps the user's files on the VM.
-# Without an OS keyring, as on WSL, the official CLI forgets every sign-in. Its
-# login therefore goes to a private file, whichever keyrings the machine offers.
 KEYRING_PACKAGE = "keyrings.alt==5.0.2"
-CLI_ENVIRONMENT = {"PYTHON_KEYRING_BACKEND": "keyrings.alt.file.PlaintextKeyring"}
+CLI_ENVIRONMENT = {
+    # Without an OS keyring, as on WSL, the official CLI forgets every sign-in. Its
+    # login therefore goes to a private file, whichever keyrings the machine offers.
+    "PYTHON_KEYRING_BACKEND": "keyrings.alt.file.PlaintextKeyring",
+    # A new VM takes up to 40 s to accept its first kernel connection. The CLI gives
+    # up after 10 s, and does not even end then.
+    "REQUEST_TIMEOUT": "90",
+    # Repeat a refused allocation once: only then does the CLI look whether Colab had
+    # allocated the VM after all. Our own loop does the waiting.
+    "COLAB_CLI_ASSIGN_RETRIES": "1",
+}
 # The kernel prints nothing until a job ends, so this bounds the whole job. It is
 # also the longest a Colab runtime lives.
 KERNEL_TIMEOUT_SECONDS = 86400

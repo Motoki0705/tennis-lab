@@ -42,7 +42,8 @@ from colab_remote import obstacles, relative
 from drive_core import DriveToolError, RcloneBackend
 
 REPO = Path(__file__).resolve().parents[4]
-PAUSE_SECONDS = 120  # Between two requests for a GPU that is not free.
+PAUSE_SECONDS = 300  # Between two requests for a GPU that is not free.
+NOT_NOW = re.compile(r"HTTP 50[234] while allocating|Allocation request .* timed out")
 HELPERS = {"colab_core.py": "colab_core.py", "colab_remote.py": "remote.py"}
 Result = dict[str, Any]
 Handler = Callable[[argparse.Namespace, Session], Result]
@@ -151,11 +152,15 @@ def _sessions(args: argparse.Namespace) -> list[Session]:
     ]
 
 
+def _strangers(args: argparse.Namespace) -> dict[str, str]:
+    """Find the VMs of the account that no session here has registered."""
+    known = {session.endpoint() for session in _sessions(args)}
+    return {vm: gpu for vm, gpu in _all_vms(args.colab_bin).items() if vm not in known}
+
+
 def _unknown_vms(args: argparse.Namespace) -> Result:
     """Show the VMs that no session here has registered, and how to release them."""
-    known = {session.endpoint() for session in _sessions(args)}
-    vms = {vm: gpu for vm, gpu in _all_vms(args.colab_bin).items() if vm not in known}
-    return _report_unknown(vms)
+    return _report_unknown(_strangers(args))
 
 
 def _report_unknown(vms: dict[str, str]) -> Result:
@@ -298,34 +303,43 @@ def _provision(
     }
 
 
-def _allocate(args: argparse.Namespace, session: Session) -> None:
+def _allocate(args: argparse.Namespace, session: Session, before: set[str]) -> None:
     """Take one GPU, and wait for a free one as long as the user allows."""
     deadline = time.monotonic() + args.wait
     while True:
         session.save(phase="allocating")
         note(f"allocating one {args.gpu}")
         try:
-            # The CLI itself repeats a request for a few minutes.
             session.cli("new", "-s", session.name, "--gpu", args.gpu, timeout=900)
             return
         except ColabError as error:
             if session.endpoint() is not None:
                 note(f"continuing with the allocated VM after a warning: {error}")
                 return
+            # Colab can allocate a VM although its answer was an error.
+            taken = {vm: g for vm, g in _strangers(args).items() if vm not in before}
             session.save(phase="not_allocated", error=str(error))
-            if "HTTP 503" not in str(error):
+            if taken:
+                raise ColabError(
+                    f"The request failed, but may have allocated: {taken}. {error}",
+                    _report_unknown(taken)["next_step"],
+                ) from error
+            if not NOT_NOW.search(str(error)):
                 raise ColabError(
                     f"Colab allocated no {args.gpu}: {error}",
                     "Check with `colab.py doctor`, then run start again",
                 ) from error
             if time.monotonic() + PAUSE_SECONDS > deadline:
                 raise TryLater(
-                    f"Colab has no free {args.gpu} at the moment (HTTP 503)",
-                    "Nothing is allocated or billed. Repeat the same command later, or "
-                    "let it wait with --wait SECONDS. Ask the user before using "
+                    f"Colab gives no {args.gpu} at the moment. Nothing is allocated or "
+                    "billed",
+                    "Repeat the same command later, or let it wait with --wait SECONDS. "
+                    "If the account or its plan is new, the user must first open "
+                    "https://colab.research.google.com/ and accept the terms; Colab "
+                    "gives the same answer until then. Ask the user before using "
                     "another GPU",
                 ) from error
-        note(f"no free {args.gpu}; trying again in {PAUSE_SECONDS} s")
+        note(f"no {args.gpu} at the moment; trying again in {PAUSE_SECONDS} s")
         time.sleep(PAUSE_SECONDS)
 
 
@@ -378,8 +392,9 @@ def start(args: argparse.Namespace, session: Session) -> Result:
             *("-f", str(session.identity)),
         ]
     )
+    strangers = set(_strangers(args))
     session.save(phase="allocating", created_at=now(), jobs={}, **plan)
-    _allocate(args, session)
+    _allocate(args, session, strangers)
     session.save(phase="allocated", created_at=now(), error=None)
     ready = _provision(session, credential, commit)
     advice = f"The {args.gpu} is billed until: colab.py stop {session.name}"

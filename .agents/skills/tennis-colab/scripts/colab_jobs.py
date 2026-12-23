@@ -39,6 +39,11 @@ def _job(session: Session, job_id: str | None, *, lines: int) -> dict[str, Any]:
     return job
 
 
+def _gave_up(log: Path) -> bool:
+    """Whether the official CLI has lost the kernel; its process may live on."""
+    return b"Connection was lost" in log.read_bytes()
+
+
 def _sent(session: Session) -> set[str]:
     """Name the jobs whose local sender still runs, and may yet start them."""
     return {
@@ -46,6 +51,7 @@ def _sent(session: Session) -> set[str]:
         for job_id, sender in session.state().get("jobs", {}).items()
         if (token := sender["transport_token"])
         and process_token(sender["transport_pid"]) == token
+        and not _gave_up(Path(sender["local_dir"]) / "transport.log")
     }
 
 
@@ -108,11 +114,13 @@ def _submit(args: argparse.Namespace, session: Session) -> Result:
     session.save(jobs={**state.get("jobs", {}), job_id: dispatch})
     deadline = time.monotonic() + DISPATCH_SECONDS
     while True:
-        ended = process.poll() is not None  # Look first: a short job ends quickly.
+        # Look here first, because a short job ends before its status is read.
+        ended = process.poll() is not None or _gave_up(log_path)
         job = _job(session, job_id, lines=5)
         if job["status"] != "pending":
             return {**job, "next_step": f"colab.py wait {session.name} {job_id}"}
         if ended:
+            process.kill()
             session.rpc("cancel", job_id=job_id)
             raise ColabError(
                 "The command did not start, and was cancelled. The Notebook kernel "
