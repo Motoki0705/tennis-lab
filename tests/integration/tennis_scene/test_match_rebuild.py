@@ -177,7 +177,8 @@ def published(tmp_path, monkeypatch, caplog, capsys):
     capsys.readouterr()
     caplog.clear()
 
-    pinned = external_ball_geometry.PinnedBallCourt.load().court
+    # The fixture replaced the loader with one that needs no stores.
+    pinned = cast(Any, external_ball_geometry.PinnedBallCourt).load().court
     court = SimpleNamespace(**{**vars(pinned), "check_source": lambda _source: None})
     monkeypatch.setattr(command, "bind_court", lambda _match, cfg, _pins: (court, cfg))
 
