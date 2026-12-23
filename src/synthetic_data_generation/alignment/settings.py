@@ -603,16 +603,6 @@ class AlignmentEvidenceSettings:
             self.minimum_fit_cameras + self.minimum_holdout_cameras
         )
 
-    def require_available_cameras(self, *, available_camera_count: int) -> None:
-        """Reject scenes that cannot supply the fixed selection prefix."""
-        _positive_int(available_camera_count, name="available_camera_count")
-        if available_camera_count < self.camera_prefix_count:
-            raise ValueError(
-                "Available cameras cannot satisfy the fixed alignment selection: "
-                f"{available_camera_count} < {self.camera_prefix_count}."
-            )
-
-
 __all__ = [
     "AlignmentEvidenceSettings",
     "CorrespondenceSettings",

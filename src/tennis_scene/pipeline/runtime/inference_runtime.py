@@ -201,9 +201,6 @@ class InferenceRuntime:
     def healthy(self) -> bool:
         return not self._closed and not self._load_failed
 
-    def keys_for(self, node: NodeKey) -> frozenset[ModelKey]:
-        return frozenset(self._key_for(node, alias) for alias in self._remaining.get(node, {}))
-
     def _key_for(self, node: NodeKey, alias: str) -> ModelKey:
         keys = self._keys.setdefault(node, {})
         if alias not in keys:
