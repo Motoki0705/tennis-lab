@@ -113,6 +113,9 @@ def test_api_unit_imports_only_from_the_active_release() -> None:
     service = _unit("tennis-web-production-api.service")["Service"]
     current = "%h/.config/tennis-web-production/current"
     assert service["WorkingDirectory"] == current
+    # Without a leading "-", a missing file fails the unit instead of being ignored.
+    assert service["EnvironmentFile"] == "%h/.config/tennis-web-production/api.env"
+    assert service["Restart"] == "on-failure"
     command = service["ExecStart"].split()
     assert command[:4] == [f"{current}/.venv/bin/python", "-m", "uvicorn", "src.tennis_web.backend.app:app"]
     assert command[command.index("--port") + 1] == "${TENNIS_WEB_API_PORT}"

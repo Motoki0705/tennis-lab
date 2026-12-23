@@ -6,11 +6,14 @@ environment and `systemctl` starts the server the way the unit does.
 
 from __future__ import annotations
 
+import fcntl
 import os
+import shutil
 import signal
 import socket
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -38,7 +41,8 @@ echo "$*" >>"$HOME/systemctl.log"
 case "$*" in
   "--user daemon-reload") touch "$HOME/reloaded" ;;
   "--user restart tennis-web-production-api.service")
-    rm "$HOME/reloaded"
+    rm "$HOME/reloaded" || exit 5
+    [ ! -e "$HOME/restart-fails" ] || exit 6
     if [ -s "$HOME/pid" ]; then
       kill "$(cat "$HOME/pid")"
       tail --pid="$(cat "$HOME/pid")" -f /dev/null
@@ -201,7 +205,7 @@ def test_update_and_rollback_switch_source_environment_and_unit_together(
     assert (production.served(), production.links()) == ("two lock-two unit-two", (second, first))
 
     production.run("rollback")
-    assert (production.served(), production.links()) == ("one lock-one unit-one", (first, second))
+    assert (production.served(), production.links()) == ("one lock-one unit-one", (first, first))
     production.run("check")
     assert (production.home / "legacy.service").read_text() == "# legacy\n"
 
@@ -219,6 +223,13 @@ def test_failed_or_interrupted_build_is_never_offered_as_a_release(
     production.run("build", commit, code=7)
     release = production.root / "releases" / commit
     assert not release.exists()
+
+    (production.home / "uv-fails").unlink()
+    (production.repo / API).write_text("import a_package_missing_from_the_group\n")
+    production.git("commit", "-qam", "missing dependency")
+    broken = production.git("rev-parse", "HEAD")
+    assert "a_package_missing_from_the_group" in production.run("build", broken, code=1).stderr
+    assert not (production.root / "releases" / broken).exists()
 
     release.mkdir()
     assert "interrupted build" in production.run("build", commit, code=1).stderr
@@ -269,10 +280,120 @@ def test_check_failure_is_reported_and_rollback_restores_service(
     bad = production.commit("bad", **changes)  # type: ignore[arg-type]
     production.deploy(good)
     production.run("build", bad)
-    assert message in production.run("activate", bad, code=1).stderr
+    failure = production.run("activate", bad, code=1).stderr
+    assert message in failure
+    assert f"to return to {good}: bash {production.repo / SCRIPT} rollback" in failure
     assert production.links() == (bad, good)
     production.run("rollback")
-    assert (production.served(), production.links()) == ("good lock-good unit-good", (good, bad))
+    assert (production.served(), production.links()) == ("good lock-good unit-good", (good, good))
+
+
+def test_interrupted_rollback_reaches_the_same_release_when_run_again(
+    production: Production,
+) -> None:
+    first, second = production.commit("one"), production.commit("two")
+    production.deploy(first)
+    production.deploy(second)
+    # Activating the running release again must not make it its own predecessor.
+    production.run("activate", second)
+    assert production.links() == (second, first)
+
+    (production.home / "restart-fails").touch()
+    production.run("rollback", code=6)
+    (production.home / "restart-fails").unlink()
+    for _ in range(2):
+        production.run("rollback")
+        assert production.served() == "one lock-one unit-one"
+    production.run("activate", second)
+    assert production.links() == (second, first)
+
+
+def test_release_that_failed_its_check_never_replaces_the_good_previous_one(
+    production: Production,
+) -> None:
+    good, bad = production.commit("good"), production.commit("bad", health=(404,))
+    fixed = production.commit("fixed")
+    production.deploy(good)
+    production.run("build", bad)
+    production.run("activate", bad, code=1)
+    production.deploy(fixed)
+    assert production.links() == (fixed, good)
+    assert production.run("prune").stdout == f"deleted {bad}\n"
+    production.run("rollback")
+    assert production.served() == "good lock-good unit-good"
+
+
+def test_switch_interrupted_between_the_links_loses_no_release(production: Production) -> None:
+    oldest, active, new = (production.commit(name) for name in ("oldest", "active", "new"))
+    production.deploy(oldest)
+    production.deploy(active)
+    production.run("build", new)
+    blocker = production.root / ".current.new"
+    blocker.mkdir()  # `current` cannot be replaced.
+    production.run("activate", new, code=1)
+    shutil.rmtree(blocker)
+    assert production.links() == (active, active)
+    assert "are the same" in production.run("prune", code=1).stderr
+    assert {path.name for path in (production.root / "releases").iterdir()} == {oldest, active, new}
+    production.run("rollback")
+    assert production.served() == "active lock-active unit-active"
+
+
+def test_release_without_its_base_python_is_refused_before_switching(
+    production: Production,
+) -> None:
+    first, second = production.commit("one"), production.commit("two")
+    production.deploy(first)
+    production.deploy(second)
+    python = production.root / "releases" / first / ".venv/bin/python"
+    python.unlink()
+    python.symlink_to("/nonexistent/python")
+    assert "cannot be started" in production.run("rollback", code=1).stderr
+    assert (production.served(), production.links()) == ("two lock-two unit-two", (second, first))
+
+
+def test_only_one_command_changes_the_releases_at_a_time(production: Production) -> None:
+    commit = production.commit("one")
+    with (production.root / ".release.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for command in (("build", commit), ("activate", commit), ("rollback",), ("prune",)):
+            assert "another release command" in production.run(*command, code=1).stderr
+
+
+def test_rollback_is_possible_as_soon_as_a_waiting_switch_is_killed(
+    production: Production,
+) -> None:
+    good, stuck = production.commit("good"), production.commit("stuck", health=(503,))
+    production.deploy(good)
+    production.run("build", stuck)
+    command = ["bash", str(production.repo / SCRIPT), "activate", stuck]
+    with subprocess.Popen(
+        command, env=production.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    ) as activation:
+        deadline = time.monotonic() + 20
+        while subprocess.run(
+            ["curl", "-sf", f"http://127.0.0.1:{production.port}/healthz"],
+            capture_output=True, check=False,
+        ).returncode != 22 or production.links()[0] != stuck:
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        activation.kill()  # Leaves the child that waits for /healthz.
+    production.run("rollback")
+    assert production.served() == "good lock-good unit-good"
+
+
+def test_link_outside_the_releases_is_refused_before_anything_is_deleted(
+    production: Production,
+) -> None:
+    first, second = production.commit("one"), production.commit("two")
+    production.deploy(first)
+    production.deploy(second)
+    current = production.root / "current"
+    current.unlink()
+    current.symlink_to(production.root / "releases" / second)
+    for command in ("check", "status", "prune"):
+        assert "does not point to releases/<sha>" in production.run(command, code=1).stderr
+    assert {path.name for path in (production.root / "releases").iterdir()} == {first, second}
 
 
 def test_check_rejects_a_process_that_predates_the_switch_or_has_pythonpath(

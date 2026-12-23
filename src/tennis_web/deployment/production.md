@@ -12,8 +12,8 @@
 
 | パス | 内容 |
 |---|---|
-| `releases/<コミット>/` | `git archive` で取り出した `src`・`pyproject.toml`・`uv.lock` と、その `uv.lock` から作った `.venv`。`SHA256SUMS` があるものだけが完成品 |
-| `current` / `previous` | 稼働中と、1つ前の `releases/<コミット>` へのリンク |
+| `releases/<コミット>/` | `git archive` で取り出した `src`・`pyproject.toml`・`uv.lock` と、その `uv.lock` から作った `.venv`。`SHA256SUMS` があるものだけが完成品で、`CHECKED` は確認に通ったことがある印 |
+| `current` / `previous` | 稼働中の版と、その前に確認に通っていた版への相対リンク。手で張り直さない |
 | `api.env` | API の環境変数 |
 | `admin.env` | DB の版の更新と管理コマンドで使う環境変数 |
 | `tunnel.yml` | `cloudflared` の設定。`tunnel` と `credentials-file` を含む |
@@ -41,7 +41,8 @@ unit は [systemd/](systemd/) にある。切り替えのたびにリリース�
 
 大きさは約1.3GB で、うち約0.8GB は CPU 版の torch。API は計算に使わないが、`src/utils` の幾何・物理の部品が起動時に読み込む。
 `uv` のキャッシュとハードリンクで共有するため、`uv.lock` が同じなら2つ目以降の実際の増加は数百MBに収まる。
-共有しているファイルを直接書き換えると全部の環境に及ぶ。切り替えのたびに `SHA256SUMS` と照合し、違えば切り替えない。
+共有しているファイルを直接書き換えると全部の環境に及ぶ。切り替えのたびに、`SHA256SUMS` との照合と import の確認をし、
+通らなければ API に触れずに止まる。
 
 ## 更新
 
@@ -90,10 +91,13 @@ bash "$release" status
    ```
 
    `TENNIS_WEB_DB_CONTAINER` には本番の DB コンテナの名前を入れておく。
+   途中で失敗したら `rollback` は使わない。まだ切り替えていないので、今の版よりさらに前へ戻ってしまう。
+   バックアップから DB を戻し、`systemctl --user start tennis-web-production-api.service` で今の版を起動する。
    確認: 全体の終了値が 0 で、最後に公開した試合の ID が表示される。
    版によっては統計の再生成が要る（[既存 DB の分析スキーマを更新する](README.md#既存-db-の分析スキーマを更新する)）。
 
 4. **切り替える**: リンクと unit を差し替えて API を再起動し、確認まで行う。止まる時間は起動にかかる10秒前後。
+   起動しないときは、最長2分待ってから失敗し、戻すコマンドを表示する。待たずに `Ctrl+C` で止めて戻してもよい。
 
    ```bash
    bash "$release" activate "$new"
@@ -108,6 +112,7 @@ bash "$release" status
 5. **公開側を確かめる**: ブラウザで公開サイトにログインし、試合の一覧と試合ページを開く。
 
 6. **片付ける**: 問題がなければ、`current` と `previous` 以外を消す。
+   巻き戻した直後のように2つが同じ版のときは、何も消さずに止まる。次の版へ切り替えた後に行う。
 
    ```bash
    bash "$release" prune
@@ -119,7 +124,12 @@ bash "$release" status
 bash ~/.config/tennis-web-production/current/src/tennis_web/deployment/release.sh rollback
 ```
 
-`previous` のコード・Python 環境・unit に同時に戻し、更新の 4 と同じ確認をする。もう一度実行すると元に戻る。
+`previous` のコード・Python 環境・unit に同時に戻し、更新の 4 と同じ確認をする。`previous` は変わらないので、
+途中で止まったら同じコマンドをもう一度実行する。何度実行しても同じ版に戻る。先の版へ進むときは `activate <コミット>` を使う。
+
+「was changed after it was built」か「cannot be started」で拒否された版は、メイン checkout から作り直す:
+`rm -rf "$root/releases/<コミット>"` の後に `build <コミット>`、`activate <コミット>`。稼働中の版なら、その間の API は失敗することがある。
+
 更新で DB の版を上げていた場合、古いコードは新しい版の DB を読めないことがある。API を止め、更新の 3 の前に取った
 [バックアップから復旧](README.md#バックアップと復旧)した DB へ `api.env` の接続先を向けてから `rollback` を実行する。
 

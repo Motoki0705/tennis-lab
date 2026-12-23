@@ -10,10 +10,10 @@ usage() {
   cat >&2 <<'USAGE'
 Usage: release.sh build COMMIT      build releases/<sha> without touching the running API
        release.sh activate SHA      switch to a built release, restart the API and check it
-       release.sh rollback          activate the previously active release
+       release.sh rollback          activate the previous release, however often it is run
        release.sh check             check the running API against the active release
        release.sh status            list the releases, newest first
-       release.sh prune             delete releases that are neither active nor previous
+       release.sh prune             delete releases that are neither current nor previous
 USAGE
   exit 2
 }
@@ -37,7 +37,7 @@ build() {
   commit=$(git -C "$repo" rev-parse --verify "$1^{commit}")
   release="$root/releases/$commit"
   if [[ -f "$release/SHA256SUMS" ]]; then
-    verify_release "$release"
+    verify_release "$commit"
     printf '%s\n' "$commit"
     return
   fi
@@ -51,14 +51,7 @@ build() {
     tar -x -C "$release"
   sync_environment "$release" --compile-bytecode >&2
   sync_environment "$release" --check >&2
-  (
-    cd "$release"
-    env -u PYTHONPATH -u PYTHONHOME .venv/bin/python -W ignore -c '
-import src.tennis_scene.analytics.__main__
-import src.tennis_web.backend.admin.__main__
-import src.tennis_web.backend.app
-'
-  )
+  import_release "$release"
   partial=$(mktemp "$root/releases/.sums.XXXXXX")
   (
     cd "$release"
@@ -69,10 +62,25 @@ import src.tennis_web.backend.app
   printf '%s\n' "$commit"
 }
 
+# Everything production starts, without the settings or the database.
+import_release() {
+  (
+    cd "$1"
+    env -u PYTHONPATH -u PYTHONHOME .venv/bin/python -W ignore -c '
+import src.tennis_scene.analytics.__main__
+import src.tennis_web.backend.admin.__main__
+import src.tennis_web.backend.app
+'
+  )
+}
+
+# SHA256SUMS covers regular files only; the import also finds a missing base Python.
 verify_release() {
-  [[ -f "$1/SHA256SUMS" ]] || die "$1 is not a completed release"
-  (cd "$1" && sha256sum --quiet --strict -c SHA256SUMS) >&2 ||
-    die "$1 was changed after it was built"
+  local release="$root/releases/$1"
+  [[ -f "$release/SHA256SUMS" ]] || die "$release is not a completed release"
+  (cd "$release" && sha256sum --quiet --strict -c SHA256SUMS) >&2 ||
+    die "$release was changed after it was built"
+  import_release "$release" >&2 || die "$release cannot be started"
 }
 
 api_port() {
@@ -82,43 +90,61 @@ api_port() {
   printf '%s\n' "$port"
 }
 
-# Relative target of the `current` or `previous` link; empty when it was never set.
-link_target() {
-  if [[ -L "$root/$1" ]]; then
-    readlink "$root/$1"
-  elif [[ -e "$root/$1" ]]; then
-    die "$root/$1 is not a link"
-  fi
+# Release named by the `current` or `previous` link; empty when it was never set.
+linked_release() {
+  local target
+  [[ -e "$root/$1" || -L "$root/$1" ]] || return 0
+  target=$(readlink "$root/$1") || die "$root/$1 is not a link"
+  [[ $target =~ ^releases/[0-9a-f]{40}$ ]] || die "$root/$1 does not point to releases/<sha>"
+  printf '%s\n' "${target#releases/}"
 }
 
 point() {
-  ln -sfn -- "$2" "$root/.$1.new"
+  ln -sfn -- "releases/$2" "$root/.$1.new"
   mv -T -- "$root/.$1.new" "$root/$1"
 }
 
 activate() {
-  local active target="releases/$1"
+  local active previous=
   [[ $1 =~ ^[0-9a-f]{40}$ ]] || die 'activate takes the full commit SHA printed by build'
-  verify_release "$root/$target"
-  api_port >/dev/null
-  active=$(link_target current)
-  if [[ -n $active && $active != "$target" ]]; then
-    point previous "$active"
+  active=$(linked_release current)
+  # Only a release that has passed `check` is worth returning to.
+  if [[ -n $active && $active != "$1" && -f "$root/releases/$active/CHECKED" ]]; then
+    previous=$active
   fi
-  point current "$target"
+  switch "$1" "$previous"
+}
+
+# `previous` stays as it is, so an interrupted rollback can be run again.
+rollback() {
+  local target
+  target=$(linked_release previous)
+  [[ -n $target ]] || die 'no previous release'
+  switch "$target" ''
+}
+
+# Everything that can be refused is refused before the running API is touched.
+switch() {
+  verify_release "$1"
+  api_port >/dev/null
+  [[ -z $2 ]] || point previous "$2"
+  trap 'explain_failed_switch' EXIT
+  point current "$1"
   # The unit files are part of the release. A changed tunnel unit takes effect when
   # the tunnel is next restarted.
-  install -D -m 644 -t "$units" -- "$root/$target/src/tennis_web/deployment/systemd/"*.service
+  install -D -m 644 -t "$units" -- "$root/releases/$1/src/tennis_web/deployment/systemd/"*.service
   systemctl --user daemon-reload
   systemctl --user restart "$unit"
   check
+  trap - EXIT
 }
 
-rollback() {
-  local target
-  target=$(link_target previous)
-  [[ -n $target ]] || die 'no previous release'
-  activate "${target#releases/}"
+explain_failed_switch() {
+  local previous
+  previous=$(linked_release previous)
+  printf 'release: the switch did not complete\n' >&2
+  [[ -z $previous ]] ||
+    printf 'release: to return to %s: bash %q rollback\n' "$previous" "${BASH_SOURCE[0]}" >&2
 }
 
 # Wait while the server is starting (000) or cannot reach its database yet (503).
@@ -135,12 +161,15 @@ http_status() {
 }
 
 check() {
-  local port release status pid python foreign
-  release=$(readlink -e "$root/current") || die 'no active release'
+  local active port release status pid python foreign
+  active=$(linked_release current)
+  [[ -n $active ]] || die 'no active release'
+  release=$(readlink -e "$root/releases/$active") || die "$root/releases/$active does not exist"
   port=$(api_port)
-  status=$(http_status /healthz)
+  # A child that outlives this script must not keep the lock (fd 9) and block a rollback.
+  status=$(exec 9>&-; http_status /healthz)
   [[ $status == 200 ]] || die "/healthz returned $status, expected 200"
-  status=$(http_status /v0/matches)
+  status=$(exec 9>&-; http_status /v0/matches)
   [[ $status == 401 ]] || die "/v0/matches without a token returned $status, expected 401"
 
   pid=$(systemctl --user show "$unit" --property=MainPID --value)
@@ -156,27 +185,33 @@ check() {
     END { if (!own) print "no library of the release is loaded" }
   ' "/proc/$pid/maps" | sort -u)
   [[ -z $foreign ]] || die "process $pid uses files outside $release: $foreign"
-  printf 'release: %s is serving (pid %s)\n' "${release##*/}" "$pid" >&2
+  touch -- "$release/CHECKED"
+  printf 'release: %s is serving (pid %s)\n' "$active" "$pid" >&2
 }
 
 status() {
-  local name state
-  printf 'current  %s\nprevious %s\n' "$(link_target current)" "$(link_target previous)"
+  local current previous name state
+  current=$(linked_release current)
+  previous=$(linked_release previous)
+  printf 'current  %s\nprevious %s\n' "$current" "$previous"
   while IFS= read -r name; do
     state=incomplete
     [[ ! -f "$root/releases/$name/SHA256SUMS" ]] || state=built
+    [[ ! -f "$root/releases/$name/CHECKED" ]] || state=checked
     printf '%s %s\n' "$state" "$name"
   done < <(find "$root/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' | sort -rn | cut -d ' ' -f 2)
 }
 
 prune() {
   local current previous release
-  current=$(link_target current)
-  previous=$(link_target previous)
+  current=$(linked_release current)
+  previous=$(linked_release previous)
   [[ -n $current ]] || die 'no active release'
+  # After a rollback or an interrupted switch, the releases to keep are not known.
+  [[ $current != "$previous" ]] || die 'current and previous are the same; activate a release first'
   for release in "$root"/releases/*/; do
     release=$(basename "$release")
-    [[ "releases/$release" != "$current" && "releases/$release" != "$previous" ]] || continue
+    [[ $release != "$current" && $release != "$previous" ]] || continue
     rm -rf -- "$root/releases/$release"
     printf 'deleted %s\n' "$release"
   done
