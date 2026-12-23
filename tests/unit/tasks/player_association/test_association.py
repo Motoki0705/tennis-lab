@@ -200,6 +200,31 @@ def test_partners_standing_together_are_resolved_by_appearance() -> None:
     assert _doubles_partition(result) == _truth(scene)
 
 
+def test_a_pair_scored_without_appearance_records_the_missing_crops() -> None:
+    scene = _singles_scene()
+    appearance = scene[0].appearance
+    assert appearance is not None
+    # No crop of track 7 (the first row of cam0) passed the crop selection.
+    unsampled = replace(appearance[0], frames=appearance[0].frames[:0], embeddings=appearance[0].embeddings[:0])
+    scene[0] = replace(scene[0], appearance=(unsampled, *appearance[1:]))
+    result = associate(scene, FPS, _config())
+    segments, candidates = result.diagnostics["segments"], result.diagnostics["candidates"]
+    names = [(segments[k]["camera"], segments[k]["track_id"]) for k in candidates]
+    missing = set()
+    for pair in result.diagnostics["pairs"]:
+        ends = {names[pair["a"]], names[pair["b"]]}
+        if "geometry" not in pair:
+            continue
+        if ("cam0", 7) in ends:
+            assert pair["appearance_missing"] == "no_usable_crops" and "appearance" not in pair
+            missing |= ends
+        else:
+            assert "appearance" in pair and "appearance_missing" not in pair
+    assert ("cam1", 2) in missing
+    geometry_only = associate(_singles_scene(), FPS, _config(appearance=None))
+    assert not any("appearance_missing" in pair for pair in geometry_only.diagnostics["pairs"])
+
+
 def test_partners_standing_together_without_appearance_stop_as_ambiguous() -> None:
     scene = _doubles_scene(same_clothes=True, partners_apart=False)
     with pytest.raises(AssociationUndecided) as stopped:
