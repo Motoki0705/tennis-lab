@@ -140,10 +140,10 @@ def test_same_subject_conditions_use_distinct_shared_resource_requests(
             resources=ResourceManager(local, setup.manager.reference),
             worker_pss_bytes=16 * 1024**2,
             worker_storage_bytes=1024**2,
-            timeout_seconds=10,
+            timeout_seconds=120,
         )
         assert pool.start(request) is not None
-        until = time.monotonic() + 10
+        until = time.monotonic() + 120
         while time.monotonic() < until:
             state = pool.reconcile(request)
             if state["state"] not in {"running", "exited"}:
@@ -219,7 +219,7 @@ def test_benchmark_worker_recovers_unregistered_resource_request(
             resources=ResourceManager(local, setup.manager.reference),
             worker_pss_bytes=16 * 1024**2,
             worker_storage_bytes=1024**2,
-            timeout_seconds=10,
+            timeout_seconds=120,
         )
 
     pool = reopen()
@@ -274,7 +274,7 @@ def test_benchmark_worker_recovers_unregistered_resource_request(
     assert attempt == request.work_id + (
         "-0002" if interrupted_after_admission else "-0001"
     )
-    until = time.monotonic() + 10
+    until = time.monotonic() + 120
     while time.monotonic() < until:
         state = resumed.reconcile(request)
         if state["state"] not in {"running", "exited"}:

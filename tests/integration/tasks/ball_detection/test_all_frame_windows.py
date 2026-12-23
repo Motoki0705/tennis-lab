@@ -32,7 +32,7 @@ def test_all_lengths_score_the_identical_known_frame_set_exactly_once(
         ds = FrozenBallWindowDataset(prepared / f"evaluation_T{t}.json", split="val")
         owned = [
             int(frame)
-            for row in ds
+            for row in (ds[index] for index in range(len(ds)))
             for frame in row["frame_indices"][row["score_mask"]]
         ]
         assert owned == list(range(144))

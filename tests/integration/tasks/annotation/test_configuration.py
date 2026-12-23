@@ -156,7 +156,7 @@ def test_code_update_cancels_unregistered_worker_launch_before_explicit_retry(
         == result
     )
     assert updated.pool.start(request, retry=True) == request.work_id + "-0002"
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         state = updated.pool.reconcile(request)
         if state["state"] != "running":

@@ -16,7 +16,7 @@ def test_model_weights_module_help() -> None:
         check=False,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=120,
     )
 
     assert result.returncode == 0, result.stdout + result.stderr

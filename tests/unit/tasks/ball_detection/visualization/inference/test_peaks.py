@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pytest
 import torch
@@ -127,11 +129,11 @@ def test_points_payload_matches_frame_layer_contract() -> None:
         max_peaks=1,
         subpixel_refine=False,
     )
-    points = peaks_to_points(peaks[0])
-    assert set(points[0]) == {"x", "y", "label", "score", "visible"}
-    assert points[0]["label"] == "p1"
-    assert points[0]["visible"] is True
-    assert np.isfinite(points[0]["x"]) and np.isfinite(points[0]["y"])
+    point: dict[str, Any] = peaks_to_points(peaks[0])[0]
+    assert set(point) == {"x", "y", "label", "score", "visible"}
+    assert point["label"] == "p1"
+    assert point["visible"] is True
+    assert np.isfinite(point["x"]) and np.isfinite(point["y"])
 
 
 def test_probability_raster_is_transparent_where_probability_is_zero() -> None:

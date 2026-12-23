@@ -470,11 +470,11 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
 
     # Even a row inserted directly in the correct scope must carry permitted provenance.
     with postgres_db.begin() as conn:
-        table = _TABLES["player_identity_maps"]
+        maps = _TABLES["player_identity_maps"]
         map_id = attributed["player_identity_map_id"]
         conn.execute(
-            update(table)
-            .where(table.c.id == map_id)
+            update(maps)
+            .where(maps.c.id == map_id)
             .values(evidence_json={"source": "annotation"})
         )
     assert "rejects player_id source 'annotation'" in _call(

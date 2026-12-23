@@ -6,7 +6,7 @@ from pathlib import Path
 
 from sqlalchemy import Connection, Engine, select
 
-from src.tennis_scene.analytics.db.models import MatchContext, PlayerPositionSample
+from src.tennis_scene.analytics.db.models import Base, MatchContext
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
@@ -25,7 +25,7 @@ from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
-_POSITIONS = PlayerPositionSample.__table__
+_POSITIONS = Base.metadata.tables[POSITION_TABLE]
 
 
 def read_position_rows(

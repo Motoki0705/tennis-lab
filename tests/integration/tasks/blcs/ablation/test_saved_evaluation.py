@@ -1,6 +1,7 @@
 """Saved metrics must survive variable clip/view padding without a checkpoint."""
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -20,7 +21,7 @@ def test_full_clip_bundle_recomputes_population_metrics(tmp_path: Path) -> None:
         batch, target = prepared_samples([physics_sample(length, name=name)])
         prediction = BLCSTrajectoryPrediction(target.position + shift, target.velocity)
         tracker.update(prediction, target, observed=batch["ball_vis"], scene_ids=[name])
-        row = {
+        row: dict[str, Any] = {
             key: value
             for key, value in batch.items()
             if isinstance(value, torch.Tensor) and key != "seq_len"

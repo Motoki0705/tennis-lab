@@ -40,6 +40,8 @@ def hybrid_prediction() -> tuple[CourtPrediction, NDArray[np.uint8]]:
         "supported_segments": 9.0,
         "segment_support": [1.0] * 9,
         "visible_segments": 9.0,
+        "visible_segment_mask": [True] * 9,
+        "visible_segment_fraction": [1.0] * 9,
         "forward_rms_px": 0.0,
         "reverse_rms_px": 0.0,
     }

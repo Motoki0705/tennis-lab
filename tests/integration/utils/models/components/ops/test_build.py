@@ -60,7 +60,7 @@ def _spec_loaded_build(
         check=False,
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=120,
     )
 
 

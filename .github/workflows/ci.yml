@@ -43,6 +43,8 @@ jobs:
         run: .venv/bin/python -m spin lint
       - name: Type-check scripts and operations code
         run: .venv/bin/python -m mypy --follow-imports=skip scripts .agents/ops
+      - name: Check names, attributes and arguments across modules
+        run: .venv/bin/python -m spin typecheck --cross-module
 
   tests:
     name: CPU Unit
