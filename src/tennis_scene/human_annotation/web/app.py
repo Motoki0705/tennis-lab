@@ -1,17 +1,18 @@
-"""Loopback-only HTTP API, ranged video delivery and exact paused-frame previews."""
+"""Loopback-only HTTP API, ranged video delivery, exact frames and sound."""
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 from urllib.parse import urlsplit
 
 import cv2
 from anyio import create_task_group
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -24,12 +25,9 @@ from src.tennis_scene.human_annotation.initialization import StartupNotice
 from src.tennis_scene.human_annotation.project import HumanAnnotationProject
 from src.tennis_scene.human_annotation.score_csv import export_scores
 from src.tennis_scene.human_annotation.sources import PreviewSource
-from src.tennis_scene.human_annotation.timeline import source_frame_index
+from src.tennis_scene.human_annotation.web.audio import AudioLibrary, AudioSource
 from src.tennis_scene.human_annotation.web.jobs import JobRequest, Jobs
-from src.tennis_scene.human_annotation.web.review import (
-    frame_correspondence,
-    review_catalog,
-)
+from src.tennis_scene.human_annotation.web.review import review_catalog
 from src.tennis_scene.human_annotation.web.service import (
     Edit,
     Editor,
@@ -38,6 +36,25 @@ from src.tennis_scene.human_annotation.web.service import (
 )
 
 STATIC = Path(__file__).parent / "static"
+STATIC_TYPES = {
+    ".css": "text/css",
+    ".html": "text/html",
+    ".js": "text/javascript",
+}
+SESSION_HEADER = "X-Annotation-Session"
+
+
+def _load_page() -> dict[str, tuple[bytes, str]]:
+    """Read every page file once.
+
+    A checkout can be updated while a server runs. Serving the files from memory
+    keeps the page and this API at one version until the server is restarted.
+    """
+    return {
+        path.name: (path.read_bytes(), STATIC_TYPES[path.suffix])
+        for path in STATIC.iterdir()
+        if path.suffix in STATIC_TYPES
+    }
 
 
 class _VideoFileResponse(FileResponse):
@@ -98,6 +115,27 @@ def create_app(
             preview.close()
         raise
     settings = runtime.export
+    page = _load_page()
+    # Revisions restart at zero with the server, so a page also has to know
+    # which server it was loaded from before it may write.
+    session = secrets.token_hex(8)
+    # A read-only review leaves the disk alone, including the sound cache.
+    audio = (
+        None
+        if read_only
+        else AudioLibrary(
+            [
+                AudioSource(
+                    source.camera_id,
+                    source.path,
+                    preview.info.frame_count / preview.info.fps,
+                )
+                for source, preview in zip(project.sources, sources, strict=True)
+            ],
+            runtime.audio_sync,
+            runtime.audio_cache_dir,
+        )
+    )
     jobs = Jobs(
         editor,
         ExportSettings(
@@ -108,14 +146,18 @@ def create_app(
             crf=settings.crf,
             overwrite=settings.overwrite,
         ),
-        runtime.audio_sync,
+        audio,
     )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if audio is not None:
+            audio.start()
         try:
             yield
         finally:
+            if audio is not None:
+                audio.close()
             jobs.close()
             for source in sources:
                 source.close()
@@ -148,6 +190,13 @@ def create_app(
                 return JSONResponse(
                     {"detail": "Cross-origin writes are forbidden"}, status_code=403
                 )
+        if request.headers.get(SESSION_HEADER, session) != session:
+            return JSONResponse(
+                {
+                    "detail": "サーバーが起動し直されています。最新の内容を読み直してから、もう一度操作してください。"
+                },
+                status_code=409,
+            )
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-store"
@@ -167,26 +216,20 @@ def create_app(
             {"detail": f"ファイル操作に失敗しました: {error}"}, status_code=500
         )
 
-    def index() -> FileResponse:
-        return FileResponse(STATIC / "index.html")
-
-    def static(name: str) -> FileResponse:
-        if name not in {
-            "studio.js",
-            "playback.js",
-            "review.js",
-            "scoring.js",
-            "style.css",
-        }:
+    def static(name: str) -> Response:
+        if name not in page:
             raise HTTPException(404)
-        return FileResponse(STATIC / name)
+        content, media_type = page[name]
+        return Response(content, media_type=media_type)
+
+    def index() -> Response:
+        return static("index.html")
 
     def get_startup_notice() -> dict[str, Any] | None:
         return asdict(startup_notice) if startup_notice is not None else None
 
-    def get_project() -> dict[str, Any]:
-        result: dict[str, Any] = editor.snapshot()
-        return result
+    def snapshot() -> dict[str, Any]:
+        return {**editor.snapshot(), "session": session}
 
     def get_review(revision: int) -> dict[str, Any]:
         with editor.lock:
@@ -196,19 +239,8 @@ def create_app(
             )
             return result
 
-    def get_correspondence(
-        time: Annotated[float, Query(allow_inf_nan=False)], revision: int
-    ) -> dict[str, Any]:
-        with editor.lock:
-            editor.check_revision(revision)
-            result: dict[str, Any] = frame_correspondence(
-                editor.project, editor.infos, time
-            )
-            return result
-
     def edit(request: Edit) -> dict[str, Any]:
-        result: dict[str, Any] = editor.edit(request)
-        return result
+        return {**editor.edit(request), "session": session}
 
     def preview_edit(request: Edit) -> EditPreview:
         return editor.preview(request)
@@ -229,30 +261,27 @@ def create_app(
             raise HTTPException(404, "Camera not found")
         return _VideoFileResponse(sources[camera].video_path)
 
-    def frame(
-        camera: int, time: Annotated[float, Query(allow_inf_nan=False)], revision: int
-    ) -> Response:
-        with editor.lock:
-            editor.check_revision(revision)
-            if not 0 <= camera < len(sources):
-                raise HTTPException(404, "Camera not found")
-            info = sources[camera].info
-            index = source_frame_index(
-                time,
-                offset_sec=editor.project.sources[camera].offset_sec,
-                fps=info.fps,
-                frame_count=info.frame_count,
-            )
-        if index is None:
-            return Response(status_code=204)
+    def frame(camera: int, index: int) -> Response:
+        """One exact source frame, for browsers that cannot show it themselves."""
+        if not 0 <= camera < len(sources):
+            raise HTTPException(404, "Camera not found")
+        if not 0 <= index < sources[camera].info.frame_count:
+            raise HTTPException(404, "Frame not found")
         success, data = cv2.imencode(".jpg", sources[camera].get_frame(index))
         if not success:
             raise HTTPException(500, "Preview encoding failed")
-        return Response(
-            data.tobytes(),
-            media_type="image/jpeg",
-            headers={"X-Frame-Index": str(index)},
-        )
+        return Response(data.tobytes(), media_type="image/jpeg")
+
+    def get_audio() -> dict[str, Any] | None:
+        return None if audio is None else audio.snapshot()
+
+    def get_sound(camera: int) -> Response:
+        if audio is None or not 0 <= camera < len(sources):
+            raise HTTPException(404, "Camera not found")
+        drawing = audio.drawing(camera)
+        if drawing is None:
+            raise HTTPException(404, "The sound has not been read")
+        return Response(drawing, media_type="application/octet-stream")
 
     def start_job(request: JobRequest) -> dict[str, Any]:
         result: dict[str, Any] = jobs.start(request)
@@ -273,14 +302,15 @@ def create_app(
     app.add_api_route("/", index, methods=["GET"])
     app.add_api_route("/static/{name}", static, methods=["GET"])
     app.add_api_route("/api/startup-notice", get_startup_notice, methods=["GET"])
-    app.add_api_route("/api/project", get_project, methods=["GET"])
+    app.add_api_route("/api/project", snapshot, methods=["GET"])
     app.add_api_route("/api/review", get_review, methods=["GET"])
-    app.add_api_route("/api/correspondence", get_correspondence, methods=["GET"])
     app.add_api_route("/api/edit", edit, methods=["POST"])
     app.add_api_route("/api/edit/preview", preview_edit, methods=["POST"])
     app.add_api_route("/api/score-csv", score_csv, methods=["GET"])
     app.add_api_route("/api/media/{camera}", media, methods=["GET"])
-    app.add_api_route("/api/frame/{camera}", frame, methods=["GET"])
+    app.add_api_route("/api/frame/{camera}/{index}", frame, methods=["GET"])
+    app.add_api_route("/api/audio", get_audio, methods=["GET"])
+    app.add_api_route("/api/audio/{camera}", get_sound, methods=["GET"])
     app.add_api_route("/api/jobs", start_job, methods=["POST"])
     app.add_api_route("/api/jobs", get_job, methods=["GET"])
     app.add_api_route("/api/jobs/cancel", cancel_job, methods=["POST"])

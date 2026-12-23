@@ -1,100 +1,233 @@
 <!doctype html>
 <html lang="ja">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tennis Human Annotation</title><link rel="stylesheet" href="/static/style.css"></head>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>試合の注釈</title>
+<link rel="stylesheet" href="static/style.css">
+</head>
 <body>
-<header><div><span class="eyebrow">TENNIS LAB / VIDEO WORKSPACE</span><h1>Human Annotation <span id="video"></span></h1></div><div class="toolbar"><span id="saved">読込中…</span><button id="reload">再読込</button><button id="undo" disabled>↶ 取り消す</button><button id="redo" disabled>↷ やり直す</button></div></header>
-<div id="startup-notice" role="status" aria-live="polite" hidden></div>
+<p id="starting" role="status">画面を準備しています…</p>
+
+<header>
+  <h1 id="match-name">試合の注釈</h1>
+  <nav id="steps" aria-label="作業の手順">
+    <button type="button" data-step="sync" title="カメラの時刻を合わせる（Shift+1）"><b>1</b> 同期 <small></small></button>
+    <button type="button" data-step="segment" title="ラリーを切り出す（Shift+2）"><b>2</b> 切り出し <small></small></button>
+    <button type="button" data-step="score" title="カウントを入れる（Shift+3）"><b>3</b> カウント <small></small></button>
+    <button type="button" data-step="export" title="クリップの動画を作る（Shift+4）"><b>4</b> 書き出し <small></small></button>
+  </nav>
+  <div id="notices"></div>
+  <div class="row">
+    <output id="saved"></output>
+    <button type="button" id="undo" class="edit-only" title="Ctrl+Z">↶ 取り消す</button>
+    <button type="button" id="redo" class="edit-only" title="Ctrl+Shift+Z">↷ やり直す</button>
+    <button type="button" id="help-open" title="?">キー操作 <kbd>?</kbd></button>
+  </div>
+</header>
+<p id="banner" role="alert" hidden>サーバーにつながりません。起動した端末を確かめてください。つながりしだい続きから使えます。保存済みの内容は残っています。</p>
+
 <main>
-<section class="workspace">
-<section id="dataset-map" aria-label="試合の元動画・同期・書き出し状況">
-<div class="dataset-flow"><div><span class="eyebrow">元動画</span><strong id="raw-summary">—</strong></div><span aria-hidden="true">→</span><div><span class="eyebrow">同期と区間</span><strong id="project-summary">—</strong></div><span aria-hidden="true">→</span><div><span class="eyebrow">書き出し</span><strong id="dataset-summary">照合中…</strong></div></div>
-<details id="dataset-details"><summary>出典・保存状態</summary><p id="dataset-provenance"></p><div id="source-paths"></div></details>
+<section id="stage" aria-label="映像">
+  <div id="viewers"></div>
 </section>
-<section id="stage" aria-label="映像と再生操作">
-<div class="section-head stage-head"><div class="toolbar modes"><button id="focus" class="active" aria-pressed="true">単一カメラ</button><button id="compare" aria-pressed="false">カメラ比較</button></div><div class="toolbar"><label class="camera-picker">フォーカス <select id="camera" aria-label="フォーカスするカメラ"></select></label><button id="sync-toggle" aria-expanded="false" aria-controls="sync-panel">同期調整を開く</button><button id="fullscreen" aria-pressed="false" title="単一カメラを全画面表示（F）">⛶ 全画面</button><div class="settings"><button id="settings" aria-expanded="false" aria-controls="settings-menu" aria-label="再生設定" title="再生設定">⚙</button><div id="settings-menu" role="group" aria-label="再生設定" hidden><label>再生速度 <select id="rate"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option></select></label><label>← → 移動量 <select id="step"><option value="frame">1フレーム</option><option value="0.1">0.1秒</option><option value="1" selected>1秒</option><option value="5">5秒</option><option value="10">10秒</option><option value="30">30秒</option></select></label><p class="hint">Space 再生 / 停止 · ← → 移動量だけ移動 · Shift + ← → 10倍 · , / . 1フレーム · I / O 開始・終了 · C 追加 · F 全画面</p></div></div></div></div>
-<div class="media-check">
-<div id="viewers" class="viewers focus"></div>
-<section id="sync-panel" aria-labelledby="sync-title" hidden><div class="section-head"><h2 id="sync-title">カメラの同期調整</h2><button id="sync-close">同期終了</button></div><p class="hint">時差は「動画の時刻 = 共通時刻 + 時差」。停止中の画像はフレーム番号で照合できます。終了すると、フォーカス中のカメラ以外の読込を止めます。</p><div id="offsets"></div><div class="toolbar"><label>基準 <select id="reference"></select></label><button id="auto-sync">音声から同期候補を計算</button></div><div id="proposal"></div></section>
-</div>
-<div id="status" role="status" aria-live="polite">プロジェクトを読み込んでいます</div>
-<section class="transport">
-<div class="toolbar playbar"><button id="back" title="左矢印キー">◀ 戻る</button><button id="play" class="primary">▶ 再生</button><button id="forward" title="右矢印キー">進む ▶</button><output id="time">00:00:00.000</output></div>
-<div class="timeline-head"><span id="view-start"></span><span id="common"></span><span id="view-end"></span></div>
-<div id="clip-track" aria-label="開始・終了マークとクリップ区間"></div>
-<input id="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="動画の再生位置">
-<div class="toolbar timeline-tools"><label>時刻（秒）<input id="seek-time" type="number" step="0.001" value="0"></label><button id="jump">移動</button><button id="zoom-in">＋ 拡大</button><button id="zoom-out">− 縮小</button><button id="pan-left">表示を左へ</button><button id="pan-right">表示を右へ</button><button id="fit">全体</button></div>
-<div class="marks toolbar"><button id="mark-in">I 開始を指定</button><output id="in-time">—</output><button id="mark-out">O 終了を指定</button><output id="out-time">—</output><button id="create" class="primary" disabled>C クリップ追加</button><button id="clear">マーク解除</button></div>
-</section>
-</section>
-<section id="time-review" aria-labelledby="time-review-title"><div class="section-head"><h2 id="time-review-title">共通時刻 → 各カメラの元フレーム</h2><output id="review-time">照合中…</output></div><div class="table-scroll"><table><thead><tr><th>カメラ / raw形式</th><th>保存offset（秒）</th><th>元動画時刻（秒）</th><th>元frame（0始まり）</th><th>この時刻の映像</th></tr></thead><tbody id="frame-map"></tbody></table></div><p id="clip-membership" class="hint"></p></section>
-</section>
-<aside><div class="section-head"><h2>ラリークリップ</h2><span id="count">0 clips</span></div><div id="clips"></div>
-<section id="clip-review" aria-label="選択clipのdataset状態"><p class="hint">一覧からclipを選ぶと区間と出力状態を確認できます。</p></section>
-<form id="clip-editor" hidden><h3>選択クリップの編集</h3><label>名前<input id="clip-name" required pattern="[A-Za-z0-9][A-Za-z0-9._-]*"></label><label>開始（秒）<input id="clip-start" type="number" step="any" required></label><button id="set-start" type="button">現在位置を開始に</button><label>終了（秒・この時刻は含まない）<input id="clip-end" type="number" step="any" required></label><button id="set-end" type="button">現在位置を終了に</button><div class="toolbar"><button type="submit" class="primary">変更を保存</button><button id="delete" type="button" class="danger">削除</button></div><div class="toolbar"><button id="loop" type="button">区間リピート</button><button id="export-one" type="button">このクリップを書き出す</button></div></form>
-<section id="score-panel" aria-labelledby="score-title" hidden>
-  <h3 id="score-title">クリップのカウント</h3>
-  <p id="score-current"></p>
-  <p id="score-after"></p>
-  <p id="score-saved-note" hidden></p>
-  <p id="score-warning" hidden></p>
-  <button id="open-match" type="button" hidden>試合設定を開く</button>
-  <form id="score-form" hidden>
-    <div class="score-options">
-      <label>状態<select id="score-status">
-        <option value="auto">仮入力</option><option value="confirmed">確定</option>
-        <option value="unknown">不明</option><option value="not_point">ポイント外</option>
-        <option value="multiple_points">複数ポイント</option>
-      </select></label>
-      <label id="before-source-label">開始前の入力元<select id="before-source">
-        <option value="anchor">手入力</option><option value="chain">直前から連鎖</option>
-      </select></label>
+
+<aside aria-label="いまの手順の操作">
+<section class="panel" data-panel="sync" aria-labelledby="sync-title">
+  <h2 id="sync-title">カメラの時刻を合わせる</h2>
+  <p id="startup-notice" hidden></p>
+  <div class="edit-only">
+    <button type="button" id="audio-sync" class="primary wide">音で自動的に合わせる</button>
+    <div id="sync-job" hidden>
+      <p id="sync-job-text" role="status"></p><progress id="sync-job-progress" max="1"></progress>
+      <button type="button" id="cancel-sync">やめる</button>
     </div>
-    <fieldset id="score-before">
-      <legend>開始前カウント</legend>
-      <div class="score-counts"><span></span><span>A</span><span>B</span>
-        <span class="score-sets">セット</span><input id="score-sets-a" class="score-sets" aria-label="セット A" type="number" min="0" step="1" required><input id="score-sets-b" class="score-sets" aria-label="セット B" type="number" min="0" step="1" required>
-        <span>ゲーム</span><input id="score-games-a" aria-label="ゲーム A" type="number" min="0" step="1" required><input id="score-games-b" aria-label="ゲーム B" type="number" min="0" step="1" required>
-        <span>ポイント</span><input id="score-points-a" aria-label="ポイント A" type="number" min="0" step="1" required><input id="score-points-b" aria-label="ポイント B" type="number" min="0" step="1" required>
+    <section id="proposal" aria-label="音の照合の結果" hidden>
+      <table><tbody id="proposal-rows"></tbody></table>
+      <div class="row"><button type="button" id="apply-proposal" class="primary">この時差にする</button><button type="button" id="drop-proposal">使わない</button></div>
+    </section>
+  </div>
+  <div class="row split edit-only"><button type="button" id="previous-hit" title="Shift+N">◀ 前の打球の音</button><button type="button" id="next-hit" title="N">次の打球の音 ▶ <kbd>N</kbd></button></div>
+  <p class="hint edit-only">打球の瞬間で止めて、どのカメラも同じ瞬間か見比べます。ずれているカメラは、映像のそばのボタンか、下の波形を左右に引いて直します。直した時差はすぐ保存されます。</p>
+  <table class="cameras">
+    <thead><tr><th scope="col">基準</th><th scope="col">カメラ</th><th scope="col">時差（秒）</th><th scope="col">元動画の時刻 · コマ</th></tr></thead>
+    <tbody id="camera-rows"></tbody>
+  </table>
+</section>
+
+<section class="panel" data-panel="segment" aria-labelledby="segment-title">
+  <h2 id="segment-title">ラリーを切り出す</h2>
+  <div class="edit-only">
+    <div id="mark-row" class="row split">
+      <button type="button" id="mark-in"><span>ラリー開始 <kbd>I</kbd></span><output id="in-time">—</output></button>
+      <button type="button" id="mark-out"><span>ラリー終了 <kbd>O</kbd></span><output id="out-time">—</output></button>
+    </div>
+    <div class="row split"><button type="button" id="create">追加 <kbd>C</kbd></button><button type="button" id="clear-marks">開始・終了を消す</button></div>
+    <details id="segment-options">
+      <summary>切り出しの設定</summary>
+      <label class="check"><input type="checkbox" id="auto-add"> 「ラリー終了」を押したらすぐ追加する</label>
+      <label class="line">再生中の「ラリー開始」を<select id="lead"><option value="0">押した時刻のまま</option><option value="0.5">0.5秒前</option><option value="1">1秒前</option><option value="2">2秒前</option><option value="3">3秒前</option></select>にする</label>
+      <label class="line">ラリーの合間は<select id="gap-rate"><option value="1">同じ速さ</option><option value="2">2倍の速さ</option><option value="4">4倍の速さ</option><option value="8">8倍の速さ</option></select>で再生する</label>
+    </details>
+  </div>
+  <section id="clip-editor" aria-label="選んだクリップ" hidden>
+    <div class="head"><h3 id="clip-title"></h3><button type="button" id="close-clip" class="plain" aria-label="選択をやめる">×</button></div>
+    <p id="clip-problems" class="warn" hidden></p>
+    <div class="row split"><button type="button" id="play-clip">▶ 頭から <kbd>Enter</kbd></button><button type="button" id="play-tail" title="Shift+Enter">終わりの2秒</button><button type="button" id="repeat-clip" aria-pressed="false">繰り返す <kbd>R</kbd></button></div>
+    <div class="edge-edit"><label for="clip-start">開始</label><input id="clip-start" autocomplete="off">
+      <span class="edit-only"><button type="button" data-trim="start" data-frames="-10" title="10コマ早く">−10</button><button type="button" data-trim="start" data-frames="-1" title="1コマ早く">−1</button><button type="button" data-trim="start" data-frames="1" title="1コマ遅く">+1</button><button type="button" data-trim="start" data-frames="10" title="10コマ遅く">+10</button><button type="button" id="clip-start-here" title="いまの位置を開始にする（Shift+I）">ここ</button></span></div>
+    <div class="edge-edit"><label for="clip-end">終了</label><input id="clip-end" autocomplete="off">
+      <span class="edit-only"><button type="button" data-trim="end" data-frames="-10" title="10コマ早く">−10</button><button type="button" data-trim="end" data-frames="-1" title="1コマ早く">−1</button><button type="button" data-trim="end" data-frames="1" title="1コマ遅く">+1</button><button type="button" data-trim="end" data-frames="10" title="10コマ遅く">+10</button><button type="button" id="clip-end-here" title="いまの位置を終了にする（Shift+O）">ここ</button></span></div>
+    <div class="edge-edit edit-only"><label for="clip-name">名前</label><input id="clip-name" autocomplete="off" spellcheck="false"><button type="button" id="delete-clip" class="danger" title="Delete">削除</button></div>
+  </section>
+</section>
+
+<section class="panel" data-panel="score" aria-labelledby="score-title">
+  <div class="head"><h2 id="score-title">カウントを入れる</h2><output id="score-progress"></output></div>
+  <p id="score-guide" hidden></p>
+  <section id="score-work" aria-label="選んだクリップのカウント" hidden>
+    <div class="head"><h3 id="score-clip"></h3><div class="row"><button type="button" id="previous-clip" title="↑">◀ 前</button><button type="button" id="replay-clip" title="もう一度見る（Enter）">もう一度</button><button type="button" id="next-clip" title="↓">次 ▶</button></div></div>
+    <table id="scoreboard" aria-label="このクリップが始まる前のカウント"></table>
+    <div id="winners" class="edit-only">
+      <button type="button" id="winner-a" class="side-A"><kbd>A</kbd><strong>A</strong><span>の得点</span></button>
+      <button type="button" id="winner-b" class="side-B"><kbd>B</kbd><strong>B</strong><span>の得点</span></button>
+    </div>
+    <p id="score-after"></p>
+    <p id="score-saved-note" hidden></p>
+    <div id="score-warning" class="warn" hidden><p id="score-warning-text"></p>
+      <button type="button" id="score-to-gap" class="edit-only">そのクリップへ</button><button type="button" id="score-continue" class="edit-only">このカウントで続ける</button></div>
+    <div class="row split edit-only">
+      <button type="button" data-status="not_point" title="レットや練習など、得点にならないもの">ポイント外 <kbd>X</kbd></button>
+      <button type="button" data-status="unknown">わからない</button>
+      <button type="button" data-status="multiple_points">2ポイント以上</button>
+    </div>
+    <form id="reason-form" hidden>
+      <h4 id="reason-title"></h4>
+      <div id="reason-choices" class="row"></div>
+      <label>理由<input id="reason-note" autocomplete="off"></label>
+      <label id="reason-server-row">このときのサーブ側<select id="reason-server"><option>A</option><option>B</option></select></label>
+      <div class="row"><button type="submit" class="primary">記録する <kbd>Enter</kbd></button><button type="button" id="reason-cancel">やめる <kbd>Esc</kbd></button></div>
+    </form>
+    <label class="check edit-only"><input type="checkbox" id="auto-next"> 記録したら次のクリップを再生する</label>
+    <details id="score-fix" class="edit-only">
+      <summary>カウントを直す</summary>
+      <form id="score-form">
+        <label class="check"><input type="radio" name="before" id="before-chain"> 前のクリップの続き</label>
+        <label class="check"><input type="radio" name="before" id="before-typed"> 開始前のカウントを自分で入れる</label>
+        <fieldset id="score-before">
+          <span></span><span>A</span><span>B</span>
+          <span class="score-sets">セット</span><input id="score-sets-a" class="score-sets" aria-label="セット A" type="number" min="0" step="1" required><input id="score-sets-b" class="score-sets" aria-label="セット B" type="number" min="0" step="1" required>
+          <span>ゲーム</span><input id="score-games-a" aria-label="ゲーム A" type="number" min="0" step="1" required><input id="score-games-b" aria-label="ゲーム B" type="number" min="0" step="1" required>
+          <span>ポイント</span><input id="score-points-a" aria-label="ポイント A" type="number" min="0" step="1" required><input id="score-points-b" aria-label="ポイント B" type="number" min="0" step="1" required>
+        </fieldset>
+        <p id="score-input-hint" class="hint"></p>
+        <label>サーブ側<select id="score-server"><option value="auto">順番どおり（自動）</option><option value="A">A</option><option value="B">B</option></select></label>
+        <label>メモ<input id="score-note" autocomplete="off"></label>
+        <div class="row"><button type="submit" class="primary">直して保存</button><button type="button" id="score-clear" class="danger">このカウントを消す</button></div>
+      </form>
+    </details>
+  </section>
+  <details id="match-settings">
+    <summary>試合の設定 <small id="match-summary"></small></summary>
+    <form id="match-form" class="edit-only">
+      <div class="pair"><label>A の名前<input id="match-a" required autocomplete="off"></label><label>B の名前<input id="match-b" required autocomplete="off"></label></div>
+      <div class="pair"><label>種目<select id="match-type"><option value="soft_tennis">ソフトテニス</option><option value="tennis">硬式テニス</option></select></label>
+        <label>最初のサーブ<select id="match-first-server"><option>A</option><option>B</option></select></label></div>
+      <label id="match-soft">ゲーム数<input id="match-games" type="number" min="3" max="9" step="2" required></label>
+      <div id="match-hard">
+        <div class="pair"><label>セット数<select id="match-best-of"><option value="3">3セット</option><option value="5">5セット</option></select></label>
+          <label>最終セット<select id="match-final-set"><option value="tie_break">通常のタイブレーク</option><option value="match_tie_break">10点タイブレーク</option><option value="advantage">2ゲーム差まで</option></select></label></div>
+        <label class="check"><input id="match-no-ad" type="checkbox"> ノーアド（デュースは1本勝負）</label>
       </div>
-      <p id="score-input-hint" class="hint"></p>
-    </fieldset>
-    <label>サーブ側<select id="score-server">
-      <option value="auto">自動</option><option value="A">A（手動）</option><option value="B">B（手動）</option>
-    </select></label>
-    <label>理由・メモ<textarea id="score-note" rows="2"></textarea></label>
-    <div id="score-winners" class="toolbar" aria-label="得点側を指定して確定">
-      <button id="winner-a" type="button" class="primary">A の得点（A）</button>
-      <button id="winner-b" type="button" class="primary">B の得点（B）</button>
-    </div>
-    <div class="toolbar"><button id="score-save" type="submit">カウントを保存</button><button id="score-clear" type="button" class="danger">カウントを消去</button></div>
-  </form>
+      <button type="submit" class="primary">設定を保存</button>
+    </form>
+  </details>
+  <details id="score-csv" hidden>
+    <summary>CSV で読み書きする</summary>
+    <button type="button" id="score-csv-download">CSV をダウンロード</button>
+    <form id="score-csv-form" class="edit-only"><label>取り込むファイル<input id="score-csv-file" type="file" accept=".csv,text/csv" required></label><button type="submit">取り込む</button></form>
+  </details>
 </section>
-<details id="match-settings" hidden>
-  <summary>試合設定とカウントCSV</summary>
-  <p id="match-current"></p>
-  <form id="match-form" hidden>
-    <div class="score-options">
-      <label>A の表示名<input id="match-a" required></label><label>B の表示名<input id="match-b" required></label>
-      <label>採点方式<select id="match-type"><option value="soft_tennis">ソフトテニス</option><option value="tennis">硬式テニス</option></select></label>
-      <label>最初のサーブ側<select id="match-first-server"><option>A</option><option>B</option></select></label>
-    </div>
-    <label id="match-soft">マッチのゲーム数<input id="match-games" type="number" min="3" max="9" step="2" required></label>
-    <div id="match-hard" class="score-options">
-      <label>セット数<select id="match-best-of"><option value="3">3セット</option><option value="5">5セット</option></select></label>
-      <label class="score-checkbox"><input id="match-no-ad" type="checkbox">ノーアド</label>
-      <label>最終セット<select id="match-final-set">
-        <option value="tie_break">通常タイブレーク</option><option value="match_tie_break">10点マッチタイブレーク</option><option value="advantage">アドバンテージセット</option>
-      </select></label>
-    </div>
-    <div class="toolbar"><button type="submit">試合設定を保存</button></div>
-  </form>
-  <button id="score-csv-download" type="button">カウントCSVをダウンロード</button>
-  <form id="score-csv-form" hidden>
-    <label>取り込むカウントCSV<input id="score-csv-file" type="file" accept=".csv,text/csv" required></label>
-    <button type="submit">CSVを取り込む</button>
-  </form>
-</details>
-<section class="exports"><button id="export-all">全クリップを書き出す</button><div id="job" role="status" aria-live="polite"></div><progress id="job-progress" hidden></progress><button id="cancel-job" hidden>書き出しをキャンセル</button></section>
+
+<section class="panel" data-panel="export" aria-labelledby="export-title">
+  <div class="head"><h2 id="export-title">クリップの動画を作る</h2><output id="export-done"></output></div>
+  <div class="edit-only">
+    <button type="button" id="export-pending" class="primary wide"></button>
+    <button type="button" id="export-replace" class="wide" hidden></button>
+    <p id="export-blocked" class="warn" hidden></p>
+    <div id="job" hidden><p id="job-text" role="status"></p><progress id="job-progress"></progress><div class="head"><span id="job-remaining"></span><button type="button" id="cancel-job">やめる</button></div></div>
+  </div>
+  <section id="export-detail" aria-label="選んだクリップの動画" hidden></section>
+  <button type="button" id="export-one">選んだクリップだけ作る</button>
+</section>
+
+<section id="clip-list" aria-labelledby="clip-list-title">
+  <div class="head"><h2 id="clip-list-title">クリップ</h2><output id="count"></output></div>
+  <div id="clips"></div>
+</section>
 </aside>
-</main><script type="module" src="/static/studio.js"></script>
-</body></html>
+</main>
+
+<footer id="transport" aria-label="再生と時間軸">
+  <div id="playbar">
+    <div class="row">
+      <button type="button" id="frame-back" title="1コマ戻る（,）">◀ 1コマ</button>
+      <button type="button" id="play" class="primary" title="Space">▶ 再生</button>
+      <button type="button" id="frame-forward" title="1コマ進む（.）">1コマ ▶</button>
+      <input id="time" aria-label="いまの時刻。14:07 のように入れると移動します" title="14:07 のように入れると移動します" autocomplete="off">
+    </div>
+    <label class="line">← → で<select id="arrow"><option value="0.1">0.1秒</option><option value="0.5">0.5秒</option><option value="1">1秒</option><option value="2">2秒</option><option value="5">5秒</option><option value="10">10秒</option></select></label>
+    <div id="rates" class="group" role="group" aria-label="再生の速さ（[ と ]）"><span aria-hidden="true">速さ</span></div>
+    <div id="cameras" class="group" role="group" aria-label="見るカメラ"><button type="button" id="compare" title="全部のカメラを並べる（0）" aria-pressed="false">全部</button></div>
+    <div class="row"><button type="button" id="mute" title="音を出す・消す（M）" aria-label="音を消す" aria-pressed="false">🔊</button><input id="volume" type="range" min="0" max="1" step="0.05" aria-label="音量"></div>
+    <button type="button" id="fullscreen" title="全画面（F）">⛶ 全画面</button>
+  </div>
+  <canvas id="overview" aria-hidden="true"></canvas>
+  <div id="track">
+    <canvas id="wave" aria-hidden="true"></canvas><div id="clip-track" role="group" aria-label="クリップの並び"></div>
+    <div id="playhead" hidden></div><output id="hover-time" hidden></output>
+  </div>
+  <div id="timeline-tools"><output id="sound-state"></output><span class="hint">ホイールで拡大・縮小　Shift+ホイールで左右へ</span><button type="button" id="zoom-out" title="−">− 縮小</button><button type="button" id="zoom-in" title="＋">＋ 拡大</button><button type="button" id="fit">全体</button></div>
+</footer>
+
+<dialog id="confirm" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title"></h2><div id="confirm-lines"></div><div class="row"><button value="accept" id="confirm-accept" class="primary"></button><button value="cancel">やめる</button></div></form></dialog>
+<dialog id="help" aria-labelledby="help-title">
+  <div class="head"><h2 id="help-title">キー操作</h2><button type="button" id="help-close">閉じる</button></div>
+  <div class="help-columns">
+    <section><h3>再生</h3><dl>
+      <dt><kbd>Space</kbd></dt><dd>再生・停止</dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>戻る・進む（<kbd>Shift</kbd> で10倍）</dd>
+      <dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>1コマ戻る・進む</dd>
+      <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>遅く・速く</dd>
+      <dt><kbd>N</kbd></dt><dd>次の打球の音へ（<kbd>Shift</kbd> で前へ）</dd>
+      <dt><kbd>M</kbd></dt><dd>音を出す・消す</dd>
+    </dl><h3>画面</h3><dl>
+      <dt><kbd>1</kbd>〜<kbd>4</kbd></dt><dd>カメラを選ぶ</dd>
+      <dt><kbd>0</kbd></dt><dd>全部並べる・1台だけ</dd>
+      <dt><kbd>Shift</kbd>+<kbd>1</kbd>〜<kbd>4</kbd></dt><dd>手順を切り替える</dd>
+      <dt><kbd>+</kbd> <kbd>-</kbd></dt><dd>時間軸を拡大・縮小</dd>
+      <dt><kbd>F</kbd></dt><dd>全画面</dd>
+    </dl><h3>マウス</h3><dl>
+      <dt>映像</dt><dd>クリックで再生・停止、ホイールで拡大、引いて移動、ダブルクリックで元の大きさ</dd>
+      <dt>時間軸</dt><dd>クリックか引いて移動、クリップの端を引いて開始・終了を直す</dd>
+    </dl></section>
+    <section><h3>1 同期</h3><dl>
+      <dt><kbd>Shift</kbd>+<kbd>,</kbd> <kbd>.</kbd></dt><dd>選んだカメラだけ1コマずらす</dd>
+    </dl><h3>2 切り出し</h3><dl>
+      <dt><kbd>I</kbd> <kbd>O</kbd></dt><dd>ラリーの開始・終了（終了で追加）</dd>
+      <dt><kbd>C</kbd></dt><dd>開始・終了からクリップを追加</dd>
+      <dt><kbd>Shift</kbd>+<kbd>I</kbd> <kbd>O</kbd></dt><dd>選んだクリップの開始・終了をいまの位置に</dd>
+      <dt><kbd>Delete</kbd></dt><dd>選んだクリップを削除</dd>
+    </dl><h3>3 カウント</h3><dl>
+      <dt><kbd>A</kbd> <kbd>B</kbd></dt><dd>その側の得点を記録して次へ</dd>
+      <dt><kbd>X</kbd></dt><dd>ポイント外（レットなど）にする</dd>
+    </dl><h3>クリップ</h3><dl>
+      <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>前・次のクリップ</dd>
+      <dt><kbd>Enter</kbd></dt><dd>頭から再生（<kbd>Shift</kbd> で終わりの2秒）</dd>
+      <dt><kbd>R</kbd></dt><dd>繰り返し再生</dd>
+      <dt><kbd>Ctrl</kbd>+<kbd>Z</kbd></dt><dd>取り消す（<kbd>Shift</kbd> を足すとやり直す）</dd>
+    </dl></section>
+  </div>
+</dialog>
+<script type="module" src="static/studio.js" onerror="document.getElementById('starting').textContent='画面の部品を読み込めませんでした。起動した端末で Ctrl+C を押し、同じコマンドでもう一度起動してください。保存済みの内容は残っています。'"></script>
+</body>
+</html>
