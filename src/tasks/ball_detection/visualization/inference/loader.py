@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
 
 import torch
-from omegaconf import DictConfig
 from torch import nn
 
 from src.tasks.ball_detection.checkpoints.heatmap import (
@@ -36,38 +33,8 @@ class LoadedBallModel:
     model_name: str
     num_frames: int
     minimum_frames: int
-    image_size_hw: tuple[int, int] | None
+    image_size_hw: tuple[int, int]
     image_normalization: BallImageNormalization = IDENTITY_NORMALIZATION
-
-
-def _required_image_size(config: DictConfig, *, location: str) -> tuple[int, int]:
-    container = cast(Mapping[str, Any], config)
-    model_block = container.get("model")
-    if not isinstance(model_block, Mapping):
-        raise BallInferenceCheckpointError(
-            f"{location}: checkpoint config has no model mapping."
-        )
-    data_block = container.get("data")
-    source = data_block.get("image_size") if isinstance(data_block, Mapping) else None
-    if isinstance(source, (str, bytes)) or not isinstance(source, Sequence) or len(source) != 2:
-        raise BallInferenceCheckpointError(
-            f"{location}: checkpoint config does not declare a 2-element "
-            "image_size for the configured model."
-        )
-    height, width = (value for value in source)
-    if (
-        isinstance(height, bool)
-        or isinstance(width, bool)
-        or not isinstance(height, int)
-        or not isinstance(width, int)
-        or height <= 0
-        or width <= 0
-    ):
-        raise BallInferenceCheckpointError(
-            f"{location}: checkpoint image_size must be two positive integers, "
-            f"got {list(source)!r}."
-        )
-    return height, width
 
 
 def load_ball_model(
@@ -82,7 +49,7 @@ def load_ball_model(
     location = f"Ball detection checkpoint {path}"
 
     loaded = load_ball_checkpoint(path)
-    config, bound = loaded.config, loaded.model_io
+    bound = loaded.model_io
     adapter = bound.adapter
     if not isinstance(adapter, BallModelIOAdapter):
         raise BallInferenceCheckpointError(
@@ -112,7 +79,7 @@ def load_ball_model(
         model_name=model_name,
         num_frames=num_frames,
         minimum_frames=minimum_frames,
-        image_size_hw=_required_image_size(config, location=location),
+        image_size_hw=loaded.image_size_hw,
         image_normalization=loaded.image_normalization,
     )
 
