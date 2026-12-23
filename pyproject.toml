@@ -107,6 +107,22 @@ torchvision = [{ index = "pytorch-cpu", group = "cpu" }, { index = "pytorch-defa
 # Version constraints remain in project.dependencies; these select the backend.
 cpu = ["torch", "torchvision"]
 gpu = ["torch", "torchvision"]
+# The production Tennis Web API and its database CLIs, installed with
+# `--only-group web --only-group cpu`: src.utils imports torch at start-up.
+# See src/tennis_web/deployment/production.md.
+web = [
+    "alembic",
+    "fastapi",
+    "numpy",
+    "omegaconf",
+    "psutil",
+    "psycopg[binary]",
+    "pydantic",
+    "pyyaml",
+    "scipy",
+    "sqlalchemy",
+    "uvicorn",
+]
 dev = [
     "httpx2>=2.16.0",
     "mypy>=2.3.0",

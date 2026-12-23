@@ -3986,6 +3986,19 @@ gpu = [
     { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" } },
     { name = "torchvision", version = "0.29.2", source = { registry = "https://pypi.org/simple" } },
 ]
+web = [
+    { name = "alembic" },
+    { name = "fastapi" },
+    { name = "numpy" },
+    { name = "omegaconf" },
+    { name = "psutil" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "scipy" },
+    { name = "sqlalchemy" },
+    { name = "uvicorn" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -4060,6 +4073,19 @@ dev = [
 gpu = [
     { name = "torch", index = "https://pypi.org/simple", conflict = { package = "tennis-lab", group = "gpu" } },
     { name = "torchvision", index = "https://pypi.org/simple", conflict = { package = "tennis-lab", group = "gpu" } },
+]
+web = [
+    { name = "alembic" },
+    { name = "fastapi" },
+    { name = "numpy" },
+    { name = "omegaconf" },
+    { name = "psutil" },
+    { name = "psycopg", extras = ["binary"] },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "scipy" },
+    { name = "sqlalchemy" },
+    { name = "uvicorn" },
 ]
 
 [[package]]
