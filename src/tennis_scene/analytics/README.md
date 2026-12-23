@@ -295,6 +295,8 @@ remain available to `metrics evidence`. For older statistics through v20, regene
 the required readings and use the new v21 IDs for evidence and the Web reader.
 Regenerate reviewed best estimates made before the server-conflict and out-subtype
 evidence fixes. Only their estimation fingerprint changes.
+Also regenerate best estimates of any mode made before missing speeds came from the
+outgoing flight.
 Republish the Web summary after regeneration.
 
 The best-estimate rules apply when binding statistics. The published annotations and
