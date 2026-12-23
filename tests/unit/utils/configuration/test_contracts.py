@@ -17,23 +17,23 @@ from src.utils.configuration import (
     discover_configuration_contracts,
 )
 from src.utils.configuration.catalog import (
-    ADAPTER_CONTRACTS,
-    BOUNDARY_CONTRACTS,
-    SOURCE_CONTRACT_DECLARATIONS,
+    adapter_contracts,
+    boundary_contracts,
+    source_contract_declarations,
 )
 from src.utils.paths import PROJECT_ROOT
 
 
 def test_catalog_has_exact_source_declaration_parity() -> None:
-    symbols = {contract.adapter_symbol for contract in ADAPTER_CONTRACTS}
+    symbols = {contract.adapter_symbol for contract in adapter_contracts()}
 
-    assert SOURCE_CONTRACT_DECLARATIONS.all_symbols <= symbols
-    assert len(symbols) == len(ADAPTER_CONTRACTS)
+    assert source_contract_declarations().all_symbols <= symbols
+    assert len(symbols) == len(adapter_contracts())
     assert (
         discover_configuration_contracts((PROJECT_ROOT / "src").resolve())
-        == ADAPTER_CONTRACTS
+        == adapter_contracts()
     )
-    assert all(contract.fields for contract in ADAPTER_CONTRACTS)
+    assert all(contract.fields for contract in adapter_contracts())
 
 
 @pytest.mark.parametrize(
@@ -69,7 +69,7 @@ def test_every_runtime_domain_has_required_inspectable_authorities(
 ) -> None:
     contracts = tuple(
         contract
-        for contract in ADAPTER_CONTRACTS
+        for contract in adapter_contracts()
         if contract.adapter_symbol.startswith(domain)
     )
 
@@ -79,7 +79,7 @@ def test_every_runtime_domain_has_required_inspectable_authorities(
 
 
 def test_adapter_fields_have_truthful_default_precedence_and_absence_policy() -> None:
-    for contract in ADAPTER_CONTRACTS:
+    for contract in adapter_contracts():
         for field in contract.inspect():
             assert field.expected_types
             assert field.value_constraints
@@ -100,7 +100,7 @@ def test_adapter_fields_have_truthful_default_precedence_and_absence_policy() ->
 def test_operation_build_json_is_optional_and_absence_maps_to_none() -> None:
     contract = next(
         contract
-        for contract in ADAPTER_CONTRACTS
+        for contract in adapter_contracts()
         if contract.adapter_symbol
         == "src.utils.configuration.operations.OperationEnvironmentConfig"
     )
@@ -115,15 +115,15 @@ def test_operation_build_json_is_optional_and_absence_maps_to_none() -> None:
 
 
 def test_all_inventoried_runtime_boundaries_expose_truthful_authorities() -> None:
-    boundary_ids = {contract.boundary_id for contract in BOUNDARY_CONTRACTS}
+    boundary_ids = {contract.boundary_id for contract in boundary_contracts()}
     expected_ids = {
         f"{boundary.module}:{boundary.callable_name}"
         for boundary in DEFAULT_AUDIT_INVENTORY.boundaries
     }
 
     assert boundary_ids == expected_ids
-    assert len(boundary_ids) == len(BOUNDARY_CONTRACTS)
-    for contract in BOUNDARY_CONTRACTS:
+    assert len(boundary_ids) == len(boundary_contracts())
+    for contract in boundary_contracts():
         assert contract.validator_callable
         assert contract.authority_symbols
         assert contract.semantic_constraint_authorities
@@ -135,7 +135,7 @@ def test_all_inventoried_runtime_boundaries_expose_truthful_authorities() -> Non
 def test_hybrid_audit_declares_input_output_and_optional_scene_paths() -> None:
     contract = next(
         item
-        for item in ADAPTER_CONTRACTS
+        for item in adapter_contracts()
         if item.adapter_symbol
         == "src.tasks.court_detection.scripts.audit_hybrid_inference.PATH_BOUNDARY"
     )
@@ -155,44 +155,44 @@ def test_hybrid_audit_declares_input_output_and_optional_scene_paths() -> None:
 def test_synthetic_registry_exposes_only_supported_runtime_boundaries() -> None:
     compaction_boundary = next(
         contract
-        for contract in BOUNDARY_CONTRACTS
+        for contract in boundary_contracts()
         if contract.boundary_id
         == "src.synthetic_data_generation.scripts.compact_court_storage:main"
     )
     manual_boundary = next(
         contract
-        for contract in BOUNDARY_CONTRACTS
+        for contract in boundary_contracts()
         if contract.boundary_id
         == "src.synthetic_data_generation.scripts.edit_alignment:main"
     )
     publication_boundary = next(
         contract
-        for contract in BOUNDARY_CONTRACTS
+        for contract in boundary_contracts()
         if contract.boundary_id
         == "src.synthetic_data_generation.scripts.generate_publication_visualizations:main"
     )
     scene_boundary = next(
         contract
-        for contract in BOUNDARY_CONTRACTS
+        for contract in boundary_contracts()
         if contract.boundary_id
         == "src.synthetic_data_generation.scripts.run_scene_pipeline:main"
     )
     visualization_boundary = next(
         contract
-        for contract in BOUNDARY_CONTRACTS
+        for contract in boundary_contracts()
         if contract.boundary_id
         == "src.synthetic_data_generation.scripts.visualize_dataset:main"
     )
     review_boundary = next(
         contract
-        for contract in BOUNDARY_CONTRACTS
+        for contract in boundary_contracts()
         if contract.boundary_id
         == "src.synthetic_data_generation.scripts.review_court_dataset:main"
     )
 
     synthetic_boundaries = {
         contract.boundary_id
-        for contract in BOUNDARY_CONTRACTS
+        for contract in boundary_contracts()
         if contract.boundary_id.startswith("src.synthetic_data_generation")
     }
     assert synthetic_boundaries == {
@@ -217,7 +217,7 @@ def test_synthetic_registry_exposes_only_supported_runtime_boundaries() -> None:
     )
     appearance_boundary = next(
         contract
-        for contract in BOUNDARY_CONTRACTS
+        for contract in boundary_contracts()
         if contract.boundary_id
         == "src.synthetic_data_generation.scripts.run_appearance_variant:main"
     )
@@ -259,7 +259,7 @@ def test_synthetic_registry_exposes_only_supported_runtime_boundaries() -> None:
 def test_synthetic_boundary_catalog_exposes_exact_canonical_path_roles() -> None:
     boundary = next(
         contract
-        for contract in BOUNDARY_CONTRACTS
+        for contract in boundary_contracts()
         if contract.boundary_id
         == "src.synthetic_data_generation.scripts.run_scene_pipeline:main"
     )
@@ -301,7 +301,7 @@ def test_task_local_boundaries_keep_task_local_configuration_authority(
 ) -> None:
     boundary = next(
         contract
-        for contract in BOUNDARY_CONTRACTS
+        for contract in boundary_contracts()
         if contract.boundary_id == boundary_id
     )
 
@@ -332,12 +332,12 @@ def test_every_issue_domain_has_runtime_boundary_constraint_metadata(
     domain: str,
 ) -> None:
     assert any(
-        contract.boundary_id.startswith(domain) for contract in BOUNDARY_CONTRACTS
+        contract.boundary_id.startswith(domain) for contract in boundary_contracts()
     )
 
 
 def test_every_strict_schema_field_rejects_an_invalid_exact_type() -> None:
-    for symbol in SOURCE_CONTRACT_DECLARATIONS.schema_symbols:
+    for symbol in source_contract_declarations().schema_symbols:
         module_name, _, attribute = symbol.rpartition(".")
         schema = getattr(importlib.import_module(module_name), attribute)
         assert isinstance(schema, StrictConfigSchema)
@@ -362,7 +362,7 @@ def test_every_strict_schema_field_rejects_an_invalid_exact_type() -> None:
 def test_representative_domain_adapter_is_source_discovered(symbol: str) -> None:
     contract = next(
         candidate
-        for candidate in ADAPTER_CONTRACTS
+        for candidate in adapter_contracts()
         if candidate.adapter_symbol == symbol
     )
 
