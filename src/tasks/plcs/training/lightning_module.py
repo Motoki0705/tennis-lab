@@ -407,6 +407,8 @@ class PLCSLightningModule(ManualGANSupportMixin, BaseLightningModule):
         if prepared.frame_observed is not None:
             # The metrics leave unobserved frames out; keep the mask they used.
             payload["frame_observed"] = prepared.frame_observed
+        if prepared.frame_rate_hz is not None:
+            payload["frame_rate_hz"] = prepared.frame_rate_hz
         if outputs.canonical_pose is not None:
             if prepared.target_human_kp_3d is None:
                 raise ValueError(

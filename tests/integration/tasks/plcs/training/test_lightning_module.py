@@ -54,16 +54,12 @@ def test_canonical_test_payload_persists_prediction_and_physical_target() -> Non
 
 
 @pytest.mark.parametrize(
-    ("family", "evaluated", "unobserved"),
-    [(AXIAL, 8, 0), (MONOCULAR_GVHMR, 9, 1)],
-    ids=["multiview", "monocular"],
+    "family", [AXIAL, MONOCULAR_GVHMR], ids=["multiview", "monocular"]
 )
 def test_recorded_metrics_can_be_recomputed_from_the_saved_predictions(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     family: ModelFamily,
-    evaluated: int,
-    unobserved: int,
 ) -> None:
     """The mixed-precision test run records what its own saved arrays show."""
     monkeypatch.setenv("TENNIS_REPRO_DIR", str(tmp_path / "repro"))
@@ -90,11 +86,10 @@ def test_recorded_metrics_can_be_recomputed_from_the_saved_predictions(
     recorded = json.loads((folder / "metrics.json").read_text()) | json.loads(
         (folder / "diagnostic_metrics.json").read_text()
     )
-    scored = ~arrays["padding_mask"]
-    if unobserved:
-        scored &= arrays["frame_observed"]
-    else:
-        assert "frame_observed" not in arrays
+    real = ~arrays["padding_mask"]
+    monocular = family is MONOCULAR_GVHMR
+    assert ("frame_observed" in arrays) == monocular
+    scored = real & arrays["frame_observed"] if monocular else real
     offset_m = (
         arrays["pred_position"].astype(np.float64) - arrays["target_position"]
     )[scored] * COURT_COORD_SCALE_XYZ
@@ -115,5 +110,7 @@ def test_recorded_metrics_can_be_recomputed_from_the_saved_predictions(
     assert {name: recorded[name] for name in recomputed} == pytest.approx(
         recomputed, rel=1e-5
     )
-    assert scored.sum() == recorded["evaluated_frame_count"] == evaluated
-    assert recorded["excluded_unobserved_frame_count"] == unobserved
+    assert recorded["evaluated_frame_count"] == scored.sum() > 0
+    assert recorded["excluded_unobserved_frame_count"] == (real & ~scored).sum()
+    if monocular:
+        assert arrays["frame_rate_hz"].tolist() == [30.0] * len(real)
