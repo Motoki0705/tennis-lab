@@ -506,7 +506,11 @@ test("試合の流れ draws every point once: those of an unknown or unlisted ga
     const drawn = dots(page);
     assert.deepEqual([drawn.listed.toSorted(), drawn.unplaced], [page.points.map(({ id }) => id).toSorted(), []]);
     assert.doesNotMatch(drawn.text, /ゲーム不明/);
+    // The dashed dots are explained only when a point has no known winner.
+    assert.equal(drawn.text.includes("勝敗不明"), page.points.some(({ winnerSide }) => winnerSide === null));
   }
+  const decided = { ...pages[0], points: pages[0].points.map((point) => ({ ...point, winnerSide: "A" as const })) };
+  assert.doesNotMatch(dots(decided).text, /勝敗不明/);
   for (const { page, ids } of [
     withLastGame((points) => points.map((point) => ({ ...point, gameIndex: null, scoreBefore: null }))),
     withLastGame((points) => points, false),

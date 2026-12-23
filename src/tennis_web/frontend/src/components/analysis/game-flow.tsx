@@ -92,6 +92,9 @@ export function GameFlow({ page, player, open }: { page: AnalysisPage; player: P
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t pt-2 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5"><span className="size-3 rounded-full bg-side-a" /> ペアAの得点</span>
           <span className="flex items-center gap-1.5"><span className="size-3 rounded-full bg-side-b" /> ペアBの得点</span>
+          {page.points.some((point) => point.winnerSide === null) && (
+            <span className="flex items-center gap-1.5"><span className="size-3 rounded-full border-[1.5px] border-dashed border-muted-foreground/60" /> 勝敗不明</span>
+          )}
           <span className="flex items-center gap-1.5">
             <span className="grid size-4 place-items-center rounded-full bg-muted-foreground text-[9px] font-bold text-white ring-2 ring-foreground ring-offset-1">×</span>
             {player.name}のミスで終了
