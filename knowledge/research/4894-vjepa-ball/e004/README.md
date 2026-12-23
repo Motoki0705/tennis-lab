@@ -4,7 +4,7 @@
 
 ## 置き場所
 
-`knowledge/research/` に置けるのは Markdown だけ（`kg_validate.py` の検査）なので、駆動コードは `outputs/ball_detection/vjepa-ball/e004/driver/` に置き、ここには SHA-256 を残す。`outputs/` は Git に入らない。
+`knowledge/research/` に置けるのは Markdown だけ（`kg_validate.py` の検査）なので、駆動コードは `outputs/ball_detection/vjepa-ball/e004/driver/` に置いて実行し、同じ内容を Git の [`knowledge/runs/run-i4894-vitl-window-probe/driver/`](../../../runs/run-i4894-vitl-window-probe/driver/) に残す。`outputs/` は Git に入らない。コードは自分の置き場所から入出力の場所を決めるので、作り直すときは Git の写しを元の `driver/` に戻し、下の SHA-256 と照合してから使う。
 
 | 場所（`outputs/ball_detection/vjepa-ball/e004/` 以下） | 内容 |
 |---|---|
