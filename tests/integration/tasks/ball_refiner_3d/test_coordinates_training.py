@@ -86,6 +86,8 @@ def test_net_preset_saves_both_physical_outcomes_and_reproduces_coordinates(tmp_
         bounces = np.flatnonzero(record.event_kind == EVENT_KINDS.index("bounce"))
         bounce = bounces[bounces > net][0]
         side = np.sign(record.event_position[shot, 1])
+        opens_with_serve = record.event_kind[0] == EVENT_KINDS.index("toss")
+        assert (row["serve_draws"] is not None) == opens_with_serve
         x, y, z = record.event_position[net]
         assert abs(y) <= 0.030001
         assert rally.events[record.event_frames()[net]] & 4
