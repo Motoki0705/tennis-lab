@@ -6,14 +6,14 @@
  * - `adoptOutcome`: `statistics_line_calls.geometry_line_evidence` and
  *   `shot_outcomes.shot_analysis_outcome`, the outcome a row shows and the
  *   miss rates count. Only an observed landing gives a line call.
- * - `population`: `statistics._shot_population`, whether a shot belongs to a
+ * - `population`: `statistics_shot_samples._shot_population`, whether a shot belongs to a
  *   side and condition, might belong (unknown) or is outside (excluded).
- * - `shotSample`: `statistics._shot_sample`, the entry every cell takes:
+ * - `shotSample`: `statistics_shot_samples.shot_sample`, the entry every cell takes:
  *   the population first, then `_shot_miss_sample` (`rateSample`) or
  *   `_shot_measurement` (`meanSample`).
  * - `SHOT_RATE_ERRORS`: `shot_analysis.SHOT_MISS_RESULTS`, the results each
  *   rate counts as its error.
- * - `cellOf`: `statistics._cell` and `backend.snapshots.metric_value`.
+ * - `cellOf`: `statistics_cells.evaluate_cell` and `backend.snapshots.metric_value`.
  *
  * `src/tennis_web/tests/demo-analytics-rules.json` holds representative cases
  * with the results main's Python gives. `tests/demo-analytics-rules.test.ts`
@@ -223,7 +223,7 @@ export function meanSample(metricId: ShotMeanId, shot: ContactFacts): Sample {
   return { kind: "counted", hit: true, measurement: measurement.value, reference: measurement.source !== "observed" };
 }
 
-/** `_shot_sample`: the sample of one contact in one cell, the population first. */
+/** `shot_sample`: the sample of one contact in one cell, the population first. */
 export function shotSample(metricId: ShotAnalysisMetricId, shot: ContactFacts, subject: MetricSubject, condition: ShotConditionParts, practical = false): Sample {
   const held = population(shot, subject, condition, practical);
   if (held !== null) return held;
@@ -244,7 +244,7 @@ export function shotSample(metricId: ShotAnalysisMetricId, shot: ContactFacts, s
   } : sample;
 }
 
-/** `_serve_analysis_sample`: lets and known outsiders are excluded before holding unresolved facts. */
+/** `serve_analysis_sample`: lets and known outsiders are excluded before holding unresolved facts. */
 export function serveSample(serve: ServeAnalysisRow, subject: MetricSubject, spec: ServeMetricSpec, practical = false): Sample {
   const player = subjectPlayer(subject);
   if (serve.result === "let") return excludedSample("service_let");

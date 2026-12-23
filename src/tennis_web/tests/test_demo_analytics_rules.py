@@ -2,7 +2,7 @@
 
 The frontend demo restates these rules in TypeScript. Both sides run the same
 table, ``demo-analytics-rules.json``, from the same entry: a contact's facts
-go through ``_shot_population`` first (directly, or inside ``_shot_sample``
+go through ``_shot_population`` first (directly, or inside ``shot_sample``
 for a cell), then its outcome or measurement. A change to main's rules fails
 here until the table, and with it the copy, is updated.
 """
@@ -31,17 +31,17 @@ from src.tennis_scene.analytics.shot_analysis import (
     ContactZoneEvidence,
 )
 from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
-from src.tennis_scene.analytics.statistics import (
-    Subject,
-    _cell,
-    _shot_population,
-    _shot_sample,
-)
 from src.tennis_scene.analytics.statistics_attribution import Attribution
+from src.tennis_scene.analytics.statistics_cells import evaluate_cell
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import Contact
 from src.tennis_scene.analytics.statistics_line_calls import geometry_line_evidence
 from src.tennis_scene.analytics.statistics_outcomes import ShotFacts
+from src.tennis_scene.analytics.statistics_samples import Subject
+from src.tennis_scene.analytics.statistics_shot_samples import (
+    _shot_population,
+    shot_sample,
+)
 from src.tennis_web.backend.snapshots import metric_value, practical_metric_value
 
 pytestmark = pytest.mark.unit
@@ -165,10 +165,10 @@ def cell_of(case: dict[str, Any]) -> dict[str, Any]:
         group_key(row): None for row in ledger.records if row.prediction is not None
     })
     reading = StatisticsReading(read_view(ledger, ReadingMode.PRACTICAL, policy), ledger.records, practical=True, policy=policy)
-    cell = _cell(
+    cell = evaluate_cell(
         METRIC_DEFINITIONS[metric_id], subject,
-        (_shot_sample(metric_id, subject, shot, filters) for shot in contacts), filters,
-        practical_samples=(_shot_sample(metric_id, subject, shot, filters, reading=reading) for shot in contacts),
+        (shot_sample(metric_id, subject, shot, filters) for shot in contacts), filters,
+        practical_samples=(shot_sample(metric_id, subject, shot, filters, reading=reading) for shot in contacts),
     )
     record = cell.record
     snapshot = {
