@@ -50,6 +50,9 @@ def test_quarantine_gate_refuses_live_references_and_succeeds_after_stop(
     else:
         path = physical = lab.add()
     (physical / "payload").write_bytes(b"x" * 4096)
+    if not detached:  # Only saved work reaches the reference gate.
+        lab.git("add", "payload", cwd=path)
+        lab.git("commit", "-qm", "payload", cwd=path)
     child = subprocess.Popen(
         [sys.executable, "-c", HOLDER, str(physical), kind],
         cwd=lab.repo,

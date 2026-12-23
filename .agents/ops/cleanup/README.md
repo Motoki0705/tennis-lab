@@ -5,8 +5,8 @@
 ローカルbranchとgit worktreeを **自動削除 / 承認待ち / 保護** に分類する。この `apply-auto` が
 消すのは **worktree を持たない merge 済みのローカルbranch の ref だけ**。
 メインcheckout配下 `.claude/worktrees/` の登録worktreeは、別の
-[worktree-cleanup](../worktree_cleanup/README.md) が担当中の作業を除外し、保持期間の経過後に期限削除する。
-期限削除の保護条件と引継ぎ用ロックは同手順を参照する。
+[worktree-cleanup](../worktree_cleanup/README.md) が、未保存の作業と保護ロックのあるものを除いて、保持期間の経過後に期限削除する。
+保護条件は同手順を参照する。
 以下のclean・承認・保護条件は、この旧手動 `delete worktree:<path>` の契約に限る。
 分類レポートを期限削除の保持根拠として使わない。
 
@@ -14,7 +14,8 @@
 
 当初は worktree も自動削除し、未commit変更は `--discard-changes` で patch に退避する設計だった。
 PR #1065 で手動削除をclean・承認制に限定した。#1893 / #1917 の人間の判断により、
-対象範囲内の期限到達後は使用中や作業物があっても強制削除する方式へ変更した。
+対象範囲内の期限到達後は使用中や作業物があっても強制削除する方式へ変更し、
+その後、未保存の作業があるものは残す方式に改めた。
 作成時刻・停止連携・期限削除の安全性と復旧契約は上記worktree-cleanupを正本とする。
 
 - このtoolが自動で消すのは branch ref だけ。worktree を持たない branch には作業ファイルが無く、消しても
