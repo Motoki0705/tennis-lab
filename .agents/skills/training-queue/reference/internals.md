@@ -102,18 +102,20 @@ resolves the namespace once, passes it to every wrapper and publishes it in
 
 ## Process ownership
 
-Every command runs in a session and process group of its own. Its wrapper is the
-only owner of the process group and of the GPU locks, for `start`, `serve` and
-systemd alike.
+Every command runs in a session of its own. Its wrapper is the only owner of the
+session and of the GPU locks, for `start`, `serve` and systemd alike. A session
+can have several process groups: `timeout` and job control give their commands
+new ones.
 
 - On cancellation, or when the worker is terminated, the wrapper publishes
-  `state=terminating`, sends TERM to the group, waits 15 seconds and sends KILL.
-  It publishes the end and releases the GPU only when no process of the group is
-  left. Until then the state shows `wait=process-group-teardown`.
+  `state=terminating`, sends TERM to every group of the session, waits 15 seconds
+  and sends KILL. The same happens to background processes that are left when the
+  command ends. It publishes the end and releases the GPU only when no process of
+  the session is left. Until then the state shows `wait=process-group-teardown`.
 - A process that cannot be killed keeps the job in `terminating` and the GPU
   reserved. This is intended.
-- Processes that leave the group, such as daemons and `setsid` children, are not
-  supported.
+- Processes that leave the session, such as daemons and `setsid` children, are
+  not supported.
 - A job added with `--require-external-teardown-ack` also waits, with
   `wait=external-teardown`, for the caller to confirm in
   `$TRAINING_QUEUE_EXTERNAL_TEARDOWN_ACK` that its container has stopped.
@@ -129,7 +131,7 @@ publication of a record looks the same for a moment:
 - no worker is going to start the queued job;
 - the running job has lost its owner. It counts as ended without a record only
   if its processes are proven gone: the command had not been released, the host
-  has restarted since, or its process group has no live member.
+  has restarted since, or its session has no live member.
 
 ## Completion records
 

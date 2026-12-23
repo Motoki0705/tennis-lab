@@ -369,7 +369,7 @@ def _ownership_problem(
     if (
         never_released
         or owner.get("boot_id") not in (None, boot_id())
-        or _group_ended(state.get("pgid", ""))
+        or _workload_ended(state.get("pgid", ""))
     ):
         return "the job lost its owner and workload", True
     return (
@@ -378,13 +378,17 @@ def _ownership_problem(
     )
 
 
-def _group_ended(pgid: str) -> bool:
-    """Whether a recorded process group has no live member; zombies hold no GPU."""
+def _workload_ended(pgid: str) -> bool:
+    """Whether no process of the job is alive; zombies hold no GPU.
+
+    The recorded group is that of a session leader, and `timeout` gives its
+    command another group in the same session.
+    """
     if not valid_pid(pgid):
         return False
     for entry in os.scandir("/proc"):
         process = process_stat(entry.name) if entry.name.isdigit() else []
-        if process and process[2] == pgid and process[0] not in ("Z", "X"):
+        if process and pgid in process[2:4] and process[0] not in ("Z", "X"):
             return False
     return True
 
