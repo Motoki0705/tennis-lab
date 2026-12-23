@@ -69,6 +69,7 @@ def assert_rejected(result: TriangulatedPoints, reason: PointRejection) -> None:
     np.testing.assert_array_equal(result.reasons, np.full(result.valid.shape, reason))
     np.testing.assert_array_equal(result.positions, np.zeros_like(result.positions))
     assert not result.inliers.any()
+    assert not result.reprojection_px.any()
 
 
 def assert_reprojection_jacobian_matches_central_difference(
@@ -152,6 +153,10 @@ def test_pair_consensus_ignores_one_bad_camera(order: tuple[int, ...]) -> None:
     assert result.reasons.tolist() == [PointRejection.VALID] * 2
     np.testing.assert_allclose(result.positions, xyz, atol=2e-5)
     np.testing.assert_array_equal(result.inliers[np.argsort(order)], [[True, True], [True, False], [False, True]])
+    # The bad view keeps its own error; the view that saw nothing has none.
+    residuals = result.reprojection_px[np.argsort(order)]
+    np.testing.assert_allclose(residuals, [[0, 0], [0, 0], [np.hypot(100, 100), 0]], atol=1e-2)
+    assert residuals[1, 1] == 0
 
 
 @pytest.mark.parametrize(

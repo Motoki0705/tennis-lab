@@ -121,8 +121,10 @@ class TriangulatedPoints:
     valid: NDArray[np.bool_]
     reasons: NDArray[np.uint8]
     inliers: NDArray[np.bool_]  # (V,...)
-    # (V,...), residual of the fitted point in every observing view, not only the
-    # inliers; zero without a fitted point or projection. The speed gate keeps it.
+    # (V,...), residual of a valid point in every view that observed it, not only
+    # the inliers; zero in a view that has the point behind its camera. Also zero
+    # wherever triangulation rejected the point, even after a fit: only points
+    # that the speed gate rejects afterwards keep their residual.
     reprojection_px: NDArray[np.float32]
 
 
