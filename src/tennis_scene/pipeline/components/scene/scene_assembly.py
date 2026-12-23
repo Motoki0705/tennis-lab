@@ -39,15 +39,23 @@ class SceneAssemblyInput:
     placement: BodyPlacementOutput
 
 
-def _scene_video_references(source: ClipSource) -> tuple[Path, ...]:
+def scene_video_references(source: ClipSource) -> tuple[Path, ...]:
+    """Paths the scene records: relative to the match for the media of a registered clip.
+
+    Raises when the clip ID is not the one of those media. This needs only the source,
+    so a run checks it before any component.
+    """
     paths: tuple[Path, ...] = source.paths
     first = paths[0]
     if (len(first.parents) < 4 or first.parent.name != "media" or first.parents[2].name != "clips"
             or not first.parents[3].name.startswith("match_")):
         return paths
-    match_id, clip = split_match_clip_id(source.clip_id)
     layout = MatchLayout(first.parents[3])
-    if layout.match_id != match_id or paths != tuple(layout.clip_video(clip, camera) for camera in source.camera_ids):
+    expected = f"{layout.match_id}/{first.parents[1].name}"
+    if source.clip_id != expected:
+        raise ValueError(f"These videos belong to the registered clip {expected!r}: set clip_id to it, got {source.clip_id!r}")
+    _, clip = split_match_clip_id(expected)
+    if paths != tuple(layout.clip_video(clip, camera) for camera in source.camera_ids):
         raise ValueError("Scene media disagree with the registered match clip")
     return tuple(Path(layout.relative(path)) for path in paths)
 
@@ -78,7 +86,7 @@ class SceneAssemblyModule:
             complete = (not self.require_people or has_people) and (not self.require_ball or has_ball) and (not self.require_body or has_body)
             status = "ok" if complete else "partial"
         first = source.videos[0]
-        return assemble_automatic_scene(video_paths=_scene_video_references(source), camera_ids=source.camera_ids,
+        return assemble_automatic_scene(video_paths=scene_video_references(source), camera_ids=source.camera_ids,
             info=VideoInfo(first.fps, first.width, first.height, first.num_frames), court=inputs.calibration.court,
             active_indices=active, geometry=geometry, grouped_people=inputs.people,
             skeleton=skeleton, players=players, ball=ball,

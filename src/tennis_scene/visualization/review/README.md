@@ -20,6 +20,9 @@ directory作成・推論・storeへの書き込みは行いません。
 readerは保存schemaを変換せずに返します。利用側で`stale_dependencies`を確認し、
 descriptorの`output_schema`・`output_version`が対応範囲であることを確認してから利用します。
 gallery固有の対応schema判定と描画は[gallery.py](gallery.py)が担当します。
+対応するcomponentとschemaの版は[rendering.py](rendering.py)の`renders`で登録し、
+試合のstoreだけが持つもの（注釈のボール位置、多視点の候補・追跡・固定入力）は
+[match_components.py](match_components.py)に置きます。保存schemaの版を上げるときは、描画側の版も同じ変更で直します。
 
 ## 起動方法
 
@@ -27,14 +30,12 @@ gallery固有の対応schema判定と描画は[gallery.py](gallery.py)が担当�
 ROOT=/home/kamimura/projects/tennis-lab
 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 OPENCV_FFMPEG_CAPTURE_OPTIONS='threads;2' \
   "$ROOT/.venv/bin/python" -m src.tennis_scene.scripts.visualize_component_store \
-  --store "$ROOT/outputs/tennis_scene/evaluate/i964-qualification-r14-20261001/store" \
-  --output "$ROOT/outputs/dataset_review_campaign_20261004/tennis_scene/gallery-current" \
+  --store "$ROOT/data/tennis_multiview/matches/match_001/clips/clip_037/scene" \
+  --output "$ROOT/outputs/tennis_scene/visualize/gallery/match_001-clip_037" \
   --serve --port 8903
 ```
 
-`http://127.0.0.1:8903`で開きます。3Dを含む履歴snapshotを確認する場合は、
-`--store`を`outputs/tennis_scene/evaluate/i931-default-meiji-clip000-20260927/store`へ、
-`--output`を別のgallery directoryへ変更します。これは保存履歴の閲覧であり、現行推論への再利用ではありません。
+`http://127.0.0.1:8903`で開きます。保存した結果の閲覧だけで、推論はしません。
 `--store`はARTIFACT、`--output`はOUTPUTの明示的な境界です。galleryはstoreの外へ出力します。
 
 ## 確認の流れ
@@ -45,7 +46,8 @@ OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 OPENCV_FFMPEG_CAPTURE_OPTIONS='threads;
 2. **同じsource frameで確認**: RGB3視点と保存2D、maskが有効な3D関節/root/球、
    観測/root/heading/meshのmask・保存棄却理由を照合します。RGBはクリックでframe画像を開けます。
    source frameは0始まりです。時間の秒表示は保存FPSによる目安で、PTSではありません。
-3. **欠損区間へ移動**: `[start,end)`ボタンやquality timelineから拒否frameへ移動します。
+3. **欠損区間・ボールイベントへ移動**: `[start,end)`ボタンやquality timelineから拒否frameへ、
+   イベントのボタン（打球・着地・ネットなど）からそのframeへ移動します。
    直前60frameの軌跡は欠損で切れ、孤立した有効点は点として残ります。
    球の高さ・身体配置・統合sceneの静的plotも同じ規則です。
 4. **component gallery**: 採用artifactと入力portの参照から各componentの集計図・保存観測へ進みます。

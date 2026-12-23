@@ -28,7 +28,11 @@ from src.tennis_scene.pipeline.imports.external_ball_publication import (
     ScenePointers,
     restore_publication,
 )
-from src.tennis_scene.pipeline.imports.external_ball_update import update_clip
+from src.tennis_scene.pipeline.imports.external_ball_update import (
+    POSITIONS_NODE,
+    TRIANGULATION_NODE,
+    update_clip,
+)
 from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_inputs
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     completed_annotation,
@@ -41,6 +45,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
     indexed_scene_path,
 )
 from src.tennis_scene.pipeline.storage.scene_pointers import ScenePointerUpdateError
+from src.tennis_scene.visualization.review.gallery import Review
 from src.utils.io import json_value, write_json_atomic
 from tests.integration.tennis_scene.test_video_court_side import build, prefix_stores
 from tests.support.tennis_scene.annotations import read_published_scene
@@ -238,6 +243,16 @@ def test_prepared_ball_checks_geometry_and_recovers_interrupted_publication(
     assert scene.metadata["player_reconstruction"] == {
         "status": "deferred_to_multiview_tracking"
     }
+    review = Review(store.index_path, tmp_path / "gallery")
+    shown = {
+        node: dict(review.render(node)[1])
+        for node in (POSITIONS_NODE, SHARED_ALIGNMENT_NODE, TRIANGULATION_NODE)
+    }
+    assert shown[POSITIONS_NODE]["cam1"] == f"estimated {source.num_frames}, no position 0"
+    assert shown[SHARED_ALIGNMENT_NODE]["aligned cameras"] == "cam0, cam1, cam2"
+    assert shown[TRIANGULATION_NODE]["valid frames"] == (
+        f"{source.num_frames - 1}/{source.num_frames}"
+    )
     assert not scene.player_valid.any() and scene.player_position.shape[0] == 0
     assert not (root / "failure.json").exists()
 
