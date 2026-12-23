@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from itertools import product
+from pathlib import Path
 from typing import Any, TypeAlias
 
 import numpy as np
@@ -26,6 +28,7 @@ from src.tasks.ball_detection.evaluation.top_point.predictions import (
 FOUND_PX, PRECISE_PX = 64.0, 20.0
 THRESHOLDS = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
 REPLICATES, SEED = 10_000, 42
+SEED_SUFFIX = re.compile(r"[-_]s\d+$")  # "-s42" or "_s42" at the end of a model name
 REPORT_SCHEMA = "ball_top_point_report.v1"
 COMPARISON_SCHEMA = "ball_top_point_comparison.v2"
 Floats: TypeAlias = NDArray[np.float64]
@@ -321,12 +324,49 @@ def _recovered(
     return row
 
 
-def _check_runs(runs: Sequence[PredictionSet]) -> None:
-    """A repeated checkpoint would give one seed twice the weight."""
+def _shared_by_seeds(run: PredictionSet) -> dict[str, Any]:
+    """What the training seeds of one detector have in common: its name and its settings.
+
+    The seed is left out, and the names of this run's own checkpoint are replaced.
+    Any other checkpoint in the settings must be the same in every run.
+    """
+    checkpoint = run.manifest["checkpoint"]
+    own = set() if checkpoint is None else {checkpoint["sha256"], Path(checkpoint["path"]).name}
+    items: dict[str, Any] = {"model": SEED_SUFFIX.sub("", run.manifest["model"])}
+
+    def add(name: str, value: Any) -> None:
+        if isinstance(value, dict) and value:
+            for key, child in value.items():
+                if key != "seed":
+                    add(f"{name}.{key}", child)
+        elif isinstance(value, str) and Path(value).name in own:
+            items[name] = "<own checkpoint>"
+        else:
+            items[name] = value
+
+    add("settings", run.manifest["settings"])
+    return items
+
+
+def _check_runs(side: str, runs: Sequence[PredictionSet]) -> None:
+    """The runs of one side must be training seeds of one detector, each listed once."""
     checkpoints = [run.manifest["checkpoint"] for run in runs]
     weights = {None if checkpoint is None else checkpoint["sha256"] for checkpoint in checkpoints}
     if not runs or len(weights) != len(runs):
-        raise ValueError("Each run of a detector needs its own checkpoint")
+        # A repeated checkpoint would give one seed twice the weight.
+        raise ValueError(f"{side}: each run of a detector needs its own checkpoint")
+    first = _shared_by_seeds(runs[0])
+    for run in runs[1:]:
+        other = _shared_by_seeds(run)
+        differences = [
+            f"{name}: {a!r} and {b!r}" for name in sorted(first.keys() | other.keys())
+            if (a := first.get(name, "<absent>")) != (b := other.get(name, "<absent>"))
+        ]
+        if differences:
+            raise ValueError(
+                f"{side}: {runs[0].manifest['model']} and {run.manifest['model']} are not training seeds "
+                f"of one detector. They differ in " + "; ".join(differences)
+            )
 
 
 def compare(
@@ -342,8 +382,8 @@ def compare(
     recovery are added. ``also_missed_by`` adds the same rows under
     ``joint_misses`` for the points that the baseline and all of these miss.
     """
-    _check_runs(baseline)
-    _check_runs(candidate)
+    _check_runs("baseline", baseline)
+    _check_runs("candidate", candidate)
     a, b = ([score_observed(run, cases) for run in side] for side in (baseline, candidate))
     c = None if reference is None else [score_observed(reference, cases)]
     others = [score_observed(run, cases) for run in also_missed_by]

@@ -23,6 +23,11 @@
 
 `--baseline`と`--candidate`には、1つの検出器の予測を**学習seedごとに1つずつ**並べる（1本でもよい）。どの値もclipごとに1つにまとめてから、上と同じclipの再抽出で区間を出す。
 
+同じ側に並べた予測が、同じ検出器のseed違いでなければ、違う項目を示して止まる。比べるのはmanifestの`model`（末尾の`-s42`・`_s42`を除く）と`settings`の全項目。違ってよいのは、`seed`と、その予測自身のcheckpointの名前・SHAだけ。
+
+- 追加学習の前と後は`settings`が同じになるので、`model`で見分ける。seed違いは末尾の`-s<seed>`だけを変え、作り方が違えば別の名前を付ける。
+- いまの方式は、学習の更新数を`settings`に残さない。更新数だけが違う予測は、名前も同じなら止まらない。
+
 | 値 | clip `c` での定義 |
 |---|---|
 | 率（`baseline`・`candidate`） | 視点の平均を、seedで平均する |
@@ -47,7 +52,7 @@
 | `score` | float32 `[T]` | 0〜1。候補なしは0 |
 | `valid` | bool `[T]` | 候補の有無 |
 
-新しい方式は`write_predictions`で書く。checkpointのSHA、データdigest、commit、未commitの変更の有無がmanifestに残る。
+新しい方式は`write_predictions`で書く。checkpointのSHA、データdigest、commit、未commitの変更の有無がmanifestに残る。未commitの変更（`uncommitted_source`）がある予測は、`score`・`compare`で警告を出し、止めない。`src/`全体を見る印なので、予測に関係しない変更でも付くため。どの予測に付いていたかは、採点の出力にも残る。
 
 ## 実行
 

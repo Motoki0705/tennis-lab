@@ -133,8 +133,8 @@ def run(name: str, *errors) -> PredictionSet:
     return PredictionSet(manifest, name, points)
 
 
-BASELINE = run("a42", [0, 100, 100, 0], [0, 0], [100, 100]), run("a43", [0, 0, 0, 0], [0, 0], [0, 100])
-CANDIDATE = run("b42", [100, 0, 100, 0], [100, 0], [0, 100]), run("b43", [0, 0, 0, 0], [0, 100], [0, 0])
+BASELINE = (run("a-s42", [0, 100, 100, 0], [0, 0], [100, 100]), run("a-s43", [0, 0, 0, 0], [0, 0], [0, 100]))
+CANDIDATE = (run("b_s42", [100, 0, 100, 0], [100, 0], [0, 100]), run("b_s43", [0, 0, 0, 0], [0, 100], [0, 0]))
 OTHER = run("other", [100, 0, 100, 100], [0, 0], [100, 100])
 PRIOR = run("prior", [500, 0, 500, 500], [500, 500], [500, 500])
 
@@ -155,7 +155,7 @@ def test_seeds_are_averaged_inside_each_clip_before_clips_are_resampled():
 
 def test_recovery_averages_every_seed_pair_and_leaves_out_a_seed_without_misses():
     row = compare()["overall"]
-    # Clip x is only missed by a42: (0.5 + 1) / 2. Clip y: (0.5 + 1 + 0 + 1) / 4.
+    # Clip x is only missed by a-s42: (0.5 + 1) / 2. Clip y: (0.5 + 1 + 0 + 1) / 4.
     assert row["recovery"]["clip_mean"]["value"] == pytest.approx((0.75 + 0.625) / 2)
     assert row["recovery"]["without_misses"] == [
         dict(views=["x/cam1"], clips=[]), dict(views=["x/cam0", "x/cam1"], clips=["x"]),
@@ -168,7 +168,7 @@ def test_recovery_averages_every_seed_pair_and_leaves_out_a_seed_without_misses(
 
 def test_joint_misses_are_the_points_that_every_detector_missed():
     joint = compare()["overall"]["joint_misses"]
-    # With a42: point 2 of x and both of y. With a43: only point 1 of y.
+    # With a-s42: point 2 of x and both of y. With a-s43: only point 1 of y.
     assert joint["recovery"]["clip_mean"]["value"] == pytest.approx((0.5 + 0.625) / 2)
     assert joint["recovery"]["counts"] == dict(both_found=17, only_baseline=7, only_candidate=5, neither=3)
     assert joint["reference_recovery"]["clip_mean"]["value"] == 0
@@ -188,7 +188,7 @@ def test_scenes_and_cameras_have_their_own_paired_intervals():
 
 
 def test_repeating_the_predictions_of_one_seed_changes_no_clip_average():
-    copies = [replace(BASELINE[0], manifest=dict(BASELINE[0].manifest, checkpoint=dict(sha256=n))) for n in "pq"]
+    copies = [replace(BASELINE[0], manifest=dict(BASELINE[0].manifest, checkpoint=dict(path=n, sha256=n))) for n in "pq"]
     one, two = compare(BASELINE[:1])["overall"], compare(copies)["overall"]
     assert one["difference"] == two["difference"]
     assert one["difference"]["within_64px"]["value"] == pytest.approx((-0.125 + 0.75) / 2)
@@ -196,3 +196,66 @@ def test_repeating_the_predictions_of_one_seed_changes_no_clip_average():
     assert one["recovery"]["clip_mean"]["value"] == pytest.approx(0.75)
     with pytest.raises(ValueError, match="its own checkpoint"):
         compare([BASELINE[0], BASELINE[0]])
+
+
+def x3d(model: str, weights: str, **detection) -> dict:
+    """What the predictions of E001 and E003 record: the scene settings name the weights."""
+    detector = {"model_type": "x3d_csn_dpt", "num_frames": 32, "window_stride": 16, "checkpoint": weights,
+                "candidates": {"max_candidates": 8, "nms_kernel": 5}, **detection}
+    settings = dict(source="scene_pipeline", config="pipeline_x3d_dpt", ball_detection=detector,
+                    score_threshold_applied=False)
+    return dict(model=model, checkpoint=dict(path=f"/scene/{weights}", sha256=weights), settings=settings)
+
+
+def vjepa(seed: int, /, **settings) -> dict:
+    """What the predictions of E002 record: every run calls its weights decoder.pt."""
+    recorded = dict(source="vjepa_decoder", features="m001-vjepa21-g-v1", batch_pairs=64, **settings)
+    return dict(model=f"vjepa21g-dpt-s{seed}", settings=recorded,
+                checkpoint=dict(path=f"/fit-s{seed}/decoder.pt", sha256=f"decoder-{seed}"))
+
+
+E001 = x3d("x3d_csn_dpt", "x3d-csn-dpt-T32-common-u10000-scene.pt")
+E003 = [x3d(f"x3d_csn_dpt_e003_s{seed}", f"x3d-dpt-e003-s{seed}.pt") for seed in (42, 43)]
+
+
+def compare_sides(baseline: list[dict], candidate: list[dict]):
+    """The same predictions everywhere, so only the manifests can stop the comparison."""
+    return compare(*([replace(OTHER, manifest={**OTHER.manifest, **m}) for m in side]
+                     for side in (baseline, candidate)))
+
+
+@pytest.mark.parametrize("side", [
+    [E001], E003, [vjepa(42), vjepa(43)],
+    [vjepa(42, seed=42, updates=3200), vjepa(43, seed=43, updates=3200)],
+], ids=["E001", "E003", "E002", "recorded-seed"])
+def test_training_seeds_of_one_detector_are_compared(side):
+    for result in (compare_sides(side, [E001]), compare_sides([E001], side)):
+        assert result["overall"]["difference"]["within_64px"]["value"] == 0
+
+
+@pytest.mark.parametrize(("other", "differences"), [
+    # Fine-tuning changes nothing in the settings, so only the name tells the two apart.
+    (E001, "model: 'x3d_csn_dpt_e003' and 'x3d_csn_dpt'"),
+    (x3d("x3d_csn_dpt_e003_s43", "s43.pt", window_stride=8), "settings.ball_detection.window_stride: 16 and 8"),
+    (x3d("x3d_csn_dpt_e003_s43", "s43.pt", candidates={"max_candidates": 8}),
+     "settings.ball_detection.candidates.nms_kernel: 5 and '<absent>'"),
+    # Only a run's own weights may differ; those of a second model are a setting like any other.
+    (x3d("x3d_csn_dpt_e003_s43", "s43.pt", teacher={"checkpoint": "other.pt"}),
+     "settings.ball_detection.teacher.checkpoint: '<absent>' and 'other.pt'"),
+], ids=["before-fine-tuning", "nested-setting", "missing-setting", "another-checkpoint"])
+def test_runs_of_different_detectors_are_not_averaged_as_seeds(other, differences):
+    for name, sides in (("baseline", ([E003[0], other], [E001])), ("candidate", ([E001], [E003[0], other]))):
+        with pytest.raises(ValueError) as error:
+            compare_sides(*sides)
+        assert str(error.value).startswith(f"{name}: x3d_csn_dpt_e003_s42 and {other['model']} are not")
+        assert str(error.value).endswith(f"They differ in {differences}")
+
+
+def test_every_difference_between_two_kinds_or_training_lengths_is_named():
+    # E002 and E003 do not record their updates; the check applies once a producer does.
+    with pytest.raises(ValueError, match="They differ in settings.updates: 3200 and 1600$"):
+        compare_sides([E001], [vjepa(42, updates=3200), vjepa(43, updates=3200), vjepa(44, updates=1600)])
+    with pytest.raises(ValueError) as error:
+        compare_sides([vjepa(42), E003[0]], [E001])
+    for item in ("model: ", "settings.source: 'vjepa_decoder' and 'scene_pipeline'", "settings.features: "):
+        assert item in str(error.value)

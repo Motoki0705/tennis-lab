@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 from collections.abc import Iterable
@@ -30,6 +31,7 @@ from src.utils.atomic_rename import RENAME_NOREPLACE, renameat2
 from src.utils.io import load_json, save_json
 from src.utils.paths import PROJECT_ROOT
 
+_LOGGER = logging.getLogger(__name__)
 SCHEMA = "ball_top_point_predictions.v1"
 ARRAYS = ("frame", "score", "valid", "xy")
 
@@ -146,6 +148,11 @@ def read_predictions(
         manifest["dataset_digest"], manifest["timeline_sha256"]
     ) != (pins.dataset_digest, pins.timeline_sha256):
         raise ValueError(f"{directory}: predictions belong to other data or another format")
+    if manifest["uncommitted_source"]:
+        _LOGGER.warning(
+            "%s: made with uncommitted changes under src/, so commit %s may not reproduce it",
+            directory, manifest["commit"],
+        )
     rows = {(row["clip"], row["camera"]): row for row in manifest["examples"]}
     if len(rows) != len(manifest["examples"]) or rows.keys() != {case.key for case in cases}:
         raise ValueError(f"{directory}: predictions do not cover the evaluated views once each")

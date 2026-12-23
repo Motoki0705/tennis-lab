@@ -21,6 +21,7 @@ from src.tasks.ball_detection.evaluation.top_point.cases import (
     load_strata,
 )
 from src.tasks.ball_detection.evaluation.top_point.predictions import (
+    PredictionSet,
     TopPoints,
     read_predictions,
     write_predictions,
@@ -98,7 +99,7 @@ def test_strata_and_audit_use_the_same_axis(match, cases):
     np.testing.assert_array_equal(audit.xy["clip_002", "cam0"], [[100, 200]])
 
 
-def save(match: SmallMatch, cases, name: str, offset: float) -> Path:
+def save(match: SmallMatch, cases, name: str, offset: float, *, checkpoint=None, settings=None) -> Path:
     def predict():
         for case in cases:
             xy = np.where(case.observed[:, None], case.xy, 0) + [offset, 0]
@@ -106,7 +107,7 @@ def save(match: SmallMatch, cases, name: str, offset: float) -> Path:
                                   np.ones(len(xy), bool))
 
     output: Path = match.dataset.parents[1] / "outputs" / name
-    write_predictions(output, predict(), model=name, checkpoint=None, settings={}, pins=match.pins)
+    write_predictions(output, predict(), model=name, checkpoint=checkpoint, settings=settings or {}, pins=match.pins)
     return output
 
 
@@ -129,6 +130,36 @@ def test_saved_predictions_are_scored_and_compared_from_disk(match, cases):
     json.dumps([report, comparison], allow_nan=False)
     with pytest.raises(FileExistsError):
         save(match, cases, "good", 0)
+
+
+def test_seeds_saved_with_the_scene_settings_are_compared_as_one_detector(match, cases, tmp_path):
+    def saved(name: str) -> PredictionSet:
+        path = tmp_path / f"{name}.pt"
+        path.write_bytes(name.encode())
+        weights = FileRef(path, digest(path))
+        _, settings = scene_detector.scene_configuration(weights)
+        directory = save(match, cases, name, 10, checkpoint=dict(path=str(path), sha256=weights.sha256),
+                         settings=settings)
+        return read_predictions(directory, cases, pins=match.pins)
+
+    strata = load_strata(match.teacher, match.timeline, cases, pins=match.pins)
+    seeds, before = [saved("tuned_s42"), saved("tuned_s43")], saved("original")
+    scoring.compare([before], seeds, cases, strata, pins=match.pins)
+    with pytest.raises(ValueError, match="candidate: .* differ in model: 'tuned' and 'original'$"):
+        scoring.compare([before], [seeds[0], before], cases, strata, pins=match.pins)
+
+
+def test_predictions_of_uncommitted_code_are_read_with_a_warning(match, cases, caplog):
+    directory = save(match, cases, "draft", 0)
+    path = directory / "manifest.json"
+    manifest = json.loads(path.read_text())
+    for uncommitted in (False, True):
+        write_json(path, dict(manifest, uncommitted_source=uncommitted, commit="abc123"))
+        caplog.clear()
+        assert read_predictions(directory, cases, pins=match.pins).manifest["uncommitted_source"] is uncommitted
+        messages = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+        assert len(messages) == uncommitted
+    assert str(directory) in messages[0] and "abc123" in messages[0]
 
 
 def test_incomplete_or_altered_predictions_are_refused(match, cases):
