@@ -22,6 +22,7 @@
 - **`loader_state.py`**: `LoaderRNGDataModule`。train/val/testのloader・shuffle乱数をモデル乱数から分離してcheckpointへ保存する。task固有のdataset乱数は各DataModuleで別に保存する。
 - **`chunked_datamodule.py`**: `BaseChunkedDataModule`。trainのみバックグラウンド生成chunkに切替え。
 - **`chunk_manager.py`**: `ChunkManager`。chunk生成スレッドのライフサイクル管理。
+- **`rng.py`**: runのseedから用途別の乱数seedを作る。学習中に作るsceneのseed（`derive_training_scene_seed()`）は、保存済みデータセットのsceneと同じ乱数列にならない範囲から取る。
 - **`dataset_writer.py`**: `BaseDatasetWriter`。npy+jsonシーン書き出しの共通実装。
 - **`augmentation.py`**: `BaseObservationAugmentation`。augmentation config解析・dispatchガードの共通部分。
 

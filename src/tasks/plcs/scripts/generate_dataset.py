@@ -60,6 +60,7 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry
         start_index=0,
         num_scenes=num_scenes,
         num_workers=num_workers,
+        seed=seed,
     )
 
     print(f"\nGenerating {num_scenes} scenes...")

@@ -19,4 +19,5 @@ class ChunkedPLCSDataModule(BaseChunkedDataModule, PLCSDataModule):
             prefetch_chunks=self.prefetch_chunks,
             generator_device=self.generator_device,
             generation_workers=self.generation_workers,
+            run_seed=self.seed,
         )
