@@ -9,6 +9,8 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -370,6 +372,32 @@ def test_waiting_tells_an_unfinished_job_from_a_failed_one(world: ColabWorld) ->
     assert world("status", "s", "absent", expected=1)["error"].endswith("here: long")
 
 
+def test_cancel_waits_for_what_a_script_has_started(
+    world: ColabWorld, tmp_path: Path
+) -> None:
+    training = """
+import signal, sys, time
+def finish(*_):
+    time.sleep(1)
+    open("outputs/run/last.ckpt", "w").write("last step")
+    sys.exit()
+signal.signal(signal.SIGTERM, finish)
+print("training", flush=True)
+time.sleep(60)
+"""
+    script = tmp_path / "train.sh"
+    script.write_text(
+        f"mkdir -p outputs/run\n{shlex.join([sys.executable, '-c', training])}\n"
+    )
+    world("start", "s")
+    world("exec", "s", "--persist", "outputs/run", "--script", str(script))
+    with time_limit(20):
+        while "training" not in world.text("logs", "s"):
+            time.sleep(0.1)
+    assert world("cancel", "s")["status"] == "cancelled"
+    assert (world.drive / "outputs/run/last.ckpt").read_text() == "last step"
+
+
 def test_the_checkout_moves_to_a_pushed_commit_but_keeps_edits(
     world: ColabWorld, tmp_path: Path
 ) -> None:
@@ -390,7 +418,9 @@ def test_the_checkout_moves_to_a_pushed_commit_but_keeps_edits(
     assert (world.checkout / "model.py").read_text() == "second"
 
 
-@pytest.mark.parametrize("name", ["data/images.bin", "fix.py", "private.key"])
+@pytest.mark.parametrize(
+    "name", ["data/images.bin", "fix.py", "private.key", "work/images.bin"]
+)
 def test_stop_recovers_new_code_and_refuses_to_lose_any(
     world: ColabWorld, name: str
 ) -> None:
@@ -398,8 +428,12 @@ def test_stop_recovers_new_code_and_refuses_to_lose_any(
     path = world.checkout / name
     path.parent.mkdir(exist_ok=True)
     path.write_text("content")
-    if name == "private.key":
-        assert name in world("stop", "s", expected=1)["error"]
+    if path.suffix == ".bin":
+        os.truncate(path, 17 * 1024 * 1024)
+        assert world("exec", "s", "--wait", "--", "true")["status"] == "completed"
+    if name in {"private.key", "work/images.bin"}:
+        refused = world("stop", "s", expected=1)
+        assert name in refused["error"] and "stop s --discard" in refused["next_step"]
         assert world.vms
         return
     changes = world("stop", "s")["source_changes"]
@@ -407,6 +441,27 @@ def test_stop_recovers_new_code_and_refuses_to_lose_any(
     assert changes["new_files"] == (name == "fix.py")
     if name == "fix.py":
         assert (Path(changes["output"]) / "untracked/fix.py").read_text() == "content"
+
+
+def test_stop_keeps_results_until_they_are_on_drive(world: ColabWorld) -> None:
+    world("start", "s")
+    # A file from Drive keeps its earlier time.
+    earlier = world.checkout / "outputs/earlier/best.ckpt"
+    earlier.parent.mkdir(parents=True)
+    earlier.touch()
+    os.utime(earlier, (1e9, 1e9))
+    new = "outputs/new run"
+    write = f"mkdir -p '{new}/plots'; echo 1 | tee '{new}/a.json' '{new}/plots/b.png'"
+    for command in (write, f"echo 2 > '{new}/a.json'"):
+        world("exec", "s", "--wait", "--", "bash", "-c", command)
+        refused = world("stop", "s", expected=1)
+        assert new in refused["error"] and "earlier" not in refused["error"]
+        advice = re.search(r"colab\.py (exec .* -- true);", refused["next_step"])
+        assert advice is not None
+        assert world(*shlex.split(advice[1]))["status"] == "completed"
+    assert (world.drive / new / "a.json").read_text() == "2\n"
+    assert (world.drive / new / "plots/b.png").exists()
+    assert world("stop", "s")["status"] == "released"
 
 
 def test_a_failed_save_blocks_the_release_until_it_succeeds(world: ColabWorld) -> None:
@@ -603,27 +658,26 @@ def test_storage_failure_stops_running_process_and_never_reports_completion(
         sync_interval_seconds=0.01, rclone_config=str(repo / "unused-test-config")
     )
     cfg_path.write_text(json.dumps(cfg))
-    remote.prepare(
-        {
-            "job_id": "running",
-            "argv": [sys.executable, "-c", "import time; time.sleep(120)"],
-            "persist": [],
-        }
+    # The shell ends at once, and its child does not end by itself.
+    child = (
+        "import pathlib, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "pathlib.Path('started').touch(); time.sleep(120)"
     )
-    calls = 0
+    script = shlex.join([sys.executable, "-c", child]) + "; true"
+    argv = ["bash", "-c", script]
+    remote.prepare({"job_id": "running", "argv": argv, "persist": []})
 
-    def fail_after_initial_save(*args: Any, **kwargs: Any) -> None:
-        nonlocal calls
-        calls += 1
-        if calls > 1:
+    def fail_while_it_runs(*args: Any, **kwargs: Any) -> None:
+        if (repo / "started").exists():
             raise RuntimeError("storage unavailable")
 
-    monkeypatch.setattr(remote, "sync_job", fail_after_initial_save)
+    monkeypatch.setattr(remote, "sync_job", fail_while_it_runs)
+    monkeypatch.setattr(remote, "STOP_SECONDS", 0.2)
     assert remote.run_job("running") == 1
     state = json.loads((remote.ROOT / "jobs/running/status.json").read_text())
     assert state["status"] == "save_failed"
     assert not state.get("drive_saved_at")
-    assert remote.process_token(state["pid"]) is None
+    assert not remote.group_alive(state["pid"])
 
 
 def test_pending_cancel_is_saved_and_prevents_execution(

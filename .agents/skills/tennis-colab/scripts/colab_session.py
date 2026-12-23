@@ -9,7 +9,9 @@ import functools
 import io
 import json
 import os
+import posixpath
 import re
+import shlex
 import subprocess
 import tempfile
 import time
@@ -468,12 +470,26 @@ def _recover_everything(session: Session) -> Result:
     blocked = obstacles(session.name, session.rpc("status")["jobs"])
     if blocked:
         raise ColabError(f"The VM still has unsaved work. {blocked}")
+    give_up = f"colab.py stop {session.name} --discard"
+    results = session.rpc("unsaved")
+    if folders := results["folders"]:
+        if len(folders) > 5:
+            folders = [posixpath.commonpath(folders)]
+        options = " ".join(f"--persist {shlex.quote(name)}" for name in folders)
+        raise ColabError(
+            f"Jobs have written {results['files']} files ({results['bytes'] / 1e6:.1f} "
+            f"MB) that are not on Drive: {', '.join(folders)}",
+            f"Save them with: colab.py exec {session.name} {options} --wait -- true; "
+            f"then stop again. If nobody needs them: {give_up}",
+        )
     folder = session.directory / "recovered" / uuid.uuid4().hex[:12]
     recovered = _recover_diff(session, folder)
-    if recovered["not_recovered"]:
+    if lost := recovered["not_recovered"]:
+        more = f" and {len(lost) - 10} more" if len(lost) > 10 else ""
         raise ColabError(
-            f"These new files would be lost: {recovered['not_recovered']}",
-            "Fetch what is needed with `colab.py download`, then stop with --discard",
+            f"These new files would be lost: {', '.join(lost[:10])}{more}",
+            "Fetch what is needed: colab.py download, or for large files drive.py "
+            f"upload in a job. Then release the VM with: {give_up}",
         )
     return recovered
 

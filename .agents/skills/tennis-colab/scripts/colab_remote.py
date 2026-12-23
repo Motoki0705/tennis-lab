@@ -42,6 +42,8 @@ TOOLS = Path("/usr/local/bin")
 TERMINAL = {"completed", "failed", "cancelled", "abandoned", "save_failed"}
 # One save copies everything new since the last one, so allow for large outputs.
 SAVE_TIMEOUT_SECONDS = 3600
+STOP_SECONDS = 30  # A command may finish writing before it is killed.
+RECORD_LIMIT = 16 * 1024 * 1024  # Changed code travels in one JSON answer.
 _TERMINAL_CODES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -89,6 +91,10 @@ def job_dir(job_id: str) -> Path:
     return ROOT / "jobs" / validate_name(job_id)
 
 
+def epoch(timestamp: str) -> float:
+    return datetime.fromisoformat(timestamp).timestamp()
+
+
 def process_token(pid: int) -> str | None:
     try:
         fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
@@ -106,6 +112,17 @@ def group_alive(pgid: int) -> bool:
         if fields[0] != "Z" and int(fields[2]) == pgid:
             return True
     return False
+
+
+def stop_command(process: subprocess.Popen[bytes]) -> None:
+    """End a command with everything it has started, so that nothing writes any more."""
+    for sig, seconds in ((signal.SIGTERM, STOP_SECONDS), (signal.SIGKILL, 10)):
+        if group_alive(process.pid):
+            os.killpg(process.pid, sig)
+        deadline = time.monotonic() + seconds
+        while group_alive(process.pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+    process.wait()
 
 
 def in_checkout(path: str) -> Path:
@@ -577,11 +594,7 @@ def _run_job(job_id: str) -> int:
             while process.poll() is None:
                 if cancelled.is_set() or (directory / "cancel").exists():
                     cancelled.set()
-                    os.killpg(process.pid, signal.SIGTERM)
-                    try:
-                        process.wait(timeout=30)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
+                    stop_command(process)
                     break
                 state["updated_at"] = now()
                 atomic_json(directory / "status.json", state)
@@ -619,12 +632,7 @@ def _run_job(job_id: str) -> int:
         return returncode if 0 <= returncode <= 125 else 1
     except Exception as error:
         if process and process.poll() is None:
-            os.killpg(process.pid, signal.SIGTERM)
-            try:
-                process.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
+            stop_command(process)
         state.update(
             status="save_failed" if phase.endswith("save") else "failed",
             error=str(error),
@@ -727,7 +735,7 @@ def recover_job(job_id: str) -> dict[str, Any]:
 def diff(request: dict[str, Any]) -> dict[str, Any]:
     repo = Path(config()["repo_root"])
     patch = checked(["git", "-C", str(repo), "diff", "--binary", "HEAD"]).stdout
-    if len(patch) > 16 * 1024 * 1024:
+    if len(patch) > RECORD_LIMIT:
         raise ColabError("Diff is larger than 16 MiB; inspect the changed files first")
     files: dict[str, str] = {}
     excluded = []
@@ -737,7 +745,7 @@ def diff(request: dict[str, Any]) -> dict[str, Any]:
         names = checked(
             ["git", "-C", str(repo), "ls-files", "--others", "--exclude-standard", "-z"]
         ).stdout
-        total = 0
+        sizes: dict[str, int] = {}
         for raw in names.split(b"\0"):
             if not raw:
                 continue
@@ -758,13 +766,16 @@ def diff(request: dict[str, Any]) -> dict[str, Any]:
                 excluded.append(name)
                 exclusion_reasons[name] = "symbolic link or credential path"
                 continue
-            content = path.read_bytes()
-            total += len(content)
-            if total > 16 * 1024 * 1024:
-                raise ColabError(
-                    "Untracked files exceed 16 MiB; retrieve selected files instead"
-                )
-            files[name] = base64.b64encode(content).decode()
+            sizes[name] = path.stat().st_size
+        total = 0
+        # Code is small, so the smallest files come first and data is only named.
+        for name in sorted(sizes, key=lambda name: (sizes[name], name)):
+            total += sizes[name]
+            if total > RECORD_LIMIT:
+                excluded.append(name)
+                exclusion_reasons[name] = "too large for the record of the code"
+            else:
+                files[name] = base64.b64encode((repo / name).read_bytes()).decode()
     return {
         "commit": checked(["git", "-C", str(repo), "rev-parse", "HEAD"])
         .stdout.decode()
@@ -774,6 +785,34 @@ def diff(request: dict[str, Any]) -> dict[str, Any]:
         "excluded": excluded,
         "storage_excluded": storage_excluded,
         "exclusion_reasons": exclusion_reasons,
+    }
+
+
+def unsaved_outputs() -> dict[str, Any]:
+    """Find what jobs have written below outputs/ and no save has covered.
+
+    A file from Drive keeps the earlier time that it has there, so it is no result.
+    """
+    repo, known = Path(config()["repo_root"]), jobs()
+    saves = []
+    for job in known:
+        if job.get("drive_saved_at"):
+            request = read_json(job_dir(job["job_id"]) / "request.json")
+            for name in (*request["persist"], *request["runner_outputs"]):
+                saves.append((repo / name, epoch(job["drive_saved_at"])))
+    found: dict[Path, int] = {}
+    for path in (repo / "outputs").rglob("*") if known else ():
+        if path.is_file() and not path.is_symlink():
+            entry = path.stat()
+            saved = [at for folder, at in saves if folder in path.parents]
+            if entry.st_mtime > max([epoch(known[0]["created_at"]), *saved]):
+                found[path] = entry.st_size
+    parents = {path.parent for path in found}
+    outermost = [path for path in parents if parents.isdisjoint(path.parents)]
+    return {
+        "folders": sorted(str(path.relative_to(repo)) for path in outermost),
+        "files": len(found),
+        "bytes": sum(found.values()),
     }
 
 
@@ -871,6 +910,8 @@ def rpc(request: dict[str, Any]) -> dict[str, Any]:
         }
     if action == "diff":
         return diff(request)
+    if action == "unsaved":
+        return unsaved_outputs()
     raise ColabError(f"Unknown remote action: {action}")
 
 
