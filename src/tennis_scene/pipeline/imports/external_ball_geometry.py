@@ -9,6 +9,7 @@ from typing import Any, ClassVar, Literal
 
 import numpy as np
 
+from src.tasks.court_side.hypothesis import NO_CONSISTENT_HYPOTHESIS
 from src.tennis_scene.ball_positions import (
     BallPositionObservations,
     load_ball_positions,
@@ -188,6 +189,20 @@ class PinnedBallCourt:
         return cls(side, court)
 
 
+def require_match_side(side: VideoCourtSideArtifact, clip_id: str) -> dict[str, Any]:
+    """Return the clip's verdict when the video decision may orient its cameras.
+
+    A clip with too little evidence uses the video decision and carries a warning.
+    Observations that fit no orientation stop here, because the match command
+    triangulates without a later reprojection check. An undecided video and a clip
+    that contradicts the video also stop.
+    """
+    fits_none = side.clips[clip_id].standalone.reason == NO_CONSISTENT_HYPOTHESIS
+    side.require_clip(clip_id, "fail" if fits_none else "warn")
+    verdict: dict[str, Any] = side.clip_verdict(clip_id, "warn")
+    return verdict
+
+
 @dataclass(frozen=True)
 class PreparedBallGeometry:
     reference: ArtifactRef
@@ -258,7 +273,7 @@ def prepare_ball_geometry(
             "Clip and camera order disagree with the pinned ball court side"
         )
     require_accepted_courts(pinned.court, (source.clip_id,), "warn")
-    pinned.side.require_clip(source.clip_id, "warn")
+    verdict = require_match_side(pinned.side, source.clip_id)
     pin = (
         PinnedSideInputs.from_store(root)
         if positions_path is None
@@ -294,7 +309,7 @@ def prepare_ball_geometry(
         "calibration_digest": decision.calibration_digest,
         "reference_camera": side.reference_camera,
         "view_half_turns": list(side.view_half_turns),
-        "shared_side_clip_verdict": pinned.side.clip_verdict(source.clip_id, "warn"),
+        "shared_side_clip_verdict": verdict,
         "side_input_digest": pin.digest,
         "ball_observations_digest": pinned.side.clips[
             source.clip_id

@@ -21,6 +21,7 @@ from src.tennis_scene.pipeline.imports.external_ball_geometry import (
     PinnedBallCourt,
     prepare_ball_geometry,
     read_prepared_geometry,
+    require_match_side,
 )
 from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
@@ -369,13 +370,11 @@ def build_court_side(
         code_identity=code,
         court_policy=runtime.video_court_unobservable_policy,
     )
-    # Fixed cameras share one orientation. A clip that cannot decide alone uses the
-    # video decision; an undecided video or a contradicting clip still stops here.
+    # Fixed cameras share one orientation, so a clip without enough evidence uses it.
     unresolved = {}
     for clip in clips:
         clip_id = clip.inputs.record.clip_id
-        side.require_clip(clip_id, "warn")
-        verdict = side.clip_verdict(clip_id, "warn")
+        verdict = require_match_side(side, clip_id)
         if verdict["status"] == "warning":
             unresolved[clip_id] = verdict["reason"]
     if unresolved:

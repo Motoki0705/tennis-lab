@@ -52,7 +52,9 @@ def _annotate(match: MatchLayout, clip: PreparedDatasetClip, kind: str) -> None:
         camera = _camera(name, center).half_turned(
             kind == "opposite" and name == "cam2"
         )
-        pixels = camera.project(xyz)[0]
+        # One camera follows another ball, so no orientation explains the views.
+        other_ball = kind == "inconsistent" and name == "cam2"
+        pixels = camera.project(xyz[::-1] * [-1, 1, 2] if other_ball else xyz)[0]
         cameras[name] = {
             "input_file": f"{name}.mp4",
             "source": None,
@@ -147,6 +149,7 @@ def test_clip_without_its_own_decision_uses_the_match_decision_and_records_it(
     ("kinds", "reason"),
     [
         (("rally", "opposite"), "court_side_video_shared_conflict"),
+        (("rally", "inconsistent"), "court_side_no_consistent_hypothesis"),
         (("no_ball", "no_ball"), "court_side_video_shared_insufficient_frames"),
         (
             ("on_symmetry_axis", "on_symmetry_axis"),
@@ -154,7 +157,7 @@ def test_clip_without_its_own_decision_uses_the_match_decision_and_records_it(
         ),
     ],
 )
-def test_contradicting_clip_or_undecided_match_stops_the_build(
+def test_unusable_clip_or_undecided_match_stops_the_build_and_the_cameras(
     match: PreparedMatch, kinds: tuple[str, str], reason: str
 ) -> None:
     for clip, kind in zip(match.clips, kinds, strict=True):
@@ -164,3 +167,16 @@ def test_contradicting_clip_or_undecided_match_stops_the_build(
         build_court_side(match.layout, match.clips, match.config, match.court, "code")
 
     assert stopped.value.reason == reason
+    digest = stopped.value.diagnostics["artifact_digest"]
+    stores = match.layout.court_side_store, digest, match.court.root, None
+    if stopped.value.diagnostics["shared"]["reason"] is not None:
+        with pytest.raises(ValueError, match="undecided video court side"):
+            PinnedBallCourt.load(*stores)
+        return
+    clip = match.clips[1]
+    positions = match.layout.ball_positions_json(clip.inputs.record.clip_name)
+    with pytest.raises(ReconstructionUnavailable) as rejected:
+        prepare_ball_geometry(
+            clip, PinnedBallCourt.load(*stores), "code", positions_path=positions
+        )
+    assert rejected.value.reason == reason
