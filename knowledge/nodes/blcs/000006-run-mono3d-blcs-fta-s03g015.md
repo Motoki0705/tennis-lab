@@ -64,6 +64,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 v3 simfix checkpoint からの軽量物理prior fine-tune (smoothness 0.3 / gravity 0.15)。real clip では Y jerk を 0.322→0.168 に半減したが、in-dist test では Y error が 1.615→2.574m に悪化し、採用不可。
 

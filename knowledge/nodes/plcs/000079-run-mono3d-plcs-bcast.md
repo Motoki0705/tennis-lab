@@ -71,6 +71,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 i590 の 14 点 recipe を**単眼 broadcast カメラ(C=1)**へ移した run。位置 **0.313m**(median 0.246m)/ 回転 **29.7°**(median 16.2°)。位置は @1m accuracy 0.973 で単眼でも実用域だが、回転は multiview の 6.28° から大きく後退し、単眼視点の向き曖昧性(フリップ外れ値、std 35.3°)が支配的。
 
