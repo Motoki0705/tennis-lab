@@ -7,7 +7,7 @@ import os
 import pickle
 import signal
 import traceback
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -259,17 +259,20 @@ class CpuPool:
     Workers fork from one server, which imports ``modules`` once and serves every
     pool of this process until it exits. Starting each worker from scratch would
     repeat seconds of imports and keep a separate copy of the libraries.
+    ``modules`` holds the code of the planned CPU nodes; without any, the server
+    starts only when work is submitted.
     """
 
-    def __init__(self, workers: int, modules: Iterable[str] = ()) -> None:
+    def __init__(self, workers: int, modules: Sequence[str] = ()) -> None:
         threads = 2
         self._env = {name: str(threads) for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")}
         self._env["CUDA_VISIBLE_DEVICES"] = ""
         context = multiprocessing.get_context("forkserver")
         context.set_forkserver_preload([__name__, *modules])
-        # Start importing now, while the parent prepares its own models.
-        with _environment(self._env):
-            forkserver.ensure_running()
+        if modules:
+            # Start importing now, while the parent prepares its own models.
+            with _environment(self._env):
+                forkserver.ensure_running()
         self._pool = ProcessPoolExecutor(max_workers=workers, mp_context=context, initializer=_initialize_worker,
                                          initargs=(threads, {**os.environ, **self._env}))
 
