@@ -22,6 +22,7 @@ from .filesystem import (
     append_json,
     checkpoint_directory_inodes,
     copy_tree,
+    first_few,
     json_records,
     names,
     read_json,
@@ -301,8 +302,19 @@ class Engine:
             )
         return observed
 
+    def check_contents(
+        self, unit: Unit, manifest: dict[str, Any], tree: Snapshot
+    ) -> None:
+        """Compare a hashed E: tree with its record; no command replaces the evidence."""
+        different = Snapshot(manifest["mirror"]).different_contents(tree)
+        if different:
+            raise StorageError(
+                "E: SHA-256 does not match its recorded manifest: "
+                f"{unit.path} ({different})"
+            )
+
     def recheck_links(self, unit: Unit, *, dry_run: bool) -> dict[str, Any] | None:
-        """Renew E: metadata after a hardlink-only change, if every hash still matches."""
+        """Renew E: metadata if only link counts or ctime changed and every hash matches."""
         manifest = self.manifest(unit)
         if (
             manifest is None
@@ -320,27 +332,23 @@ class Engine:
         current = snapshot(path, hashes=True)
         if not before.same_metadata(current):
             raise StorageError("E: changed while rechecking hardlinked files")
-        if recorded.content() != current.content():
-            raise StorageError(
-                "E: SHA-256 does not match its recorded manifest after a hardlink "
-                f"change: {unit.path}"
-            )
+        self.check_contents(unit, manifest, current)
         self.quiet(unit, path, current)
+        renewed = {
+            **manifest,
+            "verified_at": self.timestamp(),
+            "mirror": current.entries,
+        }
         if not dry_run:
             self.check_mount()
-            write_json(
-                self.manifest_path(unit),
-                {
-                    **manifest,
-                    "verified_at": self.timestamp(),
-                    "mirror": current.entries,
-                },
-            )
+            write_json(self.manifest_path(unit), renewed)
             self.audit(
                 "mirror_links_rechecked",
                 unit,
                 bytes=current.bytes,
                 files=len(links),
+                # `files` is the full count: a large unit lists its first names only.
+                link_counts=dict(sorted(links.items())[:20]),
                 verification="E-sha256-against-manifest",
                 previous_verified_at=manifest["verified_at"],
             )
@@ -348,6 +356,7 @@ class Engine:
             "action": "would_recheck_links" if dry_run else "links_rechecked",
             "bytes": current.bytes,
             "files": len(links),
+            "manifest": renewed,
         }
 
     def ensure_parent(self, path: Path, base: Path) -> None:
@@ -379,6 +388,9 @@ class Engine:
         tree = snapshot(path, hashes=True)
         if not before.same_metadata(tree):
             raise StorageError("E: changed while indexing")
+        previous = self.manifest(unit)
+        if previous is not None:
+            self.check_contents(unit, previous, tree)
         if not dry_run:
             self.quiet(unit, path, tree)
         manifest = self.record(unit, None, tree, dry_run=dry_run)
@@ -433,7 +445,66 @@ class Engine:
             "manifest": manifest,
         }
 
-    def mirror(self, unit: Unit, *, dry_run: bool) -> dict[str, Any]:
+    def cycle(self, unit: Unit, *, dry_run: bool) -> dict[str, Any]:
+        """Mirror one unit, or sweep it if its D: copy is idle."""
+        links: dict[str, Any] = {}
+        evidence: dict[str, Any] | None = None
+        rechecked = self.recheck_links(unit, dry_run=dry_run)
+        if rechecked is not None:
+            renewed = rechecked.pop("manifest")
+            links = {"mirror_links": rechecked}
+            # A dry-run saves no renewed record, so the later steps are given it.
+            evidence = renewed if dry_run else None
+        if unit.sweepable and self.manifest(unit) is not None:
+            try:
+                self.assert_idle(snapshot(self.path(unit)))
+            except BusyUnit:
+                pass
+            else:
+                return {
+                    **links,
+                    **self.sweep(unit, dry_run=dry_run, evidence=evidence),
+                }
+        result = self.mirror(unit, dry_run=dry_run, evidence=evidence)
+        proposed = result.pop("manifest", None)
+        if result["action"] == "would_mirror":
+            result["next"] = "verify the published mirror before eviction"
+        else:
+            result["eviction"] = self.sweep(
+                unit, dry_run=dry_run, evidence=proposed if dry_run else None
+            )
+        return {**links, **result}
+
+    def sweep(
+        self, unit: Unit, *, dry_run: bool, evidence: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """Evict without an operator, unless E: files have names outside the unit.
+
+        A write through such a name would reach the only copy left after eviction.
+        `evict` compares this record with E: again before it removes anything.
+        """
+        manifest = evidence if evidence is not None else self.manifest(unit)
+        if unit.sweepable and manifest is not None:
+            shared = Snapshot(manifest["mirror"]).shared_files()
+            if shared:
+                return {
+                    "action": "kept",
+                    "reason": (
+                        "E: files are hardlinked outside the unit "
+                        f"({first_few(shared)}); remove those links, or run evict "
+                        "to accept that a write through them changes the only copy"
+                    ),
+                }
+        try:
+            return self.evict(unit, dry_run=dry_run, evidence=evidence)
+        except BusyUnit as exc:
+            return {"action": "kept", "reason": str(exc)}
+
+    def mirror(
+        self, unit: Unit, *, dry_run: bool, evidence: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        if evidence is not None and not dry_run:
+            raise StorageError("unpublished manifests may only be used in a dry-run")
         if unit.kind == "checkpoint-files":
             from .checkpoint_files import operate
 
@@ -443,7 +514,7 @@ class Engine:
         before = snapshot(source)
         self.quiet(unit, source, before)
         destination = self.config.mirror / unit.path
-        old_manifest = self.manifest(unit)
+        old_manifest = evidence if evidence is not None else self.manifest(unit)
         old: Snapshot | None = None
         if os.path.lexists(destination):
             old = snapshot(self.path(unit, mirror=True))
@@ -670,17 +741,14 @@ class Engine:
         before = snapshot(source)
         self.quiet(unit, source, before)
         previous = self.manifest(unit)
-        # A hardlink-only change is settled by the full hash comparison below.
+        # A change of link counts or ctime alone is settled by the full hash comparison.
         if previous is not None and not Snapshot(previous["mirror"]).relinked(before):
             self.check_mirror(unit, previous)
         mirror = snapshot(source, hashes=True)
         if not before.same_metadata(mirror):
             raise StorageError("E: changed during hydrate")
-        if (
-            previous is not None
-            and Snapshot(previous["mirror"]).content() != mirror.content()
-        ):
-            raise StorageError("E: SHA-256 does not match its recorded manifest")
+        if previous is not None:
+            self.check_contents(unit, previous, mirror)
         if dry_run:
             return {"action": "would_hydrate", "bytes": mirror.bytes}
         self.check_mount()
@@ -1289,59 +1357,20 @@ class Engine:
                 selected = (
                     mirror.units if command in {"index", "hydrate"} else local.units
                 )
+            operation = {
+                "cycle": self.cycle,
+                "index": self.index,
+                "mirror": self.mirror,
+                "verify": self.verify,
+                "hydrate": self.hydrate,
+                "evict": self.evict,
+            }[command]
             failed = False
             for unit in selected:
-                links: dict[str, Any] = {}
                 try:
-                    if command == "cycle":
-                        rechecked = self.recheck_links(unit, dry_run=dry_run)
-                        if rechecked is not None:
-                            if dry_run:
-                                report["results"].append(
-                                    {"unit": unit.path, **rechecked}
-                                )
-                                continue
-                            links = {"mirror_links": rechecked}
-                        if unit.sweepable and self.manifest(unit) is not None:
-                            try:
-                                self.assert_idle(snapshot(self.path(unit)))
-                            except BusyUnit:
-                                pass
-                            else:
-                                result = self.evict(unit, dry_run=dry_run)
-                                report["results"].append(
-                                    {"unit": unit.path, **links, **result}
-                                )
-                                continue
-                        result = self.mirror(unit, dry_run=dry_run)
-                        proposed = result.pop("manifest", None)
-                        if result["action"] == "would_mirror":
-                            result["next"] = (
-                                "verify the published mirror before eviction"
-                            )
-                        else:
-                            try:
-                                result["eviction"] = self.evict(
-                                    unit,
-                                    dry_run=dry_run,
-                                    evidence=proposed if dry_run else None,
-                                )
-                            except BusyUnit as exc:
-                                result["eviction"] = {
-                                    "action": "kept",
-                                    "reason": str(exc),
-                                }
-                    else:
-                        method = {
-                            "index": self.index,
-                            "mirror": self.mirror,
-                            "verify": self.verify,
-                            "hydrate": self.hydrate,
-                            "evict": self.evict,
-                        }[command]
-                        result = method(unit, dry_run=dry_run)
+                    result = operation(unit, dry_run=dry_run)
                     result.pop("manifest", None)
-                    report["results"].append({"unit": unit.path, **links, **result})
+                    report["results"].append({"unit": unit.path, **result})
                 except BusyUnit as exc:
                     report["results"].append(
                         {"unit": unit.path, "action": "kept", "reason": str(exc)}

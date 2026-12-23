@@ -94,6 +94,9 @@ def main() -> int:
             )
         print(json.dumps(report, ensure_ascii=True, indent=2), flush=True)
         # Repeat failures last: the journal of the daily service ends with the reasons.
+        if "error" in report:
+            for error in (*report.get("layout_errors", []), report["error"]):
+                print(f"storage-tier: {error}", file=sys.stderr)
         for result in report.get("results", []):
             if result.get("action") == "failed":
                 print(

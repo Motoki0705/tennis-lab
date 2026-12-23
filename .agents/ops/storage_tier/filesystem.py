@@ -392,6 +392,11 @@ def changed_keys(entry: dict[str, Any], current: dict[str, Any]) -> list[str]:
     return [key for key in identity_keys(entry) if entry.get(key) != current.get(key)]
 
 
+def first_few(items: list[str], *, limit: int = 3) -> str:
+    rest = [f"and {len(items) - limit} more"] if len(items) > limit else []
+    return "; ".join(items[:limit] + rest)
+
+
 @dataclass
 class Snapshot:
     entries: dict[str, dict[str, Any]]
@@ -410,21 +415,31 @@ class Snapshot:
     def inodes(self) -> set[tuple[int, int]]:
         return {(e["dev"], e["ino"]) for e in self.entries.values()}
 
-    def allocation(self) -> dict[str, int]:
-        groups: dict[tuple[int, int], list[dict[str, Any]]] = {}
-        for e in self.entries.values():
+    def by_inode(self) -> list[list[str]]:
+        """Group file names that share an inode."""
+        groups: dict[tuple[int, int], list[str]] = {}
+        for name, e in self.entries.items():
             if e["kind"] == "file":
-                groups.setdefault((e["dev"], e["ino"]), []).append(e)
-        external = [es[0] for es in groups.values() if es[0]["nlink"] > len(es)]
+                groups.setdefault((e["dev"], e["ino"]), []).append(name)
+        return list(groups.values())
+
+    def shared_files(self) -> list[str]:
+        """Name files that also have a hardlink outside this tree."""
+        return sorted(
+            name
+            for group in self.by_inode()
+            if self.entries[group[0]]["nlink"] > len(group)
+            for name in group
+        )
+
+    def allocation(self) -> dict[str, int]:
+        groups = [[self.entries[name] for name in group] for group in self.by_inode()]
+        external = [es[0] for es in groups if es[0]["nlink"] > len(es)]
         return {
             "logical_bytes": self.bytes,
-            "unique_allocated_bytes": sum(
-                es[0]["blocks"] * 512 for es in groups.values()
-            ),
+            "unique_allocated_bytes": sum(es[0]["blocks"] * 512 for es in groups),
             "estimated_reclaim_bytes": sum(
-                es[0]["blocks"] * 512
-                for es in groups.values()
-                if es[0]["nlink"] == len(es)
+                es[0]["blocks"] * 512 for es in groups if es[0]["nlink"] == len(es)
             ),
             "external_hardlink_inodes": len(external),
             "external_hardlink_bytes": sum(e["size"] for e in external),
@@ -449,7 +464,7 @@ class Snapshot:
                 return False
         return True
 
-    def differences(self, current: Snapshot, *, limit: int = 3) -> str:
+    def differences(self, current: Snapshot) -> str:
         """Name the entries and properties that differ, for an operator."""
         found = []
         for name in sorted(self.entries.keys() | current.entries.keys()):
@@ -459,15 +474,26 @@ class Snapshot:
                 found.append(f"{name}: added")
             elif keys := changed_keys(self.entries[name], current.entries[name]):
                 found.append(f"{name}: {'/'.join(keys)}")
-        rest = [f"and {len(found) - limit} more"] if len(found) > limit else []
-        return "; ".join(found[:limit] + rest)
+        return first_few(found)
+
+    def different_contents(self, current: Snapshot) -> str:
+        """Name the entries whose bytes, type, link target or mode differ."""
+        before, after = self.content(), current.content()
+        return first_few(
+            sorted(
+                name
+                for name in before.keys() | after.keys()
+                if before.get(name) != after.get(name)
+            )
+        )
 
     def relinked(self, current: Snapshot) -> dict[str, tuple[int, int]]:
-        """Return old and new link counts if only hardlinks were added or removed.
+        """Return old and new link counts of files whose inode status alone changed.
 
         A hardlink made or removed outside the unit changes a file's link count and
-        ctime, not its bytes. Any other difference, including ctime alone, gives an
-        empty result. This is no proof of contents: callers must compare hashes.
+        ctime, not its bytes. One that has come and gone leaves only the ctime. Any
+        other difference gives an empty result. This is no proof of contents: callers
+        must compare hashes.
         """
         if self.entries.keys() != current.entries.keys():
             return {}
@@ -476,11 +502,7 @@ class Snapshot:
             changed = set(changed_keys(entry, current.entries[name]))
             if not changed:
                 continue
-            if (
-                entry["kind"] != "file"
-                or "nlink" not in changed
-                or changed - {"nlink", "ctime_ns"}
-            ):
+            if entry["kind"] != "file" or changed - {"nlink", "ctime_ns"}:
                 return {}
             counts[name] = (entry["nlink"], current.entries[name]["nlink"])
         return counts

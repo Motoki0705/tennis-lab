@@ -118,6 +118,7 @@ VHDXのsparse化・圧縮はこの移行の対象外。
 E:のckptコンテナinode自体は交換・削除しない。旧コードの全ckpt単位による操作は拒否する。
 
 rootファイルのmanifestがあれば、hydrate/mirror/verify/indexは公開・証拠更新の前に、E:のmetadataと保存済みSHA-256の両方を照合する。
+link数とctimeだけの違いは、全件のSHA-256が一致すれば受け付ける。
 明示indexでも不一致の証拠を上書きしない。旧ckpt全体manifestの移行でも、記録済み直下ファイルの部分集合を先に照合する。
 
 rootファイルは直下の通常ファイルだけをstageでコピー・hashし、1ファイルずつ公開する。
@@ -201,7 +202,7 @@ S=(tl storage-tier)
 directoryもO_NOATIMEで読み、計測不能は0bytesとせず明示エラーにする。これらは掃除の対象外のままである。
 `index --dry-run` は選んだE:単位だけをhashし、サイズ・ファイル数・tree digest・atime保持を出す。
 dry-runはlock・manifest・ディレクトリ・記録・コピーを作らない。
-失敗した単位はJSONの後にstderrへもう一度出すので、journalの末尾で理由がわかる。
+失敗した単位と配置のエラーは、JSONの後にstderrへもう一度出すので、journalの末尾で理由がわかる。
 終了コードは0=成功または保持、1=安全条件・照合の失敗、2=構文、78=`tl` 外からの起動。E:未mountはdry-runでも失敗する。
 
 移行後に `activate` で `.storage-tier/active.json` を作る。単位を明示しない実際の日次 `cycle` はこの有効化を必須とする。
@@ -307,14 +308,18 @@ hashしたstageと公開後metadataの一致を確認するまで、そのhash�
 ミラーはD:全件SHA-256→E:の新しいstageへコピー→stage全件SHA-256→tree一致確認。
 未記録の既存E:はD:と全件一致するときだけ採用する。記録済みE:の更新も旧metadataが不変の場合に限る。
 E:の別の場所でハードリンクを足したり消したりすると、中身は同じままlink数とctimeだけが変わる。
-違いがこの2つだけなら、`cycle` はE:単位を再hashし、全件のSHA-256がmanifestと一致したときだけ
-記録済みmetadataを更新する（記録は `mirror_links_rechecked`）。`hydrate` も同じ照合を条件に受け付ける。
-ctimeだけの変化や、ほかのファイルの変化を含む場合は失敗する。両側にコピーがあれば
+足したリンクを消した後は、ctimeの変化だけが残る。違いがこの2つだけなら、`cycle` はE:単位を再hashし、
+全件のSHA-256がmanifestと一致したときだけ記録済みmetadataを更新する。前後のlink数は
+`mirror_links_rechecked` として記録し、`cycle --dry-run` は続けて起こる処理まで表示する。
+`hydrate` も同じ照合を条件に受け付ける。常に全件をhashする `ckpt` 直下のファイルでは、全コマンドが同じ条件になる。
+ディレクトリのctimeを含め、ほかの違いがあれば失敗する。両側にコピーがあれば
 `verify <単位>` が両者を照合して記録し直す。
 Linuxの `RENAME_NOREPLACE` / `RENAME_EXCHANGE` で公開し、E:`<mirror-repo>/.storage-tier/manifests/` に
 atomic JSONを置く。両側のSHA-256、size/mtime/ctime/device/inodeを記録する。
 
 削除は全regular fileのatimeが14日以上古い場合だけ。空の単位は保持する。
+E:のファイルに単位の外からのハードリンクがある間も、`cycle` はD:を残す。その名前から書き込むと、唯一残ったコピーが
+変わるためである。リンクを消すか、承知のうえで `evict <単位>` を実行する。
 D:を再hashしてmanifestと照合し、E:の全entryと記録したmetadataが不変であることを確認する。
 D:を同じ親の一時名へ隔離して再確認してから消す。`ckpt/` は消さない。
 root FDを固定し、hash・atimeを含む照合済み全entryの計画に従う。各entryを同じ親の専用退避領域へ
@@ -454,6 +459,7 @@ TL_STORAGE_BOUNDARIES=all CUDA_VISIBLE_DEVICES= bash .agents/ops/pytest_locked.s
 |---|---|
 | ミラー新規・更新 | copy intent → stageコピー → 照合済みcopy intent → 公開rename → manifest → 完了receipt → 旧stage退役 |
 | hydrate | copy intent → stageコピー → 照合済みcopy intent → 公開rename → manifest → 完了receipt → 復旧marker解除 |
+| E:のlink数の記録更新 | manifestに対するE:全件hash → manifest → audit |
 | evict | prepared transaction → 隔離rename → 移動identity → retained作成 → 照合済み計画 → entryのclaim/削除journal → 削除 → audit → 完了transaction → transaction unlink |
 | stage退役・破棄 | 親の公開receipt → prepared削除transaction → retained作成 → 照合済み計画 → entryのclaim/削除 → audit → 完了transaction → unlink |
 | ckpt直下ファイル | prepared journal → 履歴/コピー → 公開照合根拠 → 各交換/進行 → 各旧ファイル回収/進行 → manifest → 完了journal → audit |
