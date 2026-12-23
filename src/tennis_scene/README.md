@@ -121,8 +121,15 @@ AI注釈は試行ごとにこの期限を適用します。ほかの段では期
 保存済みの試合での推定と効果は、次のコマンドで測ります。試合のファイルは変更しません。
 
 ```bash
-.venv/bin/python -m src.tennis_scene.scripts.measure_camera_clock \
-  data/tennis_multiview/matches/match_001 --player-clip clip_052
+.venv/bin/python - <<'PY'
+import json
+from pathlib import Path
+from src.tennis_scene.evaluation.camera_clock import evaluate_match
+from src.tennis_scene.match_layout import MatchLayout
+
+match = MatchLayout(Path("data/tennis_multiview/matches/match_001").resolve(strict=True))
+print(json.dumps(evaluate_match(match, ["clip_052"]), indent=2))
+PY
 ```
 
 ## クリップ単位のモデル評価
