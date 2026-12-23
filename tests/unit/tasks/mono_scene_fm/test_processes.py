@@ -27,7 +27,16 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     configs = experiments()
-    assert len(configs) == 57
+    assert len(configs) == 60
+    vjepa = configs["e013-vjepa-fm"]
+    assert configs["e015-vjepa-fm-43"] == vjepa.model_copy(update={"seed": 43})
+    assert configs["e015-vjepa-diffusion"] == configs["e012b-diffusion"].model_copy(
+        update={"features": vjepa.features}
+    )
+    large = configs["e008-l-fm"]
+    assert configs["e015-vjepa-fm-l"] == vjepa.model_copy(
+        update=dict(width=large.width, heads=large.heads, layers=large.layers)
+    )
     for name, parent in (
         ("e014-fm", "e012b-fm"),
         ("e014-fm-43", "e013b-fm-43"),
@@ -63,7 +72,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
                 FlowConfig.model_validate(cfg.model_dump(exclude={"ball_visual"}))
                 == cfg
             )
-        if not cfg_name.startswith(("e012", "e013", "e014")):
+        if not cfg_name.startswith(("e012", "e013", "e014", "e015")):
             assert not cfg.ball_2d and not cfg.ball_feedback
             assert cfg == FlowConfig.model_validate(
                 cfg.model_dump(exclude={"ball_2d", "ball_feedback"})
@@ -125,6 +134,8 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     for name, cfg in configs.items():
         sizes = {"s": (256, 4, 4), "l": (512, 8, 8), "xl": (768, 12, 12)}
         size = sizes[name.split("-")[1]] if name.startswith("e008") else (384, 6, 6)
+        if name == "e015-vjepa-fm-l":
+            size = sizes["l"]
         assert (cfg.width, cfg.heads, cfg.layers, cfg.steps) == (*size, 16)
         assert cfg.temporal_weight == (
             0.5
@@ -136,6 +147,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
                 "e011-vjepa-diffusion",
                 "e012b-diffusion",
                 "e014-diffusion",
+                "e015-vjepa-diffusion",
             }
             else 0
         )

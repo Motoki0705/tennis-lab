@@ -1534,7 +1534,25 @@ def test_pinned_worker_times_full_epoch_without_s2_repetition(
     )
 
 
-def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("names", "expected_checks"),
+    [
+        (
+            [
+                "e005-vjepa-fm",
+                "e005-vjepa-diffusion",
+                "e011-vjepa-fm",
+                "e011-vjepa-diffusion",
+                "e013-vjepa-fm",
+            ],
+            3,
+        ),
+        (["e015-vjepa-fm-43", "e015-vjepa-diffusion", "e015-vjepa-fm-l"], 1),
+    ],
+)
+def test_vjepa_pinned_group_with_and_without_feedback(
+    files, tmp_path, monkeypatch, names, expected_checks
+):
     from contextlib import ExitStack
     from dataclasses import replace
     from unittest.mock import Mock
@@ -1550,8 +1568,6 @@ def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypat
     runtime = _fake_registration(monkeypatch, tmp_path)
     source, _, teacher = files
     configs = experiments()
-    names = [f"e{n}-vjepa-{m}" for n in ("005", "011") for m in ("fm", "diffusion")]
-    names.append("e013-vjepa-fm")
     (spec,) = configs[names[0]].features
     root = tmp_path / spec.version
     identity = dict(
@@ -1585,7 +1601,7 @@ def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypat
         poses=torch.cat([*poses, poses[0]]),
         identity=dict(plain.identity, skeleton_sha256="synthetic"),
     )
-    # The E013 worker shares the pinned V-JEPA grids, with separate ball inputs.
+    # Ball detections use the same pinned V-JEPA grids as the other inputs.
     frames = sum(ex.row["frames"] for ex in posed.train + posed.val)
     balls = torch.zeros(frames, 4)
     balls[::2] = torch.tensor([350.0, 210.0, 0.8, 1.0])
@@ -1601,7 +1617,8 @@ def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypat
 
     monkeypatch.setattr(flow, "gpu_device", lambda: CPU)
     monkeypatch.setattr(placement, "VideoInputs", lambda _: source)
-    monkeypatch.setattr(placement, "verify_dataset", verify)
+    checks = Mock(side_effect=verify)
+    monkeypatch.setattr(placement, "verify_dataset", checks)
     budget = Mock(return_value={})
     monkeypatch.setattr(placement, "budget", budget)
     with ExitStack() as resources:
@@ -1611,8 +1628,12 @@ def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypat
         budget.assert_called_once_with([sum(pair.train_sizes())], 3)
         assert runtime.cudaHostRegister.call_count == 1
         assert len({id(g.region) for g in group.values()}) == 1
-        assert group[names[0]].verified.poses is None
-        for name in names[2:]:
+        assert checks.call_count == expected_checks
+        assert len({id(g.verified) for g in group.values()}) == expected_checks
+        for name in names:
+            if not configs[name].skeleton:
+                assert group[name].verified.poses is None
+                continue
             store = LocalArtifactStore(tmp_path / name)
             with group[name].worker(CPU) as (data, info):
                 cfg = data.bind(configs[name]).model_copy(
@@ -1626,7 +1647,7 @@ def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypat
                     )
                 )
                 assert data.pinned and data.train[0].pose is not None
-                assert (data.train[0].ball_2d is not None) == (name == "e013-vjepa-fm")
+                assert (data.train[0].ball_2d is not None) == cfg.ball_2d
                 timed = time_updates(cfg, data, source, CPU)
                 assert timed["feature_bytes"] == info["shared_train_bytes"]
                 result = train(cfg, data, store, "train", CPU)

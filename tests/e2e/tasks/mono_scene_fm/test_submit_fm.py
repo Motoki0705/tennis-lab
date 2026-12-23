@@ -74,6 +74,16 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
             "e014-fm-43@20261223T015100Z-00ff e014-diffusion@20261223T015100Z-00ff",
             True,
         ),
+        (
+            "train-group match001-v1 3 --feature-placement pinned "
+            "e015-vjepa-fm-43 e015-vjepa-diffusion e015-vjepa-fm-l",
+            True,
+        ),
+        (
+            "evaluate-group match001-v1 1 e015-vjepa-fm-43@20261223T015100Z-00ff "
+            "e015-vjepa-diffusion@20261223T015100Z-00ff e015-vjepa-fm-l@20261223T015100Z-00ff",
+            False,
+        ),
         ("time-group match001-v1 1 --feature-placement host e005-da3-fm", False),
     ],
 )
