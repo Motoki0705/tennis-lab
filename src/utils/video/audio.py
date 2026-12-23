@@ -65,6 +65,7 @@ def read_audio_mono(
             if other.index != stream.index:
                 other.discard = Discard.all
         if container_time and stream.start_time:
+            assert stream.time_base is not None
             start_sec = float(stream.start_time * stream.time_base)
             if start_sec < 0:
                 raise ValueError(f"Audio starts before the container: {path}")

@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.tennis_scene.human_annotation.sources import PreviewSource
+from src.tennis_scene.human_annotation.sources import READ_BEHIND, PreviewSource
 from src.utils.video.writer import save_video_rgb
 
 
@@ -44,6 +44,40 @@ class TestPreviewSource:
             backward = [decode_index(source.get_frame(i)) for i in reversed(range(6))]
             assert forward == list(range(6))
             assert backward == list(reversed(range(6)))
+
+    @pytest.mark.parametrize(
+        ("steps", "decoded"),
+        [
+            # The jump to 18 keeps the frames before it; walking back uses those up first.
+            (
+                [18, 17, 16, 18 - READ_BEHIND, 17 - READ_BEHIND, 0],
+                [*range(18 - READ_BEHIND, 19), *range(0, 18 - READ_BEHIND)],
+            ),
+            # Walking on needs no seek and decodes only what is shown.
+            ([2, 3, 4, 8], [2, 3, 4, 8]),
+        ],
+        ids=["back", "on"],
+    )
+    def test_steps_after_a_jump_are_ready_in_both_directions(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        steps: list[int],
+        decoded: list[int],
+    ) -> None:
+        video = tmp_path / "steps.mp4"
+        make_indexed_video(video)
+        with PreviewSource(video, tile_width=48, seek_grab_threshold=4) as source:
+            read, asked = source._reader.read, []
+
+            def noted(index: int) -> np.ndarray:
+                asked.append(index)
+                frame: np.ndarray = read(index)
+                return frame
+
+            monkeypatch.setattr(source._reader, "read", noted)
+            assert [decode_index(source.get_frame(i)) for i in steps] == steps
+            assert asked == decoded
 
     def test_cache_eviction_keeps_working(self, tmp_path: Path) -> None:
         video = tmp_path / "evict.mp4"

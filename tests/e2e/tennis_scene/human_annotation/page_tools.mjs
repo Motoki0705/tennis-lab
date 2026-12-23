@@ -41,18 +41,19 @@ export async function open({match, readOnly, viewport = {width: 1440, height: 90
   }
   // What is on screen, read from the pixels, next to what the page says about it.
   const pictures = () => page.evaluate(({rows, left, block, bits, width, height}) => [...document.querySelectorAll('.view:not([hidden])')].map(view => {
-    const still = view.querySelector('img'), canvas = Object.assign(document.createElement('canvas'), {width, height}), drawing = canvas.getContext('2d');
+    const still = view.querySelector('canvas'), canvas = Object.assign(document.createElement('canvas'), {width, height}), drawing = canvas.getContext('2d');
     drawing.drawImage(still.hidden ? view.querySelector('video') : still, 0, 0, width, height);
     const read = top => Array.from({length: bits}, (_, bit) => drawing.getImageData(left + block * bit + block / 2, top + block, 1, 1).data[1] > 128 ? 1 : 0)
       .reduce((number, bit) => number * 2 + bit, 0);
     return {camera: view.dataset.camera, outside: view.classList.contains('outside'), frame: read(rows.frame), moment: read(rows.moment), says: Number(view.dataset.frame)};
   }), facts.picture);
   // Waits for the paused pictures of a shared time and checks each of them against the pixels.
-  async function showing(time) {
+  // `atOnce`: right after a small step the server's picture counts too, before the <video> follows.
+  async function showing(time, {atOnce = false} = {}) {
     const {sources} = await project();
     const frames = Object.fromEntries(sources.map(source => [source.camera_id, Math.round((time + source.offset_sec) * source.fps)]));
-    await page.waitForFunction(expected => [...document.querySelectorAll('.view:not([hidden])')].every(view => view.classList.contains('outside')
-      || (Number(view.dataset.frame) === expected[view.dataset.camera] && view.dataset.picture === 'video')), frames).catch(async error => {
+    await page.waitForFunction(([expected, atOnce]) => [...document.querySelectorAll('.view:not([hidden])')].every(view => view.classList.contains('outside')
+      || (Number(view.dataset.frame) === expected[view.dataset.camera] && (atOnce || view.dataset.picture === 'video'))), [frames, atOnce]).catch(async error => {
       console.error(`expected ${JSON.stringify(frames)}, but the page shows`, await page.evaluate(() => ({time: document.getElementById('time').value,
         notices: [...document.querySelectorAll('.notice span')].map(notice => notice.textContent),
         views: [...document.querySelectorAll('.view:not([hidden])')].map(view => { const {currentTime, readyState, seeking, networkState, error} = view.querySelector('video');

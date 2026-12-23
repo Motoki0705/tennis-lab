@@ -258,7 +258,7 @@ class Studio {
   buildViews() {
     const {sources} = this.project;
     this.playback.setViews(sources.map((source, index) => {
-      const video = h('video', {playsInline: true}), still = h('img', {hidden: true, alt: ''});
+      const video = h('video', {playsInline: true}), still = h('canvas', {hidden: true});
       const caption = h('span', {className: 'caption'}), message = h('p', {className: 'missing'});
       const picture = h('div', {className: 'picture'}, video, still, h('span', {className: 'camera-name'}, source.camera_id), caption, message);
       picture.style.setProperty('--ratio', source.width / source.height);

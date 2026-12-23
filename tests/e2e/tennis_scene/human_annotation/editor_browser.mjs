@@ -17,7 +17,8 @@ try {
   assert.equal(await page.getAttribute('body', 'data-step'), 'sync');
   assert.match(await page.locator('#startup-notice:visible').textContent(), /creation_time/);
   assert.deepEqual((await showing(0)).map(({camera}) => camera), cameras);
-  await press('Period', 'Period', 'Period', 'Comma'); await showing(2 / fps);
+  for (const [key, frame] of [['Period', 1], ['Period', 2], ['Period', 3], ['Comma', 2]]) { await press(key); await showing(frame / fps, {atOnce: true}); }
+  await showing(2 / fps);
   await go('0:12.5'); await showing(12.5);
   await press('ArrowRight'); await showing(13.5);
 
