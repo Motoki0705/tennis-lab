@@ -19,6 +19,8 @@ from lib.git_environment import git_environment
 from .storage import CleanupError
 
 TOKEN_FILE = "tennis-lab-expiry-id"
+# Where Git keeps the changes an unfinished rebase or merge set aside.
+AUTOSTASHES = ("rebase-merge/autostash", "rebase-apply/autostash", "MERGE_AUTOSTASH")
 
 
 class QuarantineConflict(CleanupError):
@@ -434,65 +436,92 @@ def registrations(repo: Path, common: Path) -> list[dict[str, Any]]:
     return records
 
 
-def changes(path: Path, error: str | None) -> dict[str, Any]:
+def changes(path: Path, error: str | None, admin: Path) -> dict[str, Any]:
     """Describe local contents. ``unsaved`` names what a removal would lose for good.
 
     Ignored files (shared links, caches) count as discarded but not as unsaved.
     Commits on a branch survive removal, so only commits that no ref reaches count.
+    A missing directory can still hold such commits in its registration.
     """
-    if error or not path.exists():
-        return {
-            "discarded_changes": None,
-            "unsaved": None,
-            "changes_error": error or "worktree directory missing",
-        }
+    found: dict[str, Any] = {
+        "discarded_changes": None,
+        "unsaved": None,
+        "changes_error": error,
+    }
+    if error:
+        return found
+
+    # Name the registration. Discovery would describe the enclosing main checkout
+    # when .git is missing, and would re-register a tree moved to quarantine.
+    def inspect(cwd: Path, *arguments: str) -> str:
+        return git(cwd, "--git-dir", str(admin), *arguments, timeout=10)
+
     try:
-        # Include ignored and populated submodules; index flags may hide changes.
-        status = git(
-            path,
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--ignored=matching",
-            "--untracked-files=normal",
-            "--ignore-submodules=none",
-            timeout=10,
+        uncommitted = any((admin / name).exists() for name in AUTOSTASHES)
+        nested = (admin / "modules").is_dir() and any((admin / "modules").iterdir())
+        if path.exists():
+            tree = ("--work-tree", str(path))
+            # Include ignored and populated submodules; index flags may hide changes.
+            status = inspect(
+                path,
+                *tree,
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--ignored=matching",
+                "--untracked-files=normal",
+                "--ignore-submodules=none",
+            )
+            index = [
+                entry
+                for entry in inspect(path, *tree, "ls-files", "-v", "-s", "-z").split(
+                    "\0"
+                )
+                if entry
+            ]
+            hidden = any(entry[0].islower() or entry[0] == "S" for entry in index)
+            uncommitted |= hidden or any(
+                entry and not entry.startswith("!! ") for entry in status.split("\0")
+            )
+            nested |= any(
+                entry[2:].startswith("160000 ")
+                and os.path.lexists(path / entry.partition("\t")[2] / ".git")
+                for entry in index
+            )
+            found["discarded_changes"] = bool(status) or hidden
+        else:
+            found["changes_error"] = "worktree directory missing"
+        # A branch, even one without commits yet, outlives its worktree.
+        unreachable = not inspect(admin, "branch", "--show-current").strip() and bool(
+            inspect(
+                admin,
+                "rev-list",
+                "--max-count=1",
+                "HEAD",
+                "--not",
+                "--branches",
+                "--tags",
+                "--remotes",
+            )
         )
-        flags = git(path, "ls-files", "-v", "-z", timeout=10)
-        hidden = any(
-            entry and (entry[0].islower() or entry[0] == "S")
-            for entry in flags.split("\0")
-        )
-        unsaved = []
-        if hidden or any(e and not e.startswith("!! ") for e in status.split("\0")):
-            unsaved.append("uncommitted")
-        if git(
-            path,
-            "rev-list",
-            "--max-count=1",
-            "HEAD",
-            "--not",
-            "--branches",
-            "--tags",
-            "--remotes",
-            timeout=10,
-        ):
-            unsaved.append("unreachable_commits")
-        return {
-            "discarded_changes": bool(status) or hidden,
-            "unsaved": unsaved,
-            "changes_error": None,
-        }
-    except CleanupError as exc:
-        return {"discarded_changes": None, "unsaved": None, "changes_error": str(exc)}
+        found["unsaved"] = [
+            reason
+            for reason, present in (
+                ("uncommitted", uncommitted),
+                ("nested_repository", nested),
+                ("unreachable_commits", unreachable),
+            )
+            if present
+        ]
+    except (CleanupError, OSError) as exc:
+        found.update(discarded_changes=None, changes_error=str(exc))
+    return found
 
 
-def require_saved(path: Path) -> None:
+def require_saved(path: Path, admin: Path) -> None:
     """Refuse removal while work would be lost, or while that cannot be checked."""
-    if not path.exists():
-        return
-    found = changes(path, None)
-    if found["changes_error"]:
+    found = changes(path, None, admin)
+    if found["unsaved"] is None:
         raise CleanupError(f"cannot verify unsaved work: {found['changes_error']}")
     if found["unsaved"]:
         raise CleanupError(f"unsaved work remains: {', '.join(found['unsaved'])}")

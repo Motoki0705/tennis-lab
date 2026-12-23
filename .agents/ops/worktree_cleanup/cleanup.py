@@ -120,6 +120,15 @@ class Cleaner:
                 }
             record = state.records[key]
             if (
+                record["path"] != row["path"]
+                and record["phase"] == "stopping"
+                and not _quarantined(record)
+            ):
+                # Its removal was refused or interrupted before anything moved,
+                # and the owner has moved it since. Decide again from the start.
+                record["phase"] = "observed"
+                record.pop("quarantine", None)
+            if (
                 record["path"] != row["path"] and record["phase"] != "observed"
             ) or record["admin_identity"] != row["admin_identity"]:
                 raise CleanupError(
@@ -157,7 +166,9 @@ class Cleaner:
         deadline = row["created_at_ns"] + LIFETIME_NS
         target = error is None
         found = inventory.changes(
-            Path(row["quarantine"] if _quarantined(row) else row["path"]), error
+            Path(row["quarantine"] if _quarantined(row) else row["path"]),
+            error,
+            Path(row["admin"]),
         )
         keep = bool(found["unsaved"]) and _in_place(row)
         return {
@@ -220,7 +231,7 @@ class Cleaner:
                 raise CleanupError(
                     "worktree registration disappeared before expiry intent"
                 )
-            inventory.require_saved(path)
+            inventory.require_saved(path, Path(row["admin"]))
             row.update(
                 _with_record_identity(live, row),
                 quarantine=str(quarantine),
@@ -254,7 +265,7 @@ class Cleaner:
             ):
                 raise CleanupError("worktree claimed by agent-workflows during expiry")
             if _in_place(row):
-                inventory.require_saved(path)
+                inventory.require_saved(path, Path(row["admin"]))
 
         # Stop attempts are replayed after interruption; stopped is never success.
         live = self.current(row)
@@ -312,6 +323,16 @@ class Cleaner:
             state.save()
         # Last reference check precedes Git unregistration and filesystem removal.
         self.stopper.confirm_references(quarantine, original=path)
+        if live is not None and quarantine.exists():
+            # Nothing can write here any more. Work which arrived after the check
+            # before the rename goes back to its owner.
+            try:
+                inventory.require_saved(quarantine, Path(row["admin"]))
+            except CleanupError:
+                row["phase"] = "stopping"
+                state.save()  # An interrupted return is decided again from here.
+                inventory.restore_quarantine(path, quarantine)
+                raise
         inventory.unregister(self.common, row)
         if self.current(row) is not None:
             raise CleanupError("Git registration remains after forced removal")
@@ -359,7 +380,9 @@ class Cleaner:
                         saved = state.records[entry["id"]]
                         migration.require_ready(saved)
                         if _in_place(saved):
-                            inventory.require_saved(Path(entry["path"]))
+                            inventory.require_saved(
+                                Path(entry["path"]), Path(saved["admin"])
+                            )
                         physical = Path(saved.get("quarantine") or entry["path"])
                         if saved.get("filesystem_migration", {}).get(
                             "registration_lost"

@@ -244,6 +244,145 @@ def test_work_written_while_stopping_cancels_removal_and_is_kept_afterwards(
     assert not path.exists()
 
 
+@pytest.mark.parametrize("moment", ["before_rename", "after_rename"])
+def test_work_written_after_the_last_check_returns_to_its_original_path(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    path = lab.add()
+    lab.now += LIFETIME
+    rename, stop_moved = (
+        lab.inventory.quarantine_tree,
+        lab.lifecycle.Stopper.stop_moved,
+    )
+
+    def write_then_rename(source: Path, *args: Any) -> None:
+        (source / "late").write_text("written late")
+        rename(source, *args)
+
+    def write_then_stop(self: Any, root: Path, original: Path) -> None:
+        (root / "late").write_text("written late")
+        stop_moved(self, root, original)
+
+    with monkeypatch.context() as patch:
+        if moment == "before_rename":
+            patch.setattr(lab.inventory, "quarantine_tree", write_then_rename)
+        else:
+            patch.setattr(lab.lifecycle.Stopper, "stop_moved", write_then_stop)
+        code, report = lab.cleaner().run(cleanup=True)
+    assert code == 1 and "unsaved work remains" in report["results"][0]["error"]
+    for _ in range(2):  # The returned worktree is an ordinary kept one.
+        assert (path / "late").read_text() == "written late"
+        assert lab.git("status", "--porcelain", cwd=path) == "?? late"
+        assert lab.run(cleanup=True)["entries"][0]["protected_by"] == "unsaved-work"
+    lab.git("add", ".", cwd=path)
+    lab.git("commit", "-qm", "saved", cwd=path)
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+    assert not path.exists()
+
+
+def test_a_kept_worktree_can_be_moved_without_blocking_the_others(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, other = lab.add(), lab.add("other")
+    moved = path.with_name("renamed")
+    lab.now += LIFETIME
+    lab.git("worktree", "lock", "--reason", "agent-workflows", str(other))
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            lab.lifecycle.Stopper,
+            "stop",
+            lambda *_: (path / "late").write_text("written during the stop"),
+        )
+        assert lab.cleaner().run(cleanup=True)[0] == 1
+    lab.git("worktree", "unlock", str(other))
+    lab.git("worktree", "move", str(path), str(moved))
+    report = lab.run(cleanup=True)
+    assert [r["path"] for r in report["results"] if r["deleted"]] == [str(other)]
+    assert (moved / "late").read_text() == "written during the stop"
+
+
+def test_missing_gitfile_does_not_hide_unsaved_work(lab: Lab) -> None:
+    path = lab.add()
+    (path / "tracked").write_text("work in progress")
+    (path / ".git").unlink()
+    lab.now += LIFETIME
+    (entry,) = lab.run(cleanup=True)["entries"]
+    assert entry["unsaved"] == ["uncommitted"]
+    assert (path / "tracked").read_text() == "work in progress"
+
+
+def test_missing_directory_keeps_the_only_reference_to_a_commit(lab: Lab) -> None:
+    path = lab.add()
+    leave_unsaved(lab, path, "detached")
+    head = lab.git("rev-parse", "HEAD", cwd=path)
+    moved = lab.repo.parent / "moved"
+    shutil.move(path, moved)
+    lab.now += LIFETIME
+    (entry,) = lab.run(cleanup=True)["entries"]
+    assert entry["unsaved"] == ["unreachable_commits"]
+    assert lab.git("rev-parse", "HEAD", cwd=moved) == head
+    lab.git("branch", "rescued", head)
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+
+
+@pytest.mark.parametrize("kind", ["submodule", "nested"])
+def test_repositories_inside_a_worktree_are_kept(lab: Lab, kind: str) -> None:
+    if kind == "submodule":
+        source = lab.repo.parent / "source"
+        source.mkdir()
+        lab.git("init", "-q", "-b", "main", cwd=source)
+        lab.git("commit", "-q", "--allow-empty", "-m", "first", cwd=source)
+        allow = ("-c", "protocol.file.allow=always", "submodule")
+        lab.git(*allow, "add", "-q", str(source), "inner")
+        lab.git("commit", "-qm", "add submodule")
+        path = lab.add()
+        lab.git(*allow, "update", "--init", "-q", cwd=path)
+    else:
+        path = lab.add()
+        (path / "inner").mkdir()
+        lab.git("init", "-q", cwd=path / "inner")
+    lab.git("commit", "-q", "--allow-empty", "-m", "only here", cwd=path / "inner")
+    lab.git("add", "inner", cwd=path)
+    lab.git("commit", "-qm", "record the inner commit", cwd=path)
+    assert lab.git("status", "--porcelain", cwd=path) == ""
+    lab.now += LIFETIME
+    (entry,) = lab.run(cleanup=True)["entries"]
+    assert entry["unsaved"] == ["nested_repository"]
+    assert (path / "inner/.git").exists()
+
+
+def test_changes_set_aside_by_an_unfinished_rebase_are_kept(lab: Lab) -> None:
+    path = lab.add()
+    lab.git("commit", "-q", "--allow-empty", "-m", "second", cwd=path)
+    (path / "tracked").write_text("work in progress")
+    editor = "sequence.editor=sed -i 1ibreak"
+    lab.git("-c", editor, "rebase", "-qi", "--autostash", "HEAD~1", cwd=path)
+    assert lab.git("status", "--porcelain", cwd=path) == ""
+    lab.now += LIFETIME
+    (entry,) = lab.run(cleanup=True)["entries"]
+    assert entry["unsaved"] == ["uncommitted"]
+    lab.git("rebase", "--abort", cwd=path)
+    assert (path / "tracked").read_text() == "work in progress"
+
+
+@pytest.mark.parametrize("ref", ["refs/tags/kept", "refs/remotes/origin/kept"])
+def test_commits_reached_by_a_tag_or_remote_do_not_keep_a_worktree(
+    lab: Lab, ref: str
+) -> None:
+    path = lab.add()
+    leave_unsaved(lab, path, "detached")
+    lab.git("update-ref", ref, "HEAD", cwd=path)
+    lab.now += LIFETIME
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+
+
+def test_branch_without_commits_does_not_fail_every_run(lab: Lab) -> None:
+    path = lab.repo / ".claude/worktrees/orphan"
+    lab.git("worktree", "add", "-q", "--orphan", "-b", "orphan", str(path))
+    lab.now += LIFETIME
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+
+
 def test_migrates_existing_birth_and_never_uses_mtime_or_commits(lab: Lab) -> None:
     path = lab.add()
     lab.now = BORN + LIFETIME - 1
