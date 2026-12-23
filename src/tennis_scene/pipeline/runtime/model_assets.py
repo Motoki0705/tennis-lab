@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -35,7 +35,7 @@ def people_model_names(values: Mapping[str, object]) -> tuple[DetectorName, Pose
     return detector, pose
 
 
-@lru_cache(maxsize=128)
+@cache  # Unbounded: one DINOv3 repository alone has more files than a small LRU keeps.
 def _asset_digest(path: Path, stat_identity: tuple[int, ...]) -> str:
     digest: str = dual_sha256(path)
     return digest
