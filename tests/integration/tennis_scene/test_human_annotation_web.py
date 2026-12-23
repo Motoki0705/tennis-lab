@@ -49,6 +49,14 @@ def test_ranged_media_and_exact_source_frame(web_client):
     assert client.get("/api/frame/1/7.5").status_code == 422
 
 
+def test_a_recording_that_can_no_longer_be_read_is_reported_in_words(web_client):
+    client, runtime = web_client
+    runtime.video_paths[1].write_bytes(b"")
+    response = client.get("/api/frame/1/7")
+    assert response.status_code == 500
+    assert response.json() == {"detail": "コマ 7 を取り出せませんでした"}
+
+
 def test_media_stops_reading_and_closes_file_after_disconnect(web_client, monkeypatch):
     client, runtime = web_client
     file_size = 1024 * 1024

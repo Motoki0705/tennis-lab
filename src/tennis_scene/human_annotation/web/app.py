@@ -34,6 +34,7 @@ from src.tennis_scene.human_annotation.web.service import (
     EditPreview,
     RevisionConflict,
 )
+from src.utils.video import VideoReadError
 
 STATIC = Path(__file__).parent / "static"
 STATIC_TYPES = {
@@ -267,7 +268,11 @@ def create_app(
             raise HTTPException(404, "Camera not found")
         if not 0 <= index < sources[camera].info.frame_count:
             raise HTTPException(404, "Frame not found")
-        success, data = cv2.imencode(".jpg", sources[camera].get_frame(index))
+        try:
+            picture = sources[camera].get_frame(index)
+        except VideoReadError as error:
+            raise HTTPException(500, f"コマ {index} を取り出せませんでした") from error
+        success, data = cv2.imencode(".jpg", picture)
         if not success:
             raise HTTPException(500, "Preview encoding failed")
         return Response(data.tobytes(), media_type="image/jpeg")

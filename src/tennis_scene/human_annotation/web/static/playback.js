@@ -2,7 +2,8 @@
 // stopping never blanks the screen. A paused frame counts as exact only after the browser
 // has reported the time stamp of the picture on screen; otherwise the server's frame is used.
 // Small steps show the server's frame first: it has the neighbours at hand, while the browser
-// decodes from the last key frame for every seek.
+// decodes from the last key frame for every seek. Far jumps leave the server alone, because both
+// of them decoding at once takes longer; it gets ready while the person looks at the picture.
 import {clamp, clock, frameAt, frameOfMediaTime, insideFrame, roundHalfEven, timeOfFrame} from './core.js';
 
 const SLOW_MS = 3000; // a seek that takes longer: show the server's frame meanwhile
@@ -10,8 +11,9 @@ const REPORT_MS = 300; // a finished seek has reported its picture by then, or t
 const AIMS = [0.5, 0.25]; // the part of the frame's display time to seek to, one attempt each
 const MAX_UNCONFIRMED = 3; // frames in a row without a confirmed picture before using the server only
 const NEARBY = 24; // frames; a longer way is no small step, and the server has to seek as well
+const READY_MS = 200; // a picture stays this long: the server gets ready for small steps from it
+const LATE_MS = 100; // a small step the server has not answered by then: the <video> tries as well
 const REST_MS = 400; // the person has stopped stepping: the <video> follows to the frame on screen
-const READY_MS = 150; // a picture stays this long: the server gets ready for small steps from it
 const RESYNC_SEC = 0.4; // farther apart than this, a following camera jumps
 
 export class CameraView {
@@ -23,27 +25,30 @@ export class CameraView {
     this.wanted = null; // frame the paused picture has to show, null outside the recording
     this.shown = null; // frame the <video> is known to show
     this.pending = null; // frame being sought for the paused picture
+    this.idle = null; // timer until the server gets ready
     this.rest = null; this.rested = false; // after a small step: the timer, and whether the <video> may follow
+    this.request = null; // to the server: one at a time, so that nothing piles up there
     this.asked = null; // frame last asked of the server, which has the neighbours of that one at hand
     this.stillFrame = null; // frame of the server picture on top of the <video>
+    this.substitute = false; // the browser could not show the wanted frame by itself
     this.queued = null; // playback position to seek once the current seek is done
     this.ticket = 0; // outdates the callbacks of earlier seeks
-    this.unconfirmed = 0; this.request = null; this.unplayable = false;
+    this.unconfirmed = 0; this.unplayable = false;
     this.fromServer = typeof this.video.requestVideoFrameCallback !== 'function';
     this.video.addEventListener('seeked', () => {
       if (this.queued !== null) this.jump(this.queued);
       else if (this.pending !== null) this.limit(REPORT_MS);
-      else if (this.wanted === null) this.clearStill(); // playing on from here
+      else if (this.wanted === null) this.hideStill(); // playing on from here
       else this.advance();
     });
     this.video.addEventListener('error', () => {
       if (!this.attached) return;
-      this.unplayable = this.fromServer = true; this.abandon(); this.hooks.failed(this); this.advance();
+      this.unplayable = this.fromServer = this.substitute = true; this.abandon(); this.hooks.failed(this); this.advance();
     });
   }
   get ready() { return this.shown !== null || this.stillFrame !== null || this.root.classList.contains('outside'); }
   get position() { return this.queued ?? this.video.currentTime; }
-  get nearby() { const from = this.stillFrame ?? this.shown; return from !== null && Math.abs(this.wanted - from) <= NEARBY; }
+  near(frame) { return frame !== null && Math.abs(this.wanted - frame) <= NEARBY; }
 
   attach() {
     if (this.attached) return;
@@ -54,10 +59,10 @@ export class CameraView {
   // Dropping the source also ends the HTTP stream and frees the decoder and its buffers.
   release() {
     if (!this.attached) return;
-    this.attached = false; this.abandon(); this.clearStill();
+    this.attached = false; this.abandon(); this.hideStill(); this.request?.controller.abort(); this.request = null;
     this.wanted = this.shown = this.queued = null;
     this.video.pause(); this.video.removeAttribute('src'); this.video.load();
-    this.outside(false); this.caption.textContent = '';
+    this.outside(false); this.unlabel();
   }
   setRate(rate) {
     if (Math.abs(this.video.playbackRate - rate) > 0.004) this.video.playbackRate = rate;
@@ -69,16 +74,16 @@ export class CameraView {
 
   // ---- paused picture
   show(frame) {
-    if (frame !== this.wanted) this.rested = false;
+    if (frame !== this.wanted) { this.rested = false; this.substitute = this.fromServer; }
     this.wanted = frame; this.outside(frame === null);
-    if (frame === null) { this.abandon(); this.clearStill(); this.caption.textContent = ''; this.hooks.shown(this); return; }
+    if (frame === null) { this.abandon(); this.hideStill(); this.unlabel(); this.hooks.shown(this); return; }
     this.advance();
   }
   advance() {
     if (!this.attached || this.wanted === null) return;
-    if (this.fromServer) { void this.fetchStill(true); return; }
+    if (this.fromServer) { void this.askServer(); return; }
     if (this.shown === this.wanted) { this.confirmed(); return; }
-    if (this.nearby && !this.rested) { this.step(); return; }
+    if (this.near(this.stillFrame ?? this.shown) && !this.rested) { this.follow(); void this.askServer(); return; }
     if (this.pending !== null) return; // one seek at a time; the newest frame follows it
     this.endStep(); this.shown = null;
     // A picture is reported before its seek is over. Reports get lost when seeks overlap, so
@@ -86,10 +91,10 @@ export class CameraView {
     if (this.video.seeking) { this.limit(SLOW_MS); return; }
     this.pending = this.wanted; this.aim(0);
   }
-  step() {
+  // After a small step the <video> comes later.
+  follow() {
     this.endStep();
-    this.rest = setTimeout(() => { this.rest = null; this.rested = true; this.advance(); }, REST_MS);
-    void this.fetchStill(false);
+    this.rest = setTimeout(() => { this.rest = null; this.rested = true; this.advance(); }, this.stillFrame === this.wanted ? REST_MS : LATE_MS);
   }
   aim(attempt) {
     this.attempt = attempt; ++this.ticket;
@@ -110,68 +115,71 @@ export class CameraView {
     });
   }
   confirmed() {
-    this.endStep(); this.clearStill(); this.describe(this.shown); this.hooks.shown(this);
-    if (this.asked === null || Math.abs(this.asked - this.shown) > NEARBY) this.idle = setTimeout(() => this.prepare(), READY_MS);
-  }
-  // Otherwise the first small step would wait until the server has found the place.
-  async prepare() {
-    this.asked = this.shown;
-    try { await (await fetch(`api/frame/${this.index}/${this.shown}`)).blob(); } catch { this.asked = null; } // the step itself will tell
+    this.endStep(); this.hideStill(); this.describe(this.shown); this.hooks.shown(this);
+    if (!this.near(this.asked)) this.idle = setTimeout(() => this.askServer(), READY_MS);
   }
   notConfirmed(ticket) {
     if (ticket !== this.ticket) return;
     if (document.hidden) { this.abandon(); return; } // nothing is drawn; asked again when visible
     if (this.video.seeking || this.video.readyState < 2) { // merely slow: keep waiting for the video
-      void this.fetchStill(true); this.limit(SLOW_MS); return;
+      this.substitute = true; void this.askServer(); this.limit(SLOW_MS); return;
     }
     const current = this.pending !== null && this.pending === this.wanted;
     if (current && this.attempt + 1 < AIMS.length) { this.aim(this.attempt + 1); return; }
     this.abandon();
     if (!current) { this.advance(); return; }
     if (++this.unconfirmed >= MAX_UNCONFIRMED) { this.fromServer = true; this.hooks.serverFrames(this); }
-    void this.fetchStill(true);
+    this.substitute = true; void this.askServer();
   }
   abandon() { ++this.ticket; this.pending = null; clearTimeout(this.timer); this.endStep(); }
-  endStep() { clearTimeout(this.rest); clearTimeout(this.idle); this.rest = null; }
-  // `substitute`: the browser could not show the frame by itself, and the caption says so.
-  async fetchStill(substitute) {
-    if (this.request) return; // one at a time; the newest follows
-    if (this.stillFrame === this.wanted) { this.describe(this.wanted, substitute); return; }
-    const request = this.request = new AbortController(), frame = this.asked = this.wanted;
+  endStep() { clearTimeout(this.idle); clearTimeout(this.rest); this.rest = null; }
+  // Its picture is shown unless the <video> was first.
+  async askServer() {
+    if (this.request) return;
+    if (this.stillFrame === this.wanted) { this.describe(this.wanted); return; }
+    const controller = new AbortController(), request = this.request = {controller, needless: false}, frame = this.asked = this.wanted;
     try {
-      const response = await fetch(`api/frame/${this.index}/${frame}`, {signal: request.signal});
+      const response = await fetch(`api/frame/${this.index}/${frame}`, {signal: controller.signal});
       if (!response.ok) throw new Error((await response.json()).detail);
       const image = await createImageBitmap(await response.blob());
-      if (this.request !== request) { image.close(); return; }
-      // The picture changes together with its number; an <img> would still be loading.
-      this.still.width = image.width; this.still.height = image.height;
-      this.still.getContext('bitmaprenderer').transferFromImageBitmap(image);
-      this.still.hidden = false; this.stillFrame = frame;
-      this.describe(frame, substitute); this.hooks.shown(this);
+      if (controller.signal.aborted || request.needless || this.wanted === null || this.shown === this.wanted) image.close(); else this.draw(image, frame);
     } catch (error) {
-      if (!request.signal.aborted) this.hooks.failed(this, error);
+      if (!controller.signal.aborted) this.hooks.failed(this, error);
       return;
     } finally { if (this.request === request) this.request = null; }
-    if (this.wanted !== null && this.wanted !== frame && this.shown !== this.wanted) void this.fetchStill(substitute);
+    // The person has moved on meanwhile; a far jump is left to the <video>.
+    if (this.wanted === null || this.wanted === frame) return;
+    if (this.shown === this.wanted) this.confirmed(); else if (this.rest !== null || this.substitute) void this.askServer();
   }
-  clearStill() {
-    this.request?.abort(); this.request = null; this.stillFrame = null; this.still.hidden = true;
+  // The picture changes together with its number; an <img> would still be loading.
+  draw(image, frame) {
+    this.still.width = image.width; this.still.height = image.height;
+    this.still.getContext('bitmaprenderer').transferFromImageBitmap(image);
+    this.still.hidden = false; this.stillFrame = frame;
+    this.describe(frame); this.hooks.shown(this);
+    if (this.rest !== null) this.follow();
   }
-  describe(frame, substitute = false) {
+  // The <video> is shown from now on, so a picture that is still on its way would only be older.
+  hideStill() {
+    this.stillFrame = null; this.still.hidden = true;
+    if (this.request) this.request.needless = true;
+  }
+  describe(frame) {
     this.root.dataset.frame = frame; this.root.dataset.picture = this.stillFrame === null ? 'video' : 'server';
-    this.caption.textContent = `元動画 ${clock(frame / this.source.fps)} · コマ ${frame}${substitute ? '（サーバーの画像）' : ''}`;
+    const note = this.stillFrame !== null && this.substitute ? '（サーバーの画像）' : '';
+    this.caption.textContent = `元動画 ${clock(frame / this.source.fps)} · コマ ${frame}${note}`;
   }
+  unlabel() { delete this.root.dataset.frame; this.caption.textContent = ''; }
 
   // ---- playback
   start(local, rate) {
-    this.abandon(); this.request?.abort(); this.request = null; this.outside(false); this.wanted = null;
-    delete this.root.dataset.frame; this.caption.textContent = '';
+    this.abandon(); this.outside(false); this.unlabel(); this.wanted = null;
     this.setRate(rate);
     // The <video> usually has the paused picture already, so playing on from it needs no seek. Right
     // after a small step the server's picture stays on top until the <video> has got there.
     const {fps} = this.source, there = this.shown ?? Math.floor(this.position * fps + 0.01);
     if (there !== roundHalfEven(local * fps)) this.jump(local);
-    if (!this.video.seeking) this.clearStill();
+    if (!this.video.seeking) this.hideStill();
     this.watch();
     return this.video.play();
   }
