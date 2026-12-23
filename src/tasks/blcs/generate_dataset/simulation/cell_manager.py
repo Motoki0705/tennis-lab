@@ -460,15 +460,3 @@ class CellManager:
     def get_all_cell_ids(self) -> list[int]:
         """Get all valid cell IDs (0-8)."""
         return list(range(NUM_CELLS_PER_SIDE))
-
-    def get_court_cell_ids(self) -> list[int]:
-        """Get in-court cell IDs (0-5)."""
-        return list(range(NUM_IN_COURT_CELLS))
-
-    def get_exterior_cell_ids(self) -> list[int]:
-        """Get out-court cell IDs (6-8)."""
-        return list(range(NUM_IN_COURT_CELLS, NUM_CELLS_PER_SIDE))
-
-    def get_service_box_cell_ids(self) -> list[int]:
-        """Get service box cell IDs (0=deuce, 1=ad)."""
-        return [0, 1]

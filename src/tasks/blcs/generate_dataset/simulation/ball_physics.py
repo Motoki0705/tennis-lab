@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from enum import Enum
 from typing import TYPE_CHECKING
 
 import torch
@@ -27,15 +26,12 @@ from src.utils.physics.ball import (
     TENNIS_BALL,
     BallField,
     SurfaceProperties,
-    acceleration,
     ground_bounce,
     semi_implicit_euler_step,
     surface_properties,
 )
 from src.utils.schema.court import (
     HALF_DOUBLES_WIDTH,
-    HALF_LENGTH,
-    HALF_SINGLES_WIDTH,
     X_MAX,
     X_MIN,
     Y_MAX,
@@ -182,24 +178,6 @@ class BallState:
         )
 
 
-class CollisionType(Enum):
-    """Type of collision event."""
-
-    NONE = "none"
-    BOUNCE = "bounce"
-    NET = "net"
-    FENCE = "fence"
-
-
-@dataclass
-class SimulationEvent:
-    """Record of a simulation event."""
-
-    event_type: CollisionType
-    time_step: int
-    position: Tensor
-
-
 class BallPhysics:
     """Tennis ball physics simulation.
 
@@ -240,10 +218,6 @@ class BallPhysics:
                 wind=self.wind_vec,
             )
         return self._field
-
-    def compute_acceleration(self, state: BallState) -> Tensor:
-        """Acceleration [3] from the shared force model."""
-        return acceleration(state.velocity, state.spin, self.field)
 
     def step(self, state: BallState) -> BallState:
         """Advance ball state by one semi-implicit Euler step of ``dt``."""
@@ -573,26 +547,6 @@ class BallPhysics:
             velocity=new_vel,
             spin=state.spin.clone(),
         )
-
-    def is_in_singles_court(self, pos: Tensor, target_side: str) -> bool:
-        """Check if position is within singles court on target side.
-
-        Args:
-            pos: Position [3] (x, y, z).
-            target_side: ``"near"`` (y < 0) or ``"far"`` (y > 0).
-
-        Returns:
-            True if in singles court on target side.
-        """
-        x, y = pos[0].item(), pos[1].item()
-
-        if abs(x) > HALF_SINGLES_WIDTH:
-            return False
-
-        if target_side == "far":
-            return bool(0 < y <= HALF_LENGTH)
-        else:
-            return bool(-HALF_LENGTH <= y < 0)
 
     def normalize_position(self, pos: Tensor) -> Tensor:
         """Normalize metre-valued position with the fixed court contract.

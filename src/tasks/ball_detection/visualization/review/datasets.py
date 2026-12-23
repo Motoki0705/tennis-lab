@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol
@@ -361,12 +360,6 @@ class BallDatasetCatalog:
     def overview(self, dataset_id: str) -> dict[str, Any]:
         self.store(dataset_id)
         return self._overviews[dataset_id]
-
-    def iter_scene_refs(self) -> Iterator[SceneRef]:
-        """Yield every scene reference across all datasets."""
-        for spec in self.specs():
-            yield from self._scene_refs(spec)[0]
-
 
 def split_scene_id(scene: str) -> tuple[str, str]:
     """Split an opaque scene id into ``(dataset_id, local_id)``."""
