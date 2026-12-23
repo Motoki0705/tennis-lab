@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from alembic.script import ScriptDirectory
-from sqlalchemy import CheckConstraint, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, Index, UniqueConstraint
 
 from src.tennis_scene.analytics.db.connection import migration_config
 from src.tennis_scene.analytics.db.models import Base
@@ -93,8 +93,8 @@ def test_domain_tables_enforce_ownership_and_index_the_team_prefix(
     assert not table.c.owner_team_id.nullable
     assert not table.c.visibility.nullable
     assert table.c.visibility.server_default.arg == "team"
-    assert table.c.created_at.type.timezone
-    assert table.c.updated_at.type.timezone
+    for column in (table.c.created_at, table.c.updated_at):
+        assert isinstance(column.type, DateTime) and column.type.timezone
     assert any(
         isinstance(constraint, CheckConstraint)
         and str(constraint.sqltext)
@@ -102,12 +102,13 @@ def test_domain_tables_enforce_ownership_and_index_the_team_prefix(
         for constraint in table.constraints
     )
     # PostgreSQL also creates an index for each unique constraint.
-    unique_keys = (
-        constraint for constraint in table.constraints if isinstance(constraint, UniqueConstraint)
-    )
+    indexes: list[Index | UniqueConstraint] = [
+        *table.indexes,
+        *(item for item in table.constraints if isinstance(item, UniqueConstraint)),
+    ]
     assert any(
         len(index.columns) > 1 and list(index.columns)[0] is table.c.owner_team_id
-        for index in (*table.indexes, *unique_keys)
+        for index in indexes
     )
     direct_fk = [
         constraint

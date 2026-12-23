@@ -46,7 +46,7 @@ PLAN_SCHEMA = "court_scale_candidate_plan_v1"
 
 
 def scene_geometry_id(layout: MultiCourtLayout, cameras: Sequence[SceneCamera]) -> str:
-    value = layout.to_dict()
+    value: dict[str, Any] = layout.to_dict()
     value["courts"] = sorted(value["courts"], key=lambda c: c["court_instance_id"])
     return str(
         stable_id(
@@ -141,9 +141,10 @@ def point_record(
         projection = None
         reasons.append(str(error))
     if projection is not None:
+        courts: Any = projection["courts"]
         in_frame = sum(
             p["in_frame"]
-            for c in projection["courts"]
+            for c in courts
             for cls in c["classes"]
             for p in cls["points"]
         )

@@ -25,6 +25,10 @@ import yaml
 from omegaconf import DictConfig, OmegaConf
 
 from src.tasks.court_detection.data.bundle_state import deserialize_target_bundle
+from src.tasks.court_detection.data.contracts import (
+    CourtDenseTargetKind,
+    CourtTargetKind,
+)
 from src.tasks.court_detection.inference.checkpoint import CourtInferenceSpec
 
 COURT_TASK = "court_detection"
@@ -45,7 +49,7 @@ class CheckpointMetadataError(ValueError):
 class CourtHeadSpec:
     """One trained head recovered from the checkpoint's serialized bundle."""
 
-    kind: str
+    kind: CourtTargetKind
     schema: str
     output_channels: int
     channel_names: tuple[str, ...]
@@ -76,7 +80,7 @@ class CourtCheckpointInfo:
     def kinds(self) -> tuple[str, ...]:
         return tuple(spec.kind for spec in self.heads)
 
-    def dense_schemas(self) -> dict[str, str]:
+    def dense_schemas(self) -> dict[CourtDenseTargetKind, str]:
         return {spec.kind: spec.schema for spec in self.heads if spec.kind != "kp"}
 
     def keypoint_channel_names(self) -> tuple[str, ...]:

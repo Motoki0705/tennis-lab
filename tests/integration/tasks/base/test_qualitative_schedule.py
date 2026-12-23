@@ -8,6 +8,7 @@ import pytest
 import pytorch_lightning as pl
 import torch
 from PIL import Image
+from PIL.GifImagePlugin import GifImageFile
 from pytorch_lightning.callbacks import ModelCheckpoint
 from pytorch_lightning.loggers import TensorBoardLogger
 from torch.utils.data import DataLoader, TensorDataset
@@ -124,6 +125,7 @@ def test_sparse_validation_writes_gifs_at_training_epoch_thresholds(
     assert [int(path.parent.name.removeprefix("epoch_")) + 1 for path in artifacts] == expected
     for path in artifacts:
         with Image.open(path) as gif:
+            assert isinstance(gif, GifImageFile)
             assert gif.n_frames == 2
 
 

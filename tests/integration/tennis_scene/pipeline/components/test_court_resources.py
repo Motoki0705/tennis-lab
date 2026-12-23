@@ -24,7 +24,7 @@ def external_court_pair(tmp_path: Path, *, legacy: bool = False) -> tuple[CourtK
     configs = [make_court_kp_config(tmp_path / name) for name in ("first", "second")]
     checkpoint = configs[0].checkpoint
     checkpoint.parent.mkdir(parents=True)
-    config = OmegaConf.to_container(_compose("synthetic_court"), resolve=True)
+    config: Any = OmegaConf.to_container(_compose("synthetic_court"), resolve=True)
     if legacy:
         config["model"]["encoder"]["checkpoint_path"] = "dinov3/checkpoints/" + Path(config["model"]["encoder"]["checkpoint_path"]).name
     bundle = serialize_target_bundle(_bundle())

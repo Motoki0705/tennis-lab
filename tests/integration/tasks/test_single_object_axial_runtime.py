@@ -106,7 +106,7 @@ def test_axial_checkpoint_roundtrip_preserves_predictions(
     torch.save(checkpoint, path)
     resolver = build_path_resolver(config)
     predictor_type = BLCSPredictor if task == "blcs" else PLCSPredictor
-    predictor = predictor_type.load_from_checkpoint(
+    predictor: Any = predictor_type.load_from_checkpoint(
         path, resolver=resolver, device="cpu"
     )
     binding = bind_model_io(predictor.model, predictor.io_adapter)

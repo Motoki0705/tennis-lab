@@ -432,7 +432,7 @@ def test_geometry_reference_generation_persists_and_reads_s4_row_ids(
     assert _cli(capsys, *args) == baseline
 
     # Remove only the snapshots protected by each newer guard before testing the next one.
-    snapshots = MetricSnapshot.__table__
+    snapshots = Base.metadata.tables["metric_snapshots"]
     with postgres_db.begin() as connection:
         connection.execute(snapshots.delete().where(snapshots.c.metric_id.in_(SERVE_METRIC_AXES.keys())))
     assert main(("db", "downgrade", "0010")) == 1
