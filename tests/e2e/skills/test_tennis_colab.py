@@ -258,10 +258,13 @@ def test_exec_does_not_report_an_already_failed_job_as_started(
     world: ColabWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     world("start", "s")
-    world("exec", "s", "--job", "run", "--wait", "--", "false", expected=3)
+    absent = ("--", ".venv/bin/python")
+    failed = world("exec", "s", "--job", "run", "--wait", *absent, expected=3)
+    message = "Cannot start .venv/bin/python: No such file or directory"
+    assert failed["last_output"] == [message]
     quick = {"job_id": "run", "status": "failed"}
     monkeypatch.setattr(sys.modules["colab_jobs"], "_submit", lambda *_: quick)
-    assert world("exec", "s", "--", "false", expected=3)["returncode"] == 1
+    assert world("exec", "s", *absent, expected=3)["returncode"] == 127
 
 
 def test_waiting_tells_an_unfinished_job_from_a_failed_one(world: ColabWorld) -> None:

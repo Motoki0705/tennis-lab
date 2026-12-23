@@ -470,8 +470,12 @@ def launch_command(request_path: Path) -> int:
         return 125
     with open(os.devnull, "rb") as stream:
         os.dup2(stream.fileno(), 0)
-    request = read_json(request_path)
-    os.execvpe(request["argv"][0], request["argv"], os.environ)
+    argv = read_json(request_path)["argv"]
+    try:
+        os.execvpe(argv[0], argv, os.environ)
+    except OSError as error:
+        print(f"Cannot start {argv[0]}: {error.strerror}", file=sys.stderr)
+        return 127  # What a shell returns for a command that it cannot find.
 
 
 def _run_job(job_id: str) -> int:
