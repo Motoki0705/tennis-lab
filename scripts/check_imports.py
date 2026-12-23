@@ -1,8 +1,10 @@
 """Find imports of repository modules or names that do not exist, without importing them.
 
-Ruff checks one file at a time, and mypy runs here with ``--follow-imports=skip``, so a
-renamed function or a deleted module can leave broken imports in files that no unit test
-loads. This check parses every file once and compares the imports with the definitions.
+Ruff checks one file at a time, and the commit hook runs mypy with
+``--follow-imports=skip``, so a renamed function or a deleted module can leave broken
+imports in files that no unit test loads. This check parses every file once, including
+``scripts``, ``.agents`` and ``.spin``, which ``spin typecheck --cross-module`` leaves out,
+and compares the imports with the definitions.
 """
 
 from __future__ import annotations
