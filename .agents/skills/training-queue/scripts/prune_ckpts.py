@@ -16,7 +16,7 @@ This helper is **manual** (issue: "ckpt 消去はマニュアル") and conservat
 - ``--delete``: remove a checkpoint **only if** the verified prediction npz of its
   version directory came from this very checkpoint (``test_weights.json``). The
   other checkpoints of the run stay. Combine with ``--backfill`` to
-  backfill-then-delete in one pass.
+  backfill-then-delete in one pass. Do not use it on a run that is still training.
 
 Usage:
     .venv/bin/python .agents/skills/training-queue/scripts/prune_ckpts.py            # list
@@ -105,13 +105,17 @@ def has_own_predictions(ckpt: Path) -> bool:
     """Whether the predictions beside ``ckpt`` are verified and came from it.
 
     A version directory holds the predictions of one checkpoint, but usually both
-    the best and the last checkpoint of the run.
+    the best and the last checkpoint of the run. A file of the same name outside
+    ``version_N/checkpoints`` or written after the predictions is another one.
     """
     weights = predictions_npz(ckpt).with_name("test_weights.json")
     return (
-        verify_npz(predictions_npz(ckpt))
+        ckpt.parent.name == "checkpoints"
+        and version_dir(ckpt).name.startswith("version_")
+        and verify_npz(predictions_npz(ckpt))
         and weights.is_file()
         and json.loads(weights.read_text())["checkpoint"] == ckpt.name
+        and weights.stat().st_mtime_ns >= ckpt.stat().st_mtime_ns
     )
 
 
@@ -300,8 +304,7 @@ def main() -> int:
 
     if not (args.backfill or args.delete):
         for c in ckpts:
-            npz = predictions_npz(c)
-            flag = "[npz✓]" if verify_npz(npz) else "[no-npz]"
+            flag = "[npz✓]" if has_own_predictions(c) else "[no-npz]"
             print(f"  {human(c.stat().st_size):>9}  {flag:9}  {c.relative_to(root)}")
         print("\n(dry-run) re-run with --backfill and/or --delete to act.")
         return 0
