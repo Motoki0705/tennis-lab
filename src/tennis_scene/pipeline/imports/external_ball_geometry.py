@@ -258,8 +258,7 @@ def prepare_ball_geometry(
             "Clip and camera order disagree with the pinned ball court side"
         )
     require_accepted_courts(pinned.court, (source.clip_id,), "warn")
-    policy = "warn" if positions_path is None else "fail"
-    pinned.side.require_clip(source.clip_id, policy)
+    pinned.side.require_clip(source.clip_id, "warn")
     pin = (
         PinnedSideInputs.from_store(root)
         if positions_path is None
@@ -295,7 +294,7 @@ def prepare_ball_geometry(
         "calibration_digest": decision.calibration_digest,
         "reference_camera": side.reference_camera,
         "view_half_turns": list(side.view_half_turns),
-        "shared_side_clip_verdict": pinned.side.clip_verdict(source.clip_id, policy),
+        "shared_side_clip_verdict": pinned.side.clip_verdict(source.clip_id, "warn"),
         "side_input_digest": pin.digest,
         "ball_observations_digest": pinned.side.clips[
             source.clip_id

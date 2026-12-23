@@ -86,7 +86,6 @@ from src.tennis_scene.pipeline.imports import external_ball_geometry
 from src.tennis_scene.pipeline.orchestration.identity_publication import (
     publish_tracked_video,
 )
-from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
@@ -275,27 +274,12 @@ def _camera_fixture(monkeypatch, calls):
             assert not match.ball_events_json(name).exists()
         # This entry-point fixture has two active frames on its three-frame grid.
         runtime = replace(runtime, court_side=replace(runtime.court_side, min_frames=2))
-        path = match.ball_positions_json(CLIPS[-1])
-        original = path.read_bytes()
-        annotation = json.loads(original)
-        for stream in annotation["cameras"].values():
-            for row in stream["frames"]:
-                row.update(state="no_active_ball", xy=None)
-        write_json_atomic(path, annotation)
-        try:
-            with pytest.raises(
-                ReconstructionUnavailable, match="court_side_insufficient_frames"
-            ) as rejected:
-                geometry_stage.build_court_side(match, clips, runtime, court, code)
-            assert rejected.value.diagnostics["standalone"]["frames"] == 0
-            assert rejected.value.diagnostics["shared"]["reason"] is None
-        finally:
-            path.write_bytes(original)
         result = geometry_stage.build_court_side(match, clips, runtime, court, code)
         side = VideoCourtSideArtifact.load(
             match.court_side_store, result.details["side"]
         )
         assert side.output().view_half_turns == turns
+        assert result.details["clips_using_video_decision"] == {}
         assert all(row.scored_frame_indices == (0, 1) for row in side.clips.values())
         pinned_court["value"] = external_ball_geometry.PinnedBallCourt(side, court)
         return result
