@@ -498,17 +498,17 @@ payloadを未照合のまま再帰削除する経路は使わない。
 移行と同UIDプロセスの検査を確認した後に導入する。
 
 ```bash
-spin ops install storage-tier --dry-run
-spin ops install storage-tier
-spin ops on storage-tier
-spin ops status storage-tier
-spin ops logs storage-tier --lines 100
-spin ops off storage-tier
+tl ops install storage-tier --dry-run
+tl ops install storage-tier
+tl ops on storage-tier
+tl ops status storage-tier
+tl ops logs storage-tier --lines 100
+tl ops off storage-tier
 ```
 
 user timerは毎日05:30 Asia/Tokyo、最大15分のjitter。serviceが失敗すると、systemdが通知用unitを起動してWindowsトーストを送る。
 通知には失敗したunit名と対応する `journalctl --user -u` コマンドを載せる。送信結果はuser journalに記録し、
-`spin ops logs storage-tier` で確認できる。[物理D:の容量gate](../d_capacity/README.md) が新規jobを拒否していてもcycleは実行できる。
+`tl ops logs storage-tier` で確認できる。[物理D:の容量gate](../d_capacity/README.md) が新規jobを拒否していてもcycleは実行できる。
 
 有効化前に実行ユーザーのプロセス検査を実機で確認する。他UIDは合意上の対象外である。
 systemのmount unitへの順序依存は張らず、毎回mountを確認する。installはunitのリンクだけで、有効化は別操作。

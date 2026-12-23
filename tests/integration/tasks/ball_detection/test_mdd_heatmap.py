@@ -10,6 +10,7 @@ from torch import Tensor
 from src.tasks.ball_detection.model_io.mdd_heatmap import (
     DPT_HEATMAP_KIND,
     HEATMAP_MODEL_SCHEMA,
+    MDDHeatmapAdapter,
     build_mdd_heatmap_detector,
     heatmap_model_payload,
     load_mdd_heatmap_detector,
@@ -163,6 +164,7 @@ def test_io_rejects_wrong_rgb_length_timestamps_model_pair_and_output() -> None:
         pair.adapter.build_call(inputs(32))
     with pytest.raises(ValueError, match="increase"):
         pair.adapter.build_call(TemporalInput(source.rgb, torch.zeros_like(source.timestamps)))
+    assert isinstance(pair.adapter, MDDHeatmapAdapter)
     with pytest.raises(ValueError, match="mismatch"):
         pair.adapter.validate_model_pair(MDDDPTDetector(config(frames=32, frame_chunk_size=None)))
     for out in (torch.zeros(1, 32, 5, 7), torch.zeros(1, 64, 5, 7, dtype=torch.long), torch.full((1, 64, 5, 7), float("nan"))):

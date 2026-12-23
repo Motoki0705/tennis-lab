@@ -206,7 +206,7 @@ class _Trace(pl.Callback):
         self.records: list[dict[str, Any]] = []
 
     def on_train_batch_end(
-        self, trainer: pl.Trainer, module: Any, outputs: Any, batch: Any, batch_idx: int
+        self, trainer: Any, module: Any, outputs: Any, batch: Any, batch_idx: int
     ) -> None:
         self.records.append(
             snapshot_tree(

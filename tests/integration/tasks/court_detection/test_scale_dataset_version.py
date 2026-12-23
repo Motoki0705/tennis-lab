@@ -210,12 +210,12 @@ def test_generated_version_dataset_matches_accepted_kp_visibility_pose_and_rgb(
             stored[raw["sample_id"]] = raw, store.rgb(row)
     for index, record in enumerate(dataset.records):
         expected, rgb = stored[record.payload["source_sample_id"]]
-        raw = source.load(record)
-        assert np.array_equal(np.asarray(raw.image), rgb)
-        assert raw.pose_authority is not None and raw.keypoint_channels is not None
-        assert raw.pose_authority.camera.to_dict() == expected["camera"]
+        loaded = source.load(record)
+        assert np.array_equal(np.asarray(loaded.image), rgb)
+        assert loaded.pose_authority is not None and loaded.keypoint_channels is not None
+        assert loaded.pose_authority.camera.to_dict() == expected["camera"]
         assert (
-            raw.pose_authority.target_court.to_dict()
+            loaded.pose_authority.target_court.to_dict()
             == expected["target_court"]["binding"]
         )
         target_id = expected["target_court"]["binding"]["court_instance_id"]
@@ -225,7 +225,7 @@ def test_generated_version_dataset_matches_accepted_kp_visibility_pose_and_rgb(
             if c["court_instance_id"] == target_id
         )
         points = [c["points"][0] for c in target["classes"]]
-        channels = raw.keypoint_channels
+        channels = loaded.keypoint_channels
         assert torch.equal(
             channels.points_xy[:, 0],
             torch.tensor([p["uv"] for p in points], dtype=torch.float64),

@@ -142,19 +142,19 @@ have none, and print the command that starts one.
 ### Resident service
 
 A person can keep a worker running across restarts of WSL with
-[`spin ops`](../../ops/ops_control/README.md):
+[`tl ops`](../../ops/ops_control/README.md):
 
 ```bash
-spin ops install training-queue
-spin ops on training-queue
-spin ops logs training-queue --follow
+tl ops install training-queue
+tl ops on training-queue
+tl ops logs training-queue --follow
 ```
 
 While a worker from `start` is running, the service retries every 30 seconds.
-Its jobs do not see variables from `~/.bashrc`. `spin ops off training-queue`
+Its jobs do not see variables from `~/.bashrc`. `tl ops off training-queue`
 ends running jobs as failed: to let them finish, use `stop` first and wait until
 `status` shows a stopped worker. The service then stays stopped until
-`spin ops on training-queue` or the next restart of WSL.
+`tl ops on training-queue` or the next restart of WSL.
 
 ## Estimating and observing the schedule
 
