@@ -73,8 +73,8 @@ CIキューは `/mnt/d` を隔離したまま、[物理D:のwatchdog](../../.age
 ```bash
 sudo systemctl stop tennis-lab-training-queue.service
 sudo bash scripts/github_actions/install_self_hosted_runner.sh
-spin ops install d-capacity
-spin ops on d-capacity
+tl ops install d-capacity
+tl ops on d-capacity
 ```
 
 インストーラーが `/etc/tmpfiles.d/tennis-lab-d-capacity.conf` を配置し、
