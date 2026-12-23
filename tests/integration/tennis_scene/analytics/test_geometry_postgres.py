@@ -487,13 +487,15 @@ def test_measured_override_replaces_default_rows_atomically(
     assert hard["net_profile_kind"] == "itf_linear"
 
 
-@pytest.mark.parametrize(
-    "prior_version", ("s4_geometry.v1", "s4_geometry.v2", "s4_geometry.v3", "s4_geometry.v4"),
-)
+@pytest.mark.parametrize(("prior_version", "prior_bins"), [
+    ("s4_geometry.v1", "s4_bins.v1"), ("s4_geometry.v2", "s4_bins.v2"), ("s4_geometry.v3", "s4_bins.v2"),
+    ("s4_geometry.v4", "s4_bins.v2"), ("s4_geometry.v5", "s4_bins.v3"),
+])
 def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
     postgres_db: Engine,
     capsys: pytest.CaptureFixture[str],
     prior_version: str,
+    prior_bins: str,
 ) -> None:
     assert main(["db", "upgrade"]) == 0
     owner, run, _, clip = _insert_annotation_evidence(postgres_db)
@@ -525,8 +527,7 @@ def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
         )
         connection.execute(
             update(ShotGeometryFeature.__table__).values(
-                definition_version=prior_version,
-                bin_version="s4_bins.v1" if prior_version.endswith("1") else "s4_bins.v2",
+                definition_version=prior_version, bin_version=prior_bins, contact_time_s=99.0,
             )
         )
         reextract()
@@ -542,6 +543,7 @@ def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
     assert {
         row["definition_version"] for row in refreshed["shot_geometry_features"]
     } == {DEFINITION_VERSION}
+    assert all(row["contact_time_s"] < 99 for row in refreshed["shot_geometry_features"])
     assert all(
         "contact_x_side" in row["quality_json"] for row in refreshed["shot_geometry_features"]
     )

@@ -346,6 +346,15 @@ def test_serve_side_holds_when_s4_contact_fit_spans_the_center() -> None:
     assert sample.numerator_ids is None and sample.reason == serve.side.missing_reason
 
 
+def test_fitted_serve_of_the_previous_geometry_version_is_read_like_the_current_one() -> None:
+    point, geometry = _example()
+    [current] = observe_serves(*_input((point, geometry)))
+    geometry["definition_version"] = "s4_geometry.v5"
+    [previous] = observe_serves(*_input((point, geometry)))
+    assert current.side.value is not None and current.course.value is not None
+    assert (previous.side, previous.course, previous.speed_kmh) == (current.side, current.course, current.speed_kmh)
+
+
 def test_older_s4_geometry_keeps_an_explicit_serve_side_hold() -> None:
     point, geometry = _example()
     geometry["definition_version"] = "s4_geometry.v3"
