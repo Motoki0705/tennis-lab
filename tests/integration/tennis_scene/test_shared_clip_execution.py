@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Mapping, Sequence
-from dataclasses import fields, replace
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -67,8 +68,18 @@ class EmptyInput:
         return {}
 
 
+@dataclass
 class FailingScene:
+    """Fails only after the other clip was published: the first failure stops the plan."""
+
+    published: Path
+
     def process(self, inputs: dict[str, Any]) -> SceneResult:
+        deadline = time.monotonic() + 60
+        while not self.published.exists():
+            if time.monotonic() > deadline:
+                raise TimeoutError("The other clip was not published")
+            time.sleep(0.01)
         raise ValueError("clip b failure")
 
 
@@ -93,7 +104,7 @@ def test_existing_entries_and_multi_clip_plan_publish_the_same_scene(tmp_path: P
     before = json.loads((root / "scene.json").read_text())
     spec = pipeline.last_runner.plan.clips[clip_id]
     source_b = replace(spec.nodes[0].context.source, clip_id="b")
-    failing = FailingScene()
+    failing = FailingScene(tmp_path / "published")
     fail_node = ComponentNode("scene_assembly", failing, ComponentIO("scene_assembly", dict, SceneResult, {}, "scene_result", 2),
                               EmptyInput(), {}, AssemblyContext(source_b), {}, "test")
     failed_store = ClipStore(tmp_path / "failed", json_value(source_b))
@@ -105,6 +116,7 @@ def test_existing_entries_and_multi_clip_plan_publish_the_same_scene(tmp_path: P
         assert not plan.clip_complete("b")
         executor.finalize_clip(ready_clip)
         completed.append(ready_clip)
+        failing.published.touch()
     with pytest.raises(ValueError, match="clip b failure"):
         executor.run(on_clip_complete=publish_completed)
     assert completed == [clip_id]
