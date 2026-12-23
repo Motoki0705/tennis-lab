@@ -30,7 +30,7 @@ NHT_TINYCUDANN_REQUIREMENT = (
     "@749dd70c5afc5a9dadb85e5652ed65d55e0ba187#subdirectory=bindings/torch"
 )
 DEFAULT_BASE = "origin/main"
-DEFAULT_LINT_PATHS = ("src", "tests", ".spin")
+DEFAULT_LINT_PATHS = ("src", "tests", "scripts", ".agents", ".spin")
 DEFAULT_TYPECHECK_PATHS = ("src", "tests", ".spin/cmds.py")
 CI_MARKER_EXPRESSION = "not local_data and not cuda and not postgres"
 UNIT_MARKER_EXPRESSION = (
@@ -506,7 +506,7 @@ def _validate_nht_public_commands() -> None:
     type=click.Path(exists=True, path_type=Path),
 )
 def lint(fix: bool, changed: bool, base: str, paths: tuple[Path, ...]) -> None:
-    """Run Ruff on the source, tests, and developer commands.
+    """Run Ruff on the source, tests, scripts, and developer commands.
 
     Without PATHS or --changed, also reject imports of repository names that do not exist.
     """

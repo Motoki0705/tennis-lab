@@ -65,7 +65,7 @@ For operational units, use `spin ops install` and then `spin ops on <target>` wi
 | `spin doctor [--profile PROFILE] [--strict]` | Diagnose the selected profile without synchronization or installation |
 | `spin ops status\|install\|on\|off\|run\|logs [target]` | Manage operational units. See [ops_control](../.agents/ops/ops_control/README.md) |
 | `spin setup-nht [--with-sfm-learned \| --render-only]` | Set up the pinned NHT submodule and its isolated `uv tool` environment |
-| `spin lint [--fix] [PATHS...]` | Run Ruff on `src/`, `tests/` and `.spin/`. Select changed files with `--changed --base <ref>` |
+| `spin lint [--fix] [PATHS...]` | Run Ruff on `src/`, `tests/`, `scripts/`, `.agents/` and `.spin/`. Select changed files with `--changed --base <ref>` |
 | `spin typecheck [PATHS...]` | Run mypy on changes from `origin/main` by default. Use `--all` to check the entire project |
 | `spin test [PYTEST_ARGS...]` | Run pytest with `local_data`, `cuda` and `postgres` markers excluded. Use `--unit-ci` for the audited CPU Unit selection. Other options include `--all`, `--coverage` and `--serial` |
 | `spin setup [OPTIONS]` | Update the checkout using the same options and steps as `bootstrap.sh` |
