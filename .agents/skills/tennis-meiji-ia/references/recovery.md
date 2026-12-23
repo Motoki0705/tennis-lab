@@ -5,6 +5,7 @@ SSH に届かないときは Drive の記録が返る。
 
 - 投入の返事が来なかったときは、再投入の前に `status <run_id>` で確かめる。run ID は投入の開始時に表示される。
 - `lost` は、サーバーの再起動や強制終了で記録だけが途中のまま残った状態。`cancel <run_id>` で閉じる。
+  サーバーの `/tmp/$USER/<run_id>` が残っていれば、必要なファイルがないことを確かめて消す。
 - `drive_save_failed` では、成果物がサーバーにだけ残っていることがある。先に `fetch` で回収する。
   Drive の認証が失効していたら、本人に再認証を頼む。
 - 学習中の checkpoint の保存に失敗すると、`stderr.log` に `ArtifactStoreError` が出て `command_failed` で終わる。
