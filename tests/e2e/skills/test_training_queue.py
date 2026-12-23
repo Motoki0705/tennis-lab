@@ -154,6 +154,7 @@ def test_capacity_change_after_gpu_wait_preserves_fifo_and_running_job(
             worker.communicate(timeout=30)
     assert worker.returncode == 0, (stdout, stderr)
     assert "21474836479 bytes available" in stderr
+    assert "unbound variable" not in stderr
     assert order.read_text().splitlines() == ["first", "second", "third"]
     assert {path.name for path in (queue / "done").glob("*.job")} == {
         first,

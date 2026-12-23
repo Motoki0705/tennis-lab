@@ -404,6 +404,7 @@ disallow_untyped_defs = false
 disallow_untyped_decorators = false
 warn_unused_ignores = false
 warn_unreachable = false
+warn_return_any = false  # A commit checks single files, where tests.support is Any.
 
 # spin loads .spin/cmds.py as the top-level module "cmds". With the pre-commit
 # hook's --follow-imports=skip, Click's decorators are intentionally not
