@@ -12,6 +12,12 @@ from typing import Any
 import numpy as np
 
 from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.multiview_scene.attempts import (
+    UNFINISHED,
+    attempt_error,
+    read_attempts,
+    record_attempt,
+)
 from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.multiview_scene.inputs import RECIPE, read_inputs
 from src.tennis_scene.multiview_scene.publication import (
@@ -122,11 +128,30 @@ def run_recipe(
     prepared: dict[str, Any] = {}
     errors: dict[str, str] = {}
 
+    def executed_seconds(clip_id: str) -> float | None:
+        if clip_id not in prepared:
+            return None
+        total: float = sum(
+            seconds
+            for (cid, node), seconds in plan.seconds.items()
+            if cid == clip_id and plan.statuses[(cid, node)] == "executed"
+        )
+        return total
+
     def failed(clip_id: str, error: Exception) -> None:
         reason = getattr(error, "reason", type(error).__name__)
         errors[clip_id] = f"{reason}: {error}"
+        record_attempt(
+            args.output / clip_id,
+            args.phase,
+            error=errors[clip_id],
+            seconds=executed_seconds(clip_id),
+        )
         print(f"{clip_id} stopped: {errors[clip_id]}", flush=True)
 
+    # If the process stops, this record remains instead of an earlier outcome.
+    for record in records:
+        record_attempt(args.output / record.clip_id, args.phase, error=UNFINISHED)
     for record in records:
         key = record.clip_id
         try:
@@ -174,8 +199,12 @@ def run_recipe(
             raise ValueError(f"{key}: original ball arrays do not match")
 
     def finalize(key: str) -> None:
-        scene = executor.output(plan.scene_key(key))
-        print(f"{key} exported {scene.metadata['status']}", flush=True)
+        record_attempt(
+            args.output / key, args.phase, error=None, seconds=executed_seconds(key)
+        )
+        if not prepare_only:
+            scene = executor.output(plan.scene_key(key))
+            print(f"{key} exported {scene.metadata['status']}", flush=True)
 
     timing: dict[str, Any] = {"phase": args.phase, "clips": {}, "errors": errors}
     if executions:
@@ -184,7 +213,7 @@ def run_recipe(
         executor.run(
             continue_on_error=True,
             on_clip_error=failed,
-            on_clip_complete=None if prepare_only else finalize,
+            on_clip_complete=finalize,
             before_export=None if prepare_only else verify_for_export,
         )
         for key, (_, _, bind_seconds) in prepared.items():
@@ -205,10 +234,6 @@ def write_completion(
 ) -> list[dict[str, Any]]:
     old_rows = []
     new_rows = []
-    run_path = args.output / "run.json"
-    state_path = run_path if run_path.is_file() else args.output / "prepare.json"
-    timing = json.loads(state_path.read_text()) if state_path.is_file() else {}
-
     for record in records:
         key = record.clip_id
         old = open_legacy_store(
@@ -225,13 +250,16 @@ def write_completion(
             old, players_per_side=args.players_per_side, new=False, reason=stop
         )
         new_index = args.output / key / "scene.json"
-        error = timing.get("errors", {}).get(key, "")
+        attempts = read_attempts(args.output / key)
         if new_index.is_file():
+            store = StoreReader(new_index)
             result = report_clip(
-                StoreReader(new_index),
+                store,
                 players_per_side=args.players_per_side,
                 new=True,
-                reason=error,
+                reason=attempt_error(
+                    attempts, exported=bool(store.document["exports"].get("scene"))
+                ),
             )
         else:
             result = completion(
@@ -242,7 +270,7 @@ def write_completion(
                 args.players_per_side,
                 None,
                 {},
-                reason=error or "not_prepared",
+                reason=attempt_error(attempts, exported=False) or "not_prepared",
             )
             result.update(
                 unused_view_points=0,
@@ -254,16 +282,8 @@ def write_completion(
             for node in progress["nodes"][key].values()
             if node["status"] == "executed"
         )
-        current = timing.get("clips", {}).get(key, {})
-        result["seconds"] = (
-            sum(
-                node["seconds"]
-                for node in current.get("nodes", {}).values()
-                if node["status"] == "executed"
-            )
-            if current
-            else None
-        )
+        timed = attempts.get("run") or attempts.get("prepare")
+        result["seconds"] = None if timed is None else timed["seconds"]
         old_rows.append(before)
         new_rows.append(result)
     write_csv(args.output / "legacy-completion.csv", old_rows)
