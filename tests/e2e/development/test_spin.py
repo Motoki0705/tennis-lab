@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -346,6 +348,34 @@ def test_lint_can_check_an_explicit_path() -> None:
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "All checks passed" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("arguments", "checks_imports"),
+    [([], True), ([".spin/cmds.py"], False), (["--changed", "--base", "HEAD"], False)],
+)
+def test_only_full_lint_also_checks_repository_imports(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str], checks_imports: bool
+) -> None:
+    lint = runpy.run_path(str(REPO_ROOT / ".spin/cmds.py"))["lint"]
+    monkeypatch.setitem(
+        lint.callback.__globals__, "_changed_python_files", lambda base: ("src/a.py",)
+    )
+    commands: list[list[str]] = []
+
+    def capture(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append([str(part) for part in command])
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", capture)
+
+    result = CliRunner().invoke(lint, arguments)
+
+    assert result.exit_code == 0, result.exception
+    assert commands[0][1:4] == ["-m", "ruff", "check"]
+    assert commands[1:] == (
+        [[sys.executable, "-m", "scripts.check_imports"]] if checks_imports else []
+    )
 
 
 def test_typecheck_can_check_an_explicit_path() -> None:

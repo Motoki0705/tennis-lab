@@ -110,6 +110,10 @@ def _run_lint(paths: Sequence[str], *, fix: bool = False) -> None:
     _run(command)
 
 
+def _run_import_check() -> None:
+    _run([sys.executable, "-m", "scripts.check_imports"])
+
+
 def _run_typecheck(paths: Sequence[str]) -> None:
     _run(
         [
@@ -502,7 +506,10 @@ def _validate_nht_public_commands() -> None:
     type=click.Path(exists=True, path_type=Path),
 )
 def lint(fix: bool, changed: bool, base: str, paths: tuple[Path, ...]) -> None:
-    """Run Ruff on the source, tests, and developer commands."""
+    """Run Ruff on the source, tests, and developer commands.
+
+    Without PATHS or --changed, also reject imports of repository names that do not exist.
+    """
     if changed and paths:
         raise click.UsageError("PATHS and --changed cannot be used together.")
     selected = (
@@ -514,6 +521,8 @@ def lint(fix: bool, changed: bool, base: str, paths: tuple[Path, ...]) -> None:
         click.echo("No changed Python files to lint.")
         return
     _run_lint(selected, fix=fix)
+    if not changed and not paths:
+        _run_import_check()
 
 
 @click.command()
