@@ -265,6 +265,20 @@ def test_mesh_without_a_torso_observation_is_not_reported_as_a_perfect_fit(
     assert diagnostics["mesh_torso_unobserved_frames"] == [2]
 
 
+def test_inlier_dropped_by_the_visibility_threshold_stops_the_placement() -> None:
+    # The 3D pose used a right shoulder with a score below the threshold that
+    # grouped the 2D observations. Its zero-filled pixel is not a measurement.
+    case = _build_case()
+    case.grouped.visibility[0, 1, 2, 6] = False
+    case.grouped.confidence[0, 1, 2, 6] = 0
+    case.grouped.uv_px[0, 1, 2, 6] = 0
+    for place in (_reconstruct, _trace):
+        with pytest.raises(ValueError, match="1 joint observation.*visibility threshold"):
+            place(case)
+    case.skeleton.inliers[0, 1, 2, 6] = False
+    assert _reconstruct(case).smpl_valid[0, 2]
+
+
 def test_mesh_gate_can_exclude_one_outlier_with_two_supporting_views() -> None:
     case = _build_case(four_views=True)
     pixels = case.grouped.uv_px
