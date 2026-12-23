@@ -84,40 +84,32 @@ def fetch_adapter(
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    command = [
-        sys.executable,
-        str(_DRIVE_TOOL),
-        "--rclone-config",
-        str(rclone_config),
-        "--timeout-seconds",
-        "900",
-    ]
-
-    def drive(*args: str) -> dict[str, Any]:
+    with TemporaryDirectory(dir=output.parent) as temp:
+        stage = Path(temp) / "source"
         result = subprocess.run(
-            [*command, *args], capture_output=True, text=True, check=False
+            [
+                sys.executable,
+                str(_DRIVE_TOOL),
+                "--rclone-config",
+                str(rclone_config),
+                "download",
+                source.drive_path,
+                str(stage),
+                "--include",
+                "/checkpoint.json",
+                "/adapter",
+                "--expected-id",
+                source.drive_id,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
         )
         receipt: dict[str, Any] = json.loads(result.stdout)
         if result.returncode != 0:
-            raise ValueError(receipt.get("error", f"Drive {args[0]} failed"))
-        return receipt
-
-    def verify_source() -> None:
-        receipt = drive("inspect", source.drive_path, "--metadata-only")
-        if receipt["id"] != source.drive_id or receipt["type"] != "directory":
-            raise ValueError(f"Drive checkpoint identity changed: {source.drive_path}")
-
-    verify_source()
-    with TemporaryDirectory(dir=output.parent) as temp:
-        stage = Path(temp) / "source"
-        stage.mkdir()
-        for name in ("checkpoint.json", "adapter"):
-            receipt = drive(
-                "download", f"{source.drive_path}/{name}", str(stage / name), "--verify"
-            )
-            if receipt["verified"] is not True:
-                raise ValueError(f"Drive did not verify {source.drive_path}/{name}")
-        verify_source()
+            raise ValueError(receipt.get("error", "Drive download failed"))
+        if receipt["verified"] is not True:
+            raise ValueError(f"Drive did not verify {source.drive_path}")
         verified = _verify_checkpoint(registry, model, stage)
         stage.rename(output)
     return VerifiedArtifact(output / "adapter", verified.sha256, verified.files)

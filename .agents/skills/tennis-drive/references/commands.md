@@ -1,60 +1,48 @@
-# CLIの利用と復旧
+# CLIの詳細と復旧
 
-入口はrepo rootの `.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py`。
-`--remote-root`、`--rclone-config`、`--rclone-bin`、`--timeout-seconds` はsubcommandより前に指定する。
+日常の操作は [SKILL.md](../SKILL.md#よく使う操作) にある。ここには、整理、一括照合、接続設定、復旧を書く。
+引数の一覧は `drive.py <コマンド> --help` で確かめる。
 
 ## 接続設定
 
-既存の設定ファイルを `--rclone-config /private/path/rclone.conf` または `RCLONE_CONFIG` で明示する。
-両方あれば `--rclone-config` が優先される。設定ファイルがない場合や指定がない場合は操作を失敗させ、
-専用設定・rcloneの既定設定へ自動的に切り替えない。各操作の結果JSONの `rclone_config` は
-選択した設定の絶対pathを返す。設定未指定のエラーでは `null` になる。
-内容は表示せず、認証手順は [authentication.md](authentication.md) を参照する。
+| 項目 | 指定する順序 |
+|---|---|
+| rcloneの認証設定 | `--rclone-config` → `RCLONE_CONFIG` → `~/.config/tennis-lab/rclone-drive.conf` |
+| 保存先のroot | `--remote-root` → `TENNIS_LAB_DRIVE_REMOTE` → `gdrive:tennis_lab` |
+| rcloneの実行ファイル | `--rclone-bin` → `RCLONE_BIN` → `rclone` |
+
+選んだ設定ファイルがなければ失敗し、次の候補へは進まない。rclone自体の既定設定
+（`~/.config/rclone/rclone.conf`）は使わない。使った設定のpathは、結果JSONの `rclone_config` に入る。
+これらのオプションは、コマンド名の前後どちらにも書ける。
+
+`--timeout-seconds` は、rclone 1回あたりの上限（既定3600秒）。数十GBを1回で転送するときは延ばす。
+
+## 整理と記録
 
 ```bash
-export RCLONE_CONFIG="$HOME/.config/tennis-lab/rclone-drive.conf"
+.agents/skills/tennis-drive/scripts/drive.py inspect data/example-v1
+.agents/skills/tennis-drive/scripts/drive.py inspect data/example-v1 --metadata-only
+.agents/skills/tennis-drive/scripts/drive.py quota
+.agents/skills/tennis-drive/scripts/drive.py inventory outputs/task --output /tmp/task-inventory.json
+
+.agents/skills/tennis-drive/scripts/drive.py mkdir staging/candidate
+.agents/skills/tennis-drive/scripts/drive.py copy staging/candidate data/example-v2 --dry-run
+.agents/skills/tennis-drive/scripts/drive.py move staging/draft staging/renamed --expected-id VERIFIED_ID
+.agents/skills/tennis-drive/scripts/drive.py trash staging/obsolete --recursive --expected-id VERIFIED_ID
 ```
 
-## 操作例
-
-以下のpathは例。実際の対象をlist/inspectで確定して使う。
-
-```bash
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py list --path ckpt --max-depth 2
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py search --path outputs --name '*.ckpt' --limit 50
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py inspect data/example-v1
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py inspect . --metadata-only
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py quota
-
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py upload ./data/example-v1 data/example-v1 --dry-run
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py upload ./data/example-v1 data/example-v1 --verify
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py download outputs/task/train/example/run-id ./recovered/run-id --verify
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py verify ./data/example-v1 data/example-v1
-
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py mkdir staging/candidate --dry-run
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py mkdir staging/candidate
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py inventory --path outputs/task --output /tmp/task-inventory-unique.json
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py copy staging/candidate data/example-v2 --dry-run
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py move staging/draft staging/renamed --expected-id VERIFIED_ID
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py trash staging/obsolete --recursive --expected-id VERIFIED_ID --dry-run
-```
-
-ディレクトリ転送はその中身を指定先へコピーする。既定stdoutはJSON、転送ログはstderr。
-list/searchの `truncated: true` は全件を返していない。範囲を狭めるかlimitを変える。
-完全な観測をファイルへ残す場合はinventoryを使う。同名項目もID付きで記録する。
-mkdirは既存ディレクトリへの再実行も許容するが、既存ファイルとproject rootは対象にできない。
-
-既存転送先へのupload/downloadは `--overwrite` が必要。これは既存ファイルの更新であり、
-コピー元にない宛先ファイルを消す同期ではない。入力版の更新には新しい版へのコピーを優先する。
-copy/moveにはoverwriteを提供しない。
-
-`--verify` は型・サイズ・rcloneが公開する内容hashで比較する。共通hashがない場合は成功としない。
-明示的な `verify --download` ならremote bytesをストリームしてSHA-256を計算するが、全量転送が発生する。
+- `inspect` はIDと更新日時に加え、ファイルならhash、フォルダなら合計サイズを返す。`--metadata-only` は合計を省く。
+- `quota` はアカウント全体の容量で、他のサービスとゴミ箱を含む。特定のフォルダの容量は `inspect` で調べる。
+- `inventory` は、下の全項目のID・hash・日時を新しいファイルへ記録する。整理の前に残す。既存の記録は上書きしない。
+- `copy` / `move` はDrive内で行い、内容を照合する。既存の場所への上書き・結合はしない。改名も `move`。
+- `trash` はフォルダに `--recursive` が要る。ゴミ箱の中身も容量を使うので、容量の解放とは報告しない。
+- `download` / `upload` / `copy` / `move` / `mkdir` / `trash` は、`--dry-run` で実行内容だけを確認できる。
+- `verify --download` は、Driveがhashを返さないファイルだけを読み込んで照合する。
 
 ## 閉じたdirectoryの一括取得・照合
 
-`download-tree` は、書込みが終わったraw-file directoryを有限の1操作で取得する。
-取得する版を含む承認済みのrepo commitの完全SHAを `trusted_commit` に指定し、repo rootで実行する。
+`download-tree` は、書込みが終わったフォルダを、期待する全ファイルのSHA-256と照合して取得する。
+取得する版を登録したrepo commitを `trusted_commit` に指定し、repo rootで実行する。
 期待値の登録とsidecarの形式は [Driveの管理方針](storage-policy.md#一括取得の期待manifest) を参照する。
 
 ```bash
@@ -65,78 +53,68 @@ copy/moveにはoverwriteを提供しない。
   drive_pins=$(mktemp)
   trap 'rm -f -- "$drive_pins"' EXIT
   git show "${trusted_commit}:.agents/skills/tennis-drive/references/manifest-pins.json" > "$drive_pins"
-  .venv/bin/python .agents/skills/tennis-drive/scripts/drive.py download-tree \
+  .agents/skills/tennis-drive/scripts/drive.py download-tree \
     "$drive_unit" ./recovered/standard-v1 \
     --manifest-pins "$drive_pins" --progress-file ./download-progress.json
 )
 ```
 
-一覧に対象のpathがない場合やsidecarのSHA-256が一致しない場合は、ディレクトリの転送前に失敗する。
-成功時は、照合したsidecarのSHA-256を結果JSONの `expected_manifest_sha256` に返す。
-手元に照合済みの期待manifestがある場合は `--expected-manifest` を使える。
+一覧に対象のpathがない場合や、sidecarのSHA-256が一致しない場合は、転送の前に失敗する。
+成功すると、照合したsidecarのSHA-256を `expected_manifest_sha256` に返す。
+手元に照合済みの期待manifestがあるときは、代わりに `--expected-manifest` を使う。
 
 ```bash
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py download-tree \
+.agents/skills/tennis-drive/scripts/drive.py download-tree \
   outputs/task/evaluate/example/run-id ./recovered/run-id \
   --expected-manifest ./expected-files.json --progress-file ./download-progress.json
 ```
 
-期待値を指定する両方のオプションを省略した場合は、現在のDriveとの全内容照合を行う。
-来歴の意味検証は呼出し側が引き続き行う。
+`download` との違いは次の3点。
 
-祖先の各階層を1回ずつ解決し、subtreeを再帰listingしてpath・ID・size・hashを集め、
-directoryの `copy` を1processで実行する。全ローカルbytesをPythonでhashし、再度の階層解決と再帰listingで
-転送中の変更を拒否する。rclone process数は新規取得で `2 × root込みの階層数 + 3`、
-既存directoryの再照合ではcopyがなく1回少ない。ファイル数に比例する別process起動やstatはない。
-これはHTTPリクエスト数や転送量を一定にする保証ではない。
+- 期待するファイル集合・SHA-256と、Driveの内容、取得した内容がすべて一致したときだけ成功する。
+- 取得後にDriveを読み直し、転送中の変更があれば失敗する。書込み中のフォルダには使わない。
+- 既存のコピー先は照合だけを行い、直さない。余分なファイルがあっても失敗する。
 
-祖先・subtreeの重複名、期待ファイルの不足・余分、型・size・hash・IDの変化を拒否する。
-対応する内容hashがないファイルも成功にしない。`--expected-id` はdirectoryの既知IDを追加照合し、
-同名候補を選ぶ引数にはしない。これは並行writerとのlockではないため、書込み中のtreeには使わない。
+期待値を省くと、現在のDriveとの照合だけを行う。来歴の意味は呼出し側が確かめる。
 
-新規directoryは同じ親の一時directoryへ取得し、照合が全部通ってから正式名にrenameする。
-既存destinationは全byteと完全な集合を再検証し、上書き・結合・静かな修復をしない。
-失敗時は正式な新規destinationを作らない。強制終了後に残る `.fetching-*` は成功印ではない。
-再実行前に部分成果を確認する。`--overwrite` は提供しない。
+rcloneの起動は、階層やファイルの数によらず、新規取得で5回、既存の再照合で4回。
+`--manifest-pins` を使うときは、sidecarを読むために2回増える。
 
-`--progress-file` はdestinationの外へ置くローカルJSONで、Driveへは公開しない。
-`operation` は `listing / downloading / verifying / readback / completed / failed`。
-`completed_files / total_files / completed_bytes / total_bytes` は現在の下位工程の件数・byte数で、
-download中は同じrclone processのJSON stats、verify中は読んだローカルbytesから更新する。
-verifyの開始時は件数を0へ戻す。`updated_at / last_progress_at / elapsed_seconds` も記録する。
-同じ下位工程では最大1秒に1回、工程遷移と終了は即時にローカルへ保存する。
-タイムアウト・失敗は非0で、存在や転送件数だけをverifiedとして扱わない。
-
-Pythonの呼出し側は `scripts/drive_tree.py` の `download_tree` を使い、同じ検証を通せる。
-`expected_files` に相対path→SHA-256、`progress` にkeyword callbackを渡す。
-callbackはローカル処理であり、各ファイルでDrive通信を追加しない。
-
-### 検証するテスト
-
-局所的な拒否条件・RecordingBackendによる呼出し数・streaming statsは
-`tests/unit/skills/test_tennis_drive.py`、実rcloneとlocal aliasのCLI接続は
-`tests/integration/skills/test_tennis_drive_cli.py` に置く。配置・予算は
-[tests README](../../../../tests/README.md#テスト作成方針)に従う。
-
-```bash
-CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 .venv/bin/python -m pytest -n 0 \
-  tests/unit/skills/test_tennis_drive.py tests/integration/skills/test_tennis_drive_cli.py
-```
-
-## 容量の範囲
-
-quotaはアカウント全体、inspectは対象subtreeのサイズである。
+`--progress-file` はコピー先の外に置く。`operation` は `listing` / `downloading` / `verifying` /
+`readback` / `completed` / `failed` で、件数とbyte数はその工程での値。同じ工程の間は最大で1秒に1回更新する。
 
 ## 同名pathと同一性確認
 
-pathの各構成要素に同名項目がないことを検査する。`--expected-id` は既知のIDが変わっていないことの
-補助確認で、同名のうちどれかを選ぶ引数ではない。この検査は他クライアントとの排他制御ではない。
-曖昧なpathでは操作を停止し、list/inventoryのDrive IDを提示して対象を特定する。同じ対象を並行して整理しない。
+Driveは、1つのフォルダに同じ名前の項目を複数置ける。pathの途中か対象に同名の項目があると、
+どちらかを勝手に選ばず、両方のIDを示して止まる。由来を調べ、正しいほうを人が決める。
+残りは、ブラウザのGoogle Driveで改名するか削除する（`drive.py` では、同名の項目から1つを選んで操作できない）。
+`list` と `inventory` は、同名の項目もID付きで表示する。
+
+`--expected-id` は、確認済みの対象がまだ同じIDであることを確かめる。
+他のクライアントとの排他制御ではないため、同じ対象を並行して整理しない。
 
 ## 失敗後の復旧
 
-失敗後はJSONのerror、stderr、source/destinationのinspectとinventoryで部分完了を確認する。
-転送先の存在だけで成功扱いにせず、入力manifestと照合する。同じ操作を盲目的に繰り返さず、
-必要な残ファイルだけを転送し直し、verifyが通ってから完了とする。
-`--timeout-seconds` は1回のrclone呼び出し上限。中断された転送先が存在し得る。
-認証失敗では認証済みrclone設定の所在と有効性を確認し、token内容を表示しない。
+**`download` / `upload` / `download-tree`**: 同じコマンドをもう一度実行する。残りのファイルだけを転送する。
+
+- 照合が済むまで、`download` のコピー先には何も現れない。取得途中のファイルは、隣の隠しフォルダ
+  `.<コピー先の名前>.drive-download` に残り、次の実行が使う。やめるときはこのフォルダを消す。
+- `upload` は途中のファイルがDriveに見える。再実行して `verified: true` になれば完了。
+- 進捗に `no data in the last minute` と出たら、そのまま待つ。無通信の接続は60秒（`upload` は5分）で切り、続きから転送する。
+- 「内容が違う」で止まったときは、どちらが正しいかを確かめてから、別のpathか `--overwrite` を選ぶ。
+- 取得中にDrive側が更新されたファイルは、1回だけ自動で取り直す。更新が続くフォルダでは、
+  `--include` で書込みが終わったファイルを選ぶ。
+
+**`copy` / `move`**: 既存の場所へは再実行できない。`inspect` で両方の状態を確かめる。
+途中まで作られたコピー先を片付けるか、別の名前を使うかを決めてから、やり直す。
+
+**認証エラー**: 設定ファイルの場所と有効性を確かめる（[専用OAuth接続](authentication.md)）。tokenの内容は表示しない。
+
+## テスト
+
+| 対象 | 場所 |
+|---|---|
+| 分岐と拒否条件（IDと同名を持つメモリ上のDrive） | `tests/unit/skills/test_tennis_drive.py` |
+| 実際のrcloneとローカルの保存先 | `tests/integration/skills/test_tennis_drive_cli.py` |
+| rcloneプロセスの時間切れ・失敗・進捗 | `tests/e2e/skills/test_tennis_drive.py` |
+| この文書とSKILL.mdのコマンド例 | `tests/unit/skills/test_skill_command_examples.py` |

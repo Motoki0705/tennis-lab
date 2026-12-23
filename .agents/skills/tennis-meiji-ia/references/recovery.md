@@ -16,7 +16,7 @@ SSH に届かないときは Drive の記録が返る。
 
 1. 元の run が終わったことを `status <run_id>` で確かめる。
 2. [tennis-drive](../../tennis-drive/SKILL.md) で、最後に保存できた checkpoint と設定を選ぶ。
-3. 元と同じ入力に `--resume-of <元の run_id>` を加えて投入する。ジョブの中では `drive.py download … --verify` で
+3. 元と同じ入力に `--resume-of <元の run_id>` を加えて投入する。ジョブの中では `drive.py download …` で
    checkpoint を `$TENNIS_MEIJI_IA_INPUT_DIR/ckpt/resume/` に取得し、`paths.checkpoint_root` を
    `$TENNIS_MEIJI_IA_INPUT_DIR/ckpt`、`run.resume` をその下の相対パスにする。
 
