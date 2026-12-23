@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from itertools import product
 from typing import Any, TypeAlias
 
 import numpy as np
@@ -26,7 +27,7 @@ FOUND_PX, PRECISE_PX = 64.0, 20.0
 THRESHOLDS = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
 REPLICATES, SEED = 10_000, 42
 REPORT_SCHEMA = "ball_top_point_report.v1"
-COMPARISON_SCHEMA = "ball_top_point_comparison.v1"
+COMPARISON_SCHEMA = "ball_top_point_comparison.v2"
 Floats: TypeAlias = NDArray[np.float64]
 Mask: TypeAlias = NDArray[np.bool_]
 
@@ -42,6 +43,7 @@ class Scored:
 
 
 Scores = dict[Key, Scored]
+Runs: TypeAlias = Sequence[Scores]  # one entry per training seed of the same detector
 Masks = dict[Key, Mask]
 
 
@@ -86,6 +88,18 @@ def clip_means(values: Mapping[Key, float]) -> dict[str, float]:
     clips: dict[str, list[float]] = {}
     for (clip, _), value in values.items():
         clips.setdefault(clip, []).append(value)
+    return {clip: float(np.mean(v)) for clip, v in clips.items()}
+
+
+def run_means(runs: Iterable[Mapping[str, float]]) -> dict[str, float]:
+    """Average the runs of each clip, before clips are resampled.
+
+    A run that is undefined in a clip is left out of that clip's average.
+    """
+    clips: dict[str, list[float]] = {}
+    for run in runs:
+        for clip, value in run.items():
+            clips.setdefault(clip, []).append(value)
     return {clip: float(np.mean(v)) for clip, v in clips.items()}
 
 
@@ -165,6 +179,13 @@ def label_masks(scores: Scores, strata: Mapping[Key, Mapping[str, Labels]]) -> d
     return groups
 
 
+def camera_masks(scores: Scores) -> dict[str, Masks]:
+    return {
+        f"camera/{camera}": {key: np.full(len(view.error), key[1] == camera) for key, view in scores.items()}
+        for camera in sorted({key[1] for key in scores})
+    }
+
+
 def threshold_table(scores: Scores) -> list[dict[str, Any]]:
     """Accepted share, and the share of accepted points farther than 64 px."""
     table = []
@@ -236,49 +257,118 @@ def recovery(missed_by: Scores, found_by: Scores, masks: Masks | None) -> dict[K
     return result
 
 
-def _recovery_report(a: Scores, b: Scores, masks: Masks | None) -> dict[str, Any]:
-    use = {key: np.ones(len(view.error), bool) if masks is None else masks[key] for key, view in a.items()}
-    hit_a = np.concatenate([a[key].error[mask] <= FOUND_PX for key, mask in use.items()])
-    hit_b = np.concatenate([b[key].error[mask] <= FOUND_PX for key, mask in use.items()])
+def clip_rates(runs: Runs, metric: Callable[[Floats], float], masks: Masks | None) -> dict[str, float]:
+    return run_means(clip_means(view_values(run, metric, masks)) for run in runs)
+
+
+def clip_recoveries(missed_by: Runs, found_by: Runs, masks: Masks | None) -> dict[str, float]:
+    """Average over every pair of a run on one side and a run on the other."""
+    return run_means(clip_means(recovery(a, b, masks)) for a, b in product(missed_by, found_by))
+
+
+def closest(detectors: Runs) -> Scores:
+    """The best detector at each point, so its misses are those of every detector."""
+    result = {}
+    for key, view in detectors[0].items():
+        views = [scores[key] for scores in detectors]
+        best = np.argmin([v.error for v in views], axis=0)
+        result[key] = Scored(
+            view.index, np.choose(best, [v.error for v in views]),
+            np.choose(best, [v.score for v in views]), np.choose(best, [v.valid for v in views]),
+        )
+    return result
+
+
+def without_misses(scores: Scores, masks: Masks | None) -> dict[str, list[str]]:
+    """Views and clips that have points but no miss: recovery is undefined there, not zero."""
+    worst = view_values(scores, lambda e: float(e.max()), masks)
+    missed = {key for key, error in worst.items() if error > FOUND_PX}
+    return dict(
+        views=["/".join(key) for key in sorted(worst.keys() - missed)],
+        clips=sorted({clip for clip, _ in worst} - {clip for clip, _ in missed}),
+    )
+
+
+def _recovery_report(missed_by: Runs, found_by: Runs, masks: Masks | None) -> dict[str, Any]:
+    hits_a, hits_b = [], []
+    for a, b in product(missed_by, found_by):
+        for key, view in a.items():
+            use = np.ones(len(view.error), bool) if masks is None else masks[key]
+            hits_a.append(view.error[use] <= FOUND_PX)
+            hits_b.append(b[key].error[use] <= FOUND_PX)
+    hit_a, hit_b = np.concatenate(hits_a), np.concatenate(hits_b)
     missed = int((~hit_a).sum())
     return dict(
-        clip_mean=estimate(clip_means(recovery(a, b, masks))),
+        clip_mean=estimate(clip_recoveries(missed_by, found_by, masks)),
+        without_misses=[without_misses(run, masks) for run in missed_by],
+        # Summed over the pairs of runs, so each point counts once per pair.
+        run_pairs=len(missed_by) * len(found_by),
         pooled=int((~hit_a & hit_b).sum()) / missed if missed else None,
         counts=dict(both_found=int((hit_a & hit_b).sum()), only_baseline=int((hit_a & ~hit_b).sum()),
                     only_candidate=int((~hit_a & hit_b).sum()), neither=int((~hit_a & ~hit_b).sum())),
     )
 
 
+def _recovered(
+    missed_by: Runs, candidate: Runs, reference: Runs | None, masks: Masks | None
+) -> dict[str, Any]:
+    row = dict(recovery=_recovery_report(missed_by, candidate, masks))
+    if reference is not None:
+        row["reference_recovery"] = _recovery_report(missed_by, reference, masks)
+        row["recovery_minus_reference"] = paired(
+            clip_recoveries(missed_by, reference, masks), clip_recoveries(missed_by, candidate, masks)
+        )
+    return row
+
+
+def _check_runs(runs: Sequence[PredictionSet]) -> None:
+    """A repeated checkpoint would give one seed twice the weight."""
+    checkpoints = [run.manifest["checkpoint"] for run in runs]
+    weights = {None if checkpoint is None else checkpoint["sha256"] for checkpoint in checkpoints}
+    if not runs or len(weights) != len(runs):
+        raise ValueError("Each run of a detector needs its own checkpoint")
+
+
 def compare(
-    baseline: PredictionSet, candidate: PredictionSet, cases: tuple[Case, ...],
-    *, reference: PredictionSet | None = None, pins: Pins = MATCH_001,
+    baseline: Sequence[PredictionSet], candidate: Sequence[PredictionSet], cases: tuple[Case, ...],
+    strata: Mapping[Key, Mapping[str, Labels]], *, reference: PredictionSet | None = None,
+    also_missed_by: Sequence[PredictionSet] = (), pins: Pins = MATCH_001,
 ) -> dict[str, Any]:
     """Paired candidate-minus-baseline differences and the recovered misses.
 
-    With a reference (the position-only prediction), its recovery of the same
-    misses and the paired candidate-minus-reference recovery are added.
+    Each side lists the training seeds of one detector; README.md defines how
+    they are averaged. With a reference (the position-only prediction), its
+    recovery of the same misses and the paired candidate-minus-reference
+    recovery are added. ``also_missed_by`` adds the same rows under
+    ``joint_misses`` for the points that the baseline and all of these miss.
     """
-    a, b = score_observed(baseline, cases), score_observed(candidate, cases)
-    c = None if reference is None else score_observed(reference, cases)
-    selections: dict[str, Masks | None] = {"overall": None, **pair_masks(a)}
+    _check_runs(baseline)
+    _check_runs(candidate)
+    a, b = ([score_observed(run, cases) for run in side] for side in (baseline, candidate))
+    c = None if reference is None else [score_observed(reference, cases)]
+    others = [score_observed(run, cases) for run in also_missed_by]
+    joint = [closest([run, *others]) for run in a]
+    # Every run is scored at the same reference points, so any run gives the groups.
+    selections: dict[str, Masks | None] = {
+        "overall": None, **pair_masks(a[0]), **label_masks(a[0], strata), **camera_masks(a[0]),
+    }
     groups = {}
     for name, masks in selections.items():
-        row = dict(
-            difference={
-                metric: paired(clip_means(view_values(a, f, masks)), clip_means(view_values(b, f, masks)))
-                for metric, f in METRICS.items()
-            },
-            recovery=_recovery_report(a, b, masks),
+        rates = [{metric: clip_rates(side, f, masks) for metric, f in METRICS.items()} for side in (a, b)]
+        row: dict[str, Any] = dict(
+            points=sum(len(v.error) if masks is None else int(masks[k].sum()) for k, v in a[0].items()),
+            baseline={metric: estimate(clips) for metric, clips in rates[0].items()},
+            candidate={metric: estimate(clips) for metric, clips in rates[1].items()},
+            difference={metric: paired(rates[0][metric], rates[1][metric]) for metric in METRICS},
+            **_recovered(a, b, c, masks),
         )
-        if c is not None:
-            row["reference_recovery"] = _recovery_report(a, c, masks)
-            row["recovery_minus_reference"] = paired(
-                clip_means(recovery(a, c, masks)), clip_means(recovery(a, b, masks))
-            )
+        if others:
+            row["joint_misses"] = _recovered(joint, b, c, masks)
         groups[name] = row
     return dict(
         schema=COMPARISON_SCHEMA, pins=asdict(pins),
-        baseline=source(baseline), candidate=source(candidate),
+        baseline=[source(run) for run in baseline], candidate=[source(run) for run in candidate],
         reference=None if reference is None else source(reference),
+        also_missed_by=[source(run) for run in also_missed_by],
         bootstrap=dict(replicates=REPLICATES, seed=SEED, unit="clip"), groups=groups,
     )

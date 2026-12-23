@@ -113,15 +113,16 @@ def save(match: SmallMatch, cases, name: str, offset: float) -> Path:
 def test_saved_predictions_are_scored_and_compared_from_disk(match, cases):
     good, bad = save(match, cases, "good", 10), save(match, cases, "bad", 100)
     a, b = (read_predictions(path, cases, pins=match.pins) for path in (bad, good))
+    strata = load_strata(match.teacher, match.timeline, cases, pins=match.pins)
     report = scoring.report(
-        b, cases, load_strata(match.teacher, match.timeline, cases, pins=match.pins),
+        b, cases, strata,
         load_audit(match.audit, cases, pins=match.pins), pins=match.pins,
     )
     assert report["overall"]["points"] == 6
     assert report["overall"]["clip_mean"]["median_px"]["value"] == pytest.approx(10, abs=1e-3)
     # The audited frame is not observed, so its prediction is the bare offset.
     assert report["visual_audit"]["overall"]["pooled"]["median_px"] == pytest.approx(np.hypot(90, 200))
-    comparison = scoring.compare(a, b, cases, reference=a, pins=match.pins)["groups"]["overall"]
+    comparison = scoring.compare([a], [b], cases, strata, reference=a, pins=match.pins)["groups"]["overall"]
     assert comparison["difference"]["within_64px"]["value"] == 1
     assert comparison["recovery"]["clip_mean"]["value"] == 1
     assert comparison["recovery_minus_reference"]["value"] == 1

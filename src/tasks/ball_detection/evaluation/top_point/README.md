@@ -6,7 +6,7 @@
 |---|---|
 | `cases.py` | 入力のSHA-256固定、30 Hzのコマ、`observed`の正解、手前／奥・手首との距離、目視確認済みの点 |
 | `predictions.py` | 予測の保存形式。採点はこの形式だけを読む |
-| `scoring.py` | 指標、clip単位の区間、2つの予測の比較 |
+| `scoring.py` | 指標、clip単位の区間、2つの検出器の比較 |
 | `saved_candidates.py` / `scene_detector.py` / `position_prior.py` | i935の保存済み候補 / 標準sceneのX3D/CSN＋DPT / 位置の傾向だけの参照 |
 
 ## 決まりごと
@@ -18,6 +18,23 @@
 - **`pair/first`・`pair/second`**：30 Hzの順番で2コマずつ組にした1・2枚目。元動画のコマ番号の偶奇ではない。
 - **`court_half`・`wrist`**：#4891の公開3Dから決める。ラリー区間外は`court_half/unknown`。`near_wrist`は手首から100 px以内。
 - **目視確認済みの点**：外部注釈やi935の候補を見て付けた印を含み、両者から独立していない。
+
+## 2つの検出器の比較 `compare`
+
+`--baseline`と`--candidate`には、1つの検出器の予測を**学習seedごとに1つずつ**並べる（1本でもよい）。どの値もclipごとに1つにまとめてから、上と同じclipの再抽出で区間を出す。
+
+| 値 | clip `c` での定義 |
+|---|---|
+| 率（`baseline`・`candidate`） | 視点の平均を、seedで平均する |
+| 差（`difference`） | 同じclipの candidate − baseline |
+| 見逃しの補完率（`recovery`） | baselineのseed `i` が64 pxを超えて外した点のうち、candidateのseed `j` が64 px以内に入れた割合。視点で平均し、`(i, j)`の全組み合わせで平均する |
+| 参照との差（`recovery_minus_reference`） | 同じ見逃しに対する、candidateの補完率 − `--reference`の補完率 |
+| 全部が外した点（`joint_misses`） | baselineのseed `i` と`--also-missed-by`の全部が外した点だけで、上の補完率と差を出す |
+
+- **見逃しが0件**の視点とclipは、補完率が決まらないので平均から除く（0%とは数えない）。あるseedだけが0件のclipは、残りのseedで平均する。除いた視点とclipは`without_misses`にbaselineのseedの順で出し、使ったclip数は`clips`に出す。
+- **`counts`・`pooled`**は全組み合わせの合計で、1点を`run_pairs`回数える。
+- **区間はclipの選び方のばらつきだけ**を表し、seedのばらつきは含まない。seedごとの値は1本ずつ`compare`して確かめる。
+- **`groups`**：全体、組の1・2枚目、`court_half`、`wrist`、カメラ。どの群にも同じ計算で区間を付ける。群の数だけ区間を見るので、1つが0を外れても偶然のことがある。
 
 ## 予測形式 `ball_top_point_predictions.v1`
 
@@ -41,7 +58,9 @@ $E saved-candidates $IN --evidence <i2741-v1> --output <dir>
 $E position-prior $IN --output <dir>
 $E scene-detector $IN --videos <matches/match_001/clips> --checkpoint <pt> --checkpoint-sha256 <sha> --model <name> --output <dir>
 $E score $IN --teacher <match001-v1/teacher> --audit <audit-reference> --predictions <dir> --output <report.json>
-$E compare $IN --baseline <dir> --candidate <dir> --reference <位置の傾向のdir> --output <comparison.json>
+$E compare $IN --teacher <match001-v1/teacher> --baseline <seed42のdir> <seed43のdir> \
+  --candidate <seed42のdir> <seed43のdir> --reference <位置の傾向のdir> \
+  --also-missed-by <i935のdir> --output <comparison.json>
 ```
 
 パスはすべて絶対パス。既存の出力は上書きしない。`scene-detector`はCUDAを使うのでtraining queueから実行する。

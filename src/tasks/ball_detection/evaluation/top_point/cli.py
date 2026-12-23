@@ -57,15 +57,18 @@ PATH_BOUNDARY = NonHydraPathBoundary(
         BoundaryPathField("predictions", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.DIRECTORY,
                           must_exist=True, allow_role_root=True, required=False),
         BoundaryPathField("baseline", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.DIRECTORY,
-                          must_exist=True, allow_role_root=True, required=False),
+                          must_exist=True, allow_role_root=True, many=True, required=False),
         BoundaryPathField("candidate", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.DIRECTORY,
-                          must_exist=True, allow_role_root=True, required=False),
+                          must_exist=True, allow_role_root=True, many=True, required=False),
         BoundaryPathField("reference", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.DIRECTORY,
                           must_exist=True, allow_role_root=True, required=False),
+        BoundaryPathField("also_missed_by", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.DIRECTORY,
+                          must_exist=True, allow_role_root=True, many=True, required=False),
         BoundaryPathField("output", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.ANY),
     ),
 )
 PATHS = tuple(field.name for field in PATH_BOUNDARY.fields)
+RUNS = ("baseline", "candidate", "also_missed_by")  # the fields that list several predictions
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -85,21 +88,38 @@ def _parser() -> argparse.ArgumentParser:
     scene.add_argument("--checkpoint-sha256", required=True)
     scene.add_argument("--model", required=True, help="Name recorded in the manifest")
     command("score", "Metrics of one prediction directory", "teacher", "audit", "predictions")
-    compare = command("compare", "Paired differences and recovered misses", "baseline", "candidate")
+    compare = command("compare", "Paired differences and recovered misses", "teacher")
+    for side in ("baseline", "candidate"):
+        compare.add_argument(f"--{side}", type=Path, nargs="+", required=True, metavar="DIR",
+                             help="Predictions of one detector, one directory per training seed")
     compare.add_argument("--reference", type=Path, help="Prediction whose recovery is subtracted, e.g. the prior")
+    compare.add_argument("--also-missed-by", type=Path, nargs="+", metavar="DIR",
+                         help="Also report the points that the baseline and all of these detectors miss")
     return parser
 
 
-def _line(name: str, row: dict[str, Any]) -> str:
-    def cell(value: float | None, scale: float) -> str:
-        return "-" if value is None else f"{value * scale:.1f}"
+def _cell(name: str, entry: dict[str, Any], scale: float = 100) -> str:
+    low, high = entry["ci95"] or (None, None)
+    value, low, high = ("-" if v is None else f"{v * scale:.1f}" for v in (entry["value"], low, high))
+    return f"{name}={value} [{low}, {high}]"
 
-    parts = []
-    for metric, scale in (("within_64px", 100), ("within_20px", 100), ("median_px", 1), ("p90_px", 1)):
-        entry = row["clip_mean"][metric]
-        low, high = entry["ci95"] or (None, None)
-        parts.append(f"{metric}={cell(entry['value'], scale)} [{cell(low, scale)}, {cell(high, scale)}]")
-    return f"{name} (n={row['points']}): " + ", ".join(parts)
+
+def _line(name: str, row: dict[str, Any]) -> str:
+    scales = (("within_64px", 100), ("within_20px", 100), ("median_px", 1), ("p90_px", 1))
+    return f"{name} (n={row['points']}): " + ", ".join(
+        _cell(metric, row["clip_mean"][metric], scale) for metric, scale in scales
+    )
+
+
+def _comparison_line(name: str, row: dict[str, Any]) -> str:
+    cells = [_cell(f"{metric} difference", row["difference"][metric]) for metric in ("within_64px", "within_20px")]
+    for label, part in (("", row), ("joint-miss ", row.get("joint_misses"))):
+        if part is None:
+            continue
+        cells.append(_cell(f"{label}recovery", part["recovery"]["clip_mean"]))
+        if "recovery_minus_reference" in part:
+            cells.append(_cell(f"{label}recovery minus reference", part["recovery_minus_reference"]))
+    return f"{name} (n={row['points']}): " + ", ".join(cells)
 
 
 def main() -> None:
@@ -114,12 +134,13 @@ def main() -> None:
     resolved = PATH_BOUNDARY.validate(
         declared, resolver=PathResolver(roots), independent_artifact_inputs=True
     )
-    paths = {name: resolved.declared(name).path for name in declared}
+    paths = {name: resolved.declared(name).path for name in declared if name not in RUNS}
     output = paths["output"]
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if output.exists():
         raise FileExistsError(output)
-    require_external_outputs([path for name, path in paths.items() if name != "output" and path.is_dir()], output)
+    inputs = [entry.path for entry in resolved.entries if entry.field.name != "output"]
+    require_external_outputs([path for path in inputs if path.is_dir()], output)
     dataset, timeline = paths["dataset"], paths["timeline"]
     cases = load_cases(dataset, timeline, "val")
 
@@ -152,10 +173,15 @@ def main() -> None:
             print(_line(name, row))
     else:
         reference = paths.get("reference")
+        baseline, candidate, others = (
+            [read_predictions(entry.path, cases) for entry in resolved.declared_many(name)]
+            if name in declared else [] for name in RUNS
+        )
         result = scoring.compare(
-            read_predictions(paths["baseline"], cases), read_predictions(paths["candidate"], cases), cases,
-            reference=None if reference is None else read_predictions(reference, cases),
+            baseline, candidate, cases, load_strata(paths["teacher"], timeline, cases),
+            reference=None if reference is None else read_predictions(reference, cases), also_missed_by=others,
         )
         write_json_atomic(output, result)
-        print(result["groups"]["overall"])
+        for name, row in result["groups"].items():
+            print(_comparison_line(name, row))
     print(f"Wrote {output}")
