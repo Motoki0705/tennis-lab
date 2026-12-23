@@ -64,6 +64,9 @@ from src.synthetic_data_generation.scene_contract import (
 )
 from src.utils.schema.court import HALF_LENGTH
 
+_ObjectiveToken = tuple[OrbitCoverageObjective, OrbitStableField, object]
+_StableToken = tuple[OrbitStableField, object]
+
 
 @dataclass(frozen=True, slots=True)
 class SelectedTrajectory:
@@ -72,6 +75,37 @@ class SelectedTrajectory:
     trajectory: OrbitTrajectorySpec
     center: OrbitCenter
     path: OrbitPathSamples
+
+
+@dataclass(frozen=True, slots=True)
+class _CandidateTokens:
+    """Typed selector tokens of one candidate, fixed for the whole selection."""
+
+    by_objective: tuple[
+        tuple[OrbitCoverageObjective, frozenset[_ObjectiveToken]], ...
+    ]
+    shape: _StableToken
+    stable: tuple[_StableToken, ...]
+
+    @classmethod
+    def of(
+        cls, trajectory: OrbitTrajectorySpec, policy: OrbitSamplingPolicy
+    ) -> _CandidateTokens:
+        return cls(
+            by_objective=tuple(
+                (objective, frozenset(_objective_tokens(trajectory, (objective,))))
+                for objective in policy.coverage_objective
+            ),
+            shape=(OrbitStableField.SHAPE, trajectory.shape.value),
+            stable=tuple(
+                (field, trajectory_field_value(trajectory, field))
+                for field in policy.stable_field_order
+            ),
+        )
+
+    @property
+    def objective_tokens(self) -> frozenset[_ObjectiveToken]:
+        return frozenset().union(*(tokens for _, tokens in self.by_objective))
 
 
 _OBJECTIVE_FIELDS: Mapping[
@@ -431,11 +465,15 @@ def select_budgeted_coverage(
             spatial_cells[item.trajectory.trajectory_group_id] = {
                 (int(x), int(y)) for x, y in cells
             }
-    all_tokens = set().union(
-        *(
-            _objective_tokens(item.trajectory, policy.coverage_objective)
-            for item in resolved
+    # The greedy loop scores every remaining candidate once per selected group.
+    tokens_by_group = {
+        item.trajectory.trajectory_group_id: _CandidateTokens.of(
+            item.trajectory, policy
         )
+        for item in resolved
+    }
+    all_tokens = set().union(
+        *(tokens.objective_tokens for tokens in tokens_by_group.values())
     )
     required_proposals = math.ceil(
         policy.minimum_accepted_frames / policy.minimum_accepted_fraction
@@ -445,8 +483,10 @@ def select_budgeted_coverage(
         resolved,
         key=lambda item: (
             tuple(
-                repr(trajectory_field_value(item.trajectory, field))
-                for field in policy.stable_field_order
+                repr(value)
+                for _field, value in tokens_by_group[
+                    item.trajectory.trajectory_group_id
+                ].stable
             ),
             _canonical_candidate_identity(item),
         ),
@@ -467,11 +507,9 @@ def select_budgeted_coverage(
     }
     remaining = list(resolved)
     selected: list[SelectedTrajectory] = []
-    covered: set[tuple[OrbitCoverageObjective, OrbitStableField, object]] = set()
-    token_counts: Counter[tuple[OrbitCoverageObjective, OrbitStableField, object]] = (
-        Counter()
-    )
-    stable_token_counts: Counter[tuple[OrbitStableField, object]] = Counter()
+    covered: set[_ObjectiveToken] = set()
+    token_counts: Counter[_ObjectiveToken] = Counter()
+    stable_token_counts: Counter[_StableToken] = Counter()
     proposal_count = 0
     while remaining:
         requirements_met = (
@@ -504,26 +542,24 @@ def select_budgeted_coverage(
 
         def score(entry: tuple[SelectedTrajectory, int]) -> tuple[int, ...]:
             item, _cost = entry
-            trajectory = item.trajectory
+            group_id = item.trajectory.trajectory_group_id
+            tokens = tokens_by_group[group_id]
             parts: list[int] = []
-            for objective in policy.coverage_objective:
-                family_tokens = _objective_tokens(trajectory, (objective,))
+            for objective, family_tokens in tokens.by_objective:
                 parts.append(len(family_tokens - covered))
                 if spatial_coverage_cell_m is not None and objective is OrbitCoverageObjective.COVERAGE_MODE:
                     # Keep the added shapes from crowding out circles/ellipses,
                     # then prefer views in previously unused shared XY cells.
-                    parts.append(-stable_token_counts[(OrbitStableField.SHAPE, trajectory.shape.value)])
-                    parts.append(len(spatial_cells[trajectory.trajectory_group_id] - covered_cells))
+                    parts.append(-stable_token_counts[tokens.shape])
+                    parts.append(len(spatial_cells[group_id] - covered_cells))
                 parts.append(-sum(token_counts[token] for token in family_tokens))
-            for field in policy.stable_field_order:
-                stable_token = (field, trajectory_field_value(trajectory, field))
+            for stable_token in tokens.stable:
                 parts.extend(
                     (
                         int(stable_token_counts[stable_token] == 0),
                         -stable_token_counts[stable_token],
                     )
                 )
-            group_id = trajectory.trajectory_group_id
             parts.extend(
                 (
                     stable_rank[group_id],
@@ -536,18 +572,13 @@ def select_budgeted_coverage(
         chosen, cost = max(feasible, key=score)
         selected.append(chosen)
         proposal_count += cost
-        tokens = _objective_tokens(
-            chosen.trajectory,
-            policy.coverage_objective,
-        )
-        covered.update(tokens)
+        chosen_id = chosen.trajectory.trajectory_group_id
+        chosen_tokens = tokens_by_group[chosen_id]
+        covered.update(chosen_tokens.objective_tokens)
         if spatial_coverage_cell_m is not None:
-            covered_cells.update(spatial_cells[chosen.trajectory.trajectory_group_id])
-        token_counts.update(tokens)
-        stable_token_counts.update(
-            (field, trajectory_field_value(chosen.trajectory, field))
-            for field in policy.stable_field_order
-        )
+            covered_cells.update(spatial_cells[chosen_id])
+        token_counts.update(chosen_tokens.objective_tokens)
+        stable_token_counts.update(chosen_tokens.stable)
         remaining.remove(chosen)
     if len(selected) < policy.minimum_trajectory_groups:
         raise ValueError(
@@ -572,7 +603,7 @@ def select_budgeted_coverage(
 def _objective_tokens(
     candidate: OrbitTrajectorySpec,
     objectives: Sequence[OrbitCoverageObjective],
-) -> set[tuple[OrbitCoverageObjective, OrbitStableField, object]]:
+) -> set[_ObjectiveToken]:
     return {
         (objective, field, trajectory_field_value(candidate, field))
         for objective in objectives

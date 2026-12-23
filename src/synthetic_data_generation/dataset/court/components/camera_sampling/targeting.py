@@ -16,7 +16,11 @@ from src.synthetic_data_generation.dataset.court.contracts import (
     TargetCourtPolicyV2,
     TargetCourtResolutionPolicy,
 )
-from src.synthetic_data_generation.scene_contract import MultiCourtLayout, SceneCamera
+from src.synthetic_data_generation.scene_contract import (
+    MultiCourtLayout,
+    SceneCamera,
+    within_atol,
+)
 
 NEAREST_COURT_TIE_TOLERANCE_M = 1.0e-9
 CAMERA_FORWARD_AXIS_ATOL = 1.0e-9
@@ -276,7 +280,7 @@ def _validate_camera_forward_axis(
     if norm <= NEAREST_COURT_TIE_TOLERANCE_M:
         raise ValueError("Camera centre and resolved look-at target must differ.")
     expected_forward = direction / norm
-    if not np.allclose(matrix[:3, 2], expected_forward, atol=atol, rtol=0.0):
+    if not within_atol(matrix[:3, 2], expected_forward, atol=atol):
         raise ValueError(
             "Camera forward axis misses the resolved court look-at target."
         )
@@ -307,11 +311,8 @@ def _require_binding_matches_layout(
     layout: MultiCourtLayout,
 ) -> None:
     court = layout.court(binding.court_instance_id)
-    if binding.candidate_id != court.candidate_id or not np.allclose(
-        binding.scene_from_court.matrix(),
-        court.scene_from_court.matrix(),
-        atol=1.0e-9,
-        rtol=0.0,
+    if binding.candidate_id != court.candidate_id or not within_atol(
+        binding.scene_from_court.values, court.scene_from_court.values, atol=1.0e-9
     ):
         raise ValueError("Resolved target binding disagrees with the accepted layout.")
 
