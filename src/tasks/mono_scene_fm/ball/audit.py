@@ -11,8 +11,9 @@ from src.tennis_scene.analytics.ingest.input_files import FileRef
 from src.utils.geometry.triangulation import PinholeCamera
 
 from ..features.inputs import INPUT_SHA, Row, VideoInputs
+from ..features.store import example_key
 from ..training.data import read_teacher
-from .store import MANIFEST_SHA, BallStore
+from .store import AI_SHA, AI_VERSION, MANIFEST_SHA, BallStore
 
 TEACHER = "9ad169a39899aff4d59b555ebf433364e354fc9b167817829e1be02b553b1cbb"
 
@@ -36,8 +37,17 @@ def summarize(detected: np.ndarray, error: np.ndarray | None) -> Row:
     )
 
 
-def audit(source: VideoInputs, directory: Path | None = None) -> Row:
-    inputs = BallStore(source, directory)
+def audit(
+    source: VideoInputs, directory: Path | None = None, *, ai2d: bool = False
+) -> Row:
+    inputs = BallStore(source, directory, version=AI_VERSION if ai2d else None)
+    kinds = {}
+    if ai2d:
+        info = FileRef(inputs.directory / "manifest.json", AI_SHA).read_json()["kinds"]
+        with np.load(
+            FileRef.from_manifest(inputs.directory, info).verify(), allow_pickle=False
+        ) as z:
+            kinds = dict(z)
     teacher = source.inputs.parent / "teacher"
     labels = FileRef(teacher / "manifest.json", TEACHER).read_json()
     if labels["inputs_sha256"] != INPUT_SHA or labels["status"] != "reviewed":
@@ -57,7 +67,7 @@ def audit(source: VideoInputs, directory: Path | None = None) -> Row:
         dist = np.linalg.norm(xyz[:, None, :2] - t["player_position"][..., :2], axis=-1)
         closest = np.where(t["player_smpl_valid"], dist, np.inf).min(1)
         known = np.isfinite(closest)
-        for key, mask in dict(
+        groups = dict(
             valid=ok,
             near=ok & (xyz[:, 1] < 0),
             far=ok & (xyz[:, 1] >= 0),
@@ -65,12 +75,19 @@ def audit(source: VideoInputs, directory: Path | None = None) -> Row:
             beyond2m=ok & known & (closest > 2),
             no_player=ok & ~known,
             outside=~ok,
-        ).items():
+        )
+        if ai2d:
+            kind = kinds[example_key(row)]
+            if not np.array_equal(kind != 0, points[:, 3].astype(bool)):
+                raise ValueError("AI ball category mismatch")
+            for index, label in enumerate(info["labels"]):
+                groups[label] = ok & (kind == index)
+        for key, mask in groups.items():
             pools[row["split"], key].append(np.stack((points[mask, 3], err[mask])))
     result: Row = {
         "train": {},
         "val": {},
-        "ball_sha256": MANIFEST_SHA,
+        "ball_sha256": AI_SHA if ai2d else MANIFEST_SHA,
         "teacher_sha256": TEACHER,
     }
     for (split, key), arrays in pools.items():
@@ -85,9 +102,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--ball-dir", type=Path)
+    parser.add_argument("--ai2d", action="store_true")
     args = parser.parse_args()
     print(
         json.dumps(
-            audit(VideoInputs(args.data), args.ball_dir), indent=2, allow_nan=False
+            audit(VideoInputs(args.data), args.ball_dir, ai2d=args.ai2d),
+            indent=2,
+            allow_nan=False,
         )
     )

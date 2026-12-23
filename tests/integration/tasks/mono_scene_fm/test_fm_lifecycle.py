@@ -1548,6 +1548,15 @@ def test_pinned_worker_times_full_epoch_without_s2_repetition(
             3,
         ),
         (["e015-vjepa-fm-43", "e015-vjepa-diffusion", "e015-vjepa-fm-l"], 1),
+        (
+            [
+                "e015-vjepa-fm-l",
+                "e015-vjepa-fm-43",
+                "e015-vjepa-diffusion",
+                "e016-vjepa-fm-ai2d",
+            ],
+            1,
+        ),
     ],
 )
 def test_vjepa_pinned_group_with_and_without_feedback(
@@ -1601,13 +1610,25 @@ def test_vjepa_pinned_group_with_and_without_feedback(
         poses=torch.cat([*poses, poses[0]]),
         identity=dict(plain.identity, skeleton_sha256="synthetic"),
     )
+    from src.tasks.mono_scene_fm.ball.store import AI_SHA, AI_VERSION, MANIFEST_SHA
+
     # Ball detections use the same pinned V-JEPA grids as the other inputs.
     frames = sum(ex.row["frames"] for ex in posed.train + posed.val)
     balls = torch.zeros(frames, 4)
     balls[::2] = torch.tensor([350.0, 210.0, 0.8, 1.0])
     detected = replace(
-        posed, balls=balls, identity=dict(posed.identity, ball_sha256="synthetic")
+        posed, balls=balls, identity=dict(posed.identity, ball_sha256=MANIFEST_SHA)
     )
+
+    class AI:
+        def read(self, row, table):
+            return torch.tensor([340.0, 190.0, 1.0, 1.0]).repeat(row["frames"], 1)
+
+    def ball_store(source, *, version):
+        assert version == AI_VERSION
+        return AI()
+
+    monkeypatch.setattr("src.tasks.mono_scene_fm.training.data.BallStore", ball_store)
 
     def verify(*args, skeleton, ball_2d, **kwargs):
         if ball_2d:
@@ -1629,7 +1650,18 @@ def test_vjepa_pinned_group_with_and_without_feedback(
         assert runtime.cudaHostRegister.call_count == 1
         assert len({id(g.region) for g in group.values()}) == 1
         assert checks.call_count == expected_checks
-        assert len({id(g.verified) for g in group.values()}) == expected_checks
+        versions = {configs[n].ball_version for n in names}
+        assert (
+            len({id(g.verified) for g in group.values()})
+            == expected_checks + len(versions) - 1
+        )
+        if AI_VERSION in versions:
+            ai = group["e016-vjepa-fm-ai2d"].verified
+            assert ai.train is detected.train and ai.poses is detected.poses
+            assert ai.identity["ball_version"] == AI_VERSION
+            assert ai.identity["ball_sha256"] == AI_SHA
+            assert ai.balls is not None and detected.balls is not None
+            assert ai.balls[:, 2].eq(1).all() and detected.balls[:, 2].lt(1).all()
         for name in names:
             if not configs[name].skeleton:
                 assert group[name].verified.poses is None
@@ -1662,6 +1694,12 @@ def test_vjepa_pinned_group_with_and_without_feedback(
                 )
             # Evaluation reopens the BF16 files on the host, without pinned storage.
             host = (detected if cfg.ball_2d else posed).open()
+            if cfg.ball_version:
+                with pytest.raises(ValueError, match="Ball configuration"):
+                    host.bind(configs[name])
+                with pytest.raises(ValueError, match="checkpoint"):
+                    restore(store.local_root / LAST, cfg, host, "eval", CPU)
+                host = posed.with_ball(source, cfg.ball_version).open()
             assert host.bind(configs[name]).features == cfg.features
             model, stats, _ = restore(store.local_root / LAST, cfg, host, "eval", CPU)
             dev = development_data(host.val[0])
@@ -1774,7 +1812,7 @@ def test_ball_group_resident_training_and_host_evaluation(
         )
 
     monkeypatch.setattr(data, "SkeletonStore", lambda _: Poses())
-    monkeypatch.setattr(data, "BallStore", lambda _: Points())
+    monkeypatch.setattr(data, "BallStore", lambda _, *, version: Points())
     monkeypatch.setattr(placement, "experiments", lambda: configs)
     monkeypatch.setattr(placement, "feature_directory", lambda _: cache)
     monkeypatch.setattr(placement, "VideoInputs", lambda _: source)
@@ -1805,7 +1843,7 @@ def test_ball_group_resident_training_and_host_evaluation(
         path = store.local_root / LAST
         host = shared.verified.open()
         model, stats, saved = restore(path, cfg, host, "eval", CPU)
-        assert saved["dataset"]["ball_sha256"] == data.BALL_SHA
+        assert saved["dataset"]["ball_sha256"] == data.manifest_sha(None)
         assert saved["config"]["ball_visual"] == cfg.ball_visual
         if not cfg.ball_visual:
             with pytest.raises(ValueError, match="checkpoint"):

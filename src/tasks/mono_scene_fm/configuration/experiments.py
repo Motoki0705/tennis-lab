@@ -36,6 +36,7 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "ball_visual",
             "ball_2d",
             "ball_feedback",
+            "ball_version",
         }:
             raise ValueError("Unknown run settings")
         if "ball_visual" in overrides and not keys:
@@ -54,4 +55,6 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             features=tuple(sources[key] for key in keys),
             seed=seed,
         )
+        if (result[name].ball_version is not None) != (name == "e016-vjepa-fm-ai2d"):
+            raise ValueError("Only the E016 reference must select AI ball inputs")
     return result

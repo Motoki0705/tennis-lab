@@ -63,3 +63,51 @@ def test_only_detected_errors_and_no_labels_outside() -> None:
     assert result["over32_per_detection"] == 0.5
     assert summarize(ok, None) == dict(frames=4, detections=2, rate=0.5)
     assert summarize(~np.ones(3, bool), np.arange(3))["median_px"] is None
+
+
+def test_reference_annotation_points_keep_nearest_pts_and_hide_kinds() -> None:
+    from src.tasks.mono_scene_fm.ball.ai2d import select as select_ai
+    from src.tennis_scene.ball_positions import STATES
+
+    frame = timetable(STEP * np.arange(601, dtype=np.int64))["frame"]
+    xy: np.ndarray = np.zeros((601, 2), np.float32)
+    xy[0] = [1920, 20]
+    xy[2] = [300, 1080]
+    xy[4] = [-1, 100]
+    xy[599] = [937, 421]
+    present: np.ndarray = np.zeros(601, bool)
+    present[[0, 2, 4, 8, 10, 12, 14, 599]] = True
+    status = np.full(601, STATES.index("observed"))
+    status[10] = STATES.index("interpolated")
+    status[12] = STATES.index("candidate_supported")
+    status[14] = STATES.index("occlusion_estimated")
+    status[599] = STATES.index("estimated")
+    points, kinds = select_ai(xy, present, status, frame)
+    assert points.dtype == np.float32 and points.shape == (len(frame), 4)
+    assert kinds[:8].tolist() == [0, 0, 0, 0, 1, 3, 2, 2]
+    assert kinds[-1] == 2 and np.count_nonzero(kinds) == 5
+    assert not points[kinds == 0].any()
+    assert (points[kinds != 0, 2:] == 1).all()
+    np.testing.assert_allclose(
+        points[kinds != 0, :2], resize_pixels(xy[[8, 10, 12, 14, 599]])
+    )
+    status[599] = STATES.index("unknown")
+    with pytest.raises(ValueError, match="state"):
+        select_ai(xy, present, status, frame)
+
+
+def test_reference_requires_own_pinned_manifest(tmp_path: Path) -> None:
+    from src.tasks.mono_scene_fm.ball.store import AI_VERSION, VERSION
+    from src.tasks.mono_scene_fm.features.inputs import VideoInputs
+
+    source = VideoInputs.__new__(VideoInputs)
+    source.inputs = tmp_path / "inputs"
+    (tmp_path / VERSION).mkdir()
+    with pytest.raises(FileNotFoundError):
+        BallStore(source, version=AI_VERSION)
+    (tmp_path / AI_VERSION).mkdir()
+    (tmp_path / AI_VERSION / "manifest.json").write_text("{}")
+    with pytest.raises(ValueError, match="SHA-256"):
+        BallStore(source, version=AI_VERSION)
+    with pytest.raises(ValueError, match="Unknown"):
+        BallStore(source, version="unknown")

@@ -27,14 +27,22 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     configs = experiments()
-    assert len(configs) == 60
-    vjepa = configs["e013-vjepa-fm"]
-    assert configs["e015-vjepa-fm-43"] == vjepa.model_copy(update={"seed": 43})
+    assert len(configs) == 61
+    baseline = configs["e013-vjepa-fm"]
+    assert configs["e016-vjepa-fm-ai2d"] == baseline.model_copy(
+        update={"ball_version": "m001-ball-ai2d-v1"}
+    )
+    assert all(
+        "ball_version" not in c.model_dump()
+        for n, c in configs.items()
+        if not n.startswith("e016")
+    )
+    assert configs["e015-vjepa-fm-43"] == baseline.model_copy(update={"seed": 43})
     assert configs["e015-vjepa-diffusion"] == configs["e012b-diffusion"].model_copy(
-        update={"features": vjepa.features}
+        update={"features": baseline.features}
     )
     large = configs["e008-l-fm"]
-    assert configs["e015-vjepa-fm-l"] == vjepa.model_copy(
+    assert configs["e015-vjepa-fm-l"] == baseline.model_copy(
         update=dict(width=large.width, heads=large.heads, layers=large.layers)
     )
     for name, parent in (
@@ -72,7 +80,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
                 FlowConfig.model_validate(cfg.model_dump(exclude={"ball_visual"}))
                 == cfg
             )
-        if not cfg_name.startswith(("e012", "e013", "e014", "e015")):
+        if not cfg_name.startswith(("e012", "e013", "e014", "e015", "e016")):
             assert not cfg.ball_2d and not cfg.ball_feedback
             assert cfg == FlowConfig.model_validate(
                 cfg.model_dump(exclude={"ball_2d", "ball_feedback"})
@@ -436,3 +444,20 @@ def test_training_and_autocast_sampling_share_initial_noise(name) -> None:
     with torch.autocast("cpu", dtype=torch.bfloat16):
         path.sample(1056, torch.Generator().manual_seed(0), predict)
     assert len(calls) == 16
+
+
+@pytest.mark.parametrize(
+    ("name", "version"),
+    [
+        ("e013-vjepa-fm", "m001-ball-ai2d-v1"),
+        ("e016-vjepa-fm-ai2d", None),
+        ("e016-vjepa-fm-ai2d", "unknown"),
+    ],
+)
+def test_ai_ball_input_is_exclusive_to_e016(tmp_path, name, version) -> None:
+    doc = json.loads((CONFIGS / "experiments.json").read_bytes())
+    doc["runs"][name][3]["ball_version"] = version
+    path = tmp_path / "invalid.json"
+    path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="E016|ball_version"):
+        experiments(path)

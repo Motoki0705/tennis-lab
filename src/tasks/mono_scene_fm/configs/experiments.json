@@ -90,6 +90,7 @@
     "e014-diffusion": ["d", ["q4"], 42, {"skeleton": true, "feedback_limit": 4.0, "temporal_weight": 0.5, "ball_2d": true, "ball_feedback": true, "ball_visual": false}],
     "e015-vjepa-fm-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true}],
     "e015-vjepa-diffusion": ["d", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "temporal_weight": 0.5, "ball_2d": true, "ball_feedback": true}],
-    "e015-vjepa-fm-l": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "size": "l"}]
+    "e015-vjepa-fm-l": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "size": "l"}],
+    "e016-vjepa-fm-ai2d": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_version": "m001-ball-ai2d-v1"}]
   }
 }

@@ -94,6 +94,10 @@ class FlowConfig(BaseModel):
     ball_visual: bool = True
     ball_2d: bool = False
     ball_feedback: bool = False
+    # Omission preserves the original detector and serialized checkpoints.
+    ball_version: Literal["m001-ball-ai2d-v1"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
     @property
     def grid(self) -> tuple[int, int]:
@@ -116,6 +120,8 @@ class FlowConfig(BaseModel):
     def model_post_init(self, __context: object) -> None:
         if not self.visual and not self.ball_visual:
             raise ValueError("Ball visual exclusion requires a visual stream")
+        if self.ball_version is not None and not self.ball_2d:
+            raise ValueError("Ball input version requires ball_2d")
         if self.ball_2d and not self.skeleton:
             raise ValueError("Ball detections require the calibrated skeleton inputs")
         if self.ball_feedback and (not self.ball_2d or self.feedback_limit != 4.0):

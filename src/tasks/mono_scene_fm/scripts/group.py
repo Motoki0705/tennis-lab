@@ -184,7 +184,11 @@ def _run(resources: ExitStack) -> None:
             "+".join(
                 [f.version for f in data.verified.specs]
                 + (["skeleton"] if configs[name].skeleton else [])
-                + (["ball_2d"] if configs[name].ball_2d else [])
+                + (
+                    [configs[name].ball_version or "ball_2d"]
+                    if configs[name].ball_2d
+                    else []
+                )
             ): data.summary()
             for name, data in prepared.items()
         }

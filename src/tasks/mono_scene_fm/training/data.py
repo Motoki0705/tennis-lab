@@ -15,8 +15,7 @@ from src.tennis_scene.analytics.ingest.input_files import (
 )
 from src.utils.geometry.triangulation import PinholeCamera
 
-from ..ball.store import MANIFEST_SHA as BALL_SHA
-from ..ball.store import BallStore
+from ..ball.store import BallStore, manifest_sha
 from ..configuration.flow import FeatureSpec, FlowConfig
 from ..features.inputs import INPUT_SHA, Row, VideoInputs
 from ..features.store import example_key
@@ -138,7 +137,12 @@ class Dataset:
             raise ValueError("Unexpected feature versions")
         if cfg.skeleton != ("skeleton_sha256" in self.identity):
             raise ValueError("Skeleton configuration and dataset differ")
-        if cfg.ball_2d != ("ball_sha256" in self.identity):
+        if (
+            cfg.ball_2d != ("ball_sha256" in self.identity)
+            or cfg.ball_version != self.identity.get("ball_version")
+            or cfg.ball_2d
+            and self.identity["ball_sha256"] != manifest_sha(cfg.ball_version)
+        ):
             raise ValueError("Ball configuration and dataset differ")
         resolved: FlowConfig = cfg.model_copy(update={"features": self.specs})
         return resolved
@@ -170,6 +174,19 @@ class VerifiedDataset:
 
     poses: torch.Tensor | None = None
     balls: torch.Tensor | None = None
+
+    def with_ball(self, source: VideoInputs, version: str | None) -> VerifiedDataset:
+        """Keep verified features, poses and labels. Bind the requested points separately."""
+        if self.poses is None:
+            raise ValueError("Ball detections require calibrated skeletons")
+        store = BallStore(source, version=version)
+        balls = torch.cat([store.read(e.row, e.table) for e in self.train + self.val])
+        identity = dict(self.identity, ball_sha256=manifest_sha(version))
+        if version is not None:
+            identity["ball_version"] = version
+        else:
+            identity.pop("ball_version", None)
+        return replace(self, balls=balls, identity=identity)
 
     def train_sizes(self) -> list[int]:
         if not self.train or any(len(e.files) != 1 for e in self.train):
@@ -221,6 +238,7 @@ def load_dataset(
     probe: bool = False,
     skeleton: bool = False,
     ball_2d: bool = False,
+    ball_version: str | None = None,
 ) -> Dataset:
     return verify_dataset(
         source,
@@ -231,6 +249,7 @@ def load_dataset(
         probe=probe,
         skeleton=skeleton,
         ball_2d=ball_2d,
+        ball_version=ball_version,
     ).open()
 
 
@@ -244,8 +263,11 @@ def verify_dataset(
     probe: bool = False,
     skeleton: bool = False,
     ball_2d: bool = False,
+    ball_version: str | None = None,
 ) -> VerifiedDataset:
     """S2 may have only version.json and two verified examples, before 'all'."""
+    if ball_version is not None and not ball_2d:
+        raise ValueError("Ball input version requires ball_2d")
     if ball_2d and not skeleton:
         raise ValueError("Ball detections require calibrated skeletons")
     if probe and (smoke or len(specs) != 1):
@@ -317,25 +339,13 @@ def verify_dataset(
                 for x in store.read(e.row, e.table)
             ]
         )
-    balls = None
-    if ball_2d:
-        detector = BallStore(source)
-        balls = torch.cat(
-            [
-                detector.read(e.row, e.table)
-                for group in ("train", "val")
-                for e in splits[group]
-            ]
-        )
-    return VerifiedDataset(
+    data = VerifiedDataset(
         poses=poses,
-        balls=balls,
         **splits,
         specs=tuple(stream.spec for stream in streams) if specs else (),
         identity=dict(
             inputs_sha256=INPUT_SHA,
             **({"skeleton_sha256": MANIFEST_SHA} if skeleton else {}),
-            **({"ball_sha256": BALL_SHA} if ball_2d else {}),
             teacher=labels["version"],
             teacher_status=labels["status"],
             test_only=labels["test_only"],
@@ -350,6 +360,7 @@ def verify_dataset(
             **({"probe": sorted(selected)} if probe else {}),
         ),
     )
+    return data.with_ball(source, ball_version) if ball_2d else data
 
 
 def statistics(train: list[Example], *, temporal: bool = False) -> Statistics:

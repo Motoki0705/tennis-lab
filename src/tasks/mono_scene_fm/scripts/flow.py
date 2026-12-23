@@ -151,6 +151,7 @@ def _run(
             specs=cfg.features,
             skeleton=cfg.skeleton,
             ball_2d=cfg.ball_2d,
+            ball_version=cfg.ball_version,
             probe=stage == "probe",
         )
     else:
@@ -173,6 +174,8 @@ def _run(
     info.update(placement)
     if grouped:
         info["experiment"] = args.config
+        if cfg.ball_version is not None:
+            info["reference_only"] = True
     if not timing:
         print(json.dumps(info), flush=True)
     with (

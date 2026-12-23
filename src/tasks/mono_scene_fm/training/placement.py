@@ -16,6 +16,7 @@ import torch
 import torch.multiprocessing as mp
 from torch import Tensor
 
+from ..ball.store import VERSION
 from ..configuration.experiments import experiments
 from ..configuration.flow import FeatureSpec
 from ..features.inputs import Row, VideoInputs
@@ -113,7 +114,11 @@ def prepare_group(
         raise ValueError("Specify gpu, pinned or host for training features")
     configs = experiments()
     specs = {
-        name: (configs[name].features, configs[name].skeleton, configs[name].ball_2d)
+        name: (
+            configs[name].features,
+            configs[name].skeleton,
+            (configs[name].ball_version or VERSION) if configs[name].ball_2d else None,
+        )
         for name in names
     }
     device = None
@@ -135,21 +140,29 @@ def prepare_group(
         device = gpu_device()
     root = Path("/hpc_share") / os.environ["USER"] / "data"
     source = VideoInputs(root / "4891-match001-v1")
-    cache: dict[tuple[tuple[FeatureSpec, ...], bool, bool], PreparedData] = {}
+    cache: dict[tuple[tuple[FeatureSpec, ...], bool, str | None], PreparedData] = {}
     grids: dict[tuple[FeatureSpec, ...], Tensor] = {}
     poses = None
-    balls = None
-    for key, skeleton, ball_2d in dict.fromkeys(specs.values()):
+    balls: dict[str, Tensor] = {}
+    checked: dict[tuple[tuple[FeatureSpec, ...], bool], VerifiedDataset] = {}
+    for key, skeleton, version in dict.fromkeys(specs.values()):
         start = time.monotonic()
-        data = verify_dataset(
-            source,
-            tuple(feature_directory(f.version) for f in key),
-            root / "mono_scene_fm" / teacher / "teacher",
-            smoke=timing and placement == "host",
-            specs=key,
-            skeleton=skeleton,
-            ball_2d=ball_2d,
-        )
+        ball_version = None if version == VERSION else version
+        if version and (key, skeleton) in checked:
+            data = checked[key, skeleton].with_ball(source, ball_version)
+        else:
+            data = verify_dataset(
+                source,
+                tuple(feature_directory(f.version) for f in key),
+                root / "mono_scene_fm" / teacher / "teacher",
+                smoke=timing and placement == "host",
+                specs=key,
+                skeleton=skeleton,
+                ball_2d=version is not None,
+                ball_version=ball_version,
+            )
+            if version:
+                checked[key, skeleton] = data
         free_before, storage = None, None
         if placement == "gpu" and device is not None:
             free_before, _ = torch.cuda.mem_get_info(device)
@@ -162,14 +175,14 @@ def prepare_group(
                     poses = data.poses.to(device)
                     free -= poses.nbytes
                 data = replace(data, poses=poses)
-            if ball_2d:
+            if version:
                 assert data.balls is not None
-                if balls is None:
+                if version not in balls:
                     if data.balls.nbytes > free:
                         raise MemoryError("Insufficient memory for ball detections")
-                    balls = data.balls.to(device)
-                    free -= balls.nbytes
-                data = replace(data, balls=balls)
+                    balls[version] = data.balls.to(device)
+                    free -= balls[version].nbytes
+                data = replace(data, balls=balls[version])
             if key:
                 if key not in grids:
                     grids[key] = resident_storage(data, device, free)
@@ -180,9 +193,9 @@ def prepare_group(
             time.monotonic() - start,
             free_before,
             poses.nbytes if skeleton and poses is not None else 0,
-            ball_bytes=balls.nbytes if ball_2d and balls is not None else 0,
+            ball_bytes=balls[version].nbytes if version and version in balls else 0,
         )
-        cache[key, skeleton, ball_2d] = cached
+        cache[key, skeleton, version] = cached
     if placement == "pinned":
         assert resources is not None and device is not None
         unique = {key: item.verified for (key, _, _), item in cache.items() if key}

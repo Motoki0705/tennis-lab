@@ -1,4 +1,4 @@
-"""Read the pinned single-camera ball detections. Never consult a scene or label."""
+"""Read pinned per-view arrays. Only the E016 reference can select AI annotations."""
 
 from pathlib import Path
 
@@ -16,16 +16,35 @@ THRESHOLD = 0.5
 MANIFEST_SHA = "bb3a5232a29ddf602a8fef2d8f966c09087fba212e235b22f84d48f4d5740e1a"
 
 
+AI_VERSION = "m001-ball-ai2d-v1"
+AI_SHA = "b39fa79c8af44c7fa38c8fbe4e1ee2abd4d05b15224edd9a45a0f4bd1f21f13f"
+
+
+def manifest_sha(version: str | None) -> str:
+    if version is None:
+        return MANIFEST_SHA
+    if version != AI_VERSION:
+        raise ValueError("Unknown ball input version")
+    return AI_SHA
+
+
 class BallStore:
-    def __init__(self, source: VideoInputs, directory: Path | None = None):
-        self.directory = (directory or source.inputs.parent / VERSION).resolve(
-            strict=True
-        )
-        manifest = FileRef(self.directory / "manifest.json", MANIFEST_SHA).read_json()
+    def __init__(
+        self,
+        source: VideoInputs,
+        directory: Path | None = None,
+        *,
+        version: str | None = None,
+    ):
+        digest = manifest_sha(version)
+        self.directory = (
+            directory or source.inputs.parent / (version or VERSION)
+        ).resolve(strict=True)
+        manifest = FileRef(self.directory / "manifest.json", digest).read_json()
         rows = manifest["examples"]
         if (
-            manifest["version"] != VERSION
-            or manifest["checkpoint_sha256"] != CHECKPOINT
+            manifest["version"] != (version or VERSION)
+            or (version is None and manifest["checkpoint_sha256"] != CHECKPOINT)
             or manifest["inputs_sha256"] != INPUT_SHA
             or [r["file"] for r in rows] != [r["file"] for r in source.rows]
         ):

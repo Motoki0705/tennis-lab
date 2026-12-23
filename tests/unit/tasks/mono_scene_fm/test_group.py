@@ -328,7 +328,10 @@ def test_mixed_group_shares_pose_and_skips_visual_files_for_m(monkeypatch):
     from src.tasks.mono_scene_fm.training import placement
     from src.tasks.mono_scene_fm.training.data import VerifiedDataset
 
-    def verify(source, roots, teacher, *, specs, skeleton, ball_2d, smoke):
+    def verify(
+        source, roots, teacher, *, specs, skeleton, ball_2d, smoke, ball_version
+    ):
+        assert ball_version is None
         assert not smoke and len(roots) == len(specs)
         return VerifiedDataset(
             [],
@@ -434,7 +437,10 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
     ]
     data = dict(examples=examples, overall=dict(clips=scores))
     configs = experiments()
-    runs = ["e009m-fm", "e009i", "e009k", "e010d-fm"]
+    from src.tasks.mono_scene_fm.ball.store import AI_SHA, MANIFEST_SHA
+
+    reference = "e016-vjepa-fm-ai2d"
+    runs = ["e009m-fm", "e009i", "e009k", "e010d-fm", "e013-vjepa-fm", reference]
     for name in runs:
         visual = configs[name].visual
         directory = tmp_path / name
@@ -448,6 +454,12 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
             dataset=dict(inputs_sha256="a", teacher_sha256="b", skeleton_sha256="c"),
             config=configs[name].model_dump(),
         )
+        if name == reference:
+            summary["dataset"].update(
+                ball_version=configs[name].ball_version, ball_sha256=AI_SHA
+            )
+        elif configs[name].ball_2d:
+            summary["dataset"]["ball_sha256"] = MANIFEST_SHA
         split = dict(examples=examples, real=data["overall"], constant=data["overall"])
         if visual:
             split["wrong"] = data["overall"]
@@ -469,6 +481,12 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
     assert "seed0 minus wrong" in out["controls"]["e009i"]
     assert "seed0 minus wrong" not in out["controls"]["e009m-fm"]
     assert "seed0 minus wrong" not in out["controls"]["e010d-fm"]
+    assert out["reference_only"] == [reference]
+    assert f"e013-vjepa-fm minus {reference}" in out["comparisons"]
+    summary["dataset"]["ball_sha256"] = MANIFEST_SHA
+    (tmp_path / reference / "summary.json").write_text(json.dumps(summary))
+    with pytest.raises(ValueError, match="ball inputs"):
+        compare([tmp_path / name for name in runs])
     for baseline in ("e009m-fm", "e009k"):
         assert out["comparisons"][f"{baseline} minus e010d-fm"].keys() == {
             "seed0",

@@ -11,6 +11,7 @@ import numpy as np
 from src.tennis_scene.analytics.ingest.input_files import json_object
 from src.utils.io import save_json
 
+from ..ball.store import manifest_sha
 from ..features.inputs import Row
 from .metrics import DEVELOPMENT
 
@@ -61,7 +62,7 @@ def compare(directories: list[Path]) -> Row:
     reference = None
     pairs = None
     skeleton = None
-    ball = None
+    references = []
     for directory in directories:
 
         def read(name: str, root: Path = directory) -> Row:
@@ -95,11 +96,19 @@ def compare(directories: list[Path]) -> Row:
             if not digest or (skeleton is not None and skeleton != digest):
                 raise ValueError("Mismatched skeleton inputs")
             skeleton = digest
-        if summary["config"].get("ball_2d", False):
-            ball_digest = summary["dataset"].get("ball_sha256")
-            if not ball_digest or (ball is not None and ball != ball_digest):
-                raise ValueError("Mismatched ball inputs")
-            ball = ball_digest
+        version = summary["config"].get("ball_version")
+        if (
+            (version is not None) != (name == "e016-vjepa-fm-ai2d")
+            or (version is not None and not summary["config"].get("ball_2d"))
+            or version != summary["dataset"].get("ball_version")
+            or (
+                summary["config"].get("ball_2d", False)
+                and summary["dataset"].get("ball_sha256") != manifest_sha(version)
+            )
+        ):
+            raise ValueError("Mismatched ball inputs")
+        if version is not None:
+            references.append(name)
         if visual:
             if pairs is not None and pairs != diag["pairs"]:
                 raise ValueError("Mismatched replacement pairs")
@@ -152,6 +161,7 @@ def compare(directories: list[Path]) -> Row:
         replicates=REPLICATES,
         seed=BOOTSTRAP_SEED,
         sources=sources,
+        **({"reference_only": references} if references else {}),
         comparisons=comparisons,
         controls=controls,
     )
