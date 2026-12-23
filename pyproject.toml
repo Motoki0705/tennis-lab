@@ -87,6 +87,8 @@ tensorrt = [
 
 [tool.uv]
 default-groups = ["dev", "gpu"]
+# Automatic updates once locked release candidates of hydra-core and omegaconf.
+prerelease = "disallow"
 conflicts = [[{ group = "cpu" }, { group = "gpu" }]]
 
 [[tool.uv.index]]
