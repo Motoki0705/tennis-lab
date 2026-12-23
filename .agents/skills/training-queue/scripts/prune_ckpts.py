@@ -13,8 +13,10 @@ This helper is **manual** (issue: "ckpt 消去はマニュアル") and conservat
   inside the checkpoint** (``hyper_parameters``), run test inference, and write
   ``<version_dir>/predictions/pred_test.npz``. Checkpoints that fail to load
   cleanly (architecture drift, missing config) are skipped and reported.
-- ``--delete``: remove a checkpoint **only if** a verified prediction npz exists
-  next to it. Combine with ``--backfill`` to backfill-then-delete in one pass.
+- ``--delete``: remove a checkpoint **only if** the verified prediction npz of its
+  version directory came from this very checkpoint (``test_weights.json``). The
+  other checkpoints of the run stay. Combine with ``--backfill`` to
+  backfill-then-delete in one pass. Do not use it on a run that is still training.
 
 Usage:
     .venv/bin/python .agents/skills/training-queue/scripts/prune_ckpts.py            # list
@@ -36,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import json
 import os
 import sys
 import zipfile
@@ -96,6 +99,24 @@ def verify_npz(path: Path) -> bool:
         return "O" not in str(header["descr"]) and header["shape"][0] > 0
     except Exception:
         return False
+
+
+def has_own_predictions(ckpt: Path) -> bool:
+    """Whether the predictions beside ``ckpt`` are verified and came from it.
+
+    A version directory holds the predictions of one checkpoint, but usually both
+    the best and the last checkpoint of the run. A file of the same name outside
+    ``version_N/checkpoints`` or written after the predictions is another one.
+    """
+    weights = predictions_npz(ckpt).with_name("test_weights.json")
+    return (
+        ckpt.parent.name == "checkpoints"
+        and version_dir(ckpt).name.startswith("version_")
+        and verify_npz(predictions_npz(ckpt))
+        and weights.is_file()
+        and json.loads(weights.read_text())["checkpoint"] == ckpt.name
+        and weights.stat().st_mtime_ns >= ckpt.stat().st_mtime_ns
+    )
 
 
 def prune_from_repro_dir(repro_dir: Path, do_delete: bool) -> int:
@@ -248,7 +269,9 @@ def main() -> int:
         "--backfill", action="store_true", help="save test predictions from each ckpt"
     )
     p.add_argument(
-        "--delete", action="store_true", help="delete ckpt when verified npz exists"
+        "--delete",
+        action="store_true",
+        help="delete ckpt when its own predictions are saved",
     )
     p.add_argument("--device", default="cuda", help="cuda|cpu for backfill")
     p.add_argument(
@@ -281,8 +304,7 @@ def main() -> int:
 
     if not (args.backfill or args.delete):
         for c in ckpts:
-            npz = predictions_npz(c)
-            flag = "[npz✓]" if verify_npz(npz) else "[no-npz]"
+            flag = "[npz✓]" if has_own_predictions(c) else "[no-npz]"
             print(f"  {human(c.stat().st_size):>9}  {flag:9}  {c.relative_to(root)}")
         print("\n(dry-run) re-run with --backfill and/or --delete to act.")
         return 0
@@ -305,14 +327,14 @@ def main() -> int:
                 skipped += 1
                 continue
         if args.delete:
-            if verify_npz(predictions_npz(c)):
+            if has_own_predictions(c):
                 size = c.stat().st_size
                 c.unlink()
                 freed += size
                 deleted += 1
                 print(f"DEL   {rel}  (freed {human(size)})")
             else:
-                print(f"KEEP  {rel}  (no verified npz; not deleting)")
+                print(f"KEEP  {rel}  (no verified predictions of this checkpoint; not deleting)")
 
     print(
         f"\nbackfilled={done} deleted={deleted} skipped={skipped} freed={human(freed)}"
