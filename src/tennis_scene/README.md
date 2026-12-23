@@ -138,7 +138,8 @@ dataset生成は実clipから入力を束縛し、設定中のサンプル動画
 MATCH=data/tennis_multiview/matches/match_001
 REBUILT=outputs/reconstruction/rebuild-YYYYMMDD/match_001
 rebuild=(.venv/bin/python -m src.tennis_scene.match_pipeline "$MATCH" --output "$REBUILT"
-  --players-per-side 2 --rebuild --person-detector dino --person-pose vitpose-h)
+  --players-per-side 2 --export-fps 59.94005994005994
+  --rebuild --person-detector dino --person-pose vitpose-h)
 
 # 1. 実装や設定の差があると止まり、差の一覧の値を表示します。
 "${rebuild[@]}"
@@ -151,6 +152,7 @@ rebuild=(.venv/bin/python -m src.tennis_scene.match_pipeline "$MATCH" --output "
 
 `--person-detector` と `--person-pose` には、元の試合の検出に使ったモデルを指定します。`match_001` は `dino` と `vitpose-h` です。
 既定のモデルで作った試合では省略します。
+`--export-fps`、`--export-width`、`--export-height` は、元の試合で指定した場合に同じ値を渡します。値は各 `clip.json` の `fps`、`width`、`height` です。
 
 | 引き継ぐもの | 照合する内容 |
 |---|---|
