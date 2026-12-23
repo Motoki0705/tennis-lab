@@ -568,6 +568,63 @@ def test_explicit_reopen_preserves_old_evidence_and_refuses_prepared_sources(
         assert db.execute("SELECT count(*) FROM screening_reopens").fetchone()[0] == 1
 
 
+@pytest.mark.parametrize("published", ["clip", "receipt"])
+def test_reopen_refuses_an_interrupted_preparation_which_can_still_resume(
+    example: Example, monkeypatch: pytest.MonkeyPatch, published: str
+) -> None:
+    """New windows cannot replace clips already published from the old selection."""
+    from src.tasks.annotation.contracts import RecoveryInput, ReopenScreening
+    from src.tasks.annotation.recovery import recover
+    from src.tasks.base.annotation.collection import preparation
+
+    controller, request, selection, directory = sealed_screening_attempt(example)
+    layout, collection = example.layout, controller.collection
+    source_id = example.source.source_id
+    service = ServiceRequest(
+        task_request=annotation_reference(layout, directory / "request.json"),
+        operation="screen_preview",
+        parameters={"start": 16.0, "stop": 31.0, "step": 0.5},
+    )
+    write_document(
+        layout,
+        directory / "work/service-requests" / f"{service.sha256}.json",
+        service,
+    )
+
+    def interrupted(*args: object) -> None:
+        raise OSError("preparation interrupted")
+
+    with monkeypatch.context() as patch:
+        if published == "clip":
+            patch.setattr(preparation, "write_document", interrupted)
+        else:
+            patch.setattr(collection.ledger, "record_preparation", interrupted)
+        with pytest.raises(OSError, match="preparation interrupted"):
+            collection.prepare(source_id)
+    assert list(layout.path("clips").glob("*/manifest.json"))
+    before = collection.ledger.source(controller.plan, source_id)
+    assert before["state"] == "screened"
+    with pytest.raises(ValueError, match="resume the interrupted preparation"):
+        recover(
+            controller,
+            RecoveryInput(
+                plan=controller.runtime.plan,
+                reason="synthetic old code sealed an unfinished image request",
+                operation=ReopenScreening(
+                    request=write_document(
+                        layout, directory / "work-request.json", request
+                    ),
+                    after_attempt=request.work_id + "-0001",
+                    selection=selection,
+                ),
+            ),
+        )
+    assert collection.ledger.source(controller.plan, source_id) == before
+    collection.prepare(source_id)
+    after = collection.ledger.source(controller.plan, source_id)
+    assert after["state"] == "prepared" and after["selection"] == before["selection"]
+
+
 def test_duplicate_acquisition_survives_shared_source_retirement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
