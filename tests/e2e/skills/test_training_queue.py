@@ -2168,6 +2168,64 @@ def test_prelaunch_cancel_kill_orders_absence_reap_and_never_executes(
                 os.kill(child_pid, signal.SIGKILL)
 
 
+@pytest.mark.parametrize("ending", ["cancelled", "done"])
+def test_command_in_a_process_group_of_its_own_ends_with_its_job(
+    tmp_path: Path, ending: str
+) -> None:
+    """`timeout` moves its command out of the process group of the job."""
+    queue_dir, lock_file = tmp_path / "queue", tmp_path / "gpu.lock"
+    member, verdict = tmp_path / "member", tmp_path / "verdict"
+    command = (
+        "trap '' TERM; printf '%s %s\\n' \"$$\" \"$(ps -o pgid= -p $$ | tr -d ' ')\" "
+        f"> {shlex.quote(str(member))}; while :; do sleep 0.05; done"
+    )
+    job = _add(
+        queue_dir,
+        lock_file,
+        f"timeout 600 bash -c {shlex.quote(command)} & "
+        f"until [ -s {shlex.quote(str(member))} ]; do sleep 0.02; done; "
+        + ("wait" if ending == "cancelled" else "true"),
+        cwd=tmp_path,
+        name="own-group",
+    )
+    _add(
+        queue_dir,
+        lock_file,
+        f"if kill -0 $(cut -d' ' -f1 {shlex.quote(str(member))}); then echo alive; "
+        f"else echo ended; fi > {shlex.quote(str(verdict))}",
+        cwd=tmp_path,
+        name="next",
+    )
+    worker = _serve(
+        queue_dir,
+        lock_file,
+        cwd=tmp_path,
+        extra_env={"TRAINING_QUEUE_TEST_TERM_GRACE_SECONDS": "1"},
+    )
+    pid = 0
+    try:
+        _wait_for(lambda: member.is_file() and len(member.read_text().split()) == 2)
+        pid, pgid = (int(value) for value in member.read_text().split())
+        if ending == "cancelled":
+            _queue(queue_dir, lock_file, "cancel", job, cwd=tmp_path)
+        output = worker.communicate(timeout=120)
+        assert worker.returncode == 0, output
+        assert (queue_dir / ending / job).is_file()
+        assert verdict.read_text() == "ended\n"
+        leader = re.search(
+            r"own-group\.job .* pgid=(\d+) ",
+            _queue(queue_dir, lock_file, "list", cwd=tmp_path).stdout,
+        )
+        assert leader is not None and int(leader[1]) != pgid
+    finally:
+        if pid and Path(f"/proc/{pid}").exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        if worker.poll() is None:
+            worker.terminate()
+            worker.communicate(timeout=120)
+
+
 @pytest.mark.parametrize("declared_resource", ["half", "all", None])
 def test_worker_term_holds_capacity_until_owned_process_group_is_gone(
     tmp_path: Path, declared_resource: str | None
