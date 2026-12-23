@@ -235,6 +235,8 @@ def test_a_command_that_the_kernel_never_takes_is_cancelled(
         answer = world("exec", "s", "--job", "lost", "--", "touch", "ran", expected=1)
     assert ("Connection was lost" if kernel == "lost" else kernel) in answer["error"]
     assert world.record("s", "lost")["status"] == "cancelled"
+    sender = json.loads((world.state_dir / "s/state.json").read_text())["jobs"]["lost"]
+    assert sys.modules["colab_remote"].process_token(sender["transport_pid"]) is None
     world.account(kernel="ok")
     assert world("exec", "s", "--wait", "--", "true")["status"] == "completed"
     assert not (world.checkout / "ran").exists()
