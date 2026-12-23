@@ -29,6 +29,7 @@ DOCS = [
     *(SKILLS_DIR / "research-session").rglob("*.md"),
     *(SKILLS_DIR / "training-queue").rglob("*.md"),
     SKILLS_DIR / "tennis-colab/SKILL.md",
+    *(SKILLS_DIR / "tennis-meiji-ia").rglob("*.md"),
     ROOT / "scripts/github_actions/README.md",
     ROOT / ".github/copilot-instructions.md",
     *(ROOT / ".github/agents").glob("*.md"),
@@ -59,11 +60,9 @@ def _slug(heading: str) -> str:
 
 
 def _anchors(path: Path) -> set[str]:
-    return {
-        _slug(line.lstrip("#"))
-        for line in _lines_outside_fences(path.read_text(encoding="utf-8"))
-        if line.startswith("#")
-    }
+    lines = _lines_outside_fences(path.read_text(encoding="utf-8"))
+    headings = {_slug(line.lstrip("#")) for line in lines if line.startswith("#")}
+    return headings | set(re.findall(r'<a id="([^"]+)"></a>', "\n".join(lines)))
 
 
 def _links(path: Path) -> list[tuple[str, str, str]]:

@@ -102,18 +102,17 @@ run_chunked "$RUN_B_DIR"
 
 workload は epoch-03 の統合重み、混合 train のキャッシュ、A1 リリース、DB QA の v1 バンドルを照合する。v2 に移す際は v1 の JPEG バイト列を保持し、v2 マニフェストに元の `train_balanced` を結び付ける。準備結果を `inputs.json` に保存する。
 
-`meiji-ia` の Bash で [LSF の投入手順](../../../../.agents/skills/tennis-meiji-ia/references/jobs.md#投入) に従い、完全な commit SHA を指定する。
+WSL から投入する。作業ルートの選び方、待機、回収は [tennis-meiji-ia](../../../../.agents/skills/tennis-meiji-ia/SKILL.md) に従う。
 
 ```bash
-scripts=.agents/skills/tennis-meiji-ia/scripts/remote
 workload=src/tasks/event_vlm/rl/meiji_ia_4451.sh
-bash "$scripts/submit.sh" --session grpo-4451 --issue 4451 --provider codex \
-  --commit "$commit" --cpus 1 --mem 64G \
+.venv/bin/python scripts/meiji_ia.py submit --root "$root" --commit "$commit" \
+  --session grpo-4451 --issue 4451 \
   --outputs outputs/event_vlm/rl/m2-thinking-grpo-4451-pilot \
-  -- bash "$scripts/run_with_outputs.sh" bash "$workload" pilot
+  -- bash "$workload" pilot
 ```
 
-試行は 48 問ずつの2ラウンド。2ラウンドとも更新があり、有限な KL と保存した LoRA の読み込みを確認できたら、本学習は `--outputs outputs/event_vlm/rl/m2-thinking-grpo-4451` と末尾の `train` を指定して投入する。本学習は epoch-03 から開始し、各ラウンドの checkpoint を Drive へ同期する。中断時は元のジョブが終端であることを確認し、`submit.sh --resume-of "$previous_run_id"` と workload 引数 `train "$previous_drive_output_uri"` で再開する。URI を空文字で渡すと、新規学習に切り替えずに準備の前に停止する。復元先に `run.json`、`updates.jsonl`、`round_metrics.jsonl`、`round_state.json`、`checkpoints/` のどれかがあれば、何も書かずに停止する。
+試行は 48 問ずつの2ラウンド。2ラウンドとも更新があり、有限な KL と保存した LoRA の読み込みを確認できたら、本学習は `--outputs outputs/event_vlm/rl/m2-thinking-grpo-4451` と末尾の `train` を指定して投入する。本学習は epoch-03 から開始し、各ラウンドの checkpoint を Drive へ同期する。中断時は元のジョブが終端であることを確認し、`--resume-of "$previous_run_id"` と workload 引数 `train "$previous_drive_output_uri"` で再開する。URI を空文字で渡すと、新規学習に切り替えずに準備の前に停止する。復元先に `run.json`、`updates.jsonl`、`round_metrics.jsonl`、`round_state.json`、`checkpoints/` のどれかがあれば、何も書かずに停止する。
 
 更新対象トークンの未丸め `kl_mean` が `reference_reset_kl_threshold=9` を初めて超えた step を記録する。次のラウンドでは、直前の checkpoint の LoRA を固定参照として使う。vLLM と学習の開始方策も同じ checkpoint の LoRA を使うため、切替ラウンドの計算済み参照・旧方策 logp は共用する。以降は固定参照の LoRA を読み込んで参照 logp を計算し、学習中の LoRA を使って旧方策・更新時の logp を計算する。
 

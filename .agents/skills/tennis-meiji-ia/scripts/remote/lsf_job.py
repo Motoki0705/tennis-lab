@@ -21,6 +21,7 @@ from probes import (
     LOG_NAMES,
     REMOTE_SCRIPTS,
     RUN_ID,
+    find_run,
     gpu_sample,
     user_name,
 )
@@ -94,6 +95,10 @@ class Job:
         self.watch = None
         self.drive_failed_since = None
         self.drive_folder_id = None
+
+    @property
+    def uses_gpu(self):
+        return self.status["resources"]["queue"] == "gpu"
 
     def cancel(self, signum, _frame):
         if self.cancellation is None:
@@ -329,7 +334,7 @@ class Job:
                 self.wake_watch.wait(delay)
                 self.wake_watch.clear()
                 self._check(watching=True)
-                if self.status["state"] == "running":
+                if self.status["state"] == "running" and self.uses_gpu:
                     try:
                         self._record_gpu(self._query_gpu(watching=True))
                     except (CommandFailed, ValueError):
@@ -458,8 +463,34 @@ class Job:
         with self.lock:
             self.status["gpu"]["device"] = name
 
+    def _check_dependency(self):
+        after = self.status["after"]
+        if after and read_json(find_run(after) / "record/status.json")["state"] != "completed":
+            raise JobFailure("dependency_failed", state="cancelled")
+
+    def _save_outputs(self, destination):
+        """Send the result files while the run still counts as running, however long it takes."""
+        self._log("output upload started")
+        cutoff = None
+        while True:
+            try:
+                self._drive("copy", "--checksum", "--no-traverse", "--low-level-retries", "10",
+                            str(self.run / OUTPUT_DIRECTORY), drive_uri(destination))
+                return
+            except CommandFailed as exc:
+                # The record's own syncs may still succeed, so this failure has its own window.
+                now = time.monotonic()
+                cutoff = cutoff or now + DRIVE_FAILURE_SECONDS
+                if now >= cutoff:
+                    raise JobFailure("drive_save_failed") from exc
+                self._log("output upload failed; retrying")
+                self._pause(HEARTBEAT_SECONDS, until=cutoff)
+
     def _preflight_and_work(self):
-        if not self.env.get("CUDA_VISIBLE_DEVICES"):
+        self._check_dependency()
+        if not self.uses_gpu:
+            self.env["CUDA_VISIBLE_DEVICES"] = ""  # The cpu queue does not reserve the GPU.
+        elif not self.env.get("CUDA_VISIBLE_DEVICES"):
             raise JobFailure("lsf_gpu_not_assigned")
         self._load_environment()
         snapshot = self._snapshot()
@@ -475,10 +506,12 @@ class Job:
         self._stage_inputs()
         gpu_wait = self.status["resources"]["gpu_wait_seconds"]
         gpu_deadline = time.monotonic() + gpu_wait if gpu_wait else None
-        self._gpu_preflight(gpu_deadline, stage="cuda")
-        self._cuda_preflight()
+        if self.uses_gpu:
+            self._gpu_preflight(gpu_deadline, stage="cuda")
+            self._cuda_preflight()
         with (self.record / "stdout.log").open("ab") as stdout, (self.record / "stderr.log").open("ab") as stderr:
-            self._gpu_preflight(gpu_deadline, stage="command")
+            if self.uses_gpu:
+                self._gpu_preflight(gpu_deadline, stage="command")
             self._state("running")
             try:
                 code, _ = self._command(
@@ -488,6 +521,8 @@ class Job:
                 raise JobFailure("command_failed") from exc
         if code:
             raise JobFailure("command_failed", 128 - code if code < 0 else code)
+        if self.status["outputs"]["drive_path"]:
+            self._save_outputs(self.status["outputs"]["drive_path"])
 
     def _final_save(self, state, reason, code):
         if self.cancellation is not None:
