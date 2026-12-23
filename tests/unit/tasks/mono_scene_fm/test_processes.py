@@ -16,7 +16,18 @@ from src.tasks.mono_scene_fm.training.runner import optimizer_for
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     configs = experiments()
-    assert len(configs) == 50
+    assert len(configs) == 54
+    for letter in ("b", "c"):
+        assert configs[f"e013{letter}-fm-43"] == configs[f"e012{letter}-fm"].model_copy(
+            update={"seed": 43}
+        )
+    for name, donor in (
+        ("e013-4b-fm", "e004-4b-fm"),
+        ("e013-vjepa-fm", "e011-vjepa-fm"),
+    ):
+        assert configs[name] == configs["e012b-fm"].model_copy(
+            update={"features": configs[donor].features}
+        )
     for run, parent, feedback_enabled in (
         ("e012a-fm", "e009k", False),
         ("e012b-fm", "e009k", True),
@@ -27,7 +38,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
             update=dict(ball_2d=True, ball_feedback=feedback_enabled)
         )
     for cfg_name, cfg in configs.items():
-        if not cfg_name.startswith("e012"):
+        if not cfg_name.startswith(("e012", "e013")):
             assert not cfg.ball_2d and not cfg.ball_feedback
             assert cfg == FlowConfig.model_validate(
                 cfg.model_dump(exclude={"ball_2d", "ball_feedback"})

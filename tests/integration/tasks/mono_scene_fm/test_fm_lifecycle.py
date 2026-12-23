@@ -1551,6 +1551,7 @@ def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypat
     source, _, teacher = files
     configs = experiments()
     names = [f"e{n}-vjepa-{m}" for n in ("005", "011") for m in ("fm", "diffusion")]
+    names.append("e013-vjepa-fm")
     (spec,) = configs[names[0]].features
     root = tmp_path / spec.version
     identity = dict(
@@ -1584,13 +1585,23 @@ def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypat
         poses=torch.cat([*poses, poses[0]]),
         identity=dict(plain.identity, skeleton_sha256="synthetic"),
     )
+    # The E013 worker shares the pinned V-JEPA grids, with separate ball inputs.
+    frames = sum(ex.row["frames"] for ex in posed.train + posed.val)
+    balls = torch.zeros(frames, 4)
+    balls[::2] = torch.tensor([350.0, 210.0, 0.8, 1.0])
+    detected = replace(
+        posed, balls=balls, identity=dict(posed.identity, ball_sha256="synthetic")
+    )
+
+    def verify(*args, skeleton, ball_2d, **kwargs):
+        if ball_2d:
+            assert skeleton
+            return detected
+        return posed if skeleton else plain
+
     monkeypatch.setattr(flow, "gpu_device", lambda: CPU)
     monkeypatch.setattr(placement, "VideoInputs", lambda _: source)
-    monkeypatch.setattr(
-        placement,
-        "verify_dataset",
-        lambda *args, skeleton, **kw: posed if skeleton else plain,
-    )
+    monkeypatch.setattr(placement, "verify_dataset", verify)
     budget = Mock(return_value={})
     monkeypatch.setattr(placement, "budget", budget)
     with ExitStack() as resources:
@@ -1615,6 +1626,7 @@ def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypat
                     )
                 )
                 assert data.pinned and data.train[0].pose is not None
+                assert (data.train[0].ball_2d is not None) == (name == "e013-vjepa-fm")
                 timed = time_updates(cfg, data, source, CPU)
                 assert timed["feature_bytes"] == info["shared_train_bytes"]
                 result = train(cfg, data, store, "train", CPU)
@@ -1628,7 +1640,7 @@ def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypat
                     cfg.temporal_weight
                 )
             # Evaluation reopens the BF16 files on the host, without pinned storage.
-            host = posed.open()
+            host = (detected if cfg.ball_2d else posed).open()
             assert host.bind(configs[name]).features == cfg.features
             model, stats, _ = restore(store.local_root / LAST, cfg, host, "eval", CPU)
             dev = development_data(host.val[0])
@@ -1640,7 +1652,17 @@ def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypat
             assert np.isfinite(report["wrong_video"]["pelvis_m"])
 
 
-def test_ball_group_resident_training_and_host_evaluation(files, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("e012a-fm", "e012b-fm", "e012b-diffusion", "e012c-fm"),
+        ("e013b-fm-43", "e013c-fm-43"),
+        ("e013-4b-fm",),
+    ],
+)
+def test_ball_group_resident_training_and_host_evaluation(
+    files, tmp_path, monkeypatch, names
+):
     from dataclasses import replace
 
     from src.tasks.mono_scene_fm.configuration.experiments import experiments
@@ -1652,9 +1674,40 @@ def test_ball_group_resident_training_and_host_evaluation(files, tmp_path, monke
     monkeypatch.chdir(tmp_path)
     body = feedback_body(tmp_path, monkeypatch)
     source, cache, teacher = files
-    configs = {
-        name: cfg for name, cfg in experiments().items() if name.startswith("e012")
-    }
+    configs = {name: cfg for name, cfg in experiments().items() if name in names}
+    assert set(configs) == set(names)
+    if "e013-4b-fm" in configs:
+        (spec,) = configs["e013-4b-fm"].features
+        cache = tmp_path / spec.version
+        identity = dict(
+            version=spec.version,
+            model=spec.backbone,
+            revision=spec.revision,
+            model_files_sha256="b" * 64,
+            frozen=dict(trainable=0, training_modules=0),
+            kind="lm",
+            grid=[14, 24],
+            dim=2560,
+            frame_stride=2,
+        )
+        bind_version(cache, identity)
+        for row in source.rows:
+            meta = metadata(row, source.read(row), identity)
+            t = meta["shape"][0]
+            save_example(
+                cache,
+                torch.randn(meta["shape"], dtype=torch.bfloat16),
+                dict(
+                    **meta,
+                    video_grid_thw=[[t, 28, 48]],
+                    video_tokens=t * 336,
+                    tokens=t * 336 + 28,
+                    input_ids_sha256="f" * 64,
+                    seconds=2.0,
+                    peak_allocated=0,
+                    peak_reserved=0,
+                ),
+            )
     for name, cfg in configs.items():
         specs = tuple(
             s.model_copy(update={"version": cache.name}) for s in cfg.features
@@ -1707,7 +1760,7 @@ def test_ball_group_resident_training_and_host_evaluation(files, tmp_path, monke
     monkeypatch.setattr(flow, "gpu_device", lambda: CPU)
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda device: (10**8, 10**8))
     _, prepared = placement.prepare_group(
-        list(configs), "v1", "gpu", timing=False, parallel=3
+        list(names), "v1", "gpu", timing=False, parallel=min(3, len(names))
     )
     for name, cfg in configs.items():
         shared = prepared[name]
