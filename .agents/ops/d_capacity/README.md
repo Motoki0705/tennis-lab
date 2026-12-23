@@ -53,8 +53,8 @@ owner is the main checkout owner, and the CI user has read access. After
 installation, check the service and status.
 
 ```bash
-spin ops status d-capacity
-spin ops logs d-capacity --lines 20
+tl ops status d-capacity
+tl ops logs d-capacity --lines 20
 cat /run/tennis-lab-d-capacity/status.json
 ```
 
