@@ -87,6 +87,7 @@ def match_inputs(
         write_json_atomic(
             layout.ball_positions_json(_CLIP),
             {
+                "schema_version": 1,
                 "clip_id": match.clip_id(_CLIP),
                 "created_by": "fixture",
                 "width": 160,

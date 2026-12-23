@@ -121,6 +121,7 @@ def test_prepared_ball_checks_geometry_and_recovers_interrupted_publication(
         }
     positions = match.ball_positions_json(clip.inputs.record.clip_name)
     document = {
+        "schema_version": 1,
         "clip_id": source.clip_id,
         "created_by": "fixture",
         "coordinate_system": "native_pixels_top_left",

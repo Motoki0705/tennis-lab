@@ -75,6 +75,7 @@ class BallPositionCamera(Document):
 
 
 class MatchBallPositions(Document):
+    schema_version: Literal[1]
     clip_id: str
     created_by: _Text
     coordinate_system: Literal["native_pixels_top_left"]
@@ -140,7 +141,6 @@ class MatchBallPositions(Document):
                 "break_before": frame.break_before, "notes": frame.notes,
             })
         saved: VideoBallAnnotation = VideoBallAnnotation.model_validate_json(canonical_bytes({
-
             "coordinate_system": "native_pixels_top_left_endpoint",
             "source": None if stream.source is None else stream.source.model_dump(mode="json"),
             "target": None if stream.target is None else stream.target.model_dump(mode="json"),
@@ -276,7 +276,7 @@ def export_video_ball_positions(
     if len(recordings) != 1:
         raise ValueError("Saved revisions must refer to one recording")
     document = MatchBallPositions(
-        clip_id=clip.clip_id, created_by=created_by,
+        schema_version=1, clip_id=clip.clip_id, created_by=created_by,
         coordinate_system="native_pixels_top_left", width=clip.width, height=clip.height,
         fps=clip.fps, num_frames=clip.num_frames, metadata=None, cameras=cameras,
     )
