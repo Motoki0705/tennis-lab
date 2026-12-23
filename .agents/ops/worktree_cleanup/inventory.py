@@ -16,6 +16,7 @@ from typing import Any
 
 from lib.git_environment import git_environment
 
+from .removal import empty_directory, grant_owner_access
 from .storage import CleanupError
 
 TOKEN_FILE = "tennis-lab-expiry-id"
@@ -27,7 +28,10 @@ class QuarantineConflict(CleanupError):
     """A rename moved a successor instead of the pinned source directory."""
 
 
-def git(repo: Path, *arguments: str, timeout: float = 60) -> str:
+def git(
+    repo: Path, *arguments: str, timeout: float = 60, complete: bool = False
+) -> str:
+    """``complete`` also refuses an answer Git gave after printing a problem."""
     try:
         proc = subprocess.run(
             ["git", "--no-optional-locks", "-C", str(repo), *arguments],
@@ -38,7 +42,7 @@ def git(repo: Path, *arguments: str, timeout: float = 60) -> str:
         )
     except subprocess.TimeoutExpired as exc:
         raise CleanupError(f"git {arguments[0]} timed out after {timeout}s") from exc
-    if proc.returncode:
+    if proc.returncode or (complete and proc.stderr):
         raise CleanupError(
             f"git {' '.join(arguments)}: {proc.stderr.decode(errors='replace').strip()}"
         )
@@ -436,6 +440,15 @@ def registrations(repo: Path, common: Path) -> list[dict[str, Any]]:
     return records
 
 
+def _present(path: Path) -> bool:
+    """Unlike lexists, fail when a closed parent directory hides the answer."""
+    try:
+        path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+
+
 def changes(path: Path, error: str | None, admin: Path) -> dict[str, Any]:
     """Describe local contents. ``unsaved`` names what a removal would lose for good.
 
@@ -453,8 +466,10 @@ def changes(path: Path, error: str | None, admin: Path) -> dict[str, Any]:
 
     # Name the registration. Discovery would describe the enclosing main checkout
     # when .git is missing, and would re-register a tree moved to quarantine.
-    def inspect(cwd: Path, *arguments: str) -> str:
-        return git(cwd, "--git-dir", str(admin), *arguments, timeout=10)
+    def inspect(cwd: Path, *arguments: str, complete: bool = False) -> str:
+        return git(
+            cwd, "--git-dir", str(admin), *arguments, timeout=10, complete=complete
+        )
 
     try:
         uncommitted = any((admin / name).exists() for name in AUTOSTASHES)
@@ -462,6 +477,8 @@ def changes(path: Path, error: str | None, admin: Path) -> dict[str, Any]:
         if path.exists():
             tree = ("--work-tree", str(path))
             # Include ignored and populated submodules; index flags may hide changes.
+            # Git only warns about a directory it cannot read, then omits the work
+            # inside. Removal can open such a directory, so that is no answer.
             status = inspect(
                 path,
                 *tree,
@@ -471,6 +488,7 @@ def changes(path: Path, error: str | None, admin: Path) -> dict[str, Any]:
                 "--ignored=matching",
                 "--untracked-files=normal",
                 "--ignore-submodules=none",
+                complete=True,
             )
             index = [
                 entry
@@ -485,7 +503,7 @@ def changes(path: Path, error: str | None, admin: Path) -> dict[str, Any]:
             )
             nested |= any(
                 entry[2:].startswith("160000 ")
-                and os.path.lexists(path / entry.partition("\t")[2] / ".git")
+                and _present(path / entry.partition("\t")[2] / ".git")
                 for entry in index
             )
             found["discarded_changes"] = bool(status) or hidden
@@ -549,6 +567,7 @@ def remove_tree(path: Path, expected: dict[str, Any]) -> None:
             st = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
             if not stat.S_ISDIR(st.st_mode) or identity(path) != expected:
                 raise CleanupError("quarantine path moved before removal")
+            grant_owner_access(leaf)
             clear_directory(leaf)
             if identity(path) != expected:
                 raise CleanupError("quarantine generation replaced during removal")
@@ -561,27 +580,13 @@ def remove_tree(path: Path, expected: dict[str, Any]) -> None:
 
 
 def clear_directory(fd: int, *, administration: bool = False) -> None:
-    import shutil
-
-    if not shutil.rmtree.avoids_symlink_attacks:
-        raise CleanupError("fd-based rmtree is required")
-    with os.scandir(fd) as entries:
-        names = [entry.name for entry in entries]
-    if administration:
-        # Keep the token until Git's backlink has been removed, so a retry can
-        # never create a new token for a half-unregistered old generation.
-        names.sort(
-            key=lambda name: 2 if name == TOKEN_FILE else 1 if name == "gitdir" else 0
-        )
-    for name in names:
-        try:
-            mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
-            if stat.S_ISDIR(mode):
-                shutil.rmtree(name, dir_fd=fd)
-            else:
-                os.unlink(name, dir_fd=fd)
-        except FileNotFoundError:
-            continue
+    # Keep the token until Git's backlink has been removed, so a retry can
+    # never create a new token for a half-unregistered old generation.
+    last = ("gitdir", TOKEN_FILE) if administration else ()
+    empty_directory(fd, keep=last)
+    for name in last:
+        with suppress(FileNotFoundError):
+            os.unlink(name, dir_fd=fd)
     os.fsync(fd)
     if os.listdir(fd):
         raise CleanupError("pinned directory is still being written")
