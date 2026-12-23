@@ -274,6 +274,7 @@ including directories/symlinks, deduplicated by inode within that top level, lik
 assets remain outside eviction. `index --dry-run` hashes only the selected E: units
 and reports byte/file counts, a tree digest and whether atime was preserved.
 Dry-runs create no lock, manifests, directories, audit records or copies.
+Failed units are repeated on stderr after the JSON report, so the reasons end the journal.
 Exit codes: 0 success or expected retention; 1 failed safety/verification; 2 syntax;
 78 launched outside `tl`. Missing E: fails even in dry-run.
 
@@ -417,7 +418,13 @@ metadata must match the hashed staging tree before its digests can enter a manif
 Mirroring hashes all D: files, copies into a new E: staging tree, hashes all staged
 E: files and compares the complete tree. A pre-existing unrecorded E: tree must
 match D: before being adopted. Recorded mirrors can be replaced only if their E:
-metadata is unchanged. Publication uses Linux `RENAME_NOREPLACE`/`RENAME_EXCHANGE`.
+metadata is unchanged. Adding or removing a hardlink elsewhere on E: changes a file's
+link count and ctime, not its bytes. If those are the only differences, `cycle` rehashes
+the E: unit and renews its recorded metadata only when every SHA-256 matches the
+manifest (`mirror_links_rechecked` in the audit); `hydrate` accepts the change under the
+same comparison. Any other difference fails, including ctime alone or on another file.
+When both copies exist, `verify <unit>` compares them and records the result.
+Publication uses Linux `RENAME_NOREPLACE`/`RENAME_EXCHANGE`.
 Manifests are atomic JSON under E:`<mirror-repo>/.storage-tier/manifests/`.
 They contain both sides' SHA-256 and size/mtime/ctime/device/inode metadata.
 

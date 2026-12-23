@@ -293,11 +293,62 @@ class Engine:
     def check_mirror(self, unit: Unit, manifest: dict[str, Any]) -> Snapshot:
         self.check_mount()
         observed = snapshot(self.path(unit, mirror=True))
-        if not Snapshot(manifest["mirror"]).same_metadata(observed):
+        recorded = Snapshot(manifest["mirror"])
+        if not recorded.same_metadata(observed):
             raise StorageError(
-                f"E: size/mtime/ctime or tree changed since verification: {unit.path}"
+                f"E: size/mtime/ctime or tree changed since verification: {unit.path} "
+                f"({recorded.differences(observed)})"
             )
         return observed
+
+    def recheck_links(self, unit: Unit, *, dry_run: bool) -> dict[str, Any] | None:
+        """Renew E: metadata after a hardlink-only change, if every hash still matches."""
+        manifest = self.manifest(unit)
+        if (
+            manifest is None
+            or unit.kind == "checkpoint-files"
+            or not os.path.lexists(self.config.mirror / unit.path)
+        ):
+            return None
+        self.check_mount()
+        path = self.path(unit, mirror=True)
+        recorded, before = Snapshot(manifest["mirror"]), snapshot(path)
+        links = recorded.relinked(before)
+        if not links:
+            return None
+        self.quiet(unit, path, before)
+        current = snapshot(path, hashes=True)
+        if not before.same_metadata(current):
+            raise StorageError("E: changed while rechecking hardlinked files")
+        if recorded.content() != current.content():
+            raise StorageError(
+                "E: SHA-256 does not match its recorded manifest after a hardlink "
+                f"change: {unit.path}"
+            )
+        self.quiet(unit, path, current)
+        if not dry_run:
+            self.check_mount()
+            write_json(
+                self.manifest_path(unit),
+                {
+                    **manifest,
+                    "verified_at": self.timestamp(),
+                    "mirror": current.entries,
+                },
+            )
+            self.audit(
+                "mirror_links_rechecked",
+                unit,
+                bytes=current.bytes,
+                files=len(links),
+                verification="E-sha256-against-manifest",
+                previous_verified_at=manifest["verified_at"],
+            )
+        return {
+            "action": "would_recheck_links" if dry_run else "links_rechecked",
+            "bytes": current.bytes,
+            "files": len(links),
+        }
 
     def ensure_parent(self, path: Path, base: Path) -> None:
         if base == self.config.mirror and not base.exists():
@@ -619,7 +670,8 @@ class Engine:
         before = snapshot(source)
         self.quiet(unit, source, before)
         previous = self.manifest(unit)
-        if previous is not None:
+        # A hardlink-only change is settled by the full hash comparison below.
+        if previous is not None and not Snapshot(previous["mirror"]).relinked(before):
             self.check_mirror(unit, previous)
         mirror = snapshot(source, hashes=True)
         if not before.same_metadata(mirror):
@@ -1239,8 +1291,17 @@ class Engine:
                 )
             failed = False
             for unit in selected:
+                links: dict[str, Any] = {}
                 try:
                     if command == "cycle":
+                        rechecked = self.recheck_links(unit, dry_run=dry_run)
+                        if rechecked is not None:
+                            if dry_run:
+                                report["results"].append(
+                                    {"unit": unit.path, **rechecked}
+                                )
+                                continue
+                            links = {"mirror_links": rechecked}
                         if unit.sweepable and self.manifest(unit) is not None:
                             try:
                                 self.assert_idle(snapshot(self.path(unit)))
@@ -1248,7 +1309,9 @@ class Engine:
                                 pass
                             else:
                                 result = self.evict(unit, dry_run=dry_run)
-                                report["results"].append({"unit": unit.path, **result})
+                                report["results"].append(
+                                    {"unit": unit.path, **links, **result}
+                                )
                                 continue
                         result = self.mirror(unit, dry_run=dry_run)
                         proposed = result.pop("manifest", None)
@@ -1278,7 +1341,7 @@ class Engine:
                         }[command]
                         result = method(unit, dry_run=dry_run)
                     result.pop("manifest", None)
-                    report["results"].append({"unit": unit.path, **result})
+                    report["results"].append({"unit": unit.path, **links, **result})
                 except BusyUnit as exc:
                     report["results"].append(
                         {"unit": unit.path, "action": "kept", "reason": str(exc)}

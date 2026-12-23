@@ -182,6 +182,7 @@ S=(tl storage-tier)
 报告 regular file 逻辑字节数、包含目录和 symlink 的分配量。类似 du，在每个顶层内按 inode 去重，不跟随链接目标或嵌套挂载。
 目录用 O_NOATIME 读取，计量失败明确报错，不视为零字节；这些资产仍不清理。`index --dry-run` 仅对所选 E: 单位计算哈希，
 报告字节数、文件数、tree digest 与 atime 保持结果。dry-run 不创建锁、manifest、目录、审计或副本。
+失败的单位会在 JSON 报告之后再次输出到 stderr，因此 journal 末尾即可看到原因。
 退出码为 0=成功或保留、1=安全或校验失败、2=参数语法、78=未通过 `tl` 启动。E: 未挂载时 dry-run 也失败。
 
 迁移后执行 `activate`，建立本地 `.storage-tier/active.json`。未显式选择单位的实际日常 `cycle` 必须先激活。
@@ -274,6 +275,11 @@ namespace 身份始终记录为 `unverified`。`/proc/<pid>/ns/user` 也执行�
 
 镜像先计算 D: 全量 SHA-256，复制到新的 E: staging，再计算 staging 全量 SHA-256 并比较整个 tree。
 未记录的现有 E: 只有与 D: 完全一致才可采用。更新已记录镜像前必须确认旧 E: metadata 未变。
+在 E: 其他位置新增或删除 hardlink 只会改变文件的 link 数和 ctime，不会改变内容。若差异仅限这两项，
+`cycle` 会重新哈希 E: 单位，仅当全部 SHA-256 与 manifest 一致时才更新记录的 metadata
+（审计事件 `mirror_links_rechecked`）；`hydrate` 以同样的比较为条件接受该变化。
+其他任何差异都会失败，包括仅 ctime 变化或另一文件的变化。两边都有副本时，
+`verify <单位>` 会比较两者并重新记录结果。
 使用 Linux `RENAME_NOREPLACE` / `RENAME_EXCHANGE` 发布，manifest 以 atomic JSON 写入
 E:`<mirror-repo>/.storage-tier/manifests/`，保存两边的 SHA-256、size/mtime/ctime/device/inode。
 

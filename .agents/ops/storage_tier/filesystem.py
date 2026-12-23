@@ -375,13 +375,21 @@ def stamp(info: os.stat_result) -> dict[str, Any]:
     }
 
 
-def identity(entry: dict[str, Any]) -> tuple[Any, ...]:
+def identity_keys(entry: dict[str, Any]) -> tuple[str, ...]:
     # Directory atime/size/link count are not content. Directory mtime/ctime
     # still detect additions, removals and replacements during a snapshot.
     keys: tuple[str, ...] = ("kind", "dev", "ino", "mtime_ns", "ctime_ns", "mode")
     if entry["kind"] != "dir":
         keys += ("size", "nlink", "link")
-    return tuple(entry.get(key) for key in keys)
+    return keys
+
+
+def identity(entry: dict[str, Any]) -> tuple[Any, ...]:
+    return tuple(entry.get(key) for key in identity_keys(entry))
+
+
+def changed_keys(entry: dict[str, Any], current: dict[str, Any]) -> list[str]:
+    return [key for key in identity_keys(entry) if entry.get(key) != current.get(key)]
 
 
 @dataclass
@@ -441,6 +449,42 @@ class Snapshot:
                 return False
         return True
 
+    def differences(self, current: Snapshot, *, limit: int = 3) -> str:
+        """Name the entries and properties that differ, for an operator."""
+        found = []
+        for name in sorted(self.entries.keys() | current.entries.keys()):
+            if name not in current.entries:
+                found.append(f"{name}: missing")
+            elif name not in self.entries:
+                found.append(f"{name}: added")
+            elif keys := changed_keys(self.entries[name], current.entries[name]):
+                found.append(f"{name}: {'/'.join(keys)}")
+        rest = [f"and {len(found) - limit} more"] if len(found) > limit else []
+        return "; ".join(found[:limit] + rest)
+
+    def relinked(self, current: Snapshot) -> dict[str, tuple[int, int]]:
+        """Return old and new link counts if only hardlinks were added or removed.
+
+        A hardlink made or removed outside the unit changes a file's link count and
+        ctime, not its bytes. Any other difference, including ctime alone, gives an
+        empty result. This is no proof of contents: callers must compare hashes.
+        """
+        if self.entries.keys() != current.entries.keys():
+            return {}
+        counts: dict[str, tuple[int, int]] = {}
+        for name, entry in self.entries.items():
+            changed = set(changed_keys(entry, current.entries[name]))
+            if not changed:
+                continue
+            if (
+                entry["kind"] != "file"
+                or "nlink" not in changed
+                or changed - {"nlink", "ctime_ns"}
+            ):
+                return {}
+            counts[name] = (entry["nlink"], current.entries[name]["nlink"])
+        return counts
+
     def content(self) -> dict[str, tuple[Any, ...]]:
         return {
             name: (
@@ -499,7 +543,9 @@ def snapshot(
                 continue
             if entry["kind"] == "link":
                 raise StorageError(
-                    f"symlinks inside units are unsupported: readlink cannot preserve symlink atime on D: {path / label}"
+                    "symlinks inside units are unsupported: readlink cannot preserve "
+                    f"symlink atime on D: {path / label}; replace it with a regular file "
+                    "or hardlink, or remove it if it is no longer needed"
                 )
             elif entry["kind"] == "file" and hashes:
                 key = (info.st_dev, info.st_ino)

@@ -201,6 +201,7 @@ S=(tl storage-tier)
 directoryもO_NOATIMEで読み、計測不能は0bytesとせず明示エラーにする。これらは掃除の対象外のままである。
 `index --dry-run` は選んだE:単位だけをhashし、サイズ・ファイル数・tree digest・atime保持を出す。
 dry-runはlock・manifest・ディレクトリ・記録・コピーを作らない。
+失敗した単位はJSONの後にstderrへもう一度出すので、journalの末尾で理由がわかる。
 終了コードは0=成功または保持、1=安全条件・照合の失敗、2=構文、78=`tl` 外からの起動。E:未mountはdry-runでも失敗する。
 
 移行後に `activate` で `.storage-tier/active.json` を作る。単位を明示しない実際の日次 `cycle` はこの有効化を必須とする。
@@ -305,6 +306,11 @@ hashしたstageと公開後metadataの一致を確認するまで、そのhash�
 
 ミラーはD:全件SHA-256→E:の新しいstageへコピー→stage全件SHA-256→tree一致確認。
 未記録の既存E:はD:と全件一致するときだけ採用する。記録済みE:の更新も旧metadataが不変の場合に限る。
+E:の別の場所でハードリンクを足したり消したりすると、中身は同じままlink数とctimeだけが変わる。
+違いがこの2つだけなら、`cycle` はE:単位を再hashし、全件のSHA-256がmanifestと一致したときだけ
+記録済みmetadataを更新する（記録は `mirror_links_rechecked`）。`hydrate` も同じ照合を条件に受け付ける。
+ctimeだけの変化や、ほかのファイルの変化を含む場合は失敗する。両側にコピーがあれば
+`verify <単位>` が両者を照合して記録し直す。
 Linuxの `RENAME_NOREPLACE` / `RENAME_EXCHANGE` で公開し、E:`<mirror-repo>/.storage-tier/manifests/` に
 atomic JSONを置く。両側のSHA-256、size/mtime/ctime/device/inodeを記録する。
 
