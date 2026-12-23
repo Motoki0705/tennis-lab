@@ -52,6 +52,7 @@ from src.tennis_scene.analytics.shot_analysis import (
     SHOT_ANALYSIS_METRICS,
 )
 from src.tennis_scene.analytics.shot_outcomes import practical_zone
+from src.tennis_scene.analytics.statistics import PracticalPopulation
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import (
@@ -752,8 +753,10 @@ class _MatchInputs:
 
     @cached_property
     def serve_analysis(self) -> ServeAnalysis:
+        population = PracticalPopulation.of_match(self.tables, self.practical_data, self.actual_policy)
+        first_serves = population.first_serves()
         strict = tuple(observe_serves(self.tables, self.data))
-        practical = {_serve_key(serve): serve for serve in observe_serves(self.tables, self.practical_data)}
+        practical = {_serve_key(serve): serve for serve in population.serves}
         rows = [(serve, practical.pop(_serve_key(serve), None), True) for serve in strict]
         rows.extend((serve, serve, False) for serve in practical.values())
         return ServeAnalysis(
@@ -763,7 +766,8 @@ class _MatchInputs:
             serves=[
                 serve_row(
                     serve, _point_id(serve.point) if serve.point is not None else None,
-                    index, self.shots, practical=adopted, strict_candidate=strict_candidate,
+                    index, self.shots, first_serves=first_serves, practical=adopted,
+                    strict_candidate=strict_candidate,
                 )
                 for index, (serve, adopted, strict_candidate) in enumerate(rows, 1)
             ],
