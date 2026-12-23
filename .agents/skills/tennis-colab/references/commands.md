@@ -18,13 +18,19 @@
 ## GPUを確保できないとき
 
 GPUが割り当てられないと、`start` は1、2分で終了コード4になる。何も確保されず、同じ名前をまた使える。
-空くまで待つときは、上限の秒数を付けてバックグラウンドで実行する。5分おきに頼み直す。
-
-```bash
-.agents/skills/tennis-colab/scripts/colab.py start court-work --ref HEAD --wait 10800
-```
+空くまで待つときは、`--wait` に上限の秒数を付ける。5分おきに頼み直す。
 
 確保できた時点から課金が始まる。いつ確保されてもよいかを、先に利用者へ確かめる。
+誰も見ていない間に課金が続かないように、実行と解放までつないで、1つのバックグラウンド処理にする。
+
+```bash
+.agents/skills/tennis-colab/scripts/colab.py start court-work --ref HEAD --wait 10800 && {
+  .agents/skills/tennis-colab/scripts/colab.py exec court-work --job evaluate --persist outputs/task/evaluate/run-id --wait --script evaluate.sh
+  .agents/skills/tennis-colab/scripts/colab.py stop court-work
+}
+```
+
+`evaluate.sh` には、`uv sync --locked` から始まる手順を書く。ジョブが失敗しても、記録をDriveに残して解放する。
 
 CLIからは確保できないのに、ブラウザからはつながることがある。待てないときは、利用者にブラウザのノートブックで
 同じ種類のGPUへ接続してもらい、そのVMを引き継ぐ。VMの名前は `doctor` に出る。`stop` すると、ブラウザ側の接続も切れる。
