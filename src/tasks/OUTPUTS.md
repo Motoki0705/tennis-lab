@@ -84,6 +84,8 @@ CLIで指定する場合も `run.output_dir=plcs/train/monocular_v1/s43-001` の
 新規学習は既存の `config.yaml` があるrunへ書き込めない。
 継続学習は `run.resume` と既存の `run.output_dir` を明示する。
 別施策への重み継承は、新しいrun-idと `run.init_weights` を指定する。
+モデル本体（`self.model`）の重みは、checkpointと過不足なく一致する必要がある。不足分を乱数のまま学習することはない。
+GANの`discriminator`など学習専用の部分は異なってよく、読み込まなかった名前をログに出す。
 両fieldは `null`（無効）、CHECKPOINT root相対の文字列、または
 `{role: checkpoint|artifact, path: <選んだroot相対path>}` を受け付ける。
 文字列の解決先はCHECKPOINTのままで、既存学習runを読む場合だけARTIFACTを明示する。
