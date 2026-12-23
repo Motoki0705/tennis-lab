@@ -1,4 +1,8 @@
-"""Per-head metrics for composable Court detection training."""
+"""Per-head metrics for composable Court detection training.
+
+``compute()`` leaves a metric out when nothing was evaluated for it: 0 px would
+read as a perfect result. The reported counts tell why a metric is absent.
+"""
 
 from __future__ import annotations
 
@@ -43,6 +47,10 @@ COURT_TRAIN_DIAGNOSTIC_NAMES = (
     "train_step_time_ms",
     "cuda_peak_memory_bytes",
 )
+
+
+def _mean(values: list[float]) -> float:
+    return sum(values) / len(values)
 
 
 class CourtDetectionMetrics:
@@ -236,6 +244,8 @@ class CourtDetectionMetrics:
 
     def compute(self) -> dict[str, float]:
         if self.kind in {"seg", "semantic_line"}:
+            if not any(self._union):
+                return {}
             values = [
                 intersection / (union + 1.0e-8)
                 for intersection, union in zip(
@@ -246,26 +256,16 @@ class CourtDetectionMetrics:
             ]
             return {"miou": sum(values) / len(values)}
         if self.kind == "kp":
-            mean_distance = (
-                sum(self._kp_distances) / len(self._kp_distances)
-                if self._kp_distances
-                else 0.0
-            )
-            median_distance = (
-                statistics.median(self._kp_distances) if self._kp_distances else 0.0
-            )
-            return {
-                "mean_dist": mean_distance,
-                "mean_distance_px": mean_distance,
-                "median_distance_px": median_distance,
-            }
-        return {
-            "dice": (
-                self._line_dice_sum / self._line_dice_count
-                if self._line_dice_count
-                else 0.0
-            )
-        }
+            result = {"visible_point_count": float(len(self._kp_distances))}
+            if self._kp_distances:
+                mean_distance = _mean(self._kp_distances)
+                result["mean_dist"] = mean_distance
+                result["mean_distance_px"] = mean_distance
+                result["median_distance_px"] = statistics.median(self._kp_distances)
+            return result
+        if not self._line_dice_count:
+            return {}
+        return {"dice": self._line_dice_sum / self._line_dice_count}
 
     def reset(self) -> None:
         self._intersection = [0.0] * self.output_channels
@@ -334,16 +334,13 @@ class CourtPoseMetrics:
         self._log_focal.extend(log_error.detach().cpu().tolist())
 
     def compute(self) -> dict[str, float]:
-        return {
-            "translation_l2_m": self._mean(self._translation),
-            "rotation_geodesic_deg": self._mean(self._rotation_deg),
-            "focal_relative_error": self._mean(self._focal_relative),
-            "log_focal_abs_error": self._mean(self._log_focal),
-        }
-
-    @staticmethod
-    def _mean(values: list[float]) -> float:
-        return sum(values) / len(values) if values else 0.0
+        result = {"sample_count": float(len(self._translation))}
+        if self._translation:
+            result["translation_l2_m"] = _mean(self._translation)
+            result["rotation_geodesic_deg"] = _mean(self._rotation_deg)
+            result["focal_relative_error"] = _mean(self._focal_relative)
+            result["log_focal_abs_error"] = _mean(self._log_focal)
+        return result
 
     def reset(self) -> None:
         self._translation: list[float] = []
@@ -519,20 +516,20 @@ class CourtPoseGeometryMetrics:
             raise ValueError("Court pose metric image_size must be positive.")
 
     def compute(self) -> dict[str, float]:
-        return {
-            "pose_reprojection_mean_distance_px": self._mean(self._pose_reprojection),
-            "kp_pose_consistency_distance_px": self._mean(self._consistency_distance),
-            "invalid_depth_rate": (
+        result = {"visible_point_count": float(self._visible_point_count)}
+        if self._visible_point_count:
+            result["pose_reprojection_mean_distance_px"] = _mean(
+                self._pose_reprojection
+            )
+            result["invalid_depth_rate"] = (
                 self._invalid_depth_count / self._visible_point_count
-                if self._visible_point_count
-                else 0.0
-            ),
-            "visible_point_count": float(self._visible_point_count),
-        }
-
-    @staticmethod
-    def _mean(values: list[float]) -> float:
-        return sum(values) / len(values) if values else 0.0
+            )
+        # Filled only while the KP--pose consistency objective is enabled.
+        if self._consistency_distance:
+            result["kp_pose_consistency_distance_px"] = _mean(
+                self._consistency_distance
+            )
+        return result
 
     def reset(self) -> None:
         self._pose_reprojection: list[float] = []
