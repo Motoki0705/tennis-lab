@@ -261,7 +261,7 @@ def estimate_hybrid_homography(
     threshold = config.threshold_diagonal_ratio * diagonal
     fixed_method = config.support_method != "legacy"
     support = keypoint_support(
-        observed, quality, image_size_hw=image_size_hw,
+        observed, quality, image_from_native=image_from_line or ResizeMapping((1.0, 1.0)),
         native_size_hw=(line_probability.shape[0], line_probability.shape[1]),
         min_score=config.min_score, boundary_margin_cells=config.boundary_margin_cells,
         duplicate_distance_cells=config.duplicate_distance_cells,
