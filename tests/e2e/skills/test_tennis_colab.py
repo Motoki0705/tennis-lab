@@ -103,8 +103,13 @@ def test_a_vm_that_colab_allocates_after_an_error_is_reported(
     world.account(vms={"cpu-notebook": "CPU"}, refuse=full, refusals=5)
     assert "Nothing is allocated" in world("start", "s", expected=4)["error"]
 
+    sleep = time.sleep
+
     def meanwhile(seconds: float) -> None:
-        world.account(vms={**world.vms, "gpu-late": "L4"})
+        if seconds < 1:  # Not the command: subprocess waits with the same function.
+            sleep(seconds)
+        else:
+            world.account(vms={**world.vms, "gpu-late": "L4"})
 
     monkeypatch.setattr(time, "sleep", meanwhile)
     answer = world("start", "s", "--wait", "6000", expected=1)
