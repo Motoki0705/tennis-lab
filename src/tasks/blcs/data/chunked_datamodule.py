@@ -48,7 +48,7 @@ class ChunkedBLCSDataModule(BLCSDataModuleHooks, BaseChunkedDataModule):
             generator_device=self.generator_device,
             generation_workers=self.generation_workers,
             generation_chunksize=int(config.data.chunk.generation_chunksize),
-            generation_seed=int(config.run.seed),
+            run_seed=self.seed,
             maximum_physics_attempts_per_scene=int(
                 config.generation.maximum_physics_attempts_per_scene
             ),

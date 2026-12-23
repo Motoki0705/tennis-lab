@@ -144,7 +144,7 @@ def test_chunk_generator_publishes_and_propagates_camera_view_contract_once(
         generator_device="cpu",
         generation_workers=1,
         generation_chunksize=1,
-        generation_seed=799,
+        run_seed=799,
         maximum_physics_attempts_per_scene=1,
     )
 

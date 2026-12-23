@@ -15,6 +15,8 @@ from src.tasks.base.configuration import (
 
 _MAX_RUN_SEED = 2**32 - 1
 _MAX_DERIVED_SEED = 2**63 - 1
+_TRAINING_SCENE_SEED_START = 2**31
+_MAX_TRAINING_SCENES = 2**30
 
 
 def validate_run_seed(value: object, *, path: str = "run.seed") -> int:
@@ -76,6 +78,22 @@ def derive_seed(base_seed: int, *components: str | int) -> int:
     return int.from_bytes(digest.digest(), byteorder="little") & _MAX_DERIVED_SEED
 
 
+def derive_training_scene_seed(run_seed: int) -> int:
+    """Return the base seed for scenes generated while a model trains.
+
+    A saved dataset draws scene ``i`` from ``run.seed + i``, and training-time
+    generation also counts its scenes from zero. Passing ``run.seed`` on would
+    therefore put the saved validation and test scenes into the training chunks.
+    The returned seed keeps ``2**30`` scenes inside ``[2**31, 2**32)``, which no
+    saved dataset with ``run.seed + num_scenes <= 2**31`` reaches.
+
+    The separation has to be visible in 32 bits: Torch's CPU generator ignores
+    the higher bits of a seed, and NumPy rejects them.
+    """
+    offset = derive_seed(validate_run_seed(run_seed), "training-scenes")
+    return _TRAINING_SCENE_SEED_START + offset % _MAX_TRAINING_SCENES
+
+
 @runtime_checkable
 class WorkerSeededSceneDataset(Protocol):
     """Dataset protocol required by the shared scene DataModule."""
@@ -111,6 +129,7 @@ def require_worker_seeded_dataset(dataset: object) -> WorkerSeededSceneDataset:
 __all__ = [
     "WorkerSeededSceneDataset",
     "derive_seed",
+    "derive_training_scene_seed",
     "require_run_seed",
     "require_worker_seeded_dataset",
     "seed_scene_dataset_worker",

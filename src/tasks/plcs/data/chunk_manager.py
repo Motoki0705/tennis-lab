@@ -10,6 +10,7 @@ from omegaconf import DictConfig
 from src.tasks.base.data.chunk_manager import (
     ChunkManager as BaseChunkManager,
 )
+from src.tasks.base.data.rng import derive_training_scene_seed
 from src.tasks.plcs.court_keypoint_contract import PLCSCourtKeypointRuntimeConfig
 from src.tasks.plcs.generate_dataset.config import resolve_generation_paths
 from src.tasks.plcs.generate_dataset.io.dataset_io import PLCSDatasetWriter
@@ -25,10 +26,12 @@ class _PLCSChunkGenerator:
         config: DictConfig,
         generator_device: str,
         generation_workers: int,
+        run_seed: int,
     ) -> None:
         self.config = config
         self.generator_device = generator_device
         self.generation_workers = generation_workers
+        self.generation_seed = derive_training_scene_seed(run_seed)
         self._next_scene_index = 0
 
         if self.generator_device != "cpu":
@@ -59,6 +62,7 @@ class _PLCSChunkGenerator:
             start_index=start_index,
             num_scenes=num_scenes,
             num_workers=self.generation_workers,
+            seed=self.generation_seed,
         ):
             if stop_event.is_set():
                 break
@@ -84,6 +88,7 @@ class PLCSChunkManager(BaseChunkManager):
         prefetch_chunks: int,
         generator_device: str,
         generation_workers: int,
+        run_seed: int,
     ) -> None:
         self.generation_workers = generation_workers
         self.config = resolve_generation_paths(config)
@@ -95,6 +100,7 @@ class PLCSChunkManager(BaseChunkManager):
                 config=self.config,
                 generator_device=generator_device,
                 generation_workers=self.generation_workers,
+                run_seed=run_seed,
             ),
             scenes_per_chunk=scenes_per_chunk,
             epochs_per_chunk=epochs_per_chunk,
