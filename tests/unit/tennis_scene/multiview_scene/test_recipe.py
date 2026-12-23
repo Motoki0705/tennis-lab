@@ -3,6 +3,7 @@
 from argparse import Namespace
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -14,6 +15,7 @@ from src.tennis_scene.camera_clock import ClipClock
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates, RowRejection
 from src.tennis_scene.multiview_scene.__main__ import run_recipe
 from src.tennis_scene.multiview_scene.inputs import assemble_players
+from src.tennis_scene.multiview_scene.recipe import PlacementInputs, SceneInputs
 from src.tennis_scene.multiview_scene.report import completion
 from src.tennis_scene.multiview_tracking.schema import TrackingConfig
 from src.tennis_scene.multiview_tracking.tracking import track
@@ -169,9 +171,18 @@ def test_crops_use_the_original_detector_row_per_camera_and_preserve_gap_masks()
     )
     np.testing.assert_allclose(aligned.grouped.uv_px[0, 2, 2, 5], [54, 60])
     np.testing.assert_array_equal(aligned.grouped.uv_px[0, 0], result.grouped.uv_px[0, 0])
+    context: Any = SimpleNamespace(source=source)
+    artifacts = {
+        "tracked": SimpleNamespace(
+            people=aligned, calibration=None, alignment=None, ball=None
+        ),
+        "recovered": None,
+        "placement": None,
+    }
     np.testing.assert_array_equal(
-        aligned.in_own_frames().uv_px, result.grouped.uv_px
+        SceneInputs().assemble(context, artifacts).people.uv_px, result.grouped.uv_px
     )
+    assert PlacementInputs().assemble(context, artifacts).grouped is aligned.grouped
     with pytest.raises(ValueError, match="Required 2 selected IDs per side"):
         assemble_players(
             source,
