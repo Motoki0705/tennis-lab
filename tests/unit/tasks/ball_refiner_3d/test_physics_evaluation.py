@@ -64,6 +64,7 @@ def test_ground_truth_is_physical_and_events_are_found(rallies: list[Rally]) -> 
     assert report["protocol"] == PROTOCOL
     assert report["fit_residual_rmse"]["all"] < 1e-4
     assert report["fit_residual_rmse"]["missing"] < 1e-4
+    assert set(report["unfitted_frames"].values()) == {0}
     assert report["kinematics"]["all"]["acceleration_rmse"] == 0.0
     assert report["kinematics"]["all"]["implausible_acceleration_rate"] == 0.0
     assert report["events"]["recall"] == 1.0 and report["events"]["precision"] == 1.0
@@ -97,6 +98,27 @@ def test_linear_gap_filling_is_flagged_inside_the_gap(rallies: list[Rally]) -> N
     assert "events" not in report
     with pytest.raises(KeyError):
         physics_metrics(report)
+
+
+def test_frames_of_flights_too_short_to_fit_are_counted(rallies: list[Rally]) -> None:
+    """The last flight of the second rally has two frames; a fit needs three."""
+    short = _rally(2, 40, (150,), "clay")
+    assert short.physics.segments[-1].frames == 2
+    missing: NDArray[np.bool_] = np.zeros(40, bool)
+    missing[[10, 39]] = True
+    report = physics_report(
+        [
+            _prediction(rallies[1], rallies[1].xyz.astype(np.float64), np.zeros(70, bool)),
+            _prediction(short, short.xyz.astype(np.float64), missing),
+        ],
+        torch.device("cpu"),
+        events=False,
+    )
+    unfitted = report["unfitted_frames"]
+    assert (unfitted["all"], unfitted["missing"], unfitted["observed"]) == (2, 1, 1)
+    surfaces = report["breakdown"]["surface"]
+    assert (surfaces["clay"]["frames"], surfaces["clay"]["unfitted_frames"]) == (40, 2)
+    assert (surfaces["grass"]["frames"], surfaces["grass"]["unfitted_frames"]) == (70, 0)
 
 
 def test_rallies_must_share_one_output_rate(rallies: list[Rally]) -> None:

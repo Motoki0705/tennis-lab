@@ -124,6 +124,7 @@ def physics_report(
         device,
     )
     pooled: dict[str, list[NDArray[np.floating]]] = {}
+    unfitted: dict[str, int] = {}
     kinematic_inputs = []
     groups: dict[str, dict[str, list[NDArray[np.float64]]]] = {
         "surface": {},
@@ -143,6 +144,7 @@ def physics_report(
         for name, mask in masks.items():
             selected = mask & fit.fitted
             pooled.setdefault(f"fit_{name}", []).append(residual[selected])
+            unfitted[name] = unfitted.get(name, 0) + int((mask & ~fit.fitted).sum())
         bounces = int(np.count_nonzero(prediction.rally.events & EVENT_BITS["bounce"]))
         tags = {
             "surface": record.surface,
@@ -159,6 +161,9 @@ def physics_report(
             name.removeprefix("fit_"): _rmse(np.concatenate(values))
             for name, values in pooled.items()
         },
+        # The residual leaves these out: flights below ``minimum_segment_frames``
+        # and frames without a finite fit.
+        "unfitted_frames": unfitted,
         "kinematics": _pooled_kinematics(kinematic_inputs, fps, protocol),
         "breakdown": {
             kind: {
@@ -235,6 +240,7 @@ def _breakdown(values: NDArray[np.float64]) -> dict[str, Any]:
         "frames": int(error.size),
         "rmse": _rmse(error),
         "fit_residual_rmse": _rmse(finite),
+        "unfitted_frames": int(residual.size - finite.size),
     }
 
 
