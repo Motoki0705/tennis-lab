@@ -10,6 +10,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import fields, replace
 from functools import partial
+from multiprocessing import forkserver
 from pathlib import Path
 from typing import Any
 
@@ -497,6 +498,15 @@ def test_corrupt_cache_and_completed_export_cannot_be_reported_as_success(tmp_pa
         assert marker.read_bytes() == before_marker
 
 
+def forget_inherited_worker_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let a forked test process start its own CPU worker server.
+
+    multiprocessing checks the server it knows with waitpid, which fails in a
+    fork because the server is a child of the original process.
+    """
+    monkeypatch.setattr(forkserver._forkserver, "_forkserver_pid", None)
+
+
 @pytest.mark.parametrize("entry", ["batch", "single"])
 def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str) -> None:
     import src.tennis_scene.generate_dataset.pseudo_annotation as single
@@ -510,7 +520,8 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
     start, done = context.Event(), context.Event()
 
     def single_writer():
-        # The caller signals after adopting its archive, including spawn and
+        forget_inherited_worker_server(monkeypatch)
+        # The caller signals after adopting its archive, including process startup and
         # any preflight work. The finally block also wakes a waiting writer.
         start.wait()
         pipeline.config = replace(pipeline.config, cache_overwrite=True)
@@ -701,6 +712,7 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
     save = scene_export.save_scene_result
 
     def single_writer():
+        forget_inherited_worker_server(monkeypatch)
         assert start.wait(120)
         def first_save(*args, **kwargs):
             result = save(*args, **kwargs)

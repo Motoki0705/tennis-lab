@@ -111,7 +111,7 @@ compile:
 - **`predictor.py`**: genericな`BasePredictor[PredictionT]`。checkpoint/device解決を共有し、predictのdecoded型は選択済みtask adapterが所有する（decoded result内のtensorはCPU）。明示CUDA指定はfallbackせず、availability選択は`auto`だけが行う。
 
 ### generate_dataset/
-- **`parallel_runner.py`**: `run_parallel_scene_generation()`。`ProcessPoolExecutor`(spawn context)による並列シーン生成fan-out。
+- **`parallel_runner.py`**: `run_parallel_scene_generation()`。`src/utils/processes.py`のプールによる並列シーン生成fan-out。
 - **`dataset_samples.py`**: PLCS/BLCS共通の3×3層化選択、時間間引き、GIF検証、`samples/manifest.json`契約。
 
 ### visualization/
