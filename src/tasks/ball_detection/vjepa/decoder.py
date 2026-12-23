@@ -58,8 +58,6 @@ class VJEPABallDecoder(nn.Module):
         return sum(parameter.numel() for parameter in deepest.skip_block.parameters())
 
     def forward(self, features: Tensor) -> Tensor:
-        if features.shape[1:] != (self.config.channels, *self.config.grid):
-            raise ValueError(f"Expected [B, {self.config.channels}, {self.config.grid}] features")
         normalized = self.norm(features.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
         return cast(Tensor, self.head(self.decoder((normalized,) * 4)))
 
@@ -68,6 +66,9 @@ def decode_logits(
     model: VJEPABallDecoder, saved: Tensor, device: torch.device
 ) -> Tensor:
     """FP32 logits of BF16 ``[B, H, W, D]`` features: BF16 autocast on CUDA, FP32 on CPU."""
+    expected = (*model.config.grid, model.config.channels)
+    if saved.shape[1:] != expected:
+        raise ValueError(f"Expected [B, {', '.join(map(str, expected))}] features, got {tuple(saved.shape)}")
     features = saved.to(device, non_blocking=True).float().permute(0, 3, 1, 2)
     with torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
         logits = model(features)
