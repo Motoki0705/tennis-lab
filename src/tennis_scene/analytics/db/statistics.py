@@ -63,8 +63,9 @@ from src.tennis_scene.analytics.shot_outcomes import (
     shot_analysis_outcome,
 )
 from src.tennis_scene.analytics.shot_pose_contract import SHOT_POSE_VERSION
-from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
+from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
+from src.tennis_scene.analytics.statistics_cells import Cell
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
 from src.tennis_scene.analytics.statistics_estimates import estimate_records
 from src.tennis_scene.analytics.statistics_inputs import (
@@ -1402,13 +1403,13 @@ def statistics_evidence(
         )
     fact_policy = None
     if digest is not None:
-        table = DOMAIN_TABLES["metric_snapshots"]
-        payloads = connection.execute(select(table.c.filters["fact_policy"].astext).where(
-            table.c.owner_team_id == owner_team_id,
-            table.c.match_context_id == snapshot["match_context_id"],
-            table.c.archived.is_(False),
-            table.c.filters["generation"].astext == generation,
-            table.c.filters.has_key("fact_policy"),
+        snapshots = DOMAIN_TABLES["metric_snapshots"]
+        payloads = connection.execute(select(snapshots.c.filters["fact_policy"].astext).where(
+            snapshots.c.owner_team_id == owner_team_id,
+            snapshots.c.match_context_id == snapshot["match_context_id"],
+            snapshots.c.archived.is_(False),
+            snapshots.c.filters["generation"].astext == generation,
+            snapshots.c.filters.has_key("fact_policy"),
         )).scalars()
         fact_policy = saved_fact_policy(digest, payloads)
     evidence = _Evidence(tables, policy, fact_policy)

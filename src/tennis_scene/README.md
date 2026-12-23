@@ -124,6 +124,9 @@ DINO を選ぶ場合の CUDA 拡張は[導入案内](../../docs/installation/REA
   'camera_ids=[cam0,cam1,cam2]'
 ```
 
+試合に登録したクリップの映像(`tennis_multiview/matches/match_NNN/clips/clip_NNN/media/`)を渡すときは、
+`clip_id=match_NNN/clip_NNN` も付けます。省略や名前の違いは、計算を始める前に止めます。
+
 動画はDATA、checkpointはCHECKPOINT、外部モデルはEXTERNAL_ASSET、sceneはOUTPUT、
 component storeはARTIFACTのrootから解決します。[タスク出力パス](../tasks/OUTPUTS.md)を参照。
 dataset生成は実clipから入力を束縛し、設定中のサンプル動画名には依存しません。
@@ -342,6 +345,8 @@ sideはball観測だけで決め、最低evidence、referenceとの接続性、�
 
 無効な座標は0で保存し、座標値0から有効性を推定しません。理由コード0は有効を意味します。
 heading・meshは有効なrootを、3Dの人物は実2D観測を、球の3Dは方式の方針で利用可能な2 view以上の2D位置を必要とします。
+標準の再構成は、球の軌道を採用したかを `metadata.ball_reconstruction.status` に残します。`ball_insufficient_support` は、
+有効なフレームが必要数に届かず軌道全体を無効にした場合を含みます。球の3Dを計算しない設定では `ball_reconstruction` がnullです。
 有効な3Dを持つsceneは `metadata.court_reference` を必須とします。検証の正本は
 `schema.validate_scene_result_arrays` です。v2では `gvhmr_aligned_*` を使いません。
 rendererはmaskに従い、mesh不足frameでは有効COCO17を描画し、軌跡・速度・bounceは欠測を跨ぎません。

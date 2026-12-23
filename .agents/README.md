@@ -46,8 +46,8 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 |---|---|
 | [研究用実行](ops/lib/README.md) | 文献調査、コーパス、動画評価の読み取り専用プロファイルと、runner疎通・引用読解のagy設定 |
 | [ops/lib/opsproc.py](ops/lib/opsproc.py) | ops job 共通のサブプロセス実行。agent はプロセスグループごと起動・停止し、子孫プロセスを残さない |
-| [ops/ops_control/](ops/ops_control/README.md) | `spin ops` の対象表と実処理。運用unitの状態・導入・対象ごとのON/OFF・単発実行・ログを扱う |
-| [ops/install_units.sh](ops/install_units.sh) | `spin ops install` が使うunit導入処理。`ops/*/systemd/` を `~/.config/systemd/user` へリンクしdaemon-reloadする。有効化は `spin ops on <target>` |
+| [ops/ops_control/](ops/ops_control/README.md) | `tl ops` の対象表と実処理。運用unitの状態・導入・対象ごとのON/OFF・単発実行・ログを扱う |
+| [ops/install_units.sh](ops/install_units.sh) | `tl ops install` が使うunit導入処理。`ops/*/systemd/` を `~/.config/systemd/user` へリンクしdaemon-reloadする。有効化は `tl ops on <target>` |
 | [ops/native/](ops/native/README.md) | 独立 Launcher・Supervisor の世代契約、ビルドと手動復旧 |
 | [ops/runtime/](ops/runtime/README.md) | `tl` の入口登録（`entries.json`）と、Launcher 経由でない起動を拒否する Python 運用 runtime |
 | [ops/git_sync/](ops/git_sync/README.md) | メインcheckoutの `main` を30分ごとに `origin/main` へfast-forwardするuser timer |

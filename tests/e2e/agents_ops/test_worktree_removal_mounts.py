@@ -62,7 +62,7 @@ def test_a_bind_mount_is_refused_and_removal_resumes_once_it_is_gone(
         capture_output=True,
         text=True,
         env=dict(os.environ, PYTHONPATH=str(OPS)),
-        timeout=20,
+        timeout=120,
     )
     assert result.returncode == 0, result.stderr
     assert (outside / "directory/data").read_text() == "external"

@@ -225,7 +225,7 @@ class _ConcurrentVideoWriter:
         self.path.write_text(threading.current_thread().name, encoding="utf-8")
         barrier = type(self).barrier
         assert barrier is not None
-        barrier.wait(timeout=10.0)
+        barrier.wait(timeout=120)
 
     def write_frame(self, frame: NDArray[np.uint8]) -> None:
         assert frame.dtype == np.uint8

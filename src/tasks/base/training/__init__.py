@@ -3,7 +3,6 @@
 from src.tasks.base.training.batch_transfer import (
     move_batch_to_device_preserving_frozen_metadata,
 )
-from src.tasks.base.training.chunk_rotation_callback import ChunkRotationCallback
 from src.tasks.base.training.compilation import CompilationTargetError, compile_modules
 from src.tasks.base.training.gan_loss import LSGANLoss
 from src.tasks.base.training.gan_training import (
@@ -26,7 +25,6 @@ from src.tasks.base.training.runner import BaseTrainingRunner
 __all__ = [
     "BaseLightningModule",
     "BaseTrainingRunner",
-    "ChunkRotationCallback",
     "CompilationTargetError",
     "GANTransitionCallback",
     "LSGANLoss",

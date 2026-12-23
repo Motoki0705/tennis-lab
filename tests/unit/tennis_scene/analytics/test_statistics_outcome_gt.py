@@ -12,8 +12,9 @@ from src.tennis_scene.analytics.metrics import MetricRecord
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_SOURCE_KINDS,
 )
-from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
+from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_cells import Cell
 from src.tennis_scene.analytics.statistics_line_calls import compare_geometry_line_calls
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     BELOW_MIN_CONFIDENCE,

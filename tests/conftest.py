@@ -15,6 +15,15 @@ import numpy as np
 import pytest
 import torch
 
+# ``torch.manual_seed`` also queues the seed for accelerators that are not in
+# use yet, and formats the whole call stack to do so. Without an accelerator,
+# only the CPU generator exists, and seeding it alone saves 1 ms per test.
+_seed_torch = (
+    torch.manual_seed
+    if torch.accelerator.is_available()
+    else torch.default_generator.manual_seed
+)
+
 
 @pytest.fixture(autouse=True)
 def _deterministic_seed() -> None:
@@ -25,7 +34,7 @@ def _deterministic_seed() -> None:
     """
     random.seed(0)
     np.random.seed(0)
-    torch.manual_seed(0)
+    _seed_torch(0)
 
 
 @pytest.fixture

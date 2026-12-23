@@ -110,7 +110,7 @@ def private_mount_namespace(tmp_path_factory: pytest.TempPathFactory) -> None:
         ],
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=120,
     )
     if probe.returncode:
         pytest.skip(

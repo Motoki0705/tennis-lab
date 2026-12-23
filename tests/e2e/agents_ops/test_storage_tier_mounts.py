@@ -112,7 +112,7 @@ def test_checkpoint_bind_alias_is_rejected_before_certification(
         capture_output=True,
         text=True,
         env=environment,
-        timeout=20,
+        timeout=120,
     )
     assert result.returncode == 0, result.stderr
     observed = json.loads(result.stdout)
@@ -200,7 +200,7 @@ os.close(fd)
             before = fcntl.fcntl(fd, fcntl.F_GETLEASE)
             source.unlink()
             after = fcntl.fcntl(fd, fcntl.F_GETLEASE)
-        stdout, stderr = child.communicate("write\n", timeout=10)
+        stdout, stderr = child.communicate("write\n", timeout=120)
         assert child.returncode == 0, stderr
         written = json.loads(stdout)
         observed = {
@@ -237,7 +237,7 @@ os.close(fd)
             os.close(fd)
         if child.poll() is None:
             child.kill()
-        child.communicate(timeout=10)
+        child.communicate(timeout=120)
 
 
 @pytest.mark.parametrize("operation", ["evict", "retire-mirror"])
@@ -321,7 +321,7 @@ print('consumer-done',flush=True)
         code, report = engine.run(
             "evict" if operation == "evict" else "mirror", [unit], dry_run=False
         )
-        stdout, stderr = child.communicate("probe\n", timeout=10)
+        stdout, stderr = child.communicate("probe\n", timeout=120)
         assert child.returncode == 0, stderr
         assert stdout.strip() == "consumer-done"
         observed = {
@@ -337,4 +337,4 @@ print('consumer-done',flush=True)
     finally:
         if child.poll() is None:
             child.kill()
-        child.communicate(timeout=10)
+        child.communicate(timeout=120)

@@ -36,6 +36,7 @@ import torch
 from omegaconf import DictConfig, OmegaConf
 from torch import Tensor
 
+from src.tasks.base.configuration import as_config_mapping
 from src.tasks.plcs.configuration import (
     PLCSAnalysisRuntimeConfig,
     PLCSTrainingConfig,
@@ -136,7 +137,7 @@ def analyze(
     # (including enabled pose-naturalness losses) without hard-coded names. Loss
     # weights default to the checkpoint's hparams, optionally overridden to
     # preview a candidate weighting.
-    loss_weights = dict(config.loss)
+    loss_weights = dict(as_config_mapping(config.loss, path="loss"))
     if loss_overrides:
         loss_weights.update(loss_overrides)
     loss_fn = PLCSLoss(config=PLCSLossConfig.from_dict(loss_weights))

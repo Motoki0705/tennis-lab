@@ -12,8 +12,9 @@ from src.tennis_scene.analytics.facts.statistics_reading import practical_source
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
-from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
+from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_cells import Cell
 from src.tennis_scene.analytics.statistics_endings import estimate_endings
 from src.tennis_scene.analytics.statistics_inputs import Contact, statistics_input
 from src.tennis_scene.analytics.statistics_play import PlayGeometry

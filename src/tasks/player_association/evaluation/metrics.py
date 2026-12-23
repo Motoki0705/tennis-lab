@@ -85,9 +85,14 @@ def _ratio(numerator: int, denominator: int) -> float | None:
     return numerator / denominator if denominator else None
 
 
-def _f1(tp: int, fp: int, fn: int) -> dict[str, Any]:
+def precision_recall_f1(tp: int, fp: int, fn: int) -> dict[str, Any]:
+    """Scores of pooled counts; a ratio without a denominator is None.
+
+    F1 is 0 when there are errors but no true positive, and None when nothing
+    was scored (all three counts are 0).
+    """
     precision, recall = _ratio(tp, tp + fp), _ratio(tp, tp + fn)
-    f1 = None if precision is None or recall is None or precision + recall == 0 else 2 * precision * recall / (precision + recall)
+    f1 = 2 * precision * recall / (precision + recall) if precision and recall else 0.0 if fp + fn else None
     return {"tp": tp, "fp": fp, "fn": fn, "precision": precision, "recall": recall, "f1": f1}
 
 
@@ -187,10 +192,10 @@ def evaluate(labels: ClipLabels, predictions: dict[str, CameraPrediction], *, mi
         coverage[camera] = {"label_boxes": label_boxes, "matched_label_boxes": covered,
                             "unmatched_predicted_boxes": int((prediction.observed & (camera_match == -2)).sum()),
                             "unmatched_predicted_boxes_with_id": int((prediction.observed & (camera_match == -2) & (prediction.player_ids >= 0)).sum())}
-    return {"pairs": _f1(pair_tp, pair_fp, pair_fn),
+    return {"pairs": precision_recall_f1(pair_tp, pair_fp, pair_fn),
             "group_accuracy": {"frames_scored": frames_scored, "frames_correct": frames_correct,
                                "accuracy": _ratio(frames_correct, frames_scored)},
-            "exclusion": _f1(excl_tp, excl_fp, excl_fn),
+            "exclusion": precision_recall_f1(excl_tp, excl_fp, excl_fn),
             "id_switch": {"true": len(switches_true), "predicted": len(switches_predicted), "matched": hits,
                           "precision": _ratio(hits, len(switches_predicted)), "recall": _ratio(hits, len(switches_true)),
                           "tolerance_frames": switch_tolerance, "true_events": switches_true, "predicted_events": switches_predicted},

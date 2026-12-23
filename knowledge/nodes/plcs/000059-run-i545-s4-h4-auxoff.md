@@ -73,6 +73,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 S=4/H=4 に pose naturalness 系 aux を一括 OFF（`canonical_pose` / `joint_angle` / `torsion_angle` / `torso_twist` / `bone_length` weight = 0）。回転 8.16°/位置 0.304m で、**回転は baseline [[run-i545-s4-h4]]（8.23°）と同等、位置は改善（0.337→0.304）**。pose 自然さ補助は test の回転・位置精度に寄与しておらず、外しても劣化しない（むしろ位置微改善）。
 

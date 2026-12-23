@@ -150,6 +150,15 @@ def _existing(
     return splits, frozenset(corrections), frozenset(unchanged)
 
 
+def _records(directory: Path) -> tuple[Path | None, Path]:
+    """The last dataset record saved before a swap, and the next unused name."""
+    last, free, number = None, directory / "dataset.json", 1
+    while free.exists():
+        number += 1
+        last, free = free, directory / f"dataset-{number}.json"
+    return last, free
+
+
 class BallPublisher:
     def __init__(self, layout: AnnotationLayout) -> None:
         if layout.review_namespace is not None:
@@ -286,14 +295,26 @@ class BallPublisher:
         with artifact_lock(self.layout, "ball-web"):
             intent = write_document(self.layout, directory / "intent.json", request)
             base = BallDataset(root, "web") if root.exists() else None
-            path = directory / "dataset.json"
+            last, free = _records(directory)
+            path = last or free
             result = (
                 read_document(
                     self.layout, annotation_reference(self.layout, path), WebPublication
                 )
-                if path.exists()
+                if last is not None
                 else None
             )
+            if (
+                result is not None
+                and base is not None
+                and result.previous_digest != base.digest
+                and not {clip.clip_id for clip in base.clips}.intersection(
+                    item.metadata.clip_id for item in inputs.clips
+                )
+            ):
+                # The swap of this record never happened, and another publication
+                # was appended meanwhile. Build again on the current dataset.
+                path, result = free, None
             if result is None or result.previous_digest == (
                 base.digest if base else None
             ):

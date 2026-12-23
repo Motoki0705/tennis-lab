@@ -70,6 +70,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 共有 trunk のまま head ごとに別 camera トークンを読む readout 分離（pose←cam0 / rot←cam1）は、**同一 loss（canonical_rot）・同一容量の fully-shared baseline（[[run-i545-s0-h12]]）に対して位置 0.664→0.564m（-0.10m, ≈15%）・回転 10.85→10.18° と小幅改善**したが、separate-trunk の位置 ~0.19m には全く届かない（0.564m で頭打ち）。安価な readout 分離だけでは位置⇔回転競合は緩和しきれず、**位置には trunk 分離が依然必須**という #545/#560 の結論を覆さない。
 

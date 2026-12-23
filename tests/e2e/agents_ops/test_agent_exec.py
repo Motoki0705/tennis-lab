@@ -409,7 +409,7 @@ def test_install_units_rejects_removed_enable_before_side_effects(
 ) -> None:
     result, calls = _run_installer(tmp_path, ["demo.service", "demo.timer"], "--enable")
     assert result.returncode == 2
-    assert "spin ops on <target>" in result.stderr
+    assert "tl ops on <target>" in result.stderr
     assert not calls.exists()
     assert not (tmp_path / "config").exists()
 

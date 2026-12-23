@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 import torch
 
@@ -15,6 +17,7 @@ from src.tasks.plcs.training.metrics import (
     CANONICAL_POSE_HEADLINE_KEYS,
     PLCSMetrics,
 )
+from src.utils.schema.court import COURT_COORD_SCALE_XYZ
 from src.utils.schema.court_normalization import (
     normalize_court_position,
 )
@@ -87,6 +90,34 @@ def test_metrics_restore_reference_frame_values_to_physical_court() -> None:
     assert result["position_error_m"] == pytest.approx(11.885)
     assert result["x_error_m"] == pytest.approx(11.885)
     assert result["angular_error_deg"] == pytest.approx(90.0)
+
+
+@pytest.mark.parametrize("court_frame", [False, True], ids=["normalized", "rotated"])
+def test_mixed_precision_does_not_round_the_errors(court_frame: bool) -> None:
+    """bfloat16 steps are 6 cm at 10 m from the net and 0.4 degrees at 100 degrees."""
+    tracker = PLCSMetrics(position_threshold_m=0.5, angle_threshold_deg=15.0)
+    # Every predicted value is representable in bfloat16: the model lost nothing.
+    prediction = torch.tensor([[[0.0, 0.84375, 0.125]]], dtype=torch.bfloat16)
+    heading = torch.tensor([[[-0.1875, 0.984375]]], dtype=torch.bfloat16)
+    target_heading = math.radians(100.0)
+
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        tracker.update(
+            prediction,
+            heading,
+            torch.tensor([[[0.0, 0.84, 0.125]]]),
+            torch.tensor([[[math.cos(target_heading), math.sin(target_heading)]]]),
+            court_reference_provenance=(
+                (_positive_side_provenance(),) if court_frame else None
+            ),
+        )
+    result = tracker.compute()
+
+    expected_m = (0.84375 - 0.84) * COURT_COORD_SCALE_XYZ[1]
+    expected_deg = math.degrees(math.atan2(0.984375, -0.1875)) - 100.0
+    assert result["position_error_m"] == pytest.approx(expected_m, rel=1e-4)
+    assert result["y_error_m"] == pytest.approx(expected_m, rel=1e-4)
+    assert result["angular_error_deg"] == pytest.approx(expected_deg, rel=1e-4)
 
 
 def test_metrics_reject_provenance_cardinality_mismatch() -> None:
@@ -221,6 +252,43 @@ def test_mixed_temporal_padding_keeps_only_valid_frames() -> None:
 
     assert batch_result["position_error_m"] == pytest.approx(1.0)
     assert epoch_result["position_error_m"] == pytest.approx(1.0)
+    assert epoch_result["evaluated_frame_count"] == 1
+    assert epoch_result["excluded_unobserved_frame_count"] == 0
+
+
+def test_unobserved_frames_are_left_out_and_counted() -> None:
+    tracker = PLCSMetrics(position_threshold_m=0.5, angle_threshold_deg=15.0)
+    rotation = torch.tensor([[1.0, 0.0]] * 3)
+    # 1 m of error where the camera saw the player, 100 m elsewhere.
+    error_x_m = torch.tensor([[1.0, 100.0, 1.0], [100.0, 100.0, 100.0]])
+    prediction_m = torch.stack(
+        (error_x_m, torch.zeros(2, 3), torch.zeros(2, 3)), dim=-1
+    )
+    observed = torch.tensor([[True, False, True], [False, False, False]])
+    padding = torch.tensor([[False, False, False], [False, True, True]])
+
+    # The second scene is never observed, so its batch has nothing to average.
+    batch_results = [
+        tracker.update(
+            normalize_court_position(prediction_m[scene : scene + 1]),
+            rotation[None],
+            torch.zeros(1, 3, 3),
+            rotation[None],
+            padding_mask=padding[scene : scene + 1],
+            frame_observed=observed[scene : scene + 1],
+        )
+        for scene in range(2)
+    ]
+    result = tracker.compute()
+
+    assert batch_results[1] == {}
+    assert result["position_error_m"] == pytest.approx(1.0)
+    assert result["evaluated_frame_count"] == 2
+    assert result["excluded_unobserved_frame_count"] == 2
+    tracker.reset()
+    tracker.update(torch.zeros(1, 3), rotation[:1], torch.zeros(1, 3), rotation[:1])
+    assert tracker.compute()["evaluated_frame_count"] == 1
+    assert tracker.compute()["excluded_unobserved_frame_count"] == 0
 
 
 def test_frame_profile_padding_excludes_invalid_samples() -> None:

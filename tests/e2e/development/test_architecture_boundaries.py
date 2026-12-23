@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
+import gc
 import hashlib
+import pickle
 import re
 import subprocess
 import sys
@@ -11,6 +13,7 @@ from collections import Counter, deque
 from collections.abc import Hashable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from importlib.util import resolve_name
+from itertools import chain
 from pathlib import Path
 from types import MappingProxyType
 from typing import TypeVar, cast
@@ -302,11 +305,13 @@ CLEANUP_4875_SLCS_REMOVED_MODULES = (
 )
 
 CLEANUP_4875_REMOVED_MODULES = (
-    # #4875: unreferenced or test-only modules removed without replacement.
+    # Unreferenced or test-only modules (#4875) and the end-of-epoch chunk switch,
+    # which the epoch number replaced.
     "src.synthetic_data_generation.config_validation",
     "src.synthetic_data_generation.dataset.continuity",
     "src.tasks.ball_detection.visualization.rendering.coordinate_preview",
     "src.tasks.ball_refiner_3d.generate_dataset.reprojection",
+    "src.tasks.base.training.chunk_rotation_callback",
     "src.tasks.court_detection.data.augmentation",
     "src.tasks.court_detection.geometry.video_shared.consensus",
     "src.tasks.plcs.data.augmentation.persistent_pose",
@@ -709,7 +714,6 @@ SUPPORTED_TASK_LOCAL_MODULES = frozenset(
         "src.tasks.base.data.chunked_datamodule",
         "src.tasks.base.data.dataset_writer",
         "src.tasks.base.data.scene_dataset",
-        "src.tasks.base.training.chunk_rotation_callback",
         "src.tasks.blcs.data.chunk_manager",
         "src.tasks.blcs.generate_dataset.io.dataset_io",
         "src.tasks.blcs.scripts.generate_dataset",
@@ -763,13 +767,9 @@ EXPECTED_DIRECT_FORWARD_VALIDATION_BOUNDARIES = {
         "Python shape/value validation branch",
     ): 1,
     (
-        "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel.forward",
-        "Python assert",
-    ): 1,
-    (
         "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel._decode_with_transformer",
         "Python raise",
-    ): 2,
+    ): 1,
     (
         "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel._feature_forward_values",
         "Python raise",
@@ -901,13 +901,10 @@ EXPECTED_TRANSITIVE_FORWARD_VALIDATION_BOUNDARIES_BY_PATH = {
         "Python raise": 1,
         "Python shape/value validation branch": 1,
     },
-    ("src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel.forward",): {
-        "Python assert": 1
-    },
     (
         "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel.forward",
         "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel._decode_with_transformer",
-    ): {"Python raise": 2},
+    ): {"Python raise": 1},
     (
         "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel.forward",
         "src.tasks.court_detection.models.dinov3_dpt.CourtHierarchicalModel._feature_forward_values",
@@ -984,10 +981,7 @@ def _file_version(path: Path) -> tuple[int, int, int, int, int]:
 
 
 def _tree_fingerprints(trees: Mapping[Path, ast.Module]) -> dict[Path, bytes]:
-    return {
-        path: hashlib.sha256(ast.dump(tree, include_attributes=True).encode()).digest()
-        for path, tree in trees.items()
-    }
+    return {path: hashlib.sha256(pickle.dumps(tree)).digest() for path, tree in trees.items()}
 
 
 @dataclass(frozen=True)
@@ -997,6 +991,8 @@ class _RepositorySnapshot:
     reference_python_files: tuple[Path, ...]
     texts: Mapping[Path, str]
     trees: Mapping[Path, ast.Module]
+    # Every node of each tree in ``ast.walk`` order, so that no test walks them again.
+    nodes: Mapping[Path, tuple[ast.AST, ...]]
     file_versions: Mapping[Path, tuple[int, int, int, int, int]]
     tree_fingerprints: Mapping[Path, bytes]
 
@@ -1076,6 +1072,7 @@ def _scan_repository() -> _RepositorySnapshot:
         reference_python_files,
         MappingProxyType(texts),
         MappingProxyType(trees),
+        MappingProxyType({path: tuple(ast.walk(tree)) for path, tree in trees.items()}),
         MappingProxyType(versions),
         MappingProxyType(_tree_fingerprints(trees)),
     )
@@ -1084,8 +1081,16 @@ def _scan_repository() -> _RepositorySnapshot:
 
 @pytest.fixture(scope="module")
 def repository_snapshot() -> Iterator[_RepositorySnapshot]:
-    snapshot = _scan_repository()
+    # Millions of nodes stay alive until the module ends. Without this, each garbage
+    # collection visits all of them again and takes longer than the tests.
+    gc.disable()
+    try:
+        snapshot = _scan_repository()
+        gc.freeze()
+    finally:
+        gc.enable()
     yield snapshot
+    gc.unfreeze()
     # AST nodes are mutable Python objects even behind MappingProxyType. Guard
     # every real consumer, including visitors added later, against state leakage.
     snapshot.assert_unchanged()
@@ -1298,26 +1303,25 @@ def _is_pure_forwarding_member(
     )
 
 
-def _referenced_member_names(trees: Iterable[ast.Module]) -> frozenset[str]:
+def _referenced_member_names(nodes: Iterable[ast.AST]) -> frozenset[str]:
     references: set[str] = set()
-    for tree in trees:
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute):
-                references.add(node.attr)
-            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                references.add(node.id)
-            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                references.add(node.value)
+    for node in nodes:
+        if isinstance(node, ast.Attribute):
+            references.add(node.attr)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            references.add(node.id)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            references.add(node.value)
     return frozenset(references)
 
 
 def _unused_private_forwarders(
-    tree: ast.Module,
+    nodes: Iterable[ast.AST],
     referenced_names: frozenset[str],
 ) -> tuple[ast.FunctionDef | ast.AsyncFunctionDef, ...]:
     return tuple(
         member
-        for class_node in ast.walk(tree)
+        for class_node in nodes
         if isinstance(class_node, ast.ClassDef)
         for member in class_node.body
         if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
@@ -1416,7 +1420,6 @@ def test_library_main_guards_are_absent(
 ) -> None:
     violations: list[str] = []
     for path in repository_snapshot.python_files:
-        tree = repository_snapshot.trees[path]
         relative = path.relative_to(REPOSITORY_ROOT)
         # Shot scripts are entrypoints for Blender's bundled Python, not repo libraries.
         allowed = (
@@ -1424,7 +1427,7 @@ def test_library_main_guards_are_absent(
             or path.name == "__main__.py"
             or relative.is_relative_to("src/tennis_scene/visualization/blender/shots")
         )
-        for node in ast.walk(tree):
+        for node in repository_snapshot.nodes[path]:
             if isinstance(node, ast.If) and _is_main_guard(node) and not allowed:
                 violations.append(_source_reference(path, node))
     assert not violations, "library main guards:\n" + "\n".join(violations)
@@ -1584,10 +1587,9 @@ def _dynamic_import_targets(
     return (module, *(f"{module}.{member}" for member in members))
 
 
-def _tennis_scene_imports(path: Path, tree: ast.Module) -> Iterator[SceneImport]:
+def _tennis_scene_imports(path: Path, nodes: tuple[ast.AST, ...]) -> Iterator[SceneImport]:
     current_module = _source_module_name(path)
     package = current_module if path.name == "__init__.py" else current_module.rpartition(".")[0]
-    nodes = list(ast.walk(tree))
     dynamic_imports = _dynamic_import_names(nodes)
     for node in nodes:
         if isinstance(node, ast.Import):
@@ -1622,7 +1624,7 @@ def tennis_scene_imports(
     repository_snapshot: _RepositorySnapshot,
 ) -> Mapping[Path, tuple[SceneImport, ...]]:
     return {
-        path: tuple(_tennis_scene_imports(path, repository_snapshot.trees[path]))
+        path: tuple(_tennis_scene_imports(path, repository_snapshot.nodes[path]))
         for path in repository_snapshot.reference_python_files
     }
 
@@ -2044,8 +2046,11 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
         if path.resolve() == Path(__file__).resolve():
             continue
         text = repository_snapshot.texts[path]
+        # Every spelling contains the module's own name as a whole word, so
+        # almost no pattern has to search the text.
+        words = frozenset(re.findall(r"[A-Za-z0-9_]+", text))
         for module, pattern in reference_patterns.items():
-            if pattern.search(text):
+            if module.rpartition(".")[2] in words and pattern.search(text):
                 stale.append(f"{path.relative_to(REPOSITORY_ROOT)}: {module}")
     assert not stale, "stale removed-module references:\n" + "\n".join(stale)
 
@@ -2327,7 +2332,7 @@ def test_tennis_scene_import_checks_reject_injected_dependencies(
     source = repository_snapshot.texts[path]
 
     def check(tree: ast.Module) -> None:
-        imports = {path: tuple(_tennis_scene_imports(path, tree))}
+        imports = {path: tuple(_tennis_scene_imports(path, tuple(ast.walk(tree))))}
         if rule in TENNIS_SCENE_DEPENDENCY_RULES:
             test_tennis_scene_dependency_boundaries(imports, *TENNIS_SCENE_DEPENDENCY_RULES[rule])
         else:
@@ -2481,12 +2486,13 @@ def test_compatibility_symbols_are_not_defined_or_reexported(
 def test_compatibility_declarations_and_unused_private_forwarders_are_absent(
     repository_snapshot: _RepositorySnapshot,
 ) -> None:
-    reference_trees = repository_snapshot.trees.values()
-    referenced_names = _referenced_member_names(reference_trees)
+    referenced_names = _referenced_member_names(
+        chain.from_iterable(repository_snapshot.nodes.values())
+    )
     violations: list[str] = []
     for path in repository_snapshot.python_files:
-        tree = repository_snapshot.trees[path]
-        for node in ast.walk(tree):
+        nodes = repository_snapshot.nodes[path]
+        for node in nodes:
             if isinstance(
                 node,
                 (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef),
@@ -2495,7 +2501,7 @@ def test_compatibility_declarations_and_unused_private_forwarders_are_absent(
                     f"{_source_reference(path, node)} {node.name}: "
                     "declaration explicitly retains compatibility"
                 )
-        for member in _unused_private_forwarders(tree, referenced_names):
+        for member in _unused_private_forwarders(nodes, referenced_names):
             violations.append(
                 f"{_source_reference(path, member)} {member.name}: "
                 "unused private pure-forwarding member"
@@ -2518,10 +2524,10 @@ class LegacyAdapter:
         return self.canonical_call(value, **kwargs)
 '''
     )
-    positive_references = _referenced_member_names((positive,))
+    positive_references = _referenced_member_names(ast.walk(positive))
     assert {
         member.name
-        for member in _unused_private_forwarders(positive, positive_references)
+        for member in _unused_private_forwarders(ast.walk(positive), positive_references)
     } == {"_legacy_call", "_legacy_value"}
     assert any(
         isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
@@ -2554,8 +2560,8 @@ class ActiveAdapters:
         return self._invoked_adapter(value)
 '''
     )
-    allowed_references = _referenced_member_names((allowed,))
-    assert not _unused_private_forwarders(allowed, allowed_references)
+    allowed_references = _referenced_member_names(ast.walk(allowed))
+    assert not _unused_private_forwarders(ast.walk(allowed), allowed_references)
     assert not any(
         isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
         and _declaration_retains_compatibility(node)
@@ -2568,8 +2574,7 @@ def test_static_src_import_modules_exist(
 ) -> None:
     missing: list[str] = []
     for path in repository_snapshot.reference_python_files:
-        tree = repository_snapshot.trees[path]
-        for node in ast.walk(tree):
+        for node in repository_snapshot.nodes[path]:
             modules: tuple[str, ...] = ()
             if isinstance(node, ast.Import):
                 modules = tuple(alias.name for alias in node.names)
@@ -2602,7 +2607,7 @@ def _configuration_owned_names(tree: ast.Module) -> set[str]:
 
 
 def _configuration_import_violations(
-    trees: Mapping[Path, ast.Module], paths: Iterable[Path]
+    trees: Mapping[Path, ast.Module], consumers: Mapping[Path, Iterable[ast.AST]]
 ) -> list[str]:
     directory = REPOSITORY_ROOT.joinpath(*_SCENE_CONFIGURATION.split("."))
     owned_names = {
@@ -2611,9 +2616,9 @@ def _configuration_import_violations(
         if path.parent == directory and path.name != "__init__.py"
     }
     violations: list[str] = []
-    for path in paths:
+    for path, nodes in consumers.items():
         module = _source_module_name(path)
-        for node in ast.walk(trees[path]):
+        for node in nodes:
             if not isinstance(node, ast.ImportFrom):
                 continue
             target = _absolute_import_module(
@@ -2642,7 +2647,7 @@ def test_tennis_scene_configuration_consumers_import_from_domain_modules(
     )
     assert not former_file.exists(), "the monolithic configuration module still exists"
     violations = _configuration_import_violations(
-        repository_snapshot.trees, repository_snapshot.reference_python_files
+        repository_snapshot.trees, repository_snapshot.nodes
     )
     assert not violations, (
         "import tennis-scene configuration symbols from their owning modules:\n"
@@ -2657,10 +2662,10 @@ def test_configuration_consumer_rejects_a_forwarded_paths_schema(
     direct_import = f"from {_SCENE_CONFIGURATION}.common import PATHS_SCHEMA"
     forwarded_import = f"from {_SCENE_CONFIGURATION}.pipeline import PATHS_SCHEMA"
     assert not _configuration_import_violations(
-        {**repository_snapshot.trees, consumer: ast.parse(direct_import)}, (consumer,)
+        repository_snapshot.trees, {consumer: ast.walk(ast.parse(direct_import))}
     )
     violations = _configuration_import_violations(
-        {**repository_snapshot.trees, consumer: ast.parse(forwarded_import)}, (consumer,)
+        repository_snapshot.trees, {consumer: ast.walk(ast.parse(forwarded_import))}
     )
     assert violations == [
         f"{consumer.relative_to(REPOSITORY_ROOT)}:1: "

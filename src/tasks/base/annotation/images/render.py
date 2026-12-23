@@ -42,14 +42,12 @@ def _verify_annotation(layout: AnnotationLayout, request: RenderRequest) -> None
         verify_reference(layout, prediction.prediction.artifact)
     else:
         revision = read_document(layout, request.annotation, Revision)
-        context = read_document(
-            layout,
-            revision.context,
+        context_type: type[BlankAnnotationContext] | type[ReviewContext] = (
             BlankAnnotationContext
             if request.annotation_kind == "video_revision"
-            else ReviewContext,
+            else ReviewContext
         )
-        manifest = context.manifest
+        manifest = read_document(layout, revision.context, context_type).manifest
         verify_reference(layout, revision.payload)
     if manifest != request.manifest:
         raise ValueError("render annotation belongs to another clip manifest")

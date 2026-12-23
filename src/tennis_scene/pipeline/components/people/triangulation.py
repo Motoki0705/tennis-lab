@@ -36,6 +36,19 @@ class PlayerSkeleton:
     reprojection_px: NDArray[np.float32]
 
 
+def require_observed_inliers(skeleton: PlayerSkeleton, grouped: GroupedObservations, player: int) -> None:
+    """Reject a 3D pose made with a lower 2D threshold than the grouped observations.
+
+    Grouping zero-fills the pixels below its threshold. The mesh gate would
+    compare the body with those zeros as if they were measurements.
+    """
+    unseen = int((skeleton.inliers[player] & ~grouped.visibility[player]).sum())
+    if unseen:
+        raise ValueError(
+            f"Player {int(grouped.identities[player])}: the 3D pose uses {unseen} joint observation(s) outside the image or below the 2D visibility threshold"
+        )
+
+
 @dataclass(frozen=True)
 class PlayerTriangulationOutput:
     skeleton: PlayerSkeleton | None

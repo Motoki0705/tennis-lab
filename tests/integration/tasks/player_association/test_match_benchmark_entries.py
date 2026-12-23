@@ -22,6 +22,19 @@ def match_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Pa
     return match, clip
 
 
+def test_association_summary_scores_a_complete_miss_as_zero(match_cli: tuple[Path, Path]) -> None:
+    counts = {"tp": 0, "fp": 0, "fn": 5}
+    metrics = {
+        "pairs": counts, "exclusion": {**counts, "fn": 0},
+        "group_accuracy": {"frames_scored": 5, "frames_correct": 0},
+        "id_switch": {"true": 0, "predicted": 0, "matched": 0},
+    }
+    tool = importlib.import_module("player_association_clips")
+    summary = tool._summary({CLIP_ID: {"status": "ok", "metrics": metrics}})
+    assert summary["pairs"]["f1"] == 0 and summary["pairs"]["recall"] == 0
+    assert summary["exclusion"]["f1"] is None
+
+
 def test_association_observes_match_clip(
     match_cli: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

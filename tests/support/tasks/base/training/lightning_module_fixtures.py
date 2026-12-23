@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytorch_lightning as pl
 import torch.nn as nn
 
 from src.tasks.base.training.lightning_module import (
@@ -15,6 +16,19 @@ class _TinyModule(BaseLightningModule):
     def __init__(self, config: dict[str, object]) -> None:
         super().__init__(config)
         self.model = nn.Linear(2, 2)
+
+
+def attach_trainer(module: pl.LightningModule) -> pl.Trainer:
+    """Attach an idle CPU trainer, as test artifacts record its progress."""
+    trainer = pl.Trainer(
+        accelerator="cpu",
+        logger=False,
+        enable_checkpointing=False,
+        enable_progress_bar=False,
+        enable_model_summary=False,
+    )
+    module.trainer = trainer
+    return trainer
 
 
 def _config(

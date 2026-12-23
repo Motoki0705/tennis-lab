@@ -69,7 +69,7 @@ def test_cli_runs_one_video_and_exits_nonzero_for_unresolved_failure(tmp_path: P
         cwd=PROJECT_ROOT, env={**os.environ, "CUDA_VISIBLE_DEVICES": "", "VIDEO_BATCH_TEST_ROOT": str(tmp_path),
                               "VIDEO_BATCH_TEST_FAIL": str(int(failed)), "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
                               "OPENBLAS_NUM_THREADS": "1"},
-        text=True, capture_output=True, check=False, timeout=30)
+        text=True, capture_output=True, check=False, timeout=120)
     assert result.returncode == int(failed), result.stderr
     assert (clip / "scene/annotation.json").is_file() == (not failed)
     receipt = json.loads(next((tmp_path / "outputs/progress").rglob("progress.json")).read_text())

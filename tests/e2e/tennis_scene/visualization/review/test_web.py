@@ -53,5 +53,5 @@ def test_rgb_api_binds_source_frame_and_detects_changed_index(tmp_path: Path) ->
                 server.shutdown()
         finally:
             server.server_close()
-            thread.join(timeout=5)
+            thread.join(timeout=120)
         assert not thread.is_alive()

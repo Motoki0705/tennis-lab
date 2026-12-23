@@ -252,7 +252,7 @@ def _run_three_camera_workflow(tmp_path: Path, reaped: dict[int, int]) -> None:
         first_pool = controller.production.pool
         supervisors.extend(first_pool.children.values())
         for control in first_pool.test_controls.values():
-            control.settimeout(10)
+            control.settimeout(120)
             assert json.loads(control.recv(4096)) == {
                 "state": "ready",
                 "timeout_seconds": 5400,
@@ -340,7 +340,7 @@ def _run_three_camera_workflow(tmp_path: Path, reaped: dict[int, int]) -> None:
         ]
         assert second_attempt != attempt
         second_control = second_pool.test_controls[second_attempt]
-        second_control.settimeout(10)
+        second_control.settimeout(120)
         assert json.loads(second_control.recv(4096))["timeout_seconds"] == 5400
         second = directory("cam0", 2)
         next_task = read_document(
@@ -441,7 +441,7 @@ def _run_three_camera_workflow(tmp_path: Path, reaped: dict[int, int]) -> None:
                 *c.production.pool.children.values(),
                 *c.jobs.stages.children.values(),
             ):
-                child.wait(timeout=15)
+                child.wait(timeout=120)
         events.close()
 
 

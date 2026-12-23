@@ -17,10 +17,11 @@ from src.tennis_scene.analytics.positioning import (
     position_zone,
 )
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
-from src.tennis_scene.analytics.statistics import Cell, _position_cells
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_cells import Cell
 from src.tennis_scene.analytics.statistics_estimates import EstimatedInput
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
+from src.tennis_scene.analytics.statistics_position_samples import position_cells
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
 
 
@@ -176,7 +177,7 @@ def test_position_zone_share_counts_unresolved_slots_without_assigning_the_rows(
     rows = [*first, *second, *held_winner]
     cells = {
         (cell.record.subject_id, cell.record.filters["outcome"]): cell
-        for cell in _position_cells(rows, {"mode": REVIEWED_SEQUENCE}, ("a1", "a2", "b1", "b2"))
+        for cell in position_cells(rows, {"mode": REVIEWED_SEQUENCE}, ("a1", "a2", "b1", "b2"))
         if cell.record.filters["phase"] == "point_end"
         and cell.record.filters["zone"] == "net_to_service_line"
     }
@@ -195,7 +196,7 @@ def test_position_zone_share_counts_unresolved_slots_without_assigning_the_rows(
     assert cells["a2", "won"].unknown_by_reason == {"position_player_unresolved": 2}
     asymmetric = {
         cell.record.filters["outcome"]: cell
-        for cell in _position_cells(second, {"mode": REVIEWED_SEQUENCE}, ("a2",))
+        for cell in position_cells(second, {"mode": REVIEWED_SEQUENCE}, ("a2",))
         if cell.record.subject_id == "a2" and cell.record.filters["phase"] == "point_end"
         and cell.record.filters["zone"] == "net_to_service_line"
     }
@@ -262,7 +263,7 @@ def _net_cells(
     scope: Row = {"mode": REVIEWED_SEQUENCE, "input_policy": {"best_estimate": best}}
     return {
         cell.record.subject_id: cell
-        for cell in _position_cells(rows, scope, ("A1", "A2", "B1", "B2"), inactive_contacts=inactive)
+        for cell in position_cells(rows, scope, ("A1", "A2", "B1", "B2"), inactive_contacts=inactive)
         if cell.record.filters["phase"] == rows[0]["phase"]
         and cell.record.filters["zone"] == "net_to_service_line"
         and cell.record.filters["outcome"] == ("won" if cell.record.subject_id.startswith("A") else "lost")
@@ -360,7 +361,7 @@ def test_pair_gap_cites_nearest_complete_interval_and_keeps_missing_zones(both: 
     }
     assert expected in _inputs(best["A1"]) and expected in _inputs(best["A"])
     [excluded] = [
-        cell for cell in _position_cells(rows, {"input_policy": {"best_estimate": True}}, ("A1",))
+        cell for cell in position_cells(rows, {"input_policy": {"best_estimate": True}}, ("A1",))
         if cell.record.subject_id == "A1" and cell.record.filters["phase"] == "serve_contact"
         and cell.record.filters["outcome"] == "lost" and cell.record.filters["zone"] == "net_to_service_line"
     ]
@@ -569,7 +570,7 @@ def test_estimated_end_traces_the_exclusion_of_a_fifth_match_player() -> None:
     for best in (False, True):
         scope: Row = {"mode": REVIEWED_SEQUENCE, "input_policy": {"best_estimate": best}}
         cells = [
-            cell for cell in _position_cells(rows, scope, ("A1", "A2", "B1", "B2", "other"))
+            cell for cell in position_cells(rows, scope, ("A1", "A2", "B1", "B2", "other"))
             if cell.record.subject_id == "other" and cell.record.filters["phase"] == "point_end"
         ]
         assert len(cells) == 6

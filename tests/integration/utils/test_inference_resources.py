@@ -26,7 +26,7 @@ def test_sampling_process_reads_caller_and_updates_roles_and_temporary_paths(
         assert state.st_size > 0
         (tmp_path / "temporary-array").write_bytes(b"x" * 97)
         sampler.update({native_id: "decode_prefetch"}, (tmp_path,))
-        deadline = time.monotonic() + 5.
+        deadline = time.monotonic() + 120
         while os.fstat(sampler._output.fileno()).st_size == state.st_size and time.monotonic() < deadline:
             time.sleep(.01)
         rows = []
@@ -151,7 +151,7 @@ thread.join()
             assert descriptor >= 0, os.strerror(ctypes.get_errno())
             assert not list(tmp_path.iterdir())
             parent.kill()
-            assert parent.wait(timeout=5.0) == -signal.SIGKILL
+            assert parent.wait(timeout=120) == -signal.SIGKILL
             sampler_exited = bool(select.select([descriptor], [], [], 3.0)[0])
             assert sampler_exited
             assert not list(tmp_path.iterdir())

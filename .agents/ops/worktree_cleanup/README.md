@@ -27,15 +27,15 @@ ignoredのディレクトリにあるrepositoryは、ほかのignoredと同じ�
 期限内の編集・commit・利用再開で期限を延長しない。個別承認は不要。
 
 ```bash
-spin worktrees scan
-spin worktrees cleanup --dry-run
-spin worktrees cleanup
-spin ops install worktree-cleanup
-spin ops on worktree-cleanup
-spin ops off worktree-cleanup
-spin ops run worktree-cleanup
-spin ops status worktree-cleanup
-spin ops logs worktree-cleanup --lines 100
+tl worktree-cleanup scan
+tl worktree-cleanup cleanup --dry-run
+tl worktree-cleanup cleanup
+tl ops install worktree-cleanup
+tl ops on worktree-cleanup
+tl ops off worktree-cleanup
+tl ops run worktree-cleanup
+tl ops status worktree-cleanup
+tl ops logs worktree-cleanup --lines 100
 ```
 
 timerは毎日 **04:30 Asia/Tokyo**。`Persistent=true` により停止中に逃した発火を補う。

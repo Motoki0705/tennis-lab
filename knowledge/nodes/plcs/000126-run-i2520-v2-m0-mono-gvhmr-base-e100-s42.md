@@ -66,10 +66,11 @@ tags:
 - 論文参照: `paper-2024-gvhmr` の Early Fusion（COCO17 + CLIFF bbox + カメラ内外パラメータ）＋12層RoPE Transformer構成をHMR2特徴なしで実装・検証した。
 
 ### 観測（test split / 学習完了後評価）
-- `single_object_mixed` test split（`trainer.test`, best `plcs-epoch=64.ckpt`）:
+- `single_object_mixed` test split（`trainer.test`, 学習の最後の重み）:
   - `position_error_m = 1.1653 m`（`position_accuracy_0.5m = 36.85%`）
   - `angular_error_deg = 17.63°`（`angle_accuracy_15deg = 51.07%`）
   - `canonical_mpjpe_m = 0.2517 m`（`canonical_pck_0.1m = 10.74%`）
+  - **訂正（2026-12-24）:** 上の test の値は best `plcs-epoch=64.ckpt` ではなく、100 epoch 終了時の最後の重みでの値である。学習後の自動 test は、当時も今も学習を終えた重みをそのまま使う。値は変えていない。validation で選んだ `plcs-epoch=64.ckpt` の値は、下の横断評価（`run-i2520-cross-eval-and-htd-stage-b`）にある。
 - 共通オフライン評価（`run-i2520-cross-eval-and-htd-stage-b`）での横断結果:
   - 合成3 split: `fixed` `pos=1.454 m / PA-MPJPE=0.123 m / jerk=14,398 m/s³`、`broadcast` `pos=1.910 m / PA-MPJPE=0.100 m / jerk=27,428 m/s³`、`mixed` `pos=0.840 m / PA-MPJPE=0.095 m / jerk=21,094 m/s³`。
   - 実動画 `meiji_4cam`（6クリップ）: `LOVO再投影=885.8 px`（中央値 `115.6 px`）、`vs DLT MPJPE=4.131 m`（中央値 `3.456 m`）、`vs DLT PA-MPJPE=0.123 m`、`jerk=198,069 m/s³`、DLT欠損392フレームの復元率 `100%`、CPU遅延 `1.05 ms/frame`。

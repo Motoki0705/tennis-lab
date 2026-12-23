@@ -53,6 +53,7 @@ def _generate_scene_task(
     scene_index: int,
     config_dict: dict[str, Any],
     device: str,
+    base_seed: int,
 ) -> SceneData:
     if torch.device(device).type != "cpu":
         raise ValueError(
@@ -63,7 +64,7 @@ def _generate_scene_task(
     # Worker construction can consume RNG (e.g. composer initialization).
     # Seed AFTER it so cold and reused workers sample the same source scene.
     scene_generator = _get_worker_scene_generator(config_dict, device)
-    scene_seed = int(config_dict["run"]["seed"]) + scene_index
+    scene_seed = base_seed + scene_index
     random.seed(scene_seed)
     np.random.seed(scene_seed)
     torch.manual_seed(scene_seed)
@@ -76,6 +77,7 @@ def generate_parallel_scenes(
     start_index: int,
     num_scenes: int,
     num_workers: int,
+    seed: int,
 ) -> Iterator[SceneData]:
     """Generate PLCS scenes in parallel worker processes."""
     if num_workers < 1:
@@ -97,6 +99,7 @@ def generate_parallel_scenes(
         list(range(start_index, start_index + num_scenes)),
         config_dict,
         device,
+        seed,
         num_workers=num_workers,
         chunksize=1,
     )

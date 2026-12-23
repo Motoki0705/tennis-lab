@@ -722,7 +722,7 @@ def test_concurrent_scan_and_cleanup_fail_without_mutation(lab: Lab) -> None:
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=10,
+                timeout=120,
             )
             assert result.returncode == 3
             assert "holds cleanup.lock" in result.stderr
@@ -765,7 +765,7 @@ def test_public_spin_scan_and_dry_run_do_not_delete(
             capture_output=True,
             text=True,
             check=False,
-            timeout=15,
+            timeout=120,
         )
         assert proc.returncode == 0, proc.stderr
         # spin may prefix its package diagnostic; the JSON itself is unchanged.

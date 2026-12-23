@@ -136,32 +136,44 @@ def clip_segments(
 
 def segment_distances(points: FloatArray, segments: FloatArray) -> FloatArray:
     """All point-to-finite-segment distances, shape [observation, segment]."""
-    delta = segments[:, 1] - segments[:, 0]
-    offset = points[:, None] - segments[None, :, 0]
-    position = np.einsum("nsi,si->ns", offset, delta) / np.maximum(
-        (delta**2).sum(axis=1), 1e-12
+    x, y = points[:, :1], points[:, 1:]
+    start_x, start_y = segments[:, 0, 0], segments[:, 0, 1]
+    delta_x, delta_y = (segments[:, 1] - segments[:, 0]).T
+    position = ((x - start_x) * delta_x + (y - start_y) * delta_y) / np.maximum(
+        delta_x**2 + delta_y**2, 1e-12
     )
-    foot = segments[None, :, 0] + np.clip(position, 0, 1)[..., None] * delta
-    return np.asarray(np.linalg.norm(points[:, None] - foot, axis=2), dtype=np.float64)
+    position = np.minimum(np.maximum(position, 0), 1)
+    return np.asarray(
+        np.sqrt(
+            (x - (start_x + position * delta_x)) ** 2
+            + (y - (start_y + position * delta_y)) ** 2
+        ),
+        dtype=np.float64,
+    )
 
 
-def line_residuals(
+@dataclass(frozen=True)
+class _LineMeasurement:
+    """Bidirectional comparison of projected markings with the observed LINE."""
+
+    lengths: FloatArray
+    visible: NDArray[np.bool_]
+    actual_visible: NDArray[np.bool_]
+    raw_distance: FloatArray
+    reverse_px: FloatArray
+    residuals: FloatArray
+
+
+def _measure_lines(
     projected: FloatArray,
     edges: NDArray[np.int64],
     evidence: LineEvidence,
     tolerance_px: float,
     *,
-    samples_per_line: int = 40,
-    distance_field: FloatArray | None = None,
-    required_visible: NDArray[np.bool_] | None = None,
-) -> tuple[FloatArray, LineDiagnostics]:
-    """Balanced bidirectional distances plus local tangent disagreement.
-
-    Forward residuals average each visible segment equally. Reverse residuals
-    cover the *fixed* set of observed LINE ridges, preventing image cropping or
-    court collapse from cheaply hiding evidence. Distances are truncated at
-    4*tolerance; missing line pieces cannot dominate the complete court.
-    """
+    samples_per_line: int,
+    distance_field: FloatArray | None,
+    required_visible: NDArray[np.bool_] | None,
+) -> _LineMeasurement:
     segments, visible = clip_segments(projected[edges], evidence.width, evidence.height)
     lengths = np.linalg.norm(segments[:, 1] - segments[:, 0], axis=1)
     visible &= lengths >= 0.02 * evidence.diagonal
@@ -204,6 +216,69 @@ def line_residuals(
     orientation = cross * np.sqrt(evidence.coherence[nearest].reshape(len(edges), n))
     orientation *= visible[:, None] * np.exp(-0.5 * (raw_distance / tolerance_px) ** 2)
     orientation /= np.sqrt(count * n)
+    return _LineMeasurement(
+        lengths,
+        visible,
+        actual_visible,
+        raw_distance,
+        reverse_px,
+        np.concatenate(
+            (forward.ravel(), reverse, np.sqrt(0.1) * orientation.ravel())
+        ),
+    )
+
+
+def line_residual_vector(
+    projected: FloatArray,
+    edges: NDArray[np.int64],
+    evidence: LineEvidence,
+    tolerance_px: float,
+    *,
+    samples_per_line: int,
+    distance_field: FloatArray,
+    required_visible: NDArray[np.bool_] | None = None,
+) -> FloatArray:
+    """The residuals of ``line_residuals`` alone, for repeated solver steps."""
+    return _measure_lines(
+        projected,
+        edges,
+        evidence,
+        tolerance_px,
+        samples_per_line=samples_per_line,
+        distance_field=distance_field,
+        required_visible=required_visible,
+    ).residuals
+
+
+def line_residuals(
+    projected: FloatArray,
+    edges: NDArray[np.int64],
+    evidence: LineEvidence,
+    tolerance_px: float,
+    *,
+    samples_per_line: int = 40,
+    distance_field: FloatArray | None = None,
+    required_visible: NDArray[np.bool_] | None = None,
+) -> tuple[FloatArray, LineDiagnostics]:
+    """Balanced bidirectional distances plus local tangent disagreement.
+
+    Forward residuals average each visible segment equally. Reverse residuals
+    cover the *fixed* set of observed LINE ridges, preventing image cropping or
+    court collapse from cheaply hiding evidence. Distances are truncated at
+    4*tolerance; missing line pieces cannot dominate the complete court.
+    """
+    measured = _measure_lines(
+        projected,
+        edges,
+        evidence,
+        tolerance_px,
+        samples_per_line=samples_per_line,
+        distance_field=distance_field,
+        required_visible=required_visible,
+    )
+    visible, actual_visible = measured.visible, measured.actual_visible
+    raw_distance, reverse_px = measured.raw_distance, measured.reverse_px
+    count = max(1, int(visible.sum()))
     supports = (raw_distance <= tolerance_px).mean(axis=1) * visible
     diagnostics: LineDiagnostics = {
         "forward_support": float(supports.sum() / count),
@@ -222,10 +297,8 @@ def line_residuals(
         "visible_segment_mask": actual_visible.tolist(),
         "visible_segment_fraction": np.where(
             actual_visible,
-            lengths / np.maximum(np.linalg.norm(projected[edges[:, 1]] - projected[edges[:, 0]], axis=1), 1e-12),
+            measured.lengths / np.maximum(np.linalg.norm(projected[edges[:, 1]] - projected[edges[:, 0]], axis=1), 1e-12),
             0.0,
         ).tolist(),
     }
-    return np.concatenate(
-        (forward.ravel(), reverse, np.sqrt(0.1) * orientation.ravel())
-    ), diagnostics
+    return measured.residuals, diagnostics

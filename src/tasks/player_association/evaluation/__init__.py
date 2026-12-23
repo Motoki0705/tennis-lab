@@ -12,7 +12,8 @@ from src.tasks.player_association.evaluation.metrics import (
     CameraPrediction,
     evaluate,
     match_to_labels,
+    precision_recall_f1,
 )
 
 __all__ = ["AMBIGUOUS", "CameraLabels", "CameraPrediction", "ClipLabels", "LabelledPerson", "ReviewedTrack",
-           "evaluate", "match_to_labels", "materialize"]
+           "evaluate", "match_to_labels", "materialize", "precision_recall_f1"]

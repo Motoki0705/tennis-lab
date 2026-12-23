@@ -11,6 +11,7 @@ import torch
 from hydra import compose, initialize_config_dir
 from omegaconf import DictConfig
 from PIL import Image, ImageSequence
+from PIL.GifImagePlugin import GifImageFile
 from pytorch_lightning.loggers import TensorBoardLogger
 
 from src.tasks.annotation.prepared.layout import published_video_path
@@ -146,6 +147,7 @@ def test_clip_sampling_is_bounded_and_restores_model_mode(
     assert model.training
     assert dino.batch_sizes == [1, 1]
     with Image.open(next((tmp_path / "gifs").glob("*.gif"))) as gif:
+        assert isinstance(gif, GifImageFile)
         assert gif.n_frames == 2
 
 

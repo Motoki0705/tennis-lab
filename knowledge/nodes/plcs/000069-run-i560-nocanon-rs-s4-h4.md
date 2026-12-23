@@ -71,6 +71,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 S=4/H=4 balanced で canonical head 無し ＋ rot-strong。回転 9.49°/位置 0.402m。回転は戻るが、**位置は strict 0.185m から 0.402m へ再悪化し canonical_rot baseline（0.337m）よりも悪い**。共有が深い balanced は rot-strong で両立できない。
 

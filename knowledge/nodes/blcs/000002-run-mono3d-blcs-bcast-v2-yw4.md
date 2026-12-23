@@ -60,6 +60,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 v1 の唯一の変更として `training.position_axis_weights=[1,4,1]` を追加した run。test **mean_position_error 2.99m → 1.46m(-51%)**、Y(視線方向深度)は **2.64m → 1.26m**。単一変数実験として、正規化座標損失の Y 過小重みが単眼 BLCS の主要ボトルネックだったことを確定させた。
 

@@ -28,8 +28,14 @@ class AttributionReading(Protocol):
 
 
 def only_known(values: Iterable[_T | None]) -> _T | None:
-    known = {value for value in values if value is not None}
-    return next(iter(known)) if len(known) == 1 else None
+    known: _T | None = None
+    for value in values:
+        if value is None or value == known:
+            continue
+        if known is not None:
+            return None
+        known = value
+    return known
 
 
 def group_rows(rows: Iterable[Row], column: str) -> dict[Any, list[Row]]:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -217,9 +218,13 @@ def test_cleanup_keeps_whatever_drive_or_git_could_not_restore(host: Host) -> No
     for run in runs[:3]:
         host.remote_record(run).write_text(json.dumps(_edit_record(run, state="completed")))
     (unsaved / "checkout/forgotten.txt").write_text("result\n")
-    (legacy / "checkout/src/__pycache__").mkdir()
-    (legacy / "checkout/src/__pycache__/x.pyc").touch()
     git(host.root / "checkout", "worktree", "move", str(legacy / "checkout"), str(legacy / "src"))
+    # Git 2.48 and later rewrites the link file of a moved worktree. Legacy runs were never moved.
+    submitted = legacy / "control/lsf_job.py"
+    started = max(submitted.stat().st_mtime_ns, (legacy / "src/.git").stat().st_ctime_ns)
+    os.utime(submitted, ns=(started, started))
+    (legacy / "src/src/__pycache__").mkdir()
+    (legacy / "src/src/__pycache__/x.pyc").touch()
     _edit_record(unsynced, warnings=["changed after the last upload"])
 
     code, report = host.cli("cleanup", "--all")

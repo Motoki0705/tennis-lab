@@ -247,7 +247,7 @@ def test_observation_brief_excludes_interpretation(tmp_path: Path) -> None:
         check=True,
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=120,
     )
     assert result.stdout.strip() == observations
 

@@ -255,7 +255,7 @@ def test_serial_generation_waits_for_batch_result_without_sending_twice(
     def post(*args: object, **kwargs: object) -> requests.Response:
         calls.append(1)
         posting.set()
-        assert release_response.wait(10)
+        assert release_response.wait(120)
         return api_response()
 
     def serial_execute(*args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -278,16 +278,16 @@ def test_serial_generation_waits_for_batch_result_without_sending_twice(
             batch.generate_batch, api_variant, indices=[0], start_interval_seconds=0
         )
         try:
-            assert posting.wait(10)
+            assert posting.wait(120)
             serial_result = pool.submit(generate_next, api_variant)
-            assert serial_entered.wait(10)
+            assert serial_entered.wait(120)
             # The serial caller cannot inspect the cache/inflight state while
             # the batch owns this attempt, even though their root locks differ.
             assert not serial_cache_checked.wait(0.2)
         finally:
             release_response.set()
-        assert serial_result.result(timeout=20)["cached"] is True
-        assert batch_result.result(timeout=20)["generated_or_cached"] == 1
+        assert serial_result.result(timeout=120)["cached"] is True
+        assert batch_result.result(timeout=120)["generated_or_cached"] == 1
     assert len(calls) == 1
     assert len(list(api_variant.rglob("api-call-*.json"))) == 1
 

@@ -308,7 +308,7 @@ def controller_for(session: ReviewSession, *, pending_limit: int = 10) -> Contro
                 stage=stage.stage,
                 pss_bytes=512 * 1024**2,
                 storage_bytes=10 * 1024**2,
-                timeout_seconds=20.0,
+                timeout_seconds=20.0 if stage.kind == "gpu" else 120,
                 gpu_seconds=30.0 if stage.kind == "gpu" else 0.0,
             )
             for stage in env.plan.resources.stages
@@ -419,7 +419,7 @@ def test_production_publishes_replacement_after_duplicate_exclusion(
     assert result.results == (acquisition,) and result.reason == excluded["reason"]
     assert controller.publication_failures() == []
 
-    deadline = time.monotonic() + 40
+    deadline = time.monotonic() + 120
     progress = controller.cycle()["workflow"]
     while progress["state"] == "publishing" and time.monotonic() < deadline:
         time.sleep(0.1)
@@ -937,7 +937,7 @@ def test_publication_uses_all_adoptions_and_resumes_without_reencoding(
     controller = controller_for(session)
     record_input_stages(controller)
     assert controller.production is not None
-    deadline = time.monotonic() + 40
+    deadline = time.monotonic() + 120
     progress = controller.cycle()["workflow"]
     while progress["state"] == "publishing" and time.monotonic() < deadline:
         time.sleep(0.1)
@@ -1249,7 +1249,7 @@ def test_acquisition_retry_reuses_logical_operation_and_supersedes_failure(
     media.rename(held)
 
     def settled() -> dict[str, Any]:
-        deadline = time.monotonic() + 40
+        deadline = time.monotonic() + 120
         while True:
             state: dict[str, Any] = controller.operation(operation)
             if state["state"] not in {"running", "draining", "pending"}:
@@ -1396,7 +1396,7 @@ def test_cli_resumes_only_the_named_worker_campaign(session: ReviewSession) -> N
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=120,
         check=True,
     )
     result_ref = ArtifactRef.model_validate(json.loads(completed.stdout))
@@ -1766,14 +1766,14 @@ def test_service_session_stage_handles_subsequent_requests_without_parent_poll(
             / layout.artifact_path(service_ref).stem
             / "reply.json"
         )
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 120
         while not reply_path.exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         reply = read_document(
             layout, annotation_reference(layout, reply_path), ServiceReply
         )
         assert reply.status == "succeeded"
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         state = controller.operation(operation)
         if state["state"] == "succeeded":

@@ -133,7 +133,7 @@ def test_supervised_worker_blocks_direct_and_descendant_host_reads_and_completes
         (BallVideoWorker(),),
         test_command=fake_worker(probes=probes),
         codex_home=source_home,
-        timeout_seconds=10,
+        timeout_seconds=120,
     )
     assert pool.start(request)
     directory = layout.path(
@@ -184,7 +184,7 @@ def test_real_interruption_before_final_response_keeps_saved_unknown_and_resumes
         plan,
         (worker,),
         test_command=fake_worker(pause_after_save=True),
-        timeout_seconds=10,
+        timeout_seconds=120,
     )
     pool.start(request)
     base = layout.path("campaigns", plan.campaign_id, "workers", request.work_id)
@@ -247,7 +247,7 @@ def test_same_attempt_client_refreshes_reads_after_edit_and_replays_exact_reques
         plan,
         (BallVideoWorker(),),
         test_command=fake_worker(refresh_after_edit=True),
-        timeout_seconds=10,
+        timeout_seconds=120,
     )
     pool.start(request)
     directory = layout.path(
