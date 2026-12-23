@@ -6,16 +6,16 @@ submodule checkoutの同期は行わない。Git共通ディレクトリが異�
 
 ## 導入と操作
 
-merge後、メインcheckoutから [spin ops](../ops_control/README.md) を使う。
+merge後、メインcheckoutから [tl ops](../ops_control/README.md) を使う。
 
 ```bash
-spin ops install --dry-run
-spin ops install
-spin ops status git-sync
-spin ops run git-sync
-spin ops on git-sync
-spin ops logs git-sync --lines 100
-spin ops off git-sync
+tl ops install --dry-run
+tl ops install
+tl ops status git-sync
+tl ops run git-sync
+tl ops on git-sync
+tl ops logs git-sync --lines 100
+tl ops off git-sync
 ```
 
 `install` はリンク更新とdaemon-reloadだけ。`on` はtimerの永続有効化と即時起動、`run` は
@@ -63,14 +63,14 @@ gitlinkの前後の固定版は `submodule_changes` に記録する。依存同�
 
 `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents/git-sync/` に保存する。
 
-- `status.json`: 最終結果。`spin ops status git-sync` の `last_run` に同じJSONを表示する。
+- `status.json`: 最終結果。`tl ops status git-sync` の `last_run` に同じJSONを表示する。
   `outcome`、`reason`、開始/終了時刻、更新前後と取得commit、依存/gitlink差分、拒否の詳細を含む。
   `skip_streak` は同じcheckoutで連続する `skipped` の回数、最初の見送りからの経過秒、通知の状態を示す。
   更新・変更なし・失敗の結果で連続回数をリセットする。
 - `runs.jsonl`: 取得、更新、終了のイベント。systemd journalにも同じ内容を出力する。
 
 終了コードは0（updated/unchanged）、75（明示的なskip）、2（failed）。unitの `SuccessExitStatus=75` により
-見送りをsystemdのfailedにしない。`spin ops status git-sync` は終了status 75を `last_outcome=skipped` と表示し、
+見送りをsystemdのfailedにしない。`tl ops status git-sync` は終了status 75を `last_outcome=skipped` と表示し、
 生の `active_state`・`last_result`・終了statusは保持する。停止signalによる中断は `failed` として記録する。
 更新は `merge --ff-only` の1操作で、途中で中断した場合も次回のpreflightが追跡ファイルとGit操作を再検査する。
 

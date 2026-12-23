@@ -34,7 +34,10 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesOutput,
     require_alignment,
 )
-from src.tennis_scene.pipeline.components.people.triangulation import PlayerSkeleton
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerSkeleton,
+    require_observed_inliers,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,
@@ -208,10 +211,14 @@ def assemble_players(
     grouped = group_observations(raw, np.where(seen, ids, -1), threshold=threshold)
     if not np.array_equal(grouped.identities, ids):
         raise ValueError("A selected 3D ID has no original detector support")
+    skeleton = PlayerSkeleton(xyz, measured, reasons, inliers, residuals)
+    for player in range(len(ids)):
+        # Stop before the body models run; body placement needs the same condition.
+        require_observed_inliers(skeleton, grouped, player)
     return PlayerInputs(
         raw,
         grouped,
-        PlayerSkeleton(xyz, measured, reasons, inliers, residuals),
+        skeleton,
         source_rows.transpose(0, 2, 1),
         interpolated,
         frame_ambiguous,

@@ -43,7 +43,13 @@ args=(
 従来の保存設定は `paths.artifact_root` から相対エンジンパスを解決します。出力は `--output/<video_id>/<clip_name>/` のclip storeで、
 `exports/<scene_assembly ID>/scene.npz` にそのclipのSceneResultを保存します。
 
-完了表は `run` が保存します。既存のSceneResultから表を再集計するときは、同じ出力先を指定してCPUで実行します。
+完了表は `run` が保存します。各clipの最後の成否は、そのclipの出力先の `attempts.json` に残ります。
+`run` は両方の記録を置き換え、`prepare` は `prepare` の記録だけを置き換えるため、`prepare` の記録があれば `run` より新しいものです。
+完了には最後の `run` の成功を要し、その後の `prepare` が失敗したclipは未完了です。以前のsceneが残っていても、
+失敗の理由、途中で止まった実行（`unfinished`）、記録のない `run`（`run_not_recorded`）を表の `reason` に出します。
+`run.json` と `prepare.json` は直近の実行だけの記録で、完了の判定には使いません。
+
+既存のSceneResultから表を再集計するときは、同じ出力先を指定してCPUで実行します。
 
 ```bash
 .venv/bin/python -m src.tennis_scene.multiview_scene report "${args[@]}"

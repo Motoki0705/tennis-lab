@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from contextlib import redirect_stdout
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -158,10 +159,25 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
                 orchestrator.config = PipelineRuntimeConfig.from_config(fixture.hydra_config)
                 with pytest.raises(ValueError, match="Saved scene person precision differs"):
                     orchestrator.run(**args)
+        # A changed scene setting needs a new scene, not the publication of the saved one.
+        for section, limit in (("ball_reconstruction", 7.5), ("player_reconstruction", 35.0)):
+            with monkeypatch.context() as patch:
+                patch.setitem(fixture.hydra_config[section], "reprojection_px", limit)
+                orchestrator.config = PipelineRuntimeConfig.from_config(fixture.hydra_config)
+                with pytest.raises(ValueError, match=rf"Saved scene settings differ.*\['{section}'\]"):
+                    orchestrator.run(**args)
+        association = resumed.player_association
+        orchestrator.config = replace(resumed, player_association=replace(association, min_margin=association.min_margin + 1))
+        with pytest.raises(ValueError, match=r"Saved scene settings differ.*\['player_association'\]"):
+            orchestrator.run(**args)
+        assert json.loads(completion.read_text()) == saved
         orchestrator.config = resumed
         without_precision = {key: value for key, value in saved.items() if key != "person_precision"}
         completion.write_text(json.dumps(without_precision))
         with pytest.raises(ValueError, match="Saved scene person precision differs"):
+            orchestrator.run(**args)
+        completion.write_text(json.dumps({key: value for key, value in saved.items() if key != "settings"}))
+        with pytest.raises(ValueError, match="no settings record"):
             orchestrator.run(**args)
         assert not (workflow.directory / "publication.json").exists()
         completion.write_text(original_completion)

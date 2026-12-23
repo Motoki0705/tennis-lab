@@ -105,7 +105,9 @@ and `report` accept the saved `LocalAnnotationRuntime` and its digest.
 If only publication failed, rerun the same scene command with
 `direct_annotation.resume=publication` and the same request, geometry, store, and
 DINO and ViTPose precision. Recovery requires the receipt to specify both model
-precisions and stops before publication if they differ from the current settings.
+precisions and the scene processing settings, and stops before publication if they
+differ from the current settings. After a settings change, or with an older receipt
+that has no settings record, compute the scene again with `direct_annotation.resume=workflow`.
 The current body artifacts and their dependency on saved HMR2 features are checked
 under the [same contract as ordinary publication](../README.md#成果物).
 This validates completed annotations and the saved scene export, then resumes

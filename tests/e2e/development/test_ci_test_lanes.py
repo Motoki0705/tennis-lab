@@ -34,7 +34,9 @@ def test_labeler_runs_on_every_pull_request() -> None:
     labeler = _workflow("pull-request-labeler.yml")
     labeler_events = labeler["on"]
     assert "push" not in labeler_events
-    selected = labeler_events["pull_request_target"]
+    # GitHub blocks pull_request_target on public repositories by default.
+    assert "pull_request_target" not in labeler_events
+    selected = labeler_events["pull_request"]
     assert selected["types"] == [
         "opened",
         "synchronize",

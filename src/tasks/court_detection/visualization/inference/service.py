@@ -19,6 +19,7 @@ import numpy as np
 import torch
 
 from src.tasks.court_detection.data.contracts import (
+    CourtDenseTargetKind,
     CourtInputSpec,
     CourtKeypointChannels,
     CourtRawSample,
@@ -116,7 +117,8 @@ class DetectionService:
     # ----------------------------------------------------------------- catalog
     def annotation(self, scene: str) -> dict[str, object]:
         """Expose saved sparse annotation only for a validated catalog sample."""
-        return saved_annotation(self.datasets, scene)
+        annotation: dict[str, object] = saved_annotation(self.datasets, scene)
+        return annotation
 
     def catalog(self) -> dict[str, Any]:
         """Rebuild the catalog from disk; refresh must surface new files.
@@ -404,7 +406,7 @@ class DetectionService:
         raw: CourtRawSample,
         threshold: float,
         channel_names: Sequence[str],
-        dense_schemas: Mapping[str, str],
+        dense_schemas: Mapping[CourtDenseTargetKind, str],
     ) -> tuple[dict[str, object], dict[str, object], list[str]]:
         rasters: list[dict[str, object]] = []
         metrics: dict[str, object] = {}

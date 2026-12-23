@@ -41,10 +41,10 @@ jobs:
         run: uv sync --locked --no-group gpu --group cpu
       - name: Lint
         run: .venv/bin/python -m spin lint
-      - name: Lint measurement tools
-        run: |
-          .venv/bin/python -m ruff check scripts/ci_metrics
-          .venv/bin/python -m mypy --follow-imports=skip scripts/ci_metrics
+      - name: Type-check scripts and operations code
+        run: .venv/bin/python -m mypy --follow-imports=skip scripts .agents/ops
+      - name: Check names, attributes and arguments across modules
+        run: .venv/bin/python -m spin typecheck --cross-module
 
   tests:
     name: CPU Unit

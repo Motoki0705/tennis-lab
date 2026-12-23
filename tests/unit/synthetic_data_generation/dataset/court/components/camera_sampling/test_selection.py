@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -39,6 +40,7 @@ from src.synthetic_data_generation.scene_contract import (
 )
 
 
+@cache
 def _configuration() -> CourtDatasetConfiguration:
     raw = OmegaConf.to_container(
         OmegaConf.load(
@@ -49,6 +51,7 @@ def _configuration() -> CourtDatasetConfiguration:
     return CourtDatasetConfiguration.from_mapping(raw)
 
 
+@cache
 def _composed_configuration(selector: str) -> CourtDatasetConfiguration:
     config_root = Path("src/synthetic_data_generation/configs").resolve()
     with initialize_config_dir(version_base="1.3", config_dir=str(config_root)):

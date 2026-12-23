@@ -377,6 +377,11 @@ def test_cpu_updates_checkpoints_and_separate_fixed_evaluations(
     )
     trainer.fit(module, datamodule=dm)
     assert trainer.global_step == 6 and validation.steps == [2, 4, 6]
+    # Real validation images have no pose target, so no pose error may be logged.
+    assert "val/pose_translation_l2_m" not in trainer.callback_metrics
+    assert "val/pose_reprojection_mean_distance_px" not in trainer.callback_metrics
+    assert trainer.callback_metrics["val/pose_sample_count"] == 0
+    assert "val/kp_mean_distance_px" in trainer.callback_metrics
     checkpoint = Path(logger.log_dir) / "checkpoints/update-00000006.ckpt"
     assert (
         checkpoint.is_file() and (checkpoint.parent / "update-00000003.ckpt").is_file()

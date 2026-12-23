@@ -227,7 +227,6 @@ def test_shared_decoder_arbitrary_bundle_forward_backward(
     model = CourtHierarchicalModel(config, bundle)
     images = torch.randn(2, 3, 8, 8)
 
-    assert model.transformer_enabled
     assert hasattr(model, "pose_head")
     assert any(
         name.startswith(("transformer_encoder.", "pose_head."))

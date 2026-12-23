@@ -12,7 +12,7 @@ from src.utils.configuration import (
     AuditRule,
     BoundaryKind,
 )
-from src.utils.configuration.catalog import BOUNDARY_CONTRACTS
+from src.utils.configuration.catalog import boundary_contracts
 from src.utils.configuration.inventory import EXPECTED_RUNTIME_BOUNDARIES
 
 
@@ -195,7 +195,7 @@ def test_court_learning_presentation_has_an_explicit_hydra_boundary() -> None:
     )
     contract = next(
         contract
-        for contract in BOUNDARY_CONTRACTS
+        for contract in boundary_contracts()
         if contract.boundary_id == f"{boundary.module}:main"
     )
     assert contract.validator_callable == boundary.validator_callable

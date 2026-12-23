@@ -571,9 +571,9 @@ def final_labels(
             if segment["role"] == "player":
                 selected_ids[frame, segment["player_id"]] = identity
     frames = []
-    for frame in inputs.labels.frames:
+    for labeled in inputs.labels.frames:
         items = []
-        for item in frame.decision.observations:
+        for item in labeled.decision.observations:
             if item.observation_id in changes:
                 role, player = changes[item.observation_id]
                 if role != "player":
@@ -588,7 +588,7 @@ def final_labels(
                             score_origin="missing",
                             confidence=0.0,
                             duplicate_of=selected_ids[
-                                frame.frame.frame_index, str(player)
+                                labeled.frame.frame_index, str(player)
                             ]
                             if role == "duplicate"
                             else None,
@@ -604,9 +604,9 @@ def final_labels(
                 "ID review invalidates a prior duplicate; revise its bbox decision explicitly"
             )
         frames.append(
-            frame.model_copy(
+            labeled.model_copy(
                 update={
-                    "decision": frame.decision.model_copy(
+                    "decision": labeled.decision.model_copy(
                         update={"observations": tuple(items)}
                     )
                 }

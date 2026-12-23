@@ -44,19 +44,14 @@ from src.tennis_scene.analytics.point_outcome.sequence.selection import (
 )
 from src.tennis_scene.analytics.shot_analysis import CONTACT_ZONE_VERSION
 from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
-from src.tennis_scene.analytics.statistics import (
-    Cell,
-    Sample,
-    Subject,
-    aggregate_cells,
-    aggregate_statistics,
-)
-from src.tennis_scene.analytics.statistics import _cell as evaluate_cell
+from src.tennis_scene.analytics.statistics import aggregate_cells, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_cells import Cell, evaluate_cell
 from src.tennis_scene.analytics.statistics_inputs import (
     shot_analysis_coverage,
     statistics_input,
 )
+from src.tennis_scene.analytics.statistics_samples import Sample, Subject
 from src.tennis_scene.analytics.statistics_sequence import (
     SequenceRatePopulation,
 )

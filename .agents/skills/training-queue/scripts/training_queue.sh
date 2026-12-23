@@ -1292,6 +1292,7 @@ cmd_run_job() {
   if [ "$capacity_rc" -ne 0 ]; then
     echo "[worker] $(date -Iseconds) $job waiting for D: capacity. $capacity_detail" >&2
     finalized=1
+    trap - EXIT TERM INT HUP
     return "$CAPACITY_WAIT_STATUS"
   fi
   if ! mv "$jobfile" "$RUNNING_DIR/$job"; then

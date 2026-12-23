@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -31,7 +32,7 @@ def test_integrated_states_recompute_separate_populations(
     for index, length in enumerate((7, 11)):
         name = f"scene-{length}"
         batch, target = prepared_samples([physics_sample(length, name=name)])
-        row = {
+        row: dict[str, Any] = {
             key: value
             for key, value in batch.items()
             if isinstance(value, torch.Tensor) and key != "seq_len"
