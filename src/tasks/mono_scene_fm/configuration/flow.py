@@ -108,6 +108,10 @@ class FlowConfig(BaseModel):
         default=None, min_length=22, max_length=22, exclude_if=lambda v: v is None
     )
 
+    contact: bool = Field(default=False, exclude_if=lambda v: not v)
+    reread: bool = Field(default=False, exclude_if=lambda v: not v)
+    fk_weight: float = Field(default=0.0, ge=0, exclude_if=lambda v: v == 0)
+
     @property
     def grid(self) -> tuple[int, int]:
         return self.features[0].grid if self.features else (14, 24)
@@ -127,6 +131,23 @@ class FlowConfig(BaseModel):
         return "model" if self.ema_decay is None else "ema"
 
     def model_post_init(self, __context: object) -> None:
+        if self.contact and (
+            not self.ball_2d
+            or self.feedback_limit is None
+            or self.ball_version is not None
+        ):
+            raise ValueError("Contact requires detector inputs and calibrated feedback")
+        if self.reread and (
+            self.feedback_limit is None
+            or not self.visual
+            or not self.ball_visual
+            or len(self.features) != 1
+            or self.features[0].backbone != "vjepa21_vitg16"
+            or self.features[0].kind != "video"
+        ):
+            raise ValueError(
+                "Reread requires feedback and a single V-JEPA grid for all objects"
+            )
         if self.fm_target == "x0" and self.method != "fm":
             raise ValueError("The x0 FM target requires flow matching")
         if self.video_dropout and not self.visual:

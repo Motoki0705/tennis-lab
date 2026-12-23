@@ -79,13 +79,19 @@ def score_view(
 
 
 def summarize(
-    directory: Path, raw: list[Row], refined: list[Row], body_sha: Row, hashes: Row
+    directory: Path,
+    raw: list[Row],
+    refined: list[Row],
+    body_sha: Row,
+    hashes: Row,
+    *,
+    anchor: bool = True,
 ) -> Row:
     before, after = stratified(raw), stratified(refined)
     save_json(dict(development_only=True, **before), directory / "before.json")
     save_json(dict(development_only=True, **after), directory / "seed0.json")
     result = dict(
-        stage="post2",
+        stage="post2" if anchor else "post2_no_anchor",
         development_only=True,
         inputs_sha256=INPUT_SHA,
         teacher_sha256=TEACHER,
@@ -113,6 +119,11 @@ def main() -> None:
     parser.add_argument("--ckpt", type=Path, default=Path("ckpt"))
     parser.add_argument("--skeleton-dir", type=Path)
     parser.add_argument("--ball-dir", type=Path)
+    parser.add_argument(
+        "--no-anchor",
+        action="store_true",
+        help="Omit only post2's wrist correction (E022)",
+    )
     args = parser.parse_args()
     torch.set_num_threads(1)
     source = VideoInputs(args.data)
@@ -121,7 +132,7 @@ def main() -> None:
         raise ValueError("Expected exactly the 44 val predictions")
     poses = SkeletonStore(source, args.skeleton_dir)
     balls = BallStore(source, args.ball_dir)
-    post = Post2(args.ckpt, args.weights)
+    post = Post2(args.ckpt, args.weights, anchor=not args.no_anchor)
     labels = FileRef(
         source.inputs.parent / "teacher/manifest.json", TEACHER
     ).read_json()
@@ -139,7 +150,9 @@ def main() -> None:
             )
             raw.append(before)
             refined.append(after)
-        result = summarize(directory, raw, refined, post.body_sha256, hashes)
+        result = summarize(
+            directory, raw, refined, post.body_sha256, hashes, anchor=post.anchor
+        )
     for key in PRIMARY:
         print(f"{key}  {result['before'][key]:.5f} -> {result['after'][key]:.5f}")
 

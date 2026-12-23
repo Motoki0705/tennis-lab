@@ -11,7 +11,14 @@ from torch.nn import functional as F
 
 from ..configuration.flow import FlowConfig
 from ..skeleton.store import Skeleton
-from .feedback import LimbFK, pixel_residual, residual
+from .feedback import (
+    LimbFK,
+    contact_geometry,
+    normalize_contact,
+    pixel_residual,
+    residual,
+    sample_grid,
+)
 from .state import Scene
 
 
@@ -68,6 +75,13 @@ class Condition(NamedTuple):
     ball_embedding: Tensor | None = None
     ball_error: Tensor | None = None
     key_mask: Tensor | None = None
+    contact: Tensor | None = None  # F,4,6
+    raw_grid: Tensor | None = None  # frozen, before projection and spatial embedding
+    local: Tensor | None = None  # F,5,C
+
+    @property
+    def slots(self) -> Tensor | None:
+        return None if self.key_mask is None else self.key_mask[0, -4:]
 
 
 def rotate(x: Tensor, phase: Tensor) -> Tensor:
@@ -158,6 +172,14 @@ def tokens(scene: Scene) -> tuple[Tensor, ...]:
     return (scene.ball, *scene.players.unbind(1), *scene.static.unbind(0))
 
 
+def zero_projection(channels: int, width: int) -> nn.Linear:
+    # Initializing the optional branch must not advance the dropout RNG.
+    with torch.random.fork_rng(devices=[]):
+        layer = nn.Linear(channels, width, bias=False)
+    nn.init.zeros_(layer.weight)
+    return layer
+
+
 class Velocity(nn.Module):
     pose_scale: Tensor
     grid: Tensor
@@ -200,9 +222,15 @@ class Velocity(nn.Module):
         self.norm = nn.LayerNorm(d)
         self.pose = nn.Linear(17 * 4, d) if cfg.skeleton else None
         self.error = nn.Linear(12 * 5, d) if cfg.feedback_limit is not None else None
-        self.fk = LimbFK(checkpoint_root) if self.error is not None else None
+        self.fk = (
+            LimbFK(checkpoint_root) if self.error is not None or cfg.fk_weight else None
+        )
         self.detection = nn.Linear(4, d) if cfg.ball_2d else None
         self.ball_error = nn.Linear(5, d) if cfg.ball_feedback else None
+        self.contact_projection = zero_projection(4 * 6, d) if cfg.contact else None
+        self.local_projection = (
+            zero_projection(cfg.feature_dims[0], d) if cfg.reread else None
+        )
         if cfg.skeleton:
             self.register_buffer(
                 "pose_scale", torch.tensor([768.0, 448.0, 1.0, 1.0]), persistent=False
@@ -278,6 +306,8 @@ class Velocity(nn.Module):
             if ball_2d.shape != (frames, 4):
                 raise ValueError("Ball detection shape or timing mismatch")
             ball_2d = ball_2d.to(device, non_blocking=True)
+            if self.cfg.contact or self.cfg.reread:
+                ball_2d = torch.where(ball_2d[:, 3:] > 0, ball_2d, 0.0)
             ball_embedding = self.detection(ball_2d / self.pose_scale)
         embedding = None
         if pose is not None and self.pose is not None:
@@ -286,12 +316,17 @@ class Velocity(nn.Module):
             pose = pose.to(device)
             embedding = self.pose((pose.joints / self.pose_scale).flatten(-2))
         k = torch.arange(frames, device=device)
+        raw_grid = None
         if self.cfg.visual:
             stride = min(self.cfg.strides)
             if features is None:
                 assert self.empty_video is not None
                 visual = self.empty_video.expand((frames + stride - 1) // stride, 1, -1)
             else:
+                if self.local_projection is not None:
+                    # Keep one device copy. Never repeat a grid for its second frame.
+                    raw_grid = grids[0].detach().to(device, non_blocking=True)
+                    grids = (raw_grid,)
                 projected = self.project_grids(grids, frames)
                 visual = projected + self.grid.to(projected.dtype)
             # Per-frame streams are centered. Preserve the half-frame phase of
@@ -326,11 +361,24 @@ class Velocity(nn.Module):
                 ball_2d=ball_2d,
                 ball_embedding=ball_embedding,
                 key_mask=key_mask,
+                raw_grid=raw_grid,
             ),
             None,
         )
 
-    def feedback(self, cond: Condition, estimate: Scene | None) -> Condition:
+    def reread(self, cond: Condition, estimate: Scene) -> Condition:
+        if self.local_projection is None or cond.pose is None or cond.raw_grid is None:
+            raise ValueError("Reread requires a calibrated video condition")
+        with torch.no_grad(), torch.autocast(self.object_id.device.type, enabled=False):
+            xyz = torch.cat((estimate.ball[:, None], estimate.players[..., :3]), 1)
+            local = sample_grid(
+                cond.raw_grid, cond.stride, cond.pose.camera, xyz, cond.slots
+            )
+        return cond._replace(local=local)
+
+    def feedback(
+        self, cond: Condition, estimate: Scene | None, *, read_video: bool = True
+    ) -> Condition:
         if self.error is None:
             if estimate is not None:
                 raise ValueError("Feedback is disabled")
@@ -352,7 +400,20 @@ class Velocity(nn.Module):
                 )
                 # Missing frames carry no trace of the preceding 3D estimate.
                 ball_error = torch.where(cond.ball_2d[:, 3:] > 0, delta, 0.0)
-        return cond._replace(error=values.flatten(-2), ball_error=ball_error)
+            contact = None
+            if self.contact_projection is not None and points is not None:
+                assert cond.ball_2d is not None
+                # LimbFK already gives both wrists in COCO order (indices 9 and 10).
+                geometry = contact_geometry(
+                    cond.pose.camera, cond.ball_2d, points[:, :, 4:6], cond.slots
+                )
+                contact = normalize_contact(geometry, self.cfg.feedback_limit)
+        updated = cond._replace(
+            error=values.flatten(-2), ball_error=ball_error, contact=contact, local=None
+        )
+        if read_video and estimate is not None and cond.raw_grid is not None:
+            return self.reread(updated, estimate)
+        return updated
 
     def forward(self, state: Scene, tau: Tensor, cond: Condition) -> Scene:
         t = self.time(sinusoid(1000 * tau.reshape(()), self.cfg.width))
@@ -369,8 +430,14 @@ class Velocity(nn.Module):
                 if self.ball_error is not None:
                     assert cond.ball_error is not None
                     detected = detected + self.ball_error(cond.ball_error)
+                if self.contact_projection is not None and cond.contact is not None:
+                    detected = detected + self.contact_projection(
+                        cond.contact.flatten(1)
+                    )
                 ball = ball + detected[:, None]
             dynamic = torch.cat((ball, dynamic[:, 1:] + addition), 1)
+        if self.local_projection is not None and cond.local is not None:
+            dynamic = dynamic + self.local_projection(cond.local)
         static = torch.stack(entries[5:]) + self.object_id[5:]
         x = torch.cat((dynamic.flatten(0, 1), static))
         for layer in self.layers:

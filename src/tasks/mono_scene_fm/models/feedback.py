@@ -11,7 +11,9 @@ from torch.nn import functional as F
 
 from src.tennis_scene.analytics.ingest.input_files import FileRef
 from src.utils.geometry.rotation_conversions import rotation_6d_to_matrix
+from src.utils.schema.court import HALF_DOUBLES_WIDTH, HALF_LENGTH, NET_HEIGHT_CENTER
 
+from ..generate_dataset.inputs import IMAGE_SIZE
 from ..skeleton.store import Skeleton
 from .state import Scene
 
@@ -40,6 +42,94 @@ def pixel_residual(
     delta = ((xy - points[..., :2]) / 32).clamp(-limit, limit)
     delta = torch.where(behind | (seen == 0), 0.0, delta)
     return torch.cat((delta, seen, behind, torch.ones_like(seen)), -1)
+
+
+def contact_geometry(
+    calibration: Tensor, detector: Tensor, wrists: Tensor, slots: Tensor | None
+) -> Tensor:
+    """One nearest visible wrist per player. No event or hitter selection."""
+    k, r, t = calibration.split((3, 3, 1), -1)
+    uv = detector[:, :2]
+    # The two pixel planes intersect along K^-1 [u, v, 1]. Positive focal
+    # lengths fix the sign. Only a scalar projection onto a unit ray is needed.
+    planes = k[:2] - uv[..., None] * k[2]
+    direction = F.normalize(torch.linalg.cross(planes[:, 0], planes[:, 1]), dim=-1)
+    ray = direction[:, None, None, :]
+    hands = wrists @ r.T + t.T
+    depth = (hands * ray).sum(-1)
+    valid = (detector[:, None, None, 3] > 0) & (depth > 0) & (hands[..., 2] > 0)
+    if slots is not None:
+        valid = valid & slots[None, :, None]
+    closest = depth[..., None] * ray
+    distance = torch.linalg.vector_norm(hands - closest, dim=-1)
+    pixels = hands @ k.T
+    projected = pixels[..., :2] / torch.where(valid, pixels[..., 2], 1.0)[..., None]
+    error = torch.linalg.vector_norm(projected - uv[:, None, None], dim=-1)
+    world = (closest - t.T) @ r
+    values = torch.cat(
+        (world, distance[..., None], error[..., None], valid.float()[..., None]), -1
+    )
+    index = distance.masked_fill(~valid, torch.inf).argmin(-1)
+    chosen = values.gather(2, index[..., None, None].expand(-1, -1, 1, 6)).squeeze(2)
+    return torch.where(valid.any(-1, keepdim=True), chosen, 0.0)
+
+
+def normalize_contact(values: Tensor, limit: float) -> Tensor:
+    """Bound the selected contact features without changing wrist selection or validity."""
+    x, y, z, metres, pixels, seen = values.unbind(-1)
+    # Scale by court half-extents and twice the net height. Compress distant
+    # hands smoothly while retaining resolution in the first two metres.
+    geometry = torch.stack(
+        (
+            x / HALF_DOUBLES_WIDTH,
+            y / HALF_LENGTH,
+            z / (2 * NET_HEIGHT_CENTER),
+            metres.log1p(),
+        ),
+        -1,
+    ).clamp(-4.0, 4.0)
+    # The nonnegative pixel distance uses the same units and cap as pixel_residual.
+    error = (pixels / 32).clamp_max(limit)
+    return torch.cat((geometry, error[..., None], seen[..., None]), -1)
+
+
+def sample_grid(
+    grid: Tensor,
+    stride: int,
+    calibration: Tensor,
+    positions: Tensor,
+    slots: Tensor | None,
+) -> Tensor:
+    """Bilinear samples in sensor pixel centres. Gather just four frozen cells per query."""
+    n = len(positions)
+    steps, h, w, _ = grid.shape
+    if stride not in (1, 2) or steps != (n + stride - 1) // stride:
+        raise ValueError("Reread grid timeline mismatch")
+    k, r, t = calibration.split((3, 3, 1), -1)
+    pixels = (positions.detach() @ r.T + t.T) @ k.T
+    front = pixels[..., 2] > 0
+    uv = pixels[..., :2] / torch.where(front, pixels[..., 2], 1.0)[..., None]
+    width, height = IMAGE_SIZE
+    u, v = uv.unbind(-1)
+    valid = front & (u >= -0.5) & (u < width - 0.5) & (v >= -0.5) & (v < height - 0.5)
+    if slots is not None:
+        valid = valid & F.pad(slots, (1, 0), value=True)
+    # Equivalent to align_corners=False, padding_mode="border" inside the frame.
+    x = ((torch.where(valid, u, 0.0) + 0.5) * (w / width) - 0.5).clamp(0, w - 1)
+    y = ((torch.where(valid, v, 0.0) + 0.5) * (h / height) - 0.5).clamp(0, h - 1)
+    x0, y0 = x.long(), y.long()
+    x1, y1 = (x0 + 1).clamp_max(w - 1), (y0 + 1).clamp_max(h - 1)
+    time = torch.arange(n, device=grid.device)[:, None] // stride
+
+    def row(index: Tensor) -> Tensor:
+        return torch.lerp(
+            grid[time, index, x0].float(),
+            grid[time, index, x1].float(),
+            (x - x0)[..., None],
+        )
+
+    samples = torch.lerp(row(y0), row(y1), (y - y0)[..., None])
+    return torch.where(valid[..., None], samples, 0.0)
 
 
 class LimbFK(nn.Module):
@@ -75,7 +165,7 @@ class LimbFK(nn.Module):
         ).items():
             self.register_buffer(name, tensor, persistent=False)
 
-    def forward(self, scene: Scene) -> Tensor:
+    def _transforms(self, scene: Scene) -> Tensor:
         rest = self.template + torch.einsum(
             "pk,jck->pjc", scene.static[:, :10], self.dirs
         )
@@ -89,5 +179,13 @@ class LimbFK(nn.Module):
         transforms = torch.cat((homogeneous, eye), 2)
         for level in self.levels.unbind():
             transforms = transforms.index_select(2, level) @ transforms
-        relative = transforms.index_select(2, self.limbs)[..., :3, 3]
+        return transforms
+
+    def relative(self, scene: Scene) -> Tensor:
+        """All 22 joints, in court axes relative to the pelvis (metres)."""
+        # The final matrix is the identity parent of the root, not a joint.
+        return self._transforms(scene)[:, :, :22, :3, 3] * scene.static[:, None, 10:]
+
+    def forward(self, scene: Scene) -> Tensor:
+        relative = self._transforms(scene).index_select(2, self.limbs)[..., :3, 3]
         return relative * scene.static[:, None, 10:] + scene.players[..., None, :3]

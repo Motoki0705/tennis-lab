@@ -27,8 +27,28 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
-    configs = experiments()
+    all_configs = experiments()
+    assert len(all_configs) == 68
+    configs = {
+        k: v
+        for k, v in all_configs.items()
+        if not k.startswith(("e022", "e023", "e024"))
+    }
     assert len(configs) == 65
+    previous = {k: v.model_dump(mode="json") for k, v in configs.items()}
+    assert hashlib.sha256(
+        json.dumps(previous, sort_keys=True).encode()
+    ).hexdigest() == (
+        "41dc8a423fbec6ea63e3d387d04664d5df3c2f4f44fcad6ec16858a9f914c51c"
+    )
+    for name, option in (
+        ("e022-vjepa-contact", dict(contact=True)),
+        ("e023-vjepa-reread", dict(reread=True)),
+        ("e024-vjepa-fk", dict(fk_weight=40.0)),
+    ):
+        new = all_configs[name]
+        assert new.model_dump() == configs["e013-vjepa-fm"].model_dump() | option
+        assert FlowConfig.model_validate_json(new.model_dump_json()) == new
     original = {
         k: v.model_dump(mode="json")
         for k, v in configs.items()

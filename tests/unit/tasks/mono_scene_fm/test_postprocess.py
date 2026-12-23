@@ -29,6 +29,9 @@ def test_only_valid_inliers_shift_the_projection_at_unchanged_depth() -> None:
     points[25] = [32, 0, 1, 1]  # inclusive
     points[26] = [33, 0, 1, 1]  # too far
     result = correct_ball(camera(), path, points, wrists)
+    np.testing.assert_array_equal(
+        correct_ball(camera(), path, points, wrists, anchor=False), result
+    )
     assert result.dtype == np.float32
     np.testing.assert_array_equal(result[:, 1:], path[:, 1:])
     for i in (0, 5, -5):
@@ -52,6 +55,9 @@ def test_shot_requires_support_and_uses_wrist_on_the_correct_side(
     np.testing.assert_allclose(correct_ball(camera(), path, points, wrists), path)
     points[15] = [0, 0, 1, 1]
     result = correct_ball(camera(), path, points, wrists)
+    np.testing.assert_allclose(
+        correct_ball(camera(), path, points, wrists, anchor=False), path
+    )
     shift = 0.6 * (1 + side)
     np.testing.assert_allclose(result[:, 2], 10 + shift * (1 - path[:, 0] / 10).clip(0))
     np.testing.assert_allclose(result[:, :2], path[:, :2], atol=1e-6)
@@ -164,6 +170,9 @@ def test_side_by_side_reports_are_paired_after_view_averaging(tmp_path: Path) ->
         dict(row, metrics={"ball_m": row["metrics"]["ball_m"] - 1}) for row in raw
     ]
     result = summarize(tmp_path, raw, refined, {}, {})
+    assert result["stage"] == "post2"
+    diagnostic = summarize(tmp_path, raw, refined, {}, {}, anchor=False)
+    assert diagnostic["stage"] == "post2_no_anchor"
     assert result["before"]["ball_m"] == 7.5
     assert result["after"]["ball_m"] == 6.5
     diff = result["post2_minus_raw"]["ball_m"]

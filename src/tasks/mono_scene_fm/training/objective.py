@@ -6,6 +6,7 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 
+from ..models.feedback import LimbFK
 from ..models.process import Process
 from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
@@ -82,6 +83,25 @@ def projected_huber(
     return weighted(loss, weight * keep), weighted(excluded.float(), weight)
 
 
+def fk_loss(fk: LimbFK, estimate: Scene, truth: Scene, valid: Tensor) -> Tensor:
+    """Mean component Huber over 22 pelvis-relative joints, including orientation."""
+    keep = valid > 0
+    active = keep.any(0)
+
+    def positions(scene: Scene) -> Tensor:
+        masked = Scene(
+            scene.ball,
+            torch.where(keep[..., None], scene.players, 0.0),
+            torch.where(active[:, None], scene.static, 0.0),
+        )
+        return fk.relative(masked)
+
+    error = F.huber_loss(
+        positions(estimate), positions(truth), reduction="none", delta=0.1
+    )
+    return weighted(error.mean((-1, -2)), valid)
+
+
 def flow_loss(
     model: Velocity,
     example: Example,
@@ -133,7 +153,7 @@ def flow_loss(
     weight = path.mse_weight(s)
     if weight is not None:
         terms = {key: value * weight for key, value in terms.items()}
-    if not (cfg.temporal_weight or cfg.projection_weight):
+    if not (cfg.temporal_weight or cfg.projection_weight or cfg.fk_weight):
         return terms
     clean = path.estimate(state, prediction, s)
     if cfg.temporal_weight:
@@ -145,8 +165,14 @@ def flow_loss(
         terms.update(deltas)
         terms["temporal"] = torch.stack(list(deltas.values())).mean()
         terms["total"] = terms["total"] + cfg.temporal_weight * terms["temporal"]
-    if cfg.projection_weight:
+    if cfg.fk_weight or cfg.projection_weight:
         estimate = stats.decode(clean)
+    if cfg.fk_weight:
+        if model.fk is None:
+            raise ValueError("Missing SMPL-X FK")
+        terms["fk"] = fk_loss(model.fk, estimate, truth, weights.players)
+        terms["total"] = terms["total"] + cfg.fk_weight * terms["fk"]
+    if cfg.projection_weight:
         if cond.pose is not None:
             K, R, t = cond.pose.camera.split((3, 3, 1), -1)
             t = t.flatten()

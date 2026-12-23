@@ -95,6 +95,9 @@
     "e017-vjepa-x0": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "fm_target": "x0"}],
     "e017-vjepa-x0-temporal": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "fm_target": "x0", "temporal_weight": 0.5}],
     "e018-vjepa-videodrop": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "video_dropout": 0.3}],
-    "e019-vjepa-half": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "train_clips": ["clip_000", "clip_003", "clip_006", "clip_008", "clip_010", "clip_014", "clip_016", "clip_018", "clip_021", "clip_026", "clip_031", "clip_035", "clip_038", "clip_041", "clip_044", "clip_049", "clip_051", "clip_055", "clip_058", "clip_060", "clip_065", "clip_067"]}]
+    "e019-vjepa-half": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "train_clips": ["clip_000", "clip_003", "clip_006", "clip_008", "clip_010", "clip_014", "clip_016", "clip_018", "clip_021", "clip_026", "clip_031", "clip_035", "clip_038", "clip_041", "clip_044", "clip_049", "clip_051", "clip_055", "clip_058", "clip_060", "clip_065", "clip_067"]}],
+    "e022-vjepa-contact": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "contact": true}],
+    "e023-vjepa-reread": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "reread": true}],
+    "e024-vjepa-fk": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "fk_weight": 40.0}]
   }
 }

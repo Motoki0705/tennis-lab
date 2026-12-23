@@ -50,10 +50,15 @@ def generate_many(
             def predict(x: Scene, s: torch.Tensor) -> Scene:
                 nonlocal current, step
                 prediction: Scene = model(x, s, current)
+                if current.raw_grid is not None:
+                    # E023 reads at the first estimate at this very (x, s). Keep
+                    # E013's previous-step reprojection residuals for both passes.
+                    first = stats.decode(process.estimate(x, prediction, s))
+                    prediction = model(x, s, model.reread(current, first))
                 step += 1
                 if model.cfg.feedback_limit is not None and step < process.steps:
                     estimate = stats.decode(process.estimate(x, prediction, s))
-                    current = model.feedback(cond, estimate)
+                    current = model.feedback(cond, estimate, read_video=False)
                 return prediction
 
             state = process.sample(frames, rng, predict)

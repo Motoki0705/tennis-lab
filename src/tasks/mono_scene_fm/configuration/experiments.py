@@ -39,6 +39,9 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "ball_version",
             "fm_target",
             "video_dropout",
+            "contact",
+            "reread",
+            "fk_weight",
             "train_clips",
         }:
             raise ValueError("Unknown run settings")

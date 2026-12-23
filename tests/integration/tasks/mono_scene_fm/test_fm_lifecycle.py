@@ -1548,6 +1548,7 @@ def test_pinned_worker_times_full_epoch_without_s2_repetition(
             3,
         ),
         (["e015-vjepa-fm-43", "e015-vjepa-diffusion", "e015-vjepa-fm-l"], 1),
+        (["e022-vjepa-contact", "e023-vjepa-reread", "e024-vjepa-fk"], 1),
         (
             [
                 "e015-vjepa-fm-l",
@@ -1912,6 +1913,9 @@ def _vjepa_example(name: str) -> tuple[FlowConfig, Example]:
         "e017-vjepa-x0-temporal",
         "e018-vjepa-videodrop",
         "e019-vjepa-half",
+        "e022-vjepa-contact",
+        "e023-vjepa-reread",
+        "e024-vjepa-fk",
     ],
 )
 def test_vjepa_variants_one_update_and_full_train_statistics(
@@ -2008,6 +2012,7 @@ def test_vjepa_variants_one_update_and_full_train_statistics(
     assert row["step"] == 1 and row["name"] == samples[order_at(0, len(samples))].name
     assert np.isfinite(row["grad_norm_before_clip"]) and row["feedback"]
     assert ("temporal" in row["train"]) == bool(cfg.temporal_weight)
+    assert ("fk" in row["train"]) == bool(cfg.fk_weight)
     assert ("video_dropped" in row) == bool(cfg.video_dropout)
     _, stats, saved = restore(store.local_root / LAST, cfg, data, "eval", CPU)
     assert saved["config"] == cfg.model_dump()

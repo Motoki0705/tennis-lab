@@ -18,7 +18,8 @@ from .players import correct_players
 
 
 class Post2:
-    def __init__(self, ckpt: Path, weights: Path):
+    def __init__(self, ckpt: Path, weights: Path, *, anchor: bool = True):
+        self.anchor = anchor
         self.ankles = AnkleModel(weights)
         self.fk = LimbFK(ckpt)
         self.body, self.body_sha256 = Body.load(ckpt, torch.device("cpu"))
@@ -45,5 +46,5 @@ class Post2:
         refined = prediction._replace(players=players)
         motion = self.body(refined)
         wrists = motion.relative[:, :, 20:22] + motion.pelvis[:, :, None]
-        ball = correct_ball(camera, motion.ball, detector, wrists)
+        ball = correct_ball(camera, motion.ball, detector, wrists, anchor=self.anchor)
         return refined._replace(ball=torch.from_numpy(ball)), replace(motion, ball=ball)

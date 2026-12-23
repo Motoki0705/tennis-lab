@@ -49,6 +49,8 @@ def correct_ball(
     prediction: np.ndarray,
     detector: np.ndarray,
     wrists: np.ndarray,
+    *,
+    anchor: bool = True,
 ) -> np.ndarray:
     """Wrists have shape (frames, 4 players, 2 hands, 3) in court metres."""
     ball: np.ndarray = prediction.astype(float)
@@ -56,6 +58,8 @@ def correct_ball(
     center, forward = camera.center, camera.rotation[2]
     depth = ((ball - center) @ forward) / (rays @ forward)
     result: np.ndarray = center + rays * depth[:, None]
+    if not anchor:
+        return result.astype(np.float32)
     frames, residuals = [], []
     for i in shots(ball):
         if support[i] < 0.1:

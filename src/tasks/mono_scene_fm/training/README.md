@@ -26,6 +26,11 @@ L は両方式、S・XL は E003 で骨盤誤差が小さかった方式だけ�
 [旧設定の解釈](../configuration/flow.py) は FM、grouped、静的重み1、投影損失・dropout なし、全パラメータに decay 0.01。
 E002 の32万更新は A100 の `s3time`（LSF 4680）で1更新0.078秒、計算約6.9時間、検証・保存込み約7.2時間と見積もった。
 
+[E022](../../../../knowledge/research/4891-qwen4-fm/experiments/E022.md) は手首と球の視線の幾何（`contact`）、
+[E023](../../../../knowledge/research/4891-qwen4-fm/experiments/E023.md) は予測位置の V-JEPA 特徴（`reread`）、
+[E024](../../../../knowledge/research/4891-qwen4-fm/experiments/E024.md) は骨盤相対 22 関節の損失（`fk_weight`）を
+E013 に個別に加える。既定はすべて無効。選手の空き枠を除外し、映像のない合成例は読み直さず、3D 教師のない例には FK 損失を掛けない。
+
 ## 生成方式
 
 [Process](../models/process.py) の s は0が雑音、1が答え。ガウス雑音 ε の FM と diffusion は同じ族で、
@@ -219,6 +224,9 @@ state="$HOME/.local/state/tennis-lab-agents/issue-4891"
 `predictions/` は補正後の同じ6列。`before.json` と `seed0.json` はそれぞれ補正前後を
 [同じ評価器](../evaluation/metrics.py) で CPU 再採点した結果で、教師は補正に渡さない。
 `summary.json` に前後の平均、補正後−前の対の差と95%区間、各入力と重みの SHA-256 を残す。
+
+E022 の診断では別の出力先で `--no-anchor` を付ける。球の画面位置の補正と選手の処理は保ち、
+手首への補正だけを省く。`summary.json` の stage は `post2_no_anchor` になる。
 
 足首の残差 MLP は上記の `nets.pt` を共用する。SHA-256 は
 `9d6ab63e74664508dce298071c1873706e587a325bae0d3425b4926a699e6a21`。
