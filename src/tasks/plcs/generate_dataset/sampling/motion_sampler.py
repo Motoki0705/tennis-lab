@@ -244,10 +244,6 @@ class MotionSampler:
         raw = load_amass_motion_clip(resolved, category=MotionCategory(category))
         return self._accad_adapter.convert(raw)
 
-    def get_available_categories(self) -> list[str]:
-        """Return configured categories in deterministic config order."""
-        return list(self._motion_sources)
-
     def get_category_file_count(self, category: str) -> int:
         """Return the indexed file count for one configured category."""
         return len(self._motion_files.get(category, ()))
