@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, TypeAlias, cast
@@ -1113,123 +1113,88 @@ class CourtTransformerEncoderConfig:
     """Required spatial Transformer over the DINO feature grid."""
 
     name: Literal["transformer"]
-    enabled: bool
-    dim: int | None
-    depth: int | None
-    num_heads: int | None
-    head_dim: int | None
-    ffn_dim: int | None
-    rope_dim: int | None
-    rope_theta: float | None
-    dropout: float | None
-    attention_type: Literal["mha"] | None
-    n_kv_heads: int | None
-    ffn_type: FFNType | None
+    enabled: Literal[True]
+    dim: int
+    depth: int
+    num_heads: int
+    head_dim: int
+    ffn_dim: int
+    rope_dim: int
+    rope_theta: float
+    dropout: float
+    attention_type: Literal["mha"]
+    n_kv_heads: None
+    ffn_type: FFNType
+
+    def __post_init__(self) -> None:
+        if self.enabled is not True:
+            raise SemanticConfigurationError(
+                "model.transformer_encoder.name='transformer' requires enabled=true."
+            )
+        if self.dim <= 0 or self.depth <= 0 or self.num_heads <= 0:
+            raise SemanticConfigurationError(
+                "model.transformer_encoder dim/depth/num_heads must be positive."
+            )
+        if self.dim % self.num_heads or self.head_dim != self.dim // self.num_heads:
+            raise SemanticConfigurationError(
+                "model.transformer_encoder.head_dim must equal dim / num_heads."
+            )
+        if self.ffn_dim <= 0:
+            raise SemanticConfigurationError(
+                "model.transformer_encoder.ffn_dim must be positive."
+            )
+        if self.rope_dim <= 0 or self.rope_dim > self.head_dim or self.rope_dim % 4:
+            raise SemanticConfigurationError(
+                "model.transformer_encoder.rope_dim must be positive, divisible by 4, "
+                "and no larger than the attention head dimension."
+            )
+        if self.rope_theta <= 0.0:
+            raise SemanticConfigurationError(
+                "model.transformer_encoder.rope_theta must be positive."
+            )
+        if self.attention_type != "mha" or self.n_kv_heads is not None:
+            raise SemanticConfigurationError(
+                "model.transformer_encoder uses MHA and requires n_kv_heads=null."
+            )
+        if self.ffn_type not in SUPPORTED_FFN_TYPES:
+            raise SemanticConfigurationError(
+                "model.transformer_encoder.ffn_type must be one of "
+                f"{sorted(SUPPORTED_FFN_TYPES)!r}."
+            )
+        if not 0.0 <= self.dropout < 1.0:
+            raise SemanticConfigurationError(
+                "model.transformer_encoder.dropout must be in [0, 1)."
+            )
 
     @classmethod
     def from_mapping(cls, value: object) -> CourtTransformerEncoderConfig:
         path = "model.transformer_encoder"
         mapping = as_config_mapping(value, path=path)
-        name = _string(mapping, "name", path=path)
-        if name != "transformer":
+        if _string(mapping, "name", path=path) != "transformer":
             raise SemanticConfigurationError(
                 "model.transformer_encoder.name must be 'transformer'."
             )
-        _exact(
-            mapping,
-            {
-                "name",
-                "enabled",
-                "dim",
-                "depth",
-                "num_heads",
-                "head_dim",
-                "ffn_dim",
-                "rope_dim",
-                "rope_theta",
-                "dropout",
-                "attention_type",
-                "n_kv_heads",
-                "ffn_type",
-            },
-            path=path,
+        _exact(mapping, {field.name for field in fields(cls)}, path=path)
+        n_kv_heads = require_config_value(
+            mapping, "n_kv_heads", (int, type(None)), path=path
         )
-        if not _bool(mapping, "enabled", path=path):
-            raise SemanticConfigurationError(
-                "model.transformer_encoder.name='transformer' requires enabled=true."
-            )
-        dim = _integer(mapping, "dim", path=path)
-        depth = _integer(mapping, "depth", path=path)
-        num_heads = _integer(mapping, "num_heads", path=path)
-        head_dim = _integer(mapping, "head_dim", path=path)
-        ffn_dim = _integer(mapping, "ffn_dim", path=path)
-        rope_dim = _integer(mapping, "rope_dim", path=path)
-        rope_theta = _number(mapping, "rope_theta", path=path)
-        attention_type = _string(mapping, "attention_type", path=path)
-        ffn_type = _string(mapping, "ffn_type", path=path)
-        n_kv_heads = cast(
-            "int | None",
-            require_config_value(mapping, "n_kv_heads", (int, type(None)), path=path),
-        )
-        result = cls(
+        return cls(
             name="transformer",
-            enabled=True,
-            dim=dim,
-            depth=depth,
-            num_heads=num_heads,
-            head_dim=head_dim,
-            ffn_dim=ffn_dim,
-            rope_dim=rope_dim,
-            rope_theta=rope_theta,
+            enabled=cast("Literal[True]", _bool(mapping, "enabled", path=path)),
+            dim=_integer(mapping, "dim", path=path),
+            depth=_integer(mapping, "depth", path=path),
+            num_heads=_integer(mapping, "num_heads", path=path),
+            head_dim=_integer(mapping, "head_dim", path=path),
+            ffn_dim=_integer(mapping, "ffn_dim", path=path),
+            rope_dim=_integer(mapping, "rope_dim", path=path),
+            rope_theta=_number(mapping, "rope_theta", path=path),
             dropout=_number(mapping, "dropout", path=path),
-            attention_type=cast("Literal['mha']", attention_type),
-            n_kv_heads=n_kv_heads,
-            ffn_type=cast("FFNType", ffn_type),
+            attention_type=cast(
+                "Literal['mha']", _string(mapping, "attention_type", path=path)
+            ),
+            n_kv_heads=cast("None", n_kv_heads),
+            ffn_type=cast("FFNType", _string(mapping, "ffn_type", path=path)),
         )
-        # The parser requires every field before checking dimensional relations.
-        dim = cast(int, result.dim)
-        depth = cast(int, result.depth)
-        num_heads = cast(int, result.num_heads)
-        head_dim = cast(int, result.head_dim)
-        ffn_dim = cast(int, result.ffn_dim)
-        rope_dim = cast(int, result.rope_dim)
-        rope_theta = cast(float, result.rope_theta)
-        dropout = cast(float, result.dropout)
-        if dim <= 0 or depth <= 0 or num_heads <= 0:
-            raise SemanticConfigurationError(
-                "model.transformer_encoder dim/depth/num_heads must be positive."
-            )
-        if dim % num_heads or head_dim != dim // num_heads:
-            raise SemanticConfigurationError(
-                "model.transformer_encoder.head_dim must equal dim / num_heads."
-            )
-        if ffn_dim <= 0:
-            raise SemanticConfigurationError(
-                "model.transformer_encoder.ffn_dim must be positive."
-            )
-        if rope_dim <= 0 or rope_dim > head_dim or rope_dim % 4:
-            raise SemanticConfigurationError(
-                "model.transformer_encoder.rope_dim must be positive, divisible by 4, "
-                "and no larger than the attention head dimension."
-            )
-        if rope_theta <= 0.0:
-            raise SemanticConfigurationError(
-                "model.transformer_encoder.rope_theta must be positive."
-            )
-        if result.attention_type != "mha" or result.n_kv_heads is not None:
-            raise SemanticConfigurationError(
-                "model.transformer_encoder uses MHA and requires n_kv_heads=null."
-            )
-        if result.ffn_type not in SUPPORTED_FFN_TYPES:
-            raise SemanticConfigurationError(
-                "model.transformer_encoder.ffn_type must be one of "
-                f"{sorted(SUPPORTED_FFN_TYPES)!r}."
-            )
-        if not 0.0 <= dropout < 1.0:
-            raise SemanticConfigurationError(
-                "model.transformer_encoder.dropout must be in [0, 1)."
-            )
-        return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -1356,8 +1321,6 @@ class CourtModelConfig:
         )
         if result.in_channels <= 0:
             raise SemanticConfigurationError("model.in_channels must be positive.")
-        if result.decoder.name == "dpt" and result.encoder.name != "dinov3":
-            raise SemanticConfigurationError("DPT decoder requires the DINOv3 encoder.")
         return result
 
 
@@ -1907,20 +1870,6 @@ class CourtTrainingConfig:
         ):
             raise SemanticConfigurationError(
                 "LoRA requires model.encoder.train_mode=frozen."
-            )
-        if (
-            model.transformer_encoder is not None
-            and model.transformer_encoder.enabled
-            and model.encoder.name != "dinov3"
-        ):
-            raise SemanticConfigurationError(
-                "Enabled model.transformer_encoder requires the DINOv3 encoder."
-            )
-        if loss.pose.enabled and (
-            model.transformer_encoder is None or not model.transformer_encoder.enabled
-        ):
-            raise SemanticConfigurationError(
-                "Enabled pose supervision requires an enabled model.transformer_encoder."
             )
         configured_targets = tuple(target.kind for target in data.processing.targets)
         missing_loss_targets = set(configured_targets) - set(loss.dense_weights)
