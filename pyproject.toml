@@ -429,7 +429,7 @@ markers = [
     "local_data: Tests requiring large local datasets/models (not for CI)",
     "cuda: Tests requiring CUDA/GPU (skipped if GPU unavailable)",
     "system_deps: Tests executing real ffmpeg/rclone binaries (run manually on a local machine, outside CI)",
-    "postgres: Tests requiring a real PostgreSQL service (run manually on a local machine, outside CI)",
+    "postgres: Tests requiring a real PostgreSQL service (DATABASE_URL; run by the weekly audit, outside the PR CI)",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning",

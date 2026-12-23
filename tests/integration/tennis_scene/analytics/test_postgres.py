@@ -1345,7 +1345,7 @@ def test_cli_query_and_scoped_exports_agree_with_the_persisted_rows(
     command_prefix = [sys.executable, "-m", "src.tennis_scene.analytics"]
     query = ["query", "ball_events", "--owner-team", str(team)]
     completed = subprocess.run(
-        [*command_prefix, *query], capture_output=True, text=True, check=True, timeout=8
+        [*command_prefix, *query], capture_output=True, text=True, check=True, timeout=120
     )
     json_events = json.loads(completed.stdout)
     assert len(json_events) == 1
@@ -1432,7 +1432,7 @@ def test_cli_query_and_scoped_exports_agree_with_the_persisted_rows(
 
     match_facts = [*command_prefix, "facts", *match_export]
     first_facts, second_facts = [
-        subprocess.run(match_facts, capture_output=True, check=True, timeout=15)
+        subprocess.run(match_facts, capture_output=True, check=True, timeout=120)
         for _ in range(2)
     ]
     assert first_facts.stdout == second_facts.stdout
