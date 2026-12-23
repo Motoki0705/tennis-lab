@@ -6,6 +6,7 @@
 |---|---|---|
 | `convnext_heatmap` | 保存configで明示 | `convnext_heatmap/`の既存Lightning/GAN。既存heatmap契約 |
 | `temporal` | `--architecture dpt\|query --phase pretrain\|finetune` | `temporal/`。共通128frame pack、逐次重み・AdamW継承、heatmap／直接座標 |
+| `vjepa` | なし（seed で初期化） | [`../vjepa/`](../vjepa/README.md)。保存済み特徴、共通heatmap objective |
 
 ConvNeXtの設定と混合fine-tuningの実行例は[Ball Detection](../README.md#meiji混合ft)を参照する。
 JPEG復号・GPU転送・precision・compileは `runtime/`、採点は `evaluation/`、保存と復元は `checkpoints/` が担当する。
