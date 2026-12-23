@@ -44,6 +44,22 @@ EOS
 
 ホームの容量は約1 GB しかない。ファイルは作業ルートに置く。
 
+## サーバー上で作業する
+
+人間がサーバーに CLI を入れて認証した場合は、SSH の中で `screen -S tennis-lab` を開き、エージェントに調査や
+デバッグをさせられる。戻るときは `screen -r tennis-lab`。コードは作業ルートの `checkout/.claude/worktrees/<task>` で
+変更し、`server/<task>` ブランチに commit する。GPU を使う処理は [`submit.sh`](jobs.md#投入) で投入する。
+
+commit は WSL の worktree から受け渡しする。
+
+```bash
+git remote add meiji 'meiji-ia:/hpc_share/<user>/<作業ルート>/checkout'
+# サーバーで作った commit を受け取る。差分を確かめてから PR に入れる
+git fetch meiji
+# GitHub に出していない commit を送る。サーバーの submit.sh で投入する
+git push meiji "$branch:refs/heads/wsl/$branch"
+```
+
 ## サーバーの Drive 設定
 
 サーバー専用の設定を `~/.config/tennis-lab/rclone-drive.conf` に mode 600 で置く。認証と更新は
