@@ -14,6 +14,7 @@ from src.utils.configuration.inventory import (
     EXTERNAL_RUNTIME_MODULES,
     AuditInventory,
     AuditRule,
+    BoundaryKind,
 )
 from src.utils.paths import PROJECT_ROOT
 
@@ -57,7 +58,7 @@ def test_catalog_and_audit_depend_on_lower_discovery_without_a_back_edge() -> No
 def test_catalog_does_not_publish_legacy_synthetic_boundaries() -> None:
     synthetic = {
         contract.boundary_id
-        for contract in catalog.BOUNDARY_CONTRACTS
+        for contract in catalog.boundary_contracts()
         if contract.boundary_id.startswith("src.synthetic_data_generation.")
     }
 
@@ -80,7 +81,7 @@ def test_catalog_does_not_publish_legacy_synthetic_boundaries() -> None:
 
 
 def test_catalog_keeps_task_local_generation_boundaries_distinct() -> None:
-    boundary_ids = {contract.boundary_id for contract in catalog.BOUNDARY_CONTRACTS}
+    boundary_ids = {contract.boundary_id for contract in catalog.boundary_contracts()}
 
     assert {
         "src.tasks.blcs.scripts.generate_dataset:main",
@@ -90,6 +91,52 @@ def test_catalog_keeps_task_local_generation_boundaries_distinct() -> None:
         "src.tasks.plcs.scripts.preview_augmentation:main",
         "src.tasks.plcs.scripts.visualize:main",
     } <= boundary_ids
+
+
+def test_boundaries_bind_to_modules_read_before_and_after_them(tmp_path: Path) -> None:
+    """Validators and subprocess callers bind whichever module is read first."""
+    source_root = tmp_path / "src"
+    source_root.mkdir()
+    hydra = (
+        "KEY = 'rules.{name}'\n"
+        "@hydra_main(validation_boundary=KEY)\n"
+        "def main(config): pass\n"
+    )
+    for name, source in {
+        "a_hydra": hydra.format(name="a"),
+        "a_worker": "def main(): pass\n",
+        "m_rules": (
+            "import sys\n"
+            "from src.checks import check\n"
+            "register_boundary_validator('rules.a', check)\n"
+            "register_boundary_validator('rules.z', check)\n"
+            "COMMANDS = ([sys.executable, '-m', 'src.a_worker'],\n"
+            "            [sys.executable, '-m', 'src.z_worker'])\n"
+        ),
+        "plain": "def main(): pass\n",
+        "z_hydra": hydra.format(name="z"),
+        "z_worker": "def main(): pass\n",
+    }.items():
+        (source_root / f"{name}.py").write_text(source, encoding="utf-8")
+
+    boundaries = {
+        boundary.module: (
+            boundary.kind,
+            boundary.validator_key,
+            boundary.validator_callable,
+            boundary.subprocess_invokers,
+        )
+        for boundary in discovery.discover_runtime_boundaries(source_root)
+    }
+
+    worker = (BoundaryKind.SUBPROCESS_MODULE, None, None, ("src.m_rules",))
+    assert boundaries == {
+        "src.a_hydra": (BoundaryKind.HYDRA, "rules.a", "src.checks.check", ()),
+        "src.a_worker": worker,
+        "src.plain": (BoundaryKind.CALLABLE, None, None, ()),
+        "src.z_hydra": (BoundaryKind.HYDRA, "rules.z", "src.checks.check", ()),
+        "src.z_worker": worker,
+    }
 
 
 @pytest.mark.parametrize("runtime", ["blender_shots", "private_worker"])
