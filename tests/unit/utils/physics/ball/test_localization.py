@@ -93,6 +93,42 @@ def test_fit_reports_missing_support_and_does_not_use_raw_event_sample() -> None
     assert _fit(samples, covered=valid).missing_reason == "trajectory_coverage_gap"
 
 
+def _fit_with_missing(first: int, count: int, *, bounce: bool) -> EventFit:
+    """Remove samples around the contact at frame 12.35."""
+    ground = 0.033 if bounce else None
+    samples = _samples(
+        (-2.4, 7.1, 0.033 if bounce else 1.27),
+        (1.8, 12.5, 3.6) if bounce else (-3.8, -25.5, 2.2),
+    )
+    valid: NDArray[np.bool_] = np.ones(len(samples), dtype=bool)
+    valid[first : first + count] = False
+    samples[~valid] = np.nan
+    return _fit(samples, valid, ground=ground)
+
+
+@pytest.mark.parametrize("bounce", [False, True])
+@pytest.mark.parametrize("first", [11, 12, 13])
+def test_contact_is_located_across_two_missing_samples(first: int, bounce: bool) -> None:
+    estimate = _fit_with_missing(first, 2, bounce=bounce).estimate
+    assert estimate is not None
+    assert estimate.fractional_frame == pytest.approx(FRAME, abs=0.15)
+    expected = (-2.4, 7.1, 0.033 if bounce else 1.27)
+    assert estimate.position_xyz_m == pytest.approx(expected, abs=0.05)
+
+
+@pytest.mark.parametrize("bounce", [False, True])
+@pytest.mark.parametrize("first", [11, 12])
+def test_contact_hidden_by_three_missing_samples_does_not_pass_to_a_neighbour(
+    first: int, bounce: bool
+) -> None:
+    # The nearest splits with observations on both sides pass every check at
+    # frame 11 or 14. They misplace the contact by 0.35 to 0.69 m, and the hit
+    # then leaves at 46 km/h instead of 93.
+    fit = _fit_with_missing(first, 3, bounce=bounce)
+    assert fit.estimate is None
+    assert fit.missing_reason == "trajectory_missing_3d"
+
+
 def test_smooth_flight_cannot_verify_a_contact() -> None:
     fit = _fit(_samples((-2.4, 7.1, 1.27), BEFORE))
     assert fit.estimate is None
