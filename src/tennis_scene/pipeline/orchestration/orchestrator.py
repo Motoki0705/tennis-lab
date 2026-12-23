@@ -16,6 +16,9 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesModule,
     appearance_feature_settings,
 )
+from src.tennis_scene.pipeline.components.scene.scene_assembly import (
+    scene_video_references,
+)
 from src.tennis_scene.pipeline.direct_annotation import (
     saved_scene,
     scene_receipt,
@@ -301,6 +304,7 @@ class TennisSceneOrchestrator:
         paths = tuple(self.config.resolver.validate(video_role, Path(p)) for p in video_paths)
         inputs = prepare_clip_source(paths, camera_ids, max_frames=max_frames, clip_id=clip_id or self.config.clip_id)
         source = inputs.source
+        scene_video_references(source)  # A wrong clip ID would otherwise fail only at the last component.
         if self.config.camera_geometry.reference_camera is not None and self.config.camera_geometry.reference_camera not in source.camera_ids:
             raise ValueError("Reference camera is not a source camera")
         source_document = json_value(source)
