@@ -77,6 +77,8 @@ class BaseLightningModule(pl.LightningModule):
     """
 
     steps_per_epoch: int | None = None
+    #: Set by a caller that loads the weights itself instead of the trainer.
+    restored_checkpoint: Path | None = None
 
     def __init__(self, config: Any) -> None:
         super().__init__()
@@ -458,7 +460,7 @@ class BaseLightningModule(pl.LightningModule):
         The automatic test after training runs on the final weights, which are
         easily mistaken for the checkpoint that validation selected.
         """
-        checkpoint = self.trainer.ckpt_path
+        checkpoint = self.trainer.ckpt_path or self.restored_checkpoint
         if checkpoint is not None:
             return {"checkpoint": Path(checkpoint).name}
         return {

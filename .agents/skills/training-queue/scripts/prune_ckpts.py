@@ -210,6 +210,7 @@ def backfill_one(ckpt: Path, task: str, device: str) -> tuple[bool, str]:
         runner.prepare_config(config)
         datamodule = runner.build_datamodule(config)
         module = module_cls.load_from_checkpoint(str(ckpt), config=config)
+        module.restored_checkpoint = ckpt
     except Exception as exc:  # noqa: BLE001
         return False, f"reconstruct failed: {exc}"
 

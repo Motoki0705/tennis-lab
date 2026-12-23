@@ -4,6 +4,7 @@ Only task data/model hooks are replaced by a two-sample linear fixture. The
 runner, Trainer, callbacks, logger and artifact writers are production code.
 """
 
+import importlib
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -184,6 +185,21 @@ def test_named_run_writes_real_artifacts_on_cpu(
     with runner.resume_checkpoint_load_env(str(checkpoint)):
         trainer.test(module, datamodule=_FixtureData(), ckpt_path=checkpoint)
     assert json.loads(weights.read_text()) == {"checkpoint": "last.ckpt"}
+    # Backfilling an old run restores the model outside the trainer.
+    monkeypatch.syspath_prepend(
+        str(PROJECT_ROOT / ".agents/skills/training-queue/scripts")
+    )
+    prune_ckpts = importlib.import_module("prune_ckpts")
+    monkeypatch.setattr(prune_ckpts, "build_runner", lambda task: runner)
+    monkeypatch.setattr(prune_ckpts, "build_module_cls", lambda task: _FixtureModel)
+    monkeypatch.setattr(prune_ckpts, "repo_root", lambda: tmp_path)
+    assert prune_ckpts.backfill_one(checkpoint, task, "cpu") == (
+        True,
+        f"saved {(log / 'predictions/pred_test.npz').relative_to(tmp_path)}",
+    )
+    assert json.loads((log / "predictions/test_weights.json").read_text()) == {
+        "checkpoint": "last.ckpt"
+    }
     assert not (tmp_path / "media").exists()
     assert not (tmp_path / "weights").exists()
     before = (run / "config.yaml").read_bytes()
