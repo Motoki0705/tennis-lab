@@ -60,9 +60,8 @@ JSONを読む。各操作はサブコマンドで始まる引数の配列。前�
 専用ブランチ `reading-library/<request_id>` の push と PR 作成は、
 非公開のリクエスト記録で管理する。ローカルの記録に対応する PR 番号、作成時の
 マーカー、リポジトリ、base・head ref、HEAD、ready 状態および GitHub の変更一覧が
-一致した場合に限り、自動マージする。この例外はIssueの担当や
-`AGENT_AUTO_MERGE` に依存せず、実装・運用を変更するPRには
-共通の `lead guide` に従い、通常のマージ条件を適用する。
+一致した場合に限り、自動マージする。実装・運用を変更するPRには
+[通常のマージ条件](../../../README.md#github運用ルール初版)を適用する。
 
 この入口を使う登録は、別cloneも含めて `origin` 上の `reading-library/lock`
 ブランチで直列化する。検証後に、公開済みのmainと同じツリーの空コミットを

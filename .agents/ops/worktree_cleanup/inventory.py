@@ -435,9 +435,15 @@ def registrations(repo: Path, common: Path) -> list[dict[str, Any]]:
 
 
 def changes(path: Path, error: str | None) -> dict[str, Any]:
+    """Describe local contents. ``unsaved`` names what a removal would lose for good.
+
+    Ignored files (shared links, caches) count as discarded but not as unsaved.
+    Commits on a branch survive removal, so only commits that no ref reaches count.
+    """
     if error or not path.exists():
         return {
             "discarded_changes": None,
+            "unsaved": None,
             "changes_error": error or "worktree directory missing",
         }
     try:
@@ -457,9 +463,39 @@ def changes(path: Path, error: str | None) -> dict[str, Any]:
             entry and (entry[0].islower() or entry[0] == "S")
             for entry in flags.split("\0")
         )
-        return {"discarded_changes": bool(status) or hidden, "changes_error": None}
+        unsaved = []
+        if hidden or any(e and not e.startswith("!! ") for e in status.split("\0")):
+            unsaved.append("uncommitted")
+        if git(
+            path,
+            "rev-list",
+            "--max-count=1",
+            "HEAD",
+            "--not",
+            "--branches",
+            "--tags",
+            "--remotes",
+            timeout=10,
+        ):
+            unsaved.append("unreachable_commits")
+        return {
+            "discarded_changes": bool(status) or hidden,
+            "unsaved": unsaved,
+            "changes_error": None,
+        }
     except CleanupError as exc:
-        return {"discarded_changes": None, "changes_error": str(exc)}
+        return {"discarded_changes": None, "unsaved": None, "changes_error": str(exc)}
+
+
+def require_saved(path: Path) -> None:
+    """Refuse removal while work would be lost, or while that cannot be checked."""
+    if not path.exists():
+        return
+    found = changes(path, None)
+    if found["changes_error"]:
+        raise CleanupError(f"cannot verify unsaved work: {found['changes_error']}")
+    if found["unsaved"]:
+        raise CleanupError(f"unsaved work remains: {', '.join(found['unsaved'])}")
 
 
 def require_directory(path: Path, expected: dict[str, Any]) -> None:

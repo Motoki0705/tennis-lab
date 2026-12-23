@@ -33,16 +33,14 @@ Always run it from the repository root so queued commands inherit the right CWD
 ## Reserving a place in the queue
 
 Once the command and budget are agreed, append the job to the shared FIFO even
-when the GPU is busy. Follow the shared handoff in `lead guide --workers`.
-The Codex worker prepares the run specification, budget and idempotency key.
-The lead verifies these, the current service status, existing jobs and
-the approved checkout. For a shared queue outside the worker's write scope,
-the lead performs the single authorized `add`, records the returned job ID,
-checks the result and returns the evidence to the worker for analysis.
-Never start a separate queue in the checkout. Only the lead or service
-operator manages `start` and `serve`. The agent runner reaps a worker's
-descendants at the end of its turn, which would also stop a queue and training
-launched by that worker.
+when the GPU is busy. Before the single `add`, check the run specification,
+budget, idempotency key, current service status, existing jobs and the approved
+checkout. Record the returned job ID and check the result.
+A subagent prepares the specification and returns it; the conversation that
+owns the work performs the `add`. Never start a separate queue in the checkout.
+Only that conversation or the service operator manages `start` and `serve`:
+processes started by a subagent or an agent runner can be stopped with it,
+together with the queue and training they launched.
 
 Give delegated production training and full measurement jobs an
 `--estimate-seconds` value. Short smoke runs, existing automated callers, and

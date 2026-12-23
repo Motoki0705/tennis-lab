@@ -1,11 +1,20 @@
 # worktreeの期限削除
 
 メインcheckoutの `.claude/worktrees/` 配下にある、このrepoに登録されたworktreeを、
-作成から保持期間（168時間＝7日）以上経過した最初の日次実行で強制削除する。
+作成から保持期間（168時間＝7日）以上経過した最初の日次実行で削除する。
 保持期間は [storage.py](storage.py) の `LIFETIME_HOURS` で設定する。期限は記録済みの作成時刻に
 保持期間を加えて実行ごとに求めるため、変更は既存の登録にも適用される。
-dirty・未追跡/ignored・未push/未merge・利用中・queue参照・Git操作中・通常のworktree lockは免除理由にしない。
-[担当の切替](../../README.md#担当の切替)で指定した保護ロックと、共通名簿の担当worktreeは対象外。名簿の読み取りに失敗した場合は削除を止める。
+
+| 期限後の扱い | 条件 |
+|---|---|
+| 残す | 未保存の作業がある。変更・ステージ済み・未追跡のファイル（ignoredを除く）、indexのflagで隠れうる変更、どのブランチ・タグ・リモートからもたどれないcommitを数える |
+| 残す | `git worktree lock --reason agent-workflows <path>` の保護ロックがある。使い終えたら `git worktree unlock` で外す |
+| 残す | `agent-workflows` の名簿・印にある担当worktree。旧 `lead` の担当が終わるまでの経過措置 |
+| 削除せず失敗にする | 未保存の作業の有無や名簿を確認できない |
+| 削除する | 上のどれにも当たらない。未push/未merge・ignoredのみ・利用中・queue参照・通常のworktree lockは残す理由にしない |
+
+worktreeを消してもブランチは残るので、ブランチ上の未pushのcommitは失われない。
+未保存の作業は保存（commitかブランチ作成）した次の実行から削除の対象に戻る。
 期限内の編集・commit・利用再開で期限を延長しない。個別承認は不要。
 
 ```bash
@@ -85,8 +94,8 @@ scan/dry-runは初観測記録・レポートと対象のGit管理UUIDを永続�
 
 `report-latest.json` と標準出力のJSONは、`created_at` / `source` / `deadline` / `decided_at`、
 `target`（安全な対象範囲）/ `expired` / `selected`、`discarded_changes` を持つ。
-変更にはignored・submodule・隠すindex flagも含む。Git操作中などで確認不能ならnullと理由を示す。
-変更確認の失敗で期限を免除しない。`results` と追記型 `results.jsonl` はpath・HEAD・判定UTC・
+変更にはignored・submodule・隠すindex flagも含む。`unsaved` は残す理由になる作業（`uncommitted`・`unreachable_commits`）で、
+あれば `protected_by` が `unsaved-work` になる。確認不能ならどちらもnullと理由を示し、期限後は削除せず非0で返す。`results` と追記型 `results.jsonl` はpath・HEAD・判定UTC・
 削除成否・エラーを残す。作業ファイルのバックアップは作らない。
 
 `cleanup --dry-run` の `stop_preflight` はrunner記録・training queue・現在のprocessと観測済みPIDを
@@ -98,7 +107,7 @@ scan/dry-runは初観測記録・レポートと対象のGit管理UUIDを永続�
 
 ## 停止と再実行
 
-[registry.py](registry.py) は共通名簿 `agent-workflows/leads.sqlite3` の `leads.cwd` を読み取り専用で照合する。共通名簿の保存先が異なる場合にも、Git の管理ディレクトリに `agent-workflows.active` があれば保護する。スキャン後に担当が決まる場合に備え、停止・隔離前にも照合する。名簿への書き込み・解除は行わない。
+[registry.py](registry.py) は共通名簿 `agent-workflows/leads.sqlite3` の `leads.cwd` を読み取り専用で照合する。共通名簿の保存先が異なる場合にも、Git の管理ディレクトリに `agent-workflows.active` があれば保護する。スキャン後に担当が決まる場合に備え、停止・隔離前にも照合する。名簿への書き込み・解除は行わない。未保存の作業も、削除intentの保存前・停止前・隔離前に確認し直す。
 
 [run_records.py](run_records.py) は研究実行を `logs/*` と対象プロセスの `AGENT_RUNTIME_RUN_DIR` から探し、停止前に対象のcwdを、停止後に終了・回収とrunner/CLI/groupの消滅を確認する。対象を指す記録が既知の研究プロファイルでなければ、runnerへ送らず削除を止める。
 state root全体の再帰走査や、workflow自身の `result.json` の読み込みは行わない。

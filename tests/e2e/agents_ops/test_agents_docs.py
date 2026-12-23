@@ -125,9 +125,22 @@ def test_skill_is_discoverable_from_both_agents(skill: Path) -> None:
     assert (claude_skills / name / "SKILL.md").samefile(skill)
 
 
-def test_common_lead_is_discoverable_without_a_local_skill() -> None:
-    for doc in (AGENTS_MD, AGENTS_README, SKILLS_DIR / "research-session/SKILL.md"):
-        assert "lead guide" in doc.read_text()
+def test_guidance_does_not_send_agents_to_the_retired_lead_workflow() -> None:
+    guides = {
+        *DOCS,
+        *SKILLS_DIR.rglob("*.md"),
+        *(ROOT / ".github/ISSUE_TEMPLATE").glob("*.md"),
+    }
+    command = re.compile(
+        r"lead-session|`lead[ `]|\blead (?:guide|list|start|work|review|gate|merge|finish)\b"
+    )
+    # The cleanup still honours assignments made before the retirement.
+    allowed = {ROOT / ".agents/ops/worktree_cleanup/README.md"}
+    found = {
+        str(doc.relative_to(ROOT)): command.findall(doc.read_text())
+        for doc in guides - allowed
+    }
+    assert not {doc: hits for doc, hits in found.items() if hits}
     assert not (SKILLS_DIR / "lead-session").exists()
 
 

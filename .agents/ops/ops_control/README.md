@@ -29,7 +29,7 @@ user managerが停止していても、過去のjournalは読める。
 |---|---|
 | `cleanup` | 既存のmerge済みbranch整理timer/service。worktreeの期限削除とは別 |
 | `git-sync` | [メインcheckoutの30分周期fast-forward](../git_sync/README.md) |
-| `worktree-cleanup` | [保持期間を過ぎたworktreeの強制削除](../worktree_cleanup/README.md)。毎日04:30 Asia/Tokyo |
+| `worktree-cleanup` | [保持期間を過ぎた保存済みworktreeの削除](../worktree_cleanup/README.md)。毎日04:30 Asia/Tokyo |
 | `storage-tier` | [D:/E:のミラー・取得・未使用単位の削除と失敗時のWindows通知](../storage_tier/README.md) |
 | `d-capacity` | [物理D:の空き監視とWindows通知](../d_capacity/README.md)。常駐service。 |
 

@@ -35,6 +35,18 @@ def _with_record_identity(
     }
 
 
+def _quarantined(row: dict[str, Any]) -> bool:
+    return bool(row.get("quarantine")) and os.path.lexists(row["quarantine"])
+
+
+def _in_place(row: dict[str, Any]) -> bool:
+    """Whether the recorded path still holds this worktree, not a successor.
+
+    A quarantined tree passed the unsaved-work check before its rename.
+    """
+    return not row.get("registration_lost_at") and not _quarantined(row)
+
+
 class Cleaner:
     def __init__(
         self,
@@ -144,6 +156,10 @@ class Cleaner:
     def entry(row: dict[str, Any], now: int, error: str | None) -> dict[str, Any]:
         deadline = row["created_at_ns"] + LIFETIME_NS
         target = error is None
+        found = inventory.changes(
+            Path(row["quarantine"] if _quarantined(row) else row["path"]), error
+        )
+        keep = bool(found["unsaved"]) and _in_place(row)
         return {
             "id": row["id"],
             "path": row["path"],
@@ -155,7 +171,7 @@ class Cleaner:
             "age_hours": (now - row["created_at_ns"]) / (3600 * 10**9),
             "target": target,
             "expired": now >= deadline,
-            "selected": target and now >= deadline,
+            "selected": target and now >= deadline and not keep,
             "scope_error": error,
             "phase": row["phase"],
             **({"quarantine": row["quarantine"]} if row.get("quarantine") else {}),
@@ -164,7 +180,8 @@ class Cleaner:
                 if "identity_migration" in row
                 else {}
             ),
-            **inventory.changes(Path(row.get("quarantine") or row["path"]), error),
+            **({"protected_by": "unsaved-work"} if keep else {}),
+            **found,
         }
 
     def current(self, row: dict[str, Any]) -> dict[str, Any] | None:
@@ -203,6 +220,7 @@ class Cleaner:
                 raise CleanupError(
                     "worktree registration disappeared before expiry intent"
                 )
+            inventory.require_saved(path)
             row.update(
                 _with_record_identity(live, row),
                 quarantine=str(quarantine),
@@ -229,12 +247,14 @@ class Cleaner:
                 "replacement recovery target disappeared; inspect saved intent"
             )
 
-        def check_assignment() -> None:
+        def check_protection() -> None:
             current = self.current(row)
             if (current and current.get("assignment_lock")) or any(
                 cwd.is_relative_to(path) for cwd in assigned_roots()
             ):
                 raise CleanupError("worktree claimed by agent-workflows during expiry")
+            if _in_place(row):
+                inventory.require_saved(path)
 
         # Stop attempts are replayed after interruption; stopped is never success.
         live = self.current(row)
@@ -242,7 +262,7 @@ class Cleaner:
         if replacement and not os.path.lexists(quarantine):
             self.superseded(state, row, now)
         if not replacement:
-            check_assignment()
+            check_protection()
             self.stopper.stop(path)
         if live is not None and live["path"] != str(path):
             raise CleanupError("worktree registration moved during expiry")
@@ -263,7 +283,7 @@ class Cleaner:
                     for r in inventory.registrations(self.repo, self.common)
                 ):
                     raise CleanupError("worktree contains another registered worktree")
-                check_assignment()
+                check_protection()
                 try:
                     inventory.quarantine_tree(
                         path, quarantine, row["directory_identity"]
@@ -275,7 +295,7 @@ class Cleaner:
         # Catch agents which claimed the old cwd while the first stop ran. Once
         # renamed, new launches through the registered path cannot acquire it.
         if not replacement:
-            check_assignment()
+            check_protection()
             self.stopper.stop(path)
         if quarantine.exists():
             self.stopper.stop_moved(quarantine, path)
@@ -338,6 +358,8 @@ class Cleaner:
                     try:
                         saved = state.records[entry["id"]]
                         migration.require_ready(saved)
+                        if _in_place(saved):
+                            inventory.require_saved(Path(entry["path"]))
                         physical = Path(saved.get("quarantine") or entry["path"])
                         if saved.get("filesystem_migration", {}).get(
                             "registration_lost"
