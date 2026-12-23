@@ -320,6 +320,13 @@ def _fit_player(
     identity = int(grouped.identities[player])
     if int(recovered_person.person_id) != identity:
         raise ValueError("Recovered body does not match grouped identity")
+    # Grouping zero-fills pixels below its threshold. A 3D pose made with a lower
+    # threshold would compare the body with those zeros in the mesh gate.
+    unseen = int((skeleton.inliers[player] & ~grouped.visibility[player]).sum())
+    if unseen:
+        raise ValueError(
+            f"Player {identity}: the 3D pose uses {unseen} joint observation(s) outside the image or below the 2D visibility threshold"
+        )
     frames = int(grouped.raw_indices.shape[2])
     view = tuple(c.camera_id for c in cameras).index(recovered_person.camera_id)
     segments = recovered_person.segments
