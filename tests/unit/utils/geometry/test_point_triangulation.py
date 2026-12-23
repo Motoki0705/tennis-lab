@@ -259,6 +259,26 @@ def test_inconsistent_epipolar_observations_are_rejected() -> None:
     assert_rejected(result, PointRejection.REPROJECTION)
 
 
+def test_an_outlier_view_cannot_lend_its_ray_angle_to_nearly_parallel_views() -> None:
+    # "a" and "b" see the point under 0.4 degrees. One pixel of disparity error
+    # moves their intersection by 5 m, and only "c", 40 px off, could reveal it.
+    cameras = (camera("a", [0, -40, 9]), camera("b", [0.3, -40, 9]), camera("c", [9, -1, 3]))
+    uv = project(cameras, np.array([[0.0, 0.0, 1.0]]))
+    uv[1, 0, 0] -= 1.0
+    uv[2, 0, 1] += 40.0
+    config = PointTriangulationConfig(20.0, (-0.5, 4.0))
+    result = triangulate_points(uv, np.ones((3, 1), bool), cameras, config=config)
+    assert_rejected(result, PointRejection.REPROJECTION)
+
+    # Two views with a usable angle win over a larger set without one.
+    agreeing = (*cameras[:2], camera("b2", [0.15, -40, 9]), camera("c", [9, -1, 3]), camera("d", [-9, 1, 3]))
+    uv = project(agreeing, np.array([[0.0, 0.0, 1.0]]))
+    uv[3:] = project(agreeing[3:], np.array([[0.0, 0.0, 2.2]]))
+    result = triangulate_points(uv, np.ones((5, 1), bool), agreeing, config=config)
+    np.testing.assert_array_equal(result.inliers[:, 0], [False, False, False, True, True])
+    np.testing.assert_allclose(result.positions, [[0.0, 0.0, 2.2]], atol=1e-4)
+
+
 @pytest.mark.parametrize("order", list(permutations(range(3))))
 def test_mixed_pair_failures_have_a_camera_order_independent_reason(order: tuple[int, ...]) -> None:
     stereo = stereo_cameras()
@@ -310,7 +330,8 @@ def test_speed_gate_rejects_both_endpoints_without_bridging_gaps() -> None:
     valid = np.array([True, True, True, False, True])
     reasons = np.where(valid, 0, int(PointRejection.INSUFFICIENT_VIEWS)).astype(np.uint8)
     positions[~valid] = 0
-    track = TriangulatedPoints(positions, valid, reasons, np.stack([valid, valid]), np.zeros((2, 5), np.float32))
+    residuals = np.array([[1, 2, 3, 0, 5], [2, 3, 4, 0, 6]], np.float32)
+    track = TriangulatedPoints(positions, valid, reasons, np.stack([valid, valid]), residuals)
     gated = reject_excessive_speed(track, fps=30.0, max_speed_mps=60.0)
     # 0.1 m/frame = 3 m/s passes; 8.9 m/frame = 267 m/s rejects frames 1 and 2.
     # Frames 2 -> 4 are not adjacent (frame 3 is missing) and are not compared.
@@ -318,6 +339,9 @@ def test_speed_gate_rejects_both_endpoints_without_bridging_gaps() -> None:
     assert gated.reasons.tolist() == [PointRejection.VALID, PointRejection.EXCESSIVE_SPEED, PointRejection.EXCESSIVE_SPEED, PointRejection.INSUFFICIENT_VIEWS, PointRejection.VALID]
     np.testing.assert_array_equal(gated.positions[~gated.valid], np.zeros((3, 3)))
     np.testing.assert_array_equal(gated.positions[gated.valid], positions[gated.valid])
+    # The fitted residuals of a rejected frame remain for diagnosis, not as support.
+    np.testing.assert_array_equal(gated.reprojection_px, residuals)
+    assert not gated.inliers[:, ~gated.valid].any()
     np.testing.assert_array_equal(gated.inliers, np.stack([gated.valid, gated.valid]))
 
 

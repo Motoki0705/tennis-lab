@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import logging
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -386,30 +388,60 @@ def test_worker_rng_streams_are_replayable_and_decorrelated(
     assert worker_zero != worker_one
 
 
-def test_dataset_filters_short_scenes(
-    make_scene_dataset, scene_writer, tmp_path: Path
-) -> None:
-    # seq_len_range min=5 filters out 3-frame scenes.
-    root = tmp_path / "mixed"
-    scenes_dir = root / "scenes"
-
-    scene_writer(scenes_dir / "long", num_frames=10)
-    scene_writer(scenes_dir / "short", num_frames=3)
-    (root / "train.txt").write_text("long\nshort\n", encoding="utf-8")
-
-    cfg = SceneDatasetConfig(
+def _length_config(root: Path, *, min_num_frames: int) -> SceneDatasetConfig:
+    return SceneDatasetConfig(
         scene_dir=root,
         split_file=root / "train.txt",
         seq_len_range=(5, 10),
         num_views_range=(1, 1),
         camera_mode="random",
         crop_mode="random",
-        min_num_frames=1,
+        min_num_frames=min_num_frames,
         min_num_cameras=1,
     )
-    ds = make_scene_dataset(config=cfg, root=root, n_scenes=0)
-    assert len(ds) == 1
-    assert ds.scenes[0].name == "long"
+
+
+def _write_long_and_short_scenes(root: Path, scene_writer) -> None:
+    scene_writer(root / "scenes" / "long", num_frames=10)
+    scene_writer(root / "scenes" / "short", num_frames=3)
+    (root / "train.txt").write_text("long\nshort\n", encoding="utf-8")
+
+
+def test_dataset_reports_scenes_below_the_declared_minimum(
+    make_scene_dataset, scene_writer, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    root = tmp_path / "mixed"
+    _write_long_and_short_scenes(root, scene_writer)
+
+    with caplog.at_level(logging.WARNING, logger="src.tasks.base.data.scene_dataset"):
+        ds = make_scene_dataset(
+            config=_length_config(root, min_num_frames=5), root=root, n_scenes=0
+        )
+
+    assert [path.name for path in ds.scenes] == ["long"]
+    assert [
+        (header.path.name, header.num_frames) for header in ds.excluded_scene_headers
+    ] == [("short", 3)]
+    (record,) = caplog.records
+    assert "1 of 2" in record.getMessage()
+    assert "short" in record.getMessage()
+
+
+def test_dataset_keeps_scenes_the_declared_minimum_allows(
+    make_scene_dataset, scene_writer, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The sampling range starts at 5 frames, but the task accepts any length.
+    root = tmp_path / "mixed"
+    _write_long_and_short_scenes(root, scene_writer)
+
+    with caplog.at_level(logging.WARNING, logger="src.tasks.base.data.scene_dataset"):
+        ds = make_scene_dataset(
+            config=_length_config(root, min_num_frames=1), root=root, n_scenes=0
+        )
+
+    assert [path.name for path in ds.scenes] == ["long", "short"]
+    assert ds.excluded_scene_headers == []
+    assert not caplog.records
 
 
 def test_dataset_missing_split_file_raises(make_scene_dataset, tmp_path: Path) -> None:
@@ -498,6 +530,26 @@ def test_dataset_construction_rejects_missing_frame_metadata_before_indexing(
 
     with pytest.raises(SceneDataContractError, match="num_frames.*positive int"):
         make_scene_dataset(config=config, root=root, n_scenes=0)
+
+
+@pytest.mark.parametrize("value", [None, -1, True, 1.5, "2"])
+def test_dataset_construction_rejects_missing_or_invalid_camera_count(
+    make_scene_dataset, scene_writer, tmp_path: Path, value: object
+) -> None:
+    # A damaged header must not look like a scene with too few cameras.
+    root = tmp_path / "damaged-camera-count"
+    scene_writer(root / "scenes" / "long", num_frames=10)
+    scene_writer(root / "scenes" / "short", num_frames=10)
+    scalars = {} if value is None else {"num_cameras": value}
+    (root / "scenes" / "short" / "scalars.json").write_text(
+        json.dumps(scalars), encoding="utf-8"
+    )
+    (root / "train.txt").write_text("long\nshort\n", encoding="utf-8")
+
+    with pytest.raises(SceneDataContractError, match="num_cameras"):
+        make_scene_dataset(
+            config=_length_config(root, min_num_frames=5), root=root, n_scenes=0
+        )
 
 
 def test_explicit_camera_candidates_never_sample_outside_pool() -> None:

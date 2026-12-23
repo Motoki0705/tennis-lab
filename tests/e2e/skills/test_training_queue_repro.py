@@ -317,7 +317,12 @@ def test_installed_bundle_deletes_checkpoints_only_after_saved_predictions(
 ) -> None:
     """Outside a checkout, and with a system Python that has no NumPy."""
     install_bundle(tmp_path, monkeypatch)
-    shim(tmp_path / "bin", "python3", 'exec python3 -S "$@"')
+    # -S also drops the stand-in for D:, so the capacity check keeps its site.
+    shim(
+        tmp_path / "bin",
+        "python3",
+        'case "$*" in *d_capacity.py*) exec python3 "$@" ;; esac\nexec python3 -S "$@"',
+    )
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
     predictions, checkpoint = tmp_path / "pred_test.npz", tmp_path / "run/last.ckpt"
     np.savez_compressed(predictions, scene_ids=np.array(["a", "b"])[:scenes])
