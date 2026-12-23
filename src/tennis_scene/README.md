@@ -455,8 +455,7 @@ match=data/tennis_multiview/matches/match_001
 ファイルとレジストリ参照、各クリップのリンク行を検証できます。`validate_scene(clip_id, scene)` はシーンの
 レジストリ、リンクファイルのハッシュ、P 軸順の行を照合します。
 
-275 件が `accepted` で、`clip_062` の P=0 が `mixed_track`（`[0,271)` は `player_04`、
-`[271,430)` は `player_02`）です。各シーンの `links_manifest_sha256` はこのリンクファイルを指します。
+`match_001` で採用しているリンクは、69 クリップ × 4 人の 276 件すべてが `accepted` です。各シーンの `links_manifest_sha256` はこのリンクファイルを指します。
 
 ## 同期入力と3Dの並列表示
 
