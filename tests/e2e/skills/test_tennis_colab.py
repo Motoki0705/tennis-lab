@@ -80,7 +80,7 @@ def test_a_missing_gpu_is_worth_the_same_command_later(world: ColabWorld) -> Non
     full = "Backend returned HTTP 503 while allocating L4."
     world.account(refuse=full, refusals=1)
     advice = world("start", "s", expected=4)["next_step"]
-    assert "later" in advice and "accept the terms" in advice
+    assert "later" in advice and "start s --vm" in advice and "terms" in advice
     assert world("exec", "s", "--", "true", expected=1)["next_step"]
     world.account(refuse="Allocation request for L4 timed out.", refusals=1)
     assert "later" in world("start", "s", "--wait", "1", expected=4)["next_step"]
@@ -95,17 +95,36 @@ def test_waiting_for_a_gpu_does_not_repeat_a_refusal(world: ColabWorld) -> None:
     assert "rejected accelerator" in refused["error"] and not world.vms
 
 
-def test_a_vm_that_colab_allocates_in_spite_of_an_error_is_reported(
-    world: ColabWorld,
+def test_a_vm_that_colab_allocates_after_an_error_is_reported(
+    world: ColabWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     full = "Backend returned HTTP 503 while allocating L4."
-    world.account(vms={"cpu-notebook": "NONE"}, refuse=full, refusals=5)
+    world.account(vms={"cpu-notebook": "CPU"}, refuse=full, refusals=5)
     assert "Nothing is allocated" in world("start", "s", expected=4)["error"]
-    world.account(stray={"gpu-stray": "L4"})
+
+    def meanwhile(seconds: float) -> None:
+        world.account(vms={**world.vms, "gpu-late": "L4"})
+
+    monkeypatch.setattr(time, "sleep", meanwhile)
     answer = world("start", "s", "--wait", "6000", expected=1)
-    assert "gpu-stray" in answer["error"] and "cpu-notebook" not in answer["error"]
-    assert "colab.py stop gpu-stray --discard" in answer["next_step"]
+    assert "gpu-late" in answer["error"] and "cpu-notebook" not in answer["error"]
+    assert "colab.py stop gpu-late --discard" in answer["next_step"]
     assert world.account()["refusals"] == 3  # Each request could allocate another one.
+
+
+def test_a_vm_that_the_user_connected_in_the_browser_is_taken_over(
+    world: ColabWorld,
+) -> None:
+    world.account(vms={"gpu-web-1": "L4", "gpu-web-2": "T4"}, refuse="no", refusals=9)
+    assert "start NAME --vm gpu-web-1" in world("doctor")["next_step"]
+    refused = world("start", "s", "--vm", "gpu-web-2", expected=1)
+    assert "gpu-web-1" in refused["error"] and "--gpu" in refused["next_step"]
+    assert world("start", "s", "--vm", "gpu-web-1")["gpu"].startswith("NVIDIA L4")
+    assert world("exec", "s", "--wait", "--", "true")["status"] == "completed"
+    assert world.account()["created"] == 0
+    assert "gpu-web-2" in world("start", "t", "--vm", "gpu-web-1", expected=1)["error"]
+    assert world("stop", "s")["status"] == "released"
+    assert list(world.vms) == ["gpu-web-2"]
 
 
 @pytest.fixture
@@ -124,6 +143,7 @@ def test_a_vm_from_an_interrupted_start_is_found_and_released(
     (vm,) = world.vms
     refused = world("start", "s", expected=1)
     assert vm in refused["error"] and world.account()["created"] == 1
+    assert world("start", "s", "--vm", vm, "--dry-run")["status"] == "can start"
     advice = f"colab.py stop {vm} --discard"
     assert advice in refused["next_step"] and advice in world("doctor")["next_step"]
     assert "Unknown session" in world("stop", vm, expected=1)["error"]
@@ -137,6 +157,16 @@ def test_a_vm_from_an_interrupted_start_is_found_and_released(
     world.account(cut=False)
     assert world("start", "s")["status"] == "ready"
     assert world("stop", world("doctor")["sessions"][0]["session"])["status"]
+
+
+def test_an_interrupted_start_can_continue_with_its_vm(
+    world: ColabWorld, terminated: None
+) -> None:
+    world.account(cut=True)
+    world("start", "s", expected=130)
+    (vm,) = world.vms
+    assert world("start", "s", "--vm", vm)["status"] == "ready"
+    assert list(world.vms) == [vm] and world.account()["created"] == 1
 
 
 def test_an_interrupted_start_can_be_closed(

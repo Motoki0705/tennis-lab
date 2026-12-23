@@ -75,7 +75,7 @@ EOF
 | したいこと | 読む文書 |
 |---|---|
 | 初めて使う、ログインし直す | [初回の準備](references/commands.md#初回の準備) |
-| GPUの空きを待つ | [空きを待つ](references/commands.md#空きを待つ) |
+| GPUの空きを待つ、ブラウザで接続したVMを使う | [GPUを確保できないとき](references/commands.md#gpuを確保できないとき) |
 | 学習を動かす、入力データを取得する | [学習](references/commands.md#学習) |
 | 小さなファイルの受け渡し、VMで直したコードの回収 | [ファイルとコード](references/commands.md#ファイルとコード) |
 | ジョブを止める、保存をやり直す | [中止と保存](references/commands.md#中止と保存) |

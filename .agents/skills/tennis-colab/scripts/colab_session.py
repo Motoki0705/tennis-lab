@@ -168,7 +168,8 @@ def _report_unknown(vms: dict[str, str]) -> Result:
         return {}
     advice = (
         "They may belong to a notebook in the browser or to another computer. Ask the "
-        f"user, then release one with: colab.py stop {min(vms)} --discard"
+        f"user, then use one with: colab.py start NAME --vm {min(vms)}; or release it "
+        f"with: colab.py stop {min(vms)} --discard"
     )
     return {"vms_without_a_session_here": vms, "next_step": advice}
 
@@ -316,7 +317,8 @@ def _allocate(args: argparse.Namespace, session: Session, before: set[str]) -> N
             if session.endpoint() is not None:
                 note(f"continuing with the allocated VM after a warning: {error}")
                 return
-            # Colab can allocate a VM although its answer was an error.
+            # An allocation can still succeed shortly after Colab answered with an error.
+            time.sleep(10)
             taken = {vm: g for vm, g in _strangers(args).items() if vm not in before}
             session.save(phase="not_allocated", error=str(error))
             if taken:
@@ -334,13 +336,20 @@ def _allocate(args: argparse.Namespace, session: Session, before: set[str]) -> N
                     f"Colab gives no {args.gpu} at the moment. Nothing is allocated or "
                     "billed",
                     "Repeat the same command later, or let it wait with --wait SECONDS. "
-                    "If the account or its plan is new, the user must first open "
-                    "https://colab.research.google.com/ and accept the terms; Colab "
-                    "gives the same answer until then. Ask the user before using "
-                    "another GPU",
+                    f"If the user can connect a notebook in the browser to an {args.gpu}, "
+                    f"take it over with: colab.py start {session.name} --vm VM; doctor "
+                    "shows its name. An account or plan that is new gets no GPU before "
+                    "the user has opened https://colab.research.google.com/ and accepted "
+                    "the terms. Ask the user before using another GPU",
                 ) from error
         note(f"no {args.gpu} at the moment; trying again in {PAUSE_SECONDS} s")
         time.sleep(PAUSE_SECONDS)
+
+
+def _take_over(session: Session, vm: str) -> None:
+    """Register a running VM; the official CLI then adds its address and access."""
+    entry = {"name": session.name, "endpoint": vm, "url": "", "token": ""}
+    atomic_json(session.registry, {session.name: entry})
 
 
 def _interrupted(session: Session) -> bool:
@@ -350,11 +359,11 @@ def _interrupted(session: Session) -> bool:
 
 @exclusive
 def start(args: argparse.Namespace, session: Session) -> Result:
-    """Allocate one GPU VM and prepare it for commands."""
+    """Allocate one GPU VM, or take over a running one, and prepare it for commands."""
     if session.state_file.exists():
         phase = session.state()["phase"]
         if _interrupted(session):
-            if unknown := _unknown_vms(args):
+            if not args.vm and (unknown := _unknown_vms(args)):
                 raise ColabError(
                     "An earlier start was interrupted, and may have allocated one of "
                     f"these VMs: {unknown['vms_without_a_session_here']}",
@@ -369,6 +378,13 @@ def start(args: argparse.Namespace, session: Session) -> Result:
             )
     note("checking the Colab CLI, GitHub and Drive")
     _check_cli(session.colab_bin)
+    strangers = _strangers(args)
+    if args.vm and strangers.get(args.vm) != args.gpu:
+        raise ColabError(
+            f"There is no {args.gpu} VM {args.vm} to take over. VMs without a session "
+            f"here: {strangers or 'none'}",
+            "Name one of them, and add --gpu if the user wants its other GPU",
+        )
     url, commit = _source(Path(args.repo), args.ref)
     binding, credential = _drive_access(args)
     plan = {
@@ -392,9 +408,11 @@ def start(args: argparse.Namespace, session: Session) -> Result:
             *("-f", str(session.identity)),
         ]
     )
-    strangers = set(_strangers(args))
     session.save(phase="allocating", created_at=now(), jobs={}, **plan)
-    _allocate(args, session, strangers)
+    if args.vm:
+        _take_over(session, args.vm)
+    else:
+        _allocate(args, session, set(strangers))
     session.save(phase="allocated", created_at=now(), error=None)
     ready = _provision(session, credential, commit)
     advice = f"The {args.gpu} is billed until: colab.py stop {session.name}"

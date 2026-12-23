@@ -97,6 +97,7 @@ def test_documented_commands_are_accepted(
         assert not unknown, f"unknown options of {words[0]}: {unknown}"
 
 
+@pytest.mark.usefixtures("parsers")
 @pytest.mark.parametrize("name", SCRIPTS)
 def test_the_skill_shows_commands_that_start_as_written(name: str) -> None:
     skill = SCRIPTS[name].parents[1]

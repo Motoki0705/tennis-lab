@@ -63,7 +63,6 @@ if command == "new":
     if state["refuse"]:
         message, state["refusals"] = state["refuse"], state["refusals"] - 1
         state["refuse"] = message if state["refusals"] else ""
-        vms.update(state["stray"])
         finish(message, 1)
     name, gpu = option("-s"), option("--gpu")
     state["created"] += 1
@@ -77,6 +76,8 @@ if command == "new":
     finish("[colab] Session READY.")
 if command == "sessions":
     known = {name: entry for name, entry in known.items() if entry["endpoint"] in vms}
+    for entry in known.values():
+        entry["token"] = "PRIVATE"
     names = {entry["endpoint"]: name for name, entry in known.items()}
     lines = [f"[{names.get(vm, '?')}] {vm} | Hardware: {gpu} | Shape: s | Variant: GPU" for vm, gpu in vms.items()]
     finish("\\n".join(lines) or "[colab] No active sessions found on server.")
@@ -90,6 +91,7 @@ if command == "stop":
     del vms[endpoint], known[name]
     finish("stopped")
 if command == "ssh":
+    assert known[name]["token"], "no access to this VM yet"
     if state["ssh"] != "ok":
         finish("[colab] " + state["ssh"], 1)
     finish()
@@ -174,7 +176,6 @@ class ColabWorld:
             created=0,
             refuse="",
             refusals=0,
-            stray={},
             cut=False,
             ssh="ok",
             stale=False,

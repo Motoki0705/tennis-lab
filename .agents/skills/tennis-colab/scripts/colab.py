@@ -121,12 +121,16 @@ def build_parser() -> CommandParser:
         "--ref", default="HEAD", help="Pushed commit to run (default: HEAD)."
     )
     commands["start"].add_argument("--gpu", choices=GPUS, default="L4")
-    commands["start"].add_argument(
+    origin = commands["start"].add_mutually_exclusive_group()
+    origin.add_argument(
         "--wait",
         type=positive_int,
         default=0,
         metavar="SECONDS",
         help="Keep trying this long while no GPU is free.",
+    )
+    origin.add_argument(
+        "--vm", help="Take over this running VM, such as one of a browser notebook."
     )
     commands["start"].add_argument(
         "--dry-run", action="store_true", help="Only check; allocate nothing."
