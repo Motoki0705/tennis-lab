@@ -125,6 +125,9 @@ DINO を選ぶ場合の CUDA 拡張は[導入案内](../../docs/installation/REA
   'camera_ids=[cam0,cam1,cam2]'
 ```
 
+試合に登録したクリップの映像(`tennis_multiview/matches/match_NNN/clips/clip_NNN/media/`)を渡すときは、
+`clip_id=match_NNN/clip_NNN` も付けます。省略や名前の違いは、計算を始める前に止めます。
+
 動画はDATA、checkpointはCHECKPOINT、外部モデルはEXTERNAL_ASSET、sceneはOUTPUT、
 component storeはARTIFACTのrootから解決します。[タスク出力パス](../tasks/OUTPUTS.md)を参照。
 dataset生成は実clipから入力を束縛し、設定中のサンプル動画名には依存しません。

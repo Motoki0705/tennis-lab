@@ -225,6 +225,7 @@ nodeと完成markerの`component_overrides`へ含める。モデル宣言がな�
 runtimeはnodeの成果物settingsに`file_identity`で束縛したSHAを`expected_assets`として受け取り、
 初回借用時もそのSHAと照合する。宣言済み資産の置換・欠落は公開前に停止する。
 開始した計画内でキーを固定し、借用時・初期化直後の資産変更も停止する。
+資産の内容は計画時と読み込みの直前に全量hashし、その間はstatの同一性で変更を調べる。
 Courtはcheckpoint metadataをCPUで読み、同じresolverで解決した外部DINOv3 backboneとrepository内の
 全Python source（相対名と内容SHA）を共有キーと成果物settingsの`external_assets`に含める。
 通常clipの完成markerを照合するpublication identityにも同じCourt資産を含め、外部資産の変更を再利用で見逃さない。

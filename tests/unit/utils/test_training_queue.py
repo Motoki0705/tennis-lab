@@ -269,6 +269,8 @@ def test_queued_job_progresses_only_with_a_worker_that_takes_new_jobs(
         # Nobody has collected the zombies, but they hold no GPU.
         ("running", False, None, "ZX", True),
         ("running", False, None, "ZS", False),
+        # A lower-case member has a group of its own, as a command of `timeout`.
+        ("running", False, None, "s", False),
         # Another process group can have the same number after a restart.
         ("running", False, "previous", "S", True),
         # The command is released only after ``running`` has been published.
@@ -284,9 +286,12 @@ def test_job_without_owner_is_lost_only_when_its_processes_are_gone(
     members: str,
     lost: bool | None,
 ) -> None:
-    fields = ["S", "1", "77", *("0" for _ in range(16)), "4242"]
-    processes = {str(200 + i): [s, *fields[1:]] for i, s in enumerate(members)}
-    processes["300"] = ["S", "1", "78", *fields[3:]]
+    fields = ["S", "1", "77", "77", *("0" for _ in range(15)), "4242"]
+    processes = {
+        str(200 + i): [s.upper(), "1", "77" if s.isupper() else "79", *fields[3:]]
+        for i, s in enumerate(members)
+    }
+    processes["300"] = ["S", "1", "78", "78", *fields[4:]]
     if owner_alive:
         processes["100"] = fields
     monkeypatch.setattr(training_queue, "process_stat", lambda pid: processes.get(pid, []))
