@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import importlib
 import json
@@ -29,6 +30,7 @@ def backup(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setattr(
         module, "_dump", lambda container, target: target.write_bytes(b"rows of " + container.encode())
     )
+    monkeypatch.setattr(module, "_check_dump", lambda container, dump: {"accounts": 2, "matches": 5})
     return module
 
 
@@ -73,6 +75,7 @@ def test_backup_is_complete_private_and_matches_its_checksums(
     report = json.loads(capsys.readouterr().out)
     [generation] = Path(environment["TENNIS_WEB_BACKUP_DIR"]).glob("20*Z")
     assert report["backup"] == generation.name
+    assert report["rows"] == {"accounts": 2, "matches": 5}
     assert generation.stat().st_mode & 0o077 == 0
     lines = (generation / "SHA256SUMS").read_text().splitlines()
     sums = {name: digest for digest, name in (line.split("  ") for line in lines)}
@@ -92,7 +95,8 @@ def test_expiry_keeps_the_newest_generations_and_never_foreign_entries(
     foreign = {"20261201T190005Z", "initial.dump", "20261202T190005Z.bak"}
     (directory / "20261201T190005Z").mkdir()  # Named like a generation, but without sums.
     (directory / "initial.dump").touch()
-    (directory / "20261202T190005Z.bak").mkdir()
+    (directory / "20261202T190005Z.bak").mkdir()  # A complete backup that someone set aside.
+    (directory / "20261202T190005Z.bak/SHA256SUMS").touch()
     (directory / ".partial-20261203T190005Z").mkdir()  # Left by a killed run.
     set_day = _clock(monkeypatch, backup)
     for day in (10, 11, 12):
@@ -101,7 +105,7 @@ def test_expiry_keeps_the_newest_generations_and_never_foreign_entries(
     assert _names(directory) == foreign | {"20261211T190005Z", "20261212T190005Z"}
 
 
-@pytest.mark.parametrize("failure", ["dump", "source"])
+@pytest.mark.parametrize("failure", ["dump", "check", "source"])
 def test_failed_backup_keeps_every_older_generation(
     backup: ModuleType,
     environment: dict[str, str],
@@ -122,12 +126,111 @@ def test_failed_backup_keeps_every_older_generation(
             raise backup.BackupError("pg_dump failed: no space")
 
         monkeypatch.setattr(backup, "_dump", fail)
+    elif failure == "check":
+
+        def refuse(container: str, dump: Path) -> dict[str, int]:
+            raise backup.BackupError("the dump has no accounts")
+
+        monkeypatch.setattr(backup, "_check_dump", refuse)
     else:
         monkeypatch.setenv("TENNIS_WEB_C16_DIR", str(directory / "missing"))
     set_day(12)
     assert backup.main(["run"]) == 1
     assert json.loads(capsys.readouterr().err)["outcome"] == "failed"
     assert _names(directory) == {"20261210T190005Z", "20261211T190005Z"}
+
+
+def _copy(table: str, rows: str) -> str:
+    return f"--\n-- Data for Name: {table}\n--\n\nCOPY {table} (id, name) FROM stdin;\n{rows}\\.\n\n--\n"
+
+
+@pytest.mark.parametrize(
+    ("accounts", "expected"),
+    [
+        (_copy("tennis_web.accounts", "1\ta\\nb\n2\t\\N\n"), {"accounts": 2, "matches": 0}),
+        (_copy("tennis_web.accounts", ""), "the dump has no accounts"),
+        ("--\n-- PostgreSQL database dump\n--\n", "no data for tennis_web.accounts"),
+    ],
+    ids=["rows", "empty", "other-database"],
+)
+def test_dump_must_bring_back_accounts(
+    monkeypatch: pytest.MonkeyPatch, accounts: str, expected: dict[str, int] | str
+) -> None:
+    monkeypatch.syspath_prepend(str(OPS))
+    module = importlib.import_module("web_backup.backup")
+
+    def pg_restore(container: str, dump: Path, *args: str) -> str:
+        return accounts if "--table=accounts" in args else _copy("public.match_contexts", "")
+
+    monkeypatch.setattr(module, "_pg_restore", pg_restore)
+    if isinstance(expected, str):
+        with pytest.raises(module.BackupError, match=expected):
+            module._check_dump("web-db", Path("unused"))
+    else:
+        assert module._check_dump("web-db", Path("unused")) == expected
+
+
+def test_checksum_describes_the_dump_that_was_checked(
+    backup: ModuleType, environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checked = []
+
+    def check_then_damage(container: str, dump: Path) -> dict[str, int]:
+        checked.append(hashlib.sha256(dump.read_bytes()).hexdigest())
+        dump.write_bytes(b"damaged")
+        return {"accounts": 1, "matches": 1}
+
+    monkeypatch.setattr(backup, "_check_dump", check_then_damage)
+    assert backup.main(["run"]) == 0
+    [sums] = Path(environment["TENNIS_WEB_BACKUP_DIR"]).glob("*/SHA256SUMS")
+    assert f"{checked[0]}  tennis_web_dev.dump" in sums.read_text().splitlines()
+
+
+def test_disk_that_ignores_permissions_is_refused(
+    backup: ModuleType,
+    environment: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mkdir = Path.mkdir
+
+    def mkdir_open_to_all(path: Path, mode: int = 0o777) -> None:
+        mkdir(path)
+        path.chmod(0o777)
+
+    monkeypatch.setattr(Path, "mkdir", mkdir_open_to_all)
+    assert backup.main(["run"]) == 1
+    assert "does not keep file permissions" in json.loads(capsys.readouterr().err)["error"]
+    assert _names(Path(environment["TENNIS_WEB_BACKUP_DIR"])) == set()
+
+
+def test_generation_from_the_future_does_not_expire_the_new_backup(
+    backup: ModuleType,
+    environment: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    set_day = _clock(monkeypatch, backup)
+    for day in (20, 21):
+        set_day(day)
+        assert backup.main(["run"]) == 0
+    set_day(12)
+    assert backup.main(["run"]) == 1
+    assert "20261221T190005Z is dated later" in json.loads(capsys.readouterr().err)["error"]
+    kept = {"20261212T190005Z", "20261220T190005Z", "20261221T190005Z"}
+    assert _names(Path(environment["TENNIS_WEB_BACKUP_DIR"])) == kept
+
+
+def test_second_run_leaves_the_running_one_alone(
+    backup: ModuleType, environment: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = Path(environment["TENNIS_WEB_BACKUP_DIR"])
+    (directory / ".partial-20261212T190005Z").mkdir()
+    with (directory / ".lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert backup.main(["run"]) == 1
+    assert "another backup is running" in json.loads(capsys.readouterr().err)["error"]
+    assert _names(directory) == {".partial-20261212T190005Z"}
 
 
 @pytest.mark.parametrize(

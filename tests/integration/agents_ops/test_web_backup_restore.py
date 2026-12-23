@@ -6,6 +6,7 @@ Only `findmnt` is replaced, because the backups are written below `tmp_path`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -138,6 +139,7 @@ def environment(source: Database, tmp_path: Path) -> dict[str, str]:
 
 def _back_up(environment: dict[str, str]) -> Path:
     report = json.loads(_run(*dev_command("web-backup", "run"), env=environment).stdout)
+    assert report["rows"] == {"accounts": 2, "matches": 0}
     return Path(environment["TENNIS_WEB_BACKUP_DIR"], report["backup"])
 
 
@@ -149,7 +151,17 @@ def test_backup_restores_into_an_empty_database_and_is_served(
 
     with _database() as target:
         restore = ("bash", str(DEPLOYMENT / "restore.sh"), str(backup), target.container)
-        _run(*restore)
+        # A restore that breaks off reports no success and leaves the database empty.
+        broken = shutil.copytree(backup, backup.with_name("broken"))
+        dump = broken / "tennis_web_dev.dump"
+        dump.write_bytes(dump.read_bytes()[:-600])
+        sums = [f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+                for path in (broken / "c16.tar", dump)]  # fmt: skip
+        (broken / "SHA256SUMS").write_text("".join(sums))
+        assert "restore: ok" not in _run(*restore[:2], str(broken), target.container, code=1).stdout
+        assert target.psql("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'") == "0"
+
+        assert _run(*restore).stdout == "restore: ok; accounts=2 matches=0\n"
         rows = "SELECT google_sub, display_name, status FROM tennis_web.accounts ORDER BY google_sub"
         assert target.psql(rows) == "one|架空 花子|approved\ntwo||pending"
         grants = "SELECT has_table_privilege('tennis_web_{}', 'tennis_web.accounts', '{}')"

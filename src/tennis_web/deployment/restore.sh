@@ -27,3 +27,6 @@ docker exec -i "$container" pg_restore --single-transaction --no-owner --no-priv
   "${connection[@]}" <tennis_web_dev.dump
 "${psql[@]}" <"$here/init-reader.sql"
 "${psql[@]}" <"$here/init-auth.sql"
+counts=$("${psql[@]}" -At -F ' matches=' -c \
+  "SELECT (SELECT count(*) FROM tennis_web.accounts), (SELECT count(*) FROM public.match_contexts)")
+printf 'restore: ok; accounts=%s\n' "$counts"

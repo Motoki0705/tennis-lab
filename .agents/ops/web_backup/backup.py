@@ -29,8 +29,8 @@ DUMP = "tennis_web_dev.dump"
 SUMS = "SHA256SUMS"
 GENERATION = re.compile(r"[0-9]{8}T[0-9]{6}Z")
 PARTIAL = ".partial-"
-# A dump without these belongs to another or an empty database.
-REQUIRED_TABLES = ("public match_contexts", "tennis_web accounts")
+# Reported name, schema and table. A dump without these belongs to another database.
+REQUIRED_TABLES = (("accounts", "tennis_web", "accounts"), ("matches", "public", "match_contexts"))
 KEYS = (
     "TENNIS_WEB_DB_CONTAINER",
     "TENNIS_WEB_BACKUP_DIR",
@@ -151,12 +151,24 @@ def _dump(container: str, target: Path) -> None:
         )  # fmt: skip
     if result.returncode:
         raise BackupError(f"pg_dump failed: {result.stderr.decode(errors='replace').strip()}")
-    contents = _pg_restore(container, target, "--list")
-    for table in REQUIRED_TABLES:
-        if not re.search(rf" TABLE DATA {re.escape(table)} ", contents):
-            raise BackupError(f"the dump has no data entry for {table}")
+
+
+def _check_dump(container: str, dump: Path) -> dict[str, int]:
+    """Read the whole dump and count the rows that a restore would bring back."""
     # The table of contents precedes the rows, so only a full read finds a cut file.
-    _pg_restore(container, target, "--file=/dev/null")
+    _pg_restore(container, dump, "--file=/dev/null")
+    rows = {}
+    for name, schema, table in REQUIRED_TABLES:
+        script = _pg_restore(
+            container, dump, "--data-only", f"--schema={schema}", f"--table={table}", "--file=-"
+        )
+        copy = re.search(r"^COPY [^\n]*\n(.*?)^\\\.$", script, flags=re.DOTALL | re.MULTILINE)
+        if copy is None:
+            raise BackupError(f"the dump has no data for {schema}.{table}")
+        rows[name] = copy[1].count("\n")
+    if not rows["accounts"]:
+        raise BackupError("the dump has no accounts; this is not the production database")
+    return rows
 
 
 def _archive(source: Path, target: Path) -> None:
@@ -191,7 +203,9 @@ def generations(directory: Path) -> list[Path]:
     )
 
 
-def create(settings: Settings, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> Path:
+def create(
+    settings: Settings, now: Callable[[], datetime] = lambda: datetime.now(UTC)
+) -> tuple[Path, dict[str, int]]:
     directory = settings.directory
     name = now().strftime("%Y%m%dT%H%M%SZ")
     target, partial = directory / name, directory / f"{PARTIAL}{name}"
@@ -199,14 +213,18 @@ def create(settings: Settings, now: Callable[[], datetime] = lambda: datetime.no
         raise BackupError(f"{name} already exists")
     partial.mkdir(mode=0o700)
     try:
+        if partial.stat().st_mode & 0o077:  # For example a Windows drive.
+            raise BackupError("TENNIS_WEB_BACKUP_DIR is on a disk that does not keep file permissions")
         _dump(settings.container, partial / DUMP)
         if settings.c16 is not None:
             _archive(settings.c16, partial / "c16.tar")
         if settings.media is not None:
             _archive(settings.media, partial / "media.tar")
-        files = sorted(partial.iterdir())
+        # Before the check: a file that changes later no longer matches its sum.
+        sums = {path.name: _digest(path) for path in sorted(partial.iterdir())}
+        rows = _check_dump(settings.container, partial / DUMP)
         with (partial / SUMS).open("x", encoding="ascii") as stream:
-            stream.writelines(f"{_digest(path)}  {path.name}\n" for path in files)
+            stream.writelines(f"{digest}  {name}\n" for name, digest in sums.items())
             stream.flush()
             os.fsync(stream.fileno())
         _sync_directory(partial)
@@ -215,7 +233,7 @@ def create(settings: Settings, now: Callable[[], datetime] = lambda: datetime.no
         shutil.rmtree(partial)
         raise
     _sync_directory(directory)
-    return target
+    return target, rows
 
 
 def run(settings: Settings, wait: float) -> dict[str, object]:
@@ -228,13 +246,20 @@ def run(settings: Settings, wait: float) -> dict[str, object]:
         # Only a killed run leaves these behind, and the lock shows that it is gone.
         for leftover in settings.directory.glob(f"{PARTIAL}*"):
             shutil.rmtree(leftover)
-        backup = create(settings)
-        expired = generations(settings.directory)[: -settings.keep]
+        backup, rows = create(settings)
+        complete = generations(settings.directory)
+        if complete[-1] != backup:
+            raise BackupError(
+                f"{backup.name} was written, but {complete[-1].name} is dated later. "
+                "Nothing was deleted; check the clock and rename the later one"
+            )
+        expired = complete[: -settings.keep]
         for path in expired:
             shutil.rmtree(path)
         return {
             "outcome": "success",
             "backup": backup.name,
+            "rows": rows,
             "bytes": {path.name: path.stat().st_size for path in sorted(backup.iterdir())},
             "deleted": [path.name for path in expired],
             "generations": len(generations(settings.directory)),
