@@ -43,7 +43,6 @@ class ChunkedBLCSDataModule(BLCSDataModuleHooks, BaseChunkedDataModule):
             chunks_dir=self.chunks_dir,
             generator_config=self.generator_config,
             scenes_per_chunk=self.scenes_per_chunk,
-            epochs_per_chunk=self.epochs_per_chunk,
             prefetch_chunks=self.prefetch_chunks,
             generator_device=self.generator_device,
             generation_workers=self.generation_workers,

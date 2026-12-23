@@ -6,7 +6,6 @@ from typing import Any
 
 import pytorch_lightning as pl
 import torch
-from pytorch_lightning.loggers import TensorBoardLogger
 
 from src.tasks.base.training.runner import BaseTrainingRunner
 from src.tasks.plcs.configuration import PLCSTrainingConfig
@@ -63,22 +62,3 @@ class PLCSTrainingRunner(BaseTrainingRunner):
                 runtime.court_keypoint_contract,
             )
         super().maybe_load_init_weights(config, lightning_module)
-
-    def callbacks_extra(
-        self,
-        config: Any,
-        datamodule: pl.LightningDataModule,
-        logger: TensorBoardLogger,
-    ) -> list[Any]:
-        extras: list[Any] = super().callbacks_extra(config, datamodule, logger)
-
-        runtime = PLCSTrainingConfig.from_config(config)
-        if runtime.data.backend != "chunked":
-            return extras
-
-        from src.tasks.base.training.chunk_rotation_callback import (
-            ChunkRotationCallback,
-        )
-
-        extras.append(ChunkRotationCallback())
-        return extras

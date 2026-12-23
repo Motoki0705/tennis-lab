@@ -150,6 +150,7 @@ def test_chunk_generator_publishes_and_propagates_camera_view_contract_once(
 
     generator(
         tmp_path,
+        first_scene=0,
         num_scenes=1,
         stop_event=threading.Event(),
     )

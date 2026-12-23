@@ -15,7 +15,6 @@ class ChunkedPLCSDataModule(BaseChunkedDataModule, PLCSDataModule):
             chunks_dir=self.chunks_dir,
             config=self.plcs_runtime.raw,
             scenes_per_chunk=self.scenes_per_chunk,
-            epochs_per_chunk=self.epochs_per_chunk,
             prefetch_chunks=self.prefetch_chunks,
             generator_device=self.generator_device,
             generation_workers=self.generation_workers,

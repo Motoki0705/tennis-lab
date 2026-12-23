@@ -709,7 +709,6 @@ SUPPORTED_TASK_LOCAL_MODULES = frozenset(
         "src.tasks.base.data.chunked_datamodule",
         "src.tasks.base.data.dataset_writer",
         "src.tasks.base.data.scene_dataset",
-        "src.tasks.base.training.chunk_rotation_callback",
         "src.tasks.blcs.data.chunk_manager",
         "src.tasks.blcs.generate_dataset.io.dataset_io",
         "src.tasks.blcs.scripts.generate_dataset",
