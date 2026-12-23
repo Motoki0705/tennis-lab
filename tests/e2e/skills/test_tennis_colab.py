@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -125,6 +126,17 @@ def test_a_vm_that_the_user_connected_in_the_browser_is_taken_over(
     assert "gpu-web-2" in world("start", "t", "--vm", "gpu-web-1", expected=1)["error"]
     assert world("stop", "s")["status"] == "released"
     assert list(world.vms) == ["gpu-web-2"]
+
+
+def test_a_vm_whose_records_are_lost_continues_on_the_requested_commit(
+    world: ColabWorld,
+) -> None:
+    world("start", "s")
+    shutil.rmtree(world.state_dir / "s")
+    commit = world.commit("model.py", "second")
+    (vm,) = world.vms
+    assert world("start", "t", "--vm", vm)["commit"] == commit
+    assert (world.checkout / "model.py").read_text() == "second"
 
 
 @pytest.fixture

@@ -414,7 +414,8 @@ def start(args: argparse.Namespace, session: Session) -> Result:
     else:
         _allocate(args, session, set(strangers))
     session.save(phase="allocated", created_at=now(), error=None)
-    ready = _provision(session, credential, commit)
+    # A VM that is taken over can have a checkout of another commit already.
+    ready = _provision(session, credential, commit, move_checkout=True)
     advice = f"The {args.gpu} is billed until: colab.py stop {session.name}"
     return {**ready, "next_step": advice}
 
