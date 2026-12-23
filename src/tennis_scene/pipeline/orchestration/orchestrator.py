@@ -16,7 +16,11 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesModule,
     appearance_feature_settings,
 )
-from src.tennis_scene.pipeline.direct_annotation import saved_scene, scene_receipt
+from src.tennis_scene.pipeline.direct_annotation import (
+    saved_scene,
+    scene_receipt,
+    scene_settings,
+)
 from src.tennis_scene.pipeline.imports.video_ball_annotations import (
     BallAnnotationImporter,
 )
@@ -385,7 +389,7 @@ class TennisSceneOrchestrator:
                 write_json_atomic(store.root / "run.json", self.last_receipt)
                 if direct.resume == "publication":
                     scene, saved = saved_scene(store, direct, workflow.reference.digest,
-                        people=self.config.people, model_identity=direct_model_identity,
+                        people=self.config.people, settings=scene_settings(self.config), model_identity=direct_model_identity,
                         event_settings=direct_event_settings, code_identity=self.code_identity)
                     archive = Path(str(saved["archive"]))
                     self.last_receipt["scene"] = saved
@@ -405,7 +409,7 @@ class TennisSceneOrchestrator:
                 scene, archive = runner.finalize_clip()
                 if direct is not None and workflow is not None:
                     self.last_receipt["scene"] = scene_receipt(store, direct, workflow.reference.digest, archive,
-                        people=self.config.people, model_identity=direct_model_identity,
+                        people=self.config.people, settings=scene_settings(self.config), model_identity=direct_model_identity,
                         event_settings=direct_event_settings)
             self._scene_export = archive
             if workflow is not None:
