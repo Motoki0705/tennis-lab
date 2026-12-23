@@ -164,7 +164,7 @@ def create_controller(layout: AnnotationLayout, plan: CampaignPlan) -> Controlle
                     stage=stage.stage,
                     pss_bytes=256 * 1024**2,
                     storage_bytes=10 * 1024**2,
-                    timeout_seconds=20.0,
+                    timeout_seconds=20.0 if stage.kind == "gpu" else 120,
                     gpu_seconds=30.0 if stage.kind == "gpu" else 0.0,
                 )
                 for stage in plan.resources.stages

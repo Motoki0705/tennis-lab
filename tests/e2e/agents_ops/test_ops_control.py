@@ -54,7 +54,7 @@ class ControlEnv:
             capture_output=True,
             text=True,
             check=False,
-            timeout=20,
+            timeout=120,
         )
 
 

@@ -33,7 +33,7 @@ from src.tasks.base.annotation.execution.runner import (
 from src.tasks.base.annotation.paths import AnnotationLayout
 from src.utils.paths import PROJECT_ROOT
 from src.utils.training_queue import RETENTION_NS
-from tests.support.tasks.annotation_execution import queue_config
+from tests.support.tasks.annotation_execution import gpu_launch, queue_config
 from tests.support.tasks.annotation_execution import setup as setup
 from tests.support.tasks.annotation_resources import (
     no_hardware_telemetry as no_hardware_telemetry,
@@ -49,12 +49,8 @@ def test_queue_wait_protects_launch_and_explicit_input_dependencies(
         layout, layout.path("campaigns", "operation-input"), b"input"
     )
     dependency = write_asset(layout, layout.path("campaigns", "input-media"), b"media")
-    launch = launch.model_copy(
+    launch = gpu_launch(launch, queue_config(layout)).model_copy(
         update={
-            "queue": queue_config(layout),
-            "resource": launch.resource.model_copy(
-                update={"stage": "gpu", "gpu_seconds": 30.0}
-            ),
             "input": input_ref,
             "dependencies": (dependency,),
         }
@@ -130,14 +126,7 @@ def test_stage_retry_recovers_lost_queue_registration_response(
 ) -> None:
     layout, manager, launch = setup
     config = queue_config(layout)
-    launch = launch.model_copy(
-        update={
-            "queue": config,
-            "resource": launch.resource.model_copy(
-                update={"stage": "gpu", "gpu_seconds": 30.0}
-            ),
-        }
-    )
+    launch = gpu_launch(launch, config)
     calls: list[list[str]] = []
     queue = Path(config.directory)
     run = subprocess.run

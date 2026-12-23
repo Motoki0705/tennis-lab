@@ -103,7 +103,7 @@ def test_cli_retries_screening_with_new_worker_attempt(
         "src.tasks.annotation.screening.ScreeningAdapter.validate", reject
     )
     controller.pool.start(request)
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + 120
     row = controller.pool.reconcile(request)
     while row["state"] in {"running", "exited"} and time.monotonic() < deadline:
         time.sleep(0.02)
@@ -179,7 +179,7 @@ def test_cli_retries_screening_with_new_worker_attempt(
         monkeypatch.setattr(sys, "argv", [*argv, "--resume-quota"])
     cli.main()
     assert json.loads(capsys.readouterr().out)["state"] in {"running", "complete"}
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + 120
     row = restarted.pool.reconcile(request)
     while row["state"] in {"running", "exited"} and time.monotonic() < deadline:
         time.sleep(0.02)

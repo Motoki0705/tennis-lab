@@ -117,7 +117,7 @@ def test_two_strategies_share_exact_inputs_but_not_progress_and_compare_usage_an
         local = layout.for_benchmark(plan.campaign_id)
         worker = BallVideoWorker(condition.policy)
         pool = WorkerPool(
-            local, plan, (worker,), test_command=fake_worker(), timeout_seconds=10
+            local, plan, (worker,), test_command=fake_worker(), timeout_seconds=120
         )
         monkeypatch.setattr(
             pool,

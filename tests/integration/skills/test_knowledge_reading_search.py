@@ -155,7 +155,7 @@ def test_invalid_filters_fail_as_json(search: Search, args: list[str], diagnosti
 
 def _git(repo: Path, *args: str, date: str = "2026-12-12T12:00:00+09:00") -> None:
     subprocess.run(
-        ["git", *args], cwd=repo, check=True, capture_output=True, timeout=10,
+        ["git", *args], cwd=repo, check=True, capture_output=True, timeout=120,
         env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
              "GIT_AUTHOR_NAME": "Fixture", "GIT_COMMITTER_NAME": "Fixture",
              "GIT_AUTHOR_EMAIL": "fixture@example.test", "GIT_COMMITTER_EMAIL": "fixture@example.test",

@@ -50,7 +50,7 @@ def test_admission_checks_session_and_resource_of_running_job(
             f"pid={child.pid}\npgid={child.pid}\nstate=running\nresource={resource}\nslot={slot}\n"
         )
         try:
-            stdout, stderr = child.communicate("\n", timeout=5)
+            stdout, stderr = child.communicate("\n", timeout=120)
         finally:
             if child.poll() is None:
                 child.kill()

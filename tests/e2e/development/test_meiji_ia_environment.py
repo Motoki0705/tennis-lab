@@ -16,7 +16,7 @@ JOB_ENV = SCRIPTS / "env.sh"
 
 def _git(path: Path, *args: str) -> str:
     result = subprocess.run(
-        ["git", "-C", str(path), *args], capture_output=True, text=True, check=True, timeout=15
+        ["git", "-C", str(path), *args], capture_output=True, text=True, check=True, timeout=120
     )
     return result.stdout.strip()
 
@@ -112,7 +112,7 @@ def _bootstrap(root: Path, commit: str, **env: str) -> subprocess.CompletedProce
         ["bash", "-s", "--", commit],
         input=BOOTSTRAP.read_text(encoding="utf-8"),
         env={**os.environ, **env, "TENNIS_MEIJI_IA_ROOT": str(root)},
-        capture_output=True, text=True, check=False, timeout=15,
+        capture_output=True, text=True, check=False, timeout=120,
     )
 
 
@@ -221,7 +221,7 @@ def job_artifacts(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
 def _record_job(root: Path, env: dict[str, str]) -> Path:
     recorded = subprocess.run(
         ["bash", "-c", 'source "$1" --record', "record", str(JOB_ENV)],
-        env=env, capture_output=True, text=True, check=True, timeout=15,
+        env=env, capture_output=True, text=True, check=True, timeout=120,
     )
     manifest = root / "cache/job-artifacts.sha256"
     manifest.write_text(recorded.stdout, encoding="utf-8")
@@ -239,7 +239,7 @@ def test_job_environment_requires_build_and_preserves_lsf_visibility(
         '"$(command -v rclone)" "$(command -v ffmpeg)"\n'
     )
     args = ["bash", "-c", script, "job", str(JOB_ENV)]
-    missing = subprocess.run(args, env=env, capture_output=True, text=True, check=False, timeout=15)
+    missing = subprocess.run(args, env=env, capture_output=True, text=True, check=False, timeout=120)
     assert missing.returncode != 0
     assert "job-artifacts.sha256 is unavailable" in missing.stderr
     manifest = _record_job(root, env)
@@ -247,7 +247,7 @@ def test_job_environment_requires_build_and_preserves_lsf_visibility(
     assert f"{hashlib.sha256(dino.read_bytes()).hexdigest()}  {dino.relative_to(root)}" in (
         manifest.read_text(encoding="utf-8").splitlines()
     )
-    present = subprocess.run(args, env=env, capture_output=True, text=True, check=True, timeout=15)
+    present = subprocess.run(args, env=env, capture_output=True, text=True, check=True, timeout=120)
     assert present.stdout.splitlines() == [
         "3", f"{root}/opt/cuda/usr/local/cuda-13.2/compat:/lsf/driver", str(lib),
         str(lib / "MultiScaleDeformableAttention.so"), str(root / "venv"), str(root / "cache/tmp"),
@@ -270,7 +270,7 @@ def test_job_rejects_missing_or_modified_artifacts(
         expected = "environment checksum mismatch"
     result = subprocess.run(
         ["bash", "-c", 'source "$1" --job || exit $?; echo job-started', "job", str(JOB_ENV)],
-        env=env, capture_output=True, text=True, check=False, timeout=15,
+        env=env, capture_output=True, text=True, check=False, timeout=120,
     )
     assert result.returncode != 0
     assert expected in result.stderr

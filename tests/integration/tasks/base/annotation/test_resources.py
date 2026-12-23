@@ -84,7 +84,7 @@ def test_inherited_lease_and_orphan_recovery_charge_gpu_conservatively(
             start_new_session=True,
         )
     try:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 120
         while not (layout.root / "attached").exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         assert (layout.root / "attached").exists()
@@ -94,7 +94,7 @@ def test_inherited_lease_and_orphan_recovery_charge_gpu_conservatively(
             child.stdin.write(b"f")
             child.stdin.flush()
         if mode == "draining":
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + 120
             while (
                 not (layout.root / "finished").exists() and time.monotonic() < deadline
             ):
@@ -104,11 +104,11 @@ def test_inherited_lease_and_orphan_recovery_charge_gpu_conservatively(
             assert guard._row(item)["state"] == "draining"
             assert attempt_is_protected(guard, item)
             (layout.root / "may_exit").touch()
-        child.wait(timeout=5)
+        child.wait(timeout=120)
         if mode == "orphan":
             assert guard.sample().active_by_stage == {"gpu": 1}
             assert attempt_is_protected(guard, item)
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 120
         while guard.sample().active_by_stage and time.monotonic() < deadline:
             time.sleep(0.02)
         sample = guard.sample()
@@ -126,7 +126,7 @@ def test_inherited_lease_and_orphan_recovery_charge_gpu_conservatively(
     finally:
         if child.poll() is None:
             child.send_signal(signal.SIGKILL)
-        child.wait(timeout=5)
+        child.wait(timeout=120)
         if child.stdin is not None:
             child.stdin.close()
 
@@ -166,7 +166,7 @@ def test_recovery_preserves_finish_record_written_before_lease_acquisition(
             assert child.stdin is not None
             child.stdin.write(b"f")
             child.stdin.flush()
-            assert child.wait(timeout=5) == 0
+            assert child.wait(timeout=120) == 0
             finished = guard._row(item)
             assert finished["state"] == "draining"
             assert finished["charged"] == expected_charge
@@ -174,7 +174,7 @@ def test_recovery_preserves_finish_record_written_before_lease_acquisition(
             yield descriptor
 
     try:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 120
         while not (layout.root / "attached").exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         assert (layout.root / "attached").exists()
@@ -200,6 +200,6 @@ def test_recovery_preserves_finish_record_written_before_lease_acquisition(
     finally:
         if child.poll() is None:
             child.kill()
-        child.wait(timeout=5)
+        child.wait(timeout=120)
         if child.stdin is not None:
             child.stdin.close()

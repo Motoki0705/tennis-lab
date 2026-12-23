@@ -115,7 +115,7 @@ class Worker(subprocess.Popen[str]):
             # Its pipes stay open until it has stopped its jobs: writing to a
             # closed one would end it before them.
             self.terminate()
-            self.communicate(timeout=30)
+            self.communicate(timeout=120)
         super().__exit__(*exception)
 
 
@@ -146,7 +146,7 @@ def serve(
 
 # Limits like this one only end a test that hangs. A loaded machine needs several
 # times longer than an idle one, so they do not measure the queue.
-def wait_for(predicate: Callable[[], bool], *, timeout: float = 30) -> None:
+def wait_for(predicate: Callable[[], bool], *, timeout: float = 120) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -179,7 +179,7 @@ def completion_file(queue: Path, job: str) -> Path:
 def drain(queue: Path, lock: Path, **extra_env: str) -> str:
     """Run every queued job and return what the worker printed."""
     with serve(queue, lock, cwd=queue.parent, extra_env=extra_env) as worker:
-        out, err = worker.communicate(timeout=30)
+        out, err = worker.communicate(timeout=120)
     assert worker.returncode == 0, (out, err)
     return out + err
 

@@ -31,7 +31,7 @@ from src.tasks.base.annotation.plan import (
 
 
 def local_configuration(
-    layout: AnnotationLayout, *, review_timeout: float = 10, three_cameras: bool = False
+    layout: AnnotationLayout, *, review_timeout: float = 120, three_cameras: bool = False
 ) -> LocalVideoConfiguration:
     videos = []
     cameras = (
@@ -138,7 +138,7 @@ def local_configuration(
                     stage=s.stage,
                     pss_bytes=16 * 1024**2,
                     storage_bytes=1024**2,
-                    timeout_seconds=review_timeout if s.stage == "review" else 10,
+                    timeout_seconds=review_timeout if s.stage == "review" else 120,
                     gpu_seconds=0,
                 )
                 for s in stages

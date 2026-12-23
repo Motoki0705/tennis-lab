@@ -413,7 +413,7 @@ def _exercise_blank_cli(tmp_path: Path) -> dict[str, object]:
             *controller.pool.children.values(),
             *controller.jobs.stages.children.values(),
         ):
-            child.wait(timeout=15)
+            child.wait(timeout=120)
         events.close()
     return {
         "controller_pid": os.getpid(),

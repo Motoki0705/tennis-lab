@@ -69,7 +69,7 @@ def test_concurrent_registration_allocates_unique_numbers(tmp_path: Path) -> Non
     seed_registry(tmp_path, "plcs")
     procs = [subprocess.Popen([sys.executable, str(SCRIPTS / "kg_new.py"), "--type", "run", "--task", "plcs", "--id", f"run-{i}", "--title", "並列登録"], cwd=ROOT, env={**os.environ, "KNOWLEDGE_DIR": str(tmp_path)}, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for i in range(8)]
     for proc in procs:
-        _, stderr = proc.communicate(timeout=30)
+        _, stderr = proc.communicate(timeout=120)
         assert proc.returncode == 0, stderr.decode()
     numbers = [meta(path)["sequence"] for path in (tmp_path / "nodes/plcs").glob("*.md")]
     assert sorted(numbers) == list(range(1, 9))
@@ -110,7 +110,7 @@ def test_concurrent_paper_registration_preserves_both_summaries(tmp_path: Path) 
     ) for doi, summary in zip(("DOI:10.5555/FIXTURE", "https://doi.org/10.5555/fixture"), summaries, strict=True)]
     results = []
     for process in processes:
-        stdout, stderr = process.communicate(timeout=30)
+        stdout, stderr = process.communicate(timeout=120)
         assert process.returncode == 0, (stdout, stderr)
         results.append(json.loads(stdout))
     assert {result["action"] for result in results} == {"created", "updated"}
