@@ -18,11 +18,11 @@ from tests.support.tasks.base.training.init_weights_fixtures import (
 
 def test_noop_when_unset(make_training_config: Any, tmp_path: Path) -> None:
     module = _TinyModule()
-    before = module.linear.weight.clone()
+    before = {key: value.clone() for key, value in module.state_dict().items()}
     _runner().maybe_load_init_weights(
         _runtime(make_training_config, tmp_path, init_weights=None), module
     )
-    torch.testing.assert_close(module.linear.weight, before)
+    torch.testing.assert_close(dict(module.state_dict()), before)
 
 
 def test_mutually_exclusive_with_resume(

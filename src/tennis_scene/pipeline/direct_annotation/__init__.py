@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from src.submodules.configuration import InferencePrecision
     from src.tasks.annotation.scene_workflow import SceneAnnotationWorkflow
     from src.tasks.base.annotation.paths import AnnotationLayout
+    from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
     from src.tennis_scene.pipeline.runtime.model_assets import PeopleModelConfig
 
 
@@ -87,6 +88,22 @@ def _person_precision(people: PeopleModelConfig) -> dict[str, InferencePrecision
     }
 
 
+def scene_settings(config: PipelineRuntimeConfig) -> dict[str, Any]:
+    """Settings that the saved scene was computed with.
+
+    The receipt checks the direct annotation inputs separately. Execution modes
+    choose between running and loading a component, not its result.
+    """
+    settings: dict[str, Any] = json_value(config.processing_settings)
+    for name in ("direct_annotation", "execution"):
+        del settings[name]
+    # Replace the pipeline section with the full parameters, which have their own YAML.
+    settings["player_association"] = {
+        **settings["player_association"], **json_value(config.player_association),
+    }
+    return settings
+
+
 def scene_receipt(
     store: ClipStore,
     config: DirectAnnotationConfig,
@@ -94,6 +111,7 @@ def scene_receipt(
     archive: Path,
     *,
     people: PeopleModelConfig,
+    settings: Mapping[str, Any],
     model_identity: str | None = None,
     event_settings: Mapping[str, Any] | None = None,
 ) -> dict[str, object]:
@@ -105,6 +123,7 @@ def scene_receipt(
         "bundle_sha256": config.bundle_sha256,
         "court_detection": config.court_detection,
         "person_precision": _person_precision(people),
+        "settings": settings,
         **({"model_identity": model_identity} if model_identity is not None else {}),
         "scene_artifact": json_value(store.references()[node]),
         **({EVENT_DETECTION: event_settings} if event_settings is not None else {}),
@@ -122,6 +141,7 @@ def saved_scene(
     request_digest: str,
     *,
     people: PeopleModelConfig,
+    settings: Mapping[str, Any],
     model_identity: str | None = None,
     event_settings: Mapping[str, Any] | None = None,
     code_identity: str | None = None,
@@ -153,6 +173,15 @@ def saved_scene(
         event_identity = store.descriptor(references[node])["identity"]
         if code_identity is None or event_identity.get("implementation") != code_identity:
             raise ValueError("Saved event_detection implementation differs from the current source identity")
+    if "settings" not in receipt:
+        raise ValueError("Saved scene completion has no settings record; run the scene again with resume=workflow")
+    saved_settings = receipt["settings"]
+    if saved_settings != settings:
+        changed = sorted(
+            name for name in saved_settings.keys() | settings.keys()
+            if name not in saved_settings or name not in settings or saved_settings[name] != settings[name]
+        )
+        raise ValueError(f"Saved scene settings differ from the selected workflow: {changed}")
     archive = Path(receipt["archive"])
     required = require_current_body_artifacts(store.root, json_value(references["scene_assembly"]))
     required[node] = json_value(references[node])

@@ -320,6 +320,7 @@ def _fit_player(
     identity = int(grouped.identities[player])
     if int(recovered_person.person_id) != identity:
         raise ValueError("Recovered body does not match grouped identity")
+    triangulation.require_observed_inliers(skeleton, grouped, player)
     frames = int(grouped.raw_indices.shape[2])
     view = tuple(c.camera_id for c in cameras).index(recovered_person.camera_id)
     segments = recovered_person.segments
