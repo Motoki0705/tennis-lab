@@ -21,7 +21,8 @@ from src.tennis_scene.analytics.sequence_outcomes import (
     SequenceOutcomeBinding,
 )
 from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
-from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
+from src.tennis_scene.analytics.statistics import aggregate_statistics
+from src.tennis_scene.analytics.statistics_cells import Cell
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.statistics_outcomes import PointFacts

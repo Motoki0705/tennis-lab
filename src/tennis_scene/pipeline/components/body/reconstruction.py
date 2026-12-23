@@ -48,6 +48,9 @@ from src.utils.geometry.triangulation import (
     reject_excessive_speed,
 )
 
+# COCO17 shoulders and hips, the joints measured by the mesh gate.
+_TORSO_JOINTS = [5, 6, 11, 12]
+
 
 class BodyGeometryModel(Protocol):
     @property
@@ -261,21 +264,25 @@ def _torso_reprojection_errors(
     cameras: tuple[PinholeCamera, ...],
     player: int,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    errors: NDArray[np.float64] = np.zeros(len(selected), np.float64)
+    """Return each frame's worst torso error and the errors per view.
+
+    A view without a torso inlier is ``-inf``. A frame without one in any view
+    has nothing to measure, so its error is ``inf`` and cannot pass the gate.
+    """
     camera_errors = np.full((len(selected), len(cameras)), -np.inf)
     for v, camera in enumerate(cameras):
         projected, front = camera.project(joints_court)
         visible = skeleton.inliers[player, v, selected].copy()
         torso = np.zeros_like(visible)
-        torso[:, [5, 6, 11, 12]] = True
+        torso[:, _TORSO_JOINTS] = True
         visible &= torso
         residual = np.linalg.norm(
             projected - grouped.uv_px[player, v, selected], axis=-1
         )
         maximum = np.where(visible, np.where(front, residual, np.inf), 0).max(-1)
-        errors = np.maximum(errors, maximum)
         camera_errors[:, v] = np.where(visible.any(-1), maximum, -np.inf)
-    return errors, camera_errors
+    errors = camera_errors.max(-1)
+    return np.where(errors == -np.inf, np.inf, errors), camera_errors
 
 
 def _root_speed_gate(
@@ -313,6 +320,7 @@ def _fit_player(
     identity = int(grouped.identities[player])
     if int(recovered_person.person_id) != identity:
         raise ValueError("Recovered body does not match grouped identity")
+    triangulation.require_observed_inliers(skeleton, grouped, player)
     frames = int(grouped.raw_indices.shape[2])
     view = tuple(c.camera_id for c in cameras).index(recovered_person.camera_id)
     segments = recovered_person.segments
@@ -907,6 +915,10 @@ def _place_player(
     ).astype(np.float32)
     heading_valid = placement.heading_valid & placement.root_valid
     mesh_valid = heading_valid & (error <= reprojection_px)
+    torso_observed = skeleton.inliers[player][..., _TORSO_JOINTS].any((0, 2))
+    unobserved = np.flatnonzero(placement.root_valid & ~torso_observed)
+    if unobserved.size:
+        diagnostics["mesh_torso_unobserved_frames"] = unobserved.tolist()
     for held in diagnostics.get("gvhmr_boundary_holds", ()):
         frame = held["frame"]
         held.update(

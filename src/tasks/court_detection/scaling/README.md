@@ -173,8 +173,7 @@ fallback between manifests, historical stores and scene owners.
 
 Enqueue the following command through the shared
 [training queue](../../../../.agents/skills/training-queue/SKILL.md); run it from
-the checkout containing the intended code. For a worktree, explicitly set
-`TRAINING_QUEUE_DIR` to the main repository's `.training_queue` when enqueuing.
+the checkout containing the intended code.
 Use absolute roots for remote/local workloads.
 
 ```bash

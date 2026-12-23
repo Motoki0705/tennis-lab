@@ -6,8 +6,9 @@ import pytest
 
 from src.tennis_scene.analytics.ingest.match_reader import inactive_ball_intervals
 from src.tennis_scene.analytics.input_policy import InputPolicy
-from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
+from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_cells import Cell
 from src.tennis_scene.analytics.statistics_estimates import (
     EstimatedInput,
     compare_holds,

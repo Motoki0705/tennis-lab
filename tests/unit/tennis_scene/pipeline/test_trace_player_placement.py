@@ -241,6 +241,44 @@ def test_reprojection_gate_preserves_roots_and_ignores_non_torso_outliers() -> N
         np.testing.assert_array_equal(value, 0)
 
 
+@pytest.mark.parametrize("exclude_outlier", [False, True])
+def test_mesh_without_a_torso_observation_is_not_reported_as_a_perfect_fit(
+    exclude_outlier: bool,
+) -> None:
+    # Face and limbs still support the root at frame 2, but no camera sees the
+    # shoulders or hips that the mesh gate measures. Frame 4 keeps one view.
+    case = _build_case(four_views=True)
+    torso = [5, 6, 11, 12]
+    case.skeleton.valid[0, 2, torso] = False
+    case.skeleton.positions[0, 2, torso] = 0
+    case.skeleton.inliers[0, :, 2, torso] = False
+    case.skeleton.inliers[0, 1:, 4, torso] = False
+    config = replace(case.config, exclude_single_outlier_view=exclude_outlier)
+    players = _reconstruct(replace(case, config=config))
+    np.testing.assert_array_equal(players.root_valid[0, [2, 4]], True)
+    np.testing.assert_array_equal(players.smpl_valid[0, [1, 2, 4]], [True, False, True])
+    assert players.mesh_reprojection_px[0, 2] == np.finfo(np.float32).max
+    assert players.mesh_reprojection_px[0, 4] == pytest.approx(0, abs=1e-2)
+    assert players.vertices_local is not None
+    np.testing.assert_array_equal(players.vertices_local[0, 2], 0)
+    diagnostics = players.diagnostics["players"][str(IDENTITY)]
+    assert diagnostics["mesh_torso_unobserved_frames"] == [2]
+
+
+def test_inlier_dropped_by_the_visibility_threshold_stops_the_placement() -> None:
+    # The 3D pose used a right shoulder with a score below the threshold that
+    # grouped the 2D observations. Its zero-filled pixel is not a measurement.
+    case = _build_case()
+    case.grouped.visibility[0, 1, 2, 6] = False
+    case.grouped.confidence[0, 1, 2, 6] = 0
+    case.grouped.uv_px[0, 1, 2, 6] = 0
+    for place in (_reconstruct, _trace):
+        with pytest.raises(ValueError, match="1 joint observation.*visibility threshold"):
+            place(case)
+    case.skeleton.inliers[0, 1, 2, 6] = False
+    assert _reconstruct(case).smpl_valid[0, 2]
+
+
 def test_mesh_gate_can_exclude_one_outlier_with_two_supporting_views() -> None:
     case = _build_case(four_views=True)
     pixels = case.grouped.uv_px

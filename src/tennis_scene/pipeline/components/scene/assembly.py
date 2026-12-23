@@ -104,6 +104,7 @@ def assemble_automatic_scene(
         "identity_scope": "one_model_input_clip",
         "body_placement": body_metadata,
         "ball_observation_contract": "single_detection_per_camera_frame",
+        "ball_reconstruction": None if ball is None else {"status": ball.status},
         "validity_statistics": {
             "player_root_frames": root_valid.sum(-1).tolist(), "player_joint_frames": point_valid.any(-1).sum(-1).tolist(),
             "player_smpl_frames": mesh_valid.sum(-1).tolist(), "ball_3d_frames": int(ball_valid.sum()),

@@ -1,6 +1,7 @@
 """Run records shared by the host control scripts (Python 3.6)."""
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -55,6 +56,10 @@ def write_json(path, value):
 
 def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def file_digest(path):
+    return hashlib.md5(path.read_bytes()).hexdigest()  # noqa: S324 - the hash that Drive reports.
 
 
 @contextmanager

@@ -342,6 +342,8 @@ sideはball観測だけで決め、最低evidence、referenceとの接続性、�
 
 無効な座標は0で保存し、座標値0から有効性を推定しません。理由コード0は有効を意味します。
 heading・meshは有効なrootを、3Dの人物は実2D観測を、球の3Dは方式の方針で利用可能な2 view以上の2D位置を必要とします。
+標準の再構成は、球の軌道を採用したかを `metadata.ball_reconstruction.status` に残します。`ball_insufficient_support` は、
+有効なフレームが必要数に届かず軌道全体を無効にした場合を含みます。球の3Dを計算しない設定では `ball_reconstruction` がnullです。
 有効な3Dを持つsceneは `metadata.court_reference` を必須とします。検証の正本は
 `schema.validate_scene_result_arrays` です。v2では `gvhmr_aligned_*` を使いません。
 rendererはmaskに従い、mesh不足frameでは有効COCO17を描画し、軌跡・速度・bounceは欠測を跨ぎません。

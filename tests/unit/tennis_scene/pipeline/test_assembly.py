@@ -16,6 +16,7 @@ from src.tasks.base.generate_dataset import (
 )
 from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     BallReconstructionResult,
+    reconstruct_ball,
 )
 from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CameraGeometryResult,
@@ -23,7 +24,11 @@ from src.tennis_scene.pipeline.components.court.camera_geometry import (
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
 from src.tennis_scene.pipeline.components.scene.assembly import assemble_automatic_scene
 from src.tennis_scene.pipeline.observation_types import GroupedObservations
-from src.utils.geometry.triangulation import PinholeCamera, TriangulatedPoints
+from src.utils.geometry.triangulation import (
+    PinholeCamera,
+    PointRejection,
+    TriangulatedPoints,
+)
 from src.utils.video import VideoInfo
 
 
@@ -89,3 +94,29 @@ def test_assembly_rejects_compacted_axis_mismatch(mismatch: str) -> None:
             TriangulatedPoints(np.zeros((3, 3), np.float32), np.zeros(3, bool), np.ones(3, np.uint8), np.zeros((3, 3), bool), np.zeros((3, 3), np.float32)), "missing")
     with pytest.raises(ValueError, match="camera|timeline"):
         assemble_automatic_scene(**args)
+
+
+def test_scene_distinguishes_a_discarded_ball_from_an_unseen_one() -> None:
+    model = geometry()
+    points = np.array([[0.2 * frame, -8.0, 5.5] for frame in range(3)])
+    pixels = np.stack([camera.project(points)[0] for camera in model.cameras]).astype(np.float32)
+    observed = GroupedObservations(
+        np.zeros(1, np.int64), pixels[None, :, :, None], np.ones((1, 3, 3, 1), np.float32),
+        np.ones((1, 3, 3, 1), bool), np.zeros((1, 3, 3), np.int64),
+    )
+
+    def status(ball: BallReconstructionResult | None) -> dict[str, str] | None:
+        scene = assemble_automatic_scene(**{**inputs(), "geometry": model, "ball": ball})
+        recorded: dict[str, str] | None = scene.metadata["ball_reconstruction"]
+        return recorded
+
+    kept, discarded = (
+        reconstruct_ball(observed, model.cameras, fps=30.0, reprojection_px=20.0, min_frames=frames)
+        for frames in (3, 5)
+    )
+    assert kept.trajectory.valid.all()
+    # Three valid frames were dropped as too few, with the per-frame reason of an unseen ball.
+    assert discarded.trajectory.reasons.tolist() == [PointRejection.INSUFFICIENT_VIEWS] * 3
+    assert status(kept) == {"status": "ok"}
+    assert status(discarded) == {"status": "ball_insufficient_support"}
+    assert status(None) is None
