@@ -45,6 +45,7 @@ EOF
 - **`--persist DIR`** は、checkout内の出力フォルダを1分ごとと終了時に、Driveの同じpathへ保存する。
   コマンド・ログ・コードの差分は、指定しなくても `operations/colab/<session>/<job>` に残る。
 - **`wait`** は、終了してDriveへの保存も済むまで待つ。長い処理ではバックグラウンドで実行する。
+  成功したらすぐ解放してよいときは `colab.py wait court-work && colab.py stop court-work` とつなぐ。失敗なら、調べられるようにVMが残る。
 - 学習は `--persist` ではなく `--runner-output` を使う。設定は[学習の例](references/commands.md#学習)に従う。
 
 ## 結果の読み方

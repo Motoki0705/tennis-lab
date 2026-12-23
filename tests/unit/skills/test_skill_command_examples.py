@@ -54,14 +54,17 @@ def _fenced(text: str) -> Iterator[Command]:
 def _inline(text: str) -> Iterator[Command]:
     """Yield commands that a sentence mentions, such as `drive.py list`."""
     for mention in re.findall(r"`([^`\n]+)`", text):
-        words = shlex.split(mention)
-        known = len(words) > 1 and Path(words[0]).name in SCRIPTS
-        if known and not words[1].startswith("<"):
-            yield words[0], words[1:]
+        for part in mention.split("&&"):
+            words = shlex.split(part)
+            known = len(words) > 1 and Path(words[0]).name in SCRIPTS
+            if known and not words[1].startswith("<"):
+                yield words[0], words[1:]
 
 
 @pytest.fixture
-def parsers(monkeypatch: pytest.MonkeyPatch) -> dict[str, Callable[[list[str]], object]]:
+def parsers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, Callable[[list[str]], object]]:
     for script in SCRIPTS.values():
         monkeypatch.syspath_prepend(str(script.parent))
     drive = importlib.import_module("drive")
