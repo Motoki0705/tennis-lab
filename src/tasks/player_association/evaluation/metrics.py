@@ -88,8 +88,8 @@ def _ratio(numerator: int, denominator: int) -> float | None:
 def precision_recall_f1(tp: int, fp: int, fn: int) -> dict[str, Any]:
     """Scores of pooled counts; a ratio without a denominator is None.
 
-    F1 is 0 when there are errors but no true positive. It is undefined only
-    when there was nothing to find and nothing was predicted.
+    F1 is 0 when there are errors but no true positive, and None when nothing
+    was scored (all three counts are 0).
     """
     precision, recall = _ratio(tp, tp + fp), _ratio(tp, tp + fn)
     f1 = 2 * precision * recall / (precision + recall) if precision and recall else 0.0 if fp + fn else None

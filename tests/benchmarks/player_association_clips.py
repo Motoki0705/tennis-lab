@@ -484,7 +484,10 @@ def evaluate_clips(args: argparse.Namespace, dataset: Path, report: Path) -> dic
 
 
 def _summary(results: dict[str, Any]) -> dict[str, Any]:
-    """Pooled counts over the clips that were not stopped."""
+    """Pooled counts over the clips that were not stopped.
+
+    The labelled pairs of a stopped clip are in no score: read ``stopped`` with them.
+    """
     done = [value["metrics"] for value in results.values() if value["status"] == "ok"]
     def pooled(key: str) -> dict[str, Any]:
         return precision_recall_f1(*(sum(m[key][name] for m in done) for name in ("tp", "fp", "fn")))

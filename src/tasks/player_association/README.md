@@ -62,7 +62,7 @@ pipeline では `player_association` node がこれを実行する（[pipeline R
 
 | 指標 | 概要 |
 |---|---|
-| pair F1 | 同じ frame の、異なる camera の単位の組。正解 = 同一の選手、予測 = 同じ ID。誤りか取りこぼしだけなら 0、正解にも予測にも組がないときだけ未定義（`null`） |
+| pair F1 | 同じ frame の、異なる camera の単位の組。正解 = 同一の選手、予測 = 同じ ID。誤りか取りこぼしだけなら 0、採点した組が1つもなければ未定義（`null`） |
 | group accuracy | frame 内のすべての単位が正しい frame の割合（対象外は除外され、選手ごとに ID が1つで、選手間で ID が異なる） |
 | exclusion P/R | `-1` の precision/recall（選手の重複 box の `-1` は誤りに数えない） |
 | ID switch P/R | 予測 track 上の、ラベル人物の変化（正解）と予測 ID の変化（予測）を ±`switch_tolerance` frame で1対1に照合 |
