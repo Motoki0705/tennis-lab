@@ -7,9 +7,9 @@ from collections.abc import Iterable, Mapping
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.positioning import position_coverage
 from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
-from src.tennis_scene.analytics.statistics import _position_population
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
+from src.tennis_scene.analytics.statistics_position_samples import position_population
 from src.tennis_web.backend.player_names import display_name
 from src.tennis_web.backend.schemas import (
     EstimationSource,
@@ -48,7 +48,7 @@ def zone_populations(
     """Use analytics' whole moments before filtering or paging the observed positions."""
     changes: dict[int, ZonePopulation] = {}
     for phase in group_rows(rows, "phase").values():
-        moments, _, _ = _position_population(
+        moments, _, _ = position_population(
             phase, data.players, best=data.best_estimate, inactive_contacts=data.inactive_contacts,
         )
         selected = {slot["id"]: slot for moment in moments for slot in moment}

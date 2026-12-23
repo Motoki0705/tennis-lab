@@ -479,7 +479,7 @@ The rate confirmation policies govern which inferred outcomes contribute to
 bounds. Regenerate earlier best-estimate snapshots in a fresh output directory.
 
 To add a rule, check `input_policy.best_estimate` (or `data.best_estimate` after
-binding). Attach each substituted field to the [Sample](statistics.py) that uses it
+binding). Attach each substituted field to the [Sample](statistics_samples.py) that uses it
 with [EstimatedInput](statistics_estimates.py). For example, a resolved line call
 can carry the following evidence.
 

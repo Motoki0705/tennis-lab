@@ -7,8 +7,8 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
-from src.tennis_scene.analytics.statistics import Cell
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_scene.analytics.statistics_cells import Cell
 
 from .inputs import clip_ids
 

@@ -17,8 +17,9 @@ from src.tennis_scene.analytics.geometry import (
 )
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD as COURT
-from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
+from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_cells import Cell
 from src.tennis_scene.analytics.statistics_geometry import estimate_geometry
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
 
