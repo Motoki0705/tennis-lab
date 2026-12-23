@@ -99,6 +99,23 @@ def test_projection_matches_independent_multibatch_multiview_values() -> None:
     torch.testing.assert_close(in_front, torch.ones(2, 3, 2, 3, dtype=torch.bool))
 
 
+@pytest.mark.parametrize("points_dtype", [torch.float32, torch.bfloat16])
+def test_mixed_precision_training_projects_in_float32(
+    points_dtype: torch.dtype,
+) -> None:
+    points, cameras = _projection_inputs()
+    low = points.to(points_dtype)
+    cameras32 = tuple(camera.float() for camera in cameras)
+    expected, front = DifferentiablePinholeProjection()(low.float(), *cameras32)
+
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        uv, in_front = DifferentiablePinholeProjection()(low, *cameras32)
+
+    assert uv.dtype == torch.float32
+    assert torch.equal(uv, expected)
+    assert torch.equal(in_front, front)
+
+
 def test_projection_gradient_matches_independent_float64_finite_differences() -> None:
     points, cameras = _projection_inputs()
     points.requires_grad_()
