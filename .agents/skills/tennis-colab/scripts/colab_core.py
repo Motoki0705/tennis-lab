@@ -393,20 +393,29 @@ class Session:
                 self._ssh(["true"], b"", 20)
                 return
         self.close_transport()
+        self.require_vm()
+        self._ssh(["true"], b"", 90)
+
+    def require_vm(self) -> None:
+        """Name the real reason when Colab has ended the VM."""
         if not self.alive():
             raise SessionLost(
                 f"Colab has ended the VM of session {self.name}",
-                f"Saved results are on Drive in operations/colab/{self.name}. "
-                "Continue from a saved checkpoint in a session with a new name",
+                f"Saved results are on Drive in operations/colab/{self.name}. Continue "
+                "from a saved checkpoint in a session with a new name. If Colab soon "
+                "ends that VM as well, tell the user before allocating another",
             )
-        self._ssh(["true"], b"", 90)
 
     def ssh(
         self, remote_argv: Sequence[str], *, data: bytes = b"", timeout: int = 180
     ) -> subprocess.CompletedProcess[bytes]:
         """Run one command on the VM over the shared connection."""
         self.connect()
-        return self._ssh(remote_argv, data, timeout)
+        try:
+            return self._ssh(remote_argv, data, timeout)
+        except Unreachable:
+            self.require_vm()
+            raise
 
     def rpc(self, action: str, *, timeout: int = 180, **fields: Any) -> dict[str, Any]:
         """Send one request to the managed helper on the VM."""

@@ -245,6 +245,21 @@ def test_a_vm_that_colab_ended_is_reported_and_never_replaced(
     assert world.vms == {"elsewhere": "T4"} and world.account()["created"] == 1
 
 
+@pytest.mark.parametrize("command", ["start", "diff"])
+def test_a_vm_that_ends_during_a_command_is_not_called_billed(
+    world: ColabWorld, tmp_path: Path, command: str
+) -> None:
+    if command == "diff":
+        world("start", "s")
+    world.account(ends=True)
+    words = {"start": ["start", "s"], "diff": ["diff", "s", str(tmp_path / "changes")]}
+    lost = world(*words[command], expected=1)
+    assert "Colab has ended the VM" in lost["error"]
+    assert "tell the user before allocating another" in lost["next_step"]
+    assert "new name" in world("start", "s", expected=1)["next_step"]
+    assert world.account()["created"] == 1
+
+
 def test_doctor_notices_a_lost_vm(world: ColabWorld) -> None:
     world("start", "s")
     world.account(vms={})

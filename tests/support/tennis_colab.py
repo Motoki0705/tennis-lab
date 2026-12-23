@@ -110,11 +110,13 @@ import json, os, subprocess, sys
 from pathlib import Path
 server = Path(os.environ["FAKE_COLAB_SERVER"])
 state = json.loads(server.read_text())
+def change(**values):
+    part = server.with_name(f"server.{os.getpid()}")
+    part.write_text(json.dumps({**state, **values}))
+    os.replace(part, server)
 if "-O" in sys.argv:
     if "exit" in sys.argv and state["stale"]:
-        part = server.with_name(f"server.{os.getpid()}")
-        part.write_text(json.dumps({**state, "stale": False}))
-        os.replace(part, server)
+        change(stale=False)
     raise SystemExit(0 if state["stale"] else 1)
 if state["stale"]:
     raise SystemExit(255)
@@ -125,7 +127,11 @@ if proxy.returncode:
     print("Connection closed by UNKNOWN port 65535", file=sys.stderr)
     raise SystemExit(255)
 os.chdir(os.environ["FAKE_VM"])
-raise SystemExit(subprocess.run(sys.argv[-1], shell=True).returncode)
+code = subprocess.run(sys.argv[-1], shell=True).returncode
+if state["ends"] and sys.argv[-1].endswith(" rpc"):
+    change(vms={})
+    raise SystemExit(255)
+raise SystemExit(code)
 """
 FAKE_RCLONE = """
 import json, os, shutil, sys
@@ -179,6 +185,7 @@ class ColabWorld:
             cut=False,
             ssh="ok",
             stale=False,
+            ends=False,
             kernel="ok",
         )
 
