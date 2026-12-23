@@ -122,9 +122,11 @@ if(data.scene){
     const row=document.createElement('div');row.className='timeline-row';const labelEl=document.createElement('span');labelEl.textContent=label;const canvas=document.createElement('canvas');canvas.width=data.frames;canvas.height=15;row.append(labelEl,canvas);$('quality-timeline').append(row);timelineCanvases.push({canvas,mask});canvas.addEventListener('click',e=>setFrame(Math.floor((e.clientX-canvas.getBoundingClientRect().left)/canvas.getBoundingClientRect().width*data.frames)));
   }
   for(const gap of data.scene.gaps){const b=document.createElement('button');b.textContent=`${gap.name} [${gap.start}, ${gap.end})`;b.dataset.start=gap.start;b.dataset.end=gap.end;b.addEventListener('click',()=>setFrame(gap.start));$('gap-buttons').append(b);}
+  for(const event of data.scene.events){const b=document.createElement('button');b.textContent=`${event.frame} ${event.label}`;b.dataset.start=event.frame;b.dataset.end=event.frame+1;b.addEventListener('click',()=>setFrame(event.frame));$('event-buttons').append(b);}
   const fits=data.scene.reference?.camera_fits??[];
   $('calibration-details').innerHTML=fits.map((fit,i)=>`${escape(data.scene.reference.camera_ids[i])}: frame ${fit.calibration_frame_index} / RMSE ${fit.rmse_px.toFixed(2)} px`).join('<br>')+'<br>RMSEは保存平面fitの指標。独立3D精度ではありません。';
 }
+$('event-note').textContent=data.scene?.events.length?'frame・種類・側・確からしさ':'保存されたイベントなし';
 function drawTimeline(f){for(const {canvas,mask} of timelineCanvases){const ctx=canvas.getContext('2d');ctx.fillStyle='#c5573d';ctx.fillRect(0,0,canvas.width,15);ctx.fillStyle='#439d74';for(const segment of trajectorySegments(mask,mask))ctx.fillRect(segment[0].frame,0,segment.length,15);ctx.fillStyle='#162f3c';ctx.fillRect(f,0,2,15);}}
 
 const movies=[...document.querySelectorAll('video')];let videoSync=false;
@@ -139,7 +141,7 @@ if(movies.length)$('media-note').textContent+=' component動画も同じ保存FP
 async function setFrame(value,leader=null){
   frame=Math.max(0,Math.min(data.frames-1,Math.trunc(Number(value)||0)));const token=++request;
   $('frame-slider').value=$('frame-number').value=String(frame);$('frame-time').textContent=`/ ${data.frames-1} · ${(frame/data.fps).toFixed(3)} s（FPS目安）`;
-  for(const b of $('gap-buttons').children)b.classList.toggle('active',frame>=Number(b.dataset.start)&&frame<Number(b.dataset.end));
+  for(const b of [...$('gap-buttons').children,...$('event-buttons').children])b.classList.toggle('active',frame>=Number(b.dataset.start)&&frame<Number(b.dataset.end));
   drawCourt(frame);drawQuality(frame);drawTimeline(frame);syncMovies(frame,leader);await drawRGB(frame,token);
 }
 $('frame-number').addEventListener('change',e=>setFrame(e.target.value));$('frame-slider').addEventListener('input',e=>setFrame(e.target.value));
