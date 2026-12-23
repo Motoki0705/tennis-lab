@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Connect to meiji-ia, and submit, follow and collect its runs from WSL."""
+"""Connect to meiji-ia, and submit, follow, collect and clean up its runs from WSL."""
 
 from __future__ import annotations
 
@@ -47,6 +47,7 @@ from probes import (  # noqa: E402
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "ConnectionAttempts=1",
        "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
 RECONNECT_SECONDS = 10
+CLEANUP_BATCH = 16
 
 # Runs on the host's Python 3.6 from stdin. The csh login shell sees one fixed command.
 LAUNCHER = """
@@ -96,7 +97,7 @@ NEXT_STEP = {
     "bootstrap_failed": "log の原因を直し、同じ `bootstrap` を再実行する",
     "gpu_in_use": "空くまで待つか、--if-idle を外して順番待ちに入れる",
     "submission_unconfirmed": "再投入しない。`status <RUN_ID>` で投入の成否を確かめる",
-    "worktree_setup_failed": "ジョブは投入されていない。detail の原因を直して投入し直す",
+    "worktree_setup_failed": "ジョブは投入されていない。`cleanup <RUN_ID> --apply` で残りを消し、投入し直す",
     # How a run ended
     "command_failed": "`logs <RUN_ID> --lines 200` で原因を確かめる。成果物は `fetch` で取得できる",
     "gpu_busy": "他の利用者が GPU を使っている。`doctor` で空きを確かめてから投入する",
@@ -407,7 +408,8 @@ def wait(args: argparse.Namespace) -> dict[str, Any]:
             report = {"ok": run["state"] == "completed", "source": data["source"], **_brief(run)}
             if report["ok"]:
                 report.pop("logs")
-                report["next"] = f"成果物は `fetch {args.run_id} --to <dir>` で取得する"
+                report["next"] = (f"成果物は `fetch {args.run_id} --to <dir>`、"
+                                  f"worktree の片付けは `cleanup {args.run_id} --apply`")
             elif lost:
                 report["reason"] = "lost"
             return report
@@ -510,6 +512,37 @@ def fetch(args: argparse.Namespace) -> dict[str, Any]:
 def cancel(args: argparse.Namespace) -> dict[str, Any]:
     return {"ok": True, "run_id": args.run_id,
             **_on_host("control.py", "cancel", json.dumps({"run_id": args.run_id}), timeout=120)}
+
+
+def cleanup(args: argparse.Namespace) -> dict[str, Any]:
+    if bool(args.run_ids) + bool(args.issue) + args.all != 1:
+        raise Failure("selection_required", "RUN_ID、--issue、--all のどれか1つを指定する", code=2)
+    if args.discard_files and not args.run_ids:
+        raise Failure("selection_required", "--discard-files は RUN_ID を指定したときだけ使える", code=2)
+    selected = args.run_ids or [
+        run["run_id"] for run in survey("ssh")["runs"]
+        if run["worktree"] and run["state"] in TERMINAL and args.issue in (None, run["issue"])
+    ]
+    results: list[dict[str, Any]] = []
+    for start in range(0, len(selected), CLEANUP_BATCH):
+        batch = {"run_ids": selected[start:start + CLEANUP_BATCH], "apply": args.apply, "discard": args.discard_files}
+        results += _on_host("control.py", "cleanup", json.dumps(batch), timeout=3600)["runs"]
+        note(f"{len(results)}/{len(selected)} 件を確認")
+    counts = Counter(result["action"] for result in results)
+    kept = [result for result in results if result["action"] == "keep"]
+    failed = any(result["reason"] == "check_failed" for result in kept)
+    report = {"ok": not (failed or args.run_ids and kept), "counts": counts, "kept": kept,
+              **{action: [result["run_id"] for result in results if result["action"] == action]
+                 for action in ("removable", "removed") if counts[action]}}
+    steps = []
+    if counts["removable"]:
+        steps.append("`--apply` を付けると removable の worktree を消す。run の記録と成果物は残る")
+    if any(result["reason"] == "unsaved_files" for result in kept):
+        steps.append("unsaved_files は、要るファイルを `fetch <RUN_ID> checkout/<path> --to <dir>` で回収し、"
+                     "`cleanup <RUN_ID> --apply --discard-files` で消す")
+    if steps:
+        report["next"] = "。".join(steps)
+    return report
 
 
 def usage(args: argparse.Namespace) -> dict[str, Any]:
@@ -658,9 +691,14 @@ def build_parser() -> argparse.ArgumentParser:
     collect.add_argument("paths", nargs="*", help="paths in the run directory, such as result-files/summary.json")
     collect.add_argument("--to", required=True, type=Path)
     add("cancel", "stop a run, or close the record of a lost one").add_argument("run_id", type=_run_id)
+    tidy = add("cleanup", "list finished worktrees that hold nothing unsaved; --apply removes them")
+    tidy.add_argument("run_ids", nargs="*", type=_run_id)
+    tidy.add_argument("--all", action="store_true", help="every finished run of every root")
+    tidy.add_argument("--apply", action="store_true")
+    tidy.add_argument("--discard-files", action="store_true", help="also remove worktrees with unsaved files")
     total = add("usage", "sum GPU hours by issue and session")
     total.add_argument("--since", type=date.fromisoformat, metavar="YYYY-MM-DD", help="submission date in UTC")
-    for command in (show, total):
+    for command in (show, tidy, total):
         command.add_argument("--issue", type=int)
     for command in (show, collect, total):
         command.add_argument("--via", choices=("auto", "ssh", "drive"), default="auto",
@@ -672,7 +710,7 @@ def run_command(args: argparse.Namespace) -> dict[str, Any] | None:
     if args.action == "vpn":
         return vpn(args.mode, args.minutes)
     handlers = {"doctor": doctor, "bootstrap": bootstrap, "submit": submit, "status": status, "wait": wait,
-                "logs": logs, "fetch": fetch, "cancel": cancel, "usage": usage}
+                "logs": logs, "fetch": fetch, "cancel": cancel, "cleanup": cleanup, "usage": usage}
     return handlers[args.action](args)
 
 

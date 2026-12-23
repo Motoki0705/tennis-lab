@@ -162,7 +162,7 @@ def test_documented_commands_are_accepted_by_the_cli(cli: ModuleType) -> None:
     commands = _documented_commands()
     for _, words in commands:
         _parse(cli, words)
-    assert {words[0] for name, words in commands if name == "SKILL.md"} >= {"doctor", "submit", "wait", "fetch"}
+    assert {words[0] for name, words in commands if name == "SKILL.md"} >= {"doctor", "submit", "wait", "fetch", "cleanup"}
 
     page = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     options = re.findall(r"^\| [^|]+ \| `(--[^`]+)`", page, re.M)

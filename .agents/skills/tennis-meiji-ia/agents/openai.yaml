@@ -1,4 +1,4 @@
 interface:
   display_name: "Tennis Lab on meiji-ia"
-  short_description: "Submit, wait for, and collect meiji-ia jobs from WSL"
+  short_description: "Submit, wait for, collect, and clean up meiji-ia jobs from WSL"
   default_prompt: "Use $tennis-meiji-ia to submit a pinned tennis-lab run and wait for its result."
