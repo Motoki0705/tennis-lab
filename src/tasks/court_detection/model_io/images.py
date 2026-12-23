@@ -74,9 +74,9 @@ def prepare_court_input(image: np.ndarray | Image.Image, *, spec: CourtModelSpec
     """Match the checkpoint's validation geometry, including pose patch padding."""
     if not spec.pose_long_side:
         images, height, width = prepare_court_image(image, short_side=spec.short_side, device=device)
-        size, content = (height, width), (images.shape[-2], images.shape[-1])
-        return PreparedCourtImage(
-            images, size, ResizeMapping.edge_aligned(source_size_hw=size, resized_size_hw=content), content)
+        size, model_size = (height, width), (images.shape[-2], images.shape[-1])
+        mapping = ResizeMapping.edge_aligned(source_size_hw=size, resized_size_hw=model_size)
+        return PreparedCourtImage(images, size, mapping, model_size)
     if isinstance(image, Image.Image):
         if image.mode != "RGB":
             raise CourtModelIOError("Court PIL images must use RGB mode")
