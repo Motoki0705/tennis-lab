@@ -205,6 +205,7 @@ def fit_joint_observations(
     best_number: NDArray[np.int64] = np.zeros((count, 17), np.int64)
     best_error: NDArray[np.float64] = np.full((count, 17), np.inf)
     best_views = np.zeros_like(observed)
+    best_points: NDArray[np.float64] = np.zeros((count, 17, 3))
     has_angle = np.zeros_like(best_number, bool)
     has_forward = np.zeros_like(has_angle)
     has_physical = np.zeros_like(has_angle)
@@ -235,14 +236,21 @@ def fit_joint_observations(
             | ((number == best_number[active]) & (cost < best_error[active]))
         )
         best_views[active] = np.where(replace[:, None], supported, best_views[active])
+        best_points[active] = np.where(
+            replace[..., None], pair.points[rows], best_points[active]
+        )
         best_number[active] = np.where(replace, number, best_number[active])
         best_error[active] = np.where(replace, cost, best_error[active])
 
-    # Refit on the winning support via the linear least-squares ray distance.
+    # Refit on the winning support via linear least squares. Dividing each ray's
+    # distance by the range to its camera gives an angle, which follows the pixel
+    # residual; plain distances would trust a far camera as much as a near one.
     # Each winning set includes a checked non-parallel seed pair.
-    normals = _XYZ_IDENTITY - rays[..., :, None] * rays[..., None, :]
-    normals *= best_views[..., None, None]
     centres = np.stack([camera.center for camera in cameras])
+    ranges = np.linalg.norm(best_points[:, None] - centres[:, None], axis=-1)
+    weights = np.where(best_views, 1 / np.maximum(ranges, 1e-6) ** 2, 0.0)
+    normals = _XYZ_IDENTITY - rays[..., :, None] * rays[..., None, :]
+    normals *= weights[..., None, None]
     matrices = np.where(
         (best_number >= 2)[..., None, None], normals.sum(axis=1), _XYZ_IDENTITY
     )

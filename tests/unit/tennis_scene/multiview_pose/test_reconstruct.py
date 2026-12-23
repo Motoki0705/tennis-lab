@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from numpy.typing import NDArray
+from scipy.optimize import least_squares
 
 from src.tennis_scene.multiview_pose.assignment import assign
 from src.tennis_scene.multiview_pose.inputs import PoseInputs
@@ -194,6 +195,40 @@ def test_joint_dropout_keeps_other_joints_and_marks_the_missing_joint():
     assert result.joint_rejection_codes[0, 9] == PointRejection.INSUFFICIENT_VIEWS
     np.testing.assert_array_equal(result.positions_m[0, 9], np.zeros(3))
     assert not result.reprojection_valid[0, :, 9].any()
+
+
+def test_joint_position_minimizes_pixel_error_between_near_and_far_cameras():
+    # The player stands 13 m from two cameras and 27 m from the third, so one
+    # pixel of the far camera covers twice the distance in metres.
+    rig = cameras()
+    xyz = person()[None] + [0.5, -9.0, 0.0]
+    inputs = observed_inputs(rig, [[xyz]] * 3)
+    rng = np.random.default_rng(0)
+    poses = []
+    for pose in inputs.poses:
+        keypoints = pose.keypoints.copy()
+        keypoints[..., :2] += rng.normal(0.0, 3.0, keypoints[..., :2].shape)
+        poses.append(replace(pose, keypoints=keypoints))
+    result = reconstruct(replace(inputs, poses=tuple(poses)))
+    assert result.joint_valid.all() and result.inlier_mask.all()
+
+    matrices = [camera.matrix for camera in rig]
+
+    def pixel_error(point: NDArray[np.float64], joint: int) -> NDArray[np.float64]:
+        projected = [matrix @ [*point, 1.0] for matrix in matrices]
+        return np.concatenate(
+            [
+                image[:2] / image[2] - pose.keypoints[0, joint, :2]
+                for image, pose in zip(projected, poses, strict=True)
+            ]
+        )
+
+    expected = [
+        least_squares(pixel_error, xyz[0, joint], args=(joint,)).x
+        for joint in range(17)
+    ]
+    # Equal weights on the ray distances in metres miss this optimum by up to 6 cm.
+    np.testing.assert_allclose(result.positions_m[0], expected, atol=0.01)
 
 
 def test_single_view_and_parallel_rays_have_distinct_diagnostics():
