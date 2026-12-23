@@ -27,10 +27,11 @@ DOCS = [
     *(ROOT / ".agents/ops").glob("*/README*.md"),
     *(ROOT / ".agents/ops/storage_tier").glob("wsl-vhdx*.md"),
     *(SKILLS_DIR / "research-session").rglob("*.md"),
-    SKILLS_DIR / "training-queue/SKILL.md",
+    *(SKILLS_DIR / "training-queue").rglob("*.md"),
     *(SKILLS_DIR / "tennis-colab").rglob("*.md"),
     *(SKILLS_DIR / "tennis-drive").rglob("*.md"),
     *(SKILLS_DIR / "tennis-meiji-ia").rglob("*.md"),
+    ROOT / "scripts/github_actions/README.md",
     ROOT / ".github/copilot-instructions.md",
     *(ROOT / ".github/agents").glob("*.md"),
 ]

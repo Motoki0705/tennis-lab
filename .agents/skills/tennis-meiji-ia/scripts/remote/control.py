@@ -1,4 +1,4 @@
-"""Stop runs and build environments (host Python 3.6)."""
+"""Stop runs, remove finished worktrees and build environments (host Python 3.6)."""
 
 import json
 import os
@@ -7,28 +7,37 @@ import shlex
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from probes import (
+    DRIVE_RECORDS,
+    DRIVE_ROOT,
     LSF_ENDED,
     TERMINAL,
     Refused,
+    checked_text,
     describe,
     find_run,
     host_root,
     lsf_jobs,
     run_text,
     tail_lines,
+    tool_root,
+    worktree,
 )
 from records import (
+    file_digest,
     lease,
     publish,
     queue_job,
+    rclone_args,
     read_json,
     transition,
     utc_now,
 )
 
 CANCEL_SECONDS = 45  # LSF allows about 18 seconds from the first signal to SIGKILL.
+WORKERS = 8
 
 
 def _stop(run_id, job):
@@ -66,6 +75,62 @@ def cancel(run_id):
     return {"state": record["state"], "reason": record["reason"], "changed": changed}
 
 
+def _changed_files(run, source):
+    """List what the job created or changed inside its worktree, which nothing else keeps."""
+    # The control scripts are the last files written before the job is queued.
+    found = checked_text([
+        "find", str(source), "-cnewer", str(run / "control/lsf_job.py"), "(", "-type", "f", "-o", "-type", "l", ")",
+        "-not", "-path", "*/__pycache__/*", "-printf", "%P\\n",
+    ], timeout=600)
+    return found.splitlines()
+
+
+def _saved_records(runs):
+    """Read the checksums of these runs' Drive records in one listing."""
+    listing = checked_text([
+        *rclone_args(tool_root(), "lsjson", "--recursive", "--files-only", "--hash", "--fast-list"),
+        *(part for run in runs for part in ("--include", f"/*/{run.name}/status.json")),
+        DRIVE_ROOT + "/" + DRIVE_RECORDS,
+    ], timeout=60)
+    return {item["Path"].split("/")[1]: item["Hashes"]["md5"] for item in json.loads(listing)}
+
+
+def cleanup(run_ids, apply=False, discard=False):
+    """Remove worktrees whose record is final on Drive and whose files are all kept elsewhere."""
+    runs = [find_run(run_id) for run_id in run_ids]
+    saved = _saved_records(runs)
+
+    def inspect(run):
+        source = worktree(run)
+        if source is None:
+            return {"action": "none"}
+        path = run / "record/status.json"
+        record = read_json(path)
+        if record["state"] not in TERMINAL:
+            return {"action": "keep", "reason": "not_finished"}
+        if record["lsf_job_id"]:  # Otherwise nothing has run in this worktree.
+            if saved.get(run.name) != file_digest(path):
+                return {"action": "keep", "reason": "record_not_on_drive"}
+            files = _changed_files(run, source)
+            if files and not discard:
+                return {"action": "keep", "reason": "unsaved_files", "files": len(files), "examples": files[:5]}
+        if not apply:
+            return {"action": "removable"}
+        with lease(run / ".lock"):
+            checked_text(["git", "-C", str(run.parents[1] / "checkout"), "worktree", "remove", "--force", "--force",
+                          str(source)], timeout=900)
+        return {"action": "removed"}
+
+    def attempt(run):
+        try:
+            return dict(run_id=run.name, **inspect(run))
+        except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
+            return {"run_id": run.name, "action": "keep", "reason": "check_failed", "detail": type(exc).__name__}
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        return {"runs": list(pool.map(attempt, runs))}
+
+
 def bootstrap(root, commit, script=None):
     """Report a root's environment. ``script`` also queues its build unless one is waiting."""
     path = host_root(root)
@@ -100,7 +165,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     try:
         action, arguments = sys.argv[1:]
-        reply = {"cancel": cancel, "bootstrap": bootstrap}[action](**json.loads(arguments))
+        reply = {"cancel": cancel, "cleanup": cleanup, "bootstrap": bootstrap}[action](**json.loads(arguments))
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         detail = exc.strerror if isinstance(exc, OSError) else str(exc)
         print(json.dumps({"reason": getattr(exc, "reason", "control_failed"), "detail": detail}))

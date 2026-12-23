@@ -53,7 +53,7 @@ ROOT_VARIABLES = ("$PWD", "${PWD}", "$REPO", "${REPO}", "$root", "${root}", "$ta
 # Spellings of the run bundle directory.
 BUNDLE_VARIABLES = ("$SCRIPT_DIR", "${SCRIPT_DIR}", "$bundle", "${bundle}")
 TEMPORARY_ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?(?P<name>[A-Za-z_][A-Za-z0-9_]*)=\"?\$\(mktemp\b", re.MULTILINE)
-CHECKOUT = re.compile(r"^(?:git checkout|git -C \S+ worktree add --detach \S+) ([0-9a-f]{7,40})\b", re.MULTILINE)
+CHECKOUT = re.compile(r"^ *(?:git checkout|git -C \S+ worktree add --detach \S+) ([0-9a-f]{7,40})\b", re.MULTILINE)
 
 
 @dataclass(frozen=True)

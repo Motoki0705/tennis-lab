@@ -1,12 +1,12 @@
 ---
 name: tennis-meiji-ia
-description: Run tennis-lab GPU and CPU jobs on the shared A100 server meiji-ia from WSL with one command, scripts/meiji_ia.py. Use for Meiji VPN access, finding or building an environment, submitting, waiting for, reading, fetching and cancelling runs, summing GPU hours, and recovering interrupted runs.
+description: Run tennis-lab GPU and CPU jobs on the shared A100 server meiji-ia from WSL with one command, scripts/meiji_ia.py. Use for Meiji VPN access, finding or building an environment, submitting, waiting for, reading, fetching, cancelling and cleaning up runs, summing GPU hours, and recovering interrupted runs.
 ---
 
 # Tennis Lab on meiji-ia
 
 meiji-ia は A100 80 GB 1基の共有サーバーで、GPU を使う処理は LSF の gpu キューで1件ずつ動く。
-接続から回収までを WSL の `scripts/meiji_ia.py` で行う。どの worktree からでも使え、
+接続から片付けまでを WSL の `scripts/meiji_ia.py` で行う。どの worktree からでも使え、
 サーバー上のパスや LSF ID を調べる必要はない。
 
 ## 標準の流れ
@@ -19,8 +19,9 @@ meiji-ia は A100 80 GB 1基の共有サーバーで、GPU を使う処理は LS
   --provider claude --outputs "outputs/$task/$purpose/$experiment" -- python -m "$module" --seed 0
 # 3. 終わるまで待つ。終了コードは completed なら 0、それ以外の終わり方なら 1
 .venv/bin/python scripts/meiji_ia.py wait "$run_id"
-# 4. 記録と成果物を "$dir/$run_id/" に取得する
+# 4. 記録と成果物を "$dir/$run_id/" に取得し、サーバーの worktree を消す
 .venv/bin/python scripts/meiji_ia.py fetch "$run_id" --to "$dir"
+.venv/bin/python scripts/meiji_ia.py cleanup "$run_id" --apply
 ```
 
 - 作業ルートは、環境と run をまとめた `/hpc_share/$USER/<名前>`。名前だけで指定する。
@@ -44,6 +45,7 @@ meiji-ia は A100 80 GB 1基の共有サーバーで、GPU を使う処理は LS
 | `logs RUN_ID [--lines N]` | ログの末尾を表示する |
 | `fetch RUN_ID [PATH…] --to DIR` | 記録と成果物、または run 内の指定したパスを取得する。SSH に届かなければ Drive から取る |
 | `cancel RUN_ID` | 取り消す。`lost` になった run の記録を閉じるときにも使う |
+| `cleanup RUN_ID…｜--issue N｜--all` | 終わった run の worktree を調べ、`--apply` で消す。Drive と一致しない記録や未回収のファイルがあれば残す |
 | `usage [--issue N] [--since 日付]` | Issue と session ごとの GPU 時間 |
 | `vpn connect｜wait｜disconnect` | [VPN](references/setup.md#vpn) の操作と接続待ち |
 

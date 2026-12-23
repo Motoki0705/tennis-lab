@@ -19,6 +19,7 @@ REMOTE = Path(".agents/skills/tennis-meiji-ia/scripts/remote")
 DRIVE = Path(".agents/skills/tennis-drive")
 
 STAND_INS = r"""
+import hashlib
 import json
 import os
 import select
@@ -199,6 +200,12 @@ elif name == "rclone":
         sys.stdout.buffer.write(data[-int(flags["--tail"][0]):] if "--tail" in flags else data)
     elif operation == "lsf":
         print("test/")
+    elif operation == "lsjson" and "--hash" in flags:
+        folder = path(vals[0])
+        print(json.dumps([
+            {"Path": str(item.relative_to(folder)), "Hashes": {"md5": hashlib.md5(item.read_bytes()).hexdigest()}}
+            for pattern in flags["--include"] for item in folder.glob(pattern.lstrip("/"))
+        ]))
     elif operation == "lsjson":
         print(json.dumps([{"Name": item.name, "ID": item.name} for item in path(vals[-1]).iterdir()
                           if item.is_dir()]))

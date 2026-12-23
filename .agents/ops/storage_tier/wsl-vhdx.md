@@ -88,7 +88,7 @@ runner_service="$(sudo cat /opt/actions-runner/.service)" || exit 1
 [[ "$runner_service" =~ ^actions\.runner\.[A-Za-z0-9_.@-]+\.service$ ]] || exit 1
 system_units=(tennis-lab-training-queue.service "$runner_service")
 user_units=(
-    tennis-lab-d-capacity.service
+    tennis-lab-{d-capacity,gpu-queue}.service
     tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup}.{timer,service}
 )
 fields=Id,LoadState,UnitFileState,ActiveState,FragmentPath
@@ -105,9 +105,10 @@ E: mount and CI asset mounts available for verification through
 [CI installer](../../../scripts/github_actions/install_self_hosted_runner.sh) · [Ops targets](../ops_control/targets.py) · [Watchdog unit](https://github.com/Motoki0705/tennis-lab/blob/7fce1cbce63a262d3c1746a8a3d1b72917e18698/.agents/ops/d_capacity/systemd/tennis-lab-d-capacity.service) · [Storage-tier timer](systemd/tennis-lab-storage-tier.timer) · [Timer behavior](https://www.freedesktop.org/software/systemd/man/255/systemd.timer.html#Persistent=)
 
 For the local queue, record its `status` from the main checkout using the
-worker's existing `TRAINING_QUEUE_DIR`. If it runs under a transient user service,
-identify the exact loaded unit by its `ExecStart` for `training_queue.sh serve`.
-Record the original launcher and arguments, then use `stop` with the same queue
+worker's existing `TRAINING_QUEUE_DIR`. Record how its worker was started: by the
+resident `tennis-lab-gpu-queue.service`, by `start` with its arguments, or by a
+transient user service. Identify the latter by its `ExecStart` for
+`training_queue.sh serve`. Then use `stop` with the same queue
 directory and confirm its jobs and worker have exited. Finish or pause transient
 worker monitors and any other scheduled launchers in use.
 [Local queue controls](../../skills/training-queue/SKILL.md#subcommands)

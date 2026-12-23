@@ -28,14 +28,17 @@ Single-run mode (``--repro-dir``) gates on the run's own repro bundle instead of
 the global glob: it deletes only the checkpoints pointed at by
 ``<repro>/output_dir.txt`` and only when ``<repro>/predictions/pred_test.npz``
 verifies. The training queue's optional ``--prune-ckpt`` flag calls this after a
-successful run.
+successful run. This mode also works in the installed queue bundle: it needs
+neither a checkout nor packages beyond the standard library.
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import os
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +48,7 @@ def repo_root() -> Path:
     for parent in here.parents:
         if (parent / ".git").exists():
             return parent
-    return here.parents[4]
+    raise SystemExit("error: only --repro-dir works outside a checkout")
 
 
 def human(nbytes: int) -> str:
@@ -76,13 +79,21 @@ def predictions_npz(ckpt: Path) -> Path:
 
 
 def verify_npz(path: Path) -> bool:
-    if not path.exists():
-        return False
-    try:
-        import numpy as np
+    """Whether ``path`` holds predictions of at least one scene.
 
-        with np.load(path, allow_pickle=False) as data:
-            return "scene_ids" in data and len(data["scene_ids"]) > 0
+    The queue runs this with the system Python, so the array header is read
+    without NumPy: magic, version, header length, and a dict literal.
+    """
+    try:
+        with zipfile.ZipFile(path) as archive:
+            array = archive.read("scene_ids.npy")  # Checks the member's CRC.
+        if array[:6] != b"\x93NUMPY":
+            return False
+        start = 10 if array[6] == 1 else 12
+        length = int.from_bytes(array[8:start], "little")
+        header = ast.literal_eval(array[start : start + length].decode())
+        # Object arrays ("O") need pickle, which is not a verified format.
+        return "O" not in str(header["descr"]) and header["shape"][0] > 0
     except Exception:
         return False
 
@@ -118,7 +129,8 @@ def prune_from_repro_dir(repro_dir: Path, do_delete: bool) -> int:
         return 0
     ckpt_dir = Path(pointer_value)
     if not ckpt_dir.is_absolute():
-        ckpt_dir = repo_root() / ckpt_dir
+        print(f"KEEP  {repro_dir}  (output_dir.txt is not an absolute path)")
+        return 0
     ckpts = sorted(ckpt_dir.glob("*.ckpt")) if ckpt_dir.exists() else []
     if not ckpts:
         print(f"KEEP  {repro_dir}  (no *.ckpt under {ckpt_dir}; already pruned?)")
@@ -252,13 +264,7 @@ def main() -> int:
 
     # Single-run mode (training-queue post-run auto-prune): scoped + self-gating.
     if args.repro_dir is not None:
-        repro = (
-            args.repro_dir
-            if args.repro_dir.is_absolute()
-            else (Path.cwd() / args.repro_dir)
-        ).resolve()
-        os.chdir(repo_root())
-        return prune_from_repro_dir(repro, args.delete)
+        return prune_from_repro_dir(args.repro_dir.resolve(), args.delete)
 
     root = repo_root()
     os.chdir(root)

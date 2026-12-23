@@ -1,20 +1,26 @@
-"""Training queue identities, terminal records and FIFO forecasts (stdlib only).
+"""Training queue identities, job observation and FIFO forecasts (stdlib only).
 
 Queue history policy and its on-disk contract are documented in the
-training-queue SKILL.md. Readers never infer completion from file timestamps.
+training-queue skill's reference/internals.md. Readers never infer completion
+from file timestamps.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import stat
-from dataclasses import dataclass
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, TypedDict, cast
 
 NS_PER_SECOND = 10**9
-TIMING_RECORD_VERSION = 1
+# The queue's helper scripts need exactly this version of the module. A
+# deployment replaces the files one after the other; see queue_history.py.
+RUNTIME_VERSION = 2
 CEILING = 10**19 - 1
 RETENTION_NS = 7 * 24 * 60 * 60 * NS_PER_SECOND
 TERMINAL = ("done", "failed", "cancelled")
@@ -149,7 +155,269 @@ def parse_completion(contents: bytes, job: str) -> dict[str, Any]:
             and not positive_int(timing["initial_estimate_seconds"])
         ):
             raise InvalidQueueRecord(f"invalid queue initial estimate: {job}")
+    if "outcome" in record:
+        validate_outcome(record["outcome"], job)
     return cast(dict[str, Any], record)
+
+
+class Outcome(TypedDict):
+    """Why a job ended, kept in its completion record after the log expires."""
+
+    exit_code: int | None
+    reason: str | None
+    log_tail: list[str]
+
+
+def validate_outcome(record: object, job: str) -> Outcome:
+    if isinstance(record, dict):
+        code, reason, tail = (
+            record.get(key) for key in ("exit_code", "reason", "log_tail")
+        )
+        if (
+            (code is None or (type(code) is int and 0 <= code <= 255))
+            and (reason is None or isinstance(reason, str))
+            and isinstance(tail, list)
+            and all(isinstance(line, str) for line in tail)
+        ):
+            return cast(Outcome, record)
+    raise InvalidQueueRecord(f"invalid queue outcome record: {job}")
+
+
+def valid_pid(value: str) -> bool:
+    return (
+        value.isascii()
+        and value.isdigit()
+        and len(value) <= 10
+        and not value.startswith("0")
+        and int(value) <= 2**31 - 1
+    )
+
+
+def process_stat(pid: str) -> list[str]:
+    """The /proc fields from the process state on; empty when it does not exist."""
+    try:
+        # comm may contain spaces or parentheses; fields after it start at 3.
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    except (FileNotFoundError, ProcessLookupError):
+        return []
+
+
+def boot_id() -> str:
+    return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def record_values(path: Path | None) -> dict[str, str]:
+    """Read an optional state/owner file whose type the caller has checked."""
+    if path is None:
+        return {}
+    result = {}
+    try:
+        lines = path.read_text().splitlines()
+    except UnicodeError as exc:
+        raise InvalidQueueRecord(f"invalid queue state/owner record: {path}") from exc
+    for line in lines:
+        key, separator, value = line.partition("=")
+        if not separator or not key or key in result:
+            raise InvalidQueueRecord(f"invalid queue state/owner record: {path}")
+        result[key] = value
+    if not result:
+        raise InvalidQueueRecord(f"empty queue state/owner record: {path}")
+    if path.suffix == ".state" and result.get("state") not in (
+        "queued",
+        "waiting",
+        "running",
+        "terminating",
+        *TERMINAL,
+    ):
+        raise InvalidQueueRecord(f"invalid queue lifecycle state: {path}")
+    if path.suffix == ".state":
+        for key, allowed in (
+            ("resource", ("half", "all", "invalid")),
+            ("slot", ("-", "0", "1", "all")),
+        ):
+            if key in result and result[key] not in allowed:
+                raise InvalidQueueRecord(f"invalid queue state {key}: {path}")
+        for key in ("pid", "pgid"):
+            if key in result and result[key] != "-" and not valid_pid(result[key]):
+                raise InvalidQueueRecord(f"invalid queue state {key}: {path}")
+        if "wait" in result and not result["wait"]:
+            raise InvalidQueueRecord(f"empty queue state wait reason: {path}")
+    return result
+
+
+def state_values(queue: Path, job: str, kind: str = "state") -> dict[str, str]:
+    path = queue / "state" / completion_path(queue, job).with_suffix(f".{kind}").name
+    try:
+        return record_values(path) if regular(path) else {}
+    except FileNotFoundError:
+        return {}
+
+
+def owner_running(job: str, owner: dict[str, str]) -> bool:
+    if not owner:
+        return False
+    if (
+        owner.get("job") != job
+        or not valid_pid(owner.get("pid", ""))
+        or not owner.get("start_time", "").isascii()
+        or not owner.get("start_time", "").isdigit()
+        or len(owner["start_time"]) > 20
+    ):
+        raise InvalidQueueRecord(f"invalid queue owner record: {job}")
+    process = process_stat(owner["pid"])
+    return bool(process and process[19] == owner["start_time"])
+
+
+def worker_identity(queue: Path) -> tuple[str, list[str]]:
+    """The live worker's PID and /proc fields, or ``("", [])`` when none runs."""
+    path = queue / "worker.pid"
+    try:
+        pid = path.read_text().strip() if regular(path) else ""
+    except FileNotFoundError:
+        pid = ""
+    process = process_stat(pid) if valid_pid(pid) else []
+    if not process or process[0] in ("Z", "X"):
+        return "", []
+    # worker.pid survives a host restart, after which any process can have that
+    # PID. Workers older than this declaration are recognized by the PID alone.
+    if _declared_start(queue, pid) not in (None, process[19]):
+        return "", []
+    return pid, process
+
+
+def _declared_start(queue: Path, pid: str) -> str | None:
+    path = queue / "control/worker.admission"
+    try:
+        record = json.loads(path.read_bytes()) if regular(path) else None
+    except (FileNotFoundError, ValueError):
+        return None
+    if isinstance(record, dict) and record.get("pid") == pid:
+        start = record.get("start_time")
+        return start if isinstance(start, str) else None
+    return None
+
+
+# A worker restart or the publication of a terminal record takes less than this.
+GRACE_SECONDS = 10.0
+
+
+@dataclass(frozen=True)
+class JobStatus:
+    """One observation of a job; ``problem`` tells why it cannot progress."""
+
+    job: str
+    phase: str  # queued, running, unpublished, or a terminal state
+    state: str
+    wait: str
+    problem: str | None = None
+    lost: bool = False  # it ended without a record: owner and workload are gone
+    completion: dict[str, Any] | None = None
+
+
+def observe_job(queue: Path, job: str) -> JobStatus:
+    """Read the lifecycle of ``job`` once; the queue may be between two renames."""
+    completion = read_completion(queue, job)
+    if completion is not None:
+        state = completion["state"]
+        return JobStatus(job, state, state, "none", completion=completion)
+    phase = next(
+        (
+            phase
+            for phase, directory in (("queued", "jobs"), ("running", "running"))
+            if regular(queue / directory / job)
+        ),
+        "unpublished",
+    )
+    record = state_values(queue, job)
+    problem, lost = None, False
+    if phase == "queued":
+        problem = admission_problem(queue)
+    elif phase == "running":
+        problem, lost = _ownership_problem(queue, job, record)
+    else:
+        problem = "the queue has neither an active job nor a completion record"
+    return JobStatus(
+        job,
+        phase,
+        record.get("state", phase),
+        record.get("wait", "fifo" if phase == "queued" else "none"),
+        problem,
+        lost,
+    )
+
+
+def admission_problem(queue: Path) -> str | None:
+    """Why no worker will start the jobs that are queued now."""
+    _, process = worker_identity(queue)
+    if not process:
+        return "the queue worker is stopped"
+    if process[0] in ("T", "t"):
+        return "the queue worker is paused"
+    if (queue / "stop").exists():
+        return "the queue worker is stopping and will not start this job"
+    return None
+
+
+def _ownership_problem(
+    queue: Path, job: str, state: dict[str, str]
+) -> tuple[str | None, bool]:
+    owner = state_values(queue, job, "owner")
+    if owner_running(job, owner):
+        return None, False
+    # The command is released only after ``running`` has been published.
+    never_released = state.get("state") not in ("running", "terminating")
+    if (
+        never_released
+        or owner.get("boot_id") not in (None, boot_id())
+        or _group_ended(state.get("pgid", ""))
+    ):
+        return "the job lost its owner and workload", True
+    return (
+        "the job has no verified owner and its workload has not been proven stopped",
+        False,
+    )
+
+
+def _group_ended(pgid: str) -> bool:
+    """Whether a recorded process group has no live member; zombies hold no GPU."""
+    if not valid_pid(pgid):
+        return False
+    for entry in os.scandir("/proc"):
+        process = process_stat(entry.name) if entry.name.isdigit() else []
+        if process and process[2] == pgid and process[0] not in ("Z", "X"):
+            return False
+    return True
+
+
+def follow_job(
+    queue: Path,
+    job: str,
+    *,
+    poll_seconds: float = 1.0,
+    grace_seconds: float = GRACE_SECONDS,
+) -> Iterator[JobStatus]:
+    """Observe ``job`` until its completion record exists.
+
+    A problem is reported once it has lasted ``grace_seconds``. The caller
+    decides whether to give up or to keep following.
+    """
+    problem: str | None = None
+    since = time.monotonic()
+    while True:
+        status = observe_job(queue, job)
+        now = time.monotonic()
+        if status.problem != problem:
+            problem, since = status.problem, now
+        if status.problem is not None:
+            if now - since < grace_seconds:
+                status = replace(status, problem=None, lost=False)
+            elif read_completion(queue, job) is not None:
+                # The last owner can exit right after publishing the record.
+                continue
+        yield status
+        if status.completion is not None:
+            return
+        time.sleep(poll_seconds)
 
 
 @dataclass(frozen=True)
@@ -160,6 +428,7 @@ class ScheduleJob:
     estimate_seconds: int | None
     started_at_ns: int | None
     block: str | None = None
+    after: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -214,9 +483,16 @@ def forecast_schedule(
     fifo_floor = now
     for job in pending:
         block = pending_block or job.block
+        prerequisites = [forecast[name][1] for name in job.after if name in forecast]
+        open_end = next((end for end in prerequisites if end.at_ns is None), None)
         if block:
             start = ScheduleTime(None, block)
+        elif open_end is not None:
+            start = ScheduleTime(None, open_end.reason)
         else:
+            fifo_floor = max(
+                [fifo_floor, *(end.at_ns for end in prerequisites if end.at_ns)]
+            )
             known = [
                 (release.at_ns, i)
                 for i, release in enumerate(slots)
@@ -226,7 +502,7 @@ def forecast_schedule(
                 (release for release in slots if release.at_ns is None), None
             )
             if job.resource == "all" and unknown is None:
-                start = ScheduleTime(max(at_ns for at_ns, _ in known))
+                start = ScheduleTime(max(fifo_floor, *(at_ns for at_ns, _ in known)))
                 allocation = (0, 1)
             elif (
                 job.resource == "half"
