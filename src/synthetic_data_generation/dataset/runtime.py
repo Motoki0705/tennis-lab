@@ -311,11 +311,6 @@ class SharedBackgroundStore:
         self._cache_misses += 1
         return value
 
-    def validate_all(self) -> None:
-        """Perform one complete semantic scan for every stored camera."""
-        for camera_id in self.camera_ids:
-            self.load(camera_id)
-
     def _load_manifest(self) -> dict[str, dict[str, Any]]:
         manifest = self.root / "backgrounds.json"
         raw = _mapping(_load_json(manifest), name="background store")

@@ -117,7 +117,7 @@ class Systemd:
             self.require_manager()
             raise ControlError(
                 f"{unit}: load_state={properties.get('LoadState', 'unknown')}; "
-                f"{result.stderr.strip() or 'unit is not loaded; run spin ops install'}"
+                f"{result.stderr.strip() or 'unit is not loaded; run tl ops install'}"
             )
         return properties
 
@@ -126,7 +126,7 @@ class Systemd:
         if not on_failure or handler not in on_failure.split():
             raise ControlError(
                 f"{unit} requires {handler} in OnFailure. "
-                f"systemd reported {on_failure!r}. Run spin ops install."
+                f"systemd reported {on_failure!r}. Run tl ops install."
             )
         self._loaded_properties(handler)
 

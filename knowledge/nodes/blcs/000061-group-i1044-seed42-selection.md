@@ -73,6 +73,10 @@ seed42の6条件が各4,000 optimizer updatesを完了し、事前規定のvalid
 
 以下は全100 validation sceneの中心128frame（短いsceneは全長）でcheckpointを選んだときの値で、全長testではない。全runの更新予算は4,000であり、最小値を得たcheckpoint時点は別に記す。
 
+**訂正（2026-12-24）:** 評価したのは全100 sceneではなく、128 frame以上の92 scene（中心128 frame、計11,776 frame）である。当時の共通Datasetは、BLCSが指定した最短長1 frameを `seq_len_range` の下限128で上書きし、短い8 scene（計725 frame）を知らせずに除いていた（[#4924](https://github.com/Motoki0705/tennis-lab/pull/4924)で修正）。表の値と[保存した値](../../runs/group-i1044-seed42-selection/selected-validation-values.json)は92 sceneのもので、変更しない。このJSONの `sampling` にある「100 scenes」も誤りである。
+
+除かれた8 sceneを保存済みcheckpointで評価し（CPU、float32）、二乗誤差をframe数で合わせると、100 sceneのRMSEは位置のみ0.6923、主対照0.8410、速度教師0.7102、rollout位置0.7120、A 0.6856、B 0.6560 mになる。Bを選ぶ結論は変わらない。下位の速度教師とrollout位置は順位が入れ替わる。100 sceneで選んだ場合に各runのcheckpointの更新時点が変わるかは確かめていない。
+
 | 条件（前段への追加） | 選定validation軌道RMSE [m] | 選定checkpoint更新数 |
 |---|---:|---:|
 | 位置教師のみ | 0.698551 | 4000 |
