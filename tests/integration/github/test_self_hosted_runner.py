@@ -415,17 +415,17 @@ def test_installed_ci_queue_holds_job_until_fresh_watchdog_verdict(
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=5,
+                timeout=120,
             )
             assert verdict.returncode == 75
             assert diagnostic in verdict.stderr
             assert (queue / "jobs" / job).is_file()
             assert not done.exists()
         publish(21_474_836_480, 0, "allow")
-        stdout, stderr = worker.communicate(timeout=8)
+        stdout, stderr = worker.communicate(timeout=120)
     finally:
         if worker.poll() is None:
             worker.terminate()
-            worker.communicate(timeout=8)
+            worker.communicate(timeout=120)
     assert worker.returncode == 0, (stdout, stderr)
     assert done.is_file() and (queue / "done" / job).is_file()

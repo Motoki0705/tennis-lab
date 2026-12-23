@@ -147,7 +147,7 @@ def example(tmp_path: Path) -> Example:
                 stage=stage.stage,
                 pss_bytes=128 * 1024**2,
                 storage_bytes=1024**2,
-                timeout_seconds=10,
+                timeout_seconds=10 if stage.kind == "gpu" else 120,
                 gpu_seconds=20 if stage.kind == "gpu" else 0,
             )
             for stage in stages

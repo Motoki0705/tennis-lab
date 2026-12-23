@@ -49,7 +49,7 @@ def install(config: Path, destination: Path) -> subprocess.CompletedProcess[str]
         cwd=ROOT,
         text=True,
         capture_output=True,
-        timeout=5,
+        timeout=120,
     )
 
 

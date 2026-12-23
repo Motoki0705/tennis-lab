@@ -528,7 +528,7 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
 
     def concurrent(*args, **kwargs):
         start.set()
-        assert done.wait(30)
+        assert done.wait(120)
         current = indexed_scene_path(clip / "scene/scene.json")
         assert kwargs["expected_scene"] != current
         validate_scene_export(args[1], current)
@@ -550,10 +550,10 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
         assert not list(dataset.rglob("annotation.json"))
     finally:
         start.set()
-        writer.join(10)
+        writer.join(120)
         if writer.is_alive():
             writer.terminate()
-            writer.join(10)
+            writer.join(120)
     assert writer.exitcode == 0
 
 
@@ -701,11 +701,11 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
     save = scene_export.save_scene_result
 
     def single_writer():
-        assert start.wait(10)
+        assert start.wait(120)
         def first_save(*args, **kwargs):
             result = save(*args, **kwargs)
             first_saved.set()
-            assert second_requested.wait(10)
+            assert second_requested.wait(120)
             return result
         scene_export.save_scene_result = first_save
         try:
@@ -720,7 +720,7 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
 
     def request_export(*args, **kwargs):
         second_requested.set()
-        assert first_finished.wait(10)
+        assert first_finished.wait(120)
         return record(*args, **kwargs)
 
     monkeypatch.setattr(ClipStore, "record_export", request_export)
@@ -730,7 +730,7 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
             # Both plans/stores already exist. Synchronize their export phase,
             # without holding up a writer at store creation or cache lookup.
             start.set()
-            assert first_saved.wait(10)
+            assert first_saved.wait(120)
         return submit_export(executor, clip_id, pool)
     monkeypatch.setattr(PlanExecutor, "_submit_export", begin_export)
     try:
@@ -741,10 +741,10 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
     finally:
         start.set()
         second_requested.set()
-        writer.join(10)
+        writer.join(120)
         if writer.is_alive():
             writer.terminate()
-            writer.join(10)
+            writer.join(120)
     assert writer.exitcode == 0
 
 

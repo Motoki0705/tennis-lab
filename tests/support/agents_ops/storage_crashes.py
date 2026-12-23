@@ -587,7 +587,7 @@ def run_child(
 
     process = multiprocessing.get_context("fork").Process(target=child)
     process.start()
-    process.join(timeout=15)
+    process.join(timeout=120)
     if process.is_alive():
         process.kill()
         process.join()

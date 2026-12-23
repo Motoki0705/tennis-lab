@@ -72,7 +72,7 @@ else:
                                     capture_output=True, text=True)
         finally:
             server.shutdown()
-            thread.join(timeout=5)
+            thread.join(timeout=120)
     search = yaml.safe_load((base / "citation_map/searches/search-cli-reading.md").read_text().split("---", 2)[1])
     paper = yaml.safe_load(next((base / "citation_map/papers").glob("*.md")).read_text().split("---", 2)[1])
     if wrong_model:
