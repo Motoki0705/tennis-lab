@@ -2110,3 +2110,64 @@ def test_video_dropout_no_leak_train_and_diagnostic(tmp_path, monkeypatch):
     report = diagnostics(updater.ema, stats, development_data(src), body, tmp_path)
     assert report["no_video"]["overall"]["views"] == 44
     assert report["wrong_video"]["overall"]["views"] == 44
+
+
+def test_post2_scores_saved_view_and_keeps_missing_inputs_separate(
+    tmp_path, monkeypatch
+):
+    from unittest.mock import Mock
+
+    from scipy.ndimage import gaussian_filter1d
+
+    from src.tasks.mono_scene_fm.evaluation.postprocess import (
+        load_prediction,
+        score_view,
+    )
+    from src.tasks.mono_scene_fm.postprocess import Post2, ankles
+    from src.tasks.mono_scene_fm.skeleton.store import Skeleton
+
+    body = feedback_body(tmp_path, monkeypatch)
+    monkeypatch.setattr(Body, "load", lambda *args: (body, {}))
+    weights = tmp_path / "nets.pt"
+    torch.save(
+        dict(
+            nets=[ankles.network().state_dict() for _ in range(3)],
+            mu=torch.zeros(83),
+            sd=torch.ones(83),
+        ),
+        weights,
+    )
+    monkeypatch.setattr(ankles, "WEIGHTS_SHA", file_sha256(weights))
+    post = Post2(tmp_path / "ckpt", weights)
+    e = example("clip_002", 5, "val")
+    camera = torch.tensor(
+        np.column_stack([e.table[k] for k in ("K", "R", "t")])
+    ).float()
+    pose = Skeleton(torch.zeros(5, 4, 17, 4), camera)
+    detector = torch.zeros(5, 4)
+    source = Mock(inputs=tmp_path / "inputs")
+    source.read.return_value = e.table
+    poses, balls = Mock(), Mock()
+    poses.read.return_value = pose
+    balls.read.return_value = detector
+    raw = e.target()
+    path, out = tmp_path / "seed0.npz", tmp_path / "after.npz"
+    np.savez(path, **raw.arrays())
+    teacher = tmp_path / "teacher" / e.row["file"]
+    teacher.parent.mkdir()
+    np.savez(teacher, **e.teacher)
+    record = dict(**e.row, sha256=file_sha256(teacher), valid_players=19, ball_frames=4)
+    before, after = score_view(e.row, source, poses, balls, post, path, out, record)
+    assert before["metrics"]["pelvis_m"] == 0 < after["metrics"]["pelvis_m"]
+    # With no observed joints, Adam adds no displacement. The blend uses the
+    # first smoothing pass in place of an unavailable ankle estimate.
+    first = gaussian_filter1d(raw.players.numpy(), 2, axis=0)
+    expected = gaussian_filter1d(first, 2, axis=0)
+    expected[..., :2] = (first[..., :2] + expected[..., :2]) / 2
+    actual = load_prediction(out, 5)
+    np.testing.assert_array_equal(actual.players.numpy(), expected)
+    torch.testing.assert_close(actual.ball, raw.ball)
+    torch.testing.assert_close(actual.static, raw.static)
+    torch.testing.assert_close(load_prediction(path, 5).players, raw.players)
+    with pytest.raises(ValueError, match="camera"):
+        post(raw, e.camera(), pose._replace(camera=camera + 1), detector.numpy())

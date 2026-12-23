@@ -201,6 +201,32 @@ val 11クリップの単純平均の順に行う。p90・最高速度も例別�
   `input.mp4` は B と同じ PTS で復号した入力に再投影、`court.mp4` は同時刻の上面・側面図。
   水色は教師、橙色は seed 0。教師が有効な球と選手の骨盤・関節、固定対応後の番号を30 fps で示す。
 
+### 固定後処理 post2
+
+[後処理](../postprocess/__init__.py) には、seed 0 の予測と同じカメラの校正・骨格・球の単眼検出だけを渡す。
+[条件と採否](../../../../knowledge/research/4891-qwen4-fm/experiments/E017.md#事前登録した評価)は E017〜E019 で共通。
+`run` は評価を回収したディレクトリ、`dest` は新しい出力先、`skeleton` は `m001-skeleton-v2` の展開先とする。
+
+```bash
+state="$HOME/.local/state/tennis-lab-agents/issue-4891"
+.venv/bin/python -m src.tasks.mono_scene_fm.evaluation.postprocess \
+  --predictions "$run/predictions" --output "$dest" --weights "$state/postprocess/postfit/nets.pt" \
+  --skeleton-dir "$skeleton" --ball-dir "$state/m001-ball-i935-v1"
+```
+
+`--data data` と `--ckpt ckpt` が既定。骨格と球を `data/mono_scene_fm/match001-v1/` の下に置いた場合は
+両方のディレクトリ指定を省略できる。val 44 例に限定し、元の評価を上書きしない。
+`predictions/` は補正後の同じ6列。`before.json` と `seed0.json` はそれぞれ補正前後を
+[同じ評価器](../evaluation/metrics.py) で CPU 再採点した結果で、教師は補正に渡さない。
+`summary.json` に前後の平均、補正後−前の対の差と95%区間、各入力と重みの SHA-256 を残す。
+
+足首の残差 MLP は上記の `nets.pt` を共用する。SHA-256 は
+`9d6ab63e74664508dce298071c1873706e587a325bae0d3425b4926a699e6a21`。
+[再作成](../postprocess/fit.py)は `.venv/bin/python -m src.tasks.mono_scene_fm.postprocess.fit --skeleton-dir "$skeleton" --output "$new_dir"`。
+train 44 本・176 視点だけで正規化と学習を行い、seed 0・1・2 各12 epoch の出力を平均する。
+照合した環境は PyTorch 2.13.0+cu130 の CPU 2 スレッド、NumPy 2.3.5。
+再作成した重みが一致した場合に `nets.pt` と、入力版・使用例・seed を含む `manifest.json` を保存する。
+
 ### 進捗ページの動画（CPU）
 
 ```bash
