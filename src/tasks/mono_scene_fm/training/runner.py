@@ -26,6 +26,7 @@ from ..models.transformer import Velocity
 from .data import Dataset, Example, statistics
 from .objective import flow_loss
 from .prefetch import pinned_prefetch, prefetch
+from .synthetic import BallExample, ball_loss
 from .web_2d import MixedDataset, WebExample, draw_at, validate_web_config, web_loss
 
 SEED = 42
@@ -166,7 +167,9 @@ class Updater:
             self.ema = deepcopy(model).eval().requires_grad_(False)
             self.ema.weight_source = "ema"
 
-    def step(self, sample: Example | WebExample, *, overlap: bool = False) -> Row:
+    def step(
+        self, sample: Example | WebExample | BallExample, *, overlap: bool = False
+    ) -> Row:
         model, optimizer, ema = self.model, self.optimizer, self.ema
         cfg, device = model.cfg, self.rng.device
         if device.type == "cuda":
@@ -187,7 +190,10 @@ class Updater:
             random.Random(f"video:{cfg.seed}:{self.scheduler.last_epoch}").random()
             < cfg.video_dropout
         )
-        if isinstance(sample, WebExample):
+        if isinstance(sample, BallExample):
+            hide_video = True
+            terms = ball_loss(model, sample, self.stats, self.rng, feedback=feedback)
+        elif isinstance(sample, WebExample):
             feedback = False
             terms = web_loss(model, sample, self.stats, self.rng)
         else:
@@ -227,7 +233,9 @@ class Updater:
             seconds=time.monotonic() - tic,
             train=loss,
         )
-        if isinstance(sample, WebExample):
+        if isinstance(sample, BallExample):
+            row["example_kind"] = "synthetic_ball"
+        elif isinstance(sample, WebExample):
             row["example_kind"] = "web_2d"
         elif self.mixed:
             row["example_kind"] = "3d"
