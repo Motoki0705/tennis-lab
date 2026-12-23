@@ -95,6 +95,8 @@ SciPy status、message、optimality、非有限フラグ、nfev/njevを記録し
 境界costを抽出するために評価した全時間残差を含みます。同一作業量の対照では両者の合計
 `work.residual_values`を使います。
 最終系列に既存のroot速度、heading、mesh再投影判定を適用し、区間内の有効frame数を`validity`に保存します。
+mesh再投影判定は両肩と両腰のinlierで測ります。どの視点にもこのinlierがないframeは測定できないため、
+rootの配置を残してmeshを無効にし、`mesh_torso_unobserved_frames`にframe番号を保存します。
 
 ### GVHMRの欠測と向きの補正
 
