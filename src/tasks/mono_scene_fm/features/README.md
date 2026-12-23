@@ -241,6 +241,8 @@ PLE は dilation 3 のため通常も参照実装になる。`different_conv` �
 
 特徴は抽出ホストのローカル XFS に保存し、30 日間アクセスがないと削除されることがある。
 全例が確定したら同じホストから Drive へ転送し、照合を終えてから本番学習に進む。
+抽出ホストの checkout ルートで `bash src/tasks/mono_scene_fm/scripts/meiji/save_features.sh plan "$version"` を確認し、`plan` を `submit` に替える。
+CPU ジョブが `/hpc_share/$USER/data/mono_scene_fm_features/<版>` と Drive の `outputs/mono_scene_fm/features/<版>` に控えて照合する。以下は旧保存先の手動例。
 
 `all` の `summary.json` にある `manifest_sha256` を両側の `digest` に設定する。
 Drive の転送は GPU を解放してから行う。入力時と同じ側ごとの環境変数・`drive` 配列を使う。
