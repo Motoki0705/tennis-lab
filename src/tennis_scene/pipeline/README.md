@@ -224,6 +224,7 @@ runtimeはnodeの成果物settingsに`file_identity`で束縛したSHAを`expect
 Courtはcheckpoint metadataをCPUで読み、同じresolverで解決した外部DINOv3 backboneとrepository内の
 全Python source（相対名と内容SHA）を共有キーと成果物settingsの`external_assets`に含める。
 通常clipの完成markerを照合するpublication identityにも同じCourt資産を含め、外部資産の変更を再利用で見逃さない。
+人物対応の係数は`pipeline.yaml`の外のYAMLから読むため、読み込んだ値をpublication identityの`player_association`に含める。
 cache/loadでも資産の宣言・metadata検証は行うが、推論モデルは構築しない。
 同じ`CourtKPConfig`で構築するnode/clipは`asset_catalog`でmetadataと内容digestを共有する。
 checkpointのCPU metadata読込と全量hashは同じ資産につき各1回。statの変更でcacheを無効にし、

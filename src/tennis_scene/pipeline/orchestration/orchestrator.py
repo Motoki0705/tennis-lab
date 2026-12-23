@@ -156,7 +156,10 @@ class TennisSceneOrchestrator:
             "component_overrides": overrides,
             **({"people_models": {"detector": cfg.people.detector, "pose": cfg.people.pose}}
                if cfg.people.uses_alternative_models else {}),
-            **({"appearance_preprocessing": appearance_feature_settings(cfg.tracking.features)}
+            # The fitted association parameters are read from their own YAML,
+            # which neither the settings nor the Python source digest contains.
+            **({"appearance_preprocessing": appearance_feature_settings(cfg.tracking.features),
+                "player_association": json_value(cfg.player_association)}
                if cfg.enabled["person_observations"] else {}),
             **({"bind_appearance_media": True} if binds_appearance_media(cfg, self.components or {}) else {}),
             **({"court_model_assets": CourtKPModule(cfg.court_kp).asset_identities()}
