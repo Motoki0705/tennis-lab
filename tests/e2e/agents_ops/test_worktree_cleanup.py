@@ -243,6 +243,54 @@ def test_unverifiable_contents_are_kept_and_reported_as_failure(
     assert work.read_text() == "work in progress"
 
 
+@pytest.mark.parametrize("closed", [".git", ".git/objects", ".git/refs"])
+def test_a_nested_repository_git_cannot_recognize_is_kept(
+    lab: Lab, closed: str
+) -> None:
+    """Without files of its own it leaves no trace in the output of git status."""
+    path = lab.add()
+    inner = path / "inner"
+    inner.mkdir()
+    lab.git("init", "-q", cwd=inner)
+    lab.git("commit", "-q", "--allow-empty", "-m", "only here", cwd=inner)
+    head = lab.git("rev-parse", "HEAD", cwd=inner)
+    (inner / closed).chmod(0o600)
+    assert lab.git("status", "--porcelain", cwd=path) == ""
+    lab.now += LIFETIME
+    code, report = lab.cleaner().run(cleanup=True)
+    assert code == 1 and "inner/.git" in report["results"][0]["error"]
+    assert next(iter(lab.records().values()))["phase"] == "observed"
+    (inner / closed).chmod(0o755)
+    assert lab.run(cleanup=True)["entries"][0]["protected_by"] == "unsaved-work"
+    assert lab.git("rev-parse", "HEAD", cwd=inner) == head
+
+
+def test_known_unsaved_work_is_kept_without_failing_over_a_closed_directory(
+    lab: Lab,
+) -> None:
+    path = lab.add()
+    (path / "tracked").write_text("work in progress")
+    (path / "closed").mkdir(mode=0o000)
+    lab.now += LIFETIME
+    (entry,) = lab.run(cleanup=True)["entries"]
+    assert (entry["protected_by"], entry["unsaved"]) == (
+        "unsaved-work",
+        ["uncommitted"],
+    )
+    assert (path / "tracked").read_text() == "work in progress"
+
+
+@pytest.mark.parametrize("ref", ["refs/heads/HEAD", "refs/tags/HEAD"])
+def test_a_shared_ref_named_head_does_not_stop_every_removal(
+    lab: Lab, ref: str
+) -> None:
+    path = lab.add()
+    lab.git("update-ref", ref, "HEAD")
+    lab.now += LIFETIME
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+    assert not path.exists()
+
+
 def test_work_written_while_stopping_cancels_removal_and_is_kept_afterwards(
     lab: Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:

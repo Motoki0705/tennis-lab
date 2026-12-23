@@ -10,7 +10,7 @@
 | 残す | 未保存の作業がある（下の3種類） |
 | 残す | `git worktree lock --reason agent-workflows <path>` の保護ロックがある。使い終えたら `git worktree unlock` で外す |
 | 残す | `agent-workflows` の名簿・印にある担当worktree。旧 `lead` の担当が終わるまでの経過措置 |
-| 削除せず失敗にする | 未保存の作業の有無や名簿を確認できない。Gitが読めないディレクトリがignored以外にある場合も含む（Gitは警告だけを出し、中の作業を結果に含めない） |
+| 削除せず失敗にする | 未保存の作業の有無や名簿を確認できない。ほかに未保存の作業が見つからず、ignored以外にGitが読めないディレクトリや、repositoryと認識できない内側の `.git` がある場合も含む（Gitはその中の作業を結果に含めない） |
 | 削除する | 上のどれにも当たらない。未push/未merge・ignoredのみ・利用中・queue参照・通常のworktree lockは残す理由にしない |
 
 | `unsaved` の値 | 数えるもの | 削除の対象に戻す方法 |
@@ -181,6 +181,8 @@ NOREPLACEで元へ戻す。復旧先が占有されていれば上書きせず `
 
 メインcheckout・対象範囲外のworktree・パス途中のsymlinkは削除しない。
 別の登録worktreeを含む祖先の削除と、途中で別個体になったパスも拒否して理由を記録する。
+登録worktreeの一番上、またはそこまでの途中のディレクトリに所有者の読みか検索の権限がないと、
+登録の一覧を作れず、ほかのworktreeの掃除とレポートの出力も行わずに失敗する。
 worktree削除ではbranchを消さない。merge済branchの整理は既存 [cleanup](../cleanup/README.md) の
 `apply-auto` をそのまま使う（別timerの次回実行、または明示実行）。
 

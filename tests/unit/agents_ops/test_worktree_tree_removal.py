@@ -80,6 +80,7 @@ def test_closed_directories_are_removed_without_touching_anything_they_link_to(
     assert (outside / "file").stat().st_nlink == 1
 
 
+@pytest.mark.parametrize("permissions", [0o500, 0o700])
 @pytest.mark.parametrize("moment", ["before_open", "after_open", "before_chmod"])
 @pytest.mark.parametrize("kind", ["hardlink", "directory", "symlink"])
 def test_an_entry_swapped_for_an_outside_one_is_neither_opened_up_nor_emptied(
@@ -89,17 +90,20 @@ def test_an_entry_swapped_for_an_outside_one_is_neither_opened_up_nor_emptied(
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
     moment: str,
+    permissions: int,
 ) -> None:
-    """Every moment lies between listing the directory and changing its mode."""
+    """Every moment lies between listing the directory and changing its mode.
+
+    A read-only victim shows a changed mode, a writable one lost contents.
+    """
     target, victim = tree / "closed", tmp_path / "victim"
     target.mkdir(mode=0o000)
     if kind == "hardlink":
         victim.write_text("keep")
-        victim.chmod(0o400)
     else:
         victim.mkdir()
         (victim / "file").write_text("keep")
-        victim.chmod(0o500)
+    victim.chmod(permissions)
     before = victim.stat()
     moved = tmp_path / "moved-away"
     real_open, real_chmod = os.open, os.chmod
@@ -115,7 +119,7 @@ def test_an_entry_swapped_for_an_outside_one_is_neither_opened_up_nor_emptied(
         else:
             real_chmod(victim, 0o700)
             victim.rename(target)
-            real_chmod(target, 0o500)
+            real_chmod(target, permissions)
 
     def racing_chmod(path: Any, *args: Any, **kwargs: Any) -> None:
         if moment == "before_chmod" and not moved.exists():

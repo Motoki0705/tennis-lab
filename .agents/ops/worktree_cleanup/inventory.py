@@ -28,10 +28,9 @@ class QuarantineConflict(CleanupError):
     """A rename moved a successor instead of the pinned source directory."""
 
 
-def git(
-    repo: Path, *arguments: str, timeout: float = 60, complete: bool = False
-) -> str:
-    """``complete`` also refuses an answer Git gave after printing a problem."""
+def run_git(
+    repo: Path, *arguments: str, timeout: float = 60
+) -> subprocess.CompletedProcess[bytes]:
     try:
         proc = subprocess.run(
             ["git", "--no-optional-locks", "-C", str(repo), *arguments],
@@ -42,11 +41,17 @@ def git(
         )
     except subprocess.TimeoutExpired as exc:
         raise CleanupError(f"git {arguments[0]} timed out after {timeout}s") from exc
-    if proc.returncode or (complete and proc.stderr):
+    if proc.returncode:
         raise CleanupError(
             f"git {' '.join(arguments)}: {proc.stderr.decode(errors='replace').strip()}"
         )
-    return proc.stdout.decode(errors="surrogateescape")
+    return proc
+
+
+def git(repo: Path, *arguments: str, timeout: float = 60) -> str:
+    return run_git(repo, *arguments, timeout=timeout).stdout.decode(
+        errors="surrogateescape"
+    )
 
 
 def main_checkout(cwd: Path) -> tuple[Path, Path]:
@@ -440,13 +445,31 @@ def registrations(repo: Path, common: Path) -> list[dict[str, Any]]:
     return records
 
 
-def _present(path: Path) -> bool:
-    """Unlike lexists, fail when a closed parent directory hides the answer."""
-    try:
-        path.lstat()
-    except (FileNotFoundError, NotADirectoryError):
-        return False
-    return True
+def _require_nothing_hidden(root: Path, status: list[str], warnings: bytes) -> None:
+    """Refuse a clean ``git status`` that did not look everywhere outside ignored.
+
+    Git warns about a directory it cannot read, then omits the work inside. It
+    does not even warn about a nested repository whose .git it cannot use, and
+    this runs only when no nested repository was reported. Removal would open
+    such directories, so neither is proof that nothing would be lost.
+    """
+    if warnings:
+        raise CleanupError(f"git status: {warnings.decode(errors='replace').strip()}")
+    ignored = {entry[3:].rstrip("/") for entry in status if entry.startswith("!! ")}
+    pending = [""]
+    while pending:
+        parent = pending.pop()
+        try:
+            with os.scandir(root / parent) as entries:
+                names = [e.name for e in entries if e.is_dir(follow_symlinks=False)]
+        except FileNotFoundError:
+            continue
+        for name in names:
+            path = os.path.join(parent, name)
+            if name == ".git":
+                raise CleanupError(f"Git does not recognize the repository in {path!r}")
+            if path not in ignored:
+                pending.append(path)
 
 
 def changes(path: Path, error: str | None, admin: Path) -> dict[str, Any]:
@@ -466,30 +489,36 @@ def changes(path: Path, error: str | None, admin: Path) -> dict[str, Any]:
 
     # Name the registration. Discovery would describe the enclosing main checkout
     # when .git is missing, and would re-register a tree moved to quarantine.
-    def inspect(cwd: Path, *arguments: str, complete: bool = False) -> str:
-        return git(
-            cwd, "--git-dir", str(admin), *arguments, timeout=10, complete=complete
-        )
+    def inspect(cwd: Path, *arguments: str) -> str:
+        return git(cwd, "--git-dir", str(admin), *arguments, timeout=10)
 
+    status: list[str] | None = None
+    warnings = b""
     try:
         uncommitted = any((admin / name).exists() for name in AUTOSTASHES)
         nested = (admin / "modules").is_dir() and any((admin / "modules").iterdir())
         if path.exists():
             tree = ("--work-tree", str(path))
             # Include ignored and populated submodules; index flags may hide changes.
-            # Git only warns about a directory it cannot read, then omits the work
-            # inside. Removal can open such a directory, so that is no answer.
-            status = inspect(
+            # A shared ref named HEAD must not look like an incomplete answer.
+            answer = run_git(
                 path,
-                *tree,
+                *("--git-dir", str(admin), *tree),
+                *("-c", "core.warnAmbiguousRefs=false"),
                 "status",
                 "--porcelain=v1",
                 "-z",
                 "--ignored=matching",
                 "--untracked-files=normal",
                 "--ignore-submodules=none",
-                complete=True,
+                timeout=10,
             )
+            warnings = answer.stderr
+            status = [
+                entry
+                for entry in answer.stdout.decode(errors="surrogateescape").split("\0")
+                if entry
+            ]
             index = [
                 entry
                 for entry in inspect(path, *tree, "ls-files", "-v", "-s", "-z").split(
@@ -499,11 +528,11 @@ def changes(path: Path, error: str | None, admin: Path) -> dict[str, Any]:
             ]
             hidden = any(entry[0].islower() or entry[0] == "S" for entry in index)
             uncommitted |= hidden or any(
-                entry and not entry.startswith("!! ") for entry in status.split("\0")
+                not entry.startswith("!! ") for entry in status
             )
             nested |= any(
                 entry[2:].startswith("160000 ")
-                and _present(path / entry.partition("\t")[2] / ".git")
+                and os.path.lexists(path / entry.partition("\t")[2] / ".git")
                 for entry in index
             )
             found["discarded_changes"] = bool(status) or hidden
@@ -522,7 +551,7 @@ def changes(path: Path, error: str | None, admin: Path) -> dict[str, Any]:
                 "--remotes",
             )
         )
-        found["unsaved"] = [
+        unsaved = [
             reason
             for reason, present in (
                 ("uncommitted", uncommitted),
@@ -531,6 +560,9 @@ def changes(path: Path, error: str | None, admin: Path) -> dict[str, Any]:
             )
             if present
         ]
+        if status is not None and not unsaved:
+            _require_nothing_hidden(path, status, warnings)
+        found["unsaved"] = unsaved
     except (CleanupError, OSError) as exc:
         found.update(discarded_changes=None, changes_error=str(exc))
     return found
