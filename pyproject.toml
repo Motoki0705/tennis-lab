@@ -61,7 +61,7 @@ dependencies = [
     "PyYAML>=6.0.0",
     "pydantic>=2.13.4",
     "imageio>=2.37.4",
-    "av>=18.1.0",
+    "av>=18.1.1",
     "uvicorn>=0.52.3",
     "fastapi>=0.135.3",
     "requests>=2.34.2",
@@ -87,6 +87,8 @@ tensorrt = [
 
 [tool.uv]
 default-groups = ["dev", "gpu"]
+# Automatic updates once locked release candidates of hydra-core and omegaconf.
+prerelease = "disallow"
 conflicts = [[{ group = "cpu" }, { group = "gpu" }]]
 
 [[tool.uv.index]]
