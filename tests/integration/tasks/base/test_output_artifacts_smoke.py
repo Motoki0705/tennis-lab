@@ -6,6 +6,7 @@ runner, Trainer, callbacks, logger and artifact writers are production code.
 
 import importlib
 import json
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -200,6 +201,16 @@ def test_named_run_writes_real_artifacts_on_cpu(
     assert json.loads((log / "predictions/test_weights.json").read_text()) == {
         "checkpoint": "last.ckpt"
     }
+    # Only the checkpoint behind the saved predictions may be deleted.
+    best = next(c for c in checkpoint.parent.glob("*.ckpt") if c != checkpoint)
+    monkeypatch.setattr(
+        sys, "argv", ["prune_ckpts.py", "--glob", "**/*.ckpt", "--delete"]
+    )
+    monkeypatch.setattr(prune_ckpts, "detect_task", lambda path: "plcs")
+    monkeypatch.chdir(tmp_path)
+    assert prune_ckpts.main() == 0
+    assert not checkpoint.exists()
+    assert best.exists()
     assert not (tmp_path / "media").exists()
     assert not (tmp_path / "weights").exists()
     before = (run / "config.yaml").read_bytes()
