@@ -5,7 +5,7 @@
  * Lets are left out. The serve number is the row's own `serveNumber`; a first
  * serve whose number is unknown is not counted as a first serve.
  *
- * - 1st serve in: first serves in / first serves in or faulted, one per point (its first serve numbered 1 with a result).
+ * - 1st serve in: first serves in / first serves in or faulted, one per point (its first serve numbered 1, when the result is known).
  * - Points won: points the player served on that side (one per point) whose outcome is known.
  *   A point's side is the side any of its serves gives; two different sides stop the page.
  */
@@ -48,14 +48,17 @@ export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string
     const result = population.result;
     if (result === "let") continue;
     const usesEstimate = population.resultSources.length > 0 || row.outcome.kind === "reference";
-    // A point has one 1st serve: the first one numbered 1 with a known result. A later serve numbered 1 again
-    // (the numbering after a serve whose landing was uncertain) is not counted twice, as in the saved cell.
-    if (result !== null && row.serveNumber === 1 && !(row.pointId !== null && firstServed.has(row.pointId))) {
+    // A point has one 1st serve: the first one numbered 1. A later serve numbered 1 again (the numbering after a
+    // serve whose landing was uncertain) is not counted, even when the result of the first one is unknown, as in the
+    // saved cell.
+    if (row.serveNumber === 1 && !(row.pointId !== null && firstServed.has(row.pointId))) {
       if (row.pointId !== null) firstServed.add(row.pointId);
-      const counts = population.serveSide === null ? unknownSide.firstIn : sides[population.serveSide].firstIn;
-      counts.n++;
-      counts.m += Number(result === "in");
-      estimated ||= usesEstimate;
+      if (result !== null) {
+        const counts = population.serveSide === null ? unknownSide.firstIn : sides[population.serveSide].firstIn;
+        counts.n++;
+        counts.m += Number(result === "in");
+        estimated ||= usesEstimate;
+      }
     }
     if (population.pointOutcome !== null && row.pointId !== null) {
       const known = points.get(row.pointId);

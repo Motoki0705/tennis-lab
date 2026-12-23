@@ -74,18 +74,16 @@ export function formatValue(value: number, unit: MetricUnit): string {
   }
 }
 
-const POINT_CALL = ["0", "1", "2", "3"];
+/** Points that win a soft tennis game, by two. Deuce starts when both sides are one point below. */
+export const POINTS_TO_WIN = { regular: 4, final: 7 } as const;
 
-/** Soft tennis point call, e.g. "2-1" or "デュース". */
-export function pointCall(score: PointScore, serverSide: SideId | null): string {
-  const a = score.points.A;
-  const b = score.points.B;
-  if (a >= 3 && b >= 3) {
-    if (a === b) return "デュース";
-    const lead: SideId = a > b ? "A" : "B";
-    return serverSide === null ? `アドバンテージ${lead}` : lead === serverSide ? "アドバンテージサーバー" : "アドバンテージレシーバー";
-  }
-  return `${POINT_CALL[a] ?? a}-${POINT_CALL[b] ?? b}`;
+/** Soft tennis point call, e.g. "2-1" or "デュース". The count alone when the game, and so its deuce, is unknown. */
+export function pointCall(score: PointScore, serverSide: SideId | null, finalGame: boolean | undefined): string {
+  const { A: a, B: b } = score.points;
+  if (finalGame === undefined || Math.min(a, b) < POINTS_TO_WIN[finalGame ? "final" : "regular"] - 1) return `${a}-${b}`;
+  if (a === b) return "デュース";
+  const lead: SideId = a > b ? "A" : "B";
+  return serverSide === null ? `アドバンテージ${lead}` : lead === serverSide ? "アドバンテージサーバー" : "アドバンテージレシーバー";
 }
 
 export function formatDate(iso: string | null): string {

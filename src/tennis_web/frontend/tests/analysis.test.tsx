@@ -422,11 +422,22 @@ test("a served point whose side one serve leaves unknown counts once on the side
   assert.deepEqual(firsts.sides[side].firstIn, { n: 1, m: 0 });
   assert.deepEqual(firsts.unknownSide.firstIn, { n: 0, m: 0 });
   assert.equal(firsts.landings.length, [fault, again].filter((r) => r.landing !== null).length);
+  // The same with the first result unknown: the saved cell holds the point, so the later serve does not take its place.
+  const unknownResult: ServeAnalysisRow = { ...fault, id: "first-unknown", practicalPopulation: { ...population, result: null } };
+  const held = serveSummary([unknownResult, again], population.playerId!);
+  assert.deepEqual([held.sides[side].firstIn, held.sides[other].firstIn, held.unknownSide.firstIn], Array(3).fill({ n: 0, m: 0 }));
   // Two known sides of one point still contradict each other.
   const opposite: ServeAnalysisRow = { ...unknown, id: "opposite", practicalPopulation: { ...population, serveSide: other } };
   for (const rows of [[row, opposite], [unknown, row, opposite]]) {
     assert.throws(() => serveSummary(rows, population.playerId!), /disagree on its side or outcome/);
   }
+});
+
+test("the points of a final game are called by its own count, not as deuce from 3-3", () => {
+  const calls = pages.flatMap((page) => page.points).filter(({ context }) => context.startsWith("ファイナルゲーム")).map(({ context }) => context.split(" · ")[1]);
+  assert.ok(calls.includes("3-3") && calls.includes("4-3"), calls.join());
+  // No demo final reaches 6-6.
+  assert.deepEqual(calls.filter((call) => !/^[0-6]-[0-6]$/.test(call)), []);
 });
 
 test("placement leaves out serves and splits the landings called in by depth", () => {

@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { apiMetricId, metricPresentation, reasonLabel } from "../src/lib/contract/statistics-copy";
 import copy from "../src/lib/contract/statistics-ja.json";
-import { shotResultLabel } from "../src/lib/format";
+import { pointCall, shotResultLabel } from "../src/lib/format";
 
 test("metric copy distinguishes count from rate and supports scoped API IDs", () => {
   assert.equal(metricPresentation("serve.ace_count").label, "サービスエース数");
@@ -48,4 +48,16 @@ test("an unknown landing call is never labelled as in", () => {
   assert.deepEqual(shotResultLabel({ netFault: false, landing: { ...base, call: "out" } }), { text: "アウト", error: true });
   assert.equal(shotResultLabel({ netFault: false, landing: null }).text, "着地不明");
   assert.deepEqual(shotResultLabel({ netFault: true, landing: null }), { text: "ネット", error: true });
+});
+
+test("deuce and advantage start at 3-3 in a regular game and at 6-6 in the final game", () => {
+  const call = (A: number, B: number, finalGame: boolean | undefined, server: "A" | "B" | null = "A") =>
+    pointCall({ games: { A: 0, B: 0 }, points: { A, B } }, server, finalGame);
+  assert.deepEqual([call(0, 0, false), call(2, 3, false), call(3, 3, false)], ["0-0", "2-3", "デュース"]);
+  assert.deepEqual([call(4, 3, false), call(3, 4, false), call(3, 4, false, null)],
+    ["アドバンテージサーバー", "アドバンテージレシーバー", "アドバンテージB"]);
+  // The final game of a real match: these were called デュース and アドバンテージ.
+  assert.deepEqual([[3, 3], [3, 4], [3, 6], [4, 6], [5, 6]].map(([a, b]) => call(a, b, true)), ["3-3", "3-4", "3-6", "4-6", "5-6"]);
+  assert.deepEqual([call(6, 6, true), call(7, 6, true), call(6, 7, true)], ["デュース", "アドバンテージサーバー", "アドバンテージレシーバー"]);
+  assert.equal(call(3, 3, undefined), "3-3");
 });
