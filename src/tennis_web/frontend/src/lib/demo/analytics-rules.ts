@@ -295,7 +295,7 @@ export type EvidenceBase = Omit<
 >;
 
 /**
- * `_cell` and `metric_value`: a rate with an outcome-dependent exclusion is a
+ * `evaluate_cell` and `metric_value`: a rate with an outcome-dependent exclusion is a
  * range even when nothing was counted; otherwise any counted reference makes a
  * reference value, and only an exact, complete count with nothing unresolved
  * is confirmed.
