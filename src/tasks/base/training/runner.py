@@ -198,6 +198,10 @@ class BaseTrainingRunner:
         *fresh* trainer: epoch 0, new optimizer, new LR schedule. This is the
         fine-tune-from-pretrained path (e.g. refine a converged model with an
         added loss term without the from-scratch dynamics).
+
+        ``self.model`` must match the checkpoint exactly: a missing tensor would
+        silently start from random weights. Training-only state outside it, such
+        as a GAN discriminator or a loss buffer, may differ and is printed.
         """
         init_path = config.run.init_weights
         if init_path is None:
@@ -212,22 +216,26 @@ class BaseTrainingRunner:
             raise TypeError(
                 f"init_weights checkpoint {init_path} 'state_dict' must be a mapping."
             )
-        result = lightning_module.load_state_dict(state_dict, strict=False)
-        missing = list(result.missing_keys)
-        unexpected = list(result.unexpected_keys)
-        loaded = len(state_dict) - len(unexpected)
-        print(
-            f"[init_weights] loaded {loaded}/{len(state_dict)} tensors from "
-            f"{init_path} (missing={len(missing)}, unexpected={len(unexpected)})"
-        )
-        # A near-empty load means the checkpoint does not match this model:
-        # fail loudly rather than silently fine-tuning from random weights.
-        if loaded < 0.5 * len(state_dict):
-            raise RuntimeError(
-                f"init_weights loaded only {loaded}/{len(state_dict)} tensors; "
-                f"checkpoint likely does not match the model. missing[:5]={missing[:5]} "
-                f"unexpected[:5]={unexpected[:5]}"
+        if not isinstance(getattr(lightning_module, "model", None), torch.nn.Module):
+            raise TypeError(
+                f"run.init_weights requires {type(lightning_module).__name__} to "
+                "define its network as self.model."
             )
+        result = lightning_module.load_state_dict(state_dict, strict=False)
+        missing = [key for key in result.missing_keys if key.startswith("model.")]
+        unexpected = [key for key in result.unexpected_keys if key.startswith("model.")]
+        if missing or unexpected:
+            raise RuntimeError(
+                f"init_weights checkpoint {init_path} does not match the model: "
+                f"{len(missing)} model tensors are absent from the checkpoint "
+                f"{missing[:5]}, {len(unexpected)} checkpoint tensors are not in the "
+                f"model {unexpected[:5]}. Use the model configuration of that checkpoint."
+            )
+        print(
+            f"[init_weights] loaded {len(state_dict) - len(result.unexpected_keys)} "
+            f"tensors from {init_path}; training-only state left at its initial value: "
+            f"{result.missing_keys}, not used: {result.unexpected_keys}"
+        )
 
     def maybe_compile_models(
         self,
