@@ -2,7 +2,15 @@
 # Plan anywhere. Submit one stage from a clean checkout of the committed revision on meiji-ia.
 set -euo pipefail
 umask 077
-if [[ ${2:-} == e020 ]]; then
+if [[ ${2:-} == e021 ]]; then
+    [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 == pilot ]] || exit 2
+    [[ $# == 3 || -n $4 ]] || exit 2
+    minutes=60
+    script=pilot.sh
+    prior=${4:-}
+    args=(run "$prior")
+    experiment=e021-pilot
+elif [[ ${2:-} == e020 ]]; then
     [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 =~ ^(val|a512|a768|a1024|b1024)$ ]] || exit 2
     minutes=100
     if [[ $3 == b1024 ]]; then minutes=160; fi
@@ -60,6 +68,9 @@ if [[ $1 == plan ]]; then
     exit 0
 fi
 [[ -z "$(git status --porcelain --untracked-files=no)" ]]
+if [[ $2 == e021 ]]; then
+    bash "src/tasks/mono_scene_fm/scripts/meiji/$script" check "$prior"
+fi
 nvidia-smi
 jobs=$(bjobs -u all -q gpu -noheader -o 'jobid stat' 2>&1)
 printf '%s\n' "$jobs"

@@ -8,7 +8,7 @@ import torch
 from src.utils.io import save_json
 
 from ..generate_dataset.synthetic_views import build
-from ..training.pilot import COUNT, config, load, score, train
+from ..training.pilot import COUNT, check_inputs, config, load, score, train
 
 
 def main() -> None:
@@ -17,23 +17,39 @@ def main() -> None:
     gen = stages.add_parser("generate")
     gen.add_argument("--count", type=int, default=COUNT)
     fit = stages.add_parser("train")
-    fit.add_argument("--dataset", type=Path, required=True)
-    fit.add_argument("--resume", type=Path)
+    check = stages.add_parser("check")
+    check.add_argument("--digest", required=True)
+    for sub in (fit, check):
+        sub.add_argument("--dataset", type=Path, required=True)
+        sub.add_argument("--resume", type=Path)
     evaluate = stages.add_parser("score")
+    for sub in (evaluate, check):
+        sub.add_argument("--teacher-dir", type=Path)
     evaluate.add_argument("--checkpoint", type=Path, required=True)
     for sub in (gen, fit, evaluate):
         sub.add_argument("--output", type=Path, required=True)
-    for sub in (gen, evaluate):
+    for sub in (gen, evaluate, check):
         sub.add_argument("--data", type=Path, default=Path("data"))
         sub.add_argument("--ball-dir", type=Path, required=True)
     for sub in (fit, evaluate):
         sub.add_argument("--device", choices=["cpu", "cuda"], required=True)
+    for sub in (fit, evaluate, check):
         sub.add_argument("--ckpt", type=Path, default=Path("ckpt"))
     args = parser.parse_args()
     if args.stage == "generate":
         torch.set_num_threads(1)
         result = build(args.data, args.ball_dir, args.output, args.count)
         print(f"{len(result['clips'])} clips, {args.count} intervals")
+    elif args.stage == "check":
+        check_inputs(
+            args.dataset,
+            args.digest,
+            args.data,
+            args.ball_dir,
+            args.teacher_dir,
+            args.ckpt,
+            args.resume,
+        )
     elif args.stage == "train":
         examples, digest = load(args.dataset)
         print(
@@ -56,6 +72,7 @@ def main() -> None:
             args.ball_dir,
             torch.device(args.device),
             args.ckpt,
+            teacher_dir=args.teacher_dir,
         )
         print(save_json(result, args.output))
 

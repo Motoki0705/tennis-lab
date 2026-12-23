@@ -19,6 +19,7 @@ from ..generate_dataset.inputs import CAMERAS, court_rotation
 from ..generate_dataset.synthetic import STRIDE
 from ..generate_dataset.synthetic_views import SOURCE, VERSION, train_views
 from ..inference.euler import generate
+from ..models.feedback import SMPL_SHA
 from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from .runner import Updater, lr_factor, order_at
@@ -112,6 +113,39 @@ def _restore(path: Path, cfg: FlowConfig, device: torch.device) -> Row:
     ):
         raise ValueError("Incompatible pilot checkpoint")
     return saved
+
+
+def check_inputs(
+    dataset: Path,
+    digest: str,
+    data: Path,
+    ball_dir: Path,
+    teacher_dir: Path | None,
+    ckpt: Path,
+    resume: Path | None,
+) -> None:
+    """CPU preflight for the pinned E021 pilot before reserving the A100."""
+    FileRef(ckpt / "body_models/smplx/SMPLX_NEUTRAL.npz", SMPL_SHA).verify()
+    cfg = config()
+    if (cfg.updates, cfg.checkpoint_every) != (6000, 1000):
+        raise ValueError("Unexpected E021 schedule")
+    if load(dataset)[1] != digest:
+        raise ValueError("Unexpected E021 synthetic manifest")
+    # Exhaust the exact train-only reader used for scoring, including file digests.
+    for _ in train_views(data, ball_dir, teacher_dir):
+        pass
+    if resume is not None:
+        saved = _restore(resume, cfg, torch.device("cpu"))
+        if (
+            saved["digest"] != digest
+            or saved["device"] != "cuda"
+            or resume.name != f"step-{saved['step']}.pt"
+        ):
+            raise ValueError("Incompatible E021 checkpoint")
+        if saved["step"] == cfg.updates:
+            for name in ("config.json", "metrics.jsonl"):
+                if not resume.with_name(name).is_file():
+                    raise FileNotFoundError(resume.with_name(name))
 
 
 def train(
@@ -215,7 +249,13 @@ def decision(ball: float, depth: float, reverse: float) -> bool:
 
 
 def score(
-    checkpoint: Path, data: Path, ball_dir: Path, device: torch.device, ckpt: Path
+    checkpoint: Path,
+    data: Path,
+    ball_dir: Path,
+    device: torch.device,
+    ckpt: Path,
+    *,
+    teacher_dir: Path | None = None,
 ) -> Row:
     cfg = config()
     saved = _restore(checkpoint, cfg, device)
@@ -227,7 +267,7 @@ def score(
     model.to(device).eval()
     stats = Statistics(Scene(*saved["mean"]), Scene(*saved["std"])).to(device)
     views: dict[str, dict[str, list[float]]] = {}
-    for row, table, obs, teacher in train_views(data, ball_dir):
+    for row, table, obs, teacher in train_views(data, ball_dir, teacher_dir):
         camera = torch.tensor(
             np.column_stack((table["K"], table["R"], table["t"])), dtype=torch.float32
         )

@@ -29,11 +29,15 @@ Layout = tuple[list[Pattern], list[int]]
 
 
 def train_views(
-    data: Path, ball_dir: Path
+    data: Path, ball_dir: Path, teacher_dir: Path | None = None
 ) -> Iterator[tuple[Row, Arrays, np.ndarray, Arrays]]:
     source = VideoInputs(data)
     balls = BallStore(source, ball_dir)
-    directory = source.inputs.parent / "teacher"
+    directory = (
+        teacher_dir.resolve(strict=True)
+        if teacher_dir is not None
+        else source.inputs.parent / "teacher"
+    )
     manifest = FileRef(directory / "manifest.json", TEACHER).read_json()
     targets = {r["file"]: r for r in manifest["examples"] if r["split"] == "train"}
     rows = [r for r in source.rows if r["split"] == "train"]
