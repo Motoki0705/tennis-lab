@@ -26,7 +26,7 @@ errors = []
 for mounted in (True, False):
     try:
         remove_tree(tree, identity(tree))
-    except CleanupError as exc:
+    except (OSError, CleanupError) as exc:
         errors.append(str(exc))
     if mounted:
         subprocess.run(['umount', str(point)], check=True)
@@ -65,9 +65,9 @@ def test_a_bind_mount_is_refused_and_removal_resumes_once_it_is_gone(
         timeout=20,
     )
     assert result.returncode == 0, result.stderr
-    (error,) = json.loads(result.stdout)
-    assert "./inner" in error and f"'{kind}'" in error, error
-    assert not tree.exists()
     assert (outside / "directory/data").read_text() == "external"
     assert (outside / "directory").stat().st_mode & 0o777 == 0o555
     assert (outside / "file").read_text() == "outside"
+    (error,) = json.loads(result.stdout)
+    assert "./inner" in error and f"'{kind}'" in error, error
+    assert not tree.exists()
