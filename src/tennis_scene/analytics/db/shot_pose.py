@@ -8,7 +8,7 @@ from pathlib import Path
 
 from sqlalchemy import Connection, Engine, select
 
-from src.tennis_scene.analytics.db.models import MatchContext, ShotPoseSample
+from src.tennis_scene.analytics.db.models import Base, MatchContext
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
@@ -26,7 +26,7 @@ from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
-_SAMPLES = ShotPoseSample.__table__
+_SAMPLES = Base.metadata.tables[SHOT_POSE_TABLE]
 # The windowed skeleton is read only for the shots a caller draws.
 SUMMARY_COLUMNS = tuple(column for column in _SAMPLES.c if column.name != "skeleton_json")
 

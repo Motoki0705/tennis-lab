@@ -9,7 +9,7 @@ Subcommands (see README.md for the policy and the report schema):
 ``apply-auto`` only deletes branch refs that have no worktree; it never removes a
 worktree. This legacy command's worktree deletion requires explicit ``delete``
 and a completely clean tree. Creation-based forced expiry is handled separately
-by ``spin worktrees cleanup`` (see ../worktree_cleanup/README.md).
+by ``tl worktree-cleanup cleanup`` (see ../worktree_cleanup/README.md).
 
 Common options: --repo DIR (default: main checkout of the cwd's repository),
 --config FILE (default: config.toml next to this script), --state-dir DIR
@@ -22,7 +22,7 @@ Exit status: 0 on success, 1 when a probe or a deletion failed or was refused,
 from __future__ import annotations
 
 if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
-    import sys
+    import sys  # type: ignore[unreachable]
 
     sys.stderr.write(
         '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '

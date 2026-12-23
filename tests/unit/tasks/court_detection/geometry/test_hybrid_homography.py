@@ -113,7 +113,7 @@ def test_line_corrects_biased_kp_and_excludes_confident_outliers(
     assert tuple(np.flatnonzero(result.selected)) == result.best.selection_history[-1]
     if support_method == "candidate_subsets":
         assert result.solve_diagnostics
-        winning = [solve for solve in result.solve_diagnostics if solve["stop_reason"] == "converged" and
+        winning: list[dict[str, Any]] = [solve for solve in result.solve_diagnostics if solve["stop_reason"] == "converged" and
                    np.allclose(solve["fitted_homography"], result.matrix)]
         assert len(winning) >= 1
         assert winning[0]["selected_indices"] == np.flatnonzero(result.selected).tolist()
@@ -159,7 +159,7 @@ def test_new_support_candidate_recovers_after_fixed_set_becomes_inconsistent() -
         image_size_hw=(320, 320), config=config)
     assert result.matrix is not None and result.status == "ok"
     assert np.max(np.linalg.norm(result.projected - truth, axis=1)) < 1.
-    winning = next(s for s in result.solve_diagnostics if s["stop_reason"] == "converged"
+    winning: dict[str, Any] = next(s for s in result.solve_diagnostics if s["stop_reason"] == "converged"
                    and np.allclose(s["fitted_homography"], result.matrix))
     assert winning["parent_candidate_id"] is not None
     parent = result.solve_diagnostics[cast(int, winning["parent_candidate_id"])]

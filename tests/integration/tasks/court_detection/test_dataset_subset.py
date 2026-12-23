@@ -19,6 +19,9 @@ from src.tasks.court_detection.configuration import (
 from src.tasks.court_detection.data.contracts import CourtSampleRecord
 from src.tasks.court_detection.data.datamodule import CourtDetectionDataModule
 from src.tasks.court_detection.data.inputs.factory import build_court_input
+from src.tasks.court_detection.data.inputs.synthetic_court_dataset_subset import (
+    SyntheticCourtDatasetSubsetInput,
+)
 from src.tasks.court_detection.scaling.provenance import data_condition
 from src.tasks.court_detection.scaling.real_split import (
     make_original_val_registry,
@@ -203,6 +206,7 @@ def test_subset_cpu_train_and_exact_checkpoint_evaluation(
     # A second selection from the validation trajectory replaces the saved val,
     # while the checkpoint still authenticates the original train/val manifests.
     source = dm._train_pipelines["synthetic_court"].input_layer
+    assert isinstance(source, SyntheticCourtDatasetSubsetInput)
     training_group = source.records("train")[0].payload["trajectory_group_id"]
     candidates = [
         record
@@ -284,6 +288,7 @@ def test_subset_rejects_disjoint_frames_on_the_same_trajectory(tmp_path, scale_v
     source_config = CourtTrainingConfig.from_config(config).data.source
     assert isinstance(source_config, SyntheticCourtDatasetSubsetSourceConfig)
     selected = build_court_input(source_config)
+    assert isinstance(selected, SyntheticCourtDatasetSubsetInput)
     ids = {record.sample_id for record in records}
     group = records[0].payload["trajectory_group_id"]
     candidate = next(

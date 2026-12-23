@@ -11,9 +11,12 @@ Notes:
     - BLCS inputs are abstract 2D observations, so each panel renders the
       camera view: projected court lines plus the ball UV trajectory in
       normalized image coordinates.
-    - The base sample is built once per scene with `augment=False` and a
-      per-sample-seeded scene RNG, keeping camera selection and the window
-      crop identical across rows; each augmented row then applies
+    - `preview.split=train` reads the scenes and random windows of training, so
+      a sample index names the same scene there; other splits are read like
+      evaluation.
+    - The base sample is built once per scene without observation augmentation
+      and with a per-sample-seeded scene RNG, keeping camera selection and the
+      window crop identical across rows; each augmented row then applies
       `BLCSBallObservationAugmentation` (all blocks enabled) to that same
       sample under a different torch seed.
     - Rows: original + `preview.num_augmented` draws; columns: up to
@@ -30,7 +33,7 @@ import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 
 from src.tasks.base.visualization.preview import (
     enable_all_augmentation_blocks,
@@ -68,12 +71,14 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry point
     output_dir.mkdir(parents=True, exist_ok=True)
 
     split_name = preview.split
+    # `augment` also decides which scenes are long enough and how windows are
+    # drawn, so train needs it even though every row starts from a clean sample.
     dataset = BallTrajectoryDataset(
         scene_dir=preview.scene_dir,
         split_file=f"{split_name}.txt",
-        config=cfg,
+        config=OmegaConf.merge(cfg, {"data": {"augmentation": {"enabled": False}}}),
         seed=preview.seed,
-        augment=False,
+        augment=split_name == "train",
     )
     augmentation = BLCSBallObservationAugmentation(
         enable_all_augmentation_blocks(cfg.data.augmentation)
@@ -87,8 +92,8 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry point
     )
     manifest: list[dict[str, Any]] = []
     for sample_index in sample_indices:
-        # Seed the scene RNG so camera selection and the (center) window draw
-        # are reproducible per sample; augmentation draws use torch seeds.
+        # Seed the scene RNG so camera selection and the window draw are
+        # reproducible per sample; augmentation draws use torch seeds.
         dataset.rng = np.random.default_rng(seed + sample_index)
         base_sample = dataset[sample_index]
 

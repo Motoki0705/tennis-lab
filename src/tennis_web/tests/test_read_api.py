@@ -12,9 +12,10 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg.errors import ReadOnlySqlTransaction
-from sqlalchemy import Engine, insert, inspect, select, text, update
+from sqlalchemy import Engine, delete, insert, inspect, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -404,7 +405,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert strict_summary == {**summary, "source": {**summary["source"], "fallbackReason": None}}
         assert client.get("/v0/matches").json() == [strict_summary]
         with postgres_db.begin() as connection:
-            connection.execute(PublishedMatchSummary.__table__.delete())
+            connection.execute(delete(PublishedMatchSummary))
         assert client.get("/v0/matches").status_code == 503
         assert client.get(route).status_code == 200
         assert web_admin(["publish-match-list", str(match_id)], url=postgres_db.url, schema=schema) == 0
@@ -1370,12 +1371,14 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
         [published] = client.get("/v0/matches").raise_for_status().json()
         assert published["metricsStatus"] == "current"
         assert published["source"]["generation"] == generation["generation"]
-        with client.app.state.engine.connect() as reader:
+        app = client.app
+        assert isinstance(app, FastAPI)
+        with app.state.engine.connect() as reader:
             match = dict(
                 reader.execute(select(MatchContext).where(MatchContext.id == match_id))
                 .mappings().one()
             )
-            reads = client.app.state.match_reads
+            reads = app.state.match_reads
             cached = reads.read(reader, match)
             with postgres_db.begin() as connection:
                 assert statistics_evidence(

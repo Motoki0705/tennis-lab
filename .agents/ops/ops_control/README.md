@@ -1,23 +1,23 @@
 # 運用ジョブの制御
 
-`spin ops` の実処理と対象表の正本。[targets.py](targets.py) が常駐 service と timer＋oneshot service を
+`tl ops` の実処理と対象表の正本。[targets.py](targets.py) が常駐 service と timer＋oneshot service を
 宣言する。[systemd.py](systemd.py) が user manager と unit の状態を取得し、
-[control.py](control.py) が開始・停止手順と照合を実行する。[.spin](../../../.spin/README.md) は引数を渡す入口。
+[control.py](control.py) が開始・停止手順と照合を実行する。[`spin ops`](../../../.spin/README.md) は同じ引数を `tl ops` へ渡す。
 
 ## 操作
 
 ```bash
-spin ops status                         # 全登録対象
-spin ops status cleanup
-spin ops install --dry-run              # bus不要、リンク予定だけ表示
-spin ops install                        # 全unitのリンク・更新とdaemon-reloadだけ
-spin ops install git-sync               # 指定対象のunitだけ導入
-spin ops on git-sync
-spin ops off cleanup
-spin ops run cleanup                     # timerの有効化を変えずoneshotを単発実行
-spin ops logs storage-tier --lines 100
-spin ops logs d-capacity --follow
-spin ops legacy                          # tl の外で動く旧コードの一覧。あれば非0
+tl ops status                         # 全登録対象
+tl ops status cleanup
+tl ops install --dry-run              # bus不要、リンク予定だけ表示
+tl ops install                        # 全unitのリンク・更新とdaemon-reloadだけ
+tl ops install git-sync               # 指定対象のunitだけ導入
+tl ops on git-sync
+tl ops off cleanup
+tl ops run cleanup                     # timerの有効化を変えずoneshotを単発実行
+tl ops logs storage-tier --lines 100
+tl ops logs d-capacity --follow
+tl ops legacy                          # tl の外で動く旧コードの一覧。あれば非0
 ```
 
 `status` / `install` の対象省略は全対象。`on` / `off` / `run` / `logs` は対象を必須とする。
@@ -142,7 +142,7 @@ systemctl --user daemon-reload
 systemctl --user show "$unit" -p ActiveState -p UnitFileState -p LoadState
 ```
 
-停止とリンクの解消を確認後、`spin ops install --dry-run` で残存検査をやり直す。
+停止とリンクの解消を確認後、`tl ops install --dry-run` で残存検査をやり直す。
 timerを伴うunitは対象のstemごとに停止・無効化・リンク削除を行い、最後にdaemon-reloadする。
 
 ```bash

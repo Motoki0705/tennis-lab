@@ -72,7 +72,8 @@ def test_saved_predictions_draw_native_geometry_without_state_changes(
         assert image.size == (receipt.width, receipt.height)
         if drawing == "prediction" and task == "ball":
             # The yellow marker is present in actual encoded pixels, not just metadata.
-            assert any(r > b + 80 and g > b + 80 for r, g, b in image.getdata())
+            pixels: Any = image.getdata()  # Pillow declares an opaque C object.
+            assert any(r > b + 80 and g > b + 80 for r, g, b in pixels)
     path = env.layout.artifact_path(receipt.image)
     identity = (path.stat().st_ino, path.stat().st_mtime_ns)
     assert preview_prediction(env.layout, env.plan, op) == reference
