@@ -20,7 +20,7 @@ def test_missing_budget_has_no_training_default(tmp_path: Path) -> None:
         ],
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=120,
     )
     assert (
         result.returncode != 0

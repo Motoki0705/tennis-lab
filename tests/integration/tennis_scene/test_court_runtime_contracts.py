@@ -29,6 +29,7 @@ from src.tennis_scene.pipeline.runtime.execution_plan import (
     ExecutionPlan,
 )
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
     InferenceRuntime,
     model_identities,
 )
@@ -115,6 +116,7 @@ def test_dinov3_appearance_with_other_implementation_is_not_shared(tmp_path: Pat
         (repo / "hubconf.py").write_text(f"# implementation {label}\n")
         selected = replace(cfg, roots=replace(cfg.roots, external_asset_root=root))
         node = next(n for n in standard_definition(selected, source(tmp_path, label, 1), code_identity="fixed") if n.name == "player_association")
+        assert isinstance(node.component, InferenceComponent)
         spec = node.component.model_specs()["encoder"]
         specs.append(replace(spec, factory=lambda tag=label: SimpleNamespace(tag=tag)))
     a, b = ("a", "appearance"), ("b", "appearance")
@@ -133,6 +135,7 @@ def test_disabled_dinov3_appearance_does_not_require_its_repository(tmp_path: Pa
         roots=replace(cfg.roots, external_asset_root=tmp_path / "absent-appearance-code"))
     nodes = standard_definition(cfg, source(tmp_path, "disabled", 1), code_identity="fixed")
     association = next(node for node in nodes if node.name == "player_association")
+    assert isinstance(association.component, InferenceComponent)
     assert association.component.model_specs() == {}
 
 

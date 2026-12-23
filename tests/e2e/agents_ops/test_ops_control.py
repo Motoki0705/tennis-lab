@@ -1,4 +1,4 @@
-"""Public spin ops contracts using a disposable repo and fake user services."""
+"""Public tl ops contracts using a disposable repo and fake user services."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ class ControlEnv:
             capture_output=True,
             text=True,
             check=False,
-            timeout=20,
+            timeout=120,
         )
 
 

@@ -1,16 +1,27 @@
-"""Source-complete inspectable configuration-contract catalog."""
+"""Source-complete inspectable configuration-contract catalog.
+
+Each function reads the whole source tree and imports its configuration modules
+on the first call, then returns the same value for the rest of the process.
+Importing this module does neither.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 
 import src.utils.configuration.discovery as configuration_discovery
 from src.utils.configuration.contracts import (
+    ContractDeclarationCollector,
+    ContractDeclarations,
     RuntimeBoundaryReference,
-    discover_boundary_authorities,
-    discover_configuration_contracts,
-    discover_contract_declarations,
+    SourceIndex,
+    SourceIndexBuilder,
+    TypedAdapterContract,
+    bind_boundary_authorities,
+    inspect_declared_contracts,
 )
+from src.utils.configuration.sources import iter_source_modules
 from src.utils.paths import PROJECT_ROOT
 
 _SOURCE_ROOT = (PROJECT_ROOT / "src").resolve()
@@ -28,8 +39,6 @@ _CANONICAL_SYNTHETIC_MODULES = frozenset(
         "src.synthetic_data_generation.scripts.visualize_scene_reveal",
     }
 )
-SOURCE_CONTRACT_DECLARATIONS = discover_contract_declarations(_SOURCE_ROOT)
-ADAPTER_CONTRACTS = discover_configuration_contracts(_SOURCE_ROOT)
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,10 +53,46 @@ class RuntimeBoundaryContract:
     path_role_authorities: tuple[str, ...]
 
 
-def _boundary_contracts() -> tuple[RuntimeBoundaryContract, ...]:
+@dataclass(frozen=True, slots=True)
+class _SourceScan:
+    """Everything the catalog extracts from one pass over the source."""
+
+    declarations: ContractDeclarations
+    boundaries: tuple[configuration_discovery.DiscoveredRuntimeBoundary, ...]
+    index: SourceIndex
+
+
+@cache
+def _source_scan() -> _SourceScan:
+    declarations = ContractDeclarationCollector()
+    boundaries = configuration_discovery.RuntimeBoundaryCollector()
+    index = SourceIndexBuilder()
+    for source in iter_source_modules(_SOURCE_ROOT):
+        declarations.add(source)
+        boundaries.add(source)
+        index.add(source)
+    return _SourceScan(
+        declarations.declarations(), boundaries.boundaries(), index.index()
+    )
+
+
+def source_contract_declarations() -> ContractDeclarations:
+    """Return every adapter and schema declared in source."""
+    return _source_scan().declarations
+
+
+@cache
+def adapter_contracts() -> tuple[TypedAdapterContract, ...]:
+    """Return the inspected contract of every declared adapter and schema."""
+    return inspect_declared_contracts(_SOURCE_ROOT, source_contract_declarations())
+
+
+@cache
+def boundary_contracts() -> tuple[RuntimeBoundaryContract, ...]:
+    """Return the authorities bound to every published runtime boundary."""
     discovered = tuple(
         boundary
-        for boundary in configuration_discovery.discover_runtime_boundaries(_SOURCE_ROOT)
+        for boundary in _source_scan().boundaries
         if not boundary.module.startswith("src.synthetic_data_generation.")
         or boundary.module in _CANONICAL_SYNTHETIC_MODULES
     )
@@ -62,13 +107,11 @@ def _boundary_contracts() -> tuple[RuntimeBoundaryContract, ...]:
         )
         for boundary in discovered
     )
-    bindings = discover_boundary_authorities(
-        _SOURCE_ROOT,
-        references,
-        ADAPTER_CONTRACTS,
+    bindings = bind_boundary_authorities(
+        _source_scan().index, references, adapter_contracts()
     )
     contracts_by_symbol = {
-        contract.adapter_symbol: contract for contract in ADAPTER_CONTRACTS
+        contract.adapter_symbol: contract for contract in adapter_contracts()
     }
     contracts: list[RuntimeBoundaryContract] = []
     for boundary in discovered:
@@ -123,11 +166,9 @@ def _boundary_contracts() -> tuple[RuntimeBoundaryContract, ...]:
     return tuple(contracts)
 
 
-BOUNDARY_CONTRACTS = _boundary_contracts()
-
 __all__ = [
-    "ADAPTER_CONTRACTS",
-    "BOUNDARY_CONTRACTS",
     "RuntimeBoundaryContract",
-    "SOURCE_CONTRACT_DECLARATIONS",
+    "adapter_contracts",
+    "boundary_contracts",
+    "source_contract_declarations",
 ]

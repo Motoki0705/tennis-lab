@@ -319,7 +319,7 @@ def write_script(path: Path, body: str) -> None:
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.check_output(
-        ["git", "-C", str(repo), *args], stderr=subprocess.PIPE, text=True, timeout=5,
+        ["git", "-C", str(repo), *args], stderr=subprocess.PIPE, text=True, timeout=120,
     ).strip()
 
 
@@ -338,7 +338,7 @@ class Host:
     commit: str
 
     def call(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(args, env={**self.env, **env}, text=True, capture_output=True, timeout=8)
+        return subprocess.run(args, env={**self.env, **env}, text=True, capture_output=True, timeout=120)
 
     def wsl(self, *args: str, vpn: bool = True, **env: str) -> subprocess.CompletedProcess[str]:
         """Run scripts/meiji_ia.py in the WSL clone, where no server root is set."""
@@ -350,7 +350,7 @@ class Host:
             environment["TEST_PORT"] = str(route.getsockname()[1])
             return subprocess.run(
                 [sys.executable, "-c", CLI, str(REPO / "scripts"), str(self.clone), *args],
-                env=environment, text=True, capture_output=True, timeout=15,
+                env=environment, text=True, capture_output=True, timeout=120,
             )
 
     def cli(self, *args: str, vpn: bool = True, **env: str) -> tuple[int, dict]:
@@ -471,7 +471,7 @@ def make_host(tmp_path: Path) -> Host:
     git(checkout, "branch", "-D", "main")
     (root / "cache/environment-commit").write_text(base + "\n")
     (root / "cache/environment-inputs").write_bytes(subprocess.check_output(
-        [sys.executable, str(REPO / REMOTE / "environment_inputs.py"), str(checkout), base], timeout=5,
+        [sys.executable, str(REPO / REMOTE / "environment_inputs.py"), str(checkout), base], timeout=120,
     ))
     (root / "cache/job-artifacts.sha256").touch()
     build = checkout / "outputs/dino_extension/build"

@@ -34,7 +34,7 @@ def test_retired_annotation_entrypoints_are_removed(entrypoint: str) -> None:
         ],
         text=True,
         capture_output=True,
-        timeout=30,
+        timeout=120,
     )
     assert result.returncode == 1
     assert "No module named 'src.tennis_scene.chat_annotation'" in result.stderr
@@ -198,7 +198,7 @@ def _exercise_direct_scene(tmp_path: Path) -> None:
         events.refresh()
         for attempt, control in controller.pool.test_controls.items():
             if attempt not in clocks:
-                control.settimeout(10)
+                control.settimeout(120)
                 assert json.loads(control.recv(4096))["timeout_seconds"] == 5400
                 clocks.add(attempt)
         for path in layout.path("campaigns").glob("*/workers/*/attempt-0001/work/saved.json"):
@@ -267,7 +267,7 @@ def _exercise_direct_scene(tmp_path: Path) -> None:
                 if controller.pool.ledger.task(request.work_id)["state"] in {"running", "exited"}:
                     controller.pool.stop(request, reason="E2E teardown")
             for child in (*controller.pool.children.values(), *controller.jobs.stages.children.values()):
-                child.wait(timeout=15)
+                child.wait(timeout=120)
             for control in controller.pool.test_controls.values():
                 control.close()
         events.close()

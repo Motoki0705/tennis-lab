@@ -94,15 +94,6 @@ class Ball2DAnnotations:
         ):
             raise ValueError("Scoring annotation camera/frame/coordinate axes disagree")
 
-    def validate_for_bundle(self, bundle: FixedInputBundle) -> None:
-        """Scoring must bind the reference to trusted video bytes, not names alone."""
-        self.validate_for_inputs(bundle.inputs)
-        if self.reference.identity.video_sha256 != {
-            video.camera_id: video.sha256 for video in bundle.source.videos
-        }:
-            raise ValueError("Scoring annotation video hash identity disagrees")
-
-
 def load_annotations(
     path: Path, bundle: FixedInputBundle, *, expected_sha256: str
 ) -> Ball2DAnnotations:

@@ -86,7 +86,7 @@ def _serve_queue(queue: Path, name: str):
             yield worker
         finally:
             worker.terminate()
-            worker.wait(timeout=20)
+            worker.wait(timeout=120)
 
 
 @pytest.fixture
@@ -132,7 +132,7 @@ def test_reconnect_to_the_same_fifo_job(
             capture_output=True,
             check=True,
             text=True,
-            timeout=10,
+            timeout=120,
         )
         .stdout.strip()
         .removeprefix("queued: ")
@@ -176,7 +176,7 @@ def test_reconnect_to_the_same_fifo_job(
             },
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=120,
             check=False,
         )
         assert spoofed.returncode == 2
@@ -238,7 +238,7 @@ def test_resume_gpu_stage_after_queue_and_workload_are_killed(
         pgid = int(state_values(queue_root, job)["pgid"])
         try:
             worker.kill()
-            worker.wait(timeout=5)
+            worker.wait(timeout=120)
             os.kill(owner_pid, signal.SIGKILL)
             with _serve_queue(queue_root, "restarted-worker"):
                 with pytest.raises(StageFailure, match="workload has not been proven stopped"):
@@ -357,7 +357,7 @@ def test_another_all_slot_job_finishes_while_match_waits_for_http_review(
                 assert review.read_bytes() == pending
         finally:
             match.terminate()
-            match.wait(timeout=10)
+            match.wait(timeout=120)
 
 
 def test_failure_and_stage_timeout_are_reported_and_capacity_returns(

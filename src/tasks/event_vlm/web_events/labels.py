@@ -278,7 +278,10 @@ def read_labels(value: Any, clip: InputClip) -> ClipLabels:
         or labels.source_ball_annotation_sha256 != clip.ball_sha256
     ):
         raise ValueError("published label identity differs from clip")
-    contacts = [*labels.events, *labels.excluded_events]
+    contacts: list[EventLabel | ExcludedLabel] = [
+        *labels.events,
+        *labels.excluded_events,
+    ]
     if len({item.id for item in contacts}) != len(contacts):
         raise ValueError("duplicate published event ID")
     for event in contacts:

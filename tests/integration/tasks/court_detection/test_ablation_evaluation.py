@@ -65,6 +65,8 @@ def test_checkpoint_evaluation_separates_real_pose_and_enforces_matched_comparis
     assert synthetic["sample_ids"][0].startswith("V3:")
     assert real["sample_ids"] == ["court_val"]
     assert "pose_translation_l2_m" in synthetic["metrics"]
+    # The consistency objective is off, so there is no distance to publish.
+    assert "kp_pose_consistency_distance_px" not in synthetic["metrics"]
     assert not any("pose" in key for key in real["metrics"])
     assert len(synthetic["qualitative"][0]["files"]) == 5
     assert len(real["qualitative"][0]["files"]) == 4

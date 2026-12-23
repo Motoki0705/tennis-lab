@@ -282,8 +282,8 @@ class _NHTRenderer:
                 without_source_images=without_source_images,
             )
             result = self.client.render(request, timeout_seconds=1800)
-            for record in result.records:
-                yield record.camera_id, record.arrays
+            for rendered in result.records:
+                yield rendered.camera_id, rendered.arrays
 
 
 class LocalNHTRenderer(_NHTRenderer):

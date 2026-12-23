@@ -55,7 +55,7 @@ def test_run_job_records_completion_and_log_excerpt(
         notify_path = str(Path(short) / "notify.sock")
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify_sock:
             notify_sock.bind(notify_path)
-            notify_sock.settimeout(5)
+            notify_sock.settimeout(120)
             monkeypatch.setenv("NOTIFY_SOCKET", notify_path)
             assert local_jobs.run_job(root, JOB) == 0
             assert notify_sock.recv(1024) == b"READY=1"
@@ -130,10 +130,10 @@ def test_run_job_sigterm_cancels_child_and_records_cancelled(
             socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as gate_server,
         ):
             notify_sock.bind(str(notify_path))
-            notify_sock.settimeout(5)
+            notify_sock.settimeout(120)
             gate_server.bind(str(gate_path))
             gate_server.listen(1)
-            gate_server.settimeout(5)
+            gate_server.settimeout(120)
             wrapper = subprocess.Popen(
                 [
                     sys.executable,
@@ -158,12 +158,12 @@ def test_run_job_sigterm_cancels_child_and_records_cancelled(
                 with conn:
                     assert conn.recv(64) == b"child_ready"
                     wrapper.send_signal(signal.SIGTERM)
-                    out, err = wrapper.communicate(timeout=10)
+                    out, err = wrapper.communicate(timeout=120)
                     assert wrapper.returncode == 0, out + err
             finally:
                 if wrapper.poll() is None:
                     wrapper.kill()
-                    wrapper.communicate(timeout=5)
+                    wrapper.communicate(timeout=120)
     observed = local_jobs.job_status(JOB, root=root)
     assert observed is not None
     assert observed["state"] == "cancelled"

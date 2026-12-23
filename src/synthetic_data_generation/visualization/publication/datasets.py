@@ -10,6 +10,7 @@ from typing import cast
 import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
+from PIL.GifImagePlugin import GifImageFile
 
 from src.synthetic_data_generation.visualization.overlays import (
     render_court_overlay,
@@ -122,7 +123,7 @@ def write_deterministic_gif(
     )
     with Image.open(output) as reopened:
         if (
-            reopened.format != "GIF"
+            not isinstance(reopened, GifImageFile)
             or reopened.size != (expected_shape[1], expected_shape[0])
             or reopened.n_frames != len(frames)
         ):

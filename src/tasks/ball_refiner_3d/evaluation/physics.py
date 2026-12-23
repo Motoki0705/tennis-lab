@@ -280,7 +280,7 @@ def parameter_report(entries: list[PhysicsParameters]) -> dict[str, Any]:
     if not entries:
         raise ValueError("Require at least one rally")
 
-    def field_of(values: NDArray[np.floating]) -> dict[str, NDArray[np.float64]]:
+    def field_of(values: list[NDArray[np.floating]]) -> dict[str, NDArray[np.float64]]:
         decoded = decode_field(torch.as_tensor(np.stack(values), dtype=torch.float64))
         return {
             "wind": decoded.wind.numpy(),

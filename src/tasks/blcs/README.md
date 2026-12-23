@@ -67,8 +67,10 @@ checkpointの座標契約・設定・state dictの不一致はエラーになり
 尺度・robust遷移点・重み・warmupは `configs/loss/default.yaml` が正本です。
 旧smoothness/gravity prior、終端／閾値指標のキーは廃止しました。
 
-val/testはsplitの全sceneを評価します。`data.seq_len_range` の上限より長いsceneは中央の窓、
-上限以下のsceneは下限より短くても全長を使います。下限より短いsceneを除くのはtrainだけです。
+val/testは、カメラが `data.num_views_range` の下限以上あるsceneをすべて評価します。
+`data.seq_len_range` の上限より長いsceneは中央の窓、上限以下のsceneは下限より短くても全長を使います。
+下限より短いsceneを除くのはtrainだけですが、カメラが足りないsceneはどのsplitでも除きます。
+除いたsceneは、件数と名前を警告に出します。
 checkpointは `val/trajectory_rmse_m` 最小で選択します。新schemaは
 `blcs.physics_metrics.v1`、距離は3軸Euclidean誤差のframe母集団で集約します。
 速度headと位置差分、イベント安全な積分残差、clean再投影と支持数を分けて記録し、

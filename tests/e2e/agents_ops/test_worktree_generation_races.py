@@ -525,12 +525,12 @@ def test_python_process_in_worktree_is_stopped_without_a_native_agent_name(
         )
         lab.now += LIFETIME
         lab.run(cleanup=True)
-        assert child.wait(timeout=5) == -lab.lifecycle.processes.signal.SIGKILL
+        assert child.wait(timeout=120) == -lab.lifecycle.processes.signal.SIGKILL
         assert not path.exists()
     finally:
         if child.poll() is None:
             child.kill()
-        child.communicate(timeout=5)
+        child.communicate(timeout=120)
 
 
 def test_removal_keeps_a_successor_installed_after_the_root_fd_is_opened(

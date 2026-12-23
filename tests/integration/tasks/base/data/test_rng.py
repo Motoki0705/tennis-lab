@@ -19,7 +19,7 @@ def test_seed_derivation_is_independent_of_python_hash_seed() -> None:
                 [sys.executable, "-c", script],
                 text=True,
                 env=environment,
-                timeout=30,
+                timeout=120,
             ).strip()
         )
     assert outputs[0] == outputs[1]

@@ -84,6 +84,8 @@ class PLCSMetrics:
     - Position accuracy (within threshold)
     - Angular accuracy (within threshold)
     - Optional canonical-pose MPJPE, PCK, median, and fixed COCO-17 joint errors
+    - Number of frames evaluated, and of real frames left out because the
+      camera did not observe the player
     """
 
     def __init__(
@@ -118,6 +120,7 @@ class PLCSMetrics:
         self._x_errors: list[Tensor] = []
         self._y_errors: list[Tensor] = []
         self._z_errors: list[Tensor] = []
+        self._excluded_unobserved_frame_count = 0
         self._canonical_error_sum = 0.0
         self._canonical_error_count = 0
         self._canonical_pck_correct = 0
@@ -427,6 +430,9 @@ class PLCSMetrics:
             pred_rotation: Predicted rotation (cos, sin), shape (B, 2) or (B, T, 2).
             target_position: Target normalized position, shape (B, 3) or (B, T, 3).
             target_rotation: Target rotation (cos, sin), shape (B, 2) or (B, T, 2).
+            padding_mask: Frames that are padding (True) and never evaluated.
+            frame_observed: Frames in which the camera observed the player. Other
+                real frames are left out of every metric and counted.
             pred_canonical_pose: Optional predicted canonical COCO-17 pose.
             target_canonical_pose: Optional target canonical COCO-17 pose.
 
@@ -434,6 +440,17 @@ class PLCSMetrics:
             dict: Current batch metrics.
 
         """
+        # Mixed precision passes bfloat16 predictions and autocasts float32 matrix
+        # products to it: 6 cm steps at 10 m. Autocast leaves float64 alone.
+        pred_position, pred_rotation, target_position, target_rotation = (
+            value.detach().to(dtype=torch.float64)
+            for value in (
+                pred_position,
+                pred_rotation,
+                target_position,
+                target_rotation,
+            )
+        )
         frame_valid: Tensor | None = None
         if padding_mask is not None:
             frame_padding = (
@@ -451,7 +468,12 @@ class PLCSMetrics:
                     "frame_observed must match position leading axes "
                     f"{tuple(pred_position.shape[:-1])}, got {tuple(obs_valid.shape)}."
                 )
-            frame_valid = obs_valid if frame_valid is None else (frame_valid & obs_valid)
+            if frame_valid is None:
+                frame_valid = torch.ones_like(obs_valid)
+            self._excluded_unobserved_frame_count += int(
+                (frame_valid & ~obs_valid).sum().item()
+            )
+            frame_valid = frame_valid & obs_valid
         canonical_metrics = self._update_canonical_pose_metrics(
             pred_canonical_pose,
             target_canonical_pose,
@@ -603,6 +625,9 @@ class PLCSMetrics:
             "angle_accuracy_10deg": angle_acc_10deg,
             "angle_accuracy_15deg": angle_acc_15deg,
             "angle_accuracy_30deg": angle_acc_30deg,
+            # Population of the metrics above
+            "evaluated_frame_count": pos_errors.numel(),
+            "excluded_unobserved_frame_count": self._excluded_unobserved_frame_count,
         }
         metrics[position_accuracy_key] = pos_accuracy
         metrics[angle_accuracy_key] = angle_accuracy

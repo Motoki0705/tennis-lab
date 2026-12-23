@@ -28,7 +28,7 @@ from src.tasks.base.annotation.media import (
 )
 
 from .inventory import InputClip, verify_web_clip
-from .labels import ClipLabels, EventLabel
+from .labels import ClipLabels, EventLabel, ExcludedLabel
 
 Image: TypeAlias = NDArray[np.uint8]
 _FONT = cv2.FONT_HERSHEY_SIMPLEX
@@ -248,7 +248,7 @@ def prepare_evidence(
                 "notes",
             )
         )
-        for frame, seconds in zip(ball, times, strict=True):
+        for hint, seconds in zip(ball, times, strict=True):
             observations = " ".join(
                 f"{item.track_id}:{item.reported_visibility}:"
                 + (
@@ -256,17 +256,17 @@ def prepare_evidence(
                     if item.xy_native is not None
                     else "-"
                 )
-                for item in frame.balls
+                for item in hint.balls
             )
             writer.writerow(
                 (
-                    frame.frame_index,
+                    hint.frame_index,
                     f"{float(seconds):.6f}",
-                    frame.frame_index in candidates,
-                    frame.break_before,
-                    frame.reviewed,
+                    hint.frame_index in candidates,
+                    hint.break_before,
+                    hint.reviewed,
                     observations,
-                    frame.notes,
+                    hint.notes,
                 )
             )
     return evidence
@@ -275,9 +275,11 @@ def prepare_evidence(
 def _review_frames(
     evidence: Evidence, timeline: Timeline, labels: ClipLabels
 ) -> Iterator[tuple[av.VideoFrame, int, int]]:
-    contacts = sorted(
-        [*labels.events, *labels.excluded_events], key=lambda row: row.frame
-    )
+    contacts: list[EventLabel | ExcludedLabel] = [
+        *labels.events,
+        *labels.excluded_events,
+    ]
+    contacts.sort(key=lambda row: row.frame)
     for index, (pts, duration) in enumerate(
         zip(timeline.pts, timeline.durations, strict=True)
     ):

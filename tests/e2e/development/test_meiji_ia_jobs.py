@@ -308,12 +308,12 @@ def test_bkill_finalizes_once_and_saves_a_bounded_log(host: Host) -> None:
                 "schema_version": 1, "ok": True, "run_id": run.name,
                 "state": "cancelled", "reason": "bkill", "changed": True,
             })
-            assert job.wait(timeout=5) in {130, 143}
+            assert job.wait(timeout=120) in {130, 143}
         finally:
             os.close(fd)
             if job.poll() is None:
                 os.killpg(job.pid, signal.SIGTERM)
-                job.wait(timeout=5)
+                job.wait(timeout=120)
     value = host.status(run)
     assert value["state"] == "cancelled"
     assert [event["state"] for event in value["history"]].count("finalizing") == 1

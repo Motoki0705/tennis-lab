@@ -294,7 +294,9 @@ def test_suppressed_lifecycle_failure_cannot_publish_or_notify(tmp_path: Path, p
     spec = harness.specs['court']
     def fail(model: Model) -> None:
         raise ValueError('model failed')
-    node.component.models = {'court': replace(spec, initialize=fail) if phase == 'initialize' else replace(spec, release=fail)}
+    component = node.component
+    assert isinstance(component, Component)
+    component.models = {'court': replace(spec, initialize=fail) if phase == 'initialize' else replace(spec, release=fail)}
     @contextmanager
     def event(action: str, model: str, **attributes: Any) -> Iterator[None]:
         with suppress(ValueError):
@@ -316,7 +318,9 @@ def test_suppressed_lifecycle_failure_cannot_publish_or_notify(tmp_path: Path, p
 def test_manual_node_injection_cannot_bypass_declaration_binding(tmp_path: Path, injection: str) -> None:
     harness = Harness(tmp_path, 1)
     node = harness.nodes[0]
-    specs = node.component.model_specs()
+    component = node.component
+    assert isinstance(component, Component)
+    specs = component.model_specs()
     if injection == 'unbound':
         node = replace(node, settings={})
     if injection == 'replaced':
@@ -325,7 +329,7 @@ def test_manual_node_injection_cannot_bypass_declaration_binding(tmp_path: Path,
         PlanExecutor(original).run()
         other = tmp_path / 'other.weights'
         other.write_bytes(b'other court')
-        node.component.models = {'court': replace(harness.specs['court'], weights={'checkpoint': other})}
+        component.models = {'court': replace(harness.specs['court'], weights={'checkpoint': other})}
     plan = ExecutionPlan([ClipExecution('clip', [node], harness.store)])
     with pytest.raises(ValueError, match='model declaration'):
         plan.decide(('clip', node.name))
