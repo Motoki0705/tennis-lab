@@ -26,12 +26,9 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_SCORE_VERSION,
     SCORE_EVIDENCE,
 )
-from src.tennis_scene.analytics.statistics import (
-    Cell,
-    aggregate_cells,
-    aggregate_statistics,
-)
+from src.tennis_scene.analytics.statistics import aggregate_cells, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_scene.analytics.statistics_cells import Cell
 from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.visual_labels import read_match_visual_labels
