@@ -19,7 +19,9 @@ from src.tasks.court_detection.geometry.hybrid_homography import (
 from src.tasks.court_detection.geometry.line_evidence import (
     LineEvidence,
     clip_segments,
+    line_residual_vector,
     line_residuals,
+    segment_distances,
 )
 
 EDGES = np.array(
@@ -273,10 +275,19 @@ def test_refinement_cannot_erase_previously_visible_markings() -> None:
     _, initial = line_residuals(truth, EDGES, evidence, 3)
     moved = truth + [0, -1000]
     unconstrained, _ = line_residuals(moved, EDGES, evidence, 3)
-    fixed, diagnostic = line_residuals(moved, EDGES, evidence, 3,
-        required_visible=np.array(initial["visible_segment_mask"], dtype=bool))
+    required = np.array(initial["visible_segment_mask"], dtype=bool)
+    fixed, diagnostic = line_residuals(moved, EDGES, evidence, 3, required_visible=required)
     assert fixed @ fixed > unconstrained @ unconstrained + 15
     assert diagnostic["forward_support"] == 0
+    solved = line_residual_vector(moved, EDGES, evidence, 3, samples_per_line=40,
+        distance_field=evidence.distance, required_visible=required)
+    np.testing.assert_array_equal(solved, fixed)
+
+
+def test_segment_distances_stop_at_the_ends_of_the_segment() -> None:
+    points = np.array([[-3.0, 4.0], [5.0, 3.0], [13.0, -4.0]])
+    distances = segment_distances(points, np.array([[[0.0, 0.0], [10.0, 0.0]]]))
+    np.testing.assert_allclose(distances, [[5.0], [3.0], [5.0]])
 
 
 def test_collapsed_boundary_peaks_are_excluded_before_candidate_generation() -> None:

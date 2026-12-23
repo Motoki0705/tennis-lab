@@ -13,9 +13,9 @@ and a human-readable name (:meth:`_dataset_name`).
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sized
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import pytorch_lightning as pl
 import torch
@@ -34,6 +34,21 @@ from src.tasks.base.data.rng import (
 )
 from src.utils.configuration import PathResolver, RuntimePathRoots
 from src.utils.paths import PROJECT_ROOT
+
+
+def require_train_batches(loader: DataLoader) -> DataLoader:
+    """Reject a train loader whose only batch is incomplete and therefore dropped.
+
+    Lightning leaves ``fit`` without an error when the loader has no batch.
+    """
+    if len(loader) == 0:
+        raise ValueError(
+            f"{len(cast(Sized, loader.sampler))} samples per training epoch do not "
+            f"fill one batch of data.batch_size={loader.batch_size}, and an "
+            "incomplete batch is dropped, so no update would run. Lower "
+            "data.batch_size or provide more training samples."
+        )
+    return loader
 
 
 class SceneDirectoryDataModule(pl.LightningDataModule):
@@ -157,7 +172,7 @@ class SceneDirectoryDataModule(pl.LightningDataModule):
     ) -> DataLoader:
         require_worker_seeded_dataset(dataset)
         train = stage == "train"
-        return DataLoader(
+        loader = DataLoader(
             dataset,
             batch_size=self.batch_size,
             shuffle=train,
@@ -168,6 +183,7 @@ class SceneDirectoryDataModule(pl.LightningDataModule):
             generator=self._loader_generators[stage],
             worker_init_fn=seed_scene_dataset_worker,
         )
+        return require_train_batches(loader) if train else loader
 
     def train_dataloader(self) -> DataLoader:
         if self.train_dataset is None:

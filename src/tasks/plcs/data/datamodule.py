@@ -10,7 +10,10 @@ from typing import Any, cast
 
 from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 
-from src.tasks.base.data.datamodule import SceneDirectoryDataModule
+from src.tasks.base.data.datamodule import (
+    SceneDirectoryDataModule,
+    require_train_batches,
+)
 from src.tasks.base.data.rng import seed_scene_dataset_worker
 from src.tasks.plcs.configuration import PLCSTrainingConfig
 from src.tasks.plcs.data.dataset import SceneDataset, collate_plcs_batch
@@ -72,7 +75,7 @@ class PLCSDataModule(SceneDirectoryDataModule):
             replacement=True,
             generator=self._loader_generators["train"],
         )
-        return DataLoader(
+        loader = DataLoader(
             self.train_dataset,
             batch_size=self.batch_size,
             sampler=sampler,
@@ -83,3 +86,4 @@ class PLCSDataModule(SceneDirectoryDataModule):
             generator=self._loader_generators["train"],
             worker_init_fn=seed_scene_dataset_worker,
         )
+        return require_train_batches(loader)
