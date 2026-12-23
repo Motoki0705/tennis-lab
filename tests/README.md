@@ -138,6 +138,8 @@ LightningModule の checkpoint 復元、PyTorch の Optimizer と LRScheduler �
 
 Integration と E2E は PR の CI では実行しない。週1回の[監査](#ci-外の試験の監査)に加え、該当する接続・公開入口の
 変更時や大規模変更時に、担当者が `bash .agents/ops/pytest_locked.sh <対象パス>` でローカル実行する。
+例外として、ソースを読むだけの[構成の検査](e2e/development/test_architecture_boundaries.py)は、CI の Lint が毎回実行する。
+モジュールを消したPRは、その名前を同じファイルの削除一覧に載せる。
 実 DB は使い捨ての PostgreSQL で検証し、実際の ffmpeg・rclone を使う試験だけに
 `system_deps` を付ける（[固定版の準備](../scripts/ci_metrics/README.ja.md#固定したシステム実行環境)）。
 GPU・ローカル資産が必要な試験には `cuda`・`local_data` を明記し、対応する環境で確認する。
