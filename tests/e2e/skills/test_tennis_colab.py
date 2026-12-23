@@ -243,9 +243,10 @@ def test_a_job_that_nothing_will_start_is_noticed(
 def test_a_script_runs_unchanged_and_stops_at_its_first_error(
     world: ColabWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("MPLBACKEND", "module://only_in_the_notebook")
     world("start", "s")
     script = tmp_path / "run.sh"
-    script.write_text("echo \"it's $1\"\nfalse | cat\necho never\n")
+    script.write_text("echo \"it's $1${MPLBACKEND:-}\"\nfalse | cat\necho never\n")
     words = ("exec", "s", "--wait", "--script")
     failed = world(*words, str(script), "--", "one  two", expected=3)
     assert failed["status"] == "failed" and failed["last_output"] == ["it's one  two"]

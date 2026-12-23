@@ -533,6 +533,9 @@ def _run_job(job_id: str) -> int:
                 "RCLONE_CONFIG": cfg["rclone_config"],
                 "PYTHONUNBUFFERED": "1",
             }
+            # The kernel asks for plots inside the notebook, with a package that the
+            # locked environment lacks. A job draws into files, like anywhere else.
+            environment.pop("MPLBACKEND", None)
             if request.get("runner_outputs"):
                 environment["TENNIS_COLAB_ARTIFACT_ROOTS"] = json.dumps(
                     [
