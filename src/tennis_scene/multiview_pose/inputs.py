@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, TypeVar
 
 import numpy as np
 
+from src.tennis_scene.camera_clock import ClipClock
+from src.tennis_scene.multiview_pose.time_alignment import align_views
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
@@ -168,6 +170,26 @@ class SavedPoseInputs:
     references: dict[str, ArtifactRef]
     court_side: dict[str, Any]
     people_models: tuple[DetectorName, PoseName]
+    camera_clock: ClipClock | None = None
+
+    def at_reference_times(self, clock: ClipClock) -> SavedPoseInputs:
+        """Sample the joints at the reference camera's times and record the clock."""
+        if self.camera_clock is not None:
+            raise ValueError("Pose inputs already use a camera clock")
+        observed = self.observations
+        joints = align_views(
+            clock,
+            tuple(pose.keypoints for pose in observed.poses),
+            tuple(detection.boxes_xyxy for detection in observed.detections),
+            tuple(detection.frame_offsets for detection in observed.detections),
+        )
+        poses = tuple(
+            replace(pose, keypoints=keypoints)
+            for pose, keypoints in zip(observed.poses, joints, strict=True)
+        )
+        return replace(
+            self, observations=replace(observed, poses=poses), camera_clock=clock
+        )
 
 
 def _descriptor(

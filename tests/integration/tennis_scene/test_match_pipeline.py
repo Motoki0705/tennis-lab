@@ -636,6 +636,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     for stage in (
         "prepare_inputs",
         "export_media",
+        "build_camera_clock",
         "candidates_and_tracks",
         "prepare_geometry",
         "triangulate",
@@ -872,6 +873,11 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert (working.clip_scene_dir(CLIP) / "components/old/descriptor.json").is_file()
     assert not (output.clip_scene_dir(CLIP) / "components/old").exists()
     assert not (output.clip_scene_dir(CLIP) / "configs/old.yaml").exists()
+    published = json.loads(output.camera_clock_json.read_text())
+    assert (published["status"], published["report"]["used_clips"]) == (
+        "insufficient_data",
+        0,
+    )
     assert not (output.clip_scene_dir(CLIP) / "exports/old.npz").exists()
     assert not list(output.root.rglob("*.lock"))
     assert "upstream_scenes" not in json.loads(ledger.read_text())["stages"]
@@ -894,6 +900,12 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         )
         scene = store.descriptor("scene_assembly")["payload"]["metadata"]
         assert scene["track_ids"] == [0, 1]
+        # Three short clips cannot confirm a clock. Both users record the reason.
+        clock = scene["external_ball"]["camera_clock"]
+        assert clock["status"] == "insufficient_data"
+        assert (
+            store.descriptor("multiview_pose")["provenance"]["camera_clock"] == clock
+        )
         assert (
             scene["external_ball"]["camera_geometry"]
             == store.references["external_ball_camera_geometry"]
@@ -924,7 +936,9 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "build_court",
         "observe",
         "build_court_side",
-        *(["candidates_and_tracks", "prepare_geometry"] * len(CLIPS)),
+        *(["prepare_geometry"] * len(CLIPS)),
+        "build_camera_clock",
+        *(["candidates_and_tracks"] * len(CLIPS)),
         *(["triangulate"] * len(CLIPS)),
         "build_tracked_scenes",
         "adopt_tracked_scenes",

@@ -1,6 +1,7 @@
 """Contracts at the saved tracking, scene assembly and publication boundaries."""
 
 from argparse import Namespace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,7 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tasks.person_tracking.features import FeatureConfig
+from src.tennis_scene.camera_clock import ClipClock
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates, RowRejection
 from src.tennis_scene.multiview_scene.__main__ import run_recipe
 from src.tennis_scene.multiview_scene.inputs import assemble_players
@@ -127,6 +129,49 @@ def test_crops_use_the_original_detector_row_per_camera_and_preserve_gap_masks()
     np.testing.assert_array_equal(result.source_rows[0, :, 1], [-1, -1, -1])
     assert result.interpolated_joints[0, 1, 5] and not result.skeleton.valid[0, 1].any()
     assert not result.raw.observed[:, 1, 0].any()
+    # Half a frame of delay in the third view moves the pixels that the body is
+    # checked against, but the scene still shows what that view recorded.
+    timing = {
+        "num_frames": 6,
+        "fps": source.fps,
+        "global_start_sec": 0.0,
+        "cameras": [
+            {
+                "camera_id": camera,
+                "offset_sec": 0.0,
+                "source_fps": source.fps,
+                "source_frame_start": 0,
+                "source_frame_end": 5,
+            }
+            for camera in camera_ids
+        ],
+    }
+    walking = tuple(
+        replace(item, boxes_xyxy=np.tile(boxes[[0, 11]], (6, 1))) for item in detections
+    )
+    aligned = assemble_players(
+        source,
+        tracks,
+        candidates,
+        walking,
+        poses,
+        players_per_side=1,
+        threshold=0.25,
+        crops=FeatureConfig(),
+        clock=ClipClock(
+            {
+                "status": "applied",
+                "offset_sec": [0.0, 0.0, 0.5 / source.fps],
+                "rate": [0.0, 0.0, 0.0],
+                "timing": timing,
+            }
+        ),
+    )
+    np.testing.assert_allclose(aligned.grouped.uv_px[0, 2, 2, 5], [54, 60])
+    np.testing.assert_array_equal(aligned.grouped.uv_px[0, 0], result.grouped.uv_px[0, 0])
+    np.testing.assert_array_equal(
+        aligned.in_own_frames().uv_px, result.grouped.uv_px
+    )
     with pytest.raises(ValueError, match="Required 2 selected IDs per side"):
         assemble_players(
             source,

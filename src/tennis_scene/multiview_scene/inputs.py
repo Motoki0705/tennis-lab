@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
 from numpy.typing import NDArray
 
 from src.tasks.person_tracking.features import FeatureConfig, pose_boxes
+from src.tennis_scene.camera_clock import ClipClock
 from src.tennis_scene.multiview_pose.schema import NODE as POSE_NODE
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates
+from src.tennis_scene.multiview_pose.time_alignment import align_views
 from src.tennis_scene.multiview_tracking.schema import NODE as TRACK_NODE
 from src.tennis_scene.multiview_tracking.schema import PoseTracks
 from src.tennis_scene.multiview_tracking.storage import (
@@ -65,6 +67,8 @@ _T = TypeVar("_T")
 @dataclass(frozen=True)
 class PlayerInputs:
     raw: ObjectObservations
+    # Joint pixels at the reference camera's times, like the skeleton. The bodies
+    # are checked against them. Confidence and visibility belong to the own frame.
     grouped: GroupedObservations
     skeleton: PlayerSkeleton
     source_rows: NDArray[np.int64]  # P,V,T, with -1 for absent detector rows.
@@ -72,6 +76,16 @@ class PlayerInputs:
     frame_ambiguous: NDArray[np.bool_]  # P,T
     id_ambiguous: NDArray[np.bool_]  # P,T
     sides: tuple[int, ...]
+
+    def in_own_frames(self) -> GroupedObservations:
+        """The same people with the pixels seen in each view's own frame."""
+        rows = self.grouped.raw_indices
+        player, view, frame = np.nonzero(rows >= 0)
+        pixels = np.zeros_like(self.grouped.uv_px)
+        pixels[player, view, frame] = self.raw.uv_px[
+            view, frame, rows[player, view, frame]
+        ]
+        return replace(self.grouped, uv_px=pixels)
 
 
 @dataclass(frozen=True)
@@ -93,6 +107,7 @@ def assemble_players(
     players_per_side: int,
     threshold: float,
     crops: FeatureConfig,
+    clock: ClipClock | None = None,
 ) -> PlayerInputs:
     if tracks.selection.players_per_side != players_per_side or any(
         tracks.selection.missing_per_side
@@ -211,6 +226,16 @@ def assemble_players(
     grouped = group_observations(raw, np.where(seen, ids, -1), threshold=threshold)
     if not np.array_equal(grouped.identities, ids):
         raise ValueError("A selected 3D ID has no original detector support")
+    if clock is not None:
+        joints = align_views(
+            clock,
+            tuple(pose.keypoints for pose in poses),
+            tuple(detection.boxes_xyxy for detection in detections),
+            tuple(detection.frame_offsets for detection in detections),
+        )
+        for v, keypoints in enumerate(joints):
+            at, person = np.nonzero(seen[v])
+            grouped.uv_px[person, v, at] = keypoints[raw_rows[v, at, person], :, :2]
     skeleton = PlayerSkeleton(xyz, measured, reasons, inliers, residuals)
     for player in range(len(ids)):
         # Stop before the body models run; body placement needs the same condition.
@@ -335,6 +360,8 @@ def read_inputs(
             "Adopted external ball has missing geometry or a different alignment"
         )
     side = candidate_provenance["court_side"]
+    # Candidates written before the camera clock have no such entry.
+    clock = candidate_provenance.get("camera_clock")
     if (
         alignment.geometry is None
         or calibration.calibration.excluded
@@ -390,6 +417,7 @@ def read_inputs(
         players_per_side=players_per_side,
         threshold=threshold,
         crops=crops,
+        clock=None if clock is None else ClipClock(clock),
     )
     index_sha = dual_sha256(legacy.index_path)
     if json.loads(legacy.index_path.read_text()) != legacy.document:
