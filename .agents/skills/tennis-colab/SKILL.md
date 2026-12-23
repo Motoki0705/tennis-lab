@@ -5,8 +5,8 @@ description: Run tennis-lab training, evaluation, and debugging on Google Colab 
 
 # Tennis Lab Colab
 
-> **2026-12-24現在、Colabでは処理を続けられない。** 保存に使う `rclone` がVMで転送を始めると、Colabが数十秒で
-> VMの割り当てを取り消す（[確かめた内容](references/runtime.md#rcloneを動かすとvmの割り当てが取り消される)）。
+> **2026-12-24現在、Colabでは処理を続けられない。** 保存に使う `rclone` がVMで転送を始めると、十数秒以内に
+> ColabがVMの割り当てを取り消す（[確かめた内容](references/runtime.md#rcloneを動かすとvmの割り当てが取り消される)）。
 > 保存の方法を変えるまでGPUを確保せず、利用者にそう伝えて、[training queue](../training-queue/SKILL.md) か
 > [meiji-ia](../tennis-meiji-ia/SKILL.md) での実行を提案する。
 
