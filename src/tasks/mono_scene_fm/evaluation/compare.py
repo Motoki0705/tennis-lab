@@ -61,6 +61,7 @@ def compare(directories: list[Path]) -> Row:
     reference = None
     pairs = None
     skeleton = None
+    ball = None
     for directory in directories:
 
         def read(name: str, root: Path = directory) -> Row:
@@ -94,6 +95,11 @@ def compare(directories: list[Path]) -> Row:
             if not digest or (skeleton is not None and skeleton != digest):
                 raise ValueError("Mismatched skeleton inputs")
             skeleton = digest
+        if summary["config"].get("ball_2d", False):
+            ball_digest = summary["dataset"].get("ball_sha256")
+            if not ball_digest or (ball is not None and ball != ball_digest):
+                raise ValueError("Mismatched ball inputs")
+            ball = ball_digest
         if visual:
             if pairs is not None and pairs != diag["pairs"]:
                 raise ValueError("Mismatched replacement pairs")

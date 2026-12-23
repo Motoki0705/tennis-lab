@@ -76,6 +76,10 @@
     "e010c-fm": ["c", ["q4"], 43, {"skeleton": true, "feedback_limit": 4.0}],
     "e010d-fm": ["c", [], 42, {"skeleton": true, "visual": false, "feedback_limit": 4.0}],
     "e011-vjepa-fm": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0}],
-    "e011-vjepa-diffusion": ["d", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "temporal_weight": 0.5}]
+    "e011-vjepa-diffusion": ["d", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "temporal_weight": 0.5}],
+    "e012a-fm": ["c", ["q4"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true}],
+    "e012b-fm": ["c", ["q4"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true}],
+    "e012b-diffusion": ["d", ["q4"], 42, {"skeleton": true, "feedback_limit": 4.0, "temporal_weight": 0.5, "ball_2d": true, "ball_feedback": true}],
+    "e012c-fm": ["c", [], 42, {"skeleton": true, "visual": false, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true}]
   }
 }

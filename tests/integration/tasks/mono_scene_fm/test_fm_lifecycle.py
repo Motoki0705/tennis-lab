@@ -1272,6 +1272,10 @@ def test_skeleton_only_feedback_train_restore_and_evaluate(tmp_path, monkeypatch
         "e010b-diffusion",
         "e010c-fm",
         "e010d-fm",
+        "e012a-fm",
+        "e012b-fm",
+        "e012b-diffusion",
+        "e012c-fm",
     ],
 )
 def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
@@ -1306,7 +1310,23 @@ def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
             model.condition(e.features, 4, Skeleton(joints, camera))
         e = replace(e, features=())
     pose = Skeleton(joints, camera)
-    e = replace(e, pose=pose)
+    points = None
+    if cfg.ball_2d:
+        # The fourth frame is outside the teacher interval. The middle two are missing.
+        assert e.teacher["ball_weight"].tolist() == [1, 1, 1, 0]
+        points = torch.tensor(
+            [
+                [352.0, 400.0, 0.8, 1],
+                [0.0, 0.0, 0.0, 0.0],
+                [0.0, 0.0, 0.0, 0.0],
+                [1.0, 1.0, 0.9, 1.0],
+            ]
+        )
+        with pytest.raises(ValueError, match="detections"):
+            model.condition(e.features, 4, pose)
+        with pytest.raises(ValueError, match="timing"):
+            model.condition(e.features, 4, pose, points[:3])
+    e = replace(e, pose=pose, ball_2d=points)
     calls = []
 
     def remember(module, args, output):
@@ -1328,6 +1348,9 @@ def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
             )
         expected_cond = model.feedback(cond, stats.decode(expected))
         torch.testing.assert_close(calls[index + 1][2].error, expected_cond.error)
+        torch.testing.assert_close(
+            calls[index + 1][2].ball_error, expected_cond.ball_error
+        )
 
     if cfg.feedback_limit:
         assert [args[-1] for args in calls] == [False, True]
@@ -1359,22 +1382,68 @@ def test_skeleton_update_and_teacher_free_sampling(name, tmp_path, monkeypatch):
         assert "projection_pelvis" in loss and "projection_ball" in loss
         # Mini skin joint 1 has rest X=1 + beta0/4, at pelvis (-2,-5,0).
         gt = e.target()
-        points = model.fk(gt)
-        torch.testing.assert_close(points[0, 0, 6], torch.tensor([0.0, -5.0, 0.0]))
+        limbs = model.fk(gt)
+        torch.testing.assert_close(limbs[0, 0, 6], torch.tensor([0.0, -5.0, 0.0]))
         teacher_cond = model.feedback(calls[0][2], gt)
         assert teacher_cond.error is not None
+        if cfg.ball_2d:
+            assert points is not None and model.detection is not None
+            assert (
+                model.detection.weight.grad is not None
+                and model.detection.weight.grad.abs().sum() > 0
+            )
+            torch.testing.assert_close(
+                calls[0][2].ball_embedding, model.detection(points / model.pose_scale)
+            )
+            assert (model.ball_error is not None) == cfg.ball_feedback
+            if cfg.ball_feedback:
+                assert (
+                    model.ball_error is not None
+                    and model.ball_error.weight.grad is not None
+                )
+                assert calls[0][2].ball_error[:, :2].count_nonzero() == 0
+                assert not calls[1][2].ball_error.requires_grad
+                assert not calls[1][2].ball_error[1:3].any()
+                assert teacher_cond.ball_error is not None
+                torch.testing.assert_close(
+                    teacher_cond.ball_error,
+                    torch.tensor(
+                        [
+                            [1.0, -4.0, 1.0, 0.0, 1.0],
+                            [0.0] * 5,
+                            [0.0] * 5,
+                            [4.0, 4.0, 1.0, 0.0, 1.0],
+                        ]
+                    ),
+                )
+                behind = gt._replace(ball=torch.full_like(gt.ball, -100))
+                back = model.feedback(calls[0][2], behind).ball_error
+                assert (
+                    back is not None and not back[:, :2].any() and not back[1:3].any()
+                )
+                assert back[0, 3] == 1
+            else:
+                assert teacher_cond.ball_error is None
+        else:
+            assert model.detection is model.ball_error is None
         torch.testing.assert_close(
             teacher_cond.error[0, 0, 30:32], torch.tensor([4.0, -76.0]) / 32
         )
     calls.clear()
     grids = e.features
     del e
-    samples = generate_many(model.eval(), stats, grids, 4, [7, 7], pose=pose)
+    samples = generate_many(
+        model.eval(), stats, grids, 4, [7, 7], pose=pose, ball_2d=points
+    )
+    assert torch.equal(samples[0].ball, samples[1].ball)
     assert len(calls) == 6
     assert torch.equal(samples[0].players, samples[1].players)
     if cfg.feedback_limit:
         for start in (0, 3):
             assert not calls[start][2].error[..., 4::5].any()
+            if cfg.ball_feedback:
+                assert not calls[start][2].ball_error[:, 4].any()
+                assert calls[start + 1][2].ball_error[-1, 4] == 1
             for i in (start, start + 1):
                 check_pair(i)
                 values = calls[i + 1][2].error.reshape(4, 4, 12, 5)
@@ -1569,3 +1638,105 @@ def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypat
             assert report["generation_weights"] == "ema"
             assert np.isfinite(report["seed0"]["ball_m"])
             assert np.isfinite(report["wrong_video"]["pelvis_m"])
+
+
+def test_ball_group_resident_training_and_host_evaluation(files, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+    from src.tasks.mono_scene_fm.evaluation.diagnostics import evaluate_development
+    from src.tasks.mono_scene_fm.scripts import flow
+    from src.tasks.mono_scene_fm.skeleton.store import Skeleton
+    from src.tasks.mono_scene_fm.training import data, placement
+
+    monkeypatch.chdir(tmp_path)
+    body = feedback_body(tmp_path, monkeypatch)
+    source, cache, teacher = files
+    configs = {
+        name: cfg for name, cfg in experiments().items() if name.startswith("e012")
+    }
+    for name, cfg in configs.items():
+        specs = tuple(
+            s.model_copy(update={"version": cache.name}) for s in cfg.features
+        )
+        configs[name] = cfg.model_copy(
+            update=dict(
+                features=specs,
+                width=16,
+                heads=2,
+                layers=1,
+                steps=2,
+                updates=4,
+                warmup_updates=1,
+            )
+        )
+
+    class Poses:
+        def read(self, row, table):
+            camera = torch.tensor(
+                np.column_stack([table[k] for k in ("K", "R", "t")])
+            ).float()
+            return Skeleton(torch.zeros(row["frames"], 4, 17, 4), camera)
+
+    class Points:
+        def read(self, row, table):
+            points = torch.zeros(row["frames"], 4)
+            points[[0, -1]] = torch.tensor([350.0, 200.0, 0.7, 1.0])
+            return points
+
+    def verify(src, roots, path, **kwargs):
+        # S2-sized BF16 files, with a validation copy of the shorter example.
+        pair = data.verify_dataset(src, roots, teacher, **(kwargs | dict(smoke=True)))
+        assert pair.poses is not None and pair.balls is not None
+        val = replace(pair.train[-1], row=dict(pair.train[-1].row, split="val"))
+        frames = val.row["frames"]
+        return replace(
+            pair,
+            val=[val],
+            identity=dict(pair.identity, smoke=False),
+            balls=torch.cat((pair.balls, pair.balls[-frames:])),
+            poses=torch.cat((pair.poses, pair.poses[-(frames * 272 + 21) :])),
+        )
+
+    monkeypatch.setattr(data, "SkeletonStore", lambda _: Poses())
+    monkeypatch.setattr(data, "BallStore", lambda _: Points())
+    monkeypatch.setattr(placement, "experiments", lambda: configs)
+    monkeypatch.setattr(placement, "feature_directory", lambda _: cache)
+    monkeypatch.setattr(placement, "VideoInputs", lambda _: source)
+    monkeypatch.setattr(placement, "verify_dataset", verify)
+    monkeypatch.setattr(flow, "gpu_device", lambda: CPU)
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda device: (10**8, 10**8))
+    _, prepared = placement.prepare_group(
+        list(configs), "v1", "gpu", timing=False, parallel=3
+    )
+    for name, cfg in configs.items():
+        shared = prepared[name]
+        current = shared.open()
+        assert current.bind(cfg) == cfg
+        assert shared.summary()["feature_placement"] == "gpu"
+        assert (shared.storage is not None) == cfg.visual
+        for ex in current.train + current.val:
+            assert ex.ball_2d is not None
+            torch.testing.assert_close(ex.ball_2d, Points().read(ex.row, ex.table))
+            assert ex.teacher["ball_weight"][-1] == 0 and ex.ball_2d[-1, 3] == 1
+        store = LocalArtifactStore(tmp_path / name)
+        train(cfg, current, store, "train", CPU)
+        path = store.local_root / LAST
+        host = shared.verified.open()
+        model, stats, saved = restore(path, cfg, host, "eval", CPU)
+        assert saved["dataset"]["ball_sha256"] == data.BALL_SHA
+        with pytest.raises(ValueError, match="checkpoint"):
+            restore(
+                path,
+                cfg,
+                replace(host, identity=dict(host.identity, ball_sha256="other")),
+                "eval",
+                CPU,
+            )
+        report = evaluate_development(
+            model, stats, development_data(host.val[0]), body, tmp_path / f"eval-{name}"
+        )
+        assert report["generation_weights"] == "ema"
+        assert (report["wrong_video"] is not None) == cfg.visual
+        for field in ("ball_m", "ball_px", "ball_depth_m", "ball_height_m"):
+            assert np.isfinite(report["seed0"][field])

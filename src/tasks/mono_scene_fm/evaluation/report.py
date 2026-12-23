@@ -177,7 +177,9 @@ def evaluate(
         baseline.append(
             score(e, target, body(stats.constant(e.frames)), development=development)
         )
-        draws = generate_many(model, stats, e.features, e.frames, range(8), pose=e.pose)
+        draws = generate_many(
+            model, stats, e.features, e.frames, range(8), pose=e.pose, ball_2d=e.ball_2d
+        )
         for seed, scene in enumerate(draws):
             samples[seed].append(score(e, target, body(scene), development=development))
             if seed == 0:

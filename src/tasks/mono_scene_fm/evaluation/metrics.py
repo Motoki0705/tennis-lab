@@ -97,6 +97,17 @@ def reprojection(
     }
 
 
+def ball_axes(
+    camera: PinholeCamera, pred: np.ndarray, truth: np.ndarray, valid: np.ndarray
+) -> Metrics:
+    """Absolute errors in court height and optical-axis depth (not orthogonal)."""
+    delta = (pred - truth)[valid]
+    return dict(
+        ball_height_m=avg(np.abs(delta[:, 2])),
+        ball_depth_m=avg(np.abs(delta @ camera.rotation[2])),
+    )
+
+
 def motion_error(
     pred: np.ndarray, truth: np.ndarray, valid: np.ndarray
 ) -> float | None:
@@ -188,6 +199,8 @@ def score(
         **reprojection(camera, p.ball, truth.ball, ball, "ball"),
         **players(np.ones(4, bool)),
     }
+    if development and example.ball_2d is not None:
+        metrics.update(ball_axes(camera, p.ball, truth.ball, ball))
     if development:
         metrics.update(
             ball_motion_m=motion_error(p.ball, truth.ball, ball),

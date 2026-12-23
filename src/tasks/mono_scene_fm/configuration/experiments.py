@@ -33,6 +33,8 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "skeleton",
             "feedback_limit",
             "visual",
+            "ball_2d",
+            "ball_feedback",
         }:
             raise ValueError("Unknown run settings")
         dimensions = doc["sizes"][size] if size is not None else {}

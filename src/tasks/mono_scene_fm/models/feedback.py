@@ -21,12 +21,18 @@ COCO_LIMBS = (16, 17, 18, 19, 20, 21, 1, 2, 4, 5, 7, 8)
 
 def residual(obs: Skeleton, xyz: Tensor | None, limit: float) -> Tensor:
     """XY difference in 32px units, observed, behind camera, previous estimate."""
-    points = obs.joints[:, :, 5:]
+    return pixel_residual(obs.camera, obs.joints[:, :, 5:], xyz, limit)
+
+
+def pixel_residual(
+    calibration: Tensor, points: Tensor, xyz: Tensor | None, limit: float
+) -> Tensor:
+    """Projection minus measurement, for joints or a ball in the same camera."""
     seen = points[..., 3:]
     if xyz is None:
         zeros = torch.zeros_like(seen)
         return torch.cat((zeros, zeros, seen, zeros, zeros), -1)
-    k, r, t = obs.camera.split((3, 3, 1), -1)
+    k, r, t = calibration.split((3, 3, 1), -1)
     camera = xyz @ r.T + t.T
     behind = camera[..., 2:] <= 0
     pixels = camera @ k.T

@@ -101,7 +101,9 @@ def flow_loss(
     with torch.autocast(
         device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
     ):
-        cond = model.condition(example.features, example.frames, example.pose)
+        cond = model.condition(
+            example.features, example.frames, example.pose, example.ball_2d
+        )
         if feedback:
             # Never cache no-grad BF16 weights for the differentiated pass.
             with (

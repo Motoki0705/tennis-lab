@@ -11,6 +11,7 @@ import torch
 from src.tasks.mono_scene_fm.evaluation.geometry import (
     estimate,
     evaluate,
+    on_ball_ray,
     read_run,
     train_offset,
 )
@@ -46,6 +47,27 @@ def sample() -> Example:
         (),
         pose,
     )
+
+
+def test_ray_is_closest_in_world_coordinates_with_misses_and_negative_depth() -> None:
+    from src.tasks.mono_scene_fm.evaluation.metrics import ball_axes
+
+    camera = sample().camera()
+    points = np.array([[10, 0, 1, 1], [0, 0, 0, 0], [0, 0, 1, 1]])
+    pred = np.array([[2, 1, 2], [2, 1, 2], [1, 2, 12]])
+    # Origin (0,0,10), direction (1,0,-1). Orthogonal projection is (5,0,5).
+    corrected = on_ball_ray(camera, points, pred)
+    np.testing.assert_allclose(corrected, [[5, 0, 5], [2, 1, 2], [0, 0, 10]])
+    assert ball_axes(
+        camera, corrected, pred, np.array([True, False, False])
+    ) == pytest.approx({"ball_height_m": 3.0, "ball_depth_m": 3.0})
+    side = replace(
+        camera, rotation=np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]])
+    )
+    assert ball_axes(side, corrected, pred, np.array([False, False, True])) == {
+        "ball_height_m": 2.0,
+        "ball_depth_m": 1.0,
+    }
 
 
 def test_train_only_and_visible_ankles() -> None:
@@ -139,4 +161,66 @@ def test_read_matched_seed_zero_and_reject_stale_predictions(tmp_path: Path) -> 
             replace(data, identity={**identity, "skeleton_sha256": "other"}),
             "e009k",
             tmp_path,
+        )
+
+
+def test_ball_control_uses_all_valid_frames_and_all_predeclared_pairs(
+    tmp_path: Path,
+) -> None:
+    from src.tasks.mono_scene_fm.evaluation.ball import PAIRS, compare
+
+    # The valid second frame has no detection. The last three are outside play.
+    e = sample()
+    meas = torch.tensor(
+        [[0.0, 0.0, 1.0, 1.0], [0.0] * 4, *([[0.0, 0.0, 1.0, 1.0]] * 3)]
+    )
+    val = [
+        replace(
+            e,
+            row=dict(clip=f"clip_{j:03d}", camera=f"cam{cam}", split="val"),
+            ball_2d=meas,
+            teacher=dict(
+                ball_weight=np.array([1, 1, 0, 0, 0]), ball_3d=np.zeros((5, 3))
+            ),
+        )
+        for j in range(11)
+        for cam in range(4)
+    ]
+    identity = dict(
+        inputs_sha256="a", teacher_sha256="b", skeleton_sha256="c", ball_sha256="d"
+    )
+    data = Dataset([], val, identity)
+    roots = []
+    for name in sorted({name for pair in PAIRS for name in pair}):
+        root = tmp_path / name
+        (root / "predictions").mkdir(parents=True)
+        summary = dict(
+            experiment=name,
+            result=dict(development_only=True),
+            generation_weights="ema",
+            dataset=identity,
+        )
+        (root / "summary.json").write_text(json.dumps(summary))
+        rows = []
+        for view in val:
+            rows.append(dict(**view.row, metrics=dict(ball_m=1.0)))
+            np.savez(
+                root / "predictions" / f"{view.name}.npz",
+                ball_3d=np.array([[1, 0, 0]] * 2 + [[100, 0, 0]] * 3),
+            )
+        (root / "seed0.json").write_text(json.dumps(dict(examples=rows)))
+        if name != "e009k":
+            roots.append(root)
+    out = compare(data, tmp_path / "e009k", roots)
+    assert out["reports"]["ray"]["mean"]["ball_m"] == 0.5
+    assert out["comparisons"]["ray minus e009k"]["ball_m"]["ci95"] == [-0.5, -0.5]
+    assert len(out["comparisons"]) == 6
+    with pytest.raises(ValueError, match="all six"):
+        compare(data, tmp_path / "e009k", roots[:-1])
+    with pytest.raises(ValueError, match="Incompatible"):
+        read_run(
+            replace(data, identity={**identity, "ball_sha256": "other"}),
+            "e012a-fm",
+            tmp_path / "e012a-fm",
+            ball=True,
         )

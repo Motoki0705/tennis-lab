@@ -350,7 +350,14 @@ def train(
                 generator = model.eval() if ema is None else ema
                 reference = {
                     e.name: tuple(
-                        generate(generator, stats, e.features, e.frames, pose=e.pose)
+                        generate(
+                            generator,
+                            stats,
+                            e.features,
+                            e.frames,
+                            pose=e.pose,
+                            ball_2d=e.ball_2d,
+                        )
                     )
                     for e in data.train
                 }
@@ -427,7 +434,12 @@ def reproduce(
     differences: Row = {}
     for sample in examples:
         result = generate(
-            model, stats, sample.features, sample.frames, pose=sample.pose
+            model,
+            stats,
+            sample.features,
+            sample.frames,
+            pose=sample.pose,
+            ball_2d=sample.ball_2d,
         )
         errors = {}
         for name, x, y in zip(

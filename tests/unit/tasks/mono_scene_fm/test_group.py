@@ -328,10 +328,15 @@ def test_mixed_group_shares_pose_and_skips_visual_files_for_m(monkeypatch):
     from src.tasks.mono_scene_fm.training import placement
     from src.tasks.mono_scene_fm.training.data import VerifiedDataset
 
-    def verify(source, roots, teacher, *, specs, skeleton, smoke):
+    def verify(source, roots, teacher, *, specs, skeleton, ball_2d, smoke):
         assert not smoke and len(roots) == len(specs)
         return VerifiedDataset(
-            [], [], {}, specs, torch.arange(42.0) if skeleton else None
+            [],
+            [],
+            {},
+            specs,
+            torch.arange(42.0) if skeleton else None,
+            torch.ones(3, 4) if ball_2d else None,
         )
 
     grids = Mock(return_value=torch.zeros(4, dtype=torch.bfloat16))
@@ -342,7 +347,17 @@ def test_mixed_group_shares_pose_and_skips_visual_files_for_m(monkeypatch):
     monkeypatch.setattr(flow, "gpu_device", lambda: torch.device("cpu"))
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda device: (4096, 8192))
     _, items = placement.prepare_group(
-        ["e009m-fm", "e009i", "e009k", "e003c", "e010d-fm"],
+        [
+            "e009m-fm",
+            "e009i",
+            "e009k",
+            "e003c",
+            "e010d-fm",
+            "e012a-fm",
+            "e012b-fm",
+            "e012b-diffusion",
+            "e012c-fm",
+        ],
         "teacher",
         "gpu",
         timing=False,
@@ -355,6 +370,14 @@ def test_mixed_group_shares_pose_and_skips_visual_files_for_m(monkeypatch):
     assert items["e009i"] is items["e009k"]
     assert items["e003c"].verified.poses is None
     assert items["e003c"].storage is items["e009i"].storage
+    a = items["e012a-fm"]
+    c = items["e012c-fm"]
+    assert a is items["e012b-fm"] is items["e012b-diffusion"]
+    assert a.storage is items["e009k"].storage and c.storage is None
+    assert a.verified.poses is c.verified.poses is m.verified.poses
+    assert a.verified.balls is c.verified.balls
+    assert c.summary()["shared_ball_bytes"] == 48
+    assert m.verified.balls is items["e009k"].verified.balls is None
     grids.assert_called_once()
 
 

@@ -150,6 +150,7 @@ def _run(
             smoke=smoke or timing,
             specs=cfg.features,
             skeleton=cfg.skeleton,
+            ball_2d=cfg.ball_2d,
             probe=stage == "probe",
         )
     else:
@@ -222,7 +223,12 @@ def _run(
                     for name in args.names:
                         e = val[name]
                         prediction = generate(
-                            model, stats, e.features, e.frames, pose=e.pose
+                            model,
+                            stats,
+                            e.features,
+                            e.frames,
+                            pose=e.pose,
+                            ball_2d=e.ball_2d,
                         )
                         replay(
                             e,

@@ -16,7 +16,30 @@ from src.tasks.mono_scene_fm.training.runner import optimizer_for
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     configs = experiments()
-    assert len(configs) == 46
+    assert len(configs) == 50
+    for run, parent, feedback_enabled in (
+        ("e012a-fm", "e009k", False),
+        ("e012b-fm", "e009k", True),
+        ("e012b-diffusion", "e010b-diffusion", True),
+        ("e012c-fm", "e010d-fm", True),
+    ):
+        assert configs[run] == configs[parent].model_copy(
+            update=dict(ball_2d=True, ball_feedback=feedback_enabled)
+        )
+    for cfg_name, cfg in configs.items():
+        if not cfg_name.startswith("e012"):
+            assert not cfg.ball_2d and not cfg.ball_feedback
+            assert cfg == FlowConfig.model_validate(
+                cfg.model_dump(exclude={"ball_2d", "ball_feedback"})
+            )
+    for base, options in (
+        ("e003c", dict(ball_2d=True)),
+        ("e009k", dict(ball_feedback=True)),
+        ("e012b-fm", dict(feedback_limit=None)),
+        ("e012b-fm", dict(feedback_limit=5.0)),
+    ):
+        with pytest.raises(ValueError, match="Ball"):
+            FlowConfig.model_validate(configs[base].model_dump() | options)
     for method, base in (("fm", "e009k"), ("diffusion", "e010b-diffusion")):
         vjepa = configs[f"e005-vjepa-{method}"].features
         assert configs[f"e011-vjepa-{method}"] == configs[base].model_copy(
@@ -68,7 +91,14 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         assert (cfg.width, cfg.heads, cfg.layers, cfg.steps) == (*size, 16)
         assert cfg.temporal_weight == (
             0.5
-            if name in {"e007g", "e007h", "e010b-diffusion", "e011-vjepa-diffusion"}
+            if name
+            in {
+                "e007g",
+                "e007h",
+                "e010b-diffusion",
+                "e011-vjepa-diffusion",
+                "e012b-diffusion",
+            }
             else 0
         )
         assert cfg.noise_sigma_frames == (

@@ -85,6 +85,16 @@ k・l は [順運動学と投影](../models/feedback.py) で肩・肘・手首�
 生成は各 seed の2ステップ目以降で直前の x̂ を使う。FM は `x_s + (1−s) v`、diffusion は予測そのものを
 保存統計で物理単位へ戻す。時刻と関節は一括して計算する。設定を省略すると追加の学習パラメータはない。
 
+## E012 の球の入力
+
+[単眼の球の版](../README.md#e012-単眼の球の入力)を骨格と同じ場所に置く。`ball_2d` で
+(u/768, v/448, 得点, 有効) を幅 D に線形射影して同時刻の球に加える。30 Hz の全長を使い、教師の区間外も残す。
+欠測は連続しても補間せず 0 のまま。学習・生成とも教師の有効区間を入力側のマスクに使わない。
+`ball_feedback` では上記の選手と同じ更新・同じ予測から球の差と 3 フラグを作る。各軸 ±128 px、
+検出なしなら 5 成分とも 0。両設定は既定で無効。追加パラメータは検出が 5D、再入力が 6D。
+`gpu` では球の全入力を 1 回だけ載せて共有する（`shared_ball_bytes`）。checkpoint は `ball_sha256` も照合する。
+動画差し替えでは骨格・校正・球の入力を保ち、映像特徴だけを替える。
+
 ## 特徴 manifest の契約
 
 [読込](features.py) は `version.json` と全件版 `manifest.json` の `identity` の一致を要求する。
@@ -117,7 +127,7 @@ S3・S4・`s3time`・host 配置の `time-group` は `clip_057-cam0`、`clip_035
    v2 の静的項は0.1倍。投影ありでは x̂ を m に戻し、球と骨盤を教師と同じ K・R・t で投影する。
    画素差を32で割った各座標の Huber（δ=1）を物体種別に平均し、2項の和を0.5倍して加える。
    3Dと同じマスク内で予測奥行きが0.1 m未満の点は除き、`excluded_{ball,pelvis}_fraction` に記録する。
-   有効数0の項は0。E009 の k・l に限り、生成中の投影にも校正を使う。
+   有効数0の項は0。`feedback_limit` がある場合は生成中の投影にも校正を使う。
    [E007 g・h](temporal.py) は球を除き、標準化した誤差 x̂−x の1階・2階差分を選手別に求める。
    連続する有効な2・3時刻だけを使う。train の標準化教師の差分 RMS を全有効要素で
    pelvis・root・body × 各階ごとに求め（下限 1e−6）、`temporal_rms` として保存する。
@@ -351,6 +361,22 @@ bash "$entry" plan evaluate-group match001-v1 1 "e009i@$run" "e009j@$run" "e009k
 # i 採用時は e009m-fm、j 採用時は e009m-diffusion の一方だけ
 bash "$entry" plan train-group match001-v1 1 --feature-placement gpu "$m"
 bash "$entry" plan evaluate-group match001-v1 1 "$m@$m_run"
+```
+
+### E012 の投入と球の比較
+
+`entry` は上と同じ。`run` は学習の run ID。評価後は `inputs`・`teacher`・骨格・球の版をそろえた
+データルートを `data`、評価を回収した組の親ディレクトリを `g2`・`g4`・`group` に指定する。
+[球の比較](../evaluation/ball.py)の `--runs` を省くと k と視線上の最近点だけで計算できる。
+従来の比較器で主 3 指標、球の比較で旧 run を含む画素・高さ・奥行きの差を求める。
+
+```bash
+names=(e012a-fm e012b-fm e012b-diffusion e012c-fm)
+bash "$entry" plan train-group match001-v1 3 --feature-placement gpu "${names[@]}"
+bash "$entry" plan evaluate-group match001-v1 1 "${names[@]/%/@$run}"
+runs=("$g4/e010b-diffusion" "$g4/e010c-fm" "${names[@]/#/$group/}")
+.venv/bin/python -m src.tasks.mono_scene_fm.evaluation.compare paired.json "$g2/e009k" "${runs[@]}"
+.venv/bin/python -m src.tasks.mono_scene_fm.evaluation.ball ball.json --data "$data" --e009k "$g2/e009k" --runs "${runs[@]}"
 ```
 
 ### E005 の段階

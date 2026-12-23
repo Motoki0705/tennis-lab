@@ -73,7 +73,9 @@ def endpoint(
             device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
         ),
     ):
-        out = model(initial, zero, model.condition(features, e.frames, e.pose))
+        out = model(
+            initial, zero, model.condition(features, e.frames, e.pose, e.ball_2d)
+        )
     estimate = path.estimate(initial, out, zero).to(torch.device("cpu"))
     target = stats.to(torch.device("cpu")).normalize(e.target())
     weights = e.weights()
@@ -134,6 +136,7 @@ def diagnostics(
             e.frames,
             seed=0,
             pose=e.pose,
+            ball_2d=e.ball_2d,
         )
         row = score(e, body(e.target()), body(scene), development=True)
         replaced.append(dict(**row, donor=donor.name))

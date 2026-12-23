@@ -21,6 +21,22 @@ from .metrics import acceleration, avg, correspondence, distance, reprojection
 from .report import aggregate
 
 
+def on_ball_ray(
+    camera: PinholeCamera, points: np.ndarray, prediction: np.ndarray
+) -> np.ndarray:
+    """Closest point on each measured forward ray. Leave all misses unchanged."""
+    if points.shape != (len(prediction), 4) or prediction.shape != (len(points), 3):
+        raise ValueError("Ball timeline mismatch")
+    valid = points[:, 3] > 0
+    uv1 = np.column_stack((points[valid, :2], np.ones(valid.sum())))
+    rays = np.linalg.solve(camera.intrinsic, uv1.T).T @ camera.rotation
+    rays /= np.linalg.norm(rays, axis=1, keepdims=True)
+    along = ((prediction[valid] - camera.center) * rays).sum(1, keepdims=True)
+    result: np.ndarray = prediction.astype(np.float64)
+    result[valid] = camera.center + rays * along.clip(min=0)
+    return result
+
+
 def ankle_xy(points: np.ndarray, valid: np.ndarray) -> np.ndarray:
     xy = np.where(valid[..., None], points[..., :2], 0.0)
     center: np.ndarray = xy.sum(-2) / valid.sum(-1, keepdims=True).clip(min=1)
@@ -146,11 +162,15 @@ def evaluate(
     )
 
 
-def read_run(data: Dataset, name: str, root: Path) -> dict[str, np.ndarray]:
+def read_run(
+    data: Dataset, name: str, root: Path, *, ball: bool = False
+) -> dict[str, np.ndarray]:
     summary = json_object((root / "summary.json").read_bytes(), name)
     keys = ["inputs_sha256", "teacher_sha256"]
     if name != "e003c":
         keys.append("skeleton_sha256")
+    if ball and name.startswith("e012"):
+        keys.append("ball_sha256")
     if (
         summary["experiment"] != name
         or not summary["result"]["development_only"]
@@ -159,21 +179,28 @@ def read_run(data: Dataset, name: str, root: Path) -> dict[str, np.ndarray]:
     ):
         raise ValueError(f"Incompatible evaluation for {name}")
     report = json_object((root / "seed0.json").read_bytes(), name)
+    field = "ball_m" if ball else "pelvis_m"
     expected = {
-        (r["clip"], r["camera"]): r["metrics"]["pelvis_m"] for r in report["examples"]
+        (r["clip"], r["camera"]): r["metrics"][field] for r in report["examples"]
     }
     run = {}
     for e in data.val:
         with np.load(
             root / "predictions" / f"{e.name}.npz", allow_pickle=False
         ) as scene:
-            p = scene["player_position"]
+            p = scene["ball_3d" if ball else "player_position"]
         t = e.teacher
-        valid, truth = t["player_smpl_valid"], t["player_position"]
+        if ball:
+            valid, truth = t["ball_weight"] > 0, t["ball_3d"]
+        else:
+            valid, truth = t["player_smpl_valid"], t["player_position"]
         if p.shape != truth.shape or not np.isfinite(p).all():
             raise ValueError(f"Invalid {name} prediction for {e.name}")
-        order, _ = correspondence(p, truth, valid)
-        aligned = p[:, order]
+        if ball:
+            aligned = p
+        else:
+            order, _ = correspondence(p, truth, valid)
+            aligned = p[:, order]
         err = avg(distance(aligned, truth)[valid])
         if err is None or not np.isclose(err, expected[e.row["clip"], e.row["camera"]]):
             raise ValueError(f"Prediction disagrees with seed 0 for {name} {e.name}")

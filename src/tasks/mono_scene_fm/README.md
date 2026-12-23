@@ -105,6 +105,20 @@ NPZ は `frame`、元検出行 `rows`（欠測 −1）、768×448 の `uv`、`sc
 `sha256sum manifest.json` を [読込時の固定値](skeleton/store.py) と照合する。続いて
 `jq -r '.examples[] | "\(.sha256)  \(.file)"' manifest.json | sha256sum -c -` で全例を検査する。
 
+## E012 単眼の球の入力
+
+[監査と検出規則](../../../knowledge/research/4891-qwen4-fm/experiments/E012-audit.md)のとおり、#2741 の
+`i2741-v1` を `EVIDENCE` に指定する。CPU で新規作成し、教師との比較は保存後にだけ行う。
+
+```bash
+out=outputs/mono_scene_fm/m001-ball-i935-v1
+.venv/bin/python -m src.tasks.mono_scene_fm.ball.build --evidence "$EVIDENCE" --output "$out"
+.venv/bin/python -m src.tasks.mono_scene_fm.ball.audit --ball-dir "$out"
+```
+
+NPZ の `frame`・`pts` は入力表の 30 Hz 行、`points` は float32 の [時刻, 4]（768×448 の u, v、検出得点、有効フラグ）。
+`m001-ball-i935-v1/` を上記の骨格版と同じ親に配置し、[固定 SHA-256](ball/store.py) と全ファイルを同様に照合する。
+
 ## 区間判定用の派生注釈
 
 `tasks`・`toss_review`・`teacher`・`smoke` は版直下の [contact_overrides.json](generate_dataset/contacts.py)

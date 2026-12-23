@@ -91,6 +91,8 @@ class FlowConfig(BaseModel):
     skeleton: bool = False
     feedback_limit: PositiveFloat | None = None
     visual: bool = True
+    ball_2d: bool = False
+    ball_feedback: bool = False
 
     @property
     def grid(self) -> tuple[int, int]:
@@ -111,6 +113,12 @@ class FlowConfig(BaseModel):
         return "model" if self.ema_decay is None else "ema"
 
     def model_post_init(self, __context: object) -> None:
+        if self.ball_2d and not self.skeleton:
+            raise ValueError("Ball detections require the calibrated skeleton inputs")
+        if self.ball_feedback and (not self.ball_2d or self.feedback_limit != 4.0):
+            raise ValueError(
+                "Ball feedback requires detections and the 128 px feedback limit"
+            )
         if self.feedback_limit is not None and not self.skeleton:
             raise ValueError("Projection feedback requires skeleton inputs")
         if not self.visual and (self.features or not self.skeleton or self.pack_2x2):

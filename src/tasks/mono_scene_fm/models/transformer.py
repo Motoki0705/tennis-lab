@@ -11,7 +11,7 @@ from torch.nn import functional as F
 
 from ..configuration.flow import FlowConfig
 from ..skeleton.store import Skeleton
-from .feedback import LimbFK, residual
+from .feedback import LimbFK, pixel_residual, residual
 from .state import Scene
 
 
@@ -63,6 +63,9 @@ class Condition(NamedTuple):
     pose: Skeleton | None = None
     pose_embedding: Tensor | None = None
     error: Tensor | None = None
+    ball_2d: Tensor | None = None
+    ball_embedding: Tensor | None = None
+    ball_error: Tensor | None = None
 
 
 def rotate(x: Tensor, phase: Tensor) -> Tensor:
@@ -168,6 +171,8 @@ class Velocity(nn.Module):
         self.pose = nn.Linear(17 * 4, d) if cfg.skeleton else None
         self.error = nn.Linear(12 * 5, d) if cfg.feedback_limit is not None else None
         self.fk = LimbFK(checkpoint_root) if self.error is not None else None
+        self.detection = nn.Linear(4, d) if cfg.ball_2d else None
+        self.ball_error = nn.Linear(5, d) if cfg.ball_feedback else None
         if cfg.skeleton:
             self.register_buffer(
                 "pose_scale", torch.tensor([768.0, 448.0, 1.0, 1.0]), persistent=False
@@ -210,7 +215,11 @@ class Velocity(nn.Module):
         return projected
 
     def condition(
-        self, features: FeatureGrid, frames: int, pose: Skeleton | None = None
+        self,
+        features: FeatureGrid,
+        frames: int,
+        pose: Skeleton | None = None,
+        ball_2d: Tensor | None = None,
     ) -> Condition:
         grids = features if isinstance(features, tuple) else (features,)
         if frames <= 0 or len(grids) != len(self.cfg.feature_dims):
@@ -220,6 +229,14 @@ class Velocity(nn.Module):
         device = self.object_id.device
         if (self.pose is None) != (pose is None):
             raise ValueError("Skeleton and model settings disagree")
+        if (self.detection is None) != (ball_2d is None):
+            raise ValueError("Ball detections and model settings disagree")
+        ball_embedding = None
+        if self.detection is not None and ball_2d is not None:
+            if ball_2d.shape != (frames, 4):
+                raise ValueError("Ball detection shape or timing mismatch")
+            ball_2d = ball_2d.to(device, non_blocking=True)
+            ball_embedding = self.detection(ball_2d / self.pose_scale)
         embedding = None
         if pose is not None and self.pose is not None:
             if pose.joints.shape != (frames, 4, 17, 4) or pose.camera.shape != (3, 7):
@@ -227,31 +244,31 @@ class Velocity(nn.Module):
             pose = pose.to(device)
             embedding = self.pose((pose.joints / self.pose_scale).flatten(-2))
         k = torch.arange(frames, device=device)
-        if not self.cfg.visual:
-            empty = self.object_id.new_empty(0)
-            return self.feedback(
-                Condition(
-                    empty, empty, temporal_phase(k, self.cfg), 1, pose, embedding
-                ),
-                None,
-            )
-        projected = self.project_grids(grids, frames)
-        visual = projected + self.grid.to(projected.dtype)
-        # Per-frame streams are centered. Preserve the half-frame phase of
-        # any shared stream, including a single covered frame at the end.
-        offset = torch.zeros_like(k, dtype=torch.float32)
-        if 2 in self.cfg.strides:
-            offset = (2 * (k % 2) - 1).float()
-            if frames % 2:
-                offset[-1] = 0
+        if self.cfg.visual:
+            projected = self.project_grids(grids, frames)
+            visual = projected + self.grid.to(projected.dtype)
+            # Per-frame streams are centered. Preserve the half-frame phase of
+            # any shared stream, including a single covered frame at the end.
+            offset = torch.zeros_like(k, dtype=torch.float32)
+            if 2 in self.cfg.strides:
+                offset = (2 * (k % 2) - 1).float()
+                if frames % 2:
+                    offset[-1] = 0
+            query_offset = self.offset(offset[:, None, None])
+            stride = min(self.cfg.strides)
+        else:
+            visual = query_offset = self.object_id.new_empty(0)
+            stride = 1
         return self.feedback(
             Condition(
                 visual,
-                self.offset(offset[:, None, None]),
+                query_offset,
                 temporal_phase(k, self.cfg),
-                min(self.cfg.strides),
+                stride,
                 pose,
                 embedding,
+                ball_2d=ball_2d,
+                ball_embedding=ball_embedding,
             ),
             None,
         )
@@ -269,7 +286,16 @@ class Velocity(nn.Module):
         with torch.no_grad(), torch.autocast(self.object_id.device.type, enabled=False):
             points = None if estimate is None else self.fk(estimate)
             values = residual(cond.pose, points, self.cfg.feedback_limit)
-        return cond._replace(error=values.flatten(-2))
+            ball_error = None
+            if self.ball_error is not None:
+                assert cond.ball_2d is not None
+                xyz = None if estimate is None else estimate.ball
+                delta = pixel_residual(
+                    cond.pose.camera, cond.ball_2d, xyz, self.cfg.feedback_limit
+                )
+                # Missing frames carry no trace of the preceding 3D estimate.
+                ball_error = torch.where(cond.ball_2d[:, 3:] > 0, delta, 0.0)
+        return cond._replace(error=values.flatten(-2), ball_error=ball_error)
 
     def forward(self, state: Scene, tau: Tensor, cond: Condition) -> Scene:
         t = self.time(sinusoid(1000 * tau.reshape(()), self.cfg.width))
@@ -280,7 +306,14 @@ class Velocity(nn.Module):
             if self.error is not None:
                 assert cond.error is not None
                 addition = addition + self.error(cond.error)
-            dynamic = torch.cat((dynamic[:, :1], dynamic[:, 1:] + addition), 1)
+            ball = dynamic[:, :1]
+            if cond.ball_embedding is not None:
+                detected = cond.ball_embedding
+                if self.ball_error is not None:
+                    assert cond.ball_error is not None
+                    detected = detected + self.ball_error(cond.ball_error)
+                ball = ball + detected[:, None]
+            dynamic = torch.cat((ball, dynamic[:, 1:] + addition), 1)
         static = torch.stack(entries[5:]) + self.object_id[5:]
         x = torch.cat((dynamic.flatten(0, 1), static))
         for layer in self.layers:

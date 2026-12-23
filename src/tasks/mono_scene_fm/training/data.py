@@ -15,6 +15,8 @@ from src.tennis_scene.analytics.ingest.input_files import (
 )
 from src.utils.geometry.triangulation import PinholeCamera
 
+from ..ball.store import MANIFEST_SHA as BALL_SHA
+from ..ball.store import BallStore
 from ..configuration.flow import FeatureSpec, FlowConfig
 from ..features.inputs import INPUT_SHA, Row, VideoInputs
 from ..features.store import example_key
@@ -38,6 +40,9 @@ class Example:
     )
 
     pose: Skeleton | None = None
+    ball_2d: torch.Tensor | None = (
+        None  # F,4: u, v, score, valid, including off-play frames
+    )
 
     @property
     def name(self) -> str:
@@ -133,6 +138,8 @@ class Dataset:
             raise ValueError("Unexpected feature versions")
         if cfg.skeleton != ("skeleton_sha256" in self.identity):
             raise ValueError("Skeleton configuration and dataset differ")
+        if cfg.ball_2d != ("ball_sha256" in self.identity):
+            raise ValueError("Ball configuration and dataset differ")
         resolved: FlowConfig = cfg.model_copy(update={"features": self.specs})
         return resolved
 
@@ -162,6 +169,7 @@ class VerifiedDataset:
     specs: tuple[FeatureSpec, ...]
 
     poses: torch.Tensor | None = None
+    balls: torch.Tensor | None = None
 
     def train_sizes(self) -> list[int]:
         if not self.train or any(len(e.files) != 1 for e in self.train):
@@ -187,6 +195,11 @@ class VerifiedDataset:
                 replace(e, pose=Skeleton.unpack(v, e.frames))
                 for e, v in zip(samples, views, strict=True)
             ]
+            if self.balls is not None:
+                points = self.balls.split([e.frames for e in samples])
+                samples = [
+                    replace(e, ball_2d=v) for e, v in zip(samples, points, strict=True)
+                ]
             train, val = samples[: len(train)], samples[len(train) :]
         return Dataset(
             train,
@@ -207,6 +220,7 @@ def load_dataset(
     specs: tuple[FeatureSpec, ...] = (),
     probe: bool = False,
     skeleton: bool = False,
+    ball_2d: bool = False,
 ) -> Dataset:
     return verify_dataset(
         source,
@@ -216,6 +230,7 @@ def load_dataset(
         specs=specs,
         probe=probe,
         skeleton=skeleton,
+        ball_2d=ball_2d,
     ).open()
 
 
@@ -228,8 +243,11 @@ def verify_dataset(
     specs: tuple[FeatureSpec, ...] = (),
     probe: bool = False,
     skeleton: bool = False,
+    ball_2d: bool = False,
 ) -> VerifiedDataset:
     """S2 may have only version.json and two verified examples, before 'all'."""
+    if ball_2d and not skeleton:
+        raise ValueError("Ball detections require calibrated skeletons")
     if probe and (smoke or len(specs) != 1):
         raise ValueError(
             "A probe requires a single feature version and reviewed labels"
@@ -299,13 +317,25 @@ def verify_dataset(
                 for x in store.read(e.row, e.table)
             ]
         )
+    balls = None
+    if ball_2d:
+        detector = BallStore(source)
+        balls = torch.cat(
+            [
+                detector.read(e.row, e.table)
+                for group in ("train", "val")
+                for e in splits[group]
+            ]
+        )
     return VerifiedDataset(
         poses=poses,
+        balls=balls,
         **splits,
         specs=tuple(stream.spec for stream in streams) if specs else (),
         identity=dict(
             inputs_sha256=INPUT_SHA,
             **({"skeleton_sha256": MANIFEST_SHA} if skeleton else {}),
+            **({"ball_sha256": BALL_SHA} if ball_2d else {}),
             teacher=labels["version"],
             teacher_status=labels["status"],
             test_only=labels["test_only"],

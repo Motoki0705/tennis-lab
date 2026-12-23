@@ -20,6 +20,7 @@ def generate_many(
     seeds: Sequence[int],
     *,
     pose: Skeleton | None = None,
+    ball_2d: torch.Tensor | None = None,
 ) -> list[Scene]:
     """Reuse the immutable condition for K steps and all seeds of a view."""
     if model.training:
@@ -34,7 +35,7 @@ def generate_many(
             device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
         ),
     ):
-        cond = model.condition(features, frames, pose)
+        cond = model.condition(features, frames, pose, ball_2d)
         for seed in seeds:
             if process.method == "regression" and outputs:
                 outputs.append(outputs[0])
@@ -68,5 +69,8 @@ def generate(
     seed: int = 0,
     *,
     pose: Skeleton | None = None,
+    ball_2d: torch.Tensor | None = None,
 ) -> Scene:
-    return generate_many(model, stats, features, frames, [seed], pose=pose)[0]
+    return generate_many(
+        model, stats, features, frames, [seed], pose=pose, ball_2d=ball_2d
+    )[0]

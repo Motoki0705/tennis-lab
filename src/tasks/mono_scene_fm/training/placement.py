@@ -55,6 +55,7 @@ class PreparedData:
     region: SharedRegion | None = None
     parent_register_seconds: float = 0.0
     memory_plan: dict[str, int] | None = None
+    ball_bytes: int = 0
 
     def open(self) -> Dataset:
         if self.region is not None:
@@ -92,6 +93,7 @@ class PreparedData:
             loaded_train_examples=len(self.verified.train),
             shared_train_bytes=0 if self.storage is None else self.storage.nbytes,
             shared_pose_bytes=self.pose_bytes,
+            **({"shared_ball_bytes": self.ball_bytes} if self.ball_bytes else {}),
             free_before_bytes=self.free_before,
             prepare_seconds=self.seconds,
         )
@@ -110,15 +112,22 @@ def prepare_group(
     if placement not in ("gpu", "host", "pinned"):
         raise ValueError("Specify gpu, pinned or host for training features")
     configs = experiments()
-    specs = {name: (configs[name].features, configs[name].skeleton) for name in names}
+    specs = {
+        name: (configs[name].features, configs[name].skeleton, configs[name].ball_2d)
+        for name in names
+    }
     device = None
     if placement == "pinned" and (
-        resources is None or any(len(key) > 1 for key, _ in specs.values())
+        resources is None or any(len(key) > 1 for key, _, _ in specs.values())
     ):
         raise ValueError(
             "Pinned placement supports at most one managed visual stream per run"
         )
-    if placement == "pinned" and timing and any(not key for key, _ in specs.values()):
+    if (
+        placement == "pinned"
+        and timing
+        and any(not key for key, _, _ in specs.values())
+    ):
         raise ValueError("Pinned transfer timing requires a visual stream")
     if placement in ("gpu", "pinned"):
         from ..scripts.flow import gpu_device
@@ -126,10 +135,11 @@ def prepare_group(
         device = gpu_device()
     root = Path("/hpc_share") / os.environ["USER"] / "data"
     source = VideoInputs(root / "4891-match001-v1")
-    cache: dict[tuple[tuple[FeatureSpec, ...], bool], PreparedData] = {}
+    cache: dict[tuple[tuple[FeatureSpec, ...], bool, bool], PreparedData] = {}
     grids: dict[tuple[FeatureSpec, ...], Tensor] = {}
     poses = None
-    for key, skeleton in dict.fromkeys(specs.values()):
+    balls = None
+    for key, skeleton, ball_2d in dict.fromkeys(specs.values()):
         start = time.monotonic()
         data = verify_dataset(
             source,
@@ -138,6 +148,7 @@ def prepare_group(
             smoke=timing and placement == "host",
             specs=key,
             skeleton=skeleton,
+            ball_2d=ball_2d,
         )
         free_before, storage = None, None
         if placement == "gpu" and device is not None:
@@ -151,6 +162,14 @@ def prepare_group(
                     poses = data.poses.to(device)
                     free -= poses.nbytes
                 data = replace(data, poses=poses)
+            if ball_2d:
+                assert data.balls is not None
+                if balls is None:
+                    if data.balls.nbytes > free:
+                        raise MemoryError("Insufficient memory for ball detections")
+                    balls = data.balls.to(device)
+                    free -= balls.nbytes
+                data = replace(data, balls=balls)
             if key:
                 if key not in grids:
                     grids[key] = resident_storage(data, device, free)
@@ -161,11 +180,12 @@ def prepare_group(
             time.monotonic() - start,
             free_before,
             poses.nbytes if skeleton and poses is not None else 0,
+            ball_bytes=balls.nbytes if ball_2d and balls is not None else 0,
         )
-        cache[key, skeleton] = cached
+        cache[key, skeleton, ball_2d] = cached
     if placement == "pinned":
         assert resources is not None and device is not None
-        unique = {key: item.verified for (key, _), item in cache.items() if key}
+        unique = {key: item.verified for (key, _, _), item in cache.items() if key}
         plan = budget([sum(d.train_sizes()) for d in unique.values()], parallel)
         # Skeleton-only runs share the allocation budget but have no grids to pin.
         for pair, item in cache.items():
@@ -184,7 +204,7 @@ def prepare_group(
                         parent_register_seconds=elapsed,
                         memory_plan=plan,
                     )
-    for (key, _), item in cache.items():
+    for (key, _, _), item in cache.items():
         print(
             json.dumps(dict(features=[s.version for s in key], **item.summary())),
             flush=True,
