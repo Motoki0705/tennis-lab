@@ -97,8 +97,17 @@ class Attention(nn.Module):
 
 
 class Block(nn.Module):
-    def __init__(self, d: int, heads: int, dropout: float, visual: bool = True):
+    def __init__(
+        self,
+        d: int,
+        heads: int,
+        dropout: float,
+        visual: bool = True,
+        *,
+        ball_visual: bool = True,
+    ):
         super().__init__()
+        self.ball_visual = ball_visual
         self.cross = Attention(d, heads) if visual else None
         self.self_attn = Attention(d, heads)
         self.ffn = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d))
@@ -108,13 +117,15 @@ class Block(nn.Module):
 
     def attend_video(self, queries: Tensor, cond: Condition) -> Tensor:
         assert self.cross is not None
-        f, _, d = queries.shape
+        f, objects, d = queries.shape
         # Each output queries just one feature grid. A dummy tail query
         # for an odd clip never becomes a key.
         if cond.stride == 1:
             return self.cross(queries + cond.offset, cond.visual)
-        paired = F.pad(queries + cond.offset, (0, 0, 0, 0, 0, f % 2)).reshape(-1, 10, d)
-        return self.cross(paired, cond.visual).reshape(-1, 5, d)[:f]
+        paired = F.pad(queries + cond.offset, (0, 0, 0, 0, 0, f % 2)).reshape(
+            -1, 2 * objects, d
+        )
+        return self.cross(paired, cond.visual).reshape(-1, objects, d)[:f]
 
     def forward(self, x: Tensor, cond: Condition, time: Tensor) -> Tensor:
         if self.cross is None:
@@ -122,8 +133,13 @@ class Block(nn.Module):
         else:
             a, b, c, d, e, f = self.modulate(time).chunk(6)
             dynamic = x[:-4].unflatten(0, (-1, 5))
-            cross = self.attend_video(self.norm(dynamic) * (1 + a) + b, cond)
-            x = torch.cat(((dynamic + self.dropout(cross)).flatten(0, 1), x[-4:]))
+            # Slot 0 bypasses the entire visual residual in E014, including Q projection.
+            queries = dynamic if self.ball_visual else dynamic[:, 1:]
+            cross = self.attend_video(self.norm(queries) * (1 + a) + b, cond)
+            updated = queries + self.dropout(cross)
+            if not self.ball_visual:
+                updated = torch.cat((dynamic[:, :1], updated), dim=1)
+            x = torch.cat((updated.flatten(0, 1), x[-4:]))
         y = (self.norm(x) * (1 + c) + d).unsqueeze(0)
         x = x + self.dropout(self.self_attn(y, y, cond.phase).squeeze(0))
         return x + self.dropout(self.ffn(self.norm(x) * (1 + e) + f))
@@ -165,7 +181,8 @@ class Velocity(nn.Module):
             nn.Linear(d, d), nn.SiLU(), nn.Linear(d, d), nn.SiLU()
         )
         self.layers = nn.ModuleList(
-            Block(d, cfg.heads, cfg.dropout, cfg.visual) for _ in range(cfg.layers)
+            Block(d, cfg.heads, cfg.dropout, cfg.visual, ball_visual=cfg.ball_visual)
+            for _ in range(cfg.layers)
         )
         self.norm = nn.LayerNorm(d)
         self.pose = nn.Linear(17 * 4, d) if cfg.skeleton else None

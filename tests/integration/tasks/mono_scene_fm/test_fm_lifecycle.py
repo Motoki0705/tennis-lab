@@ -1658,6 +1658,7 @@ def test_vjepa_pinned_group_with_and_without_feedback(files, tmp_path, monkeypat
         ("e012a-fm", "e012b-fm", "e012b-diffusion", "e012c-fm"),
         ("e013b-fm-43", "e013c-fm-43"),
         ("e013-4b-fm",),
+        ("e014-fm", "e014-fm-43", "e014-diffusion"),
     ],
 )
 def test_ball_group_resident_training_and_host_evaluation(
@@ -1762,6 +1763,12 @@ def test_ball_group_resident_training_and_host_evaluation(
     _, prepared = placement.prepare_group(
         list(names), "v1", "gpu", timing=False, parallel=min(3, len(names))
     )
+    assert (
+        len(
+            {id(item.storage) for item in prepared.values() if item.storage is not None}
+        )
+        == 1
+    )
     for name, cfg in configs.items():
         shared = prepared[name]
         current = shared.open()
@@ -1778,6 +1785,16 @@ def test_ball_group_resident_training_and_host_evaluation(
         host = shared.verified.open()
         model, stats, saved = restore(path, cfg, host, "eval", CPU)
         assert saved["dataset"]["ball_sha256"] == data.BALL_SHA
+        assert saved["config"]["ball_visual"] == cfg.ball_visual
+        if not cfg.ball_visual:
+            with pytest.raises(ValueError, match="checkpoint"):
+                restore(
+                    path,
+                    cfg.model_copy(update={"ball_visual": True}),
+                    host,
+                    "eval",
+                    CPU,
+                )
         with pytest.raises(ValueError, match="checkpoint"):
             restore(
                 path,

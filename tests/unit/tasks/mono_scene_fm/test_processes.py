@@ -1,11 +1,12 @@
 """Numerical contracts shared by E003 through E005."""
 
+import json
 import math
 
 import pytest
 import torch
 
-from src.tasks.mono_scene_fm.configuration.experiments import experiments
+from src.tasks.mono_scene_fm.configuration.experiments import CONFIGS, experiments
 from src.tasks.mono_scene_fm.configuration.flow import FlowConfig
 from src.tasks.mono_scene_fm.models.process import Process, ddim_coefficients
 from src.tasks.mono_scene_fm.models.state import Scene, noise
@@ -14,9 +15,27 @@ from src.tasks.mono_scene_fm.training.objective import masked_mse, projected_hub
 from src.tasks.mono_scene_fm.training.runner import optimizer_for
 
 
+@pytest.mark.parametrize("flag", [False, True])
+def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
+    doc = json.loads((CONFIGS / "experiments.json").read_bytes())
+    doc["runs"]["e012c-fm"][3]["ball_visual"] = flag
+    path = tmp_path / "invalid.json"
+    path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="ball_visual"):
+        experiments(path)
+
+
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     configs = experiments()
-    assert len(configs) == 54
+    assert len(configs) == 57
+    for name, parent in (
+        ("e014-fm", "e012b-fm"),
+        ("e014-fm-43", "e013b-fm-43"),
+        ("e014-diffusion", "e012b-diffusion"),
+    ):
+        assert configs[name] == configs[parent].model_copy(
+            update={"ball_visual": False}
+        )
     for letter in ("b", "c"):
         assert configs[f"e013{letter}-fm-43"] == configs[f"e012{letter}-fm"].model_copy(
             update={"seed": 43}
@@ -38,7 +57,13 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
             update=dict(ball_2d=True, ball_feedback=feedback_enabled)
         )
     for cfg_name, cfg in configs.items():
-        if not cfg_name.startswith(("e012", "e013")):
+        if not cfg_name.startswith("e014"):
+            assert cfg.ball_visual
+            assert (
+                FlowConfig.model_validate(cfg.model_dump(exclude={"ball_visual"}))
+                == cfg
+            )
+        if not cfg_name.startswith(("e012", "e013", "e014")):
             assert not cfg.ball_2d and not cfg.ball_feedback
             assert cfg == FlowConfig.model_validate(
                 cfg.model_dump(exclude={"ball_2d", "ball_feedback"})
@@ -48,6 +73,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         ("e009k", dict(ball_feedback=True)),
         ("e012b-fm", dict(feedback_limit=None)),
         ("e012b-fm", dict(feedback_limit=5.0)),
+        ("e012c-fm", dict(ball_visual=False)),
     ):
         with pytest.raises(ValueError, match="Ball"):
             FlowConfig.model_validate(configs[base].model_dump() | options)
@@ -109,6 +135,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
                 "e010b-diffusion",
                 "e011-vjepa-diffusion",
                 "e012b-diffusion",
+                "e014-diffusion",
             }
             else 0
         )

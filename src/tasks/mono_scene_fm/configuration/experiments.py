@@ -33,10 +33,13 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "skeleton",
             "feedback_limit",
             "visual",
+            "ball_visual",
             "ball_2d",
             "ball_feedback",
         }:
             raise ValueError("Unknown run settings")
+        if "ball_visual" in overrides and not keys:
+            raise ValueError("Omit ball_visual when visual is disabled")
         dimensions = doc["sizes"][size] if size is not None else {}
         if size is not None and dimensions.keys() != {"width", "heads", "layers"}:
             raise ValueError("Only model dimensions can change with size")

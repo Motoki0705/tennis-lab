@@ -65,6 +65,15 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
             "e013-vjepa-fm@20261223T035100Z-00bb",
             True,
         ),
+        (
+            "train-group match001-v1 3 --feature-placement gpu e014-fm e014-fm-43 e014-diffusion",
+            True,
+        ),
+        (
+            "evaluate-group match001-v1 3 e014-fm@20261223T015100Z-00ff "
+            "e014-fm-43@20261223T015100Z-00ff e014-diffusion@20261223T015100Z-00ff",
+            True,
+        ),
         ("time-group match001-v1 1 --feature-placement host e005-da3-fm", False),
     ],
 )

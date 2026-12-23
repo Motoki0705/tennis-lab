@@ -91,6 +91,7 @@ class FlowConfig(BaseModel):
     skeleton: bool = False
     feedback_limit: PositiveFloat | None = None
     visual: bool = True
+    ball_visual: bool = True
     ball_2d: bool = False
     ball_feedback: bool = False
 
@@ -113,6 +114,8 @@ class FlowConfig(BaseModel):
         return "model" if self.ema_decay is None else "ema"
 
     def model_post_init(self, __context: object) -> None:
+        if not self.visual and not self.ball_visual:
+            raise ValueError("Ball visual exclusion requires a visual stream")
         if self.ball_2d and not self.skeleton:
             raise ValueError("Ball detections require the calibrated skeleton inputs")
         if self.ball_feedback and (not self.ball_2d or self.feedback_limit != 4.0):

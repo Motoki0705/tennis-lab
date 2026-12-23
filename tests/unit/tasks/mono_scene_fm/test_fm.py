@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import torch
 
-from src.tasks.mono_scene_fm.configuration.flow import FlowConfig
+from src.tasks.mono_scene_fm.configuration.flow import FeatureSpec, FlowConfig
 from src.tasks.mono_scene_fm.evaluation.body import Motion
 from src.tasks.mono_scene_fm.evaluation.metrics import correspondence, pa_errors, score
 from src.tasks.mono_scene_fm.evaluation.report import aggregate
@@ -203,8 +203,62 @@ def test_patch_isolation_odd_last_center_and_temporal_positions() -> None:
         m.condition(features, 2)
 
 
-def test_future_patch_reaches_first_time_and_static_through_self_attention() -> None:
-    model = Velocity(config(projection="factorized", projection_rank=8))
+@pytest.mark.parametrize("stride", [1, 2])
+@torch.no_grad()
+def test_players_only_cross_attention_odd_tail_and_direct_video_path(stride) -> None:
+    spec = FeatureSpec(
+        version="tiny",
+        backbone="tiny",
+        revision=None,
+        kind="video",
+        grid=(2, 3),
+        dim=8,
+        frame_stride=stride,
+    )
+    torch.manual_seed(42)
+    model = Velocity(config(features=(spec,), ball_visual=False)).eval()
+    block = model.layers[0]
+    block.modulate.weight.zero_()
+    block.modulate.bias.zero_()
+    model.offset.weight.fill_(1)
+    model.offset.bias.zero_()
+    state = noise(3, torch.Generator())
+    grids = torch.randn(spec.shape(3))
+    cond = model.condition(grids, 3)
+    offsets = torch.tensor([-1.0, 1.0, 0.0] if stride == 2 else [0.0, 0.0, 0.0])
+    assert torch.equal(cond.offset[:, 0, 0], offsets)
+    before, queries = [], []
+    # Remove the only path by which a player's visual update can reach the ball.
+    with (
+        block.register_forward_pre_hook(lambda _, args: before.append(args[0])),
+        block.cross.query.register_forward_pre_hook(
+            lambda _, args: queries.append(args[0])
+        ),
+        block.self_attn.register_forward_hook(
+            lambda _, args, out: torch.zeros_like(out)
+        ),
+    ):
+        original = model(state, torch.tensor(0.5), cond)
+        grids[-1].add_(10)
+        changed = model(state, torch.tensor(0.5), model.condition(grids, 3))
+    assert queries[0].shape == (len(grids), 4 * stride, model.cfg.width)
+    actual = queries[0].reshape(-1, 4, model.cfg.width)
+    players = before[0][:-4].unflatten(0, (3, 5))[:, 1:]
+    torch.testing.assert_close(actual[:3], block.norm(players) + offsets[:, None, None])
+    assert not actual[3:].count_nonzero()
+    assert torch.equal(original.ball, changed.ball)
+    assert torch.equal(original.static, changed.static)
+    assert torch.equal(original.players[:2], changed.players[:2])
+    assert not torch.allclose(original.players[-1], changed.players[-1])
+
+
+@pytest.mark.parametrize("ball_visual", [True, False])
+def test_future_patch_reaches_first_time_and_static_through_self_attention(
+    ball_visual,
+) -> None:
+    model = Velocity(
+        config(projection="factorized", projection_rank=8, ball_visual=ball_visual)
+    )
     features = torch.randn(2, 14, 24, 2048, requires_grad=True)
     scene = noise(4, torch.Generator())
     out = model(scene, torch.tensor(0.25), model.condition(features, 4))
