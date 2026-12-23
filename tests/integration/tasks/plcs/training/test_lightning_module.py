@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import cast
 
+import numpy as np
+import pytest
+import pytorch_lightning as pl
 import torch
+from omegaconf import open_dict
 
 from src.tasks.base.model_io import ModelCall
 from src.tasks.plcs.model_io import PLCSDecodedPrediction, PLCSPreparedBatch
@@ -10,6 +16,9 @@ from src.tasks.plcs.training.lightning_module import (
     PLCSLightningModule,
 )
 from src.utils.geometry.court_pose import canonical_pose_to_world_pose
+from src.utils.schema.court import COURT_COORD_SCALE_XYZ
+from tests.integration.tasks.plcs.model_contracts import AXIAL, MONOCULAR_GVHMR
+from tests.support.model_contracts.registry import ModelFamily
 
 
 def test_canonical_test_payload_persists_prediction_and_physical_target() -> None:
@@ -42,3 +51,69 @@ def test_canonical_test_payload_persists_prediction_and_physical_target() -> Non
 
     torch.testing.assert_close(payload["pred_canonical_pose"], prediction)
     torch.testing.assert_close(payload["target_canonical_pose"], canonical_target)
+
+
+@pytest.mark.parametrize(
+    ("family", "evaluated", "unobserved"),
+    [(AXIAL, 8, 0), (MONOCULAR_GVHMR, 9, 1)],
+    ids=["multiview", "monocular"],
+)
+def test_recorded_metrics_can_be_recomputed_from_the_saved_predictions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    family: ModelFamily,
+    evaluated: int,
+    unobserved: int,
+) -> None:
+    """The mixed-precision test run records what its own saved arrays show."""
+    monkeypatch.setenv("TENNIS_REPRO_DIR", str(tmp_path / "repro"))
+    config = family.compose(tmp_path, False)
+    with open_dict(config):
+        config.paths.output_root = str(tmp_path / "outputs")
+    module, datamodule = family.build(config)
+    trainer = pl.Trainer(
+        default_root_dir=tmp_path,
+        accelerator="cpu",
+        devices=1,
+        precision="bf16-mixed",
+        logger=False,
+        enable_checkpointing=False,
+        enable_progress_bar=False,
+        enable_model_summary=False,
+    )
+
+    trainer.test(module, datamodule=datamodule, verbose=False)
+
+    folder = tmp_path / "repro" / "predictions"
+    with np.load(folder / "pred_test.npz") as saved:
+        arrays = dict(saved)
+    recorded = json.loads((folder / "metrics.json").read_text()) | json.loads(
+        (folder / "diagnostic_metrics.json").read_text()
+    )
+    scored = ~arrays["padding_mask"]
+    if unobserved:
+        scored &= arrays["frame_observed"]
+    else:
+        assert "frame_observed" not in arrays
+    offset_m = (
+        arrays["pred_position"].astype(np.float64) - arrays["target_position"]
+    )[scored] * COURT_COORD_SCALE_XYZ
+    predicted, target = (
+        np.arctan2(values[..., 1], values[..., 0])[scored]
+        for values in (
+            arrays["pred_rotation"].astype(np.float64),
+            arrays["target_rotation"].astype(np.float64),
+        )
+    )
+    turn = np.angle(np.exp(1j * (predicted - target)), deg=True)
+
+    recomputed = {
+        "position_error_m": np.linalg.norm(offset_m, axis=-1).mean(),
+        "y_error_m": np.abs(offset_m[:, 1]).mean(),
+        "angular_error_deg": np.abs(turn).mean(),
+    }
+    assert {name: recorded[name] for name in recomputed} == pytest.approx(
+        recomputed, rel=1e-5
+    )
+    assert scored.sum() == recorded["evaluated_frame_count"] == evaluated
+    assert recorded["excluded_unobserved_frame_count"] == unobserved

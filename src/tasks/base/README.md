@@ -68,6 +68,8 @@ Player Detectionは選択したvalidation batchの先頭sampleに対応する元
 
 BLCS standardの軌道指標は `trajectory_rmse_m`, `trajectory_mean_m`, `trajectory_p95_m`, `velocity_head_rmse_mps`, `position_difference_velocity_rmse_mps`, `position_difference_acceleration_rmse_mps2`, `reprojection_rmse_px`, `below_ground_rate`, `reprojection_evaluable_rate`, `clip_trajectory_rmse_mean_m`。val/testには `rollout_position_rmse_m` と `rollout_velocity_rmse_mps` を追加する。trainはrollout指標を計算・ログしない。BLCSのframe母集団指標は上記のtracking契約とは異なり、支持数0を未定義としてloggerではNaN、保存JSONではnullと支持数を記録し、0には置換しない。checkpoint選択の主指標は `val/trajectory_rmse_m`。
 
+PLCS standardの位置・向きの指標は、混合精度の実行中もfloat64で計算する（bfloat16は10 m先の座標を約6 cm刻みに丸める）。testの診断値には、評価したframe数`evaluated_frame_count`と、カメラが選手を観測していないため評価から外したframe数`excluded_unobserved_frame_count`を保存する。外すのは単眼モデルだけで、多視点モデルはpadding以外の全frameを評価する。両者を比べるときはこの件数を確認する。単眼モデルの`pred_test.npz`には、同じ母集団で再計算できるように`frame_observed`も保存する。
+
 PLCS standardでcanonical pose headが有効かつ有効なcanonical pose教師がある場合に限り、全stageの上記headlineへ`canonical_mpjpe_m`（関節距離の平均、低いほど良い）と`canonical_pck_0.1m`（誤差0.1 m以内の関節割合、高いほど良い）を追加する。pose教師がないbatch/epochへ0を補完しない。testの診断値には`canonical_joint_error_median_m`と、17関節それぞれの`canonical_joint_error_<name>_m`を保存する。tracking modelはpose headを持たないため対象外である。PA-MPJPEはProcrustes整列がcanonical poseの回転・scale誤差を消して世界座標再構成の品質を過大評価し得るため、headline/診断値のどちらにも出さない。旧`canonical_mpjpe`はknowledge artifactの読み込み互換だけに使い、新規出力は`canonical_mpjpe_m`へ統一する。
 
 ## Training checkpoint state

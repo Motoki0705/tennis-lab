@@ -404,6 +404,9 @@ class PLCSLightningModule(ManualGANSupportMixin, BaseLightningModule):
         mask = result.get("gan_padding_mask")
         if mask is not None:
             payload["padding_mask"] = mask
+        if prepared.frame_observed is not None:
+            # The metrics leave unobserved frames out; keep the mask they used.
+            payload["frame_observed"] = prepared.frame_observed
         if outputs.canonical_pose is not None:
             if prepared.target_human_kp_3d is None:
                 raise ValueError(
