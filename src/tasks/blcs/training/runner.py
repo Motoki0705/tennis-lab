@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytorch_lightning as pl
-from pytorch_lightning.loggers import TensorBoardLogger
 
 from src.tasks.base.configuration import TrainingRuntimeConfig
 from src.tasks.base.training.runner import BaseTrainingRunner
@@ -57,24 +56,6 @@ class BLCSTrainingRunner(BaseTrainingRunner):
     ) -> pl.LightningModule:
         """Build BLCS lightning module."""
         return self._runtime(config).lightning_module
-
-    def callbacks_extra(
-        self,
-        config: Any,
-        datamodule: pl.LightningDataModule,
-        logger: TensorBoardLogger,
-    ) -> list[Any]:
-        """Add chunk rotation callback when using chunked backend."""
-        extras = super().callbacks_extra(config, datamodule, logger)
-        from src.tasks.base.data.chunked_datamodule import BaseChunkedDataModule
-
-        if isinstance(datamodule, BaseChunkedDataModule):
-            from src.tasks.base.training.chunk_rotation_callback import (
-                ChunkRotationCallback,
-            )
-
-            extras.append(ChunkRotationCallback())
-        return list(extras)
 
     def validate_runtime_config(self, config: Any) -> TrainingRuntimeConfig:
         """Validate shared and BLCS-specific contracts before runner side effects."""

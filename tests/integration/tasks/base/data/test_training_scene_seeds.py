@@ -158,9 +158,12 @@ def test_training_chunks_never_replay_saved_scenes(
     def train_scenes(run_seed: int) -> list[tuple[float, float, float]]:
         written.clear()
         generate_chunk = build_chunk_generator(run_seed)
-        for _ in range(2):
+        for chunk in range(2):
             generate_chunk(
-                Path("unused"), num_scenes=NUM_SCENES, stop_event=threading.Event()
+                Path("unused"),
+                first_scene=chunk * NUM_SCENES,
+                num_scenes=NUM_SCENES,
+                stop_event=threading.Event(),
             )
         return list(written)
 

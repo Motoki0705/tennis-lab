@@ -20,8 +20,8 @@
 - **`scene_dataset.py`**: `SceneDatasetBase`。シーンディレクトリ読込・window/camera選択・`build_sample()`拡張点を持つDataset基底。`meta.num_frames` は正の整数、`num_cameras` は非負の整数として必須で、欠損・不正値やpayload長との矛盾は `SceneDataContractError` によりindex作成前に失敗する。使うsceneの最短frame数は `SceneDatasetConfig.min_num_frames` だけで決まり、除いたsceneは件数と名前を警告に出して `excluded_scene_headers` に残す。
 - **`datamodule.py`**: `SceneDirectoryDataModule`。固定 `scene_dir`+split txt を扱うDataModule基底。trainは端数batchを捨てるので、1 batchに満たないsplitは学習前に拒否する。
 - **`loader_state.py`**: `LoaderRNGDataModule`。train/val/testのloader・shuffle乱数をモデル乱数から分離してcheckpointへ保存する。task固有のdataset乱数は各DataModuleで別に保存する。
-- **`chunked_datamodule.py`**: `BaseChunkedDataModule`。trainのみバックグラウンド生成chunkに切替え。切替えはdatasetの差し替えなので、`data.backend=chunked` では `training.trainer.reload_dataloaders_every_n_epochs` を1に限る（他の値では古いデータを読み続けるため、学習前に拒否する）。
-- **`chunk_manager.py`**: `ChunkManager`。chunk生成スレッドのライフサイクル管理。生成器を作れないか、生成が3回続けて失敗すると生成をやめ、準備済みchunkがなくなった時点で待機中の学習を例外で止める。
+- **`chunked_datamodule.py`**: `BaseChunkedDataModule`。trainはバックグラウンドで生成したchunkだけを読む。使うchunkはepoch番号だけで決まり（`epoch // epochs_per_chunk`）、checkpointから再開しても中断前と同じsceneを使う。chunkはepochごとのloader作成時に選ぶので、`data.backend=chunked` では `training.trainer.reload_dataloaders_every_n_epochs` を1に限る（他の値では古いデータを読み続けるため、学習前に拒否する）。
+- **`chunk_manager.py`**: `ChunkManager`。chunkの先行生成・待機・削除。chunkの番号とsceneの対応は実行によらず一定で、生成をやり直しても他のchunkのsceneは変わらない。生成器を作れないか、1つのchunkの生成が3回失敗すると生成をやめ、そのchunkを使う時点で学習を例外で止める。
 - **`rng.py`**: runのseedから用途別の乱数seedを作る。学習中に作るsceneのseed（`derive_training_scene_seed()`）は、保存済みデータセットのsceneと同じ乱数列にならない範囲から取る。
 - **`dataset_writer.py`**: `BaseDatasetWriter`。npy+jsonシーン書き出しの共通実装。
 - **`augmentation.py`**: `BaseObservationAugmentation`。augmentation config解析・dispatchガードの共通部分。
@@ -32,7 +32,6 @@
 - **`compilation.py`**: `compile_modules()`。primary modelやGAN discriminatorなど、名前付きtargetへidentity/state_dictを保つ`nn.Module.compile()`を適用する。重複参照はobject identityで一度だけ処理し、失敗時にeagerへfallbackしない。
 - **`runner.py`**: `BaseTrainingRunner`。configをsingle source of truthとする学習実行の共通フロー。`init_weights`読込後・`Trainer`構築前に全compile targetを処理し、local outputへ別責務の`ArtifactStore`をcompositionする。
 - **`artifact_store/`**: LightningModuleから保存責務を分離した永続化adapter。checkpoint直後のatomic publish、非checkpoint成果物の周期同期、Trainer plugin/callback組み立てを所有する。Drive配置規約は [Drive管理方針](../../../.agents/skills/tennis-drive/references/storage-policy.md) が正本。
-- **`chunk_rotation_callback.py`**: `ChunkRotationCallback`。epoch終端でchunked datamoduleを回転。
 - **`gan_training.py` / `gan_loss.py` / `gan_transition_callback.py`**: 手動最適化ベースのGAN学習共通実装(`LSGANLoss`含む)。
 - **`qualitative_callback.py` / `qualitative_saving.py`**: validationサンプルの可視化描画・GIF/画像保存。
 - **`losses.py`**: `FocalBCEWithLogitsLoss`。複数taskで重複していた実装を統合。

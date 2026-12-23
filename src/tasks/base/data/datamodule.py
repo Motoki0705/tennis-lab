@@ -124,6 +124,22 @@ class SceneDirectoryDataModule(pl.LightningDataModule):
 
     # -- shared lifecycle ------------------------------------------------------
 
+    def _build_split(self, stage: Literal["train", "val", "test"]) -> Dataset:
+        split_file = f"{stage}.txt"
+        path = self.scene_dir / split_file
+        if not path.exists():
+            raise RuntimeError(f"Missing required split file: {path}")
+        return self._build_dataset(
+            scene_dir=self.scene_dir,
+            split_file=split_file,
+            augment=stage == "train",
+            seed=self._dataset_seed(self.scene_dir, split_file),
+        )
+
+    def _build_train_dataset(self) -> Dataset | None:
+        """Build the training data that is known before the first epoch."""
+        return self._build_split("train")
+
     def setup(self, stage: str | None = None) -> None:
         if not self.scene_dir.exists():
             raise RuntimeError(
@@ -131,38 +147,11 @@ class SceneDirectoryDataModule(pl.LightningDataModule):
                 f"Run {self._dataset_name()}.scripts.generate_dataset "
                 "to create the dataset."
             )
-
         if stage == "fit" or stage is None:
-            train_split = self.scene_dir / "train.txt"
-            if not train_split.exists():
-                raise RuntimeError(f"Missing required split file: {train_split}")
-            self.train_dataset = self._build_dataset(
-                scene_dir=self.scene_dir,
-                split_file="train.txt",
-                augment=True,
-                seed=self._dataset_seed(self.scene_dir, "train.txt"),
-            )
-
-            val_split = self.scene_dir / "val.txt"
-            if not val_split.exists():
-                raise RuntimeError(f"Missing required split file: {val_split}")
-            self.val_dataset = self._build_dataset(
-                scene_dir=self.scene_dir,
-                split_file="val.txt",
-                augment=False,
-                seed=self._dataset_seed(self.scene_dir, "val.txt"),
-            )
-
+            self.train_dataset = self._build_train_dataset()
+            self.val_dataset = self._build_split("val")
         if stage == "test" or stage is None:
-            test_split = self.scene_dir / "test.txt"
-            if not test_split.exists():
-                raise RuntimeError(f"Missing required split file: {test_split}")
-            self.test_dataset = self._build_dataset(
-                scene_dir=self.scene_dir,
-                split_file="test.txt",
-                augment=False,
-                seed=self._dataset_seed(self.scene_dir, "test.txt"),
-            )
+            self.test_dataset = self._build_split("test")
 
     def _build_loader(
         self,

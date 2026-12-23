@@ -32,7 +32,6 @@ class _PLCSChunkGenerator:
         self.generator_device = generator_device
         self.generation_workers = generation_workers
         self.generation_seed = derive_training_scene_seed(run_seed)
-        self._next_scene_index = 0
 
         if self.generator_device != "cpu":
             raise ValueError(
@@ -44,6 +43,7 @@ class _PLCSChunkGenerator:
         self,
         chunk_dir: Path,
         *,
+        first_scene: int,
         num_scenes: int,
         stop_event: threading.Event,
     ) -> None:
@@ -54,12 +54,11 @@ class _PLCSChunkGenerator:
         )
         root_config = {"court_keypoints": {"selector": contract.selector}}
         writer.save_meta_json(config=root_config)
-        start_index = self._allocate_scene_range(num_scenes)
 
         for scene_data in generate_parallel_scenes(
             config=self.config,
             device=self.generator_device,
-            start_index=start_index,
+            start_index=first_scene,
             num_scenes=num_scenes,
             num_workers=self.generation_workers,
             seed=self.generation_seed,
@@ -68,11 +67,6 @@ class _PLCSChunkGenerator:
                 break
             writer.save_scene(scene_data)
         writer.save_meta_json(config=root_config)
-
-    def _allocate_scene_range(self, num_scenes: int) -> int:
-        start_index = self._next_scene_index
-        self._next_scene_index += num_scenes
-        return start_index
 
 
 class PLCSChunkManager(BaseChunkManager):
@@ -84,7 +78,6 @@ class PLCSChunkManager(BaseChunkManager):
         chunks_dir: str | Path,
         config: DictConfig,
         scenes_per_chunk: int,
-        epochs_per_chunk: int,
         prefetch_chunks: int,
         generator_device: str,
         generation_workers: int,
@@ -103,7 +96,6 @@ class PLCSChunkManager(BaseChunkManager):
                 run_seed=run_seed,
             ),
             scenes_per_chunk=scenes_per_chunk,
-            epochs_per_chunk=epochs_per_chunk,
             prefetch_chunks=prefetch_chunks,
         )
 
