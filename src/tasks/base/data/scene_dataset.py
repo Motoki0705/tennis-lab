@@ -12,6 +12,7 @@ metadata/scalar files. Arrays are loaded via ``numpy.load`` with
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,7 +26,12 @@ from src.tasks.base.data.rng import derive_seed, validate_seed
 from src.utils.data.camera_sampling import camera_candidate_indices
 from src.utils.data.scene_io import load_scene_payload
 
+logger = logging.getLogger(__name__)
+
 SampleT = TypeVar("SampleT")
+
+#: Names listed in the warning about excluded scenes; the rest is only counted.
+_MAX_LISTED_SCENES = 20
 
 
 class SceneDataContractError(ValueError):
@@ -34,7 +40,12 @@ class SceneDataContractError(ValueError):
 
 @dataclass(frozen=True)
 class SceneDatasetConfig:
-    """Configuration shared by scene datasets (split-file only)."""
+    """Configuration shared by scene datasets (split-file only).
+
+    ``min_num_frames`` alone decides which scenes are long enough. A task whose
+    ``build_sample`` cannot use scenes shorter than ``seq_len_range[0]`` must
+    declare that minimum here.
+    """
 
     scene_dir: Path
     split_file: Path
@@ -266,16 +277,40 @@ class SceneDatasetBase(Dataset, Generic[SampleT]):
         if not all_paths:
             raise RuntimeError(f"No scenes found from split_file={config.split_file}")
 
-        all_headers = self._index_scene_headers(all_paths)
-        self.scene_headers = [h for h in all_headers if self._passes_filters(h)]
+        self.scene_headers: list[SceneHeader] = []
+        #: Scenes of the split that this dataset never returns.
+        self.excluded_scene_headers: list[SceneHeader] = []
+        for header in self._index_scene_headers(all_paths):
+            kept = self._passes_filters(header)
+            (self.scene_headers if kept else self.excluded_scene_headers).append(header)
         self.scenes = [h.path for h in self.scene_headers]
         self._headers_by_path = {h.path: h for h in self.scene_headers}
         if not self.scenes:
             raise RuntimeError(
                 "No scenes remain after filtering: "
-                f"min_num_frames={self._required_min_frames()}, "
+                f"min_num_frames={self.config.min_num_frames}, "
                 f"min_num_cameras={self._required_min_cameras()}"
             )
+        if self.excluded_scene_headers:
+            self._warn_excluded_scenes()
+
+    def _warn_excluded_scenes(self) -> None:
+        """Name the scenes that training or evaluation will not see."""
+        excluded = [h.path.name for h in self.excluded_scene_headers]
+        listed = ", ".join(excluded[:_MAX_LISTED_SCENES])
+        if len(excluded) > _MAX_LISTED_SCENES:
+            listed += f", and {len(excluded) - _MAX_LISTED_SCENES} more"
+        logger.warning(
+            "Excluded %d of %d scenes of %s in %s "
+            "(min_num_frames=%d, min_num_cameras=%d): %s",
+            len(excluded),
+            len(excluded) + len(self.scenes),
+            self.config.split_file,
+            self.scene_dir,
+            self.config.min_num_frames,
+            self._required_min_cameras(),
+            listed,
+        )
 
     @staticmethod
     def _validate_range(value: tuple[int, int], *, name: str) -> None:
@@ -341,15 +376,16 @@ class SceneDatasetBase(Dataset, Generic[SampleT]):
         subclasses that require different ``num_views_range``,
         ``camera_mode``, or other non-default values.
         """
+        seq_len_range = self._parse_int_range(data_cfg, "seq_len_range")
         return SceneDatasetConfig(
             camera_candidates=camera_candidate_indices(data_cfg.get("camera_candidates")),
             scene_dir=Path(scene_dir),
             split_file=Path(split_file),
-            seq_len_range=self._parse_int_range(data_cfg, "seq_len_range"),
+            seq_len_range=seq_len_range,
             num_views_range=(1, 1),
             camera_mode=self._parse_camera_mode(data_cfg),
             crop_mode="random" if self.augment else "center",
-            min_num_frames=1,
+            min_num_frames=seq_len_range[0],
             min_num_cameras=1,
         )
 
@@ -444,23 +480,22 @@ class SceneDatasetBase(Dataset, Generic[SampleT]):
         self._validate_scene_metadata(meta, path=path)
 
         num_frames = self._resolve_num_frames(path=path, meta=meta, payload=payload)
-        try:
-            num_cameras = int(payload.get("num_cameras", 0))
-        except (TypeError, ValueError):
-            num_cameras = 0
+        num_cameras = payload.get("num_cameras")
+        if type(num_cameras) is not int or num_cameras < 0:
+            raise SceneDataContractError(
+                f"{path}: scalars['num_cameras'] must be a non-negative int; "
+                f"got {num_cameras!r}."
+            )
 
         return SceneHeader(
             path=path,
             meta=dict(meta),
             num_frames=num_frames,
-            num_cameras=max(0, int(num_cameras)),
+            num_cameras=num_cameras,
         )
 
     def _index_scene_headers(self, paths: list[Path]) -> list[SceneHeader]:
         return [self._extract_scene_header(path) for path in paths]
-
-    def _required_min_frames(self) -> int:
-        return max(int(self.config.min_num_frames), int(self.config.seq_len_range[0]))
 
     def _required_min_cameras(self) -> int:
         return max(
@@ -469,7 +504,7 @@ class SceneDatasetBase(Dataset, Generic[SampleT]):
 
     def _passes_filters(self, header: SceneHeader) -> bool:
         return (
-            int(header.num_frames) >= self._required_min_frames()
+            int(header.num_frames) >= int(self.config.min_num_frames)
             and int(header.num_cameras) >= self._required_min_cameras()
         )
 
