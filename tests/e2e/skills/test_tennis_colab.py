@@ -386,8 +386,11 @@ print("training", flush=True)
 time.sleep(60)
 """
     script = tmp_path / "train.sh"
+    # bash replaces itself with the last command of a script, so one more follows.
     script.write_text(
-        f"mkdir -p outputs/run\n{shlex.join([sys.executable, '-c', training])}\n"
+        "mkdir -p outputs/run\n"
+        f"{shlex.join([sys.executable, '-c', training])}\n"
+        "echo finished\n"
     )
     world("start", "s")
     world("exec", "s", "--persist", "outputs/run", "--script", str(script))
