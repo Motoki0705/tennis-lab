@@ -305,11 +305,13 @@ CLEANUP_4875_SLCS_REMOVED_MODULES = (
 )
 
 CLEANUP_4875_REMOVED_MODULES = (
-    # #4875: unreferenced or test-only modules removed without replacement.
+    # Unreferenced or test-only modules (#4875) and the end-of-epoch chunk switch,
+    # which the epoch number replaced.
     "src.synthetic_data_generation.config_validation",
     "src.synthetic_data_generation.dataset.continuity",
     "src.tasks.ball_detection.visualization.rendering.coordinate_preview",
     "src.tasks.ball_refiner_3d.generate_dataset.reprojection",
+    "src.tasks.base.training.chunk_rotation_callback",
     "src.tasks.court_detection.data.augmentation",
     "src.tasks.court_detection.geometry.video_shared.consensus",
     "src.tasks.plcs.data.augmentation.persistent_pose",
