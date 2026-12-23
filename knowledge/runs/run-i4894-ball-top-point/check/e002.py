@@ -1,6 +1,6 @@
 """#4894 E002: independent recomputation of the final decision, and the exploratory tables of E002.md.
 
-    python -I e002.py --dataset D --match G --scores O/evaluate/vjepa-ball --e003 X --e002 V --audit A
+    python -IB e002.py --dataset D --match G --scores O/evaluate/vjepa-ball --e003 X --e002 V --audit A
 """
 
 from __future__ import annotations

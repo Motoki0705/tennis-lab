@@ -70,9 +70,9 @@ CUDA_VISIBLE_DEVICES= .venv/bin/python $D/read_test.py --data data points
 .venv/bin/python -u $D/read_test.py --data data compare
 ```
 
-## 観測
+## 抽出の前の確認
 
-2026-12-23〜24 の CPU での確認。GPU の抽出と読み取り試験の本番は未実施。
+2026-12-23〜24 に CPU で確かめたこと。
 
 - ViT-L の `ema_encoder` は 302 個の重みがすべて FP32 で、公式の構築方法と抽出側の構築方法の両方に、欠けも余りもなく読み込めた。
 - `clip_000` の cam0 の8フレーム（768×448、FP32）と、その先頭の1コマ（画像の経路）で、抽出側の出力は公式コードの出力と、BF16 に丸めた後で全要素が一致した。CPU の BF16 autocast と FP32 の差は、コサイン類似度の平均が動画 0.9989・画像 0.9997、最小が動画 0.942・画像 0.988。
@@ -86,6 +86,6 @@ CUDA_VISIBLE_DEVICES= .venv/bin/python $D/read_test.py --data data points
 
 - 取得済みだった ViT-G の8例（`clip_000`・`clip_002`）は、特徴の版とメタデータの SHA が E005 の記録と一致した。この8例で、クリップごとに分けられるように書いた読み取り試験が、#4891 の `probe` と同じ値を返した。
 
-## 解釈
+## 結果
 
-まだない。抽出と読み取り試験の後に、リードが実験記録に書く。
+抽出と読み取り試験は 2026-12-24 に終わった。job、出力の SHA-256、結果と解釈は[実験記録 E004](../experiments/E004.md) が正本。

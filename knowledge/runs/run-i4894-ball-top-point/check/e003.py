@@ -1,6 +1,6 @@
 """#4894 E003: independent recomputation of the saved comparisons, and what the trajectory gate left in place.
 
-    python -I e003.py --dataset D --match G --scores O/evaluate/vjepa-ball --e003 X --logs .training_queue/logs
+    python -IB e003.py --dataset D --match G --scores O/evaluate/vjepa-ball --e003 X --logs .training_queue/logs
 """
 
 from __future__ import annotations

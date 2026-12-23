@@ -1,6 +1,6 @@
 """#4894 E002: checks that must hold whatever the score is: identities, training log, time, offset, collapse.
 
-    python -I e002_health.py --dataset D --match G --scores O/evaluate/vjepa-ball --e003 X --e002 V
+    python -IB e002_health.py --dataset D --match G --scores O/evaluate/vjepa-ball --e003 X --e002 V
 """
 
 from __future__ import annotations
