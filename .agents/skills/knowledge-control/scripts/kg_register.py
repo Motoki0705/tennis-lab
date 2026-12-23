@@ -155,10 +155,6 @@ def main() -> int:
         issue = int(run["issue"])
     cmd = run.get("command", "")
     config = config_from_command(cmd) or {"model": "", "loss": "", "data": ""}
-    try:
-        metrics, undefined = load_metrics(repro, name)
-    except ValueError as exc:
-        p.error(str(exc))
 
     node_id = args.id or f"run-{name.replace('_', '-')}"
     with registration_lock():
@@ -176,6 +172,10 @@ def main() -> int:
             reason = removal_reason(Path(fn), src.stat().st_size)
             if reason:
                 p.error(f"bundle rejected before copying: {src}: {reason}")
+        try:
+            metrics, undefined = load_metrics(repro, name)
+        except ValueError as exc:
+            p.error(str(exc))
         existing = {path.relative_to(run_dir).as_posix(): path for path in run_dir.rglob("*") if path.is_file()}
         proposed = {**existing, **sources}
         if sum(path.stat().st_size for path in proposed.values()) > RUN_LIMIT:
