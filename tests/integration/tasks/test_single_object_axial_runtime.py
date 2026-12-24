@@ -34,6 +34,8 @@ def _config(task: str, root: Path, *, gan: bool = False) -> DictConfig:
         "data.batch_size=1",
         "training.compile.enabled=false",
         f"paths.checkpoint_root={root}",
+        # The default scene directory must not depend on the host's data root.
+        f"paths.data_root={root / 'data'}",
     ]
     if task == "blcs":
         overrides.extend(
@@ -104,7 +106,7 @@ def test_axial_checkpoint_roundtrip_preserves_predictions(
     torch.save(checkpoint, path)
     resolver = build_path_resolver(config)
     predictor_type = BLCSPredictor if task == "blcs" else PLCSPredictor
-    predictor = predictor_type.load_from_checkpoint(
+    predictor: Any = predictor_type.load_from_checkpoint(
         path, resolver=resolver, device="cpu"
     )
     binding = bind_model_io(predictor.model, predictor.io_adapter)

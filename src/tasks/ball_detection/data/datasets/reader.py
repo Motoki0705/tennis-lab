@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import os
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
@@ -384,12 +384,23 @@ def open_dataset(root: Path, *, expected_digest: str | None = None) -> BallDatas
 
 
 class BallDataset:
-    """Open one source and verify its inventory. Read camera-clips on demand."""
+    """Open one source and verify its inventory. Read camera-clips on demand.
+
+    ``clip_ids`` limits the dataset to those clips: the times and events shared by
+    other clips stay unread, and reading another clip fails. The file list, the clip
+    metadata and the split membership are checked for the whole source either way.
+    """
 
     def __init__(
-        self, root: Path, dataset: DatasetName, *, expected_digest: str | None = None
+        self,
+        root: Path,
+        dataset: DatasetName,
+        *,
+        expected_digest: str | None = None,
+        clip_ids: Collection[str] | None = None,
     ) -> None:
         self.dataset = dataset
+        self._readable = None if clip_ids is None else frozenset(clip_ids)
         self._inventory = Inventory(root, expected_digest)
         self._verified_shards: set[str] = set()
         clips = tuple(
@@ -444,8 +455,13 @@ class BallDataset:
         self._cameras_by_clip = dict(cameras_by_clip)
         self._checked_axes: set[str] = set()
         for path, cameras in cameras_by_clip.items():
-            info = MeijiClipInfo.model_validate(parse_json(self._inventory.read(path)))
             event_path = cameras[0].events
+            referenced.add(path)
+            if event_path is not None:
+                referenced.add(event_path)
+            if not any(self._is_readable(camera.clip_id) for camera in cameras):
+                continue
+            info = MeijiClipInfo.model_validate(parse_json(self._inventory.read(path)))
             events = (
                 None
                 if event_path is None
@@ -455,10 +471,8 @@ class BallDataset:
             )
             _check_shared_clip(info, cameras, events)
             self._info[path] = info
-            referenced.add(path)
             if event_path is not None and events is not None:
                 self._events[event_path] = events
-                referenced.add(event_path)
         if referenced != self._inventory.entries.keys():
             raise ValueError(f"{root}: unreferenced or missing dataset files")
 
@@ -466,6 +480,9 @@ class BallDataset:
     def root(self) -> Path:
         root: Path = self._inventory.root
         return root
+
+    def _is_readable(self, clip_id: str) -> bool:
+        return self._readable is None or clip_id in self._readable
 
     def metadata(self, clip_id: str) -> ClipMetadata:
         return self._by_id[clip_id]
@@ -508,6 +525,8 @@ class BallDataset:
 
     def read_clip(self, clip_id: str) -> CameraClip:
         clip = self._by_id[clip_id]
+        if not self._is_readable(clip_id):
+            raise ValueError(f"{clip_id}: not one of the clips this dataset was opened for")
         info = events = None
         if isinstance(clip, MeijiClip):
             info = self._info[clip.clip_info]

@@ -1,26 +1,44 @@
-"""Pin a workload in Git, hand it to LSF, and remove verified run worktrees."""
+"""Pin a workload in Git and hand it to LSF."""
 
 import argparse
 import hashlib
 import json
-import os
 import re
 import secrets
 import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
+import time
+from contextlib import suppress
 from pathlib import Path
 
 from environment_inputs import input_tree
-from probes import LABEL, RUN_ID, TERMINAL, host_root, run_text
+from probes import (
+    LABEL,
+    RUN_ID,
+    TERMINAL,
+    Refused,
+    checked_text,
+    describe,
+    find_run,
+    gpu_queue,
+    gpu_sample,
+    host_root,
+    lsf_jobs,
+    require_space,
+)
 from records import (
     OUTPUT_DIRECTORY,
     SOURCE_DIRECTORY,
     drive_uri,
+    finish_command,
     lease,
+    publish,
+    queue_job,
     rclone_args,
+    read_json,
+    remove_worktree,
     require_private_root,
     transition,
     utc_now,
@@ -28,43 +46,60 @@ from records import (
 )
 
 HOST_SCRIPTS = Path(__file__).resolve().parent
+CONTROL_SCRIPTS = ("launch.sh", "records.py", "probes.py", "control.py", "lsf_job.py")
 SHA = re.compile(r"[0-9a-f]{40}")
+GIT_SECONDS = 900
+# NFS latency bounds a checkout here, so parallel writers cut minutes to seconds.
+GIT = ("git", "-c", "checkout.workers=32", "-c", "checkout.thresholdForParallelism=100")
+QUEUE_MEMORY = {"gpu": "64G", "cpu": "8G"}
 
 
 def git(repo, *args):
-    return subprocess.check_output(
-        ["git", "-C", str(repo), *args], stderr=subprocess.PIPE, timeout=240,
-    )
+    try:
+        return subprocess.check_output([*GIT, "-C", str(repo), *args], stderr=subprocess.PIPE, timeout=GIT_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        raise Refused("git_failed", f"git {args[0]} exceeded {GIT_SECONDS} seconds") from exc
+    except subprocess.CalledProcessError as exc:
+        # A remote URL can carry a token.
+        message = re.sub(r"//[^/@\s]+@", "//", exc.stderr.decode("utf-8", errors="replace")).strip()
+        raise Refused("git_failed", f"git {args[0]}: {message.splitlines()[-1] if message else exc.returncode}") from exc
 
 
-def require_compatible(root, commit):
+def require_compatible(root, commit, fetch=None):
     checkout = root / "checkout"
     try:
+        if fetch:
+            # The run's worktree fetches its own submodules. The history also names some that no longer exist.
+            git(checkout, "fetch", "--quiet", "--no-recurse-submodules", "origin", fetch)
         resolved = git(checkout, "rev-parse", "--verify", commit + "^{commit}").decode().strip()
-    except subprocess.CalledProcessError as exc:
-        raise ValueError("commit is not available in checkout; fetch or push it first") from exc
+    except Refused as exc:
+        raise Refused("commit_unavailable", f"commit is not available in checkout; push it first ({exc})") from exc
     if resolved != commit:
-        raise ValueError("commit is not available as a commit in checkout")
+        raise Refused("commit_unavailable", "commit is not available as a commit in checkout")
     try:
         base = (root / "cache/environment-commit").read_text().strip()
         recorded = (root / "cache/environment-inputs").read_bytes()
         if not SHA.fullmatch(base) or not recorded or not (root / "cache/job-artifacts.sha256").is_file():
             raise ValueError("missing bootstrap metadata")
     except (OSError, ValueError) as exc:
-        raise ValueError("environment input record unavailable; bootstrap a root for the run commit") from exc
+        raise Refused("environment_missing", "environment input record unavailable; bootstrap this root") from exc
     if input_tree(checkout, base) != recorded:
-        raise ValueError("environment input record does not match its bootstrap commit")
+        raise Refused("environment_missing", "environment input record does not match its bootstrap commit")
     if input_tree(checkout, commit) != recorded:
-        raise ValueError("uv.lock or build inputs differ; bootstrap the run commit in a separate root")
+        raise Refused("environment_incompatible",
+                      "uv.lock or build inputs differ; bootstrap the run commit in a separate root")
     return hashlib.sha256(git(checkout, "show", commit + ":uv.lock")).hexdigest()
 
 
-def create_run(root):
+def create_run(root, run_id=None):
+    """Claim a run directory. A caller that chose the ID can repeat a request without a second job."""
     while True:
-        run = root / "runs" / (utc_now().replace("-", "").replace(":", "") + "-" + secrets.token_hex(2))
+        run = root / "runs" / (run_id or utc_now().replace("-", "").replace(":", "") + "-" + secrets.token_hex(2))
         try:
             run.mkdir(mode=0o700)
         except FileExistsError:
+            if run_id:
+                raise Refused("run_exists", "this run was already requested") from None
             continue
         return run
 
@@ -72,7 +107,7 @@ def create_run(root):
 def branch_at(checkout, commit, requested):
     if requested:
         if git(checkout, "rev-parse", "--verify", requested + "^{commit}").decode().strip() != commit:
-            raise ValueError("--branch must name a ref at --commit")
+            raise Refused("branch_mismatch", "--branch must name a ref at --commit")
         return requested
     refs = git(
         checkout, "for-each-ref", "--points-at", commit, "--format=%(refname:short)",
@@ -81,30 +116,49 @@ def branch_at(checkout, commit, requested):
     return refs[0] if len(refs) == 1 else None
 
 
-def seed_drive(root, record, status):
-    synced = utc_now()
-    published = dict(status, record_synced_at=synced)
-    destination = drive_uri(status["drive_record"])
+def require_idle_gpu():
+    jobs = [job for job in gpu_queue() if job["state"] != "PSUSP"]
+    processes = gpu_sample(checked_text)["compute_pids"]
+    if jobs or processes:
+        raise Refused("gpu_in_use", f"{len(jobs)} unfinished gpu jobs, {len(processes)} compute processes", 75)
+
+
+def start_condition(run_id):
+    """Return the bsub options that hold a job until ``run_id`` has left LSF.
+
+    The supervisor then requires that run to be completed. An LSF success condition
+    would instead leave the job, and its record, waiting forever after a failure.
+    """
+    jobs = lsf_jobs()
+    record = read_json(find_run(run_id) / "record/status.json")
+    state = describe(record, time.time(), jobs.get(run_id, ""))["state"]
+    if state == "completed":
+        return []
+    if state in TERMINAL or state == "lost" or not record["lsf_job_id"]:
+        raise Refused("dependency_failed", f"--after {run_id} is {state}")
+    return ["-w", f"ended({record['lsf_job_id']})"]
+
+
+def drive_bytes(root, path):
     try:
-        with tempfile.TemporaryDirectory(dir=str(record.parent), prefix=".submit-") as stage:
-            shutil.copyfile(str(record / "command.sh"), str(Path(stage) / "command.sh"))
-            write_json(Path(stage) / "status.json", published)
-            if run_text(rclone_args(root, "copy", "--checksum", "--no-traverse", stage, destination), timeout=12).returncode:
-                raise ValueError("Drive upload failed")
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        status["warnings"].append("submitted_record_not_saved")
-    else:
-        status["record_synced_at"] = synced
+        return json.loads(checked_text(rclone_args(root, "size", "--json", drive_uri(path)), timeout=120))["bytes"]
+    except (ValueError, subprocess.TimeoutExpired) as exc:
+        raise Refused("inputs_missing", f"cannot read the size of {path} on Drive") from exc
 
 
 def submit(root, args):
     checkout = root / "checkout"
-    digest = require_compatible(root, args.commit)
+    digest = require_compatible(root, args.commit, args.fetch)
     branch = branch_at(checkout, args.commit, args.branch)
     if args.input and not git(checkout, "ls-tree", args.commit, "--",
                               ".agents/skills/tennis-drive/references/manifest-pins.json"):
-        raise ValueError("--input requires a commit containing the tennis-drive manifest pins")
-    run = create_run(root)
+        raise Refused("inputs_unpinned", "--input requires a commit containing the tennis-drive manifest pins")
+    inputs = [{"drive_path": path, "total_bytes": drive_bytes(root, path)} for path in args.input]
+    require_space(sum(item["total_bytes"] for item in inputs))
+    condition = start_condition(args.after) if args.after else []
+    if args.if_idle:
+        require_idle_gpu()
+    run = create_run(root, args.run_id)
     source, record, control = (run / path for path in (SOURCE_DIRECTORY, "record", "control"))
     for directory in (record, control, run / OUTPUT_DIRECTORY):
         directory.mkdir()
@@ -112,84 +166,56 @@ def submit(root, args):
         "#!/usr/bin/env bash\nexec " + " ".join(shlex.quote(arg) for arg in args.command) + "\n",
         encoding="utf-8",
     )
-    status_path = record / "status.json"
+    gpu = args.queue == "gpu"
     status = {
         "schema_version": 1, "run_id": run.name, "session": args.session,
         "provider": args.provider, "issue": args.issue, "lsf_job_id": None,
         "git": {"commit": args.commit, "branch": branch, "uv_lock_sha256": digest},
-        "command": args.command, "resume_of": args.resume_of,
-        "resources": {"cpus": args.cpus, "memory_mb": args.mem, "gpu_wait_seconds": args.gpu_wait},
+        "command": args.command, "resume_of": args.resume_of, "after": args.after,
+        "resources": {
+            "queue": args.queue, "cpus": args.cpus, "memory_mb": args.mem, "wall_minutes": args.wall_minutes,
+            "gpu_mode": args.gpu_mode if gpu else None, "gpu_wait_seconds": args.gpu_wait if gpu else None,
+        },
         "drive_record": f"operations/meiji-ia/{args.session}/{run.name}",
-        "record_synced_at": None, "inputs": [{"drive_path": path} for path in args.input],
+        "record_synced_at": None, "inputs": inputs,
         "outputs": {"drive_path": args.outputs + "/" + run.name if args.outputs else None,
                     "last_saved_at": None},
         "gpu": {"preflight": None, "device": None, "foreign_process_detections": 0, "peak_memory_mib": 0},
         "warnings": [], "history": [],
     }
-    wall = []
-    if args.wall_minutes is not None:
-        wall = ["-W", str(args.wall_minutes)]
-        status["resources"]["wall_minutes"] = args.wall_minutes
+    allocation = ["-gpu", f"num=1:mode={args.gpu_mode}:j_exclusive=yes"] if gpu else []
+    wall = ["-W", str(args.wall_minutes)] if args.wall_minutes else []
     with lease(run / ".lock"):
         transition(status, "submitted", utc_now())
-        write_json(status_path, status)
+        write_json(record / "status.json", status)
         reason = "worktree_setup_failed"
         try:
             git(checkout, "worktree", "add", "--detach", str(source), args.commit)
-            git(source, "submodule", "update", "--init", "--recursive", "--depth", "1")
+            git(source, "submodule", "update", "--init", "--recursive", "--depth", "1", "--jobs", "4")
             (source / ".venv").symlink_to(root / "venv", target_is_directory=True)
-            for name in ("lsf_job.sh", "lsf_job.py", "records.py", "probes.py"):
+            for name in CONTROL_SCRIPTS:
                 shutil.copyfile(str(HOST_SCRIPTS / name), str(control / name))
             reason = "submission_unconfirmed"
-            job = " ".join(shlex.quote(str(arg)) for arg in ("bash", control / "lsf_job.sh", root, run.name))
-            bsub = run_text([
-                "bsub", "-q", "gpu", "-gpu", "num=1:mode=exclusive_process:j_exclusive=yes",
+            job = " ".join(shlex.quote(str(arg)) for arg in (
+                "bash", control / "launch.sh", "lsf_job.py", root, run.name))
+            status["lsf_job_id"] = queue_job(
+                "-q", args.queue, *allocation,
                 "-n", str(args.cpus), "-R", f"span[hosts=1] rusage[mem={args.mem}]",
                 "-J", "tl-" + run.name, "-o", str(record / "lsf.%J.out"), "-e", str(record / "lsf.%J.err"),
-                *wall, job,
-            ], timeout=30, env=dict(os.environ, LC_ALL="C"))
-            match = re.search(r"\bJob <([0-9]+)>", bsub.stdout)
-            if bsub.returncode or not match:
-                raise ValueError("bsub did not confirm an LSF job ID; inspect bjobs before retrying")
-            status["lsf_job_id"] = match[1]
-        except (OSError, ValueError, subprocess.SubprocessError):
+                "-Ep", finish_command(run), *wall, *condition, job,
+            )
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
             transition(status, "failed", utc_now(), reason=reason, exit_code=1)
-            write_json(status_path, status)
+            publish(root, record, status)
+            with suppress(OSError):  # A job that LSF did accept refuses to start with this record.
+                remove_worktree(run, source)
             print(f"run {run.name} failed: {reason}", file=sys.stderr)
-            raise
-        seed_drive(root, record, status)
-        write_json(status_path, status)
-    print(json.dumps({"run_id": run.name, "lsf_job_id": status["lsf_job_id"],
-                      "drive_record": status["drive_record"],
-                      "record_synced_at": status["record_synced_at"]}))
+            raise Refused(reason, f"run {run.name}: {exc}") from exc
+        publish(root, record, status)
+    return {key: status[key] for key in ("run_id", "lsf_job_id", "drive_record", "record_synced_at")}
 
 
-def cleanup(root, run_id):
-    run = root / "runs" / run_id
-    if not run.is_dir() or run.resolve() != run:
-        raise ValueError("run directory was not found")
-    with lease(run / ".lock"):
-        status = (run / "record/status.json").read_bytes()
-        value = json.loads(status)
-        if value["state"] not in TERMINAL or not value["record_synced_at"]:
-            raise ValueError("cleanup requires a terminal record saved to Drive")
-        # The terminal JSON is published after the final record files.
-        remote = subprocess.check_output(
-            rclone_args(root, "cat", drive_uri(value["drive_record"] + "/status.json")),
-            stderr=subprocess.DEVNULL, timeout=15,
-        )
-        if remote != status:
-            raise ValueError("Drive has no matching terminal record")
-        # Older runs used "src" before the project-relative path collision was fixed.
-        sources = [run / name for name in (SOURCE_DIRECTORY, "src") if (run / name).exists()]
-        if len(sources) > 1:
-            raise ValueError("run has multiple worktree directories")
-        if sources:
-            git(root / "checkout", "worktree", "remove", "--force", str(sources[0]))
-    print(json.dumps({"run_id": run_id, "source_removed": True}))
-
-
-def _matching(pattern):
+def matching(pattern):
     def parse(value):
         if not pattern.fullmatch(value):
             raise argparse.ArgumentTypeError("invalid value: " + value)
@@ -207,6 +233,9 @@ def _quantity(pattern, scales):
     return parse
 
 
+_memory = _quantity(r"([1-9][0-9]*)([MG])", {"M": 1, "G": 1024})
+
+
 def _drive_path(value, prefixes, min_parts):
     parts = value.split("/")
     if (len(parts) < min_parts or parts[0] not in prefixes
@@ -215,64 +244,80 @@ def _drive_path(value, prefixes, min_parts):
     return value
 
 
-def _parser():
-    parser = argparse.ArgumentParser()
-    commands = parser.add_subparsers(dest="action")
-    add = commands.add_parser("submit", help="submit a detached run to LSF")
-    add.add_argument("--session", required=True, type=_matching(LABEL))
-    add.add_argument("--commit", required=True, type=_matching(SHA))
-    add.add_argument("--branch", type=_matching(re.compile(r"[A-Za-z0-9_][A-Za-z0-9_/.-]*")))
-    add.add_argument("--provider", type=_matching(LABEL))
-    add.add_argument("--issue", type=int)
-    add.add_argument("--resume-of", type=_matching(RUN_ID))
-    add.add_argument("--cpus", type=int, choices=range(1, 17), default=8)
-    add.add_argument("--wall-minutes", type=int, help="LSF -W runtime limit in minutes")
-    add.add_argument("--mem", type=_quantity(r"([1-9][0-9]*)([MG])", {"M": 1, "G": 1024}), default=65536)
-    add.add_argument("--gpu-wait", type=_quantity(r"([0-9]+)([smh])", {"s": 1, "m": 60, "h": 3600}), default=900)
-    add.add_argument("--input", action="append", type=lambda p: _drive_path(p, {"data", "ckpt"}, 2), default=[])
-    add.add_argument("--outputs", type=lambda p: _drive_path(p, {"outputs"}, 4))
-    add.add_argument("command", nargs=argparse.REMAINDER)
-    commands.add_parser("cleanup").add_argument("run_id", type=_matching(RUN_ID))
-    return parser
+def positive(value):
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("use a positive integer")
+    return number
+
+
+def add_arguments(parser):
+    """Define a submission's options for both this script and scripts/meiji_ia.py."""
+    parser.add_argument("--session", required=True, type=matching(LABEL),
+                        help="label that groups run records on Drive, such as mono-fm-4891")
+    parser.add_argument("--commit", type=matching(SHA), help="full SHA to run")
+    parser.add_argument("--issue", type=positive)
+    parser.add_argument("--provider", type=matching(LABEL), help="agent that submits: claude or codex")
+    parser.add_argument("--branch", type=matching(re.compile(r"[A-Za-z0-9_][A-Za-z0-9_/.-]*")),
+                        help="ref at --commit to record when several match")
+    parser.add_argument("--queue", choices=("gpu", "cpu"), default="gpu")
+    parser.add_argument("--wall-minutes", type=positive, help="LSF run time limit")
+    parser.add_argument("--mem", type=_memory, help="memory to reserve (default: 64G on gpu, 8G on cpu)")
+    parser.add_argument("--cpus", type=int, choices=range(1, 17), default=1,
+                        help="slots; the gpu queue can only start jobs with 1 (default: 1)")
+    parser.add_argument("--outputs", type=lambda value: _drive_path(value, {"outputs"}, 4),
+                        help="Drive directory outputs/<task>/<purpose>/<experiment> for the result files")
+    parser.add_argument("--input", action="append", default=[],
+                        type=lambda value: _drive_path(value, {"data", "ckpt"}, 2),
+                        help="pinned Drive directory to download before the start (repeatable)")
+    parser.add_argument("--after", type=matching(RUN_ID), metavar="RUN_ID",
+                        help="start when this run has completed; cancel if it did not succeed")
+    parser.add_argument("--if-idle", action="store_true",
+                        help="refuse with exit code 75 while anyone holds or waits for the GPU")
+    parser.add_argument("--resume-of", type=matching(RUN_ID), metavar="RUN_ID", help="record an earlier attempt")
+    parser.add_argument("--gpu-wait", type=_quantity(r"([0-9]+)([smh])", {"s": 1, "m": 60, "h": 3600}), default=900,
+                        help="how long a started job waits for GPU use outside LSF to clear (default: 15m)")
+    parser.add_argument("--gpu-mode", choices=("exclusive_process", "shared"), default="exclusive_process",
+                        help="use shared for several GPU processes inside this job")
+    parser.add_argument("command", nargs=argparse.REMAINDER, metavar="-- COMMAND")
+
+
+def finish_arguments(parser, args):
+    if len(args.command) < 2 or args.command[0] != "--" or not args.command[1]:
+        parser.error("provide a command after --")
+    args.command = args.command[1:]
+    args.mem = args.mem or _memory(QUEUE_MEMORY[args.queue])
+    inputs = sorted(args.input)
+    for i, path in enumerate(inputs[1:], 1):
+        if any(path == previous or path.startswith(previous + "/") for previous in inputs[:i]):
+            parser.error("input paths must not overlap")
 
 
 def main():
-    parser = _parser()
-    args = parser.parse_args()
-    if args.action == "submit":
-        if len(args.command) < 2 or args.command[0] != "--" or not args.command[1]:
-            parser.error("provide a command after --")
-        args.command = args.command[1:]
-        if args.issue is not None and args.issue <= 0:
-            parser.error("--issue must be positive")
-        if args.wall_minutes is not None and args.wall_minutes <= 0:
-            parser.error("--wall-minutes must be positive")
-        inputs = sorted(args.input)
-        for i, path in enumerate(inputs[1:], 1):
-            if any(path == previous or path.startswith(previous + "/") for previous in inputs[:i]):
-                parser.error("input paths must not overlap")
+    if sys.argv[1:2] == ["--request"]:  # Already parsed by scripts/meiji_ia.py.
+        args = argparse.Namespace(**json.loads(sys.argv[2]))
+    else:
+        parser = argparse.ArgumentParser(description=__doc__)
+        add_arguments(parser)
+        args = parser.parse_args()
+        if not args.commit:
+            parser.error("--commit is required")
+        finish_arguments(parser, args)
+        args.run_id = args.fetch = None
     root = host_root()
     try:
         require_private_root(root)
-        if args.action == "submit":
+        try:
             with lease(root / ".bootstrap.lock", shared=True):
-                submit(root, args)
-        elif args.action == "cleanup":
-            cleanup(root, args.run_id)
-        else:
-            parser.error("select a command")
+                reply = submit(root, args)
+        except BlockingIOError as exc:
+            raise Refused("environment_busy", "a bootstrap is changing this root") from exc
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        if isinstance(exc, subprocess.CalledProcessError):
-            # Git and rclone may include host identities or private config in diagnostics.
-            detail = "{} exited {}".format(exc.cmd[0] if exc.cmd[0] == "git" else "rclone", exc.returncode)
-        elif isinstance(exc, OSError):
-            detail = exc.strerror
-        elif isinstance(exc, subprocess.TimeoutExpired):
-            detail = "a setup command timed out"
-        else:
-            detail = str(exc)
-        print("meiji-ia: " + str(detail), file=sys.stderr)
-        return 1
+        detail = exc.strerror if isinstance(exc, OSError) else str(exc)
+        print(f"meiji-ia: {detail}", file=sys.stderr)
+        print(json.dumps({"reason": getattr(exc, "reason", "submission_failed"), "detail": detail}))
+        return getattr(exc, "exit_code", 1)
+    print(json.dumps(reply))
     return 0
 
 

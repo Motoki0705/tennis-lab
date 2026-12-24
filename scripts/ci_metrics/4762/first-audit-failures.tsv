@@ -1,0 +1,53 @@
+node	category	cause	fix	first_audit	rerun_2184493a4	rerun_235128b3a	gh_50713175094
+tests/integration/skills/test_knowledge_reading_search.py::test_migrated_papers_rank_in_top_five[paper-2023-doremi]	実装の不具合	7d528a8de	14b5c3cf6	failed	failed	failed	passed
+tests/integration/tasks/event_vlm/test_sft_cli.py::test_train_passes_model_and_validated_paths_to_the_runner[train-M2]	試験が古い	98a792229	e742d2886	failed	failed	passed	passed
+tests/integration/tasks/event_vlm/test_sft_cli.py::test_train_passes_model_and_validated_paths_to_the_runner[train-m4-M4]	試験が古い	98a792229	e742d2886	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_public_data_profiles_compose_and_validate_contracts[multiview_sequence]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_public_data_profiles_compose_and_validate_contracts[multiview_chunked_sequence]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_public_data_profiles_compose_and_validate_contracts[monocular_sequence]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_public_data_profiles_compose_and_validate_contracts[monocular_chunked_sequence]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_monocular_model_loss_mismatch_is_rejected_at_train_boundary[overrides0]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_monocular_model_loss_mismatch_is_rejected_at_train_boundary[overrides1]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_monocular_model_loss_mismatch_is_rejected_at_train_boundary[overrides2]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_monocular_model_loss_mismatch_is_rejected_at_train_boundary[overrides3]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_training_profiles_use_canonical_dataset_paths[train-plcs/single_object-None]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_training_profiles_use_canonical_dataset_paths[train_chunked-plcs/single_object-plcs/single_object/chunks]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_generation_composes_court_keypoint_contract[physical_v1]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_generation_rejects_unknown_typed_selector	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_generation_rejects_unknown_selector_field	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_generation_config.py::test_training_composes_court_keypoint_contract[physical_v1-train]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_model_configs.py::test_axial_all_outputs_beta01_config_composes_and_binds_model	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_model_configs.py::test_noncanonical_axial_model_keeps_trajectory_only_metric_contract	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_model_configs.py::test_axial_reprojection_config_composes_and_binds_loss	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_model_configs.py::test_temporal_canonical_pose_model_config_composes_and_binds_head	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_visualize_config.py::test_default_config_parses_style_and_view	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_visualize_config.py::test_multiview_config_uses_canonical_single_object_scene	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_visualize_config.py::test_style_and_view_hydra_overrides	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_visualize_config.py::test_invalid_canonical_pose_source_is_rejected	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_visualize_config.py::test_style_rejects_wrong_exact_type	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/plcs/test_visualize_config.py::test_view_rejects_unknown_nested_key	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/base/test_dataset_samples_config.py::test_sample_config_rejects_non_camera_rendering[plcs]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/base/test_dataset_samples_config.py::test_sample_config_rejects_non_camera_rendering[blcs]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/blcs/test_generation_config.py::test_generation_default_uses_canonical_single_object_path	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/blcs/test_generation_config.py::test_generation_composes_explicit_court_keypoint_selector[physical_v1-physical_courtkp20_v1]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/blcs/test_generation_config.py::test_single_object_generation_has_explicit_bounded_physics_budget	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/blcs/test_visualize_config.py::test_default_config_parses_style_and_view	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/blcs/test_visualize_config.py::test_multiview_config_uses_canonical_single_object_scene	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/blcs/test_visualize_config.py::test_style_and_view_hydra_overrides	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/blcs/test_visualize_config.py::test_style_rejects_wrong_exact_type	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/test_court_keypoint_contract_smoke.py::test_standard_datasets_models_losses_metrics_and_physical_predictions[physical_v1]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/test_single_object_axial_runtime.py::test_axial_checkpoint_roundtrip_preserves_predictions[blcs]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/test_single_object_axial_runtime.py::test_axial_checkpoint_roundtrip_preserves_predictions[plcs]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/test_single_object_axial_runtime.py::test_gan_keeps_a_trainable_discriminator[blcs]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tasks/test_single_object_axial_runtime.py::test_gan_keeps_a_trainable_discriminator[plcs]	環境への依存	E: に退避済みの data/	235128b3a	failed	failed	passed	passed
+tests/integration/tennis_scene/test_recipe_graphs.py::test_standard_family_graph[standard]	試験が古い	09f414a71	99bf9fa90	failed	failed	passed	passed
+tests/integration/tennis_scene/test_recipe_graphs.py::test_standard_family_graph[standard_player_only]	試験が古い	09f414a71	99bf9fa90	failed	failed	passed	passed
+tests/integration/tennis_scene/test_recipe_graphs.py::test_standard_family_graph[standard_stage_only]	試験が古い	09f414a71	99bf9fa90	failed	failed	passed	passed
+tests/integration/tennis_scene/test_recipe_graphs.py::test_standard_family_graph[monocular_plcs_single_view]	試験が古い	09f414a71	99bf9fa90	failed	failed	passed	passed
+tests/integration/tennis_scene/test_recipe_graphs.py::test_standard_family_graph[monocular_plcs_multi_view]	試験が古い	09f414a71	99bf9fa90	failed	failed	passed	passed
+tests/e2e/development/test_javascript.py::test_detection_refresh_race_in_chromium	環境への依存	Playwright 未準備	f8b03884b（手順）	failed	failed	passed	passed
+tests/e2e/development/test_real_rgb_entrypoints.py::test_production_code_has_no_reverse_imports_from_root_scripts	試験が古い	0bbf00ffe	9fbfa1b71	failed	failed	passed	passed
+tests/integration/tennis_scene/test_video_court_side.py::test_shared_marker_requires_an_admitted_clip_and_its_published_component	試験が古い	2730804f4	2b87f8e95	failed	failed	passed	passed
+tests/e2e/tennis_scene/test_publication_failures.py::test_publication_failure_exits_nonzero_and_keeps_failure_record[single]	試験が古い	2730804f4	f2ef17071	failed	failed	passed	passed
+tests/e2e/tennis_scene/test_video_court_cli.py::test_single_clip_cli_loads_pinned_shared_geometry_or_records_failure[False]	試験が古い	72a536dc1	7ba087b3e	failed	failed	passed	passed
+tests/e2e/tennis_scene/test_video_court_cli.py::test_single_clip_cli_loads_pinned_shared_geometry_or_records_failure[True]	試験が古い	72a536dc1	7ba087b3e	failed	failed	passed	passed

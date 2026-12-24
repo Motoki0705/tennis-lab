@@ -104,28 +104,47 @@ def stripe_pairs(profile: FloatArray, offsets: FloatArray, config: PaintConfig) 
     return sorted(pairs, key=lambda p: (-p[1], abs(p[0]), p[0]))[:5]
 
 
+def _line_hypotheses(
+    samples: FloatArray, rng: np.random.Generator, normal: FloatArray, length: float,
+    config: PaintConfig,
+) -> list[tuple[FloatArray, NDArray[np.bool_]]]:
+    """Return the best two-point line and every rival it does not clearly beat.
+
+    A line ranks by how many locations along the court marking support it, then
+    by the mean contrast of its inliers. ``samples`` are ordered by location.
+    """
+    pairs = rng.integers(0, len(samples), (config.ransac_trials, 2))
+    starts = samples[pairs[:, 0], :2]
+    delta = samples[pairs[:, 1], :2] - starts
+    distance = np.linalg.norm(delta, axis=1)
+    apart = distance >= .35 * length
+    starts, delta, distance = starts[apart], delta[apart], distance[apart]
+    normals = np.column_stack((-delta[:, 1], delta[:, 0])) / distance[:, None]
+    aligned = np.abs(normals @ normal) >= np.cos(np.deg2rad(config.line_angle_limit_degrees))
+    starts, normals = starts[aligned], normals[aligned]
+    if not len(normals):
+        return []
+    lines = np.column_stack((normals, -(normals[:, 0] * starts[:, 0] + normals[:, 1] * starts[:, 1])))
+    masks = np.abs(
+        lines[:, :1] * samples[:, 0] + lines[:, 1:2] * samples[:, 1] + lines[:, 2:]
+    ) <= config.line_inlier_distance_px
+    location_starts = np.flatnonzero(np.r_[True, np.diff(samples[:, 2]) != 0])
+    support = np.logical_or.reduceat(masks, location_starts, axis=1).sum(axis=1)
+    rivals = np.flatnonzero(support >= config.ambiguity_support_ratio * support.max())
+    capped = np.minimum(samples[:, 3], 40)
+    ranked = sorted(rivals, key=lambda m: (-support[m], -float(np.mean(capped[masks[m]]))))
+    return [(lines[m], masks[m]) for m in ranked]
+
+
 def _fit_line(index: int, samples: FloatArray, locations: int, normal: FloatArray,
               length: float, config: PaintConfig) -> PaintLine:
     empty: FloatArray = np.empty((0, 2), dtype=float)
     if len(samples) < config.min_line_locations:
         return PaintLine(index, "insufficient_edge_pairs", empty, None, locations, 0.)
-    rng = np.random.default_rng(2190 + index)
-    models: list[tuple[int, float, FloatArray, NDArray[np.bool_]]] = []
-    for _ in range(config.ransac_trials):
-        a, b = rng.integers(0, len(samples), 2)
-        delta = samples[b, :2] - samples[a, :2]
-        if np.linalg.norm(delta) < .35 * length:
-            continue
-        n = np.array([-delta[1], delta[0]]) / np.linalg.norm(delta)
-        if abs(n @ normal) < np.cos(np.deg2rad(config.line_angle_limit_degrees)):
-            continue
-        line = np.r_[n, -n @ samples[a, :2]]
-        mask = np.abs(samples[:, :2] @ n + line[2]) <= config.line_inlier_distance_px
-        models.append((len(np.unique(samples[mask, 2])), float(np.mean(np.minimum(samples[mask, 3], 40))), line, mask))
+    models = _line_hypotheses(samples, np.random.default_rng(2190 + index), normal, length, config)
     if not models:
         return PaintLine(index, "no_line_consensus", empty, None, locations, 0.)
-    models.sort(key=lambda m: (-m[0], -m[1]))
-    count, _, line, mask = models[0]
+    line, mask = models[0]
     selected: NDArray[np.int64] = np.empty(0, dtype=int)
     for _ in range(4):
         candidates = np.flatnonzero(mask)
@@ -145,9 +164,7 @@ def _fit_line(index: int, samples: FloatArray, locations: int, normal: FloatArra
     # brightness alone cannot decide that it is paint rather than net tape.
     alternatives: list[FloatArray] = []
     alternative_lines: list[FloatArray] = []
-    for n, _, alternative, alternative_mask in models[1:]:
-        if n < config.ambiguity_support_ratio * count:
-            break
+    for alternative, alternative_mask in models[1:]:
         if float(np.median(np.abs(points @ alternative[:2] + alternative[2]))) < config.ambiguity_separation_px:
             continue
         candidate_points = samples[alternative_mask, :2]

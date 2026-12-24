@@ -18,6 +18,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
+          # The repository structure check compares the tree with an earlier commit.
+          fetch-depth: 0
           submodules: false
           persist-credentials: false
       - name: Set up Rust 1.95
@@ -41,10 +43,12 @@ jobs:
         run: uv sync --locked --no-group gpu --group cpu
       - name: Lint
         run: .venv/bin/python -m spin lint
-      - name: Lint measurement tools
-        run: |
-          .venv/bin/python -m ruff check scripts/ci_metrics
-          .venv/bin/python -m mypy --follow-imports=skip scripts/ci_metrics
+      - name: Type-check scripts, operations code and skills
+        run: .venv/bin/python -m mypy --follow-imports=skip scripts .agents
+      - name: Check names, attributes and arguments across modules
+        run: .venv/bin/python -m spin typecheck --cross-module
+      - name: Check the repository structure
+        run: .venv/bin/python -m pytest -n 0 -p no:cacheprovider tests/e2e/development/test_architecture_boundaries.py
 
   tests:
     name: CPU Unit

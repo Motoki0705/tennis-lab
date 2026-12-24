@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { KEY_NUMBERS, type KeyNumberSpec } from "@/lib/analysis/key-numbers";
 import type { AnalysisPage } from "@/lib/analysis/page-model";
@@ -27,41 +27,55 @@ function Mark({ player, kind }: { player: PlayerCard; kind: "self" | "partner" |
  */
 function ComparisonScale({ spec, page, player }: { spec: KeyNumberSpec; page: AnalysisPage; player: PlayerCard }) {
   const [shown, setShown] = useState<string | null>(null);
+  // A tap also sends focus and mouse events, and the browser may report the mouse as gone right after it.
+  // So only a real mouse shows and hides by passing over, and a second tap hides what the first one showed.
+  const wasShown = useRef(false);
   const marks = page.players.flatMap((other) => {
     const value = page.byPlayer[other.id].keyNumbers[spec.id];
     const ratio = value === null ? null : shareRatio(value);
-    return ratio === null ? [] : [{ other, ratio, kind: relation(player, other) }];
+    if (ratio === null) return [];
+    const kind = relation(player, other);
+    return [{ other, ratio, kind, text: `${other.name}（${RELATION_LABEL[kind]}）${Math.round(ratio * 100)}%` }];
   });
   // The selected mark is drawn last, on top.
   marks.sort((a, b) => Number(a.kind === "self") - Number(b.kind === "self"));
+  const tip = marks.find(({ other }) => other.id === shown);
   return (
     <div className="relative mt-1 h-7" data-testid="comparison-scale">
       <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-muted" />
-      {marks.map(({ other, ratio, kind }) => {
-        const text = `${other.name}（${RELATION_LABEL[kind]}）${Math.round(ratio * 100)}%`;
-        return (
-          <button
-            key={other.id}
-            type="button"
-            aria-label={text}
-            data-relation={kind}
-            onClick={() => setShown((current) => (current === other.id ? null : other.id))}
-            onMouseEnter={() => setShown(other.id)}
-            onMouseLeave={() => setShown(null)}
-            onFocus={() => setShown(other.id)}
-            onBlur={() => setShown(null)}
-            className="absolute top-1/2 grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-            style={{ left: `${ratio * 100}%` }}
-          >
-            <Mark player={other} kind={kind} />
-            {shown === other.id && (
-              <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-md bg-foreground px-2 py-1 text-[11px] whitespace-nowrap text-background">
-                {text}
-              </span>
-            )}
-          </button>
-        );
-      })}
+      {marks.map(({ other, ratio, kind, text }) => (
+        <button
+          key={other.id}
+          type="button"
+          aria-label={text}
+          data-relation={kind}
+          onPointerDown={(event) => {
+            wasShown.current = event.pointerType !== "mouse" && shown === other.id;
+          }}
+          onClick={() => {
+            setShown(wasShown.current ? null : other.id);
+            wasShown.current = false;
+          }}
+          onPointerEnter={(event) => event.pointerType === "mouse" && setShown(other.id)}
+          onPointerLeave={(event) => event.pointerType === "mouse" && setShown(null)}
+          onFocus={() => setShown(other.id)}
+          onBlur={() => setShown(null)}
+          className="absolute top-1/2 grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          style={{ left: `${ratio * 100}%` }}
+        >
+          <Mark player={other} kind={kind} />
+        </button>
+      ))}
+      {tip && (
+        // Its own point at the mark's percentage is put on the mark, so it never leaves the scale at either end.
+        <span
+          role="tooltip"
+          className="pointer-events-none absolute bottom-full z-10 w-max max-w-full rounded-md bg-foreground px-2 py-1 text-[11px] text-background"
+          style={{ left: `${tip.ratio * 100}%`, transform: `translateX(-${tip.ratio * 100}%)` }}
+        >
+          {tip.text}
+        </span>
+      )}
     </div>
   );
 }

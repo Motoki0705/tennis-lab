@@ -80,11 +80,13 @@ class UpdateBudget:
             "updates",
             "input_frames",
             "microbatch_windows",
-            "evaluation_interval",
             "checkpoint_interval",
         ):
             if type(getattr(self, key)) is not int or getattr(self, key) < 1:
                 raise ValueError(f"{key} must be an explicit positive integer")
+        # Zero runs no validation at all, not even after the last update.
+        if type(self.evaluation_interval) is not int or self.evaluation_interval < 0:
+            raise ValueError("evaluation_interval must be an explicit integer >= 0")
         if self.input_frames % 128:
             raise ValueError("Input frame budget must be an integer multiple of 128")
         if type(self.seed) is not int or not 0 <= self.seed < 2**32:

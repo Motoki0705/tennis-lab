@@ -38,12 +38,12 @@ def test_default_sample_config_only_covers_single_object(
 
 
 @pytest.mark.parametrize("task", ("plcs", "blcs"))
-def test_sample_config_rejects_non_camera_rendering(task: str) -> None:
+def test_sample_config_rejects_non_camera_rendering(task: str, tmp_path: Path) -> None:
     config_dir = Path(f"src/tasks/{task}/configs").resolve()
     with initialize_config_dir(config_dir=str(config_dir), version_base="1.3"):
         config = compose(
             config_name="generate_dataset_samples",
-            overrides=["samples.view=3d"],
+            overrides=[f"paths.data_root={tmp_path.as_posix()}", "samples.view=3d"],
         )
 
     with pytest.raises(SemanticConfigurationError, match="must be 'camera'"):

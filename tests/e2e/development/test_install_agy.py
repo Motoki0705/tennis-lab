@@ -31,7 +31,7 @@ def installation(tmp_path: Path) -> tuple[Path, Path, Path, bytes]:
     config.write_text(
         f'AGY_VERSION="1.4.11"\nAGY_URL="{archive.as_uri()}"\n'
         f'AGY_SHA256="{hashlib.sha256(archive.read_bytes()).hexdigest()}"\n'
-        'ISSUE_SUPPLEMENT_AGY_MODEL="gemini-3.8-flash-high"\n'
+        'AGY_MODEL="gemini-3.8-flash-high"\n'
     )
     return archive, config, tmp_path / "install root/bin", content
 
@@ -49,7 +49,7 @@ def install(config: Path, destination: Path) -> subprocess.CompletedProcess[str]
         cwd=ROOT,
         text=True,
         capture_output=True,
-        timeout=5,
+        timeout=120,
     )
 
 

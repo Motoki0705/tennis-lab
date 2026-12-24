@@ -28,13 +28,13 @@ from tests.support.utils.output_layout_inputs import _TASK_BOUNDARIES, _compose_
 )
 def test_output_identity_rejects_path_components(component: str) -> None:
     with pytest.raises(PathContractError):
-        task_output_path("slcs", "train", component, "seed42-v1")
+        task_output_path("plcs", "train", component, "seed42-v1")
     with pytest.raises(PathContractError):
-        dataset_output_path("slcs", component)
+        dataset_output_path("plcs", component)
 
 
 @pytest.mark.parametrize(
-    "task", ["plcs", "blcs", "court_detection", "ball_detection", "slcs"]
+    "task", ["plcs", "blcs", "court_detection", "ball_detection"]
 )
 def test_training_config_uses_one_named_run_for_artifacts_and_hydra(task: str) -> None:
     with initialize_config_dir(
@@ -61,29 +61,27 @@ def test_training_config_uses_one_named_run_for_artifacts_and_hydra(task: str) -
 _OUTPUT_KIND_CONTRACTS = {
     "train": (
         "ball_refiner_3d.train", "ball.train", "blcs.train", "court_detection.train",
-        "player_detection.train", "plcs.train", "slcs.train",
+        "player_detection.train", "plcs.train",
     ),
     "generate": (
         "ball_refiner_3d.generate_dataset", "ball_detection.generate_dataset",
         "blcs.api_server", "blcs.generate_dataset", "blcs.generate_dataset_samples",
         "player_detection.generate_dataset", "player_detection.export_checkpoint",
         "plcs.generate_dataset", "plcs.generate_dataset_samples",
-        "slcs.generate_dataset", "slcs.make_splits",
     ),
-    "evaluate": ("ball.eval", "ball.evaluate_manifest", "player_detection.evaluate", "slcs.evaluate"),
+    "evaluate": ("ball.eval", "ball.evaluate_manifest", "player_detection.evaluate"),
     "visualize": (
         "ball.preview", "ball.visualize", "blcs.preview_augmentation", "blcs.visualize",
         "ball.annotation_correction",
         "court_detection.preview_augmentation", "court_detection.visualize",
         "court_detection.learning_stages",
         "court_detection.hybrid_fit",
-        "player_detection.preview_dataset", "plcs.preview_augmentation", "plcs.visualize", "slcs.predict_clip",
+        "player_detection.preview_dataset", "plcs.preview_augmentation", "plcs.visualize",
     ),
     "analyze": (
         "plcs.analyze_angle_velocity", "plcs.analyze_dataset_distribution", "plcs.analyze_loss_dominance",
-        "plcs.analyze_rotation_error_samples", "slcs.analyze_predictions",
+        "plcs.analyze_rotation_error_samples",
     ),
-    "precompute": ("slcs.precompute_dino_tokens",),
 }
 _EXPECTED_KIND_BY_CONTRACT = {
     contract: kind for kind, contracts in _OUTPUT_KIND_CONTRACTS.items() for contract in contracts
@@ -130,8 +128,6 @@ def test_all_task_cli_output_contracts(
             "export.lightning_checkpoint=smoke/model.ckpt",
             "export.destination=player_detection/smoke.pth",
         ]
-    if boundary.module == "src.tasks.slcs.scripts.generate_dataset":
-        overrides += ["data.dataset_root=smoke/clips"]
     if boundary.validator_key == "ball.annotation_correction":
         overrides += [
             f"paths.campaign_dir={tmp_path / 'campaign-input'}",
@@ -326,27 +322,27 @@ def test_output_root_named_like_the_task_is_rejected_with_the_colliding_root(
     tmp_path: Path,
 ) -> None:
     # Regression for queue job i931-v2-dataset-meiji-one-clip-20260927:
-    # paths.output_root=<report>/slcs made the precompute log directory
-    # <root>/slcs/precompute/... fail on the reserved basename 'slcs' with no
-    # hint that the override itself was the cause.
-    config_dir = str(PROJECT_ROOT / "src/tasks/slcs/configs")
+    # paths.output_root=<report>/<task> made the task's own log directory
+    # <root>/<task>/... fail on the reserved basename with no hint that the
+    # override itself was the cause.
+    config_dir = str(PROJECT_ROOT / "src/tasks/plcs/configs")
     with initialize_config_dir(version_base="1.3", config_dir=config_dir):
         cfg = compose(
-            config_name="precompute_dino_tokens",
-            overrides=[f"paths.output_root={tmp_path / 'slcs'}"],
+            config_name="train",
+            overrides=[f"paths.output_root={tmp_path / 'plcs'}"],
             return_hydra_config=True,
         )
         with pytest.raises(
             InterpolationResolutionError, match="configured output_root"
         ) as error:
             _ = cfg.hydra.run.dir
-    assert str(tmp_path / "slcs") in str(error.value)
+    assert str(tmp_path / "plcs") in str(error.value)
 
     with initialize_config_dir(version_base="1.3", config_dir=config_dir):
         cfg = compose(
-            config_name="precompute_dino_tokens",
+            config_name="train",
             overrides=[f"paths.output_root={tmp_path / 'report'}"],
             return_hydra_config=True,
         )
     log = Path(cfg.hydra.run.dir).relative_to(tmp_path / "report")
-    assert log.parts[:3] == ("slcs", "precompute", "precompute_dino_tokens")
+    assert log.parts[:2] == ("plcs", "train")

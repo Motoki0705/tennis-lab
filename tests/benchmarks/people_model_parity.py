@@ -155,8 +155,10 @@ def _gpu(args: argparse.Namespace, reference: Any, recipe: Any) -> tuple[dict[st
     frames, boxes = _rows(args, cameras)
     device = torch.device("cuda:0")
     torch.backends.cuda.matmul.fp32_precision = "ieee"
-    torch.backends.cudnn.fp32_precision = "ieee"
-    torch.backends.cudnn.conv.fp32_precision = "ieee"
+    # PyTorch replaces this module at import and does not declare `conv` on it.
+    cudnn: Any = torch.backends.cudnn
+    cudnn.fp32_precision = "ieee"
+    cudnn.conv.fp32_precision = "ieee"
     rf = EngineBundle.read(args.rfdetr_engine)
     rtm = EngineBundle.read(args.rtmpose_engine)
     checks = {

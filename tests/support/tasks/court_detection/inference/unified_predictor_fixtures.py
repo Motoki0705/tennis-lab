@@ -22,6 +22,7 @@ from src.tasks.court_detection.model_io.contracts import (
     CourtKeypointPrediction,
     CourtModelSpec,
 )
+from src.utils.geometry.image_size import ResizeMapping
 from tests.unit.tasks.court_detection.inference.test_pose_output_predictors import (
     _bundle,
     _loss_config,
@@ -82,6 +83,7 @@ def geometry_prediction(*, status: str = "ok") -> CourtPrediction:
         {"kp": raw},
         (8, 12),
         (4, 6),
+        ResizeMapping((2.0, 2.0)),
         geometry,
         "synthetic_camera_view_kp14_v3_target_court:gaussian_max_v1",
     )

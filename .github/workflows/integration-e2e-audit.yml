@@ -1,0 +1,196 @@
+name: Integration and E2E audit
+
+# Weekly audit of the tests that the PR CI leaves out. The procedure, the
+# exclusions and the follow-up on failure are in tests/README.md
+# (#ci-外の試験の監査). This workflow never runs for pull requests or pushes.
+on:
+  schedule:
+    # Sunday 18:23 UTC = Monday 03:23 JST, off the top of the hour.
+    - cron: "23 18 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer run for the same ref audits a newer revision and replaces the older one.
+concurrency:
+  group: integration-e2e-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Tests that need a GPU or local assets.
+  # Every shard lists them before running the rest.
+  EXCLUDED_MARKERS: cuda or local_data
+
+jobs:
+  audit:
+    name: Audit ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: integration-tasks
+            paths: tests/integration/tasks
+            select: not postgres
+            database: false
+            storage_boundaries: sample
+            browser: false
+            namespaces: false
+            system_deps: false
+          - shard: integration-scene
+            paths: tests/integration/tennis_scene tests/integration/synthetic_data_generation
+            select: not postgres
+            database: false
+            storage_boundaries: sample
+            browser: false
+            namespaces: false
+            system_deps: true
+          # The complement of the shards above, so a new test directory is never left out.
+          - shard: remaining
+            paths: >-
+              tests/integration tests/e2e
+              --ignore=tests/integration/tasks
+              --ignore=tests/integration/tennis_scene
+              --ignore=tests/integration/synthetic_data_generation
+            select: not postgres
+            database: false
+            storage_boundaries: sample
+            browser: true
+            namespaces: true
+            system_deps: true
+          - shard: web
+            paths: src/tennis_web/tests
+            select: (integration or e2e) and not postgres
+            database: false
+            storage_boundaries: sample
+            browser: false
+            namespaces: false
+            system_deps: false
+          # The tests of every shard above that need a database.
+          - shard: postgres
+            paths: tests/integration tests/e2e src/tennis_web/tests
+            select: postgres
+            database: true
+            storage_boundaries: sample
+            browser: false
+            namespaces: false
+            system_deps: false
+          - shard: storage-boundaries
+            paths: >-
+              tests/integration/agents_ops/test_storage_tier_crash_boundaries.py
+              tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py
+            select: ""
+            database: false
+            storage_boundaries: all
+            browser: false
+            namespaces: false
+            system_deps: false
+    services:
+      postgres:
+        # An empty image starts no service.
+        image: ${{ matrix.database && 'postgres:17' || '' }}
+        env:
+          POSTGRES_USER: audit
+          POSTGRES_PASSWORD: audit
+          POSTGRES_DB: audit
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1 --username audit"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      CUDA_VISIBLE_DEVICES: ""
+      TL_STORAGE_BOUNDARIES: ${{ matrix.storage_boundaries }}
+      SHARD: ${{ matrix.shard }}
+      SHARD_PATHS: ${{ matrix.paths }}
+      SHARD_SELECT: ${{ matrix.select }}
+      # Under RUNNER_TEMP, outside the checkout: tests compare the working tree before and after a run.
+      AUDIT_DIR: ci-audit/${{ matrix.shard }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # Some E2E tests read the repository's Git history and origin/main.
+          fetch-depth: 0
+          submodules: false
+          persist-credentials: false
+      - name: Set up uv and Python 3.11
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+          prune-cache: false
+          cache-dependency-glob: uv.lock
+          cache-suffix: cpu
+      - name: Install locked CPU environment
+        run: uv sync --locked --no-group gpu --group cpu
+      - name: Set up Node.js for the browser test
+        if: matrix.browser
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: scripts/ci_metrics/package-lock.json
+      - name: Install Playwright Chromium
+        if: matrix.browser
+        run: |
+          npm ci --prefix scripts/ci_metrics
+          scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell
+          echo "PLAYWRIGHT_MODULE=$PWD/scripts/ci_metrics/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Install the pinned ffmpeg and rclone
+        if: matrix.system_deps
+        run: bash scripts/ci_metrics/install_system_deps.sh
+      - name: Allow unprivileged user namespaces for the mount tests
+        if: matrix.namespaces
+        # Ubuntu 24.04 runners restrict them through AppArmor. The D:/E: mount tests
+        # skip, with that reason in the summary, when a private namespace is unavailable.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Point the tests at the PostgreSQL service
+        if: matrix.database
+        run: |
+          echo "DATABASE_URL=postgresql+psycopg://audit:audit@127.0.0.1:5432/audit" >> "$GITHUB_ENV"
+          # Without a connection the tests fail instead of skipping.
+          echo "CI_REQUIRE_POSTGRES=1" >> "$GITHUB_ENV"
+      - name: List the tests excluded by marker
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/$AUDIT_DIR"
+          mkdir -p "$output"
+          read -ra paths <<< "$SHARD_PATHS"
+          excluded="$EXCLUDED_MARKERS"
+          if [[ -n "$SHARD_SELECT" ]]; then excluded="($SHARD_SELECT) and ($EXCLUDED_MARKERS)"; fi
+          status=0
+          # Node IDs are printed only at verbosity -1. Set it last, so addopts and
+          # PYTEST_ADDOPTS cannot change the format that the summary step checks.
+          .venv/bin/python -m pytest -n 0 -p no:cacheprovider --collect-only \
+            -m "$excluded" "${paths[@]}" --verbosity=-1 > "$output/excluded.txt" || status=$?
+          # pytest exits 5 when no test carries an excluded marker.
+          test "$status" -eq 0 || test "$status" -eq 5 || { cat "$output/excluded.txt"; exit "$status"; }
+      - name: Test
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/$AUDIT_DIR"
+          read -ra paths <<< "$SHARD_PATHS"
+          selected="not ($EXCLUDED_MARKERS)"
+          if [[ -n "$SHARD_SELECT" ]]; then selected="($SHARD_SELECT) and not ($EXCLUDED_MARKERS)"; fi
+          .venv/bin/python -m pytest -n 4 -p no:cacheprovider -rfEs \
+            -m "$selected" "${paths[@]}" --junitxml="$output/junit.xml" 2>&1 | tee "$output/pytest.log"
+      - name: Summarize the audit
+        if: always()
+        run: >-
+          .venv/bin/python -m scripts.ci_metrics.audit_summary
+          --shard "$SHARD" --junit "$RUNNER_TEMP/$AUDIT_DIR/junit.xml"
+          --excluded "$RUNNER_TEMP/$AUDIT_DIR/excluded.txt" --markers "$EXCLUDED_MARKERS"
+          --summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload JUnit and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration-e2e-audit-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/${{ env.AUDIT_DIR }}/
+          if-no-files-found: error
+          retention-days: 30

@@ -32,8 +32,8 @@ export function authorization(identity: ServerIdentity) {
   return { Authorization: `Bearer ${signServerToken(identity, process.env.TENNIS_WEB_API_SECRET!)}` };
 }
 
-/** Signs in with a fresh Google identity, requests access and has the CLI approve it for the match. */
-export async function requestAccess(page: Page) {
+/** Signs in with a fresh Google identity that has not requested access. */
+export async function signIn(page: Page) {
   const sub = `browser-${randomUUID()}`;
   const started = await page.request.post(`${apiOrigin}/v0/sessions`, {
     headers: authorization({ aud: "tennis-web-google-login", sub }),
@@ -49,6 +49,12 @@ export async function requestAccess(page: Page) {
     sameSite: "Lax" as const,
   };
   await page.context().addCookies([cookie]);
+  return { google, sid, cookie };
+}
+
+/** Signs in, requests access and has the CLI approve it for the match. */
+export async function requestAccess(page: Page) {
+  const { google, sid, cookie } = await signIn(page);
   await page.goto("/matches");
   await expect(page.getByRole("heading", { name: "アクセス申請" })).toBeVisible();
   const signedGoogle = { aud: "tennis-web-google", ...google } as const;

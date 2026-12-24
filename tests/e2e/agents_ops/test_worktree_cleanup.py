@@ -22,7 +22,7 @@ from tests.support.agents_ops.runtime_dev import dev_command, path_launcher
 
 ROOT = Path(__file__).resolve().parents[3]
 BORN = 1_790_000_000_123_456_789
-LIFETIME = 336 * 3600 * 10**9
+LIFETIME = 168 * 3600 * 10**9
 
 
 class Lab:
@@ -105,7 +105,7 @@ def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Lab:
 
 
 @pytest.mark.parametrize("offset,removed", [(-1, False), (0, True), (1, True)])
-def test_exact_336_hour_boundary_for_dirty_locked_unmerged_worktree(
+def test_exact_168_hour_boundary_for_saved_locked_unmerged_worktree(
     lab: Lab, offset: int, removed: bool
 ) -> None:
     path = lab.add()
@@ -113,10 +113,8 @@ def test_exact_336_hour_boundary_for_dirty_locked_unmerged_worktree(
     lab.git("add", "local-commit", cwd=path)
     lab.git("commit", "-qm", "local work", cwd=path)
     head = lab.git("rev-parse", "HEAD", cwd=path)
-    (path / "tracked").write_text("dirty")
-    (path / "untracked").write_text("discard me")
     (path / "ignored").mkdir()
-    (path / "ignored/checkpoint").write_text("discard me too")
+    (path / "ignored/cache").write_text("discard me")
     admin = Path(lab.git("rev-parse", "--absolute-git-dir", cwd=path))
     (admin / "index.lock").write_text("Git operation in progress")
     (admin / "MERGE_HEAD").write_text(head)
@@ -125,6 +123,7 @@ def test_exact_336_hour_boundary_for_dirty_locked_unmerged_worktree(
     report = lab.run(cleanup=True)
     assert report["entries"][0]["selected"] is removed
     assert report["entries"][0]["discarded_changes"] is True
+    assert report["entries"][0]["unsaved"] == []
     assert path.exists() is not removed
     assert (str(path) in lab.git("worktree", "list", "--porcelain")) is not removed
     assert lab.git("rev-parse", "task") == head  # branch recovery remains possible
@@ -145,6 +144,315 @@ def test_exact_336_hour_boundary_for_dirty_locked_unmerged_worktree(
         assert log[-1]["deleted"] is True
 
 
+def leave_unsaved(lab: Lab, path: Path, kind: str) -> None:
+    if kind == "untracked":
+        (path / "untracked").write_text("work in progress")
+    elif kind == "detached":
+        lab.git("checkout", "-q", "--detach", cwd=path)
+        lab.git("commit", "-q", "--allow-empty", "-m", "only here", cwd=path)
+    else:
+        (path / "tracked").write_text("work in progress")
+        if kind == "staged":
+            lab.git("add", "tracked", cwd=path)
+        elif kind == "hidden":
+            lab.git("update-index", "--assume-unchanged", "tracked", cwd=path)
+
+
+@pytest.mark.parametrize(
+    "kind,reason",
+    [
+        ("modified", "uncommitted"),
+        ("staged", "uncommitted"),
+        ("untracked", "uncommitted"),
+        ("hidden", "uncommitted"),
+        ("detached", "unreachable_commits"),
+    ],
+)
+def test_unsaved_work_outlives_expiry_until_it_is_saved(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, kind: str, reason: str
+) -> None:
+    path = lab.add()
+    leave_unsaved(lab, path, kind)
+    head = lab.git("rev-parse", "HEAD", cwd=path)
+    lab.now += 10 * LIFETIME
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            lab.lifecycle.Stopper,
+            "stop",
+            lambda *_: pytest.fail("stopped a worktree that must be kept"),
+        )
+        for dry in [True, False]:
+            report = lab.run(cleanup=True, dry_run=dry)
+            (entry,) = report["entries"]
+            assert entry["expired"] and not entry["selected"]
+            assert entry["protected_by"] == "unsaved-work"
+            assert entry["unsaved"] == [reason]
+            assert report["results"] == []
+    assert lab.git("rev-parse", "HEAD", cwd=path) == head
+    if kind == "detached":
+        lab.git("branch", "rescued", cwd=path)
+    else:
+        assert "work in progress" in {
+            (path / name).read_text()
+            for name in ("tracked", "untracked")
+            if (path / name).exists()
+        }
+        lab.git("update-index", "--no-assume-unchanged", "tracked", cwd=path)
+        lab.git("add", ".", cwd=path)
+        lab.git("commit", "-qm", "saved", cwd=path)
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "kind", ["corrupt-index", "closed-untracked", "closed-tracked", "closed-nested"]
+)
+def test_unverifiable_contents_are_kept_and_reported_as_failure(
+    lab: Lab, kind: str
+) -> None:
+    """Git status succeeds without mentioning work inside a closed directory."""
+    path = lab.add()
+    work = path / ("tracked" if kind == "corrupt-index" else "inner/work")
+    work.parent.mkdir(exist_ok=True)
+    if kind == "closed-tracked":
+        work.write_text("original\n")
+    elif kind == "closed-nested":
+        lab.git("init", "-q", cwd=work.parent)
+        lab.git("commit", "-q", "--allow-empty", "-m", "only here", cwd=work.parent)
+    if kind in {"closed-tracked", "closed-nested"}:
+        lab.git("add", "inner", cwd=path)
+        lab.git("commit", "-qm", "record inner", cwd=path)
+    work.write_text("work in progress")
+    if kind == "corrupt-index":
+        admin = Path(lab.git("rev-parse", "--absolute-git-dir", cwd=path))
+        (admin / "index").write_bytes(b"corrupt index")
+    else:
+        work.parent.chmod(0o000)
+    lab.now += LIFETIME
+    for dry in [True, False]:
+        code, report = lab.cleaner().run(cleanup=True, dry_run=dry)
+        assert code == 1 and report["outcome"] == "partial_failure"
+        assert report["entries"][0]["unsaved"] is None
+        assert "cannot verify unsaved work" in json.dumps(
+            [report["results"], report["errors"]]
+        )
+    assert next(iter(lab.records().values()))["phase"] == "observed"
+    if kind != "corrupt-index":
+        work.parent.chmod(0o755)
+        assert lab.run(cleanup=True)["entries"][0]["protected_by"] == "unsaved-work"
+    assert work.read_text() == "work in progress"
+
+
+@pytest.mark.parametrize("closed", [".git", ".git/objects", ".git/refs"])
+def test_a_nested_repository_git_cannot_recognize_is_kept(
+    lab: Lab, closed: str
+) -> None:
+    """Without files of its own it leaves no trace in the output of git status."""
+    path = lab.add()
+    inner = path / "inner"
+    inner.mkdir()
+    lab.git("init", "-q", cwd=inner)
+    lab.git("commit", "-q", "--allow-empty", "-m", "only here", cwd=inner)
+    head = lab.git("rev-parse", "HEAD", cwd=inner)
+    (inner / closed).chmod(0o600)
+    assert lab.git("status", "--porcelain", cwd=path) == ""
+    lab.now += LIFETIME
+    code, report = lab.cleaner().run(cleanup=True)
+    assert code == 1 and "inner/.git" in report["results"][0]["error"]
+    assert next(iter(lab.records().values()))["phase"] == "observed"
+    (inner / closed).chmod(0o755)
+    assert lab.run(cleanup=True)["entries"][0]["protected_by"] == "unsaved-work"
+    assert lab.git("rev-parse", "HEAD", cwd=inner) == head
+
+
+def test_known_unsaved_work_is_kept_without_failing_over_a_closed_directory(
+    lab: Lab,
+) -> None:
+    path = lab.add()
+    (path / "tracked").write_text("work in progress")
+    (path / "closed").mkdir(mode=0o000)
+    lab.now += LIFETIME
+    (entry,) = lab.run(cleanup=True)["entries"]
+    assert (entry["protected_by"], entry["unsaved"]) == (
+        "unsaved-work",
+        ["uncommitted"],
+    )
+    assert (path / "tracked").read_text() == "work in progress"
+
+
+@pytest.mark.parametrize("ref", ["refs/heads/HEAD", "refs/tags/HEAD"])
+def test_a_shared_ref_named_head_does_not_stop_every_removal(
+    lab: Lab, ref: str
+) -> None:
+    path = lab.add()
+    lab.git("update-ref", ref, "HEAD")
+    lab.now += LIFETIME
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+    assert not path.exists()
+
+
+def test_work_written_while_stopping_cancels_removal_and_is_kept_afterwards(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = lab.add()
+    lab.now += LIFETIME
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            lab.lifecycle.Stopper,
+            "stop",
+            lambda *_: (path / "late").write_text("written during the stop"),
+        )
+        code, report = lab.cleaner().run(cleanup=True)
+    assert code == 1 and "unsaved work remains" in report["results"][0]["error"]
+    assert next(iter(lab.records().values()))["phase"] == "stopping"
+    (entry,) = lab.run(cleanup=True)["entries"]
+    assert entry["protected_by"] == "unsaved-work"
+    assert (path / "late").read_text() == "written during the stop"
+    lab.git("add", ".", cwd=path)
+    lab.git("commit", "-qm", "saved", cwd=path)
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("moment", ["before_rename", "after_rename"])
+def test_work_written_after_the_last_check_returns_to_its_original_path(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    path = lab.add()
+    lab.now += LIFETIME
+    rename, stop_moved = (
+        lab.inventory.quarantine_tree,
+        lab.lifecycle.Stopper.stop_moved,
+    )
+
+    def write_then_rename(source: Path, *args: Any) -> None:
+        (source / "late").write_text("written late")
+        rename(source, *args)
+
+    def write_then_stop(self: Any, root: Path, original: Path) -> None:
+        (root / "late").write_text("written late")
+        stop_moved(self, root, original)
+
+    with monkeypatch.context() as patch:
+        if moment == "before_rename":
+            patch.setattr(lab.inventory, "quarantine_tree", write_then_rename)
+        else:
+            patch.setattr(lab.lifecycle.Stopper, "stop_moved", write_then_stop)
+        code, report = lab.cleaner().run(cleanup=True)
+    assert code == 1 and "unsaved work remains" in report["results"][0]["error"]
+    for _ in range(2):  # The returned worktree is an ordinary kept one.
+        assert (path / "late").read_text() == "written late"
+        assert lab.git("status", "--porcelain", cwd=path) == "?? late"
+        assert lab.run(cleanup=True)["entries"][0]["protected_by"] == "unsaved-work"
+    lab.git("add", ".", cwd=path)
+    lab.git("commit", "-qm", "saved", cwd=path)
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+    assert not path.exists()
+
+
+def test_a_kept_worktree_can_be_moved_without_blocking_the_others(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, other = lab.add(), lab.add("other")
+    moved = path.with_name("renamed")
+    lab.now += LIFETIME
+    lab.git("worktree", "lock", "--reason", "agent-workflows", str(other))
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            lab.lifecycle.Stopper,
+            "stop",
+            lambda *_: (path / "late").write_text("written during the stop"),
+        )
+        assert lab.cleaner().run(cleanup=True)[0] == 1
+    lab.git("worktree", "unlock", str(other))
+    lab.git("worktree", "move", str(path), str(moved))
+    report = lab.run(cleanup=True)
+    assert [r["path"] for r in report["results"] if r["deleted"]] == [str(other)]
+    assert (moved / "late").read_text() == "written during the stop"
+
+
+def test_missing_gitfile_does_not_hide_unsaved_work(lab: Lab) -> None:
+    path = lab.add()
+    (path / "tracked").write_text("work in progress")
+    (path / ".git").unlink()
+    lab.now += LIFETIME
+    (entry,) = lab.run(cleanup=True)["entries"]
+    assert entry["unsaved"] == ["uncommitted"]
+    assert (path / "tracked").read_text() == "work in progress"
+
+
+def test_missing_directory_keeps_the_only_reference_to_a_commit(lab: Lab) -> None:
+    path = lab.add()
+    leave_unsaved(lab, path, "detached")
+    head = lab.git("rev-parse", "HEAD", cwd=path)
+    moved = lab.repo.parent / "moved"
+    shutil.move(path, moved)
+    lab.now += LIFETIME
+    (entry,) = lab.run(cleanup=True)["entries"]
+    assert entry["unsaved"] == ["unreachable_commits"]
+    assert lab.git("rev-parse", "HEAD", cwd=moved) == head
+    lab.git("branch", "rescued", head)
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+
+
+@pytest.mark.parametrize("kind", ["submodule", "nested"])
+def test_repositories_inside_a_worktree_are_kept(lab: Lab, kind: str) -> None:
+    if kind == "submodule":
+        source = lab.repo.parent / "source"
+        source.mkdir()
+        lab.git("init", "-q", "-b", "main", cwd=source)
+        lab.git("commit", "-q", "--allow-empty", "-m", "first", cwd=source)
+        allow = ("-c", "protocol.file.allow=always", "submodule")
+        lab.git(*allow, "add", "-q", str(source), "inner")
+        lab.git("commit", "-qm", "add submodule")
+        path = lab.add()
+        lab.git(*allow, "update", "--init", "-q", cwd=path)
+    else:
+        path = lab.add()
+        (path / "inner").mkdir()
+        lab.git("init", "-q", cwd=path / "inner")
+    lab.git("commit", "-q", "--allow-empty", "-m", "only here", cwd=path / "inner")
+    lab.git("add", "inner", cwd=path)
+    lab.git("commit", "-qm", "record the inner commit", cwd=path)
+    assert lab.git("status", "--porcelain", cwd=path) == ""
+    lab.now += LIFETIME
+    (entry,) = lab.run(cleanup=True)["entries"]
+    assert entry["unsaved"] == ["nested_repository"]
+    assert (path / "inner/.git").exists()
+
+
+def test_changes_set_aside_by_an_unfinished_rebase_are_kept(lab: Lab) -> None:
+    path = lab.add()
+    lab.git("commit", "-q", "--allow-empty", "-m", "second", cwd=path)
+    (path / "tracked").write_text("work in progress")
+    editor = "sequence.editor=sed -i 1ibreak"
+    lab.git("-c", editor, "rebase", "-qi", "--autostash", "HEAD~1", cwd=path)
+    assert lab.git("status", "--porcelain", cwd=path) == ""
+    lab.now += LIFETIME
+    (entry,) = lab.run(cleanup=True)["entries"]
+    assert entry["unsaved"] == ["uncommitted"]
+    lab.git("rebase", "--abort", cwd=path)
+    assert (path / "tracked").read_text() == "work in progress"
+
+
+@pytest.mark.parametrize("ref", ["refs/tags/kept", "refs/remotes/origin/kept"])
+def test_commits_reached_by_a_tag_or_remote_do_not_keep_a_worktree(
+    lab: Lab, ref: str
+) -> None:
+    path = lab.add()
+    leave_unsaved(lab, path, "detached")
+    lab.git("update-ref", ref, "HEAD", cwd=path)
+    lab.now += LIFETIME
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+
+
+def test_branch_without_commits_does_not_fail_every_run(lab: Lab) -> None:
+    path = lab.repo / ".claude/worktrees/orphan"
+    lab.git("worktree", "add", "-q", "--orphan", "-b", "orphan", str(path))
+    lab.now += LIFETIME
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+
+
 def test_migrates_existing_birth_and_never_uses_mtime_or_commits(lab: Lab) -> None:
     path = lab.add()
     lab.now = BORN + LIFETIME - 1
@@ -154,7 +462,7 @@ def test_migrates_existing_birth_and_never_uses_mtime_or_commits(lab: Lab) -> No
     assert first["created_at"] == "2026-09-21T14:13:20.123456789Z"
     assert first["source"] == "birth_time"
     assert first["expired"] is False
-    assert first["deadline"] == "2026-10-05T14:13:20.123456789Z"
+    assert first["deadline"] == "2026-09-28T14:13:20.123456789Z"
     lab.now += 1
     assert lab.run(cleanup=True, dry_run=True)["entries"][0]["selected"] is True
     assert path.is_dir()
@@ -227,8 +535,8 @@ def test_keeps_main_external_worktrees_and_symlink_targets(
     shared.mkdir()
     (shared / "keep").write_text("shared environment")
     (path / ".venv").symlink_to(shared, target_is_directory=True)
-    (path / "outside-link").symlink_to(external, target_is_directory=True)
     (path / "ignored").mkdir()
+    (path / "ignored/outside-link").symlink_to(external, target_is_directory=True)
     (path / "ignored/main-link").symlink_to(lab.repo, target_is_directory=True)
     lab.now += LIFETIME
     report = lab.run(cleanup=True)
@@ -293,6 +601,51 @@ def test_failure_is_not_success_and_retry_finishes_both_registration_and_files(
     assert not path.exists()
     assert str(path) not in lab.git("worktree", "list", "--porcelain")
     assert not list(path.parent.glob(".expired-*"))
+
+
+def test_a_frozen_runtime_copy_does_not_stop_expiry(lab: Lab) -> None:
+    path = lab.add()
+    generation = path / "ignored/runtime/generations/000001"
+    (generation / "private").mkdir(parents=True)
+    (generation / ".pre-commit-config.yaml").write_text("frozen")
+    (generation / "private/key").write_text("frozen")
+    (generation / "private").chmod(0o000)
+    generation.chmod(0o555)
+    path.chmod(0o555)
+    lab.now += LIFETIME
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+    assert not list(path.parent.iterdir())
+    assert str(path) not in lab.git("worktree", "list", "--porcelain")
+
+
+def test_a_mount_fails_only_its_own_worktree_until_it_is_unmounted(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, other = lab.add(), lab.add("other")
+    mounted = path / "ignored/mounted"
+    mounted.mkdir(parents=True)
+    (mounted / "external").write_text("keep")
+    removal = importlib.import_module("worktree_cleanup.removal")
+    real, inode = removal.fd_mount_id, mounted.stat().st_ino
+    lab.now += LIFETIME
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            removal,
+            "fd_mount_id",
+            lambda fd: real(fd) + (os.fstat(fd).st_ino == inode),
+        )
+        for attempt in range(2):
+            code, report = lab.cleaner().run(cleanup=True)
+            assert code == 1 and report["outcome"] == "partial_failure"
+            assert json.loads((lab.state / "report-latest.json").read_text()) == report
+            results = {row["path"]: row for row in report["results"]}
+            assert results[str(path)]["deleted"] is False
+            assert "'./ignored': 'mounted' is a mount" in results[str(path)]["error"]
+            assert attempt or results[str(other)]["deleted"] is True
+            (quarantine,) = path.parent.iterdir()
+            assert (quarantine / "ignored/mounted/external").read_text() == "keep"
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+    assert not list(path.parent.iterdir())
 
 
 def test_crash_after_rename_replays_durable_intent(
@@ -369,7 +722,7 @@ def test_concurrent_scan_and_cleanup_fail_without_mutation(lab: Lab) -> None:
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=10,
+                timeout=120,
             )
             assert result.returncode == 3
             assert "holds cleanup.lock" in result.stderr
@@ -412,7 +765,7 @@ def test_public_spin_scan_and_dry_run_do_not_delete(
             capture_output=True,
             text=True,
             check=False,
-            timeout=15,
+            timeout=120,
         )
         assert proc.returncode == 0, proc.stderr
         # spin may prefix its package diagnostic; the JSON itself is unchanged.
@@ -443,24 +796,6 @@ def test_real_statx_returns_creation_not_directory_mtime(
         )
         assert value // 10**9 == seconds
         assert seconds > 1
-
-
-def save_registry(lab: Lab, row: dict[str, Any]) -> Path:
-    directory = lab.state_root / "parent-sessions"
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / "registry.json"
-    path.write_text(json.dumps({"version": 1, "parents": {"o/r#1": row}}))
-    return path
-
-
-def parent_row() -> dict[str, Any]:
-    return {
-        "session": "codex:test-parent",
-        "status": "active",
-        "generation": 1,
-        "tasks": {},
-        "reviews": [],
-    }
 
 
 FAKE_RUNNER = """import json,os,pathlib,sys
@@ -600,97 +935,6 @@ def test_unrelated_broken_fixture_does_not_block_expired_worktree(lab: Lab) -> N
     assert fixture.read_text() == '{"contract": {}, "contract": {}}'
 
 
-@pytest.mark.parametrize(
-    "location",
-    [
-        "lead/o__r/issue-1/workers/alpha/turn-001",
-        "lead/o__r/issue-1/reviews/001/run",
-        "parent-sessions/worker-runs/delegation/turn",
-        "parent-sessions/reviews/review/agent-runtime",
-        "parent-sessions/reviews/review/attempts/2/agent-runtime",
-        "parent-sessions/reviews/review/launches/1/agent-runtime",
-        "review/runs/review/agent-runtime",
-        "review-evaluation/minimum/runs/review/agent-runtime",
-        "dispatcher/judgements/decision/agent-runtime",
-        "dispatcher/workers/assignment/job/runtime",
-    ],
-)
-def test_incomplete_legacy_runs_are_never_stopped_by_new_generation(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, location: str
-) -> None:
-    path = lab.add()
-    original, calls = fake_run(lab, path, monkeypatch)
-    directory = lab.state_root / location
-    directory.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(original), directory)
-    before = (directory / "result.json").read_bytes()
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and "unfinished run" in report["results"][0]["error"]
-    assert path.exists() and not calls.exists()
-    assert (directory / "result.json").read_bytes() == before
-
-
-@pytest.mark.parametrize("launch", ["agent-runtime", "launches/1/agent-runtime"])
-def test_unreclaimed_progression_review_protects_only_its_pr_checkout(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, launch: str
-) -> None:
-    workspace = lab.repo / ".claude/worktrees/review-parent-1"
-    checkout = lab.add("reviewed", path=workspace / "pr-42")
-    other = lab.add("other", path=workspace / "pr-backup")
-    original, calls = fake_run(lab, workspace, monkeypatch)
-    run = lab.state_root / "parent-sessions/progressions/parent-1/review-1" / launch
-    run.parent.mkdir(parents=True)
-    shutil.move(str(original), run)
-    if launch.startswith("launches/"):
-        (run / "result.json").rename(run / "invocation.json")
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and str(run) in str(report["results"])
-    assert checkout.exists() and not other.exists() and not calls.exists()
-
-
-@pytest.mark.parametrize("source", ["primary", "helper", "dispatcher"])
-def test_released_assignment_preserves_only_unreclaimed_registered_runs(
-    lab: Lab, source: str
-) -> None:
-    path, other = lab.add("retained"), lab.add("unrelated")
-    row = parent_row()
-    row["status"] = "released"
-    job = lab.repo.parent / "external"
-    directory = job / "runtime"
-    if source == "dispatcher":
-        row["dispatch"] = {
-            "jobs": {
-                "old": {"phase": "ended", "directory": str(job), "cwd": str(path)},
-                "cancelled": {"phase": "ended", "cancelled_before_start": True},
-            }
-        }
-    else:
-        worker = {
-            "worktree": str(path),
-            "delegation_id": "a" * 32,
-            "worker_runs": [
-                {"delegation_id": "b" * 32, "run_dir": "unused-reservation"},
-                {"delegation_id": "a" * 32, "run_dir": str(directory)},
-            ],
-        }
-        row["tasks"]["2"] = (
-            worker if source == "primary" else {"helpers": {"named": worker}}
-        )
-    registry = save_registry(lab, row)
-    saved = registry.read_bytes()
-    directory.mkdir(parents=True)
-    # A damaged result and no invocation still have independent cwd evidence.
-    record = directory / "result.json"
-    record.write_text("invalid")
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and "related runner record" in str(report["results"])
-    assert path.exists() and not other.exists()
-    assert registry.read_bytes() == saved and record.read_text() == "invalid"
-
-
 @pytest.mark.parametrize("source", ["roster", "lock", "marker", "broken-link"])
 def test_common_assignment_blocks_expiry_before_any_stop(lab: Lab, source: str) -> None:
     active, other = lab.add("arbitrary-name"), lab.add("unassigned")
@@ -737,80 +981,6 @@ def test_unreadable_common_roster_refuses_expiry(lab: Lab) -> None:
     assert active.exists() and db.read_bytes() == b"unknown roster"
 
 
-@pytest.mark.parametrize("split", [False, True])
-@pytest.mark.parametrize(
-    "bad",
-    [
-        {"status": "unknown"},
-        {"status": None},
-        {"generation": True},
-        {"session": ""},
-        "tasks",
-        "reviews",
-        {"tasks": {"2": None}},
-        {"reviews": {}},
-        {"tasks": {"2": {"delegated": True}}},
-        {
-            "status": "handoff_pending",
-            "tasks": {"2": {"delegated": True, "worktree": None}},
-        },
-        {"tasks": {"2": {"worktree": "/other", "helpers": {"a": {"delegated": True}}}}},
-        {"tasks": {"2": {"worktree": "/other", "helpers": {"a": {"worktree": None}}}}},
-    ],
-)
-def test_invalid_legacy_assignment_cannot_expire_a_worktree(
-    lab: Lab, split: bool, bad: dict[str, Any] | str
-) -> None:
-    import hashlib
-
-    active = lab.add()
-    (active / "unsaved").write_text("unpublished")
-    row = parent_row()
-    if isinstance(bad, str):
-        del row[bad]
-    else:
-        row.update(bad)
-    index = save_registry(lab, row)
-    if split:
-        owner = {k: row[k] for k in ("session", "status", "generation")}
-        index.write_text(json.dumps({"version": 2, "parents": {"o/r#1": owner}}))
-        folder = index.parent / "parents"
-        folder.mkdir()
-        digest = hashlib.sha256(b'"o/r#1"').hexdigest()
-        (folder / f"{digest}.json").write_text(json.dumps(row))
-    saved = index.read_bytes()
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and "invalid legacy" in report["results"][0]["error"]
-    assert (active / "unsaved").read_text() == "unpublished"
-    assert index.read_bytes() == saved
-
-
-@pytest.mark.parametrize("split", [False, True])
-def test_legacy_assignment_protected_without_registry_write(
-    lab: Lab, split: bool
-) -> None:
-    active = lab.add()
-    row = parent_row()
-    owner = {k: row[k] for k in ("session", "status", "generation")}
-    row["owner_runtime"] = {**owner, "cwd": str(active)}
-    index = save_registry(lab, row)
-    if split:
-        import hashlib
-
-        index.write_text(json.dumps({"version": 2, "parents": {"o/r#1": owner}}))
-        directory = index.parent / "parents"
-        directory.mkdir()
-        digest = hashlib.sha256(b'"o/r#1"').hexdigest()
-        (directory / f"{digest}.json").write_text(json.dumps(row))
-    saved = {f: f.read_bytes() for f in index.parent.rglob("*.json")}
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and "active assignment" in report["results"][0]["error"]
-    assert active.exists()
-    assert {f: f.read_bytes() for f in index.parent.rglob("*.json")} == saved
-
-
 @pytest.mark.parametrize("relation", ["related", "unrelated", "unknown"])
 def test_corrupt_canonical_runner_is_classified_by_independent_contract(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, relation: str
@@ -833,72 +1003,64 @@ def test_corrupt_canonical_runner_is_classified_by_independent_contract(
     assert not calls.exists()
 
 
-@pytest.mark.parametrize("status", ["active", "handoff_pending"])
-def test_legacy_task_keeps_only_its_worker_checkout(lab: Lab, status: str) -> None:
-    primary, alpha, beta = lab.add("worker"), lab.add("alpha"), lab.add("beta")
-    other = lab.add("worker-other")
-    for worker in (primary, alpha, beta):
-        (worker / "tracked").write_text("uncommitted")
-    row = parent_row()
-    row["status"] = status
-    row["tasks"]["2"] = {}
-    row["tasks"]["3"] = {
-        "delegated": True,
-        "worktree": str(primary),
-        "helpers": {
-            "alpha": {"worktree": str(alpha)},
-            "beta": {"worktree": str(beta)},
-        },
-    }
-    index = save_registry(lab, row)
-    before = index.read_bytes()
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    results = {r["path"]: r for r in report["results"]}
-    assert code == 1
-    for worker in (primary, alpha, beta):
-        assert "worker checkout" in results[str(worker)]["error"]
-        assert (worker / "tracked").read_text() == "uncommitted"
-    assert results[str(other)]["deleted"] and not other.exists()
-    assert index.read_bytes() == before
-
-
-def test_unfinished_reservation_only_blocks_its_worktree(lab: Lab) -> None:
-    damaged, healthy = lab.add("damaged"), lab.add("healthy")
-    row = parent_row()
-    row["dispatch"] = {"jobs": {"job": {"phase": "reserved", "cwd": str(damaged)}}}
-    save_registry(lab, row)
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1
-    assert damaged.exists() and not healthy.exists()
-    assert {r["path"]: r["deleted"] for r in report["results"]} == {
-        str(damaged): False,
-        str(healthy): True,
-    }
-
-
 def test_dry_run_reports_related_corruption_without_stopping_or_repairing(
     lab: Lab,
 ) -> None:
     path = lab.add()
-    directory = lab.state_root / "lead/o__r/issue-1/workers/alice/turn-001"
+    directory = lab.state_root / "logs/example"
     directory.mkdir(parents=True)
     (directory / "result.json").write_text('{"contract": 1, "contract": 2}')
     (directory / "invocation.json").write_text(
         json.dumps({"contract": {"cwd": str(path)}})
     )
-    row = parent_row()
-    row["tasks"]["2"] = {"delegated": True, "worktree": str(path)}
-    registry = save_registry(lab, row)
-    original = registry.read_bytes()
+    original = (directory / "result.json").read_bytes()
     lab.now += LIFETIME
     code, report = lab.cleaner().run(cleanup=True, dry_run=True)
     assert code == 1 and report["results"] == [] and path.exists()
-    assert registry.read_bytes() == original
+    assert (directory / "result.json").read_bytes() == original
     assert "related runner record" in report["stop_preflight"][0]["errors"][0]
-    assert "worker checkout" in report["stop_preflight"][0]["errors"][0]
     assert "duplicate keys" in report["errors"][0]
+
+
+def test_retired_assignment_state_neither_protects_nor_blocks_expiry(
+    lab: Lab,
+) -> None:
+    # Hosts keep the retired tl parent/lead state until it is archived. Only
+    # the common roster and agent-workflows locks protect a worktree now.
+    path = lab.add()
+    old = lab.state_root
+    claims = {
+        "parent-sessions/registry.json": {
+            "version": 1,
+            "parents": {
+                "o/r#1": {
+                    "session": "codex:retired",
+                    "status": "active",
+                    "generation": 1,
+                    "owner_runtime": {"cwd": str(path)},
+                    "tasks": {"2": {"delegated": True, "worktree": str(path)}},
+                    "reviews": [],
+                }
+            },
+        },
+        "parent-sessions/worker-runs/delegation/turn/result.json": {
+            "result": "running",
+            "contract": {"cwd": str(path)},
+        },
+        "lead/o__r/issue-1/workers/alpha/worker.json": {"worktree": str(path)},
+        "dispatcher/workers/assignment/job/runtime/result.json": {
+            "result": "running",
+            "contract": {"cwd": str(path)},
+        },
+    }
+    for name, value in claims.items():
+        (old / name).parent.mkdir(parents=True, exist_ok=True)
+        (old / name).write_text(json.dumps(value))
+    saved = {f: f.read_bytes() for f in old.rglob("*.json")}
+    lab.now += LIFETIME
+    report = lab.run(cleanup=True)
+    assert report["results"][0]["deleted"] is True and not path.exists()
+    assert {f: f.read_bytes() for f in saved} == saved
 
 
 @pytest.mark.parametrize("running", [False, True])
@@ -1583,21 +1745,6 @@ def test_observed_registration_loss_does_not_rebind_pending_deletion_to_reused_i
     lab.run(cleanup=True)
     assert (path / "new-work").read_text() == "keep"
     assert lab.git("branch", "--show-current", cwd=path) == "replacement"
-
-
-def test_pinned_worker_between_turns_keeps_uncommitted_work(lab: Lab) -> None:
-    path = lab.add("pinned")
-    (path / "tracked").write_text("uncommitted")
-    worker = lab.state_root / "lead/O__R/issue-1/workers/example/worker.json"
-    worker.parent.mkdir(parents=True)
-    worker.write_text(json.dumps({"worktree": str(path), "turns": []}))
-    registry = save_registry(lab, parent_row())
-    before = registry.read_bytes(), worker.read_bytes()
-    lab.now += LIFETIME
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1 and "worker checkout" in report["results"][0]["error"]
-    assert (path / "tracked").read_text() == "uncommitted"
-    assert (registry.read_bytes(), worker.read_bytes()) == before
 
 
 def test_new_assignment_after_scan_blocks_stop(

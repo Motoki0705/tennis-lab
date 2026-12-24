@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.ball_event_schema import ball_event_metadata
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.generate_dataset.pseudo_annotation import (
@@ -18,9 +19,11 @@ from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import export_scene
+from src.tennis_scene.pipeline.storage.scene_index import annotation_scene_path
+from src.tennis_scene.pipeline.storage.scene_pointers import stable_scene_pointers
 from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import dual_sha256
-from src.utils.io import json_value
+from src.utils.io import json_value, load_json
 
 FIXTURE_PIPELINE_CONFIG_YAML = "fixture: tests.support.tennis_scene.annotations\n"
 FIXTURE_PUBLICATION_IDENTITY: Mapping[str, object] = {"fixture": "tests.support.tennis_scene.annotations"}
@@ -43,6 +46,18 @@ def publish_scene_to_clip_store(clip_dir: Path, clip_id: str, scene: SceneResult
         identity={"fixture": clip_id}, dependencies={}, provenance={"origin": "test_fixture"})
     path: Path = export_scene(store, scene, reference, node=name)
     return path
+
+
+def read_published_scene(clip_dir: Path) -> SceneResult:
+    """Read the scene a clip's completion marker publishes, as a downstream reader does.
+
+    A pending pointer switch raises ``ScenePointerUpdateError``; a missing marker
+    raises ``FileNotFoundError``.
+    """
+    root = clip_dir / SCENE_DIRECTORY
+    with stable_scene_pointers(root):
+        marker = load_json(root / "annotation.json")
+    return load_scene_result(annotation_scene_path(root, marker))
 
 
 def with_fixture_ball_events(scene: SceneResult) -> SceneResult:

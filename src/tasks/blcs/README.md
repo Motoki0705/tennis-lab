@@ -44,6 +44,19 @@ camera_view_v2専用データは廃止しました。旧設定や別モデルの
 dataset schemaは`blcs_generated_dataset_v3`で、物理記録のない旧datasetは読み込みを拒否します。
 サンプル生成もsingle_object・physical_v1に限定します。
 
+ラリーは `rally.serve_probability` の確率でサーブから始まります。
+- 打点: トスを飛ばし、落ちてくる途中の `rally.serve_contact_z_range` の高さで打ちます。
+  立ち位置は、狙うサービスボックスの対角側です。
+- 打ち出し: 球速、打球の向きを基準にした回転、着地の深さを `targeted_velocity.serve_*` の範囲から先に決め、
+  打ち出し角を空気抵抗・回転・風を含む同じ積分器で解きます。
+- 引き直し: ネットに触れるか範囲の外へ落ちる組み合わせは引き直します。
+  `serve_max_draws` 回で決まらなければ、理由を付けて生成を止めます。
+  引いた回数は `meta.json`(3D Ball Refinerでは各ラリーのJSON)の `serve_draws` に残り、
+  サーブで始まらないラリーではnullです。
+
+立ち位置・打点・球速・打ち出し角の既定値は、実測した頭上サーブ78本の5〜95%をおおむね覆います。
+回転には実測がなく、仮定した範囲です。1stと2ndのサーブは区別せず、フォルトは作りません。
+
 ## 学習
 
 ローカルGPUでの学習・実験は必ず[training queue](../../../.agents/skills/training-queue/SKILL.md)
@@ -67,6 +80,10 @@ checkpointの座標契約・設定・state dictの不一致はエラーになり
 尺度・robust遷移点・重み・warmupは `configs/loss/default.yaml` が正本です。
 旧smoothness/gravity prior、終端／閾値指標のキーは廃止しました。
 
+val/testは、カメラが `data.num_views_range` の下限以上あるsceneをすべて評価します。
+`data.seq_len_range` の上限より長いsceneは中央の窓、上限以下のsceneは下限より短くても全長を使います。
+下限より短いsceneを除くのはtrainだけですが、カメラが足りないsceneはどのsplitでも除きます。
+除いたsceneは、件数と名前を警告に出します。
 checkpointは `val/trajectory_rmse_m` 最小で選択します。新schemaは
 `blcs.physics_metrics.v1`、距離は3軸Euclidean誤差のframe母集団で集約します。
 速度headと位置差分、イベント安全な積分残差、clean再投影と支持数を分けて記録し、
@@ -86,7 +103,7 @@ checkpointは `val/trajectory_rmse_m` 最小で選択します。新schemaは
 checkpointからaxialを復元し、single_objectシーンのGTと予測を比較します。
 
 力・バウンド・積分は[共有物理](../../utils/README.md#physics)を使い、ネット／フェンス衝突、ラリー連鎖、着地点サンプリングは`generate_dataset/simulation/`が所有します。
-通常の着地点サンプラーはネットに触れる候補の打ち出し角を上げます。
+サーブ以外の着地点サンプラーは、ネットに触れる候補の打ち出し角を上げます。
 3D Ball Refinerのネット接触生成では指定した打球について飛行を試算し、白帯または網へ照準を合わせます。
 240 Hzの積分stepをまたぐ接触点は、軌道線分と白帯の断面または網面の交点から求めます。
 物理proposalの再試行には`generation.maximum_physics_attempts_per_scene`の有限budgetを使用します。

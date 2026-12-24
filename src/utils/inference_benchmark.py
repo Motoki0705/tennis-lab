@@ -13,7 +13,7 @@ from math import floor, isfinite
 from pathlib import Path
 from subprocess import CalledProcessError
 from time import perf_counter_ns
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 import torch
 
@@ -392,11 +392,10 @@ def _cuda_measurements(
     dedicated_stream: bool = False,
 ) -> Iterator[_CudaMeasurements]:
     target = _device(device)
-    matmul, cudnn, conv = (
-        torch.backends.cuda.matmul,
-        torch.backends.cudnn,
-        torch.backends.cudnn.conv,
-    )
+    matmul = torch.backends.cuda.matmul
+    # PyTorch replaces this module at import and does not declare `conv` on it.
+    cudnn: Any = torch.backends.cudnn
+    conv = cudnn.conv
     initial = matmul.fp32_precision, cudnn.fp32_precision, conv.fp32_precision
     with (
         torch.cuda.device(target),

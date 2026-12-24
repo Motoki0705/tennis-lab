@@ -39,6 +39,8 @@ class BallDetectionPredictor(BasePredictor[BallPrediction]):
         device: Device for inference.
         subpixel_refine: Whether peak coordinates are refined to sub-cell
             precision (log-parabolic fit) instead of raw lattice argmax.
+        image_size_hw: Input size of the checkpoint's training; ``None`` for a
+            model that was not restored from a checkpoint.
     """
 
     def __init__(
@@ -48,6 +50,7 @@ class BallDetectionPredictor(BasePredictor[BallPrediction]):
         *,
         subpixel_refine: bool,
         image_normalization: BallImageNormalization = IDENTITY_NORMALIZATION,
+        image_size_hw: tuple[int, int] | None = None,
     ) -> None:
         if not isinstance(model_io.adapter, BallModelIOAdapter):
             raise BallModelIOError(
@@ -59,6 +62,7 @@ class BallDetectionPredictor(BasePredictor[BallPrediction]):
         self.device = device
         self.subpixel_refine = subpixel_refine
         self.image_normalization = image_normalization
+        self.image_size_hw = image_size_hw
 
         self.adapter.validate_model_pair(self.model)
         self.model.to(self.device)
@@ -92,6 +96,7 @@ class BallDetectionPredictor(BasePredictor[BallPrediction]):
             device=resolved_device,
             subpixel_refine=subpixel_refine,
             image_normalization=loaded.image_normalization,
+            image_size_hw=loaded.image_size_hw,
         )
 
     def predict(

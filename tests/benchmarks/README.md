@@ -29,55 +29,19 @@ run 13の再開は同じ入口の `--phase resume-plan --source-report <失敗ru
 
 `association_recalibration_dev_tracks.py --reuse <run12/reuse.json> --report <新規directory>` は
 承認済み9行のmask投影を照合し、該当2cameraをCPU再追跡する。ラベル/採点入口を持たない。
-`association_recalibration_fit.py --repo <main root> --features <完了feature root> --reuse <run12/reuse.json> --report <新規directory>`
-は全18cameraの完了・hash検証後にのみCPUで既定追跡/選別と較正を行う。
-提案YAMLと証拠は出力先だけに保存し、既定設定を変更しない。実データfitはrun13では未実行。
 
 `pipeline_preflight.py --repo <main root> --clip <structured clip> --report <new output>` は
 全execute構成のcheckpoint/依存schemaをCPUで検査し、CUDA用の解決済みYAMLを出す。
 推論・成果物生成・精度評価の成功とは扱わない。較正後は `--association-config <project-relative YAML>` を渡す。
 次runのfull-pipelineの実行条件は[qualification plan](../../knowledge/runs/run-i964-recalibration-r12-20260930/qualification-plan.md)を正本とする。
 
-## 人物追跡方式のCPU比較
+## 人物追跡の数値互換
 
-`person_tracking_merge.py --phase track` → `evaluate` → `audit` は
-[run 11事前定義](../../knowledge/runs/run-i964-default-merge-r11-20260930/protocol-addendum.md)の
-StrongSORT++＋pose/CLIP、重複box統合off/onのCPU比較。productionと同じ`track_sequence`を呼び、
-offの元row/ID/box/GSI・raw/group/pair指標をrun 10と照合する。全drop記録と別人候補のラベル監査を保存する。
-
-`person_tracking_matrix.py` の `--phase track` → `evaluate` → `report` は
-同じ `--repo <main root> --features <run-7 feature root> --report <新規出力先>` を使う。
-単一CPU process・torch4/OpenCV1 thread、入力/出力hashと実行identityを固定しcamera単位で再開できる。
-比較範囲・主副指標・既知の偏り・パラメータ・推薦規則の正本は
-[事前commitしたrun-8プロトコル](../../knowledge/runs/run-i964-tracker-matrix-r8-20260930/protocol.md)。
-baselineのLab連結が停止した場合も停止として保存し、候補追跡で補完しない。
-`person_tracking_matrix_video.py --report <同出力先>`は固定した最大差5秒窓を3camera動画にする。
-
-`person_tracking_linking.py --phase base` → `kpr` → `report` は
-[run 9 addendum](../../knowledge/runs/run-i964-tracker-linking-r9-20260930/protocol-addendum.md)の追加比較。
-`--repo`、`--features`、`--kpr`（回収済native特徴root）、`--aflink`（公開重み）、
-`--previous`（run 8 matrix）、`--report`（新規出力先）を明示する。
-既存6条件のraw主指標一致を確認し、downstream group指標を追加する。
 `person_strongsort_parity.py --upstream <別途取得した固定版> --weight <AFLink重み> --report <JSON>`は
 ラベルを使わず合成trackletでAFLinkの前処理・学習済み推論の数値互換を確認する。
-`person_tracking_linking_report.py --report <run 9 root>`は全表・対応表と推薦規則の結果を出す。
-`person_tracking_hybrids.py`は[run 10 addendum](../../knowledge/runs/run-i964-tracker-hybrids-r10-20260930/protocol-addendum.md)の2条件を実行する。
-run 9と同じ引数を使い、`--previous`にはrun 9確定出力を指定する。
-`--phase reproduce`（旧9条件の再採点）→`regression`（poseなしStrongSORTの配列一致）→
-`track`（新2条件）→`evaluate`で全11条件を保存する。
-表は`person_tracking_linking_report.py --report <run 10 root> --run 10`で生成する。
-動画は共通入口の`--baseline <Deep/CLIP名> --candidate <事前規則で選んだ新条件名>`で比較対象を明示する。
-`person_tracking_cam1_diagnosis.py --matrix <run 8 root> --report <診断出力先>`は固定3窓を選び、
-camera内の全割当/元検出と診断専用のpose/appearance除去を保存する。
-`person_tracking_cam1_video.py --diagnosis <diagnosis.json> --matrix <run 8 root> --output <mp4>`は
-全景・遠側拡大・各対応コストを表示し、動画全frameを読み戻す。
-
 `person_kpr_parity.py --upstream <公式repoの固定checkout> --repo <main root> --features <run-7 root> --report <JSON>`
 は同じ実dev cropで上流とportのstate key・prompt・native outputをCPU照合する。
-`person_kpr_features.py --phase plan --repo <main root> --features <run-7 root> --parity <成功JSON> --report <新規出力先>`
-で入力を固定し、同じrepo/reportの`--phase extract`を共有queueから1件だけ実行する。
-KPRは各検出の6×512特徴・可視性と元row/box/score/poseを保存し、同frameの他検出poseをnegative promptにする。
-検出/pose再推論やtracking/評価は行わず、完了manifestと全値の保存読戻しを記録する。
+#964の追跡方式・選別・検出sourceの比較入口（run 1〜11）は廃止した。knowledgeに記録されたcommitで再現する。
 
 ## Meiji ball holdout
 
@@ -135,11 +99,6 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
   全長3cameraと最終sceneのコート平面を1動画に描き、全frameを読み戻す。人手label/importは使わない。
   resource=allの共有queueと外側timeoutを必須とし、buildから動画までresource guardで監視する。
 
-- `association_recalibration_dev.py`: run12 protocolのfit証拠と名前付きconfigが指定commit/originへ
-  push済みであることを検証し、run13の投影済みdev trackを旧/新尺度で一度だけ採点するCPU入口。
-  `--config-commit --config --bundle --tracks --report`を明示する。既存reportへの再実行は拒否し、
-  未決定は理由と全ID=-1の採点を残す。設定選択・再fit・既定変更は行わない。
-
 - `ball_detection/detection_evidence.py`: [ball検出証拠](../../src/tennis_scene/pipeline/README.md#ball検出証拠)の
   実clip検証。既定pipelineのball nodeだけを全cameraで実行し、native heatmap・候補・patchを
   `--report/store` に保存する。checksum/型/shapeを検証してdiskからload-onlyで再開し、
@@ -152,16 +111,6 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
   ```
 
 - `coco17_placement.py`: 身体配置の数値診断。入力と使い方は[motion_alignment](../../src/tennis_scene/motion_alignment/README.md#保存済みデータでの確認)を参照。
-- `player_detection_clips.py`: 標準pipelineのcourt ROI付き人物検出を、既定の選手重みと明示したCOCO重みで比較する（GPU、共有training queue経由）。
-  `--repo`・`--dataset`・`--report`を必須とし、両variantのcomponent storeと`comparison.json`を出力する。
-  `--dataset` には注釈付きの試合ディレクトリを指定する。ラベルの保存先は試合内の
-  `clips/<clip>/annotations/player_association/labels.json`。
-  ラベルに無い予測をFPとせず、旧boxとの一致率・既知非選手への反応・未照合件数を分ける。指標の正本は
-  [`partial_labels.py`](../../src/tasks/player_detection/evaluation/partial_labels.py)。chat-player-v1 valのAP比較は既存の
-  [`player_detection.scripts.evaluate`](../../src/tasks/player_detection/README.md)を`evaluate.split=val`で実行する。
-  一括実行用のqueue入口は`player_detection_comparison.sh <元repo> <ラベル付きdataset> <新しいreport directory>`。
-  DINO拡張をrun内でbuildし、検出器の設定をpipeline.yamlから読んで両評価へ渡す。
-
 - `player_association_clips.py`: camera間の人物対応を、ラベル付きclipで評価するための観測。`observe`（GPU、共有training queue経由）は
   court検出・校正と、人物検出・tracking・poseをcameraごとに`--report/stores/<clip>`へ実行する（ball・身体・再構成は無効）。
   trackingが停止したcameraは停止理由と証跡を、完走したcameraは全trackの観測frame数を`observe.json`に残す。
@@ -194,97 +143,20 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
       --report "$R/outputs/player_association/evaluate/association/example-run"
   ```
 
-- `player_detection_disagreements.py`（CPU）は保存済み`--comparison`とdataset内ラベルから、
-  未一致の旧boxをIoU・box高・camera・近遠（画像内のbox下端順位）別に集計し、
-  `--report`へ旧box/新検出の短い比較動画を書く。旧COCO box由来の偏りがあるため検出recallとは呼ばない。
-
 - `player_association_reserve.py --repo <元repo> --dataset <ラベル付きdataset> --report <新規出力先>`（CPU）は、人物処理の設計・評価・
   擬似ラベル校正の履歴とclip metadataだけを読み、各動画から600frame以上の最長の未使用clipを予約する。
   datasetの`annotations/player_association/unseen_protocol.json`を更新し、旧予約・選定/除外理由・hashをreportへ保存する。
   映像をdecodeせず、ラベルを作らない。未ラベル・調整未完了・評価試行0の予約だけを変更できる。
-
-- `player_detection_far_diagnosis.py` は run 3 の履歴再現用。旧clip IDと当時のデータ配置に対応する
-  固定版 `18cd8ea2f3154dfc57180ec161709f772f9389ed`、入力、停止記録は
-  [run 3の記録](../../knowledge/nodes/player_detection/000005-run-i964-far-r3-20260929.md) を参照。
-  2026-09-29の判断で高解像度・tileのGPU jobを中止した。保存済み出力のCPU比較は下記`person_selection_cpu.py`を使う。
-
-- `person_coco_fullframe.py --phase preflight --repo <元repo> --comparison <run1/meiji/comparison.json> --report <新規出力先>`
-  は4 dev clip × 3cameraだけをhash検証する。`timeout 5400 bash tests/benchmarks/person_coco_fullframe.sh <元repo> <comparison.json> <report>`
-  を共有GPU queueへ1件登録すると、旧COCO DINOの800/1333、score 0.01の全画面box・scoreをROI前に保存する。
-  torch allocatorは6 GiBに制限。camera単位のarchive/hash・進捗・peak allocated/reservedを残し、途中runを上書きしない。
-  ROI後の旧storeと区別し、最終のソース比較とCPU閾値sweepは別runで行う。
-
-- `person_selection_refinement.py --previous <run4-report> --report <新規出力先>` はCPUのみで
-  FT 0.01 / 保存済みunion / 旧経路のtrackとCLIPを再利用する。`court_linking.py`の領域と断片連結を適用し、
-  旧基準・領域だけ・領域＋連結の3段の人物unit/identity、camera×近遠、clip別表を保存する。
-  `diagnosis.json`は旧選別で残った隣コートunitのtrack構成・座標・旧/新領域内外を記録する。
-  COCO/unionのROI保存差はまだ残るので、全画面COCO完了後の公平な最終比較には代えない。
-  camera間対応は再実行せず、person_identities v3の安全策とCLIP既定は変更しない。
-  `person_selection_failure_video.py --report <同report>` は2つの隣コート失敗例をFT/union各4秒、
-  3camera同期映像・cam0拡大・コート足元図で16秒にまとめる。ラベルは事後の失敗例指定に限る。
-
-- `person_selection_cpu.py --repo <元repo> --report <新規出力先> --phase sources --progress <run3/progress.json>`
-  は中止済みrun 3のft_base 12件・ft_1080 11件をhash検証し、保存済みCOCOと比較する。閾値
-  0.01/0.02/0.05/0.1/0.3のcamera×近遠表、共通11件の表、ROI内外人数を`sources.{json,csv}`へ書く。
-  参照はCOCO由来の旧boxでCOCOに有利。COCOはROI後しか保存されておらず、ROI外の人数は不明。
-  FT/COCOの推論時間は計測範囲が違うためJSONの`runtime_scope`を必ず読む。
-  選別・可視化には保存済みの追跡archiveを使う。追跡の再実行は提供しない。
-  `--phase select`は足元の既存校正・領域・presence fractionで選手候補を選び、上限6を適用する。
-  既定CLIP-ReIDもCPUで実行し、#933の区間分割・短い曖昧区間除外・handoffを含むcamera間対応を第2確認に使う。
-  未決定は理由を残し、成功結果へ戻さない。旧検出＋旧追跡の保存済み出力もbaselineとして同じ選別に通す。
-  `--phase video`はunionのdev clip_000から、全人物を灰色、選手を予測identity色で示す12秒3camera動画を作る。
-  `--phase report`はidentity/camera別の表と日本語`report.md`を作り、対応後の足元のcamera間距離（z=0）を第2確認として記録する。
-  pipeline既定やencoder比較は変更しない。
-
-- `person_selection_fullframe.py --phase sources --ft-progress <run3/progress.json> --coco-inference <COCO/inference.json> --report <新規出力先>`
-  はFT .01/.02/.05、全画面COCO .05/.10/.30、両者 .30のunionを同じ800/1333・ROI前の条件で比較するCPU診断。
-  全24 raw archiveのhash・全12 camera-clip・入力/校正/未見予約の一致を検証する。
-  選別・可視化は保存済みの追跡archiveを使い、旧ROI後COCOを補完や代用に使わない。
-  `--phase select --repo <元repo> --max-clips 1` はcameraごとにCLIP/選別を保存し、1 source×clipずつ進める。
-  `--phase report` は全7×4結果のhash・全選択断片の観測保持・上限を検証して、camera×近遠・identity・wideの表を書く。
-  領域/CLIP/fragment/handoffの定義は[`court_linking.py`](../../src/tasks/person_tracking/court_linking.py)を正本とする。
-  `person_selection_fullframe_video.py --report <同report> --source <選んだsource>` は各clipの最大誤り窓とwide/隣コート窓を
-  3camera同期で描き、全frame読戻し・hash・窓の選定基準を保存する。ラベルは事後の可視化にのみ使う。
-
-- `person_tracking_dev_features.py --phase plan --repo <元repo> --sources <run6/sources.json> --report <新規出力先>`
-  はCOCO全画面0.30の4 dev clip×3cameraだけをhash検証し、重み/入力/未見予約を固定する（CPU）。
-  `--phase extract --repo <元repo> --report <同出力先>` は共有queueの1 jobでViTPose＋CLIP→SOLIDERを抽出する。
-  全人物rowを保持し、SOLIDERには保存済みposeを使う。モデル選択・追跡比較・GT照合を実行しない。
-  allocator上限7 GiB、pose batch4、appearance batch8、外側timeout5400秒を必須とする。
-  KPRは別のnative-part特徴入口を使うため対象外。成功は`features.json`、進捗/失敗は`features.progress.json`、NPZはencoder/clip/camera別。
-  既存の成功/失敗出力は上書きしない。
 
 ## 凍結後の人物未見評価
 
 `person_unseen_freeze.py --repo <main root> --dataset <clip dataset> --report <唯一の出力先> --target <git内freeze.json>` は
 予約映像を開かず人物設定・全資産hashを固定する。公開する `freeze.json` は論理名とハッシュを保持する。
 ローカルパスは生成時にGit共通ディレクトリの `person-unseen-freezes/` に保存される。
-実行はそのローカル記録を使えるcheckoutで行う。公開manifestをcommit/pushした後だけ、
-`person_unseen.py --phase plan --freeze <freeze.json> --freeze-commit <commit> --report <出力先>` が
-指定3clipのmetadata/media hash・devと同じ注釈ball由来side・9 court/person nodeを検証する。
-run17では[execution addendum](../../knowledge/runs/run-i964-unseen-r16-20261001/execution-addendum-r17.json)を
-push後、planへ `--addendum <JSON> --addendum-commit <commit>` を付けて準備を明示的に再開する。
-元freeze/opening/停止receiptのhash、未推論、未採点、既存出力がopeningだけであることを検証する。
-run17のパス束縛エラー後は、別の `--preparation-addendum <JSON> --preparation-commit <commit>` が必須。
-[準備追記](../../knowledge/runs/run-i964-unseen-r16-20261001/preparation-addendum-r17b.json)は
-元の2つのopeningと今回の停止receiptを保持し、人物推論前のこの失敗に限って再開を許す。
-予算とside欠測の扱いはaddendumを正本とし、freezeを書き換えない。
-`timeout -k 10s 10790s bash tests/benchmarks/person_unseen.sh <main root> <出力先>` を
-共有queueのresource=allの1jobとして登録する。推論失敗・途中出力を再利用して再試行しない。
-GPU側は人物ラベルを読まず、元row/pose/CLIP/GSIをcomponent storeへ保存し、devと同じ
-raw外観→選別/linked group→候補Aの対応、全長3camera動画を出す。
-各clipの全cameraの人物処理を保存してから、cameraごとに既存court検出/局所校正を行う。
-side欠測では対応だけを停止し、全ID=-1と理由を保存する。選別はsideなしの局所cameraで同じ規則を使う。
-court検出に支持候補が無いcameraは明示停止し、既存選別と同じ理由付き空結果を保存する。
-raw人物は全cameraで保持し、校正欠測clipも採点母数に含む。checkpoint/契約エラーはジョブを停止する。
-推論途中でもattempt/progress/各node receiptを残す。採点は次runに
-`person_unseen_score.py --report <同出力先> --labels <clip IDからlabels.jsonへのJSON mapping>` で一回だけ実行する。
-raw/group/対応後のcamera×near/far CSV、unit表、#933全指標と停止を保存する。
+run 16/17の推論・一回採点・比較動画の入口は廃止した。knowledgeに記録されたcommitで再現する。
 対象・指標・限界・凍結の根拠は[run16](../../knowledge/nodes/player_association/000006-run-i964-unseen-r16-20261001.md)を参照。
 
-`person_unseen_labels.py --phase views --report <未見出力> --output <新規dir>`はraw artifactと元映像だけからblindラベル用cropを作る。`details`は`--requests <JSON>`のtrack/frame範囲を拡大し、`labels`はoutput内のclip別review.yamlを既存schemaへ変換する。ラベルを確定・push後にのみ既存の一回scorerを使う。
-
-`person_unseen_review_video.py --report <採点済み未見出力>`はsingle score receiptのラベルhashを検証し、保存raw box/IDとラベルを全長3cameraで比較する。IDの表示名は採点済み対応表を使い、camera間で異なる置換を拒否する。box単位の4色と曖昧色を表示し、再推論・再採点はしない。
+`person_unseen_labels.py --phase views --report <未見出力> --output <新規dir>`はraw artifactと元映像だけからblindラベル用cropを作る。`details`は`--requests <JSON>`のtrack/frame範囲を拡大し、`labels`はoutput内のclip別review.yamlを既存schemaへ変換する。
 
 ## 旧2D Refiner実験
 

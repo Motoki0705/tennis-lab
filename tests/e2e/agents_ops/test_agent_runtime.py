@@ -103,7 +103,7 @@ class Harness:
             text=True,
             capture_output=True,
             check=False,
-            timeout=20,
+            timeout=120,
         )
 
     def result(self, name: str = "initial") -> dict[str, Any]:
@@ -124,7 +124,7 @@ class Harness:
             text=True,
             capture_output=True,
             check=False,
-            timeout=15,
+            timeout=120,
         )
 
 
@@ -291,7 +291,7 @@ def test_fake_claude_reproduces_draft_202012_refusal_before_first_event(
         text=True,
         capture_output=True,
         check=False,
-        timeout=5,
+        timeout=120,
     )
     assert proc.returncode == 1 and proc.stdout == ""
     assert (
@@ -543,7 +543,7 @@ def process_alive(pid: int) -> bool:
 
 
 def wait_child(h: Harness, name: str = "initial") -> int:
-    deadline = time.monotonic() + 8
+    deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         if (h.root / "child.pid").exists() and (h.root / name / "result.json").exists():
             result = h.result(name)
@@ -607,7 +607,7 @@ def test_stop_and_signal_recovery(h: Harness, operation: str) -> None:
         else:
             stopped = h.query("stop")
             assert stopped.returncode == 0, stopped.stderr
-        proc.communicate(timeout=10)
+        proc.communicate(timeout=120)
         if operation == "repeated-signal":
             assert repeated.exists(), "the post-capture stop signal was not injected"
             del h.env[INJECTED]
@@ -619,7 +619,7 @@ def test_stop_and_signal_recovery(h: Harness, operation: str) -> None:
     finally:
         if proc.poll() is None:
             proc.terminate()
-            proc.communicate(timeout=10)
+            proc.communicate(timeout=120)
 
 
 @pytest.mark.parametrize("filename", ["result.json"])

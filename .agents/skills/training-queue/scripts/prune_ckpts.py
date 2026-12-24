@@ -13,8 +13,10 @@ This helper is **manual** (issue: "ckpt 消去はマニュアル") and conservat
   inside the checkpoint** (``hyper_parameters``), run test inference, and write
   ``<version_dir>/predictions/pred_test.npz``. Checkpoints that fail to load
   cleanly (architecture drift, missing config) are skipped and reported.
-- ``--delete``: remove a checkpoint **only if** a verified prediction npz exists
-  next to it. Combine with ``--backfill`` to backfill-then-delete in one pass.
+- ``--delete``: remove a checkpoint **only if** the verified prediction npz of its
+  version directory came from this very checkpoint (``test_weights.json``). The
+  other checkpoints of the run stay. Combine with ``--backfill`` to
+  backfill-then-delete in one pass. Do not use it on a run that is still training.
 
 Usage:
     .venv/bin/python .agents/skills/training-queue/scripts/prune_ckpts.py            # list
@@ -28,14 +30,18 @@ Single-run mode (``--repro-dir``) gates on the run's own repro bundle instead of
 the global glob: it deletes only the checkpoints pointed at by
 ``<repro>/output_dir.txt`` and only when ``<repro>/predictions/pred_test.npz``
 verifies. The training queue's optional ``--prune-ckpt`` flag calls this after a
-successful run.
+successful run. This mode also works in the installed queue bundle: it needs
+neither a checkout nor packages beyond the standard library.
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
+import json
 import os
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +51,7 @@ def repo_root() -> Path:
     for parent in here.parents:
         if (parent / ".git").exists():
             return parent
-    return here.parents[4]
+    raise SystemExit("error: only --repro-dir works outside a checkout")
 
 
 def human(nbytes: int) -> str:
@@ -76,15 +82,41 @@ def predictions_npz(ckpt: Path) -> Path:
 
 
 def verify_npz(path: Path) -> bool:
-    if not path.exists():
-        return False
-    try:
-        import numpy as np
+    """Whether ``path`` holds predictions of at least one scene.
 
-        with np.load(path, allow_pickle=False) as data:
-            return "scene_ids" in data and len(data["scene_ids"]) > 0
+    The queue runs this with the system Python, so the array header is read
+    without NumPy: magic, version, header length, and a dict literal.
+    """
+    try:
+        with zipfile.ZipFile(path) as archive:
+            array = archive.read("scene_ids.npy")  # Checks the member's CRC.
+        if array[:6] != b"\x93NUMPY":
+            return False
+        start = 10 if array[6] == 1 else 12
+        length = int.from_bytes(array[8:start], "little")
+        header = ast.literal_eval(array[start : start + length].decode())
+        # Object arrays ("O") need pickle, which is not a verified format.
+        return "O" not in str(header["descr"]) and header["shape"][0] > 0
     except Exception:
         return False
+
+
+def has_own_predictions(ckpt: Path) -> bool:
+    """Whether the predictions beside ``ckpt`` are verified and came from it.
+
+    A version directory holds the predictions of one checkpoint, but usually both
+    the best and the last checkpoint of the run. A file of the same name outside
+    ``version_N/checkpoints`` or written after the predictions is another one.
+    """
+    weights = predictions_npz(ckpt).with_name("test_weights.json")
+    return (
+        ckpt.parent.name == "checkpoints"
+        and version_dir(ckpt).name.startswith("version_")
+        and verify_npz(predictions_npz(ckpt))
+        and weights.is_file()
+        and json.loads(weights.read_text())["checkpoint"] == ckpt.name
+        and weights.stat().st_mtime_ns >= ckpt.stat().st_mtime_ns
+    )
 
 
 def prune_from_repro_dir(repro_dir: Path, do_delete: bool) -> int:
@@ -118,7 +150,8 @@ def prune_from_repro_dir(repro_dir: Path, do_delete: bool) -> int:
         return 0
     ckpt_dir = Path(pointer_value)
     if not ckpt_dir.is_absolute():
-        ckpt_dir = repo_root() / ckpt_dir
+        print(f"KEEP  {repro_dir}  (output_dir.txt is not an absolute path)")
+        return 0
     ckpts = sorted(ckpt_dir.glob("*.ckpt")) if ckpt_dir.exists() else []
     if not ckpts:
         print(f"KEEP  {repro_dir}  (no *.ckpt under {ckpt_dir}; already pruned?)")
@@ -198,6 +231,7 @@ def backfill_one(ckpt: Path, task: str, device: str) -> tuple[bool, str]:
         runner.prepare_config(config)
         datamodule = runner.build_datamodule(config)
         module = module_cls.load_from_checkpoint(str(ckpt), config=config)
+        module.restored_checkpoint = ckpt
     except Exception as exc:  # noqa: BLE001
         return False, f"reconstruct failed: {exc}"
 
@@ -235,7 +269,9 @@ def main() -> int:
         "--backfill", action="store_true", help="save test predictions from each ckpt"
     )
     p.add_argument(
-        "--delete", action="store_true", help="delete ckpt when verified npz exists"
+        "--delete",
+        action="store_true",
+        help="delete ckpt when its own predictions are saved",
     )
     p.add_argument("--device", default="cuda", help="cuda|cpu for backfill")
     p.add_argument(
@@ -252,13 +288,7 @@ def main() -> int:
 
     # Single-run mode (training-queue post-run auto-prune): scoped + self-gating.
     if args.repro_dir is not None:
-        repro = (
-            args.repro_dir
-            if args.repro_dir.is_absolute()
-            else (Path.cwd() / args.repro_dir)
-        ).resolve()
-        os.chdir(repo_root())
-        return prune_from_repro_dir(repro, args.delete)
+        return prune_from_repro_dir(args.repro_dir.resolve(), args.delete)
 
     root = repo_root()
     os.chdir(root)
@@ -274,8 +304,7 @@ def main() -> int:
 
     if not (args.backfill or args.delete):
         for c in ckpts:
-            npz = predictions_npz(c)
-            flag = "[npz✓]" if verify_npz(npz) else "[no-npz]"
+            flag = "[npz✓]" if has_own_predictions(c) else "[no-npz]"
             print(f"  {human(c.stat().st_size):>9}  {flag:9}  {c.relative_to(root)}")
         print("\n(dry-run) re-run with --backfill and/or --delete to act.")
         return 0
@@ -298,14 +327,14 @@ def main() -> int:
                 skipped += 1
                 continue
         if args.delete:
-            if verify_npz(predictions_npz(c)):
+            if has_own_predictions(c):
                 size = c.stat().st_size
                 c.unlink()
                 freed += size
                 deleted += 1
                 print(f"DEL   {rel}  (freed {human(size)})")
             else:
-                print(f"KEEP  {rel}  (no verified npz; not deleting)")
+                print(f"KEEP  {rel}  (no verified predictions of this checkpoint; not deleting)")
 
     print(
         f"\nbackfilled={done} deleted={deleted} skipped={skipped} freed={human(freed)}"

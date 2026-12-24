@@ -15,7 +15,7 @@ from src.synthetic_data_generation.visualization.contracts import (
     DatasetVisualizationRequest,
 )
 from src.utils.configuration import PathContractError
-from src.utils.configuration.catalog import BOUNDARY_CONTRACTS
+from src.utils.configuration.catalog import boundary_contracts
 
 
 def _dataset_root(tmp_path: Path, domain: str) -> Path:
@@ -137,7 +137,7 @@ def test_hydra_boundary_rejects_absolute_path_bypass_of_configured_roots(
 def test_catalog_exposes_visualization_fields_and_path_roles() -> None:
     boundary = next(
         contract
-        for contract in BOUNDARY_CONTRACTS
+        for contract in boundary_contracts()
         if contract.boundary_id
         == "src.synthetic_data_generation.scripts.visualize_dataset:main"
     )

@@ -114,6 +114,10 @@ def read_ball_fit_input(root: Path, row: Mapping[str, Any]) -> BallFitInput:
         != tuple(external["geometry_provenance"]["view_half_turns"])
     ):
         raise ValueError(f"{row['clip_id']}: ball input or aligned camera provenance differs")
+    if external.get("camera_clock", {}).get("status") == "applied":
+        raise ValueError(
+            f"{row['clip_id']}: replay does not support ball triangulation on a camera clock"
+        )
     arrays = descriptor["arrays"]
     camera_rows = unpack_value(geometry["cameras"], stage, arrays)
     # These arrays are small and can be kept for every clip in one condition.

@@ -49,10 +49,14 @@ function PointDot({ point, player, onOpen }: { point: PointView; player: PlayerC
   );
 }
 
-/** One column per game, one dot per point; the selected player's own endings are ringed. */
+/** One column per game, one dot per point, and a last column for points of no listed game; the selected player's own endings are ringed. */
 export function GameFlow({ page, player, open }: { page: AnalysisPage; player: PlayerCard; open: OpenDrawer }) {
   const points = new Map(page.points.map((point) => [point.id, point]));
   const all = page.points.map(({ id }) => ({ pointId: id, shotId: null }));
+  const dots = (ids: readonly string[]) => ids.map((id) => (
+    <PointDot key={id} point={points.get(id)!} player={player}
+      onOpen={() => open({ kind: "point", pointId: id, shotId: null, list: { title: "試合のすべてのポイント", items: all } })} />
+  ));
   return (
     <AnalysisSection id="flow" title="試合の流れ">
       <div className="rounded-2xl border bg-card p-3 sm:p-4">
@@ -73,23 +77,24 @@ export function GameFlow({ page, player, open }: { page: AnalysisPage; player: P
                     サーブ <SideChip side={game.server} className="size-3.5 text-[9px]" />
                   </span>
                 )}
-                <div className="grid grid-cols-2 place-items-center">
-                  {game.pointIds.map((id) => {
-                    const point = points.get(id)!;
-                    return (
-                      <PointDot key={id} point={point} player={player}
-                        onOpen={() => open({ kind: "point", pointId: id, shotId: null, list: { title: "試合のすべてのポイント", items: all } })} />
-                    );
-                  })}
-                </div>
+                <div className="grid grid-cols-2 place-items-center">{dots(game.pointIds)}</div>
                 <span className="mt-auto font-numeric text-sm font-semibold">{game.gamesAfter ? `${game.gamesAfter.A}-${game.gamesAfter.B}` : "?"}</span>
               </li>
             ))}
+            {page.unplacedPointIds.length > 0 && (
+              <li className="flex min-w-[4.5rem] flex-col items-center gap-1.5 rounded-xl border border-dashed px-1 py-2" data-testid="flow-unplaced">
+                <span className="text-[11px] text-muted-foreground">確定できない</span>
+                <div className="grid grid-flow-col grid-rows-5 place-items-center">{dots(page.unplacedPointIds)}</div>
+              </li>
+            )}
           </ol>
         </div>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t pt-2 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5"><span className="size-3 rounded-full bg-side-a" /> ペアAの得点</span>
           <span className="flex items-center gap-1.5"><span className="size-3 rounded-full bg-side-b" /> ペアBの得点</span>
+          {page.points.some((point) => point.winnerSide === null) && (
+            <span className="flex items-center gap-1.5"><span className="size-3 rounded-full border-[1.5px] border-dashed border-muted-foreground/60" /> 勝敗不明</span>
+          )}
           <span className="flex items-center gap-1.5">
             <span className="grid size-4 place-items-center rounded-full bg-muted-foreground text-[9px] font-bold text-white ring-2 ring-foreground ring-offset-1">×</span>
             {player.name}のミスで終了

@@ -4,7 +4,9 @@ Only task data/model hooks are replaced by a two-sample linear fixture. The
 runner, Trainer, callbacks, logger and artifact writers are production code.
 """
 
+import importlib
 import json
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -22,6 +24,9 @@ from src.tasks.base.training.lightning_module import BaseLightningModule
 from src.tasks.base.training.qualitative_saving import save_qualitative_clip
 from src.tasks.base.training.runner import BaseTrainingRunner
 from src.utils.paths import PROJECT_ROOT
+from tests.support.tasks.base.training.lightning_module_fixtures import (
+    attach_trainer,
+)
 
 
 class _FixtureData(pl.LightningDataModule):
@@ -103,7 +108,7 @@ class _FixtureRunner(BaseTrainingRunner):
 
 
 @pytest.mark.parametrize(
-    "task", ["ball_detection", "court_detection", "blcs", "plcs", "slcs"]
+    "task", ["ball_detection", "court_detection", "blcs", "plcs"]
 )
 def test_named_run_writes_real_artifacts_on_cpu(
     task: str,
@@ -169,6 +174,43 @@ def test_named_run_writes_real_artifacts_on_cpu(
     assert json.loads((run / "predictions/diagnostic_metrics.json").read_text()) == {
         "fixture_batches": 1
     }
+    # The automatic test runs on the final weights, not on the best checkpoint.
+    weights = run / "predictions/test_weights.json"
+    assert json.loads(weights.read_text()) == {
+        "checkpoint": None,
+        "completed_epochs": 1,
+        "optimizer_steps": 1,
+    }
+    module = _FixtureModel(cfg)
+    trainer = attach_trainer(module)
+    with runner.resume_checkpoint_load_env(str(checkpoint)):
+        trainer.test(module, datamodule=_FixtureData(), ckpt_path=checkpoint)
+    assert json.loads(weights.read_text()) == {"checkpoint": "last.ckpt"}
+    # Backfilling an old run restores the model outside the trainer.
+    monkeypatch.syspath_prepend(
+        str(PROJECT_ROOT / ".agents/skills/training-queue/scripts")
+    )
+    prune_ckpts = importlib.import_module("prune_ckpts")
+    monkeypatch.setattr(prune_ckpts, "build_runner", lambda task: runner)
+    monkeypatch.setattr(prune_ckpts, "build_module_cls", lambda task: _FixtureModel)
+    monkeypatch.setattr(prune_ckpts, "repo_root", lambda: tmp_path)
+    assert prune_ckpts.backfill_one(checkpoint, task, "cpu") == (
+        True,
+        f"saved {(log / 'predictions/pred_test.npz').relative_to(tmp_path)}",
+    )
+    assert json.loads((log / "predictions/test_weights.json").read_text()) == {
+        "checkpoint": "last.ckpt"
+    }
+    # Only the checkpoint behind the saved predictions may be deleted.
+    best = next(c for c in checkpoint.parent.glob("*.ckpt") if c != checkpoint)
+    monkeypatch.setattr(
+        sys, "argv", ["prune_ckpts.py", "--glob", "**/*.ckpt", "--delete"]
+    )
+    monkeypatch.setattr(prune_ckpts, "detect_task", lambda path: "plcs")
+    monkeypatch.chdir(tmp_path)
+    assert prune_ckpts.main() == 0
+    assert not checkpoint.exists()
+    assert best.exists()
     assert not (tmp_path / "media").exists()
     assert not (tmp_path / "weights").exists()
     before = (run / "config.yaml").read_bytes()

@@ -58,6 +58,45 @@ def acceleration(velocity: Tensor, spin: Tensor, field: BallField) -> Tensor:
     return result
 
 
+def acceleration_jvp(
+    velocity: Tensor,
+    spin: Tensor,
+    field: BallField,
+    *,
+    velocity_t: Tensor,
+    spin_t: Tensor,
+    k_drag_t: Tensor,
+    k_magnus_t: Tensor,
+    wind_t: Tensor,
+) -> Tensor:
+    """Directional derivatives of :func:`acceleration`, evaluated in one batch.
+
+    The ``*_t`` tangents have extra leading dimensions over the directions and
+    otherwise broadcast like their primal. Forward-mode autodiff of the same
+    formula gives equal values but dispatches every elementary operation
+    through several Python layers, once per integration step.
+    """
+    relative = velocity - field.wind
+    relative_t = velocity_t - wind_t
+    speed = relative.norm(dim=-1, keepdim=True)
+    speed_t = (relative * relative_t).sum(dim=-1, keepdim=True) / speed
+    k_drag = field.k_drag[..., None]
+    drag_t = -(
+        k_drag_t[..., None] * speed * relative
+        + k_drag * (speed_t * relative + speed * relative_t)
+    )
+    # Drag is constantly zero below the threshold, where speed_t may be 0 / 0.
+    drag_t = torch.where(speed > DRAG_SPEED_EPSILON, drag_t, torch.zeros_like(drag_t))
+    magnus_t = k_magnus_t[..., None] * torch.linalg.cross(
+        spin, relative, dim=-1
+    ) + field.k_magnus[..., None] * (
+        torch.linalg.cross(spin_t, relative.expand_as(relative_t), dim=-1)
+        + torch.linalg.cross(spin.expand_as(relative_t), relative_t, dim=-1)
+    )
+    result: Tensor = drag_t + magnus_t
+    return result
+
+
 def semi_implicit_euler_step(
     position: Tensor, velocity: Tensor, spin: Tensor, field: BallField, dt: float
 ) -> tuple[Tensor, Tensor]:

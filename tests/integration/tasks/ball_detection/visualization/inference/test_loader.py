@@ -101,6 +101,7 @@ def test_predictor_restores_model_only_checkpoint_and_matches_ui(
     )
     ui = load_ball_model(path, device="cpu")
     assert predictor.configured_frames == ui.num_frames == 2
+    assert predictor.image_size_hw == ui.image_size_hw == (64, 128)
     assert predictor.image_normalization.enabled is normalize
     if normalize:
         assert predictor.image_normalization.mean == (.1, .2, .3)

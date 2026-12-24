@@ -15,9 +15,13 @@ from src.utils.schema.court_normalization import (
 
 
 class _TinyModule(pl.LightningModule):
-    def __init__(self, in_dim: int = 4) -> None:
+    """A network, plus optional training-only parts, like a task's module."""
+
+    def __init__(self, *, layers: int = 1, training_only: tuple[str, ...] = ()) -> None:
         super().__init__()
-        self.linear = torch.nn.Linear(in_dim, 2)
+        self.model = torch.nn.Sequential(*(torch.nn.Linear(4, 4) for _ in range(layers)))
+        for name in training_only:
+            self.add_module(name, torch.nn.Linear(4, 1))
 
 
 def _runner() -> BaseTrainingRunner:

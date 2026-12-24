@@ -47,11 +47,22 @@ ALLOWED = {
     ".agents/ops/native/README.md": "tl-runtime runs runtime.verify",
     ".agents/ops/runtime/README.md": "tl-runtime runs runtime.verify",
     ".agents/ops/native/tl-runtime/src/verify.rs": "tl-runtime runs runtime.verify",
-    # Describe the GitHub Actions entry, an explicit development launch.
-    ".agents/ops/issue_supplement/README.md": "CI workflow entry",
     # Standalone path runs outside any generation (see UNGUARDED).
     ".agents/skills/training-queue/scripts/training_queue.sh": "d_capacity.py by path",
     "scripts/github_actions/install_queue_bundle.sh": "d_capacity.py bundle",
+}
+
+# Units that start something else than an entry.
+OTHER_UNITS = {
+    "tennis-lab-runtime-update.service": (
+        "ExecStart=%h/.local/state/tennis-lab-agents/runtime/bin/tl-runtime "
+    ),
+    # Not an entry: like `training_queue.sh start`, it runs the queue script of the
+    # main checkout. Its jobs last for days and would hold back a generation.
+    "tennis-lab-gpu-queue.service": (
+        "ExecStart=/usr/bin/bash "
+        ".agents/skills/training-queue/scripts/training_queue.sh serve "
+    ),
 }
 
 _modules = sorted({row["module"] for row in ENTRIES.values()} | {"runtime.verify"})
@@ -275,10 +286,7 @@ def test_units_start_the_installed_tl() -> None:
         text = (ROOT / name).read_text(encoding="utf-8")
         starts = [line for line in text.splitlines() if line.startswith("ExecStart=")]
         assert starts, name
+        expected = OTHER_UNITS.get(Path(name).name, "ExecStart=%h/.local/bin/tl ")
         for line in starts:
-            if name.endswith("tennis-lab-runtime-update.service"):
-                expected = "ExecStart=%h/.local/state/tennis-lab-agents/runtime/bin/tl-runtime "
-            else:
-                expected = "ExecStart=%h/.local/bin/tl "
             assert line.startswith(expected), (name, line)
         assert "PYTHONPATH" not in text, name

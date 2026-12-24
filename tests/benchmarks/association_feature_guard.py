@@ -15,7 +15,7 @@ import psutil  # type: ignore[import-untyped]
 def gpu_bytes() -> int:
     value = subprocess.check_output(
         ['nvidia-smi', '--query-gpu=memory.used', '--format=csv,noheader,nounits', '--id=0'],
-        text=True, timeout=10).strip()
+        text=True, timeout=120).strip()
     if not value.isdigit():
         raise RuntimeError(f'Cannot monitor GPU VRAM: {value!r}')
     return int(value) * 1024**2

@@ -43,6 +43,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from kg_lib import dump_frontmatter, load_nodes, nodes_dir, parse_node, repo_root
 
@@ -217,7 +218,7 @@ def find_event_dirs(roots: list[Path]) -> list[Path]:
     return sorted(dirs)
 
 
-def _accumulator(event_dir: Path):
+def _accumulator(event_dir: Path) -> Any:
     from tensorboard.backend.event_processing import event_accumulator
 
     acc = event_accumulator.EventAccumulator(
@@ -283,7 +284,7 @@ def match_event_dir(
     return best
 
 
-def _series(acc, base: str) -> dict[str, list[tuple[int, float]]]:
+def _series(acc: Any, base: str) -> dict[str, list[tuple[int, float]]]:
     out: dict[str, list[tuple[int, float]]] = {}
     tags = set(acc.Tags().get("scalars", []))
     for split in ("train", "val"):
@@ -295,7 +296,7 @@ def _series(acc, base: str) -> dict[str, list[tuple[int, float]]]:
     return out
 
 
-def select_bases(acc) -> list[str]:
+def select_bases(acc: Any) -> list[str]:
     tags = acc.Tags().get("scalars", [])
     bases_available: set[str] = set()
     for t in tags:
@@ -321,7 +322,7 @@ def select_bases(acc) -> list[str]:
     return chosen
 
 
-def plot_curves(acc, node_id: str, out_png: Path) -> bool:
+def plot_curves(acc: Any, node_id: str, out_png: Path) -> bool:
     import matplotlib
 
     matplotlib.use("Agg")

@@ -242,6 +242,7 @@ def test_train_passes_model_and_validated_paths_to_the_runner(
             "attention": "flash_attention_2",
             "reference_kernels": False,
             "data_workers": 2,
+            "mixed_mode": False,
         }
     ]
     with pytest.raises(ValueError, match="requires the shared tool-call format"):

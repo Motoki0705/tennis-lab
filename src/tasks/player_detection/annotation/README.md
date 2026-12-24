@@ -52,10 +52,9 @@ native 解像度・全 frame・可変フレーム間隔を保ち、画像は1 fr
 出力先は実行コードの worktree 内 `tmp/` の未作成ディレクトリに限定する。
 `preview.mp4` と、入力/モデル/設定の参照、frame/PTS対応、動画hash、描画版・提示理由を持つ
 `provenance.json` を保存する。campaign 台帳・予測・採用状態は変更せず、生成は画像確認や
-方針承認の証拠にはならない。既存の静止画 preview は[統合CLI](../../annotation/README.md#画像確認公開学習)を使う。
+方針承認の証拠にはならない。既存の静止画 preview は[統合CLI](../../annotation/README.md#画像確認公開)を使う。
 
 方針の確定には代表例で誤り・漏れ・修正負担と未確認条件を記録する。
 対象選手・bbox の意味、レビュー範囲、教師条件、数値の採否閾値をこのスクリプトから決めない。
 固定評価は[snapshot契約](../data/snapshots/README.md)に従い source 動画ごとに分離する。
-確認済み空 target のない旧 store では負例の誤検出を評価できず、partial label 評価も
-全画面 AP の代わりにはならない（[評価実装](../evaluation/partial_labels.py)）。
+確認済み空 target のない旧 store では負例の誤検出を評価できない。

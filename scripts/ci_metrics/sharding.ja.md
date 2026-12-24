@@ -20,7 +20,14 @@ fixtureの重いfileだけ `split_files` に明示して、個別 `test_seconds`
 
 未計測fileは計測済みfileの中央値、分割file内の新規caseはそのfileの平均を見積値にします。
 推測値はmanifestに列挙し、対象の省略には使いません。不正profileは明示的に失敗します。
-実行例は[英語版](sharding.md#assignment-and-fixture-boundaries)、分割しない全CPU実行は
+1つのpartitionは、[実測profileの再生成](#実測profileの再生成)で作った計測baselineを使ってローカル実行します。
+
+```bash
+.venv/bin/python -m scripts.ci_metrics run --workers 2 --output .ci-metrics/shard-0/tests \
+  --shard-index 0 --shard-count 10 --shard-weights "$profile_work/baseline.json"
+```
+
+通常のindex 0–9と、system-runtime job用のindex 10（`--shard-index 10 --shard-count 10`）を別々の出力ディレクトリで実行すると全体を覆います。一般にcountと同じindexがruntime jobを表し、通常のCPU数は増えません。分割しない全CPU実行は
 [README](README.ja.md#実行中断後の回収)を参照してください。各shard単独は
 `full_cpu_baseline=false` で、全体の検証は集約で行います。レーン選別は分割前に行い、時間やslow markerを選別規則にしません。
 
@@ -77,7 +84,7 @@ Pythonだけの再実行でも、以前のattemptのshardをこの証拠とと�
 ## 計測上の制約
 
 分配に使うphase合計はrunner実時間ではありません。jobを増やすと環境準備・収集も増えます。
-負荷分散・メモリは実測で確認し、証拠と比較の制限は[baseline](baseline.ja.md)を参照してください。
+負荷分散・メモリは実測で確認します。
 fixtureやsuiteが大きく変わったら完全な計測からprofileを更新します。file件数だけで分割数を決めません。
 
 準備とpin更新の正本は[runtime契約](README.ja.md#固定したシステム実行環境)です。
@@ -247,5 +254,4 @@ Pythonはworkflow作成から必須checkの完了まで、全体経過は作成�
 
 ## 既定値の選定
 
-既定は通常10 shard・各2 workerと必須の専用runtime jobです。既定値を選んだ計測、cache条件、
-標本の制限は[baseline](baseline.ja.md#runner構成の比較)に記録しています。
+既定は通常10 shard・各2 workerと必須の専用runtime jobです。

@@ -49,11 +49,6 @@ def shot_id(ball_event_id: int) -> str:
     return f"s-{ball_event_id}"
 
 
-def shot_event_id(value: str) -> int | None:
-    prefix, _, number = value.partition("-")
-    return int(number) if prefix == "s" and number.isdecimal() and number[0] != "0" else None
-
-
 def _point_id(row: Row) -> str:
     return f"p-{row['point_id']}" if row["point_id"] is not None else f"held-clip-{row['clip_id']}"
 
@@ -80,7 +75,10 @@ def court_ends(shots: ShotProjection, contacts: Mapping[int, Contact], events: M
             return None, None, row["pose_missing_reason"]
         contact = contacts.get(row["ball_event_id"])
         # A contact outside the canonical list is drawn at its own event, like the shot list.
-        return shots.contact_end(contact) if contact is not None else shots.event_end(events[row["ball_event_id"]])
+        found: CourtEnd = (
+            shots.contact_end(contact) if contact is not None else shots.event_end(events[row["ball_event_id"]])
+        )
+        return found
 
     return end
 

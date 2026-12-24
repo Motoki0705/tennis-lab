@@ -5,12 +5,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DataNotes } from "../src/components/analysis/data-notes";
 import { FormSection } from "../src/components/analysis/form-section";
 import { FormationSection } from "../src/components/analysis/formation-section";
+import { GameFlow } from "../src/components/analysis/game-flow";
 import { Insights } from "../src/components/analysis/insights";
 import { KeyNumbers } from "../src/components/analysis/key-numbers";
+import { Losses } from "../src/components/analysis/losses";
 import { MatchHeader } from "../src/components/analysis/match-header";
 import { PressureSection } from "../src/components/analysis/pressure-section";
 import { SECTION_VIEWS, UPCOMING_SLOTS } from "../src/components/analysis/match-analysis";
 import { PlayerSwitcher } from "../src/components/analysis/player-bar";
+import { ServeSection } from "../src/components/analysis/serve-section";
 import { ShotGrid } from "../src/components/analysis/shot-grid";
 import { formationKeyText } from "../src/lib/analysis/formation";
 import { cellShare, KEY_NUMBER_IDS, KEY_NUMBERS, keyNumbers, playerCell } from "../src/lib/analysis/key-numbers";
@@ -24,9 +27,9 @@ import { RALLY_BUCKETS } from "../src/lib/analysis/pressure";
 import { ANALYSIS_SECTIONS, defineSections, IMPLEMENTED_SECTIONS, isUpcoming, sectionAnchor } from "../src/lib/analysis/sections";
 import { serveSummary } from "../src/lib/analysis/serves";
 import { shotGrid, trimGrid, type GridCell, type ShotGrid as ShotGridModel } from "../src/lib/analysis/shot-grid";
-import { shareRatio, shareText, SMALL_SAMPLE } from "../src/lib/analysis/small-sample";
+import { shareRatio, shareText, SMALL_SAMPLE, type Share } from "../src/lib/analysis/small-sample";
 import { ANALYSIS_STROKES, CONTACT_ZONES, shotMetricTable } from "../src/lib/contract/shot-analysis";
-import type { MatchDetail, MatchSide, MetricCell, Point, PlayerRef, ServeAnalysisRow } from "../src/lib/contract/types";
+import type { MatchDetail, MatchSide, MetricCell, Point, PlayerRef, ServeAnalysisRow, ServeSide } from "../src/lib/contract/types";
 import { demoMatches, demoPositionPage, demoServeAnalysis, demoShotPage } from "../src/lib/demo/generate";
 import { demoShotPosePage } from "../src/lib/demo/shot-poses";
 
@@ -399,6 +402,34 @@ test("serve sides count first serves without lets and each served point once, an
   assert.throws(() => serveSummary([row, twin], population.playerId!), /disagree on its side or outcome/);
 });
 
+test("a point's 1st serve is the one the server marks, whatever number the serves show", () => {
+  const row = demoServeAnalysis(matches[0].id)!.serves.find((r) => r.pointId !== null && r.landing !== null
+    && r.practicalPopulation?.playerId && r.practicalPopulation.pointOutcome)!;
+  const population = row.practicalPopulation!;
+  const playerId = population.playerId!;
+  type Result = "in" | "fault" | null;
+  const serve = (result: Result, marked: boolean, serveSide: ServeSide | null = "deuce", shown: string | null = playerId): ServeAnalysisRow => ({
+    ...row, id: `${result}-${marked}-${serveSide}`, serveNumber: 1, practicalPopulation: {
+      ...population, playerId: shown, result, serveSide, firstServe: marked && result !== null ? { playerId, result } : null,
+    },
+  });
+  const none = { n: 0, m: 0 };
+  const cases: [string, ServeAnalysisRow[], { deuce: Share; unknown: Share }][] = [
+    ["the first result is unknown and the rate uses the next one", [serve(null, false), serve("in", true)], { deuce: { n: 1, m: 1 }, unknown: none }],
+    ["the first result is unknown and the next number is not usable", [serve(null, false), serve("in", false, null)], { deuce: none, unknown: none }],
+    ["a fault, then a serve in with the same number: a conflict", [serve("fault", false), serve("in", false)], { deuce: none, unknown: none }],
+    ["a fault, and the next number is not usable", [serve("fault", true), serve("in", false, null)], { deuce: { n: 1, m: 0 }, unknown: none }],
+    ["the marked serve has no side", [serve("in", true, null)], { deuce: none, unknown: { n: 1, m: 1 } }],
+    ["the contact disputes the server, but the rate counts the point", [serve("in", true, "deuce", null)], { deuce: { n: 1, m: 1 }, unknown: none }],
+  ];
+  for (const [name, rows, expected] of cases) {
+    const { sides, unknownSide, landings } = serveSummary(rows, playerId);
+    assert.deepEqual({ deuce: sides.deuce.firstIn, ad: sides.ad.firstIn, unknown: unknownSide.firstIn }, { ...expected, ad: none }, name);
+    // Every serve with a result keeps its landing, counted or not.
+    assert.equal(landings.length, rows.filter(({ practicalPopulation: p }) => p!.playerId !== null && p!.result !== null).length, name);
+  }
+});
+
 test("a served point whose side one serve leaves unknown counts once on the side another serve gives", () => {
   // Meiji V6 p-12: the 1st serve's contact gives the deuce side, the 2nd serve's contact X is missing (#4838).
   const row = demoServeAnalysis(matches[0].id)!.serves.find((r) => r.pointId !== null && r.practicalPopulation?.pointOutcome
@@ -414,14 +445,6 @@ test("a served point whose side one serve leaves unknown counts once on the side
     assert.equal(summary.sides[other].won.n, 0);
     assert.equal(summary.unknownSide.won.n, 0);
   }
-  // Meiji V6 p-27: a fault numbered 1, then a serve in that is numbered 1 again with no side. The point has
-  // one 1st serve, the earlier one, as in the saved cell (18本中12本, not 19本中13本).
-  const fault: ServeAnalysisRow = { ...row, id: "first-fault", serveNumber: 1, practicalPopulation: { ...population, result: "fault" } };
-  const again: ServeAnalysisRow = { ...unknown, id: "first-again", serveNumber: 1, practicalPopulation: { ...population, serveSide: null, result: "in" } };
-  const firsts = serveSummary([fault, again], population.playerId!);
-  assert.deepEqual(firsts.sides[side].firstIn, { n: 1, m: 0 });
-  assert.deepEqual(firsts.unknownSide.firstIn, { n: 0, m: 0 });
-  assert.equal(firsts.landings.length, [fault, again].filter((r) => r.landing !== null).length);
   // Two known sides of one point still contradict each other.
   const opposite: ServeAnalysisRow = { ...unknown, id: "opposite", practicalPopulation: { ...population, serveSide: other } };
   for (const rows of [[row, opposite], [unknown, row, opposite]]) {
@@ -441,7 +464,102 @@ test("placement leaves out serves and splits the landings called in by depth", (
   }
 });
 
+test("a serve landing whose number is unknown is drawn as neither 1st nor 2nd, and the legend says so only then", () => {
+  const page = pages[0];
+  const player = page.players.find(({ id }) => page.byPlayer[id].serve.landings.length > 0)!;
+  const analysis = page.byPlayer[player.id];
+  const [landing] = analysis.serve.landings;
+  const drawn = (serveNumber: 1 | 2 | null) => {
+    const serve = { ...analysis.serve, landings: [{ ...landing, result: "in" as const, serveNumber }] };
+    const html = renderToStaticMarkup(<ServeSection page={{ ...page, byPlayer: { ...page.byPlayer, [player.id]: { ...analysis, serve } } }} player={player} open={() => {}} />);
+    // The mark follows the transparent press area of the only landing.
+    return { fill: /fill="transparent"><\/circle><circle [^>]*fill="([^"]+)"/.exec(html)![1], legend: html.includes("1st・2nd不明") };
+  };
+  const [first, second, unknown] = [drawn(1), drawn(2), drawn(null)];
+  assert.equal(new Set([first.fill, second.fill, unknown.fill]).size, 3);
+  assert.deepEqual([first.legend, second.legend, unknown.legend], [false, false, true]);
+});
+
 // ---- The page model and its drawer links -----------------------------------
+
+/** The first demo match with its last game's points, or the game itself, changed. */
+function withLastGame(change: (points: Point[]) => Point[], keepGame = true): { page: AnalysisPage; ids: string[] } {
+  const match = matches[0];
+  const game = match.games.at(-1)!;
+  assert.ok(game.isFinalGame);
+  const own = change(match.points.filter((point) => point.gameIndex === game.index));
+  const page = pageOf({
+    ...match,
+    games: keepGame ? match.games : match.games.slice(0, -1),
+    points: match.points.map((point) => own.find(({ id }) => id === point.id) ?? point),
+  });
+  return { page, ids: own.map(({ id }) => id) };
+}
+
+test("the final game goes to 7: 3–3 and 4–3 are counts, and deuce starts at 6–6", () => {
+  const before = [[3, 3], [4, 3], [5, 6], [6, 6], [7, 6], [6, 7]] as const;
+  const scored = (points: Point[]) => points.slice(0, before.length).map((point, i): Point => ({
+    ...point, server: { ...point.server!, side: "A" }, scoreBefore: { ...point.scoreBefore!, points: { A: before[i][0], B: before[i][1] } },
+  }));
+  const contexts = ({ page, ids }: ReturnType<typeof withLastGame>) => ids.map((id) => page.points.find((point) => point.id === id)!.context);
+  assert.deepEqual(contexts(withLastGame(scored)), [
+    "3-3", "4-3", "5-6", "デュース", "アドバンテージサーバー", "アドバンテージレシーバー",
+  ].map((call) => `ファイナルゲーム · ${call}`));
+  // Whether an unlisted game is the final game is not known, so its counts are not called.
+  const [first, second] = contexts(withLastGame(scored, false));
+  assert.match(first, /^第\d+ゲーム · 3-3$/);
+  assert.match(second, /^第\d+ゲーム · 4-3$/);
+  // A regular game is at deuce from 3–3.
+  const regular = matches[0].points.find((point) => point.scoreBefore?.points.A === 3 && point.scoreBefore.points.B === 3
+    && !matches[0].games.find(({ index }) => index === point.gameIndex)!.isFinalGame)!;
+  assert.match(pages[0].points.find(({ id }) => id === regular.id)!.context, /^第\d+ゲーム · デュース$/);
+});
+
+test("試合の流れ draws every point once: those of an unknown or unlisted game are in a last column", () => {
+  const dots = (page: AnalysisPage) => {
+    const html = renderToStaticMarkup(<GameFlow page={page} player={page.players[0]} open={() => {}} />);
+    const [listed, unplaced] = html.split('data-testid="flow-unplaced"');
+    const ids = (part = "") => [...part.matchAll(/data-point-dot="([^"]+)"/g)].map(([, id]) => id);
+    return { listed: ids(listed), unplaced: ids(unplaced), text: visibleText(html) };
+  };
+  for (const page of pages) {
+    const drawn = dots(page);
+    assert.deepEqual([drawn.listed.toSorted(), drawn.unplaced], [page.points.map(({ id }) => id).toSorted(), []]);
+    assert.doesNotMatch(drawn.text, /確定できない/);
+    // The dashed dots are explained only when a point has no known winner.
+    assert.equal(drawn.text.includes("勝敗不明"), page.points.some(({ winnerSide }) => winnerSide === null));
+  }
+  const decided = { ...pages[0], points: pages[0].points.map((point) => ({ ...point, winnerSide: "A" as const })) };
+  assert.doesNotMatch(dots(decided).text, /勝敗不明/);
+  for (const { page, ids } of [
+    withLastGame((points) => points.map((point) => ({ ...point, gameIndex: null, scoreBefore: null }))),
+    withLastGame((points) => points, false),
+  ]) {
+    const drawn = dots(page);
+    assert.deepEqual(drawn.unplaced, ids);
+    assert.deepEqual([...drawn.listed, ...drawn.unplaced].toSorted(), page.points.map(({ id }) => id).toSorted());
+    assert.match(drawn.text, /確定できない/);
+  }
+});
+
+test("どう失点したか says there is no own error only when every ending is known", () => {
+  const page = pages[0];
+  const player = page.players[0];
+  const text = (losses: Partial<AnalysisPage["byPlayer"][string]["losses"]>) => {
+    const analysis = { ...page.byPlayer[player.id], losses: { lost: 0, kinds: [], unattributed: { all: 0, lost: 0 }, estimated: false, ...losses } };
+    return visibleText(renderToStaticMarkup(<Losses page={{ ...page, byPlayer: { ...page.byPlayer, [player.id]: analysis } }} player={player} open={() => {}} />));
+  };
+  const known = text({ lost: 9 });
+  assert.ok(known.includes(`この試合で${player.name}のミスで終わったポイントはありません。`));
+  assert.ok(known.includes("ペアの失点 9点のうち自分のミス 0点") && !known.includes("終わり方"));
+  // Every ending unknown: neither "no miss" nor "the pair lost 0 points" is known.
+  const unknown = text({ unattributed: { all: 40, lost: 21 } });
+  assert.doesNotMatch(unknown, /この試合で/);
+  assert.ok(unknown.includes("終わり方がわからないポイントが40点あります"));
+  assert.ok(unknown.includes("終わり方がわかったペアの失点 0点"));
+  // A point with no known winner may be one more lost point, so the total is not stated as complete either.
+  assert.ok(text({ lost: 27, unattributed: { all: 15, lost: 0 } }).includes("終わり方がわかったペアの失点 27点"));
+});
 
 test("every drawer link of every player opens a point of the page, and a linked shot is one of its shots", () => {
   for (const page of pages) {

@@ -20,7 +20,6 @@ pipeline では `player_association` node がこれを実行する（[pipeline R
 | `appearance/affinity.py` | 区間の平均 embedding の cosine の対数尤度比（camera 間の組だけ） |
 | `evaluation/` | 評価ラベルと指標（下記） |
 | [`review/`](review/README.md) | 保存済みraw ID・匿名人物ラベル・cameraの同期全景/crop/足元/被覆と旧scoreを読取専用でレビュー。現物の棚卸しと起動方法はリンク先 |
-| `calibration/` | run 12で事前固定した擬似pair-window・階層重み・尺度fit・leave-one-video-out検証。支持不足/不収束/不安定/3候補不合格ではconfigを返さず証拠を残す |
 
 データから決める値（`geometry.sigma_m`、`appearance.slope`・`center`）は、ラベルの無い Meiji clip の擬似ラベルで当てはめる
 （`tests/benchmarks/player_association_clips.py --phase calibrate`。評価ラベルの clip は使わない）。
@@ -63,7 +62,7 @@ pipeline では `player_association` node がこれを実行する（[pipeline R
 
 | 指標 | 概要 |
 |---|---|
-| pair F1 | 同じ frame の、異なる camera の単位の組。正解 = 同一の選手、予測 = 同じ ID |
+| pair F1 | 同じ frame の、異なる camera の単位の組。正解 = 同一の選手、予測 = 同じ ID。誤りか取りこぼしだけなら 0、採点した組が1つもなければ未定義（`null`） |
 | group accuracy | frame 内のすべての単位が正しい frame の割合（対象外は除外され、選手ごとに ID が1つで、選手間で ID が異なる） |
 | exclusion P/R | `-1` の precision/recall（選手の重複 box の `-1` は誤りに数えない） |
 | ID switch P/R | 予測 track 上の、ラベル人物の変化（正解）と予測 ID の変化（予測）を ±`switch_tolerance` frame で1対1に照合 |

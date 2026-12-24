@@ -55,6 +55,7 @@ RGB映像、テニス選手の実測3D教師、人手の2Dアノテーション�
 
 `train_chunked` / `train_chunked_gan` は同じsingle_object契約のtrainシーンを
 逐次生成する供給方式です。独立したデータ系列ではなく、val/testは固定splitを使います。
+val/testで選ぶカメラと区間は固定の乱数で決まり、学習のseedとデータの置き場所では変わりません。
 設定・元動作は`configs/data/`、`configs/motion_sources/accad.yaml`を参照してください。
 
 保存データと実際の学習入力は区別します。現行の固定・chunked data profileは

@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from src.tasks.player_association.appearance import encoders
+from src.tasks.player_association.association.config import DEFAULT_CONFIG
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
@@ -29,6 +30,7 @@ from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.utils.io import json_value
+from src.utils.paths import PROJECT_ROOT
 from src.utils.video.reader import OpenCVDecodeIdentity
 from tests.integration.tennis_scene.test_court_runtime_contracts import (
     CachedCourtStore,
@@ -134,6 +136,27 @@ def test_association_reuse_policy_separates_cache_and_publication(tmp_path: Path
     assert not decision(cfg, tmp_path, store, features).identity['settings']['capture_frame_sha256']
     assert decision(reuse, tmp_path, store, features).identity['settings']['capture_frame_sha256']
     assert TennisSceneOrchestrator(cfg).publication_identity() != TennisSceneOrchestrator(reuse).publication_identity()
+
+
+def test_association_parameters_separate_publications(tmp_path: Path) -> None:
+    # Edit the YAML the runtime reads: its values are in neither pipeline.yaml
+    # nor the digest of the Python sources.
+    project = tmp_path / "project"
+    parameters = project / DEFAULT_CONFIG.relative_to(PROJECT_ROOT)
+    parameters.parent.mkdir(parents=True)
+    fitted = DEFAULT_CONFIG.read_text()
+    assert "\nmin_margin: 1.0\n" in fitted
+    parameters.write_text(fitted)
+    overrides = (f"paths.project_root={project}",)
+    cfg = runtime(tmp_path, overrides=overrides)
+    materialize_assets(enabled_model_assets(cfg).values(), tmp_path, court=cfg.court_kp)
+    published = []
+    for text in (fitted, fitted.replace("\nmin_margin: 1.0\n", "\nmin_margin: 1.5\n"), fitted):
+        parameters.write_text(text)
+        cfg = runtime(tmp_path, overrides=overrides)
+        published.append(document_digest(TennisSceneOrchestrator(cfg).publication_identity()))
+    assert published[0] == published[2]
+    assert published[0] != published[1]
 
 
 @pytest.mark.parametrize("target,change", [

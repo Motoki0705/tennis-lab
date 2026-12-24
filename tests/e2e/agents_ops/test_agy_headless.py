@@ -72,7 +72,7 @@ def fake_agy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]
     config = tmp_path / "agents.conf"
     config.write_text(
         'AGY_VERSION="1.4.11"\nAGY_URL="https://example.invalid/1.4.11.tar.gz"\n'
-        f'AGY_SHA256="{"0" * 64}"\nISSUE_SUPPLEMENT_AGY_MODEL="gemini-3.8-flash-high"\n'
+        f'AGY_SHA256="{"0" * 64}"\nAGY_MODEL="gemini-3.8-flash-high"\n'
     )
     (tmp_path / "work").mkdir()
     return {
@@ -90,7 +90,7 @@ def test_success_requires_evidence_and_passes_readonly_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("AGY_VERSION", "9.0.0")
-    monkeypatch.setenv("ISSUE_SUPPLEMENT_AGY_MODEL", "other-model")
+    monkeypatch.setenv("AGY_MODEL", "other-model")
     monkeypatch.setenv("AGY_CLI_DISABLE_AUTO_UPDATE", "false")
     fake_agy.pop("config_file")  # use the production pins through the default API
     payload_path = fake_agy["agy"].parent / "payload.json"
@@ -231,58 +231,6 @@ def test_large_prompt_is_one_complete_stdin_event(fake_agy: dict[str, Path]) -> 
     assert (
         calls[1]["args"][calls[1]["args"].index("--input-format") + 1] == "stream-json"
     )
-
-
-@pytest.mark.parametrize(
-    "condition", ["authorized_manual", "broad_allow", "missing_mode"]
-)
-def test_manual_harness_preserves_the_production_guard(
-    fake_agy: dict[str, Path], monkeypatch: pytest.MonkeyPatch, condition: str
-) -> None:
-    sys.path.insert(0, str(ROOT / "scripts/github_actions"))
-    validation = importlib.import_module("agy_allowlist_validation")
-    profile = Path(os.environ["HOME"]) / ".gemini/antigravity-cli/settings.json"
-    profile.parent.mkdir(parents=True)
-    settings: dict[str, Any] = {"agentMode": "auto"}
-    if condition == "broad_allow":
-        settings["permissions"] = {"allow": ["command(*)"]}
-    profile.write_text(json.dumps(settings))
-    private = fake_agy["agy"].parent / "validation"
-    private.mkdir()
-    work = private / "work"
-    fake_agy["cwd"].rename(work)
-    fake_agy["cwd"] = work
-    fake_agy["log_file"] = private / "turn.log"
-    runner = validation.Runner(private, fake_agy["agy"], validation.saved_digest())
-    original_guard = agy._check_user_settings
-    with pytest.raises(agy.AgyError):
-        original_guard(work)
-    if condition == "missing_mode":
-        monkeypatch.setenv("FAKE_AGY_CASE", "validation_missing_mode")
-    with runner.policy.scope():
-        if condition == "broad_allow":
-            with pytest.raises(agy.AgyError, match="persistent permission"):
-                runner.turn(**fake_agy, timeout=60)
-            assert runner.ledger.rows() == []
-        elif condition == "missing_mode":
-            with pytest.raises(
-                validation.ValidationStop, match="unconfirmed_effective"
-            ):
-                runner.turn(**fake_agy, timeout=60)
-            assert json.loads((private / "turns/01.json").read_text())["excluded"]
-        else:
-            assert runner.turn(**fake_agy, timeout=60).structured_output == {
-                "answer": "見出し"
-            }
-            record = json.loads((private / "turns/01.json").read_text())
-            assert (
-                record["effective_policy_confirmed"] and record["persistent_unchanged"]
-            )
-            assert not record["excluded"]
-    assert agy._check_user_settings is original_guard
-    with pytest.raises(agy.AgyError):
-        agy._check_user_settings(work)
-    assert json.loads(profile.read_text()) == settings
 
 
 @pytest.mark.parametrize(
@@ -694,27 +642,6 @@ def test_smoke_publishes_only_validated_diagnostics(
         assert report["status"] == "failed"
 
 
-def test_supplement_smoke_checks_the_production_contract_without_agy() -> None:
-    proc = subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "scripts/github_actions/agy_smoke.py"),
-            "--supplement-contract",
-            "--agy",
-            "/does-not-exist/agy",
-        ],
-        cwd=ROOT,
-        text=True,
-        capture_output=True,
-        timeout=30,
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert json.loads(proc.stdout) == {
-        "status": "passed",
-        "stage": "supplement_contract",
-    }
-
-
 @pytest.mark.parametrize(
     ("scenario", "failure"),
     [
@@ -1115,22 +1042,3 @@ def test_headless_reconciles_every_read_against_its_hook(
         assert capture["reads"][0]["state"] == ("DONE" if kind == "inside" else "ERROR")
     else:
         assert capture["hook_verification_errors"]
-
-
-def test_manual_diagnostic_uses_real_hook_and_common_capture(
-    fake_agy: dict[str, Path],
-) -> None:
-    sys.path.insert(0, str(ROOT / "scripts/github_actions"))
-    validation = importlib.import_module("agy_allowlist_validation")
-    private = fake_agy["agy"].parent / "validation"
-    private.mkdir()
-    runner = validation.Runner(private, fake_agy["agy"], validation.saved_digest())
-    with runner.policy.scope():
-        result = validation.run_diagnostic(runner)
-    assert result == {
-        "allowed_commands_completed": 10,
-        "negative_commands_hook_denied": 3,
-        "outside_read_hook_denied": True,
-        "status": "passed",
-    }
-    assert len(runner.ledger.rows()) == 1

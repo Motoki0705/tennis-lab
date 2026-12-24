@@ -103,11 +103,8 @@ class YearRange:
         if not match or not any(match.groups()):
             raise ValueError(f"year must be YYYY, YYYY-, -YYYY or YYYY-YYYY: {text!r}")
         single, first, last = match.groups()
-        if single is not None:
-            start = end = int(single)
-        else:
-            start = int(first) if first else None
-            end = int(last) if last else None
+        start = int(single or first) if single or first else None
+        end = int(single or last) if single or last else None
         if start is not None and end is not None and start > end:
             raise ValueError(f"year range is reversed: {text!r}")
         return cls(start, end)

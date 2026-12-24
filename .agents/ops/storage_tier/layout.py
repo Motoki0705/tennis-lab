@@ -13,9 +13,7 @@ from typing import Any
 
 from .filesystem import StorageError, names, read_bytes, real_directory
 
-PURPOSES = frozenset(
-    {"train", "evaluate", "visualize", "analyze", "generate", "precompute"}
-)
+PURPOSES = frozenset({"train", "evaluate", "visualize", "analyze", "generate"})
 
 
 def relative_path(value: str) -> str:
@@ -70,7 +68,7 @@ class Config:
         mount = Path(data["mirror_mount"])
         if not mount.is_absolute() or mount == Path("/") or mount.resolve() != mount:
             raise StorageError("mirror_mount must be a real absolute non-root path")
-        lists = []
+        lists: list[tuple[str, ...]] = []
         for key in (
             "dataset_containers",
             "dataset_units",
@@ -96,7 +94,10 @@ class Config:
                 raise StorageError(
                     "dataset/resident/reference boundaries must not overlap"
                 )
-        return cls(repo.resolve(), mount, *lists, worktree_outputs_on_mirror=on_mirror)
+        containers, datasets, residents, external_links = lists
+        return cls(
+            repo.resolve(), mount, containers, datasets, residents, external_links, on_mirror
+        )
 
 
 WORKTREE_OUTPUTS = ".worktree-outputs"

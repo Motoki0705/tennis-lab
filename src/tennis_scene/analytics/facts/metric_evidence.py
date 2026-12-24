@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from math import isclose, isfinite
 from typing import Any, Literal, Self, get_args
 
@@ -22,6 +22,8 @@ PracticalSource = Literal[
     "measured_estimate",
     "unverified_estimate",
 ]
+_PRACTICAL_VERSIONS = get_args(PracticalVersion)
+_PRACTICAL_SOURCES = get_args(PracticalSource)
 _LEGACY_ONLY_SOURCES = frozenset(("outcome_dependent", "most_likely_path"))
 
 
@@ -41,7 +43,8 @@ class PracticalEstimate:
     unresolved_point_count: int | None = None
 
     def to_record(self) -> dict[str, Any]:
-        record = asdict(self)
+        # Reports hold one estimate per cell, so avoid the deep copy of ``asdict``.
+        record = {**vars(self), "by_source": dict(self.by_source)}
         for field in ("lower_bound", "upper_bound", "unresolved_point_count"):
             if record[field] is None:
                 del record[field]
@@ -60,7 +63,7 @@ class PracticalEstimate:
             self.unknown_count, self.estimated_count,
         )
         if (
-            self.version not in get_args(PracticalVersion)
+            self.version not in _PRACTICAL_VERSIONS
             or any(type(count) is not int or count < 0 for count in counts)
             or not 0 <= self.estimated_count <= self.denominator
             or self.denominator + self.unknown_count > self.candidate_count
@@ -68,7 +71,7 @@ class PracticalEstimate:
             or (value_kind == "mean" and self.numerator != self.denominator)
             or not isinstance(self.by_source, dict)
             or any(
-                source not in get_args(PracticalSource)
+                source not in _PRACTICAL_SOURCES
                 or (self.version == PRACTICAL_VERSION and source in _LEGACY_ONLY_SOURCES)
                 or type(count) is not int or not 0 < count <= self.estimated_count
                 for source, count in self.by_source.items()

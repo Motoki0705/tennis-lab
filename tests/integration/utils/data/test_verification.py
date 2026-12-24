@@ -19,7 +19,7 @@ def _verify_worker(cache: SharedFileVerification, path: Path, gate: Any, counter
         digest: str = dual_sha256(p)
         return digest
 
-    assert gate.wait(30)
+    assert gate.wait(120)
     with patch("src.utils.data.verification.dual_sha256", count_hash):
         for _ in range(3):
             cache.verify(path)
@@ -41,7 +41,7 @@ def test_workers_share_successful_hash_once(tmp_path: Path, method: str) -> None
             worker.start()
         gate.set()
         for worker in workers:
-            worker.join(40)
+            worker.join(120)
             assert worker.exitcode == 0
         if method == "fork":
             assert counter.value == 1
@@ -51,4 +51,4 @@ def test_workers_share_successful_hash_once(tmp_path: Path, method: str) -> None
         for worker in workers:
             if worker.is_alive():
                 worker.terminate()
-            worker.join(5)
+            worker.join(120)

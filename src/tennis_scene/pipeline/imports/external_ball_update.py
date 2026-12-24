@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, TypeVar
 
 import numpy as np
+from numpy.typing import NDArray
 
 from src.tennis_scene.ball_positions import (
     REPORTED_VISIBILITY,
@@ -14,6 +16,7 @@ from src.tennis_scene.ball_positions import (
     BallPositionObservations,
     load_ball_positions,
 )
+from src.tennis_scene.camera_clock import ClipClock
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.pipeline.components.ball.annotation_triangulation import (
     ANNOTATION_GEOMETRY_POLICY,
@@ -66,11 +69,13 @@ REJECTION_CODES = {
 
 
 def _statistics(
-    positions: BallPositionObservations, ball: BallReconstructionResult
+    positions: BallPositionObservations,
+    ball: BallReconstructionResult,
+    used: NDArray[np.bool_],
 ) -> dict[str, Any]:
     trajectory = ball.trajectory
-    views, frames = ball.visibility.shape
-    view_count = ball.visibility.sum(0)
+    views, frames = used.shape
+    view_count = used.sum(0)
     error = trajectory.reprojection_px[trajectory.inliers]
     point_status = {}
     rejection = positions.rejection
@@ -114,6 +119,7 @@ def update_clip(
     clip: PreparedDatasetClip,
     positions_path: Path,
     prepared: PreparedBallGeometry,
+    clock: ClipClock,
     code_sha256: str,
 ) -> dict[str, Any]:
     start = time.perf_counter()
@@ -165,6 +171,7 @@ def update_clip(
         "court_calibration": json_value(prepared.calibration),
         "previous_pointer_sha256": document_digest(before),
         "triangulation": dict(ANNOTATION_GEOMETRY_POLICY),
+        "camera_clock": clock.document,
     }
     if pending is not None:
         if pending.inputs != identity:
@@ -186,8 +193,13 @@ def update_clip(
         prepared.calibration, ArtifactCodec(CourtCalibrationOutput)
     )
     calibration_done = time.perf_counter()
-    ball = triangulate_annotation_positions(
-        positions.triangulation_uv, positions.usable, prepared.alignment.cameras
+    uv, used = clock.sample(positions.triangulation_uv, positions.usable)
+    # The scene keeps the annotated pixels of each view's own frame. Only the
+    # trajectory and its residuals refer to the reference camera's times.
+    ball = replace(
+        triangulate_annotation_positions(uv, used, prepared.alignment.cameras),
+        uv_px=positions.triangulation_uv,
+        visibility=positions.usable,
     )
     if not ball.trajectory.valid.any():
         raise ValueError(
@@ -274,6 +286,7 @@ def update_clip(
                 "reported_visibility_labels": list(REPORTED_VISIBILITY),
                 "ball_rejection_codes": REJECTION_CODES,
                 "triangulation": dict(ANNOTATION_GEOMETRY_POLICY),
+                "camera_clock": clock.document,
             },
             "player_reconstruction": {"status": "deferred_to_multiview_tracking"},
         },
@@ -293,7 +306,8 @@ def update_clip(
     )
     staged = time.perf_counter()
     stats = {
-        **_statistics(positions, ball),
+        **_statistics(positions, ball, used),
+        "camera_clock": clock.document["status"],
         "clip_id": source.clip_id,
         "scene_schema_version": scene.schema_version,
         "scene_assembly": json_value(scene_ref),

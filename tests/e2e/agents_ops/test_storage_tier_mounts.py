@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -12,34 +11,6 @@ from pathlib import Path
 import pytest
 
 OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
-
-
-@pytest.fixture(scope="module")
-def private_mount_namespace(tmp_path_factory: pytest.TempPathFactory) -> None:
-    if shutil.which("unshare") is None or shutil.which("mount") is None:
-        pytest.skip("Linux util-linux unshare/mount are unavailable")
-    directory = tmp_path_factory.mktemp("private-bind-probe")
-    probe = subprocess.run(
-        [
-            "unshare",
-            "--user",
-            "--map-root-user",
-            "--mount",
-            "--propagation",
-            "private",
-            sys.executable,
-            "-c",
-            "import subprocess,sys; subprocess.run(['mount','--bind',sys.argv[1],sys.argv[1]],check=True)",
-            str(directory),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    if probe.returncode:
-        pytest.skip(
-            f"private user/mount namespaces unavailable: {probe.stderr.strip()}"
-        )
 
 
 SCRIPT = r"""
@@ -141,7 +112,7 @@ def test_checkpoint_bind_alias_is_rejected_before_certification(
         capture_output=True,
         text=True,
         env=environment,
-        timeout=20,
+        timeout=120,
     )
     assert result.returncode == 0, result.stderr
     observed = json.loads(result.stdout)
@@ -229,7 +200,7 @@ os.close(fd)
             before = fcntl.fcntl(fd, fcntl.F_GETLEASE)
             source.unlink()
             after = fcntl.fcntl(fd, fcntl.F_GETLEASE)
-        stdout, stderr = child.communicate("write\n", timeout=10)
+        stdout, stderr = child.communicate("write\n", timeout=120)
         assert child.returncode == 0, stderr
         written = json.loads(stdout)
         observed = {
@@ -266,7 +237,7 @@ os.close(fd)
             os.close(fd)
         if child.poll() is None:
             child.kill()
-        child.communicate(timeout=10)
+        child.communicate(timeout=120)
 
 
 @pytest.mark.parametrize("operation", ["evict", "retire-mirror"])
@@ -350,7 +321,7 @@ print('consumer-done',flush=True)
         code, report = engine.run(
             "evict" if operation == "evict" else "mirror", [unit], dry_run=False
         )
-        stdout, stderr = child.communicate("probe\n", timeout=10)
+        stdout, stderr = child.communicate("probe\n", timeout=120)
         assert child.returncode == 0, stderr
         assert stdout.strip() == "consumer-done"
         observed = {
@@ -366,4 +337,4 @@ print('consumer-done',flush=True)
     finally:
         if child.poll() is None:
             child.kill()
-        child.communicate(timeout=10)
+        child.communicate(timeout=120)

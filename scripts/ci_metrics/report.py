@@ -445,7 +445,7 @@ def summarize(root: Path, *, raise_io_errors: bool = False) -> dict[str, Any]:
             command_finished, last_phase_report
         ),
     }
-    summary = {
+    summary: dict[str, Any] = {
         "schema_version": 1,
         "successful_test_baseline": successful,
         "scoped_cpu_success": successful and lane_scope is not None,

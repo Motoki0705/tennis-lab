@@ -664,8 +664,8 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
             "Flight arc source evidence differs from ingest",
         ),
     ):
-        relation = tables[table]
-        change = relation.update().where(relation.c.id == row["id"])
+        target = tables[table]
+        change = target.update().where(target.c.id == row["id"])
         with postgres_db.begin() as conn:
             conn.execute(change.values({column: bad_value}))
         try:

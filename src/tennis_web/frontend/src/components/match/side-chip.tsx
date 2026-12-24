@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 export function SideChip({ side, className }: { side: SideId; className?: string }) {
   return (
     <span
+      role="img"
       aria-label={`ペア${side}`}
       className={cn(
         "inline-grid size-5 shrink-0 place-items-center rounded-md text-[11px] font-bold text-white",

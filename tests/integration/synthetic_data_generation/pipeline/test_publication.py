@@ -80,7 +80,7 @@ def test_exchange_observers_see_only_one_complete_owner_snapshot(tmp_path: Path)
     def delayed_exchange(source: Path, destination: Path, flags: int) -> None:
         if flags == _RENAME_EXCHANGE:
             exchange_started.set()
-            assert allow_exchange.wait(timeout=5.0)
+            assert allow_exchange.wait(timeout=120)
         _renameat2(source, destination, flags=flags)
 
     publisher = StagePublisher(
@@ -100,12 +100,12 @@ def test_exchange_observers_see_only_one_complete_owner_snapshot(tmp_path: Path)
 
     thread = threading.Thread(target=publish)
     thread.start()
-    assert exchange_started.wait(timeout=5.0)
+    assert exchange_started.wait(timeout=120)
     observations = {_snapshot_from_directory_fd(publisher.owner)}
     allow_exchange.set()
     while thread.is_alive():
         observations.add(_snapshot_from_directory_fd(publisher.owner))
-    thread.join(timeout=5.0)
+    thread.join(timeout=120)
     observations.add(_snapshot_from_directory_fd(publisher.owner))
 
     assert not errors

@@ -5,8 +5,6 @@ python -m src.tennis_scene.scripts.human_annotation match_id=match_001
 
 from __future__ import annotations
 
-import logging
-
 from omegaconf import DictConfig
 
 from src.tennis_scene.configuration.human_annotation import (
@@ -14,7 +12,6 @@ from src.tennis_scene.configuration.human_annotation import (
 )
 from src.utils.hydra import hydra_main, register_boundary_validator
 
-LOGGER = logging.getLogger(__name__)
 _BOUNDARY = "tennis_scene.human_annotation"
 register_boundary_validator(_BOUNDARY, validate_human_annotation_boundary)
 
@@ -27,19 +24,28 @@ register_boundary_validator(_BOUNDARY, validate_human_annotation_boundary)
 )
 def main(cfg: DictConfig) -> int:
     """Validate the full GUI boundary, then load or create one project."""
-    import uvicorn
-
     from src.tennis_scene.configuration.human_annotation import (
         parse_human_annotation_config,
     )
     from src.tennis_scene.human_annotation.initialization import load_or_create_project
     from src.tennis_scene.human_annotation.web.app import create_app
+    from src.tennis_scene.human_annotation.web.server import (
+        PortUnavailable,
+        reserve_port,
+        serve,
+    )
 
     runtime = parse_human_annotation_config(cfg)
-    project, notice = load_or_create_project(runtime)
-    app = create_app(runtime, project, startup_notice=notice)
-    LOGGER.info("Open http://127.0.0.1:%s in your browser", runtime.gui.port)
-    uvicorn.run(app, host="127.0.0.1", port=runtime.gui.port)
+    # Take the port first: a launch that cannot be opened registers nothing.
+    try:
+        listener = reserve_port(
+            runtime.gui.port, editing=runtime.export.layout.match_json
+        )
+    except PortUnavailable as error:
+        raise SystemExit(f"\n{error}\n") from error
+    with listener:
+        project, notice = load_or_create_project(runtime)
+        serve(create_app(runtime, project, startup_notice=notice), listener)
     return 0
 
 

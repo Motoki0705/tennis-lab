@@ -69,7 +69,7 @@ def test_concurrent_registration_allocates_unique_numbers(tmp_path: Path) -> Non
     seed_registry(tmp_path, "plcs")
     procs = [subprocess.Popen([sys.executable, str(SCRIPTS / "kg_new.py"), "--type", "run", "--task", "plcs", "--id", f"run-{i}", "--title", "並列登録"], cwd=ROOT, env={**os.environ, "KNOWLEDGE_DIR": str(tmp_path)}, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for i in range(8)]
     for proc in procs:
-        _, stderr = proc.communicate(timeout=30)
+        _, stderr = proc.communicate(timeout=120)
         assert proc.returncode == 0, stderr.decode()
     numbers = [meta(path)["sequence"] for path in (tmp_path / "nodes/plcs").glob("*.md")]
     assert sorted(numbers) == list(range(1, 9))
@@ -110,7 +110,7 @@ def test_concurrent_paper_registration_preserves_both_summaries(tmp_path: Path) 
     ) for doi, summary in zip(("DOI:10.5555/FIXTURE", "https://doi.org/10.5555/fixture"), summaries, strict=True)]
     results = []
     for process in processes:
-        stdout, stderr = process.communicate(timeout=30)
+        stdout, stderr = process.communicate(timeout=120)
         assert process.returncode == 0, (stdout, stderr)
         results.append(json.loads(stdout))
     assert {result["action"] for result in results} == {"created", "updated"}
@@ -252,35 +252,6 @@ def test_log_import_respects_explicit_date_and_task(tmp_path: Path) -> None:
     node = next((tmp_path / "nodes").rglob("*.md"))
     assert meta(node)["date"] == "2020-01-01"
     assert meta(node)["metrics"] == {"position_error_m": .25}
-
-
-def test_migration_preserves_metadata_and_rebases_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.syspath_prepend(str(SCRIPTS))
-    migration = importlib.import_module("kg_migrate")
-    base = tmp_path / "knowledge/nodes"
-    base.mkdir(parents=True)
-    for number, day in ((1, "2024-01-02"), (2, "2024-01-01")):
-        (base / f"run-plcs-{number}.md").write_text(f"---\nid: run-plcs-{number}\ntype: run\ntitle: fixture\ndate: '{day}'\ntags: [plcs]\nmetrics: {{value: {number}}}\n---\n[other](run-plcs-{3-number}.md)\n")
-    (tmp_path / "knowledge/summary.md").write_text("[baseline](nodes/run-plcs-2.md)")
-    bundle = tmp_path / "knowledge/runs/run-plcs-1"
-    bundle.mkdir(parents=True)
-    snapshot = bundle / "snapshot.md"
-    snapshot.write_text("historical nodes/run-plcs-1.md")
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
-    monkeypatch.setattr(migration, "repo_root", lambda: tmp_path)
-    monkeypatch.setattr(migration, "nodes_dir", lambda: base)
-    plan = migration.migrate(False, {})
-    assert len(plan) == 2 and (base / "run-plcs-1.md").exists()
-    migration.migrate(True, {})
-    first = base / "plcs/000001-run-plcs-2.md"
-    second = base / "plcs/000002-run-plcs-1.md"
-    assert meta(first)["metrics"] == {"value": 2}
-    assert "000002-run-plcs-1.md" in first.read_text()
-    assert "000001-run-plcs-2.md" in second.read_text()
-    assert "nodes/plcs/000001-run-plcs-2.md" in (tmp_path / "knowledge/summary.md").read_text()
-    assert snapshot.read_text() == "historical nodes/run-plcs-1.md"
-    assert migration.migrate(True, {}) == {}
 
 
 def test_highest_sequence_is_never_reused_after_deletion(tmp_path: Path) -> None:

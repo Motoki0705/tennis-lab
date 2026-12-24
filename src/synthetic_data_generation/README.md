@@ -107,7 +107,7 @@ Each `nht-render` invocation loads the checkpoint and shader once and processes
 its camera request in bounded GPU batches (default four cameras). Resolution
 changes split a batch without changing request order. Court generation already
 submits a camera shard per invocation, so every shard reuses one loaded scene.
-The batch CLI and shader constraints belong to [NHT's README](../../third_party/nht/README.md).
+The batch CLI and shader constraints belong to [NHT's README](https://github.com/Motoki0705/neural-harmonic-textures/blob/main/README.md).
 The [public render data semantics](rendering/nht/README.md) distinguish expected
 z-depth from surface depth and decoded RGB from alpha-associated color.
 
@@ -180,7 +180,7 @@ See [visualization/reveal](visualization/reveal/README.md).
 
 ## Court LINE推論の共有
 
-新しいalignment実行は、保存モデル構成を読む共通Court predictorと、その[配布checkpoint](../tasks/court_detection/README.md#共通推論と幾何補正)を使います。LINE確率のnative gridを既存の地面投影・集約へ渡すため、複数コートの観測を保持します。Hへの置換やKPの向き推定はこの経路では行いません。旧LINE専用の手書きモデル再構築・architecture設定は廃止しました。
+新しいalignment実行は、保存モデル構成を読む共通Court predictorと、その[配布checkpoint](../tasks/court_detection/README.md#推論checkpoint)を使います。LINE確率のnative gridを既存の地面投影・集約へ渡すため、複数コートの観測を保持します。Hへの置換やKPの向き推定はこの経路では行いません。旧LINE専用の手書きモデル再構築・architecture設定は廃止しました。
 
 raw LINE cacheの配列形式は維持し、loaded checkpoint・backbone・保存head仕様・short-side・device・seedを新しいdetector identityへ含めます。checkpointを切り替えても旧cache・保存alignment・manual ownerを削除しません。alignmentを保持してdataset以降だけ再実行する場合は、旧line-modelの設定を保存済み`resolved-config.yaml`から引き継ぎます。検出器の既定変更を許容しても、projection/fit設定やLINE抽出条件の変更を暗黙に適用することはありません。
 

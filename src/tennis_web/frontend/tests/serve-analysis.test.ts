@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SelectionCard } from "../src/components/viz3d/controls";
 import { playerSubject } from "../src/lib/contract/metric-subject";
 import { checkServeAnalysis, serveConditionKey, serveMetricSpecs, type ServeMetricGroup } from "../src/lib/contract/serve-analysis";
-import type { Point, ServeAnalysis, ServeAnalysisRow } from "../src/lib/contract/types";
+import type { MetricCell, Point, ServeAnalysis, ServeAnalysisRow } from "../src/lib/contract/types";
 import { serveSample } from "../src/lib/demo/analytics-rules";
 import { demoMatches, demoServeAnalysis } from "../src/lib/demo/generate";
 import { serveItem, serveItemsByTeam } from "../src/lib/viz3d/adapters";
@@ -81,6 +81,29 @@ test("a course's source in a serve row must agree with the saved practical cell"
   assert.ok(row);
   row.practicalCourseSources.push("measured_estimate");
   assert.throws(() => checkServeAnalysis(demoMatches()[0], changed), /Serve rows disagree with the practical serve.course_share/);
+});
+
+test("the first serves marked in the rows must be those of the player's saved first-serve rate", () => {
+  const marks = response.serves.flatMap((row) => row.practicalPopulation?.firstServe ?? []);
+  const [{ playerId }] = marks;
+  const own = marks.filter((serve) => serve.playerId === playerId);
+  const firstIn = own.filter(({ result }) => result === "in").length;
+  // The demo's own rate has no evidence, so add one as the API sends it.
+  const [{ evidence, ...cell }] = response.metrics;
+  assert.ok(evidence?.practical);
+  const check = (numerator: number, denominator: number, serves = response.serves) => {
+    const practical = { ...evidence.practical!, numerator, denominator };
+    const rate: MetricCell = { ...cell, metricId: "serve.first_in_rate", side: null, playerId, condition: null, evidence: { ...evidence, practical } };
+    return checkServeAnalysis({ ...match, metrics: [...match.metrics, rate] }, { ...response, serves });
+  };
+  assert.ok(check(firstIn, own.length));
+  const disagree = /Serve rows disagree with the practical serve.first_in_rate/;
+  assert.throws(() => check(firstIn - 1, own.length), disagree);
+  assert.throws(() => check(firstIn, own.length + 1), disagree);
+  // An API from before the marks must not show "no first serve".
+  const older = structuredClone(response.serves);
+  for (const { practicalPopulation } of older) delete (practicalPopulation as { firstServe?: unknown }).firstServe;
+  assert.throws(() => check(firstIn, own.length, older), disagree);
 });
 
 test("the serve lab uses the match's attempt IDs, flight segments and bounce marks", () => {
@@ -256,7 +279,7 @@ test("serve details are grouped by the practical observation used by the saved c
     ...row, practicalPopulation: {
       serverTeam: "A", playerId: "practical-player", serveSide: "ad", pointOutcome: "lost",
       serveType: "serve_underhand", result: "fault", speedKmh: 68.5,
-      speedSources: ["estimated_measurement"], resultSources: ["unverified_estimate"],
+      speedSources: ["estimated_measurement"], resultSources: ["unverified_estimate"], firstServe: null,
     },
   };
   const teams = serveItemsByTeam([adopted, { ...row, id: "held", practicalPopulation: null }], match.points);

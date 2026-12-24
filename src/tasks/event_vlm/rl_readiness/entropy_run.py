@@ -30,7 +30,7 @@ from .entropy import (
     verify_prompt_tokens,
 )
 from .entropy_inputs import encode_prompt
-from .manifest import load_val_inputs
+from .manifest import SUBSETS, load_val_inputs
 from .profile import require_thinking_profile
 from .records import (
     CompletionRecord,
@@ -336,10 +336,7 @@ def evaluate_saved_entropy(
     require_thinking_profile(generation)
     extras = generation.model_extra or {}
     subset = extras.get("subset")
-    if (
-        subset not in ("full", "pilot", "smoke")
-        or generation.question_ids_sha256 is None
-    ):
+    if subset not in SUBSETS or generation.question_ids_sha256 is None:
         raise ValueError(
             "Entropy requires the generation subset and question IDs digest"
         )

@@ -14,10 +14,12 @@ from typing import Any
 import pytest
 
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.runtime import inference_runtime, model_assets
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceRuntime,
     ModelSpec,
 )
+from src.utils.checksum import dual_sha256
 
 
 def spec(tmp_path: Path, **changes: Any) -> ModelSpec[Any]:
@@ -64,6 +66,46 @@ def test_key_snapshots_settings_and_rehashes_replaced_file(tmp_path: Path) -> No
 class Resource:
     def __init__(self) -> None:
         self.loaded = False
+
+
+def test_a_planned_model_is_hashed_again_only_right_before_loading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    request, node, later = spec(tmp_path), ("clip", "node"), ("clip", "later")
+    weights, hashed = request.weights["checkpoint"], []
+
+    def digest(path: Path) -> str:
+        hashed.append(path)
+        return str(dual_sha256(path))
+
+    monkeypatch.setattr(model_assets, "dual_sha256", digest)
+    monkeypatch.setattr(inference_runtime, "dual_sha256", digest)
+    planned = model_assets.file_identity(weights)["sha256"]
+    # As many other assets as one DINOv3 repository has must not push it out.
+    for index in range(200):
+        source = tmp_path / f"source{index}.py"
+        source.write_text(str(index))
+        model_assets.file_identity(source)
+    assert model_assets.file_identity(weights)["sha256"] == planned
+    assert hashed.count(weights) == 1
+    bound = {name: {weights: planned} for name in (node, later)}
+    with InferenceRuntime({name: {"model": request} for name in (node, later)}, expected_assets=bound, cleanup=lambda _: None) as runtime:
+        for name in (node, later):
+            with runtime.node(name) as models:
+                models.borrow("model")
+    assert hashed.count(weights) == 2
+
+
+def test_a_rewrite_that_keeps_the_stat_identity_is_found_before_loading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    created: list[bool] = []
+    request, node = spec(tmp_path, factory=lambda: created.append(True)), ("clip", "node")
+    weights = request.weights["checkpoint"]
+    planned = model_assets.file_identity(weights)["sha256"]
+    # A coarse filesystem clock gives the new bytes the old identity.
+    monkeypatch.setattr(model_assets, "_asset_digest", lambda path, stat_identity: planned)
+    weights.write_bytes(b"model-z")
+    with pytest.raises(ValueError, match="changed before loading"), \
+            InferenceRuntime({node: {"model": request}}, expected_assets={node: {weights: planned}}, cleanup=lambda _: None) as runtime, runtime.node(node) as models:
+        models.borrow("model")
+    assert created == []
 
 
 @pytest.mark.parametrize('phase', ['factory', 'initialize', 'release', 'cleanup'])

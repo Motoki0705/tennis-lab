@@ -13,6 +13,7 @@ import pytest
 from src.utils.paths import PROJECT_ROOT
 
 _HARNESS = r"""
+import dataclasses
 import runpy
 import sys
 import types
@@ -31,7 +32,12 @@ root, entry = Path(sys.argv[1]), sys.argv[2]
 root.mkdir()
 with pytest.MonkeyPatch.context() as patch:
     fixture = prepare_fixture(checkout, root, patch)
-    patch.setattr(TennisSceneOrchestrator, 'from_runtime_config', lambda _: fixture['pipeline'])
+    def from_runtime_config(runtime):
+        # Like the real constructor, run with the clip identity the CLI received.
+        pipeline = fixture['pipeline']
+        pipeline.config = dataclasses.replace(pipeline.config, clip_id=runtime.clip_id)
+        return pipeline
+    patch.setattr(TennisSceneOrchestrator, 'from_runtime_config', from_runtime_config)
     overrides = [f'paths.data_root={root}', f'paths.artifact_root={root}', f'paths.output_root={root / "logs"}',
                  f'paths.checkpoint_root={root / "ckpt"}', f'paths.external_asset_root={root / "third_party"}']
     if entry == 'single':
@@ -39,7 +45,8 @@ with pytest.MonkeyPatch.context() as patch:
             raise OSError('scene export write failure')
         patch.setattr('src.tennis_scene.pipeline.storage.scene_export.save_scene_result', fail_export)
         overrides += ['video_paths=[' + ','.join(str(p.relative_to(root)) for p in fixture['paths']) + ']',
-                      'camera_ids=[cam0,cam1,cam2]', 'gvhmr.enabled=false', 'event_detection.method=rule']
+                      'camera_ids=[cam0,cam1,cam2]', 'clip_id=match_001/clip_000',
+                      'gvhmr.enabled=false', 'event_detection.method=rule']
         module = 'src.tennis_scene.scripts.run_pipeline'
     else:
         from src.tennis_scene.generate_dataset import pseudo_annotation

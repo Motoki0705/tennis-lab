@@ -16,16 +16,21 @@ from typing import Any
 
 from lib.git_environment import git_environment
 
+from .removal import empty_directory, grant_owner_access
 from .storage import CleanupError
 
 TOKEN_FILE = "tennis-lab-expiry-id"
+# Where Git keeps the changes an unfinished rebase or merge set aside.
+AUTOSTASHES = ("rebase-merge/autostash", "rebase-apply/autostash", "MERGE_AUTOSTASH")
 
 
 class QuarantineConflict(CleanupError):
     """A rename moved a successor instead of the pinned source directory."""
 
 
-def git(repo: Path, *arguments: str, timeout: float = 60) -> str:
+def run_git(
+    repo: Path, *arguments: str, timeout: float = 60
+) -> subprocess.CompletedProcess[bytes]:
     try:
         proc = subprocess.run(
             ["git", "--no-optional-locks", "-C", str(repo), *arguments],
@@ -40,7 +45,13 @@ def git(repo: Path, *arguments: str, timeout: float = 60) -> str:
         raise CleanupError(
             f"git {' '.join(arguments)}: {proc.stderr.decode(errors='replace').strip()}"
         )
-    return proc.stdout.decode(errors="surrogateescape")
+    return proc
+
+
+def git(repo: Path, *arguments: str, timeout: float = 60) -> str:
+    return run_git(repo, *arguments, timeout=timeout).stdout.decode(
+        errors="surrogateescape"
+    )
 
 
 def main_checkout(cwd: Path) -> tuple[Path, Path]:
@@ -434,32 +445,136 @@ def registrations(repo: Path, common: Path) -> list[dict[str, Any]]:
     return records
 
 
-def changes(path: Path, error: str | None) -> dict[str, Any]:
-    if error or not path.exists():
-        return {
-            "discarded_changes": None,
-            "changes_error": error or "worktree directory missing",
-        }
+def _require_nothing_hidden(root: Path, status: list[str], warnings: bytes) -> None:
+    """Refuse a clean ``git status`` that did not look everywhere outside ignored.
+
+    Git warns about a directory it cannot read, then omits the work inside. It
+    does not even warn about a nested repository whose .git it cannot use, and
+    this runs only when no nested repository was reported. Removal would open
+    such directories, so neither is proof that nothing would be lost.
+    """
+    if warnings:
+        raise CleanupError(f"git status: {warnings.decode(errors='replace').strip()}")
+    ignored = {entry[3:].rstrip("/") for entry in status if entry.startswith("!! ")}
+    pending = [""]
+    while pending:
+        parent = pending.pop()
+        try:
+            with os.scandir(root / parent) as entries:
+                names = [e.name for e in entries if e.is_dir(follow_symlinks=False)]
+        except FileNotFoundError:
+            continue
+        for name in names:
+            path = os.path.join(parent, name)
+            if name == ".git":
+                raise CleanupError(f"Git does not recognize the repository in {path!r}")
+            if path not in ignored:
+                pending.append(path)
+
+
+def changes(path: Path, error: str | None, admin: Path) -> dict[str, Any]:
+    """Describe local contents. ``unsaved`` names what a removal would lose for good.
+
+    Ignored files (shared links, caches) count as discarded but not as unsaved.
+    Commits on a branch survive removal, so only commits that no ref reaches count.
+    A missing directory can still hold such commits in its registration.
+    """
+    found: dict[str, Any] = {
+        "discarded_changes": None,
+        "unsaved": None,
+        "changes_error": error,
+    }
+    if error:
+        return found
+
+    # Name the registration. Discovery would describe the enclosing main checkout
+    # when .git is missing, and would re-register a tree moved to quarantine.
+    def inspect(cwd: Path, *arguments: str) -> str:
+        return git(cwd, "--git-dir", str(admin), *arguments, timeout=10)
+
+    status: list[str] | None = None
+    warnings = b""
     try:
-        # Include ignored and populated submodules; index flags may hide changes.
-        status = git(
-            path,
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--ignored=matching",
-            "--untracked-files=normal",
-            "--ignore-submodules=none",
-            timeout=10,
+        uncommitted = any((admin / name).exists() for name in AUTOSTASHES)
+        nested = (admin / "modules").is_dir() and any((admin / "modules").iterdir())
+        if path.exists():
+            tree = ("--work-tree", str(path))
+            # Include ignored and populated submodules; index flags may hide changes.
+            # A shared ref named HEAD must not look like an incomplete answer.
+            answer = run_git(
+                path,
+                *("--git-dir", str(admin), *tree),
+                *("-c", "core.warnAmbiguousRefs=false"),
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--ignored=matching",
+                "--untracked-files=normal",
+                "--ignore-submodules=none",
+                timeout=10,
+            )
+            warnings = answer.stderr
+            status = [
+                entry
+                for entry in answer.stdout.decode(errors="surrogateescape").split("\0")
+                if entry
+            ]
+            index = [
+                entry
+                for entry in inspect(path, *tree, "ls-files", "-v", "-s", "-z").split(
+                    "\0"
+                )
+                if entry
+            ]
+            hidden = any(entry[0].islower() or entry[0] == "S" for entry in index)
+            uncommitted |= hidden or any(
+                not entry.startswith("!! ") for entry in status
+            )
+            nested |= any(
+                entry[2:].startswith("160000 ")
+                and os.path.lexists(path / entry.partition("\t")[2] / ".git")
+                for entry in index
+            )
+            found["discarded_changes"] = bool(status) or hidden
+        else:
+            found["changes_error"] = "worktree directory missing"
+        # A branch, even one without commits yet, outlives its worktree.
+        unreachable = not inspect(admin, "branch", "--show-current").strip() and bool(
+            inspect(
+                admin,
+                "rev-list",
+                "--max-count=1",
+                "HEAD",
+                "--not",
+                "--branches",
+                "--tags",
+                "--remotes",
+            )
         )
-        flags = git(path, "ls-files", "-v", "-z", timeout=10)
-        hidden = any(
-            entry and (entry[0].islower() or entry[0] == "S")
-            for entry in flags.split("\0")
-        )
-        return {"discarded_changes": bool(status) or hidden, "changes_error": None}
-    except CleanupError as exc:
-        return {"discarded_changes": None, "changes_error": str(exc)}
+        unsaved = [
+            reason
+            for reason, present in (
+                ("uncommitted", uncommitted),
+                ("nested_repository", nested),
+                ("unreachable_commits", unreachable),
+            )
+            if present
+        ]
+        if status is not None and not unsaved:
+            _require_nothing_hidden(path, status, warnings)
+        found["unsaved"] = unsaved
+    except (CleanupError, OSError) as exc:
+        found.update(discarded_changes=None, changes_error=str(exc))
+    return found
+
+
+def require_saved(path: Path, admin: Path) -> None:
+    """Refuse removal while work would be lost, or while that cannot be checked."""
+    found = changes(path, None, admin)
+    if found["unsaved"] is None:
+        raise CleanupError(f"cannot verify unsaved work: {found['changes_error']}")
+    if found["unsaved"]:
+        raise CleanupError(f"unsaved work remains: {', '.join(found['unsaved'])}")
 
 
 def require_directory(path: Path, expected: dict[str, Any]) -> None:
@@ -484,6 +599,7 @@ def remove_tree(path: Path, expected: dict[str, Any]) -> None:
             st = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
             if not stat.S_ISDIR(st.st_mode) or identity(path) != expected:
                 raise CleanupError("quarantine path moved before removal")
+            grant_owner_access(leaf)
             clear_directory(leaf)
             if identity(path) != expected:
                 raise CleanupError("quarantine generation replaced during removal")
@@ -496,27 +612,13 @@ def remove_tree(path: Path, expected: dict[str, Any]) -> None:
 
 
 def clear_directory(fd: int, *, administration: bool = False) -> None:
-    import shutil
-
-    if not shutil.rmtree.avoids_symlink_attacks:
-        raise CleanupError("fd-based rmtree is required")
-    with os.scandir(fd) as entries:
-        names = [entry.name for entry in entries]
-    if administration:
-        # Keep the token until Git's backlink has been removed, so a retry can
-        # never create a new token for a half-unregistered old generation.
-        names.sort(
-            key=lambda name: 2 if name == TOKEN_FILE else 1 if name == "gitdir" else 0
-        )
-    for name in names:
-        try:
-            mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
-            if stat.S_ISDIR(mode):
-                shutil.rmtree(name, dir_fd=fd)
-            else:
-                os.unlink(name, dir_fd=fd)
-        except FileNotFoundError:
-            continue
+    # Keep the token until Git's backlink has been removed, so a retry can
+    # never create a new token for a half-unregistered old generation.
+    last = ("gitdir", TOKEN_FILE) if administration else ()
+    empty_directory(fd, keep=last)
+    for name in last:
+        with suppress(FileNotFoundError):
+            os.unlink(name, dir_fd=fd)
     os.fsync(fd)
     if os.listdir(fd):
         raise CleanupError("pinned directory is still being written")

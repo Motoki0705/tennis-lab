@@ -397,6 +397,7 @@ def _ball_positions(
     model: dict[str, str],
 ) -> MatchBallPositions:
     return MatchBallPositions(
+        schema_version=1,
         clip_id=clip.media.source.clip_id,
         created_by=model["model"],
         coordinate_system="native_pixels_top_left",

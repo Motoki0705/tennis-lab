@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import subprocess
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -31,6 +32,7 @@ from src.tasks.event_vlm.rl.rollout_generation import (
 )
 from src.tasks.event_vlm.sft.adapters import ModelAdapter
 from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS
+from src.utils.paths import PROJECT_ROOT
 
 from .generation_run import save_generation_run
 from .manifest import Question, Subset, ValInputs, json_digest, load_val_inputs
@@ -317,6 +319,10 @@ def generate(
             if key not in {"model", "tokenizer"}
         },
     }
+    if subset == "quarter":
+        request["git_commit"] = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=PROJECT_ROOT, text=True
+        ).strip()
     if question_batch_size > 1:
         request["question_batch_size"] = question_batch_size
     stats: dict[str, Any] = save_generation_run(

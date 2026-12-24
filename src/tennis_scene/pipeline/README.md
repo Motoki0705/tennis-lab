@@ -84,7 +84,11 @@ nodeを`(clip_id, node名)`で識別する。bindingsは同じclip内のproducer
 異なるclipに同じnode名があってもstoreと依存参照は混ざらない。clip IDとstoreの重複は拒否する。
 `targets`を指定すると、その依存閉包だけを実行する。
 
-`PlanExecutor.run()`は、実行するCPU nodeをspawnで作成したプロセスに渡す。
+`PlanExecutor.run()`は、実行するCPU nodeをCUDAを使わないワーカープロセスに渡す。
+ワーカーは、主プロセスごとに1つの分岐元（`forkserver`）から作る。分岐元は、主プロセスが
+読み込み済みの `src` のモジュールを1回だけ読み込み、ワーカーはそのメモリを共有する（分岐元は主プロセスの終了まで約0.5GBを使う）。
+環境変数は、実行開始時の主プロセスの値を使う。
+主プロセスが強制終了されたときは、ワーカーも処理を打ち切って終了する。
 `InferenceComponent`の実行、cache/load判定、公開と進捗は主プロセスが担当する。
 `select_ready(ready_keys) -> key`で、その時点で実行可能なnodeの選択方針を差し替えられる。
 2ワーカー以上では、空き枠にCPU nodeを先に投入する。その候補内と主プロセスの候補内では、
@@ -221,9 +225,11 @@ nodeと完成markerの`component_overrides`へ含める。モデル宣言がな�
 runtimeはnodeの成果物settingsに`file_identity`で束縛したSHAを`expected_assets`として受け取り、
 初回借用時もそのSHAと照合する。宣言済み資産の置換・欠落は公開前に停止する。
 開始した計画内でキーを固定し、借用時・初期化直後の資産変更も停止する。
+資産の内容は計画時と読み込みの直前に全量hashし、その間はstatの同一性で変更を調べる。
 Courtはcheckpoint metadataをCPUで読み、同じresolverで解決した外部DINOv3 backboneとrepository内の
 全Python source（相対名と内容SHA）を共有キーと成果物settingsの`external_assets`に含める。
 通常clipの完成markerを照合するpublication identityにも同じCourt資産を含め、外部資産の変更を再利用で見逃さない。
+人物対応の係数は`pipeline.yaml`の外のYAMLから読むため、読み込んだ値をpublication identityの`player_association`に含める。
 cache/loadでも資産の宣言・metadata検証は行うが、推論モデルは構築しない。
 同じ`CourtKPConfig`で構築するnode/clipは`asset_catalog`でmetadataと内容digestを共有する。
 checkpointのCPU metadata読込と全量hashは同じ資産につき各1回。statの変更でcacheを無効にし、
@@ -360,7 +366,7 @@ RTMPose-X 0.00983–1.08398、ViTPose-H 0.00422–1.04492 でした。
 | 標準三角測量・身体配置 | 0.30 以上の観測を使い、group 化で `[0,1]` に収めた score を DLT と残差に使う。身体配置は inlier の score と再投影誤差で重み付けする。 |
 | #1739 の3D候補・追跡・選別 | レイに 0.25、強い観測に 0.55 を使う。後者の通過率は RTMPose-X 80.44%、ViTPose-H 88.02%。3D追跡と選別は幾何・時間と3D候補スコアを使う。 |
 | 代表 view・GVHMR | coverage と平均 confidence で view を選ぶ。GVHMR の `> 0.50` を通る関節は RTMPose-X 86.53%、ViTPose-H 91.21%。 |
-| SceneResult・可視化・SLCS | `human_kp_vis` はマスク済み confidence。可視化は主に 0.15。SLCS は視点・関節平均 0.30 を既定の閾値とし、同平均をラベル重みに使う。 |
+| SceneResult・可視化 | `human_kp_vis` はマスク済み confidence。可視化は主に 0.15。 |
 
 ### 人物特徴の保存とCPU追跡
 

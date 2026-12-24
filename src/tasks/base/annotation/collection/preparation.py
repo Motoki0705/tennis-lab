@@ -77,6 +77,37 @@ def preparation_identity(
     return identity
 
 
+def clip_identity(source: SourceIdentity, media_range: FrameRange) -> str:
+    identity: str = content_digest([source.canonical_id, media_range.model_dump()])
+    return identity
+
+
+def preparation_published(
+    layout: AnnotationLayout,
+    source: SourceIdentity,
+    configuration: ArtifactRef,
+    selection: ArtifactRef,
+) -> bool:
+    """Whether this selection already published a clip or its final receipt.
+
+    Those outputs are immutable and name their selection, so the preparation can
+    only be resumed; another selection of the same source would conflict with them.
+    """
+    receipt = layout.path(
+        "sources", source.canonical_id, configuration.digest, "prepared.json"
+    )
+    if receipt.exists():
+        return True
+    windows = read_document(layout, selection, SelectionReceipt).windows
+    timeline = probe_video(verify_reference(layout, source.media))
+    return any(
+        layout.path(
+            "clips", clip_identity(source, window_ranges(timeline, window)[0])
+        ).exists()
+        for window in windows
+    )
+
+
 def prepare_clip(
     layout: AnnotationLayout,
     source: SourceIdentity,
@@ -129,7 +160,7 @@ def prepare_frame_range(
         raise ValueError("JPEG preparation must not encode an intermediate video")
     media_range = source_range
     digest = preparation_digest
-    clip_id = content_digest([source.canonical_id, media_range.model_dump()])
+    clip_id = clip_identity(source, media_range)
     provenance = (
         SourceProvenance.from_source(source) if retained_media == "jpeg_q90" else source
     )

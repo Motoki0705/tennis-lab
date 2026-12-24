@@ -132,6 +132,13 @@ def _assert_baseline(case: str, actual: dict[str, Any]) -> None:
                 "settings:9746094f41980f26640dead6146b9852f494dd68d12d10cfb82f54f809716a25",
                 "settings:1f0b17af7003f0186781820922a182f136d57277781422491d34e3a408d354ad",
             )
+        elif node.startswith("court_detection/"):
+            # Shared video court settings name the match instead of the
+            # dataset and video (09f414a71).
+            node = node.replace(
+                "settings:ffb1096992c97f9405e40dc328d93f0f23b92ae32b4ed3e3826b6e9e8be48aed",
+                "settings:962f80bb89ca39747f928451abacbf5a552e50c211a0cf6de69aa49c8b3559cf",
+            )
         elif node.startswith("player_triangulation "):
             # Triangulation identity uses only its four component and assembler settings.
             node = node.replace(

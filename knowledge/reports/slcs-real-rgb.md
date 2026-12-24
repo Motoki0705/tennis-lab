@@ -32,7 +32,7 @@ Meiji ball入力はoutsourceの2D注釈、Courtは指定checkpointによる推�
 
 以下のSLCS誤差は、有効な疑似教師へのwindow occurrence単位の非加重平均である。重複窓の同じframeも別occurrenceとして数える。学習の品質weightやtrain平均baselineのfit重みとは区別する。独立実測3D正解はなく、再投影の改善も同じ観測との整合性である。全体valの333窓がMeiji、10窓がbroadcastなので、全体平均だけで採否を決めない。
 
-入力条件はfull、RGB特徴を消すno_rgb、中央40frameのball・両選手検出を消すdetector_gap、さらにRGBも消すdetector_gap_no_rgb、Courtを含む2D入力を消すrgb_only。教師は変更せず、比較間の教師・mask・weight・窓・観測を照合する。条件の厳密な契約は[SLCS評価ガイド](../../src/tasks/slcs/README.md#推論評価解析)に集約する。
+入力条件はfull、RGB特徴を消すno_rgb、中央40frameのball・両選手検出を消すdetector_gap、さらにRGBも消すdetector_gap_no_rgb、Courtを含む2D入力を消すrgb_only。教師は変更せず、比較間の教師・mask・weight・窓・観測を照合する。条件の厳密な契約は[SLCS評価ガイド（削除前のcommit）](https://github.com/Motoki0705/tennis-lab/blob/9911e7d50b72edf6c2d61ff63ffd7be07f83b1b3/src/tasks/slcs/README.md#推論評価解析)に集約する。
 
 ## 教師モデルとCourtの比較
 

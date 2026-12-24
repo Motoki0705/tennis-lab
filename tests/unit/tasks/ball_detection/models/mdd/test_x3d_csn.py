@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 import torch
+from torch import nn
 from torch.nn import functional as F
 
 from src.tasks.ball_detection.models.mdd.cnn_encoder import build_mdd_encoder
@@ -130,10 +131,12 @@ def test_stage_variants_keep_downsamples_and_have_expected_temporal_support(kind
     for index in range(6):
         # The first six stage modules are the fixed transitions (stem: three).
         count = 3 if index == 0 else 6
-        for a, b in zip(list(encoder.stages[index])[:count], list(baseline.stages[index])[:count], strict=True):
+        stage, baseline_stage = encoder.stages[index], baseline.stages[index]
+        assert isinstance(stage, nn.Sequential) and isinstance(baseline_stage, nn.Sequential)
+        for a, b in zip(list(stage)[:count], list(baseline_stage)[:count], strict=True):
             if isinstance(a, torch.nn.Conv3d):
                 assert (a.weight.shape, a.kernel_size, a.stride, a.groups) == (b.weight.shape, b.kernel_size, b.stride, b.groups)
-        for block in list(encoder.stages[index])[count:]:
+        for block in list(stage)[count:]:
             assert isinstance(block, X3DCSNBlock)
             assert block.hidden_channels == math.ceil(widths[index] * expansion)
     x = torch.randn(1, 5, 25, 17, 25, dtype=torch.float64, requires_grad=True)

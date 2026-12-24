@@ -9,9 +9,9 @@ from src.tasks.base.annotation.artifacts import (
     annotation_reference,
     artifact_lock,
     read_document,
-    verify_reference,
 )
 from src.tasks.base.annotation.collection.contracts import AcquisitionReceipt
+from src.tasks.base.annotation.collection.preparation import preparation_published
 from src.tasks.base.annotation.contracts import ArtifactRef
 from src.tasks.base.annotation.workers.contracts import AttemptResult, WorkRequest
 
@@ -85,7 +85,9 @@ def reopen_incomplete_screening(
             ArtifactRef.model_validate_json(source["acquisition"]),
             AcquisitionReceipt,
         )
-        verify_reference(layout, acquired.source.media)
+        published = preparation_published(
+            layout, acquired.source, plan.preparation, operation.selection
+        )
         with registry.transaction() as db:
             source = db.execute(
                 "SELECT state,selection,preparation FROM sources WHERE id=?",
@@ -112,6 +114,10 @@ def reopen_incomplete_screening(
                 )
             if source["selection"] != operation.selection.canonical_bytes().decode():
                 raise ValueError("source selection changed before recovery")
+            if published:
+                raise ValueError(
+                    "clips of this selection are already published; resume the interrupted preparation"
+                )
             db.execute(
                 "INSERT INTO screening_reopens VALUES (?,?,?,?,?,?)",
                 (

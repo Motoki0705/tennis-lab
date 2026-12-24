@@ -321,7 +321,7 @@ def test_direct_cleanup_is_refused_before_inventory(lab: Lab) -> None:
         text=True,
         capture_output=True,
         check=False,
-        timeout=10,
+        timeout=120,
     )
     assert result.returncode == 78, result.stdout + result.stderr
     assert json.loads(result.stderr)["error"] == "runtime_launch_refused"

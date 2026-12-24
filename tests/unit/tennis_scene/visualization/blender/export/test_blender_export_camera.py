@@ -92,20 +92,20 @@ def test_blender_pose_reproduces_opencv_projection(neck_turn: float | None) -> N
             atol=1e-6,
         )
         expected_center = [2, -4, 1.8]
-    pose = to_blender_camera(camera, sensor_width_mm=36.0)
+    placed = to_blender_camera(camera, sensor_width_mm=36.0)
 
     for point in points:
         expected = camera.project(point)
         actual = _blender_project(
-            pose.location,
-            pose.rotation_matrix,
-            pose.lens_mm,
-            pose.sensor_width_mm,
+            placed.location,
+            placed.rotation_matrix,
+            placed.lens_mm,
+            placed.sensor_width_mm,
             point,
         )
         np.testing.assert_allclose(actual, expected, atol=1e-9)
-    np.testing.assert_allclose(pose.location, expected_center, atol=1e-12)
-    assert np.isclose(np.linalg.det(pose.rotation_matrix), 1.0)
+    np.testing.assert_allclose(placed.location, expected_center, atol=1e-12)
+    assert np.isclose(np.linalg.det(placed.rotation_matrix), 1.0)
 
 
 def test_off_center_principal_point_is_rejected() -> None:

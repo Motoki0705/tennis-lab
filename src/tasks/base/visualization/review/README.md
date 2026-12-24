@@ -1,6 +1,6 @@
 # Dataset Scene Review (shared core)
 
-BLCS / PLCS の生成データセットとSLCSの構造化clipデータセットを、
+BLCS / PLCS の生成データセットを、
 ローカルWeb UIで3D再生する共通基盤。読み取り専用で、データは変更しない。
 
 このパッケージはタスク非依存の中核だけを持ち、各タスクが薄いサービスを束ねる。
@@ -11,7 +11,6 @@ BLCS / PLCS の生成データセットとSLCSの構造化clipデータセット
 含むデータディレクトリを指定する。
 
 コピー可能なコマンドは[PLCS利用ガイド](../../../plcs/visualization/README.md)・[BLCS利用ガイド](../../../blcs/visualization/README.md)を参照。
-SLCSの起動・表示対象・データ形式は[SLCS利用ガイド](../../../slcs/visualization/review/README.md)を参照。
 
 PLCSは `http://127.0.0.1:8772`、BLCSは `http://127.0.0.1:8773`。
 `--port` で変更できる。左のディレクトリからシーンを選択し、中央のコートを
@@ -70,11 +69,6 @@ PLCSは `http://127.0.0.1:8772`、BLCSは `http://127.0.0.1:8773`。
 `float32` を先に置くのは typed-array view の4バイト境界を保つため。
 要素 `(s,t,j,k)` は `((s*frames+t)*joint_count+j)*3+k`。
 `presence=false` のフレームは位置0で、UI側で非表示にする。
-
-SLCSのような混合sceneは `entity` の代わりに `entities: [player, ball, ...]` を持つ。
-各要素は同じschemaと `scene.frame_count` を共有し、上記binaryを順に連結する。
-次のgroupの開始位置だけ4バイト境界までゼロpaddingする（最終groupの後には付けない）。
-`kind` が描画種別を決めるため、`joint_count=1` のplayerはルート位置のマーカーになる。
 
 ## 座標系
 

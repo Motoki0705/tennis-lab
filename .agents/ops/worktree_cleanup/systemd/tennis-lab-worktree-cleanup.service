@@ -1,7 +1,5 @@
 [Unit]
-# A previous generation may not recognize shared worker checkouts.
-ConditionPathExists=!%h/.config/agent-workflows/legacy-generation
-Description=tennis-lab: forcibly expire registered worktrees after 336 hours
+Description=tennis-lab: expire registered worktrees without unsaved work after their retention period
 Documentation=file://%h/projects/tennis-lab/.agents/ops/worktree_cleanup/README.md
 
 [Service]

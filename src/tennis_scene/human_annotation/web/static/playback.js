@@ -1,258 +1,389 @@
-// Native playback for smooth scanning; server-decoded frames for paused inspection.
-export function clamp(value, start, end) { return Math.min(end, Math.max(start, value)); }
-export function stepSeconds(value, fps, multiplier = 1) {
-  return (value === 'frame' ? 1 / fps : Number(value)) * multiplier;
-}
-export function timecode(value) {
-  const sign = value < 0 ? '-' : '';
-  const ms = Math.round(Math.abs(value) * 1000);
-  return sign + [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60,
-    Math.floor(ms / 1000) % 60].map(n => String(n).padStart(2, '0')).join(':') + '.' + String(ms % 1000).padStart(3, '0');
-}
-// Percent geometry of a range (or a point when start === end) inside the visible timeline
-// window [lo, hi]; null when nothing of it is visible.
-export function segmentPercent(start, end, view) {
-  const [lo, hi] = view;
-  if (!(hi > lo)) throw new RangeError('Timeline view must have a positive span');
-  if (!(end >= start)) throw new RangeError('Segment end must not precede its start');
-  const left = Math.max(start, lo), right = Math.min(end, hi);
-  if (start === end ? start < lo || start > hi : right <= left) return null;
-  return {left: 100 * (left - lo) / (hi - lo), width: 100 * (right - left) / (hi - lo)};
-}
-export function zoomView(view, factor, anchorX, anchorY) {
-  if (!Number.isFinite(factor) || factor <= 0) throw new RangeError('Zoom factor must be positive and finite');
-  const scale = clamp(view.scale * factor, 1, 8);
-  const ratio = scale / view.scale;
-  const x = clamp(anchorX, 0, 1), y = clamp(anchorY, 0, 1);
-  return {
-    scale,
-    offsetX: clamp(x - (x - view.offsetX) * ratio, 1 - scale, 0),
-    offsetY: clamp(y - (y - view.offsetY) * ratio, 1 - scale, 0),
-  };
+// Pictures and the shared clock. The same <video> plays and shows the paused frame, so
+// stopping never blanks the screen. A paused frame counts as exact only after the browser
+// has reported the time stamp of the picture on screen; otherwise the server's frame is used.
+// Small steps are the server's: it has the neighbours at hand, while the browser decodes from the
+// last key frame for every seek. Far jumps are the browser's, because both of them decoding at
+// once takes longer; the server gets ready while the person looks at the picture.
+import {insist} from './api.js';
+import {clamp, clock, frameAt, frameOfMediaTime, insideFrame, roundHalfEven, timeOfFrame} from './core.js';
+
+const SLOW_MS = 3000; // a seek that takes longer: show the server's frame meanwhile
+const REPORT_MS = 300; // a finished seek has reported its picture by then, or the report is lost
+const AIMS = [0.5, 0.25]; // the part of the frame's display time to seek to, one attempt each
+const MAX_UNCONFIRMED = 3; // frames in a row without a confirmed picture before using the server only
+const NEARBY = 24; // frames; a longer way is no small step, and the server has to seek as well
+const READY_MS = 200; // a picture stays this long: the server gets ready for small steps from it
+const REST_MS = 400; // no further step for this long: the <video> follows to the frame on screen
+const LOST_MS = 1000, LONGEST_MS = 10000; // a <video> in need of data gets none for this long: a lost connection
+const RESYNC_SEC = 0.4; // farther apart than this, a following camera jumps
+
+export class CameraView {
+  // parts: {root, video, still (a canvas), caption, notice}; hooks: shown, lateFrame, lost, serverFrames, failed
+  constructor(index, source, parts, hooks) {
+    Object.assign(this, parts);
+    this.index = index; this.source = source; this.hooks = hooks;
+    this.attached = false;
+    this.wanted = null; // frame the paused picture has to show, null outside the recording
+    this.shown = null; // frame the <video> is known to show
+    this.pending = null; // frame being sought for the paused picture
+    this.idle = null; // timer until the server gets ready
+    this.rest = null; this.rested = false; // after a small step: the timer, and whether the <video> may follow
+    this.request = null; // to the server: one at a time, so that nothing piles up there
+    this.served = null; // frame the server dealt with last: it has the neighbours of that one at hand
+    this.stillFrame = null; // frame of the server picture on top of the <video>
+    this.substitute = false; // the browser could not show the wanted frame by itself
+    this.queued = null; // playback position to seek once the current seek is done
+    this.ticket = 0; // outdates the callbacks of earlier seeks
+    this.unconfirmed = 0; this.unplayable = false;
+    this.waiting = false; // for data that the <video> needs, since the last check
+    this.fromServer = typeof this.video.requestVideoFrameCallback !== 'function';
+    this.video.addEventListener('progress', () => this.gotData());
+    this.video.addEventListener('seeked', () => {
+      if (this.queued !== null) this.jump(this.queued);
+      else if (this.pending !== null) this.limit(REPORT_MS);
+      else if (this.wanted === null) this.hideStill(); // playing on from here
+      else this.advance();
+    });
+    this.video.addEventListener('error', () => {
+      if (!this.attached) return;
+      this.unplayable = this.fromServer = this.substitute = true; this.abandon(); this.hooks.failed(this); this.advance();
+    });
+  }
+  get ready() { return this.shown !== null || this.stillFrame !== null || this.root.classList.contains('outside'); }
+  get position() { return this.queued ?? this.video.currentTime; }
+  near(frame) { return frame !== null && Math.abs(this.wanted - frame) <= NEARBY; }
+
+  attach() {
+    if (this.attached) return;
+    this.attached = true; this.unplayable = false; this.unconfirmed = 0;
+    this.fromServer = typeof this.video.requestVideoFrameCallback !== 'function';
+    this.readAhead(false); this.video.src = `api/media/${this.index}`;
+    this.gotData(); this.checkConnection();
+  }
+  // Connections made at the same moment tend to get lost together, so the cameras take turns.
+  gotData() { this.waiting = false; this.patience = LOST_MS + 100 * this.index; }
+  // The browser itself would wait for a lost connection (see api.js) for half a minute and then give up.
+  checkConnection() {
+    this.check = setTimeout(() => {
+      const {paused, seeking, readyState, networkState} = this.video, before = this.waiting;
+      this.waiting = !document.hidden && networkState === 2 && (seeking || readyState < (paused ? 2 : 3));
+      const lost = before && this.waiting;
+      if (lost) this.patience = Math.min(1.5 * this.patience, LONGEST_MS); // it may only be a busy disk
+      this.checkConnection();
+      if (lost) this.hooks.lost(this);
+    }, this.patience);
+  }
+  // The same video over a new connection. Meanwhile the paused picture comes from the server.
+  reload() { this.abandon(); this.shown = null; this.substitute = true; this.video.load(); }
+  // A browser opens only six connections to one server, and a video that reads far ahead keeps one
+  // for seconds. While paused that would hold up the pictures of the other cameras.
+  readAhead(yes) { this.video.preload = yes ? 'auto' : 'metadata'; }
+  // Dropping the source also ends the HTTP stream and frees the decoder and its buffers.
+  release() {
+    if (!this.attached) return;
+    this.attached = false; clearTimeout(this.check); this.abandon(); this.hideStill(); this.request?.controller.abort(); this.request = null;
+    this.wanted = this.shown = this.queued = this.served = null;
+    this.video.pause(); this.video.removeAttribute('src'); this.video.load();
+    this.outside(false); this.unlabel();
+  }
+  setRate(rate) {
+    if (Math.abs(this.video.playbackRate - rate) > 0.004) this.video.playbackRate = rate;
+  }
+  outside(yes) {
+    this.root.classList.toggle('outside', yes);
+    this.notice.textContent = yes ? 'この時刻の映像はありません' : '';
+  }
+
+  // ---- paused picture
+  show(frame) {
+    if (frame !== this.wanted) { this.rested = false; this.substitute = this.fromServer; }
+    this.wanted = frame; this.outside(frame === null);
+    if (frame === null) { this.abandon(); this.hideStill(); this.unlabel(); this.hooks.shown(this); return; }
+    this.advance();
+  }
+  advance() {
+    if (!this.attached || this.wanted === null) return;
+    if (this.fromServer) { void this.askServer(); return; }
+    if (this.shown === this.wanted) { this.confirmed(); return; }
+    const ready = this.near(this.served) && !this.rested;
+    if (ready || this.substitute || this.near(this.stillFrame ?? this.shown)) void this.askServer();
+    if (ready) { this.follow(); return; }
+    if (this.pending !== null) return; // one seek at a time; the newest frame follows it
+    this.endStep(); this.shown = null;
+    // A picture is reported before its seek is over. Reports get lost when seeks overlap, so
+    // the next one starts at `seeked`.
+    if (this.video.seeking) { this.limit(SLOW_MS); return; }
+    this.pending = this.wanted; this.aim(0);
+  }
+  // The <video> comes later, also when the server does not answer.
+  follow() {
+    this.endStep();
+    this.rest = setTimeout(() => { this.rest = null; this.rested = true; this.advance(); }, REST_MS);
+  }
+  aim(attempt) {
+    this.attempt = attempt; ++this.ticket;
+    this.video.currentTime = insideFrame(this.pending, this.source.fps, AIMS[attempt]);
+    this.expectPicture(this.ticket); this.limit(SLOW_MS);
+  }
+  limit(milliseconds) {
+    const {ticket} = this;
+    clearTimeout(this.timer); this.timer = setTimeout(() => this.notConfirmed(ticket), milliseconds);
+  }
+  expectPicture(ticket) {
+    this.video.requestVideoFrameCallback((now, {mediaTime}) => {
+      if (ticket !== this.ticket) return;
+      const frame = frameOfMediaTime(mediaTime, this.source.fps);
+      if (frame !== this.pending) { this.expectPicture(ticket); return; } // from before this seek
+      clearTimeout(this.timer); this.pending = null; this.shown = frame; this.unconfirmed = 0;
+      this.advance();
+    });
+  }
+  confirmed() {
+    this.endStep(); this.hideStill(); this.describe(this.shown); this.hooks.shown(this);
+    if (!this.near(this.served)) this.idle = setTimeout(() => this.askServer(), READY_MS);
+  }
+  notConfirmed(ticket) {
+    if (ticket !== this.ticket) return;
+    if (document.hidden) { this.abandon(); return; } // nothing is drawn; asked again when visible
+    if (this.video.seeking || this.video.readyState < 2) { // merely slow: keep waiting for the video
+      this.substitute = true; void this.askServer(); this.limit(SLOW_MS); return;
+    }
+    const current = this.pending !== null && this.pending === this.wanted;
+    if (current && this.attempt + 1 < AIMS.length) { this.aim(this.attempt + 1); return; }
+    this.abandon();
+    if (!current) { this.advance(); return; }
+    if (++this.unconfirmed >= MAX_UNCONFIRMED) { this.fromServer = true; this.hooks.serverFrames(this); }
+    this.substitute = true; void this.askServer();
+  }
+  abandon() { ++this.ticket; this.pending = null; clearTimeout(this.timer); this.endStep(); }
+  endStep() { clearTimeout(this.idle); clearTimeout(this.rest); this.rest = null; }
+  // Its picture is shown unless the <video> was first.
+  async askServer() {
+    if (this.request) return;
+    if (this.stillFrame === this.wanted) { this.describe(this.wanted); return; }
+    const controller = new AbortController(), request = this.request = {controller, needless: false}, frame = this.wanted;
+    try {
+      const response = await insist(`api/frame/${this.index}/${frame}`, {signal: controller.signal});
+      if (!response.ok) throw new Error((await response.json()).detail);
+      const image = await createImageBitmap(await response.blob());
+      if (controller.signal.aborted || request.needless || this.wanted === null || this.shown === this.wanted) image.close(); else this.draw(image, frame);
+    } catch (error) {
+      if (!controller.signal.aborted) this.hooks.failed(this, error);
+      return;
+    } finally { if (this.request === request) { this.request = null; this.served = frame; } }
+    if (this.wanted !== null && this.wanted !== frame) this.advance(); // the person has moved on meanwhile
+  }
+  // The picture changes together with its number; an <img> would still be loading.
+  draw(image, frame) {
+    this.still.width = image.width; this.still.height = image.height;
+    this.still.getContext('bitmaprenderer').transferFromImageBitmap(image);
+    this.still.hidden = false; this.stillFrame = frame;
+    this.describe(frame); this.hooks.shown(this);
+  }
+  // The <video> is shown from now on, so a picture that is still on its way would only be older.
+  hideStill() {
+    this.stillFrame = null; this.still.hidden = true;
+    if (this.request) this.request.needless = true;
+  }
+  describe(frame) {
+    this.root.dataset.frame = frame; this.root.dataset.picture = this.stillFrame === null ? 'video' : 'server';
+    const note = this.stillFrame !== null && this.substitute ? '（サーバーの画像）' : '';
+    this.caption.textContent = `元動画 ${clock(frame / this.source.fps)} · コマ ${frame}${note}`;
+  }
+  unlabel() { delete this.root.dataset.frame; this.caption.textContent = ''; }
+
+  // ---- playback
+  start(local, rate) {
+    this.abandon(); this.outside(false); this.unlabel(); this.wanted = null;
+    this.setRate(rate);
+    // The <video> usually has the paused picture already, so playing on from it needs no seek. Right
+    // after a small step the server's picture stays on top until the <video> has got there.
+    const {fps} = this.source, there = this.shown ?? Math.floor(this.position * fps + 0.01);
+    if (there !== roundHalfEven(local * fps)) this.jump(local);
+    if (!this.video.seeking) this.hideStill();
+    this.watch(); this.readAhead(true);
+    return this.video.play();
+  }
+  jump(local) {
+    this.shown = null;
+    if (this.video.seeking) { this.queued = local; return; }
+    this.queued = null; this.video.currentTime = local;
+  }
+  stop() { this.queued = null; this.video.pause(); this.readAhead(false); }
+  // Remember which frame is on screen, including the last one that arrives after pausing.
+  watch() {
+    if (typeof this.video.requestVideoFrameCallback !== 'function') return;
+    const ticket = ++this.ticket;
+    const next = (now, {mediaTime}) => {
+      if (ticket !== this.ticket) return;
+      this.shown = frameOfMediaTime(mediaTime, this.source.fps);
+      if (this.video.paused) { this.hooks.lateFrame(this); return; }
+      this.hooks.shown(this);
+      this.video.requestVideoFrameCallback(next);
+    };
+    this.video.requestVideoFrameCallback(next);
+  }
 }
 
 export class Playback {
-  constructor(container, onTime, onStatus, onSelect) {
-    this.container = container;
-    this.onTime = onTime;
-    this.onStatus = onStatus;
-    this.onSelect = onSelect;
-    this.selected = 0;
-    this.focus = true;
-    this.playing = false;
-    this.rate = 1;
-    this.time = 0;
-    this.loop = null;
-    this.generation = 0;
-    this.playEpoch = 0;
-    this.previewPending = false;
-    this.seekEpoch = 0;
-    this.tiles = [];
+  // hooks: time(time, playing), failed(message), broken(message) when pictures cannot be loaded, layout()
+  constructor(hooks) {
+    this.hooks = hooks; this.views = [];
+    this.selected = 0; this.compare = false; this.playing = false;
+    this.time = 0; this.extent = [0, 0]; this.rate = 1; this.range = null;
+    this.muted = false; this.volume = 0.7; this.epoch = 0;
   }
-  load(project, preservePlayback = false) {
-    if (preservePlayback && this.playing) {
-      this.project = project;
-      return;
-    }
-    this.pause(false);
-    this.project = project;
-    ++this.generation;
-    if (!this.tiles.length) {
-      project.sources.forEach((source, index) => {
-        const tile = document.createElement('article'); tile.className = 'viewer';
-        const head = document.createElement('div'); head.className = 'viewer-head';
-        const title = document.createElement('span'); title.textContent = source.camera_id;
-        const controls = document.createElement('div'); controls.className = 'viewer-controls';
-        const zoomReadout = document.createElement('span'); zoomReadout.className = 'zoom-readout'; zoomReadout.textContent = '100%';
-        const reset = document.createElement('button'); reset.textContent = '等倍'; reset.hidden = true;
-        reset.setAttribute('aria-label', `${source.camera_id} の拡大表示を等倍に戻す`);
-        const focus = document.createElement('button'); focus.className = 'focus-button'; focus.textContent = 'フォーカス';
-        focus.onclick = () => this.onSelect(index);
-        controls.append(zoomReadout, reset, focus); head.append(title, controls);
-        const picture = document.createElement('div'); picture.className = 'picture';
-        picture.title = 'Ctrl + ホイールでポインター位置を中心に拡大・縮小';
-        // The stream is attached by layout() only while this camera is shown.
-        const video = document.createElement('video'); video.preload = 'metadata'; video.muted = true; video.playsInline = true;
-        video.hidden = true;
-        const img = document.createElement('img'); img.alt = `${source.camera_id} の確認フレーム`;
-        const label = document.createElement('span'); label.className = 'frame-label';
-        picture.append(video, img, label); tile.append(head, picture); this.container.append(tile);
-        const tileState = {tile, picture, video, img, label, zoomReadout, reset, url: null,
-          loaded: false, frameRequest: null, view: {scale: 1, offsetX: 0, offsetY: 0}};
-        picture.addEventListener('wheel', event => this.zoom(index, event), {passive: false});
-        reset.onclick = () => this.resetZoom(index);
-        video.addEventListener('error', () => {
-          if (!tileState.loaded) return;
-          label.textContent = 'ブラウザがこの動画を再生できません。H.264 MP4を用意してください。停止フレームは確認できます。';
-          label.classList.add('error');
-          if (index === this.selected) { this.pause(false); this.onStatus(label.textContent, true); }
-        });
-        video.addEventListener('ended', () => {
-          if (index === this.selected && this.playing) {
-            if (this.loop) this.seekAndPlay(this.loop.start_sec);
-            else { this.time = source.duration_sec - this.project.sources[index].offset_sec; this.pause(); }
-          }
-        });
-        this.tiles.push(tileState);
-      });
-    }
-    this.time = clamp(this.time, ...project.extent);
-    this.layout(); this.seek(this.time);
+  viewHooks() {
+    return {
+      shown: view => { if (view === this.master) this.dropPrevious(); },
+      lateFrame: view => {
+        if (this.playing) return;
+        // The picture of the selected camera defines the time, unless the person has already moved on.
+        if (view !== this.master || view.rest !== null) { view.advance(); return; }
+        this.time = timeOfFrame(view.source, view.shown); this.showPaused(); this.emit();
+      },
+      lost: view => this.rearrange(() => view.reload()),
+      serverFrames: view => this.hooks.failed(
+        `${view.source.camera_id} は停止位置がブラウザで合わないため、停止中はサーバーの画像を表示します。`),
+      failed: (view, error) => {
+        if (error) { this.hooks.broken(`${view.source.camera_id} の停止画像を読めません（${error.message}）`); return; }
+        if (view === this.master && this.playing) this.pause();
+        this.hooks.broken(`${view.source.camera_id} の動画をこのブラウザで再生できません。停止画像は確認できます。`);
+      },
+    };
   }
-  visible(index) { return !this.focus || index === this.selected; }
-  // Only shown cameras hold a media stream and request paused frames; the others are released.
-  layout() {
-    this.container.classList.toggle('focus', this.focus);
-    this.tiles.forEach((tile, index) => {
-      const visible = this.visible(index);
-      tile.tile.hidden = !visible; tile.tile.classList.toggle('selected', index === this.selected);
-      if (visible) this.attach(tile, index); else this.release(tile);
-    });
-  }
-  attach(tile, index) {
-    if (tile.loaded) return;
-    tile.loaded = true;
-    tile.video.src = `/api/media/${index}`;
-  }
-  release(tile) {
-    if (!tile.loaded) return;
-    tile.loaded = false;
-    tile.frameRequest?.abort(); tile.frameRequest = null;
-    tile.video.pause(); tile.video.hidden = true;
-    // Removing src and calling load() drops the decoder, buffered data and the HTTP range stream.
-    tile.video.removeAttribute('src'); tile.video.load();
-    if (tile.url) URL.revokeObjectURL(tile.url);
-    tile.url = null; tile.img.removeAttribute('src'); tile.img.hidden = true;
-    tile.label.textContent = ''; tile.label.classList.remove('error');
-  }
-  loadedCameras() { return this.tiles.flatMap((tile, index) => tile.loaded ? [index] : []); }
-  select(index) { this.pause(false); this.selected = index; ++this.generation; this.layout(); this.seek(this.time); }
-  setFocus(focus) { this.pause(false); this.focus = focus; ++this.generation; this.layout(); this.seek(this.time); }
-  zoom(index, event) {
-    if (!event.ctrlKey && !event.metaKey) return;
-    event.preventDefault();
-    const tile = this.tiles[index], rect = tile.picture.getBoundingClientRect();
-    if (!rect.width || !rect.height || !event.deltaY) return;
-    const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
-    const delta = clamp(event.deltaY * units, -500, 500);
-    tile.view = zoomView(tile.view, Math.exp(-delta * 0.002),
-      (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
-    this.applyZoom(tile);
-  }
-  resetZoom(index) {
-    this.tiles[index].view = {scale: 1, offsetX: 0, offsetY: 0};
-    this.applyZoom(this.tiles[index]);
-  }
-  applyZoom(tile) {
-    const transform = `translate(${tile.view.offsetX * 100}%, ${tile.view.offsetY * 100}%) scale(${tile.view.scale})`;
-    tile.video.style.transform = transform; tile.img.style.transform = transform;
-    tile.zoomReadout.textContent = `${Math.round(tile.view.scale * 100)}%`;
-    tile.reset.hidden = tile.view.scale === 1;
-  }
-  seek(time) {
-    this.pause(false);
-    this.time = clamp(time, ...this.project.extent);
-    ++this.seekEpoch; // labels are reset below, so even a same-time seek needs a fresh preview
-    this.onTime(this.time, false);
-    this.tiles.forEach(({video, img, label}, index) => {
-      video.hidden = true;
-      if (this.visible(index)) { label.textContent = 'フレームを取得中…'; label.classList.remove('error'); }
-    });
-    this.schedulePreview();
-  }
-  schedulePreview() {
-    if (this.previewPending || this.previewTimer || this.playing) return;
-    this.previewTimer = setTimeout(() => { this.previewTimer = null; void this.preview(); }, 60);
-  }
-  async preview() {
-    this.previewPending = true;
-    const generation = this.generation, seekEpoch = this.seekEpoch, requestedTime = this.time, revision = this.project.revision;
-    await Promise.all(this.tiles.map(async (tile, index) => {
-      if (!this.visible(index)) return;
-      const request = new AbortController(); tile.frameRequest = request;
-      try {
-        const response = await fetch(`/api/frame/${index}?time=${requestedTime}&revision=${revision}`, {signal: request.signal});
-        if (generation !== this.generation || this.playing) return;
-        if (response.status === 204) { tile.img.hidden = true; tile.label.textContent = 'この時刻の映像はありません'; return; }
-        if (!response.ok) throw new Error((await response.json()).detail || 'プレビュー取得失敗');
-        const blob = await response.blob();
-        if (generation !== this.generation || this.playing) return;
-        if (tile.url) URL.revokeObjectURL(tile.url);
-        tile.url = URL.createObjectURL(blob); tile.img.src = tile.url;
-        tile.img.hidden = false;
-        tile.label.textContent = `frame ${response.headers.get('X-Frame-Index')} · ${timecode(requestedTime + this.project.sources[index].offset_sec)}`;
-      } catch (error) {
-        if (error.name === 'AbortError') return;
-        if (generation === this.generation && !this.playing) {
-          tile.label.textContent = error.message; tile.label.classList.add('error'); this.onStatus(error.message, true);
-        }
-      } finally {
-        if (tile.frameRequest === request) tile.frameRequest = null;
-      }
+  setViews(views) {
+    this.views = views;
+    views.forEach(view => view.video.addEventListener('ended', () => {
+      if (!this.playing || view !== this.master) return;
+      const {range} = this, last = timeOfFrame(view.source, view.source.frame_count - 1);
+      if (range?.repeat) { this.stopAt(range.start); void this.play(); } else { this.range = null; this.stopAt(last); }
     }));
-    this.previewPending = false;
-    if (seekEpoch !== this.seekEpoch || requestedTime !== this.time || generation !== this.generation) this.schedulePreview();
   }
-  pause(preview = true) {
-    ++this.playEpoch;
-    this.playing = false; cancelAnimationFrame(this.raf);
-    this.tiles.forEach(({video}) => video.pause());
-    if (this.project) {
-      this.onTime(this.time, false);
-      if (preview) this.seek(this.time);
+  get master() { return this.views[this.selected]; }
+  visible(view) { return this.compare || view === this.master; }
+
+  // Offsets may change while playing; the following cameras then catch up by themselves.
+  load(project) {
+    this.extent = project.extent;
+    this.views.forEach((view, index) => { view.source = project.sources[index]; });
+    if (this.playing) return;
+    this.time = clamp(this.time, ...this.extent); this.showPaused(); this.emit();
+  }
+  emit() { this.hooks.time(this.time, this.playing); }
+
+  // ---- which cameras are on screen. Only those are streamed.
+  layout() {
+    for (const view of this.views) {
+      const visible = this.visible(view);
+      view.root.classList.toggle('selected', view === this.master);
+      view.root.classList.remove('previous');
+      if (visible) { view.root.hidden = false; view.attach(); }
     }
+    // The camera being left stays on screen until the new one has a picture.
+    for (const view of this.views) {
+      if (this.visible(view) || !view.attached) continue;
+      if (this.master.ready) this.remove(view); else view.root.classList.add('previous');
+    }
+    this.applySound(); this.hooks.layout();
+  }
+  remove(view) { view.root.classList.remove('previous'); view.root.hidden = true; view.release(); }
+  dropPrevious() {
+    for (const view of this.views) if (view.root.classList.contains('previous')) this.remove(view);
+  }
+  rearrange(change) {
+    const {playing} = this;
+    if (playing) { ++this.epoch; cancelAnimationFrame(this.raf); this.playing = false; this.views.forEach(view => view.stop()); }
+    change(); this.layout();
+    if (playing && frameAt(this.master.source, this.time) !== null) void this.play();
+    else { this.showPaused(); this.emit(); }
+  }
+  select(index) { if (index !== this.selected) this.rearrange(() => { this.selected = index; }); }
+  setCompare(compare) { if (compare !== this.compare) this.rearrange(() => { this.compare = compare; }); }
+  setSound(muted, volume) { this.muted = muted; this.volume = volume; this.applySound(); }
+  applySound() {
+    for (const view of this.views) { view.video.muted = this.muted || view !== this.master; view.video.volume = this.volume; }
+  }
+
+  // ---- shared clock
+  showPaused() { for (const view of this.views) if (this.visible(view)) view.show(frameAt(view.source, this.time)); }
+  // Move without changing whether the match plays.
+  seek(time) {
+    if (!this.playing || frameAt(this.master.source, clamp(time, ...this.extent)) === null) { this.stopAt(time); return; }
+    this.moveTo(time);
+    for (const view of this.views) {
+      if (this.visible(view) && frameAt(view.source, this.time) !== null) view.jump(this.time + view.source.offset_sec);
+    }
+    this.emit();
+  }
+  moveTo(time) {
+    this.time = clamp(time, ...this.extent);
+    if (this.range && (this.time < this.range.start || this.time >= this.range.end)) this.range = null;
   }
   async play() {
-    if (this.playing) { this.pause(); return; }
-    const source = this.project.sources[this.selected];
-    const local = this.time + source.offset_sec;
-    if (local < 0 || local >= source.duration_sec) {
-      this.onStatus('選択カメラに映像がある時刻へ移動してください。', true); return;
-    }
-    clearTimeout(this.previewTimer); this.previewTimer = null;
-    ++this.generation;
-    const epoch = ++this.playEpoch;
-    const master = this.tiles[this.selected].video;
+    if (this.playing) return;
+    const {master} = this, {source} = master;
+    if (frameAt(source, this.time) === null) { this.hooks.failed(`${source.camera_id} にはこの時刻の映像がありません。`); return; }
+    const epoch = ++this.epoch;
+    this.playing = true; this.applySound(); this.emit();
     try {
-      master.currentTime = local; master.playbackRate = this.rate;
-      await master.play();
-      if (epoch !== this.playEpoch) return;
-      this.playing = true;
-      this.clock();
+      const started = master.start(this.time + source.offset_sec, this.rate);
+      for (const view of this.views) if (view !== master && this.visible(view)) this.follow(view);
+      await started;
     } catch (error) {
-      if (epoch !== this.playEpoch) return;
-      this.pause(); this.onStatus(`再生できません: ${error.message}`, true);
+      if (epoch !== this.epoch) return; // an interrupted start of an earlier playback
+      this.stopAt(this.time); this.hooks.failed(`再生できません（${error.message}）`); return;
     }
+    if (epoch === this.epoch) this.tick();
   }
-  seekAndPlay(time) { this.seek(time); void this.play(); }
-  clock() {
+  // Play one interval and stop on its last picture, or start it again.
+  playRange(start, end, repeat = false) {
+    this.range = {start, end, repeat};
+    if (this.playing) this.seek(start); else { this.time = clamp(start, ...this.extent); void this.play(); }
+  }
+  pause() {
     if (!this.playing) return;
-    const epoch = this.playEpoch;
-    const source = this.project.sources[this.selected];
-    const master = this.tiles[this.selected].video;
-    this.time = master.currentTime - source.offset_sec;
-    if (this.loop && this.time >= this.loop.end_sec) { this.seekAndPlay(this.loop.start_sec); return; }
-    this.tiles.forEach(({video, img, label}, index) => {
-      const camera = this.project.sources[index];
-      if (!this.visible(index)) return;
-      const local = this.time + camera.offset_sec;
-      if (local < 0 || local >= camera.duration_sec) {
-        video.pause(); video.hidden = true; img.hidden = true;
-        label.textContent = 'この時刻の映像はありません'; return;
-      }
-      img.hidden = true; video.hidden = false;
-      label.textContent = `${timecode(local)} · 再生中`;
-      if (index !== this.selected) {
-        if (Math.abs(video.currentTime - local) > 0.12 && !video.seeking) video.currentTime = local;
-        video.playbackRate = this.rate;
-        if (video.paused && !video.error) video.play().catch(error => {
-          if (epoch !== this.playEpoch) return;
-          this.pause(); this.onStatus(`比較カメラ ${camera.camera_id} を再生できません: ${error.message}`, true);
-        });
-      }
-    });
-    this.onTime(this.time, true);
-    this.raf = requestAnimationFrame(() => this.clock());
+    const {source, shown, position} = this.master;
+    // The picture on screen defines the time, so nothing moves when playback stops.
+    const known = shown !== null && Math.abs(shown / source.fps - position) < 0.25;
+    this.stopAt((known ? shown / source.fps : position) - source.offset_sec);
   }
-  setRate(rate) { this.rate = rate; this.tiles.forEach(({video}) => { video.playbackRate = rate; }); }
+  stopAt(time) {
+    if (this.playing) { ++this.epoch; this.playing = false; cancelAnimationFrame(this.raf); this.views.forEach(view => view.stop()); }
+    this.moveTo(time); this.showPaused(); this.emit();
+  }
+  toggle() { if (this.playing) this.pause(); else void this.play(); }
+  setRate(rate) {
+    if (rate === this.rate) return;
+    this.rate = rate; for (const view of this.views) view.setRate(rate);
+  }
+  tick() {
+    if (!this.playing) return;
+    const {source} = this.master;
+    this.time = this.master.position - source.offset_sec;
+    if (this.range && this.time >= this.range.end - 0.5 / source.fps) {
+      const {start, end, repeat} = this.range;
+      if (!repeat) { this.range = null; this.stopAt(end - 1 / source.fps); return; }
+      this.seek(start);
+    }
+    for (const view of this.views) if (view !== this.master && this.visible(view)) this.follow(view);
+    this.emit();
+    this.raf = requestAnimationFrame(() => this.tick());
+  }
+  // Small differences are closed by playing slightly faster or slower, without visible jumps.
+  follow(view) {
+    if (frameAt(view.source, this.time) === null) { view.stop(); view.outside(true); return; }
+    const local = this.time + view.source.offset_sec;
+    if (view.video.paused) {
+      const {epoch} = this;
+      view.start(local, this.rate).catch(error => {
+        if (epoch !== this.epoch) return;
+        this.pause(); this.hooks.failed(`${view.source.camera_id} を再生できません（${error.message}）`);
+      });
+      return;
+    }
+    const behind = local - view.position;
+    if (Math.abs(behind) <= RESYNC_SEC) view.setRate(this.rate * (Math.abs(behind) < 0.012 ? 1 : clamp(1 + behind, 0.88, 1.12)));
+    else if (!view.video.seeking) view.jump(local);
+  }
 }

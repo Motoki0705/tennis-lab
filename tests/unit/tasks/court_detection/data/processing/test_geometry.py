@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -63,7 +64,8 @@ def _authority() -> CourtPoseAuthority:
     )
 
 
-def _pose_safe_config():
+@cache
+def _pose_safe_config() -> CourtAugmentationConfig:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         config = compose(
             config_name="train",

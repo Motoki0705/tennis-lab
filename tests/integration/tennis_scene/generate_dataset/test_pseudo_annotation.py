@@ -14,7 +14,10 @@ from src.tennis_scene.generate_dataset.pseudo_annotation import (
 )
 from src.tennis_scene.schema import SceneResult
 from src.utils.io import load_json
-from tests.support.tennis_scene.annotations import publish_scene_to_clip_store
+from tests.support.tennis_scene.annotations import (
+    publish_scene_to_clip_store,
+    read_published_scene,
+)
 from tests.unit.tennis_scene.generate_dataset.conftest import (
     structured_dataset as structured_dataset,
 )
@@ -113,7 +116,7 @@ def _scene_receipt(store, archive):
     config = DirectAnnotationConfig(store.root / 'request.json', 'request', store.root / 'bundle.json', 'bundle',
         'stored_artifact', False, 'publication')
     people = make_people_config(store.root)
-    scene_receipt(store, config, 'request', archive, people=people)
+    scene_receipt(store, config, 'request', archive, people=people, settings={})
     return config, people
 
 
@@ -126,7 +129,7 @@ def test_publication_only_resume_rejects_incompatible_body_lineage(
     store, archive = _body_scene(_clip(structured_dataset), valid_scene_result, mode)
     config, people = _scene_receipt(store, archive)
     with pytest.raises(ValueError, match='body_parameters v2|features'):
-        saved_scene(store, config, 'request', people=people)
+        saved_scene(store, config, 'request', people=people, settings={})
 
 
 def test_current_body_publication_can_resume_and_reuse_without_inference(
@@ -136,7 +139,7 @@ def test_current_body_publication_can_resume_and_reuse_without_inference(
 
     store, archive = _body_scene(_clip(structured_dataset), valid_scene_result)
     config, people = _scene_receipt(store, archive)
-    recovered, receipt = saved_scene(store, config, 'request', people=people)
+    recovered, receipt = saved_scene(store, config, 'request', people=people, settings={})
     assert receipt['person_precision'] == {'dino_detector': 'fp32', 'vitpose': 'fp32'}
     assert recovered.num_frames == valid_scene_result.num_frames
     identity = {'schema': 'declared_component_pipeline_v1'}
@@ -262,11 +265,9 @@ def test_integrity_failure_propagates_without_completion_marker(structured_datas
     assert "FileIntegrityError" in load_json(annotations / "failure.json")["error"]
 
 
-def test_publication_preserves_the_store_and_slcs_follows_the_index(
+def test_publication_preserves_the_store_and_readers_follow_the_index(
     structured_dataset: Path, valid_scene_result: SceneResult,
 ) -> None:
-    from src.tasks.slcs.data.annotation import load_slcs_annotation
-    from src.tennis_scene.generate_dataset.manifest import ClipManifest
     clip = _clip(structured_dataset)
     export = publish_scene_to_clip_store(clip, CLIP_ID, valid_scene_result)
     index_before = (clip / "scene/scene.json").read_bytes()
@@ -276,7 +277,7 @@ def test_publication_preserves_the_store_and_slcs_follows_the_index(
     assert (clip / "scene/scene.json").read_bytes() == index_before
     marker = load_json(outcomes[0].annotation_path)
     assert marker["scene_result"] == str(export.relative_to(clip / "scene"))
-    loaded = load_slcs_annotation(ClipManifest.load(clip))
+    loaded = read_published_scene(clip)
     assert loaded.player_position.shape == valid_scene_result.player_position.shape
 
 

@@ -26,8 +26,8 @@ def test_cold_worker_initialization_cannot_change_scene_seed(monkeypatch):
         return Source()
 
     monkeypatch.setattr(parallel_runner, "_get_worker_scene_generator", build)
-    first = parallel_runner._generate_scene_task(7, {"run": {"seed": 42}}, "cpu")
-    warm = parallel_runner._generate_scene_task(7, {"run": {"seed": 42}}, "cpu")
+    first = parallel_runner._generate_scene_task(7, {}, "cpu", 42)
+    warm = parallel_runner._generate_scene_task(7, {}, "cpu", 42)
     assert first == warm
-    different = parallel_runner._generate_scene_task(7, {"run": {"seed": 43}}, "cpu")
+    different = parallel_runner._generate_scene_task(7, {}, "cpu", 43)
     assert different != first

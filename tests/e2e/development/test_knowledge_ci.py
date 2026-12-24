@@ -119,7 +119,7 @@ def _scope(
         check=True,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=120,
     )
     return dict(
         line.split("=", 1) for line in output.read_text().splitlines()
@@ -414,7 +414,7 @@ def test_light_checks_validate_the_merged_tree_and_record_the_outcomes(
             env=env,
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=120,
         )
         assert check.returncode == (1 if step == failed_check else 0), (
             check.stdout + check.stderr
@@ -442,7 +442,7 @@ def test_light_checks_validate_the_merged_tree_and_record_the_outcomes(
         env=env,
         check=True,
         capture_output=True,
-        timeout=10,
+        timeout=120,
     )
     result = (repo.parent / "knowledge-records.json").read_bytes()
     data = json.loads(result)

@@ -140,7 +140,7 @@ class StrongSort:
         return np.where(valid, distance, np.inf)
 
     def _pose_cost(self, features: DetectionFeatures, rows: NDArray[np.int64], tracks: list[_Track]) -> NDArray[np.float64]:
-        """Same local, last-observed pose evidence as Deep OC-SORT; track x row."""
+        """Local pose distance to each track's last real observation; track x row."""
         result: NDArray[np.float64] = np.zeros((len(tracks), len(rows)), np.float64)
         if self.config.pose_weight == 0:
             return result

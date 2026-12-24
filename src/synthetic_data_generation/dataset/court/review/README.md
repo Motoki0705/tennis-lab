@@ -108,7 +108,7 @@ train専用の計数・v3幾何を検証するが、全JPEGのdecodeは行わな
 scene cache2件、overlay並行2件を共有する。版・request・curve plan・資産・QA・descriptor・
 index・JPEG shardの変更はrevisionを変え、古い取得を拒否する。
 
-合成版・保存・生成コマンドの正本は[scale profile](../README.md#explicit-scale-comparison-profile)。
+合成版・保存・生成コマンドの正本は[scale profile](../README.md#explicit-scale-generation-profile)。
 方式やD2/D5/D6の最終採用はユーザーが比較後に親issueへ記録し、UIの閲覧から自動採用しない。
 
 ブラウザでのscale profileの受入検証は、生成済みの4scene×5方式を含むcatalogを指定した

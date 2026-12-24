@@ -19,13 +19,9 @@ from src.tennis_scene.analytics.metrics import (
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.analytics.serve_analysis import Fact, observe_serves
-from src.tennis_scene.analytics.statistics import (
-    Cell,
-    Subject,
-    _cell,
-    _serve_analysis_sample,
-)
+from src.tennis_scene.analytics.statistics import PracticalPopulation
 from src.tennis_scene.analytics.statistics_attribution import Attribution, Row, Tables
+from src.tennis_scene.analytics.statistics_cells import Cell, evaluate_cell
 from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
     Contact,
@@ -34,7 +30,12 @@ from src.tennis_scene.analytics.statistics_inputs import (
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import OUTCOME_GT_ATTEMPT_SOURCE
 from src.tennis_scene.analytics.statistics_outcomes import PointFacts, ShotFacts
-from tests.support.tennis_scene.analytics_statistics import MatchFixture
+from src.tennis_scene.analytics.statistics_point_samples import serve_analysis_sample
+from src.tennis_scene.analytics.statistics_samples import Subject
+from tests.support.tennis_scene.analytics_statistics import (
+    FIXTURE_GT_POLICY,
+    MatchFixture,
+)
 
 
 def _example(
@@ -228,6 +229,61 @@ def test_serve_course_and_first_in_rate_use_the_same_eligible_estimated_landing(
         assert practical.by_source == ({"estimated_landing": 1, "unverified_estimate": 1} if admitted else {})
 
 
+@pytest.mark.parametrize(
+    ("serves", "counted"),
+    [
+        pytest.param([("sequence", 1, "unknown"), ("sequence", 1, "in")], 1, id="unknown-then-sequence-number"),
+        pytest.param([("sequence", 1, "unknown"), ("manual", 1, "in")], 1, id="unknown-then-manual-number"),
+        pytest.param([("sequence", 1, "unknown"), ("result-only", 1, "in")], None, id="unknown-then-unusable-number"),
+        pytest.param([("manual", 1, "fault"), ("result-only", 1, "in")], 0, id="fault-then-unusable-number"),
+        pytest.param([("manual", 1, "fault"), ("manual", 1, "in")], None, id="results-conflict"),
+        pytest.param([("manual", 1, "in"), ("manual", 1, "in")], 0, id="results-agree"),
+        pytest.param([("manual", 1, "let"), ("manual", 1, "fault"), ("manual", 2, "in")], 1, id="after-a-let"),
+        pytest.param([("manual", 1, "unknown"), ("manual", 2, "in")], None, id="only-the-second-is-known"),
+    ],
+)
+def test_first_serves_are_the_attempts_that_the_players_saved_rate_counts(
+    serves: list[tuple[str, int, str]], counted: int | None,
+) -> None:
+    """Each case is one point: where the number comes from, the number and the result of its serves."""
+    fixture = MatchFixture(outcome_gt=FIXTURE_GT_POLICY)
+    fixture.gt_release()
+    clip = fixture.clip()
+    fixture.mappings(clip)
+    point = fixture.point(clip)
+    label = fixture.gt_label(point, "unknown")
+    attempts = []
+    for index, (source, number, result) in enumerate(serves):
+        event = fixture.event(point, 4 + 20 * index, "serve_overhead", -1)
+        fixture.attribute_to(event, "A")
+        attempt = fixture.attempt(point, event, number, "unknown" if source == "result-only" else result)
+        if source != "manual":
+            attempt["source_kind"] = MATCH_SEQUENCE_SOURCE
+        if source == "result-only":
+            # A person saw the result but did not number the serve. The sequence's number stays on it.
+            fixture.gt_attempt(label, event, None, result)
+        attempts.append(attempt["id"])
+
+    policy = InputPolicy.for_mode("gt", outcome_gt=fixture.outcome_gt)
+    practical = fixture.practical(policy)
+    # The observed facts alone cannot tell the counted serve.
+    assert [serve.number.value for serve in observe_serves(fixture.tables, practical)] == [
+        number for _, number, _ in serves
+    ]
+    first_serves = PracticalPopulation.of_match(fixture.tables, practical, policy).first_serves()
+    expected = {} if counted is None else {attempts[counted]: ("A1", serves[counted][2])}
+    assert {key: (serve.player, serve.result) for key, serve in first_serves.items()} == expected
+    _, cells = fixture.aggregate(practical=True)
+    [saved] = [
+        cell.record.practical_estimate for cell in cells
+        if (cell.record.metric_id, cell.record.subject_id) == ("serve.first_in_rate", "A1")
+    ]
+    assert saved is not None
+    assert (saved.numerator, saved.denominator) == (
+        sum(result == "in" for _, result in expected.values()), len(expected),
+    )
+
+
 def test_fitted_serve_landing_holds_both_course_readings_at_a_third_boundary() -> None:
     fixture = MatchFixture()
     fixture.tables["court_net_profiles"] = [{"id": 1, **SOFT_TENNIS_STANDARD.to_record()}]
@@ -288,9 +344,9 @@ def test_best_serve_course_projects_wrong_half_and_excludes_net_only_from_landin
     for best in (False, True):
         data = statistics_input(fixture.tables, input_policy=InputPolicy.for_mode("gt", best_estimate=best))
         [serve] = observe_serves(fixture.tables, data)
-        course = _serve_analysis_sample("serve.course_share", Subject("team", "A"), serve,
-                                        {**conditions, "serve_course": "t"})
-        speed = _serve_analysis_sample("serve.mean_speed", Subject("team", "A"), serve, conditions)
+        course = serve_analysis_sample("serve.course_share", Subject("team", "A"), serve,
+                                       {**conditions, "serve_course": "t"})
+        speed = serve_analysis_sample("serve.mean_speed", Subject("team", "A"), serve, conditions)
         assert speed.measurement == 90.0 and not speed.estimates
         if not best:
             assert course.reason == reason and not course.excluded and not course.estimates
@@ -342,11 +398,20 @@ def test_serve_side_holds_when_s4_contact_fit_spans_the_center() -> None:
     assert serve.score_side == "deuce"
     assert serve.side.value is None
     assert serve.side.missing_reason == "serve_contact_window_side_ambiguous"
-    sample = _serve_analysis_sample(
+    sample = serve_analysis_sample(
         "serve.mean_speed", Subject("team", "A"), serve,
         {"serve_side": "deuce", "point_outcome": "lost"},
     )
     assert sample.numerator_ids is None and sample.reason == serve.side.missing_reason
+
+
+def test_fitted_serve_of_the_previous_geometry_version_is_read_like_the_current_one() -> None:
+    point, geometry = _example()
+    [current] = observe_serves(*_input((point, geometry)))
+    geometry["definition_version"] = "s4_geometry.v5"
+    [previous] = observe_serves(*_input((point, geometry)))
+    assert current.side.value is not None and current.course.value is not None
+    assert (previous.side, previous.course, previous.speed_kmh) == (current.side, current.course, current.speed_kmh)
 
 
 def test_older_s4_geometry_keeps_an_explicit_serve_side_hold() -> None:
@@ -494,9 +559,9 @@ def test_best_estimate_uses_sequence_score_and_only_probable_extra_serves() -> N
         data = statistics_input(fixture.tables, input_policy=policy)
         subject = Subject("team", team)
         bins = {"serve_side": side, "point_outcome": outcome}
-        return _cell(
+        return evaluate_cell(
             METRIC_DEFINITIONS["serve.mean_speed"], subject,
-            (_serve_analysis_sample("serve.mean_speed", subject, serve, bins)
+            (serve_analysis_sample("serve.mean_speed", subject, serve, bins)
              for serve in observe_serves(fixture.tables, data)),
             {"bins": bins, "input_policy": policy.to_record()}, reference=True,
         )
@@ -545,9 +610,9 @@ def test_serve_metrics_keep_attempts_and_feature_coverage_separate() -> None:
     )))
     subject = Subject("team", "A")
     condition = {"serve_side": "deuce", "point_outcome": "lost"}
-    speed = _cell(
+    speed = evaluate_cell(
         METRIC_DEFINITIONS["serve.mean_speed"], subject,
-        (_serve_analysis_sample("serve.mean_speed", subject, serve, condition) for serve in serves),
+        (serve_analysis_sample("serve.mean_speed", subject, serve, condition) for serve in serves),
         {"bins": condition}, reference=True,
     )
     assert speed.record.value == 126
@@ -563,9 +628,9 @@ def test_serve_metrics_keep_attempts_and_feature_coverage_separate() -> None:
         "service_let": 1, "outside_serve_condition": 1, "other_service_team": 1,
     }
     p1 = Subject("player", "p1")
-    individual = _cell(
+    individual = evaluate_cell(
         METRIC_DEFINITIONS["serve.mean_speed"], p1,
-        (_serve_analysis_sample("serve.mean_speed", p1, serve, condition) for serve in serves),
+        (serve_analysis_sample("serve.mean_speed", p1, serve, condition) for serve in serves),
         {"bins": condition}, reference=True,
     )
     assert individual.record.source_ids["denominator_serve_attempt_ids"] == [101]
@@ -573,9 +638,9 @@ def test_serve_metrics_keep_attempts_and_feature_coverage_separate() -> None:
     assert individual.record.practical_estimate is not None and individual.record.practical_estimate.value == 108.0
     assert individual.unknown_by_reason["server_player_unknown"] == 2
     bins = {**condition, "serve_type": "serve_underhand"}
-    underhand = _cell(
+    underhand = evaluate_cell(
         METRIC_DEFINITIONS["serve.type_share"], subject,
-        (_serve_analysis_sample("serve.type_share", subject, serve, bins) for serve in serves),
+        (serve_analysis_sample("serve.type_share", subject, serve, bins) for serve in serves),
         {"bins": bins}, reference=True,
     ).record
     assert (underhand.value, underhand.numerator, underhand.denominator) == (0, 0, 3)
@@ -595,15 +660,15 @@ def test_serve_player_cells_keep_reviewed_server_conflicts_out_of_both_estimates
     metric = "serve.course_share"
     bins = {"serve_side": "deuce", "point_outcome": "lost", "serve_course": "body"}
     subject = Subject("player", "p1")
-    cell = _cell(
-        METRIC_DEFINITIONS[metric], subject, [_serve_analysis_sample(metric, subject, serve, bins)],
-        {"bins": bins}, practical_samples=[_serve_analysis_sample(metric, subject, serve, bins, practical=True)],
+    cell = evaluate_cell(
+        METRIC_DEFINITIONS[metric], subject, [serve_analysis_sample(metric, subject, serve, bins)],
+        {"bins": bins}, practical_samples=[serve_analysis_sample(metric, subject, serve, bins, practical=True)],
     )
     assert cell.record.denominator == 0
     assert cell.unknown_by_reason == {"reviewed_server_player_conflict": 1}
     practical = cell.record.practical_estimate
     assert practical is not None and (practical.value, practical.unknown_count) == (None, 1)
-    team = _serve_analysis_sample(metric, Subject("team", "A"), serve, bins)
+    team = serve_analysis_sample(metric, Subject("team", "A"), serve, bins)
     assert team.numerator_ids is not None
 
 
@@ -614,9 +679,9 @@ def test_serve_cells_exclude_a_known_other_player_before_holding_the_result() ->
     serve = replace(serve, practical_course=Fact(None, "practical_serve_landing_unresolved"))
     bins = {"serve_side": "deuce", "point_outcome": "lost", "serve_course": "body"}
     for practical in (False, True):
-        other = _serve_analysis_sample("serve.course_share", Subject("player", "p1"), serve, bins, practical=practical)
+        other = serve_analysis_sample("serve.course_share", Subject("player", "p1"), serve, bins, practical=practical)
         assert other.excluded and other.reason == "other_player"
-        own = _serve_analysis_sample("serve.course_share", Subject("player", "p2"), serve, bins, practical=practical)
+        own = serve_analysis_sample("serve.course_share", Subject("player", "p2"), serve, bins, practical=practical)
         fact = serve.practical_course if practical else serve.result
         assert not own.excluded and own.reason == fact.missing_reason
 

@@ -1,24 +1,42 @@
-# 作成から336時間のworktree期限削除
+# worktreeの期限削除
 
 メインcheckoutの `.claude/worktrees/` 配下にある、このrepoに登録されたworktreeを、
-作成から336時間（14日）以上経過した最初の日次実行で強制削除する。
-dirty・未追跡/ignored・未push/未merge・利用中・queue参照・Git操作中・通常のworktree lockは免除理由にしない。
-[担当の切替](../../README.md#担当の切替)で指定した保護ロックと、共通名簿の担当worktreeは対象外。名簿の読み取りに失敗した場合は削除を止める。
+作成から保持期間（168時間＝7日）以上経過した最初の日次実行で削除する。
+保持期間は [storage.py](storage.py) の `LIFETIME_HOURS` で設定する。期限は記録済みの作成時刻に
+保持期間を加えて実行ごとに求めるため、変更は既存の登録にも適用される。
+
+| 期限後の扱い | 条件 |
+|---|---|
+| 残す | 未保存の作業がある（下の3種類） |
+| 残す | `git worktree lock --reason agent-workflows <path>` の保護ロックがある。使い終えたら `git worktree unlock` で外す |
+| 残す | `agent-workflows` の名簿・印にある担当worktree。旧 `lead` の担当が終わるまでの経過措置 |
+| 削除せず失敗にする | 未保存の作業の有無や名簿を確認できない。ほかに未保存の作業が見つからず、ignored以外にGitが読めないディレクトリや、repositoryと認識できない内側の `.git` がある場合も含む（Gitはその中の作業を結果に含めない） |
+| 削除する | 上のどれにも当たらない。未push/未merge・ignoredのみ・利用中・queue参照・通常のworktree lockは残す理由にしない |
+
+| `unsaved` の値 | 数えるもの | 削除の対象に戻す方法 |
+|---|---|---|
+| `uncommitted` | 変更・ステージ済み・未追跡のファイル（ignoredを除く）、`assume-unchanged`・`skip-worktree` で隠れうる変更（sparse checkoutを含む）、rebase・mergeが退避した変更 | commitする、flagを外す、rebase・mergeを終える |
+| `unreachable_commits` | どのブランチ・タグ・リモートからもたどれないcommit。ディレクトリが無くなった登録でも調べる | ブランチを作る |
+| `nested_repository` | 初期化済みのsubmoduleや、gitlinkで記録した内側のrepository。中のcommitはworktreeと一緒に消えるため、内容によらず残す | 内側をpushしてから手動で削除する |
+
+worktreeを消してもブランチは残るので、ブランチ上の未pushのcommitは失われない。
+ignoredのディレクトリにあるrepositoryは、ほかのignoredと同じく保護しない。
+
+停止処理の間や隔離の直後に書かれた作業も、登録解除の前に調べ、見つかれば元のパスへ戻して失敗を返す。
+この場合、そのworktreeのプロセスとqueueのジョブはすでに停止している。次の実行からは停止も行わず残す。
 期限内の編集・commit・利用再開で期限を延長しない。個別承認は不要。
 
 ```bash
-spin worktrees scan
-spin worktrees cleanup --dry-run
-spin worktrees cleanup
-spin ops install worktree-cleanup
-spin ops on worktree-cleanup
-spin ops off worktree-cleanup
-spin ops run worktree-cleanup
-spin ops status worktree-cleanup
-spin ops logs worktree-cleanup --lines 100
+tl worktree-cleanup scan
+tl worktree-cleanup cleanup --dry-run
+tl worktree-cleanup cleanup
+tl ops install worktree-cleanup
+tl ops on worktree-cleanup
+tl ops off worktree-cleanup
+tl ops run worktree-cleanup
+tl ops status worktree-cleanup
+tl ops logs worktree-cleanup --lines 100
 ```
-
-旧世代の固定中は、旧版の掃除が共通名簿を見落とすため、`~/.config/agent-workflows/legacy-generation` が存在する間は日次サービスを起動しない。既に旧版が導入されたホストでは同じ条件を user unit のドロップインにも設定し、`systemctl --user daemon-reload` 後に `systemctl --user cat tennis-lab-worktree-cleanup.service` で確認する。固定中に手動の期限削除を行わない。旧版を指定する個別の ExecStart 上書きがあれば、保護に対応した版へ移すまで条件を解除しない。
 
 timerは毎日 **04:30 Asia/Tokyo**。`Persistent=true` により停止中に逃した発火を補う。
 ON/OFF/status等の契約は [ops_control](../ops_control/README.md)。`agents` 集合には含めない。
@@ -34,7 +52,7 @@ serviceと手動のspin入口は `tl worktree-cleanup` で起動する（[運用
 [inventory.py](inventory.py) が `.git/worktrees/<id>` の開いたディレクトリにLinux `statx` を実行し、
 birth timeを取得する。既存worktreeも同じ方法で移行する。取得不能のときだけ削除ツールの初観測時刻を
 `source=first_observed` として保存する。mtime/ctime・最古commit・reflogは作成日時に使わない。
-最初に記録した根拠と期限を維持し、後日のbirth timeの取得可否で期限をリセットしない。
+最初に記録した作成時刻と根拠を維持し、後日のbirth timeの取得可否で作成時刻をリセットしない。
 
 状態は `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents/worktree-cleanup/<repo-key>/`。
 repo-keyはGit common directoryから算出し、別cloneの状態を分離する。
@@ -81,28 +99,28 @@ scanで登録消失を観測した記録は再利用せず、同じ管理名・i
 削除途中の実体の復旧記録は残し、消失した登録への操作権限だけを失効させる。
 scan/dry-runは初観測記録・レポートと対象のGit管理UUIDを永続化する。作業内容・Git参照・稼働jobは変更しない。
 対象外のworktreeにはUUIDを作らない。UUID導入前でbirth timeも不明な旧記録は再作成と区別できないため、UUID付き個体の初観測から
-14日とし、旧inodeだけを根拠に早期削除しない。UUID導入後は欠落scanの有無に依存しない。
+保持期間を数え、旧inodeだけを根拠に早期削除しない。UUID導入後は欠落scanの有無に依存しない。
 
 `report-latest.json` と標準出力のJSONは、`created_at` / `source` / `deadline` / `decided_at`、
 `target`（安全な対象範囲）/ `expired` / `selected`、`discarded_changes` を持つ。
-変更にはignored・submodule・隠すindex flagも含む。Git操作中などで確認不能ならnullと理由を示す。
-変更確認の失敗で期限を免除しない。`results` と追記型 `results.jsonl` はpath・HEAD・判定UTC・
+変更にはignored・submodule・隠すindex flagも含む。`unsaved` は上の表の残す理由で、
+あれば `protected_by` が `unsaved-work` になる。確認不能ならどちらもnullと理由を示し、期限後は削除せず非0で返す。`results` と追記型 `results.jsonl` はpath・HEAD・判定UTC・
 削除成否・エラーを残す。作業ファイルのバックアップは作らない。
 
-`cleanup --dry-run` の `stop_preflight` はrunner記録・registry・現在のprocessと観測済みPIDを
-読み取り、対象run・記録なし委任・`reference_gate`（参照と読取不能の診断）を表示する。
+`cleanup --dry-run` の `stop_preflight` はrunner記録・training queue・現在のprocessと観測済みPIDを
+読み取り、対象run・`reference_gate`（参照と読取不能の診断）を表示する。
 既に隔離されていれば隔離パスを、隔離前なら元パスを調べ、`stage=after_quarantine` / `before_quarantine`
 で区別する。関係するrunner記録の破損・来歴不明や、関連PIDの参照確認不能は非0で返す。
-関連未観測の `uninspectable` だけでは非0にしない。runnerのstatus/stop・signal・停止記録の修復・
-registry更新は行わない。実際の停止・隔離後の参照消失・削除成功はdry-runでは確定できない。
+関連未観測の `uninspectable` だけでは非0にしない。runnerのstatus/stop・signal・停止記録の修復は
+行わない。実際の停止・隔離後の参照消失・削除成功はdry-runでは確定できない。
 
 ## 停止と再実行
 
-[registry.py](registry.py) は共通名簿 `agent-workflows/leads.sqlite3` の `leads.cwd` を読み取り専用で照合する。共通名簿の保存先が異なる場合にも、Git の管理ディレクトリに `agent-workflows.active` があれば保護する。スキャン後に担当が決まる場合に備え、停止・隔離前にも照合する。旧名簿 `parent-sessions/registry.json` はv1の本体とv2の索引・本体に対応する。対象に旧担当・引継ぎ待ちの有効な作業場所、別に確保されたワーカーのworktreeや未終了ジョブがあれば停止しない。書き込み・解除・未完了トランザクションの修復は行わない。
+[registry.py](registry.py) は共通名簿 `agent-workflows/leads.sqlite3` の `leads.cwd` を読み取り専用で照合する。共通名簿の保存先が異なる場合にも、Git の管理ディレクトリに `agent-workflows.active` があれば保護する。スキャン後に担当が決まる場合に備え、停止・隔離前にも照合する。名簿への書き込み・解除は行わない。未保存の作業も、削除intentの保存前・停止前・隔離前・登録解除前に確認し直す。
 
-[run_records.py](run_records.py) は旧担当の解除後も、旧委任・レビュー・判定の保存先と旧名簿に登録された実行先を照合する。終了と回収を確認できない旧実行は、対象の作業場所の削除を止める。研究実行は `logs/*` と対象プロセスの `AGENT_RUNTIME_RUN_DIR` から探し、停止前に対象のcwdを、停止後に終了・回収とrunner/CLI/groupの消滅を確認する。
+[run_records.py](run_records.py) は研究実行を `logs/*` と対象プロセスの `AGENT_RUNTIME_RUN_DIR` から探し、停止前に対象のcwdを、停止後に終了・回収とrunner/CLI/groupの消滅を確認する。対象を指す記録が既知の研究プロファイルでなければ、runnerへ送らず削除を止める。
 state root全体の再帰走査や、workflow自身の `result.json` の読み込みは行わない。
-破損したrunner記録は、registryと独立した `invocation.json` のcwdから対象との関係を分類し、
+破損したrunner記録は、結果とは別に書かれる `invocation.json` のcwdから対象との関係を分類し、
 `stop_diagnostics` に場所・理由・根拠を表示する。対象外と確認できた記録はそのworktreeの削除を止めず、
 関係する記録と関係不明の記録は明示失敗にする。processが継承した環境変数だけでrunnerの所属を決めない。
 
@@ -114,7 +132,7 @@ UIDにかかわらず関連を観測したprocessについて、`/proc/<pid>/cwd
 確認不能なら非0で返す。Git登録解除・実体削除の直前にも確認する。既に隔離済みの再実行にも同じゲートを適用する。
 
 関連は、停止準備・隔離前後に対象への参照を観測したPIDとその観測済み親子連鎖、および
-担当名簿、runner、training queueの管理記録から求める。
+runnerとtraining queueの管理記録から求める。
 対象への参照を持たず外へchdirした子も、観測済みなら停止を試み、停止失敗を保持する。
 観測できず対象の参照もない孤児は削除ゲートに含めない。ホスト全体で孤児の不在を証明する処理は行わない。
 別UIDという理由だけで関連PIDを除外せず、停止権限がなければ失敗にする。世代を特定できない管理PIDは
@@ -155,15 +173,16 @@ NOREPLACEで元へ戻す。復旧先が占有されていれば上書きせず `
 後継を復旧して旧個体の消失が確認されたintentは `superseded` とし、削除成功とは記録しない。
 正常に隔離した旧個体は、元のパスからの新規起動を遮断して停止を再確認する。
 続いて、開いてidentityを確認した旧Git管理ディレクトリの内容だけをfd相対で削除して登録を解除し、
-fdベースのrmtreeで隔離実体を削除する。パスから登録を選び直す `git worktree remove` は使用しない。
+[隔離した木の削除](#隔離した木の削除)で隔離実体を消す。パスから登録を選び直す `git worktree remove` は使用しない。
 管理名が同時に再作成されても新登録に触れないよう、空の旧管理ディレクトリ自体は残す。
 空ディレクトリは登録worktreeとして列挙されず、Gitの通常のprune/GCで整理される。
 中断後は保存phase・実体identity・現在のGit登録を再照合して不足分だけを行う。
 他のmissing worktreeを巻き込む全体pruneはしない。
 
 メインcheckout・対象範囲外のworktree・パス途中のsymlinkは削除しない。
-実体内のsymlink（共有 `.venv` 等）はリンクだけを削除し、参照先をたどらない。
 別の登録worktreeを含む祖先の削除と、途中で別個体になったパスも拒否して理由を記録する。
+登録worktreeの一番上、またはそこまでの途中のディレクトリに所有者の読みか検索の権限がないと、
+登録の一覧を作れず、ほかのworktreeの掃除とレポートの出力も行わずに失敗する。
 worktree削除ではbranchを消さない。merge済branchの整理は既存 [cleanup](../cleanup/README.md) の
 `apply-auto` をそのまま使う（別timerの次回実行、または明示実行）。
 
@@ -171,10 +190,25 @@ worktree削除ではbranchを消さない。merge済branchの整理は既存 [cl
 `--repo` と `--state-dir` は両コマンドに指定できる。時計の差替えはテスト用Python APIでのみ行う。
 `--repo` はlauncherのrepoと同じGit共通ディレクトリのcheckoutに限る。別cloneにはそのcloneのlauncherを使う。
 
+### 隔離した木の削除
+
+[removal.py](removal.py) が、開いたディレクトリからの相対操作で1階層ずつ消す。再帰せず、
+同時に開くディレクトリの数も深さによらず一定なので、深い木でも失敗しない。
+
+| 木の中にあるもの | 扱い |
+|---|---|
+| 所有者の読み・書き・検索の権限が欠けた、自分のディレクトリ（tl-runtimeが0o555にした世代のコピーなど） | 開いたまま個体とマウントを照合し、そのディレクトリだけに所有者のrwxを加えて消す |
+| ファイル・symlink・ハードリンク | その名前だけを消す。権限は変えず、リンク先（共有 `.venv` 等）もたどらない |
+| マウントされたディレクトリ・ファイル | 中身も権限も変えずに失敗にする。`umount` すれば次の実行で消える |
+| 途中で別の実体に替わったもの、権限を変えられないもの | 失敗にする |
+
+失敗したworktreeは、残りを `.expired-<id>` に置いたまま `results` の `error` に木の中の場所と理由を書く。
+それまでに消した分は戻らない。ほかのworktreeの処理とレポートの出力は続け、次の実行が残りから再開する。
+
 ## 検証
 
 ```bash
-.venv/bin/python -m pytest -n 4 tests/e2e/agents_ops/test_worktree_cleanup.py tests/e2e/agents_ops/test_worktree_generation_races.py tests/e2e/agents_ops/test_ops_control.py tests/e2e/agents_ops/test_cleanup.py
+.venv/bin/python -m pytest -n 4 tests/unit/agents_ops/test_worktree_tree_removal.py tests/e2e/agents_ops/test_worktree_removal_mounts.py tests/e2e/agents_ops/test_worktree_cleanup.py tests/e2e/agents_ops/test_worktree_generation_races.py tests/e2e/agents_ops/test_ops_control.py tests/e2e/agents_ops/test_cleanup.py
 ```
 
 一時repo・worktree、注入時計、隔離registry、fake runner/queue/processを使用する。

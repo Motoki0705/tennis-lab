@@ -27,6 +27,7 @@ from src.tasks.ball_detection.data.windows.all_frames import (
     owner_starts,
     training_packs,
 )
+from src.tasks.ball_detection.data.windows.teacher_frames import TeacherFrames
 from src.utils.io import save_json_atomic
 
 ALL_FRAME_MANIFEST_SCHEMA = "ball_dataset_windows"
@@ -111,12 +112,15 @@ def build_records(
     *,
     split: str | None = None,
     targets: dict[str, TemporalTargets] | None = None,
+    teacher_frames: TeacherFrames | None = None,
 ) -> list[dict[str, Any]]:
     records = []
     for key, selected in sorted(inputs.clips.items()):
         if split is not None and selected.split != split:
             continue
         data = temporal_targets(inputs, key)
+        if teacher_frames is not None:
+            data = teacher_frames.restrict(key, data)
         spans = common_intervals(data.axis, config)
         if not spans:
             continue
@@ -244,7 +248,11 @@ def manifest_summaries(
 
 
 def prepare_windows(
-    inputs: TrainingInputs, output: Path, *, configs: Sequence[AllFrameWindowConfig]
+    inputs: TrainingInputs,
+    output: Path,
+    *,
+    configs: Sequence[AllFrameWindowConfig],
+    teacher_frames: TeacherFrames | None = None,
 ) -> None:
     if not configs or len({c.window_length for c in configs}) != len(configs):
         raise ValueError("Declare distinct window lengths")
@@ -256,10 +264,12 @@ def prepare_windows(
     if not output.is_absolute():
         raise ValueError("Use a new absolute output outside the input datasets")
     require_external_outputs(inputs.roots.values(), output)
+    if teacher_frames is not None:
+        teacher_frames.check(inputs)
     output.mkdir(parents=True, exist_ok=False)
     incomplete = output / "PREPARATION_INCOMPLETE"
     incomplete.touch()
-    records = build_records(inputs, configs[0])
+    records = build_records(inputs, configs[0], teacher_frames=teacher_frames)
     clips = [
         dict(clip=r["clip"], rgb_shard_sha256=r["rgb_shard_sha256"]) for r in records
     ]
@@ -279,6 +289,8 @@ def prepare_windows(
                 clips=clips,
                 summaries=manifest_summaries(records, config, mode),
             )
+            if teacher_frames is not None:
+                plan["teacher_frames"] = teacher_frames.model_dump(mode="json")
             save_json_atomic(plan, output / f"{mode}_T{config.window_length}.json")
     TrainingInputs.reopen(inputs.snapshot())
     incomplete.unlink()

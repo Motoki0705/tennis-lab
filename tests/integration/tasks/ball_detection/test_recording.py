@@ -92,6 +92,7 @@ def recording(tmp_path: Path) -> Generation:
     save_json_atomic(events, root / "ai_annotation/ball_events/clip_001.json")
     save_json_atomic(
         dict(
+            schema_version=1,
             clip_id=name,
             created_by="fixture",
             coordinate_system="native_pixels_top_left",

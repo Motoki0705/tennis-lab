@@ -12,6 +12,8 @@ import { LandingPlot } from "./landing-plot";
 import { AnalysisSection } from "./section";
 
 const SECOND_SERVE_COLOR = "#4b5563";
+/** A serve whose number is unknown is neither a 1st nor a 2nd serve. */
+const UNKNOWN_SERVE_COLOR = "#d1d5db";
 
 function Figure({ label, share, unit }: { label: string; share: Share; unit: "本" | "点" }) {
   const text = shareText(share, unit);
@@ -32,6 +34,7 @@ export function ServeSection({ page, player, open }: { page: AnalysisPage; playe
   const serve = page.byPlayer[player.id].serve;
   const color = player.side ? SIDE_COLOR[player.side] : "var(--muted-foreground)";
   const sides = SERVE_SIDES.filter((side) => serve.sides[side].firstIn.n > 0 || serve.sides[side].won.n > 0);
+  const landingColor = { 1: color, 2: SECOND_SERVE_COLOR, unknown: UNKNOWN_SERVE_COLOR };
   const linked = serve.landings.filter((landing) => landing.pointId !== null);
   return (
     <AnalysisSection id="serve" title="サーブ" estimated={serve.estimated}>
@@ -73,13 +76,16 @@ export function ServeSection({ page, player, open }: { page: AnalysisPage; playe
                   x: landing.x,
                   y: landing.y,
                   call: landing.result === "in" ? "in" : "out",
-                  color: landing.serveNumber === 2 ? SECOND_SERVE_COLOR : color,
+                  color: landingColor[landing.serveNumber ?? "unknown"],
                   onSelect: landing.pointId === null ? null : () => open({ kind: "point", pointId: landing.pointId!, shotId: landing.shotId }),
                 }))}
               />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                 <span className="flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: color }} />1st</span>
                 <span className="flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: SECOND_SERVE_COLOR }} />2nd</span>
+                {serve.landings.some((landing) => landing.serveNumber === null) && (
+                  <span className="flex items-center gap-1"><span className="size-2.5 rounded-full ring-1 ring-foreground/30" style={{ background: UNKNOWN_SERVE_COLOR }} />1st・2nd不明</span>
+                )}
                 <span className="flex items-center gap-1"><span aria-hidden className="font-bold text-status-critical">×</span>フォルト</span>
               </div>
             </div>

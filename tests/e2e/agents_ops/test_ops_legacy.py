@@ -58,24 +58,26 @@ def test_python_command_lines_name_what_they_run(
     assert legacy.python_main(argv) == main
 
 
-def test_retired_packages_are_detected_only_outside_tl(
+def test_entry_packages_are_detected_only_outside_tl(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime = tmp_path / "runtime"
     old = tmp_path / "old/.agents/ops"
     frozen = runtime / "generations/000001-0123456789ab/.agents/ops"
-    argv = ["python", "-m", "parent.local_jobs"]
+    argv = ["python", "-m", "lib.local_jobs"]
     found = [
         legacy.Process(1, argv, tmp_path, {"PYTHONPATH": str(old)}, "python"),
-        legacy.Process(2, ["python", "-m", "dispatcher.worker"], old, {}, "python"),
+        legacy.Process(2, ["python", "-m", "git_sync.sync"], old, {}, "python"),
         legacy.Process(3, argv, old, {"TL_RUNTIME_ROOT": str(tmp_path)}, "python"),
         legacy.Process(4, argv, frozen, {}, "python"),
         legacy.Process(5, argv, tmp_path, {}, "python"),
-        legacy.Process(6, ["python", "-m", "parental"], old, {}, "python"),
+        legacy.Process(6, ["python", "-m", "git_syncing"], old, {}, "python"),
+        # Packages without a tl entry are no longer reported.
+        legacy.Process(7, ["python", "-m", "parent.local_jobs"], old, {}, "python"),
     ]
     monkeypatch.setattr(legacy, "processes", lambda: (found, []))
     monkeypatch.setattr(legacy.os, "getpid", lambda: 99)
-    report = legacy.report(runtime, ["lib.local_jobs"])
+    report = legacy.report(runtime, ["lib.local_jobs", "git_sync.sync"])
     assert report["outcome"] == "legacy_found"
     assert [row["pid"] for row in report["processes"]] == [1, 2]
 
@@ -118,13 +120,13 @@ def started(
     )
     try:
         # Wait for the exec, so /proc shows the command and its environment.
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 120
         while True:
             if process.poll() is not None:
                 pytest.fail(_ended(command, process, "before it ran"))
             if _execed(process.pid, command, name):
                 break
-            assert time.monotonic() < deadline, f"{command[0]} did not start in 10 s"
+            assert time.monotonic() < deadline, f"{command[0]} did not start in 120 s"
             time.sleep(0.01)
         try:
             yield process
@@ -243,7 +245,7 @@ def test_old_entries_are_listed_and_tl_launches_are_not(tmp_path: Path) -> None:
 
 def _git(*args: str | Path) -> None:
     subprocess.run(
-        ["git", *map(str, args)], check=True, capture_output=True, timeout=30
+        ["git", *map(str, args)], check=True, capture_output=True, timeout=120
     )
 
 

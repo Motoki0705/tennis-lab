@@ -17,7 +17,7 @@ from src.tasks.court_detection.model_io.contracts import (
     CourtModelSpec,
 )
 from src.utils.data.augmentation import IMAGENET_MEAN, IMAGENET_STD
-from src.utils.geometry.image_size import resize_short_side_aligned
+from src.utils.geometry.image_size import ResizeMapping, resize_short_side_aligned
 from src.utils.inference_recording import span
 
 
@@ -65,7 +65,7 @@ __all__ = ["PreparedCourtImage", "prepare_court_image", "prepare_court_input"]
 class PreparedCourtImage:
     images: Tensor
     original_size_hw: tuple[int, int]
-    source_from_model_xy: tuple[float, float]
+    source_from_model: ResizeMapping
     content_size_hw: tuple[int, int]
 
 
@@ -74,11 +74,9 @@ def prepare_court_input(image: np.ndarray | Image.Image, *, spec: CourtModelSpec
     """Match the checkpoint's validation geometry, including pose patch padding."""
     if not spec.pose_long_side:
         images, height, width = prepare_court_image(image, short_side=spec.short_side, device=device)
-        model_height, model_width = images.shape[-2:]
-        return PreparedCourtImage(images, (height, width),
-                                  ((width - 1) / max(model_width - 1, 1),
-                                   (height - 1) / max(model_height - 1, 1)),
-                                  (model_height, model_width))
+        size, model_size = (height, width), (images.shape[-2], images.shape[-1])
+        mapping = ResizeMapping.edge_aligned(source_size_hw=size, resized_size_hw=model_size)
+        return PreparedCourtImage(images, size, mapping, model_size)
     if isinstance(image, Image.Image):
         if image.mode != "RGB":
             raise CourtModelIOError("Court PIL images must use RGB mode")
@@ -99,5 +97,5 @@ def prepare_court_input(image: np.ndarray | Image.Image, *, spec: CourtModelSpec
     tensor = TF.normalize(TF.to_tensor(padded), IMAGENET_MEAN, IMAGENET_STD)
     with span("transfer", model="Court"):
         images = tensor[None].to(device)
-    return PreparedCourtImage(images, (height, width), (1 / scale, 1 / scale),
+    return PreparedCourtImage(images, (height, width), ResizeMapping((1 / scale, 1 / scale)),
                               (content_height, content_width))

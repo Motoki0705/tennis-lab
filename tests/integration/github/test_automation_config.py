@@ -171,7 +171,13 @@ def test_labeler_workflows_support_events_and_manual_verification() -> None:
         encoding="utf-8"
     )
 
-    assert "pull_request_target:" in pull_request_workflow
+    assert "pull_request:" in pull_request_workflow
+    label_job = yaml.safe_load(pull_request_workflow)["jobs"]["label"]
+    assert " ".join(label_job["if"].split()) == (
+        "github.event_name == 'workflow_dispatch' || "
+        "(github.event.pull_request.head.repo.full_name == github.repository && "
+        "github.actor != 'dependabot[bot]')"
+    )
     assert "workflow_dispatch:" in pull_request_workflow
     assert "pr_number:" in pull_request_workflow
     assert "issues:" in issue_workflow

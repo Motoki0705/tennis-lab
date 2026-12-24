@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
-    import sys
+    import sys  # type: ignore[unreachable]
 
     sys.stderr.write(
         '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
@@ -136,6 +136,7 @@ def jobs_root(explicit: Path | None = None) -> Path:
     elif configured := os.environ.get(LOCAL_JOB_ENV_VAR):
         root = Path(configured)
     else:
+        # The name predates the common lead; existing jobs stay at this path.
         root = state_root() / "parent-sessions/local-jobs"
     if not root.is_absolute():
         raise ValueError(f"{LOCAL_JOB_ENV_VAR} must be absolute")

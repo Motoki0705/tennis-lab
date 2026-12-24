@@ -324,12 +324,12 @@ def test_court_publishes_valid_row_when_another_clip_has_nonfinite_output(
     forwards: list[int] = []
 
     class Court(_StaticPoseModel):
-        def forward(self, images: torch.Tensor, *args: Any, **kwargs: Any) -> CourtModelOutput:
-            forwards.append(len(images))
-            output = super().forward(images, *args, **kwargs)
+        def forward(self, x: torch.Tensor, *args: Any, **kwargs: Any) -> CourtModelOutput:
+            forwards.append(len(x))
+            output = super().forward(x, *args, **kwargs)
             logits = dict(output.dense_logits)
-            logits["kp"] = images.new_zeros((len(images), 14, *images.shape[-2:]))
-            bad = images[:, 0, 0, 0] < 0
+            logits["kp"] = x.new_zeros((len(x), 14, *x.shape[-2:]))
+            bad = x[:, 0, 0, 0] < 0
             assert output.pose is not None
             pose = output.pose.values
             if fault == "line":

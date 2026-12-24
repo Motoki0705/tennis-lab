@@ -104,6 +104,19 @@ test("API matches without a date stack up newest import first, then by id", () =
   ]);
 });
 
+test("the match list names registered players and never shows a player ID", () => {
+  const roster = (players: [string, boolean][]) => {
+    const [group] = sidebarMatchGroups([{
+      id: "m-1", title: "match_001", playedOn: null, importedAt: "2026-12-05T08:04:56Z",
+      players: players.map(([displayName, nameIsPlaceholder]) => ({ id: displayName, displayName, nameIsPlaceholder, role: null })),
+    }]);
+    return group.matches[0].roster;
+  };
+  assert.equal(roster([["佐藤", false], ["田中", false], ["鈴木", false], ["高橋", false]]), "佐藤・田中・鈴木・高橋");
+  assert.equal(roster([["佐藤", false], ["person_07", true], ["田中", false], ["person_11", true]]), "佐藤・田中・ほか2人");
+  assert.equal(roster([["person_01", true], ["person_02", true]]), undefined);
+});
+
 test("the match list marks the open match and has no shortcuts below it", () => {
   const groups = [{
     key: "2026-11",

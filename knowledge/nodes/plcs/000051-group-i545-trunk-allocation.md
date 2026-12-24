@@ -33,6 +33,8 @@ tags:
 
 ## まとめ
 
+**訂正（2026-12-24）:** 全runがchunkを一度も読まず、固定データだけで学習していた。同じデータどうしなので、配分の比較はそのまま使える。結論2の「data-rich」は誤り。結論3で悪化の原因とした「チャンクローテーション」は起きておらず、違いは早期終了の有無だけである。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 #545: EX10 と**パラメータ数を完全一致**（split 系 77.845M）させたまま、共有深さ H と分岐深さ S を `H + 2S = 12` で振り、shared↔separate スペクトル上の最適配分を定量化した。初回 PR では S=5..1 の内部点を取得し、追加 follow-up で欠けていた **S=6/H=0 fully separate 端点**、**S=0/H=12 純共有端点**、および **S=4/H=4 wide 化**を取得した。全 run 共通: `data=chunked_multiview_sequence_bs8`（data-rich、val/test は固定 scene_dir で直接比較可）・effective batch=8・`seq_len_range=[64,256]`・`loss=canonical_rot`・**early-stop OFF / 200ep 完遂**（#539 の early-stop 交絡を排除）。
 
 | run | S（分岐） | H（共有） | params | 回転°（mean/med） | 位置m（mean/med） | 角@15° | 位置@0.5m |

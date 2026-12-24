@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 
+@pytest.mark.local_data
 def test_real_subset_import_retains_full_geometry(tmp_path: Path) -> None:
     source_value = os.environ.get("NHT_SOURCE_WORKSPACE")
     if not source_value:

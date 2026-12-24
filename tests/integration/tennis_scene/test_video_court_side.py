@@ -640,6 +640,9 @@ def test_shared_marker_requires_an_admitted_clip_and_its_published_component(tmp
         publish_annotation,
     )
     from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+    from src.tennis_scene.pipeline.provenance.saved_configuration import (
+        portable_settings,
+    )
 
     pipeline, _, sources, court, pins = prefix_stores(tmp_path, monkeypatch, "conflict", registered=True)
     dataset = tmp_path / "match_001"
@@ -663,7 +666,7 @@ def test_shared_marker_requires_an_admitted_clip_and_its_published_component(tmp
     other_marker = b.scene_dir / "annotation.json"
     other_marker.parent.mkdir(parents=True, exist_ok=True)
     write_json_atomic(other_marker, {**json.loads(marker.read_text()), "clip_id": CLIPS[1],
-                                     "publication_identity_sha256": document_digest(identity),
+                                     "publication_identity_sha256": document_digest(portable_settings(identity, dataset)),
                                      "clip_manifest_sha256": b.manifest_sha256, "media_sha256": b.media_sha256})
     with pytest.raises(ReconstructionUnavailable, match="court_side_video_shared_conflict"):
         completed_annotation(b, identity)

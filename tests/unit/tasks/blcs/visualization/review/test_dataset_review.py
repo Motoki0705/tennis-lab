@@ -24,7 +24,7 @@ SCENE = "scene_000000"
 FORMS = ("single_object",)
 
 _data_availability = pytest.mark.skipif(
-    not (DATA_ROOT / "blcs").is_dir(), reason="BLCS dataset is unavailable"
+    not (DATA_ROOT / "blcs/single_object/scenes" / SCENE).is_dir(), reason="BLCS dataset is unavailable"
 )
 
 

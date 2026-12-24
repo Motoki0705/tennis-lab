@@ -43,8 +43,10 @@ def shared(tmp_path_factory):
                 "generation.val_rallies=1",
                 "generation.test_rallies=1",
                 "generation.workers=1",
-                # Keep multi-flight validation/test rallies after truncation.
+                # Keep multi-flight validation/test rallies after truncation, which
+                # the toss of an opening serve would fill on its own.
                 "generation.seed=992",
+                "rally.serve_probability=0.0",
                 "generation.min_frames=32",
                 "rally.max_total_frames=256",
             ],
@@ -86,6 +88,8 @@ def test_net_preset_saves_both_physical_outcomes_and_reproduces_coordinates(tmp_
         bounces = np.flatnonzero(record.event_kind == EVENT_KINDS.index("bounce"))
         bounce = bounces[bounces > net][0]
         side = np.sign(record.event_position[shot, 1])
+        opens_with_serve = record.event_kind[0] == EVENT_KINDS.index("toss")
+        assert (row["serve_draws"] is not None) == opens_with_serve
         x, y, z = record.event_position[net]
         assert abs(y) <= 0.030001
         assert rally.events[record.event_frames()[net]] & 4
@@ -411,6 +415,36 @@ def test_shared_training_roundtrip(
         predict_file(
             checkpoint, source, destination, device="cpu", seed=42, batch_size=2
         )
+
+
+def test_dry_run_records_that_nothing_was_validated(shared, tmp_path):
+    root, _ = shared
+    with initialize_config_dir(version_base=None, config_dir=CONFIGS):
+        config = compose(
+            config_name="train",
+            overrides=[
+                f"paths.data_root={root}",
+                f"paths.output_root={tmp_path}",
+                "run.output_dir=dry",
+                "run.dry_run=true",
+                "training.batch_size=2",
+                "training.cpu_threads=1",
+                "model.width=16",
+                "model.layers=1",
+                "model.heads=2",
+                "model.rope_dim=8",
+                "model.ffn_dim=64",
+                "data.window.length=32",
+                "data.window.max_length=64",
+            ],
+        )
+    state = json.loads((run_training(config) / "state.json").read_text())
+    assert state == {
+        "status": "trained",
+        "step": 1,
+        "best_step": 0,
+        "best_val_rmse": None,
+    }
 
 
 @pytest.mark.parametrize(

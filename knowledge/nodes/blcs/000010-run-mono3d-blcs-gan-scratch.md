@@ -67,6 +67,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 GAN を **from-scratch** で入れた対照 run。決定論的 transition (start_epoch=100) で ep0-99 純教師あり (振幅確立) → ep100 から GAN 起動。物理 from-scratch ([[run-mono3d-blcs-bcast-v4-physics]]) が振幅崩壊で 2.438m に悪化したのに対し、GAN from-scratch は **2.060m** と物理より軽症だが、fine-tune ([[run-mono3d-blcs-gan-ft-v3]] 1.548m) にも純教師あり200ep ([[run-mono3d-blcs-bcast-v3-simfix]] 1.845m) にも劣る。real-clip ジッターはむしろ悪化 (jerk 0.280→0.384)。**「fine-tune > from-scratch」の教訓は GAN でも成立**。
 

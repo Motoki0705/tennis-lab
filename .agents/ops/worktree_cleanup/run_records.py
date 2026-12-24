@@ -1,76 +1,21 @@
-"""Bounded common-runner discovery, with independent worktree attribution."""
+"""Bounded research-runner discovery, with independent worktree attribution."""
 
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
 from lib.agent_settings import PROFILES
 from lib.json_values import object_value
-from lib.opsproc import _live_group_members
 from runtime.context import runner_command
 
 from . import processes
-from .registry import registered_runs
 from .storage import CleanupError, read_json, unique
 
-# These are runner directories, not workflow result.json files. Never recurse
-# through arbitrary state/scratch trees (which also contain broken test data).
-RUN_LOCATIONS = (
-    "logs/*",
-    "parent-sessions/worker-runs/*/*",
-    "parent-sessions/reviews/*/agent-runtime",
-    "parent-sessions/reviews/*/attempts/*/agent-runtime",
-    "parent-sessions/reviews/*/launches/*/agent-runtime",
-    "parent-sessions/progressions/*/review-*/agent-runtime",
-    "parent-sessions/progressions/*/review-*/launches/*/agent-runtime",
-    "review/runs/*/agent-runtime",
-    "review-evaluation/*/runs/*/agent-runtime",
-    "dispatcher/judgements/*/agent-runtime",
-    "dispatcher/workers/*/*/runtime",
-    "lead/*/issue-*/workers/*/turn-*",
-    "lead/*/issue-*/reviews/*/run",
-)
-
-
-def reclaimed_legacy_log(directory: Path, record: dict[str, Any]) -> bool:
-    """Check old v1 evidence locally. A research runner cannot inspect these roles."""
-    settings = record["contract"].get("settings")
-    runner, agent = record.get("runner"), record.get("process")
-    if (
-        not isinstance(settings, dict)
-        or "profile" not in settings
-        or (settings["profile"], settings.get("agent"), settings.get("role"))
-        not in (
-            (None, "codex", "implementation"),
-            (None, "claude", "parent"),
-            ("review", "codex", "review"),
-            ("review", "claude", "review"),
-            ("issue_judgement", "codex", "issue_judgement"),
-        )
-        or type(record.get("schema_version")) is not int
-        or record["schema_version"] != 1
-        or not isinstance(record.get("run_id"), str)
-        or not record["run_id"]
-        or record.get("run_dir") != str(directory)
-        or record.get("result") not in ("completed", "failed")
-        or record.get("cleanup_complete") is not True
-        or runner is None
-        or not processes.valid_identity(runner)
-        or processes.process_identity(runner["pid"]) == runner
-    ):
-        return False
-    if agent is None:
-        return record["result"] == "failed" and record.get("agent_spawned") is False
-    return bool(
-        # Early v1 reviews saved process identity before adding agent_spawned.
-        record.get("agent_spawned", settings["profile"] == "review") is True
-        and processes.valid_identity(agent)
-        and processes.process_identity(agent["pid"]) != agent
-        and not _live_group_members(agent["pid"])
-    )
+# Runner directories, not workflow result.json files. Never recurse through
+# arbitrary state/scratch trees (which also contain broken test data).
+RUN_LOCATION = "logs/*"
 
 
 class Runtime:
@@ -132,40 +77,21 @@ class RunRecords:
     def __init__(self, state_root: Path) -> None:
         self.root = state_root
 
-    def directories(self) -> dict[Path, set[str] | None]:
-        # None permits a research run. A set marks legacy-only storage and
-        # carries any independent worktree evidence from the old registry.
-        directories: dict[Path, set[str] | None] = {}
-        for pattern in RUN_LOCATIONS:
-            for directory in self.root.glob(pattern):
-                if any(
-                    p.is_symlink()
-                    for p in (directory, *directory.parents)
-                    if p != self.root.parent
-                ):
-                    continue
-                if any(
-                    (directory / name).exists()
-                    for name in ("result.json", "invocation.json")
-                ):
-                    directories[directory] = None if pattern == "logs/*" else set()
-        for directory, cwd in registered_runs(self.root):
-            expected = directories.get(directory) or set()
-            if cwd is not None:
-                if not isinstance(cwd, str) or not Path(cwd).is_absolute():
-                    raise CleanupError("invalid legacy run checkout")
-                expected.add(cwd)
-            directories[directory] = expected
+    def directories(self) -> set[Path]:
+        directories = set()
+        for directory in self.root.glob(RUN_LOCATION):
+            if any(
+                p.is_symlink()
+                for p in (directory, *directory.parents)
+                if p != self.root.parent
+            ):
+                continue
+            if any(
+                (directory / name).exists()
+                for name in ("result.json", "invocation.json")
+            ):
+                directories.add(directory)
         return directories
-
-    def _matches(self, directory: Path, cwd: str, root: Path) -> bool:
-        # Automated reviews ran in the workspace above the detached PR checkouts.
-        return processes.within(cwd, root) or (
-            Path(cwd) == root.parent
-            and root.parent.name.startswith("review-")
-            and re.fullmatch(r"pr-[1-9][0-9]*", root.name) is not None
-            and directory.is_relative_to(self.root / "parent-sessions/progressions")
-        )
 
     def select(
         self,
@@ -175,44 +101,33 @@ class RunRecords:
         discovered_only: bool = False,
     ) -> tuple[list[Path], list[dict[str, Any]], list[str]]:
         root = contract_root or physical
-        directories = {} if discovered_only else self.directories()
-        for directory in processes.run_directories(physical):
-            # Tools can inherit this env from an agent running in another cwd.
-            # It locates a record; only the contract/registry attributes it.
-            directories.setdefault(directory, None)
+        directories = set() if discovered_only else self.directories()
+        # Tools can inherit this env from an agent running in another cwd.
+        # It locates a record; only the contract attributes it.
+        directories |= processes.run_directories(physical)
         selected, errors = [], []
         diagnostics: list[dict[str, Any]] = []
-        for directory, expected in sorted(directories.items()):
+        for directory in sorted(directories):
             try:
                 record = read_json(directory / "result.json")
                 cwd = record.get("contract", {}).get("cwd")
                 if not isinstance(cwd, str) or not Path(cwd).is_absolute():
                     raise CleanupError("missing absolute runner contract.cwd")
-                if (
-                    expected
-                    and any(processes.within(value, root) for value in expected)
-                    and not self._matches(directory, cwd, root)
-                ):
-                    raise CleanupError(
-                        "runner contract conflicts with registered worktree"
-                    )
-                if self._matches(directory, cwd, root):
+                if processes.within(cwd, root):
                     settings = record["contract"].get("settings")
                     if (
-                        expected is None
-                        and isinstance(settings, dict)
+                        isinstance(settings, dict)
                         and isinstance(settings.get("profile"), str)
                         and settings["profile"] in PROFILES
                         and settings.get("agent") == PROFILES[settings["profile"]]
                     ):
                         selected.append(directory)
-                    elif not reclaimed_legacy_log(directory, record):
-                        errors.append(
-                            f"unfinished run or unknown legacy runner: {directory}"
-                        )
+                    else:
+                        # Only a known research profile may be sent to the runner.
+                        errors.append(f"unknown runner profile: {directory}")
             except (OSError, ValueError, CleanupError, AttributeError) as exc:
                 # invocation.json is written independently of the mutable result.
-                evidence = set(expected or ())
+                evidence: set[str] = set()
                 invocation_error = None
                 try:
                     cwd = (
@@ -227,7 +142,7 @@ class RunRecords:
                     invocation_error = str(other)
                 relation = (
                     "related"
-                    if any(self._matches(directory, value, root) for value in evidence)
+                    if any(processes.within(value, root) for value in evidence)
                     else "unrelated"
                     if evidence
                     else "unknown"

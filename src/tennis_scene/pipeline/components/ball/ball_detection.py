@@ -207,6 +207,11 @@ class BallDetectionModule(InferenceComponent[BallDetectionInput, BallDetectionOu
                 "ball_detection.normalize_imagenet does not match the saved "
                 f"checkpoint preprocessing ({predictor.image_normalization.enabled})."
             )
+        if predictor.image_size_hw != self.config.image_size:
+            raise ValueError(
+                f"ball_detection.image_size {self.config.image_size} does not match the "
+                f"input size of the checkpoint's training {predictor.image_size_hw}."
+            )
         if (predictor.configured_frames, predictor.adapter.spec.in_channels) != (self.config.num_frames, self.config.input_channels):
             raise ValueError("Ball checkpoint channels/T do not match the explicit scene configuration")
         if predictor.adapter.spec.model_name != self.config.model_type:

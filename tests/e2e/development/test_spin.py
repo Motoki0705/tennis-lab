@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -348,11 +350,118 @@ def test_lint_can_check_an_explicit_path() -> None:
     assert "All checks passed" in result.stdout
 
 
+@pytest.mark.parametrize(
+    ("arguments", "checks_imports"),
+    [([], True), ([".spin/cmds.py"], False), (["--changed", "--base", "HEAD"], False)],
+)
+def test_only_full_lint_also_checks_repository_imports(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str], checks_imports: bool
+) -> None:
+    lint = runpy.run_path(str(REPO_ROOT / ".spin/cmds.py"))["lint"]
+    monkeypatch.setitem(
+        lint.callback.__globals__, "_changed_python_files", lambda base: ("src/a.py",)
+    )
+    commands: list[list[str]] = []
+
+    def capture(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append([str(part) for part in command])
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", capture)
+
+    result = CliRunner().invoke(lint, arguments)
+
+    assert result.exit_code == 0, result.exception
+    assert commands[0][1:4] == ["-m", "ruff", "check"]
+    assert commands[1:] == (
+        [[sys.executable, "-m", "scripts.check_imports"]] if checks_imports else []
+    )
+
+
 def test_typecheck_can_check_an_explicit_path() -> None:
     result = _run_spin("typecheck", ".spin/cmds.py")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Success: no issues found" in result.stdout
+
+
+@pytest.fixture
+def typed_checkout(tmp_path: Path) -> Path:
+    """A small project checked with this repository's command and mypy settings."""
+    (tmp_path / ".spin").mkdir()
+    shutil.copyfile(REPO_ROOT / ".spin/cmds.py", tmp_path / ".spin/cmds.py")
+    shutil.copyfile(REPO_ROOT / "pyproject.toml", tmp_path / "pyproject.toml")
+    files = {
+        "src/court.py": (
+            "class Court:\n"
+            "    width: float = 8.23\n\n"
+            "def scaled(court: Court, factor: float) -> float:\n"
+            "    return court.width * factor\n"
+        ),
+        "src/caller.py": (
+            "from src.court import Court, scaled\n\n"
+            "def area(court: Court) -> float:\n"
+            "    return scaled(court, factor=2.0) * court.width\n"
+        ),
+        # A value of another type is not a mismatch between modules.
+        "src/reused.py": "def label() -> str:\n    value = 1\n    value = str(value)\n    return value\n",
+        "src/tennis_scene/visualization/blender/shots/scene.py": "bpy.ops.wm.quit_blender()\n",
+        # The commit hook does not report an untyped test, but its calls are still checked.
+        "tests/test_court.py": (
+            "from src.court import Court, scaled\n\n"
+            "def test_scaled():\n"
+            "    assert scaled(Court(), factor=1.0) == Court().width\n"
+        ),
+    }
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return tmp_path
+
+
+def _cross_module_typecheck(repo: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "spin", "typecheck", "--cross-module"],
+        cwd=repo, check=False, capture_output=True, text=True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("renamed", "code"),
+    [
+        (("factor: float", "ratio: float"), "call-arg"),
+        (("width: float", "widths: float"), "attr-defined"),
+        (("def scaled(court: Court, factor: float)", "def scaled(court: Court)"), "call-arg"),
+    ],
+    ids=["argument", "attribute", "removed-argument"],
+)
+def test_cross_module_typecheck_finds_callers_left_behind_by_a_rename(
+    typed_checkout: Path, renamed: tuple[str, str], code: str
+) -> None:
+    before = _cross_module_typecheck(typed_checkout)
+    assert before.returncode == 0, before.stdout + before.stderr
+
+    source = typed_checkout / "src/court.py"
+    text = source.read_text(encoding="utf-8")
+    assert renamed[0] in text
+    source.write_text(text.replace(*renamed), encoding="utf-8")
+    after = _cross_module_typecheck(typed_checkout)
+
+    assert after.returncode == 1, after.stdout + after.stderr
+    for caller in ("src/caller.py:4", "tests/test_court.py:4"):
+        assert any(
+            line.startswith(caller) and line.endswith(f"[{code}]")
+            for line in after.stdout.splitlines()
+        ), after.stdout
+
+
+@pytest.mark.parametrize("other", ["--all", ".spin/cmds.py"])
+def test_cross_module_typecheck_has_a_fixed_target(other: str) -> None:
+    result = _run_spin("typecheck", "--cross-module", other)
+
+    assert result.returncode == 2
+    assert "cannot be used together" in result.stderr
 
 
 def test_changed_mode_rejects_an_unknown_git_base() -> None:

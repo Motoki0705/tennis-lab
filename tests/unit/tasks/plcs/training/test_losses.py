@@ -396,6 +396,56 @@ def test_reprojection_weight_contributes_to_combined_loss() -> None:
     torch.testing.assert_close(losses["total"], 2.0 * losses["reprojection"])
 
 
+def test_mixed_precision_predictions_enter_every_term_in_float32() -> None:
+    target_position, target_rotation, target_canonical = (
+        value.detach().float() for value in _predicted_pose()
+    )
+    world_pose = canonical_pose_to_world_pose(
+        target_canonical, target_position, target_rotation
+    )
+    predictions = [
+        (value + 0.07).to(torch.bfloat16)
+        for value in (target_position, target_rotation, target_canonical)
+    ]
+    loss_fn = PLCSLoss(
+        replace(
+            _loss_config(),
+            angle_weight=1.0,
+            canonical_pose_weight=1.0,
+            reprojection_weight=1.0,
+        )
+    )
+
+    def terms(dtype: torch.dtype, *, autocast: bool) -> dict[str, torch.Tensor]:
+        position, rotation, canonical = (value.to(dtype) for value in predictions)
+        with torch.autocast("cpu", dtype=torch.bfloat16, enabled=autocast):
+            prepared = loss_fn.prepare_inputs(
+                pred_position=position,
+                pred_rotation=rotation,
+                target_position=target_position,
+                target_rotation=target_rotation,
+                pred_canonical_pose=canonical,
+                target_human_kp_3d=world_pose,
+                padding_mask=None,
+                reprojection_target=_reprojection_target(world_pose),
+            )
+        return {name: value for name, value, _ in prepared.terms}
+
+    expected = terms(torch.float32, autocast=False)
+    actual = terms(torch.bfloat16, autocast=True)
+
+    assert set(expected) == {
+        "position",
+        "rotation",
+        "angle",
+        "canonical_pose",
+        "reprojection",
+    }
+    for name, value in expected.items():
+        assert value > 0, name
+        assert torch.equal(actual[name], value), name
+
+
 def test_enabled_reprojection_requires_pose_and_target_bundle() -> None:
     loss_fn = PLCSLoss(replace(_loss_config(), reprojection_weight=1.0))
     position = torch.zeros(1, 1, 3)

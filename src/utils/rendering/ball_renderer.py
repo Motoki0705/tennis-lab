@@ -158,42 +158,6 @@ class BallRenderer:
         """
         self.style = style or BallStyle()
 
-    def render_ball_2d(
-        self,
-        ax: Axes,
-        position: np.ndarray,
-        *,
-        style_override: BallStyle | None = None,
-        label: str | None = None,
-        zorder: int = 10,
-    ) -> PathCollection:
-        """Render a single ball position in 2D.
-
-        Args:
-            ax: Matplotlib axes to draw on.
-            position: Ball position (x, y) or (x, y, z).
-            style_override: Override default style.
-            label: Optional label for legend.
-            zorder: Z-order for layering.
-
-        Returns:
-            PathCollection from scatter plot.
-
-        """
-        style = style_override or self.style
-        pos = np.atleast_2d(position)
-
-        return ax.scatter(
-            pos[:, 0],
-            pos[:, 1],
-            c=style.ball_color,
-            s=style.ball_size,
-            zorder=zorder,
-            label=label,
-            edgecolors="black",
-            linewidths=1,
-        )
-
     def render_ball_3d(
         self,
         ax: Axes3D,

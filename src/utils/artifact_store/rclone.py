@@ -18,7 +18,7 @@ _PUBLISH_MOVE_MAX_ATTEMPTS = 13
 _PUBLISH_MOVE_RETRY_DELAY_SECONDS = 5.0
 _MOVE_SOURCE_MISSING_RE = re.compile(
     r"rclone moveto failed with exit code 1: "
-    r"(?:\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} )?"
+    r"(?:\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} )?(?:CRITICAL: )?"
     r"Source doesn't exist or is a directory and destination is a file"
 )
 
@@ -154,4 +154,11 @@ class RcloneArtifactStore(ArtifactStore):
             raise ArtifactStoreError(
                 f"local artifact root is not a regular directory: {self.local_root}"
             )
-        self._run("copy", str(self.local_root), self.remote_uri)
+        # A log that grows during the copy is saved up to its size at the start.
+        # Without the option rclone reports such a file as an error.
+        self._run(
+            "copy",
+            "--local-no-check-updated",
+            str(self.local_root),
+            self.remote_uri,
+        )

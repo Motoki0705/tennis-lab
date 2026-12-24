@@ -120,7 +120,7 @@ class ReviewedPlay:
         if not deciding_active or cause in ("unknown", "double_fault") or label.get("undetermined_reason"):
             return False
         if last:
-            if cause == "other" and label["cause_detail"] not in (None, "failed_to_clear_no_net"):
+            if cause == "other" and not self.gt.names_failed_shot:
                 return False
             expected = "legal" if cause == "unreturned" else cause
             return self.deciding_id in (None, shot.id) and result == expected

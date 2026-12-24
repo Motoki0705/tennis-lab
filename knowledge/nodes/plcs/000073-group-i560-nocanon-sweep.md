@@ -35,6 +35,8 @@ tags:
 
 ## まとめ
 
+**訂正（2026-12-24）:** 全runがchunkを一度も読まず、固定データだけで学習していた。同じデータどうしなので、この比較と結論は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 #545 で見えた「`H>0`（共有 trunk）で位置が急落する」現象の**原因切り分け**。canonical pose head / pose-naturalness aux を消し（`model.predict_canonical_pose=false`, `loss=no_canonical`）、H/S 配分（S=6/H=0, S=5/H=2, S=4/H=4, S=0/H=12）× rotation 強度の 2 ウェーブ計 8 本。共通プロトコルは #545 と同一（`chunked_multiview_sequence_bs8`, eff batch=8, `seq_len_range=[64,256]`, 200ep, early-stop OFF）。
 
 | run | S/H | rotation | 回転°(mean/med) | 位置m(mean/med) | 角@15° | 位置@0.5m |

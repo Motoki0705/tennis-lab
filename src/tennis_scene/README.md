@@ -45,9 +45,14 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
 入口は同期クリップを書き出して検証します。Codex は1クリップの全視点を1回で見て、
 [注釈の定義](match_pipeline/ai_annotation_schema.md)に沿ってボール、イベントとポイントの結果を推定します。
 続いて共有コート、ドリフト、人物の検出・姿勢・外見を調べ、Codex の各カメラのボール位置から共有コート向きを決めます。
-`no_active_ball` のフレームはそのカメラのボール観測から除きます。向きを決められない場合は、理由を記録して停止します。
-多視点の3D候補と時間追跡から公開する選手を選び、`prepare_geometry/<clip>` で校正に共有コート向きを適用します。
-ここで再投影とドリフト、コート向きに使った観測と校正を照合します。選手の3D候補には同じ校正で関節の再投影と観測の支持を確認します。
+`no_active_ball` のフレームはそのカメラのボール観測から除きます。向きは試合の全クリップで共通です。
+観測が足りない、または向きの差が小さくて単独では決まらないクリップは試合全体の判定を使い、クリップと理由を
+`progress.json` の `court_side` 段の `clips_using_video_decision` に記録します。試合全体で決まらない場合、
+クリップ単独の判定が試合全体と矛盾する場合、クリップの観測がどの向きにも合わない場合は、理由を記録して停止します。
+ボールの3Dが1フレームも求まらないクリップは、後の `ball_3d` 段で停止します。
+`prepare_geometry/<clip>` で校正に共有コート向きを適用し、再投影とドリフト、コート向きに使った観測と校正を照合します。
+`camera_clock` で[カメラの時刻のずれ](#カメラの時刻合わせ)を測り、ボールと選手の三角測量に同じ値を使います。
+多視点の3D候補と時間追跡から公開する選手を選びます。選手の3D候補には同じ校正で関節の再投影と観測の支持を確認します。
 固定した向きから勝者と決定打のコート側を変換し、推定後に人のスコアとの整合性を記録します。
 ボールの三角測量には向きの判定と同じ Codex 注釈を使い、カメラ順、行列、注釈のハッシュを照合します。
 身体を復元して選手、ボール3D、詳細イベントをひとつのシーンにまとめ、選手ID、試合目録、指定された統計を順に作ります。
@@ -66,6 +71,7 @@ Codex 本体はモデル API に接続します。注釈中のコマンドはネ
 実装を更新して `Match build inputs or settings changed. Choose a new output.` と表示された場合、
 目録を公開済みなら、`python -m src.tennis_scene.analytics match-build run` にその試合を指定します。
 新しい統計出力先と採否方針を選ぶと、目録から分析を続けられます。
+幾何や3Dの計算も新しい実装でやり直す場合は、[注釈と検出を引き継いで作り直します](#値が変わる変更を採用した後に試合を作り直す)。
 試合の完成時は、作業ディレクトリから採用中の索引が参照する世代を目録にまとめ、完成した試合ディレクトリを一度に公開します。
 公開シーンのボール座標と軌道には Codex 注釈のハッシュ、モデル、effort を保存します。
 中断からの再開に必要な途中の世代とロックは作業ディレクトリに残ります。
@@ -85,6 +91,47 @@ AI注釈は試行ごとにこの期限を適用します。ほかの段では期
 所要は入力の長さ、視点数、再利用できる成果物で変動するため、登録時の所要見積もりは省略します。
 終了原因レビューの画面と動画を準備する間は分析段の期限を適用します。URLを表示してから保存を待つ間は段の期限を停止し、
 保存後に分析段の期限を新しく開始します。
+
+### カメラの時刻合わせ
+
+`sync.json` のずれは1試合でカメラごとに一定で、クリップの書き出しは最も近い元フレームを選びます。
+カメラの時計の速さが違うと、同じ番号のフレームでも撮影時刻が数フレームずれます。
+`camera_clock` 段は、書き出しの丸めを `clip.json` から計算し、残りのずれを試合ごとに1回、注釈ボールから推定します。
+モデルはカメラごとの直線（開始時のずれと速さの差）で、`observed` の位置だけを使います。
+
+- **時刻の基準**は先頭のカメラです。3Dの各フレームはそのカメラの撮影時刻を表し、イベントのフレーム番号もそのまま使います。
+- **三角測量**では、他のカメラの2Dを前後の2フレームから直線で補間します。どちらかが欠測のとき、クリップの外になるとき、
+  そのフレーム自体が欠測のときは、そのカメラを使いません。選手は同じカメラの隣り合うフレームの検出枠をつないで補間します。
+- **2Dの表示用の値**（`ball_uv`、`human_kp_2d`）は、各カメラの元のフレームの画素のままです。
+
+推定値、使ったクリップ数とフレーム数、信頼幅、直線からの外れ、推定に使っていないクリップでの再投影誤差を
+`scene/camera_clock.json` に保存します。次の場合は補正せず、警告を出して `status` に理由を残します。
+
+| `status` | 意味 |
+|---|---|
+| `applied` | 補正した |
+| `insufficient_data` | 3視点以上で観測できたフレームが60以上あるクリップが6未満、またはボールが写るクリップの足りないカメラがある（カメラごとの数は `report.camera_clips`） |
+| `not_converged` | 推定が収束しない |
+| `imprecise` | ずれの95%信頼幅が0.25フレームを超える |
+| `not_linear` | 直線から0.5フレーム以上外れるクリップが1割を超える |
+| `not_improved` | 推定に使っていないクリップで再投影誤差が下がらない |
+
+各クリップの3D骨格の `provenance` とシーンの `metadata.external_ball` にも、同じ `camera_clock` を記録します。
+この項目がない成果物は、時刻合わせの導入前のものです。
+
+保存済みの試合での推定と効果は、次のコマンドで測ります。試合のファイルは変更しません。
+
+```bash
+.venv/bin/python - <<'PY'
+import json
+from pathlib import Path
+from src.tennis_scene.evaluation.camera_clock import evaluate_match
+from src.tennis_scene.match_layout import MatchLayout
+
+match = MatchLayout(Path("data/tennis_multiview/matches/match_001").resolve(strict=True))
+print(json.dumps(evaluate_match(match, ["clip_052"]), indent=2))
+PY
+```
 
 ## クリップ単位のモデル評価
 
@@ -120,9 +167,61 @@ DINO を選ぶ場合の CUDA 拡張は[導入案内](../../docs/installation/REA
   'camera_ids=[cam0,cam1,cam2]'
 ```
 
+試合に登録したクリップの映像(`tennis_multiview/matches/match_NNN/clips/clip_NNN/media/`)を渡すときは、
+`clip_id=match_NNN/clip_NNN` も付けます。省略や名前の違いは、計算を始める前に止めます。
+
 動画はDATA、checkpointはCHECKPOINT、外部モデルはEXTERNAL_ASSET、sceneはOUTPUT、
 component storeはARTIFACTのrootから解決します。[タスク出力パス](../tasks/OUTPUTS.md)を参照。
 dataset生成は実clipから入力を束縛し、設定中のサンプル動画名には依存しません。
+
+## 値が変わる変更を採用した後に試合を作り直す
+
+公開済みの試合の映像、注釈、検出を引き継ぎ、残りの段だけをやり直します。
+採用する変更を全てマージしてから、1回で行います。元の試合は読み取るだけで、出力は新しいディレクトリです。
+
+```bash
+MATCH=data/tennis_multiview/matches/match_001
+REBUILT=outputs/reconstruction/rebuild-YYYYMMDD/match_001
+rebuild=(.venv/bin/python -m src.tennis_scene.match_pipeline "$MATCH" --output "$REBUILT"
+  --players-per-side 2 --export-fps 59.94005994005994
+  --rebuild --person-detector dino --person-pose vitpose-h)
+
+# 1. 実装や設定の差があると止まり、差の一覧の値を表示します。
+"${rebuild[@]}"
+# 2. .match_001-build/observation-differences.json を読み、使ってよければ値を渡します。
+"${rebuild[@]}" --accept-observations <表示された値>
+# 3. 新しい試合から分析DBと統計を作ります。
+.venv/bin/python -m src.tennis_scene.analytics match-build run "$REBUILT" \
+  --output outputs/statistics/rebuild-YYYYMMDD --database cleanup --strict
+```
+
+`--person-detector` と `--person-pose` には、元の試合の検出に使ったモデルを指定します。`match_001` は `dino` と `vitpose-h` です。
+既定のモデルで作った試合では省略します。
+`--export-fps`、`--export-width`、`--export-height` は、元の試合で指定した場合に同じ値を渡します。値は各 `clip.json` の `fps`、`width`、`height` です。
+
+| 引き継ぐもの | 照合する内容 |
+|---|---|
+| 元映像、同期、区間、スコア | 公開時の `SHA256SUMS` |
+| クリップの映像と `clip.json` | 公開時のハッシュ、今の区間・同期・書き出し設定で作られる内容 |
+| ボール位置、イベント、終了原因のレビュー、評価の分割、独立なイベント注釈 | 公開時のハッシュ、クリップの映像のハッシュ |
+| 共有コートとドリフト | 公開時のハッシュ、クリップの映像のハッシュ |
+| コート・人物の検出、2D姿勢、外見の特徴 | 成果物のハッシュ、スキーマの版、依存先、モデルの構造と重み |
+
+古いボール位置ファイルには、映像のハッシュと注釈モデルの記録がありません。元の試合のシーンが同じファイルと映像を記録している場合だけ、
+コピーの `metadata` に映像のハッシュと、ファイルの `created_by` をモデル名として足します。足した内容は `scene/carry_over.json` の `amended` に残ります。座標と状態は変えません。
+
+照合に失敗すると、理由を表示して止まります。検出の段のコード、設定、推論エンジンだけが違う場合は、差の一覧から計算した値を `--accept-observations` で渡したときだけ引き継ぎます。
+一覧が変わると値も変わるので、確認していない差は通りません。
+
+コートの向きは引き継いだ注釈から計算し直し、元の試合と同じことを確かめます。続けて、3D候補と追跡、ボールの3D、身体の復元、イベント、選手ID、目録を作ります。
+GPUを使うのは身体の復元だけで、共有 training queue に登録します。中断した場合は同じコマンドで再開します。
+引き継いだファイルと認めた差は、新しい試合の `scene/carry_over.json` に残ります。
+
+- 引き継ぐファイルはコピーします。試合は1つの保管単位で、[外とのハードリンクを持たせない](../../.agents/ops/storage_tier/README.md)ためです。元映像を含む容量が要ります。
+- `evaluation/player_identity.json` と `evaluation/visual_hitters.json` は、元の試合の追跡IDと選手IDを指すため引き継ぎません。
+  これらを使う `--derive-fact-policy` は、新しいIDで付け直すまで使えません。
+- 共有コートは全クリップから求めたものなので、試合全体を作り直します。`--clip` で一部だけを選ぶことはできません。
+- 検出や注釈の段そのものを変えた場合は使えません。[試合を追加する](#試合を追加する)手順で最初から作ります。
 
 ## モジュールと成果物
 
@@ -338,11 +437,11 @@ sideはball観測だけで決め、最低evidence、referenceとの接続性、�
 
 無効な座標は0で保存し、座標値0から有効性を推定しません。理由コード0は有効を意味します。
 heading・meshは有効なrootを、3Dの人物は実2D観測を、球の3Dは方式の方針で利用可能な2 view以上の2D位置を必要とします。
+標準の再構成は、球の軌道を採用したかを `metadata.ball_reconstruction.status` に残します。`ball_insufficient_support` は、
+有効なフレームが必要数に届かず軌道全体を無効にした場合を含みます。球の3Dを計算しない設定では `ball_reconstruction` がnullです。
 有効な3Dを持つsceneは `metadata.court_reference` を必須とします。検証の正本は
 `schema.validate_scene_result_arrays` です。v2では `gvhmr_aligned_*` を使いません。
 rendererはmaskに従い、mesh不足frameでは有効COCO17を描画し、軌跡・速度・bounceは欠測を跨ぎません。
-SLCSの教師maskは `player_valid AND player_heading_valid` と `ball_3d_valid` を必ずANDし、
-2D可視性で無効な3Dのweightを復活させません。
 
 ## SceneResult v3
 
@@ -457,8 +556,7 @@ match=data/tennis_multiview/matches/match_001
 ファイルとレジストリ参照、各クリップのリンク行を検証できます。`validate_scene(clip_id, scene)` はシーンの
 レジストリ、リンクファイルのハッシュ、P 軸順の行を照合します。
 
-275 件が `accepted` で、`clip_062` の P=0 が `mixed_track`（`[0,271)` は `player_04`、
-`[271,430)` は `player_02`）です。各シーンの `links_manifest_sha256` はこのリンクファイルを指します。
+`match_001` で採用しているリンクは、69 クリップ × 4 人の 276 件すべてが `accepted` です。各シーンの `links_manifest_sha256` はこのリンクファイルを指します。
 
 ## 同期入力と3Dの並列表示
 

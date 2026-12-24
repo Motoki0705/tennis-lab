@@ -35,6 +35,7 @@ SOURCE_NOT_SELECTED = "terminal_gt_source_not_selected"
 GT_CAUSE_UNKNOWN = "terminal_gt_cause_unknown"
 GT_LABEL_MISSING = "terminal_gt_label_missing"
 CAUSE_SOURCES_CONFLICT = "terminal_cause_sources_conflict"
+FAILED_TO_CLEAR = "failed_to_clear_no_net"
 GT_POLICY_REASONS = (
     BELOW_MIN_CONFIDENCE,
     SOURCE_NOT_SELECTED,
@@ -152,6 +153,14 @@ class PointOutcomeGt:
     @property
     def unknown_reason(self) -> str:
         return self.hold or GT_CAUSE_UNKNOWN
+
+    @property
+    def names_failed_shot(self) -> bool:
+        """The review says that the deciding contact itself lost the point, whatever the policy admits."""
+        cause = self.label["terminal_cause"]
+        if cause == "other":
+            return self.label["cause_detail"] in (None, FAILED_TO_CLEAR)
+        return cause not in ("unknown", "unreturned", "double_fault")
 
     @property
     def ace(self) -> bool | None:

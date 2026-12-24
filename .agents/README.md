@@ -44,40 +44,29 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 
 | パス | 内容 |
 |---|---|
-| [研究用実行](ops/lib/README.md) | 文献調査、コーパス、動画評価の読み取り専用プロファイルと、Issue補足・引用読解のagy設定 |
+| [研究用実行](ops/lib/README.md) | 文献調査、コーパス、動画評価の読み取り専用プロファイルと、runner疎通・引用読解のagy設定 |
 | [ops/lib/opsproc.py](ops/lib/opsproc.py) | ops job 共通のサブプロセス実行。agent はプロセスグループごと起動・停止し、子孫プロセスを残さない |
-| [ops/ops_control/](ops/ops_control/README.md) | `spin ops` の対象表と実処理。運用unitの状態・導入・対象ごとのON/OFF・単発実行・ログを扱う |
-| [ops/install_units.sh](ops/install_units.sh) | `spin ops install` が使うunit導入処理。`ops/*/systemd/` を `~/.config/systemd/user` へリンクしdaemon-reloadする。有効化は `spin ops on <target>` |
+| [ops/ops_control/](ops/ops_control/README.md) | `tl ops` の対象表と実処理。運用unitの状態・導入・対象ごとのON/OFF・単発実行・ログを扱う |
+| [ops/install_units.sh](ops/install_units.sh) | `tl ops install` が使うunit導入処理。`ops/*/systemd/` を `~/.config/systemd/user` へリンクしdaemon-reloadする。有効化は `tl ops on <target>` |
 | [ops/native/](ops/native/README.md) | 独立 Launcher・Supervisor の世代契約、ビルドと手動復旧 |
+| [ops/runtime/](ops/runtime/README.md) | `tl` の入口登録（`entries.json`）と、Launcher 経由でない起動を拒否する Python 運用 runtime |
+| [ops/git_sync/](ops/git_sync/README.md) | メインcheckoutの `main` を30分ごとに `origin/main` へfast-forwardするuser timer |
 | [ops/cleanup/](ops/cleanup/README.md) | worktreeを持たないmerge済みbranchの自動削除と、期限前のcleanなworktreeの手動削除・候補一覧 |
 | [ops/storage_tier/](ops/storage_tier/README.md) | D:作業実体とE:正本ミラーの配置規約、SHA-256照合・手動取得・atimeによる単位削除と日次user timer |
+| [ops/web_backup/](ops/web_backup/README.md) | 本番 Web の DB を毎日 D: の外へ保存する user timer と、復旧の手順 |
 | [ops/d_capacity/](ops/d_capacity/README.md) | 物理D:の空き監視、queue・agentの新規起動判定、Windows通知 |
-| [ops/worktree_cleanup/](ops/worktree_cleanup/README.md) | `.claude/worktrees/` の担当中の作業を保護し、対象worktreeを作成から336時間で期限削除する |
-| [ops/issues/](ops/issues/README.md) | Issueの起票・ラベルと、既存Issueの読み取り・補足用の書式 |
-| [ops/issue_supplement/](ops/issue_supplement/README.md) | 作成直後の対象IssueにGeminiで背景を補足するworkflow。不変条件・独立した意味検査・照合付きの書き込みを行う |
+| [ops/training_queue/](ops/training_queue/systemd/tennis-lab-gpu-queue.service) | ローカルGPUの[training queue](skills/training-queue/SKILL.md#resident-service)を常駐させるuser service |
+| [ops/worktree_cleanup/](ops/worktree_cleanup/README.md) | `.claude/worktrees/` のうち、未保存の作業も保護ロックもないworktreeを、作成から保持期間の経過後に期限削除する |
+| [ops/issues/](ops/issues/README.md) | Issueの起票・ラベルと、既存Issueの読み取り |
 
 利用枠の不足などで自動運用が失敗したときは、黙ってskipせず記録する。
-
-## 担当の切替
-
-新規の担当・連絡・委任・正式レビュー・引継ぎは `agent-workflows` の `lead guide` に従う。共通スキルは `~/.codex/skills/lead-session` と `~/.claude/skills/lead-session` に導入する。テニス側の `tl` は研究・ストレージなどの運用に使う。
-
-- 初回は管理者から共通基盤の配布版（検証済み `agent-workflows-b1379e1.tar.gz`）を入手し、リポジトリ外に展開する。同梱の `agent-workflows/README.md` 冒頭に従って導入し、`lead --project <このリポジトリのルート> enable` で有効化する。新規環境に旧世代の設定は不要。
-- 登録前に `lead list` で重複を確認する。移行前から続く担当は固定済みの旧世代と元の記録・連絡経路で完了させる。再登録や名簿・掲示板の変換は行わない。旧世代を解放する前に担当と実行中のジョブが残っていないことを確認する。
-- 共通ワーカーは登録先のworktreeで動く。[期限掃除](ops/worktree_cleanup/README.md)は登録中のパスを除外する。引継ぎなどで登録が空く間も作業を残す場合は、事前に `git worktree lock --reason agent-workflows <path>` で保護し、引継ぎ後にそのロックを解除する。
-
-### 旧世代の担当と新規の研究処理を並行する場合
-
-1. 旧案件が残るホストでは、切替前に `tl-runtime status` の健全な旧世代を `tl-runtime pin <ID>` で保持する。導入先の `agent-workflows/README.md`「移行と検証」に従い、`~/.config/agent-workflows/legacy-state` に旧状態ルートの絶対パス、`legacy-generation` に同じ世代 ID を設定する。このファイル単独では世代回収を防げない。[旧版の期限掃除](ops/worktree_cleanup/README.md)を移行中は保留し、解除前にサービスの起動先が保護対応版であることを確認する。旧掲示板・記録公開の有効な unit は、削除予定のチェックアウト内ファイルへのリンクを同一内容の固定世代の定義に差し替え、ユーザーの systemd で読み直す。
-2. 旧案件はその世代で完走させる。新規の研究処理には変更を取り込んだ信頼できる作業場所のルートで `tl --dev "$PWD" research-run --help` と `tl --dev "$PWD" local-jobs --help` が通ることを確認し、起動と状態確認には同じ作業場所の `--dev` を使う。研究ランナーの停止には `research-run stop` を使い、ローカルジョブは[対象のサービスを照合する](ops/lib/README.md#ローカルジョブ)。研究用スクリプトは上記ファイルがある間、自身のチェックアウトを選ぶ。明示的な世代内の子は起動元を維持する。
-3. 未完了・引継ぎ待ち・未回収の担当、ジョブ、公開待ちがなくなったら、廃止した unit を停止・無効化し、移行用リンクを解除する。`tl-runtime pin --clear` と `tl-runtime update --recheck` を実行し、`tl-runtime status` で新世代と健全性を確認してから移行用の両ファイルを退避する。通常の両入口と `lead list --all` を照合する。切替に失敗したら旧 ID を再固定し、名簿やジョブの再作成はしない。
 
 ## GitHub運用ルール（初版）
 
 - **issue起票**: AIは、作業中に見つけたバグ・負債・派生課題を自由に起票してよい。作業中の起票には `ai-proposed` を付けない。ラベルの軸・付与主体は [Issueの規約](ops/issues/README.md#ラベル) に従う。
 - **close**: 実装issueは、PRのmerge（`Closes #`）で自動closeする。研究issueの終了とcloseは [research-session](skills/research-session/SKILL.md) を参照する。
 - PR本文に担当Issueと検証コマンド、結果、未確認の範囲を書く。途中のPRは `Refs #番号` で参照する。IssueやPRに `needs-human` がある場合は人間の判断を待つ。
-- **merge** は共通の `lead review`・`lead gate`・`lead merge` に従う。テストの実行範囲とタイミングは[CI とローカル実行](../tests/README.md#ci-とローカル実行)に従う。
+- **merge**: PRのHEADでCIが成功し、衝突がなく、`needs-human` も未対応の指摘もないことを確かめ、`gh pr merge <PR> --merge --match-head-commit <SHA>` で取り込む。[レビューの対象](../AGENTS.md#開発ルール)なら、その結果への対応を済ませてから行う。テストの実行範囲とタイミングは[CI とローカル実行](../tests/README.md#ci-とローカル実行)に従う。
 
 ## 研究ループ（概要）
 
@@ -88,6 +77,6 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 ## このファイルの改訂
 
 - ルールは仮説である。合わなくなったら改訂する。
-- `AGENTS.md` と `.agents/**` を含む変更も通常のレビュー・merge条件で扱う。
+- `AGENTS.md` と `.agents/**` を含む変更も通常のmerge条件で扱う。
 - [読書ライブラリ登録](skills/knowledge-control/references/reading-publication.md#限定マージ例外)の限定例外を参照する。保存実装・検査・workflowを変えるコードPRは通常条件で扱う。
 - 規則を追加する前に、既存の規則を消せないかを先に検討する。
