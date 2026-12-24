@@ -16,7 +16,7 @@ import { pointPaths } from "@/lib/stage/section-scenes";
 import { cn } from "@/lib/utils";
 
 import { LabelBoard } from "./labels";
-import { canDraw3D } from "./prepare";
+import { afterPaint, canDraw3D } from "./prepare";
 import { ReplayControls } from "./replay-controls";
 import { FlatCourt, FlatForm } from "./stage-flat";
 import { StageNotice } from "./stage-notice";
@@ -173,9 +173,8 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
   const size = useSize(host, in3D && !drawn3D);
   const content = useKept(wanted, folded);
 
-  // The check reads the browser, so it runs after mounting.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => setPhase(canDraw3D(attempt > 0) ? "ready" : "no-webgl"), [attempt]);
+  // The 3D starts after the text is on the screen.
+  useEffect(() => afterPaint(() => setPhase(canDraw3D(attempt > 0) ? "ready" : "no-webgl")), [attempt]);
   useEffect(() => {
     const onChange = () => setFull(document.fullscreenElement !== null && document.fullscreenElement === host.current);
     document.addEventListener("fullscreenchange", onChange);

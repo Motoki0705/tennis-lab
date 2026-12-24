@@ -23,6 +23,18 @@ export function canDraw3D(again = false): boolean {
   return drawable;
 }
 
+/** Runs once the browser has drawn the page as it is now, so that the text does not wait for it. The result calls it off. */
+export function afterPaint(run: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const frame = requestAnimationFrame(() => {
+    timer = setTimeout(run);
+  });
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+}
+
 /** The part of the page that draws in 3D, in a file of its own so that the first view does not carry three.js. */
 export const importStageWorld = () => import("./three/stage-world");
 
@@ -31,10 +43,10 @@ export const importStageWorld = () => import("./three/stage-world");
  * 3D code, the figure and the browser's graphics. A failure is left to the
  * stage, which asks for the same things again and says what is missing.
  */
-export function prepareStage() {
+export function prepareStage(): (() => void) | undefined {
   if (typeof WebGL2RenderingContext === "undefined") return;
   const ignore = () => {};
   importStageWorld().catch(ignore);
   readBodyRig().catch(ignore);
-  canDraw3D();
+  return afterPaint(canDraw3D);
 }
