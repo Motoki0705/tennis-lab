@@ -139,6 +139,19 @@ def test_every_way_a_job_can_fail_names_the_next_step(cli: ModuleType) -> None:
     assert reasons - set(cli.NEXT_STEP) == set()
 
 
+def test_worktree_that_nothing_removed_is_reported_after_a_while(cli: ModuleType, tmp_path: Path) -> None:
+    probes = importlib.import_module("probes")
+    ended = "2026-10-01T13:05:00Z"
+    now = probes.parse_time(ended)
+    assert probes.worktree_kept(tmp_path, ended, now + 600) is None
+    (tmp_path / "checkout").mkdir()
+    assert probes.worktree_kept(tmp_path, None, now) is None
+    assert probes.worktree_kept(tmp_path, ended, now + 599) is None  # The removal may still be going on.
+    kept = probes.worktree_kept(tmp_path, ended, now + 600)
+    assert kept == {"reason": "cleanup_missing"}
+    assert "cleanup" in cli.NEXT_STEP[kept["reason"]]
+
+
 VALUES = {
     "root": "qwen4-4891", "session": "mono-fm-4891", "issue": "4891", "commit": "4d" * 20, "run_id": RUN,
     "previous_run_id": RUN, "dir": "/tmp/results", "task": "a1", "purpose": "eval", "experiment": "e001", "module": "src.x",
@@ -162,7 +175,7 @@ def test_documented_commands_are_accepted_by_the_cli(cli: ModuleType) -> None:
     commands = _documented_commands()
     for _, words in commands:
         _parse(cli, words)
-    assert {words[0] for name, words in commands if name == "SKILL.md"} >= {"doctor", "submit", "wait", "fetch", "cleanup"}
+    assert {words[0] for name, words in commands if name == "SKILL.md"} >= {"doctor", "submit", "wait", "fetch"}
 
     page = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     options = re.findall(r"^\| [^|]+ \| `(--[^`]+)`", page, re.M)

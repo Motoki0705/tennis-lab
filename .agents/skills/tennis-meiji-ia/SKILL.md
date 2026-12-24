@@ -19,9 +19,8 @@ meiji-ia は A100 80 GB 1基の共有サーバーで、GPU を使う処理は LS
   --provider claude --outputs "outputs/$task/$purpose/$experiment" -- python -m "$module" --seed 0
 # 3. 終わるまで待つ。終了コードは completed なら 0、それ以外の終わり方なら 1
 .venv/bin/python scripts/meiji_ia.py wait "$run_id"
-# 4. 記録と成果物を "$dir/$run_id/" に取得し、サーバーの worktree を消す
+# 4. 記録と成果物を "$dir/$run_id/" に取得する
 .venv/bin/python scripts/meiji_ia.py fetch "$run_id" --to "$dir"
-.venv/bin/python scripts/meiji_ia.py cleanup "$run_id" --apply
 ```
 
 - 作業ルートは、環境と run をまとめた `/hpc_share/$USER/<名前>`。名前だけで指定する。
@@ -31,6 +30,8 @@ meiji-ia は A100 80 GB 1基の共有サーバーで、GPU を使う処理は LS
   成功すると Drive の `<--outputs>/<run_id>/` に自動で送り、照合してから `completed` になる。
 - `wait` はバックグラウンドで実行し、終了の通知を待つ。VPN が切れても Drive の記録で待ち続けるので、
   確認のループは要らない。
+- 終わった run の worktree は、結果にかかわらず[自動で消える](references/jobs.md#終わった後の片付け)。コマンドが
+  worktree の中に作ったファイルがあれば残し、`status "$run_id"` の `worktree_kept` に理由と次の操作を出す。
 - 結果は JSON で返る。失敗したときは `reason` が理由、`next` が次の操作を示す。
 
 ## コマンド
@@ -45,7 +46,7 @@ meiji-ia は A100 80 GB 1基の共有サーバーで、GPU を使う処理は LS
 | `logs RUN_ID [--lines N]` | ログの末尾を表示する |
 | `fetch RUN_ID [PATH…] --to DIR` | 記録と成果物、または run 内の指定したパスを取得する。SSH に届かなければ Drive から取る |
 | `cancel RUN_ID` | 取り消す。`lost` になった run の記録を閉じるときにも使う |
-| `cleanup RUN_ID…｜--issue N｜--all` | 終わった run の worktree を調べ、`--apply` で消す。Drive と一致しない記録や未回収のファイルがあれば残す |
+| `cleanup RUN_ID…｜--issue N｜--all` | 自動で消えなかった worktree を調べ、`--apply` で消す。未回収のファイルがあれば残す |
 | `usage [--issue N] [--since 日付]` | Issue と session ごとの GPU 時間 |
 | `vpn connect｜wait｜disconnect` | [VPN](references/setup.md#vpn) の操作と接続待ち |
 
@@ -58,7 +59,7 @@ meiji-ia は A100 80 GB 1基の共有サーバーで、GPU を使う処理は LS
 | GPU を使わない処理を動かす | `--queue cpu --cpus 8 --mem 32G` |
 | Drive の入力を使う | `--input data/…`。[入力の約束](references/jobs.md#入力) |
 | 1つのジョブで GPU プロセスを複数動かす | `--gpu-mode shared` |
-| 実行時間に上限を付ける | `--wall-minutes 600` |
+| 実行時間に上限を付ける | `--wall-minutes 600`。達するとコマンドを止め、`failed`（`time_limit`）で終わる |
 | 中断した run の続きとして記録する | `--resume-of RUN_ID`。[再開の手順](references/recovery.md#再開) |
 
 ## 守ること
