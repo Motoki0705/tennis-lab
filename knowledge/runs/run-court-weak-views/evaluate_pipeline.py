@@ -49,7 +49,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("campaign", "checkpoint", "main-root", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
-    parser.add_argument("--limit", type=int)
+    parser.add_argument(
+        "--clips", type=int, help="evenly spaced clips, four images each"
+    )
     args = parser.parse_args()
     if os.environ.get("TENNIS_RUN_ID") is None:
         raise RuntimeError("GPU evaluation must run through the training queue.")
@@ -77,8 +79,10 @@ def main() -> None:
     )  # fmt: skip
     module = CourtKPModule(config)
     rows = json.loads((args.campaign / "meiji-views.json").read_text())
-    if args.limit is not None:
-        rows = rows[:: max(1, len(rows) // args.limit)][: args.limit]
+    if args.clips is not None:
+        names = sorted({row["clip"] for row in rows})
+        kept = {names[i * len(names) // args.clips] for i in range(args.clips)}
+        rows = [row for row in rows if row["clip"] in kept]
     started, scored = time.monotonic(), []
     for row in rows:
         try:
@@ -105,7 +109,7 @@ def main() -> None:
     )
     write_json_atomic(args.output, {
         "checkpoint": str(checkpoint), "checkpoint_sha256": file_sha256(checkpoint),
-        "queue_run_id": os.environ["TENNIS_RUN_ID"], "limit": args.limit, "rows": scored,
+        "queue_run_id": os.environ["TENNIS_RUN_ID"], "clips": args.clips, "rows": scored,
     })  # fmt: skip
 
 
