@@ -60,10 +60,6 @@ class PreviewDataset(BallDetectionDataset):
         selected, start = self._selection(index)
         return selected.metadata.clip_id, start
 
-    def endpoints(self, index: int) -> bool:
-        selected, _ = self._selection(index)
-        return bool(selected.endpoints)
-
     def read_window(self, index: int) -> WindowFrames:
         selected, start = self._selection(index)
         key = selected.metadata.clip_id

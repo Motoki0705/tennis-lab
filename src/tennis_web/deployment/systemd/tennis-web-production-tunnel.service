@@ -1,0 +1,17 @@
+[Unit]
+Description=Tennis Web production Cloudflare connector
+Documentation=file://%h/.config/tennis-web-production/current/src/tennis_web/deployment/production.md
+# The user manager has no network-online.target; cloudflared retries until the network is up.
+After=tennis-web-production-api.service
+Wants=tennis-web-production-api.service
+
+[Service]
+Type=simple
+# tunnel.yml names the tunnel and its credentials file.
+ExecStart=%h/.local/bin/cloudflared tunnel --config %h/.config/tennis-web-production/tunnel.yml --no-autoupdate run
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

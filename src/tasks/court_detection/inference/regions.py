@@ -218,6 +218,7 @@ def assess_prediction_quality(
         None if geometry is None else geometry.matrix, raw.keypoints[:, 0].numpy(),
         raw.valid[:, 0].numpy() & (geometry.selected if geometry is not None else False),
         line.probability.numpy(), image_size_hw=prediction.original_size_hw,
+        image_from_line=prediction.source_from_model,
         evaluation_size_hw=evaluation_size_hw, config=config,
     )
 

@@ -28,6 +28,7 @@ STOPS = (
     ("hydrate", "rename:D/data/task/.storage-tier-hydrate-{id}->D/data/task/v1"),
     ("discard-hydrate", "append:removals:claimed:a.bin"),
     ("partial-mirror", "append:audit:stage_preserved"),
+    ("cycle-links", "json:manifests:committed"),
     ("index-legacy", "json:legacy-manifests:committed"),
     (
         "checkpoint-hardlinks",

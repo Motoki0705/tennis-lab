@@ -9,7 +9,11 @@ import numpy as np
 import pytest
 
 from src.tennis_scene.archive import load_scene_result
+from src.tennis_scene.camera_clock import ClipClock
 from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
+    BallReconstructionResult,
+)
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
 )
@@ -142,8 +146,33 @@ def test_prepared_ball_checks_geometry_and_recovers_interrupted_publication(
     hardlinked = tmp_path / "hardlinked-scene.json"
     hardlinked.hardlink_to(store.index_path)
 
+    # The second view lags by half a frame, so its last positions have no successor.
+    last = source.num_frames - 1
+    clock = ClipClock(
+        {
+            "status": "applied",
+            "offset_sec": [0.0, 0.5 / source.fps, 0.0],
+            "rate": [0.0, 0.0, 0.0],
+            "timing": {
+                "num_frames": source.num_frames,
+                "fps": source.fps,
+                "global_start_sec": 0.0,
+                "cameras": [
+                    {
+                        "camera_id": camera,
+                        "offset_sec": 0.0,
+                        "source_fps": source.fps,
+                        "source_frame_start": 0,
+                        "source_frame_end": last,
+                    }
+                    for camera in source.camera_ids
+                ],
+            },
+        }
+    )
+
     def publish():
-        return update_clip(clip, positions, prepared, "fixture-code")
+        return update_clip(clip, positions, prepared, clock, "fixture-code")
 
     write_json_atomic(
         positions, {**document, "metadata": {"camera_geometry_sha256": "0" * 64}}
@@ -195,6 +224,15 @@ def test_prepared_ball_checks_geometry_and_recovers_interrupted_publication(
     assert scene.schema_version == marker["scene_schema_version"] == 2
     assert report["valid_3d"] == source.num_frames - 1
     np.testing.assert_allclose(scene.ball_3d[0], truth, atol=2e-5)
+    # The scene keeps each view's own pixels while the 3D uses the common time.
+    assert scene.ball_vis[1, last - 1] and not scene.ball_vis[1, last]
+    ball = store.load(
+        store.active("ball_triangulation"), ArtifactCodec(BallReconstructionResult)
+    )
+    np.testing.assert_array_equal(
+        ball.trajectory.inliers[:, [0, last - 1]], [[True, True], [True, False], [True, True]]
+    )
+    assert scene.metadata["external_ball"]["camera_clock"] == clock.document
     assert scene.ball_rejection_code[-1] == 1
     assert not scene.ball_3d_valid[-1]
     assert scene.metadata["external_ball"]["status_codes"][1][0] == 3

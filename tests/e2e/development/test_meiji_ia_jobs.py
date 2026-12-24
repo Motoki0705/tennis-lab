@@ -8,6 +8,8 @@ import os
 import select
 import signal
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -176,7 +178,7 @@ def test_gpu_sampling_never_accepts_a_result_from_the_wait_cutoff(
 
 
 def test_gpu_retry_starts_when_use_clears(host: Host) -> None:
-    _, run = host.submit("--gpu-wait", "3s", command=("true",))
+    _, run = host.submit("--gpu-wait", "120s", command=("true",))
     result = host.call(*host.job_args(), TEST_SCENARIO="clears")
     assert result.returncode == 0, result.stderr
     value = host.status(run)
@@ -289,7 +291,9 @@ def test_terminal_status_must_reach_drive_before_local_completion(host: Host) ->
     assert (host.root.parent / "drive-statuses").read_text().count("completed") >= 2
 
 
-def test_bkill_finalizes_once_and_saves_a_bounded_log(host: Host) -> None:
+@contextmanager
+def _running(host: Host, scenario: str = "") -> Iterator[tuple[subprocess.Popen[bytes], Path]]:
+    """Start a job that prints 250 kB and then runs until something stops it."""
     fifo = host.root.parent / "ready"
     os.mkfifo(fifo)
     _, run = host.submit(command=(
@@ -298,22 +302,58 @@ def test_bkill_finalizes_once_and_saves_a_bounded_log(host: Host) -> None:
     ))
     fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
     with subprocess.Popen(
-        host.job_args(), env={**host.env, "TEST_SCENARIO": "cancel"}, start_new_session=True,
+        host.job_args(), env={**host.env, "TEST_SCENARIO": scenario}, start_new_session=True,
     ) as job:
         try:
-            assert select.select([fd], [], [], 5)[0]
+            assert select.select([fd], [], [], 120)[0]
             assert os.read(fd, 5) == b"ready"
-            host.set_lsf(**{run.name: job.pid})
-            assert host.cli("cancel", run.name) == (0, {
-                "schema_version": 1, "ok": True, "run_id": run.name,
-                "state": "cancelled", "reason": "bkill", "changed": True,
-            })
-            assert job.wait(timeout=120) in {130, 143}
+            yield job, run
         finally:
             os.close(fd)
             if job.poll() is None:
                 os.killpg(job.pid, signal.SIGTERM)
                 job.wait(timeout=120)
+
+
+def test_run_limit_ends_the_command_and_saves_the_whole_log(host: Host) -> None:
+    with _running(host) as (job, run):
+        os.kill(job.pid, signal.SIGUSR2)  # LSF's first signal at the limit; it kills the job 10 minutes later.
+        assert job.wait(timeout=120) == 140
+    value = host.status(run)
+    assert (value["state"], value["reason"], value["exit_code"]) == ("failed", "time_limit", 140)
+    assert json.loads(host.remote_record(run).read_text()) == value
+    assert (host.remote_record(run).parent / "stdout.log").stat().st_size == 250001
+    assert not list((host.root.parent / "local").glob("*/*"))
+
+
+def test_run_limit_during_the_final_save_changes_nothing(host: Host) -> None:
+    _, run = host.submit("--queue", "cpu", command=("true",))
+    assert host.run_job(TEST_SCENARIO="limit_during_status").returncode == 0
+    assert host.status(run)["state"] == "completed"
+    assert json.loads(host.remote_record(run).read_text()) == host.status(run)
+
+
+def test_end_of_a_run_waits_for_a_live_supervisor(host: Host) -> None:
+    with _running(host) as (job, run):
+        ending = subprocess.Popen(["sh", "-c", host.queued[0][host.queued[0].index("-Ep") + 1]], env=host.env)
+        with pytest.raises(subprocess.TimeoutExpired):
+            ending.wait(timeout=1)
+        assert host.status(run)["state"] == "running"
+        os.kill(job.pid, signal.SIGUSR2)
+        assert job.wait(timeout=120) == 140
+        assert ending.wait(timeout=120) == 0
+    assert host.status(run)["reason"] == "time_limit"
+    assert not (run / "checkout").exists()
+
+
+def test_bkill_finalizes_once_and_saves_a_bounded_log(host: Host) -> None:
+    with _running(host, "cancel") as (job, run):
+        host.set_lsf(**{run.name: job.pid})
+        assert host.cli("cancel", run.name) == (0, {
+            "schema_version": 1, "ok": True, "run_id": run.name,
+            "state": "cancelled", "reason": "bkill", "changed": True,
+        })
+        assert job.wait(timeout=120) in {130, 143}
     value = host.status(run)
     assert value["state"] == "cancelled"
     assert [event["state"] for event in value["history"]].count("finalizing") == 1

@@ -11,6 +11,8 @@ from numpy.typing import NDArray
 from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
 from scipy.spatial import cKDTree
 
+from src.utils.geometry.image_size import ResizeMapping
+
 FloatArray: TypeAlias = NDArray[np.float64]
 
 
@@ -51,9 +53,15 @@ class LineEvidence:
         probability: NDArray[np.floating],
         image_size_hw: tuple[int, int],
         *,
+        image_from_line: ResizeMapping | None = None,
         threshold: float = 0.5,
         max_observations: int = 768,
     ) -> LineEvidence:
+        """``image_from_line`` places the map's pixels in the image, as for the KP head.
+
+        Only a map of the image's own size may omit it: two sizes do not tell
+        whether the edges or the first pixel centres coincide.
+        """
         values = np.asarray(probability, dtype=np.float64)
         height, width = image_size_hw
         if min(height, width) < 2 or values.ndim != 2 or min(values.shape) < 2:
@@ -62,7 +70,12 @@ class LineEvidence:
             raise ValueError("LINE probabilities must be finite and in [0,1]")
         if not 0 < threshold < 1 or max_observations < 16:
             raise ValueError("Invalid LINE threshold or observation budget")
-        resized = cv2.resize(values, (width, height), interpolation=cv2.INTER_LINEAR)
+        if image_from_line is not None:
+            resized = image_from_line.resample(values, (height, width))
+        elif values.shape == (height, width):
+            resized = values
+        else:
+            raise ValueError("A LINE map of another size needs its mapping to image pixels")
         mask = (resized >= threshold).astype(np.uint8)
         interior = cv2.distanceTransform(mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
         ridge = (interior > 0) & (interior >= maximum_filter(interior, size=3))

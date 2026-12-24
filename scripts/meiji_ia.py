@@ -99,9 +99,10 @@ NEXT_STEP = {
     "gpu_in_use": "空くまで待つか、--if-idle を外して順番待ちに入れる",
     "disk_low": "`doctor` の disks.system.mine_gb で自分の使用量を確かめ、/tmp と /var/tmp の要らないファイルを減らす",
     "submission_unconfirmed": "再投入しない。`status <RUN_ID>` で投入の成否を確かめる",
-    "worktree_setup_failed": "ジョブは投入されていない。`cleanup <RUN_ID> --apply` で残りを消し、投入し直す",
+    "worktree_setup_failed": "ジョブは投入されていない。原因を直して投入し直す",
     # How a run ended
     "command_failed": "`logs <RUN_ID> --lines 200` で原因を確かめる。成果物は `fetch` で取得できる",
+    "time_limit": "--wall-minutes の上限に達した。成果物は `fetch` で取得できる",
     "gpu_busy": "他の利用者が GPU を使っている。`doctor` で空きを確かめてから投入する",
     "dependency_failed": "--after に指定した run の結果を確かめる",
     "inputs_missing": "--input のパスが Drive にあるかを確かめる。始まった run は `logs <RUN_ID> --stream job` で原因が分かる",
@@ -117,6 +118,12 @@ NEXT_STEP = {
     "run_storage_lost": "`doctor` の disks で /hpc_share の空きを確かめる",
     "run_storage_error": "`doctor` の disks で /hpc_share の空きを確かめる",
     "lost": "ジョブは終わり、記録だけが途中で残っている。`cancel <RUN_ID>` で閉じる",
+    # A worktree that stayed on the server
+    "unsaved_files": "要るファイルを `fetch <RUN_ID> checkout/<path> --to <dir>` で回収し、"
+                     "`cleanup <RUN_ID> --apply --discard-files` で消す",
+    "record_not_on_drive": "`doctor --root <名前>` で Drive を確かめ、`cleanup <RUN_ID> --apply` を再実行する",
+    "check_failed": "`cleanup <RUN_ID> --apply` を再実行する。同じ `detail` で残るなら、サーバーで原因を直す",
+    "cleanup_missing": "後片付けが動かなかった。`cleanup <RUN_ID> --apply` で消す。run_busy なら片付けの途中なので待つ",
     # Following a run
     "run_not_found": "`status` で run ID を確かめる",
     "run_busy": "投入や終了の処理が終わるのを待って再実行する",
@@ -366,6 +373,9 @@ def status(args: argparse.Namespace) -> dict[str, Any]:
     if args.run_id:
         run = data["runs"][0]
         reason = "lost" if run["state"] == "lost" else run["reason"]
+        kept = run.get("worktree_kept")
+        if kept:
+            kept["next"] = NEXT_STEP.get(kept["reason"])
         return _overview(data, **{**run, "reason": reason})
     runs = [_brief(run) for run in data["runs"] if args.issue in (None, run["issue"])]
     states = Counter(run["state"] for run in runs)
@@ -411,8 +421,7 @@ def wait(args: argparse.Namespace) -> dict[str, Any]:
             report = {"ok": run["state"] == "completed", "source": data["source"], **_brief(run)}
             if report["ok"]:
                 report.pop("logs")
-                report["next"] = (f"成果物は `fetch {args.run_id} --to <dir>`、"
-                                  f"worktree の片付けは `cleanup {args.run_id} --apply`")
+                report["next"] = f"成果物は `fetch {args.run_id} --to <dir>` で取得する。worktree は自動で消える"
             elif lost:
                 report["reason"] = "lost"
             return report
@@ -540,9 +549,8 @@ def cleanup(args: argparse.Namespace) -> dict[str, Any]:
     steps = []
     if counts["removable"]:
         steps.append("`--apply` を付けると removable の worktree を消す。run の記録と成果物は残る")
-    if any(result["reason"] == "unsaved_files" for result in kept):
-        steps.append("unsaved_files は、要るファイルを `fetch <RUN_ID> checkout/<path> --to <dir>` で回収し、"
-                     "`cleanup <RUN_ID> --apply --discard-files` で消す")
+    steps += [f"{reason} は、{NEXT_STEP[reason]}" for reason in sorted({result["reason"] for result in kept})
+              if reason in NEXT_STEP]
     if steps:
         report["next"] = "。".join(steps)
     return report

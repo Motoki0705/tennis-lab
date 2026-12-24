@@ -50,7 +50,8 @@ def test_gpu_mode_keeps_the_job_exclusive_and_the_other_options(
     queue_job.assert_called_once_with(
         "-q", "gpu", "-gpu", f"num=1:mode={mode}:j_exclusive=yes", "-n", "1",
         "-R", "span[hosts=1] rusage[mem=196608]", "-J", "tl-" + RUN,
-        "-o", str(record / "lsf.%J.out"), "-e", str(record / "lsf.%J.err"), "-W", "600",
+        "-o", str(record / "lsf.%J.out"), "-e", str(record / "lsf.%J.err"),
+        "-Ep", submission.finish_command(run), "-W", "600",
         shlex.join(["bash", str(run / "control/launch.sh"), "lsf_job.py", str(tmp_path), RUN]),
     )
     assert json.loads((record / "status.json").read_text())["resources"]["gpu_mode"] == mode

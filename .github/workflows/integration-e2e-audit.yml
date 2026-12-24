@@ -18,9 +18,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Tests that need a GPU, local assets or the pinned ffmpeg/rclone binaries.
+  # Tests that need a GPU or local assets.
   # Every shard lists them before running the rest.
-  EXCLUDED_MARKERS: cuda or local_data or system_deps
+  EXCLUDED_MARKERS: cuda or local_data
 
 jobs:
   audit:
@@ -38,6 +38,7 @@ jobs:
             storage_boundaries: sample
             browser: false
             namespaces: false
+            system_deps: false
           - shard: integration-scene
             paths: tests/integration/tennis_scene tests/integration/synthetic_data_generation
             select: not postgres
@@ -45,6 +46,7 @@ jobs:
             storage_boundaries: sample
             browser: false
             namespaces: false
+            system_deps: true
           # The complement of the shards above, so a new test directory is never left out.
           - shard: remaining
             paths: >-
@@ -57,6 +59,7 @@ jobs:
             storage_boundaries: sample
             browser: true
             namespaces: true
+            system_deps: true
           - shard: web
             paths: src/tennis_web/tests
             select: (integration or e2e) and not postgres
@@ -64,6 +67,7 @@ jobs:
             storage_boundaries: sample
             browser: false
             namespaces: false
+            system_deps: false
           # The tests of every shard above that need a database.
           - shard: postgres
             paths: tests/integration tests/e2e src/tennis_web/tests
@@ -72,6 +76,7 @@ jobs:
             storage_boundaries: sample
             browser: false
             namespaces: false
+            system_deps: false
           - shard: storage-boundaries
             paths: >-
               tests/integration/agents_ops/test_storage_tier_crash_boundaries.py
@@ -81,6 +86,7 @@ jobs:
             storage_boundaries: all
             browser: false
             namespaces: false
+            system_deps: false
     services:
       postgres:
         # An empty image starts no service.
@@ -135,6 +141,9 @@ jobs:
           npm ci --prefix scripts/ci_metrics
           scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell
           echo "PLAYWRIGHT_MODULE=$PWD/scripts/ci_metrics/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Install the pinned ffmpeg and rclone
+        if: matrix.system_deps
+        run: bash scripts/ci_metrics/install_system_deps.sh
       - name: Allow unprivileged user namespaces for the mount tests
         if: matrix.namespaces
         # Ubuntu 24.04 runners restrict them through AppArmor. The D:/E: mount tests
