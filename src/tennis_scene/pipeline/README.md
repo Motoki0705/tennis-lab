@@ -159,7 +159,7 @@ CPUは1 clipあたり1件、全体でワーカー数まで投入する。GPUはC
 ready nodeから最大 `max_sources` を開くので、既定では最大8 clipの処理が同時に進む。
 pass内のstage barrierは、そのpassの全clipに対して適用する。
 ワーカーあたりのOMP・MKL・OpenBLAS・Torchのスレッド上限は2、Torchのinter-opとOpenCVは1。
-主プロセスは、宣言されたモデルがすべてGPUで動く間、Torch・OpenCV・numpy・scipyの演算を1スレッドで計算する。
+主プロセスは、宣言されたモデルがすべてGPUで動く間、Torch・OpenCVの演算を1スレッドで計算する。
 短い演算を全コアに分けると、混んだPCでは計算より長く待つため。CPUで推論するモデルがあれば制限しない。
 CUDAはワーカーから隠し、初期化された場合は実行を止める。
 配列はstoreを使って渡し、IPCの宣言・参照・診断はメッセージあたり最大8 MiB。
