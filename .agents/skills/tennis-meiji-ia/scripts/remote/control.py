@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 
 from probes import (
     DRIVE_RECORDS,
@@ -24,11 +25,9 @@ from probes import (
     run_text,
     tail_lines,
     tool_root,
-    user_name,
     worktree,
 )
 from records import (
-    TEMP_ROOT,
     file_digest,
     finish_command,
     lease,
@@ -37,6 +36,7 @@ from records import (
     rclone_args,
     read_json,
     remove_worktree,
+    scratch_home,
     transition,
     utc_now,
     write_json,
@@ -99,7 +99,8 @@ def finish(run_id):
     run = find_run(run_id)
     # The supervisor normally closed the record and removed its scratch directory. It cannot after SIGKILL.
     _close(run, killed="SIG_TERM_USER" in os.environ.get("LSB_JOBEXIT_INFO", ""), wait=True)
-    shutil.rmtree(str(TEMP_ROOT / user_name() / run.name), ignore_errors=True)
+    with suppress(OSError):
+        shutil.rmtree(str(scratch_home() / run.name))
     try:
         result = cleanup([run_id], apply=True, wait=True)["runs"][0]
     except Refused as exc:

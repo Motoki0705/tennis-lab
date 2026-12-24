@@ -25,17 +25,16 @@ from probes import (
     find_run,
     gpu_sample,
     require_space,
-    user_name,
 )
 from records import (
     OUTPUT_DIRECTORY,
     SOURCE_DIRECTORY,
-    TEMP_ROOT,
     drive_uri,
     lease,
     rclone_args,
     read_json,
     require_private_root,
+    scratch_home,
     transition,
     utc_now,
     write_json,
@@ -403,12 +402,7 @@ class Job:
             self._log(str(exc))
             raise JobFailure(exc.reason) from exc
         try:
-            user_tmp = TEMP_ROOT.resolve() / user_name()
-            user_tmp.mkdir(mode=0o700, exist_ok=True)
-            info = user_tmp.lstat()
-            if user_tmp.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o022:
-                raise JobFailure("scratch_unavailable")
-            scratch = user_tmp / self.run.name
+            scratch = scratch_home() / self.run.name
             scratch.mkdir(mode=0o700)
             self.scratch = scratch
             inputs = scratch / "inputs"

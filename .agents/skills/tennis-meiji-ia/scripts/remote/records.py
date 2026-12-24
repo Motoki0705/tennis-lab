@@ -21,6 +21,7 @@ from probes import (
     Refused,
     checked_text,
     run_text,
+    user_name,
 )
 
 OUTPUT_DIRECTORY = "result-files"
@@ -77,6 +78,16 @@ def require_private_root(root):
             or root.stat().st_uid != os.getuid()
             or stat.S_IMODE(root.stat().st_mode) != 0o700):
         raise ValueError("set TENNIS_MEIJI_IA_ROOT to an owned, resolved mode 700 directory")
+
+
+def scratch_home():
+    """Return this user's directory on the shared system disk, unless someone else prepared it."""
+    path = TEMP_ROOT.resolve() / user_name()
+    path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    if path.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o022:
+        raise PermissionError(str(path) + " is not private")
+    return path
 
 
 def drive_uri(path):

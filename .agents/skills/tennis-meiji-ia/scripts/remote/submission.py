@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from environment_inputs import input_tree
@@ -207,7 +208,8 @@ def submit(root, args):
             transition(status, "failed", utc_now(), reason=reason, exit_code=1)
             publish(root, record, status)
             if reason == "worktree_setup_failed":  # Otherwise a job may still start in it.
-                remove_worktree(run, source)
+                with suppress(OSError, subprocess.TimeoutExpired):
+                    remove_worktree(run, source)
             print(f"run {run.name} failed: {reason}", file=sys.stderr)
             raise Refused(reason, f"run {run.name}: {exc}") from exc
         publish(root, record, status)
