@@ -2,10 +2,12 @@
 
 import { Menu, X } from "lucide-react";
 import Link from "next/link";
+import { useSelectedLayoutSegment } from "next/navigation";
 import { createContext, use, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
 import { BrandMark } from "./brand";
 
 type AppShellControls = { openSidebar: (opener: HTMLElement) => void };
@@ -22,10 +24,11 @@ export function useAppShell(): AppShellControls {
 const DESKTOP = "(min-width: 64rem)";
 
 /**
- * Sidebar on the left and the selected screen on the right. Below `lg` the
- * same sidebar opens as a sheet from the menu button and closes once a link in
- * it is chosen. Closing it without choosing a link returns focus to the button
- * that opened it.
+ * Sidebar on the left and the selected screen on the right. Below `lg`, and on
+ * a match page at any width (the 3D stage needs the room), the same sidebar
+ * opens as a sheet from the menu button and closes once a link in it is
+ * chosen. Closing it without choosing a link returns focus to the button that
+ * opened it.
  */
 export function AppShell({ sidebar, protectedContent, children }: {
   sidebar: ReactNode;
@@ -34,6 +37,7 @@ export function AppShell({ sidebar, protectedContent, children }: {
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const onMatch = useSelectedLayoutSegment() !== null;
   // The button to refocus when the sheet closes without a navigation.
   const opener = useRef<HTMLElement | null>(null);
   const controls = useMemo<AppShellControls>(
@@ -47,13 +51,14 @@ export function AppShell({ sidebar, protectedContent, children }: {
   );
 
   useEffect(() => {
+    if (onMatch) return;
     const desktop = window.matchMedia(DESKTOP);
     const closeOnDesktop = (event: MediaQueryListEvent) => {
       if (event.matches) setOpen(false);
     };
     desktop.addEventListener("change", closeOnDesktop);
     return () => desktop.removeEventListener("change", closeOnDesktop);
-  }, []);
+  }, [onMatch]);
 
   const closeOnLink = (event: MouseEvent<HTMLElement>) => {
     if (event.target instanceof Element && event.target.closest("a[href]")) {
@@ -76,11 +81,13 @@ export function AppShell({ sidebar, protectedContent, children }: {
     <AppShellContext value={controls}>
       <Sheet open={open} onOpenChange={setOpen}>
         <div className="flex min-h-svh w-full">
-          <div className="hidden w-72 shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:block">
-            <aside className="sticky top-0 flex h-svh flex-col">{sidebar}</aside>
-          </div>
+          {!onMatch && (
+            <div className="hidden w-72 shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:block">
+              <aside className="sticky top-0 flex h-svh flex-col">{sidebar}</aside>
+            </div>
+          )}
           <div className="flex min-w-0 flex-1 flex-col">
-            <header data-app-header className="sticky top-0 z-30 flex h-14 items-center gap-1 border-b border-border/70 bg-background/85 px-2 backdrop-blur supports-[backdrop-filter]:bg-background/70 lg:hidden">
+            <header data-app-header className={cn("sticky top-0 z-30 flex h-14 items-center gap-1 border-b bg-background/85 px-2 backdrop-blur supports-[backdrop-filter]:bg-background/70", !onMatch && "lg:hidden")}>
               <SheetTrigger asChild>
                 <Button variant="ghost" size="icon-lg" aria-label="メニューを開く" onClick={(event) => {
                   opener.current = event.currentTarget;
@@ -101,7 +108,7 @@ export function AppShell({ sidebar, protectedContent, children }: {
           data-protected-match={protectedContent ? "" : undefined}
           onClick={closeOnLink}
           onCloseAutoFocus={returnFocus}
-          className="w-72 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground lg:hidden"
+          className={cn("w-72 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground", !onMatch && "lg:hidden")}
         >
           <SheetTitle className="sr-only">メニュー</SheetTitle>
           <SheetDescription className="sr-only">見る試合や機能を選びます。</SheetDescription>

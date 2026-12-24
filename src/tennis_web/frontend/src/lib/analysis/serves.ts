@@ -10,27 +10,35 @@
  * - Points won: points the player served on that side (one per point) whose outcome is known.
  *   A point's side is the side any of its serves gives; two different sides stop the page.
  */
-import { facingUp } from "@/lib/court/geometry";
 import type { ServeAnalysisRow, ServeSide } from "@/lib/contract/types";
 import type { Share } from "./small-sample";
 
 export const SERVE_SIDE_LABEL: Record<ServeSide, string> = { deuce: "デュース", ad: "アド" };
 
-export interface ServeLanding {
-  /** Facing up: the server hits towards +y. */
-  x: number;
-  y: number;
-  result: "in" | "fault";
-  serveNumber: 1 | 2 | null;
-  pointId: string | null;
-  shotId: string | null;
+/** How the serve numbers read one serve (`practicalPopulation`). Lets have none. */
+export interface ServeView {
+  playerId: string | null;
+  side: ServeSide | null;
+  /** The serve is one of a player's 1st serve rate, and was in. */
+  first: { playerId: string; in: boolean } | null;
+  /** The server won the point; null when nobody knows. */
+  won: boolean | null;
+}
+
+export function serveView(population: NonNullable<ServeAnalysisRow["practicalPopulation"]>): ServeView | null {
+  const { playerId, serveSide, firstServe, pointOutcome, result } = population;
+  if (result === "let") return null;
+  return {
+    playerId, side: serveSide,
+    first: firstServe && { playerId: firstServe.playerId, in: firstServe.result === "in" },
+    won: pointOutcome && pointOutcome === "won",
+  };
 }
 
 export interface ServeSummary {
   sides: Record<ServeSide, { firstIn: Share; won: Share }>;
   /** Serves and served points whose court side is unknown: with the two sides they add up to the key numbers. */
   unknownSide: { firstIn: Share; won: Share };
-  landings: ServeLanding[];
   /** Serves the player hit (lets included), for the empty state. */
   attempts: number;
   estimated: boolean;
@@ -41,7 +49,6 @@ export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string
   const sides = { deuce: { firstIn: { n: 0, m: 0 }, won: { n: 0, m: 0 } }, ad: { firstIn: { n: 0, m: 0 }, won: { n: 0, m: 0 } } };
   const unknownSide = { firstIn: { n: 0, m: 0 }, won: { n: 0, m: 0 } };
   const points = new Map<string, { side: ServeSide | null; won: boolean }>();
-  const landings: ServeLanding[] = [];
   let estimated = false;
   for (const { practicalPopulation: population, outcome } of rows) {
     if (population?.firstServe?.playerId !== playerId) continue;
@@ -52,8 +59,7 @@ export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string
   }
   for (const row of own) {
     const population = row.practicalPopulation!;
-    const result = population.result;
-    if (result === "let") continue;
+    if (population.result === "let") continue;
     if (population.pointOutcome !== null && row.pointId !== null) {
       const known = points.get(row.pointId);
       const entry = { side: population.serveSide, won: population.pointOutcome === "won" };
@@ -65,16 +71,11 @@ export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string
       points.set(row.pointId, { side: entry.side ?? known?.side ?? null, won: entry.won });
       estimated ||= population.resultSources.includes("inferred_winner");
     }
-    if (row.landing !== null && result !== null && population.serverTeam !== null) {
-      const { x, y } = facingUp(population.serverTeam, row.landing.x, row.landing.y);
-      landings.push({ x, y, result, serveNumber: row.serveNumber, pointId: row.pointId, shotId: row.shotId });
-      estimated ||= row.landing.source === "estimated";
-    }
   }
   for (const { side, won } of points.values()) {
     const counts = side === null ? unknownSide.won : sides[side].won;
     counts.n++;
     counts.m += Number(won);
   }
-  return { sides, unknownSide, landings, attempts: own.length, estimated };
+  return { sides, unknownSide, attempts: own.length, estimated };
 }

@@ -6,9 +6,6 @@
  * the rows with the analytics rules (`shot_pose_groups`) and must agree, so a
  * demo page and an API page follow one contract.
  */
-import type { PointLink } from "@/lib/viz3d/point-link";
-import type { PoseSequence } from "@/lib/viz3d/skeleton";
-
 import type { components } from "./openapi.generated";
 import type { MatchDetail, StrokeType } from "./types";
 
@@ -18,8 +15,6 @@ export type ShotPoseRow = Schemas["ShotPoseRow"];
 export type ShotPoseGroup = Schemas["ShotPoseGroup"];
 export type ShotPoseCoverage = Schemas["ShotPoseCoverage"];
 export type ShotPoseDefinition = Schemas["ShotPoseDefinition"];
-export type ShotPoseDetail = Schemas["ShotPoseDetail"];
-export type ShotPoseSequence = Schemas["ShotPoseSequence"];
 export type ShotPoseFeatureValue = Schemas["ShotPoseFeatureValue"];
 export type ShotPoseFeatureSummary = Schemas["ShotPoseFeatureSummary"];
 export type ContactForm = Schemas["ContactForm"];
@@ -30,17 +25,12 @@ export type ShotPoseUnavailableReason = NonNullable<ShotPosePage["unavailableRea
 export const SHOT_POSE_VERSION = "shot_pose.v1";
 export const CONTACT_FORM_VERSION = "contact_form.v1";
 export const SHOT_POSE_PAGE_SIZE = 500;
-export const SHOT_POSE_COORDINATES = "court_pair_a_negative_y";
 export const SHOT_POSE_FEATURES = ["trunkLean", "kneeFlexion"] as const;
 export type ShotPoseFeature = (typeof SHOT_POSE_FEATURES)[number];
 export const SHOT_POSE_OUTCOMES = ["success", "miss", "held"] as const satisfies readonly ShotPoseOutcome[];
 export const SHOT_POSE_MISS_KINDS = [
   "net_error", "out_long", "out_wide", "out_both", "serve_fault",
 ] as const satisfies readonly ShotPoseMissKind[];
-/** The strokes the form comparison is made for, in display order. */
-export const SHOT_POSE_FORM_STROKES = [
-  "forehand", "backhand", "volley_forehand", "volley_backhand", "smash",
-] as const satisfies readonly StrokeType[];
 const STROKES: readonly StrokeType[] = [
   "forehand", "backhand", "volley_forehand", "volley_backhand", "smash", "volley_center", "serve_overhead", "serve_underhand",
 ];
@@ -289,58 +279,4 @@ export async function loadShotPosePages(
     throw new Error("Shot pose availability does not match the rows.");
   }
   return { generation, definition, rows, coverage, groups, unavailableReason };
-}
-
-/** Check a detail response: the sequence is present exactly when the shot names no missing reason. */
-export function checkShotPoseDetail(detail: ShotPoseDetail, expectedGeneration?: string): void {
-  checkShotPoseRow(detail.shot);
-  if (expectedGeneration !== undefined && detail.generation !== expectedGeneration) {
-    throw new ShotPoseGenerationMismatch(`Shot pose ${detail.shot.shotId} differs from match generation ${expectedGeneration}.`);
-  }
-  const sequence = detail.sequence;
-  if ((sequence === null) !== (detail.shot.sequenceMissingReason !== null)) {
-    throw new Error(`Shot pose ${detail.shot.shotId} sequence disagrees with its missing reason.`);
-  }
-  if (sequence === null) return;
-  const contactIndex = sequence.contactFrame - sequence.startFrame;
-  if (sequence.coordinateSystem !== SHOT_POSE_COORDINATES || sequence.skeleton !== "coco17" || !(sequence.fps > 0)
-    || sequence.contactFrame !== detail.shot.frame || sequence.frames.length === 0 || sequence.ball.length !== sequence.frames.length
-    || contactIndex < 0 || contactIndex >= sequence.frames.length || sequence.frames[contactIndex].t !== 0) {
-    throw new Error(`Invalid skeleton window for shot pose ${detail.shot.shotId}.`);
-  }
-  sequence.frames.forEach((frame, index) => {
-    if (frame.joints.length !== 17 || Math.abs(frame.t - (index - contactIndex) / sequence.fps) > 1e-9) {
-      throw new Error(`Invalid skeleton frame ${index} for shot pose ${detail.shot.shotId}.`);
-    }
-  });
-}
-
-export interface ShotPoseSequenceStyle {
-  id?: string;
-  label: string;
-  color: string;
-  point: PointLink | null;
-}
-
-/**
- * The 3D view's `PoseSequence` of a checked detail, or the reason it has none
- * (no skeleton window, or a hitter without a resolved pair).
- */
-export function shotPoseSequence(detail: ShotPoseDetail, style: ShotPoseSequenceStyle): PoseSequence | { missingReason: string } {
-  const { shot, sequence } = detail;
-  if (sequence === null) return { missingReason: shot.sequenceMissingReason as string };
-  if (shot.side === null) return { missingReason: "hitter_side_unresolved" };
-  return {
-    id: style.id ?? shot.shotId,
-    label: style.label,
-    side: shot.side,
-    color: style.color,
-    skeleton: "coco17",
-    fps: sequence.fps,
-    frames: sequence.frames.map((frame) => ({ t: frame.t, joints: frame.joints })),
-    contactWindow: sequence.contactWindow,
-    qualityNotes: [...new Set(SHOT_POSE_FEATURES.flatMap((name) => shot[name].missingReason ?? []))],
-    ball: sequence.ball,
-    point: style.point,
-  };
 }

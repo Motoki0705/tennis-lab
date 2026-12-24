@@ -27,6 +27,7 @@ import type {
   PracticalSource,
   ServeAnalysis,
   Shot,
+  ShotAnalysisRow,
   ShotPage,
   ShotRole,
   SideId,
@@ -134,6 +135,9 @@ const other = (s: SideId): SideId => (s === "A" ? "B" : "A");
 /** Direction of play in the normalised frame: A hits towards +y. */
 const towards = (s: SideId) => (s === "A" ? 1 : -1);
 
+/** Seconds from the start of a clip to the point's first contact. */
+const SERVE_SEC = 1.6;
+
 interface PointPlan {
   shots: Shot[];
   winnerSide: SideId;
@@ -150,7 +154,7 @@ function playPoint(
   deuceCourt: boolean,
 ): PointPlan {
   const shots: Shot[] = [];
-  let t = 0;
+  let t = SERVE_SEC;
   const serverSide = server.side;
   const receiverSide = other(serverSide);
   const sides = Object.fromEntries(spec.sides.map((s) => [s.id, s])) as Record<SideId, MatchSide>;
@@ -481,7 +485,7 @@ function buildMatch(spec: DemoSpec, requested: EstimationMode): DemoGeneration {
     pointEndings: { causes: [], excludedPoints: 0 },
     points,
   };
-  detail.metrics = [...computeMetrics(detail, filledWinners, serveAnalysis.serves), ...shotAnalysis.cells, ...serveAnalysis.metrics, ...positionAnalysis.cells];
+  detail.metrics = [...computeMetrics(detail, filledWinners, serveAnalysis.serves, new Map(shotAnalysis.page.shots.map((row) => [row.id, row]))), ...shotAnalysis.cells, ...serveAnalysis.metrics, ...positionAnalysis.cells];
   detail.pointEndings = computePointEndings(detail.points, filledWinners);
   return { match: detail, shots: shotAnalysis.page, positions: positionAnalysis.data, serves: serveAnalysis };
 }
@@ -525,7 +529,9 @@ function playerServeRates(rows: readonly ServeAnalysisRow[], playerId: string): 
   };
 }
 
-function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>, serveRows: readonly ServeAnalysisRow[]): MetricCell[] {
+function computeMetrics(
+  match: MatchDetail, filledWinners: ReadonlySet<string>, serveRows: readonly ServeAnalysisRow[], shotRows: ReadonlyMap<string, ShotAnalysisRow>,
+): MetricCell[] {
   const cells: MetricCell[] = [];
   for (const { side: s, playerId } of match.sides.flatMap(({ id, players }) => [
     { side: id, playerId: null }, ...players.map((player) => ({ side: id, playerId: player.id })),
@@ -664,15 +670,18 @@ function computeMetrics(match: MatchDetail, filledWinners: ReadonlySet<string>, 
       unresolved: receivePoints.length - returnKnown.length,
     });
 
-    // Serves in to this side (or to this player, as its return's hitter) that came back.
-    // Every serve in has a return in the demo; one that ended the point lost is not in play.
+    // Serves in to this side (or to this player, as its return's hitter) that came back: every serve in has a return
+    // in the demo. As the backend counts it, a return that was played on was in, and the last shot has its own result.
     const returns = match.points.flatMap((p) => {
       const ret = p.shots.find((shot) => shot.role === "return");
-      return p.server && p.server.side !== s && ret && ownShot(ret) ? [{ point: p, last: p.shots.at(-1) === ret }] : [];
+      if (!p.server || p.server.side === s || !ret || !ownShot(ret)) return [];
+      if (p.shots.at(-1) !== ret) return [{ inPlay: true, confirmed: true }];
+      const { practicalOutcome, outcome } = shotRows.get(ret.id)!;
+      return [{ inPlay: practicalOutcome && practicalOutcome.result === "legal", confirmed: outcome.kind === "confirmed" }];
     });
-    const returnsKnown = returns.filter(({ point, last }) => !last || point.winner !== null);
-    const inPlay = returnsKnown.filter(({ point, last }) => !last || point.winner?.side === s).length;
-    const returnsConfirmed = returnsKnown.length === returns.length && returns.every(({ point, last }) => !last || isResolved(point));
+    const returnsKnown = returns.filter(({ inPlay }) => inPlay !== null);
+    const inPlay = returnsKnown.filter((item) => item.inPlay).length;
+    const returnsConfirmed = returns.every(({ confirmed }) => confirmed);
     const inPlayRate = { value: inPlay / returnsKnown.length, numerator: inPlay, denominator: returnsKnown.length };
     push("return.in_play_rate", returnsKnown.length === 0
       ? { kind: "unavailable", reason: "designated_receiver_unknown" }

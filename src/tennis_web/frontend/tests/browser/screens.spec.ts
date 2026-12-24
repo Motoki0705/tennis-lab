@@ -1,13 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
-function collectErrors(page: Page) {
-  const errors: string[] = [];
-  page.on("console", (m) => {
-    if (m.type() === "error") errors.push(m.text());
-  });
-  page.on("pageerror", (e) => errors.push(String(e)));
-  return errors;
-}
+import { bar, chips, chooser, collectErrors, drawer, expectScene, jump, openAsFirstPlayer, stage, switcher } from "./match-page";
+
+// The stage rests, so that the CPU that draws it is free for the page. stage.spec.ts covers what plays.
+test.use({ contextOptions: { reducedMotion: "reduce" } });
 
 const sidebar = (page: Page) => page.getByRole("navigation", { name: "サイドバー" });
 const sheet = (page: Page) => page.getByRole("dialog", { name: "メニュー" });
@@ -31,16 +27,18 @@ async function expectSheetOpened(page: Page) {
   }
 }
 
-/** On a phone the sidebar is a sheet behind the menu button; at 1440px it is always shown. */
+/** On a phone, and on a match page at any width, the sidebar is a sheet behind the menu button; beside the list it is always shown at 1440px. */
+const isSheet = (page: Page, isMobile: boolean) => isMobile || /\/matches\/./.test(page.url());
+
 async function openSidebar(page: Page, isMobile: boolean) {
-  if (!isMobile) return;
+  if (!isSheet(page, isMobile)) return;
   await expect(sheet(page)).toHaveCount(0);
   await page.getByRole("button", { name: "メニューを開く" }).click();
   await expectSheetOpened(page);
 }
 
 async function closeSidebar(page: Page, isMobile: boolean) {
-  if (!isMobile) return;
+  if (!isSheet(page, isMobile)) return;
   await page.getByRole("button", { name: "メニューを閉じる" }).click();
   await expect(sheet(page)).toHaveCount(0);
 }
@@ -67,23 +65,6 @@ function nestedTabStops(page: Page) {
   });
 }
 
-
-const switcher = (page: Page) => page.getByRole("radiogroup", { name: "振り返る選手" });
-const chooser = (page: Page) => page.getByRole("region", { name: "誰の振り返りをしますか？" });
-const bar = (page: Page) => page.locator("[data-analysis-bar]");
-const drawer = (page: Page) => page.getByTestId("point-drawer");
-
-/** Opens a match page and picks the player of the first chooser card; returns that player's id. */
-async function openAsFirstPlayer(page: Page, match = "demo-001"): Promise<string> {
-  await page.goto(`/matches/${match}`);
-  await chooser(page).getByRole("button").first().click();
-  await expect(switcher(page)).toBeVisible();
-  const url = new URL(page.url());
-  const player = url.searchParams.get("player");
-  expect(player).toBeTruthy();
-  return player!;
-}
-
 /** The top of an element relative to the viewport. */
 const topOf = (page: Page, selector: string) =>
   page.locator(selector).evaluate((element) => Math.round(element.getBoundingClientRect().top));
@@ -100,7 +81,8 @@ test("the list and the match page, before and after choosing a player, render wi
   expect(await nestedTabStops(page)).toEqual([]);
 
   await chooser(page).getByRole("button").first().click();
-  for (const heading of ["試合の流れ", "キー数値", "どう失点したか", "ショットと打った場所", "フォームの違い", "配置と打球", "重要ポイント・ラリーの長さ", "サーブ", "配球", "ポイントと映像"]) {
+  await expect(stage(page)).toHaveAttribute("data-stage-phase", "ready");
+  for (const heading of ["試合の流れ", "キー数値", "どう失点したか", "ショットと打った場所", "フォームの比較", "配置と打球", "重要ポイント・ラリーの長さ", "サーブ", "配球", "ポイントと映像"]) {
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
   }
   await expect(page.locator("[data-key-number]")).toHaveCount(4);
@@ -116,7 +98,7 @@ test("the page asks who to show, remembers the choice and opens the next match o
   await page.goto("/matches/demo-001");
   await expect(chooser(page).getByRole("heading", { name: "誰の振り返りをしますか？" })).toBeVisible();
   await expect(chooser(page).getByRole("button")).toHaveCount(4);
-  await expect(bar(page)).toHaveCount(0);
+  await expect(switcher(page)).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "キー数値" })).toHaveCount(0);
 
   const card = chooser(page).getByRole("button").nth(1);
@@ -137,7 +119,7 @@ test("the page asks who to show, remembers the choice and opens the next match o
 test("a link to a player who did not play asks for a choice and says why", async ({ page }) => {
   await page.goto("/matches/demo-001?player=nobody");
   await expect(chooser(page)).toContainText("リンクの選手はこの試合に出ていません");
-  await expect(bar(page)).toHaveCount(0);
+  await expect(switcher(page)).toHaveCount(0);
 });
 
 test("switching players keeps the page and the place in it, with taps and with the arrow keys", async ({ page }, info) => {
@@ -174,7 +156,7 @@ test("switching players keeps the page and the place in it, with taps and with t
   expect(errors).toEqual([]);
 });
 
-test("the player bar stays on top and its chips jump to each section", async ({ page, isMobile }) => {
+test("the player bar stays on top with the menu, and its chips jump to each section", async ({ page }) => {
   await openAsFirstPlayer(page);
   const width = await page.evaluate(() => window.innerWidth);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -182,44 +164,61 @@ test("the player bar stays on top and its chips jump to each section", async ({ 
     const box = (await radio.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
-  const chips = page.getByRole("navigation", { name: "節へ移動" });
-  await chips.getByRole("button", { name: "配球", exact: true }).click();
+  await jump(page, "配球");
   const heading = page.getByRole("heading", { name: "配球", exact: true });
   await expect(heading).toBeFocused();
+  // It stops right under the bar, the stage (above the text on a phone) and the chips.
   await expect.poll(async () => {
-    const barBox = (await bar(page).boundingBox())!;
-    const headingBox = (await heading.boundingBox())!;
-    return barBox.y === 0 && headingBox.y >= barBox.y + barBox.height - 1 && headingBox.y < barBox.height + 80;
+    const [barBox, chipsBox, headingBox] = [(await bar(page).boundingBox())!, (await chips(page).boundingBox())!, (await heading.boundingBox())!];
+    const edge = chipsBox.y + chipsBox.height;
+    return barBox.y === 0 && headingBox.y >= edge - 1 && headingBox.y < edge + 80;
   }).toBe(true);
-  await expect(chips.getByRole("button", { name: "配球", exact: true })).toHaveAttribute("aria-current", "true");
-  if (isMobile) {
-    // The bar carries the menu on a phone.
-    await expect(page.locator("[data-app-header]")).toBeHidden();
-    const menu = bar(page).getByRole("button", { name: "メニューを開く" });
-    await menu.click();
-    await expectSheetOpened(page);
-    await page.keyboard.press("Escape");
-    await expect(sheet(page)).toHaveCount(0);
-    await expect(menu).toBeFocused();
+  // The bar carries the menu.
+  await expect(page.locator("[data-app-header]")).toBeHidden();
+  const menu = bar(page).getByRole("button", { name: "メニューを開く" });
+  await menu.click();
+  await expectSheetOpened(page);
+  await page.keyboard.press("Escape");
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(menu).toBeFocused();
+});
+
+test("a number that is chosen is compared between the four players, and its shots are on the stage", async ({ page }) => {
+  const player = await openAsFirstPlayer(page);
+  await jump(page, "数値");
+  const tiles = page.locator("[data-key-number]");
+  expect(await tiles.count()).toBeGreaterThan(1);
+  for (const tile of await tiles.all()) {
+    await tile.click();
+    await expect(tile).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-key-number][aria-pressed="true"]')).toHaveCount(1);
+    await expectScene(page, `key-numbers:${player}:${await tile.getAttribute("data-key-number")}`);
+    // The player's row says what the tile says.
+    const rows = page.getByTestId("comparison").locator("[data-comparison]");
+    await expect(rows).toHaveCount(4);
+    const own = (await page.locator(`[data-comparison="${player}"] > :last-child`).textContent())!;
+    await expect(tile).toContainText(own);
   }
 });
 
-test("a grid cell opens its shots in the drawer, which steps through them and keeps the point in the URL", async ({ page }, info) => {
+test("a grid cell counts its shots, and its list opens them one by one with the point in the URL", async ({ page }, info) => {
   const errors = collectErrors(page);
   await openAsFirstPlayer(page);
+  await jump(page, "ショット");
   const cell = page.locator("[data-grid-cell]").first();
-  await cell.scrollIntoViewIfNeeded();
+  const [, counted, missed] = (await cell.getAttribute("aria-label"))!.match(/: (\d+)本中ミス(\d+)本/)!;
   await cell.click();
+  const row = page.locator("#section-shots").getByTestId("part-row");
+  await expect(row).toContainText(`${counted}本中ミス${missed}本`);
+  await row.getByRole("button", { name: "ポイントで見る" }).click();
   await expect(drawer(page)).toBeVisible();
   const items = drawer(page).getByRole("list").getByRole("button");
-  const count = await items.count();
-  expect(count).toBeGreaterThan(0);
+  await expect(items).toHaveCount(Number(counted));
   await items.first().click();
   await expect(page).toHaveURL(/[?&]point=[^&]+&shot=/);
   await expect(drawer(page).getByTestId("point-detail")).toBeVisible();
-  await expect(drawer(page).locator('[data-shot][aria-pressed="true"]')).toHaveCount(1);
   await page.screenshot({ path: info.outputPath(`${info.project.name}-drawer.png`) });
-  if (count > 1) {
+  if (Number(counted) > 1) {
     const url = page.url();
     await drawer(page).getByRole("button", { name: "次へ" }).click();
     await expect(page).not.toHaveURL(url);
@@ -234,16 +233,17 @@ test("a grid cell opens its shots in the drawer, which steps through them and ke
   // A direct link opens the point, with or without a chosen player.
   await page.goto("/matches/demo-001?point=demo-001-p5");
   await expect(drawer(page).getByRole("heading", { name: "ポイント 5", exact: true })).toBeVisible();
+  await expectScene(page, "point:demo-001-p5");
   await page.goto("/matches/demo-001?point=demo-001-p999");
   await expect(drawer(page)).toContainText("指定されたポイントはこの試合にありません。");
   expect(errors).toEqual([]);
 });
 
-test("a formation card opens its shots in the drawer, and the cards beyond the first four wait behind ほかの配置", async ({ page }, info) => {
+test("a formation card puts its shots on the stage, and the cards beyond the first four wait behind ほかの配置", async ({ page }, info) => {
   const errors = collectErrors(page);
-  await openAsFirstPlayer(page);
+  const player = await openAsFirstPlayer(page);
+  await jump(page, "配置");
   const section = page.locator("#section-formation");
-  await section.scrollIntoViewIfNeeded();
   const cards = section.locator("[data-formation]");
   const shown = await cards.count();
   expect(shown).toBeGreaterThan(0);
@@ -263,13 +263,14 @@ test("a formation card opens its shots in the drawer, and the cards beyond the f
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
   await section.screenshot({ path: info.outputPath(`${info.project.name}-formation.png`) });
-  const card = cards.first();
-  const label = (await card.getAttribute("aria-label"))!;
-  const total = Number(label.match(/: (\d+)本/)![1]);
+  const card = cards.last();
+  const total = Number((await card.getAttribute("aria-label"))!.match(/: (\d+)本/)![1]);
   await card.click();
-  await expect(drawer(page)).toBeVisible();
-  await expect(drawer(page)).toContainText("相手");
+  await expect(card).toHaveAttribute("aria-pressed", "true");
+  await expectScene(page, `formation:${player}:${await card.getAttribute("data-formation")}`);
   // Each shot of the arrangement is in the list.
+  await section.getByTestId("part-row").getByRole("button", { name: "ポイントで見る" }).click();
+  await expect(drawer(page)).toContainText("相手");
   await expect(drawer(page).getByRole("list").getByRole("button")).toHaveCount(total);
   await drawer(page).getByRole("list").getByRole("button").first().click();
   await expect(page).toHaveURL(/[?&]point=[^&]+&shot=/);
@@ -288,51 +289,6 @@ test("今日の3つ cites the player's own numbers and jumps to the section it c
   const target = (await link.getAttribute("href"))!;
   await link.click();
   await expect(page.locator(`${target} h2`)).toBeFocused();
-});
-
-test("the name and value on a comparison mark stay on the screen, at both ends of the scale", async ({ page }) => {
-  await openAsFirstPlayer(page);
-  const width = page.viewportSize()!.width;
-  const marks = await page.getByTestId("comparison-scale").getByRole("button").all();
-  expect(marks.length).toBeGreaterThan(4);
-  for (const mark of marks) {
-    await mark.focus();
-    const tooltip = page.getByRole("tooltip");
-    const name = (await mark.getAttribute("aria-label"))!;
-    await expect(tooltip).toHaveText(name);
-    const box = (await tooltip.boundingBox())!;
-    expect(box.x, name).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width, name).toBeLessThanOrEqual(width);
-    // The mark is still under its own text.
-    const at = (await mark.boundingBox())!;
-    expect(at.x + at.width / 2, name).toBeGreaterThanOrEqual(box.x - 1);
-    expect(at.x + at.width / 2, name).toBeLessThanOrEqual(box.x + box.width + 1);
-  }
-});
-
-test("the first tap on a comparison mark shows its name and value, and the next one hides them", async ({ page, isMobile }) => {
-  test.skip(!isMobile, "a mouse shows them on hover");
-  await openAsFirstPlayer(page);
-  // Close values overlap. The selected player's mark is drawn last, so nothing covers it.
-  const mark = page.getByTestId("comparison-scale").first().getByRole("button").last();
-  const tooltip = page.getByRole("tooltip");
-  await mark.tap();
-  // The browser reports the emulated mouse as gone after the tap; the text has to outlast that.
-  await page.waitForTimeout(300);
-  await expect(tooltip).toHaveText((await mark.getAttribute("aria-label"))!);
-  await mark.tap();
-  await expect(tooltip).toHaveCount(0);
-});
-
-test("a mouse over a comparison mark shows its name and value until it leaves", async ({ page, isMobile }) => {
-  test.skip(isMobile, "a touch screen shows them on a tap");
-  await openAsFirstPlayer(page);
-  const mark = page.getByTestId("comparison-scale").first().getByRole("button").last();
-  const tooltip = page.getByRole("tooltip");
-  await mark.hover();
-  await expect(tooltip).toHaveText((await mark.getAttribute("aria-label"))!);
-  await page.mouse.move(0, 0);
-  await expect(tooltip).toHaveCount(0);
 });
 
 test("the pair marker of the flow is announced as the pair, not as a letter", async ({ page }) => {
@@ -439,19 +395,19 @@ test("an unknown match keeps the sidebar to choose another", async ({ page, isMo
 const CLOSE_WAYS = {
   "close button": (page: Page) => page.getByRole("button", { name: "メニューを閉じる" }).click(),
   Escape: (page: Page) => page.keyboard.press("Escape"),
-  // Fails if the sheet, not the overlay, is under the point.
-  overlay: (page: Page) => sheetOverlay(page).click({ position: { x: 370, y: 400 } }),
+  // The page's right edge, beside the sheet. Fails if the sheet, not the overlay, is under the point.
+  overlay: (page: Page) => sheetOverlay(page).click({ position: { x: page.viewportSize()!.width - 20, y: 400 } }),
 };
 
 const OPENERS = [
   { name: "the list prompt", path: "/matches", button: "試合一覧を開く", heading: "試合を選んでください" },
   { name: "the not-found prompt", path: "/matches/demo-999", button: "試合一覧を開く", heading: "試合が見つかりません" },
-  { name: "the chooser's header menu", path: "/matches/demo-001", button: "メニューを開く", heading: "誰の振り返りをしますか？" },
+  { name: "the match page's bar", path: "/matches/demo-001", button: "メニューを開く", heading: "誰の振り返りをしますか？", always: true },
 ];
 
 for (const opener of OPENERS) {
-  test(`closing the phone menu opened from ${opener.name} returns focus to it`, async ({ page, isMobile }) => {
-    test.skip(!isMobile, "the sidebar is always shown at 1440px");
+  test(`closing the menu opened from ${opener.name} returns focus to it`, async ({ page, isMobile }) => {
+    test.skip(!isMobile && !("always" in opener), "the sidebar is always shown beside the list at 1440px");
     await page.goto(opener.path);
     await expect(page.getByRole("heading", { name: opener.heading })).toBeVisible();
     const button = page.getByRole("button", { name: opener.button });

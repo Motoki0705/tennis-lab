@@ -182,8 +182,8 @@ analytics が保存した `shot_pose.v1` の行を返します。`playerId`・`s
 詳細の `sequence.frames[].t` は打点フレームからの秒数で、連続フレームです。`joints` は
 COCO17 の17点で、3D の有効性・同一人物・2視点以上の再投影支持を満たさない関節は `null` です。
 X・Y は `/shots` の軌道と同じ向き（ネットが Y=0、ペアA側が負の Y）、Z は高さで、単位は m です。
-`sequence` は `shot.sequenceMissingReason` が `null` のときだけ返ります。フロントエンドは
-`lib/contract/shot-pose.ts` の `shotPoseSequence` で 3D 表示の `PoseSequence` に変換します。
+`sequence` は `shot.sequenceMissingReason` が `null` のときだけ返ります。試合ページの 3D は
+この詳細ではなく[体の動きの再生](#体の動きの再生)を読みます。
 
 姿勢は `reviewed_sequence` の試合だけにあり、それ以外では `unavailableReason` が
 `reviewed_sequence_required`、未抽出なら `shot_pose_requires_extraction` です。

@@ -1,7 +1,7 @@
 import type {
-  MetricUnit,
-  ServeCourse,
+  ServeAnalysisOutcome,
   Shot,
+  ShotAnalysisOutcome,
   ShotRole,
   SideId,
   StrokeType,
@@ -24,8 +24,6 @@ export const STROKE_LABEL: Record<StrokeType, string> = {
   smash: "スマッシュ",
 };
 
-export const SERVE_COURSE_LABEL: Record<ServeCourse, string> = { t: "センター", body: "ボディ", wide: "ワイド" };
-
 export const ROLE_LABEL: Record<ShotRole, string> = {
   serve: "サーブ",
   return: "レシーブ",
@@ -44,33 +42,25 @@ export const CAUSE_LABEL: Record<TerminalCause, string> = {
   unknown: "不明",
 };
 
-/** Result of a shot in words. An unknown call is never shown as "in". */
-export function shotResultLabel(shot: Pick<Shot, "netFault" | "landing">): { text: string; error: boolean } {
-  if (shot.netFault) return { text: "ネット", error: true };
-  if (!shot.landing) return { text: "着地不明", error: false };
-  switch (shot.landing.call) {
-    case "in":
-      return { text: "イン", error: false };
-    case "out":
-      return { text: "アウト", error: true };
-    case "unknown":
-      return { text: "判定不明", error: false };
-  }
-}
+/** How the sections count a shot: the outcome of the shot table, or the call of a serve. */
+export type CountedResult = NonNullable<ShotAnalysisOutcome["result"] | ServeAnalysisOutcome["result"]>;
 
-export function formatValue(value: number, unit: MetricUnit): string {
-  switch (unit) {
-    case "ratio":
-      return `${Math.round(value * 100)}`;
-    case "count":
-      return `${Math.round(value)}`;
-    case "shots":
-      return value.toFixed(1);
-    case "kmh":
-      return `${Math.round(value)}`;
-    case "m":
-      return value.toFixed(2);
-  }
+const RESULT_LABEL: Record<CountedResult, string> = {
+  legal: "成功", net_error: "ネット", out_long: "バックアウト", out_wide: "サイドアウト", out_both: "バック・サイドアウト", other: "ミス",
+  in: "イン", fault: "フォルト", let: "レット",
+};
+
+/**
+ * Result of a shot in words, by the reading the sections count, so that a
+ * number, a line on the court and its label never disagree. A legal ball is
+ * "in" only when its landing is known; others were taken in the air or lost
+ * from sight. A result nobody could tell stays unknown.
+ */
+export function shotResultLabel(counted: CountedResult | null, { netFault, landing }: Pick<Shot, "netFault" | "landing">): string {
+  if (counted === null) return "結果不明";
+  if (counted === "legal" && landing !== null) return RESULT_LABEL.in;
+  if (counted === "fault" && netFault) return RESULT_LABEL.net_error;
+  return RESULT_LABEL[counted];
 }
 
 export function formatDate(iso: string | null): string {

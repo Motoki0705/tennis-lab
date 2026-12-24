@@ -1,118 +1,72 @@
 "use client";
 
-import { useRef, useState } from "react";
-
 import { KEY_NUMBERS, type KeyNumberSpec } from "@/lib/analysis/key-numbers";
 import type { AnalysisPage } from "@/lib/analysis/page-model";
-import { RELATION_LABEL, relation, type PlayerCard } from "@/lib/analysis/players";
-import { shareRatio, shareText } from "@/lib/analysis/small-sample";
+import type { PlayerCard } from "@/lib/analysis/players";
+import { shareText } from "@/lib/analysis/small-sample";
+import { SIDE_COLOR } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { AnalysisSection } from "./section";
 
-const MARK_FILL = { A: "bg-side-a", B: "bg-side-b", none: "bg-muted-foreground" } as const;
-const MARK_RING = { A: "border-side-a", B: "border-side-b", none: "border-muted-foreground" } as const;
-
-/** A comparison mark: the selected player large, the partner a ring, an opponent a diamond. */
-function Mark({ player, kind }: { player: PlayerCard; kind: "self" | "partner" | "opponent" | "unknown" }) {
-  const side = player.side ?? "none";
-  if (kind === "self") return <span className={cn("block size-4 rounded-full border-2 border-card shadow", MARK_FILL[side])} />;
-  if (kind === "opponent") return <span className={cn("block size-2.5 rotate-45 rounded-[2px]", MARK_FILL[side])} />;
-  return <span className={cn("block size-3 rounded-full border-2 bg-card", MARK_RING[side])} />;
-}
+import type { SectionProps } from "./match-analysis";
+import { AnalysisSection, CHOSEN, PART, SURFACE } from "./section";
 
 /**
- * The selected player's value on a 0–100% scale with the other players of
- * the match as small marks. Only values counted from ten items or more are
- * placed: a smaller count is never turned into a percentage.
+ * One number of all four players. A value counted from fewer than ten items
+ * stays a count and gets no bar: it is never turned into a percentage.
  */
-function ComparisonScale({ spec, page, player }: { spec: KeyNumberSpec; page: AnalysisPage; player: PlayerCard }) {
-  const [shown, setShown] = useState<string | null>(null);
-  // A tap also sends focus and mouse events, and the browser may report the mouse as gone right after it.
-  // So only a real mouse shows and hides by passing over, and a second tap hides what the first one showed.
-  const wasShown = useRef(false);
-  const marks = page.players.flatMap((other) => {
-    const value = page.byPlayer[other.id].keyNumbers[spec.id];
-    const ratio = value === null ? null : shareRatio(value);
-    if (ratio === null) return [];
-    const kind = relation(player, other);
-    return [{ other, ratio, kind, text: `${other.name}（${RELATION_LABEL[kind]}）${Math.round(ratio * 100)}%` }];
-  });
-  // The selected mark is drawn last, on top.
-  marks.sort((a, b) => Number(a.kind === "self") - Number(b.kind === "self"));
-  const tip = marks.find(({ other }) => other.id === shown);
+function Comparison({ spec, page, player }: { spec: KeyNumberSpec; page: AnalysisPage; player: PlayerCard }) {
   return (
-    <div className="relative mt-1 h-7" data-testid="comparison-scale">
-      <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-muted" />
-      {marks.map(({ other, ratio, kind, text }) => (
-        <button
-          key={other.id}
-          type="button"
-          aria-label={text}
-          data-relation={kind}
-          onPointerDown={(event) => {
-            wasShown.current = event.pointerType !== "mouse" && shown === other.id;
-          }}
-          onClick={() => {
-            setShown(wasShown.current ? null : other.id);
-            wasShown.current = false;
-          }}
-          onPointerEnter={(event) => event.pointerType === "mouse" && setShown(other.id)}
-          onPointerLeave={(event) => event.pointerType === "mouse" && setShown(null)}
-          onFocus={() => setShown(other.id)}
-          onBlur={() => setShown(null)}
-          className="absolute top-1/2 grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-          style={{ left: `${ratio * 100}%` }}
-        >
-          <Mark player={other} kind={kind} />
-        </button>
-      ))}
-      {tip && (
-        // Its own point at the mark's percentage is put on the mark, so it never leaves the scale at either end.
-        <span
-          role="tooltip"
-          className="pointer-events-none absolute bottom-full z-10 w-max max-w-full rounded-md bg-foreground px-2 py-1 text-[11px] text-background"
-          style={{ left: `${tip.ratio * 100}%`, transform: `translateX(-${tip.ratio * 100}%)` }}
-        >
-          {tip.text}
-        </span>
-      )}
-    </div>
+    <figure className={cn(SURFACE, "flex flex-col gap-2 p-4")} data-testid="comparison">
+      <figcaption className="text-xs text-muted-foreground">{spec.description}{spec.higherIsBetter ? "" : "。低いほどよい"}</figcaption>
+      <ul className="flex flex-col gap-1.5">
+        {page.players.map((other) => {
+          const value = page.byPlayer[other.id].keyNumbers[spec.id];
+          const text = value && shareText(value, spec.unit);
+          const own = other.id === player.id;
+          return (
+            <li key={other.id} className="grid grid-cols-[minmax(0,5.5rem)_minmax(0,1fr)_4.5rem] items-center gap-3" data-comparison={other.id}>
+              <span className={cn("truncate text-[13px]", own ? "font-semibold" : "text-muted-foreground")}>{other.name}</span>
+              <span className="h-2 overflow-hidden rounded-full bg-white/6" aria-hidden>
+                {text?.kind === "percent" && (
+                  <span className="block h-full rounded-full" style={{ width: `${Math.max(text.value * 100, 1.5)}%`, background: other.side ? SIDE_COLOR[other.side] : "var(--muted-foreground)", opacity: own ? 1 : 0.45 }} />
+                )}
+              </span>
+              <span className={cn("font-numeric text-right text-[13px]", own ? "font-semibold" : "text-muted-foreground")}>{text ? text.text : "記録なし"}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </figure>
   );
 }
 
-function KeyNumberTile({ spec, page, player }: { spec: KeyNumberSpec; page: AnalysisPage; player: PlayerCard }) {
-  const value = page.byPlayer[player.id].keyNumbers[spec.id]!;
-  const text = shareText(value, spec.unit)!;
-  return (
-    <li className="flex flex-col gap-1 rounded-2xl border bg-card p-4" data-key-number={spec.id}>
-      <span className="text-sm font-medium">{spec.label}</span>
-      <span className={cn("font-numeric font-semibold leading-none", text.kind === "percent" ? "text-4xl" : "text-2xl")}>{text.text}</span>
-      <span className="text-xs text-muted-foreground">
-        {text.kind === "percent" ? `${value.n}${spec.unit}中${value.m}${spec.unit} · ` : ""}{spec.description}
-      </span>
-      <ComparisonScale spec={spec} page={page} player={player} />
-    </li>
-  );
-}
-
-/** Exactly the four key numbers that have a value for the player. */
-export function KeyNumbers({ page, player }: { page: AnalysisPage; player: PlayerCard }) {
+/** Exactly the key numbers that have a value for the player; the chosen one is compared and shown on the stage. */
+export function KeyNumbers({ page, player, focus, setFocus }: SectionProps) {
   const values = page.byPlayer[player.id].keyNumbers;
   const shown = KEY_NUMBERS.filter((spec) => values[spec.id] !== null);
   if (shown.length === 0) return null;
+  const chosen = shown.find(({ id }) => id === focus) ?? shown[0];
   return (
     <AnalysisSection id="key-numbers" title="キー数値" estimated={shown.some((spec) => values[spec.id]!.estimated)}>
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {shown.map((spec) => <KeyNumberTile key={spec.id} spec={spec} page={page} player={player} />)}
+      <ul className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">
+        {shown.map((spec) => {
+          const value = values[spec.id]!;
+          const text = shareText(value, spec.unit)!;
+          return (
+            <li key={spec.id}>
+              <button type="button" aria-pressed={spec.id === chosen.id} onClick={() => setFocus(spec.id)} data-key-number={spec.id}
+                className={cn(SURFACE, PART, "flex h-full w-full flex-col gap-2 p-4 text-left", spec.id === chosen.id && CHOSEN)}>
+                <span className="text-[13px] leading-tight text-foreground/85">{spec.label}</span>
+                <span className="mt-auto flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <span className={cn("font-numeric leading-none font-bold", text.kind === "percent" ? "text-[2.5rem]" : "text-2xl")}>{text.text}</span>
+                  {text.kind === "percent" && <span className="font-numeric text-xs text-muted-foreground">{value.n}{spec.unit}中{value.m}{spec.unit}</span>}
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground" aria-hidden>
-        <span className="flex items-center gap-1"><Mark player={player} kind="self" />{player.name}</span>
-        <span className="flex items-center gap-1"><Mark player={player} kind="partner" />パートナー</span>
-        <span className="flex items-center gap-1">
-          <Mark player={page.players.find((other) => relation(player, other) === "opponent") ?? player} kind="opponent" />相手
-        </span>
-        <span>（10本・10点未満は印を置きません）</span>
-      </p>
+      <Comparison spec={chosen} page={page} player={player} />
     </AnalysisSection>
   );
 }
