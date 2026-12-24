@@ -75,9 +75,10 @@ NEXT_STEP = {
     "ssh_unavailable": "SSH の別名 meiji-ia と鍵認証を確認する",
     "ssh_config_invalid": "SSH 設定の別名 meiji-ia を確認する",
     "vpn_busy": "先行する VPN 操作の完了を待つ",
-    "vpn_window_mismatch": "再試行しない。本人に FortiClient での接続を頼み、`vpn wait` で待つ",
+    "vpn_button_not_found": "再試行しない。本人に FortiClient での接続を頼み、`vpn wait` で待つ",
     "vpn_profile_mismatch": "再試行しない。本人に FortiClient での接続を頼み、`vpn wait` で待つ",
-    "vpn_auth_or_connection_pending": "再クリックしない。本人に画面でのログインを頼み、`vpn wait` で待つ",
+    "vpn_login_required": "Chrome に大学のログイン画面が出ている。本人にログインを頼み、`vpn wait` で待つ",
+    "vpn_connection_pending": "再試行しない。本人に FortiClient と Chrome の画面の確認を頼み、`vpn wait` で待つ",
     "vpn_adapter_state_conflict": "再試行しない。本人に FortiClient の状態の確認を頼む",
     "vpn_disconnect_unconfirmed": "再試行しない。本人に FortiClient の状態の確認を頼む",
     "vpn_route_unavailable": "VPN はつながっている。WSL の名前解決と経路を確認する",
@@ -191,7 +192,7 @@ def _windows_vpn(action: str) -> str | None:
     script = (SKILL_SCRIPTS / "vpn.ps1").read_text(encoding="utf-8")
     command = "& {\n" + script + "\n} " + action
     try:
-        result = run_text(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], timeout=65)
+        result = run_text(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], timeout=120)
     except (OSError, subprocess.TimeoutExpired):
         return "vpn_helper_unavailable_or_timed_out"
     if result.returncode == 0:
@@ -200,9 +201,10 @@ def _windows_vpn(action: str) -> str | None:
         10: "vpn_busy",
         11: "vpn_profile_mismatch",
         12: "vpn_adapter_state_conflict",
-        13: "vpn_window_mismatch",
-        14: "vpn_auth_or_connection_pending",
+        13: "vpn_button_not_found",
+        14: "vpn_connection_pending",
         15: "vpn_disconnect_unconfirmed",
+        17: "vpn_login_required",
     }.get(result.returncode, "vpn_helper_failed")
 
 

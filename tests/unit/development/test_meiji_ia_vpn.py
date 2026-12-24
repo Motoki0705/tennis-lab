@@ -44,7 +44,7 @@ def test_no_second_click_when_adapter_is_up_but_wsl_has_no_route(cli: ModuleType
 @pytest.mark.parametrize(
     ("code", "reason"),
     [(11, "vpn_profile_mismatch"), (12, "vpn_adapter_state_conflict"),
-     (13, "vpn_window_mismatch"), (14, "vpn_auth_or_connection_pending")],
+     (13, "vpn_button_not_found"), (14, "vpn_connection_pending"), (17, "vpn_login_required")],
 )
 def test_windows_failure_stops_before_ssh_and_hides_diagnostics(cli: ModuleType, code: int, reason: str) -> None:
     cli.run_text.return_value = subprocess.CompletedProcess([], code, stdout="private", stderr="private")
