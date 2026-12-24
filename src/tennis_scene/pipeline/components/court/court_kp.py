@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Generator, Sequence
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -237,9 +238,9 @@ class CourtKPModule(InferenceComponent[CourtDetectionInput, CourtKPResult]):
                 raise ValueError("Court did not predict source frame 0")
             return output
 
-        return BatchSource(units(), write, finish)
+        return BatchSource(units(), partial(self._infer, models=models), write, finish)
 
-    def infer_batch(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
+    def _infer(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
         predictor: CourtPredictor = models.borrow(self.batch_alias)
         items: list[_CourtBatchImage] = [unit.payload for unit in units]
         decoded = predictor.predict_prepared([item.prepared for item in items], postprocess="hybrid", heads=("kp", "line"))

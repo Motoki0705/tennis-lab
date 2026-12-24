@@ -6,6 +6,7 @@ import logging
 from collections.abc import Generator, Iterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -272,9 +273,9 @@ class BallDetectionModule(InferenceComponent[BallDetectionInput, BallDetectionOu
             frames: NDArray[np.int64] = np.arange(video.num_frames, dtype=np.int64)
             return self._result(video, frames, *output.finish())
 
-        return BatchSource(units(), write, finish)
+        return BatchSource(units(), partial(self._infer, models=models), write, finish)
 
-    def infer_batch(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
+    def _infer(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
         predictor: BallDetectionPredictor | X3DDPTPredictor = models.borrow(self.batch_alias)
         if predictor.configured_frames != self.config.num_frames:
             raise ValueError("Ball checkpoint window length does not match its declaration")

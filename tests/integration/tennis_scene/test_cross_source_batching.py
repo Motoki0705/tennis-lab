@@ -415,12 +415,13 @@ def test_pose_and_clip_keep_sparse_rows_and_invalid_crop_masks(
         name = person_features.CLIP_ENCODER
         input_size = (8, 4)
 
-        def embed(self, pixels: torch.Tensor) -> torch.Tensor:
+        def submit(self, pixels: torch.Tensor) -> Any:
             clip_batches.append(len(pixels))
             embeddings = torch.zeros((len(pixels), 1280))
             embeddings[:, 0] = pixels[:, 0, 0, 0]
             embeddings[:, 1] = 1.
-            return torch.nn.functional.normalize(embeddings, dim=1)
+            result = torch.nn.functional.normalize(embeddings, dim=1)
+            return SimpleNamespace(decode=lambda: result, wait=lambda: None, close=lambda: None)
 
     pose_module = person_features.PersonPoseFeaturesModule(make_people_config(tmp_path))
     appearance = person_features.PersonAppearanceFeaturesModule(fake_encoder_spec(Encoder), capture_frame_sha256=True)

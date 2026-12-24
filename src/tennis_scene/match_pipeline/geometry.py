@@ -35,7 +35,7 @@ from src.tennis_scene.pipeline.recipes.assets import (
     standard_model_components,
 )
 from src.tennis_scene.pipeline.recipes.standard import standard_definition
-from src.tennis_scene.pipeline.runtime.batching import BatchConfig
+from src.tennis_scene.pipeline.runtime.batching import BatchConfig, BatchSizes
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ExecutionPlan,
@@ -342,7 +342,12 @@ def observe(
                 ),
             )
         )
-    executor = PlanExecutor(ExecutionPlan(runs), batching=BatchConfig())
+    executor = PlanExecutor(
+        ExecutionPlan(runs),
+        batching=BatchConfig(
+            enabled=True, sizes=replace(BatchSizes(), **runtime.people.batch_sizes)
+        ),
+    )
     executor.run()
     return StageResult(
         tuple(
