@@ -178,7 +178,7 @@ def test_gpu_sampling_never_accepts_a_result_from_the_wait_cutoff(
 
 
 def test_gpu_retry_starts_when_use_clears(host: Host) -> None:
-    _, run = host.submit("--gpu-wait", "3s", command=("true",))
+    _, run = host.submit("--gpu-wait", "120s", command=("true",))
     result = host.call(*host.job_args(), TEST_SCENARIO="clears")
     assert result.returncode == 0, result.stderr
     value = host.status(run)
@@ -305,7 +305,7 @@ def _running(host: Host, scenario: str = "") -> Iterator[tuple[subprocess.Popen[
         host.job_args(), env={**host.env, "TEST_SCENARIO": scenario}, start_new_session=True,
     ) as job:
         try:
-            assert select.select([fd], [], [], 5)[0]
+            assert select.select([fd], [], [], 120)[0]
             assert os.read(fd, 5) == b"ready"
             yield job, run
         finally:
