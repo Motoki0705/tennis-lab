@@ -4,7 +4,9 @@
 - **進捗の表示**：コート検出の実験ボード（本人だけが見られるアーティファクト）。
 - **記録branch**：`research/court-weak-views`
 - **現在のbest**：いま使っているモデル（Meiji の 5 px 超が49.7%、[E002](experiments/E002.md)）
-- **待機・実行中**：E003 の最後の2本（`near` と `weak` の乱数43）と採点。2026-12-24 14:07 にローカルの training queue へ入れ直した（`court-e003-near-s43`、`court-e003-weak-s43`、`court-ev-e003-*-s43`）。実行用の作業フォルダは `court-weak-views-e003`（`f1da4bca9` に固定）
+- **待機・実行中**（ローカルの training queue）：
+  - E003：`court-e003-weak-s43` と採点、`court-e003-near-s43`（2回目、2026-12-24 21:02 に投入）と採点。実行用の作業フォルダは `court-weak-views-e003`（`f1da4bca9` に固定）
+  - E004：`court-e004-render`、`court-e004-far-s42`、`court-e004-far-s43` と採点2本（2026-12-24 21:07 に投入）。`court-e004-render` は最初に [`adopt.py`](../../runs/run-court-weak-views/adopt.py) で下の採否を判定し、満たさなければ失敗で終わり、残りも取り消される。実行用の作業フォルダは `court-weak-views-e004`（`8068be323` に固定）
 
 ## 固定条件 v1（2026-12-24、E003 の結果を見る前に固定）
 
