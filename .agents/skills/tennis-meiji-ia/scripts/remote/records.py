@@ -124,10 +124,12 @@ def finish_command(run):
 
 def remove_worktree(run, source):
     """Delete a run's worktree. Its .git file goes last, so an interrupted attempt can be checked and repeated."""
-    for item in source.iterdir():
+    for item in sorted(source.iterdir(), key=lambda item: item.name == ".git"):
         if item.is_dir() and not item.is_symlink():
             shutil.rmtree(str(item))
-    shutil.rmtree(str(source))
+        else:
+            item.unlink()
+    source.rmdir()
     # Git now only has to forget the worktree.
     run_text(["git", "-C", str(run.parents[1] / "checkout"), "worktree", "remove", "--force", "--force", str(source)],
              timeout=None)
