@@ -30,6 +30,7 @@ from src.tennis_scene.pipeline.components.events.event_detection import (
     EventDetectionConfig,
 )
 from src.tennis_scene.pipeline.imports.external_ball_geometry import (
+    PinnedBallCourt,
     PreparedBallGeometry,
 )
 from src.tennis_scene.pipeline.imports.external_ball_update import (
@@ -60,9 +61,6 @@ if TYPE_CHECKING:
 
     from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
     from src.tennis_scene.pipeline.contracts import ClipSource
-    from src.tennis_scene.pipeline.video_court_side.artifact import (
-        VideoCourtSideArtifact,
-    )
 
 _BALL_FIELDS = (
     "ball_uv",
@@ -74,17 +72,14 @@ _BALL_FIELDS = (
 
 
 def candidates_and_tracks(
-    match: MatchLayout,
     clip: PreparedDatasetClip,
-    side: VideoCourtSideArtifact,
+    pinned: PinnedBallCourt,
     clock: ClipClock,
     players_per_side: int,
 ) -> StageResult:
     root = clip.inputs.scene_dir
-    pin = PinnedCourtSide.load(
-        match.court_side_store, side.digest, match.court_store, match.court_drift_store
-    )
-    inputs = read_saved_inputs(root, pin).at_reference_times(clock)
+    side = PinnedCourtSide(pinned.side, pinned.court)
+    inputs = read_saved_inputs(root, side).at_reference_times(clock)
     candidates = reconstruct(inputs.observations, DEFAULT_CONFIG)
     pose = publish_candidates(
         root, root, inputs, candidates, DEFAULT_CONFIG, in_match=True
