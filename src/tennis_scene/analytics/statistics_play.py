@@ -322,8 +322,16 @@ def _nonserve(
     shot = _role(shot, previous, point)
     if shot.immediate is not None:
         return shot
+    row = geometry.rows.get(shot.id)
+    failure = row["landing_missing_reason"] if row is not None else None
+    failed = failure in ("net_stopped", "self_court_bounce")
+    # A ball that S4 saw fail on the hitter's side needs more than a contact on that same side
+    # to have stayed in play: one across the net, or a review that names a later losing shot.
+    went_on = following is not None and (
+        not failed or opposite_sides(shot, following) or (review is not None and review.deciding_id is not None)
+    )
     opponent = False
-    if following is not None and following.role != "serve":
+    if following is not None and following.role != "serve" and went_on:
         result = "legal"
         rule = "next_annotated_contact"
         route = ConfirmationRoute.CONTINUED_PLAY
@@ -332,10 +340,8 @@ def _nonserve(
         if opponent and (shot.event["court_side"] not in (-1, 1) or following.event["court_side"] not in (-1, 1)):
             support = (*support, *shot.attribution.team_estimates, *following.attribution.team_estimates)
         evidence: tuple[int, ...] = (following.id,)
-    elif (row := geometry.rows.get(shot.id)) is not None and row["landing_missing_reason"] in (
-        "net_stopped", "self_court_bounce",
-    ):
-        stopped = row["landing_missing_reason"] == "net_stopped"
+    elif failed:
+        stopped = failure == "net_stopped"
         result = "net_error" if stopped else "other"
         rule = "net_stop_failure" if stopped else "own_court_bounce_failure"
         route = ConfirmationRoute.ESTIMATED_SHOT_FAILURE
