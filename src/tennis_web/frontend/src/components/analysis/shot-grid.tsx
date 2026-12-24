@@ -1,6 +1,7 @@
 "use client";
 
-import { type GridCell, trimGrid } from "@/lib/analysis/shot-grid";
+import { chosenPart } from "@/lib/analysis/section-parts";
+import { cellKey, type GridCell, trimGrid } from "@/lib/analysis/shot-grid";
 import { shareText, SMALL_SAMPLE } from "@/lib/analysis/small-sample";
 import { ZONE_LABEL } from "@/lib/contract/shot-analysis";
 import type { AnalysisStroke, ContactZone } from "@/lib/contract/types";
@@ -38,8 +39,6 @@ function missFill(rate: number): { background: string; darkText: boolean } {
 function Lines({ lines }: { lines: [string, string?] }) {
   return <>{lines[0]}{lines[1] && <><br />{lines[1]}</>}</>;
 }
-
-const cellKey = ({ stroke, zone }: Pick<GridCell, "stroke" | "zone">) => `${stroke}:${zone}`;
 
 function Cell({ cell, chosen, onChoose }: { cell: GridCell; chosen: boolean; onChoose: () => void }) {
   const text = shareText({ n: cell.n, m: cell.m }, "本");
@@ -80,7 +79,8 @@ export function ShotGrid({ page, player, open, focus, setFocus }: SectionProps) 
   // Strokes and zones the player never played are left out.
   const grid = full === null || full.total === 0 ? full : trimGrid(full);
   const cells = grid?.rows.flatMap((row) => row.cells) ?? [];
-  const chosen = cells.find((cell) => cell.n > 0 && cellKey(cell) === focus) ?? null;
+  const part = chosenPart(page, player, "shots", focus);
+  const chosen = cells.find((cell) => cellKey(cell) === part) ?? null;
   const shown = chosen ? [chosen] : cells;
   const count = shown.reduce((sum, { n, m }) => ({ n: sum.n + n, m: sum.m + m }), { n: 0, m: 0 });
   const items = shown.flatMap(({ shots }) => shots).flatMap(({ pointId, shotId, miss }) => (pointId === null || (!chosen && !miss) ? [] : [{ pointId, shotId }]));

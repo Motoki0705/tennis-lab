@@ -1,4 +1,5 @@
 import type {
+  LandingCall,
   ServeAnalysisOutcome,
   Shot,
   ShotAnalysisOutcome,
@@ -53,12 +54,12 @@ const RESULT_LABEL: Record<CountedResult, string> = {
 /**
  * Result of a shot in words, by the reading the sections count, so that a
  * number, a line on the court and its label never disagree. A legal ball is
- * "in" only when its landing is known; others were taken in the air or lost
- * from sight. A result nobody could tell stays unknown.
+ * "in" only when its landing is called in (`landingCall`); others were taken
+ * in the air or lost from sight. A result nobody could tell stays unknown.
  */
-export function shotResultLabel(counted: CountedResult | null, { netFault, landing }: Pick<Shot, "netFault" | "landing">): string {
+export function shotResultLabel(counted: CountedResult | null, { netFault, call }: Pick<Shot, "netFault"> & { call: LandingCall | null }): string {
   if (counted === null) return "結果不明";
-  if (counted === "legal" && landing !== null) return RESULT_LABEL.in;
+  if (counted === "legal" && call === "in") return RESULT_LABEL.in;
   if (counted === "fault" && netFault) return RESULT_LABEL.net_error;
   return RESULT_LABEL[counted];
 }

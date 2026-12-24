@@ -3,6 +3,7 @@
 import { KEY_NUMBERS, type KeyNumberSpec } from "@/lib/analysis/key-numbers";
 import type { AnalysisPage } from "@/lib/analysis/page-model";
 import type { PlayerCard } from "@/lib/analysis/players";
+import { chosenPart } from "@/lib/analysis/section-parts";
 import { shareText } from "@/lib/analysis/small-sample";
 import { SIDE_COLOR } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -45,7 +46,8 @@ export function KeyNumbers({ page, player, focus, setFocus }: SectionProps) {
   const values = page.byPlayer[player.id].keyNumbers;
   const shown = KEY_NUMBERS.filter((spec) => values[spec.id] !== null);
   if (shown.length === 0) return null;
-  const chosen = shown.find(({ id }) => id === focus) ?? shown[0];
+  const part = chosenPart(page, player, "key-numbers", focus);
+  const chosen = shown.find(({ id }) => id === part)!;
   return (
     <AnalysisSection id="key-numbers" title="キー数値" estimated={shown.some((spec) => values[spec.id]!.estimated)}>
       <ul className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">

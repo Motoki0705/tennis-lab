@@ -1,6 +1,7 @@
 "use client";
 
 import { DEPTH_ZONES } from "@/lib/analysis/placement";
+import { chosenPart } from "@/lib/analysis/section-parts";
 import { shareText } from "@/lib/analysis/small-sample";
 import { DEPTH_LABEL, depthZone } from "@/lib/court/geometry";
 import { cn } from "@/lib/utils";
@@ -14,7 +15,8 @@ const DEPTH_FILL = { short: "var(--depth-1)", middle: "var(--depth-2)", deep: "v
 export function PlacementSection({ page, player, open, focus, setFocus }: SectionProps) {
   const { marks, depth, inCount, unplaced, estimated } = page.byPlayer[player.id].placement;
   const outs = marks.filter((mark) => mark.call === "out").length;
-  const chosen = DEPTH_ZONES.find((zone) => zone === focus && depth[zone] > 0) ?? null;
+  const part = chosenPart(page, player, "placement", focus);
+  const chosen = DEPTH_ZONES.find((zone) => zone === part) ?? null;
   const items = marks.flatMap(({ pointId, shotId, y, call }) => (
     pointId === null || (chosen !== null && (call !== "in" || depthZone(Math.abs(y)) !== chosen)) ? [] : [{ pointId, shotId }]));
   return (

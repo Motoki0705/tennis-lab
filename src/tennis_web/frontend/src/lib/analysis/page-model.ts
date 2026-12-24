@@ -5,7 +5,7 @@
  */
 import type { PositionAnalysis } from "@/lib/contract/position-analysis";
 import type { ShotPoseAnalysis } from "@/lib/contract/shot-pose";
-import type { ShotMetricTable } from "@/lib/contract/shot-analysis";
+import { practicalShotPopulation, type ShotMetricTable } from "@/lib/contract/shot-analysis";
 import type { Game, LandingCall, MatchDetail, MatchResult, Point, ServeAnalysis, ShotAnalysisRow, SideId, TerminalCause } from "@/lib/contract/types";
 import { CAUSE_LABEL, type CountedResult, ROLE_LABEL, shotResultLabel, STROKE_LABEL } from "@/lib/format";
 import { type Flight, flightOf } from "@/lib/stage/flight";
@@ -14,7 +14,7 @@ import { formationAnalysis, type FormationAnalysis } from "./formation";
 import { pointCall } from "./game-score";
 import { playerInsights, type PlayerInsight } from "./insights";
 import { keyNumbers, type KeyNumberId, type KeyNumberValue } from "./key-numbers";
-import { placement, type Placement } from "./placement";
+import { landingCall, placement, type Placement } from "./placement";
 import { playerCards, type PlayerCard } from "./players";
 import { OWN_ERROR_KINDS, ownErrors, pointFinish, type OwnErrorKind, type OwnErrors } from "./point-finish";
 import { pressure, type Pressure } from "./pressure";
@@ -143,6 +143,35 @@ function checkFormLinks({ groups }: PlayerForm, points: readonly PointView[], pl
   }
 }
 
+/**
+ * The match's points with the hitter and stroke of each shot as the statistics
+ * count them. Where the best reading knows what the point list leaves open,
+ * the list, the endings and the tables then speak of the same player.
+ */
+function countedPoints(points: readonly Point[], shotRows: readonly ShotAnalysisRow[], { serves }: ServeAnalysis): Point[] {
+  const counted = new Map<string, NonNullable<ShotAnalysisRow["practicalPopulation"]>>();
+  for (const row of shotRows) {
+    const population = practicalShotPopulation(row);
+    if (population) counted.set(row.id, population);
+  }
+  for (const { shotId, practicalPopulation: population } of serves) {
+    if (shotId !== null && population) counted.set(shotId, { side: population.serverTeam, playerId: population.playerId, stroke: population.serveType });
+  }
+  return points.map((point) => ({
+    ...point,
+    shots: point.shots.map((shot) => {
+      const known = counted.get(shot.id);
+      if (!known) return shot;
+      const { hitter } = shot;
+      return {
+        ...shot, stroke: known.stroke ?? shot.stroke,
+        hitter: known.playerId === null || known.playerId === hitter.playerId ? hitter
+          : { side: known.side ?? hitter.side, playerId: known.playerId, displayName: null, status: "estimated" as const },
+      };
+    }),
+  }));
+}
+
 /** What the other responses add to the shots of the match detail, by shot. */
 interface ShotFacts {
   /** Seconds from the annotated frame to the fitted contact. */
@@ -175,6 +204,7 @@ function isMiss(counted: CountedResult | null): boolean | null {
 function shotView(shot: Point["shots"][number], names: ReadonlyMap<string, string>, facts: ReadonlyMap<string, ShotFacts>): ShotView {
   const hitterId = shot.hitter.playerId;
   const { offsetSec = 0, counted = null, serve = null } = facts.get(shot.id) ?? {};
+  const call = shot.landing && landingCall(shot.role, shot.landing.practicalCall, counted);
   return {
     id: shot.id,
     index: shot.index,
@@ -184,12 +214,12 @@ function shotView(shot: Point["shots"][number], names: ReadonlyMap<string, strin
     role: shot.role,
     serve,
     miss: isMiss(counted),
-    result: shotResultLabel(counted, shot),
+    result: shotResultLabel(counted, { netFault: shot.netFault, call }),
     label: [shot.role ? ROLE_LABEL[shot.role] : null, shot.stroke ? STROKE_LABEL[shot.stroke] : null].filter(Boolean).join("・") || "種類不明",
     speedKmh: shot.speedKmh === null ? null : Math.round(shot.speedKmh),
     timeSec: Math.round((shot.timeSec + offsetSec) * 1000) / 1000,
     contact: shot.contact && { x: shot.contact.x, y: shot.contact.y, z: shot.contact.heightM },
-    landing: shot.landing && { x: shot.landing.x, y: shot.landing.y, call: shot.landing.practicalCall },
+    landing: shot.landing && call && { x: shot.landing.x, y: shot.landing.y, call },
   };
 }
 
@@ -232,11 +262,12 @@ export function buildAnalysisPage({ match, shotRows, shotTable, serves, position
   const names = new Map(players.map((card) => [card.id, card.name]));
   const games = new Map(match.games.map((game) => [game.index, game]));
   const facts = shotFacts(shotRows, serves, shotPoses);
-  const points = [...match.points].sort((a, b) => a.index - b.index).map((point) => pointView(point, games, names, facts));
+  const counted = countedPoints(match.points, shotRows, serves);
+  const points = [...counted].sort((a, b) => a.index - b.index).map((point) => pointView(point, games, names, facts));
   const byPlayer = Object.fromEntries(players.map((card): [string, PlayerAnalysis] => {
-    const errors = ownErrors(match.points, card.id, card.side);
+    const errors = ownErrors(counted, card.id, card.side);
     const analysis = {
-      keyNumbers: keyNumbers(match, card.id, card.side),
+      keyNumbers: keyNumbers({ metrics: match.metrics, points: counted }, card.id, card.side),
       losses: {
         lostPointIds: errors.lostPoints,
         kinds: OWN_ERROR_KINDS.flatMap((kind) => (errors.byKind[kind].length ? [{ kind, pointIds: errors.byKind[kind] }] : [])),
@@ -248,7 +279,7 @@ export function buildAnalysisPage({ match, shotRows, shotTable, serves, position
       placement: placement(shotRows, card.id),
       formation: positions.unavailableReason === null ? formationAnalysis(shotRows, positions.positions, card.id) : null,
       form: formAvailable ? playerForm(shotPoses.rows, card.id, (shotId) => isMiss(facts.get(shotId)?.counted ?? null)) : null,
-      pressure: pressure(match.points, match.games, card.id, card.side),
+      pressure: pressure(counted, match.games, card.id, card.side),
       pointIds: points.filter((point) => point.players.includes(card.id)).map(({ id }) => id),
     };
     if (analysis.form) checkFormLinks(analysis.form, points, card.id);

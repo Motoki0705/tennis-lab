@@ -8,9 +8,9 @@ import {
   COURSE_LABEL, type FormationAnalysis, type FormationGroup, formationKeyText, formationLabels, type FramePoint, type Lateral, LATERALS,
 } from "@/lib/analysis/formation";
 import type { PlayerCard } from "@/lib/analysis/players";
+import { chosenPart } from "@/lib/analysis/section-parts";
 import { shareText } from "@/lib/analysis/small-sample";
 import { SIDE_COLOR } from "@/lib/format";
-import { openingFormation } from "@/lib/stage/section-scenes";
 import { cn } from "@/lib/utils";
 
 import type { SectionProps } from "./match-analysis";
@@ -28,8 +28,8 @@ const NEUTRAL = "var(--muted-foreground)";
 export function FormationSection({ page, player, open, focus, setFocus }: SectionProps) {
   const formation = page.byPlayer[player.id].formation;
   const [all, setAll] = useState(false);
-  const opening = openingFormation(page, player.id);
-  const chosen = formation?.groups.find(({ key }) => formationKeyText(key) === focus) ?? opening;
+  const part = chosenPart(page, player, "formation", focus);
+  const chosen = formation?.groups.find(({ key }) => formationKeyText(key) === part) ?? null;
   if (formation === null || chosen === null) {
     return (
       <AnalysisSection id="formation" title="配置と打球" estimated={formation?.estimated ?? false}>

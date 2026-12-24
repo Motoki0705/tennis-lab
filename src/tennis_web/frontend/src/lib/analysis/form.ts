@@ -57,6 +57,14 @@ export const FORM_GATES: Record<FormStroke, Partial<Record<FormMeasureId, number
 /** A tendency needs this many measured shots on both sides. */
 export const FORM_MIN_SHOTS = 5;
 
+/**
+ * The side a stroke is met on for a right-hander: 1 the right, -1 the left.
+ * The ball of a serve and of a smash is overhead, a little to either side of
+ * the hips, so those say nothing about the hand and are seen from the
+ * racket's side.
+ */
+const STROKE_SIDE: Partial<Record<FormStroke, 1 | -1>> = { forehand: 1, volley_forehand: 1, backhand: -1, volley_backhand: -1 };
+
 export function formMeasures(stroke: FormStroke): FormMeasureId[] {
   return FORM_MEASURE_IDS.filter((id) => FORM_GATES[stroke][id] !== undefined);
 }
@@ -81,11 +89,13 @@ export interface FormGroup {
   stroke: FormStroke;
   /** Shots with at least one measured value. */
   shots: FormShot[];
-  /** The side most balls are met on: 1 the hitter's right, -1 the left. A left-hander's forehand is -1. */
+  /** The side the stroke is met on: 1 the hitter's right, -1 the left. A left-hander's forehand is -1. */
   contactSide: 1 | -1;
 }
 
 export interface PlayerForm {
+  /** The playing hand: 1 the right, -1 the left. Null when no forehand or backhand was measured. */
+  hand: 1 | -1 | null;
   groups: FormGroup[];
   /** For 「データについて」: the player's shots of these strokes, and how many of them miss a part. */
   total: number;
@@ -122,14 +132,14 @@ function formShot(row: ShotPoseRow, stroke: FormStroke, miss: boolean | null): F
 /** The player's measured shots by stroke. `missOf` is the page's reading of each shot's result. */
 export function playerForm(rows: readonly ShotPoseRow[], playerId: string, missOf: (shotId: string) => boolean | null): PlayerForm {
   const own = rows.filter((row) => row.playerId === playerId && (FORM_STROKES as readonly (string | null)[]).includes(row.stroke));
-  const groups = FORM_STROKES.flatMap((stroke): FormGroup[] => {
-    const shots = own.filter((row) => row.stroke === stroke).flatMap((row) => formShot(row, stroke, missOf(row.shotId)) ?? []);
-    if (shots.length === 0) return [];
-    const right = shots.reduce((sum, { contact }) => sum + Math.sign(contact?.ball[0] ?? 0), 0);
-    return [{ stroke, shots, contactSide: right < 0 ? -1 : 1 }];
-  });
+  const measured = FORM_STROKES.map((stroke) => ({ stroke, shots: own.filter((row) => row.stroke === stroke).flatMap((row) => formShot(row, stroke, missOf(row.shotId)) ?? []) }));
+  // How far beside the body the balls were met, over all forehands and backhands: one misread stroke does not turn it.
+  const beside = measured.reduce((sum, { stroke, shots }) => sum + shots.reduce((at, { contact }) => at + (contact?.ball[0] ?? 0), 0) * (STROKE_SIDE[stroke] ?? 0), 0);
+  const hand = beside === 0 ? null : beside > 0 ? 1 : -1;
   return {
-    groups,
+    hand,
+    groups: measured.filter(({ shots }) => shots.length > 0)
+      .map(({ stroke, shots }) => ({ stroke, shots, contactSide: (hand ?? 1) * (STROKE_SIDE[stroke] ?? 1) > 0 ? 1 : -1 })),
     total: own.length,
     withoutContact: own.filter(({ contactForm }) => contactForm === null).length,
     withoutPosture: own.filter(({ trunkLean, kneeFlexion }) => trunkLean.valueDeg === null || kneeFlexion.valueDeg === null).length,
@@ -183,14 +193,17 @@ export interface FormComparison {
   id: FormMeasureId;
   a: { median: number | null; count: number };
   b: { median: number | null; count: number };
-  /** How the first set differs from the second, in words; null when it cannot be told. */
+  /** Both sets have enough measured shots to tell a difference in this measure. */
+  judged: boolean;
+  /** How the first set differs from the second, in words; null when it does not, or when that cannot be told. */
   reading: string | null;
 }
 
 /** A value with its unit, e.g. "0.83 m", "1.7 m/s" or "15°". */
 export function formValue(id: FormMeasureId, value: number): string {
   const { unit, digits } = FORM_MEASURES[id];
-  return `${value.toFixed(digits)}${unit === "°" ? "" : " "}${unit}`;
+  // Rounded first: a value that is written as zero has no sign.
+  return `${round(value, digits).toFixed(digits)}${unit === "°" ? "" : " "}${unit}`;
 }
 
 /** The words for a difference larger than the gate of the stroke, else null. */
@@ -207,10 +220,10 @@ export function compareForms(stroke: FormStroke, a: readonly FormShot[], b: read
   return formMeasures(stroke).map((id) => {
     const [left, right] = [valuesOf(a, id), valuesOf(b, id)];
     const [first, second] = [median(left), median(right)];
-    const enough = left.length >= FORM_MIN_SHOTS && right.length >= FORM_MIN_SHOTS;
+    const judged = left.length >= FORM_MIN_SHOTS && right.length >= FORM_MIN_SHOTS;
     return {
-      id, a: { median: first, count: left.length }, b: { median: second, count: right.length },
-      reading: enough && first !== null && second !== null ? formDifference(stroke, id, first, second) : null,
+      id, a: { median: first, count: left.length }, b: { median: second, count: right.length }, judged,
+      reading: judged ? formDifference(stroke, id, first!, second!) : null,
     };
   });
 }

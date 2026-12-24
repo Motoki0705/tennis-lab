@@ -368,8 +368,7 @@ test("the sidebar starts with the new match entry and lists matches newest first
   if (isMobile) {
     await expect(sidebar(page)).toBeHidden();
     await page.screenshot({ path: info.outputPath(`${info.project.name}-sidebar-closed.png`), animations: "disabled" });
-    await page.getByRole("button", { name: "試合一覧を開く" }).click();
-    await expect(sheet(page)).toBeVisible();
+    await openSidebar(page, isMobile);
   }
   const newMatch = page.getByRole("button", { name: /新しい試合/ });
   await expect(newMatch).toBeDisabled();
@@ -384,12 +383,30 @@ test("the sidebar starts with the new match entry and lists matches newest first
   expect(errors).toEqual([]);
 });
 
-test("an unknown match keeps the sidebar to choose another", async ({ page, isMobile }) => {
+test("the list shows each match as a card with its pairs and games, and a card opens the match", async ({ page }, info) => {
+  const errors = collectErrors(page);
+  await page.goto("/matches");
+  const cards = page.getByRole("main").getByRole("list", { name: "試合" }).getByRole("link");
+  await expect(cards).toHaveText([/秋季リーグ 第3戦/, /練習試合/, /新人戦 2回戦/]);
+  await expect(cards.first()).toContainText("2026年11月28日(土) · デモ会場 第1コート");
+  await expect(cards.first()).toContainText("前衛 A1・後衛 A2");
+  await page.screenshot({ path: info.outputPath(`${info.project.name}-matches.png`), animations: "disabled" });
+  await cards.nth(1).click();
+  await expect(page).toHaveURL(/\/matches\/demo-002$/);
+  await expect(chooser(page)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("an unknown match leads back to the list, and its menu lists the others", async ({ page, isMobile }) => {
   // The status can be 200 once streaming has started; the page itself says the match is missing.
   await page.goto("/matches/demo-999");
   await expect(page.getByRole("heading", { name: "試合が見つかりません" })).toBeVisible();
   await chooseMatch(page, isMobile, "秋季リーグ 第3戦");
   await expect(page).toHaveURL(/\/matches\/demo-001$/);
+  await page.goto("/matches/demo-999");
+  await page.getByRole("link", { name: "試合一覧へ" }).click();
+  await expect(page).toHaveURL(/\/matches$/);
+  await expect(page.getByRole("heading", { name: "試合を選んでください" })).toBeVisible();
 });
 
 const CLOSE_WAYS = {
@@ -400,9 +417,9 @@ const CLOSE_WAYS = {
 };
 
 const OPENERS = [
-  { name: "the list prompt", path: "/matches", button: "試合一覧を開く", heading: "試合を選んでください" },
-  { name: "the not-found prompt", path: "/matches/demo-999", button: "試合一覧を開く", heading: "試合が見つかりません" },
-  { name: "the match page's bar", path: "/matches/demo-001", button: "メニューを開く", heading: "誰の振り返りをしますか？", always: true },
+  { name: "the list's header", path: "/matches", heading: "試合を選んでください" },
+  { name: "a match that is not there", path: "/matches/demo-999", heading: "試合が見つかりません", always: true },
+  { name: "the match page's bar", path: "/matches/demo-001", heading: "誰の振り返りをしますか？", always: true },
 ];
 
 for (const opener of OPENERS) {
@@ -410,7 +427,7 @@ for (const opener of OPENERS) {
     test.skip(!isMobile && !("always" in opener), "the sidebar is always shown beside the list at 1440px");
     await page.goto(opener.path);
     await expect(page.getByRole("heading", { name: opener.heading })).toBeVisible();
-    const button = page.getByRole("button", { name: opener.button });
+    const button = page.getByRole("button", { name: "メニューを開く" });
     for (const [way, close] of Object.entries(CLOSE_WAYS)) {
       await button.click();
       await expectSheetOpened(page);

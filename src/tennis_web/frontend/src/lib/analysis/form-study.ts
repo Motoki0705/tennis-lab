@@ -29,6 +29,8 @@ export interface FormSet {
   /** What the set's own example is, in words. */
   example: string;
   contactSide: 1 | -1;
+  /** The player's hand (`PlayerForm.hand`). */
+  hand: 1 | -1 | null;
 }
 
 export interface FormStudy {
@@ -41,9 +43,10 @@ export interface FormStudy {
   b: FormSet | null;
   /** The measure the stage points out. */
   measure: FormMeasureId;
+  /** The readings say against what: "前衛B1より、…". */
   comparison: FormComparison[];
-  /** Whether both sets have enough shots for a tendency; true for one shot against another. */
-  enough: boolean;
+  /** Shots that are in neither set because their result is not known. */
+  unresolved: number;
 }
 
 export interface FormChoice {
@@ -89,12 +92,56 @@ function groupOf(page: AnalysisPage, playerId: string, stroke: FormStroke): Form
   return page.byPlayer[playerId].form?.groups.find((group) => group.stroke === stroke) ?? null;
 }
 
-function formSet(playerId: string, label: string, group: FormGroup, shots: FormShot[], picked: string | null, example: { shot: FormShot; text: string }): FormSet {
+function formSet(page: AnalysisPage, playerId: string, label: string, group: FormGroup, shots: FormShot[], picked: string | null, example: { shot: FormShot; text: string }): FormSet {
   const chosen = shots.find(({ shotId }) => shotId === picked) ?? null;
-  return { playerId, label, shots, shown: chosen ?? example.shot, picked: chosen !== null, example: example.text, contactSide: group.contactSide };
+  return {
+    playerId, label, shots, shown: chosen ?? example.shot, picked: chosen !== null, example: example.text,
+    contactSide: group.contactSide, hand: page.byPlayer[playerId].form!.hand,
+  };
 }
 
 const TYPICAL = "代表の1本";
+
+/** The measures of the two sets, with words that say against what the first one is read. */
+function comparisonOf(stroke: FormStroke, target: FormTarget, a: FormSet, b: FormSet): FormComparison[] {
+  // Of successes and misses, a player wants to hear what is different when they miss.
+  if (target.kind === "miss") {
+    return compareForms(stroke, b.shots, a.shots).map(({ a: miss, b: success, reading, ...rest }) => ({ ...rest, a: success, b: miss, reading: reading && `ミスのときは、${reading}` }));
+  }
+  const against = (reading: string | null) => reading && `${b.label}より、${reading}`;
+  if (target.kind === "player") return compareForms(stroke, a.shots, b.shots).map((entry) => ({ ...entry, reading: against(entry.reading) }));
+  // One own shot against another is a comparison of two shots, the others of two tendencies.
+  return formMeasures(stroke).map((id) => {
+    const [first, second] = [a.shown.values[id] ?? null, b.shown.values[id] ?? null];
+    const judged = first !== null && second !== null;
+    return {
+      id, a: { median: first, count: Number(first !== null) }, b: { median: second, count: Number(second !== null) }, judged,
+      reading: judged ? against(formDifference(stroke, id, first, second)) : null,
+    };
+  });
+}
+
+const few = ({ a, b, target }: Pick<FormStudy, "a" | "b" | "target">) => (target === null || target.kind === "own" ? [] : [a, b!].filter(({ shots }) => shots.length < FORM_MIN_SHOTS));
+
+/** What the comparison says as a whole: why it says nothing, or that nothing differs. Null when a measure speaks. */
+export function formNote(study: FormStudy): string | null {
+  if (study.b === null) return "ほかに同じ球種を打った選手がいないため、比べる相手がありません。";
+  const small = few(study);
+  if (small.length > 0) return `${small.map(({ label, shots }) => `${label}は${shots.length}本`).join("、")}だけなので、傾向は言えません。1本ずつ見比べてください。`;
+  if (study.comparison.some(({ reading }) => reading !== null)) return null;
+  const judged = study.comparison.filter((entry) => entry.judged).length;
+  if (judged === 0) return "どの項目も、測れた本数が少ないため、違いは言えません。";
+  return judged === study.comparison.length ? "はっきりした違いはありません。どの差も、測定のぶれの範囲です。"
+    : "比べられた項目には、はっきりした違いはありません。差は、測定のぶれの範囲です。";
+}
+
+/** Why one measure of two otherwise large enough sets has no words. */
+export function measureNote(study: FormStudy, { a, b, judged }: FormComparison): string | null {
+  if (study.b === null || judged || few(study).length > 0) return null;
+  const single = study.target?.kind === "own";
+  const short = [{ label: study.a.label, count: a.count }, { label: study.b.label, count: b.count }].filter(({ count }) => count < (single ? 1 : FORM_MIN_SHOTS));
+  return single ? `${short.map(({ label }) => label).join("と")}は測れていません` : `${short.map(({ label, count }) => `${label}は${count}本`).join("、")}だけなので、違いは言えません`;
+}
 
 /** The measure in which the two sets differ most for their size of error; the first one when nothing is told apart. */
 function strikingMeasure(stroke: FormStroke, comparison: readonly FormComparison[]): FormMeasureId {
@@ -120,7 +167,7 @@ export function formStudy(page: AnalysisPage, player: PlayerCard, focus: string 
 
   const own = group.shots;
   const typical = (shots: readonly FormShot[]) => ({ shot: typicalForm(stroke, shots)!, text: TYPICAL });
-  const pick = (label: string, shots: FormShot[], picked: string | null) => formSet(player.id, label, group, shots, picked, typical(shots));
+  const pick = (label: string, shots: FormShot[], picked: string | null) => formSet(page, player.id, label, group, shots, picked, typical(shots));
   let a: FormSet;
   let b: FormSet | null = null;
   if (target?.kind === "miss") {
@@ -130,28 +177,19 @@ export function formStudy(page: AnalysisPage, player: PlayerCard, focus: string 
     a = pick(player.name, own, choice.a);
     if (target?.kind === "player") {
       const other = groupOf(page, target.playerId, stroke)!;
-      b = formSet(target.playerId, target.label, other, other.shots, choice.b, typical(other.shots));
+      b = formSet(page, target.playerId, target.label, other, other.shots, choice.b, typical(other.shots));
     } else if (target?.kind === "own") {
       const rest = own.filter(({ shotId }) => shotId !== a.shown.shotId);
-      b = formSet(player.id, "別の1本", group, rest, choice.b, { shot: unusualForm(stroke, own, a.shown)!, text: "いちばん違う1本" });
+      b = formSet(page, player.id, "別の1本", group, rest, choice.b, { shot: unusualForm(stroke, own, a.shown)!, text: "いちばん違う1本" });
     }
   }
 
-  // One own shot against another is a comparison of two shots, the others of two tendencies.
-  const single = target?.kind === "own";
-  const comparison = b === null ? compareForms(stroke, a.shots, [])
-    : single ? formMeasures(stroke).map((id): FormComparison => {
-      const [first, second] = [a.shown.values[id] ?? null, b.shown.values[id] ?? null];
-      return {
-        id, a: { median: first, count: Number(first !== null) }, b: { median: second, count: Number(second !== null) },
-        reading: first !== null && second !== null ? formDifference(stroke, id, first, second) : null,
-      };
-    }) : compareForms(stroke, a.shots, b.shots);
+  const comparison = target === null || b === null ? compareForms(stroke, a.shots, []) : comparisonOf(stroke, target, a, b);
   const measures = formMeasures(stroke);
   return {
     strokes: groups.map(({ stroke: id, shots }) => ({ stroke: id, count: shots.length })),
     stroke, targets, target, a, b, comparison,
     measure: choice.measure !== null && measures.includes(choice.measure) ? choice.measure : strikingMeasure(stroke, comparison),
-    enough: single || (b !== null && a.shots.length >= FORM_MIN_SHOTS && b.shots.length >= FORM_MIN_SHOTS),
+    unresolved: target?.kind === "miss" ? own.filter(({ miss }) => miss === null).length : 0,
   };
 }

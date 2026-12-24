@@ -4,8 +4,8 @@
  *
  * The studio has the hitter's own axes: x to their right, y towards the net,
  * z up, in metres, with the ground under their hips as the origin. A figure
- * who meets the ball on the other side is mirrored, so a left-hander's
- * forehand can be laid over a right-hander's.
+ * who plays with the other hand is mirrored, so a left-hander's forehand can
+ * be laid over a right-hander's.
  */
 import { FORM_MEASURES, formValue, type FormMeasureId, type FormShot, type FormStroke } from "@/lib/analysis/form";
 import type { FormSet, FormStudy } from "@/lib/analysis/form-study";
@@ -46,7 +46,7 @@ export interface FormScene {
   measure: FormMeasureId;
   /** The view the measure is seen best from. */
   view: FormViewId;
-  /** The side both figures meet the ball on, after mirroring: 1 the right. */
+  /** The side the stroke is met on after mirroring: 1 the right. Of an overhead ball it is the racket's side. */
   contactSide: 1 | -1;
   actors: FormActor[];
 }
@@ -55,8 +55,8 @@ const MEASURE_VIEW: Record<FormMeasureId, FormViewId> = { height: "angle", front
 
 const across = (mirrored: boolean, [x, y, z]: Vec3): Vec3 => [mirrored ? -x : x, y, z];
 
-function actor(key: "a" | "b", set: FormSet, contactSide: 1 | -1): FormActor {
-  const mirrored = set.contactSide !== contactSide;
+function actor(key: "a" | "b", set: FormSet, hand: FormSet["hand"]): FormActor {
+  const mirrored = hand !== null && set.hand !== null && set.hand !== hand;
   return {
     key, playerId: set.playerId, label: set.label, shot: set.shown, mirrored,
     cloud: set.shots.flatMap(({ shotId, contact }) => (contact === null ? [] : [{ shotId, at: across(mirrored, contact.ball) }])),
@@ -64,7 +64,7 @@ function actor(key: "a" | "b", set: FormSet, contactSide: 1 | -1): FormActor {
 }
 
 export function formScene({ stroke, target, a, b, measure }: FormStudy): FormScene {
-  const actors = [actor("a", a, a.contactSide), ...(b === null ? [] : [actor("b", b, a.contactSide)])];
+  const actors = [actor("a", a, a.hand), ...(b === null ? [] : [actor("b", b, a.hand)])];
   const turned = actors.find(({ mirrored }) => mirrored);
   return {
     id: `form:${a.playerId}:${stroke}:${target?.id ?? "alone"}`,

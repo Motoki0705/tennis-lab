@@ -41,6 +41,8 @@ export interface ServeSummary {
   unknownSide: { firstIn: Share; won: Share };
   /** Serves the player hit (lets included), for the empty state. */
   attempts: number;
+  /** The same by court side, without the lets. */
+  hits: Record<ServeSide | "unknown", number>;
   estimated: boolean;
 }
 
@@ -48,6 +50,7 @@ export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string
   const own = rows.filter((row) => row.practicalPopulation?.playerId === playerId);
   const sides = { deuce: { firstIn: { n: 0, m: 0 }, won: { n: 0, m: 0 } }, ad: { firstIn: { n: 0, m: 0 }, won: { n: 0, m: 0 } } };
   const unknownSide = { firstIn: { n: 0, m: 0 }, won: { n: 0, m: 0 } };
+  const hits = { deuce: 0, ad: 0, unknown: 0 };
   const points = new Map<string, { side: ServeSide | null; won: boolean }>();
   let estimated = false;
   for (const { practicalPopulation: population, outcome } of rows) {
@@ -60,6 +63,7 @@ export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string
   for (const row of own) {
     const population = row.practicalPopulation!;
     if (population.result === "let") continue;
+    hits[population.serveSide ?? "unknown"]++;
     if (population.pointOutcome !== null && row.pointId !== null) {
       const known = points.get(row.pointId);
       const entry = { side: population.serveSide, won: population.pointOutcome === "won" };
@@ -77,5 +81,5 @@ export function serveSummary(rows: readonly ServeAnalysisRow[], playerId: string
     counts.n++;
     counts.m += Number(won);
   }
-  return { sides, unknownSide, attempts: own.length, estimated };
+  return { sides, unknownSide, attempts: own.length, hits, estimated };
 }

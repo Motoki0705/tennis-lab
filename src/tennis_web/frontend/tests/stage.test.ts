@@ -184,8 +184,7 @@ test("the stage draws with the page's own colours", () => {
 test("every section of every player shows that player's own shots, each in a legend's colour, and says how many it cannot place", () => {
   const seen = new Set<string>();
   for (const page of pages) {
-    // The serve numbers may know a server the point list does not.
-    const hitters = new Map(page.points.flatMap((point) => point.shots.map((shot) => [shot.id, { hitterId: shot.serve ? shot.serve.playerId : shot.hitterId, pointId: point.id }] as const)));
+    const hitters = new Map(page.points.flatMap((point) => point.shots.map(({ id, hitterId }) => [id, { hitterId, pointId: point.id }] as const)));
     for (const player of page.players) {
       for (const section of SHOT_SECTIONS) {
         const scene = sectionScene(page, player, section, null);
@@ -205,7 +204,7 @@ test("every section of every player shows that player's own shots, each in a leg
         // The players stand as in a real shot of the scene, unless nobody saw where any of them was met.
         const met = scene.shots.filter(({ contact }) => contact !== null).map(({ shotId }) => shotId);
         assert.ok(met.length > 0 ? met.includes(scene.stillShotId!) : scene.stillShotId === null, where);
-        if (scene.shots.length === 0) assert.match(scene.note ?? "", /ありません/);
+        if (scene.shots.length === 0) assert.match(scene.note ?? "", /ありません|わかりません/);
         seen.add(section);
       }
     }
@@ -224,7 +223,7 @@ test("a chosen part of a section leaves only its shots on the court", () => {
         assert.ok(scene.shots.every(({ shotId }) => own.has(shotId)));
         assert.equal(scene.zones.filter(({ marked }) => marked).length, 1);
         const missing = cell.n - scene.shots.length;
-        assert.equal(/ほかの(\d+)本/.exec(scene.note ?? "")?.[1], missing > 0 && scene.shots.length > 0 ? String(missing) : undefined);
+        assert.equal(/(\d+)本は/.exec(scene.note ?? "")?.[1], missing > 0 ? String(missing) : undefined);
         checked++;
       }
       for (const { kind, pointIds } of losses.kinds) {
@@ -251,7 +250,7 @@ test("the shots behind a key number add up to it, and the note says how many can
         const scene = sectionScene(page, player, "key-numbers", id)!;
         const where = `${page.match.id} ${player.id} ${id}`;
         const missing = value.n - scene.shots.length;
-        assert.equal(/ほかの(\d+)本/.exec(scene.note ?? "")?.[1] ?? "0", String(missing), where);
+        assert.equal(/(\d+)本は/.exec(scene.note ?? "")?.[1] ?? "0", String(missing), where);
         // A shot that is not drawn may be of either kind.
         const hits = scene.shots.filter(({ tone }) => tone === counted[id]).length;
         assert.ok(hits <= value.m && value.m - hits <= missing, `${where}: ${hits} of ${value.m}, ${missing} not drawn`);
@@ -298,14 +297,45 @@ test("the floor of the landing scene is split where the section splits it, on th
   }
 });
 
-test("the shots of an arrangement are laid over each other with every hitter on the same side", () => {
+test("own errors are named for what is drawn: all of them, or the important ones alone", () => {
+  let important = 0;
+  for (const page of pages) for (const player of page.players) {
+    const all = sectionScene(page, player, "pressure", null)!;
+    assert.equal(all.title, "自分のミスで終わった球");
+    const loud = all.shots.filter(({ tone, contact }) => tone === "important" && contact !== null);
+    // The players stand in one of the shots the section is about.
+    if (loud.length > 0) assert.equal(all.shots.find(({ shotId }) => shotId === all.stillShotId)!.tone, "important");
+    if (page.byPlayer[player.id].pressure.ownErrors.important.m === 0) continue;
+    const scene = sectionScene(page, player, "pressure", "important")!;
+    assert.equal(scene.title, "重要ポイントでのミス");
+    assert.ok(scene.shots.every(({ tone }) => tone === "important"));
+    important++;
+  }
+  assert.ok(important > 0);
+});
+
+test("a ball lies in the lane its course is counted in", () => {
+  let checked = 0;
+  for (const page of pages) for (const player of page.players) for (const group of page.byPlayer[player.id].formation!.groups) {
+    const scene = sectionScene(page, player, "formation", formationKeyText(group.key))!;
+    const middle = (id: string) => { const { rect } = scene.zones.find((zone) => zone.id === id)!; return (rect.minX + rect.maxX) / 2; };
+    for (const { shotId, course } of group.shots) {
+      const landing = scene.shots.find((shot) => shot.shotId === shotId)?.landing;
+      if (course.kind !== "landed" || !landing) continue;
+      const lane = Math.abs(landing.x) <= 1.83 ? "center" : Math.sign(landing.x) === Math.sign(middle("straight")) ? "straight" : "cross";
+      assert.equal(lane, course.lateral, `${page.match.id} ${shotId}`);
+      checked++;
+    }
+  }
+  assert.ok(checked > 300);
+});
+
+test("the shots of an arrangement are laid over each other, turned as a whole", () => {
   let turned = 0;
   for (const page of pages) {
     for (const player of page.players) {
       for (const group of page.byPlayer[player.id].formation?.groups ?? []) {
         const scene = sectionScene(page, player, "formation", formationKeyText(group.key))!;
-        const sides = new Set(scene.shots.filter(({ contact }) => contact !== null && contact[0] !== 0).map(({ contact }) => Math.sign(contact![0])));
-        assert.ok(sides.size <= 1, `${page.match.id} ${player.id} ${formationKeyText(group.key)}`);
         if (/左右をそろえて/.test(scene.note ?? "")) {
           turned++;
           // A turned shot keeps its shape: contact, path and landing move together.

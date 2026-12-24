@@ -10,10 +10,11 @@ import {
   compareForms, defaultFormStroke, FORM_GATES, FORM_MEASURE_IDS, FORM_MIN_SHOTS, FORM_STROKES, formDifference, formMeasures, formScale, formValue,
   playerForm, typicalForm, unusualForm, type FormMeasureId, type FormShot, type FormStroke,
 } from "../src/lib/analysis/form";
-import { changeFormChoice, formStudy, readFormChoice } from "../src/lib/analysis/form-study";
+import { changeFormChoice, formNote, formStudy, measureNote, readFormChoice } from "../src/lib/analysis/form-study";
 import type { AnalysisPage } from "../src/lib/analysis/page-model";
 import type { ShotPoseRow } from "../src/lib/contract/shot-pose";
 import { demoShotPosePage } from "../src/lib/demo/shot-poses";
+import { formScene } from "../src/lib/stage/form-scene";
 import { demoPages } from "./support/pages";
 
 const pages = demoPages();
@@ -53,13 +54,35 @@ test("a stroke only reads the measures its cameras agree on, and a shot without 
   assert.deepEqual([form.total, form.withoutContact, form.withoutPosture], [FORM_STROKES.length + 1, 1, 1]);
 });
 
-test("the contact side is where most balls are met, so a left-hander's forehand is on the left", () => {
-  const { contactForm: form } = template;
-  const at = (x: number, shotId: string): ShotPoseRow => ({
-    ...template, shotId, playerId: "me", stroke: "forehand", contactForm: { ...form!, hip: [0, -10, 0.9], ball: [x, -9.7, 0.9] },
-  });
-  assert.equal(playerForm([at(-0.8, "a"), at(-0.7, "b"), at(0.2, "c")], "me", () => null).groups[0].contactSide, -1);
-  assert.equal(playerForm([at(0.8, "a"), at(-0.7, "b"), at(0.2, "c")], "me", () => null).groups[0].contactSide, 1);
+/** A shot met `x` metres to the right of the hips. */
+const met = (stroke: FormStroke, x: number, i: number, playerId = "me"): ShotPoseRow => ({
+  ...template, shotId: `${playerId}-${stroke}-${i}`, playerId, stroke, contactForm: { ...template.contactForm!, hip: [0, -10, 0.9], ball: [x, -9.7, 0.9] },
+});
+
+test("the hand is read from forehands and backhands; a ball overhead may be on either side of the hips", () => {
+  const read = (rows: ShotPoseRow[]) => {
+    const { hand, groups } = playerForm(rows, "me", () => null);
+    return [hand, Object.fromEntries(groups.map(({ stroke, contactSide }) => [stroke, contactSide]))];
+  };
+  // A right-hander who tosses to the left, as seen in a real match, and one forehand read on the wrong side.
+  const right = [met("forehand", 0.8, 1), met("forehand", 0.7, 2), met("forehand", -0.3, 3), met("backhand", -0.5, 1), met("serve_overhead", -0.2, 1), met("serve_overhead", -0.2, 2)];
+  assert.deepEqual(read(right), [1, { forehand: 1, backhand: -1, serve_overhead: 1 }]);
+  const left = right.map((row) => ({ ...row, contactForm: { ...row.contactForm!, ball: [-row.contactForm!.ball[0], -9.7, 0.9] as [number, number, number] } }));
+  assert.deepEqual(read(left), [-1, { forehand: -1, backhand: 1, serve_overhead: -1 }]);
+  assert.deepEqual(read([met("serve_overhead", -0.2, 1)]), [null, { serve_overhead: 1 }]);
+});
+
+test("two right-handers are never mirrored, on whichever side of the hips they meet a serve", () => {
+  const [page] = pages;
+  const [me, you] = page.players;
+  const formOf = (id: string, toss: number, hand: 1 | -1) => playerForm([met("forehand", 0.8 * hand, 1, id), met("serve_overhead", toss, 1, id)], id, () => null);
+  const scene = (hand: 1 | -1) => {
+    const byPlayer = { ...page.byPlayer, [me.id]: { ...page.byPlayer[me.id], form: formOf(me.id, 0.2, 1) }, [you.id]: { ...page.byPlayer[you.id], form: formOf(you.id, -0.2, hand) } };
+    return formScene(formStudy({ ...page, byPlayer }, me, changeFormChoice(changeFormChoice(null, { stroke: "serve_overhead" }), { target: `player:${you.id}` }))!);
+  };
+  assert.deepEqual([scene(1).actors[1].mirrored, scene(1).note], [false, null]);
+  assert.equal(scene(-1).actors[1].mirrored, true);
+  assert.match(scene(-1).note!, /反対の手で打つ/);
 });
 
 // ---- Words for a difference ------------------------------------------------
@@ -79,8 +102,8 @@ test("a difference is told only above the stroke's gate and with five measured s
 
   const [low, high] = [[0.6, 0.62, 0.64, 0.66, 0.68], [0.9, 0.92, 0.94, 0.96, 0.98]];
   const height = (a: number[], b: number[]) => compareForms("forehand", set("height", a), set("height", b)).find(({ id }) => id === "height")!;
-  assert.deepEqual(height(low, high), { id: "height", a: { median: 0.64, count: 5 }, b: { median: 0.94, count: 5 }, reading: "打点が約0.30 m低い" });
-  assert.equal(height(low.slice(1), high).reading, null, "four shots are not a tendency");
+  assert.deepEqual(height(low, high), { id: "height", a: { median: 0.64, count: 5 }, b: { median: 0.94, count: 5 }, judged: true, reading: "打点が約0.30 m低い" });
+  assert.deepEqual([height(low.slice(1), high).judged, height(low.slice(1), high).reading], [false, null], "four shots are not a tendency");
   assert.equal(height(low, high.slice(1)).reading, null);
   assert.deepEqual(height([], high).a, { median: null, count: 0 });
 });
@@ -90,6 +113,7 @@ test("the difference is that of the two values as they are written", () => {
   assert.deepEqual([formValue("speed", 1.04), formValue("speed", 0.46)], ["1.0 m/s", "0.5 m/s"]);
   assert.equal(formDifference("forehand", "speed", 1.04, 0.46), "腰の動きが約0.5 m/s速い");
   assert.deepEqual([formValue("height", 0.834), formValue("trunk", 15.4)], ["0.83 m", "15°"]);
+  assert.equal(formValue("front", -0.004), "0.00 m", "a zero has no sign");
 });
 
 test("a stroke's gates name exactly the measures it shows", () => {
@@ -161,7 +185,7 @@ test("every player, stroke and comparison of the demo has two sets of that playe
       assert.equal(open.targets[0].kind === "player" && page.players.find(({ id }) => id === (open.targets[0] as { playerId: string }).playerId)!.side, player.side, "the partner leads");
       for (const { stroke, shots } of groups) {
         for (const target of study(page, player.id, changeFormChoice(null, { stroke })).targets) {
-          const { a, b, comparison, enough, measure, target: shown } = study(page, player.id, changeFormChoice(changeFormChoice(null, { stroke }), { target: target.id }));
+          const { a, b, comparison, measure, target: shown, unresolved } = study(page, player.id, changeFormChoice(changeFormChoice(null, { stroke }), { target: target.id }));
           assert.equal(shown!.id, target.id);
           assert.deepEqual(comparison.map(({ id }) => id), formMeasures(stroke));
           assert.ok(formMeasures(stroke).includes(measure));
@@ -175,13 +199,17 @@ test("every player, stroke and comparison of the demo has two sets of that playe
             mirrored += Number(a.contactSide !== b!.contactSide);
           } else if (target.kind === "miss") {
             assert.ok(a.shots.every(({ miss }) => miss === false) && b!.shots.every(({ miss }) => miss === true));
+            assert.equal(a.shots.length + b!.shots.length + unresolved, shots.length);
           } else {
             // Two single shots: their own values, and every shot of the stroke can be put beside another.
             assert.equal(a.shots.length, shots.length);
             assert.ok(comparison.every(({ id, a: first, b: second }) => first.median === (a.shown.values[id] ?? null) && second.median === (b!.shown.values[id] ?? null)));
           }
-          assert.equal(enough, target.kind === "own" || (a.shots.length >= FORM_MIN_SHOTS && b!.shots.length >= FORM_MIN_SHOTS));
-          if (!enough) assert.ok(comparison.every(({ reading }) => reading === null), "few shots are never read as a tendency");
+          const against = target.kind === "miss" ? "ミスのときは、" : `${b!.label}より、`;
+          for (const { reading, judged, a: first, b: second } of comparison) {
+            if (target.kind !== "own") assert.equal(judged, first.count >= FORM_MIN_SHOTS && second.count >= FORM_MIN_SHOTS);
+            if (reading !== null) assert.ok(judged && reading.startsWith(against), `${reading} says against whom`);
+          }
         }
       }
     }
@@ -201,4 +229,21 @@ test("a choice this player does not have falls back to what the section opens wi
   const picked = study(page, first.id, changeFormChoice(null, { a: next.shotId }));
   assert.deepEqual([picked.a.shown.shotId, picked.a.picked, open.a.picked], [next.shotId, true, false]);
   assert.deepEqual(picked.comparison, open.comparison);
+});
+
+test("nothing is called the same that was not measured often enough", () => {
+  const [page] = pages;
+  const [me, you] = page.players;
+  const shots = (id: string, height: number, heights: number) => Array.from({ length: 6 }, (_, i): FormShot => ({ ...shot(`${id}-${i}`, i < heights ? { height, front: 0.3 } : { front: 0.3 }) }));
+  const read = (heights: number, mine = 0.68) => {
+    const group = (id: string, height: number, n: number) => ({ ...page.byPlayer[id], form: { hand: 1 as const, total: 6, withoutContact: 0, withoutPosture: 0, groups: [{ stroke: "forehand" as const, contactSide: 1 as const, shots: shots(id, height, n) }] } });
+    const next = formStudy({ ...page, byPlayer: { ...page.byPlayer, [me.id]: group(me.id, mine, heights), [you.id]: group(you.id, 0.92, 6) } }, me, changeFormChoice(null, { target: `player:${you.id}` }))!;
+    return { note: formNote(next), height: measureNote(next, next.comparison[0]), reading: next.comparison[0].reading };
+  };
+  // 0.24 m apart, but only four heights on one side: that is said of the height, and not that nothing differs.
+  const short = read(4);
+  assert.equal(short.reading, null);
+  assert.match(short.height!, new RegExp(`${me.name}は4本だけ`));
+  assert.match(short.note!, /^比べられた項目には/);
+  assert.deepEqual([read(6).note, read(6).reading], [null, `${you.name}より、打点が約0.24 m低い`]);
 });

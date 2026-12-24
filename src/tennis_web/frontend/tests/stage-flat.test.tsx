@@ -13,7 +13,7 @@ import { demoShotMotions } from "../src/lib/demo/motion";
 import { shotClips } from "../src/lib/motion/clip";
 import { formScene } from "../src/lib/stage/form-scene";
 import type { SceneShot } from "../src/lib/stage/scene";
-import { sectionScene, SHOT_SECTIONS } from "../src/lib/stage/section-scenes";
+import { pointPaths, sectionScene, SHOT_SECTIONS } from "../src/lib/stage/section-scenes";
 import { demoPages } from "./support/pages";
 
 const pages = demoPages();
@@ -47,6 +47,14 @@ test("both pairs hit up the picture, and a spot shows its call", () => {
   assert.match(body("in"), /<circle[^>]*fill="currentColor"/);
   assert.match(body("unknown"), /<circle[^>]*fill="none"/);
   assert.match(body("out"), /<path/);
+});
+
+test("a point is drawn from above although nobody knows who hit one of its balls", () => {
+  const [page] = pages;
+  const point = page.points.find(({ shots }) => shots.length > 2)!;
+  const open = { ...point, shots: point.shots.map((shot, i) => (i === 1 ? { ...shot, hitterId: null, hitterSide: null, hitterName: null } : shot)) };
+  const html = renderToStaticMarkup(<FlatCourt {...pointPaths(page, open)} title="" side="A" zones={[]} marks="landing" focusId={null} onReplay={null} />);
+  assert.equal(html.match(/data-flat-shot=/g)?.length, point.shots.length);
 });
 
 test("a swing without 3D shows both figures at the contact, with the values of the comparison", async () => {

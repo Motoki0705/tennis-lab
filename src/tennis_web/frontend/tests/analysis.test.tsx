@@ -32,6 +32,7 @@ import { shareText, SMALL_SAMPLE, type Share } from "../src/lib/analysis/small-s
 import { ANALYSIS_STROKES, CONTACT_ZONES, shotMetricTable } from "../src/lib/contract/shot-analysis";
 import type { MatchSide, MetricCell, Point, PlayerRef, ServeAnalysisRow, ServeSide } from "../src/lib/contract/types";
 import { demoMatches, demoServeAnalysis, demoShotPage } from "../src/lib/demo/generate";
+import { sectionScene } from "../src/lib/stage/section-scenes";
 import { demoPageOf } from "./support/pages";
 
 const matches = demoMatches();
@@ -627,9 +628,13 @@ test("フォームの比較 draws every measured shot of both sets as a dot, the
         // Without a clear difference the section says so, and with too few shots why it says nothing.
         const note = /data-testid="form-note">([^<]+)</.exec(html)?.[1] ?? "";
         const clear = measured.some(({ reading }) => reading !== null);
-        assert.equal(/測定のぶれの範囲/.test(note), study.b !== null && study.enough && !clear, where);
-        assert.equal(/傾向は言えません/.test(note), study.b !== null && !study.enough, where);
-        quiet += Number(study.enough && !clear);
+        const enough = study.b !== null && [study.a, study.b].every(({ shots }) => shots.length >= 5);
+        const short = study.comparison.filter(({ a, b }) => a.count < 5 || b.count < 5);
+        // "No difference" is said of every measure only when every one could be judged.
+        assert.equal(/どの差も/.test(note), enough && !clear && short.length === 0, where);
+        assert.equal(/傾向は言えません/.test(note), study.b !== null && !enough, where);
+        assert.equal(html.match(/data-form-unjudged/g)?.length ?? 0, enough ? short.filter(({ a, b }) => a.count + b.count > 0).length : 0, where);
+        quiet += Number(enough && !clear);
         // Nothing the player does not read, and no claim about a racket or the arm.
         assert.doesNotMatch(text, /COCO|関節|被覆|ばらつき|手の速さ|肩の開き/);
       }
@@ -666,7 +671,7 @@ test("フォームの比較 says in one line when the match, or the player, has 
   const none: AnalysisPage = { ...withAnalysis(page, player.id, { form: null }), form: { available: false } };
   const without = renderToStaticMarkup(<FormSection page={none} player={player} {...section} />);
   assert.equal(visibleText(without).match(/打つ瞬間の姿勢の記録がありません/g)?.length, 1);
-  const empty = withAnalysis(page, player.id, { form: { groups: [], total: 0, withoutContact: 0, withoutPosture: 0 } });
+  const empty = withAnalysis(page, player.id, { form: { hand: null, groups: [], total: 0, withoutContact: 0, withoutPosture: 0 } });
   const nobody = renderToStaticMarkup(<FormSection page={empty} player={player} {...section} />);
   assert.ok(visibleText(nobody).includes(`${player.name}には、打つ瞬間を測れた打球がありません。`));
   for (const html of [without, nobody]) assert.doesNotMatch(html, /data-form-(stroke|measure|dot)/);
@@ -700,8 +705,9 @@ test("a shot reads the same in the point's list as in the sections: a counted mi
         assert.equal(shot.miss === null, shot.result === "結果不明" || shot.result === "レット", `${shot.id} ${shot.result}`);
         const row = rows.get(shot.id);
         if (!row?.landing) continue;
-        // The call of a spot is the counted one, also where nobody confirmed the line call.
+        // The call of a spot is the counted one, also where nobody confirmed the line call, and never says more than the result.
         assert.equal(shot.landing!.call, row.landing.practicalCall);
+        if (shot.result === "結果不明") assert.equal(shot.landing!.call, "unknown", shot.id);
         filled += Number(row.landing.call === "unknown" && row.landing.practicalCall !== "unknown");
       }
     }
@@ -709,6 +715,50 @@ test("a shot reads the same in the point's list as in the sections: a counted mi
     assert.equal(html.match(/text-status-critical/g)?.length ?? 0, page.points[0].shots.filter(({ miss }) => miss).length);
   }
   assert.ok(filled > 0, "the demo has calls that only the best reading knows");
+});
+
+test("where the statistics know a hitter the point list leaves open, the list and the endings name the same player", () => {
+  const match = matches[0];
+  const point = match.points.find(({ terminalCause, shots }) => terminalCause === "net_error" && shots.at(-1)!.hitter.playerId !== null)!;
+  const last = point.shots.at(-1)!;
+  const open = { ...last, hitter: { ...last.hitter, playerId: null, displayName: null, status: "unknown" as const } };
+  const page = demoPageOf({ ...match, points: match.points.map((other) => (other === point ? { ...point, shots: [...point.shots.slice(0, -1), open] } : other)) });
+  const read = page.points.find(({ id }) => id === point.id)!;
+  assert.equal(read.shots.at(-1)!.hitterId, last.hitter.playerId);
+  assert.deepEqual(read.finish, { kind: "error", by: last.hitter.playerId });
+});
+
+test("the stage counts the shots the section counts, also for a part chosen while another player was shown", () => {
+  let foreign = 0;
+  for (const page of pages) {
+    const parts = (id: string) => {
+      const { losses, grid, formation, pressure, serve, placement: landed } = page.byPlayer[id];
+      return {
+        losses: losses.kinds.map(({ kind }) => kind as string),
+        shots: grid!.rows.flatMap(({ cells }) => cells).filter(({ n }) => n > 0).map(({ stroke, zone }) => `${stroke}:${zone}`),
+        formation: formation!.groups.map(({ key }) => formationKeyText(key)),
+        pressure: (["important", "normal"] as const).filter((key) => pressure.ownErrors[key].m > 0) as string[],
+        serve: (["deuce", "ad"] as const).filter((side) => serve.sides[side].firstIn.n + serve.sides[side].won.n > 0) as string[],
+        placement: DEPTH_ZONES.filter((zone) => landed.depth[zone] > 0) as string[],
+      };
+    };
+    for (const id of ["losses", "shots", "formation", "pressure", "serve", "placement"] as const) {
+      const all = [null, ...new Set(page.players.flatMap((player) => parts(player.id)[id]))];
+      const View = SECTION_VIEWS[id];
+      for (const player of page.players) for (const part of all) {
+        const where = `${page.match.id} ${player.id} ${id} ${part}`;
+        const row = /data-testid="part-row"[\s\S]*?text-muted-foreground">(\d+)[本点]/.exec(renderToStaticMarkup(<View page={page} player={player} {...section} focus={part} />));
+        const scene = sectionScene(page, player, id, part);
+        const [, drawn, missing] = /(?:位置を測れた(\d+)本。ほかの)?(\d+)本は/.exec(scene?.note ?? "") ?? [];
+        assert.equal(Number(row?.[1] ?? 0), scene ? Number(missing ?? 0) + Number(drawn ?? scene.shots.length) : 0, where);
+        if (part !== null && !parts(player.id)[id].includes(part)) {
+          assert.deepEqual(scene, sectionScene(page, player, id, null), `${where}: a part they do not have is not chosen`);
+          foreign++;
+        }
+      }
+    }
+  }
+  assert.ok(foreign > 50);
 });
 
 test("「データについて」 counts the points whose ending is unknown, with the ones the pair lost", () => {

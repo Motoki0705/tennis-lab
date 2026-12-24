@@ -123,14 +123,3 @@ export function AppShell({ sidebar, protectedContent, children }: {
     </AppShellContext>
   );
 }
-
-/** Opens the sidebar sheet; only shown below `lg`, where the sidebar is hidden. */
-export function OpenSidebarButton({ children }: { children: ReactNode }) {
-  const { openSidebar } = useAppShell();
-  return (
-    <Button variant="outline" size="lg" className="lg:hidden" aria-haspopup="dialog" onClick={(event) => openSidebar(event.currentTarget)}>
-      <Menu aria-hidden />
-      {children}
-    </Button>
-  );
-}

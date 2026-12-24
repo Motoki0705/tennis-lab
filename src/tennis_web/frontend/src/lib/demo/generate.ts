@@ -339,6 +339,9 @@ function playPoint(
   return { shots, winnerSide: hitterSide, cause: "unknown" };
 }
 
+/** As the backend counts it: the contacts from the serve that was in on, and none for a double fault. */
+const rallyLength = ({ shots, cause }: PointPlan) => (cause === "double_fault" ? 0 : shots.length - shots.findLastIndex(({ role }) => role === "serve"));
+
 function gameWinner(points: Record<SideId, number>, finalGame: boolean): SideId | null {
   const target = finalGame ? 7 : 4;
   for (const s of ["A", "B"] as const) {
@@ -410,7 +413,7 @@ function buildMatch(spec: DemoSpec, requested: EstimationMode): DemoGeneration {
         terminalCause: winnerStatus ? plan.cause : "unknown",
         terminalCauseEvidence: null,
         terminalCauseHoldReason: null,
-        rallyLength: plan.shots.length,
+        rallyLength: rallyLength(plan),
         durationSec: Number((plan.shots.at(-1)?.timeSec ?? 0).toFixed(1)) + 1.5,
         media: { videoAvailable: false, clipId },
         shots: plan.shots,

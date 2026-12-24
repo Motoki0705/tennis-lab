@@ -10,9 +10,9 @@ import type { PlayerCard } from "@/lib/analysis/players";
 import { type Insets, rallyBox, standingView, type ViewId } from "@/lib/stage/camera";
 import { PlaybackClock } from "@/lib/stage/clock";
 import { type FormLayout, type FormScene, formView, type FormViewId } from "@/lib/stage/form-scene";
-import { PAIR_COLOR } from "@/lib/stage/palette";
 import { replayRange, SHOT_LEAD_SEC } from "@/lib/stage/replay";
 import type { SceneShot, ShotScene } from "@/lib/stage/scene";
+import { pointPaths } from "@/lib/stage/section-scenes";
 import { cn } from "@/lib/utils";
 
 import { LabelBoard } from "./labels";
@@ -267,14 +267,7 @@ export function Stage({ page, player, content, onReplay, onClose, onShot, onForm
   const focusId = own.hovered ?? own.picked;
   const focused = scene?.shots.find(({ shotId }) => shotId === focusId) ?? null;
   const pickedShot = own.picked !== null && focused?.shotId === own.picked ? focused : null;
-  const pathsOfPoint = useMemo(() => {
-    if (content.kind !== "replay") return null;
-    const shots = content.point.shots.map((shot): SceneShot => ({
-      shotId: shot.id, pointId: content.point.id, tone: shot.hitterSide ?? "none", flight: page.flights[shot.id] ?? null,
-      contact: null, landing: shot.landing, label: shot.label,
-    }));
-    return { shots, tones: [{ id: "A", label: "ペアA", color: PAIR_COLOR.A, count: 0 }, { id: "B", label: "ペアB", color: PAIR_COLOR.B, count: 0 }] };
-  }, [content, page.flights]);
+  const pathsOfPoint = useMemo(() => (content.kind === "replay" ? pointPaths(page, content.point) : null), [content, page]);
   const [onNow, setOnNow] = useState<string | null>(null);
   const report = useCallback((shotId: string | null) => {
     setOnNow(shotId);

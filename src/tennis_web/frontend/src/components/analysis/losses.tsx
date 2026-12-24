@@ -1,6 +1,7 @@
 "use client";
 
 import { OWN_ERROR_FILL as KIND_FILL, OWN_ERROR_LABEL as KIND_LABEL } from "@/lib/analysis/point-finish";
+import { chosenPart } from "@/lib/analysis/section-parts";
 import { cn } from "@/lib/utils";
 
 import type { SectionProps } from "./match-analysis";
@@ -19,7 +20,8 @@ export function Losses({ page, player, open, focus, setFocus }: SectionProps) {
   const lost = lostPointIds?.length ?? null;
   const total = kinds.reduce((sum, { pointIds }) => sum + pointIds.length, 0);
   const most = Math.max(1, ...kinds.map(({ pointIds }) => pointIds.length));
-  const chosen = kinds.find(({ kind }) => kind === focus) ?? null;
+  const part = chosenPart(page, player, "losses", focus);
+  const chosen = kinds.find(({ kind }) => kind === part) ?? null;
   return (
     <AnalysisSection id="losses" title="どう失点したか" estimated={estimated}>
       {total === 0 ? (

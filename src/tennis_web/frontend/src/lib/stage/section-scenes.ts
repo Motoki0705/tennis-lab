@@ -3,24 +3,26 @@
  * reading of the page's data, so it can never show a shot the section does not
  * count. Its counts are the shots that can be drawn, which its note says.
  */
-import type { FormationGroup } from "@/lib/analysis/formation";
 import { COURSE_LABEL, formationKeyText, formationLabels, LANE_M, LATERALS } from "@/lib/analysis/formation";
 import { KEY_NUMBERS, type KeyNumberId } from "@/lib/analysis/key-numbers";
 import type { AnalysisPage, PointView, ShotView } from "@/lib/analysis/page-model";
 import { DEPTH_ZONES } from "@/lib/analysis/placement";
 import type { PlayerCard } from "@/lib/analysis/players";
 import { OWN_ERROR_KINDS, OWN_ERROR_LABEL } from "@/lib/analysis/point-finish";
-import { IMPORTANCE_LABEL } from "@/lib/analysis/pressure";
+import { type Importance, IMPORTANCE_LABEL, IMPORTANCES } from "@/lib/analysis/pressure";
+import { chosenPart } from "@/lib/analysis/section-parts";
 import type { SectionId } from "@/lib/analysis/sections";
 import { SERVE_SIDE_LABEL } from "@/lib/analysis/serves";
+import { cellKey } from "@/lib/analysis/shot-grid";
 import { type Share, shareText } from "@/lib/analysis/small-sample";
+import { SERVE_SIDES } from "@/lib/contract/serve-analysis";
 import { CONTACT_ZONES, ZONE_LABEL, ZONE_RANGE } from "@/lib/contract/shot-analysis";
 import type { SideId } from "@/lib/contract/types";
-import { COURT, DEPTH_LABEL, depthZone, facingUp } from "@/lib/court/geometry";
+import { COURT, DEPTH_LABEL, depthZone } from "@/lib/court/geometry";
 import { STROKE_LABEL } from "@/lib/format";
 
 import type { Box } from "./camera";
-import { DEPTH_COLOR, ERROR_COLOR, OUTCOME_COLOR } from "./palette";
+import { DEPTH_COLOR, ERROR_COLOR, OUTCOME_COLOR, PAIR_COLOR } from "./palette";
 import { type FloorZone, type SceneShot, type SceneTone, type ShotScene, typicalShot } from "./scene";
 
 /** The sections whose numbers are shots of the player. The others leave the stage to the point being watched. */
@@ -98,8 +100,11 @@ function build(page: AnalysisPage, side: SideId, options: {
 }): ShotScene {
   const shots = options.found.map(({ at, tone }) => sceneShot(page, at, tone)).filter(drawable);
   const missing = options.counted - shots.length;
-  const drawn = shots.length === 0 ? "位置を測れた打球がありません。"
-    : missing > 0 ? `位置を測れた${shots.length}本。ほかの${missing}本は${options.absent ?? "位置がわかりません"}。` : null;
+  const drawn = options.counted === 0 ? "あてはまる打球はありません。"
+    : missing === 0 ? null
+    : `${shots.length > 0 ? `位置を測れた${shots.length}本。ほかの` : ""}${missing}本は${options.absent ?? "位置がわかりません"}。`;
+  // The players stand in a shot of the ones the scene is about, not of the quiet ones behind them.
+  const quiet = new Set(options.tones.filter((tone) => tone.quiet).map(({ id }) => id));
   return {
     id: options.id,
     title: options.title,
@@ -112,29 +117,36 @@ function build(page: AnalysisPage, side: SideId, options: {
     shots,
     zones: options.zones ?? [],
     marks: options.marks ?? "landing",
-    stillShotId: typicalShot(shots),
+    stillShotId: typicalShot(shots.filter(({ tone }) => !quiet.has(tone))) ?? typicalShot(shots),
   };
 }
 
 const text = (share: Share, unit: "本" | "点" = "本") => shareText(share, unit)?.text ?? null;
 
-/** The player's last shot of each point: the one that ended it. */
+/**
+ * The shot that ended each point: its last one. With a player, the points are
+ * the ones they ended, so a last shot of an unknown hitter is theirs, and the
+ * shot of someone else means that theirs is not listed.
+ */
 function endings(page: AnalysisPage, pointIds: readonly string[], playerId: string | null): Found[] {
   const points = new Map(page.points.map((point) => [point.id, point]));
   return pointIds.flatMap((id) => {
     const point = points.get(id)!;
     const shot = point.shots.at(-1);
-    return shot && (playerId === null || shot.hitterId === playerId) ? [{ shot, point }] : [];
+    return shot && (playerId === null || shot.hitterId === null || shot.hitterId === playerId) ? [{ shot, point }] : [];
   });
 }
 
-function losses(page: AnalysisPage, player: PlayerCard, side: SideId, focus: string | null): ShotScene {
+const OWN_ERRORS_TITLE = "自分のミスで終わった球";
+
+function losses(page: AnalysisPage, player: PlayerCard, side: SideId, part: string | null): ShotScene {
   const { kinds } = page.byPlayer[player.id].losses;
-  const shown = kinds.filter(({ kind }) => focus === null || kind === focus);
+  const chosen = kinds.find(({ kind }) => kind === part) ?? null;
+  const shown = chosen ? [chosen] : kinds;
   const found = shown.flatMap(({ kind, pointIds }) => endings(page, pointIds, player.id).map((at) => ({ at, tone: kind })));
   return build(page, side, {
-    id: `losses:${player.id}:${focus ?? "all"}`,
-    title: focus === null ? "自分のミスで終わった球" : `${OWN_ERROR_LABEL[shown[0].kind]}のミス`,
+    id: `losses:${player.id}:${part ?? "all"}`,
+    title: chosen === null ? OWN_ERRORS_TITLE : chosen.kind === "double_fault" ? OWN_ERROR_LABEL.double_fault : `${OWN_ERROR_LABEL[chosen.kind]}のミス`,
     found, counted: shown.reduce((sum, { pointIds }) => sum + pointIds.length, 0),
     tones: OWN_ERROR_KINDS.map((kind) => ({ id: kind, label: OWN_ERROR_LABEL[kind], color: ERROR_COLOR[kind] })),
   });
@@ -143,36 +155,36 @@ function losses(page: AnalysisPage, player: PlayerCard, side: SideId, focus: str
 /** How far behind the baseline and beside the court the contact zones are drawn. */
 const BEHIND_M = 3.4;
 
-function shots(page: AnalysisPage, player: PlayerCard, side: SideId, focus: string | null): ShotScene | null {
+function shots(page: AnalysisPage, player: PlayerCard, side: SideId, part: string | null): ShotScene | null {
   const grid = page.byPlayer[player.id].grid;
   if (grid === null) return null;
   const index = shotIndex(page);
   const cells = grid.rows.flatMap(({ cells }) => cells).filter(({ n }) => n > 0);
-  const shown = focus === null ? cells : cells.filter(({ stroke, zone }) => `${stroke}:${zone}` === focus);
+  const chosen = cells.find((cell) => cellKey(cell) === part) ?? null;
+  const shown = chosen ? [chosen] : cells;
   const all = shown.flatMap((cell) => cell.shots);
   const found = all.flatMap(({ shotId, miss }) => {
     const at = index.get(shotId);
     return at ? [{ at, tone: outcome(miss) }] : [];
   });
   const zones = CONTACT_ZONES.flatMap((zone): FloorZone[] => {
-    const own = cells.filter((cell) => cell.zone === zone && (focus === null || cell.stroke === shown[0]?.stroke));
+    const own = cells.filter((cell) => cell.zone === zone && (chosen === null || cell.stroke === chosen.stroke));
     const share = own.reduce((sum, { n, m }) => ({ n: sum.n + n, m: sum.m + m }), { n: 0, m: 0 });
     if (share.n === 0) return [];
     const { from, to } = ZONE_RANGE[zone];
     const wide = COURT.doublesHalfWidth;
     return [{
       id: zone, title: ZONE_LABEL[zone], value: `ミス ${text(share)}`, color: OUTCOME_COLOR.miss,
-      strength: Math.min(1, share.m / share.n / 0.5), marked: focus !== null && shown.some((cell) => cell.zone === zone),
+      strength: Math.min(1, share.m / share.n / 0.5), marked: chosen?.zone === zone,
       rect: onCourt(side, { minX: -wide, maxX: wide, minY: -Math.min(to, COURT.halfLength + BEHIND_M), maxY: -from }),
       // Along the left sideline, where the fewest balls are met.
       label: { at: spot(side, -wide + 0.25, -(from + Math.min(to, COURT.halfLength + BEHIND_M)) / 2), align: "start" },
     }];
   });
-  const cell = focus === null ? null : (shown[0] ?? null);
   return build(page, side, {
-    id: `shots:${player.id}:${focus ?? "all"}`,
-    title: cell ? `${ZONE_LABEL[cell.zone]}の${STROKE_LABEL[cell.stroke]}` : "打った場所と結果",
-    found, counted: all.length, tones: focus === null ? MISSES : OUTCOMES, zones, marks: "contact",
+    id: `shots:${player.id}:${part ?? "all"}`,
+    title: chosen ? `${ZONE_LABEL[chosen.zone]}の${STROKE_LABEL[chosen.stroke]}` : "打った場所と結果",
+    found, counted: all.length, tones: chosen ? OUTCOMES : MISSES, zones, marks: "contact",
     box: courtPart(side, -COURT.halfLength - BEHIND_M, COURT.halfLength),
   });
 }
@@ -201,31 +213,32 @@ export function servesOf(page: AnalysisPage, playerId: string, serveSide: string
     shot.serve?.playerId === playerId && (serveSide === null || shot.serve.side === serveSide) ? [{ shot, point }] : [])));
 }
 
-function serve(page: AnalysisPage, player: PlayerCard, side: SideId, focus: string | null): ShotScene {
-  const { sides } = page.byPlayer[player.id].serve;
-  const all = servesOf(page, player.id, focus);
+function serve(page: AnalysisPage, player: PlayerCard, side: SideId, part: string | null): ShotScene {
+  const { sides, hits } = page.byPlayer[player.id].serve;
+  const chosen = SERVE_SIDES.find((id) => id === part) ?? null;
   return build(page, side, {
-    id: `serve:${player.id}:${focus ?? "all"}`,
-    title: focus === "deuce" || focus === "ad" ? `${SERVE_SIDE_LABEL[focus]}サイドのサーブ` : "サーブの軌道",
-    found: all.map((at) => ({ at, tone: outcome(at.shot.miss) })), counted: all.length, tones: SERVE_TONES,
+    id: `serve:${player.id}:${part ?? "all"}`,
+    title: chosen ? `${SERVE_SIDE_LABEL[chosen]}サイドのサーブ` : "サーブの軌道",
+    found: servesOf(page, player.id, chosen).map((at) => ({ at, tone: outcome(at.shot.miss) })), tones: SERVE_TONES,
+    counted: chosen ? hits[chosen] : hits.deuce + hits.ad + hits.unknown,
     box: courtPart(side, -COURT.halfLength - 1, COURT.serviceLineFromNet + 3.2),
-    zones: (["deuce", "ad"] as const).flatMap((id): FloorZone[] => {
+    zones: SERVE_SIDES.flatMap((id): FloorZone[] => {
       const value = text(sides[id].firstIn);
-      return value === null ? [] : [{ id, title: `${SERVE_SIDE_LABEL[id]} 1st`, value, color: OUTCOME_COLOR.success, strength: focus === null || focus === id ? 0.4 : 0.05, marked: focus === id, rect: serveBox(side, id),
+      return value === null ? [] : [{ id, title: `${SERVE_SIDE_LABEL[id]} 1st`, value, color: OUTCOME_COLOR.success, strength: chosen === null || chosen === id ? 0.4 : 0.05, marked: chosen === id, rect: serveBox(side, id),
         // Behind the service line, where no serve that is in lands.
         label: { at: spot(side, (id === "deuce" ? -1 : 1) * COURT.singlesHalfWidth * 0.62, COURT.serviceLineFromNet + 2.4), align: "center" } }];
     }),
   });
 }
 
-function placement(page: AnalysisPage, player: PlayerCard, side: SideId, focus: string | null): ShotScene {
+function placement(page: AnalysisPage, player: PlayerCard, side: SideId, part: string | null): ShotScene {
   const { marks, depth, inCount } = page.byPlayer[player.id].placement;
   const index = shotIndex(page);
   const third = COURT.halfLength / 3;
   const toneOf = ({ y, call }: (typeof marks)[number]) => (call === "in" ? depthZone(Math.abs(y)) : call);
-  const shown = marks.filter((mark) => focus === null || toneOf(mark) === focus);
+  const shown = marks.filter((mark) => part === null || toneOf(mark) === part);
   return build(page, side, {
-    id: `placement:${player.id}:${focus ?? "all"}`,
+    id: `placement:${player.id}:${part ?? "all"}`,
     title: "打った球が落ちた場所", raised: true,
     found: shown.flatMap((mark) => {
       const at = index.get(mark.shotId);
@@ -239,7 +252,7 @@ function placement(page: AnalysisPage, player: PlayerCard, side: SideId, focus: 
     zones: DEPTH_ZONES.flatMap((zone, i): FloorZone[] => {
       const value = text({ n: inCount, m: depth[zone] });
       return value === null ? [] : [{
-        id: zone, title: DEPTH_LABEL[zone], value, color: DEPTH_COLOR[zone], strength: Math.min(1, depth[zone] / inCount), marked: focus === zone,
+        id: zone, title: DEPTH_LABEL[zone], value, color: DEPTH_COLOR[zone], strength: Math.min(1, depth[zone] / inCount), marked: part === zone,
         rect: onCourt(side, { minX: -COURT.doublesHalfWidth, maxX: COURT.doublesHalfWidth, minY: i * third, maxY: (i + 1) * third }),
         label: { at: spot(side, -COURT.doublesHalfWidth + 0.2, (i + 0.5) * third), align: "start" },
       }];
@@ -247,16 +260,17 @@ function placement(page: AnalysisPage, player: PlayerCard, side: SideId, focus: 
   });
 }
 
-function pressure(page: AnalysisPage, player: PlayerCard, side: SideId, focus: string | null): ShotScene {
+function pressure(page: AnalysisPage, player: PlayerCard, side: SideId, part: string | null): ShotScene {
   const { ownErrors } = page.byPlayer[player.id].pressure;
-  const shown = (["important", "normal"] as const).filter((id) => focus === null || id === focus);
+  const chosen = IMPORTANCES.find((id) => id === part) ?? null;
+  const shown: readonly Importance[] = chosen ? [chosen] : IMPORTANCES;
   return build(page, side, {
-    id: `pressure:${player.id}:${focus ?? "all"}`,
-    title: focus === "normal" ? `${IMPORTANCE_LABEL.normal}のポイントでのミス` : `${IMPORTANCE_LABEL.important}でのミス`,
+    id: `pressure:${player.id}:${part ?? "all"}`,
+    title: chosen === null ? OWN_ERRORS_TITLE : chosen === "important" ? `${IMPORTANCE_LABEL.important}でのミス` : `${IMPORTANCE_LABEL.normal}のポイントでのミス`,
     found: shown.flatMap((id) => endings(page, ownErrors[id].pointIds, player.id).map((at) => ({ at, tone: id }))),
     counted: shown.reduce((sum, id) => sum + ownErrors[id].pointIds.length, 0),
     // Both are misses; the points beside the important ones are the grey ground they are read against.
-    tones: [{ id: "important", label: IMPORTANCE_LABEL.important, color: OUTCOME_COLOR.miss }, { id: "normal", label: IMPORTANCE_LABEL.normal, color: OUTCOME_COLOR.unknown, quiet: focus === null }],
+    tones: [{ id: "important", label: IMPORTANCE_LABEL.important, color: OUTCOME_COLOR.miss }, { id: "normal", label: IMPORTANCE_LABEL.normal, color: OUTCOME_COLOR.unknown, quiet: chosen === null }],
   });
 }
 
@@ -303,22 +317,15 @@ const KEY_SHOTS: Record<KeyNumberId, KeyShots> = {
   },
 };
 
-function keyNumber(page: AnalysisPage, player: PlayerCard, side: SideId, focus: string | null): ShotScene | null {
+function keyNumber(page: AnalysisPage, player: PlayerCard, side: SideId, part: string | null): ShotScene | null {
   const values = page.byPlayer[player.id].keyNumbers;
-  const spec = KEY_NUMBERS.find(({ id }) => id === focus && values[id] !== null) ?? KEY_NUMBERS.find(({ id }) => values[id] !== null);
+  const spec = KEY_NUMBERS.find(({ id }) => id === part);
   if (!spec) return null;
   const { counted, others, shots, absent } = KEY_SHOTS[spec.id];
   return build(page, side, {
     id: `key-numbers:${player.id}:${spec.id}`, title: spec.label, tones: [counted, others], counted: values[spec.id]!.n, absent,
     found: shots(page, player).map((shot) => ({ at: shot.at, tone: (shot.counted ? counted : others).id })),
   });
-}
-
-/** The arrangement the section opens with: the one with the most misses when it stands out, else the most frequent. */
-export function openingFormation(page: AnalysisPage, playerId: string): FormationGroup | null {
-  const formation = page.byPlayer[playerId].formation;
-  if (!formation || formation.groups.length === 0) return null;
-  return formation.groups.find(({ key }) => formationKeyText(key) === formation.mostMisses) ?? formation.groups[0];
 }
 
 /** Turns a shot over the court's long axis, so that every hitter of an arrangement stands on the same side. */
@@ -331,9 +338,8 @@ function flipped(shot: SceneShot): SceneShot {
   };
 }
 
-function formation(page: AnalysisPage, player: PlayerCard, side: SideId, focus: string | null): ShotScene | null {
-  const analysis = page.byPlayer[player.id].formation;
-  const group = analysis?.groups.find(({ key }) => formationKeyText(key) === focus) ?? openingFormation(page, player.id);
+function formation(page: AnalysisPage, player: PlayerCard, side: SideId, part: string | null): ShotScene | null {
+  const group = page.byPlayer[player.id].formation?.groups.find(({ key }) => formationKeyText(key) === part);
   if (!group) return null;
   const index = shotIndex(page);
   const labels = formationLabels(group.key);
@@ -346,10 +352,11 @@ function formation(page: AnalysisPage, player: PlayerCard, side: SideId, focus: 
     }),
     counted: group.shots.length, tones: OUTCOMES,
   });
-  const still = scene.shots.find(({ shotId }) => shotId === scene.stillShotId);
-  // Seen from behind the player, which side of the court they stand on at the still's contact.
-  const right = (shot: SceneShot) => facingUp(side, shot.contact?.[0] ?? 0, 0).x >= 0;
-  const stands = still ? right(still) : true;
+  // Seen from behind the player, who hits from the right half: the reading the courses are counted by.
+  const onRight = new Set(group.shots.filter(({ mirrored }) => mirrored === (side === "B")).map(({ shotId }) => shotId));
+  // Every shot is laid over the one the players stand in.
+  const stands = scene.stillShotId === null || onRight.has(scene.stillShotId);
+  const turns = ({ shotId }: SceneShot) => onRight.has(shotId) !== stands;
   const lanes = LATERALS.flatMap((lateral): FloorZone[] => {
     if (group.landed === 0) return [];
     // Few landings stay counts; the note says of how many.
@@ -364,28 +371,41 @@ function formation(page: AnalysisPage, player: PlayerCard, side: SideId, focus: 
       label: { at: spot(side, (low + high) / 2, COURT.halfLength + 1.5), align: "center" },
     }];
   });
-  const turned = scene.shots.some((shot) => shot.contact !== null && right(shot) !== stands);
   return {
     ...scene,
-    shots: scene.shots.map((shot) => (shot.contact !== null && right(shot) !== stands ? flipped(shot) : shot)),
+    shots: scene.shots.map((shot) => (turns(shot) ? flipped(shot) : shot)),
     zones: lanes,
-    note: [`着地点がわかった${group.landed}本のコース。`, turned ? "左右をそろえて重ねています。" : null, scene.note].filter(Boolean).join("") || null,
+    note: [
+      group.landed > 0 ? `着地点がわかった${group.landed}本のコース。` : "着地点がわかった打球はありません。",
+      scene.shots.some(turns) ? "左右をそろえて重ねています。" : null, scene.note,
+    ].filter(Boolean).join(""),
   };
 }
 
-/** The scene of a section for a player; null when the section has nothing to draw. */
-export function sectionScene(page: AnalysisPage, player: PlayerCard, section: ShotSectionId, focus: string | null): ShotScene | null {
+/** The scene of a section for a player; null when the section has nothing to draw. `wanted` is read as the section reads it (`chosenPart`). */
+export function sectionScene(page: AnalysisPage, player: PlayerCard, section: ShotSectionId, wanted: string | null): ShotScene | null {
   const side = player.side;
   if (side === null) return null;
+  const part = chosenPart(page, player, section, wanted);
   switch (section) {
-    case "key-numbers": return keyNumber(page, player, side, focus);
-    case "losses": return losses(page, player, side, focus);
-    case "shots": return shots(page, player, side, focus);
-    case "formation": return formation(page, player, side, focus);
-    case "pressure": return pressure(page, player, side, focus);
-    case "serve": return serve(page, player, side, focus);
-    case "placement": return placement(page, player, side, focus);
+    case "key-numbers": return keyNumber(page, player, side, part);
+    case "losses": return losses(page, player, side, part);
+    case "shots": return shots(page, player, side, part);
+    case "formation": return formation(page, player, side, part);
+    case "pressure": return pressure(page, player, side, part);
+    case "serve": return serve(page, player, side, part);
+    case "placement": return placement(page, player, side, part);
   }
+}
+
+const PAIRS: ToneSpec[] = [
+  { id: "A", label: "ペアA", color: PAIR_COLOR.A }, { id: "B", label: "ペアB", color: PAIR_COLOR.B }, { id: "unknown", label: "打った人は不明", color: OUTCOME_COLOR.unknown },
+];
+
+/** Every ball of a point, in the colour of the pair that hit it. */
+export function pointPaths(page: AnalysisPage, point: PointView): Pick<ShotScene, "shots" | "tones"> {
+  const shots = point.shots.map((shot) => sceneShot(page, { shot, point }, shot.hitterSide ?? "unknown"));
+  return { shots, tones: PAIRS.map((tone) => ({ ...tone, count: shots.filter((shot) => shot.tone === tone.id).length })) };
 }
 
 /**

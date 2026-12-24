@@ -160,9 +160,10 @@ export function MatchAnalysis({ page }: { page: AnalysisPage }) {
   }, [page.players]);
   const jump = useCallback((id: SectionId) => {
     const element = document.getElementById(sectionAnchor(id));
+    // The focus holds the section where it is now, so the hold at the top comes after it.
+    element?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
     hold(id, "top");
     element?.scrollIntoView({ behavior: reduceMotion ? "instant" : "smooth", block: "start" });
-    element?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
   }, [reduceMotion, hold]);
 
   // The panel: the point and shot live in the URL, a list only while it is open.

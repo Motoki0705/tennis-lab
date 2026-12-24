@@ -1,5 +1,6 @@
 "use client";
 
+import { chosenPart } from "@/lib/analysis/section-parts";
 import { SERVE_SIDE_LABEL } from "@/lib/analysis/serves";
 import { type Share, shareText } from "@/lib/analysis/small-sample";
 import { SERVE_SIDES } from "@/lib/contract/serve-analysis";
@@ -28,8 +29,10 @@ function Figure({ label, share, unit }: { label: string; share: Share; unit: "�
 export function ServeSection({ page, player, open, focus, setFocus }: SectionProps) {
   const serve = page.byPlayer[player.id].serve;
   const sides = SERVE_SIDES.filter((side) => serve.sides[side].firstIn.n > 0 || serve.sides[side].won.n > 0);
-  const chosen = sides.find((side) => side === focus) ?? null;
-  const hits = servesOf(page, player.id, chosen).map(({ shot, point }) => ({ pointId: point.id, shotId: shot.id }));
+  const part = chosenPart(page, player, "serve", focus);
+  const chosen = sides.find((side) => side === part) ?? null;
+  const items = servesOf(page, player.id, chosen).map(({ shot, point }) => ({ pointId: point.id, shotId: shot.id }));
+  const count = chosen ? serve.hits[chosen] : serve.hits.deuce + serve.hits.ad + serve.hits.unknown;
   return (
     <AnalysisSection id="serve" title="サーブ" estimated={serve.estimated}>
       {serve.attempts === 0 ? (
@@ -55,7 +58,7 @@ export function ServeSection({ page, player, open, focus, setFocus }: SectionPro
               サイド不明: 1stサーブ{serve.unknownSide.firstIn.n}本・{serve.unknownSide.won.n}点（キー数値には含む）
             </p>
           )}
-          <PartRow label={chosen ? `${SERVE_SIDE_LABEL[chosen]}サイドのサーブ` : "すべてのサーブ"} detail={`${hits.length}本`} title={`${player.name}のサーブ（${hits.length}本）`} items={hits} open={open} />
+          <PartRow label={chosen ? `${SERVE_SIDE_LABEL[chosen]}サイドのサーブ` : "すべてのサーブ"} detail={`${count}本`} title={`${player.name}のサーブ（${items.length}本）`} items={items} open={open} />
         </>
       )}
     </AnalysisSection>

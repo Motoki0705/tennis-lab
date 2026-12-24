@@ -5,8 +5,8 @@ import { useMemo } from "react";
 
 import { RADIO_FOCUS, useRovingRadios } from "@/components/controls/roving-radios";
 import { SetMark } from "@/components/stage/stage-parts";
-import { FORM_MEASURES, FORM_MIN_SHOTS, formScale, type FormStroke, formValue } from "@/lib/analysis/form";
-import { changeFormChoice, type FormSet, type FormStudy, formStudy, type FormTarget } from "@/lib/analysis/form-study";
+import { FORM_MEASURES, formScale, type FormStroke, formValue } from "@/lib/analysis/form";
+import { changeFormChoice, formNote, type FormSet, type FormStudy, formStudy, type FormTarget, measureNote } from "@/lib/analysis/form-study";
 import type { AnalysisPage } from "@/lib/analysis/page-model";
 import { STROKE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -79,13 +79,6 @@ function ShownShot({ of, set, page, open, onReset }: { of: "a" | "b"; set: FormS
   );
 }
 
-function tooFew({ a, b, target }: FormStudy): string | null {
-  if (b === null) return "ほかに同じ球種を打った選手がいないため、比べる相手がありません。";
-  const few = [a, b].filter(({ shots }) => shots.length < FORM_MIN_SHOTS);
-  if (target?.kind === "own" || few.length === 0) return null;
-  return `${few.map(({ label, shots }) => `${label}は${shots.length}本`).join("、")}だけなので、傾向は言えません。1本ずつ見比べてください。`;
-}
-
 /** The measured shots of a stroke beside those of another player, or of the player's own misses; the chosen ones stand on the 3D stage. */
 export function FormSection({ page, player, open, focus, setFocus }: SectionProps) {
   const study = useMemo(() => formStudy(page, player, focus), [page, player, focus]);
@@ -98,18 +91,16 @@ export function FormSection({ page, player, open, focus, setFocus }: SectionProp
   const change = (next: Parameters<typeof changeFormChoice>[1]) => setFocus(changeFormChoice(focus, next));
   const { a, b, comparison, target } = study;
   const single = target?.kind === "own";
-  const note = tooFew(study);
-  const told = comparison.some(({ reading }) => reading !== null);
+  const note = formNote(study);
   return (
     <AnalysisSection id="form" title="フォームの比較" estimated>
       <Strokes study={study} onChange={(next) => change({ stroke: next })} />
       <Targets study={study} onChange={(next) => change({ target: next })} />
-      {note && <p className="text-[13px] leading-relaxed text-muted-foreground" data-testid="form-note">{note}</p>}
-      {b !== null && study.enough && !told && (
-        <p className="text-[13px] leading-relaxed" data-testid="form-note">はっきりした違いはありません。どの差も、測定のぶれの範囲です。</p>
-      )}
+      {note && <p className="text-[13px] leading-relaxed" data-testid="form-note">{note}</p>}
       <ul className="flex flex-col gap-2">
-        {comparison.map(({ id, a: first, b: second, reading }) => {
+        {comparison.map((entry) => {
+          const { id, a: first, b: second, reading } = entry;
+          const short = measureNote(study, entry);
           const { label, what } = FORM_MEASURES[id];
           const scale = formScale(id, [...a.shots, ...(b?.shots ?? [])].flatMap(({ values }) => values[id] ?? []));
           if (scale === null) return null;
@@ -122,6 +113,7 @@ export function FormSection({ page, player, open, focus, setFocus }: SectionProp
                   <span className="text-[11px] text-muted-foreground">{what}</span>
                 </span>
                 {reading && <span className="text-[13px] font-medium text-primary" data-form-reading>{reading}</span>}
+                {short && <span className="text-xs text-muted-foreground" data-form-unjudged>{short}</span>}
               </button>
               <div className="grid grid-cols-[1rem_minmax(0,1fr)_4.25rem] items-center gap-x-2 px-2.5 pb-1.5">
                 <SetMark of="a" />
@@ -149,7 +141,7 @@ export function FormSection({ page, player, open, focus, setFocus }: SectionProp
         {b && <ShownShot of="b" set={b} page={page} open={open} onReset={() => change({ b: null })} />}
       </ul>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        点は1本ずつの打球で、大きい点が3Dに出ています。{single ? "" : "縦線は中央値です。"}
+        点は1本ずつの打球で、大きい点が3Dに出ています。{single ? "" : "縦線は中央値です。"}{study.unresolved > 0 && `結果がわからない${study.unresolved}本は入れていません。`}
         3Dは、腰の位置と打つ瞬間をそろえて重ねています。差は、測定のぶれより大きいときだけ言葉にしています。ラケットは復元していません。
       </p>
     </AnalysisSection>

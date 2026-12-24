@@ -2,7 +2,8 @@
 
 import type { ReactNode } from "react";
 
-import { type Importance, IMPORTANCE_LABEL, RALLY_BUCKETS } from "@/lib/analysis/pressure";
+import { type Importance, IMPORTANCE_LABEL, IMPORTANCES, RALLY_BUCKETS } from "@/lib/analysis/pressure";
+import { chosenPart } from "@/lib/analysis/section-parts";
 import { type Share, shareText } from "@/lib/analysis/small-sample";
 import { SIDE_COLOR } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -13,8 +14,9 @@ import { AnalysisSection, CHOSEN, PART, PartRow, SURFACE } from "./section";
 /** Own errors on important points against the rest, and the pair's results by rally length. */
 export function PressureSection({ page, player, open, focus, setFocus }: SectionProps) {
   const { ownErrors, rally, estimated } = page.byPlayer[player.id].pressure;
-  const chosen = focus === "important" || focus === "normal" ? focus : null;
-  const shown: readonly Importance[] = chosen ? [chosen] : ["important", "normal"];
+  const part = chosenPart(page, player, "pressure", focus);
+  const chosen = IMPORTANCES.find((id) => id === part) ?? null;
+  const shown: readonly Importance[] = chosen ? [chosen] : IMPORTANCES;
   const items = shown.flatMap((id) => ownErrors[id].pointIds).map((pointId) => ({ pointId, shotId: null }));
   return (
     <AnalysisSection id="pressure" title="重要ポイント・ラリーの長さ" estimated={estimated}>
@@ -24,7 +26,7 @@ export function PressureSection({ page, player, open, focus, setFocus }: Section
           <p className="mt-0.5 text-[11px] text-muted-foreground">重要ポイントは、どちらかがゲームを取れるポイントとデュース</p>
         </div>
         <div className="-mx-2 flex flex-col">
-          {(["important", "normal"] as const).map((id) => (
+          {IMPORTANCES.map((id) => (
             <ShareBar key={id} id={`pressure-${id}`} label={IMPORTANCE_LABEL[id]} share={ownErrors[id]} unit="点" fill="var(--shot-miss)"
               chosen={id === chosen} onChoose={ownErrors[id].m === 0 ? null : () => setFocus(id === chosen ? null : id)} />
           ))}
