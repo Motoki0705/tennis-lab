@@ -27,8 +27,8 @@ def single_threaded_operations() -> Iterator[None]:
     From some 10,000 numbers on they give every core a share and wait for the last
     one. That pays off for long operations. A short one takes microseconds, while a
     core that is busy with another program becomes free after milliseconds: at a load
-    of 50 on 12 cores, a dot product of 15,000 numbers took 12 ms instead of 2 us and
-    joining 8 image crops 130 ms instead of 0.1 ms, with every core kept waiting.
+    of 78 on 12 cores, a dot product of 15,000 numbers took 16 ms instead of 0.02 ms
+    and joining 8 image crops 130 ms instead of 0.2 ms, with other cores kept waiting.
 
     The counts belong to the whole process and are restored afterwards. Video
     decoding, processes and Python threads keep theirs.
