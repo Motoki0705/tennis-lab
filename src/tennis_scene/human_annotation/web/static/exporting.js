@@ -112,6 +112,7 @@ export class ExportPanel {
     if (exporting) {
       $('job-text').textContent = job.clip ? `${job.clip}（${job.completed + 1} / ${job.total}件目）` : job.message;
       $('job-progress').max = job.batch_frames_total || 1; $('job-progress').value = job.batch_frames_completed || 0;
+      $('job-note').hidden = !job.note; $('job-note').textContent = job.note ?? '';
       $('job-remaining').textContent = jobs.remaining === null ? '残り時間を計算中' : `残り 約${duration(jobs.remaining)}`;
     }
     $('export-one').hidden = !clip || project.read_only; $('export-one').disabled = running || !clip || !videos.of(clip) || this.blocked(clip.name);

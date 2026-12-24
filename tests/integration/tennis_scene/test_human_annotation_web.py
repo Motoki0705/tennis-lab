@@ -554,6 +554,7 @@ def test_a_changed_clip_is_replaced_only_when_it_is_named(web_client):
     assert first["status"] == "done" and first["completed"] == 2
     # Two clips of 5 frames from two cameras.
     assert first["batch_frames_completed"] == first["batch_frames_total"] == 20
+    assert "GPU を使わない設定" in first["note"], "an export that takes long says why"
     client.post(
         "/api/edit",
         json={
