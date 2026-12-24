@@ -116,6 +116,8 @@ from src.synthetic_data_generation.reconstruction.scene_export import (
     StandardSceneExport,
 )
 from src.synthetic_data_generation.scene_contract import RigidTransform, SceneCamera
+from src.tasks.court_detection.model_io.images import CourtInputGeometry
+from src.utils.geometry.image_size import ResizeMapping
 from src.utils.schema.court import HALF_DOUBLES_WIDTH
 from tests.support.synthetic_data_generation.alignment import (
     alignment_settings as _settings,
@@ -139,6 +141,9 @@ class _Detector:
     ) -> NDArray[np.float32]:
         self.predict_calls += 1
         return np.ones(image_rgb.shape[:2], dtype=np.float32)
+
+    def input_geometry(self, image_size_hw: tuple[int, int]) -> CourtInputGeometry:
+        return CourtInputGeometry(image_size_hw, ResizeMapping((1.0, 1.0)))
 
     def inference_cache_identity(self) -> dict[str, object]:
         return {"schema": "test_line_inference_identity_v1"}
@@ -580,6 +585,7 @@ def test_empty_probability_is_explicit_projected_evidence_not_an_exception(
     projected = _project_probability_to_ground(
         np.zeros((8, 8), dtype=np.float32),
         camera=camera,
+        input_geometry=CourtInputGeometry((8, 8), ResizeMapping((1.5, 1.0))),
         plane=plane,
         model_settings=settings.line_model,
         projection_settings=settings.projection,
@@ -612,6 +618,7 @@ def test_projection_retains_probability_and_applies_camera_range_weight(
     projected = _project_probability_to_ground(
         probability,
         camera=camera,
+        input_geometry=CourtInputGeometry((8, 8), ResizeMapping((1.5, 1.0))),
         plane=plane,
         model_settings=settings.line_model,
         projection_settings=settings.projection,
@@ -2325,9 +2332,23 @@ def _stub_fixed_geometry(monkeypatch: pytest.MonkeyPatch) -> None:
         "src.synthetic_data_generation.alignment.evidence_source._estimate_ground_plane",
         lambda *_args, **_kwargs: plane,
     )
+
+    def project(
+        probability: NDArray[np.float32],
+        *,
+        camera: SceneCamera,
+        input_geometry: CourtInputGeometry,
+        **_kwargs: object,
+    ) -> _ProjectedLineEvidence:
+        assert input_geometry == _Detector().input_geometry(
+            (camera.height, camera.width)
+        )
+        assert probability.shape == input_geometry.content_size_hw
+        return _projected_evidence(20)
+
     monkeypatch.setattr(
         "src.synthetic_data_generation.alignment.evidence_source._project_probability_to_ground",
-        lambda *_args, **_kwargs: _projected_evidence(20),
+        project,
     )
 
 

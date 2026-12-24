@@ -19,6 +19,10 @@ from src.synthetic_data_generation.alignment.line_inference_cache import (
 )
 from src.synthetic_data_generation.alignment.settings import CourtLineModelSettings
 from src.tasks.court_detection.inference import CourtLinePredictor
+from src.tasks.court_detection.model_io.images import (
+    CourtInputGeometry,
+    court_input_geometry,
+)
 from src.utils.configuration import PathResolver
 
 _LINE_DEVICE_OVERRIDE_ENV = "TENNIS_LAB_ALIGNMENT_LINE_DEVICE"
@@ -35,6 +39,9 @@ class LineProbabilityDetector(Protocol):
         image_rgb: NDArray[np.uint8],
     ) -> NDArray[np.float32]:
         """Return finite court-line probabilities for one real image."""
+
+    def input_geometry(self, image_size_hw: tuple[int, int]) -> CourtInputGeometry:
+        """Return the probability grid of an image size and its way back to the image."""
 
     def determinism_diagnostics(self) -> LineInferenceDeterminismDiagnostics:
         """Return the strict inference policy/environment after preflight."""
@@ -158,6 +165,14 @@ class ProductionCourtLineDetector:
         if np.any(probability < 0.0) or np.any(probability > 1.0):
             raise ValueError("Court-line predictor probabilities must lie in [0, 1].")
         return probability
+
+    def input_geometry(self, image_size_hw: tuple[int, int]) -> CourtInputGeometry:
+        """Return the geometry of the loaded model's own preprocessing."""
+        self.preflight()
+        predictor = self._predictor
+        if predictor is None:
+            raise RuntimeError("Court-line predictor was not loaded by preflight.")
+        return court_input_geometry(image_size_hw, spec=predictor.adapter.spec)
 
     def determinism_diagnostics(self) -> LineInferenceDeterminismDiagnostics:
         """Return strict policy/environment diagnostics after loading the model."""
