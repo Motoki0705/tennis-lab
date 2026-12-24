@@ -279,6 +279,26 @@ if scenario == "gpu_deadline":
     lsf_job.GPU_SAMPLE_SECONDS = 1
     lsf_job.GPU_RECHECK_SECONDS = int(os.environ["TEST_GPU_RECHECK"])
     lsf_job.HEARTBEAT_SECONDS = 60
+elif scenario in {"slow_load_environment", "slow_cuda_preflight", "long_cuda_preflight"}:
+    # A busy share: the check does not finish in time, or it takes ten minutes and passes.
+    speed, _, name = scenario.partition("_")
+    check = getattr(lsf_job.Job, "_" + name)
+
+    class Clock:
+        spent = 0.0
+        sleep = staticmethod(lsf_job.time.sleep)
+
+        def monotonic(self, real=lsf_job.time.monotonic):
+            return real() + self.spent
+
+    def slowly(job):
+        if speed == "slow":
+            lsf_job.ENVIRONMENT_SECONDS = 0.2 if name == "cuda_preflight" else 0
+        check(job)
+        lsf_job.time.spent = 600.0
+
+    lsf_job.time = Clock()
+    setattr(lsf_job.Job, "_" + name, slowly)
 elif scenario.startswith("cancel_"):
     cancel = lsf_job.Job.cancel
 
@@ -511,7 +531,9 @@ def make_host(tmp_path: Path) -> Host:
     site = next((root / "venv").glob("lib/python*/site-packages"))
     (site / "editable.pth").write_text(str(checkout) + "\n")
     (site / "torch.py").write_text(
-        'import os\nfrom pathlib import Path\nfrom types import SimpleNamespace\n'
+        'import os\nimport time\nfrom pathlib import Path\nfrom types import SimpleNamespace\n'
+        'if os.environ.get("TEST_SCENARIO") == "slow_cuda_preflight":\n'
+        '    time.sleep(600)\n'
         'def device_name(index):\n'
         '    if os.environ.get("TEST_SCENARIO") == "gpu_after_cuda":\n'
         '        (Path(os.environ["TENNIS_MEIJI_IA_ROOT"]).parent / "gpu-occupied").touch()\n'

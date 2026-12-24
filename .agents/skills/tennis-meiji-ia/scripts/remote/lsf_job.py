@@ -46,6 +46,7 @@ GPU_RECHECK_SECONDS = 60
 GPU_SAMPLE_SECONDS = 1
 DRIVE_FAILURE_SECONDS = 600
 SYNC_SECONDS = 45
+ENVIRONMENT_SECONDS = 600  # Reading the environment takes minutes while the share is busy.
 CANCEL_SECONDS = 13  # #3087 measured SIGKILL about 18s after the first SIGINT.
 CANCEL_LOG_BYTES = 128 * 1024
 POLL_SECONDS = 0.2
@@ -65,6 +66,10 @@ class JobCancelled(Exception):
 
 
 class CommandFailed(Exception):
+    pass
+
+
+class DeadlineReached(CommandFailed):
     pass
 
 
@@ -124,7 +129,7 @@ class Job:
     def _command(self, args, *, deadline=None, output=None, errors=None, watching=False, allow_cancelled=False):
         self._check(watching, allow_cancelled)
         if deadline is not None and time.monotonic() >= deadline:
-            raise CommandFailed("deadline reached")
+            raise DeadlineReached
         try:
             process = subprocess.Popen(
                 args, env=self.env, cwd=str(self.source),
@@ -144,7 +149,7 @@ class Job:
                 if deadline is not None:
                     wait = min(wait, deadline - time.monotonic())
                     if wait <= 0:
-                        raise CommandFailed("deadline reached")
+                        raise DeadlineReached
                 try:
                     stdout, _ = process.communicate(timeout=wait)
                     return process.returncode, stdout
@@ -372,17 +377,22 @@ class Job:
         except OSError:
             self.watch_failure = JobFailure("run_storage_lost")
 
+    def _check_environment(self, args, reason):
+        """Return the output of a command that reads the environment. ``reason`` is what its failure means."""
+        with (self.record / "job.log").open("ab") as log:
+            try:
+                return self._checked_command(args, deadline=time.monotonic() + ENVIRONMENT_SECONDS, errors=log)
+            except DeadlineReached as exc:
+                raise JobFailure("environment_timeout") from exc
+            except CommandFailed as exc:
+                raise JobFailure(reason) from exc
+
     def _load_environment(self):
         env_script = self.source / REMOTE_SCRIPTS / "env.sh"
         self.env["TENNIS_MEIJI_IA_ROOT"] = str(self.root)
-        with (self.record / "job.log").open("ab") as log:
-            try:
-                data = self._checked_command(
-                    ["bash", "-c", 'source "$1" --job >&2 || exit; env -0', "env", str(env_script)],
-                    deadline=time.monotonic() + 30, errors=log,
-                )
-            except CommandFailed as exc:
-                raise JobFailure("environment_invalid") from exc
+        data = self._check_environment(
+            ["bash", "-c", 'source "$1" --job >&2 || exit; env -0', "env", str(env_script)], "environment_invalid",
+        )
         self.env = dict(
             os.fsdecode(entry).split("=", 1) for entry in data.split(b"\0") if entry
         )
@@ -457,16 +467,11 @@ class Job:
             "assert torch.cuda.is_available() and torch.cuda.device_count() == 1; "
             "print(torch.cuda.get_device_name(0))"
         )
-        with (self.record / "job.log").open("ab") as log:
-            try:
-                name = self._checked_command(
-                    [str(self.root / "venv/bin/python"), "-c", code, str(self.source)],
-                    deadline=time.monotonic() + 60, errors=log,
-                ).decode().strip()
-                if not name:
-                    raise CommandFailed("CUDA device name is empty")
-            except CommandFailed as exc:
-                raise JobFailure("cuda_unavailable") from exc
+        name = self._check_environment(
+            [str(self.root / "venv/bin/python"), "-c", code, str(self.source)], "cuda_unavailable",
+        ).decode().strip()
+        if not name:
+            raise JobFailure("cuda_unavailable")
         with self.lock:
             self.status["gpu"]["device"] = name
 
@@ -515,7 +520,10 @@ class Job:
         gpu_deadline = time.monotonic() + gpu_wait if gpu_wait else None
         if self.uses_gpu:
             self._gpu_preflight(gpu_deadline, stage="cuda")
+            checking_since = time.monotonic()
             self._cuda_preflight()
+            if gpu_deadline is not None:  # It limits the wait for the GPU, not this check.
+                gpu_deadline += time.monotonic() - checking_since
         with (self.record / "stdout.log").open("ab") as stdout, (self.record / "stderr.log").open("ab") as stderr:
             if self.uses_gpu:
                 self._gpu_preflight(gpu_deadline, stage="command")
