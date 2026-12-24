@@ -22,7 +22,8 @@
 - **`training_queue.py`**: queueの新旧IDの登録順・名前と終了記録の読み取り、終了までジョブを追う `follow_job()`、開始・終了時刻の予測。状態ファイルと保持の契約は [training queueの内部仕様](../../.agents/skills/training-queue/reference/internals.md) を参照する。
 - **`hydra.py`**: 型付き `hydra_main()`。CLI エントリポイントで `hydra.main` の型回避を再実装しないための共通化先。
 - **`tensor_utils.py`**: `clone_tensor_dict()`、`to_numpy()`、`masked_mean()`、`normalize_padding_mask()`、`flatten_time_to_batch()`/`restore_time_from_batch()`。テンソル辞書の複製、NumPy 変換、mask 付き集約、(B,C,T,H,W)↔(B·T,C,H,W) の変形。
-- **[`artifact_store/`](artifact_store/README.md)**: taskやLightningに依存しないlocal artifact treeの永続化契約。`RcloneSnapshotStore`は世代を上書きせずサイズ・hashを照合し、receiptで固定した世代を復元する。credentialは呼び出し側が安全なfileとして渡し、失敗時のbackend fallbackは行わない。
+- **[`artifact_store/`](artifact_store/README.md)**: taskやLightningに依存しないlocal artifact treeの永続化契約。保存先の種類ごとの使い分けはREADMEにある。credentialは呼び出し側が安全なfileとして渡し、失敗時のbackend fallbackは行わない。
+- **`google_drive/`**: Google DriveのREST APIのクライアント。標準ライブラリだけで動く。IDで一意に決まるファイルを扱い、同名が2つあれば選ばずに失敗する。通信が切れれば続きから送り直し、内容はMD5で照合する。利用者向けの操作は [tennis-drive](../../.agents/skills/tennis-drive/SKILL.md) にある。
 
 ### Tennis match rules
 
