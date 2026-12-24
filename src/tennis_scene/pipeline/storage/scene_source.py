@@ -50,13 +50,15 @@ def scene_video_path(directory: Path, clip_id: str, camera_id: str, value: str) 
     return path
 
 
+def scene_videos(directory: Path, source: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Return the saved video records with paths that open; a match store keeps them match-relative."""
+    return [
+        {**video, "path": str(scene_video_path(directory, source["clip_id"], video["camera_id"], video["path"]))}
+        for video in source["videos"]
+    ]
+
+
 def read_scene_source(directory: Path, document: dict[str, Any]) -> ClipSource:
-    values = {
-        **document,
-        "videos": [
-            {**video, "path": str(scene_video_path(directory, document["clip_id"], video["camera_id"], video["path"]))}
-            for video in document["videos"]
-        ],
-    }
+    values = {**document, "videos": scene_videos(directory, document)}
     source: ClipSource = restore_type(values, ClipSource)
     return source

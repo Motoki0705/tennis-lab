@@ -21,8 +21,10 @@ from probes import (
     LOG_NAMES,
     REMOTE_SCRIPTS,
     RUN_ID,
+    Refused,
     find_run,
     gpu_sample,
+    require_space,
     user_name,
 )
 from records import (
@@ -390,6 +392,11 @@ class Job:
         self.env["RCLONE_CONFIG"] = str(Path.home() / DRIVE_CONFIG)
 
     def _stage_inputs(self):
+        try:  # The disk may have filled up while the job was waiting in the queue.
+            require_space(sum(item["total_bytes"] for item in self.status["inputs"]))
+        except Refused as exc:
+            self._log(str(exc))
+            raise JobFailure(exc.reason) from exc
         try:
             user_tmp = TEMP_ROOT.resolve() / user_name()
             user_tmp.mkdir(mode=0o700, exist_ok=True)

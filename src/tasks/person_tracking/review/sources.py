@@ -1,4 +1,4 @@
-"""Explicit readers for reviewed poses and current v5 component stores."""
+"""Explicit readers for reviewed poses and current component stores."""
 
 from __future__ import annotations
 
@@ -23,11 +23,17 @@ from src.tennis_scene.pipeline.storage.scene_index import (
     has_scene_index_schema,
     read_component_descriptor,
 )
+from src.tennis_scene.pipeline.storage.scene_source import scene_videos
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathResolver, PathRole
 from src.utils.data.verification import FileVersion, file_version
 
 from .model import ReviewSequence
+
+# The contracts that person_tracking and player_selection publish now. A unit test
+# compares them with the components, so a new version cannot leave this reader behind.
+TRACKS_CONTRACT = ("person_tracks", 7)
+SELECTION_CONTRACT = ("selected_player_tracks", 3)
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -308,7 +314,7 @@ class ComponentStore:
             raise ValueError("Unsupported component scene index")
         self.source = self.document["source"]
         self.source_videos = {
-            video["camera_id"]: video for video in self.source["videos"]
+            video["camera_id"]: video for video in scene_videos(directory, self.source)
         }
         self.records = {}
         for node, reference in self.document["artifacts"].items():
@@ -317,10 +323,7 @@ class ComponentStore:
             camera = node.partition("/")[2]
             if camera not in self.source_videos:
                 raise ValueError("Tracking camera has no declared source RGB")
-            supported = (reference["schema"], reference["version"]) == (
-                "person_tracks",
-                5,
-            )
+            supported = (reference["schema"], reference["version"]) == TRACKS_CONTRACT
             key = f"component:{self.index_file.sha256[:16]}:{camera}"
             self.records[key] = {
                 "key": key,
@@ -333,12 +336,12 @@ class ComponentStore:
                 "family": "Component store / person_tracks",
                 "available": supported,
                 "frame_count": self.source_videos[camera]["num_frames"],
-                "status": "v5 saved"
+                "status": f"v{reference['version']} saved"
                 if supported
-                else f"historical v{reference['version']}",
+                else f"unsupported v{reference['version']}",
                 "reason": None
                 if supported
-                else "旧schemaの比較artifact。現行v5へ暗黙変換しません。",
+                else f"この画面が読むのは{TRACKS_CONTRACT[0]} v{TRACKS_CONTRACT[1]}だけです。別の版は暗黙変換しません。",
                 "node": node,
             }
         if not self.records:
@@ -350,7 +353,7 @@ class ComponentStore:
             "name": f"Component · {self.source['clip_id']}",
             "clips": 1,
             "available": sum(record["available"] for record in self.records.values()),
-            "description": "保存済みcamera別tracking。v5の実観測と保存GSIを別maskで表示。旧schemaは履歴として列挙します。",
+            "description": "保存済みcamera別tracking。実観測と保存GSIを別maskで表示。対応しない版は理由付きで列挙します。",
             "status_counts": {},
             "records": list(self.records.values()),
         }
@@ -399,12 +402,12 @@ class ComponentStore:
         selection_kind = "unavailable"
         if selection_node in self.document["artifacts"]:
             selection_ref = self.document["artifacts"][selection_node]
-            if (selection_ref["schema"], selection_ref["version"]) != (
-                "selected_player_tracks",
-                2,
-            ):
+            if (
+                selection_ref["schema"],
+                selection_ref["version"],
+            ) != SELECTION_CONTRACT:
                 raise ValueError(
-                    "Selection must use the current selected_player_tracks v2 contract"
+                    f"Selection must use the current {SELECTION_CONTRACT[0]} v{SELECTION_CONTRACT[1]} contract"
                 )
             selection, selection_descriptor = self.payload(selection_node)
             if (
@@ -451,7 +454,7 @@ class ComponentStore:
             "source": record["source"],
             "split": record["split"],
             "tracking_profile": profile,
-            "status": "固定評価artifact / 現行v5契約",
+            "status": "固定評価artifact / 現行の契約",
             "selection_kind": selection_kind,
             "selection_note": selection_note,
             "synthetic_note": "GSI補間は保存reconstruction maskだけを橙破線で表示。実観測/ラベル/選別へ追加しません。"
@@ -468,7 +471,7 @@ class ComponentStore:
                 "binding": "明示指定したclip/camera/frame。ラベルには独立RGB hashがありません。",
             },
             "saved_link_candidates": raw["offline_link_candidates"],
-            "schema": "person_tracks v5",
+            "schema": f"{TRACKS_CONTRACT[0]} v{TRACKS_CONTRACT[1]}",
             "provenance": {
                 "index": self.index_file.record(),
                 "descriptor": {

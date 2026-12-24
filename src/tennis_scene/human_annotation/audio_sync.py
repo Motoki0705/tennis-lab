@@ -1,155 +1,180 @@
-"""Audio-based sync offset estimation across cameras.
+"""Camera offsets from the sound that every camera recorded.
 
-Cameras filming the same match record the same soundscape (ball hits, crowd,
-umpire calls), so cross-correlating loudness envelopes yields the relative
-time lag between recordings. Lags are converted to the project sync
-convention ``local = global + offset_sec`` relative to a reference camera.
+All cameras hear the same hits, but each recording also has its own wind,
+voices and automatic gain. A :class:`SoundTrack` therefore keeps only how far
+the band of ball impacts rises above the recent level of that recording. Two
+such tracks match sharply at the true lag over a whole match, so no initial
+estimate is needed. Lags become the project convention
+``local = global + offset_sec`` relative to a reference camera.
 
-Precision is bounded by the envelope rate (default 100 Hz -> 10 ms), which is
-finer than one frame at typical 25-60 fps; fine-tuning by frame nudge in the
-GUI remains available on top.
+Sound takes up to about 70 ms to cross a court, so a proposal can be a few
+frames off. The final check on the picture stays with the annotator.
 """
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.ndimage import median_filter
+from scipy.signal import butter, sosfiltfilt
 
-from src.utils.video.audio import audio_envelope, read_audio_mono
+from src.utils.video.audio import audio_envelope
 
-LOGGER = logging.getLogger(__name__)
+IMPACT_BAND_HZ = (1000.0, 3800.0)
+RECENT_LEVEL_SEC = 10.0
+# Alignments this close to the best one describe the same match.
+SAME_LAG_SEC = 1.0
+# How many times better the best alignment is than any other one. Measured on
+# three four-camera matches: 5.6 and more for the same match, 1.4 at most for
+# recordings of different matches.
+CLEAR_DISTINCTNESS = 3.0
+WEAK_DISTINCTNESS = 1.6
+
+MatchQuality = Literal["reference", "clear", "weak", "none", "silent"]
 
 
-@dataclass(frozen=True)
-class AudioSyncResult:
-    """Estimated sync offsets for all cameras.
+@dataclass(frozen=True, slots=True)
+class SoundTrack:
+    """Rise of the impact band above its recent level, ``rate`` times a second."""
 
-    Attributes:
-        offsets_sec: Per-camera ``offset_sec`` (project convention); the
-            reference camera keeps its provided offset.
-        confidences: Normalized correlation peak per camera in [0, 1]
-            (1.0 for the reference itself).
-        reference_index: Index of the reference camera.
-    """
+    rate: float
+    rise_db: NDArray[np.float32]
+
+
+@dataclass(frozen=True, slots=True)
+class LagEstimate:
+    """``signal(t) ~ reference(t - seconds)`` and how much it stands out."""
+
+    seconds: float
+    distinctness: float
+
+
+@dataclass(frozen=True, slots=True)
+class AudioSyncProposal:
+    """A complete set of offsets; unmatched cameras keep their current one."""
 
     offsets_sec: list[float]
-    confidences: list[float]
+    qualities: list[MatchQuality]
     reference_index: int
 
 
-def estimate_lag_seconds(
-    signal: NDArray[np.float32],
-    reference: NDArray[np.float32],
-    *,
-    rate: float,
-) -> tuple[float, float]:
-    """Estimate how much later ``signal`` runs relative to ``reference``.
+def build_sound_track(
+    samples: NDArray[np.float32], *, sample_rate: int, envelope_rate: float
+) -> SoundTrack:
+    """Reduce one recording to the moments that stand out from its background."""
+    if sample_rate <= 2 * IMPACT_BAND_HZ[1]:
+        raise ValueError(
+            f"sample_rate must exceed {2 * IMPACT_BAND_HZ[1]:.0f} Hz, got {sample_rate}"
+        )
+    band = butter(4, IMPACT_BAND_HZ, "bandpass", fs=sample_rate, output="sos")
+    envelope = audio_envelope(
+        sosfiltfilt(band, samples).astype(np.float32),
+        sample_rate=sample_rate,
+        envelope_rate=envelope_rate,
+    )
+    level_db = 20.0 * np.log10(envelope + 1e-5)
+    window = 2 * round(RECENT_LEVEL_SEC * envelope_rate / 2) + 1
+    recent = median_filter(level_db, size=window, mode="nearest")
+    rise_db = np.asarray(level_db - recent, dtype=np.float32)
+    if not np.any(rise_db):
+        raise ValueError("the recording contains no audible change")
+    return SoundTrack(envelope_rate, rise_db)
 
-    A positive lag means an event appears ``lag`` seconds later in ``signal``
-    than in ``reference`` (``signal(t) ~ reference(t - lag)``).
 
-    Returns:
-        ``(lag_seconds, confidence)`` where confidence is the normalized
-        correlation peak in [0, 1].
-    """
-    if rate <= 0:
-        raise ValueError(f"rate must be positive, got {rate}")
-    if signal.ndim != 1 or reference.ndim != 1:
-        raise ValueError("signal and reference must be 1-D arrays")
-    if signal.size < 2 or reference.size < 2:
-        raise ValueError("signal and reference must contain at least 2 samples")
-
-    a = signal.astype(np.float64) - float(np.mean(signal))
-    b = reference.astype(np.float64) - float(np.mean(reference))
-    norm = float(np.linalg.norm(a) * np.linalg.norm(b))
-    if norm == 0.0:
-        raise ValueError("cannot correlate constant signals")
+def estimate_lag(signal: SoundTrack, reference: SoundTrack) -> LagEstimate:
+    """Find how much later the same sounds occur in ``signal``."""
+    if signal.rate != reference.rate:
+        raise ValueError("sound tracks must share one rate")
+    rate = signal.rate
+    a = signal.rise_db.astype(np.float64) - float(np.mean(signal.rise_db))
+    b = reference.rise_db.astype(np.float64) - float(np.mean(reference.rise_db))
+    if a.size < 3 or b.size < 3:
+        raise ValueError("sound tracks must contain at least 3 samples")
 
     full_length = a.size + b.size - 1
     nfft = 1 << (full_length - 1).bit_length()
     spectrum = np.fft.rfft(a, nfft) * np.conj(np.fft.rfft(b, nfft))
-    correlation = np.fft.irfft(spectrum, nfft)
-    # Rearrange circular correlation into lags -(len(b)-1) .. len(a)-1.
-    negative_lags = correlation[nfft - (b.size - 1) :]
-    positive_lags = correlation[: a.size]
-    full = np.concatenate([negative_lags, positive_lags])
-    peak_index = int(np.argmax(full))
-    lag_samples = peak_index - (b.size - 1)
-    confidence = float(np.clip(full[peak_index] / norm, 0.0, 1.0))
-    return lag_samples / rate, confidence
+    circular = np.fft.irfft(spectrum, nfft)
+    # Rearrange the circular correlation into lags -(len(b)-1) .. len(a)-1.
+    correlation = np.concatenate([circular[nfft - (b.size - 1) :], circular[: a.size]])
+    peak = int(np.argmax(correlation))
+    position = float(peak)
+    if 0 < peak < correlation.size - 1:
+        before, best, after = correlation[peak - 1 : peak + 2]
+        curvature = before - 2 * best + after
+        if curvature < 0:
+            position += 0.5 * (before - after) / curvature
+    margin = round(SAME_LAG_SEC * rate)
+    others = np.concatenate(
+        [correlation[: max(0, peak - margin)], correlation[peak + margin + 1 :]]
+    )
+    runner_up = float(np.max(others)) if others.size else float(correlation[peak])
+    distinctness = (
+        float(correlation[peak]) / runner_up if runner_up > 0 else float("inf")
+    )
+    return LagEstimate((position - (b.size - 1)) / rate, distinctness)
 
 
-def estimate_audio_offsets(
-    video_paths: Sequence[str | Path],
+def propose_offsets(
+    tracks: Sequence[SoundTrack | None],
+    current_offsets_sec: Sequence[float],
     *,
-    reference_index: int = 0,
-    reference_offset_sec: float = 0.0,
-    sample_rate: int = 8000,
-    envelope_rate: float = 100.0,
-    max_seconds: float | None = None,
-) -> AudioSyncResult:
-    """Estimate per-camera sync offsets from the videos' audio tracks.
+    reference_index: int,
+    rebase: bool,
+) -> AudioSyncProposal:
+    """Align every camera with the reference camera by sound.
 
     Args:
-        video_paths: One video per camera.
-        reference_index: Camera whose offset is kept fixed.
-        reference_offset_sec: Offset assigned to the reference camera.
-        sample_rate: Audio decode rate.
-        envelope_rate: Envelope rate (sets lag resolution, 100 Hz -> 10 ms).
-        max_seconds: Optional cap on decoded audio duration per video.
-
-    Raises:
-        ValueError: If a video has no usable audio or arguments are invalid.
+        tracks: One track per camera, ``None`` for a recording without sound.
+        current_offsets_sec: Offsets kept by the reference camera and by every
+            camera whose sound cannot be matched.
+        rebase: Move the shared clock so that time zero is the moment the last
+            camera starts. Only valid while nothing refers to the old clock.
     """
-    paths = [Path(path) for path in video_paths]
-    if not paths:
-        raise ValueError("video_paths must contain at least one video")
-    if not 0 <= reference_index < len(paths):
+    if len(tracks) != len(current_offsets_sec):
+        raise ValueError("tracks and offsets must describe the same cameras")
+    if not 0 <= reference_index < len(tracks):
         raise ValueError(
-            f"reference_index {reference_index} out of range [0, {len(paths)})"
+            f"reference_index {reference_index} out of range [0, {len(tracks)})"
         )
-
-    envelopes: list[NDArray[np.float32]] = []
-    for path in paths:
-        LOGGER.info(f"Decoding audio envelope: {path}")
-        samples = read_audio_mono(
-            path, sample_rate=sample_rate, max_seconds=max_seconds
+    reference = tracks[reference_index]
+    if reference is None:
+        raise ValueError(
+            "基準カメラの録画に音声がありません。音声のあるカメラを基準にしてください。"
         )
-        envelopes.append(
-            audio_envelope(
-                samples, sample_rate=sample_rate, envelope_rate=envelope_rate
-            )
-        )
-
-    reference_envelope = envelopes[reference_index]
-    offsets: list[float] = []
-    confidences: list[float] = []
-    for index, envelope in enumerate(envelopes):
+    offsets = [float(offset) for offset in current_offsets_sec]
+    qualities: list[MatchQuality] = []
+    for index, track in enumerate(tracks):
         if index == reference_index:
-            offsets.append(float(reference_offset_sec))
-            confidences.append(1.0)
-            continue
-        lag_sec, confidence = estimate_lag_seconds(
-            envelope, reference_envelope, rate=envelope_rate
-        )
-        # Event at local t_ref in the reference appears at t_ref + lag here,
-        # so with local = global + offset: offset_i = offset_ref + lag.
-        offsets.append(float(reference_offset_sec) + lag_sec)
-        confidences.append(confidence)
-        LOGGER.info(
-            f"Audio sync {paths[index].name} vs {paths[reference_index].name}: "
-            f"lag={lag_sec:+.3f}s confidence={confidence:.3f}"
-        )
-    return AudioSyncResult(
-        offsets_sec=offsets,
-        confidences=confidences,
-        reference_index=reference_index,
-    )
+            qualities.append("reference")
+        elif track is None:
+            qualities.append("silent")
+        else:
+            lag = estimate_lag(track, reference)
+            if lag.distinctness < WEAK_DISTINCTNESS:
+                qualities.append("none")
+                continue
+            # A sound at local t in the reference is at t + lag in this camera.
+            offsets[index] = offsets[reference_index] + lag.seconds
+            qualities.append(
+                "clear" if lag.distinctness >= CLEAR_DISTINCTNESS else "weak"
+            )
+    if rebase:
+        earliest = min(offsets)
+        offsets = [offset - earliest for offset in offsets]
+    return AudioSyncProposal(offsets, qualities, reference_index)
 
 
-__all__ = ["AudioSyncResult", "estimate_audio_offsets", "estimate_lag_seconds"]
+__all__ = [
+    "AudioSyncProposal",
+    "LagEstimate",
+    "MatchQuality",
+    "SoundTrack",
+    "build_sound_track",
+    "estimate_lag",
+    "propose_offsets",
+]
