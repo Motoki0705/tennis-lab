@@ -230,6 +230,7 @@ def _array(source: MatchLayout, node: str) -> Path:
     return location / sorted(store.descriptor(node)["arrays"])[0]
 
 
+@pytest.mark.system_deps  # The published match is built with the real ffmpeg.
 def test_rebuild_carries_saved_inputs_and_stops_on_any_mismatch(
     published, tmp_path, monkeypatch, caplog, capsys
 ) -> None:
