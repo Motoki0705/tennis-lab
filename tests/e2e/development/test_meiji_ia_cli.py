@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import fcntl
 import json
-import os
 import time
 from pathlib import Path
 
@@ -111,14 +110,19 @@ def test_submit_runs_only_a_pushed_commit(host: Host) -> None:
 
 
 def test_failed_submission_leaves_no_worktree(host: Host) -> None:
+    marker = host.root.parent / "started"
+    unanswered = host.cli(*SUBMIT, "--", "touch", str(marker), TEST_SCENARIO="bsub_unanswered")[1]
     write_script(host.root / "checkout/.git/hooks/post-checkout", "import sys\nsys.exit(1)\n")
-    code, report = host.cli(*SUBMIT, "--", "true")
-    assert (code, report["reason"]) == (1, "worktree_setup_failed")
-    run = host.root / "runs" / report["run_id"]
-    assert host.status(run)["reason"] == "worktree_setup_failed"
-    assert not host.queued
-    assert not (run / "checkout").exists()
-    assert run.name not in git(host.root / "checkout", "worktree", "list")
+    broken = host.cli(*SUBMIT, "--", "true")[1]
+    for report, reason in ((unanswered, "submission_unconfirmed"), (broken, "worktree_setup_failed")):
+        assert (report["ok"], report["reason"]) == (False, reason)
+        run = host.root / "runs" / report["run_id"]
+        assert host.status(run)["reason"] == reason
+        assert not (run / "checkout").exists()
+        assert run.name not in git(host.root / "checkout", "worktree", "list")
+    assert len(host.queued) == 1
+    assert host.run_job().returncode != 0  # The job that LSF did accept finds its record closed.
+    assert not marker.exists()
 
 
 def test_runs_leave_space_for_the_other_users_of_the_host(host: Host) -> None:
@@ -251,11 +255,17 @@ def test_end_of_a_run_replaces_a_supervisor_that_was_killed(
 
 
 def test_unsaved_files_keep_the_worktree_until_someone_decides(host: Host, tmp_path: Path) -> None:
-    run = _finish(host, command=("bash", "-c", "echo found >notes.txt; mkdir __pycache__; touch __pycache__/x.pyc"))
+    (tmp_path / "older").mkdir()  # Its files keep their times when a job moves the directory.
+    (tmp_path / "older/only-copy.txt").touch()
+    script = 'echo found >notes.txt; ln -s notes.txt link; mv "$0" moved; mkdir __pycache__; touch __pycache__/x.pyc; exit 3'
+    _, run = host.submit(*CPU, command=("bash", "-c", script, str(tmp_path / "older")))
+    assert host.run_job().returncode == 3
     report = host.cli("status", run.name)[1]
-    assert report["worktree_kept"] == {"reason": "unsaved_files", "files": 1, "examples": ["notes.txt"]}
-    assert "--discard-files" in report["next"]
-    assert host.cli("status")[1]["recent"][0]["worktree_kept"] == report["worktree_kept"]
+    kept = {"reason": "unsaved_files", "files": 3, "examples": ["link", "moved/only-copy.txt", "notes.txt"]}
+    assert "--discard-files" in report["worktree_kept"].pop("next")
+    assert report["worktree_kept"] == kept
+    assert "logs" in report["next"]  # The failure of the command has its own next step.
+    assert host.cli("status")[1]["recent"][0]["worktree_kept"] == kept
     assert host.cli("fetch", run.name, "checkout/notes.txt", "--to", str(tmp_path / "copy"))[0] == 0
     assert (tmp_path / "copy" / run.name / "checkout/notes.txt").read_text() == "found\n"
 
@@ -263,11 +273,37 @@ def test_unsaved_files_keep_the_worktree_until_someone_decides(host: Host, tmp_p
     with (run / ".lock").open() as lock:  # The end of a run holds this lock while it removes the worktree.
         fcntl.flock(lock, fcntl.LOCK_EX)
         assert host.cli(*remove)[1]["kept"] == [{"run_id": run.name, "action": "keep", "reason": "run_busy"}]
-    # Git refuses to remove what an interrupted removal left.
-    (run / "checkout/.git").unlink()
     assert host.cli(*remove)[1]["removed"] == [run.name]
     assert not (run / "checkout").exists()
     assert host.cli("status", run.name)[1]["worktree_kept"] is None
+
+
+@pytest.mark.parametrize(("obstacle", "reason", "detail"), [
+    ("drive-full", "record_not_on_drive", None), ("drive-disconnected", "check_failed", "drive_unavailable"),
+])
+def test_worktree_stays_until_drive_has_the_final_record(
+    host: Host, obstacle: str, reason: str, detail: str | None,
+) -> None:
+    _, run = host.submit(*CPU, command=("true",))
+    (host.root.parent / obstacle).touch()
+    assert host.run_job().returncode == 1
+    kept = host.cli("status", run.name)[1]["worktree_kept"]
+    assert (kept["reason"], kept.get("detail")) == (reason, detail)
+    assert "cleanup" in kept["next"]
+    assert (run / "checkout").is_dir()
+
+    (host.root.parent / obstacle).unlink()
+    assert host.cli("cleanup", run.name, "--apply")[1]["removed"] == [run.name]
+    assert json.loads(host.remote_record(run).read_text()) == host.status(run)
+
+
+def test_interrupted_removal_can_be_repeated(host: Host) -> None:
+    run = _finish(host, command=("chmod", "a-w", "src"))
+    kept = host.cli("status", run.name)[1]["worktree_kept"]
+    assert (kept["reason"], kept["detail"].split(":")[0]) == ("check_failed", "PermissionError")
+    (run / "checkout/src").chmod(0o755)
+    assert host.cli("cleanup", run.name, "--apply")[1]["removed"] == [run.name]
+    assert run.name not in git(host.root / "checkout", "worktree", "list")
 
 
 def test_status_covers_every_root_and_never_hides_an_unreadable_record(host: Host) -> None:
@@ -328,10 +364,6 @@ def test_cleanup_keeps_whatever_cannot_be_restored(host: Host) -> None:
         host.remote_record(run).write_text(json.dumps(_edit_record(run, state="completed")))
     (unsaved / "checkout/forgotten.txt").write_text("result\n")
     git(host.root / "checkout", "worktree", "move", str(legacy / "checkout"), str(legacy / "src"))
-    # Git 2.48 and later rewrites the link file of a moved worktree. Legacy runs were never moved.
-    submitted = legacy / "control/lsf_job.py"
-    started = max(submitted.stat().st_mtime_ns, (legacy / "src/.git").stat().st_ctime_ns)
-    os.utime(submitted, ns=(started, started))
     (legacy / "src/src/__pycache__").mkdir()
     (legacy / "src/src/__pycache__/x.pyc").touch()
     _edit_record(unsynced, warnings=["changed after the last upload"])

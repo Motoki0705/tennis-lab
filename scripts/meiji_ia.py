@@ -121,7 +121,8 @@ NEXT_STEP = {
     "unsaved_files": "要るファイルを `fetch <RUN_ID> checkout/<path> --to <dir>` で回収し、"
                      "`cleanup <RUN_ID> --apply --discard-files` で消す",
     "record_not_on_drive": "`doctor --root <名前>` で Drive を確かめ、`cleanup <RUN_ID> --apply` を再実行する",
-    "check_failed": "`cleanup <RUN_ID> --apply` を再実行する",
+    "check_failed": "`cleanup <RUN_ID> --apply` を再実行する。同じ `detail` で残るなら、サーバーで原因を直す",
+    "cleanup_missing": "後片付けが動かなかった。`cleanup <RUN_ID> --apply` で消す。run_busy なら片付けの途中なので待つ",
     # Following a run
     "run_not_found": "`status` で run ID を確かめる",
     "run_busy": "投入や終了の処理が終わるのを待って再実行する",
@@ -370,10 +371,10 @@ def status(args: argparse.Namespace) -> dict[str, Any]:
     if args.run_id:
         run = data["runs"][0]
         reason = "lost" if run["state"] == "lost" else run["reason"]
-        report = _overview(data, **{**run, "reason": reason})
-        if not reason and run.get("worktree_kept"):
-            report["next"] = NEXT_STEP.get(run["worktree_kept"]["reason"])
-        return report
+        kept = run.get("worktree_kept")
+        if kept:
+            kept["next"] = NEXT_STEP.get(kept["reason"])
+        return _overview(data, **{**run, "reason": reason})
     runs = [_brief(run) for run in data["runs"] if args.issue in (None, run["issue"])]
     states = Counter(run["state"] for run in runs)
     report = _overview(data, counts=states, active=[run for run in runs if run["state"] not in TERMINAL],

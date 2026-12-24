@@ -207,9 +207,8 @@ def submit(root, args):
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             transition(status, "failed", utc_now(), reason=reason, exit_code=1)
             publish(root, record, status)
-            if reason == "worktree_setup_failed":  # Otherwise a job may still start in it.
-                with suppress(OSError):
-                    remove_worktree(run, source)
+            with suppress(OSError):  # A job that LSF did accept refuses to start with this record.
+                remove_worktree(run, source)
             print(f"run {run.name} failed: {reason}", file=sys.stderr)
             raise Refused(reason, f"run {run.name}: {exc}") from exc
         publish(root, record, status)

@@ -53,6 +53,8 @@ if name == "bsub":
         calls.write(json.dumps(args) + "\n")
     (test / "bsub.json").write_text(json.dumps(args))
     job = 122 + len((test / "bsub-calls").read_text().splitlines())
+    if scenario == "bsub_unanswered":  # LSF has the job, but its answer is lost.
+        sys.exit("Failed in an LSF library call")
     print(f"Job <{job}> is submitted to queue <{args[args.index('-q') + 1]}>.")
 elif name == "bjobs" and "-u" in args:
     if not (test / "gpu-queue").exists():
@@ -153,6 +155,8 @@ elif name == "rclone":
         scenario == "drive_running" and state == "running"
     ):
         (test / "drive-disconnected").touch()
+    if (test / "drive-full").exists() and operation in {"copy", "copyto"} and not vals[0].startswith("gdrive:"):
+        sys.exit(1)
     if (test / "drive-disconnected").exists():
         with (test / "drive-retries").open("a") as log:
             log.write(operation + "\n")
@@ -191,6 +195,8 @@ elif name == "rclone":
                 log.write(next_state + "\n")
             if next_state == "completed" and scenario == "final_status":
                 sys.exit(1)
+            if next_state == "completed" and scenario == "limit_during_status":
+                os.kill(os.getppid(), signal.SIGUSR2)
             if next_state == "completed" and scenario in {"cancel_during_status", "cancel_during_failed_status"}:
                 interrupt_supervisor()
                 if scenario == "cancel_during_failed_status":

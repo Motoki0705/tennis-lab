@@ -326,6 +326,26 @@ def test_run_limit_ends_the_command_and_saves_the_whole_log(host: Host) -> None:
     assert not list((host.root.parent / "local").glob("*/*"))
 
 
+def test_run_limit_during_the_final_save_changes_nothing(host: Host) -> None:
+    _, run = host.submit("--queue", "cpu", command=("true",))
+    assert host.run_job(TEST_SCENARIO="limit_during_status").returncode == 0
+    assert host.status(run)["state"] == "completed"
+    assert json.loads(host.remote_record(run).read_text()) == host.status(run)
+
+
+def test_end_of_a_run_waits_for_a_live_supervisor(host: Host) -> None:
+    with _running(host) as (job, run):
+        ending = subprocess.Popen(["sh", "-c", host.queued[0][host.queued[0].index("-Ep") + 1]], env=host.env)
+        with pytest.raises(subprocess.TimeoutExpired):
+            ending.wait(timeout=1)
+        assert host.status(run)["state"] == "running"
+        os.kill(job.pid, signal.SIGUSR2)
+        assert job.wait(timeout=120) == 140
+        assert ending.wait(timeout=120) == 0
+    assert host.status(run)["reason"] == "time_limit"
+    assert not (run / "checkout").exists()
+
+
 def test_bkill_finalizes_once_and_saves_a_bounded_log(host: Host) -> None:
     with _running(host, "cancel") as (job, run):
         host.set_lsf(**{run.name: job.pid})

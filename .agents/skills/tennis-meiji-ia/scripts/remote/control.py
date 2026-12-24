@@ -95,28 +95,38 @@ def cancel(run_id):
 
 
 def finish(run_id):
-    """Remove what an ended run no longer needs. LSF calls this after the job has returned its slot."""
+    """Remove what an ended run no longer needs.
+
+    LSF calls this after the job has returned its slot. The host's LSF tracks processes,
+    so a job only ends once everything that it started has ended too.
+    """
     run = find_run(run_id)
     # The supervisor normally closed the record and removed its scratch directory. It cannot after SIGKILL.
     _close(run, killed="SIG_TERM_USER" in os.environ.get("LSB_JOBEXIT_INFO", ""), wait=True)
     with suppress(OSError):
-        shutil.rmtree(str(scratch_home() / run.name))
+        shutil.rmtree(str(scratch_home() / run.name), ignore_errors=True)
     try:
         result = cleanup([run_id], apply=True, wait=True)["runs"][0]
     except Refused as exc:
-        result = {"run_id": run_id, "action": "keep", "reason": exc.reason}
+        result = {"run_id": run_id, "action": "keep", "reason": "check_failed", "detail": exc.reason}
     write_json(run / "control/cleanup.json", dict(result, at=utc_now()))
     return result
 
 
-def _changed_files(run, source):
-    """List what the job created or changed inside its worktree, which nothing else keeps."""
-    # The control scripts are the last files written before the job is queued.
-    found = checked_text([
-        "find", str(source), "-cnewer", str(run / "control/lsf_job.py"), "(", "-type", "f", "-o", "-type", "l", ")",
-        "-not", "-path", "*/__pycache__/*", "-printf", "%P\\n",
+def _unsaved_files(run, source):
+    """List what the job created, changed or moved into its worktree, which nothing else keeps."""
+    tracked = set(checked_text(
+        ["git", "-C", str(source), "ls-files", "-z", "--recurse-submodules"], timeout=None).split("\0"))
+    listing = checked_text([
+        "find", str(source), "(", "-type", "f", "-o", "-type", "l", ")", "-not", "-name", ".git",
+        "-not", "-path", "*/__pycache__/*", "-printf", "%C@ %P\\0",
     ], timeout=None)  # Many minutes when the share is busy.
-    return found.splitlines()
+    # The control scripts are the last files written before the job is queued. A file that
+    # arrives with its directory keeps its times, so only Git can tell that it is new.
+    queued = (run / "control/lsf_job.py").stat().st_mtime
+    files = (entry.split(" ", 1) for entry in listing.split("\0") if entry)
+    return sorted(path for changed, path in files
+                  if float(changed) > queued or path not in tracked and path != ".venv")
 
 
 def _saved_records(runs):
@@ -127,9 +137,9 @@ def _saved_records(runs):
             *(part for run in runs for part in ("--include", f"/*/{run.name}/status.json")),
             DRIVE_ROOT + "/" + DRIVE_RECORDS,
         ], timeout=60)
-    except (ValueError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         raise Refused("drive_unavailable", "cannot read the saved records") from exc
-    return {item["Path"].split("/")[1]: item["Hashes"]["md5"] for item in json.loads(listing)}
+    return {item["Path"].split("/")[1]: item.get("Hashes", {}).get("md5") for item in json.loads(listing)}
 
 
 def cleanup(run_ids, apply=False, discard=False, wait=False):
@@ -151,8 +161,8 @@ def cleanup(run_ids, apply=False, discard=False, wait=False):
                 if saved.get(run.name) != file_digest(path) and not (
                         apply and publish(run.parents[1], run / "record", record)):
                     return {"action": "keep", "reason": "record_not_on_drive"}
-                files = _changed_files(run, source)
-                if files and not discard:
+                files = [] if discard else _unsaved_files(run, source)
+                if files:
                     return {"action": "keep", "reason": "unsaved_files", "files": len(files), "examples": files[:5]}
             if not apply:
                 return {"action": "removable"}
@@ -165,7 +175,8 @@ def cleanup(run_ids, apply=False, discard=False, wait=False):
         except BlockingIOError:
             return {"run_id": run.name, "action": "keep", "reason": "run_busy"}
         except (OSError, ValueError, KeyError) as exc:
-            return {"run_id": run.name, "action": "keep", "reason": "check_failed", "detail": type(exc).__name__}
+            return {"run_id": run.name, "action": "keep", "reason": "check_failed",
+                    "detail": f"{type(exc).__name__}: {exc}"}
 
     with ThreadPoolExecutor(WORKERS) as pool:
         return {"runs": list(pool.map(attempt, runs))}

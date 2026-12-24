@@ -27,6 +27,7 @@ LSF_ENDED = {"DONE", "EXIT"}
 STALE_SECONDS = 600
 UNLISTED_SECONDS = 60  # LSF and the record are not read at the same instant.
 SETUP_SECONDS = 1800
+CLEANUP_SECONDS = 600  # The end of a run usually removes its worktree within minutes.
 REMOTE_SCRIPTS = Path(".agents/skills/tennis-meiji-ia/scripts/remote")
 DRIVE_CONFIG = Path(".config/tennis-lab/rclone-drive.conf")
 DRIVE_ROOT = "gdrive:tennis_lab"
@@ -85,13 +86,15 @@ def worktree(run):
     return next((run / name for name in ("checkout", "src") if (run / name).is_dir()), None)
 
 
-def worktree_kept(run):
-    """Return why the end of a run left its worktree in place, or None."""
-    path = run / "control/cleanup.json"
-    if not path.is_file() or worktree(run) is None:
+def worktree_kept(run, ended_at, now):
+    """Return why an ended run still has its worktree, or None."""
+    if not ended_at or worktree(run) is None:
         return None
-    result = json.loads(path.read_text(encoding="utf-8"))
-    return {key: result[key] for key in ("reason", "files", "examples") if key in result}
+    path = run / "control/cleanup.json"
+    if path.is_file():
+        result = json.loads(path.read_text(encoding="utf-8"))
+        return {key: result[key] for key in ("reason", "detail", "files", "examples") if key in result}
+    return {"reason": "cleanup_missing"} if now - parse_time(ended_at) >= CLEANUP_SECONDS else None
 
 
 def run_text(args, *, timeout=8, env=None):
@@ -184,7 +187,7 @@ def status(run_id=None, lines=20):
                 unreadable.append(run.name)
                 continue
             view.update(root=os.path.relpath(str(root), str(base_dir())), worktree=worktree(run) is not None,
-                        worktree_kept=_observe(worktree_kept, run))
+                        worktree_kept=_observe(worktree_kept, run, view["ended_at"], now))
             if run_id:
                 view.update(
                     record=record, run_dir=str(run),
