@@ -4,6 +4,8 @@ import { announcedBytes, type MotionPerson, type PointMotion, type ShotMotionSet
 import { type BodyTrack, decodeMotionBlock, inflatePayload, motionBlockBytes } from "./block";
 import type { PlayerBones } from "./rig";
 
+type Vec3 = [number, number, number];
+
 export interface PointTrack {
   /** Null for a track whose body was never placed. */
   bones: PlayerBones | null;
@@ -46,6 +48,7 @@ export async function pointClip({ pointId, sequence }: PointMotion): Promise<Poi
   };
 }
 
+/** The swings of a set by shot. A swing whose body was not placed at the contact cannot be laid beside another one, so it has no clip. */
 export async function shotClips(set: ShotMotionSet): Promise<Map<string, ShotClip>> {
   const clips = new Map<string, ShotClip>();
   if (set.shots.length === 0) return clips;
@@ -55,6 +58,7 @@ export async function shotClips(set: ShotMotionSet): Promise<Map<string, ShotCli
   for (const { shotId, fps, frames, contactIndex, halfTurn, body } of set.shots) {
     const block = decodeMotionBlock(bytes, offset, 1, frames, halfTurn);
     offset += motionBlockBytes(1, frames);
+    if (!block.bodies[0].valid[Math.round(contactIndex)]) continue;
     clips.set(shotId, { shotId, fps, frames, contact: contactIndex, bones: body, motion: block.bodies[0], ball: block.ball, ballValid: block.ballValid });
   }
   return clips;
@@ -62,6 +66,16 @@ export async function shotClips(set: ShotMotionSet): Promise<Map<string, ShotCli
 
 export function personAt(people: readonly MotionPerson[], frame: number): MotionPerson | null {
   return people.find(({ startFrame, endFrame }) => frame >= startFrame && frame < endFrame) ?? null;
+}
+
+/**
+ * The frames from which a body moved on to the next frame: it was placed on
+ * both, as the same person. Only on these steps is a pose drawn between two
+ * frames.
+ */
+export function bodySteps({ valid }: Pick<BodyTrack, "valid">, people: readonly MotionPerson[] | null = null): Uint8Array {
+  const who = (frame: number) => (people === null ? null : personAt(people, frame)?.playerId ?? null);
+  return Uint8Array.from(valid, (placed, frame) => Number(placed === 1 && valid[frame + 1] === 1 && who(frame) === who(frame + 1)));
 }
 
 /** A ball faster than this between two frames is a jump of the reconstruction, not a stroke. */
@@ -97,4 +111,23 @@ export function sampleBall(clip: Pick<PointClip, "ball" | "ballValid">, steps: U
   if (!clip.ballValid[nearest]) return false;
   for (let k = 0; k < 3; k++) out[k] = clip.ball[nearest * 3 + k];
   return true;
+}
+
+/**
+ * The ball's way over the last `seconds` up to a time given in frames, oldest
+ * first and ending at the ball: the frames it passed (`frame` may lie between
+ * two of the video) and its places there. It starts anew after a gap or a
+ * jump, and is empty where the ball was not seen.
+ */
+export function ballTrail(clip: Pick<PointClip, "ball" | "ballValid" | "fps">, steps: Uint8Array, position: number, seconds: number): { frame: number; at: Vec3 }[] {
+  const spot = new Float32Array(3);
+  if (!sampleBall(clip, steps, position, spot)) return [];
+  const now = Math.min(Math.max(position, 0), clip.ballValid.length - 1);
+  const trail: { frame: number; at: Vec3 }[] = [{ frame: now, at: [spot[0], spot[1], spot[2]] }];
+  // On a drawn step the ball has just left a frame; otherwise it stands at its nearest one, which may be the next.
+  let frame = (steps[Math.floor(now)] ? Math.ceil(now) : Math.round(now)) - 1;
+  for (; frame > now - seconds * clip.fps && steps[frame]; frame--) {
+    trail.unshift({ frame, at: [clip.ball[frame * 3], clip.ball[frame * 3 + 1], clip.ball[frame * 3 + 2]] });
+  }
+  return trail;
 }

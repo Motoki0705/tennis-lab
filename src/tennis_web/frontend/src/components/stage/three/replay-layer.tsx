@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import type { PlayerCard } from "@/lib/analysis/players";
-import { ballSteps, personAt, type PointClip, sampleBall } from "@/lib/motion/clip";
+import { ballSteps, ballTrail, bodySteps, personAt, type PointClip, sampleBall } from "@/lib/motion/clip";
 import { emptyPose, JOINT, jointPositions, samplePose } from "@/lib/motion/rig";
 import type { Vec3 } from "@/lib/stage/camera";
 import { outfitOf } from "@/lib/stage/cast";
@@ -44,10 +44,10 @@ export function ReplayLayer({ asset, clip, clock, players, selectedId, hiddenId,
   const invalidate = useThree((state) => state.invalidate);
   const size = useThree((state) => state.size);
   const cards = useMemo(() => new Map(players.map((player) => [player.id, player])), [players]);
-  const figures = useMemo(() => clip.tracks.map(({ bones }) => {
+  const figures = useMemo(() => clip.tracks.map(({ bones, motion, people }) => {
     const figure = new Figure(asset.rig, asset.geometry);
     if (bones) figure.setBones(bones);
-    return { figure, pose: emptyPose() };
+    return { figure, pose: emptyPose(), steps: bodySteps(motion, people) };
   }), [asset, clip]);
   useEffect(() => () => figures.forEach(({ figure }) => figure.dispose()), [figures]);
   // Who stands in which figure changes with the time, so the looks are ready for everyone, and one for nobody known.
@@ -86,7 +86,7 @@ export function ReplayLayer({ asset, clip, clock, players, selectedId, hiddenId,
       const entry = figures[i];
       const person = personAt(track.people, frame)?.playerId ?? null;
       entry.figure.setLook((person === null ? undefined : looks.known.get(person)) ?? looks.unknown);
-      const placed = track.bones !== null && samplePose(track.motion, position, entry.pose);
+      const placed = track.bones !== null && samplePose(track.motion, entry.steps, position, entry.pose);
       entry.figure.setPose(placed && (person === null || person !== hiddenId) ? entry.pose : null);
       if (!placed || track.bones === null || person === null) return;
       const joints = jointPositions(asset.rig, track.bones, entry.pose.root, entry.pose.joints);
@@ -114,15 +114,7 @@ export function ReplayLayer({ asset, clip, clock, players, selectedId, hiddenId,
       ballShade.current.scale.setScalar(0.09 + 0.045 * Math.max(spot[2], 0));
       (ballShade.current.material as THREE.MeshBasicMaterial).opacity = 0.62 / (1 + 0.55 * Math.max(spot[2], 0));
     }
-    const line: Vec3[] = [];
-    const now = Math.min(clip.frames - 1, Math.floor(position));
-    for (let f = now; !still && f > now - TRAIL_SEC * clip.fps && f >= 0; f--) {
-      // The trail ends at a gap and at a jump: the ball was not seen on the way.
-      if (!clip.ballValid[f] || (f < now && !steps[f])) break;
-      line.unshift([clip.ball[f * 3], clip.ball[f * 3 + 1], clip.ball[f * 3 + 2]]);
-    }
-    if (seen && line.length > 0) line.push([spot[0], spot[1], spot[2]]);
-    trail.update(seen ? line : []);
+    trail.update(still ? [] : ballTrail(clip, steps, position, TRAIL_SEC).map(({ at }) => at));
 
     if (pulse.current) {
       const hit = contacts.findLast((time) => time <= clock.time + 1e-6);

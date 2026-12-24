@@ -1,5 +1,7 @@
-/** How a point is played back: its time range and which shot is on at a time. */
+/** How a point is played back: its time range, which shot is on at a time, and the way to a shot. */
 import type { ShotView } from "@/lib/analysis/page-model";
+
+import type { PlaybackClock } from "./clock";
 
 type TimedShot = Pick<ShotView, "timeSec">;
 
@@ -20,6 +22,11 @@ export function replayRange(clip: { frames: number; fps: number }, shots: readon
 /** The shot whose ball is in play: the last one met by this time; before the first contact there is none. */
 export function shotAt<T extends TimedShot>(shots: readonly T[], time: number): T | null {
   return shots.findLast(({ timeSec }) => timeSec <= time + 1e-6) ?? null;
+}
+
+/** Goes to a shot: to its contact, or while the point plays to a moment before it. */
+export function goToShot(clock: PlaybackClock, { timeSec }: TimedShot) {
+  clock.seek(timeSec - (clock.playing ? SHOT_LEAD_SEC : 0), timeSec);
 }
 
 /** Seconds as "0:07.4". */

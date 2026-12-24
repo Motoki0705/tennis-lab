@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import * as THREE from "three";
+
+import { CameraDirector } from "../src/components/stage/three/director";
 import type { FormShot } from "../src/lib/analysis/form";
 import { changeFormChoice, formStudy } from "../src/lib/analysis/form-study";
 import { formationKeyText } from "../src/lib/analysis/formation";
@@ -17,10 +20,11 @@ import { demoServeAnalysis } from "../src/lib/demo/generate";
 import { JOINT } from "../src/lib/motion/rig";
 import { boxCorners, COURT_BOX, coveredShares, fitView, rallyBox, standingView, type StageView, type Vec3, VIEW_IDS, viewAxes } from "../src/lib/stage/camera";
 import { PlaybackClock } from "../src/lib/stage/clock";
+import { courtToWorld } from "../src/lib/stage/coords";
 import { flightCurve, flightOf, type FlightPoint } from "../src/lib/stage/flight";
 import { actorMarks, actorOffset, formScene, formView } from "../src/lib/stage/form-scene";
 import { DEPTH_COLOR, ERROR_COLOR, OUTCOME_COLOR, PAIR_COLOR, STAGE } from "../src/lib/stage/palette";
-import { clockText, replayRange, shotAt } from "../src/lib/stage/replay";
+import { clockText, goToShot, replayRange, shotAt } from "../src/lib/stage/replay";
 import { type SceneShot, typicalShot } from "../src/lib/stage/scene";
 import { openingPoint, sectionScene, SHOT_SECTIONS } from "../src/lib/stage/section-scenes";
 import { demoPages } from "./support/pages";
@@ -85,6 +89,29 @@ test("both pairs see the court from their own end, with their right on the right
   assert.deepEqual(boxCorners(rallyBox("B")).map(([x, y, z]) => [x, -y, z]).sort(), boxCorners(rallyBox("A")).map((corner) => [...corner]).sort());
 });
 
+test("the view through a player's eyes turns until it looks at its aim, also when no playback asks for frames", () => {
+  const world = (point: Vec3) => new THREE.Vector3(...courtToWorld(point));
+  const [eye, ball]: Vec3[] = [[1, -10, 1.7], [5, -7, 1]];
+  const directed = () => {
+    const camera = new THREE.PerspectiveCamera(34, 1.5);
+    camera.position.set(0, 9, 26);
+    return { camera, director: new CameraDirector(camera) };
+  };
+  const looksAtBall = (camera: THREE.PerspectiveCamera) => {
+    assert.deepEqual([camera.position.distanceTo(world(eye)), camera.fov], [0, 62]);
+    close(camera.getWorldDirection(new THREE.Vector3()).angleTo(world(ball).sub(world(eye))), 0, 1e-3);
+  };
+  const slow = directed();
+  let frames = 1;
+  while (slow.director.look(eye, ball, 62, 1 / 60, true)) assert.ok(++frames < 120, "it arrives within two seconds");
+  assert.ok(frames > 10, "it turns there");
+  looksAtBall(slow.camera);
+  // For people who reduce motion it is there at once.
+  const still = directed();
+  assert.equal(still.director.look(eye, ball, 62, 1 / 60, false), false);
+  looksAtBall(still.camera);
+});
+
 // ---- Time ------------------------------------------------------------------
 
 test("a clock plays at its rate, stops at its end and starts over from there", () => {
@@ -128,6 +155,52 @@ test("a swing runs into the contact, rests there once and then repeats", () => {
   clock.pause();
   clock.playTo(0);
   assert.deepEqual([clock.time, clock.playing], [0, false], "a clock past the contact goes back to it");
+});
+
+test("a clock nobody can see stands still, still playing, and goes on from there", () => {
+  const clock = new PlaybackClock(0, 10);
+  clock.play();
+  clock.advance(1);
+  clock.suspend(true);
+  assert.deepEqual([clock.advance(5), clock.time, clock.playing], [false, 1, true]);
+  // What is started meanwhile waits too.
+  clock.seek(3);
+  clock.playTo(4);
+  assert.equal(clock.advance(5), false);
+  clock.suspend(false);
+  clock.advance(0.5);
+  assert.deepEqual([clock.time, clock.playing], [3.5, true]);
+  clock.advance(5);
+  assert.deepEqual([clock.time, clock.playing], [4, false]);
+});
+
+test("stepping goes ball by ball, at rest and while the point plays", () => {
+  const shots = [2, 3.4, 4.8, 6.2, 7.6, 9].map((timeSec) => ({ timeSec }));
+  const clock = new PlaybackClock(0.4, 11.2);
+  const on = () => { const shot = shotAt(shots, clock.toward); return shot === null ? 0 : shots.indexOf(shot) + 1; };
+  const press = (step: 1 | -1, times: number) => Array.from({ length: times }, () => { goToShot(clock, shots[on() + step - 1]); return on(); });
+  assert.deepEqual([on(), ...press(1, 6), ...press(-1, 5)], [0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1]);
+  assert.equal(clock.time, 2, "at rest it stands on the contact");
+  clock.play();
+  assert.deepEqual([...press(1, 5), ...press(-1, 5)], [2, 3, 4, 5, 6, 5, 4, 3, 2, 1]);
+  // While playing it starts before the contact with the ball already named, and goes on with the next one at its own contact.
+  goToShot(clock, shots[2]);
+  close(clock.time, 3.9);
+  assert.deepEqual([on(), clock.playing], [3, true]);
+  clock.advance(2);
+  assert.equal(on(), 3);
+  clock.advance(0.4);
+  assert.equal(on(), 4);
+  // A hand on the timeline names the ball of that time, and starting over names none before the first contact.
+  goToShot(clock, shots[4]);
+  clock.seek(5);
+  assert.equal(on(), 3);
+  clock.advance(99);
+  clock.play();
+  assert.deepEqual([clock.time, on()], [0.4, 0]);
+  // A point opened at a ball is on that ball from the first frame.
+  const opened = new PlaybackClock(0.4, 11.2, { at: 6.2 - 0.9, toward: 6.2 });
+  assert.equal(shotAt(shots, opened.toward), shots[3]);
 });
 
 test("a playback covers the point inside its clip, and names the shot whose ball is in play", () => {

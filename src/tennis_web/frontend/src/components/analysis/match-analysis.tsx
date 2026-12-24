@@ -196,7 +196,7 @@ export function MatchAnalysis({ page }: { page: AnalysisPage }) {
   // What the person chose in each section stays while they compare players.
   const [focus, setFocus] = useState<Partial<Record<SectionId, string>>>({});
   const onFocus = useCallback((id: SectionId, part: string | null) => setFocus((before) => ({ ...before, [id]: part ?? undefined })), []);
-  const [nowShot, setNowShot] = useState<string | null>(null);
+  const [nowShot, setNowShot] = useState<string | null | undefined>(undefined);
   const settled = useSettled(active, 160);
   const shown = focus[active ?? "flow"] === undefined ? settled : active;
   /** The opening point plays by itself once; coming back to it leaves it at its start. */
@@ -274,7 +274,7 @@ export function MatchAnalysis({ page }: { page: AnalysisPage }) {
         </div>
       </div>
       <PointPanel page={page} container={frame} view={{ point: urlPoint === null ? null : { id: urlPoint, shotId: urlShot }, list, listOpen }}
-        nowShotId={watching ? nowShot : null} onOpen={open} onClose={close} />
+        nowShotId={nowShot} onOpen={open} onClose={close} />
     </div>
   );
 }

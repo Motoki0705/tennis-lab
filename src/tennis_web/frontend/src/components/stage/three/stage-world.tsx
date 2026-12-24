@@ -16,7 +16,6 @@ import { ShotsLayer } from "./shots-layer";
 import { StageCanvas, type StageCameraProps } from "./stage-canvas";
 
 export interface StageWorldProps {
-  visible: boolean;
   camera: StageCameraProps;
   board: LabelBoard;
   players: readonly PlayerCard[];
@@ -28,27 +27,34 @@ export interface StageWorldProps {
   /** Two swings in the studio. */
   form: Omit<ComponentProps<typeof FormLayer>, "board" | "asset" | "players"> | null;
   onLost: () => void;
-  onFigureFailed: () => void;
+  /** Changing it reads the figures again after a failure. */
+  figureAttempt: number;
+  /** Told when the figures are read, or could not be. */
+  onFigures: (state: "ready" | "failed") => void;
 }
 
 /** Everything the page draws in 3D, in one lazily loaded piece. */
-export default function StageWorld({ visible, camera, board, players, selectedId, hiddenId, moment, shots, form, onLost, onFigureFailed }: StageWorldProps) {
+export default function StageWorld({ camera, board, players, selectedId, hiddenId, moment, shots, form, onLost, figureAttempt, onFigures }: StageWorldProps) {
   const [live] = useState(() => new LiveCast());
   const [asset, setAsset] = useState<RigAsset | null>(null);
   const wanted = (moment !== null || form !== null) && asset === null;
   useEffect(() => {
     if (!wanted) return;
     let current = true;
-    loadRigAsset().then((loaded) => current && setAsset(loaded), (error: unknown) => {
+    loadRigAsset().then((loaded) => {
+      if (!current) return;
+      setAsset(loaded);
+      onFigures("ready");
+    }, (error: unknown) => {
       console.error("The figures could not be loaded.", error);
-      if (current) onFigureFailed();
+      if (current) onFigures("failed");
     });
     return () => {
       current = false;
     };
-  }, [wanted, onFigureFailed]);
+  }, [wanted, figureAttempt, onFigures]);
   return (
-    <StageCanvas visible={visible} live={live} board={board} camera={camera} background={STAGE.background} onLost={onLost}>
+    <StageCanvas live={live} board={board} camera={camera} background={STAGE.background} onLost={onLost}>
       {shots && <ShotsLayer {...shots} board={board} />}
       {moment && asset && <ReplayLayer key={moment.clip.pointId} asset={asset} {...moment} players={players} selectedId={selectedId} hiddenId={hiddenId} live={live} board={board} />}
       {form && asset && <FormLayer key={form.scene.id} asset={asset} {...form} players={players} board={board} />}

@@ -135,17 +135,16 @@ export function emptyPose(): SampledPose {
 
 /**
  * The pose at a time given in frames, into `out`; false when the body was not
- * placed there. Between two placed frames it is interpolated (joint by joint
- * along the shorter arc), for playback slower than the video; it never bridges
- * a frame without a body.
+ * placed there. On the body's own `steps` (`bodySteps`) it is interpolated
+ * (joint by joint along the shorter arc), for playback slower than the video;
+ * elsewhere the nearest frame stands for it.
  */
-export function samplePose(track: BodyTrack, position: number, out: SampledPose): boolean {
-  const last = track.valid.length - 1;
-  const clamped = Math.min(Math.max(position, 0), last);
-  const nearest = Math.round(clamped);
+export function samplePose(track: BodyTrack, steps: Uint8Array, position: number, out: SampledPose): boolean {
+  const clamped = Math.min(Math.max(position, 0), track.valid.length - 1);
   const low = Math.floor(clamped);
   const mix = clamped - low;
-  if (mix < 1e-4 || low === last || !track.valid[low] || !track.valid[low + 1]) {
+  if (mix < 1e-4 || !steps[low]) {
+    const nearest = Math.round(clamped);
     if (!track.valid[nearest]) return false;
     out.root.set(track.root.subarray(nearest * 3, nearest * 3 + 3));
     out.joints.set(track.joints.subarray(nearest * BODY_JOINTS * 4, (nearest + 1) * BODY_JOINTS * 4));

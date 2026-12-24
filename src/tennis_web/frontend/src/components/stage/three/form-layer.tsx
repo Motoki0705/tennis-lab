@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import type { PlayerCard } from "@/lib/analysis/players";
-import { ballSteps, sampleBall, type ShotClip } from "@/lib/motion/clip";
+import { ballSteps, ballTrail, bodySteps, sampleBall, type ShotClip } from "@/lib/motion/clip";
 import { contactJoints, type HitterFrame, hitterFrame, originAt, toHitter } from "@/lib/motion/hitter-frame";
 import { emptyPose, JOINT, jointPositions, samplePose } from "@/lib/motion/rig";
 import type { Vec3 } from "@/lib/stage/camera";
@@ -23,7 +23,7 @@ import type { RigAsset } from "./rig-asset";
 /** Two swings on one clock; its time is the seconds from the contact. */
 export interface Swing {
   clock: PlaybackClock;
-  /** By actor of the scene; null for a shot without a body motion. */
+  /** By actor of the scene; null for a shot without a body at its contact. */
   clips: (ShotClip | null)[];
 }
 
@@ -81,7 +81,7 @@ function useActor(asset: RigAsset, entry: Entry, card: PlayerCard | null, solid:
   const trail = useMemo(() => new Trail(64, new THREE.Color(color), { width: actor.key === "a" ? 6 : 4, opacity: actor.key === "a" ? 0.8 : 0.5, tail: 1 }), [color, actor.key]);
   useEffect(() => () => trail.dispose(), [trail]);
   useLayoutEffect(() => trail.ribbons.setResolution(size.width, size.height), [trail, size]);
-  const steps = useMemo(() => (clip ? ballSteps(clip) : null), [clip]);
+  const steps = useMemo(() => (clip ? { ball: ballSteps(clip), body: bodySteps(clip.motion) } : null), [clip]);
   return { figure, trail, steps, pose: useMemo(() => emptyPose(), []), group: useRef<THREE.Group>(null), ball: useRef<THREE.Mesh>(null), color };
 }
 
@@ -185,7 +185,7 @@ export function FormLayer({ asset, scene, swing, players, view, layout, coarse, 
       }
       const position = clip.contact + clock.time * clip.fps;
       const inside = position >= 0 && position <= clip.frames - 1;
-      const placed = inside && samplePose(clip.motion, position, pose);
+      const placed = inside && samplePose(clip.motion, steps.body, position, pose);
       figure.setPose(placed ? pose : null);
       const origin = originAt(frame, position);
       group.current.matrix.makeTranslation(offset[0], offset[1], 0).multiply(new THREE.Matrix4().makeScale(actor.mirrored ? -1 : 1, 1, 1))
@@ -198,22 +198,17 @@ export function FormLayer({ asset, scene, swing, players, view, layout, coarse, 
       } else board.place(tag, null);
 
       const spot = new Float32Array(3);
-      const seen = inside && sampleBall(clip, steps, position, spot);
+      const seen = inside && sampleBall(clip, steps.ball, position, spot);
       if (ballRef.current) {
         // At the contact the measured point stands for the ball.
         ballRef.current.visible = seen && !(near && actor.shot.contact !== null);
         if (seen) ballRef.current.position.set(...shifted(toHitter(frame.forward, actor.mirrored, origin, spot), offset));
       }
-      const path: Vec3[] = [];
       const met = near ? actor.cloud.find(({ shotId }) => shotId === actor.shot.shotId) : undefined;
       // At the contact the incoming ball ends at the measured point.
-      const now = met ? Math.ceil(clip.contact - 0.75) : Math.floor(position);
-      for (let f = now; inside && f >= 0 && f > now - TRAIL_SEC * clip.fps; f--) {
-        if (!clip.ballValid[f] || (f < now && !steps[f])) break;
-        path.unshift(shifted(toHitter(frame.forward, actor.mirrored, originAt(frame, f), clip.ball, f * 3), offset));
-      }
+      const path = (inside ? ballTrail(clip, steps.ball, met ? Math.ceil(clip.contact - 0.75) : position, TRAIL_SEC) : [])
+        .map(({ frame: at, at: spot }) => shifted(toHitter(frame.forward, actor.mirrored, originAt(frame, at), spot), offset));
       if (path.length > 0 && met) path.push(shifted(met.at, offset));
-      else if (path.length > 0 && seen) path.push(shifted(toHitter(frame.forward, actor.mirrored, origin, spot), offset));
       trail.update(calm(path));
     });
     if (entries.length < 2) second.figure.setPose(null);

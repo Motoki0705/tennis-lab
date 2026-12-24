@@ -82,7 +82,7 @@ test("the shot grid shows the player's stored shots by stroke and zone, or says 
       }
     }
     await page.waitForLoadState("networkidle");
-    await page.screenshot({ path: info.outputPath(`${viewport.name}-shots.png`), fullPage: true });
+    await section.screenshot({ path: info.outputPath(`${viewport.name}-shots.png`) });
   }
   expect(errors).toEqual([]);
 });

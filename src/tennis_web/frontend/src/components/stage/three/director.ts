@@ -130,16 +130,30 @@ export class CameraDirector {
     this.glide?.to.target.add(step);
   }
 
-  /** Looks from one point to another, for the player's own view; the orbit rests meanwhile. */
-  look(eye: Vec3, toward: Vec3, delta: number, fovDeg: number) {
+  /**
+   * Turns to look from one point to another, for the player's own view, or
+   * looks there at once for people who reduce motion; the orbit rests
+   * meanwhile. True while the view is still turning.
+   */
+  look(eye: Vec3, toward: Vec3, fovDeg: number, delta: number, animate: boolean): boolean {
     this.glide = null;
     this.placed = true;
     this.controls.enabled = false;
-    const near = 1 - Math.exp(-delta * 9);
-    this.camera.position.lerp(world(eye), Math.min(1, near * 2));
-    this.controls.target.lerp(world(toward), near);
-    this.camera.lookAt(this.controls.target);
-    this.setFov(fovDeg);
+    const { position } = this.camera;
+    const { target } = this.controls;
+    const [from, to] = [world(eye), world(toward)];
+    const near = animate ? 1 - Math.exp(-delta * 9) : 1;
+    position.lerp(from, Math.min(1, near * 2));
+    target.lerp(to, near);
+    const fov = THREE.MathUtils.lerp(this.camera.fov, fovDeg, near);
+    const turning = position.distanceTo(from) > 0.002 || target.distanceTo(to) > 0.005 || Math.abs(fov - fovDeg) > 0.05;
+    if (!turning) {
+      position.copy(from);
+      target.copy(to);
+    }
+    this.camera.lookAt(target);
+    this.setFov(turning ? fov : fovDeg);
+    return turning;
   }
 
   private setFov(fov: number) {

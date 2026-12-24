@@ -4,7 +4,7 @@
  * each other in it differ in posture, not in where on the court they were.
  */
 import { BODY_JOINTS } from "./block";
-import type { ShotClip } from "./clip";
+import { bodySteps, type ShotClip } from "./clip";
 import { type BodyRig, emptyPose, jointPositions, samplePose } from "./rig";
 
 type Chain = Pick<BodyRig, "parents" | "pelvisOffset">;
@@ -16,21 +16,28 @@ export interface HitterFrame {
   origins: Float32Array;
 }
 
+/** The 22 joints on the court at the contact, where every clip has its body. */
+function courtJoints(chain: Chain, clip: ShotClip): Float32Array {
+  const pose = emptyPose();
+  if (!samplePose(clip.motion, bodySteps(clip.motion), clip.contact, pose)) throw new Error(`Shot ${clip.shotId} has no body at its contact.`);
+  return jointPositions(chain, clip.bones, pose.root, pose.joints);
+}
+
 /**
  * `hips` is where the hips were measured at the contact; the drawn body
  * carries the frame from there, so the ball at the contact keeps its measured
- * distance. Null when the body was not placed at the contact.
+ * distance.
  */
-export function hitterFrame(chain: Chain, clip: ShotClip, hips: readonly [number, number] | null): HitterFrame | null {
+export function hitterFrame(chain: Chain, clip: ShotClip, hips: readonly [number, number] | null): HitterFrame {
+  const met = courtJoints(chain, clip);
   const pose = emptyPose();
-  if (!samplePose(clip.motion, clip.contact, pose)) return null;
-  const met = jointPositions(chain, clip.bones, pose.root, pose.joints);
+  const steps = bodySteps(clip.motion);
   const shift = hips === null ? [0, 0] : [hips[0] - met[0], hips[1] - met[1]];
   const origins = new Float32Array(clip.frames * 2);
   let last = [met[0], met[1]];
   const place = (frame: number) => {
     // A frame without a body keeps the place of the last one; the figure is hidden there.
-    if (clip.motion.valid[frame] && samplePose(clip.motion, frame, pose)) last = [...jointPositions(chain, clip.bones, pose.root, pose.joints).subarray(0, 2)];
+    if (samplePose(clip.motion, steps, frame, pose)) last = [...jointPositions(chain, clip.bones, pose.root, pose.joints).subarray(0, 2)];
     origins.set([last[0] + shift[0], last[1] + shift[1]], frame * 2);
   };
   const contact = Math.round(clip.contact);
@@ -57,9 +64,7 @@ export function toHitter(forward: 1 | -1, mirrored: boolean, origin: readonly [n
 
 /** The 22 joints at the contact in the hitter's frame. */
 export function contactJoints(chain: Chain, clip: ShotClip, frame: HitterFrame, mirrored: boolean): Float32Array {
-  const pose = emptyPose();
-  if (!samplePose(clip.motion, clip.contact, pose)) throw new Error(`Shot ${clip.shotId} has no body at its contact.`);
-  const joints = jointPositions(chain, clip.bones, pose.root, pose.joints);
+  const joints = courtJoints(chain, clip);
   const origin = originAt(frame, clip.contact);
   for (let joint = 0; joint < BODY_JOINTS; joint++) joints.set(toHitter(frame.forward, mirrored, origin, joints, joint * 3), joint * 3);
   return joints;

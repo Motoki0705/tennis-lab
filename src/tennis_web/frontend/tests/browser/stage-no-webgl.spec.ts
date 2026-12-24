@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { collectErrors, drawer, expectScene, jump, openAsFirstPlayer, stage } from "./match-page";
+import { chips, collectErrors, drawer, expectScene, jump, openAsFirstPlayer, stage } from "./match-page";
 
 /** Without WebGL the stage draws the same scenes from above and as line figures, says why, and its shots can still be opened. */
 test.use({ launchOptions: { args: ["--disable-webgl", "--disable-3d-apis"] } });
@@ -37,4 +37,31 @@ test("sections, a point and a form are drawn in 2D from the same shots", async (
   await expect(stage(page)).toContainText((await lane.getAttribute("aria-valuetext"))!.split("（")[0]);
   await page.screenshot({ path: info.outputPath(`${info.project.name}-flat-form.png`) });
   expect(errors).toEqual([]);
+});
+
+test("a pressed chip holds its section and the stage while the page glides past others", async ({ page }) => {
+  await openAsFirstPlayer(page);
+  // Every section the chips have been on since, in order. Without the 3D the CPU has time for each step of the way.
+  await chips(page).evaluate((nav) => {
+    const passed: (string | null)[] = [];
+    Object.assign(window, { passed });
+    new MutationObserver(() => {
+      const on = nav.querySelector('[aria-current="true"]')?.textContent ?? null;
+      if (passed.at(-1) !== on) passed.push(on);
+    }).observe(nav, { subtree: true, attributeFilter: ["aria-current"] });
+  });
+  // The last section is too short to reach the top.
+  const way = [["映像", /^opening:/], ["失点", /^losses:/], ["配球", /^placement:/], ["数値", /^key-numbers:/]] as const;
+  for (const [chip, scene] of way) {
+    await chips(page).getByRole("button", { name: chip, exact: true }).click();
+    let before = -1;
+    await expect.poll(async () => {
+      const at = await page.evaluate(() => window.scrollY);
+      const still = at === before;
+      before = at;
+      return still;
+    }, { intervals: [400] }).toBe(true);
+    await expectScene(page, scene);
+  }
+  expect(await page.evaluate(() => (window as unknown as { passed: string[] }).passed)).toEqual(way.map(([chip]) => chip));
 });

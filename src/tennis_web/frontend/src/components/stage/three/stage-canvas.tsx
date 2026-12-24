@@ -4,7 +4,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
-import { bodyBox, boxCorners, coveredShares, fitView, type Insets, type StageView } from "@/lib/stage/camera";
+import { bodyBox, boxCorners, coveredShares, fitView, type Insets, type StageView, type Vec3 } from "@/lib/stage/camera";
 
 import type { LabelBoard } from "../labels";
 import { CameraDirector } from "./director";
@@ -101,8 +101,9 @@ function StageCamera({ shot, nonce, place, covered, animate, wheelZoom, fullTouc
       const [x, y, z] = subject.head;
       const far = shot.toward * 9;
       const ball = live.ball;
+      const toward: Vec3 = ball && Math.hypot(ball[0] - x, ball[1] - y) > 1.2 ? [ball[0], ball[1], Math.max(ball[2], 0.6) * 0.6 + 0.35] : [x * 0.3, far, 0.7];
       director.follow(null, step);
-      director.look([x, y, z + 0.09], ball && Math.hypot(ball[0] - x, ball[1] - y) > 1.2 ? [ball[0], ball[1], Math.max(ball[2], 0.6) * 0.6 + 0.35] : [x * 0.3, far, 0.7], step, 62);
+      if (director.look([x, y, z + 0.09], toward, 62, step, animate)) invalidate();
       wanted.current.pending = false;
       return;
     }
@@ -136,11 +137,9 @@ function LabelProjector({ board }: { board: LabelBoard }) {
 /**
  * The one canvas of the page: the court at night, or the studio for a swing,
  * and whatever the scene puts there. Children use metres with z up; the root
- * group turns them into three.js's y-up world. It draws on demand and rests
- * while out of sight.
+ * group turns them into three.js's y-up world. It draws on demand only.
  */
-export function StageCanvas({ visible, live, board, camera, background, onLost, children }: {
-  visible: boolean;
+export function StageCanvas({ live, board, camera, background, onLost, children }: {
   live: LiveCast;
   board: LabelBoard;
   camera: StageCameraProps;
@@ -152,7 +151,7 @@ export function StageCanvas({ visible, live, board, camera, background, onLost, 
     <Canvas
       flat
       shadows={{ type: THREE.PCFShadowMap }}
-      frameloop={visible ? "demand" : "never"}
+      frameloop="demand"
       dpr={[1, 2]}
       gl={{ antialias: true, powerPreference: "high-performance" }}
       camera={{ fov: 34, near: 0.1, far: 160, position: [0, 9, 26] }}

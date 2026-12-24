@@ -238,6 +238,26 @@ test("a point is played in 3D from the stored motion, which only an approved pla
   else await expect(stage.getByRole("status")).toContainText("3Dの動きがありません。");
 });
 
+test("a player's swings of a stroke are read under the same rules as a point's motion", async ({ page, request }) => {
+  const { id, sid } = await requestAccess(page);
+  const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
+  const match: components["schemas"]["MatchDetail"] = await (await page.request.get(`${apiOrigin}/v0/matches/m-${matchId}`, { headers })).json();
+  const [{ id: playerId }, generation] = [match.players[0], match.source.generation!];
+  const asked = { generation, playerId, stroke: "forehand" };
+  const route = (query: Record<string, string>) => `/api/matches/m-${matchId}/shot-motions?${new URLSearchParams(query)}`;
+  const without = (key: keyof typeof asked) => Object.fromEntries(Object.entries(asked).filter(([name]) => name !== key));
+
+  expect((await request.get(route(asked))).status()).toBe(401);
+  const shown = await page.request.get(route(asked));
+  expect(shown.status()).toBe(200);
+  expect(shown.headers()["cache-control"]).toMatch(/\bno-store\b/);
+  expect(await shown.json()).toMatchObject(asked);
+  for (const [query, status] of [
+    [{ ...asked, generation: "another" }, 409], [{ ...asked, playerId: "nobody" }, 404], [{ ...asked, stroke: "lob" }, 400],
+    [without("generation"), 400], [without("playerId"), 400], [without("stroke"), 400],
+  ] as const) expect((await page.request.get(route(query))).status(), JSON.stringify(query)).toBe(status);
+});
+
 test("a summary point opens and plays its consented video from the API host", async ({ page, request }, info) => {
   test.skip(!process.env.TENNIS_WEB_BROWSER_MEDIA_ROOT, "Set TENNIS_WEB_BROWSER_MEDIA_ROOT to test local point playback.");
   const { id, sid } = await requestAccess(page);
@@ -258,7 +278,7 @@ test("a summary point opens and plays its consented video from the API host", as
   await page.goto(`${matchUrl}?player=${encodeURIComponent(player.id)}`);
   const pointLink = page.getByRole("region", { name: "試合の流れ" }).getByRole("button", { name: new RegExp(`^ポイント${point.index}:`) });
   await expect(pointLink).toBeVisible();
-  await page.screenshot({ path: info.outputPath("summary.png"), fullPage: true });
+  await page.screenshot({ path: info.outputPath("summary.png") });
   await pointLink.click();
   await expect(page.getByTestId("point-drawer").getByRole("heading", { name: `ポイント ${point.index}`, exact: true })).toBeVisible();
 

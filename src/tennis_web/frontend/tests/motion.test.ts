@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { deflateSync } from "node:zlib";
 
 import rigDescriptor from "../public/body/body.json";
 import { checkPointMotion, checkShotMotions, MotionGenerationMismatch, type PointMotion } from "../src/lib/contract/motion";
@@ -14,7 +15,7 @@ import { demoMatches } from "../src/lib/demo/generate";
 import { demoPointMotion, demoShotMotions, encodeMotionBlock } from "../src/lib/demo/motion";
 import { demoShotPosePage } from "../src/lib/demo/shot-poses";
 import { BODY_JOINTS, type BodyTrack, decodeMotionBlock, inflatePayload, motionBlockBytes } from "../src/lib/motion/block";
-import { ballSteps, personAt, pointClip, sampleBall, shotClips } from "../src/lib/motion/clip";
+import { ballSteps, ballTrail, bodySteps, personAt, pointClip, sampleBall, shotClips } from "../src/lib/motion/clip";
 import { contactJoints, hitterFrame, originAt, toHitter } from "../src/lib/motion/hitter-frame";
 import { emptyPose, JOINT, jointPositions, parseRig, type RigDescriptor, samplePose } from "../src/lib/motion/rig";
 
@@ -163,17 +164,32 @@ test("a pose between two frames lies between them, and a frame without a body is
     { root: [1, 0, 1], pelvis: about(1), valid: true },
   ]);
   const pose = emptyPose();
-  assert.ok(samplePose(motion, 0.25, pose));
+  const steps = bodySteps(motion);
+  assert.deepEqual([...steps], [1, 0, 0, 0]);
+  assert.ok(samplePose(motion, steps, 0.25, pose));
   close(pose.root[0], 0.05);
   const [x, , , , ] = matrix(pose.joints.subarray(0, 4));
   close(x, Math.cos(0.15), 1e-5);
   // Towards the missing frame the last placed one is kept, then nothing is shown.
-  assert.ok(samplePose(motion, 1.4, pose));
+  assert.ok(samplePose(motion, steps, 1.4, pose));
   close(pose.root[0], 0.2);
-  assert.equal(samplePose(motion, 1.6, pose), false);
-  assert.equal(samplePose(motion, 2.4, pose), false);
-  assert.ok(samplePose(motion, 2.6, pose));
+  assert.equal(samplePose(motion, steps, 1.6, pose), false);
+  assert.equal(samplePose(motion, steps, 2.4, pose), false);
+  assert.ok(samplePose(motion, steps, 2.6, pose));
   close(pose.root[0], 1);
+});
+
+test("a figure never glides from one person to the next one in its place", () => {
+  const motion = track([0, 1, 5, 6].map((x) => ({ root: [x, 0, 1], pelvis: [0, 0, 0, 1], valid: true })));
+  // B takes the track over from A at frame 2; nobody is named at frame 3.
+  const people = [{ startFrame: 0, endFrame: 2, playerId: "A" }, { startFrame: 2, endFrame: 3, playerId: "B" }].map((part) => ({ ...part, displayName: null, side: null }));
+  const steps = bodySteps(motion, people);
+  assert.deepEqual([...steps], [1, 0, 0, 0]);
+  const pose = emptyPose();
+  for (const [position, x] of [[0.5, 0.5], [1.4, 1], [1.6, 5], [2.4, 5], [2.6, 6]]) {
+    assert.ok(samplePose(motion, steps, position, pose));
+    close(pose.root[0], x, 1e-5, `at ${position}`);
+  }
 });
 
 test("the ball follows the frames it was seen on; a gap and a jump are not flown through", () => {
@@ -192,6 +208,28 @@ test("the ball follows the frames it was seen on; a gap and a jump are not flown
   assert.equal(sampleBall(clip, steps, 2, spot), false);
   assert.ok(sampleBall(clip, steps, 3.4, spot));
   close(spot[1], 1.5);
+});
+
+test("a trail ends at the drawn ball and starts anew after a gap or a jump", () => {
+  const clip = {
+    fps: 60, ballValid: Uint8Array.from([1, 1, 1, 1, 0, 1]),
+    // Two frames of flight, a jump of 9 m, two more, a gap.
+    ball: Float32Array.from([[0, 0, 1], [0, 0.5, 1], [0, 9.5, 1], [0, 10, 1], [7, 7, 7], [0, 11, 1]].flat()),
+  };
+  const steps = ballSteps(clip);
+  assert.deepEqual([...steps], [1, 0, 1, 0, 0, 0]);
+  const y = (position: number, seconds = 1) => ballTrail(clip, steps, position, seconds).map(({ at }) => at[1]);
+  assert.deepEqual(y(0.5), [0, 0.25]);
+  assert.deepEqual(y(1), [0, 0.5]);
+  // Before the jump the ball waits at its last frame; past the middle it is at the next one, without a line between them.
+  assert.deepEqual(y(1.4), [0, 0.5]);
+  assert.deepEqual(y(1.6), [9.5]);
+  assert.deepEqual(y(2.5), [9.5, 9.75]);
+  assert.deepEqual(y(4), []);
+  assert.deepEqual(y(5), [11]);
+  // Only the frames of the asked time are kept, and each says when it was.
+  assert.deepEqual(y(3, 0.5 / 60), [10]);
+  assert.deepEqual(ballTrail(clip, steps, 2.5, 1).map(({ frame }) => frame), [2, 2.5]);
 });
 
 // ---- The demo's answers, end to end ----------------------------------------
@@ -213,7 +251,7 @@ test("a point's motion keeps every player apart and places a hitter at the ball 
     const hitter = clip.tracks.find(({ people }) => personAt(people, frame)?.playerId === shot.hitter.playerId);
     if (!form || !hitter?.bones) continue;
     const pose = emptyPose();
-    assert.ok(samplePose(hitter.motion, frame, pose));
+    assert.ok(samplePose(hitter.motion, bodySteps(hitter.motion, hitter.people), frame, pose));
     const joints = jointPositions(rig, hitter.bones, pose.root, pose.joints);
     const hips = [0, 1].map((k) => (joints[JOINT.leftHip * 3 + k] + joints[JOINT.rightHip * 3 + k]) / 2);
     assert.ok(Math.hypot(hips[0] - form.hip[0], hips[1] - form.hip[1]) < 0.35, `${shot.id}: the hips stand ${hips} for ${form.hip}`);
@@ -242,7 +280,7 @@ test("in the hitter's frame the ball is met at its measured distance from the hi
     for (const [shotId, clip] of clips) {
       const form = rows.find((row) => row.shotId === shotId)!.contactForm;
       const frame = hitterFrame(rig, clip, form ? [form.hip[0], form.hip[1]] : null);
-      if (!form || frame === null) continue;
+      if (!form) continue;
       assert.equal(frame.forward, form.hip[1] < 0 ? 1 : -1);
       const ball = toHitter(frame.forward, false, originAt(frame, clip.contact), form.ball);
       close(ball[1], form.frontM, 2e-3, `${shotId} front`);
@@ -274,6 +312,17 @@ test("the demo writes blocks as the backend does: they come back unchanged throu
       close(block.ball[frame * 3 + k], ball[frame * 3 + k] / 500, 1e-4);
     }
   }
+});
+
+test("a swing whose body is missing at the contact has no clip; the others of its set keep theirs", async () => {
+  const frames = 5;
+  const [values, ball] = [new Int16Array(frames * 69), { values: new Int16Array(frames * 3), valid: new Uint8Array(frames).fill(1) }];
+  const swings = { whole: [1, 1, 1, 1, 1], elsewhere: [0, 1, 1, 1, 0], atContact: [1, 1, 0, 1, 1] };
+  const blocks = Object.values(swings).map((valid) => encodeMotionBlock([{ values, valid: Uint8Array.from(valid) }], ball, frames));
+  const set = demoShotMotions(match.id, match.players[0].id, "forehand", "best_estimate")!;
+  const shots = Object.keys(swings).map((shotId) => ({ ...set.shots[0], shotId, frames, contactIndex: 2.2, halfTurn: false }));
+  const clips = await shotClips({ ...set, shots, payload: deflateSync(Buffer.concat(blocks)).toString("base64") });
+  assert.deepEqual([...clips.keys()], ["whole", "elsewhere"]);
 });
 
 test("a set without shots has no clips, and an unknown match, player or point no motion", async () => {

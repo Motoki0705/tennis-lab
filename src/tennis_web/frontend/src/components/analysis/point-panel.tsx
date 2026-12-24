@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight, List, X } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { AnalysisPage, PointView } from "@/lib/analysis/page-model";
@@ -41,8 +41,8 @@ export function PointPanel({ page, view, container, nowShotId, onOpen, onClose }
    * panel inside `data-protected-match`, which hides it while access is checked.
    */
   container: HTMLElement | null;
-  /** The shot the stage is playing. */
-  nowShotId: string | null;
+  /** The shot the stage is playing: null before the first contact, undefined while it plays nothing. */
+  nowShotId: string | null | undefined;
   onOpen: (target: DrawerTarget) => void;
   onClose: () => void;
 }) {
@@ -58,15 +58,24 @@ export function PointPanel({ page, view, container, nowShotId, onOpen, onClose }
     const item = items[place + offset];
     if (item) onOpen({ kind: "point", pointId: item.pointId, shotId: item.shotId, list: view.list! });
   };
+  const title = useRef<HTMLHeadingElement>(null);
+  const pointId = view.point?.id ?? null;
+  useEffect(() => {
+    // The pressed control may have gone with its list, or be the last step and disabled now: reading goes on from the title.
+    const on = document.activeElement;
+    if (document.fullscreenElement === null && (on === null || on === document.body || on.matches(":disabled"))) title.current?.focus({ preventScroll: true });
+  }, [open, pointId, place]);
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }} modal={false}>
       <Dialog.Portal container={container}>
         <Dialog.Content
           onInteractOutside={(event) => event.preventDefault()}
-          onOpenAutoFocus={() => {
+          onOpenAutoFocus={(event) => {
             // Focus is still on the control that opened the panel; it gets the focus back on close.
             returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            // Under a stage that fills the screen the panel is out of sight until that ends.
+            if (document.fullscreenElement !== null) event.preventDefault();
           }}
           onCloseAutoFocus={(event) => {
             const target = returnFocus.current;
@@ -81,7 +90,7 @@ export function PointPanel({ page, view, container, nowShotId, onOpen, onClose }
         >
           <div className="flex items-start gap-2 border-b px-4 py-2.5">
             <div className="min-w-0 flex-1">
-              <Dialog.Title className="text-lg leading-tight font-semibold">
+              <Dialog.Title ref={title} tabIndex={-1} className="text-lg leading-tight font-semibold outline-none">
                 {view.point ? (point ? `ポイント ${point.index}` : "ポイントが見つかりません") : view.list?.title}
               </Dialog.Title>
               <Dialog.Description className="truncate text-xs text-muted-foreground">
@@ -95,7 +104,7 @@ export function PointPanel({ page, view, container, nowShotId, onOpen, onClose }
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
             {view.point ? (
               point && (
-                <PointDetail key={point.id} matchId={page.match.id} point={point} shotId={nowShotId ?? view.point.shotId}
+                <PointDetail key={point.id} matchId={page.match.id} point={point} shotId={nowShotId === undefined ? view.point.shotId : nowShotId}
                   onShot={(shotId) => onOpen({ kind: "point", pointId: point.id, shotId, list: view.list ?? undefined })} />
               )
             ) : (

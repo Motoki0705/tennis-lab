@@ -1,7 +1,6 @@
 "use client";
 
-import { ArrowLeft, Loader2, Maximize2, Minimize2, Play, RotateCcw, Undo2 } from "lucide-react";
-import dynamic from "next/dynamic";
+import { ArrowLeft, Maximize2, Minimize2, Play, RotateCcw, Undo2 } from "lucide-react";
 import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { formValue } from "@/lib/analysis/form";
@@ -18,15 +17,16 @@ import { cn } from "@/lib/utils";
 import { LabelBoard } from "./labels";
 import { ReplayControls } from "./replay-controls";
 import { FlatCourt, FlatForm } from "./stage-flat";
+import { StageNotice } from "./stage-notice";
 import { Caption, FormLabels, GLASS, PlayerTags, SetLegend, ToneLegend, type ViewOption, ViewSwitch, ZoneLabels } from "./stage-parts";
 import { SwingControls } from "./swing-controls";
 import type { Shot } from "./three/stage-canvas";
-import { useCoarsePointer, useReducedMotion } from "./use-media";
-import { type MotionProblem, type MotionState, usePointClip } from "./use-motion";
+import { useCanFillScreen, useCoarsePointer, useReducedMotion } from "./use-media";
+import { usePointClip } from "./use-motion";
 import { useSettled } from "./use-settled";
+import { useFolded, useHeight } from "./use-size";
+import { useStageWorld } from "./use-stage-world";
 import { useSwing } from "./use-swing";
-
-const StageWorld = dynamic(() => import("./three/stage-world"), { ssr: false });
 
 /** What the page puts on the stage: the shots of a section, one point played back, or two swings of a stroke. */
 export type StageContent =
@@ -49,15 +49,14 @@ const FORM_VIEWS: ViewOption<FormViewId>[] = [
   { id: "behind", short: "後ろ", name: "後ろから" }, { id: "top", short: "真上", name: "真上から" },
 ];
 
-const PROBLEM: Record<MotionProblem, string> = {
-  missing: "3Dの動きがありません。",
-  "signed-out": "ログインの有効期限が切れました。ページを読み込み直してください。",
-  stale: "集計が更新されました。ページを読み込み直してください。",
-  offline: "つながりません。電波のよい場所で、もう一度お試しください。",
-  failed: "3Dの動きを読み込めませんでした。",
-};
-
 type Phase = "checking" | "ready" | "no-webgl" | "lost" | "failed";
+
+/** Why the drawings stand in for the 3D. */
+const NO_3D = {
+  "no-webgl": "3Dを表示できないブラウザーのため、図で示します。",
+  lost: "3Dの表示が止まったため、図で示します。",
+  failed: "3Dを表示できなかったため、図で示します。",
+};
 
 /** True when the browser can draw 3D. The probe is released at once. */
 function detectWebGL(): boolean {
@@ -91,19 +90,11 @@ function useStable<T>(value: T): T {
   return useMemo(() => value, [text]);
 }
 
-/** The height of an element in steps of 8 pixels while it is on the page, else null. */
-function useHeight(): [number | null, (element: HTMLElement | null) => (() => void) | undefined] {
-  const [height, setHeight] = useState<number | null>(null);
-  const ref = useCallback((element: HTMLElement | null) => {
-    if (!element) return undefined;
-    const observer = new ResizeObserver(() => setHeight(Math.ceil(element.offsetHeight / 8) * 8));
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      setHeight(null);
-    };
-  }, []);
-  return [height, ref];
+/** The value, or while it is kept the one from before. */
+function useKept<T>(value: T, keep: boolean): T {
+  const [last, setLast] = useState(value);
+  if (!keep && last !== value) setLast(value);
+  return keep ? last : value;
 }
 
 /** Room for the caption and for the controls until they are on the page and measured. */
@@ -137,30 +128,6 @@ function captionOf(content: StageContent): { title: string; note: string | null 
   return { title: content.title, note: `${point.context}${point.winnerSide ? ` · ペア${point.winnerSide}の得点` : ""}（${point.causeLabel}）` };
 }
 
-function Waiting({ state, figureFailed, withoutMotion }: { state: MotionState<unknown>; figureFailed: boolean; withoutMotion: string | null }) {
-  if (state.status === "loading") {
-    return (
-      <p role="status" className={cn("flex items-center gap-2 rounded-full px-3 py-1.5 text-xs text-muted-foreground", GLASS)}>
-        <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />選手の動きを読み込んでいます
-      </p>
-    );
-  }
-  const problem = state.status === "problem" ? state.problem : null;
-  const text = problem !== null ? PROBLEM[problem] : figureFailed ? "選手の姿を読み込めませんでした。" : withoutMotion;
-  if (text === null) return null;
-  const again = problem === "failed" || problem === "offline";
-  return (
-    <p role="status" className={cn("pointer-events-auto flex items-center gap-2 rounded-full px-3 py-1.5 text-xs", GLASS)}>
-      {text}
-      {state.status === "problem" && problem !== "missing" && (
-        <button type="button" onClick={again ? state.retry : () => window.location.reload()} className="min-h-8 rounded-full px-2 font-medium text-primary">
-          {again ? "もう一度" : "読み込み直す"}
-        </button>
-      )}
-    </p>
-  );
-}
-
 function CloseButton({ onClose }: { onClose: () => void }) {
   return (
     <button type="button" onClick={onClose} aria-label="ポイントを閉じる"
@@ -171,7 +138,7 @@ function CloseButton({ onClose }: { onClose: () => void }) {
 }
 
 /** The page's 3D stage with its caption, views and playback. It stays mounted while the scenes change. */
-export function Stage({ page, player, content, onReplay, onClose, onShot, onFormShot }: {
+export function Stage({ page, player, content: wanted, onReplay, onClose, onShot, onFormShot }: {
   page: AnalysisPage;
   /** Whose numbers the page shows; null until someone is chosen. */
   player: PlayerCard | null;
@@ -179,35 +146,34 @@ export function Stage({ page, player, content, onReplay, onClose, onShot, onForm
   /** Plays a shot of the scene in its point. */
   onReplay: (shot: SceneShot & { pointId: string }) => void;
   onClose: () => void;
-  /** The shot in play, or null outside a playback. */
-  onShot: (shotId: string | null) => void;
+  /** The shot in play: null before the first contact, undefined while nothing is played back. */
+  onShot: (shotId: string | null | undefined) => void;
   /** Puts another shot of a set on the stage. */
   onFormShot: (key: "a" | "b", shotId: string) => void;
 }) {
   const reduced = useReducedMotion();
   const coarse = useCoarsePointer();
+  const canFill = useCanFillScreen();
   const [phase, setPhase] = useState<Phase>("checking");
   const [attempt, setAttempt] = useState(0);
-  const [visible, setVisible] = useState(true);
+  const fail = useCallback(() => setPhase("failed"), []);
+  const { World } = useStageWorld(phase === "ready", fail);
+  const [figures, setFigures] = useState<"waiting" | "ready" | "failed">("waiting");
+  const [figureAttempt, setFigureAttempt] = useState(0);
   const [wheelZoom, setWheelZoom] = useState(false);
   const [full, setFull] = useState(false);
-  const [figureFailed, setFigureFailed] = useState(false);
   const [layout, setLayout] = useState<FormLayout>("over");
   const [captionPx, captionRef] = useHeight();
   const [footPx, footRef] = useHeight();
   const host = useRef<HTMLDivElement>(null);
   const [board] = useState(() => new LabelBoard());
+  // On a phone the stage can be folded away: nothing plays, changes or is read for it until it is back.
+  const folded = useFolded(host, phase);
+  const content = useKept(wanted, folded);
 
   // The check reads the browser, so it runs after mounting.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setPhase(detectWebGL() ? "ready" : "no-webgl"), [attempt]);
-  useEffect(() => {
-    const element = host.current;
-    if (!element) return;
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "80px" });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [phase]);
   useEffect(() => {
     const onChange = () => setFull(document.fullscreenElement !== null && document.fullscreenElement === host.current);
     document.addEventListener("fullscreenchange", onChange);
@@ -242,7 +208,7 @@ export function Stage({ page, player, content, onReplay, onClose, onShot, onForm
     const range = replayRange(clip, point.shots);
     const shot = at === null ? null : point.shots.find(({ id }) => id === at) ?? null;
     const lead = playing && !reduced ? SHOT_LEAD_SEC : 0;
-    const clock = new PlaybackClock(range.start, range.end, { at: shot ? shot.timeSec - lead : range.start });
+    const clock = new PlaybackClock(range.start, range.end, shot ? { at: shot.timeSec - lead, toward: shot.timeSec } : {});
     return { clip, clock, contacts: point.shots.map(({ timeSec }) => timeSec), still: isStill };
     // A new scene starts its own clock, also for the same point.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -252,6 +218,10 @@ export function Stage({ page, player, content, onReplay, onClose, onShot, onForm
     return () => moment?.clock.pause();
   }, [moment, playing, reduced]);
   const { swing, waiting, withoutMotion } = useSwing(source, phase === "checking" ? null : form, reduced);
+  useEffect(() => {
+    moment?.clock.suspend(folded);
+    swing?.clock.suspend(folded);
+  }, [moment, swing, folded]);
 
   const side = scene ? scene.side : (player?.side ?? "A");
   const courtOptions = scene ? COURT_VIEWS : player ? PLAYER_VIEWS : COURT_VIEWS;
@@ -268,8 +238,8 @@ export function Stage({ page, player, content, onReplay, onClose, onShot, onForm
   const focused = scene?.shots.find(({ shotId }) => shotId === focusId) ?? null;
   const pickedShot = own.picked !== null && focused?.shotId === own.picked ? focused : null;
   const pathsOfPoint = useMemo(() => (content.kind === "replay" ? pointPaths(page, content.point) : null), [content, page]);
-  const [onNow, setOnNow] = useState<string | null>(null);
-  const report = useCallback((shotId: string | null) => {
+  const [onNow, setOnNow] = useState<string | null | undefined>(undefined);
+  const report = useCallback((shotId: string | null | undefined) => {
     setOnNow(shotId);
     onShot(shotId);
   }, [onShot]);
@@ -288,21 +258,30 @@ export function Stage({ page, player, content, onReplay, onClose, onShot, onForm
     const beside = content.kind === "form" ? 20 : 8;
     return { top: top + 14, bottom: bottom + 16, left: beside, right: beside };
   }, [content.kind, top, bottom]);
+  const reading = (form ? waiting : motion) ?? { status: "idle" as const };
+  const in3D = phase === "checking" || phase === "ready";
   const notice = (
-    <Waiting state={(form ? waiting : motion) ?? { status: "idle" }} figureFailed={figureFailed}
-      withoutMotion={withoutMotion.length > 0 ? `${withoutMotion.map(({ label }) => label).join("と")}のこの1本は、3Dの動きがありません。` : null} />
+    <StageNotice
+      motion={reading}
+      figures={{ failed: in3D && figures === "failed", retry: () => { setFigures("waiting"); setFigureAttempt((n) => n + 1); } }}
+      loading={reading.status === "loading" || (in3D && (World === null || (figures === "waiting" && (form ? swing : moment) !== null)))}
+      withoutMotion={withoutMotion.length > 0 ? `${withoutMotion.map(({ label }) => label).join("と")}のこの1本は、3Dの動きがありません。` : null}
+    />
   );
   if (phase === "no-webgl" || phase === "lost" || phase === "failed") {
+    // When a second try fails too, the page may be older than the files it asks for.
+    const reload = phase === "failed" && attempt > 0;
     return (
-      <div className="flex h-full flex-col gap-2 bg-background px-3 pt-2 pb-3 lg:px-5 lg:pt-4" data-testid="stage" data-stage-phase={phase} data-stage-scene={sceneId}>
+      <div ref={host} inert={folded} className="flex h-full flex-col gap-2 overflow-hidden bg-background px-3 pt-2 pb-3 lg:px-5 lg:pt-4" data-testid="stage" data-stage-phase={phase} data-stage-scene={sceneId}>
         <div className="flex items-start gap-2">
           {replay?.closable && <CloseButton onClose={onClose} />}
           <Caption {...caption}>{form && <SetLegend scene={form} />}</Caption>
           <p role="status" className="max-w-44 shrink-0 text-right text-[11px] leading-snug text-muted-foreground">
-            {phase === "no-webgl" ? "3Dを表示できないブラウザーのため、図で示します。" : "3Dの表示が止まったため、図で示します。"}
+            {NO_3D[phase]}
             {phase !== "no-webgl" && (
-              <button type="button" onClick={() => setAttempt((n) => n + 1)} className="mt-1 ml-auto flex min-h-9 items-center gap-1 rounded-full border px-3 text-foreground">
-                <RotateCcw className="size-3.5" aria-hidden />3Dをもう一度試す
+              <button type="button" onClick={() => (reload ? window.location.reload() : setAttempt((n) => n + 1))}
+                className="mt-1 ml-auto flex min-h-9 items-center gap-1 rounded-full border px-3 text-foreground">
+                <RotateCcw className="size-3.5" aria-hidden />{reload ? "ページを読み込み直す" : "3Dをもう一度試す"}
               </button>
             )}
           </p>
@@ -322,13 +301,12 @@ export function Stage({ page, player, content, onReplay, onClose, onShot, onForm
   const hiddenId = player && !form && courtView === "eyes" ? player.id : null;
   const values = form && { a: valueText(form, 0), b: valueText(form, 1) };
   return (
-    <div ref={host} className="relative isolate h-full overflow-hidden bg-background select-none" data-testid="stage" data-stage-phase={phase} data-stage-scene={sceneId}
+    <div ref={host} inert={folded} className="relative isolate h-full overflow-hidden bg-background select-none" data-testid="stage" data-stage-phase={phase} data-stage-scene={sceneId}
       onPointerDown={() => setWheelZoom(true)} onPointerLeave={() => setWheelZoom(false)}>
       <div className="absolute inset-0" aria-hidden>
-        {phase === "ready" && (
-          <Boundary key={attempt} onError={() => setPhase("failed")}>
-            <StageWorld
-              visible={visible}
+        {phase === "ready" && World && (
+          <Boundary key={attempt} onError={fail}>
+            <World
               board={board}
               camera={{
                 shot: camera, nonce: `${sceneId}:${form ? `${formViewId}:${layout}` : courtView}:${own.turn}`, place, covered,
@@ -341,7 +319,8 @@ export function Stage({ page, player, content, onReplay, onClose, onShot, onForm
               shots={drawn && { ...drawn, focusId, coarse, onHover: setHovered, onPick: setPicked }}
               form={form && swing && { scene: form, swing, view: formViewId, layout, coarse, onPick: onFormShot }}
               onLost={() => setPhase("lost")}
-              onFigureFailed={() => setFigureFailed(true)}
+              figureAttempt={figureAttempt}
+              onFigures={setFigures}
             />
           </Boundary>
         )}
@@ -372,11 +351,13 @@ export function Stage({ page, player, content, onReplay, onClose, onShot, onForm
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {form ? <ViewSwitch value={formViewId} options={FORM_VIEWS} onChange={showView} /> : <ViewSwitch value={courtView} options={courtOptions} onChange={showView} />}
-          <button type="button" aria-label={full ? "全画面を終える" : "全画面で見る"}
-            onClick={() => (full ? document.exitFullscreen() : host.current?.requestFullscreen?.())}
-            className={cn("pointer-events-auto hidden size-10 place-items-center rounded-full outline-none hover:bg-white/15 focus-visible:ring-3 focus-visible:ring-ring/60 sm:grid", GLASS)}>
-            {full ? <Minimize2 className="size-4.5" aria-hidden /> : <Maximize2 className="size-4.5" aria-hidden />}
-          </button>
+          {canFill && (
+            <button type="button" aria-label={full ? "全画面を終える" : "全画面で見る"}
+              onClick={() => (full ? document.exitFullscreen() : host.current!.requestFullscreen())}
+              className={cn("pointer-events-auto hidden size-10 place-items-center rounded-full outline-none hover:bg-white/15 focus-visible:ring-3 focus-visible:ring-ring/60 sm:grid", GLASS)}>
+              {full ? <Minimize2 className="size-4.5" aria-hidden /> : <Maximize2 className="size-4.5" aria-hidden />}
+            </button>
+          )}
         </div>
       </div>
       {scene && <div ref={footRef} className="pointer-events-none absolute bottom-2.5 left-3 lg:bottom-4 lg:left-5"><ToneLegend scene={scene} /></div>}

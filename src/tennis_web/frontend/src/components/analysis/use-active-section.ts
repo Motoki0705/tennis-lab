@@ -32,6 +32,7 @@ export function useActiveSection(enabled: boolean, chips: RefObject<HTMLElement 
 
   useEffect(() => {
     if (!enabled) return;
+    const atEnd = () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
     let frame = 0;
     const update = () => {
       frame = 0;
@@ -39,9 +40,11 @@ export function useActiveSection(enabled: boolean, chips: RefObject<HTMLElement 
       const holding = held.current;
       if (holding) {
         const at = top(holding.id);
-        const off = at === null ? Infinity : Math.abs(at - holding.top);
-        if (off <= HOLD) holding.reached = true;
+        const off = at === null ? Infinity : at - holding.top;
+        if (Math.abs(off) <= HOLD) holding.reached = true;
         else if (holding.reached) held.current = null;
+        // The text ends before the section gets to the top: it has arrived where it is.
+        else if (at !== null && off > 0 && atEnd()) held.current = { id: holding.id, top: at, reached: true };
         if (held.current) return setActive(holding.id);
       }
       const edge = Math.max(0, chips.current?.getBoundingClientRect().bottom ?? 0);

@@ -183,6 +183,33 @@ test("the player bar stays on top with the menu, and its chips jump to each sect
   await expect(menu).toBeFocused();
 });
 
+test("the keyboard goes on from the title of the panel when the pressed control is gone", async ({ page }) => {
+  await openAsFirstPlayer(page);
+  await jump(page, "ショット");
+  const shots = page.locator("#section-shots");
+  // A cell with several shots, so that its list has a last step.
+  await shots.getByRole("button", { name: /: (?!1本)\d+本中/ }).first().press("Enter");
+  const opener = shots.getByTestId("part-row").getByRole("button", { name: "ポイントで見る" });
+  await opener.press("Enter");
+  const items = drawer(page).getByRole("list").getByRole("button");
+  const title = drawer(page).getByRole("heading").first();
+  await expect(items.nth(1)).toBeVisible();
+  await items.nth((await items.count()) - 2).press("Enter");
+  await expect(title).toBeFocused();
+  await expect(title).toHaveText(/^ポイント \d+$/);
+  // The last step disables its own button.
+  const next = drawer(page).getByRole("button", { name: "次へ" });
+  await next.press("Enter");
+  await expect(next).toBeDisabled();
+  await expect(title).toBeFocused();
+  await drawer(page).getByRole("button", { name: /^一覧/ }).press("Enter");
+  await expect(items.first()).toBeVisible();
+  await expect(title).toBeFocused();
+  // Closing it goes back to the button that opened it.
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+});
+
 test("a number that is chosen is compared between the four players, and its shots are on the stage", async ({ page }) => {
   const player = await openAsFirstPlayer(page);
   await jump(page, "数値");

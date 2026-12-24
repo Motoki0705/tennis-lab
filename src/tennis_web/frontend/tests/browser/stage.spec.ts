@@ -81,12 +81,21 @@ test("a point plays on the stage with its balls in step with the list, and closi
     await replay(page).getByRole("button", { name: "次の球" }).click();
     await expect.poll(() => ballNow(page)).toBe(ball + 1);
   }
-  // A ball chosen in the list is the one the stage goes to.
-  await shots.first().click();
-  await expect.poll(() => ballNow(page)).toBe(1);
+  // A ball chosen in the list is the one the stage goes to, from the moment before its contact on.
+  await shots.nth(1).click();
+  await expect.poll(() => ballNow(page)).toBe(2);
+  await expect(shots.nth(1)).toHaveAttribute("aria-current", "true");
 
   await replay(page).getByRole("button", { name: "再生の速さ: 1倍" }).click();
-  await expect(replay(page).getByRole("button", { name: "再生の速さ: 1/2" })).toBeVisible();
+  await replay(page).getByRole("button", { name: "再生の速さ: 1/2" }).click();
+  await expect(replay(page).getByRole("button", { name: "再生の速さ: 1/4" })).toBeVisible();
+  // While it plays, every press goes one ball further.
+  await expect(replay(page).getByRole("button", { name: "止める" })).toBeVisible();
+  const on = async (step: "前の球" | "次の球") => {
+    await replay(page).getByRole("button", { name: step }).click();
+    return ballNow(page);
+  };
+  expect([await on("前の球"), await on("次の球"), await on("次の球"), await on("前の球")]).toEqual([1, 2, 3, 2]);
   await atRest(page);
   for (const view of ["選手を追いかける", "選手の目線", "真上から", "コートの後ろから"]) {
     await stage(page).getByRole("radio", { name: view }).click();
@@ -102,24 +111,28 @@ test("a point plays on the stage with its balls in step with the list, and closi
   expect(errors).toEqual([]);
 });
 
+/** Presses on the serves of the scene until one is met: they cross the middle of the picture. */
+async function pressServe(page: Page, tap = false) {
+  await expect(async () => {
+    const box = (await stage(page).boundingBox())!;
+    for (let row = 4; row <= 8; row++) {
+      for (let column = 3; column <= 7; column++) {
+        const [x, y] = [box.x + (box.width * column) / 10, box.y + (box.height * row) / 10];
+        await (tap ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+        if (await page.getByTestId("stage-callout").getByRole("button", { name: "再生" }).isVisible()) return;
+      }
+    }
+    throw new Error("No serve was met.");
+  }).toPass();
+}
+
 test("a ball of a scene says what it was when it is pressed, and plays in its point", async ({ page, isMobile }) => {
   await atRest(page);
   await openAsFirstPlayer(page);
   await jump(page, "サーブ");
   await expectPicture(page);
-  const box = (await stage(page).boundingBox())!;
+  await pressServe(page, isMobile);
   const callout = page.getByTestId("stage-callout");
-  // The serves cross the middle of the picture; one of these places meets a line.
-  await expect(async () => {
-    for (let row = 4; row <= 8; row++) {
-      for (let column = 3; column <= 7; column++) {
-        const [x, y] = [box.x + (box.width * column) / 10, box.y + (box.height * row) / 10];
-        await (isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
-        if (await callout.getByRole("button", { name: "再生" }).isVisible()) return;
-      }
-    }
-    throw new Error("No serve was met.");
-  }).toPass();
   await expect(callout).toContainText(/サーブ/);
   await callout.getByRole("button", { name: "再生" }).click();
   await expectScene(page, /^point:/);
@@ -241,6 +254,60 @@ test("a motion that cannot be read says why, and is read again on request", asyn
   await expect(stage(page).getByRole("status")).toHaveCount(0);
 });
 
+test("figures that cannot be read say so until they are read", async ({ page }) => {
+  await atRest(page);
+  const figures = "**/body/body.bin*";
+  await page.route(figures, (route) => route.abort());
+  await openAsFirstPlayer(page);
+  const status = stage(page).getByRole("status");
+  await expect(status).toContainText("選手の姿を読み込めませんでした。");
+  // Trying again without a connection says the same; with one the figures come and the words go.
+  await status.getByRole("button", { name: "もう一度" }).click();
+  await expect(status).toContainText("選手の姿を読み込めませんでした。");
+  await page.unroute(figures);
+  await status.getByRole("button", { name: "もう一度" }).click();
+  await expect(status).toHaveCount(0);
+  await expectPicture(page);
+});
+
+test("a 3D part that does not arrive leaves the drawings, and is fetched again on request", async ({ page }) => {
+  await atRest(page);
+  let away = true;
+  // The files are named by their contents, so the 3D library is known by its own words.
+  await page.route("**/_next/static/chunks/*.js", async (route) => {
+    const response = await route.fetch();
+    if (away && (await response.text()).includes("THREE.WebGLRenderer")) await route.abort();
+    else await route.fulfill({ response });
+  });
+  await page.goto("/matches/demo-001?player=A1&point=demo-001-p5");
+  await expect(stage(page)).toHaveAttribute("data-stage-phase", "failed");
+  await expect(stage(page).getByRole("status")).toContainText("3Dを表示できなかったため、図で示します。");
+  await expect(stage(page).locator("[data-flat-shot]").first()).toBeAttached();
+  away = false;
+  await stage(page).getByRole("button", { name: "3Dをもう一度試す" }).click();
+  await expect(replay(page)).toBeVisible();
+  await expectPicture(page);
+});
+
+test("a shot played from a stage that fills the screen does not hand the keyboard to the hidden panel", async ({ page, isMobile }) => {
+  test.skip(isMobile, "a phone has no room for the button");
+  await atRest(page);
+  await openAsFirstPlayer(page);
+  await jump(page, "サーブ");
+  await expectPicture(page);
+  await stage(page).getByRole("button", { name: "全画面で見る" }).click();
+  await expect(stage(page).getByRole("button", { name: "全画面を終える" })).toBeVisible();
+  await pressServe(page);
+  await page.getByTestId("stage-callout").getByRole("button", { name: "再生" }).click();
+  await expectScene(page, /^point:/);
+  await expect(replay(page)).toBeVisible();
+  // The panel's close button would take the space bar.
+  await page.keyboard.press("Space");
+  await expectScene(page, /^point:/);
+  await stage(page).getByRole("button", { name: "全画面を終える" }).click();
+  await expect(drawer(page).getByTestId("point-detail")).toBeVisible();
+});
+
 test("with reduced motion nothing plays until it is asked to", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openAsFirstPlayer(page, "demo-003");
@@ -289,9 +356,27 @@ test("on a phone the stage folds away for the text and opens again for a point",
   await openAsFirstPlayer(page);
   const height = async () => (await stage(page).boundingBox())?.height ?? 0;
   expect(await height()).toBeGreaterThan(250);
+  const slider = replay(page).locator("input");
+  await expect.poll(() => seconds(slider)).toBeGreaterThan(0);
   await page.getByRole("button", { name: /^3D ?をたたむ$/ }).click();
   await expect.poll(height).toBeLessThan(2);
-  await expect(page.getByRole("button", { name: /^3D ?を開く$/ })).toHaveAttribute("aria-expanded", "false");
+  const open = page.getByRole("button", { name: /^3D ?を開く$/ });
+  await expect(open).toHaveAttribute("aria-expanded", "false");
+  // Folded away it cannot be reached and stands still; what the reader goes on to is shown when it is back.
+  await expect(stage(page)).toHaveAttribute("inert");
+  const folded = await seconds(slider);
+  await page.waitForTimeout(700);
+  expect(await seconds(slider)).toBe(folded);
+  await open.click();
+  await expect(stage(page)).not.toHaveAttribute("inert");
+  await expect.poll(() => seconds(slider)).toBeGreaterThan(folded);
+  await page.getByRole("button", { name: /^3D ?をたたむ$/ }).click();
+  await jump(page, "サーブ");
+  await expectScene(page, /^opening:/);
+  await open.click();
+  await expectScene(page, /^serve:/);
+  await page.getByRole("button", { name: /^3D ?をたたむ$/ }).click();
+  await jump(page, "流れ");
   await page.locator("[data-point-dot]").first().click();
   await expect.poll(height).toBeGreaterThan(250);
   // The panel lies under the stage, so both can be used.
