@@ -14,6 +14,7 @@ import time
 import traceback
 from contextlib import ExitStack, suppress
 from pathlib import Path
+from typing import Any
 
 from probes import (
     DRIVE_CONFIG,
@@ -86,9 +87,9 @@ class Job:
         self.record = self.run / "record"
         self.status_path = self.record / "status.json"
         self.scratch = None
-        self.status = None
+        self.status: Any = None
         self.env = os.environ.copy()
-        self.cancellation = None
+        self.cancellation: Any = None
         self.lock = threading.Lock()
         self.stop_watch = threading.Event()
         self.wake_watch = threading.Event()
@@ -334,7 +335,7 @@ class Job:
         return max(0, min(started + HEARTBEAT_SECONDS, cutoff) - now)
 
     def _watch_record(self):
-        delay = HEARTBEAT_SECONDS
+        delay: float = HEARTBEAT_SECONDS
         try:
             while not self.stop_watch.is_set():
                 self.wake_watch.wait(delay)

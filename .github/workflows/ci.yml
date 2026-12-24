@@ -43,8 +43,8 @@ jobs:
         run: uv sync --locked --no-group gpu --group cpu
       - name: Lint
         run: .venv/bin/python -m spin lint
-      - name: Type-check scripts and operations code
-        run: .venv/bin/python -m mypy --follow-imports=skip scripts .agents/ops
+      - name: Type-check scripts, operations code and skills
+        run: .venv/bin/python -m mypy --follow-imports=skip scripts .agents
       - name: Check names, attributes and arguments across modules
         run: .venv/bin/python -m spin typecheck --cross-module
       - name: Check the repository structure

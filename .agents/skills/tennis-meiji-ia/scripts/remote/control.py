@@ -216,8 +216,8 @@ if __name__ == "__main__":
     os.umask(0o077)
     try:
         action, arguments = sys.argv[1:]
-        reply = {"cancel": cancel, "cleanup": cleanup, "finish": finish, "bootstrap": bootstrap}[action](
-            **json.loads(arguments))
+        actions: dict = {"cancel": cancel, "cleanup": cleanup, "finish": finish, "bootstrap": bootstrap}
+        reply = actions[action](**json.loads(arguments))
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         detail = exc.strerror if isinstance(exc, OSError) else str(exc)
         print(json.dumps({"reason": getattr(exc, "reason", "control_failed"), "detail": detail}))
