@@ -110,11 +110,12 @@ def main() -> None:
     if args.check_config:
         check(overrides(args, args.campaign.resolve(), args.main_root.resolve()))
         return
+    # One run keeps one CPU thread busy and the GPU about 60 %, so two may share it.
     if (
         os.environ.get("TENNIS_RUN_ID") is None
-        or os.environ.get("TENNIS_GPU_RESOURCE") != "all"
+        or os.environ.get("TENNIS_GPU_RESOURCE") not in {"all", "half"}
     ):
-        raise RuntimeError("Training must own the GPU through the training queue.")
+        raise RuntimeError("Training must run through the training queue.")
     campaign, main_root = (
         args.campaign.resolve(strict=True),
         args.main_root.resolve(strict=True),
