@@ -52,6 +52,46 @@ def test_relative_path_resolves_paths(tmp_path: Path) -> None:
     assert relative_path(child, root) == "a/b.txt"
 
 
+def test_json_value_converts_nested_values_to_new_plain_containers() -> None:
+    from collections import OrderedDict
+    from dataclasses import dataclass
+    from enum import StrEnum
+
+    import numpy as np
+
+    from src.utils.io import json_value
+
+    class Unit(StrEnum):
+        METRE = "m"
+
+    @dataclass
+    class Sample:
+        location: Path
+        values: tuple[object, ...]
+
+    rows = [[1, 2.5, None, True, "text"], []]
+    value = {
+        "rows": rows,
+        3: {"nested": {"flag": False}},
+        "mapping": OrderedDict([(Path("key"), np.float32(0.5))]),
+        "sample": Sample(Path("a/b"), (np.int64(4), Unit.METRE, np.eye(2, dtype=int))),
+        "strings": [np.str_("numpy"), np.bool_(True)],
+    }
+    converted = json_value(value)
+    rows[0].append("added later")
+    rows.append(["added later"])
+
+    assert converted == {
+        "rows": [[1, 2.5, None, True, "text"], []],
+        "3": {"nested": {"flag": False}},
+        "mapping": {"key": 0.5},
+        "sample": {"location": "a/b", "values": [4, "m", [[1, 0], [0, 1]]]},
+        "strings": ["numpy", True],
+    }
+    assert [type(leaf) for leaf in converted["strings"]] == [str, bool]
+    assert type(converted["mapping"]["key"]) is float
+
+
 def test_strict_atomic_artifact_json_keeps_previous_value_on_failure(
     tmp_path: Path,
 ) -> None:

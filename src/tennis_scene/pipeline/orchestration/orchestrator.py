@@ -327,7 +327,7 @@ class TennisSceneOrchestrator:
         try:
             shared = self.prepare_video_court()
             if shared is not None:
-                shared.bind(source)
+                shared.check_source(source)
                 self.last_receipt['video_court'] = {'directory': str(shared.root), 'artifact_digest': shared.digest,
                                                    'camera_digests': shared.manifest['cameras'],
                                                    'drift_artifact': drift_identity(shared),

@@ -95,6 +95,7 @@ from src.tennis_scene.pipeline.imports import external_ball_geometry
 from src.tennis_scene.pipeline.orchestration.identity_publication import (
     publish_tracked_video,
 )
+from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
@@ -231,7 +232,7 @@ def _camera_fixture(monkeypatch, calls):
         CAMERAS[0],
         dict.fromkeys(CAMERAS),
     )
-    court = SimpleNamespace(
+    court: Any = SimpleNamespace(
         digest="a" * 64,
         manifest={
             "dataset_id": "match_001",
@@ -1216,6 +1217,19 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
         media=SimpleNamespace(source=source),
     )
 
+    events: list[str] = []
+    court: Any = SimpleNamespace(
+        manifest={"cameras": dict.fromkeys(CAMERAS, "a" * 64)},
+        check_source=_accept,
+        verify=lambda: events.append("verify the court"),
+    )
+    runtime = replace(
+        runtime,
+        video_court=VideoArtifactConfig(
+            "load", tmp_path / "court", "match_001", "match_001", None, None, "a" * 64, False
+        ),
+    )
+
     def check_plan(plan, *, batching):
         expected = {
             "court_calibration",
@@ -1232,10 +1246,11 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
         }
         assert {name for _, name in plan.required} == expected
         assert {name for _, name in plan.nodes} == expected
-        return SimpleNamespace(plan=plan, run=lambda: None)
+        return SimpleNamespace(plan=plan, run=lambda: events.append("run the models"))
 
     monkeypatch.setattr(geometry_stage, "PlanExecutor", check_plan)
-    geometry_stage.observe((clip,), runtime, None, "fixture-code")
+    geometry_stage.observe((clip,), runtime, court, "fixture-code")
+    assert events == ["run the models", "verify the court"]
 
 
 @pytest.mark.parametrize("model", ["unknown-model", "gpt-6.1-tera", "gpt-6.1-terra"])
