@@ -361,5 +361,12 @@ def test_a_silent_connection_neither_blocks_nor_restarts_a_download(
     assert requested == ["from 0", f"from {len(CONTENT) // 2}"]
 
     requested.clear()
-    with pytest.raises(drive.DriveToolError, match="timeout"):
-        backend.read("test:big.bin")
+    # rclone 1.60 gives up on a silent read, and 1.76 continues where it stopped.
+    # Neither may return only the first half.
+    try:
+        content = backend.read("test:big.bin")
+    except drive.DriveToolError as error:
+        assert "timeout" in str(error)
+    else:
+        assert content == CONTENT
+        assert requested == ["from 0", f"from {len(CONTENT) // 2}"]
