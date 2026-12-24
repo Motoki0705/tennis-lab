@@ -15,6 +15,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
     has_scene_index_schema,
     read_component_descriptor,
 )
+from src.tennis_scene.pipeline.storage.scene_source import scene_videos
 from src.utils.checksum import dual_sha256
 
 
@@ -29,7 +30,7 @@ class StoreCase:
             raise ValueError("Unsupported scene index schema")
         self.index_sha256 = dual_sha256(self.index)
         self.source = self.document["source"]
-        self.videos = self.source["videos"]
+        self.videos = scene_videos(self.root, self.source)
         self.camera_ids = [video["camera_id"] for video in self.videos]
         if len(set(self.camera_ids)) != len(self.camera_ids) or len(self.videos) < 2:
             raise ValueError("Review needs unique multi-view cameras")

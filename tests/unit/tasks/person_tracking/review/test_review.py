@@ -12,9 +12,17 @@ import pytest
 from src.tasks.person_tracking.review.model import runs
 from src.tasks.person_tracking.review.service import TrackingReviewService
 from src.tasks.person_tracking.review.sources import (
+    SELECTION_CONTRACT,
+    TRACKS_CONTRACT,
     CheckedFile,
 )
 from src.tasks.person_tracking.scripts.review_dataset import PATH_BOUNDARY
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingModule,
+)
+from src.tennis_scene.pipeline.components.people.player_selection import (
+    PlayerSelectionModule,
+)
 from src.utils.configuration.inventory import EXPECTED_RUNTIME_BOUNDARIES
 from tests.support.tasks.person_tracking.review import (
     campaign_fixture as campaign_fixture,
@@ -124,6 +132,12 @@ def test_campaign_pair_and_unused_references_are_explicit(
         TrackingReviewService(resolver=resolver(tmp_path), pose_datasets=(tmp_path,))
     with pytest.raises(ValueError, match="Supply"):
         TrackingReviewService(resolver=resolver(tmp_path))
+
+
+def test_component_reader_accepts_what_the_pipeline_publishes_now() -> None:
+    tracks, selection = PersonTrackingModule.io, PlayerSelectionModule.io
+    assert (tracks.output_schema, tracks.version) == TRACKS_CONTRACT
+    assert (selection.output_schema, selection.version) == SELECTION_CONTRACT
 
 
 def test_checked_file_detects_mutation(tmp_path: Path) -> None:
