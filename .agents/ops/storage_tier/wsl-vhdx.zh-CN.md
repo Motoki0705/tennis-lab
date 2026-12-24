@@ -71,12 +71,14 @@ runner_service="$(sudo cat /opt/actions-runner/.service)" || exit 1
 system_units=(tennis-lab-training-queue.service "$runner_service")
 user_units=(
     tennis-lab-{d-capacity,gpu-queue}.service
-    tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup}.{timer,service}
+    tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup,web-backup}.{timer,service}
+    tennis-web-production-{api,tunnel}.service
 )
 fields=Id,LoadState,UnitFileState,ActiveState,FragmentPath
 sudo systemctl show --property="$fields" "${system_units[@]}"
 systemctl --user show --property="$fields" "${user_units[@]}"
 systemctl --user list-units --all 'tennis-lab-*.service' 'tennis-lab-*.timer'
+docker inspect --format '{{.Name}} {{.State.Status}} {{.HostConfig.RestartPolicy.Name}}' tennis-web-production-db
 ```
 
 runner 的 unit 名称来自安装脚本读取的文件。watchdog 是 #2372 中的 user service。
@@ -91,12 +93,31 @@ storage-tier timer 设置了 `Persistent=true`，启动 timer 时可能补执行
 同时结束或暂停现有的本地任务和其他定时启动程序。
 [本地 queue 操作](../../skills/training-queue/SKILL.md#subcommands)
 
+停止公开网站。停机时间就是开头估算的整个维护时间，需事先告知用户。先停止隧道和 API，
+做一次[数据库备份](../web_backup/README.md)，再停止数据库容器。下一步的 drop-in 也会跳过备份，因此在此之前完成。
+任一命令失败时，后面的命令不会执行。最后一行不是 `exited 0` 时，先排除原因再继续。
+
+```bash
+backup=$(sed -n 's/^TENNIS_WEB_BACKUP_DIR=//p' ~/.config/tennis-web-production/backup.env)
+started=$(date -u +%Y%m%dT%H%M%SZ) &&
+  systemctl --user stop tennis-web-production-tunnel.service tennis-web-production-api.service &&
+  systemctl --user start tennis-lab-web-backup.service &&
+  last=$(ls "$backup" | grep -E '^[0-9]{8}T[0-9]{6}Z$' | tail -1) &&
+  echo "started $started, backup $last" &&
+  [[ ! "$last" < "$started" ]] &&
+  (cd "$backup/$last" && sha256sum -c SHA256SUMS) &&
+  docker stop --timeout 60 tennis-web-production-db &&
+  docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' tennis-web-production-db   # exited 0
+```
+
+该容器使用 `restart=unless-stopped`，但用 `docker stop` 停止后，再次启动 Ubuntu 时不会自动运行。
+
 在下列各目录中新建并记录 `zz-tennis-lab-vhdx-maintenance.conf`，需要时先创建目录。
 使用运行 user unit 的用户的 `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user`。
 如果已存在同名文件，先检查上次维护的状态。
 
 - 每个已记录且已安装的 system unit 的 `/etc/systemd/system/<unit>.d/`。
-- 用户配置目录中的 `tennis-lab-.service.d/` 和 `tennis-lab-.timer.d/`。
+- 用户配置目录中的 `tennis-lab-.service.d/`、`tennis-lab-.timer.d/` 和 `tennis-web-production-.service.d/`。
   systemd 将这些带短横线的前缀 drop-in 应用于匹配的 user unit。
 
 ```ini
@@ -125,7 +146,7 @@ systemctl --user stop 'tennis-lab-*.service'
 用 `systemctl show --property=Id,LoadState,ActiveState,DropInPaths <unit>` 检查记录中的 system unit，
 检查 user unit 时加 `--user`。确认每个已安装且可启动的 unit 都加载了维护 drop-in 并处于 inactive。
 用相同 scope 的 `systemctl cat <unit>` 核对已加载配置中的条件。
-同时确认临时 queue、worker 监控已停止，Windows keepalive 已禁用。维护期间**每次**启动 Ubuntu 后立即复查。
+同时确认临时 queue、worker 监控已停止，生产数据库容器为 `exited`，Windows keepalive 已禁用。维护期间**每次**启动 Ubuntu 后立即复查。
 遇到意外启动时先处理，再执行 trim 或验证。
 
 ## 备份、trim 和 compact
@@ -261,6 +282,19 @@ systemctl --user stop 'tennis-lab-*.service'
 完成 D: 上的验证后，包括从备份恢复后的验证，仅删除已经记录的维护 drop-in。
 运行 `sudo systemctl daemon-reload` 和 `systemctl --user daemon-reload`，将 `UnitFileState` 与原记录核对。
 若关机前使用了 `systemctl enable --runtime <unit>` 等临时设置，在原 scope 中恢复。
+
+按数据库、API、隧道的顺序恢复公开网站。`web-backup` 可能立即补跑错过的备份，因此在启动 timer 之前先启动数据库。
+
+```bash
+port=$(sed -n 's/^TENNIS_WEB_API_PORT=//p' ~/.config/tennis-web-production/api.env)
+docker start tennis-web-production-db &&
+  timeout 60 bash -c 'until docker exec tennis-web-production-db pg_isready -U tennis_web_builder -d tennis_web_dev; do sleep 1; done' &&
+  systemctl --user start tennis-web-production-api.service &&
+  curl --fail --retry 180 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/healthz" &&   # {"status":"ok"}
+  systemctl --user start tennis-web-production-tunnel.service
+```
+
+确认公开网站能打开比赛列表和比赛页面，再通知用户已恢复。
 
 对于维护前处于 active 的 unit，system unit 通过带 sudo 的 `systemctl start <unit>` 恢复，
 user unit 通过 `systemctl --user start <unit>` 恢复。如果此前运行了 watchdog，先启动它并确认

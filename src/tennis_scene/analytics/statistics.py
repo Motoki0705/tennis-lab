@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import replace
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import Any, Literal
 
 from src.tennis_scene.analytics.facts.contracts import Decision, FactKind, FactLedger
 from src.tennis_scene.analytics.facts.policy import FactPolicy
@@ -145,6 +145,14 @@ def aggregate_statistics(
     )
 
 
+@dataclass(frozen=True)
+class FirstServe:
+    """A first serve in the practical ``serve.first_in_rate`` of a player."""
+
+    player: str
+    result: Literal["in", "fault"]
+
+
 class PracticalPopulation:
     """Metric populations evaluated from the scope's single practical reading."""
 
@@ -170,6 +178,30 @@ class PracticalPopulation:
         self.serves = tuple(observe_serves(tables, data))
         held_clips = {point.clip_id for point in data.points if point.sequence_point_ids and point.id is None}
         self.orphans = tuple(point for point in data.orphan_shot_groups if point.clip_id not in held_clips)
+
+    @classmethod
+    def of_match(cls, tables: Tables, data: StatisticsInput, policy: InputPolicy) -> PracticalPopulation:
+        """The population behind the practical values that this policy saves for the whole match."""
+        outcome_gt = policy.outcome_gt
+        return cls(
+            tables, data, sequence=policy.mode == ANNOTATED_SEQUENCE, clip_subset=None,
+            reference_below_high=outcome_gt is not None and outcome_gt.reference_below_high,
+        )
+
+    def first_serves(self) -> dict[int, FirstServe]:
+        """Find the serve attempts that ``serve.first_in_rate`` counts for its players.
+
+        The number of an attempt is not enough to tell them: the rate also needs a
+        usable basis for it, a known result and agreement within the point. Of
+        several agreeing attempts, the earliest stands for the point.
+        """
+        definition = METRIC_DEFINITIONS["serve.first_in_rate"]
+        return {
+            min(sample.attempts): FirstServe(player, "in" if sample.numerator_ids else "fault")
+            for player in self.data.players
+            for sample in self.samples(definition, Subject("player", player), {})
+            if sample.numerator_ids is not None
+        }
 
     def samples(self, definition: MetricDefinition, subject: Subject, filters: Row) -> Iterable[Sample]:
         metric = definition.metric_id

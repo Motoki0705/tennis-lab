@@ -80,6 +80,7 @@ class AccadCoco17Adapter:
         regressor = self._coco17_regressor()
         betas = np.asarray(source.betas[: int(model.num_betas)], dtype=np.float32)
         joints: list[torch.Tensor] = []
+        pelvis: list[torch.Tensor] = []
         with torch.no_grad():
             for start in range(0, source.frame_count, batch_size):
                 end = min(start + batch_size, source.frame_count)
@@ -112,7 +113,7 @@ class AccadCoco17Adapter:
                     ).to(self.device),
                     transl=torch.from_numpy(
                         np.asarray(
-                            source.root_translation_m[start:end], dtype=np.float32
+                            source.smplh_transl_m[start:end], dtype=np.float32
                         )
                     ).to(self.device),
                     return_verts=True,
@@ -127,7 +128,22 @@ class AccadCoco17Adapter:
                         "SMPL-H adapter expected vertices shaped "
                         f"({count},6890,3), got {getattr(vertices, 'shape', None)}."
                     )
+                body_joints = output.joints
+                if (
+                    not isinstance(body_joints, torch.Tensor)
+                    or body_joints.ndim != 3
+                    or body_joints.shape[0] != count
+                    or body_joints.shape[1] < 1
+                    or body_joints.shape[2] != 3
+                ):
+                    raise RuntimeError(
+                        "SMPL-H adapter expected joints shaped "
+                        f"({count},J,3), got {getattr(body_joints, 'shape', None)}."
+                    )
                 joints.append(torch.einsum("jv,bvc->bjc", regressor, vertices).cpu())
+                # ``transl`` is not the pelvis: SMPL turns the body about joint 0,
+                # which lies at ``transl`` plus its rest-pose location.
+                pelvis.append(body_joints[:, 0].cpu())
 
         root_axis_angle = torch.from_numpy(
             np.asarray(source.global_orient_axis_angle, dtype=np.float32)
@@ -141,14 +157,14 @@ class AccadCoco17Adapter:
             fps=source.fps,
             timestamps_s=np.arange(source.frame_count, dtype=np.float64) / source.fps,
             joints_3d_m=np.asarray(torch.cat(joints).numpy(), dtype=np.float32),
-            root_translation_m=np.asarray(source.root_translation_m, dtype=np.float32),
+            root_translation_m=np.asarray(torch.cat(pelvis).numpy(), dtype=np.float32),
             root_rotation=np.asarray(
                 axis_angle_to_matrix(root_axis_angle).numpy(), dtype=np.float32
             ),
             joint_confidence=np.ones((source.frame_count, 17), dtype=np.float32),
             frame_valid=np.ones(source.frame_count, dtype=np.bool_),
             provenance={
-                "adapter": "amass_smplh_to_coco17_v1",
+                "adapter": "amass_smplh_to_coco17_v2",
                 "source": source.metadata(),
             },
         )

@@ -33,10 +33,8 @@ from src.synthetic_data_generation.alignment.contracts import (
     ProposalSearchStopReason,
 )
 from src.synthetic_data_generation.alignment.evidence_source import (
-    LineProbabilityDetector,
     MeasuredAlignmentEvidenceSource,
     ProductionAlignmentEvidenceSource,
-    ProductionCourtLineDetector,
     create_production_alignment_handler,
 )
 from src.synthetic_data_generation.alignment.handler import (
@@ -53,6 +51,10 @@ from src.synthetic_data_generation.alignment.heatmaps import (
     rasterize_weighted_view,
     validate_line_heatmaps,
     weighted_projection_samples,
+)
+from src.synthetic_data_generation.alignment.line_detector import (
+    LineProbabilityDetector,
+    ProductionCourtLineDetector,
 )
 from src.synthetic_data_generation.alignment.line_inputs import (
     AlignmentLineInputBatch,

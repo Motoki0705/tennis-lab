@@ -6,13 +6,25 @@ pipeline contract (equal fps / frame count / resolution), and the clip.json
 manifest.
 """
 
+import threading
+from contextlib import nullcontext
+from multiprocessing import Pipe
 from pathlib import Path
+from time import monotonic
 
+import av
 import numpy as np
 import pytest
 
 from src.tennis_scene.generate_dataset.manifest import load_match_clips
-from src.tennis_scene.human_annotation.export import ExportSettings, export_clips
+from src.tennis_scene.human_annotation import export
+from src.tennis_scene.human_annotation.export import (
+    ClipExportPlan,
+    ExportSettings,
+    encode_clip,
+    export_clips,
+    plan_clip_export,
+)
 from src.tennis_scene.human_annotation.project import (
     Clip,
     ClipScore,
@@ -21,11 +33,13 @@ from src.tennis_scene.human_annotation.project import (
     MatchSettings,
 )
 from src.tennis_scene.human_annotation.storage import save_annotation
+from src.tennis_scene.human_annotation.web.exporting import _encode_worker
 from src.tennis_scene.match_layout import MatchLayout
 from src.utils.io import load_json
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
-from src.utils.video import probe_video_info, read_video_rgb
+from src.utils.video import VideoReadError, probe_video_info, read_video_rgb
+from src.utils.video.transcode import X264, Nvenc, copy_frames
 from src.utils.video.writer import save_video_rgb
 
 FPS = 30.0
@@ -198,3 +212,119 @@ class TestClipExportRoundTrip:
         assert results[0].clip_dir.parent.parent.name == "match_001"
         with pytest.raises(KeyError, match="not found"):
             export_clips(synced_project, settings, clip_names=["nope"])
+
+
+class TestEncodeClip:
+    """cam1 has the size of the clip and is copied, while cam0 gets borders."""
+
+    @pytest.fixture
+    def plan(self, synced_project: HumanAnnotationProject, tmp_path: Path) -> ClipExportPlan:
+        return plan_clip_export(
+            synced_project,
+            [probe_video_info(source.path) for source in synced_project.sources],
+            synced_project.clips[0],
+            export_settings(tmp_path, width=96, height=64),
+        )
+
+    def test_progress_counts_the_frames_of_all_cameras_together(
+        self, plan: ClipExportPlan, tmp_path: Path
+    ) -> None:
+        progress: list[tuple[int, int]] = []
+        reasons: list[str] = []
+        encode_clip(
+            plan,
+            tmp_path / "staged",
+            crf=17,
+            on_progress=lambda *frames: progress.append(frames),
+            on_cpu=reasons.append,
+        )
+        assert progress == [(written, 120) for written in range(1, 121)]
+        (reason,) = reasons
+        assert "GPU を使わない設定" in reason
+
+    def test_a_server_of_an_older_version_can_follow_the_worker(
+        self, plan: ClipExportPlan, tmp_path: Path
+    ) -> None:
+        """A running server starts the worker of the checkout as it is by now.
+
+        It passes these four arguments, ends with the first "done" or "error", reads three
+        values from a "progress" and skips every other name.
+        """
+
+        def messages(staging: Path) -> list[tuple]:
+            received = []
+            receiver, sender = Pipe(duplex=False)
+            _encode_worker(plan, staging, 17, sender)
+            with receiver:
+                while receiver.poll():
+                    try:
+                        received.append(receiver.recv())
+                    except EOFError:
+                        break
+            return received
+
+        finished = messages(tmp_path / "staged")
+        assert finished[-2:] == [("frames", 120, 120), ("done",)]
+        assert {name for name, *_ in finished} == {"cpu", "frames", "done"}
+        plan.cameras[1].source_path.unlink()
+        name, text = messages(tmp_path / "again")[-1]
+        assert name == "error" and "cam1.mp4" in text
+
+    def test_the_cpu_starts_over_after_the_gpu_failed(
+        self, plan: ClipExportPlan, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        encoders: list[X264 | Nvenc] = []
+
+        def copy(source, indices, output, *, encoder, on_frame, **rates) -> None:
+            encoders.append(encoder)
+            if isinstance(encoder, Nvenc):
+                output.write_bytes(b"half of a video")
+                on_frame()
+                raise av.ExternalError(1, "no memory left")
+            copy_frames(
+                source, indices, output, encoder=encoder, on_frame=on_frame, **rates
+            )
+
+        monkeypatch.setattr(export, "copy_frames", copy)
+        monkeypatch.setattr(
+            export, "reserve_gpu_video", lambda videos, *, pixels: nullcontext(1)
+        )
+        progress: list[tuple[int, int]] = []
+        reasons: list[str] = []
+        encode_clip(
+            plan,
+            tmp_path / "staged",
+            crf=17,
+            on_progress=lambda *frames: progress.append(frames),
+            on_cpu=reasons.append,
+        )
+        assert [type(encoder) for encoder in encoders] == [Nvenc, X264]
+        (reason,) = reasons
+        assert "GPU での処理に失敗" in reason and "no memory left" in reason
+        assert progress[-120:] == [(written, 120) for written in range(1, 121)]
+        frames = read_video_rgb(tmp_path / "staged/media/cam1.mp4")
+        assert [decode_local_index(frames[k]) for k in (0, 59)] == [45, 104]
+
+    def test_a_missing_frame_ends_the_clip_for_every_camera(
+        self, plan: ClipExportPlan, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """It is an error of the recording, so another encoder would not help either."""
+        both = threading.Barrier(2)
+
+        def convert(camera, plan, video_path, crf, on_frame) -> None:
+            on_frame()
+            both.wait(timeout=30)
+            deadline = monotonic() + 30
+            while monotonic() < deadline:
+                on_frame()
+            pytest.fail("the other camera went on")
+
+        def copy(*args, **options) -> None:
+            both.wait(timeout=30)
+            raise VideoReadError("Frame 45 is missing")
+
+        monkeypatch.setattr(export, "_write_converted_video", convert)
+        monkeypatch.setattr(export, "copy_frames", copy)
+        with pytest.raises(VideoReadError, match="Frame 45 is missing"):
+            encode_clip(plan, tmp_path / "staged", crf=17)
+        assert not (tmp_path / "staged/clip.json").exists()

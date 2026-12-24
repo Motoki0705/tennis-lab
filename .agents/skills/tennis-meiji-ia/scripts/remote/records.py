@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -20,10 +21,12 @@ from probes import (
     Refused,
     checked_text,
     run_text,
+    user_name,
 )
 
 OUTPUT_DIRECTORY = "result-files"
 SOURCE_DIRECTORY = "checkout"
+TEMP_ROOT = Path("/tmp")
 
 
 def utc_now():
@@ -77,6 +80,16 @@ def require_private_root(root):
         raise ValueError("set TENNIS_MEIJI_IA_ROOT to an owned, resolved mode 700 directory")
 
 
+def scratch_home():
+    """Return this user's directory on the shared system disk, unless someone else prepared it."""
+    path = TEMP_ROOT.resolve() / user_name()
+    path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    if path.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o022:
+        raise PermissionError(str(path) + " is not private")
+    return path
+
+
 def drive_uri(path):
     return DRIVE_ROOT + "/" + path
 
@@ -102,9 +115,30 @@ def queue_job(*args, **env):
     return match[1]
 
 
+def finish_command(run):
+    """Return the shell command that closes an ended run and removes its worktree."""
+    control = run / "control"
+    call = ("python3", "-Es", control / "control.py", "finish", json.dumps({"run_id": run.name}))
+    return " ".join(shlex.quote(str(part)) for part in call) + f" >{shlex.quote(str(control / 'finish.log'))} 2>&1"
+
+
+def remove_worktree(run, source):
+    """Delete a run's worktree. Its .git file goes last, so an interrupted attempt can be checked and repeated."""
+    for item in sorted(source.iterdir(), key=lambda item: item.name == ".git"):
+        if item.is_dir() and not item.is_symlink():
+            shutil.rmtree(str(item))
+        else:
+            item.unlink()
+    source.rmdir()
+    # Git now only has to forget the worktree.
+    run_text(["git", "-C", str(run.parents[1] / "checkout"), "worktree", "remove", "--force", "--force", str(source)],
+             timeout=None)
+
+
 def publish(root, record, status):
-    """Write a record outside the supervisor: first to Drive, then to the host."""
+    """Write a record outside the supervisor: first to Drive, then to the host. Return whether Drive has it."""
     stamp = utc_now()
+    saved = False
     try:
         with tempfile.TemporaryDirectory(dir=str(record.parent), prefix=".publish-") as stage:
             shutil.copyfile(str(record / "command.sh"), str(Path(stage) / "command.sh"))
@@ -115,4 +149,6 @@ def publish(root, record, status):
         status["warnings"].append(status["state"] + "_record_not_saved")
     else:
         status["record_synced_at"] = stamp
+        saved = True
     write_json(record / "status.json", status)
+    return saved

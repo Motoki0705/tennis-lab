@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from environment_inputs import input_tree
@@ -25,14 +26,19 @@ from probes import (
     gpu_sample,
     host_root,
     lsf_jobs,
+    require_space,
 )
 from records import (
     OUTPUT_DIRECTORY,
     SOURCE_DIRECTORY,
+    drive_uri,
+    finish_command,
     lease,
     publish,
     queue_job,
+    rclone_args,
     read_json,
+    remove_worktree,
     require_private_root,
     transition,
     utc_now,
@@ -40,7 +46,7 @@ from records import (
 )
 
 HOST_SCRIPTS = Path(__file__).resolve().parent
-CONTROL_SCRIPTS = ("launch.sh", "records.py", "probes.py", "lsf_job.py")
+CONTROL_SCRIPTS = ("launch.sh", "records.py", "probes.py", "control.py", "lsf_job.py")
 SHA = re.compile(r"[0-9a-f]{40}")
 GIT_SECONDS = 900
 # NFS latency bounds a checkout here, so parallel writers cut minutes to seconds.
@@ -63,7 +69,8 @@ def require_compatible(root, commit, fetch=None):
     checkout = root / "checkout"
     try:
         if fetch:
-            git(checkout, "fetch", "--quiet", "origin", fetch)
+            # The run's worktree fetches its own submodules. The history also names some that no longer exist.
+            git(checkout, "fetch", "--quiet", "--no-recurse-submodules", "origin", fetch)
         resolved = git(checkout, "rev-parse", "--verify", commit + "^{commit}").decode().strip()
     except Refused as exc:
         raise Refused("commit_unavailable", f"commit is not available in checkout; push it first ({exc})") from exc
@@ -132,6 +139,13 @@ def start_condition(run_id):
     return ["-w", f"ended({record['lsf_job_id']})"]
 
 
+def drive_bytes(root, path):
+    try:
+        return json.loads(checked_text(rclone_args(root, "size", "--json", drive_uri(path)), timeout=120))["bytes"]
+    except (ValueError, subprocess.TimeoutExpired) as exc:
+        raise Refused("inputs_missing", f"cannot read the size of {path} on Drive") from exc
+
+
 def submit(root, args):
     checkout = root / "checkout"
     digest = require_compatible(root, args.commit, args.fetch)
@@ -139,6 +153,8 @@ def submit(root, args):
     if args.input and not git(checkout, "ls-tree", args.commit, "--",
                               ".agents/skills/tennis-drive/references/manifest-pins.json"):
         raise Refused("inputs_unpinned", "--input requires a commit containing the tennis-drive manifest pins")
+    inputs = [{"drive_path": path, "total_bytes": drive_bytes(root, path)} for path in args.input]
+    require_space(sum(item["total_bytes"] for item in inputs))
     condition = start_condition(args.after) if args.after else []
     if args.if_idle:
         require_idle_gpu()
@@ -161,7 +177,7 @@ def submit(root, args):
             "gpu_mode": args.gpu_mode if gpu else None, "gpu_wait_seconds": args.gpu_wait if gpu else None,
         },
         "drive_record": f"operations/meiji-ia/{args.session}/{run.name}",
-        "record_synced_at": None, "inputs": [{"drive_path": path} for path in args.input],
+        "record_synced_at": None, "inputs": inputs,
         "outputs": {"drive_path": args.outputs + "/" + run.name if args.outputs else None,
                     "last_saved_at": None},
         "gpu": {"preflight": None, "device": None, "foreign_process_detections": 0, "peak_memory_mib": 0},
@@ -186,11 +202,13 @@ def submit(root, args):
                 "-q", args.queue, *allocation,
                 "-n", str(args.cpus), "-R", f"span[hosts=1] rusage[mem={args.mem}]",
                 "-J", "tl-" + run.name, "-o", str(record / "lsf.%J.out"), "-e", str(record / "lsf.%J.err"),
-                *wall, *condition, job,
+                "-Ep", finish_command(run), *wall, *condition, job,
             )
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             transition(status, "failed", utc_now(), reason=reason, exit_code=1)
             publish(root, record, status)
+            with suppress(OSError):  # A job that LSF did accept refuses to start with this record.
+                remove_worktree(run, source)
             print(f"run {run.name} failed: {reason}", file=sys.stderr)
             raise Refused(reason, f"run {run.name}: {exc}") from exc
         publish(root, record, status)

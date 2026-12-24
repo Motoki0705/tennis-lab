@@ -6,9 +6,9 @@ import {
 import { playerSubject, subjectPlayer, TEAM_SUBJECTS } from "@/lib/contract/metric-subject";
 import type { MetricDefinition, Point, ServeAnalysis, ServeAnalysisRow, Shot, TrajectoryPoint } from "@/lib/contract/types";
 import { COURT } from "@/lib/court/geometry";
-import { simulateFlight } from "@/lib/viz3d/synthetic/flight";
 
 import { cellOf, serveSample } from "./analytics-rules";
+import { simulateFlight } from "./flight";
 
 export const SERVE_METRIC_DEFINITIONS: MetricDefinition[] = (Object.keys(SERVE_METRIC_UNITS) as (keyof typeof SERVE_METRIC_UNITS)[])
   .flatMap((id) => (["side", "player"] as const).map((scope) => ({
@@ -72,6 +72,7 @@ function serveRow(point: Point, shot: Shot, serveNumber: 1 | 2): ServeAnalysisRo
     practicalPopulation: {
       serverTeam, playerId, serveSide, pointOutcome, serveType, result,
       speedKmh: shot.speedKmh, speedSources: [], resultSources: [],
+      firstServe: serveNumber === 1 && playerId !== null && result !== null ? { playerId, result } : null,
     },
     speedMissingReason: shot.speedKmh === null ? "outgoing_speed_unavailable" : null,
     landing: shot.landing, landingMissingReason: shot.landingMissingReason,

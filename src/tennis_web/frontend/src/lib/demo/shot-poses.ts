@@ -1,24 +1,21 @@
 /**
- * Synthetic shot pose pages and skeleton windows for the demo matches.
+ * Synthetic shot pose pages for the demo matches.
  *
  * Rows follow the API contract (`lib/contract/shot-pose.ts`): labels use the
  * analytics outcome rule on the demo points, and the coverage and group
- * summaries are computed with the contract's analytics rules. The skeleton is
- * an illustrative swing whose trunk lean and knee flexion at the contact equal
- * the row's values; it is not a measured pose.
+ * summaries are computed with the contract's analytics rules. The bodies that
+ * move with these values are made in `motion.ts`.
  */
 import {
-  SHOT_POSE_COORDINATES,
+  CONTACT_FORM_VERSION,
   SHOT_POSE_VERSION,
   shotPoseCoverage,
   shotPoseGroups,
   type ShotPoseDefinition,
-  type ShotPoseDetail,
   type ShotPoseFeatureValue,
   type ShotPoseMissKind,
   type ShotPosePage,
   type ShotPoseRow,
-  type ShotPoseSequence,
 } from "@/lib/contract/shot-pose";
 import type { EstimationMode, MatchDetail, Point, Shot, StrokeType } from "@/lib/contract/types";
 
@@ -34,14 +31,10 @@ const DEFINITION: ShotPoseDefinition = {
   minDistributionShots: 5,
   minDistributionPoints: 5,
 };
-const WINDOW_FRAMES = [Math.ceil(DEFINITION.skeletonWindowSec[0] * FPS), Math.floor(DEFINITION.skeletonWindowSec[1] * FPS)] as const;
 const RALLY_ERRORS: readonly ShotPoseMissKind[] = ["net_error", "out_long", "out_wide", "out_both"];
 const SERVES: readonly StrokeType[] = ["serve_overhead", "serve_underhand"];
 
-interface DemoShotPoses {
-  page: Omit<ShotPosePage, "offset" | "limit" | "rows"> & { rows: ShotPoseRow[] };
-  shots: Map<string, { row: ShotPoseRow; shot: Shot }>;
-}
+type WholePage = Omit<ShotPosePage, "offset" | "limit">;
 
 function hashText(text: string): number {
   let hash = 2166136261;
@@ -94,6 +87,49 @@ function feature(rng: Rng, base: number, missShift: number, miss: boolean, gate:
   return { valueDeg: Number(value.toFixed(3)), missingReason: null, windowCoverage, timingSpreadDeg };
 }
 
+type Vec = [number, number, number];
+
+/** The demo's left-hander, so that the comparison of two forehands also meets a mirrored one. */
+const LEFT_HANDED: ReadonlySet<string> = new Set(["B2"]);
+
+/** Which side of the body the ball is met on: 1 for the player's right, -1 for the left. */
+export function demoContactSide(playerId: string, stroke: StrokeType): 1 | -1 {
+  return LEFT_HANDED.has(playerId) === (stroke === "backhand" || stroke === "volley_backhand") ? 1 : -1;
+}
+
+const round = <T extends number[]>(values: T): T => values.map((value) => Number(value.toFixed(4))) as T;
+
+/** Where the ball was met: a habit per player and stroke, with misses met later and lower. */
+function contactForm(
+  shot: Shot, forward: 1 | -1, miss: boolean, poseMissingReason: string | null,
+): Pick<ShotPoseRow, "contactForm" | "contactFormMissingReason"> {
+  if (poseMissingReason !== null) return { contactForm: null, contactFormMissingReason: poseMissingReason };
+  if (shot.hitter.playerId === null || shot.stroke === null) return { contactForm: null, contactFormMissingReason: "hitter_unresolved" };
+  const { contact } = shot;
+  if (contact === null || contact.heightM === null) {
+    return { contactForm: null, contactFormMissingReason: shot.contactMissingReason ?? "trajectory_coverage_gap" };
+  }
+  const rng = createRng(hashText(`${shot.id}:contact-form`));
+  if (rng.chance(0.07)) return { contactForm: null, contactFormMissingReason: "trajectory_residual_too_large" };
+  const habit = createRng(hashText(`${shot.hitter.playerId}:${shot.stroke}:contact-form`));
+  const serve = shot.stroke !== null && SERVES.includes(shot.stroke);
+  const front = habit.range(0.3, 0.55) - (miss ? 0.2 : 0) + gauss(rng) * 0.1;
+  const side = Math.max(0.1, serve ? habit.range(0.2, 0.4) : habit.range(0.8, 1) + gauss(rng) * 0.08);
+  const [ball, hip] = [
+    round<Vec>([contact.x, contact.y, contact.heightM]),
+    round<Vec>([contact.x - forward * demoContactSide(shot.hitter.playerId, shot.stroke) * side, contact.y - forward * front, habit.range(0.86, 0.94)]),
+  ];
+  const velocity = round<[number, number]>([gauss(rng) * 0.8, forward * (habit.range(-0.1, 0.8) + gauss(rng) * 0.7)]);
+  const [heightM, frontM, sideM, offsetSec, speedMps, forwardSpeedMps] = round([
+    ball[2], (ball[1] - hip[1]) * forward, Math.abs(ball[0] - hip[0]), rng.range(-0.5, 0.5) / FPS,
+    Math.hypot(...velocity), velocity[1] * forward,
+  ]);
+  const speed = serve
+    ? { velocity: null, speedMps: null, forwardSpeedMps: null, speedMissingReason: "hip_speed_unreliable_for_serves" }
+    : { velocity, speedMps, forwardSpeedMps, speedMissingReason: null };
+  return { contactForm: { offsetSec, ball, hip, heightM, frontM, sideM, ...speed }, contactFormMissingReason: null };
+}
+
 function row(match: MatchDetail, point: Point, shot: Shot, index: number, rng: Rng): ShotPoseRow {
   const frame = Math.round(shot.timeSec * FPS);
   const outcome = label(point, shot, index, rng);
@@ -123,6 +159,7 @@ function row(match: MatchDetail, point: Point, shot: Shot, index: number, rng: R
     outcome,
     trunkLean,
     kneeFlexion,
+    ...contactForm(shot, shot.hitter.side === "B" ? -1 : 1, miss, poseMissingReason),
     sequenceMissingReason: poseMissingReason,
     input: {
       manifestSha256: SYNTHETIC_DIGEST, sceneSchemaVersion: 5, sceneSha256: SYNTHETIC_DIGEST,
@@ -137,130 +174,36 @@ function row(match: MatchDetail, point: Point, shot: Shot, index: number, rng: R
   };
 }
 
-const built = new Map<string, DemoShotPoses | null>();
+const built = new Map<string, WholePage | null>();
 
-function demoShotPoses(matchId: string, mode: EstimationMode): DemoShotPoses | null {
+function demoShotPoses(matchId: string, mode: EstimationMode): WholePage | null {
   const key = `${matchId}:${mode}`;
-  if (built.has(key)) return built.get(key) ?? null;
+  const known = built.get(key);
+  if (known !== undefined) return known;
   const match = demoMatches(mode).find(({ id }) => id === matchId);
-  let result: DemoShotPoses | null = null;
+  let page: WholePage | null = null;
   if (match) {
     const rng = createRng(hashText(`${match.id}:shot-pose`));
-    const shots = new Map<string, { row: ShotPoseRow; shot: Shot }>();
-    for (const point of match.points) {
-      point.shots.forEach((shot, index) => shots.set(shot.id, { row: row(match, point, shot, index, rng), shot }));
-    }
-    const rows = [...shots.values()].map(({ row }) => row);
-    result = {
-      page: {
-        source: { estimationMode: match.source.estimationMode, fallbackReason: match.source.fallbackReason },
-        generation: match.source.generation ?? "",
-        poseVersion: SHOT_POSE_VERSION,
-        unavailableReason: rows.length === 0 ? "shot_pose_requires_extraction" : null,
-        definition: DEFINITION,
-        rows,
-        total: rows.length,
-        coverage: shotPoseCoverage(rows),
-        groups: shotPoseGroups(rows, DEFINITION),
-      },
-      shots,
+    const rows = match.points.flatMap((point) => point.shots.map((shot, index) => row(match, point, shot, index, rng)));
+    page = {
+      source: { estimationMode: match.source.estimationMode, fallbackReason: match.source.fallbackReason },
+      generation: match.source.generation ?? "",
+      poseVersion: SHOT_POSE_VERSION,
+      contactFormVersion: CONTACT_FORM_VERSION,
+      unavailableReason: rows.length === 0 ? "shot_pose_requires_extraction" : null,
+      definition: DEFINITION,
+      rows,
+      total: rows.length,
+      coverage: shotPoseCoverage(rows),
+      groups: shotPoseGroups(rows, DEFINITION),
     };
   }
-  built.set(key, result);
-  return result;
+  built.set(key, page);
+  return page;
 }
 
 /** The demo match's `/shot-poses` page, or null for an unknown match. */
 export function demoShotPosePage(matchId: string, offset: number, limit: number, mode: EstimationMode = "best_estimate"): ShotPosePage | null {
-  const data = demoShotPoses(matchId, mode);
-  return data ? { ...data.page, offset, limit, rows: data.page.rows.slice(offset, offset + limit) } : null;
-}
-
-type Vec = [number, number, number];
-const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const scale = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k, a[2] * k];
-const round = (a: Vec): Vec => a.map((value) => Number(value.toFixed(4))) as Vec;
-const radians = (deg: number) => (deg * Math.PI) / 180;
-
-/** COCO17 joints of a player at `base` facing `forward` (+y or -y) with the given posture and racket-arm swing. */
-function body(base: Vec, forward: 1 | -1, trunkDeg: number, kneeDeg: number, swingDeg: number): Vec[] {
-  const f: Vec = [0, forward, 0];
-  const right: Vec = [forward, 0, 0];
-  const up: Vec = [0, 0, 1];
-  const half = radians(kneeDeg) / 2;
-  const hip = add(base, [0, 0, 0.08 + 0.87 * Math.cos(half)]);
-  const lean = radians(trunkDeg);
-  const shoulder = add(hip, add(scale(f, 0.5 * Math.sin(lean)), scale(up, 0.5 * Math.cos(lean))));
-  const joints: Vec[] = Array.from({ length: 17 }, () => [0, 0, 0]);
-  for (const [sign, hipIndex, kneeIndex, ankleIndex, shoulderIndex] of [[-1, 11, 13, 15, 5], [1, 12, 14, 16, 6]] as const) {
-    const side = scale(right, 0.12 * sign);
-    const hipJoint = add(hip, side);
-    const knee = add(hipJoint, add(scale(f, 0.45 * Math.sin(half)), scale(up, -0.45 * Math.cos(half))));
-    joints[hipIndex] = hipJoint;
-    joints[kneeIndex] = knee;
-    joints[ankleIndex] = add(knee, add(scale(f, -0.42 * Math.sin(half)), scale(up, -0.42 * Math.cos(half))));
-    joints[shoulderIndex] = add(shoulder, scale(right, 0.18 * sign));
-  }
-  const swing = radians(swingDeg);
-  const reach: Vec = add(add(scale(right, Math.cos(swing)), scale(f, Math.sin(swing))), [0, 0, -0.25]);
-  joints[8] = add(joints[6], scale(reach, 0.28));
-  joints[10] = add(joints[8], scale(reach, 0.27));
-  joints[7] = add(joints[5], [0, 0.1 * forward, -0.26]);
-  joints[9] = add(joints[7], [0.05 * forward, 0.12 * forward, -0.1]);
-  const head = add(shoulder, scale(up, 0.22));
-  joints[0] = add(head, scale(f, 0.09));
-  joints[1] = add(add(head, scale(f, 0.07)), scale(right, -0.03));
-  joints[2] = add(add(head, scale(f, 0.07)), scale(right, 0.03));
-  joints[3] = add(head, scale(right, -0.08));
-  joints[4] = add(head, scale(right, 0.08));
-  return joints.map(round);
-}
-
-function sequence(row: ShotPoseRow, shot: Shot): ShotPoseSequence {
-  const forward = row.side === "B" ? -1 : 1;
-  const base: Vec = shot.contact ? [shot.contact.x, shot.contact.y, 0] : [0, forward * -11.5, 0];
-  const trunk = row.trunkLean.valueDeg ?? 20;
-  const knee = row.kneeFlexion.valueDeg ?? 35;
-  const rng = createRng(hashText(`${row.shotId}:skeleton`));
-  const frames: ShotPoseSequence["frames"] = [];
-  const ball: ShotPoseSequence["ball"] = [];
-  const contactHeight = shot.contact?.heightM ?? 1.0;
-  // Like a SceneResult window, the frames stop at the start of the clip.
-  const first = Math.max(WINDOW_FRAMES[0], -row.frame);
-  for (let offset = first; offset <= WINDOW_FRAMES[1]; offset++) {
-    const t = offset / FPS;
-    // The racket arm swings from behind (-110°) through the contact (0°) to the follow-through.
-    const swing = Math.max(-110, Math.min(80, t * 360));
-    const joints = body(base, forward, trunk - 6 * t, knee + 15 * t, swing);
-    frames.push({ t, joints: joints.map((joint, index) => (index === 9 && rng.chance(0.08) ? null : joint)) });
-    const towardNet: Vec = [0, forward * (t >= 0 ? 18 : -16) * t, 0];
-    const flight = t >= 0 ? 4 * t - 4.9 * t * t : -3 * t - 4.9 * t * t;
-    ball.push(round(add(add(base, [0.6 * forward, 0, contactHeight + flight]), towardNet)));
-  }
-  const width = row.frameUncertainty;
-  return {
-    coordinateSystem: SHOT_POSE_COORDINATES,
-    skeleton: "coco17",
-    fps: FPS,
-    contactFrame: row.frame,
-    startFrame: row.frame + first,
-    contactWindow: width === null ? null : { start: -width / FPS, end: width / FPS },
-    frames,
-    ball,
-    courtEndSource: "pair_assignment",
-  };
-}
-
-/** The demo `/shot-poses/{shot_id}` response, or null for an unknown match or shot. */
-export function demoShotPoseDetail(matchId: string, shotId: string, mode: EstimationMode = "best_estimate"): ShotPoseDetail | null {
-  const data = demoShotPoses(matchId, mode);
-  const entry = data?.shots.get(shotId);
-  if (!data || !entry) return null;
-  return {
-    source: data.page.source,
-    generation: data.page.generation,
-    poseVersion: SHOT_POSE_VERSION,
-    shot: entry.row,
-    sequence: entry.row.sequenceMissingReason === null ? sequence(entry.row, entry.shot) : null,
-  };
+  const page = demoShotPoses(matchId, mode);
+  return page && { ...page, offset, limit, rows: page.rows.slice(offset, offset + limit) };
 }

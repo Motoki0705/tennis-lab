@@ -1,506 +1,263 @@
-"""JSON CLI for owned tennis-lab Colab sessions and remote commands."""
+#!/usr/bin/env python3
+"""Run tennis-lab work on Google Colab GPUs and keep its results on Google Drive.
+
+logs prints text. Every other result, and every failure, is JSON. Only start
+allocates a GPU; it is billed until stop.
+"""
 
 from __future__ import annotations
 
 import argparse
-import base64
-import configparser
-import json
-import os
-import re
-import subprocess
+import signal
 import sys
-import uuid
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 from colab_core import (
     COLAB_BIN,
     STATE_ROOT,
     ColabError,
     Session,
-    atomic_json,
-    checked,
-    github_url,
-    now,
-    validate_name,
 )
-from colab_remote import TERMINAL, process_token, relative
 
+# The command line and the Drive access are the same as in the tennis-drive skill.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "tennis-drive/scripts"))
 
-def _repo_source(repo: Path, ref: str) -> tuple[str, str]:
-    url = (
-        checked(["git", "-C", str(repo), "remote", "get-url", "origin"])
-        .stdout.decode()
-        .strip()
-    )
-    if url.startswith("git@github.com:"):
-        url = "https://github.com/" + url.removeprefix("git@github.com:")
-    elif url.startswith("ssh://git@github.com/"):
-        url = "https://github.com/" + url.removeprefix("ssh://git@github.com/")
-    github_url(url)
-    commit = (
-        checked(
-            [
-                "git",
-                "-C",
-                str(repo),
-                "rev-parse",
-                "--verify",
-                "--end-of-options",
-                ref + "^{commit}",
-            ]
-        )
-        .stdout.decode()
-        .strip()
-    )
-    if not re.fullmatch(r"[0-9a-f]{40}", commit):
-        raise ColabError("Could not resolve an exact Git commit")
-    return url, commit
+from colab_jobs import (  # noqa: E402
+    cancel,
+    download,
+    execute,
+    logs,
+    recover,
+    save,
+    status,
+    upload,
+    wait,
+)
+from colab_session import (  # noqa: E402
+    REPO,
+    Handler,
+    Result,
+    diff,
+    doctor,
+    install,
+    login,
+    setup,
+    start,
+    stop,
+)
+from drive_core import (  # noqa: E402
+    DriveError,
+)
+from json_cli import (  # noqa: E402
+    DRIVE_OPTIONS,
+    CommandParser,
+    SharedOption,
+    UsageError,
+    add_shared_options,
+    interrupt,
+    positive_int,
+    print_json,
+)
 
-
-def _drive_binding(value: str) -> dict[str, Any]:
-    drive_cli = Path(__file__).resolve().parents[2] / "tennis-drive/scripts/drive.py"
-    result = checked(
-        [
-            sys.executable,
-            str(drive_cli),
-            "--remote-root",
-            value,
-            "inspect",
-            ".",
-            "--metadata-only",
-        ],
-        timeout=600,
-    )
-    metadata = json.loads(result.stdout)
-    if metadata.get("type") != "directory" or not metadata.get("id"):
-        raise ColabError("Drive project root must resolve to a unique directory ID")
-    remote, root = value.split(":", 1)
-    return {
-        "drive_remote": remote,
-        "drive_root": relative(root),
-        "drive_root_id": metadata["id"],
-    }
-
-
-def _credential_copy(remote: str, destination: Path) -> None:
-    # Select exactly one remote, without displaying or logging the config dump.
-    try:
-        data = json.loads(checked(["rclone", "config", "dump"]).stdout)
-        section = data[remote]
-        if section.get("type") != "drive" or not all(
-            isinstance(value, str) for value in section.values()
-        ):
-            raise ColabError("A direct Google Drive rclone remote is required")
-    except Exception:
-        raise ColabError(
-            "Cannot prepare the selected rclone credentials; configuration output withheld"
-        ) from None
-    config = configparser.ConfigParser(interpolation=None)
-    config[remote] = section
-    descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, "w") as stream:
-        config.write(stream)
-
-
-def start(args: argparse.Namespace, session: Session) -> dict[str, Any]:
-    repo = Path(args.repo).resolve()
-    url, commit = _repo_source(repo, args.ref)
-    plan = {
-        "session": session.name,
-        "gpu": args.gpu,
-        "repo_url": url,
-        "commit": commit,
-        "drive": args.drive_root,
-        "repo_root": "/content/tennis-lab",
-    }
-    if args.dry_run:
-        return {"status": "planned", **plan}
-    if session.state_file.exists() or session.registry.exists():
-        raise ColabError(
-            "Session name has existing state; inspect it or choose a new name"
-        )
-    binding = _drive_binding(args.drive_root)
-    version = checked([str(session.colab_bin), "version"], data=b"").stdout.decode()
-    if "0.7.4" not in version:
-        raise ColabError(
-            "This skill is verified with Colab CLI 0.7.4; run install_cli.sh"
-        )
-    credential = session.directory / "rclone-upload.conf"
-    _credential_copy(binding["drive_remote"], credential)
-    checked(
-        [
-            "ssh-keygen",
-            "-q",
-            "-t",
-            "ed25519",
-            "-N",
-            "",
-            "-C",
-            f"tennis-colab:{session.name}",
-            "-f",
-            str(session.identity),
-        ]
-    )
-    session.save(
-        phase="allocating",
-        created_at=now(),
-        jobs={},
-        colab_bin=str(session.colab_bin),
-        **plan,
-        **binding,
-    )
-    try:
-        session.cli("new", "-s", session.name, "--gpu", args.gpu, timeout=300)
-        session.save(phase="allocated")
-        scripts = Path(__file__).resolve().parent
-        helpers = {
-            "core": session.upload(
-                scripts / "colab_core.py", session.remote_root + "/colab_core.py"
-            ),
-            "worker": session.upload(
-                scripts / "colab_remote.py", session.remote_helper
-            ),
-        }
-        session.upload(credential, session.remote_root + "/secrets/rclone.conf")
-        cfg = {
-            **plan,
-            **binding,
-            "rclone_config": session.remote_root + "/secrets/rclone.conf",
-            "sync_interval_seconds": 60,
-            "helpers": helpers,
-        }
-        cfg_file = session.directory / "remote-config.json"
-        atomic_json(cfg_file, cfg)
-        session.upload(cfg_file, session.remote_root + "/session.json")
-        observed = session.rpc("bootstrap", timeout=1800)
-        return session.save(phase="ready", observed=observed, helpers=helpers)
-    except Exception as error:
-        session.save(phase="setup_failed", error=str(error))
-        raise
-    finally:
-        credential.unlink(missing_ok=True)
-
-
-def _kernel_worker_source(remote_helper: str, job_id: str) -> str:
-    # The kernel waits for the actual worker, including its final Drive save.
-    # An SSH-only subprocess is not Notebook kernel execution.
-    command = ["python3", remote_helper, "run", job_id]
-    return "import subprocess\n" + f"subprocess.run({command!r}, check=True)\n"
-
-
-def submit(args: argparse.Namespace, session: Session) -> dict[str, Any]:
-    argv = args.argv[1:] if args.argv and args.argv[0] == "--" else args.argv
-    if not argv:
-        raise ColabError("Supply a command argument array after --")
-    if args.kernel_timeout_seconds <= 0:
-        raise ColabError("Kernel execution timeout must be positive")
-    job_id = validate_name(args.job_id or "j-" + uuid.uuid4().hex[:16])
-    receipt = session.rpc(
-        "prepare",
-        job_id=job_id,
-        argv=argv,
-        cwd=args.cwd,
-        persist=args.persist,
-        runner_outputs=args.runner_output,
-        execution_backend="notebook_kernel",
-    )
-    local = session.directory / "jobs" / job_id
-    local.mkdir(parents=True, exist_ok=False)
-    atomic_json(
-        local / "request.json",
-        {
-            "argv": argv,
-            "cwd": args.cwd,
-            "persist": args.persist,
-            "runner_outputs": args.runner_output,
-            "job_id": job_id,
-            "execution_backend": "notebook_kernel",
-            "kernel_timeout_seconds": args.kernel_timeout_seconds,
-        },
-    )
-    source = local / "kernel_worker.py"
-    source.write_text(_kernel_worker_source(session.remote_helper, job_id))
-    with (local / "transport.log").open("ab", buffering=0) as log:
-        process = subprocess.Popen(
-            session.kernel_argv(source, timeout_seconds=args.kernel_timeout_seconds),
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=log,
-            start_new_session=True,
-        )
-    state = session.state()
-    jobs = dict(state.get("jobs", {}))
-    jobs[job_id] = {
-        "transport_pid": process.pid,
-        "transport_token": process_token(process.pid),
-        "submitted_at": now(),
-        "local_dir": str(local),
-        "execution_backend": "notebook_kernel",
-    }
-    session.save(jobs=jobs)
-    return {
-        "session": session.name,
-        "job_id": job_id,
-        "status": "submitted",
-        "execution_backend": "notebook_kernel",
-        "remote": receipt,
-        "transport_log": str(local / "transport.log"),
-    }
-
-
-def status(args: argparse.Namespace, session: Session) -> dict[str, Any]:
-    state = session.state()
-    if state["phase"] == "stopped":
-        return {
-            "session": session.name,
-            "phase": "stopped",
-            "jobs": state.get("jobs", {}),
-        }
-    response = session.rpc("status", job_id=args.job_id)
-    for job in response["jobs"]:
-        local = state.get("jobs", {}).get(job["job_id"])
-        if local:
-            token = local.get("transport_token")
-            alive = token is not None and process_token(local["transport_pid"]) == token
-            job["transport_alive"] = alive
-            if job["status"] == "pending" and not alive:
-                job["status"] = "dispatch_failed"
-                job["transport_log"] = str(Path(local["local_dir"]) / "transport.log")
-    return {"phase": state["phase"], **response}
-
-
-def recover_diff(session: Session, output: Path) -> dict[str, Any]:
-    response = session.rpc("diff", include_untracked=True)
-    output.mkdir(parents=True, exist_ok=False)
-    (output / "changes.patch").write_bytes(
-        base64.b64decode(response["patch"], validate=True)
-    )
-    for name, encoded in response["untracked"].items():
-        path = output / "untracked" / relative(name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(base64.b64decode(encoded, validate=True))
-    receipt = {
-        "commit": response["commit"],
-        "excluded": response["excluded"],
-        "storage_excluded": response.get("storage_excluded", []),
-        "exclusion_reasons": response.get("exclusion_reasons", {}),
-        "untracked": list(response["untracked"]),
-        "output": str(output),
-    }
-    atomic_json(output / "receipt.json", receipt)
-    return receipt
-
-
-def reconnect(session: Session) -> dict[str, Any]:
-    """Refresh only an owned assignment, then inspect it without restarting work."""
-    session.require_registered()
-    session.cli("sessions", timeout=90)
-    # The official refresh can prune an expired assignment. The SSH proxy must
-    # never see a missing name, because that would implicitly allocate a new VM.
-    session.require_registered()
-    # A cached ControlMaster can retain the stale proxy after registry refresh.
-    # Only replace this local transport; the Notebook job continues on the VM.
-    session.close_transport()
-    result = session.rpc("status", timeout=90)
-    return {**result, "connection": "reconnected"}
-
-
-def _recover_uncreated_checkout(session: Session, state: dict[str, Any]) -> dict[str, Any] | None:
-    """Prove that a failed setup has neither a checkout nor any remote job."""
-    if state["phase"] not in {"allocated", "setup_failed"} or state.get("jobs"):
-        return None
-    # This probe does not require bootstrap or even the uploaded RPC helper.
-    code = (
-        "import json; from pathlib import Path; "
-        f"repo=Path({state['repo_root']!r}); jobs=Path({session.remote_root + '/jobs'!r}); "
-        "print(json.dumps({'repo_present':repo.exists() or repo.is_symlink(), "
-        "'jobs_present':jobs.is_symlink() or (jobs.exists() and any(jobs.iterdir()))}))"
-    )
-    observed = json.loads(session.ssh(["python3", "-c", code]))
-    if observed != {"repo_present": False, "jobs_present": False}:
-        return None
-    output = session.directory / "recovered" / uuid.uuid4().hex[:12]
-    output.mkdir(parents=True, exist_ok=False)
-    (output / "changes.patch").write_bytes(b"")
-    receipt: dict[str, Any] = {
-        "commit": None, "excluded": [], "storage_excluded": [], "untracked": [],
-        "output": str(output), "checkout_absent": True,
-        "reason": "Setup did not create a checkout; no local or remote jobs exist",
-    }
-    atomic_json(output / "receipt.json", receipt)
-    return receipt
-
-
-def stop(args: argparse.Namespace, session: Session) -> dict[str, Any]:
-    state = session.state()
-    if state["phase"] == "stopped":
-        return {"session": session.name, "status": "already_stopped"}
-    recovered = _recover_uncreated_checkout(session, state)
-    if recovered is None:
-        response = session.rpc("status")
-        unsaved = [
-            job["job_id"]
-            for job in response["jobs"]
-            if job["status"] not in TERMINAL or not job.get("drive_saved_at")
-        ]
-        if unsaved:
-            raise ColabError(
-                f"Commands are active or lack a saved receipt: {unsaved}; cancel/recover/save and inspect before stopping"
-            )
-        recovered = recover_diff(
-            session, session.directory / "recovered" / uuid.uuid4().hex[:12]
-        )
-    unrecovered_source = set(recovered["excluded"]) - set(recovered["storage_excluded"])
-    if unrecovered_source:
-        raise ColabError(
-            "Some untracked source files were excluded from recovery; inspect them before stopping"
-        )
-    session.close_transport()
-    session.cli("stop", "-s", session.name)
-    session.save(phase="stopped", stopped_at=now(), recovered_diff=recovered)
-    return {"session": session.name, "status": "stopped", "recovered_diff": recovered}
-
-
-def parser() -> argparse.ArgumentParser:
-    result = argparse.ArgumentParser(description=__doc__)
-    result.add_argument("--state-dir", type=Path, default=STATE_ROOT)
-    result.add_argument(
+GPUS = ("L4", "T4", "A100", "H100", "G4")
+LOCAL: dict[str, Callable[[argparse.Namespace], Result | int]] = {
+    "doctor": doctor,
+    "install": install,
+    "login": login,
+}
+REMOTE: dict[str, Handler] = {
+    "start": start,
+    "setup": setup,
+    "exec": execute,
+    "wait": wait,
+    "status": status,
+    "logs": logs,
+    "cancel": cancel,
+    "recover": recover,
+    "save": save,
+    "upload": upload,
+    "download": download,
+    "diff": diff,
+    "stop": stop,
+}
+SHARED_OPTIONS = (
+    *DRIVE_OPTIONS,
+    SharedOption("--state-dir", "Local records of the sessions", STATE_ROOT, Path),
+    SharedOption(
         "--colab-bin",
-        type=Path,
-        default=Path(os.environ.get("TENNIS_LAB_COLAB_BIN", str(COLAB_BIN))),
+        "Official Colab CLI",
+        COLAB_BIN,
+        Path,
+        environment="TENNIS_LAB_COLAB_BIN",
+    ),
+)
+
+
+def build_parser() -> CommandParser:
+    """Build the Colab skill's command-line parser."""
+    parser = CommandParser(
+        prog="colab.py",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    commands = result.add_subparsers(dest="command", required=True)
-    doctor = commands.add_parser("doctor")
-    doctor.add_argument("--remote", action="store_true")
-    start_parser = commands.add_parser("start")
-    start_parser.add_argument("--session", required=True)
-    start_parser.add_argument("--repo", default=".")
-    start_parser.add_argument("--ref", default="HEAD")
-    start_parser.add_argument(
-        "--gpu", choices=("L4", "T4", "A100", "H100", "G4"), default="L4"
+    add_shared_options(parser, SHARED_OPTIONS, shown=True)
+    subparsers = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    parser.commands = subparsers.choices
+    commands: dict[str, CommandParser] = {}
+    for name, handler in {**LOCAL, **REMOTE}.items():
+        summary = (handler.__doc__ or "").strip()
+        added = subparsers.add_parser(name, help=summary, description=summary)
+        add_shared_options(added, SHARED_OPTIONS, shown=False)
+        commands[name] = added
+        if name in REMOTE:
+            added.add_argument("session", metavar="SESSION")
+
+    for name in ("start", "setup"):
+        commands[name].add_argument(
+            "--repo", default=str(REPO), metavar="DIR", help="Local checkout to read."
+        )
+    commands["start"].add_argument(
+        "--ref", default="HEAD", help="Pushed commit to run (default: HEAD)."
     )
-    start_parser.add_argument(
-        "--drive-root",
-        default=os.environ.get("TENNIS_LAB_DRIVE_REMOTE", "gdrive:tennis_lab"),
+    commands["start"].add_argument("--gpu", choices=GPUS, default="L4")
+    origin = commands["start"].add_mutually_exclusive_group()
+    origin.add_argument(
+        "--wait",
+        type=positive_int,
+        default=0,
+        metavar="SECONDS",
+        help="Keep trying this long while no GPU is free.",
     )
-    start_parser.add_argument("--dry-run", action="store_true")
-    execute = commands.add_parser("exec")
-    execute.add_argument("--session", required=True)
-    execute.add_argument("--job-id")
-    execute.add_argument("--cwd")
-    execute.add_argument("--persist", action="append", default=[])
-    execute.add_argument(
-        "--kernel-timeout-seconds", type=int, default=86400,
-        help="Notebook response wait limit (default: 24h); not a VM lifetime guarantee.",
+    origin.add_argument(
+        "--vm", help="Take over this running VM, such as one of a browser notebook."
     )
-    execute.add_argument(
+    commands["start"].add_argument(
+        "--dry-run", action="store_true", help="Only check; allocate nothing."
+    )
+    commands["setup"].add_argument(
+        "--ref", help="Move the checkout on the VM to this pushed commit."
+    )
+
+    added = commands["exec"]
+    added.usage = (
+        "%(prog)s SESSION [--job NAME] [--persist DIR]... [--runner-output DIR]... "
+        "[--cwd DIR] [--wait [SECONDS]] (-- COMMAND [ARG ...] | --script FILE [-- ARG ...])"
+    )
+    added.add_argument("--job", metavar="NAME", help="Name of the new job.")
+    added.add_argument(
+        "--persist",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="Output folder in the checkout, copied to the same Drive path every minute.",
+    )
+    added.add_argument(
         "--runner-output",
         action="append",
         default=[],
-        help="Output already persisted live by the training runner; copy only after the process stops.",
+        metavar="DIR",
+        help="Output folder that the training runner itself saves during the run.",
     )
-    execute.add_argument("argv", nargs=argparse.REMAINDER)
-    for name in (
-        "status",
-        "logs",
-        "cancel",
-        "recover",
-        "save",
-        "upload",
-        "download",
-        "diff",
-        "stop",
-        "setup",
-        "reconnect",
-    ):
-        command = commands.add_parser(name)
-        command.add_argument("--session", required=True)
-        if name in {"status", "logs", "cancel", "recover", "save"}:
-            command.add_argument("--job-id", required=name != "status")
-        if name == "logs":
-            command.add_argument("--lines", type=int, default=80)
-        if name in {"upload", "download"}:
-            command.add_argument("source")
-            command.add_argument("destination")
-        if name == "diff":
-            command.add_argument("--output", type=Path, required=True)
-    return result
+    added.add_argument("--cwd", metavar="DIR", help="Default: the checkout.")
+    added.add_argument(
+        "--script",
+        metavar="FILE",
+        help="Run this local bash script (- reads stdin); it stops at the first error.",
+    )
+    added.add_argument(
+        "--wait",
+        nargs="?",
+        type=positive_int,
+        const=0,
+        metavar="SECONDS",
+        help="Return the result like `wait`, instead of only starting the command.",
+    )
+
+    for name in ("wait", "status", "logs", "cancel", "recover", "save"):
+        described = "every job" if name == "status" else "the latest job"
+        commands[name].add_argument(
+            "job", nargs="?", metavar="JOB", help=f"Default: {described}."
+        )
+    commands["wait"].add_argument(
+        "--timeout", type=positive_int, metavar="SECONDS", help="Default: no limit."
+    )
+    commands["logs"].add_argument("--lines", type=positive_int, default=80, metavar="N")
+    remote_help = "A relative path starts at the checkout."
+    commands["upload"].add_argument("local_file", metavar="LOCAL_FILE")
+    commands["upload"].add_argument(
+        "remote_file", metavar="REMOTE_FILE", help=remote_help
+    )
+    commands["download"].add_argument(
+        "remote_file", metavar="REMOTE_FILE", help=remote_help
+    )
+    commands["download"].add_argument("local_file", metavar="LOCAL_FILE")
+    commands["diff"].add_argument("folder", type=Path, metavar="NEW_FOLDER")
+    commands["stop"].add_argument(
+        "--discard",
+        action="store_true",
+        help="Release without saving; what is only on the VM is lost.",
+    )
+    return parser
 
 
-def main() -> int:
-    args = parser().parse_args()
+def parse_command_line(words: list[str]) -> argparse.Namespace:
+    """Separate the remote command first, so that its options stay its own."""
+    cut = words.index("--") if "--" in words else len(words)
+    parser = build_parser()
+    args: argparse.Namespace = parser.parse_args(words[:cut])
+    args.argv = words[cut + 1 :]
+    command = parser.commands[args.command]
+    if args.command != "exec" and cut < len(words):
+        command.error("only exec takes a command after --")
+    if args.command == "exec" and not args.argv and args.script is None:
+        command.error("write the command after --, or use --script")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run one command and return the exit code of this process."""
     try:
-        if args.command == "doctor":
-            result: dict[str, Any] = {
-                "version": checked([str(args.colab_bin), "version"], data=b"")
-                .stdout.decode()
-                .strip()
-            }
-            if args.remote:
-                result["usage"] = (
-                    checked(
-                        [str(args.colab_bin), "--auth", "oauth2", "usage"], data=b""
-                    )
-                    .stdout.decode()
-                    .strip()
-                )
+        args = parse_command_line(sys.argv[1:] if argv is None else argv)
+    except UsageError as error:
+        print_json({"ok": False, "error": str(error), "usage": error.usage})
+        return 2
+    failure: Result = {"ok": False, "command": args.command}
+    result: Result | int
+    try:
+        args.state_dir, args.colab_bin = (
+            path.expanduser().resolve() for path in (args.state_dir, args.colab_bin)
+        )
+        if args.command in LOCAL:
+            result = LOCAL[args.command](args)
         else:
             session = Session(
                 args.session, state_root=args.state_dir, colab_bin=args.colab_bin
             )
-            with session.lock():
-                if args.command == "start":
-                    result = start(args, session)
-                elif args.command == "exec":
-                    result = submit(args, session)
-                elif args.command == "status":
-                    result = status(args, session)
-                elif args.command == "reconnect":
-                    result = reconnect(session)
-                elif args.command in {"logs", "cancel", "recover", "save"}:
-                    result = session.rpc(
-                        args.command,
-                        job_id=args.job_id,
-                        lines=getattr(args, "lines", 80),
-                        timeout=1800 if args.command in {"recover", "save"} else 180,
-                    )
-                elif args.command == "upload":
-                    if (
-                        Path(args.destination) == Path(session.remote_root)
-                        or Path(session.remote_root) in Path(args.destination).parents
-                    ):
-                        raise ColabError(
-                            "Generic upload cannot overwrite managed session files"
-                        )
-                    result = session.upload(Path(args.source), args.destination)
-                elif args.command == "download":
-                    result = session.download(args.source, Path(args.destination))
-                elif args.command == "diff":
-                    result = recover_diff(session, args.output)
-                elif args.command == "setup":
-                    result = session.rpc("bootstrap", timeout=1800)
-                    session.save(phase="ready", observed=result)
-                else:
-                    result = stop(args, session)
-        print(
-            json.dumps(
-                {"schema_version": 1, "ok": True, **result},
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
+            if args.command not in {"start", "stop"}:
+                session.state()  # Report an unknown name before anything is created.
+            result = REMOTE[args.command](args, session)
+    except (ColabError, DriveError, OSError, ValueError) as error:
+        failure["error"] = str(error)
+        if next_step := getattr(error, "next_step", ""):
+            failure["next_step"] = next_step
+        print_json(failure)
+        return getattr(error, "exit_code", 1)
+    except KeyboardInterrupt:
+        advice = "A job or VM that was started goes on. Check with: colab.py doctor"
+        print_json({**failure, "error": "Interrupted", "next_step": advice})
+        return 130
+    if isinstance(result, int):
+        return result
+    if args.command == "logs":
+        print(result["text"])
         return 0
-    except (ColabError, OSError, ValueError) as error:
-        print(
-            json.dumps(
-                {"schema_version": 1, "ok": False, "error": str(error)},
-                ensure_ascii=False,
-            )
-        )
-        return 1
+    code = int(result.pop("exit_code", 0))
+    print_json({"ok": code == 0, **result})
+    return code
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    signal.signal(signal.SIGTERM, interrupt)
     raise SystemExit(main())

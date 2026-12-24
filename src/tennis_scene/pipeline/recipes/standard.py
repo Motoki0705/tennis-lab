@@ -206,7 +206,7 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
     if (cfg.video_court is None) != (video_court is None):
         raise ValueError('Shared court must be prepared explicitly before building the clip plan')
     if video_court is not None:
-        video_court.bind(source)
+        video_court.check_source(source)
         requested_drift = None if cfg.video_court_drift is None else cfg.video_court_drift.digest
         if drift_identity(video_court).get('artifact_digest') != requested_drift:
             raise ValueError('Execution plan drift artifact disagrees with explicit configuration')
@@ -264,7 +264,7 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
 
     def shared_settings(camera_id: str) -> dict[str, Any]:
         assert video_court is not None
-        return {'mode': 'video_shared', 'camera_artifact_digest': video_court.camera_digest(camera_id),
+        return {'mode': 'video_shared', 'camera_artifact_digest': video_court.manifest['cameras'][camera_id],
                 'unobservable_policy': cfg.video_court_unobservable_policy,
                 'drift_artifact_digest': drift_identity(video_court).get('camera_digests', {}).get(camera_id)}
 

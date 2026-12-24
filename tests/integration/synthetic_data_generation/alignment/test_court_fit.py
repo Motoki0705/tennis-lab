@@ -8,10 +8,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.synthetic_data_generation.alignment.evidence_source import (
+from src.synthetic_data_generation.alignment.candidate_evidence import (
     _assign_candidate_evidence,
+)
+from src.synthetic_data_generation.alignment.court_search.proposal_search import (
     _fit_court_hypotheses,
-    _GroundPlane,
+)
+from src.synthetic_data_generation.alignment.ground_plane import _GroundPlane
+from src.synthetic_data_generation.alignment.line_projection import (
     _ProjectedLineEvidence,
 )
 from src.synthetic_data_generation.alignment.whole_court import (

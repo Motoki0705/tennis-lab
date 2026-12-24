@@ -89,12 +89,14 @@ runner_service="$(sudo cat /opt/actions-runner/.service)" || exit 1
 system_units=(tennis-lab-training-queue.service "$runner_service")
 user_units=(
     tennis-lab-{d-capacity,gpu-queue}.service
-    tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup}.{timer,service}
+    tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup,web-backup}.{timer,service}
+    tennis-web-production-{api,tunnel}.service
 )
 fields=Id,LoadState,UnitFileState,ActiveState,FragmentPath
 sudo systemctl show --property="$fields" "${system_units[@]}"
 systemctl --user show --property="$fields" "${user_units[@]}"
 systemctl --user list-units --all 'tennis-lab-*.service' 'tennis-lab-*.timer'
+docker inspect --format '{{.Name}} {{.State.Status}} {{.HostConfig.RestartPolicy.Name}}' tennis-web-production-db
 ```
 
 The runner name comes from its installer. The watchdog is a user service from
@@ -113,14 +115,36 @@ directory and confirm its jobs and worker have exited. Finish or pause transient
 worker monitors and any other scheduled launchers in use.
 [Local queue controls](../../skills/training-queue/SKILL.md#subcommands)
 
+Stop the public site. Tell its users beforehand how long it will be down, which is the whole
+duration estimated at the start. Stop the tunnel and API, take a
+[database backup](../web_backup/README.md), then stop the database container. Do this before
+the next step, whose drop-ins also skip the backup. A failure skips the remaining commands.
+Unless the last line is `exited 0`, resolve the cause before proceeding.
+
+```bash
+backup=$(sed -n 's/^TENNIS_WEB_BACKUP_DIR=//p' ~/.config/tennis-web-production/backup.env)
+started=$(date -u +%Y%m%dT%H%M%SZ) &&
+  systemctl --user stop tennis-web-production-tunnel.service tennis-web-production-api.service &&
+  systemctl --user start tennis-lab-web-backup.service &&
+  last=$(ls "$backup" | grep -E '^[0-9]{8}T[0-9]{6}Z$' | tail -1) &&
+  echo "started $started, backup $last" &&
+  [[ ! "$last" < "$started" ]] &&
+  (cd "$backup/$last" && sha256sum -c SHA256SUMS) &&
+  docker stop --timeout 60 tennis-web-production-db &&
+  docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' tennis-web-production-db   # exited 0
+```
+
+The container uses `restart=unless-stopped`. Once stopped with `docker stop`, it does not come
+back by itself when Ubuntu starts again.
+
 Create and record a new file named `zz-tennis-lab-vhdx-maintenance.conf` in each
 directory below, creating the directories as needed. Use the owner's user
 configuration directory (`${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user`).
 Resolve an existing file of the same name before proceeding.
 
 - `/etc/systemd/system/<unit>.d/` for each installed system unit recorded above.
-- `tennis-lab-.service.d/` and `tennis-lab-.timer.d/` under the user configuration
-  directory. Systemd applies these dash-prefix drop-ins to matching user units.
+- `tennis-lab-.service.d/`, `tennis-lab-.timer.d/` and `tennis-web-production-.service.d/`
+  under the user configuration directory. Systemd applies these dash-prefix drop-ins to matching user units.
 
 ```ini
 [Unit]
@@ -153,7 +177,7 @@ the recorded system units and the same command with `--user` for the user units.
 Check that each installed, launchable unit loads the maintenance drop-in and
 is inactive. Use `systemctl cat <unit>` in the same scope to check the condition
 in the loaded configuration. Also check the transient queue and worker monitor processes are
-stopped and the Windows keepalive is disabled. Repeat these checks immediately
+stopped, the production database container is `exited` and the Windows keepalive is disabled. Repeat these checks immediately
 after **every** Ubuntu boot during maintenance. Resolve an unexpected start
 before any trim or validation.
 
@@ -318,6 +342,20 @@ drop-ins you recorded. Run `sudo systemctl daemon-reload` and
 `systemctl --user daemon-reload`. Compare `UnitFileState` against the inventory.
 Reapply any original runtime-only settings lost during shutdown, such as
 `systemctl enable --runtime <unit>`, in their original scope.
+
+Bring back the public site in the order database, API, tunnel. Start the database before the
+timers, because `web-backup` can run a missed backup at once.
+
+```bash
+port=$(sed -n 's/^TENNIS_WEB_API_PORT=//p' ~/.config/tennis-web-production/api.env)
+docker start tennis-web-production-db &&
+  timeout 60 bash -c 'until docker exec tennis-web-production-db pg_isready -U tennis_web_builder -d tennis_web_dev; do sleep 1; done' &&
+  systemctl --user start tennis-web-production-api.service &&
+  curl --fail --retry 180 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/healthz" &&   # {"status":"ok"}
+  systemctl --user start tennis-web-production-tunnel.service
+```
+
+Open the match list and a match page on the public site, then tell its users that it is back.
 
 Use `systemctl start <unit>` with sudo for system units and
 `systemctl --user start <unit>` for user units that were active before maintenance.

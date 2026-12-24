@@ -64,10 +64,14 @@ def recorded_snapshot(engine: Engine, unit: Unit, *, legacy: bool) -> Snapshot |
 
 
 def check_recorded(previous: Snapshot | None, observed: Snapshot) -> None:
+    """Compare hashed root files with their record; link counts and ctime may change."""
     if previous is None:
         return
-    if not previous.same_metadata(observed):
-        raise StorageError("E: checkpoint root files changed since verification")
+    if not previous.same_metadata(observed) and not previous.relinked(observed):
+        raise StorageError(
+            "E: checkpoint root files changed since verification "
+            f"({previous.differences(observed)})"
+        )
     if content(previous) != content(observed):
         raise StorageError(
             "E: checkpoint root-file SHA-256 does not match its recorded manifest"

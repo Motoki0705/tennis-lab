@@ -4,10 +4,12 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 
 from probes import (
     DRIVE_RECORDS,
@@ -27,13 +29,17 @@ from probes import (
 )
 from records import (
     file_digest,
+    finish_command,
     lease,
     publish,
     queue_job,
     rclone_args,
     read_json,
+    remove_worktree,
+    scratch_home,
     transition,
     utc_now,
+    write_json,
 )
 
 CANCEL_SECONDS = 45  # LSF allows about 18 seconds from the first signal to SIGKILL.
@@ -52,80 +58,125 @@ def _stop(run_id, job):
         time.sleep(1)
 
 
+def _close(run, killed, wait=False):
+    """Return the final record, after ending one that its supervisor left open."""
+    path = run / "record/status.json"
+    record = read_json(path)
+    if record["state"] not in TERMINAL:
+        # A submission in progress and a live supervisor hold this lock.
+        with lease(run / ".lock", wait=wait):
+            record = read_json(path)
+            if record["state"] not in TERMINAL:
+                state, reason = ("cancelled", "bkill") if killed else ("failed", "job_lost")
+                transition(record, state, utc_now(), reason=reason, exit_code=1)
+                publish(run.parents[1], run / "record", record)
+    return record
+
+
 def cancel(run_id):
     """Stop a run, and close the record that a job without a supervisor cannot close."""
     run = find_run(run_id)
-    path = run / "record/status.json"
     jobs = lsf_jobs()
-    record = read_json(path)
+    record = read_json(run / "record/status.json")
     state = describe(record, time.time(), jobs.get(run_id, ""))["state"]
     changed = state not in TERMINAL
-    if changed and state != "lost" and record["lsf_job_id"]:
+    stopped = bool(changed and state != "lost" and record["lsf_job_id"])
+    if stopped:
         _stop(run_id, record["lsf_job_id"])
     try:
-        # A submission in progress and a live supervisor hold this lock.
-        with lease(run / ".lock"):
-            record = read_json(path)
-            if record["state"] not in TERMINAL:
-                end = ("failed", "job_lost") if state == "lost" else ("cancelled", "bkill")
-                transition(record, end[0], utc_now(), reason=end[1], exit_code=1)
-                publish(run.parents[1], run / "record", record)
+        record = _close(run, killed=state != "lost", wait=stopped)
     except BlockingIOError as exc:
         raise Refused("run_busy", "the run is still being submitted or finalized") from exc
+    if changed and (state == "lost" or not any(event["state"] == "preflight" for event in record["history"])):
+        # LSF only runs the end of jobs that it started.
+        subprocess.Popen(finish_command(run), shell=True, start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return {"state": record["state"], "reason": record["reason"], "changed": changed}
 
 
-def _changed_files(run, source):
-    """List what the job created or changed inside its worktree, which nothing else keeps."""
-    # The control scripts are the last files written before the job is queued.
-    found = checked_text([
-        "find", str(source), "-cnewer", str(run / "control/lsf_job.py"), "(", "-type", "f", "-o", "-type", "l", ")",
-        "-not", "-path", "*/__pycache__/*", "-printf", "%P\\n",
-    ], timeout=600)
-    return found.splitlines()
+def finish(run_id):
+    """Remove what an ended run no longer needs.
+
+    LSF calls this after the job has returned its slot. The host's LSF tracks processes,
+    so a job only ends once everything that it started has ended too.
+    """
+    run = find_run(run_id)
+    # The supervisor normally closed the record and removed its scratch directory. It cannot after SIGKILL.
+    _close(run, killed="SIG_TERM_USER" in os.environ.get("LSB_JOBEXIT_INFO", ""), wait=True)
+    with suppress(OSError):
+        shutil.rmtree(str(scratch_home() / run.name), ignore_errors=True)
+    try:
+        result = cleanup([run_id], apply=True, wait=True)["runs"][0]
+    except Refused as exc:
+        result = {"run_id": run_id, "action": "keep", "reason": "check_failed", "detail": exc.reason}
+    write_json(run / "control/cleanup.json", dict(result, at=utc_now()))
+    return result
+
+
+def _unsaved_files(run, source):
+    """List what the job created, changed or moved into its worktree, which nothing else keeps."""
+    tracked = set(checked_text(
+        ["git", "-C", str(source), "ls-files", "-z", "--recurse-submodules"], timeout=None).split("\0"))
+    listing = checked_text([
+        "find", str(source), "(", "-type", "f", "-o", "-type", "l", ")", "-not", "-name", ".git",
+        "-not", "-path", "*/__pycache__/*", "-printf", "%C@ %P\\0",
+    ], timeout=None)  # Many minutes when the share is busy.
+    # The control scripts are the last files written before the job is queued. A file that
+    # arrives with its directory keeps its times, so only Git can tell that it is new.
+    queued = (run / "control/lsf_job.py").stat().st_mtime
+    files = (entry.split(" ", 1) for entry in listing.split("\0") if entry)
+    return sorted(path for changed, path in files
+                  if float(changed) > queued or path not in tracked and path != ".venv")
 
 
 def _saved_records(runs):
     """Read the checksums of these runs' Drive records in one listing."""
-    listing = checked_text([
-        *rclone_args(tool_root(), "lsjson", "--recursive", "--files-only", "--hash", "--fast-list"),
-        *(part for run in runs for part in ("--include", f"/*/{run.name}/status.json")),
-        DRIVE_ROOT + "/" + DRIVE_RECORDS,
-    ], timeout=60)
-    return {item["Path"].split("/")[1]: item["Hashes"]["md5"] for item in json.loads(listing)}
+    try:
+        listing = checked_text([
+            *rclone_args(tool_root(), "lsjson", "--recursive", "--files-only", "--hash", "--fast-list"),
+            *(part for run in runs for part in ("--include", f"/*/{run.name}/status.json")),
+            DRIVE_ROOT + "/" + DRIVE_RECORDS,
+        ], timeout=60)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        raise Refused("drive_unavailable", "cannot read the saved records") from exc
+    return {item["Path"].split("/")[1]: item.get("Hashes", {}).get("md5") for item in json.loads(listing)}
 
 
-def cleanup(run_ids, apply=False, discard=False):
+def cleanup(run_ids, apply=False, discard=False, wait=False):
     """Remove worktrees whose record is final on Drive and whose files are all kept elsewhere."""
     runs = [find_run(run_id) for run_id in run_ids]
     saved = _saved_records(runs)
 
     def inspect(run):
-        source = worktree(run)
-        if source is None:
-            return {"action": "none"}
         path = run / "record/status.json"
         record = read_json(path)
         if record["state"] not in TERMINAL:
             return {"action": "keep", "reason": "not_finished"}
-        if record["lsf_job_id"]:  # Otherwise nothing has run in this worktree.
-            if saved.get(run.name) != file_digest(path):
-                return {"action": "keep", "reason": "record_not_on_drive"}
-            files = _changed_files(run, source)
-            if files and not discard:
-                return {"action": "keep", "reason": "unsaved_files", "files": len(files), "examples": files[:5]}
-        if not apply:
-            return {"action": "removable"}
-        with lease(run / ".lock"):
-            checked_text(["git", "-C", str(run.parents[1] / "checkout"), "worktree", "remove", "--force", "--force",
-                          str(source)], timeout=900)
-        return {"action": "removed"}
+        with lease(run / ".lock", wait=wait):
+            source = worktree(run)
+            if source is None:
+                return {"action": "none"}
+            if record["lsf_job_id"]:  # Otherwise nothing has run in this worktree.
+                # A cancelled job has only seconds to save its final record.
+                if saved.get(run.name) != file_digest(path) and not (
+                        apply and publish(run.parents[1], run / "record", record)):
+                    return {"action": "keep", "reason": "record_not_on_drive"}
+                files = [] if discard else _unsaved_files(run, source)
+                if files:
+                    return {"action": "keep", "reason": "unsaved_files", "files": len(files), "examples": files[:5]}
+            if not apply:
+                return {"action": "removable"}
+            remove_worktree(run, source)
+            return {"action": "removed"}
 
     def attempt(run):
         try:
             return dict(run_id=run.name, **inspect(run))
-        except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
-            return {"run_id": run.name, "action": "keep", "reason": "check_failed", "detail": type(exc).__name__}
+        except BlockingIOError:
+            return {"run_id": run.name, "action": "keep", "reason": "run_busy"}
+        except (OSError, ValueError, KeyError) as exc:
+            return {"run_id": run.name, "action": "keep", "reason": "check_failed",
+                    "detail": f"{type(exc).__name__}: {exc}"}
 
     with ThreadPoolExecutor(WORKERS) as pool:
         return {"runs": list(pool.map(attempt, runs))}
@@ -165,7 +216,8 @@ if __name__ == "__main__":
     os.umask(0o077)
     try:
         action, arguments = sys.argv[1:]
-        reply = {"cancel": cancel, "cleanup": cleanup, "bootstrap": bootstrap}[action](**json.loads(arguments))
+        actions: dict = {"cancel": cancel, "cleanup": cleanup, "finish": finish, "bootstrap": bootstrap}
+        reply = actions[action](**json.loads(arguments))
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         detail = exc.strerror if isinstance(exc, OSError) else str(exc)
         print(json.dumps({"reason": getattr(exc, "reason", "control_failed"), "detail": detail}))

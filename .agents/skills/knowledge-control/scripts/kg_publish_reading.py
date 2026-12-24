@@ -401,7 +401,7 @@ class Publisher:
             action = result.get("action")
             if action == "unchanged":
                 continue
-            change = {"created": "added", "updated": "modified"}.get(action)
+            change = {"created": "added", "updated": "modified"}.get(action or "")
             if change is None:
                 raise PublishError("registration_mismatch")
             # A later reading event can update a card added by an earlier operation.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from hashlib import sha256
 from typing import Annotated, Any, Literal
 
@@ -50,6 +51,18 @@ class ClipIdentityReference(Document):
     tracking_artifact_id: Digest
     tracking_sha256: Digest
     per_player: Annotated[list[dict[str, Any]], Field(min_length=1)]
+
+    def names_tracks_of(
+        self, tracking: Mapping[str, Any], provenance: Mapping[str, Any]
+    ) -> bool:
+        """Whether the rows name this tracking artifact, or the one it was converted from."""
+        return (self.tracking_artifact_id, self.tracking_sha256) in (
+            (tracking["artifact_id"], tracking["sha256"]),
+            (
+                provenance.get("original_artifact_id"),
+                provenance.get("original_artifact_sha256"),
+            ),
+        )
 
 
 class PlayerIdentityReference(Document):

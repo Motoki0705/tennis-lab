@@ -82,7 +82,7 @@ def prepare_node(meta: dict[str, Any], force: bool = False) -> Path:
         meta["recorded_at"] = old.meta["recorded_at"]
         return old.path
     require_registered_task(meta["task"])
-    directory = nodes_dir() / meta["task"]
+    directory: Path = nodes_dir() / meta["task"]
     counter = read_counter(directory)
     maximum = max((n.meta["sequence"] for n in nodes if n.meta["task"] == meta["task"]), default=0)
     if counter < maximum:

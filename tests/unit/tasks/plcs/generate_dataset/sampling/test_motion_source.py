@@ -109,10 +109,10 @@ def test_motion_clip_preserves_dtype_order_and_every_smplh_component(
     assert clip.global_orient_axis_angle.shape == (7, 3)
     assert clip.right_hand_pose_axis_angle.shape == (7, 45)
     assert clip.left_hand_pose_axis_angle.shape == (7, 45)
-    assert clip.root_translation_m.shape == (7, 3)
+    assert clip.smplh_transl_m.shape == (7, 3)
     assert clip.full_pose_axis_angle().dtype == np.dtype(np.float64)
     np.testing.assert_array_equal(clip.full_pose_axis_angle(), arrays.poses)
-    np.testing.assert_array_equal(clip.root_translation_m, arrays.trans)
+    np.testing.assert_array_equal(clip.smplh_transl_m, arrays.trans)
     assert not clip.body_pose_axis_angle.flags.writeable
 
 

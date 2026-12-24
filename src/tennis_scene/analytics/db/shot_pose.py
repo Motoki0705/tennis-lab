@@ -6,7 +6,8 @@ from collections import Counter
 from collections.abc import Collection
 from pathlib import Path
 
-from sqlalchemy import Connection, Engine, select
+from sqlalchemy import Connection, Engine, case, cast, func, select
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 
 from src.tennis_scene.analytics.db.models import Base, MatchContext
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
@@ -25,18 +26,30 @@ from src.tennis_scene.analytics.shot_pose_contract import (
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+from src.utils.schema.player import COCO_KP_IDX
 
 _SAMPLES = Base.metadata.tables[SHOT_POSE_TABLE]
 # The windowed skeleton is read only for the shots a caller draws.
 SUMMARY_COLUMNS = tuple(column for column in _SAMPLES.c if column.name != "skeleton_json")
+_SKELETON = _SAMPLES.c.skeleton_json
+_HIP_PATH = f"$.frames[*][{COCO_KP_IDX['left_hip']}, {COCO_KP_IDX['right_hip']}]"
+# The contact form needs the hips of every shot, a small part of the skeleton.
+_HIP_WINDOW = case(
+    (_SKELETON.is_not(None), func.jsonb_build_object(
+        "start_frame", _SKELETON["start_frame"],
+        "positions", func.jsonb_path_query_array(_SKELETON, cast(_HIP_PATH, JSONPATH), type_=JSONB),
+        type_=JSONB,
+    )),
+).label("hip_window")
 
 
 def read_shot_pose_rows(
     connection: Connection, match: Row, input_sha256: str, *,
     ball_event_ids: Collection[int] | None = None, include_skeleton: bool = False,
 ) -> list[Row]:
+    """Saved rows in event order, each with the ``hip_window`` that ``contact_form`` reads."""
     columns = tuple(_SAMPLES.c) if include_skeleton else SUMMARY_COLUMNS
-    statement = select(*columns).where(
+    statement = select(*columns, _HIP_WINDOW).where(
         _SAMPLES.c.owner_team_id == match["owner_team_id"],
         _SAMPLES.c.match_context_id == match["id"],
         _SAMPLES.c.input_sha256 == input_sha256,

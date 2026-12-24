@@ -3,26 +3,18 @@
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 
+from src.tennis_web.backend.public_ids import stored_id
 from src.tennis_web.backend.schemas import EstimationSource, PointMedia, PointPlayback
 from src.tennis_web.backend.tokens import sign_token, verify_token
 
 MEDIA_PATH = "/media/v0/matches/{id}/points/{point_id}/video"
 _MEDIA_AUDIENCE = "tennis-web-media"
-_POINT_ID = re.compile(r"p-([1-9][0-9]{0,18})")
-
-
-def stored_point_id(point_id: str) -> int | None:
-    match = _POINT_ID.fullmatch(point_id)
-    if match is None or (value := int(match[1])) >= 2**63:
-        return None
-    return value
 
 
 @dataclass(frozen=True)
@@ -69,7 +61,7 @@ class MediaFiles:
         return cls(directory, f"{url.scheme}://{url.netloc}", secret.encode())
 
     def file(self, match_id: int, point_id: str) -> Path | None:
-        if stored_point_id(point_id) is None:
+        if stored_id("p", point_id) is None:
             return None
         match_root = self.root / f"m-{match_id}"
         candidate = match_root / f"{point_id}.mp4"

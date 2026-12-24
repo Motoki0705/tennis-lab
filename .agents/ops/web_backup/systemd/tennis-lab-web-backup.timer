@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily backup of the production Tennis Web database at 04:00 Asia/Tokyo
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Asia/Tokyo
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

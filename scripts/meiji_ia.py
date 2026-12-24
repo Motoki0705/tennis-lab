@@ -75,11 +75,14 @@ NEXT_STEP = {
     "ssh_unavailable": "SSH の別名 meiji-ia と鍵認証を確認する",
     "ssh_config_invalid": "SSH 設定の別名 meiji-ia を確認する",
     "vpn_busy": "先行する VPN 操作の完了を待つ",
-    "vpn_window_mismatch": "再試行しない。本人に FortiClient での接続を頼み、`vpn wait` で待つ",
+    "vpn_button_not_found": "再試行しない。本人に FortiClient での接続を頼み、`vpn wait` で待つ",
     "vpn_profile_mismatch": "再試行しない。本人に FortiClient での接続を頼み、`vpn wait` で待つ",
-    "vpn_auth_or_connection_pending": "再クリックしない。本人に画面でのログインを頼み、`vpn wait` で待つ",
+    "vpn_login_required": "Chrome に大学のログイン画面が出ている。本人にログインを頼み、`vpn wait` で待つ",
+    "vpn_connection_pending": "再試行しない。本人に FortiClient と Chrome の画面の確認を頼み、`vpn wait` で待つ",
     "vpn_adapter_state_conflict": "再試行しない。本人に FortiClient の状態の確認を頼む",
     "vpn_disconnect_unconfirmed": "再試行しない。本人に FortiClient の状態の確認を頼む",
+    "vpn_helper_failed": "再試行しない。本人に FortiClient での操作を頼む。接続なら `vpn wait` で待つ",
+    "windows_unavailable": "WSL から Windows のプログラムを起動できない。PC が混んでいれば、数分おいて再実行する",
     "vpn_route_unavailable": "VPN はつながっている。WSL の名前解決と経路を確認する",
     "drive_unavailable": "数分おいて再実行する。認証の失効は本人が直す",
     "lsf_unavailable": "LSF が応答していない。数分おいて再実行する",
@@ -96,25 +99,34 @@ NEXT_STEP = {
     "environment_busy": "bootstrap が終わってから投入し直す",
     "bootstrap_failed": "log の原因を直し、同じ `bootstrap` を再実行する",
     "gpu_in_use": "空くまで待つか、--if-idle を外して順番待ちに入れる",
+    "disk_low": "`doctor` の disks.system.mine_gb で自分の使用量を確かめ、/tmp と /var/tmp の要らないファイルを減らす",
     "submission_unconfirmed": "再投入しない。`status <RUN_ID>` で投入の成否を確かめる",
-    "worktree_setup_failed": "ジョブは投入されていない。`cleanup <RUN_ID> --apply` で残りを消し、投入し直す",
+    "worktree_setup_failed": "ジョブは投入されていない。原因を直して投入し直す",
     # How a run ended
     "command_failed": "`logs <RUN_ID> --lines 200` で原因を確かめる。成果物は `fetch` で取得できる",
+    "time_limit": "--wall-minutes の上限に達した。成果物は `fetch` で取得できる",
     "gpu_busy": "他の利用者が GPU を使っている。`doctor` で空きを確かめてから投入する",
     "dependency_failed": "--after に指定した run の結果を確かめる",
-    "inputs_missing": "`logs <RUN_ID> --stream job` で、取得と照合のどちらに失敗したかを確かめる",
+    "inputs_missing": "--input のパスが Drive にあるかを確かめる。始まった run は `logs <RUN_ID> --stream job` で原因が分かる",
     "outputs_missing": "成果物を $TENNIS_MEIJI_IA_OUTPUT_DIR に書いているか確かめる",
     "drive_save_failed": "サーバーに残った成果物を `fetch` で回収し、`doctor --root <名前>` で Drive を確かめる",
     "drive_unwritable": "`doctor --root <名前>` で Drive を確かめる。認証の失効は本人が直す",
     "drive_record_ambiguous": "Drive に同じ run の記録先が複数ある。tennis-drive で確かめる",
     "environment_invalid": "`doctor --root <名前>` で確かめ、`bootstrap --root <新しい名前>` で作り直す",
+    "environment_timeout": "共有ストレージが混んでいて、環境を10分以内に読めなかった。空いてから同じコマンドを投入し直す",
     "cuda_unavailable": "`logs <RUN_ID> --stream job` で確かめ、`doctor --root <名前>` で環境を調べる",
     "lsf_gpu_not_assigned": "LSF が GPU を割り当てていない。`doctor` で gpu キューを確かめる",
     "gpu_query_failed": "`doctor` で GPU の状態を確かめる",
-    "scratch_unavailable": "`doctor` の disks で /tmp の空きを確かめる",
+    "scratch_unavailable": "`doctor` の disks.system で /tmp の空きを確かめる",
     "run_storage_lost": "`doctor` の disks で /hpc_share の空きを確かめる",
     "run_storage_error": "`doctor` の disks で /hpc_share の空きを確かめる",
     "lost": "ジョブは終わり、記録だけが途中で残っている。`cancel <RUN_ID>` で閉じる",
+    # A worktree that stayed on the server
+    "unsaved_files": "要るファイルを `fetch <RUN_ID> checkout/<path> --to <dir>` で回収し、"
+                     "`cleanup <RUN_ID> --apply --discard-files` で消す",
+    "record_not_on_drive": "`doctor --root <名前>` で Drive を確かめ、`cleanup <RUN_ID> --apply` を再実行する",
+    "check_failed": "`cleanup <RUN_ID> --apply` を再実行する。同じ `detail` で残るなら、サーバーで原因を直す",
+    "cleanup_missing": "後片付けが動かなかった。`cleanup <RUN_ID> --apply` で消す。run_busy なら片付けの途中なので待つ",
     # Following a run
     "run_not_found": "`status` で run ID を確かめる",
     "run_busy": "投入や終了の処理が終わるのを待って再実行する",
@@ -190,19 +202,27 @@ def _windows_vpn(action: str) -> str | None:
         raise ValueError("invalid VPN action")
     script = (SKILL_SCRIPTS / "vpn.ps1").read_text(encoding="utf-8")
     command = "& {\n" + script + "\n} " + action
-    try:
-        result = run_text(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], timeout=65)
-    except (OSError, subprocess.TimeoutExpired):
-        return "vpn_helper_unavailable_or_timed_out"
+    for _ in range(3):
+        try:
+            result = run_text(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], timeout=120)
+        except OSError:
+            return "windows_unavailable"
+        except subprocess.TimeoutExpired:
+            return "vpn_helper_failed"
+        # WSL returns 1 when a busy PC did not start the program. The script never does once it looks at a window.
+        if result.returncode != 1:
+            break
     if result.returncode == 0:
         return None
     return {
+        1: "windows_unavailable",
         10: "vpn_busy",
         11: "vpn_profile_mismatch",
         12: "vpn_adapter_state_conflict",
-        13: "vpn_window_mismatch",
-        14: "vpn_auth_or_connection_pending",
+        13: "vpn_button_not_found",
+        14: "vpn_connection_pending",
         15: "vpn_disconnect_unconfirmed",
+        17: "vpn_login_required",
     }.get(result.returncode, "vpn_helper_failed")
 
 
@@ -363,6 +383,9 @@ def status(args: argparse.Namespace) -> dict[str, Any]:
     if args.run_id:
         run = data["runs"][0]
         reason = "lost" if run["state"] == "lost" else run["reason"]
+        kept = run.get("worktree_kept")
+        if kept:
+            kept["next"] = NEXT_STEP.get(kept["reason"])
         return _overview(data, **{**run, "reason": reason})
     runs = [_brief(run) for run in data["runs"] if args.issue in (None, run["issue"])]
     states = Counter(run["state"] for run in runs)
@@ -408,8 +431,7 @@ def wait(args: argparse.Namespace) -> dict[str, Any]:
             report = {"ok": run["state"] == "completed", "source": data["source"], **_brief(run)}
             if report["ok"]:
                 report.pop("logs")
-                report["next"] = (f"成果物は `fetch {args.run_id} --to <dir>`、"
-                                  f"worktree の片付けは `cleanup {args.run_id} --apply`")
+                report["next"] = f"成果物は `fetch {args.run_id} --to <dir>` で取得する。worktree は自動で消える"
             elif lost:
                 report["reason"] = "lost"
             return report
@@ -537,9 +559,8 @@ def cleanup(args: argparse.Namespace) -> dict[str, Any]:
     steps = []
     if counts["removable"]:
         steps.append("`--apply` を付けると removable の worktree を消す。run の記録と成果物は残る")
-    if any(result["reason"] == "unsaved_files" for result in kept):
-        steps.append("unsaved_files は、要るファイルを `fetch <RUN_ID> checkout/<path> --to <dir>` で回収し、"
-                     "`cleanup <RUN_ID> --apply --discard-files` で消す")
+    steps += [f"{reason} は、{NEXT_STEP[reason]}" for reason in sorted({result["reason"] for result in kept})
+              if reason in NEXT_STEP]
     if steps:
         report["next"] = "。".join(steps)
     return report
@@ -601,6 +622,8 @@ def doctor(args: argparse.Namespace) -> dict[str, Any]:
         issues.append("gpu_query_failed")
     elif gpu["foreign_pids"]:
         issues.append("gpu_busy")
+    if host["disks"] and host["disks"]["system"]["low"]:
+        issues.append("disk_low")
     return {
         "ok": not issues, "reason": issues[0] if issues else None, "issues": issues, "network": network, "gpu": gpu,
         "gpu_queue": None if queue is None else {

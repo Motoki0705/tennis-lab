@@ -37,7 +37,7 @@ than editing historical commands or silently omitting required reproduction file
 The tennis-colab worker publishes each job to the Drive-root-relative record
 `operations/colab/<session>/<job-id>/`. After the job reaches a terminal status
 with Drive persistence, fetch the record with the tennis-drive skill, for example
-`.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py download "$DRIVE_RECORD" "$RECORD_DIR" --verify`.
+`.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py download "$DRIVE_RECORD" "$RECORD_DIR"`.
 `RUN_ID` and `TITLE` name the experiment, as for manual runs.
 
 <!-- example:colab -->

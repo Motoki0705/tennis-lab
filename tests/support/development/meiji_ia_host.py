@@ -53,6 +53,8 @@ if name == "bsub":
         calls.write(json.dumps(args) + "\n")
     (test / "bsub.json").write_text(json.dumps(args))
     job = 122 + len((test / "bsub-calls").read_text().splitlines())
+    if scenario == "bsub_unanswered":  # LSF has the job, but its answer is lost.
+        sys.exit("Failed in an LSF library call")
     print(f"Job <{job}> is submitted to queue <{args[args.index('-q') + 1]}>.")
 elif name == "bjobs" and "-u" in args:
     if not (test / "gpu-queue").exists():
@@ -78,6 +80,10 @@ elif name == "bqueues":
     print("gpu Open:Active\ncpu Open:Active")
 elif name == "quota":
     print("Disk quotas\nFilesystem blocks quota limit grace\nserver:/homes/somebody 1000000 5000000 6000000")
+elif name == "df":
+    print("Avail Used\n" + os.environ.get("TEST_DISK_FREE", "200000000000"), "1000000000000")
+elif name == "du":
+    print("3000000000", args[-1])
 elif name == "nvidia-smi" and args[0].startswith("--query-gpu"):
     counter = test / "sample-count"
     samples = int(counter.read_text()) if counter.exists() else 0
@@ -149,6 +155,8 @@ elif name == "rclone":
         scenario == "drive_running" and state == "running"
     ):
         (test / "drive-disconnected").touch()
+    if (test / "drive-full").exists() and operation in {"copy", "copyto"} and not vals[0].startswith("gdrive:"):
+        sys.exit(1)
     if (test / "drive-disconnected").exists():
         with (test / "drive-retries").open("a") as log:
             log.write(operation + "\n")
@@ -187,6 +195,8 @@ elif name == "rclone":
                 log.write(next_state + "\n")
             if next_state == "completed" and scenario == "final_status":
                 sys.exit(1)
+            if next_state == "completed" and scenario == "limit_during_status":
+                os.kill(os.getppid(), signal.SIGUSR2)
             if next_state == "completed" and scenario in {"cancel_during_status", "cancel_during_failed_status"}:
                 interrupt_supervisor()
                 if scenario == "cancel_during_failed_status":
@@ -216,6 +226,10 @@ elif name == "rclone":
             if item.is_file() and (not (actual / item.relative_to(expected)).is_file()
                                    or item.read_bytes() != (actual / item.relative_to(expected)).read_bytes()):
                 sys.exit(1)
+    elif operation == "size":
+        if "missing" in vals[0]:
+            sys.exit(3)
+        print(json.dumps({"count": 1, "bytes": 5}))
     elif operation == "deletefile":
         path(vals[0]).unlink(missing_ok=True)
     else:
@@ -224,12 +238,21 @@ elif name == "rclone":
 
 JOB_PYTHON = r"""
 import os
+import runpy
 import sys
 from pathlib import Path
 
-if not sys.argv[2].endswith("/lsf_job.py"):
+script = Path(sys.argv[2])
+if script.name not in {"lsf_job.py", "control.py"}:
     os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
-sys.path.insert(0, str(Path(sys.argv[2]).parent))
+sys.path.insert(0, str(script.parent))
+import records
+
+records.TEMP_ROOT = Path(os.environ["TENNIS_MEIJI_IA_BASE"]) / "local"
+if script.name == "control.py":
+    sys.argv = sys.argv[2:]
+    runpy.run_path(str(script), run_name="__main__")
+    sys.exit()
 import lsf_job
 import probes
 
@@ -239,7 +262,6 @@ lsf_job.GPU_SAMPLE_SECONDS = 0
 lsf_job.GPU_RECHECK_SECONDS = 0.05
 lsf_job.HEARTBEAT_SECONDS = 0.25
 lsf_job.DRIVE_FAILURE_SECONDS = 1.0
-lsf_job.TEMP_ROOT = Path(os.environ["TENNIS_MEIJI_IA_BASE"]) / "local"
 probes.process_owner = lambda pid: os.getuid() + 1 if pid == 123456 else os.getuid()
 scenario = os.environ.get("TEST_SCENARIO", "")
 if scenario == "gpu_deadline":
@@ -257,6 +279,26 @@ if scenario == "gpu_deadline":
     lsf_job.GPU_SAMPLE_SECONDS = 1
     lsf_job.GPU_RECHECK_SECONDS = int(os.environ["TEST_GPU_RECHECK"])
     lsf_job.HEARTBEAT_SECONDS = 60
+elif scenario in {"slow_load_environment", "slow_cuda_preflight", "long_cuda_preflight"}:
+    # A busy share: the check does not finish in time, or it takes ten minutes and passes.
+    speed, _, name = scenario.partition("_")
+    check = getattr(lsf_job.Job, "_" + name)
+
+    class Clock:
+        spent = 0.0
+        sleep = staticmethod(lsf_job.time.sleep)
+
+        def monotonic(self, real=lsf_job.time.monotonic):
+            return real() + self.spent
+
+    def slowly(job):
+        if speed == "slow":
+            lsf_job.ENVIRONMENT_SECONDS = 0.2 if name == "cuda_preflight" else 0
+        check(job)
+        lsf_job.time.spent = 600.0
+
+    lsf_job.time = Clock()
+    setattr(lsf_job.Job, "_" + name, slowly)
 elif scenario.startswith("cancel_"):
     cancel = lsf_job.Job.cancel
 
@@ -387,7 +429,14 @@ class Host:
     def run_job(self, number: int = -1, **env: str) -> subprocess.CompletedProcess[str]:
         """Run a queued job as LSF would, selected by its position in the queue."""
         number %= len(self.queued)
-        return self.call("bash", "-c", self.queued[number][-1], LSB_JOBID=str(123 + number), **env)
+        result = self.call("bash", "-c", self.queued[number][-1], LSB_JOBID=str(123 + number), **env)
+        self.finish_job(number, **env)
+        return result
+
+    def finish_job(self, number: int = -1, **env: str) -> None:
+        """Run what LSF runs on the host after a job has left its slot."""
+        job = self.queued[number]
+        self.call("sh", "-c", job[job.index("-Ep") + 1], **env)
 
     def job_args(self) -> list[str]:
         args = json.loads((self.root.parent / "bsub.json").read_text())
@@ -431,7 +480,7 @@ def make_host(tmp_path: Path) -> Host:
         env.pop(var, None)
     stand_ins = binaries / "stand-ins"
     write_script(stand_ins, STAND_INS)
-    for name in ("bsub", "bjobs", "bqueues", "bkill", "quota", "nvidia-smi", "rclone", "ssh"):
+    for name in ("bsub", "bjobs", "bqueues", "bkill", "quota", "df", "du", "nvidia-smi", "rclone", "ssh"):
         (binaries / name).symlink_to(stand_ins)
     write_script(binaries / "python3", JOB_PYTHON)
     pinned = root / "opt/system/bin/rclone"
@@ -482,7 +531,9 @@ def make_host(tmp_path: Path) -> Host:
     site = next((root / "venv").glob("lib/python*/site-packages"))
     (site / "editable.pth").write_text(str(checkout) + "\n")
     (site / "torch.py").write_text(
-        'import os\nfrom pathlib import Path\nfrom types import SimpleNamespace\n'
+        'import os\nimport time\nfrom pathlib import Path\nfrom types import SimpleNamespace\n'
+        'if os.environ.get("TEST_SCENARIO") == "slow_cuda_preflight":\n'
+        '    time.sleep(600)\n'
         'def device_name(index):\n'
         '    if os.environ.get("TEST_SCENARIO") == "gpu_after_cuda":\n'
         '        (Path(os.environ["TENNIS_MEIJI_IA_ROOT"]).parent / "gpu-occupied").touch()\n'

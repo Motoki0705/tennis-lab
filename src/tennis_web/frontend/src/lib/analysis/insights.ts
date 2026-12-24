@@ -28,7 +28,7 @@ import { COURSE_LABEL, formationKeyText, formationLabels, type FormationAnalysis
 import type { KeyNumberId, KeyNumberValue } from "./key-numbers";
 import { OWN_ERROR_LABEL, type OwnErrorKind } from "./point-finish";
 import type { Pressure } from "./pressure";
-import type { ImplementedSectionId } from "./sections";
+import type { SectionId } from "./sections";
 import type { ShotGrid } from "./shot-grid";
 import { pointsAbove, shareText, SMALL_SAMPLE, type Share } from "./small-sample";
 
@@ -41,14 +41,14 @@ export interface PlayerInsight {
   title: string;
   /** The cited number, e.g. "81%（16本中13本）". */
   figure: string;
-  section: ImplementedSectionId;
+  section: SectionId;
   /** Points or shots to open in the drawer, or null for the section alone. */
   items: { pointId: string; shotId: string | null }[] | null;
 }
 
 export interface InsightInput {
   keyNumbers: Record<KeyNumberId, KeyNumberValue | null>;
-  losses: { lost: number | null; kinds: { kind: OwnErrorKind; pointIds: string[] }[] };
+  losses: { lostPointIds: string[] | null; kinds: { kind: OwnErrorKind; pointIds: string[] }[] };
   grid: ShotGrid | null;
   formation: FormationAnalysis | null;
   pressure: Pressure;
@@ -133,7 +133,7 @@ function issue({ keyNumbers: k, grid, formation, pressure }: InsightInput): Play
 function practice({ losses, formation }: InsightInput): PlayerInsight | null {
   const total = losses.kinds.reduce((sum, { pointIds }) => sum + pointIds.length, 0);
   const top = [...losses.kinds].sort((a, b) => b.pointIds.length - a.pointIds.length)[0];
-  if (losses.lost !== null && losses.lost >= SMALL_SAMPLE && top && top.pointIds.length >= 3 && atLeast({ n: total, m: top.pointIds.length }, 40)) {
+  if (losses.lostPointIds !== null && losses.lostPointIds.length >= SMALL_SAMPLE && top && top.pointIds.length >= 3 && atLeast({ n: total, m: top.pointIds.length }, 40)) {
     const label = OWN_ERROR_LABEL[top.kind];
     return {
       tone: "practice", rule: "P1", title: `${label}のミスを減らす：${PRACTICE[top.kind]}`,

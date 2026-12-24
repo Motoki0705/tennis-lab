@@ -1,109 +1,543 @@
+"""The Colab skill from its command line to the worker on the VM.
+
+``world`` replaces only what is outside: the official CLI, SSH, Google Drive, and the
+GPU query. ``worker`` runs the VM's part in this process.
+"""
+
 from __future__ import annotations
 
-import argparse
-import importlib
+import io
 import json
 import os
+import re
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 from typing import Any
 
 import pytest
 
-from tests.support.colab_modules import modules as modules
-from tests.support.time_limit import TimeLimitExceeded, time_limit
+from tests.support.tennis_colab import ColabWorld
+from tests.support.tennis_colab import modules as modules
+from tests.support.tennis_colab import world as world
+from tests.support.time_limit import time_limit
 
 
-def _wait_for_transport(pid: int, *, timeout: float) -> int:
-    # submit starts a new session. Keep ownership until the entire local
-    # transport group has been signalled, including the simulated worker.
-    try:
-        with time_limit(timeout):
-            os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
-    except TimeLimitExceeded:
-        os.killpg(pid, signal.SIGKILL)
-        with time_limit(5):
-            os.waitpid(pid, 0)
-        raise
-    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+def test_a_session_from_start_to_stop(world: ColabWorld) -> None:
+    ready = world("start", "s")
+    assert ready["status"] == "ready" and "L4" in ready["gpu"]
+    assert list(world.vms.values()) == ["L4"]
+    login = world.vm / ".tennis-colab/s/secrets/rclone.conf"
+    assert login.stat().st_mode & 0o777 == 0o600
+    assert "[gdrive]" in login.read_text() and "[other]" not in login.read_text()
+
+    code = "open('outputs/run/metrics.json', 'w').write('{}'); print('epoch 1')"
+    (world.checkout / "outputs/run").mkdir(parents=True)
+    command = ("exec", "s", "--job", "train", "--persist", "outputs/run", "--wait")
+    done = world(*command, "--", "python3", "-c", code)
+    assert (done["status"], done["returncode"]) == ("completed", 0)
+    assert done["last_output"] == ["epoch 1"]
+    assert world.drive.files("outputs") == {"run/metrics.json": b"{}"}
+    assert world.record("s", "train")["status"] == "completed"
+    assert world.text("logs", "s") == "epoch 1\n"
+    assert [job["job_id"] for job in world("status", "s")["jobs"]] == ["train"]
+    assert world("doctor")["sessions"][0]["session"] == "s"
+
+    released = world("stop", "s")
+    assert released["status"] == "released"
+    assert released["source_changes"]["output"] is None
+    assert not world.vms
+    assert world("status", "s")["phase"] == "stopped"
+    assert "operations/colab/s" in world("logs", "s", expected=1)["next_step"]
+    assert world("stop", "s")["status"] == "released"
 
 
-def test_transport_timeout_reaps_its_child() -> None:
-    child = subprocess.Popen(
-        [sys.executable, "-c", "import signal; signal.pause()"],
-        start_new_session=True,
-    )
-    try:
-        with pytest.raises(TimeLimitExceeded):
-            _wait_for_transport(child.pid, timeout=0.1)
-        with pytest.raises(ChildProcessError):
-            os.waitpid(child.pid, os.WNOHANG)
-    finally:
-        if child.poll() is None:
-            child.kill()
-            child.wait(timeout=5)
-
-
-@pytest.mark.parametrize("exit_code", [0, 17])
-def test_submit_uses_owned_kernel_and_waits_for_real_worker_completion(
-    modules: tuple[ModuleType, ModuleType], tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch, exit_code: int,
+@pytest.mark.parametrize("problem", ["unpushed", "drive", "version"])
+def test_nothing_is_allocated_before_every_check_has_passed(
+    world: ColabWorld, problem: str
 ) -> None:
-    core, _ = modules
-    frontend = importlib.import_module("colab")
-    cli = tmp_path / "colab"
-    # Model the CLI boundary: exec reads the local source into a kernel.
-    # Execute that source as a real CPU process, including the worker it waits for.
-    cli.write_text(
-        f"#!{sys.executable}\n"
-        "import runpy, sys\n"
-        "assert sys.argv[1:3] == ['--auth', 'oauth2']\n"
-        "assert sys.argv[5] == 'exec'\n"
-        "assert sys.argv[sys.argv.index('--session')+1] == 'owned'\n"
-        "assert sys.argv[sys.argv.index('--timeout')+1] == '86400'\n"
-        "runpy.run_path(sys.argv[sys.argv.index('--file')+1])\n"
-    )
-    cli.chmod(0o700)
-    finished = tmp_path / "finished"
-    worker_path = tmp_path / "worker's program.py"
-    worker_path.write_text(
-        "import sys, time\nfrom pathlib import Path\n"
-        "assert sys.argv[1:] == ['run', 'work']\n"
-        "time.sleep(0.05)\n"
-        f"Path({str(finished)!r}).write_text('finished')\n"
-        f"raise SystemExit({exit_code})\n"
-    )
-    session = core.Session("owned", state_root=tmp_path / "state", colab_bin=cli)
-    session.save(phase="ready")
-    core.atomic_json(session.registry, {"owned": {"token": "PRIVATE"}})
-    session.remote_helper = str(worker_path)
-    requests: list[dict[str, Any]] = []
+    words = ["start", "s"]
+    if problem == "unpushed":
+        world.commit("model.py", "local only", push=False)
+    elif problem == "drive":
+        words += ["--rclone-config", str(world.state_dir / "absent.conf")]
+    else:
+        world.account(version="0.7.4")
+    answer = world(*words, expected=1)
+    assert {
+        "unpushed": "Push the commit",
+        "drive": "does not exist",
+        "version": "colab.py install",
+    }[problem] in answer.get("next_step", answer["error"])
+    assert not world.vms
+    assert not world.state_dir.joinpath("s/state.json").exists()
 
-    def prepare(action: str, **fields: Any) -> dict[str, Any]:
-        assert action == "prepare"
-        requests.append(fields)
-        return {"status": "pending"}
 
-    monkeypatch.setattr(session, "rpc", prepare)
-    args = frontend.parser().parse_args(
-        ["exec", "--session", "owned", "--job-id", "work", "--", "actual-command"]
+def test_a_missing_gpu_is_worth_the_same_command_later(world: ColabWorld) -> None:
+    full = "Backend returned HTTP 503 while allocating L4."
+    world.account(refuse=full, refusals=1)
+    advice = world("start", "s", expected=4)["next_step"]
+    assert "later" in advice and "start s --vm" in advice and "terms" in advice
+    assert world("exec", "s", "--", "true", expected=1)["next_step"]
+    world.account(refuse="Allocation request for L4 timed out.", refusals=1)
+    assert "later" in world("start", "s", "--wait", "1", expected=4)["next_step"]
+    world.account(refuse=full, refusals=2)
+    assert world("start", "s", "--wait", "600")["status"] == "ready"
+    assert world.account()["created"] == 1
+
+
+def test_waiting_for_a_gpu_does_not_repeat_a_refusal(world: ColabWorld) -> None:
+    world.account(refuse="Backend rejected accelerator 'L4'.", refusals=1)
+    refused = world("start", "s", "--wait", "600", expected=1)
+    assert "rejected accelerator" in refused["error"] and not world.vms
+
+
+def test_a_vm_that_colab_allocates_after_an_error_is_reported(
+    world: ColabWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    full = "Backend returned HTTP 503 while allocating L4."
+    world.account(vms={"cpu-notebook": "CPU"}, refuse=full, refusals=5)
+    assert "Nothing is allocated" in world("start", "s", expected=4)["error"]
+
+    sleep = time.sleep
+
+    def meanwhile(seconds: float) -> None:
+        if seconds < 1:  # Not the command: subprocess waits with the same function.
+            sleep(seconds)
+        else:
+            world.account(vms={**world.vms, "gpu-late": "L4"})
+
+    monkeypatch.setattr(time, "sleep", meanwhile)
+    answer = world("start", "s", "--wait", "6000", expected=1)
+    assert "gpu-late" in answer["error"] and "cpu-notebook" not in answer["error"]
+    assert "colab.py stop gpu-late --discard" in answer["next_step"]
+    assert world.account()["refusals"] == 3  # Each request could allocate another one.
+
+
+def test_a_vm_that_the_user_connected_in_the_browser_is_taken_over(
+    world: ColabWorld,
+) -> None:
+    world.account(vms={"gpu-web-1": "L4", "gpu-web-2": "T4"}, refuse="no", refusals=9)
+    assert "start NAME --vm gpu-web-1" in world("doctor")["next_step"]
+    refused = world("start", "s", "--vm", "gpu-web-2", expected=1)
+    assert "gpu-web-1" in refused["error"] and "--gpu" in refused["next_step"]
+    assert world("start", "s", "--vm", "gpu-web-1")["gpu"].startswith("NVIDIA L4")
+    assert world("exec", "s", "--wait", "--", "true")["status"] == "completed"
+    assert world.account()["created"] == 0
+    assert "gpu-web-2" in world("start", "t", "--vm", "gpu-web-1", expected=1)["error"]
+    assert world("stop", "s")["status"] == "released"
+    assert list(world.vms) == ["gpu-web-2"]
+
+
+def test_a_vm_whose_records_are_lost_continues_on_the_requested_commit(
+    world: ColabWorld,
+) -> None:
+    world("start", "s")
+    shutil.rmtree(world.state_dir / "s")
+    commit = world.commit("model.py", "second")
+    (vm,) = world.vms
+    assert world("start", "t", "--vm", vm)["commit"] == commit
+    assert (world.checkout / "model.py").read_text() == "second"
+
+
+@pytest.fixture
+def terminated(world: ColabWorld) -> Iterator[None]:
+    """Handle the signal of a time limit like the program itself does."""
+    previous = signal.signal(signal.SIGTERM, sys.modules["json_cli"].interrupt)
+    yield
+    signal.signal(signal.SIGTERM, previous)
+
+
+def test_a_vm_from_an_interrupted_start_is_found_and_released(
+    world: ColabWorld, terminated: None
+) -> None:
+    world.account(cut=True)
+    assert "doctor" in world("start", "s", expected=130)["next_step"]
+    (vm,) = world.vms
+    refused = world("start", "s", expected=1)
+    assert vm in refused["error"] and world.account()["created"] == 1
+    assert world("start", "s", "--vm", vm, "--dry-run")["status"] == "can start"
+    advice = f"colab.py stop {vm} --discard"
+    assert advice in refused["next_step"] and advice in world("doctor")["next_step"]
+    assert "Unknown session" in world("stop", vm, expected=1)["error"]
+    assert world.vms
+    assert world("stop", vm, "--discard") == {"ok": True, "schema_version": 1} | {
+        "vm": vm,
+        "status": "released",
+    }
+    assert not world.vms
+    world("stop", "absent", "--discard", expected=1)
+    world.account(cut=False)
+    assert world("start", "s")["status"] == "ready"
+    assert world("stop", world("doctor")["sessions"][0]["session"])["status"]
+
+
+def test_an_interrupted_start_can_continue_with_its_vm(
+    world: ColabWorld, terminated: None
+) -> None:
+    world.account(cut=True)
+    world("start", "s", expected=130)
+    (vm,) = world.vms
+    assert world("start", "s", "--vm", vm)["status"] == "ready"
+    assert list(world.vms) == [vm] and world.account()["created"] == 1
+
+
+def test_an_interrupted_start_can_be_closed(
+    world: ColabWorld, terminated: None
+) -> None:
+    world.account(cut=True)
+    world("start", "s", expected=130)
+    world.account(vms={"gpu-t4-other": "T4"})
+    closed = world("stop", "s")
+    assert closed["status"] == "released"
+    assert closed["vms_without_a_session_here"] == {"gpu-t4-other": "T4"}
+    assert world.vms and world("doctor")["sessions"] == []
+
+
+@pytest.mark.parametrize("decision", ["setup", "stop"])
+def test_a_failed_setup_can_be_continued_or_released(
+    world: ColabWorld, decision: str
+) -> None:
+    world.account(ssh="Forbidden (HTTP 403)")
+    failed = world("start", "s", expected=1)
+    assert "HTTP 403" in failed["error"]
+    assert "still allocated and billed" in failed["next_step"]
+    refused = world("exec", "s", "--", "true", expected=1)
+    assert refused["next_step"] == "Run: colab.py setup s"
+    if decision == "setup":
+        world.account(ssh="ok")
+        assert world("setup", "s")["status"] == "ready"
+        assert world.account()["created"] == 1
+    else:
+        # Nothing of value can be on a VM that never accepted a command.
+        assert world("stop", "s")["status"] == "released"
+        assert not world.vms
+
+
+def test_an_unreachable_vm_is_released_only_on_explicit_request(
+    world: ColabWorld,
+) -> None:
+    world("start", "s")
+    world.account(ssh="Bad gateway (HTTP 502)")
+    refused = world("stop", "s", expected=1)
+    assert "HTTP 502" in refused["error"] and "--discard" in refused["next_step"]
+    assert world.vms
+    assert world("stop", "s", "--discard")["status"] == "released"
+    assert not world.vms
+
+
+def test_a_vm_that_colab_ended_is_reported_and_never_replaced(
+    world: ColabWorld,
+) -> None:
+    world("start", "s")
+    world("exec", "s", "--job", "first", "--wait", "--", "true")
+    world.account(vms={"elsewhere": "T4"})
+    lost = world("exec", "s", "--", "true", expected=1)
+    assert "has ended the VM" in lost["error"]
+    assert "operations/colab/s" in lost["next_step"]
+    assert world("status", "s")["jobs"] == ["first"]
+    assert "already ended" in world("stop", "s")["detail"]
+    assert world("doctor")["vms_without_a_session_here"] == {"elsewhere": "T4"}
+    assert world.vms == {"elsewhere": "T4"} and world.account()["created"] == 1
+
+
+@pytest.mark.parametrize("command", ["start", "diff"])
+def test_a_vm_that_ends_during_a_command_is_not_called_billed(
+    world: ColabWorld, tmp_path: Path, command: str
+) -> None:
+    if command == "diff":
+        world("start", "s")
+    world.account(ends=True)
+    words = {"start": ["start", "s"], "diff": ["diff", "s", str(tmp_path / "changes")]}
+    lost = world(*words[command], expected=1)
+    assert "Colab has ended the VM" in lost["error"]
+    assert "tell the user before allocating another" in lost["next_step"]
+    assert "new name" in world("start", "s", expected=1)["next_step"]
+    assert world.account()["created"] == 1
+
+
+def test_doctor_notices_a_lost_vm(world: ColabWorld) -> None:
+    world("start", "s")
+    world.account(vms={})
+    assert world("doctor")["ended_by_colab"] == ["s"]
+    assert "ended_by_colab" not in world("doctor")
+
+
+def test_doctor_shows_a_billed_vm_even_when_drive_does_not_answer(
+    world: ColabWorld,
+) -> None:
+    world("start", "s")
+    world.drive.revoked = True
+    answer = world("doctor", expected=1)
+    assert "accept the Drive login" in answer["error"] and answer["account"]
+    assert [(row["session"], row["gpu"]) for row in answer["sessions"]] == [("s", "L4")]
+
+
+def test_a_dead_connection_is_replaced_on_the_same_vm(world: ColabWorld) -> None:
+    world("start", "s")
+    core = sys.modules["colab_core"]
+    session = core.Session("s", state_root=world.state_dir)
+    session.socket.touch()
+    world.account(stale=True)
+    assert world("status", "s")["phase"] == "ready"
+    assert not session.socket.exists() and world.account()["created"] == 1
+
+
+def test_the_vm_is_told_once_to_end_connections_that_broke(world: ColabWorld) -> None:
+    # Otherwise Colab counts one until the running job ends, and allows no other.
+    world.account(shares=True)
+    world("start", "s")
+    settings = "ClientAliveInterval 10\nClientAliveCountMax 3\nPort 2222\n"
+    assert world.ssh_server.read_text() == settings
+    assert world.account()["opened_under"] == settings
+    world("setup", "s")
+    assert world.ssh_server.read_text() == settings
+    assert world.ssh_reloads.read_text().splitlines() == ["reload"]
+
+
+def test_a_connection_that_colab_still_counts_is_waited_for(
+    world: ColabWorld,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    world("start", "s")
+    world.account(held=3)
+    capsys.readouterr()
+    assert world("status", "s")["phase"] == "ready"
+    assert capsys.readouterr().err.count("still counts the last connection") == 1
+    world.account(held=1000)
+    monkeypatch.setattr(sys.modules["colab_core"], "HELD_SECONDS", 0)
+    refused = world("status", "s", expected=1)
+    assert "another is open" in refused["error"] and "--force" not in str(refused)
+    assert "colab.py stop s --discard" in refused["next_step"]
+
+
+@pytest.mark.parametrize("kernel", ["Kernel connection failed", "lost"])
+def test_a_command_that_the_kernel_never_takes_is_cancelled(
+    world: ColabWorld, kernel: str
+) -> None:
+    world("start", "s")
+    world.account(kernel=kernel)
+    with time_limit(30):
+        answer = world("exec", "s", "--job", "lost", "--", "touch", "ran", expected=1)
+    assert ("Connection was lost" if kernel == "lost" else kernel) in answer["error"]
+    assert world.record("s", "lost")["status"] == "cancelled"
+    sender = json.loads((world.state_dir / "s/state.json").read_text())["jobs"]["lost"]
+    assert sys.modules["colab_remote"].process_token(sender["transport_pid"]) is None
+    world.account(kernel="ok")
+    assert world("exec", "s", "--wait", "--", "true")["status"] == "completed"
+    assert not (world.checkout / "ran").exists()
+
+
+@pytest.mark.parametrize("end", ["killed", "gave up"])
+def test_a_job_that_nothing_will_start_is_noticed(
+    world: ColabWorld, monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    world("start", "s")
+    world.account(kernel="busy")
+    monkeypatch.setattr(sys.modules["colab_jobs"], "DISPATCH_SECONDS", 1)
+    waiting = world("exec", "s", "--job", "held", "--", "touch", "ran", expected=4)
+    assert waiting["status"] == "pending"
+    assert "next_step" not in world("status", "s")["jobs"][0]
+    sender = json.loads((world.state_dir / "s/state.json").read_text())["jobs"]["held"]
+    if end == "killed":
+        os.kill(sender["transport_pid"], signal.SIGKILL)
+    else:
+        with Path(sender["local_dir"], "transport.log").open("a") as log:
+            log.write("RuntimeError: Connection was lost.")
+    advice = "never started: colab.py cancel s held"
+    with time_limit(30):
+        assert advice in world("wait", "s", expected=3)["next_step"]
+    assert advice in world("status", "s")["jobs"][0]["next_step"]
+    assert world("cancel", "s")["status"] == "cancelled"
+    assert not (world.checkout / "ran").exists()
+
+
+def test_a_script_runs_unchanged_and_stops_at_its_first_error(
+    world: ColabWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MPLBACKEND", "module://only_in_the_notebook")
+    world("start", "s")
+    script = tmp_path / "run.sh"
+    script.write_text("echo \"it's $1${MPLBACKEND:-}\"\nfalse | cat\necho never\n")
+    words = ("exec", "s", "--wait", "--script")
+    failed = world(*words, str(script), "--", "one  two", expected=3)
+    assert failed["status"] == "failed" and failed["last_output"] == ["it's one  two"]
+    monkeypatch.setattr(sys, "stdin", io.StringIO("pwd"))
+    assert world(*words, "-")["last_output"] == [str(world.checkout)]
+
+
+def test_exec_does_not_report_an_already_failed_job_as_started(
+    world: ColabWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world("start", "s")
+    absent = ("--", ".venv/bin/python")
+    failed = world("exec", "s", "--job", "run", "--wait", *absent, expected=3)
+    message = "Cannot start .venv/bin/python: No such file or directory"
+    assert failed["last_output"] == [message]
+    quick = {"job_id": "run", "status": "failed"}
+    monkeypatch.setattr(sys.modules["colab_jobs"], "_submit", lambda *_: quick)
+    assert world("exec", "s", *absent, expected=3)["returncode"] == 127
+
+
+def test_waiting_tells_an_unfinished_job_from_a_failed_one(world: ColabWorld) -> None:
+    world("start", "s")
+    begun = world("exec", "s", "--job", "long", "--", "sleep", "60")
+    assert begun["next_step"] == "colab.py wait s long"
+    waited = world("wait", "s", "--timeout", "1", expected=4)
+    assert waited["job_id"] == "long" and waited["status"] in {"starting", "running"}
+    blocked = world("exec", "s", "--", "true", expected=1)
+    assert "colab.py cancel s long" in blocked["error"]
+    assert "colab.py cancel s long" in world("stop", "s", expected=1)["error"]
+    assert world("cancel", "s")["status"] == "cancelled"
+    assert world.record("s", "long")["status"] == "cancelled"
+    assert world("wait", "s", expected=3)["status"] == "cancelled"
+    assert world("status", "s", "absent", expected=1)["error"].endswith("here: long")
+
+
+def test_cancel_waits_for_what_a_script_has_started(
+    world: ColabWorld, tmp_path: Path
+) -> None:
+    training = """
+import signal, sys, time
+def finish(*_):
+    time.sleep(1)
+    open("outputs/run/last.ckpt", "w").write("last step")
+    sys.exit()
+signal.signal(signal.SIGTERM, finish)
+print("training", flush=True)
+time.sleep(60)
+"""
+    script = tmp_path / "train.sh"
+    # bash replaces itself with the last command of a script, so one more follows.
+    script.write_text(
+        "mkdir -p outputs/run\n"
+        f"{shlex.join([sys.executable, '-c', training])}\n"
+        "echo finished\n"
     )
-    receipt = frontend.submit(args, session)
-    job = session.state()["jobs"]["work"]
-    transport_exit = _wait_for_transport(job["transport_pid"], timeout=20)
-    assert finished.read_text() == "finished"
-    assert (transport_exit == 0) == (exit_code == 0)
-    assert receipt["execution_backend"] == "notebook_kernel"
-    assert job["execution_backend"] == "notebook_kernel"
-    assert requests[0]["execution_backend"] == "notebook_kernel"
-    assert requests[0]["argv"] == ["actual-command"]
-    source = (Path(job["local_dir"]) / "kernel_worker.py").read_text()
-    assert "PRIVATE" not in source
+    world("start", "s")
+    world("exec", "s", "--persist", "outputs/run", "--script", str(script))
+    with time_limit(20):
+        while "training" not in world.text("logs", "s"):
+            time.sleep(0.1)
+    assert world("cancel", "s")["status"] == "cancelled"
+    assert world.drive.files("outputs") == {"run/last.ckpt": b"last step"}
+
+
+def test_the_checkout_moves_to_a_pushed_commit_but_keeps_edits(
+    world: ColabWorld, tmp_path: Path
+) -> None:
+    world("start", "s")
+    (world.checkout / "model.py").write_text("fix")
+    (world.checkout / "added.py").write_text("new")
+    commit = world.commit("model.py", "second")
+    refused = world("setup", "s", "--ref", "HEAD", expected=1)
+    assert "colab.py diff s" in refused["error"]
+    assert (world.checkout / "model.py").read_text() == "fix"
+
+    saved = world("diff", "s", str(tmp_path / "changes"))
+    assert (saved["changed_files"], saved["new_files"]) == (1, 1)
+    assert "+fix" in (tmp_path / "changes/changes.patch").read_text()
+    assert (tmp_path / "changes/untracked/added.py").read_text() == "new"
+    world("exec", "s", "--wait", "--", "git", "reset", "-q", "--hard")
+    assert world("setup", "s", "--ref", "HEAD")["commit"] == commit
+    assert (world.checkout / "model.py").read_text() == "second"
+
+
+@pytest.mark.parametrize(
+    "name", ["data/images.bin", "fix.py", "private.key", "work/images.bin"]
+)
+def test_stop_recovers_new_code_and_refuses_to_lose_any(
+    world: ColabWorld, name: str
+) -> None:
+    world("start", "s")
+    path = world.checkout / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("content")
+    if path.suffix == ".bin":
+        os.truncate(path, 17 * 1024 * 1024)
+        assert world("exec", "s", "--wait", "--", "true")["status"] == "completed"
+    if name in {"private.key", "work/images.bin"}:
+        refused = world("stop", "s", expected=1)
+        assert name in refused["error"] and "stop s --discard" in refused["next_step"]
+        assert world.vms
+        return
+    changes = world("stop", "s")["source_changes"]
+    assert not world.vms
+    assert changes["new_files"] == (name == "fix.py")
+    if name == "fix.py":
+        assert (Path(changes["output"]) / "untracked/fix.py").read_text() == "content"
+
+
+def test_stop_keeps_results_until_they_are_on_drive(world: ColabWorld) -> None:
+    world("start", "s")
+    # A file from Drive keeps its earlier time.
+    earlier = world.checkout / "outputs/earlier/best.ckpt"
+    earlier.parent.mkdir(parents=True)
+    earlier.touch()
+    os.utime(earlier, (1e9, 1e9))
+    new = "outputs/new run"
+    write = f"mkdir -p '{new}/plots'; echo 1 | tee '{new}/a.json' '{new}/plots/b.png'"
+    for command in (write, f"echo 2 > '{new}/a.json'"):
+        world("exec", "s", "--wait", "--", "bash", "-c", command)
+        refused = world("stop", "s", expected=1)
+        assert new in refused["error"] and "earlier" not in refused["error"]
+        advice = re.search(r"colab\.py (exec .* -- true);", refused["next_step"])
+        assert advice is not None
+        assert world(*shlex.split(advice[1]))["status"] == "completed"
+    assert world.drive.files(new) == {"a.json": b"2\n", "plots/b.png": b"1\n"}
+    assert world("stop", "s")["status"] == "released"
+
+
+def test_a_failed_save_blocks_the_release_until_it_succeeds(world: ColabWorld) -> None:
+    world("start", "s")
+    command = "echo started; until [ -e go ]; do sleep 0.1; done; echo ended"
+    world("exec", "s", "--job", "run", "--", "bash", "-c", command)
+    with time_limit(20):
+        while "started" not in world.text("logs", "s"):
+            time.sleep(0.1)
+    world.drive.limit = 0
+    (world.checkout / "go").touch()
+    failed = world("wait", "s", expected=3)
+    assert failed["status"] == "save_failed"
+    assert "storageQuotaExceeded" in failed["error"]
+    assert "colab.py save s run" in failed["next_step"]
+    assert "colab.py save s run" in world("stop", "s", expected=1)["error"]
+    world.drive.limit = None
+    assert world("save", "s")["status"] == "completed"
+    assert world.record("s", "run")["drive_saved_at"]
+    assert world("stop", "s")["status"] == "released"
+
+
+def test_a_job_that_starts_rclone_fails_before_it_costs_the_vm(
+    world: ColabWorld,
+) -> None:
+    world("start", "s")
+    words = ("exec", "s", "--wait", "--", "rclone", "copy", "a", "gdrive:b")
+    assert world(*words, expected=3)["returncode"] == 1
+    assert "Colab takes a GPU away" in world.text("logs", "s")
+
+
+def test_small_files_move_in_both_directions(world: ColabWorld, tmp_path: Path) -> None:
+    world("start", "s")
+    source = tmp_path / "tool.sh"
+    source.write_text("echo tool")
+    source.chmod(0o755)
+    sent = world("upload", "s", str(source), "scripts/")
+    assert sent["path"] == str(world.checkout / "scripts/tool.sh")
+    assert (world.checkout / "scripts/tool.sh").stat().st_mode & 0o777 == 0o755
+    (tmp_path / "back").mkdir()
+    world("download", "s", "scripts/tool.sh", str(tmp_path / "back"))
+    assert (tmp_path / "back/tool.sh").read_text() == "echo tool"
+    secret = "../.tennis-colab/s/secrets/rclone.conf"
+    refused = world("download", "s", secret, str(tmp_path / "x"), expected=1)
+    assert "credentials" in refused["error"]
 
 
 def test_bootstrap_fetch_failure_leaves_setup_retryable_and_preserves_edits(
@@ -121,13 +555,11 @@ def test_bootstrap_fetch_failure_leaves_setup_retryable_and_preserves_edits(
             commit = subprocess.check_output(["git", "-C", str(origin), "rev-parse", "HEAD"], text=True).strip()
     root = tmp_path / "session"
     repo = tmp_path / "checkout"
-    secret = tmp_path / "credentials"
-    secret.write_text("private test configuration")
-    secret.chmod(0o600)
     core.atomic_json(root / "session.json", {
         "repo_root": str(repo), "repo_url": "https://github.com/test/project.git",
-        "commit": commit, "gpu": "L4", "rclone_config": str(secret), "drive_remote": "test",
+        "commit": commit, "gpu": "L4",
     })
+    monkeypatch.setattr(remote, "drive_free_bytes", lambda cfg: 1000)
     monkeypatch.setattr(remote, "ROOT", root)
     monkeypatch.setattr(remote.shutil, "which", lambda name: "/bin/" + name)
     fail_fetch = True
@@ -136,8 +568,6 @@ def test_bootstrap_fetch_failure_leaves_setup_retryable_and_preserves_edits(
         nonlocal fail_fetch
         if argv[0] == "nvidia-smi":
             return subprocess.CompletedProcess(argv, 0, b"NVIDIA L4, 23034 MiB")
-        if argv[0] == "rclone":
-            return subprocess.CompletedProcess(argv, 0, b"{}")
         if argv[1] == "clone":
             argv = [*argv[:-2], str(origin), argv[-1]]
         if "fetch" in argv and fail_fetch:
@@ -154,56 +584,8 @@ def test_bootstrap_fetch_failure_leaves_setup_retryable_and_preserves_edits(
     assert remote.bootstrap({})["commit"] == commit
     assert (repo / "model.py").read_text() == "requested"
     (repo / "model.py").write_text("remote fix")
-    with pytest.raises(core.ColabError, match="has changes"):
-        remote.bootstrap({})
+    assert remote.bootstrap({})["edited_files"] == 1
     assert (repo / "model.py").read_text() == "remote fix"
-
-
-@pytest.mark.parametrize("phase, evidence", [
-    ("setup_failed", "absent"), ("allocated", "absent"),
-    ("setup_failed", "checkout"), ("setup_failed", "job"),
-    ("setup_failed", "job_symlink"), ("ready", "absent"),
-])
-def test_stop_can_release_only_a_proven_uninitialized_session(
-    modules: tuple[ModuleType, ModuleType], tmp_path: Path, phase: str, evidence: str,
-) -> None:
-    frontend = importlib.import_module("colab")
-    repo = tmp_path / "checkout"
-    remote_root = tmp_path / "remote"
-    if evidence == "checkout":
-        repo.mkdir()
-        (repo / "fix.py").write_text("preserve")
-    if evidence == "job":
-        (remote_root / "jobs" / "pending").mkdir(parents=True)
-    if evidence == "job_symlink":
-        remote_root.mkdir()
-        (remote_root / "jobs").symlink_to(tmp_path / "missing-job-records")
-    commands: list[tuple[str, ...]] = []
-    saved: dict[str, Any] = {}
-
-    def unavailable_helper(action: str, **kwargs: Any) -> dict[str, Any]:
-        raise RuntimeError("RPC helper unavailable")
-
-    session = SimpleNamespace(
-        name="owned", directory=tmp_path / "local", remote_root=str(remote_root),
-        state=lambda: {"phase": phase, "repo_root": str(repo), "jobs": {}},
-        ssh=lambda argv: subprocess.check_output([sys.executable, *argv[1:]]),
-        rpc=unavailable_helper, close_transport=lambda: None,
-        cli=lambda *args: commands.append(args), save=lambda **kwargs: saved.update(kwargs),
-    )
-    if evidence == "absent" and phase != "ready":
-        result = frontend.stop(argparse.Namespace(), session)
-        assert result["recovered_diff"]["checkout_absent"] is True
-        receipt = Path(result["recovered_diff"]["output"]) / "receipt.json"
-        assert json.loads(receipt.read_text())["commit"] is None
-        assert commands == [("stop", "-s", "owned")]
-        assert saved["phase"] == "stopped"
-    else:
-        with pytest.raises(RuntimeError, match="helper unavailable"):
-            frontend.stop(argparse.Namespace(), session)
-        assert not commands and not saved
-        if evidence == "checkout":
-            assert (repo / "fix.py").read_text() == "preserve"
 
 
 @pytest.fixture
@@ -316,27 +698,26 @@ def test_storage_failure_stops_running_process_and_never_reports_completion(
         sync_interval_seconds=0.01, rclone_config=str(repo / "unused-test-config")
     )
     cfg_path.write_text(json.dumps(cfg))
-    remote.prepare(
-        {
-            "job_id": "running",
-            "argv": [sys.executable, "-c", "import time; time.sleep(120)"],
-            "persist": [],
-        }
+    # The shell ends at once, and its child does not end by itself.
+    child = (
+        "import pathlib, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "pathlib.Path('started').touch(); time.sleep(120)"
     )
-    calls = 0
+    script = shlex.join([sys.executable, "-c", child]) + "; true"
+    argv = ["bash", "-c", script]
+    remote.prepare({"job_id": "running", "argv": argv, "persist": []})
 
-    def fail_after_initial_save(*args: Any, **kwargs: Any) -> None:
-        nonlocal calls
-        calls += 1
-        if calls > 1:
+    def fail_while_it_runs(*args: Any, **kwargs: Any) -> None:
+        if (repo / "started").exists():
             raise RuntimeError("storage unavailable")
 
-    monkeypatch.setattr(remote, "sync_job", fail_after_initial_save)
+    monkeypatch.setattr(remote, "sync_job", fail_while_it_runs)
+    monkeypatch.setattr(remote, "STOP_SECONDS", 0.2)
     assert remote.run_job("running") == 1
     state = json.loads((remote.ROOT / "jobs/running/status.json").read_text())
     assert state["status"] == "save_failed"
     assert not state.get("drive_saved_at")
-    assert remote.process_token(state["pid"]) is None
+    assert not remote.group_alive(state["pid"])
 
 
 def test_pending_cancel_is_saved_and_prevents_execution(
@@ -356,12 +737,10 @@ def test_pending_cancel_is_saved_and_prevents_execution(
         remote.run_job("pending")
 
 
-def test_killed_worker_orphan_can_be_recovered_saved_and_stopped(
-    worker: tuple[ModuleType, Path, list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch,
+def test_killed_worker_orphan_can_be_recovered_and_saved(
+    worker: tuple[ModuleType, Path, list[dict[str, Any]]],
 ) -> None:
     remote, repo, published = worker
-    frontend = importlib.import_module("colab")
-    assert frontend.parser().parse_args(["recover", "--session", "test", "--job-id", "orphan"]).command == "recover"
     cfg_path = remote.ROOT / "session.json"
     cfg = json.loads(cfg_path.read_text())
     cfg["rclone_config"] = str(repo / "unused")
@@ -392,22 +771,13 @@ def test_killed_worker_orphan_can_be_recovered_saved_and_stopped(
         assert remote.jobs()[0]["status"] == "unknown"
         with pytest.raises(RuntimeError, match="use recover"):
             remote.rpc({"action": "cancel", "job_id": "orphan"})
-        commands: list[tuple[str, ...]] = []
-        monkeypatch.setattr(frontend, "recover_diff", lambda *args: {"excluded": [], "storage_excluded": []})
-        session = SimpleNamespace(
-            name="test", directory=repo / "local", state=lambda: {"phase": "ready"},
-            rpc=lambda action: remote.rpc({"action": action}), close_transport=lambda: None,
-            cli=lambda *args: commands.append(args), save=lambda **kwargs: None,
-        )
-        with pytest.raises(RuntimeError, match="lack a saved receipt"):
-            frontend.stop(argparse.Namespace(), session)
+        assert "colab.py recover test orphan" in remote.obstacles("test", remote.jobs())
         receipt = remote.rpc({"action": "recover", "job_id": "orphan"})
         assert remote.process_token(command_pid) is None
         assert receipt["status"] == "abandoned" and receipt["returncode"] is None
         assert receipt["drive_saved_at"] and receipt["recovery"]["command_pid"] == command_pid
         assert published[-1]["status"] == "abandoned"
-        assert frontend.stop(argparse.Namespace(), session)["status"] == "stopped"
-        assert commands == [("stop", "-s", "test")]
+        assert not remote.obstacles("test", remote.jobs())
         assert remote.prepare({"job_id": "next", "argv": ["true"]})["status"] == "pending"
     finally:
         if not reaped:
@@ -443,7 +813,7 @@ def test_failed_recovery_save_blocks_new_execution_and_keeps_unknown_outcome(
 ) -> None:
     remote, _, _ = worker
     state = remote.prepare({"job_id": "interrupted", "argv": ["true"]})
-    state.update(status="starting", worker_pid=99_999_999, worker_token="gone", launch_guarded=True)
+    state.update(status="starting", worker_pid=99_999_999, worker_token="gone")
     remote.atomic_json(remote.job_dir("interrupted") / "status.json", state)
     real_sync = remote.sync_job
 
@@ -455,7 +825,7 @@ def test_failed_recovery_save_blocks_new_execution_and_keeps_unknown_outcome(
         remote.rpc({"action": "recover", "job_id": "interrupted"})
     saved = remote.jobs()[0]
     assert saved["status"] == "save_failed" and not saved.get("drive_saved_at")
-    with pytest.raises(RuntimeError, match="existing command"):
+    with pytest.raises(RuntimeError, match="earlier job"):
         remote.prepare({"job_id": "next", "argv": ["true"]})
     monkeypatch.setattr(remote, "sync_job", real_sync)
     receipt = remote.rpc({"action": "save", "job_id": "interrupted"})
@@ -488,17 +858,6 @@ def test_launch_gate_does_not_run_command_when_worker_disappears_before_permissi
     result = subprocess.run([sys.executable, remote.__file__, "launch",
         str(remote.job_dir("gate") / "request.json")], input=b"", capture_output=True, timeout=15)
     assert result.returncode == 125 and not marker.exists()
-
-
-def test_legacy_starting_without_command_identity_requires_inspection(
-    worker: tuple[ModuleType, Path, list[dict[str, Any]]],
-) -> None:
-    remote, _, _ = worker
-    state = remote.prepare({"job_id": "legacy", "argv": ["true"]})
-    state.update(status="starting", worker_pid=99_999_999, worker_token="gone")
-    remote.atomic_json(remote.job_dir("legacy") / "status.json", state)
-    with pytest.raises(RuntimeError, match="Legacy worker"):
-        remote.rpc({"action": "recover", "job_id": "legacy"})
 
 
 def test_recovery_refuses_remaining_children_without_a_verifiable_group_leader(
@@ -605,7 +964,7 @@ def test_runner_output_has_one_live_writer_and_is_salvaged_after_exit(
         def publish_file(self, path: Path) -> None:
             pass
 
-    monkeypatch.setattr(remote, "_store", lambda cfg, local, target: Store(local))
+    monkeypatch.setattr(remote, "_store", lambda local, target: Store(local))
     remote.prepare(
         {
             "job_id": "runner",
@@ -619,5 +978,5 @@ def test_runner_output_has_one_live_writer_and_is_salvaged_after_exit(
     assert output not in copied
     remote.sync_job(remote.config(), directory, final=True, completion="completed")
     assert output in copied
-    with pytest.raises(RuntimeError, match="existing command"):
+    with pytest.raises(RuntimeError, match="earlier job"):
         remote.prepare({"job_id": "another", "argv": ["true"], "persist": []})

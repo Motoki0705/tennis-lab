@@ -11,6 +11,9 @@ from typing import TYPE_CHECKING, Any
 
 from src.tasks.court_detection.geometry.video_drift import DriftConfig
 from src.tasks.court_detection.inference.regions import iter_legacy_court_regions
+from src.tennis_scene.ball_positions import load_ball_positions
+from src.tennis_scene.camera_clock import clock_clip, estimate_camera_clock
+from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.components.court.court_kp import (
     CourtKPModule,
@@ -19,11 +22,15 @@ from src.tennis_scene.pipeline.components.court.court_kp import (
 from src.tennis_scene.pipeline.imports.external_ball_geometry import (
     AnnotatedBallSideInputs,
     PinnedBallCourt,
+    PreparedBallGeometry,
     prepare_ball_geometry,
     read_prepared_geometry,
     require_match_side,
 )
-from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
+    InputSnapshot,
+    PreparedDatasetClip,
+)
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.recipes.assets import (
     declared_model_identities,
@@ -64,7 +71,7 @@ from src.utils.io import json_value, write_json_atomic
 from .progress import StageResult
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from src.tasks.court_detection.inference.predictor import CourtPredictor
     from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
@@ -185,9 +192,13 @@ def seed_courts(
                 sum(row["matrix"] is not None for row in rows),
                 sum(bool(row["model_accepted"]) for row in rows),
             )
-    for clip in clips:
-        clip.inputs.snapshot.assert_unchanged()
-        clip.media.snapshot.assert_unchanged()
+    files = {
+        file
+        for clip in clips
+        for snapshot in (clip.inputs.snapshot, clip.media.snapshot)
+        for file in snapshot.files
+    }
+    InputSnapshot(tuple(files)).assert_unchanged()
     return StageResult(tuple(paths))
 
 
@@ -340,6 +351,7 @@ def observe(
         )
     executor = PlanExecutor(ExecutionPlan(runs), batching=BatchConfig())
     executor.run()
+    court.verify()
     return StageResult(
         tuple(
             path
@@ -417,6 +429,35 @@ def prepare_geometry(
             },
             "court_side_verdict": geometry.provenance["shared_side_clip_verdict"],
         },
+    )
+
+
+def build_camera_clock(
+    match: MatchLayout,
+    clips: Sequence[PreparedDatasetClip],
+    geometry: Mapping[str, PreparedBallGeometry],
+) -> StageResult:
+    """Measure how the cameras' clocks drift apart from the annotated ball."""
+    rows = []
+    for clip in clips:
+        name, inputs = clip.inputs.record.clip_name, clip.inputs
+        balls = load_ball_positions(
+            match.ball_positions_json(name),
+            ClipManifest.load(inputs.clip_dir),
+            media_sha256=inputs.media_sha256,
+        ).observations
+        rows.append(
+            clock_clip(
+                json.loads(inputs.manifest_path.read_text()),
+                balls,
+                geometry[name].alignment.cameras,
+            )
+        )
+    clock = estimate_camera_clock(rows)
+    write_json_atomic(match.camera_clock_json, clock.document())
+    return StageResult(
+        (match.camera_clock_json,),
+        {"status": clock.status, "cameras": clock.report.get("cameras")},
     )
 
 

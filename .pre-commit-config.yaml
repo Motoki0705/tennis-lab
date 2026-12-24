@@ -14,7 +14,16 @@ repos:
         entry: ./scripts/run_in_repo_venv.sh mypy --follow-imports=skip
         language: system
         types: [python]
-        # The skills' scripts are not typed yet. The operations code goes live within a minute of a merge.
+        # The operations code goes live within a minute of a merge.
         files: ^(src|tests|scripts|\.agents/ops|\.spin)/
         exclude: ^src/tennis_scene/visualization/blender/shots/
+        require_serial: true
+      - id: mypy-skills
+        name: mypy (skills)
+        # The skills import each other's scripts by file name, so a changed file alone cannot be checked.
+        entry: ./scripts/run_in_repo_venv.sh mypy --follow-imports=skip scripts .agents
+        language: system
+        types: [python]
+        files: ^\.agents/skills/
+        pass_filenames: false
         require_serial: true

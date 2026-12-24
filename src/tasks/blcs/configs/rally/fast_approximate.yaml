@@ -7,4 +7,4 @@ defaults:
 max_sim_frames: 250
 sim_fps: 30
 max_total_frames: 1500
-toss_max_frames: 30
+toss_max_frames: 45

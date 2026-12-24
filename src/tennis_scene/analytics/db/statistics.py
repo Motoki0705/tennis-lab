@@ -260,8 +260,9 @@ def _fingerprint(
     fingerprint: str = json_export_sha256(
         {
             "version": version,
-            **({"geometry_estimation_version": 3} if policy.best_estimate else {}),
+            **({"geometry_estimation_version": 4} if policy.best_estimate else {}),
             **({"identity_estimates": "first_serve.v2"} if policy.best_estimate else {}),
+            **({"shot_outcomes": "one_sided.v1"} if policy.best_estimate else {}),
             "input_policy": policy.to_record(),
             **({"sequence_estimation": "minimum_rejection_path.v2"}
                if policy.mode == ANNOTATED_SEQUENCE and policy.best_estimate else {}),

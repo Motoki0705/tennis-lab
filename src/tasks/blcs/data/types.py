@@ -137,6 +137,8 @@ class BLCSSceneMeta:
     physics_config: dict | None = None
     court_config: dict | None = None
     track_instances: list[dict] | None = None
+    # Draws until the opening serve was legal (None: no opening serve, older file).
+    serve_draws: int | None = None
 
     def to_dict(self) -> dict:
         """Convert to dictionary for JSON serialization."""
@@ -157,6 +159,7 @@ class BLCSSceneMeta:
             "physics_config": self.physics_config,
             "court_config": self.court_config,
             "track_instances": self.track_instances or [],
+            "serve_draws": self.serve_draws,
         }
 
     @classmethod
@@ -179,4 +182,5 @@ class BLCSSceneMeta:
             physics_config=data["physics_config"],
             court_config=data["court_config"],
             track_instances=data.get("track_instances", []),
+            serve_draws=data.get("serve_draws"),
         )

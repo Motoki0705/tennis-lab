@@ -9,8 +9,9 @@ const messages = {
   failed: ["試合データを取得できませんでした", "時間をおいて再試行してください。"],
 } as const;
 
-export function BackendFeedback({ issue }: { issue: BackendIssue }) {
+export function BackendFeedback({ issue, brief = false }: { issue: BackendIssue; brief?: boolean }) {
   const [title, description] = messages[issue];
+  if (brief) return <p className="px-2.5 text-sm text-muted-foreground">{title}。</p>;
   return (
     <section role="alert" className="m-4 flex flex-col items-start gap-3 rounded-xl border bg-card p-4 sm:p-6">
       <h2 className="text-lg font-semibold">{title}</h2>

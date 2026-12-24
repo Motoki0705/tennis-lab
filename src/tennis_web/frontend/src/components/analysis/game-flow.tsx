@@ -1,12 +1,15 @@
 "use client";
 
 import { SideChip } from "@/components/match/side-chip";
-import type { AnalysisPage, PointView } from "@/lib/analysis/page-model";
+import type { PointView } from "@/lib/analysis/page-model";
 import type { PlayerCard } from "@/lib/analysis/players";
 import { SIDE_COLOR } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { OpenDrawer } from "./drawer-state";
-import { AnalysisSection } from "./section";
+
+import type { SectionProps } from "./match-analysis";
+import { AnalysisSection, SURFACE } from "./section";
+
+const RINGED = "grid place-items-center rounded-full text-[9px] leading-none font-bold text-white ring-2 ring-foreground ring-offset-1 ring-offset-card";
 
 /** How the selected player ended a point: by their own error, by a winner, or not at all. */
 export function playerEnding(point: PointView, playerId: string): "error" | "winner" | null {
@@ -37,9 +40,9 @@ function PointDot({ point, player, onOpen }: { point: PointView; player: PlayerC
     >
       <span
         className={cn(
-          "grid size-4 place-items-center rounded-full text-[9px] font-bold leading-none text-white transition-transform hover:scale-125 motion-reduce:transition-none",
-          point.winnerSide === null && "border-[1.5px] border-dashed border-muted-foreground/60",
-          ending !== null && "size-5 ring-2 ring-foreground ring-offset-1 ring-offset-card",
+          "transition-transform hover:scale-125 motion-reduce:transition-none",
+          ending === null ? "size-3.5 rounded-full" : cn(RINGED, "size-4.5"),
+          point.winnerSide === null && "border-[1.5px] border-dashed border-muted-foreground/70",
         )}
         style={point.winnerSide ? { background: SIDE_COLOR[point.winnerSide] } : undefined}
       >
@@ -49,56 +52,46 @@ function PointDot({ point, player, onOpen }: { point: PointView; player: PlayerC
   );
 }
 
-/** One column per game, one dot per point; the selected player's own endings are ringed. */
-export function GameFlow({ page, player, open }: { page: AnalysisPage; player: PlayerCard; open: OpenDrawer }) {
+/** One column per game, one dot per point, and a last column for points of no listed game; the selected player's own endings are ringed. */
+export function GameFlow({ page, player, open }: SectionProps) {
   const points = new Map(page.points.map((point) => [point.id, point]));
   const all = page.points.map(({ id }) => ({ pointId: id, shotId: null }));
+  const dots = (ids: readonly string[]) => ids.map((id) => (
+    <PointDot key={id} point={points.get(id)!} player={player}
+      onOpen={() => open({ kind: "point", pointId: id, shotId: null, list: { title: "試合のすべてのポイント", items: all } })} />
+  ));
   return (
     <AnalysisSection id="flow" title="試合の流れ">
-      <div className="rounded-2xl border bg-card p-3 sm:p-4">
-        <div className="overflow-x-auto px-1 pb-1">
-          <ol className="flex min-w-max gap-1.5">
-            {page.flow.map((game) => (
-              <li
-                key={game.index}
-                className={cn(
-                  "flex w-[4.5rem] flex-col items-center gap-1.5 rounded-xl border px-1 py-2",
-                  game.winner === "A" && "border-side-a/30 bg-side-a-soft/60",
-                  game.winner === "B" && "border-side-b/30 bg-side-b-soft/60",
-                )}
-              >
-                <span className="text-[11px] text-muted-foreground">{game.isFinalGame ? "ファイナル" : `第${game.index + 1}G`}</span>
-                {game.server && (
-                  <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                    サーブ <SideChip side={game.server} className="size-3.5 text-[9px]" />
-                  </span>
-                )}
-                <div className="grid grid-cols-2 place-items-center">
-                  {game.pointIds.map((id) => {
-                    const point = points.get(id)!;
-                    return (
-                      <PointDot key={id} point={point} player={player}
-                        onOpen={() => open({ kind: "point", pointId: id, shotId: null, list: { title: "試合のすべてのポイント", items: all } })} />
-                    );
-                  })}
-                </div>
-                <span className="mt-auto font-numeric text-sm font-semibold">{game.gamesAfter ? `${game.gamesAfter.A}-${game.gamesAfter.B}` : "?"}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t pt-2 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1.5"><span className="size-3 rounded-full bg-side-a" /> ペアAの得点</span>
-          <span className="flex items-center gap-1.5"><span className="size-3 rounded-full bg-side-b" /> ペアBの得点</span>
-          <span className="flex items-center gap-1.5">
-            <span className="grid size-4 place-items-center rounded-full bg-muted-foreground text-[9px] font-bold text-white ring-2 ring-foreground ring-offset-1">×</span>
-            {player.name}のミスで終了
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="grid size-4 place-items-center rounded-full bg-muted-foreground text-[9px] font-bold text-white ring-2 ring-foreground ring-offset-1">◎</span>
-            {player.name}の決定打
-          </span>
-        </div>
+      <div className={cn(SURFACE, "py-3")}>
+        <ol className="flex gap-1.5 overflow-x-auto px-3 pb-1 [scrollbar-width:thin]">
+          {page.flow.map((game) => (
+            <li key={game.index} className="relative flex w-[4.25rem] shrink-0 flex-col items-center gap-1.5 overflow-hidden rounded-xl bg-white/4 pt-2 pb-2.5">
+              <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                {game.isFinalGame ? "ファイナル" : `第${game.index + 1}G`}
+                {game.server && <SideChip side={game.server} className="size-3.5 rounded-[4px] text-[9px]" />}
+              </span>
+              <div className="grid grid-cols-2 place-items-center">{dots(game.pointIds)}</div>
+              <span className="font-numeric mt-auto text-sm font-semibold">{game.gamesAfter ? `${game.gamesAfter.A}-${game.gamesAfter.B}` : "?"}</span>
+              <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.75" style={{ background: game.winner ? SIDE_COLOR[game.winner] : undefined }} />
+            </li>
+          ))}
+          {page.unplacedPointIds.length > 0 && (
+            <li className="flex min-w-[4.25rem] shrink-0 flex-col items-center gap-1.5 rounded-xl border border-dashed pt-2 pb-2.5" data-testid="flow-unplaced">
+              <span className="text-[11px] text-muted-foreground">確定できない</span>
+              <div className="grid grid-flow-col grid-rows-5 place-items-center">{dots(page.unplacedPointIds)}</div>
+            </li>
+          )}
+        </ol>
+        <ul className="mt-2.5 flex flex-wrap gap-x-3.5 gap-y-1.5 px-4 text-[11px] text-muted-foreground" aria-label="点の見方">
+          <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-side-a" /> ペアAの得点</li>
+          <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-side-b" /> ペアBの得点</li>
+          {page.points.some((point) => point.winnerSide === null) && (
+            <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full border-[1.5px] border-dashed border-muted-foreground/70" /> 勝敗不明</li>
+          )}
+          <li className="flex items-center gap-1.5"><span className={cn(RINGED, "size-4 bg-muted-foreground/60")}>×</span>{player.name}のミス</li>
+          <li className="flex items-center gap-1.5"><span className={cn(RINGED, "size-4 bg-muted-foreground/60")}>◎</span>{player.name}の決定打</li>
+          <li>ゲーム名の横は、サーブしたペア</li>
+        </ul>
       </div>
     </AnalysisSection>
   );

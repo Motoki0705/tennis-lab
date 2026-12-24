@@ -47,6 +47,7 @@ from src.tasks.plcs.geometry.monocular_camera_bbox import (
     normalize_kp2d_bbox,
     perturb_camera_calibration,
 )
+from src.tasks.plcs.position_target import require_pelvis_position
 from src.utils.data.camera_sampling import camera_candidate_indices
 from src.utils.projection.camera_projector import camera_from_mapping
 from src.utils.schema.court_normalization import (
@@ -173,6 +174,7 @@ class SceneDataset(SceneDatasetBase[dict[str, Tensor]]):
 
     def _validate_scene_metadata(self, meta: dict, *, path: Path) -> None:
         validate_court_coordinate_normalization(meta, artifact=f"Scene {path}")
+        require_pelvis_position(meta, artifact=f"Scene {path}")
 
     def _select_monocular_training_camera(self, scene: Scene) -> CameraSelection:
         explicit = camera_candidate_indices(

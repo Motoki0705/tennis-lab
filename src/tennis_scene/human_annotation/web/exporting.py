@@ -25,18 +25,29 @@ class ExportCancelled(Exception):
 def _encode_worker(
     plan: ClipExportPlan, staging: Path, crf: int, channel: Connection
 ) -> None:
-    """Spawn-safe entrypoint. Only writes inside a private staging directory."""
+    """Spawn-safe entrypoint. Only writes inside a private staging directory.
+
+    A server keeps running while its checkout is updated, and this process imports the new
+    code. So the parameters stay as they are, and a message of a new kind gets a new name:
+    servers skip names that they do not know.
+    """
     last_report = 0.0
 
-    def progress(camera: str, completed: int, total: int) -> None:
+    def progress(completed: int, total: int) -> None:
         nonlocal last_report
         now = time.monotonic()
-        if completed == 1 or completed == total or now - last_report >= 0.25:
-            channel.send(("progress", camera, completed, total))
+        if completed == total or now - last_report >= 0.25:
+            channel.send(("frames", completed, total))
             last_report = now
 
     try:
-        encode_clip(plan, staging, crf=crf, on_progress=progress)
+        encode_clip(
+            plan,
+            staging,
+            crf=crf,
+            on_progress=progress,
+            on_cpu=lambda reason: channel.send(("cpu", reason)),
+        )
         channel.send(("done",))
     except Exception as error:
         channel.send(("error", f"{type(error).__name__}: {error}"))
@@ -48,9 +59,13 @@ def export_interruptibly(
     plan: ClipExportPlan,
     settings: ExportSettings,
     cancel: threading.Event,
-    on_progress: Callable[[str, int, int], None],
+    on_progress: Callable[[int, int], None],
+    on_cpu: Callable[[str], None],
 ) -> None:
-    """Stop even a blocked/native encoder, then delete its private partial files."""
+    """Stop even a blocked/native encoder, then delete its private partial files.
+
+    The callbacks are those of :func:`encode_clip`.
+    """
     if cancel.is_set():
         raise ExportCancelled()
     settings.output_dir.mkdir(parents=True, exist_ok=True)
@@ -79,8 +94,10 @@ def export_interruptibly(
                         message = receiver.recv()
                     except EOFError:
                         break
-                    if message[0] == "progress":
-                        on_progress(message[1], message[2], message[3])
+                    if message[0] == "frames":
+                        on_progress(message[1], message[2])
+                    elif message[0] == "cpu":
+                        on_cpu(message[1])
                     elif message[0] == "error":
                         raise RuntimeError(message[1])
                     elif message[0] == "done":

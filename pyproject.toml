@@ -109,6 +109,22 @@ torchvision = [{ index = "pytorch-cpu", group = "cpu" }, { index = "pytorch-defa
 # Version constraints remain in project.dependencies; these select the backend.
 cpu = ["torch", "torchvision"]
 gpu = ["torch", "torchvision"]
+# The production Tennis Web API and its database CLIs, installed with
+# `--only-group web --only-group cpu`: src.utils imports torch at start-up.
+# See src/tennis_web/deployment/production.md.
+web = [
+    "alembic",
+    "fastapi",
+    "numpy",
+    "omegaconf",
+    "psutil",
+    "psycopg[binary]",
+    "pydantic",
+    "pyyaml",
+    "scipy",
+    "sqlalchemy",
+    "uvicorn",
+]
 dev = [
     "httpx2>=2.16.0",
     "mypy>=2.3.0",
@@ -277,8 +293,6 @@ strict_equality = true
 exclude = [
     # Runs inside Blender, whose modules are not installed here.
     '^src/tennis_scene/visualization/blender/shots/',
-    # Unused helper for a removed renderer API; its deletion awaits the owner.
-    '^tests/support/synthetic_data_generation/composed_nht\.py$',
 ]
 
 # Start with a more permissive configuration
@@ -382,6 +396,7 @@ module = [
     "agy_permissions",
     "environment_inputs",
     "issues.*",
+    "kg_lib",
     "opsproc",
     "probes",
     "storage_tier.*",
@@ -400,12 +415,19 @@ module = [
     "issues.*",
     "lib.*",
     "ops_control.*",
+    "queue_history",
+    "queue_view",
     "runtime.*",
     "storage_tier.*",
     "training_queue.*",
     "worktree_cleanup.*",
 ]
 warn_return_any = false
+
+# These run on a server whose Python 3.6 has neither postponed nor subscripted annotations.
+[[tool.mypy.overrides]]
+module = ["control", "environment_inputs", "lsf_job", "probes", "records", "submission"]
+disallow_untyped_defs = false
 
 [[tool.mypy.overrides]]
 module = ["tests.*", "src.tennis_web.tests.*"]
@@ -492,7 +514,7 @@ markers = [
     "slow: Slow running tests",
     "local_data: Tests requiring large local datasets/models (not for CI)",
     "cuda: Tests requiring CUDA/GPU (skipped if GPU unavailable)",
-    "system_deps: Tests executing real ffmpeg/rclone binaries (run manually on a local machine, outside CI)",
+    "system_deps: Tests executing real ffmpeg/rclone binaries (run in the weekly audit, not on pull requests)",
     "postgres: Tests requiring a real PostgreSQL service (DATABASE_URL; run by the weekly audit, outside the PR CI)",
 ]
 filterwarnings = [

@@ -230,10 +230,13 @@ def _prepare_reviewed_sequence(
         deciding_contact_event_id=None, deciding_contact_side=None, terminal_event_id=None,
         confidence="high", serve_attempts=[{
             "source_event_id": serve.source_event_id, "serve_number": 1, "replay_index": 0,
-            "result": "unknown", "fault_cause": None,
+            "result": "in", "fault_cause": None,
         }],
     )
-    write_match_outcome_fixture(fixture.layout, video, document)
+    write_match_outcome_fixture(
+        fixture.layout, video, document,
+        first_serve_observations=({"source_event_id": serve.source_event_id, "result": "in", "fault_cause": None},),
+    )
     monkeypatch.setattr(outcome_gt, "read_match_inventory", lambda *args, **kwargs: SimpleNamespace(
         layout=fixture.layout, clips={tracked.clip_id: {} for tracked in release.clips},
         verify_file=lambda path: path.read_bytes(),
@@ -459,6 +462,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         assert point["server"] == {"side": "A", "playerId": None, "displayName": None, "playerHoldReason": reason}
         assert (serve_analysis["playerId"], serve_analysis["displayName"], serve_analysis["playerMissingReason"]) == (None, None, reason)
         assert serve_analysis["serverTeam"] == "A"
+        assert serve_analysis["practicalPopulation"]["firstServe"] is None
         return
     assert point["server"] == {"side": "A", "playerId": "a1", "displayName": "選手甲", "playerHoldReason": None}
     assert point["shots"][0]["hitter"]["displayName"] == "選手甲"
@@ -468,6 +472,13 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         serve_analysis["pointId"], serve_analysis["pointOutcome"], serve_analysis["pointWinnerTeam"],
     ) == (point["id"], "lost", "B")
     assert serve_analysis["evidence"]["scoreLabelIds"]
+    # The page splits this player's rate by court side, from the serves marked as counted in it.
+    [rate] = [
+        cell["evidence"]["practical"] for cell in detail["metrics"]
+        if (cell["metricId"], cell["playerId"]) == ("serve.first_in_rate", "a1")
+    ]
+    assert (rate["numerator"], rate["denominator"]) == (1, 1)
+    assert serve_analysis["practicalPopulation"]["firstServe"] == {"playerId": "a1", "result": "in"}
     assert serve_analysis["evidence"]["projectsSha256"] == fixture.annotation_sha256
     assert serve_analysis["serveSideMissingReason"] == "shot_geometry_missing"
     assert a1["pointId"] == point["id"] and a1["shotId"] == point["shots"][0]["id"]

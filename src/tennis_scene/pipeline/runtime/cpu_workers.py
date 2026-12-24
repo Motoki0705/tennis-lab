@@ -8,14 +8,14 @@ import pickle
 import signal
 import sys
 import traceback
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future, ProcessPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from multiprocessing import forkserver
 from pathlib import Path
 from threading import Lock, current_thread, main_thread
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 
 from src.tennis_scene.archive import save_scene_result
 from src.tennis_scene.pipeline.runtime.batching import SourceMemory, WorkingMemory
@@ -45,6 +45,8 @@ from src.utils.inference_recording import (
 )
 from src.utils.processes import exit_with_parent
 from src.utils.video.reader import VideoReadError
+
+ResultT = TypeVar("ResultT")
 
 # Bound both directions of the multiprocessing pipe. Arrays live in the store.
 _MAX_MESSAGE_BYTES = 8 * 1024**2
@@ -254,16 +256,27 @@ def _environment(values: Mapping[str, str]) -> Iterator[None]:
                     os.environ[name] = value
 
 
+def _call_without_cuda(function: Callable[..., ResultT], arguments: tuple[Any, ...]) -> ResultT | TaskFailure:
+    try:
+        _require_no_cuda()
+        try:
+            return function(*arguments)
+        finally:
+            _require_no_cuda()
+    except Exception as error:
+        # Not every exception survives the way back, and one that does not would break the pool.
+        return TaskFailure.from_error(error)
+
+
 class CpuPool:
-    """A bounded submission queue is owned by PlanExecutor; workers have no CUDA devices.
+    """The caller bounds what it submits; workers have no CUDA devices.
 
     Workers fork from one server, which imports the pipeline code once and serves
     every pool of this process until it exits. Starting each worker from scratch
     would repeat seconds of imports and keep a separate copy of the libraries.
     """
 
-    def __init__(self, workers: int) -> None:
-        threads = 2
+    def __init__(self, workers: int, *, threads: int = 2) -> None:
         self._env = {name: str(threads) for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")}
         self._env["CUDA_VISIBLE_DEVICES"] = ""
         context = multiprocessing.get_context("forkserver")
@@ -283,12 +296,24 @@ class CpuPool:
         if isinstance(task, NodeWork):
             task = replace(task, node=replace(task.node, require_component=None))
         try:
-            payload = _pack((task, recording))
-            # Submitting may start a worker, and a new server if the last one died.
-            with _environment(self._env):
-                return self._pool.submit(_run_work, payload)
+            return self._submit(_run_work, _pack((task, recording)))
         except Exception as error:
             raise CpuWorkerError(f"Could not dispatch CPU work at {task.key[0]}/{task.key[1]}: {error}") from error
+
+    def call(self, key: NodeKey, function: Callable[..., ResultT], *arguments: Any) -> ResultT:
+        """Run one function in a worker and wait for it. Threads can wait side by side."""
+        try:
+            result = self._submit(_call_without_cuda, function, arguments).result()
+        except Exception as error:
+            raise CpuWorkerError(f"CPU process failed at {key[0]}/{key[1]}: {error}") from error
+        if isinstance(result, TaskFailure):
+            raise result.to_exception(key)
+        return cast(ResultT, result)
+
+    def _submit(self, function: Callable[..., ResultT], *arguments: Any) -> Future[ResultT]:
+        # Submitting may start a worker, and a new server if the last one died.
+        with _environment(self._env):
+            return self._pool.submit(function, *arguments)
 
     def close(self, *, abort: bool = False) -> None:
         if abort:

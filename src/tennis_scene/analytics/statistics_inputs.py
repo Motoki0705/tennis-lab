@@ -15,6 +15,7 @@ from src.tennis_scene.analytics.facts.readings import (
     ReadingMode,
     confirmed_facts,
     read_view,
+    with_one_sided_outcomes,
 )
 from src.tennis_scene.analytics.facts.reviewed_teams import opening_team_reading
 from src.tennis_scene.analytics.facts.sequence_path import SelectedPoint
@@ -1338,7 +1339,10 @@ def practical_input(
     ):
         raise ValueError(f"Use a fact policy audited in statistics mode {input_policy.mode}")
     mode = ReadingMode.PRACTICAL if policy is not None else ReadingMode.STRICT
-    reading = StatisticsReading(read_view(ledger, mode, policy), ledger.records, practical=True, policy=policy)
+    view = read_view(ledger, mode, policy)
+    if input_policy is not None and input_policy.best_estimate:
+        view = with_one_sided_outcomes(view, ledger)
+    reading = StatisticsReading(view, ledger.records, practical=True, policy=policy)
     return statistics_input(tables, input_policy=input_policy, reading=reading)
 
 

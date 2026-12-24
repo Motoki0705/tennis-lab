@@ -17,6 +17,7 @@ from src.tasks.court_detection.model_io.contracts import (
     CourtDecodedPrediction,
     CourtKeypointPrediction,
 )
+from src.utils.geometry.image_size import ResizeMapping
 
 
 def validate_hybrid_inference_config(config: HybridHomographyConfig) -> None:
@@ -30,6 +31,7 @@ class CourtPrediction:
     raw_heads: Mapping[CourtTargetKind, CourtDecodedPrediction]
     original_size_hw: tuple[int, int]
     native_size_hw: tuple[int, int]
+    source_from_model: ResizeMapping  # native-grid pixels of dense heads -> original pixels
     homography: HybridHomographyResult | None
     keypoint_schema: str | None = None
 
