@@ -467,6 +467,9 @@ class ShotPoseOutcomeLabel(ResponseModel):
     outcome_gt_label_ids: list[str]
 
 
+ShotPoseUnavailableReason = Literal["reviewed_sequence_required", "shot_pose_requires_extraction"]
+
+
 class ShotPoseInput(ResponseModel):
     manifest_sha256: str
     scene_schema_version: int
@@ -490,12 +493,17 @@ class ContactForm(ResponseModel):
     offset_sec: float = Field(description="Fitted contact time minus the annotated frame's time.")
     ball: tuple[float, float, float] = Field(description="Ball at the contact in the court frame.")
     hip: tuple[float, float, float] = Field(description="Midpoint of the hitter's hips at the contact in the court frame.")
-    velocity: tuple[float, float] = Field(description="Horizontal hip velocity in the court frame, in metres per second.")
     height_m: float
     front_m: float = Field(description="Ball ahead of the hips, towards the net; negative behind them.")
     side_m: float = Field(description="Distance of the ball beside the hips, along the net.")
-    speed_mps: float
-    forward_speed_mps: float = Field(description="Hip speed towards the net; negative when moving back.")
+    velocity: tuple[float, float] | None = Field(
+        description="Horizontal hip velocity in the court frame, in metres per second.",
+    )
+    speed_mps: float | None
+    forward_speed_mps: float | None = Field(description="Hip speed towards the net; negative when moving back.")
+    speed_missing_reason: str | None = Field(
+        description="Why the hip velocity and both speeds are null; null when they have values.",
+    )
 
 
 class ShotPoseRow(ResponseModel):
@@ -569,7 +577,7 @@ class ShotPosePage(ResponseModel):
     generation: str
     pose_version: Literal["shot_pose.v1"] = SHOT_POSE_VERSION
     contact_form_version: Literal["contact_form.v1"] = CONTACT_FORM_VERSION
-    unavailable_reason: Literal["reviewed_sequence_required", "shot_pose_requires_extraction"] | None
+    unavailable_reason: ShotPoseUnavailableReason | None
     definition: ShotPoseDefinition
     rows: list[ShotPoseRow]
     total: int
@@ -611,10 +619,9 @@ class ShotPoseDetail(ResponseModel):
     sequence: ShotPoseSequence | None = Field(description="Null exactly when the shot names a sequence missing reason.")
 
 
-class BodyTrack(ResponseModel):
-    """How to pose the generic body for one track of a motion block."""
+class BodyShape(ResponseModel):
+    """How to size the generic body for one track of a motion block."""
 
-    slot: int = Field(description="Zero-based player index on the SceneResult P axis.")
     scale: float = Field(description="Size of the generic body relative to its neutral rest shape.")
     joint_offsets: list[tuple[float, float, float]] = Field(
         description="Scaled rest offset of each of the 22 SMPL body joints from its parent, in metres.",
@@ -631,7 +638,9 @@ class MotionPerson(ResponseModel):
     side: Side | None
 
 
-class PointBodyTrack(BodyTrack):
+class PointBodyTrack(ResponseModel):
+    slot: int = Field(description="Zero-based player index on the SceneResult P axis, and in the motion block.")
+    body: BodyShape | None = Field(description="Null when no frame of the clip has a placed body for this track.")
     people: list[MotionPerson]
 
 
@@ -678,13 +687,17 @@ class ShotMotion(ResponseModel):
     half_turn: bool = Field(
         description="Turn the motion by 180 degrees about +Z to reach the court_pair_a_negative_y frame.",
     )
-    track: BodyTrack
+    slot: int = Field(description="Zero-based player index of the hitter on the SceneResult P axis.")
+    body: BodyShape
 
 
 class ShotMotionSet(ResponseModel):
     source: EstimationSource
     generation: str
     motion_version: Literal["body_motion.v1"] = BODY_MOTION_VERSION
+    unavailable_reason: ShotPoseUnavailableReason | None = Field(
+        description="Why the match has no shots to cut at all; null when an empty list means no such stroke.",
+    )
     player_id: str
     stroke: StrokeType
     window_sec: tuple[float, float] = Field(description="Requested window around the contact.")

@@ -14,4 +14,5 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH="$PWD"
 .venv/bin/python "$SCRIPT_DIR/read_contacts.py" --output "$OUT/contacts.json"
 .venv/bin/python "$SCRIPT_DIR/measure.py" --match-directory "$MATCH_DIRECTORY" --contacts "$OUT/contacts.json" \
   --output "$OUT/measures.json" --workers "${WORKERS:-4}"
-.venv/bin/python "$SCRIPT_DIR/report.py" --measures "$OUT/measures.json" --output "$SCRIPT_DIR/summary.json"
+.venv/bin/python "$SCRIPT_DIR/report.py" --match-directory "$MATCH_DIRECTORY" --contacts "$OUT/contacts.json" \
+  --measures "$OUT/measures.json" --output "$SCRIPT_DIR/summary.json"

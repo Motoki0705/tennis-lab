@@ -5,7 +5,6 @@ from __future__ import annotations
 from base64 import b64encode
 from collections.abc import Mapping, Sequence
 from math import ceil, floor
-from typing import Any
 from zlib import decompress
 
 from src.tennis_scene.analytics.body_motion import BodyMotion, compress_blocks
@@ -15,7 +14,7 @@ from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_web.backend.player_names import display_name
 from src.tennis_web.backend.schemas import (
-    BodyTrack,
+    BodyShape,
     EstimationSource,
     MotionPerson,
     PointBodyTrack,
@@ -23,6 +22,7 @@ from src.tennis_web.backend.schemas import (
     PointMotionSequence,
     ShotMotion,
     ShotMotionSet,
+    ShotPoseUnavailableReason,
 )
 from src.tennis_web.backend.shot_pose import CourtEnd, CourtEnds, shot_id
 from src.tennis_web.backend.shots import ShotProjection
@@ -34,10 +34,10 @@ SHOT_WINDOW_S = (-1.2, 0.6)
 
 
 def point_end(shots: ShotProjection, point: CanonicalPoint) -> CourtEnd:
-    """The court end of pair A that every drawn contact of the point agrees on."""
+    """The court end of pair A that every resolved contact of the point agrees on."""
     ends = [shots.contact_end(shot) for shot in point.shots]
     resolved = {end for end, _, _ in ends if end is not None}
-    if len(resolved) > 1:
+    if len(resolved) > 1 or any(reason == "conflicting_team_ends" for _, _, reason in ends):
         return None, None, "conflicting_team_ends"
     if not resolved:
         return None, None, ends[0][2] if ends else "team_end_unresolved"
@@ -54,8 +54,10 @@ def player_sides(shots: ShotProjection) -> dict[str, Side | None]:
     return {player: next(iter(known)) if len(known) == 1 else None for player, known in sides.items()}
 
 
-def _track(row: Row) -> dict[str, Any]:
-    return {"slot": row["slot"], "scale": row["scale"], "joint_offsets": row["joint_offsets_m"]}
+def _body(track: Row) -> BodyShape | None:
+    if track["scale"] is None:
+        return None
+    return BodyShape(scale=track["scale"], joint_offsets=track["joint_offsets_m"])
 
 
 def _people(
@@ -85,7 +87,9 @@ def point_motion(
         sequence = PointMotionSequence(
             fps=clip["fps"], frames=stored["frames"], half_turn=a_end == 1, court_end_source=end_source,
             tracks=[
-                PointBodyTrack(**_track(row), people=_people(identities, row["track_id"], names, sides))
+                PointBodyTrack(
+                    slot=row["slot"], body=_body(row), people=_people(identities, row["track_id"], names, sides),
+                )
                 for row in stored["tracks_json"]
             ],
             payload=b64encode(stored["payload"]).decode("ascii"),
@@ -107,7 +111,8 @@ def _identity_range(identities: Sequence[Row], track_id: int, frame: int) -> tup
 def shot_motions(
     rows: Sequence[Row], clips: Mapping[int, Row], stored: Mapping[int, Row],
     identities: Mapping[int, Sequence[Row]], geometries: Mapping[int, Row], ends: CourtEnds, *,
-    player_id: str, stroke: StrokeType, generation: str, source: EstimationSource,
+    player_id: str, stroke: StrokeType, unavailable: ShotPoseUnavailableReason | None,
+    generation: str, source: EstimationSource,
 ) -> ShotMotionSet:
     """The hitter's motion around each contact that names a hitter, aligned by its contact time."""
     shots: list[ShotMotion] = []
@@ -146,11 +151,13 @@ def shot_motions(
             motion = motions[row["clip_id"]] = BodyMotion.from_block(
                 decompress(saved["payload"]), saved["players"], saved["frames"],
             )
-        window = motion.window(slot, start, stop)
+        window, body = motion.window(slot, start, stop), _body(track)
+        if body is None or not window.valid.any():
+            return "body_not_placed"
         return ShotMotion(
             shot_id=shot_id(row["ball_event_id"]), fps=fps, frames=window.frames, start_frame=start,
             contact_index=center - start, contact_time_source="fit" if fitted else "annotation",
-            half_turn=a_end == 1, track=BodyTrack(**_track(track)),
+            half_turn=a_end == 1, slot=slot, body=body,
         ), window
 
     for row in rows:
@@ -161,6 +168,7 @@ def shot_motions(
             shots.append(result[0])
             blocks.append(result[1])
     return ShotMotionSet(
-        source=source, generation=generation, player_id=player_id, stroke=stroke, window_sec=SHOT_WINDOW_S,
+        source=source, generation=generation, unavailable_reason=unavailable,
+        player_id=player_id, stroke=stroke, window_sec=SHOT_WINDOW_S,
         shots=shots, missing_reason_by_shot=missing, payload=b64encode(compress_blocks(blocks)).decode("ascii"),
     )

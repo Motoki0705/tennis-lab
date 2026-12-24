@@ -14,6 +14,7 @@ from typing import Any, Final, Literal
 
 import numpy as np
 
+from src.tennis_scene.analytics.geometry import SERVE_SUBTYPES
 from src.tennis_scene.analytics.statistics_attribution import Row
 
 CONTACT_FORM_VERSION: Final[Literal["contact_form.v1"]] = "contact_form.v1"
@@ -47,7 +48,14 @@ def accepted_contact(geometry: Row) -> tuple[float, tuple[float, float, float]] 
     if contact["fit_missing_reason"] is not None:
         return str(contact["fit_missing_reason"])
     x, y, z = contact["position_xyz_m"]
+    if z < 0:
+        return "contact_below_ground"
     return float(contact["time_s"]), (float(x), float(y), float(z))
+
+
+def hip_speed_missing_reason(stroke: str | None) -> str | None:
+    """Independent camera pairs do not agree on how fast a server's hips move."""
+    return "hip_speed_unreliable_for_serves" if stroke in SERVE_SUBTYPES else None
 
 
 def contact_form(

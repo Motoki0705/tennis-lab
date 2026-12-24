@@ -49,9 +49,9 @@
         "title": "ApiError",
         "type": "object"
       },
-      "BodyTrack": {
+      "BodyShape": {
         "additionalProperties": false,
-        "description": "How to pose the generic body for one track of a motion block.",
+        "description": "How to size the generic body for one track of a motion block.",
         "properties": {
           "jointOffsets": {
             "description": "Scaled rest offset of each of the 22 SMPL body joints from its parent, in metres.",
@@ -78,19 +78,13 @@
             "description": "Size of the generic body relative to its neutral rest shape.",
             "title": "Scale",
             "type": "number"
-          },
-          "slot": {
-            "description": "Zero-based player index on the SceneResult P axis.",
-            "title": "Slot",
-            "type": "integer"
           }
         },
         "required": [
-          "slot",
           "scale",
           "jointOffsets"
         ],
-        "title": "BodyTrack",
+        "title": "BodyShape",
         "type": "object"
       },
       "ConfirmedValue": {
@@ -161,9 +155,16 @@
             "type": "array"
           },
           "forwardSpeedMps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Hip speed towards the net; negative when moving back.",
-            "title": "Forwardspeedmps",
-            "type": "number"
+            "title": "Forwardspeedmps"
           },
           "frontM": {
             "description": "Ball ahead of the hips, towards the net; negative behind them.",
@@ -202,36 +203,63 @@
             "title": "Sidem",
             "type": "number"
           },
-          "speedMps": {
-            "title": "Speedmps",
-            "type": "number"
+          "speedMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the hip velocity and both speeds are null; null when they have values.",
+            "title": "Speedmissingreason"
           },
-          "velocity": {
-            "description": "Horizontal hip velocity in the court frame, in metres per second.",
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+          "speedMps": {
+            "anyOf": [
               {
                 "type": "number"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "Velocity",
-            "type": "array"
+            "title": "Speedmps"
+          },
+          "velocity": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Horizontal hip velocity in the court frame, in metres per second.",
+            "title": "Velocity"
           }
         },
         "required": [
           "offsetSec",
           "ball",
           "hip",
-          "velocity",
           "heightM",
           "frontM",
           "sideM",
+          "velocity",
           "speedMps",
-          "forwardSpeedMps"
+          "forwardSpeedMps",
+          "speedMissingReason"
         ],
         "title": "ContactForm",
         "type": "object"
@@ -2070,26 +2098,16 @@
       "PointBodyTrack": {
         "additionalProperties": false,
         "properties": {
-          "jointOffsets": {
-            "description": "Scaled rest offset of each of the 22 SMPL body joints from its parent, in metres.",
-            "items": {
-              "maxItems": 3,
-              "minItems": 3,
-              "prefixItems": [
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "number"
-                }
-              ],
-              "type": "array"
-            },
-            "title": "Jointoffsets",
-            "type": "array"
+          "body": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BodyShape"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no frame of the clip has a placed body for this track."
           },
           "people": {
             "items": {
@@ -2098,21 +2116,15 @@
             "title": "People",
             "type": "array"
           },
-          "scale": {
-            "description": "Size of the generic body relative to its neutral rest shape.",
-            "title": "Scale",
-            "type": "number"
-          },
           "slot": {
-            "description": "Zero-based player index on the SceneResult P axis.",
+            "description": "Zero-based player index on the SceneResult P axis, and in the motion block.",
             "title": "Slot",
             "type": "integer"
           }
         },
         "required": [
           "slot",
-          "scale",
-          "jointOffsets",
+          "body",
           "people"
         ],
         "title": "PointBodyTrack",
@@ -5176,6 +5188,9 @@
         "additionalProperties": false,
         "description": "The hitter's body and the ball around one contact.",
         "properties": {
+          "body": {
+            "$ref": "#/components/schemas/BodyShape"
+          },
           "contactIndex": {
             "description": "Contact on the window's frame axis; whole numbers are frames.",
             "title": "Contactindex",
@@ -5206,13 +5221,15 @@
             "title": "Shotid",
             "type": "string"
           },
+          "slot": {
+            "description": "Zero-based player index of the hitter on the SceneResult P axis.",
+            "title": "Slot",
+            "type": "integer"
+          },
           "startFrame": {
             "description": "Clip frame of the window's first frame.",
             "title": "Startframe",
             "type": "integer"
-          },
-          "track": {
-            "$ref": "#/components/schemas/BodyTrack"
           }
         },
         "required": [
@@ -5223,7 +5240,8 @@
           "contactIndex",
           "contactTimeSource",
           "halfTurn",
-          "track"
+          "slot",
+          "body"
         ],
         "title": "ShotMotion",
         "type": "object"
@@ -5281,6 +5299,22 @@
             "title": "Stroke",
             "type": "string"
           },
+          "unavailableReason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reviewed_sequence_required",
+                  "shot_pose_requires_extraction"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the match has no shots to cut at all; null when an empty list means no such stroke.",
+            "title": "Unavailablereason"
+          },
           "windowSec": {
             "description": "Requested window around the contact.",
             "maxItems": 2,
@@ -5301,6 +5335,7 @@
           "source",
           "generation",
           "motionVersion",
+          "unavailableReason",
           "playerId",
           "stroke",
           "windowSec",

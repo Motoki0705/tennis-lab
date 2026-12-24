@@ -167,7 +167,7 @@ analytics が保存した `shot_pose.v1` の行を返します。`playerId`・`s
 |---|---|
 | `trunkLean`・`kneeFlexion` | `valueDeg` か `missingReason` の一方。窓の被覆率 `windowCoverage` と、打点幅内での最大変化 `timingSpreadDeg` |
 | `outcome` | `group`、根拠 `basis`、ミスの種類 `missKind`、保留理由 `heldReason`、確認経路・出典・GT ラベル |
-| `contactForm` | 当てはめた打点時刻での、球の高さ `heightM`、腰から見た前後 `frontM`（ネット側が正）と左右 `sideM` の距離、腰の速さ `speedMps` とネット向きの成分 `forwardSpeedMps`。図に使う球・腰の位置と速度も返す |
+| `contactForm` | 当てはめた打点時刻での、球の高さ `heightM`、腰から見た前後 `frontM`（ネット側が正）と左右 `sideM` の距離、腰の速さ `speedMps` とネット向きの成分 `forwardSpeedMps`。図に使う球・腰の位置と速度も返す。サーブでは腰の速さが信頼できないので、速さと速度を `null` にして `speedMissingReason` に理由を返す |
 | `contactFormMissingReason` | `contactForm` が `null` の理由。打点の当てはめがない打球を、注釈フレームの値で補わない |
 | `poseMissingReason` | 打者のスロットや打点の同一性が決まらず、姿勢を測れない理由 |
 | `sequenceMissingReason` | 骨格を描けない理由。`null` なら詳細に骨格がある。姿勢がなければ `poseMissingReason` と同じ値 |
@@ -200,13 +200,15 @@ X・Y は `/shots` の軌道と同じ向き（ネットが Y=0、ペアA側が�
 | 項目 | 内容 |
 |---|---|
 | `payload` | zlib で圧縮したブロックを base64 にした文字列。並びは [`body_motion.py`](../../tennis_scene/analytics/body_motion.py) が正本 |
-| `tracks[]`・`track` | スロットごとの体の倍率 `scale` と、親関節からの骨のずれ `jointOffsets`（m） |
+| `tracks[].body`・`shots[].body` | スロットごとの体の倍率 `scale` と、親関節からの骨のずれ `jointOffsets`（m）。クリップ全体で体を配置できなかったスロットは `null` |
 | `tracks[].people[]` | そのスロットに映っている選手とペアの、フレーム範囲（終わりは含まない） |
 | `halfTurn` | `true` なら、座標を Z 軸まわりに180°回すと `/shots` と同じ向き（ペアA側が負の Y）になる |
 | `shots[].contactIndex` | 窓の先頭から数えた打点。小数を含む。`contactTimeSource` が `fit` なら当てはめた時刻、`annotation` なら注釈フレーム |
-| `missingReason`・`missingReasonByShot` | 動きを返せない理由。未抽出は `body_motion_requires_extraction` |
+| `missingReason`・`missingReasonByShot` | 動きを返せない理由。未抽出は `body_motion_requires_extraction`、窓に体がなければ `body_not_placed` |
+| `unavailableReason` | `shot-motions` だけにあり、試合に打点の姿勢がない理由。値は `shot-poses` と同じ。`null` で `shots` が空なら、その選手はその球種を打っていない |
 
 `shot-motions` の `payload` は、`shots` と同じ順に並べた1人分のブロックを1つの zlib ストリームにまとめたものです。
+ポイント内の打点が指すペアAのエンドが食い違うときは、向きを決めずに `conflicting_team_ends` を返します。
 打点を含む identity 区間の外では、同じスロットに別の人が映り得るので、窓を区間の端で切ります。
 値は推定値で、`mask` が 0 のフレームには体がありません。補間はしません。
 抽出手順は [analytics の動きの保存](../../tennis_scene/analytics/README.md#store-the-replay-motion-of-the-bodies) を参照してください。

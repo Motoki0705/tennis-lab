@@ -6,7 +6,10 @@ from typing import Any
 
 import pytest
 
-from src.tennis_scene.analytics.contact_form import contact_form
+from src.tennis_scene.analytics.contact_form import (
+    contact_form,
+    hip_speed_missing_reason,
+)
 from src.tennis_scene.analytics.statistics_attribution import Row
 
 FPS = 60.0
@@ -65,10 +68,16 @@ def test_the_same_form_measures_the_same_from_the_far_end() -> None:
         # Geometry before v6 records the annotated frame's position without a contact fit.
         ({"quality_json": {"contact": {"time_s": 1.6, "position_xyz_m": list(BALL)}}}, "contact_fit_not_generated"),
         (_geometry(reason="trajectory_residual_too_large"), "trajectory_residual_too_large"),
+        (_geometry((3.1, -10.4, -0.01)), "contact_below_ground"),
     ],
 )
 def test_a_contact_without_an_accepted_fit_is_held(geometry: Row | None, reason: str) -> None:
     assert contact_form(geometry, _hips(), FRAME, FPS) == (None, reason)
+
+
+def test_only_serves_withhold_the_hip_speed() -> None:
+    assert {stroke for stroke in ("forehand", "smash", "volley_center", "serve_overhead", "serve_underhand", None)
+            if hip_speed_missing_reason(stroke) is not None} == {"serve_overhead", "serve_underhand"}
 
 
 @pytest.mark.parametrize(("missing", "held"), [(2, False), (3, True)])

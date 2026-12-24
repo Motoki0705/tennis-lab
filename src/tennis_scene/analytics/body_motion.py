@@ -22,6 +22,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
+from src.utils.body_kinematics import load_body_kinematics
 from src.utils.geometry.matrices import (
     SMPL_Y_UP_TO_COURT_Z_UP,
     axis_angle_to_rotation_matrix,
@@ -156,10 +157,6 @@ class RestSkeleton:
 
     @classmethod
     def read(cls, model_path: Path) -> RestSkeleton:
-        from src.tennis_scene.visualization.player_view.assets import (
-            load_body_kinematics,
-        )
-
         assets = load_body_kinematics(model_path)
         return cls(
             np.asarray(assets["smplx_rest_joints"], np.float64),
@@ -179,7 +176,8 @@ class RestSkeleton:
 @dataclass(frozen=True)
 class ClipMotion:
     motion: BodyMotion
-    tracks: list[dict[str, Any]]  # slot, track_id, scale and joint_offsets_m per slot
+    # Slot, track_id, scale and joint_offsets_m. The last two are null for a track that was never placed.
+    tracks: list[dict[str, Any]]
 
     @property
     def sha256(self) -> str:
@@ -187,8 +185,10 @@ class ClipMotion:
         return sha256(self.motion.block()).hexdigest()
 
 
-def _placement_scale(metadata: Mapping[str, Any], track: int) -> float:
+def _placement_scale(metadata: Mapping[str, Any], track: int, placed: bool) -> float | None:
     scale = metadata["body_placement"]["players"][str(track)]["scale"]
+    if scale is None and not placed:
+        return None
     if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not isfinite(scale) or scale <= 0:
         raise ValueError(f"Player track {track} requires a recorded positive body scale")
     return float(scale)
@@ -232,16 +232,12 @@ def clip_body_motion(
         ball=_quantize(arrays["ball_3d"], BALL_STEPS_PER_M, ball_valid, "ball position"),
         ball_valid=ball_valid,
     )
-    scales = [_placement_scale(metadata, int(track)) for track in tracks]
-    return ClipMotion(motion, [
-        {
-            "slot": slot,
-            "track_id": int(track),
-            "scale": scales[slot],
-            "joint_offsets_m": skeleton.offsets(np.asarray(arrays["smpl_betas"])[slot], scales[slot]),
-        }
-        for slot, track in enumerate(tracks)
-    ])
+    described = []
+    for slot, track in enumerate(tracks.tolist()):
+        scale = _placement_scale(metadata, track, bool(valid[slot].any()))
+        offsets = None if scale is None else skeleton.offsets(np.asarray(arrays["smpl_betas"])[slot], scale)
+        described.append({"slot": slot, "track_id": track, "scale": scale, "joint_offsets_m": offsets})
+    return ClipMotion(motion, described)
 
 
 def read_clip_body_motion(clip: IdentityClip, skeleton: RestSkeleton) -> ClipMotion:

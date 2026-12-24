@@ -194,15 +194,17 @@ function checkFeature(value: ShotPoseFeatureValue | undefined): boolean {
 function checkContactForm(row: ShotPoseRow): boolean {
   const form = row.contactForm;
   if (form === null) return nonemptyText(row.contactFormMissingReason);
-  const { ball, hip, velocity } = form;
+  const { ball, hip, velocity, speedMps, forwardSpeedMps } = form;
   const forward = hip[1] < 0 ? 1 : -1;
   const near = (value: number, expected: number) => Math.abs(value - expected) <= 3e-4;
+  const moving = velocity === null || speedMps === null || forwardSpeedMps === null
+    ? velocity === null && speedMps === null && forwardSpeedMps === null && nonemptyText(form.speedMissingReason)
+    : form.speedMissingReason === null && near(speedMps, Math.hypot(...velocity)) && near(forwardSpeedMps, velocity[1] * forward);
   return row.contactFormMissingReason === null && row.poseMissingReason === null && Number.isFinite(form.offsetSec)
     && near(form.heightM, ball[2])
     && near(form.frontM, (ball[1] - hip[1]) * forward)
     && near(form.sideM, Math.abs(ball[0] - hip[0]))
-    && near(form.speedMps, Math.hypot(...velocity))
-    && near(form.forwardSpeedMps, velocity[1] * forward);
+    && moving;
 }
 
 export function checkShotPoseRow(row: ShotPoseRow): void {

@@ -1,8 +1,47 @@
 {
  "contacts": 326,
+ "camera_pair_ray_angle_deg": {
+  "0-1": [
+   29,
+   89
+  ],
+  "0-2": [
+   145,
+   166
+  ],
+  "0-3": [
+   113,
+   126
+  ],
+  "1-2": [
+   119,
+   133
+  ],
+  "1-3": [
+   142,
+   168
+  ],
+  "2-3": [
+   33,
+   95
+  ]
+ },
  "groups": {
   "all": {
    "contacts": 326,
+   "ball_error_m": {
+    "contacts": 299,
+    "median_xyz": [
+     0.067,
+     0.062,
+     0.042
+    ],
+    "p90_xyz": [
+     0.173,
+     0.133,
+     0.09
+    ]
+   },
    "measures": {
     "trunk_lean_deg": {
      "contacts": 326,
@@ -244,10 +283,32 @@
       0.34
      ]
     }
+   },
+   "smallest_difference": {
+    "height_m": 0.09,
+    "front_m": 0.14,
+    "side_m": 0.101,
+    "speed_mps": 0.406,
+    "forward_speed_mps": 0.517,
+    "trunk_lean_deg": 5.049,
+    "knee_flexion_deg": 11.732
    }
   },
   "forehand": {
    "contacts": 153,
+   "ball_error_m": {
+    "contacts": 136,
+    "median_xyz": [
+     0.077,
+     0.063,
+     0.059
+    ],
+    "p90_xyz": [
+     0.191,
+     0.137,
+     0.106
+    ]
+   },
    "measures": {
     "trunk_lean_deg": {
      "contacts": 153,
@@ -489,10 +550,275 @@
       0.29
      ]
     }
+   },
+   "smallest_difference": {
+    "height_m": 0.106,
+    "front_m": 0.141,
+    "side_m": 0.107,
+    "speed_mps": 0.38,
+    "forward_speed_mps": 0.49,
+    "trunk_lean_deg": 4.2,
+    "knee_flexion_deg": 15.163
+   }
+  },
+  "backhand": {
+   "contacts": 24,
+   "ball_error_m": {
+    "contacts": 21,
+    "median_xyz": [
+     0.1,
+     0.095,
+     0.067
+    ],
+    "p90_xyz": [
+     0.14,
+     0.126,
+     0.153
+    ]
+   },
+   "measures": {
+    "trunk_lean_deg": {
+     "contacts": 24,
+     "median": 23.841,
+     "iqr": 7.423,
+     "pair_contacts": [
+      22,
+      21,
+      22
+     ],
+     "pair_median_abs_difference": [
+      1.985,
+      4.274,
+      3.258
+     ],
+     "pair_rank_correlation": [
+      0.77,
+      0.55,
+      0.66
+     ]
+    },
+    "knee_flexion_deg": {
+     "contacts": 23,
+     "median": 55.922,
+     "iqr": 24.252,
+     "pair_contacts": [
+      14,
+      14,
+      15
+     ],
+     "pair_median_abs_difference": [
+      10.632,
+      15.399,
+      7.84
+     ],
+     "pair_rank_correlation": [
+      0.84,
+      0.3,
+      0.44
+     ]
+    },
+    "peak_knee_flexion_deg": {
+     "contacts": 24,
+     "median": 76.141,
+     "iqr": 10.309,
+     "pair_contacts": [
+      15,
+      15,
+      16
+     ],
+     "pair_median_abs_difference": [
+      9.402,
+      12.211,
+      9.359
+     ],
+     "pair_rank_correlation": [
+      0.52,
+      0.49,
+      0.36
+     ]
+    },
+    "hand_speed_mps": {
+     "contacts": 24,
+     "median": 7.109,
+     "iqr": 3.484,
+     "pair_contacts": [],
+     "pair_median_abs_difference": [],
+     "pair_rank_correlation": []
+    },
+    "shoulder_turn_deg": {
+     "contacts": 23,
+     "median": 89.44,
+     "iqr": 41.502,
+     "pair_contacts": [
+      18,
+      13,
+      19
+     ],
+     "pair_median_abs_difference": [
+      13.146,
+      17.66,
+      10.735
+     ],
+     "pair_rank_correlation": [
+      0.83,
+      0.53,
+      0.75
+     ]
+    },
+    "hip_shoulder_separation_deg": {
+     "contacts": 23,
+     "median": 17.682,
+     "iqr": 10.957,
+     "pair_contacts": [
+      17,
+      10,
+      18
+     ],
+     "pair_median_abs_difference": [
+      6.887,
+      12.469,
+      8.527
+     ],
+     "pair_rank_correlation": [
+      0.38,
+      0.38,
+      0.32
+     ]
+    },
+    "height_m": {
+     "contacts": 21,
+     "median": 0.717,
+     "iqr": 0.13,
+     "pair_contacts": [
+      19,
+      18,
+      19
+     ],
+     "pair_median_abs_difference": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pair_rank_correlation": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    "front_m": {
+     "contacts": 21,
+     "median": 0.772,
+     "iqr": 0.381,
+     "pair_contacts": [
+      19,
+      18,
+      19
+     ],
+     "pair_median_abs_difference": [
+      0.085,
+      0.141,
+      0.1
+     ],
+     "pair_rank_correlation": [
+      0.86,
+      0.91,
+      0.94
+     ]
+    },
+    "side_m": {
+     "contacts": 21,
+     "median": 0.564,
+     "iqr": 0.33,
+     "pair_contacts": [
+      19,
+      18,
+      19
+     ],
+     "pair_median_abs_difference": [
+      0.062,
+      0.078,
+      0.046
+     ],
+     "pair_rank_correlation": [
+      0.96,
+      0.89,
+      0.94
+     ]
+    },
+    "speed_mps": {
+     "contacts": 21,
+     "median": 1.741,
+     "iqr": 0.912,
+     "pair_contacts": [
+      19,
+      18,
+      19
+     ],
+     "pair_median_abs_difference": [
+      0.298,
+      0.234,
+      0.353
+     ],
+     "pair_rank_correlation": [
+      0.79,
+      0.63,
+      0.91
+     ]
+    },
+    "forward_speed_mps": {
+     "contacts": 21,
+     "median": 0.4,
+     "iqr": 1.814,
+     "pair_contacts": [
+      19,
+      18,
+      19
+     ],
+     "pair_median_abs_difference": [
+      0.493,
+      0.333,
+      0.183
+     ],
+     "pair_rank_correlation": [
+      0.78,
+      0.85,
+      0.94
+     ]
+    },
+    "wrist_ball_m": {
+     "contacts": 21,
+     "median": 0.519,
+     "iqr": 0.098,
+     "pair_contacts": [],
+     "pair_median_abs_difference": [],
+     "pair_rank_correlation": []
+    }
+   },
+   "smallest_difference": {
+    "height_m": 0.153,
+    "front_m": 0.17,
+    "side_m": 0.127,
+    "speed_mps": 0.353,
+    "forward_speed_mps": 0.493,
+    "trunk_lean_deg": 4.274,
+    "knee_flexion_deg": 15.399
    }
   },
   "serve": {
    "contacts": 77,
+   "ball_error_m": {
+    "contacts": 74,
+    "median_xyz": [
+     0.078,
+     0.059,
+     0.028
+    ],
+    "p90_xyz": [
+     0.132,
+     0.127,
+     0.045
+    ]
+   },
    "measures": {
     "trunk_lean_deg": {
      "contacts": 77,
@@ -734,10 +1060,251 @@
       -0.01
      ]
     }
+   },
+   "smallest_difference": {
+    "height_m": 0.045,
+    "front_m": 0.145,
+    "side_m": 0.105,
+    "speed_mps": 0.353,
+    "forward_speed_mps": 0.484,
+    "trunk_lean_deg": 5.616,
+    "knee_flexion_deg": 6.031
+   }
+  },
+  "underhand_serve": {
+   "contacts": 16,
+   "ball_error_m": {
+    "contacts": 15,
+    "median_xyz": [
+     0.03,
+     0.034,
+     0.065
+    ],
+    "p90_xyz": [
+     0.067,
+     0.044,
+     0.086
+    ]
+   },
+   "measures": {
+    "trunk_lean_deg": {
+     "contacts": 16,
+     "median": 35.069,
+     "iqr": 2.73,
+     "pair_contacts": [
+      16,
+      16,
+      16
+     ],
+     "pair_median_abs_difference": [
+      7.787,
+      4.346,
+      6.237
+     ],
+     "pair_rank_correlation": [
+      0.05,
+      0.61,
+      0.49
+     ]
+    },
+    "knee_flexion_deg": {
+     "contacts": 16,
+     "median": 69.806,
+     "iqr": 5.669,
+     "pair_contacts": [
+      16,
+      16,
+      16
+     ],
+     "pair_median_abs_difference": [
+      24.047,
+      30.072,
+      14.835
+     ],
+     "pair_rank_correlation": [
+      -0.47,
+      -0.68,
+      -0.38
+     ]
+    },
+    "peak_knee_flexion_deg": {
+     "contacts": 15,
+     "median": 78.483,
+     "iqr": 3.104,
+     "pair_contacts": [
+      12,
+      12,
+      12
+     ],
+     "pair_median_abs_difference": [
+      5.809,
+      22.182,
+      8.937
+     ],
+     "pair_rank_correlation": [
+      0.52,
+      0.27,
+      -0.43
+     ]
+    },
+    "hand_speed_mps": {
+     "contacts": 15,
+     "median": 7.542,
+     "iqr": 1.328,
+     "pair_contacts": [],
+     "pair_median_abs_difference": [],
+     "pair_rank_correlation": []
+    },
+    "shoulder_turn_deg": {
+     "contacts": 15,
+     "median": 74.608,
+     "iqr": 19.749,
+     "pair_contacts": [],
+     "pair_median_abs_difference": [],
+     "pair_rank_correlation": []
+    },
+    "hip_shoulder_separation_deg": {
+     "contacts": 15,
+     "median": 26.407,
+     "iqr": 7.827,
+     "pair_contacts": [],
+     "pair_median_abs_difference": [],
+     "pair_rank_correlation": []
+    },
+    "height_m": {
+     "contacts": 14,
+     "median": 0.399,
+     "iqr": 0.088,
+     "pair_contacts": [
+      14,
+      14,
+      14
+     ],
+     "pair_median_abs_difference": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pair_rank_correlation": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    "front_m": {
+     "contacts": 14,
+     "median": 0.512,
+     "iqr": 0.176,
+     "pair_contacts": [
+      14,
+      14,
+      14
+     ],
+     "pair_median_abs_difference": [
+      0.248,
+      0.073,
+      0.079
+     ],
+     "pair_rank_correlation": [
+      0.16,
+      0.57,
+      0.95
+     ]
+    },
+    "side_m": {
+     "contacts": 14,
+     "median": 0.293,
+     "iqr": 0.149,
+     "pair_contacts": [
+      14,
+      14,
+      14
+     ],
+     "pair_median_abs_difference": [
+      0.042,
+      0.104,
+      0.102
+     ],
+     "pair_rank_correlation": [
+      0.9,
+      0.75,
+      0.67
+     ]
+    },
+    "speed_mps": {
+     "contacts": 14,
+     "median": 0.661,
+     "iqr": 0.309,
+     "pair_contacts": [
+      14,
+      14,
+      14
+     ],
+     "pair_median_abs_difference": [
+      0.225,
+      0.252,
+      0.189
+     ],
+     "pair_rank_correlation": [
+      -0.07,
+      0.58,
+      0.65
+     ]
+    },
+    "forward_speed_mps": {
+     "contacts": 14,
+     "median": 0.589,
+     "iqr": 0.327,
+     "pair_contacts": [
+      14,
+      14,
+      14
+     ],
+     "pair_median_abs_difference": [
+      0.192,
+      0.245,
+      0.199
+     ],
+     "pair_rank_correlation": [
+      -0.01,
+      0.57,
+      0.66
+     ]
+    },
+    "wrist_ball_m": {
+     "contacts": 15,
+     "median": 0.468,
+     "iqr": 0.09,
+     "pair_contacts": [],
+     "pair_median_abs_difference": [],
+     "pair_rank_correlation": []
+    }
+   },
+   "smallest_difference": {
+    "height_m": 0.086,
+    "front_m": 0.25,
+    "side_m": 0.108,
+    "speed_mps": 0.252,
+    "forward_speed_mps": 0.245,
+    "trunk_lean_deg": 7.787,
+    "knee_flexion_deg": 30.072
    }
   },
   "volley": {
    "contacts": 45,
+   "ball_error_m": {
+    "contacts": 42,
+    "median_xyz": [
+     0.048,
+     0.076,
+     0.029
+    ],
+    "p90_xyz": [
+     0.119,
+     0.144,
+     0.063
+    ]
+   },
    "measures": {
     "trunk_lean_deg": {
      "contacts": 45,
@@ -979,6 +1546,211 @@
       0.5
      ]
     }
+   },
+   "smallest_difference": {
+    "height_m": 0.063,
+    "front_m": 0.198,
+    "side_m": 0.093,
+    "speed_mps": 0.57,
+    "forward_speed_mps": 1.188,
+    "trunk_lean_deg": 6.946,
+    "knee_flexion_deg": 17.613
+   }
+  },
+  "smash": {
+   "contacts": 11,
+   "ball_error_m": {
+    "contacts": 11,
+    "median_xyz": [
+     0.05,
+     0.045,
+     0.03
+    ],
+    "p90_xyz": [
+     0.145,
+     0.16,
+     0.062
+    ]
+   },
+   "measures": {
+    "trunk_lean_deg": {
+     "contacts": 11,
+     "median": 23.971,
+     "iqr": 13.894,
+     "pair_contacts": [],
+     "pair_median_abs_difference": [],
+     "pair_rank_correlation": []
+    },
+    "knee_flexion_deg": {
+     "contacts": 11,
+     "median": 22.714,
+     "iqr": 17.139,
+     "pair_contacts": [],
+     "pair_median_abs_difference": [],
+     "pair_rank_correlation": []
+    },
+    "peak_knee_flexion_deg": {
+     "contacts": 11,
+     "median": 62.824,
+     "iqr": 8.083,
+     "pair_contacts": [
+      11,
+      11
+     ],
+     "pair_median_abs_difference": [
+      5.239,
+      4.042
+     ],
+     "pair_rank_correlation": [
+      0.33,
+      0.78
+     ]
+    },
+    "hand_speed_mps": {
+     "contacts": 10,
+     "median": 6.29,
+     "iqr": 4.92,
+     "pair_contacts": [],
+     "pair_median_abs_difference": [],
+     "pair_rank_correlation": []
+    },
+    "shoulder_turn_deg": {
+     "contacts": 10,
+     "median": 105.626,
+     "iqr": 14.499,
+     "pair_contacts": [
+      10
+     ],
+     "pair_median_abs_difference": [
+      14.228
+     ],
+     "pair_rank_correlation": [
+      0.26
+     ]
+    },
+    "hip_shoulder_separation_deg": {
+     "contacts": 10,
+     "median": 16.564,
+     "iqr": 28.283,
+     "pair_contacts": [],
+     "pair_median_abs_difference": [],
+     "pair_rank_correlation": []
+    },
+    "height_m": {
+     "contacts": 11,
+     "median": 2.401,
+     "iqr": 0.4,
+     "pair_contacts": [
+      10,
+      10,
+      10
+     ],
+     "pair_median_abs_difference": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pair_rank_correlation": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    "front_m": {
+     "contacts": 11,
+     "median": 0.315,
+     "iqr": 0.368,
+     "pair_contacts": [
+      10,
+      10,
+      10
+     ],
+     "pair_median_abs_difference": [
+      0.028,
+      0.285,
+      0.126
+     ],
+     "pair_rank_correlation": [
+      0.95,
+      0.22,
+      0.84
+     ]
+    },
+    "side_m": {
+     "contacts": 11,
+     "median": 0.463,
+     "iqr": 0.304,
+     "pair_contacts": [
+      10,
+      10,
+      10
+     ],
+     "pair_median_abs_difference": [
+      0.062,
+      0.146,
+      0.014
+     ],
+     "pair_rank_correlation": [
+      0.95,
+      0.54,
+      0.98
+     ]
+    },
+    "speed_mps": {
+     "contacts": 11,
+     "median": 2.446,
+     "iqr": 2.389,
+     "pair_contacts": [
+      10,
+      10,
+      10
+     ],
+     "pair_median_abs_difference": [
+      0.305,
+      1.165,
+      0.307
+     ],
+     "pair_rank_correlation": [
+      0.93,
+      0.64,
+      0.98
+     ]
+    },
+    "forward_speed_mps": {
+     "contacts": 11,
+     "median": -0.645,
+     "iqr": 3.092,
+     "pair_contacts": [
+      10,
+      10,
+      10
+     ],
+     "pair_median_abs_difference": [
+      0.322,
+      1.743,
+      0.219
+     ],
+     "pair_rank_correlation": [
+      0.88,
+      0.79,
+      0.99
+     ]
+    },
+    "wrist_ball_m": {
+     "contacts": 11,
+     "median": 0.621,
+     "iqr": 0.141,
+     "pair_contacts": [],
+     "pair_median_abs_difference": [],
+     "pair_rank_correlation": []
+    }
+   },
+   "smallest_difference": {
+    "height_m": 0.062,
+    "front_m": 0.289,
+    "side_m": 0.154,
+    "speed_mps": 1.165,
+    "forward_speed_mps": 1.743
    }
   }
  }

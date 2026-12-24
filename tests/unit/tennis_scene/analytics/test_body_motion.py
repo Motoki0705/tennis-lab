@@ -170,8 +170,18 @@ def test_arrays_outside_the_contract_are_rejected(change: Any, message: str) -> 
         _extract(arrays)
 
 
-def test_a_track_without_a_recorded_scale_is_an_error() -> None:
+def test_a_track_that_was_never_placed_has_no_body_size() -> None:
+    # The scene records a null scale when no reliable size was found, and then places the body on no frame.
+    arrays, scales = _arrays(), {**SCALES, "8": {"scale": None}}
+    arrays["player_smpl_valid"][1] = False
+    first, second = _extract(arrays, scales).tracks
+    assert first["scale"] == 1.1
+    assert second == {"slot": 1, "track_id": 8, "scale": None, "joint_offsets_m": None}
+
+
+@pytest.mark.parametrize("scale", [None, 0, float("nan"), True])
+def test_a_placed_track_requires_a_recorded_scale(scale: Any) -> None:
     with pytest.raises(KeyError, match="8"):
         _extract(_arrays(), {"3": {"scale": 1.0}})
     with pytest.raises(ValueError, match="positive body scale"):
-        _extract(_arrays(), {**SCALES, "8": {"scale": 0}})
+        _extract(_arrays(), {**SCALES, "8": {"scale": scale}})

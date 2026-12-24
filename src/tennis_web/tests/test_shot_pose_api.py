@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -22,7 +21,6 @@ from src.tennis_web.backend.schemas import EstimationSource, ShotPoseQuery
 from src.tennis_web.backend.shot_pose import (
     CourtEnd,
     CourtEnds,
-    contact_geometries,
     shot_pose_detail,
     shot_pose_page,
 )
@@ -275,10 +273,21 @@ def test_contact_form_joins_the_fitted_contact_in_the_shot_list_court_frame() ->
     assert unresolved.contact_form is None and unresolved.contact_form_missing_reason == "hitter_unresolved"
 
 
-def test_a_contact_is_measured_only_from_its_own_view() -> None:
-    own, other = _geometry(2, 40.5, (0, 0, 1)), _geometry(9, 40.5, (0, 0, 1))
-    contacts: Any = [SimpleNamespace(id=2, geometry=own), SimpleNamespace(id=3, geometry=other), SimpleNamespace(id=4, geometry=None)]
-    assert contact_geometries(contacts) == {2: own}
+def test_a_serve_names_why_its_hip_speed_is_withheld() -> None:
+    clips, rows = _saved()
+    row = _listed(rows)[1]
+    speeds = {}
+    for stroke in ("serve_overhead", "forehand"):
+        [found] = shot_pose_page(
+            [{**row, "stroke": stroke}], clips, REVIEWED_SEQUENCE, ShotPoseQuery(), generation="g", source=SOURCE, names={},
+            ends=_ends(1), geometries={2: _geometry(2, 40.5, (0.6, 5.5, 0.8))},
+        ).rows
+        form = found.contact_form
+        assert form is not None and form.front_m == pytest.approx(0.5)
+        speeds[stroke] = (form.velocity is None, form.speed_mps is None, form.forward_speed_mps is None, form.speed_missing_reason)
+    assert speeds == {
+        "serve_overhead": (True, True, True, "hip_speed_unreliable_for_serves"), "forehand": (False, False, False, None),
+    }
 
 
 @pytest.mark.integration

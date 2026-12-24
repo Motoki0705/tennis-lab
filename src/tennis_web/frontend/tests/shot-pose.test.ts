@@ -78,6 +78,9 @@ test("pages that disagree with the rows or the match are rejected", async () => 
   const moved = structuredClone(PARITY.rows);
   moved[0].contactForm!.hip[1] -= 0.01;
   await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, rows: moved })), /contact form/);
+  const unexplained = structuredClone(PARITY.rows);
+  unexplained[0].contactForm!.speedMps = null;
+  await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, rows: unexplained })), /contact form/);
   const unnamed = structuredClone(PARITY.rows);
   unnamed[2].contactFormMissingReason = null;
   await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, rows: unnamed })), /contact form/);
@@ -108,6 +111,9 @@ test("demo pages follow the contract and show both a distribution and a held mis
       assert.equal(loaded.rows.length, shots.size);
       assert.ok(loaded.rows.every((row) => shots.has(row.shotId)));
       assert.ok(loaded.rows.some((row) => row.contactForm === null && row.poseMissingReason === null));
+      for (const { contactForm, stroke } of loaded.rows) {
+        if (contactForm) assert.equal(contactForm.speedMps === null, stroke === "serve_overhead" || stroke === "serve_underhand");
+      }
       const players = new Set(match.players.map(({ id }) => id));
       assert.ok(loaded.groups.every((group) => players.has(group.playerId)));
       // Misses are rare in one match, as in the real one: their groups show counts and examples only.

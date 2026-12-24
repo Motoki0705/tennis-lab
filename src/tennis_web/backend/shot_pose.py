@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
-from src.tennis_scene.analytics.contact_form import contact_form
+from src.tennis_scene.analytics.contact_form import (
+    contact_form,
+    hip_speed_missing_reason,
+)
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.shot_pose import shot_pose_coverage, shot_pose_groups
 from src.tennis_scene.analytics.shot_pose_contract import (
@@ -34,6 +37,7 @@ from src.tennis_web.backend.schemas import (
     ShotPoseRow,
     ShotPoseSequence,
     ShotPoseTimingGates,
+    ShotPoseUnavailableReason,
 )
 from src.tennis_web.backend.shots import ShotProjection
 
@@ -85,14 +89,6 @@ def court_ends(shots: ShotProjection, contacts: Mapping[int, Contact], events: M
     return end
 
 
-def contact_geometries(contacts: Iterable[Contact]) -> dict[int, Row]:
-    """The geometry measured at each contact's own event. Another view's times belong to its own clip."""
-    return {
-        contact.id: contact.geometry for contact in contacts
-        if contact.geometry is not None and contact.geometry["ball_event_id"] == contact.id
-    }
-
-
 def _tenth_mm(*values: float) -> list[float]:
     """Far below the error of the measures, and free of the last bits that differ between CPUs."""
     return [round(value, 4) + 0.0 for value in values]  # adding zero turns -0.0 into 0.0
@@ -110,15 +106,18 @@ def _contact_form(row: Row, geometry: Row | None, fps: float, end: CourtEnd) -> 
     def court(point: tuple[float, float, float]) -> list[float]:
         return _tenth_mm(sign * point[0], sign * point[1], point[2])
 
-    [height, front, side, speed, forward_speed] = _tenth_mm(
-        form.height_m, form.front_m, form.side_m, form.speed_mps, form.forward_speed_mps
-    )
+    [height, front, side] = _tenth_mm(form.height_m, form.front_m, form.side_m)
+    speed = forward_speed = velocity = None
+    speed_reason = hip_speed_missing_reason(row["stroke"])
+    if speed_reason is None:
+        velocity = _tenth_mm(sign * form.velocity[0], sign * form.velocity[1])
+        [speed, forward_speed] = _tenth_mm(form.speed_mps, form.forward_speed_mps)
     return {
         "contact_form": {
             "offset_sec": round(form.offset_s, 5), "ball": court(form.ball), "hip": court(form.hip),
-            "velocity": _tenth_mm(sign * form.velocity[0], sign * form.velocity[1]),
             "height_m": height, "front_m": front, "side_m": side,
-            "speed_mps": speed, "forward_speed_mps": forward_speed,
+            "velocity": velocity, "speed_mps": speed, "forward_speed_mps": forward_speed,
+            "speed_missing_reason": speed_reason,
         },
         "contact_form_missing_reason": None,
     }
@@ -183,6 +182,13 @@ def _coverage(rows: list[Row]) -> ShotPoseCoverage:
     return projected
 
 
+def unavailable_reason(mode: str, rows: list[Row]) -> ShotPoseUnavailableReason | None:
+    """Why the match has no pose samples at all."""
+    if mode != REVIEWED_SEQUENCE:
+        return "reviewed_sequence_required"
+    return None if rows else "shot_pose_requires_extraction"
+
+
 def shot_pose_page(
     rows: list[Row], clips: Mapping[int, Row], mode: str, query: ShotPoseQuery, *,
     generation: str, source: EstimationSource, names: Mapping[str, str], ends: CourtEnds,
@@ -193,11 +199,7 @@ def shot_pose_page(
     return ShotPosePage(
         source=source,
         generation=generation,
-        unavailable_reason=(
-            "reviewed_sequence_required" if mode != REVIEWED_SEQUENCE
-            else "shot_pose_requires_extraction" if not rows
-            else None
-        ),
+        unavailable_reason=unavailable_reason(mode, rows),
         definition=DEFINITION,
         rows=[
             project_row(row, clips[row["clip_id"]], names, ends(row), geometries.get(row["ball_event_id"]))

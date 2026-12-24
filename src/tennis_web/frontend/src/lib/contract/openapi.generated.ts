@@ -396,10 +396,10 @@ export interface components {
             detail: string;
         };
         /**
-         * BodyTrack
-         * @description How to pose the generic body for one track of a motion block.
+         * BodyShape
+         * @description How to size the generic body for one track of a motion block.
          */
-        BodyTrack: {
+        BodyShape: {
             /**
              * Jointoffsets
              * @description Scaled rest offset of each of the 22 SMPL body joints from its parent, in metres.
@@ -414,11 +414,6 @@ export interface components {
              * @description Size of the generic body relative to its neutral rest shape.
              */
             scale: number;
-            /**
-             * Slot
-             * @description Zero-based player index on the SceneResult P axis.
-             */
-            slot: number;
         };
         /** ConfirmedValue */
         ConfirmedValue: {
@@ -452,7 +447,7 @@ export interface components {
              * Forwardspeedmps
              * @description Hip speed towards the net; negative when moving back.
              */
-            forwardSpeedMps: number;
+            forwardSpeedMps: number | null;
             /**
              * Frontm
              * @description Ball ahead of the hips, towards the net; negative behind them.
@@ -479,8 +474,13 @@ export interface components {
              * @description Distance of the ball beside the hips, along the net.
              */
             sideM: number;
+            /**
+             * Speedmissingreason
+             * @description Why the hip velocity and both speeds are null; null when they have values.
+             */
+            speedMissingReason: string | null;
             /** Speedmps */
-            speedMps: number;
+            speedMps: number | null;
             /**
              * Velocity
              * @description Horizontal hip velocity in the court frame, in metres per second.
@@ -488,7 +488,7 @@ export interface components {
             velocity: [
                 number,
                 number
-            ];
+            ] | null;
         };
         /** ContactPosition */
         ContactPosition: {
@@ -1036,25 +1036,13 @@ export interface components {
         };
         /** PointBodyTrack */
         PointBodyTrack: {
-            /**
-             * Jointoffsets
-             * @description Scaled rest offset of each of the 22 SMPL body joints from its parent, in metres.
-             */
-            jointOffsets: [
-                number,
-                number,
-                number
-            ][];
+            /** @description Null when no frame of the clip has a placed body for this track. */
+            body: components["schemas"]["BodyShape"] | null;
             /** People */
             people: components["schemas"]["MotionPerson"][];
             /**
-             * Scale
-             * @description Size of the generic body relative to its neutral rest shape.
-             */
-            scale: number;
-            /**
              * Slot
-             * @description Zero-based player index on the SceneResult P axis.
+             * @description Zero-based player index on the SceneResult P axis, and in the motion block.
              */
             slot: number;
         };
@@ -1753,6 +1741,7 @@ export interface components {
          * @description The hitter's body and the ball around one contact.
          */
         ShotMotion: {
+            body: components["schemas"]["BodyShape"];
             /**
              * Contactindex
              * @description Contact on the window's frame axis; whole numbers are frames.
@@ -1775,11 +1764,15 @@ export interface components {
             /** Shotid */
             shotId: string;
             /**
+             * Slot
+             * @description Zero-based player index of the hitter on the SceneResult P axis.
+             */
+            slot: number;
+            /**
              * Startframe
              * @description Clip frame of the window's first frame.
              */
             startFrame: number;
-            track: components["schemas"]["BodyTrack"];
         };
         /** ShotMotionSet */
         ShotMotionSet: {
@@ -1810,6 +1803,11 @@ export interface components {
              * @enum {string}
              */
             stroke: "forehand" | "backhand" | "volley_forehand" | "volley_backhand" | "smash" | "volley_center" | "serve_overhead" | "serve_underhand";
+            /**
+             * Unavailablereason
+             * @description Why the match has no shots to cut at all; null when an empty list means no such stroke.
+             */
+            unavailableReason: ("reviewed_sequence_required" | "shot_pose_requires_extraction") | null;
             /**
              * Windowsec
              * @description Requested window around the contact.

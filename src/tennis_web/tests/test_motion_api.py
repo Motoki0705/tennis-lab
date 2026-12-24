@@ -12,7 +12,7 @@ from zlib import decompress
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Engine, delete, select, update
 
 from src.tennis_scene.analytics.body_motion import (
     BodyMotion,
@@ -21,7 +21,12 @@ from src.tennis_scene.analytics.body_motion import (
     compress_blocks,
 )
 from src.tennis_scene.analytics.db import body_motion as body_motion_db
-from src.tennis_scene.analytics.db.models import ClipBodyMotion, MatchContext
+from src.tennis_scene.analytics.db.models import (
+    BallEvent,
+    ClipBodyMotion,
+    MatchContext,
+    ShotPoseSample,
+)
 from src.tennis_scene.analytics.db.shot_pose import store_shot_pose
 from src.tennis_scene.analytics.db.statistics import generate_statistics
 from src.tennis_scene.analytics.identity.benchmark import IdentityClip
@@ -113,8 +118,10 @@ def test_a_point_names_who_each_track_shows_and_how_to_turn_it() -> None:
         _identity(11, 60, 120, None), _identity(11, 0, 60, "player_02"), _identity(10, 0, 120, "player_01"),
     ]
     end: CourtEnd = (1, "pair_assignment", None)
+    stored = _stored(motion)
+    stored["tracks_json"][3] |= {"scale": None, "joint_offsets_m": None}
     point = point_motion(
-        "p-4", clip, (12, None), _stored(motion), identities, end, generation="g", source=SOURCE,
+        "p-4", clip, (12, None), stored, identities, end, generation="g", source=SOURCE,
         names={"player_01": "選手甲"}, sides={"player_01": "A", "player_02": "B"},
     )
     assert (point.point_id, point.clip_id, point.start_frame, point.end_frame) == ("p-4", "video/clip01", 12, None)
@@ -122,8 +129,9 @@ def test_a_point_names_who_each_track_shows_and_how_to_turn_it() -> None:
     sequence = point.sequence
     assert (sequence.fps, sequence.frames, sequence.half_turn) == (FPS, FRAMES, True)
     assert decompress(b64decode(sequence.payload)) == motion.block()
-    assert [(track.slot, track.scale) for track in sequence.tracks] == [(0, 1.0), (1, 1.1), (2, 1.2), (3, 1.3)]
-    assert sequence.tracks[2].joint_offsets == [(0.02, 0.0, 0.1)] * 22
+    # A track that was never placed keeps its slot: the block has a lane for it.
+    assert [(track.slot, track.body and track.body.scale) for track in sequence.tracks] == [(0, 1.0), (1, 1.1), (2, 1.2), (3, None)]
+    assert sequence.tracks[2].body is not None and sequence.tracks[2].body.joint_offsets == [(0.02, 0.0, 0.1)] * 22
     [person] = sequence.tracks[0].people
     assert (person.start_frame, person.end_frame, person.player_id, person.display_name, person.side) == (
         0, 120, "player_01", "選手甲", "A",
@@ -152,6 +160,7 @@ def test_a_point_without_motion_or_a_court_end_names_the_reason(stored: bool, en
 def test_a_point_is_turned_only_when_its_contacts_agree() -> None:
     ends: dict[str, CourtEnd] = {
         "a": (1, "match_sequence", None), "b": (-1, "pair_assignment", None), "x": (None, None, "pair_side_unresolved"),
+        "c": (None, None, "conflicting_team_ends"),
     }
     shots: Any = SimpleNamespace(contact_end=ends.__getitem__)
 
@@ -161,7 +170,7 @@ def test_a_point_is_turned_only_when_its_contacts_agree() -> None:
         return found
 
     assert end("x", "a", "a") == ends["a"]
-    assert end("a", "b") == (None, None, "conflicting_team_ends")
+    assert end("a", "b") == end("a", "c") == (None, None, "conflicting_team_ends")
     assert end("x") == ends["x"]
     assert end() == (None, None, "team_end_unresolved")
     pairs: Any = SimpleNamespace(pairs={
@@ -193,7 +202,7 @@ def _set(rows: list[Row], **changes: Any) -> ShotMotionSet:
     }
     found: ShotMotionSet = shot_motions(
         rows, values["clips"], values["stored"], values["identities"], values["geometries"], values["ends"],
-        player_id="player_01", stroke="forehand", generation="g", source=SOURCE,
+        player_id="player_01", stroke="forehand", unavailable=None, generation="g", source=SOURCE,
     )
     return found
 
@@ -216,7 +225,7 @@ def test_shot_windows_are_cut_around_the_fitted_contact() -> None:
     # 61.25 - 36 = 25.25 and 61.25 + 18 = 79.25: frames 26 to 79.
     assert (first.shot_id, first.start_frame, first.frames) == ("s-5", 26, 54)
     assert first.contact_index == pytest.approx(35.25)
-    assert (first.contact_time_source, first.half_turn, first.track.slot, first.track.scale) == ("fit", True, 1, 1.1)
+    assert (first.contact_time_source, first.half_turn, first.slot, first.body.scale) == ("fit", True, 1, 1.1)
     # Without a fit the annotated frame is the contact, and the window stops at the clip.
     assert (early.start_frame, early.frames, early.contact_index, early.contact_time_source) == (0, 39, 20.0, "annotation")
     assert (late.start_frame, late.frames, late.contact_index, late.half_turn) == (74, 46, 36.0, False)
@@ -243,6 +252,14 @@ def test_shots_without_a_drawable_hitter_are_named_and_left_out() -> None:
     # The fitted contact falls before the hitter's own frames begin.
     early = _set([_shot(3, 1, 1, 51)], identities=swapped, geometries={3: _fitted(48.5)})
     assert early.missing_reason_by_shot == {"s-3": "identity_map_unresolved"} and early.shots == []
+    # Slot 2 has a body, but on no frame of the window; slot 3 was never placed in this clip.
+    unplaced = _motion()
+    unplaced.valid[2, 24:79] = unplaced.valid[3] = False
+    stored = _stored(unplaced)
+    stored["tracks_json"][3] |= {"scale": None, "joint_offsets_m": None}
+    absent = _set([_shot(4, 1, 2, 60), _shot(5, 1, 2, 62), _shot(6, 1, 3, 60)], stored={1: stored})
+    assert absent.missing_reason_by_shot == {"s-4": "body_not_placed", "s-6": "body_not_placed"}
+    assert [shot.shot_id for shot in absent.shots] == ["s-5"]
     held = _set([_shot(3, 1, 1, 60)], ends=lambda _: (None, None, "conflicting_team_ends"))
     assert held.missing_reason_by_shot == {"s-3": "conflicting_team_ends"} and decompress(b64decode(held.payload)) == b""
     with pytest.raises(ValueError, match="different tracks"):
@@ -299,12 +316,24 @@ def test_saved_motion_is_served_only_within_an_authorized_match(
         shots = client.get(f"{url}/shot-motions", params={"playerId": "a1", "stroke": "serve_overhead"}).raise_for_status().json()
         assert shots["generation"] == report["generation"] and shots["shots"] == []
         assert list(shots["missingReasonByShot"].values()) == ["court_end_input_unregistered"]
+        # No such stroke is an empty answer; no pose samples at all is a named one.
+        volleys = client.get(f"{url}/shot-motions", params={"playerId": "a1", "stroke": "volley_forehand"}).raise_for_status().json()
+        assert (volleys["shots"], volleys["missingReasonByShot"], volleys["unavailableReason"]) == ([], {}, None)
         assert client.get(f"{url}/shot-motions", params={"playerId": "a1"}).status_code == 422
         for missing in ("p-999999", "p-0", "held-clip-9"):
             assert client.get(f"{url}/points/{missing}/motion").status_code == 404
+        with postgres_db.begin() as connection:
+            connection.execute(delete(ShotPoseSample))
+        serves = f"{url}/shot-motions?playerId=a1&stroke=serve_overhead"
+        unposed = client.get(serves).raise_for_status().json()
+        assert unposed["unavailableReason"] == "shot_pose_requires_extraction" and unposed["shots"] == []
+        with postgres_db.begin() as connection:
+            connection.execute(update(BallEvent).values(status="probable"))
+        for route in (path, serves):
+            stale = client.get(route)
+            assert (stale.status_code, stale.json()) == (409, {"detail": "metrics_stale"})
         approve_for_matches(client, postgres_db, schema, [], subject="outsider")
-        assert client.get(path).status_code == 404
-        assert client.get(f"{url}/shot-motions", params={"playerId": "a1", "stroke": "smash"}).status_code == 404
+        assert client.get(path).status_code == client.get(serves).status_code == 404
 
     with postgres_db.begin() as connection:
         connection.execute(update(ClipBodyMotion).values(motion_sha256="0" * 64))

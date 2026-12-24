@@ -119,11 +119,14 @@ function contactForm(
     round<Vec>([contact.x - forward * side, contact.y - forward * front, habit.range(0.86, 0.94)]),
   ];
   const velocity = round<[number, number]>([gauss(rng) * 0.8, forward * (habit.range(-0.1, 0.8) + gauss(rng) * 0.7)]);
-  const [heightM, frontM, sideM, speedMps, forwardSpeedMps, offsetSec] = round([
-    ball[2], (ball[1] - hip[1]) * forward, Math.abs(ball[0] - hip[0]), Math.hypot(...velocity), velocity[1] * forward,
-    rng.range(-0.5, 0.5) / FPS,
+  const [heightM, frontM, sideM, offsetSec, speedMps, forwardSpeedMps] = round([
+    ball[2], (ball[1] - hip[1]) * forward, Math.abs(ball[0] - hip[0]), rng.range(-0.5, 0.5) / FPS,
+    Math.hypot(...velocity), velocity[1] * forward,
   ]);
-  return { contactForm: { offsetSec, ball, hip, velocity, heightM, frontM, sideM, speedMps, forwardSpeedMps }, contactFormMissingReason: null };
+  const speed = serve
+    ? { velocity: null, speedMps: null, forwardSpeedMps: null, speedMissingReason: "hip_speed_unreliable_for_serves" }
+    : { velocity, speedMps, forwardSpeedMps, speedMissingReason: null };
+  return { contactForm: { offsetSec, ball, hip, heightM, frontM, sideM, ...speed }, contactFormMissingReason: null };
 }
 
 function row(match: MatchDetail, point: Point, shot: Shot, index: number, rng: Rng): ShotPoseRow {

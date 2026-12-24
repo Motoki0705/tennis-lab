@@ -68,6 +68,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     align_practical_contacts,
     practical_input,
     shot_analysis_coverage,
+    shot_geometry_by_event,
     statistics_input,
 )
 from src.tennis_scene.human_annotation.project import count_from_dict
@@ -138,10 +139,10 @@ from src.tennis_web.backend.schemas import (
 from src.tennis_web.backend.serves import serve_row
 from src.tennis_web.backend.shot_pose import (
     CourtEnds,
-    contact_geometries,
     court_ends,
     shot_pose_detail,
     shot_pose_page,
+    unavailable_reason,
 )
 from src.tennis_web.backend.shots import ShotProjection, sequence_fact
 from src.tennis_web.backend.snapshots import (
@@ -534,7 +535,7 @@ def get_shot_poses(
     page: ShotPosePage = shot_pose_page(
         rows, {row["id"]: row for row in inputs.tables["clips"]}, inputs.actual_policy.mode, query,
         generation=inputs.generation.id, source=inputs.source, names=inputs.display_names,
-        ends=_shot_pose_ends(inputs), geometries=contact_geometries(inputs.data.contacts),
+        ends=_shot_pose_ends(inputs), geometries=shot_geometry_by_event(inputs.tables),
     )
     return page
 
@@ -558,7 +559,7 @@ def get_shot_pose(
     clip = next(clip for clip in inputs.tables["clips"] if clip["id"] == row["clip_id"])
     detail: ShotPoseDetail = shot_pose_detail(
         row, clip, generation=inputs.generation.id, source=inputs.source, names=inputs.display_names,
-        ends=_shot_pose_ends(inputs), geometries=contact_geometries(inputs.data.contacts),
+        ends=_shot_pose_ends(inputs), geometries=shot_geometry_by_event(inputs.tables),
     )
     return detail
 
@@ -592,19 +593,15 @@ def get_shot_motions(
     inputs = _shot_pose_inputs(connection, account_id, match_id, reads, query.estimation_mode)
     if inputs is None:
         return None
-    rows = [
-        row for row in (
-            read_shot_pose_rows(connection, inputs.match, inputs.shot_pose_input)
-            if inputs.actual_policy.mode == REVIEWED_SEQUENCE else []
-        )
-        if row["player_id"] == query.player_id and row["stroke"] == query.stroke
-    ]
+    mode = inputs.actual_policy.mode
+    saved = read_shot_pose_rows(connection, inputs.match, inputs.shot_pose_input) if mode == REVIEWED_SEQUENCE else []
+    rows = [row for row in saved if row["player_id"] == query.player_id and row["stroke"] == query.stroke]
     motions: ShotMotionSet = shot_motions(
         rows, inputs.shots.clips,
         read_body_motions(connection, inputs.match, {row["clip_id"] for row in rows}),
-        group_rows(inputs.tables["player_identity_maps"], "clip_id"), contact_geometries(inputs.data.contacts),
+        group_rows(inputs.tables["player_identity_maps"], "clip_id"), shot_geometry_by_event(inputs.tables),
         _shot_pose_ends(inputs), player_id=query.player_id, stroke=query.stroke,
-        generation=inputs.generation.id, source=inputs.source,
+        unavailable=unavailable_reason(mode, saved), generation=inputs.generation.id, source=inputs.source,
     )
     return motions
 

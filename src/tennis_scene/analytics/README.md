@@ -1171,9 +1171,13 @@ The hip midpoint and its velocity come from a quadratic fit over ±0.10 s
 around the fitted contact. Both hips must pass the joint gates in at least 80%
 of the frames of that window. A contact without an accepted fit keeps the
 reason of the fit (`fit_missing_reason`), and is not replaced by the annotated
-frame. Which measures are reliable enough to show was decided by comparing
-disjoint camera pairs in
+frame. A fit below the ground is held as `contact_below_ground`.
+
+Which measures are reliable enough to show was decided by comparing disjoint
+camera pairs in
 [the contact form study](../../../knowledge/runs/run-meiji-contact-form/README.md).
+The hip speed of a serve is not, so a reader must hold it with
+`hip_speed_missing_reason()`.
 
 ### Store the replay motion of the bodies
 
@@ -1191,7 +1195,8 @@ A row holds what a skinned SMPL body needs to repeat the scene: the pelvis
 position in the court, the pelvis rotation in the court, 21 joint rotations,
 the mask of frames with a placed body, and the triangulated ball. `tracks_json`
 adds each track's placement scale and bone offsets, which come from the SMPL-X
-model at `--body-model`. No shape coefficient, mesh or model weight is stored.
+model at `--body-model` (the one GVHMR reads). Both are null for a track that
+the scene placed on no frame. No shape coefficient, mesh or model weight is stored.
 The values are the ones the scene renderer uses, rounded to 1 mm for the
 pelvis, 2 mm for the ball and 1/4096 rad for rotations.
 
