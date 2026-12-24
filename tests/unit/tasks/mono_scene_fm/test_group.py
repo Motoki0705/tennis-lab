@@ -440,7 +440,7 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path, monkey
     from src.tasks.mono_scene_fm.ball.store import AI_SHA, MANIFEST_SHA
 
     dp = "e020-vjepa-a1024"
-    monkeypatch.setenv("E020_BALL_SHA256", "d" * 64)
+    monkeypatch.setattr("src.tasks.mono_scene_fm.ball.store.DP_SHA", "d" * 64)
     reference = "e016-vjepa-fm-ai2d"
     runs = ["e009m-fm", "e009i", "e009k", "e010d-fm", "e013-vjepa-fm", dp, reference]
     for name in runs:

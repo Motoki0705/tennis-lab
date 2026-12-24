@@ -1,6 +1,5 @@
 """Read pinned per-view arrays. Only the E016 reference can select AI annotations."""
 
-import os
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +18,8 @@ MANIFEST_SHA = "bb3a5232a29ddf602a8fef2d8f966c09087fba212e235b22f84d48f4d5740e1a
 
 DP_VERSION = "m001-ball-a1024dp-v1"
 DP_CONFIG = "3586483dd74f78f6204d167d54ed998d769d9a708744a6011d64396fea006e4c"
+# LSF 4823 (val) and 4840 (train).
+DP_SHA = "da9202a1a06816e8310c7226ca645285c00b46bc681eb55eab9c66f405ae0bed"
 
 AI_VERSION = "m001-ball-ai2d-v1"
 AI_SHA = "b39fa79c8af44c7fa38c8fbe4e1ee2abd4d05b15224edd9a45a0f4bd1f21f13f"
@@ -31,11 +32,7 @@ def manifest_sha(version: str | None) -> str:
     if version is None:
         return MANIFEST_SHA
     if version == DP_VERSION:
-        # The complete manifest is pinned once, after extracting train.
-        digest: str = sha256_value(
-            os.environ.get("E020_BALL_SHA256"), "E020_BALL_SHA256"
-        )
-        return digest
+        return DP_SHA
     if version != AI_VERSION:
         raise ValueError("Unknown ball input version")
     return AI_SHA

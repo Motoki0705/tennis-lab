@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import torch
 
+from src.tasks.mono_scene_fm.ball import store as store_module
 from src.tasks.mono_scene_fm.ball.hires import Peaks
 from src.tasks.mono_scene_fm.ball.hires_build import build
 from src.tasks.mono_scene_fm.ball.hires_run import checksum, identity, save
@@ -45,10 +46,9 @@ def inputs(tmp_path: Path):
 def test_build_and_pin(tmp_path: Path, inputs, monkeypatch: pytest.MonkeyPatch) -> None:
     val, train, out = (tmp_path / k for k in ("val", "train", "full"))
     digest = build(inputs, val, train, out)
-    monkeypatch.delenv("E020_BALL_SHA256", raising=False)
-    with pytest.raises(ValueError, match="E020_BALL_SHA256"):
+    with pytest.raises(ValueError):  # Only the pinned manifest is accepted.
         BallStore(inputs, out, version=DP_VERSION)
-    monkeypatch.setenv("E020_BALL_SHA256", digest)
+    monkeypatch.setattr(store_module, "DP_SHA", digest)
     store = BallStore(inputs, out, version=DP_VERSION)
     for row in inputs.rows:
         raw = tmp_path / row["split"] / row["file"]
@@ -59,7 +59,7 @@ def test_build_and_pin(tmp_path: Path, inputs, monkeypatch: pytest.MonkeyPatch) 
             np.testing.assert_array_equal(actual, at_times(z["dp"], table["frame"]))
         assert (actual[:, 2] == np.float32(0.4)).all()
     subset = tmp_path / "audit"
-    monkeypatch.setenv("E020_BALL_SHA256", build(inputs, val, None, subset))
+    monkeypatch.setattr(store_module, "DP_SHA", build(inputs, val, None, subset))
     assert (
         len(BallStore(inputs, subset, version=DP_VERSION, val_only=True).records) == 1
     )
@@ -102,7 +102,7 @@ def test_pinned_training_and_host_evaluation_use_the_same_dp(
     cfg = experiments()[name]
     inputs.inputs = tmp_path / "inputs"
     digest = build(inputs, tmp_path / "val", tmp_path / "train", tmp_path / DP_VERSION)
-    monkeypatch.setenv("E020_BALL_SHA256", digest)
+    monkeypatch.setattr(store_module, "DP_SHA", digest)
     grid = torch.ones(8, dtype=torch.bfloat16)
     file = SimpleNamespace(shape=(8,), open=lambda: grid)
 
