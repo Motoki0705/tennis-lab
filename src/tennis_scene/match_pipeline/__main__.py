@@ -103,10 +103,12 @@ from .inputs import (
 from .progress import MatchProgress
 from .publication import publish_match, resume_published_match
 from .reconstruction import (
-    adopt_tracked_scenes,
+    adopt_tracked_scene,
     candidates_and_tracks,
     link_identities,
+    longest_first,
     publish_events,
+    record_court_sides,
     triangulate,
 )
 
@@ -432,11 +434,7 @@ def _run(
             output.court_store,
             output.court_drift_store,
         )
-        # Starting with the longest clips keeps the last workers busy.
-        by_name = {
-            clip.inputs.record.clip_name: clip
-            for clip in sorted(clips, key=lambda clip: -clip.media.source.num_frames)
-        }
+        by_name = {clip.inputs.record.clip_name: clip for clip in longest_first(clips)}
         with ClipStages(state, args.clip_workers) as clip_stages:
             prepared = clip_stages.run(
                 "prepare_geometry",
@@ -497,15 +495,30 @@ def _run(
             geometry=geometry_refs,
             players_per_side=args.players_per_side,
         )
-        state.run("adopt_scenes", lambda: adopt_tracked_scenes(output, clips, tracked))
-        state.run(
-            "scene_events",
-            lambda: publish_events(output, clips, code=implementation, commit=code[0]),
-        )
-        state.run(
-            "player_identity",
-            lambda: link_identities(output, clips, runtime, implementation),
-        )
+        with ClipStages(state, args.clip_workers) as clip_stages:
+            clip_stages.run(
+                "adopt_scenes",
+                adopt_tracked_scene,
+                {name: (output, clip, tracked) for name, clip in by_name.items()},
+            )
+            court_sides = clip_stages.run(
+                "scene_events",
+                publish_events,
+                {
+                    name: (output, clip, implementation, code[0])
+                    for name, clip in by_name.items()
+                },
+            )
+            state.run(
+                "court_side_summary",
+                lambda: record_court_sides(output, clips, court_sides),
+            )
+            state.run(
+                "player_identity",
+                lambda: link_identities(
+                    output, clips, runtime, implementation, clip_stages
+                ),
+            )
         if carried is not None:
             state.run("carry_over/identities", partial(carried.identities, output))
             state.run(

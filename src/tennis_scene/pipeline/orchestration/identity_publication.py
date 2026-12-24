@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, Protocol, TypeVar
 
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
@@ -46,7 +46,7 @@ from src.tennis_scene.player_identity.export import (
     write_identity_outputs,
     write_pipeline_identity_outputs,
 )
-from src.tennis_scene.player_identity.linking import LinkingResult
+from src.tennis_scene.player_identity.linking import LinkingResult, PlayerLink
 from src.tennis_scene.player_identity.linking_config import PlayerIdentityLinkingConfig
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 from src.tennis_scene.schema import SceneResult
@@ -57,6 +57,16 @@ _UPDATES = Path("updates") / "player_identity"
 _JOURNAL = ".video-scene-update.json"
 _JOURNAL_SCHEMA = "tennis_scene_video_pointer_update_v1"
 _RECOVERY = "rerun run_video_batch for the full video to recover the saved scene pointers."
+
+ResultT = TypeVar("ResultT")
+
+
+class ForEachClip(Protocol):
+    """Call a function with the arguments of every clip, possibly in other processes."""
+
+    def __call__(
+        self, function: Callable[..., ResultT], inputs: Mapping[str, tuple[Any, ...]]
+    ) -> Mapping[str, ResultT]: ...
 
 
 @dataclass(frozen=True)
@@ -84,9 +94,14 @@ class _Adoption:
         return self.root / _UPDATES / f"{document_digest((self.before, self.after))}.json"
 
     @property
+    def export(self) -> dict[Path, str]:
+        """The archive and its metadata, with the checksums that the new index records."""
+        files = json.loads(self.after.scene)["exports"]["scene"]["files"]
+        return {self.root / files[role]["path"]: files[role]["sha256"] for role in ("scene", "metadata")}
+
+    @property
     def archive(self) -> Path:
-        relative: str = json.loads(self.after.scene)["exports"]["scene"]["files"]["scene"]["path"]
-        return self.root / relative
+        return next(iter(self.export))
 
     def verify_owner(self) -> None:
         current = _Pointers.read(self.root)
@@ -223,14 +238,14 @@ def _stage_clip(
     return _stage_linked_scene(
         clip, store, executor.output(scene_key),
         {key[1]: plan.references[key] for key in (scene_key, features_key)},
-        sidecars, linking, identity=identity, pipeline_yaml=pipeline_yaml,
+        sidecars, linking.links[clip_id], identity=identity, pipeline_yaml=pipeline_yaml,
     )
 
 
 def _stage_linked_scene(
     clip: PreparedDatasetClip, store: ClipStore, base: SceneResult,
     references: Mapping[str, ArtifactRef], sidecars: PlayerIdentitySidecars,
-    linking: LinkingResult, *, identity: Mapping[str, object], pipeline_yaml: str,
+    links: tuple[PlayerLink, ...], *, identity: Mapping[str, object], pipeline_yaml: str,
 ) -> _Adoption:
     clip_id = clip.inputs.record.clip_id
     root = store.root
@@ -239,7 +254,7 @@ def _stage_linked_scene(
     index = store.staged_index_for_publication(before.scene)
     if any(index["artifacts"].get(node) != json_value(ref) for node, ref in references.items()):
         raise ValueError(f"{clip_id}: cannot publish links over superseded component inputs")
-    scene = promote_scene(base, sidecars, linking.links[clip_id])
+    scene = promote_scene(base, sidecars, links)
     export_id = document_digest({"inputs": references, "links_manifest_sha256": sidecars.links_sha256})
     destination = root / "exports" / export_id
     scene_path = destination / "scene.npz"
@@ -263,12 +278,32 @@ def _stage_linked_scene(
     return _adoption(store, before, index, marker)
 
 
+def _stage_tracked_clip(
+    clip: PreparedDatasetClip, store: ClipStore, sidecars: PlayerIdentitySidecars,
+    links: tuple[PlayerLink, ...], tracking_sha256: str, identity: Mapping[str, object], pipeline_yaml: str,
+) -> _Adoption:
+    """Prepare one clip. The process that publishes the video holds the lock of its store."""
+    references = store.references()
+    if references["multiview_tracking"].sha256 != tracking_sha256:
+        raise ValueError(f"{clip.inputs.record.clip_id}: selected tracks changed before identity publication")
+    annotation = references[EVENT_DETECTION]
+    change = _stage_linked_scene(
+        clip, store, store.load(annotation, ArtifactCodec(EventDetectionResult)), {EVENT_DETECTION: annotation},
+        sidecars, links, identity=identity, pipeline_yaml=pipeline_yaml,
+    )
+    clip.inputs.snapshot.assert_unchanged()
+    return change
+
+
 def publish_tracked_video(
     directory: Path, clips: Sequence[PreparedDatasetClip], linking: LinkingResult,
     config: PlayerIdentityLinkingConfig, *, tracking: Mapping[str, str], evidence: Mapping[str, Any],
-    code: str, pipeline_yaml: str,
-) -> tuple[Path, ...]:
-    """Adopt links for the tracked scene using its validated annotation component."""
+    code: str, pipeline_yaml: str, for_each_clip: ForEachClip,
+) -> tuple[tuple[Path, ...], dict[Path, str]]:
+    """Adopt links for the tracked scene using its validated annotation component.
+
+    Return the published files and the checksums of those that were hashed on the way.
+    """
     roots = {clip.inputs.record.clip_id: clip.inputs.scene_dir for clip in clips}
     if roots.keys() != linking.links.keys() or roots.keys() != tracking.keys() or roots.keys() != evidence.keys():
         raise ValueError("Identity linking must cover all published match clips")
@@ -291,20 +326,11 @@ def publish_tracked_video(
         )
         sidecars = hashes.open(staged)
         destination = directory / hashes.links_sha256
-        changes = {}
-        for clip in clips:
-            key = clip.inputs.record.clip_id
-            store = stores[key]
-            references = store.references()
-            if references["multiview_tracking"].sha256 != tracking[key]:
-                raise ValueError(f"{key}: selected tracks changed before identity publication")
-            annotation = references[EVENT_DETECTION]
-            base = store.load(annotation, ArtifactCodec(EventDetectionResult))
-            changes[key] = _stage_linked_scene(
-                clip, store, base, {EVENT_DETECTION: annotation}, sidecars, linking,
-                identity={"code": code, "links": hashes.links_sha256}, pipeline_yaml=pipeline_yaml,
-            )
-            clip.inputs.snapshot.assert_unchanged()
+        identity = {"code": code, "links": hashes.links_sha256}
+        changes = for_each_clip(_stage_tracked_clip, {
+            key: (clip, stores[key], sidecars, linking.links[key], tracking[key], identity, pipeline_yaml)
+            for clip in clips for key in (clip.inputs.record.clip_id,)
+        })
         if destination.is_dir():
             hashes.open(destination)
             if dual_sha256(destination / GALLERY_FILE) != hashes.gallery_sha256:
@@ -312,13 +338,10 @@ def publish_tracked_video(
         else:
             staged.rename(destination)
         _switch_video(directory, changes)
-    return (
-        *(destination / name for name in (REGISTRY_FILE, LINKS_FILE, GALLERY_FILE)),
-        *(path for change in changes.values() for path in (
-            change.root / "scene.json", change.root / "annotation.json",
-            change.archive, change.archive.with_suffix(".metadata.json"),
-        )),
-    )
+    exports = {path: digest for change in changes.values() for path, digest in change.export.items()}
+    pointers = (change.root / name for change in changes.values() for name in ("scene.json", "annotation.json"))
+    sidecar_files = (destination / name for name in (REGISTRY_FILE, LINKS_FILE, GALLERY_FILE))
+    return (*sidecar_files, *pointers, *exports), exports
 
 
 def publish_linked_video(
