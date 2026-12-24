@@ -22,11 +22,13 @@ export type ShotPoseDetail = Schemas["ShotPoseDetail"];
 export type ShotPoseSequence = Schemas["ShotPoseSequence"];
 export type ShotPoseFeatureValue = Schemas["ShotPoseFeatureValue"];
 export type ShotPoseFeatureSummary = Schemas["ShotPoseFeatureSummary"];
+export type ContactForm = Schemas["ContactForm"];
 export type ShotPoseOutcome = ShotPoseRow["outcome"]["group"];
 export type ShotPoseMissKind = NonNullable<ShotPoseRow["outcome"]["missKind"]>;
 export type ShotPoseUnavailableReason = NonNullable<ShotPosePage["unavailableReason"]>;
 
 export const SHOT_POSE_VERSION = "shot_pose.v1";
+export const CONTACT_FORM_VERSION = "contact_form.v1";
 export const SHOT_POSE_PAGE_SIZE = 500;
 export const SHOT_POSE_COORDINATES = "court_pair_a_negative_y";
 export const SHOT_POSE_FEATURES = ["trunkLean", "kneeFlexion"] as const;
@@ -188,6 +190,23 @@ function checkFeature(value: ShotPoseFeatureValue | undefined): boolean {
   return measured && coverage && (value.timingSpreadDeg === null || value.timingSpreadDeg >= 0);
 }
 
+/** The measures are the distances between the positions the views draw, up to the API's rounding. */
+function checkContactForm(row: ShotPoseRow): boolean {
+  const form = row.contactForm;
+  if (form === null) return nonemptyText(row.contactFormMissingReason);
+  const { ball, hip, velocity, speedMps, forwardSpeedMps } = form;
+  const forward = hip[1] < 0 ? 1 : -1;
+  const near = (value: number, expected: number) => Math.abs(value - expected) <= 3e-4;
+  const moving = velocity === null || speedMps === null || forwardSpeedMps === null
+    ? velocity === null && speedMps === null && forwardSpeedMps === null && nonemptyText(form.speedMissingReason)
+    : form.speedMissingReason === null && near(speedMps, Math.hypot(...velocity)) && near(forwardSpeedMps, velocity[1] * forward);
+  return row.contactFormMissingReason === null && row.poseMissingReason === null && Number.isFinite(form.offsetSec)
+    && near(form.heightM, ball[2])
+    && near(form.frontM, (ball[1] - hip[1]) * forward)
+    && near(form.sideM, Math.abs(ball[0] - hip[0]))
+    && moving;
+}
+
 export function checkShotPoseRow(row: ShotPoseRow): void {
   const { outcome } = row;
   if (!nonemptyText(row.shotId) || !nonemptyText(row.pointId) || !nonemptyText(row.clipId)
@@ -214,6 +233,7 @@ export function checkShotPoseRow(row: ShotPoseRow): void {
     || SHOT_POSE_FEATURES.some((name) => row[name].valueDeg !== null))) {
     throw new Error(`Invalid pose missing reason for shot pose ${row.shotId}.`);
   }
+  if (!checkContactForm(row)) throw new Error(`Invalid contact form or missing reason for shot pose ${row.shotId}.`);
   if (row.sequenceMissingReason !== null && !nonemptyText(row.sequenceMissingReason)) {
     throw new Error(`Invalid sequence missing reason for shot pose ${row.shotId}.`);
   }
@@ -237,7 +257,8 @@ export async function loadShotPosePages(
     if (!nonemptyText(expected) || page.generation !== expected) {
       throw new ShotPoseGenerationMismatch(`Shot pose page at offset ${offset} differs from match generation ${expected} (received ${page.generation}).`);
     }
-    if (page.poseVersion !== SHOT_POSE_VERSION || page.unavailableReason !== unavailableReason || !UNAVAILABLE.includes(unavailableReason)
+    if (page.poseVersion !== SHOT_POSE_VERSION || page.contactFormVersion !== CONTACT_FORM_VERSION
+      || page.unavailableReason !== unavailableReason || !UNAVAILABLE.includes(unavailableReason)
       || !sameValue(page.definition, definition)) {
       throw new Error(`Invalid version, definition or availability on shot pose page at offset ${offset}.`);
     }

@@ -26,6 +26,7 @@ from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
 from src.tennis_scene.analytics.export import (
     DOMAIN_TABLES,
     MATCH_SEQUENCE_TABLES,
+    export_records,
     json_export_bytes,
 )
 from src.tennis_scene.analytics.facts.policy import FactPolicy, derive_policy
@@ -199,6 +200,16 @@ def _held_shot_pose(
             "outcome_held_reason": "outcome_unconfirmed", "trunk_lean_missing_reason": "hitter_unresolved",
             "knee_flexion_missing_reason": "hitter_unresolved", "quality_json": {}, "evidence_json": {},
             **values,
+        },
+    )
+
+
+def _body_motion(connection: Connection, team: int, match: int, clip: int, **values: Any) -> int:
+    return _insert(
+        connection, "clip_body_motions", **{
+            "owner_team_id": team, "match_context_id": match, "clip_id": clip, "motion_version": "body_motion.v1",
+            "frames": 43, "players": 4, "tracks_json": [], "evidence_json": {}, "motion_sha256": "a" * 64,
+            "payload": b"x", **values,
         },
     )
 
@@ -496,6 +507,7 @@ def _graph(connection: Connection, team: int, *, include_positioning: bool = Fal
     if include_positioning:
         graph["player_position_samples"] = _unresolved_position(connection, team, match, clip, point)
         graph["shot_pose_samples"] = _held_shot_pose(connection, team, match, clip, point, shot)
+        graph["clip_body_motions"] = _body_motion(connection, team, match, clip)
     return graph
 
 
@@ -783,6 +795,36 @@ def test_shot_pose_downgrade_refuses_saved_samples(
     assert main(["db", "check"]) == 0
 
 
+def test_body_motion_belongs_to_a_clip_and_blocks_its_downgrade(
+    postgres_db: Engine, capsys: pytest.CaptureFixture[str],
+) -> None:
+    command.upgrade(Config(ALEMBIC_INI), "head")
+    with postgres_db.begin() as connection:
+        teams = _access_rows(connection)
+        graph = _graph(connection, teams["teams"])
+        motion = _body_motion(connection, teams["teams"], graph["match_contexts"], graph["clips"])
+        for changes in (
+            {"motion_version": "body_motion.v0"}, {"motion_sha256": "A" * 64}, {"players": 5}, {"frames": 0},
+            {"payload": b""}, {"visibility": "shared"},
+        ):
+            _rejected(connection, "clip_body_motions", motion, "23514", **changes)
+        _rejected(connection, "clip_body_motions", motion, "23503", clip_id=999999)
+        with pytest.raises(IntegrityError), connection.begin_nested():
+            _body_motion(connection, teams["teams"], graph["match_contexts"], graph["clips"])
+        # A binary replay asset is not a readable record: exports and queries do not list it.
+        assert "clip_body_motions" not in export_records(connection, match_context_id=graph["match_contexts"])
+    assert main(["db", "downgrade", "0020_shot_pose"]) == 1
+    assert "0021_clip_body_motion" in capsys.readouterr().err
+    motions = TABLES["clip_body_motions"]
+    with postgres_db.begin() as connection:
+        assert _row(connection, motions, motion)["payload"] == b"x"
+        connection.execute(motions.delete())
+    assert main(["db", "downgrade", "0020_shot_pose"]) == 0
+    assert "clip_body_motions" not in inspect(postgres_db).get_table_names()
+    assert main(["db", "upgrade"]) == 0
+    assert main(["db", "check"]) == 0
+
+
 def test_prepared_database_instance_is_checked_on_each_connection(
     postgres_db: Engine, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -866,7 +908,7 @@ def test_postgres_crud_and_visibility_for_every_table(migrated_db: Engine) -> No
             row = _row(connection, table, row_id)
             assert row["created_at"].utcoffset() is not None
             assert row["updated_at"].utcoffset() is not None
-            if table.name in DOMAIN_TABLES:
+            if "owner_team_id" in table.c:
                 assert row["owner_team_id"] == access["teams"]
                 assert row["visibility"] == "team"
                 values = {"visibility": "private"}

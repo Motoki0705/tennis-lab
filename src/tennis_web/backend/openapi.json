@@ -49,6 +49,44 @@
         "title": "ApiError",
         "type": "object"
       },
+      "BodyShape": {
+        "additionalProperties": false,
+        "description": "How to size the generic body for one track of a motion block.",
+        "properties": {
+          "jointOffsets": {
+            "description": "Scaled rest offset of each of the 22 SMPL body joints from its parent, in metres.",
+            "items": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Jointoffsets",
+            "type": "array"
+          },
+          "scale": {
+            "description": "Size of the generic body relative to its neutral rest shape.",
+            "title": "Scale",
+            "type": "number"
+          }
+        },
+        "required": [
+          "scale",
+          "jointOffsets"
+        ],
+        "title": "BodyShape",
+        "type": "object"
+      },
       "ConfirmedValue": {
         "additionalProperties": false,
         "properties": {
@@ -92,6 +130,138 @@
           "denominator"
         ],
         "title": "ConfirmedValue",
+        "type": "object"
+      },
+      "ContactForm": {
+        "additionalProperties": false,
+        "description": "Where and how fast the hitter met the ball, at the fitted contact time.",
+        "properties": {
+          "ball": {
+            "description": "Ball at the contact in the court frame.",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Ball",
+            "type": "array"
+          },
+          "forwardSpeedMps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hip speed towards the net; negative when moving back.",
+            "title": "Forwardspeedmps"
+          },
+          "frontM": {
+            "description": "Ball ahead of the hips, towards the net; negative behind them.",
+            "title": "Frontm",
+            "type": "number"
+          },
+          "heightM": {
+            "title": "Heightm",
+            "type": "number"
+          },
+          "hip": {
+            "description": "Midpoint of the hitter's hips at the contact in the court frame.",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Hip",
+            "type": "array"
+          },
+          "offsetSec": {
+            "description": "Fitted contact time minus the annotated frame's time.",
+            "title": "Offsetsec",
+            "type": "number"
+          },
+          "sideM": {
+            "description": "Distance of the ball beside the hips, along the net.",
+            "title": "Sidem",
+            "type": "number"
+          },
+          "speedMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the hip velocity and both speeds are null; null when they have values.",
+            "title": "Speedmissingreason"
+          },
+          "speedMps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speedmps"
+          },
+          "velocity": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Horizontal hip velocity in the court frame, in metres per second.",
+            "title": "Velocity"
+          }
+        },
+        "required": [
+          "offsetSec",
+          "ball",
+          "hip",
+          "heightM",
+          "frontM",
+          "sideM",
+          "velocity",
+          "speedMps",
+          "forwardSpeedMps",
+          "speedMissingReason"
+        ],
+        "title": "ContactForm",
         "type": "object"
       },
       "ContactPosition": {
@@ -1406,6 +1576,66 @@
         "title": "MetricEvidence",
         "type": "object"
       },
+      "MotionPerson": {
+        "additionalProperties": false,
+        "description": "Who a track shows on the frames from `startFrame` up to but not including `endFrame`.",
+        "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname"
+          },
+          "endFrame": {
+            "title": "Endframe",
+            "type": "integer"
+          },
+          "playerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playerid"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "startFrame": {
+            "title": "Startframe",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "startFrame",
+          "endFrame",
+          "playerId",
+          "displayName",
+          "side"
+        ],
+        "title": "MotionPerson",
+        "type": "object"
+      },
       "PlayerPosition": {
         "additionalProperties": false,
         "properties": {
@@ -1865,6 +2095,41 @@
         "title": "Point",
         "type": "object"
       },
+      "PointBodyTrack": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BodyShape"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no frame of the clip has a placed body for this track."
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/MotionPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "slot": {
+            "description": "Zero-based player index on the SceneResult P axis, and in the motion block.",
+            "title": "Slot",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slot",
+          "body",
+          "people"
+        ],
+        "title": "PointBodyTrack",
+        "type": "object"
+      },
       "PointDetail": {
         "additionalProperties": false,
         "properties": {
@@ -2129,6 +2394,141 @@
           "clipId"
         ],
         "title": "PointMedia",
+        "type": "object"
+      },
+      "PointMotion": {
+        "additionalProperties": false,
+        "description": "Every player's body and the ball on each frame of a point's clip.",
+        "properties": {
+          "clipId": {
+            "title": "Clipid",
+            "type": "string"
+          },
+          "endFrame": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last annotated frame of the point in the clip.",
+            "title": "Endframe"
+          },
+          "generation": {
+            "title": "Generation",
+            "type": "string"
+          },
+          "missingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missingreason"
+          },
+          "motionVersion": {
+            "const": "body_motion.v1",
+            "default": "body_motion.v1",
+            "title": "Motionversion",
+            "type": "string"
+          },
+          "pointId": {
+            "title": "Pointid",
+            "type": "string"
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointMotionSequence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null exactly when the point names a missing reason."
+          },
+          "source": {
+            "$ref": "#/components/schemas/EstimationSource"
+          },
+          "startFrame": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First annotated frame of the point in the clip.",
+            "title": "Startframe"
+          }
+        },
+        "required": [
+          "source",
+          "generation",
+          "motionVersion",
+          "pointId",
+          "clipId",
+          "startFrame",
+          "endFrame",
+          "missingReason",
+          "sequence"
+        ],
+        "title": "PointMotion",
+        "type": "object"
+      },
+      "PointMotionSequence": {
+        "additionalProperties": false,
+        "properties": {
+          "courtEndSource": {
+            "enum": [
+              "match_sequence",
+              "pair_assignment",
+              "c16_player_observations"
+            ],
+            "title": "Courtendsource",
+            "type": "string"
+          },
+          "fps": {
+            "title": "Fps",
+            "type": "number"
+          },
+          "frames": {
+            "title": "Frames",
+            "type": "integer"
+          },
+          "halfTurn": {
+            "description": "Turn the motion by 180 degrees about +Z to reach the court_pair_a_negative_y frame.",
+            "title": "Halfturn",
+            "type": "boolean"
+          },
+          "payload": {
+            "description": "Base64 of a zlib stream holding one body_motion.v1 block of the whole clip.",
+            "title": "Payload",
+            "type": "string"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/PointBodyTrack"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fps",
+          "frames",
+          "halfTurn",
+          "courtEndSource",
+          "tracks",
+          "payload"
+        ],
+        "title": "PointMotionSequence",
         "type": "object"
       },
       "PointPlayback": {
@@ -4784,6 +5184,168 @@
         "title": "ShotHitter",
         "type": "object"
       },
+      "ShotMotion": {
+        "additionalProperties": false,
+        "description": "The hitter's body and the ball around one contact.",
+        "properties": {
+          "body": {
+            "$ref": "#/components/schemas/BodyShape"
+          },
+          "contactIndex": {
+            "description": "Contact on the window's frame axis; whole numbers are frames.",
+            "title": "Contactindex",
+            "type": "number"
+          },
+          "contactTimeSource": {
+            "enum": [
+              "fit",
+              "annotation"
+            ],
+            "title": "Contacttimesource",
+            "type": "string"
+          },
+          "fps": {
+            "title": "Fps",
+            "type": "number"
+          },
+          "frames": {
+            "title": "Frames",
+            "type": "integer"
+          },
+          "halfTurn": {
+            "description": "Turn the motion by 180 degrees about +Z to reach the court_pair_a_negative_y frame.",
+            "title": "Halfturn",
+            "type": "boolean"
+          },
+          "shotId": {
+            "title": "Shotid",
+            "type": "string"
+          },
+          "slot": {
+            "description": "Zero-based player index of the hitter on the SceneResult P axis.",
+            "title": "Slot",
+            "type": "integer"
+          },
+          "startFrame": {
+            "description": "Clip frame of the window's first frame.",
+            "title": "Startframe",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shotId",
+          "fps",
+          "frames",
+          "startFrame",
+          "contactIndex",
+          "contactTimeSource",
+          "halfTurn",
+          "slot",
+          "body"
+        ],
+        "title": "ShotMotion",
+        "type": "object"
+      },
+      "ShotMotionSet": {
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "title": "Generation",
+            "type": "string"
+          },
+          "missingReasonByShot": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Missingreasonbyshot",
+            "type": "object"
+          },
+          "motionVersion": {
+            "const": "body_motion.v1",
+            "default": "body_motion.v1",
+            "title": "Motionversion",
+            "type": "string"
+          },
+          "payload": {
+            "description": "Base64 of a zlib stream holding the shots' body_motion.v1 blocks in list order.",
+            "title": "Payload",
+            "type": "string"
+          },
+          "playerId": {
+            "title": "Playerid",
+            "type": "string"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/ShotMotion"
+            },
+            "title": "Shots",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EstimationSource"
+          },
+          "stroke": {
+            "enum": [
+              "forehand",
+              "backhand",
+              "volley_forehand",
+              "volley_backhand",
+              "smash",
+              "volley_center",
+              "serve_overhead",
+              "serve_underhand"
+            ],
+            "title": "Stroke",
+            "type": "string"
+          },
+          "unavailableReason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reviewed_sequence_required",
+                  "shot_pose_requires_extraction"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the match has no shots to cut at all; null when an empty list means no such stroke.",
+            "title": "Unavailablereason"
+          },
+          "windowSec": {
+            "description": "Requested window around the contact.",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Windowsec",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "generation",
+          "motionVersion",
+          "unavailableReason",
+          "playerId",
+          "stroke",
+          "windowSec",
+          "shots",
+          "missingReasonByShot",
+          "payload"
+        ],
+        "title": "ShotMotionSet",
+        "type": "object"
+      },
       "ShotPage": {
         "additionalProperties": false,
         "properties": {
@@ -5486,6 +6048,12 @@
       "ShotPosePage": {
         "additionalProperties": false,
         "properties": {
+          "contactFormVersion": {
+            "const": "contact_form.v1",
+            "default": "contact_form.v1",
+            "title": "Contactformversion",
+            "type": "string"
+          },
           "coverage": {
             "$ref": "#/components/schemas/ShotPoseCoverage",
             "description": "Whole-match counts before filters and paging."
@@ -5553,6 +6121,7 @@
           "source",
           "generation",
           "poseVersion",
+          "contactFormVersion",
           "unavailableReason",
           "definition",
           "rows",
@@ -5571,6 +6140,28 @@
           "clipId": {
             "title": "Clipid",
             "type": "string"
+          },
+          "contactForm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactForm"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null exactly when the shot names a missing reason for it."
+          },
+          "contactFormMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contactformmissingreason"
           },
           "displayName": {
             "anyOf": [
@@ -5729,6 +6320,8 @@
           "outcome",
           "trunkLean",
           "kneeFlexion",
+          "contactForm",
+          "contactFormMissingReason",
           "sequenceMissingReason",
           "input",
           "inputSha256",
@@ -6975,6 +7568,129 @@
         "summary": "Get Media"
       }
     },
+    "/v0/matches/{id}/points/{point_id}/motion": {
+      "get": {
+        "description": "Read every player's body motion and the ball of one point for 3D replay.",
+        "operationId": "get_point_motion_v0_matches__id__points__point_id__motion_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "point_id",
+            "required": true,
+            "schema": {
+              "title": "Point Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PointMotion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Point Motion"
+      }
+    },
     "/v0/matches/{id}/positions": {
       "get": {
         "description": "Read the phase and outcome-conditioned player positions of an authorized match.",
@@ -7317,6 +8033,148 @@
           }
         ],
         "summary": "Get Serves"
+      }
+    },
+    "/v0/matches/{id}/shot-motions": {
+      "get": {
+        "description": "Read one player's body motion around each contact of a stroke.",
+        "operationId": "get_shot_motions_v0_matches__id__shot_motions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "estimationMode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EstimationMode",
+              "default": "best_estimate"
+            }
+          },
+          {
+            "in": "query",
+            "name": "playerId",
+            "required": true,
+            "schema": {
+              "title": "Playerid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stroke",
+            "required": true,
+            "schema": {
+              "enum": [
+                "forehand",
+                "backhand",
+                "volley_forehand",
+                "volley_backhand",
+                "smash",
+                "volley_center",
+                "serve_overhead",
+                "serve_underhand"
+              ],
+              "title": "Stroke",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShotMotionSet"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Shot Motions"
       }
     },
     "/v0/matches/{id}/shot-poses": {

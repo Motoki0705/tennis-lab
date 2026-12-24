@@ -24,6 +24,7 @@ from src.tennis_scene.visualization.rendering.smpl_court import (
     load_smpl_joint_regressor,
     smpl_vertices_to_court,
 )
+from src.utils.body_kinematics import load_body_kinematics
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.matrices import (
     SMPL_Y_UP_TO_COURT_Z_UP,
@@ -31,8 +32,6 @@ from src.utils.geometry.matrices import (
     rotation_matrix_z,
 )
 from src.utils.schema.player import SMPLH_BODY_JOINT_NAMES
-
-from .assets import load_body_kinematics
 
 BUNDLE_SCHEMA = "tennis_scene_player_view_bundle_v1"
 

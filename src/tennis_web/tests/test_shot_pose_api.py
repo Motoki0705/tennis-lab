@@ -26,6 +26,7 @@ from src.tennis_web.backend.shot_pose import (
 )
 from src.tennis_web.tests.api_support import approve_for_matches, web_client
 from src.tennis_web.tests.test_sequence_api import _prepare_reviewed_sequence
+from src.utils.schema.player import COCO_KP_IDX
 from tests.integration.tennis_scene.analytics.conftest import postgres_db as postgres_db
 from tests.support.tennis_scene.analytics_shot_pose import (
     posture_scene,
@@ -44,12 +45,23 @@ def _ends(end: int | None) -> CourtEnds:
     return resolve
 
 
+def _hip_window(skeleton: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The hips of the skeleton window, as ``read_shot_pose_rows`` selects them."""
+    if skeleton is None:
+        return None
+    return {
+        "start_frame": skeleton["start_frame"],
+        "positions": [joints[COCO_KP_IDX[f"{side}_hip"]] for joints in skeleton["frames"] for side in ("left", "right")],
+    }
+
+
 def _saved() -> tuple[dict[int, Row], list[Row]]:
     fixture, _ = shot_pose_match()
     rows, _ = shot_pose_rows(
         fixture.tables, statistics_input(fixture.tables).contacts, lambda _: posture_scene(fps=30.0),
     )
     for row in rows:
+        row["hip_window"] = _hip_window(row["skeleton_json"])
         row["input_sha256"] = "c" * 64
         row["evidence_json"]["input"] = {
             "manifest_sha256": "d" * 64, "scene_schema_version": 5, "scene_sha256": "e" * 64,
@@ -61,6 +73,13 @@ def _saved() -> tuple[dict[int, Row], list[Row]]:
 def _listed(rows: list[Row]) -> list[Row]:
     """Rows as the list endpoint reads them: without the skeleton window."""
     return [{key: value for key, value in row.items() if key != "skeleton_json"} for row in rows]
+
+
+def _geometry(event: int, frame: float, ball: tuple[float, float, float] | None, reason: str | None = None) -> Row:
+    return {"ball_event_id": event, "quality_json": {"contact": {
+        "fit_missing_reason": reason, "time_s": None if ball is None else frame / 30,
+        "position_xyz_m": None if ball is None else list(ball),
+    }}}
 
 
 PARITY = Path(__file__).with_name("shot-pose-parity.json")
@@ -117,9 +136,14 @@ def _parity_rows() -> tuple[dict[int, Row], list[Row]]:
 
 def _parity_page() -> dict[str, Any]:
     clips, rows = _parity_rows()
+    geometries = {
+        row["ball_event_id"]: _geometry(row["ball_event_id"], 40.5, (0.6, 5.5 + 0.01 * index, 0.8))
+        for index, row in enumerate(rows)
+    }
+    geometries[102] = _geometry(102, 40.5, None, "trajectory_residual_too_large")
     page: dict[str, Any] = shot_pose_page(
         rows, clips, REVIEWED_SEQUENCE, ShotPoseQuery(limit=500), generation="parity", source=SOURCE, names={},
-        ends=_ends(1),
+        ends=_ends(1), geometries=geometries,
     ).model_dump(mode="json", by_alias=True)
     return page
 
@@ -144,7 +168,7 @@ def test_page_filters_rows_but_summarizes_the_whole_match() -> None:
     names = {"B1": "選手乙"}
     page = shot_pose_page(
         _listed(rows), clips, REVIEWED_SEQUENCE, ShotPoseQuery(stroke="forehand"),
-        generation="g" * 64, source=SOURCE, names=names, ends=_ends(1),
+        generation="g" * 64, source=SOURCE, names=names, ends=_ends(1), geometries={},
     ).model_dump(mode="json", by_alias=True)
     assert page["unavailableReason"] is None and page["poseVersion"] == "shot_pose.v1"
     assert page["definition"]["timingGatesDeg"] == {"trunkLeanDeg": 8.0, "kneeFlexionDeg": 12.0}
@@ -170,27 +194,27 @@ def test_page_filters_rows_but_summarizes_the_whole_match() -> None:
     assert group["trunkLean"]["exampleShotId"] == "s-2"
     paged = shot_pose_page(
         _listed(rows), clips, REVIEWED_SEQUENCE, ShotPoseQuery(offset=1, limit=1), generation="g", source=SOURCE, names={},
-        ends=_ends(None),
+        ends=_ends(None), geometries={},
     )
     assert paged.total == 3 and [item.shot_id for item in paged.rows] == ["s-2"]
     assert paged.rows[0].sequence_missing_reason == "court_end_unresolved"
     assert paged.groups == shot_pose_page(
         _listed(rows), clips, REVIEWED_SEQUENCE, ShotPoseQuery(outcome="miss"), generation="g", source=SOURCE, names={},
-        ends=_ends(1),
+        ends=_ends(1), geometries={},
     ).groups
 
 
 def test_empty_pages_name_why_there_is_no_pose() -> None:
     clips, _ = _saved()
     for mode, reason in ((ANNOTATED_SEQUENCE, "reviewed_sequence_required"), (REVIEWED_SEQUENCE, "shot_pose_requires_extraction")):
-        page = shot_pose_page([], clips, mode, ShotPoseQuery(), generation="g", source=SOURCE, names={}, ends=_ends(1))
+        page = shot_pose_page([], clips, mode, ShotPoseQuery(), generation="g", source=SOURCE, names={}, ends=_ends(1), geometries={})
         assert page.unavailable_reason == reason and page.rows == [] and page.groups == []
 
 
 def test_detail_draws_the_skeleton_in_the_shot_list_court_frame() -> None:
     clips, rows = _saved()
     row = rows[1]
-    detail = shot_pose_detail(row, clips[1], generation="g", source=SOURCE, names={}, ends=_ends(1))
+    detail = shot_pose_detail(row, clips[1], generation="g", source=SOURCE, names={}, ends=_ends(1), geometries={})
     sequence = detail.sequence
     assert sequence is not None and detail.shot.sequence_missing_reason is None
     skeleton = row["skeleton_json"]
@@ -206,12 +230,64 @@ def test_detail_draws_the_skeleton_in_the_shot_list_court_frame() -> None:
     assert contact.joints[0] == (-x, -y, z)
     assert sequence.ball[0] == (-skeleton["ball"][0][0], -skeleton["ball"][0][1], skeleton["ball"][0][2])
     assert sequence.court_end_source == "pair_assignment"
-    kept = shot_pose_detail(row, clips[1], generation="g", source=SOURCE, names={}, ends=_ends(-1)).sequence
+    kept = shot_pose_detail(row, clips[1], generation="g", source=SOURCE, names={}, ends=_ends(-1), geometries={}).sequence
     assert kept is not None and kept.frames[12].joints[0] == (x, y, z)
-    unresolved = shot_pose_detail(row, clips[1], generation="g", source=SOURCE, names={}, ends=_ends(None))
+    unresolved = shot_pose_detail(row, clips[1], generation="g", source=SOURCE, names={}, ends=_ends(None), geometries={})
     assert unresolved.sequence is None and unresolved.shot.sequence_missing_reason == "court_end_unresolved"
-    held = shot_pose_detail(rows[0], clips[1], generation="g", source=SOURCE, names={}, ends=_ends(1))
+    held = shot_pose_detail(rows[0], clips[1], generation="g", source=SOURCE, names={}, ends=_ends(1), geometries={})
     assert held.sequence is None and held.shot.sequence_missing_reason == "hitter_unresolved"
+
+
+def test_contact_form_joins_the_fitted_contact_in_the_shot_list_court_frame() -> None:
+    clips, rows = _saved()
+    # The B1 hitter stands still with the hips at (0, 6, 0.95) in the scene. The ball is met nearer the net.
+    geometry = _geometry(2, 40.5, (0.6, 5.5, 0.8))
+    row = _listed(rows)[1]
+
+    def shot(end: int | None, geometries: dict[int, Row]) -> dict[str, Any]:
+        page = shot_pose_page(
+            [row], clips, REVIEWED_SEQUENCE, ShotPoseQuery(), generation="g", source=SOURCE, names={}, ends=_ends(end),
+            geometries=geometries,
+        ).model_dump(mode="json", by_alias=True)
+        assert page["contactFormVersion"] == "contact_form.v1"
+        [found] = page["rows"]
+        return dict(found)
+
+    form = shot(1, {2: geometry})["contactForm"]
+    assert form["offsetSec"] == pytest.approx(0.5 / 30, abs=1e-5)
+    assert form["ball"] == pytest.approx([-0.6, -5.5, 0.8]) and form["hip"] == pytest.approx([0, -6, 0.95])
+    assert [form[key] for key in ("heightM", "frontM", "sideM", "speedMps")] == pytest.approx([0.8, 0.5, 0.6, 0], abs=1e-6)
+    turned = shot(-1, {2: geometry})["contactForm"]
+    assert turned["ball"] == pytest.approx([0.6, 5.5, 0.8]) and turned["frontM"] == pytest.approx(0.5)
+    for end, geometries, reason in (
+        (1, {}, "shot_geometry_missing"),
+        (1, {2: _geometry(2, 40.5, None, "contact_time_unresolved")}, "contact_time_unresolved"),
+        (None, {2: geometry}, "court_end_unresolved"),
+    ):
+        held = shot(end, geometries)
+        assert held["contactForm"] is None and held["contactFormMissingReason"] == reason
+    [unresolved] = shot_pose_page(
+        _listed(rows)[:1], clips, REVIEWED_SEQUENCE, ShotPoseQuery(), generation="g", source=SOURCE, names={}, ends=_ends(1),
+        geometries={1: geometry},
+    ).rows
+    assert unresolved.contact_form is None and unresolved.contact_form_missing_reason == "hitter_unresolved"
+
+
+def test_a_serve_names_why_its_hip_speed_is_withheld() -> None:
+    clips, rows = _saved()
+    row = _listed(rows)[1]
+    speeds = {}
+    for stroke in ("serve_overhead", "forehand"):
+        [found] = shot_pose_page(
+            [{**row, "stroke": stroke}], clips, REVIEWED_SEQUENCE, ShotPoseQuery(), generation="g", source=SOURCE, names={},
+            ends=_ends(1), geometries={2: _geometry(2, 40.5, (0.6, 5.5, 0.8))},
+        ).rows
+        form = found.contact_form
+        assert form is not None and form.front_m == pytest.approx(0.5)
+        speeds[stroke] = (form.velocity is None, form.speed_mps is None, form.forward_speed_mps is None, form.speed_missing_reason)
+    assert speeds == {
+        "serve_overhead": (True, True, True, "hip_speed_unreliable_for_serves"), "forehand": (False, False, False, None),
+    }
 
 
 @pytest.mark.integration

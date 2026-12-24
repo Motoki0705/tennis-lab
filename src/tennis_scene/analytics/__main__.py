@@ -204,6 +204,18 @@ def _parser() -> argparse.ArgumentParser:
     shot_pose.add_argument("--owner-team", required=True, type=_positive_int)
     _gt_policy_args(shot_pose, required=True)
 
+    body_motion = commands.add_parser(
+        "body-motion", help="store the players' body motion of an ingested match for 3D replay"
+    )
+    body_motion.add_argument("--match-directory", required=True, type=Path)
+    body_motion.add_argument("--manifest-sha256", required=True)
+    body_motion.add_argument("--ingest-run", required=True, type=_positive_int)
+    body_motion.add_argument("--owner-team", required=True, type=_positive_int)
+    body_motion.add_argument(
+        "--body-model", type=Path, default=PROJECT_ROOT / "ckpt/body_models/smplx/SMPLX_NEUTRAL.npz",
+        help="SMPL-X model that gives the bone lengths of each track's shape",
+    )
+
     db = commands.add_parser("db", help="manage the Alembic schema")
     db_commands = db.add_subparsers(dest="db_command", required=True)
     for name, default in (("upgrade", "head"), ("downgrade", "base")):
@@ -521,6 +533,14 @@ def _run(args: argparse.Namespace) -> None:
                 engine, args.match_directory, owner_team_id=args.owner_team,
                 match_context_id=args.match_context, manifest_sha256=args.manifest_sha256,
                 outcome_gt=policy,
+            ))
+            return
+        if args.command == "body-motion":
+            from src.tennis_scene.analytics.db.body_motion import store_body_motion
+
+            write_json(sys.stdout, store_body_motion(
+                engine, args.match_directory, owner_team_id=args.owner_team, ingest_run_id=args.ingest_run,
+                manifest_sha256=args.manifest_sha256, body_model=args.body_model,
             ))
             return
         if args.command == "identity":
