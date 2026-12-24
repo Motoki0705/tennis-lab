@@ -47,7 +47,7 @@ from colab_session import (  # noqa: E402
     stop,
 )
 from drive_core import (  # noqa: E402
-    DriveToolError,
+    DriveError,
 )
 from json_cli import (  # noqa: E402
     DRIVE_OPTIONS,
@@ -237,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.command not in {"start", "stop"}:
                 session.state()  # Report an unknown name before anything is created.
             result = REMOTE[args.command](args, session)
-    except (ColabError, DriveToolError, OSError, ValueError) as error:
+    except (ColabError, DriveError, OSError, ValueError) as error:
         failure["error"] = str(error)
         if next_step := getattr(error, "next_step", ""):
             failure["next_step"] = next_step

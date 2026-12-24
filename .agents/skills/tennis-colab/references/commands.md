@@ -60,7 +60,7 @@ EOF
   'data.source.scene_ids=[B00,B01,B02,B03]' \
   run.output_dir=court_detection/train/example/s42 \
   training.checkpoint.save_top_k=-1 \
-  run.artifact_store.mode=rclone \
+  run.artifact_store.mode=google_drive \
   run.artifact_store.remote=gdrive \
   run.artifact_store.remote_root=tennis_lab/outputs/court_detection/train/example/s42 \
   run.artifact_store.sync_interval_seconds=60
@@ -68,7 +68,9 @@ EOF
 
 - `run.artifact_store` を設定すると、学習runnerがcheckpointを保存するたびにDriveへ送る。
   `--runner-output` には同じ出力フォルダを書く。workerは学習中そこへ触らず、終了後に残りを保存する。
-- `remote_root` は `tennis_lab/` を付けて書く。VMのrclone設定は `RCLONE_CONFIG` で渡るので、指定は要らない。
+- `remote_root` は `tennis_lab/` を付けて書く。Driveの認証設定は `RCLONE_CONFIG` で渡るので、指定は要らない。
+- 入力の取得と学習の保存は、`start` で選んだcommitのコードが行う。`mode=google_drive` のない古いcommitは
+  `rclone` を使うので、mainを取り込んでから `start` する。
 - runnerを使わない学習では `--persist` を使い、checkpointは一時名で書き終えてから改名する。
 - 再開するときは、checkpoint・設定・出力先を明示する。条件を変えるなら新しいrunにする。
 

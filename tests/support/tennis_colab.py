@@ -1,7 +1,8 @@
 """A Colab account, its VM, GitHub, and Drive on this machine, for the Colab skill.
 
-Small programs replace ``colab``, ``ssh``, ``rclone`` and ``nvidia-smi``. The skill
-itself, Git, and the worker on the "VM" are the real ones.
+Small programs replace ``colab``, ``ssh`` and ``nvidia-smi``, and a local web server
+replaces Google Drive. The skill itself, Git, and the worker on the "VM" are the real
+ones. The project on the VM has no code for Drive, so the worker has to bring it.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ import importlib
 import io
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -22,6 +22,8 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+
+from tests.support.google_drive import SECRETS, FakeDrive
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / ".agents/skills/tennis-colab/scripts"
@@ -133,48 +135,25 @@ if state["ends"] and sys.argv[-1].endswith(" rpc"):
     raise SystemExit(255)
 raise SystemExit(code)
 """
+# Colab ends the VM of a GPU session on which rclone transfers something.
 FAKE_RCLONE = """
-import json, os, shutil, sys
+import os
 from pathlib import Path
-words = [word for word in sys.argv[1:] if word != "--local-no-check-updated"]
-if words == ["version"]:
-    print("rclone " + os.environ["FAKE_RCLONE_VERSION"]); raise SystemExit
-assert words[0] == "--config" and Path(words[1]).is_file(), "no Drive login"
-words = words[2:]
-drive = Path(os.environ["FAKE_DRIVE"])
-def place(word):
-    return drive / word.removeprefix("gdrive:") if word.startswith("gdrive:") else Path(word)
-if (drive / "OFFLINE").exists():
-    raise SystemExit("Drive is unavailable")
-if words[:2] == ["config", "dump"]:
-    print(json.dumps({"gdrive": {"type": "drive", "token": "SECRET-LOGIN"}, "other": {"type": "s3"}}))
-elif words[0] == "lsjson":
-    print(json.dumps([{"Path": "tennis_lab", "Name": "tennis_lab", "IsDir": True, "ID": "root-id", "Size": -1}]))
-elif words[0] == "about":
-    print(json.dumps({"free": 1000}))
-elif words[0] == "copy":
-    shutil.copytree(place(words[1]), place(words[2]), dirs_exist_ok=True)
-elif words[0] in {"copyto", "moveto"}:
-    place(words[2]).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(place(words[1]), place(words[2]))
-    if words[0] == "moveto":
-        place(words[1]).unlink()
-else:
-    raise SystemExit("unexpected command: " + " ".join(words))
+Path(os.environ["RCLONE_WAS_RUN"]).touch()
+raise SystemExit("rclone must not run")
 """
 
 
 class ColabWorld:
     """The skill's command line together with everything it talks to."""
 
-    def __init__(self, folder: Path, cli: ModuleType) -> None:
-        self.cli = cli
+    def __init__(self, folder: Path, cli: ModuleType, drive: FakeDrive) -> None:
+        self.cli, self.drive = cli, drive
         self.state_dir = folder / "state"
         self.server = folder / "server.json"
         self.vm = folder / "content"
         self.checkout = self.vm / "tennis-lab"
         self.project = folder / "project"
-        self.drive = folder / "drive/tennis_lab"
         self.bin = folder / "bin"
         self.account(
             version="0.8.1",
@@ -229,8 +208,9 @@ class ColabWorld:
         with contextlib.redirect_stdout(output):
             code = self.cli.main(["--state-dir", str(self.state_dir), *words])
         assert code == expected, output.getvalue()
-        assert "SECRET-LOGIN" not in output.getvalue()
-        assert "PRIVATE" not in output.getvalue()
+        assert not any(
+            word in output.getvalue() for word in ("PRIVATE", *SECRETS.values())
+        )
         return output.getvalue()
 
     def __call__(self, *words: str, expected: int = 0) -> dict[str, Any]:
@@ -240,8 +220,8 @@ class ColabWorld:
 
     def record(self, session: str, job: str) -> dict[str, Any]:
         """Read the final state that a job left on Drive."""
-        path = self.drive / f"operations/colab/{session}/{job}/status.json"
-        state: dict[str, Any] = json.loads(path.read_text())
+        files = self.drive.files(f"operations/colab/{session}/{job}")
+        state: dict[str, Any] = json.loads(files["status.json"])
         return state
 
 
@@ -264,8 +244,9 @@ def world(
     cli = importlib.import_module("colab")
     for module in (modules[0], sys.modules["colab_session"]):
         monkeypatch.setattr(module, "VM_ROOT", str(folder / "content"))
-    world = ColabWorld(folder, cli)
-    for path in (world.vm, world.drive, world.bin, world.project):
+    drive = FakeDrive()
+    world = ColabWorld(folder, cli, drive)
+    for path in (world.vm, world.bin, world.project):
         path.mkdir(parents=True)
     programs = {
         "colab": FAKE_COLAB,
@@ -278,8 +259,7 @@ def world(
         program = world.bin / name
         program.write_text(f"#!{sys.executable} -IS\n{source}")
         program.chmod(0o755)
-    login = folder / "rclone.conf"
-    login.write_text("[gdrive]\n")
+    rclone_was_run = folder / "rclone-was-run"
     # The project's origin is GitHub, which this Git configuration keeps local.
     github = folder / "github.git"
     settings = folder / "gitconfig"
@@ -289,21 +269,15 @@ def world(
         "[uploadpack]\nallowFilter = true\nallowAnySHA1InWant = true\n"
         f'[url "{github}"]\ninsteadOf = https://github.com/test/project.git\n'
     )
-    pins = json.loads((REPO / "scripts/ci_metrics/system-deps.json").read_text())
     for name, value in {
         "PATH": f"{world.bin}{os.pathsep}{os.environ['PATH']}",
         "FAKE_COLAB_SERVER": str(world.server),
         "FAKE_VM": str(world.vm),
-        "FAKE_DRIVE": str(world.drive.parent),
-        "FAKE_RCLONE_VERSION": next(
-            item["version"] for item in pins["binaries"] if item["name"] == "rclone"
-        ),
+        "RCLONE_WAS_RUN": str(rclone_was_run),
         "GIT_CONFIG_GLOBAL": str(settings),
         "GIT_CONFIG_NOSYSTEM": "1",
         "TENNIS_LAB_COLAB_BIN": str(world.bin / "colab"),
         "TENNIS_LAB_DRIVE_REMOTE": "gdrive:tennis_lab",
-        "RCLONE_CONFIG": str(login),
-        "RCLONE_BIN": "rclone",
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(
@@ -315,15 +289,6 @@ def world(
         world.project, "remote", "add", "origin", "git@github.com:test/project.git"
     )
     world.git(world.project, "remote", "add", "github", str(github))
-    # The worker saves with the store of its checkout.
-    utils = world.project / "src/utils"
-    shutil.copytree(
-        REPO / "src/utils/artifact_store",
-        utils / "artifact_store",
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
-    for package in (utils.parent, utils):
-        (package / "__init__.py").touch()
     (world.project / ".gitignore").write_text("outputs/\n__pycache__/\n")
     world.commit("model.py", "first")
     handlers = {
@@ -331,7 +296,12 @@ def world(
         for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
     }
     try:
-        yield world
+        with drive.serve() as origin:
+            login = drive.login(folder, origin)
+            login.write_text(login.read_text() + "[other]\ntype = s3\n")
+            monkeypatch.setenv("RCLONE_CONFIG", str(login))
+            yield world
+        assert not rclone_was_run.exists()
     finally:
         for number, handler in handlers.items():
             signal.signal(number, handler)

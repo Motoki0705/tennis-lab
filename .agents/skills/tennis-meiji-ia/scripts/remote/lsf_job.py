@@ -419,7 +419,7 @@ class Job:
             try:
                 result = json.loads(self._checked_command([
                     python, str(drive_skill / "scripts/drive.py"),
-                    "--remote-root", DRIVE_ROOT, "--rclone-bin", str(self.root / "opt/system/bin/rclone"),
+                    "--remote-root", DRIVE_ROOT,
                     "download-tree", drive_path,
                     str(inputs / drive_path), "--manifest-pins", str(drive_skill / "references/manifest-pins.json"),
                 ]).decode("utf-8"))

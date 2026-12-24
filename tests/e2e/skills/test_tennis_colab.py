@@ -1,7 +1,7 @@
 """The Colab skill from its command line to the worker on the VM.
 
-``world`` replaces only the programs that reach outside: the official CLI, SSH,
-rclone, and the GPU query. ``worker`` runs the VM's part in this process.
+``world`` replaces only what is outside: the official CLI, SSH, Google Drive, and the
+GPU query. ``worker`` runs the VM's part in this process.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def test_a_session_from_start_to_stop(world: ColabWorld) -> None:
     assert list(world.vms.values()) == ["L4"]
     login = world.vm / ".tennis-colab/s/secrets/rclone.conf"
     assert login.stat().st_mode & 0o777 == 0o600
-    assert "[gdrive]" in login.read_text() and "other" not in login.read_text()
+    assert "[gdrive]" in login.read_text() and "[other]" not in login.read_text()
 
     code = "open('outputs/run/metrics.json', 'w').write('{}'); print('epoch 1')"
     (world.checkout / "outputs/run").mkdir(parents=True)
@@ -43,7 +43,7 @@ def test_a_session_from_start_to_stop(world: ColabWorld) -> None:
     done = world(*command, "--", "python3", "-c", code)
     assert (done["status"], done["returncode"]) == ("completed", 0)
     assert done["last_output"] == ["epoch 1"]
-    assert (world.drive / "outputs/run/metrics.json").read_text() == "{}"
+    assert world.drive.files("outputs") == {"run/metrics.json": b"{}"}
     assert world.record("s", "train")["status"] == "completed"
     assert world.text("logs", "s") == "epoch 1\n"
     assert [job["job_id"] for job in world("status", "s")["jobs"]] == ["train"]
@@ -273,9 +273,9 @@ def test_doctor_shows_a_billed_vm_even_when_drive_does_not_answer(
     world: ColabWorld,
 ) -> None:
     world("start", "s")
-    (world.drive.parent / "OFFLINE").touch()
+    world.drive.revoked = True
     answer = world("doctor", expected=1)
-    assert "Drive is unavailable" in answer["error"] and answer["account"]
+    assert "accept the Drive login" in answer["error"] and answer["account"]
     assert [(row["session"], row["gpu"]) for row in answer["sessions"]] == [("s", "L4")]
 
 
@@ -398,7 +398,7 @@ time.sleep(60)
         while "training" not in world.text("logs", "s"):
             time.sleep(0.1)
     assert world("cancel", "s")["status"] == "cancelled"
-    assert (world.drive / "outputs/run/last.ckpt").read_text() == "last step"
+    assert world.drive.files("outputs") == {"run/last.ckpt": b"last step"}
 
 
 def test_the_checkout_moves_to_a_pushed_commit_but_keeps_edits(
@@ -462,23 +462,37 @@ def test_stop_keeps_results_until_they_are_on_drive(world: ColabWorld) -> None:
         advice = re.search(r"colab\.py (exec .* -- true);", refused["next_step"])
         assert advice is not None
         assert world(*shlex.split(advice[1]))["status"] == "completed"
-    assert (world.drive / new / "a.json").read_text() == "2\n"
-    assert (world.drive / new / "plots/b.png").exists()
+    assert world.drive.files(new) == {"a.json": b"2\n", "plots/b.png": b"1\n"}
     assert world("stop", "s")["status"] == "released"
 
 
 def test_a_failed_save_blocks_the_release_until_it_succeeds(world: ColabWorld) -> None:
     world("start", "s")
-    offline = world.drive.parent / "OFFLINE"
-    words = ("exec", "s", "--job", "run", "--wait", "--", "touch", str(offline))
-    failed = world(*words, expected=3)
-    assert failed["status"] == "save_failed" and "unavailable" in failed["error"]
+    command = "echo started; until [ -e go ]; do sleep 0.1; done; echo ended"
+    world("exec", "s", "--job", "run", "--", "bash", "-c", command)
+    with time_limit(20):
+        while "started" not in world.text("logs", "s"):
+            time.sleep(0.1)
+    world.drive.limit = 0
+    (world.checkout / "go").touch()
+    failed = world("wait", "s", expected=3)
+    assert failed["status"] == "save_failed"
+    assert "storageQuotaExceeded" in failed["error"]
     assert "colab.py save s run" in failed["next_step"]
     assert "colab.py save s run" in world("stop", "s", expected=1)["error"]
-    offline.unlink()
+    world.drive.limit = None
     assert world("save", "s")["status"] == "completed"
     assert world.record("s", "run")["drive_saved_at"]
     assert world("stop", "s")["status"] == "released"
+
+
+def test_a_job_that_starts_rclone_fails_before_it_costs_the_vm(
+    world: ColabWorld,
+) -> None:
+    world("start", "s")
+    words = ("exec", "s", "--wait", "--", "rclone", "copy", "a", "gdrive:b")
+    assert world(*words, expected=3)["returncode"] == 1
+    assert "Colab takes a GPU away" in world.text("logs", "s")
 
 
 def test_small_files_move_in_both_directions(world: ColabWorld, tmp_path: Path) -> None:
@@ -512,14 +526,11 @@ def test_bootstrap_fetch_failure_leaves_setup_retryable_and_preserves_edits(
             commit = subprocess.check_output(["git", "-C", str(origin), "rev-parse", "HEAD"], text=True).strip()
     root = tmp_path / "session"
     repo = tmp_path / "checkout"
-    secret = tmp_path / "credentials"
-    secret.write_text("private test configuration")
-    secret.chmod(0o600)
     core.atomic_json(root / "session.json", {
         "repo_root": str(repo), "repo_url": "https://github.com/test/project.git",
-        "commit": commit, "gpu": "L4", "rclone_config": str(secret), "drive_remote": "test",
-        "rclone": {"version": "v2"},
+        "commit": commit, "gpu": "L4",
     })
+    monkeypatch.setattr(remote, "drive_free_bytes", lambda cfg: 1000)
     monkeypatch.setattr(remote, "ROOT", root)
     monkeypatch.setattr(remote.shutil, "which", lambda name: "/bin/" + name)
     fail_fetch = True
@@ -528,9 +539,6 @@ def test_bootstrap_fetch_failure_leaves_setup_retryable_and_preserves_edits(
         nonlocal fail_fetch
         if argv[0] == "nvidia-smi":
             return subprocess.CompletedProcess(argv, 0, b"NVIDIA L4, 23034 MiB")
-        if argv[0] == "rclone":
-            answer = b"rclone v2" if argv[1] == "version" else b"{}"
-            return subprocess.CompletedProcess(argv, 0, answer)
         if argv[1] == "clone":
             argv = [*argv[:-2], str(origin), argv[-1]]
         if "fetch" in argv and fail_fetch:
@@ -927,7 +935,7 @@ def test_runner_output_has_one_live_writer_and_is_salvaged_after_exit(
         def publish_file(self, path: Path) -> None:
             pass
 
-    monkeypatch.setattr(remote, "_store", lambda cfg, local, target: Store(local))
+    monkeypatch.setattr(remote, "_store", lambda local, target: Store(local))
     remote.prepare(
         {
             "job_id": "runner",

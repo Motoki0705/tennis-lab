@@ -1,13 +1,15 @@
 """Remote worker and JSON RPC deployed into one owned Colab session.
 
 ``colab.py setup`` sends this file to the VM as ``remote.py``, next to
-``colab_core.py``. Only the standard library is available to it there.
+``colab_core.py`` and ``library.zip`` with the project's code for Google Drive. Only
+the standard library is available to it there.
 """
 
 from __future__ import annotations
 
 import base64
 import fcntl
+import functools
 import hashlib
 import json
 import os
@@ -20,7 +22,6 @@ import sys
 import tempfile
 import threading
 import time
-import zipfile
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta
@@ -38,12 +39,13 @@ from colab_core import (
 )
 
 ROOT = Path(__file__).resolve().parent
-TOOLS = Path("/usr/local/bin")
 TERMINAL = {"completed", "failed", "cancelled", "abandoned", "save_failed"}
-# One save copies everything new since the last one, so allow for large outputs.
-SAVE_TIMEOUT_SECONDS = 3600
 STOP_SECONDS = 30  # A command may finish writing before it is killed.
 RECORD_LIMIT = 16 * 1024 * 1024  # Changed code travels in one JSON answer.
+NO_RCLONE = (
+    "rclone is blocked: Colab takes a GPU away as soon as rclone transfers something. "
+    "Use drive.py. If drive.py started rclone, this commit is too old: merge main."
+)
 _TERMINAL_CODES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -197,25 +199,12 @@ def _move_checkout(cfg: dict[str, Any], repo: Path) -> None:
     checked([*git, "checkout", "--detach", commit], timeout=600)
 
 
-def _install_rclone(pin: dict[str, str]) -> None:
-    """Install the release that CI uses; the one in apt is too old for drive.py."""
-    wanted = f"rclone {pin['version']}"
-    if shutil.which("rclone") is not None:
-        installed = checked(["rclone", "version"]).stdout.decode()
-        if installed.splitlines()[0] == wanted:
-            return
-    with tempfile.TemporaryDirectory(dir=TOOLS) as temporary:
-        archive, binary = Path(temporary) / "rclone.zip", Path(temporary) / "rclone"
-        checked(
-            ["curl", "-fsSL", "--retry", "3", "-o", str(archive), pin["url"]],
-            timeout=300,
-        )
-        if hashlib.sha256(archive.read_bytes()).hexdigest() != pin["sha256"]:
-            raise ColabError("The downloaded rclone differs from its pinned SHA-256")
-        with zipfile.ZipFile(archive) as bundle:
-            binary.write_bytes(bundle.read(pin["member"]))
-        binary.chmod(0o755)
-        binary.replace(TOOLS / "rclone")
+def _block_rclone() -> None:
+    """Let it fail in jobs: the VM comes with it, and older commits start it."""
+    program = ROOT / "bin/rclone"
+    program.parent.mkdir(exist_ok=True)
+    program.write_text(f"#!/bin/sh\necho '{NO_RCLONE}' >&2\nexit 1\n")
+    program.chmod(0o755)
 
 
 def bootstrap(request: dict[str, Any]) -> dict[str, Any]:
@@ -237,6 +226,7 @@ def bootstrap(request: dict[str, Any]) -> dict[str, Any]:
         raise ColabError(
             f"Requested {cfg['gpu']}, observed {gpu}; no accelerator fallback"
         )
+    _block_rclone()
     if not repo.exists():
         _create_checkout(cfg, repo)
     elif request.get("move_checkout"):
@@ -247,21 +237,15 @@ def bootstrap(request: dict[str, Any]) -> dict[str, Any]:
     git = ["git", "-C", str(repo)]
     commit = checked([*git, "rev-parse", "HEAD"]).stdout.decode().strip()
     edited = checked([*git, "status", "--porcelain"]).stdout.decode().splitlines()
-    _install_rclone(cfg["rclone"])
     if shutil.which("uv") is None:
         checked([sys.executable, "-m", "pip", "install", "uv==0.11.3"], timeout=600)
-    secret = Path(cfg["rclone_config"])
-    if not secret.is_file() or secret.stat().st_mode & 0o077:
-        raise ColabError("Remote rclone credentials must be a private regular file")
-    about = ["about", cfg["drive_remote"] + ":", "--json"]
-    quota = checked(["rclone", "--config", str(secret), *about], timeout=180).stdout
     return {
         "gpu": gpu,
         "commit": commit,
         "edited_files": len(edited),
         "python": sys.version.split()[0],
         "disk_free_bytes": shutil.disk_usage(repo).free,
-        "drive_free_bytes": json.loads(quota).get("free"),
+        "drive_free_bytes": drive_free_bytes(cfg),
     }
 
 
@@ -400,17 +384,34 @@ def prepare(request: dict[str, Any]) -> dict[str, Any]:
     return state
 
 
-def _store(cfg: dict[str, Any], local: Path, remote_fragment: str) -> Any:
-    # Reuse the same persistence contract as training; no model-library imports.
-    sys.path.insert(0, cfg["repo_root"])
-    from src.utils.artifact_store import RcloneArtifactStore
+def _use_library() -> None:
+    """Import the project's code as it was sent, whatever commit is checked out."""
+    library = str(ROOT / "library.zip")
+    if library not in sys.path:
+        sys.path.insert(0, library)
 
-    return RcloneArtifactStore(
+
+def drive_free_bytes(cfg: dict[str, Any]) -> int | None:
+    """Return the free space, which also shows that the login works on this VM."""
+    _use_library()
+    from src.utils.google_drive import DriveClient, DriveLogin
+
+    login = DriveLogin.read(Path(cfg["rclone_config"]), cfg["drive_remote"])
+    return DriveClient(login).quota().get("free")
+
+
+@functools.cache
+def _store(local: Path, remote_fragment: str) -> Any:
+    """Keep one store for each folder: it knows which files it has read already."""
+    _use_library()
+    from src.utils.artifact_store import GoogleDriveArtifactStore
+
+    cfg = config()
+    return GoogleDriveArtifactStore(
         local,
         remote=cfg["drive_remote"],
-        remote_root=cfg["drive_root"] + "/" + remote_fragment,
+        remote_root=f"{cfg['drive_root']}/{remote_fragment}",
         config_path=Path(cfg["rclone_config"]),
-        timeout_seconds=SAVE_TIMEOUT_SECONDS,
     )
 
 
@@ -453,7 +454,7 @@ def sync_job(
             raise ColabError("Declare an artifact directory, not a single file")
         if any(item.is_symlink() for item in path.rglob("*")):
             raise ColabError(f"Artifact directory contains a symbolic link: {fragment}")
-        _store(cfg, path, fragment).sync_tree()
+        _store(path, fragment).sync_tree()
     published = directory / "published"
     published.mkdir(exist_ok=True)
     shutil.copyfile(directory / "request.json", published / "request.json")
@@ -461,9 +462,7 @@ def sync_job(
         directory / "source_changes.json", published / "source_changes.json"
     )
     snapshot_log(directory / "stdout.log", published / "stdout.log")
-    store = _store(
-        cfg, published, f"operations/colab/{cfg['session']}/{directory.name}"
-    )
+    store = _store(published, f"operations/colab/{cfg['session']}/{directory.name}")
     store.sync_tree()
     # Status is published last, only after the preceding artifacts succeeded.
     published_state = read_json(directory / "status.json")
@@ -551,6 +550,7 @@ def _run_job(job_id: str) -> int:
         with (directory / "stdout.log").open("ab", buffering=0) as output:
             environment = {
                 **os.environ,
+                "PATH": f"{ROOT / 'bin'}:{os.environ['PATH']}",
                 "RCLONE_CONFIG": cfg["rclone_config"],
                 "PYTHONUNBUFFERED": "1",
             }

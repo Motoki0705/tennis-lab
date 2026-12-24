@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib
 import io
 import json
 import shlex
-import subprocess
 import zipfile
 from pathlib import Path
 from types import ModuleType
@@ -169,48 +167,16 @@ def test_every_unfinished_or_unsaved_job_names_its_next_command(
     assert remote.obstacles("s", [{"job_id": "job", **job}]) == advice
 
 
-@pytest.mark.parametrize("case", ["present", "replaced", "damaged"])
-def test_the_vm_gets_the_pinned_rclone_or_nothing(
-    modules: Modules, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
-) -> None:
-    core, remote = modules
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w") as bundle:
-        bundle.writestr("rclone-v2/rclone", "new program")
-    content = archive.getvalue()
-    pin = {
-        "version": "v2",
-        "url": "https://example.invalid/rclone.zip",
-        "sha256": hashlib.sha256(content).hexdigest(),
-        "member": "rclone-v2/rclone",
+def test_the_worker_brings_its_code_for_drive_and_nothing_else(cli: ModuleType) -> None:
+    library = importlib.import_module("colab_session")._library
+    with zipfile.ZipFile(io.BytesIO(library())) as archive:
+        names = set(archive.namelist())
+    assert {"src/__init__.py", "src/utils/google_drive/client.py"} < names
+    assert {Path(name).parent.name for name in names} == {
+        *("src", "utils", "artifact_store", "google_drive")
     }
-    downloads = []
-
-    def checked(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
-        if argv == ["rclone", "version"]:
-            version = b"rclone v2\n" if case == "present" else b"rclone v1.53.3-DEV\n"
-            return subprocess.CompletedProcess(argv, 0, version)
-        assert argv[0] == "curl" and argv[-1] == pin["url"]
-        downloads.append(argv)
-        Path(argv[argv.index("-o") + 1]).write_bytes(
-            content[:-1] if case == "damaged" else content
-        )
-        return subprocess.CompletedProcess(argv, 0, b"")
-
-    monkeypatch.setattr(remote, "checked", checked)
-    monkeypatch.setattr(remote.shutil, "which", lambda name: "/usr/bin/" + name)
-    monkeypatch.setattr(remote, "TOOLS", tmp_path)
-    if case == "damaged":
-        with pytest.raises(core.ColabError, match="SHA-256"):
-            remote._install_rclone(pin)
-    else:
-        remote._install_rclone(pin)
-    installed = tmp_path / "rclone"
-    assert installed.exists() == (case == "replaced")
-    assert bool(downloads) == (case != "present")
-    if case == "replaced":
-        assert installed.read_text() == "new program"
-        assert installed.stat().st_mode & 0o777 == 0o755
+    # Its SHA-256 in the record of a job shows whether two jobs ran the same code.
+    assert library() == library()
 
 
 @pytest.mark.parametrize(
