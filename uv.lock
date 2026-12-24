@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine != 's390x' and sys_platform == 'win32'",
@@ -19,20 +19,20 @@ resolution-markers = [
     "python_full_version == '3.14.*' and platform_machine != 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.14.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'darwin'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
     "python_full_version < '3.12' and platform_machine != 's390x' and sys_platform == 'win32'",
     "python_full_version < '3.12' and platform_machine == 's390x' and sys_platform == 'win32'",
@@ -62,7 +62,7 @@ wheels = [
 
 [[package]]
 name = "accelerate"
-version = "1.15.0"
+version = "1.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "huggingface-hub" },
@@ -71,13 +71,13 @@ dependencies = [
     { name = "psutil" },
     { name = "pyyaml" },
     { name = "safetensors" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f5/b5/1d3ed029ac71d3f2961346829a268da923698e9fd63f218f78841f216bfd/accelerate-1.15.0.tar.gz", hash = "sha256:5654f8c5eaa0d4fa68b33e287a97765da6849bf6d51dcac874e73fbbddfb6134", size = 422615, upload-time = "2026-09-09T13:04:49.078Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/62/dd/14c28a3918ae4d3e40d87e2edcb8737731e52c57f28f0980bb780f50dad6/accelerate-1.16.0.tar.gz", hash = "sha256:43c446b9affb145220946a63fe32e14e968fcfca645d25b5f1f3fdbc375657ae", size = 424969, upload-time = "2026-11-16T21:00:38.494Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8a/4c/34f0450479d01195027260da68d8a3880683f1640c3ca5adf64acb3185f1/accelerate-1.15.0-py3-none-any.whl", hash = "sha256:97eacca0b73e45cb867dbf8c5d5d4dc32219544300e0c8992c7334dc2ef33cec", size = 394295, upload-time = "2026-09-09T13:04:47.331Z" },
+    { url = "https://files.pythonhosted.org/packages/29/8e/d77aa769cf76472ede10e73e5c27ed22587ff12091fdd7408bc390f41af7/accelerate-1.16.0-py3-none-any.whl", hash = "sha256:180885b6d7b05a19dc2dd6f722c5ce930f615e81e9e5f79d3ca910ddb9e6859e", size = 389390, upload-time = "2026-11-16T21:00:36.979Z" },
 ]
 
 [[package]]
@@ -100,7 +100,7 @@ dependencies = [
     { name = "frozenlist" },
     { name = "multidict" },
     { name = "propcache" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
     { name = "yarl" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/6c/4c/bdccd81e9ee225b69c60e7766c9a5b05364f118f4d383713b89a682d772d/aiohttp-3.14.5.tar.gz", hash = "sha256:5558a7f5a05af9ecf744af91e5baefc436f93c9333e656c27ec253f9a6bbe178", size = 8078052, upload-time = "2026-10-11T01:05:12.408Z" }
@@ -255,7 +255,7 @@ version = "1.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "frozenlist" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/61/62/06741b579156360248d1ec624842ad0edf697050bbaf7c3e46394e106ad1/aiosignal-1.4.0.tar.gz", hash = "sha256:f47eecd9468083c2029cc99945502cb7708b082c232f9aca65da147157b251c7", size = 25007, upload-time = "2025-07-03T22:54:43.528Z" }
 wheels = [
@@ -306,7 +306,7 @@ version = "4.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "idna" },
-    { name = "typing-extensions", marker = "python_full_version < '3.15' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.15'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a1/98/7e457a3b014976887a050561955c0b76e1e7e2d6e27b78ecef2ef80518f2/anyio-4.16.0.tar.gz", hash = "sha256:59bb03251907983d1603d27c3087ddb1e93299ea2163adcdba37899a4fb12ffb", size = 310971, upload-time = "2026-11-01T11:20:07.282Z" }
 wheels = [
@@ -414,34 +414,34 @@ wheels = [
 
 [[package]]
 name = "beautifulsoup4"
-version = "4.14.3"
+version = "4.15.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "soupsieve" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c3/b0/1c6a16426d389813b48d95e26898aff79abbde42ad353958ad95cc8c9b21/beautifulsoup4-4.14.3.tar.gz", hash = "sha256:6292b1c5186d356bba669ef9f7f051757099565ad9ada5dd630bd9de5fa7fb86", size = 627737, upload-time = "2025-11-30T15:08:26.084Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/43/65/318323f98dbee45d42dff61d8f047181bc6f2268a9068cfad035a46be5af/beautifulsoup4-4.15.0.tar.gz", hash = "sha256:288e3ca7d54b06f2ac191970bc275c1939cb46d450b255bf6718b04aa37ab4f7", size = 632571, upload-time = "2026-06-07T16:44:20.453Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1a/39/47f9197bdd44df24d67ac8893641e16f386c984a0619ef2ee4c51fbbc019/beautifulsoup4-4.14.3-py3-none-any.whl", hash = "sha256:0918bfe44902e6ad8d57732ba310582e98da931428d231a5ecb9e7c703a735bb", size = 107721, upload-time = "2025-11-30T15:08:24.087Z" },
+    { url = "https://files.pythonhosted.org/packages/88/c6/92fcd42f1ba33e1184263f25bfabf3d27c383410470f169e4b8163bf9c17/beautifulsoup4-4.15.0-py3-none-any.whl", hash = "sha256:d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9", size = 109924, upload-time = "2026-06-07T16:44:21.566Z" },
 ]
 
 [[package]]
 name = "bitsandbytes"
-version = "0.50.2"
+version = "0.51.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "packaging" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/55/bf/5290208ce1ecf0f2e6a916fc72a75f6e68021ecfd69e7014fc95998532eb/bitsandbytes-0.50.2-py3-none-macosx_14_0_arm64.whl", hash = "sha256:4311f52a880b341bada639e4edd1a3c8d786830c9c93cdde29eaa1f062c8f8e5", size = 123541, upload-time = "2026-08-27T00:10:48.726Z" },
-    { url = "https://files.pythonhosted.org/packages/88/d5/b2cb5b5a9daf7349a02b1af2c49b6a044fda2702c9cc5dc296f648358327/bitsandbytes-0.50.2-py3-none-manylinux_2_24_aarch64.whl", hash = "sha256:d5772560dd94c4d9c57f50c9b017450a1707f7687bfd4b3dc86f7342aafe721e", size = 23777467, upload-time = "2026-08-27T00:10:50.92Z" },
-    { url = "https://files.pythonhosted.org/packages/a5/6e/e4e8b75716dbe5e50964f070266e06f4e6806ce051bfb97f52ee162b9310/bitsandbytes-0.50.2-py3-none-manylinux_2_24_x86_64.whl", hash = "sha256:55348a9a4a21bfd99cf8c7b32fe67b4030ae5c2a05738e03c1747f65fa6ec283", size = 43139553, upload-time = "2026-08-27T00:10:54.751Z" },
-    { url = "https://files.pythonhosted.org/packages/72/82/742dc27a1feab90c8f87f2ed14e6d72d05f9e1cf764b4d2ba30aa9b4a2cb/bitsandbytes-0.50.2-py3-none-win_amd64.whl", hash = "sha256:c697963c8fda3dcd0d7ebd9b5211ae4067feef7cd06e0350d4e816a434fe683d", size = 39096375, upload-time = "2026-08-27T00:10:58.297Z" },
-    { url = "https://files.pythonhosted.org/packages/a2/57/61636c5b11b0a32e505127a6dce6fa8fcbf73978babe8fa37082ab547f1c/bitsandbytes-0.50.2-py3-none-win_arm64.whl", hash = "sha256:8437ab68a04ea56daf1d6ecb54230fb1d88be4b89fe2d79bc399bc0203b487cf", size = 1058684, upload-time = "2026-08-27T00:11:00.664Z" },
+    { url = "https://files.pythonhosted.org/packages/72/3d/43877354a9146e713fc331db7267c77df4f3573a37ceef7ac7fa7147c79b/bitsandbytes-0.51.0-py3-none-macosx_14_0_arm64.whl", hash = "sha256:e512a66bf8d0f9854a8e579c43be8e427a8097bd5c3cb04abb8bbf1dee907064", size = 124581, upload-time = "2026-12-11T18:34:59.542Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/c6/8e03656135aa0cc1a03af09f41ca80ce079dcaf6e53d6ba6db12e728d1bf/bitsandbytes-0.51.0-py3-none-manylinux_2_24_aarch64.whl", hash = "sha256:93134af58ea791c372a9f6cfc63b63ca375d88956e21b87ed15ea61c37540a5f", size = 23344768, upload-time = "2026-12-11T18:35:02.395Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/15/89ced4ff66a257326286e1bc0e95066d880fb468c3d376dbbec6300745bf/bitsandbytes-0.51.0-py3-none-manylinux_2_24_x86_64.whl", hash = "sha256:9ba3e1fdb5744408447501cdd47f65a348fe32701f4e93dc15e4896bff678fe4", size = 50225216, upload-time = "2026-12-11T18:35:06.774Z" },
+    { url = "https://files.pythonhosted.org/packages/1f/8a/860351ae531add1f770492d6adb8d61a08457e23222acae434bb6a301e65/bitsandbytes-0.51.0-py3-none-win_amd64.whl", hash = "sha256:e4b144f135cdab7d3bb0ca9deca9522d1a5736f636091352d5f1e0f30202c037", size = 44313230, upload-time = "2026-12-11T18:35:12.211Z" },
+    { url = "https://files.pythonhosted.org/packages/21/2f/d346fd525678e7ca2d9bd7a99262f5dd697defb411eedeaa404bb05b2149/bitsandbytes-0.51.0-py3-none-win_arm64.whl", hash = "sha256:3b9afa68cbcc62336bb4395af91f5ca4f8fd08ffdf8aee09891063411c761eda", size = 4214409, upload-time = "2026-12-11T18:35:15.541Z" },
 ]
 
 [[package]]
@@ -820,40 +820,40 @@ wheels = [
 
 [package.optional-dependencies]
 cublas = [
-    { name = "nvidia-cublas", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 cudart = [
-    { name = "nvidia-cuda-runtime", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-cuda-runtime", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')" },
 ]
 cufft = [
-    { name = "nvidia-cufft", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-cufft", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 cufile = [
-    { name = "nvidia-cufile", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-cufile", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 cupti = [
-    { name = "nvidia-cuda-cupti", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-cuda-cupti", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 cusolver = [
-    { name = "nvidia-cublas", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "nvidia-cusolver", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "nvidia-cusparse", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-cusolver", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 cusparse = [
-    { name = "nvidia-cusparse", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 nvjitlink = [
-    { name = "nvidia-nvjitlink", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 nvrtc = [
-    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 nvtx = [
-    { name = "nvidia-nvtx", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'aarch64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (platform_machine == 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "nvidia-nvtx", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 
 [[package]]
@@ -1112,7 +1112,7 @@ dependencies = [
     { name = "filelock" },
     { name = "requests", extra = ["socks"] },
     { name = "tqdm" },
-    { name = "typing-extensions", marker = "python_full_version < '3.12' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.12'" },
     { name = "urllib3" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/99/14/db6cbe00c8259b2160e998ebbff3a616409611f5c39364cb667dfc7dd35a/gdown-6.5.1.tar.gz", hash = "sha256:e441b564589b4f9f49855679649b3b04b0d2e056bc1d635691f7e003ca27e5d0", size = 358925, upload-time = "2026-10-29T03:52:53.732Z" }
@@ -1222,8 +1222,8 @@ name = "httpcore2"
 version = "2.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "h11", marker = "sys_platform != 'emscripten' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "truststore", marker = "sys_platform != 'emscripten' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "h11" },
+    { name = "truststore" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/c0/61/afa9d6b7452f9eca73f73d45324eb0bb52f098fd5e6049bf6b8263be9b4e/httpcore2-2.16.0.tar.gz", hash = "sha256:c72cd0413563b17e1cd8354677dff887466f8ec2551679759e93126534428643", size = 69886, upload-time = "2026-10-21T07:09:45.31Z" }
 wheels = [
@@ -1250,12 +1250,12 @@ name = "httpx2"
 version = "2.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "anyio", marker = "sys_platform != 'emscripten' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "httpcore2", marker = "sys_platform != 'emscripten' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "httpx2-jsfetch", marker = "(python_full_version >= '3.12' and sys_platform == 'emscripten') or (python_full_version < '3.12' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'emscripten' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "anyio", marker = "sys_platform != 'emscripten'" },
+    { name = "httpcore2", marker = "sys_platform != 'emscripten'" },
+    { name = "httpx2-jsfetch", marker = "python_full_version >= '3.12' and sys_platform == 'emscripten'" },
     { name = "idna" },
-    { name = "truststore", marker = "sys_platform != 'emscripten' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "truststore", marker = "sys_platform != 'emscripten'" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/43/73/5ca2cedf5e4e50423d1c258877865a6b62793633b561c58499f8aeb33b7e/httpx2-2.16.0.tar.gz", hash = "sha256:0d54c98128e8f2ff7fbbde0fca8c359e5f032edeaaaac443cdb7f31f685bcd7f", size = 103116, upload-time = "2026-10-21T07:09:46.348Z" }
 wheels = [
@@ -1273,22 +1273,22 @@ wheels = [
 
 [[package]]
 name = "huggingface-hub"
-version = "2.4.0"
+version = "2.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "filelock" },
     { name = "fsspec" },
-    { name = "hf-xet", marker = "platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "hf-xet", marker = "platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'" },
     { name = "httpx2" },
     { name = "packaging" },
     { name = "pyyaml" },
     { name = "tqdm" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b5/3b/2fcef1eabe52aec90fc8cd253cc154da1d02a446d7bbcdec59b4a51d4be7/huggingface_hub-2.4.0.tar.gz", hash = "sha256:13a6158b9e3393d9d3f248ce99074d50c2a0a1449fb9d8e2f710751e2084c188", size = 1066194, upload-time = "2026-10-29T15:30:12.321Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6a/8f/690d128b12a6b6fca6d296e503808bbcf39112ca89f374d524dfa186992e/huggingface_hub-2.8.0.tar.gz", hash = "sha256:4c14389247457225fa4f2eddbf59d39ec7fa5dcaec3d5d3aa641df19f443fa3e", size = 1098670, upload-time = "2026-12-17T11:32:06.878Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d4/55/ff47f1b082ecf5f43f4bc1e3b932d68eead171dabbbd1a92666c686301d7/huggingface_hub-2.4.0-py3-none-any.whl", hash = "sha256:42ecfd93ede47bdd333daebbf66a32d7bfe2e18752754fe4d2d4f98a0179d801", size = 857021, upload-time = "2026-10-29T15:30:10.421Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/46/7eaf352186f0255785a32016ea418f1f8a835b660a91c2cf14af70474ed5/huggingface_hub-2.8.0-py3-none-any.whl", hash = "sha256:e70940e7dda7b2c49d5bfe521d380501322ba9b96c33745318ffd902793c5ad6", size = 874943, upload-time = "2026-12-17T11:32:04.973Z" },
 ]
 
 [[package]]
@@ -1325,15 +1325,15 @@ wheels = [
 
 [[package]]
 name = "imageio"
-version = "2.38.1"
+version = "2.38.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "pillow" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f3/cd/69e4ac55b6dafdd2b5f32075236841a3945dea7323d0232d80f28c37cea8/imageio-2.38.1.tar.gz", hash = "sha256:6769f1f01c4dd46448307863a787c9a22fa4dbe11c0c88f525c6e410fdfd7983", size = 403667, upload-time = "2026-10-08T14:35:32.961Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f1/be/027f866037034c8ccc1791a3df6d630d2e454233f7ba09fbff76ce5aed81/imageio-2.38.2.tar.gz", hash = "sha256:62e338ea5c19a5547521b3b590a8a9ed1177e5d6c3fd1df076029053eacc73ca", size = 404125, upload-time = "2026-11-16T08:43:45.488Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7d/8a/3b7f62b9df56460959f1b9bef094248d2a4d7f393c5b0d2da8efcdf0e40e/imageio-2.38.1-py3-none-any.whl", hash = "sha256:36d23eb7423d2fb63f637098758edb3d2df3687f7125e0a5ce8596572022dcf9", size = 328389, upload-time = "2026-10-08T14:35:31.075Z" },
+    { url = "https://files.pythonhosted.org/packages/30/34/7fb055831d4dd5aa9994cc296b61e341f4cd5221c8119b15b0617c721c61/imageio-2.38.2-py3-none-any.whl", hash = "sha256:d71174e7af8369a4f73525c5b1c0d2621eb2827ed3cfd7327560be02ac1b4084", size = 328689, upload-time = "2026-11-16T08:43:43.569Z" },
 ]
 
 [[package]]
@@ -1394,6 +1394,70 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/19/74/a633ee74eb36c44aa6d1095e7cc5569bebf04342ee146178e2d36600708b/jsonschema_specifications-2025.9.1.tar.gz", hash = "sha256:b540987f239e745613c7a9176f3edb72b832a4ac465cf02712288397832b5e8d", size = 32855, upload-time = "2025-09-08T01:34:59.186Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/41/45/1a4ed80516f02155c51f51e8cedb3c1902296743db0bbc66608a0db2814f/jsonschema_specifications-2025.9.1-py3-none-any.whl", hash = "sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe", size = 18437, upload-time = "2025-09-08T01:34:57.871Z" },
+]
+
+[[package]]
+name = "kernels"
+version = "0.19.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "huggingface-hub" },
+    { name = "packaging" },
+    { name = "pyyaml" },
+    { name = "tomlkit" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4c/c4/c9b67aa50f759ff892011f03b5fbf8f277b253fc206b79e212961783a57b/kernels-0.19.3.tar.gz", hash = "sha256:44afa1845a95e9ecd4d85dc755a8b22a5d50fe14f329467686e76d6f64a6c3b5", size = 469113, upload-time = "2026-12-16T09:28:42.672Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9a/8e/3eff589258fe9e7aace7c9ebde87b1de3c7760f78b83be87ef9ed7f9d7e9/kernels-0.19.3-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:043113ff6252835919539dcdcf4e95e9c7bf93af3ed4bf0f4c3ec926fa2262fc", size = 2503353, upload-time = "2026-12-16T09:27:18.825Z" },
+    { url = "https://files.pythonhosted.org/packages/28/7c/0dde179082c3e9ebb5b6fb12bdf2542686477859c0fb8614c40edbe97cd6/kernels-0.19.3-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:8f2bcbc0bae608f8b768fbccf95c5ecdb083c13fc5146a83d3df6f2a08048b38", size = 2283067, upload-time = "2026-12-16T09:27:20.583Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/b6/d57b766c0a5caf40ce3661c35e4f4723cb0a6cf32cae258d96bc36a73774/kernels-0.19.3-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:72a9a2356860d5b18aebbce2a883361b3298655451b628043dbc1206a4e0fc17", size = 2233083, upload-time = "2026-12-16T09:27:21.983Z" },
+    { url = "https://files.pythonhosted.org/packages/68/5c/920b8a93765801b4c3f64c44b52cac21f1a73eceb39179c8bb889f01d588/kernels-0.19.3-cp310-abi3-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:4fbfdb9e5bcb63358e65175bfbbc61f667d2d1cca1da5cdaac55ea6bc3359539", size = 2191912, upload-time = "2026-12-16T09:27:23.298Z" },
+    { url = "https://files.pythonhosted.org/packages/80/e6/871656fb5d34a13cad8b09c2647e32006572132cf142138595180cd0b428/kernels-0.19.3-cp310-abi3-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:8ef488318fbf91e77e48615327d079a7ee4f0be4575330fc1d001ea6df93339d", size = 9203671, upload-time = "2026-12-16T09:27:25.047Z" },
+    { url = "https://files.pythonhosted.org/packages/10/bd/843000c110550b461df3699af9e79bbfdabbe78a54ed220e02a67bb9743b/kernels-0.19.3-cp310-abi3-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:0c84214a1f0fd9ba5cb270c3a8a0afb6f22cd67089d273459efeb6d7a38deeb9", size = 2375443, upload-time = "2026-12-16T09:27:28.01Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/25/0e21b3a89b1e15ebd2e4fa8e12eeb5051ea1209aae54a6f98cf4532a185a/kernels-0.19.3-cp310-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:487f8cd383ad3f17a21cb3f30872f02d84a37a27fc8eef7cbfabe5cbca65f17a", size = 2409715, upload-time = "2026-12-16T09:27:29.368Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/17/07bd37498ff7d903dbf9a8c7655424deb3acb57e564fe4ca69c08a2e57c3/kernels-0.19.3-cp310-abi3-musllinux_1_2_armv7l.whl", hash = "sha256:7155e136029a8819263ad29d4cd28388cba77f20b6be85048c1a04effc557a32", size = 2464709, upload-time = "2026-12-16T09:27:30.733Z" },
+    { url = "https://files.pythonhosted.org/packages/6b/2c/346a935746bfe07ff59e99711f6e20bf7d0df48309d8d39a41dbfda37c20/kernels-0.19.3-cp310-abi3-musllinux_1_2_i686.whl", hash = "sha256:148112c02914593c36a82287c4fe508b680dcae91f0c4c88915814018656386d", size = 2524861, upload-time = "2026-12-16T09:27:32.602Z" },
+    { url = "https://files.pythonhosted.org/packages/cc/5e/2f34bf9a38ab1e760cda9008540791408600839bf0c6fbad982e5dc1989c/kernels-0.19.3-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:b924c95d7b6b5ddabe20f59ecd3a9bd68fc736efdfe532d98a780bbed4e218a7", size = 2515502, upload-time = "2026-12-16T09:27:34.162Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/4f/b6dd26c733f85f10cf4f02ac9cce020b2dfac5b7fc4b218d4a13fa2c0d52/kernels-0.19.3-cp310-abi3-win32.whl", hash = "sha256:6ca8947b8aca6fd2b4da0f30c618a5e141d46271ce69a4cfb6831be095c45472", size = 2170461, upload-time = "2026-12-16T09:27:35.625Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/0d/88af01c2aea70527e33cce1a24d19288eeae7f120a8f2b4afc4d1c4f03b4/kernels-0.19.3-cp310-abi3-win_amd64.whl", hash = "sha256:40d7cbfbd4f5a7de3c1f8dabcdabc78696cd5a11852ab8d71453a18524f41b2f", size = 2605523, upload-time = "2026-12-16T09:27:37.249Z" },
+    { url = "https://files.pythonhosted.org/packages/f2/bd/cb3a6e7dd53a3bfa6d3a100e15ff51439db45de0e33cb320d413753f88c8/kernels-0.19.3-cp310-abi3-win_arm64.whl", hash = "sha256:8c58d28eb66ae10a48e86e388199a87747ef3653d70c24c9d032f28bf796560b", size = 2553240, upload-time = "2026-12-16T09:27:38.766Z" },
+    { url = "https://files.pythonhosted.org/packages/43/ea/6570ba8d8733c0099dfd420b458cb18bd4ddb67ca71ba4d237f6f1d1edf0/kernels-0.19.3-cp311-cp311-manylinux1_i686.manylinux_2_5_i686.whl", hash = "sha256:ebe3b8aa882f8adc85b0121c71f838e29c12dcdc800219884e4e9ce1d22c6ae1", size = 2403616, upload-time = "2026-12-16T09:27:43.578Z" },
+    { url = "https://files.pythonhosted.org/packages/67/9e/65eb58718cc6f422c63503f135356dd139ba0357d6b807f3b612c9d2d55f/kernels-0.19.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:2f7c8ea597595aa531b93216e399b69fcb811e312a3643f25eb7fdd37e1bd5fd", size = 2672286, upload-time = "2026-12-16T09:27:45.051Z" },
+    { url = "https://files.pythonhosted.org/packages/3c/b4/ab417e2f50ca8fbf258058e011ff21e064ade52ce2292a7fde6847ca7546/kernels-0.19.3-cp312-cp312-manylinux1_i686.manylinux_2_5_i686.whl", hash = "sha256:f77a4ec1a4d7218492faeb9271e2be1c79c0e803cd8a1428cadfe1827e150b21", size = 2403618, upload-time = "2026-12-16T09:27:46.517Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/de/508de106e3c502b854a7150c1cbd4be201ee0f4fdf5a03cfa716256dd3a3/kernels-0.19.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:93e947f89d41afb366e51578def8bc992ee8acb053e47ca4dd7199656037b40e", size = 2672287, upload-time = "2026-12-16T09:27:48.01Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/9f/fbd1276ac5afb74091d6458d318b414e7604f123520dc1fc4f8a307050c3/kernels-0.19.3-cp313-cp313-manylinux1_i686.manylinux_2_5_i686.whl", hash = "sha256:83915ae8927fa6025c0e01c7d043110da95ce48e30245dada0e2b4a04e7fae94", size = 2403619, upload-time = "2026-12-16T09:27:49.5Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/1d/e8f7356d56e47bd9ed68392527ad3e48002b2fad808df4fd876b1c7f0f4b/kernels-0.19.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:032a4ccde094dc1e53d585ab8bc3eb28f26aab1e9f4c975451c1ce0d8a502d94", size = 2672287, upload-time = "2026-12-16T09:27:50.998Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/35/85a7cf0e91daaa9f41a3192d16f83ab681db8a676660628bf755fba15725/kernels-0.19.3-cp314-cp314-manylinux1_i686.manylinux_2_5_i686.whl", hash = "sha256:b2db847d3c5f7166ad51f1b15baa30b5f88647317b5b69b73c122b3ca68e97dc", size = 2403616, upload-time = "2026-12-16T09:27:52.612Z" },
+    { url = "https://files.pythonhosted.org/packages/80/c8/13ab5137643402af2c32cea719458ccd41c5bb6b0e3f97137c3e1271dac1/kernels-0.19.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:fbb43c7fb8a0592b744111844b8396f923ceb2883b498e336efcad0d6b6e4ad1", size = 2672286, upload-time = "2026-12-16T09:27:54.046Z" },
+    { url = "https://files.pythonhosted.org/packages/89/d1/d721385e9f28631881b87f6c9c2bdd02d775acfd9a916b010b46774eaab3/kernels-0.19.3-cp314-cp314t-macosx_10_12_x86_64.whl", hash = "sha256:5c766637b2fa23fed4c4133e9fc90d1242c7e6f04f64794fac7a353756b86bd4", size = 2508151, upload-time = "2026-12-16T09:27:55.716Z" },
+    { url = "https://files.pythonhosted.org/packages/de/84/475a58458dbf5b97f9c84cd0a0b20459798095a4f6342b38991d264785ee/kernels-0.19.3-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:4a24a95f02db6aced878e0267334e16c2fd49d33c80496c401c68b7d3af72635", size = 2280948, upload-time = "2026-12-16T09:27:57.653Z" },
+    { url = "https://files.pythonhosted.org/packages/be/7a/da1c946fd3b26e1c267990696a52a289fff17065832907603832020d29e1/kernels-0.19.3-cp314-cp314t-manylinux1_i686.manylinux_2_5_i686.whl", hash = "sha256:99e22177af9cc498b4bb4245857f98132fa1315a5c5c3bc551ad153ecdf0f3b1", size = 2389859, upload-time = "2026-12-16T09:27:59.086Z" },
+    { url = "https://files.pythonhosted.org/packages/0c/05/6368f6c38d2b648d780e5f16dded20e033a67ac3b90d3f03b0d53beddf3b/kernels-0.19.3-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:36c4db3258ed4b9bc8efd35c916d953cc7ca82f3ca803567d83afb1293da9a77", size = 2221675, upload-time = "2026-12-16T09:28:00.683Z" },
+    { url = "https://files.pythonhosted.org/packages/bc/9e/1cd0691540d97b41e15879de9949073f39c118b220d67f397b6539df62d2/kernels-0.19.3-cp314-cp314t-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:719413e3f635c18cf471508fd0b320e91494e04b77c992dd5c9432b10459e31e", size = 2182825, upload-time = "2026-12-16T09:28:02.133Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/32/38a95c91e4f5f73dc291611e5cb0e400ac2065a15ae5b90d3b27c6f0abff/kernels-0.19.3-cp314-cp314t-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:a757d8e68f47f6a88723ddef9ecd0d7c574794406d30a301df4c7ba421b9cf70", size = 9193688, upload-time = "2026-12-16T09:28:03.631Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/ec/28e8fcb6e0fa77261e43cf2bafed2357f58c092e54c5a98d2204f6e63509/kernels-0.19.3-cp314-cp314t-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:2c5e9b292163e837a58d89c503e44915dc3a49fc13fe45704befd477040e9baa", size = 2362046, upload-time = "2026-12-16T09:28:05.669Z" },
+    { url = "https://files.pythonhosted.org/packages/46/68/8ebc70571a2b22bb5f31141bee6fa4c9e9dff8acafb5e128d6ebae7ba337/kernels-0.19.3-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:14e04a395d52cd1e9d993ae433c3c0f12c3854331341dbfae8a025443e1525d0", size = 2665067, upload-time = "2026-12-16T09:28:07.469Z" },
+    { url = "https://files.pythonhosted.org/packages/a6/a7/d8c3c8d4450253a85f24aeecee506c37d1365c1d971850a3a4ec9d8c16dd/kernels-0.19.3-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:505bbdc874e20318c86a68c34bf20a7835f90896ca813678d6ff25c1c48ac7c8", size = 2397729, upload-time = "2026-12-16T09:28:09.179Z" },
+    { url = "https://files.pythonhosted.org/packages/88/cd/ed89c2380f5d17e8f9034d9a3faea37713445d3dfb88123a1ed77d374f8e/kernels-0.19.3-cp314-cp314t-musllinux_1_2_armv7l.whl", hash = "sha256:2c97ab6a1ddcd69db5e569cedc82c94d6ca6e00e350d4568854567f88f389454", size = 2454466, upload-time = "2026-12-16T09:28:10.733Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/b7/7ac7b1520da5322f3858a04e564b049f133e03dfbd803e1d383438a220b5/kernels-0.19.3-cp314-cp314t-musllinux_1_2_i686.whl", hash = "sha256:fc062fab4eeba95e726cbc0955d5f1c8e1a34a89a3cef20d020785e578782cba", size = 2510678, upload-time = "2026-12-16T09:28:12.242Z" },
+    { url = "https://files.pythonhosted.org/packages/1e/da/00215a6ee45c342c9209bbcb996138de2ea74bc10de5c1b20b248e694e49/kernels-0.19.3-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:2f6c9c6c70edfa605381e1fab4cc8eb2c7941a8ee67ad2679f690e426f6065da", size = 2506220, upload-time = "2026-12-16T09:28:14.026Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/01/a71d9fdd2ad500e454225482ed1c3d233b8afdde3d69b9f9991286bcae0c/kernels-0.19.3-cp314-cp314t-win32.whl", hash = "sha256:36644dae944dd60ff0bf9340186ff860182f554dc91d23b3f7ebc54bad105d08", size = 2168272, upload-time = "2026-12-16T09:28:15.392Z" },
+    { url = "https://files.pythonhosted.org/packages/28/16/657371b464f8ed37aaff47fc7b05b1efff31fe6b8acb78a640308f30810b/kernels-0.19.3-cp314-cp314t-win_amd64.whl", hash = "sha256:412c6277f8e2f9a896895b63f67330f9b21e2398fa72c2233ab33ce2019e4185", size = 2586154, upload-time = "2026-12-16T09:28:16.907Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/68/5f25544bf79ccf5a4a6522213704f3ba07e7cb643cd8244448f0aba307e2/kernels-0.19.3-cp315-abi3.abi3t-macosx_10_12_x86_64.whl", hash = "sha256:c7daefea704462c7632bdfb5d2134bcf5f161616b9ab610c5196ae5b5f7bc5a1", size = 2570219, upload-time = "2026-12-16T09:28:18.38Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/6f/399420b49a922e31506289dfab12acc74d2054b031ed0356d6bee454b09c/kernels-0.19.3-cp315-abi3.abi3t-macosx_11_0_arm64.whl", hash = "sha256:18b605f15db19bc7611f5eee49717adcc6c1d7f409afcfbc67c28c600d09bbcf", size = 2338338, upload-time = "2026-12-16T09:28:19.98Z" },
+    { url = "https://files.pythonhosted.org/packages/81/18/81661c36b4dbabb2a1133d0c977850e7e3ab3a300e6dac0d00a0376fc85b/kernels-0.19.3-cp315-abi3.abi3t-manylinux1_i686.manylinux_2_5_i686.whl", hash = "sha256:fec821847b454272c5c6537e9788127fde402f8fb920c6470403d59b62019d9a", size = 2447969, upload-time = "2026-12-16T09:28:21.587Z" },
+    { url = "https://files.pythonhosted.org/packages/78/4e/5fd8757f97426cd7bec51714d6a92b1f7f8090600d3f3d1e2a8f4fff6ece/kernels-0.19.3-cp315-abi3.abi3t-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:5d445a456c4fd5805c71913ba067b06e10f2f720b9a89a6cb7c7a5dc3c139240", size = 2270835, upload-time = "2026-12-16T09:28:23.028Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/2e/c4d4f1faae6c30b47acb12ed5d289569473b43ad3d07ce2be26ff6aa72d7/kernels-0.19.3-cp315-abi3.abi3t-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:a47049800d261b5cfefce88a3be2dee819ab378575a85b3bd680f1e92358cb6f", size = 2253351, upload-time = "2026-12-16T09:28:24.434Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/e9/2dccdac1115eafed154eabea5bd3ad9663037b1b5a194599db73c69942cf/kernels-0.19.3-cp315-abi3.abi3t-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:b35bf5f88f0c689a2eb842b3b5cab0c6b69823364b5448679faffc52728a2123", size = 9233121, upload-time = "2026-12-16T09:28:26.344Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/db/3d14af633729f2c835fe1ff74de05def5d02be214b2d2f95464b3e5e631b/kernels-0.19.3-cp315-abi3.abi3t-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:72989ba37d59a9d5d38a977c361bffeaa59a5e63a230eac822a8bedd264ebe68", size = 2418204, upload-time = "2026-12-16T09:28:28.419Z" },
+    { url = "https://files.pythonhosted.org/packages/55/3a/6f13706ef55351f9052844f1543f578179b823634b163bd062217ecff26a/kernels-0.19.3-cp315-abi3.abi3t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:8011e67b80f32adcf5ddcec7be2e95cbc27b86ba941def05ed88748961caa6ea", size = 2717357, upload-time = "2026-12-16T09:28:30.096Z" },
+    { url = "https://files.pythonhosted.org/packages/83/dc/0210665d1e7df0ee58f30b7dbc2352fd0e2228e69938c552bc4103198221/kernels-0.19.3-cp315-abi3.abi3t-musllinux_1_2_aarch64.whl", hash = "sha256:63c49aee95e399f0d2469323d1088bba49653a2e03314728436073d2cec57159", size = 2448434, upload-time = "2026-12-16T09:28:32.007Z" },
+    { url = "https://files.pythonhosted.org/packages/c4/0c/db65141811499b6624ac45eb91bebe51ef7348362750c2e64e162620f507/kernels-0.19.3-cp315-abi3.abi3t-musllinux_1_2_armv7l.whl", hash = "sha256:98b61914e7647ba04bfc122aacb0f863d25f0b3ae799b78940aa436c864d6e29", size = 2521381, upload-time = "2026-12-16T09:28:33.705Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/13/3b9f9528912986abecffbc317ebf55f0e803e0235b68874e5a1f77923a90/kernels-0.19.3-cp315-abi3.abi3t-musllinux_1_2_i686.whl", hash = "sha256:5e827e12f136cf2212bd7f48f642701668aea13e6120a49224e3b1b8577fc908", size = 2565965, upload-time = "2026-12-16T09:28:35.06Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/18/7139851d9e9b7bb7d483c9e915a225355bc441186fd9622c3138658ded0c/kernels-0.19.3-cp315-abi3.abi3t-musllinux_1_2_x86_64.whl", hash = "sha256:5f6f8e8ad7e9a58ec4c0b226e531099e7115eab86f00dc0f0e448f47ccdef990", size = 2562756, upload-time = "2026-12-16T09:28:36.497Z" },
+    { url = "https://files.pythonhosted.org/packages/99/63/62db0d64fccbb703bd0e85bd8f3ec9ba0d9c587dfccced21ca56730f9e08/kernels-0.19.3-cp315-abi3.abi3t-win32.whl", hash = "sha256:3bbce174bc5995735bcba2bda42288c826909f7cfed49a1d583db70844b88b4d", size = 2229123, upload-time = "2026-12-16T09:28:38.097Z" },
+    { url = "https://files.pythonhosted.org/packages/87/b7/983d8b07ae778e6615d0699a0d7c641a1e95e714c16d1811cfd537e7bb17/kernels-0.19.3-cp315-abi3.abi3t-win_amd64.whl", hash = "sha256:b1e98475f207e24147840681d58efc5d619cb969d4679ee16384dbbde805648e", size = 2677772, upload-time = "2026-12-16T09:28:39.562Z" },
+    { url = "https://files.pythonhosted.org/packages/ec/06/58e934e727d28822cab4a9462a126f222d18c126332df45e6a2641da6152/kernels-0.19.3-cp315-abi3.abi3t-win_arm64.whl", hash = "sha256:ac6b3435e8cbc9299f479224ce03d98c216adc5ac90a6f454d26025fe82a991b", size = 2614495, upload-time = "2026-12-16T09:28:41.298Z" },
 ]
 
 [[package]]
@@ -1654,14 +1718,14 @@ wheels = [
 
 [[package]]
 name = "markdown-it-py"
-version = "4.2.0"
+version = "4.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "mdurl" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/06/ff/7841249c247aa650a76b9ee4bbaeae59370dc8bfd2f6c01f3630c35eb134/markdown_it_py-4.2.0.tar.gz", hash = "sha256:04a21681d6fbb623de53f6f364d352309d4094dd4194040a10fd51833e418d49", size = 82454, upload-time = "2026-05-07T12:08:28.36Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d6/42/7307c420a8571c10f5a10ecc9f5cccbb433093f4ba69e03f32efb09e05e6/markdown_it_py-4.4.0.tar.gz", hash = "sha256:fd3818d620986c906b06e15cd8d2013a55fe58c948ce1fe6f2ebf926145a0503", size = 266697, upload-time = "2026-12-16T14:30:19.294Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b3/81/4da04ced5a082363ecfa159c010d200ecbd959ae410c10c0264a38cac0f5/markdown_it_py-4.2.0-py3-none-any.whl", hash = "sha256:9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a", size = 91687, upload-time = "2026-05-07T12:08:27.182Z" },
+    { url = "https://files.pythonhosted.org/packages/18/9e/fe8e0e95757f448e97099819bdfcd0efeea28b85abb4944c13fa9165fe16/markdown_it_py-4.4.0-py3-none-any.whl", hash = "sha256:54aabf22be5c222fb6267aa11bed4c616658c7cee1ba0dc9bd87a1e3258395ad", size = 100181, upload-time = "2026-12-16T14:30:17.97Z" },
 ]
 
 [[package]]
@@ -2033,34 +2097,66 @@ wheels = [
 
 [[package]]
 name = "mwparserfromhell"
-version = "0.7.2"
+version = "0.7.3"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/eb/e1/4e4b53fd838b82061243222d6123ddaf6176278b1ad7058382a1312cb7ae/mwparserfromhell-0.7.2.tar.gz", hash = "sha256:f4193072e9ea93b9e88f772f60a02125c0602d32890d0bbdcb275ed58c8b3763", size = 196317, upload-time = "2025-07-01T05:27:09.697Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3e/84/dfdd4ef77d40c0abf3ad9b45cc6298ff5ce086edecb950255821cd20c917/mwparserfromhell-0.7.3.tar.gz", hash = "sha256:e94bb2e4ea5ab28d8849acc2df08dcc760e73b809aa80e659fbb98ea75e817d6", size = 214344, upload-time = "2026-12-09T02:46:55.032Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/50/1f/04f0fedc193ed892c0b32958e2685fc894aaf9d2c31d639c19551ab9e320/mwparserfromhell-0.7.2-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:def35318e734e684cf28d20bf81d586514463bb01c6946bd8a5ec3a2ffc28660", size = 154159, upload-time = "2025-07-01T05:26:26.073Z" },
-    { url = "https://files.pythonhosted.org/packages/56/5d/f7953a57d79c3a9666af6b183a0e7e27f5009f78d55dfa384c83b2f3a746/mwparserfromhell-0.7.2-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:ba3dabf3145a45f4cf8419735018e4e84101b72df0aa045eca7ca5529f3d0f5f", size = 154510, upload-time = "2025-07-01T05:26:27.57Z" },
-    { url = "https://files.pythonhosted.org/packages/ac/06/fd40cee61e4bb4b70aaf5422b2593223cb54e49284872c116ea9150f7280/mwparserfromhell-0.7.2-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:d51c59fa0c994d5df78fa72cb57107f6e8bac919cdcfd6b0e3c23203e0272038", size = 256502, upload-time = "2025-07-01T05:26:28.694Z" },
-    { url = "https://files.pythonhosted.org/packages/65/6e/3e9d4e01493437259940abbf47cd18f9f2f82a5fb5481a0b1778edbec68e/mwparserfromhell-0.7.2-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b31789c4d255c027d3075b935a5020efde547dbfbc57ea20abb16d842c52411a", size = 251741, upload-time = "2025-07-01T05:26:30.31Z" },
-    { url = "https://files.pythonhosted.org/packages/1b/ff/1fd2b852c72150fd6d7c30c58cfaa024c3c9df2202d4fcf2f142265041a4/mwparserfromhell-0.7.2-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:beaf750c25d0d2fc0de8f6b301e96c6723630a9f6b2ba02ce65d642021bfbf28", size = 253105, upload-time = "2025-07-01T05:26:31.832Z" },
-    { url = "https://files.pythonhosted.org/packages/ef/f3/b4be5b6fc60f9027449b83eb6419464b806410225b7f035a045e8e4c4bca/mwparserfromhell-0.7.2-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:cd8549a2250959a3a2570e24783bfe682d170b02d06ad7727f29e29f4e672f65", size = 249377, upload-time = "2025-07-01T05:26:33.459Z" },
-    { url = "https://files.pythonhosted.org/packages/2a/74/4b74bee73e3596d161626670b430f1f352a3903ec2692842690bc26c27ba/mwparserfromhell-0.7.2-cp311-cp311-win32.whl", hash = "sha256:7713a695a64ca71e627ccc7b2a393a8aadf9b94f83600b4874ee80fbe834fbfd", size = 153728, upload-time = "2025-07-01T05:26:35.159Z" },
-    { url = "https://files.pythonhosted.org/packages/20/52/b037055009df635f7e270bc2dec4ba0593af9e88919df95abae158dae600/mwparserfromhell-0.7.2-cp311-cp311-win_amd64.whl", hash = "sha256:b9715e7d62adf80e7df80526b6eda873eca55826d16d1c6e197fe0ca506d31fc", size = 156023, upload-time = "2025-07-01T05:26:36.635Z" },
-    { url = "https://files.pythonhosted.org/packages/ff/9a/0188a9d0837999e061176b9bea7cd701c710eb627927d75d0b38fa2b1c27/mwparserfromhell-0.7.2-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:bc75b1de65ce5b05823942398f77265650a29e13cff6495a15d3c3573cbf7b1a", size = 154527, upload-time = "2025-07-01T05:26:38.2Z" },
-    { url = "https://files.pythonhosted.org/packages/46/de/ff83509c5d344c85524cf2497e214d50f6c4b4153bdd7b49aa24e0fc302f/mwparserfromhell-0.7.2-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:efe6e5255379ff66a08d2102004b26a456692dafbab0cb1e52bed275a43f1c4c", size = 154635, upload-time = "2025-07-01T05:26:39.331Z" },
-    { url = "https://files.pythonhosted.org/packages/18/51/c5892980c6441fc7b06ea7c3130fd608f91f4f2d45118938f6c630647e96/mwparserfromhell-0.7.2-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:680c96019a62d6f815dad4e7c921383284485ba1f69353ed7ead02d3f232edfc", size = 261644, upload-time = "2025-07-01T05:26:40.479Z" },
-    { url = "https://files.pythonhosted.org/packages/79/38/1e058c40d19caa2f0bc5474cf285ad78f6a0e72ef6262a8471534d308091/mwparserfromhell-0.7.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:1c992003d7a053963006c94ce7eeaf509575c02bf132181da8130086c18ad5df", size = 256548, upload-time = "2025-07-01T05:26:41.823Z" },
-    { url = "https://files.pythonhosted.org/packages/79/82/42ae87924cb26f12dacd1dba3804463e13f9059756d68d7346278eadc3e9/mwparserfromhell-0.7.2-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:2a387532607b4d381baba5c8079f75e5a0201da2506ecd0657034c6b40c8d1e1", size = 257482, upload-time = "2025-07-01T05:26:43.033Z" },
-    { url = "https://files.pythonhosted.org/packages/3e/be/b8a6489ddcae1aa85e0b376fff10caa19e8a31cf6e78f363c0e9c956c2fe/mwparserfromhell-0.7.2-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:b34e5bcd5d7c1c80066abe601e39043f86bd43a581b7c6b46299e84e045e1c83", size = 253743, upload-time = "2025-07-01T05:26:44.724Z" },
-    { url = "https://files.pythonhosted.org/packages/cb/7b/149c13c3b04cc7ef953280f4e38ca15a8f14c8d14fac6801ae9253fb1b1f/mwparserfromhell-0.7.2-cp312-cp312-win32.whl", hash = "sha256:33115b533e789935c1efd4f32a4b6082b597198499b176a05dd73a94a37232be", size = 153751, upload-time = "2025-07-01T05:26:45.919Z" },
-    { url = "https://files.pythonhosted.org/packages/13/8b/de18b03f7df8e315682ae33028fb3e10cb895617d061092b9c9e055bf5de/mwparserfromhell-0.7.2-cp312-cp312-win_amd64.whl", hash = "sha256:4bd6e388b5e0f247c3b2484acb2a4bec4f7ba81598fa25956ec93b7abbd17fbe", size = 156405, upload-time = "2025-07-01T05:26:47.397Z" },
-    { url = "https://files.pythonhosted.org/packages/4a/8e/cdbeaee3cdfa3531fb70380aed9ce9619c42b52735496cc1cd5a026986c3/mwparserfromhell-0.7.2-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:6032df04279c38b9eaaa332a608dd8241aa31f6f034d6ecdba1b4582fbb548b9", size = 154511, upload-time = "2025-07-01T05:26:48.633Z" },
-    { url = "https://files.pythonhosted.org/packages/29/d0/2d639f526b1a7e1b0f9cba9957bb32cfac0629fb9069488cb0ae485627e8/mwparserfromhell-0.7.2-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:6316f6bd1ca8451b312399b44b0b75096981f0fe92fbea108bade29af66bea9b", size = 154618, upload-time = "2025-07-01T05:26:50.122Z" },
-    { url = "https://files.pythonhosted.org/packages/fa/cb/a4f485681f2b981dd17aafa90ba98635e2ba18a17805af464669100a568a/mwparserfromhell-0.7.2-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:535c2e8b9aedf3b00fbbb9942df4a659bc66dfb8feb6fca114e97cef48d64680", size = 262181, upload-time = "2025-07-01T05:26:51.596Z" },
-    { url = "https://files.pythonhosted.org/packages/34/ec/eba98e51b1b9a0a50de5459462ee62843c03a9538ae01602dd2a98207d67/mwparserfromhell-0.7.2-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b5345e6b42db45d48162c7bad9b2ce71b6a5ba2e2dea3987eb82b991e5cb9918", size = 256919, upload-time = "2025-07-01T05:26:52.809Z" },
-    { url = "https://files.pythonhosted.org/packages/94/85/303293cb0aff73a178584be9c7a6a8022bc93922117df8fc814264e9d319/mwparserfromhell-0.7.2-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:fef24a97b0b08f02646be2e018284884f8e6cb9740eea60a10404b5369c04ef6", size = 257835, upload-time = "2025-07-01T05:26:54.198Z" },
-    { url = "https://files.pythonhosted.org/packages/c1/06/b1cdc1844505fc1894ef1f94674193b9bbf7418b173586800eda8686442d/mwparserfromhell-0.7.2-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:4ed1d61927d0ad618352732dc2a2218f3b14e19a6ee6e490b42a6ed535acc301", size = 254083, upload-time = "2025-07-01T05:26:55.829Z" },
-    { url = "https://files.pythonhosted.org/packages/b2/b2/12810d49d24ea35e38ff008c539de49295137e98384433f6ee43502af94e/mwparserfromhell-0.7.2-cp313-cp313-win32.whl", hash = "sha256:0661642c78f8d13369d09401a5c4240f4c91b5af1317e66d7f6270b8b0aecd85", size = 153746, upload-time = "2025-07-01T05:26:57.002Z" },
-    { url = "https://files.pythonhosted.org/packages/e2/eb/09a2201943390f2491df5a2fc1fe9abc06b0115116bef799e11725c65ced/mwparserfromhell-0.7.2-cp313-cp313-win_amd64.whl", hash = "sha256:52f193b59c1b6109b210ad85536ce3c569861c3bb9da7b1875618d8ba54c396f", size = 156401, upload-time = "2025-07-01T05:26:58.085Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/13/606691381a97820374d7c9d88f4e15f525394aba9dcbe7a7ad2b0c48bc9f/mwparserfromhell-0.7.3-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:bbbee74ff0fe696d31ed4e9b03b294686f4d0590a2a2911c14e7f27cda96dec0", size = 154586, upload-time = "2026-12-09T02:45:48.476Z" },
+    { url = "https://files.pythonhosted.org/packages/82/59/05d6b784b91057e2520498f3aebbb22cc4a38cf1baa703b54c623cc21638/mwparserfromhell-0.7.3-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:b3562354a209c09bf6043bdcc7092f5b8865617656640b3d53293fc0a3af2ef2", size = 154854, upload-time = "2026-12-09T02:45:49.813Z" },
+    { url = "https://files.pythonhosted.org/packages/2f/94/f5f8b31c1fe514cc3227a96a7407310deefbaf44fe374835144d6150349e/mwparserfromhell-0.7.3-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:d25e95ff7a5fa0eaa078d51fb910f051eefef760948a57c56b6296bdb5780c6a", size = 255056, upload-time = "2026-12-09T02:45:51.829Z" },
+    { url = "https://files.pythonhosted.org/packages/40/68/bb9e9cd4126762b60a6376b33ac356361f12b739f07980316cf06bea75ad/mwparserfromhell-0.7.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:69f1707ccf1c81eb3549acb04dae10a0128ba1e097ce3035dd5748f40e504a91", size = 250493, upload-time = "2026-12-09T02:45:54.239Z" },
+    { url = "https://files.pythonhosted.org/packages/ec/60/0c7284214d2d0ed9d0d4de7b4429370753e5ffae430689e889b34911b5d2/mwparserfromhell-0.7.3-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:c54f4cb0de4d5812c6f169fe88481bcc0230a140942fef8d20539308b763a562", size = 251863, upload-time = "2026-12-09T02:45:55.341Z" },
+    { url = "https://files.pythonhosted.org/packages/14/f9/842607e9988c8ae36fdd0566e02e3ccdbc8b592f3410ae09c8a9646f0f0b/mwparserfromhell-0.7.3-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:4aacadac7324c349bfa9570288cd2e88f94c39722056751cf81e16606108672a", size = 248386, upload-time = "2026-12-09T02:45:56.55Z" },
+    { url = "https://files.pythonhosted.org/packages/70/a2/1bb2a58a65d88cf318573a9a7d8c549aad1c4dcb244fa4c5472d26186de9/mwparserfromhell-0.7.3-cp311-cp311-win32.whl", hash = "sha256:637e043f86db89089f1467083b4b57982f7314d9d19c1c51de79b69669360feb", size = 153350, upload-time = "2026-12-09T02:45:57.595Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/c9/0136e386402522b7e12b5bc65f4abba28472d2bae5af09d8d151888d300d/mwparserfromhell-0.7.3-cp311-cp311-win_amd64.whl", hash = "sha256:9aa4d170f1359e144102640f03608733c03123af7c1547f4b952a9380bcea95a", size = 155582, upload-time = "2026-12-09T02:45:58.576Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/b3/275c3192b2e887fc041cd2da1f182d2288ff6fc295ffc35f3ccf7a0bf3bf/mwparserfromhell-0.7.3-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:dd7dee3ad5aa32fef1cfe8f08a570896407d80742079f60547f5b9287ed0c761", size = 154956, upload-time = "2026-12-09T02:45:59.674Z" },
+    { url = "https://files.pythonhosted.org/packages/85/62/966ded6a3a85efada7d138821876cbaee1d83be8841283e39fb604ee99d4/mwparserfromhell-0.7.3-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:458b4f08b36096ece958276bbab58f2a89e6e793662294b188e8870b80953ab9", size = 155024, upload-time = "2026-12-09T02:46:00.713Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/e8/570e8bd1e53f8d19abdda31b5f8bc0ff5ea96461532e261b078042cbcf2e/mwparserfromhell-0.7.3-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f683d648ef8811d94721b95747d92437ad7025c5218bea3678cc22bc90f9de35", size = 259983, upload-time = "2026-12-09T02:46:01.799Z" },
+    { url = "https://files.pythonhosted.org/packages/77/53/2e0318423e6eb43b32a07d4f305caa8e5512d9f94e7dfcc8f1456cb82416/mwparserfromhell-0.7.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e6f25f8c3c1c54fc53802cbc565dc832f253075cc79953e10dbb9c72f854e0de", size = 255249, upload-time = "2026-12-09T02:46:02.939Z" },
+    { url = "https://files.pythonhosted.org/packages/38/06/ae23a7cf0fa0d38e524abd19ff20d2e59234ca56a3fae2f3009abbd04e42/mwparserfromhell-0.7.3-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:4b928c31d894712078c93e7f461fc58f5498b6c892f5e895b92809cf4002fca6", size = 256283, upload-time = "2026-12-09T02:46:04.219Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/06/cffc5316bf8b8021375cc5decc07e926ccc0a2f7815089a064f6c4efab7f/mwparserfromhell-0.7.3-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:324e507c78bebce3fd751cfa903e481f5d6533b4250d72ee792490de552ac701", size = 252624, upload-time = "2026-12-09T02:46:05.275Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/f9/48a114108840e5f7c53233fa6ea5ee8b398f3aa7c9a03d4224eea351e15e/mwparserfromhell-0.7.3-cp312-cp312-win32.whl", hash = "sha256:0e91f6487e926754310c22a76286221d5c6cc1b9b3674ec041e04c60553000ce", size = 153432, upload-time = "2026-12-09T02:46:07.416Z" },
+    { url = "https://files.pythonhosted.org/packages/59/63/8c786835bdc80a27846b9f0a8fa2e7ee729e79add83e98c7dc7ff32add72/mwparserfromhell-0.7.3-cp312-cp312-win_amd64.whl", hash = "sha256:6dfa6508f293587ad3119aa0c9662d6b2aa5760eba77963f66c365748167c1b4", size = 155821, upload-time = "2026-12-09T02:46:08.455Z" },
+    { url = "https://files.pythonhosted.org/packages/68/ee/7b4154d405d83f38edebf358ccdc2365d7b4d64e287b74f4bd79c5248049/mwparserfromhell-0.7.3-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:0682f6009fa8e1b2c7832f716ea4cddfe7f496fd86f33560dc5b0ba65cd12581", size = 154956, upload-time = "2026-12-09T02:46:09.507Z" },
+    { url = "https://files.pythonhosted.org/packages/3e/7d/78cdeb56750da056d696dd13da4e2660ea8565fa85b9c7719dfd64b715ae/mwparserfromhell-0.7.3-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:72a5382ec74afd9a7f851fe0d6319680e0596ad578c9abd4bb6b70eb33effdf1", size = 155019, upload-time = "2026-12-09T02:46:10.668Z" },
+    { url = "https://files.pythonhosted.org/packages/12/d7/527af465bb16c6f472d596d2a124fdc8c1c608864d0b48515276cafabdab/mwparserfromhell-0.7.3-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:03327fef2baf7d3ff08801ebc36ad269db837c2157dcfc4eb6e74a51f6c555f9", size = 260536, upload-time = "2026-12-09T02:46:11.715Z" },
+    { url = "https://files.pythonhosted.org/packages/f0/74/a19d083de7cff87e9ed7df49a16eb6caae53a0169ee0b242a702b1ed2fc5/mwparserfromhell-0.7.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:d3247feeffe9c92a27df1b6d528b84bc8f3c38fecc16ef20f68a2c9a3ba6cdad", size = 255602, upload-time = "2026-12-09T02:46:12.811Z" },
+    { url = "https://files.pythonhosted.org/packages/08/46/e2f0a34d52882a8d436d9245368f58dc1a20ad05a0ba4bdc30458b9538d3/mwparserfromhell-0.7.3-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:e60aca3ee0661941dd9dc02bac1bbfcc3a01abc73d6139f327764f37d8c13188", size = 256677, upload-time = "2026-12-09T02:46:13.948Z" },
+    { url = "https://files.pythonhosted.org/packages/86/fa/d07c4a8f352dc512e15a24521c257842ce15048ae93aabd120e464c1bc3e/mwparserfromhell-0.7.3-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:13def0a9c4ede272d5c160a0d9fd7e63466bada6c0e8c0ff07add9991449e842", size = 253020, upload-time = "2026-12-09T02:46:15.451Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/4b/0d1b70e0d9aa37e52cf1a243b85c14590689acbce7bfa4afa0880b1f6540/mwparserfromhell-0.7.3-cp313-cp313-win32.whl", hash = "sha256:62f139a2b2231b84ed5dbdbd3a07fa5b07199f8edbf13da532ed0776954f69e6", size = 153427, upload-time = "2026-12-09T02:46:16.521Z" },
+    { url = "https://files.pythonhosted.org/packages/a3/5b/46f79fa18fff705977f518b5325d765bddb0251ceaa3fda3ef2fa79b05d4/mwparserfromhell-0.7.3-cp313-cp313-win_amd64.whl", hash = "sha256:8740e48814247933957128d49e335b4a6fc756531254daf1d99048fc6c36db45", size = 155818, upload-time = "2026-12-09T02:46:17.655Z" },
+    { url = "https://files.pythonhosted.org/packages/57/95/0437ea29f507386addd2c0c63b9c7ee159085536f414579ab5b7c5008b80/mwparserfromhell-0.7.3-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:365f72e90286e638bc9898155ee1e36e5e2d72dec8e5d76fe4b6ad2968cd9ea1", size = 154950, upload-time = "2026-12-09T02:46:18.73Z" },
+    { url = "https://files.pythonhosted.org/packages/60/f9/9b8aad5b965a8e1882c6c6607fdcaa2518bfd0e23cfb0daa6327e84dd065/mwparserfromhell-0.7.3-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:0d02a84c37940f217c7bccfa1a122b68ca62985f367c8ebb73b96aab23358b2f", size = 155013, upload-time = "2026-12-09T02:46:19.795Z" },
+    { url = "https://files.pythonhosted.org/packages/02/83/929bd341811e663cf3e3f5da8dc654ad729154381cd3d2b6f566e37f5819/mwparserfromhell-0.7.3-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:cf07d716fafde6236f6c39d1e10926054a12d71a2c686eea8a104436ecaf4362", size = 260939, upload-time = "2026-12-09T02:46:20.858Z" },
+    { url = "https://files.pythonhosted.org/packages/39/b5/be8f853f32362644ed7816a8779dcc4b54824e645d56a6e9c5d2494b5f34/mwparserfromhell-0.7.3-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ef42f4430f5d5a31a419df30a516237a195d636fd5fbe60c33673391bece0906", size = 255887, upload-time = "2026-12-09T02:46:21.948Z" },
+    { url = "https://files.pythonhosted.org/packages/80/9a/717b91c3df8230e6c15afdf26f899f1dabace92ee0ba1e66dfdb69d21f36/mwparserfromhell-0.7.3-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:afbb6d78b75055885a5f10bce58b19db06f054a1c79386ecc7f2d67af3a29bdb", size = 256954, upload-time = "2026-12-09T02:46:23.036Z" },
+    { url = "https://files.pythonhosted.org/packages/a7/72/98f26cf1c1abe4c18cb11483d944e29f4a5c403867dd15341fc649526149/mwparserfromhell-0.7.3-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:3dd8cd83f5af15804f875ff9a3b7990ca882233e85501f49683f2e9b18f050e8", size = 253184, upload-time = "2026-12-09T02:46:24.128Z" },
+    { url = "https://files.pythonhosted.org/packages/86/ac/9e1b3147c1ddf8795124c154c441cb85d772daa20816c1d3d87e99343091/mwparserfromhell-0.7.3-cp314-cp314-win32.whl", hash = "sha256:c129b494f59cd2ed61c526aa3ed7cff51a4992a1da2e855dd1d4b6771a4ac1f0", size = 154229, upload-time = "2026-12-09T02:46:25.248Z" },
+    { url = "https://files.pythonhosted.org/packages/55/ac/6818543a41625adfe3161ec2937342670185f4f98776f7af645ff2e85fe5/mwparserfromhell-0.7.3-cp314-cp314-win_amd64.whl", hash = "sha256:66a730b87c9b5a3e1e82581bc2a1efba377e4cfaac0944506d7658ba01c0405e", size = 156480, upload-time = "2026-12-09T02:46:26.294Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/92/6798c1e1742c9042bdb826e371a2b707dddc13ad6660865543b75eff3cb3/mwparserfromhell-0.7.3-cp314-cp314t-macosx_10_15_x86_64.whl", hash = "sha256:dcd797c57bef0b390979910cfd1bab85a6a1f701795346bd6eda868b4a97662c", size = 156418, upload-time = "2026-12-09T02:46:27.356Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/fd/433cdde13588db6ab240e8772987269f66edf6fc3c7f19bb6b517b3d3f44/mwparserfromhell-0.7.3-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:3eeb255b17444863c5e192cb0f518f6696bb6fc56fed9f5b6a4495ba36f8f6da", size = 156444, upload-time = "2026-12-09T02:46:28.411Z" },
+    { url = "https://files.pythonhosted.org/packages/53/40/e255f77514702f9a3ecab8ab608452a5ff76c10ffd5ca97be45c8aa1a714/mwparserfromhell-0.7.3-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6c2ce2053721744290895f272138c86e690efe37a54a08c1c68d49900faeedc1", size = 279857, upload-time = "2026-12-09T02:46:29.437Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/ae/aa5a787c2295dbef214071aa3fcaea97ceac28f57ce0527643b3a21873dd/mwparserfromhell-0.7.3-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b5c8b13ffedea09ca05eeb61f29be1f825df58936a0123ef654876601f9fd0bf", size = 272845, upload-time = "2026-12-09T02:46:30.973Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/5c/833a03ba698a2f47f1ca37264cdef3c044d9a03bc1f64928d53f65554b0b/mwparserfromhell-0.7.3-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:c994c9726216a17ded9ef45c1a42b733564441c6babf996ae1136f7285ad53b5", size = 274681, upload-time = "2026-12-09T02:46:32.753Z" },
+    { url = "https://files.pythonhosted.org/packages/22/bc/58d1f085018b5957042d948938ee9d3a78fa6773f2397c0e049cc5599202/mwparserfromhell-0.7.3-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:995000e6d22906bc08bc3191b3b05dbe750256afbe14326feeed2811a92761fb", size = 269191, upload-time = "2026-12-09T02:46:34.021Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/d4/5c44f96cfd362fcdb390de37f8b81d7b0e103af6c417cc8493fa0e22828a/mwparserfromhell-0.7.3-cp314-cp314t-win32.whl", hash = "sha256:bcfa738630972f6d50660007060410d9341ce3bd4aea5238a3a6d0ff6452570e", size = 155076, upload-time = "2026-12-09T02:46:35.154Z" },
+    { url = "https://files.pythonhosted.org/packages/00/05/cf179c43ca0ed7b4a85f30c7be3da50ca1ca7764c2b7c3463814ac88a006/mwparserfromhell-0.7.3-cp314-cp314t-win_amd64.whl", hash = "sha256:577854f2f3a1d8be1a43daf91af376033663a023b13e789a8d03495b3528c2c8", size = 157629, upload-time = "2026-12-09T02:46:36.127Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/0e/2a4066adfc8f6927164abad45fe6b562d02447546ba0e2486fa44a2e1794/mwparserfromhell-0.7.3-cp315-cp315-macosx_10_15_x86_64.whl", hash = "sha256:4e06614d85a314b0d9b10cf38d8cacf7fb953583d4bd0d2f311cd36a055940bc", size = 154946, upload-time = "2026-12-09T02:46:37.169Z" },
+    { url = "https://files.pythonhosted.org/packages/57/c2/d05e6b5f889e445a42343b5af19cf5a18e4c9d895ff8c515d617ede78f7b/mwparserfromhell-0.7.3-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:a1f1685f20c52a4c8304b83f94f082c29ba5451c8583cde155cd5d89bd7c33da", size = 155101, upload-time = "2026-12-09T02:46:38.336Z" },
+    { url = "https://files.pythonhosted.org/packages/38/94/f5dbf8f428a152dbde4d7b0fe0664a32155b1609d267278f8101313dfa47/mwparserfromhell-0.7.3-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:ab71ae9ae740932c4433183f5cb31eea513f42d2130463db1b88d476befcc6ac", size = 262136, upload-time = "2026-12-09T02:46:39.413Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/53/c7f0bd2fb62ed30d66f9c155b8d3dc066b29ed7e0af4f668da84df6e4d2c/mwparserfromhell-0.7.3-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:f0f6e06334379eafcc2874df49a0ec8b49cb3361cea7d2e452868605a38dc2c7", size = 256730, upload-time = "2026-12-09T02:46:40.551Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/b7/b22f96891b01d32667df84689c41b96dc4806b6dba1e0a419fae5a946f9c/mwparserfromhell-0.7.3-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:74eb63c629ae4c5245e25730a322ef1002d34ef793419f6d6c1124e6f273aab7", size = 257993, upload-time = "2026-12-09T02:46:41.629Z" },
+    { url = "https://files.pythonhosted.org/packages/f0/c8/5fc9d6dccda701a9620c4048b4ff4569517175b2f6ab1ef604c680aa9025/mwparserfromhell-0.7.3-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:c2c762e44cb49ef29bbbbf6cb3ed05fdc4212cfed4213336ebf939fd958b697e", size = 253934, upload-time = "2026-12-09T02:46:42.773Z" },
+    { url = "https://files.pythonhosted.org/packages/93/1e/3162123e7e19945f171cadd333bf298f9bfa214fc45282718ea894d2c1a4/mwparserfromhell-0.7.3-cp315-cp315-win32.whl", hash = "sha256:79d6d18c1a24ccd9426149e464fae8cb0c6967916fc66e8bca1357512af190f5", size = 154237, upload-time = "2026-12-09T02:46:44.022Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/5a/3836d4d00aa7db58db9fb8fca3711aa87edd2d2439340c22425ba0bdc4e5/mwparserfromhell-0.7.3-cp315-cp315-win_amd64.whl", hash = "sha256:2bbf33b533f7a845aab35d2c9bbc1539906de1b212f2fd7743efb99f41557940", size = 156476, upload-time = "2026-12-09T02:46:45.101Z" },
+    { url = "https://files.pythonhosted.org/packages/79/3d/5ea64bb784d0e14e390dda0daf7259543e0d6984560287c6cac47573dfe6/mwparserfromhell-0.7.3-cp315-cp315t-macosx_10_15_x86_64.whl", hash = "sha256:b829702ed3b16e4e4e178be5e11577913352cfac37f28793ea2990234a69d627", size = 156423, upload-time = "2026-12-09T02:46:46.119Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/53/fbab09f22f8009ae08bb3ab0c25a3ec876ef84377b29ecfa8b5f69d837ec/mwparserfromhell-0.7.3-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:ef35603fe067428291d38c4aa41ad42984bea2f08c68176efd84a91e16cab66f", size = 156529, upload-time = "2026-12-09T02:46:47.098Z" },
+    { url = "https://files.pythonhosted.org/packages/42/6c/b3a0e4a2a333cb32279dfdbb4c076f5ae92c993e6bb40d333e2ee0c846a3/mwparserfromhell-0.7.3-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:2ac5c2e8b30c332dc112e1b4ba20f7dc3364b07d0f26e46b08841752e2fd28bf", size = 280582, upload-time = "2026-12-09T02:46:48.158Z" },
+    { url = "https://files.pythonhosted.org/packages/54/8b/ac1a190250fe4011cba1fb827fc5ecd8750a8a3c250592ae9ea7f5b7bda7/mwparserfromhell-0.7.3-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:36b1f9bcea455d6c7fc1dea12c80815ed6af03081e2af77a8f1a25d51bc136e3", size = 273737, upload-time = "2026-12-09T02:46:49.304Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/c7/5fd7cb0c51c8d7db7fa595ffd0c58b94fbf24241aa9df806e4e733c6b9e8/mwparserfromhell-0.7.3-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:463736ec3be943834b03dfad083f6e1677a57059a5e5b214247579fff2e2775e", size = 275680, upload-time = "2026-12-09T02:46:50.654Z" },
+    { url = "https://files.pythonhosted.org/packages/38/e5/4f9e0959dd67e26addcc31f0a56cf97815ff8840c6c5ca159a58caf44484/mwparserfromhell-0.7.3-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:1e570f543f463cadf6046cdfa805ccd6287bf010da3ae8ca4def02aa92ffdf78", size = 269925, upload-time = "2026-12-09T02:46:51.78Z" },
+    { url = "https://files.pythonhosted.org/packages/01/74/b423b727f71c13d3fd529736735376e0231fc34635020ef279a9195cebf5/mwparserfromhell-0.7.3-cp315-cp315t-win32.whl", hash = "sha256:249052e640efe1669e86b4587c139942916967f2bbcd54172981147f6d6dcd6d", size = 155083, upload-time = "2026-12-09T02:46:52.94Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/05/873c1e11b70e3833e8d6bbe7997feaf3f31975681cc960ab71bc7e14e54d/mwparserfromhell-0.7.3-cp315-cp315t-win_amd64.whl", hash = "sha256:ff3ade8f17c2259513a474e6ea73606cab493b8629d6daa62964e3b70f088707", size = 157627, upload-time = "2026-12-09T02:46:53.888Z" },
 ]
 
 [[package]]
@@ -2069,7 +2165,7 @@ version = "2.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ast-serialize" },
-    { name = "librt", marker = "platform_python_implementation != 'PyPy' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "librt", marker = "platform_python_implementation != 'PyPy'" },
     { name = "mypy-extensions" },
     { name = "pathspec" },
     { name = "typing-extensions" },
@@ -2465,50 +2561,41 @@ wheels = [
 
 [[package]]
 name = "onnxruntime-gpu"
-version = "1.30.0"
+version = "1.32.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "flatbuffers", marker = "(platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'emscripten' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'win32' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "numpy", marker = "(platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'emscripten' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'win32' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "packaging", marker = "(platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'emscripten' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'win32' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "protobuf", marker = "(platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'emscripten' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'win32' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "flatbuffers" },
+    { name = "numpy" },
+    { name = "packaging" },
+    { name = "protobuf" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ea/71/b225bd559a718f6cefb058d4f4c4c95e556543f47d4be0e81819681ac347/onnxruntime_gpu-1.30.0-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:4fbf0c5d7b5fb99266c2e8a802e3e64af68bdc383e0f3c7349b985f1087eedaa", size = 246658419, upload-time = "2026-09-10T16:12:59.168Z" },
-    { url = "https://files.pythonhosted.org/packages/54/21/81371bce6071c18a65c99f20a7943048146a46256aa34b318a21e057d75c/onnxruntime_gpu-1.30.0-cp311-cp311-manylinux_2_34_aarch64.whl", hash = "sha256:6c70b83afd6bfcc34b4b58d6a41f8c439c96811bbb7fe9fb1d2c2c9dd9c881b5", size = 205734826, upload-time = "2026-09-10T15:52:58.62Z" },
-    { url = "https://files.pythonhosted.org/packages/3f/e2/626586334da2356be4a9f0fa9864a9fc6406c6b128887258de091ffbf1be/onnxruntime_gpu-1.30.0-cp311-cp311-win_amd64.whl", hash = "sha256:fea66ebd743717de6f254955293b5f978825be7867c87a99c4a0ac1fe6f1d763", size = 160469661, upload-time = "2026-09-10T15:56:14.173Z" },
-    { url = "https://files.pythonhosted.org/packages/9e/80/d96143329dbe925d434b016c890a5caa785fac8e14a1570e5d6818b63545/onnxruntime_gpu-1.30.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:6acc0f4b3d5ac5f2984432faa59dd8fcce6775f8b43a7140afa0f322c7a703b1", size = 246685715, upload-time = "2026-09-10T16:13:10.1Z" },
-    { url = "https://files.pythonhosted.org/packages/39/2b/97887b3f49ddad0d22b596a1e32a38a8e029cad81c6342da6d709cdc381c/onnxruntime_gpu-1.30.0-cp312-cp312-manylinux_2_34_aarch64.whl", hash = "sha256:12af352b24145b3480794fcf327d313a240550e772a07fb182390872c1a642fc", size = 205731632, upload-time = "2026-09-10T15:53:07.466Z" },
-    { url = "https://files.pythonhosted.org/packages/19/ef/e15db03ea1fce9bc60349add2604df8c39abac10d28d4eef27b621845139/onnxruntime_gpu-1.30.0-cp312-cp312-win_amd64.whl", hash = "sha256:882da66f936e1f560b155118c5953dc45268cd92893abb8d31a940f4d1effb36", size = 160478594, upload-time = "2026-09-10T15:56:21.443Z" },
-    { url = "https://files.pythonhosted.org/packages/31/ae/cfec0c21d039e4125fdc333e2e2032ed0a49eb50f9dd70b7f3819b339018/onnxruntime_gpu-1.30.0-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:9aba23f903f434cc55d851aeb801afee19e287c202f4ab8f59d02f04caa90aed", size = 246688669, upload-time = "2026-09-10T16:13:21.504Z" },
-    { url = "https://files.pythonhosted.org/packages/07/cd/99171c84362c9a3292ec909c2e8edd922dec21d65e28e83e9d809ad178c6/onnxruntime_gpu-1.30.0-cp313-cp313-manylinux_2_34_aarch64.whl", hash = "sha256:0c68878729527a28202af6c1b7ebc2fc5a687e9f6e02bfb8796e39d1fe775fd7", size = 205732148, upload-time = "2026-09-10T15:53:16.111Z" },
-    { url = "https://files.pythonhosted.org/packages/7e/d3/50fba71f4174f25f1e677ffe4b2ebc9f6c2a2aa8093c12e82c93792fd4e8/onnxruntime_gpu-1.30.0-cp313-cp313-win_amd64.whl", hash = "sha256:cf494da233f3fc02bbeb2a3178e3ace7361b6b4fef7031b19c1e5aed5e9328ce", size = 160479611, upload-time = "2026-09-10T15:56:28.799Z" },
-    { url = "https://files.pythonhosted.org/packages/8e/41/3ebd7b9648259adcf3abd245be862a0cb4c24d4b12f4f7b82d3e9fcf18f0/onnxruntime_gpu-1.30.0-cp313-cp313t-manylinux_2_28_x86_64.whl", hash = "sha256:675d519cab613bc42685ecb998f8e8e8c6d73143496681650d30ef14fedeade7", size = 246684982, upload-time = "2026-09-10T16:13:31.799Z" },
-    { url = "https://files.pythonhosted.org/packages/f5/b0/6187754ea45ce90c116730115e4d856a6107b9e708580093c112def9a567/onnxruntime_gpu-1.30.0-cp313-cp313t-manylinux_2_34_aarch64.whl", hash = "sha256:c6df4b62538f98482dd5cebc91cba668c4b82156e872517c314a383c904a191d", size = 205776779, upload-time = "2026-09-10T15:53:24.926Z" },
-    { url = "https://files.pythonhosted.org/packages/bb/75/09a6c97136c747608867a63114d988384e6ddb5507e08bbe9ced08744a4c/onnxruntime_gpu-1.30.0-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:5aacc98f394a13f4891c0a07e60479d8fb0b1ea6f3328b6b38cfc88f9dfb05ea", size = 246693192, upload-time = "2026-09-10T16:13:41.775Z" },
-    { url = "https://files.pythonhosted.org/packages/73/93/415e8100a3d7d4754f406fadbe86fa91d03058a9a6d7fa8a692722e9ceb8/onnxruntime_gpu-1.30.0-cp314-cp314-manylinux_2_34_aarch64.whl", hash = "sha256:96cb15cff2f0dffaef3ae636560145d41be47bb73e3230113f2e946ca576014b", size = 205736852, upload-time = "2026-09-10T15:53:34.204Z" },
-    { url = "https://files.pythonhosted.org/packages/50/fe/ed63f743d546fd089f98cfd415790b231ae8d3dba2208df8d22811f788a5/onnxruntime_gpu-1.30.0-cp314-cp314-win_amd64.whl", hash = "sha256:794fc118cdbf340ed02b44c7527e557ea51746002d48105d493ea41f0c9a60d0", size = 161124661, upload-time = "2026-09-10T15:56:36.489Z" },
-    { url = "https://files.pythonhosted.org/packages/75/66/11c43d3d544380271aa14fd55c1e5be65f28fac007128e369f1192c9bfa9/onnxruntime_gpu-1.30.0-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:a4dfbe80d4167ff5bc269f266778ee6d0eb771fd9f3c0c4d83757e7ae42fe3c8", size = 246687044, upload-time = "2026-09-10T16:13:52.095Z" },
-    { url = "https://files.pythonhosted.org/packages/74/3d/33878b36bc473415ff7ed92ba751a5b5181d2779c74441c3584c68261dbc/onnxruntime_gpu-1.30.0-cp314-cp314t-manylinux_2_34_aarch64.whl", hash = "sha256:13d4cf97120882739da8572ba26e2a0f39caed4c69749a147d8f1a77f74a4690", size = 205750897, upload-time = "2026-09-10T15:53:43.295Z" },
+    { url = "https://files.pythonhosted.org/packages/36/c2/0b73c15631ede13dcb3a29767f47793888bb513085dca90e9b4bcda5a846/onnxruntime_gpu-1.32.0-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:04d62a0c3df806ece84aa0021b5a5fa7f0ec4a677e96703fb6d7b64c49f12580", size = 251392134, upload-time = "2026-11-13T10:44:12.032Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/8b/c48e90baf9b9389c4c709dae202938e03a01c7ffc792888bafcf60e9a6b6/onnxruntime_gpu-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:09637f3e38a1addc308dec5ef825a36eeb786e9615f45ec76aa29909df5cdd36", size = 251396935, upload-time = "2026-11-13T10:44:22.067Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/b6/759cc7838e5640d30e365e3b8466987172526faabf1779f0bf776f566b1e/onnxruntime_gpu-1.32.0-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:d3cec70e7a7dcfb085e0e6458210211541a33ffbf89c6a6e4e3d6adf7262cd6d", size = 251389345, upload-time = "2026-11-13T10:44:31.448Z" },
+    { url = "https://files.pythonhosted.org/packages/52/49/85757d6bfe0ba4e5e44fbf8b03151d5260a8367197f549fb5976a3367001/onnxruntime_gpu-1.32.0-cp313-cp313t-manylinux_2_28_x86_64.whl", hash = "sha256:bc57d0d375b5b6059fa231ba4df1d7167b6ce6a314cfc27fe80533dc7d45d3cb", size = 251406455, upload-time = "2026-11-13T10:44:41.968Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/dd/96aa2326c63667e65282733ce6fa1206389f9f62a62d19187ffb4523b311/onnxruntime_gpu-1.32.0-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:98a4ec16dd3c39cff09f1fcbc11fe7cd8074d9953ee6ca3827d5c2847c2a92db", size = 251385394, upload-time = "2026-11-13T10:44:55.825Z" },
+    { url = "https://files.pythonhosted.org/packages/f0/3a/bf98cd10a3a07f3e6e6e54385fb39bd73dd319a2572d0b0fe255c41263a2/onnxruntime_gpu-1.32.0-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:b7496b5846acaaad657aae988cdcffc43d77ecff21ac45c3e65415c8182a582f", size = 251406895, upload-time = "2026-11-13T10:45:10.036Z" },
 ]
 
 [[package]]
 name = "opencv-python"
-version = "5.0.0.93"
+version = "5.1.0.95"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/79/4c/a438d23e09ce2033c09f7b784ad2fbdb0adf529e434101ed28f142226f98/opencv_python-5.0.0.93.tar.gz", hash = "sha256:66aac3e5b5faa48d4025816592f3af19e4bfc2c68dec067bae2dbb4ca10aa9e2", size = 81802749, upload-time = "2026-07-02T06:59:53.815Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/24/a2/97d6867da049747d3cd39ddddbe31d421eec42a2f4edadd2e20d5a84b1da/opencv_python-5.1.0.95.tar.gz", hash = "sha256:3d4a901a458e9503c92610f237850cfc970c66b3f1cc94f45f2942715280ebab", size = 83412736, upload-time = "2026-11-17T18:18:58.78Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9c/75/76f6ade78f6102c61034f828e2a22616708df2c9504bc8d6af9dd8f73dc5/opencv_python-5.0.0.93-cp37-abi3-macosx_13_0_arm64.whl", hash = "sha256:198a75138241810206a17c829dbcc40a7cb1841cda538ca86cbbfc6c7d95f898", size = 48322443, upload-time = "2026-07-02T05:50:25.466Z" },
-    { url = "https://files.pythonhosted.org/packages/15/8c/bc1bda6aae69a32e9d84fc34153ba104cd25226861eb4aea33b2cea4860d/opencv_python-5.0.0.93-cp37-abi3-macosx_14_0_x86_64.whl", hash = "sha256:6bbc32f59e1b1a7db7b39c81f63d00625f041d333037fd8702f6da52cc39108b", size = 34782755, upload-time = "2026-07-02T05:51:30.556Z" },
-    { url = "https://files.pythonhosted.org/packages/f4/8a/b04776ec45d2dea08a1b176f1829201db3515d4ed16c35f8fcc9fa7beb16/opencv_python-5.0.0.93-cp37-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:e2b4272e736836f66c2d176e43ab8101f3a00d45654916399f52e150c58981ac", size = 50614064, upload-time = "2026-07-02T06:53:22.604Z" },
-    { url = "https://files.pythonhosted.org/packages/95/54/eb47866b94f2b5b42dde17644b78055ef1ee05aae59962c7290e55270803/opencv_python-5.0.0.93-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:f8b6d0a212253dd26ad338c812f1f23ca118fdf05a9c8c6b9444f161aa8c5881", size = 71064711, upload-time = "2026-07-02T06:54:13.148Z" },
-    { url = "https://files.pythonhosted.org/packages/93/da/962579f1e703cbf8c5422fd1f576467dcb3b5b0b0b81c1471c979764353a/opencv_python-5.0.0.93-cp37-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:08d5d91d967b58d6db86073b2ad3eaef88ca4ebdfd45c9059bf59f5ded0c7ad2", size = 49798576, upload-time = "2026-07-02T06:54:33.781Z" },
-    { url = "https://files.pythonhosted.org/packages/cf/4c/c73f828fdbcd37eaf21d08fa852544a3ca7c2dbb3ea76873d64f2ea413d1/opencv_python-5.0.0.93-cp37-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:c8de2dec111122a02e8beb28e16c31904992dfd6186560b142a92c71403c1039", size = 73783032, upload-time = "2026-07-02T06:55:03.415Z" },
-    { url = "https://files.pythonhosted.org/packages/e2/4b/edaf83b996ca5a1a3d8ccad485706b9c6d4742b13b9c4586bf1c1e7d9423/opencv_python-5.0.0.93-cp37-abi3-win32.whl", hash = "sha256:4b4b1a34c79bf8d3738e3cfe9a9e67b51a79663f6b692cbdad8c31f570da4157", size = 35564734, upload-time = "2026-07-02T05:49:57.704Z" },
-    { url = "https://files.pythonhosted.org/packages/21/f0/9fa6e85cb10c8eb36a0222d27e50fe381b86ce49a55446bf39f491727564/opencv_python-5.0.0.93-cp37-abi3-win_amd64.whl", hash = "sha256:f90ba04b8f73bc5c3814037699739f0156f597338a98f05956c684e7c3ca10d2", size = 44000345, upload-time = "2026-07-02T05:49:54.971Z" },
+    { url = "https://files.pythonhosted.org/packages/54/9e/cf62919a706d3288f1a5d9158d5614f1c44e0c3ee978cc769f942a22a232/opencv_python-5.1.0.95-cp37-abi3-macosx_15_0_arm64.whl", hash = "sha256:0b62fb3c71086ea96369e0f47e3b11949345b2f301b88dff97c92c5118176d7b", size = 25824349, upload-time = "2026-11-17T17:40:16.287Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/25/018c8ad2f404bd235d03d822b033a1e59464054bd57d164575fb0939608a/opencv_python-5.1.0.95-cp37-abi3-macosx_15_0_x86_64.whl", hash = "sha256:6438ef9bfbd15b9ff6474115d836932d24fba80f693f6b1b53b8e0a7a4b387a6", size = 47012381, upload-time = "2026-11-17T17:40:20.193Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/35/1b920c87c56c6aa181b0d249ae767e6834e70dfb6d5caaa4e238a44d95e1/opencv_python-5.1.0.95-cp37-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:a36fc15cb1ccf31dc2883ff9f13b214340267ff1ff4c51f198ea3d6a4a6cbdbb", size = 49914363, upload-time = "2026-11-17T18:16:25.401Z" },
+    { url = "https://files.pythonhosted.org/packages/69/b5/d55ad2e38fafe028c21639fa750ddcfdee29eaa047c3638e2e71741a6cda/opencv_python-5.1.0.95-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:63ad2b9e34c8ee4acde30fd93a162bc91f53480273f595667fedb5bb65ce6069", size = 72331896, upload-time = "2026-11-17T18:16:37.174Z" },
+    { url = "https://files.pythonhosted.org/packages/58/1a/97d26c43318bdfbc2dcef3de833c00a95c5c31c5c153c7255faa2b409c3c/opencv_python-5.1.0.95-cp37-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:4764e8da33b82ccacaf1e6601224d3d1570e97fbdb8343834415260bd5afcbd4", size = 55014603, upload-time = "2026-11-17T18:16:49.183Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/a1/c7f78207d0fcc2d655b9a15598d64da14edf0808db2a86df24459d31cc56/opencv_python-5.1.0.95-cp37-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:54e3be8acbda657c51227379a657a706a4e88032ce4a070728a8d6531e7c9ffc", size = 79247133, upload-time = "2026-11-17T18:17:03.743Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/f0/12cf2079221a98b7849645d2401197d35b66de6c3b4da57c9c9f2efe77fb/opencv_python-5.1.0.95-cp37-abi3-win32.whl", hash = "sha256:c752bbfd6f5e343e039dcedcdbc3832b4f75f0c4f7d1c084e446b911ad97f44a", size = 37231052, upload-time = "2026-11-17T14:37:09.52Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/40/e8c3938d34f22e629a7c599482360b1cadebc22b3c5b25bbbdccded52624/opencv_python-5.1.0.95-cp37-abi3-win_amd64.whl", hash = "sha256:ab505983b1c1e21e89b5c43bf59cccc805b8aa7981f4385a17812efa63ceccb9", size = 47965460, upload-time = "2026-11-17T14:37:05.247Z" },
+    { url = "https://files.pythonhosted.org/packages/fc/a2/4f404c12cdd3d3486f65dd69572a5336bea8bab96d6e1e475b40d5374bef/opencv_python-5.1.0.95-cp37-abi3-win_arm64.whl", hash = "sha256:1c6714e81ddae43726cfd438eb8ae025585f35852e71e9e474620c2eafed71be", size = 15819422, upload-time = "2026-11-17T14:37:01.093Z" },
 ]
 
 [[package]]
@@ -2821,8 +2908,8 @@ name = "psycopg"
 version = "3.3.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "tzdata", marker = "sys_platform == 'win32' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/b4/74/ff710399dfa9fe9b546c2f5a05ea2f9b9d1dc2145c0b59e53a3fa2013679/psycopg-3.3.9.tar.gz", hash = "sha256:87c1d85c3e0e88e811d3c0b3808f947bd967c6faf34af6cd86fd021f77793d6c", size = 171122, upload-time = "2026-11-12T09:04:06.548Z" }
 wheels = [
@@ -2831,7 +2918,7 @@ wheels = [
 
 [package.optional-dependencies]
 binary = [
-    { name = "psycopg-binary", marker = "implementation_name != 'pypy' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "psycopg-binary", marker = "implementation_name != 'pypy'" },
 ]
 
 [[package]]
@@ -3146,11 +3233,11 @@ wheels = [
 
 [[package]]
 name = "pydeprecate"
-version = "0.9.0"
+version = "0.16.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d4/1e/b069ea704e42fefeb523835ba3d712347ff672743e5fa9428f4201525328/pydeprecate-0.9.0.tar.gz", hash = "sha256:ed49a36506f63a8d4ae84ffedff1e2879733d536c7a6aaafdf8bfcd39520059b", size = 151667, upload-time = "2026-06-05T19:51:17.43Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8f/3d/c8a084167b29db4650079de4f2a687bdce4bc968967cb1f64cdcf783914c/pydeprecate-0.16.0.tar.gz", hash = "sha256:0254907094f656ad950772c02dce1395e51108b348ae827075f1436e7f6bff41", size = 413939, upload-time = "2026-11-23T09:25:36.845Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/47/87/a155f16c1c17adccaa2ed2256484fe1c6ad37b925e8e39695ed8860bc0b5/pydeprecate-0.9.0-py3-none-any.whl", hash = "sha256:c9501dae1a2567a3c7f7b04221ad5a97d1ad972a02ddb729a04299b435fedd7c", size = 102725, upload-time = "2026-06-05T19:51:16.235Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/7f/c11515a1f150227a5b79f8ae73187193258ae9066252dfc1901393668875/pydeprecate-0.16.0-py3-none-any.whl", hash = "sha256:22481535fd81309250f7b73fd06b1d2f36f439b87f853f6b28ee7a643c639a5a", size = 385074, upload-time = "2026-11-23T09:25:35.125Z" },
 ]
 
 [[package]]
@@ -3173,11 +3260,11 @@ wheels = [
 
 [[package]]
 name = "pypdf"
-version = "7.2.0"
+version = "7.4.2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/89/7b/5dff016bef001c3556c5fdd7645ec80251b78bb496b049d2ab9ec497b087/pypdf-7.2.0.tar.gz", hash = "sha256:b2c637b6f0be3def1f762fd8be20118736bafdffc75badab80db003d7a9ed110", size = 7253070, upload-time = "2026-11-26T15:38:53.825Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/eb/29d0fc2724ebf0d78be78e6d3f48b2eb3bb44440136b666a0becc2ce99b9/pypdf-7.4.2.tar.gz", hash = "sha256:f1051628b0743fbbb547b7d2a2cfac8a66dafd038605502b8a0f5fd815ce9f59", size = 7301874, upload-time = "2026-12-19T09:25:11.256Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9d/b5/36b52010264f40f35fcd469f62586c0d88753c16682f2e156c42347f884b/pypdf-7.2.0-py3-none-any.whl", hash = "sha256:5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1", size = 428449, upload-time = "2026-11-26T15:38:52.262Z" },
+    { url = "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl", hash = "sha256:50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7", size = 441183, upload-time = "2026-12-19T09:25:08.781Z" },
 ]
 
 [[package]]
@@ -3194,7 +3281,7 @@ name = "pytest"
 version = "9.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
     { name = "iniconfig" },
     { name = "packaging" },
     { name = "pluggy" },
@@ -3265,9 +3352,9 @@ dependencies = [
     { name = "lightning-utilities" },
     { name = "packaging" },
     { name = "pyyaml" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
     { name = "torchmetrics" },
     { name = "tqdm" },
     { name = "typing-extensions" },
@@ -3339,7 +3426,7 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
     { name = "rpds-py" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/22/f5/df4e9027acead3ecc63e50fe1e36aca1523e1719559c499951bb4b53188f/referencing-0.37.0.tar.gz", hash = "sha256:44aefc3142c5b842538163acb373e24cce6632bd54bdb01b21ad5863489f50d8", size = 78036, upload-time = "2025-10-13T15:30:48.871Z" }
 wheels = [
@@ -3472,26 +3559,26 @@ socks = [
 
 [[package]]
 name = "rfdetr"
-version = "1.12.1"
+version = "1.13.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
+    { name = "pillow" },
     { name = "pydantic" },
     { name = "pydeprecate" },
     { name = "requests" },
     { name = "supervision" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
-    { name = "torchvision", version = "0.29.2", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torchvision", version = "0.29.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "torchvision", version = "0.29.2+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torchvision", version = "0.29.2", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torchvision", version = "0.29.2", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "torchvision", version = "0.29.2+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
     { name = "tqdm" },
-    { name = "transformers" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/13/23/16fe5e734196efde67a83858adbb6ef415410db8e68a02c6dab9bf5c6d28/rfdetr-1.12.1.tar.gz", hash = "sha256:15649123e9d62cab1df950e761ddc1f6b43ee1b9b4e9540b6a75057d418bd831", size = 981932, upload-time = "2026-11-12T13:25:17.813Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/af/b8/95d1f15fbcb67480bfc26ee54284fef42aba1088059d2ffa89819e86009d/rfdetr-1.13.2.tar.gz", hash = "sha256:d48bf837735a0020d1561f58d1a050dbf25387f7e630245677e95db85cf0a20d", size = 1125311, upload-time = "2026-12-12T12:00:09.285Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/30/09/12b3c68c04ac38e47befa1a6226421405c58e21562a63447ff7d75ae1614/rfdetr-1.12.1-py3-none-any.whl", hash = "sha256:d4671be83f9633f8f3de1a59ab3f9c25b320705175d93c8c788b8e1e8a401724", size = 1051356, upload-time = "2026-11-12T13:25:15.843Z" },
+    { url = "https://files.pythonhosted.org/packages/74/1a/000b5dd5488ab75ff9654319748e6f6b3111274a7a38fdd9e425eaf24aff/rfdetr-1.13.2-py3-none-any.whl", hash = "sha256:52c8c543b91a4e7a17d1ba2797c5777ddd4080d00be74fd0e585b0ecd616f99c", size = 1196843, upload-time = "2026-12-12T12:00:07.483Z" },
 ]
 
 [[package]]
@@ -3795,9 +3882,9 @@ version = "0.1.28"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/69/eb/51da17b291fb1221317a1ff65a301fb2cf9c6c0dd87a0caec4cbcd06c1da/smplx-0.1.28.tar.gz", hash = "sha256:c3a1e2c3069cdf7a4b34fd250c2484c8bb1a4fd9c14490da9359af5fbc64fbe6", size = 28500, upload-time = "2021-05-26T12:14:10.194Z" }
 wheels = [
@@ -3819,7 +3906,7 @@ version = "0.19"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
     { name = "importlib-metadata" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/2c/c6/9f606d7b9b16ba1d7e7e70394dfdea39f6f268d3d22503b56bebd7a85ac7/spin-0.19.tar.gz", hash = "sha256:708b81ccb578dbe8d83458a3dd240a5801c5922576ec1e0f78483f3e5e212b7e", size = 30968, upload-time = "2026-10-29T00:41:26.825Z" }
@@ -3915,7 +4002,7 @@ version = "1.3.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/eb/e3/7c1dc7381d9f8ab7d854328ebfa884e62cb3f3d8549ddfd37c7814f42afa/starlette-1.3.1.tar.gz", hash = "sha256:05d0213193f2fbaae60e2ecb593b4add4262ad4e46536b54abe36f11a71724e0", size = 2703240, upload-time = "2026-06-12T09:23:11.602Z" }
 wheels = [
@@ -3924,7 +4011,7 @@ wheels = [
 
 [[package]]
 name = "supervision"
-version = "0.32.3"
+version = "0.34.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "av" },
@@ -3938,9 +4025,9 @@ dependencies = [
     { name = "scipy" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/78/d3/017dd5c39a1db6b76be654ec2097679df57d15679e2e103098b47b94e527/supervision-0.32.3.tar.gz", hash = "sha256:5f5ccae96e82820436ce7df3a9cd944230c276507c6009b6858e2b06fc88d4fe", size = 536433, upload-time = "2026-11-26T09:34:44.097Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/59/ec/1f0835db965893a0ab91c1c5147436350586e1d31d294e45b5b628714338/supervision-0.34.2.tar.gz", hash = "sha256:752ea9ef3645b8318732b51faa96e7668abd77b49239c43b25595ff1b6400f88", size = 790266, upload-time = "2026-12-22T13:31:55.077Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/82/26/c66be5c79de813295c5f852898d57514470d82bd56844e17a7c6aece28f5/supervision-0.32.3-py3-none-any.whl", hash = "sha256:9bd66ee8790f45002e1f1dc33d6ce40ae6f839bcda0ba2e1ba2b8b58461e74b0", size = 580561, upload-time = "2026-11-26T09:34:42.595Z" },
+    { url = "https://files.pythonhosted.org/packages/24/a9/7de43ecfb6d7c3051b99e65b779c9f2a7f4511ff445f3f467c3b83938abe/supervision-0.34.2-py3-none-any.whl", hash = "sha256:e04fad40f2889cd567a084ccb427e7033ec18b9cd6e43744db10e2ae939e5331", size = 853128, upload-time = "2026-12-22T13:31:52.849Z" },
 ]
 
 [[package]]
@@ -3959,6 +4046,7 @@ wheels = [
 name = "tennis-lab"
 version = "0.1.0"
 source = { editable = "." }
+default-groups = ["dev", "gpu"]
 dependencies = [
     { name = "accelerate" },
     { name = "alembic" },
@@ -3994,13 +4082,13 @@ dependencies = [
     { name = "tensorboard" },
     { name = "termcolor" },
     { name = "timm" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
     { name = "torchreid" },
-    { name = "torchvision", version = "0.29.2", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torchvision", version = "0.29.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "torchvision", version = "0.29.2+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
+    { name = "torchvision", version = "0.29.2", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torchvision", version = "0.29.2", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "torchvision", version = "0.29.2+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
     { name = "tqdm" },
     { name = "transformers" },
     { name = "uvicorn" },
@@ -4013,17 +4101,17 @@ rfdetr = [
     { name = "rfdetr" },
 ]
 tensorrt = [
-    { name = "onnx", marker = "(platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "onnxruntime-gpu", marker = "(platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "tensorrt-cu13", marker = "(platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine != 'x86_64' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'linux' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "onnx", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "onnxruntime-gpu", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "tensorrt-cu13", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
 ]
 
 [package.dev-dependencies]
 cpu = [
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
-    { name = "torchvision", version = "0.29.2", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torchvision", version = "0.29.2+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torchvision", version = "0.29.2", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torchvision", version = "0.29.2+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 dev = [
     { name = "coverage" },
@@ -4074,11 +4162,11 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "markdown-it-py", specifier = ">=4.0.0" },
     { name = "matplotlib", specifier = ">=3.11.1" },
-    { name = "mwparserfromhell", specifier = "==0.7.2" },
+    { name = "mwparserfromhell", specifier = "==0.7.3" },
     { name = "omegaconf", specifier = ">=2.3.1" },
     { name = "onnx", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'tensorrt'", specifier = "==1.21.0" },
     { name = "onnxconverter-common", marker = "extra == 'rfdetr'", specifier = "==1.16.0" },
-    { name = "onnxruntime-gpu", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'tensorrt'", specifier = "==1.30.0" },
+    { name = "onnxruntime-gpu", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'tensorrt'", specifier = "==1.32.0" },
     { name = "opencv-python", specifier = ">=5.0.0.93" },
     { name = "pillow", specifier = ">=12.3.0" },
     { name = "protego", specifier = ">=0.7" },
@@ -4090,7 +4178,7 @@ requires-dist = [
     { name = "pytorch-lightning", specifier = ">=2.6.5" },
     { name = "pyyaml", specifier = ">=6.0.0" },
     { name = "requests", specifier = ">=2.34.2" },
-    { name = "rfdetr", marker = "extra == 'rfdetr'", specifier = "==1.12.1" },
+    { name = "rfdetr", marker = "extra == 'rfdetr'", specifier = "==1.13.2" },
     { name = "scipy", specifier = ">=1.13.1" },
     { name = "smplx", specifier = ">=0.1.28" },
     { name = "sqlalchemy", specifier = ">=2.0" },
@@ -4147,7 +4235,7 @@ web = [
 
 [[package]]
 name = "tensorboard"
-version = "2.21.0"
+version = "2.22.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "absl-py" },
@@ -4162,7 +4250,7 @@ dependencies = [
     { name = "werkzeug" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/37/4b/cd2eec9642781a8f5b2fb9994e3933a7b259ab18e9d49aeede9b5acf6311/tensorboard-2.21.0-py3-none-any.whl", hash = "sha256:7279316dcb6bd5bc391d623dea841531299cde1887310e8133bc34a996d32255", size = 5516204, upload-time = "2026-06-29T20:48:04.472Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/f7/65a91a8844ff818e5020cc6399264c8892c776d8f5a66aa5801bda960c6c/tensorboard-2.22.0-py3-none-any.whl", hash = "sha256:ae3fd7746625789a96376b9b64118d2746f5fefe608d09b87f1f0df9a0886f34", size = 5557096, upload-time = "2026-12-03T02:37:41.794Z" },
 ]
 
 [[package]]
@@ -4180,8 +4268,8 @@ name = "tensorrt-cu13"
 version = "10.14.1.48.post1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "tensorrt-cu13-bindings", marker = "(platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'emscripten' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'win32' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "tensorrt-cu13-libs", marker = "(platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'emscripten' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'win32' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "tensorrt-cu13-bindings" },
+    { name = "tensorrt-cu13-libs" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9f/c3/2905ffaf789b53d68c84930d081e14cb96b7516a5c13f8e66c5545a47464/tensorrt_cu13-10.14.1.48.post1.tar.gz", hash = "sha256:f667aee4b4b908520820b824ada7b7168f29e2659aacee2d5ae42139c6cb884e", size = 18328, upload-time = "2025-11-07T17:14:39.291Z" }
 
@@ -4191,14 +4279,8 @@ version = "10.14.1.48.post1"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1d/f6/37a3a59fc925b9d9cdd44375468b934adb4906482a42b2228a1967d6146c/tensorrt_cu13_bindings-10.14.1.48.post1-cp311-none-manylinux_2_28_x86_64.whl", hash = "sha256:30e220ec5cd049709270e9c835d2d69ae5b05d5c269fc067e27155d2b1ba8ff5", size = 879697, upload-time = "2025-11-07T17:15:40.107Z" },
-    { url = "https://files.pythonhosted.org/packages/3c/ce/0df4587d1690d615c0fa2a22f7e9c32a5547f66f370c4a0cd789c7ebf965/tensorrt_cu13_bindings-10.14.1.48.post1-cp311-none-manylinux_2_35_aarch64.whl", hash = "sha256:31a6f3d8217fa52533aecbe15073114fa26c2f7835d8d3c8b5371b22899c912a", size = 959312, upload-time = "2025-11-07T18:26:17.172Z" },
-    { url = "https://files.pythonhosted.org/packages/de/2f/a591eb4c6251705896a579c5b0b5b4210d7a547b0fbf867da0ae9221ae1e/tensorrt_cu13_bindings-10.14.1.48.post1-cp311-none-win_amd64.whl", hash = "sha256:83c58af9c32e527567cf4927957126a487d8b89604822c2be2522bf3e348228b", size = 766024, upload-time = "2025-11-07T18:59:17.105Z" },
     { url = "https://files.pythonhosted.org/packages/65/5a/4101e26fffadc08630dd4850045fdf4ec3d58e0cda6fa67935c0daede5c4/tensorrt_cu13_bindings-10.14.1.48.post1-cp312-none-manylinux_2_28_x86_64.whl", hash = "sha256:1a098123ddf9e69629d66320666efbb2e237db76cd4faf715b7377471b9f4275", size = 879890, upload-time = "2025-11-07T17:17:27.641Z" },
-    { url = "https://files.pythonhosted.org/packages/a1/b1/d8098e73df5e43610408b2726280d5cf36f3b9b2a45250aa1545c8970606/tensorrt_cu13_bindings-10.14.1.48.post1-cp312-none-manylinux_2_35_aarch64.whl", hash = "sha256:e8db2ddd753097b23e13bd29b61e24431db0724f6f143e917ef107a4f58dff43", size = 959698, upload-time = "2025-11-07T18:28:56.083Z" },
-    { url = "https://files.pythonhosted.org/packages/82/75/9032bbef64e0e1bcf35171e6524a4a027e3620ebc0bd8310bfb3b74fd221/tensorrt_cu13_bindings-10.14.1.48.post1-cp312-none-win_amd64.whl", hash = "sha256:c762c813bcaddf88e0aae43f8fad2b8637d1088818e9684de2f5e17f773592b5", size = 768710, upload-time = "2025-11-07T18:59:40.181Z" },
     { url = "https://files.pythonhosted.org/packages/2d/fc/c2aa0191c579f0ce79a782bc6859673a6baa2fd1fc889ba4f6a21660480f/tensorrt_cu13_bindings-10.14.1.48.post1-cp313-none-manylinux_2_28_x86_64.whl", hash = "sha256:51928aa2c11c08d4aa5425c60c7d866c088cffccd0f20a4c8addca9de930c603", size = 879778, upload-time = "2025-11-07T17:17:50.286Z" },
-    { url = "https://files.pythonhosted.org/packages/90/5d/9c811ab2f8b9f856d2b9947467763819da4a51fa7d851aed7a356490ccdc/tensorrt_cu13_bindings-10.14.1.48.post1-cp313-none-manylinux_2_35_aarch64.whl", hash = "sha256:4984a8f841843a3b23c743a24c5d517cf2e3b5eb0c7186bd96791f011fd1dab1", size = 959675, upload-time = "2025-11-07T18:29:49.568Z" },
-    { url = "https://files.pythonhosted.org/packages/c7/ec/60e294d729515dd67fad47789abe8c41c81ed2f2a72f4d4233317c11ae71/tensorrt_cu13_bindings-10.14.1.48.post1-cp313-none-win_amd64.whl", hash = "sha256:dd8bc2507717a6894d5ef26a4acad003657f8c8781370f45c5be19623d5587ae", size = 768834, upload-time = "2025-11-07T18:58:15.436Z" },
 ]
 
 [[package]]
@@ -4206,37 +4288,37 @@ name = "tensorrt-cu13-libs"
 version = "10.14.1.48.post1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-toolkit", extra = ["cudart"], marker = "(platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'emscripten' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform == 'win32' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "cuda-toolkit", extra = ["cudart"] },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/38/7f/98c80315da5b2cf19bd2a47b4b676d66a0cebc95d1b5d277349147b082e4/tensorrt_cu13_libs-10.14.1.48.post1.tar.gz", hash = "sha256:8ffa01f315276bff7c7dd01bf11415d0c8c21c45012abd42f2878153ba312d76", size = 726, upload-time = "2025-11-07T17:21:49.844Z" }
 
 [[package]]
 name = "termcolor"
-version = "3.3.0"
+version = "3.4.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/46/79/cf31d7a93a8fdc6aa0fbb665be84426a8c5a557d9240b6239e9e11e35fc5/termcolor-3.3.0.tar.gz", hash = "sha256:348871ca648ec6a9a983a13ab626c0acce02f515b9e1983332b17af7979521c5", size = 14434, upload-time = "2025-12-29T12:55:21.882Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ec/5c/8e81131dd555c64be29dd764533d6ad6ea716416f0c8818bf11d2ab87516/termcolor-3.4.0.tar.gz", hash = "sha256:06089fbd67abe6b4b3547771a2119880ddec0da03b2649c4462d2b9a94b05af5", size = 21903, upload-time = "2026-12-06T09:26:45.834Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/33/d1/8bb87d21e9aeb323cc03034f5eaf2c8f69841e40e4853c2627edf8111ed3/termcolor-3.3.0-py3-none-any.whl", hash = "sha256:cf642efadaf0a8ebbbf4bc7a31cec2f9b5f21a9f726f4ccbb08192c9c26f43a5", size = 7734, upload-time = "2025-12-29T12:55:20.718Z" },
+    { url = "https://files.pythonhosted.org/packages/af/8c/27924909b4745a90d931978b76d182b9fb3372e5b88dea6f0221e647ab7b/termcolor-3.4.0-py3-none-any.whl", hash = "sha256:eacb73868bc126e423bce347b91a8bbe437851dd2ac6adaf917bfcb087b44d76", size = 11620, upload-time = "2026-12-06T09:26:44.775Z" },
 ]
 
 [[package]]
 name = "timm"
-version = "1.0.30"
+version = "1.0.32"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "huggingface-hub" },
     { name = "pyyaml" },
     { name = "safetensors" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
-    { name = "torchvision", version = "0.29.2", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torchvision", version = "0.29.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "torchvision", version = "0.29.2+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torchvision", version = "0.29.2", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torchvision", version = "0.29.2", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "torchvision", version = "0.29.2+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0e/ab/49041213990e48edcb6013463b18ef86d8d3c5d6ac5b408802c480443025/timm-1.0.30.tar.gz", hash = "sha256:1444a3af7e17fdba5440ac2bcf6e4b728da96dd62289ed9e1bcba31a545f5935", size = 2534738, upload-time = "2026-09-22T20:46:13.9Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/18/e7/e69a5f5baa5d01d75ae060c96a3ec331b9b18fc6c60fa1e4da50ed9701ee/timm-1.0.32.tar.gz", hash = "sha256:f9d2e6f7132250779967ffbe79bfd9502aa45f10ea69eb1b4c73e9840cfd2041", size = 2755756, upload-time = "2026-12-08T19:31:24.22Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f5/85/b897716d0fa016af23b11e6526f5ef76d2013e8bc36b9c7ce15d9200e456/timm-1.0.30-py3-none-any.whl", hash = "sha256:c8e27adf6801a2fdfb570dbbdd171f2f084756eefc673df8cfaab06bd14864f3", size = 2668917, upload-time = "2026-09-22T20:46:12.11Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/f7/de5b8fb7ec8c0594dc1424e81941e597d511473edcd68417fd5ba406a9db/timm-1.0.32-py3-none-any.whl", hash = "sha256:62ed7f30d6826e4eef86d47e9d3f922282547343924dfd0e3d39467572a6d123", size = 2814562, upload-time = "2026-12-08T19:31:22.164Z" },
 ]
 
 [[package]]
@@ -4274,6 +4356,15 @@ wheels = [
 ]
 
 [[package]]
+name = "tomlkit"
+version = "0.15.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c9/85/4a7c68111c057a6498f5bc721ef93b388b420bb31d7020759f18a5f0c2ec/tomlkit-0.15.3.tar.gz", hash = "sha256:b3c3020ec1a4bd469d12e31fb4da938e7f6ba758cdbec3fd9047db63120eaf81", size = 204435, upload-time = "2026-11-24T07:21:10.422Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c3/49/6b0a22e69c844c0b18cb66c206bdd791693d0cf845badc5f84e6448f2192/tomlkit-0.15.3-py3-none-any.whl", hash = "sha256:a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1", size = 55467, upload-time = "2026-11-24T07:21:11.239Z" },
+]
+
+[[package]]
 name = "torch"
 version = "2.15.0"
 source = { registry = "https://download.pytorch.org/whl/cpu" }
@@ -4285,13 +4376,13 @@ resolution-markers = [
     "python_full_version < '3.12' and platform_machine != 's390x' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "filelock", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "fsspec", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "jinja2", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "networkx", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "setuptools", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "sympy", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "typing-extensions", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "filelock", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "fsspec", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "jinja2", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "networkx", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "setuptools", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "sympy", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "typing-extensions", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0-cp311-cp311-macosx_14_0_arm64.whl", hash = "sha256:e808b63d616a43b326e1a5677d45a2e5babe7a8ce27edb03ddb48e7dd9b6d663", upload-time = "2026-10-28T13:16:57Z" },
@@ -4325,20 +4416,20 @@ resolution-markers = [
     "python_full_version == '3.14.*' and platform_machine != 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.14.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'darwin'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
     "python_full_version < '3.12' and platform_machine != 's390x' and sys_platform == 'win32'",
     "python_full_version < '3.12' and platform_machine == 's390x' and sys_platform == 'win32'",
@@ -4352,18 +4443,18 @@ resolution-markers = [
 dependencies = [
     { name = "cuda-bindings", marker = "(python_full_version < '3.15' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
     { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "filelock", marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "fsspec", marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "jinja2", marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "networkx", marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
+    { name = "filelock", marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "fsspec", marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "jinja2", marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "networkx", marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
     { name = "nvidia-cudnn-cu13", marker = "(sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
     { name = "nvidia-cusparselt-cu13", marker = "(sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
     { name = "nvidia-nccl-cu13", marker = "(sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
     { name = "nvidia-nvshmem-cu13", marker = "(sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "setuptools", marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "sympy", marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
+    { name = "setuptools", marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "sympy", marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
     { name = "triton", marker = "(python_full_version < '3.16' and sys_platform == 'linux' and extra != 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "typing-extensions", marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
+    { name = "typing-extensions", marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/2d/a5/fa947e2bbb072933f8c0ad5e02bd11126bcfc2b624fe234ac29a7b63600c/torch-2.15.0-cp311-cp311-macosx_14_0_arm64.whl", hash = "sha256:e808b63d616a43b326e1a5677d45a2e5babe7a8ce27edb03ddb48e7dd9b6d663", size = 138527954, upload-time = "2026-10-28T15:16:30.29Z" },
@@ -4416,18 +4507,18 @@ resolution-markers = [
     "python_full_version == '3.14.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.14.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
     "python_full_version < '3.12' and platform_machine != 's390x' and sys_platform == 'win32'",
     "python_full_version < '3.12' and platform_machine == 's390x' and sys_platform == 'win32'",
@@ -4438,13 +4529,13 @@ resolution-markers = [
     "python_full_version < '3.12' and platform_machine == 's390x' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "filelock", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
-    { name = "fsspec", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
-    { name = "jinja2", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
-    { name = "networkx", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
-    { name = "setuptools", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
-    { name = "sympy", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
-    { name = "typing-extensions", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
+    { name = "filelock", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "fsspec", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "jinja2", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "networkx", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "setuptools", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "sympy", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "typing-extensions", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp311-cp311-linux_s390x.whl", hash = "sha256:ef0bd617c9439a54d698d95fb7c3f63efcc48c29efdd42b177e87d862cb574fa", upload-time = "2026-10-28T13:17:54Z" },
@@ -4486,9 +4577,9 @@ dependencies = [
     { name = "lightning-utilities" },
     { name = "numpy" },
     { name = "packaging" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/81/34/39b8b749333db56c0585d7a11fa62a283c087bb1dfc897d69fb8cedbefb1/torchmetrics-1.9.0.tar.gz", hash = "sha256:a488609948600df52d3db4fcdab02e62aab2a85ef34da67037dc3e65b8512faa", size = 581765, upload-time = "2026-03-09T17:41:22.443Z" }
 wheels = [
@@ -4513,9 +4604,9 @@ resolution-markers = [
     "python_full_version < '3.12' and platform_machine != 's390x' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "numpy", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "pillow", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "numpy", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "pillow", marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine != 's390x' and sys_platform == 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torchvision-0.29.2-py3-none-macosx_14_0_arm64.whl", hash = "sha256:d412494ff011f24c884a3cffd33eba1cb45a0299d4e26c1e175113f9d3b3ebc7", upload-time = "2026-10-28T14:18:50Z" },
@@ -4543,20 +4634,20 @@ resolution-markers = [
     "python_full_version == '3.14.*' and platform_machine != 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.14.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'darwin'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
     "python_full_version < '3.12' and platform_machine != 's390x' and sys_platform == 'win32'",
     "python_full_version < '3.12' and platform_machine == 's390x' and sys_platform == 'win32'",
@@ -4568,9 +4659,9 @@ resolution-markers = [
     "python_full_version < '3.12' and platform_machine == 's390x' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "numpy", marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "pillow", marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-tennis-lab-gpu' or extra != 'group-10-tennis-lab-cpu'" },
+    { name = "numpy", marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "pillow", marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-10-tennis-lab-cpu' or extra == 'group-10-tennis-lab-gpu'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/60/ec/ce97c46e5322b588b95be388f2c21878d014ca20838478e7aab59edd128a/torchvision-0.29.2-py3-none-macosx_14_0_arm64.whl", hash = "sha256:d412494ff011f24c884a3cffd33eba1cb45a0299d4e26c1e175113f9d3b3ebc7", size = 1823414, upload-time = "2026-10-28T15:21:31.892Z" },
@@ -4599,18 +4690,18 @@ resolution-markers = [
     "python_full_version == '3.14.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.14.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform == 'emscripten'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'emscripten'",
+    "python_full_version == '3.12.*' and platform_machine != 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.12.*' and platform_machine == 's390x' and sys_platform == 'darwin'",
     "python_full_version < '3.12' and platform_machine != 's390x' and sys_platform == 'win32'",
     "python_full_version < '3.12' and platform_machine == 's390x' and sys_platform == 'win32'",
@@ -4621,9 +4712,9 @@ resolution-markers = [
     "python_full_version < '3.12' and platform_machine == 's390x' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "numpy", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
-    { name = "pillow", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (platform_machine != 's390x' and extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu')" },
+    { name = "numpy", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "pillow", marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 's390x' and extra == 'group-10-tennis-lab-cpu') or (sys_platform != 'darwin' and extra == 'group-10-tennis-lab-cpu') or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torchvision-0.29.2%2Bcpu-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:0be2f85933012cb487f844c7483665191653ee8684da89d6d0e34fd63c3a0a88", upload-time = "2026-10-28T14:18:50Z" },
@@ -4633,22 +4724,23 @@ wheels = [
 
 [[package]]
 name = "tqdm"
-version = "4.70.1"
+version = "4.70.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-10-tennis-lab-cpu' and extra == 'group-10-tennis-lab-gpu')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0d/ea/b2a5bd54b28a324dae8211928b2d730b6547500342c7e6c6dea08bd0a485/tqdm-4.70.1.tar.gz", hash = "sha256:cefd0eca11b2a37a3aee776544d4f4ae913f02688135b5556b8788dfa474afc4", size = 171846, upload-time = "2026-09-11T07:25:16.601Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/68/5d/76f17d96e65e5f163a14e16be5e52e6b86aab549c9fd36a016e731256081/tqdm-4.70.2.tar.gz", hash = "sha256:ade66c02b42aad5b97ae4ac56d6a3811e1bba404be081ae325e95d510f39079c", size = 167685, upload-time = "2026-12-15T20:49:40.688Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a7/03/921a3d3c75785aca9ebfbfcabfbc3a1be12e2ab5265deb026d55a5a3f83e/tqdm-4.70.1-py3-none-any.whl", hash = "sha256:c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73", size = 80199, upload-time = "2026-09-11T07:25:14.599Z" },
+    { url = "https://files.pythonhosted.org/packages/62/3b/1be88874b4a3ba59026e1eb28bf3a1e9b56641162e86cbfd38baeb3282d9/tqdm-4.70.2-py3-none-any.whl", hash = "sha256:5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e", size = 80326, upload-time = "2026-12-15T20:49:39.306Z" },
 ]
 
 [[package]]
 name = "transformers"
-version = "5.22.1"
+version = "5.27.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "huggingface-hub" },
+    { name = "kernels" },
     { name = "numpy" },
     { name = "packaging" },
     { name = "pyyaml" },
@@ -4658,9 +4750,9 @@ dependencies = [
     { name = "tqdm" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/17/d6/a610b37bbc3450c056ea68c7f5016d06da8e787c1ac32b20ce58d18a1eb0/transformers-5.22.1.tar.gz", hash = "sha256:bed9fd76d6f43b4a1a9fc5d0c565ace7c77edbd029784f8cbcdf772cb5e924d8", size = 10381794, upload-time = "2026-10-30T07:48:03.721Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ff/fd/cdf354c9faffe2f2f1b5b3bc083dd489131472918d5c3a9cca695429ef45/transformers-5.27.1.tar.gz", hash = "sha256:856be8089a0902c0f5e4fdeadd1b45ce214d91b1a4ade4fb7ad99d262e4e0c4f", size = 11146646, upload-time = "2026-12-11T15:38:14.535Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/75/75/47ebe0e2f1b04a180000e3a49ebdf4669dbab0c63489bcecf7855c26e4f4/transformers-5.22.1-py3-none-any.whl", hash = "sha256:c940b4bf98de4f568723895f330ba1460a398bd83061b93b70238c3fe32e4389", size = 13051755, upload-time = "2026-10-30T07:47:59.888Z" },
+    { url = "https://files.pythonhosted.org/packages/07/b3/ddfec4c96dec0665e71b5d3df9137959e934888d392fa491532b90e8ba12/transformers-5.27.1-py3-none-any.whl", hash = "sha256:fa82934c056b7cbec8f5db14b2a9ed6ea80ca9e61594f35e434ce208ed5f3ca8", size = 14024846, upload-time = "2026-12-11T15:38:10.458Z" },
 ]
 
 [[package]]
@@ -4938,11 +5030,11 @@ wheels = [
 
 [[package]]
 name = "yt-dlp"
-version = "2026.10.26"
+version = "2026.12.12"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/83/31/4be3987022a6244550ab6a3afe45ad10ac10b5e5ab8874bd8eecc7f8b937/yt_dlp-2026.10.26.tar.gz", hash = "sha256:abe5c6b94c3b2f0560500add1c42e0a97641752743a5b65588ac2007a6e23eb6", size = 3048880, upload-time = "2026-10-26T22:25:26.931Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/70/4b/123639aafe53ea7809ab37f48ffbaaa455335aa519f48d1bc255119a684b/yt_dlp-2026.12.12.tar.gz", hash = "sha256:972667be758bdcecc53a45bd8cadd16b90f36acc8d8e3678bda3edbb7fe44b0a", size = 3070558, upload-time = "2026-12-13T00:16:44.976Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7f/3d/16ea7d5638cf585991f2c5705e8083688dde633d32d0871f2404e0f4d827/yt_dlp-2026.10.26-py3-none-any.whl", hash = "sha256:a05c5b5d8562f7e8a62f5334348b406af4930d56d3a65f8021d14af0e22339ae", size = 3186201, upload-time = "2026-10-26T22:25:24.877Z" },
+    { url = "https://files.pythonhosted.org/packages/c8/b0/648ddb4e9c0a03af66f85e363f8034def1ca281c48e73118238e00676299/yt_dlp-2026.12.12-py3-none-any.whl", hash = "sha256:76b13e5485f34841bf10807be1103bb9d8e0551c0aef9aedbfd0e8eb69d9d974", size = 3201786, upload-time = "2026-12-13T00:16:42.807Z" },
 ]
 
 [[package]]
