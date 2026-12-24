@@ -22,7 +22,10 @@ from evaluate import LONG_SIDE, TEMPLATE, _read_rgb, open_model, resolver_for
 
 from src.tasks.court_detection.geometry.hybrid_homography import HybridHomographyConfig
 from src.tasks.court_detection.geometry.paint_observations import PaintConfig
-from src.tasks.court_detection.inference.regions import CourtRegionSearchConfig
+from src.tasks.court_detection.inference.regions import (
+    CourtRegionSearchConfig,
+    CourtRegionUnavailable,
+)
 from src.tennis_scene.pipeline.components.court.court_kp import (
     CourtKPConfig,
     CourtKPModule,
@@ -87,7 +90,7 @@ def main() -> None:
     for row in rows:
         try:
             prediction = module.predict_image(_read_rgb(row), predictor)
-        except ValueError as error:  # the step reports "no court" this way
+        except CourtRegionUnavailable as error:
             result: dict[str, Any] = {**score(None, row), "error": str(error)}
         else:
             matrix = prediction.diagnostics["homography_court_metres_to_image_pixels"]

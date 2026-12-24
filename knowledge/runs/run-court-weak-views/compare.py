@@ -1,7 +1,8 @@
-"""Compare two scored checkpoints on Meiji, resampling whole clips.
+"""Compare two scored checkpoints on Meiji, resampling runs of neighbouring clips.
 
-The interval covers the choice of clips only. Differences between training seeds, and
-between venues, are not in it.
+Neighbouring clips share light and shadows, so their differences are correlated (0.48 for
+``near`` minus ``even``) and single clips would give too narrow an interval. The interval
+covers the choice of clips only, not training seeds or venues.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import numpy as np
 from report import errors
 
 MISS_PX = 5.0
+BLOCK = 12  # clips; 69 clips make a match
 
 
 def table(path: Path) -> tuple[list[str], np.ndarray]:
@@ -45,7 +47,9 @@ def main() -> None:
     if clips != other or not np.array_equal(a[..., 1], b[..., 1]):
         raise ValueError("The two files do not score the same points.")
     rng = np.random.default_rng(0)
-    picks = rng.integers(len(clips), size=(4000, len(clips)))
+    starts = rng.integers(len(clips), size=(4000, -(-len(clips) // BLOCK)))
+    runs = (starts[..., None] + np.arange(BLOCK)) % len(clips)
+    picks = runs.reshape(len(starts), -1)[:, : len(clips)]
     differences = [100 * (rate(b[p]) - rate(a[p])) for p in picks]
     low, high = np.percentile(differences, [2.5, 97.5])
     print(

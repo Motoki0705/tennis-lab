@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from report import AZIMUTH, ELEVATION, bin_of, errors
+from report import AZIMUTH, ELEVATION, allocation_groups, bin_of, errors
 
 from src.utils.data.image_record_store import file_sha256
 from src.utils.io import write_json_atomic
@@ -37,15 +37,6 @@ def distance_to_cameras(
 
     gaps = table(views)[:, None] - table(cameras)[None]
     return np.asarray(np.linalg.norm(gaps, axis=2).min(axis=1))
-
-
-def allocation_groups(views: list[dict[str, Any]]) -> set[str]:
-    """Every other held-out trajectory per scene; the rest is final evaluation only."""
-    groups = defaultdict(set)
-    for view in views:
-        if view["split"] == "val":
-            groups[view["scene"]].add(view["group"])
-    return {group for names in groups.values() for group in sorted(names)[::2]}
 
 
 def region(view: dict[str, Any]) -> tuple[int, int]:
