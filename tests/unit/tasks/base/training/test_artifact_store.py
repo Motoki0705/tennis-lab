@@ -112,7 +112,7 @@ def test_a_remote_mode_uses_the_login_that_the_environment_names(
     login: Path,
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
-    expected: type[ArtifactStore],
+    expected: type[GoogleDriveArtifactStore | RcloneArtifactStore],
 ) -> None:
     store = _build(make_training_config, _remote(mode, "runs/run-1/training"))
     assert isinstance(store, expected)
