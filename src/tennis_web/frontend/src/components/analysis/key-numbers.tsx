@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { KEY_NUMBERS, type KeyNumberSpec } from "@/lib/analysis/key-numbers";
 import type { AnalysisPage } from "@/lib/analysis/page-model";
@@ -27,6 +27,9 @@ function Mark({ player, kind }: { player: PlayerCard; kind: "self" | "partner" |
  */
 function ComparisonScale({ spec, page, player }: { spec: KeyNumberSpec; page: AnalysisPage; player: PlayerCard }) {
   const [shown, setShown] = useState<string | null>(null);
+  // A tap also sends focus and mouse events, and the browser may report the mouse as gone right after it.
+  // So only a real mouse shows and hides by passing over, and a second tap hides what the first one showed.
+  const wasShown = useRef(false);
   const marks = page.players.flatMap((other) => {
     const value = page.byPlayer[other.id].keyNumbers[spec.id];
     const ratio = value === null ? null : shareRatio(value);
@@ -46,9 +49,15 @@ function ComparisonScale({ spec, page, player }: { spec: KeyNumberSpec; page: An
           type="button"
           aria-label={text}
           data-relation={kind}
-          onClick={() => setShown(other.id)}
-          onMouseEnter={() => setShown(other.id)}
-          onMouseLeave={() => setShown(null)}
+          onPointerDown={(event) => {
+            wasShown.current = event.pointerType !== "mouse" && shown === other.id;
+          }}
+          onClick={() => {
+            setShown(wasShown.current ? null : other.id);
+            wasShown.current = false;
+          }}
+          onPointerEnter={(event) => event.pointerType === "mouse" && setShown(other.id)}
+          onPointerLeave={(event) => event.pointerType === "mouse" && setShown(null)}
           onFocus={() => setShown(other.id)}
           onBlur={() => setShown(null)}
           className="absolute top-1/2 grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/60"

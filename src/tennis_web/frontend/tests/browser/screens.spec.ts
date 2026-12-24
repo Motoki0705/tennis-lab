@@ -310,13 +310,29 @@ test("the name and value on a comparison mark stay on the screen, at both ends o
   }
 });
 
-test("the first tap on a comparison mark shows its name and value", async ({ page, isMobile }) => {
+test("the first tap on a comparison mark shows its name and value, and the next one hides them", async ({ page, isMobile }) => {
   test.skip(!isMobile, "a mouse shows them on hover");
   await openAsFirstPlayer(page);
   // Close values overlap. The selected player's mark is drawn last, so nothing covers it.
   const mark = page.getByTestId("comparison-scale").first().getByRole("button").last();
+  const tooltip = page.getByRole("tooltip");
   await mark.tap();
-  await expect(page.getByRole("tooltip")).toHaveText((await mark.getAttribute("aria-label"))!);
+  // The browser reports the emulated mouse as gone after the tap; the text has to outlast that.
+  await page.waitForTimeout(300);
+  await expect(tooltip).toHaveText((await mark.getAttribute("aria-label"))!);
+  await mark.tap();
+  await expect(tooltip).toHaveCount(0);
+});
+
+test("a mouse over a comparison mark shows its name and value until it leaves", async ({ page, isMobile }) => {
+  test.skip(isMobile, "a touch screen shows them on a tap");
+  await openAsFirstPlayer(page);
+  const mark = page.getByTestId("comparison-scale").first().getByRole("button").last();
+  const tooltip = page.getByRole("tooltip");
+  await mark.hover();
+  await expect(tooltip).toHaveText((await mark.getAttribute("aria-label"))!);
+  await page.mouse.move(0, 0);
+  await expect(tooltip).toHaveCount(0);
 });
 
 test("the pair marker of the flow is announced as the pair, not as a letter", async ({ page }) => {
