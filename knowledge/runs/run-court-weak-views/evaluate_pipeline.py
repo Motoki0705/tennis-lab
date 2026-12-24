@@ -90,6 +90,10 @@ def main() -> None:
             chosen = prediction.region_selection
             result = {**score(matrix, row), "status": prediction.diagnostics.get("status"),
                       "region": None if chosen is None else chosen["region_xyxy"]}  # fmt: skip
+        print(
+            f"{row['id']} {result['h_px']} {time.monotonic() - started:.1f} s",
+            flush=True,
+        )
         scored.append(
             {"id": row["id"], "camera": row["camera"], "clip": row["clip"], **result}
         )
