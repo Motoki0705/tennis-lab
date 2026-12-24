@@ -8,6 +8,8 @@
 
 [FM の学習・生成・評価](training/README.md) に、全長 Transformer、マスクと集計、CPU テスト、S3・S4 と A100 実行手順をまとめた。
 
+別収録 `meiji_3cam` の共有校正と球の3D（欠測つき）は [multiview](multiview/README.md) で作る。
+
 ## CPU での生成
 
 ```bash
