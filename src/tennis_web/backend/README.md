@@ -14,6 +14,8 @@
 | `/v0/matches/{id}/positions` | 局面・得失点などで絞り込んだ選手位置と欠測内訳 |
 | `/v0/matches/{id}/shot-poses` | 打点での打者の姿勢（体幹の傾き・膝の曲がり）、成功・ミスの判定、選手×ショット種別×結果の要約 |
 | `/v0/matches/{id}/shot-poses/{shot_id}` | 1打球の姿勢と、打点前0.4秒〜後0.2秒の骨格（COCO17、コート座標） |
+| `/v0/matches/{id}/points/{point_id}/motion` | ポイントを再生する4人の体の動きとボールの軌道 |
+| `/v0/matches/{id}/shot-motions?playerId=&stroke=` | 選手と球種を指定した全打球の、打点前1.2秒〜後0.6秒の体の動き |
 | `/v0/matches/{id}/points/{point_id}/media` | 閲覧範囲と公開同意を照合して発行するポイント映像の署名付きURL |
 | `/media/v0/matches/{id}/points/{point_id}/video` | 動画の `GET`・`HEAD` とバイト範囲取得。クエリの署名と有効期限を照合 |
 
@@ -165,6 +167,8 @@ analytics が保存した `shot_pose.v1` の行を返します。`playerId`・`s
 |---|---|
 | `trunkLean`・`kneeFlexion` | `valueDeg` か `missingReason` の一方。窓の被覆率 `windowCoverage` と、打点幅内での最大変化 `timingSpreadDeg` |
 | `outcome` | `group`、根拠 `basis`、ミスの種類 `missKind`、保留理由 `heldReason`、確認経路・出典・GT ラベル |
+| `contactForm` | 当てはめた打点時刻での、球の高さ `heightM`、腰から見た前後 `frontM`（ネット側が正）と左右 `sideM` の距離、腰の速さ `speedMps` とネット向きの成分 `forwardSpeedMps`。図に使う球・腰の位置と速度も返す。サーブでは腰の速さが信頼できないので、速さと速度を `null` にして `speedMissingReason` に理由を返す |
+| `contactFormMissingReason` | `contactForm` が `null` の理由。打点の当てはめがない打球を、注釈フレームの値で補わない |
 | `poseMissingReason` | 打者のスロットや打点の同一性が決まらず、姿勢を測れない理由 |
 | `sequenceMissingReason` | 骨格を描けない理由。`null` なら詳細に骨格がある。姿勢がなければ `poseMissingReason` と同じ値 |
 | `groups[]` | 選手×ショット種別×成功/ミス。ミスは種類別の行も持つ。各特徴の件数・ポイント数・分位点・欠測内訳・代表ショット |
@@ -185,7 +189,29 @@ X・Y は `/shots` の軌道と同じ向き（ネットが Y=0、ペアA側が�
 `reviewed_sequence_required`、未抽出なら `shot_pose_requires_extraction` です。
 抽出結果は指標の生成世代に含めず、統計と同じ入力から計算した SHA-256 で行を選びます。
 入力が変わると古い行は返りません。閲覧権限と `409 metrics_stale` の判定は試合詳細と同じです。
-定義と抽出手順は [analytics の姿勢抽出](../../tennis_scene/analytics/README.md#measure-hitter-posture-at-shot-contacts) を参照してください。
+`contactForm` は保存せず、保存済みの打点と骨格から読み取り時に計算します（`contactFormVersion`）。
+定義と抽出手順は analytics の [姿勢抽出](../../tennis_scene/analytics/README.md#measure-hitter-posture-at-shot-contacts) と [打点の位置](../../tennis_scene/analytics/README.md#measure-where-the-ball-was-met) を参照してください。
+
+## 体の動きの再生
+
+`points/{point_id}/motion` は1ポイントが入ったクリップの全フレーム、`shot-motions` は選手と球種を
+1つずつ指定した打球の打点前1.2秒〜後0.6秒を返します。どちらも、保存済みの `body_motion.v1` を切り出したものです。
+
+| 項目 | 内容 |
+|---|---|
+| `payload` | zlib で圧縮したブロックを base64 にした文字列。並びは [`body_motion.py`](../../tennis_scene/analytics/body_motion.py) が正本 |
+| `tracks[].body`・`shots[].body` | スロットごとの体の倍率 `scale` と、親関節からの骨のずれ `jointOffsets`（m）。クリップ全体で体を配置できなかったスロットは `null` |
+| `tracks[].people[]` | そのスロットに映っている選手とペアの、フレーム範囲（終わりは含まない） |
+| `halfTurn` | `true` なら、座標を Z 軸まわりに180°回すと `/shots` と同じ向き（ペアA側が負の Y）になる |
+| `shots[].contactIndex` | 窓の先頭から数えた打点。小数を含む。`contactTimeSource` が `fit` なら当てはめた時刻、`annotation` なら注釈フレーム |
+| `missingReason`・`missingReasonByShot` | 動きを返せない理由。未抽出は `body_motion_requires_extraction`、窓に体がなければ `body_not_placed` |
+| `unavailableReason` | `shot-motions` だけにあり、試合に打点の姿勢がない理由。値は `shot-poses` と同じ。`null` で `shots` が空なら、その選手はその球種を打っていない |
+
+`shot-motions` の `payload` は、`shots` と同じ順に並べた1人分のブロックを1つの zlib ストリームにまとめたものです。
+ポイント内の打点が指すペアAのエンドが食い違うときは、向きを決めずに `conflicting_team_ends` を返します。
+打点を含む identity 区間の外では、同じスロットに別の人が映り得るので、窓を区間の端で切ります。
+値は推定値で、`mask` が 0 のフレームには体がありません。補間はしません。
+抽出手順は [analytics の動きの保存](../../tennis_scene/analytics/README.md#store-the-replay-motion-of-the-bodies) を参照してください。
 
 ## 契約と検証
 

@@ -97,7 +97,7 @@ def diagnose(
             results.append(Diagnostic("ffmpeg", "optional for video tests", "warning"))
     if not shutil.which("rclone"):
         results.append(
-            Diagnostic("rclone", "optional for Google Drive workflows", "warning")
+            Diagnostic("rclone", "optional for signing in to Google Drive", "warning")
         )
     for command in ("nht-reconstruct", "nht-render"):
         if not shutil.which(command):

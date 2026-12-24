@@ -6,6 +6,7 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 from .contracts import ArtifactStore, ArtifactStoreError
+from .google_drive import GoogleDriveArtifactStore
 from .local import LocalArtifactStore
 from .rclone import RcloneArtifactStore
 
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ArtifactStore",
     "ArtifactStoreError",
+    "GoogleDriveArtifactStore",
     "LocalArtifactStore",
     "RcloneArtifactStore",
     "RcloneSnapshotStore",
@@ -24,7 +26,7 @@ __all__ = [
 def __getattr__(name: str) -> type[RcloneSnapshotStore]:
     """Load snapshots on request: they need PyTorch, and saving must not.
 
-    The Colab worker saves with the Python of the VM, not with the project's.
+    The worker on a Colab VM has only the standard library.
     """
     if name != "RcloneSnapshotStore":
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -14,10 +14,12 @@ from common import REPO, ROOT, sha256, write_json
 sys.path.insert(0, str(REPO))
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
-from src.synthetic_data_generation.alignment.evidence_source import (
+from src.synthetic_data_generation.alignment.ground_plane import (
     _estimate_ground_plane,
     _GroundPlane,
     _project_axis_to_plane,
+)
+from src.synthetic_data_generation.alignment.line_projection import (
     _project_probability_to_ground,
 )
 from src.synthetic_data_generation.alignment.settings import (

@@ -51,6 +51,7 @@ from src.tasks.plcs.model_io import (
     prepare_plcs_checkpoint_court_keypoint_config,
     validate_plcs_checkpoint_court_keypoints,
 )
+from src.tasks.plcs.position_target import warn_unless_pelvis_position
 from src.utils.configuration import PathResolver, PathRole
 from src.utils.device import resolve_device
 from src.utils.schema.court_normalization import (
@@ -187,7 +188,10 @@ def load_inference_checkpoint(
 
 
 def _validate_standard_markers(checkpoint: InferenceCheckpoint) -> None:
-    """Repeat ``PLCSLightningModule.on_load_checkpoint`` exactly."""
+    """Repeat the ``PLCSLightningModule.on_load_checkpoint`` checks that can fail.
+
+    Its warning about the position target is ``predicts_pelvis`` of the predictor.
+    """
     validate_court_coordinate_normalization(checkpoint.raw, artifact="PLCS checkpoint")
     validate_plcs_checkpoint_court_keypoints(
         checkpoint.raw, checkpoint.court_keypoint_contract
@@ -221,6 +225,7 @@ def load_standard_predictor(
         adapter=adapter,
         device=resolve_device(device),
         court_keypoint_contract=checkpoint.court_keypoint_contract,
+        predicts_pelvis=warn_unless_pelvis_position(checkpoint.raw, artifact=location),
     )
 
 

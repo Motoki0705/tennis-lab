@@ -11,6 +11,7 @@
 - **[`inference_recording.py`](inference_recording.md)**: opt-inな推論実行provenance。モデルload/unload、段階別span、実batch、RAM/VRAM・一時diskをJSONへ記録し、成果物とcache identityから分離する。
 - **`paths.py`**: `PROJECT_ROOT` と `resolve_project_path()`。repo ルート基準のパス解決が必要なときに見る。
 - **`device.py`**: strictな `resolve_device()` と `select_accelerator()`。availabilityに応じた選択は`"auto"`だけが行い、明示CUDA/GPU要求を満たせない場合は`DeviceSelectionError`でmodel/Trainer構築前に失敗する。
+- **`body_kinematics.py`**: `load_body_kinematics()`。SMPL-XのNPZから、body poseが動かす22関節の親子関係・安静時の位置・体型による移動量だけを読む。モデル本体は作らない。
 - **`seeding.py`**: `seed_everything()` と `make_sample_rng()`。軽量な RNG 初期化や dataloader worker-aware なサンプル単位 RNG を扱う。
 - **[`sampling_metrics.py`](sampling_metrics.py)**: 反復生成の pass@k、Cover@τ、回答分布エントロピー、報酬群の分類。
 - **`io.py`**: ディレクトリ作成、JSON/JSONL の読み書き、atomic write、相対パス化、UTC timestamp 生成、拡張子フォールバック付きファイル探索 `find_existing_file()`。スクリプトやメタデータ保存まわりで最初に見る。
@@ -22,7 +23,8 @@
 - **`training_queue.py`**: queueの新旧IDの登録順・名前と終了記録の読み取り、終了までジョブを追う `follow_job()`、開始・終了時刻の予測。状態ファイルと保持の契約は [training queueの内部仕様](../../.agents/skills/training-queue/reference/internals.md) を参照する。
 - **`hydra.py`**: 型付き `hydra_main()`。CLI エントリポイントで `hydra.main` の型回避を再実装しないための共通化先。
 - **`tensor_utils.py`**: `clone_tensor_dict()`、`to_numpy()`、`masked_mean()`、`normalize_padding_mask()`、`flatten_time_to_batch()`/`restore_time_from_batch()`。テンソル辞書の複製、NumPy 変換、mask 付き集約、(B,C,T,H,W)↔(B·T,C,H,W) の変形。
-- **[`artifact_store/`](artifact_store/README.md)**: taskやLightningに依存しないlocal artifact treeの永続化契約。`RcloneSnapshotStore`は世代を上書きせずサイズ・hashを照合し、receiptで固定した世代を復元する。credentialは呼び出し側が安全なfileとして渡し、失敗時のbackend fallbackは行わない。
+- **[`artifact_store/`](artifact_store/README.md)**: taskやLightningに依存しないlocal artifact treeの永続化契約。保存先の種類ごとの使い分けはREADMEにある。credentialは呼び出し側が安全なfileとして渡し、失敗時のbackend fallbackは行わない。
+- **`google_drive/`**: Google DriveのREST APIのクライアント。標準ライブラリだけで動く。IDで一意に決まるファイルを扱い、同名が2つあれば選ばずに失敗する。通信が切れれば続きから送り直し、内容はMD5で照合する。利用者向けの操作は [tennis-drive](../../.agents/skills/tennis-drive/SKILL.md) にある。
 
 ### Tennis match rules
 
@@ -218,6 +220,8 @@ metadata欠落、不明なidentity、scale/単位不一致はload/resume/evaluat
 - **`reader.py`**: OpenCV ベースの `probe_video_info()`、単フレーム読み出し、`OpenCVVideoFrameReader`、一括 RGB 読み出し `read_video_rgb()`、smart-seek 付きランダムアクセス `RandomAccessVideoReader`。
 - **`audio.py`**: PyAV ベースの音声トラック読み出し `read_audio_mono()`（映像のパケットは読まない。コンテナ時刻への位置合わせと進捗通知を選べる）と RMS `audio_envelope()`。音声ベースのカメラ同期が主な用途。
 - **`writer.py`**: PyAV ベースの H.264 `VideoWriter`（fps / CRF 指定）と `save_video_rgb()`。
+- **`transcode.py`**: 選んだコマを RGB に変換せず新しい H.264 へ写す `copy_frames()`。CPU（`X264`）と GPU（`Nvenc`）を選べる。欠けたコマは `VideoReadError`、そのまま写せない形式は `PictureNotPlain` で断る。
+- **`gpu.py`**: GPU の動画回路の利用権 `reserve_gpu_video()`。1プロセスずつ交代で使い、空きメモリから同時に扱える本数を返す。使えない理由は `GpuVideoUnavailable` で示す。
 - **`windows.py` / `batching.py`**: 時系列 window / batch iterator、`build_window_starts()`（末尾 anchor 付き sliding-window 開始位置）、`chunked()`。
 - **`prefetch.py`**: イテレータの先読み `PrefetchIterator` と、件数を指定して推論入力を先読みする `prefetched`。
 - **`video/transforms.py`**: `BgrToTensorTransform` と tensor の ImageNet 正規化。

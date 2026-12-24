@@ -7,15 +7,15 @@
 
 | 項目 | 指定する順序 |
 |---|---|
-| rcloneの認証設定 | `--rclone-config` → `RCLONE_CONFIG` → `~/.config/tennis-lab/rclone-drive.conf` |
+| 認証設定（rcloneの形式） | `--rclone-config` → `RCLONE_CONFIG` → `~/.config/tennis-lab/rclone-drive.conf` |
 | 保存先のroot | `--remote-root` → `TENNIS_LAB_DRIVE_REMOTE` → `gdrive:tennis_lab` |
-| rcloneの実行ファイル | `--rclone-bin` → `RCLONE_BIN` → `rclone` |
 
 選んだ設定ファイルがなければ失敗し、次の候補へは進まない。rclone自体の既定設定
 （`~/.config/rclone/rclone.conf`）は使わない。使った設定のpathは、結果JSONの `rclone_config` に入る。
 これらのオプションは、コマンド名の前後どちらにも書ける。
 
-`--timeout-seconds` は、rclone 1回あたりの上限（既定3600秒）。数十GBを1回で転送するときは延ばす。
+操作は、Google Drive APIを直接呼ぶ `src/utils/google_drive` で行う。rcloneが要るのは、認証の初回設定と更新だけ。
+Pythonの標準ライブラリだけで動くため、依存パッケージのない環境でも、どの `python3` でも実行できる。
 
 ## 整理と記録
 
@@ -37,7 +37,6 @@
 - `copy` / `move` はDrive内で行い、内容を照合する。既存の場所への上書き・結合はしない。改名も `move`。
 - `trash` はフォルダに `--recursive` が要る。ゴミ箱の中身も容量を使うので、容量の解放とは報告しない。
 - `download` / `upload` / `copy` / `move` / `mkdir` / `trash` は、`--dry-run` で実行内容だけを確認できる。
-- `verify --download` は、Driveがhashを返さないファイルだけを読み込んで照合する。
 
 ## 閉じたdirectoryの一括取得・照合
 
@@ -77,9 +76,6 @@
 
 期待値を省くと、現在のDriveとの照合だけを行う。来歴の意味は呼出し側が確かめる。
 
-rcloneの起動は、階層やファイルの数によらず、新規取得で5回、既存の再照合で4回。
-`--manifest-pins` を使うときは、sidecarを読むために2回増える。
-
 `--progress-file` はコピー先の外に置く。`operation` は `listing` / `downloading` / `verifying` /
 `readback` / `completed` / `failed` で、件数とbyte数はその工程での値。同じ工程の間は最大で1秒に1回更新する。
 
@@ -99,8 +95,9 @@ Driveは、1つのフォルダに同じ名前の項目を複数置ける。path�
 
 - 照合が済むまで、`download` のコピー先には何も現れない。取得途中のファイルは、隣の隠しフォルダ
   `.<コピー先の名前>.drive-download` に残り、次の実行が使う。やめるときはこのフォルダを消す。
-- `upload` は途中のファイルがDriveに見える。再実行して `verified: true` になれば完了。
-- 進捗に `no data in the last minute` と出たら、そのまま待つ。無通信の接続は60秒（`upload` は5分）で切り、続きから転送する。
+- `upload` は、送り終えたファイルから順にDriveに見える。再実行して `verified: true` になれば完了。
+- `trying again` と出たら、そのまま待つ。無通信の接続は20秒で切り、届いた分の続きから転送する。
+  何をしても応答がない状態が90秒続くと失敗する。
 - 「内容が違う」で止まったときは、どちらが正しいかを確かめてから、別のpathか `--overwrite` を選ぶ。
 - 取得中にDrive側が更新されたファイルは、1回だけ自動で取り直す。更新が続くフォルダでは、
   `--include` で書込みが終わったファイルを選ぶ。
@@ -114,7 +111,9 @@ Driveは、1つのフォルダに同じ名前の項目を複数置ける。path�
 
 | 対象 | 場所 |
 |---|---|
-| 分岐と拒否条件（IDと同名を持つメモリ上のDrive） | `tests/unit/skills/test_tennis_drive.py` |
-| 実際のrcloneとローカルの保存先 | `tests/integration/skills/test_tennis_drive_cli.py` |
-| rcloneプロセスの時間切れ・失敗・進捗 | `tests/e2e/skills/test_tennis_drive.py` |
+| 分岐と拒否条件（メモリ上のDrive） | `tests/unit/skills/test_tennis_drive.py` |
+| コマンドの起動・通信・中断（ローカルのHTTPサーバーで動くDrive） | `tests/integration/skills/test_tennis_drive_cli.py` |
+| 通信の失敗・再試行・再開 | `tests/unit/utils/google_drive/`、`tests/integration/utils/google_drive/` |
 | この文書とSKILL.mdのコマンド例 | `tests/unit/skills/test_skill_command_examples.py` |
+
+どちらのDriveも `tests/support/google_drive.py` が作り、実際のDriveには接続しない。

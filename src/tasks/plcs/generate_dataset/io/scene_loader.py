@@ -21,6 +21,7 @@ from src.tasks.plcs.court_keypoint_contract import (
     PLCS_GENERATED_DATASET_SCHEMA_ID,
     validate_plcs_court_keypoint_headers,
 )
+from src.tasks.plcs.position_target import warn_unless_pelvis_position
 from src.utils.schema.court_normalization import (
     validate_court_coordinate_normalization,
 )
@@ -69,6 +70,7 @@ def load_scene(
     with open(scene_dir / "meta.json") as f:
         meta = json.load(f)
     validate_court_coordinate_normalization(meta, artifact=f"Scene {scene_dir}")
+    warn_unless_pelvis_position(meta, artifact=f"Scene {scene_dir}")
     with open(scene_dir / "scalars.json") as f:
         scalars = json.load(f)
 

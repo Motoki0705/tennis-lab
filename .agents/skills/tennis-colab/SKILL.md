@@ -5,11 +5,6 @@ description: Run tennis-lab training, evaluation, and debugging on Google Colab 
 
 # Tennis Lab Colab
 
-> **2026-12-24現在、Colabでは処理を続けられない。** 保存に使う `rclone` がVMで転送を始めると、十数秒以内に
-> ColabがVMの割り当てを取り消す（[確かめた内容](references/runtime.md#rcloneを動かすとvmの割り当てが取り消される)）。
-> 保存の方法を変えるまでGPUを確保せず、利用者にそう伝えて、[training queue](../training-queue/SKILL.md) か
-> [meiji-ia](../tennis-meiji-ia/SKILL.md) での実行を提案する。
-
 入口は `scripts/colab.py` だけ。repo rootかworktreeから、下の形でそのまま実行できる。
 GPUを確保するのは `start` だけで、`stop` で解放するまで課金が続く。
 
@@ -73,7 +68,8 @@ EOF
 - 長い処理は、最初の保存（`last_saved_at` と、学習ならDrive上のcheckpoint）を確かめてから離れる。
 - VMで直したコードは `diff` で手元へ取り出し、ローカルでcommitする。VMの中ではcommitしない。
 - データセットや重みは、VMの中で `drive.py` を使って取得する。置き場所と版は [tennis-drive](../tennis-drive/SKILL.md) に従う。
-- コマンドに秘密の値を書かない（記録に残る）。鍵、`cli-sessions.json`、rclone設定の中身を、会話・ログ・成果物へ出さない。
+- VMで `rclone` を使わない。転送を始めると、ColabがGPUを取り上げる（[理由](references/runtime.md#rcloneを使わない理由)）。
+- コマンドに秘密の値を書かない（記録に残る）。鍵、`cli-sessions.json`、Driveの認証設定の中身を、会話・ログ・成果物へ出さない。
 
 ## 必要なときに読むもの
 

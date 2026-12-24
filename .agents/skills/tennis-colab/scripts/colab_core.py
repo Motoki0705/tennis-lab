@@ -17,6 +17,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,6 +32,11 @@ COLAB_BIN = (
 )
 STATE_ROOT = Path.home() / ".local/state/tennis-lab/colab"
 VM_ROOT = "/content"  # Where Colab keeps the user's files on the VM.
+SSH_SERVER = "/etc/ssh/sshd_config"
+# End a connection whose other side has been silent for 30 to 40 s.
+SSH_SILENCE = "ClientAliveInterval 10\nClientAliveCountMax 3\n"
+# After that, Colab still counts the connection for about 30 s.
+HELD_SECONDS = 90
 KEYRING_PACKAGE = "keyrings.alt==5.0.2"
 CLI_ENVIRONMENT = {
     # Without an OS keyring, as on WSL, the official CLI forgets every sign-in. Its
@@ -394,7 +400,49 @@ class Session:
                 return
         self.close_transport()
         self.require_vm()
-        self._ssh(["true"], b"", 90)
+        deadline, waiting = time.monotonic() + HELD_SECONDS, False
+        while True:
+            try:
+                self._ssh(["true"], b"", 90)
+                return
+            except Unreachable as error:
+                if "HTTP 429" not in str(error):
+                    raise
+                if time.monotonic() > deadline:
+                    raise Unreachable(
+                        "Colab allows one SSH connection to a VM, and another is open: "
+                        "`colab ssh` in a terminal, or colab.py on another computer "
+                        "until 5 minutes after its last command",
+                        "Close it and try again. To give up the VM: "
+                        f"colab.py stop {self.name} --discard",
+                    ) from error
+            if not waiting:
+                note("Colab still counts the last connection; waiting up to a minute")
+            waiting = True
+            time.sleep(5)
+
+    def shed_dead_connections(self) -> None:
+        """Let the VM end a connection whose other side has vanished.
+
+        By default it never does, and Colab allows no other connection meanwhile. The
+        official way out, `colab ssh --force`, has to wait for the running job.
+        """
+        code = (
+            "import pathlib, subprocess\n"
+            f"path, wanted = pathlib.Path({SSH_SERVER!r}), {SSH_SILENCE!r}\n"
+            "settings = path.read_text()\n"
+            "if not settings.startswith(wanted):\n"
+            "    path.write_text(wanted + settings)\n"
+            "    subprocess.run(['pkill', '-HUP', '-o', '-x', 'sshd'], check=True)\n"
+            "    print('changed')\n"
+        )
+        result = self.ssh(["python3", "-c", code])
+        if result.returncode:
+            raise ColabError(
+                f"Could not set up the VM's SSH server: {readable(result.stderr)}"
+            )
+        if result.stdout:
+            self.close_transport()  # It was opened under the old settings.
 
     def require_vm(self) -> None:
         """Name the real reason when Colab has ended the VM."""

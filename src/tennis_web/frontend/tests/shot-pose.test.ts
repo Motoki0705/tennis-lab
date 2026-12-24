@@ -74,6 +74,16 @@ test("pages that disagree with the rows or the match are rejected", async () => 
   unlabelled[0].outcome.missKind = "net_error";
   await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, rows: unlabelled })), /outcome label/);
   await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, unavailableReason: "shot_pose_requires_extraction" })), /availability/);
+  // The drawn ball and hips must give the distance that is written beside them, from either end.
+  const moved = structuredClone(PARITY.rows);
+  moved[0].contactForm!.hip[1] -= 0.01;
+  await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, rows: moved })), /contact form/);
+  const unexplained = structuredClone(PARITY.rows);
+  unexplained[0].contactForm!.speedMps = null;
+  await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, rows: unexplained })), /contact form/);
+  const unnamed = structuredClone(PARITY.rows);
+  unnamed[2].contactFormMissingReason = null;
+  await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, rows: unnamed })), /contact form/);
   const empty = pageOf([]);
   assert.equal((await loadShotPosePages(undefined, () => empty)).unavailableReason, "shot_pose_requires_extraction");
 });
@@ -100,6 +110,10 @@ test("demo pages follow the contract and show both a distribution and a held mis
       const shots = new Set(match.points.flatMap((point) => point.shots.map((shot) => shot.id)));
       assert.equal(loaded.rows.length, shots.size);
       assert.ok(loaded.rows.every((row) => shots.has(row.shotId)));
+      assert.ok(loaded.rows.some((row) => row.contactForm === null && row.poseMissingReason === null));
+      for (const { contactForm, stroke } of loaded.rows) {
+        if (contactForm) assert.equal(contactForm.speedMps === null, stroke === "serve_overhead" || stroke === "serve_underhand");
+      }
       const players = new Set(match.players.map(({ id }) => id));
       assert.ok(loaded.groups.every((group) => players.has(group.playerId)));
       // Misses are rare in one match, as in the real one: their groups show counts and examples only.
@@ -128,6 +142,11 @@ test("demo details draw in the 3D view and name why a shot has no skeleton", () 
   assert.ok(sequence.frames.length <= MAX_POSE_FRAMES);
   assert.equal(sequence.frames[detail.sequence.contactFrame - detail.sequence.startFrame].t, 0);
   assert.equal(sequence.ball?.length, sequence.frames.length);
+  const met = page.rows.find((row) => row.contactForm !== null && row.frame > 20) as ShotPoseRow;
+  const window = demoShotPoseDetail(match.id, met.shotId, "strict")!.sequence!;
+  const index = window.contactFrame - window.startFrame;
+  assert.deepEqual(window.ball[index], met.contactForm!.ball);
+  assert.ok([0, 1].every((axis) => Math.abs((window.frames[index].joints[11]![axis] + window.frames[index].joints[12]![axis]) / 2 - met.contactForm!.hip[axis]) < 1e-3));
   // The illustrative swing takes the row's posture at the contact.
   const contact = detail.sequence.frames.find((frame) => frame.t === 0)!.joints as [number, number, number][];
   const mid = (a: number, b: number) => contact[a].map((value, axis) => (value + contact[b][axis]) / 2);

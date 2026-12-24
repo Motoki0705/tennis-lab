@@ -1,4 +1,34 @@
-# Verified artifact snapshots
+# Artifact stores
+
+A store copies a local run tree to a second place. The caller names one store;
+nothing falls back to another one.
+
+| Class | Keeps | Use |
+|---|---|---|
+| `LocalArtifactStore` | no copy | output that stays on this machine |
+| `GoogleDriveArtifactStore` | the current tree in one Drive folder | training and job records on Colab |
+| `RcloneArtifactStore` | the current tree in one folder of an rclone remote | training on meiji-ia |
+| `RcloneSnapshotStore` | immutable generations of the tree | a run whose earlier states must stay |
+
+Do not use the rclone stores on Colab, which
+[takes away a GPU on which rclone transfers](../../../.agents/skills/tennis-colab/references/runtime.md#rcloneを使わない理由).
+
+## Google Drive
+
+`GoogleDriveArtifactStore` works through the [Drive API client](../google_drive) and
+needs only the standard library, because the Colab worker runs without the project's
+environment.
+
+- A save sends what differs in size or MD5. It never deletes: `remove_file` moves one
+  file to the trash.
+- A changed file keeps its Drive ID, and a file is visible only when it is complete.
+- A file that changes while it is sent is tried three times. A file that disappears
+  from the tree meanwhile is left out.
+- The store waits up to 15 minutes for Drive to answer, then raises `ArtifactStoreError`.
+- One store serves one thread at a time. Keep it between saves: it remembers the MD5 of
+  files that have not changed.
+
+## Verified snapshots
 
 `RcloneSnapshotStore` publishes an immutable generation of a paused local run
 directory. The caller owns the completion boundary and stops all writers while
@@ -49,7 +79,7 @@ the entire tree. Selection never deletes prior generations or local files and
 is recorded exactly in the marker. Publication and restoration receipts include
 elapsed time; no retention policy is inferred.
 
-## Single-file publication
+## Single files through rclone
 
 `RcloneArtifactStore.publish_file` uploads to a unique `.uploading-*` name, then
 uses `moveto` to publish the final name. Only exit code 1 with the exact rclone

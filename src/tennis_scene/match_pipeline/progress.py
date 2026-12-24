@@ -124,5 +124,7 @@ class MatchProgress:
                     finished_at=utc_now_iso(),
                 )
                 self._save()
-        print(f"{name}: complete ({row['seconds']:.3f}s)", flush=True)
+            # Stages of other threads can go on for hours before the build stops.
+            cause = f": {row['reason']}" if "reason" in row else ""
+            print(f"{name}: {row['status']} ({row['seconds']:.3f}s){cause}", flush=True)
         return result.details

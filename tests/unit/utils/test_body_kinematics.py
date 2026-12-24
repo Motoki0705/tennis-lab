@@ -1,4 +1,4 @@
-"""Reject unusable body skeletons before publishing a player-view bundle."""
+"""Reject unusable body skeletons before anything is posed or exported with them."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.tennis_scene.visualization.player_view.assets import load_body_kinematics
+from src.utils.body_kinematics import load_body_kinematics
 
 
 @pytest.mark.parametrize(

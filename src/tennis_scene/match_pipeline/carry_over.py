@@ -6,8 +6,8 @@ storage unit and must not share hardlinks with another one.
 
 from __future__ import annotations
 
-import logging
 import shutil
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +15,12 @@ from typing import TYPE_CHECKING, Any
 
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.ball_positions import load_ball_positions
+from src.tennis_scene.evaluation.identity_transfer import transfer_player_rows
+from src.tennis_scene.evaluation.match import (
+    ClipIdentityReference,
+    read_player_identity_reference,
+    read_visual_hitter_reference,
+)
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.human_annotation.export import (
     ClipExportPlan,
@@ -23,6 +29,8 @@ from src.tennis_scene.human_annotation.export import (
 )
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import MatchInventory, read_match_inventory
+from src.tennis_scene.multiview_tracking.storage import NODE as TRACKS_NODE
+from src.tennis_scene.multiview_tracking.storage import read_tracks
 from src.tennis_scene.pipeline.imports.external_ball_update import POSITIONS_NODE
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.execution_plan import (
@@ -42,7 +50,6 @@ if TYPE_CHECKING:
     from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
     from src.tennis_scene.pipeline.video_court.store import VideoCourtArtifact
 
-LOG = logging.getLogger(__name__)
 INDEPENDENT_EVENTS = "independent_ball_events"
 # Compiled engines repeat the weights in a form that belongs to one GPU and driver.
 _ENGINE_PREFIX = "engine_"
@@ -178,20 +185,14 @@ class CarriedMatch:
         review = output.point_outcome_review_json
         if source.point_outcome_review_json.exists() and not review.exists():
             self._copy(output, source.point_outcome_review_json)
-        left = [
-            source.relative(path)
-            for path in (
-                source.evaluation_player_identity_json,
-                source.evaluation_visual_hitters_json,
-            )
-            if path.exists()
-        ]
-        if left:
-            LOG.warning(
-                "Labels of the previous player and track IDs are not carried over: %s",
-                ", ".join(left),
-            )
-        return StageResult(tuple(files), {"not_carried": left})
+        # These name tracks, so ``identities`` rewrites them once the new tracks exist.
+        for path in (
+            source.evaluation_player_identity_json,
+            source.evaluation_visual_hitters_json,
+        ):
+            if path.exists():
+                self.inventory.verify_file(path)
+        return StageResult(tuple(files))
 
     def media(
         self, output: MatchLayout, plan: ClipExportPlan, settings: ExportSettings
@@ -402,6 +403,84 @@ class CarriedMatch:
                         "name the wrong court ends"
                     )
 
+    def identities(self, output: MatchLayout) -> StageResult:
+        """Name the rebuilt tracks by the reviewed players of the shared detections."""
+        source = self.source
+        identity = source.evaluation_player_identity_json
+        hitters = source.evaluation_visual_hitters_json
+        if not identity.exists():
+            # Hitters are named by the players that the identity file registers.
+            left = [source.relative(hitters)] if hitters.exists() else []
+            return StageResult((), {"not_carried": left})
+        digest = self.inventory.verify_file(identity)
+        reviewed = read_player_identity_reference(source)
+        clips, shares = {}, {}
+        for name, saved in reviewed.clips.items():
+            clips[name], shares[name] = self._rebuilt_identity(
+                output, name, saved, reviewed.registry_ids
+            )
+        rebuilt = reviewed.model_copy(
+            update={"method": f"detection_rows_of:{reviewed.method}", "clips": clips}
+        )
+        path = output.evaluation_player_identity_json
+        write_json_atomic(path, rebuilt.model_dump(mode="json"))
+        files, checked = [path], read_player_identity_reference(output)
+        if hitters.exists():
+            files.append(self._copy(output, hitters))
+            read_visual_hitter_reference(output, checked)
+        return StageResult(
+            tuple(files),
+            {
+                "not_carried": [],
+                "source_sha256": digest,
+                "statuses": dict(
+                    Counter(
+                        row["status"] for clip in clips.values() for row in clip.per_player
+                    )
+                ),
+                "named_shares": shares,
+            },
+        )
+
+    def _rebuilt_identity(
+        self,
+        output: MatchLayout,
+        name: str,
+        saved: ClipIdentityReference,
+        registry: Sequence[str],
+    ) -> tuple[ClipIdentityReference, list[float]]:
+        roots = [match.clip_scene_dir(name) for match in (self.source, output)]
+        self.inventory.verify_file(roots[0] / "scene.json")
+        previous, rebuilt = (StoreReader(root / "scene.json") for root in roots)
+        tracking = previous.references[TRACKS_NODE]
+        if not saved.names_tracks_of(
+            tracking, previous.descriptor(TRACKS_NODE)["provenance"]
+        ):
+            raise ValueError(f"{name}: the reviewed identities name other tracks")
+        detections = [
+            {
+                node: reference["artifact_id"]
+                for node, reference in reader.references.items()
+                if node.startswith("person_detection/")
+            }
+            for reader in (previous, rebuilt)
+        ]
+        if not detections[0] or detections[0] != detections[1]:
+            raise ValueError(f"{name}: the tracks do not group the same detections")
+        current = rebuilt.references[TRACKS_NODE]
+        rows, shares = transfer_player_rows(
+            read_tracks(roots[0], expected_artifact_id=tracking["artifact_id"]),
+            saved.per_player,
+            read_tracks(roots[1], expected_artifact_id=current["artifact_id"]),
+            registry,
+        )
+        return ClipIdentityReference(
+            num_frames=saved.num_frames,
+            tracking_artifact_id=current["artifact_id"],
+            tracking_sha256=current["sha256"],
+            per_player=rows,
+        ), shares
+
     def record(
         self, output: MatchLayout, stages: Mapping[str, Mapping[str, Any]]
     ) -> StageResult:
@@ -430,7 +509,7 @@ class CarriedMatch:
                     for name, row in carried.items()
                     if name.startswith("carry_over/annotation/") and row["details"]
                 },
-                "not_carried": carried["carry_over/labels"]["details"]["not_carried"],
+                "identities": carried["carry_over/identities"]["details"],
             },
         )
         return StageResult((path,))

@@ -101,7 +101,7 @@ npm run test:e2e:auth
 フォームの違いの節が使うデータ層。API の項目と定義は [backend の説明](../backend/README.md#打点の姿勢) にある。
 
 - [姿勢ローダー](src/lib/data/shot-poses.ts) の `getShotPoseAnalysis(matchId, mode, generation)` は `GET /v0/matches/{id}/shot-poses` を500行ずつ全ページ読む。試合が無ければ `null`、世代の食い違いは集計更新案内（`BackendFailure("stale")`）になる。`readShotPoseDetail(...)` は1打球の骨格を、閲覧確認を済ませた [ルート](src/app/api/matches/[matchId]/shot-poses/[shotId]/route.ts) のために読み、ページの世代と違えば `409` になる。
-- [姿勢契約](src/lib/contract/shot-pose.ts) は各ページの世代・件数・行の整合（値と欠測理由の排他、成功・ミス・保留の判定の形）を確かめ、`coverage` と `groups` を行から再計算して一致を求める。分位点は NumPy と同じ線形補間で、[backend が作った照合用ページ](../tests/shot-pose-parity.json) を [TypeScript テスト](tests/shot-pose.test.ts) と [Python テスト](../tests/test_shot_pose_api.py) の両方で読む。`shotPoseSequence(detail, style)` が詳細を3D表示の `PoseSequence` に変換し、骨格が無い打球は理由を返す。
+- [姿勢契約](src/lib/contract/shot-pose.ts) は各ページの世代・件数・行の整合（値と欠測理由の排他、成功・ミス・保留の判定の形）を確かめ、`coverage` と `groups` を行から再計算して一致を求める。分位点は NumPy と同じ線形補間で、[backend が作った照合用ページ](../tests/shot-pose-parity.json) を [TypeScript テスト](tests/shot-pose.test.ts) と [Python テスト](../tests/test_shot_pose_api.py) の両方で読む。打点の位置と腰の速さ（`contactForm`）は、図に描く球と腰の位置から計算し直して、値と合わないページを拒否する。`shotPoseSequence(detail, style)` が詳細を3D表示の `PoseSequence` に変換し、骨格が無い打球は理由を返す。
 - デモの [合成データ](src/lib/demo/shot-poses.ts) は同じ契約で全ショットの行と骨格を返す。値は選手・ショット種別ごとの基準にミス時のずれを加えた合成値で、骨格は打点で行の体幹・膝の値をとる説明用の動きであり、測定ではない。1試合のミスは20本ほどのため多くの組は点で描かれる。帯どうしの比較を見せるため、demo-003 の A2 だけフォアのラリーでミスしやすくしてある（`weakStroke`）。
 
 ## 構成

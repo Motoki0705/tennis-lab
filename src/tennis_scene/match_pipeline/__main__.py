@@ -36,7 +36,10 @@ from src.tennis_scene.pipeline.imports.external_ball_geometry import (
     PinnedBallCourt,
     read_prepared_geometry,
 )
-from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_inputs
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
+    PreparedDatasetClip,
+    prepare_video_inputs,
+)
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import source_digests
 from src.tennis_scene.pipeline.provenance.video_artifact import store_lock
@@ -63,10 +66,11 @@ from src.utils.paths import PROJECT_ROOT
 from .ai_annotation import (
     ANNOTATION_MODELS,
     DEFAULT_ANNOTATION_MODEL,
-    annotate_match,
+    annotate_beside,
     materialize_events,
 )
 from .carry_over import CarriedMatch
+from .clip_stages import ClipStages
 from .deadline import (
     WORKER_FD,
     announce_stage,
@@ -334,13 +338,56 @@ def _run(
             "match_inputs",
             lambda: prepare_inputs(source, output, project, fingerprints),
         )
+        annotation_dir = workspace / "ai_annotation"
+        court_work = workspace / "court"
+        court_work.mkdir(exist_ok=True)
+        queue = MatchGPUQueue(workspace, extension_path, cuda_devices)
+
+        def run_gpu(
+            stage: GPUStage, clips: tuple[PreparedDatasetClip, ...], **inputs: Any
+        ) -> None:
+            payload = {
+                "match_id": output.match_id,
+                "clips": clips,
+                "config": OmegaConf.to_yaml(cfg, resolve=True),
+                "code": code,
+                "implementation": implementation,
+                **inputs,
+            }
+            state.run(stage.value, lambda: queue.run(stage, payload))
+
         announce_stage("media_plan", workspace)
         if carried is None:
-            for plan in media_plans(output, settings):
-                state.run(
-                    f"media/{plan.clip_name}",
-                    partial(export_media, plan, settings, workspace),
+            exported = {}
+            with annotate_beside(
+                output,
+                annotation_dir,
+                state,
+                binary=binary,
+                worker=worker,
+                players_per_side=args.players_per_side,
+                parallel=args.annotation_parallel,
+            ) as annotate:
+                for plan in media_plans(output, settings):
+                    name = plan.clip_name
+                    state.run(
+                        f"media/{name}",
+                        partial(export_media, plan, settings, workspace),
+                    )
+                    (exported[name],) = prepare_video_inputs(
+                        output.root, [output.clip_id(name)]
+                    )
+                    annotate(exported[name])
+                clips = tuple(exported[name] for name in output.clip_names())
+                run_gpu(GPUStage.COURT_SEEDS, clips)
+                court_pins = state.run(
+                    "shared_court",
+                    lambda: build_court(
+                        output, clips, runtime, court_work, implementation
+                    ),
                 )
+                court, runtime = bind_court(output, runtime, court_pins)
+                run_gpu(GPUStage.OBSERVATIONS, clips, court_pins=court_pins)
         else:
             # Check the published clips against what these edits would export now.
             published = replace(settings, output_dir=source.root)
@@ -349,50 +396,13 @@ def _run(
                     f"carry_over/media/{plan.clip_name}",
                     partial(carried.media, output, plan, published),
                 )
-
-        announce_stage("clip_inputs", workspace)
-        clips = prepare_video_inputs(output.root)
-        annotation_dir = workspace / "ai_annotation"
-        if carried is None:
-            annotate_match(
-                output,
-                clips,
-                annotation_dir,
-                state,
-                binary=binary,
-                worker=worker,
-                players_per_side=args.players_per_side,
-                parallel=args.annotation_parallel,
-            )
-        else:
+            announce_stage("clip_inputs", workspace)
+            clips = prepare_video_inputs(output.root)
             for clip in clips:
                 state.run(
                     f"carry_over/annotation/{clip.inputs.record.clip_name}",
                     partial(carried.annotation, output, clip),
                 )
-        court_work = workspace / "court"
-        court_work.mkdir(exist_ok=True)
-        queue = MatchGPUQueue(workspace, extension_path, cuda_devices)
-        gpu_inputs = {
-            "match_id": output.match_id,
-            "clips": clips,
-            "config": OmegaConf.to_yaml(cfg, resolve=True),
-            "code": code,
-            "implementation": implementation,
-        }
-
-        def run_gpu(stage: GPUStage, **inputs: Any) -> None:
-            state.run(stage.value, lambda: queue.run(stage, {**gpu_inputs, **inputs}))
-
-        if carried is None:
-            run_gpu(GPUStage.COURT_SEEDS)
-            court_pins = state.run(
-                "shared_court",
-                lambda: build_court(output, clips, runtime, court_work, implementation),
-            )
-            court, runtime = bind_court(output, runtime, court_pins)
-            run_gpu(GPUStage.OBSERVATIONS, court_pins=court_pins)
-        else:
             court_pins = state.run("carry_over/court", partial(carried.court, output))
             court, runtime = bind_court(output, runtime, court_pins)
             state.run(
@@ -422,79 +432,68 @@ def _run(
             output.court_store,
             output.court_drift_store,
         )
-        geometry = {}
-        geometry_refs = {}
-        for clip in clips:
-            name = clip.inputs.record.clip_name
-            saved = state.run(
-                f"prepare_geometry/{name}",
-                partial(
-                    prepare_geometry,
-                    clip,
-                    pinned,
-                    implementation,
-                    output.ball_positions_json(name),
-                ),
-            )
-            geometry_refs[name] = saved["geometry"]
-            geometry[name] = read_prepared_geometry(clip, ArtifactRef(**geometry_refs[name]))
-
-        state.run(
-            "camera_clock", lambda: build_camera_clock(output, clips, geometry)
-        )
-        match_clock = CameraClock.from_document(
-            json.loads(output.camera_clock_json.read_text())
-        )
-        clocks = {
-            clip.inputs.record.clip_name: match_clock.for_clip(
-                json.loads(clip.inputs.manifest_path.read_text())
-            )
-            for clip in clips
+        # Starting with the longest clips keeps the last workers busy.
+        by_name = {
+            clip.inputs.record.clip_name: clip
+            for clip in sorted(clips, key=lambda clip: -clip.media.source.num_frames)
         }
-        for clip in clips:
-            name = clip.inputs.record.clip_name
-            state.run(
-                f"tracking/{name}",
-                partial(
-                    candidates_and_tracks,
-                    output,
-                    clip,
-                    pinned.side,
-                    clocks[name],
-                    args.players_per_side,
-                ),
+        with ClipStages(state, args.clip_workers) as clip_stages:
+            prepared = clip_stages.run(
+                "prepare_geometry",
+                prepare_geometry,
+                {
+                    name: (clip, pinned, implementation, output.ball_positions_json(name))
+                    for name, clip in by_name.items()
+                },
             )
-
-        scores = {clip.clip_key: clip.score for clip in project.clips}
-        for clip in clips:
-            name = clip.inputs.record.clip_name
-            if carried is None:
-                state.run(
-                    f"annotation_events/{name}",
-                    partial(
-                        materialize_events,
-                        output,
-                        clip,
-                        annotation_dir,
-                        scores[name],
-                        geometry[name],
-                    ),
-                )
+            geometry_refs = {name: saved["geometry"] for name, saved in prepared.items()}
+            geometry = {
+                name: read_prepared_geometry(clip, ArtifactRef(**geometry_refs[name]))
+                for name, clip in by_name.items()
+            }
             state.run(
-                f"ball_3d/{name}",
-                partial(
-                    triangulate,
-                    output,
-                    clip,
-                    geometry[name],
-                    clocks[name],
-                    implementation,
-                ),
+                "camera_clock", lambda: build_camera_clock(output, clips, geometry)
+            )
+            match_clock = CameraClock.from_document(
+                json.loads(output.camera_clock_json.read_text())
+            )
+            clocks = {
+                name: match_clock.for_clip(
+                    json.loads(clip.inputs.manifest_path.read_text())
+                )
+                for name, clip in by_name.items()
+            }
+            clip_stages.run(
+                "tracking",
+                candidates_and_tracks,
+                {
+                    name: (clip, pinned, clocks[name], args.players_per_side)
+                    for name, clip in by_name.items()
+                },
+            )
+            if carried is None:
+                scores = {clip.clip_key: clip.score for clip in project.clips}
+                clip_stages.run(
+                    "annotation_events",
+                    materialize_events,
+                    {
+                        name: (output, clip, annotation_dir, scores[name], geometry[name])
+                        for name, clip in by_name.items()
+                    },
+                )
+            clip_stages.run(
+                "ball_3d",
+                triangulate,
+                {
+                    name: (output, clip, geometry[name], clocks[name], implementation)
+                    for name, clip in by_name.items()
+                },
             )
 
         tracked = workspace / "tracked"
         run_gpu(
             GPUStage.TRACKED_SCENES,
+            clips,
             geometry=geometry_refs,
             players_per_side=args.players_per_side,
         )
@@ -508,6 +507,7 @@ def _run(
             lambda: link_identities(output, clips, runtime, implementation),
         )
         if carried is not None:
+            state.run("carry_over/identities", partial(carried.identities, output))
             state.run(
                 "carry_over_record",
                 lambda: carried.record(output, state.document["stages"]),
@@ -613,6 +613,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--annotation-parallel", type=int, default=3)
     parser.add_argument(
+        "--clip-workers",
+        type=int,
+        default=max(1, (os.cpu_count() or 1) // 2),
+        help="Processes for the CPU stages of single clips "
+        "(default: half the CPU threads). The results do not depend on it",
+    )
+    parser.add_argument(
         "--annotation-model",
         choices=ANNOTATION_MODELS,
         default=DEFAULT_ANNOTATION_MODEL,
@@ -641,8 +648,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Audit and derive a statistics policy",
     )
     args = parser.parse_args(argv)
-    if args.annotation_parallel < 1:
-        parser.error("--annotation-parallel must be positive")
+    if args.annotation_parallel < 1 or args.clip_workers < 1:
+        parser.error("--annotation-parallel and --clip-workers must be positive")
     if args.rebuild and args.annotation_model != DEFAULT_ANNOTATION_MODEL:
         parser.error("--rebuild keeps the saved annotations and starts no model")
     if args.accept_observations is not None and not args.rebuild:

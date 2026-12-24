@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import Connection, Select, Text, cast, exists, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from src.tennis_scene.analytics.db.body_motion import read_body_motions
 from src.tennis_scene.analytics.db.models import (
     MatchContext,
     MetricSnapshot,
@@ -53,7 +54,12 @@ from src.tennis_scene.analytics.shot_analysis import (
 )
 from src.tennis_scene.analytics.shot_outcomes import practical_zone
 from src.tennis_scene.analytics.statistics import PracticalPopulation
-from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
+from src.tennis_scene.analytics.statistics_attribution import (
+    Row,
+    Tables,
+    group_rows,
+    only_known,
+)
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
@@ -62,6 +68,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     align_practical_contacts,
     practical_input,
     shot_analysis_coverage,
+    shot_geometry_by_event,
     statistics_input,
 )
 from src.tennis_scene.human_annotation.project import count_from_dict
@@ -73,6 +80,12 @@ from src.tennis_web.backend.match_list import (
     projection_version,
 )
 from src.tennis_web.backend.media import MediaFiles
+from src.tennis_web.backend.motion import (
+    player_sides,
+    point_end,
+    point_motion,
+    shot_motions,
+)
 from src.tennis_web.backend.player_names import (
     display_name,
     read_display_names,
@@ -101,6 +114,7 @@ from src.tennis_web.backend.schemas import (
     PointEnding,
     PointEndings,
     PointMedia,
+    PointMotion,
     PointScore,
     PointServer,
     PointWinner,
@@ -108,6 +122,8 @@ from src.tennis_web.backend.schemas import (
     PositionQuery,
     ServeAnalysis,
     ShotAnalysisCoverage,
+    ShotMotionQuery,
+    ShotMotionSet,
     ShotPage,
     ShotPoseDetail,
     ShotPosePage,
@@ -126,6 +142,7 @@ from src.tennis_web.backend.shot_pose import (
     court_ends,
     shot_pose_detail,
     shot_pose_page,
+    unavailable_reason,
 )
 from src.tennis_web.backend.shots import ShotProjection, sequence_fact
 from src.tennis_web.backend.snapshots import (
@@ -518,7 +535,7 @@ def get_shot_poses(
     page: ShotPosePage = shot_pose_page(
         rows, {row["id"]: row for row in inputs.tables["clips"]}, inputs.actual_policy.mode, query,
         generation=inputs.generation.id, source=inputs.source, names=inputs.display_names,
-        ends=_shot_pose_ends(inputs),
+        ends=_shot_pose_ends(inputs), geometries=shot_geometry_by_event(inputs.tables),
     )
     return page
 
@@ -542,9 +559,51 @@ def get_shot_pose(
     clip = next(clip for clip in inputs.tables["clips"] if clip["id"] == row["clip_id"])
     detail: ShotPoseDetail = shot_pose_detail(
         row, clip, generation=inputs.generation.id, source=inputs.source, names=inputs.display_names,
-        ends=_shot_pose_ends(inputs),
+        ends=_shot_pose_ends(inputs), geometries=shot_geometry_by_event(inputs.tables),
     )
     return detail
+
+
+def get_point_motion(
+    connection: Connection, account_id: UUID, match_id: int, point_id: str, reads: MatchReads,
+    estimation_mode: EstimationMode,
+) -> PointMotion | None:
+    match = _visible_published_match(connection, account_id, match_id)
+    if match is None:
+        return None
+    inputs = reads.read(connection, match, estimation_mode)
+    point = next((point for _, point in inputs.visible_points if _point_id(point) == point_id), None)
+    if point is None:
+        return None
+    inputs.require_current()
+    bounds = (point.local[0].row["start_frame"], point.local[0].row["end_frame"]) if point.local else (None, None)
+    motion: PointMotion = point_motion(
+        point_id, inputs.shots.clips[point.clip_id], bounds,
+        read_body_motions(connection, inputs.match, [point.clip_id]).get(point.clip_id),
+        [row for row in inputs.tables["player_identity_maps"] if row["clip_id"] == point.clip_id],
+        point_end(inputs.shots, point), generation=inputs.generation.id, source=inputs.source,
+        names=inputs.display_names, sides=player_sides(inputs.shots),
+    )
+    return motion
+
+
+def get_shot_motions(
+    connection: Connection, account_id: UUID, match_id: int, query: ShotMotionQuery, reads: MatchReads,
+) -> ShotMotionSet | None:
+    inputs = _shot_pose_inputs(connection, account_id, match_id, reads, query.estimation_mode)
+    if inputs is None:
+        return None
+    mode = inputs.actual_policy.mode
+    saved = read_shot_pose_rows(connection, inputs.match, inputs.shot_pose_input) if mode == REVIEWED_SEQUENCE else []
+    rows = [row for row in saved if row["player_id"] == query.player_id and row["stroke"] == query.stroke]
+    motions: ShotMotionSet = shot_motions(
+        rows, inputs.shots.clips,
+        read_body_motions(connection, inputs.match, {row["clip_id"] for row in rows}),
+        group_rows(inputs.tables["player_identity_maps"], "clip_id"), shot_geometry_by_event(inputs.tables),
+        _shot_pose_ends(inputs), player_id=query.player_id, stroke=query.stroke,
+        unavailable=unavailable_reason(mode, saved), generation=inputs.generation.id, source=inputs.source,
+    )
+    return motions
 
 
 def get_serves(

@@ -39,7 +39,7 @@ def test_saving_artifacts_needs_only_the_standard_library() -> None:
     subprocess.run([sys.executable, "-I", "-S", "-c", f"""
 import sys
 sys.path.insert(0, {str(root)!r})
-from src.utils.artifact_store import RcloneArtifactStore
+from src.utils.artifact_store import GoogleDriveArtifactStore
 assert 'src.utils.artifact_store.snapshots' not in sys.modules
 """], check=True, timeout=30)
 

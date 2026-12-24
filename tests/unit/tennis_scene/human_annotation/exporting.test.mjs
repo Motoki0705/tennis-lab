@@ -1,7 +1,7 @@
 // What the page says about the videos that were already made. node --test <this file>
 import {test, mock, afterEach, beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
-import {Jobs, Videos} from '../../../../src/tennis_scene/human_annotation/web/static/exporting.js';
+import {ExportPanel, Jobs, Videos} from '../../../../src/tennis_scene/human_annotation/web/static/exporting.js';
 
 const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 const wait = async ms => { mock.timers.tick(ms); await settle(); };
@@ -79,4 +79,15 @@ test('every finished clip shows up while the others are still being made', async
   assert.deepEqual([counts, compared], [[0, 1, 1, 2], [0, 0]]);
   jobs.push({kind: 'sync', status: 'running', completed: 0}); await runner.poll();
   assert.equal(compared.length, 2, 'finding offsets makes no video');
+});
+
+test('the page says why the videos take so long', () => {
+  const elements = {}, jobs = {running: true, remaining: null, job: {kind: 'export', status: 'running', message: '準備中'}};
+  globalThis.document = {getElementById: id => elements[id] ??= {addEventListener() {}}};
+  const panel = new ExportPanel({jobs, project: {clips: []}, problems: new Map(), videos: {done: 0, of: () => null}});
+  const shown = note => {
+    jobs.job = {...jobs.job, note}; panel.render();
+    return elements['job-note'].hidden ? null : elements['job-note'].textContent;
+  };
+  assert.deepEqual([undefined, 'CPU で書き出しています', ''].map(shown), [null, 'CPU で書き出しています', null]);
 });

@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytorch_lightning as pl
 import torch
 
+from src.tasks.base.configuration import TrainingRuntimeConfig
 from src.tasks.base.training.runner import BaseTrainingRunner
 from src.tasks.plcs.configuration import PLCSTrainingConfig
 from src.tasks.plcs.model_io import validate_plcs_checkpoint_court_keypoints
+from src.tasks.plcs.position_target import (
+    require_pelvis_position,
+    warn_unless_pelvis_position,
+)
 from src.tasks.plcs.training.composition import (
     build_plcs_datamodule,
     build_plcs_lightning_module,
@@ -36,6 +42,18 @@ class PLCSTrainingRunner(BaseTrainingRunner):
     ) -> pl.LightningModule:
         return build_plcs_lightning_module(config, steps_per_epoch=steps_per_epoch)
 
+    def resolve_resume(
+        self, config: TrainingRuntimeConfig, output_dir: Path
+    ) -> str | None:
+        """Refuse to continue on pelvis labels from weights that learned another point."""
+        resume: str | None = super().resolve_resume(config, output_dir)
+        if resume is not None:
+            checkpoint = torch.load(
+                resume, map_location="cpu", weights_only=False, mmap=True
+            )
+            require_pelvis_position(checkpoint, artifact=f"run.resume {resume}")
+        return resume
+
     def maybe_load_init_weights(
         self,
         config: Any,
@@ -54,6 +72,10 @@ class PLCSTrainingRunner(BaseTrainingRunner):
 
             runtime = PLCSTrainingConfig.from_config(lightning_module.config)
             validate_court_coordinate_normalization(
+                checkpoint,
+                artifact="PLCS init_weights checkpoint",
+            )
+            warn_unless_pelvis_position(
                 checkpoint,
                 artifact="PLCS init_weights checkpoint",
             )
