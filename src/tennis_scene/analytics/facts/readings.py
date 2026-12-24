@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.tennis_scene.analytics.facts.contracts import (
     Decision,
+    FactKind,
     FactLedger,
     FactRecord,
     Scope,
@@ -19,6 +20,9 @@ from src.tennis_scene.analytics.facts.policy import (
     PolicyDecision,
     group_fields,
     group_key,
+)
+from src.tennis_scene.analytics.statistics_confirmation import (
+    OUTCOME_DEPENDENT_CONFIRMATION,
 )
 
 if TYPE_CHECKING:
@@ -104,6 +108,27 @@ def admissions(ledger: FactLedger, policy: FactPolicy | None) -> dict[str, Admis
             admission = Admission(digest, decision, basis, reason)
         result[record.id] = admission
     return result
+
+
+def with_one_sided_outcomes(reading: FactReading, ledger: FactLedger) -> FactReading:
+    """Admit the known shot results whose evidence can show only one kind of result.
+
+    Strict rates leave these results out, because each route selects shots by their
+    result. Together the routes cover both kinds: an opposing reply shows a legal shot,
+    a net stop or the point's ending shows a miss. A ball in the net never lands, so
+    the line calls that remain without these routes contain no net error at all.
+    """
+    admission = Admission(
+        reading.policy_sha256, adoption_basis=AdoptionBasis.UNVERIFIED_ESTIMATE,
+        reason=OUTCOME_DEPENDENT_CONFIRMATION,
+    )
+    added = (
+        AdoptedFact(row, admission) for row in ledger.records
+        if row.kind == FactKind.SHOT_OUTCOME and row.prediction is not None
+        and row.hold_reason == OUTCOME_DEPENDENT_CONFIRMATION
+    )
+    records = sorted((*reading.records, *added), key=lambda entry: entry.original.id)
+    return replace(reading, records=tuple(records))
 
 
 def unknown_groups(

@@ -301,6 +301,8 @@ also use contacts from `s4_geometry.v5` or older. Renew the geometry first, beca
 `geometry` on an annotated ingest or reingest the Auto observations. For a reviewed
 sequence, rerun `positioning` and `shot-pose` next, since both pin the geometry. Then
 generate both readings.
+Best estimates made before the practical miss rates counted net errors only need
+`metrics generate --best-estimate` again.
 Republish the Web summary after regeneration.
 
 The best-estimate rules apply when binding statistics. The published annotations and
@@ -348,6 +350,12 @@ the evidence rows stay intact.
   of the final flight arc, after any net touch. Use constant horizontal velocity
   and gravity of 9.81 m/s² until the ball centre reaches the radius. Keep the
   hold if the samples lack point attribution or no future ground crossing exists.
+- Count every shot with a known result in the practical values of the shot error rates.
+  An opposing reply shows a legal shot. A net stop or the adjudicated ending of the point
+  shows a miss. A ball in the net never lands, so line calls alone would leave net errors
+  out of every rate. Each of these routes can show only one kind of result, so the value
+  of the cell itself still excludes them and gives a range. The practical estimate reports
+  them as `unverified_estimate`, like a reading with a fact policy.
 - For a held hitter, use the highest scored S2 candidate, including a root-only
   observation. Resolve the global ID from the nearest identified interval of the
   same track in the clip. Use the closest stable roster containing that player
