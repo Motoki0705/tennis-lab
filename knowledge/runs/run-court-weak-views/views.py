@@ -47,47 +47,51 @@ def view_geometry(
     }
 
 
+def record_view(record: dict[str, Any]) -> dict[str, Any]:
+    """Describe the target court of one planned or rendered sample."""
+    court = record["target_court"]["binding"]["court_instance_id"]
+    (projection,) = (
+        p for p in record["projection"]["courts"] if p["court_instance_id"] == court
+    )
+    classes = sorted(projection["classes"], key=lambda item: item["class_id"])
+    if [item["class_name"] for item in classes] != list(GROUND_COURT_KP_NAMES):
+        raise ValueError("Synthetic keypoints are not in camera-view KP14 order.")
+    points = [item["points"][0] for item in classes]
+    camera = record["camera"]
+    pose = np.asarray(camera["camera_to_scene"]).reshape(4, 4)
+    visible = [p["renderer_visible"] is True for p in points]
+    return {
+        "court": court,
+        "width": camera["width"],
+        "height_px": camera["height"],
+        "uv": [p["uv"] if s else None for p, s in zip(points, visible, strict=True)],
+        "in_frame": sum(p["in_frame"] for p in points),
+        "visible": sum(visible),
+        **view_geometry(
+            np.asarray([p["scene_xyz_m"] for p in points]),
+            pose[:3, 3],
+            camera["width"],
+            camera["intrinsics"][0],
+        ),
+    }
+
+
 def _read_store(job: tuple[str, str, dict[str, str]]) -> list[dict[str, Any]]:
     scene, root, split_of = job
     store = open_court_store(Path(root))
-    rows = []
-    for index in range(len(store)):
-        record = store.record(index)
-        court = record["target_court"]["binding"]["court_instance_id"]
-        (projection,) = (
-            p for p in record["projection"]["courts"] if p["court_instance_id"] == court
-        )
-        classes = sorted(projection["classes"], key=lambda item: item["class_id"])
-        if [item["class_name"] for item in classes] != list(GROUND_COURT_KP_NAMES):
-            raise ValueError("Synthetic keypoints are not in camera-view KP14 order.")
-        points = [item["points"][0] for item in classes]
-        camera = record["camera"]
-        pose = np.asarray(camera["camera_to_scene"]).reshape(4, 4)
-        visible = [item["renderer_visible"] is True for item in classes]
-        rows.append(
-            {
-                "id": record["sample_id"],
-                "scene": scene,
-                "split": split_of[record["trajectory_group_id"]],
-                "group": record["trajectory_group_id"],
-                "store": root,
-                "index": index,
-                "width": camera["width"],
-                "height_px": camera["height"],
-                "uv": [
-                    p["uv"] if seen else None
-                    for p, seen in zip(points, visible, strict=True)
-                ],
-                "visible": sum(visible),
-                **view_geometry(
-                    np.asarray([p["scene_xyz_m"] for p in points]),
-                    pose[:3, 3],
-                    camera["width"],
-                    camera["intrinsics"][0],
-                ),
-            }
-        )
-    return rows
+    records = [store.record(index) for index in range(len(store))]
+    return [
+        {
+            "id": record["sample_id"],
+            "scene": scene,
+            "split": split_of[record["trajectory_group_id"]],
+            "group": record["trajectory_group_id"],
+            "store": root,
+            "index": index,
+            **record_view(record),
+        }
+        for index, record in enumerate(records)
+    ]
 
 
 def synthetic_views(pool: Path) -> list[dict[str, Any]]:
