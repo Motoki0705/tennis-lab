@@ -138,6 +138,9 @@ def shot_motions(
         center = contact[0] * fps if not isinstance(contact, str) else float(frame)
         start = max(shown[0], ceil(center + SHOT_WINDOW_S[0] * fps))
         stop = min(shown[1], floor(center + SHOT_WINDOW_S[1] * fps) + 1)
+        if not start <= center <= stop - 1:
+            # The slot shows somebody else at the fitted time, a few frames from the annotated one.
+            return "identity_map_unresolved"
         motion = motions.get(row["clip_id"])
         if motion is None:
             motion = motions[row["clip_id"]] = BodyMotion.from_block(

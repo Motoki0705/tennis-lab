@@ -240,6 +240,9 @@ def test_shots_without_a_drawable_hitter_are_named_and_left_out() -> None:
     # Frames before 50 show another person in the same slot.
     [shot] = motions.shots
     assert (shot.shot_id, shot.start_frame, shot.frames) == ("s-3", 50, 29)
+    # The fitted contact falls before the hitter's own frames begin.
+    early = _set([_shot(3, 1, 1, 51)], identities=swapped, geometries={3: _fitted(48.5)})
+    assert early.missing_reason_by_shot == {"s-3": "identity_map_unresolved"} and early.shots == []
     held = _set([_shot(3, 1, 1, 60)], ends=lambda _: (None, None, "conflicting_team_ends"))
     assert held.missing_reason_by_shot == {"s-3": "conflicting_team_ends"} and decompress(b64decode(held.payload)) == b""
     with pytest.raises(ValueError, match="different tracks"):
