@@ -266,6 +266,34 @@ def test_estimate_total_steps_rejects_unresolved_count() -> None:
 # ---------------------------------------------------------------------------
 
 
+class _OneStepTrainer:
+    """What the trainer reports when a trial run limits it to a single batch."""
+
+    estimated_stepping_batches = 1
+
+
+@pytest.mark.parametrize("trial", ["dry_run", "fast_dev_run"])
+def test_trial_run_takes_the_first_step_of_the_real_warmup(trial: str) -> None:
+    config = _config(steps_per_epoch=None, warmup_steps=200)
+    cast(dict[str, object], config["run"])[trial] = True
+    module = _TinyModule(config)
+    module._trainer = cast(Any, _OneStepTrainer())
+    real = _TinyModule(_config(max_epochs=4, steps_per_epoch=100, warmup_steps=200))
+
+    first_rates = [
+        _configure_optimizer(m)["optimizer"].param_groups[0]["lr"] for m in (module, real)
+    ]
+
+    assert first_rates[0] == first_rates[1] == pytest.approx(0.01 * module.learning_rate)
+
+
+def test_a_real_run_that_ends_inside_its_warmup_is_refused() -> None:
+    module = _TinyModule(_config(steps_per_epoch=None, warmup_steps=200))
+    module._trainer = cast(Any, _OneStepTrainer())
+    with pytest.raises(RuntimeError, match="warmup_steps must be less than"):
+        module.configure_optimizers()
+
+
 def test_configure_optimizers_step_interval_no_warmup() -> None:
     m = _TinyModule(_config(max_epochs=2, steps_per_epoch=5))
     cfg = _configure_optimizer(m)
