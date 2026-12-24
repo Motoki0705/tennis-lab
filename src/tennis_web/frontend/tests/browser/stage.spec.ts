@@ -254,6 +254,54 @@ test("a motion that cannot be read says why, and is read again on request", asyn
   await expect(stage(page).getByRole("status")).toHaveCount(0);
 });
 
+test("the court and the figure do not wait for the motion of the point, which is said to be on its way", async ({ page }) => {
+  await atRest(page);
+  let arrive = () => {};
+  const held = new Promise<void>((done) => { arrive = done; });
+  await page.route("**/api/matches/*/points/*/motion*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const figure = page.waitForResponse("**/body/body.bin*");
+  await page.goto("/matches/demo-001?player=A1&point=demo-001-p5");
+  expect((await figure).ok()).toBe(true);
+  await expect(stage(page).locator("canvas")).toBeVisible();
+  await expect(stage(page).getByRole("status")).toHaveText("3Dの動きを読み込んでいます");
+  await expect(replay(page)).toHaveCount(0);
+  arrive();
+  await expect(replay(page)).toBeVisible();
+  await expect(stage(page).getByRole("status")).toHaveCount(0);
+});
+
+test("the court and the studio come back without building their shaders again", async ({ page }) => {
+  await atRest(page);
+  await page.addInitScript(() => {
+    const { prototype } = WebGL2RenderingContext;
+    const { linkProgram } = prototype;
+    Object.assign(window, { shadersBuilt: 0 });
+    prototype.linkProgram = function (program) {
+      (window as unknown as { shadersBuilt: number }).shadersBuilt++;
+      linkProgram.call(this, program);
+    };
+  });
+  const built = () => page.evaluate(() => (window as unknown as { shadersBuilt: number }).shadersBuilt);
+  await openAsFirstPlayer(page);
+  // Each takes the place of the other as a whole: the ground, the lights and the figures.
+  const thereAndBack = async () => {
+    await jump(page, "サーブ");
+    await expect(page.getByTestId("player-tag").first()).toBeVisible(MANY_FRAMES);
+    await expectPicture(page);
+    await jump(page, "フォーム");
+    await expect(page.getByTestId("measure-a")).toBeVisible(MANY_FRAMES);
+    await expectPicture(page);
+  };
+  await thereAndBack();
+  const once = await built();
+  expect(once).toBeGreaterThan(0);
+  await thereAndBack();
+  expect(await built()).toBe(once);
+});
+
 test("figures that cannot be read say so until they are read", async ({ page }) => {
   await atRest(page);
   const figures = "**/body/body.bin*";

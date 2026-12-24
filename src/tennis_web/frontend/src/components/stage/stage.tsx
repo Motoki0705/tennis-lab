@@ -3,6 +3,7 @@
 import { ArrowLeft, Maximize2, Minimize2, Play, RotateCcw, Undo2 } from "lucide-react";
 import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { StageBackdrop } from "@/components/court/court-backdrop";
 import { formValue } from "@/lib/analysis/form";
 import type { AnalysisPage, PointView } from "@/lib/analysis/page-model";
 import type { PlayerCard } from "@/lib/analysis/players";
@@ -15,6 +16,7 @@ import { pointPaths } from "@/lib/stage/section-scenes";
 import { cn } from "@/lib/utils";
 
 import { LabelBoard } from "./labels";
+import { canDraw3D } from "./prepare";
 import { ReplayControls } from "./replay-controls";
 import { FlatCourt, FlatForm } from "./stage-flat";
 import { StageNotice } from "./stage-notice";
@@ -24,7 +26,7 @@ import type { Shot } from "./three/stage-canvas";
 import { useCanFillScreen, useCoarsePointer, useReducedMotion } from "./use-media";
 import { usePointClip } from "./use-motion";
 import { useSettled } from "./use-settled";
-import { useFolded, useHeight } from "./use-size";
+import { useFolded, useHeight, useSize } from "./use-size";
 import { useStageWorld } from "./use-stage-world";
 import { useSwing } from "./use-swing";
 
@@ -58,17 +60,6 @@ const NO_3D = {
   failed: "3Dを表示できなかったため、図で示します。",
 };
 
-/** True when the browser can draw 3D. The probe is released at once. */
-function detectWebGL(): boolean {
-  try {
-    const gl = document.createElement("canvas").getContext("webgl2");
-    gl?.getExtension("WEBGL_lose_context")?.loseContext();
-    return gl !== null;
-  } catch {
-    return false;
-  }
-}
-
 class Boundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
@@ -95,6 +86,13 @@ function useKept<T>(value: T, keep: boolean): T {
   const [last, setLast] = useState(value);
   if (!keep && last !== value) setLast(value);
   return keep ? last : value;
+}
+
+/** How often the value has changed since the first one. */
+function useChanges<T>(value: T): number {
+  const [seen, setSeen] = useState({ value, changes: 0 });
+  if (seen.value !== value) setSeen({ value, changes: seen.changes + 1 });
+  return seen.changes;
 }
 
 /** Room for the caption and for the controls until they are on the page and measured. */
@@ -158,6 +156,9 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
   const [attempt, setAttempt] = useState(0);
   const fail = useCallback(() => setPhase("failed"), []);
   const { World } = useStageWorld(phase === "ready", fail);
+  const in3D = phase === "checking" || phase === "ready";
+  const [drawn3D, setDrawn3D] = useState(false);
+  const onDrawn = useCallback(() => setDrawn3D(true), []);
   const [figures, setFigures] = useState<"waiting" | "ready" | "failed">("waiting");
   const [figureAttempt, setFigureAttempt] = useState(0);
   const [wheelZoom, setWheelZoom] = useState(false);
@@ -169,11 +170,12 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
   const [board] = useState(() => new LabelBoard());
   // On a phone the stage can be folded away: nothing plays, changes or is read for it until it is back.
   const folded = useFolded(host, phase);
+  const size = useSize(host, in3D && !drawn3D);
   const content = useKept(wanted, folded);
 
   // The check reads the browser, so it runs after mounting.
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => setPhase(detectWebGL() ? "ready" : "no-webgl"), [attempt]);
+  useEffect(() => setPhase(canDraw3D(attempt > 0) ? "ready" : "no-webgl"), [attempt]);
   useEffect(() => {
     const onChange = () => setFull(document.fullscreenElement !== null && document.fullscreenElement === host.current);
     document.addEventListener("fullscreenchange", onChange);
@@ -183,6 +185,8 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
   const scene = content.kind === "shots" ? content.scene : null;
   const form = content.kind === "form" ? content.scene : null;
   const replay = content.kind === "replay" ? content : null;
+  const place = form ? "studio" : "court";
+  const cuts = useChanges(place);
   // Each measure of a form is looked at from its own side, so it is a scene of its own for the camera.
   const sceneId = scene?.id ?? (form ? `${form.id}:${form.measure}` : replay!.id);
   const [own, change] = useOwn(sceneId);
@@ -258,8 +262,8 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
     const beside = content.kind === "form" ? 20 : 8;
     return { top: top + 14, bottom: bottom + 16, left: beside, right: beside };
   }, [content.kind, top, bottom]);
+  const stillCourt = useMemo(() => (place === "court" ? <StageBackdrop size={size && { ...size, covered }} /> : null), [place, size, covered]);
   const reading = (form ? waiting : motion) ?? { status: "idle" as const };
-  const in3D = phase === "checking" || phase === "ready";
   const notice = (
     <StageNotice
       motion={reading}
@@ -279,7 +283,11 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
           <p role="status" className="max-w-44 shrink-0 text-right text-[11px] leading-snug text-muted-foreground">
             {NO_3D[phase]}
             {phase !== "no-webgl" && (
-              <button type="button" onClick={() => (reload ? window.location.reload() : setAttempt((n) => n + 1))}
+              <button type="button" onClick={() => {
+                if (reload) return window.location.reload();
+                setDrawn3D(false);
+                setAttempt((n) => n + 1);
+              }}
                 className="mt-1 ml-auto flex min-h-9 items-center gap-1 rounded-full border px-3 text-foreground">
                 <RotateCcw className="size-3.5" aria-hidden />{reload ? "ページを読み込み直す" : "3Dをもう一度試す"}
               </button>
@@ -297,13 +305,13 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
     );
   }
 
-  const place = form ? "studio" : "court";
   const hiddenId = player && !form && courtView === "eyes" ? player.id : null;
   const values = form && { a: valueText(form, 0), b: valueText(form, 1) };
   return (
     <div ref={host} inert={folded} className="relative isolate h-full overflow-hidden bg-background select-none" data-testid="stage" data-stage-phase={phase} data-stage-scene={sceneId}
       onPointerDown={() => setWheelZoom(true)} onPointerLeave={() => setWheelZoom(false)}>
-      <div className="absolute inset-0" aria-hidden>
+      {stillCourt}
+      <div className={cn("absolute inset-0 transition-opacity duration-500 motion-reduce:transition-none", !drawn3D && "opacity-0")} aria-hidden>
         {phase === "ready" && World && (
           <Boundary key={attempt} onError={fail}>
             <World
@@ -318,6 +326,7 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
               moment={form ? null : moment}
               shots={drawn && { ...drawn, focusId, coarse, onHover: setHovered, onPick: setPicked }}
               form={form && swing && { scene: form, swing, view: formViewId, layout, coarse, onPick: onFormShot }}
+              onDrawn={onDrawn}
               onLost={() => setPhase("lost")}
               figureAttempt={figureAttempt}
               onFigures={setFigures}
@@ -326,7 +335,7 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
         )}
       </div>
       {/* Going from the court to the studio is a cut through the dark. */}
-      <div key={place} aria-hidden className="pointer-events-none absolute inset-0 animate-out bg-background fill-mode-forwards duration-500 fade-out motion-reduce:hidden" />
+      {cuts > 0 && <div key={cuts} aria-hidden className="pointer-events-none absolute inset-0 animate-out bg-background fill-mode-forwards duration-500 fade-out motion-reduce:hidden" />}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         {scene && <ZoneLabels scene={scene} board={board} />}
         {form ? <FormLabels scene={form} values={values!} named={layout === "beside"} board={board} /> : <PlayerTags players={page.players} selectedId={player?.id ?? null} board={board} />}

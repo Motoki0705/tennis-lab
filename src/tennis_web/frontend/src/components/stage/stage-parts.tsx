@@ -79,7 +79,7 @@ export function SetMark({ of, className }: { of: "a" | "b"; className?: string }
 
 export function PlayerTags({ players, selectedId, board }: { players: readonly PlayerCard[]; selectedId: string | null; board: LabelBoard }) {
   return players.map((player) => (
-    <div key={player.id} ref={board.ref(`player:${player.id}`)} className="pointer-events-none absolute top-0 left-0" aria-hidden>
+    <div key={player.id} ref={board.ref(`player:${player.id}`)} className="pointer-events-none absolute top-0 left-0" aria-hidden data-testid="player-tag">
       <span className={cn("flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] leading-3.5 font-medium whitespace-nowrap lg:px-2 lg:text-[11px] lg:leading-4",
         player.id === selectedId ? "bg-primary text-primary-foreground" : "bg-black/55 text-foreground ring-1 ring-white/10")}>
         {player.side && <span className="size-1.5 rounded-full" style={{ background: player.id === selectedId ? "currentColor" : PAIR_COLOR[player.side] }} />}

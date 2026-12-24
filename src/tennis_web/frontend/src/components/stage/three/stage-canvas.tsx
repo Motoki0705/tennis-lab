@@ -10,6 +10,7 @@ import type { LabelBoard } from "../labels";
 import { CameraDirector } from "./director";
 import type { LiveCast } from "./live-cast";
 import { COURT_REACH, NightCourt, NightLights, STUDIO_REACH } from "./night-court";
+import { keepShaders, Prepared } from "./shaders";
 import { Studio } from "./studio";
 
 /** How the camera is held: a fixed view, along with a player, or through a player's eyes. */
@@ -139,11 +140,13 @@ function LabelProjector({ board }: { board: LabelBoard }) {
  * and whatever the scene puts there. Children use metres with z up; the root
  * group turns them into three.js's y-up world. It draws on demand only.
  */
-export function StageCanvas({ live, board, camera, background, onLost, children }: {
+export function StageCanvas({ live, board, camera, background, onDrawn, onLost, children }: {
   live: LiveCast;
   board: LabelBoard;
   camera: StageCameraProps;
   background: string;
+  /** Told when the court, or the studio, is in the picture. */
+  onDrawn: () => void;
   onLost: () => void;
   children: ReactNode;
 }) {
@@ -155,14 +158,15 @@ export function StageCanvas({ live, board, camera, background, onLost, children 
       dpr={[1, 2]}
       gl={{ antialias: true, powerPreference: "high-performance" }}
       camera={{ fov: 34, near: 0.1, far: 160, position: [0, 9, 26] }}
-      onCreated={({ gl, scene }) => {
+      onCreated={({ gl, scene, camera: seen }) => {
         scene.background = new THREE.Color(background);
+        keepShaders({ gl, scene, camera: seen });
         gl.domElement.addEventListener("webglcontextlost", onLost, { once: true });
       }}
     >
       <NightLights key={camera.place} reach={camera.place === "court" ? COURT_REACH : STUDIO_REACH} />
       <group rotation={[-Math.PI / 2, 0, 0]}>
-        {camera.place === "court" ? <NightCourt /> : <Studio />}
+        <Prepared key={camera.place} onReady={onDrawn}>{camera.place === "court" ? <NightCourt /> : <Studio />}</Prepared>
         {children}
       </group>
       <StageCamera {...camera} live={live} />

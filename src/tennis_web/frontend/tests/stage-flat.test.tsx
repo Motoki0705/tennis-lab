@@ -1,16 +1,21 @@
 /**
- * The 2D stand-in of the stage, for a browser that cannot draw 3D: the same
- * scenes, seen from above on the court and as line figures for a swing.
+ * What stands in for the 3D of the stage. For a browser that cannot draw it:
+ * the same scenes, seen from above on the court and as line figures for a
+ * swing. Until it is there: the still court.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { PerspectiveCamera, Vector3 } from "three";
 
+import { StageBackdrop } from "../src/components/court/court-backdrop";
 import { FlatCourt, FlatForm } from "../src/components/stage/stage-flat";
 import { formMeasures, formValue } from "../src/lib/analysis/form";
 import { changeFormChoice, formStudy } from "../src/lib/analysis/form-study";
+import { COURT } from "../src/lib/court/geometry";
 import { demoShotMotions } from "../src/lib/demo/motion";
 import { shotClips } from "../src/lib/motion/clip";
+import { coveredShares, fitView, rallyBox, standingView } from "../src/lib/stage/camera";
 import { formScene } from "../src/lib/stage/form-scene";
 import type { SceneShot } from "../src/lib/stage/scene";
 import { pointPaths, sectionScene, SHOT_SECTIONS } from "../src/lib/stage/section-scenes";
@@ -103,4 +108,32 @@ test("the numbers of two swings never stand on the same spot", async () => {
     }
   }
   assert.ok(crowded > 0);
+});
+
+test("until the 3D is there the still court stands where its first view will show it", () => {
+  const { doublesHalfWidth: D, halfLength: L } = COURT;
+  const corners = (html: string) => [...html.matchAll(/data-still-court.*?<path d="M([^Z]+)Z"/g)].map(([, path]) => path.split("L").map((point) => point.split(" ").map(Number)));
+  // The stage beside the text on two screens, above it on a phone and on an open foldable, in pixels.
+  for (const [width, height] of [[950, 724], [1424, 944], [390, 363], [700, 387]]) {
+    const covered = { top: 62, bottom: 104, left: 8, right: 8 };
+    const camera = new PerspectiveCamera(0, width / height, 0.1, 160);
+    const { position, target, fovDeg } = fitView(standingView("behind", "A", rallyBox("A")), width / height, coveredShares(covered, width, height));
+    camera.fov = fovDeg;
+    camera.up.set(0, 0, 1);
+    camera.position.set(...position);
+    camera.lookAt(...target);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    const [drawn, ...others] = corners(renderToStaticMarkup(<StageBackdrop size={{ width, height, covered }} />));
+    assert.equal(others.length, 0);
+    ([[-D, -L], [D, -L], [D, L], [-D, L]] as const).forEach(([x, y], i) => {
+      const seen = new Vector3(x, y, 0).project(camera);
+      const apart = Math.hypot(((seen.x + 1) / 2) * width - drawn[i][0], ((1 - seen.y) / 2) * height - drawn[i][1]);
+      assert.ok(apart < 0.5, `corner ${i} of ${width}×${height} is ${apart.toFixed(1)} px off`);
+    });
+  }
+  // Before the size is known there is one for a high and one for a low stage; the page shows either.
+  const usual = renderToStaticMarkup(<StageBackdrop />);
+  assert.equal(corners(usual).length, 2);
+  assert.equal(new Set([...usual.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id)).size, 2);
 });

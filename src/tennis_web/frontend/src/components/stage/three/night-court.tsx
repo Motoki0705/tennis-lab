@@ -51,7 +51,7 @@ function groundMaterial(): THREE.MeshLambertMaterial {
   return material;
 }
 
-function netMaterial(): THREE.ShaderMaterial {
+export function netMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { uColor: { value: new THREE.Color(STAGE.net) } },

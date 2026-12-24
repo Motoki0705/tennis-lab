@@ -40,9 +40,9 @@ export async function jump(page: Page, chip: string): Promise<void> {
 /** The scene on the stage, by its id. */
 export const expectScene = (page: Page, id: string | RegExp) => expect(stage(page)).toHaveAttribute("data-stage-scene", id);
 
-/** How many clearly different colours the 3D picture has, without the text that floats over it. An empty one has a few at most. */
+/** How many clearly different colours the 3D picture has, without the text that floats over it and the still court under it. An empty one has a few at most. */
 export async function stageColors(page: Page): Promise<number> {
-  const picture = await stage(page).screenshot({ style: "[data-testid=stage] > :not(:first-child) { visibility: hidden !important }" });
+  const picture = await stage(page).screenshot({ style: "[data-testid=stage] > :not(:has(canvas)) { visibility: hidden !important }" });
   return page.evaluate(async (data) => {
     const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
     const canvas = new OffscreenCanvas(160, 100);

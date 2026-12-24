@@ -12,6 +12,7 @@ import { FormLayer } from "./form-layer";
 import { LiveCast } from "./live-cast";
 import { ReplayLayer } from "./replay-layer";
 import { loadRigAsset, type RigAsset } from "./rig-asset";
+import { Prepared } from "./shaders";
 import { ShotsLayer } from "./shots-layer";
 import { StageCanvas, type StageCameraProps } from "./stage-canvas";
 
@@ -26,6 +27,8 @@ export interface StageWorldProps {
   shots: Omit<ComponentProps<typeof ShotsLayer>, "board"> | null;
   /** Two swings in the studio. */
   form: Omit<ComponentProps<typeof FormLayer>, "board" | "asset" | "players"> | null;
+  /** Told when the first picture is there. */
+  onDrawn: () => void;
   onLost: () => void;
   /** Changing it reads the figures again after a failure. */
   figureAttempt: number;
@@ -34,7 +37,7 @@ export interface StageWorldProps {
 }
 
 /** Everything the page draws in 3D, in one lazily loaded piece. */
-export default function StageWorld({ camera, board, players, selectedId, hiddenId, moment, shots, form, onLost, figureAttempt, onFigures }: StageWorldProps) {
+export default function StageWorld({ camera, board, players, selectedId, hiddenId, moment, shots, form, onDrawn, onLost, figureAttempt, onFigures }: StageWorldProps) {
   const [live] = useState(() => new LiveCast());
   const [asset, setAsset] = useState<RigAsset | null>(null);
   const wanted = (moment !== null || form !== null) && asset === null;
@@ -54,10 +57,14 @@ export default function StageWorld({ camera, board, players, selectedId, hiddenI
     };
   }, [wanted, figureAttempt, onFigures]);
   return (
-    <StageCanvas live={live} board={board} camera={camera} background={STAGE.background} onLost={onLost}>
-      {shots && <ShotsLayer {...shots} board={board} />}
-      {moment && asset && <ReplayLayer key={moment.clip.pointId} asset={asset} {...moment} players={players} selectedId={selectedId} hiddenId={hiddenId} live={live} board={board} />}
-      {form && asset && <FormLayer key={form.scene.id} asset={asset} {...form} players={players} board={board} />}
+    <StageCanvas live={live} board={board} camera={camera} background={STAGE.background} onDrawn={onDrawn} onLost={onLost}>
+      {shots && <Prepared key="shots"><ShotsLayer {...shots} board={board} /></Prepared>}
+      {moment && asset && (
+        <Prepared key={`replay:${moment.clip.pointId}`}>
+          <ReplayLayer asset={asset} {...moment} players={players} selectedId={selectedId} hiddenId={hiddenId} live={live} board={board} />
+        </Prepared>
+      )}
+      {form && asset && <Prepared key={`form:${form.scene.id}`}><FormLayer asset={asset} {...form} players={players} board={board} /></Prepared>}
     </StageCanvas>
   );
 }

@@ -1,3 +1,4 @@
+import { StageWarmUp } from "@/components/stage/stage-warm-up";
 import { buildMatchIds } from "@/lib/data";
 
 export async function generateStaticParams() {
@@ -5,5 +6,10 @@ export async function generateStaticParams() {
 }
 
 export default function MatchLayout({ children }: LayoutProps<"/matches/[matchId]">) {
-  return children;
+  return (
+    <>
+      <StageWarmUp />
+      {children}
+    </>
+  );
 }

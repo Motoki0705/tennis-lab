@@ -1,8 +1,9 @@
+import { StageBackdrop } from "@/components/court/court-backdrop";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { MenuButton } from "./top-bar";
 
-/** The match page while it loads: the bar with the menu, the dark stage and the text, each already in its place. */
+/** The match page while it loads: the bar with the menu, the court and the text, each already in its place. */
 export function MatchLoading() {
   return (
     <div className="match-frame">
@@ -11,8 +12,9 @@ export function MatchLoading() {
         <Skeleton className="h-5 w-40 rounded-md" />
       </div>
       <div className="wide:grid wide:grid-cols-[minmax(0,1fr)_var(--panel-w)]">
-        <div className="grid h-(--stage-h) place-items-center border-b wide:h-[calc(100svh-var(--bar-h))] wide:border-b-0">
-          <p role="status" className="text-sm text-muted-foreground">試合を読み込んでいます</p>
+        <div className="relative h-(--stage-h) border-b wide:h-[calc(100svh-var(--bar-h))] wide:border-b-0">
+          <StageBackdrop />
+          <p role="status" className="absolute inset-x-0 bottom-4 text-center text-sm text-muted-foreground wide:bottom-8">試合を読み込んでいます</p>
         </div>
         <div aria-hidden className="flex flex-col gap-4 px-4 pt-5 sm:px-6 wide:border-l wide:px-5">
           <Skeleton className="h-9 w-full rounded-full" />
