@@ -23,6 +23,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
     has_scene_index_schema,
     read_component_descriptor,
 )
+from src.tennis_scene.pipeline.storage.scene_source import scene_videos
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.triangulation import PointRejection
 from src.utils.schema.player import COCO17_SKELETON, COCO_KP_NAMES
@@ -34,6 +35,7 @@ SCHEMAS = {
     "pose_estimation": ("person_poses", (1, 2)),
     "player_association": ("person_identities", (2, 3)),
     "player_triangulation": ("player_skeletons", (1,)),
+    "multiview_scene_inputs": ("multiview_scene_inputs", (1,)),
 }
 
 
@@ -54,7 +56,7 @@ class PoseReviewStore:
         if not has_scene_index_schema(self.document):
             raise ValueError("Unsupported scene index schema")
         source = self.document["source"]
-        self.videos = {video["camera_id"]: video for video in source["videos"]}
+        self.videos = {video["camera_id"]: video for video in scene_videos(self.root, source)}
         if not self.videos or len(self.videos) != len(source["videos"]):
             raise ValueError("Scene source requires unique cameras")
         first = source["videos"][0]
@@ -108,13 +110,22 @@ class PoseReviewStore:
             self.faces = faces.tolist()
             self._remember(topology)
         identities = self.payloads.get("player_association")
-        self.people = sorted(int(value) for value in np.unique(identities["player_ids"]) if value >= 0) if identities is not None else []
+        # A multi-view match names its people by 3D tracking: body views, GVHMR, joints and
+        # placement use those IDs. The per-camera association in the same store does not.
+        tracked = self.payloads.get("multiview_scene_inputs")
+        self.tracked: dict[str, Any] | None = tracked["people"] if tracked is not None else None
         recovered = self.payloads.get("gvhmr")
-        if recovered is not None:
-            self.people = sorted(set(self.people) | {int(body["person_id"]) for body in recovered["bodies"]})
+        bodies = {int(body["person_id"]) for body in recovered["bodies"]} if recovered is not None else set()
+        if self.tracked is not None:
+            self.people = [int(value) for value in self.tracked["grouped"]["identities"]]
+            if not bodies <= set(self.people):
+                raise ValueError("Recovered bodies are not among the tracked people")
+        else:
+            self.people = sorted(int(value) for value in np.unique(identities["player_ids"]) if value >= 0) if identities is not None else []
+            self.people = sorted(set(self.people) | bodies)
         placement = self.payloads.get("body_placement")
         self.players = placement["players"] if placement is not None else None
-        if self.players is not None and (identities is None or len(self.people) != len(self.players["position"])):
+        if self.players is not None and ((identities is None and self.tracked is None) or len(self.people) != len(self.players["position"])):
             raise ValueError("Cannot map saved placement rows to identified people")
         self._validate_axes()
 
@@ -136,6 +147,13 @@ class PoseReviewStore:
             expected = tracks.shape if version == 2 else (*tracks.shape, self.frame_count)
             if np.asarray(identities["player_ids"]).shape != expected:
                 raise ValueError("Identity schema disagrees with source frame axis")
+        if self.tracked is not None:
+            raw, first = self.tracked["raw"], next(iter(self.videos.values()))
+            shape = (len(self.videos), self.frame_count, len(self.people))
+            if raw["camera_ids"] != list(self.videos) or raw["uv_px"].shape != (*shape, 17, 2) or raw["confidence"].shape != (*shape, 17) or raw["observed"].shape != shape or raw["boxes_xys"].shape != (*shape, 3) or not np.array_equal(raw["local_track_ids"], np.broadcast_to(self.people, (shape[0], shape[2]))):
+                raise ValueError("Tracked people disagree with source camera/frame axes")
+            if raw["size"] != [first["width"], first["height"]] or raw["fps"] != self.fps:
+                raise ValueError("Tracked people source size/fps disagree")
         for camera, video in self.videos.items():
             pose = self.payloads.get(f"pose_estimation/{camera}")
             if pose is not None:
@@ -181,11 +199,9 @@ class PoseReviewStore:
             vertices = self.players["vertices_local"]
             if vertices is not None and vertices.shape != (*expected, 6890, 3):
                 raise ValueError("Saved SMPL vertices must match person/source frame axes")
-        skeleton = self.payloads.get("player_triangulation")
-        if skeleton is not None and skeleton["skeleton"] is not None:
-            value = skeleton["skeleton"]
-            if value["positions"].shape != (len(self.people), self.frame_count, 17, 3) or value["valid"].shape != (len(self.people), self.frame_count, 17) or value["reasons"].shape != value["valid"].shape or value["valid"].dtype != bool:
-                raise ValueError("Triangulated joints disagree with person/source frame axes")
+        joints = self._skeleton()
+        if joints is not None and (joints["positions"].shape != (len(self.people), self.frame_count, 17, 3) or joints["valid"].shape != (len(self.people), self.frame_count, 17) or joints["reasons"].shape != joints["valid"].shape or joints["valid"].dtype != bool):
+            raise ValueError("Triangulated joints disagree with person/source frame axes")
         recovered = self.payloads.get("gvhmr")
         if recovered is not None and "body_view_selection" in self.payloads:
             for body in recovered["bodies"]:
@@ -195,12 +211,25 @@ class PoseReviewStore:
                         if request is None or index is None or camera != body["camera_id"]:
                             raise ValueError("GVHMR sample has no matching saved input frame/view")
 
+    def _skeleton(self) -> dict[str, Any] | None:
+        """The saved 3D joints that body placement used."""
+        source = self.tracked if self.tracked is not None else self.payloads.get("player_triangulation")
+        joints: dict[str, Any] | None = source["skeleton"] if source is not None else None
+        return joints
+
     def _person_row(self, person: int) -> int:
         if person not in self.people:
             raise ValueError("Unknown person")
         return self.people.index(person)
 
     def observation(self, person: int, camera: str, frame: int) -> dict[str, Any]:
+        if self.tracked is not None:
+            raw = self.tracked["raw"]
+            view, row = raw["camera_ids"].index(camera), self._person_row(person)
+            if not raw["observed"][view, frame, row]:
+                return {"state": "unobserved", "joints": None, "box": None, "track_id": None}
+            joints = np.column_stack((raw["uv_px"][view, frame, row], raw["confidence"][view, frame, row]))
+            return {"state": "observed", "joints": joints.tolist(), "box": raw["boxes_xys"][view, frame, row].tolist(), "track_id": person}
         pose = self.payloads.get(f"pose_estimation/{camera}")
         identities = self.payloads.get("player_association")
         if pose is None or identities is None:
@@ -261,22 +290,21 @@ class PoseReviewStore:
             placement = {"root_valid": root, "heading_valid": heading, "smpl_valid": mesh, "reason_code": reason, "reason": "valid" if reason == 0 else "/".join(names) if names else f"unknown_code_{reason}", "position": p["position"][row, frame].tolist() if root else None, "yaw": float(p["yaw"][row, frame]) if heading else None, "reprojection_px": float(p["mesh_reprojection_px"][row, frame]) if mesh else None}
             if mesh and p["vertices_local"] is not None:
                 vertices = placed_vertices(p["vertices_local"][row, frame], p["global_orient"][row, frame], float(p["yaw"][row, frame]), p["position"][row, frame]).tolist()
-        skeleton = self.payloads.get("player_triangulation")
+        s = self._skeleton()
         joints_3d = None
         reasons_3d = None
-        if skeleton is not None and skeleton["skeleton"] is not None:
-            s = skeleton["skeleton"]
+        if s is not None:
             joints_3d = [s["positions"][row, frame, j].tolist() if s["valid"][row, frame, j] else None for j in range(17)]
             reasons_3d = s["reasons"][row, frame].tolist()
         observations = {view: self.observation(person, view, frame) for view in self.videos}
         return {"person": person, "camera": camera, "frame": frame, "seconds": frame / self.fps, "observation": observations[camera], "observations_by_camera": observations, "request_camera": input_camera, "request": request_value, "recovered_camera": recovered_camera, "parameters": parameters, "placement": placement, "vertices": vertices, "joints_3d": joints_3d, "joint_reasons_3d": reasons_3d}
 
     def metadata(self) -> dict[str, Any]:
-        return {"clip_id": self.document["source"]["clip_id"], "store": str(self.root), "index_sha256": self.index_hash, "frame_count": self.frame_count, "fps": self.fps, "people": self.people, "cameras": [{"id": camera, "width": video["width"], "height": video["height"], "media": self.media_status[camera]} for camera, video in self.videos.items()], "artifacts": self.artifacts, "faces": self.faces, "joint_names": COCO_KP_NAMES, "edges": COCO17_SKELETON, "triangulation_rejection_codes": {str(int(reason)): reason.name for reason in PointRejection}, "identity_policy": "historical_static_v2" if "player_association" in self.artifacts and self.artifacts["player_association"]["version"] == 2 else "per_frame_v3" if "player_association" in self.artifacts else "not_saved"}
+        return {"clip_id": self.document["source"]["clip_id"], "store": str(self.root), "index_sha256": self.index_hash, "frame_count": self.frame_count, "fps": self.fps, "people": self.people, "cameras": [{"id": camera, "width": video["width"], "height": video["height"], "media": self.media_status[camera]} for camera, video in self.videos.items()], "artifacts": self.artifacts, "faces": self.faces, "joint_names": COCO_KP_NAMES, "edges": COCO17_SKELETON, "triangulation_rejection_codes": {str(int(reason)): reason.name for reason in PointRejection}, "identity_policy": "multiview_3d_tracking" if self.tracked is not None else "historical_static_v2" if "player_association" in self.artifacts and self.artifacts["player_association"]["version"] == 2 else "per_frame_v3" if "player_association" in self.artifacts else "not_saved"}
 
     def timeline(self, person: int, camera: str) -> dict[str, Any]:
         row = self._person_row(person)
-        observed = [self.observation(person, camera, frame)["state"] == "observed" for frame in range(self.frame_count)] if f"pose_estimation/{camera}" in self.payloads and "player_association" in self.payloads else None
+        observed = [self.observation(person, camera, frame)["state"] == "observed" for frame in range(self.frame_count)] if self.tracked is not None or (f"pose_estimation/{camera}" in self.payloads and "player_association" in self.payloads) else None
         sampled = [self._sample("gvhmr", person, frame)[1] is not None for frame in range(self.frame_count)] if "gvhmr" in self.payloads else None
         return {"observed": observed, "sampled": sampled, "root": self.players["root_valid"][row].tolist() if self.players is not None else None, "mesh": self.players["smpl_valid"][row].tolist() if self.players is not None else None}
 

@@ -37,20 +37,22 @@ if words[:2] == ["--auth", "oauth2"]:
 registry = Path(os.devnull)
 if words[0] == "--config":
     registry, words = Path(words[1]), words[2:]
-known = json.loads(registry.read_text()) if registry.is_file() else {}
+listed = registry.read_text() if registry.is_file() else "{}"
+known = json.loads(listed)
 command, vms = words[0], state["vms"]
 def option(*names):
     return next(words[words.index(name) + 1] for name in names if name in words)
-def keep():
+def replace(path, value, earlier):
     # Other programs read this file at the same time, so never leave it half written.
-    if json.dumps(state) != before:
-        part = server.with_name(f"server.{os.getpid()}")
-        part.write_text(json.dumps(state))
-        os.replace(part, server)
+    if json.dumps(value) != earlier and path != Path(os.devnull):
+        part = path.with_name(f"{path.name}.{os.getpid()}")
+        part.write_text(json.dumps(value))
+        os.replace(part, path)
+def keep():
+    replace(server, state, before)
 def finish(message="", code=0):
     keep()
-    if registry.is_file() or command == "new":
-        registry.write_text(json.dumps(known))
+    replace(registry, known, listed)
     print(message, file=sys.stderr if code else sys.stdout)
     raise SystemExit(code)
 assert os.environ["PYTHON_KEYRING_BACKEND"].endswith("PlaintextKeyring")

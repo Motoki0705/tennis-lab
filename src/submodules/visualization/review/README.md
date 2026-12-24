@@ -37,6 +37,7 @@ readerは以下のschemaを明示的に受け付ける。未知version・checksu
 | body_view_selection | body_view_selection v1 | GVHMRが受けたpixel pose / box / source frame |
 | gvhmr | body_parameters v1（履歴）/ v2（保存HMR2特徴に依存） | camera-local translation m、rotation vector rad、betas。保存版を維持して表示 |
 | player_triangulation | player_skeletons v1 | 推定COCO17 m、joint validity |
+| multiview_scene_inputs | multiview_scene_inputs v1 | 複数カメラ追跡の人物ID、各カメラのpixel pose / box、推定COCO17。あるときは人物・2D観測・3D関節をここから読み、カメラごとの`player_association`は使わない |
 | body_placement | placed_bodies v1 | root / heading / mesh mask、配置拒否code、保存local vertex |
 
 未保存のoptional component・RGB欠損は明示する。配置rowと人物IDを結びつけるidentityが無い場合は推測せず停止する。
