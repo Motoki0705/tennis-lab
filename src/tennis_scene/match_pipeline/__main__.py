@@ -70,6 +70,7 @@ from .ai_annotation import (
     materialize_events,
 )
 from .carry_over import CarriedMatch
+from .clip_stages import ClipStages
 from .deadline import (
     WORKER_FD,
     announce_stage,
@@ -431,74 +432,62 @@ def _run(
             output.court_store,
             output.court_drift_store,
         )
-        geometry = {}
-        geometry_refs = {}
-        for clip in clips:
-            name = clip.inputs.record.clip_name
-            saved = state.run(
-                f"prepare_geometry/{name}",
-                partial(
-                    prepare_geometry,
-                    clip,
-                    pinned,
-                    implementation,
-                    output.ball_positions_json(name),
-                ),
-            )
-            geometry_refs[name] = saved["geometry"]
-            geometry[name] = read_prepared_geometry(clip, ArtifactRef(**geometry_refs[name]))
-
-        state.run(
-            "camera_clock", lambda: build_camera_clock(output, clips, geometry)
-        )
-        match_clock = CameraClock.from_document(
-            json.loads(output.camera_clock_json.read_text())
-        )
-        clocks = {
-            clip.inputs.record.clip_name: match_clock.for_clip(
-                json.loads(clip.inputs.manifest_path.read_text())
-            )
-            for clip in clips
+        # Starting with the longest clips keeps the last workers busy.
+        by_name = {
+            clip.inputs.record.clip_name: clip
+            for clip in sorted(clips, key=lambda clip: -clip.media.source.num_frames)
         }
-        for clip in clips:
-            name = clip.inputs.record.clip_name
-            state.run(
-                f"tracking/{name}",
-                partial(
-                    candidates_and_tracks,
-                    output,
-                    clip,
-                    pinned.side,
-                    clocks[name],
-                    args.players_per_side,
-                ),
+        with ClipStages(state, args.clip_workers) as clip_stages:
+            prepared = clip_stages.run(
+                "prepare_geometry",
+                prepare_geometry,
+                {
+                    name: (clip, pinned, implementation, output.ball_positions_json(name))
+                    for name, clip in by_name.items()
+                },
             )
-
-        scores = {clip.clip_key: clip.score for clip in project.clips}
-        for clip in clips:
-            name = clip.inputs.record.clip_name
-            if carried is None:
-                state.run(
-                    f"annotation_events/{name}",
-                    partial(
-                        materialize_events,
-                        output,
-                        clip,
-                        annotation_dir,
-                        scores[name],
-                        geometry[name],
-                    ),
-                )
+            geometry_refs = {name: saved["geometry"] for name, saved in prepared.items()}
+            geometry = {
+                name: read_prepared_geometry(clip, ArtifactRef(**geometry_refs[name]))
+                for name, clip in by_name.items()
+            }
             state.run(
-                f"ball_3d/{name}",
-                partial(
-                    triangulate,
-                    output,
-                    clip,
-                    geometry[name],
-                    clocks[name],
-                    implementation,
-                ),
+                "camera_clock", lambda: build_camera_clock(output, clips, geometry)
+            )
+            match_clock = CameraClock.from_document(
+                json.loads(output.camera_clock_json.read_text())
+            )
+            clocks = {
+                name: match_clock.for_clip(
+                    json.loads(clip.inputs.manifest_path.read_text())
+                )
+                for name, clip in by_name.items()
+            }
+            clip_stages.run(
+                "tracking",
+                candidates_and_tracks,
+                {
+                    name: (clip, pinned, clocks[name], args.players_per_side)
+                    for name, clip in by_name.items()
+                },
+            )
+            if carried is None:
+                scores = {clip.clip_key: clip.score for clip in project.clips}
+                clip_stages.run(
+                    "annotation_events",
+                    materialize_events,
+                    {
+                        name: (output, clip, annotation_dir, scores[name], geometry[name])
+                        for name, clip in by_name.items()
+                    },
+                )
+            clip_stages.run(
+                "ball_3d",
+                triangulate,
+                {
+                    name: (output, clip, geometry[name], clocks[name], implementation)
+                    for name, clip in by_name.items()
+                },
             )
 
         tracked = workspace / "tracked"
@@ -624,6 +613,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--annotation-parallel", type=int, default=3)
     parser.add_argument(
+        "--clip-workers",
+        type=int,
+        default=max(1, (os.cpu_count() or 1) // 2),
+        help="Processes for the CPU stages of single clips "
+        "(default: half the CPU threads). The results do not depend on it",
+    )
+    parser.add_argument(
         "--annotation-model",
         choices=ANNOTATION_MODELS,
         default=DEFAULT_ANNOTATION_MODEL,
@@ -652,8 +648,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Audit and derive a statistics policy",
     )
     args = parser.parse_args(argv)
-    if args.annotation_parallel < 1:
-        parser.error("--annotation-parallel must be positive")
+    if args.annotation_parallel < 1 or args.clip_workers < 1:
+        parser.error("--annotation-parallel and --clip-workers must be positive")
     if args.rebuild and args.annotation_model != DEFAULT_ANNOTATION_MODEL:
         parser.error("--rebuild keeps the saved annotations and starts no model")
     if args.accept_observations is not None and not args.rebuild:

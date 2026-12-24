@@ -180,6 +180,14 @@ def clip_at(root: Path, clip: str, component: CpuStage | DescribeWorker | Forwar
     return ClipExecution(clip, nodes, ClipStore(root, {"clip": clip}, defer_adoption=deferred), scene_node="scene")
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _loaded_server() -> None:
+    """Load the pipeline code first, so that the limits below cover the behaviour alone."""
+    pool = CpuPool(1)
+    pool.call(("server", "start"), os.getpid)
+    pool.close()
+
+
 def test_ready_inference_overlaps_cpu_process_and_exports_in_processes(tmp_path: Path) -> None:
     seen: list[int] = []
     parent_pid = os.getpid()

@@ -57,6 +57,7 @@ from src.tennis_scene.match_manifest import (
 from src.tennis_scene.match_pipeline import __main__ as command
 from src.tennis_scene.match_pipeline import (
     ai_annotation,
+    clip_stages,
     gpu_worker,
     publication,
     reconstruction,
@@ -67,7 +68,7 @@ from src.tennis_scene.match_pipeline import reconstruction as reconstruction_sta
 from src.tennis_scene.match_pipeline.deadline import supervise
 from src.tennis_scene.match_pipeline.gpu_queue import GPUStage, MatchGPUQueue
 from src.tennis_scene.match_pipeline.progress import MatchProgress, StageResult
-from src.tennis_scene.multiview_pose.inputs import PinnedCourtSide, SavedPoseInputs
+from src.tennis_scene.multiview_pose.inputs import SavedPoseInputs
 from src.tennis_scene.multiview_scene.inputs import (
     INPUT_NODE,
     RECIPE,
@@ -124,6 +125,7 @@ from src.utils.io import json_value, write_json_atomic
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
 from src.utils.video import VideoInfo, VideoWriter, read_video_frame
+from tests.support.tennis_scene.clip_stages import CallingThreadPool
 from tests.support.tennis_scene.pipeline.auto_pipeline import materialize_assets
 from tests.support.tennis_scene.video_dataset import write_clip_metadata
 from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
@@ -185,6 +187,10 @@ def _source(layout: MatchLayout, *, supply_scores: bool = False) -> None:
     )
 
 
+def _accept(*_):
+    """Pass every check. Unlike a lambda, this can travel to a worker."""
+
+
 def _camera_fixture(monkeypatch, calls):
     oriented = tuple(
         replace(
@@ -231,8 +237,8 @@ def _camera_fixture(monkeypatch, calls):
             "video_id": "match_001",
             "cameras": dict.fromkeys(CAMERAS, "a" * 64),
         },
-        check_source=lambda _: None,
-        verify=lambda: None,
+        check_source=_accept,
+        verify=_accept,
     )
 
     def observe(clips, *_):
@@ -327,8 +333,8 @@ def _camera_fixture(monkeypatch, calls):
     monkeypatch.setattr(
         external_ball_geometry, "require_accepted_courts", lambda *_: None
     )
-    monkeypatch.setattr(PinnedCourtSide, "load", lambda *_: None)
     monkeypatch.setattr(reconstruction, "read_saved_inputs", pose_inputs)
+    monkeypatch.setattr(clip_stages, "CpuPool", CallingThreadPool)
     return oriented
 
 
