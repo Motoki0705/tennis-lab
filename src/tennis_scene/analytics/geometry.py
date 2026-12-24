@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from itertools import islice, pairwise
 from math import atan2, ceil, floor, hypot, isfinite
@@ -30,10 +30,13 @@ from src.tennis_scene.ball_event_labels import (
 )
 from src.utils.physics.ball.localization import EventEstimate, EventFit, fit_ball_event
 
-DEFINITION_VERSION = "s4_geometry.v5"
+DEFINITION_VERSION = "s4_geometry.v6"
 TIMING_COMPARISON = "timing_comparison"
+# Rows measured over an event's timing window.
 LEGACY_DEFINITION_VERSIONS = ("s4_geometry.v2", "s4_geometry.v3", "s4_geometry.v4")
-READABLE_DEFINITION_VERSIONS = (*LEGACY_DEFINITION_VERSIONS, DEFINITION_VERSION)
+# Rows with fitted events. v5 ranked each candidate time on its own samples.
+FITTED_DEFINITION_VERSIONS = ("s4_geometry.v5", DEFINITION_VERSION)
+READABLE_DEFINITION_VERSIONS = (*LEGACY_DEFINITION_VERSIONS, *FITTED_DEFINITION_VERSIONS)
 LEGACY_BIN_VERSION = "s4_bins.v2"
 BIN_VERSION = "s4_bins.v3"
 MIN_LINE_MARGIN_M = 0.15
@@ -64,7 +67,7 @@ def readable_geometry(row: Mapping[str, Any]) -> bool:
     definition = row["definition_version"]
     if definition not in READABLE_DEFINITION_VERSIONS:
         return False
-    expected = BIN_VERSION if definition == DEFINITION_VERSION else LEGACY_BIN_VERSION
+    expected = BIN_VERSION if definition in FITTED_DEFINITION_VERSIONS else LEGACY_BIN_VERSION
     if row["bin_version"] != expected:
         raise ValueError(f"Geometry {definition} requires {expected}, got {row['bin_version']}")
     zone = row.get("quality_json", {}).get("contact_zone")
@@ -73,15 +76,17 @@ def readable_geometry(row: Mapping[str, Any]) -> bool:
     return True
 
 
-def _single_geometry_bin_version(rows: Iterable[Mapping[str, Any]]) -> str:
+def _single_geometry_bin_version(rows: Sequence[Mapping[str, Any]]) -> str:
     versions = {str(row["bin_version"]) for row in rows}
     if len(versions) > 1:
         raise ValueError("Geometry uses mixed bin versions; refresh geometry for the whole match")
+    if len({row["definition_version"] for row in rows}.intersection(FITTED_DEFINITION_VERSIONS)) > 1:
+        raise ValueError("Geometry uses mixed definition versions; refresh geometry for the whole match")
     return next(iter(versions), BIN_VERSION)
 
 
 def geometry_bin_version(rows: Sequence[Mapping[str, Any]]) -> str:
-    return _single_geometry_bin_version(row for row in rows if readable_geometry(row))
+    return _single_geometry_bin_version([row for row in rows if readable_geometry(row)])
 
 
 def readable_geometry_by_event(rows: Sequence[_GeometryRow]) -> dict[int, _GeometryRow]:
@@ -1009,6 +1014,7 @@ def _event_support(
             support["refit"] = {
                 "frame": refit.estimate.fractional_frame,
                 "xyz": list(refit.estimate.position_xyz_m),
+                "outgoing_velocity_mps": list(refit.estimate.after.velocity_xyz_mps),
                 "frames": list(refit.estimate.frames),
             }
     return support

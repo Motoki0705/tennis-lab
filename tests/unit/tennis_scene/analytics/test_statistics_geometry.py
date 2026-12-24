@@ -225,12 +225,13 @@ def test_measurements_and_bin_use_neighboring_positions_while_time_uses_annotati
     assert _reasons(height) == {"contact_height_missing"}
 
 
-def test_rejected_fit_keeps_best_subframe_and_annotated_bounce_pins_ground() -> None:
+@pytest.mark.parametrize("reason", ["trajectory_residual_too_large", "trajectory_flights_disagree"])
+def test_rejected_fit_keeps_best_subframe_and_annotated_bounce_pins_ground(reason: str) -> None:
     row = _row(_track(), GeometryEvent("b", 31, "bounce", "bounce"))
     quality = row["quality_json"]
-    quality["contact"]["fit_missing_reason"] = "trajectory_residual_too_large"
+    quality["contact"]["fit_missing_reason"] = reason
     quality["contact"]["fit"] = {"time_s": 0.341, "position_xyz_m": [-1.3, -8.4, 0.83]}
-    quality["contact_zone"] = {"zone": None, "missing_reason": "trajectory_residual_too_large"}
+    quality["contact_zone"] = {"zone": None, "missing_reason": reason}
     quality["estimation_support"] = {"bounce": {"frame": 31, "fps": 30.0, "anchor": [-1.0, 6.0, 0.58]}}
     row.update(contact_y_m=None, landing_source_kind=None, landing_missing_reason="trajectory_ground_contact_unresolved")
     best, inputs = estimate_geometry(row, COURT)
@@ -238,6 +239,26 @@ def test_rejected_fit_keeps_best_subframe_and_annotated_bounce_pins_ground() -> 
     assert inputs["zone"][0].rule == "use_best_fit"
     assert (best["first_bounce_time_s"], best["first_bounce_y_m"], best["first_bounce_z_m"]) == (31 / 30, 6.0, 0.033)
     assert inputs["landing"][0].reason == "trajectory_ground_contact_unresolved"
+
+
+@pytest.mark.parametrize(("gap", "reason", "position"), [
+    (None, "trajectory_residual_too_large", "use_best_fit"),
+    (10, "trajectory_coverage_gap", "fit_across_gap"),
+])
+def test_missing_speed_is_the_speed_after_the_hit(gap: int | None, reason: str, position: str) -> None:
+    track = _track(gap=gap)
+    if gap is None:
+        track.positions[8, 0] += 1.2  # one bad sample during the approach
+    original = _row(track)
+    assert original["quality_json"]["contact"]["fit_missing_reason"] == reason
+    assert original["contact_y_m"] is original["outgoing_speed_mps"] is None
+    best, inputs = estimate_geometry(original, COURT)
+    assert inputs["contact"][0].rule == position
+    assert best["contact_y_m"] == pytest.approx(-7.3, abs=0.1)
+    # The ball leaves at 73 km/h. It turns round at the hit, so the samples on
+    # either side are only 0.39 m apart after two frames, which reads as 21 km/h.
+    assert best["outgoing_speed_mps"] == pytest.approx(sqrt(3**2 + 20**2 + 2**2), rel=0.05)
+    assert [item.rule for item in inputs["outgoing_speed_mps"]] == ["outgoing_flight_speed"]
 
 
 def test_interpolate_missing_bounce_and_admit_its_landing_without_calling_it_observed() -> None:

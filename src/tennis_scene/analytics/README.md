@@ -295,6 +295,12 @@ remain available to `metrics evidence`. For older statistics through v20, regene
 the required readings and use the new v21 IDs for evidence and the Web reader.
 Regenerate reviewed best estimates made before the server-conflict and out-subtype
 evidence fixes. Only their estimation fingerprint changes.
+Best estimates of any mode made before missing speeds came from the outgoing flight
+also use contacts from `s4_geometry.v5` or older. Renew the geometry first, because
+`metrics generate` alone would combine the old contacts with the new speed rule. Rerun
+`geometry` on an annotated ingest or reingest the Auto observations. For a reviewed
+sequence, rerun `positioning` and `shot-pose` next, since both pin the geometry. Then
+generate both readings.
 Republish the Web summary after regeneration.
 
 The best-estimate rules apply when binding statistics. The published annotations and
@@ -323,12 +329,15 @@ the evidence rows stay intact.
   same court and service box. Use the centre for serve thirds and project an
   outside landing to the nearest point in the diagonal half for course only.
   A net stop excludes the shot from landing metrics, including serve course.
-- Use the best rejected paired fit for a residual hold. Use the annotated frame
+- Use the best rejected paired fit when its residual is too large or its two
+  flights miss each other. Use the annotated frame
   for unresolved timing and the annotated bounce at ball radius for unresolved
   ground contact. At a coverage cut, fit across the cut with the original 3D
   validity mask, then interpolate if that fit fails. Interpolate missing heights
-  and unassigned height bins between the bracketing observations. Estimate a
-  missing speed from their 3D displacement divided by elapsed time.
+  and unassigned height bins between the bracketing observations. Take a missing
+  speed from the outgoing flight of the rejected fit or of the fit across the cut.
+  Without either, divide the 3D displacement between the bracketing observations
+  by the elapsed time.
 - Follow annotation order when timing windows overlap. Interpolate only missing
   3D positions. Keep the measured bounce centre when a gap occurred earlier in
   flight. Record a position interpolation separately from the chosen annotation
@@ -681,7 +690,7 @@ Meiji defaults to `soft_tennis_standard` with a flat 1.07 m tape and 0.033 m bal
 
 #### Event localization and uncertainty
 
-`s4_geometry.v5` searches for a common position of two free flights around each labelled or detected event. Each candidate splits the samples at a subframe time. The fit uses about 0.10 seconds of observations per side, with at least three valid samples on each side. Adjacent events limit the support and breaks in event coverage cut it. The fit uses the local second-order expansion of the [shared force model](../../utils/physics/ball/dynamics.py), including gravity and quadratic drag. The drag coefficients are 0.035 m⁻¹ for soft tennis and 0.018 m⁻¹ for tennis. Both flights share a fitted time and use separate velocities at the contact. The outgoing velocity gives the reported speed and heading. Racket hits require a measurable velocity change. Ground impacts require a descending flight followed by an ascending flight and use the ball radius as the ball-centre height.
+`s4_geometry.v6` searches for a common position of two free flights around each labelled or detected event. Each candidate divides the observed samples in two. The candidates are ranked by how well their two flights explain the same samples: the search interval and about 0.10 seconds on either side of it. Ranking each candidate on its own neighbouring samples would favour a smooth stretch before or after the contact. The best candidate is then measured with about 0.10 seconds of observations per side, with at least three valid samples on each side and at most two missing samples between the sides. If it lacks this support or fails the checks below, the event is held. A lower-ranked candidate does not replace it. Adjacent events limit the support and breaks in event coverage cut it. These limits leave two exceptions. A break inside the search interval gives the candidates on its two sides different samples, so a smooth flight on one side can outrank the contact on the other and hold the event. A contact with fewer than three samples up to a limit has no candidate, and a neighbouring one can be saved in its place. The fit uses the local second-order expansion of the [shared force model](../../utils/physics/ball/dynamics.py), including gravity and quadratic drag. The drag coefficients are 0.035 m⁻¹ for soft tennis and 0.018 m⁻¹ for tennis. Both flights share a fitted time and use separate velocities at the contact. The outgoing velocity gives the reported speed and heading. Racket hits require a measurable velocity change. Ground impacts require a descending flight followed by an ascending flight and use the ball radius as the ball-centre height.
 
 The fitter checks sample residuals, separation of the two flights, the timing constraint and, for a bounce, the height near the ground. Failure reasons travel with the original event and any rejected candidate. For successful fits, `quality_json.contact.fit` and `quality_json.first_bounce_evidence.fit` record the subframe time, XYZ, axis-wise error, the two sample windows, their residuals, and the time from their closest observations. The axis errors combine regression uncertainty at impact, motion over the timing error and disagreement between the two flights. Clipping a fitted time to the outer search boundary adds the clipped time shift to the timing error. At a bounce the axis errors also cover the horizontal change from projecting each flight independently to ball-centre height when that crossing is in the search interval. The estimated time and coordinates are stored in the S4 columns. Frame columns retain the original event anchors. A contact with an unresolved fit carries its event time as the row's timeline anchor and a NULL position. `observed` means the fit used measured 3D support throughout. `estimated` means at least one supporting sample was estimated.
 
@@ -691,7 +700,7 @@ The first eligible bounce before another hit supplies landing geometry. A self-c
 
 The net-plane crossing remains a separate observation from consecutive valid frames. Exact-plane samples require a transition between opposite sides. A run of exact zeros records the first sampled entry. The first crossing towards the opponent is primary. Its time since contact requires a fitted contact time. The absolute crossing time remains available independently. A closed, fully observed arc can confirm no crossing. Coverage gaps and open clip tails can leave crossings unknown. Excluded contacts end shot attribution.
 
-Old rows from `s4_geometry.v2` through `s4_geometry.v4` are read with `s4_bins.v2` and their saved timing-window decisions. The statistics and fact ledger require one bin version per match generation and one supported S4 row per event. Re-extract the pinned annotation run or reingest Auto observations to create `s4_geometry.v5`, then generate the statistics again. Re-extraction replaces the derived S4 rows atomically.
+Old rows from `s4_geometry.v2` through `s4_geometry.v4` are read with `s4_bins.v2` and their saved timing-window decisions. `s4_geometry.v5` ranked each candidate time on its own neighbouring samples. Its rows have the fields of `s4_geometry.v6` and are read in the same way. The statistics and fact ledger require one bin version per match generation and one supported S4 row per event, and reject a match with both v5 and v6 rows. Re-extract the pinned annotation run or reingest Auto observations to create `s4_geometry.v6`, then generate the statistics again. Re-extraction replaces the derived S4 rows atomically. The Auto input digest includes the S4 version, so reingesting the same observations starts a new run and keeps the old one.
 
 Statistics use the fitted S4 landing and its error interval for geometric line calls. The [point rules](point_outcome/README.md#inputs-and-rule-evidence) judge landings using observed positions in the bounce timing window and flight bounds. These methods can disagree on the same landing.
 
