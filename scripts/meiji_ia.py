@@ -110,6 +110,7 @@ NEXT_STEP = {
     "drive_unwritable": "`doctor --root <名前>` で Drive を確かめる。認証の失効は本人が直す",
     "drive_record_ambiguous": "Drive に同じ run の記録先が複数ある。tennis-drive で確かめる",
     "environment_invalid": "`doctor --root <名前>` で確かめ、`bootstrap --root <新しい名前>` で作り直す",
+    "environment_timeout": "共有ストレージが混んでいて、環境を10分以内に読めなかった。空いてから同じコマンドを投入し直す",
     "cuda_unavailable": "`logs <RUN_ID> --stream job` で確かめ、`doctor --root <名前>` で環境を調べる",
     "lsf_gpu_not_assigned": "LSF が GPU を割り当てていない。`doctor` で gpu キューを確かめる",
     "gpu_query_failed": "`doctor` で GPU の状態を確かめる",

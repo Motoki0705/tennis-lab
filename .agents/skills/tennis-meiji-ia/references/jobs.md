@@ -82,6 +82,8 @@ LSF を通さない利用もあり得るため、gpu キューのジョブは CU
 | `lost` | 記録は途中のままで、LSF のジョブは終わっている |
 | `unknown` | SSH に届かず、Drive の記録も10分以上更新されていない |
 
+共有ストレージが混んでいると、`preflight` に数分かかる。環境を10分以内に読めなければ `environment_timeout` で終わる。
+
 運用記録は Drive の `operations/meiji-ia/<session>/<run_id>/` とサーバーの `runs/<run_id>/record/` にあり、
 実行中は60秒ごとに更新される。中身は `status.json`、`command.sh`、`stdout.log`、`stderr.log`、`job.log` と、
 GPU の使用率、メモリ、電力の `gpu.csv`。`status.json`（`schema_version: 1`）の主な項目は次のとおり。

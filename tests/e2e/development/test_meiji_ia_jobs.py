@@ -187,6 +187,23 @@ def test_gpu_retry_starts_when_use_clears(host: Host) -> None:
     assert value["gpu"]["peak_memory_mib"] == 2049
 
 
+def test_gpu_wait_does_not_count_the_cuda_check(host: Host) -> None:
+    _, run = host.submit("--gpu-wait", "120s", command=("true",))
+    result = host.call(*host.job_args(), TEST_SCENARIO="long_cuda_preflight")
+    assert result.returncode == 0, result.stderr
+    assert host.status(run)["state"] == "completed"
+
+
+@pytest.mark.parametrize("scenario", ["slow_load_environment", "slow_cuda_preflight"])
+def test_busy_share_is_not_reported_as_a_broken_environment(host: Host, scenario: str) -> None:
+    _, run = host.submit(command=("false",))
+    result = host.call(*host.job_args(), TEST_SCENARIO=scenario)
+    assert result.returncode == 1, result.stderr
+    value = host.status(run)
+    assert (value["state"], value["reason"]) == ("failed", "environment_timeout")
+    assert "running" not in [event["state"] for event in value["history"]]
+
+
 @pytest.mark.parametrize(
     ("scenario", "reason"), [("drive_preflight", "drive_unwritable"), ("inputs", "inputs_missing")],
 )

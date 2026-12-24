@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.tennis_scene.analytics.facts.contracts import (
     Decision,
+    FactKind,
     FactLedger,
     FactRecord,
     Scope,
@@ -19,6 +20,9 @@ from src.tennis_scene.analytics.facts.policy import (
     PolicyDecision,
     group_fields,
     group_key,
+)
+from src.tennis_scene.analytics.statistics_confirmation import (
+    OUTCOME_DEPENDENT_CONFIRMATION,
 )
 
 if TYPE_CHECKING:
@@ -104,6 +108,29 @@ def admissions(ledger: FactLedger, policy: FactPolicy | None) -> dict[str, Admis
             admission = Admission(digest, decision, basis, reason)
         result[record.id] = admission
     return result
+
+
+def with_one_sided_outcomes(reading: FactReading, ledger: FactLedger) -> FactReading:
+    """Admit the known shot results that strict rates leave out as outcome dependent.
+
+    How often each of these routes finds a result depends on the result itself: the next
+    contact shows only legal shots, a net stop only misses, and the reviewed ending only
+    the last shot. A ball in the net never lands, so the line calls that remain without
+    these routes contain no net error at all. A next contact does not show a legal shot
+    if the review names the shot before it as the one that lost the point.
+    """
+    admission = Admission(
+        reading.policy_sha256, adoption_basis=AdoptionBasis.UNVERIFIED_ESTIMATE,
+        reason=OUTCOME_DEPENDENT_CONFIRMATION,
+    )
+    added = (
+        AdoptedFact(row, admission) for row in ledger.records
+        if row.kind == FactKind.SHOT_OUTCOME and row.prediction is not None
+        and row.hold_reason == OUTCOME_DEPENDENT_CONFIRMATION
+        and "disputed_by_label_ids" not in (row.metadata or {})
+    )
+    records = sorted((*reading.records, *added), key=lambda entry: entry.original.id)
+    return replace(reading, records=tuple(records))
 
 
 def unknown_groups(
