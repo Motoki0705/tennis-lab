@@ -178,7 +178,14 @@ def evaluate(
             score(e, target, body(stats.constant(e.frames)), development=development)
         )
         draws = generate_many(
-            model, stats, e.features, e.frames, range(8), pose=e.pose, ball_2d=e.ball_2d
+            model,
+            stats,
+            e.features,
+            e.frames,
+            range(8),
+            pose=e.pose,
+            ball_2d=e.ball_2d,
+            player_slots=e.player_slots,
         )
         for seed, scene in enumerate(draws):
             samples[seed].append(score(e, target, body(scene), development=development))

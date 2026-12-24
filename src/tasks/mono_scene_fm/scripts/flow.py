@@ -35,6 +35,7 @@ from ..features.inputs import Row, VideoInputs
 from ..features.paths import feature_directory
 from ..inference.euler import generate
 from ..models.feedback import clipped_ray_centres
+from ..multiview.score import evaluate_meiji
 from ..training.data import Dataset, Example, load_dataset
 from ..training.placement import PreparedData
 from ..training.runner import LAST, RECOVERY, reproduce, restore, train
@@ -102,7 +103,8 @@ def ray_centres(data: Dataset) -> Row:
         if example.pose is None:
             raise ValueError("Ball rays require calibrated examples")
         cameras[example.name] = example.pose.camera
-    return clipped_ray_centres(cameras)
+    found: Row = clipped_ray_centres(cameras)
+    return found
 
 
 def main(argv: list[str] | None = None, prepared: PreparedData | None = None) -> None:
@@ -126,6 +128,9 @@ def _run(
     parser.add_argument(
         "--web-val", action="store_true", help="Also score E026 Web val"
     )
+    parser.add_argument(
+        "--meiji-val", action="store_true", help="Also score the E028 recordings"
+    )
     args = parser.parse_args(argv)
     stage = args.stage
     smoke = stage in ("s3", "s4")
@@ -135,6 +140,8 @@ def _run(
     grouped = args.features == "configured"
     if args.web_val and (stage != "evaluate" or not grouped):
         parser.error("--web-val requires evaluate configured")
+    if args.meiji_val and (stage != "evaluate" or not grouped):
+        parser.error("--meiji-val requires evaluate configured")
     if stage == "probe" and (
         not grouped
         or args.config
@@ -248,6 +255,14 @@ def _run(
                     if args.web_val:
                         info["web_val"] = evaluate_web(
                             model, stats, load_web(cfg, "val"), output
+                        )
+                    if args.meiji_val:
+                        info["meiji_val"] = evaluate_meiji(
+                            model,
+                            stats,
+                            root / "data/mono_scene_fm/meiji3",
+                            body,
+                            output / "meiji3",
                         )
                 else:
                     assert source is not None

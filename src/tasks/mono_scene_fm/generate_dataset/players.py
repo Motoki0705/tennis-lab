@@ -78,6 +78,28 @@ def fill_motion(
     return result, rotations
 
 
+def body_rotations(
+    yaw: NDArray[np.float32],
+    compensation: NDArray[np.float32],
+    body_pose: NDArray[np.float32],
+    valid: NDArray[np.bool_],
+    court: NDArray[np.float32],
+) -> NDArray[np.float32]:
+    """Root in the canonical court, then 21 local joints. Invalid rows are zero."""
+    matrices = np.zeros((*valid.shape, 22, 3, 3), np.float32)
+    # The export stores the renderer's compensation. Undo it before applying yaw.
+    matrices[valid, 0] = (
+        court
+        @ rotation_matrix_z(yaw[valid])
+        @ SMPL_Y_UP_TO_COURT_Z_UP
+        @ axis_angle_to_rotation_matrix(compensation[valid]).swapaxes(-1, -2)
+    )
+    matrices[valid, 1:] = axis_angle_to_rotation_matrix(
+        body_pose[valid].reshape(-1, 21, 3)
+    )
+    return matrices
+
+
 def player_arrays(
     scene: Scene, frame: NDArray[np.int32], camera_index: int, half_turn: bool
 ) -> Arrays:
@@ -86,18 +108,13 @@ def player_arrays(
     valid = data["player_smpl_valid"][:, frame]
     position = data["player_position"][:, frame] @ rotation.T
     slots = slot_order(position, valid)
-    # The export stores the renderer's compensation. Undo it before applying yaw.
-    yaw = data["player_yaw"][:, frame]
-    compensation = data["smpl_global_orient"][:, frame]
-    pose = data["smpl_body_pose"][:, frame]
-    matrices = np.zeros((*valid.shape, 22, 3, 3), np.float32)
-    matrices[valid, 0] = (
-        rotation
-        @ rotation_matrix_z(yaw[valid])
-        @ SMPL_Y_UP_TO_COURT_Z_UP
-        @ axis_angle_to_rotation_matrix(compensation[valid]).swapaxes(-1, -2)
+    matrices = body_rotations(
+        data["player_yaw"][:, frame],
+        data["smpl_global_orient"][:, frame],
+        data["smpl_body_pose"][:, frame],
+        valid,
+        rotation,
     )
-    matrices[valid, 1:] = axis_angle_to_rotation_matrix(pose[valid].reshape(-1, 21, 3))
     for row in slots:
         position[row], matrices[row] = fill_motion(
             position[row], matrices[row], valid[row]

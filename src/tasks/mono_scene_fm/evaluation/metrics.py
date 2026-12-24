@@ -30,13 +30,21 @@ def distance(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def correspondence(
-    pred: np.ndarray, truth: np.ndarray, valid: np.ndarray
+    pred: np.ndarray,
+    truth: np.ndarray,
+    valid: np.ndarray,
+    present: np.ndarray | None = None,
 ) -> tuple[list[int], np.ndarray]:
-    """Return the prediction slot for each teacher and diagnostic ID changes."""
+    """Return the prediction slot for each teacher and diagnostic ID changes.
+
+    A side with an empty slot keeps its order: the empty prediction is no player.
+    """
     order = list(range(4))
     switches: np.ndarray = np.zeros(4, dtype=np.int64)
     for first in (0, 2):
         pair = slice(first, first + 2)
+        if present is not None and not present[pair].all():
+            continue
         p, t, mask = pred[:, pair], truth[:, pair], valid[:, pair]
         direct = distance(p, t)
         swapped = distance(p[:, ::-1], t)
@@ -142,7 +150,12 @@ def score(
     valid = t["player_smpl_valid"]
     ball = t["ball_weight"].astype(bool)
     camera = example.camera()
-    order, changes = correspondence(prediction.pelvis, truth.pelvis, valid)
+    present: np.ndarray = np.ones(4, bool)
+    if example.player_slots is not None:
+        present = np.array(example.player_slots)
+        if present.shape != (4,) or present.dtype != bool or valid[:, ~present].any():
+            raise ValueError("Teacher players must be inside the occupied slots")
+    order, changes = correspondence(prediction.pelvis, truth.pelvis, valid, present)
     p = prediction.ordered(order)
     speed = 30 * np.linalg.norm(np.diff(p.ball, axis=0), axis=-1)
     speed = speed[ball[1:] & ball[:-1]]
@@ -199,7 +212,7 @@ def score(
         "ball_max_mps": float(speed.max()) if speed.size else None,
         "ball_over_70_fraction": avg(speed > 70),
         **reprojection(camera, p.ball, truth.ball, ball, "ball"),
-        **players(np.ones(4, bool)),
+        **players(present),
     }
     if development and example.ball_2d is not None:
         metrics.update(ball_axes(camera, p.ball, truth.ball, ball))
@@ -214,6 +227,6 @@ def score(
         frames=example.frames,
         order=order,
         metrics=metrics,
-        body_match=players(matches),
-        body_other=players(~matches),
+        body_match=players(matches & present),
+        body_other=players(~matches & present),
     )

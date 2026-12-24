@@ -26,6 +26,23 @@ elif [[ ${2:-} == e026 ]]; then
     prior=${4:-}
     args=(all vjepa web)
     experiment=e026-vjepa-web
+elif [[ ${2:-} == e028 ]]; then
+    # The trials read three clips. Run them first, at the same commit.
+    [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 =~ ^((vjepa|ball|people)(-trial)?|bodies)$ ]] || exit 2
+    minutes=180
+    if [[ $3 == *-trial ]]; then minutes=30; fi
+    prior=${4:-}
+    case "$3" in
+        people|people-trial|bodies)
+            script=meiji3_people.sh
+            args=("$3" "$prior")
+            cpus=8
+            case "$3" in people) minutes=360 ;; *) minutes=45 ;; esac ;;
+        vjepa) script=feature_env.sh; args=(all vjepa meiji3) ;;
+        vjepa-trial) script=feature_env.sh; args=(subset vjepa meiji3) ;;
+        *) script=meiji3_ball.sh; args=("$3" "$prior") ;;
+    esac
+    experiment="e028-$3"
 elif [[ ${3:-} =~ ^(q35|q38|dinov3|vjepa|da3)$ ]]; then
     [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ ]] || exit 2
     case "$2" in
@@ -67,7 +84,7 @@ if [[ -n $prior ]]; then
 fi
 command=(bash "$remote/submit.sh"
     --session mono-fm-4891 --issue 4891 --provider codex --commit "$commit"
-    --cpus 1 --gpu-wait 15m --mem 192G --wall-minutes "$minutes" "${resume[@]}"
+    --cpus "${cpus:-1}" --gpu-wait 15m --mem 192G --wall-minutes "$minutes" "${resume[@]}"
     --outputs "outputs/mono_scene_fm/generate/$experiment"
     -- bash "$remote/run_with_outputs.sh" bash "src/tasks/mono_scene_fm/scripts/meiji/$script" "${args[@]}")
 if [[ $1 == plan ]]; then

@@ -168,6 +168,20 @@ def test_extraction_plan_no_submission() -> None:
     )
     assert "feature_env.sh all vjepa web" in web and "--wall-minutes 90" in web
     assert "e026-vjepa-web" in web and "--resume-of" not in web
+    for stage, job, minutes in [
+        ("vjepa-trial", "feature_env.sh subset vjepa meiji3", 30),
+        ("vjepa", "feature_env.sh all vjepa meiji3", 180),
+        ("ball-trial", "meiji3_ball.sh ball-trial ''", 30),
+        ("people-trial", "meiji3_people.sh people-trial ''", 45),
+        ("people", "meiji3_people.sh people ''", 360),
+        ("bodies", "meiji3_people.sh bodies ''", 45),
+    ]:
+        plan = subprocess.check_output(
+            ["bash", str(entry), "plan", "e028", stage], text=True
+        )
+        assert job in plan and f"--wall-minutes {minutes} " in plan
+        assert f"generate/e028-{stage} " in plan
+        assert f"--cpus {8 if job.startswith('meiji3_people') else 1} " in plan
     legacy = subprocess.check_output(
         ["bash", str(entry), "plan", "s1diag", "m001-qwen4-v1", "1024"], text=True
     )
@@ -176,3 +190,5 @@ def test_extraction_plan_no_submission() -> None:
         subprocess.run(["bash", str(entry), "plan", "s0", "q38"], check=True)
     with pytest.raises(subprocess.CalledProcessError):
         subprocess.run(["bash", str(entry), "plan", "e026", "da3"], check=True)
+    with pytest.raises(subprocess.CalledProcessError):
+        subprocess.run(["bash", str(entry), "plan", "e028", "bodies-trial"], check=True)

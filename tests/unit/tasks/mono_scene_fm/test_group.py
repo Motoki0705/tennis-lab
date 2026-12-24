@@ -109,7 +109,8 @@ def test_web_val_reaches_every_evaluation_and_is_compared(
 
     run = "20261224T015100Z-00ff"
     names = ["e013-vjepa-fm", "e026-vjepa-web"]
-    argv = ["group", "evaluate-group", "match001-v1", "1", "--web-val"]
+    flags = ["--web-val", "--meiji-val"]
+    argv = ["group", "evaluate-group", "match001-v1", "1", *flags]
     monkeypatch.setattr(sys, "argv", [*argv, *(f"{n}@{run}" for n in names)])
     monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path))
     monkeypatch.setattr(compare, "compare", Mock(return_value={}))
@@ -140,15 +141,17 @@ def test_web_val_reaches_every_evaluation_and_is_compared(
 
     monkeypatch.setattr(group.subprocess, "run", launch)
     group.main()
-    assert len(commands) == 2 and all(c[-1] == "--web-val" for c in commands)
+    assert len(commands) == 2 and all(c[-2:] == flags for c in commands)
     report = json.loads((tmp_path / "web_paired.json").read_text())
     pair = report["comparisons"]["e013-vjepa-fm minus e026-vjepa-web"]["hidden"]
     assert pair["limbs"] == dict(videos={"a": 2.0, "b": -1.0}, mean_px=0.5)
     assert pair["ball"] == dict(videos={"a": 0.0, "b": None}, mean_px=None)
 
-    monkeypatch.setattr(sys, "argv", [*argv[:1], "train-group", *argv[2:], names[0]])
-    with pytest.raises(SystemExit):
-        group.main()
+    for flag in flags:
+        train = ["group", "train-group", "match001-v1", "1", flag, names[0]]
+        monkeypatch.setattr(sys, "argv", train)
+        with pytest.raises(SystemExit):
+            group.main()
 
 
 @pytest.mark.parametrize(

@@ -29,11 +29,14 @@ run publish --output "$OUT"   # 全クリップで当てはめ直し、版を作
 | `sheets.py`・`review.py` | 1つの問いごとに、球を追って切り抜いたコマを番号つきで並べた画像を作る |
 | `page.py`・`page.html` | AI の答えと画像から、本人が確かめる画面のフォルダを作る（公開はしない） |
 
+単眼 FM の例を作るファイルは[別の表](#単眼-fm-の例を作る)にある。
+
 ## 座標と時刻
 
 世界はネット中央の地面が原点、X が横、Y が縦、Z が上（m）。cam0・cam1 は Y 負側、cam2 は正側にある。
 尺度と向きはコートの白線だけが決めるので、線が足りないときは例外で止まる。
 画素は 1920×1080 の元画像。**歪みがあるため、`K,R,t` だけの投影では合わない**（cam0 で特に大きい）。
+FM の例では、下の歪みなしの映像とその `K,R,t` を使う。
 
 cam0 の元動画フレーム `n` のとき、カメラ `c` は `n + offset + rate × (n − origin)` を写す。
 2D は隣り合う `observed` の2コマの間だけを線形に読み、欠けたコマをまたがない。
@@ -89,3 +92,36 @@ NPZ の先頭の軸は時刻の基準にしたカメラ `B`（そのカメラの
 
 画面はトス全件と、疑いが残る終わりだけを、確かめる必要の高い順に並べる（順番の規則は `page.rank`）。
 答えは `reviews_e028_meiji3_v1` に入り、計算の案・AI の案・本人の答えが別々の欄に残る。
+
+## 単眼 FM の例を作る
+
+1例は1クリップ全長×1台で、match_001 と同じ形にする。採点の設計・基準・数字は E028 の手順5にある。
+版はすべて、読むものの SHA-256 を manifest に持ち、上書きしない。3D の教師以外は、そのカメラの映像と校正だけから作る。
+
+| ファイル | 役割 | 実行場所 |
+|---|---|---|
+| `rectify.py` | 歪みなしの 1920×1080 映像と仮想カメラ。以後はこの映像だけを読む | CPU |
+| `inputs.py` | カメラ・時刻の表。学習と同じ読み方。**manifest の SHA-256 はコードに固定** | CPU |
+| `ball2d.py` | 球の2D。`detect` は i935 と a1024 を同時に求め、`build` で方式ごとの版にする | GPU・CPU |
+| `people.py` | `observe` は人物検出・骨格・外見、`recover` は HMR2 と GVHMR。標準再構成の部品をそのまま使う | GPU |
+| `compare.py` | `observe --match` の結果を match_001 の保存済みの結果と比べる | CPU |
+| `players.py` | 3台の対応づけと2段の三角測量、体を推定するカメラの選択 | CPU |
+| `placement.py` | 体を cam0 の時刻へ移して配置する。manifest に段ごとの再投影誤差・足首・骨の長さを残す | CPU |
+| `skeletons.py` | 1台だけの骨格と枠。一度も見つからない側を `undetected_sides` に残す | CPU |
+| `teacher.py` | 球・体・区間を各カメラの時刻で読んだ教師 | CPU |
+| `score.py` | `evaluate configured --meiji-val`。収録別の点と、足元の副の指標 | GPU |
+
+```bash
+M="src.tasks.mono_scene_fm.multiview"; V=(--videos "$VIDEOS" --videos-sha256 "$VIDEOS_SHA")
+python -m $M.rectify --root "$DATA" --balls "$BALLS" --output "$VIDEOS"
+python -m $M.inputs "${V[@]}" --output "$INPUTS"
+# GPU: scripts/meiji/submit.sh submit e028 vjepa|ball|people|bodies（-trial は3クリップ）
+python -m $M.compare "$RUN/match/match_001-clip_063" --data "$DATA/data" --skeletons "$MATCH_SKELETONS" --aflink "$AFLINK" --output "$REPORT"
+python -m $M.players "${V[@]}" --stores "$OBSERVATIONS" --balls "$BALLS" --output "$PLAYERS"
+python -m $M.placement "${V[@]}" --players "$PLAYERS" --bodies "$GVHMR" --balls "$BALLS" --output "$BODIES"
+python -m $M.skeletons --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --output "$SKELETONS"
+python -m $M.teacher --inputs "$INPUTS" --bodies "$BODIES" --balls "$BALLS" --points "$POINTS" --output "$TEACHER"
+python -m $M.ball2d build --inputs "$INPUTS" --detections "$DETECTIONS" --method i935 --output "$BALLS_2D"
+```
+
+`people observe` は、終わったクリップを同じ出力先で再利用する（コードと設定が同じときだけ）。選手の番号は 0 が Y 負側、1 が正側。

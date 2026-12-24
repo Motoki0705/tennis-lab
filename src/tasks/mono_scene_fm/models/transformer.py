@@ -137,17 +137,17 @@ class Block(nn.Module):
         self.modulate = nn.Linear(d, (6 if visual else 4) * d)
         self.dropout = nn.Dropout(dropout)
 
-    def attend_video(self, queries: Tensor, cond: Condition) -> Tensor:
-        assert self.cross is not None
+    @staticmethod
+    def attend_video(cross: Attention, queries: Tensor, cond: Condition) -> Tensor:
         f, objects, d = queries.shape
         # Each output queries just one feature grid. A dummy tail query
         # for an odd clip never becomes a key.
         if cond.stride == 1:
-            return self.cross(queries + cond.offset, cond.visual)
+            return cross(queries + cond.offset, cond.visual)
         paired = F.pad(queries + cond.offset, (0, 0, 0, 0, 0, f % 2)).reshape(
             -1, 2 * objects, d
         )
-        return self.cross(paired, cond.visual).reshape(-1, objects, d)[:f]
+        return cross(paired, cond.visual).reshape(-1, objects, d)[:f]
 
     def forward(self, x: Tensor, cond: Condition, time: Tensor) -> Tensor:
         if self.cross is None:
@@ -157,8 +157,8 @@ class Block(nn.Module):
             dynamic = x[:-4].unflatten(0, (-1, 5))
             # Slot 0 bypasses the entire visual residual in E014, including Q projection.
             queries = dynamic if self.ball_visual else dynamic[:, 1:]
-            cross = self.attend_video(self.norm(queries) * (1 + a) + b, cond)
-            updated = queries + self.dropout(cross)
+            seen = self.attend_video(self.cross, self.norm(queries) * (1 + a) + b, cond)
+            updated = queries + self.dropout(seen)
             if not self.ball_visual:
                 updated = torch.cat((dynamic[:, :1], updated), dim=1)
             x = torch.cat((updated.flatten(0, 1), x[-4:]))
@@ -429,13 +429,11 @@ class Velocity(nn.Module):
         if cond.pose_embedding is not None:
             addition = cond.pose_embedding
             if self.error is not None:
-                assert cond.error is not None
                 addition = addition + self.error(cond.error)
             ball = dynamic[:, :1]
             if cond.ball_embedding is not None:
                 detected = cond.ball_embedding
                 if self.ball_error is not None:
-                    assert cond.ball_error is not None
                     detected = detected + self.ball_error(cond.ball_error)
                 if self.contact_projection is not None and cond.contact is not None:
                     detected = detected + self.contact_projection(

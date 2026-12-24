@@ -104,12 +104,14 @@ def test_grid_and_time_alignment(kind, pack) -> None:
     ref = m.visual(torch.cat(parts, dim=-1).flatten(1, 2)) + m.grid
     torch.testing.assert_close(cond.visual, ref)
     q = torch.randn(3, 5, 16)
-    base = m.layers[0].attend_video(q, cond)
+    base = m.layers[0].attend_video(m.layers[0].cross, q, cond)
     for j, grid in enumerate(grids):
         changed = list(grids)
         changed[j] = grid.clone()
         changed[j][0] += 10.0
-        result = m.layers[0].attend_video(q, m.condition(tuple(changed), 3))
+        result = m.layers[0].attend_video(
+            m.layers[0].cross, q, m.condition(tuple(changed), 3)
+        )
         step = cfg.strides[j]
         assert torch.equal(result[step:], base[step:])
         assert all(not torch.allclose(result[k], base[k]) for k in range(step))

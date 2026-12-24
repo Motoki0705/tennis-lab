@@ -74,7 +74,15 @@ def endpoint(
         ),
     ):
         out = model(
-            initial, zero, model.condition(features, e.frames, e.pose, e.ball_2d)
+            initial,
+            zero,
+            model.condition(
+                features,
+                e.frames,
+                e.pose,
+                e.ball_2d,
+                player_slots=e.player_slots,
+            ),
         )
     estimate = path.estimate(initial, out, zero).to(torch.device("cpu"))
     target = stats.to(torch.device("cpu")).normalize(e.target())
@@ -138,12 +146,20 @@ def diagnostics(
             seed=0,
             pose=e.pose,
             ball_2d=e.ball_2d,
+            player_slots=e.player_slots,
         )
         row = score(e, body(e.target()), body(scene), development=True)
         replaced.append(dict(**row, donor=donor.name))
         if model.cfg.video_dropout:
             empty = generate(
-                model, stats, None, e.frames, seed=0, pose=e.pose, ball_2d=e.ball_2d
+                model,
+                stats,
+                None,
+                e.frames,
+                seed=0,
+                pose=e.pose,
+                ball_2d=e.ball_2d,
+                player_slots=e.player_slots,
             )
             without_video.append(
                 score(e, body(e.target()), body(empty), development=True)

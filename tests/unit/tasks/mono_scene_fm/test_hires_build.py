@@ -39,7 +39,12 @@ def inputs(tmp_path: Path):
         peaks.score[2, :2] = [0.9, 0.4]
         peaks.uv[2, 0] = [1500, 990]
         peaks.uv[2, 1] = [150, 100]
-        save(tmp_path / split / f"{split}.npz", identity("a1024", video, row), peaks, True)
+        save(
+            tmp_path / split / f"{split}.npz",
+            identity("a1024", video, row),
+            peaks,
+            True,
+        )
     return SimpleNamespace(rows=rows, video=lambda row: video, read=lambda row: table)
 
 

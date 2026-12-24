@@ -5,7 +5,7 @@ umask 077
 usage() {
     echo 'usage: bash submit_fm.sh plan|submit s3|s3time|s4|train|evaluate|visualize|probe FEATURES TEACHER CONFIG [RUN_ID [CLIP-CAMERA ...]]
        bash submit_fm.sh plan|submit train-group|time-group TEACHER PARALLEL --feature-placement gpu|pinned|host NAME[@RUN_ID] ...
-       bash submit_fm.sh plan|submit evaluate-group TEACHER PARALLEL [--web-val] NAME@RUN_ID ...' >&2
+       bash submit_fm.sh plan|submit evaluate-group TEACHER PARALLEL [--web-val] [--meiji-val] NAME@RUN_ID ...' >&2
     exit 2
 }
 [[ $# -ge 5 && $1 =~ ^(plan|submit)$ ]] || usage
@@ -32,9 +32,9 @@ elif [[ $1 == *-group ]]; then
         [[ $# -ge 6 && $4 == --feature-placement && $5 =~ ^(gpu|pinned|host)$ ]] || usage
         names=("${@:6}")
         placement=$5
-    elif [[ $4 == --web-val ]]; then
-        [[ $# -ge 5 ]] || usage
-        names=("${@:5}")
+    else
+        while [[ ${names[0]:-} =~ ^--(web|meiji)-val$ ]]; do names=("${names[@]:1}"); done
+        [[ ${#names[@]} -ge 1 ]] || usage
     fi
     # The producer needs a CUDA context for IPC or host registration.
     if [[ $3 != 1 || $placement != host ]]; then gpu_mode=(--gpu-mode shared); fi

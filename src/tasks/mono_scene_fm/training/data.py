@@ -21,7 +21,7 @@ from ..features.inputs import INPUT_SHA, Row, VideoInputs
 from ..features.store import example_key
 from ..generate_dataset.inputs import CAMERAS, Arrays
 from ..models.state import Scene, Statistics
-from ..models.transformer import FeatureGrid
+from ..models.transformer import FeatureGrid, PlayerSlots
 from ..skeleton.store import MANIFEST_SHA, Skeleton, SkeletonStore
 from .features import GridFile, Stream
 from .temporal import train_rms
@@ -42,6 +42,7 @@ class Example:
     ball_2d: torch.Tensor | None = (
         None  # F,4: u, v, score, valid, including off-play frames
     )
+    player_slots: PlayerSlots | None = None  # None: all four slots hold a player
 
     @property
     def name(self) -> str:

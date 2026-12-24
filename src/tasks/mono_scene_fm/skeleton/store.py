@@ -31,6 +31,28 @@ class Skeleton(NamedTuple):
         return cls(flat[:-21].view(frames, 4, 17, 4), flat[-21:].view(3, 7))
 
 
+def checked(
+    table: Arrays, uv: np.ndarray, score: np.ndarray, valid: np.ndarray
+) -> Skeleton:
+    if (
+        valid.shape != (len(table["frame"]), 4, 17)
+        or valid.dtype != bool
+        or score.shape != valid.shape
+        or uv.shape != (*valid.shape, 2)
+        or uv.dtype != np.float32
+        or score.dtype != np.float32
+        or not np.isfinite(uv).all()
+        or not np.isfinite(score).all()
+        or np.any(uv[~valid])
+        or np.any(score[~valid])
+        or np.any((score[valid] < 0.15) | (score[valid] > 1))
+    ):
+        raise ValueError("Invalid skeleton measurements")
+    joints = np.concatenate((uv, score[..., None], valid[..., None]), axis=-1)
+    camera = np.column_stack((table["K"], table["R"], table["t"])).astype(np.float32)
+    return Skeleton(torch.from_numpy(joints), torch.from_numpy(camera))
+
+
 class SkeletonStore:
     def __init__(self, source: VideoInputs, directory: Path | None = None):
         self.directory = (
@@ -59,22 +81,6 @@ class SkeletonStore:
             ):
                 raise ValueError("Stale skeleton or timetable")
             uv, score, valid = z["uv"], z["score"], z["valid"]
-        if (
-            valid.shape != (row["frames"], 4, 17)
-            or valid.dtype != bool
-            or score.shape != valid.shape
-            or uv.shape != (*valid.shape, 2)
-            or uv.dtype != np.float32
-            or score.dtype != np.float32
-            or not np.isfinite(uv).all()
-            or not np.isfinite(score).all()
-            or np.any(uv[~valid])
-            or np.any(score[~valid])
-            or np.any((score[valid] < 0.15) | (score[valid] > 1))
-        ):
+        if row["frames"] != len(table["frame"]):
             raise ValueError("Invalid skeleton measurements")
-        joints = np.concatenate((uv, score[..., None], valid[..., None]), axis=-1)
-        camera = np.column_stack((table["K"], table["R"], table["t"])).astype(
-            np.float32
-        )
-        return Skeleton(torch.from_numpy(joints), torch.from_numpy(camera))
+        return checked(table, uv, score, valid)

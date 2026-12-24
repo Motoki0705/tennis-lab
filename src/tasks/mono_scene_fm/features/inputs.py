@@ -41,6 +41,26 @@ class Inputs(Protocol):
     def decode(self, row: Row, table: Arrays) -> NDArray[np.uint8]: ...
 
 
+def decode_video(path: Path, row: Row, table: Arrays) -> NDArray[np.uint8]:
+    """RGB [frames, 448, 768, 3] at the chosen source frames of a verified video."""
+    frames = np.empty((row["frames"], *IMAGE_SIZE[::-1], 3), dtype=np.uint8)
+    chosen, count = 0, 0
+    with av.open(str(path)) as container:
+        (stream,) = container.streams.video
+        if stream.time_base != Fraction(1, TIME_BASE):
+            raise ValueError(f"Unexpected time base: {path}")
+        for index, frame in enumerate(container.decode(stream)):
+            count += 1
+            if chosen < len(frames) and index == table["frame"][chosen]:
+                if frame.pts != table["pts"][chosen]:
+                    raise ValueError(f"PTS mismatch: {path} frame {index}")
+                frames[chosen] = resize_rgb(frame.to_ndarray(format="rgb24"))
+                chosen += 1
+    if count != table["num_frames"] or chosen != len(frames):
+        raise ValueError(f"Incomplete video: {path}")
+    return frames
+
+
 class VideoInputs:
     manifest_sha = INPUT_SHA
 
@@ -70,23 +90,7 @@ class VideoInputs:
             self.video(row).verify()
 
     def decode(self, row: Row, table: Arrays) -> NDArray[np.uint8]:
-        path = self.video(row).verify()
-        frames = np.empty((row["frames"], *IMAGE_SIZE[::-1], 3), dtype=np.uint8)
-        chosen, count = 0, 0
-        with av.open(str(path)) as container:
-            (stream,) = container.streams.video
-            if stream.time_base != Fraction(1, TIME_BASE):
-                raise ValueError(f"Unexpected time base: {path}")
-            for index, frame in enumerate(container.decode(stream)):
-                count += 1
-                if chosen < len(frames) and index == table["frame"][chosen]:
-                    if frame.pts != table["pts"][chosen]:
-                        raise ValueError(f"PTS mismatch: {path} frame {index}")
-                    frames[chosen] = resize_rgb(frame.to_ndarray(format="rgb24"))
-                    chosen += 1
-        if count != table["num_frames"] or chosen != len(frames):
-            raise ValueError(f"Incomplete video: {path}")
-        return frames
+        return decode_video(self.video(row).verify(), row, table)
 
 
 def processor_from_cache(cache: Path) -> Any:

@@ -53,17 +53,22 @@ class Component:
 
 
 class View:
-    def __init__(self, source: VideoInputs, row: Row):
-        key = f"clips/{row['clip']}/scene/scene.json"
-        index = FileRef(source.data / MATCH / key, source.hashes[key])
+    """``hashes`` names the video and input table that the observations belong to."""
+
+    def __init__(self, index: FileRef, camera: str, hashes: dict[str, str]):
         self.root = index.path.parent
         self.artifacts = index.read_json()["artifacts"]
-        self.camera = row["camera"]
-        self.hashes = {
-            "scene.json": index.sha256,
-            "video": source.hashes[row["media"]],
-            "input": row["sha256"],
-        }
+        self.camera = camera
+        self.hashes = {"scene.json": index.sha256, **hashes}
+
+    @classmethod
+    def of_match(cls, source: VideoInputs, row: Row) -> View:
+        key = f"clips/{row['clip']}/scene/scene.json"
+        return cls(
+            FileRef(source.data / MATCH / key, source.hashes[key]),
+            row["camera"],
+            dict(video=source.hashes[row["media"]], input=row["sha256"]),
+        )
 
     def component(self, name: str) -> Component:
         key = f"{name}/{self.camera}"

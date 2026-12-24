@@ -24,6 +24,8 @@ from torch import Tensor
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.io import save_json
 
+from ..multiview.inputs import FEATURES as MEIJI_FEATURES
+from ..multiview.inputs import MeijiInputs
 from ..web.data import feature_identity, same_backbone
 from ..web.store import FEATURES as WEB_FEATURES
 from ..web.store import WebInputs
@@ -174,7 +176,7 @@ def extract(
         if grid is not None:
             save_example(root, grid, dict(meta, job=os.environ["LSB_JOBID"]))
         before_check = time.monotonic()
-        record = check_example(root, meta)
+        record: Row = check_example(root, meta)
         verified = time.monotonic()
         print(
             json.dumps(
@@ -224,6 +226,12 @@ def run(args: argparse.Namespace, output: Path) -> Row:
     local = args.local
     if args.web is not None and (config.name, args.stage) != ("vjepa", "all"):
         raise ValueError("Web inputs are extracted with vjepa, all clips at once")
+    if args.meiji is not None and (
+        config.name != "vjepa"
+        or args.stage not in ("subset", "all")
+        or args.web is not None
+    ):
+        raise ValueError("Meiji inputs are extracted with vjepa, subset or all")
     if local and (config.name != "q35" or args.stage != "smoke"):
         raise ValueError("Local GPU mode is restricted to q35 smoke")
     if not local and (
@@ -241,7 +249,14 @@ def run(args: argparse.Namespace, output: Path) -> Row:
     ):
         raise RuntimeError("Expected one A100 80GB")
     source: Inputs
-    if args.web is None:
+    rows = None
+    if args.meiji is not None:
+        source = MeijiInputs(args.meiji / "inputs", args.meiji / "videos")
+        config = replace(
+            config, spec=config.spec.model_copy(update=dict(version=MEIJI_FEATURES))
+        )
+        rows = source.trial() if args.stage == "subset" else source.rows
+    elif args.web is None:
         source = VideoInputs(args.data)
     else:
         # Same backbone and settings as the match version, in a separate version.
@@ -249,7 +264,8 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         config = replace(
             config, spec=config.spec.model_copy(update=dict(version=WEB_FEATURES))
         )
-    rows = select_rows(source.rows, args.stage)
+    if rows is None:
+        rows = select_rows(source.rows, args.stage)
     root = feature_directory(config.spec.version)
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     gate = root.parent / f".{root.name}-{commit}-smoke.json"
@@ -292,7 +308,7 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         torch=str(torch.__version__),
         gpu=gpu,
     )
-    if args.web is not None:
+    if args.web is not None or args.meiji is not None:
         # Stop before the first clip if the match grids came from other settings.
         match = backbone(args.source).spec.version
         same_backbone(identity, feature_identity(feature_directory(match)))
@@ -360,6 +376,9 @@ def main() -> None:
     )
     parser.add_argument("--local", type=Path, help="RTX 5060 Ti smoke output directory")
     parser.add_argument("--web", type=Path, help="E026 Web input version directory")
+    parser.add_argument(
+        "--meiji", type=Path, help="E028 directory with inputs/ and videos/"
+    )
     args = parser.parse_args()
     run(args, args.local or Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"]))
 

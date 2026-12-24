@@ -1,9 +1,15 @@
 """E009 track assignment at 30 Hz, independent of teacher labels."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
+from src.tasks.mono_scene_fm.generate_dataset.inputs import SCALE
+from src.tasks.mono_scene_fm.skeleton.build import observe
 from src.tasks.mono_scene_fm.skeleton.slots import assign
+from src.tasks.mono_scene_fm.skeleton.tracks import View
+from src.utils.geometry.triangulation import PinholeCamera
 
 
 def test_overlap_limit_longer_wins_and_no_gap_fill() -> None:
@@ -208,3 +214,57 @@ def test_pinned_store_without_teacher_or_scene_rejects_stale_inputs(
     (folder / "view.npz").write_bytes(b"corrupt")
     with pytest.raises(ValueError):
         inputs.read(row, table)
+
+
+class SingleView(View):
+    """Detector rows of one camera, already linked to tracks. Boxes stand on the court."""
+
+    def __init__(self, feet: dict[int, tuple[float, float]]) -> None:
+        self.camera = "cam0"
+        K = np.array([[1000.0, 0, 960], [0, 1000, 540], [0, 0, 1]])
+        # At (0, -20, 4), looking 0.2 down for each metre ahead.
+        s, c = 0.2 / np.hypot(1, 0.2), 1 / np.hypot(1, 0.2)
+        R = np.array([[1.0, 0, 0], [0, -s, -c], [0, c, -s]])
+        t = -R @ np.array([0, -20.0, 4])
+        S = np.diag([*SCALE, 1])
+        S[:2, 2] = (SCALE - 1) * 0.5
+        self.table = dict(frame=np.arange(0, 40, 2), K=S @ K, R=R, t=t)
+        self.boxes: np.ndarray = np.zeros((len(feet), 40, 4), np.float32)
+        for i, (x, y) in enumerate(feet.values()):
+            p = K @ (R @ np.array([x, y, 0]) + t)
+            u, v = p[:2] / p[2]
+            self.boxes[i] = [u - 20, v - 100, u + 20, v]
+        self.feet = feet
+
+    def candidates(
+        self, camera: PinholeCamera, checkpoint: Path
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        n = len(self.feet)
+        rows = np.arange(n * 40).reshape(40, n).T
+        keypoints: np.ndarray = np.full((n * 40, 17, 3), [700.0, 400, 0.9], np.float32)
+        used: np.ndarray = np.ones(rows.shape, bool)
+        return self.boxes, rows, keypoints, self.boxes, rows, used
+
+
+def test_one_player_per_side_leaves_the_other_slot_empty() -> None:
+    # A second person stands beside the near player for the whole clip.
+    view = SingleView({0: (2.0, -12.0), 1: (-3.0, -13.0), 2: (-1.0, 11.0)})
+    arrays, choices = observe(view, view.table, Path(), per_side=1)
+    held = (arrays["rows"] >= 0).all(0)
+    assert held.tolist() == arrays["player_slots"].tolist()
+    assert held.tolist()[2:] == [True, False]
+    assert held[:2].sum() == 1
+    assert not arrays["valid"][:, ~held].any()
+    assert choices["undetected_sides"] == []
+    four, choices = observe(view, view.table, Path())
+    assert (four["rows"] >= 0).all(0).tolist() == [True, True, True, False]
+    assert four["player_slots"].all() and "undetected_sides" not in choices
+
+
+def test_a_side_without_a_player_is_named() -> None:
+    view = SingleView({0: (2.0, -12.0)})
+    arrays, choices = observe(view, view.table, Path(), per_side=1)
+    assert choices["undetected_sides"] == ["far"]
+    assert arrays["player_slots"].tolist() == [False, True, True, False]
+    assert arrays["rows"][:3, 1].tolist() == [0, 2, 4]
+    assert not arrays["valid"][:, 2].any()

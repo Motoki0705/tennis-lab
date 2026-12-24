@@ -56,7 +56,7 @@ def build(source: VideoInputs, output: Path) -> None:
     with publish(output) as pending:
         for row in source.rows:
             table = source.read(row)
-            view = View(source, row)
+            view = View.of_match(source, row)
             ref = FileRef.from_manifest(
                 view.root, view.artifacts["external_ball_positions"]
             )

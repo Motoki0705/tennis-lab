@@ -110,11 +110,18 @@ def _run(resources: ExitStack) -> None:
     parser.add_argument(
         "--web-val", action="store_true", help="evaluate-group: also score E026 Web val"
     )
+    parser.add_argument(
+        "--meiji-val",
+        action="store_true",
+        help="evaluate-group: also score the E028 recordings",
+    )
     parser.add_argument("experiments", nargs="+")
     args = parser.parse_args()
     placement = args.feature_placement
     if args.web_val and args.stage != "evaluate-group":
         parser.error("--web-val is for evaluate-group only")
+    if args.meiji_val and args.stage != "evaluate-group":
+        parser.error("--meiji-val is for evaluate-group only")
     if args.stage == "evaluate-group":
         if placement is not None:
             parser.error("evaluate-group does not use --feature-placement")
@@ -165,10 +172,13 @@ def _run(resources: ExitStack) -> None:
             argv.append(job.run)
         if args.web_val:
             argv.append("--web-val")
+        if args.meiji_val:
+            argv.append("--meiji-val")
         if stage == "train":
             from .flow import main as run_flow
 
-            return spawn_and_join(run_flow, argv, prepared[job.name])
+            status: int = spawn_and_join(run_flow, argv, prepared[job.name])
+            return status
         command = [
             sys.executable,
             "-u",

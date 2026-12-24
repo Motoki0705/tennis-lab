@@ -167,7 +167,7 @@ def test_initial_paired_queries() -> None:
         with block.cross.query.register_forward_hook(
             lambda _layer, _inputs, q: projected.append(q.detach())
         ):
-            block.attend_video(torch.zeros(2, 5, model.cfg.width), cond)
+            block.attend_video(block.cross, torch.zeros(2, 5, model.cfg.width), cond)
     assert len(projected) == 2
     for q in projected:
         diff = q[0, :5] - q[0, 5:]
@@ -192,12 +192,12 @@ def test_patch_isolation_odd_last_center_and_temporal_positions() -> None:
     )
     block = m.layers[0]
     q = torch.randn(3, 5, 16)
-    x = block.attend_video(q, cond)
+    x = block.attend_video(block.cross, q, cond)
     features[1].fill_(9.0)
-    y = block.attend_video(q, m.condition(features, 3))
+    y = block.attend_video(block.cross, q, m.condition(features, 3))
     assert torch.equal(x[:2], y[:2]) and not torch.allclose(x[2], y[2])
     q[0].zero_()
-    z = block.attend_video(q, cond)
+    z = block.attend_video(block.cross, q, cond)
     assert torch.equal(x[1:], z[1:]) and not torch.allclose(x[0], z[0])
     with pytest.raises(ValueError, match="ceil"):
         m.condition(features, 2)

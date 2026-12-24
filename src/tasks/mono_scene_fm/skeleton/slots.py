@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 
 from src.utils.schema.court import HALF_DOUBLES_WIDTH, HALF_LENGTH
@@ -44,7 +46,7 @@ def _join(
 
 
 def assign(
-    rows: np.ndarray, xy: np.ndarray, valid: np.ndarray
+    rows: np.ndarray, xy: np.ndarray, valid: np.ndarray, *, per_side: int = 2
 ) -> tuple[np.ndarray, Row]:
     """Candidate x time -> time x slot. Unobserved rows are -1."""
     if (
@@ -80,7 +82,7 @@ def assign(
                     )
                 )
                 col[(col < 0) & (rows[i] >= 0)] = i
-            elif len(columns) < 2:
+            elif len(columns) < per_side:
                 columns.append(np.where(rows[i] >= 0, i, -1))
             else:
                 report["dropped"].append(i)
@@ -113,8 +115,13 @@ def supplement(
     selected: np.ndarray,
     xy: np.ndarray,
     valid: np.ndarray,
+    *,
+    occupied: Sequence[bool] = (True,) * 4,
 ) -> tuple[np.ndarray, list[Row]]:
-    """Attach rejected real observations to the frozen first-stage slots."""
+    """Attach rejected real observations to the frozen first-stage slots.
+
+    A slot that is not ``occupied`` has no player and stays empty.
+    """
     # Identify the raw tracks of the retained anchors via detector row,
     # not via any global player number.
     match = (first.T[:, None, :] == rows[None]) & (first.T[:, None, :] >= 0)
@@ -134,7 +141,7 @@ def supplement(
     allowed = valid & outside_selection
     log: list[Row] = []
     for side, base in [(-1, 0), (1, 2)]:
-        group = range(base, base + 2)
+        group = [j for j in range(base, base + 2) if occupied[j]]
         candidates = np.flatnonzero((votes * side > 0) & (dwell > 0))
         for i in sorted(candidates.tolist(), key=lambda k: -int(dwell[k])):
             # A track contributing first-stage rows cannot also create a teammate.

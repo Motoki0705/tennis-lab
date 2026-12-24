@@ -18,7 +18,8 @@ if [[ $1 == local ]]; then
 else
     : "${LSB_JOBID:?}" "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}" "${TENNIS_MEIJI_IA_DRIVE_OUTPUTS:?}"
     [[ ${LSB_QUEUE:-} == gpu ]] || exit 2
-    [[ $# == 2 || ( $# == 3 && $1 == all && $2 == vjepa && $3 == web ) ]] || exit 2
+    [[ $# == 2 || ( $# == 3 && $1 == all && $2 == vjepa && $3 == web ) ||
+        ( $# == 3 && $1 =~ ^(subset|all)$ && $2 == vjepa && $3 == meiji3 ) ]] || exit 2
     root=${TENNIS_MEIJI_IA_ROOT:?}
     python_bin="$root/venv/bin/python"
     data="/hpc_share/$USER/data/4891-match001-v1"
@@ -30,6 +31,10 @@ else
         # E026: tables and calibrations, and the original JPEG shards beside them.
         data="/hpc_share/$USER/data"
         extra=(--web "$data/mono_scene_fm/web-fixed34-v1")
+        set -- "$1" "$2"
+    elif [[ ${3:-} == meiji3 ]]; then
+        # E028: inputs/ and the lens-free videos/ of the three-camera recordings.
+        extra=(--meiji "/hpc_share/$USER/data/mono_scene_fm/meiji3")
         set -- "$1" "$2"
     fi
 fi
