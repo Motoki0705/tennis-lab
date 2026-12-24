@@ -31,7 +31,7 @@ meiji-ia は A100 80 GB 1基の共有サーバーで、GPU を使う処理は LS
 - `wait` はバックグラウンドで実行し、終了の通知を待つ。VPN が切れても Drive の記録で待ち続けるので、
   確認のループは要らない。
 - 終わった run の worktree は、結果にかかわらず[自動で消える](references/jobs.md#終わった後の片付け)。コマンドが
-  worktree の中に作ったファイルがあれば残し、`status "$run_id"` の `worktree_kept` に理由を出す。
+  worktree の中に作ったファイルがあれば残し、`status "$run_id"` の `worktree_kept` に理由と次の操作を出す。
 - 結果は JSON で返る。失敗したときは `reason` が理由、`next` が次の操作を示す。
 
 ## コマンド
