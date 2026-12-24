@@ -3,7 +3,7 @@ import { Suspense } from "react";
 
 import { withBackendFeedback } from "@/components/app/with-backend-feedback";
 import { MatchAnalysis } from "@/components/analysis/match-analysis";
-import { Skeleton } from "@/components/ui/skeleton";
+import { MatchLoading } from "@/components/analysis/match-loading";
 import { buildAnalysisPage } from "@/lib/analysis/page-model";
 import { loadMatch, loadMatchAnalysis } from "@/lib/data/load-match";
 import { authRequired } from "@/lib/data/settings";
@@ -25,8 +25,8 @@ export default function MatchPage({ params, searchParams }: PageProps<"/matches/
     const { match, shots, shotTable, serves, positions, shotPoses } = await loadMatchAnalysis(matchId);
     const page = buildAnalysisPage({ match, shotRows: shots.shots, shotTable, serves, positions, shotPoses });
     return (
-      <Suspense fallback={<Skeleton className="h-96 w-full rounded-2xl" />}>
-        <MatchAnalysis page={page} protectedContent={authRequired()} />
+      <Suspense fallback={<MatchLoading />}>
+        <MatchAnalysis page={page} />
       </Suspense>
     );
   });

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { PROXY_CONTROL } from "./app-servers";
-import { admin, apiOrigin, authorization, cookieName, matchId, matchUrl, requestAccess, signIn } from "./fixture";
+import { admin, apiOrigin, authorization, cookieName, matchId, matchUrl, openMenu, requestAccess, signIn } from "./fixture";
 
 test("logged out sessions cannot load pages or use already signed API requests", async ({ page }) => {
   await page.goto(matchUrl);
@@ -44,6 +44,7 @@ test("the sidebar lists the approved match, shows the account and logs out", asy
   await expect(sidebar.locator(`a[href="${matchUrl}"]`)).toContainText(/\d{4}年\d{1,2}月\d{1,2}日に追加$/);
   await sidebar.locator(`a[href="${matchUrl}"]`).click();
   await expect(page).toHaveURL(new RegExp(`${matchUrl}$`));
+  await openMenu(page);
   await expect(sidebar.locator(`a[href="${matchUrl}"]`)).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("Browser Fixture", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "ログアウト" }).click();

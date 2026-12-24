@@ -1,5 +1,5 @@
-import type { MatchSummary } from "@/lib/contract/types";
-import { formatImportedOn, formatMonthDay } from "@/lib/format";
+import type { MatchSummary, SideId } from "@/lib/contract/types";
+import { formatDate, formatImportedOn, formatMonthDay } from "@/lib/format";
 
 /** The analysis page of a match. */
 export function matchPath(matchId: string): string {
@@ -80,6 +80,31 @@ export function sidebarMatchGroups(matches: readonly (Pick<MatchSummary, "id" | 
       href: matchPath(m.id),
       roster: m.players && rosterText(m.players),
       dateLabel: m.playedOn === null ? formatImportedOn(m.importedAt) : formatMonthDay(m.playedOn),
+    })),
+  }));
+}
+
+export interface MatchCard {
+  id: string;
+  title: string;
+  href: string;
+  /** The day played, or the day it was added when that is unknown. */
+  when: string;
+  venue: string | null;
+  /** The pairs as on a scoreboard; `names` is undefined while no player of the pair has a registered name. */
+  pairs: { side: SideId; names?: string; games: number | null; won: boolean }[];
+}
+
+/** The matches to choose from, newest first. */
+export function matchCards(matches: readonly MatchSummary[]): MatchCard[] {
+  return groupMatchesByMonth(matches).flatMap(({ matches: month }) => month).map((match) => ({
+    id: match.id,
+    title: match.title,
+    href: matchPath(match.id),
+    when: match.playedOn === null ? formatImportedOn(match.importedAt) : formatDate(match.playedOn),
+    venue: match.venue,
+    pairs: match.sides.map(({ id, players }) => ({
+      side: id, names: rosterText(players), games: match.result.games?.[id] ?? null, won: match.result.winner === id,
     })),
   }));
 }

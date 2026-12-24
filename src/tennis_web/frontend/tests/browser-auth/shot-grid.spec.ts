@@ -28,7 +28,6 @@ async function shotRows(request: APIRequestContext, headers: Record<string, stri
 }
 
 test("the shot grid shows the player's stored shots by stroke and zone, or says there are none", async ({ page }, info) => {
-  test.setTimeout(180_000);
   const { id, sid } = await requestAccess(page);
   // Pending access answers 403 on purpose, so errors count only once access is approved.
   const errors: string[] = [];
@@ -73,15 +72,17 @@ test("the shot grid shows the player's stored shots by stroke and zone, or says 
       } else {
         await expect(button).toContainText(text.text);
         await button.click();
+        const chosen = section.getByTestId("part-row");
+        await expect(chosen).toContainText(`${cell.length}本中ミス${misses}本`);
+        await chosen.getByRole("button", { name: "ポイントで見る" }).click();
         const drawer = page.getByTestId("point-drawer");
-        await expect(drawer).toContainText(`${cell.length}本中ミス${misses}本`);
         await expect(drawer.getByRole("list").getByRole("button")).toHaveCount(cell.filter((row) => row.pointId !== null).length);
         await page.keyboard.press("Escape");
         await expect(drawer).toBeHidden();
       }
     }
     await page.waitForLoadState("networkidle");
-    await page.screenshot({ path: info.outputPath(`${viewport.name}-shots.png`), fullPage: true });
+    await section.screenshot({ path: info.outputPath(`${viewport.name}-shots.png`) });
   }
   expect(errors).toEqual([]);
 });

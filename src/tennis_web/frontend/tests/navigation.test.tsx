@@ -4,8 +4,10 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { MatchCards } from "../src/components/app/match-cards";
 import { FeatureNav, MatchNav } from "../src/components/app/sidebar-nav";
-import { groupMatchesByMonth, matchPath, sidebarMatchGroups } from "../src/lib/navigation/match-groups";
+import type { MatchSummary } from "../src/lib/contract/types";
+import { groupMatchesByMonth, matchCards, matchPath, sidebarMatchGroups } from "../src/lib/navigation/match-groups";
 import { defineSidebarFeatures, SIDEBAR_FEATURES, type SidebarFeature } from "../src/lib/navigation/sidebar-features";
 import { appPageRoutes, assertFeaturePages } from "./support/app-routes";
 
@@ -115,6 +117,32 @@ test("the match list names registered players and never shows a player ID", () =
   assert.equal(roster([["佐藤", false], ["田中", false], ["鈴木", false], ["高橋", false]]), "佐藤・田中・鈴木・高橋");
   assert.equal(roster([["佐藤", false], ["person_07", true], ["田中", false], ["person_11", true]]), "佐藤・田中・ほか2人");
   assert.equal(roster([["person_01", true], ["person_02", true]]), undefined);
+});
+
+test("a match card shows the scoreboard, and says what is not known instead of an ID or a guess", () => {
+  const player = (id: string, name: string | null) => ({ id, displayName: name ?? id, nameIsPlaceholder: name === null, role: null });
+  const match = (id: string, playedOn: string | null, names: (string | null)[], result: Pick<MatchSummary["result"], "games" | "winner">) => {
+    const [a1, a2, b1, b2] = names.map((name, i) => player(`person_${id}_${i}`, name));
+    return {
+      id, title: `試合 ${id}`, playedOn, importedAt: "2026-12-05T08:04:56Z", venue: playedOn && "第1コート", result,
+      sides: [{ id: "A", players: [a1, a2] }, { id: "B", players: [b1, b2] }],
+    } as unknown as MatchSummary;
+  };
+  const cards = matchCards([
+    match("old", "2026-10-30", ["佐藤", null, null, null], { games: { A: 5, B: 3 }, winner: "A" }),
+    match("undated", null, ["佐藤", "田中", "鈴木", "高橋"], { games: null, winner: null }),
+    match("new", "2026-11-28", ["佐藤", "田中", "鈴木", "高橋"], { games: { A: 4, B: 5 }, winner: "B" }),
+  ]);
+  assert.deepEqual(cards.map(({ id, when, venue }) => [id, when, venue]), [
+    ["new", "2026年11月28日(土)", "第1コート"], ["old", "2026年10月30日(金)", "第1コート"], ["undated", "2026年12月5日に追加", null],
+  ]);
+  const html = cards.map((card) => renderToStaticMarkup(<MatchCards matches={[card]} />));
+  const words = html.map((part) => part.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
+  assert.match(words[0], /A 佐藤・田中 ゲーム数 4 B 鈴木・高橋 勝ち ゲーム数 5$/);
+  assert.match(words[1], /A 佐藤・ほか1人 勝ち ゲーム数 5 B 選手名は未登録 ゲーム数 3$/);
+  assert.match(words[2], /A 佐藤・田中 ゲーム数 不明 – B 鈴木・高橋 ゲーム数 不明 –$/);
+  assert.ok(!html.join("").includes("person_"));
+  assert.match(renderToStaticMarkup(<MatchCards matches={[]} />), /閲覧できる試合はまだありません。/);
 });
 
 test("the match list marks the open match and has no shortcuts below it", () => {
