@@ -38,6 +38,7 @@ def test_gpu_mode_keeps_the_job_exclusive_and_the_other_options(
     monkeypatch.setattr(submission, "create_run", lambda *_: run)
     monkeypatch.setattr(submission, "require_compatible", lambda *_: "b" * 64)
     monkeypatch.setattr(submission, "branch_at", lambda *_: None)
+    monkeypatch.setattr(submission, "require_space", Mock())
     monkeypatch.setattr(submission, "git", Mock())
     monkeypatch.setattr(submission, "publish", lambda _root, record, status: submission.write_json(
         record / "status.json", status))
