@@ -48,7 +48,7 @@ def test_pack_augmentation_is_identical_before_partition_at_every_t(tmp_path: Pa
 
 
 @pytest.mark.parametrize("field,value", [("input_frames", 127), ("input_frames", 129), ("updates", 0),
-    ("warmup_updates", 3), ("evaluation_interval", 0), ("checkpoint_interval", 0), ("learning_rate", float("nan"))])
+    ("warmup_updates", 3), ("evaluation_interval", -1), ("checkpoint_interval", 0), ("learning_rate", float("nan"))])
 def test_invalid_budget_is_rejected(field: str, value: float) -> None:
     with pytest.raises(ValueError):
         update_budget(**{field: value})
@@ -92,7 +92,10 @@ def test_training_cli_validates_disjoint_inputs_and_optional_paths_before_learni
     cli.main()
     assert all(called[name] == paths[name] for name in ("manifest", "evaluation_manifest", "initial_artifact"))
     assert called["augmentation"] is not None and called["resume"] is None and called["output"] == output
-    assert not output.parent.exists()
+    assert called["adapt_to_other_data"] is False and not output.parent.exists()
+    monkeypatch.setattr(sys, "argv", [*argv, "--adapt-to-other-data"])
+    cli.main()
+    assert called["adapt_to_other_data"] is True
     called.clear()
     monkeypatch.setattr(sys, "argv", [*argv, "--resume", "relative/checkpoint.pt"])
     with pytest.raises(SystemExit) as error:

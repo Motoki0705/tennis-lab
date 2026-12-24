@@ -71,6 +71,7 @@ Codex 本体はモデル API に接続します。注釈中のコマンドはネ
 実装を更新して `Match build inputs or settings changed. Choose a new output.` と表示された場合、
 目録を公開済みなら、`python -m src.tennis_scene.analytics match-build run` にその試合を指定します。
 新しい統計出力先と採否方針を選ぶと、目録から分析を続けられます。
+幾何や3Dの計算も新しい実装でやり直す場合は、[注釈と検出を引き継いで作り直します](#値が変わる変更を採用した後に試合を作り直す)。
 試合の完成時は、作業ディレクトリから採用中の索引が参照する世代を目録にまとめ、完成した試合ディレクトリを一度に公開します。
 公開シーンのボール座標と軌道には Codex 注釈のハッシュ、モデル、effort を保存します。
 中断からの再開に必要な途中の世代とロックは作業ディレクトリに残ります。
@@ -172,6 +173,55 @@ DINO を選ぶ場合の CUDA 拡張は[導入案内](../../docs/installation/REA
 動画はDATA、checkpointはCHECKPOINT、外部モデルはEXTERNAL_ASSET、sceneはOUTPUT、
 component storeはARTIFACTのrootから解決します。[タスク出力パス](../tasks/OUTPUTS.md)を参照。
 dataset生成は実clipから入力を束縛し、設定中のサンプル動画名には依存しません。
+
+## 値が変わる変更を採用した後に試合を作り直す
+
+公開済みの試合の映像、注釈、検出を引き継ぎ、残りの段だけをやり直します。
+採用する変更を全てマージしてから、1回で行います。元の試合は読み取るだけで、出力は新しいディレクトリです。
+
+```bash
+MATCH=data/tennis_multiview/matches/match_001
+REBUILT=outputs/reconstruction/rebuild-YYYYMMDD/match_001
+rebuild=(.venv/bin/python -m src.tennis_scene.match_pipeline "$MATCH" --output "$REBUILT"
+  --players-per-side 2 --export-fps 59.94005994005994
+  --rebuild --person-detector dino --person-pose vitpose-h)
+
+# 1. 実装や設定の差があると止まり、差の一覧の値を表示します。
+"${rebuild[@]}"
+# 2. .match_001-build/observation-differences.json を読み、使ってよければ値を渡します。
+"${rebuild[@]}" --accept-observations <表示された値>
+# 3. 新しい試合から分析DBと統計を作ります。
+.venv/bin/python -m src.tennis_scene.analytics match-build run "$REBUILT" \
+  --output outputs/statistics/rebuild-YYYYMMDD --database cleanup --strict
+```
+
+`--person-detector` と `--person-pose` には、元の試合の検出に使ったモデルを指定します。`match_001` は `dino` と `vitpose-h` です。
+既定のモデルで作った試合では省略します。
+`--export-fps`、`--export-width`、`--export-height` は、元の試合で指定した場合に同じ値を渡します。値は各 `clip.json` の `fps`、`width`、`height` です。
+
+| 引き継ぐもの | 照合する内容 |
+|---|---|
+| 元映像、同期、区間、スコア | 公開時の `SHA256SUMS` |
+| クリップの映像と `clip.json` | 公開時のハッシュ、今の区間・同期・書き出し設定で作られる内容 |
+| ボール位置、イベント、終了原因のレビュー、評価の分割、独立なイベント注釈 | 公開時のハッシュ、クリップの映像のハッシュ |
+| 共有コートとドリフト | 公開時のハッシュ、クリップの映像のハッシュ |
+| コート・人物の検出、2D姿勢、外見の特徴 | 成果物のハッシュ、スキーマの版、依存先、モデルの構造と重み |
+
+古いボール位置ファイルには、映像のハッシュと注釈モデルの記録がありません。元の試合のシーンが同じファイルと映像を記録している場合だけ、
+コピーの `metadata` に映像のハッシュと、ファイルの `created_by` をモデル名として足します。足した内容は `scene/carry_over.json` の `amended` に残ります。座標と状態は変えません。
+
+照合に失敗すると、理由を表示して止まります。検出の段のコード、設定、推論エンジンだけが違う場合は、差の一覧から計算した値を `--accept-observations` で渡したときだけ引き継ぎます。
+一覧が変わると値も変わるので、確認していない差は通りません。
+
+コートの向きは引き継いだ注釈から計算し直し、元の試合と同じことを確かめます。続けて、3D候補と追跡、ボールの3D、身体の復元、イベント、選手ID、目録を作ります。
+GPUを使うのは身体の復元だけで、共有 training queue に登録します。中断した場合は同じコマンドで再開します。
+引き継いだファイルと認めた差は、新しい試合の `scene/carry_over.json` に残ります。
+
+- 引き継ぐファイルはコピーします。試合は1つの保管単位で、[外とのハードリンクを持たせない](../../.agents/ops/storage_tier/README.md)ためです。元映像を含む容量が要ります。
+- `evaluation/player_identity.json` と `evaluation/visual_hitters.json` は、元の試合の追跡IDと選手IDを指すため引き継ぎません。
+  これらを使う `--derive-fact-policy` は、新しいIDで付け直すまで使えません。
+- 共有コートは全クリップから求めたものなので、試合全体を作り直します。`--clip` で一部だけを選ぶことはできません。
+- 検出や注釈の段そのものを変えた場合は使えません。[試合を追加する](#試合を追加する)手順で最初から作ります。
 
 ## モジュールと成果物
 

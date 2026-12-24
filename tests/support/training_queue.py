@@ -141,6 +141,8 @@ def serve(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        # As `start` and systemd run it: a signal can reach all of its processes.
+        start_new_session=True,
     )
 
 

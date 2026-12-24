@@ -195,7 +195,7 @@ def test_failed_preflight_skips_command(host: Host, scenario: str, reason: str) 
     value = host.status(run)
     assert value["state"] == "failed"
     assert value["reason"] == reason
-    assert value["inputs"] == [{"drive_path": "data/test"}]
+    assert value["inputs"] == [{"drive_path": "data/test", "total_bytes": 5}]
     assert "running" not in [event["state"] for event in value["history"]]
     assert not list((host.root.parent / "local").glob("*/*"))
 

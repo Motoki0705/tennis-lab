@@ -21,13 +21,14 @@ OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 .venv/bin/python \
 
 `http://127.0.0.1:8896`を開く。`--pose-dataset` は読みたい出自だけ指定できる。
 componentだけを読む場合は省略できる。`--store` / `--reference`は複数指定可能。
+公開済みの試合は、`--artifact-root` に試合ディレクトリ、`--store` にその中の `clips/clip_NNN/scene` を絶対パスで指定する。
 参照labelは指定したstoreのclipに対応するものを明示し、対応clipのないlabelや同じclipへの重複指定は停止する。
 試合ディレクトリのラベル配置は [選手対応レビューの起動例](../../player_association/review/README.md#起動) を参照する。
 E:にある元データを直接使う場合は、起動前に `ROOT=/mnt/wsl/tennis-data$ROOT` とする。
 
 ## 操作と表示の意味
 
-- データの役割・source・split・clipを選ぶ。未生成/skipped/旧schemaは理由付きで列挙する。
+- データの役割・source・split・clipを選ぶ。未生成/skipped/対応しない版は理由付きで列挙する。
 - box上の`R`はraw tracker ID、`G`は保存GSIの未観測box。boxをクリックすると右のcropが切り替わる。
 - slider・frame番号・左右キー・4fps再生で確認する。時刻は保存/復号PTS由来で、FPSから作らない。
 - timelineは実観測・保存GSI・box欠損を区別する。クリックすると選択したID/frameへ移動する。
@@ -40,7 +41,7 @@ E:にある元データを直接使う場合は、起動前に `ROOT=/mnt/wsl/te
 
 poseのapprovedは匿名選手ID区間の採用であり、bbox/pose全体の精度保証ではない。
 raw archiveにはGSI boxが保存されていないため、rawに存在しないboxは補間として描かない。
-componentでは`person_tracks v5`の保存reconstruction maskを使う場合だけGSIを表示する。
+componentでは`person_tracks`の保存reconstruction maskを使う場合だけGSIを表示する。
 照合cost・detector scoreがtrack観測に保存されていなければ、値を作らない。
 
 ## 入力契約と検証
@@ -53,8 +54,8 @@ rawの実観測にID区間を当て直した結果を採用配列と比較する
 component readerはscene indexの採用reference・依存lineage・descriptorと配列hashを照合し、
 宣言されたsource動画のhash、復号frame数・寸法・実PTSを確認する。
 source動画はdata root内の宣言pathに限定し、別動画を探索して代用しない。
-選別maskは同じraw artifactを参照するv2だけを受け付ける。
-旧`person_tracks` schemaは履歴として列挙し、現行形式に変換しない。
+読むのは、今のpipelineが出す版の`person_tracks`と`selected_player_tracks`だけで、選別maskは同じraw artifactを参照するものに限る。
+別の版は理由付きで列挙し、変換しない。版を上げるときは`sources.py`の`TRACKS_CONTRACT`と`SELECTION_CONTRACT`も直す（単体試験が食い違いを検出する）。
 モデル比較用の旧benchmark NPZはこのUIのreader対象外。方式と既定profileは[task README](../README.md)が正本。
 
 ```bash

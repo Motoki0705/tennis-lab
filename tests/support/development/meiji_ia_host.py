@@ -78,6 +78,10 @@ elif name == "bqueues":
     print("gpu Open:Active\ncpu Open:Active")
 elif name == "quota":
     print("Disk quotas\nFilesystem blocks quota limit grace\nserver:/homes/somebody 1000000 5000000 6000000")
+elif name == "df":
+    print("Avail Used\n" + os.environ.get("TEST_DISK_FREE", "200000000000"), "1000000000000")
+elif name == "du":
+    print("3000000000", args[-1])
 elif name == "nvidia-smi" and args[0].startswith("--query-gpu"):
     counter = test / "sample-count"
     samples = int(counter.read_text()) if counter.exists() else 0
@@ -216,6 +220,10 @@ elif name == "rclone":
             if item.is_file() and (not (actual / item.relative_to(expected)).is_file()
                                    or item.read_bytes() != (actual / item.relative_to(expected)).read_bytes()):
                 sys.exit(1)
+    elif operation == "size":
+        if "missing" in vals[0]:
+            sys.exit(3)
+        print(json.dumps({"count": 1, "bytes": 5}))
     elif operation == "deletefile":
         path(vals[0]).unlink(missing_ok=True)
     else:
@@ -431,7 +439,7 @@ def make_host(tmp_path: Path) -> Host:
         env.pop(var, None)
     stand_ins = binaries / "stand-ins"
     write_script(stand_ins, STAND_INS)
-    for name in ("bsub", "bjobs", "bqueues", "bkill", "quota", "nvidia-smi", "rclone", "ssh"):
+    for name in ("bsub", "bjobs", "bqueues", "bkill", "quota", "df", "du", "nvidia-smi", "rclone", "ssh"):
         (binaries / name).symlink_to(stand_ins)
     write_script(binaries / "python3", JOB_PYTHON)
     pinned = root / "opt/system/bin/rclone"

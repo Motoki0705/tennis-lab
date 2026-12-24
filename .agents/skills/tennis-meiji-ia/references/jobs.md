@@ -7,8 +7,10 @@
 `submit` は手元の投入スクリプトを SSH で送り、サーバー上で次の順に処理する。
 
 1. commit を GitHub から取得し、[環境の入力](environment.md#構築と再構築)が作業ルートの環境と同じことを確かめる。
-2. `runs/<run_id>/checkout` に worktree と submodule を作る（約30秒）。
-3. ジョブの監視役を LSF に投入し、最初の記録を Drive に保存する。
+2. 入力を取得した後もシステムディスクに 50 GB 以上の空きが残ることを確かめる。足りなければ `disk_low` で断る。
+   順番待ちの間に減ることもあるので、ジョブの開始時にも確かめる。
+3. `runs/<run_id>/checkout` に worktree と submodule を作る（約30秒）。
+4. ジョブの監視役を LSF に投入し、最初の記録を Drive に保存する。
 
 run ID は WSL 側で決めて送る。返事の前に接続が切れると、つながり次第、同じ run ID で成否を確かめる。
 30分たっても確かめられなければ `submission_unconfirmed` を返す。再投入せずに `status <run_id>` で調べる。
@@ -33,8 +35,8 @@ gpu キューで開始できるのは1スロットのジョブだけなので、
 | `TENNIS_MEIJI_IA_ROOT`、`TENNIS_MEIJI_IA_RUN_ID` | 作業ルートの絶対パスと run ID |
 | `RCLONE_CONFIG`、`TMPDIR` | サーバーの Drive 設定と、run 専用の一時ディレクトリ |
 
-一時ディレクトリはローカルディスクの `/tmp/$USER/<run_id>` にあり、終了時に消える。
-`TENNIS_MEIJI_IA_INPUT_DIR` もこの中にある。
+一時ディレクトリはシステムディスクの `/tmp/$USER/<run_id>` にあり、終了時に消える。
+`TENNIS_MEIJI_IA_INPUT_DIR` もこの中にある。サーバーは、`/tmp` で10日、`/var/tmp` で30日使われなかったファイルを消す。
 
 ## 入力
 
@@ -51,7 +53,7 @@ Drive の `<--outputs>/<run_id>/` へ送り、照合できたときだけ `compl
 
 - コマンドが失敗した run の成果物は送らない。`fetch` で取得する。
 - 長い処理では、途中の checkpoint を `TENNIS_MEIJI_IA_DRIVE_OUTPUTS` へ自分で送る。サーバーの停止に備えるため。
-- [共通 training runner](../../tennis-colab/references/commands.md) を使う学習では、`run.artifact_store.mode=rclone`、
+- [共通 training runner](../../tennis-colab/references/commands.md#学習) を使う学習では、`run.artifact_store.mode=rclone`、
   `remote=gdrive`、`remote_root=$TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT` と周期同期を設定する。
   `paths.output_root` は `"${TENNIS_MEIJI_IA_OUTPUT_DIR%/*}"`、`run.output_dir` は `"${TENNIS_MEIJI_IA_OUTPUT_DIR##*/}"`、
   入力は `paths.data_root="$TENNIS_MEIJI_IA_INPUT_DIR/data"` と `paths.checkpoint_root="$TENNIS_MEIJI_IA_INPUT_DIR/ckpt"` にする。

@@ -8,6 +8,7 @@ import logging
 import os
 import shutil
 import sys
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -65,6 +66,7 @@ from .ai_annotation import (
     annotate_match,
     materialize_events,
 )
+from .carry_over import CarriedMatch
 from .deadline import (
     WORKER_FD,
     announce_stage,
@@ -149,6 +151,8 @@ def pipeline_config(
     workspace: Path,
     *,
     external_assets: Path | None = None,
+    person_detector: str | None = None,
+    person_pose: str | None = None,
 ) -> DictConfig:
     if not OmegaConf.has_resolver("tennis_output"):
         register_output_resolvers()
@@ -161,6 +165,14 @@ def pipeline_config(
                 "ball_detection.enabled=false",
                 "ball_detection.checkpoint=null",
                 "ball_reconstruction.enabled=false",
+                *(
+                    f"people_models.{name}={value}"
+                    for name, value in (
+                        ("detector", person_detector),
+                        ("pose", person_pose),
+                    )
+                    if value is not None
+                ),
             ],
         )
     cfg.paths.data_root = str(parent)
@@ -208,41 +220,50 @@ def _run(
         False,
     )
     code = checkout_identity(PROJECT_ROOT)
-    worker = load_worker_decision().model_copy(
-        update={"agent_model": args.annotation_model}
-    )
-    binary = shutil.which(args.codex_binary)
-    if binary is None:
-        raise ValueError("Codex binary is unavailable")
-    binary = str(Path(binary).resolve())
-    if shutil.which("ffmpeg") is None:
-        raise ValueError("ffmpeg is required to prepare synchronized clip media")
+    if not args.rebuild:
+        worker = load_worker_decision().model_copy(
+            update={"agent_model": args.annotation_model}
+        )
+        binary = shutil.which(args.codex_binary)
+        if binary is None:
+            raise ValueError("Codex binary is unavailable")
+        binary = str(Path(binary).resolve())
+        if shutil.which("ffmpeg") is None:
+            raise ValueError("ffmpeg is required to prepare synchronized clip media")
     cfg = pipeline_config(
         output.root.parent,
         workspace,
         external_assets=external_assets,
+        person_detector=args.person_detector,
+        person_pose=args.person_pose,
     )
     runtime = PipelineRuntimeConfig.from_config(
         cfg, bind_inputs=False, bind_ball_detection=False
     )
     extension_path = None
-    if runtime.people.detector == "dino" and not runtime.people.detector_runtime.engines:
+    # A rebuild never runs the detector.
+    if (
+        not args.rebuild
+        and runtime.people.detector == "dino"
+        and not runtime.people.detector_runtime.engines
+    ):
         extension = os.environ.get("TENNIS_LAB_DINO_EXTENSION")
         if not extension or not Path(extension).is_file():
             raise ValueError(
                 "Select the installed DINO CUDA binary with TENNIS_LAB_DINO_EXTENSION"
             )
         extension_path = Path(extension)
-    require_private_paths(
-        (
-            PROJECT_ROOT,
-            source.root,
-            workspace,
-            runtime.roots.checkpoint_root,
-            runtime.roots.external_asset_root,
-        ),
-        additional_runtime=python_runtime_paths(),
-    )
+    if not args.rebuild:
+        require_private_paths(
+            (
+                PROJECT_ROOT,
+                source.root,
+                workspace,
+                runtime.roots.checkpoint_root,
+                runtime.roots.external_asset_root,
+            ),
+            additional_runtime=python_runtime_paths(),
+        )
     implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
     reconstruction_identity = {
         "models": match_model_identity(runtime),
@@ -266,10 +287,14 @@ def _run(
             raise ValueError(
                 "Output already contains files without a match build receipt"
             )
+        names = [clip.clip_key for clip in project.clips]
+        carried = (
+            CarriedMatch.open(source, fingerprints, names) if args.rebuild else None
+        )
         identity = {
             "match_id": source.match_id,
             "inputs": fingerprints,
-            "clips": [clip.clip_key for clip in project.clips],
+            "clips": names,
             "code": list(code),
             "reconstruction": document_digest(reconstruction_identity),
             "export": {
@@ -278,12 +303,15 @@ def _run(
                 "height": settings.height,
                 "crf": settings.crf,
             },
-            "annotation": {
+        }
+        if carried is None:
+            identity["annotation"] = {
                 "model": worker.agent_model,
                 "effort": worker.agent_effort,
                 "codex_sha256": dual_sha256(Path(binary)),
-            },
-        }
+            }
+        else:
+            identity["carried_over"] = carried.identity()
         state = MatchProgress(
             workspace / "progress.json", destination.root.parent, identity
         )
@@ -300,30 +328,48 @@ def _run(
             print("manifest: reused", flush=True)
             return verified
         output.root.mkdir(parents=True, exist_ok=True)
+        if carried is not None:
+            state.run("carry_over/labels", partial(carried.labels, output))
         state.run(
             "match_inputs",
             lambda: prepare_inputs(source, output, project, fingerprints),
         )
         announce_stage("media_plan", workspace)
-        for plan in media_plans(output, settings):
-            state.run(
-                f"media/{plan.clip_name}",
-                partial(export_media, plan, settings, workspace),
-            )
+        if carried is None:
+            for plan in media_plans(output, settings):
+                state.run(
+                    f"media/{plan.clip_name}",
+                    partial(export_media, plan, settings, workspace),
+                )
+        else:
+            # Check the published clips against what these edits would export now.
+            published = replace(settings, output_dir=source.root)
+            for plan in media_plans(source, published):
+                state.run(
+                    f"carry_over/media/{plan.clip_name}",
+                    partial(carried.media, output, plan, published),
+                )
 
         announce_stage("clip_inputs", workspace)
         clips = prepare_video_inputs(output.root)
         annotation_dir = workspace / "ai_annotation"
-        annotate_match(
-            output,
-            clips,
-            annotation_dir,
-            state,
-            binary=binary,
-            worker=worker,
-            players_per_side=args.players_per_side,
-            parallel=args.annotation_parallel,
-        )
+        if carried is None:
+            annotate_match(
+                output,
+                clips,
+                annotation_dir,
+                state,
+                binary=binary,
+                worker=worker,
+                players_per_side=args.players_per_side,
+                parallel=args.annotation_parallel,
+            )
+        else:
+            for clip in clips:
+                state.run(
+                    f"carry_over/annotation/{clip.inputs.record.clip_name}",
+                    partial(carried.annotation, output, clip),
+                )
         court_work = workspace / "court"
         court_work.mkdir(exist_ok=True)
         queue = MatchGPUQueue(workspace, extension_path, cuda_devices)
@@ -338,17 +384,38 @@ def _run(
         def run_gpu(stage: GPUStage, **inputs: Any) -> None:
             state.run(stage.value, lambda: queue.run(stage, {**gpu_inputs, **inputs}))
 
-        run_gpu(GPUStage.COURT_SEEDS)
-        court_pins = state.run(
-            "shared_court",
-            lambda: build_court(output, clips, runtime, court_work, implementation),
-        )
-        court, runtime = bind_court(output, runtime, court_pins)
-        run_gpu(GPUStage.OBSERVATIONS, court_pins=court_pins)
+        if carried is None:
+            run_gpu(GPUStage.COURT_SEEDS)
+            court_pins = state.run(
+                "shared_court",
+                lambda: build_court(output, clips, runtime, court_work, implementation),
+            )
+            court, runtime = bind_court(output, runtime, court_pins)
+            run_gpu(GPUStage.OBSERVATIONS, court_pins=court_pins)
+        else:
+            court_pins = state.run("carry_over/court", partial(carried.court, output))
+            court, runtime = bind_court(output, runtime, court_pins)
+            state.run(
+                "carry_over/observations",
+                partial(
+                    carried.observations,
+                    output,
+                    clips,
+                    runtime,
+                    court,
+                    implementation,
+                    accepted=args.accept_observations,
+                    report=workspace / "observation-differences.json",
+                ),
+            )
         side_pins = state.run(
             "court_side",
             lambda: build_court_side(output, clips, runtime, court, implementation),
         )
+        if carried is not None:
+            carried.require_orientation(
+                [clip.inputs.record.clip_id for clip in clips], side_pins
+            )
         pinned = PinnedBallCourt.load(
             output.court_side_store,
             side_pins["side"],
@@ -401,17 +468,18 @@ def _run(
         scores = {clip.clip_key: clip.score for clip in project.clips}
         for clip in clips:
             name = clip.inputs.record.clip_name
-            state.run(
-                f"annotation_events/{name}",
-                partial(
-                    materialize_events,
-                    output,
-                    clip,
-                    annotation_dir,
-                    scores[name],
-                    geometry[name],
-                ),
-            )
+            if carried is None:
+                state.run(
+                    f"annotation_events/{name}",
+                    partial(
+                        materialize_events,
+                        output,
+                        clip,
+                        annotation_dir,
+                        scores[name],
+                        geometry[name],
+                    ),
+                )
             state.run(
                 f"ball_3d/{name}",
                 partial(
@@ -439,6 +507,11 @@ def _run(
             "player_identity",
             lambda: link_identities(output, clips, runtime, implementation),
         )
+        if carried is not None:
+            state.run(
+                "carry_over_record",
+                lambda: carried.record(output, state.document["stages"]),
+            )
         summary: dict = state.run("manifest", publication)
         return summary
 
@@ -519,6 +592,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--export-crf", type=int, default=17, choices=range(52), metavar="0–51"
     )
+    parser.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="Carry clip media, annotations, the shared court and person observations "
+        "over from MATCH_DIRECTORY, a published match, and rebuild the rest",
+    )
+    parser.add_argument(
+        "--accept-observations",
+        metavar="DIGEST",
+        help="Use saved observations despite exactly the differences with this digest",
+    )
+    parser.add_argument("--person-detector", choices=("rfdetr-l", "dino"))
+    parser.add_argument("--person-pose", choices=("rtmpose-x", "vitpose-h"))
     parser.add_argument("--codex-binary", default="codex")
     parser.add_argument(
         "--external-assets",
@@ -557,6 +643,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.annotation_parallel < 1:
         parser.error("--annotation-parallel must be positive")
+    if args.rebuild and args.annotation_model != DEFAULT_ANNOTATION_MODEL:
+        parser.error("--rebuild keeps the saved annotations and starts no model")
+    if args.accept_observations is not None and not args.rebuild:
+        parser.error("--accept-observations requires --rebuild")
     if args.statistics_output is None:
         if args.review_port is not None or any(
             (

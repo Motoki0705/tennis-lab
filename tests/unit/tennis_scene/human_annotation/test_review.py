@@ -1,6 +1,8 @@
-"""Authoritative time mapping and truthful, read-only export inventory."""
+"""Truthful, read-only comparison of saved intervals with exported clips."""
 
+import threading
 from copy import deepcopy
+from time import sleep
 
 import pytest
 
@@ -11,10 +13,8 @@ from src.tennis_scene.human_annotation.export import (
 )
 from src.tennis_scene.human_annotation.project import Clip
 from src.tennis_scene.human_annotation.storage import save_annotation
-from src.tennis_scene.human_annotation.web.review import (
-    frame_correspondence,
-    review_catalog,
-)
+from src.tennis_scene.human_annotation.web import review
+from src.tennis_scene.human_annotation.web.review import review_catalog
 from src.tennis_scene.human_annotation.web.service import Edit, Editor
 from src.utils.io import save_json_atomic
 
@@ -33,39 +33,6 @@ def review_data(two_camera_project, two_camera_infos, match_layout):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"catalog only checks file existence")
     return project, infos, match_layout, digest, directory
-
-
-def test_time_mapping_preserves_missing_frames_and_half_open_clips(
-    two_camera_project, two_camera_infos
-):
-    result = frame_correspondence(two_camera_project, two_camera_infos, 2)
-    assert [c["frame_index"] for c in result["cameras"]] == [60, 30]
-    assert [c["local_time_sec"] for c in result["cameras"]] == [2, 1]
-    assert result["containing_clips"] == ["clip_000"]
-    assert (
-        frame_correspondence(two_camera_project, two_camera_infos, 4)[
-            "containing_clips"
-        ]
-        == []
-    )
-    before = frame_correspondence(two_camera_project, two_camera_infos, 0)
-    assert before["cameras"][1]["frame_index"] is None
-    assert not before["cameras"][1]["available"]
-    # Python's ties-to-even rounding is shared with the actual JPEG endpoint.
-    assert (
-        frame_correspondence(two_camera_project, two_camera_infos, 0.5 / 30)["cameras"][
-            0
-        ]["frame_index"]
-        == 0
-    )
-
-
-@pytest.mark.parametrize("time", [float("nan"), float("inf"), -float("inf")])
-def test_time_mapping_rejects_nonfinite_time(
-    two_camera_project, two_camera_infos, time
-):
-    with pytest.raises(ValueError, match="有限"):
-        frame_correspondence(two_camera_project, two_camera_infos, time)
 
 
 def test_registered_export_and_pending_clip_are_distinct_without_writes(review_data):
@@ -90,8 +57,10 @@ def test_missing_media_is_not_reported_as_registered(review_data):
     assert "cam1" in clip["reason"]
 
 
-@pytest.mark.parametrize("change", ["offset", "bounds"])
-def test_saved_project_and_registered_record_conflicts_are_visible(review_data, change):
+@pytest.mark.parametrize(
+    ("change", "named"), [("offset", ["時差"]), ("bounds", ["開始", "長さ"])]
+)
+def test_what_changed_after_the_export_is_named(review_data, change, named):
     project, infos, layout, digest, directory = review_data
     if change == "offset":
         project.sources[1].offset_sec += 0.1
@@ -99,7 +68,8 @@ def test_saved_project_and_registered_record_conflicts_are_visible(review_data, 
         project.clips[0].start_sec += 0.1
     result = review_catalog(project, infos, layout, digest)["clips"][0]
     assert result["state"] == "conflict"
-    assert "不一致" in result["reason"]
+    assert all(name in result["reason"] for name in named)
+    assert "終了" not in result["reason"]
 
 
 def test_partial_export_directory_is_reported(review_data):
@@ -113,7 +83,7 @@ def test_old_or_malformed_manifests_have_explicit_failure(review_data):
     (directory / "clip.json").write_text('{"version": 1}')
     result = review_catalog(project, infos, layout, digest)["clips"][0]
     assert result["state"] == "invalid"
-    assert "確認できません" in result["reason"]
+    assert "読めません" in result["reason"]
 
 
 @pytest.mark.parametrize(
@@ -130,3 +100,27 @@ def test_read_only_editor_rejects_all_edits_before_state_or_file_changes(
         editor.edit(Edit(revision=0, action=action))
     assert editor.snapshot() == state
     assert layout.match_json.read_bytes() == original
+
+
+def test_a_save_does_not_wait_until_every_clip_has_been_compared(review_data, monkeypatch):
+    project, infos, layout, digest, _ = review_data
+    project.clips = [Clip(f"clip_{i:03d}", i / 10, i / 10 + 0.05) for i in range(40)]
+    digest = save_annotation(layout, project, expected_digest=digest)
+    compared: list[str] = []
+
+    def on_a_busy_disk(project, infos, clip, layout):
+        compared.append(clip.name)
+        sleep(0.02)
+        return {"state": "unexported"}
+
+    monkeypatch.setattr(review, "_inspect_clip", on_a_busy_disk)
+    comparison = threading.Thread(target=review_catalog, args=(project, infos, layout, digest))
+    comparison.start()
+    while not compared:
+        sleep(0.001)
+    changed = deepcopy(project)
+    changed.clips.pop()
+    save_annotation(layout, changed, expected_digest=digest)
+    already = len(compared)
+    comparison.join()
+    assert already < len(compared) == 40

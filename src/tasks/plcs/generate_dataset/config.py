@@ -259,7 +259,7 @@ def _resolve_generation_paths(
             source_mapping["paths"],
         )
         source.paths = [
-            str(path_config.resolver.resolve(PathRole.EXTERNAL_ASSET, path))
+            str(path_config.resolver.resolve(PathRole.DATA, path))
             for path in paths
         ]
     return resolved

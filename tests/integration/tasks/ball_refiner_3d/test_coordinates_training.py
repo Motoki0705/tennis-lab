@@ -413,6 +413,36 @@ def test_shared_training_roundtrip(
         )
 
 
+def test_dry_run_records_that_nothing_was_validated(shared, tmp_path):
+    root, _ = shared
+    with initialize_config_dir(version_base=None, config_dir=CONFIGS):
+        config = compose(
+            config_name="train",
+            overrides=[
+                f"paths.data_root={root}",
+                f"paths.output_root={tmp_path}",
+                "run.output_dir=dry",
+                "run.dry_run=true",
+                "training.batch_size=2",
+                "training.cpu_threads=1",
+                "model.width=16",
+                "model.layers=1",
+                "model.heads=2",
+                "model.rope_dim=8",
+                "model.ffn_dim=64",
+                "data.window.length=32",
+                "data.window.max_length=64",
+            ],
+        )
+    state = json.loads((run_training(config) / "state.json").read_text())
+    assert state == {
+        "status": "trained",
+        "step": 1,
+        "best_step": 0,
+        "best_val_rmse": None,
+    }
+
+
 @pytest.mark.parametrize(
     "architecture,gan", [("regression", False), ("flow", False), ("regression", True)]
 )

@@ -13,6 +13,7 @@
     "ops": {"module": "ops_control"},
     "research-run": {"module": "lib.research_run"},
     "storage-tier": {"module": "storage_tier"},
+    "web-backup": {"module": "web_backup"},
     "worktree-cleanup": {"module": "worktree_cleanup"}
   }
 }

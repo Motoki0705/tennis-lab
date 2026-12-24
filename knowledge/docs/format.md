@@ -86,7 +86,7 @@ frontmatterはYAML mappingとして記述し、重複キー・alias/mergeを使�
 - **group**: `type: group`、`id: group-...` とし、`members` に既存run/groupのIDを列挙する。本文は群の結論を書く。
 - **parents**: baseline / 前提から子への有向関係。循環不可。groupの `members` 入れ子も循環不可。すべての関係で自己参照は禁止。
 - **relations**: 非階層の有向関係。`rel` は[関係の語彙](../registry/relations.yaml)から選び、補足は `note` に書く（`related` はnote必須）。
-- **papers**: 関連研究の出典（[採録した論文のID](papers-and-citations.md#papersの仕様)）。引用だけで再現・実証したとはみなさない。背景、実装採用、比較対象、仮説のどれかを本文に説明する。
+- **papers**: 関連研究の出典（[採録した論文のID](papers-and-citations.md#論文カード)）。引用だけで再現・実証したとはみなさない。背景、実装採用、比較対象、仮説のどれかを本文に説明する。
 
 - **summary_impact**: summary.mdとの照合結果。`updated` はこの変更でsummaryの判断を書き換えたこと、`none` は判断を変えないことを示し、理由は本文に書く。ブランチで追加したノードと `status` を変えたノードに必須（[summaryと履歴](#summaryと履歴)）。
 

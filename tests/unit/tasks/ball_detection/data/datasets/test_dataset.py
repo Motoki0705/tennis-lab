@@ -42,6 +42,7 @@ from tests.support.tasks.ball_detection.data.datasets.dataset_fixtures import (
     web_root as web_root,
 )
 from tests.support.tasks.ball_detection.revision import fixed_revision as fixed_revision
+from tests.support.tasks.ball_detection.training_data import meiji
 
 
 @pytest.mark.parametrize("frame,event", [(0, "hit"), (0, "bounce"), (1, "unlabeled")])
@@ -308,3 +309,18 @@ def test_stored_fractions_take_json_fractions_only() -> None:
     assert YoloBox.model_validate_json(json.dumps({**box, "w": 1.0})).w == 1.0
     with pytest.raises(ValueError, match="expected a JSON fraction such as 764.0, got 1"):
         YoloBox.model_validate_json(json.dumps({**box, "w": 1}))
+
+
+def test_a_limited_dataset_leaves_the_other_clips_unread(tmp_path: Path) -> None:
+    meiji(tmp_path, ["train", "test"], 4)
+    root = tmp_path / "ball_detection/meiji"
+    train, test = (f"meiji/{recording}/clip_000/cam0" for recording in ("video_002", "video_001"))
+    assert len(BallDataset(root, "meiji").read_clip(test)) == 4
+    for path in (root / "recordings/video_001").rglob("*.json*"):
+        path.write_bytes(b"?" * path.stat().st_size)
+    with pytest.raises(ValueError, match="video_001"):
+        BallDataset(root, "meiji")
+    dataset = BallDataset(root, "meiji", clip_ids=[train])
+    assert len(dataset.read_clip(train)) == 4 and dataset.split_of(test) == "test"
+    with pytest.raises(ValueError, match="not one of the clips"):
+        dataset.read_clip(test)

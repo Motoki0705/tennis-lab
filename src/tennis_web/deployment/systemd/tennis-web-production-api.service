@@ -1,0 +1,17 @@
+[Unit]
+Description=Tennis Web production API (loopback)
+Documentation=file://%h/.config/tennis-web-production/current/src/tennis_web/deployment/production.md
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.config/tennis-web-production/current
+EnvironmentFile=%h/.config/tennis-web-production/api.env
+# Applied after EnvironmentFile: only the release and its own environment are imported.
+UnsetEnvironment=PYTHONPATH PYTHONHOME
+ExecStart=%h/.config/tennis-web-production/current/.venv/bin/python -m uvicorn src.tennis_web.backend.app:app --host 127.0.0.1 --port ${TENNIS_WEB_API_PORT} --no-access-log
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

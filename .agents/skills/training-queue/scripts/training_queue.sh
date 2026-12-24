@@ -827,6 +827,7 @@ cmd_run_job() {
   local external_required=0 gate_fd="" slot_fd="" main_fd=""
   local job_pid="" job_pgid="" last_pid="-" last_pgid="-" rc=0
   local leader_rc=0 leader_rc_known=0 wrapper_signal=0 finalized=0 user_released=0
+  local decided=0
   local launch_gate="" transition_rc=0 group_probe_failed_logged=0
   local directory="" noted_wait=""
   if [ -z "$job" ] || [ ! -f "$jobfile" ]; then
@@ -986,11 +987,15 @@ cmd_run_job() {
       cancelled) terminal_dir="$CANCELLED_DIR" ;;
       *) return 2 ;;
     esac
+    # Nothing may interrupt the publication: systemd signals every process of
+    # the service, and so also the helper that records the result.
+    trap '' TERM INT HUP
     if [ -f "$RUNNING_DIR/$job" ]; then
       mv "$RUNNING_DIR/$job" "$terminal_dir/$job" || return 1
     elif [ -f "$JOBS_DIR/$job" ] && [ "$terminal_state" = "cancelled" ]; then
       mv "$JOBS_DIR/$job" "$terminal_dir/$job" || return 1
     fi
+    decided=1
     _write_job_state \
       "$job" "$terminal_state" "$resource" "$slot" "$last_pid" "$wait_reason" \
       "$last_pgid"
@@ -1001,6 +1006,7 @@ cmd_run_job() {
     rm -f "$(_cancel_request_file "$job")" "$(_owner_file "$job")" \
       "$(_external_ack_file "$job")"
     finalized=1
+    trap _job_wrapper_signal TERM INT HUP
   }
 
   # End the log with what the completion record keeps of it.
@@ -1041,7 +1047,8 @@ cmd_run_job() {
     trap - EXIT
     trap _job_wrapper_signal TERM INT HUP
     [ -n "$launch_gate" ] && rm -f "$launch_gate"
-    if [ "$finalized" -ne 1 ]; then
+    # A result that could not be recorded stays as it is: maintenance records it.
+    if [ "$finalized" -ne 1 ] && [ "$decided" -ne 1 ]; then
       if [ -n "$job_pgid" ]; then
         if [ "$wrapper_signal" -ne 0 ]; then
           _finalize_after_teardown "$wrapper_signal"
