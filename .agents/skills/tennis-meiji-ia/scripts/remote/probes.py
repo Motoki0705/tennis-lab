@@ -136,9 +136,7 @@ def describe(record, now, lsf_state=None):
             UNLISTED_SECONDS if record["lsf_job_id"] else SETUP_SECONDS
         ):
             state = "lost"
-    first = {}
-    for event in record["history"]:
-        first.setdefault(event["state"], event["at"])
+    first = {event["state"]: event["at"] for event in reversed(record["history"])}
     started, ended = first.get("preflight"), record["ended_at"]
     stop = parse_time(ended) if ended else heartbeat if state in {"lost", "unknown"} else now
     return {
@@ -211,24 +209,25 @@ def gpu_sample(query):
     if len(rows) != 1 or len(rows[0]) != 4:
         raise ValueError("expected one physical GPU")
     name, memory, utilization, power = rows[0]
-    result = {
-        "name": name, "memory_mib": int(memory), "utilization_pct": int(utilization),
-        "power_w": float(power), "compute_pids": [], "foreign_pids": [],
-    }
+    compute_pids = []
+    foreign_pids = []
     processes = query(["nvidia-smi", "--query-compute-apps=pid", fmt])
     for line in processes.splitlines():
         pid = int(line.strip())
         if pid <= 0:
             raise ValueError("invalid GPU process ID")
-        result["compute_pids"].append(pid)
+        compute_pids.append(pid)
         try:
             if process_owner(pid) == os.getuid():
                 continue
         except (PermissionError, FileNotFoundError):
             # procfs can hide another user's PID. Recheck on the next sample.
             pass
-        result["foreign_pids"].append(pid)
-    return result
+        foreign_pids.append(pid)
+    return {
+        "name": name, "memory_mib": int(memory), "utilization_pct": int(utilization),
+        "power_w": float(power), "compute_pids": compute_pids, "foreign_pids": foreign_pids,
+    }
 
 
 def gpu_queue():
@@ -267,7 +266,7 @@ def disks():
     """Report the space this user can still write, by location."""
     share = next((line.split()[0] for line in Path("/proc/mounts").read_text().splitlines()
                   if line.split()[1] == "/hpc_share"), None)
-    result = {}
+    result: dict = {}
     # quota prints KiB: filesystem, blocks, quota, limit, grace, files, ...
     for line in run_text(["quota", "-w"]).stdout.splitlines()[2:]:
         fields = line.split()
