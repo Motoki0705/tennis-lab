@@ -7,10 +7,10 @@ body wears plain sportswear: the views show a player's motion on a figure that
 looks like nobody.
 
     .venv/bin/python -m src.tennis_web.frontend.scripts.export_body_rig \
-      --smplx-model ckpt/body_models/smplx/SMPLX_NEUTRAL.npz \
-      --gvhmr-directory ckpt/body_models/gvhmr \
-      --smplh-model ckpt/body_models/smplh/neutral/model.npz \
-      --out-dir src/tennis_web/frontend/public/body
+      --smplx-model "$PWD/ckpt/body_models/smplx/SMPLX_NEUTRAL.npz" \
+      --gvhmr-directory "$PWD/ckpt/body_models/gvhmr" \
+      --smplh-model "$PWD/ckpt/body_models/smplh/neutral/model.npz" \
+      --out-dir "$PWD/src/tennis_web/frontend/public/body"
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -33,6 +34,15 @@ from src.tennis_scene.installation_assets import THIRD_PARTY_ASSETS
 from src.tennis_web.site.scripts.export_scene_asset import face_vertex_ids
 from src.utils.body_kinematics import load_body_kinematics
 from src.utils.checksum import dual_sha256
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
 from src.utils.geometry.matrices import axis_angle_to_rotation_matrix
 
 FORMAT = "tennis-web.body-rig.v1"
@@ -61,6 +71,24 @@ _NECK, _HEAD, _SHOULDERS, _ELBOWS, _WRISTS = 12, 15, (16, 17), (18, 19), (20, 21
 # SMPL-X joints after the 22 of the body pose: jaw and eyes, then 15 per hand.
 _FACE_JOINTS = slice(22, 25)
 _FINGERS = (slice(25, 40), slice(40, 55))
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_web.export_body_rig",
+    fields=(
+        BoundaryPathField(
+            "smplx_model", PathRole.CHECKPOINT, PathDirection.INPUT, PathKind.FILE, must_exist=True
+        ),
+        BoundaryPathField(
+            "gvhmr_directory", PathRole.CHECKPOINT, PathDirection.INPUT, PathKind.DIRECTORY, must_exist=True
+        ),
+        BoundaryPathField(
+            "smplh_model", PathRole.CHECKPOINT, PathDirection.INPUT, PathKind.FILE, must_exist=True
+        ),
+        BoundaryPathField(
+            "out_dir", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.DIRECTORY, allow_role_root=True
+        ),
+    ),
+)
 
 
 @dataclass(frozen=True)
@@ -365,34 +393,53 @@ def main(argv: Sequence[str] | None = None) -> None:
     import torch
 
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
-    parser.add_argument("--smplx-model", type=Path, required=True)
-    parser.add_argument("--gvhmr-directory", type=Path, required=True)
-    parser.add_argument("--smplh-model", type=Path, required=True, help="SMPL mesh faces and face region")
-    parser.add_argument("--out-dir", type=Path, required=True)
-    args = parser.parse_args(argv)
+    parser.add_argument("--smplx-model", type=Path, required=True, help="Absolute path")
+    parser.add_argument("--gvhmr-directory", type=Path, required=True, help="Absolute path")
+    parser.add_argument(
+        "--smplh-model", type=Path, required=True, help="Absolute path; gives the SMPL mesh faces and the face region"
+    )
+    parser.add_argument("--out-dir", type=Path, required=True, help="Absolute path")
+    arguments: dict[str, Path] = vars(parser.parse_args(argv))
+    if not all(path.is_absolute() for path in arguments.values()):
+        parser.error("--smplx-model, --gvhmr-directory, --smplh-model and --out-dir must be absolute")
+    given = {name: path.resolve() for name, path in arguments.items()}
+    models = [given[name].parent for name in ("smplx_model", "gvhmr_directory", "smplh_model")]
+    roots = RuntimePathRoots(
+        project_root=given["out_dir"],
+        data_root=given["out_dir"],
+        checkpoint_root=Path(os.path.commonpath(models)),
+        artifact_root=given["out_dir"],
+        output_root=given["out_dir"],
+        cache_root=given["out_dir"],
+        external_asset_root=given["out_dir"],
+    )
+    paths = PATH_BOUNDARY.validate(given, resolver=PathResolver(roots))
+    smplx_model, gvhmr_directory, smplh_model, out_dir = (
+        paths.declared(name).path for name in ("smplx_model", "gvhmr_directory", "smplh_model", "out_dir")
+    )
     registered = {asset.name: asset.sha256 for asset in THIRD_PARTY_ASSETS}
-    converter_path = args.gvhmr_directory / "smplx2smpl_sparse.pt"
-    regressor_path = args.gvhmr_directory / "smpl_neutral_J_regressor.pt"
+    converter_path = gvhmr_directory / "smplx2smpl_sparse.pt"
+    regressor_path = gvhmr_directory / "smpl_neutral_J_regressor.pt"
     source = {
-        "smplx_model_sha256": _verified(args.smplx_model, registered["body_model"]),
+        "smplx_model_sha256": _verified(smplx_model, registered["body_model"]),
         "smplx_to_smpl_sha256": _verified(converter_path, SMPL_ASSET_SOURCES["smplx_to_smpl"].sha256),
         "smpl_joint_regressor_sha256": _verified(
             regressor_path, SMPL_ASSET_SOURCES["smpl_neutral_joint_regressor"].sha256
         ),
-        "smpl_faces_sha256": _verified(args.smplh_model, registered["smpl_faces"]),
+        "smpl_faces_sha256": _verified(smplh_model, registered["smpl_faces"]),
     }
     converter = torch.load(converter_path, map_location="cpu", weights_only=False).to_dense().double().numpy()
     regressor = np.asarray(torch.load(regressor_path, map_location="cpu", weights_only=False), np.float64)
-    with np.load(args.smplh_model, allow_pickle=False) as smplh:
+    with np.load(smplh_model, allow_pickle=False) as smplh:
         faces = np.asarray(smplh["f"], np.int64)
         face = face_vertex_ids(np.asarray(smplh["v_template"]), np.asarray(smplh["weights"]), regressor)
-    with np.load(args.smplx_model, allow_pickle=False) as model:
-        rig = build_rig(model, converter, regressor, faces, load_body_kinematics(args.smplx_model), face)
+    with np.load(smplx_model, allow_pickle=False) as model:
+        rig = build_rig(model, converter, regressor, faces, load_body_kinematics(smplx_model), face)
     payload, descriptor = pack(rig, source)
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    (args.out_dir / PAYLOAD_NAME).write_bytes(payload)
-    (args.out_dir / DESCRIPTOR_NAME).write_text(json.dumps(descriptor, indent=1) + "\n", encoding="utf-8")
-    (args.out_dir / ATTRIBUTION_NAME).write_text(attribution_text(rig, len(face)), encoding="utf-8")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / PAYLOAD_NAME).write_bytes(payload)
+    (out_dir / DESCRIPTOR_NAME).write_text(json.dumps(descriptor, indent=1) + "\n", encoding="utf-8")
+    (out_dir / ATTRIBUTION_NAME).write_text(attribution_text(rig, len(face)), encoding="utf-8")
     print(json.dumps({key: descriptor[key] for key in ("payload", "pelvisOffset", "outfit")}, indent=1))
 
 
