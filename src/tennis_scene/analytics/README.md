@@ -1137,6 +1137,54 @@ that differ from the attributed global player. Group summaries come from
 stroke and outcome, and each miss kind separately. Quartiles require five
 measured shots from five points.
 
+### Measure where the ball was met
+
+[`contact_form.v1`](contact_form.py) joins two saved results when a row is
+read: the ball at the fitted contact time of the `s4_geometry.v6` shot
+geometry, and the hips of the `shot_pose.v1` skeleton window. Nothing is
+stored, so a change of definition needs no extraction.
+
+| Measure | Rule |
+|---|---|
+| `height_m` | Height of the ball centre at the fitted contact time. |
+| `front_m` | Ball ahead of the hip midpoint, towards the net. Negative behind the hips. |
+| `side_m` | Distance of the ball from the hip midpoint along the net. |
+| `speed_mps`, `forward_speed_mps` | Horizontal speed of the hip midpoint, and its part towards the net. |
+
+The hip midpoint and its velocity come from a quadratic fit over ±0.10 s
+around the fitted contact. Both hips must pass the joint gates in at least 80%
+of the frames of that window. A contact without an accepted fit keeps the
+reason of the fit (`fit_missing_reason`), and is not replaced by the annotated
+frame. Which measures are reliable enough to show was decided by comparing
+disjoint camera pairs in
+[the contact form study](../../../knowledge/runs/run-meiji-contact-form/README.md).
+
+### Store the replay motion of the bodies
+
+Upgrade to revision `0021_clip_body_motion`. `body-motion` reads the pinned
+SceneResult v5 archives and stores one `body_motion.v1` row per clip in
+`clip_body_motions`. `match-build` runs it after `identity` in every mode.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics body-motion \
+  --match-directory "$match" --manifest-sha256 "$manifest" \
+  --owner-team "$OWNER_TEAM_ID" --ingest-run "$INGEST_RUN_ID"
+```
+
+A row holds what a skinned SMPL body needs to repeat the scene: the pelvis
+position in the court, the pelvis rotation in the court, 21 joint rotations,
+the mask of frames with a placed body, and the triangulated ball. `tracks_json`
+adds each track's placement scale and bone offsets, which come from the SMPL-X
+model at `--body-model`. No shape coefficient, mesh or model weight is stored.
+The values are the ones the scene renderer uses, rounded to 1 mm for the
+pelvis, 2 mm for the ball and 1/4096 rad for rotations.
+
+The [block layout](body_motion.py) is the wire format of the Web API, so a
+point or a shot is cut without reading an archive. `motion_sha256` covers the
+uncompressed block, and a repeated extraction must match it. Motion is not a
+statistics input. It is left out of `export` and `query`, which list readable
+records. A clip of 700 frames takes about 150 KB.
+
 ### Use S4 line calls in GT rates
 
 Pass `metrics generate --mode gt --geometry-line-call-reference` with the normal match, manifest and identity arguments. The selected `line_call` sources must include `geometry`. This choice is stored as `filters.input_policy.geometry_line_call_reference` and enters the generation digest. The geometry source applies to five rates. [Confirmation policies](statistics_confirmation.py)

@@ -15,6 +15,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Identity,
     Index,
+    LargeBinary,
     MetaData,
     Text,
     UniqueConstraint,
@@ -27,6 +28,10 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, Mapper, mapped_column
 
+from src.tennis_scene.analytics.body_motion import (
+    BODY_MOTION_TABLE,
+    BODY_MOTION_VERSION,
+)
 from src.tennis_scene.analytics.events import STREAM_KINDS, STREAM_STATUSES
 from src.tennis_scene.analytics.input_policy import snapshot_policy
 from src.tennis_scene.analytics.metrics import (
@@ -1168,6 +1173,28 @@ class ShotPoseSample(_OwnedRecord, Base):
     quality_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
     skeleton_json: Mapped[dict[str, Any] | None] = mapped_column(_JSON)
     evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
+class ClipBodyMotion(_OwnedRecord, Base):
+    __tablename__ = BODY_MOTION_TABLE
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("clip_id", "clips", "match_context_id"),
+        UniqueConstraint("owner_team_id", "clip_id", "motion_version"),
+        _choices("motion_version", (BODY_MOTION_VERSION,)),
+        _sha256("motion_sha256"),
+        CheckConstraint("frames > 0 AND players BETWEEN 1 AND 4 AND octet_length(payload) > 0", name="size"),
+    )
+
+    match_context_id: Mapped[int] = mapped_column(BigInteger)
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    motion_version: Mapped[str] = mapped_column(Text)
+    frames: Mapped[int]
+    players: Mapped[int]
+    tracks_json: Mapped[list[dict[str, Any]]] = mapped_column(_JSON)
+    evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    motion_sha256: Mapped[str] = mapped_column(Text)
+    payload: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class ServeAttempt(_OwnedRecord, Base):

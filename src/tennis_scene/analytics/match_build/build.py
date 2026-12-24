@@ -57,6 +57,7 @@ _STAGES = (
     "hitter",
     "geometry",
     "identity",
+    "body-motion",
     "outcome-gt",
     "positioning",
     "shot-pose",
@@ -349,7 +350,7 @@ def _prepare(
     scope = _Sequence(
         owner, ingest["match_context_id"], ingest["ingest_run_id"], manifest, match
     )
-    for stage in ("hitter", "geometry", "identity"):
+    for stage in ("hitter", "geometry", "identity", "body-motion"):
         commands.run(stage, stage, *scope.ingest_args)
     return scope
 
