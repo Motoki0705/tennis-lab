@@ -10,6 +10,7 @@ import subprocess
 import sys
 from contextlib import suppress
 from pathlib import Path
+from threading import current_thread, get_ident, main_thread
 from time import monotonic
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 WORKER_FD = "TENNIS_MATCH_WATCHDOG_FD"
 STAGE_TIMEOUT = "TENNIS_MATCH_STAGE_TIMEOUT_SECONDS"
 DEFAULT_SECONDS = 4 * 60 * 60
+_MAIN_THREAD = 0
 
 
 def stage_timeout_seconds() -> int:
@@ -37,10 +39,16 @@ def stage_timeout_seconds() -> int:
 def announce_stage(
     name: str, workspace: Path | None = None, *, timeout_factor: int | None = 1
 ) -> None:
-    """Start a stage deadline, or pause it while a human acts."""
+    """Replace the deadline of the calling thread. Without a factor it has none.
+
+    Stages of other threads keep their deadlines, so they cannot extend or end this one.
+    """
     fd = os.environ.get(WORKER_FD)
     if fd is not None:
         message = {
+            "thread": _MAIN_THREAD
+            if current_thread() is main_thread()
+            else get_ident(),
             "stage": name,
             "workspace": str(workspace) if workspace else None,
             "timeout_factor": timeout_factor,
@@ -91,7 +99,7 @@ def record_timeout(stage: str, workspace: Path | None, limit: float) -> str:
 def supervise(
     command: Sequence[str], limit: float, *, environment: Mapping[str, str] | None = None
 ) -> int:
-    """Bound each announced stage and tear down this invocation's process group."""
+    """Bound each thread's announced stage and tear down this invocation's process group."""
     env = dict(os.environ if environment is None else environment)
     read_fd, write_fd = os.pipe()
     env[WORKER_FD] = str(write_fd)
@@ -118,13 +126,13 @@ def supervise(
     handlers = {
         sig: signal.signal(sig, interrupt) for sig in (signal.SIGINT, signal.SIGTERM)
     }
-    stage, workspace = "startup", None
-    current_limit: float | None = limit
-    expiry: float | None = monotonic() + limit
+    workspace: Path | None = None
+    # Each thread's stage: when it has to end, its name and the seconds it was given.
+    deadlines = {_MAIN_THREAD: (monotonic() + limit, "startup", limit)}
     pending = b""
 
     def remaining() -> float | None:
-        return None if expiry is None else max(0.0, expiry - monotonic())
+        return max(0.0, min(deadlines.values())[0] - monotonic()) if deadlines else None
 
     try:
         with selectors.DefaultSelector() as selector:
@@ -137,13 +145,15 @@ def supervise(
                 *records, pending = (pending + block).split(b"\n")
                 for record in records:
                     event = json.loads(record)
-                    stage = event["stage"]
                     workspace = (
                         Path(event["workspace"]) if event["workspace"] else workspace
                     )
-                    factor = event.get("timeout_factor", 1)
-                    current_limit = None if factor is None else limit * factor
-                    expiry = None if current_limit is None else monotonic() + current_limit
+                    if event["timeout_factor"] is None:
+                        deadlines.pop(event["thread"], None)
+                    else:
+                        seconds = limit * event["timeout_factor"]
+                        expiry = monotonic() + seconds
+                        deadlines[event["thread"]] = (expiry, event["stage"], seconds)
     except KeyboardInterrupt:
         _stop(process, stop_signal)
         return 128 + stop_signal
@@ -156,7 +166,7 @@ def supervise(
         os.close(read_fd)
         for sig, handler in handlers.items():
             signal.signal(sig, handler)
-    assert current_limit is not None
+    _, stage, seconds = min(deadlines.values())
     _stop(process, signal.SIGTERM)
-    record_timeout(stage, workspace, current_limit)
+    record_timeout(stage, workspace, seconds)
     return 124

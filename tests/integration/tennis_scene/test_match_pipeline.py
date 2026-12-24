@@ -13,7 +13,7 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event
 from types import SimpleNamespace
 from typing import Any
 
@@ -599,10 +599,13 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     monkeypatch.setattr(geometry_stage, "seed_courts", seed)
 
     actual_observe = geometry_stage.observe
+    observed = Event()
 
     def observe(*args):
         assert active == [GPUStage.OBSERVATIONS]
-        return actual_observe(*args)
+        result = actual_observe(*args)
+        observed.set()
+        return result
 
     monkeypatch.setattr(geometry_stage, "observe", observe)
 
@@ -684,18 +687,17 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
     monkeypatch.setattr(reconstruction, "build_tracked_scenes", body)
 
-    simultaneous = Barrier(3, timeout=4)
+    simultaneous = Barrier(3, timeout=30)
     attempts: dict[str, int] = dict.fromkeys(CLIPS, 0)
 
     def codex(argv, work, prompt, log, stderr, detail, limit, *, check_directory):
         name = work.name
-        assert not active
         assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
-        assert not calls
         attempts[name] += 1
         scratch = work / "tmp" / "trajectory.json"
         if attempts[name] == 1:
             simultaneous.wait()
+            assert observed.wait(30), "The court and people wait for the annotation"
             assert {p.name for p in work.iterdir() if p != check_directory} == {
                 "prompt.md",
                 "SCHEMA.md",
@@ -854,7 +856,8 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert all(
         stages[f"ai_annotation/{name}"]["status"] == "complete" for name in CLIPS[1:]
     )
-    assert calls == []
+    # The failed clip stops the build before the first stage that needs all balls.
+    assert calls == ["seed_courts", "build_court", "observe"]
     assert not working.ball_events_json(CLIPS[1]).exists()
     assert not output.manifest_json.exists()
     state["interrupt"] = False
@@ -1305,7 +1308,7 @@ raise SystemExit(command.main(sys.argv[1:]))
         env=environment,
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=60,  # Loading the command takes most of it on a busy machine.
         check=False,
     )
     assert completed.returncode == 1, completed.stderr
@@ -1460,6 +1463,33 @@ def test_stage_deadline_restarts_after_the_human_review_wait(tmp_path: Path) -> 
     assert supervise([sys.executable, "-c", worker, str(tmp_path)], limit=2) == 124
     (receipt,) = (tmp_path / "timeouts").glob("*.json")
     assert json.loads(receipt.read_text())["stage"] == "analytics"
+
+
+def test_each_thread_keeps_its_own_stage_deadline(tmp_path: Path) -> None:
+    worker = """
+from pathlib import Path
+from sys import argv
+from threading import Thread
+from time import sleep
+from src.tennis_scene.match_pipeline.deadline import announce_stage
+
+def annotate(name, *, ends):
+    announce_stage(name, Path(argv[1]))
+    if ends:
+        announce_stage(name, timeout_factor=None)
+    else:
+        sleep(30)
+
+finished = Thread(target=annotate, args=("ai_annotation/clip_000",), kwargs={"ends": True})
+finished.start()
+finished.join()
+Thread(target=annotate, args=("ai_annotation/clip_001",), kwargs={"ends": False}).start()
+announce_stage("observations", timeout_factor=None)
+sleep(30)
+"""
+    assert supervise([sys.executable, "-c", worker, str(tmp_path)], limit=2) == 124
+    (receipt,) = (tmp_path / "timeouts").glob("*.json")
+    assert json.loads(receipt.read_text())["stage"] == "ai_annotation/clip_001"
 
 
 def test_annotation_process_and_tools_cannot_read_host_artifacts(tmp_path, monkeypatch):

@@ -188,7 +188,7 @@ def published(tmp_path, monkeypatch, caplog, capsys):
 
     monkeypatch.setattr(command, "build_court_side", build_side)
     for stage in (
-        "annotate_match",
+        "annotate_beside",
         "materialize_events",
         "export_media",
         "build_court",
