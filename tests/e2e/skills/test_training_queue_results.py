@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
+import signal
 from pathlib import Path
 
 import pytest
@@ -122,6 +124,58 @@ def test_cancelled_and_interrupted_runs_say_why(
                 worker.terminate()
             worker.communicate(timeout=120)
         assert outcome(queue, job) == expected
+
+
+def _has_process(*words: str) -> bool:
+    for path in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            arguments = path.read_bytes().decode(errors="replace").split("\0")
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        if set(words) <= set(arguments):
+            return True
+    return False
+
+
+@pytest.mark.parametrize(
+    ("ending", "expected"),
+    [("exit 0", ("done", 0, None)), ("exit 7", ("failed", 7, None))],
+)
+def test_service_stop_does_not_change_a_result_that_is_being_recorded(
+    tmp_path: Path,
+    queue: Path,
+    lock: Path,
+    ending: str,
+    expected: tuple[str, int, None],
+) -> None:
+    running, release = tmp_path / "running", tmp_path / "release"
+    command = f"touch {running}; until [ -e {release} ]; do sleep 0.05; done; {ending}"
+    job = add_job(queue, lock, command, cwd=tmp_path, name="ends", resource="all")
+    with serve(queue, lock, cwd=tmp_path) as worker:
+        wait_for(running.exists)
+        with (queue / "control/history.lock").open() as history:
+            fcntl.flock(history, fcntl.LOCK_EX)
+            release.touch()
+            wait_for(lambda: _has_process("complete", job))
+            # systemd signals every process of a service, so also this helper.
+            os.killpg(worker.pid, signal.SIGTERM)
+        worker.communicate(timeout=120)
+    assert outcome(queue, job) == expected
+    assert state_values(queue, job)["state"] == expected[0]
+
+
+def test_maintenance_records_a_result_that_the_job_could_not_record(
+    tmp_path: Path, queue: Path, lock: Path
+) -> None:
+    job = add_job(queue, lock, "exit 0", cwd=tmp_path, name="ends", resource="all")
+    tools = tmp_path / "bin"
+    broken = '[[ "$*" == *"queue_history.py complete"* ]] && exit 1; exec python3 "$@"'
+    shim(tools, "python3", broken)
+    drain(queue, lock, PATH=f"{tools}:{os.environ['PATH']}")
+    assert not completion_file(queue, job).exists()
+    run_queue(queue, lock, "status", cwd=tmp_path)
+    result = run_queue(queue, lock, "wait", job, cwd=tmp_path)
+    assert result.stdout.startswith(f"{job} state=done exit_code=0 reason=-\n")
 
 
 def test_wait_tells_results_apart_from_reasons_to_give_up(
