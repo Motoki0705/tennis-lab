@@ -213,3 +213,36 @@ def test_missing_file_is_reported_in_the_context(tmp_path: Path) -> None:
         pytest.raises(checksum.FileIntegrityError, match="could not be verified"),
     ):
         checksum.dual_sha256(tmp_path / "data")
+
+
+def test_every_file_of_a_set_gets_its_digest(tmp_path: Path) -> None:
+    contents = {"b": b"abc", "a": b"", "c": b"abc" * 1000}
+    for name, data in contents.items():
+        (tmp_path / name).write_bytes(data)
+    digests = checksum.hash_files(tmp_path / name for name in (*contents, "b"))
+    assert list(digests.items()) == [
+        (tmp_path / name, hashlib.sha256(data).hexdigest())
+        for name, data in contents.items()
+    ]
+
+
+def test_missing_file_of_a_set_is_reported(tmp_path: Path) -> None:
+    (tmp_path / "data").write_bytes(b"abc")
+    with pytest.raises(checksum.FileIntegrityError) as caught:
+        checksum.hash_files([tmp_path / "data", tmp_path / "missing"])
+    assert caught.value.details["path"] == str(tmp_path / "missing")
+
+
+def test_sets_and_single_files_share_the_known_digests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reads: MagicMock
+) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.write_bytes(b"abc")
+    second.write_bytes(b"xyz")
+    _set_age(monkeypatch, second, 1)
+    with checksum.files_read_once():
+        single = checksum.dual_sha256(first)
+        digests = checksum.hash_files([first, second])
+        assert checksum.dual_sha256(second) == digests[second]
+    assert reads.call_count == 2
+    assert digests == {first: single, second: hashlib.sha256(b"xyz").hexdigest()}

@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 from time import monotonic
 from typing import Any
 
-from src.utils.checksum import dual_sha256
+from src.utils.checksum import hash_files
 from src.utils.io import utc_now_iso, write_json_atomic
 
 from .deadline import announce_stage
@@ -49,10 +49,15 @@ class MatchProgress:
     def _save(self) -> None:
         write_json_atomic(self.path, self.document)
 
-    def verify(self, relative: str, digest: str) -> None:
-        path = self.root / relative
-        if self._relative(path) != relative or dual_sha256(path) != digest:
-            raise ValueError(f"Completed match stage output changed: {relative}")
+    def _require_unchanged(self, files: Mapping[str, str]) -> None:
+        paths = {relative: self.root / relative for relative in files}
+        for relative, path in paths.items():
+            if self._relative(path) != relative:
+                raise ValueError(f"Completed match stage output changed: {relative}")
+        digests = hash_files(paths.values())
+        for relative, path in paths.items():
+            if digests[path] != files[relative]:
+                raise ValueError(f"Completed match stage output changed: {relative}")
 
     def _relative(self, path: Path) -> str:
         relative = path.relative_to(self.root).as_posix()
@@ -91,8 +96,7 @@ class MatchProgress:
                 }
                 self._save()
         if row is None:
-            for path, digest in previous["files"].items():
-                self.verify(path, digest)
+            self._require_unchanged(previous["files"])
             print(f"{name}: reused", flush=True)
             details: dict[str, Any] = previous["details"]
             return details
@@ -102,12 +106,12 @@ class MatchProgress:
         print(f"{name}: running", flush=True)
         try:
             result = action()
-            files = {
-                self._relative(path): result.digests[path]
-                if path in result.digests
-                else dual_sha256(path)
-                for path in sorted(set(result.files))
+            paths = {path: self._relative(path) for path in sorted(set(result.files))}
+            digests = {
+                **result.digests,
+                **hash_files(path for path in paths if path not in result.digests),
             }
+            files = {relative: digests[path] for path, relative in paths.items()}
             update = dict(status="complete", files=files, details=result.details)
         except BaseException as error:
             # Operational logs can contain local paths from dependency errors.
