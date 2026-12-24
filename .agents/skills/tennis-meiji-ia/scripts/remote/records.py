@@ -125,7 +125,7 @@ def finish_command(run):
 def remove_worktree(run, source):
     """Delete a run's worktree, also when an earlier attempt was interrupted."""
     run_text(["git", "-C", str(run.parents[1] / "checkout"), "worktree", "remove", "--force", "--force", str(source)],
-             timeout=900)
+             timeout=None)
     if source.is_dir():  # Git refuses a worktree that has already lost its .git file.
         shutil.rmtree(str(source))
 

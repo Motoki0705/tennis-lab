@@ -208,7 +208,7 @@ def submit(root, args):
             transition(status, "failed", utc_now(), reason=reason, exit_code=1)
             publish(root, record, status)
             if reason == "worktree_setup_failed":  # Otherwise a job may still start in it.
-                with suppress(OSError, subprocess.TimeoutExpired):
+                with suppress(OSError):
                     remove_worktree(run, source)
             print(f"run {run.name} failed: {reason}", file=sys.stderr)
             raise Refused(reason, f"run {run.name}: {exc}") from exc

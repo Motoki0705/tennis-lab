@@ -115,7 +115,7 @@ def _changed_files(run, source):
     found = checked_text([
         "find", str(source), "-cnewer", str(run / "control/lsf_job.py"), "(", "-type", "f", "-o", "-type", "l", ")",
         "-not", "-path", "*/__pycache__/*", "-printf", "%P\\n",
-    ], timeout=600)
+    ], timeout=None)  # Many minutes when the share is busy.
     return found.splitlines()
 
 
@@ -164,7 +164,7 @@ def cleanup(run_ids, apply=False, discard=False, wait=False):
             return dict(run_id=run.name, **inspect(run))
         except BlockingIOError:
             return {"run_id": run.name, "action": "keep", "reason": "run_busy"}
-        except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
+        except (OSError, ValueError, KeyError) as exc:
             return {"run_id": run.name, "action": "keep", "reason": "check_failed", "detail": type(exc).__name__}
 
     with ThreadPoolExecutor(WORKERS) as pool:
