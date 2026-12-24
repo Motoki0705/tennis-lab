@@ -1308,7 +1308,7 @@ raise SystemExit(command.main(sys.argv[1:]))
         env=environment,
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=60,  # Loading the command takes most of it on a busy machine.
         check=False,
     )
     assert completed.returncode == 1, completed.stderr
