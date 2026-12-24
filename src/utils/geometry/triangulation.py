@@ -121,7 +121,11 @@ class TriangulatedPoints:
     valid: NDArray[np.bool_]
     reasons: NDArray[np.uint8]
     inliers: NDArray[np.bool_]  # (V,...)
-    reprojection_px: NDArray[np.float32]  # (V,...), zero without a valid projection
+    # (V,...), residual of a valid point in every view that observed it, not only
+    # the inliers; zero in a view that has the point behind its camera. Also zero
+    # wherever triangulation rejected the point, even after a fit: only points
+    # that the speed gate rejects afterwards keep their residual.
+    reprojection_px: NDArray[np.float32]
 
 
 def solve_homogeneous_dlt(design: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
@@ -222,10 +226,11 @@ def triangulate_points(
         best: tuple[int, float, tuple[str, str], NDArray[np.bool_]] | None = None
         reasons[index] = int(PointRejection.DEGENERATE_RAYS)
         pair_rejection = PointRejection.DEGENERATE_RAYS
-        for first, second in combinations(active, 2):
-            angle = math.degrees(math.acos(float(np.clip(abs(rays[first] @ rays[second]), 0, 1))))
-            if angle < config.min_ray_angle_deg:
-                continue
+        usable = [
+            (first, second) for first, second in combinations(active, 2)
+            if math.degrees(math.acos(float(np.clip(abs(rays[first] @ rays[second]), 0, 1)))) >= config.min_ray_angle_deg
+        ]
+        for first, second in usable:
             pair = [first, second]
             candidate = _dlt(uv[pair, index], matrices[pair], weights[pair, index])
             if candidate is None:
@@ -238,7 +243,9 @@ def triangulate_points(
                 continue
             selected = observed[:, index] & front & (residual <= config.max_reprojection_px)
             number = int(selected.sum())
-            if number < 2:
+            if not any(selected[a] and selected[b] for a, b in usable):
+                # The pair disagrees, and no other pair in its support has a
+                # usable angle: nearly parallel rays cannot fix the depth alone.
                 pair_rejection = PointRejection.REPROJECTION
                 continue
             first_id, second_id = sorted((cameras[first].camera_id, cameras[second].camera_id))

@@ -75,6 +75,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 S=4/H=4 に aux 全 OFF ＋ `position_weight=8`。回転 53.26°/位置 0.478m と **本ウェーブ最悪の崩壊**。aux を外しても共有 trunk + posw8 の破綻は救えず、むしろ位置も最悪化。
 

@@ -18,6 +18,7 @@ import numpy as np
 import pytorch_lightning as pl
 import torch
 from omegaconf import OmegaConf
+from pytorch_lightning.callbacks import ModelCheckpoint
 from torch.utils.data import DataLoader
 
 from src.tasks.base.training.gan_transition_callback import GANTransitionCallback
@@ -106,7 +107,12 @@ def _fit(
 
 
 def _trainer(
-    root: Path, callbacks: list[pl.Callback], *, epochs: int, validation: bool
+    root: Path,
+    callbacks: list[pl.Callback],
+    *,
+    epochs: int,
+    validation: bool,
+    check_val_every_n_epoch: int = 1,
 ) -> pl.Trainer:
     return pl.Trainer(
         default_root_dir=root,
@@ -116,10 +122,11 @@ def _trainer(
         max_epochs=epochs,
         limit_train_batches=1,
         limit_val_batches=int(validation),
+        check_val_every_n_epoch=check_val_every_n_epoch,
         reload_dataloaders_every_n_epochs=1,
         num_sanity_val_steps=0,
         logger=False,
-        enable_checkpointing=False,
+        enable_checkpointing=any(isinstance(item, ModelCheckpoint) for item in callbacks),
         enable_progress_bar=False,
         enable_model_summary=False,
         callbacks=callbacks,
@@ -206,7 +213,7 @@ class _Trace(pl.Callback):
         self.records: list[dict[str, Any]] = []
 
     def on_train_batch_end(
-        self, trainer: pl.Trainer, module: Any, outputs: Any, batch: Any, batch_idx: int
+        self, trainer: Any, module: Any, outputs: Any, batch: Any, batch_idx: int
     ) -> None:
         self.records.append(
             snapshot_tree(
@@ -311,6 +318,43 @@ def exercise_resume(
             remainder.records[index - interrupt_epoch],
             f"resume[{index + 1}]",
         )
+
+
+def exercise_resume_after_validation(family: ModelFamily, root: Path) -> None:
+    """Resume from the checkpoint of a validation, which precedes the end of its epoch.
+
+    The production callback for the best epochs saves there. With validations every
+    second epoch, Lightning then ends that epoch again, without any of its batches.
+    """
+    config = family.compose(root, False)
+    config.training.trainer.max_epochs = 3
+    module, data = family.build(config)
+    assert family.rebuild is not None
+
+    class _Epochs(pl.Callback):
+        def __init__(self) -> None:
+            self.trained: list[int] = []
+
+        def on_train_batch_end(self, trainer: pl.Trainer, *_: Any) -> None:
+            self.trained.append(trainer.current_epoch)
+
+    def run(run_module: Any, run_data: Any, checkpoint: Path | None = None) -> tuple[pl.Trainer, list[int]]:
+        epochs = _Epochs()
+        best = ModelCheckpoint(root / "best", "{epoch}", monitor="val/loss", save_top_k=-1)
+        trainer = _trainer(root, [epochs, best], epochs=3, validation=True, check_val_every_n_epoch=2)
+        _fit(trainer, run_module, run_data, checkpoint)
+        return trainer, epochs.trained
+
+    continuous, trained = run(module, data)
+    assert trained == [0, 1, 2]
+    checkpoint = root / "best/epoch=1.ckpt"
+    _, resumed_data = family.rebuild(config)
+    resumed, trained = run(family.restore(config, checkpoint), resumed_data, checkpoint)
+    assert trained == [2]
+    assert resumed.global_step == continuous.global_step
+    # The validation of epoch 1 is not repeated, so only the training metrics return.
+    reported = {name for name in continuous.callback_metrics if name.startswith("train/")}
+    assert reported and set(resumed.callback_metrics) == reported
 
 
 def omit_head(path: str) -> Callable[[dict[str, Any]], None]:

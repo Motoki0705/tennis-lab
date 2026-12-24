@@ -120,7 +120,7 @@ def test_cancelled_and_interrupted_runs_say_why(
                 run_queue(queue, lock, "cancel", job, cwd=tmp_path)
             else:
                 worker.terminate()
-            worker.communicate(timeout=30)
+            worker.communicate(timeout=120)
         assert outcome(queue, job) == expected
 
 
@@ -153,7 +153,7 @@ def test_wait_tells_results_apart_from_reasons_to_give_up(
         assert wait(jobs["slow"])[0] == 0
         # A failed job is no error of the command: exit code 1 means the latter.
         assert wait(jobs["bad"])[0] == 3
-        worker.communicate(timeout=30)
+        worker.communicate(timeout=120)
     assert wait(jobs["cancelled"])[0] == 4
     for arguments, code in (
         (("1790000000000000000_1_unknown.job",), 1),

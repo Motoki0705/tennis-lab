@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.errors import is_clip_failure
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.checksum import dual_sha256
 from src.utils.inference_recording import model_event
 from src.utils.io import json_value
@@ -201,9 +202,6 @@ class InferenceRuntime:
     def healthy(self) -> bool:
         return not self._closed and not self._load_failed
 
-    def keys_for(self, node: NodeKey) -> frozenset[ModelKey]:
-        return frozenset(self._key_for(node, alias) for alias in self._remaining.get(node, {}))
-
     def _key_for(self, node: NodeKey, alias: str) -> ModelKey:
         keys = self._keys.setdefault(node, {})
         if alias not in keys:
@@ -243,7 +241,8 @@ class InferenceRuntime:
         if cached is not None and cached[0] != signature:
             raise ValueError(f"Model assets changed during the inference plan: {path}")
         if cached is None:
-            cached = (signature, dual_sha256(path))
+            # Planning already hashed this version; loading hashes it once more.
+            cached = (signature, file_identity(path)["sha256"])
             self._assets[path] = cached
         return cached[1]
 

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal, TypeAlias, cast
+from typing import Literal, cast
 
 import torch
 import torch.nn as nn
@@ -20,6 +20,7 @@ from src.tasks.court_detection.configuration import (
     CourtDenseHeadConfig,
     CourtEncoderConfig,
     CourtModelConfig,
+    CourtTransformerEncoderConfig,
 )
 from src.tasks.court_detection.data.contracts import (
     CourtTargetBundleSpec,
@@ -30,11 +31,6 @@ from src.utils.models.components import (
     RotaryFrequencyComputer,
     TransformerBlock,
     TransformerBlockConfig,
-)
-from src.utils.models.components.ffn_layers import (
-    SUPPORTED_FFN_TYPES,
-    FFNType,
-    default_ffn_dim,
 )
 from src.utils.models.dpt import DPTDecoder as CourtDPTDecoder
 from src.utils.models.loading import (
@@ -340,168 +336,10 @@ def build_court_dense_head(
 
 @dataclass(frozen=True, slots=True)
 class TransformerEncoderOutput:
-    """Output contract for :class:`CourtTransformerEncoder`.
-
-    ``spatial`` keeps the input grid; ``pose_query`` has shape ``[B, C]``.
-    """
+    """``spatial`` keeps the input grid; ``pose_query`` has shape ``[B, C]``."""
 
     spatial: Tensor
-    pose_query: Tensor | None
-
-    @property
-    def spatial_feature_map(self) -> Tensor:
-        """Descriptive alias used by the hierarchical model API."""
-
-        return self.spatial
-
-    def __iter__(self) -> Iterator[Tensor | None]:
-        """Allow the convenient ``spatial, query = encoder(features)`` form."""
-
-        yield self.spatial
-        yield self.pose_query
-
-
-ConfigLike: TypeAlias = object
-
-
-def _config_value(config: ConfigLike, name: str, default: Any) -> Any:
-    """Read a dataclass or mapping value without silently coercing its type."""
-
-    if isinstance(config, Mapping):
-        return config.get(name, default)
-    return getattr(config, name, default)
-
-
-def _require_exact_int(value: object, *, name: str, minimum: int = 0) -> int:
-    if type(value) is not int or value < minimum:
-        raise ValueError(f"{name} must be an int >= {minimum}, got {value!r}.")
-    return value
-
-
-def _require_positive_float(value: object, *, name: str) -> float:
-    if type(value) not in (float, int) or not cast("float | int", value) > 0.0:
-        raise ValueError(f"{name} must be a positive number, got {value!r}.")
-    result = float(cast("float | int", value))
-    if not torch.isfinite(torch.tensor(result)):
-        raise ValueError(f"{name} must be finite, got {value!r}.")
-    return result
-
-
-def _require_rope_base(value: object, *, name: str) -> float | tuple[float, ...]:
-    """Validate a scalar or explicit two-axis RoPE base without coercion."""
-
-    if type(value) in (float, int):
-        return _require_positive_float(value, name=name)
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-        values = tuple(value)
-        if len(values) not in (1, 2):
-            raise ValueError(f"{name} must contain one or two values.")
-        validated = tuple(
-            _require_positive_float(item, name=f"{name}[{index}]")
-            for index, item in enumerate(values)
-        )
-        return validated
-    raise TypeError(f"{name} must be a positive scalar or sequence.")
-
-
-def _resolve_config(
-    config: ConfigLike | None,
-    *,
-    dim: int | None,
-    depth: int | None,
-    num_heads: int | None,
-    heads: int | None,
-    rope_dim: int | None,
-    ffn_dim: int | None,
-    rope_base: float | Sequence[float],
-    dropout: float,
-) -> tuple[
-    int,
-    int | None,
-    int,
-    int,
-    int,
-    int,
-    float | tuple[float, ...],
-    float,
-]:
-    """Validate the patch Transformer parameters at construction."""
-
-    if config is not None:
-        if dim is None:
-            dim = _config_value(config, "dim", _config_value(config, "hidden_dim", dim))
-        if depth is None:
-            depth = _config_value(config, "depth", depth)
-        if num_heads is None:
-            num_heads = _config_value(
-                config,
-                "num_heads",
-                _config_value(config, "heads", num_heads),
-            )
-        if rope_dim is None:
-            rope_dim = _config_value(config, "rope_dim", rope_dim)
-        if ffn_dim is None:
-            ffn_dim = _config_value(config, "ffn_dim", ffn_dim)
-        rope_base = _config_value(
-            config, "rope_base", _config_value(config, "rope_theta", rope_base)
-        )
-        dropout = _config_value(
-            config, "dropout", _config_value(config, "attn_dropout", dropout)
-        )
-        configured_head_dim = _config_value(config, "head_dim", None)
-        if configured_head_dim is not None and (
-            type(configured_head_dim) is not int or configured_head_dim <= 0
-        ):
-            raise ValueError("head_dim must be a positive int.")
-        attention_type = _config_value(config, "attention_type", "mha")
-        ffn_type = _config_value(config, "ffn_type", "swiglu")
-        rope_type = _config_value(config, "rope_type", "2d")
-        if attention_type != "mha":
-            raise ValueError(
-                "Court intermediate Transformer requires attention_type='mha'."
-            )
-        if type(ffn_type) is not str or ffn_type not in SUPPORTED_FFN_TYPES:
-            raise ValueError(
-                "Court intermediate Transformer ffn_type must be one of "
-                f"{sorted(SUPPORTED_FFN_TYPES)!r}."
-            )
-        if rope_type != "2d":
-            raise ValueError("Court intermediate Transformer requires rope_type='2d'.")
-
-    if dim is None:
-        raise ValueError("Transformer token dimension (dim) is required.")
-    dim = _require_exact_int(dim, name="dim", minimum=1)
-    # A depth is required; disabled/identity encoders are unsupported.
-    if depth is not None:
-        depth = _require_exact_int(depth, name="depth", minimum=0)
-    if num_heads is None:
-        num_heads = 8
-    num_heads = _require_exact_int(num_heads, name="num_heads", minimum=1)
-    if dim % num_heads:
-        raise ValueError(f"dim={dim} must be divisible by num_heads={num_heads}.")
-    head_dim = dim // num_heads
-    configured_head_dim = (
-        _config_value(config, "head_dim", None) if config is not None else None
-    )
-    if configured_head_dim is not None and configured_head_dim != head_dim:
-        raise ValueError(
-            f"head_dim must equal dim / num_heads: {configured_head_dim} != {head_dim}."
-        )
-    if rope_dim is None:
-        rope_dim = head_dim
-    rope_dim = _require_exact_int(rope_dim, name="rope_dim", minimum=1)
-    if rope_dim % 4 or rope_dim > head_dim:
-        raise ValueError(
-            "rope_dim must be positive, divisible by four for 2-D RoPE, "
-            f"and <= head_dim={head_dim}; got {rope_dim}."
-        )
-    if ffn_dim is None:
-        ffn_dim = default_ffn_dim(dim)
-    ffn_dim = _require_exact_int(ffn_dim, name="ffn_dim", minimum=1)
-    rope_base = _require_rope_base(rope_base, name="rope_base")
-    if type(dropout) not in (float, int) or not 0.0 <= float(dropout) < 1.0:
-        raise ValueError(f"dropout must be in [0, 1), got {dropout!r}.")
-    return dim, depth, num_heads, head_dim, rope_dim, ffn_dim, rope_base, float(dropout)
+    pose_query: Tensor
 
 
 def build_patch_positions(grid_hw: tuple[int, int], *, device: torch.device) -> Tensor:
@@ -528,110 +366,31 @@ def build_patch_positions(grid_hw: tuple[int, int], *, device: torch.device) -> 
 class CourtTransformerEncoder(nn.Module):
     """MHA + patch-only 2-D RoPE + SwiGLU over one deepest feature map."""
 
-    def __init__(
-        self,
-        dim: int | None = None,
-        *,
-        channels: int | None = None,
-        token_dim: int | None = None,
-        config: ConfigLike | None = None,
-        depth: int | None = 8,
-        num_heads: int | None = 8,
-        heads: int | None = None,
-        rope_dim: int | None = None,
-        ffn_dim: int | None = None,
-        rope_base: float | Sequence[float] = 10000.0,
-        rope_theta: float | None = None,
-        dropout: float = 0.0,
-        attn_dropout: float | None = None,
-        ffn_type: FFNType = "swiglu",
-    ) -> None:
+    def __init__(self, config: CourtTransformerEncoderConfig) -> None:
         super().__init__()
-        aliases = tuple(value for value in (channels, token_dim) if value is not None)
-        if aliases and dim is not None and any(value != dim for value in aliases):
-            raise ValueError("dim, channels, and token_dim disagree.")
-        if len(set(aliases)) > 1:
-            raise ValueError("channels and token_dim disagree.")
-        if dim is None and aliases:
-            dim = aliases[0]
-        if heads is not None:
-            if num_heads != 8 and num_heads != heads:
-                raise ValueError("num_heads and heads disagree.")
-            num_heads = heads
-        if rope_theta is not None:
-            rope_base = rope_theta
-        if attn_dropout is not None:
-            dropout = attn_dropout
-        # The public defaults are 8, while a supplied typed config owns these
-        # values.  ``None`` is used only at this private boundary so an
-        # explicit config depth of zero remains distinguishable from the
-        # constructor's enabled default.
-        resolved_depth = None if config is not None and depth == 8 else depth
-        resolved_heads = None if config is not None and num_heads == 8 else num_heads
-        (
-            self.dim,
-            self.depth,
-            self.num_heads,
-            self.head_dim,
-            self.rope_dim,
-            self.ffn_dim,
-            self.rope_base,
-            self.dropout,
-        ) = _resolve_config(
-            config,
-            dim=dim,
-            depth=resolved_depth,
-            num_heads=resolved_heads,
-            heads=heads,
-            rope_dim=rope_dim,
-            ffn_dim=ffn_dim,
-            rope_base=rope_base,
-            dropout=dropout,
-        )
-        raw_ffn_type = _config_value(config, "ffn_type", ffn_type)
-        if type(raw_ffn_type) is not str or raw_ffn_type not in SUPPORTED_FFN_TYPES:
-            raise ValueError(
-                "Court intermediate Transformer ffn_type must be one of "
-                f"{sorted(SUPPORTED_FFN_TYPES)!r}."
-            )
-        self.ffn_type = cast(FFNType, raw_ffn_type)
-
-        if self.depth is None or self.depth <= 0:
-            raise ValueError("Court Transformer depth must be positive.")
-
-        assert self.depth is not None
-        self.pose_query = nn.Parameter(torch.empty(1, 1, self.dim))
+        self.dim = config.dim
+        self.pose_query = nn.Parameter(torch.empty(1, 1, config.dim))
         nn.init.normal_(self.pose_query, std=0.02)
         self.frequency_computer = RotaryFrequencyComputer(
-            dim=self.rope_dim,
-            base=self.rope_base,
+            dim=config.rope_dim,
+            base=config.rope_theta,
             n_axes=2,
         )
         block_config = TransformerBlockConfig(
-            dim=self.dim,
-            n_heads=self.num_heads,
-            ffn_dim=self.ffn_dim,
-            head_dim=self.head_dim,
-            rope_dim=self.rope_dim,
-            attn_dropout=self.dropout,
-            attention_type="mha",
-            n_kv_heads=None,
-            rope_base=(
-                self.rope_base[0]
-                if isinstance(self.rope_base, tuple)
-                else self.rope_base
-            ),
-            ffn_type=self.ffn_type,
+            dim=config.dim,
+            n_heads=config.num_heads,
+            ffn_dim=config.ffn_dim,
+            head_dim=config.head_dim,
+            rope_dim=config.rope_dim,
+            attn_dropout=config.dropout,
+            attention_type=config.attention_type,
+            n_kv_heads=config.n_kv_heads,
+            rope_base=config.rope_theta,
+            ffn_type=config.ffn_type,
         )
         self.blocks = nn.ModuleList(
-            TransformerBlock(block_config) for _ in range(self.depth)
+            TransformerBlock(block_config) for _ in range(config.depth)
         )
-
-    @property
-    def enabled(self) -> bool:
-        """Whether this instance has a learned query and Transformer blocks."""
-
-        return self.depth not in (None, 0)
 
     def _validate_input(self, features: Tensor) -> tuple[int, int, int, int]:
         if features.ndim != 4:
@@ -794,16 +553,6 @@ class CourtModelOutput:
                 )
         object.__setattr__(self, "dense_logits", MappingProxyType(logits))
 
-    @property
-    def dense_outputs(self) -> Mapping[CourtTargetKind, Tensor]:
-        """Explicit alias used by the model-facing hierarchy API."""
-        return self.dense_logits
-
-    @property
-    def raw_pose(self) -> CourtRawPoseOutput | None:
-        """Return the optional raw pose branch without decoding it."""
-        return self.pose
-
 
 class CourtPose10DHead(nn.Module):
     """Regress the raw ten-scalar camera pose from a global feature."""
@@ -828,22 +577,6 @@ class CourtPose10DHead(nn.Module):
 
 
 CourtFeatures = tuple[Tensor | None, Tensor | None, Tensor | None, Tensor | None]
-
-
-@dataclass(frozen=True, slots=True)
-class CourtHierarchicalOutput:
-    """Auxiliary output exposed by ``forward_with_pose`` when enabled."""
-
-    dense_outputs: Mapping[CourtTargetKind, Tensor]
-    spatial_feature_map: Tensor
-    pose_query: Tensor
-    pose_raw: Tensor
-
-    @property
-    def dense_logits(self) -> Mapping[CourtTargetKind, Tensor]:
-        """Alias matching the typed model-I/O raw-output vocabulary."""
-
-        return self.dense_outputs
 
 
 class CourtHierarchicalModel(nn.Module):
@@ -871,11 +604,7 @@ class CourtHierarchicalModel(nn.Module):
                 config=config.encoder,
                 in_channels=self.in_channels,
             )
-        transformer_config = config.transformer_encoder
-        if not transformer_config.enabled:
-            raise ValueError("Court detection requires the spatial Transformer.")
-        assert transformer_config.dim is not None
-        deepest_dim = transformer_config.dim
+        deepest_dim = config.transformer_encoder.dim
         # Keep DINO extraction/validation at its native width. These trainable
         # pointwise projections sit outside the frozen backbone boundary and
         # give every downstream stage the same configured feature width.
@@ -890,23 +619,7 @@ class CourtHierarchicalModel(nn.Module):
             config=config.decoder,
             encoder_channels=(deepest_dim,) * 4,
         )
-        assert transformer_config.depth is not None
-        assert transformer_config.num_heads is not None
-        assert transformer_config.rope_dim is not None
-        assert transformer_config.ffn_dim is not None
-        assert transformer_config.rope_theta is not None
-        assert transformer_config.dropout is not None
-        assert transformer_config.ffn_type is not None
-        self.transformer_encoder = CourtTransformerEncoder(
-            dim=deepest_dim,
-            depth=transformer_config.depth,
-            num_heads=transformer_config.num_heads,
-            rope_dim=transformer_config.rope_dim,
-            ffn_dim=transformer_config.ffn_dim,
-            ffn_type=transformer_config.ffn_type,
-            rope_theta=transformer_config.rope_theta,
-            dropout=transformer_config.dropout,
-        )
+        self.transformer_encoder = CourtTransformerEncoder(config.transformer_encoder)
         self.pose_head = CourtPose10DHead(
             input_dim=deepest_dim,
             hidden_dim=deepest_dim,
@@ -931,12 +644,6 @@ class CourtHierarchicalModel(nn.Module):
         )
         return output_channels
 
-    @property
-    def transformer_enabled(self) -> bool:
-        """The supported model always includes the Transformer/query/pose branch."""
-
-        return True
-
     @classmethod
     def from_config(
         cls,
@@ -960,38 +667,8 @@ class CourtHierarchicalModel(nn.Module):
         output, transformed = self._decode_with_transformer(
             x, resolved, patch_valid_mask
         )
-        assert transformed.pose_query is not None
         return CourtModelOutput(
             dense_logits=output, pose=self.pose_head(transformed.pose_query)
-        )
-
-    def forward_with_pose(
-        self,
-        x: Tensor,
-        feature_1: Tensor | None = None,
-        feature_2: Tensor | None = None,
-        feature_3: Tensor | None = None,
-        feature_4: Tensor | None = None,
-        patch_valid_mask: Tensor | None = None,
-    ) -> CourtHierarchicalOutput:
-        """Return dense heads and the intermediate spatial/query/raw-pose tensors."""
-
-        features: CourtFeatures = (feature_1, feature_2, feature_3, feature_4)
-        resolved_features = self._feature_forward_values(x, features)
-        output, transformed_features = self._decode_with_transformer(
-            x,
-            resolved_features,
-            patch_valid_mask,
-        )
-        assert transformed_features.pose_query is not None
-        assert hasattr(self, "pose_head")
-        pose_raw = self.pose_head(transformed_features.pose_query)
-        spatial = transformed_features.spatial
-        return CourtHierarchicalOutput(
-            dense_outputs=MappingProxyType(output),
-            spatial_feature_map=spatial,
-            pose_query=transformed_features.pose_query,
-            pose_raw=pose_raw.values,
         )
 
     def _feature_forward_values(
@@ -1024,10 +701,6 @@ class CourtHierarchicalModel(nn.Module):
             deepest,
             patch_valid_mask=patch_valid_mask,
         )
-        if transformed.pose_query is None:
-            raise RuntimeError(
-                "Enabled Transformer unexpectedly returned no pose query."
-            )
         transformed_features: CourtFeatures = (
             features[0],
             features[1],

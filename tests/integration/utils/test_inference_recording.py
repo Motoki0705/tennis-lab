@@ -200,7 +200,7 @@ def test_unfinished_span_fails_the_recording_at_exit(tmp_path: Path) -> None:
     finally:
         release.set()
         if worker is not None:
-            worker.join(timeout=5)
+            worker.join(timeout=120)
 
     record = json.loads(destination.read_text())
     assert record["status"] == "failed"

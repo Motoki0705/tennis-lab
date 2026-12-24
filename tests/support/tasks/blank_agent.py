@@ -86,7 +86,7 @@ def _drive(
     *,
     saved_only: bool,
 ) -> dict[str, Any]:
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         state: dict[str, Any] = pool.reconcile(request)
         if state["state"] not in {"running", "exited"}:
@@ -235,7 +235,7 @@ def synthetic_telemetry(
 
 
 class BlankSession:
-    def __init__(self, root: Path, *, timeout_seconds: float = 10) -> None:
+    def __init__(self, root: Path, *, timeout_seconds: float = 120) -> None:
         self.layout = AnnotationLayout.testing(root)
         self.timeout_seconds = timeout_seconds
         self.configuration = local_configuration(

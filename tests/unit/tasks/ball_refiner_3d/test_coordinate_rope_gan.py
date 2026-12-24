@@ -1,6 +1,7 @@
 """RoPE architecture, trajectory-only GAN and zero-noise experiment contracts."""
 
 from dataclasses import asdict
+from typing import Any
 
 import numpy as np
 import pytest
@@ -37,7 +38,7 @@ def test_zero_noise_is_exact_and_mixed_invalid_configuration_is_rejected():
 
 def test_schedule_must_reach_target_and_defaults_have_only_event_corruption():
     config = configuration()
-    raw = OmegaConf.to_container(config, resolve=True)
+    raw: Any = OmegaConf.to_container(config, resolve=True)
     corruption = parse_section(CorruptionConfig, raw["augmentation"])
     assert (
         corruption.noise_p95_px

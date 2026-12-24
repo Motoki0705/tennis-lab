@@ -90,8 +90,9 @@ Options of `add`:
 - `--preflight "<command>"`: run this check first, in the same directory and
   without a GPU. If it fails, or takes more than 120 seconds
   (`TRAINING_QUEUE_PREFLIGHT_SECONDS`), nothing is queued. For a Hydra entry
-  point, repeat the command with `--cfg job`: this finds a misspelled option
-  before the job waits for its turn. Bash syntax errors are always rejected.
+  point, repeat the command with `--cfg all --resolve`: this finds a misspelled
+  option or a refused output path before the job waits for its turn. `--cfg job`
+  does not resolve the output path. Bash syntax errors are always rejected.
 - `--after <job-file>`: start only after that job is done; repeatable. If it
   fails or is cancelled, this job is cancelled too. It keeps its place in the
   FIFO, so later jobs also wait until it starts.
@@ -142,19 +143,19 @@ have none, and print the command that starts one.
 ### Resident service
 
 A person can keep a worker running across restarts of WSL with
-[`spin ops`](../../ops/ops_control/README.md):
+[`tl ops`](../../ops/ops_control/README.md):
 
 ```bash
-spin ops install training-queue
-spin ops on training-queue
-spin ops logs training-queue --follow
+tl ops install training-queue
+tl ops on training-queue
+tl ops logs training-queue --follow
 ```
 
 While a worker from `start` is running, the service retries every 30 seconds.
-Its jobs do not see variables from `~/.bashrc`. `spin ops off training-queue`
+Its jobs do not see variables from `~/.bashrc`. `tl ops off training-queue`
 ends running jobs as failed: to let them finish, use `stop` first and wait until
 `status` shows a stopped worker. The service then stays stopped until
-`spin ops on training-queue` or the next restart of WSL.
+`tl ops on training-queue` or the next restart of WSL.
 
 ## Estimating and observing the schedule
 
@@ -222,7 +223,8 @@ the `commit` of `run.json` and apply `uncommitted.patch` there.
 
 The job gets `TENNIS_RUN_ID` and `TENNIS_REPRO_DIR` in its environment. The
 training Lightning module writes test-split results to
-`$TENNIS_REPRO_DIR/predictions/{pred_test.npz, metrics.json}`, so metrics can be
+`$TENNIS_REPRO_DIR/predictions/{pred_test.npz, metrics.json}`, with the tested
+weights named in `test_weights.json` beside them, so metrics can be
 recomputed after the checkpoints are gone.
 
 `--prune-ckpt` deletes the `*.ckpt` files of a successful run, in the directory

@@ -47,7 +47,7 @@ def test_crop_geometry_maps_to_full_image_without_relabeling_rasters() -> None:
     np.testing.assert_allclose(points[:2], [[3, 7], [20, 7]])
     assert valid.all()  # The court may extend beyond the input crop.
     assert result.cropped.native_size_hw == (4, 6)
-    diagnostic = result.geometry_diagnostics()
+    diagnostic: dict[str, Any] = result.geometry_diagnostics()
     np.testing.assert_allclose(diagnostic["homography_court_metres_to_image_pixels"], [[1, 0, 5], [0, 1, 4], [0, 0, 1]])
     np.testing.assert_allclose(diagnostic["raw_keypoints_px"], np.tile([11, 10], (14, 1)))
     assert diagnostic["postprocess_image_size_hw"] == [8, 12]
@@ -73,7 +73,7 @@ def test_rgb_rejection_keeps_model_evidence_but_never_publishes_its_h(monkeypatc
                                      (5, 4, 17, 12), CourtRegionSearchConfig(acceptance_method="quality", refinement_method="rgb_paint"))
     points, valid = result.downstream_keypoints()
     assert not points.any() and not valid.any()
-    diagnostic = result.geometry_diagnostics()
+    diagnostic: dict[str, Any] = result.geometry_diagnostics()
     assert diagnostic["model_homography"] is not None
     assert diagnostic["homography_court_metres_to_image_pixels"] is None
     quality = cast(dict[str, Any], diagnostic["quality"])
@@ -115,7 +115,7 @@ def test_rgb_result_uses_full_frame_pixels_without_applying_crop_offset_twice(mo
     points, valid = result.downstream_keypoints()
     assert valid.all()
     assert np.max(np.linalg.norm(points-truth, axis=1)) < 1.5
-    diagnostic = result.geometry_diagnostics()
+    diagnostic: dict[str, Any] = result.geometry_diagnostics()
     np.testing.assert_allclose(diagnostic["model_homography"], matrix)
     assert diagnostic["homography_court_metres_to_image_pixels"] is not None
     assert diagnostic["fit_source"] == "rgb_paint_lines"

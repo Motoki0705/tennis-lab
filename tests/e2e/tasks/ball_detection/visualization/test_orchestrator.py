@@ -10,6 +10,7 @@ import av
 import pytest
 from omegaconf import OmegaConf
 from PIL import Image
+from PIL.GifImagePlugin import GifImageFile
 
 from src.tasks.ball_detection.configuration import validate_visualization
 from src.tasks.ball_detection.visualization import orchestrator
@@ -59,7 +60,7 @@ def test_real_cpu_prediction_saves_gif(
     assert orchestrator.run_visualization(runtime) == 0
 
     with Image.open(runtime.save) as gif:
-        assert gif.format == "GIF"
+        assert isinstance(gif, GifImageFile)
         assert gif.n_frames == 3
         assert gif.size == ((320, 180) if layout == "overlay" else (268, 232))
         durations = []
@@ -124,6 +125,7 @@ def test_both_overlay_styles_share_full_inference_before_stride(
     for style in ("ring", "trail"):
         path = runtime.save.parent / style / runtime.save.name
         with Image.open(path) as gif:
+            assert isinstance(gif, GifImageFile)
             assert gif.n_frames == 3
             assert gif.size == (320, 180)
             duration = 0

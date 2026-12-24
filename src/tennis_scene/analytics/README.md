@@ -1179,4 +1179,4 @@ Pass a second Auto context with `--observed-context` for results on the same fix
 CI_REQUIRE_POSTGRES=1 .venv/bin/python -m pytest -n 0 -m postgres tests/integration/tennis_scene/analytics
 ```
 
-The unit tests run in the ordinary CPU shards. The PostgreSQL tests create and remove an isolated schema per case in the configured database, using a role with schema creation privileges. With no `DATABASE_URL` they report a skip locally. The dedicated `postgres:17` CI job sets `CI_REQUIRE_POSTGRES=1` so a missing connection configuration fails, and the aggregate `Python` check requires that job.
+The unit tests run in the pull request CI. The PostgreSQL tests create and remove an isolated schema per case in the configured database, using a role with schema creation privileges. With no `DATABASE_URL` they report a skip locally. The pull request CI does not run them: the [weekly audit](../../../tests/README.md#ci-外の試験の監査) does, on `postgres:17` and with `CI_REQUIRE_POSTGRES=1`, so a missing connection configuration fails.

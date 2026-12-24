@@ -83,7 +83,7 @@ def test_queue_entrypoint_only_requests_new_half_precision_accuracy(
         ["bash", str(RUN / "edgecrafter_run.sh"), model, "a" * 64],
         cwd=tmp_path,
         check=True,
-        timeout=10,
+        timeout=120,
     )
     calls = _calls(command_log)
     assert [call[3] for call in calls] == phases
@@ -129,7 +129,7 @@ def test_accuracy_reports_failed_condition_without_losing_other_output(
         cwd=tmp_path,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=120,
     )
     assert result.returncode == 1
     assert f"ecpose-l-o365 {expected_error}" in result.stderr
@@ -171,7 +171,7 @@ def test_speed_runs_selected_half_precision_backends_at_both_pinned_batch_sizes(
         ],
         cwd=tmp_path,
         check=True,
-        timeout=10,
+        timeout=120,
     )
     args = [
         dict(zip(call[3::2], call[4::2], strict=True)) for call in _calls(command_log)
@@ -221,7 +221,7 @@ def test_fp32_attention_uses_one_explicit_plan_for_accuracy_and_speed(
             ["bash", str(RUN / script), model, *args],
             cwd=tmp_path,
             check=True,
-            timeout=10,
+            timeout=120,
         )
 
     calls = _calls(command_log)

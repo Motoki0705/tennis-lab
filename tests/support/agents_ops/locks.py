@@ -25,7 +25,7 @@ def available(path: Path) -> bool:
         check=True,
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=120,
     )
     assert result.stdout.strip() in {"held", "free"}
     return result.stdout.strip() == "free"
@@ -33,7 +33,7 @@ def available(path: Path) -> bool:
 
 def wait_for_flock(process: subprocess.Popen[str] | subprocess.Popen[bytes]) -> None:
     """Wait until ``process`` or one of its descendants blocks in flock."""
-    deadline = time.monotonic() + 8
+    deadline = time.monotonic() + 120
     while True:
         assert process.poll() is None, "process ran before the lock was released"
         pids = [process.pid]

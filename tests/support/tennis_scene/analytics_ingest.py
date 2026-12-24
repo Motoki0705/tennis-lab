@@ -253,7 +253,7 @@ def _create_clip(
     coverage: NDArray[np.bool_] = np.ones(num_frames, dtype=np.bool_)
     for interval in gaps:
         coverage[interval["start"] : interval["end"] + 1] = False
-    arrays = {
+    arrays: dict[str, NDArray[Any]] = {
         "ball_event_frame": np.array(
             [event["frame"] for event in events], dtype=np.int32
         ),

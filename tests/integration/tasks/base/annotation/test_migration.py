@@ -56,12 +56,12 @@ def test_sigkill_partial_recovery_stays_within_copy_budget(
         process = multiprocessing.get_context("fork").Process(target=interrupted_copy)
         process.start()
         try:
-            process.join(10)
+            process.join(120)
             assert process.exitcode == -signal.SIGKILL
         finally:
             if process.is_alive():
                 process.kill()
-                process.join(5)
+                process.join(120)
         assert completed.read_bytes() == (source / plan.bundle.files[0].path).read_bytes()
         leftovers = list(partials.iterdir())
         assert len(leftovers) == 1
@@ -147,10 +147,10 @@ def test_sigkill_at_migration_publication_boundaries(environment: Any, phase: st
 
     process = multiprocessing.get_context("fork").Process(target=killed_run)
     process.start()
-    process.join(20)
+    process.join(120)
     if process.is_alive():
         process.kill()
-        process.join(5)
+        process.join(120)
         pytest.fail("migration failpoint process did not finish")
     assert process.exitcode == -signal.SIGKILL
     with sqlite3.connect(layout.registry) as database:

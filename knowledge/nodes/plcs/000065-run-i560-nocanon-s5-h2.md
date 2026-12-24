@@ -71,6 +71,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 S=5/H=2（少量共有）で strict no-canonical。**位置が 0.342m→0.181m に大回復**（baseline [[run-i545-s5-h2]]、判定閾値 0.27m を大きく下回る）一方、回転は 49.22° に崩壊。canonical head を消し rotation をほぼ切ると、共有 trunk H=2 が位置に専念でき位置が戻る——という #560 の核心を示す代表点。
 

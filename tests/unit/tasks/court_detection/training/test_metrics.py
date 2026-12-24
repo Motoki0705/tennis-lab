@@ -96,7 +96,7 @@ def test_kp_metric_matches_each_visible_point_to_nearest_peak() -> None:
     assert metrics.compute()["mean_dist"] == 2.5
 
 
-def test_kp_metric_all_invisible_is_zero() -> None:
+def test_kp_metric_without_a_visible_point_reports_no_distance() -> None:
     metrics = CourtDetectionMetrics("kp", 1)
     expected = torch.tensor([[[[4.0, 4.0]]]])
     target = _target(
@@ -110,7 +110,8 @@ def test_kp_metric_all_invisible_is_zero() -> None:
         image_size=torch.tensor([[16, 16]], dtype=torch.long),
     )
 
-    assert metrics.compute()["mean_dist"] == 0.0
+    # A distance of 0 px would read as a perfect prediction.
+    assert metrics.compute() == {"visible_point_count": 0.0}
 
 
 def test_target_court_metric_uses_single_point_capacity() -> None:
@@ -131,6 +132,7 @@ def test_target_court_metric_uses_single_point_capacity() -> None:
         "mean_dist": 0.0,
         "mean_distance_px": 0.0,
         "median_distance_px": 0.0,
+        "visible_point_count": 1.0,
     }
 
 
@@ -175,6 +177,7 @@ def test_singleton_metric_excludes_padding_and_reports_median_pixels() -> None:
         "mean_dist": 0.0,
         "mean_distance_px": 0.0,
         "median_distance_px": 0.0,
+        "visible_point_count": 2.0,
     }
 
 
@@ -216,6 +219,7 @@ def test_pose_metrics_report_metric_translation_rotation_and_focal() -> None:
         "rotation_geodesic_deg": 0.0,
         "focal_relative_error": 0.0,
         "log_focal_abs_error": 0.0,
+        "sample_count": 1.0,
     }, abs=1.0e-6)
 
 
@@ -303,15 +307,35 @@ def test_pose_geometry_metrics_report_independent_pose_reprojection() -> None:
         image_size=image_size,
     )
 
+    # Without a dense prediction there is no KP--pose distance to report.
     assert tracker.compute() == pytest.approx(
         {
             "pose_reprojection_mean_distance_px": 0.0,
-            "kp_pose_consistency_distance_px": 0.0,
             "invalid_depth_rate": 0.0,
             "visible_point_count": 14.0,
         },
         abs=1.0e-6,
     )
+
+
+@pytest.mark.parametrize(
+    ("tracker", "expected"),
+    [
+        (CourtDetectionMetrics("kp", 14), {"visible_point_count": 0.0}),
+        (CourtDetectionMetrics("line", 1), {}),
+        (CourtDetectionMetrics("seg", 2), {}),
+        (CourtDetectionMetrics("semantic_line", 3), {}),
+        (CourtPoseMetrics(), {"sample_count": 0.0}),
+        (CourtPoseGeometryMetrics(min_depth_m=0.1), {"visible_point_count": 0.0}),
+    ],
+    ids=["kp", "line", "seg", "semantic_line", "pose", "pose_geometry"],
+)
+def test_metrics_without_evaluated_elements_are_absent(
+    tracker: CourtDetectionMetrics | CourtPoseMetrics | CourtPoseGeometryMetrics,
+    expected: dict[str, float],
+) -> None:
+    # A stage whose images have no pose target never updates the pose trackers.
+    assert tracker.compute() == expected
 
 
 def test_gradient_finite_status_requires_present_finite_gradients() -> None:

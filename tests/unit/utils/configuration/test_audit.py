@@ -47,6 +47,59 @@ def test_raw_configuration_fallbacks_fail_closed(tmp_path: Path) -> None:
     } <= rules
 
 
+def test_names_are_inferred_per_scope_and_rules_reach_every_expression(
+    tmp_path: Path,
+) -> None:
+    """Nested scopes inherit mappings; siblings, lambdas and rebinding do not leak."""
+    source_root = _write_source(
+        tmp_path,
+        "from collections.abc import Mapping\n"
+        "class ConfigReader:\n"
+        "    def __init__(self, config: DictConfig) -> None:\n"
+        "        self.section = config\n"
+        "    def read(self) -> object:\n"
+        "        return self.section.get('a', 1)\n"
+        "    def other(self, section: object) -> object:\n"
+        "        return section.get('a', 1)\n"
+        "def outer(config: DictConfig) -> object:\n"
+        "    def inner(key: str) -> object:\n"
+        "        return config.get(key, 1)\n"
+        "    alias = config\n"
+        "    lookup = lambda key: alias.get(key, 1)\n"
+        "    return inner, lookup\n"
+        "def sibling(alias: object, wrapped: object) -> object:\n"
+        "    return alias.get('a', 1), (wrapped or alias).get('a', 1)\n"
+        "@register(lambda config: config.get('a', 1))\n"
+        "def decorated(config: DictConfig, value: object = 0 or 1) -> object:\n"
+        "    chosen = config['value'] or value\n"
+        "    return chosen if not (config['value'] or value) else None\n"
+        "class Deferred:\n"
+        "    def start(self, config: DictConfig) -> object:\n"
+        "        later = lambda: Base.__init__(self, config)\n"
+        "        return self.config.get('a', 1), later\n"
+        "    @register(Base.__init__(config))\n"
+        "    def stop(self, config: DictConfig) -> object:\n"
+        "        return self.config.get('a', 1)\n"
+        "    def reset(self, config: DictConfig) -> object:\n"
+        "        Base.__init__(self, config)\n"
+        "        return self.config.get('a', 1)\n",
+    )
+
+    findings = sorted(
+        (finding.line, finding.qualified_name, finding.rule)
+        for finding in audit_source(source_root)
+    )
+
+    assert findings == [
+        (6, "ConfigReader.read", AuditRule.GET_WITH_FALLBACK),
+        (11, "outer.inner", AuditRule.GET_WITH_FALLBACK),
+        (13, "outer", AuditRule.GET_WITH_FALLBACK),
+        (17, "decorated", AuditRule.GET_WITH_FALLBACK),
+        (19, "decorated", AuditRule.NULL_COALESCING),
+        (30, "Deferred.reset", AuditRule.GET_WITH_FALLBACK),
+    ]
+
+
 def test_unvalidated_runtime_paths_fail_closed(tmp_path: Path) -> None:
     source_root = _write_source(
         tmp_path,

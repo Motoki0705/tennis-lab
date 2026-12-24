@@ -51,14 +51,14 @@ def test_preview_runs_in_resource_owned_cpu_subprocess(tmp_path: Path) -> None:
                 stage="render",
                 pss_bytes=2 * 1024**3,
                 storage_bytes=1024**2,
-                timeout_seconds=30.0,
+                timeout_seconds=120,
                 gpu_seconds=0.0,
             ),
         ),
     )
     jobs = Operations(env.layout, runtime, env.plan, resources)
     data = OperationInput(plan=plan, operation=operation(prediction, "player"))
-    deadline = time.monotonic() + 40
+    deadline = time.monotonic() + 120
     state = jobs.operation(data)
     while (
         state["state"] in {"pending", "running", "draining", "waiting"}

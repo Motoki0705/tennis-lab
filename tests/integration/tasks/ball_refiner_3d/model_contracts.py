@@ -106,7 +106,7 @@ def _components(config: DictConfig) -> tuple[Any, Any]:
     module = RefinerLightningModule(settings)
     module._contract_clock = data.clock if settings.model.physics_heads else None
     # Initialize the real training lifecycle for the pre-fit objective probe.
-    trainer = pl.Trainer(
+    trainer: Any = pl.Trainer(  # `datamodule` is set below but not declared.
         accelerator="cpu",
         devices=1,
         logger=False,

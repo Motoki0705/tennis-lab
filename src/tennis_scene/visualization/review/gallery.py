@@ -10,54 +10,38 @@ import subprocess
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import cv2
 import matplotlib.pyplot as plt
 import numpy as np
 
 from src.tennis_scene.pipeline.contracts import STANDARD_COMPONENTS
+from src.tennis_scene.visualization.review import (
+    match_components,  # noqa: F401  (registers the renderers of match stores)
+)
+from src.tennis_scene.visualization.review.rendering import (
+    COLORS_MPL,
+    COMPONENTS,
+    RENDERERS,
+    RenderResult,
+    as_array,
+    ball_events,
+    count_true,
+    court_axes,
+    renders,
+    save_plot,
+)
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.tennis_scene.visualization.review.trajectory import (
     mask_intervals,
     masked_trajectory,
 )
 from src.utils.geometry.triangulation import PinholeCamera
-from src.utils.schema.court import HALF_DOUBLES_WIDTH, HALF_LENGTH
 from src.utils.schema.player import COCO17_SKELETON
 
-plt.switch_backend("Agg")
-
-
-RenderResult = tuple[list[str], list[tuple[str, str]]]
-Renderer = Callable[[Any, str, str, dict[str, Any]], RenderResult]
-RENDERERS: dict[str, tuple[str, int | tuple[int, ...], Renderer]] = {}
-
-
-def renders(component: str, schema: str, version: int | tuple[int, ...]) -> Callable[[Renderer], Renderer]:
-    """Register the renderer of one component output schema/version."""
-    def register(function: Renderer) -> Renderer:
-        if component not in STANDARD_COMPONENTS:
-            raise ValueError(f"Renderer for an undeclared component: {component}")
-        RENDERERS[component] = (schema, version, function)
-        return function
-    return register
-
-
 COLORS_BGR = ((48, 180, 255), (52, 220, 75), (230, 100, 255), (255, 170, 48))
-COLORS_MPL = ("#ed8151", "#4bb985", "#9b70d7", "#4c92d5")
 BODY_SKELETON = tuple(edge for edge in COCO17_SKELETON if min(edge) >= 5)  # torso and limbs
-
-
-def _array(value: Any) -> np.ndarray:
-    if hasattr(value, "detach"):
-        return cast(np.ndarray, value.detach().cpu().numpy())
-    array: np.ndarray = np.asarray(value)
-    return array
-
-
-def _count(mask: Any) -> int:
-    return int(np.count_nonzero(_array(mask)))
 
 
 def _text(frame: np.ndarray, message: str, at: tuple[int, int], color: tuple[int, int, int] = (255, 255, 255)) -> None:
@@ -76,28 +60,6 @@ def _player_summary(frames: np.ndarray) -> str:
     """``player 0 (812 frames), none`` style summary of one track's per-frame player IDs."""
     ids, counts = np.unique(frames[frames >= 0], return_counts=True)
     return ", ".join(f"player {int(i)} ({int(c)} frames)" for i, c in zip(ids, counts, strict=True)) or "none"
-
-
-def _save_plot(path: Path, draw: Callable[[Any], None], *, figsize: tuple[float, float] = (10, 5)) -> str:
-    fig, ax = plt.subplots(figsize=figsize, constrained_layout=True)
-    try:
-        draw(ax)
-        fig.savefig(path, dpi=140)
-    finally:
-        plt.close(fig)
-    return str(path.name)
-
-
-def _court_axes(ax: Any) -> None:
-    width, length = HALF_DOUBLES_WIDTH, HALF_LENGTH
-    ax.plot([-width, width, width, -width, -width], [-length, -length, length, length, -length], color="#596b72")
-    ax.plot([-width, width], [0, 0], color="#596b72", linestyle="--")
-    ax.set_xlim(-width - 5, width + 5)
-    ax.set_ylim(-length - 5, length + 5)
-    ax.set_aspect("equal")
-    ax.set_xlabel("court x (m)")
-    ax.set_ylabel("court y (m)")
-    ax.grid(alpha=.15)
 
 
 def _calibration_overlay(image: np.ndarray, _: int, *, points: np.ndarray, visible: np.ndarray,
@@ -232,24 +194,24 @@ class Review(StoreReader):
 
     def _supports_schema(self, node: str) -> bool:
         reference = self.references[node]
-        schema, version, _ = RENDERERS[node.split("/")[0]]
-        versions = (version,) if isinstance(version, int) else version
-        return reference["schema"] == schema and reference["version"] in versions
+        supported = RENDERERS[node.split("/")[0]].get(reference["schema"])
+        return supported is not None and reference["version"] in supported[0]
 
     def payload(self, node: str) -> tuple[dict[str, Any], dict[str, Any]]:
         if not self._supports_schema(node):
             reference = self.references[node]
-            schema, version, _ = RENDERERS[node.split("/")[0]]
-            raise ValueError(f"{node} is {reference['schema']} v{reference['version']}; the gallery renders {schema} v{version}")
+            supported = {schema: versions for schema, (versions, _) in RENDERERS[node.split("/")[0]].items()}
+            raise ValueError(f"{node} is {reference['schema']} v{reference['version']}; the gallery renders {supported}")
         payload, descriptor = super().payload(node)
         return payload, descriptor
 
     def render(self, node: str) -> RenderResult:
         payload, descriptor = self.payload(node)
         name, _, camera = node.partition("/")
-        images, details = RENDERERS[name][2](self, node, camera, payload)
+        images, details = RENDERERS[name][self.references[node]["schema"]][1](self, node, camera, payload)
         provenance = descriptor["provenance"]
-        details.insert(0, ("origin", str(provenance["origin"]) + (f" ({provenance['importer']})" if "importer" in provenance else "")))
+        origin = provenance.get("origin", "not recorded")  # the multiview pose and tracking commands save none
+        details.insert(0, ("origin", str(origin) + (f" ({provenance['importer']})" if "importer" in provenance else "")))
         details.insert(1, ("artifact", str(descriptor["artifact_id"])[:16]))
         details.insert(2, ("schema", f"{self.references[node]['schema']} v{self.references[node]['version']}"))
         return images, details
@@ -264,17 +226,17 @@ class Review(StoreReader):
         if camera not in value["camera_ids"]:
             return None
         row = value["camera_ids"].index(camera)
-        tracks, players = _array(value["local_track_ids"])[row], _array(value["player_ids"])[row]
+        tracks, players = as_array(value["local_track_ids"])[row], as_array(value["player_ids"])[row]
         labels = {int(track): np.asarray(player) for track, player in zip(tracks, players, strict=True) if track >= 0}
         if set(labels) != {int(track) for track in local_ids}:
             raise ValueError(f"Player association does not cover the {camera} tracks")
         return labels
 
 
-    @renders("court_detection", "court_observations", (2, 3))
+    @renders("court_detection", "court_observations", 2, 3)
     def render_court_detection(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
-        points, visible = _array(value["keypoints"])[0, 0], _array(value["visibility"])[0, 0]
-        if _array(value["frame_indices"]).tolist() != [0]:
+        points, visible = as_array(value["keypoints"])[0, 0], as_array(value["visibility"])[0, 0]
+        if as_array(value["frame_indices"]).tolist() != [0]:
             raise ValueError("Court reviewer expects frame-zero coordinates")
         diagnostics = value['diagnostics']
         caption = None
@@ -298,8 +260,8 @@ class Review(StoreReader):
                              ('artifact', diagnostics['shared_court']['artifact_digest']),
                              ('drift', diagnostics['drift']['status']),
                              ('unobservable policy', diagnostics['drift'].get('unobservable_policy', 'stored measurement')),
-                             ('diagnostic frames', '; '.join(reasons)), ('visible keypoints', f'{_count(visible)}/14')]
-        return [image], [("observed frame", "0 only"), ("visible keypoints", f"{_count(visible)}/14"),
+                             ('diagnostic frames', '; '.join(reasons)), ('visible keypoints', f'{count_true(visible)}/14')]
+        return [image], [("observed frame", "0 only"), ("visible keypoints", f"{count_true(visible)}/14"),
                          ("joint fitting", str(frame.get("status", "unknown")))]
 
     @renders("court_calibration", "local_court_calibration", 1)
@@ -307,8 +269,8 @@ class Review(StoreReader):
         images: list[str] = []
         court = value["court"]
         for view, camera_id in enumerate(self.camera_ids):
-            points = _array(court["keypoints"])[view, 0]
-            visible = _array(court["visibility"])[view, 0]
+            points = as_array(court["keypoints"])[view, 0]
+            visible = as_array(court["visibility"])[view, 0]
             polygon = value["footpoint_polygons"][camera_id]
             images.append(self.sheet(f"{node}_{camera_id}", camera_id,
                                      partial(_calibration_overlay, points=points, visible=visible, polygon=polygon, size=self.size)))
@@ -321,7 +283,7 @@ class Review(StoreReader):
 
     @renders("ball_detection", "ball_detections", 2)
     def render_ball_detection(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
-        position, kinds = _array(value["uv_px"]), _array(value["point_kind"])
+        position, kinds = as_array(value["uv_px"]), as_array(value["point_kind"])
         labels = ("absent", "observed", "interpolated", "occlusion estimate")
         colors = ((100, 100, 100), (30, 220, 255), (30, 140, 255), (200, 60, 255))
         def draw(image: np.ndarray, frame: int) -> None:
@@ -343,28 +305,28 @@ class Review(StoreReader):
                 ax.scatter(frames, position[frames, 1], s=5, label=labels[kind])
             ax.set(xlabel="source frame", ylabel="pixel coordinate", title=f"{camera} ball output")
             ax.legend(loc="upper right", ncol=2)
-        timeline = _save_plot(path, plot)
-        details = [(labels[kind], str(_count(kinds == kind))) for kind in range(4)]
+        timeline = save_plot(path, plot)
+        details = [(labels[kind], str(count_true(kinds == kind))) for kind in range(4)]
         details.append(("score semantics", str(value["score_semantics"])))
         evidence = value["evidence"]
         if evidence is None:
             details.append(("detector evidence", "unavailable (annotation import or disabled detector)"))
         else:
             details.extend([
-                ("native heatmap shape", str(_array(evidence["heatmaps"]).shape)),
-                ("pre-gate candidates", str(_count(_array(evidence["candidate_valid"])))),
-                ("local patch shape", str(_array(evidence["patches"]).shape)),
+                ("native heatmap shape", str(as_array(evidence["heatmaps"]).shape)),
+                ("pre-gate candidates", str(count_true(as_array(evidence["candidate_valid"])))),
+                ("local patch shape", str(as_array(evidence["patches"]).shape)),
             ])
         return [image, timeline], details
 
-    @renders("ball_points", "ball_points", (4, 5))
+    @renders("ball_points", "ball_points", 4, 5)
     def render_ball_points(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
-        positions = _array(value["uv_px"])
-        observed: np.ndarray = _array(value["observed"]).astype(bool)
-        confidence = _array(value["confidence"])
+        positions = as_array(value["uv_px"])
+        observed: np.ndarray = as_array(value["observed"]).astype(bool)
+        confidence = as_array(value["confidence"])
         selection = value.get("selection")
         track_start = None if selection is None else selection.get("track_start")
-        reacquired = set() if track_start is None else set(np.flatnonzero(_array(track_start))[1:])
+        reacquired = set() if track_start is None else set(np.flatnonzero(as_array(track_start))[1:])
 
         def draw(image: np.ndarray, frame: int) -> None:
             if observed[frame]:
@@ -377,21 +339,21 @@ class Review(StoreReader):
 
         image = self.sheet(node, camera, draw)
         self.movie(node, camera, draw)
-        details = [("observed frames", str(_count(observed))),
-                   ("missing frames", str(_count(~observed)))]
+        details = [("observed frames", str(count_true(observed))),
+                   ("missing frames", str(count_true(~observed)))]
         smoothing = value["smoothing"]
-        details.extend((name, str(_count(_array(smoothing[name]))))
+        details.extend((name, str(count_true(as_array(smoothing[name]))))
                        for name in ("source_observed", "rejected", "interpolated", "smoothed", "restored_turn"))
         details.append(("point", "LOESS at accepted real observations; fills are diagnostic only"))
         if selection is not None:
-            details.extend([("selector", selection["method"]), ("reselected frames", str(_count(_array(selection["reselected"]))))])
+            details.extend([("selector", selection["method"]), ("reselected frames", str(count_true(as_array(selection["reselected"]))))])
         if track_start is not None:
             details.append(("reacquired frames", str(len(reacquired))))
         return [image], details
 
     @renders("person_detection", "person_detections", 2)
     def render_person_detection(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
-        offsets, boxes, scores = (_array(value[key]) for key in ("frame_offsets", "boxes_xyxy", "confidence"))
+        offsets, boxes, scores = (as_array(value[key]) for key in ("frame_offsets", "boxes_xyxy", "confidence"))
         def draw(image: np.ndarray, frame: int) -> None:
             for box, score in zip(boxes[offsets[frame]:offsets[frame + 1]], scores[offsets[frame]:offsets[frame + 1]], strict=True):
                 cv2.rectangle(image, tuple(np.rint(box[:2]).astype(int)), tuple(np.rint(box[2:]).astype(int)), (70, 220, 85), 4)
@@ -403,13 +365,13 @@ class Review(StoreReader):
             ax.plot(counts, lw=1, color=COLORS_MPL[1])
             ax.set(xlabel="source frame", ylabel="detected people", ylim=(-.1, max(4, int(counts.max()) + 1)), title=f"{camera} detections")
             ax.grid(alpha=.2)
-        timeline = _save_plot(self.output / "images" / f"{camera}_detections_timeline.png", plot)
+        timeline = save_plot(self.output / "images" / f"{camera}_detections_timeline.png", plot)
         return [image, timeline], [("detections", str(len(scores))), ("max in one frame", str(int(counts.max())))]
 
     @renders("person_pose_features", "person_pose_features", 2)
     def render_person_pose_features(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
-        offsets, points = _array(value["frame_offsets"]), _array(value["keypoints"])
-        rows = _array(value["source_rows"])
+        offsets, points = as_array(value["frame_offsets"]), as_array(value["keypoints"])
+        rows = as_array(value["source_rows"])
         def draw(image: np.ndarray, frame: int) -> None:
             for index in range(int(offsets[frame]), int(offsets[frame + 1])):
                 valid = points[index, :, 2] >= .15
@@ -421,12 +383,12 @@ class Review(StoreReader):
 
     @renders("person_appearance_features", "person_appearance_features", 4)
     def render_person_appearance_features(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
-        return [], [("source detection rows", str(len(_array(value["source_rows"])))),
-                    ("valid appearances", str(_count(value["appearance_valid"]))), ("encoder", value["encoder"])]
+        return [], [("source detection rows", str(len(as_array(value["source_rows"])))),
+                    ("valid appearances", str(count_true(value["appearance_valid"]))), ("encoder", value["encoder"])]
 
     @renders("person_tracking", "person_tracks", 7)
     def render_person_tracking(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
-        boxes, observed, ids = (_array(value[key]) for key in ("boxes_xyxy", "observed", "track_ids"))
+        boxes, observed, ids = (as_array(value[key]) for key in ("boxes_xyxy", "observed", "track_ids"))
         confirmed = self.player_labels(camera, ids) if node.startswith("player_selection/") else None
         def draw(image: np.ndarray, frame: int) -> None:
             for row, track_id in enumerate(ids):
@@ -447,8 +409,8 @@ class Review(StoreReader):
                 ax.scatter(frames, np.full(len(frames), row), marker="|", s=25, color=COLORS_MPL[row % len(COLORS_MPL)])
             ax.set(xlabel="source frame", ylabel="stable camera ID", yticks=np.arange(len(ids)), yticklabels=[str(v) for v in ids], title=f"{camera} observed tracks")
             ax.grid(axis="x", alpha=.2)
-        timeline = _save_plot(self.output / "images" / f"{node.replace(chr(47), chr(95))}_tracks_timeline.png", plot)
-        details = [(f"ID {track_id}", f"{_count(observed[row])} observed frames; source tracklets {value['source_track_ids'][row]}") for row, track_id in enumerate(ids)]
+        timeline = save_plot(self.output / "images" / f"{node.replace(chr(47), chr(95))}_tracks_timeline.png", plot)
+        details = [(f"ID {track_id}", f"{count_true(observed[row])} observed frames; source tracklets {value['source_track_ids'][row]}") for row, track_id in enumerate(ids)]
         if confirmed is not None:
             details += [(f"track {track_id} player", _player_summary(np.where(observed[row], confirmed[int(track_id)], -1)))
                         for row, track_id in enumerate(ids)]
@@ -463,17 +425,17 @@ class Review(StoreReader):
     @renders("player_selection", "selected_player_tracks", 3)
     def render_player_selection(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
         images, details = self.render_person_tracking(node, camera, value["tracks"])
-        details.append(("retained raw observations", str(_count(value["selected"]))))
-        details.append(("group observations", str(_count(value["tracks"]["observed"]))))
+        details.append(("retained raw observations", str(count_true(value["selected"]))))
+        details.append(("group observations", str(count_true(value["tracks"]["observed"]))))
         details.append(("selection evidence", str(value["diagnostics"])))
         return images, details
 
     @renders("pose_estimation", "person_poses", 2)
     def render_pose_estimation(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
-        points = _array(value["uv_px"])[0]
-        confidence = _array(value["confidence"])[0]
-        observed = _array(value["observed"])[0]
-        ids = _array(value["local_track_ids"])[0]
+        points = as_array(value["uv_px"])[0]
+        confidence = as_array(value["confidence"])[0]
+        observed = as_array(value["observed"])[0]
+        ids = as_array(value["local_track_ids"])[0]
         confirmed = self.player_labels(camera, ids)
         def draw(image: np.ndarray, frame: int) -> None:
             for row, track_id in enumerate(ids):
@@ -500,12 +462,12 @@ class Review(StoreReader):
                 ax.plot(mean, label=f"ID {track_id}", color=COLORS_MPL[row % len(COLORS_MPL)])
             ax.set(xlabel="source frame", ylabel="mean COCO17 confidence", ylim=(0, 1), title=f"{camera} pose output")
             ax.legend()
-        timeline = _save_plot(self.output / "images" / f"{camera}_pose_timeline.png", plot)
-        return [image, timeline], [(f"ID {track_id}", f"{_count(observed[:, row])} observed pose frames") for row, track_id in enumerate(ids)]
+        timeline = save_plot(self.output / "images" / f"{camera}_pose_timeline.png", plot)
+        return [image, timeline], [(f"ID {track_id}", f"{count_true(observed[:, row])} observed pose frames") for row, track_id in enumerate(ids)]
 
     @renders("player_association", "person_identities", 3)
     def render_player_association(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
-        tracks, players = _array(value["local_track_ids"]), _array(value["player_ids"])
+        tracks, players = as_array(value["local_track_ids"]), as_array(value["player_ids"])
         details = [(str(camera_id), "; ".join(f"track {int(track)} → {_player_summary(players[row, column])}"
                                               for column, track in enumerate(tracks[row]) if track >= 0))
                    for row, camera_id in enumerate(value["camera_ids"])]
@@ -527,7 +489,7 @@ class Review(StoreReader):
             palette.set_bad("#e7eaeb")
             ax.imshow(np.ma.masked_less(table, 0), aspect="auto", interpolation="nearest", cmap=palette, vmin=0, vmax=9)
             ax.set(yticks=np.arange(len(labels)), yticklabels=labels, xlabel="source frame", title="Player carried by each camera-local track")
-        images = [_save_plot(self.output / "images" / "player_association_table.png", plot, figsize=(10, 6))]
+        images = [save_plot(self.output / "images" / "player_association_table.png", plot, figsize=(10, 6))]
         required = ["court_calibration", "court_side", *(f"player_selection/{camera_id}" for camera_id in self.camera_ids)]
         unavailable = [
             parent for parent in required
@@ -554,12 +516,12 @@ class Review(StoreReader):
         tracks: list[tuple[str, np.ndarray, np.ndarray]] = []
         for view in calibration["calibration"]["views"]:
             camera_id = view["camera"]["camera_id"]
-            camera = PinholeCamera(camera_id, *(_array(view["camera"][key]).astype(np.float64)
+            camera = PinholeCamera(camera_id, *(as_array(view["camera"][key]).astype(np.float64)
                                                 for key in ("intrinsic", "rotation", "translation"))).half_turned(turns[camera_id])
             selection, _ = self.payload(f"player_selection/{camera_id}")
             tracking = selection["tracks"]
-            boxes, observed = _array(tracking["boxes_xyxy"]), _array(tracking["observed"])
-            for row, track_id in enumerate(_array(tracking["track_ids"])):
+            boxes, observed = as_array(tracking["boxes_xyxy"]), as_array(tracking["observed"])
+            for row, track_id in enumerate(as_array(tracking["track_ids"])):
                 box = boxes[row]
                 ground, hits = camera.backproject_to_plane(np.column_stack(((box[:, 0] + box[:, 2]) / 2, box[:, 3])))
                 tracks.append((f"{camera_id}:{int(track_id)}", ground[:, :2], observed[row] & hits))
@@ -591,7 +553,7 @@ class Review(StoreReader):
                     if np.isfinite(distances[a, b]):
                         ax.text(b, a, f"{distances[a, b]:.1f}", ha="center", va="center",
                                 color="white" if distances[a, b] > 5 else "black", fontsize=8)
-        image = _save_plot(self.output / "images" / "player_association_ground_distance.png", plot, figsize=(10, 8))
+        image = save_plot(self.output / "images" / "player_association_ground_distance.png", plot, figsize=(10, 8))
         return image, comparisons
 
     @renders("court_side", "court_side", 3)
@@ -611,16 +573,17 @@ class Review(StoreReader):
                      f"cost {item['cost']:.3f}, support {item['support']:.3f}") for item in value["hypotheses"]]
         return [sheet], details
 
+    @renders("external_ball_camera_geometry", "aligned_cameras", 1)
     @renders("camera_alignment", "aligned_cameras", 1)
     def render_camera_alignment(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
         geometry = value["geometry"]
         if geometry is None:
             return [], [("output", "none (the component published an explicit empty result)")]
         def plot(ax: Any) -> None:
-            _court_axes(ax)
+            court_axes(ax)
             for item, turn in zip(geometry["cameras"], geometry["view_half_turns"], strict=True):
-                rotation = _array(item["rotation"])
-                translation = _array(item["translation"])
+                rotation = as_array(item["rotation"])
+                translation = as_array(item["translation"])
                 center = -rotation.T @ translation
                 direction = rotation.T @ np.array([0., 0., 1.])
                 ax.scatter(center[0], center[1], s=90)
@@ -628,7 +591,7 @@ class Review(StoreReader):
                          head_width=.3, length_includes_head=True)
                 ax.annotate(f"{item['camera_id']} ({'180°' if turn else '0°'})", center[:2], xytext=(4, 5), textcoords="offset points")
             ax.set_title("Aligned camera centers and view directions")
-        image = _save_plot(self.output / "images" / "camera_alignment_topdown.png", plot, figsize=(7, 8))
+        image = save_plot(self.output / "images" / f"{node}_topdown.png", plot, figsize=(7, 8))
         return [image], [("reference", geometry["reference_camera"]),
                          ("aligned cameras", ", ".join(geometry["camera_ids"]))]
 
@@ -637,9 +600,9 @@ class Review(StoreReader):
         skeleton = value["skeleton"]
         if skeleton is None:
             return [], [("output", "none (the component published an explicit empty result)")]
-        positions, valid = _array(skeleton["positions"]), _array(skeleton["valid"])
+        positions, valid = as_array(skeleton["positions"]), as_array(skeleton["valid"])
         def plot(ax: Any) -> None:
-            _court_axes(ax)
+            court_axes(ax)
             for player in range(len(positions)):
                 joint_mask = valid[player]
                 count = joint_mask.sum(-1)
@@ -650,8 +613,8 @@ class Review(StoreReader):
             ax.set_title("Triangulated player joint centers")
             if len(positions):
                 ax.legend()
-        image = _save_plot(self.output / "images" / "player_triangulation_topdown.png", plot, figsize=(7, 8))
-        details = [(f"player {player}", f"{_count(valid[player])} valid joints across {_count(valid[player].any(-1))} frames")
+        image = save_plot(self.output / "images" / "player_triangulation_topdown.png", plot, figsize=(7, 8))
+        details = [(f"player {player}", f"{count_true(valid[player])} valid joints across {count_true(valid[player].any(-1))} frames")
                    for player in range(len(positions))]
         return [image], details
 
@@ -661,9 +624,9 @@ class Review(StoreReader):
         if ball is None:
             return [], [("output", "none (the component published an explicit empty result)")]
         trajectory = ball["trajectory"]
-        positions, valid = _array(trajectory["positions"]), _array(trajectory["valid"])
+        positions, valid = as_array(trajectory["positions"]), as_array(trajectory["valid"])
         def topdown(ax: Any) -> None:
-            _court_axes(ax)
+            court_axes(ax)
             if valid.any():
                 dots = ax.scatter(positions[valid, 0], positions[valid, 1], c=positions[valid, 2],
                                   s=12, cmap="viridis", vmin=0, vmax=max(4., float(positions[valid, 2].max())))
@@ -676,10 +639,14 @@ class Review(StoreReader):
                 ax.axvspan(start - .5, end - .5, color="#c5573d", alpha=.15)
             ax.set(xlabel="source frame", ylabel="height (m)", title="Ball height — gaps are missing, never interpolated")
             ax.grid(alpha=.2)
-        images = [_save_plot(self.output / "images" / "ball_triangulation_topdown.png", topdown, figsize=(7, 8)),
-                  _save_plot(self.output / "images" / "ball_triangulation_height.png", height)]
-        return images, [("status", ball["status"]), ("valid frames", f"{_count(valid)}/{len(valid)}"),
-                        ("inlier camera observations", str(_count(trajectory["inliers"])))]
+        images = [save_plot(self.output / "images" / "ball_triangulation_topdown.png", topdown, figsize=(7, 8)),
+                  save_plot(self.output / "images" / "ball_triangulation_height.png", height)]
+        return images, [("status", ball["status"]), ("valid frames", f"{count_true(valid)}/{len(valid)}"),
+                        ("inlier camera observations", str(count_true(trajectory["inliers"])))]
+
+    @renders("ball_triangulation", "external_ball_trajectory", 1)
+    def render_annotated_ball_triangulation(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
+        return self.render_ball_triangulation(node, camera, {"ball": value})
 
     @renders("body_view_selection", "body_view_selection", 1)
     def render_body_view_selection(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
@@ -687,14 +654,14 @@ class Review(StoreReader):
         def plot(ax: Any) -> None:
             for row, selection in enumerate(selections):
                 for request in selection["requests"]:
-                    frames = _array(request["source_frames"])
+                    frames = as_array(request["source_frames"])
                     ax.plot(frames, np.full(len(frames), row), marker="|", markersize=5,
                             color=COLORS_MPL[row % len(COLORS_MPL)])
             ax.set(xlabel="source frame", ylabel="selected player / camera", yticks=np.arange(len(selections)),
                    yticklabels=[f"{item['person_id']} / {item['camera_id']}" for item in selections],
                    title="GVHMR input view and frame segments")
             ax.grid(axis="x", alpha=.2)
-        image = _save_plot(self.output / "images" / "body_view_selection_timeline.png", plot)
+        image = save_plot(self.output / "images" / "body_view_selection_timeline.png", plot)
         return [image], [(f"player {item['person_id']}", f"{item['camera_id']}; {len(item['requests'])} segments; {sum(item['observed_samples'])} observed samples")
                          for item in selections]
 
@@ -704,14 +671,14 @@ class Review(StoreReader):
         def plot(ax: Any) -> None:
             for row, body in enumerate(bodies):
                 for segment in body["segments"]:
-                    ax.plot(_array(segment["source_frames"]), np.linalg.norm(_array(segment["features"]), axis=1),
+                    ax.plot(as_array(segment["source_frames"]), np.linalg.norm(as_array(segment["features"]), axis=1),
                         marker=".", lw=1, color=COLORS_MPL[row % len(COLORS_MPL)],
                         label=f"player {body['person_id']} / {body['camera_id']} / segment {segment['segment_index']}")
             ax.set(xlabel="source frame", ylabel="image feature L2 norm", title="Stored HMR2 image features by body segment")
             if any(body["segments"] for body in bodies):
                 ax.legend()
             ax.grid(alpha=.2)
-        image = _save_plot(self.output / "images" / "hmr2_feature_norms.png", plot)
+        image = save_plot(self.output / "images" / "hmr2_feature_norms.png", plot)
         details = [("clip", value["clip_id"])]
         details.extend((f"player {body['person_id']}",
             f"{body['camera_id']}; {len(body['segments'])} segments; {sum(len(s['source_frames']) for s in body['segments'])} feature frames")
@@ -724,22 +691,22 @@ class Review(StoreReader):
         def plot(ax: Any) -> None:
             for row, body in enumerate(bodies):
                 for segment in body["segments"]:
-                    frames = _array(segment["source_frames"])
-                    translation = _array(segment["parameters"]["transl"])
+                    frames = as_array(segment["source_frames"])
+                    translation = as_array(segment["parameters"]["transl"])
                     ax.plot(frames, translation[:, 2], lw=1,
-                            color=COLORS_MPL[row % len(COLORS_MPL)], label=f"player {body['person_id']}" if frames[0] == _array(body["segments"][0]["source_frames"])[0] else None)
+                            color=COLORS_MPL[row % len(COLORS_MPL)], label=f"player {body['person_id']}" if frames[0] == as_array(body["segments"][0]["source_frames"])[0] else None)
             ax.set(xlabel="source frame", ylabel="in-camera translation z (m)", title="GVHMR recovered body segments")
             if bodies:
                 ax.legend()
             ax.grid(alpha=.2)
-        image = _save_plot(self.output / "images" / "gvhmr_segments.png", plot)
+        image = save_plot(self.output / "images" / "gvhmr_segments.png", plot)
         def pose_plot(ax: Any) -> None:
             for row, body in enumerate(bodies):
                 for segment in body["segments"]:
-                    frames = _array(segment["source_frames"])
+                    frames = as_array(segment["source_frames"])
                     parameters = segment["parameters"]
-                    pose = np.linalg.norm(_array(parameters["body_pose"]), axis=-1)
-                    orient = np.linalg.norm(_array(parameters["global_orient"]), axis=-1)
+                    pose = np.linalg.norm(as_array(parameters["body_pose"]), axis=-1)
+                    orient = np.linalg.norm(as_array(parameters["global_orient"]), axis=-1)
                     color = COLORS_MPL[row % len(COLORS_MPL)]
                     ax.plot(frames, pose, lw=1, color=color, label=f"player {body['person_id']} pose")
                     ax.plot(frames, orient, lw=1, linestyle="--", color=color, label=f"player {body['person_id']} orient")
@@ -749,7 +716,7 @@ class Review(StoreReader):
                 unique = dict(zip(labels, handles, strict=True))
                 ax.legend(unique.values(), unique.keys(), ncol=2)
             ax.grid(alpha=.2)
-        pose_image = _save_plot(self.output / "images" / "gvhmr_pose_norms.png", pose_plot)
+        pose_image = save_plot(self.output / "images" / "gvhmr_pose_norms.png", pose_plot)
         details = [(f"player {body['person_id']}", f"{body['camera_id']}; {len(body['segments'])} recovered segments") for body in bodies]
         return [image, pose_image], details
 
@@ -758,27 +725,27 @@ class Review(StoreReader):
         players = value["players"]
         if players is None:
             return [], [("output", "none (the component published an explicit empty result)")]
-        position, yaw = _array(players["position"]), _array(players["yaw"])
-        root_valid, smpl_valid = _array(players["root_valid"]), _array(players["smpl_valid"])
+        position, yaw = as_array(players["position"]), as_array(players["yaw"])
+        root_valid, smpl_valid = as_array(players["root_valid"]), as_array(players["smpl_valid"])
         def plot(ax: Any) -> None:
-            _court_axes(ax)
+            court_axes(ax)
             for player in range(len(position)):
                 valid = root_valid[player]
                 xy = masked_trajectory(position[player, :, :2], valid)
                 ax.plot(xy[:, 0], xy[:, 1], lw=1, marker=".", markersize=2,
                         color=COLORS_MPL[player % len(COLORS_MPL)], label=f"player {player}")
-                heading = valid & _array(players["heading_valid"])[player]
-                frames = np.flatnonzero(heading)[::max(1, _count(heading) // 20)]
+                heading = valid & as_array(players["heading_valid"])[player]
+                frames = np.flatnonzero(heading)[::max(1, count_true(heading) // 20)]
                 ax.quiver(position[player, frames, 0], position[player, frames, 1],
                           np.sin(yaw[player, frames]), np.cos(yaw[player, frames]),
                           color=COLORS_MPL[player % len(COLORS_MPL)], scale=24)
             ax.set_title("Placed bodies: root positions and yaw")
             if len(position):
                 ax.legend()
-        image = _save_plot(self.output / "images" / "body_placement_topdown.png", plot, figsize=(7, 8))
+        image = save_plot(self.output / "images" / "body_placement_topdown.png", plot, figsize=(7, 8))
         images = [image]
         if players["vertices_local"] is not None and smpl_valid.any():
-            vertices = _array(players["vertices_local"])
+            vertices = as_array(players["vertices_local"])
             fig = plt.figure(figsize=(8, 7), constrained_layout=True)
             axis = fig.add_subplot(111, projection="3d")
             try:
@@ -798,19 +765,19 @@ class Review(StoreReader):
                 images.append(destination.name)
             finally:
                 plt.close(fig)
-        details = [(f"player {player}", f"{_count(root_valid[player])} valid roots; {_count(smpl_valid[player])} valid SMPL frames")
+        details = [(f"player {player}", f"{count_true(root_valid[player])} valid roots; {count_true(smpl_valid[player])} valid SMPL frames")
                    for player in range(len(position))]
         details.append(("local mesh", "present" if players["vertices_local"] is not None else "absent"))
         return images, details
 
     @renders("scene_assembly", "scene_result", 2)
     def render_scene_assembly(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
-        positions = _array(value["player_position"])
-        player_valid = _array(value["player_valid"])
-        ball = _array(value["ball_3d"])
-        ball_valid = _array(value["ball_3d_valid"])
+        positions = as_array(value["player_position"])
+        player_valid = as_array(value["player_valid"])
+        ball = as_array(value["ball_3d"])
+        ball_valid = as_array(value["ball_3d_valid"])
         def plot(ax: Any) -> None:
-            _court_axes(ax)
+            court_axes(ax)
             for player in range(len(positions)):
                 valid = player_valid[player]
                 xy = masked_trajectory(positions[player, :, :2], valid)
@@ -819,7 +786,7 @@ class Review(StoreReader):
             ax.scatter(ball[ball_valid, 0], ball[ball_valid, 1], s=4, color="#d0aa25", label="ball")
             ax.set_title("Assembled court scene with validity masks")
             ax.legend()
-        image = _save_plot(self.output / "images" / "scene_assembly_topdown.png", plot, figsize=(7, 8))
+        image = save_plot(self.output / "images" / "scene_assembly_topdown.png", plot, figsize=(7, 8))
         def quality(ax: Any) -> None:
             masks = np.vstack((player_valid, ball_valid[None]))
             ax.imshow(masks, aspect="auto", interpolation="nearest", cmap="RdYlGn", vmin=0, vmax=1,
@@ -827,28 +794,41 @@ class Review(StoreReader):
             ax.set(xlabel="source frame", yticks=np.arange(len(masks)),
                    yticklabels=[*(f"player {p} root" for p in range(len(player_valid))), "ball 3D"],
                    title="Saved validity — green: valid / red: rejected")
-        quality_image = _save_plot(self.output / "images" / "scene_assembly_quality.png", quality)
+        quality_image = save_plot(self.output / "images" / "scene_assembly_quality.png", quality)
         return [image, quality_image], [("scene status", str(value["metadata"]["status"])),
-                         ("valid ball frames", f"{_count(ball_valid)}/{self.frame_count}"),
-                         ("valid player frames", str(_count(player_valid))),
+                         ("valid ball frames", f"{count_true(ball_valid)}/{self.frame_count}"),
+                         ("valid player frames", str(count_true(player_valid))),
                          ("trajectory policy", "source-frame axis retained; no line across missing frames")]
 
-    @renders("event_detection", "scene_result", 3)
+    @renders("event_detection", "scene_result", 3, 4)
     def render_event_detection(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
-        events = value["metadata"]["ball_events"]
-        kinds = _array(value["ball_event_kind"])
-        coverage = _array(value["ball_event_coverage"])
-        return [], [
-            ("event source", str(events["source"])),
-            ("covered frames", f"{_count(coverage)}/{len(coverage)}"),
-            *((kind, str(_count(kinds == code))) for code, kind in enumerate(events["classes"])),
+        metadata = value["metadata"]["ball_events"]
+        events = ball_events(value)
+        coverage = as_array(value["ball_event_coverage"])
+        height, valid = as_array(value["ball_3d"])[:, 2], as_array(value["ball_3d_valid"])
+        def plot(ax: Any) -> None:
+            ax.plot(np.arange(len(valid)), masked_trajectory(height, valid), lw=1, color="#7b8b91")
+            for order, kind in enumerate(metadata["classes"]):
+                frames = [event["frame"] for event in events if event["kind"] == kind]
+                for frame in frames:
+                    ax.axvline(frame, lw=2, alpha=.8, color=COLORS_MPL[order % len(COLORS_MPL)],
+                               label=kind if frame == frames[0] else None)
+            ax.set(xlabel="source frame", ylabel="ball height (m)", title="Ball events on the ball height")
+            if events:
+                ax.legend(loc="upper right")
+        image = save_plot(self.output / "images" / "event_detection_timeline.png", plot)
+        return [image], [
+            ("event source", str(metadata["source"])),
+            ("covered frames", f"{count_true(coverage)}/{len(coverage)}"),
+            *((kind, str(sum(event["kind"] == kind for event in events))) for kind in metadata["classes"]),
+            *((f"frame {event['frame']}", event["label"]) for event in events),
         ]
 
     def build(self) -> Path:
         nodes: list[str] = []
-        for name in STANDARD_COMPONENTS:
+        for name in COMPONENTS:
             scoped = sorted(node for node in self.references if node.split("/")[0] == name)
-            nodes += scoped or [name]
+            nodes += scoped or ([name] if name in STANDARD_COMPONENTS else [])
         nodes += sorted(set(self.references) - set(nodes))
         cards: list[str] = []
         manifest: dict[str, Any] = {"source": self.source["clip_id"], "scene_index": str(self.index_path), "components": {}}

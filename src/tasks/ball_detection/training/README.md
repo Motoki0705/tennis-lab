@@ -6,6 +6,7 @@
 |---|---|---|
 | `convnext_heatmap` | 保存configで明示 | `convnext_heatmap/`の既存Lightning/GAN。既存heatmap契約 |
 | `temporal` | `--architecture dpt\|query --phase pretrain\|finetune` | `temporal/`。共通128frame pack、逐次重み・AdamW継承、heatmap／直接座標 |
+| `vjepa` | なし（seed で初期化） | [`../vjepa/`](../vjepa/README.md)。保存済み特徴、共通heatmap objective |
 
 ConvNeXtの設定と混合fine-tuningの実行例は[Ball Detection](../README.md#meiji混合ft)を参照する。
 JPEG復号・GPU転送・precision・compileは `runtime/`、採点は `evaluation/`、保存と復元は `checkpoints/` が担当する。
@@ -117,7 +118,8 @@ T64の事後学習からT128へ進める。DPT→queryだけはT32事前学習�
 抽出位置と累積更新数・入力枚数を親から継承する。
 `--optimizer-transfer inherit`には親の重み専用artifactではなく、全状態checkpointを渡す。
 同名の転送parameterのAdamW moment/stepを継承し、新規query部分の状態だけ新規にする。
-`fresh`は明示したweights-only比較用であり、同run再開と区別する。構造・snapshot・split・共通集合・decoderの変更は拒否し、
+`fresh`は明示したweights-only比較用であり、同run再開と区別する。構造の変更は拒否する。
+snapshot・split・共通集合・decoderの変更は、[別データへの追加学習](#別データへの追加学習match_001)を明示しない限り拒否し、
 T・frame分割・activation checkpointing以外のモデル設定を変更しない。
 
 runは`ball_temporal_run.v2`、再開checkpointは`ball_temporal_checkpoint.v2`。
@@ -126,6 +128,7 @@ runは`ball_temporal_run.v2`、再開checkpointは`ball_temporal_checkpoint.v2`�
 `mdd_temporal_coordinates.v1`の重み専用artifactで、更新数・段階・
 snapshot/集合/decoder/コード/recipeの来歴を`training`へ追加する。
 評価または保存の更新間隔と最終更新で重みを保持する。checkpoint選択にtestは使わない。
+`--evaluation-interval 0`は、最終更新も含めて学習中のvalidationを行わない。
 
 resumeは元outputと元の全設定を維持し、`--resume <元output/checkpoint-update-NNNNNNNN.pt>`を
 指定する。初期artifact引数は渡さず、保存済み祖先を使う（祖先ファイルを開き直さない）。
@@ -143,6 +146,24 @@ Python APIの`persist(output, stage)` callbackはrun初期化後、完成checkpo
 保存先・世代名・receiptの管理は呼出側が担当し、汎用のサイズ/hash照合付き保存・復元には
 [`RcloneSnapshotStore`](../../../utils/artifact_store/README.md)を使える。
 callbackは学習予算・モデル・入力identityを変更せず、実験用controllerはknowledge側に置く。
+
+### 別データへの追加学習（match_001）
+
+`--adapt-to-other-data`を付けたfine-tuningだけが、親と異なるsnapshot・decoderを受け付ける。
+`run.json`の`recipe.adaptation`に、親と今回のsnapshot・splitの件数・教師コマの一覧・decoderの版を並べて残す。
+testのclipを含むmanifest、親と同じデータ・decoderでの指定は拒否する。再開時も同じ指定が必要。
+
+match_001では、train・valの視点だけを一覧にし、#4891の30 Hz入力表のコマにある`observed`だけを教える。
+入力は元の59.94 fpsのまま。画像外の点は教えない。準備時に[1点比較](../evaluation/top_point/README.md)の正解と照合する。
+
+```bash
+A="python -m src.tasks.ball_detection.scripts.adapt_to_match"
+$A prepare --dataset <ball_detection/meiji> --timeline <match001-v1/inputs> --output <windows> --window-length 32
+# 学習: scripts.train --stage temporal --architecture dpt --phase finetune --adapt-to-other-data ...
+#       --model-config configs/temporal_models/x3d_csn_dpt_heatmap.yaml
+$A summarize --run <run> --warmup 10       # 秒/更新・入力待ち・VRAM・学習損失。validationは読まない
+$A export-scene --run <run> --output <pt>  # 完了したrunの最終重みを標準sceneの形式にする
+```
 
 ### 共通frame評価と比較動画
 

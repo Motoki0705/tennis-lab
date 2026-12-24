@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING, Any, cast
 import torch
 from torch import Tensor, nn
 
-from src.tasks.base.configuration import require_config_mapping, require_config_value
+from src.tasks.base.configuration import (
+    as_config_mapping,
+    require_config_mapping,
+    require_config_value,
+)
 from src.tasks.base.training.gan_training import (
     ManualGANSupportMixin,
     loss_component_metrics,
@@ -110,7 +114,9 @@ class PLCSLightningModule(ManualGANSupportMixin, BaseLightningModule):
         )
 
         root = runtime.raw
-        loss_cfg = PLCSLossConfig.from_dict(dict(root.loss))
+        loss_cfg = PLCSLossConfig.from_dict(
+            dict(as_config_mapping(root.loss, path="loss"))
+        )
         if loss_cfg.reprojection_weight > 0.0:
             if adapter.profile not in {
                 PLCSInputProfile.MULTIVIEW,
@@ -404,6 +410,11 @@ class PLCSLightningModule(ManualGANSupportMixin, BaseLightningModule):
         mask = result.get("gan_padding_mask")
         if mask is not None:
             payload["padding_mask"] = mask
+        if prepared.frame_observed is not None:
+            # The metrics leave unobserved frames out; keep the mask they used.
+            payload["frame_observed"] = prepared.frame_observed
+        if prepared.frame_rate_hz is not None:
+            payload["frame_rate_hz"] = prepared.frame_rate_hz
         if outputs.canonical_pose is not None:
             if prepared.target_human_kp_3d is None:
                 raise ValueError(

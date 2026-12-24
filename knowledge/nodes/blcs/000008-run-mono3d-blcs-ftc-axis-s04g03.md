@@ -67,6 +67,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 axis-weighted smoothness (`[1,1,0]`) で Z jerk を外し、gravity term に高さ曲率を任せた BLCS fine-tune。in-dist は v3 simfix 1.845m に対して 1.947m と +0.10m 悪化だが、real clip では Y jerk 0.322→0.136 (-58%)、|Y|>15m 10→7、Y-in-court 89.8%→90.9% と実映像の主要症状を改善した。現時点の BLCS physics prior では最もバランスが良い。
 

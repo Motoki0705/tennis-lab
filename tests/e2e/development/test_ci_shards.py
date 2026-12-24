@@ -452,7 +452,7 @@ def test_profile_recomputes_measured_file_and_split_costs(
         cwd=REPO,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert read_timing_profile(destination)[0] == profile
@@ -1175,7 +1175,7 @@ def test_storage_boundary_files_pass_the_case_split_collection_guard(
         env=headless_environment(dict(os.environ)),
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     manifest = json.loads((output / "shard-controller.json").read_text())

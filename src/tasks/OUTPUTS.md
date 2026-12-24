@@ -37,6 +37,7 @@ outputs/<task>/train/<experiment>/<run-id>/
     pred_test.npz
     metrics.json
     diagnostic_metrics.json
+    test_weights.json              # 上の値を測った重み
 ```
 
 queue実行は予測を共有queueの `repro/<job-id>/predictions/` にも保存する。
@@ -79,7 +80,7 @@ CLIで指定する場合も `run.output_dir=plcs/train/monocular_v1/s43-001` の
 可視化は `visualization.save`、previewは `preview.output_dir`、評価は
 `evaluate.output_dir` / `evaluation.output_dir` / `run.output_dir` の各入口で同じ規約を使う。
 ファイル出力にはこの階層の下に `scene.gif` 等のファイル名を付ける。
-`--cfg job --resolve` で実行前に確認できる。
+`--cfg all --resolve` で実行前に確認できる。`--cfg job` は出力先を解決しないので、出力先の誤りに気づけない。
 
 新規学習は既存の `config.yaml` があるrunへ書き込めない。
 継続学習は `run.resume` と既存の `run.output_dir` を明示する。

@@ -39,7 +39,6 @@ from src.tasks.court_detection.model_io.contracts import (
     CourtPosePrediction,
     CourtPoseTargetBatch,
     CourtPoseTrainingResult,
-    CourtRawPoseOutput,
     CourtSegmentationPrediction,
     CourtTrainingCall,
     CourtTrainingResult,
@@ -118,16 +117,6 @@ class CourtDINOv3ExecutionBoundary:
                 "Court DINOv3 execution boundary requires CourtDINOv3Encoder."
             )
         self._model_ref = weakref.ref(model)
-
-    @property
-    def patch_valid_mask_required(self) -> bool:
-        """Whether the bound hierarchical model consumes a patch keep-mask."""
-
-        if self._model_ref is None or (model := self._model_ref()) is None:
-            raise CourtModelIOError(
-                "Court DINOv3 execution boundary is not bound to its model."
-            )
-        return bool(model.transformer_enabled)
 
     def prepare(self, call: CourtModelCall) -> CourtModelCall:
         if self._model_ref is None or (model := self._model_ref()) is None:
@@ -355,10 +344,7 @@ class CourtModelIOAdapter(nn.Module):
                 content_size_hw, image_size=image_size, call=call
             )
             boundary = self.execution_boundary
-            if (
-                isinstance(boundary, CourtDINOv3ExecutionBoundary)
-                and boundary.patch_valid_mask_required
-            ):
+            if isinstance(boundary, CourtDINOv3ExecutionBoundary):
                 call = boundary.attach_patch_valid_mask(call, content_size)
         return call
 
@@ -368,10 +354,7 @@ class CourtModelIOAdapter(nn.Module):
     ) -> CourtModelCall:
         call = self.prepare_images(_tensor(batch, "image"))
         boundary = self.execution_boundary
-        if (
-            isinstance(boundary, CourtDINOv3ExecutionBoundary)
-            and boundary.patch_valid_mask_required
-        ):
+        if isinstance(boundary, CourtDINOv3ExecutionBoundary):
             image_size = self._validate_image_size(
                 batch.get("image_size"),
                 call=call,
@@ -899,24 +882,6 @@ class CourtPoseModelIOAdapter(CourtModelIOAdapter):
         *,
         call: CourtModelCall | None = None,
     ) -> CourtModelOutput:
-        if not isinstance(output, (CourtModelOutput, Mapping)):
-            dense = getattr(output, "dense_logits", None)
-            if dense is None:
-                dense = getattr(output, "dense_outputs", None)
-            pose = getattr(output, "pose", None)
-            if pose is None:
-                pose_values = getattr(output, "pose_raw", None)
-                if pose_values is None:
-                    pose_values = getattr(output, "raw_pose", None)
-                if isinstance(pose_values, CourtRawPoseOutput):
-                    pose = pose_values
-                    pose_values = None
-                if isinstance(pose_values, Tensor):
-                    pose = CourtRawPoseOutput(pose_values)
-            if isinstance(dense, Mapping):
-                output = CourtModelOutput(dense_logits=dense, pose=pose)
-        if isinstance(output, Mapping):
-            output = CourtModelOutput(dense_logits=output)
         if not isinstance(output, CourtModelOutput):
             raise CourtModelIOError("Court model output must be CourtModelOutput.")
         self.validate_logits(output, call)

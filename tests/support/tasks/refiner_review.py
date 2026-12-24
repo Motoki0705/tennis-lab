@@ -108,7 +108,7 @@ def _build_review(tmp_path):
         version_base=None,
         config_dir=str(PROJECT_ROOT / "src/tasks/ball_refiner_3d/configs"),
     ):
-        raw = OmegaConf.to_container(compose(config_name="train"), resolve=True)
+        raw: Any = OmegaConf.to_container(compose(config_name="train"), resolve=True)
     # Keep noisy review coverage as well as the new zero-noise training profile.
     raw["augmentation"].update(
         noise_p95_px=200.0,

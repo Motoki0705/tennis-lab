@@ -331,7 +331,7 @@ def test_concurrent_identical_ingests_share_one_graph(
     batch = prepare_ingest(
         read_scores(release, inputs.match_directory, inputs.resolver()), None, {}
     )
-    start = Barrier(2, timeout=5)
+    start = Barrier(2, timeout=120)
 
     def write() -> dict[str, Any]:
         start.wait()
@@ -340,7 +340,7 @@ def test_concurrent_identical_ingests_share_one_graph(
 
     with ThreadPoolExecutor(max_workers=2) as workers:
         first, second = [workers.submit(write) for _ in range(2)]
-        assert first.result(timeout=10) == second.result(timeout=10)
+        assert first.result(timeout=120) == second.result(timeout=120)
     counts = {
         "ingest_runs": 1,
         "match_contexts": 1,

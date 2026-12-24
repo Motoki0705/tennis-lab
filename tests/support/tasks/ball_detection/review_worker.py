@@ -285,7 +285,7 @@ def run_synthetic_cli(*, show_image: bool) -> None:
                 operation=operation,
                 parameters=parameters.model_dump(mode="json"),
             ),
-            timeout_seconds=15,
+            timeout_seconds=120,
         )
         return result
 

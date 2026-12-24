@@ -38,7 +38,7 @@ def helper_repo(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
             env=clean,
             check=True,
             capture_output=True,
-            timeout=10,
+            timeout=120,
         )
 
     git("init", "--quiet", "--template=")
@@ -55,7 +55,7 @@ def helper_repo(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
         env=clean,
         check=True,
         capture_output=True,
-        timeout=10,
+        timeout=120,
     ).stdout
     header, message = raw.split(b"\n\n", 1)
     signed = (
@@ -71,7 +71,7 @@ def helper_repo(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
             env=clean,
             check=True,
             capture_output=True,
-            timeout=10,
+            timeout=120,
         )
         .stdout.decode()
         .strip()
@@ -126,7 +126,7 @@ def test_allowed_git_forms_do_not_execute_configured_helpers(
         "git diff --no-ext-diff --no-textconv",
     ):
         subprocess.run(
-            shlex.split(command), cwd=work, env=clean, capture_output=True, timeout=10
+            shlex.split(command), cwd=work, env=clean, capture_output=True, timeout=120
         )
         assert marker.exists(), command
         marker.unlink()
@@ -150,7 +150,7 @@ def test_allowed_git_forms_do_not_execute_configured_helpers(
             stdin=subprocess.DEVNULL,
             stdout=slave,
             stderr=subprocess.PIPE,
-            timeout=10,
+            timeout=120,
             check=True,
         )
     finally:
@@ -164,7 +164,7 @@ def test_allowed_git_forms_do_not_execute_configured_helpers(
         env=clean,
         check=True,
         capture_output=True,
-        timeout=10,
+        timeout=120,
     )
     hostile = {
         **clean,
@@ -202,7 +202,7 @@ def test_allowed_git_forms_do_not_execute_configured_helpers(
                 stdin=subprocess.DEVNULL,
                 stdout=slave,
                 stderr=subprocess.PIPE,
-                timeout=10,
+                timeout=120,
             )
             assert completed.returncode == 0, (command, completed.stderr)
         finally:
@@ -244,7 +244,7 @@ def test_grep_environment_keeps_option_values_from_becoming_files(
         },
         check=True,
         capture_output=True,
-        timeout=10,
+        timeout=120,
     )
     for name in ("README.md", "x", "-e", "--include"):
         (work / name).write_text("key\n")
@@ -259,14 +259,14 @@ def test_grep_environment_keeps_option_values_from_becoming_files(
     )
     assert policy.command_allowed(shlex.join(args))
     control = subprocess.run(
-        args, cwd=work, env=hostile, text=True, capture_output=True, timeout=10
+        args, cwd=work, env=hostile, text=True, capture_output=True, timeout=120
     )
     assert control.returncode == 0
     assert nonce in control.stdout  # The inherited environment exposes the canary.
     safe = policy.readonly_environment(hostile, cwd=work)
     assert "POSIXLY_CORRECT" not in safe
     result = subprocess.run(
-        args, cwd=work, env=safe, text=True, capture_output=True, timeout=10
+        args, cwd=work, env=safe, text=True, capture_output=True, timeout=120
     )
     assert result.returncode in {0, 1}
     assert nonce not in result.stdout

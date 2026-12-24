@@ -65,8 +65,8 @@ For operational units, use `spin ops install` and then `spin ops on <target>` wi
 | `spin doctor [--profile PROFILE] [--strict]` | Diagnose the selected profile without synchronization or installation |
 | `spin ops status\|install\|on\|off\|run\|logs [target]` | Manage operational units. See [ops_control](../.agents/ops/ops_control/README.md) |
 | `spin setup-nht [--with-sfm-learned \| --render-only]` | Set up the pinned NHT submodule and its isolated `uv tool` environment |
-| `spin lint [--fix] [PATHS...]` | Run Ruff on `src/`, `tests/` and `.spin/`. Select changed files with `--changed --base <ref>` |
-| `spin typecheck [PATHS...]` | Run mypy on changes from `origin/main` by default. Use `--all` to check the entire project |
+| `spin lint [--fix] [PATHS...]` | Run Ruff on `src/`, `tests/`, `scripts/`, `.agents/` and `.spin/`. Select changed files with `--changed --base <ref>` |
+| `spin typecheck [PATHS...]` | Run mypy on changes from `origin/main` by default. Use `--all` to check the entire project, or `--cross-module` for the check that CI runs on `src/` and `tests/` |
 | `spin test [PYTEST_ARGS...]` | Run pytest with `local_data`, `cuda` and `postgres` markers excluded. Use `--unit-ci` for the audited CPU Unit selection. Other options include `--all`, `--coverage` and `--serial` |
 | `spin setup [OPTIONS]` | Update the checkout using the same options and steps as `bootstrap.sh` |
 | `spin worktrees scan\|cleanup [--dry-run]` | Check or enforce the retention limit for registered worktrees. See [worktree cleanup](../.agents/ops/worktree_cleanup/README.md) |
@@ -75,6 +75,7 @@ For operational units, use `spin ops install` and then `spin ops on <target>` wi
 .venv/bin/python -m spin lint --changed
 .venv/bin/python -m spin lint --fix src/utils
 .venv/bin/python -m spin typecheck src/utils/geometry
+.venv/bin/python -m spin typecheck --cross-module
 .venv/bin/python -m spin test tests/unit/utils -q
 .venv/bin/python -m spin test --all -m cuda
 ```
@@ -91,8 +92,15 @@ uv sync --locked --no-group gpu --group cpu
 See the [test policy](../tests/README.md#ci-とローカル実行) for selection and
 [CI measurements](../scripts/ci_metrics/README.md) for collection and execution checks.
 The workflow sets worker counts and timeouts.
-`spin typecheck` defaults to changed files while existing mypy errors are being addressed. If the base ref is missing,
-fetch it with `git fetch origin main` or select an existing ref with `--base <ref>`.
+
+`spin typecheck --cross-module` follows imports and fails on attributes, arguments and names that do not match their
+definition, such as a caller left behind by a rename. `CROSS_MODULE_ERROR_CODES` in `.spin/cmds.py` lists the mypy
+error codes, and `[tool.mypy]` in `pyproject.toml` lists the files it leaves out. The result depends on the installed
+library versions, so synchronize the environment with `uv.lock` before comparing it with CI. The first run takes a few
+minutes and repeated runs take seconds.
+
+Without that option, `spin typecheck` checks changed files, because the complete tree still has other mypy errors. If
+the base ref is missing, fetch it with `git fetch origin main` or select an existing ref with `--base <ref>`.
 
 Keep shared development commands in `.spin/cmds.py`. After dependency sync, bootstrap calls
 `src.tennis_scene.scripts.setup_installation` to validate its paths and finish setup.

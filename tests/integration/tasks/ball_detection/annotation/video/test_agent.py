@@ -138,7 +138,7 @@ def test_recovery_after_completion_publication_or_seal_reuses_original_adoption(
 
             def interrupted(layout, path, value):
                 result = write(layout, path, value)
-                if path.name == "completion.json":
+                if path.parent.name == "completions":
                     raise RuntimeError("receipt interrupted")
                 return result
 
@@ -161,7 +161,7 @@ def test_recovery_after_completion_publication_or_seal_reuses_original_adoption(
                 execution,
                 None,
             )
-    path = session.store.directory / "completion.json"
+    (path,) = (session.store.directory / "completions").iterdir()
     original = path.stat().st_ino, path.read_bytes()
     one = session.worker.validate(
         session.layout,
@@ -182,7 +182,44 @@ def test_recovery_after_completion_publication_or_seal_reuses_original_adoption(
         None,
     )
     assert one.adoption == two.adoption == session.store.current()[1]
+    assert list(path.parent.iterdir()) == [path]
     assert (path.stat().st_ino, path.read_bytes()) == original
+
+
+def test_edit_after_interrupted_completion_can_still_complete(
+    session: BlankSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = final_rows(session)
+    session.edit(rows)
+    first = session.store.current()[0]
+    with monkeypatch.context() as patch:
+
+        def interrupted(*args: object) -> None:
+            raise RuntimeError("receipt interrupted")
+
+        # The completion file exists, but the registry never recorded it.
+        patch.setattr(VideoRevisionStore, "_protect", interrupted)
+        with pytest.raises(RuntimeError, match="receipt interrupted"):
+            session.store.complete(first, session.actor, "all frames judged")
+    assert session.store.current() == (first, None)
+    session.prepare(2)
+    seen = rows[0].model_copy(
+        update={
+            "state": "in_frame",
+            "occlusion": "not_occluded",
+            "position": PixelPosition(
+                x=7, y=19, provenance=PointProvenance(kind="observed")
+            ),
+        }
+    )
+    session.edit((seen,))
+    second = session.store.current()[0]
+    assert second != first
+    completion = session.store.complete(second, session.actor, "ball found on retry")
+    assert session.store.current() == (second, completion)
+    receipt = read_document(session.layout, completion, VideoCompletion)
+    assert (receipt.revision, receipt.reason) == (second, "ball found on retry")
+    assert session.store.annotation(receipt.revision).frames[0] == seen
 
 
 def test_parent_stage_and_broker_repair_delivery_without_repeating_image_work(

@@ -76,6 +76,9 @@ from src.tasks.ball_detection.training.runtime.images import (
     image_input,
     jpeg_decoder_contract,
 )
+from src.tasks.ball_detection.training.temporal.adaptation import (
+    describe_adaptation,
+)
 from src.tasks.ball_detection.training.temporal.configuration import (
     UpdateBudget,
 )
@@ -138,14 +141,19 @@ def _data_recipe(
         for r in validation.manifest["clips"]
     }:
         raise ValueError("Train and validation RGB shard identities differ")
+    if train.teacher_frames != validation.teacher_frames:
+        raise ValueError("Train and validation must restrict teachers to the same frames")
     splits = {clip.metadata.clip_id: clip.split for clip in train.inputs.clips.values()}
-    return dict(
+    recipe = dict(
         snapshot=train.manifest["inputs"],
         rgb_shards_sha256=rgb,
         summaries=summaries,
         splits=splits,
         split_sha256=hashlib.sha256(json_bytes(splits)).hexdigest(),
     )
+    if train.teacher_frames is not None:
+        recipe["teacher_frames"] = train.teacher_frames.identity()
+    return recipe
 
 
 def train_temporal_model(
@@ -164,6 +172,7 @@ def train_temporal_model(
     initial_artifact: Path | None = None,
     initial_artifact_sha256: str | None = None,
     parent_update: int | None = None,
+    adapt_to_other_data: bool = False,
     resume: Path | None = None,
     stop_after_update: int | None = None,
     persist: Callable[[Path, str], None] | None = None,
@@ -210,6 +219,8 @@ def train_temporal_model(
         raise ValueError(
             "Resume uses saved ancestry; do not provide a new initial artifact"
         )
+    if phase == "pretrain" and adapt_to_other_data:
+        raise ValueError("Only fine-tuning can adapt a parent to other data")
     if phase == "pretrain" and any(value is not None for value in supplied_parent):
         raise ValueError(
             "Pretraining starts directly from the common random initialization rule"
@@ -242,6 +253,7 @@ def train_temporal_model(
     random.seed(budget.seed)
     np.random.seed(budget.seed)
     torch.manual_seed(budget.seed)
+    image_decode = jpeg_decoder_contract(runtime.jpeg_decoder)
     parent = None
     if resume is not None:
         parent = json.loads((output / "run.json").read_text())["recipe"][
@@ -261,8 +273,8 @@ def train_temporal_model(
             config=model_config,
         )
         origin = parent["training"]
-        if origin["data"] != data or origin["image_decode"] != jpeg_decoder_contract(
-            runtime.jpeg_decoder
+        if not adapt_to_other_data and (
+            origin["data"] != data or origin["image_decode"] != image_decode
         ):
             raise ValueError(
                 "Fine-tuning must retain the pretrained snapshot, common sets, splits and decoder"
@@ -281,7 +293,7 @@ def train_temporal_model(
         data=data,
         manifest_sha256=dual_sha256(manifest),
         evaluation_manifest_sha256=dual_sha256(evaluation_manifest),
-        image_decode=jpeg_decoder_contract(runtime.jpeg_decoder),
+        image_decode=image_decode,
         initialization=parent,
         initialization_rule="torch_manual_seed; direct_complete_architecture; no_pretrained_modules",
         input_contract=model.mdd.input_contract(),
@@ -289,6 +301,9 @@ def train_temporal_model(
         sampler="shared-pack-v1_counter_seeded_uniform_replacement" if dataset.inputs.selection.source_weights is None
                 else "counter_seeded_dataset_then_uniform_pack",
     )
+    if adapt_to_other_data:
+        assert parent is not None
+        recipe["adaptation"] = describe_adaptation(parent["training"], data, image_decode)
     code = source_identity()
     saved = (
         read_resume(resume, output=output, recipe=recipe, code=code)
@@ -519,7 +534,9 @@ def train_temporal_model(
             stream.flush()
             os.fsync(stream.fileno())
         print(json.dumps(record), flush=True)
-        evaluate = update % budget.evaluation_interval == 0 or update == budget.updates
+        evaluate = budget.evaluation_interval > 0 and (
+            update % budget.evaluation_interval == 0 or update == budget.updates
+        )
         checkpoint = update % budget.checkpoint_interval == 0 or update == target
         artifact = None
         artifact_hash = None

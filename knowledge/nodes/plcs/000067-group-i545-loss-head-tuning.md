@@ -31,6 +31,8 @@ tags:
 
 ## まとめ
 
+**訂正（2026-12-24）:** 全runがchunkを一度も読まず、固定データだけで学習していた。同じデータどうしなので、この比較と結論は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 #545 の trunk allocation sweep（[[group-i545-trunk-allocation]]）で残った multi-objective の 2 主候補 — **回転最良の S=4/H=4 balanced** と **位置最良の S=6/H=0 fully separate** — を基準に、issue が次手として挙げた **loss weight（position_weight）/ head capacity（pose naturalness aux の有無）/ 少量共有 S=5/H=2 再確認** を回した 6 本。全 run 共通プロトコルは allocation sweep と同一（`multiview_axial_split`, `chunked_multiview_sequence_bs8`, eff batch=8, `seq_len_range=[64,256]`, `loss=canonical_rot`, early-stop OFF / 200ep 完遂）。
 
 | run | S/H | loss 変更 | 回転°(mean/med) | 位置m(mean/med) | 角@15° | 位置@0.5m | 判定 |

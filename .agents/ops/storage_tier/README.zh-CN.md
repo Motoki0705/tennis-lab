@@ -452,17 +452,17 @@ worktree 消失后持久 outputs 仍保留，仅由 storage_tier 的校验删除
 完成迁移并确认同 UID 进程可检查后再安装启用：
 
 ```bash
-spin ops install storage-tier --dry-run
-spin ops install storage-tier
-spin ops on storage-tier
-spin ops status storage-tier
-spin ops logs storage-tier --lines 100
-spin ops off storage-tier
+tl ops install storage-tier --dry-run
+tl ops install storage-tier
+tl ops on storage-tier
+tl ops status storage-tier
+tl ops logs storage-tier --lines 100
+tl ops off storage-tier
 ```
 
 user timer 每天 05:30 Asia/Tokyo 执行，jitter 最多 15 分钟。service 失败时，systemd 会触发 Windows Toast 通知。
 通知包含失败的 unit 名称和对应的 `journalctl --user -u` 命令。发送结果写入用户 journal，可用
-`spin ops logs storage-tier` 查看。[D: 容量检查](../d_capacity/README.md) 拒绝启动新任务时，cycle 仍可运行。
+`tl ops logs storage-tier` 查看。[D: 容量检查](../d_capacity/README.md) 拒绝启动新任务时，cycle 仍可运行。
 
 启用前检查执行用户的进程；其他 UID 按合意排除。
 不建立对 system mount unit 的顺序依赖，每次直接检查挂载。install 只链接 unit，启用是独立部署操作。
