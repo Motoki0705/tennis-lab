@@ -79,6 +79,32 @@ def test_submit_runs_only_a_pushed_commit(host: Host) -> None:
     assert output.stdout.splitlines() == ["==> stdout.log <==", "local"]
 
 
+def test_runs_leave_space_for_the_other_users_of_the_host(host: Host) -> None:
+    code, report = host.cli(*SUBMIT, "--", "true", TEST_DISK_FREE="49999999999")
+    assert (code, report["reason"], "run_id" in report) == (1, "disk_low", False)
+    assert "mine_gb" in report["next"]
+    # The input of 5 bytes counts as used before it is downloaded.
+    assert host.cli(*SUBMIT, "--input", "data/test", "--", "true", TEST_DISK_FREE="50000000004")[1]["reason"] == "disk_low"
+    assert host.cli(*SUBMIT, "--input", "data/missing", "--", "true")[1]["reason"] == "inputs_missing"
+    assert not host.queued
+    assert not list((host.root / "runs").iterdir())
+    code, report = host.cli("doctor", TEST_DISK_FREE="49999999999")
+    assert (code, report["issues"]) == (1, ["disk_low"])
+    assert report["disks"]["system"] == {
+        "free_gb": 50.0, "used_gb": 1000.0, "low": True, "mine_gb": {"/tmp": 3.0, "/var/tmp": 3.0},
+    }
+
+    # The disk can also fill up while a job is waiting.
+    code, report = host.cli(*SUBMIT, *CPU, "--", "true", TEST_DISK_FREE="50000000000")
+    assert code == 0, report
+    assert host.run_job(TEST_DISK_FREE="49999999999").returncode == 1
+    run = host.root / "runs" / report["run_id"]
+    record = host.status(run)
+    assert (record["state"], record["reason"]) == ("failed", "disk_low")
+    assert "running" not in [event["state"] for event in record["history"]]
+    assert json.loads(host.remote_record(run).read_text()) == record
+
+
 def test_cpu_queue_job_neither_waits_for_nor_sees_the_gpu(host: Host) -> None:
     code, reply = host.cli(*SUBMIT, "--queue", "cpu", "--cpus", "4", "--mem", "2G", "--",
                            "python", "-c", "import os; print(repr(os.environ['CUDA_VISIBLE_DEVICES']))")

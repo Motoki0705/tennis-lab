@@ -96,13 +96,14 @@ NEXT_STEP = {
     "environment_busy": "bootstrap が終わってから投入し直す",
     "bootstrap_failed": "log の原因を直し、同じ `bootstrap` を再実行する",
     "gpu_in_use": "空くまで待つか、--if-idle を外して順番待ちに入れる",
+    "disk_low": "`doctor` の disks.system.mine_gb で自分の使用量を確かめ、/tmp と /var/tmp の要らないファイルを減らす",
     "submission_unconfirmed": "再投入しない。`status <RUN_ID>` で投入の成否を確かめる",
     "worktree_setup_failed": "ジョブは投入されていない。`cleanup <RUN_ID> --apply` で残りを消し、投入し直す",
     # How a run ended
     "command_failed": "`logs <RUN_ID> --lines 200` で原因を確かめる。成果物は `fetch` で取得できる",
     "gpu_busy": "他の利用者が GPU を使っている。`doctor` で空きを確かめてから投入する",
     "dependency_failed": "--after に指定した run の結果を確かめる",
-    "inputs_missing": "`logs <RUN_ID> --stream job` で、取得と照合のどちらに失敗したかを確かめる",
+    "inputs_missing": "--input のパスが Drive にあるかを確かめる。始まった run は `logs <RUN_ID> --stream job` で原因が分かる",
     "outputs_missing": "成果物を $TENNIS_MEIJI_IA_OUTPUT_DIR に書いているか確かめる",
     "drive_save_failed": "サーバーに残った成果物を `fetch` で回収し、`doctor --root <名前>` で Drive を確かめる",
     "drive_unwritable": "`doctor --root <名前>` で Drive を確かめる。認証の失効は本人が直す",
@@ -111,7 +112,7 @@ NEXT_STEP = {
     "cuda_unavailable": "`logs <RUN_ID> --stream job` で確かめ、`doctor --root <名前>` で環境を調べる",
     "lsf_gpu_not_assigned": "LSF が GPU を割り当てていない。`doctor` で gpu キューを確かめる",
     "gpu_query_failed": "`doctor` で GPU の状態を確かめる",
-    "scratch_unavailable": "`doctor` の disks で /tmp の空きを確かめる",
+    "scratch_unavailable": "`doctor` の disks.system で /tmp の空きを確かめる",
     "run_storage_lost": "`doctor` の disks で /hpc_share の空きを確かめる",
     "run_storage_error": "`doctor` の disks で /hpc_share の空きを確かめる",
     "lost": "ジョブは終わり、記録だけが途中で残っている。`cancel <RUN_ID>` で閉じる",
@@ -601,6 +602,8 @@ def doctor(args: argparse.Namespace) -> dict[str, Any]:
         issues.append("gpu_query_failed")
     elif gpu["foreign_pids"]:
         issues.append("gpu_busy")
+    if host["disks"] and host["disks"]["system"]["low"]:
+        issues.append("disk_low")
     return {
         "ok": not issues, "reason": issues[0] if issues else None, "issues": issues, "network": network, "gpu": gpu,
         "gpu_queue": None if queue is None else {
