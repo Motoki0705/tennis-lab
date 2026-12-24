@@ -23,8 +23,8 @@ from src.utils.schema.court_normalization import normalize_court_position
 
 
 def _project(camera: Camera, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    uv, front = project_points(camera, torch.from_numpy(points.reshape(-1, 3)))
-    uv = uv.numpy().reshape(*points.shape[:-1], 2) / np.asarray(
+    projected, front = project_points(camera, torch.from_numpy(points.reshape(-1, 3)))
+    uv = projected.numpy().reshape(*points.shape[:-1], 2) / np.asarray(
         [camera.w, camera.h], dtype=np.float32
     )
     visible = front.numpy().reshape(points.shape[:-1]) & ((uv >= 0) & (uv <= 1)).all(

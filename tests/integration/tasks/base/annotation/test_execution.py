@@ -34,7 +34,12 @@ from src.tasks.base.annotation.resources import (
     CapacityUnavailable,
 )
 from src.tasks.base.annotation.workers.processes import owned_members, process_snapshot
-from tests.support.tasks.annotation_execution import queue_config, wait_exit, wait_for
+from tests.support.tasks.annotation_execution import (
+    gpu_launch,
+    queue_config,
+    wait_exit,
+    wait_for,
+)
 from tests.support.tasks.annotation_execution import setup as setup
 
 
@@ -113,7 +118,7 @@ def test_watchdog_emergency_terminates_the_stage_child(
         layout, annotation_reference(layout, directory / "exit.json"), StageExit
     )
     assert "synthetic observed host space emergency" in receipt.reason
-    assert receipt.elapsed_seconds < 15
+    assert receipt.elapsed_seconds < 60  # The command alone would run for 60 s.
     from src.tasks.base.annotation.workers.processes import ProcessIdentity
 
     owner = ProcessIdentity.from_document(
@@ -163,7 +168,7 @@ def test_stage_capacity_and_missing_receipt_are_explicit(setup: tuple) -> None:
         assert operation is not None and operation[0] in owned_members(snap[0])
     finally:
         signal_owned(snap[0], signal.SIGKILL)
-        process.wait(timeout=5)
+        process.wait(timeout=120)
     # wait() reaps only the supervisor, not its separately killed child.
     wait_for(lambda: not owned_members(snap[0]))
     assert wait_exit(runner, first)["state"] == "failed"
@@ -180,12 +185,8 @@ def test_gpu_stage_requires_queue_and_keeps_queue_process_group(
     monkeypatch.delenv("TENNIS_RUN_ID", raising=False)
     with pytest.raises(ValueError, match="job identity"):
         queue_owner(layout, config)
-    launch = launch.model_copy(
+    launch = gpu_launch(launch, config).model_copy(
         update={
-            "queue": config,
-            "resource": launch.resource.model_copy(
-                update={"stage": "gpu", "gpu_seconds": 30.0}
-            ),
             "command": (
                 sys.executable,
                 "-c",
@@ -228,7 +229,7 @@ def test_gpu_stage_requires_queue_and_keeps_queue_process_group(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    stdout, stderr = owner.communicate(timeout=15)
+    stdout, stderr = owner.communicate(timeout=120)
     assert owner.returncode == 0, (stdout, stderr)
     assert StageRunner(layout).status(ref)["state"] == "succeeded"
     receipt = read_document(

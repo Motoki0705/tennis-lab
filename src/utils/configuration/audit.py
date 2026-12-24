@@ -9,12 +9,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import src.utils.configuration.discovery as configuration_discovery
-from src.utils.configuration.catalog import ADAPTER_CONTRACTS
+from src.utils.configuration.catalog import adapter_contracts
 from src.utils.configuration.inventory import (
     DEFAULT_AUDIT_INVENTORY,
     AuditInventory,
     AuditRule,
 )
+from src.utils.configuration.sources import iter_source_modules
 
 __all__ = [
     "AuditFinding",
@@ -71,25 +72,79 @@ class BoundaryAuditIssue:
     reason: str
 
 
-class _Visitor(ast.NodeVisitor):
+_ScopeNode = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+
+# Two thirds of all nodes: no rule looks at them on their own, and nothing a
+# rule looks at is below them.
+_LEAVES = (
+    ast.Name,
+    ast.Constant,
+    ast.expr_context,
+    ast.boolop,
+    ast.cmpop,
+    ast.operator,
+    ast.unaryop,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _Scope:
+    """Nodes of one lexical scope, collected in a single walk of the module.
+
+    Name inference reads only ``inferred``: the scope's own body, without
+    nested definitions and lambdas. The rules apply to ``checked``, which also
+    covers its lambdas, decorators, defaults and base classes.
+    """
+
+    node: _ScopeNode
+    inferred: tuple[ast.AST, ...]
+    checked: tuple[ast.Call | ast.BoolOp | ast.Subscript, ...]
+    children: tuple[_Scope, ...]
+
+
+def _collect_scope(node: _ScopeNode, parents: dict[int, ast.AST]) -> _Scope:
+    """Split one definition into scopes and record parents of boolean operators."""
+    inferred: list[ast.AST] = []
+    checked: list[ast.Call | ast.BoolOp | ast.Subscript] = []
+    children: list[_Scope] = []
+    body = {id(statement) for statement in node.body}
+
+    def visit(current: ast.AST, infer: bool) -> None:
+        if isinstance(current, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            children.append(_collect_scope(current, parents))
+            return
+        if infer and isinstance(
+            current, (ast.Call, ast.Assign, ast.AnnAssign, ast.For, ast.AsyncFor)
+        ):
+            inferred.append(current)
+        if isinstance(current, (ast.Call, ast.BoolOp, ast.Subscript)):
+            checked.append(current)
+        elif isinstance(current, ast.Lambda):
+            infer = False
+        for child in ast.iter_child_nodes(current):
+            if isinstance(child, _LEAVES):
+                continue
+            if isinstance(child, (ast.BoolOp, ast.UnaryOp)):
+                parents[id(child)] = current
+            visit(child, infer)
+
+    for child in ast.iter_child_nodes(node):
+        visit(child, id(child) in body)
+    return _Scope(node, tuple(inferred), tuple(checked), tuple(children))
+
+
+class _ModuleAuditor:
+    """Check every scope of one module against the names it inherits."""
+
     def __init__(self, module: str, tree: ast.Module) -> None:
         self.module = module
         self.scope: list[str] = []
-        module_mappings = _semantic_mapping_names(
-            tree.body,
-            (),
-            callable_name="",
-        )
-        self.mapping_names: list[set[str]] = [module_mappings]
-        self.configuration_value_names: list[set[str]] = [
-            _semantic_configuration_value_names(tree.body, module_mappings)
-        ]
+        self.mapping_names: list[set[str]] = []
+        self.configuration_value_names: list[set[str]] = []
         self.findings: list[AuditFinding] = []
-        self._parents = {
-            id(child): parent
-            for parent in ast.walk(tree)
-            for child in ast.iter_child_nodes(parent)
-        }
+        self._parents: dict[int, ast.AST] = {}
+        root = _collect_scope(tree, self._parents)
+        self._audit(root, _semantic_mapping_names(root.inferred, (), callable_name=""))
 
     @property
     def qualified_name(self) -> str:
@@ -106,66 +161,46 @@ class _Visitor(ast.NodeVisitor):
             )
         )
 
-    def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        self.scope.append(node.name)
-        class_mappings = _class_mapping_attributes(node)
-        mappings = self.mapping_names[-1] | class_mappings
+    def _audit(self, scope: _Scope, mappings: set[str]) -> None:
         self.mapping_names.append(mappings)
         self.configuration_value_names.append(
             _semantic_configuration_value_names(
-                node.body,
+                scope.inferred,
                 mappings,
-                initial_values=self.configuration_value_names[-1],
+                initial_values=(
+                    self.configuration_value_names[-1]
+                    if self.configuration_value_names
+                    else None
+                ),
             )
         )
-        self.generic_visit(node)
-        self.configuration_value_names.pop()
-        self.mapping_names.pop()
-        self.scope.pop()
-
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-        self.scope.append(node.name)
-        mappings = _semantic_mapping_names(
-            node.body,
-            _function_arguments(node),
-            callable_name=node.name,
-            initial_mappings=self.mapping_names[-1],
-        )
-        self.mapping_names.append(mappings)
-        self.configuration_value_names.append(
-            _semantic_configuration_value_names(
-                node.body,
-                mappings,
-                initial_values=self.configuration_value_names[-1],
+        for node in scope.checked:
+            if isinstance(node, ast.Call):
+                self._check_call(node)
+            elif isinstance(node, ast.BoolOp):
+                self._check_boolean_operator(node)
+            else:
+                self._check_subscript(node)
+        for child in scope.children:
+            definition = child.node
+            assert not isinstance(definition, ast.Module)
+            self.scope.append(definition.name)
+            self._audit(
+                child,
+                mappings | _class_mapping_attributes(child, definition)
+                if isinstance(definition, ast.ClassDef)
+                else _semantic_mapping_names(
+                    child.inferred,
+                    _function_arguments(definition),
+                    callable_name=definition.name,
+                    initial_mappings=mappings,
+                ),
             )
-        )
-        self.generic_visit(node)
+            self.scope.pop()
         self.configuration_value_names.pop()
         self.mapping_names.pop()
-        self.scope.pop()
 
-    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        self.scope.append(node.name)
-        mappings = _semantic_mapping_names(
-            node.body,
-            _function_arguments(node),
-            callable_name=node.name,
-            initial_mappings=self.mapping_names[-1],
-        )
-        self.mapping_names.append(mappings)
-        self.configuration_value_names.append(
-            _semantic_configuration_value_names(
-                node.body,
-                mappings,
-                initial_values=self.configuration_value_names[-1],
-            )
-        )
-        self.generic_visit(node)
-        self.configuration_value_names.pop()
-        self.mapping_names.pop()
-        self.scope.pop()
-
-    def visit_Call(self, node: ast.Call) -> None:
+    def _check_call(self, node: ast.Call) -> None:
         if isinstance(node.func, ast.Attribute):
             configured_receiver = _is_configuration_route(
                 node.func.value,
@@ -224,9 +259,8 @@ class _Visitor(ast.NodeVisitor):
             )
         ):
             self._record(node, AuditRule.RAW_PATH_CONSTRUCTION)
-        self.generic_visit(node)
 
-    def visit_BoolOp(self, node: ast.BoolOp) -> None:
+    def _check_boolean_operator(self, node: ast.BoolOp) -> None:
         if (
             isinstance(node.op, ast.Or)
             and not _is_predicate_expression(node, self._parents)
@@ -238,9 +272,8 @@ class _Visitor(ast.NodeVisitor):
             )
         ):
             self._record(node, AuditRule.NULL_COALESCING)
-        self.generic_visit(node)
 
-    def visit_Subscript(self, node: ast.Subscript) -> None:
+    def _check_subscript(self, node: ast.Subscript) -> None:
         if (
             self.module != "src.utils.paths"
             and isinstance(node.value, ast.Attribute)
@@ -248,7 +281,6 @@ class _Visitor(ast.NodeVisitor):
             and _contains_dunder_file(node.value.value)
         ):
             self._record(node, AuditRule.FILE_PARENT_INDEX)
-        self.generic_visit(node)
 
 
 def _contains_dunder_file(node: ast.AST) -> bool:
@@ -327,31 +359,34 @@ def _assigned_names(statement: ast.Assign | ast.AnnAssign) -> tuple[str, ...]:
     )
 
 
+def _is_named(node: ast.AST, names: set[str]) -> bool:
+    """Return whether ``node`` is written exactly as one of the inferred names.
+
+    Every inferred name comes from an argument or a ``Name``/``Attribute``
+    target, so the source text of any other expression can never match.
+    """
+    if not names:
+        return False
+    if isinstance(node, ast.Name):
+        return node.id in names
+    if not isinstance(node, ast.Attribute):
+        return False
+    attributes: list[str] = []
+    root: ast.expr = node
+    while isinstance(root, ast.Attribute):
+        attributes.append(root.attr)
+        root = root.value
+    if not isinstance(root, ast.Name):
+        return ast.unparse(node) in names
+    return ".".join((root.id, *reversed(attributes))) in names
+
+
 def _bound_names(target: ast.expr) -> tuple[str, ...]:
     if isinstance(target, (ast.Name, ast.Attribute)):
         return (ast.unparse(target),)
     if isinstance(target, (ast.Tuple, ast.List)):
         return tuple(name for child in target.elts for name in _bound_names(child))
     return ()
-
-
-def _scope_nodes(body: Sequence[ast.stmt]) -> tuple[ast.AST, ...]:
-    """Return nodes in one lexical scope without leaking nested definitions."""
-    nodes: list[ast.AST] = []
-
-    def visit(node: ast.AST) -> None:
-        nodes.append(node)
-        if isinstance(
-            node,
-            (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
-        ):
-            return
-        for child in ast.iter_child_nodes(node):
-            visit(child)
-
-    for statement in body:
-        visit(statement)
-    return tuple(nodes)
 
 
 def _call_returns_mapping(node: ast.AST, mapping_names: set[str]) -> bool:
@@ -378,7 +413,7 @@ def _call_returns_mapping(node: ast.AST, mapping_names: set[str]) -> bool:
 
 
 def _semantic_mapping_names(
-    body: Sequence[ast.stmt],
+    scoped_nodes: Sequence[ast.AST],
     arguments: Sequence[ast.arg],
     *,
     callable_name: str,
@@ -387,16 +422,13 @@ def _semantic_mapping_names(
     """Infer raw configuration mappings without tainting derived scalar values."""
 
     mapping_names = set() if initial_mappings is None else set(initial_mappings)
+    accepts_mappings = any(token in callable_name for token in ("config", "boundary"))
     mapping_names.update({
         argument.arg
         for argument in arguments
         if _mapping_annotation(argument.annotation)
-        and (
-            "dictconfig" in _annotation_name(argument.annotation)
-            or any(token in callable_name for token in ("config", "boundary"))
-        )
+        and (accepts_mappings or "dictconfig" in _annotation_name(argument.annotation))
     })
-    scoped_nodes = _scope_nodes(body)
     for call in (
         child
         for child in scoped_nodes
@@ -407,12 +439,12 @@ def _semantic_mapping_names(
         if any(_is_configuration_route(argument, mapping_names) for argument in call.args):
             mapping_names.add("self.config")
     for statement in scoped_nodes:
-        if isinstance(statement, ast.AnnAssign):
-            assigned = _assigned_names(statement)
-            if _mapping_annotation(statement.annotation) and any(
-                token in callable_name for token in ("config", "boundary")
-            ):
-                mapping_names.update(assigned)
+        if (
+            accepts_mappings
+            and isinstance(statement, ast.AnnAssign)
+            and _mapping_annotation(statement.annotation)
+        ):
+            mapping_names.update(_assigned_names(statement))
         if (
             isinstance(statement, (ast.For, ast.AsyncFor))
             and _contains_configuration_route(statement.iter, mapping_names)
@@ -427,7 +459,7 @@ def _semantic_mapping_names(
             value = statement.value
             if value is None:
                 continue
-            if ast.unparse(value) not in mapping_names and not _call_returns_mapping(
+            if not _is_named(value, mapping_names) and not _call_returns_mapping(
                 value, mapping_names
             ):
                 continue
@@ -438,7 +470,7 @@ def _semantic_mapping_names(
 
 
 def _semantic_configuration_value_names(
-    body: Sequence[ast.stmt],
+    scoped_nodes: Sequence[ast.AST],
     mapping_names: set[str],
     *,
     initial_values: set[str] | None = None,
@@ -448,7 +480,7 @@ def _semantic_configuration_value_names(
     value_names = set() if initial_values is None else set(initial_values)
     assignments = tuple(
         statement
-        for statement in _scope_nodes(body)
+        for statement in scoped_nodes
         if isinstance(statement, (ast.Assign, ast.AnnAssign))
         and statement.value is not None
     )
@@ -476,8 +508,7 @@ def _is_raw_configuration_value(
     mapping_names: set[str],
     value_names: set[str],
 ) -> bool:
-    rendered = ast.unparse(node)
-    if rendered in value_names:
+    if _is_named(node, value_names):
         return True
     if isinstance(node, (ast.Attribute, ast.Subscript)):
         return _is_configuration_route(node, mapping_names)
@@ -489,7 +520,7 @@ def _is_raw_configuration_value(
     )
 
 
-def _class_mapping_attributes(node: ast.ClassDef) -> set[str]:
+def _class_mapping_attributes(scope: _Scope, node: ast.ClassDef) -> set[str]:
     """Infer raw configuration mappings retained on an instance."""
 
     declared_mappings = {
@@ -505,19 +536,21 @@ def _class_mapping_attributes(node: ast.ClassDef) -> set[str]:
     }
     constructor = next(
         (
-            statement
-            for statement in node.body
-            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and statement.name == "__init__"
+            child
+            for child in scope.children
+            if isinstance(child.node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and child.node.name == "__init__"
+            and any(child.node is statement for statement in node.body)
         ),
         None,
     )
     if constructor is None:
         return declared_mappings
+    assert isinstance(constructor.node, (ast.FunctionDef, ast.AsyncFunctionDef))
     mappings = _semantic_mapping_names(
-        constructor.body,
-        _function_arguments(constructor),
-        callable_name=constructor.name,
+        constructor.inferred,
+        _function_arguments(constructor.node),
+        callable_name=constructor.node.name,
     )
     return declared_mappings | {
         name for name in mappings if name.startswith("self.")
@@ -527,12 +560,12 @@ def _class_mapping_attributes(node: ast.ClassDef) -> set[str]:
 def _is_configuration_route(node: ast.AST, mapping_names: set[str]) -> bool:
     current = node
     while isinstance(current, (ast.Attribute, ast.Subscript, ast.Call)):
-        if ast.unparse(current) in mapping_names:
+        if _is_named(current, mapping_names):
             return True
         if isinstance(current, ast.Call):
             return _call_returns_mapping(current, mapping_names)
         current = current.value
-    return ast.unparse(current) in mapping_names
+    return _is_named(current, mapping_names)
 
 
 def _contains_configuration_route(node: ast.AST, mapping_names: set[str]) -> bool:
@@ -552,9 +585,7 @@ def _contains_configuration_value(
     value_names: set[str],
 ) -> bool:
     return _contains_configuration_route(node, mapping_names) or any(
-        isinstance(child, (ast.Name, ast.Attribute))
-        and ast.unparse(child) in value_names
-        for child in ast.walk(node)
+        _is_named(child, value_names) for child in ast.walk(node)
     )
 
 
@@ -608,16 +639,11 @@ def inspect_source(
     """Inspect current source without a checked-in source snapshot."""
 
     findings: list[AuditFinding] = []
-    for path in sorted(source_root.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        visitor = _Visitor(
-            configuration_discovery.source_module_name(source_root, path), tree
-        )
-        visitor.visit(tree)
-        findings.extend(visitor.findings)
-    discovered_boundaries = configuration_discovery.discover_runtime_boundaries(
-        source_root
-    )
+    boundaries = configuration_discovery.RuntimeBoundaryCollector()
+    for module in iter_source_modules(source_root):
+        findings.extend(_ModuleAuditor(module.name, module.tree).findings)
+        boundaries.add(module)
+    discovered_boundaries = boundaries.boundaries()
     return AuditReport(
         findings=tuple(sorted(set(findings))),
         boundary_issues=_inspect_boundaries(
@@ -768,7 +794,7 @@ def _render_adapter_contracts() -> str:
                 field.precedence_authority.value,
             )
         )
-        for contract in ADAPTER_CONTRACTS
+        for contract in adapter_contracts()
         for field in contract.inspect()
     )
 

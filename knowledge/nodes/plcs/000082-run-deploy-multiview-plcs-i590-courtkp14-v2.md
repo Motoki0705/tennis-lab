@@ -71,6 +71,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 prune 済みだった [[run-i590-courtkp14]] の deploy checkpoint を現行 main で再学習した run。test は位置 **0.175m**、yaw **6.44°** で、元 run の 0.189m / 6.28°をほぼ再現した。val position 最良の epoch 197 を `ckpt/` に配備する。
 

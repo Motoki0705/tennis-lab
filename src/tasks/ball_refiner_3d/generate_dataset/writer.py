@@ -76,6 +76,7 @@ def write_rally(
         "frames": len(xyz),
         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         "attempts": attempts,
+        "serve_draws": result.serve_draws,
         "shots": len(result.shot_events),
         "surface": record.surface,
         "segments": len(record.segments),

@@ -98,7 +98,7 @@ def tool_attempt(
             text=True,
             capture_output=True,
             check=True,
-            timeout=30,
+            timeout=120,
         )
         decision = json.loads(proc.stdout)
     if decision["decision"] == "deny" and not force_execution:

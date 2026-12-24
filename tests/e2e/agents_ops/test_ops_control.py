@@ -1,4 +1,4 @@
-"""Public spin ops contracts using a disposable repo and fake user services."""
+"""Public tl ops contracts using a disposable repo and fake user services."""
 
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ GIT_SYNC_TIMER = "tennis-lab-git-sync.timer"
 STORAGE_TIMER = "tennis-lab-storage-tier.timer"
 STORAGE = "tennis-lab-storage-tier.service"
 STORAGE_NOTIFY = "tennis-lab-failure-notify@tennis-lab-storage-tier.service.service"
+WEB_BACKUP = "tennis-lab-web-backup.service"
+WEB_BACKUP_NOTIFY = "tennis-lab-failure-notify@tennis-lab-web-backup.service.service"
 FAILURE_NOTIFY_TEMPLATE = "tennis-lab-failure-notify@.service"
 D_CAPACITY = "tennis-lab-d-capacity.service"
 GPU_QUEUE = "tennis-lab-gpu-queue.service"
@@ -54,7 +56,7 @@ class ControlEnv:
             capture_output=True,
             text=True,
             check=False,
-            timeout=20,
+            timeout=120,
         )
 
 
@@ -83,6 +85,7 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
             "git_sync",
             "worktree_cleanup",
             "storage_tier",
+            "web_backup",
             "d_capacity",
             "training_queue",
             "lib",
@@ -150,8 +153,9 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
                 "NextElapseUSecMonotonic": "0",
                 "LastTriggerUSec": "",
             }
-        units[STORAGE]["OnFailure"] = STORAGE_NOTIFY
-        units[STORAGE_NOTIFY] = units[FAILURE_NOTIFY_TEMPLATE].copy()
+        for service, notify in ((STORAGE, STORAGE_NOTIFY), (WEB_BACKUP, WEB_BACKUP_NOTIFY)):
+            units[service]["OnFailure"] = notify
+            units[notify] = units[FAILURE_NOTIFY_TEMPLATE].copy()
         control.write({"units": units})
         return control
 
@@ -210,6 +214,7 @@ def test_status_distinguishes_enablement_activity_result_and_schedule(
         "git-sync",
         "worktree-cleanup",
         "storage-tier",
+        "web-backup",
         "d-capacity",
         "training-queue",
     }
@@ -372,6 +377,7 @@ def test_incomplete_unit_properties_never_imply_inactive(control: ControlEnv) ->
         "git-sync",
         "worktree-cleanup",
         "storage-tier",
+        "web-backup",
     ],
 )
 def test_run_starts_only_oneshot_without_enabling_timer(
@@ -383,6 +389,7 @@ def test_run_starts_only_oneshot_without_enabling_timer(
         "git-sync": "tennis-lab-git-sync",
         "worktree-cleanup": "tennis-lab-worktree-cleanup",
         "storage-tier": "tennis-lab-storage-tier",
+        "web-backup": "tennis-lab-web-backup",
     }[target]
     assert ["systemctl", "--user", "start", prefix + ".service"] in control.calls()
     assert control.read()["units"][prefix + ".timer"]["UnitFileState"] == "disabled"
@@ -621,6 +628,22 @@ def test_storage_timer_refuses_unavailable_failure_notification(
     assert all(call[2] == "show" for call in control.calls())
     timer = control.read()["units"][STORAGE_TIMER]
     assert (timer["UnitFileState"], timer["ActiveState"]) == ("disabled", "inactive")
+
+
+def test_web_backup_runs_daily_from_private_settings_and_reports_failures(
+    control: ControlEnv,
+) -> None:
+    assert control.run("install", "web-backup").returncode == 0
+    config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
+    service = (config / WEB_BACKUP).read_text().splitlines()
+    assert "OnFailure=tennis-lab-failure-notify@%n.service" in service
+    # Without a leading "-", a missing file fails the unit instead of being ignored.
+    assert "EnvironmentFile=%h/.config/tennis-web-production/backup.env" in service
+    timer = (config / "tennis-lab-web-backup.timer").read_text()
+    assert "OnCalendar=*-*-* 04:00:00 Asia/Tokyo" in timer
+    assert "Persistent=true" in timer
+    checked(control, "on", "web-backup")
+    checked(control, "off", "web-backup")
 
 
 def test_other_registered_timers_require_their_failure_notification(

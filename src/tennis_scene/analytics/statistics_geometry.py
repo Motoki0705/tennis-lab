@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from math import dist, sqrt
+from math import dist, hypot, sqrt
 from typing import TypeAlias
 
 from src.tennis_scene.analytics.geometry import (
@@ -53,7 +53,7 @@ def _event_position(
     """Choose position and time together. Coordinates are in the source court frame."""
     fit = evidence.get("fit")
     extra: tuple[EstimatedInput, ...] = ()
-    if reason == "trajectory_residual_too_large" and fit:
+    if reason in ("trajectory_residual_too_large", "trajectory_flights_disagree") and fit:
         rule, time_s, xyz = "use_best_fit", fit["time_s"], fit["position_xyz_m"]
     elif reason == "trajectory_coverage_gap" and (refit := support.get("refit")):
         rule, time_s, xyz = "fit_across_gap", refit["frame"] / support["fps"], refit["xyz"]
@@ -111,21 +111,33 @@ def _contact(row: Row, support: Row, inputs: GeometryInputs) -> None:
     _measurements(row, support, inputs)
 
 
+def _outgoing_speed(row: Row, support: Row) -> tuple[str, float] | None:
+    """Prefer the flight after the hit. The bracketing samples also contain the incoming ball."""
+    contact = row["quality_json"].get("contact", {})
+    velocity = (contact.get("fit") or {}).get("after", {}).get("velocity_xyz_mps")
+    if contact.get("fit_missing_reason") == "trajectory_coverage_gap":
+        velocity = support.get("refit", {}).get("outgoing_velocity_mps")
+    if velocity is not None:
+        return "outgoing_flight_speed", hypot(*velocity)
+    if "neighbors" not in support:
+        return None
+    left, right = support["neighbors"]
+    return "difference_3d", dist(left[1:], right[1:]) * support["fps"] / (right[0] - left[0])
+
+
 def _measurements(row: Row, support: Row, inputs: GeometryInputs) -> None:
+    if row.get("outgoing_speed_mps") is None and (estimate := _outgoing_speed(row, support)) is not None:
+        rule, speed = estimate
+        row["outgoing_speed_mps"] = speed
+        inputs["outgoing_speed_mps"] = (geometry_input(
+            row, "outgoing_speed_mps", "outgoing_speed_missing", rule, speed,
+        ),)
     interpolated = _interpolate(support)
-    if interpolated is not None:
-        if row.get("outgoing_speed_mps") is None:
-            left, right = support["neighbors"]
-            speed = dist(left[1:], right[1:]) * support["fps"] / (right[0] - left[0])
-            row["outgoing_speed_mps"] = speed
-            inputs["outgoing_speed_mps"] = (geometry_input(
-                row, "outgoing_speed_mps", "outgoing_speed_missing", "difference_3d", speed,
-            ),)
-        if row.get("contact_height_m") is None:
-            row["contact_height_m"] = interpolated[2]
-            inputs["contact_height_m"] = (geometry_input(
-                row, "contact_height_m", "contact_height_missing", "interpolate_3d", interpolated[2],
-            ),)
+    if interpolated is not None and row.get("contact_height_m") is None:
+        row["contact_height_m"] = interpolated[2]
+        inputs["contact_height_m"] = (geometry_input(
+            row, "contact_height_m", "contact_height_missing", "interpolate_3d", interpolated[2],
+        ),)
     if "contact_height" not in row["bins_json"]:
         if row["quality_json"].get("contact_height_bin_ambiguous"):
             reason, rule, z = "contact_height_boundary_spanned", "use_center_bin", row.get("contact_height_m")

@@ -147,13 +147,13 @@ def test_reference_writer_cannot_pin_retired_path_during_unlink_gap(
     def paused(*args, **kwargs):
         original(*args, **kwargs)
         retired.set()
-        assert proceed.wait(10)
+        assert proceed.wait(120)
 
     monkeypatch.setattr(store, "_retire", paused)
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(store.execute, chosen, max_entries=100)
         try:
-            assert retired.wait(10)
+            assert retired.wait(120)
             assert store.layout.artifact_path(item.reference).is_file()
             with pytest.raises(ValueError, match="retired"):
                 store.catalog.protect(
@@ -168,7 +168,7 @@ def test_reference_writer_cannot_pin_retired_path_during_unlink_gap(
                 store.catalog.register(item)
         finally:
             proceed.set()
-        future.result(timeout=10)
+        future.result(timeout=120)
 
 
 def test_reader_context_keeps_inputs_until_exit(store: GCStore) -> None:

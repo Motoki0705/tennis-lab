@@ -257,6 +257,7 @@ class BLCSDatasetWriter(BaseDatasetWriter):
             "physics_config": scene.physics_config_dict,
             "court_config": scene.court_config_dict,
             "track_instances": scene.track_instances,
+            "serve_draws": scene.serve_draws,
         }
 
         return BLCSSceneMeta(**scene_meta_dict)

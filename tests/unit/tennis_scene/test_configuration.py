@@ -148,6 +148,7 @@ def test_human_annotation_config_resolves_each_path_from_its_declared_root(
     )
     assert runtime.camera_ids == ("cam0", "cam1")
     assert runtime.export.layout.match_id == "match_001"
+    assert runtime.audio_cache_dir == tmp_path / ".cache/human_annotation/match_001"
 
 
 @pytest.mark.parametrize(
@@ -173,6 +174,17 @@ def test_human_annotation_config_rejects_removed_path_aliases(
         match=rf"tennis_scene\.human_annotation\.{former_key}",
     ):
         parse_human_annotation_config(OmegaConf.create(config))
+
+
+def test_human_annotation_leaves_the_choice_of_a_port_to_the_server(
+    tmp_path: Path,
+) -> None:
+    config = _human_annotation_config(tmp_path)
+    gui = config["gui"]
+    assert isinstance(gui, dict)
+    gui["port"] = None
+    runtime = parse_human_annotation_config(OmegaConf.create(config))
+    assert runtime.gui.port is None
 
 
 @pytest.mark.parametrize("port", [0, 65536, -1])

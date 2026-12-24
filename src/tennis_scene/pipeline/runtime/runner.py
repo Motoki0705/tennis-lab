@@ -117,6 +117,8 @@ class PlanExecutor:
             before_export: Callable[[str], None] | None = None) -> dict[NodeKey, ArtifactRef]:
         """Execute the plan and optionally export finished scenes before notification."""
         pool = CpuPool(self.batching.cpu_workers)
+        if any(map(self._is_cpu_node, self.plan.required)):
+            pool.start_server()
         return self._run(pool, targets=targets, on_clip_complete=on_clip_complete,
                          continue_on_error=continue_on_error, on_clip_error=on_clip_error,
                          before_export=before_export)

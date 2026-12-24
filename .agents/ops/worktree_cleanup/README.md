@@ -10,7 +10,7 @@
 | 残す | 未保存の作業がある（下の3種類） |
 | 残す | `git worktree lock --reason agent-workflows <path>` の保護ロックがある。使い終えたら `git worktree unlock` で外す |
 | 残す | `agent-workflows` の名簿・印にある担当worktree。旧 `lead` の担当が終わるまでの経過措置 |
-| 削除せず失敗にする | 未保存の作業の有無や名簿を確認できない |
+| 削除せず失敗にする | 未保存の作業の有無や名簿を確認できない。ほかに未保存の作業が見つからず、ignored以外にGitが読めないディレクトリや、repositoryと認識できない内側の `.git` がある場合も含む（Gitはその中の作業を結果に含めない） |
 | 削除する | 上のどれにも当たらない。未push/未merge・ignoredのみ・利用中・queue参照・通常のworktree lockは残す理由にしない |
 
 | `unsaved` の値 | 数えるもの | 削除の対象に戻す方法 |
@@ -27,15 +27,15 @@ ignoredのディレクトリにあるrepositoryは、ほかのignoredと同じ�
 期限内の編集・commit・利用再開で期限を延長しない。個別承認は不要。
 
 ```bash
-spin worktrees scan
-spin worktrees cleanup --dry-run
-spin worktrees cleanup
-spin ops install worktree-cleanup
-spin ops on worktree-cleanup
-spin ops off worktree-cleanup
-spin ops run worktree-cleanup
-spin ops status worktree-cleanup
-spin ops logs worktree-cleanup --lines 100
+tl worktree-cleanup scan
+tl worktree-cleanup cleanup --dry-run
+tl worktree-cleanup cleanup
+tl ops install worktree-cleanup
+tl ops on worktree-cleanup
+tl ops off worktree-cleanup
+tl ops run worktree-cleanup
+tl ops status worktree-cleanup
+tl ops logs worktree-cleanup --lines 100
 ```
 
 timerは毎日 **04:30 Asia/Tokyo**。`Persistent=true` により停止中に逃した発火を補う。
@@ -173,15 +173,16 @@ NOREPLACEで元へ戻す。復旧先が占有されていれば上書きせず `
 後継を復旧して旧個体の消失が確認されたintentは `superseded` とし、削除成功とは記録しない。
 正常に隔離した旧個体は、元のパスからの新規起動を遮断して停止を再確認する。
 続いて、開いてidentityを確認した旧Git管理ディレクトリの内容だけをfd相対で削除して登録を解除し、
-fdベースのrmtreeで隔離実体を削除する。パスから登録を選び直す `git worktree remove` は使用しない。
+[隔離した木の削除](#隔離した木の削除)で隔離実体を消す。パスから登録を選び直す `git worktree remove` は使用しない。
 管理名が同時に再作成されても新登録に触れないよう、空の旧管理ディレクトリ自体は残す。
 空ディレクトリは登録worktreeとして列挙されず、Gitの通常のprune/GCで整理される。
 中断後は保存phase・実体identity・現在のGit登録を再照合して不足分だけを行う。
 他のmissing worktreeを巻き込む全体pruneはしない。
 
 メインcheckout・対象範囲外のworktree・パス途中のsymlinkは削除しない。
-実体内のsymlink（共有 `.venv` 等）はリンクだけを削除し、参照先をたどらない。
 別の登録worktreeを含む祖先の削除と、途中で別個体になったパスも拒否して理由を記録する。
+登録worktreeの一番上、またはそこまでの途中のディレクトリに所有者の読みか検索の権限がないと、
+登録の一覧を作れず、ほかのworktreeの掃除とレポートの出力も行わずに失敗する。
 worktree削除ではbranchを消さない。merge済branchの整理は既存 [cleanup](../cleanup/README.md) の
 `apply-auto` をそのまま使う（別timerの次回実行、または明示実行）。
 
@@ -189,10 +190,25 @@ worktree削除ではbranchを消さない。merge済branchの整理は既存 [cl
 `--repo` と `--state-dir` は両コマンドに指定できる。時計の差替えはテスト用Python APIでのみ行う。
 `--repo` はlauncherのrepoと同じGit共通ディレクトリのcheckoutに限る。別cloneにはそのcloneのlauncherを使う。
 
+### 隔離した木の削除
+
+[removal.py](removal.py) が、開いたディレクトリからの相対操作で1階層ずつ消す。再帰せず、
+同時に開くディレクトリの数も深さによらず一定なので、深い木でも失敗しない。
+
+| 木の中にあるもの | 扱い |
+|---|---|
+| 所有者の読み・書き・検索の権限が欠けた、自分のディレクトリ（tl-runtimeが0o555にした世代のコピーなど） | 開いたまま個体とマウントを照合し、そのディレクトリだけに所有者のrwxを加えて消す |
+| ファイル・symlink・ハードリンク | その名前だけを消す。権限は変えず、リンク先（共有 `.venv` 等）もたどらない |
+| マウントされたディレクトリ・ファイル | 中身も権限も変えずに失敗にする。`umount` すれば次の実行で消える |
+| 途中で別の実体に替わったもの、権限を変えられないもの | 失敗にする |
+
+失敗したworktreeは、残りを `.expired-<id>` に置いたまま `results` の `error` に木の中の場所と理由を書く。
+それまでに消した分は戻らない。ほかのworktreeの処理とレポートの出力は続け、次の実行が残りから再開する。
+
 ## 検証
 
 ```bash
-.venv/bin/python -m pytest -n 4 tests/e2e/agents_ops/test_worktree_cleanup.py tests/e2e/agents_ops/test_worktree_generation_races.py tests/e2e/agents_ops/test_ops_control.py tests/e2e/agents_ops/test_cleanup.py
+.venv/bin/python -m pytest -n 4 tests/unit/agents_ops/test_worktree_tree_removal.py tests/e2e/agents_ops/test_worktree_removal_mounts.py tests/e2e/agents_ops/test_worktree_cleanup.py tests/e2e/agents_ops/test_worktree_generation_races.py tests/e2e/agents_ops/test_ops_control.py tests/e2e/agents_ops/test_cleanup.py
 ```
 
 一時repo・worktree、注入時計、隔離registry、fake runner/queue/processを使用する。

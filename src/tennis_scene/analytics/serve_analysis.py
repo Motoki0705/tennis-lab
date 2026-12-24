@@ -15,7 +15,7 @@ from src.tennis_scene.analytics.facts.statistics_reading import (
     StatisticsReading,
     practical_sources,
 )
-from src.tennis_scene.analytics.geometry import DEFINITION_VERSION
+from src.tennis_scene.analytics.geometry import FITTED_DEFINITION_VERSIONS
 from src.tennis_scene.analytics.input_policy import match_scoring_rules
 from src.tennis_scene.analytics.metrics import MATCH_SEQUENCE_SOURCE
 from src.tennis_scene.analytics.profiles import CourtNetProfile
@@ -273,7 +273,7 @@ def _contact_side(geometry: Row | None, end: CourtEnd | None, *, recovered: bool
     if end is None:
         return Fact(None, "server_end_unresolved")
     quality = geometry["quality_json"]
-    if geometry.get("definition_version") == DEFINITION_VERSION:
+    if geometry.get("definition_version") in FITTED_DEFINITION_VERSIONS:
         if not recovered and quality.get("contact", {}).get("position_source_kind") != "observed":
             return Fact(None, "serve_contact_fit_not_observed")
     elif not quality.get("contact_window_fully_observed"):
@@ -336,7 +336,7 @@ def _course(
         if end * y >= 0 or across_box < -profile.ball_radius_m:
             return estimate("serve_landing_outside_diagonal_half", "project_to_diagonal_half")
         return Fact(SERVE_COURSE_VALUES[bisect_right(edges, across_box)])
-    if geometry.get("definition_version") == DEFINITION_VERSION:
+    if geometry.get("definition_version") in FITTED_DEFINITION_VERSIONS:
         fit = geometry["quality_json"].get("first_bounce_evidence", {}).get("fit") or {}
         error = fit.get("error_xyz_m")
         if not isinstance(error, list) or len(error) != 3 or not all(

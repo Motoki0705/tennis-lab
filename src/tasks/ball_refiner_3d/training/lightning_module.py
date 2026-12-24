@@ -84,7 +84,8 @@ class RefinerLightningModule(BaseLightningModule):
 
     @property
     def data_module(self) -> RefinerDataModule:
-        module = self.trainer.datamodule
+        trainer: Any = self.trainer  # Lightning sets datamodule without declaring it.
+        module = trainer.datamodule
         if not isinstance(module, RefinerDataModule):
             raise TypeError("Refiner training requires RefinerDataModule")
         return module
@@ -103,7 +104,7 @@ class RefinerLightningModule(BaseLightningModule):
         return [{"params": self.model.parameters()}]
 
     def configure_optimizers(self) -> Any:
-        configured = super().configure_optimizers()
+        configured: Any = super().configure_optimizers()
         if self.discriminator is None:
             return configured
         discriminator = torch.optim.AdamW(
@@ -474,6 +475,7 @@ class RefinerLightningModule(BaseLightningModule):
                 "status": "trained",
                 "step": self.generator_updates,
                 "best_step": self.best_step,
-                "best_val_rmse": self.best_rmse,
+                # run.dry_run trains without a validation, so there is no best yet.
+                "best_val_rmse": self.best_rmse if self.best_step else None,
             },
         )

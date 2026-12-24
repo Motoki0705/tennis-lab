@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import pytorch_lightning as pl
 import torch
 from hydra import compose, initialize_config_dir
 
@@ -15,6 +16,9 @@ from src.tasks.court_detection.training.lightning_module import (
     CourtDetectionLightningModule,
 )
 from src.utils.configuration import PathResolver, RuntimePathRoots
+from tests.support.tasks.base.training.lightning_module_fixtures import (
+    attach_trainer,
+)
 from tests.support.tasks.court_detection.training.lightning_module_fixtures import (
     _CONFIG_DIR,
     _adapter,
@@ -57,7 +61,7 @@ def test_test_prediction_payload_flattens_every_selected_head(
     monkeypatch.delenv("TENNIS_REPRO_DIR", raising=False)
     bundle = _bundle()
     module = object.__new__(CourtDetectionLightningModule)
-    torch.nn.Module.__init__(module)
+    pl.LightningModule.__init__(module)
     module.config = {"run": {"output_dir": "court_detection/train/test-payload/run-1"}}
     module.path_resolver = PathResolver(
         RuntimePathRoots(
@@ -121,6 +125,7 @@ def test_test_prediction_payload_flattens_every_selected_head(
     np.testing.assert_array_equal(payload["seg_logits"], np.zeros((2, 3, 4, 5)))
     np.testing.assert_array_equal(payload["line_logits"], np.zeros((2, 1, 4, 5)))
 
+    _trainer = attach_trainer(module)
     module._reset_test_prediction_buffer()
     module.collect_test_predictions(batch, {"logits": logits})
     saved = module.save_test_predictions()

@@ -70,10 +70,24 @@ def test_swapped_camera_and_unhandled_switch_are_counted() -> None:
     # Per frame: both true pairs (A-A, B-B) are missed and both cross pairs (A-B) are linked. From frame 12 track 4 is a
     # duplicate box of B in cam0; it joins B's unit, which still carries ID 1 through track 2.
     assert pairs["tp"] == 0 and pairs["fp"] == 2 * FRAMES and pairs["fn"] == 2 * FRAMES
+    assert pairs["f1"] == 0
     assert result["group_accuracy"]["frames_correct"] == 0
     # Track 4 excluded while it shows B: B's unit still carries ID 1 through track 2, so no false exclusion.
     assert result["exclusion"]["fp"] == 0 and result["exclusion"]["tp"] == FRAMES + 10
     assert result["id_switch"]["recall"] == 0 and result["id_switch"]["predicted"] == 0
+
+
+def test_f1_is_zero_for_a_complete_miss_and_undefined_only_without_pairs() -> None:
+    labels = _labels()
+    tracks, _ = _scene()
+    # A stopped clip excludes every box: both true pairs of each frame are missed.
+    stopped = evaluate(labels, {"cam0": _prediction(tracks["cam0"], [-1] * 4), "cam1": _prediction(tracks["cam1"], [-1] * 2)})["pairs"]
+    assert (stopped["tp"], stopped["fp"], stopped["fn"]) == (0, 0, 2 * FRAMES)
+    assert stopped["precision"] is None and stopped["recall"] == 0 and stopped["f1"] == 0
+    # No cam1 box matches a label, so there is no pair to score. No non-player is seen, yet player B is excluded.
+    lone = evaluate(labels, {"cam0": _prediction(tracks["cam0"][:2], [0, -1]), "cam1": _prediction([_track(9, 600)], [0])})
+    assert lone["pairs"] == {"tp": 0, "fp": 0, "fn": 0, "precision": None, "recall": None, "f1": None}
+    assert lone["exclusion"] == {"tp": 0, "fp": FRAMES, "fn": 0, "precision": 0, "recall": None, "f1": 0}
 
 
 def test_non_player_linked_and_player_excluded() -> None:

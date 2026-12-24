@@ -83,6 +83,15 @@ def _outcome_gt_sources(samples: Iterable[Sample]) -> dict[str, Any]:
     }
 
 
+def _reason_counts(samples: Iterable[Sample], *, excluded: bool) -> dict[str, int]:
+    """Count the reasons of excluded or of unknown samples in order of appearance."""
+    counts: dict[str, int] = {}
+    for sample in samples:
+        if sample.reason and sample.excluded == excluded:
+            counts[sample.reason] = counts.get(sample.reason, 0) + 1
+    return counts
+
+
 def _population_counts(
     population: tuple[Sample, ...], basis: Callable[[Sample], str | None]
 ) -> dict[str, Any]:
@@ -94,20 +103,8 @@ def _population_counts(
         key: {
             "candidates": len(samples),
             "adopted": sum(sample.numerator_ids is not None for sample in samples),
-            "excluded_by_reason": dict(
-                Counter(
-                    sample.reason
-                    for sample in samples
-                    if sample.excluded and sample.reason
-                )
-            ),
-            "unknown_by_reason": dict(
-                Counter(
-                    sample.reason
-                    for sample in samples
-                    if not sample.excluded and sample.reason
-                )
-            ),
+            "excluded_by_reason": _reason_counts(samples, excluded=True),
+            "unknown_by_reason": _reason_counts(samples, excluded=False),
         }
         for key, samples in sorted(groups.items())
     }
@@ -221,12 +218,8 @@ def evaluate_cell(
         {item for sample in resolved for item in sample.numerator_ids or ()}
     )
     denominator = sorted(sample.id for sample in resolved if sample.id is not None)
-    unknown = Counter(
-        sample.reason for sample in population if sample.reason and not sample.excluded
-    )
-    excluded = Counter(
-        sample.reason for sample in population if sample.reason and sample.excluded
-    )
+    unknown = _reason_counts(population, excluded=False)
+    excluded = _reason_counts(population, excluded=True)
     keys = definition.evidence_keys
     source_ids: dict[str, list[SourceId]] = {
         keys["numerator"]: list(numerator),
@@ -245,6 +238,8 @@ def evaluate_cell(
         ("denominator", resolved),
         ("excluded", dependent),
     ):
+        if not rows:
+            continue
         for suffix, ids in (
             ("ball_event_ids", {item for sample in rows for item in sample.shots}),
             ("point_ids", {item for sample in rows for item in sample.points}),

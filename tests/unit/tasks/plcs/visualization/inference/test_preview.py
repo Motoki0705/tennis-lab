@@ -117,7 +117,7 @@ def _decode(result_bytes: bytes) -> tuple[dict[str, Any], np.ndarray]:
 @pytest.fixture
 def dataset_root() -> Iterator[Path]:
     for path in _DATA_CANDIDATES:
-        if path.is_dir():
+        if (path / "single_object/scenes/scene_000000").is_dir():
             yield path
             return
     pytest.skip("PLCS dataset is unavailable")
@@ -125,10 +125,10 @@ def dataset_root() -> Iterator[Path]:
 
 @pytest.mark.local_data
 @pytest.mark.parametrize("form", FORMS)
-def test_preview_exposes_gt_and_cameras_for_every_form(form: str, dataset_root: Path) -> None:
+def test_preview_exposes_gt_and_cameras_for_every_form(form: str, dataset_root: Path, tmp_path: Path) -> None:
     service = InferenceService(
         data_root=dataset_root,
-        checkpoint_root=dataset_root.parents[1] / "outputs" / "plcs",
+        checkpoint_root=tmp_path,
         device="cpu",
         project_root=PROJECT_ROOT,
     )
@@ -164,17 +164,17 @@ def test_preview_exposes_gt_and_cameras_for_every_form(form: str, dataset_root: 
 
 
 @pytest.mark.local_data
-def test_preview_window_slices_ground_truth_on_real_scene(dataset_root: Path) -> None:
+def test_preview_window_slices_ground_truth_on_real_scene(dataset_root: Path, tmp_path: Path) -> None:
     service = InferenceService(
         data_root=dataset_root,
-        checkpoint_root=dataset_root.parents[1] / "outputs" / "plcs",
+        checkpoint_root=tmp_path,
         device="cpu",
         project_root=PROJECT_ROOT,
     )
-    full, _ = _decode(service.scene_preview("multi_object", "scene_000000").to_bytes())
+    full, _ = _decode(service.scene_preview("single_object", "scene_000000").to_bytes())
     windowed, _ = _decode(
         service.scene_preview(
-            "multi_object", "scene_000000", window_start=10, window_length=5
+            "single_object", "scene_000000", window_start=10, window_length=5
         ).to_bytes()
     )
     assert full["request"]["window_length"] == full["scene"]["num_frames"]

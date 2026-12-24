@@ -10,7 +10,6 @@ import argparse
 from pathlib import Path
 
 import cv2
-import uvicorn
 from omegaconf import DictConfig, OmegaConf
 
 from src.tennis_scene.configuration.human_annotation import (
@@ -18,6 +17,11 @@ from src.tennis_scene.configuration.human_annotation import (
 )
 from src.tennis_scene.human_annotation.review import load_review_project
 from src.tennis_scene.human_annotation.web.app import create_app
+from src.tennis_scene.human_annotation.web.server import (
+    PortUnavailable,
+    reserve_port,
+    serve,
+)
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -75,15 +79,12 @@ def main(argv: list[str] | None = None) -> None:
     runtime = parse_human_annotation_config(cfg)
     project = load_review_project(runtime)
     cv2.setNumThreads(2)
-    print(
-        f"Human Annotation · 読取専用レビュー · http://127.0.0.1:{runtime.gui.port}",
-        flush=True,
-    )
-    uvicorn.run(
-        create_app(runtime, project, read_only=True),
-        host="127.0.0.1",
-        port=runtime.gui.port,
-    )
+    try:
+        listener = reserve_port(runtime.gui.port)
+    except PortUnavailable as error:
+        raise SystemExit(f"\n{error}\n") from error
+    with listener:
+        serve(create_app(runtime, project, read_only=True), listener)
 
 
 if __name__ == "__main__":

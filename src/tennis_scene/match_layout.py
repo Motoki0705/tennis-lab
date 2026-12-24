@@ -185,6 +185,10 @@ class MatchLayout:
         return self.shared_scene_dir / "court_drift"
 
     @property
+    def camera_clock_json(self) -> Path:
+        return self.shared_scene_dir / "camera_clock.json"
+
+    @property
     def player_identity_store(self) -> Path:
         return self.shared_scene_dir / "player_identity"
 

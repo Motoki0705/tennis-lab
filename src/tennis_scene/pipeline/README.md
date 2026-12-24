@@ -84,7 +84,11 @@ nodeを`(clip_id, node名)`で識別する。bindingsは同じclip内のproducer
 異なるclipに同じnode名があってもstoreと依存参照は混ざらない。clip IDとstoreの重複は拒否する。
 `targets`を指定すると、その依存閉包だけを実行する。
 
-`PlanExecutor.run()`は、実行するCPU nodeをspawnで作成したプロセスに渡す。
+`PlanExecutor.run()`は、実行するCPU nodeをCUDAを使わないワーカープロセスに渡す。
+ワーカーは、主プロセスごとに1つの分岐元（`forkserver`）から作る。分岐元は、主プロセスが
+読み込み済みの `src` のモジュールを1回だけ読み込み、ワーカーはそのメモリを共有する（分岐元は主プロセスの終了まで約0.5GBを使う）。
+環境変数は、実行開始時の主プロセスの値を使う。
+主プロセスが強制終了されたときは、ワーカーも処理を打ち切って終了する。
 `InferenceComponent`の実行、cache/load判定、公開と進捗は主プロセスが担当する。
 `select_ready(ready_keys) -> key`で、その時点で実行可能なnodeの選択方針を差し替えられる。
 2ワーカー以上では、空き枠にCPU nodeを先に投入する。その候補内と主プロセスの候補内では、
@@ -221,6 +225,7 @@ nodeと完成markerの`component_overrides`へ含める。モデル宣言がな�
 runtimeはnodeの成果物settingsに`file_identity`で束縛したSHAを`expected_assets`として受け取り、
 初回借用時もそのSHAと照合する。宣言済み資産の置換・欠落は公開前に停止する。
 開始した計画内でキーを固定し、借用時・初期化直後の資産変更も停止する。
+資産の内容は計画時と読み込みの直前に全量hashし、その間はstatの同一性で変更を調べる。
 Courtはcheckpoint metadataをCPUで読み、同じresolverで解決した外部DINOv3 backboneとrepository内の
 全Python source（相対名と内容SHA）を共有キーと成果物settingsの`external_assets`に含める。
 通常clipの完成markerを照合するpublication identityにも同じCourt資産を含め、外部資産の変更を再利用で見逃さない。

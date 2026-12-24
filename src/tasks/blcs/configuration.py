@@ -43,6 +43,7 @@ from src.utils.models.components.ffn_layers import (
 )
 from src.utils.paths import PROJECT_ROOT
 from src.utils.physics.ball import SURFACE_NAMES
+from src.utils.schema.court import HALF_DOUBLES_WIDTH, SERVICE_LINE_DISTANCE
 
 Scalar: TypeAlias = str | int | float | bool | None
 
@@ -952,11 +953,13 @@ def validate_generator_sections(
             "hit_timing_range",
             "return_z_range",
             "serve_probability",
-            "serve_z_range",
+            "serve_contact_x_range",
+            "serve_contact_behind_baseline_range",
+            "serve_contact_z_range",
+            "toss_release_z_range",
             "toss_vz_range",
             "toss_xy_noise_range",
             "toss_max_frames",
-            "toss_z0_tolerance",
             "volley_probability",
             "normal_return_probability",
             "late_return_probability",
@@ -997,6 +1000,13 @@ def validate_generator_sections(
             "landing_refine_tolerance_m",
             "landing_sim_max_frames",
             "target_margin_m",
+            "serve_speed_range",
+            "serve_topspin_range",
+            "serve_sidespin_range",
+            "serve_gyrospin_range",
+            "serve_landing_depth_range",
+            "serve_elevation_range_deg",
+            "serve_max_draws",
         },
         "generator": {"num_scenes", "court"},
     }
@@ -1077,7 +1087,10 @@ def validate_generator_sections(
         "spin_z_range",
         "hit_timing_range",
         "return_z_range",
-        "serve_z_range",
+        "serve_contact_x_range",
+        "serve_contact_behind_baseline_range",
+        "serve_contact_z_range",
+        "toss_release_z_range",
         "toss_vz_range",
         "toss_xy_noise_range",
     )
@@ -1100,7 +1113,6 @@ def validate_generator_sections(
                 key: float
                 for key in (
                     "serve_probability",
-                    "toss_z0_tolerance",
                     "volley_probability",
                     "normal_return_probability",
                     "late_return_probability",
@@ -1112,8 +1124,36 @@ def validate_generator_sections(
     )
     for key in rally_ranges:
         _ordered_range(rally[key], path=f"rally.{key}")
-    for key in ("z_range", "return_z_range", "serve_z_range", "toss_vz_range"):
+    for key in (
+        "z_range",
+        "return_z_range",
+        "serve_contact_z_range",
+        "toss_release_z_range",
+        "toss_vz_range",
+    ):
         _ordered_range(rally[key], path=f"rally.{key}", positive=True)
+    _ordered_range(
+        rally["serve_contact_x_range"],
+        path="rally.serve_contact_x_range",
+        lower_bound=0.0,
+        upper_bound=HALF_DOUBLES_WIDTH,
+    )
+    # Gravity alone overestimates the apex, so this only catches a toss that could
+    # never come down through the contact heights; the simulator checks each toss.
+    release_low = _ordered_range(
+        rally["toss_release_z_range"], path="rally.toss_release_z_range"
+    )[0]
+    toss_low = _ordered_range(rally["toss_vz_range"], path="rally.toss_vz_range")[0]
+    contact_high = _ordered_range(
+        rally["serve_contact_z_range"], path="rally.serve_contact_z_range"
+    )[1]
+    lowest_apex = release_low + toss_low**2 / (2.0 * cast("float", physics["gravity"]))
+    if lowest_apex <= contact_high:
+        raise SemanticConfigurationError(
+            "rally.toss_release_z_range and rally.toss_vz_range must lift every toss "
+            f"above rally.serve_contact_z_range; lowest apex {lowest_apex:.2f} m, "
+            f"highest contact {contact_high:.2f} m."
+        )
     _ordered_range(
         rally["hit_timing_range"],
         path="rally.hit_timing_range",
@@ -1159,10 +1199,6 @@ def validate_generator_sections(
         raise SemanticConfigurationError(
             "At least one rally return-type probability must be positive."
         )
-    _non_negative(
-        cast("float", rally["toss_z0_tolerance"]),
-        path="rally.toss_z0_tolerance",
-    )
 
     camera = sections["camera"]
     _validate_types(
@@ -1263,10 +1299,21 @@ def validate_generator_sections(
 
     targeted_velocity = sections["targeted_velocity"]
     targeted_ranges = ("drive_elevation_range_deg", "lob_elevation_range_deg")
+    serve_spin_ranges = (
+        "serve_topspin_range",
+        "serve_sidespin_range",
+        "serve_gyrospin_range",
+    )
+    serve_ranges = (
+        "serve_speed_range",
+        *serve_spin_ranges,
+        "serve_landing_depth_range",
+        "serve_elevation_range_deg",
+    )
     _validate_types(
         targeted_velocity,
         {
-            **{key: list for key in targeted_ranges},
+            **{key: list for key in (*targeted_ranges, *serve_ranges)},
             **{
                 key: float
                 for key in (
@@ -1283,6 +1330,7 @@ def validate_generator_sections(
                 for key in (
                     "landing_refine_max_iters",
                     "landing_sim_max_frames",
+                    "serve_max_draws",
                 )
             },
             "landing_refine_enabled": bool,
@@ -1308,7 +1356,30 @@ def validate_generator_sections(
         _positive(
             cast("float", targeted_velocity[key]), path=f"targeted_velocity.{key}"
         )
-    for key in ("landing_sim_max_frames",):
+    _ordered_range(
+        targeted_velocity["serve_speed_range"],
+        path="targeted_velocity.serve_speed_range",
+        positive=True,
+    )
+    for key in serve_spin_ranges:
+        _ordered_range(targeted_velocity[key], path=f"targeted_velocity.{key}")
+    _ordered_range(
+        targeted_velocity["serve_landing_depth_range"],
+        path="targeted_velocity.serve_landing_depth_range",
+        positive=True,
+        upper_bound=SERVICE_LINE_DISTANCE,
+    )
+    elevation_low, elevation_high = _ordered_range(
+        targeted_velocity["serve_elevation_range_deg"],
+        path="targeted_velocity.serve_elevation_range_deg",
+        lower_bound=-89.0,
+        upper_bound=89.0,
+    )
+    if elevation_low == elevation_high:
+        raise SemanticConfigurationError(
+            "targeted_velocity.serve_elevation_range_deg must span more than one angle."
+        )
+    for key in ("landing_sim_max_frames", "serve_max_draws"):
         if cast("int", targeted_velocity[key]) <= 0:
             raise SemanticConfigurationError(
                 f"targeted_velocity.{key} must be positive."

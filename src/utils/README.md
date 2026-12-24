@@ -18,6 +18,7 @@
 - **`data/verification.py`**: 固定ファイル集合の検証成功をfork/spawn worker間で共有する。hashはfileごとに一度、以後はctimeを含むstatを照合し、変更時に停止する。runを跨ぐ永続cacheは作らない。
 - **`resource_guard.py`**: sampled MemAvailableの継続低下/緊急停止判定と10秒bucketのRAM記録。起動条件は呼出し側が検査する。
 - **`commands.py`**: `subprocess.run(..., check=True)` の薄い共通ラッパー `run_command()`。
+- **`processes.py`**: 並列処理用のプロセスプール `spawn_pool()`。CUDAやOpenCVを使った後のプロセスからも安全に作れ、親が強制終了されるとワーカーも終わる。別の起動方法を使うプールは、初期化で `exit_with_parent()` を呼ぶ。
 - **`training_queue.py`**: queueの新旧IDの登録順・名前と終了記録の読み取り、終了までジョブを追う `follow_job()`、開始・終了時刻の予測。状態ファイルと保持の契約は [training queueの内部仕様](../../.agents/skills/training-queue/reference/internals.md) を参照する。
 - **`hydra.py`**: 型付き `hydra_main()`。CLI エントリポイントで `hydra.main` の型回避を再実装しないための共通化先。
 - **`tensor_utils.py`**: `clone_tensor_dict()`、`to_numpy()`、`masked_mean()`、`normalize_padding_mask()`、`flatten_time_to_batch()`/`restore_time_from_batch()`。テンソル辞書の複製、NumPy 変換、mask 付き集約、(B,C,T,H,W)↔(B·T,C,H,W) の変形。
@@ -215,7 +216,7 @@ metadata欠落、不明なidentity、scale/単位不一致はload/resume/evaluat
 ### `video/`
 - **`metadata.py`**: コンテナの `creation_time` をUTCへ正規化する `read_creation_time()`。欠落・不正・取得失敗は `CreationTimeError` で明示する。
 - **`reader.py`**: OpenCV ベースの `probe_video_info()`、単フレーム読み出し、`OpenCVVideoFrameReader`、一括 RGB 読み出し `read_video_rgb()`、smart-seek 付きランダムアクセス `RandomAccessVideoReader`。
-- **`audio.py`**: PyAV ベースの音声トラック読み出し `read_audio_mono()` と RMS `audio_envelope()`。音声ベースのカメラ同期が主な用途。
+- **`audio.py`**: PyAV ベースの音声トラック読み出し `read_audio_mono()`（映像のパケットは読まない。コンテナ時刻への位置合わせと進捗通知を選べる）と RMS `audio_envelope()`。音声ベースのカメラ同期が主な用途。
 - **`writer.py`**: PyAV ベースの H.264 `VideoWriter`（fps / CRF 指定）と `save_video_rgb()`。
 - **`windows.py` / `batching.py`**: 時系列 window / batch iterator、`build_window_starts()`（末尾 anchor 付き sliding-window 開始位置）、`chunked()`。
 - **`prefetch.py`**: イテレータの先読み `PrefetchIterator`。

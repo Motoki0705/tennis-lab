@@ -101,10 +101,12 @@ def test_chunk_generator_publishes_root_contract_for_versioned_scenes(
         config=config,
         generator_device="cpu",
         generation_workers=1,
+        run_seed=799,
     )
 
     generator(
         tmp_path,
+        first_scene=0,
         num_scenes=1,
         stop_event=threading.Event(),
     )

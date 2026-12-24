@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -33,7 +34,8 @@ _CONFIG_DIR = Path(__file__).resolve().parents[4] / "src/tasks/court_detection/c
 _DATA_ROOT = Path(__file__).parent / "fixtures" / "data"
 
 
-def _compose(source: str, *overrides: str) -> DictConfig:
+@cache
+def _composition(source: str, *overrides: str) -> DictConfig:
     with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
         return compose(
             config_name="train",
@@ -46,6 +48,11 @@ def _compose(source: str, *overrides: str) -> DictConfig:
                 *overrides,
             ],
         )
+
+
+def _compose(source: str, *overrides: str) -> DictConfig:
+    """Return a separate copy of one composition, so a test may edit its own."""
+    return deepcopy(_composition(source, *overrides))
 
 
 def _pose_overrides() -> tuple[str, ...]:

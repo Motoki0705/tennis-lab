@@ -69,6 +69,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 物理prior ([[run-mono3d-blcs-ftc-axis-s04g03]]) と**完全同一設定** (v3 init_weights / 60ep / LR 3e-5) で、手作りの jerk+gravity loss を **LSGAN discriminator に差し替えた** BLCS fine-tune。決定論的GAN transition (start_epoch=10) を新規実装して使用。in-dist は全軸で改善し **pos_error 1.845→1.548m** (物理ftC 1.947m を明確に下回る=全variant最良)。しかし real-clip の非物理ジッターは **ほぼ不変** (ball jerk 0.280→0.278)。GANは「当てはまりの良いモデル」を作るが物理priorのような平滑化はしない=**物理priorの代替にはならない**。
 

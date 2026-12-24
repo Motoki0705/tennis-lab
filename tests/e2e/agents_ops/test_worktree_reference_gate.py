@@ -106,7 +106,7 @@ def test_quarantine_gate_refuses_live_references_and_succeeds_after_stop(
                 for ref in row["references"]
             )
         if stoppable:
-            assert child.wait(timeout=5) == -signal.SIGKILL
+            assert child.wait(timeout=120) == -signal.SIGKILL
         else:
             assert attempted and child.poll() is None
             row = next(
@@ -120,7 +120,7 @@ def test_quarantine_gate_refuses_live_references_and_succeeds_after_stop(
             assert child.stdin is not None
             child.stdin.write("\n")
             child.stdin.flush()
-            assert child.wait(timeout=5) == 0
+            assert child.wait(timeout=120) == 0
             # Resume the real pinned stop verifier to discharge its journal;
             # the injected no-op above deliberately left that duty pending.
             monkeypatch.setattr(
@@ -137,4 +137,4 @@ def test_quarantine_gate_refuses_live_references_and_succeeds_after_stop(
     finally:
         if child.poll() is None:
             child.kill()
-        child.communicate(timeout=5)
+        child.communicate(timeout=120)

@@ -259,7 +259,9 @@ class VideoRevisionStore:
             if not summarize_annotation(self.annotation(head)).complete:
                 raise ValueError("completion contains unprocessed frames")
             payload = read_document(self.layout, head, Revision).payload
-            path = self.directory / "completion.json"
+            # One file per revision: an interrupted completion of an earlier
+            # revision must not block completing the edits that followed it.
+            path = self.directory / "completions" / (head.digest + ".json")
             if path.exists():
                 result = annotation_reference(self.layout, path)
                 receipt = self.validate_completion(result, head)

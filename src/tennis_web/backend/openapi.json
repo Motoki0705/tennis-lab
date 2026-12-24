@@ -125,6 +125,29 @@
         "title": "ContactPosition",
         "type": "object"
       },
+      "CountedFirstServe": {
+        "additionalProperties": false,
+        "properties": {
+          "playerId": {
+            "title": "Playerid",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "in",
+              "fault"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "playerId",
+          "result"
+        ],
+        "title": "CountedFirstServe",
+        "type": "object"
+      },
       "CourtPoint": {
         "additionalProperties": false,
         "properties": {
@@ -2926,6 +2949,17 @@
       "PracticalServePopulation": {
         "additionalProperties": false,
         "properties": {
+          "firstServe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CountedFirstServe"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when this serve counts in the practical `serve.first_in_rate` of the player, at most once per point. `serveNumber` alone does not decide it."
+          },
           "playerId": {
             "anyOf": [
               {
@@ -3074,7 +3108,8 @@
           "result",
           "speedKmh",
           "speedSources",
-          "resultSources"
+          "resultSources",
+          "firstServe"
         ],
         "title": "PracticalServePopulation",
         "type": "object"

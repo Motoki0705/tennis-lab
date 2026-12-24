@@ -15,6 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -62,11 +63,17 @@ from src.tennis_scene.match_pipeline import (
 )
 from src.tennis_scene.match_pipeline import geometry as geometry_stage
 from src.tennis_scene.match_pipeline import inputs as input_stage
+from src.tennis_scene.match_pipeline import reconstruction as reconstruction_stage
 from src.tennis_scene.match_pipeline.deadline import supervise
 from src.tennis_scene.match_pipeline.gpu_queue import GPUStage, MatchGPUQueue
 from src.tennis_scene.match_pipeline.progress import MatchProgress, StageResult
 from src.tennis_scene.multiview_pose.inputs import PinnedCourtSide, SavedPoseInputs
-from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, RECIPE, FrozenInputs
+from src.tennis_scene.multiview_scene.inputs import (
+    INPUT_NODE,
+    RECIPE,
+    FrozenInputs,
+    read_inputs,
+)
 from src.tennis_scene.multiview_scene.recipe import (
     FrozenInput,
     ViewInputs,
@@ -498,6 +505,20 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     state = {"interrupt": True, "interrupt_linking": True}
     monkeypatch.delenv("TENNIS_RUN_ID", raising=False)
     monkeypatch.delenv("TENNIS_GPU_RESOURCE", raising=False)
+
+    class BallBeforeClocks(StoreReader):
+        def descriptor(self, node: str) -> dict[str, Any]:
+            document = json.loads(json.dumps(super().descriptor(node)))
+            if node == "scene_assembly":
+                del document["payload"]["metadata"]["external_ball"]["camera_clock"]
+            return document
+
+    def read_one_clock(clip, scene, *stores, **settings):
+        with pytest.raises(ValueError, match="different camera clocks"):
+            read_inputs(clip, BallBeforeClocks(scene.index_path), *stores, **settings)
+        return read_inputs(clip, scene, *stores, **settings)
+
+    monkeypatch.setattr(reconstruction_stage, "read_inputs", read_one_clock)
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "caller-selection")
     monkeypatch.delenv("TENNIS_LAB_DINO_EXTENSION", raising=False)
     monkeypatch.setattr(command, "checkout_identity", lambda _: ("a" * 40, "b" * 64))
@@ -636,6 +657,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     for stage in (
         "prepare_inputs",
         "export_media",
+        "build_camera_clock",
         "candidates_and_tracks",
         "prepare_geometry",
         "triangulate",
@@ -872,6 +894,11 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert (working.clip_scene_dir(CLIP) / "components/old/descriptor.json").is_file()
     assert not (output.clip_scene_dir(CLIP) / "components/old").exists()
     assert not (output.clip_scene_dir(CLIP) / "configs/old.yaml").exists()
+    published = json.loads(output.camera_clock_json.read_text())
+    assert (published["status"], published["report"]["used_clips"]) == (
+        "insufficient_data",
+        0,
+    )
     assert not (output.clip_scene_dir(CLIP) / "exports/old.npz").exists()
     assert not list(output.root.rglob("*.lock"))
     assert "upstream_scenes" not in json.loads(ledger.read_text())["stages"]
@@ -894,6 +921,12 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         )
         scene = store.descriptor("scene_assembly")["payload"]["metadata"]
         assert scene["track_ids"] == [0, 1]
+        # Three short clips cannot confirm a clock. Both users record the reason.
+        clock = scene["external_ball"]["camera_clock"]
+        assert clock["status"] == "insufficient_data"
+        assert (
+            store.descriptor("multiview_pose")["provenance"]["camera_clock"] == clock
+        )
         assert (
             scene["external_ball"]["camera_geometry"]
             == store.references["external_ball_camera_geometry"]
@@ -924,7 +957,9 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "build_court",
         "observe",
         "build_court_side",
-        *(["candidates_and_tracks", "prepare_geometry"] * len(CLIPS)),
+        *(["prepare_geometry"] * len(CLIPS)),
+        "build_camera_clock",
+        *(["candidates_and_tracks"] * len(CLIPS)),
         *(["triangulate"] * len(CLIPS)),
         "build_tracked_scenes",
         "adopt_tracked_scenes",

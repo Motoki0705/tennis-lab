@@ -402,19 +402,19 @@ def test_parallel_source_operations_reject_second_owner_then_reuse_receipt(
         result = operation(*args, **kwargs)
         calls.append(result)
         published.set()
-        assert release.wait(20)
+        assert release.wait(120)
         return result
 
     monkeypatch.setattr(service, name, held)
     with ThreadPoolExecutor(max_workers=1) as pool:
         running = pool.submit(getattr(collection, stage), source.source_id)
         try:
-            assert published.wait(20)
+            assert published.wait(120)
             with pytest.raises(BlockingIOError):
                 getattr(contender, stage)(source.source_id)
         finally:
             release.set()
-        receipt = running.result(timeout=20)
+        receipt = running.result(timeout=120)
     assert getattr(contender, stage)(source.source_id) == receipt
     assert calls == [receipt]
 

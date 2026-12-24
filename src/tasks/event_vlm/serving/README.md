@@ -93,7 +93,7 @@ CUDA_VISIBLE_DEVICES='' "${W[@]}" prepare --model-id "$MODEL_ID" \
 ```
 
 `fetch-adapter` は Drive のディレクトリ ID を確認し、`checkpoint.json` と
-adapter を `download --verify` で取得する。学習再開用の `state.pt` は不要。
+adapter だけを照合付きで取得する。学習再開用の `state.pt` は不要。
 検証済みのローカル取得物を使うときは、同じディレクトリを `--checkpoint` に指定できる。
 作業先に完成版がある場合は `verify` で再照合できる。
 
@@ -115,7 +115,7 @@ meiji-ia へ接続できなければ、そのモデルの配置を止めて親 I
 1. 新しいモデル ID と未使用の `ckpt/<version>` を決める。Hub モデルには
    リポジトリ、commit revision、使用するファイル集合を登録する。
    確定した学習 checkpoint には Drive のパスと ID、学習時ベースの
-   `base_model_id` を指定する。Drive CLI の `download --verify` で取得後、
+   `base_model_id` を指定する。Drive CLI の `download` で取得後、
    `"${W[@]}" fingerprint-adapter <取得先>` で `checkpoint.sha256` と
    `adapter.sha256` を得る。
 2. 既知の統合 SHA-256 があればその値で `prepare` を実行する。新規統合では

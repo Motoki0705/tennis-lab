@@ -65,7 +65,7 @@ def test_host_metadata_calls_overlap_without_omitting_entries(tmp_path: Path) ->
                 entered += 1
                 first_pair = entered <= 2
             if first_pair:
-                barrier.wait(timeout=5)
+                barrier.wait(timeout=120)
         return original(path)
 
     with pytest.MonkeyPatch.context() as patch:

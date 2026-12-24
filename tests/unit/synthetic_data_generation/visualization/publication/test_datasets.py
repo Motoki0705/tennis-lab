@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from PIL import Image
+from PIL.GifImagePlugin import GifImageFile
 
 from src.synthetic_data_generation.visualization.publication.datasets import (
     _render_selected_gif,
@@ -34,7 +35,7 @@ def test_selected_gif_keeps_both_source_endpoints_and_reopens_deterministically(
 
     assert tuple(item["source_index"] for item in mapping) == (0, 2)
     with Image.open(output) as image:
-        assert image.format == "GIF"
+        assert isinstance(image, GifImageFile)
         assert image.size == (64, 64)
         assert image.n_frames == 2
         for index, expected in zip((0, 2), frames[::2], strict=True):

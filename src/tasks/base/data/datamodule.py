@@ -13,9 +13,9 @@ and a human-readable name (:meth:`_dataset_name`).
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sized
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import pytorch_lightning as pl
 import torch
@@ -34,6 +34,21 @@ from src.tasks.base.data.rng import (
 )
 from src.utils.configuration import PathResolver, RuntimePathRoots
 from src.utils.paths import PROJECT_ROOT
+
+
+def require_train_batches(loader: DataLoader) -> DataLoader:
+    """Reject a train loader whose only batch is incomplete and therefore dropped.
+
+    Lightning leaves ``fit`` without an error when the loader has no batch.
+    """
+    if len(loader) == 0:
+        raise ValueError(
+            f"{len(cast(Sized, loader.sampler))} samples per training epoch do not "
+            f"fill one batch of data.batch_size={loader.batch_size}, and an "
+            "incomplete batch is dropped, so no update would run. Lower "
+            "data.batch_size or provide more training samples."
+        )
+    return loader
 
 
 class SceneDirectoryDataModule(pl.LightningDataModule):
@@ -109,6 +124,22 @@ class SceneDirectoryDataModule(pl.LightningDataModule):
 
     # -- shared lifecycle ------------------------------------------------------
 
+    def _build_split(self, stage: Literal["train", "val", "test"]) -> Dataset:
+        split_file = f"{stage}.txt"
+        path = self.scene_dir / split_file
+        if not path.exists():
+            raise RuntimeError(f"Missing required split file: {path}")
+        return self._build_dataset(
+            scene_dir=self.scene_dir,
+            split_file=split_file,
+            augment=stage == "train",
+            seed=self._dataset_seed(self.scene_dir, split_file),
+        )
+
+    def _build_train_dataset(self) -> Dataset | None:
+        """Build the training data that is known before the first epoch."""
+        return self._build_split("train")
+
     def setup(self, stage: str | None = None) -> None:
         if not self.scene_dir.exists():
             raise RuntimeError(
@@ -116,38 +147,11 @@ class SceneDirectoryDataModule(pl.LightningDataModule):
                 f"Run {self._dataset_name()}.scripts.generate_dataset "
                 "to create the dataset."
             )
-
         if stage == "fit" or stage is None:
-            train_split = self.scene_dir / "train.txt"
-            if not train_split.exists():
-                raise RuntimeError(f"Missing required split file: {train_split}")
-            self.train_dataset = self._build_dataset(
-                scene_dir=self.scene_dir,
-                split_file="train.txt",
-                augment=True,
-                seed=self._dataset_seed(self.scene_dir, "train.txt"),
-            )
-
-            val_split = self.scene_dir / "val.txt"
-            if not val_split.exists():
-                raise RuntimeError(f"Missing required split file: {val_split}")
-            self.val_dataset = self._build_dataset(
-                scene_dir=self.scene_dir,
-                split_file="val.txt",
-                augment=False,
-                seed=self._dataset_seed(self.scene_dir, "val.txt"),
-            )
-
+            self.train_dataset = self._build_train_dataset()
+            self.val_dataset = self._build_split("val")
         if stage == "test" or stage is None:
-            test_split = self.scene_dir / "test.txt"
-            if not test_split.exists():
-                raise RuntimeError(f"Missing required split file: {test_split}")
-            self.test_dataset = self._build_dataset(
-                scene_dir=self.scene_dir,
-                split_file="test.txt",
-                augment=False,
-                seed=self._dataset_seed(self.scene_dir, "test.txt"),
-            )
+            self.test_dataset = self._build_split("test")
 
     def _build_loader(
         self,
@@ -157,7 +161,7 @@ class SceneDirectoryDataModule(pl.LightningDataModule):
     ) -> DataLoader:
         require_worker_seeded_dataset(dataset)
         train = stage == "train"
-        return DataLoader(
+        loader = DataLoader(
             dataset,
             batch_size=self.batch_size,
             shuffle=train,
@@ -168,6 +172,7 @@ class SceneDirectoryDataModule(pl.LightningDataModule):
             generator=self._loader_generators[stage],
             worker_init_fn=seed_scene_dataset_worker,
         )
+        return require_train_batches(loader) if train else loader
 
     def train_dataloader(self) -> DataLoader:
         if self.train_dataset is None:

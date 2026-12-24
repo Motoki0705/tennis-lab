@@ -102,6 +102,15 @@ def test_shared_components_do_not_own_generation_run_validation(tmp_path: Path) 
         PLCSGenerationConfig.from_config(config)
 
 
+def test_unsupported_generation_mode_is_rejected(tmp_path: Path) -> None:
+    config = _generation_config()
+    config.paths.data_root = str(tmp_path / "data")
+    config.generation.mode = "multi_object"
+
+    with pytest.raises(SemanticConfigurationError, match="must be 'single_object'"):
+        PLCSGenerationConfig.from_config(config)
+
+
 def test_generation_boundary_validates_shared_components_once(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:

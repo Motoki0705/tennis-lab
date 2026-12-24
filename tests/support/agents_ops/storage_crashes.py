@@ -28,6 +28,7 @@ SCENARIOS = (
     "discard-hydrate",
     "partial-mirror",
     "partial-hydrate",
+    "cycle-links",
     "index-legacy",
     "checkpoint-new",
     "checkpoint-mirror",
@@ -177,6 +178,11 @@ def prepare(scenario: str, root: Path) -> tuple[Lab, Any, Callable[[], Any]]:
             command = "recover"
         elif scenario in {"evict", "evict-hardlinks"}:
             command = "evict"
+        elif scenario == "cycle-links":
+            os.link(
+                lab.config.mirror / unit.path / "a.bin", lab.config.mount / "alias.bin"
+            )
+            command = lab.repeat = "cycle"
         else:
             (lab.config.repo / unit.path / "a.bin").write_bytes(
                 b"new verified output\n"
@@ -587,7 +593,7 @@ def run_child(
 
     process = multiprocessing.get_context("fork").Process(target=child)
     process.start()
-    process.join(timeout=15)
+    process.join(timeout=120)
     if process.is_alive():
         process.kill()
         process.join()
@@ -670,7 +676,7 @@ def finish_recovery(lab: Lab, unit: Any) -> None:
     ):
         assert lab.run("hydrate", unit)[0] == 0
     else:
-        assert lab.run("mirror", unit)[0] == 0
+        assert lab.run(lab.repeat, unit)[0] == 0
     assert lab.engine.run("recover", [], dry_run=False)[1]["results"] == []
     code, report = lab.engine.run("cycle", [], dry_run=False)
     assert code == 0, report

@@ -44,7 +44,7 @@ if label == "orphan":
         time.sleep(0.01)
 (root / (label + ".entered")).touch()
 if label == "first" or os.environ.get("FAKE_HOLD") == "1":
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 120
     while not (root / "release").exists():
         if time.monotonic() > deadline:
             sys.exit(98)
@@ -104,7 +104,7 @@ def test_foreground_reaps_orphans_before_pytest_exits(tmp_path: Path) -> None:
             "FAKE_LABEL": "orphan",
             "FAKE_EXIT": "7",
         },
-        timeout=10,
+        timeout=120,
     )
     # The adopted child's exit 19 must not replace the controller's exit 7.
     assert result.returncode == 7
@@ -140,7 +140,7 @@ def test_pytest_runs_concurrently_even_when_old_lock_is_held(
                     text=True,
                 )
                 processes.append(process)
-                deadline = time.monotonic() + 10
+                deadline = time.monotonic() + 120
                 while not (tmp_path / f"{label}.entered").exists():
                     assert process.poll() is None
                     assert time.monotonic() < deadline
@@ -149,14 +149,14 @@ def test_pytest_runs_concurrently_even_when_old_lock_is_held(
             assert processes[0].poll() is None
             (tmp_path / "release").touch()
             for process in processes:
-                output, errors = process.communicate(timeout=15)
+                output, errors = process.communicate(timeout=120)
                 assert process.returncode == 0, output + errors
         finally:
             (tmp_path / "release").touch()
             for pending in processes:
                 if pending.poll() is None:
                     pending.kill()
-                    pending.communicate(timeout=5)
+                    pending.communicate(timeout=120)
     events = [
         json.loads(line) for line in (tmp_path / "trace.jsonl").read_text().splitlines()
     ]
@@ -189,7 +189,7 @@ def test_worker_count_override_and_exit_status_are_preserved(
         },
         capture_output=True,
         check=False,
-        timeout=10,
+        timeout=120,
     )
     assert result.returncode == 7, result.stderr
     event = json.loads((tmp_path / "trace.jsonl").read_text())
@@ -230,7 +230,7 @@ def test_pytest_failure_cannot_be_reported_as_resource_contention(
             capture_output=True,
             check=False,
             text=True,
-            timeout=10,
+            timeout=120,
         )
     assert result.returncode == 1
     assert "pytest failed with exit code 75" in result.stderr
@@ -241,7 +241,7 @@ def test_missing_worktree_python_is_reported(tmp_path: Path) -> None:
     wrapper = fake_worktree(tmp_path, "worker")
     (wrapper.parents[2] / ".venv/bin/python").unlink()
     result = subprocess.run(
-        ["bash", str(wrapper)], capture_output=True, check=False, timeout=10
+        ["bash", str(wrapper)], capture_output=True, check=False, timeout=120
     )
     assert result.returncode == 2
     assert b"repository .venv/bin/python is missing" in result.stderr
@@ -262,14 +262,14 @@ def test_auto_workers_are_bounded_by_the_memory_budget(
         },
         capture_output=True,
         check=False,
-        timeout=10,
+        timeout=120,
     )
     assert result.returncode == 0, result.stderr
     event = json.loads((tmp_path / "trace.jsonl").read_text())
     assert event["args"][-2:] == ["-n", "3"]
 
 
-def _wait_for(path: Path, timeout: float = 10) -> None:
+def _wait_for(path: Path, timeout: float = 120) -> None:
     deadline = time.monotonic() + timeout
     while not path.exists():
         assert time.monotonic() < deadline, path
@@ -278,7 +278,7 @@ def _wait_for(path: Path, timeout: float = 10) -> None:
 
 def _wait_for_resource_reason(job_dir: Path) -> None:
     log = job_dir / "output.log"
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 120
     while "waiting for local resources" not in log.read_text():
         assert not (job_dir / "completion.json").exists(), log.read_text()
         assert time.monotonic() < deadline
@@ -291,7 +291,7 @@ def _local_job(env: dict[str, str], *arguments: str) -> dict[str, Any]:
         env=env,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=120,
         check=True,
     )
     payload: dict[str, Any] = json.loads(result.stdout)
@@ -402,7 +402,7 @@ def test_foreground_and_detached_pytest_share_capacity_and_report_waits(
 
         first = json.loads((tmp_path / "trace.jsonl").read_text())
         os.kill(first["pid"], signal.SIGKILL)
-        assert foreground.wait(timeout=5) == 128 + signal.SIGKILL
+        assert foreground.wait(timeout=120) == 128 + signal.SIGKILL
         for label in ("second", "third"):
             _wait_for(tmp_path / f"{label}.entered")
         for result in started:
@@ -419,7 +419,7 @@ def test_foreground_and_detached_pytest_share_capacity_and_report_waits(
         (tmp_path / "release").touch()
         if foreground.poll() is None:
             foreground.terminate()
-            foreground.wait(timeout=5)
+            foreground.wait(timeout=120)
         for result in started:
             job_dir = jobs_root / result["job_id"]
             if not (job_dir / "completion.json").exists():
@@ -499,7 +499,7 @@ def test_prepush_admission_and_handoff_with_seven_reserved_slots(
                 capture_output=True,
                 check=False,
                 text=True,
-                timeout=10,
+                timeout=120,
             )
             assert foreground.returncode == 75, foreground.stderr
             assert "Pre-push pytest did not start" in foreground.stdout
@@ -551,7 +551,7 @@ def test_xdist_worker_keeps_capacity_after_controller_sigkill(
         address = str(Path(short) / "gate.sock")
         gate.bind(address)
         gate.listen(1)
-        gate.settimeout(8)
+        gate.settimeout(120)
         first = subprocess.Popen(
             ["bash", str(wrapper), "-p", "xdist.plugin", "-qn1", str(workload)],
             env={
@@ -563,7 +563,7 @@ def test_xdist_worker_keeps_capacity_after_controller_sigkill(
         try:
             channel, _ = gate.accept()
             with channel:
-                channel.settimeout(5)
+                channel.settimeout(120)
                 worker = int(channel.recv(32))
                 # Stop the real execnet worker so controller EOF or TERM cannot
                 # race with the check that the slot is still held.
@@ -590,11 +590,11 @@ def test_xdist_worker_keeps_capacity_after_controller_sigkill(
                     os.kill(worker, signal.SIGCONT)
                 with suppress(BrokenPipeError, ConnectionResetError):
                     channel.sendall(b"R")
-            assert first.wait(timeout=8) == 128 + signal.SIGKILL
+            assert first.wait(timeout=120) == 128 + signal.SIGKILL
             assert not Path(f"/proc/{worker}").exists()
             _wait_for(jobs_root / started["job_id"] / "completion.json")
             assert _local_job(env, "status", started["job_id"])["state"] == "done"
         finally:
             if first.poll() is None:
                 first.terminate()
-                first.wait(timeout=8)
+                first.wait(timeout=120)

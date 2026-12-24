@@ -260,7 +260,7 @@ def _fingerprint(
     fingerprint: str = json_export_sha256(
         {
             "version": version,
-            **({"geometry_estimation_version": 3} if policy.best_estimate else {}),
+            **({"geometry_estimation_version": 4} if policy.best_estimate else {}),
             **({"identity_estimates": "first_serve.v2"} if policy.best_estimate else {}),
             "input_policy": policy.to_record(),
             **({"sequence_estimation": "minimum_rejection_path.v2"}
@@ -1403,13 +1403,13 @@ def statistics_evidence(
         )
     fact_policy = None
     if digest is not None:
-        table = DOMAIN_TABLES["metric_snapshots"]
-        payloads = connection.execute(select(table.c.filters["fact_policy"].astext).where(
-            table.c.owner_team_id == owner_team_id,
-            table.c.match_context_id == snapshot["match_context_id"],
-            table.c.archived.is_(False),
-            table.c.filters["generation"].astext == generation,
-            table.c.filters.has_key("fact_policy"),
+        snapshots = DOMAIN_TABLES["metric_snapshots"]
+        payloads = connection.execute(select(snapshots.c.filters["fact_policy"].astext).where(
+            snapshots.c.owner_team_id == owner_team_id,
+            snapshots.c.match_context_id == snapshot["match_context_id"],
+            snapshots.c.archived.is_(False),
+            snapshots.c.filters["generation"].astext == generation,
+            snapshots.c.filters.has_key("fact_policy"),
         )).scalars()
         fact_policy = saved_fact_policy(digest, payloads)
     evidence = _Evidence(tables, policy, fact_policy)

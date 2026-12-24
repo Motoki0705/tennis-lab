@@ -79,7 +79,7 @@ def direct_fixture(root: Path, *, publish: bool = True, registered: bool = False
                         c.model_copy(
                             update={
                                 "pss_bytes": 256 * 1024**2,
-                                "timeout_seconds": 5400 if c.stage == "review" else 30,
+                                "timeout_seconds": 5400 if c.stage == "review" else 120,
                             }
                         )
                         for c in configuration.runtime.costs

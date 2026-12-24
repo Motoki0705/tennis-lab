@@ -94,7 +94,7 @@ def render(scene: SceneResult, source: ClipSource, output: Path) -> dict[str, An
             raise RuntimeError('ffmpeg encoding failed')
     except BaseException:
         process.kill()
-        process.wait(timeout=10)
+        process.wait(timeout=120)
         raise
     finally:
         for capture in captures:

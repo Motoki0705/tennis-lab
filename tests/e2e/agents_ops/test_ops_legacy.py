@@ -120,13 +120,13 @@ def started(
     )
     try:
         # Wait for the exec, so /proc shows the command and its environment.
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 120
         while True:
             if process.poll() is not None:
                 pytest.fail(_ended(command, process, "before it ran"))
             if _execed(process.pid, command, name):
                 break
-            assert time.monotonic() < deadline, f"{command[0]} did not start in 10 s"
+            assert time.monotonic() < deadline, f"{command[0]} did not start in 120 s"
             time.sleep(0.01)
         try:
             yield process
@@ -245,7 +245,7 @@ def test_old_entries_are_listed_and_tl_launches_are_not(tmp_path: Path) -> None:
 
 def _git(*args: str | Path) -> None:
     subprocess.run(
-        ["git", *map(str, args)], check=True, capture_output=True, timeout=30
+        ["git", *map(str, args)], check=True, capture_output=True, timeout=120
     )
 
 

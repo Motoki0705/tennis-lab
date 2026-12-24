@@ -19,6 +19,7 @@ from src.tennis_scene.analytics.metrics import (
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.analytics.serve_analysis import Fact, observe_serves
+from src.tennis_scene.analytics.statistics import PracticalPopulation
 from src.tennis_scene.analytics.statistics_attribution import Attribution, Row, Tables
 from src.tennis_scene.analytics.statistics_cells import Cell, evaluate_cell
 from src.tennis_scene.analytics.statistics_inputs import (
@@ -31,7 +32,10 @@ from src.tennis_scene.analytics.statistics_outcome_gt import OUTCOME_GT_ATTEMPT_
 from src.tennis_scene.analytics.statistics_outcomes import PointFacts, ShotFacts
 from src.tennis_scene.analytics.statistics_point_samples import serve_analysis_sample
 from src.tennis_scene.analytics.statistics_samples import Subject
-from tests.support.tennis_scene.analytics_statistics import MatchFixture
+from tests.support.tennis_scene.analytics_statistics import (
+    FIXTURE_GT_POLICY,
+    MatchFixture,
+)
 
 
 def _example(
@@ -225,6 +229,61 @@ def test_serve_course_and_first_in_rate_use_the_same_eligible_estimated_landing(
         assert practical.by_source == ({"estimated_landing": 1, "unverified_estimate": 1} if admitted else {})
 
 
+@pytest.mark.parametrize(
+    ("serves", "counted"),
+    [
+        pytest.param([("sequence", 1, "unknown"), ("sequence", 1, "in")], 1, id="unknown-then-sequence-number"),
+        pytest.param([("sequence", 1, "unknown"), ("manual", 1, "in")], 1, id="unknown-then-manual-number"),
+        pytest.param([("sequence", 1, "unknown"), ("result-only", 1, "in")], None, id="unknown-then-unusable-number"),
+        pytest.param([("manual", 1, "fault"), ("result-only", 1, "in")], 0, id="fault-then-unusable-number"),
+        pytest.param([("manual", 1, "fault"), ("manual", 1, "in")], None, id="results-conflict"),
+        pytest.param([("manual", 1, "in"), ("manual", 1, "in")], 0, id="results-agree"),
+        pytest.param([("manual", 1, "let"), ("manual", 1, "fault"), ("manual", 2, "in")], 1, id="after-a-let"),
+        pytest.param([("manual", 1, "unknown"), ("manual", 2, "in")], None, id="only-the-second-is-known"),
+    ],
+)
+def test_first_serves_are_the_attempts_that_the_players_saved_rate_counts(
+    serves: list[tuple[str, int, str]], counted: int | None,
+) -> None:
+    """Each case is one point: where the number comes from, the number and the result of its serves."""
+    fixture = MatchFixture(outcome_gt=FIXTURE_GT_POLICY)
+    fixture.gt_release()
+    clip = fixture.clip()
+    fixture.mappings(clip)
+    point = fixture.point(clip)
+    label = fixture.gt_label(point, "unknown")
+    attempts = []
+    for index, (source, number, result) in enumerate(serves):
+        event = fixture.event(point, 4 + 20 * index, "serve_overhead", -1)
+        fixture.attribute_to(event, "A")
+        attempt = fixture.attempt(point, event, number, "unknown" if source == "result-only" else result)
+        if source != "manual":
+            attempt["source_kind"] = MATCH_SEQUENCE_SOURCE
+        if source == "result-only":
+            # A person saw the result but did not number the serve. The sequence's number stays on it.
+            fixture.gt_attempt(label, event, None, result)
+        attempts.append(attempt["id"])
+
+    policy = InputPolicy.for_mode("gt", outcome_gt=fixture.outcome_gt)
+    practical = fixture.practical(policy)
+    # The observed facts alone cannot tell the counted serve.
+    assert [serve.number.value for serve in observe_serves(fixture.tables, practical)] == [
+        number for _, number, _ in serves
+    ]
+    first_serves = PracticalPopulation.of_match(fixture.tables, practical, policy).first_serves()
+    expected = {} if counted is None else {attempts[counted]: ("A1", serves[counted][2])}
+    assert {key: (serve.player, serve.result) for key, serve in first_serves.items()} == expected
+    _, cells = fixture.aggregate(practical=True)
+    [saved] = [
+        cell.record.practical_estimate for cell in cells
+        if (cell.record.metric_id, cell.record.subject_id) == ("serve.first_in_rate", "A1")
+    ]
+    assert saved is not None
+    assert (saved.numerator, saved.denominator) == (
+        sum(result == "in" for _, result in expected.values()), len(expected),
+    )
+
+
 def test_fitted_serve_landing_holds_both_course_readings_at_a_third_boundary() -> None:
     fixture = MatchFixture()
     fixture.tables["court_net_profiles"] = [{"id": 1, **SOFT_TENNIS_STANDARD.to_record()}]
@@ -344,6 +403,15 @@ def test_serve_side_holds_when_s4_contact_fit_spans_the_center() -> None:
         {"serve_side": "deuce", "point_outcome": "lost"},
     )
     assert sample.numerator_ids is None and sample.reason == serve.side.missing_reason
+
+
+def test_fitted_serve_of_the_previous_geometry_version_is_read_like_the_current_one() -> None:
+    point, geometry = _example()
+    [current] = observe_serves(*_input((point, geometry)))
+    geometry["definition_version"] = "s4_geometry.v5"
+    [previous] = observe_serves(*_input((point, geometry)))
+    assert current.side.value is not None and current.course.value is not None
+    assert (previous.side, previous.course, previous.speed_kmh) == (current.side, current.course, current.speed_kmh)
 
 
 def test_older_s4_geometry_keeps_an_explicit_serve_side_hold() -> None:

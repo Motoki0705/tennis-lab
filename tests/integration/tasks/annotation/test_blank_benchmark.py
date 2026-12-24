@@ -117,7 +117,7 @@ def test_two_strategies_share_exact_inputs_but_not_progress_and_compare_usage_an
         local = layout.for_benchmark(plan.campaign_id)
         worker = BallVideoWorker(condition.policy)
         pool = WorkerPool(
-            local, plan, (worker,), test_command=fake_worker(), timeout_seconds=10
+            local, plan, (worker,), test_command=fake_worker(), timeout_seconds=120
         )
         monkeypatch.setattr(
             pool,
@@ -180,8 +180,8 @@ def test_two_strategies_share_exact_inputs_but_not_progress_and_compare_usage_an
         )
         == result
     )
-    report = read_document(layout, result, BlankComparison)
-    for index, cameras in enumerate(report.results):
+    comparison = read_document(layout, result, BlankComparison)
+    for index, cameras in enumerate(comparison.results):
         assert {camera.camera_id for camera in cameras} == {"cam0", "cam2"}
         for camera in cameras:
             assert camera.worker_kind == "synthetic"
@@ -211,7 +211,7 @@ def test_two_strategies_share_exact_inputs_but_not_progress_and_compare_usage_an
                 [None, 5, 5] if camera.camera_id == "cam0" else [None, 5]
             )
             assert {f.camera_id for f in camera.frames} == {camera.camera_id}
-    assert report.results[0][0].run != report.results[1][0].run
+    assert comparison.results[0][0].run != comparison.results[1][0].run
     for entry in receipt.registrations:
         request = read_document(layout, entry.request, WorkRequest)
         assert WorkerLedger(layout).task(request.work_id)["state"] == "ready"

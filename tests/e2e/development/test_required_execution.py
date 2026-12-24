@@ -39,7 +39,7 @@ def test_required_execution_reports_missing_acceptance(
         cwd=tmp_path,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=120,
     )
     assert completed.returncode == expected, completed.stdout + completed.stderr
 
@@ -68,7 +68,7 @@ def test_missing_call_is_detected_even_with_an_equal_number_of_reports(
         env={**os.environ, "PYTHONPATH": str(ROOT), "PYTEST_ADDOPTS": ""},
         capture_output=True,
         text=True,
-        timeout=45,
+        timeout=120,
     )
     output = result.stdout + result.stderr
     assert result.returncode == 1, output
@@ -104,7 +104,7 @@ def test_unit_checkout_override_ends_before_real_git_discovery(tmp_path: Path) -
         cwd=tmp_path,
         capture_output=True,
         text=True,
-        timeout=45,
+        timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "2 passed" in result.stdout

@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from src.tennis_scene.analytics.serve_analysis import ANNOTATED_SERVICE_LET, Serve
+from src.tennis_scene.analytics.statistics import FirstServe
 from src.tennis_web.backend.player_names import display_name
 from src.tennis_web.backend.schemas import (
+    CountedFirstServe,
     PointScore,
     PracticalServePopulation,
     ServeAnalysisOutcome,
@@ -17,7 +21,7 @@ from src.tennis_web.backend.shots import ShotProjection
 
 def serve_row(
     serve: Serve, point_id: str | None, index: int, projection: ShotProjection,
-    *, practical: Serve | None = None, strict_candidate: bool = True,
+    *, first_serves: Mapping[int, FirstServe], practical: Serve | None = None, strict_candidate: bool = True,
 ) -> ServeAnalysisRow:
     point, shot, attempt, score = serve.point, serve.shot, serve.attempt, serve.score
     geometry = shot.geometry if shot is not None else None
@@ -31,6 +35,9 @@ def serve_row(
     before = score.before
     outcome = serve.outcome
     player = serve.player
+    first_serve = next((
+        first_serves[row["id"]] for row in practical.attempts if row["id"] in first_serves
+    ), None) if practical is not None else None
     return ServeAnalysisRow(
         id=f"sv-{id_suffix}",
         point_id=point_id,
@@ -77,6 +84,8 @@ def serve_row(
             speed_kmh=practical.speed_kmh.value,
             speed_sources=list(practical.practical_speed_sources),
             result_sources=list(practical.practical_result_sources),
+            first_serve=CountedFirstServe(player_id=first_serve.player, result=first_serve.result)
+            if first_serve is not None else None,
         ) if practical is not None else None,
         evidence=ServeEvidence(
             serve_attempt_ids=[row["id"] for row in serve.attempts],

@@ -94,6 +94,28 @@ def input_snapshot(
     return project, files
 
 
+def copy_verified(
+    path: Path, destination: Path, digest: str, output: MatchLayout
+) -> None:
+    """Copy one file of a match and require its registered checksum."""
+    relative = output.relative(destination)
+    if not destination.exists():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".copy-", dir=output.root.parent) as staging:
+            temporary = Path(staging) / destination.name
+            shutil.copyfile(path, temporary)
+            if dual_sha256(temporary) != digest:
+                raise ValueError(
+                    f"Match file differs from its registered checksum: {relative}"
+                )
+            with temporary.open("rb") as stream:
+                os.fsync(stream.fileno())
+            temporary.replace(destination)
+            sync_directory(destination.parent)
+    elif dual_sha256(destination) != digest:
+        raise ValueError(f"Copied match input changed: {relative}")
+
+
 def prepare_inputs(
     source: MatchLayout,
     output: MatchLayout,
@@ -103,21 +125,9 @@ def prepare_inputs(
     for relative, digest in files.items():
         if not relative.startswith("raw/"):
             continue
-        destination = output.root / relative
-        output.relative(destination)
-        if not destination.exists():
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(prefix=".copy-", dir=output.root.parent) as staging:
-                temporary = Path(staging) / destination.name
-                shutil.copyfile(source.root / relative, temporary)
-                if dual_sha256(temporary) != digest:
-                    raise ValueError(f"Match input changed while copying: {relative}")
-                with temporary.open("rb") as stream:
-                    os.fsync(stream.fileno())
-                temporary.replace(destination)
-                sync_directory(destination.parent)
-        elif dual_sha256(destination) != digest:
-            raise ValueError(f"Copied match input changed: {relative}")
+        copy_verified(
+            source.root / relative, output.root / relative, digest, output
+        )
 
     remapped = replace(
         project,
@@ -141,14 +151,16 @@ def prepare_inputs(
             },
         )
     output.evaluation_dir.mkdir(exist_ok=True)
-    splits = MatchEvaluationSplits(
-        schema_version=1,
-        match_id=output.match_id,
-        splits=EvaluationSplits(
-            train=[], val=[], test=[clip.clip_key for clip in project.clips]
-        ),
-    )
-    write_json_atomic(output.evaluation_splits_json, splits.model_dump(mode="json"))
+    # A rebuild carries the splits and the review of the published match over first.
+    if not output.evaluation_splits_json.exists():
+        splits = MatchEvaluationSplits(
+            schema_version=1,
+            match_id=output.match_id,
+            splits=EvaluationSplits(
+                train=[], val=[], test=[clip.clip_key for clip in project.clips]
+            ),
+        )
+        write_json_atomic(output.evaluation_splits_json, splits.model_dump(mode="json"))
     return StageResult(
         (
             *output.annotation_files,

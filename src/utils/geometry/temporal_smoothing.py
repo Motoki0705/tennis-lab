@@ -99,20 +99,18 @@ def _consensus(
     dt = (ids - i) / half
     basis = np.column_stack((np.ones(len(ids)), dt, dt * dt))
     values = points[ids]
-    best, score = None, float("inf")
     # Include a well-spaced deterministic candidate; random trials use a pinned seed.
-    candidates = [np.array([0, len(ids) // 2, len(ids) - 1])]
-    candidates.extend(np.sort(rng.choice(len(ids), 3, replace=False)) for _ in range(config.trials))
-    for choice in candidates:
-        if np.min(np.diff(dt[choice])) < 0.15:
-            continue
-        coef = np.linalg.solve(basis[choice], values[choice])
-        residual = np.linalg.norm(basis @ coef - values, axis=1)
-        candidate_score = float(np.median(residual))
-        if candidate_score < score:
-            best, score = coef, candidate_score
-    if best is None:
+    candidates = np.array([
+        [0, len(ids) // 2, len(ids) - 1],
+        *(rng.choice(len(ids), 3, replace=False) for _ in range(config.trials)),
+    ])
+    candidates.sort(axis=1)
+    candidates = candidates[np.diff(dt[candidates], axis=1).min(axis=1) >= 0.15]
+    if not len(candidates):
         return None
+    coefficients = np.linalg.solve(basis[candidates], values[candidates])
+    residuals = np.linalg.norm(basis @ coefficients - values, axis=2)
+    best = coefficients[np.argmin(np.median(residuals, axis=1))]
     threshold = config.minimum_residual_diagonal
     for _ in range(4):
         residual = np.linalg.norm(basis @ best - values, axis=1)

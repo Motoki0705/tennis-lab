@@ -827,6 +827,7 @@ cmd_run_job() {
   local external_required=0 gate_fd="" slot_fd="" main_fd=""
   local job_pid="" job_pgid="" last_pid="-" last_pgid="-" rc=0
   local leader_rc=0 leader_rc_known=0 wrapper_signal=0 finalized=0 user_released=0
+  local decided=0
   local launch_gate="" transition_rc=0 group_probe_failed_logged=0
   local directory="" noted_wait=""
   if [ -z "$job" ] || [ ! -f "$jobfile" ]; then
@@ -842,29 +843,51 @@ cmd_run_job() {
     wrapper_signal=143
   }
 
-  _owned_group_exists() {
-    [ -n "$job_pgid" ] || return 1
-    kill -0 -- "-$job_pgid" 2>/dev/null
+  # The launcher made the leader a session leader. `timeout` and job control
+  # move their commands to other process groups of that session, so the session
+  # and not the leader's group is what the job owns. Prints the groups that
+  # still have a live member; fails when the processes cannot be listed.
+  _live_owned_groups() {
+    local process_table member_sid member_pgid member_state seen=" "
+    process_table="$(ps -e -o sid=,pgid=,stat= 2>/dev/null)" || return 1
+    while read -r member_sid member_pgid member_state; do
+      [ "$member_sid" = "$job_pgid" ] || continue
+      case "$member_state" in
+        Z*|X*) continue ;;
+      esac
+      case "$seen" in
+        *" $member_pgid "*) ;;
+        *) seen+="$member_pgid "; printf '%s\n' "$member_pgid" ;;
+      esac
+    done <<< "$process_table"
   }
 
   _owned_group_has_live_members() {
-    local process_table member_pgid member_state
+    local groups
     [ -n "$job_pgid" ] || return 1
-    if ! process_table="$(ps -e -o pgid=,stat= 2>/dev/null)"; then
+    if ! groups="$(_live_owned_groups)"; then
       if [ "$group_probe_failed_logged" -ne 1 ]; then
         echo "error: cannot inspect owned process-group members; retaining capacity" >> "$log"
         group_probe_failed_logged=1
       fi
       return 0
     fi
-    while read -r member_pgid member_state; do
-      [ "$member_pgid" = "$job_pgid" ] || continue
-      case "$member_state" in
-        Z*|X*) ;;
-        *) return 0 ;;
-      esac
-    done <<< "$process_table"
-    return 1
+    [ -n "$groups" ]
+  }
+
+  _owned_group_exists() {
+    [ -n "$job_pgid" ] || return 1
+    kill -0 -- "-$job_pgid" 2>/dev/null || _owned_group_has_live_members
+  }
+
+  _signal_owned_groups() {
+    local signal="$1" group
+    kill "-$signal" -- "-$job_pgid" 2>/dev/null || true
+    while read -r group; do
+      if [ -n "$group" ] && [ "$group" != "$job_pgid" ]; then
+        kill "-$signal" -- "-$group" 2>/dev/null || true
+      fi
+    done <<< "$(_live_owned_groups)"
   }
 
   _reap_direct_leader() {
@@ -896,7 +919,7 @@ cmd_run_job() {
     local started_ns deadline_ns now_ns
     [ -n "$job_pgid" ] || return 0
     _publish_terminating process-group-teardown
-    kill -TERM -- "-$job_pgid" 2>/dev/null || true
+    _signal_owned_groups TERM
     _record_test_teardown_event "$job" term-sent
     started_ns="$(date +%s%N 2>/dev/null)"
     if ! [[ "$started_ns" =~ ^[0-9]+$ ]]; then
@@ -919,16 +942,18 @@ cmd_run_job() {
         sleep 0.05
       done
       if _owned_group_has_live_members; then
-        kill -KILL -- "-$job_pgid" 2>/dev/null || true
+        _signal_owned_groups KILL
         _record_test_teardown_event "$job" kill-sent
       fi
       # A supported descendant in D state can survive SIGKILL. Keep the
       # wrapper, allocation FDs, and nonterminal state forever rather than
       # oversubscribe. Z/X members are exited and may remain until their parent
-      # is reaped, so they do not block this first phase.
+      # is reaped, so they do not block this first phase. Repeat the signal for a
+      # group that was made after the previous look.
       PAUSE_MS=50
       while _owned_group_has_live_members; do
         _pause
+        _signal_owned_groups KILL
       done
     fi
 
@@ -962,11 +987,15 @@ cmd_run_job() {
       cancelled) terminal_dir="$CANCELLED_DIR" ;;
       *) return 2 ;;
     esac
+    # Nothing may interrupt the publication: systemd signals every process of
+    # the service, and so also the helper that records the result.
+    trap '' TERM INT HUP
     if [ -f "$RUNNING_DIR/$job" ]; then
       mv "$RUNNING_DIR/$job" "$terminal_dir/$job" || return 1
     elif [ -f "$JOBS_DIR/$job" ] && [ "$terminal_state" = "cancelled" ]; then
       mv "$JOBS_DIR/$job" "$terminal_dir/$job" || return 1
     fi
+    decided=1
     _write_job_state \
       "$job" "$terminal_state" "$resource" "$slot" "$last_pid" "$wait_reason" \
       "$last_pgid"
@@ -977,6 +1006,7 @@ cmd_run_job() {
     rm -f "$(_cancel_request_file "$job")" "$(_owner_file "$job")" \
       "$(_external_ack_file "$job")"
     finalized=1
+    trap _job_wrapper_signal TERM INT HUP
   }
 
   # End the log with what the completion record keeps of it.
@@ -1017,7 +1047,8 @@ cmd_run_job() {
     trap - EXIT
     trap _job_wrapper_signal TERM INT HUP
     [ -n "$launch_gate" ] && rm -f "$launch_gate"
-    if [ "$finalized" -ne 1 ]; then
+    # A result that could not be recorded stays as it is: maintenance records it.
+    if [ "$finalized" -ne 1 ] && [ "$decided" -ne 1 ]; then
       if [ -n "$job_pgid" ]; then
         if [ "$wrapper_signal" -ne 0 ]; then
           _finalize_after_teardown "$wrapper_signal"
@@ -1426,8 +1457,8 @@ cmd_run_job() {
     return 0
   fi
 
-  # A shell leader may return while an in-group background descendant remains.
-  # Treat that as teardown work and keep capacity until the whole group is gone.
+  # A shell leader may return while a background descendant of its session
+  # remains. Treat that as teardown work and keep capacity until it is gone.
   if _owned_group_exists; then
     _teardown_owned_group
   fi

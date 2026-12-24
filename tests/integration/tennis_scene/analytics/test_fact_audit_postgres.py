@@ -43,7 +43,7 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
 ) -> None:
     command.upgrade(migration_config(), "head")
     table = FactTestScoreReceipt.__table__
-    assert table.name not in DOMAIN_TABLES
+    assert FactTestScoreReceipt.__tablename__ not in DOMAIN_TABLES
     match_directory = tmp_path / "match_001"
     match_directory.mkdir()
     clips: list[Record] = [

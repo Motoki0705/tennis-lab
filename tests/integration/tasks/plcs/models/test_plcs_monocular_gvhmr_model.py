@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ from src.tasks.plcs.configuration import PLCSModelConfig, PLCSTrainingConfig
 from src.tasks.plcs.court_keypoint_contract import court_keypoint_contract_document
 from src.tasks.plcs.inference.predictor import PLCSPredictor
 from src.tasks.plcs.model_io import PLCSInputProfile, build_plcs_model_io
+from src.tasks.plcs.model_io.adapters import PLCSModelIOAdapter
 from src.tasks.plcs.models.plcs_monocular_gvhmr_model import PLCSMonocularGVHMRModel
 from src.tasks.plcs.training.losses import PLCSLossConfig
 from src.tasks.plcs.training.metrics import PLCSMetrics
@@ -50,6 +52,7 @@ class TestMonocularAdapterLossesMetricsAndCheckpoint:
 
         runtime = PLCSTrainingConfig.from_config(cfg)
         bound = build_plcs_model_io(runtime)
+        assert isinstance(bound.adapter, PLCSModelIOAdapter)
         assert bound.adapter.profile is PLCSInputProfile.MONOCULAR
 
         # Save minimal checkpoint and reload through PLCSPredictor.load_from_checkpoint!
@@ -573,7 +576,7 @@ class TestMonocularAdapterLossesMetricsAndCheckpoint:
 
         scene_root = tmp_path / "sceneset"
         _write_dataset(scene_root)
-        scene = load_scene(
+        scene: Any = load_scene(
             scene_root / "scenes" / "scene_0",
             court_keypoint_contract=resolve_court_keypoint_contract("physical_v1"),
         )

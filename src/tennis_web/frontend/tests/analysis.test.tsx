@@ -27,9 +27,9 @@ import { RALLY_BUCKETS } from "../src/lib/analysis/pressure";
 import { ANALYSIS_SECTIONS, defineSections, IMPLEMENTED_SECTIONS, isUpcoming, sectionAnchor } from "../src/lib/analysis/sections";
 import { serveSummary } from "../src/lib/analysis/serves";
 import { shotGrid, trimGrid, type GridCell, type ShotGrid as ShotGridModel } from "../src/lib/analysis/shot-grid";
-import { shareRatio, shareText, SMALL_SAMPLE } from "../src/lib/analysis/small-sample";
+import { shareRatio, shareText, SMALL_SAMPLE, type Share } from "../src/lib/analysis/small-sample";
 import { ANALYSIS_STROKES, CONTACT_ZONES, shotMetricTable } from "../src/lib/contract/shot-analysis";
-import type { MatchDetail, MatchSide, MetricCell, Point, PlayerRef, ServeAnalysisRow } from "../src/lib/contract/types";
+import type { MatchDetail, MatchSide, MetricCell, Point, PlayerRef, ServeAnalysisRow, ServeSide } from "../src/lib/contract/types";
 import { demoMatches, demoPositionPage, demoServeAnalysis, demoShotPage } from "../src/lib/demo/generate";
 import { demoShotPosePage } from "../src/lib/demo/shot-poses";
 
@@ -402,6 +402,34 @@ test("serve sides count first serves without lets and each served point once, an
   assert.throws(() => serveSummary([row, twin], population.playerId!), /disagree on its side or outcome/);
 });
 
+test("a point's 1st serve is the one the server marks, whatever number the serves show", () => {
+  const row = demoServeAnalysis(matches[0].id)!.serves.find((r) => r.pointId !== null && r.landing !== null
+    && r.practicalPopulation?.playerId && r.practicalPopulation.pointOutcome)!;
+  const population = row.practicalPopulation!;
+  const playerId = population.playerId!;
+  type Result = "in" | "fault" | null;
+  const serve = (result: Result, marked: boolean, serveSide: ServeSide | null = "deuce", shown: string | null = playerId): ServeAnalysisRow => ({
+    ...row, id: `${result}-${marked}-${serveSide}`, serveNumber: 1, practicalPopulation: {
+      ...population, playerId: shown, result, serveSide, firstServe: marked && result !== null ? { playerId, result } : null,
+    },
+  });
+  const none = { n: 0, m: 0 };
+  const cases: [string, ServeAnalysisRow[], { deuce: Share; unknown: Share }][] = [
+    ["the first result is unknown and the rate uses the next one", [serve(null, false), serve("in", true)], { deuce: { n: 1, m: 1 }, unknown: none }],
+    ["the first result is unknown and the next number is not usable", [serve(null, false), serve("in", false, null)], { deuce: none, unknown: none }],
+    ["a fault, then a serve in with the same number: a conflict", [serve("fault", false), serve("in", false)], { deuce: none, unknown: none }],
+    ["a fault, and the next number is not usable", [serve("fault", true), serve("in", false, null)], { deuce: { n: 1, m: 0 }, unknown: none }],
+    ["the marked serve has no side", [serve("in", true, null)], { deuce: none, unknown: { n: 1, m: 1 } }],
+    ["the contact disputes the server, but the rate counts the point", [serve("in", true, "deuce", null)], { deuce: { n: 1, m: 1 }, unknown: none }],
+  ];
+  for (const [name, rows, expected] of cases) {
+    const { sides, unknownSide, landings } = serveSummary(rows, playerId);
+    assert.deepEqual({ deuce: sides.deuce.firstIn, ad: sides.ad.firstIn, unknown: unknownSide.firstIn }, { ...expected, ad: none }, name);
+    // Every serve with a result keeps its landing, counted or not.
+    assert.equal(landings.length, rows.filter(({ practicalPopulation: p }) => p!.playerId !== null && p!.result !== null).length, name);
+  }
+});
+
 test("a served point whose side one serve leaves unknown counts once on the side another serve gives", () => {
   // Meiji V6 p-12: the 1st serve's contact gives the deuce side, the 2nd serve's contact X is missing (#4838).
   const row = demoServeAnalysis(matches[0].id)!.serves.find((r) => r.pointId !== null && r.practicalPopulation?.pointOutcome
@@ -417,14 +445,6 @@ test("a served point whose side one serve leaves unknown counts once on the side
     assert.equal(summary.sides[other].won.n, 0);
     assert.equal(summary.unknownSide.won.n, 0);
   }
-  // Meiji V6 p-27: a fault numbered 1, then a serve in that is numbered 1 again with no side. The point has
-  // one 1st serve, the earlier one, as in the saved cell (18本中12本, not 19本中13本).
-  const fault: ServeAnalysisRow = { ...row, id: "first-fault", serveNumber: 1, practicalPopulation: { ...population, result: "fault" } };
-  const again: ServeAnalysisRow = { ...unknown, id: "first-again", serveNumber: 1, practicalPopulation: { ...population, serveSide: null, result: "in" } };
-  const firsts = serveSummary([fault, again], population.playerId!);
-  assert.deepEqual(firsts.sides[side].firstIn, { n: 1, m: 0 });
-  assert.deepEqual(firsts.unknownSide.firstIn, { n: 0, m: 0 });
-  assert.equal(firsts.landings.length, [fault, again].filter((r) => r.landing !== null).length);
   // Two known sides of one point still contradict each other.
   const opposite: ServeAnalysisRow = { ...unknown, id: "opposite", practicalPopulation: { ...population, serveSide: other } };
   for (const rows of [[row, opposite], [unknown, row, opposite]]) {

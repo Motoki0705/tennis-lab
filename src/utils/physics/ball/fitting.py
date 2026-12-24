@@ -8,8 +8,8 @@ truth reaches the optimizer's precision.
 
 The least-squares problem is solved by Levenberg-Marquardt per rally.  Each
 segment's residual depends on its 9 own parameters and the 4 field parameters,
-so forward-mode Jacobians of all segments are computed in one batched pass and
-assembled into one small dense normal system per rally.
+so the Jacobians of all segments are integrated together with their flights in
+one batched pass and assembled into one small dense normal system per rally.
 
 The field is not convex: from a single start, or when the field moves before
 the segment spins are fitted, a rally can settle in a wrong wind/drag basin.
@@ -30,9 +30,12 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 from numpy.typing import NDArray
-from torch.func import jacfwd, vmap
 
-from src.utils.physics.ball.dynamics import BallField
+from src.utils.physics.ball.dynamics import (
+    BallField,
+    acceleration_jvp,
+    semi_implicit_euler_step,
+)
 from src.utils.physics.ball.integrate import integrate_flight
 
 _SEGMENT = 9  # position, velocity, spin / 100
@@ -107,6 +110,93 @@ def fit_flight_physics(
     return [fits[int(start) * rallies + rally] for rally, start in enumerate(best)]
 
 
+def _unpack(
+    params: torch.Tensor, settings: FitSettings
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, BallField]:
+    """Initial position, velocity, spin and field of flights ``(N, 13)``."""
+    return (
+        params[:, 0:3],
+        params[:, 3:6],
+        params[:, 6:9] * _SPIN_UNIT,
+        BallField(
+            gravity=settings.gravity,
+            k_drag=params[:, 9].exp(),
+            k_magnus=params[:, 10].exp(),
+            wind=torch.cat((params[:, 11:13], params[:, 11:12] * 0), dim=-1),
+        ),
+    )
+
+
+def simulate_flights(
+    params: torch.Tensor, settings: FitSettings, frames: int
+) -> torch.Tensor:
+    """Positions ``(N, frames, 3)`` of flights from their parameters ``(N, 13)``."""
+    position, velocity, spin, field = _unpack(params, settings)
+    positions, _ = integrate_flight(
+        position,
+        velocity,
+        spin,
+        field,
+        dt=settings.dt,
+        substeps=settings.substeps,
+        frames=frames,
+    )
+    return positions
+
+
+def flight_jacobian(
+    params: torch.Tensor, settings: FitSettings, frames: int
+) -> torch.Tensor:
+    """Derivative ``(N, frames, 3, 13)`` of :func:`simulate_flights`.
+
+    The derivatives follow the same recursion as the state. The initial
+    position only translates a flight, so its block is the identity and the
+    recursion carries the other ten directions.
+    """
+    flights = len(params)
+    position, velocity, spin, field = _unpack(params, settings)
+    # Direction d changes parameter 3 + d: velocity, spin, then the field.
+    directions = torch.eye(
+        _SEGMENT + _FIELD - 3, dtype=params.dtype, device=params.device
+    )[:, None, :]
+    velocity_t = directions[..., 0:3].expand(-1, flights, -1)
+    spin_t = directions[..., 3:6] * _SPIN_UNIT
+    k_drag_t = directions[..., 6] * field.k_drag
+    k_magnus_t = directions[..., 7] * field.k_magnus
+    wind_t = torch.cat((directions[..., 8:10], directions[..., 8:9] * 0), dim=-1)
+    position_t = torch.zeros_like(velocity_t)
+    position_tangents = [position_t]
+    for _ in range(frames - 1):
+        for _ in range(settings.substeps):
+            velocity_t = (
+                velocity_t
+                + acceleration_jvp(
+                    velocity,
+                    spin,
+                    field,
+                    velocity_t=velocity_t,
+                    spin_t=spin_t,
+                    k_drag_t=k_drag_t,
+                    k_magnus_t=k_magnus_t,
+                    wind_t=wind_t,
+                )
+                * settings.dt
+            )
+            position_t = position_t + velocity_t * settings.dt
+            position, velocity = semi_implicit_euler_step(
+                position, velocity, spin, field, settings.dt
+            )
+        position_tangents.append(position_t)
+    translation = torch.eye(3, dtype=params.dtype, device=params.device)
+    return torch.cat(
+        (
+            translation.expand(flights, frames, 3, 3),
+            torch.stack(position_tangents).permute(2, 0, 3, 1),
+        ),
+        dim=-1,
+    )
+
+
 def _fit_from(
     trajectories: list[NDArray[np.floating]],
     segments: list[list[tuple[int, int]]],
@@ -154,31 +244,9 @@ def _fit_from(
         device=device,
     )
 
-    def simulate_one(params: torch.Tensor) -> torch.Tensor:
-        """Positions ``(L,3)`` of one segment from its 13 parameters."""
-        field = BallField(
-            gravity=settings.gravity,
-            k_drag=params[9].exp(),
-            k_magnus=params[10].exp(),
-            wind=torch.cat((params[11:13], params[11:12] * 0)),
-        )
-        positions, _ = integrate_flight(
-            params[0:3],
-            params[3:6],
-            params[6:9] * _SPIN_UNIT,
-            field,
-            dt=settings.dt,
-            substeps=settings.substeps,
-            frames=length,
-        )
-        return positions
-
-    simulate = vmap(simulate_one)
-    jacobian = vmap(jacfwd(simulate_one))
-
     def residual_of(segment_p: torch.Tensor, field_p: torch.Tensor) -> torch.Tensor:
         params = torch.cat((segment_p, field_p[owner]), dim=-1)
-        return (simulate(params) - observed) * weight
+        return (simulate_flights(params, settings, length) - observed) * weight
 
     def rally_loss(residual: torch.Tensor) -> torch.Tensor:
         per_segment = residual.square().sum(dim=(1, 2))
@@ -192,7 +260,8 @@ def _fit_from(
         loss = rally_loss(residual)
         for iteration in range(settings.segment_iterations + settings.iterations):
             params = torch.cat((segment_params, field_params[owner]), dim=-1)
-            jac = jacobian(params) * weight[..., None]  # (N, L, 3, 13)
+            # (N, L, 3, 13)
+            jac = flight_jacobian(params, settings, length) * weight[..., None]
             flat = jac.reshape(len(spans), -1, _SEGMENT + _FIELD)
             res = residual.reshape(len(spans), -1)
             normal = flat.transpose(1, 2) @ flat  # (N, 13, 13)

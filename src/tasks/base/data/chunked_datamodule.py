@@ -1,13 +1,7 @@
-"""Shared chunk-rotation lifecycle for chunked DataModules.
+"""Shared DataModule for training on background-generated chunks.
 
-Extracts the background chunk-rotation machinery duplicated between
-:class:`ChunkedPLCSDataModule` and :class:`ChunkedBLCSDataModule`: parsing the
-``data.chunk`` config block, starting/stopping a chunk manager, and rotating
-training chunks across epochs.
-
-Subclasses provide the chunk manager construction (:meth:`_build_chunk_manager`)
-and a default chunks directory (:meth:`_default_chunks_dir`).  The training
-dataset for each chunk is rebuilt through the inherited
+Subclasses provide the chunk manager construction (:meth:`_build_chunk_manager`).
+The training dataset of each chunk is built through the inherited
 :meth:`SceneDirectoryDataModule._build_dataset` hook.
 """
 
@@ -17,12 +11,16 @@ import logging
 from abc import abstractmethod
 from typing import Any
 
+from torch.utils.data import DataLoader
+
 from src.tasks.base.configuration import (
     ChunkDataConfig,
     as_config_mapping,
     require_config_mapping,
 )
+from src.tasks.base.data.chunk_manager import ChunkManager
 from src.tasks.base.data.datamodule import SceneDirectoryDataModule
+from src.tasks.base.data.rng import derive_seed
 from src.utils.configuration import PathResolver, RuntimePathRoots
 from src.utils.paths import PROJECT_ROOT
 
@@ -30,10 +28,11 @@ logger = logging.getLogger(__name__)
 
 
 class BaseChunkedDataModule(SceneDirectoryDataModule):
-    """DataModule that rotates background-generated training chunks.
+    """DataModule that trains each group of epochs on its own generated chunk.
 
-    Validation/test splits are loaded once from the fixed ``scene_dir`` by the
-    parent :class:`SceneDirectoryDataModule`.
+    The epoch number alone decides the chunk, so a resumed run continues with the
+    data of the interrupted one. Validation/test splits are loaded once from the
+    fixed ``scene_dir`` by the parent :class:`SceneDirectoryDataModule`.
     """
 
     def __init__(self, config: object) -> None:
@@ -57,60 +56,76 @@ class BaseChunkedDataModule(SceneDirectoryDataModule):
         self.generation_workers = chunk_config.generation_workers
         self.generator_device = chunk_config.generator_device
 
-        self.chunk_manager: Any | None = None
-        self._current_chunk_id: int | None = None
-        self._epochs_on_current_chunk = 0
+        self.chunk_manager: ChunkManager | None = None
+        self._chunk_number: int | None = None
+        self._resumed_rng: tuple[int, dict[str, Any]] | None = None
 
     # -- abstract hooks --------------------------------------------------------
 
     @abstractmethod
-    def _build_chunk_manager(self) -> Any:
-        """Construct the task-specific (unstarted) chunk manager."""
+    def _build_chunk_manager(self) -> ChunkManager:
+        """Construct the task-specific chunk manager."""
 
     # -- shared lifecycle ------------------------------------------------------
 
-    def setup(self, stage: str | None = None) -> None:
-        super().setup(stage)
-
-        if (stage == "fit" or stage is None) and self.chunk_manager is None:
-            self.chunk_manager = self._build_chunk_manager()
-            self.chunk_manager.start()
-            self._load_next_chunk()
+    def _build_train_dataset(self) -> None:
+        # Every epoch loads its own chunk; training never reads the fixed train split.
+        self._chunk_number = None
 
     def teardown(self, stage: str | None = None) -> None:
         if self.chunk_manager is not None:
             self.chunk_manager.stop()
             self.chunk_manager = None
 
-    def on_train_epoch_end(self) -> None:
-        self._epochs_on_current_chunk += 1
-        if self._epochs_on_current_chunk >= self.epochs_per_chunk:
-            self._rotate_chunk()
+    def on_exception(self, exception: BaseException) -> None:
+        # Lightning skips teardown after an error or Ctrl+C, which would leave the
+        # generated chunks on the disk.
+        del exception
+        self.teardown()
 
-    def _load_next_chunk(self) -> None:
-        assert self.chunk_manager is not None
-        chunk = self.chunk_manager.wait_for_ready_chunk()
-        if chunk is None:
-            raise RuntimeError("ChunkManager returned no ready chunk.")
-        logger.info(
-            "Loading %s training chunk %d from %s",
-            self._dataset_name(),
-            chunk.chunk_id,
-            chunk.path,
-        )
-        self.train_dataset = self._build_dataset(
-            scene_dir=chunk.path,
+    def train_dataloader(self) -> DataLoader:
+        """Return the loader of the current epoch's chunk, waiting for it if necessary.
+
+        Lightning asks again before every epoch, because ``data.backend=chunked``
+        requires ``reload_dataloaders_every_n_epochs=1``.
+        """
+        epoch = 0 if self.trainer is None else self.trainer.current_epoch
+        number = epoch // self.epochs_per_chunk
+        if self._resumed_rng is not None:
+            # Optimizer setup may ask before Lightning has restored the epoch.
+            number = max(number, self._resumed_rng[0])
+        self._load_chunk(number)
+        return super().train_dataloader()
+
+    def state_dict(self) -> dict[str, Any]:
+        return {**super().state_dict(), "chunk": self._chunk_number}
+
+    def load_state_dict(self, state_dict: dict[str, Any]) -> None:
+        if state_dict.get("chunk") is None:
+            raise ValueError(
+                "This checkpoint does not name its training chunk, so training cannot "
+                "continue exactly; start a new run from it with run.init_weights."
+            )
+        # The chunk itself is generated again once the resumed epoch is known.
+        datasets = dict(state_dict["dataset_rng"])
+        self._resumed_rng = state_dict["chunk"], datasets.pop("train")
+        super().load_state_dict({**state_dict, "dataset_rng": datasets})
+
+    def _load_chunk(self, number: int) -> None:
+        if number == self._chunk_number:
+            return
+        if self.chunk_manager is None:
+            self.chunk_manager = self._build_chunk_manager()
+        path = self.chunk_manager.use(number)
+        logger.info("Loading %s training chunk %d from %s", self._dataset_name(), number, path)
+        # The directory name is new in every run, so the seed names the chunk instead.
+        dataset: Any = self._build_dataset(
+            scene_dir=path,
             split_file="train.txt",
             augment=True,
-            seed=self._dataset_seed(chunk.path, "train.txt"),
+            seed=derive_seed(self.seed, "dataset", "train.txt", "chunk", number),
         )
-        self._current_chunk_id = chunk.chunk_id
-        self._epochs_on_current_chunk = 0
-
-    def _rotate_chunk(self) -> None:
-        assert self.chunk_manager is not None
-        old_id = self._current_chunk_id
-        if old_id is not None:
-            self.chunk_manager.mark_used(old_id)
-            logger.info("%s chunk %d marked as used.", self._dataset_name(), old_id)
-        self._load_next_chunk()
+        if self._resumed_rng is not None and self._resumed_rng[0] == number:
+            dataset.rng.bit_generator.state = self._resumed_rng[1]
+        self.train_dataset = dataset
+        self._chunk_number = number

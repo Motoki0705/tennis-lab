@@ -77,6 +77,8 @@ class BaseLightningModule(pl.LightningModule):
     """
 
     steps_per_epoch: int | None = None
+    #: Set by a caller that loads the weights itself instead of the trainer.
+    restored_checkpoint: Path | None = None
 
     def __init__(self, config: Any) -> None:
         super().__init__()
@@ -398,6 +400,8 @@ class BaseLightningModule(pl.LightningModule):
     ) -> Path | None:
         """Write predictions plus separated headline/diagnostic metric artifacts.
 
+        ``test_weights.json`` names the weights that produced them.
+
         Queue jobs write below their isolated
         ``$TENNIS_REPRO_DIR/predictions`` directory and copy the same files to
         ``run.output_dir/predictions``. Non-queue runs use that run directory
@@ -434,13 +438,36 @@ class BaseLightningModule(pl.LightningModule):
                 json.dumps(diagnostic_metrics, indent=2, ensure_ascii=False),
                 encoding="utf-8",
             )
+        (out_dir / "test_weights.json").write_text(
+            json.dumps(self._tested_weights(), indent=2) + "\n", encoding="utf-8"
+        )
         if run_predictions != out_dir:
             run_predictions.mkdir(parents=True, exist_ok=True)
-            for name in ("pred_test.npz", "metrics.json", "diagnostic_metrics.json"):
+            for name in (
+                "pred_test.npz",
+                "metrics.json",
+                "diagnostic_metrics.json",
+                "test_weights.json",
+            ):
                 source = out_dir / name
                 if source.is_file():
                     shutil.copy2(source, run_predictions / name)
         return npz_path
+
+    def _tested_weights(self) -> dict[str, Any]:
+        """Name the tested checkpoint file, or the training progress of a live model.
+
+        The automatic test after training runs on the final weights, which are
+        easily mistaken for the checkpoint that validation selected.
+        """
+        checkpoint = self.trainer.ckpt_path or self.restored_checkpoint
+        if checkpoint is not None:
+            return {"checkpoint": Path(checkpoint).name}
+        return {
+            "checkpoint": None,
+            "completed_epochs": self.trainer.current_epoch,
+            "optimizer_steps": self.trainer.global_step,
+        }
 
     def _estimate_total_steps(self) -> int:
         max_epochs = int(self.max_epochs)
@@ -468,12 +495,22 @@ class BaseLightningModule(pl.LightningModule):
             total_steps = int(estimated_steps)
             if total_steps <= 0:
                 raise RuntimeError("Resolved total training steps must be > 0.")
+            if self._stops_after_one_step():
+                # The trainer counts only the step of the trial, which is the
+                # first step of the real schedule, inside its warmup.
+                return max(total_steps, (self.warmup_steps or 0) + 1)
             return total_steps
 
         raise RuntimeError(
             "Training step count is unresolved: set training.steps_per_epoch or "
             "attach the module to a Trainer before configuring the scheduler."
         )
+
+    def _stops_after_one_step(self) -> bool:
+        """Whether ``run.dry_run`` or ``run.fast_dev_run`` ends this run on purpose."""
+        root = as_config_mapping(self.config, path="configuration")
+        run = require_config_mapping(root, "run", path="configuration")
+        return bool(run.get("dry_run")) or bool(run.get("fast_dev_run"))
 
     def optimizer_param_groups(self) -> list[dict[str, Any]] | None:
         """Optional parameter groups for the optimizer."""

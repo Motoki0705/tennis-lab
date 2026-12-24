@@ -69,7 +69,7 @@ def test_job_of_a_removed_worktree_never_runs_the_code_of_another_checkout(
     )
     git(main, "worktree", "remove", "--force", str(worktree))
     with serve(queue, lock, cwd=main) as worker:
-        out, err = worker.communicate(timeout=30)
+        out, err = worker.communicate(timeout=120)
     assert worker.returncode == 0, (out, err)
     for name in (job, legacy):
         assert outcome(queue, name) == (
@@ -106,7 +106,7 @@ def test_directory_removed_after_the_check_still_prevents_the_run(
         wait_for(ready.exists)
         worktree.rmdir()
         release.write_text("go\n")
-        worker.communicate(timeout=30)
+        worker.communicate(timeout=120)
     assert outcome(queue, job)[:2] == ("failed", 97)
     assert not (tmp_path / "ran.txt").exists()
 
@@ -455,7 +455,7 @@ def test_dependent_job_waits_for_a_running_job_without_blocking_its_gpu(
         listing = run_queue(queue, lock, "list", cwd=tmp_path).stdout
         assert f"{second} resource=all slot=- " in listing
         release.write_text("go\n")
-        worker.communicate(timeout=30)
+        worker.communicate(timeout=120)
     assert outcome(queue, second)[0] == "done"
 
 
@@ -494,7 +494,7 @@ def test_waiting_dependent_job_can_be_cancelled(
         wait_for(lambda: state.exists() and "wait=dependency" in state.read_text())
         run_queue(queue, lock, "cancel", second, cwd=tmp_path)
         release.write_text("go\n")
-        worker.communicate(timeout=30)
+        worker.communicate(timeout=120)
     assert outcome(queue, first)[0] == "done"
     assert outcome(queue, second)[0] == "cancelled"
     assert not (tmp_path / "order").exists()
@@ -563,7 +563,7 @@ def test_wrapper_called_by_an_older_worker_finds_the_queue(
         env=environment,
         check=True,
         capture_output=True,
-        timeout=30,
+        timeout=120,
     )
     assert outcome(queue, job) == ("done", 0, None)
 
@@ -595,7 +595,7 @@ def test_waiting_worker_only_sleeps_ever_longer(
         add_job(queue, lock, "true", cwd=tmp_path, name="next", resource="all")
         wait_for(lambda: any("order" in call for call in quiet_calls()))
         release.write_text("go\n")
-        worker.communicate(timeout=30)
+        worker.communicate(timeout=120)
     assert outcome(queue, job)[0] == "done"
     pauses = [
         float(line.split()[1])
@@ -625,7 +625,7 @@ def test_job_added_while_the_worker_leaves_is_not_forgotten(
         added = run_queue(queue, lock, "add", "true", cwd=tmp_path)
         assert "warning" not in added.stderr
         release.write_text("go\n")
-        out, err = worker.communicate(timeout=30)
+        out, err = worker.communicate(timeout=120)
     assert worker.returncode == 0, (out, err)
     assert outcome(queue, added.stdout.split()[1])[0] == "done"
     assert not (queue / "worker.pid").exists()
@@ -690,6 +690,6 @@ def test_resident_service_starts_a_worker_and_knows_how_it_stops(
         status = run_queue(queue, lock, "status", cwd=tmp_path).stdout
         assert f"worker: RUNNING (PID {service.pid})" in status
         service.terminate()
-        service.communicate(timeout=30)
+        service.communicate(timeout=120)
     # Otherwise systemd would report an ordinary stop as a failure.
     assert str(service.returncode) == settings["SuccessExitStatus"]

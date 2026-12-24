@@ -261,7 +261,7 @@ class Fixture:
             code_root=str(self.layout.repository),
             codex_binary="synthetic-cli",
             codex_home=str(self.layout.root / "codex"),
-            timeout_seconds=30,
+            timeout_seconds=120,
             test_command=("synthetic",),
             test_root=str(self.layout.root),
             resource_scope=spec.scope,

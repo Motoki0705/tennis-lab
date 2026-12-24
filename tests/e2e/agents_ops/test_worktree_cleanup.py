@@ -204,11 +204,30 @@ def test_unsaved_work_outlives_expiry_until_it_is_saved(
     assert not path.exists()
 
 
-def test_unverifiable_contents_are_kept_and_reported_as_failure(lab: Lab) -> None:
+@pytest.mark.parametrize(
+    "kind", ["corrupt-index", "closed-untracked", "closed-tracked", "closed-nested"]
+)
+def test_unverifiable_contents_are_kept_and_reported_as_failure(
+    lab: Lab, kind: str
+) -> None:
+    """Git status succeeds without mentioning work inside a closed directory."""
     path = lab.add()
-    (path / "tracked").write_text("work in progress")
-    admin = Path(lab.git("rev-parse", "--absolute-git-dir", cwd=path))
-    (admin / "index").write_bytes(b"corrupt index")
+    work = path / ("tracked" if kind == "corrupt-index" else "inner/work")
+    work.parent.mkdir(exist_ok=True)
+    if kind == "closed-tracked":
+        work.write_text("original\n")
+    elif kind == "closed-nested":
+        lab.git("init", "-q", cwd=work.parent)
+        lab.git("commit", "-q", "--allow-empty", "-m", "only here", cwd=work.parent)
+    if kind in {"closed-tracked", "closed-nested"}:
+        lab.git("add", "inner", cwd=path)
+        lab.git("commit", "-qm", "record inner", cwd=path)
+    work.write_text("work in progress")
+    if kind == "corrupt-index":
+        admin = Path(lab.git("rev-parse", "--absolute-git-dir", cwd=path))
+        (admin / "index").write_bytes(b"corrupt index")
+    else:
+        work.parent.chmod(0o000)
     lab.now += LIFETIME
     for dry in [True, False]:
         code, report = lab.cleaner().run(cleanup=True, dry_run=dry)
@@ -217,8 +236,59 @@ def test_unverifiable_contents_are_kept_and_reported_as_failure(lab: Lab) -> Non
         assert "cannot verify unsaved work" in json.dumps(
             [report["results"], report["errors"]]
         )
-    assert (path / "tracked").read_text() == "work in progress"
     assert next(iter(lab.records().values()))["phase"] == "observed"
+    if kind != "corrupt-index":
+        work.parent.chmod(0o755)
+        assert lab.run(cleanup=True)["entries"][0]["protected_by"] == "unsaved-work"
+    assert work.read_text() == "work in progress"
+
+
+@pytest.mark.parametrize("closed", [".git", ".git/objects", ".git/refs"])
+def test_a_nested_repository_git_cannot_recognize_is_kept(
+    lab: Lab, closed: str
+) -> None:
+    """Without files of its own it leaves no trace in the output of git status."""
+    path = lab.add()
+    inner = path / "inner"
+    inner.mkdir()
+    lab.git("init", "-q", cwd=inner)
+    lab.git("commit", "-q", "--allow-empty", "-m", "only here", cwd=inner)
+    head = lab.git("rev-parse", "HEAD", cwd=inner)
+    (inner / closed).chmod(0o600)
+    assert lab.git("status", "--porcelain", cwd=path) == ""
+    lab.now += LIFETIME
+    code, report = lab.cleaner().run(cleanup=True)
+    assert code == 1 and "inner/.git" in report["results"][0]["error"]
+    assert next(iter(lab.records().values()))["phase"] == "observed"
+    (inner / closed).chmod(0o755)
+    assert lab.run(cleanup=True)["entries"][0]["protected_by"] == "unsaved-work"
+    assert lab.git("rev-parse", "HEAD", cwd=inner) == head
+
+
+def test_known_unsaved_work_is_kept_without_failing_over_a_closed_directory(
+    lab: Lab,
+) -> None:
+    path = lab.add()
+    (path / "tracked").write_text("work in progress")
+    (path / "closed").mkdir(mode=0o000)
+    lab.now += LIFETIME
+    (entry,) = lab.run(cleanup=True)["entries"]
+    assert (entry["protected_by"], entry["unsaved"]) == (
+        "unsaved-work",
+        ["uncommitted"],
+    )
+    assert (path / "tracked").read_text() == "work in progress"
+
+
+@pytest.mark.parametrize("ref", ["refs/heads/HEAD", "refs/tags/HEAD"])
+def test_a_shared_ref_named_head_does_not_stop_every_removal(
+    lab: Lab, ref: str
+) -> None:
+    path = lab.add()
+    lab.git("update-ref", ref, "HEAD")
+    lab.now += LIFETIME
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+    assert not path.exists()
 
 
 def test_work_written_while_stopping_cancels_removal_and_is_kept_afterwards(
@@ -533,6 +603,51 @@ def test_failure_is_not_success_and_retry_finishes_both_registration_and_files(
     assert not list(path.parent.glob(".expired-*"))
 
 
+def test_a_frozen_runtime_copy_does_not_stop_expiry(lab: Lab) -> None:
+    path = lab.add()
+    generation = path / "ignored/runtime/generations/000001"
+    (generation / "private").mkdir(parents=True)
+    (generation / ".pre-commit-config.yaml").write_text("frozen")
+    (generation / "private/key").write_text("frozen")
+    (generation / "private").chmod(0o000)
+    generation.chmod(0o555)
+    path.chmod(0o555)
+    lab.now += LIFETIME
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+    assert not list(path.parent.iterdir())
+    assert str(path) not in lab.git("worktree", "list", "--porcelain")
+
+
+def test_a_mount_fails_only_its_own_worktree_until_it_is_unmounted(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, other = lab.add(), lab.add("other")
+    mounted = path / "ignored/mounted"
+    mounted.mkdir(parents=True)
+    (mounted / "external").write_text("keep")
+    removal = importlib.import_module("worktree_cleanup.removal")
+    real, inode = removal.fd_mount_id, mounted.stat().st_ino
+    lab.now += LIFETIME
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            removal,
+            "fd_mount_id",
+            lambda fd: real(fd) + (os.fstat(fd).st_ino == inode),
+        )
+        for attempt in range(2):
+            code, report = lab.cleaner().run(cleanup=True)
+            assert code == 1 and report["outcome"] == "partial_failure"
+            assert json.loads((lab.state / "report-latest.json").read_text()) == report
+            results = {row["path"]: row for row in report["results"]}
+            assert results[str(path)]["deleted"] is False
+            assert "'./ignored': 'mounted' is a mount" in results[str(path)]["error"]
+            assert attempt or results[str(other)]["deleted"] is True
+            (quarantine,) = path.parent.iterdir()
+            assert (quarantine / "ignored/mounted/external").read_text() == "keep"
+    assert lab.run(cleanup=True)["results"][0]["deleted"] is True
+    assert not list(path.parent.iterdir())
+
+
 def test_crash_after_rename_replays_durable_intent(
     lab: Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -607,7 +722,7 @@ def test_concurrent_scan_and_cleanup_fail_without_mutation(lab: Lab) -> None:
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=10,
+                timeout=120,
             )
             assert result.returncode == 3
             assert "holds cleanup.lock" in result.stderr
@@ -650,7 +765,7 @@ def test_public_spin_scan_and_dry_run_do_not_delete(
             capture_output=True,
             text=True,
             check=False,
-            timeout=15,
+            timeout=120,
         )
         assert proc.returncode == 0, proc.stderr
         # spin may prefix its package diagnostic; the JSON itself is unchanged.

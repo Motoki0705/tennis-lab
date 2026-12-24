@@ -1,53 +1,65 @@
 ---
 name: tennis-drive
-description: Manage tennis-lab datasets, checkpoints, and experiment artifacts on Google Drive through a JSON CLI. Use for finding, transferring, verifying, inventorying, reorganizing, or explicitly trashing project storage, and when preparing Colab inputs or recovering outputs.
+description: Find, read, transfer, verify, and organize tennis-lab datasets, checkpoints, and experiment artifacts on Google Drive through one CLI. Use for looking up or reading files on Drive, downloading results, uploading outputs, inventorying, reorganizing, or explicitly trashing project storage, and when preparing Colab inputs or recovering outputs.
 ---
 
 # Tennis Lab Drive
 
-Drive管理方針の正本は [references/storage-policy.md](references/storage-policy.md)。
-新しい配置、資産の採用、整理・移行、保持方針を判断する前に読む。
-ローカルのタスク出力規約は同文書から参照する。規約を別READMEへ複製しない。
+入口は `scripts/drive.py` だけ。repo rootかworktreeから、下の形でそのまま実行できる。
+pathはすべてDriveの `tennis_lab/` からの相対path。認証設定やPythonの指定は要らない。
 
-入口は、このスキルの `scripts/drive.py`。repo rootからは次のように呼ぶ。
+## よく使う操作
 
 ```bash
-.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py \
-  --rclone-config "$HOME/.config/tennis-lab/rclone-drive.conf" list --path .
+# 見る・探す・読む（複数をまとめて指定できる）
+.agents/skills/tennis-drive/scripts/drive.py list outputs/court_detection ckpt
+.agents/skills/tennis-drive/scripts/drive.py search best.ckpt '*.safetensors' --path outputs
+.agents/skills/tennis-drive/scripts/drive.py cat outputs/task/run-id/status.json outputs/task/run-id/stdout.log --tail 40
+
+# 取得する・保存する
+.agents/skills/tennis-drive/scripts/drive.py download outputs/task/run-id ./recovered/run-id
+.agents/skills/tennis-drive/scripts/drive.py download outputs/task/run-id ./recovered/run-id --include metrics.json checkpoints/best '*.yaml'
+.agents/skills/tennis-drive/scripts/drive.py upload ./recovered/run-id outputs/task/run-id
+.agents/skills/tennis-drive/scripts/drive.py verify ./recovered/run-id outputs/task/run-id
 ```
 
-Python標準ライブラリと認証済みのrcloneを使う。Colabでは利用可能なPythonで同じスクリプトを実行できる。
-認証設定の指定方法と結果の確認は [接続設定](references/commands.md#接続設定) を読む。
-設定内容を会話・ログ・成果物へ出さない。
-初回設定・専用OAuthへの移行は [references/authentication.md](references/authentication.md)。
-既定rootは `gdrive:tennis_lab`。`TENNIS_LAB_DRIVE_REMOTE` または `--remote-root remote:project-root` で明示的に変えられる。
+- **`list`** は1階層だけ表示する。深く見るときは `--max-depth N` か `--recursive`。
+- **`search`** は名前の一部で探す（大文字・小文字は区別しない）。`*` を含めると名前全体、`/` を含めるとpathと照合する。
+- **`cat`** は保存せずに中身を読む。1MiBを超えるファイルには `--tail 行数` か `--head 行数` を付ける。
+- **`download` / `upload`** のコピー先には、親フォルダではなく新しい正確な名前を書く。
+  内容は毎回照合する。中断・失敗したら同じコマンドで続きから再開する。
+- **`--include`** は、ファイル名、pathの末尾、globで選ぶ。フォルダを書くと中身を全部選ぶ。何本でも1回で取得する。
+- コピー先の内容が違うときは、何も変えずに止まる。`--overwrite` は違うファイルだけを置き換え、余分なファイルは残す。
 
-## 操作の選び方
+小さな操作は2〜6秒。転送は毎秒4〜7MB程度で、回線が混むと1MBを下回る。数百MB以上はバックグラウンドで実行する（1分ごとに進捗をstderrへ出す）。
 
-- 発見: `list` / `search` で相対pathとDrive IDを確認。`inspect` はファイル情報やディレクトリの総容量を返す。
-- 準備: `mkdir` で保存先ディレクトリを作る。例は [操作例](references/commands.md#操作例)。
-- 転送: `upload` / `download` に正確なコピー先を指定し、通常は `--verify` を付ける。
-- 閉じたdirectoryの一括回収・再照合: `download-tree`。repoで固定した期待値は `--manifest-pins`、照合済みのローカルmanifestは `--expected-manifest`、ローカルの進捗は `--progress-file` で指定する。[一括取得・照合](references/commands.md#閉じたdirectoryの一括取得照合)を読む。
-- 回収: ユーザーの依頼に応じて対象を選び、`download --verify`。全量ローカル回収を既定にしない。
-- 整理: `inventory --output ...` で変更前の記録を残す。`copy` / `move` は検証付きで、既存先へ上書き・結合しない。改名も `move`。
-- 削除: 明示的に依頼された対象だけ `trash`。ディレクトリには対象subtreeを示す `--recursive` が必要。ゴミ箱の全削除・期限による自動削除は行わない。
-- 容量: `quota` / `inspect`。使い分けは [容量の範囲](references/commands.md#容量の範囲)。
+## 結果の読み方
 
-引数・復旧手順は [references/commands.md](references/commands.md) を必要時に読む。
-各コマンドの `--help` を使い、未対応のフラグを推測しない。
+`list` / `search` / `cat` はテキスト（正確なサイズとIDが必要なら `--json`）。それ以外の結果と、すべての失敗はJSON。
 
-## 結果の扱い
+| 終了コード | 意味 | 次にすること |
+|---|---|---|
+| 0 | 成功。転送では `verified: true` が照合済みの印 | |
+| 1 | 操作の失敗 | `error` を読む。pathの間違いなら `names_there` に実在する名前が出る |
+| 2 | 引数の誤り | `usage` に正しい形が出る |
+| 3 | `verify` の不一致 | `changed` などに違うファイルが出る |
 
-既定stdoutはJSON（`schema_version: 1`）、転送ログはstderr。終了コード0が成功、
-1が操作失敗、2が引数エラー、3が `verify` の不一致。`planned` は未実行、`verified` は実際の内容確認を表す。
+## 守ること
 
-対象の特定と `--expected-id` は [同名pathと同一性確認](references/commands.md#同名pathと同一性確認) を読む。
+- 削除は、明示的に依頼された対象だけを `trash` でゴミ箱へ移す。ゴミ箱は空にしない。
+- 確定した入力データやcheckpointは上書きせず、新しい版のpathへ保存する。
+- 実行中のjobは、checkpoint・ログ・設定を途中でもDriveへ保存する。終了時の一括転送だけにしない。
+- 認証設定の中身を、会話・ログ・成果物へ出さない。
+- Google Docsなどハッシュを持たないファイルは照合できないため、転送の対象にしない。
 
-タイムアウトや途中失敗では [失敗後の復旧](references/commands.md#失敗後の復旧) を読む。
-内容ハッシュを得られないファイルは未検証として扱う。Google Docs等の編集・変換はこのraw-file操作の対象外。
+## 必要なときに読むもの
 
-## Colabとの連携
-
-学習中からDriveへcheckpoint・ログ・設定を保存する。終了時の一括転送だけにしない。
-共通training runnerの `run.artifact_store` を使うときも、保存先とrun IDを明示する。
-Colabの起動・環境・実行はColabスキルが担当し、Driveの配置判断はこのスキルに集約する。
+| したいこと | 読む文書 |
+|---|---|
+| 置き場所・版・保持を決める、整理や移行をする | [Driveの管理方針](references/storage-policy.md)（配置の正本。他のREADMEへ複製しない） |
+| `copy` `move` `mkdir` `trash` `inventory` `quota` `inspect` を使う | [整理と記録](references/commands.md#整理と記録) |
+| 固定manifestと照合してフォルダを取得する（`download-tree`） | [閉じたdirectoryの一括取得・照合](references/commands.md#閉じたdirectoryの一括取得照合) |
+| 別の認証設定や保存先を使う | [接続設定](references/commands.md#接続設定) |
+| 転送が失敗・中断した | [失敗後の復旧](references/commands.md#失敗後の復旧) |
+| 認証の初回設定・更新をする | [専用OAuth接続](references/authentication.md) |
+| Colabでジョブを動かす | [tennis-colab](../tennis-colab/SKILL.md)（配置の判断はこのスキルに従う） |

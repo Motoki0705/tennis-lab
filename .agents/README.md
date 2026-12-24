@@ -46,13 +46,14 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 |---|---|
 | [研究用実行](ops/lib/README.md) | 文献調査、コーパス、動画評価の読み取り専用プロファイルと、runner疎通・引用読解のagy設定 |
 | [ops/lib/opsproc.py](ops/lib/opsproc.py) | ops job 共通のサブプロセス実行。agent はプロセスグループごと起動・停止し、子孫プロセスを残さない |
-| [ops/ops_control/](ops/ops_control/README.md) | `spin ops` の対象表と実処理。運用unitの状態・導入・対象ごとのON/OFF・単発実行・ログを扱う |
-| [ops/install_units.sh](ops/install_units.sh) | `spin ops install` が使うunit導入処理。`ops/*/systemd/` を `~/.config/systemd/user` へリンクしdaemon-reloadする。有効化は `spin ops on <target>` |
+| [ops/ops_control/](ops/ops_control/README.md) | `tl ops` の対象表と実処理。運用unitの状態・導入・対象ごとのON/OFF・単発実行・ログを扱う |
+| [ops/install_units.sh](ops/install_units.sh) | `tl ops install` が使うunit導入処理。`ops/*/systemd/` を `~/.config/systemd/user` へリンクしdaemon-reloadする。有効化は `tl ops on <target>` |
 | [ops/native/](ops/native/README.md) | 独立 Launcher・Supervisor の世代契約、ビルドと手動復旧 |
 | [ops/runtime/](ops/runtime/README.md) | `tl` の入口登録（`entries.json`）と、Launcher 経由でない起動を拒否する Python 運用 runtime |
 | [ops/git_sync/](ops/git_sync/README.md) | メインcheckoutの `main` を30分ごとに `origin/main` へfast-forwardするuser timer |
 | [ops/cleanup/](ops/cleanup/README.md) | worktreeを持たないmerge済みbranchの自動削除と、期限前のcleanなworktreeの手動削除・候補一覧 |
 | [ops/storage_tier/](ops/storage_tier/README.md) | D:作業実体とE:正本ミラーの配置規約、SHA-256照合・手動取得・atimeによる単位削除と日次user timer |
+| [ops/web_backup/](ops/web_backup/README.md) | 本番 Web の DB を毎日 D: の外へ保存する user timer と、復旧の手順 |
 | [ops/d_capacity/](ops/d_capacity/README.md) | 物理D:の空き監視、queue・agentの新規起動判定、Windows通知 |
 | [ops/training_queue/](ops/training_queue/systemd/tennis-lab-gpu-queue.service) | ローカルGPUの[training queue](skills/training-queue/SKILL.md#resident-service)を常駐させるuser service |
 | [ops/worktree_cleanup/](ops/worktree_cleanup/README.md) | `.claude/worktrees/` のうち、未保存の作業も保護ロックもないworktreeを、作成から保持期間の経過後に期限削除する |

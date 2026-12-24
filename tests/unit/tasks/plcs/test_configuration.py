@@ -12,7 +12,10 @@ from src.tasks.plcs.configuration import (
     PLCSAnalysisRuntimeConfig,
     PLCSTrainingConfig,
 )
-from src.tasks.plcs.generate_dataset.config import PLCSGenerationConfig
+from src.tasks.plcs.generate_dataset.config import (
+    PLCSGenerationConfig,
+    resolve_generation_paths,
+)
 from src.utils.configuration import (
     PathContractError,
     PathRole,
@@ -58,6 +61,14 @@ def test_generation_regressor_follows_external_body_model_root(tmp_path: Path) -
     runtime = PLCSGenerationConfig.from_config(cfg)
     assert runtime.external_assets.smplh_model_path == tmp_path / "licensed-models/body_models/smplh"
     assert runtime.external_assets.coco17_regressor_path == tmp_path / "licensed-models/body_models/gvhmr/smpl_coco17_J_regressor.pt"
+
+
+@pytest.mark.parametrize("config_name", ["generate_dataset", "train_chunked", "train_chunked_gan"])
+def test_motion_files_are_read_from_the_data_root(tmp_path: Path, config_name: str) -> None:
+    resolved = resolve_generation_paths(_config(tmp_path, config_name))
+    paths = [Path(path) for source in resolved.motion_sources.values() for path in source.paths]
+    assert paths
+    assert all(path.parent == tmp_path / "data/ACCAD" for path in paths)
 
 
 def test_analysis_output_is_explicitly_output_root_relative(tmp_path: Path) -> None:

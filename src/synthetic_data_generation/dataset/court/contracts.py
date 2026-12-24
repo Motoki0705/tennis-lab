@@ -25,7 +25,11 @@ from src.synthetic_data_generation.dataset.court.schema import (
     COURT_SAMPLE_SCHEMA_V3,
     CourtDatasetSchemaVersion,
 )
-from src.synthetic_data_generation.scene_contract import RigidTransform, SceneCamera
+from src.synthetic_data_generation.scene_contract import (
+    RigidTransform,
+    SceneCamera,
+    within_atol,
+)
 
 if TYPE_CHECKING:
     from src.synthetic_data_generation.configuration import CourtSamplingPolicy
@@ -1231,7 +1235,7 @@ class PlannedCourtSample:
             name="camera_center_scene_m",
         )
         actual = self.camera.camera_to_scene.matrix()[:3, 3]
-        if not np.allclose(actual, center, atol=1.0e-9, rtol=0.0):
+        if not within_atol(actual, center, atol=1.0e-9):
             raise ValueError("camera_center_scene_m disagrees with camera_to_scene.")
         if self.camera.camera_id != self.sample_id:
             raise ValueError("The NHT camera ID must equal the stable sample ID.")
@@ -1321,12 +1325,7 @@ class CourtDatasetPlan:
             previous = variant_centers.setdefault(
                 path_key, sample.camera_center_scene_m
             )
-            if not np.allclose(
-                previous,
-                sample.camera_center_scene_m,
-                atol=1.0e-9,
-                rtol=0.0,
-            ):
+            if not within_atol(previous, sample.camera_center_scene_m, atol=1.0e-9):
                 raise ValueError(
                     "Target variants in one trajectory group changed camera-centre path."
                 )
@@ -1497,7 +1496,7 @@ class PlannedCourtSampleV2:
             name="camera_center_scene_m",
         )
         actual = self.camera.camera_to_scene.matrix()[:3, 3]
-        if not np.allclose(actual, center, atol=1.0e-9, rtol=0.0):
+        if not within_atol(actual, center, atol=1.0e-9):
             raise ValueError("camera_center_scene_m disagrees with camera_to_scene.")
         if self.camera.camera_id != self.sample_id:
             raise ValueError("The NHT camera ID must equal the stable sample ID.")
@@ -1611,12 +1610,7 @@ class CourtDatasetPlanV2:
                 path_key,
                 sample.camera_center_scene_m,
             )
-            if not np.allclose(
-                previous,
-                sample.camera_center_scene_m,
-                atol=1.0e-9,
-                rtol=0.0,
-            ):
+            if not within_atol(previous, sample.camera_center_scene_m, atol=1.0e-9):
                 raise ValueError(
                     "Target variants in one trajectory group changed camera-centre path."
                 )

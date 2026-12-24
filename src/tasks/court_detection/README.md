@@ -102,6 +102,8 @@ DINOv3の学習方法は`training=lora`や`model.encoder.train_mode`で設定で
 
 `pose_supervision_mask`によりpose loss・pose metric・任意のKP–pose consistencyは
 合成サンプルだけを対象にします。実画像にposeのゼロ教師を補いません。
+評価対象が1件もない指標は、0ではなく出力なしにします。例えば実画像だけのvalidationでは、
+pose誤差を記録せず`pose_sample_count=0`を残します。KP距離の対象点数は`kp_visible_point_count`です。
 pose教師が必要な合成サンプルで欠落していたら、モデル・worker構築前に失敗します。
 pose学習では`data/augmentation=pose_safe`を使用します。
 `preserve_fx_fy=true`ではpose教師の有無によらず、実画像・合成のtrain/evalすべてを
@@ -212,7 +214,11 @@ KPだけのPROSACは、USACの向き判定に対応して元のテンプレー�
 監査JSON・tennis_sceneのcourt_kp診断へ引き継ぎます。
 下流の採用点数`max_kp`は4〜8です。`downstream_keypoints()`は再投影14点と
 画像内validityを返し、失敗時はゼロ座標・全不可視です。
-raw KPは原画像pixel、raw LINEはnative gridで、結果は両サイズを保持します。
+raw KPは原画像pixel、raw LINEはnative gridで、結果は両サイズと、native gridの画素を
+原画像へ戻す対応`source_from_model`を保持します。点も密なmapもこの対応で戻します。
+両サイズの比だけでは戻せません。画像の端どうしを合わせる縮小と、左上の画素の中心を
+合わせる縮小では、同じ倍率`s`でも位置が`0.5 * (1 / s - 1)` pixelずれるためです
+（1280→512で0.75 pixel）。
 
 `CourtLinePredictor`などのhead別APIは同じforward経路へ委譲します。
 LINEだけの利用は`predict(rgb, heads=("line",), postprocess="none")`と明示します。

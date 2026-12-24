@@ -197,7 +197,10 @@ class TrainingInputs:
             name = spec.name
             root = resolve(spec.root)
             dataset = BallDataset(
-                root, name, expected_digest=None if expected is None else expected[name]
+                root,
+                name,
+                expected_digest=None if expected is None else expected[name],
+                clip_ids=spec.clip_ids,
             )
             self.datasets[name] = dataset
             self.roots[spec.root] = str(root)

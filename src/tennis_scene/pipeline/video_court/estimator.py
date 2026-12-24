@@ -9,7 +9,6 @@ from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, replace
 from functools import lru_cache
-from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, cast
 
@@ -33,6 +32,7 @@ from src.tasks.court_detection.geometry.video_shared.observations import (
     clustered_initializers,
     measure_frame,
 )
+from src.utils.processes import spawn_pool
 from src.utils.video import read_video_frame
 
 PROFILE = 'temporal_rgb_candidate_consensus_v1'
@@ -126,7 +126,7 @@ def estimate_camera(*, camera: str, size_wh: tuple[int, int], sources: dict[str,
 
     proposals = []
     bootstrap_reports = []
-    with ProcessPoolExecutor(max_workers=request['workers'], mp_context=get_context('spawn')) as executor:
+    with spawn_pool(request['workers']) as executor:
         tasks = [(seed, clip, frame) for seed in initializers for clip, frame in bootstrap]
         for task, measured in zip(tasks, measure_tasks(executor, tasks), strict=True):
             seed, clip, frame = task
@@ -145,7 +145,7 @@ def estimate_camera(*, camera: str, size_wh: tuple[int, int], sources: dict[str,
     LOGGER.info('Shared court %s: %d RGB initializers, %d fit frames each', camera, len(refined), len(fit_frames))
     solutions = []
     solution_reports = []
-    with ProcessPoolExecutor(max_workers=request['workers'], mp_context=get_context('spawn')) as executor:
+    with spawn_pool(request['workers']) as executor:
         for seed in refined:
             tasks = [(seed, clip, frame) for clip, frame in fit_frames]
             measured_frames = list(measure_tasks(executor, tasks))

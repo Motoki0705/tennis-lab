@@ -17,19 +17,23 @@ from src.tennis_scene.pipeline.storage.codec import encode_value
 from src.utils.checksum import dual_sha256
 
 
+def publish_payload(root: Path, node: str, schema: str, version: int, value: Any, dependencies: dict[str, Any]) -> dict[str, Any]:
+    directory = root / node.replace("/", "_")
+    directory.mkdir()
+    arrays: dict[str, Any] = {}
+    payload = encode_value(value, directory, arrays)
+    descriptor = {"node": node, "artifact_id": node, "output_schema": schema, "output_version": version, "source_sha256": "a" * 64, "payload": payload, "arrays": arrays, "dependencies": dependencies, "provenance": {"origin": "inference"}}
+    path = directory / "descriptor.json"
+    path.write_text(json.dumps(descriptor))
+    return {"artifact_id": node, "schema": schema, "version": version, "path": str(path.relative_to(root)), "sha256": dual_sha256(path)}
+
+
 @pytest.fixture
 def snapshot(tmp_path: Path, request: pytest.FixtureRequest) -> Path:
     references: dict[str, Any] = {}
 
     def publish(node: str, schema: str, version: int, value: Any, dependencies: dict[str, Any]) -> None:
-        directory = tmp_path / node.replace("/", "_")
-        directory.mkdir()
-        arrays: dict[str, Any] = {}
-        payload = encode_value(value, directory, arrays)
-        descriptor = {"node": node, "artifact_id": node, "output_schema": schema, "output_version": version, "source_sha256": "a" * 64, "payload": payload, "arrays": arrays, "dependencies": dependencies, "provenance": {"origin": "inference"}}
-        path = directory / "descriptor.json"
-        path.write_text(json.dumps(descriptor))
-        references[node] = {"artifact_id": node, "schema": schema, "version": version, "path": str(path.relative_to(tmp_path)), "sha256": dual_sha256(path)}
+        references[node] = publish_payload(tmp_path, node, schema, version, value, dependencies)
 
     publish("player_association", "person_identities", 3, {"camera_ids": ["cam0"], "local_track_ids": np.array([[42]], np.int64), "player_ids": np.array([[[7, 7, 7, 7, -1]]], np.int64)}, {})
     observed = np.array([[[True], [True], [False], [True], [True]]])

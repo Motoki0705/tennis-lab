@@ -118,6 +118,7 @@
     "no_return_contact": "返球の記録とダブルフォルトの有無からエースか判定した",
     "opponent_half_geometry": "相手コートでの着地点から打球結果を判定した",
     "out_call_followed_by_serve": "アウト判定の後にサーブが続いたためフォルトとした",
+    "outgoing_flight_speed": "補った軌道の打った直後の動きから球速を求めた",
     "outside_play_no_contact": "全カメラでボールがプレー中でない区間の打球を除いた",
     "own_court_bounce_failure": "自分のコートに落ちた打球をミスとした",
     "point_contact_order": "打球順からレシーブとラリーを区別した",

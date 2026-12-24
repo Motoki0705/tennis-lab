@@ -258,6 +258,11 @@ def run_visualization(cfg: RuntimeConfig) -> int:
         )
     ):
         raise ValueError("Visualization normalization must match the saved checkpoint preprocessing.")
+    if cfg.image_size_hw != predictor.image_size_hw:
+        raise ValueError(
+            f"data.image_size {cfg.image_size_hw} must match the input size of the "
+            f"checkpoint's training {predictor.image_size_hw}."
+        )
     predictions = predict_clip(
         predictor=predictor,
         clip=clip,
