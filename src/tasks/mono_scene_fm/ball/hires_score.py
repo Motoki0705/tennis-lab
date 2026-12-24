@@ -16,7 +16,7 @@ from ..generate_dataset.inputs import Arrays, resize_pixels
 from ..training.data import read_teacher
 from .audit import TEACHER, summarize
 from .build import select
-from .hires import DEFAULTS, path, points
+from .hires import DEFAULTS, highest, path, points
 from .hires_run import identity, read, seed_peaks
 from .hires_seed import SEED_SHA
 
@@ -99,6 +99,7 @@ def score(
                 if name == "current":
                     peaks = seed_peaks(seed, row)
                     tracks["input"] = select(*peaks, frame)
+                    tracks["top"] = at_times(highest(peaks), frame)
                     tracks["dp"] = at_times(points(peaks, path(peaks)), frame)
                 else:
                     meta = identity(name, source.video(row), row)

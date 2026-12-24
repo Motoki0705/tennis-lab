@@ -6,6 +6,7 @@ from pathlib import Path
 
 from src.tennis_scene.analytics.ingest.input_files import json_object
 
+from ..ball.store import BALL_VERSIONS
 from .flow import FeatureSpec, FlowConfig
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
@@ -67,6 +68,6 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
         )
         if (result[name].train_clips is not None) != (name == "e019-vjepa-half"):
             raise ValueError("Only E019 must select the half training split")
-        if (result[name].ball_version is not None) != (name == "e016-vjepa-fm-ai2d"):
-            raise ValueError("Only the E016 reference must select AI ball inputs")
+        if result[name].ball_version != BALL_VERSIONS.get(name):
+            raise ValueError("Unexpected ball_version for experiment")
     return result

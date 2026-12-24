@@ -95,7 +95,7 @@ class FlowConfig(BaseModel):
     ball_2d: bool = False
     ball_feedback: bool = False
     # Omission preserves the original detector and serialized checkpoints.
-    ball_version: Literal["m001-ball-ai2d-v1"] | None = Field(
+    ball_version: Literal["m001-ball-ai2d-v1", "m001-ball-a1024dp-v1"] | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
 

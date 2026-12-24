@@ -13,8 +13,8 @@ from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import save_json
 
 from ..ball.audit import TEACHER
+from ..ball.store import DP_VERSION, BallStore
 from ..ball.store import MANIFEST_SHA as BALL_SHA
-from ..ball.store import BallStore
 from ..features.inputs import INPUT_SHA, Row, VideoInputs
 from ..generate_dataset.dataset import publish
 from ..models.state import Scene
@@ -86,6 +86,7 @@ def summarize(
     hashes: Row,
     *,
     anchor: bool = True,
+    ball_sha: str = BALL_SHA,
 ) -> Row:
     before, after = stratified(raw), stratified(refined)
     save_json(dict(development_only=True, **before), directory / "before.json")
@@ -96,7 +97,7 @@ def summarize(
         inputs_sha256=INPUT_SHA,
         teacher_sha256=TEACHER,
         skeleton_sha256=SKELETON_SHA,
-        ball_sha256=BALL_SHA,
+        ball_sha256=ball_sha,
         weights_sha256=WEIGHTS_SHA,
         body_sha256=body_sha,
         predictions_sha256=hashes,
@@ -119,6 +120,10 @@ def main() -> None:
     parser.add_argument("--ckpt", type=Path, default=Path("ckpt"))
     parser.add_argument("--skeleton-dir", type=Path)
     parser.add_argument("--ball-dir", type=Path)
+    parser.add_argument("--ball-version", choices=[DP_VERSION])
+    parser.add_argument(
+        "--val-only", action="store_true", help="Use the E020 val audit subset"
+    )
     parser.add_argument(
         "--no-anchor",
         action="store_true",
@@ -131,7 +136,9 @@ def main() -> None:
     if {p.name for p in args.predictions.glob("*.npz")} != {r["file"] for r in rows}:
         raise ValueError("Expected exactly the 44 val predictions")
     poses = SkeletonStore(source, args.skeleton_dir)
-    balls = BallStore(source, args.ball_dir)
+    balls = BallStore(
+        source, args.ball_dir, version=args.ball_version, val_only=args.val_only
+    )
     post = Post2(args.ckpt, args.weights, anchor=not args.no_anchor)
     labels = FileRef(
         source.inputs.parent / "teacher/manifest.json", TEACHER
@@ -151,7 +158,13 @@ def main() -> None:
             raw.append(before)
             refined.append(after)
         result = summarize(
-            directory, raw, refined, post.body_sha256, hashes, anchor=post.anchor
+            directory,
+            raw,
+            refined,
+            post.body_sha256,
+            hashes,
+            anchor=post.anchor,
+            ball_sha=balls.digest,
         )
     for key in PRIMARY:
         print(f"{key}  {result['before'][key]:.5f} -> {result['after'][key]:.5f}")

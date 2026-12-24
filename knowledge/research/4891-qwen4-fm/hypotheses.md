@@ -20,7 +20,7 @@
 | H004 | FM で x0 を直接予測し速度に対応する重みを使うと選手の震えが減る。時系列損失の追加効果も測る。 | 未検証 | 予測対象と損失の影響を分ける | [E017](experiments/E017.md)・[Less Noise, More Motion](https://arxiv.org/abs/2611.38246)・[E007](experiments/E007.md) |
 | H005 | 一部の更新で映像特徴を全時刻隠すと、2D 観測を生かして 3D 誤差が減る。 | 未検証 | 映像に頼り過ぎる可能性を調べる | [E018](experiments/E018.md)・[CropDrop](https://arxiv.org/abs/2512.19528) |
 | H006 | 更新数をそろえても、学習を 44 本から 22 本に減らすと誤差が増える。 | 未検証 | 少量データでの感度を測る。増量効果の診断用 | [E019](experiments/E019.md)・[Training FM](https://arxiv.org/abs/2603.06454)・#4891 追加合意（12 月 24 日） |
-| H007 | 元映像の切り出しで小さな球を再検出すると、接触付近の見落としが減る。 | 未検証 | 小さい人物への高解像度処理を球に応用する | [E020](experiments/E020.md)・[SAT-HMR](https://arxiv.org/abs/2411.19824)・[E012](experiments/E012.md) |
+| H007 | 元映像の切り出しで小さな球を再検出すると、接触付近の見落としが減る。 | 2D で支持 | 現行 DP → a1024 DP で 8 px 以内が打点 48.3% → 63.2%、バウンド 50.4% → 59.9%。3D は未検証 | [E020](experiments/E020.md)・[SAT-HMR](https://arxiv.org/abs/2411.19824)・[E012](experiments/E012.md) |
 | H008 | 実測の欠測・雑音を模した合成ラリーで球の奥行きを学べる。 | 今回の続行条件は未達 | 実 train で時間反転比 43.93% 改善。球 5.583 m、光軸 4.741 m で本試験は見送り | [E021](experiments/E021.md)・[PhysLift](https://arxiv.org/abs/2612.32768)・[TT4D](https://arxiv.org/abs/2605.01234)・[Where Is The Ball](https://arxiv.org/abs/2506.05763) |
 | H009 | 球の視線と推定手首の位置関係を再入力すると、打点付近の奥行きが改善する。 | 未検証 | 手と球の接触を単眼の予測で近似する | [E022](experiments/E022.md)・[Volley3D](https://arxiv.org/abs/2610.38358)・[E013](experiments/E013.md#固定後処理-post2) |
 | H010 | 途中の 3D 予測の投影位置で特徴を読み直すと、位置や姿勢の誤差が減る。 | 未検証 | 生成の各段階で局所の映像を利用する | [E023](experiments/E023.md)・[PyMAF](https://arxiv.org/abs/2103.16507)・[DiffusionDrive](https://arxiv.org/abs/2411.15139) |

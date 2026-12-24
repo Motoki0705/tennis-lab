@@ -426,7 +426,7 @@ def test_pinned_only_charges_visual_runs_in_a_mixed_group(monkeypatch):
     allocate.assert_called_once_with(visual, torch.device("cpu"))
 
 
-def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
+def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path, monkeypatch):
     from src.tasks.mono_scene_fm.configuration.experiments import experiments
     from src.tasks.mono_scene_fm.evaluation.compare import compare
     from src.tasks.mono_scene_fm.evaluation.metrics import DEVELOPMENT
@@ -439,8 +439,10 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
     configs = experiments()
     from src.tasks.mono_scene_fm.ball.store import AI_SHA, MANIFEST_SHA
 
+    dp = "e020-vjepa-a1024"
+    monkeypatch.setenv("E020_BALL_SHA256", "d" * 64)
     reference = "e016-vjepa-fm-ai2d"
-    runs = ["e009m-fm", "e009i", "e009k", "e010d-fm", "e013-vjepa-fm", reference]
+    runs = ["e009m-fm", "e009i", "e009k", "e010d-fm", "e013-vjepa-fm", dp, reference]
     for name in runs:
         visual = configs[name].visual
         directory = tmp_path / name
@@ -454,7 +456,11 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
             dataset=dict(inputs_sha256="a", teacher_sha256="b", skeleton_sha256="c"),
             config=configs[name].model_dump(),
         )
-        if name == reference:
+        if name == dp:
+            summary["dataset"].update(
+                ball_version=configs[name].ball_version, ball_sha256="d" * 64
+            )
+        elif name == reference:
             summary["dataset"].update(
                 ball_version=configs[name].ball_version, ball_sha256=AI_SHA
             )
@@ -481,6 +487,7 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path):
     assert "seed0 minus wrong" in out["controls"]["e009i"]
     assert "seed0 minus wrong" not in out["controls"]["e009m-fm"]
     assert "seed0 minus wrong" not in out["controls"]["e010d-fm"]
+    assert f"e013-vjepa-fm minus {dp}" in out["comparisons"]
     assert out["reference_only"] == [reference]
     assert f"e013-vjepa-fm minus {reference}" in out["comparisons"]
     summary["dataset"]["ball_sha256"] = MANIFEST_SHA

@@ -14,6 +14,7 @@ shift
 task=src/tasks/mono_scene_fm
 resume=()
 gpu_mode=()
+ball_env=()
 expandable=True
 memory=96G
 module=flow
@@ -54,6 +55,13 @@ elif [[ $1 == *-group ]]; then
         run=${BASH_REMATCH[3]:-}
         [[ ! -v seen[$name] ]] || usage
         seen[$name]=1
+        if [[ $name == e020-vjepa-a1024 ]]; then
+            if [[ ! ${E020_BALL_SHA256:-} =~ ^[0-9a-f]{64}$ ]]; then
+                echo 'Set E020_BALL_SHA256 to the complete a1024 train/val manifest digest' >&2
+                exit 2
+            fi
+            ball_env=("E020_BALL_SHA256=$E020_BALL_SHA256")
+        fi
         [[ $1 != evaluate-group || -n $run ]] || usage
         [[ $1 != time-group || -z $run ]] || usage
         if [[ $1 == train-group && -n $run ]]; then
@@ -108,7 +116,7 @@ fi
 commit=$(git rev-parse HEAD)
 command=(bash "$remote/submit.sh" --session mono-fm-4891 --issue 4891 --provider codex
     --commit "$commit" --cpus 1 --gpu-wait 15m --mem "$memory" --wall-minutes "$minutes" "${resume[@]}"
-    "${gpu_mode[@]}" "${outputs[@]}" env PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
+    "${gpu_mode[@]}" "${outputs[@]}" env "${ball_env[@]}" PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "PYTORCH_ALLOC_CONF=expandable_segments:$expandable"
     "$TENNIS_MEIJI_IA_ROOT/venv/bin/python" -u -m "src.tasks.mono_scene_fm.scripts.$module" "$@")
 if [[ $mode == plan ]]; then

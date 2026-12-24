@@ -23,6 +23,7 @@ from src.tennis_scene.analytics.ingest.input_files import (
 from src.utils.artifact_store import RcloneArtifactStore
 from src.utils.io import save_json
 
+from ..ball.store import AI_VERSION
 from ..configuration.experiments import CONFIGS, experiments
 from ..configuration.flow import FlowConfig
 from ..evaluation.body import Body
@@ -174,7 +175,7 @@ def _run(
     info.update(placement)
     if grouped:
         info["experiment"] = args.config
-        if cfg.ball_version is not None:
+        if cfg.ball_version == AI_VERSION:
             info["reference_only"] = True
     if not timing:
         print(json.dumps(info), flush=True)

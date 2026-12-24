@@ -22,7 +22,7 @@ def executable(path: Path, body: str) -> None:
 @pytest.fixture
 def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / MEIJI).mkdir(parents=True)
-    for name in ("submit.sh", "pilot.sh"):
+    for name in ("submit.sh", "pilot.sh", "hires.sh"):
         shutil.copyfile(MEIJI / name, tmp_path / MEIJI / name)
     executable(tmp_path / "git", "if [[ $1 == rev-parse ]]; then echo REV; fi")
     executable(tmp_path / "nvidia-smi", "touch gpu-checked; exit 88")
@@ -50,6 +50,7 @@ def test_plans_and_argument_validation(host: Path) -> None:
             plan(*args)
     remote = ".agents/skills/tennis-meiji-ia/scripts/remote"
     for args, minutes, experiment, job in [
+        (("e020", "a1024"), 100, "e020-a1024", ["hires.sh", "a1024", ""]),
         (("e020", "val"), 100, "e020-val", ["hires.sh", "val", ""]),
         (("all", "vjepa"), 240, "vjepa-all", ["feature_env.sh", "all", "vjepa"]),
         (
@@ -164,3 +165,21 @@ esac
             "step-6000.pt",
             "score.json",
         }
+
+
+def test_train_extraction_selects_only_a1024(
+    host: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable(host / "venv/bin/python", 'echo "$@"')
+    for k, v in dict(
+        LSB_QUEUE="gpu",
+        LSB_JOBID="1",
+        TENNIS_MEIJI_IA_DRIVE_OUTPUTS="fake",
+        TENNIS_MEIJI_IA_OUTPUT_DIR="out",
+    ).items():
+        monkeypatch.setenv(k, v)
+    args = shlex.split(
+        subprocess.check_output(["bash", MEIJI / "hires.sh", "a1024", ""], text=True)
+    )
+    assert args[2] == "src.tasks.mono_scene_fm.ball.hires_run"
+    assert args[-4:] == ["--split", "train", "--methods", "a1024"]

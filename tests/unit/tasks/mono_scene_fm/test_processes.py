@@ -28,11 +28,11 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     all_configs = experiments()
-    assert len(all_configs) == 68
+    assert len(all_configs) == 69
     configs = {
         k: v
         for k, v in all_configs.items()
-        if not k.startswith(("e022", "e023", "e024"))
+        if not k.startswith(("e020", "e022", "e023", "e024"))
     }
     assert len(configs) == 65
     previous = {k: v.model_dump(mode="json") for k, v in configs.items()}
@@ -42,6 +42,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         "41dc8a423fbec6ea63e3d387d04664d5df3c2f4f44fcad6ec16858a9f914c51c"
     )
     for name, option in (
+        ("e020-vjepa-a1024", dict(ball_version="m001-ball-a1024dp-v1")),
         ("e022-vjepa-contact", dict(contact=True)),
         ("e023-vjepa-reread", dict(reread=True)),
         ("e024-vjepa-fk", dict(fk_weight=40.0)),
@@ -496,6 +497,8 @@ def test_training_and_autocast_sampling_share_initial_noise(name) -> None:
     ("name", "version"),
     [
         ("e013-vjepa-fm", "m001-ball-ai2d-v1"),
+        ("e020-vjepa-a1024", None),
+        ("e020-vjepa-a1024", "m001-ball-ai2d-v1"),
         ("e016-vjepa-fm-ai2d", None),
         ("e016-vjepa-fm-ai2d", "unknown"),
     ],

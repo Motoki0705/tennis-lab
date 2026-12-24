@@ -11,7 +11,7 @@ import numpy as np
 from src.tennis_scene.analytics.ingest.input_files import json_object
 from src.utils.io import save_json
 
-from ..ball.store import manifest_sha
+from ..ball.store import AI_VERSION, BALL_VERSIONS, manifest_sha
 from ..features.inputs import Row
 from .metrics import DEVELOPMENT
 
@@ -98,7 +98,7 @@ def compare(directories: list[Path]) -> Row:
             skeleton = digest
         version = summary["config"].get("ball_version")
         if (
-            (version is not None) != (name == "e016-vjepa-fm-ai2d")
+            version != BALL_VERSIONS.get(name)
             or (version is not None and not summary["config"].get("ball_2d"))
             or version != summary["dataset"].get("ball_version")
             or (
@@ -107,7 +107,7 @@ def compare(directories: list[Path]) -> Row:
             )
         ):
             raise ValueError("Mismatched ball inputs")
-        if version is not None:
+        if version == AI_VERSION:
             references.append(name)
         if visual:
             if pairs is not None and pairs != diag["pairs"]:
