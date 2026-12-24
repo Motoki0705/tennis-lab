@@ -43,7 +43,7 @@
 
 ## 設計上の決まり
 
-- **NHTの内部は読まない。** ガウシアンの操作は `nht-render` の公開リクエストに追加した `appearance_policy` / カメラごとの `appearance` で行う（契約は [NHT README](../../../../third_party/nht/README.md#standard-renderer)）。全進捗が1のとき通常の `nht-render` と同一の出力になることをB00で確認した（最大差0）。
+- **NHTの内部は読まない。** ガウシアンの操作は `nht-render` の公開リクエストに追加した `appearance_policy` / カメラごとの `appearance` で行う（契約は [NHT README](https://github.com/Motoki0705/neural-harmonic-textures/blob/main/README.md#standard-renderer)）。全進捗が1のとき通常の `nht-render` と同一の出力になることをB00で確認した（最大差0）。
 - **同じNHT状態は1回だけ描画する。** 状態は外観の進捗とカメラ経路上の位置で決まる。`sfm_to_gaussians`〜`colorize` は1状態、`hold` と `alignment` も同じ1状態で済み、`camera_move` はフレームごとに1状態になる。`states_per_invocation` 状態ごとに1プロセスで描画し、使い終わった配列は `work_directory` から消す。
 - **`alignment.json` だけを読む。** 必要なのはコート変換と metric/NHT の相似変換で、line evidence は使わない。そのため alignment 所有ディレクトリ全体の検証（`load_accepted_layout`）は行わない。採用されていない候補がlayoutに含まれていれば拒否する。
 - 視点はアンカーコートの座標系（m、ネット中央が原点、+x がコート幅方向、+y が長さ方向、+z が上）で指定する。B00 では court-001 が court-000 の x≈-14.9 にあり、既定値は court-000 の外側の角から2面を見下ろす。
