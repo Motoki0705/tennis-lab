@@ -310,6 +310,14 @@ test("the name and value on a comparison mark stay on the screen, at both ends o
   }
 });
 
+test("the first tap on a comparison mark shows its name and value", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "a mouse shows them on hover");
+  await openAsFirstPlayer(page);
+  const mark = page.getByTestId("comparison-scale").first().getByRole("button").first();
+  await mark.tap();
+  await expect(page.getByRole("tooltip")).toHaveText((await mark.getAttribute("aria-label"))!);
+});
+
 test("the pair marker of the flow is announced as the pair, not as a letter", async ({ page }) => {
   await openAsFirstPlayer(page);
   // The demo's first game is served by pair B, the second by pair A.

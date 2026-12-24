@@ -46,7 +46,7 @@ function ComparisonScale({ spec, page, player }: { spec: KeyNumberSpec; page: An
           type="button"
           aria-label={text}
           data-relation={kind}
-          onClick={() => setShown((current) => (current === other.id ? null : other.id))}
+          onClick={() => setShown(other.id)}
           onMouseEnter={() => setShown(other.id)}
           onMouseLeave={() => setShown(null)}
           onFocus={() => setShown(other.id)}
