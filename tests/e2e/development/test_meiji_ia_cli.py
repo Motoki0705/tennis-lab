@@ -70,10 +70,26 @@ def test_submit_runs_only_a_pushed_commit(host: Host) -> None:
     assert not host.queued
     assert not list((host.root / "runs").iterdir())
 
+    # The history can name a submodule commit that its repository no longer has.
+    checkout = host.root / "checkout"
+    library = checkout / "third_party/library"
+    git(checkout, "init", "-q", str(library))
+    (library / "code.txt").touch()
+    commit(library)
+    git(library, "remote", "add", "origin", str(library))
+    git(checkout, "config", "-f", ".gitmodules", "submodule.third_party/library.path", "third_party/library")
+    git(checkout, "-c", "advice.addEmbeddedRepo=false", "add", "third_party/library")
+    tree = git(host.clone, "rev-parse", "HEAD^{tree}")
+    git(host.clone, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},third_party/library")
+    author = ("-c", "user.name=Test", "-c", "user.email=test@example.invalid")
+    broken = git(host.clone, *author, "commit-tree", "-p", local, "-m", "gone", git(host.clone, "write-tree"))
+    pushed = git(host.clone, *author, "commit-tree", "-p", broken, "-m", "back", tree)
+    git(host.clone, "reset", "-q", "--hard", pushed)
+
     git(host.clone, "push", "-q", "origin", "main")
     code, report = host.cli(*SUBMIT, *CPU, "--", "python", "-c", "import src; print(src.VERSION)")
     assert code == 0, report
-    assert host.status(host.root / "runs" / report["run_id"])["git"]["commit"] == local
+    assert host.status(host.root / "runs" / report["run_id"])["git"]["commit"] == pushed
     assert host.run_job().returncode == 0
     output = host.wsl("logs", report["run_id"], "--stream", "stdout")
     assert output.stdout.splitlines() == ["==> stdout.log <==", "local"]

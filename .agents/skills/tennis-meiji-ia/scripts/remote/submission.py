@@ -66,7 +66,8 @@ def require_compatible(root, commit, fetch=None):
     checkout = root / "checkout"
     try:
         if fetch:
-            git(checkout, "fetch", "--quiet", "origin", fetch)
+            # The run's worktree fetches its own submodules. The history also names some that no longer exist.
+            git(checkout, "fetch", "--quiet", "--no-recurse-submodules", "origin", fetch)
         resolved = git(checkout, "rev-parse", "--verify", commit + "^{commit}").decode().strip()
     except Refused as exc:
         raise Refused("commit_unavailable", f"commit is not available in checkout; push it first ({exc})") from exc
