@@ -30,6 +30,7 @@ from probes import (
 from records import (
     OUTPUT_DIRECTORY,
     SOURCE_DIRECTORY,
+    TEMP_ROOT,
     drive_uri,
     lease,
     rclone_args,
@@ -49,7 +50,6 @@ CANCEL_SECONDS = 13  # #3087 measured SIGKILL about 18s after the first SIGINT.
 CANCEL_LOG_BYTES = 128 * 1024
 POLL_SECONDS = 0.2
 DRIVE_SKILL = Path(".agents/skills/tennis-drive")
-TEMP_ROOT = Path("/tmp")
 
 
 class JobFailure(Exception):
@@ -105,6 +105,11 @@ class Job:
     def cancel(self, signum, _frame):
         if self.cancellation is None:
             self.cancellation = (signum, time.monotonic() + CANCEL_SECONDS)
+
+    def expire(self, _signum, _frame):
+        """End the workload at LSF's run limit, which leaves 10 minutes to save the record."""
+        if not self.stop_watch.is_set():
+            self.watch_failure = JobFailure("time_limit", exit_code=128 + signal.SIGUSR2)
 
     def _check(self, watching=False, allow_cancelled=False):
         if self.cancellation is not None and not allow_cancelled:
@@ -625,6 +630,7 @@ def main():
     job = Job(root, run_id)
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, job.cancel)
+    signal.signal(signal.SIGUSR2, job.expire)
     with lease(job.run / ".lock", wait=True):
         return job.execute()
 

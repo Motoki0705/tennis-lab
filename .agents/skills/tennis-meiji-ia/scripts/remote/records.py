@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -24,6 +25,7 @@ from probes import (
 
 OUTPUT_DIRECTORY = "result-files"
 SOURCE_DIRECTORY = "checkout"
+TEMP_ROOT = Path("/tmp")
 
 
 def utc_now():
@@ -102,9 +104,25 @@ def queue_job(*args, **env):
     return match[1]
 
 
+def finish_command(run):
+    """Return the shell command that closes an ended run and removes its worktree."""
+    control = run / "control"
+    call = ("python3", "-Es", control / "control.py", "finish", json.dumps({"run_id": run.name}))
+    return " ".join(shlex.quote(str(part)) for part in call) + f" >{shlex.quote(str(control / 'finish.log'))} 2>&1"
+
+
+def remove_worktree(run, source):
+    """Delete a run's worktree, also when an earlier attempt was interrupted."""
+    run_text(["git", "-C", str(run.parents[1] / "checkout"), "worktree", "remove", "--force", "--force", str(source)],
+             timeout=900)
+    if source.is_dir():  # Git refuses a worktree that has already lost its .git file.
+        shutil.rmtree(str(source))
+
+
 def publish(root, record, status):
-    """Write a record outside the supervisor: first to Drive, then to the host."""
+    """Write a record outside the supervisor: first to Drive, then to the host. Return whether Drive has it."""
     stamp = utc_now()
+    saved = False
     try:
         with tempfile.TemporaryDirectory(dir=str(record.parent), prefix=".publish-") as stage:
             shutil.copyfile(str(record / "command.sh"), str(Path(stage) / "command.sh"))
@@ -115,4 +133,6 @@ def publish(root, record, status):
         status["warnings"].append(status["state"] + "_record_not_saved")
     else:
         status["record_synced_at"] = stamp
+        saved = True
     write_json(record / "status.json", status)
+    return saved

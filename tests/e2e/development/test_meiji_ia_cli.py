@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -15,6 +17,7 @@ from tests.support.development.meiji_ia_host import (
     commit,
     git,
     make_host,
+    write_script,
 )
 
 OTHER_RUN = "20261001T123456Z-123a"
@@ -32,6 +35,18 @@ def _finish(host: Host, *submit: str, command: tuple[str, ...] = ("true",)) -> P
     result = host.run_job()
     assert result.returncode == 0, result.stderr
     return run
+
+
+def _wait_for_end(run: Path) -> dict:
+    """Wait until the work that follows a run has ended, and return its result."""
+    result = run / "control/cleanup.json"
+    deadline = time.monotonic() + 30
+    while not result.exists():
+        assert time.monotonic() < deadline, (run / "control/finish.log").read_text()
+        time.sleep(0.05)
+    value = json.loads(result.read_text())
+    assert isinstance(value, dict)
+    return value
 
 
 def _edit_record(run: Path, **values: object) -> dict:
@@ -95,6 +110,17 @@ def test_submit_runs_only_a_pushed_commit(host: Host) -> None:
     assert output.stdout.splitlines() == ["==> stdout.log <==", "local"]
 
 
+def test_failed_submission_leaves_no_worktree(host: Host) -> None:
+    write_script(host.root / "checkout/.git/hooks/post-checkout", "import sys\nsys.exit(1)\n")
+    code, report = host.cli(*SUBMIT, "--", "true")
+    assert (code, report["reason"]) == (1, "worktree_setup_failed")
+    run = host.root / "runs" / report["run_id"]
+    assert host.status(run)["reason"] == "worktree_setup_failed"
+    assert not host.queued
+    assert not (run / "checkout").exists()
+    assert run.name not in git(host.root / "checkout", "worktree", "list")
+
+
 def test_runs_leave_space_for_the_other_users_of_the_host(host: Host) -> None:
     code, report = host.cli(*SUBMIT, "--", "true", TEST_DISK_FREE="49999999999")
     assert (code, report["reason"], "run_id" in report) == (1, "disk_low", False)
@@ -133,6 +159,7 @@ def test_cpu_queue_job_neither_waits_for_nor_sees_the_gpu(host: Host) -> None:
     assert host.status(run)["state"] == "completed"
     assert (run / "record/stdout.log").read_text() == "''\n"
     assert not (host.root.parent / "sample-count").exists()
+    assert not (run / "checkout").exists()
 
 
 def test_after_starts_only_behind_a_completed_run(host: Host) -> None:
@@ -149,6 +176,7 @@ def test_after_starts_only_behind_a_completed_run(host: Host) -> None:
     record = host.status(second)
     assert (record["state"], record["reason"], record["after"]) == ("cancelled", "dependency_failed", first.name)
     assert not marker.exists()
+    assert not (first / "checkout").exists() and not (second / "checkout").exists()
     code, report = host.cli(*SUBMIT, "--after", first.name, "--", "true")
     assert (code, report["reason"]) == (1, "dependency_failed")
     assert len(host.queued) == 2
@@ -201,6 +229,45 @@ def test_pending_lost_and_cancelled_runs_are_told_apart(host: Host) -> None:
     assert (code, report["state"], report["reason"]) == (0, "cancelled", "bkill")
     assert host.status(waiting)["ended_at"]
     assert host.cli("cancel", waiting.name)[1]["changed"] is False
+    for ended in (run, waiting):  # LSF runs nothing after a job that it did not start.
+        assert _wait_for_end(ended)["action"] == "removed"
+        assert not (ended / "checkout").exists()
+
+
+@pytest.mark.parametrize(("signalled", "state", "reason"), [
+    ("", "failed", "job_lost"), ("SIGNAL -14 SIG_TERM_USER", "cancelled", "bkill"),
+], ids=["crash", "bkill"])
+def test_end_of_a_run_replaces_a_supervisor_that_was_killed(
+    host: Host, signalled: str, state: str, reason: str,
+) -> None:
+    _, run = host.submit(*CPU, command=("bash", "-c", 'touch "$TMPDIR/large"; kill -9 $PPID'))
+    host.run_job(LSB_JOBEXIT_INFO=signalled)
+    record = host.status(run)
+    assert (record["state"], record["reason"]) == (state, reason)
+    assert "running" in [event["state"] for event in record["history"]]
+    assert json.loads(host.remote_record(run).read_text()) == record
+    assert not list((host.root.parent / "local").glob("*/*"))
+    assert not (run / "checkout").exists()
+
+
+def test_unsaved_files_keep_the_worktree_until_someone_decides(host: Host, tmp_path: Path) -> None:
+    run = _finish(host, command=("bash", "-c", "echo found >notes.txt; mkdir __pycache__; touch __pycache__/x.pyc"))
+    report = host.cli("status", run.name)[1]
+    assert report["worktree_kept"] == {"reason": "unsaved_files", "files": 1, "examples": ["notes.txt"]}
+    assert "--discard-files" in report["next"]
+    assert host.cli("status")[1]["recent"][0]["worktree_kept"] == report["worktree_kept"]
+    assert host.cli("fetch", run.name, "checkout/notes.txt", "--to", str(tmp_path / "copy"))[0] == 0
+    assert (tmp_path / "copy" / run.name / "checkout/notes.txt").read_text() == "found\n"
+
+    remove = ("cleanup", run.name, "--apply", "--discard-files")
+    with (run / ".lock").open() as lock:  # The end of a run holds this lock while it removes the worktree.
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert host.cli(*remove)[1]["kept"] == [{"run_id": run.name, "action": "keep", "reason": "run_busy"}]
+    # Git refuses to remove what an interrupted removal left.
+    (run / "checkout/.git").unlink()
+    assert host.cli(*remove)[1]["removed"] == [run.name]
+    assert not (run / "checkout").exists()
+    assert host.cli("status", run.name)[1]["worktree_kept"] is None
 
 
 def test_status_covers_every_root_and_never_hides_an_unreadable_record(host: Host) -> None:
@@ -255,7 +322,7 @@ def test_results_are_read_and_fetched_by_run_id(host: Host, tmp_path: Path) -> N
     assert (code, report["reason"]) == (1, "not_on_drive")
 
 
-def test_cleanup_keeps_whatever_drive_or_git_could_not_restore(host: Host) -> None:
+def test_cleanup_keeps_whatever_cannot_be_restored(host: Host) -> None:
     unsaved, unsynced, legacy, waiting = runs = [host.submit(command=("true",))[1] for _ in range(4)]
     for run in runs[:3]:
         host.remote_record(run).write_text(json.dumps(_edit_record(run, state="completed")))
@@ -284,13 +351,18 @@ def test_cleanup_keeps_whatever_drive_or_git_could_not_restore(host: Host) -> No
     }
     assert (legacy / "record/status.json").is_file()
 
-    # Discarding files needs explicit run IDs, and never covers an unsaved record.
+    # Discarding files needs explicit run IDs. An unsaved record is saved first.
     assert host.cli("cleanup", "--all", "--apply", "--discard-files")[0] == 2
     assert (unsaved / "checkout/forgotten.txt").is_file()
-    report = host.cli("cleanup", unsaved.name, unsynced.name, "--apply", "--discard-files")[1]
-    assert report["removed"] == [unsaved.name]
+    discard = ("cleanup", unsaved.name, unsynced.name, "--apply", "--discard-files")
+    (host.root.parent / "drive-disconnected").touch()
+    assert host.cli(*discard)[1]["reason"] == "drive_unavailable"
+    assert (unsaved / "checkout").is_dir() and (unsynced / "checkout").is_dir()
+    (host.root.parent / "drive-disconnected").unlink()
+    assert host.cli(*discard)[1]["removed"] == [unsaved.name, unsynced.name]
+    assert json.loads(host.remote_record(unsynced).read_text()) == host.status(unsynced)
     listed = git(host.root / "checkout", "worktree", "list", "--porcelain")
-    assert [run for run in runs if run.name in listed] == [unsynced, waiting]
+    assert [run for run in runs if run.name in listed] == [waiting]
     assert not (unsaved / "checkout").exists() and not (legacy / "src").exists()
 
 
