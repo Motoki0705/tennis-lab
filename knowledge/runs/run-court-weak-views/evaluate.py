@@ -162,6 +162,26 @@ def evaluate(
     return [scored[position] for position in range(len(rows))]
 
 
+def resolver_for(checkpoint: Path, main_root: Path) -> PathResolver:
+    main_root = main_root.resolve(strict=True)
+    return PathResolver(
+        RuntimePathRoots(
+            project_root=Path.cwd(), data_root=main_root / "data",
+            checkpoint_root=main_root / "ckpt",
+            external_asset_root=main_root / "third_party",
+            artifact_root=checkpoint.parent, output_root=checkpoint.parent,
+            cache_root=Path.cwd() / ".cache",
+        )
+    )  # fmt: skip
+
+
+def open_model(checkpoint: Path, main_root: Path, **options: Any) -> CourtPredictor:
+    return CourtPredictor.load_from_checkpoint(
+        checkpoint, device="cuda", resolver=resolver_for(checkpoint, main_root),
+        checkpoint_role=PathRole.ARTIFACT, **options,
+    )  # fmt: skip
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("campaign", "checkpoint", "tcd", "registry", "main-root", "output"):
@@ -177,21 +197,8 @@ def main() -> None:
     cv2.setNumThreads(1)
     torch.set_num_threads(2)
     torch.set_float32_matmul_precision("high")
-    main_root = args.main_root.resolve(strict=True)
     checkpoint = args.checkpoint.resolve(strict=True)
-    resolver = PathResolver(
-        RuntimePathRoots(
-            project_root=Path.cwd(), data_root=main_root / "data",
-            checkpoint_root=main_root / "ckpt",
-            external_asset_root=main_root / "third_party",
-            artifact_root=checkpoint.parent, output_root=checkpoint.parent,
-            cache_root=Path.cwd() / ".cache",
-        )
-    )  # fmt: skip
-    model = CourtPredictor.load_from_checkpoint(
-        checkpoint, device="cuda", resolver=resolver, checkpoint_role=PathRole.ARTIFACT,
-        peak_threshold=0.0, nms_kernel=1,
-    )  # fmt: skip
+    model = open_model(checkpoint, args.main_root, peak_threshold=0.0, nms_kernel=1)
     kp = model.adapter.spec.target_bundle.targets["kp"]
     if tuple(kp.channel_names) != GROUND_COURT_KP_NAMES:
         raise ValueError("The checkpoint does not predict camera-view KP14.")

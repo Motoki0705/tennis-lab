@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -241,6 +242,30 @@ def test_subset_rejects_invalid_membership(tmp_path, scale_version, mutation):
         build_court_input(CourtTrainingConfig.from_config(config).data.source)
 
 
+def _assert_initializes_a_new_run(config, dm, checkpoint, tmp_path):
+    """A finished Court run can start another one, but only for the same targets."""
+    artifact = tmp_path / "artifacts/base.ckpt"
+    shutil.copy(checkpoint, artifact)
+    config = config.copy()
+    config.run.init_weights = {"role": "artifact", "path": artifact.name}
+    runner = CourtDetectionTrainingRunner()
+    runtime = CourtTrainingConfig.from_config(config).shared
+    module = runner.build_lightning_module(config, dm)
+    trained = torch.load(checkpoint, weights_only=False)
+    weights = {k: v for k, v in trained["state_dict"].items() if k.startswith("model.")}
+    before = module.state_dict()
+    assert any(not torch.equal(before[k], v) for k, v in weights.items())
+    runner.maybe_load_init_weights(runtime, module)
+    after = module.state_dict()
+    assert all(torch.equal(after[k], v) for k, v in weights.items())
+    names = trained["hyper_parameters"]["target_bundle_state"]["targets"][0]
+    names["channel_names"] = names["channel_names"][::-1]
+    torch.save(trained, artifact)
+    with pytest.raises(ValueError, match="other Court targets"):
+        runner.maybe_load_init_weights(runtime, module)
+    artifact.unlink()
+
+
 def test_subset_cpu_train_and_exact_checkpoint_evaluation(
     tmp_path, scale_version, monkeypatch
 ):
@@ -270,6 +295,7 @@ def test_subset_cpu_train_and_exact_checkpoint_evaluation(
     )
     trainer.fit(module, datamodule=dm)
     checkpoint = Path(logger.log_dir) / "checkpoints/update-00000006.ckpt"
+    _assert_initializes_a_new_run(config, dm, checkpoint, tmp_path)
     result = evaluate_checkpoint(
         checkpoint,
         tmp_path / "evaluated",
