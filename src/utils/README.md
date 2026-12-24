@@ -20,6 +20,7 @@
 - **`resource_guard.py`**: sampled MemAvailableの継続低下/緊急停止判定と10秒bucketのRAM記録。起動条件は呼出し側が検査する。
 - **`commands.py`**: `subprocess.run(..., check=True)` の薄い共通ラッパー `run_command()`。
 - **`processes.py`**: 並列処理用のプロセスプール `spawn_pool()`。CUDAやOpenCVを使った後のプロセスからも安全に作れ、親が強制終了されるとワーカーも終わる。別の起動方法を使うプールは、初期化で `exit_with_parent()` を呼ぶ。
+- **`threads.py`**: `single_threaded_operations()`。Torch・OpenCVが1つの演算を全コアに分けるのを止める。短い演算を繰り返す処理は、混んだPCで他のコアを待つ時間が計算より長くなる。
 - **`training_queue.py`**: queueの新旧IDの登録順・名前と終了記録の読み取り、終了までジョブを追う `follow_job()`、開始・終了時刻の予測。状態ファイルと保持の契約は [training queueの内部仕様](../../.agents/skills/training-queue/reference/internals.md) を参照する。
 - **`hydra.py`**: 型付き `hydra_main()`。CLI エントリポイントで `hydra.main` の型回避を再実装しないための共通化先。
 - **`tensor_utils.py`**: `clone_tensor_dict()`、`to_numpy()`、`masked_mean()`、`normalize_padding_mask()`、`flatten_time_to_batch()`/`restore_time_from_batch()`。テンソル辞書の複製、NumPy 変換、mask 付き集約、(B,C,T,H,W)↔(B·T,C,H,W) の変形。

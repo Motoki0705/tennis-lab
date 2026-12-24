@@ -230,7 +230,7 @@ class Studio {
   scrub(phase, time) {
     if (phase === 'start') { this.resume = this.playback.playing; this.playback.stopAt(time); }
     if (phase === 'move') this.playback.stopAt(time);
-    if (phase === 'end' && this.resume) void this.playback.play();
+    if (phase === 'end' && this.resume) this.playback.play();
   }
   dragMark(phase, edge, time) {
     if (phase === 'move') { this.playback.stopAt(time); this.setMarks({...this.marks, [edge]: time}); }

@@ -34,6 +34,17 @@ try {
   await go('0:10'); const together = (await showing(10)).map(({moment}) => moment);
   assert.ok(Math.max(...together) - Math.min(...together) <= 3, `cameras show moments ${together}`);
 
+  step('after a skip all cameras play on together');
+  await press('Space'); await shows('#play', /停止/); await press('ArrowRight');
+  const played = []; // moments on screen, in hundredths of a second, as long as they are the same for all cameras
+  for (const last = Date.now() + 30000; played.length < 6;) {
+    const moments = (await pictures()).map(({moment}) => moment);
+    if (Math.max(...moments) - Math.min(...moments) <= 10) played.push(moments[0]); else played.length = 0;
+    assert.ok(Date.now() < last, `the cameras show moments ${moments}`); await page.waitForTimeout(100);
+  }
+  assert.ok(played.at(-1) - played[0] >= 30, `the match does not play: ${played}`);
+  await press('Space'); await go('0:10'); await showing(10);
+
   step('N stops where the ball is hit');
   await press('n');
   await page.waitForFunction(start => document.getElementById('time').value !== start, '0:10.00');
