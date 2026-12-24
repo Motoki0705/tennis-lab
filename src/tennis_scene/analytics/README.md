@@ -351,11 +351,19 @@ the evidence rows stay intact.
   and gravity of 9.81 m/s² until the ball centre reaches the radius. Keep the
   hold if the samples lack point attribution or no future ground crossing exists.
 - Count every shot with a known result in the practical values of the shot error rates.
-  An opposing reply shows a legal shot. A net stop or the adjudicated ending of the point
-  shows a miss. A ball in the net never lands, so line calls alone would leave net errors
-  out of every rate. Each of these routes can show only one kind of result, so the value
-  of the cell itself still excludes them and gives a range. The practical estimate reports
-  them as `unverified_estimate`, like a reading with a fact policy.
+  The next contact shows a legal shot. It counts from the same side too, because the
+  annotation can lack the opponent's contact. It shows nothing if the review names the
+  earlier shot as the one that lost the point. It also shows nothing if S4 saw the ball
+  stop in the net or bounce on the hitter's court and the contact is on that side.
+  A net stop, an own-court bounce or a reviewed miss shows a miss. A point that ended
+  unreturned shows that its last shot was legal. A ball in the net never lands, so line
+  calls alone would leave net errors out of every rate. How often these routes find a
+  result depends on the result itself, so the value of the cell still excludes them and
+  gives a range. The practical estimate reports them as `unverified_estimate`, like a
+  reading with a fact policy.
+  One bias remains and lowers these rates. If the ending of a point is unresolved, its
+  earlier shots count as legal, but the last shot, which is often the miss, stays unknown.
+  Read `unknown_count` with the rate.
 - For a held hitter, use the highest scored S2 candidate, including a root-only
   observation. Resolve the global ID from the nearest identified interval of the
   same track in the clip. Use the closest stable roster containing that player

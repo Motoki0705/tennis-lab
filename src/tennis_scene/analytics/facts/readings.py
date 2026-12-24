@@ -111,12 +111,13 @@ def admissions(ledger: FactLedger, policy: FactPolicy | None) -> dict[str, Admis
 
 
 def with_one_sided_outcomes(reading: FactReading, ledger: FactLedger) -> FactReading:
-    """Admit the known shot results whose evidence can show only one kind of result.
+    """Admit the known shot results that strict rates leave out as outcome dependent.
 
-    Strict rates leave these results out, because each route selects shots by their
-    result. Together the routes cover both kinds: an opposing reply shows a legal shot,
-    a net stop or the point's ending shows a miss. A ball in the net never lands, so
-    the line calls that remain without these routes contain no net error at all.
+    How often each of these routes finds a result depends on the result itself: the next
+    contact shows only legal shots, a net stop only misses, and the reviewed ending only
+    the last shot. A ball in the net never lands, so the line calls that remain without
+    these routes contain no net error at all. A next contact does not show a legal shot
+    if the review names the shot before it as the one that lost the point.
     """
     admission = Admission(
         reading.policy_sha256, adoption_basis=AdoptionBasis.UNVERIFIED_ESTIMATE,
@@ -126,6 +127,7 @@ def with_one_sided_outcomes(reading: FactReading, ledger: FactLedger) -> FactRea
         AdoptedFact(row, admission) for row in ledger.records
         if row.kind == FactKind.SHOT_OUTCOME and row.prediction is not None
         and row.hold_reason == OUTCOME_DEPENDENT_CONFIRMATION
+        and "disputed_by_label_ids" not in (row.metadata or {})
     )
     records = sorted((*reading.records, *added), key=lambda entry: entry.original.id)
     return replace(reading, records=tuple(records))

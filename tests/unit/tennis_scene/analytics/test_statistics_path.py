@@ -563,6 +563,24 @@ def test_unlanded_failures_count_in_shot_rates_only(reason: str, failure: str, n
     assert not landing.unknown_by_reason and landing.record.excluded_by_reason[reason] == 1
 
 
+@pytest.mark.parametrize(("reason", "failure"), [("net_stopped", "net_error"), ("self_court_bounce", "other")])
+@pytest.mark.parametrize("across_the_net", [False, True])
+def test_only_a_contact_across_the_net_overrules_an_observed_failure(
+    reason: str, failure: str, across_the_net: bool,
+) -> None:
+    fixture = _open_serve()
+    [point] = fixture.tables["points"]
+    failed = fixture.event(point, 40, "groundstroke_forehand", 1)
+    fixture.attribute_to(failed, "B")
+    fixture.geometry(failed, landing_result="not_applicable", landing_missing_reason=reason,
+                     quality_json={"landing_region": "opponent_half"})
+    following = fixture.event(point, 55, "volley_forehand", -1 if across_the_net else 1)
+    fixture.attribute_to(following, "A" if across_the_net else "B")
+    data, _ = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    [shot] = [contact for contact in data.contacts if contact.id == failed["id"]]
+    assert shot.immediate == ("legal" if across_the_net else failure)
+
+
 @pytest.mark.parametrize(("x", "expected"), [(-1.35, "in"), (1.35, "fault")])
 def test_serve_uses_first_adopted_bounce_without_changing_geometry(x: float, expected: str) -> None:
     fixture = _open_serve()

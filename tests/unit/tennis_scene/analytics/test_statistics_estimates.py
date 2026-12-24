@@ -65,8 +65,18 @@ def test_best_estimate_admits_contacts_and_keeps_the_remaining_geometry_hold() -
     assert strict.record.filters["confirmation_evidence"]["estimated_input_count"] == 0
 
 
-def test_displayed_miss_rates_count_a_net_error_and_the_returned_shots_before_it() -> None:
-    # serve A, forehand B, forehand A, and the forehand B that ends the point in the net.
+@pytest.mark.parametrize(("cause", "detail", "later_contact", "missed", "net", "known"), [
+    ("net_error", None, False, 1, 1, 2),
+    # The opponent taps the dead ball. That contact does not show that the shot was returned.
+    ("net_error", None, True, 0, 0, 1),
+    ("other", "failed_to_clear_no_net", True, 0, 0, 1),
+    # The review ends the point on another act, so the opponent did play this shot.
+    ("other", "player_touched_net", True, 0, 0, 2),
+])
+def test_displayed_miss_rates_count_the_lost_shot_and_the_returned_shots_before_it(
+    cause: str, detail: str | None, later_contact: bool, missed: int, net: int, known: int,
+) -> None:
+    # serve A, forehand B, forehand A, and the forehand B that ends the point.
     # No landing was observed, so each result is known only through the play that follows.
     fixture = MatchFixture()
     point = fixture.point(fixture.clip(), winner="A", score_source="projects_json")
@@ -76,8 +86,10 @@ def test_displayed_miss_rates_count_a_net_error_and_the_returned_shots_before_it
     for shot, team in zip(shots, ("B", "A", "B"), strict=True):
         fixture.attribute_to(shot, team)  # type: ignore[arg-type]
         fixture.geometry(shot, quality_json={"landing_region": "opponent_half"})
+    if later_contact:
+        fixture.attribute_to(fixture.event(point, 70, "volley_forehand", -1), "A")
     fixture.gt_release()
-    fixture.gt_label(point, "net_error", shots[-1], source="human_reviewed")
+    fixture.gt_label(point, cause, shots[-1], source="human_reviewed", detail=detail)
     policy = InputPolicy.for_mode("gt", outcome_gt=OutcomeGtPolicy(FIXTURE_GT_SHA256, ("human_reviewed",), "high"))
     ledger = fixture.ledger(policy)
 
@@ -94,8 +106,9 @@ def test_displayed_miss_rates_count_a_net_error_and_the_returned_shots_before_it
         return found
 
     assert rates(replace(policy, best_estimate=True)) == {
-        "shot.miss_rate": (1, 2, 2), "shot.net_error_rate": (1, 2, 2),
-        "shot.out_long_rate": (0, 2, 2), "shot.out_wide_rate": (0, 2, 2), "shot.out_both_rate": (0, 2, 2),
+        "shot.miss_rate": (missed, known, known), "shot.net_error_rate": (net, known, known),
+        "shot.out_long_rate": (0, known, known), "shot.out_wide_rate": (0, known, known),
+        "shot.out_both_rate": (0, known, known),
     }
     assert rates(policy) == dict.fromkeys(SHOT_MISS_RESULTS, (0, 0, 0))
 
