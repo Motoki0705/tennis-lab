@@ -23,6 +23,7 @@ def test_scene_metadata_requires_track_instances_field() -> None:
         "num_cameras_sampled": 1,
         "num_cameras": 1,
         "court_coordinate_normalization": court_coordinate_normalization_metadata(),
+        "position_target": "smpl_pelvis_joint",
     }
 
     with pytest.raises(KeyError, match="track_instances"):

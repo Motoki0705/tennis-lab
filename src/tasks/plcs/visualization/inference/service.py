@@ -33,6 +33,7 @@ from src.tasks.plcs.court_keypoint_contract import (
 )
 from src.tasks.plcs.generate_dataset.io.scene_loader import AttrDict, load_scene
 from src.tasks.plcs.inference.predictor import PLCSPredictor
+from src.tasks.plcs.position_target import records_pelvis_position
 from src.utils.configuration import PathResolver, RuntimePathRoots
 from src.utils.device import DeviceSelectionError, resolve_device
 from src.utils.geometry.court_pose import (
@@ -69,6 +70,22 @@ _SCALE_M: Final = np.asarray(
     (COURT_COORD_SCALE_X, COURT_COORD_SCALE_Y, COURT_COORD_SCALE_Z),
     dtype=np.float64,
 )
+
+
+def _position_target_warnings(
+    scene_meta: Mapping[str, object], *, predicts_pelvis: bool = True
+) -> list[str]:
+    """Name the sides whose positions may not be the pelvis."""
+    recorded = {
+        "シーン": records_pelvis_position(scene_meta, artifact="PLCS scene"),
+        "チェックポイント": predicts_pelvis,
+    }
+    return [
+        f"この{owner}は位置の定義を記録していません。"
+        "骨盤から約24cm離れた点の可能性があり、骨盤位置との誤差は比較できません。"
+        for owner, is_pelvis in recorded.items()
+        if not is_pelvis
+    ]
 
 
 class SceneCatalogError(ValueError):
@@ -298,9 +315,10 @@ class InferenceService:
         }
 
     def _scan_checkpoints(self) -> list[CheckpointInfo]:
-        return scan_checkpoints(
+        found: list[CheckpointInfo] = scan_checkpoints(
             self.checkpoint_root, extra_roots=self.extra_checkpoint_roots
         )
+        return found
 
     def _describe_checkpoint(self, value: str | Path) -> CheckpointInfo:
         return describe_checkpoint(
@@ -308,9 +326,10 @@ class InferenceService:
         )
 
     def _checkpoint_config(self, value: str | Path) -> Mapping[str, Any]:
-        return load_checkpoint_config(
+        config: Mapping[str, Any] = load_checkpoint_config(
             self.checkpoint_root, value, extra_roots=self.extra_checkpoint_roots
         )
+        return config
 
     def families(self) -> list[FamilyInfo]:
         """Discover scene dataset families under the data root."""
@@ -614,7 +633,10 @@ class InferenceService:
             "payload_dtype": "float32",
             "payload_elements": builder.total,
             "metrics": None,
-            "warnings": cast("list[str]", resolved["warnings"]),
+            "warnings": [
+                *cast("list[str]", resolved["warnings"]),
+                *_position_target_warnings(loaded["meta"]),
+            ],
         }
         return PredictionResult(header=header, payload=builder.build())
 
@@ -907,6 +929,9 @@ class InferenceService:
             )
 
         predictor = self._predictor(checkpoint_info, contract, request.device)
+        warnings += _position_target_warnings(
+            scene["meta"], predicts_pelvis=predictor.predicts_pelvis
+        )
         with torch.no_grad():
             decoded = predictor.predict_scene(windowed, cameras)
         provenance = decoded.court_reference_provenance
