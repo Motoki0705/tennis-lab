@@ -293,8 +293,6 @@ strict_equality = true
 exclude = [
     # Runs inside Blender, whose modules are not installed here.
     '^src/tennis_scene/visualization/blender/shots/',
-    # Unused helper for a removed renderer API; its deletion awaits the owner.
-    '^tests/support/synthetic_data_generation/composed_nht\.py$',
 ]
 
 # Start with a more permissive configuration

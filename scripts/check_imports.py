@@ -25,11 +25,7 @@ PACKAGES = frozenset({"src", "scripts", "tests"})
 SKIPPED_DIRECTORIES = frozenset({"__pycache__", "node_modules"})
 # Files whose broken imports are accepted until their owner decides what to do with them.
 # An entry that is no longer broken fails the check, so this list can only shrink.
-KNOWN_BROKEN = {
-    "tests/support/synthetic_data_generation/composed_nht.py": (
-        "unused helper for a removed renderer API; its deletion awaits the owner"
-    ),
-}
+KNOWN_BROKEN: dict[str, str] = {}
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
