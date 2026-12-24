@@ -109,7 +109,7 @@ npm run test:e2e:auth
 - 時刻（[clock.ts](src/lib/stage/clock.ts)）と文字の位置（[labels.ts](src/components/stage/labels.ts)）は毎フレーム変わるため、React の外に置く。描画は変化があるときだけ行う。
 - WebGL の描画部品は `src/components/stage/three/` に閉じ、ほかから直接は読まない（最初の表示に three.js を含めないため）。
 - 3Dの部品・人の形・ブラウザーの描画機能は、試合を読み込んでいる間に用意する（[prepare.ts](src/components/stage/prepare.ts)）。最初の3Dが出るまでは、同じ位置に同じ大きさのコートの[静止画](src/components/court/court-backdrop.tsx)を置く。
-- シェーダーはページを止めずに用意してから映し、一度用意したものは canvas がある間は捨てない（[shaders.tsx](src/components/stage/three/shaders.tsx)）。自前のシェーダーを足すときは、同じファイルの `ownShaders` にも1つ加える。加え忘れると、節を行き来するたびに作り直しになり、ブラウザ試験が落ちる。
+- シェーダーはページを止めずに用意してから映し、一度用意したものは canvas がある間は捨てない（[shaders.tsx](src/components/stage/three/shaders.tsx)）。自前のシェーダーを足すときは、同じファイルの `ownShaders` にも1つ加える。加え忘れると、それを使う節へ戻るたびに作り直しになる。
 
 ### フォームの比較の規則
 
