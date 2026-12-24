@@ -75,10 +75,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-rfdetr = ["rfdetr==1.12.1", "onnxconverter-common==1.16.0"]
+rfdetr = ["rfdetr==1.12.1", "onnx==1.24.0"]
 tensorrt = [
     "tensorrt-cu13==10.14.1.48.post1; sys_platform == 'linux' and platform_machine == 'x86_64'",
-    "onnx==1.21.0; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "onnx==1.24.0; sys_platform == 'linux' and platform_machine == 'x86_64'",
     "onnxruntime-gpu==1.30.0; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 
@@ -128,7 +128,7 @@ web = [
 dev = [
     "httpx2>=2.16.0",
     "mypy>=2.3.0",
-    "onnx==1.21.0",
+    "onnx==1.24.0",
     "pre-commit>=4.6.2",
     "ruff>=0.16.3",
     "spin>=0.18",
