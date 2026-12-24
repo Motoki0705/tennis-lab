@@ -62,7 +62,7 @@ async function whileOffline(page: Page, body: () => Promise<void>) {
   }
 }
 
-test("logging out while the API is offline says the login remains, and works once it is back", async ({ page }) => {
+test("logging out while the API is offline says it is not confirmed, and works once it is back", async ({ page }) => {
   await requestAccess(page);
   const loggedIn = async () => (await page.context().cookies()).some(({ name }) => name === cookieName);
   // From the sidebar of the match pages, and from the access page.
@@ -71,7 +71,7 @@ test("logging out while the API is offline says the login remains, and works onc
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     await whileOffline(page, async () => {
       await page.getByRole("button", { name: "ログアウト" }).click();
-      await expect(page.getByText("ログアウトできませんでした", { exact: false })).toBeVisible();
+      await expect(page.getByText("ログアウトを確認できませんでした", { exact: false })).toBeVisible();
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
       expect(await loggedIn()).toBe(true);
     });
@@ -81,13 +81,13 @@ test("logging out while the API is offline says the login remains, and works onc
   expect(await loggedIn()).toBe(false);
 });
 
-test("a request for access while the API is offline says it was not sent, and can be sent again", async ({ page }) => {
+test("a request for access while the API is offline says it is not confirmed, and can be sent again", async ({ page }) => {
   await signIn(page);
   await page.goto("/access");
   const send = page.getByRole("button", { name: "アクセスを申請" });
   await whileOffline(page, async () => {
     await send.click();
-    await expect(page.getByText("申請を送れませんでした", { exact: false })).toBeVisible();
+    await expect(page.getByText("申請が届いたか確認できませんでした", { exact: false })).toBeVisible();
   });
   await send.click();
   await expect(page.getByRole("heading", { name: "承認待ち" })).toBeVisible();

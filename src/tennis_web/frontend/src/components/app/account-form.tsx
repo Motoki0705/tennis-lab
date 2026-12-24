@@ -6,8 +6,8 @@ import { logOut } from "@/lib/auth/actions";
 
 /**
  * A form around an account action (log out, request access). An action that
- * reached its end redirects; one that could not reach the API answers false,
- * and the form stays with `failure` so the person knows nothing was changed.
+ * reached its end redirects. One without an answer from the API gives false: the
+ * change may or may not have been made, so `failure` says only that it is not confirmed.
  */
 export function AccountForm({ action, failure, children }: { action: () => Promise<boolean>; failure: string; children: ReactNode }) {
   const [done, submit] = useActionState(action, true);
@@ -21,7 +21,7 @@ export function AccountForm({ action, failure, children }: { action: () => Promi
 
 export function LogOutForm({ children }: { children: ReactNode }) {
   return (
-    <AccountForm action={logOut} failure="ログアウトできませんでした。ログインしたままです。時間をおいてもう一度お試しください。">
+    <AccountForm action={logOut} failure="ログアウトを確認できませんでした。時間をおいてもう一度お試しください。">
       {children}
     </AccountForm>
   );

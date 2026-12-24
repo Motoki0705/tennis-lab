@@ -37,7 +37,7 @@ async function renderAccess() {
       </CardHeader>
       <CardContent className="flex flex-wrap gap-3">
         {status === "unrequested" && (
-          <AccountForm action={sendAccessRequest} failure="申請を送れませんでした。時間をおいてもう一度お試しください。">
+          <AccountForm action={sendAccessRequest} failure="申請が届いたか確認できませんでした。時間をおいてもう一度お試しください。">
             <Button type="submit">アクセスを申請</Button>
           </AccountForm>
         )}
