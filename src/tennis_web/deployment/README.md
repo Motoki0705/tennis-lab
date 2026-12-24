@@ -1,5 +1,7 @@
 # Tennis Web deployment
 
+開発用の DB と API、Vercel の設定を扱う。公開サイトの API の配置・更新・巻き戻しは [本番 API の運用](production.md) を参照する。
+
 ## 開発用 PostgreSQL 17
 
 [目録から統計を作る手順](../../tennis_scene/analytics/README.md#build-statistics-from-a-published-match)を使います。
