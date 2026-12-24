@@ -1014,6 +1014,22 @@
     "flush:D/.storage-tier/audit.jsonl",
     "append:audit:failed"
   ],
+  "cycle-links": [
+    "open-os:create:D/.storage-tier/lock",
+    "open-os:create+append:D/.storage-tier/audit.jsonl",
+    "write:stream-1:D/.storage-tier/audit.jsonl",
+    "flush:D/.storage-tier/audit.jsonl",
+    "append:audit:process_scope",
+    "create:E/.storage-tier/manifests/.{id}.json.{id}.tmp",
+    "write:stream-1:E/.storage-tier/manifests/.{id}.json.{id}.tmp",
+    "flush:E/.storage-tier/manifests/.{id}.json.{id}.tmp",
+    "fsync-file:E/.storage-tier/manifests/.{id}.json.{id}.tmp",
+    "json:manifests:committed",
+    "open-os:create+append:D/.storage-tier/audit.jsonl",
+    "write:stream-1:D/.storage-tier/audit.jsonl",
+    "flush:D/.storage-tier/audit.jsonl",
+    "append:audit:mirror_links_rechecked"
+  ],
   "index-legacy": [
     "open-os:create:D/.storage-tier/lock",
     "open-os:create+append:D/.storage-tier/audit.jsonl",
