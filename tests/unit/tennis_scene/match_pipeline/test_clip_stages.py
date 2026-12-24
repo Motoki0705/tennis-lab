@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from threading import Barrier, Event, get_ident
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -14,6 +16,7 @@ from src.tennis_scene.match_pipeline import clip_stages
 from src.tennis_scene.match_pipeline.clip_stages import ClipStages
 from src.tennis_scene.match_pipeline.deadline import WORKER_FD
 from src.tennis_scene.match_pipeline.progress import MatchProgress, StageResult
+from src.utils import checksum
 from tests.support.tennis_scene.clip_stages import CallingThreadPool
 from tests.support.time_limit import time_limit
 
@@ -44,6 +47,44 @@ def test_clips_run_side_by_side_and_return_their_own_details(
         details = stages.run("tracking", measure, {"a": (3,), "b": (5,)})
     assert details == {"a": {"frames": 3}, "b": {"frames": 5}}
     assert _statuses(progress) == {"tracking/a": "complete", "tracking/b": "complete"}
+
+
+def test_map_returns_the_value_of_each_clip_without_a_record(
+    progress: MatchProgress,
+) -> None:
+    def frames(first: int, last: int) -> int:
+        return last - first
+
+    with time_limit(SECONDS), ClipStages(progress, workers=2) as stages:
+        assert stages.map("export", frames, {"b": (2, 7), "a": (0, 3)}) == {"b": 5, "a": 3}
+        with pytest.raises(TypeError, match="frames"):
+            stages.map("export", frames, {"a": (0, 3), "b": (1,)})
+    assert _statuses(progress) == {}
+
+
+def test_stage_reads_an_unchanged_file_once(
+    progress: MatchProgress, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video = tmp_path / "video"
+    video.write_bytes(b"frames")
+    later = video.stat().st_ctime_ns + 10**9
+    monkeypatch.setattr(checksum.time, "time_ns", lambda: later)
+    reads = MagicMock(wraps=hashlib.sha256)
+    monkeypatch.setattr(checksum.hashlib, "sha256", reads)
+
+    def check() -> StageResult:
+        for _ in range(2):
+            checksum.dual_sha256(video)
+        return StageResult((video,))
+
+    with time_limit(SECONDS), ClipStages(progress, workers=1) as stages:
+        stages.run("tracking", check, {"a": ()})
+        # Neither the output record nor the parent process reads the file again.
+        assert reads.call_count == 1
+        stages.run("ball_3d", check, {"a": ()})
+        assert reads.call_count == 2
+    saved = progress.document["stages"]["tracking/a"]["files"]
+    assert saved == {"video": hashlib.sha256(b"frames").hexdigest()}
 
 
 def test_clip_that_already_runs_finishes_after_a_failure(
@@ -106,16 +147,18 @@ def deadlines(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[], dict[int
         os.close(write_fd)
 
 
+@pytest.mark.parametrize("method", ["run", "map"])
 def test_only_the_clip_has_a_deadline_while_it_runs(
-    progress: MatchProgress, deadlines: Callable[[], dict[int, str]]
+    progress: MatchProgress, deadlines: Callable[[], dict[int, str]], method: str
 ) -> None:
-    during = {}
+    during, threads = {}, []
 
     def measure() -> StageResult:
         during.update(deadlines())
-        return StageResult((), {"thread": get_ident()})
+        threads.append(get_ident())
+        return StageResult(())
 
     with time_limit(SECONDS), ClipStages(progress, workers=1) as stages:
-        details = stages.run("tracking", measure, {"a": ()})
-    assert during == {details["a"]["thread"]: "tracking/a"}
+        getattr(stages, method)("tracking", measure, {"a": ()})
+    assert during == {threads[0]: "tracking/a"}
     assert list(deadlines().values()) == ["tracking"]

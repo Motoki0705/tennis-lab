@@ -7,10 +7,20 @@ import importlib
 import json
 import os
 import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Protocol, cast
 
 _CHUNK_SIZE = 1024 * 1024
+# Two changes within one tick of the kernel clock carry the same timestamps, so a
+# digest is only worth remembering once the last change is older than any tick.
+_TIMESTAMP_TICK_NS = 50_000_000
+_KNOWN_DIGESTS: ContextVar[dict[tuple[int, ...], str] | None] = ContextVar(
+    "known_digests", default=None
+)
 # CPython 3.12 merged the SHA-2 constructors into the built-in _sha2 module.
 _INDEPENDENT_PROVIDER = "_sha2" if sys.version_info >= (3, 12) else "_sha256"
 
@@ -43,6 +53,22 @@ def _stat_identity(stat: os.stat_result) -> dict[str, int]:
     }
 
 
+@contextmanager
+def files_read_once() -> Iterator[None]:
+    """Let ``dual_sha256`` read each unchanged file only once in this context.
+
+    Use it for one step that checks the same immutable files repeatedly. A file is
+    read again after any change of its inode, size, modification or change time.
+    Bytes that change without touching these stay unnoticed until the next step,
+    which starts without any known digest.
+    """
+    token = _KNOWN_DIGESTS.set({})
+    try:
+        yield
+    finally:
+        _KNOWN_DIGESTS.reset(token)
+
+
 def dual_sha256(path: str | Path) -> str:
     """Hash identical immutable chunks using hashlib and CPython's SHA-2 module.
 
@@ -53,6 +79,20 @@ def dual_sha256(path: str | Path) -> str:
     There is no single-provider fallback or automatic retry.
     """
     path = Path(path)
+    known = _KNOWN_DIGESTS.get()
+    if known is None:
+        return _read_and_hash(path)[0]
+    with suppress(OSError):  # Reading the file reports the error with its details.
+        digest = known.get(tuple(_stat_identity(path.stat()).values()))
+        if digest is not None:
+            return digest
+    digest, identity = _read_and_hash(path)
+    if time.time_ns() - identity["ctime_ns"] > _TIMESTAMP_TICK_NS:
+        known[tuple(identity.values())] = digest
+    return digest
+
+
+def _read_and_hash(path: Path) -> tuple[str, dict[str, int]]:
     details: dict[str, object] = {
         "path": str(path),
         "hashlib_sha256": None,
@@ -103,4 +143,4 @@ def dual_sha256(path: str | Path) -> str:
         )
     if digest != details["cpython_sha256"]:
         raise FileIntegrityError("SHA-256 providers disagree", details=details)
-    return digest
+    return digest, before

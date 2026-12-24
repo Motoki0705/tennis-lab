@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from threading import Barrier, Event
 from types import SimpleNamespace
@@ -670,8 +671,9 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "candidates_and_tracks",
         "prepare_geometry",
         "triangulate",
-        "adopt_tracked_scenes",
+        "adopt_tracked_scene",
         "publish_events",
+        "record_court_sides",
     ):
         actual = getattr(command, stage)
 
@@ -787,7 +789,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     monkeypatch.setattr(ai_annotation, "_invoke", codex)
     monkeypatch.setattr(ai_annotation, "_require_command_sandbox", lambda *_: None)
 
-    def link(layout, clips, _runtime, _code) -> StageResult:
+    def link(layout, clips, _runtime, _code, clip_stages) -> StageResult:
         assert not active
         calls.append("link_identities")
         assert all(layout.ball_events_json(name).exists() for name in CLIPS)
@@ -821,18 +823,18 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
             tracking[key] = store.references["multiview_tracking"]["sha256"]
             descriptors.append(ClipDescriptors(key, float(index), appearance))
         result = link_players(descriptors, config, identity_scope=layout.match_id)
-        return StageResult(
-            publish_tracked_video(
-                layout.player_identity_store,
-                clips,
-                result,
-                config,
-                tracking=tracking,
-                evidence=dict.fromkeys(tracking, {"fixture": "appearance"}),
-                code="a" * 64,
-                pipeline_yaml="device: cpu\n",
-            )
+        files, digests = publish_tracked_video(
+            layout.player_identity_store,
+            clips,
+            result,
+            config,
+            tracking=tracking,
+            evidence=dict.fromkeys(tracking, {"fixture": "appearance"}),
+            code="a" * 64,
+            pipeline_yaml="device: cpu\n",
+            for_each_clip=partial(clip_stages.map, "player_identity/export"),
         )
+        return StageResult(files, digests=digests)
 
     monkeypatch.setattr(command, "link_identities", link)
     args = [
@@ -911,8 +913,15 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert not (output.clip_scene_dir(CLIP) / "exports/old.npz").exists()
     assert not list(output.root.rglob("*.lock"))
     assert "upstream_scenes" not in json.loads(ledger.read_text())["stages"]
+    sides = json.loads((output.shared_scene_dir / "court_side.json").read_bytes())
+    assert list(sides["clips"]) == [output.clip_id(name) for name in CLIPS]
     for name in CLIPS:
         store = StoreReader(output.clip_scene_dir(name) / "scene.json")
+        pins = store.descriptor("multiview_scene_inputs")["identity"]["pins"]
+        assert sides["clips"][output.clip_id(name)] == {
+            "decision": store.descriptor("multiview_pose")["provenance"]["court_side"],
+            "alignment": pins["alignment"],
+        }
         assert not (
             working.clip_scene_dir(name) / "components" / "ball_detection"
         ).exists()
@@ -971,8 +980,9 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         *(["candidates_and_tracks"] * len(CLIPS)),
         *(["triangulate"] * len(CLIPS)),
         "build_tracked_scenes",
-        "adopt_tracked_scenes",
-        "publish_events",
+        *(["adopt_tracked_scene"] * len(CLIPS)),
+        *(["publish_events"] * len(CLIPS)),
+        "record_court_sides",
         "link_identities",
         "link_identities",
     ]

@@ -138,3 +138,78 @@ def test_providers_receive_same_immutable_chunk_objects(
     ):
         assert type(left.args[0]) is bytes
         assert left.args[0] is right.args[0]
+
+
+@pytest.fixture
+def reads(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """Every full read starts one digest of the primary provider."""
+    factory = MagicMock(wraps=hashlib.sha256)
+    monkeypatch.setattr(checksum.hashlib, "sha256", factory)
+    return factory
+
+
+def _set_age(monkeypatch: pytest.MonkeyPatch, path: Path, seconds: float) -> None:
+    """Let the clock show this time after the last change of the file."""
+    now = path.stat().st_ctime_ns + int(seconds * 1e9)
+    monkeypatch.setattr(checksum.time, "time_ns", lambda: now)
+
+
+def test_unchanged_file_is_read_once_until_the_context_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reads: MagicMock
+) -> None:
+    path = tmp_path / "data"
+    path.write_bytes(b"abc")
+    link = tmp_path / "link"
+    os.link(path, link)
+    _set_age(monkeypatch, path, 1)
+    with checksum.files_read_once():
+        digests = {checksum.dual_sha256(name) for name in (path, link, path)}
+        assert reads.call_count == 1
+    with checksum.files_read_once():
+        digests.add(checksum.dual_sha256(path))
+    digests.add(checksum.dual_sha256(path))
+    assert reads.call_count == 3
+    assert digests == {hashlib.sha256(b"abc").hexdigest()}
+
+
+@pytest.mark.parametrize("change", ["overwrite", "restore_mtime", "replace"])
+def test_changed_file_is_read_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    path, other = tmp_path / "data", tmp_path / "other"
+    path.write_bytes(b"abc")
+    before = path.stat()
+    _set_age(monkeypatch, path, 1)
+    with checksum.files_read_once():
+        checksum.dual_sha256(path)
+        if change == "replace":
+            other.write_bytes(b"xyz")
+            other.replace(path)
+        else:
+            # The file system's clock may still show the time of the first write.
+            while path.stat().st_ctime_ns == before.st_ctime_ns:
+                path.write_bytes(b"xyz")
+        if change == "restore_mtime":
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        assert checksum.dual_sha256(path) == hashlib.sha256(b"xyz").hexdigest()
+
+
+def test_file_changed_a_moment_ago_is_read_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reads: MagicMock
+) -> None:
+    """Another change within the same clock tick would leave the timestamps as they are."""
+    path = tmp_path / "data"
+    path.write_bytes(b"abc")
+    _set_age(monkeypatch, path, 0.004)
+    with checksum.files_read_once():
+        checksum.dual_sha256(path)
+        checksum.dual_sha256(path)
+    assert reads.call_count == 2
+
+
+def test_missing_file_is_reported_in_the_context(tmp_path: Path) -> None:
+    with (
+        checksum.files_read_once(),
+        pytest.raises(checksum.FileIntegrityError, match="could not be verified"),
+    ):
+        checksum.dual_sha256(tmp_path / "data")

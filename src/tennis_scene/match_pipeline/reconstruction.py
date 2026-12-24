@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -62,6 +63,8 @@ if TYPE_CHECKING:
     from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
     from src.tennis_scene.pipeline.contracts import ClipSource
 
+    from .clip_stages import ClipStages
+
 _BALL_FIELDS = (
     "ball_uv",
     "ball_vis",
@@ -69,6 +72,11 @@ _BALL_FIELDS = (
     "ball_3d_valid",
     "ball_rejection_code",
 )
+
+
+def longest_first(clips: Sequence[PreparedDatasetClip]) -> list[PreparedDatasetClip]:
+    """Order the clips so that the last workers do not wait for one long clip."""
+    return sorted(clips, key=lambda clip: -clip.media.source.num_frames)
 
 
 def candidates_and_tracks(
@@ -259,63 +267,85 @@ def build_tracked_scenes(
     )
 
 
-def adopt_tracked_scenes(
-    match: MatchLayout,
-    clips: Sequence[PreparedDatasetClip],
-    workspace: Path,
+def adopt_tracked_scene(
+    match: MatchLayout, clip: PreparedDatasetClip, workspace: Path
 ) -> StageResult:
-    change_publication(
-        match.root, workspace, [clip.inputs.record for clip in clips], restore=False
-    )
-    return StageResult(
-        tuple(
-            path
-            for clip in clips
-            for path in (clip.inputs.scene_dir / "updates" / "multiview_scene").glob(
-                "*.json"
-            )
-        )
-    )
+    change_publication(match.root, workspace, [clip.inputs.record], restore=False)
+    receipts = clip.inputs.scene_dir / "updates" / "multiview_scene"
+    return StageResult(tuple(receipts.glob("*.json")))
 
 
 def publish_events(
+    match: MatchLayout, clip: PreparedDatasetClip, code: str, commit: str
+) -> StageResult:
+    root = clip.inputs.scene_dir
+    _, archive, index = replay_scene_events(
+        root,
+        EventDetectionConfig("annotation", match_directory=match.root),
+        code_commit=commit,
+        code_identity=code,
+    )
+    store = StoreReader(root / "scene.json")
+    pins = store.descriptor("multiview_scene_inputs")["identity"]["pins"]
+    event = (root / index["artifacts"][EVENT_DETECTION]["path"]).parent
+    return StageResult(
+        (
+            *(path for path in event.iterdir() if path.is_file()),
+            archive,
+            archive.with_suffix(".metadata.json"),
+        ),
+        {
+            "decision": store.descriptor(POSE_NODE)["provenance"]["court_side"],
+            "alignment": pins["alignment"],
+        },
+    )
+
+
+def record_court_sides(
     match: MatchLayout,
     clips: Sequence[PreparedDatasetClip],
-    *,
-    code: str,
-    commit: str,
+    court_sides: Mapping[str, dict[str, Any]],
 ) -> StageResult:
-    court_sides = {}
-    files: list[Path] = []
-    for clip in clips:
-        root, key = clip.inputs.scene_dir, clip.inputs.record.clip_id
-        _, archive, index = replay_scene_events(
-            root,
-            EventDetectionConfig("annotation", match_directory=match.root),
-            code_commit=commit,
-            code_identity=code,
-        )
-        store = StoreReader(root / "scene.json")
-        pins = store.descriptor("multiview_scene_inputs")["identity"]["pins"]
-        court_sides[key] = {
-            "decision": store.descriptor("multiview_pose")["provenance"]["court_side"],
-            "alignment": pins["alignment"],
-        }
-        event = index["artifacts"][EVENT_DETECTION]
-        files.extend(
-            path for path in (root / event["path"]).parent.iterdir() if path.is_file()
-        )
-        files.extend((archive, archive.with_suffix(".metadata.json")))
+    """List the court side that the published scene of each clip uses."""
     summary = match.shared_scene_dir / "court_side.json"
+    records = (clip.inputs.record for clip in clips)
     write_json_atomic(
         summary,
         {
             "schema": "tennis_scene.match_court_side",
             "schema_version": 1,
-            "clips": court_sides,
+            "clips": {
+                record.clip_id: court_sides[record.clip_name] for record in records
+            },
         },
     )
-    return StageResult((summary, *files))
+    return StageResult((summary,))
+
+
+def _identity_evidence(
+    clip: PreparedDatasetClip, visibility_threshold: float
+) -> tuple[ClipDescriptors, dict[str, Any], str]:
+    """Read the appearance of the tracks that the published scene uses."""
+    key, root = clip.inputs.record.clip_id, clip.inputs.scene_dir
+    store = StoreReader(root / "scene.json")
+    track = store.references[TRACKS_NODE]
+    tracks = read_tracks(root, expected_artifact_id=track["artifact_id"])
+    original = store.descriptor("multiview_scene_inputs")["identity"]["pins"]
+    if original["tracking"] != track:
+        raise ValueError(
+            f"{key}: identity linking would consume different tracks from the scene"
+        )
+    manifest = json.loads(clip.inputs.manifest_path.read_text())
+    appearance, receipt = tracked_observation_descriptors(
+        clip.media.source,
+        SelectedTrackRows.from_tracks(tracks),
+        store,
+        original["observations"],
+        start_sec=manifest["global_start_sec"],
+        tracking_sha256=track["sha256"],
+        visibility_threshold=visibility_threshold,
+    )
+    return appearance, receipt, track["sha256"]
 
 
 def link_identities(
@@ -323,51 +353,40 @@ def link_identities(
     clips: Sequence[PreparedDatasetClip],
     runtime: PipelineRuntimeConfig,
     code: str,
+    clip_stages: ClipStages,
 ) -> StageResult:
     from src.tennis_scene.pipeline.orchestration.identity_publication import (
         publish_tracked_video,
         recover_video_publication,
     )
 
-    roots = {clip.inputs.record.clip_id: clip.inputs.scene_dir for clip in clips}
-    recover_video_publication(match.player_identity_store, roots)
-    pins = {}
-    descriptors: list[ClipDescriptors] = []
-    evidence = {}
-    config = PlayerIdentityLinkingConfig.preset("match_default")
-    for clip in clips:
-        key, root = clip.inputs.record.clip_id, clip.inputs.scene_dir
-        store = StoreReader(root / "scene.json")
-        track = store.references[TRACKS_NODE]
-        tracks = read_tracks(root, expected_artifact_id=track["artifact_id"])
-        original = store.descriptor("multiview_scene_inputs")["identity"]["pins"]
-        if original["tracking"] != track:
-            raise ValueError(
-                f"{key}: identity linking would consume different tracks from the scene"
-            )
-        manifest = json.loads(clip.inputs.manifest_path.read_text())
-        appearance, receipt = tracked_observation_descriptors(
-            clip.media.source,
-            SelectedTrackRows.from_tracks(tracks),
-            store,
-            original["observations"],
-            start_sec=manifest["global_start_sec"],
-            tracking_sha256=track["sha256"],
-            visibility_threshold=runtime.human_vis_threshold,
-        )
-        descriptors.append(appearance)
-        evidence[key] = receipt
-        pins[key] = track["sha256"]
-
-    linking = link_players(descriptors, config, identity_scope=match.match_id)
-    files = publish_tracked_video(
+    recover_video_publication(
         match.player_identity_store,
-        clips,
+        {clip.inputs.record.clip_id: clip.inputs.scene_dir for clip in clips},
+    )
+    evidence = clip_stages.map(
+        "player_identity/evidence",
+        _identity_evidence,
+        {
+            clip.inputs.record.clip_id: (clip, runtime.human_vis_threshold)
+            for clip in longest_first(clips)
+        },
+    )
+    config = PlayerIdentityLinkingConfig.preset("match_default")
+    linking = link_players(
+        [evidence[clip.inputs.record.clip_id][0] for clip in clips],
+        config,
+        identity_scope=match.match_id,
+    )
+    files, digests = publish_tracked_video(
+        match.player_identity_store,
+        longest_first(clips),
         linking,
         config,
-        tracking=pins,
-        evidence=evidence,
+        tracking={key: tracking for key, (_, _, tracking) in evidence.items()},
+        evidence={key: receipt for key, (_, receipt, _) in evidence.items()},
         code=code,
         pipeline_yaml=scene_config_snapshot(runtime),
+        for_each_clip=partial(clip_stages.map, "player_identity/export"),
     )
-    return StageResult(files, {"anchor_clip_id": linking.anchor_clip_id})
+    return StageResult(files, {"anchor_clip_id": linking.anchor_clip_id}, digests)

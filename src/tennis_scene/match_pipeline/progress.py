@@ -21,6 +21,8 @@ from .deadline import announce_stage
 class StageResult:
     files: tuple[Path, ...]
     details: dict[str, Any] = field(default_factory=dict)
+    # Checksums of the files that the stage has hashed itself.
+    digests: dict[Path, str] = field(default_factory=dict)
 
 
 class StageFailure(RuntimeError):
@@ -101,7 +103,9 @@ class MatchProgress:
         try:
             result = action()
             files = {
-                self._relative(path): dual_sha256(path)
+                self._relative(path): result.digests[path]
+                if path in result.digests
+                else dual_sha256(path)
                 for path in sorted(set(result.files))
             }
             update = dict(status="complete", files=files, details=result.details)
