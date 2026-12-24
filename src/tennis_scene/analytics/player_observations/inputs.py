@@ -99,12 +99,8 @@ class FrozenInputs:
             descriptor = read_component_descriptor(
                 root, tracking, node="multiview_tracking", source_sha256=index["source_sha256"]
             )
-            source = descriptor["provenance"]
-            if expected.num_frames != clip.clip.num_frames or (
-                expected.tracking_artifact_id, expected.tracking_sha256
-            ) not in (
-                (tracking["artifact_id"], tracking["sha256"]),
-                (source.get("original_artifact_id"), source.get("original_artifact_sha256")),
+            if expected.num_frames != clip.clip.num_frames or not expected.names_tracks_of(
+                tracking, descriptor["provenance"]
             ):
                 raise ValueError(f"{clip.clip_id}: evaluation identity refers to different tracking")
             rows = validate_player_identity_rows(

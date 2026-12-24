@@ -508,6 +508,7 @@ def _run(
             lambda: link_identities(output, clips, runtime, implementation),
         )
         if carried is not None:
+            state.run("carry_over/identities", partial(carried.identities, output))
             state.run(
                 "carry_over_record",
                 lambda: carried.record(output, state.document["stages"]),
