@@ -2,7 +2,7 @@
 import {Api} from './api.js';
 import {ClipPanel} from './clips.js';
 import {changeBetween, clamp, clipProblems, clock, frameAt, panPicture, parseClock, timeOfFrame, zoomPicture} from './core.js';
-import {ExportPanel, Jobs} from './exporting.js';
+import {ExportPanel, Jobs, Videos} from './exporting.js';
 import {CameraView, Playback} from './playback.js';
 import {ScorePanel} from './scoring.js';
 import {Sound} from './sound.js';
@@ -35,7 +35,7 @@ class Studio {
       resize: (...details) => this.clips.drag(...details), mark: (...details) => this.dragMark(...details),
       shiftCamera: (...details) => this.sync.drag(...details), viewed: () => this.remember(),
     });
-    this.jobs = new Jobs(this); this.sync = new SyncPanel(this); this.clips = new ClipPanel(this);
+    this.jobs = new Jobs(this); this.videos = new Videos(this); this.sync = new SyncPanel(this); this.clips = new ClipPanel(this);
     this.scoring = new ScorePanel(this); this.exporting = new ExportPanel(this);
     this.buildViews(); this.sync.build(project); this.listen();
     this.restore();
@@ -58,7 +58,7 @@ class Studio {
     const step = STEPS.includes(place.step) ? place.step : project.clips.length ? 'segment' : 'sync';
     this.playback.compare = step === 'sync' || this.prefs.compare;
     this.playback.layout(); this.playback.load(project);
-    this.enterStep(step); this.exporting.recheck(0);
+    this.enterStep(step); this.videos.recheck(0);
   }
   remember() {
     this.placeTimer ??= setTimeout(() => this.storePlace(), 800);
@@ -119,7 +119,7 @@ class Studio {
     this.project = project;
     if (!this.clip) this.selected = null;
     this.problems = clipProblems(project); this.scoring.load(project);
-    this.playback.load(this.sync.shown); this.exporting.recheck(); this.refresh();
+    this.playback.load(this.sync.shown); this.videos.recheck(); this.refresh();
   }
   async reload() {
     const {session} = this.api, project = await this.api.project();
@@ -151,7 +151,7 @@ class Studio {
       const first = this.scoring.firstUndecided();
       if (first) this.select(first.name);
     }
-    if (step === 'export') this.exporting.recheck(0);
+    if (step === 'export') this.videos.recheck(0);
     this.remember();
   }
   // `reveal` brings the clip into the timeline's view; a clip chosen there is in view already.
@@ -187,8 +187,8 @@ class Studio {
       : [{name: '', camera: null, movable: false, peaks: (view, count) => this.sound.mixed(shown, view, count)}];
     this.timeline.update({project: shown, rows, selected, marks, problems, editable: editable && step === 'segment', lane: !comparing});
     const decided = clips.filter(clip => clip.score && clip.score.status !== 'auto').length;
-    const exported = [...this.exporting.states.values()].filter(({state}) => state === 'exported').length;
-    const progress = {sync: '', segment: clips.length ? `${clips.length}件` : '', score: clips.length ? `${decided}/${clips.length}` : '', export: clips.length ? `${exported}/${clips.length}` : ''};
+    const exported = this.videos.done === null ? '確認中' : `${this.videos.done}/${clips.length}`;
+    const progress = {sync: '', segment: clips.length ? `${clips.length}件` : '', score: clips.length ? `${decided}/${clips.length}` : '', export: clips.length ? exported : ''};
     for (const tab of $('steps').children) {
       tab.setAttribute('aria-current', tab.dataset.step === step ? 'step' : 'false');
       tab.querySelector('small').textContent = progress[tab.dataset.step];
