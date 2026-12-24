@@ -1006,6 +1006,7 @@ cmd_run_job() {
     rm -f "$(_cancel_request_file "$job")" "$(_owner_file "$job")" \
       "$(_external_ack_file "$job")"
     finalized=1
+    trap _job_wrapper_signal TERM INT HUP
   }
 
   # End the log with what the completion record keeps of it.
