@@ -2,7 +2,8 @@
 param([Parameter(Mandatory)][ValidateSet('connect','disconnect')][string]$Action)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-# Both windows are drawn by Chromium, which names their elements for screen readers.
+# Both windows are drawn by Chromium, which names their elements for screen readers. It only does
+# so for what can be seen: not in a window that others cover, and not while the screen is dark.
 Add-Type -ReferencedAssemblies Accessibility -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -52,6 +53,16 @@ public class Page : Element {
     static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint milliseconds, out IntPtr result);
     [DllImport("oleacc.dll")]
     static extern int AccessibleObjectFromWindow(IntPtr window, uint id, ref Guid type, [MarshalAs(UnmanagedType.Interface)] out object item);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+
+    // Letting go of Alt does nothing in any program, but it lights the screen, and Windows
+    // then lets a program in the background bring a window to the front.
+    public static void ToFront(IntPtr window) {
+        keybd_event(0x12, 0, 2, UIntPtr.Zero);
+        if (GetForegroundWindow() != window) SetForegroundWindow(window);
+    }
 
     public readonly IntPtr Handle;
     Page(IntPtr handle, IAccessible root) : base(root) { Handle = handle; }
@@ -86,26 +97,32 @@ public class Page : Element {
 }
 '@
 
-function Get-Pages([string]$Program) {
+$browser = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+
+function Get-Windows([string]$Program) {
     Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Program)) -ErrorAction SilentlyContinue |
-        Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -eq $Program } | ForEach-Object { [Page]::Of($_.Id) }
+        Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -eq $Program }
 }
 
 function Get-SignInPages {
-    Get-Pages "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" |
+    Get-Windows $browser | ForEach-Object { [Page]::Of($_.Id) } |
         Where-Object { $_.Value -match '^https://sso\.meiji\.ac\.jp/' }
 }
 
-function Invoke-FortiButton([string[]]$Names) {
+function Invoke-FortiButton([string]$Name) {
     $app = "$env:ProgramFiles\Fortinet\FortiClient\FortiClient.exe"
     # This also shows a hidden or minimized window. From a WSL directory FortiClient can fail to start.
     (New-Object -ComObject Shell.Application).ShellExecute($app, '', (Split-Path $app), 'open', 1)
     $limit = [DateTime]::UtcNow.AddSeconds(20)
     do {
         Start-Sleep -Milliseconds 500
-        $elements = @(Get-Pages $app | ForEach-Object { $_.Descendants() })
-        $buttons = @($elements | Where-Object { $_.IsButton -and $_.IsUsable -and $_.Name -in $Names })
-        $profiles = @($elements | Where-Object { 'Meiji VPN' -in $_.Name, $_.Value })
+        $elements = @(Get-Windows $app | ForEach-Object {
+            [Page]::ToFront($_.MainWindowHandle)
+            [Page]::Of($_.Id) | ForEach-Object { $_.Descendants() }
+        })
+        $buttons = @($elements | Where-Object { $_.IsButton -and $_.IsUsable -and $_.Name -eq $Name })
+        # The profile is a text while connected, and otherwise the chosen item of a list, which names its group first.
+        $profiles = @($elements | Where-Object { $_.Name -eq 'Meiji VPN' -or $_.Value -eq 'パーソナルVPN Meiji VPN' })
     } until (($buttons.Count -and $profiles.Count) -or [DateTime]::UtcNow -ge $limit)
     if ($buttons.Count -ne 1 -or !$profiles.Count) { throw 'button_not_found' }
     $buttons[0].Press()
@@ -127,23 +144,25 @@ try {
         $profile.sso_enabled -ne 1 -or $profile.use_external_browser -ne 1) { exit 11 }
     $connect = $Action -eq 'connect'
     if ((Test-TunnelUp) -eq $connect) { exit 12 }
+    $front = [Page]::GetForegroundWindow()
     if (!$connect) {
         Invoke-FortiButton '切断'
         $limit = [DateTime]::UtcNow.AddSeconds(35)
         do {
             Start-Sleep -Seconds 1
-            if (!(Test-TunnelUp)) { exit 0 }
+            if (!(Test-TunnelUp)) { [Page]::ToFront($front); exit 0 }
         } while ([DateTime]::UtcNow -lt $limit)
         exit 15
     }
     $earlier = @(Get-SignInPages | ForEach-Object Handle)
-    Invoke-FortiButton 'SAMLログイン','接続'
+    Invoke-FortiButton '接続'
     $shown = $null
     $pressed = [DateTime]::MinValue
-    $limit = [DateTime]::UtcNow.AddSeconds(60)
+    $started = [DateTime]::UtcNow
+    $raised = $false
     do {
         Start-Sleep -Seconds 1
-        if (Test-TunnelUp) { exit 0 }
+        if (Test-TunnelUp) { [Page]::ToFront($front); exit 0 }
         $pages = @(Get-SignInPages | Where-Object Handle -notin $earlier)
         # Only the university's method selector. Never read or fill the forms that follow it.
         $choices = @($pages | ForEach-Object { $_.Descendants() } |
@@ -157,7 +176,12 @@ try {
         if (!$pages.Count) { $shown = $null }
         elseif (!$shown) { $shown = $now }
         elseif ($now -gt $shown.AddSeconds(15)) { exit 17 }
-    } while ([DateTime]::UtcNow -lt $limit)
+        # A remembered sign-in takes about seven seconds. After that, the page may wait in a covered window.
+        if (!$raised -and $now -gt $started.AddSeconds(10)) {
+            Get-Windows $browser | ForEach-Object { [Page]::ToFront($_.MainWindowHandle) }
+            $raised = $true
+        }
+    } while ([DateTime]::UtcNow -lt $started.AddSeconds(60))
     exit 14
 } catch {
     if ($_.Exception.Message -eq 'button_not_found') { exit 13 }
