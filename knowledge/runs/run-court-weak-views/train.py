@@ -33,7 +33,7 @@ def overrides(args: argparse.Namespace, campaign: Path, main_root: Path) -> list
     return [
         "data/source=synthetic_court_dataset_subset",
         f"data.source.manifest=pool/{args.subset}.subset.json",
-        "data.source.validation_manifest=pool/scene-4.val.subset.json",
+        f"data.source.validation_manifest=pool/val-{args.subset.rsplit('-', 1)[1]}.subset.json",
         "mixed.sources.tennis_court_detector.root=tcd",
         "mixed.sources.tennis_court_detector.registry=registry.json",
         f"paths.data_root={campaign / 'inputs'}",

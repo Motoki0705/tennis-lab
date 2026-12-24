@@ -122,6 +122,12 @@ def main() -> None:
         "miss_by_region": {str(k): v for k, v in sorted(by_region.items())},
         "subsets": {},
     }  # fmt: skip
+    # The trainer accepts a pair of subsets only if both carry the same selection seed.
+    validation = json.loads((pool / "scene-4.val.subset.json").read_text())
+    write_json_atomic(
+        pool / f"val-s{args.seed}.subset.json",
+        {**validation, "selection_seed": args.seed},
+    )
     ones = np.ones(len(train))
     for name, focus in (("even", None), ("weak", weak), ("near", near)):
         rng = np.random.default_rng(args.seed)
