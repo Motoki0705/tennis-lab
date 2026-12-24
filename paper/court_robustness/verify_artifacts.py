@@ -89,7 +89,13 @@ def validate_alignment_method(*, check_local_sources: bool = False) -> dict:
     )
     manifest, arrays = read_bundle()
     actual = validate_geometry(manifest, arrays)
-    require(actual == figures["verification"], "Method geometry verification differs")
+    # validate_geometry bounds this difference by 1e-9 m; its rounding is not a finding.
+    saved, rounded = figures["verification"], "max_projection_difference_metres"
+    require(
+        abs(actual[rounded] - saved[rounded]) < 1e-9
+        and {**actual, rounded: saved[rounded]} == saved,
+        "Method geometry verification differs",
+    )
     require(
         sha256(ROOT / "evidence/scene_sources/B00.json")
         == figures["display"]["method_projection"]["alignment_bundle_sha256"],

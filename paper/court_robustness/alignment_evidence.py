@@ -28,6 +28,8 @@ from src.synthetic_data_generation.alignment.settings import (
     LineProjectionSettings,
 )
 from src.synthetic_data_generation.scene_contract import SceneCamera
+from src.tasks.court_detection.model_io.images import CourtInputGeometry
+from src.utils.geometry.image_size import ResizeMapping
 
 BUNDLE = ROOT / "evidence/alignment_method"
 SELECTED = ("frame_000000", "frame_000183", "frame_000306")
@@ -158,9 +160,18 @@ def validate_geometry(manifest: dict, arrays: dict) -> dict:
     max_error = 0.0
     for camera_id in SELECTED:
         i = camera_ids.index(camera_id)
+        probability, camera = arrays[f"probability_{camera_id}"], cameras[camera_id]
+        # The saved run aligned the corner pixel centres of the grid and the image.
+        historical = ResizeMapping(
+            (
+                (camera.width - 1) / (probability.shape[1] - 1),
+                (camera.height - 1) / (probability.shape[0] - 1),
+            )
+        )
         projected = _project_probability_to_ground(
-            arrays[f"probability_{camera_id}"],
-            camera=cameras[camera_id],
+            probability,
+            camera=camera,
+            input_geometry=CourtInputGeometry(probability.shape, historical),
             plane=plane,
             model_settings=model_settings,
             projection_settings=LineProjectionSettings(

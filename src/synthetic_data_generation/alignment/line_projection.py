@@ -23,6 +23,7 @@ from src.synthetic_data_generation.alignment.settings import (
     LineProjectionSettings,
 )
 from src.synthetic_data_generation.scene_contract import SceneCamera
+from src.tasks.court_detection.model_io.images import CourtInputGeometry
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,10 +117,17 @@ def _project_probability_to_ground(
     probability: NDArray[np.float32],
     *,
     camera: SceneCamera,
+    input_geometry: CourtInputGeometry,
     plane: _GroundPlane,
     model_settings: CourtLineModelSettings,
     projection_settings: LineProjectionSettings,
 ) -> _ProjectedLineEvidence:
+    if probability.shape != input_geometry.content_size_hw:
+        raise ValueError(
+            "Line probability grid disagrees with the detector input geometry; "
+            f"camera={camera.camera_id!r}, expected={input_geometry.content_size_hw}, "
+            f"actual={probability.shape}."
+        )
     selected_y, selected_x = np.nonzero(
         probability >= model_settings.probability_threshold
     )
@@ -138,12 +146,12 @@ def _project_probability_to_ground(
         selected_y = selected_y[order]
         selected_x = selected_x[order]
         selected_probability = selected_probability[order]
-    output_height, output_width = probability.shape
-    pixels = np.column_stack(
-        (
-            selected_x.astype(np.float64) * (camera.width - 1) / (output_width - 1),
-            selected_y.astype(np.float64) * (camera.height - 1) / (output_height - 1),
-        )
+    # Grid pixels return through the resize that made the detector input. The two
+    # image sizes alone do not tell which pixels it aligned.
+    image_from_line = input_geometry.source_from_model
+    pixels = (
+        np.column_stack((selected_x, selected_y)) * np.array(image_from_line.scale_xy)
+        + image_from_line.offset_xy
     )
     intrinsics = np.asarray(camera.intrinsics, dtype=np.float64).reshape(3, 3)
     pose = camera.camera_to_scene.matrix()

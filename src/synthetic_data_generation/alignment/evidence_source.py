@@ -194,6 +194,9 @@ class MeasuredAlignmentEvidenceSource:
             camera.camera_id: _project_probability_to_ground(
                 probabilities[camera.camera_id],
                 camera=camera,
+                input_geometry=self._detector.input_geometry(
+                    (camera.height, camera.width)
+                ),
                 plane=plane,
                 model_settings=self._settings.line_model,
                 projection_settings=self._settings.projection,
