@@ -34,6 +34,7 @@ DRIVE_RECORDS = "operations/meiji-ia"
 STREAMS = ("stdout", "stderr", "job")
 LOG_NAMES = (*(name + ".log" for name in STREAMS), "gpu.csv", "command.sh")
 TAIL_BYTES = 256 * 1024
+DISK_RESERVE = 50 * 10**9  # Bytes that a run leaves free for the other users of the system disk.
 
 
 class Refused(ValueError):
@@ -231,6 +232,24 @@ def gpu_queue():
     return jobs
 
 
+def system_disk():
+    """Return the free and used bytes behind /tmp and /var/tmp, where every user of the host writes."""
+    free, used = checked_text(["df", "-B1", "--output=avail,used", "/tmp"]).split()[-2:]
+    return int(free), int(used)
+
+
+def require_space(needed):
+    free, _ = system_disk()
+    if free - needed < DISK_RESERVE:
+        raise Refused("disk_low", f"/tmp has {free / 1e9:.0f} GB free; this run needs {needed / 1e9:.0f} GB "
+                                  f"and must leave {DISK_RESERVE / 1e9:.0f} GB to other users")
+
+
+def _own_gb(shared):
+    size = run_text(["du", "-s", "-B1", shared + "/" + user_name()], timeout=30).stdout.split()
+    return round(int(size[0]) / 1e9, 1) if size else 0.0
+
+
 def disks():
     """Report the space this user can still write, by location."""
     share = next((line.split()[0] for line in Path("/proc/mounts").read_text().splitlines()
@@ -244,10 +263,9 @@ def disks():
         result["/hpc_share" if fields[0] == share else "home"] = {
             "free_gb": round((soft - used) / 1e9, 1), "used_gb": round(used / 1e9, 1),
         }
-    for path in ("/tmp", "/var/tmp"):
-        space = os.statvfs(path)
-        result[path] = {"free_gb": round(space.f_bavail * space.f_frsize / 1e9, 1),
-                        "used_gb": round((space.f_blocks - space.f_bfree) * space.f_frsize / 1e9, 1)}
+    free, used = system_disk()
+    result["system"] = {"free_gb": round(free / 1e9, 1), "used_gb": round(used / 1e9, 1), "low": free < DISK_RESERVE,
+                        "mine_gb": {path: _observe(_own_gb, path) for path in ("/tmp", "/var/tmp")}}
     return result
 
 
