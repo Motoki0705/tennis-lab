@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>明治3カメラ：トスと終わりの確認</title>
+<meta name="claude:search" content="A review tool for tennis rallies filmed by three cameras. Each task shows numbered video frames and an AI-proposed frame, either where the ball leaves the server's hand or where the point ends; the reviewer confirms the proposal or picks another frame. Similar to a labeling or annotation review queue.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--panel:light-dark(#ffffff,#132a35);--ink:light-dark(#13242e,#e7efe9);--mute:light-dark(#5b6a70,#9fb2b8);--line:light-dark(#d9ddd2,#28434f);--sea:light-dark(#bfe3ee,#1d4656);--acc:#d6127e;--ai:#ffd400;--ok:light-dark(#1f7a5c,#2c8f6e);--brown:light-dark(#a8551b,#b9703a);--gray:light-dark(#5b6a70,#5f757d);--todo:light-dark(#cfd3c9,#33505c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--sea);padding:18px 0 14px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+h1{font-weight:800;font-size:clamp(24px,3.6vw,36px);line-height:1.1;margin:0 0 10px}
+.prog{font-size:15px}.prog strong{font-size:28px;font-weight:800}
+.bar{height:10px;background:var(--panel);border-radius:5px;overflow:hidden;margin-top:6px;display:flex;gap:2px}
+.bar i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin-top:8px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px;background:var(--c)}
+#map h3{font-size:13px;font-weight:600;margin:10px 0 4px}
+#map div{display:grid;grid-template-columns:repeat(auto-fill,minmax(38px,1fr));gap:4px}
+#map button{height:34px;border:0;border-radius:5px;background:var(--c,var(--todo));color:var(--ink);font:600 12px Overpass,sans-serif;cursor:pointer}
+#map button.done{color:#fff}
+#map button[aria-current=true]{outline:3px solid var(--ink);outline-offset:1px}
+main{padding-top:10px;padding-bottom:60px}
+.head{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:10px 0 4px}
+.head h2{margin:0;font-size:24px;font-weight:800}
+.chip{font-size:14px;padding:2px 9px;border-radius:12px;background:var(--panel);border:1px solid var(--line)}
+.chip.ai{border:2px solid var(--ai)}
+#ask{margin:0 0 2px}
+#why{font-size:14px;color:var(--mute);margin:0 0 8px;min-height:1.5em}
+figure{margin:0 0 16px}
+.sheet{position:relative;line-height:0;background:#000;border-radius:6px;overflow:hidden}
+.sheet img{width:100%;height:auto;display:block}
+.sheet button{position:absolute;border:0;background:transparent;padding:0;cursor:pointer}
+.sheet button.ai{box-shadow:inset 0 0 0 3px var(--ai)}
+.sheet button:hover{box-shadow:inset 0 0 0 3px rgba(255,255,255,.75)}
+.sheet button.sel{box-shadow:inset 0 0 0 5px var(--acc)}
+.sheet button:focus-visible{outline:3px solid var(--acc);outline-offset:-3px}
+figcaption{font-size:14px;color:var(--mute);margin:6px 0 0;line-height:1.4}
+.act{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:start;margin:14px 0 18px}
+#zoom{width:200px;height:200px;border-radius:6px;background:#000 no-repeat;border:3px solid var(--acc);box-sizing:content-box}
+#zoom.empty{border-color:var(--line);background:var(--panel)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btns button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:600 15px Overpass,sans-serif;cursor:pointer}
+.btns button.pri{background:var(--ok);border-color:var(--ok);color:#fff}
+.btns button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#status{font-size:18px;font-weight:800;margin:10px 0 2px}
+#saved{font-size:13px;color:var(--mute)}
+#warn{background:var(--acc);color:#fff;padding:8px 12px;border-radius:6px;margin:8px 0;font-size:14px}
+kbd{font:12px ui-monospace,monospace;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.8}
+@media(max-width:600px){.act{grid-template-columns:1fr}#zoom{width:150px;height:150px}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>明治3カメラ：トスと終わりの確認</h1>
+<div class="prog"><strong id="done">0</strong> / <span id="total">0</span> 件　<span id="must"></span></div>
+<div class="bar" id="bar"></div>
+<div class="legend" id="legend"></div>
+<div id="map" role="navigation" aria-label="一覧"></div>
+</div></header>
+<main class="wrap">
+<div id="warn" role="alert" hidden></div>
+<div class="head"><h2 id="title">読み込み中…</h2><span id="ai" class="chip ai"></span><span id="calc" class="chip"></span><span id="meta" class="chip"></span></div>
+<p id="ask"></p>
+<p id="why"></p>
+<figure><div class="sheet" id="main"></div><figcaption id="maincap"></figcaption></figure>
+<div class="act">
+<div id="zoom" class="empty" aria-label="選んだコマの拡大"></div>
+<div>
+<div class="btns" id="answers"></div>
+<div id="status">未確認</div>
+<div id="saved"></div>
+<div class="btns" style="margin-top:12px">
+<button id="prev">← 前</button>
+<button id="next">次 →</button>
+<button id="todo">次の未確認</button>
+</div>
+</div>
+</div>
+<div id="more"></div>
+</main>
+<script>
+{
+const COLLECTION='reviews_e028_meiji3_v1';
+const S={none:['未確認','var(--todo)'],accept:['案のとおり','var(--ok)'],frame:['別のコマ','var(--acc)'],before_clip:['開始前','var(--brown)'],continues:['続いていた','var(--brown)'],unknown:['判定できない','var(--gray)']};
+const RANK=['先に確認','少し迷い','確かなもの'];
+const KIND={release:{title:'トス',ask:'ボールと手の間にすき間が初めて見えるコマ'},end:{title:'終わり',ask:'プレーが終わったコマ（アウト・ネット・2回目のバウンド）'}};
+const SURE=['決められない','少し迷い','確か'];
+const $=id=>document.getElementById(id);
+let items=[],idx=0,reviews={},db=null,sel=null;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const state=it=>reviews[it.task_id]?.decision||'none';
+const warn=t=>{$('warn').hidden=!t;$('warn').textContent=t||''};
+
+function drawMap(){
+  const cell=(it,i)=>{const s=state(it);return `<button data-i="${i}" class="${s!=='none'?'done':''}" style="--c:${S[s][1]}" aria-current="${i===idx}" title="${KIND[it.kind].title} ${esc(it.clip)} ${S[s][0]}">${i+1}</button>`};
+  $('map').innerHTML=RANK.map((t,r)=>{const c=items.map((it,i)=>it.rank===r?cell(it,i):'').join('');return c?`<h3>${t}</h3><div>${c}</div>`:''}).join('');
+  const done=l=>l.filter(it=>state(it)!=='none').length,must=items.filter(it=>it.rank===0);
+  $('done').textContent=done(items);$('total').textContent=items.length;$('must').textContent=`${RANK[0]}：${done(must)} / ${must.length} 件`;
+  const n={};items.forEach(it=>{const s=state(it);n[s]=(n[s]||0)+1});
+  $('bar').innerHTML=Object.keys(S).filter(k=>k!=='none'&&n[k]).map(k=>`<i style="width:${n[k]/items.length*100}%;background:${S[k][1]}"></i>`).join('');
+}
+function sheet(el,img,it){
+  const W=img.width,H=img.height;
+  el.innerHTML=`<img src="${esc(img.file)}" width="${W}" height="${H}" alt="">`+img.frames.map((f,i)=>{const r=Math.floor(i/img.cols),c=i%img.cols;return `<button data-f="${f}" class="${f===it.proposal?'ai':''}" aria-label="コマ ${f}" style="left:${c*img.tw/W*100}%;top:${r*img.th/H*100}%;width:${img.tw/W*100}%;height:${img.th/H*100}%"></button>`}).join('');
+  el.onclick=e=>{const b=e.target.closest('button');if(b)choose(+b.dataset.f,img)};
+}
+function zoom(f,img){
+  const z=$('zoom'),i=img?img.frames.indexOf(f):-1;
+  if(i<0){z.className='empty';z.style.backgroundImage='';return}
+  const s=z.clientHeight/img.th,r=Math.floor(i/img.cols),c=i%img.cols;
+  z.className='';z.style.backgroundImage=`url("${img.file}")`;z.style.backgroundSize=`${img.width*s}px ${img.height*s}px`;
+  z.style.backgroundPosition=`${-c*img.tw*s-(img.tw*s-z.clientWidth)/2}px ${-r*img.th*s}px`;
+}
+function mark(img){
+  document.querySelectorAll('.sheet button').forEach(b=>b.classList.toggle('sel',sel!==null&&+b.dataset.f===sel));
+  zoom(sel,img||items[idx].sheets.find(m=>m.frames.includes(sel)));
+}
+function show(i){
+  idx=(i+items.length)%items.length;const it=items[idx],k=KIND[it.kind];
+  if(location.hash!=='#'+it.task_id)history.replaceState(null,'','#'+it.task_id);
+  const own=it.verdict==='before_clip'?'開始前':it.verdict==='cannot_tell'?'なし':it.proposal;
+  $('title').textContent=`${idx+1}　${k.title}`;$('ask').textContent=k.ask;
+  $('ai').textContent=`AI の案 ${own}・${SURE[it.conf]}`;
+  $('calc').textContent=`計算の案 ${it.calculated??'なし'}`;
+  $('meta').textContent=it.clip;$('why').textContent=it.reason;
+  const [first,...rest]=it.sheets;
+  sheet($('main'),first,it);$('maincap').textContent=first.label;
+  $('more').innerHTML=rest.map(m=>`<figure><div class="sheet"></div><figcaption>${esc(m.label)}</figcaption></figure>`).join('');
+  rest.forEach((m,j)=>sheet($('more').children[j].firstChild,m,it));
+  const b=[];
+  if(it.verdict==='frame')b.push(['pri','accept',it.proposal,`案の ${it.proposal} で決める`]);
+  if(it.kind==='release')b.push([it.verdict==='before_clip'?'pri':'','before_clip',null,'映像が始まる前に離れている']);
+  it.choices.forEach(c=>b.push(['','frame',c.frame,`${c.label} ${c.frame}`]));
+  if(it.kind==='end')b.push(['','continues',null,'まだ続いていた']);
+  b.push(['','unknown',null,'判定できない']);
+  $('answers').innerHTML=b.map(([c,d,f,t])=>`<button class="${c}" data-d="${d}" data-f="${f??''}">${esc(t)}${c?' <kbd>Enter</kbd>':''}</button>`).join('');
+  const r=reviews[it.task_id];sel=r?r.frame:it.proposal;
+  status();mark();drawMap();
+}
+function status(){
+  const it=items[idx],r=reviews[it.task_id],s=S[state(it)];
+  $('status').textContent=s[0]+(r&&r.frame!=null?` ${r.frame}`:'');$('status').style.color=r?s[1]:'';
+  $('saved').textContent=r?`保存済み ${new Date(r.at).toLocaleString('ja-JP')}`:'';
+}
+async function save(it,decision,frame){
+  if(!db){warn('保存先につながっていないため、いまの選択は保存されていない。');return false}
+  const old=reviews[it.task_id],body={task_id:it.task_id,kind:it.kind,clip:it.clip,point:it.point,serve_id:it.serve_id,serve_frame:it.serve_frame,decision,frame,ai_verdict:it.verdict,ai_proposal:it.proposal,ai_conf:it.conf,calculated:it.calculated,at:new Date().toISOString()};
+  reviews[it.task_id]=body;
+  try{await db.doc(COLLECTION+'/'+it.task_id).set(body);warn('');return true}
+  catch(e){
+    if(reviews[it.task_id]===body){if(old)reviews[it.task_id]=old;else delete reviews[it.task_id]}
+    warn(`${items.indexOf(it)+1} 番の保存に失敗した：${e&&e.code||'unknown'}`);return false;
+  }finally{drawMap();status()}
+}
+// A click on a tile stays here, so that the enlarged tile can be checked.
+async function choose(f,img){
+  const it=items[idx];sel=f;mark(img);
+  await save(it,f===it.proposal?'accept':'frame',f);
+}
+function todo(){for(let k=1;k<=items.length;k++){const j=(idx+k)%items.length;if(state(items[j])==='none')return show(j)}}
+$('answers').onclick=async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const it=items[idx],f=b.dataset.f===''?null:+b.dataset.f;sel=f;mark();b.blur();
+  if(await save(it,b.dataset.d,f)&&items[idx]===it)todo();
+};
+$('map').onclick=e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)};
+$('prev').onclick=()=>show(idx-1);$('next').onclick=()=>show(idx+1);$('todo').onclick=todo;
+addEventListener('keydown',e=>{
+  if(!items.length||e.repeat)return;
+  if(e.key==='ArrowRight')show(idx+1);else if(e.key==='ArrowLeft')show(idx-1);
+  else if(e.key==='Enter'&&document.activeElement.tagName!=='BUTTON')document.querySelector('#answers .pri')?.click();
+});
+addEventListener('hashchange',()=>{const j=items.findIndex(it=>'#'+it.task_id===location.hash);if(j>=0&&j!==idx)show(j)});
+addEventListener('claude:export',e=>e.detail.setRows('#map',items.map(it=>{const r=reviews[it.task_id];return {task:it.task_id,kind:it.kind,clip:it.clip,point:String(it.point),serve:String(it.serve_frame),calculated:String(it.calculated??''),ai:String(it.proposal??it.verdict),decision:r?r.decision:'none',frame:r&&r.frame!=null?String(r.frame):''}})));
+$('legend').innerHTML=Object.values(S).map(([t,c])=>`<span style="--c:${c}">${t}</span>`).join('')+'<span style="--c:var(--ai)">黄色の枠＝AI の案</span>';
+fetch('items.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(d=>{
+  items=d.items;const j=items.findIndex(it=>'#'+it.task_id===location.hash);show(j>=0?j:0);
+  const timer=setTimeout(()=>{if(!db)warn('保存先にまだつながっていない。選んだ結果が保存されない可能性がある。')},10000);
+  if(!window.claude?.use){clearTimeout(timer);warn('ここでは保存できない（表示の確認だけ）。');return}
+  return window.claude.use('db').then(d=>{
+    clearTimeout(timer);
+    if(!d){warn('ここでは保存できない（サインインが必要）。');return}
+    db=d;warn('');
+    db.collection(COLLECTION).onSnapshot(s=>{
+      for(const c of s.docChanges()){if(c.type==='removed')delete reviews[c.doc.id];else reviews[c.doc.id]=c.doc.data()}
+      const r=reviews[items[idx].task_id];if(r){sel=r.frame;mark()}
+      drawMap();status();
+    },e=>warn('保存先との接続が切れた：'+e.code));
+  });
+}).catch(e=>warn('読み込みに失敗した：'+e.message));
+}
+</script>
+</body>
+</html>
