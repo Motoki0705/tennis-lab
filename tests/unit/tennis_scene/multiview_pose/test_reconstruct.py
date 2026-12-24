@@ -197,10 +197,15 @@ def test_joint_dropout_keeps_other_joints_and_marks_the_missing_joint():
     assert not result.reprojection_valid[0, :, 9].any()
 
 
-def test_joint_position_minimizes_pixel_error_between_near_and_far_cameras():
+@pytest.mark.parametrize("zoom", [1.0, 0.5])
+def test_joint_position_minimizes_pixel_error_between_different_cameras(zoom):
     # The player stands 13 m from two cameras and 27 m from the third, so one
-    # pixel of the far camera covers twice the distance in metres.
-    rig = cameras()
+    # pixel of the far camera covers twice the distance in metres, and four times
+    # when that camera also has half the focal length.
+    *near, far = cameras()
+    intrinsic = far.intrinsic.copy()
+    intrinsic[[0, 1], [0, 1]] *= zoom
+    rig = (*near, replace(far, intrinsic=intrinsic))
     xyz = person()[None] + [0.5, -9.0, 0.0]
     inputs = observed_inputs(rig, [[xyz]] * 3)
     rng = np.random.default_rng(0)
@@ -227,7 +232,7 @@ def test_joint_position_minimizes_pixel_error_between_near_and_far_cameras():
         least_squares(pixel_error, xyz[0, joint], args=(joint,)).x
         for joint in range(17)
     ]
-    # Equal weights on the ray distances in metres miss this optimum by up to 6 cm.
+    # Weights without the range or without the focal length miss it by several cm.
     np.testing.assert_allclose(result.positions_m[0], expected, atol=0.01)
 
 

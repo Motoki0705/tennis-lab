@@ -242,13 +242,15 @@ def fit_joint_observations(
         best_number[active] = np.where(replace, number, best_number[active])
         best_error[active] = np.where(replace, cost, best_error[active])
 
-    # Refit on the winning support via linear least squares. Dividing each ray's
-    # distance by the range to its camera gives an angle, which follows the pixel
-    # residual; plain distances would trust a far camera as much as a near one.
+    # Refit on the winning support via linear least squares. A ray's distance times
+    # the focal length over the range to its camera follows the pixel residual;
+    # plain distances would trust a far camera as much as a near or zoomed one.
     # Each winning set includes a checked non-parallel seed pair.
     centres = np.stack([camera.center for camera in cameras])
     ranges = np.linalg.norm(best_points[:, None] - centres[:, None], axis=-1)
-    weights = np.where(best_views, 1 / np.maximum(ranges, 1e-6) ** 2, 0.0)
+    focal = np.array([np.sqrt(c.intrinsic[0, 0] * c.intrinsic[1, 1]) for c in cameras])
+    pixels_per_metre = focal[:, None] / np.maximum(ranges, 1e-6)
+    weights = np.where(best_views, pixels_per_metre**2, 0.0)
     normals = _XYZ_IDENTITY - rays[..., :, None] * rays[..., None, :]
     normals *= weights[..., None, None]
     matrices = np.where(
