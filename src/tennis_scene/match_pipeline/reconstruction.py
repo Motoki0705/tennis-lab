@@ -164,10 +164,7 @@ def tracked_scene_inputs(
         raise ValueError(
             "Multiview scene does not use the prepared cameras and annotated ball"
         )
-    pose = store.descriptor(POSE_NODE)["provenance"]
-    if pose["camera_clock"] != external["camera_clock"]:
-        raise ValueError("Players and ball use different camera clocks")
-    side = pose["court_side"]
+    side = store.descriptor(POSE_NODE)["provenance"]["court_side"]
     for key, prepared_key in (
         ("digest", "shared_side_digest"),
         ("diagnostics_digest", "shared_side_diagnostics_digest"),

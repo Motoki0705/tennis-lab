@@ -149,7 +149,11 @@ def load_reprojection_views(
     clock = provenance.get("camera_clock")
     if clock is not None:
         joints = align_views(
-            ClipClock(clock), joints, boxes, candidates.detection_offsets
+            ClipClock(clock),
+            joints,
+            boxes,
+            candidates.detection_offsets,
+            inputs.source.size,
         )
     return ReprojectionViews(
         inputs.cameras,

@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tasks.person_tracking.features import FeatureConfig, pose_boxes
-from src.tennis_scene.camera_clock import ClipClock
+from src.tennis_scene.camera_clock import ClipClock, ball_camera_clock
 from src.tennis_scene.multiview_pose.schema import NODE as POSE_NODE
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates
 from src.tennis_scene.multiview_pose.time_alignment import align_views
@@ -85,6 +85,7 @@ class PlayerInputs:
         pixels[player, view, frame] = self.raw.uv_px[
             view, frame, rows[player, view, frame]
         ]
+        pixels[~self.grouped.visibility] = 0
         return replace(self.grouped, uv_px=pixels)
 
 
@@ -232,10 +233,12 @@ def assemble_players(
             tuple(pose.keypoints for pose in poses),
             tuple(detection.boxes_xyxy for detection in detections),
             tuple(detection.frame_offsets for detection in detections),
+            source.size,
         )
         for v, keypoints in enumerate(joints):
             at, person = np.nonzero(seen[v])
             grouped.uv_px[person, v, at] = keypoints[raw_rows[v, at, person], :, :2]
+        grouped.uv_px[~grouped.visibility] = 0
     skeleton = PlayerSkeleton(xyz, measured, reasons, inliers, residuals)
     for player in range(len(ids)):
         # Stop before the body models run; body placement needs the same condition.
@@ -360,8 +363,10 @@ def read_inputs(
             "Adopted external ball has missing geometry or a different alignment"
         )
     side = candidate_provenance["court_side"]
-    # Candidates written before the camera clock have no such entry.
+    # Scenes and candidates written before the camera clock have no such entry.
     clock = candidate_provenance.get("camera_clock")
+    if clock != ball_camera_clock(assembly):
+        raise ValueError("Players and ball use different camera clocks")
     if (
         alignment.geometry is None
         or calibration.calibration.excluded

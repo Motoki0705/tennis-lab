@@ -13,6 +13,7 @@ _FRAMES = (
 )
 _ROWS = [row for frame in _FRAMES for row in frame]
 _OFFSETS = np.cumsum([0, *map(len, _FRAMES)])
+_SIZE = (640, 480)
 
 
 def _x(person: str, time: float) -> float:
@@ -36,7 +37,7 @@ def test_joints_follow_the_same_person_across_reordered_rows():
     for delay in (1.25, -0.5):
         positions = np.arange(4) + delay
         positions[(positions < 0) | (positions > 3)] = np.nan
-        aligned = align_keypoints(keypoints, boxes, _OFFSETS, positions)
+        aligned = align_keypoints(keypoints, boxes, _OFFSETS, positions, _SIZE)
         for row, (person, frame) in enumerate(_ROWS):
             time = frame + delay
             # The second person is absent from frame 3, so nobody replaces them.
@@ -55,5 +56,20 @@ def test_joints_follow_the_same_person_across_reordered_rows():
 
 def test_the_reference_view_is_unchanged():
     keypoints, boxes = _views()
-    aligned = align_keypoints(keypoints, boxes, _OFFSETS, np.arange(4.0))
+    aligned = align_keypoints(keypoints, boxes, _OFFSETS, np.arange(4.0), _SIZE)
     np.testing.assert_array_equal(aligned, keypoints)
+
+
+def test_a_joint_outside_the_image_is_not_moved_back_into_it():
+    # Person a walks right: joint 16 leaves a 126 px wide image after frame 1.
+    keypoints, boxes = _views()
+    size = (126, 480)
+    inside = [keypoints[_ROWS.index(("a", f)), 16, 0] < size[0] for f in range(4)]
+    assert inside == [True, True, False, False]
+    for delay in (-0.75, 0.25):
+        positions = np.arange(4) + delay
+        positions[(positions < 0) | (positions > 3)] = np.nan
+        aligned = align_keypoints(keypoints, boxes, _OFFSETS, positions, size)
+        used = [aligned[_ROWS.index(("a", f)), 16, 2] > 0 for f in range(4)]
+        # Frame 2 seen 0.75 frames earlier lands inside, but frame 2 itself is not.
+        assert used == ([False, True, False, False] if delay < 0 else [True, False, False, False])

@@ -120,6 +120,28 @@ def test_drifting_clocks_are_measured_and_applied_to_the_ball() -> None:
     assert np.median(errors[0]) > 0.15 and np.median(errors[1]) < 0.02
 
 
+def _without_ball(clip: ClockClip, view: int) -> ClockClip:
+    observed = clip.observed.copy()
+    observed[view] = False
+    return replace(clip, observed=observed)
+
+
+@pytest.mark.parametrize("view", [0, 3])
+def test_a_clip_in_which_one_camera_misses_the_ball_still_counts(view: int) -> None:
+    clips = [observe(i)[0] for i in range(8)]
+    clips[2] = _without_ball(clips[2], view)
+    clock = estimate_camera_clock(clips)
+    assert clock.status == "applied"
+    assert clock.report["camera_clips"][CAMERAS[view].camera_id] == 7
+    np.testing.assert_allclose(clock.offset_sec, OFFSET, atol=0.1 / FPS)
+
+
+def test_a_camera_that_never_sees_the_ball_is_reported_as_missing_data() -> None:
+    clock = estimate_camera_clock([_without_ball(observe(i)[0], 3) for i in range(8)])
+    assert clock.status == "insufficient_data"
+    assert clock.report["camera_clips"]["cam3"] == 0
+
+
 def test_export_rounding_alone_is_computed_and_a_changed_export_is_rejected() -> None:
     timing = manifest(3)
     times = synchronized_frame_times(timing)

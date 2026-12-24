@@ -6,6 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tennis_scene.camera_clock import ClipClock
+from src.tennis_scene.pipeline.observation_types import inside_image
 from src.utils.geometry.bbox import pairwise_iou
 
 _SAME_PERSON_IOU = 0.5
@@ -34,13 +35,18 @@ def align_keypoints(
     boxes: NDArray[np.float32],
     offsets: NDArray[np.int64],
     positions: NDArray[np.float64],
+    size: tuple[int, int],
 ) -> NDArray[np.float32]:
     """Interpolate every detector row along the same person's adjacent rows.
 
     Rows keep their frame and identity; only the joint pixels move in time. The
     confidence is the lowest of the rows involved, and 0 when the person is missing
-    in a frame up to the sampled instant or the instant is outside the clip.
+    in a frame up to the sampled instant or the instant is outside the clip. A joint
+    outside the image in one of these rows is not an observation: interpolation may
+    not bring it back into the image.
     """
+    keypoints = keypoints.copy()
+    keypoints[~inside_image(keypoints[..., :2], size), 2] = 0
     frames: NDArray[np.int64] = np.repeat(np.arange(len(offsets) - 1), np.diff(offsets))
     known = np.isfinite(positions)
     target = np.where(known, positions, 0)[frames]
@@ -79,12 +85,13 @@ def align_views(
     keypoints: tuple[NDArray[np.float32], ...],
     boxes: tuple[NDArray[np.float32], ...],
     offsets: tuple[NDArray[np.int64], ...],
+    size: tuple[int, int],
 ) -> tuple[NDArray[np.float32], ...]:
     """Align all views, or return them unchanged when no clock was accepted."""
     if not clock.applied:
         return keypoints
     return tuple(
-        align_keypoints(joints, rows, starts, positions)
+        align_keypoints(joints, rows, starts, positions, size)
         for joints, rows, starts, positions in zip(
             keypoints, boxes, offsets, clock.frame_positions(), strict=True
         )

@@ -195,6 +195,13 @@ class ClipClock:
         ), used
 
 
+def ball_camera_clock(assembly: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Clock behind the annotated ball of a saved scene; None before clocks existed."""
+    external = assembly["payload"]["metadata"].get("external_ball")
+    clock: dict[str, Any] | None = external.get("camera_clock") if external else None
+    return clock
+
+
 def synchronized_frame_times(timing: Mapping[str, Any]) -> FloatArray:
     """Match time of the source frame that the export chose for each clip frame."""
     frames, fps, start = (timing[key] for key in _CLIP_TIMING)
@@ -390,6 +397,20 @@ def _fit_line(clips: Sequence[ClockClip], scale: float) -> _Line:
     raise np.linalg.LinAlgError("The camera clock fit did not converge")
 
 
+def _clip_deviation(normal: _Normal) -> FloatArray:
+    """Delay in frames that the line leaves in one clip, NaN where it is unknown.
+
+    A camera without the ball has no delay to measure. Without the reference
+    camera, a common delay of the others only moves the ball along its path.
+    """
+    matrix, vector = normal.matrix[1:, 1:], normal.vector[1:]
+    deviation: FloatArray = np.full(len(vector), np.nan)
+    seen = np.diagonal(matrix) > 0
+    if normal.matrix[0, 0] > 0:
+        deviation[seen] = np.linalg.solve(matrix[np.ix_(seen, seen)], vector[seen])
+    return deviation
+
+
 def _errors(clip: ClockClip, positions: FloatArray) -> tuple[FloatArray, BoolArray]:
     uv, usable = _sample_views(clip.uv, clip.observed, positions)
     usable &= (usable.sum(1) >= _MIN_VIEWS)[:, None]
@@ -447,14 +468,15 @@ def estimate_camera_clock(clips: Sequence[ClockClip]) -> CameraClock:
     views, fps = len(camera_ids), clips[0].fps
     ordered = sorted(clips, key=lambda clip: (clip.frame_times[0, 0], clip.clip_id))
     zero = np.zeros(views)
-    used = [
-        clip
-        for clip in ordered
-        if _normal_equations(clip, zero, zero).frames >= _MIN_CLIP_FRAMES
-    ]
+    starts = [(clip, _normal_equations(clip, zero, zero)) for clip in ordered]
+    starts = [row for row in starts if row[1].frames >= _MIN_CLIP_FRAMES]
+    used = [clip for clip, _ in starts]
+    seen = np.array([np.diagonal(normal.matrix) > 0 for _, normal in starts])
+    seen = seen.reshape(-1, views)
     report: dict[str, Any] = {
         "clips": len(clips),
         "used_clips": len(used),
+        "camera_clips": dict(zip(camera_ids, seen.sum(0).tolist(), strict=True)),
         "limits": {
             "min_clips": _MIN_CLIPS,
             "max_ci95_frames": _MAX_CI95_FRAMES,
@@ -480,7 +502,8 @@ def estimate_camera_clock(clips: Sequence[ClockClip]) -> CameraClock:
             report,
         )
 
-    if len(used) < _MIN_CLIPS:
+    # Each half of the held-out check fits its own line, so both need every camera.
+    if min(seen[half::2].sum(0).min() for half in (0, 1)) < _MIN_CLIPS // 2:
         return result("insufficient_data")
     times = np.asarray([clip.frame_times[0].mean() for clip in used])
     scale = float(max(np.ptp(times), 1.0))
@@ -495,13 +518,13 @@ def estimate_camera_clock(clips: Sequence[ClockClip]) -> CameraClock:
                 for i in range(len(used))
             ]
         )
-        deviation = np.stack(
-            [np.linalg.solve(n.matrix[1:, 1:], n.vector[1:]) for n in line.normals]
-        )
+        deviation = np.stack([_clip_deviation(normal) for normal in line.normals])
         held_out = _held_out(used, scale)
     except np.linalg.LinAlgError as error:
         report["reason"] = str(error)
         return result("not_converged")
+    if np.isnan(deviation).all(0).any():
+        return result("insufficient_data")
 
     def ci95(samples: FloatArray) -> FloatArray:
         spread = ((samples - samples.mean(0)) ** 2).sum(0)
@@ -523,15 +546,17 @@ def estimate_camera_clock(clips: Sequence[ClockClip]) -> CameraClock:
             ),
             "max_delay_ci95_frames": round(float(worst[v - 1]), 4),
             "clip_deviation_frames": {
-                "median_abs": round(float(np.median(np.abs(deviation[:, v - 1]))), 4),
-                "max_abs": round(float(np.abs(deviation[:, v - 1]).max()), 4),
+                "median_abs": round(
+                    float(np.nanmedian(np.abs(deviation[:, v - 1]))), 4
+                ),
+                "max_abs": round(float(np.nanmax(np.abs(deviation[:, v - 1]))), 4),
             },
         }
         for v, camera in enumerate(camera_ids)
         if v
     }
     report["time_range_sec"] = [round(float(first), 3), round(float(last), 3)]
-    deviating = np.abs(deviation).max(1) > _MAX_CLIP_DEVIATION_FRAMES
+    deviating = (np.abs(deviation) > _MAX_CLIP_DEVIATION_FRAMES).any(1)
     report["deviating_clips"] = [
         clip.clip_id for clip, bad in zip(used, deviating, strict=True) if bad
     ]

@@ -182,6 +182,7 @@ class SavedPoseInputs:
             tuple(pose.keypoints for pose in observed.poses),
             tuple(detection.boxes_xyxy for detection in observed.detections),
             tuple(detection.frame_offsets for detection in observed.detections),
+            observed.source.size,
         )
         poses = tuple(
             replace(pose, keypoints=keypoints)

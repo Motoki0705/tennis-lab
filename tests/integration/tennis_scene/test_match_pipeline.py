@@ -15,6 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -62,11 +63,17 @@ from src.tennis_scene.match_pipeline import (
 )
 from src.tennis_scene.match_pipeline import geometry as geometry_stage
 from src.tennis_scene.match_pipeline import inputs as input_stage
+from src.tennis_scene.match_pipeline import reconstruction as reconstruction_stage
 from src.tennis_scene.match_pipeline.deadline import supervise
 from src.tennis_scene.match_pipeline.gpu_queue import GPUStage, MatchGPUQueue
 from src.tennis_scene.match_pipeline.progress import MatchProgress, StageResult
 from src.tennis_scene.multiview_pose.inputs import PinnedCourtSide, SavedPoseInputs
-from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, RECIPE, FrozenInputs
+from src.tennis_scene.multiview_scene.inputs import (
+    INPUT_NODE,
+    RECIPE,
+    FrozenInputs,
+    read_inputs,
+)
 from src.tennis_scene.multiview_scene.recipe import (
     FrozenInput,
     ViewInputs,
@@ -498,6 +505,20 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     state = {"interrupt": True, "interrupt_linking": True}
     monkeypatch.delenv("TENNIS_RUN_ID", raising=False)
     monkeypatch.delenv("TENNIS_GPU_RESOURCE", raising=False)
+
+    class BallBeforeClocks(StoreReader):
+        def descriptor(self, node: str) -> dict[str, Any]:
+            document = json.loads(json.dumps(super().descriptor(node)))
+            if node == "scene_assembly":
+                del document["payload"]["metadata"]["external_ball"]["camera_clock"]
+            return document
+
+    def read_one_clock(clip, scene, *stores, **settings):
+        with pytest.raises(ValueError, match="different camera clocks"):
+            read_inputs(clip, BallBeforeClocks(scene.index_path), *stores, **settings)
+        return read_inputs(clip, scene, *stores, **settings)
+
+    monkeypatch.setattr(reconstruction_stage, "read_inputs", read_one_clock)
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "caller-selection")
     monkeypatch.delenv("TENNIS_LAB_DINO_EXTENSION", raising=False)
     monkeypatch.setattr(command, "checkout_identity", lambda _: ("a" * 40, "b" * 64))
