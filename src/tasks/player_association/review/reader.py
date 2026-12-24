@@ -274,7 +274,7 @@ def load_review_clip(
                 index,
                 node,
                 "person_tracks",
-                (3, 5),
+                (3, 5, 7),
                 (
                     "camera_id",
                     "track_ids",
