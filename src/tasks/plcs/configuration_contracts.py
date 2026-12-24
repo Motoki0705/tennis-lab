@@ -298,7 +298,7 @@ def _validate_motion_sources(
             item_types=(str,),
         )
         for item in source_paths:
-            resolver.resolve(PathRole.EXTERNAL_ASSET, cast("str", item))
+            resolver.resolve(PathRole.DATA, cast("str", item))
         if _number(source_mapping, "weight", path=f"motion_sources.{category}") <= 0.0:
             raise SemanticConfigurationError(
                 f"motion_sources.{category}.weight must be positive."
