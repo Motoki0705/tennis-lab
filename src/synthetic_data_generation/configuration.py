@@ -501,8 +501,6 @@ class AlignmentConfiguration:
 
     evidence: AlignmentEvidenceSettings
     acceptance: AlignmentAcceptancePolicy
-    transform_inverse_atol: float
-    projection_atol_px: float
 
     @classmethod
     def from_mapping(
@@ -514,26 +512,11 @@ class AlignmentConfiguration:
         raw = _exact(
             value,
             path="alignment",
-            keys={
-                "evidence",
-                "acceptance",
-                "transform_inverse_atol",
-                "projection_atol_px",
-            },
+            keys={"evidence", "acceptance"},
         )
         evidence = cls._evidence(raw["evidence"], resolver=resolver)
         acceptance = cls._acceptance(raw["acceptance"])
-        result = cls(
-            evidence=evidence,
-            acceptance=acceptance,
-            transform_inverse_atol=_number(
-                raw, "transform_inverse_atol", path="alignment"
-            ),
-            projection_atol_px=_number(raw, "projection_atol_px", path="alignment"),
-        )
-        if min(result.transform_inverse_atol, result.projection_atol_px) <= 0.0:
-            raise SemanticConfigurationError("alignment tolerances must be positive.")
-        return result
+        return cls(evidence=evidence, acceptance=acceptance)
 
     @staticmethod
     def _evidence(

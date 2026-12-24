@@ -2,7 +2,6 @@ draw:
   kp_radius: 4
   kp_color_rgb: [96, 255, 128]
   kp_thickness: -1
-  line_threshold: 0.5
 
 layout:
   header_height: 36

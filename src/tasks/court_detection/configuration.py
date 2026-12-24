@@ -158,7 +158,6 @@ class CourtRenderConfig:
     kp_radius: int
     kp_color_rgb: tuple[int, int, int]
     kp_thickness: int
-    line_threshold: float
 
     @classmethod
     def from_mapping(cls, value: object) -> CourtRenderConfig:
@@ -168,7 +167,7 @@ class CourtRenderConfig:
         layout = require_config_mapping(mapping, "layout", path="render_style")
         _exact(
             draw,
-            {"kp_radius", "kp_color_rgb", "kp_thickness", "line_threshold"},
+            {"kp_radius", "kp_color_rgb", "kp_thickness"},
             path="render_style.draw",
         )
         _exact(
@@ -205,7 +204,6 @@ class CourtRenderConfig:
             kp_radius=_integer(draw, "kp_radius", path="render_style.draw"),
             kp_color_rgb=_rgb_tuple(draw, "kp_color_rgb", path="render_style.draw"),
             kp_thickness=_integer(draw, "kp_thickness", path="render_style.draw"),
-            line_threshold=_number(draw, "line_threshold", path="render_style.draw"),
         )
         if (
             result.text_scale <= 0
@@ -219,10 +217,6 @@ class CourtRenderConfig:
         ):
             raise SemanticConfigurationError(
                 "render_style layout/draw dimensions and thicknesses are invalid."
-            )
-        if not 0.0 <= result.line_threshold <= 1.0:
-            raise SemanticConfigurationError(
-                "render_style.draw.line_threshold must be in [0, 1]."
             )
         return result
 
@@ -244,7 +238,6 @@ class CourtRenderConfig:
             kp_radius=self.kp_radius,
             kp_color_rgb=self.kp_color_rgb,
             kp_thickness=self.kp_thickness,
-            line_threshold=self.line_threshold,
         )
 
 

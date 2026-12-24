@@ -87,6 +87,3 @@ acceptance:
     minimum_inlier_fraction: 0.9
     maximum_rms_error_m: 0.3
     maximum_q95_error_m: 0.3
-
-transform_inverse_atol: 1.0e-6
-projection_atol_px: 1.0e-5

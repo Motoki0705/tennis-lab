@@ -50,7 +50,6 @@ class CourtRenderStyle:
     kp_radius: int
     kp_color_rgb: tuple[int, int, int]
     kp_thickness: int
-    line_threshold: float
 
 
 def denormalize_tensor_to_rgb(
