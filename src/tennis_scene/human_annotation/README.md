@@ -14,13 +14,14 @@ DATA rootの `tennis_multiview/matches/match_001/raw/` に `cam0.mp4` から欠�
 
 ポートは8765から順に空いているものを使います。番号を決めたい場合は `gui.port`、DATA rootを変える場合は `paths.data_root` を指定します。同じ試合の編集画面がすでに動いているときは、そのURLを示して起動をやめます。終了は端末の Ctrl+C です。
 
-初回はカメラ一覧を登録し、全カメラの録画開始時刻が読める場合は最も遅い開始を共通時刻0秒にします。読めないカメラがある場合は全時差を0秒で保存し、画面に知らせます。再開時は保存済みのカメラ一覧と元動画を照合し、時差・区間・試合設定・カウントを復元します。
+初回はカメラ一覧を登録し、時差の初期値を決めます。撮影アプリ GoPro Lab の `capture.json` があれば、アプリが音と衛星時刻から測った時差を使います。ないとき、またはアプリが信頼できないと記録したときは、全カメラの録画開始時刻が読める場合は最も遅い開始を共通時刻0秒にします。読めないカメラがある場合は全時差を0秒で保存し、画面に知らせます。再開時は保存済みのカメラ一覧と元動画を照合し、時差・区間・試合設定・カウントを復元します。
 
 ## 保存先とファイル構造
 
 ```text
 tennis_multiview/matches/match_001/
 ├── match.json
+├── capture.json
 ├── raw/
 │   ├── cam0.mp4
 │   └── cam1.mp4
@@ -40,13 +41,14 @@ tennis_multiview/matches/match_001/
 | ファイル | 形式 |
 |---|---|
 | `match.json` | `match_id`、`cameras` の `camera_id` と試合ルート相対の `path`、種目を示す `rules.type` と採点ルール、`sides.A`・`sides.B` の表示名、最初の `first_server`。未設定時のルール・表示名・サーブ側は `null`。任意の `recorded_on` と `venue` は省略または `null` にできる。 |
+| `capture.json` | 任意。GoPro Lab が元動画と一緒に保存する撮影記録。`sync` の `ok`・`method`・`note` と、カメラごとの `offset_sec`・`size`・`clock_drift_ppm`・撮影設定を持つ。時差は初回の登録時だけ読み、動画の大きさが記録と違えばエラーにする。`clock_drift_ppm` は記録だけで、同期には使わない。 [読み込み](capture_sync.py) |
 | `human_annotation/sync.json` | カメラIDをキーとする `offsets_sec`。共通時刻に時差を足すと元動画時刻になる。 |
 | `human_annotation/clips.json` | `clips` の各要素に `clip_key`、表示用の `name`、秒単位の `start_sec` と `end_sec`。終了時刻を含まない。表示名を変えても `clip_key` は維持する。 |
 | `human_annotation/score.json` | `scores` は `clip_key` をキーに、状態・開始前カウント・サーブ側・得点側・理由を保持する。未入力のクリップには項目がない。 |
 | `clips/clip_NNN/clip.json` | `clip_id` は `match_001/clip_000` の形。区間、fps、解像度、フレーム数、カメラごとの時差・元fps・使用した元フレーム範囲・余白設定を保持する。元フレーム番号は0始まりで末尾を含む。 |
 | `clips/clip_NNN/media/camN.mp4` | 音声なしのH.264 MP4。全カメラ分の出力を検証してからメタデータと同時に公開する。 |
 
-各JSONは `schema_version: 1` と `created_by: "human"` を持ちます。動画のパスは試合ルート相対です。`cameras[].source_path` は `raw/cam0.mp4`、`video_paths` および `cameras[].video` は `clips/clip_000/media/cam0.mp4` の形です。書き出し済みの一覧はディレクトリ内のクリップメタデータから求めます。 [配置モジュール](../match_layout.py) · [クリップメタデータの契約](../generate_dataset/manifest.py)
+`capture.json` を除く各JSONは `schema_version: 1` と `created_by: "human"` を持ちます。動画のパスは試合ルート相対です。`cameras[].source_path` は `raw/cam0.mp4`、`video_paths` および `cameras[].video` は `clips/clip_000/media/cam0.mp4` の形です。書き出し済みの一覧はディレクトリ内のクリップメタデータから求めます。 [配置モジュール](../match_layout.py) · [クリップメタデータの契約](../generate_dataset/manifest.py)
 
 編集のたびに変更を保存します。保存が中断した場合は編集モードを開き直すと直前に確定した状態へ復元します。マッチ注釈のSHA-256は4ファイルの相対パスと各SHA-256のJSONオブジェクトをキー順に直列化し、そこから計算します。
 

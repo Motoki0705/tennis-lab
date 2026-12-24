@@ -143,6 +143,7 @@ def test_real_b00_rendered_line_detection_and_projection() -> None:
         camera.camera_id: _project_probability_to_ground(
             probabilities[camera.camera_id],
             camera=camera,
+            input_geometry=detector.input_geometry((camera.height, camera.width)),
             plane=plane,
             model_settings=settings.line_model,
             projection_settings=settings.projection,

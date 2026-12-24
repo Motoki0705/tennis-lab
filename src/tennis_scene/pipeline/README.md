@@ -107,7 +107,7 @@ cache/load判定は依存artifactが確定してから1回だけ行い、完了�
 シーンを公開するrecipeは、`ClipExecution.scene_node`に終端ノードを指定する。
 `finalize_clip(clip_id)`は、そのclipの必要nodeが完了した時点で、指定ノードの`SceneResult`をexportする。
 終端ノードの宣言と成果物参照が同じ`scene_result`の版を示し、`SceneResult.schema_version`も一致する場合に公開する。
-`run(before_export=validate, on_clip_complete=callback)`は、完成したclipの圧縮と書き出しを
+`run(before_export=validate, on_clip_complete=callback)`は、完成したclipの書き出しを
 CPUワーカーに渡す。主プロセスは入力の再検証とarchiveの採用を済ませたclipから1回ずつ通知する。
 `run(on_clip_complete=callback)`はnodeが完成した時点で通知する。
 通知はcallbackを呼ぶ前に`completion_attempts`へ記録し、成功・失敗とエラー情報を
@@ -788,6 +788,7 @@ v2では`scene_assembly`、v3・v4では`scene_assembly`に依存する`event_de
 採用componentが差し替わった時点で旧exportへの公開参照を外す。既存のimmutableなexportファイルは保持し、
 `scene.json`から統合sceneを読む際にも上流artifactの依存鎖が現採用版と一致するか検証する。
 `scene.npz`は派生した統合結果で、component間の受け渡しには使わない。
+大半を占める身体の頂点は圧縮しても9%しか縮まず、読み書きの大半が圧縮と展開の待ちになるため、無圧縮で保存する。
 [`archive.load_scene_result`](../archive.py)に`scene.json`またはstore directoryを指定すると、checksum検証後にその統合結果を読める。
 datasetの完成marker（`annotation.json`）は[`orchestration/dataset_publication.py`](orchestration/dataset_publication.py)が公開し、
 [generate_dataset](../generate_dataset/README.md)がclipごとの呼出しと結果を管理する。

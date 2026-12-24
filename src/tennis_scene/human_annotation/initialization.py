@@ -5,8 +5,10 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from src.tennis_scene.configuration.human_annotation import HumanAnnotationRuntimeConfig
+from src.tennis_scene.human_annotation.capture_sync import read_capture_sync
 from src.tennis_scene.human_annotation.project import (
     ClipSource,
     HumanAnnotationProject,
@@ -56,6 +58,29 @@ def initialize_recording_offsets(project: HumanAnnotationProject) -> StartupNoti
     )
 
 
+def initialize_offsets(
+    project: HumanAnnotationProject, match_root: Path
+) -> StartupNotice:
+    """Prefer offsets the recording app measured; otherwise use recording times."""
+    capture = read_capture_sync(match_root, project.sources)
+    if capture is None:
+        return initialize_recording_offsets(project)
+    if not capture.confident:
+        fallback = initialize_recording_offsets(project)
+        return StartupNotice(
+            "撮影アプリの時刻合わせは信頼できないと記録されているため、使いませんでした"
+            f"（{capture.note}）。{fallback.message}",
+            warning=True,
+        )
+    for source in project.sources:
+        source.offset_sec = capture.offsets_sec[source.camera_id]
+    return StartupNotice(
+        "撮影アプリが測った時差で同期を設定しました"
+        f"（{capture.method}。{capture.note}）。"
+        "打球の瞬間を1か所確かめれば、切り出しへ進めます。"
+    )
+
+
 def load_or_create_project(
     runtime: HumanAnnotationRuntimeConfig,
 ) -> tuple[HumanAnnotationProject, StartupNotice | None]:
@@ -79,7 +104,7 @@ def load_or_create_project(
             )
         ],
     )
-    notice = initialize_recording_offsets(project)
+    notice = initialize_offsets(project, layout.root)
     save_annotation(layout, project)
     LOGGER.log(logging.WARNING if notice.warning else logging.INFO, notice.message)
     return project, notice

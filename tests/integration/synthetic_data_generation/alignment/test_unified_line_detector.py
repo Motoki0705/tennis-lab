@@ -21,6 +21,8 @@ from src.synthetic_data_generation.alignment.line_inference_cache import (
 )
 from src.synthetic_data_generation.alignment.settings import CourtLineModelSettings
 from src.tasks.court_detection.inference.predictor import CourtLinePredictor
+from src.tasks.court_detection.model_io.images import CourtInputGeometry
+from src.utils.geometry.image_size import ResizeMapping
 
 
 def _settings(path: Path) -> CourtLineModelSettings:
@@ -71,7 +73,10 @@ def test_detector_loads_common_predictor_once_and_preserves_probability_grid(
                             output_channels=1, channel_names=channels
                         ),
                     }
-                )
+                ),
+                short_side=512,
+                pose_long_side=True,
+                patch_size=16,
             )
         ),
         model=SimpleNamespace(training=False),
@@ -110,6 +115,10 @@ def test_detector_loads_common_predictor_once_and_preserves_probability_grid(
     second = detector.predict_probability(image)
     np.testing.assert_array_equal(first, probability.numpy())
     np.testing.assert_array_equal(second, first)
+    # The way back to the image follows the loaded model's own preprocessing.
+    assert detector.input_geometry((1080, 1920)) == CourtInputGeometry(
+        (288, 512), ResizeMapping((3.75, 3.75))
+    )
     assert len(load_calls) == 1
     assert detector.inference_cache_identity()["target_bundle"] == {
         "kp": 14,
