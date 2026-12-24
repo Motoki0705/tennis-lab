@@ -45,7 +45,7 @@ CompileMode: TypeAlias = Literal[
     "max-autotune",
     "max-autotune-no-cudagraphs",
 ]
-ArtifactStoreMode: TypeAlias = Literal["local", "rclone"]
+ArtifactStoreMode: TypeAlias = Literal["local", "google_drive", "rclone"]
 
 __all__ = [
     "BaseDataConfig",
@@ -354,9 +354,9 @@ class ArtifactStoreConfig:
             "str",
             require_config_value(mapping, "mode", str, path="run.artifact_store"),
         )
-        if mode not in {"local", "rclone"}:
+        if mode not in {"local", "google_drive", "rclone"}:
             raise SemanticConfigurationError(
-                "run.artifact_store.mode must be 'local' or 'rclone'."
+                "run.artifact_store.mode must be 'local', 'google_drive' or 'rclone'."
             )
         remote = cast(
             "str | None",
@@ -394,15 +394,15 @@ class ArtifactStoreConfig:
         else:
             if remote is None or not remote.strip():
                 raise SemanticConfigurationError(
-                    "rclone artifact_store requires a non-empty remote."
+                    f"{mode} artifact_store requires a non-empty remote."
                 )
             if remote_root is None or not remote_root.strip():
                 raise SemanticConfigurationError(
-                    "rclone artifact_store requires a non-empty remote_root."
+                    f"{mode} artifact_store requires a non-empty remote_root."
                 )
             if interval is None or interval <= 0:
                 raise SemanticConfigurationError(
-                    "rclone artifact_store requires a positive sync_interval_seconds."
+                    f"{mode} artifact_store requires a positive sync_interval_seconds."
                 )
         return cls(
             mode=cast("ArtifactStoreMode", mode),

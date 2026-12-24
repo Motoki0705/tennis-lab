@@ -12,8 +12,7 @@ import fnmatch
 import signal
 import sys
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -22,16 +21,13 @@ from typing import Any
 import drive_management as management
 from drive_core import (
     Comparison,
+    DriveBackend,
+    DriveError,
+    DriveFile,
     DrivePath,
-    DriveToolError,
-    Item,
     LocalHashes,
     MissingPath,
-    RcloneBackend,
     compare,
-    content_hashes,
-    join_location,
-    local_tree,
     readable_size,
     resolve_local,
 )
@@ -46,7 +42,6 @@ from drive_transfer import (
 from json_cli import (
     DRIVE_OPTIONS,
     CommandParser,
-    SharedOption,
     UsageError,
     add_shared_options,
     interrupt,
@@ -54,33 +49,30 @@ from json_cli import (
     print_json,
 )
 
+from src.utils.google_drive import local_tree
+
 CAT_BYTES = 1024 * 1024
 Result = dict[str, Any] | int
+Entries = Sequence[tuple[str, DriveFile]]  # with their paths
 
 
-def _utc_minute(modified: str | None) -> str:
-    if not modified:
-        return "-"
+def _utc_minute(modified: str) -> str:
     return datetime.fromisoformat(modified).astimezone(UTC).strftime("%Y-%m-%dT%H:%MZ")
 
 
-def _by_path(entry: Mapping[str, Any]) -> tuple[str, ...]:
-    return tuple(part.casefold() for part in PurePosixPath(entry["Path"]).parts)
+def _by_path(entry: tuple[str, DriveFile]) -> tuple[str, ...]:
+    return tuple(part.casefold() for part in PurePosixPath(entry[0]).parts)
 
 
-def _print_entries(
-    entries: Sequence[Mapping[str, Any]], limit: int, empty: str
-) -> None:
+def _print_entries(entries: Entries, limit: int, empty: str) -> None:
     """Print one line per entry; same-named ones also show the ID that tells them apart."""
-    names = Counter(entry["Path"] for entry in entries)
-    for entry in entries[:limit]:
-        folder = bool(entry.get("IsDir"))
-        size = "-" if folder else readable_size(max(0, int(entry.get("Size") or 0)))
-        twin = names[entry["Path"]] > 1
+    names = Counter(path for path, _ in entries)
+    for path, item in entries[:limit]:
+        size = "-" if item.size is None else readable_size(item.size)
         print(
-            f"{size:>8}  {_utc_minute(entry.get('ModTime')):>17}  "
-            f"{entry['Path']}{'/' if folder else ''}"
-            + (f"  [same name, id={entry.get('ID')}]" if twin else "")
+            f"{size:>8}  {_utc_minute(item.modified)}  "
+            f"{path}{'/' if item.directory else ''}"
+            + (f"  [same name, id={item.id}]" if names[path] > 1 else "")
         )
     if not entries:
         print(f"# {empty}")
@@ -90,9 +82,7 @@ def _print_entries(
         )
 
 
-def _print_entries_json(
-    entries: Sequence[Mapping[str, Any]], limit: int, backend: RcloneBackend
-) -> None:
+def _print_entries_json(entries: Entries, limit: int, backend: DriveBackend) -> None:
     print_json(
         {
             "rclone_config": str(backend.config_path),
@@ -100,41 +90,38 @@ def _print_entries_json(
             "truncated": len(entries) > limit,
             "entries": [
                 {
-                    "path": entry["Path"],
-                    "type": "directory" if entry.get("IsDir") else "file",
-                    "size_bytes": None if entry.get("IsDir") else entry.get("Size"),
-                    "modified": entry.get("ModTime"),
-                    "id": entry.get("ID"),
+                    "path": path,
+                    "type": "directory" if item.directory else "file",
+                    "size_bytes": item.size,
+                    "modified": item.modified,
+                    "id": item.id,
                 }
-                for entry in entries[:limit]
+                for path, item in entries[:limit]
             ],
         }
     )
 
 
-def _below(folder: str, entries: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def _below(folder: str, entries: Entries) -> Entries:
     """Return the entries of one folder with project-relative paths."""
-    prefix = "" if folder == "." else f"{folder}/"
-    return [{**entry, "Path": prefix + entry["Path"]} for entry in entries]
+    return [(str(PurePosixPath(folder, path)), item) for path, item in entries]
 
 
-def _list(args: argparse.Namespace, backend: RcloneBackend) -> int:
-    def read(path: str) -> tuple[DrivePath, list[dict[str, Any]]]:
-        target = backend.require(path, depth=0 if args.recursive else args.max_depth)
-        if target.entry is not None and not target.is_directory:
-            return target, [{**target.entry, "Path": target.name}]
-        entries = backend.entries(target.location) if args.recursive else target.below
-        return target, sorted(entries, key=_by_path)
+def _list(args: argparse.Namespace, backend: DriveBackend) -> int:
+    targets = backend.locate_all(args.paths or ["."])
+    depth = None if args.recursive else args.max_depth
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        listings = list(pool.map(read, args.paths or ["."]))
+    def read(target: DrivePath) -> Entries:
+        if not target.entry.directory:
+            return [(target.name, target.entry)]
+        return sorted(backend.client.walk(target.folder.id, depth=depth), key=_by_path)
+
+    listings = [(target, read(target)) for target in targets]
     if args.json:
         entries = [
             entry
             for target, below in listings
-            for entry in _below(
-                target.path if target.is_directory else target.folder_path, below
-            )
+            for entry in _below(target.folder_path, below)
         ]
         _print_entries_json(entries, args.limit, backend)
         return 0
@@ -155,37 +142,33 @@ def _name_matches(path: str, wanted: str) -> bool:
     return fnmatch.fnmatchcase(subject.casefold(), wanted.casefold())
 
 
-def _search(args: argparse.Namespace, backend: RcloneBackend) -> int:
-    target = backend.require(args.path)
-    if not target.is_directory:
-        raise DriveToolError(f"--path must be a Drive folder: {target.path}")
-    entries = backend.entries(target.location, depth=args.max_depth)
+def _search(args: argparse.Namespace, backend: DriveBackend) -> int:
+    target = backend.locate(args.path)
+    if not target.entry.directory:
+        raise DriveError(f"--path must be a Drive folder: {target.path}")
+    entries = backend.client.walk(target.folder.id, depth=args.max_depth)
     matches = [
-        entry
-        for entry in entries
-        if args.type in (None, "directory" if entry.get("IsDir") else "file")
-        and any(_name_matches(entry["Path"], pattern) for pattern in args.names)
+        (path, item)
+        for path, item in entries
+        if args.type in (None, "directory" if item.directory else "file")
+        and any(_name_matches(path, pattern) for pattern in args.names)
     ]
-    matches = _below(target.path, sorted(matches, key=_by_path))
+    found = _below(target.path, sorted(matches, key=_by_path))
     if args.json:
-        _print_entries_json(matches, args.limit, backend)
+        _print_entries_json(found, args.limit, backend)
     else:
         nothing = f"no match among {len(entries)} entries below {target.path}"
-        _print_entries(matches, args.limit, nothing)
+        _print_entries(found, args.limit, nothing)
     return 0
 
 
-def _cat(args: argparse.Namespace, backend: RcloneBackend) -> int:
-    targets = backend.locate_all(args.paths)
-    window = "--head" if args.head else "--tail" if args.tail else None
-
+def _cat(args: argparse.Namespace, backend: DriveBackend) -> int:
     def read(target: DrivePath) -> bytes:
-        assert target.entry is not None
-        large = int(target.entry.get("Size") or 0) > CAT_BYTES
-        options = (window, str(CAT_BYTES)) if window and large else ()
-        content = backend.read(target.location, *options)
+        size = target.entry.size or 0
+        start = max(0, size - CAT_BYTES) if args.tail else 0
+        content = backend.client.read(target.entry, start, min(size, start + CAT_BYTES))
         if b"\0" in content:
-            raise DriveToolError(f"{target.path} is not text; download it instead")
+            raise DriveError(f"{target.path} is not text; download it instead")
         lines = content.splitlines(keepends=True)
         if args.head:
             lines = lines[: args.head]
@@ -193,19 +176,19 @@ def _cat(args: argparse.Namespace, backend: RcloneBackend) -> int:
             lines = lines[-args.tail :]
         return b"".join(lines)
 
+    targets = backend.locate_all(args.paths)
     for target in targets:
-        if target.entry is None:
-            raise MissingPath(target)
-        if target.is_directory:
-            raise DriveToolError(f"Drive folder, not a file: {target.path}")
-        size = int(target.entry.get("Size") or 0)
-        if window is None and size > CAT_BYTES:
-            raise DriveToolError(
-                f"{target.path} is {readable_size(size)}; cat prints at most "
-                f"{readable_size(CAT_BYTES)} in full. Use --tail N, --head N, or download."
+        if target.entry.directory:
+            raise DriveError(f"Drive folder, not a file: {target.path}")
+        if target.entry.size is None:
+            raise DriveError(f"Google document, not a file: {target.path}")
+        if not (args.head or args.tail) and target.entry.size > CAT_BYTES:
+            raise DriveError(
+                f"{target.path} is {readable_size(target.entry.size)}; cat prints at "
+                f"most {readable_size(CAT_BYTES)} in full. Use --tail N, --head N, or "
+                "download."
             )
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        contents = list(pool.map(read, targets))
+    contents = [call.result() for call in backend.client.connection.each(read, targets)]
     sys.stdout.flush()
     output = sys.stdout.buffer
     for index, (target, content) in enumerate(zip(targets, contents, strict=True)):
@@ -218,27 +201,27 @@ def _cat(args: argparse.Namespace, backend: RcloneBackend) -> int:
     return 0
 
 
-def _inspect(args: argparse.Namespace, backend: RcloneBackend) -> Result:
-    target = backend.require(args.path)
-    assert target.entry is not None
+def _inspect(args: argparse.Namespace, backend: DriveBackend) -> Result:
+    target = backend.locate(args.path)
+    entry = target.entry
     payload: dict[str, Any] = {
         "path": target.path,
-        "type": "directory" if target.is_directory else "file",
-        "id": target.id,
-        "modified": target.entry.get("ModTime"),
-        "size_bytes": None if target.is_directory else target.entry.get("Size"),
+        "type": "directory" if entry.directory else "file",
+        "id": entry.id,
+        "modified": entry.modified,
+        "size_bytes": entry.size,
     }
-    if not target.is_directory:
-        payload["hashes"] = content_hashes(target.entry)
-        payload["mime_type"] = target.entry.get("MimeType") or None
+    if not entry.directory:
+        payload["hashes"] = entry.hashes
+        payload["mime_type"] = entry.mime_type
     elif not args.metadata_only:
-        files = [e for e in backend.entries(target.location) if not e.get("IsDir")]
-        payload["file_count"] = len(files)
-        payload["size_bytes"] = sum(max(0, int(e.get("Size") or 0)) for e in files)
+        below = backend.client.walk(entry.id)
+        sizes = [item.size or 0 for _, item in below if not item.directory]
+        payload["file_count"], payload["size_bytes"] = len(sizes), sum(sizes)
     return payload
 
 
-def _download(args: argparse.Namespace, backend: RcloneBackend) -> Result:
+def _download(args: argparse.Namespace, backend: DriveBackend) -> Result:
     return download(
         backend,
         args.source,
@@ -250,7 +233,7 @@ def _download(args: argparse.Namespace, backend: RcloneBackend) -> Result:
     )
 
 
-def _upload(args: argparse.Namespace, backend: RcloneBackend) -> Result:
+def _upload(args: argparse.Namespace, backend: DriveBackend) -> Result:
     return upload(
         backend,
         args.source,
@@ -260,32 +243,12 @@ def _upload(args: argparse.Namespace, backend: RcloneBackend) -> Result:
     )
 
 
-def _verify(args: argparse.Namespace, backend: RcloneBackend) -> Result:
+def _verify(args: argparse.Namespace, backend: DriveBackend) -> Result:
     local = resolve_local(args.local_path, must_exist=True)
-    target = backend.require(args.drive_path)
-    assert target.entry is not None
-    if local.is_dir() == target.is_directory:
+    target = backend.locate(args.drive_path)
+    if local.is_dir() == target.entry.directory:
         paths = local_tree(local) if local.is_dir() else {".": local}
-        items = backend.tree(target) if local.is_dir() else {".": Item.of(target.entry)}
-        hashes = LocalHashes()
-        result = compare(paths, items, hashes)
-        if args.download and result.unverifiable:
-            streamed = {
-                name: backend.sha256(
-                    target.location
-                    if name == "."
-                    else join_location(target.location, name)
-                )
-                == hashes(name, paths[name], "sha256")
-                for name in result.unverifiable
-            }
-            differing = [name for name, same in streamed.items() if not same]
-            result = Comparison(
-                changed=sorted([*result.changed, *differing]),
-                missing_on_drive=result.missing_on_drive,
-                extra_on_drive=result.extra_on_drive,
-                unverifiable=[],
-            )
+        result = compare(paths, backend.content(target), LocalHashes())
     else:
         result = Comparison(["."], [], [], [])
     print_json(
@@ -295,19 +258,19 @@ def _verify(args: argparse.Namespace, backend: RcloneBackend) -> Result:
             "drive_path": target.path,
             "matches": result.matches,
             "local_type": "directory" if local.is_dir() else "file",
-            "drive_type": "directory" if target.is_directory else "file",
+            "drive_type": "directory" if target.entry.directory else "file",
             **asdict(result),
         }
     )
     return 0 if result.matches else 3
 
 
-def _download_tree(args: argparse.Namespace, backend: RcloneBackend) -> Result:
+def _download_tree(args: argparse.Namespace, backend: DriveBackend) -> Result:
     destination = Path(args.destination).expanduser()
     if args.progress_file is not None and args.progress_file.resolve().is_relative_to(
         destination.resolve()
     ):
-        raise DriveToolError("--progress-file must lie outside the subtree destination")
+        raise DriveError("--progress-file must lie outside the subtree destination")
     progress = ProgressFile(args.progress_file) if args.progress_file else None
     try:
         expected = pinned = None
@@ -316,7 +279,7 @@ def _download_tree(args: argparse.Namespace, backend: RcloneBackend) -> Result:
                 backend, args.source, args.manifest_pins
             )
         elif args.expected_manifest is not None:
-            expected = read_manifest(args.expected_manifest)
+            expected = read_manifest(args.expected_manifest.read_bytes())
         receipt = download_tree(
             backend,
             args.source,
@@ -334,7 +297,7 @@ def _download_tree(args: argparse.Namespace, backend: RcloneBackend) -> Result:
     )
 
 
-HANDLERS: dict[str, Callable[[argparse.Namespace, RcloneBackend], Result]] = {
+HANDLERS: dict[str, Callable[[argparse.Namespace, DriveBackend], Result]] = {
     "list": _list,
     "search": _search,
     "cat": _cat,
@@ -352,12 +315,6 @@ HANDLERS: dict[str, Callable[[argparse.Namespace, RcloneBackend], Result]] = {
 }
 
 
-SHARED_OPTIONS = (
-    *DRIVE_OPTIONS,
-    SharedOption("--timeout-seconds", "Limit for each rclone call", 3600, positive_int),
-)
-
-
 def build_parser() -> CommandParser:
     """Build the Drive skill's command-line parser."""
     parser = CommandParser(
@@ -365,13 +322,13 @@ def build_parser() -> CommandParser:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    add_shared_options(parser, SHARED_OPTIONS, shown=True)
+    add_shared_options(parser, DRIVE_OPTIONS, shown=True)
     subparsers = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     parser.commands = subparsers.choices
 
     def command(name: str, summary: str) -> argparse.ArgumentParser:
         added = subparsers.add_parser(name, help=summary, description=summary)
-        add_shared_options(added, SHARED_OPTIONS, shown=False)
+        add_shared_options(added, DRIVE_OPTIONS, shown=False)
         return added
 
     def add_listing_options(added: argparse.ArgumentParser) -> None:
@@ -456,11 +413,6 @@ def build_parser() -> CommandParser:
     added = command("verify", "Compare local content with Drive; exit 3 if it differs.")
     added.add_argument("local_path", metavar="LOCAL_PATH")
     added.add_argument("drive_path", metavar="DRIVE_PATH")
-    added.add_argument(
-        "--download",
-        action="store_true",
-        help="Stream files for which Drive reports no hash.",
-    )
 
     added = command(
         "download-tree", "Download a closed folder and check it against a manifest."
@@ -509,14 +461,14 @@ def build_parser() -> CommandParser:
     return parser
 
 
-def _what_exists(error: MissingPath, backend: RcloneBackend) -> dict[str, Any]:
+def _what_exists(error: MissingPath, backend: DriveBackend) -> dict[str, Any]:
     """Show the names next to a missing path, the most similar ones first."""
     target = error.target
     names = sorted(
-        entry["Path"] + ("/" if entry.get("IsDir") else "")
-        for entry in backend.entries(target.folder, depth=1)
+        name + ("/" if item.directory else "")
+        for name, item in backend.client.walk(target.folder.id, depth=1)
     )
-    wanted = PurePosixPath(target.name).parts[0]
+    wanted = target.below_folder.parts[0]
     similar = difflib.get_close_matches(wanted, names, n=5, cutoff=0.5)
     ordered = [*similar, *(name for name in names if name not in similar)]
     return {
@@ -536,18 +488,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     config = Path(args.rclone_config).expanduser().resolve()
     failure = {"ok": False, "command": args.command, "rclone_config": str(config)}
     try:
-        backend = RcloneBackend(
-            remote_root=args.remote_root,
-            executable=args.rclone_bin,
-            config_path=config,
-            timeout=args.timeout_seconds,
-        )
+        backend = DriveBackend(remote_root=args.remote_root, config_path=config)
         try:
             result = HANDLERS[args.command](args, backend)
         except MissingPath as error:
             error.details.update(_what_exists(error, backend))
             raise
-    except DriveToolError as error:
+    except DriveError as error:
         print_json({**failure, "error": str(error), **error.details})
         return 1
     except OSError as error:

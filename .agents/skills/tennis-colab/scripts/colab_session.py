@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+import zipfile
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -41,12 +42,18 @@ from colab_core import (
     running_vms,
 )
 from colab_remote import obstacles, relative
-from drive_core import DriveToolError, RcloneBackend
+from drive_core import DriveBackend, DriveError
 
 REPO = Path(__file__).resolve().parents[4]
 PAUSE_SECONDS = 300  # Between two requests for a GPU that is not free.
 NOT_NOW = re.compile(r"HTTP 50[234] while allocating|Allocation request .* timed out")
 HELPERS = {"colab_core.py": "colab_core.py", "colab_remote.py": "remote.py"}
+LIBRARY = (  # what the worker needs to save on Google Drive
+    "src/__init__.py",
+    "src/utils/__init__.py",
+    "src/utils/artifact_store/*.py",
+    "src/utils/google_drive/*.py",
+)
 Result = dict[str, Any]
 Handler = Callable[[argparse.Namespace, Session], Result]
 
@@ -101,31 +108,29 @@ def _source(repo: Path, ref: str) -> tuple[str, str]:
 
 def _drive_access(args: argparse.Namespace) -> tuple[dict[str, str], bytes]:
     """Find the project folder on Drive, and the one login that a VM needs."""
-    backend = RcloneBackend(
-        remote_root=args.remote_root,
-        executable=args.rclone_bin,
-        config_path=Path(args.rclone_config),
-        timeout=120,
+    backend = DriveBackend(
+        remote_root=args.remote_root, config_path=Path(args.rclone_config)
     )
-    root = backend.require(".")
-    if not root.is_directory or not root.id:
-        raise ColabError(f"Not a Drive folder: {args.remote_root}")
+    root = backend.locate(".").entry
     remote, folder = backend.remote_root.split(":", 1)
-    try:
-        section = json.loads(backend.run(["config", "dump"]))[remote]
-        if section.get("type") != "drive" or not all(
-            isinstance(value, str) for value in section.values()
-        ):
-            raise ValueError("not a direct Google Drive remote")
-    except Exception:
-        raise ColabError(
-            f"Cannot use the rclone remote {remote} on a VM; its settings are not shown"
-        ) from None
-    config, text = configparser.ConfigParser(interpolation=None), io.StringIO()
-    config[remote] = section
-    config.write(text)
+    every, one = (configparser.ConfigParser(interpolation=None) for _ in range(2))
+    every.read(backend.config_path, encoding="utf-8")
+    one[remote] = every[remote]
+    text = io.StringIO()
+    one.write(text)
     binding = {"drive_remote": remote, "drive_root": folder, "drive_root_id": root.id}
     return binding, text.getvalue().encode()
+
+
+def _library() -> bytes:
+    """Pack the project's own code that the worker imports; same code, same bytes."""
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as archive:
+        for pattern in LIBRARY:
+            for path in sorted(REPO.glob(pattern)):
+                name = path.relative_to(REPO).as_posix()
+                archive.writestr(zipfile.ZipInfo(name), path.read_bytes())
+    return packed.getvalue()
 
 
 def _check_cli(binary: Path) -> None:
@@ -219,7 +224,7 @@ def doctor(args: argparse.Namespace) -> Result:
     # One service that does not answer must not hide a VM that is billed.
     for name, check in checks.items():
         error = check.exception()
-        if isinstance(error, (ColabError, DriveToolError)):
+        if isinstance(error, (ColabError, DriveError)):
             problems[str(error)] = getattr(error, "next_step", "")
         elif name == "account":
             result[name] = check.result().strip().splitlines()
@@ -260,24 +265,22 @@ def _provision(
     """Send the helper and the Drive login, then let the VM prepare itself."""
     state = session.state()
     scripts = Path(__file__).resolve().parent
-    pins = json.loads((REPO / "scripts/ci_metrics/system-deps.json").read_text())
-    rclone = next(item for item in pins["binaries"] if item["name"] == "rclone")
+    files = {to: (scripts / source).read_bytes() for source, to in HELPERS.items()}
+    files["library.zip"] = _library()
     secret = f"{session.remote_root}/secrets/rclone.conf"
     names = ("session", "gpu", "repo_url", "repo_root")
     drive = ("drive_remote", "drive_root", "drive_root_id")
-    note("preparing the VM: connection, checkout, rclone, Drive")
+    note("preparing the VM: connection, checkout, Drive")
     try:
+        session.shed_dead_connections()
         helpers = {
-            source: session.send(
-                (scripts / source).read_bytes(), f"{session.remote_root}/{target}"
-            )["sha256"]
-            for source, target in HELPERS.items()
+            name: session.send(content, f"{session.remote_root}/{name}")["sha256"]
+            for name, content in files.items()
         }
         session.send(credential, secret)
         config = {
             **{name: state[name] for name in (*names, *drive)},
             "commit": commit,
-            "rclone": rclone,
             "rclone_config": secret,
             "sync_interval_seconds": 60,
             "helpers": helpers,

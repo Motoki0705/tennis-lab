@@ -1,46 +1,44 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from src.synthetic_data_generation.dataset.court.scale import durable_storage
+from tests.support.google_drive import FakeDrive
 
 DRIVE_PATH = "data/synthetic_data_generation/court-scale/fixture"
 
 
-@pytest.mark.system_deps
 def test_adapter_keeps_and_confirms_immutable_drive_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    if shutil.which("rclone") is None:
-        raise pytest.skip.Exception("rclone executable required")
-    remote = tmp_path / "remote"
-    (remote / "tennis_lab").mkdir(parents=True)
-    config = tmp_path / "rclone.conf"
-    config.write_text(f"[test]\ntype = alias\nremote = {remote}\n")
-    monkeypatch.setenv("RCLONE_CONFIG", str(config))
-    monkeypatch.setenv("TENNIS_LAB_DRIVE_REMOTE", "test:tennis_lab")
-    adapter = durable_storage.SkillDriveFiles(DRIVE_PATH)
+    drive = FakeDrive()
     source, recovered = tmp_path / "bundle.tar", tmp_path / "recovered.tar"
     source.write_bytes(b"fixture")
-    assert adapter.exists("objects/fixture.tar") is False
-    # A local remote has no Drive IDs, without which a receipt is not issued.
-    with pytest.raises(ValueError, match="did not return an output file ID"):
-        adapter.put(source, "objects/fixture.tar")
-    assert adapter.exists("objects/fixture.tar") is True
-    adapter.get("objects/fixture.tar", recovered)
-    assert recovered.read_bytes() == b"fixture"
+    with drive.serve() as origin:
+        monkeypatch.setenv("RCLONE_CONFIG", str(drive.login(tmp_path, origin)))
+        monkeypatch.setenv("TENNIS_LAB_DRIVE_REMOTE", "gdrive:tennis_lab")
+        adapter = durable_storage.SkillDriveFiles(DRIVE_PATH)
+        assert adapter.exists("objects/fixture.tar") is False
+        receipt = adapter.put(source, "objects/fixture.tar")
+        stored = drive.at(f"{DRIVE_PATH}/objects/fixture.tar")
+        assert stored is not None
+        assert receipt == {
+            "path": f"{DRIVE_PATH}/objects/fixture.tar",
+            "id": stored.id,
+            "verified": True,
+        }
+        assert adapter.exists("objects/fixture.tar") is True
+        adapter.get("objects/fixture.tar", recovered)
+        assert recovered.read_bytes() == b"fixture"
 
-    source.write_bytes(b"another")
-    with pytest.raises(ValueError, match="upload failed: .*already exists and differs"):
-        adapter.put(source, "objects/fixture.tar")
-    assert (
-        remote / "tennis_lab" / DRIVE_PATH / "objects/fixture.tar"
-    ).read_bytes() == (b"fixture")
+        source.write_bytes(b"another")
+        with pytest.raises(ValueError, match="upload failed: .*exists and differs"):
+            adapter.put(source, "objects/fixture.tar")
+    assert drive.files(DRIVE_PATH) == {"objects/fixture.tar": b"fixture"}
 
 
 @pytest.mark.parametrize(
