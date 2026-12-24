@@ -378,6 +378,16 @@ export interface components {
             /** Y */
             y: number;
         };
+        /** CountedFirstServe */
+        CountedFirstServe: {
+            /** Playerid */
+            playerId: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "in" | "fault";
+        };
         /** CourtPoint */
         CourtPoint: {
             /** X */
@@ -1175,6 +1185,8 @@ export interface components {
         };
         /** PracticalServePopulation */
         PracticalServePopulation: {
+            /** @description Set when this serve counts in the practical `serve.first_in_rate` of the player, at most once per point. `serveNumber` alone does not decide it. */
+            firstServe: components["schemas"]["CountedFirstServe"] | null;
             /** Playerid */
             playerId: string | null;
             /** Pointoutcome */

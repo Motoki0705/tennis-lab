@@ -752,6 +752,11 @@ class ServeAnalysisOutcome(ResponseModel):
     hold_reason: str | None
 
 
+class CountedFirstServe(ResponseModel):
+    player_id: str
+    result: Literal["in", "fault"]
+
+
 class PracticalServePopulation(ResponseModel):
     server_team: Side | None
     player_id: str | None
@@ -762,6 +767,10 @@ class PracticalServePopulation(ResponseModel):
     speed_kmh: float | None
     speed_sources: list[PracticalSource]
     result_sources: list[PracticalSource]
+    first_serve: CountedFirstServe | None = Field(
+        description="Set when this serve counts in the practical `serve.first_in_rate` of the player, "
+        "at most once per point. `serveNumber` alone does not decide it."
+    )
 
 
 class ServeAnalysisRow(ResponseModel):
