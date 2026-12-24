@@ -200,7 +200,7 @@ def _move_checkout(cfg: dict[str, Any], repo: Path) -> None:
 
 
 def _block_rclone() -> None:
-    """Let it fail in jobs: the VM comes with it, and older commits start it."""
+    """Let it fail in jobs, because older commits start it and ask to install it."""
     program = ROOT / "bin/rclone"
     program.parent.mkdir(exist_ok=True)
     program.write_text(f"#!/bin/sh\necho '{NO_RCLONE}' >&2\nexit 1\n")

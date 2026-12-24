@@ -90,4 +90,4 @@ Googleの説明はまだない。意図した制限かもしれないので、�
 
 代わりに、保存と `drive.py` は、GoogleがColabでのDriveの使い方として
 [案内している](https://colab.research.google.com/notebooks/io.ipynb)Drive APIを直接呼ぶ。
-VMには `rclone` が最初から入っているので、ジョブの中では、転送の前にエラーで終わるようにしてある。
+ジョブの中で `rclone` を呼ぶと、VMに入れてあっても、転送の前に理由を示して失敗する。
