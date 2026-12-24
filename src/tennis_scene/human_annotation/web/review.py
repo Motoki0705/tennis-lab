@@ -1,8 +1,7 @@
-"""Read-only correspondence between original footage, intervals and exports."""
+"""Read-only comparison of the saved intervals with their exported clips."""
 
 from __future__ import annotations
 
-import math
 from collections import Counter
 from collections.abc import Sequence
 from typing import Any
@@ -14,47 +13,18 @@ from src.tennis_scene.human_annotation.export import (
     plan_clip_export,
 )
 from src.tennis_scene.human_annotation.project import Clip, HumanAnnotationProject
-from src.tennis_scene.human_annotation.timeline import source_frame_index
 from src.tennis_scene.match_layout import MatchLayout, match_lock
 from src.utils.io import load_json
 from src.utils.video import VideoInfo
 
-
-def frame_correspondence(
-    project: HumanAnnotationProject, infos: Sequence[VideoInfo], time: float
-) -> dict[str, Any]:
-    """Use the same nearest-frame mapping as the paused image API (0 based)."""
-    if not math.isfinite(time):
-        raise ValueError("共通時刻は有限値で指定してください。")
-    cameras = []
-    for source, info in zip(project.sources, infos, strict=True):
-        index = source_frame_index(
-            time,
-            offset_sec=source.offset_sec,
-            fps=info.fps,
-            frame_count=info.frame_count,
-        )
-        cameras.append(
-            {
-                "camera_id": source.camera_id,
-                "offset_sec": source.offset_sec,
-                "local_time_sec": time + source.offset_sec,
-                "frame_index": index,
-                "frame_time_sec": None if index is None else index / info.fps,
-                "coverage_sec": (
-                    -source.offset_sec,
-                    info.frame_count / info.fps - source.offset_sec,
-                ),
-                "available": index is not None,
-            }
-        )
-    return {
-        "global_time_sec": time,
-        "cameras": cameras,
-        "containing_clips": [
-            clip.name for clip in project.clips if clip.contains(time)
-        ],
-    }
+# What the annotator can recognize, for the manifest fields that may differ.
+_FIELD_LABELS = {
+    "global_start_sec": "開始",
+    "global_end_sec": "終了",
+    "num_frames": "長さ",
+    "cameras": "カメラの時差か元動画",
+    "camera_ids": "カメラの構成",
+}
 
 
 def _inspect_clip(
@@ -70,14 +40,14 @@ def _inspect_clip(
         "clip_id": layout.clip_id(clip.clip_key),
         "manifest_path": str(manifest_path),
         "state": "unexported",
-        "reason": "clip.jsonがありません。保存した区間と切出済み動画は別です。",
+        "reason": "まだ動画を作っていません。",
         "export": None,
     }
     if not manifest_path.is_file():
         if directory.exists() and any(directory.iterdir()):
             result.update(
                 state="incomplete",
-                reason="出力先にファイルがありますがclip.jsonがありません。",
+                reason="作りかけのファイルがあります（clip.json がありません）。",
             )
         return result
     try:
@@ -105,7 +75,8 @@ def _inspect_clip(
         if differences:
             result.update(
                 state="conflict",
-                reason="保存projectとの不一致: " + ", ".join(differences),
+                reason="動画を作ったあとに変わったもの: "
+                + "、".join(_FIELD_LABELS.get(key, key) for key in differences),
             )
             return result
         missing = [
@@ -115,15 +86,16 @@ def _inspect_clip(
         ]
         if missing:
             result.update(
-                state="incomplete", reason="動画ファイル不足: " + ", ".join(missing)
+                state="incomplete",
+                reason="動画ファイルがありません: " + "、".join(missing),
             )
             return result
         result.update(
             state="exported",
-            reason="保存区間・同期値・動画ファイルの存在が一致。",
+            reason="いまの区間と時差で作った動画があります。",
         )
     except (OSError, ValueError, KeyError, TypeError) as error:
-        result.update(state="invalid", reason=f"出力を確認できません: {error}")
+        result.update(state="invalid", reason=f"動画の記録を読めません: {error}")
     return result
 
 
@@ -133,9 +105,15 @@ def review_catalog(
     layout: MatchLayout,
     annotation_sha256: str,
 ) -> dict[str, Any]:
-    """Compare saved intervals with their existing exported media."""
-    with match_lock(layout, exclusive=False):
-        clips = [_inspect_clip(project, infos, clip, layout) for clip in project.clips]
+    """Compare saved intervals with their existing exported media.
+
+    On a busy disk this can take a minute. Every clip is locked by itself, so
+    that a save does not have to wait for all of them.
+    """
+    clips = []
+    for clip in project.clips:
+        with match_lock(layout, exclusive=False):
+            clips.append(_inspect_clip(project, infos, clip, layout))
     return {
         "annotation_sha256": annotation_sha256,
         "clips_path": str(layout.clips_dir),
