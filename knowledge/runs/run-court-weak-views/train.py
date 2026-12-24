@@ -127,7 +127,8 @@ def main() -> None:
         f"logs/version_*/checkpoints/update-{args.updates:08d}.ckpt"
     )
     payload = torch.load(checkpoint, map_location="cpu", mmap=True, weights_only=False)
-    same_as_base(payload["hyper_parameters"]["config"])
+    saved = OmegaConf.create(payload["hyper_parameters"]["config"])
+    same_as_base(OmegaConf.to_container(saved, resolve=True))
     if payload["global_step"] != args.updates:
         raise ValueError(f"Stopped at update {payload['global_step']}.")
     del payload
