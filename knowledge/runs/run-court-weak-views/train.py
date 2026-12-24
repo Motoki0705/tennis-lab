@@ -36,12 +36,18 @@ SAME_AS_BASE = (("model",), ("loss",), ("data", "processing"), ("data", "augment
                 ("data", "batch_size"))  # fmt: skip
 
 
+def validation_subset(subset: str) -> str:
+    """Return the validation list with the same sources and seed as the training list."""
+    condition, _, seed = subset.split("-")
+    return f"val-far-{seed}" if condition == "far" else f"val-{seed}"
+
+
 def overrides(args: argparse.Namespace, campaign: Path, main_root: Path) -> list[str]:
     updates = args.updates
     return [
         "data/source=synthetic_court_dataset_subset",
         f"data.source.manifest=pool/{args.subset}.subset.json",
-        f"data.source.validation_manifest=pool/val-{args.subset.rsplit('-', 1)[1]}.subset.json",
+        f"data.source.validation_manifest=pool/{validation_subset(args.subset)}.subset.json",
         "mixed.sources.tennis_court_detector.root=tcd",
         "mixed.sources.tennis_court_detector.registry=registry.json",
         f"paths.data_root={campaign / 'inputs'}",
