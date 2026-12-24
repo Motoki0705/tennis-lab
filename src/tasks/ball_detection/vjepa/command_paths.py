@@ -1,17 +1,22 @@
-"""Path arguments shared by the two command entry points."""
+"""Path arguments and provenance shared by the command entry points."""
 
 from __future__ import annotations
 
 import argparse
+import os
+import subprocess
 from pathlib import Path
 
+from src.tasks.ball_detection.checkpoints.provenance import git_commit
 from src.tasks.ball_detection.configuration import require_external_outputs
+from src.tasks.ball_detection.evaluation.top_point.cases import Pins
 from src.utils.configuration import (
     NonHydraPathBoundary,
     PathResolver,
     RuntimePathRoots,
 )
 from src.utils.configuration.paths import ResolvedBoundaryPaths
+from src.utils.paths import PROJECT_ROOT
 
 
 def declared_paths(
@@ -38,3 +43,14 @@ def new_output(resolved: ResolvedBoundaryPaths) -> dict[str, Path]:
         [path for name, path in paths.items() if name != "output" and path.is_dir()], output
     )
     return paths
+
+
+def run_provenance(dataset: Pins) -> dict[str, object]:
+    """The inputs, the code and the queue job of a training run."""
+    status = subprocess.check_output(
+        ["git", "-C", str(PROJECT_ROOT), "status", "--porcelain", "--", "src"], text=True
+    )
+    return dict(
+        dataset_digest=dataset.dataset_digest, timeline_sha256=dataset.timeline_sha256,
+        commit=git_commit(), uncommitted_source=bool(status), run_id=os.environ.get("TENNIS_RUN_ID"),
+    )

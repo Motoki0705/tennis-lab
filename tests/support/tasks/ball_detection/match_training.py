@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from src.tasks.ball_detection.data.datasets.contracts import (
@@ -43,8 +44,13 @@ class TrainingMatch:
     pins: Pins
 
 
-def _row(index: int) -> MeijiFrame:
-    native = (-30.0, 500.0) if index == OUTSIDE else (400.0 + 5 * index, 300.0 + 2 * index)
+def ball(camera: int, frame: int) -> tuple[float, float]:
+    """Native position. Every camera and frame has its own."""
+    return 400.0 + 120 * camera + 5 * frame, 300.0 + 2 * frame
+
+
+def _row(camera: int, index: int) -> MeijiFrame:
+    native = (-30.0, 500.0) if index == OUTSIDE else ball(camera, index)
     point = BallObservation(
         track_id=None, kind="estimated" if index in ESTIMATED else "observed",
         xy_image=resize_by_endpoints(native, NATIVE, STORED), xy_native=native, occluded=None,
@@ -57,10 +63,24 @@ def _row(index: int) -> MeijiFrame:
     )
 
 
-def _image(index: int) -> np.ndarray:
+def _image(camera: int, index: int) -> np.ndarray:
+    """BGR, with a bright ball at the annotated position."""
     image: np.ndarray = np.empty((STORED[1], STORED[0], 3), dtype=np.uint8)
     image[:] = (20, 40 + index % 100, 90)
+    column, row = (round(value / 30) for value in ball(camera, index))
+    image[row - 2:row + 3, column - 2:column + 3] = (60, 250, 240)
     return image
+
+
+def _video(path: Path, camera: int) -> str:
+    """The images of one view as a video; return its SHA-256."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"mp4v"), FPS, STORED)
+    assert writer.isOpened()
+    for index in range(FRAMES):
+        writer.write(_image(camera, index))
+    writer.release()
+    return sha256(path.read_bytes()).hexdigest()
 
 
 def _info(clip: str) -> MeijiClipInfo:
@@ -84,20 +104,27 @@ def _seal(dataset: Path) -> None:
         path.write_bytes(b"?" * path.stat().st_size)
 
 
-def training_match(root: Path) -> TrainingMatch:
+def training_match(
+    root: Path, *, clips: tuple[tuple[str, Split], ...] = CLIPS, videos: Path | None = None
+) -> TrainingMatch:
+    """``videos`` also receives ``<clip>/media/<camera>.mp4`` of the val views."""
     dataset, timeline = root / "ball_detection/meiji", root / "inputs"
     dataset.parent.mkdir(parents=True)
     timeline.mkdir()
     records: list[tuple[MeijiClip, Split]] = []
     tables = []
     with dataset_writer(dataset, "meiji") as writer:
-        for clip, split in CLIPS:
+        for clip, split in clips:
             folder = f"recordings/match_001/clips/{clip}"
-            media = {camera: sha256(f"{clip}/{camera}".encode()).hexdigest() for camera in CAMERAS}
+            media = {
+                camera: sha256(f"{clip}/{camera}".encode()).hexdigest() if videos is None or split != "val"
+                else _video(videos / clip / "media" / f"{camera}.mp4", number)
+                for number, camera in enumerate(CAMERAS)
+            }
             events = match_events(f"match_001/{clip}", FPS, media) | dict(num_frames=FRAMES)
             writer.sidecar(f"{folder}/clip.json", _info(clip))
             writer.sidecar(f"{folder}/events.json", ClipEvents.model_validate(events))
-            for camera in CAMERAS:
+            for number, camera in enumerate(CAMERAS):
                 clip_id = f"meiji/match_001/{clip}/{camera}"
                 shard, index = clip_paths(clip_id)
                 metadata = MeijiClip(
@@ -109,7 +136,7 @@ def training_match(root: Path) -> TrainingMatch:
                     events=f"{folder}/events.json", created_by="test", reviewed_at=None,
                     review_sha256=None, annotation_notes=None, track_scope=None,
                 )
-                writer.encode_clip(metadata, ((_row(i), _image(i)) for i in range(FRAMES)))
+                writer.encode_clip(metadata, ((_row(number, i), _image(number, i)) for i in range(FRAMES)))
                 records.append((metadata, split))
                 if split == "test":
                     continue
@@ -129,6 +156,7 @@ def training_match(root: Path) -> TrainingMatch:
     pins = Pins(
         dataset_digest=json.loads((dataset / "hashes.json").read_text())["digest"],
         timeline_sha256=sha256(manifest.read_bytes()).hexdigest(),
-        teacher_sha256="0" * 64, audit_sha256="0" * 64, views=(4, 4),
+        teacher_sha256="0" * 64, audit_sha256="0" * 64,
+        views=(sum(row["split"] == "train" for row in tables), sum(row["split"] == "val" for row in tables)),
     )
     return TrainingMatch(dataset, timeline, pins)

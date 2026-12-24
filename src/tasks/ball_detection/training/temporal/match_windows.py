@@ -36,11 +36,12 @@ from src.tasks.ball_detection.evaluation.top_point.cases import (
 SPLITS: tuple[CaseSplit, ...] = ("train", "val")
 
 
-def _clip_id(case: Case) -> str:
+def clip_id(case: Case) -> str:
+    """The name of a view in the ball dataset."""
     return f"meiji/{RECORDING}/{case.clip}/{case.camera}"
 
 
-def _inside(case: Case) -> NDArray[np.bool_]:
+def taught_frames(case: Case) -> NDArray[np.bool_]:
     """Observed points between the first and last pixel centre, as the teacher rule asks."""
     return np.array([
         seen and inside(tuple(xy), SOURCE_SIZE, pixel_centers=True)
@@ -53,11 +54,11 @@ def _checked_counts(manifest: Path, split: CaseSplit, cases: tuple[Case, ...]) -
     dataset = FrozenBallWindowDataset(manifest, split=split)
     outside = 0
     for case in cases:
-        taught = _inside(case)
+        taught = taught_frames(case)
         expected: NDArray[np.uint8] = np.zeros(case.num_frames, dtype=np.uint8)
         expected[case.frame[taught]] = 1
-        if not np.array_equal(dataset.targets[_clip_id(case)].codes, expected):
-            raise ValueError(f"{_clip_id(case)}: window teachers differ from the evaluation points")
+        if not np.array_equal(dataset.targets[clip_id(case)].codes, expected):
+            raise ValueError(f"{clip_id(case)}: window teachers differ from the evaluation points")
         outside += int((case.observed & ~taught).sum())
     counts = dataset.manifest["summaries"][split]["counts"]
     return dict(
@@ -76,7 +77,7 @@ def prepare_match_windows(
 ) -> dict[str, dict[str, int]]:
     """Write the T-window plans of every train and val view; return the counts of each split."""
     cases = {split: load_cases(dataset, timeline, split, pins=pins) for split in SPLITS}
-    frames = {_clip_id(case): case.frame.tolist() for views in cases.values() for case in views}
+    frames = {clip_id(case): case.frame.tolist() for views in cases.values() for case in views}
     root = f"ball_detection/{dataset.name}"
     selection = Selection(
         datasets=[DatasetSpec(name="meiji", root=root, clip_ids=sorted(frames))],

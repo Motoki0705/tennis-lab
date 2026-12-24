@@ -12,6 +12,7 @@ V-JEPA 自体は動かさない。採点は[1コマ1点の方式比較](../evalu
 | `decoder.py` | LayerNorm → `DPTDecoder` → 2枚の heatmap、重みの保存と復元 |
 | `training.py` / `inference.py` | 固定更新数の学習と試走 / しきい値なしの最上位1点 |
 | `train_cli.py` / `predict_cli.py` / `command_paths.py` | 下のコマンドの入口とパスの確認 |
+| [fusion/](fusion/README.md) | 追加学習した X3D/CSN＋DPT の CNN の特徴に、V-JEPA の特徴を足す比較（E006） |
 
 ## 決まりごと
 

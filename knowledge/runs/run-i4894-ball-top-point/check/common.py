@@ -20,6 +20,7 @@ import numpy as np
 Array: TypeAlias = Any
 Key: TypeAlias = tuple[str, str]
 Select: TypeAlias = Callable[[Key], Array]
+Audit: TypeAlias = dict[Key, tuple[Array, Array]]  # rows of the 30 Hz axis and their positions
 SEEDS = ("s42", "s43")
 FOUND = 64.0
 WRISTS = (9, 10)  # COCO left and right wrist
@@ -189,8 +190,43 @@ class Table:
             lambda key: float(np.any([self.detectors[n].error[key] <= radius for n in names], axis=0).mean())
         )
 
+    def higher_score(self, first: str, second: str, radius: float = FOUND) -> Array:
+        """Choose without the answer: keep the detector with the higher score. The scores are not calibrated."""
+
+        def value(key: Key) -> float:
+            use = self.views[key].observed
+            keep = self.detectors[first].raw[key]["score"][use] >= self.detectors[second].raw[key]["score"][use]
+            error = np.where(keep, self.detectors[first].error[key], self.detectors[second].error[key])
+            return float((error <= radius).mean())
+
+        return self._clip_means(value)
+
+    def audited(self, name: str, points: Audit, radius: float) -> Array:
+        """Rate at the points confirmed by eye, for the clips that have some."""
+        rates: dict[str, list[float]] = {}
+        for key, (frames, truth) in points.items():
+            distance = np.hypot(*(self.detectors[name].raw[key]["xy"][frames] - truth).T)
+            rates.setdefault(key[0], []).append(float((distance <= radius).mean()))
+        return np.array([np.mean(rates[clip]) for clip in self.clips if clip in rates])
+
     def pooled(self, name: str) -> Array:
         return np.concatenate([self.detectors[name].error[key] for key in self.views])
+
+
+def load_audit(directory: Path, table: Table) -> Audit:
+    """The points confirmed by eye in #2741. Some were marked while looking at i935 candidates."""
+    references = load(directory / "audit-reference-manifest.json")["references"]
+    index: dict[Key, list[int]] = {}
+    truth: dict[Key, list[list[float]]] = {}
+    for clip in table.clips:
+        entry = references[f"video_000/{clip}"]
+        assert digest(directory / entry["path"]) == entry["sha256"]
+        for row in load(directory / entry["path"])["rows"]:
+            key = clip, row["camera_id"]
+            if row["state"] == "visible" and row["frame_index"] in table.views[key].frame:
+                index.setdefault(key, []).append(int(np.searchsorted(table.views[key].frame, row["frame_index"])))
+                truth.setdefault(key, []).append(row["center_px"])
+    return {key: (np.array(frames), np.array(truth[key])) for key, frames in index.items()}
 
 
 METRICS: dict[str, Callable[[Array], float]] = {
