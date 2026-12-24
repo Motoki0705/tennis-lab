@@ -197,7 +197,9 @@ class DriveBackend:
 
     def tree(self, target: DrivePath) -> dict[str, DriveFile]:
         """Read everything below a folder, refusing names that are not unique."""
-        return self.client.tree(target.folder.id, path=target.path)
+        folder, path = target.folder.id, target.path
+        entries: dict[str, DriveFile] = self.client.tree(folder, path=path)
+        return entries
 
     def content(self, target: DrivePath) -> dict[str, DriveFile]:
         """Map a file to itself as ".", and a folder to everything below it."""

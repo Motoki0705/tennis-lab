@@ -397,7 +397,8 @@ def drive_free_bytes(cfg: dict[str, Any]) -> int | None:
     from src.utils.google_drive import DriveClient, DriveLogin
 
     login = DriveLogin.read(Path(cfg["rclone_config"]), cfg["drive_remote"])
-    return DriveClient(login).quota().get("free")
+    free: int | None = DriveClient(login).quota().get("free")
+    return free
 
 
 @functools.cache
