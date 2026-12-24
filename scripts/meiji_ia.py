@@ -75,11 +75,14 @@ NEXT_STEP = {
     "ssh_unavailable": "SSH の別名 meiji-ia と鍵認証を確認する",
     "ssh_config_invalid": "SSH 設定の別名 meiji-ia を確認する",
     "vpn_busy": "先行する VPN 操作の完了を待つ",
-    "vpn_window_mismatch": "再試行しない。本人に FortiClient での接続を頼み、`vpn wait` で待つ",
+    "vpn_button_not_found": "再試行しない。本人に FortiClient での接続を頼み、`vpn wait` で待つ",
     "vpn_profile_mismatch": "再試行しない。本人に FortiClient での接続を頼み、`vpn wait` で待つ",
-    "vpn_auth_or_connection_pending": "再クリックしない。本人に画面でのログインを頼み、`vpn wait` で待つ",
+    "vpn_login_required": "Chrome に大学のログイン画面が出ている。本人にログインを頼み、`vpn wait` で待つ",
+    "vpn_connection_pending": "再試行しない。本人に FortiClient と Chrome の画面の確認を頼み、`vpn wait` で待つ",
     "vpn_adapter_state_conflict": "再試行しない。本人に FortiClient の状態の確認を頼む",
     "vpn_disconnect_unconfirmed": "再試行しない。本人に FortiClient の状態の確認を頼む",
+    "vpn_helper_failed": "再試行しない。本人に FortiClient での操作を頼む。接続なら `vpn wait` で待つ",
+    "windows_unavailable": "WSL から Windows のプログラムを起動できない。PC が混んでいれば、数分おいて再実行する",
     "vpn_route_unavailable": "VPN はつながっている。WSL の名前解決と経路を確認する",
     "drive_unavailable": "数分おいて再実行する。認証の失効は本人が直す",
     "lsf_unavailable": "LSF が応答していない。数分おいて再実行する",
@@ -199,19 +202,27 @@ def _windows_vpn(action: str) -> str | None:
         raise ValueError("invalid VPN action")
     script = (SKILL_SCRIPTS / "vpn.ps1").read_text(encoding="utf-8")
     command = "& {\n" + script + "\n} " + action
-    try:
-        result = run_text(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], timeout=65)
-    except (OSError, subprocess.TimeoutExpired):
-        return "vpn_helper_unavailable_or_timed_out"
+    for _ in range(3):
+        try:
+            result = run_text(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], timeout=120)
+        except OSError:
+            return "windows_unavailable"
+        except subprocess.TimeoutExpired:
+            return "vpn_helper_failed"
+        # WSL returns 1 when a busy PC did not start the program. The script never does once it looks at a window.
+        if result.returncode != 1:
+            break
     if result.returncode == 0:
         return None
     return {
+        1: "windows_unavailable",
         10: "vpn_busy",
         11: "vpn_profile_mismatch",
         12: "vpn_adapter_state_conflict",
-        13: "vpn_window_mismatch",
-        14: "vpn_auth_or_connection_pending",
+        13: "vpn_button_not_found",
+        14: "vpn_connection_pending",
         15: "vpn_disconnect_unconfirmed",
+        17: "vpn_login_required",
     }.get(result.returncode, "vpn_helper_failed")
 
 
