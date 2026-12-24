@@ -43,8 +43,8 @@ def pool() -> list[BallExample]:
     ]
 
 
-def tiny():
-    return pilot.config().model_copy(
+def tiny(ball_ray=False):
+    return pilot.config(ball_ray=ball_ray).model_copy(
         update=dict(
             width=32,
             heads=2,
@@ -82,19 +82,23 @@ def test_ignored_teacher_and_no_player_gradient() -> None:
         assert layer.weight.grad is None or not layer.weight.grad.any()
 
 
+@pytest.mark.parametrize("ball_ray", [False, True])
 def test_resume_and_full_length_control(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ball_ray: bool
 ) -> None:
     examples = pool()
     base = tmp_path / "train"
-    reference = pilot.train(examples, "dataset", base, CPU, Path("ckpt"), cfg=tiny())
+    cfg = tiny(ball_ray)
+    reference = pilot.train(examples, "dataset", base, CPU, Path("ckpt"), cfg=cfg)
+    with pytest.raises(ValueError, match="Incompatible"):
+        pilot._restore(reference, tiny(not ball_ray), CPU)
     resumed = pilot.train(
         examples,
         "dataset",
         tmp_path / "resume",
         CPU,
         Path("ckpt"),
-        cfg=tiny(),
+        cfg=cfg,
         resume=base / "step-1.pt",
     )
     a, b = (torch.load(p, weights_only=True) for p in (reference, resumed))
@@ -107,15 +111,18 @@ def test_resume_and_full_length_control(
             tmp_path / "bad",
             CPU,
             Path("ckpt"),
-            cfg=tiny(),
+            cfg=cfg,
             resume=base / "step-1.pt",
         )
     example = examples[0]
     camera = example.camera.numpy()
     view = dict(K=camera[:, :3], R=camera[:, 3:6], t=camera[:, 6])
     teacher = dict(ball_3d=example.xyz.numpy(), ball_weight=example.weight.numpy())
-    cfg = tiny()
-    monkeypatch.setattr(pilot, "config", lambda: cfg)
+    monkeypatch.setattr(
+        pilot,
+        "config",
+        lambda *, ball_ray: cfg.model_copy(update={"ball_ray": ball_ray}),
+    )
     monkeypatch.setattr(
         pilot,
         "train_views",
@@ -134,8 +141,13 @@ def test_resume_and_full_length_control(
 
     monkeypatch.setattr(pilot, "generate", record)
     with pytest.raises(ValueError, match="final EMA"):
-        pilot.score(base / "step-1.pt", tmp_path, tmp_path, CPU, Path("ckpt"))
-    result = pilot.score(resumed, tmp_path, tmp_path, CPU, Path("ckpt"))
+        pilot.score(
+            base / "step-1.pt", tmp_path, tmp_path, CPU, Path("ckpt"), ball_ray=ball_ray
+        )
+    result = pilot.score(
+        resumed, tmp_path, tmp_path, CPU, Path("ckpt"), ball_ray=ball_ray
+    )
+    assert result.get("ball_ray", False) is ball_ray
     assert (
         len(inputs) == 8
         and np.array_equal(inputs[0], example.points.numpy())

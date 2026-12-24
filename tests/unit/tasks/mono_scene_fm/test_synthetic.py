@@ -110,6 +110,7 @@ def test_event_offsets_metrics_and_gates() -> None:
     assert np.array_equal(np.flatnonzero(phase == SHOT), np.arange(5, 10))
     assert phase[4] == 5 and phase[10] == 9 and phase[14] == 0
     cfg = config()
+    assert config(ball_ray=True).model_dump() == cfg.model_dump() | {"ball_ray": True}
     assert (cfg.width, cfg.heads, cfg.layers, cfg.updates, cfg.warmup_updates) == (
         256,
         4,

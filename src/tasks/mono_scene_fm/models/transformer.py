@@ -13,6 +13,7 @@ from ..configuration.flow import FlowConfig
 from ..skeleton.store import Skeleton
 from .feedback import (
     LimbFK,
+    ball_rays,
     contact_geometry,
     normalize_contact,
     pixel_residual,
@@ -231,6 +232,7 @@ class Velocity(nn.Module):
         self.local_projection = (
             zero_projection(cfg.feature_dims[0], d) if cfg.reread else None
         )
+        self.ray_projection = nn.Linear(6, d, bias=False) if cfg.ball_ray else None
         if cfg.skeleton:
             self.register_buffer(
                 "pose_scale", torch.tensor([768.0, 448.0, 1.0, 1.0]), persistent=False
@@ -306,7 +308,7 @@ class Velocity(nn.Module):
             if ball_2d.shape != (frames, 4):
                 raise ValueError("Ball detection shape or timing mismatch")
             ball_2d = ball_2d.to(device, non_blocking=True)
-            if self.cfg.contact or self.cfg.reread:
+            if self.cfg.contact or self.cfg.reread or self.cfg.ball_ray:
                 ball_2d = torch.where(ball_2d[:, 3:] > 0, ball_2d, 0.0)
             ball_embedding = self.detection(ball_2d / self.pose_scale)
         embedding = None
@@ -315,6 +317,11 @@ class Velocity(nn.Module):
                 raise ValueError("Skeleton shape or timing mismatch")
             pose = pose.to(device)
             embedding = self.pose((pose.joints / self.pose_scale).flatten(-2))
+            if self.ray_projection is not None:
+                assert ball_embedding is not None and ball_2d is not None
+                with torch.autocast(device.type, enabled=False):
+                    rays = ball_rays(pose.camera, ball_2d)
+                ball_embedding = ball_embedding + self.ray_projection(rays)
         k = torch.arange(frames, device=device)
         raw_grid = None
         if self.cfg.visual:

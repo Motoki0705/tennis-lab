@@ -44,16 +44,32 @@ def pixel_residual(
     return torch.cat((delta, seen, behind, torch.ones_like(seen)), -1)
 
 
+def camera_rays(k: Tensor, uv: Tensor) -> Tensor:
+    # The two pixel planes intersect along K^-1 [u, v, 1]. Positive focal
+    # lengths fix the sign. Only a scalar projection onto a unit ray is needed.
+    planes = k[:2] - uv[..., None] * k[2]
+    return F.normalize(torch.linalg.cross(planes[:, 0], planes[:, 1]), dim=-1)
+
+
+def ball_rays(calibration: Tensor, detector: Tensor) -> Tensor:
+    """Court-frame camera centre (same units as contact) and unit viewing direction."""
+    k, r, t = calibration.split((3, 3, 1), -1)
+    x, y, z = (-t.T @ r).unbind(-1)
+    centre = torch.stack(
+        (x / HALF_DOUBLES_WIDTH, y / HALF_LENGTH, z / (2 * NET_HEIGHT_CENTER)), -1
+    ).clamp(-4.0, 4.0)
+    direction = F.normalize(camera_rays(k, detector[:, :2]) @ r, dim=-1)
+    visible = torch.where(detector[:, 3:] > 0, direction, 0.0)
+    return torch.cat((centre.expand_as(visible), visible), -1)
+
+
 def contact_geometry(
     calibration: Tensor, detector: Tensor, wrists: Tensor, slots: Tensor | None
 ) -> Tensor:
     """One nearest visible wrist per player. No event or hitter selection."""
     k, r, t = calibration.split((3, 3, 1), -1)
     uv = detector[:, :2]
-    # The two pixel planes intersect along K^-1 [u, v, 1]. Positive focal
-    # lengths fix the sign. Only a scalar projection onto a unit ray is needed.
-    planes = k[:2] - uv[..., None] * k[2]
-    direction = F.normalize(torch.linalg.cross(planes[:, 0], planes[:, 1]), dim=-1)
+    direction = camera_rays(k, uv)
     ray = direction[:, None, None, :]
     hands = wrists @ r.T + t.T
     depth = (hands * ray).sum(-1)

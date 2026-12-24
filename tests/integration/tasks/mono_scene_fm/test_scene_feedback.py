@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from src.tasks.mono_scene_fm.inference.euler import generate
-from src.tasks.mono_scene_fm.models.feedback import LimbFK, sample_grid
+from src.tasks.mono_scene_fm.models.feedback import LimbFK, ball_rays, sample_grid
 from src.tasks.mono_scene_fm.models.process import Process
 from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.models.transformer import Velocity
@@ -121,6 +121,34 @@ def test_zero_start_and_first_estimate(name, monkeypatch):
             assert x is y and s is t and before.local is None
             mid = stats.decode(process.estimate(x, prediction, s))
             torch.testing.assert_close(after.local, model.reread(before, mid).local)
+
+
+def test_ray_is_present_before_any_3d_estimate():
+    cfg, src = _vjepa_example("e027-vjepa-ray")
+    baseline = cfg.model_copy(update={"ball_ray": False})
+    torch.manual_seed(42)
+    old = Velocity(baseline).eval()
+    torch.manual_seed(42)
+    model = Velocity(cfg).eval()
+    assert set(model.state_dict()) - set(old.state_dict()) == {"ray_projection.weight"}
+    for key, value in old.state_dict().items():
+        assert torch.equal(model.state_dict()[key], value)
+    points = src.ball_2d.clone()
+    points[0, 3] = 0
+    first = model.condition(src.features, src.frames, src.pose, points)
+    assert not first.ball_2d[0].any()
+    rays = ball_rays(src.pose.camera, points)
+    expected = model.detection(first.ball_2d / model.pose_scale) + model.ray_projection(
+        rays
+    )
+    torch.testing.assert_close(first.ball_embedding, expected)
+    assert not torch.equal(
+        first.ball_embedding, model.detection(first.ball_2d / model.pose_scale)
+    )
+    flow_loss(model, src, statistics([src]), torch.Generator(), feedback=True)[
+        "total"
+    ].backward()
+    assert model.ray_projection.weight.grad.abs().sum() > 0
 
 
 def test_missing_detection_and_empty_slot_cannot_change_visible_outputs():

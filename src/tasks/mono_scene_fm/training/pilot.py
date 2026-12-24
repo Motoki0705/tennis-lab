@@ -28,9 +28,10 @@ from .synthetic import EMPTY_SLOTS, BallExample, empty_pose
 COUNT = 2048
 
 
-def config() -> FlowConfig:
+def config(*, ball_ray: bool = False) -> FlowConfig:
     settings = experiments()["e018-vjepa-videodrop"].model_dump()
     settings.update(
+        ball_ray=ball_ray,
         width=256,
         heads=4,
         layers=4,
@@ -39,7 +40,8 @@ def config() -> FlowConfig:
         checkpoint_every=1000,
         validate_every=6000,
     )
-    return FlowConfig.model_validate(settings)
+    result: FlowConfig = FlowConfig.model_validate(settings)
+    return result
 
 
 def load(directory: Path, count: int = COUNT) -> tuple[list[BallExample], str]:
@@ -123,10 +125,12 @@ def check_inputs(
     teacher_dir: Path | None,
     ckpt: Path,
     resume: Path | None,
+    *,
+    ball_ray: bool = False,
 ) -> None:
     """CPU preflight for the pinned E021 pilot before reserving the A100."""
     FileRef(ckpt / "body_models/smplx/SMPLX_NEUTRAL.npz", SMPL_SHA).verify()
-    cfg = config()
+    cfg = config(ball_ray=ball_ray)
     if (cfg.updates, cfg.checkpoint_every) != (6000, 1000):
         raise ValueError("Unexpected E021 schedule")
     if load(dataset)[1] != digest:
@@ -256,8 +260,9 @@ def score(
     ckpt: Path,
     *,
     teacher_dir: Path | None = None,
+    ball_ray: bool = False,
 ) -> Row:
-    cfg = config()
+    cfg = config(ball_ray=ball_ray)
     saved = _restore(checkpoint, cfg, device)
     if saved["step"] != cfg.updates:
         raise ValueError("Only the final EMA is eligible")
@@ -302,6 +307,7 @@ def score(
         raise ValueError("Invalid control or nonfinite metrics")
     return dict(
         split="train",
+        **({"ball_ray": True} if ball_ray else {}),
         checkpoint=file_sha256(checkpoint),
         dataset=saved["digest"],
         source=SOURCE,

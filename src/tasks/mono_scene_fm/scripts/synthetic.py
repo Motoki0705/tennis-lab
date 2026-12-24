@@ -34,6 +34,7 @@ def main() -> None:
     for sub in (fit, evaluate):
         sub.add_argument("--device", choices=["cpu", "cuda"], required=True)
     for sub in (fit, evaluate, check):
+        sub.add_argument("--ball-ray", action="store_true")
         sub.add_argument("--ckpt", type=Path, default=Path("ckpt"))
     args = parser.parse_args()
     if args.stage == "generate":
@@ -49,6 +50,7 @@ def main() -> None:
             args.teacher_dir,
             args.ckpt,
             args.resume,
+            ball_ray=args.ball_ray,
         )
     elif args.stage == "train":
         examples, digest = load(args.dataset)
@@ -59,7 +61,7 @@ def main() -> None:
                 args.output,
                 torch.device(args.device),
                 args.ckpt,
-                cfg=config(),
+                cfg=config(ball_ray=args.ball_ray),
                 resume=args.resume,
             )
         )
@@ -73,6 +75,7 @@ def main() -> None:
             torch.device(args.device),
             args.ckpt,
             teacher_dir=args.teacher_dir,
+            ball_ray=args.ball_ray,
         )
         print(save_json(result, args.output))
 

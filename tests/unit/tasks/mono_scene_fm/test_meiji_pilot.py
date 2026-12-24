@@ -42,6 +42,7 @@ def test_plans_and_argument_validation(host: Path) -> None:
     for args in [
         ("e021",),
         ("e021", "val"),
+        ("e027", "val"),
         ("e021", "pilot", ""),
         ("e021", "pilot", "../a"),
         ("e021", "pilot", RUN, "x"),
@@ -59,6 +60,7 @@ def test_plans_and_argument_validation(host: Path) -> None:
             "qwen4-s1diag",
             ["job.sh", "s1diag", "v1", "1024"],
         ),
+        (("e027", "pilot"), 60, "e027-pilot", ["pilot.sh", "run", "", "--ball-ray"]),
         (("e021", "pilot"), 60, "e021-pilot", ["pilot.sh", "run", ""]),
     ]:
         expected = shlex.split(
@@ -92,18 +94,27 @@ def stub_digest(host: Path) -> None:
     )
 
 
-def test_preflight_failure_never_reaches_gpu(host: Path) -> None:
+@pytest.mark.parametrize("stage", ["e021", "e027"])
+def test_preflight_failure_never_reaches_gpu(host: Path, stage: str) -> None:
     stub_digest(host)
     executable(
         host / "venv/bin/python",
         "[[ $1 == -m && $2 == src.tasks.mono_scene_fm.scripts.synthetic && $3 == check ]]\n"
-        '[[ $CUDA_VISIBLE_DEVICES == "" ]]\nexit 42',
+        + (
+            "[[ ${!#} == --ball-ray ]]\n"
+            if stage == "e027"
+            else "[[ ${!#} != --ball-ray ]]\n"
+        )
+        + '[[ $CUDA_VISIBLE_DEVICES == "" ]]\nexit 42',
     )
-    result = subprocess.run(["bash", ENTRY, "submit", "e021", "pilot"])
+    result = subprocess.run(["bash", ENTRY, "submit", stage, "pilot"])
     assert result.returncode == 42 and not (host / "gpu-checked").exists()
 
 
-def test_job_resume_and_final_only(host: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("variant", [[], ["--ball-ray"]])
+def test_job_resume_and_final_only(
+    host: Path, monkeypatch: pytest.MonkeyPatch, variant: list[str]
+) -> None:
     stub_digest(host)
     executable(
         host / "venv/bin/python",
@@ -141,10 +152,17 @@ esac
         calls = host / "calls"
         calls.write_text("")
         subprocess.run(
-            ["bash", MEIJI / "pilot.sh", "run", "" if mode == "fresh" else RUN],
+            [
+                "bash",
+                MEIJI / "pilot.sh",
+                "run",
+                "" if mode == "fresh" else RUN,
+                *variant,
+            ],
             check=True,
         )
         lines = calls.read_text().splitlines()
+        assert all(("--ball-ray" in line) == bool(variant) for line in lines)
         assert len(lines) == (1 if mode == "score" else 2)
         assert all("--device cuda --ckpt /hpc_share/worker/ckpt" in x for x in lines)
         if mode == "fresh":

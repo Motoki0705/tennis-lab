@@ -37,6 +37,7 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "ball_visual",
             "ball_2d",
             "ball_feedback",
+            "ball_ray",
             "ball_version",
             "fm_target",
             "video_dropout",
@@ -68,6 +69,8 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
         )
         if (result[name].train_clips is not None) != (name == "e019-vjepa-half"):
             raise ValueError("Only E019 must select the half training split")
+        if result[name].ball_ray != (name == "e027-vjepa-ray"):
+            raise ValueError("Only E027 must enable ball rays")
         if result[name].ball_version != BALL_VERSIONS.get(name):
             raise ValueError("Unexpected ball_version for experiment")
     return result

@@ -28,11 +28,11 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     all_configs = experiments()
-    assert len(all_configs) == 69
+    assert len(all_configs) == 70
     configs = {
         k: v
         for k, v in all_configs.items()
-        if not k.startswith(("e020", "e022", "e023", "e024"))
+        if not k.startswith(("e020", "e022", "e023", "e024", "e027"))
     }
     assert len(configs) == 65
     previous = {k: v.model_dump(mode="json") for k, v in configs.items()}
@@ -45,6 +45,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         ("e020-vjepa-a1024", dict(ball_version="m001-ball-a1024dp-v1")),
         ("e022-vjepa-contact", dict(contact=True)),
         ("e023-vjepa-reread", dict(reread=True)),
+        ("e027-vjepa-ray", dict(ball_ray=True)),
         ("e024-vjepa-fk", dict(fk_weight=40.0)),
     ):
         new = all_configs[name]

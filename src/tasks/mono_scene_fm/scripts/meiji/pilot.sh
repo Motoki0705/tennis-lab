@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# E021. Check all train inputs before submission, then recheck the pin inside LSF.
+# E021 and E027. Check all train inputs before submission, then recheck the pin inside LSF.
 set -euo pipefail
 umask 077
-[[ $# == 2 && $1 =~ ^(check|run)$ ]] || exit 2
+[[ ${1:-} =~ ^(check|run)$ && ( $# == 2 || ( $# == 3 && $3 == --ball-ray ) ) ]] || exit 2
+variant=("${@:3}")
 root=${TENNIS_MEIJI_IA_ROOT:?}
 base="/hpc_share/$USER"
 python_bin="$root/venv/bin/python"
@@ -39,12 +40,12 @@ module=src.tasks.mono_scene_fm.scripts.synthetic
 real=(--data "$data" --teacher-dir "$teacher" --ball-dir "$ball")
 if [[ $1 == check ]]; then
     CUDA_VISIBLE_DEVICES="" exec "$python_bin" -m "$module" check --dataset "$synth" \
-        --digest "$digest" --ckpt "$ckpt" "${real[@]}" "${resume[@]}"
+        --digest "$digest" --ckpt "$ckpt" "${real[@]}" "${resume[@]}" "${variant[@]}"
 fi
 
 out=$TENNIS_MEIJI_IA_OUTPUT_DIR
 work="$out/training"
-common=(--device cuda --ckpt "$ckpt")
+common=(--device cuda --ckpt "$ckpt" "${variant[@]}")
 if [[ ${resume[1]:-} == */step-6000.pt ]]; then
     # Scoring was interrupted. train --resume rejects a completed schedule.
     mkdir "$work"

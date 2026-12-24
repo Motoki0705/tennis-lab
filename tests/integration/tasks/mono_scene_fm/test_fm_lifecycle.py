@@ -1916,6 +1916,7 @@ def _vjepa_example(name: str) -> tuple[FlowConfig, Example]:
         "e022-vjepa-contact",
         "e023-vjepa-reread",
         "e024-vjepa-fk",
+        "e027-vjepa-ray",
     ],
 )
 def test_vjepa_variants_one_update_and_full_train_statistics(

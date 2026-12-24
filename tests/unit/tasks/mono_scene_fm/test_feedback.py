@@ -6,6 +6,7 @@ import torch
 from src.tasks.mono_scene_fm.configuration.experiments import experiments
 from src.tasks.mono_scene_fm.configuration.flow import FlowConfig
 from src.tasks.mono_scene_fm.models.feedback import (
+    ball_rays,
     contact_geometry,
     normalize_contact,
     pixel_residual,
@@ -17,6 +18,7 @@ from src.tasks.mono_scene_fm.models.feedback import (
     ("base", "change"),
     [
         ("e013-vjepa-fm", {"contact": True, "ball_2d": False, "ball_feedback": False}),
+        ("e013-vjepa-fm", {"ball_ray": True, "ball_2d": False, "ball_feedback": False}),
         ("e016-vjepa-fm-ai2d", {"contact": True}),
         ("e012b-fm", {"reread": True}),
         ("e013-vjepa-fm", {"reread": True, "ball_visual": False}),
@@ -28,8 +30,31 @@ from src.tasks.mono_scene_fm.models.feedback import (
     ],
 )
 def test_invalid_combinations(base: str, change: dict[str, object]) -> None:
-    with pytest.raises(ValueError, match="Contact|Reread|fk_weight"):
+    with pytest.raises(ValueError, match="Contact|Reread|fk_weight|Ball rays"):
         FlowConfig.model_validate(experiments()[base].model_dump() | change)
+
+
+def test_ray_matches_inverse_calibration_with_skew_rotation_and_gaps() -> None:
+    from src.utils.schema.court import HALF_LENGTH, NET_HEIGHT_CENTER
+
+    k = torch.tensor([[550.0, 7.0, 300.0], [0.0, 410.0, 210.0], [0.0, 0.0, 1.0]])
+    r = torch.tensor([[0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0]])
+    centre = torch.tensor([-50.0, HALF_LENGTH, NET_HEIGHT_CENTER])
+    camera = torch.column_stack((k, r, -r @ centre))
+    points = torch.tensor(
+        [[311.0, 120.0, 0.7, 1.0], [450.0, 300.0, 0.0, 0.0], [300.0, 210.0, 0.8, 1.0]]
+    )
+    features = ball_rays(camera, points)
+    torch.testing.assert_close(
+        features[:, :3], torch.tensor([-4.0, 1.0, 0.5]).expand(3, 3)
+    )
+    world = (
+        torch.column_stack((points[:, :2], torch.ones(3))) @ torch.linalg.inv(k).T @ r
+    )
+    expected = torch.nn.functional.normalize(world, dim=-1)
+    expected[1] = 0
+    torch.testing.assert_close(features[:, 3:], expected)
+    torch.testing.assert_close(ball_rays(camera, points.flip(0)), features.flip(0))
 
 
 def test_nearest_wrist_in_metres_and_inverse_extrinsics() -> None:

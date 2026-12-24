@@ -94,6 +94,7 @@ class FlowConfig(BaseModel):
     ball_visual: bool = True
     ball_2d: bool = False
     ball_feedback: bool = False
+    ball_ray: bool = Field(default=False, exclude_if=lambda v: not v)
     # Omission preserves the original detector and serialized checkpoints.
     ball_version: Literal["m001-ball-ai2d-v1", "m001-ball-a1024dp-v1"] | None = Field(
         default=None, exclude_if=lambda v: v is None
@@ -159,6 +160,8 @@ class FlowConfig(BaseModel):
             raise ValueError("Expected sorted, distinct training clips in production")
         if not self.visual and not self.ball_visual:
             raise ValueError("Ball visual exclusion requires a visual stream")
+        if self.ball_ray and not self.ball_2d:
+            raise ValueError("Ball rays require calibrated detections")
         if self.ball_version is not None and not self.ball_2d:
             raise ValueError("Ball input version requires ball_2d")
         if self.ball_2d and not self.skeleton:
