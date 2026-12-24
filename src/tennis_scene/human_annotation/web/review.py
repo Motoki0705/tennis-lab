@@ -105,9 +105,15 @@ def review_catalog(
     layout: MatchLayout,
     annotation_sha256: str,
 ) -> dict[str, Any]:
-    """Compare saved intervals with their existing exported media."""
-    with match_lock(layout, exclusive=False):
-        clips = [_inspect_clip(project, infos, clip, layout) for clip in project.clips]
+    """Compare saved intervals with their existing exported media.
+
+    On a busy disk this can take a minute. Every clip is locked by itself, so
+    that a save does not have to wait for all of them.
+    """
+    clips = []
+    for clip in project.clips:
+        with match_lock(layout, exclusive=False):
+            clips.append(_inspect_clip(project, infos, clip, layout))
     return {
         "annotation_sha256": annotation_sha256,
         "clips_path": str(layout.clips_dir),

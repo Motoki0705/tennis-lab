@@ -12,10 +12,10 @@ let frames = [];
 // A <video> whose seeks and pictures arrive when the test says so.
 class Video extends EventTarget {
   attributes = {}; calls = []; callbacks = []; seeks = [];
-  paused = true; seeking = false; readyState = 4; playbackRate = 1; muted = false; volume = 1; position = 0; loads = 0;
+  paused = true; seeking = false; readyState = 4; networkState = 1; playbackRate = 1; muted = false; volume = 1; position = 0; loads = 0;
   play() { this.paused = false; return this.starting ?? Promise.resolve(); }
   pause() { this.paused = true; }
-  load() { this.loads++; }
+  load() { this.loads++; Object.assign(this, {paused: true, seeking: false, playbackRate: 1, position: 0}); }
   removeAttribute(name) { delete this.attributes[name]; }
   set src(value) { this.attributes.src = value; }
   get src() { return this.attributes.src; }
@@ -150,7 +150,68 @@ test('a slow disk shows the server picture meanwhile and is not blamed on the br
     video.present(frame);
     assert.deepEqual([view.root.dataset.picture, view.still.hidden], ['video', true], 'the video takes over once it is there');
   }
+  // The server may still be busy with the place before when the disk turns out to be slow.
+  playback.stopAt(500 / FPS); video.present(500); mock.timers.tick(200);
+  playback.stopAt(600 / FPS); mock.timers.tick(2000); await settle(); mock.timers.tick(1000); assert.equal(requests.at(-1).url, 'api/frame/0/500');
+  requests.at(-1).answer(); await settle(); assert.equal(requests.at(-1).url, 'api/frame/0/600');
+  video.present(600);
   assert.deepEqual(messages, []); assert.equal(view.fromServer, false);
+});
+
+// A connection may get lost between Windows and WSL (see api.js). The browser would wait for it for
+// half a minute; a video needs data when it says so in these two properties.
+const HUNGRY = {readyState: 1, networkState: 2}, FED = {readyState: 4, networkState: 1};
+const wait = milliseconds => { for (let ms = 0; ms < milliseconds; ms += 100) mock.timers.tick(100); };
+test('a paused video that gets no data is loaded again, and the server shows the picture meanwhile', async () => {
+  const {playback, requests, messages, views: [view], videos: [video, other]} = await started(2);
+  playback.stopAt(100 / FPS); other.present(100); Object.assign(video, HUNGRY);
+  wait(1000); assert.equal(video.loads, 0, 'it may only be slow');
+  wait(1000);
+  assert.deepEqual([video.loads, other.loads, video.seeks.at(-1)], [1, 0, seekOf(100)]);
+  const {url, answer} = requests.at(-1); assert.equal(url, 'api/frame/0/100');
+  answer(); await settle();
+  assert.deepEqual([view.root.dataset.frame, view.root.dataset.picture], [100, 'server']);
+  Object.assign(video, FED).present(100);
+  assert.deepEqual([view.root.dataset.frame, view.root.dataset.picture, messages], [100, 'video', []]);
+});
+
+test('a playing match goes on by itself after a connection got lost', async () => {
+  for (const lost of [0, 1]) {
+    const {playback, times, messages, videos} = await started(2); playback.setRate(2);
+    let interrupt; videos[lost].starting = new Promise((_, no) => { interrupt = no; });
+    void playback.play(); await settle(); if (lost) frames.at(-1)();
+    videos[lost].starting = undefined;
+    for (const video of videos) video.position = 5;
+    if (lost) frames.at(-1)(); else playback.time = 5;
+    Object.assign(videos[lost], {...HUNGRY, readyState: 2}); wait(2200);
+    interrupt(new Error('interrupted by a new load request')); await settle();
+    assert.deepEqual(videos.map(({loads}) => loads), lost ? [0, 1] : [1, 0]);
+    assert.deepEqual(videos.map(({paused, playbackRate}) => [paused, playbackRate]), [[false, 2], [false, 2]]);
+    assert.deepEqual([videos[lost].seeks.at(-1), times.at(-1), messages], [5, [5, true], []]);
+    playback.pause(); mock.timers.reset();
+  }
+});
+
+// The relay loses connections that are made at the same moment more often.
+test('cameras whose connections got lost together are not loaded again at the same moment', async () => {
+  const {playback, videos} = await started(4); playback.stopAt(100 / FPS);
+  for (const video of videos) Object.assign(video, HUNGRY);
+  const loaded = videos.map(() => null);
+  for (let ms = 0; ms < 3000; ms += 10) { mock.timers.tick(10); videos.forEach((video, i) => { if (video.loads && loaded[i] === null) loaded[i] = ms; }); }
+  assert.equal(new Set(loaded).size, 4, String(loaded)); assert.ok(loaded.every(ms => ms !== null && ms <= 2600), String(loaded));
+});
+
+test('a video that gets its data slowly, or does not need any, is left alone', async () => {
+  const {playback, videos: [video]} = await started();
+  wait(5000); // everything it needs is there
+  playback.stopAt(100 / FPS); Object.assign(video, HUNGRY);
+  for (let i = 0; i < 20; i++) { mock.timers.tick(700); video.dispatchEvent(new Event('progress')); }
+  document.hidden = true; wait(5000); document.hidden = false; // nothing is loaded for a hidden page
+  assert.equal(video.loads, 0);
+  const loaded = []; // a busy disk gets more time each time
+  for (let ms = 0; ms < 60000; ms += 10) { mock.timers.tick(10); if (video.loads > loaded.length) loaded.push(ms); }
+  const pauses = loaded.slice(1).map((ms, i) => ms - loaded[i]);
+  assert.deepEqual([pauses.slice(0, 3), pauses.at(-1)], [[1500, 2250, 3380], 10000]);
 });
 
 // The browser decodes from the last key frame for every seek; the server has the neighbours at hand.
@@ -206,14 +267,29 @@ test('the server gets one request at a time, and an older picture never comes ba
 
 test('a small step the server does not answer soon is looked for by the video as well', async () => {
   const {playback, requests, views: [view], videos: [video]} = await started();
-  playback.stopAt(1 / FPS); mock.timers.tick(100);
-  assert.deepEqual(video.seeks, [seekOf(1)]);
+  playback.stopAt(1 / FPS); mock.timers.tick(399);
+  assert.deepEqual(video.seeks, [], 'both of them decoding at once would take longer');
+  mock.timers.tick(1); assert.deepEqual(video.seeks, [seekOf(1)]);
   video.present(1); requests.at(-1).answer(); await settle();
   assert.deepEqual([view.root.dataset.frame, view.root.dataset.picture, view.still.hidden], [1, 'video', true]);
   // An answer for a frame that was only passed by does not count for the one wanted now.
   playback.stopAt(2 / FPS); playback.stopAt(3 / FPS); requests.at(-1).answer(); await settle();
   assert.deepEqual([view.root.dataset.frame, requests.at(-1).url], [2, 'api/frame/0/3']);
-  mock.timers.tick(100); assert.equal(video.seeks.at(-1), seekOf(3));
+  mock.timers.tick(400); assert.equal(video.seeks.at(-1), seekOf(3));
+});
+
+test('until the server is ready the video takes the small steps, while the server is asked along', async () => {
+  const {playback, requests, views: [view], videos: [video]} = await started();
+  playback.stopAt(100 / FPS); video.present(100); playback.stopAt(101 / FPS);
+  assert.deepEqual([video.seeks.at(-1), requests.map(({url}) => url)], [seekOf(101), ['api/frame/0/101']]);
+  video.present(101); playback.stopAt(102 / FPS);
+  assert.deepEqual([view.root.dataset.frame, view.root.dataset.picture, video.seeks.at(-1), requests.length], [101, 'video', seekOf(102), 1]);
+  // The answer is late for its own frame, but shows that the server has got there.
+  requests[0].answer(); await settle();
+  assert.deepEqual([view.root.dataset.frame, requests.at(-1).url], [101, 'api/frame/0/102']);
+  video.present(102); requests[1].answer(); await settle(); video.seeks.length = 0;
+  playback.stopAt(103 / FPS); requests.at(-1).answer(); await settle();
+  assert.deepEqual([view.root.dataset.frame, view.root.dataset.picture, video.seeks], [103, 'server', []], 'from now on it is enough');
 });
 
 test('a number appears together with the picture of the server, not before it', async () => {
@@ -250,12 +326,12 @@ test('playing right after a small step never shows the picture from before it', 
   assert.equal(view.still.hidden, true, 'a picture that was still on its way must not cover the playback');
 });
 
-test('a last picture that arrives late does not undo a step made meanwhile', async () => {
-  const {playback, times, videos: [video]} = setup();
-  video.present(0); await playback.play(); await settle();
-  video.position = 2; video.report(60); playback.pause();
-  playback.stopAt(playback.time + 1 / FPS); video.report(62);
-  assert.deepEqual(times.at(-1), [61 / FPS, false]);
+for (const [where, frame] of [['where the server is ready', 10], ['where it is not', 60]]) test(`a last picture that arrives late does not undo a step made meanwhile, ${where}`, async () => {
+  const {playback, times, videos: [video]} = await started();
+  await playback.play(); await settle();
+  video.position = frame / FPS; video.report(frame); playback.pause();
+  playback.stopAt(playback.time + 1 / FPS); video.report(frame + 2);
+  assert.deepEqual(times.at(-1), [(frame + 1) / FPS, false]);
 });
 
 test('a last picture that arrives late does not leave another camera under a wrong number', async () => {
@@ -371,7 +447,7 @@ test('only cameras on screen are streamed, and switching never blanks the screen
   assert.deepEqual(videos.map(video => video.muted), [true, true, false], 'only the selected camera is heard');
 });
 
-test('a camera that is left stops asking the server', async () => {
+test('a camera that is left stops asking the server, and starts afresh when it is shown again', async () => {
   const {playback, requests, messages, views, videos} = await started(2);
   views[1].fromServer = true;
   playback.stopAt(5);
@@ -380,6 +456,17 @@ test('a camera that is left stops asking the server', async () => {
   assert.equal(left.signal.aborted, true);
   await settle();
   assert.deepEqual(messages, []); assert.equal(views[1].still.hidden, true);
+  const {loads} = videos[1]; Object.assign(videos[1], HUNGRY); wait(5000);
+  assert.equal(videos[1].loads, loads); Object.assign(videos[1], FED);
+  playback.stopAt(0); videos[0].present(0); requests.length = videos[1].seeks.length = 0; playback.setCompare(true);
+  assert.deepEqual([videos[1].seeks, requests], [[seekOf(0)], []], 'the server may have been elsewhere since');
+});
+
+test('only a playing video reads far ahead, so that a paused one leaves the connections to the pictures', async () => {
+  const {playback, videos: [video]} = await started();
+  assert.equal(video.preload, 'metadata');
+  await playback.play(); assert.equal(video.preload, 'auto');
+  playback.pause(); assert.equal(video.preload, 'metadata');
 });
 
 test('following cameras close small gaps smoothly and jump over large ones', async () => {

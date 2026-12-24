@@ -403,6 +403,7 @@ class Studio {
 }
 
 async function start() {
+  clearTimeout(window.patience); // every file of the page has arrived
   const project = await new Api(() => {}).project();
   if (!project.session) throw new Error('起動中のサーバーが前の版のままです。');
   const studio = new Studio(project);

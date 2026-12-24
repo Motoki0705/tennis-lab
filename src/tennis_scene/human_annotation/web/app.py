@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import secrets
-from collections.abc import AsyncIterator
+import threading
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-import cv2
 from anyio import create_task_group
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -43,6 +43,7 @@ STATIC_TYPES = {
     ".js": "text/javascript",
 }
 SESSION_HEADER = "X-Annotation-Session"
+REQUEST_HEADER = "X-Annotation-Request"
 
 
 def _load_page() -> dict[str, tuple[bytes, str]]:
@@ -58,8 +59,39 @@ def _load_page() -> dict[str, tuple[bytes, str]]:
     }
 
 
+class _RepeatedRequests:
+    """Carry out a request once and give the same answer when it is sent again.
+
+    A page sends a request again when no answer arrives, without knowing
+    whether the first one was lost or is still being worked on.
+    """
+
+    KEPT = 20
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._answers: dict[str, dict[str, Any]] = {}
+
+    def once(
+        self, request: Request, act: Callable[[], dict[str, Any]]
+    ) -> dict[str, Any]:
+        name = request.headers.get(REQUEST_HEADER)
+        if name is None:
+            return act()
+        with self._lock:
+            if name not in self._answers:
+                self._answers[name] = act()
+                while len(self._answers) > self.KEPT:
+                    del self._answers[next(iter(self._answers))]
+            return self._answers[name]
+
+
 class _VideoFileResponse(FileResponse):
     """Stop reading a video range once the browser closes the connection."""
+
+    # Every chunk is one more turn of the event loop that also delivers the
+    # pictures. Large ones take a quarter of its time for the same video.
+    chunk_size = 1024 * 1024
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         disconnected = False
@@ -120,6 +152,7 @@ def create_app(
     # Revisions restart at zero with the server, so a page also has to know
     # which server it was loaded from before it may write.
     session = secrets.token_hex(8)
+    repeated = _RepeatedRequests()
     # A read-only review leaves the disk alone, including the sound cache.
     audio = (
         None
@@ -235,13 +268,17 @@ def create_app(
     def get_review(revision: int) -> dict[str, Any]:
         with editor.lock:
             editor.check_revision(revision)
-            result: dict[str, Any] = review_catalog(
-                editor.project, editor.infos, editor.layout, editor.digest
-            )
-            return result
+            saved, digest = editor.project, editor.digest
+        # An edit replaces the project, so this one stays as it is meanwhile.
+        result: dict[str, Any] = review_catalog(
+            saved, editor.infos, editor.layout, digest
+        )
+        return result
 
-    def edit(request: Edit) -> dict[str, Any]:
-        return {**editor.edit(request), "session": session}
+    def edit(operation: Edit, request: Request) -> dict[str, Any]:
+        return repeated.once(
+            request, lambda: {**editor.edit(operation), "session": session}
+        )
 
     def preview_edit(request: Edit) -> EditPreview:
         return editor.preview(request)
@@ -269,13 +306,10 @@ def create_app(
         if not 0 <= index < sources[camera].info.frame_count:
             raise HTTPException(404, "Frame not found")
         try:
-            picture = sources[camera].get_frame(index)
+            picture = sources[camera].get_jpeg(index)
         except VideoReadError as error:
             raise HTTPException(500, f"コマ {index} を取り出せませんでした") from error
-        success, data = cv2.imencode(".jpg", picture)
-        if not success:
-            raise HTTPException(500, "Preview encoding failed")
-        return Response(data.tobytes(), media_type="image/jpeg")
+        return Response(picture, media_type="image/jpeg")
 
     def get_audio() -> dict[str, Any] | None:
         return None if audio is None else audio.snapshot()
@@ -288,9 +322,8 @@ def create_app(
             raise HTTPException(404, "The sound has not been read")
         return Response(drawing, media_type="application/octet-stream")
 
-    def start_job(request: JobRequest) -> dict[str, Any]:
-        result: dict[str, Any] = jobs.start(request)
-        return result
+    def start_job(job: JobRequest, request: Request) -> dict[str, Any]:
+        return repeated.once(request, lambda: jobs.start(job))
 
     def get_job() -> dict[str, Any]:
         result: dict[str, Any] = jobs.snapshot()

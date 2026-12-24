@@ -1,6 +1,8 @@
 """Truthful, read-only comparison of saved intervals with exported clips."""
 
+import threading
 from copy import deepcopy
+from time import sleep
 
 import pytest
 
@@ -11,6 +13,7 @@ from src.tennis_scene.human_annotation.export import (
 )
 from src.tennis_scene.human_annotation.project import Clip
 from src.tennis_scene.human_annotation.storage import save_annotation
+from src.tennis_scene.human_annotation.web import review
 from src.tennis_scene.human_annotation.web.review import review_catalog
 from src.tennis_scene.human_annotation.web.service import Edit, Editor
 from src.utils.io import save_json_atomic
@@ -97,3 +100,27 @@ def test_read_only_editor_rejects_all_edits_before_state_or_file_changes(
         editor.edit(Edit(revision=0, action=action))
     assert editor.snapshot() == state
     assert layout.match_json.read_bytes() == original
+
+
+def test_a_save_does_not_wait_until_every_clip_has_been_compared(review_data, monkeypatch):
+    project, infos, layout, digest, _ = review_data
+    project.clips = [Clip(f"clip_{i:03d}", i / 10, i / 10 + 0.05) for i in range(40)]
+    digest = save_annotation(layout, project, expected_digest=digest)
+    compared: list[str] = []
+
+    def on_a_busy_disk(project, infos, clip, layout):
+        compared.append(clip.name)
+        sleep(0.02)
+        return {"state": "unexported"}
+
+    monkeypatch.setattr(review, "_inspect_clip", on_a_busy_disk)
+    comparison = threading.Thread(target=review_catalog, args=(project, infos, layout, digest))
+    comparison.start()
+    while not compared:
+        sleep(0.001)
+    changed = deepcopy(project)
+    changed.clips.pop()
+    save_annotation(layout, changed, expected_digest=digest)
+    already = len(compared)
+    comparison.join()
+    assert already < len(compared) == 40

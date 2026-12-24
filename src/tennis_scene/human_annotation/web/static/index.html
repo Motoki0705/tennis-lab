@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>試合の注釈</title>
+<script>
+  // A file that gets lost on the way (see api.js) would leave the page unfinished; studio.js stops this.
+  var patience = setTimeout(() => location.reload(), 10000);
+</script>
 <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
@@ -228,6 +232,6 @@
     </dl></section>
   </div>
 </dialog>
-<script type="module" src="static/studio.js" onerror="document.getElementById('starting').textContent='画面の部品を読み込めませんでした。起動した端末で Ctrl+C を押し、同じコマンドでもう一度起動してください。保存済みの内容は残っています。'"></script>
+<script type="module" src="static/studio.js" onerror="clearTimeout(patience); document.getElementById('starting').textContent='画面の部品を読み込めませんでした。起動した端末で Ctrl+C を押し、同じコマンドでもう一度起動してください。保存済みの内容は残っています。'"></script>
 </body>
 </html>

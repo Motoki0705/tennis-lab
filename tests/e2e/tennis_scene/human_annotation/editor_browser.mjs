@@ -177,6 +177,23 @@ try {
     ['0:20.25', '0:20.25', 'segment', ['cam2']]);
   await showing(20.25); assert.equal((await project()).clips.length, 4);
 
+  step('what gets lost on the way is sent again, and a change is made only once');
+  // Between Windows and WSL a connection may stay open although nothing will ever come back.
+  const lose = path => page.route(`**/${path}`, () => {}, {times: 1});
+  await lose('api/media/0'); await press('Digit1'); await showing(20.25);
+  await lose('api/frame/0/*'); await go('0:21'); await showing(21); await press('Period', 'Period'); await showing(21 + 2 / fps, {atOnce: true});
+  const {revision: counted} = await project();
+  await lose('api/edit'); await row(last).click(); await page.locator('[data-trim=end][data-frames="1"]').click();
+  await until(({revision: now, clips}) => now === counted + 1 && Math.abs(clips[3].end_sec - (32 - 9 / fps)) < 1e-9);
+  await page.route(`${base}/`, async route => { // the same, sooner
+    const response = await route.fetch(), body = await response.text(); assert.match(body, /reload\(\), 10000\)/);
+    await route.fulfill({response, body: body.replace('10000', '1500')});
+  }, {times: 1});
+  await lose('static/core.js'); await page.reload({waitUntil: 'commit'});
+  await page.waitForFunction(() => document.body?.dataset.step === 'segment' && !document.getElementById('starting'));
+  await showing(32 - 10 / fps); assert.equal((await project()).revision, counted + 1);
+  await press('Control+z'); await until(({revision: now, clips}) => now === counted + 2 && Math.abs(clips[3].end_sec - (32 - 10 / fps)) < 1e-9);
+
   step('every step fits common screens without scrolling the page');
   for (const [width, height, picture] of [[1280, 720, 780], [1366, 768, 900], [1920, 950, 1200]]) {
     await page.setViewportSize({width, height});

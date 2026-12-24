@@ -1,8 +1,11 @@
 """Real HTTP range delivery, exact frames, saving and export through the browser API."""
 
 import asyncio
+import itertools
 import json
 import socket
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from time import monotonic, sleep
 from typing import IO
@@ -59,7 +62,7 @@ def test_a_recording_that_can_no_longer_be_read_is_reported_in_words(web_client)
 
 def test_media_stops_reading_and_closes_file_after_disconnect(web_client, monkeypatch):
     client, runtime = web_client
-    file_size = 1024 * 1024
+    file_size = 16 * 1024 * 1024
     with runtime.video_paths[0].open("r+b") as video:
         video.truncate(file_size)
 
@@ -135,6 +138,47 @@ def test_export_states_belong_to_the_revision_they_were_asked_for(web_client):
     )
     assert client.get("/api/review?revision=0").status_code == 409
     assert client.get("/api/review?revision=1").json()["counts"] == {"unexported": 1}
+
+
+def test_a_request_sent_again_is_carried_out_once(web_client, monkeypatch):
+    client, _ = web_client
+    create = {"revision": 0, "action": "create", "start_sec": 0.5, "end_sec": 1.0}
+
+    def send(path: str, body: dict[str, object], name: str):
+        return client.post(path, json=body, headers={"X-Annotation-Request": name})
+
+    first = send("/api/edit", create, "a").json()
+    assert send("/api/edit", create, "a").json() == first
+    assert first["revision"] == client.get("/api/project").json()["revision"] == 1
+    assert send("/api/edit", create, "b").status_code == 409, "somebody else's change"
+
+    started = itertools.count(1)
+    monkeypatch.setattr(
+        client.app.state.jobs, "start", lambda job: {"number": next(started)}
+    )
+    export = {"revision": 1, "kind": "export"}
+    assert [send("/api/jobs", export, name).json()["number"] for name in "ccd"] == [1, 1, 2]
+
+
+def test_saving_does_not_wait_for_the_comparison_with_the_exported_videos(
+    web_client, monkeypatch
+):
+    client, _ = web_client
+    comparing, saved = threading.Event(), threading.Event()
+
+    def on_a_busy_disk(project, infos, layout, digest):
+        comparing.set()
+        assert saved.wait(10)
+        return {"clips": [clip.name for clip in project.clips]}
+
+    monkeypatch.setattr(web_app, "review_catalog", on_a_busy_disk)
+    with ThreadPoolExecutor(1) as other_connection:
+        comparison = other_connection.submit(client.get, "/api/review?revision=0")
+        assert comparing.wait(10)
+        create = {"revision": 0, "action": "create", "start_sec": 0.5, "end_sec": 1.0}
+        assert client.post("/api/edit", json=create).json()["revision"] == 1
+        saved.set()
+        assert comparison.result().json() == {"clips": []}, "the state it was asked for"
 
 
 def test_page_and_api_stay_at_the_version_the_server_was_started_with(

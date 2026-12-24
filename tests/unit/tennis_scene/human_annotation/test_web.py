@@ -4,12 +4,14 @@ import threading
 from typing import cast
 
 import pytest
+from fastapi import Request
 from pydantic import ValidationError
 
 from src.tennis_scene.human_annotation.audio_sync import build_sound_track
 from src.tennis_scene.human_annotation.export import ExportSettings
 from src.tennis_scene.human_annotation.score_csv import export_scores
 from src.tennis_scene.human_annotation.storage import load_annotation
+from src.tennis_scene.human_annotation.web.app import _RepeatedRequests
 from src.tennis_scene.human_annotation.web.audio import AudioLibrary
 from src.tennis_scene.human_annotation.web.jobs import JobRequest, Jobs
 from src.tennis_scene.human_annotation.web.service import Edit, RevisionConflict
@@ -367,3 +369,41 @@ def test_jobs_refuse_what_they_cannot_do_exactly(sync_jobs, request_fields, mess
     with pytest.raises(ValueError, match=message):
         jobs.start(JobRequest(revision=0, **request_fields))
     assert jobs.snapshot() == {"status": "idle"}
+
+
+def test_a_change_sent_again_waits_for_the_first_one_and_gets_its_answer():
+    """The page cannot know whether the first request got lost or is still being saved."""
+    repeated = _RepeatedRequests()
+    carried_out: list[None] = []
+    saving, saved, twice = threading.Event(), threading.Event(), threading.Event()
+
+    def save():
+        carried_out.append(None)
+        (twice if saving.is_set() else saving).set()
+        assert saved.wait(10)
+        return {"revision": len(carried_out)}
+
+    def named(name: str) -> Request:
+        return Request({"type": "http", "headers": [(b"x-annotation-request", name.encode())]})
+
+    answers = []
+    first, again = (
+        threading.Thread(target=lambda: answers.append(repeated.once(named("one"), save)))
+        for _ in range(2)
+    )
+    first.start()
+    assert saving.wait(10)
+    again.start()
+    assert not twice.wait(0.2)
+    saved.set()
+    first.join()
+    again.join()
+    assert answers == [{"revision": 1}, {"revision": 1}]
+    assert repeated.once(named("another"), save) == {"revision": 2}
+    # Only the latest answers are kept, and a failed change may be tried again.
+    for index in range(30):
+        repeated.once(named(f"later {index}"), save)
+    assert len(repeated._answers) == repeated.KEPT
+    with pytest.raises(OSError, match="disk"):
+        repeated.once(named("failed"), lambda: (_ for _ in ()).throw(OSError("disk full")))
+    assert repeated.once(named("failed"), save)["revision"] == 33
