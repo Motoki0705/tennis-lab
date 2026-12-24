@@ -272,6 +272,7 @@ def _provision(
     drive = ("drive_remote", "drive_root", "drive_root_id")
     note("preparing the VM: connection, checkout, Drive")
     try:
+        session.shed_dead_connections()
         helpers = {
             name: session.send(content, f"{session.remote_root}/{name}")["sha256"]
             for name, content in files.items()

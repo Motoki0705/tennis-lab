@@ -96,6 +96,9 @@ if command == "stop":
     finish("stopped")
 if command == "ssh":
     assert known[name]["token"], "no access to this VM yet"
+    if state["held"]:
+        state["held"] -= 1
+        finish("[colab] Already-active SSH session (HTTP 429): retry with `--force`", 1)
     if state["ssh"] != "ok":
         finish("[colab] " + state["ssh"], 1)
     finish()
@@ -118,24 +121,39 @@ def change(**values):
     part = server.with_name(f"server.{os.getpid()}")
     part.write_text(json.dumps({**state, **values}))
     os.replace(part, server)
-if "-O" in sys.argv:
+def option(name):
+    return next(w.split("=", 1)[1] for w in sys.argv if w.startswith(name + "="))
+managing = "-O" in sys.argv
+socket = Path(sys.argv[sys.argv.index("-S") + 1] if managing else option("ControlPath"))
+connected = state["shares"] and socket.exists()
+if managing:
     if "exit" in sys.argv and state["stale"]:
         change(stale=False)
-    raise SystemExit(0 if state["stale"] else 1)
+    raise SystemExit(0 if state["stale"] or connected else 1)
 if state["stale"]:
     raise SystemExit(255)
-options = [word for word in sys.argv if word.startswith("ProxyCommand=")]
-proxy = subprocess.run(options[0].split("=", 1)[1], shell=True, capture_output=True)
-assert not proxy.stderr, "OpenSSH would hide this message"
-if proxy.returncode:
-    print("Connection closed by UNKNOWN port 65535", file=sys.stderr)
-    raise SystemExit(255)
+if not connected:
+    proxy = subprocess.run(option("ProxyCommand"), shell=True, capture_output=True)
+    assert not proxy.stderr, "OpenSSH would hide this message"
+    if proxy.returncode:
+        print("Connection closed by UNKNOWN port 65535", file=sys.stderr)
+        raise SystemExit(255)
+if state["shares"] and not connected:
+    socket.touch()
+    change(opened_under=server.with_name("sshd_config").read_text())
 os.chdir(os.environ["FAKE_VM"])
 code = subprocess.run(sys.argv[-1], shell=True).returncode
 if state["ends"] and sys.argv[-1].endswith(" rpc"):
     change(vms={})
     raise SystemExit(255)
 raise SystemExit(code)
+"""
+FAKE_PKILL = """
+import os, sys
+from pathlib import Path
+assert sys.argv[1:] == ["-HUP", "-o", "-x", "sshd"], sys.argv
+with Path(os.environ["FAKE_COLAB_SERVER"]).with_name("reloads").open("a") as log:
+    log.write("reload\\n")
 """
 # Colab ends the VM of a GPU session on which rclone transfers something.
 FAKE_RCLONE = """
@@ -153,6 +171,8 @@ class ColabWorld:
         self.cli, self.drive = cli, drive
         self.state_dir = folder / "state"
         self.server = folder / "server.json"
+        self.ssh_server = folder / "sshd_config"
+        self.ssh_reloads = folder / "reloads"
         self.vm = folder / "content"
         self.checkout = self.vm / "tennis-lab"
         self.project = folder / "project"
@@ -165,6 +185,8 @@ class ColabWorld:
             refusals=0,
             cut=False,
             ssh="ok",
+            held=0,  # so many connections are refused, because Colab counts a dead one
+            shares=False,  # commands keep one connection open, as OpenSSH does
             stale=False,
             ends=False,
             kernel="ok",
@@ -248,11 +270,14 @@ def world(
         monkeypatch.setattr(module, "VM_ROOT", str(folder / "content"))
     drive = FakeDrive()
     world = ColabWorld(folder, cli, drive)
+    monkeypatch.setattr(modules[0], "SSH_SERVER", str(world.ssh_server))
+    world.ssh_server.write_text("Port 2222\n")
     for path in (world.vm, world.bin, world.project):
         path.mkdir(parents=True)
     programs = {
         "colab": FAKE_COLAB,
         "ssh": FAKE_SSH,
+        "pkill": FAKE_PKILL,
         "rclone": FAKE_RCLONE,
         "nvidia-smi": "print('NVIDIA L4, 23034 MiB')",
         "uv": "raise SystemExit('not used')",

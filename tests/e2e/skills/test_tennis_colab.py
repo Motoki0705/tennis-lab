@@ -289,6 +289,35 @@ def test_a_dead_connection_is_replaced_on_the_same_vm(world: ColabWorld) -> None
     assert not session.socket.exists() and world.account()["created"] == 1
 
 
+def test_the_vm_is_told_once_to_end_connections_that_broke(world: ColabWorld) -> None:
+    # Otherwise Colab counts one until the running job ends, and allows no other.
+    world.account(shares=True)
+    world("start", "s")
+    settings = "ClientAliveInterval 10\nClientAliveCountMax 3\nPort 2222\n"
+    assert world.ssh_server.read_text() == settings
+    assert world.account()["opened_under"] == settings
+    world("setup", "s")
+    assert world.ssh_server.read_text() == settings
+    assert world.ssh_reloads.read_text().splitlines() == ["reload"]
+
+
+def test_a_connection_that_colab_still_counts_is_waited_for(
+    world: ColabWorld,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    world("start", "s")
+    world.account(held=3)
+    capsys.readouterr()
+    assert world("status", "s")["phase"] == "ready"
+    assert capsys.readouterr().err.count("still counts the last connection") == 1
+    world.account(held=1000)
+    monkeypatch.setattr(sys.modules["colab_core"], "HELD_SECONDS", 0)
+    refused = world("status", "s", expected=1)
+    assert "another is open" in refused["error"] and "--force" not in str(refused)
+    assert "colab.py stop s --discard" in refused["next_step"]
+
+
 @pytest.mark.parametrize("kernel", ["Kernel connection failed", "lost"])
 def test_a_command_that_the_kernel_never_takes_is_cancelled(
     world: ColabWorld, kernel: str

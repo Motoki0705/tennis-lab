@@ -244,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
         print_json(failure)
         return getattr(error, "exit_code", 1)
     except KeyboardInterrupt:
-        advice = "A started job or VM is still there. Check with: colab.py doctor"
+        advice = "A job or VM that was started goes on. Check with: colab.py doctor"
         print_json({**failure, "error": "Interrupted", "next_step": advice})
         return 130
     if isinstance(result, int):
