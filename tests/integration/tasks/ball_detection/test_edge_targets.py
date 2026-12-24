@@ -1,6 +1,5 @@
 """Positive labels at the last pixel centre and in the remaining image strip."""
 
-import math
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +13,8 @@ from src.tasks.ball_detection.data.windows.all_frames import AllFrameWindowConfi
 from src.tasks.ball_detection.data.windows.dataset import FrozenBallWindowDataset
 from src.tasks.ball_detection.data.windows.plan import prepare_windows
 from src.tasks.ball_detection.visualization.preview.video import window_batch
+from src.utils.data.heatmaps import heatmaps_to_argmax, refine_peaks_log_parabolic
+from src.utils.geometry.keypoints import denormalize_grid_keypoints
 from tests.support.tasks.ball_detection.training_data import (
     inputs,
     tracknet,
@@ -26,7 +27,7 @@ from tests.support.tasks.ball_detection.web import ball, frame, write_web_clip
 def test_resized_heatmaps_keep_edge_positives_and_original_references(
     tmp_path: Path, flip: bool
 ) -> None:
-    # The last point maps to x = 12.5 inside the grid and must stay fractional.
+    # The last point lies between grid centres and must stay fractional.
     points = [(63.0, 18.0), (20.0, 47.5), (63.5, 47.0), (25.0, 12.0)]
     write_web_clip(
         tmp_path / "ball_detection/web",
@@ -53,21 +54,76 @@ def test_resized_heatmaps_keep_edge_positives_and_original_references(
     np.testing.assert_array_equal(sample["candidate_reference"]["xy"], points)
     if not flip:
         np.testing.assert_array_equal(sample["coords"][:, 0], points)
-    peaks = (
-        [(0, 6), (21, 15), (0, 15)] if flip else [(31, 6), (10, 15), (31, 15)]
+    # Points in the strip after the last centre are supervised at that centre.
+    centers = np.minimum(points, [63.0, 47.0])
+    if flip:
+        centers[:, 0] = 63.0 - centers[:, 0]
+    np.testing.assert_allclose(
+        _decoded_px(sample["heatmaps"], 64, 48), centers, atol=1e-3
     )
-    for heatmap, (x, y) in zip(sample["heatmaps"][:3], peaks, strict=True):
-        assert heatmap[y, x].item() == pytest.approx(1.0)
-        assert int(heatmap.argmax()) == y * 32 + x
-    # Half a pixel from both neighbours: exp(-0.5^2 / (2 sigma^2)), sigma in pixels
-    # (float32 heatmaps differ by about 1e-6).
-    sigma = config.data.sigma_ratio * math.hypot(16, 32)
-    half_pixel = math.exp(-0.25 / (2 * sigma**2))
-    left = 18 if flip else 12
-    inner = sample["heatmaps"][3]
-    assert inner.max().item() == pytest.approx(half_pixel, rel=1e-5)
-    assert inner[4, left].item() == pytest.approx(half_pixel, rel=1e-5)
-    assert inner[4, left + 1].item() == pytest.approx(half_pixel, rel=1e-5)
+    assert int(sample["heatmaps"][0].argmax()) % 32 == (0 if flip else 31)
+
+
+def test_ball_after_the_last_centre_stays_inside_an_enlarged_image(
+    tmp_path: Path,
+) -> None:
+    # x = 63.875 and y = 47.875 of a 64x48 image map past the edge of the 128x96 input.
+    points = [(63.875, 20.0), (10.0, 47.875)]
+    write_web_clip(
+        tmp_path / "ball_detection/web",
+        "chat_annotation/match__small",
+        [frame(i, ball(xy=xy)) for i, xy in enumerate(points)],
+    )
+    config = training_config(tmp_path, frames=2, names=("web",))
+    config.data.image_size = [96, 128]
+    config.data.heatmap_size = [48, 64]
+    sample = SequenceDataset(
+        inputs(tmp_path, "web"), "train", stride=1, config=config
+    )[0]
+    assert sample["visibility"][:, 0].tolist() == [1.0, 1.0]
+    np.testing.assert_allclose(
+        _decoded_px(sample["heatmaps"], 64, 48), [(63.0, 20.0), (10.0, 47.0)], atol=0.02
+    )
+
+
+def _decoded_px(heatmaps: torch.Tensor, width: int, height: int) -> np.ndarray:
+    """Image pixels, by the decode that the scene and the evaluation apply to a model output."""
+    coords, _ = heatmaps_to_argmax(heatmaps)
+    refined = refine_peaks_log_parabolic(heatmaps, coords)
+    return denormalize_grid_keypoints(refined.numpy(), width, height)
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_training_target_decodes_to_its_label_at_the_deployed_sizes(
+    tmp_path: Path, flip: bool
+) -> None:
+    # A width-ratio target came back up to 1.5 px to the lower right of its label,
+    # and a flipped one to the upper left.
+    points = [(40.0, 30.25), (640.0, 360.0), (1240.5, 690.0), (900.0, 100.0)]
+    write_web_clip(
+        tmp_path / "ball_detection/web",
+        "chat_annotation/match__wide",
+        [frame(i, ball(xy=xy)) for i, xy in enumerate(points)],
+        size=(1280, 720),
+        native_size=(1280, 720),
+    )
+    config = training_config(tmp_path, frames=4, names=("web",))
+    config.data.image_size = [288, 512]
+    config.data.heatmap_size = [72, 128]
+    config.data.augmentation.horizontal_flip.enabled = True
+    config.data.augmentation.horizontal_flip.prob = float(flip)
+    sample = SequenceDataset(
+        inputs(tmp_path, "web"),
+        "train",
+        stride=1,
+        config=config,
+        augmentation=BallDetectionAugmentation(config.data.augmentation),
+    )[0]
+    expected = np.array([(1279.0 - x if flip else x, y) for x, y in points])
+    np.testing.assert_allclose(
+        _decoded_px(sample["heatmaps"], 1280, 720), expected, atol=0.02
+    )
+    np.testing.assert_allclose(sample["coords"][:, 0], expected, atol=1e-3)
 
 
 @pytest.mark.parametrize("scale", [1, 2])
@@ -132,7 +188,9 @@ def test_inexact_resize_ratio_keeps_the_last_in_image_subpixel(tmp_path: Path) -
     config.data.heatmap_size = [288, 512]
     conv = SequenceDataset(data, "train", stride=1, config=config)[0]
     assert conv["visibility"][0, 0] == 1 and conv["supervised"][0]
-    assert conv["heatmaps"][0, 72, 511].item() == pytest.approx(1.0)
+    np.testing.assert_allclose(
+        _decoded_px(conv["heatmaps"][:1], 1024, 768), [(1023.0, 192.0)], atol=1e-2
+    )
 
     plan = tmp_path / "windows"
     prepare_windows(
