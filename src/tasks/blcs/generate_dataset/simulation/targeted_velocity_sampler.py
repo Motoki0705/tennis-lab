@@ -394,15 +394,11 @@ class TargetedVelocitySampler:
         velocity: Tensor,
         spin: Tensor | None,
         physics: BallPhysics,
-        *,
-        swept_net: bool = False,
     ) -> _LandingResult:
         """Simulate a shot with full physics until its first bounce.
 
         Fence contact before the bounce is treated as a proxy landing so the
         refinement can still pull a long overshoot back toward the target.
-        ``swept_net`` tests the whole step against the net profile instead of one
-        point of it, which a fast ball can step past.
         """
         from src.tasks.blcs.generate_dataset.simulation.ball_physics import BallState
 
@@ -417,12 +413,8 @@ class TargetedVelocitySampler:
             prev_pos = state.position.clone()
             state = physics.step(state)
 
-            if swept_net:
-                net_pos = swept_net_contact(prev_pos, state.position, physics)
-                hit_net = net_pos is not None
-            else:
-                hit_net, net_pos = physics.check_net_collision(prev_pos, state.position)
-            if hit_net:
+            net_pos = swept_net_contact(prev_pos, state.position, physics)
+            if net_pos is not None:
                 return _LandingResult(bounce_pos=None, hit_net=True, net_pos=net_pos)
 
             hit_fence, fence_pos, _ = physics.check_fence_collision(
@@ -606,9 +598,7 @@ class TargetedVelocitySampler:
             if velocity is None:
                 rejections["no elevation in range reaches the landing point"] += 1
                 continue
-            landing = self._simulate_landing(
-                start_pos, velocity, spin, physics, swept_net=True
-            )
+            landing = self._simulate_landing(start_pos, velocity, spin, physics)
             if landing.hit_net:
                 rejections["hits the net"] += 1
             elif landing.bounce_pos is None or not self._is_serve_landing(

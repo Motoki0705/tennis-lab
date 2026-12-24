@@ -13,7 +13,11 @@ from hydra import compose, initialize_config_dir
 
 from src.tasks.blcs.generate_dataset.config import build_generator_config
 from src.tasks.blcs.generate_dataset.scene_generator import GeneratorConfig
-from src.tasks.blcs.generate_dataset.simulation.cell_manager import CellManager
+from src.tasks.blcs.generate_dataset.simulation.ball_physics import BallState
+from src.tasks.blcs.generate_dataset.simulation.cell_manager import (
+    CellManager,
+    ShotCategory,
+)
 from src.tasks.blcs.generate_dataset.simulation.rally_simulator import (
     InitialConditionResult,
     RallyConfig,
@@ -47,6 +51,33 @@ def _serve(
         device="cpu",
     )
     return simulator, simulator.sample_initial_condition(0, from_side, ShotType.SERVE)
+
+
+def test_no_ball_passes_through_the_net(shipped: GeneratorConfig) -> None:
+    """Every way of flying a shot notices a ball that reaches the net below its top."""
+    simulator = RallySimulator(
+        physics_config=replace(shipped.physics, wind=(0.0, 0.0, 0.0)),
+        rally_config=shipped.rally,
+        cell_manager=CellManager(),
+        targeted_velocity_config=shipped.targeted_velocity,
+        device="cpu",
+    )
+    for index in range(40):  # vary where the steps fall relative to the net
+        shot = BallState(
+            position=torch.tensor([-4.0 + 0.2 * index, -3.0 - 0.013 * index, 0.6]),
+            velocity=torch.tensor([0.3, 18.0 + 0.61 * index, 0.8]),
+            spin=torch.zeros(3),
+        )
+        single = simulator.simulate_shot(shot, from_cell=0, from_side="near")
+        assert single.category is ShotCategory.DIRECT_NET
+        rally = simulator._simulate_single_shot(
+            shot, from_cell=0, from_side="near", max_frames=240
+        )
+        assert rally["hit_net_before_bounce"]
+        aimed = simulator.targeted_velocity_sampler._simulate_landing(
+            shot.position, shot.velocity, None, simulator.physics
+        )
+        assert aimed.hit_net
 
 
 def _timing_simulator() -> RallySimulator:

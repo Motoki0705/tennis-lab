@@ -426,10 +426,8 @@ class RallySimulator:
             state = self.physics.step(state)
 
             if bounce_count == 0 and t_net_sim < 0:
-                hit_net, pos_at_net = self.physics.check_net_collision(
-                    prev_pos, state.position
-                )
-                if hit_net:
+                pos_at_net = swept_net_contact(prev_pos, state.position, self.physics)
+                if pos_at_net is not None:
                     t_net_sim = frame + 1
                     net_pos = pos_at_net
                     hit_net_before_bounce = True
@@ -732,7 +730,7 @@ class RallySimulator:
         max_frames: int,
         max_bounces: int = 3,
         *,
-        swept_net: bool = False,
+        aimed_at_net: bool = False,
     ) -> dict:
         """Simulate a single shot within a rally.
 
@@ -779,16 +777,8 @@ class RallySimulator:
 
             # Check net collision
             if bounce_count == 0 and t_net_sim < 0:
-                if swept_net:
-                    pos_at_net = swept_net_contact(
-                        prev_pos, state.position, self.physics
-                    )
-                    hit_net = pos_at_net is not None
-                else:
-                    hit_net, pos_at_net = self.physics.check_net_collision(
-                        prev_pos, state.position
-                    )
-                if hit_net:
+                pos_at_net = swept_net_contact(prev_pos, state.position, self.physics)
+                if pos_at_net is not None:
                     t_net_sim = frame + 1
                     hit_net_before_bounce = True
                     before = state
@@ -835,10 +825,10 @@ class RallySimulator:
             trajectory_sim.append(state.position.clone())
             velocities_sim.append(state.velocity.clone())
 
-        if swept_net and not hit_net_before_bounce:
+        if aimed_at_net and not hit_net_before_bounce:
             raise NetContactProposalRejected("The aimed shot missed the net")
         if (
-            swept_net
+            aimed_at_net
             and bounce1_pos is not None
             and self.cell_manager.is_position_on_side(bounce1_pos, target_side)
             and not self.cell_manager.is_position_in_cell_grid(bounce1_pos, target_side)
@@ -986,7 +976,7 @@ class RallySimulator:
                 from_side=current_side,
                 max_frames=cfg.max_total_frames - total_sim_frames,
                 max_bounces=3,
-                swept_net=contact_at(rally_count) is not None,
+                aimed_at_net=contact_at(rally_count) is not None,
             )
 
             # --- Decide return type ---
