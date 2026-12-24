@@ -15,6 +15,11 @@ const NEARBY = 24; // frames; a longer way is no small step, and the server has 
 const READY_MS = 200; // a picture stays this long: the server gets ready for small steps from it
 const REST_MS = 400; // no further step for this long: the <video> follows to the frame on screen
 const LOST_MS = 1000, LONGEST_MS = 10000; // a <video> in need of data gets none for this long: a lost connection
+const PATIENCE_MS = 100; // the selected camera waits this long for the others; a later one joins them
+const WORN_MS = 200; // when the sound takes this much longer to start than at first, the videos are loaded anew
+const STEP_SEC = 0.026; // the clock goes less than this far before the sound comes out (see tick)
+const START_SEC = 0.07; // a video without sound takes this long to get going
+const BEHIND_SEC = 0.1; // the sound is so far by the time the others run, so they wait at a place that much later
 const RESYNC_SEC = 0.4; // farther apart than this, a following camera jumps
 
 export class CameraView {
@@ -33,6 +38,9 @@ export class CameraView {
     this.stillFrame = null; // frame of the server picture on top of the <video>
     this.substitute = false; // the browser could not show the wanted frame by itself
     this.queued = null; // playback position to seek once the current seek is done
+    this.prepared = false; // paused at a place to play on from
+    this.heard = false; // since it was loaded: it has a part in the browser's sound output
+    this.asked = null; this.lead = 0.1; // when a jump began, and the seconds to aim ahead by when joining the others
     this.ticket = 0; // outdates the callbacks of earlier seeks
     this.unconfirmed = 0; this.unplayable = false;
     this.waiting = false; // for data that the <video> needs, since the last check
@@ -41,9 +49,13 @@ export class CameraView {
     this.video.addEventListener('seeked', () => {
       if (this.queued !== null) this.jump(this.queued);
       else if (this.pending !== null) this.limit(REPORT_MS);
-      else if (this.wanted === null) this.hideStill(); // playing on from here
-      else this.advance();
+      else if (this.wanted === null) { // playing on from here
+        if (this.asked !== null) this.lead = 0.1 + (performance.now() - this.asked) / 1000;
+        this.asked = null; this.hideStill();
+      } else this.advance();
+      this.hooks.ready();
     });
+    this.video.addEventListener('canplay', () => this.hooks.ready());
     this.video.addEventListener('error', () => {
       if (!this.attached) return;
       this.unplayable = this.fromServer = this.substitute = true; this.abandon(); this.hooks.failed(this); this.advance();
@@ -51,6 +63,8 @@ export class CameraView {
   }
   get ready() { return this.shown !== null || this.stillFrame !== null || this.root.classList.contains('outside'); }
   get position() { return this.queued ?? this.video.currentTime; }
+  // Whether the video has the picture and the sound to play on with.
+  get canPlay() { return this.queued === null && !this.video.seeking && this.video.readyState > 2; }
   near(frame) { return frame !== null && Math.abs(this.wanted - frame) <= NEARBY; }
 
   attach() {
@@ -66,7 +80,7 @@ export class CameraView {
   checkConnection() {
     this.check = setTimeout(() => {
       const {paused, seeking, readyState, networkState} = this.video, before = this.waiting;
-      this.waiting = !document.hidden && networkState === 2 && (seeking || readyState < (paused ? 2 : 3));
+      this.waiting = !document.hidden && networkState === 2 && (seeking || readyState < (paused && !this.prepared ? 2 : 3));
       const lost = before && this.waiting;
       if (lost) this.patience = Math.min(1.5 * this.patience, LONGEST_MS); // it may only be a busy disk
       this.checkConnection();
@@ -74,14 +88,23 @@ export class CameraView {
     }, this.patience);
   }
   // The same video over a new connection. Meanwhile the paused picture comes from the server.
-  reload() { this.abandon(); this.shown = null; this.substitute = true; this.video.load(); }
+  reload() { this.abandon(); this.shown = null; this.substitute = true; this.heard = false; this.video.load(); }
+  // The same with the picture on screen staying there. It may be newer than the last one reported, so it gets no number.
+  renew() {
+    const {video} = this;
+    if (video.readyState > 1 && this.stillFrame === null) {
+      const copy = new OffscreenCanvas(video.videoWidth, video.videoHeight); copy.getContext('2d').drawImage(video, 0, 0);
+      this.cover(copy.transferToImageBitmap(), null);
+    }
+    this.reload(); this.substitute = this.fromServer;
+  }
   // A browser opens only six connections to one server, and a video that reads far ahead keeps one
   // for seconds. While paused that would hold up the pictures of the other cameras.
   readAhead(yes) { this.video.preload = yes ? 'auto' : 'metadata'; }
   // Dropping the source also ends the HTTP stream and frees the decoder and its buffers.
   release() {
     if (!this.attached) return;
-    this.attached = false; clearTimeout(this.check); this.abandon(); this.hideStill(); this.request?.controller.abort(); this.request = null;
+    this.attached = this.heard = false; clearTimeout(this.check); this.abandon(); this.hideStill(); this.giveUp();
     this.wanted = this.shown = this.queued = this.served = null;
     this.video.pause(); this.video.removeAttribute('src'); this.video.load();
     this.outside(false); this.unlabel();
@@ -155,6 +178,8 @@ export class CameraView {
     if (++this.unconfirmed >= MAX_UNCONFIRMED) { this.fromServer = true; this.hooks.serverFrames(this); }
     this.substitute = true; void this.askServer();
   }
+  // Until the server answers, it holds one of the few connections that the videos need as well.
+  giveUp() { this.request?.controller.abort(); this.request = null; }
   abandon() { ++this.ticket; this.pending = null; clearTimeout(this.timer); this.endStep(); }
   endStep() { clearTimeout(this.idle); clearTimeout(this.rest); this.rest = null; }
   // Its picture is shown unless the <video> was first.
@@ -174,11 +199,11 @@ export class CameraView {
     if (this.wanted !== null && this.wanted !== frame) this.advance(); // the person has moved on meanwhile
   }
   // The picture changes together with its number; an <img> would still be loading.
-  draw(image, frame) {
+  draw(image, frame) { this.cover(image, frame); this.describe(frame); this.hooks.shown(this); }
+  cover(image, frame) {
     this.still.width = image.width; this.still.height = image.height;
     this.still.getContext('bitmaprenderer').transferFromImageBitmap(image);
     this.still.hidden = false; this.stillFrame = frame;
-    this.describe(frame); this.hooks.shown(this);
   }
   // The <video> is shown from now on, so a picture that is still on its way would only be older.
   hideStill() {
@@ -193,23 +218,26 @@ export class CameraView {
   unlabel() { delete this.root.dataset.frame; this.caption.textContent = ''; }
 
   // ---- playback
-  start(local, rate) {
-    this.abandon(); this.outside(false); this.unlabel(); this.wanted = null;
+  // Go to a place and wait there. A camera that has to look for the place can as well go `ahead` of it.
+  prepare(local, rate, ahead = 0) {
+    this.video.pause(); this.prepared = true;
+    this.abandon(); this.giveUp(); this.outside(false); this.unlabel(); this.wanted = null;
     this.setRate(rate);
     // The <video> usually has the paused picture already, so playing on from it needs no seek. Right
     // after a small step the server's picture stays on top until the <video> has got there.
     const {fps} = this.source, there = this.shown ?? Math.floor(this.position * fps + 0.01);
-    if (there !== roundHalfEven(local * fps)) this.jump(local);
-    if (!this.video.seeking) this.hideStill();
+    if (there !== roundHalfEven(local * fps)) this.jump(local + ahead);
+    if (!this.video.seeking && this.video.readyState > 1) this.hideStill();
     this.watch(); this.readAhead(true);
-    return this.video.play();
   }
+  start() { this.prepared = false; this.hideStill(); return this.video.play(); }
+  wait() { this.video.pause(); this.prepared = true; }
   jump(local) {
     this.shown = null;
     if (this.video.seeking) { this.queued = local; return; }
-    this.queued = null; this.video.currentTime = local;
+    this.queued = null; this.asked = performance.now(); this.video.currentTime = local;
   }
-  stop() { this.queued = null; this.video.pause(); this.readAhead(false); }
+  stop() { this.queued = null; this.prepared = false; this.video.pause(); this.readAhead(false); }
   // Remember which frame is on screen, including the last one that arrives after pausing.
   watch() {
     if (typeof this.video.requestVideoFrameCallback !== 'function') return;
@@ -217,7 +245,7 @@ export class CameraView {
     const next = (now, {mediaTime}) => {
       if (ticket !== this.ticket) return;
       this.shown = frameOfMediaTime(mediaTime, this.source.fps);
-      if (this.video.paused) { this.hooks.lateFrame(this); return; }
+      if (this.video.paused && !this.prepared) { this.hooks.lateFrame(this); return; }
       this.hooks.shown(this);
       this.video.requestVideoFrameCallback(next);
     };
@@ -230,7 +258,11 @@ export class Playback {
   constructor(hooks) {
     this.hooks = hooks; this.views = [];
     this.selected = 0; this.compare = false; this.playing = false;
+    this.gathering = false; // the match plays as soon as the cameras on screen are ready
+    this.patience = null; this.impatient = false; // the timer until the selected camera waits no longer for the others
     this.time = 0; this.extent = [0, 0]; this.rate = 1; this.range = null;
+    this.running = false; this.begun = 0; // whether the clock of the selected camera runs, and where it was started
+    this.quickest = Infinity; this.worn = false; // how long the sound took to start, and whether it takes much longer by now
     this.muted = false; this.volume = 0.7; this.epoch = 0;
   }
   viewHooks() {
@@ -242,7 +274,11 @@ export class Playback {
         if (view !== this.master || view.rest !== null) { view.advance(); return; }
         this.time = timeOfFrame(view.source, view.shown); this.showPaused(); this.emit();
       },
-      lost: view => this.rearrange(() => view.reload()),
+      ready: () => this.begin(),
+      lost: view => {
+        if (!this.playing || this.gathering || view === this.master) { this.rearrange(() => view.reload()); return; }
+        view.stop(); view.reload(); // the others play on, and it joins them again
+      },
       serverFrames: view => this.hooks.failed(
         `${view.source.camera_id} は停止位置がブラウザで合わないため、停止中はサーバーの画像を表示します。`),
       failed: (view, error) => {
@@ -257,7 +293,7 @@ export class Playback {
     views.forEach(view => view.video.addEventListener('ended', () => {
       if (!this.playing || view !== this.master) return;
       const {range} = this, last = timeOfFrame(view.source, view.source.frame_count - 1);
-      if (range?.repeat) { this.stopAt(range.start); void this.play(); } else { this.range = null; this.stopAt(last); }
+      if (range?.repeat) { this.stopAt(range.start); this.play(); } else { this.range = null; this.stopAt(last); }
     }));
   }
   get master() { return this.views[this.selected]; }
@@ -293,9 +329,9 @@ export class Playback {
   }
   rearrange(change) {
     const {playing} = this;
-    if (playing) { ++this.epoch; cancelAnimationFrame(this.raf); this.playing = false; this.views.forEach(view => view.stop()); }
+    if (playing) this.halt();
     change(); this.layout();
-    if (playing && frameAt(this.master.source, this.time) !== null) void this.play();
+    if (playing && frameAt(this.master.source, this.time) !== null) this.play();
     else { this.showPaused(); this.emit(); }
   }
   select(index) { if (index !== this.selected) this.rearrange(() => { this.selected = index; }); }
@@ -310,36 +346,64 @@ export class Playback {
   // Move without changing whether the match plays.
   seek(time) {
     if (!this.playing || frameAt(this.master.source, clamp(time, ...this.extent)) === null) { this.stopAt(time); return; }
-    this.moveTo(time);
-    for (const view of this.views) {
-      if (this.visible(view) && frameAt(view.source, this.time) !== null) view.jump(this.time + view.source.offset_sec);
-    }
-    this.emit();
+    this.moveTo(time); this.gather(); this.emit();
   }
   moveTo(time) {
     this.time = clamp(time, ...this.extent);
     if (this.range && (this.time < this.range.start || this.time >= this.range.end)) this.range = null;
   }
-  async play() {
+  play() {
     if (this.playing) return;
-    const {master} = this, {source} = master;
+    const {source} = this.master;
     if (frameAt(source, this.time) === null) { this.hooks.failed(`${source.camera_id} にはこの時刻の映像がありません。`); return; }
-    const epoch = ++this.epoch;
-    this.playing = true; this.applySound(); this.emit();
-    try {
-      const started = master.start(this.time + source.offset_sec, this.rate);
-      for (const view of this.views) if (view !== master && this.visible(view)) this.follow(view);
-      await started;
-    } catch (error) {
-      if (epoch !== this.epoch) return; // an interrupted start of an earlier playback
-      this.stopAt(this.time); this.hooks.failed(`再生できません（${error.message}）`); return;
-    }
-    if (epoch === this.epoch) this.tick();
+    this.playing = true; this.applySound(); this.gather(); this.emit();
   }
+  // Each video takes its own time to get to a place. If each played on as soon as it is there, the
+  // sound would run ahead of the pictures. So they wait for each other and start together.
+  gather() {
+    this.break(); this.renewSound(); this.gathering = true;
+    for (const view of this.views) {
+      if (!this.visible(view)) continue;
+      if (frameAt(view.source, this.time) === null) { view.stop(); view.outside(true); }
+      else view.prepare(this.time + view.source.offset_sec, this.rate, view === this.master ? 0 : BEHIND_SEC * this.rate);
+    }
+    this.begin();
+  }
+  begin() {
+    // The sound comes from this one. If the browser cannot play it at all, the attempt says so.
+    if (!this.gathering || !(this.master.canPlay || this.master.unplayable)) return;
+    if (!this.impatient && this.views.some(view => view.prepared && !view.canPlay)) {
+      this.patience ??= setTimeout(() => { this.impatient = true; this.begin(); }, PATIENCE_MS); return;
+    }
+    clearTimeout(this.patience); this.gathering = false;
+    this.running = false; this.begun = this.master.position; this.started = performance.now();
+    this.master.heard ||= !this.master.video.muted; this.start(this.master);
+  }
+  // On a busy computer the browser's queue of sound gets longer while the match plays, by a hundredth of the
+  // time. It has to run empty after every seek, so each start takes longer than the last. The queue is given
+  // up together with the videos that were heard.
+  renewSound() {
+    if (!this.worn) return;
+    this.worn = false; this.quickest = Infinity;
+    for (const view of this.views) if (view.heard) view.renew();
+  }
+  start(view) {
+    const {epoch} = this, leads = view === this.master;
+    view.start().then(() => { if (leads && epoch === this.epoch) this.tick(); }, error => {
+      // An interrupted start of an earlier playback, or of a camera that has to wait once more.
+      if (epoch !== this.epoch || (!leads && error.name === 'AbortError')) return;
+      this.stopAt(this.time);
+      this.hooks.failed(`${leads ? '' : `${view.source.camera_id} を`}再生できません（${error.message}）`);
+    });
+  }
+  break() {
+    ++this.epoch; this.gathering = this.impatient = false; clearTimeout(this.patience); this.patience = null; cancelAnimationFrame(this.raf);
+  }
+  halt() { this.break(); this.playing = false; this.views.forEach(view => view.stop()); }
   // Play one interval and stop on its last picture, or start it again.
   playRange(start, end, repeat = false) {
     this.range = {start, end, repeat};
-    if (this.playing) this.seek(start); else { this.time = clamp(start, ...this.extent); void this.play(); }
+    if (this.playing) this.seek(start); else { this.time = clamp(start, ...this.extent); this.play(); }
   }
   pause() {
     if (!this.playing) return;
@@ -349,41 +413,51 @@ export class Playback {
     this.stopAt((known ? shown / source.fps : position) - source.offset_sec);
   }
   stopAt(time) {
-    if (this.playing) { ++this.epoch; this.playing = false; cancelAnimationFrame(this.raf); this.views.forEach(view => view.stop()); }
-    this.moveTo(time); this.showPaused(); this.emit();
+    if (this.playing) this.halt();
+    this.renewSound(); this.moveTo(time); this.showPaused(); this.emit();
   }
-  toggle() { if (this.playing) this.pause(); else void this.play(); }
+  toggle() { if (this.playing) this.pause(); else this.play(); }
   setRate(rate) {
     if (rate === this.rate) return;
     this.rate = rate; for (const view of this.views) view.setRate(rate);
   }
   tick() {
-    if (!this.playing) return;
-    const {source} = this.master;
-    this.time = this.master.position - source.offset_sec;
+    if (!this.playing || this.gathering) return;
+    const {source, position} = this.master;
+    // The clock goes on by one frame of AAC sound at once and then stands still until the sound comes out, for up to
+    // 0.5 s. The other cameras would be ahead by then, so they start when it runs.
+    if (!this.running) {
+      if (position - this.begun < STEP_SEC * this.rate) { this.raf = requestAnimationFrame(() => this.tick()); return; }
+      this.running = true;
+      if (!this.master.video.muted) {
+        const took = performance.now() - this.started;
+        this.quickest = Math.min(this.quickest, took); this.worn = took > this.quickest + WORN_MS;
+      }
+    }
+    this.time = position - source.offset_sec;
     if (this.range && this.time >= this.range.end - 0.5 / source.fps) {
       const {start, end, repeat} = this.range;
-      if (!repeat) { this.range = null; this.stopAt(end - 1 / source.fps); return; }
-      this.seek(start);
+      if (repeat) { this.seek(start); return; }
+      this.range = null; this.stopAt(end - 1 / source.fps); return;
     }
     for (const view of this.views) if (view !== this.master && this.visible(view)) this.follow(view);
     this.emit();
     this.raf = requestAnimationFrame(() => this.tick());
   }
-  // Small differences are closed by playing slightly faster or slower, without visible jumps.
+  // The other cameras are not heard, so nobody minds that they play faster or slower until they are with the sound.
   follow(view) {
     if (frameAt(view.source, this.time) === null) { view.stop(); view.outside(true); return; }
-    const local = this.time + view.source.offset_sec;
-    if (view.video.paused) {
-      const {epoch} = this;
-      view.start(local, this.rate).catch(error => {
-        if (epoch !== this.epoch) return;
-        this.pause(); this.hooks.failed(`${view.source.camera_id} を再生できません（${error.message}）`);
-      });
-      return;
+    if (view.video.ended) return; // its last picture stays; played again, it would begin with the first one
+    const local = this.time + view.source.offset_sec, behind = local - view.position;
+    if (!this.master.canPlay && (view.prepared || !view.video.paused)) { view.wait(); return; } // the sound waits for data
+    if (!view.video.paused) {
+      if (Math.abs(behind) <= RESYNC_SEC) {
+        view.setRate(this.rate * (Math.abs(behind) < 0.012 ? 1 : clamp(1 + 8 * behind, 0.5, 1.5))); return;
+      }
+      view.prepared = false;
     }
-    const behind = local - view.position;
-    if (Math.abs(behind) <= RESYNC_SEC) view.setRate(this.rate * (Math.abs(behind) < 0.012 ? 1 : clamp(1 + behind, 0.88, 1.12)));
-    else if (!view.video.seeking) view.jump(local);
+    // One that comes late gets ready a little ahead and starts when the others get there.
+    if (!view.prepared || (view.canPlay && behind > RESYNC_SEC)) view.prepare(local + view.lead * this.rate, this.rate);
+    else if (view.canPlay && behind >= -START_SEC * this.rate) this.start(view);
   }
 }
