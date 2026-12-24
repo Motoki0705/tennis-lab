@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import shutil
 import subprocess
@@ -13,7 +12,15 @@ from typing import Any
 
 import torch
 import yaml
+from hydra import compose, initialize_config_dir
+from omegaconf import OmegaConf
 
+from src.tasks.court_detection.data.inputs.factory import build_court_input
+from src.tasks.court_detection.data.inputs.synthetic_court_dataset_subset import (
+    read_subset,
+)
+from src.tasks.court_detection.scaling.real_split import canonical_sha256
+from src.tasks.court_detection.training.runner import resolve_training_config
 from src.utils.data.image_record_store import file_sha256
 from src.utils.io import write_json_atomic
 
@@ -23,6 +30,7 @@ BASE_CONFIG = Path(
 )
 COMMAND = (sys.executable, "-m", "src.tasks.court_detection.scripts.train",
            "--config-name", "train_data_scaling")  # fmt: skip
+CONFIGS = Path("src/tasks/court_detection/configs")
 # Everything that defines the model, its targets and its loss must equal the base run.
 SAME_AS_BASE = (("model",), ("loss",), ("data", "processing"), ("data", "augmentation"),
                 ("data", "batch_size"))  # fmt: skip
@@ -65,6 +73,28 @@ def pick(config: dict[str, Any], path: tuple[str, ...]) -> Any:
     return config
 
 
+def same_as_base(config: dict[str, Any]) -> None:
+    base = yaml.safe_load(BASE_CONFIG.read_text())
+    for path in SAME_AS_BASE:
+        if canonical_sha256(pick(base, path)) != canonical_sha256(pick(config, path)):
+            raise ValueError(f"{'.'.join(path)} differs from the base run.")
+
+
+def check(values: list[str]) -> None:
+    """Fail before queueing: opening the pool takes minutes, everything else seconds."""
+    with initialize_config_dir(config_dir=str(CONFIGS.resolve()), version_base="1.3"):
+        config = compose(config_name="train_data_scaling", overrides=values)
+    same_as_base(OmegaConf.to_container(config, resolve=True))
+    _, mixed = resolve_training_config(config)
+    source = mixed.sources["synthetic_court"]
+    train, _ = read_subset(source.manifest, "train")
+    val, _ = read_subset(source.validation_manifest, "val")
+    if train["selection_seed"] != val["selection_seed"]:
+        raise ValueError("The training and validation subsets do not belong together.")
+    real = build_court_input(mixed.sources["tennis_court_detector"])
+    print(len(train["samples"]), len(val["samples"]), len(real.records("val")))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--campaign", type=Path, required=True)
@@ -78,9 +108,7 @@ def main() -> None:
     parser.add_argument("--check-config", action="store_true")
     args = parser.parse_args()
     if args.check_config:
-        campaign, main_root = args.campaign.resolve(), args.main_root.resolve()
-        subprocess.run([*COMMAND, *overrides(args, campaign, main_root), "--cfg", "all", "--resolve"],
-                       check=True, stdout=subprocess.DEVNULL)  # fmt: skip
+        check(overrides(args, args.campaign.resolve(), args.main_root.resolve()))
         return
     if (
         os.environ.get("TENNIS_RUN_ID") is None
@@ -101,15 +129,7 @@ def main() -> None:
         f"logs/version_*/checkpoints/update-{args.updates:08d}.ckpt"
     )
     payload = torch.load(checkpoint, map_location="cpu", mmap=True, weights_only=False)
-    base, trained = (
-        yaml.safe_load(BASE_CONFIG.read_text()),
-        payload["hyper_parameters"]["config"],
-    )
-    for path in SAME_AS_BASE:
-        if json.dumps(pick(base, path), sort_keys=True) != json.dumps(
-            pick(trained, path), sort_keys=True
-        ):
-            raise ValueError(f"The trained {'.'.join(path)} differs from the base run.")
+    same_as_base(payload["hyper_parameters"]["config"])
     if payload["global_step"] != args.updates:
         raise ValueError(f"Stopped at update {payload['global_step']}.")
     del payload

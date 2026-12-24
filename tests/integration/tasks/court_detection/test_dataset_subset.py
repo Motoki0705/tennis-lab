@@ -15,6 +15,7 @@ from src.tasks.court_detection.ablation.evaluation import evaluate_checkpoint
 from src.tasks.court_detection.configuration import (
     CourtTrainingConfig,
     SyntheticCourtDatasetSubsetSourceConfig,
+    SyntheticCourtDatasetVersionSourceConfig,
 )
 from src.tasks.court_detection.data.contracts import CourtSampleRecord
 from src.tasks.court_detection.data.datamodule import CourtDetectionDataModule
@@ -40,10 +41,11 @@ from tests.integration.tasks.court_detection.test_composable_pipeline import (
     _configure_tiny_model,
 )
 from tests.integration.tasks.court_detection.test_scale_dataset_version import (
-    scale_version as scale_version,
+    publish_scale_version,
+    version_config,
 )
 from tests.integration.tasks.court_detection.test_scale_dataset_version import (
-    version_config,
+    scale_version as scale_version,
 )
 from tests.unit.synthetic_data_generation.dataset.court.conftest import (
     captured_cameras as captured_cameras,
@@ -120,18 +122,98 @@ def test_subset_preserves_order_and_supervision(tmp_path, scale_version):
     raw = source.load(records[0])
     assert raw.sample_id == records[0].sample_id
     dm = CourtDetectionDataModule(config)
+    for name, pipeline in dm._train_pipelines.items():
+        assert dm._eval_pipelines[name].input_layer is pipeline.input_layer
     dm.setup("fit")
     condition = data_condition(dm)
     assert condition["accepted_images"] == 2
     assert condition["scene_images"] == {"fixture": 2}
     assert condition["generation_seed"] == 24
     assert condition["dataset_subset"]["selection_seed"] == 42
+    assert dm.val_dataset is not None
     assert len(dm.val_dataset) == 3
     assert condition["synthetic_validation"]["images"] == 1
     with pytest.raises(ValueError, match="no 'test'"):
         dm.source_eval_dataloader("tennis_court_detector", "test")
     batch = next(iter(dm.train_dataloader()))
     assert batch["pose_supervision_mask"].all()
+
+
+def _two_source_config(tmp_path, scale_version, cameras, layout):
+    """Add views rendered later, under another seed, to the subset of the first pool."""
+    config, subset, records = _subset_config(tmp_path, scale_version)
+    path, _, _ = publish_scale_version(subset.parent, cameras, layout, seed=25)
+    entry = {"source_manifest": path.name, "source_manifest_sha256": file_sha256(path)}
+    added = build_court_input(
+        SyntheticCourtDatasetVersionSourceConfig(
+            "synthetic_court_dataset_version", "v3", "target_court", path
+        )
+    ).records("train")[0]
+    scene_id, sample_id = added.sample_id.split(":", 1)
+    for name in ("manifest", "validation_manifest"):
+        file = tmp_path / "data" / config.data.source[name]
+        document = json.loads(file.read_text())
+        document.update(schema="court_dataset_subset_v2", additional_sources=[entry])
+        if name == "manifest":
+            document["samples"].insert(
+                1, {"scene_id": scene_id, "sample_id": sample_id}
+            )
+        file.write_text(json.dumps(document))
+    return config, subset, [records[0], added, records[1]]
+
+
+def test_subset_adds_a_later_publication_to_the_pool(
+    tmp_path, scale_version, captured_cameras, multi_court_layout
+):
+    config, _, expected = _two_source_config(
+        tmp_path, scale_version, captured_cameras, multi_court_layout
+    )
+    dm = CourtDetectionDataModule(config)
+    dm.setup("fit")
+    source = dm._train_pipelines["synthetic_court"].input_layer
+    assert isinstance(source, SyntheticCourtDatasetSubsetInput)
+    assert source.records("train") == tuple(expected)
+    assert [source.load(r).sample_id for r in expected] == [
+        r.sample_id for r in expected
+    ]
+    condition = data_condition(dm)
+    assert condition["accepted_images"] == 3
+    (added,) = condition["dataset_subset"]["additional_dataset_versions"]
+    assert added["generation_seed"] == 25
+    assert len(condition["stores"]) == sum(len(s.store_roots) for s in source.sources)
+
+
+@pytest.mark.parametrize(
+    "mutation", ["hash", "repeated", "missing", "v1", "validation"]
+)
+def test_subset_rejects_invalid_additional_sources(
+    tmp_path, scale_version, captured_cameras, multi_court_layout, mutation
+):
+    config, path, _ = _two_source_config(
+        tmp_path, scale_version, captured_cameras, multi_court_layout
+    )
+    document = json.loads(path.read_text())
+    message = "additional sources"
+    if mutation == "hash":
+        document["additional_sources"][0]["source_manifest_sha256"] = "0" * 64
+        message = "hash changed"
+    elif mutation == "repeated":
+        document["additional_sources"] *= 2
+        message = "more than once"
+    elif mutation == "missing":
+        document["additional_sources"] = []
+    elif mutation == "v1":
+        document["schema"] = "court_dataset_subset_v1"
+        message = "Invalid Court dataset subset"
+    else:
+        path = tmp_path / "data" / config.data.source.validation_manifest
+        document = json.loads(path.read_text())
+        document["schema"] = "court_dataset_subset_v1"
+        del document["additional_sources"]
+        message = "same pool"
+    path.write_text(json.dumps(document))
+    with pytest.raises(ValueError, match=message):
+        build_court_input(CourtTrainingConfig.from_config(config).data.source)
 
 
 @pytest.mark.parametrize(
