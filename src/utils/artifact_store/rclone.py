@@ -8,12 +8,12 @@ import subprocess
 import sys
 import uuid
 from contextlib import suppress
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from time import sleep
 
-from .contracts import ArtifactStore, ArtifactStoreError
+from .contracts import ArtifactStoreError
+from .remote import RemoteArtifactStore
 
-_REMOTE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 _PUBLISH_MOVE_MAX_ATTEMPTS = 13
 _PUBLISH_MOVE_RETRY_DELAY_SECONDS = 5.0
 _MOVE_SOURCE_MISSING_RE = re.compile(
@@ -23,7 +23,7 @@ _MOVE_SOURCE_MISSING_RE = re.compile(
 )
 
 
-class RcloneArtifactStore(ArtifactStore):
+class RcloneArtifactStore(RemoteArtifactStore):
     """Mirror a local run tree through an existing rclone OAuth configuration."""
 
     def __init__(
@@ -35,45 +35,12 @@ class RcloneArtifactStore(ArtifactStore):
         config_path: Path,
         timeout_seconds: int = 3600,
     ) -> None:
-        super().__init__(local_root)
-        if not _REMOTE_RE.fullmatch(remote):
-            raise ArtifactStoreError(f"invalid rclone remote name: {remote!r}")
-        parts = remote_root.split("/")
-        candidate = PurePosixPath(remote_root)
-        if (
-            not remote_root
-            or remote_root != remote_root.strip()
-            or candidate.is_absolute()
-            or any(part in {"", ".", ".."} for part in parts)
-            or ":" in remote_root
-            or "\\" in remote_root
-        ):
-            raise ArtifactStoreError(
-                "remote_root must be a normalized non-empty POSIX relative path"
-            )
-        resolved_config = config_path.expanduser().resolve(strict=False)
-        if not resolved_config.is_file() or resolved_config.is_symlink():
-            raise ArtifactStoreError(
-                f"rclone configuration is not a regular file: {resolved_config}"
-            )
-        if os.name == "posix" and resolved_config.stat().st_mode & 0o077:
-            raise ArtifactStoreError(
-                f"rclone configuration must not be accessible by group/other: {resolved_config}"
-            )
+        super().__init__(
+            local_root, remote=remote, remote_root=remote_root, config_path=config_path
+        )
         if timeout_seconds <= 0:
             raise ArtifactStoreError("rclone timeout_seconds must be positive")
-        self.remote = remote
-        self.remote_root = candidate.as_posix()
-        self.config_path = resolved_config
         self.timeout_seconds = timeout_seconds
-
-    @property
-    def enabled(self) -> bool:
-        return True
-
-    @property
-    def remote_uri(self) -> str:
-        return f"{self.remote}:{self.remote_root}"
 
     def _remote_file(self, path: Path) -> str:
         relative = self.relative_path(path).as_posix()
