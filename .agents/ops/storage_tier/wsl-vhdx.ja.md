@@ -74,12 +74,14 @@ runner_service="$(sudo cat /opt/actions-runner/.service)" || exit 1
 system_units=(tennis-lab-training-queue.service "$runner_service")
 user_units=(
     tennis-lab-{d-capacity,gpu-queue}.service
-    tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup}.{timer,service}
+    tennis-lab-{storage-tier,cleanup,git-sync,worktree-cleanup,web-backup}.{timer,service}
+    tennis-web-production-{api,tunnel}.service
 )
 fields=Id,LoadState,UnitFileState,ActiveState,FragmentPath
 sudo systemctl show --property="$fields" "${system_units[@]}"
 systemctl --user show --property="$fields" "${user_units[@]}"
 systemctl --user list-units --all 'tennis-lab-*.service' 'tennis-lab-*.timer'
+docker inspect --format '{{.Name}} {{.State.Status}} {{.HostConfig.RestartPolicy.Name}}' tennis-web-production-db
 ```
 
 runnerのunit名はinstallerが参照するファイルから取得する。watchdogは #2372 のuser service。
@@ -94,12 +96,32 @@ workerの起動方法も控える。常駐の `tennis-lab-gpu-queue.service`、�
 ローカルジョブやほかの定期起動も、稼働中であれば終了または一時停止する。
 [ローカルqueueの操作](../../skills/training-queue/SKILL.md#subcommands)
 
+公開サイトを止める。止まる時間（最初に見積もった全体の時間）は、事前に利用者へ伝えておく。
+トンネルとAPIを止め、[DBのバックアップ](../web_backup/README.md)を取り、DBコンテナを止める。
+次の段階のdrop-inを置くとバックアップの起動もskipされるので、その前に行う。
+途中で失敗すると、その先は実行されない。最後に `exited 0` が出なければ、原因を解消するまで先へ進まない。
+
+```bash
+backup=$(sed -n 's/^TENNIS_WEB_BACKUP_DIR=//p' ~/.config/tennis-web-production/backup.env)
+started=$(date -u +%Y%m%dT%H%M%SZ) &&
+  systemctl --user stop tennis-web-production-tunnel.service tennis-web-production-api.service &&
+  systemctl --user start tennis-lab-web-backup.service &&
+  last=$(ls "$backup" | grep -E '^[0-9]{8}T[0-9]{6}Z$' | tail -1) &&
+  echo "started $started, backup $last" &&
+  [[ ! "$last" < "$started" ]] &&
+  (cd "$backup/$last" && sha256sum -c SHA256SUMS) &&
+  docker stop --timeout 60 tennis-web-production-db &&
+  docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' tennis-web-production-db   # exited 0
+```
+
+DBコンテナは `restart=unless-stopped` だが、`docker stop` で止めたものは、Ubuntuを起動し直しても自動で立ち上がらない。
+
 次の各ディレクトリに `zz-tennis-lab-vhdx-maintenance.conf` を新規作成し、pathを控える。必要ならディレクトリも作る。
 userの設定先は実行ユーザーの `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user`。
 同名のファイルが既にあれば、前回の作業状態を確認してから進む。
 
 - 記録した導入済みのsystem unitごとに `/etc/systemd/system/<unit>.d/`。
-- user設定先の `tennis-lab-.service.d/` と `tennis-lab-.timer.d/`。systemdが対応する接頭辞のuser unitに適用する。
+- user設定先の `tennis-lab-.service.d/`、`tennis-lab-.timer.d/`、`tennis-web-production-.service.d/`。systemdが対応する接頭辞のuser unitに適用する。
 
 ```ini
 [Unit]
@@ -128,7 +150,7 @@ systemctl --user stop 'tennis-lab-*.service'
 記録したsystem unitを `systemctl show --property=Id,LoadState,ActiveState,DropInPaths <unit>`、user unitを同じコマンドの
 `--user` 付きで確認する。起動可能な導入済みunitが保守用drop-inを読み込み、すべてinactiveであることを確認する。
 同じscopeで `systemctl cat <unit>` を使い、読み込んだ設定の条件も確認する。
-一時queue・worker監視が停止し、Windowsのkeepaliveも無効であることを確かめる。
+一時queue・worker監視が停止し、本番のDBコンテナが `exited` で、Windowsのkeepaliveも無効であることを確かめる。
 保守中はUbuntuを起動する**たびに直後に**照合し、想定外の起動があればtrimや検証より先に解消する。
 
 ## バックアップ、trim、compact
@@ -269,6 +291,19 @@ systemctl --user stop 'tennis-lab-*.service'
 D:上での検証を終えたら、復元後も含め、記録した保守用drop-inだけを削除する。
 `sudo systemctl daemon-reload` と `systemctl --user daemon-reload` を実行し、`UnitFileState` を保存した一覧に照合する。
 元から `systemctl enable --runtime <unit>` などの一時設定を使っていた場合は、元のscopeで戻す。
+
+公開サイトは、DB、API、トンネルの順に再開する。`web-backup` のtimerは未実行分をすぐに始めることがあるので、DBをtimerより先に起動する。
+
+```bash
+port=$(sed -n 's/^TENNIS_WEB_API_PORT=//p' ~/.config/tennis-web-production/api.env)
+docker start tennis-web-production-db &&
+  timeout 60 bash -c 'until docker exec tennis-web-production-db pg_isready -U tennis_web_builder -d tennis_web_dev; do sleep 1; done' &&
+  systemctl --user start tennis-web-production-api.service &&
+  curl --fail --retry 180 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/healthz" &&   # {"status":"ok"}
+  systemctl --user start tennis-web-production-tunnel.service
+```
+
+公開サイトで試合の一覧と試合ページが開くことを確かめ、利用者へ再開を伝える。
 
 保守前にactiveだったsystem unitはsudo付きの `systemctl start <unit>`、user unitは `systemctl --user start <unit>` で再開する。
 watchdogが稼働していた場合は最初に起動し、`/run/tennis-lab-d-capacity/status.json` に新しい測定結果があることを
