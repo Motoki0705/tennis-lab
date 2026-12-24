@@ -44,12 +44,27 @@ def test_no_second_click_when_adapter_is_up_but_wsl_has_no_route(cli: ModuleType
 @pytest.mark.parametrize(
     ("code", "reason"),
     [(11, "vpn_profile_mismatch"), (12, "vpn_adapter_state_conflict"),
-     (13, "vpn_button_not_found"), (14, "vpn_connection_pending"), (17, "vpn_login_required")],
+     (13, "vpn_button_not_found"), (14, "vpn_connection_pending"), (16, "vpn_helper_failed"),
+     (17, "vpn_login_required")],
 )
 def test_windows_failure_stops_before_ssh_and_hides_diagnostics(cli: ModuleType, code: int, reason: str) -> None:
     cli.run_text.return_value = subprocess.CompletedProcess([], code, stdout="private", stderr="private")
     assert cli.vpn("connect") == {"ok": False, "reason": reason}
     cli.run_text.assert_called_once()
+
+
+def test_windows_program_that_did_not_start_is_started_again(cli: ModuleType) -> None:
+    cli._network_checks.side_effect = [(False, False), (True, True)]
+    cli.time.monotonic.return_value = 0
+    cli.run_text.side_effect = [subprocess.CompletedProcess([], code) for code in (1, 1, 0, 0)]
+    assert cli.vpn("connect") == {"ok": True, "started": True, "reason": None}
+    assert [call.args[0][0] for call in cli.run_text.call_args_list] == ["powershell.exe"] * 3 + ["ssh"]
+
+
+def test_windows_that_starts_nothing_is_reported_after_three_attempts(cli: ModuleType) -> None:
+    cli.run_text.return_value = subprocess.CompletedProcess([], 1, stdout="", stderr="private")
+    assert cli.vpn("connect") == {"ok": False, "reason": "windows_unavailable"}
+    assert cli.run_text.call_count == 3
 
 
 def test_existing_route_with_failed_auth_does_not_start_vpn(cli: ModuleType) -> None:

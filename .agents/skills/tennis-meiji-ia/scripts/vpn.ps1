@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using Accessibility;
 
 public class Element {
@@ -24,8 +25,12 @@ public class Element {
     public bool IsButton { get { return Read(() => Convert.ToInt32(item.get_accRole(0))) == 43; } }
     // Neither unavailable nor invisible.
     public bool IsUsable { get { return (Read(() => Convert.ToInt32(item.get_accState(0))) & 0x8001) == 0; } }
-    // Chrome ignores a press from a client that has not asked what pressing does.
-    public void Press() { var action = item.get_accDefaultAction(0); item.accDoDefaultAction(0); }
+    // Chromium rebuilds its elements when it is first asked what a press does, and loses a press meanwhile.
+    public void Press() {
+        var action = item.get_accDefaultAction(0);
+        Thread.Sleep(1000);
+        item.accDoDefaultAction(0);
+    }
 
     public IEnumerable<Element> Descendants() {
         var children = new object[Read(() => item.accChildCount)];
@@ -106,7 +111,7 @@ function Get-Windows([string]$Program) {
 
 function Get-SignInPages {
     Get-Windows $browser | ForEach-Object { [Page]::Of($_.Id) } |
-        Where-Object { $_.Value -match '^https://sso\.meiji\.ac\.jp/' }
+        Where-Object { $_.Value -match '^https://(sso\.meiji\.ac\.jp|login\.microsoftonline\.com)/' }
 }
 
 function Invoke-FortiButton([string]$Name) {
@@ -156,7 +161,8 @@ try {
     }
     $earlier = @(Get-SignInPages | ForEach-Object Handle)
     Invoke-FortiButton '接続'
-    $shown = $null
+    $shown = ''
+    $since = [DateTime]::UtcNow
     $pressed = [DateTime]::MinValue
     $started = [DateTime]::UtcNow
     $raised = $false
@@ -165,17 +171,17 @@ try {
         if (Test-TunnelUp) { [Page]::ToFront($front); exit 0 }
         $pages = @(Get-SignInPages | Where-Object Handle -notin $earlier)
         # Only the university's method selector. Never read or fill the forms that follow it.
-        $choices = @($pages | ForEach-Object { $_.Descendants() } |
+        $choices = @($pages | Where-Object Value -like 'https://sso.meiji.ac.jp/*' | ForEach-Object { $_.Descendants() } |
             Where-Object Name -match '^Meiji ID認証\s+Meiji ID authentication$')
         $now = [DateTime]::UtcNow
         if ($choices.Count -and $now -gt $pressed.AddSeconds(5)) {
             $choices[0].Press()
             $pressed = $now
         }
-        # A sign-in that needs nobody leaves these pages within seconds.
-        if (!$pages.Count) { $shown = $null }
-        elseif (!$shown) { $shown = $now }
-        elseif ($now -gt $shown.AddSeconds(15)) { exit 17 }
+        # A sign-in that needs nobody leaves each of its pages within seconds.
+        $address = "$($pages.Value)"
+        if ($address -ne $shown) { $shown = $address; $since = $now }
+        elseif ($address -and $now -gt $since.AddSeconds(15)) { exit 17 }
         # A remembered sign-in takes about seven seconds. After that, the page may wait in a covered window.
         if (!$raised -and $now -gt $started.AddSeconds(10)) {
             Get-Windows $browser | ForEach-Object { [Page]::ToFront($_.MainWindowHandle) }

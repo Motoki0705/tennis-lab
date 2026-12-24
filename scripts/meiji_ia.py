@@ -81,6 +81,8 @@ NEXT_STEP = {
     "vpn_connection_pending": "再試行しない。本人に FortiClient と Chrome の画面の確認を頼み、`vpn wait` で待つ",
     "vpn_adapter_state_conflict": "再試行しない。本人に FortiClient の状態の確認を頼む",
     "vpn_disconnect_unconfirmed": "再試行しない。本人に FortiClient の状態の確認を頼む",
+    "vpn_helper_failed": "再試行しない。本人に FortiClient での操作を頼む。接続なら `vpn wait` で待つ",
+    "windows_unavailable": "WSL から Windows のプログラムを起動できない。PC が混んでいれば、数分おいて再実行する",
     "vpn_route_unavailable": "VPN はつながっている。WSL の名前解決と経路を確認する",
     "drive_unavailable": "数分おいて再実行する。認証の失効は本人が直す",
     "lsf_unavailable": "LSF が応答していない。数分おいて再実行する",
@@ -199,13 +201,20 @@ def _windows_vpn(action: str) -> str | None:
         raise ValueError("invalid VPN action")
     script = (SKILL_SCRIPTS / "vpn.ps1").read_text(encoding="utf-8")
     command = "& {\n" + script + "\n} " + action
-    try:
-        result = run_text(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], timeout=120)
-    except (OSError, subprocess.TimeoutExpired):
-        return "vpn_helper_unavailable_or_timed_out"
+    for _ in range(3):
+        try:
+            result = run_text(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], timeout=120)
+        except OSError:
+            return "windows_unavailable"
+        except subprocess.TimeoutExpired:
+            return "vpn_helper_failed"
+        # WSL returns 1 when a busy PC did not start the program. The script never does once it looks at a window.
+        if result.returncode != 1:
+            break
     if result.returncode == 0:
         return None
     return {
+        1: "windows_unavailable",
         10: "vpn_busy",
         11: "vpn_profile_mismatch",
         12: "vpn_adapter_state_conflict",
