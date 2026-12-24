@@ -70,7 +70,7 @@ class SceneData:
     meta: dict
 
     # Per-frame 3D data (T frames)
-    position: np.ndarray  # (T, 3) normalized court coordinates
+    position: np.ndarray  # (T, 3) SMPL pelvis joint, normalized court coordinates
     rotation: np.ndarray  # (T, 2) sin/cos yaw
     canonical_pose_3d: np.ndarray  # (T, J, 3) yaw-canonical local coordinate pose
 

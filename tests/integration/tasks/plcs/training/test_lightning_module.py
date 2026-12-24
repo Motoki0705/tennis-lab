@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
@@ -12,10 +13,13 @@ from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf, open_dict
 
 from src.tasks.base.model_io import ModelCall
+from src.tasks.plcs.configuration import PLCSTrainingConfig
 from src.tasks.plcs.model_io import PLCSDecodedPrediction, PLCSPreparedBatch
+from src.tasks.plcs.position_target import PositionTargetError
 from src.tasks.plcs.training.lightning_module import (
     PLCSLightningModule,
 )
+from src.tasks.plcs.training.runner import PLCSTrainingRunner
 from src.utils.geometry.court_pose import canonical_pose_to_world_pose
 from src.utils.schema.court import COURT_COORD_SCALE_XYZ
 from tests.integration.tasks.plcs.model_contracts import AXIAL, MONOCULAR_GVHMR
@@ -130,3 +134,44 @@ def test_recorded_metrics_can_be_recomputed_from_the_saved_predictions(
     assert recorded["excluded_unobserved_frame_count"] == (real & ~scored).sum()
     if monocular:
         assert arrays["frame_rate_hz"].tolist() == [30.0] * len(real)
+
+
+def test_checkpoint_without_a_position_target_is_readable_but_not_resumable(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    config = AXIAL.compose(tmp_path, False)
+    module, _ = AXIAL.build(config)
+    trainer = pl.Trainer(
+        default_root_dir=tmp_path,
+        accelerator="cpu",
+        devices=1,
+        logger=False,
+        enable_checkpointing=False,
+        enable_progress_bar=False,
+        enable_model_summary=False,
+    )
+    trainer.strategy.connect(module)
+    path = tmp_path / "saved.ckpt"
+    trainer.save_checkpoint(path)
+
+    def load() -> None:
+        PLCSLightningModule.load_from_checkpoint(
+            path, map_location="cpu", weights_only=False
+        )
+
+    def resume() -> str | None:
+        runtime = PLCSTrainingConfig.from_config(config).shared
+        runtime = replace(runtime, run=replace(runtime.run, resume=path))
+        return PLCSTrainingRunner().resolve_resume(runtime, tmp_path)
+
+    load()
+    assert "position_target" not in caplog.text
+    assert resume() == str(path)
+
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    assert checkpoint.pop("position_target") == "smpl_pelvis_joint"
+    torch.save(checkpoint, path)
+    load()
+    assert "PLCS checkpoint does not record 'position_target'" in caplog.text
+    with pytest.raises(PositionTargetError, match="run.resume"):
+        resume()

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from src.tasks.plcs.motion import (
     load_motion_clip,
@@ -29,3 +31,16 @@ def test_motion_artifact_round_trip_is_pickle_free_and_exact(tmp_path: Path) -> 
     np.testing.assert_array_equal(loaded.joint_confidence, original.joint_confidence)
     np.testing.assert_array_equal(loaded.frame_valid, original.frame_valid)
     assert not loaded.joints_3d_m.flags.writeable
+
+
+def test_motion_artifact_with_the_old_root_is_rejected(tmp_path: Path) -> None:
+    path = save_motion_clip(_clip(), tmp_path / "fixture.motion.npz")
+    with np.load(path, allow_pickle=False) as archive:
+        arrays = {key: archive[key] for key in archive.files}
+    metadata = json.loads(str(arrays["metadata_json"]))
+    metadata["schema_version"] = "coco17_motion_v1"
+    arrays["metadata_json"] = np.asarray(json.dumps(metadata))
+    np.savez_compressed(path, **arrays)
+
+    with pytest.raises(ValueError, match="coco17_motion_v1.*pelvis joint"):
+        load_motion_clip(path)

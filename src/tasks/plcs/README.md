@@ -49,7 +49,7 @@ RGB映像、テニス選手の実測3D教師、人手の2Dアノテーション�
 | 配置 | 役割 | 入力・教師と単位 |
 |---|---|---|
 | `data/ACCAD/**/*.npz` | 元動作（AMASS/SMPL-H）。学習シーンの生成素材 | `poses`、`trans`、`betas`、gender、fps。生成時にCOCO17へ変換しコートへ配置 |
-| `data/plcs/single_object/scenes/<scene>/` | 学習・検品する生成シーン | カメラ別COCO17/CourtKP20の正規化UV・vis、正規化root位置、yawのcos/sin、世界COCO17[m] |
+| `data/plcs/single_object/scenes/<scene>/` | 学習・検品する生成シーン | カメラ別COCO17/CourtKP20の正規化UV・vis、正規化した骨盤位置（[定義](#位置教師の定義)）、yawのcos/sin、世界COCO17[m] |
 | `data/plcs/single_object/{train,val,test}.txt` | scene IDの分割 | 保存splitを読み、未割当・重複・同一元動作のsplit共有を確認する |
 | `data/plcs/single_object/samples/` | シーンに付属する閲覧用GIFと選定manifest | 冒頭の共有契約にあるサンプル仕様に従う補助成果物 |
 
@@ -72,6 +72,17 @@ scene内の`position.npy`は共有のコート正規化契約に従います。�
 splitの独立性を元動作単位で確保したい場合、生成時に`run.split_group=motion_source`を指定します。
 保存済みのscene単位splitをUIが書き換えることはありません。
 データセット検品の起動・見方は[Web UIガイド](visualization/README.md#データセット閲覧)へまとめています。
+
+### 位置教師の定義
+
+`position.npy`は、SMPLの骨盤関節（joint 0）のコート上の位置です。身体は`global_orient`でこの点の
+まわりに回ります。SMPLの平行移動パラメータ`transl`とは別の点です。骨盤関節は`transl`に、
+体型で決まる静止姿勢の骨盤位置（約24 cm）を足した所にあります。COCO17のhip中心は骨盤関節の約8 cm下です。
+
+sceneの`meta.json`とcheckpointは、この定義を`position_target`に記録します。
+2026-09-15以降に生成した記録のないsceneの位置は`transl`で、骨盤から約24 cm、身体の向きからは
+決まらない方向にずれています。学習（再開を含む）は、記録のないsceneとcheckpointを拒否します。
+推論と閲覧は、過去の結果を読むために受け付け、警告を出します。`run.init_weights`も警告だけを出します。
 
 ## データ生成
 

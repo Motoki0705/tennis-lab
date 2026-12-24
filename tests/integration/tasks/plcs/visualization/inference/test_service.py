@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -8,10 +9,13 @@ import pytest
 from src.tasks.plcs.visualization.inference.service import (
     InferenceService,
     SceneCatalogError,
+    _position_target_warnings,
 )
+from src.tasks.plcs.visualization.review.dataset_service import PLCSDatasetReviewService
 from tests.support.tasks.plcs.visualization.inference.service_fixtures import (
     _make_service,
 )
+from tests.support.tasks.plcs_inspection import dataset as dataset
 
 
 def test_scenes_listing_filters_and_limits(tmp_path: Path) -> None:
@@ -49,3 +53,28 @@ def test_predictor_root_and_revision_follow_selected_checkpoint(tmp_path: Path) 
     stat = checkpoint.stat()
     os.utime(checkpoint, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
     assert first != service._predictor_key("single", checkpoint, "cpu")
+
+
+def test_scene_or_checkpoint_without_a_position_target_is_named_to_the_viewer(
+    tmp_path: Path, dataset: tuple[Path, PLCSDatasetReviewService]
+) -> None:
+    root, _ = dataset
+    checkpoint_root = tmp_path / "outputs"
+    checkpoint_root.mkdir()
+    service = InferenceService(
+        data_root=root.parent, checkpoint_root=checkpoint_root, device="cpu"
+    )
+    preview = service.scene_preview("single_object", "scene_000001")
+    assert preview.header["warnings"] == []
+
+    meta_path = root / "scenes/scene_000001/meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta.pop("position_target")
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+    (warning,) = service.scene_preview("single_object", "scene_000001").header["warnings"]
+    assert "シーン" in warning
+    (warning,) = _position_target_warnings(
+        {"position_target": "smpl_pelvis_joint"}, predicts_pelvis=False
+    )
+    assert "チェックポイント" in warning
