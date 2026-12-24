@@ -1,6 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-import { admin, apiOrigin, authorization, cookieName, matchId, matchUrl, requestAccess } from "./fixture";
+import { PROXY_CONTROL } from "./app-servers";
+import { admin, apiOrigin, authorization, cookieName, matchId, matchUrl, requestAccess, signIn } from "./fixture";
 
 test("logged out sessions cannot load pages or use already signed API requests", async ({ page }) => {
   await page.goto(matchUrl);
@@ -49,6 +50,47 @@ test("the sidebar lists the approved match, shows the account and logs out", asy
   await expect(page).toHaveURL(/\/login$/);
   expect((await page.context().cookies()).find(({ name }) => name === cookieName)).toBeUndefined();
   expect((await page.request.get(`${apiOrigin}/v0/matches/m-${matchId}`, { headers: signedApi })).status()).toBe(401);
+});
+
+/** Runs `body` while the API refuses connections. */
+async function whileOffline(page: Page, body: () => Promise<void>) {
+  expect((await page.request.post(`${PROXY_CONTROL}/stop`)).status()).toBe(204);
+  try {
+    await body();
+  } finally {
+    expect((await page.request.post(`${PROXY_CONTROL}/start`)).status()).toBe(204);
+  }
+}
+
+test("logging out while the API is offline says it is not confirmed, and works once it is back", async ({ page }) => {
+  await requestAccess(page);
+  const loggedIn = async () => (await page.context().cookies()).some(({ name }) => name === cookieName);
+  // From the sidebar of the match pages, and from the access page.
+  for (const [path, title] of [["/matches", "試合を選んでください"], ["/access", "承認済み"]] as const) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await whileOffline(page, async () => {
+      await page.getByRole("button", { name: "ログアウト" }).click();
+      await expect(page.getByText("ログアウトを確認できませんでした", { exact: false })).toBeVisible();
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      expect(await loggedIn()).toBe(true);
+    });
+  }
+  await page.getByRole("button", { name: "ログアウト" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await loggedIn()).toBe(false);
+});
+
+test("a request for access while the API is offline says it is not confirmed, and can be sent again", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/access");
+  const send = page.getByRole("button", { name: "アクセスを申請" });
+  await whileOffline(page, async () => {
+    await send.click();
+    await expect(page.getByText("申請が届いたか確認できませんでした", { exact: false })).toBeVisible();
+  });
+  await send.click();
+  await expect(page.getByRole("heading", { name: "承認待ち" })).toBeVisible();
 });
 
 test("back and forward with cached route data hide the match after CLI stop", async ({ page }) => {

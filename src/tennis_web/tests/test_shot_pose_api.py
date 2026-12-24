@@ -21,7 +21,6 @@ from src.tennis_web.backend.schemas import EstimationSource, ShotPoseQuery
 from src.tennis_web.backend.shot_pose import (
     CourtEnd,
     CourtEnds,
-    shot_event_id,
     shot_pose_detail,
     shot_pose_page,
 )
@@ -138,13 +137,6 @@ def test_frontend_parity_page_is_the_backend_page() -> None:
     assert groups["b1", "forehand", "miss", "net_error"]["shotCount"] == 3
     backhand = groups["a1", "backhand", "success", None]["trunkLean"]
     assert backhand["exampleShotId"] == "s-114" and backhand["missingByReason"] == {"scene_identity_unknown": 1}
-
-
-@pytest.mark.parametrize(
-    ("value", "event"), [("s-12", 12), ("s-012", None), ("s-", None), ("p-12", None), ("s-1x", None)],
-)
-def test_shot_ids_match_the_shot_list(value: str, event: int | None) -> None:
-    assert shot_event_id(value) == event
 
 
 def test_page_filters_rows_but_summarizes_the_whole_match() -> None:
@@ -269,7 +261,8 @@ def test_saved_shot_pose_is_served_for_the_reviewed_generation(
         # This match registers no court-end input, so the shot list draws no trajectory either.
         assert row["sequenceMissingReason"] == "court_end_input_unregistered" and detail["sequence"] is None
         assert row["trunkLean"]["valueDeg"] == pytest.approx(30.0)
-        for missing in ("s-999999", "s-0", "x-1"):
+        # An ID no bigint can hold is unknown too, not a database failure.
+        for missing in ("s-999999", "s-0", "x-1", f"s-{2**63}"):
             assert client.get(f"{url}/{missing}").status_code == 404
 
         with postgres_db.begin() as connection:
