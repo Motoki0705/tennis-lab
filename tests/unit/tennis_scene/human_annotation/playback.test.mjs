@@ -5,8 +5,12 @@ import {CameraView, Playback} from '../../../../src/tennis_scene/human_annotatio
 
 const FPS = 30, settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 globalThis.document = {hidden: false};
-globalThis.cancelAnimationFrame = () => {};
-globalThis.requestAnimationFrame = callback => { frames.push(callback); return frames.length; };
+globalThis.OffscreenCanvas = class {
+  getContext() { return {drawImage: video => { this.copyOf = video; }}; }
+  transferToImageBitmap() { return {width: 1920, height: 1080, copyOf: this.copyOf}; }
+};
+globalThis.requestAnimationFrame = callback => { frames.push(callback); return callback; };
+globalThis.cancelAnimationFrame = callback => { frames = frames.filter(item => item !== callback); };
 let frames = [];
 
 // A <video> whose seeks and pictures arrive when the test says so.
@@ -30,6 +34,33 @@ class Video extends EventTarget {
   arrive() { if (this.seeking) { this.seeking = false; this.dispatchEvent(new Event('seeked')); } }
   present(frame) { this.report(frame); this.arrive(); }
 }
+// A <video> that moves with the time of the test, as Chrome's do on a busy computer. A seek takes a while, and pictures
+// without sound run after 70 ms. A clock with sound goes on by 20 ms, in two steps, and then stands still until the
+// sound comes out.
+class Film extends Video {
+  seekMs = 100; soundMs = 300; left = 0; ran = 0; pending = null;
+  play() {
+    this.ran = 0; this.paused = false; if (this.ended) this.currentTime = 0; // as the standard has it
+    return new Promise((resolve, reject) => { this.pending = {resolve, reject}; });
+  }
+  starve() { Object.assign(this, {readyState: 2, networkState: 2}); }
+  feed() { Object.assign(this, {readyState: 4, networkState: 1}); this.dispatchEvent(new Event('canplay')); }
+  interrupt() { this.pending?.reject(Object.assign(new Error('The play() request was interrupted'), {name: 'AbortError'})); this.pending = null; }
+  pause() { super.pause(); this.interrupt(); }
+  load() { super.load(); this.interrupt(); }
+  get currentTime() { return super.currentTime; }
+  set currentTime(value) { super.currentTime = Math.min(value, 30); this.left = this.seekMs; }
+  get ended() { return this.position >= 30; }
+  pass(ms) {
+    if (this.seeking) { if ((this.left -= ms) <= 0) this.arrive(); return; }
+    if (this.paused || this.readyState < 3) return;
+    this.pending?.resolve(); this.pending = null;
+    const step = !this.muted && (this.ran === 0 || this.ran === 50);
+    if (step || this.ran >= (this.muted ? 70 : this.soundMs)) this.position += ms / 1000 * this.playbackRate;
+    this.ran += ms;
+    if (this.ended) { this.position = 30; this.paused = true; this.dispatchEvent(new Event('ended')); }
+  }
+}
 class Element {
   constructor() { this.dataset = {}; this.hidden = false; this.textContent = ''; this.names = new Set(); }
   get classList() {
@@ -41,8 +72,8 @@ class Element {
 }
 // A test that failed half-way must not leave a camera waiting for its picture for ever.
 let views = [];
-afterEach(() => { for (const view of views) view.release(); views = []; mock.timers.reset(); });
-function setup(cameras = 1, offsets = []) {
+afterEach(() => { for (const view of views) view.release(); views = []; mock.timers.reset(); mock.restoreAll(); });
+function setup(cameras = 1, offsets = [], Kind = Video) {
   mock.timers.enable({apis: ['setTimeout']}); // time passes when the test says so
   const requests = serveFrames(); frames = [];
   const messages = [], times = [];
@@ -51,7 +82,7 @@ function setup(cameras = 1, offsets = []) {
   const sources = Array.from({length: cameras}, (_, index) =>
     ({camera_id: `cam${index}`, offset_sec: offsets[index] ?? 0, duration_sec: 30, fps: FPS, frame_count: 900}));
   playback.setViews(sources.map((source, index) => new CameraView(index, source,
-    {root: new Element(), video: new Video(), still: Object.assign(new Element(), {hidden: true}), caption: new Element(), notice: new Element()}, playback.viewHooks())));
+    {root: new Element(), video: new Kind(), still: Object.assign(new Element(), {hidden: true}), caption: new Element(), notice: new Element()}, playback.viewHooks())));
   playback.compare = cameras > 1; views = playback.views;
   playback.layout(); playback.load({extent: [-5, 35], sources});
   return {playback, messages, requests, times, views: playback.views, videos: playback.views.map(view => view.video)};
@@ -63,6 +94,22 @@ async function started(...cameras) {
   mock.timers.tick(200); for (const request of all.requests) request.answer();
   await settle(); all.requests.length = 0; for (const video of all.videos) video.seeks.length = 0;
   return all;
+}
+// A match with moving pictures. pass() lets the time go on and looks at the cameras every 10 ms, until it has seen enough.
+async function screening(offsets = [0]) {
+  let now = 1e6; mock.method(performance, 'now', () => now);
+  const all = await started(offsets.length, offsets, Film), {playback, videos} = all;
+  const pass = async (milliseconds, look = () => {}) => {
+    for (const end = now + milliseconds; now < end;) {
+      now += 10; mock.timers.tick(10); for (const video of videos) video.pass(10);
+      const due = frames; frames = []; for (const callback of due) callback();
+      await settle(); if (look() === true) return;
+    }
+  };
+  // how far each camera is ahead of the sound, in seconds
+  const ahead = () => videos.map((video, i) => (video.position - offsets[i]) - (playback.master.position - offsets[playback.selected]));
+  const together = () => videos.every(video => !video.paused) && ahead().every(gap => Math.abs(gap) < 0.012);
+  return {...all, pass, ahead, together};
 }
 const seekOf = frame => (frame + 0.5) / FPS;
 function serveFrames() {
@@ -177,18 +224,17 @@ test('a paused video that gets no data is loaded again, and the server shows the
 
 test('a playing match goes on by itself after a connection got lost', async () => {
   for (const lost of [0, 1]) {
-    const {playback, times, messages, videos} = await started(2); playback.setRate(2);
-    let interrupt; videos[lost].starting = new Promise((_, no) => { interrupt = no; });
-    void playback.play(); await settle(); if (lost) frames.at(-1)();
-    videos[lost].starting = undefined;
-    for (const video of videos) video.position = 5;
-    if (lost) frames.at(-1)(); else playback.time = 5;
-    Object.assign(videos[lost], {...HUNGRY, readyState: 2}); wait(2200);
-    interrupt(new Error('interrupted by a new load request')); await settle();
+    const {playback, messages, videos, pass, together} = await screening([0, 2]);
+    playback.setRate(2); void playback.play(); await pass(1000); assert.ok(together());
+    const before = videos[0].position;
+    videos[lost].starve(); await pass(2300);
     assert.deepEqual(videos.map(({loads}) => loads), lost ? [0, 1] : [1, 0]);
-    assert.deepEqual(videos.map(({paused, playbackRate}) => [paused, playbackRate]), [[false, 2], [false, 2]]);
-    assert.deepEqual([videos[lost].seeks.at(-1), times.at(-1), messages], [5, [5, true], []]);
-    playback.pause(); mock.timers.reset();
+    const passed = videos[0].position - before;
+    if (lost) assert.ok(passed > 4.5, 'nobody waits for a camera that is only looked at'); else assert.ok(passed < 0.1);
+    videos[lost].feed(); await pass(1500);
+    assert.ok(together() && playback.playing); assert.deepEqual(videos.map(video => video.playbackRate), [2, 2]);
+    assert.deepEqual(messages, []);
+    playback.pause(); mock.timers.reset(); mock.restoreAll();
   }
 });
 
@@ -379,13 +425,13 @@ test('a clip ends on its last own picture and can start over', async () => {
   video.present(0);
   playback.playRange(2, 3); await settle();
   assert.equal(video.seeks.at(-1), 2);
-  video.present(60); video.position = 2.95; frames.at(-1)();
+  video.present(60); await settle(); video.position = 2.95; frames.at(-1)();
   assert.equal(playback.playing, true);
   video.position = 2.99; frames.at(-1)();
   assert.equal(playback.playing, false);
   assert.equal(times.at(-1)[0], 3 - 1 / FPS, 'the end time itself belongs to the next picture');
   video.present(89);
-  playback.playRange(2, 3, true); await settle(); video.present(60);
+  playback.playRange(2, 3, true); await settle(); video.present(60); await settle();
   video.position = 2.99; frames.at(-1)();
   assert.equal(playback.playing, true); assert.equal(video.seeks.at(-1), 2);
   playback.seek(10);
@@ -404,13 +450,10 @@ test('a rejected start of an earlier playback does not stop the new one', async 
 });
 
 test('a rejected start of an earlier follower does not stop the new playback', async () => {
-  const {playback, messages, videos} = setup(2);
-  videos.forEach(video => video.present(0));
-  let reject; videos[1].starting = new Promise((_, no) => { reject = no; });
-  await playback.play(); playback.pause(); videos[1].starting = Promise.resolve();
-  await playback.play();
-  reject(new Error('interrupted by seek')); await settle();
-  assert.equal(playback.playing, true); assert.deepEqual(messages, []);
+  const {playback, messages, videos, pass, together} = await screening([0, 0]);
+  void playback.play(); await pass(1000, () => videos[1].pending !== null);
+  playback.pause(); void playback.play(); await pass(1000);
+  assert.ok(playback.playing && together()); assert.deepEqual(messages, []);
 });
 
 test('a failure of the current playback is reported', async () => {
@@ -429,6 +472,8 @@ test('a video the browser cannot decode is replaced by server pictures', async (
   playback.stopAt(2); for (const request of requests) { request.answer(); await settle(); } // also those that follow
   assert.deepEqual([requests.at(-1).url, view.root.dataset.frame, view.root.dataset.picture], ['api/frame/0/60', 60, 'server']);
   assert.match(view.caption.textContent, /サーバーの画像/);
+  video.readyState = 0; video.starting = Promise.reject(new Error('no supported source')); playback.play(); mock.timers.tick(100); await settle();
+  assert.equal(playback.playing, false, 'it does not wait for ever'); assert.match(messages.at(-1), /no supported source/);
 });
 
 test('only cameras on screen are streamed, and switching never blanks the screen', () => {
@@ -469,18 +514,154 @@ test('only a playing video reads far ahead, so that a paused one leaves the conn
   playback.pause(); assert.equal(video.preload, 'metadata');
 });
 
+test('playing leaves the connections to the videos, even if the server is still getting ready', async () => {
+  const {playback, requests, messages, videos} = await started(2);
+  playback.stopAt(10); for (const video of videos) video.present(300); mock.timers.tick(200);
+  assert.equal(requests.length, 2, 'for small steps from here');
+  void playback.play(); await settle();
+  assert.deepEqual(requests.map(({signal}) => signal.aborted), [true, true]);
+  playback.stopAt(12); for (const video of videos) video.present(360); mock.timers.tick(200);
+  assert.equal(requests.length, 4, 'and it gets ready again where the match stops');
+  assert.deepEqual([requests[2].signal.aborted, messages], [false, []]);
+});
+
+test('after every start and skip the pictures of all cameras run with the sound', async () => {
+  const {playback, videos, pass, ahead, together} = await screening([0, 1, 2, 3]);
+  videos.forEach((video, i) => { video.seekMs = 100 + 25 * i; });
+  for (const soundMs of [60, 300, 500]) {
+    videos[0].soundMs = soundMs; void playback.play(); // every camera shows the place already
+    await pass(1500, () => { assert.ok(ahead().every(gap => gap < 0.001 && gap > -0.12), `not with the sound: ${ahead()}`); });
+    assert.ok(together()); playback.pause(); await pass(100);
+  }
+  void playback.play(); await pass(1500);
+  for (const soundMs of [60, 300, 500]) {
+    videos[0].soundMs = soundMs;
+    for (const to of [10, 5, 20]) {
+      playback.seek(to); let begin = null, worst = 0, soon = 0;
+      await pass(1500, () => {
+        if (begin === null && !videos[0].paused) begin = playback.time;
+        const apart = Math.max(...ahead().map(Math.abs)); worst = Math.max(worst, apart);
+        if (videos[0].position > to + 0.15) soon = Math.max(soon, apart); // the sound runs for 0.13 s
+      });
+      assert.equal(begin, to, 'nothing is left out');
+      assert.ok(worst <= 0.101 && soon < 1 / FPS, `${worst} s from the sound that starts after ${soundMs} ms, soon ${soon} s`);
+      assert.ok(together(), `not together: ${ahead()}`);
+    }
+  }
+});
+
+test('a slow camera joins the others, which do not wait for it', async () => {
+  const {playback, videos, pass, ahead, together} = await screening([0, 0]);
+  void playback.play(); await pass(1000);
+  videos[1].seekMs = 900; playback.seek(10);
+  await pass(190); assert.equal(videos[0].paused, true, 'a moment, as it is nicer to start together');
+  await pass(20); assert.equal(videos[0].paused, false);
+  await pass(4000, () => assert.ok(videos[1].paused || videos[1].seeking || Math.abs(ahead()[1]) <= 0.4));
+  assert.ok(together(), String(ahead()));
+  assert.ok(videos[1].seeks.length < 5, 'it aims far enough ahead to get there in time');
+});
+
+test('the others wait while the sound has to wait for data', async () => {
+  const {playback, videos, messages, pass, ahead, together} = await screening([0, 0]);
+  void playback.play(); await pass(1000); const seeks = videos[1].seeks.length;
+  videos[0].starve(); await pass(10); await pass(800, () => assert.ok(videos[1].paused && Math.abs(ahead()[1]) < 1 / FPS));
+  videos[0].feed(); await pass(1000);
+  assert.ok(together()); assert.equal(videos[1].seeks.length, seeks, 'nothing has to be looked for again');
+  assert.deepEqual(messages, []);
+});
+
+test('of several quick skips only the last place is looked for', async () => {
+  const {playback, videos, pass, together} = await screening([0, 1]);
+  void playback.play(); await pass(1000); for (const video of videos) video.seeks.length = 0;
+  for (const to of [10, 11, 12, 13]) { playback.seek(to); await pass(30); }
+  await pass(1000); assert.ok(together());
+  assert.deepEqual(videos.map(video => video.seeks), [[10, 13], [11.1, 14.1]]);
+});
+
+// The browser's queue of sound gets longer on a busy computer, and only a new start of every video that was heard ends it.
+test('when the sound starts later and later, the videos that were heard are loaded again', async () => {
+  const {playback, videos, views, requests, pass, together} = await screening([0, 0, 0]);
+  const queue = new Set(); // the videos that were heard share one queue, and it is given up with the last of them
+  for (const video of videos) {
+    video.soundMs = 60;
+    video.play = () => { if (!video.muted) queue.add(video); return Film.prototype.play.call(video); };
+    video.load = () => {
+      Film.prototype.load.call(video);
+      if (queue.delete(video) && queue.size === 0) for (const other of videos) other.soundMs = 60;
+    };
+  }
+  void playback.play(); await pass(1000); playback.select(1); await pass(1000); // the second one is heard now
+  let slowest = 0;
+  for (let skip = 0; skip < 12; skip++) {
+    for (const video of videos) video.soundMs += 50;
+    const {loads} = videos[1]; playback.seek(5 + skip);
+    if (videos[1].loads > loads) {
+      assert.deepEqual([views[1].still.hidden, views[1].still.image.copyOf], [false, videos[1]], 'the picture stays on screen');
+      assert.equal(views[1].root.dataset.frame, undefined, 'without a number, as it may be newer than the last one reported');
+    }
+    slowest = Math.max(slowest, videos[1].soundMs); await pass(1000); assert.ok(together());
+    assert.equal(views[1].still.hidden, true);
+  }
+  assert.ok(slowest <= 60 + 200 + 2 * 50, `the sound was ${slowest} ms late`);
+  // The same where the match stops, and there the number has to be that of the picture.
+  playback.seek(20); await pass(1000); videos[1].soundMs = 500; playback.seek(21); await pass(1000);
+  const {loads} = videos[1]; videos[1].report(Math.round(videos[1].position * FPS)); playback.pause();
+  assert.deepEqual([videos[1].loads, views[1].still.hidden, views[1].root.dataset.frame], [loads + 1, false, undefined]);
+  const frame = Math.round(playback.time * FPS); videos[1].present(frame);
+  assert.deepEqual([views[1].still.hidden, views[1].root.dataset.frame, views[1].root.dataset.picture], [true, frame, 'video']);
+  assert.deepEqual(videos.map(({loads}) => loads), [1, 3, 0], 'only what is in the queue is loaded again');
+  assert.deepEqual(requests, [], 'the server is not bothered');
+});
+
+test('a match without sound is never loaded again', async () => {
+  const {playback, videos, pass} = await screening([0]); playback.setSound(true, 0.7);
+  void playback.play(); await pass(500); playback.setSound(false, 0.7); videos[0].soundMs = 400;
+  for (const to of [5, 10, 15]) { playback.seek(to); await pass(1000); }
+  assert.equal(videos[0].loads, 0, 'its quick starts are no measure for those with sound');
+});
+
+test('a camera that has to wait again right after its start does not end the playback', async () => {
+  const {playback, videos, messages, pass, together} = await screening([0, 0]);
+  void playback.play();
+  await pass(1000, () => videos[1].pending !== null); assert.notEqual(videos[1].pending, null);
+  for (const video of videos) video.starve(); // both of them need data at this very moment
+  await pass(500); assert.equal(videos[1].paused, true);
+  for (const video of videos) video.feed(); await pass(1000);
+  assert.ok(playback.playing && together()); assert.deepEqual(messages, []);
+});
+
+test('a camera joins at the right place, however long ago its last jump was', async () => {
+  const {playback, videos: [, video], pass, together} = await screening([0, -3]); // it starts recording 3 s later
+  for (const played of [false, true]) {
+    if (played) { playback.stopAt(5); void playback.play(); await pass(500); playback.seek(8); await pass(500); playback.pause(); await pass(5000); }
+    playback.stopAt(10); playback.stopAt(1); await pass(500); // on the way to a picture when there is none any more
+    void playback.play(); video.seeks.length = 0; await pass(4000);
+    assert.ok(together()); assert.ok(video.seeks.length && video.seeks.every(to => to >= 0 && to < 1), String(video.seeks));
+    playback.pause();
+  }
+});
+
+test('a camera whose recording ends first keeps its last picture', async () => {
+  const {playback, views, videos: [, video], pass} = await screening([0, 3]);
+  playback.stopAt(20); await pass(500); void playback.play(); await pass(500);
+  for (const to of [26, 26.93]) { // the second place is so near the end that waiting ahead of it means waiting at the end
+    playback.seek(to); await pass(1500, () => { assert.ok(video.position > 28.9, `at ${video.position}`); });
+    assert.deepEqual([playback.playing, views[1].root.classList.contains('outside')], [true, true]);
+  }
+});
+
 test('following cameras close small gaps smoothly and jump over large ones', async () => {
   const {playback, views, videos} = setup(2, [0, 1]);
   videos[0].present(0); videos[1].present(30);
-  await playback.play(); await settle();
+  await playback.play(); await settle(); videos[1].paused = false; views[1].prepared = false;
   const follow = position => { videos[1].position = position; videos[1].seeking = false; playback.follow(views[1]); };
   videos[0].position = playback.time = 10; videos[1].seeks.length = 0;
-  follow(10.95);
-  assert.ok(Math.abs(videos[1].playbackRate - 1.05) < 1e-9, 'behind: slightly faster');
-  follow(11.3); assert.equal(videos[1].playbackRate, 0.88);
+  follow(10.95); assert.ok(Math.abs(videos[1].playbackRate - 1.4) < 1e-9, 'behind: faster');
+  follow(11.05); assert.ok(Math.abs(videos[1].playbackRate - 0.6) < 1e-9, 'ahead: slower');
+  follow(10.7); assert.equal(videos[1].playbackRate, 1.5); follow(11.3); assert.equal(videos[1].playbackRate, 0.5);
   follow(11.004); assert.equal(videos[1].playbackRate, 1);
   assert.deepEqual(videos[1].seeks, []);
-  follow(12); assert.deepEqual(videos[1].seeks, [11]);
+  follow(12); assert.deepEqual([videos[1].seeks, videos[1].paused], [[11.1], true], 'a little ahead, to be ready in time');
   playback.time = 29.5; playback.follow(views[1]);
   assert.ok(videos[1].paused && views[1].root.classList.contains('outside'), 'its recording has ended');
 });
