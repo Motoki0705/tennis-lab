@@ -13,6 +13,8 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from src.utils.geometry.image_size import ResizeMapping
+
 from .confidence_homography import _has_support
 from .homography import COURT_HOMOGRAPHY_EDGES, court_template_xy
 from .line_evidence import FloatArray, LineEvidence, clip_segments, line_residuals
@@ -193,12 +195,14 @@ def assess_court_quality(
     *,
     image_size_hw: tuple[int, int],
     config: CourtQualityConfig,
+    image_from_line: ResizeMapping | None = None,
     evaluation_size_hw: tuple[int, int] | None = None,
     template_xy: NDArray[np.floating] | None = None,
 ) -> CourtQuality:
     """Assess one image-only H without using camera identity or a reference.
 
-    All distances are source pixels. ``evaluation_size_hw`` supplies a common
+    All distances are source pixels. ``image_from_line`` is required when LINE is
+    not on the image grid. ``evaluation_size_hw`` supplies a common
     original-image diagonal for region comparisons, never a GT-based threshold.
     The covariance uses complete template queries, including off-image corners;
     visibility is not a reason to fail, insufficient constraints are.
@@ -231,7 +235,8 @@ def assess_court_quality(
     if supported_kp.sum() < 4 or not _has_support(template[supported_kp], raw[supported_kp]):
         reasons.append("insufficient_independent_keypoints")
     try:
-        evidence = LineEvidence.from_probability(line_probability, image_size_hw)
+        evidence = LineEvidence.from_probability(
+            line_probability, image_size_hw, image_from_line=image_from_line)
     except ValueError as error:
         if str(error) != "insufficient_or_diffuse_line_evidence":
             raise

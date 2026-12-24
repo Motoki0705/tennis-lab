@@ -10,6 +10,7 @@ from src.tasks.court_detection.geometry.quality import (
 )
 from tests.unit.tasks.court_detection.geometry.test_hybrid_homography import (
     EDGES,
+    native_scene,
     scene,
 )
 
@@ -47,6 +48,17 @@ def test_one_line_cannot_certify_a_homography_even_with_exact_raw_points() -> No
         image_size_hw=(320, 320), template_xy=template, config=CourtQualityConfig())
     assert not quality.accepted
     assert "insufficient_line_distribution" in quality.reasons
+
+
+def test_native_line_is_scored_at_its_image_position() -> None:
+    template, truth, native, mapping = native_scene()
+    matrix, _ = cv2.findHomography(template, truth, method=0)
+    quality = assess_court_quality(matrix, truth, np.ones(14, bool), native, image_size_hw=(1280, 1280),
+        image_from_line=mapping, template_xy=template, config=CourtQualityConfig())
+    assert quality.accepted, quality.diagnostics()
+    line = quality.metrics["line"]
+    assert isinstance(line, dict)
+    assert line["reverse_rms_px"] < .6  # The exact court is 1.5 px away under the other pixel convention.
 
 
 def test_wrong_visible_marking_is_not_hidden_by_an_average_support() -> None:

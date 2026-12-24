@@ -175,4 +175,5 @@ def test_dense_only_checkpoint_and_training_share_long_side_geometry(
                                        require_pose=False)._sample_once((width, height))
         assert prepared.images.shape[-2:] == plan.output_size_hw
         assert prepared.content_size_hw == plan.content_size_hw
-        assert prepared.source_from_model_xy == pytest.approx((max(width, height) / 512,) * 2)
+        assert prepared.source_from_model.scale_xy == pytest.approx((max(width, height) / 512,) * 2)
+        assert prepared.source_from_model.offset_xy == (0, 0)
