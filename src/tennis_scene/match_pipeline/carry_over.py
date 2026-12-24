@@ -167,20 +167,28 @@ class CarriedMatch:
             "reconstruction_checksums_sha256": self.inventory.reconstruction_checksums_sha256,
         }
 
-    def _copy(self, output: MatchLayout, path: Path) -> Path:
-        reference = self.inventory.reference(path)
-        destination: Path = output.root / reference["path"]
-        copy_verified(path, destination, reference["sha256"], output)
-        return destination
+    def _copy(self, output: MatchLayout, *paths: Path) -> dict[Path, str]:
+        """Copy published files and return the new paths with their checksums."""
+        copies = {}
+        for path in paths:
+            reference = self.inventory.reference(path)
+            destination = output.root / reference["path"]
+            copy_verified(path, destination, reference["sha256"], output)
+            copies[destination] = reference["sha256"]
+        return copies
 
     def labels(self, output: MatchLayout) -> StageResult:
         """Carry the labels that name clips, frames and events, not tracked players."""
         source = self.source
-        files = [self._copy(output, source.evaluation_splits_json)]
-        for name in source.clip_names():
-            path = source.evaluation_dir / INDEPENDENT_EVENTS / f"{name}.json"
-            if path.exists():
-                files.append(self._copy(output, path))
+        events = (
+            source.evaluation_dir / INDEPENDENT_EVENTS / f"{name}.json"
+            for name in source.clip_names()
+        )
+        files = self._copy(
+            output,
+            source.evaluation_splits_json,
+            *(path for path in events if path.exists()),
+        )
         # Later reviews edit this file, so it stays outside the stage receipt.
         review = output.point_outcome_review_json
         if source.point_outcome_review_json.exists() and not review.exists():
@@ -192,7 +200,7 @@ class CarriedMatch:
         ):
             if path.exists():
                 self.inventory.verify_file(path)
-        return StageResult(tuple(files))
+        return StageResult(tuple(files), digests=files)
 
     def media(
         self, output: MatchLayout, plan: ClipExportPlan, settings: ExportSettings
@@ -200,24 +208,21 @@ class CarriedMatch:
         """Copy clips that the current edits, synchronization and size would export."""
         if not verify_existing_export(plan, settings):
             raise ValueError(f"{plan.clip_name}: the published match has no clip media")
-        return StageResult(
-            (
-                self._copy(output, self.source.clip_json(plan.clip_name)),
-                *(
-                    self._copy(
-                        output,
-                        self.source.clip_video(plan.clip_name, camera.camera_id),
-                    )
-                    for camera in plan.cameras
-                ),
-            )
+        files = self._copy(
+            output,
+            self.source.clip_json(plan.clip_name),
+            *(
+                self.source.clip_video(plan.clip_name, camera.camera_id)
+                for camera in plan.cameras
+            ),
         )
+        return StageResult(tuple(files), digests=files)
 
     def annotation(self, output: MatchLayout, clip: PreparedDatasetClip) -> StageResult:
         name, inputs = clip.inputs.record.clip_name, clip.inputs
         media = inputs.media_sha256
         positions, details = self._positions(output, name, media)
-        events = self._copy(output, self.source.ball_events_json(name))
+        (events,) = self._copy(output, self.source.ball_events_json(name))
         manifest = ClipManifest.load(inputs.clip_dir)
         load_ball_positions(positions, manifest, media_sha256=media)
         saved = read_event_annotation(events)
@@ -243,7 +248,8 @@ class CarriedMatch:
         if "annotation" not in metadata:
             added["annotation"] = {"model": document["created_by"], "effort": None}
         if not added:
-            return self._copy(output, path), {}
+            (copy,) = self._copy(output, path)
+            return copy, {}
         destination = output.ball_positions_json(name)
         write_json_atomic(destination, {**document, "metadata": {**metadata, **added}})
         return destination, {
@@ -269,12 +275,12 @@ class CarriedMatch:
     def court(self, output: MatchLayout) -> StageResult:
         pointer = self.source.shared_scene_dir / "court.json"
         pins = self.inventory.read_json(pointer)
-        files = [self._copy(output, pointer)]
-        files.extend(
-            self._copy(output, path)
-            for path in sorted(publication._court_files(self.source))
+        files = self._copy(
+            output, pointer, *sorted(publication._court_files(self.source))
         )
-        return StageResult(tuple(files), {key: pins[key] for key in ("court", "drift")})
+        return StageResult(
+            tuple(files), {key: pins[key] for key in ("court", "drift")}, files
+        )
 
     def observations(
         self,
@@ -426,7 +432,7 @@ class CarriedMatch:
         write_json_atomic(path, rebuilt.model_dump(mode="json"))
         files, checked = [path], read_player_identity_reference(output)
         if hitters.exists():
-            files.append(self._copy(output, hitters))
+            files.extend(self._copy(output, hitters))
             read_visual_hitter_reference(output, checked)
         return StageResult(
             tuple(files),

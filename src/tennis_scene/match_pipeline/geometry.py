@@ -27,7 +27,10 @@ from src.tennis_scene.pipeline.imports.external_ball_geometry import (
     read_prepared_geometry,
     require_match_side,
 )
-from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
+    InputSnapshot,
+    PreparedDatasetClip,
+)
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.recipes.assets import (
     declared_model_identities,
@@ -189,9 +192,13 @@ def seed_courts(
                 sum(row["matrix"] is not None for row in rows),
                 sum(bool(row["model_accepted"]) for row in rows),
             )
-    for clip in clips:
-        clip.inputs.snapshot.assert_unchanged()
-        clip.media.snapshot.assert_unchanged()
+    files = {
+        file
+        for clip in clips
+        for snapshot in (clip.inputs.snapshot, clip.media.snapshot)
+        for file in snapshot.files
+    }
+    InputSnapshot(tuple(files)).assert_unchanged()
     return StageResult(tuple(paths))
 
 

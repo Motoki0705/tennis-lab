@@ -1212,7 +1212,7 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
         assert model["assets"]["engine_0/engine.plan"]["sha256"] == hashlib.sha256(b"test plan").hexdigest()
 
     source = observed_inputs(cameras(), [[person()[None]]] * 3).source
-    clip = SimpleNamespace(
+    clip: Any = SimpleNamespace(
         inputs=SimpleNamespace(scene_dir=tmp_path / "scene"),
         media=SimpleNamespace(source=source),
     )
@@ -1387,7 +1387,35 @@ def test_resume_after_saving_match_inputs(
         state.run("match_inputs", prepare)
         assert state.complete("match_inputs")
         assert output.evaluation_splits_json.is_file()
+        MatchProgress(path, tmp_path, identity).run(
+            "match_inputs", lambda: pytest.fail("the saved inputs were not reused")
+        )
     assert {path: path.read_bytes() for path in output.annotation_files} == saved
+
+
+@pytest.mark.parametrize(
+    "changed,message",
+    [
+        ("source", "differs from its registered checksum"),
+        ("copy", "Copied match input changed"),
+    ],
+)
+def test_copied_recording_must_be_the_registered_one(
+    tmp_path: Path, changed: str, message: str
+) -> None:
+    source, output = (
+        MatchLayout(tmp_path / name / "match_001") for name in ("source", "output")
+    )
+    _source(source)
+    project, files = input_stage.input_snapshot(source, None)
+    match = source if changed == "source" else output
+    path = match.raw_video(CAMERAS[1])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"another recording")
+    with pytest.raises(ValueError, match=f"{message}.*{path.name}"):
+        input_stage.prepare_inputs(source, output, project, files)
+    assert output.raw_video(CAMERAS[1]).exists() == (changed == "copy")
+    assert not output.match_json.exists()
 
 
 @pytest.mark.system_deps
