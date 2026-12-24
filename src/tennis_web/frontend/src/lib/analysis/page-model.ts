@@ -7,9 +7,10 @@ import type { PositionAnalysis } from "@/lib/contract/position-analysis";
 import type { ShotPoseAnalysis } from "@/lib/contract/shot-pose";
 import type { ShotMetricTable } from "@/lib/contract/shot-analysis";
 import type { Game, MatchDetail, MatchResult, Point, ServeAnalysis, ShotAnalysisRow, SideId, TerminalCause } from "@/lib/contract/types";
-import { CAUSE_LABEL, pointCall, ROLE_LABEL, shotResultLabel, STROKE_LABEL } from "@/lib/format";
+import { CAUSE_LABEL, ROLE_LABEL, shotResultLabel, STROKE_LABEL } from "@/lib/format";
 import { formAnalysis, type FormAnalysis } from "./form";
 import { formationAnalysis, type FormationAnalysis } from "./formation";
+import { pointCall } from "./game-score";
 import { playerInsights, type PlayerInsight } from "./insights";
 import { keyNumbers, type KeyNumberId, type KeyNumberValue } from "./key-numbers";
 import { placement, type Placement } from "./placement";
@@ -97,6 +98,8 @@ export interface AnalysisPage {
   /** The match has no best estimate, so every value is the strict reading. */
   strictOnly: boolean;
   flow: FlowGame[];
+  /** Points that belong to none of `flow`: their game is unknown, or its counts disagree so it is not listed. */
+  unplacedPointIds: string[];
   points: PointView[];
   /** The match generation has shot analysis (the grid). */
   shotAnalysis: boolean;
@@ -151,7 +154,7 @@ function shotView(shot: Point["shots"][number], names: ReadonlyMap<string, strin
 function pointView(point: Point, games: ReadonlyMap<number, Game>, names: ReadonlyMap<string, string>): PointView {
   const game = point.gameIndex === null ? undefined : games.get(point.gameIndex);
   const gameLabel = point.gameIndex === null ? "ゲーム不明" : game?.isFinalGame ? "ファイナルゲーム" : `第${point.gameIndex + 1}ゲーム`;
-  const score = point.scoreBefore ? pointCall(point.scoreBefore, point.server?.side ?? null) : null;
+  const score = point.scoreBefore ? pointCall(point.scoreBefore, point.server?.side ?? null, game?.isFinalGame ?? null) : null;
   const finish = pointFinish(point);
   const players = new Set<string>();
   if (point.server?.playerId) players.add(point.server.playerId);
@@ -219,6 +222,7 @@ export function buildAnalysisPage({ match, shotRows, shotTable, serves, position
       index, server, winner, gamesAfter, isFinalGame,
       pointIds: points.filter((point) => point.gameIndex === index).map(({ id }) => id),
     })),
+    unplacedPointIds: points.filter((point) => point.gameIndex === null || !games.has(point.gameIndex)).map(({ id }) => id),
     points,
     shotAnalysis: shotTable !== null,
     form: { available: formAvailable },

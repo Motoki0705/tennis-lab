@@ -290,6 +290,59 @@ test("今日の3つ cites the player's own numbers and jumps to the section it c
   await expect(page.locator(`${target} h2`)).toBeFocused();
 });
 
+test("the name and value on a comparison mark stay on the screen, at both ends of the scale", async ({ page }) => {
+  await openAsFirstPlayer(page);
+  const width = page.viewportSize()!.width;
+  const marks = await page.getByTestId("comparison-scale").getByRole("button").all();
+  expect(marks.length).toBeGreaterThan(4);
+  for (const mark of marks) {
+    await mark.focus();
+    const tooltip = page.getByRole("tooltip");
+    const name = (await mark.getAttribute("aria-label"))!;
+    await expect(tooltip).toHaveText(name);
+    const box = (await tooltip.boundingBox())!;
+    expect(box.x, name).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, name).toBeLessThanOrEqual(width);
+    // The mark is still under its own text.
+    const at = (await mark.boundingBox())!;
+    expect(at.x + at.width / 2, name).toBeGreaterThanOrEqual(box.x - 1);
+    expect(at.x + at.width / 2, name).toBeLessThanOrEqual(box.x + box.width + 1);
+  }
+});
+
+test("the first tap on a comparison mark shows its name and value, and the next one hides them", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "a mouse shows them on hover");
+  await openAsFirstPlayer(page);
+  // Close values overlap. The selected player's mark is drawn last, so nothing covers it.
+  const mark = page.getByTestId("comparison-scale").first().getByRole("button").last();
+  const tooltip = page.getByRole("tooltip");
+  await mark.tap();
+  // The browser reports the emulated mouse as gone after the tap; the text has to outlast that.
+  await page.waitForTimeout(300);
+  await expect(tooltip).toHaveText((await mark.getAttribute("aria-label"))!);
+  await mark.tap();
+  await expect(tooltip).toHaveCount(0);
+});
+
+test("a mouse over a comparison mark shows its name and value until it leaves", async ({ page, isMobile }) => {
+  test.skip(isMobile, "a touch screen shows them on a tap");
+  await openAsFirstPlayer(page);
+  const mark = page.getByTestId("comparison-scale").first().getByRole("button").last();
+  const tooltip = page.getByRole("tooltip");
+  await mark.hover();
+  await expect(tooltip).toHaveText((await mark.getAttribute("aria-label"))!);
+  await page.mouse.move(0, 0);
+  await expect(tooltip).toHaveCount(0);
+});
+
+test("the pair marker of the flow is announced as the pair, not as a letter", async ({ page }) => {
+  await openAsFirstPlayer(page);
+  // The demo's first game is served by pair B, the second by pair A.
+  const servers = page.locator("#section-flow").getByRole("img");
+  await expect(servers.nth(0)).toHaveAccessibleName("ペアB");
+  await expect(servers.nth(1)).toHaveAccessibleName("ペアA");
+});
+
 test("game flow dots are drawn at 28px with a 44px press area", async ({ page }) => {
   await openAsFirstPlayer(page);
   const dot = page.locator("[data-point-dot]").first();

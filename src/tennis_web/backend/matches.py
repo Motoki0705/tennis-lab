@@ -80,6 +80,7 @@ from src.tennis_web.backend.player_names import (
     summary_with_display_names,
 )
 from src.tennis_web.backend.positioning import position_page, zone_populations
+from src.tennis_web.backend.public_ids import stored_id
 from src.tennis_web.backend.schemas import (
     EstimationMode,
     EstimationSource,
@@ -123,7 +124,6 @@ from src.tennis_web.backend.serves import serve_row
 from src.tennis_web.backend.shot_pose import (
     CourtEnds,
     court_ends,
-    shot_event_id,
     shot_pose_detail,
     shot_pose_page,
 )
@@ -527,7 +527,7 @@ def get_shot_pose(
     connection: Connection, account_id: UUID, match_id: int, shot: str, reads: MatchReads,
     estimation_mode: EstimationMode,
 ) -> ShotPoseDetail | None:
-    event_id = shot_event_id(shot)
+    event_id = stored_id("s", shot)
     if event_id is None:
         return None
     inputs = _shot_pose_inputs(connection, account_id, match_id, reads, estimation_mode)

@@ -60,6 +60,14 @@ export function groupMatchesByMonth<T extends OrderedMatch>(matches: readonly T[
   return [...groups.values()];
 }
 
+/** Registered names, with the players without one only counted: their display name is an internal ID. */
+function rosterText(players: MatchSummary["players"]): string | undefined {
+  const names = players.filter((player) => !player.nameIsPlaceholder).map((player) => player.displayName);
+  if (names.length === 0) return undefined;
+  const others = players.length - names.length;
+  return [...names, ...(others > 0 ? [`ほか${others}人`] : [])].join("・");
+}
+
 /** Sidebar entries: the day played, or the day it was added when that is unknown. */
 export function sidebarMatchGroups(matches: readonly (Pick<MatchSummary, "id" | "title" | "playedOn" | "importedAt"> &
   Partial<Pick<MatchSummary, "players">>)[]): SidebarMatchGroup[] {
@@ -70,7 +78,7 @@ export function sidebarMatchGroups(matches: readonly (Pick<MatchSummary, "id" | 
       id: m.id,
       title: m.title,
       href: matchPath(m.id),
-      roster: m.players?.map((player) => player.displayName).join("・"),
+      roster: m.players && rosterText(m.players),
       dateLabel: m.playedOn === null ? formatImportedOn(m.importedAt) : formatMonthDay(m.playedOn),
     })),
   }));

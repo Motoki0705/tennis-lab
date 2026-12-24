@@ -6,10 +6,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireApprovedAccess } from "@/lib/auth/access";
-import { logOut } from "@/lib/auth/actions";
 import { listMatches } from "@/lib/data";
 import { authRequired } from "@/lib/data/settings";
 import { sidebarMatchGroups } from "@/lib/navigation/match-groups";
+import { LogOutForm } from "./account-form";
 import { BrandMark } from "./brand";
 import { SidebarFeatures, SidebarMatches } from "./sidebar-nav";
 import { withBackendFeedback } from "./with-backend-feedback";
@@ -96,20 +96,20 @@ function SidebarAccount() {
   return withBackendFeedback(async () => {
     const { displayName } = await requireApprovedAccess();
     return (
-      <div className="flex items-center gap-2">
-        <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-sm font-medium text-secondary-foreground">
-          {Array.from(displayName)[0]}
-        </span>
-        <p className="min-w-0 flex-1 truncate text-sm font-medium" title={displayName}>
-          {displayName}
-        </p>
-        <form action={logOut}>
+      <LogOutForm>
+        <div className="flex items-center gap-2">
+          <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-sm font-medium text-secondary-foreground">
+            {Array.from(displayName)[0]}
+          </span>
+          <p className="min-w-0 flex-1 truncate text-sm font-medium" title={displayName}>
+            {displayName}
+          </p>
           <Button type="submit" variant="ghost" size="sm">
             <LogOut aria-hidden />
             ログアウト
           </Button>
-        </form>
-      </div>
+        </div>
+      </LogOutForm>
     );
   });
 }

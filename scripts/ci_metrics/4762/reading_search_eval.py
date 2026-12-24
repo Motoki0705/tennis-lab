@@ -117,7 +117,7 @@ def _knowledge(revision: str, destination: Path) -> str:
 
 def _parse_node(path: Path) -> Any:
     sys.path.insert(0, str(ROOT / SCRIPTS))
-    from kg_lib import parse_node  # type: ignore[import-not-found]
+    from kg_lib import parse_node
 
     return parse_node(path)
 

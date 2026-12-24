@@ -16,10 +16,9 @@
  * counted.
  */
 import type { Game, Point, PointScore, SideId } from "@/lib/contract/types";
+import { POINTS_TO_WIN } from "./game-score";
 import { pointFinish } from "./point-finish";
 import type { Share } from "./small-sample";
-
-const POINTS_TO_WIN = { regular: 4, final: 7 } as const;
 
 /** Before this point, could either side win the game with it, or is it deuce? */
 export function isImportantScore(points: PointScore["points"], finalGame: boolean): boolean {

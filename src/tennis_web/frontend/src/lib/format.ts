@@ -1,6 +1,5 @@
 import type {
   MetricUnit,
-  PointScore,
   ServeCourse,
   Shot,
   ShotRole,
@@ -72,20 +71,6 @@ export function formatValue(value: number, unit: MetricUnit): string {
     case "m":
       return value.toFixed(2);
   }
-}
-
-const POINT_CALL = ["0", "1", "2", "3"];
-
-/** Soft tennis point call, e.g. "2-1" or "デュース". */
-export function pointCall(score: PointScore, serverSide: SideId | null): string {
-  const a = score.points.A;
-  const b = score.points.B;
-  if (a >= 3 && b >= 3) {
-    if (a === b) return "デュース";
-    const lead: SideId = a > b ? "A" : "B";
-    return serverSide === null ? `アドバンテージ${lead}` : lead === serverSide ? "アドバンテージサーバー" : "アドバンテージレシーバー";
-  }
-  return `${POINT_CALL[a] ?? a}-${POINT_CALL[b] ?? b}`;
 }
 
 export function formatDate(iso: string | null): string {

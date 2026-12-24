@@ -8,13 +8,17 @@ import { AnalysisSection } from "./section";
 
 /** The player's own errors by kind, as one bar; a part opens those points. */
 export function Losses({ page, player, open }: { page: AnalysisPage; player: PlayerCard; open: OpenDrawer }) {
-  const { kinds, lost, estimated } = page.byPlayer[player.id].losses;
+  const { kinds, lost, unattributed, estimated } = page.byPlayer[player.id].losses;
   const total = kinds.reduce((sum, kind) => sum + kind.pointIds.length, 0);
   return (
     <AnalysisSection id="losses" title="どう失点したか" estimated={estimated}
-      aside={lost === null ? undefined : `ペアの失点 ${lost}点のうち自分のミス ${total}点`}>
+      aside={lost === null ? undefined : `${unattributed.all > 0 ? "終わり方がわかった" : ""}ペアの失点 ${lost}点のうち自分のミス ${total}点`}>
       {total === 0 ? (
-        <p className="rounded-2xl border border-dashed bg-card p-4 text-sm text-muted-foreground">この試合で{player.name}のミスで終わったポイントはありません。</p>
+        <p className="rounded-2xl border border-dashed bg-card p-4 text-sm text-muted-foreground">
+          {unattributed.all === 0
+            ? `この試合で${player.name}のミスで終わったポイントはありません。`
+            : `終わり方がわかったポイントに、${player.name}のミスで終わったものはありません。終わり方がわからないポイントが${unattributed.all}点あります。`}
+        </p>
       ) : (
         <div className="flex flex-col gap-2 rounded-2xl border bg-card p-4">
           <div className="flex h-10 w-full gap-0.5 overflow-hidden rounded-lg" role="group" aria-label={`${player.name}のミスの内訳`}>
