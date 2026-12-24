@@ -83,7 +83,7 @@ export function GameFlow({ page, player, open }: { page: AnalysisPage; player: P
             ))}
             {page.unplacedPointIds.length > 0 && (
               <li className="flex min-w-[4.5rem] flex-col items-center gap-1.5 rounded-xl border border-dashed px-1 py-2" data-testid="flow-unplaced">
-                <span className="text-[11px] text-muted-foreground">ゲーム不明</span>
+                <span className="text-[11px] text-muted-foreground">確定できない</span>
                 <div className="grid grid-flow-col grid-rows-5 place-items-center">{dots(page.unplacedPointIds)}</div>
               </li>
             )}

@@ -12,7 +12,7 @@ export function Losses({ page, player, open }: { page: AnalysisPage; player: Pla
   const total = kinds.reduce((sum, kind) => sum + kind.pointIds.length, 0);
   return (
     <AnalysisSection id="losses" title="どう失点したか" estimated={estimated}
-      aside={lost === null ? undefined : `${unattributed.lost ? "終わり方がわかった" : ""}ペアの失点 ${lost}点のうち自分のミス ${total}点`}>
+      aside={lost === null ? undefined : `${unattributed.all > 0 ? "終わり方がわかった" : ""}ペアの失点 ${lost}点のうち自分のミス ${total}点`}>
       {total === 0 ? (
         <p className="rounded-2xl border border-dashed bg-card p-4 text-sm text-muted-foreground">
           {unattributed.all === 0

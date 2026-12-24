@@ -525,7 +525,7 @@ test("試合の流れ draws every point once: those of an unknown or unlisted ga
   for (const page of pages) {
     const drawn = dots(page);
     assert.deepEqual([drawn.listed.toSorted(), drawn.unplaced], [page.points.map(({ id }) => id).toSorted(), []]);
-    assert.doesNotMatch(drawn.text, /ゲーム不明/);
+    assert.doesNotMatch(drawn.text, /確定できない/);
     // The dashed dots are explained only when a point has no known winner.
     assert.equal(drawn.text.includes("勝敗不明"), page.points.some(({ winnerSide }) => winnerSide === null));
   }
@@ -538,7 +538,7 @@ test("試合の流れ draws every point once: those of an unknown or unlisted ga
     const drawn = dots(page);
     assert.deepEqual(drawn.unplaced, ids);
     assert.deepEqual([...drawn.listed, ...drawn.unplaced].toSorted(), page.points.map(({ id }) => id).toSorted());
-    assert.match(drawn.text, /ゲーム不明/);
+    assert.match(drawn.text, /確定できない/);
   }
 });
 
@@ -557,6 +557,8 @@ test("どう失点したか says there is no own error only when every ending is
   assert.doesNotMatch(unknown, /この試合で/);
   assert.ok(unknown.includes("終わり方がわからないポイントが40点あります"));
   assert.ok(unknown.includes("終わり方がわかったペアの失点 0点"));
+  // A point with no known winner may be one more lost point, so the total is not stated as complete either.
+  assert.ok(text({ lost: 27, unattributed: { all: 15, lost: 0 } }).includes("終わり方がわかったペアの失点 27点"));
 });
 
 test("every drawer link of every player opens a point of the page, and a linked shot is one of its shots", () => {
