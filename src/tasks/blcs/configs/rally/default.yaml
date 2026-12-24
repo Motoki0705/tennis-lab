@@ -1,7 +1,10 @@
 # Initial condition ranges
 z_range: [0.8, 1.4]
+# Spin of returns, in rad/s about the court axes (x along the net, y along the
+# sidelines, z up). Returns fly both ways, so a range that is not symmetric about
+# zero would push every bounce toward the same sideline.
 spin_x_range: [-200.0, 200.0]
-spin_y_range: [-80.0, -40.0]
+spin_y_range: [-80.0, 80.0]
 spin_z_range: [-200.0, 200.0]
 
 # Simulation parameters
