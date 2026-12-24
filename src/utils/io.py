@@ -141,7 +141,19 @@ def utc_now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
+_JSON_LEAVES = frozenset({str, int, float, bool, type(None)})
+
+
 def json_value(value: Any) -> Any:
+    """Convert a value to new plain JSON containers, with arrays as nested lists."""
+    # Large documents consist almost only of these types, so they come first.
+    kind = type(value)
+    if kind in _JSON_LEAVES:
+        return value
+    if kind is dict:
+        return {str(k): json_value(v) for k, v in value.items()}
+    if kind is list:
+        return [json_value(v) for v in value]
     if isinstance(value, Path):
         return str(value)
     if isinstance(value, np.ndarray):

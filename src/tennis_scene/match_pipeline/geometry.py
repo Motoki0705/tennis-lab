@@ -344,6 +344,7 @@ def observe(
         )
     executor = PlanExecutor(ExecutionPlan(runs), batching=BatchConfig())
     executor.run()
+    court.verify()
     return StageResult(
         tuple(
             path

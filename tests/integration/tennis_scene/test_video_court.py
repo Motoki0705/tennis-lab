@@ -14,6 +14,9 @@ import numpy as np
 import pytest
 
 from src.tennis_scene.evaluation.ball3d.court import court_views_from_diagnostics
+from src.tennis_scene.pipeline.components.court.court_calibration import (
+    CourtCalibrationOutput,
+)
 from src.tennis_scene.pipeline.imports.fixed_geometry import FixedGeometryImporter
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     prepare_clip_source,
@@ -24,6 +27,7 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     completed_annotation,
     publish_annotation,
 )
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
 from src.tennis_scene.pipeline.recipes.standard import (
@@ -37,6 +41,7 @@ from src.tennis_scene.pipeline.runtime.execution_plan import (
 )
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.video_court.estimator import PROFILE
 from src.tennis_scene.pipeline.video_court.prepare import prepare_video_court
 from src.tennis_scene.pipeline.video_court.store import VideoCourtStore
@@ -215,6 +220,34 @@ def test_corruption_is_rejected_even_with_complete_clip_cache_and_records_failur
     assert json.loads((root / 'run.json').read_text())['status'] == 'failed'
 
 
+def test_clips_use_the_court_verified_when_it_was_loaded_without_reading_its_store_again(tmp_path, monkeypatch):
+    pipeline, _, sources, docs, store, artifact = shared_fixture(tmp_path, monkeypatch)
+    store.root.rename(tmp_path / 'moved')
+    specs = []
+    for i, source in enumerate(sources):
+        nodes = standard_definition(pipeline.config, source, code_identity=pipeline.code_identity,
+                                    overrides=pipeline.components, video_court=artifact)
+        specs.append(ClipExecution(source.clip_id, nodes, ClipStore(tmp_path / f'clip-{i}', json_value(source)),
+                                   targets=('court_calibration',)))
+    executor = PlanExecutor(ExecutionPlan(specs))
+    executor.run()
+    for spec in specs:
+        observed = spec.store.load(executor.plan.references[spec.clip_id, 'court_calibration'],
+                                   ArtifactCodec(CourtCalibrationOutput))
+        for camera, shared in zip(CAMERAS, observed.court.diagnostics['shared_courts'], strict=True):
+            assert (shared['camera_id'], shared['artifact_digest']) == (camera, document_digest(docs[camera]))
+    with pytest.raises(FileNotFoundError):
+        artifact.verify()
+
+
+def test_verify_notices_a_court_that_was_changed_after_loading(tmp_path, monkeypatch):
+    _, _, _, _, _, artifact = shared_fixture(tmp_path, monkeypatch)
+    artifact.verify()
+    artifact.cameras['cam1']['matrix'][0][2] += 10
+    with pytest.raises(ValueError, match='changed in memory'):
+        artifact.verify()
+
+
 @pytest.mark.parametrize('failure', ['no_h', 'drift', 'tolerance'])
 def test_failed_camera_never_calls_clip_detector_or_uses_another_camera(tmp_path, monkeypatch, failure):
     pipeline, paths, _, docs, store, _ = shared_fixture(tmp_path, monkeypatch)
@@ -237,7 +270,7 @@ def test_failed_camera_never_calls_clip_detector_or_uses_another_camera(tmp_path
 
 @pytest.mark.parametrize('change', ['video', 'clip', 'camera', 'content', 'size', 'frames'])
 def test_source_identity_mismatch_fails_before_court_execution(tmp_path, monkeypatch, change):
-    _, _, sources, _, _, artifact = shared_fixture(tmp_path, monkeypatch)
+    pipeline, _, sources, _, _, artifact = shared_fixture(tmp_path, monkeypatch)
     source = sources[0]
     if change in {'video', 'clip'}:
         source = replace(source, clip_id='other/clip_000' if change == 'video' else 'match_001/unknown')
@@ -247,8 +280,9 @@ def test_source_identity_mismatch_fails_before_court_execution(tmp_path, monkeyp
         values = mutations[change]
         videos = tuple(replace(v, **values) for v in source.videos) if change in {'size', 'frames'} else (replace(source.videos[0], **values), *source.videos[1:])
         source = replace(source, videos=videos)
-    with pytest.raises(ValueError):
-        artifact.bind(source)
+    with pytest.raises(ValueError, match='another shared-court video|camera is missing|membership/content/timeline mismatch'):
+        standard_definition(pipeline.config, source, code_identity=pipeline.code_identity,
+                            overrides=pipeline.components, video_court=artifact)
 
 
 def make_build_request(tmp_path, paths):
