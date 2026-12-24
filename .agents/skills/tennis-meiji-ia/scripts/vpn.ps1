@@ -61,12 +61,16 @@ public class Page : Element {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern void NotifyWinEvent(uint what, IntPtr window, int item, int child);
 
     // Letting go of Alt does nothing in any program, but it lights the screen, and Windows
     // then lets a program in the background bring a window to the front.
     public static void ToFront(IntPtr window) {
         keybd_event(0x12, 0, 2, UIntPtr.Zero);
         if (GetForegroundWindow() != window) SetForegroundWindow(window);
+        // Chromium hears of this before the window has moved up, and takes it for a covered one until it hears again.
+        Thread.Sleep(300);
+        NotifyWinEvent(3, window, 0, 0);
     }
 
     public readonly IntPtr Handle;
@@ -165,7 +169,7 @@ try {
     $since = [DateTime]::UtcNow
     $pressed = [DateTime]::MinValue
     $started = [DateTime]::UtcNow
-    $raised = $false
+    $raised = 0
     do {
         Start-Sleep -Seconds 1
         if (Test-TunnelUp) { [Page]::ToFront($front); exit 0 }
@@ -182,10 +186,10 @@ try {
         $address = "$($pages.Value)"
         if ($address -ne $shown) { $shown = $address; $since = $now }
         elseif ($address -and $now -gt $since.AddSeconds(15)) { exit 17 }
-        # A remembered sign-in takes about seven seconds. After that, the page may wait in a covered window.
-        if (!$raised -and $now -gt $started.AddSeconds(10)) {
+        # A remembered sign-in takes about seven seconds. After that, a page may wait in a covered window.
+        if (!$pages.Count -and $raised -lt 3 -and $now -gt $started.AddSeconds(10)) {
             Get-Windows $browser | ForEach-Object { [Page]::ToFront($_.MainWindowHandle) }
-            $raised = $true
+            $raised++
         }
     } while ([DateTime]::UtcNow -lt $started.AddSeconds(60))
     exit 14
