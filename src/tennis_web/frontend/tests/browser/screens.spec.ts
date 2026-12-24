@@ -313,7 +313,8 @@ test("the name and value on a comparison mark stay on the screen, at both ends o
 test("the first tap on a comparison mark shows its name and value", async ({ page, isMobile }) => {
   test.skip(!isMobile, "a mouse shows them on hover");
   await openAsFirstPlayer(page);
-  const mark = page.getByTestId("comparison-scale").first().getByRole("button").first();
+  // Close values overlap. The selected player's mark is drawn last, so nothing covers it.
+  const mark = page.getByTestId("comparison-scale").first().getByRole("button").last();
   await mark.tap();
   await expect(page.getByRole("tooltip")).toHaveText((await mark.getAttribute("aria-label"))!);
 });
