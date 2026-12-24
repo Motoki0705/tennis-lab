@@ -11,6 +11,8 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 
+from src.utils.physics.ball.surfaces import TENNIS_BALL
+
 from ..configuration.flow import FlowConfig
 from ..features.inputs import Row
 from ..models.process import Process
@@ -18,6 +20,10 @@ from ..models.state import Statistics
 from ..models.transformer import FeatureGrid, PlayerSlots, Velocity
 from ..skeleton.store import Skeleton
 from .data import Dataset
+
+# 1% quantile over both ankles of every valid player time of the 44 match train
+# clips. The SMPL-X ankle joint is above the sole, so 0 would be too late.
+ANKLE_FLOOR_M = 0.045
 
 
 @dataclass(frozen=True)
@@ -155,6 +161,20 @@ def detection_loss(
     return terms
 
 
+def floor_loss(limbs: Tensor, ball: Tensor, player_slots: PlayerSlots) -> Tensor:
+    """Mean metres below the court for both ankles, then for the ball centre.
+
+    A player who slides away along the viewing ray sinks without any projection
+    error. This also holds at times without detections. Nothing pulls downwards.
+    """
+    slots = torch.tensor(player_slots, device=limbs.device)
+    ankles = F.relu(ANKLE_FLOOR_M - limbs[:, :, 10:, 2]) * slots[:, None]
+    count = slots.sum().clamp_min(1) * ankles.shape[0] * ankles.shape[2]
+    return torch.stack(
+        (ankles.sum() / count, F.relu(TENNIS_BALL.radius_m - ball[:, 2]).mean())
+    )
+
+
 def validate_web_config(cfg: FlowConfig) -> None:
     if (
         cfg.method != "fm"
@@ -198,6 +218,11 @@ def web_loss(
         prediction = model(state, s, cond)
     estimate = stats.decode(path.estimate(state, prediction, s))
     # Unlike feedback, the FK and projection here must retain gradients.
-    return detection_loss(
-        model.fk(estimate), estimate.ball, pose, ball, example.player_slots
-    )
+    limbs = model.fk(estimate)
+    terms = detection_loss(limbs, estimate.ball, pose, ball, example.player_slots)
+    if model.cfg.floor_weight:
+        below = floor_loss(limbs, estimate.ball, example.player_slots)
+        terms["below_ankles"], terms["below_ball"] = below.unbind()
+        # The same halves as the projection: each group carries its own metres.
+        terms["total"] = terms["total"] + model.cfg.floor_weight * 0.5 * below.sum()
+    return terms

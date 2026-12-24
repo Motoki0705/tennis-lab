@@ -112,6 +112,12 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
             True,
         ),
         (
+            "train-group match001-v1 2 --feature-placement pinned "
+            "e029-vjepa-comb-web e029-vjepa-comb-web-43 "
+            "e029-vjepa-comb e029-vjepa-comb-43",
+            True,
+        ),
+        (
             "evaluate-group match001-v1 2 --web-val "
             "e013-vjepa-fm@20261223T015100Z-00ff e026-vjepa-web@20261225T015100Z-00ff",
             True,
@@ -119,6 +125,11 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
         (
             "evaluate-group match001-v1 1 --web-val "
             "e026-vjepa-web@20261225T015100Z-00ff",
+            False,
+        ),
+        (
+            "evaluate-group match001-v1 1 --meiji-val "
+            "e013-vjepa-fm@20261223T015100Z-00ff",
             False,
         ),
     ],

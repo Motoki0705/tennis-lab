@@ -151,6 +151,95 @@ def test_ray_is_present_before_any_3d_estimate():
     assert model.ray_projection.weight.grad.abs().sum() > 0
 
 
+def test_wider_ray_limit_keeps_the_match_generation(monkeypatch):
+    """The match cameras are within both limits, so E027 generates the same scene."""
+    from src.tasks.mono_scene_fm.models import feedback
+
+    cfg, src = _vjepa_example("e027-vjepa-ray")
+    model, stats = Velocity(cfg).eval(), statistics([src])
+
+    def sample(height):
+        camera = src.pose.camera.clone()
+        camera[2, 6] = height  # the fixture looks along the vertical axis
+        pose = src.pose._replace(camera=camera)
+        return generate(
+            model, stats, src.features, src.frames, pose=pose, ball_2d=src.ball_2d
+        )
+
+    match, broadcast = sample(3.0), sample(10.0)
+    monkeypatch.setattr(feedback, "RAY_CENTRE_LIMIT", 4.0)
+    torch.testing.assert_close(sample(3.0), match, rtol=0, atol=0)
+    assert not torch.equal(sample(10.0).ball, broadcast.ball)
+
+
+def test_combined_run_reduces_to_each_single_change(monkeypatch):
+    """E029: rays, limb FK, Web masks and the floor act in the same model."""
+    from src.tasks.mono_scene_fm.training import web_2d
+
+    cfg, src = _vjepa_example("e029-vjepa-comb-web")
+    stats = statistics([src])
+    web = web_2d.WebExample(
+        "web", "train", src.features, src.pose, src.ball_2d, (True, False, True, False)
+    )
+    torch.manual_seed(42)
+    model = Velocity(cfg).eval()
+    assert model.ray_projection is not None and model.fk is not None
+
+    def single(name):
+        """Another experiment on exactly these weights, without unused rays."""
+        config, _ = _vjepa_example(name)
+        net = Velocity(config).eval()
+        extra = net.load_state_dict(model.state_dict(), strict=False)
+        assert not extra.missing_keys
+        assert set(extra.unexpected_keys) <= {"ray_projection.weight"}
+        return net
+
+    def match(net):
+        return flow_loss(net, src, stats, torch.Generator(), feedback=True)
+
+    def mixed(net):
+        return web_2d.web_loss(net, web, stats, torch.Generator())
+
+    # Match updates: the losses of E027 plus the FK term, and never the floor.
+    terms, ray = match(model), match(single("e027-vjepa-ray"))
+    assert terms.keys() - ray.keys() == {"fk"} and terms["fk"] > 0
+    for key in ray.keys() - {"total"}:
+        assert torch.equal(terms[key], ray[key])
+    assert torch.equal(terms["total"], ray["total"] + 40.0 * terms["fk"])
+    model.zero_grad()
+    terms["total"].backward()
+    assert model.ray_projection.weight.grad.abs().sum() > 0
+    # The same model without Web clips, as in e029-vjepa-comb.
+    assert all(
+        torch.equal(value, terms[key])
+        for key, value in match(single("e029-vjepa-comb")).items()
+    )
+
+    # Web updates: projection plus the floor, never FK against a missing teacher.
+    monkeypatch.setattr(web_2d, "ANKLE_FLOOR_M", 5.0)  # every ankle is below
+    below = mixed(model)
+    names = {"below_ankles", "below_ball"}
+    assert "fk" not in below and names <= below.keys() and below["below_ankles"] > 0
+    half = 0.5 * (below["below_ankles"] + below["below_ball"])
+    projection = 0.5 * (below["detected_limbs"] + below["detected_ball"])
+    torch.testing.assert_close(below["total"], projection + 0.38 * half)
+    model.zero_grad()
+    below["total"].backward()
+    assert model.ray_projection.weight.grad.abs().sum() > 0
+    # The rays change the Web prediction. Without them E024 and E026 remain.
+    before = mixed(single("e026-vjepa-web"))
+    assert not torch.equal(before["detected_ball"], below["detected_ball"])
+    with torch.no_grad():
+        model.ray_projection.weight.zero_()
+    old, plain = match(single("e024-vjepa-fk")), match(model)
+    assert old.keys() == plain.keys()
+    assert all(torch.equal(old[key], plain[key]) for key in old)
+    after = mixed(model)
+    assert after.keys() - before.keys() == names
+    for key in before.keys() - {"total"}:
+        assert torch.equal(before[key], after[key])
+
+
 def test_missing_detection_and_empty_slot_cannot_change_visible_outputs():
     cfg, src = _vjepa_example("e022-vjepa-contact")
     model = Velocity(cfg.model_copy(update={"reread": True})).eval()

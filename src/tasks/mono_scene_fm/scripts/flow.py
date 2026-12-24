@@ -34,10 +34,12 @@ from ..evaluation.web import evaluate_web
 from ..features.inputs import Row, VideoInputs
 from ..features.paths import feature_directory
 from ..inference.euler import generate
-from ..training.data import load_dataset
+from ..models.feedback import clipped_ray_centres
+from ..training.data import Dataset, Example, load_dataset
 from ..training.placement import PreparedData
 from ..training.runner import LAST, RECOVERY, reproduce, restore, train
 from ..training.timing import time_updates, timing_config
+from ..training.web_2d import MixedDataset, WebExample
 from ..visualization.replay import replay
 from ..web.data import load_web
 
@@ -88,6 +90,19 @@ def gpu_device() -> torch.device:
     ):
         raise RuntimeError("Expected a single A100 80GB on the gpu queue")
     return device
+
+
+def ray_centres(data: Dataset) -> Row:
+    """Check every camera of the run: train, val and the mixed Web clips."""
+    examples: list[Example | WebExample] = [*data.train, *data.val]
+    if isinstance(data, MixedDataset):
+        examples.extend(data.web_train)
+    cameras = {}
+    for example in examples:
+        if example.pose is None:
+            raise ValueError("Ball rays require calibrated examples")
+        cameras[example.name] = example.pose.camera
+    return clipped_ray_centres(cameras)
 
 
 def main(argv: list[str] | None = None, prepared: PreparedData | None = None) -> None:
@@ -183,6 +198,8 @@ def _run(
         source_run=args.run,
     )
     info.update(placement)
+    if cfg.ball_ray:
+        info["ball_ray_centres"] = ray_centres(dataset)
     if grouped:
         info["experiment"] = args.config
         if cfg.ball_version == AI_VERSION:

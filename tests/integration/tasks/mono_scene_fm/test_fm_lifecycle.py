@@ -1923,6 +1923,7 @@ def _vjepa_example(name: str) -> tuple[FlowConfig, Example]:
         "e023-vjepa-reread",
         "e024-vjepa-fk",
         "e027-vjepa-ray",
+        "e029-vjepa-comb",
     ],
 )
 def test_vjepa_variants_one_update_and_full_train_statistics(
@@ -2366,10 +2367,17 @@ def _web_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return load
 
 
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("e013-vjepa-fm", "e026-vjepa-web"),
+        ("e029-vjepa-comb", "e029-vjepa-comb-web", "e029-vjepa-comb-web-43"),
+    ],
+)
 def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, names
 ):
-    """E026 with E013: shared match grids, one extra region, resume and Web val."""
+    """Shared match grids, one extra region for all mixtures, resume and Web val."""
     from contextlib import ExitStack
     from dataclasses import replace
     from unittest.mock import Mock
@@ -2389,7 +2397,7 @@ def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
     runtime = _fake_registration(monkeypatch, tmp_path)
     load = _web_version(tmp_path, monkeypatch)
     configs = experiments()
-    base, name = "e013-vjepa-fm", "e026-vjepa-web"
+    base, name, *others = names
     (spec,) = configs[name].features
     src = example("clip_035", 4, "train")
     shape = spec.shape(4)
@@ -2423,8 +2431,9 @@ def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
     store = LocalArtifactStore(tmp_path / name)
     with ExitStack() as resources:
         _, group = placement.prepare_group(
-            [base, name], "v1", "pinned", timing=False, parallel=2, resources=resources
+            names, "v1", "pinned", timing=False, parallel=2, resources=resources
         )
+        assert all(group[n].web_region is group[name].web_region for n in others)
         cells = 28 * 48 * 1664
         budget.assert_called_once_with([2 * cells, 2 * 3 * cells], 2)
         assert group[base].web is None and group[base].region is group[name].region
@@ -2441,6 +2450,11 @@ def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
                 data.bind(configs[base])
             cfg = data.bind(configs[name]).model_copy(update=small)
             assert data.pinned
+            if cfg.ball_ray:
+                cameras = flow.ray_centres(data)
+                # Match train and val, then both Web clips. The fixture camera is
+                # 20 m from the court, so the record must name every example.
+                assert cameras["examples"] == len(cameras["clipped"]) == 1 + 1 + 2
             train(cfg, data, store, "abc", CPU)
             resumed = LocalArtifactStore(tmp_path / "resumed")
             train(cfg, data, resumed, "abc", CPU, store.local_root / RECOVERY[1])
@@ -2450,6 +2464,10 @@ def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
     rows = [json.loads(line) for line in log]
     web = [r["name"] for r in rows if r["example_kind"] == "web_2d"]
     assert len(rows) == 8 and sorted(web) == ["web_000", "web_002"]
+    for r in rows:
+        mixed = r["example_kind"] == "web_2d"
+        assert ("fk" in r["train"]) == (bool(cfg.fk_weight) and not mixed)
+        assert ("below_ankles" in r["train"]) == (bool(cfg.floor_weight) and mixed)
     a, b = (
         torch.load(s.local_root / LAST, weights_only=True) for s in (store, resumed)
     )
@@ -2484,6 +2502,10 @@ def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
                 np.load(tmp_path / "a" / saved) as first,
             ):
                 assert all(np.array_equal(z[k], first[k]) for k in first.files)
+    if cfg.ball_ray:
+        assert reports["a"]["ball_ray_centres"]["examples"] == 2
+    else:
+        assert "ball_ray_centres" not in reports["a"]
     left, right = (reports[k]["scores"] for k in ("a", "b"))
     assert left["visible"] == right["visible"]
     assert left["hidden"]["limbs"]["points"] == 2 * 2 * 2 * 12

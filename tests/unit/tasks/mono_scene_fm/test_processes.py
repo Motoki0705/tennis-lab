@@ -28,11 +28,11 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     all_configs = experiments()
-    assert len(all_configs) == 71
+    assert len(all_configs) == 75
     configs = {
         k: v
         for k, v in all_configs.items()
-        if not k.startswith(("e020", "e022", "e023", "e024", "e026", "e027"))
+        if not k.startswith(("e020", "e022", "e023", "e024", "e026", "e027", "e029"))
     }
     assert len(configs) == 65
     previous = {k: v.model_dump(mode="json") for k, v in configs.items()}
@@ -52,6 +52,19 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         new = all_configs[name]
         assert new.model_dump() == configs["e013-vjepa-fm"].model_dump() | option
         assert FlowConfig.model_validate_json(new.model_dump_json()) == new
+    # E029 is the union of the single changes, on both training seeds of E013.
+    singles = [
+        all_configs[name].model_dump()
+        for name in ("e013-vjepa-fm", "e024-vjepa-fk", "e027-vjepa-ray")
+    ]
+    combined = singles[0] | singles[1] | singles[2]
+    web = combined | all_configs["e026-vjepa-web"].model_dump()
+    for suffix, seed in (("", 42), ("-43", 43)):
+        plain = all_configs[f"e029-vjepa-comb{suffix}"]
+        mixed = all_configs[f"e029-vjepa-comb-web{suffix}"]
+        assert plain.model_dump() == combined | dict(seed=seed)
+        assert mixed.model_dump() == web | dict(seed=seed, floor_weight=0.38)
+        assert plain.updates == 30_000 and mixed.updates == 40_000
     original = {
         k: v.model_dump(mode="json")
         for k, v in configs.items()

@@ -101,6 +101,10 @@
     "e023-vjepa-reread": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "reread": true}],
     "e024-vjepa-fk": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "fk_weight": 40.0}],
     "e027-vjepa-ray": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true}],
-    "e026-vjepa-web": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "web_version": "web-fixed34-v1", "updates": 40000}]
+    "e026-vjepa-web": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "web_version": "web-fixed34-v1", "updates": 40000}],
+    "e029-vjepa-comb": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0}],
+    "e029-vjepa-comb-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0}],
+    "e029-vjepa-comb-web": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "web_version": "web-fixed34-v1", "floor_weight": 0.38, "updates": 40000}],
+    "e029-vjepa-comb-web-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "web_version": "web-fixed34-v1", "floor_weight": 0.38, "updates": 40000}]
   }
 }

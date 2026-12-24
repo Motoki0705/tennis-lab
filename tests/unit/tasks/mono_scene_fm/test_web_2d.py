@@ -13,7 +13,13 @@ from src.tasks.mono_scene_fm.models.state import noise
 from src.tasks.mono_scene_fm.models.transformer import Velocity
 from src.tasks.mono_scene_fm.skeleton.store import Skeleton
 from src.tasks.mono_scene_fm.training.runner import mixed_index, order_at
-from src.tasks.mono_scene_fm.training.web_2d import WebExample, detection_loss, draw_at
+from src.tasks.mono_scene_fm.training.web_2d import (
+    ANKLE_FLOOR_M,
+    WebExample,
+    detection_loss,
+    draw_at,
+    floor_loss,
+)
 
 SLOTS = (True, False, False, True)
 
@@ -64,6 +70,53 @@ def test_measured_uv_confidence_gradient_and_no_3d_terms() -> None:
     assert torch.equal(dl[0, 0, 0], torch.tensor([1 / 16, 0, -1 / 32]))
     assert torch.equal(db[0], torch.tensor([0, -0.5, -0.25]))
     assert dl.count_nonzero() == db.count_nonzero() == 2
+
+
+def test_floor_is_zero_above_and_pulls_only_sunk_points_up() -> None:
+    limbs = torch.zeros(2, 4, 12, 3)  # knees and wrists may be low
+    limbs[:, :, 10:, 2] = ANKLE_FLOOR_M
+    limbs[:, 1:3, 10:, 2] = -5  # absent slots
+    ball = torch.tensor([[0.0, 0, 0.033], [0, 0, 2]])
+    limbs.requires_grad_()
+    ball.requires_grad_()
+    safe = floor_loss(limbs, ball, SLOTS)
+    assert torch.equal(safe, torch.zeros(2))
+    assert all(not g.any() for g in torch.autograd.grad(safe.sum(), (limbs, ball)))
+    with torch.no_grad():
+        limbs[1, 3, 11, 2] -= 0.4
+        ball[1, 2] = -0.967
+    below = floor_loss(limbs, ball, SLOTS)
+    # One of 2 times x 2 players x 2 ankles, and one of 2 times.
+    torch.testing.assert_close(below, torch.tensor([0.4 / 8, 1.0 / 2]))
+    dl, db = torch.autograd.grad(below.sum(), (limbs, ball))
+    assert dl[1, 3, 11, 2] == -1 / 8 and dl.count_nonzero() == 1
+    assert db[1, 2] == -1 / 2 and db.count_nonzero() == 1
+    assert torch.equal(floor_loss(limbs, ball, (False,) * 4)[0], torch.tensor(0.0))
+
+
+def test_sliding_along_the_viewing_ray_is_seen_by_the_floor_only() -> None:
+    """The failure of E026: a sunk player with an unchanged projection."""
+    r = torch.tensor([[1.0, 0, 0], [0, -0.6, -0.8], [0, 0.8, -0.6]])  # looks down
+    centre = torch.tensor([0.0, -20, 10])
+    k = torch.tensor([[600.0, 0, 384], [0, 600, 224], [0, 0, 1]])
+    limbs = torch.tensor([0.0, -8, 0.1]).expand(1, 4, 12, 3)
+    ball = torch.tensor([[0.5, -7.0, 0.1]])
+
+    def measured(xyz):
+        hom = (xyz - centre) @ r.T @ k.T
+        return torch.cat(
+            (hom[..., :2] / hom[..., 2:], torch.ones_like(hom[..., :2])), -1
+        )
+
+    joints = torch.zeros(1, 4, 17, 4)
+    joints[:, :, 5:] = measured(limbs)
+    pose = Skeleton(joints, torch.column_stack((k, r, -r @ centre)))
+    ball_2d = measured(ball)
+    for depth, sunk in ((1.0, False), (1.05, True)):
+        moved, moved_ball = (centre + depth * (p - centre) for p in (limbs, ball))
+        terms = detection_loss(moved, moved_ball, pose, ball_2d, (True,) * 4)
+        assert terms["total"] < 1e-8
+        assert bool((floor_loss(moved, moved_ball, (True,) * 4) > 0.3).all()) == sunk
 
 
 def test_reject_3d_scoring_bad_camera_and_invalid_confidence() -> None:

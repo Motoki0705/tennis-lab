@@ -7,6 +7,7 @@ from src.tasks.mono_scene_fm.configuration.experiments import experiments
 from src.tasks.mono_scene_fm.configuration.flow import FlowConfig
 from src.tasks.mono_scene_fm.models.feedback import (
     ball_rays,
+    clipped_ray_centres,
     contact_geometry,
     normalize_contact,
     pixel_residual,
@@ -27,10 +28,11 @@ from src.tasks.mono_scene_fm.models.feedback import (
             {"reread": True, "feedback_limit": None, "ball_feedback": False},
         ),
         ("e013-vjepa-fm", {"fk_weight": -0.1}),
+        ("e013-vjepa-fm", {"floor_weight": 0.38}),
     ],
 )
 def test_invalid_combinations(base: str, change: dict[str, object]) -> None:
-    with pytest.raises(ValueError, match="Contact|Reread|fk_weight|Ball rays"):
+    with pytest.raises(ValueError, match="Contact|Reread|fk_weight|Ball rays|floor"):
         FlowConfig.model_validate(experiments()[base].model_dump() | change)
 
 
@@ -46,7 +48,17 @@ def test_ray_matches_inverse_calibration_with_skew_rotation_and_gaps() -> None:
     )
     features = ball_rays(camera, points)
     torch.testing.assert_close(
-        features[:, :3], torch.tensor([-4.0, 1.0, 0.5]).expand(3, 3)
+        features[:, :3], torch.tensor([-8.0, 1.0, 0.5]).expand(3, 3)
+    )
+    # A 10.4 m broadcast camera is reported as is. Only the 50 m offset is cut.
+    high = torch.tensor([0.0, -35.4, 10.4])
+    broadcast = torch.column_stack((k, r, -r @ high))
+    torch.testing.assert_close(
+        ball_rays(broadcast, points)[0, :3],
+        torch.tensor([0.0, -35.4 / HALF_LENGTH, 10.4 / (2 * NET_HEIGHT_CENTER)]),
+    )
+    assert clipped_ray_centres({"far": camera, "web": broadcast}) == dict(
+        limit=8.0, examples=2, clipped=["far"]
     )
     world = (
         torch.column_stack((points[:, :2], torch.ones(3))) @ torch.linalg.inv(k).T @ r

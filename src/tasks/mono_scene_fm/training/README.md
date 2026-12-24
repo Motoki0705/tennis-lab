@@ -29,7 +29,9 @@ E002 の32万更新は A100 の `s3time`（LSF 4680）で1更新0.078秒、計�
 [E022](../../../../knowledge/research/4891-qwen4-fm/experiments/E022.md) は手首と球の視線の幾何（`contact`）、
 [E023](../../../../knowledge/research/4891-qwen4-fm/experiments/E023.md) は予測位置の V-JEPA 特徴（`reread`）、
 [E024](../../../../knowledge/research/4891-qwen4-fm/experiments/E024.md) は骨盤相対 22 関節の損失（`fk_weight`）を
-E013 に個別に加える。[E026](../../../../knowledge/research/4891-qwen4-fm/experiments/E026.md) は Web の更新（`web_version`）を混ぜ、試合の30,000更新を保って計40,000更新とする。既定はすべて無効。選手の空き枠を除外し、映像のない合成例は読み直さず、3D 教師のない例には FK 損失を掛けない。
+E013 に個別に加える。[E026](../../../../knowledge/research/4891-qwen4-fm/experiments/E026.md) は Web の更新（`web_version`）を混ぜ、試合の30,000更新を保って計40,000更新とする。
+[E029](../../../../knowledge/research/4891-qwen4-fm/experiments/E029.md) は [E027](../../../../knowledge/research/4891-qwen4-fm/experiments/E027.md) の球の視線（`ball_ray`）と FK 損失を重ね、`-web` の 2 本には Web の更新と床の罰則（`floor_weight`、Web の例だけ）も加える。
+既定はすべて無効。選手の空き枠を除外し、映像のない合成例は読み直さず、3D 教師のない例には FK 損失を掛けない。
 
 ## 生成方式
 
@@ -295,7 +297,7 @@ gpu・pinned は単一ストリームの train を版ごとに1回だけ共有�
   子は GPU に最長2例分を確保し、専用ストリームで次の1例を現在の更新と並行して転送する。
   登録失敗時はバイト数・CUDA エラー・経過秒を表示する。親なら全体を停止し、子ならその run を失敗とし残りを続ける。
 
-`e026-vjepa-web` は試合の特徴を同じ組のほかの実験と共有し、Web train の特徴を別の領域に置く（gpu 配置と `time-group` は非対応）。
+Web を混ぜる実験（E026・E029 の `-web`）は、試合の特徴を同じ組のほかの実験と共有し、Web train の特徴を別の 1 つの領域に置いて共有する（gpu 配置と `time-group` は非対応）。
 使わない子には Web の領域を渡さない。実行記録の `web` に件数とバイト数を残す。
 
 下表は十進 GB の概算。pinned は共有する全版のページ単位の合計を `/dev/shm` の空きと照合する。

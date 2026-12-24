@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -19,6 +21,8 @@ from .state import Scene
 
 SMPL_SHA = "376021446ddc86e99acacd795182bbef903e61d33b76b9d8b359c2b0865bd992"
 COCO_LIMBS = (16, 17, 18, 19, 20, 21, 1, 2, 4, 5, 7, 8)
+# The match cameras reach 1.6 and the Web broadcast cameras 5.7 (10.4 m high).
+RAY_CENTRE_LIMIT = 8.0
 
 
 def residual(obs: Skeleton, xyz: Tensor | None, limit: float) -> Tensor:
@@ -51,13 +55,32 @@ def camera_rays(k: Tensor, uv: Tensor) -> Tensor:
     return F.normalize(torch.linalg.cross(planes[:, 0], planes[:, 1]), dim=-1)
 
 
-def ball_rays(calibration: Tensor, detector: Tensor) -> Tensor:
-    """Court-frame camera centre (same units as contact) and unit viewing direction."""
-    k, r, t = calibration.split((3, 3, 1), -1)
+def ray_centre(calibration: Tensor) -> Tensor:
+    """Court-frame camera centre in the units of contact, before any limit."""
+    _, r, t = calibration.split((3, 3, 1), -1)
     x, y, z = (-t.T @ r).unbind(-1)
-    centre = torch.stack(
+    return torch.stack(
         (x / HALF_DOUBLES_WIDTH, y / HALF_LENGTH, z / (2 * NET_HEIGHT_CENTER)), -1
-    ).clamp(-4.0, 4.0)
+    )
+
+
+def clipped_ray_centres(cameras: Mapping[str, Tensor]) -> dict[str, Any]:
+    """Recorded before every run: a clipped centre is a wrong camera position."""
+    return dict(
+        limit=RAY_CENTRE_LIMIT,
+        examples=len(cameras),
+        clipped=[
+            name
+            for name, camera in cameras.items()
+            if bool((ray_centre(camera).abs() > RAY_CENTRE_LIMIT).any())
+        ],
+    )
+
+
+def ball_rays(calibration: Tensor, detector: Tensor) -> Tensor:
+    """Bounded camera centre and unit viewing direction, both in the court frame."""
+    k, r, _ = calibration.split((3, 3, 1), -1)
+    centre = ray_centre(calibration).clamp(-RAY_CENTRE_LIMIT, RAY_CENTRE_LIMIT)
     direction = F.normalize(camera_rays(k, detector[:, :2]) @ r, dim=-1)
     visible = torch.where(detector[:, 3:] > 0, direction, 0.0)
     return torch.cat((centre.expand_as(visible), visible), -1)

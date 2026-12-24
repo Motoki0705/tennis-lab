@@ -20,6 +20,7 @@ from src.utils.io import save_json
 
 from ..features.inputs import Row
 from ..inference.euler import generate
+from ..models.feedback import clipped_ray_centres
 from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from ..skeleton.store import Skeleton
@@ -133,7 +134,8 @@ def evaluate_web(
     directory.mkdir()
     keys = list(dict.fromkeys(c.row["video_key"] for c in data.clips))
     rows = []
-    for clip, sample in zip(data.clips, data.open(), strict=True):
+    samples = data.open()
+    for clip, sample in zip(data.clips, samples, strict=True):
         hidden = torch.from_numpy(clip.table["hidden"])
         pose, ball = visible_only(sample, hidden)
         scene = generate(
@@ -167,6 +169,10 @@ def evaluate_web(
         features=data.features,
         scores=aggregate(rows),
     )
+    if model.cfg.ball_ray:
+        result["ball_ray_centres"] = clipped_ray_centres(
+            {s.name: s.pose.camera for s in samples}
+        )
     save_json(dict(result, examples=rows), output / "web_val.json")
     return result
 

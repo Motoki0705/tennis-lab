@@ -105,6 +105,9 @@ class FlowConfig(BaseModel):
         default=None, exclude_if=lambda v: v is None
     )
 
+    # E029: one-sided penalty on Web predictions below the court, per metre.
+    floor_weight: float = Field(default=0.0, ge=0, exclude_if=lambda v: v == 0)
+
     # Keep the old serialized configs (including their digests) byte-for-byte.
     fm_target: Literal["velocity", "x0"] = Field(
         default="velocity", exclude_if=lambda v: v == "velocity"
@@ -171,6 +174,8 @@ class FlowConfig(BaseModel):
             not self.ball_feedback or len(self.features) != 1
         ):
             raise ValueError("Web clips require E013 inputs and one visual stream")
+        if self.floor_weight and self.web_version is None:
+            raise ValueError("The floor penalty applies to Web clips only")
         if self.ball_version is not None and not self.ball_2d:
             raise ValueError("Ball input version requires ball_2d")
         if self.ball_2d and not self.skeleton:

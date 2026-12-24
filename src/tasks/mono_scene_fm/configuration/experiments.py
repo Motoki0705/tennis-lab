@@ -46,6 +46,7 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "fk_weight",
             "train_clips",
             "web_version",
+            "floor_weight",
             "updates",
         }:
             raise ValueError("Unknown run settings")
@@ -55,10 +56,13 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             overrides["train_clips"] = tuple(overrides["train_clips"])
         if "ball_visual" in overrides and not keys:
             raise ValueError("Omit ball_visual when visual is disabled")
-        # E026 keeps the 30,000 match updates and adds the Web ones on top.
-        web = name == "e026-vjepa-web"
+        # Web mixtures keep the 30,000 match updates and add the Web ones on top.
+        floor = name.startswith("e029-vjepa-comb-web")
+        web = floor or name == "e026-vjepa-web"
         if web != ("web_version" in overrides) or web != ("updates" in overrides):
-            raise ValueError("Only E026 must mix Web clips and extend the updates")
+            raise ValueError("Only E026 and E029 mix Web clips and extend the updates")
+        if floor != ("floor_weight" in overrides):
+            raise ValueError("Only the E029 Web mixtures must penalize the floor")
         dimensions = doc["sizes"][size] if size is not None else {}
         if size is not None and dimensions.keys() != {"width", "heads", "layers"}:
             raise ValueError("Only model dimensions can change with size")
@@ -74,8 +78,8 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
         )
         if (result[name].train_clips is not None) != (name == "e019-vjepa-half"):
             raise ValueError("Only E019 must select the half training split")
-        if result[name].ball_ray != (name == "e027-vjepa-ray"):
-            raise ValueError("Only E027 must enable ball rays")
+        if result[name].ball_ray != name.startswith(("e027-", "e029-")):
+            raise ValueError("Only E027 and E029 must enable ball rays")
         if result[name].ball_version != BALL_VERSIONS.get(name):
             raise ValueError("Unexpected ball_version for experiment")
     return result
