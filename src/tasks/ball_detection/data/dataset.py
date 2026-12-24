@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -124,6 +125,8 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
         dst_w, dst_h = image_w - 1, image_h - 1
         if min(src_w, src_h, dst_w, dst_h) <= 0:
             raise ValueError("Endpoint conversion requires at least two pixels per axis")
+        # Enlarging can push a ball after the last stored centre out of the image.
+        last_x, last_y = math.nextafter(image_w, 0), math.nextafter(image_h, 0)
 
         frames_hwc: list[np.ndarray] = []
         coords_image: list[list[tuple[float, float]]] = []
@@ -147,7 +150,10 @@ class BallDetectionDataset(Dataset[BallDetectionSample], ABC):
                     )
             frames_hwc.append(self._to_model_rgb(frame.image_bgr))
             coords_image.append(
-                [(x * dst_w / src_w, y * dst_h / src_h) for x, y in frame.points]
+                [
+                    (min(x * dst_w / src_w, last_x), min(y * dst_h / src_h, last_y))
+                    for x, y in frame.points
+                ]
             )
             visibility.append([1.0] * len(frame.points))
 

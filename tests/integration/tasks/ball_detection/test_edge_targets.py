@@ -64,6 +64,28 @@ def test_resized_heatmaps_keep_edge_positives_and_original_references(
     assert int(sample["heatmaps"][0].argmax()) % 32 == (0 if flip else 31)
 
 
+def test_ball_after_the_last_centre_stays_inside_an_enlarged_image(
+    tmp_path: Path,
+) -> None:
+    # x = 63.875 and y = 47.875 of a 64x48 image map past the edge of the 128x96 input.
+    points = [(63.875, 20.0), (10.0, 47.875)]
+    write_web_clip(
+        tmp_path / "ball_detection/web",
+        "chat_annotation/match__small",
+        [frame(i, ball(xy=xy)) for i, xy in enumerate(points)],
+    )
+    config = training_config(tmp_path, frames=2, names=("web",))
+    config.data.image_size = [96, 128]
+    config.data.heatmap_size = [48, 64]
+    sample = SequenceDataset(
+        inputs(tmp_path, "web"), "train", stride=1, config=config
+    )[0]
+    assert sample["visibility"][:, 0].tolist() == [1.0, 1.0]
+    np.testing.assert_allclose(
+        _decoded_px(sample["heatmaps"], 64, 48), [(63.0, 20.0), (10.0, 47.0)], atol=0.02
+    )
+
+
 def _decoded_px(heatmaps: torch.Tensor, width: int, height: int) -> np.ndarray:
     """Image pixels, by the decode that the scene and the evaluation apply to a model output."""
     coords, _ = heatmaps_to_argmax(heatmaps)
