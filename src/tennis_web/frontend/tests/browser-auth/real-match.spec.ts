@@ -253,7 +253,7 @@ test("a player's swings of a stroke are read under the same rules as a point's m
   expect(shown.headers()["cache-control"]).toMatch(/\bno-store\b/);
   expect(await shown.json()).toMatchObject(asked);
   for (const [query, status] of [
-    [{ ...asked, generation: "another" }, 409], [{ ...asked, playerId: "nobody" }, 404], [{ ...asked, stroke: "lob" }, 400],
+    [{ ...asked, generation: "another" }, 409], [{ ...asked, stroke: "lob" }, 400],
     [without("generation"), 400], [without("playerId"), 400], [without("stroke"), 400],
   ] as const) expect((await page.request.get(route(query))).status(), JSON.stringify(query)).toBe(status);
 });

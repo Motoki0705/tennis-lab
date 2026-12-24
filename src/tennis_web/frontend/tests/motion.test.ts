@@ -325,12 +325,12 @@ test("a swing whose body is missing at the contact has no clip; the others of it
   assert.deepEqual([...clips.keys()], ["whole", "elsewhere"]);
 });
 
-test("a set without shots has no clips, and an unknown match, player or point no motion", async () => {
+test("a set without shots has no clips, and an unknown match or point no motion", async () => {
   const [player] = match.players;
   const set = demoShotMotions(match.id, player.id, "forehand", "best_estimate")!;
   assert.equal((await shotClips({ ...set, shots: [], payload: "" })).size, 0);
   assert.throws(() => checkShotMotions({ ...set, unavailableReason: "shot_pose_requires_extraction" }, player.id, "forehand", generation), /lists shots/);
   assert.equal(demoShotMotions("missing", player.id, "forehand", "best_estimate"), null);
-  assert.equal(demoShotMotions(match.id, "missing", "forehand", "best_estimate"), null);
+  assert.deepEqual(demoShotMotions(match.id, "missing", "forehand", "best_estimate")!.shots, []);
   assert.equal(demoPointMotion(match.id, "missing", "best_estimate"), null);
 });

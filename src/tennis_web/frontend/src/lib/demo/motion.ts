@@ -413,10 +413,10 @@ export function demoPointMotion(matchId: string, pointId: string, mode: Estimati
   };
 }
 
-/** The demo `/shot-motions` response, or null for an unknown match or player. */
+/** The demo `/shot-motions` response, or null for an unknown match. A player the match does not have hit no shot, as in the API. */
 export function demoShotMotions(matchId: string, playerId: string, stroke: Stroke, mode: EstimationMode): ShotMotionSet | null {
   const data = demoMatch(matchId, mode);
-  if (!data || !data.match.players.some(({ id }) => id === playerId)) return null;
+  if (!data) return null;
   const shots: ShotMotionSet["shots"] = [];
   const missingReasonByShot: ShotMotionSet["missingReasonByShot"] = {};
   const blocks: Uint8Array[] = [];
