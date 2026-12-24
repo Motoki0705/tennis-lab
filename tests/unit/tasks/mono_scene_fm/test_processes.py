@@ -28,11 +28,11 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     all_configs = experiments()
-    assert len(all_configs) == 70
+    assert len(all_configs) == 71
     configs = {
         k: v
         for k, v in all_configs.items()
-        if not k.startswith(("e020", "e022", "e023", "e024", "e027"))
+        if not k.startswith(("e020", "e022", "e023", "e024", "e026", "e027"))
     }
     assert len(configs) == 65
     previous = {k: v.model_dump(mode="json") for k, v in configs.items()}
@@ -45,6 +45,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         ("e020-vjepa-a1024", dict(ball_version="m001-ball-a1024dp-v1")),
         ("e022-vjepa-contact", dict(contact=True)),
         ("e023-vjepa-reread", dict(reread=True)),
+        ("e026-vjepa-web", dict(web_version="web-fixed34-v1", updates=40_000)),
         ("e027-vjepa-ray", dict(ball_ray=True)),
         ("e024-vjepa-fk", dict(fk_weight=40.0)),
     ):
@@ -557,6 +558,7 @@ def test_new_controls_reject_incompatible_paths() -> None:
         ("e003c", dict(fm_target="unknown")),
         ("e010d-fm", dict(video_dropout=0.3)),
         ("e003c", dict(video_dropout=1.0)),
+        ("e003c", dict(web_version="web-fixed34-v1")),
         ("e019-vjepa-half", dict(train_clips=("clip_000",) * 22)),
     ):
         with pytest.raises(ValueError):

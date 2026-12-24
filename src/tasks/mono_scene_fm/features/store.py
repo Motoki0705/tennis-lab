@@ -25,7 +25,9 @@ def example_key(row: Row) -> str:
     return f"{row['clip']}-{row['camera']}"
 
 
-def metadata(row: Row, table: Arrays, identity: Row) -> Row:
+def metadata(
+    row: Row, table: Arrays, identity: Row, inputs_sha: str = INPUT_SHA
+) -> Row:
     # Preserve the original Qwen4 metadata byte-for-byte.
     layout = {"grid", "frame_stride", "dim", "kind"}
     n = row["frames"]
@@ -41,7 +43,7 @@ def metadata(row: Row, table: Arrays, identity: Row) -> Row:
     return dict(
         schema_version=1,
         identity=identity,
-        input_manifest_sha256=INPUT_SHA,
+        input_manifest_sha256=inputs_sha,
         input=row,
         shape=shape,
         dtype="bf16",
@@ -117,23 +119,29 @@ def _bind(path: Path, expected: Row) -> str:
     return digest
 
 
-def bind_version(root: Path, identity: Row) -> str:
+def bind_version(root: Path, identity: Row, inputs_sha: str = INPUT_SHA) -> str:
     # Fail before producing any examples if a prior attempt used another
     # revision, chunk size, environment or input manifest.
     return _bind(
         root / "version.json",
-        dict(schema_version=1, identity=identity, input_manifest_sha256=INPUT_SHA),
+        dict(schema_version=1, identity=identity, input_manifest_sha256=inputs_sha),
     )
 
 
-def finish(root: Path, identity: Row, records: list[Row]) -> str:
-    if len(records) != 220 or len({r["file"] for r in records}) != 220:
+def finish(
+    root: Path,
+    identity: Row,
+    records: list[Row],
+    inputs_sha: str = INPUT_SHA,
+    count: int = 220,
+) -> str:
+    if len(records) != count or len({r["file"] for r in records}) != count:
         raise ValueError("Refusing to finalize incomplete features")
     manifest = dict(
         schema_version=1,
         identity=identity,
-        version_sha256=bind_version(root, identity),
-        input_manifest_sha256=INPUT_SHA,
+        version_sha256=bind_version(root, identity, inputs_sha),
+        input_manifest_sha256=inputs_sha,
         examples=records,
     )
     path = root / "manifest.json"

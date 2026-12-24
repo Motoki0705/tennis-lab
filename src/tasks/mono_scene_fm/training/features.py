@@ -18,7 +18,7 @@ from src.tennis_scene.analytics.ingest.input_files import (
 )
 
 from ..configuration.flow import FeatureSpec
-from ..features.inputs import INPUT_SHA, MODEL, REVISION, Row, VideoInputs
+from ..features.inputs import MODEL, REVISION, Inputs, Row
 from ..features.runtime import MODEL_SHA
 from ..features.store import check_example, example_key, metadata
 from ..generate_dataset.inputs import Arrays
@@ -50,8 +50,13 @@ class GridFile:
 
 class Stream:
     def __init__(
-        self, source: VideoInputs, root: Path, spec: FeatureSpec | None, smoke: bool
+        self,
+        source: Inputs,
+        root: Path,
+        spec: FeatureSpec | None,
+        smoke: bool,
     ):
+        self.inputs_sha = source.manifest_sha
         self.root = root
         self.smoke = smoke
         path = root / "version.json"
@@ -62,7 +67,7 @@ class Stream:
         )
         if (
             version["schema_version"] != 1
-            or version["input_manifest_sha256"] != INPUT_SHA
+            or version["input_manifest_sha256"] != self.inputs_sha
             or identity["version"] != root.name
             or root.name != expected.version
             or (
@@ -119,7 +124,7 @@ class Stream:
             doc = json_object(path.read_bytes(), "features manifest")
             if (
                 doc["schema_version"] != 1
-                or doc["input_manifest_sha256"] != INPUT_SHA
+                or doc["input_manifest_sha256"] != self.inputs_sha
                 or doc["identity"] != identity
                 or doc["version_sha256"] != self.version_sha
                 or [example_key(r) for r in doc["examples"]]
@@ -137,7 +142,7 @@ class Stream:
 
     def verify(self, row: Row, table: Arrays) -> GridFile:
         key = example_key(row)
-        expected = metadata(row, table, self.identity)
+        expected = metadata(row, table, self.identity, self.inputs_sha)
         expected["shape"] = self.spec.shape(row["frames"])
         stride = self.spec.frame_stride
         k = np.arange(row["frames"])

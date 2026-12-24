@@ -107,9 +107,14 @@ def _run(resources: ExitStack) -> None:
     parser.add_argument("teacher")
     parser.add_argument("parallel", type=int, choices=[1, 2, 3])
     parser.add_argument("--feature-placement", choices=["host", "gpu", "pinned"])
+    parser.add_argument(
+        "--web-val", action="store_true", help="evaluate-group: also score E026 Web val"
+    )
     parser.add_argument("experiments", nargs="+")
     args = parser.parse_args()
     placement = args.feature_placement
+    if args.web_val and args.stage != "evaluate-group":
+        parser.error("--web-val is for evaluate-group only")
     if args.stage == "evaluate-group":
         if placement is not None:
             parser.error("evaluate-group does not use --feature-placement")
@@ -158,6 +163,8 @@ def _run(resources: ExitStack) -> None:
         argv = [stage, "configured", args.teacher, job.name]
         if job.run:
             argv.append(job.run)
+        if args.web_val:
+            argv.append("--web-val")
         if stage == "train":
             from .flow import main as run_flow
 
@@ -189,6 +196,7 @@ def _run(resources: ExitStack) -> None:
                     if configs[name].ball_2d
                     else []
                 )
+                + ([data.web.source.version] if data.web is not None else [])
             ): data.summary()
             for name, data in prepared.items()
         }
@@ -216,6 +224,10 @@ def _run(resources: ExitStack) -> None:
         from ..evaluation.compare import compare
 
         save_json(compare(successful), output / "paired.json")
+        if args.web_val:
+            from ..evaluation.web import compare_web
+
+            save_json(compare_web(successful), output / "web_paired.json")
 
 
 if __name__ == "__main__":

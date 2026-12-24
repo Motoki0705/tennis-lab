@@ -21,6 +21,7 @@ from ..configuration.experiments import experiments
 from ..configuration.flow import FeatureSpec
 from ..features.inputs import Row, VideoInputs
 from ..features.paths import feature_directory
+from ..web.data import VerifiedWeb, load_web
 from .data import Dataset, VerifiedDataset, verify_dataset
 from .pinned import SharedRegion, budget, register, share_train
 
@@ -57,11 +58,14 @@ class PreparedData:
     parent_register_seconds: float = 0.0
     memory_plan: dict[str, int] | None = None
     ball_bytes: int = 0
+    web: VerifiedWeb | None = None
+    web_region: SharedRegion | None = None
 
     def open(self) -> Dataset:
         if self.region is not None:
             raise RuntimeError("Pinned data must stay registered for the entire worker")
-        return self.verified.open(self.storage)
+        data = self.verified.open(self.storage)
+        return data if self.web is None else self.web.mix(data)
 
     @contextmanager
     def worker(self, device: torch.device) -> Iterator[tuple[Dataset, Row]]:
@@ -70,12 +74,32 @@ class PreparedData:
             yield self.open(), info
             return
         storage = self.region.tensor()
-        with register(storage, device) as elapsed:
-            info["worker_register_seconds"] = elapsed
-            data = self.verified.open(storage)
-            yield replace(data, resident=False, pinned=True), info
+        with ExitStack() as stack:
+            info["worker_register_seconds"] = stack.enter_context(
+                register(storage, device)
+            )
+            data = replace(self.verified.open(storage), resident=False, pinned=True)
+            if self.web is not None:
+                assert self.web_region is not None
+                grids = self.web_region.tensor()
+                info["worker_web_register_seconds"] = stack.enter_context(
+                    register(grids, device)
+                )
+                data = self.web.mix(data, grids)
+            yield data, info
 
     def summary(self) -> Row:
+        info = self._match_summary()
+        if self.web is not None:
+            info["web"] = dict(
+                loaded_train_examples=len(self.web.train),
+                shared_train_bytes=0
+                if self.web_region is None
+                else self.web_region.elements * torch.bfloat16.itemsize,
+            )
+        return info
+
+    def _match_summary(self) -> Row:
         if self.region is not None or self.memory_plan is not None:
             return dict(
                 feature_placement="pinned",
@@ -121,6 +145,9 @@ def prepare_group(
         )
         for name in names
     }
+    mixed = [name for name in dict.fromkeys(names) if configs[name].web_version]
+    if mixed and (placement == "gpu" or timing):
+        raise ValueError("Web mixtures train from pinned or host features only")
     device = None
     if placement == "pinned" and (
         resources is None or any(len(key) > 1 for key, _, _ in specs.values())
@@ -196,10 +223,17 @@ def prepare_group(
             ball_bytes=balls[version].nbytes if version and version in balls else 0,
         )
         cache[key, skeleton, version] = cached
+    web = load_web(configs[mixed[0]], "train") if mixed else None
+    web_region = None
     if placement == "pinned":
         assert resources is not None and device is not None
         unique = {key: item.verified for (key, _, _), item in cache.items() if key}
-        plan = budget([sum(d.train_sizes()) for d in unique.values()], parallel)
+        sizes = [sum(d.train_sizes()) for d in unique.values()]
+        if web is not None:
+            sizes.append(sum(web.train_sizes()))
+        plan = budget(sizes, parallel)
+        if web is not None:
+            web_region, _ = resources.enter_context(share_train(web, device))
         # Skeleton-only runs share the allocation budget but have no grids to pin.
         for pair, item in cache.items():
             if not pair[0]:
@@ -222,7 +256,11 @@ def prepare_group(
             json.dumps(dict(features=[s.version for s in key], **item.summary())),
             flush=True,
         )
-    return source, {name: cache[key] for name, key in specs.items()}
+    result = {name: cache[key] for name, key in specs.items()}
+    for name in mixed:
+        result[name] = replace(result[name], web=web, web_region=web_region)
+        print(json.dumps({name: result[name].summary()["web"]}), flush=True)
+    return source, result
 
 
 # Serialize IPC handle export from supervisor threads, not the workers' lifetimes.

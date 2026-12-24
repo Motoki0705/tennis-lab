@@ -167,6 +167,8 @@ class Dataset:
             and self.identity["ball_sha256"] != manifest_sha(cfg.ball_version)
         ):
             raise ValueError("Ball configuration and dataset differ")
+        if (cfg.web_version is not None) != ("web_2d" in self.identity):
+            raise ValueError("Web configuration and dataset differ")
         resolved: FlowConfig = cfg.model_copy(update={"features": self.specs})
         return resolved
 

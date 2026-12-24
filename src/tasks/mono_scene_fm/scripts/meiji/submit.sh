@@ -19,6 +19,13 @@ elif [[ ${2:-} == e020 ]]; then
     prior=${4:-}
     args=("$3" "$prior")
     experiment="e020-$3"
+elif [[ ${2:-} == e026 ]]; then
+    [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 == vjepa ]] || exit 2
+    minutes=90
+    script=feature_env.sh
+    prior=${4:-}
+    args=(all vjepa web)
+    experiment=e026-vjepa-web
 elif [[ ${3:-} =~ ^(q35|q38|dinov3|vjepa|da3)$ ]]; then
     [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ ]] || exit 2
     case "$2" in

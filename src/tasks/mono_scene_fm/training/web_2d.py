@@ -12,6 +12,7 @@ from torch import Tensor
 from torch.nn import functional as F
 
 from ..configuration.flow import FlowConfig
+from ..features.inputs import Row
 from ..models.process import Process
 from ..models.state import Statistics
 from ..models.transformer import FeatureGrid, PlayerSlots, Velocity
@@ -73,6 +74,7 @@ class MixedDataset(Dataset):
 
     web_train: tuple[WebExample, ...]
     web_manifest_sha256: str
+    web_features: Row  # version, revision and digests of the frozen grids
 
     def __post_init__(self) -> None:
         if (
@@ -91,6 +93,7 @@ class MixedDataset(Dataset):
             self.identity,
             web_2d=dict(
                 manifest_sha256=self.web_manifest_sha256,
+                features=self.web_features,
                 examples=[w.name for w in self.web_train],
                 recipe="s0-3to1-v1",
             ),

@@ -30,6 +30,7 @@ from ..evaluation.body import Body
 from ..evaluation.diagnostics import evaluate_development
 from ..evaluation.probe import probe
 from ..evaluation.report import evaluate
+from ..evaluation.web import evaluate_web
 from ..features.inputs import Row, VideoInputs
 from ..features.paths import feature_directory
 from ..inference.euler import generate
@@ -38,6 +39,7 @@ from ..training.placement import PreparedData
 from ..training.runner import LAST, RECOVERY, reproduce, restore, train
 from ..training.timing import time_updates, timing_config
 from ..visualization.replay import replay
+from ..web.data import load_web
 
 
 def store(directory: Path, remote_root: str) -> RcloneArtifactStore:
@@ -106,6 +108,9 @@ def _run(
     parser.add_argument("config")
     parser.add_argument("run", nargs="?")
     parser.add_argument("names", nargs="*")
+    parser.add_argument(
+        "--web-val", action="store_true", help="Also score E026 Web val"
+    )
     args = parser.parse_args(argv)
     stage = args.stage
     smoke = stage in ("s3", "s4")
@@ -113,6 +118,8 @@ def _run(
     if timing and args.run is not None:
         parser.error("s3time takes no run ID or example names")
     grouped = args.features == "configured"
+    if args.web_val and (stage != "evaluate" or not grouped):
+        parser.error("--web-val requires evaluate configured")
     if stage == "probe" and (
         not grouped
         or args.config
@@ -155,6 +162,9 @@ def _run(
             ball_version=cfg.ball_version,
             probe=stage == "probe",
         )
+        if cfg.web_version is not None:
+            # The checkpoint is bound to the exact mixture, not only to the match.
+            dataset = load_web(cfg, "train").mix(dataset)
     else:
         if not grouped or stage != "train":
             raise ValueError("Only train-group can supply prepared features")
@@ -218,6 +228,10 @@ def _run(
                         if grouped
                         else evaluate(model, stats, dataset.val, body, output)
                     )
+                    if args.web_val:
+                        info["web_val"] = evaluate_web(
+                            model, stats, load_web(cfg, "val"), output
+                        )
                 else:
                     assert source is not None
                     val = {e.name: e for e in dataset.val}

@@ -5,7 +5,7 @@ from __future__ import annotations
 from fractions import Fraction
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import av
 import numpy as np
@@ -30,7 +30,20 @@ Row = dict[str, Any]
 Batch = dict[str, Tensor]
 
 
+class Inputs(Protocol):
+    """What extraction and feature checks need: match videos or Web clips."""
+
+    manifest_sha: str
+    rows: list[Row]
+
+    def read(self, row: Row) -> Arrays: ...
+
+    def decode(self, row: Row, table: Arrays) -> NDArray[np.uint8]: ...
+
+
 class VideoInputs:
+    manifest_sha = INPUT_SHA
+
     def __init__(self, data: Path):
         self.data = data.resolve(strict=True)
         self.inputs = self.data / INPUTS

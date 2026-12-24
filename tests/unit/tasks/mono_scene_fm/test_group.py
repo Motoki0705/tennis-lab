@@ -46,7 +46,7 @@ def test_failure_keeps_later_experiments_and_returns_nonzero(
     query = Mock(return_value="Default\n")
     monkeypatch.setattr(group.subprocess, "check_output", query)
 
-    prepared = Mock()
+    prepared = Mock(web=None)
     prepared.verified.specs = [Mock(version="v1")]
     prepared.summary.return_value = {"shared_train_bytes": 128}
     prepare = Mock(
@@ -100,6 +100,55 @@ def test_failure_keeps_later_experiments_and_returns_nonzero(
     else:
         assert "--query-gpu=compute_mode" in query.call_args.args[0]
         assert "Failed to publish group.json" in capsys.readouterr().err
+
+
+def test_web_val_reaches_every_evaluation_and_is_compared(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from src.tasks.mono_scene_fm.evaluation import compare
+
+    run = "20261224T015100Z-00ff"
+    names = ["e013-vjepa-fm", "e026-vjepa-web"]
+    argv = ["group", "evaluate-group", "match001-v1", "1", "--web-val"]
+    monkeypatch.setattr(sys, "argv", [*argv, *(f"{n}@{run}" for n in names)])
+    monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(compare, "compare", Mock(return_value={}))
+    # Mean errors of two source videos. The baseline has no ball in the second.
+    errors = {names[0]: ({"a": 9.0, "b": 5.0}, None), names[1]: ({"a": 7, "b": 6}, 3)}
+    commands = []
+
+    def launch(command, **_):
+        commands.append(command)
+        name = next(n for n in names if n in command)
+        limbs, ball = errors[name]
+        scores = {
+            part: {
+                **{g: dict(videos=limbs) for g in ("limbs", "near_limbs", "far_limbs")},
+                "ball": dict(videos={"a": 4.0, "b": ball}),
+            }
+            for part in ("hidden", "visible")
+        }
+        doc = dict(
+            web_manifest_sha256="w",
+            features={},
+            examples=[dict(clip="web_003", frames=750)],
+            scores=scores,
+        )
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "web_val.json").write_text(json.dumps(doc))
+        return CompletedProcess(command, 0)
+
+    monkeypatch.setattr(group.subprocess, "run", launch)
+    group.main()
+    assert len(commands) == 2 and all(c[-1] == "--web-val" for c in commands)
+    report = json.loads((tmp_path / "web_paired.json").read_text())
+    pair = report["comparisons"]["e013-vjepa-fm minus e026-vjepa-web"]["hidden"]
+    assert pair["limbs"] == dict(videos={"a": 2.0, "b": -1.0}, mean_px=0.5)
+    assert pair["ball"] == dict(videos={"a": 0.0, "b": None}, mean_px=None)
+
+    monkeypatch.setattr(sys, "argv", [*argv[:1], "train-group", *argv[2:], names[0]])
+    with pytest.raises(SystemExit):
+        group.main()
 
 
 @pytest.mark.parametrize(

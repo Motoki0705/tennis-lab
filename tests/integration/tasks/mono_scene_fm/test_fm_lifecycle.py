@@ -23,7 +23,13 @@ from src.tasks.mono_scene_fm.features.inputs import (
     VideoInputs,
 )
 from src.tasks.mono_scene_fm.features.runtime import MODEL_SHA
-from src.tasks.mono_scene_fm.features.store import bind_version, metadata, save_example
+from src.tasks.mono_scene_fm.features.store import (
+    bind_version,
+    check_example,
+    finish,
+    metadata,
+    save_example,
+)
 from src.tasks.mono_scene_fm.inference.euler import generate
 from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.models.transformer import Velocity
@@ -2227,6 +2233,7 @@ def test_web_mixture_updates_only_from_detections_and_replays(tmp_path, monkeypa
         (spec,),
         web_train=(web,),
         web_manifest_sha256="a" * 64,
+        web_features={"features": "web"},
     )
     with pytest.raises(ValueError, match="train"):
         replace(data, web_train=(replace(web, split="val"),))
@@ -2278,3 +2285,210 @@ def test_web_mixture_updates_only_from_detections_and_replays(tmp_path, monkeypa
     a, b = (torch.load(s.local_root / LAST, weights_only=True) for s in (run, resumed))
     for key in ("model", "ema", "optimizer", "scheduler", "rng", "dropout_rng"):
         torch.testing.assert_close(a[key], b[key], atol=0, rtol=0)
+
+
+def _web_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Two train and two val Web clips with their own grids, plus the match grids."""
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+    from src.tasks.mono_scene_fm.web.data import verify_web
+    from src.tasks.mono_scene_fm.web.store import FEATURES, WebInputs
+
+    (spec,) = experiments()["e026-vjepa-web"].features
+    directory = tmp_path / "web"
+    directory.mkdir()
+    rows = []
+    table = example("clip_000", 6, "train").table
+    for i, split in enumerate(("train", "val", "train", "val")):
+        valid: np.ndarray = np.zeros((6, 4, 17), bool)
+        valid[:, [0, 3]] = True
+        hidden: np.ndarray = np.zeros(6, bool)
+        hidden[3:5] = split == "val"
+        arrays = dict(
+            table,
+            uv=np.repeat(np.where(valid, np.float32(300 + i), 0)[..., None], 2, -1),
+            score=np.where(valid, np.float32(0.5), 0),
+            valid=valid,
+            ball=np.tile(np.array([[350, 210 + i, 1, 1]], np.float32), (6, 1)),
+            player_slots=np.array([True, False, False, True]),
+            hidden=hidden,
+            half_turn=np.array(False),
+            jpeg=np.zeros((6, 2), np.int64),
+        )
+        path = directory / f"web_{i:03d}-cam0.npz"
+        np.savez(path, **arrays)
+        rows.append(
+            dict(
+                clip=f"web_{i:03d}",
+                camera="cam0",
+                split=split,
+                frames=6,
+                players=2,
+                video_key=str(i),
+                file=path.name,
+                sha256=file_sha256(path),
+                media="shards/unused.bin",
+                media_sha256="0" * 64,
+            )
+        )
+    manifest = save_json(
+        dict(schema_version=1, version="web-fixed34-v1", examples=rows),
+        directory / "manifest.json",
+    )
+    source = WebInputs(directory, digest=file_sha256(manifest))
+    identity = dict(
+        version=FEATURES,
+        model=spec.backbone,
+        revision="test",
+        model_files_sha256="a" * 64,
+        frozen=dict(trainable=0, training_modules=0),
+        kind="video",
+        grid=[28, 48],
+        dim=1664,
+        frame_stride=2,
+    )
+    root, match = tmp_path / FEATURES, tmp_path / spec.version
+    bind_version(root, identity, source.manifest_sha)
+    records = []
+    for row in source.rows:
+        meta = metadata(row, source.read(row), identity, source.manifest_sha)
+        grid = torch.randn(meta["shape"], dtype=torch.bfloat16)
+        extra = dict(video_tokens=3 * 28 * 48, seconds=1.0)
+        extra.update(peak_allocated=0, peak_reserved=0)
+        save_example(root, grid, dict(meta, **extra))
+        records.append(check_example(root, meta))
+    finish(root, identity, records, source.manifest_sha, len(records))
+    bind_version(match, dict(identity, version=spec.version))
+
+    def load(cfg, split):
+        assert cfg.features[0].version == spec.version
+        return verify_web(source, root, match, cfg.features[0], split)
+
+    return load
+
+
+def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
+    tmp_path, monkeypatch
+):
+    """E026 with E013: shared match grids, one extra region, resume and Web val."""
+    from contextlib import ExitStack
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from safetensors.torch import save_file
+
+    from src.tasks.mono_scene_fm.ball.store import MANIFEST_SHA
+    from src.tasks.mono_scene_fm.configuration.experiments import experiments
+    from src.tasks.mono_scene_fm.evaluation.web import compare_web, evaluate_web
+    from src.tasks.mono_scene_fm.scripts import flow
+    from src.tasks.mono_scene_fm.training import placement
+    from src.tasks.mono_scene_fm.training.data import VerifiedDataset, VerifiedExample
+    from src.tasks.mono_scene_fm.training.features import GridFile, file_identity
+
+    monkeypatch.chdir(tmp_path)
+    feedback_body(tmp_path, monkeypatch)
+    runtime = _fake_registration(monkeypatch, tmp_path)
+    load = _web_version(tmp_path, monkeypatch)
+    configs = experiments()
+    base, name = "e013-vjepa-fm", "e026-vjepa-web"
+    (spec,) = configs[name].features
+    src = example("clip_035", 4, "train")
+    shape = spec.shape(4)
+    path = tmp_path / "match.safetensors"
+    save_file({"features": torch.randn(shape, dtype=torch.bfloat16)}, path)
+    file = GridFile(path, tuple(shape), file_identity(path))
+    train_row = VerifiedExample(src.row, src.table, src.teacher, (file,))
+    joints = torch.zeros(4, 4, 17, 4)
+    joints[:, :, 5:] = torch.tensor([380.0, 200.0, 0.9, 1.0])
+    camera = torch.tensor(np.column_stack([src.table[k] for k in ("K", "R", "t")]))
+    pose = torch.cat((joints.flatten(), camera.float().flatten()))
+    match = VerifiedDataset(
+        [train_row],
+        [replace(train_row, row=dict(src.row, clip="clip_057", split="val"))],
+        dict(smoke=False, skeleton_sha256="s", ball_sha256=MANIFEST_SHA),
+        (spec,),
+        torch.cat((pose, pose)),
+        torch.tensor([350.0, 210.0, 0.8, 1.0]).repeat(8, 1),
+    )
+    monkeypatch.setattr(flow, "gpu_device", lambda: CPU)
+    monkeypatch.setattr(placement, "VideoInputs", Mock())
+    monkeypatch.setattr(placement, "verify_dataset", Mock(return_value=match))
+    monkeypatch.setattr(placement, "load_web", load)
+    budget = Mock(return_value={})
+    monkeypatch.setattr(placement, "budget", budget)
+    for where, timing in (("gpu", False), ("pinned", True)):
+        with pytest.raises(ValueError, match="pinned or host"):
+            placement.prepare_group([name], "v1", where, timing=timing)
+    small = dict(width=16, heads=2, layers=1, steps=2, updates=8, warmup_updates=1)
+    small.update(checkpoint_every=4)
+    store = LocalArtifactStore(tmp_path / name)
+    with ExitStack() as resources:
+        _, group = placement.prepare_group(
+            [base, name], "v1", "pinned", timing=False, parallel=2, resources=resources
+        )
+        cells = 28 * 48 * 1664
+        budget.assert_called_once_with([2 * cells, 2 * 3 * cells], 2)
+        assert group[base].web is None and group[base].region is group[name].region
+        assert "web" not in group[base].summary()
+        assert group[name].summary()["web"] == dict(
+            loaded_train_examples=2, shared_train_bytes=2 * 2 * 3 * cells
+        )
+        with group[base].worker(CPU) as (plain, _):
+            assert "web_2d" not in plain.identity
+            with pytest.raises(ValueError, match="Web configuration"):
+                plain.bind(configs[name])
+        with group[name].worker(CPU) as (data, _):
+            with pytest.raises(ValueError, match="Web configuration"):
+                data.bind(configs[base])
+            cfg = data.bind(configs[name]).model_copy(update=small)
+            assert data.pinned
+            train(cfg, data, store, "abc", CPU)
+            resumed = LocalArtifactStore(tmp_path / "resumed")
+            train(cfg, data, resumed, "abc", CPU, store.local_root / RECOVERY[1])
+    assert runtime.cudaHostRegister.call_count == 2 + 1 + 2
+    assert runtime.cudaHostUnregister.call_count == 5
+    log = (store.local_root / "logs/version_0/metrics.jsonl").read_text().splitlines()
+    rows = [json.loads(line) for line in log]
+    web = [r["name"] for r in rows if r["example_kind"] == "web_2d"]
+    assert len(rows) == 8 and sorted(web) == ["web_000", "web_002"]
+    a, b = (
+        torch.load(s.local_root / LAST, weights_only=True) for s in (store, resumed)
+    )
+    for key in ("model", "ema", "optimizer", "rng"):
+        torch.testing.assert_close(a[key], b[key], atol=0, rtol=0)
+    assert a["dataset"]["web_2d"]["examples"] == ["web_000", "web_002"]
+    assert "feature_metadata_sha256" not in a["dataset"]["web_2d"]["features"]
+
+    # The evaluation process binds the same mixture from host files.
+    host = load(cfg, "train").mix(match.open())
+    model, stats, _ = restore(store.local_root / LAST, cfg, host, "eval", CPU)
+    val = load(cfg, "val")
+    with pytest.raises(ValueError, match="Web val"):
+        evaluate_web(model, stats, load(cfg, "train"), tmp_path)
+    # Moving the hidden points changes their errors, never the generated scene.
+    moved = []
+    for clip in val.clips:
+        table = {k: v.copy() for k, v in clip.table.items()}
+        table["uv"][3:5, [0, 3]] += 64
+        table["ball"][3:5, 0] -= 32
+        moved.append(replace(clip, table=table))
+    reports = {}
+    for label, clips in (("a", val.clips), ("b", moved)):
+        (tmp_path / label).mkdir()
+        reports[label] = evaluate_web(
+            model, stats, replace(val, clips=clips), tmp_path / label
+        )
+        for clip in clips:
+            saved = f"web_predictions/{clip.row['clip']}.npz"
+            with (
+                np.load(tmp_path / label / saved) as z,
+                np.load(tmp_path / "a" / saved) as first,
+            ):
+                assert all(np.array_equal(z[k], first[k]) for k in first.files)
+    left, right = (reports[k]["scores"] for k in ("a", "b"))
+    assert left["visible"] == right["visible"]
+    assert left["hidden"]["limbs"]["points"] == 2 * 2 * 2 * 12
+    assert left["hidden"]["ball"]["points"] == 4
+    assert left["visible"]["near_limbs"]["points"] == 2 * 4 * 12
+    pair = compare_web([tmp_path / "a", tmp_path / "b"])["comparisons"]["a minus b"]
+    assert set(pair["hidden"]["ball"]["videos"]) == {"video_0", "video_1"}
+    assert set(pair["visible"]["limbs"]["videos"].values()) <= {0.0, None}

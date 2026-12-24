@@ -100,6 +100,17 @@ LSF は排他 GPU 1 枚、1 CPU、192G、`--gpu-wait 15m`。再開は同一 comm
 を確認し、`plan` を `submit` に替えて実行する。ほかは `e005-vjepa-fm`、`e005-da3-fm`、`e003c`。
 [学習手順](../training/README.md) に従い、上位 2 種を決めてから全例に進む。
 
+### Web の特徴
+
+[E026 の Web 入力](../README.md#e026-の-web-入力) 34 本は、試合の `m001-vjepa21-g-v1` と同じ設定で `web34-vjepa21-g-v1` に抽出する。
+
+```bash
+bash "$s/submit.sh" submit e026 vjepa   # 再開は末尾に前回の run ID
+```
+
+重み・分割・実行環境などの識別情報が試合の版と違えば、最初の1本の前に停止する（commit の違いは許す）。
+学習時にも同じ照合をする。試合の版がローカル XFS に必要。Drive への控えは対象外なので、消えたら抽出し直す。
+
 ## smoke の読み方
 
 - `examples[].comparison` で全体と各層の最大絶対差、平均・最小 cosine を見る。

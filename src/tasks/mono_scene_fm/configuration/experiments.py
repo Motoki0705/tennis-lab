@@ -45,6 +45,8 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "reread",
             "fk_weight",
             "train_clips",
+            "web_version",
+            "updates",
         }:
             raise ValueError("Unknown run settings")
         if "train_clips" in overrides:
@@ -53,6 +55,10 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             overrides["train_clips"] = tuple(overrides["train_clips"])
         if "ball_visual" in overrides and not keys:
             raise ValueError("Omit ball_visual when visual is disabled")
+        # E026 keeps the 30,000 match updates and adds the Web ones on top.
+        web = name == "e026-vjepa-web"
+        if web != ("web_version" in overrides) or web != ("updates" in overrides):
+            raise ValueError("Only E026 must mix Web clips and extend the updates")
         dimensions = doc["sizes"][size] if size is not None else {}
         if size is not None and dimensions.keys() != {"width", "heads", "layers"}:
             raise ValueError("Only model dimensions can change with size")
@@ -61,8 +67,7 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
         ) != overrides.get("visual", True):
             raise ValueError("Invalid experiment name or visual feature settings")
         result[name] = FlowConfig(
-            **(doc["common"] | dimensions),
-            **overrides,
+            **(doc["common"] | dimensions | overrides),
             **doc["recipes"][recipe],
             features=tuple(sources[key] for key in keys),
             seed=seed,

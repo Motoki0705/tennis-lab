@@ -100,6 +100,11 @@ class FlowConfig(BaseModel):
         default=None, exclude_if=lambda v: v is None
     )
 
+    # E026 mixes one observation-only Web update into every four.
+    web_version: Literal["web-fixed34-v1"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+
     # Keep the old serialized configs (including their digests) byte-for-byte.
     fm_target: Literal["velocity", "x0"] = Field(
         default="velocity", exclude_if=lambda v: v == "velocity"
@@ -162,6 +167,10 @@ class FlowConfig(BaseModel):
             raise ValueError("Ball visual exclusion requires a visual stream")
         if self.ball_ray and not self.ball_2d:
             raise ValueError("Ball rays require calibrated detections")
+        if self.web_version is not None and (
+            not self.ball_feedback or len(self.features) != 1
+        ):
+            raise ValueError("Web clips require E013 inputs and one visual stream")
         if self.ball_version is not None and not self.ball_2d:
             raise ValueError("Ball input version requires ball_2d")
         if self.ball_2d and not self.skeleton:

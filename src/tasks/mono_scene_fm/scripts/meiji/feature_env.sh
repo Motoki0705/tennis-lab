@@ -17,7 +17,8 @@ if [[ $1 == local ]]; then
     export QWEN4_CACHE="$m5/hf/hub"
 else
     : "${LSB_JOBID:?}" "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}" "${TENNIS_MEIJI_IA_DRIVE_OUTPUTS:?}"
-    [[ ${LSB_QUEUE:-} == gpu && $# == 2 ]] || exit 2
+    [[ ${LSB_QUEUE:-} == gpu ]] || exit 2
+    [[ $# == 2 || ( $# == 3 && $1 == all && $2 == vjepa && $3 == web ) ]] || exit 2
     root=${TENNIS_MEIJI_IA_ROOT:?}
     python_bin="$root/venv/bin/python"
     data="/hpc_share/$USER/data/4891-match001-v1"
@@ -25,6 +26,12 @@ else
     hf="/hpc_share/$USER/eval-3388/cache/hf"
     m5="/hpc_share/$USER/m5-4759"
     export QWEN4_CACHE="$hf"
+    if [[ ${3:-} == web ]]; then
+        # E026: tables and calibrations, and the original JPEG shards beside them.
+        data="/hpc_share/$USER/data"
+        extra=(--web "$data/mono_scene_fm/web-fixed34-v1")
+        set -- "$1" "$2"
+    fi
 fi
 if [[ $2 == q35 || $2 == q38 ]]; then
     fla="$cache/fla-0.6.2"

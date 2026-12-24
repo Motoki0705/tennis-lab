@@ -107,6 +107,20 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
             False,
         ),
         ("time-group match001-v1 1 --feature-placement host e005-da3-fm", False),
+        (
+            "train-group match001-v1 1 --feature-placement pinned e026-vjepa-web",
+            True,
+        ),
+        (
+            "evaluate-group match001-v1 2 --web-val "
+            "e013-vjepa-fm@20261223T015100Z-00ff e026-vjepa-web@20261225T015100Z-00ff",
+            True,
+        ),
+        (
+            "evaluate-group match001-v1 1 --web-val "
+            "e026-vjepa-web@20261225T015100Z-00ff",
+            False,
+        ),
     ],
 )
 def test_sharing_includes_the_gpu_feature_producer(
@@ -135,6 +149,7 @@ def test_sharing_includes_the_gpu_feature_producer(
         "train-group match001-v1 2 e003c",
         "time-group match001-v1 1 --feature-placement typo e003c",
         "evaluate-group match001-v1 2 --feature-placement gpu e003c@20261222T015100Z-00ff",
+        "evaluate-group match001-v1 2 --web-val",
     ],
 )
 def test_invalid_feature_placement_is_rejected_before_submission(

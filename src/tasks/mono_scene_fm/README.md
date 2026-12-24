@@ -121,6 +121,23 @@ out=outputs/mono_scene_fm/m001-ball-i935-v1
 NPZ の `frame`・`pts` は入力表の 30 Hz 行、`points` は float32 の [時刻, 4]（768×448 の u, v、検出得点、有効フラグ）。
 `m001-ball-i935-v1/` を上記の骨格版と同じ親に配置し、[固定 SHA-256](ball/store.py) と全ファイルを同様に照合する。
 
+## E026 の Web 入力
+
+3D の教師がない Web 映像の2D 注釈を、試合と同じ30 Hz・768×448 の表にする。`$W` は注釈データの `data/`、`$C` は[校正表](../../../knowledge/research/4891-qwen4-fm/experiments/E026.md#固定候補102本の校正結果)。
+
+```bash
+b=src.tasks.mono_scene_fm.web.build
+.venv/bin/python -m "$b" inspect --courts "$C" --data "$W" --segments "$SEGMENTS"
+.venv/bin/python -m "$b" publish --courts "$C" --data "$W" --segments "$SEGMENTS" --output web-fixed34-v1
+```
+
+- `inspect` は1本ごとに[カットの判定](web/segments.py)と採用区間、コート線のずれを JSON に書く。中断後は続きから進む（`--limit` で本数を区切れる）。
+- [`publish`](web/build.py) は同じ `segments.py` で作った JSON だけを受け取り、`manifest.json` と `<クリップ>-cam0.npz` を公開する。test のクリップは開かない。
+- NPZ は `frame`（クリップ内）・`pts`・`patch_center_s`、`uv`・`score`・`valid`（[時刻, 4枠, 17]）、`ball`（u, v, 重み, 有効フラグ）、`player_slots`、`hidden`（val で隠す時刻）、`K`・`R`・`t`、`jpeg`（元シャード内の開始位置と長さ）。
+- 映像は版に複製しない。特徴の抽出には、manifest の `media` にある元のシャードが要る。学習と評価には要らない。
+- [読込側](web/store.py) は版の SHA-256 を固定し、各ファイルの SHA-256 と形・得点・枠・隠した時刻の整合を検査する。
+- manifest の `media` は元動画の ID を含む。版はリポジトリの外に置く。
+
 ## 区間判定用の派生注釈
 
 `tasks`・`toss_review`・`teacher`・`smoke` は版直下の [contact_overrides.json](generate_dataset/contacts.py)

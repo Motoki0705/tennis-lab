@@ -17,6 +17,7 @@ from typing import Any, BinaryIO
 import torch
 from torch import Tensor
 
+from ..web.data import VerifiedWeb
 from .data import VerifiedDataset
 
 SHM = Path("/dev/shm")
@@ -111,7 +112,7 @@ def register(storage: Tensor, device: torch.device) -> Iterator[float]:
 
 @contextmanager
 def share_train(
-    data: VerifiedDataset, device: torch.device
+    data: VerifiedDataset | VerifiedWeb, device: torch.device
 ) -> Iterator[tuple[SharedRegion, float]]:
     sizes = data.train_sizes()
     size = mapped_bytes(sum(sizes))
@@ -123,8 +124,8 @@ def share_train(
             raise MemoryError(f"Cannot reserve {size} bytes on {SHM}: {exc}") from exc
         region = SharedRegion(file, sum(sizes))
         storage = region.tensor()
-        for view, example in zip(storage.split(sizes), data.train, strict=True):
-            source = example.files[0]
+        grids = [example.files[0] for example in data.train]
+        for view, source in zip(storage.split(sizes), grids, strict=True):
             view.view(source.shape).copy_(source.open())
         with register(storage, device) as elapsed:
             yield region, elapsed

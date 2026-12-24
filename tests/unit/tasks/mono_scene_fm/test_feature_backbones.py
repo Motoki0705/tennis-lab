@@ -163,9 +163,16 @@ def test_extraction_plan_no_submission() -> None:
             f"feature_env.sh {stage} {name}" in plan
             and "--resume-of 20261222T123456Z-a567" in plan
         )
+    web = subprocess.check_output(
+        ["bash", str(entry), "plan", "e026", "vjepa"], text=True
+    )
+    assert "feature_env.sh all vjepa web" in web and "--wall-minutes 90" in web
+    assert "e026-vjepa-web" in web and "--resume-of" not in web
     legacy = subprocess.check_output(
         ["bash", str(entry), "plan", "s1diag", "m001-qwen4-v1", "1024"], text=True
     )
     assert "job.sh s1diag m001-qwen4-v1 1024" in legacy
     with pytest.raises(subprocess.CalledProcessError):
         subprocess.run(["bash", str(entry), "plan", "s0", "q38"], check=True)
+    with pytest.raises(subprocess.CalledProcessError):
+        subprocess.run(["bash", str(entry), "plan", "e026", "da3"], check=True)

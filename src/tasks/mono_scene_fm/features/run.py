@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from dataclasses import replace
 from importlib.metadata import version
 from math import ceil
 from pathlib import Path
@@ -23,9 +24,12 @@ from torch import Tensor
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.io import save_json
 
+from ..web.data import feature_identity, same_backbone
+from ..web.store import FEATURES as WEB_FEATURES
+from ..web.store import WebInputs
 from . import encoders, qwen3, smoke
 from .backbones import ENCODERS, Backbone, backbone, select_rows
-from .inputs import INPUT_SHA, Row, VideoInputs, processor_from_cache, token_info
+from .inputs import Inputs, Row, VideoInputs, processor_from_cache, token_info
 from .paths import feature_directory
 from .prefill import prefill
 from .store import (
@@ -81,7 +85,7 @@ def generate(config: Backbone, model: Any, data: Payload, report: Row) -> Tensor
 
 
 def extract(
-    source: VideoInputs,
+    source: Inputs,
     rows: list[Row],
     root: Path,
     config: Backbone,
@@ -92,7 +96,7 @@ def extract(
 ) -> Row:
     testing = stage == "smoke"
     if not testing:
-        version_sha = bind_version(root, identity)
+        version_sha = bind_version(root, identity, source.manifest_sha)
         required = sum(
             config.size(r) for r in rows if not (root / example_key(r)).exists()
         )
@@ -107,7 +111,7 @@ def extract(
     def read(row: Row) -> tuple[Row, Payload | None]:
         start = time.monotonic()
         table = source.read(row)
-        meta = metadata(row, table, identity)
+        meta = metadata(row, table, identity, source.manifest_sha)
         if not testing:
             if (root / example_key(row)).exists():
                 return meta, None
@@ -194,7 +198,9 @@ def extract(
     if not testing:
         result["version_sha256"] = version_sha
     if stage == "all":
-        result["manifest_sha256"] = finish(root, identity, records)
+        result["manifest_sha256"] = finish(
+            root, identity, records, source.manifest_sha, len(source.rows)
+        )
     elif testing:
         total_tokens = (
             sum(qwen3.sequence_length(r["frames"]) for r in source.rows)
@@ -216,6 +222,8 @@ def run(args: argparse.Namespace, output: Path) -> Row:
     start = time.monotonic()
     config = backbone(args.source)
     local = args.local
+    if args.web is not None and (config.name, args.stage) != ("vjepa", "all"):
+        raise ValueError("Web inputs are extracted with vjepa, all clips at once")
     if local and (config.name != "q35" or args.stage != "smoke"):
         raise ValueError("Local GPU mode is restricted to q35 smoke")
     if not local and (
@@ -232,7 +240,15 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         or torch.cuda.get_device_properties(0).total_memory < 78 * 2**30
     ):
         raise RuntimeError("Expected one A100 80GB")
-    source = VideoInputs(args.data)
+    source: Inputs
+    if args.web is None:
+        source = VideoInputs(args.data)
+    else:
+        # Same backbone and settings as the match version, in a separate version.
+        source = WebInputs(args.web, args.data / "ball_detection/web")
+        config = replace(
+            config, spec=config.spec.model_copy(update=dict(version=WEB_FEATURES))
+        )
     rows = select_rows(source.rows, args.stage)
     root = feature_directory(config.spec.version)
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -276,6 +292,10 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         torch=str(torch.__version__),
         gpu=gpu,
     )
+    if args.web is not None:
+        # Stop before the first clip if the match grids came from other settings.
+        match = backbone(args.source).spec.version
+        same_backbone(identity, feature_identity(feature_directory(match)))
     if lm:
         identity.update(
             fla=version("fla-core"), triton=version("triton"), cuda=torch.version.cuda
@@ -285,7 +305,7 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         stage=args.stage,
         identity=identity,
         job=os.environ.get("LSB_JOBID"),
-        input_manifest_sha256=INPUT_SHA,
+        input_manifest_sha256=source.manifest_sha,
         setup_seconds=time.monotonic() - start,
         total_feature_bytes=sum(config.size(r) for r in source.rows),
     )
@@ -339,6 +359,7 @@ def main() -> None:
         "--weight-cache", type=Path, help="Private CPU verification cache"
     )
     parser.add_argument("--local", type=Path, help="RTX 5060 Ti smoke output directory")
+    parser.add_argument("--web", type=Path, help="E026 Web input version directory")
     args = parser.parse_args()
     run(args, args.local or Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"]))
 
