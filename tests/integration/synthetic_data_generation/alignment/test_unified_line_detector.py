@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 import torch
 
-from src.synthetic_data_generation.alignment.evidence_source import (
+from src.synthetic_data_generation.alignment.line_detector import (
     ProductionCourtLineDetector,
 )
 from src.synthetic_data_generation.alignment.line_inference_cache import (
