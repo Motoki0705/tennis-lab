@@ -110,6 +110,7 @@ class BLCSSceneData:
     num_balls: int
     ball_present: Tensor | None = None
     track_instances: list[dict] = field(default_factory=list)
+    serve_draws: int | None = None  # RallyResult.serve_draws
 
 
 @dataclass
@@ -332,6 +333,7 @@ class BLCSSceneGenerator:
                 "net_post_offset_x": court_config.net_post_offset_x,
             },
             num_balls=1,
+            serve_draws=rally_result.serve_draws,
         )
 
     def generate(
