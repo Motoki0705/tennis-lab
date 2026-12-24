@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from environment_inputs import input_tree
@@ -31,11 +32,13 @@ from records import (
     OUTPUT_DIRECTORY,
     SOURCE_DIRECTORY,
     drive_uri,
+    finish_command,
     lease,
     publish,
     queue_job,
     rclone_args,
     read_json,
+    remove_worktree,
     require_private_root,
     transition,
     utc_now,
@@ -43,7 +46,7 @@ from records import (
 )
 
 HOST_SCRIPTS = Path(__file__).resolve().parent
-CONTROL_SCRIPTS = ("launch.sh", "records.py", "probes.py", "lsf_job.py")
+CONTROL_SCRIPTS = ("launch.sh", "records.py", "probes.py", "control.py", "lsf_job.py")
 SHA = re.compile(r"[0-9a-f]{40}")
 GIT_SECONDS = 900
 # NFS latency bounds a checkout here, so parallel writers cut minutes to seconds.
@@ -199,11 +202,13 @@ def submit(root, args):
                 "-q", args.queue, *allocation,
                 "-n", str(args.cpus), "-R", f"span[hosts=1] rusage[mem={args.mem}]",
                 "-J", "tl-" + run.name, "-o", str(record / "lsf.%J.out"), "-e", str(record / "lsf.%J.err"),
-                *wall, *condition, job,
+                "-Ep", finish_command(run), *wall, *condition, job,
             )
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             transition(status, "failed", utc_now(), reason=reason, exit_code=1)
             publish(root, record, status)
+            with suppress(OSError):  # A job that LSF did accept refuses to start with this record.
+                remove_worktree(run, source)
             print(f"run {run.name} failed: {reason}", file=sys.stderr)
             raise Refused(reason, f"run {run.name}: {exc}") from exc
         publish(root, record, status)

@@ -14,13 +14,17 @@ max_total_frames: 12000
 hit_timing_range: [0.2, 0.8]
 return_z_range: [0.8, 1.4]
 
-# Serve
+# Serve. The contact ranges cover the overhead serves triangulated from match
+# video; the ball is struck while the toss falls through serve_contact_z_range.
+# Speed, spin and landing ranges are the serve_* keys of targeted_velocity.
 serve_probability: 0.3
-serve_z_range: [2.0, 2.8]
-toss_vz_range: [4.5, 7.0]
+serve_contact_x_range: [0.2, 4.4]  # m from the centre mark (singles to doubles)
+serve_contact_behind_baseline_range: [-1.2, 0.2]  # m; negative is inside the court
+serve_contact_z_range: [2.3, 2.8]
+toss_release_z_range: [1.4, 1.8]
+toss_vz_range: [5.7, 6.9]
 toss_xy_noise_range: [-0.35, 0.35]
-toss_max_frames: 240
-toss_z0_tolerance: 0.03
+toss_max_frames: 360
 
 # Volley / multi-bounce
 volley_probability: 0.05

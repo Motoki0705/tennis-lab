@@ -27,6 +27,7 @@ LSF_ENDED = {"DONE", "EXIT"}
 STALE_SECONDS = 600
 UNLISTED_SECONDS = 60  # LSF and the record are not read at the same instant.
 SETUP_SECONDS = 1800
+CLEANUP_SECONDS = 600  # The end of a run usually removes its worktree within minutes.
 REMOTE_SCRIPTS = Path(".agents/skills/tennis-meiji-ia/scripts/remote")
 DRIVE_CONFIG = Path(".config/tennis-lab/rclone-drive.conf")
 DRIVE_ROOT = "gdrive:tennis_lab"
@@ -85,6 +86,17 @@ def worktree(run):
     return next((run / name for name in ("checkout", "src") if (run / name).is_dir()), None)
 
 
+def worktree_kept(run, ended_at, now):
+    """Return why an ended run still has its worktree, or None."""
+    if not ended_at or worktree(run) is None:
+        return None
+    path = run / "control/cleanup.json"
+    if path.is_file():
+        result = json.loads(path.read_text(encoding="utf-8"))
+        return {key: result[key] for key in ("reason", "detail", "files", "examples") if key in result}
+    return {"reason": "cleanup_missing"} if now - parse_time(ended_at) >= CLEANUP_SECONDS else None
+
+
 def run_text(args, *, timeout=8, env=None):
     return subprocess.run(  # noqa: UP022 - the host uses Python 3.6.
         args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
@@ -124,9 +136,7 @@ def describe(record, now, lsf_state=None):
             UNLISTED_SECONDS if record["lsf_job_id"] else SETUP_SECONDS
         ):
             state = "lost"
-    first = {}
-    for event in record["history"]:
-        first.setdefault(event["state"], event["at"])
+    first = {event["state"]: event["at"] for event in reversed(record["history"])}
     started, ended = first.get("preflight"), record["ended_at"]
     stop = parse_time(ended) if ended else heartbeat if state in {"lost", "unknown"} else now
     return {
@@ -174,7 +184,8 @@ def status(run_id=None, lines=20):
             except (OSError, ValueError, KeyError, TypeError):
                 unreadable.append(run.name)
                 continue
-            view.update(root=os.path.relpath(str(root), str(base_dir())), worktree=worktree(run) is not None)
+            view.update(root=os.path.relpath(str(root), str(base_dir())), worktree=worktree(run) is not None,
+                        worktree_kept=_observe(worktree_kept, run, view["ended_at"], now))
             if run_id:
                 view.update(
                     record=record, run_dir=str(run),
@@ -198,24 +209,25 @@ def gpu_sample(query):
     if len(rows) != 1 or len(rows[0]) != 4:
         raise ValueError("expected one physical GPU")
     name, memory, utilization, power = rows[0]
-    result = {
-        "name": name, "memory_mib": int(memory), "utilization_pct": int(utilization),
-        "power_w": float(power), "compute_pids": [], "foreign_pids": [],
-    }
+    compute_pids = []
+    foreign_pids = []
     processes = query(["nvidia-smi", "--query-compute-apps=pid", fmt])
     for line in processes.splitlines():
         pid = int(line.strip())
         if pid <= 0:
             raise ValueError("invalid GPU process ID")
-        result["compute_pids"].append(pid)
+        compute_pids.append(pid)
         try:
             if process_owner(pid) == os.getuid():
                 continue
         except (PermissionError, FileNotFoundError):
             # procfs can hide another user's PID. Recheck on the next sample.
             pass
-        result["foreign_pids"].append(pid)
-    return result
+        foreign_pids.append(pid)
+    return {
+        "name": name, "memory_mib": int(memory), "utilization_pct": int(utilization),
+        "power_w": float(power), "compute_pids": compute_pids, "foreign_pids": foreign_pids,
+    }
 
 
 def gpu_queue():
@@ -254,7 +266,7 @@ def disks():
     """Report the space this user can still write, by location."""
     share = next((line.split()[0] for line in Path("/proc/mounts").read_text().splitlines()
                   if line.split()[1] == "/hpc_share"), None)
-    result = {}
+    result: dict = {}
     # quota prints KiB: filesystem, blocks, quota, limit, grace, files, ...
     for line in run_text(["quota", "-w"]).stdout.splitlines()[2:]:
         fields = line.split()

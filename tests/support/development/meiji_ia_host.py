@@ -53,6 +53,8 @@ if name == "bsub":
         calls.write(json.dumps(args) + "\n")
     (test / "bsub.json").write_text(json.dumps(args))
     job = 122 + len((test / "bsub-calls").read_text().splitlines())
+    if scenario == "bsub_unanswered":  # LSF has the job, but its answer is lost.
+        sys.exit("Failed in an LSF library call")
     print(f"Job <{job}> is submitted to queue <{args[args.index('-q') + 1]}>.")
 elif name == "bjobs" and "-u" in args:
     if not (test / "gpu-queue").exists():
@@ -153,6 +155,8 @@ elif name == "rclone":
         scenario == "drive_running" and state == "running"
     ):
         (test / "drive-disconnected").touch()
+    if (test / "drive-full").exists() and operation in {"copy", "copyto"} and not vals[0].startswith("gdrive:"):
+        sys.exit(1)
     if (test / "drive-disconnected").exists():
         with (test / "drive-retries").open("a") as log:
             log.write(operation + "\n")
@@ -191,6 +195,8 @@ elif name == "rclone":
                 log.write(next_state + "\n")
             if next_state == "completed" and scenario == "final_status":
                 sys.exit(1)
+            if next_state == "completed" and scenario == "limit_during_status":
+                os.kill(os.getppid(), signal.SIGUSR2)
             if next_state == "completed" and scenario in {"cancel_during_status", "cancel_during_failed_status"}:
                 interrupt_supervisor()
                 if scenario == "cancel_during_failed_status":
@@ -232,12 +238,21 @@ elif name == "rclone":
 
 JOB_PYTHON = r"""
 import os
+import runpy
 import sys
 from pathlib import Path
 
-if not sys.argv[2].endswith("/lsf_job.py"):
+script = Path(sys.argv[2])
+if script.name not in {"lsf_job.py", "control.py"}:
     os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
-sys.path.insert(0, str(Path(sys.argv[2]).parent))
+sys.path.insert(0, str(script.parent))
+import records
+
+records.TEMP_ROOT = Path(os.environ["TENNIS_MEIJI_IA_BASE"]) / "local"
+if script.name == "control.py":
+    sys.argv = sys.argv[2:]
+    runpy.run_path(str(script), run_name="__main__")
+    sys.exit()
 import lsf_job
 import probes
 
@@ -247,7 +262,6 @@ lsf_job.GPU_SAMPLE_SECONDS = 0
 lsf_job.GPU_RECHECK_SECONDS = 0.05
 lsf_job.HEARTBEAT_SECONDS = 0.25
 lsf_job.DRIVE_FAILURE_SECONDS = 1.0
-lsf_job.TEMP_ROOT = Path(os.environ["TENNIS_MEIJI_IA_BASE"]) / "local"
 probes.process_owner = lambda pid: os.getuid() + 1 if pid == 123456 else os.getuid()
 scenario = os.environ.get("TEST_SCENARIO", "")
 if scenario == "gpu_deadline":
@@ -395,7 +409,14 @@ class Host:
     def run_job(self, number: int = -1, **env: str) -> subprocess.CompletedProcess[str]:
         """Run a queued job as LSF would, selected by its position in the queue."""
         number %= len(self.queued)
-        return self.call("bash", "-c", self.queued[number][-1], LSB_JOBID=str(123 + number), **env)
+        result = self.call("bash", "-c", self.queued[number][-1], LSB_JOBID=str(123 + number), **env)
+        self.finish_job(number, **env)
+        return result
+
+    def finish_job(self, number: int = -1, **env: str) -> None:
+        """Run what LSF runs on the host after a job has left its slot."""
+        job = self.queued[number]
+        self.call("sh", "-c", job[job.index("-Ep") + 1], **env)
 
     def job_args(self) -> list[str]:
         args = json.loads((self.root.parent / "bsub.json").read_text())

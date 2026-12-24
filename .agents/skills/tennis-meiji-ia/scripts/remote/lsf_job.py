@@ -14,6 +14,7 @@ import time
 import traceback
 from contextlib import ExitStack, suppress
 from pathlib import Path
+from typing import Any
 
 from probes import (
     DRIVE_CONFIG,
@@ -25,7 +26,6 @@ from probes import (
     find_run,
     gpu_sample,
     require_space,
-    user_name,
 )
 from records import (
     OUTPUT_DIRECTORY,
@@ -35,6 +35,7 @@ from records import (
     rclone_args,
     read_json,
     require_private_root,
+    scratch_home,
     transition,
     utc_now,
     write_json,
@@ -49,7 +50,6 @@ CANCEL_SECONDS = 13  # #3087 measured SIGKILL about 18s after the first SIGINT.
 CANCEL_LOG_BYTES = 128 * 1024
 POLL_SECONDS = 0.2
 DRIVE_SKILL = Path(".agents/skills/tennis-drive")
-TEMP_ROOT = Path("/tmp")
 
 
 class JobFailure(Exception):
@@ -87,9 +87,9 @@ class Job:
         self.record = self.run / "record"
         self.status_path = self.record / "status.json"
         self.scratch = None
-        self.status = None
+        self.status: Any = None
         self.env = os.environ.copy()
-        self.cancellation = None
+        self.cancellation: Any = None
         self.lock = threading.Lock()
         self.stop_watch = threading.Event()
         self.wake_watch = threading.Event()
@@ -105,6 +105,11 @@ class Job:
     def cancel(self, signum, _frame):
         if self.cancellation is None:
             self.cancellation = (signum, time.monotonic() + CANCEL_SECONDS)
+
+    def expire(self, _signum, _frame):
+        """End the workload at LSF's run limit, which leaves 10 minutes to save the record."""
+        if not self.stop_watch.is_set():
+            self.watch_failure = JobFailure("time_limit", exit_code=128 + signal.SIGUSR2)
 
     def _check(self, watching=False, allow_cancelled=False):
         if self.cancellation is not None and not allow_cancelled:
@@ -330,7 +335,7 @@ class Job:
         return max(0, min(started + HEARTBEAT_SECONDS, cutoff) - now)
 
     def _watch_record(self):
-        delay = HEARTBEAT_SECONDS
+        delay: float = HEARTBEAT_SECONDS
         try:
             while not self.stop_watch.is_set():
                 self.wake_watch.wait(delay)
@@ -398,12 +403,7 @@ class Job:
             self._log(str(exc))
             raise JobFailure(exc.reason) from exc
         try:
-            user_tmp = TEMP_ROOT.resolve() / user_name()
-            user_tmp.mkdir(mode=0o700, exist_ok=True)
-            info = user_tmp.lstat()
-            if user_tmp.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o022:
-                raise JobFailure("scratch_unavailable")
-            scratch = user_tmp / self.run.name
+            scratch = scratch_home() / self.run.name
             scratch.mkdir(mode=0o700)
             self.scratch = scratch
             inputs = scratch / "inputs"
@@ -625,6 +625,7 @@ def main():
     job = Job(root, run_id)
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, job.cancel)
+    signal.signal(signal.SIGUSR2, job.expire)
     with lease(job.run / ".lock", wait=True):
         return job.execute()
 

@@ -52,11 +52,15 @@ def build_generator_config(cfg: DictConfig) -> GeneratorConfig:
         hit_timing_range=tuple(cfg.rally.hit_timing_range),
         return_z_range=tuple(cfg.rally.return_z_range),
         serve_probability=float(cfg.rally.serve_probability),
-        serve_z_range=tuple(cfg.rally.serve_z_range),
+        serve_contact_x_range=tuple(cfg.rally.serve_contact_x_range),
+        serve_contact_behind_baseline_range=tuple(
+            cfg.rally.serve_contact_behind_baseline_range
+        ),
+        serve_contact_z_range=tuple(cfg.rally.serve_contact_z_range),
+        toss_release_z_range=tuple(cfg.rally.toss_release_z_range),
         toss_vz_range=tuple(cfg.rally.toss_vz_range),
         toss_xy_noise_range=tuple(cfg.rally.toss_xy_noise_range),
         toss_max_frames=int(cfg.rally.toss_max_frames),
-        toss_z0_tolerance=float(cfg.rally.toss_z0_tolerance),
         volley_probability=float(cfg.rally.volley_probability),
         normal_return_probability=float(cfg.rally.normal_return_probability),
         late_return_probability=float(cfg.rally.late_return_probability),
@@ -127,6 +131,17 @@ def build_generator_config(cfg: DictConfig) -> GeneratorConfig:
         ),
         landing_sim_max_frames=int(cfg.targeted_velocity.landing_sim_max_frames),
         target_margin_m=float(cfg.targeted_velocity.target_margin_m),
+        serve_speed_range=tuple(cfg.targeted_velocity.serve_speed_range),
+        serve_topspin_range=tuple(cfg.targeted_velocity.serve_topspin_range),
+        serve_sidespin_range=tuple(cfg.targeted_velocity.serve_sidespin_range),
+        serve_gyrospin_range=tuple(cfg.targeted_velocity.serve_gyrospin_range),
+        serve_landing_depth_range=tuple(
+            cfg.targeted_velocity.serve_landing_depth_range
+        ),
+        serve_elevation_range_deg=tuple(
+            cfg.targeted_velocity.serve_elevation_range_deg
+        ),
+        serve_max_draws=int(cfg.targeted_velocity.serve_max_draws),
     )
 
     return GeneratorConfig(

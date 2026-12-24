@@ -8,12 +8,16 @@ from unittest.mock import Mock
 import pytest
 import torch
 
-from src.tasks.blcs.generate_dataset.simulation.ball_physics import BallPhysics
+from src.tasks.blcs.generate_dataset.simulation.ball_physics import (
+    BallPhysics,
+    PhysicsConfig,
+)
 from src.tasks.blcs.generate_dataset.simulation.cell_manager import CellManager
 from src.tasks.blcs.generate_dataset.simulation.targeted_velocity_sampler import (
     TargetedVelocityConfig,
     TargetedVelocitySampler,
 )
+from tests.support.tasks.blcs.flight import fly_to_ground
 
 
 def test_net_height_uses_only_the_canonical_court_utility_path() -> None:
@@ -34,6 +38,13 @@ def _config(*, max_ballistic_apex_height_m: float) -> TargetedVelocityConfig:
         landing_refine_tolerance_m=0.25,
         landing_sim_max_frames=1200,
         target_margin_m=0.35,
+        serve_speed_range=(25.0, 40.0),
+        serve_topspin_range=(100.0, 200.0),
+        serve_sidespin_range=(-50.0, 50.0),
+        serve_gyrospin_range=(-20.0, 20.0),
+        serve_landing_depth_range=(3.0, 6.0),
+        serve_elevation_range_deg=(-12.0, 15.0),
+        serve_max_draws=50,
     )
 
 
@@ -212,3 +223,51 @@ def test_target_side_must_be_opposite_from_side() -> None:
             target_side="near",
             from_side="near",
         )
+
+
+@pytest.mark.parametrize("sidespin", [-150.0, 150.0])
+@pytest.mark.parametrize("forward", [1.0, -1.0])
+def test_serve_launch_lands_on_target_under_drag_spin_and_wind(
+    forward: float, sidespin: float
+) -> None:
+    physics = PhysicsConfig(
+        gravity=9.8,
+        k_drag=0.02,
+        k_magnus=0.002,
+        surface="hard",
+        alpha_net=0.3,
+        alpha_net_cord=0.05,
+        alpha_fence=0.3,
+        net_half_thickness=0.03,
+        net_cord_radius=0.03,
+        dt=1 / 240,
+        use_drag=True,
+        use_magnus=True,
+        wind=(2.0, -2.0, 0.0),
+        k_drag_range=None,
+        k_magnus_range=None,
+        wind_speed_range=None,
+        wind_direction_range_deg=None,
+        surface_choices=None,
+    )
+    start = torch.tensor([3.0, -forward * 11.6, 2.6])
+    target = torch.tensor([-2.0, forward * 5.0, 0.0])
+    # Topspin about the axis to the left of travel, which is -x for +y travel.
+    spin = torch.tensor([-forward * 150.0, 0.0, sidespin])
+
+    velocity = _sampler(_config(max_ballistic_apex_height_m=8.0))._solve_serve_velocity(
+        start_pos=start,
+        target_pos=target,
+        speed=33.0,
+        spin=spin,
+        physics=BallPhysics(physics),
+    )
+
+    assert velocity is not None
+    assert float(velocity.norm()) == pytest.approx(33.0, abs=1e-3)
+    _, landing = fly_to_ground(
+        start.numpy(), velocity.numpy(), spin.numpy(), physics
+    )
+    # Turning the heading against the drift, here over 2 m, changes what spin and
+    # wind do a little. A missing or reversed force would miss by far more.
+    assert landing[:2] == pytest.approx(target[:2].numpy(), abs=0.25)

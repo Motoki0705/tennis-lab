@@ -69,7 +69,6 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry point
             original_h=original_h,
             width=width,
             height=height,
-            endpoints=dataset.endpoints(sample_index),
         )
         visibility = sample["visibility"][frame_index].detach().cpu().tolist()
         visible = any(float(value) > 0.5 for value in visibility)
@@ -154,14 +153,12 @@ def _frame_centers_xy(
     original_h: float,
     width: int,
     height: int,
-    endpoints: bool,
 ) -> list[tuple[float, float]]:
     # Match the stored-to-model transform used to create the training heatmap.
-    offset = int(endpoints)
     return [
         heatmap_center(
-            coord[0].item() * (width - offset) / (original_w - offset),
-            coord[1].item() * (height - offset) / (original_h - offset),
+            coord[0].item() * (width - 1) / (original_w - 1),
+            coord[1].item() * (height - 1) / (original_h - 1),
             width,
             height,
         )
