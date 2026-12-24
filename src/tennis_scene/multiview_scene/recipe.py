@@ -108,7 +108,7 @@ class SceneInputs:
             context.source,
             inputs.calibration,
             inputs.alignment,
-            inputs.people.grouped,
+            inputs.people.in_own_frames(),
             PlayerTriangulationOutput(inputs.people.skeleton),
             BallTriangulationOutput(inputs.ball),
             artifacts["placement"],

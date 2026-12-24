@@ -25,7 +25,7 @@ from src.tennis_scene.analytics.facts.serves import (
     serve_result_for_landing,
 )
 from src.tennis_scene.analytics.geometry import (
-    DEFINITION_VERSION,
+    FITTED_DEFINITION_VERSIONS,
     analysis_xyz,
     diagonal_service_box,
     landing_line_call,
@@ -190,7 +190,7 @@ def _landing_prediction(
         )
     [side] = choices
     quality = geometry["quality_json"]
-    current_geometry = geometry.get("definition_version") == DEFINITION_VERSION
+    current_geometry = geometry.get("definition_version") in FITTED_DEFINITION_VERSIONS
     fully_observed = (
         geometry.get("landing_source_kind") == "observed"
         if current_geometry

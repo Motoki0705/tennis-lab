@@ -8,8 +8,8 @@ from math import ceil
 from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.contracts import FactKind, FactRecord, HoldOrigin
 from src.tennis_scene.analytics.geometry import (
-    DEFINITION_VERSION,
     DEPTH_BIN_EDGES_M,
+    FITTED_DEFINITION_VERSIONS,
     TIMING_COMPARISON,
 )
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
@@ -155,7 +155,7 @@ def _geometry(
     quality = row["quality_json"]
     thresholds = saved_fields(quality, "line_call_margin_floor_m", "line_call_bounds_m")
     if (
-        row.get("definition_version") == DEFINITION_VERSION
+        row.get("definition_version") in FITTED_DEFINITION_VERSIONS
         and fact.hold_reason is not None
     ):
         thresholds.update(_FIT_LIMITS.get(fact.hold_reason, {}))

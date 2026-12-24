@@ -187,7 +187,12 @@ def main() -> None:
                 cv2.drawMarker(
                     fitted, xy, (160, 160, 160), cv2.MARKER_TILTED_CROSS, 9, 2
                 )
-        mask = cv2.resize(line.probability.numpy(), (rgb.shape[1], rgb.shape[0])) >= 0.5
+        mask = (
+            prediction.source_from_model.resample(
+                line.probability.numpy(), (rgb.shape[0], rgb.shape[1])
+            )
+            >= 0.5
+        )
         line_overlay = rgb.copy()
         line_overlay[mask] = (0.2 * rgb[mask] + 0.8 * np.array([0, 225, 195])).astype(
             np.uint8

@@ -137,15 +137,13 @@ def build_story(
     # The raw KP head preserves logits; decode probabilities only for display.
     heatmap = kp.heatmaps.detach().sigmoid().cpu().numpy().max(axis=0)
     probability = line.probability.detach().cpu().numpy()
-    height, width = prediction.original_size_hw
+    size, mapping = prediction.original_size_hw, prediction.source_from_model
     return HybridFitStory(
         image_rgb=image_rgb.copy(),
-        kp_heatmap=np.asarray(cv2.resize(heatmap, (width, height)), dtype=np.float32),
+        kp_heatmap=mapping.resample(heatmap, size).astype(np.float32),
         kp_xy=xy,
         kp_score=kp.scores[:, 0].detach().cpu().numpy().astype(np.float64),
-        line_probability=np.asarray(
-            cv2.resize(probability, (width, height)), dtype=np.float32
-        ),
+        line_probability=mapping.resample(probability, size).astype(np.float32),
         kp_only_projected=result.kp_only.projected
         if result.kp_only.matrix is not None
         else None,

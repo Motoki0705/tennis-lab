@@ -75,6 +75,9 @@ def publish_candidates(
         "observations": json_value(inputs.references),
         "court_side": inputs.court_side,
         "config": json_value(config),
+        "camera_clock": None
+        if inputs.camera_clock is None
+        else inputs.camera_clock.document,
     }
     identity = {
         "schema": SCHEMA,

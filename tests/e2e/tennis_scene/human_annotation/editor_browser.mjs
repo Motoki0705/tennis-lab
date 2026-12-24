@@ -171,8 +171,13 @@ try {
   await page.waitForTimeout(1000); // the place is remembered with a short delay
   process.stdout.write('stop\n'); await once(process.stdin, 'data');
   await press('Digit1', 'Shift+Digit4', 'Shift+Digit2', 'Digit3'); await page.waitForSelector('#banner:not([hidden])');
+  let compared; const disk = new Promise(done => { compared = done; }); // a busy disk takes long to compare the videos
+  await page.route('**/api/review?*', async route => { await disk; await route.continue(); });
   process.stdout.write('start\n'); await once(process.stdin, 'data');
   await page.waitForFunction(() => performance.getEntriesByType('navigation')[0].type === 'reload'); await ready();
+  assert.equal(await text('#steps [data-step=export] small'), '確認中', 'not that no video has been made');
+  assert.equal(await text('#export-pending'), '書き出し済みか確認しています', 'nor that all of them have been made');
+  compared(); await shows('#steps [data-step=export] small', /^1\/4$/);
   assert.deepEqual([await page.inputValue('#time'), await text('#in-time'), await page.getAttribute('body', 'data-step'), await streamed()],
     ['0:20.25', '0:20.25', 'segment', ['cam2']]);
   await showing(20.25); assert.equal((await project()).clips.length, 4);

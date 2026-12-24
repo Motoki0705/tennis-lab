@@ -48,7 +48,7 @@ from src.tasks.court_detection.model_io.keypoint_decoder import (
 )
 from src.utils.configuration import PathResolver, PathRole
 from src.utils.device import resolve_device
-from src.utils.geometry.image_size import resize_short_side_aligned
+from src.utils.geometry.image_size import ResizeMapping, resize_short_side_aligned
 from src.utils.inference_recording import measured, span
 from src.utils.schema.court import GROUND_COURT_KP_NAMES
 
@@ -255,8 +255,8 @@ class CourtPredictor(BasePredictor[CourtPrediction]):
                     config=self.decoder_config,
                 )
                 points = prediction.keypoints * prediction.keypoints.new_tensor(
-                    prepared.source_from_model_xy
-                )
+                    prepared.source_from_model.scale_xy
+                ) + prediction.keypoints.new_tensor(prepared.source_from_model.offset_xy)
                 valid = (
                     prediction.valid
                     & (points[..., 0] >= 0)
@@ -294,12 +294,14 @@ class CourtPredictor(BasePredictor[CourtPrediction]):
                     line.probability.numpy(),
                     edges=np.asarray(COURT_HOMOGRAPHY_EDGES),
                     image_size_hw=original_size,
+                    image_from_line=prepared.source_from_model,
                     config=self.hybrid_config,
                 )
         return CourtPrediction(
             decoded,
             original_size,
             prepared.content_size_hw,
+            prepared.source_from_model,
             geometry,
             self.adapter.spec.target_bundle.targets["kp"].schema
             if "kp" in decoded
@@ -320,7 +322,7 @@ class CourtPredictor(BasePredictor[CourtPrediction]):
             size = (image.shape[-2], image.shape[-1])
             with span("transfer", model="Court"):
                 images = images.to(destination)
-            return PreparedCourtImage(images, size, (1.0, 1.0), size)
+            return PreparedCourtImage(images, size, ResizeMapping((1.0, 1.0)), size)
         return prepare_court_input(image, spec=self.adapter.spec, device=destination)
 
     @property

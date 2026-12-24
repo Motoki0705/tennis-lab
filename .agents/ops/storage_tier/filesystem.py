@@ -375,13 +375,26 @@ def stamp(info: os.stat_result) -> dict[str, Any]:
     }
 
 
-def identity(entry: dict[str, Any]) -> tuple[Any, ...]:
+def identity_keys(entry: dict[str, Any]) -> tuple[str, ...]:
     # Directory atime/size/link count are not content. Directory mtime/ctime
     # still detect additions, removals and replacements during a snapshot.
     keys: tuple[str, ...] = ("kind", "dev", "ino", "mtime_ns", "ctime_ns", "mode")
     if entry["kind"] != "dir":
         keys += ("size", "nlink", "link")
-    return tuple(entry.get(key) for key in keys)
+    return keys
+
+
+def identity(entry: dict[str, Any]) -> tuple[Any, ...]:
+    return tuple(entry.get(key) for key in identity_keys(entry))
+
+
+def changed_keys(entry: dict[str, Any], current: dict[str, Any]) -> list[str]:
+    return [key for key in identity_keys(entry) if entry.get(key) != current.get(key)]
+
+
+def first_few(items: list[str], *, limit: int = 3) -> str:
+    rest = [f"and {len(items) - limit} more"] if len(items) > limit else []
+    return "; ".join(items[:limit] + rest)
 
 
 @dataclass
@@ -402,21 +415,31 @@ class Snapshot:
     def inodes(self) -> set[tuple[int, int]]:
         return {(e["dev"], e["ino"]) for e in self.entries.values()}
 
-    def allocation(self) -> dict[str, int]:
-        groups: dict[tuple[int, int], list[dict[str, Any]]] = {}
-        for e in self.entries.values():
+    def by_inode(self) -> list[list[str]]:
+        """Group file names that share an inode."""
+        groups: dict[tuple[int, int], list[str]] = {}
+        for name, e in self.entries.items():
             if e["kind"] == "file":
-                groups.setdefault((e["dev"], e["ino"]), []).append(e)
-        external = [es[0] for es in groups.values() if es[0]["nlink"] > len(es)]
+                groups.setdefault((e["dev"], e["ino"]), []).append(name)
+        return list(groups.values())
+
+    def shared_files(self) -> list[str]:
+        """Name files that also have a hardlink outside this tree."""
+        return sorted(
+            name
+            for group in self.by_inode()
+            if self.entries[group[0]]["nlink"] > len(group)
+            for name in group
+        )
+
+    def allocation(self) -> dict[str, int]:
+        groups = [[self.entries[name] for name in group] for group in self.by_inode()]
+        external = [es[0] for es in groups if es[0]["nlink"] > len(es)]
         return {
             "logical_bytes": self.bytes,
-            "unique_allocated_bytes": sum(
-                es[0]["blocks"] * 512 for es in groups.values()
-            ),
+            "unique_allocated_bytes": sum(es[0]["blocks"] * 512 for es in groups),
             "estimated_reclaim_bytes": sum(
-                es[0]["blocks"] * 512
-                for es in groups.values()
-                if es[0]["nlink"] == len(es)
+                es[0]["blocks"] * 512 for es in groups if es[0]["nlink"] == len(es)
             ),
             "external_hardlink_inodes": len(external),
             "external_hardlink_bytes": sum(e["size"] for e in external),
@@ -440,6 +463,49 @@ class Snapshot:
             elif identity(entry) != identity(other_entry):
                 return False
         return True
+
+    def differences(self, current: Snapshot) -> str:
+        """Name the entries and properties that differ, for an operator."""
+        found = []
+        for name in sorted(self.entries.keys() | current.entries.keys()):
+            if name not in current.entries:
+                found.append(f"{name}: missing")
+            elif name not in self.entries:
+                found.append(f"{name}: added")
+            elif keys := changed_keys(self.entries[name], current.entries[name]):
+                found.append(f"{name}: {'/'.join(keys)}")
+        return first_few(found)
+
+    def different_contents(self, current: Snapshot) -> str:
+        """Name the entries whose bytes, type, link target or mode differ."""
+        before, after = self.content(), current.content()
+        return first_few(
+            sorted(
+                name
+                for name in before.keys() | after.keys()
+                if before.get(name) != after.get(name)
+            )
+        )
+
+    def relinked(self, current: Snapshot) -> dict[str, tuple[int, int]]:
+        """Return old and new link counts of files whose inode status alone changed.
+
+        A hardlink made or removed outside the unit changes a file's link count and
+        ctime, not its bytes. One that has come and gone leaves only the ctime. Any
+        other difference gives an empty result. This is no proof of contents: callers
+        must compare hashes.
+        """
+        if self.entries.keys() != current.entries.keys():
+            return {}
+        counts: dict[str, tuple[int, int]] = {}
+        for name, entry in self.entries.items():
+            changed = set(changed_keys(entry, current.entries[name]))
+            if not changed:
+                continue
+            if entry["kind"] != "file" or changed - {"nlink", "ctime_ns"}:
+                return {}
+            counts[name] = (entry["nlink"], current.entries[name]["nlink"])
+        return counts
 
     def content(self) -> dict[str, tuple[Any, ...]]:
         return {
@@ -499,7 +565,9 @@ def snapshot(
                 continue
             if entry["kind"] == "link":
                 raise StorageError(
-                    f"symlinks inside units are unsupported: readlink cannot preserve symlink atime on D: {path / label}"
+                    "symlinks inside units are unsupported: readlink cannot preserve "
+                    f"symlink atime on D: {path / label}; replace it with a regular file "
+                    "or hardlink, or remove it if it is no longer needed"
                 )
             elif entry["kind"] == "file" and hashes:
                 key = (info.st_dev, info.st_ino)

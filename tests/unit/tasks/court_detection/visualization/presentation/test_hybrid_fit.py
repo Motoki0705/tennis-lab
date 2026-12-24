@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import cv2
 import numpy as np
 import pytest
 from matplotlib import colormaps
@@ -55,13 +54,12 @@ def test_story_resizes_only_display_maps_and_preserves_evidence(
     np.testing.assert_array_equal(
         story.kp_only_fit_inliers, prediction.homography.kp_only.fit_inliers
     )
+    # The fixture's native pixel (x, y) lies at image pixel (4x, 4y), where the fit reads it.
+    assert story.kp_heatmap.shape == story.line_probability.shape == (240, 320)
     np.testing.assert_allclose(
-        story.kp_heatmap,
-        cv2.resize(kp.heatmaps.sigmoid().numpy().max(axis=0), (320, 240)),
+        story.kp_heatmap[::4, ::4], kp.heatmaps.sigmoid().numpy().max(axis=0), rtol=1e-6
     )
-    np.testing.assert_allclose(
-        story.line_probability, cv2.resize(line.probability.numpy(), (320, 240))
-    )
+    np.testing.assert_allclose(story.line_probability[::4, ::4], line.probability.numpy())
     np.testing.assert_array_equal(kp.heatmaps.numpy(), original_heatmap.numpy())
     np.testing.assert_array_equal(line.probability.numpy(), original_line.numpy())
     assert story.seeds is prediction.homography.seeds

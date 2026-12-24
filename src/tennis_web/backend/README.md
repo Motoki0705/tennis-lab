@@ -120,6 +120,8 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 
 `outcome` はイン／フォルト／レットの結果と確度を `result`、`kind`、`source`、`holdReason` で返します。確かなレット注釈で結果が決まった場合、`source` は `annotated_service_let` で、`evidence.resultEventIds` から根拠にたどれます。
 
+`practicalPopulation.firstServe` は、そのサーブを1stサーブの確率（実用集計の `serve.first_in_rate`）に数えた選手と結果です。1ポイントで最大1行に入り、選手ごとの本数は保存済みのセルの分母・分子と一致します。`serveNumber` は観測した番号なので、`1` でも数えないことがあります（番号の根拠が使えない、結果が分からない、同じポイントの1stサーブの結果が食い違うなど）。
+
 `practicalCourse` は番号・判定領域・競合を確認した代表着地をコースに割り当てた値です。推定着地や代表値を使った根拠は `practicalCourseSources` に入ります。`course` と `courseMissingReason` に従来の厳格な観測を保持します。
 
 `trajectory` はショット分析と共通の `ShotTrajectory` です。`landing` は同じ座標系なので、着地の印に使えます。`metrics` は通常の試合 API と同じ世代の保存済みセルです。条件は `serve_side=deuce&point_outcome=won` の形式で、内訳では `&serve_type=serve_overhead` または `&serve_course=t` が続きます。`metrics` の `side` はサーバーのペア A/B を表します。 [集計と保留条件](../../tennis_scene/analytics/README.md#serve-analysis-by-court-side-and-point-result)

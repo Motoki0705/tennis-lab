@@ -166,7 +166,8 @@ container inode is never exchanged or removed. Explicit whole-root checkpoint
 operations from older code are rejected.
 
 If a root-file manifest exists, hydrate/mirror/verify/index compare both its saved
-metadata and SHA-256 against E: before any publication or evidence update. Explicit
+metadata and SHA-256 against E: before any publication or evidence update. A change of
+link counts or ctime alone passes when every SHA-256 matches. Explicit
 index does not reset a mismatch. Legacy whole-ckpt migration also compares the
 recorded direct-file subset before archiving its old manifest.
 
@@ -274,6 +275,8 @@ including directories/symlinks, deduplicated by inode within that top level, lik
 assets remain outside eviction. `index --dry-run` hashes only the selected E: units
 and reports byte/file counts, a tree digest and whether atime was preserved.
 Dry-runs create no lock, manifests, directories, audit records or copies.
+Failed units and layout errors are repeated on stderr after the JSON report, so the
+reasons end the journal.
 Exit codes: 0 success or expected retention; 1 failed safety/verification; 2 syntax;
 78 launched outside `tl`. Missing E: fails even in dry-run.
 
@@ -417,14 +420,26 @@ metadata must match the hashed staging tree before its digests can enter a manif
 Mirroring hashes all D: files, copies into a new E: staging tree, hashes all staged
 E: files and compares the complete tree. A pre-existing unrecorded E: tree must
 match D: before being adopted. Recorded mirrors can be replaced only if their E:
-metadata is unchanged. Publication uses Linux `RENAME_NOREPLACE`/`RENAME_EXCHANGE`.
+metadata is unchanged. Adding or removing a hardlink elsewhere on E: changes a file's
+link count and ctime, not its bytes; a link that has come and gone leaves only the
+ctime. If those are the only differences, `cycle` rehashes the E: unit and renews its
+recorded metadata only when every SHA-256 matches the manifest. The audit event
+`mirror_links_rechecked` keeps the old and new link counts, and `cycle --dry-run` shows
+this step together with the one that follows. `hydrate` accepts the change under the same
+comparison, as do all commands on `ckpt` root files, which they always hash. Any other
+difference fails, including a directory's ctime. When both copies exist, `verify <unit>`
+compares them and records the result.
+Publication uses Linux `RENAME_NOREPLACE`/`RENAME_EXCHANGE`.
 Manifests are atomic JSON under E:`<mirror-repo>/.storage-tier/manifests/`.
 They contain both sides' SHA-256 and size/mtime/ctime/device/inode metadata.
 
 Eviction requires every regular file's atime to be at least 14 days old. Empty
-units remain. D: is rehashed against the manifest; E:'s full file/directory set and
-recorded metadata must remain unchanged. The D: directory is quarantined under a
-temporary sibling name, then checked again before removal. `ckpt/` is never evicted.
+units remain. `cycle` also keeps D: while an E: file has a hardlink outside its unit:
+a write through that name would change the only copy left. Remove the link, or run
+`evict <unit>` to accept this. D: is rehashed against the manifest; E:'s full
+file/directory set and recorded metadata must remain unchanged. The D: directory is
+quarantined under a temporary sibling name, then checked again before removal.
+`ckpt/` is never evicted.
 Removal pins the root and consumes the full verified entry plan, including file
 hashes and atimes. Each entry is atomically claimed into a private sibling retained
 directory, then checked through that namespace before unlink/rmdir. A stale writer
@@ -623,6 +638,7 @@ TL_STORAGE_BOUNDARIES=all CUDA_VISIBLE_DEVICES= bash .agents/ops/pytest_locked.s
 |---|---|
 | New/update mirror | Copy intent → stage copy → verified copy intent → publish rename → manifest → complete receipt → old-stage retirement |
 | Hydrate | Copy intent → stage copy → verified copy intent → publish rename → manifest → complete receipt → recovery-marker clear |
+| Renew link metadata of E: | Full E: hash against the manifest → manifest → audit |
 | Evict | Prepared transaction → quarantine rename → moved identity → retained mkdir → verified plan → entry claim/removal journal → removal → audit → complete transaction → transaction unlink |
 | Retire/discard stage | Parent publication receipt → prepared removal transaction → retained mkdir → verified plan → entry claim/removal → audit → complete transaction → unlink |
 | Checkpoint root files | Prepared journal → history/copy → publishing proof → each exchange/progress → each old-file archival/progress → manifest → complete journal → audit |

@@ -495,12 +495,22 @@ class BaseLightningModule(pl.LightningModule):
             total_steps = int(estimated_steps)
             if total_steps <= 0:
                 raise RuntimeError("Resolved total training steps must be > 0.")
+            if self._stops_after_one_step():
+                # The trainer counts only the step of the trial, which is the
+                # first step of the real schedule, inside its warmup.
+                return max(total_steps, (self.warmup_steps or 0) + 1)
             return total_steps
 
         raise RuntimeError(
             "Training step count is unresolved: set training.steps_per_epoch or "
             "attach the module to a Trainer before configuring the scheduler."
         )
+
+    def _stops_after_one_step(self) -> bool:
+        """Whether ``run.dry_run`` or ``run.fast_dev_run`` ends this run on purpose."""
+        root = as_config_mapping(self.config, path="configuration")
+        run = require_config_mapping(root, "run", path="configuration")
+        return bool(run.get("dry_run")) or bool(run.get("fast_dev_run"))
 
     def optimizer_param_groups(self) -> list[dict[str, Any]] | None:
         """Optional parameter groups for the optimizer."""

@@ -7,8 +7,8 @@ explicit canonical scene path:
 ```bash
 .venv/bin/python -m src.synthetic_data_generation.scripts.edit_alignment \
   --data-root /home/kamimura/projects/tennis-lab/data \
-  --scene-root /home/kamimura/projects/tennis-lab/data/synthetic_data_generation/scenes/B01 \
-  --recover-ground-frame --port 8765
+  --scene-root /home/kamimura/projects/tennis-lab/data/synthetic_data_generation/scenes/B02 \
+  --port 8765
 ```
 
 Open <http://localhost:8765>. The server binds only to loopback and requires its
@@ -37,7 +37,9 @@ session token for POST requests. No GPU inference or automatic realignment runs.
 ## Source evidence and coordinate authority
 
 An existing `alignment/` containing `alignment.json`, `ground-line-map.npz`, and
-validated `line-heatmaps/` is required. Incorrect automatic placements can be
+validated `line-heatmaps/` is required. The heatmaps of B00, B01 and B03 predate the
+current format, so [only B02 opens](../../README.md#court-line推論の共有) until their
+alignment is run again. Incorrect automatic placements can be
 replaced completely. An automatic failure that produced no heatmaps cannot be
 edited until those observations are available.
 
