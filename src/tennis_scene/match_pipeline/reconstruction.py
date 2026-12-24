@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from src.tennis_scene.camera_clock import ClipClock
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.multiview_pose.inputs import PinnedCourtSide, read_saved_inputs
 from src.tennis_scene.multiview_pose.reconstruct import DEFAULT_CONFIG, reconstruct
@@ -76,13 +77,14 @@ def candidates_and_tracks(
     match: MatchLayout,
     clip: PreparedDatasetClip,
     side: VideoCourtSideArtifact,
+    clock: ClipClock,
     players_per_side: int,
 ) -> StageResult:
     root = clip.inputs.scene_dir
     pin = PinnedCourtSide.load(
         match.court_side_store, side.digest, match.court_store, match.court_drift_store
     )
-    inputs = read_saved_inputs(root, pin)
+    inputs = read_saved_inputs(root, pin).at_reference_times(clock)
     candidates = reconstruct(inputs.observations, DEFAULT_CONFIG)
     pose = publish_candidates(
         root, root, inputs, candidates, DEFAULT_CONFIG, in_match=True
@@ -102,6 +104,7 @@ def triangulate(
     match: MatchLayout,
     clip: PreparedDatasetClip,
     prepared: PreparedBallGeometry,
+    clock: ClipClock,
     code: str,
 ) -> StageResult:
     bounds, root = clip.inputs, clip.inputs.scene_dir
@@ -109,6 +112,7 @@ def triangulate(
         clip,
         match.ball_positions_json(bounds.record.clip_name),
         prepared,
+        clock,
         code,
     )
     store = StoreReader(root / "scene.json")
@@ -120,7 +124,7 @@ def triangulate(
         if path.is_file()
     )
     return StageResult(
-        files, {key: output[key] for key in ("valid_3d", "frames", "geometry")}
+        files, {key: output[key] for key in ("valid_3d", "frames", "geometry", "camera_clock")}
     )
 
 

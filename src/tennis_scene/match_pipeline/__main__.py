@@ -28,6 +28,7 @@ from src.tennis_scene.analytics.match_build.build import (
     build_match_analytics,
 )
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
+from src.tennis_scene.camera_clock import CameraClock
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.human_annotation.export import ExportSettings
 from src.tennis_scene.match_layout import MatchLayout
@@ -74,6 +75,7 @@ from .deadline import (
 )
 from .geometry import (
     bind_court,
+    build_camera_clock,
     build_court,
     build_court_side,
     match_model_identity,
@@ -424,16 +426,6 @@ def _run(
         geometry_refs = {}
         for clip in clips:
             name = clip.inputs.record.clip_name
-            state.run(
-                f"tracking/{name}",
-                partial(
-                    candidates_and_tracks,
-                    output,
-                    clip,
-                    pinned.side,
-                    args.players_per_side,
-                ),
-            )
             saved = state.run(
                 f"prepare_geometry/{name}",
                 partial(
@@ -446,6 +438,32 @@ def _run(
             )
             geometry_refs[name] = saved["geometry"]
             geometry[name] = read_prepared_geometry(clip, ArtifactRef(**geometry_refs[name]))
+
+        state.run(
+            "camera_clock", lambda: build_camera_clock(output, clips, geometry)
+        )
+        match_clock = CameraClock.from_document(
+            json.loads(output.camera_clock_json.read_text())
+        )
+        clocks = {
+            clip.inputs.record.clip_name: match_clock.for_clip(
+                json.loads(clip.inputs.manifest_path.read_text())
+            )
+            for clip in clips
+        }
+        for clip in clips:
+            name = clip.inputs.record.clip_name
+            state.run(
+                f"tracking/{name}",
+                partial(
+                    candidates_and_tracks,
+                    output,
+                    clip,
+                    pinned.side,
+                    clocks[name],
+                    args.players_per_side,
+                ),
+            )
 
         scores = {clip.clip_key: clip.score for clip in project.clips}
         for clip in clips:
@@ -464,7 +482,14 @@ def _run(
                 )
             state.run(
                 f"ball_3d/{name}",
-                partial(triangulate, output, clip, geometry[name], implementation),
+                partial(
+                    triangulate,
+                    output,
+                    clip,
+                    geometry[name],
+                    clocks[name],
+                    implementation,
+                ),
             )
 
         tracked = workspace / "tracked"
