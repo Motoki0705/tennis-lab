@@ -52,7 +52,7 @@ def _probe_clips(workspace: Path, names: list[str], processes: int) -> StageResu
         time.sleep(600)
     files = tuple(workspace / f"{name}.txt" for name in names)
     for path in files:
-        path.write_text(str(os.getpid()))
+        path.write_text(f"{os.getpid()} {os.environ.get('OPENBLAS_NUM_THREADS')}")
     return StageResult(files)
 
 
@@ -447,6 +447,7 @@ def test_processes_divide_the_clips_of_people_and_bodies_but_not_of_the_court(
         assert set(owners) == {"first", "long", "last"}
         assert owners["first"] == owners["last"]
         assert len(set(owners.values())) == processes
+        assert {owner.split()[1] for owner in owners.values()} == {"1"}
 
 
 def test_a_broken_clip_ends_the_other_processes_of_its_stage(tmp_path, queue_service):

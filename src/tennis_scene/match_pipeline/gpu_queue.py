@@ -173,7 +173,9 @@ class MatchGPUQueue:
     def _new_request(
         self, stage: GPUStage, queue: Path, payload: dict[str, Any]
     ) -> dict[str, Any]:
-        variables = {}
+        # The solver of the body placement needs very many products of short vectors.
+        # OpenBLAS would divide each one among all cores and wait for the slowest.
+        variables = {"OPENBLAS_NUM_THREADS": "1"}
         if self.extension is not None:
             variables["TENNIS_LAB_DINO_EXTENSION"] = str(self.extension)
         if self.cuda_devices is not None:
