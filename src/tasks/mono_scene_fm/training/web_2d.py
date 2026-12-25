@@ -20,6 +20,7 @@ from ..models.state import Statistics
 from ..models.transformer import FeatureGrid, PlayerSlots, Velocity
 from ..skeleton.store import Skeleton
 from .data import Dataset
+from .occlusion import Hidden, hide
 
 # 1% quantile over both ankles of every valid player time of the 44 match train
 # clips. The SMPL-X ankle joint is above the sole, so 0 would be too late.
@@ -189,7 +190,12 @@ def validate_web_config(cfg: FlowConfig) -> None:
 
 
 def web_loss(
-    model: Velocity, example: WebExample, stats: Statistics, rng: torch.Generator
+    model: Velocity,
+    example: WebExample,
+    stats: Statistics,
+    rng: torch.Generator,
+    *,
+    hidden: Hidden | None = None,
 ) -> dict[str, Tensor]:
     validate_web_config(model.cfg)
     if model.fk is None:
@@ -205,20 +211,23 @@ def web_loss(
     def observed(points: Tensor) -> Tensor:
         return torch.where(points[..., 3:] > 0, points, 0.0)
 
+    visible = Skeleton(observed(pose.joints), pose.camera), observed(ball)
+    if hidden is not None:
+        visible = hide(*visible, hidden)
     with torch.autocast(
         device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
     ):
         cond = model.condition(
             example.features,
             example.frames,
-            Skeleton(observed(pose.joints), pose.camera),
-            observed(ball),
+            *visible,
             player_slots=example.player_slots,
         )
         prediction = model(state, s, cond)
     estimate = stats.decode(path.estimate(state, prediction, s))
     # Unlike feedback, the FK and projection here must retain gradients.
     limbs = model.fk(estimate)
+    # Hidden detections stay in the loss: the video must place those times.
     terms = detection_loss(limbs, estimate.ball, pose, ball, example.player_slots)
     if model.cfg.floor_weight:
         below = floor_loss(limbs, estimate.ball, example.player_slots)

@@ -95,6 +95,11 @@ class FlowConfig(BaseModel):
     ball_2d: bool = False
     ball_feedback: bool = False
     ball_ray: bool = Field(default=False, exclude_if=lambda v: not v)
+    # E030: the point of the ray given with its direction. Every camera on the same
+    # ray has the same point closest to the court origin.
+    ball_ray_origin: Literal["centre", "closest"] = Field(
+        default="centre", exclude_if=lambda v: v == "centre"
+    )
     # Omission preserves the original detector and serialized checkpoints.
     ball_version: Literal["m001-ball-ai2d-v1", "m001-ball-a1024dp-v1"] | None = Field(
         default=None, exclude_if=lambda v: v is None
@@ -113,6 +118,10 @@ class FlowConfig(BaseModel):
         default="velocity", exclude_if=lambda v: v == "velocity"
     )
     video_dropout: float = Field(default=0.0, ge=0, lt=1, exclude_if=lambda v: v == 0)
+    # E030: expected coverage by hidden segments of 2D detections, in training only.
+    detection_dropout: float = Field(
+        default=0.0, ge=0, lt=1, exclude_if=lambda v: v == 0
+    )
     train_clips: tuple[str, ...] | None = Field(
         default=None, min_length=22, max_length=22, exclude_if=lambda v: v is None
     )
@@ -170,6 +179,10 @@ class FlowConfig(BaseModel):
             raise ValueError("Ball visual exclusion requires a visual stream")
         if self.ball_ray and not self.ball_2d:
             raise ValueError("Ball rays require calibrated detections")
+        if self.ball_ray_origin != "centre" and not self.ball_ray:
+            raise ValueError("A ray origin requires ball rays")
+        if self.detection_dropout and not self.ball_2d:
+            raise ValueError("Detection dropout requires joint and ball detections")
         if self.web_version is not None and (
             not self.ball_feedback or len(self.features) != 1
         ):

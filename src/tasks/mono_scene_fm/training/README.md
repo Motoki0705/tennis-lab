@@ -31,6 +31,7 @@ E002 の32万更新は A100 の `s3time`（LSF 4680）で1更新0.078秒、計�
 [E024](../../../../knowledge/research/4891-qwen4-fm/experiments/E024.md) は骨盤相対 22 関節の損失（`fk_weight`）を
 E013 に個別に加える。[E026](../../../../knowledge/research/4891-qwen4-fm/experiments/E026.md) は Web の更新（`web_version`）を混ぜ、試合の30,000更新を保って計40,000更新とする。
 [E029](../../../../knowledge/research/4891-qwen4-fm/experiments/E029.md) は [E027](../../../../knowledge/research/4891-qwen4-fm/experiments/E027.md) の球の視線（`ball_ray`）と FK 損失を重ね、`-web` の 2 本には Web の更新と床の罰則（`floor_weight`、Web の例だけ）も加える。
+[E030](../../../../knowledge/research/4891-qwen4-fm/experiments/E030.md) は視線のカメラ中心を、視線がコートの中心に最も近づく点に替え（`ball_ray_origin`）、`general` の 2 本では学習だけで 2D の検出を[区間ごとに隠す](occlusion.py)（`detection_dropout`）。隠した時刻も損失に残し、時刻数を `hidden_times` に記録する。
 既定はすべて無効。選手の空き枠を除外し、映像のない合成例は読み直さず、3D 教師のない例には FK 損失を掛けない。
 
 ## 生成方式

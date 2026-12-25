@@ -118,6 +118,12 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
             True,
         ),
         (
+            "train-group match001-v1 3 --feature-placement pinned "
+            "e030-vjepa-general e030-vjepa-general-43 "
+            "e030-vjepa-point e030-vjepa-point-43",
+            True,
+        ),
+        (
             "evaluate-group match001-v1 2 --web-val "
             "e013-vjepa-fm@20261223T015100Z-00ff e026-vjepa-web@20261225T015100Z-00ff",
             True,

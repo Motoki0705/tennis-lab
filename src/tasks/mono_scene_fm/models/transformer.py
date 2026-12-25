@@ -320,7 +320,7 @@ class Velocity(nn.Module):
             if self.ray_projection is not None:
                 assert ball_embedding is not None and ball_2d is not None
                 with torch.autocast(device.type, enabled=False):
-                    rays = ball_rays(pose.camera, ball_2d)
+                    rays = ball_rays(pose.camera, ball_2d, self.cfg.ball_ray_origin)
                 ball_embedding = ball_embedding + self.ray_projection(rays)
         k = torch.arange(frames, device=device)
         raw_grid = None

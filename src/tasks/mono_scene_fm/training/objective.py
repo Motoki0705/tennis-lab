@@ -11,6 +11,7 @@ from ..models.process import Process
 from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from .data import Example
+from .occlusion import Hidden, hide
 from .temporal import temporal_loss
 
 
@@ -110,6 +111,7 @@ def flow_loss(
     *,
     feedback: bool = False,
     hide_video: bool = False,
+    hidden: Hidden | None = None,
 ) -> dict[str, Tensor]:
     if not isinstance(example, Example):
         raise TypeError("flow_loss requires a 3D teacher")
@@ -121,14 +123,20 @@ def flow_loss(
     eps = path.initial(example.frames, rng)
     s = path.time(rng)
     state, target = path.training_pair(x, eps, s)
+    pose, ball_2d = example.pose, example.ball_2d
+    if hidden is not None:
+        if pose is None or ball_2d is None:
+            raise ValueError("Hiding requires joint and ball detections")
+        # Feedback reads the detections of the condition, so they are absent there too.
+        pose, ball_2d = hide(pose, ball_2d, hidden)
     with torch.autocast(
         device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
     ):
         cond = model.condition(
             None if hide_video else example.features,
             example.frames,
-            example.pose,
-            example.ball_2d,
+            pose,
+            ball_2d,
         )
         if feedback:
             # Never cache no-grad BF16 weights for the differentiated pass.

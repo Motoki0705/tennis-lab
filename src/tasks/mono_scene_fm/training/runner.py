@@ -25,6 +25,7 @@ from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from .data import Dataset, Example, statistics
 from .objective import flow_loss
+from .occlusion import draw_hidden
 from .prefetch import pinned_prefetch, prefetch
 from .synthetic import BallExample, ball_loss
 from .web_2d import MixedDataset, WebExample, draw_at, validate_web_config, web_loss
@@ -190,12 +191,22 @@ class Updater:
             random.Random(f"video:{cfg.seed}:{self.scheduler.last_epoch}").random()
             < cfg.video_dropout
         )
+        hidden = None
+        if cfg.detection_dropout:
+            if isinstance(sample, BallExample):
+                raise ValueError("Detection dropout is for complete scenes")
+            hidden = draw_hidden(
+                cfg.detection_dropout,
+                sample.frames,
+                sample.player_slots or (True,) * 4,
+                random.Random(f"detections:{cfg.seed}:{self.scheduler.last_epoch}"),
+            )
         if isinstance(sample, BallExample):
             hide_video = True
             terms = ball_loss(model, sample, self.stats, self.rng, feedback=feedback)
         elif isinstance(sample, WebExample):
             feedback = False
-            terms = web_loss(model, sample, self.stats, self.rng)
+            terms = web_loss(model, sample, self.stats, self.rng, hidden=hidden)
         else:
             terms = flow_loss(
                 model,
@@ -204,6 +215,7 @@ class Updater:
                 self.rng,
                 feedback=feedback,
                 hide_video=hide_video,
+                hidden=hidden,
             )
         terms["total"].backward()
         loss = numbers(terms)
@@ -243,6 +255,10 @@ class Updater:
             row["feedback"] = feedback
         if cfg.video_dropout:
             row["video_dropped"] = hide_video
+        if hidden is not None:
+            row["hidden_times"] = dict(
+                players=hidden.players.sum(0).tolist(), ball=int(hidden.ball.sum())
+            )
         if device.type == "cuda":
             row.update(
                 peak_allocated=torch.cuda.max_memory_allocated(device),

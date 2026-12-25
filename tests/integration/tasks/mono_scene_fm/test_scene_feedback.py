@@ -240,6 +240,147 @@ def test_combined_run_reduces_to_each_single_change(monkeypatch):
         assert torch.equal(before[key], after[key])
 
 
+def test_closest_point_replaces_only_the_ray_input():
+    """E030 has the weights of E029. Only the values of the six channels differ."""
+    cfg, src = _vjepa_example("e030-vjepa-point")
+    base, _ = _vjepa_example("e029-vjepa-comb")
+    stats = statistics([src])
+    torch.manual_seed(42)
+    model = Velocity(cfg).eval()
+    centre = Velocity(base).eval()
+    centre.load_state_dict(model.state_dict(), strict=True)
+    points = src.ball_2d.clone()
+    points[0] = 0
+    first = model.condition(src.features, src.frames, src.pose, points)
+    rays = ball_rays(src.pose.camera, points, "closest")
+    detected = model.detection(first.ball_2d / model.pose_scale)
+    torch.testing.assert_close(
+        first.ball_embedding, detected + model.ray_projection(rays)
+    )
+    # Without a detection the ball token knows nothing about the camera.
+    assert torch.equal(first.ball_embedding[0], detected[0])
+    other = centre.condition(src.features, src.frames, src.pose, points)
+    assert not torch.equal(other.ball_embedding[0], detected[0])
+
+    def loss(net):
+        return flow_loss(net, src, stats, torch.Generator(), feedback=True)
+
+    assert not torch.equal(loss(model)["total"], loss(centre)["total"])
+    with torch.no_grad():
+        for net in (model, centre):
+            net.ray_projection.weight.zero_()
+    for a, b in zip(loss(model).values(), loss(centre).values(), strict=True):
+        assert torch.equal(a, b)
+
+
+def _hidden_example():
+    """Everything at times 1 and 2, player 0 at time 3, the ball at time 4."""
+    from src.tasks.mono_scene_fm.training.occlusion import Hidden
+
+    cfg, src = _vjepa_example("e030-vjepa-general")
+    hidden = Hidden(torch.zeros(5, 4, dtype=torch.bool), torch.zeros(5).bool())
+    hidden.players[1:3] = True
+    hidden.ball[1:3] = True
+    hidden.players[3, 0] = True
+    hidden.ball[4] = True
+    # Other coordinates and scores, only where they are hidden.
+    joints, points = src.pose.joints.clone(), src.ball_2d.clone()
+    joints[hidden.players] = torch.tensor([10.0, 20.0, 0.3, 1.0])
+    points[hidden.ball] = torch.tensor([10.0, 20.0, 0.6, 1.0])
+    moved = replace(src, pose=src.pose._replace(joints=joints), ball_2d=points)
+    return cfg, src, hidden, moved
+
+
+@pytest.mark.parametrize("feedback", [False, True])
+def test_hidden_detections_equal_missing_ones_but_keep_the_3d_loss(feedback):
+    from src.tasks.mono_scene_fm.training.occlusion import hide
+
+    cfg, src, hidden, moved = _hidden_example()
+    model, stats = Velocity(cfg).eval(), statistics([src])
+
+    def loss(example, hidden=None):
+        return flow_loss(
+            model, example, stats, torch.Generator(), feedback=feedback, hidden=hidden
+        )
+
+    terms = loss(src, hidden)
+    # No trace of the coordinates in the input or in the projected difference.
+    assert all(torch.equal(v, terms[k]) for k, v in loss(moved, hidden).items())
+    assert not torch.equal(loss(moved)["total"], loss(src)["total"])
+    # The same path as a detector that found nothing.
+    pose, points = hide(src.pose, src.ball_2d, hidden)
+    missing = replace(src, pose=pose, ball_2d=points)
+    assert all(torch.equal(v, terms[k]) for k, v in loss(missing).items())
+    assert not torch.equal(terms["total"], loss(src)["total"])
+    # The teacher at a hidden time still counts.
+    teacher = dict(src.teacher, ball_3d=src.teacher["ball_3d"].copy())
+    teacher["ball_3d"][4] += 1
+    assert not torch.equal(
+        loss(replace(src, teacher=teacher), hidden)["ball"], terms["ball"]
+    )
+
+
+def test_hidden_web_detections_stay_in_the_projection_loss():
+    from src.tasks.mono_scene_fm.training.web_2d import WebExample, web_loss
+
+    cfg, src, hidden, moved = _hidden_example()
+    model, stats = Velocity(cfg).eval(), statistics([src])
+
+    def loss(joints, points, hidden=hidden):
+        pose = src.pose._replace(joints=joints)
+        web = WebExample("web", "train", src.features, pose, points, (True,) * 4)
+        return web_loss(model, web, stats, torch.Generator(), hidden=hidden)
+
+    terms = loss(src.pose.joints, src.ball_2d)
+    shown = loss(src.pose.joints, src.ball_2d, None)
+    for name in ("limbs", "ball"):
+        count = f"{name}_points"
+        assert terms[count] == shown[count] > 0  # the same detections are scored
+    assert not torch.equal(terms["total"], shown["total"])
+    # A moved hidden ball changes its own error only. The prediction is the same.
+    ball = loss(src.pose.joints, moved.ball_2d)
+    assert not torch.equal(ball["detected_ball"], terms["detected_ball"])
+    assert torch.equal(ball["detected_limbs"], terms["detected_limbs"])
+    limbs = loss(moved.pose.joints, src.ball_2d)
+    assert not torch.equal(limbs["detected_limbs"], terms["detected_limbs"])
+    assert torch.equal(limbs["detected_ball"], terms["detected_ball"])
+
+
+def test_only_training_updates_hide_detections():
+    from src.tasks.mono_scene_fm.training import runner
+
+    cfg, src = _vjepa_example("e030-vjepa-general")
+    often = cfg.model_copy(update=dict(detection_dropout=0.9, dropout=0.0))
+    never = often.model_copy(update=dict(detection_dropout=0.0))
+    stats = statistics([src])
+
+    def models(config):
+        torch.manual_seed(42)
+        return Velocity(config)
+
+    # Validation and generation use the same weights with every detection.
+    a, b = (runner.monitor(models(c), stats, [src], CPU) for c in (often, never))
+    assert a == b
+
+    def rows(config):
+        updater = runner.Updater(models(config), stats, torch.Generator())
+        return [updater.step(src) for _ in range(6)]
+
+    first, again, plain = rows(often), rows(often), rows(never)
+    assert [r["train"] for r in first] == [r["train"] for r in again]
+    hidden = [r["hidden_times"] for r in first]
+    assert hidden == [r["hidden_times"] for r in again]
+    assert not any("hidden_times" in r for r in plain)
+    # Before the first difference the noise and the feedback coins are the same.
+    for r, h, p in zip(first, hidden, plain, strict=True):
+        if h["ball"] or any(h["players"]):
+            assert r["train"] != p["train"]
+            break
+        assert r["train"] == p["train"]
+    else:
+        pytest.fail("Nothing was hidden")
+
+
 def test_missing_detection_and_empty_slot_cannot_change_visible_outputs():
     cfg, src = _vjepa_example("e022-vjepa-contact")
     model = Velocity(cfg.model_copy(update={"reread": True})).eval()

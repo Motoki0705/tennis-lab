@@ -105,6 +105,10 @@
     "e029-vjepa-comb": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0}],
     "e029-vjepa-comb-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0}],
     "e029-vjepa-comb-web": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "web_version": "web-fixed34-v1", "floor_weight": 0.38, "updates": 40000}],
-    "e029-vjepa-comb-web-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "web_version": "web-fixed34-v1", "floor_weight": 0.38, "updates": 40000}]
+    "e029-vjepa-comb-web-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "web_version": "web-fixed34-v1", "floor_weight": 0.38, "updates": 40000}],
+    "e030-vjepa-point": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "ball_ray_origin": "closest", "fk_weight": 40.0}],
+    "e030-vjepa-point-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "ball_ray_origin": "closest", "fk_weight": 40.0}],
+    "e030-vjepa-general": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "ball_ray_origin": "closest", "fk_weight": 40.0, "web_version": "web-fixed34-v1", "floor_weight": 0.38, "detection_dropout": 0.15, "updates": 40000}],
+    "e030-vjepa-general-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "ball_ray_origin": "closest", "fk_weight": 40.0, "web_version": "web-fixed34-v1", "floor_weight": 0.38, "detection_dropout": 0.15, "updates": 40000}]
   }
 }

@@ -8,6 +8,7 @@ from src.tasks.mono_scene_fm.configuration.flow import FlowConfig
 from src.tasks.mono_scene_fm.models.feedback import (
     ball_rays,
     clipped_ray_centres,
+    clipped_ray_points,
     contact_geometry,
     normalize_contact,
     pixel_residual,
@@ -29,10 +30,14 @@ from src.tasks.mono_scene_fm.models.feedback import (
         ),
         ("e013-vjepa-fm", {"fk_weight": -0.1}),
         ("e013-vjepa-fm", {"floor_weight": 0.38}),
+        ("e013-vjepa-fm", {"ball_ray_origin": "closest"}),
+        ("e005-vjepa-fm", {"detection_dropout": 0.15}),
     ],
 )
 def test_invalid_combinations(base: str, change: dict[str, object]) -> None:
-    with pytest.raises(ValueError, match="Contact|Reread|fk_weight|Ball rays|floor"):
+    with pytest.raises(
+        ValueError, match="Contact|Reread|fk_weight|[Rr]ay|floor|dropout"
+    ):
         FlowConfig.model_validate(experiments()[base].model_dump() | change)
 
 
@@ -67,6 +72,76 @@ def test_ray_matches_inverse_calibration_with_skew_rotation_and_gaps() -> None:
     expected[1] = 0
     torch.testing.assert_close(features[:, 3:], expected)
     torch.testing.assert_close(ball_rays(camera, points.flip(0)), features.flip(0))
+
+
+COURT = torch.tensor([5.485, 11.885, 2 * 0.914])
+
+
+def looking_at(centre: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    """A calibrated camera whose optical axis passes through ``target``."""
+    forward = torch.nn.functional.normalize(target - centre, dim=0)
+    up = torch.tensor([0.0, 0.0, 1.0])
+    right = torch.nn.functional.normalize(torch.linalg.cross(forward, up), dim=0)
+    r = torch.stack((right, torch.linalg.cross(forward, right), forward))
+    k = torch.tensor([[900.0, 0, 380], [0, 880, 230], [0, 0, 1]])
+    return torch.column_stack((k, r, -r @ centre))
+
+
+def seen_from(camera: torch.Tensor, xyz: torch.Tensor) -> torch.Tensor:
+    pixels = (xyz @ camera[:, 3:6].T + camera[:, 6]) @ camera[:, :3].T
+    return torch.cat((pixels[:, :2] / pixels[:, 2:], torch.ones(len(xyz), 2)), -1)
+
+
+def test_closest_point_and_direction_fix_the_line_of_the_ball() -> None:
+    ball = torch.tensor([[2.0, -9.0, 1.0], [-4.0, 7.0, 3.0], [0.5, 0.0, 0.9]])
+    target = torch.tensor([0.0, 0.0, 0.5])
+    # A match camera, and a broadcast camera 40 m from the net at a height of 10 m.
+    for centre in ([8.5, -18.9, 2.7], [0.0, -38.7, 10.0]):
+        camera = looking_at(torch.tensor(centre), target)
+        points, d = ball_rays(camera, seen_from(camera, ball), "closest").split(3, -1)
+        metres = points * COURT
+        torch.testing.assert_close(
+            (metres * d).sum(-1), torch.zeros(3), atol=2e-4, rtol=0
+        )
+        # Following the direction from the point reaches the 3D ball itself.
+        along = ((ball - metres) * d).sum(-1, keepdim=True)
+        torch.testing.assert_close(metres + along * d, ball, atol=1e-3, rtol=0)
+        # No farther from the net than the ball, however far the camera is.
+        assert (metres.norm(dim=-1) <= ball.norm(dim=-1) + 1e-3).all()
+
+
+def test_closest_point_ignores_the_camera_position_on_the_ray() -> None:
+    ball = torch.tensor([[2.0, -9.0, 1.0]])
+    centre = torch.tensor([8.5, -18.9, 2.7])
+    camera = looking_at(centre, torch.tensor([0.0, 0.0, 0.5]))
+    detection = seen_from(camera, ball)
+    ray = torch.nn.functional.normalize(ball[0] - centre, dim=0)
+    moved = camera.clone()
+    moved[:, 6] = -camera[:, 3:6] @ (centre - 20 * ray)
+    torch.testing.assert_close(
+        ball_rays(moved, detection, "closest"),
+        ball_rays(camera, detection, "closest"),
+        atol=1e-4,
+        rtol=0,
+    )
+    assert not torch.allclose(ball_rays(moved, detection), ball_rays(camera, detection))
+
+
+def test_missing_ball_leaves_no_trace_of_the_camera_in_the_closest_point() -> None:
+    camera = looking_at(torch.tensor([0.0, -38.7, 10.0]), torch.zeros(3))
+    points = torch.tensor([[380.0, 230.0, 0.9, 1.0], [500.0, 90.0, 0.4, 0.0]])
+    features = ball_rays(camera, points, "closest")
+    assert features[0].any() and not features[1].any()
+    # The centre, as in E027 and E029, stays at every time.
+    assert ball_rays(camera, points)[1, :3].any()
+    # A ray that passes the net 60 m to the side is cut and recorded.
+    aside = looking_at(torch.tensor([60.0, -30.0, 2.0]), torch.tensor([60.0, 0, 2]))
+    record = clipped_ray_points({"web": (camera, points), "aside": (aside, points)})
+    assert record == dict(limit=8.0, examples=2, clipped=["aside"])
+    assert ball_rays(aside, points, "closest").abs().max() == 8
+    # The limits only see what the model sees.
+    points[0, 3] = 0
+    assert clipped_ray_points({"aside": (aside, points)})["clipped"] == []
 
 
 def test_nearest_wrist_in_metres_and_inverse_extrinsics() -> None:

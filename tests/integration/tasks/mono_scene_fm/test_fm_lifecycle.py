@@ -1924,6 +1924,7 @@ def _vjepa_example(name: str) -> tuple[FlowConfig, Example]:
         "e024-vjepa-fk",
         "e027-vjepa-ray",
         "e029-vjepa-comb",
+        "e030-vjepa-point",
     ],
 )
 def test_vjepa_variants_one_update_and_full_train_statistics(
@@ -2372,6 +2373,7 @@ def _web_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     [
         ("e013-vjepa-fm", "e026-vjepa-web"),
         ("e029-vjepa-comb", "e029-vjepa-comb-web", "e029-vjepa-comb-web-43"),
+        ("e030-vjepa-point", "e030-vjepa-general", "e030-vjepa-general-43"),
     ],
 )
 def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
@@ -2449,12 +2451,20 @@ def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
             with pytest.raises(ValueError, match="Web configuration"):
                 data.bind(configs[base])
             cfg = data.bind(configs[name]).model_copy(update=small)
+            hides = cfg.detection_dropout > 0
+            if hides:  # often enough for clips of 4 and 6 times
+                cfg = cfg.model_copy(update=dict(detection_dropout=0.9))
             assert data.pinned
             if cfg.ball_ray:
-                cameras = flow.ray_centres(data)
+                closest = cfg.ball_ray_origin == "closest"
+                record = "ball_ray_points" if closest else "ball_ray_centres"
+                ((found, cameras),) = flow.ray_limits(cfg, data).items()
+                assert found == record
                 # Match train and val, then both Web clips. The fixture camera is
-                # 20 m from the court, so the record must name every example.
-                assert cameras["examples"] == len(cameras["clipped"]) == 1 + 1 + 2
+                # 20 m from the court, so the record must name every example. Its
+                # rays still pass near the net centre.
+                assert cameras["examples"] == 1 + 1 + 2
+                assert len(cameras["clipped"]) == (0 if closest else 4)
             train(cfg, data, store, "abc", CPU)
             resumed = LocalArtifactStore(tmp_path / "resumed")
             train(cfg, data, resumed, "abc", CPU, store.local_root / RECOVERY[1])
@@ -2468,6 +2478,10 @@ def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
         mixed = r["example_kind"] == "web_2d"
         assert ("fk" in r["train"]) == (bool(cfg.fk_weight) and not mixed)
         assert ("below_ankles" in r["train"]) == (bool(cfg.floor_weight) and mixed)
+        assert ("hidden_times" in r) == hides
+    if hides:
+        kinds = {r["example_kind"] for r in rows if r["hidden_times"]["ball"]}
+        assert kinds == {"3d", "web_2d"}
     a, b = (
         torch.load(s.local_root / LAST, weights_only=True) for s in (store, resumed)
     )
@@ -2502,10 +2516,9 @@ def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
                 np.load(tmp_path / "a" / saved) as first,
             ):
                 assert all(np.array_equal(z[k], first[k]) for k in first.files)
-    if cfg.ball_ray:
-        assert reports["a"]["ball_ray_centres"]["examples"] == 2
-    else:
-        assert "ball_ray_centres" not in reports["a"]
+    records = {k: v for k, v in reports["a"].items() if k.startswith("ball_ray_")}
+    assert set(records) == ({record} if cfg.ball_ray else set())
+    assert all(v["examples"] == 2 for v in records.values())
     left, right = (reports[k]["scores"] for k in ("a", "b"))
     assert left["visible"] == right["visible"]
     assert left["hidden"]["limbs"]["points"] == 2 * 2 * 2 * 12

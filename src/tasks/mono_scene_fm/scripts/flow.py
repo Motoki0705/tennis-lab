@@ -34,7 +34,7 @@ from ..evaluation.web import evaluate_web
 from ..features.inputs import Row, VideoInputs
 from ..features.paths import feature_directory
 from ..inference.euler import generate
-from ..models.feedback import clipped_ray_centres
+from ..models.feedback import clipped_ray_centres, clipped_ray_points
 from ..multiview.score import evaluate_meiji
 from ..training.data import Dataset, Example, load_dataset
 from ..training.placement import PreparedData
@@ -93,18 +93,20 @@ def gpu_device() -> torch.device:
     return device
 
 
-def ray_centres(data: Dataset) -> Row:
-    """Check every camera of the run: train, val and the mixed Web clips."""
+def ray_limits(cfg: FlowConfig, data: Dataset) -> Row:
+    """Check every ray input of the run: train, val and the mixed Web clips."""
     examples: list[Example | WebExample] = [*data.train, *data.val]
     if isinstance(data, MixedDataset):
         examples.extend(data.web_train)
-    cameras = {}
+    views = {}
     for example in examples:
-        if example.pose is None:
-            raise ValueError("Ball rays require calibrated examples")
-        cameras[example.name] = example.pose.camera
-    found: Row = clipped_ray_centres(cameras)
-    return found
+        if example.pose is None or example.ball_2d is None:
+            raise ValueError("Ball rays require calibrated detections")
+        views[example.name] = (example.pose.camera, example.ball_2d)
+    if cfg.ball_ray_origin == "closest":
+        return dict(ball_ray_points=clipped_ray_points(views))
+    cameras = {name: camera for name, (camera, _) in views.items()}
+    return dict(ball_ray_centres=clipped_ray_centres(cameras))
 
 
 def main(argv: list[str] | None = None, prepared: PreparedData | None = None) -> None:
@@ -206,7 +208,7 @@ def _run(
     )
     info.update(placement)
     if cfg.ball_ray:
-        info["ball_ray_centres"] = ray_centres(dataset)
+        info.update(ray_limits(cfg, dataset))
     if grouped:
         info["experiment"] = args.config
         if cfg.ball_version == AI_VERSION:

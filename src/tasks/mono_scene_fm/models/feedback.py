@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import torch
@@ -55,13 +55,18 @@ def camera_rays(k: Tensor, uv: Tensor) -> Tensor:
     return F.normalize(torch.linalg.cross(planes[:, 0], planes[:, 1]), dim=-1)
 
 
-def ray_centre(calibration: Tensor) -> Tensor:
-    """Court-frame camera centre in the units of contact, before any limit."""
-    _, r, t = calibration.split((3, 3, 1), -1)
-    x, y, z = (-t.T @ r).unbind(-1)
+def court_units(xyz: Tensor) -> Tensor:
+    """Metres divided by the court half-extents and twice the net height."""
+    x, y, z = xyz.unbind(-1)
     return torch.stack(
         (x / HALF_DOUBLES_WIDTH, y / HALF_LENGTH, z / (2 * NET_HEIGHT_CENTER)), -1
     )
+
+
+def ray_centre(calibration: Tensor) -> Tensor:
+    """Court-frame camera centre in the units of contact, before any limit."""
+    _, r, t = calibration.split((3, 3, 1), -1)
+    return court_units(-t.T @ r)
 
 
 def clipped_ray_centres(cameras: Mapping[str, Tensor]) -> dict[str, Any]:
@@ -77,13 +82,52 @@ def clipped_ray_centres(cameras: Mapping[str, Tensor]) -> dict[str, Any]:
     )
 
 
-def ball_rays(calibration: Tensor, detector: Tensor) -> Tensor:
-    """Bounded camera centre and unit viewing direction, both in the court frame."""
+def court_directions(calibration: Tensor, uv: Tensor) -> Tensor:
+    """Unit viewing direction of each pixel in the court frame."""
     k, r, _ = calibration.split((3, 3, 1), -1)
-    centre = ray_centre(calibration).clamp(-RAY_CENTRE_LIMIT, RAY_CENTRE_LIMIT)
-    direction = F.normalize(camera_rays(k, detector[:, :2]) @ r, dim=-1)
+    return F.normalize(camera_rays(k, uv) @ r, dim=-1)
+
+
+def closest_ray_points(calibration: Tensor, direction: Tensor) -> Tensor:
+    """Point of each unit ray closest to the court origin, before any limit.
+
+    The origin is the net centre on the ground. With the direction, the point fixes
+    the line, but not where the camera is on it. It is never farther than the camera.
+    """
+    _, r, t = calibration.split((3, 3, 1), -1)
+    centre = -t.T @ r
+    along = (centre * direction).sum(-1, keepdim=True)
+    return court_units(centre - along * direction)
+
+
+def ball_rays(
+    calibration: Tensor,
+    detector: Tensor,
+    origin: Literal["centre", "closest"] = "centre",
+) -> Tensor:
+    """A bounded point of each ray and its unit direction, both in the court frame.
+
+    The camera centre is present at every time. The closest point needs a detection.
+    """
+    direction = court_directions(calibration, detector[:, :2])
     visible = torch.where(detector[:, 3:] > 0, direction, 0.0)
-    return torch.cat((centre.expand_as(visible), visible), -1)
+    if origin == "centre":
+        point = ray_centre(calibration).expand_as(visible)
+    else:
+        point = closest_ray_points(calibration, direction)
+        point = torch.where(detector[:, 3:] > 0, point, 0.0)
+    return torch.cat((point.clamp(-RAY_CENTRE_LIMIT, RAY_CENTRE_LIMIT), visible), -1)
+
+
+def clipped_ray_points(views: Mapping[str, tuple[Tensor, Tensor]]) -> dict[str, Any]:
+    """The E030 record: calibration and detections of every example of the run."""
+    clipped = []
+    for name, (calibration, detector) in views.items():
+        uv = detector[detector[:, 3] > 0, :2]
+        points = closest_ray_points(calibration, court_directions(calibration, uv))
+        if bool((points.abs() > RAY_CENTRE_LIMIT).any()):
+            clipped.append(name)
+    return dict(limit=RAY_CENTRE_LIMIT, examples=len(views), clipped=clipped)
 
 
 def contact_geometry(

@@ -28,11 +28,13 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     all_configs = experiments()
-    assert len(all_configs) == 75
+    assert len(all_configs) == 79
     configs = {
         k: v
         for k, v in all_configs.items()
-        if not k.startswith(("e020", "e022", "e023", "e024", "e026", "e027", "e029"))
+        if not k.startswith(
+            ("e020", "e022", "e023", "e024", "e026", "e027", "e029", "e030")
+        )
     }
     assert len(configs) == 65
     previous = {k: v.model_dump(mode="json") for k, v in configs.items()}
@@ -65,6 +67,23 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         assert plain.model_dump() == combined | dict(seed=seed)
         assert mixed.model_dump() == web | dict(seed=seed, floor_weight=0.38)
         assert plain.updates == 30_000 and mixed.updates == 40_000
+        # E030 changes the ray point in both, and hides detections in the mixture.
+        closest = dict(ball_ray_origin="closest")
+        point = all_configs[f"e030-vjepa-point{suffix}"]
+        general = all_configs[f"e030-vjepa-general{suffix}"]
+        assert point.model_dump() == plain.model_dump() | closest
+        assert general.model_dump() == mixed.model_dump() | closest | dict(
+            detection_dropout=0.15
+        )
+    earlier = {
+        k: v.model_dump(mode="json")
+        for k, v in all_configs.items()
+        if not k.startswith("e030")
+    }
+    # All 75 settings, recorded before the E030 fields existed.
+    assert hashlib.sha256(json.dumps(earlier, sort_keys=True).encode()).hexdigest() == (
+        "401619c6fe8ae934ec4aa56eed7f3db366e829523c922a9e21814afc5e1b5457"
+    )
     original = {
         k: v.model_dump(mode="json")
         for k, v in configs.items()

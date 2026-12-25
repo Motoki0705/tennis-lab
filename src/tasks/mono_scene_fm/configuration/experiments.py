@@ -38,9 +38,11 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "ball_2d",
             "ball_feedback",
             "ball_ray",
+            "ball_ray_origin",
             "ball_version",
             "fm_target",
             "video_dropout",
+            "detection_dropout",
             "contact",
             "reread",
             "fk_weight",
@@ -57,12 +59,15 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
         if "ball_visual" in overrides and not keys:
             raise ValueError("Omit ball_visual when visual is disabled")
         # Web mixtures keep the 30,000 match updates and add the Web ones on top.
-        floor = name.startswith("e029-vjepa-comb-web")
+        general = name.startswith("e030-vjepa-general")
+        floor = general or name.startswith("e029-vjepa-comb-web")
         web = floor or name == "e026-vjepa-web"
         if web != ("web_version" in overrides) or web != ("updates" in overrides):
-            raise ValueError("Only E026 and E029 mix Web clips and extend the updates")
+            raise ValueError("Unexpected Web clips or extended updates")
         if floor != ("floor_weight" in overrides):
-            raise ValueError("Only the E029 Web mixtures must penalize the floor")
+            raise ValueError("Only E029 and E030 Web mixtures must penalize the floor")
+        if general != ("detection_dropout" in overrides):
+            raise ValueError("Only the general E030 runs must hide detections")
         dimensions = doc["sizes"][size] if size is not None else {}
         if size is not None and dimensions.keys() != {"width", "heads", "layers"}:
             raise ValueError("Only model dimensions can change with size")
@@ -78,8 +83,10 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
         )
         if (result[name].train_clips is not None) != (name == "e019-vjepa-half"):
             raise ValueError("Only E019 must select the half training split")
-        if result[name].ball_ray != name.startswith(("e027-", "e029-")):
-            raise ValueError("Only E027 and E029 must enable ball rays")
+        if result[name].ball_ray != name.startswith(("e027-", "e029-", "e030-")):
+            raise ValueError("Only E027, E029 and E030 must enable ball rays")
+        if (result[name].ball_ray_origin == "closest") != name.startswith("e030-"):
+            raise ValueError("Only E030 must use the closest point of the ray")
         if result[name].ball_version != BALL_VERSIONS.get(name):
             raise ValueError("Unexpected ball_version for experiment")
     return result

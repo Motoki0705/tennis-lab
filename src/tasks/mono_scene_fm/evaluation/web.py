@@ -20,10 +20,11 @@ from src.utils.io import save_json
 
 from ..features.inputs import Row
 from ..inference.euler import generate
-from ..models.feedback import clipped_ray_centres
+from ..models.feedback import clipped_ray_centres, clipped_ray_points
 from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from ..skeleton.store import Skeleton
+from ..training.occlusion import Hidden, hide
 from ..training.web_2d import WebExample
 from ..web.data import VerifiedWeb
 
@@ -32,10 +33,9 @@ GROUPS = ("limbs", "near_limbs", "far_limbs", "ball")
 
 
 def visible_only(sample: WebExample, hidden: Tensor) -> tuple[Skeleton, Tensor]:
-    """Coordinates, scores and flags of hidden times all become zero."""
-    keep = ~hidden
-    joints = sample.pose.joints * keep[:, None, None, None]
-    return Skeleton(joints, sample.pose.camera), sample.ball_2d * keep[:, None]
+    """The fixed hidden times of the Web version cover all players and the ball."""
+    times = Hidden(hidden[:, None].expand(-1, 4), hidden)
+    return hide(sample.pose, sample.ball_2d, times)
 
 
 def reprojection(xyz: Tensor, points: Tensor, camera: Tensor) -> Row:
@@ -169,7 +169,11 @@ def evaluate_web(
         features=data.features,
         scores=aggregate(rows),
     )
-    if model.cfg.ball_ray:
+    if model.cfg.ball_ray_origin == "closest":
+        result["ball_ray_points"] = clipped_ray_points(
+            {s.name: (s.pose.camera, s.ball_2d) for s in samples}
+        )
+    elif model.cfg.ball_ray:
         result["ball_ray_centres"] = clipped_ray_centres(
             {s.name: s.pose.camera for s in samples}
         )
