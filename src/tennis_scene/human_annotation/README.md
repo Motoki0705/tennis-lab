@@ -22,6 +22,7 @@ DATA rootの `tennis_multiview/matches/match_001/raw/` に `cam0.mp4` から欠�
 tennis_multiview/matches/match_001/
 ├── match.json
 ├── capture.json
+├── camera_calibration.json
 ├── raw/
 │   ├── cam0.mp4
 │   └── cam1.mp4
@@ -42,10 +43,11 @@ tennis_multiview/matches/match_001/
 |---|---|
 | `match.json` | `match_id`、`cameras` の `camera_id` と試合ルート相対の `path`、種目を示す `rules.type` と採点ルール、`sides.A`・`sides.B` の表示名、最初の `first_server`。未設定時のルール・表示名・サーブ側は `null`。任意の `recorded_on` と `venue` は省略または `null` にできる。 |
 | `capture.json` | 任意。GoPro Lab が元動画と一緒に保存する撮影記録。`sync` の `ok`・`method`・`note` と、カメラごとの `offset_sec`・`size`・`clock_drift_ppm`・撮影設定を持つ。時差は初回の登録時だけ読み、動画の大きさが記録と違えばエラーにする。`clock_drift_ppm` は記録だけで、同期には使わない。 [読み込み](capture_sync.py) |
+| `camera_calibration.json` | 任意。測定済みのレンズ歪み・姿勢・時計と、歪みのない映像のカメラ `view`。あるときだけ、書き出しで歪みを直す。[歪みの補正](#レンズの歪みの補正) · [読み書き](../camera_calibration.py) |
 | `human_annotation/sync.json` | カメラIDをキーとする `offsets_sec`。共通時刻に時差を足すと元動画時刻になる。 |
 | `human_annotation/clips.json` | `clips` の各要素に `clip_key`、表示用の `name`、秒単位の `start_sec` と `end_sec`。終了時刻を含まない。表示名を変えても `clip_key` は維持する。 |
 | `human_annotation/score.json` | `scores` は `clip_key` をキーに、状態・開始前カウント・サーブ側・得点側・理由を保持する。未入力のクリップには項目がない。 |
-| `clips/clip_NNN/clip.json` | `clip_id` は `match_001/clip_000` の形。区間、fps、解像度、フレーム数、カメラごとの時差・元fps・使用した元フレーム範囲・余白設定を保持する。元フレーム番号は0始まりで末尾を含む。 |
+| `clips/clip_NNN/clip.json` | `clip_id` は `match_001/clip_000` の形。区間、fps、解像度、フレーム数、カメラごとの時差・元fps・使用した元フレーム範囲・余白設定を保持する。歪みを直したカメラには `lens_free`（校正ファイルのSHA-256と、映像に対応するピンホールカメラの `K`・`R`・`t`）が付く。元フレーム番号は0始まりで末尾を含む。 |
 | `clips/clip_NNN/media/camN.mp4` | 音声なしのH.264 MP4。全カメラ分の出力を検証してからメタデータと同時に公開する。 |
 
 `capture.json` を除く各JSONは `schema_version: 1` と `created_by: "human"` を持ちます。動画のパスは試合ルート相対です。`cameras[].source_path` は `raw/cam0.mp4`、`video_paths` および `cameras[].video` は `clips/clip_000/media/cam0.mp4` の形です。書き出し済みの一覧はディレクトリ内のクリップメタデータから求めます。 [配置モジュール](../match_layout.py) · [クリップメタデータの契約](../generate_dataset/manifest.py)
@@ -196,6 +198,17 @@ clip_name,status,sets_a,sets_b,games_a,games_b,points_a,points_b,server,winner,n
 
 書き出し前に、対象クリップの各出力フレームに全カメラの元フレームが存在することを確認します。編集内容と設定に一致する完成済みクリップは作り直しません。一致しない出力は、画面の「作り直す」で名前を確かめたクリップだけを置き換えます。`export.overwrite=true` を付けて起動すると、完成済みも含めて毎回作り直します。設定の既定値は [human_annotation.yaml](../configs/human_annotation.yaml) を参照してください。
 上書きは完成したディレクトリを一度に入れ替えます。既存の出力を保持したまま入れ替えられないファイルシステムでは、書き出しをエラーで終了します。
+
+### レンズの歪みの補正
+
+`match_pipeline` は歪みのないピンホールの映像を前提にします。歪みの大きいカメラの試合では、測定した校正を `camera_calibration.json` に保存してから書き出します。
+
+- 補正は、元の画面を書き出しサイズへ合わせた（letterbox）後に行います。`K` は書き出しサイズの画素で測った値です。
+- カメラの位置は動かしません。向きと焦点距離は `view` で選べます。
+- 書き出しサイズやカメラの構成が校正と違う場合は、エラーで止まります。
+- 校正ファイルを変えると、既存のクリップは「作り直し」の対象になります。
+- 歪んだ映像で付けた2D注釈は、`LensFreeView.points()` で新しい画素へ移します。[`lens.py`](../../utils/geometry/lens.py)
+- 補正するカメラはCPUで変換します。
 
 ### 速さと画質
 

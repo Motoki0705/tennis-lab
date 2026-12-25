@@ -8,6 +8,7 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
 1. `data/tennis_multiview/matches/match_NNN/raw/` に `cam0.mp4` から順に元映像を置きます。
    [Human Annotation](human_annotation/README.md) で同期、ポイント区間、スコアを保存します。
    試合の入力は `match.json`、`raw/`、`human_annotation/{sync,clips,score}.json` です。
+   歪みの大きいカメラには、[レンズの校正](human_annotation/README.md#レンズの歪みの補正) `camera_calibration.json` も置きます。
    統計まで進める場合、入力ファイルや選択した区間のスコアが揃うまで終了値3で待機します。
    理由は出力先の隣の `.match_NNN-build/human-inputs.json` に残ります。入力を保存して同じコマンドを再実行します。
 2. 同じ試合 ID を持つ別の出力先を指定し、端末から次のコマンドを実行します。

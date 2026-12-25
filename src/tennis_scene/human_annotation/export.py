@@ -29,8 +29,10 @@ from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
 import av
+import cv2
 import numpy as np
 
+from src.tennis_scene.camera_calibration import CameraCorrection, camera_corrections
 from src.tennis_scene.generate_dataset.manifest import CLIP_SCHEMA_VERSION, ClipManifest
 from src.tennis_scene.human_annotation.imaging import compute_letterbox, letterbox_frame
 from src.tennis_scene.human_annotation.project import Clip, HumanAnnotationProject
@@ -97,6 +99,8 @@ class CameraExportPlan:
     offset_sec: float
     source_info: VideoInfo
     frame_indices: tuple[int, ...]
+    # The lens to remove after the picture was fitted into the clip size.
+    correction: CameraCorrection | None = None
 
 
 @dataclass(frozen=True)
@@ -192,8 +196,16 @@ def plan_clip_export(
             f"than one frame at {fps} fps"
         )
 
+    layout = MatchLayout(settings.output_dir)
+    if project.match_id != layout.match_id:
+        raise ValueError("Project and export match IDs differ")
+    corrections = camera_corrections(
+        layout, [source.camera_id for source in project.sources], (width, height)
+    ) or (None,) * len(infos)
     cameras: list[CameraExportPlan] = []
-    for source, info in zip(project.sources, infos, strict=True):
+    for source, info, correction in zip(
+        project.sources, infos, corrections, strict=True
+    ):
         indices: list[int] = []
         for output_frame in range(num_frames):
             global_sec = clip.start_sec + output_frame / fps
@@ -221,11 +233,9 @@ def plan_clip_export(
                 offset_sec=source.offset_sec,
                 source_info=info,
                 frame_indices=tuple(indices),
+                correction=correction,
             )
         )
-    layout = MatchLayout(settings.output_dir)
-    if project.match_id != layout.match_id:
-        raise ValueError("Project and export match IDs differ")
     return ClipExportPlan(
         layout=layout,
         clip_name=validate_clip_name(clip.clip_key),
@@ -247,6 +257,11 @@ def _write_converted_video(
     on_frame: Callable[[], None],
 ) -> None:
     """Pictures that a copy would show differently go through RGB, on the CPU."""
+    table = (
+        None
+        if camera.correction is None
+        else camera.correction.correction.sampling((plan.width, plan.height))
+    )
     previous_index: int | None = None
     previous_frame: np.ndarray | None = None
     with (
@@ -260,6 +275,10 @@ def _write_converted_video(
                 frame_bgr = reader.read(index)
                 frame_rgb = np.ascontiguousarray(frame_bgr[..., ::-1])
                 frame_rgb, _ = letterbox_frame(frame_rgb, plan.width, plan.height)
+                if table is not None:
+                    frame_rgb = np.asarray(
+                        cv2.remap(frame_rgb, table, None, cv2.INTER_CUBIC), np.uint8
+                    )
                 previous_index = index
                 previous_frame = frame_rgb
             writer.write_frame(frame_rgb)
@@ -276,6 +295,10 @@ def _write_camera_video(
 ) -> None:
     source_size = (camera.source_info.width, camera.source_info.height)
     size = (plan.width, plan.height)
+    if camera.correction is not None:
+        LOGGER.info("%s is converted to remove its lens", camera.source_path)
+        _write_converted_video(camera, plan, video_path, crf, on_frame)
+        return
     if source_size != size:
         LOGGER.info("%s is converted from %s to %s pixels", camera.source_path, source_size, size)
         _write_converted_video(camera, plan, video_path, crf, on_frame)
@@ -315,6 +338,12 @@ def build_clip_manifest(plan: ClipExportPlan) -> dict[str, Any]:
                 "source_frame_start": camera.frame_indices[0],
                 "source_frame_end": camera.frame_indices[-1],
                 "letterbox": letterbox,
+                # Absent from clips that show the pictures as recorded.
+                **(
+                    {}
+                    if camera.correction is None
+                    else {"lens_free": camera.correction.manifest()}
+                ),
             }
         )
     return {
