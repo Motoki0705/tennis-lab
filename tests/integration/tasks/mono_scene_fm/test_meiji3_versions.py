@@ -156,14 +156,15 @@ def build_teacher(source: MeijiInputs, tmp_path: Path) -> tuple[Path, str]:
             view_frame=t + (offset[:, None] - offset)[..., None],
         ),
     )
-    points = tmp_path / "points.json"
-    points.write_text(
-        json.dumps(
-            [dict(clip="video_001/clip_004", release=dict(frame=2), end_frame=8)]
-        )
+    events = tmp_path / "events"
+    points = events / "points.json"
+    save_json(
+        [dict(clip="video_001/clip_004", release=dict(frame=2), end_frame=8)], points
     )
+    files = {"points.json": file_sha256(points)}
+    save_json(dict(status="confirmed", files=files), events / "manifest.json")
     output = tmp_path / "teacher"
-    return output, teacher.build(source, source.rows, bodies, balls, points, output)
+    return output, teacher.build(source, source.rows, bodies, balls, events, output)
 
 
 def test_teacher_follows_the_time_of_each_view(
@@ -171,7 +172,7 @@ def test_teacher_follows_the_time_of_each_view(
 ) -> None:
     output, digest = build_teacher(source, tmp_path)
     store = teacher.MeijiTeacher(source, output, digest)
-    assert store.status == "proposal"
+    assert store.status == "confirmed"
     slots = (True, False, False, True)
     read = [store.read(r, source.read(r), slots) for r in source.rows]
     near_x = [r["player_position"][1, 0, 0] for r in read]

@@ -2,8 +2,8 @@
 
 Each view takes the bodies and the ball at its own instants. A value between two
 frames of cam0 needs both of them. The remaining input values are filled, as in the
-match_001 teacher, but their weight is zero. Points in play are proposals that no
-person has confirmed.
+match_001 teacher, but their weight is zero. The status is that of the points in play:
+a proposal, or confirmed by a person.
 
 The files hold two players: near the camera, then far. ``MeijiTeacher`` puts them in
 the slots that the single-view skeleton occupies.
@@ -36,7 +36,6 @@ from .players import PLAYERS
 from .source import CAMERAS
 
 VERSION = "meiji3-teacher-v1"
-STATUS = "proposal"
 # An empty slot holds an identity body of weight zero, from a camera that no rig of
 # this version has.
 IDENTITY_6D = np.array([1, 0, 0, 0, 1, 0], np.float32)
@@ -89,7 +88,7 @@ def rotations_between(
 
 
 def play_intervals(points: Sequence[Row]) -> NDArray[np.int32]:
-    """Release to end of every proposed point, faults included, in cam0 frames."""
+    """Release to end of every point, faults included, in cam0 frames."""
     rows = [
         (p["release"]["frame"], p["end_frame"])
         for p in points
@@ -239,14 +238,15 @@ def build(
     rows: Sequence[Row],
     bodies: Path,
     balls: Path,
-    points: Path,
+    events: Path,
     output: Path,
 ) -> str:
     placed, bodies_sha = verified(bodies)
     tracks, balls_sha = verified(balls)
-    raw = points.read_bytes()
+    in_play: Row = json.loads((events / "manifest.json").read_bytes())
+    points = FileRef(events / "points.json", in_play["files"]["points.json"])
     by_clip: dict[str, list[Row]] = {}
-    for point in json.loads(raw):
+    for point in json.loads(points.verify().read_bytes()):
         by_clip.setdefault(point["clip"].replace("/", "-"), []).append(point)
     examples, without_body = [], []
     with publish(output) as pending:
@@ -278,11 +278,11 @@ def build(
             dict(
                 schema_version=1,
                 version=VERSION,
-                status=STATUS,
+                status=in_play["status"],
                 inputs_sha256=source.manifest_sha,
                 bodies_sha256=bodies_sha,
                 balls_sha256=balls_sha,
-                points_sha256=file_sha256(points),
+                points_sha256=in_play["files"]["points.json"],
                 code_sha256=file_sha256(Path(__file__)),
                 without_body=without_body,
                 examples=examples,
@@ -320,13 +320,13 @@ class MeijiTeacher:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("inputs", "bodies", "balls", "points", "output"):
+    for name in ("inputs", "bodies", "balls", "events", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--trial", action="store_true")
     args = parser.parse_args()
     source = MeijiInputs(args.inputs)
     rows = source.trial() if args.trial else source.rows
-    print(build(source, rows, args.bodies, args.balls, args.points, args.output))
+    print(build(source, rows, args.bodies, args.balls, args.events, args.output))
 
 
 if __name__ == "__main__":

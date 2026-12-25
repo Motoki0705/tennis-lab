@@ -28,6 +28,7 @@ run publish --output "$OUT"   # 全クリップで当てはめ直し、版を作
 | `propose.py` | 上の3つをまとめ、人が確かめる一覧を作る |
 | `sheets.py`・`review.py` | 1つの問いごとに、球を追って切り抜いたコマを番号つきで並べた画像を作る |
 | `page.py`・`page.html` | AI の答えと画像から、本人が確かめる画面のフォルダを作る（公開はしない） |
+| `confirm.py` | 本人の答えを案に入れ、確認済みの版にする |
 
 単眼 FM の例を作るファイルは[別の表](#単眼-fm-の例を作る)にある。
 
@@ -93,6 +94,15 @@ NPZ の先頭の軸は時刻の基準にしたカメラ `B`（そのカメラの
 画面はトス全件と、疑いが残る終わりだけを、確かめる必要の高い順に並べる（順番の規則は `page.rank`）。
 答えは `reviews_e028_meiji3_v1` に入り、計算の案・AI の案・本人の答えが別々の欄に残る。
 
+```bash
+.venv/bin/python -m src.tasks.mono_scene_fm.multiview.confirm --proposal "$OUT" --items "$PAGE/items.json" --answers "$REVIEWS" --balls "$BALLS" --output "$EVENTS"
+```
+
+`REVIEWS` は答えを1行1件で書き出したファイル。`EVENTS` は確認済みの版（`status` は `confirmed`）で、案の版は変えない。
+すべての問いに答えが1つずつあり、始まり < サーブ < 終わりで、クリップの中に収まり、区間が重ならないときだけ書き出す。
+クリップの開始前のリリースは、答え方によらず 0 コマ目とする。本人に聞いていない終わりは計算のままで、`manifest.json` の `ends_not_asked` に出る。
+`events.json` の接触は計算のままで、終わりが動いた区間の `in_point` だけを直す。
+
 ## 単眼 FM の例を作る
 
 1例は1クリップ全長×1台で、match_001 と同じ形にする。採点の設計・基準・数字は E028 の手順5にある。
@@ -125,9 +135,9 @@ python -m $M.skeletons --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AF
 python -m $M.players "${V[@]}" --inputs "$INPUTS" --skeletons "$SKELETONS" --stores "$OBSERVATIONS" --balls "$BALLS" --output "$PLAYERS"
 python -m $M.placement "${V[@]}" --players "$PLAYERS" --bodies "$GVHMR" --balls "$BALLS" --output "$BODIES"
 python -m $M.agreement --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --skeletons "$SKELETONS" --players "$PLAYERS" --output "$REPORT"
-python -m $M.teacher --inputs "$INPUTS" --bodies "$BODIES" --balls "$BALLS" --points "$POINTS" --output "$TEACHER"
+python -m $M.teacher --inputs "$INPUTS" --bodies "$BODIES" --balls "$BALLS" --events "$EVENTS" --output "$TEACHER"
 python -m $M.ball2d build --inputs "$INPUTS" --detections "$DETECTIONS" --method i935 --output "$BALLS_2D/balls-i935"  # a1024 も同じ
-python -m $M.ball_check --inputs "$INPUTS" --found "$BALLS_2D" --balls "$BALLS" --points "$POINTS" --output "$REPORT"
+python -m $M.ball_check --inputs "$INPUTS" --found "$BALLS_2D" --balls "$BALLS" --points "$EVENTS/points.json" --output "$REPORT"
 ```
 
 サーバーの gpu キューは1ホスト1スロットなので、ジョブは必ず `--cpus 1` で投入する（2以上は始まらない）。並列数は `meiji3_people.sh` と `people.THREADS` に明示する。
