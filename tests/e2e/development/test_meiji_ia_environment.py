@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -149,6 +150,13 @@ def test_bootstrap_reuses_checkout_at_requested_commit(
     exports = [command for command in commands if " export " in command]
     assert len(exports) == 2
     assert all("--locked" in command and "--group gpu" in command for command in exports)
+    # The people models of the standard scene pipeline need both extras.
+    assert all("--extra rfdetr --extra tensorrt" in command for command in exports)
+    # uv compares the lock's resolver settings with the command line under --no-config.
+    lock = tomllib.loads((SCRIPTS.parents[4] / "uv.lock").read_text(encoding="utf-8"))
+    settings = {f"--{key.removesuffix('-mode')} {value}" for key, value in lock["options"].items()}
+    assert settings
+    assert all(setting in command for setting in settings for command in exports)
     builds = [command for command in commands if " pip " in command]
     assert len(builds) == 4
     pins_path = checkout / SCRIPTS.relative_to(SCRIPTS.parents[4]) / "build-constraints.txt"

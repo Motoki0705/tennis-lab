@@ -122,8 +122,11 @@ build_args=(--preview-features build-dependency-hashes --require-build-hashes
 python="$root/venv/bin/python"
 "$uv" "${uv_args[@]}" python install --no-bin "$python_version"
 "$uv" "${uv_args[@]}" venv --allow-existing --managed-python --python "$python_version" "$root/venv"
-"$uv" "${uv_args[@]}" export --locked --no-emit-project --format pylock.toml \
-    --no-default-groups --group dev --group gpu --output-file "$stage/pylock.toml" --quiet
+# --no-config also skips [tool.uv] of the project. Repeat the resolver setting that
+# uv.lock records, or --locked reports that the lockfile is outdated.
+"$uv" "${uv_args[@]}" export --locked --prerelease disallow --no-emit-project --format pylock.toml \
+    --no-default-groups --group dev --group gpu --extra rfdetr --extra tensorrt \
+    --output-file "$stage/pylock.toml" --quiet
 # torchreid is an sdist in the GPU lock. Discard wheels from prior unconstrained builds.
 "$uv" "${uv_args[@]}" cache clean torchreid
 "$uv" "${uv_args[@]}" pip sync --preview-features pylock "${build_args[@]}" \
