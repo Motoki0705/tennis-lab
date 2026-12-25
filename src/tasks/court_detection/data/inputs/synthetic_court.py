@@ -137,6 +137,23 @@ class _ParsedPoint(TypedDict):
     renderer_visible: bool
 
 
+# Fixed by the V3 schema, so target contracts can be resolved without opening a source.
+SYNTHETIC_COURT_INPUT_SPEC = CourtInputSpec(
+    source_kind="synthetic_court",
+    source_schema=COURT_DATASET_SCHEMA_V3,
+    capabilities=frozenset(
+        {
+            CourtInputCapability.KEYPOINT_CHANNELS,
+            CourtInputCapability.COURT_INSTANCES,
+            CourtInputCapability.V3_TARGET_COURT_POSE,
+        }
+    ),
+    keypoint_schema=_V3_TARGET_COURT_KP_SCHEMA,
+    keypoint_channel_names=_KP14_CHANNEL_NAMES,
+    keypoint_flip_permutation=_KP14_FLIP_PERMUTATION,
+)
+
+
 class SyntheticCourtInput:
     """Load only the synthetic schema explicitly selected in typed config."""
 
@@ -150,25 +167,7 @@ class SyntheticCourtInput:
     ) -> None:
         self.config = config
         self._image_stores: dict[Path, ImageRecordStore] = {}
-        flip_permutation: tuple[int, ...]
-        source_schema = COURT_DATASET_SCHEMA_V3
-        keypoint_schema = _V3_TARGET_COURT_KP_SCHEMA
-        channel_names = _KP14_CHANNEL_NAMES
-        flip_permutation = _KP14_FLIP_PERMUTATION
-        self._spec = CourtInputSpec(
-            source_kind="synthetic_court",
-            source_schema=source_schema,
-            capabilities=frozenset(
-                {
-                    CourtInputCapability.KEYPOINT_CHANNELS,
-                    CourtInputCapability.COURT_INSTANCES,
-                    *{CourtInputCapability.V3_TARGET_COURT_POSE},
-                }
-            ),
-            keypoint_schema=keypoint_schema,
-            keypoint_channel_names=channel_names,
-            keypoint_flip_permutation=flip_permutation,
-        )
+        self._spec = SYNTHETIC_COURT_INPUT_SPEC
         self._records = self._load_manifests()
 
     @property

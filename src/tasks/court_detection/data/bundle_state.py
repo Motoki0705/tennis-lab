@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import cast
 
 import torch
@@ -112,6 +112,17 @@ def deserialize_target_bundle(value: object) -> CourtTargetBundleSpec:
             precomputed=precomputed,
         )
     return CourtTargetBundleSpec(targets)
+
+
+def same_model_outputs(
+    left: CourtTargetBundleSpec, right: CourtTargetBundleSpec
+) -> bool:
+    """Compare what the heads predict, not whether targets were read from files."""
+    return left.kinds == right.kinds and all(
+        replace(left.targets[kind], precomputed=False)
+        == replace(right.targets[kind], precomputed=False)
+        for kind in left.kinds
+    )
 
 
 @dataclass(frozen=True, slots=True)
