@@ -159,7 +159,7 @@ def test_joints_are_those_of_the_instant_of_cam0(tmp_path: Path) -> None:
     # Frame 0 of cam1 lies before the first frame of cam0.
     assert np.flatnonzero(result.rows[1, 1] < 0).tolist() == [0]
 
-    selection = select_views(views, result.rows)
+    selection = select_views(result)
     path = tmp_path / "video_001-clip_000.npz"
     save_tracked(path, result, selection)
     record = dict(clip="video_001-clip_000", sha256=file_sha256(path))
@@ -205,7 +205,17 @@ def test_a_long_undecided_stretch_does_not_end_the_player() -> None:
     assert np.flatnonzero(undecided[1]).tolist() == [*range(30, 110), 139]
     assert not valid[undecided].any()
     assert not result.people.raw.observed[:, undecided[1], order[1]].any()
-    assert (result.rows[1, 0, 30:110] == -1).all()
+    # The body model sees the whole clip, without 2D joints at these times.
+    assert (
+        result.undecided[1, 1, 31:111].all() and result.undecided[1].sum() == 3 * 81 - 1
+    )
+    (body,) = [s for s in select_views(result).selections if s.person_id == 1]
+    (request,) = body.requests
+    shift = {"cam0": 0, "cam1": 1, "cam2": 0}[body.camera_id]
+    lost = np.isin(request.source_frames - shift, np.flatnonzero(undecided[1]))
+    assert lost.sum() >= 40
+    assert not request.keypoints[lost, :, 2].any()
+    assert (request.keypoints[~lost, :, 2] > 0).all()
     assert valid[1, 5:30].all() and valid[1, 110:135].all() and valid[0, 5:135].all()
 
 

@@ -86,11 +86,14 @@ class Tracked:
     """``people`` is on cam0's clock, ``rows`` [player,view,frame] on each view's own.
 
     ``sides`` holds the keypoints that were used, with consistent left and right.
+    ``undecided`` [player,view,frame] is on the clock of ``rows``. These times have no
+    joints, but keep their rows.
     """
 
     people: PlayerInputs
     rows: Rows
     sides: handedness.Consistent
+    undecided: NDArray[np.bool_]
 
 
 def read_views(
@@ -237,6 +240,15 @@ def identify(views: Views, view_frame: NDArray[np.float64]) -> Rows:
     return result
 
 
+def on_own_clocks(undecided: NDArray[np.bool_], shift: Rows) -> NDArray[np.bool_]:
+    """[player, frame of cam0] -> [player,view,own frame], as :func:`whole_shifts`."""
+    frames = undecided.shape[1]
+    base = np.arange(frames) - shift[:, None]
+    inside = (base >= 0) & (base < frames)
+    result: NDArray[np.bool_] = undecided[:, np.where(inside, base, 0)] & inside
+    return result
+
+
 def at_instants(
     rows: Rows, values: NDArray[np.float32], time: NDArray[np.float64]
 ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
@@ -255,16 +267,16 @@ def synchronize(
     views: Views,
     rows: Rows,
     view_frame: NDArray[np.float64],
+    sides: handedness.Consistent,
     undecided: NDArray[np.bool_],
 ) -> tuple[
     tuple[PersonDetectionOutput, ...], tuple[PersonPoseFeaturesOutput, ...], list[Rows]
 ]:
     """Detections of the two players only, at the instants of cam0's frames.
 
-    ``undecided`` [player, frame of cam0]: the times around them read none of their
-    detections. The times themselves keep theirs, so that the players stay tracked.
+    The times around an undecided one read none of its detections. The time itself
+    keeps them, so that the player stays tracked.
     """
-    shift = whole_shifts(view_frame)
     detections, poses, owners = [], [], []
     for v, (detection, pose) in enumerate(
         zip(views.detections, views.poses, strict=True)
@@ -285,16 +297,15 @@ def synchronize(
             )
             boxes.append(box)
             points.append(point)
-            lost: NDArray[np.bool_] = np.zeros(len(own), bool)
-            at = np.flatnonzero(undecided[player]) + shift[v]
-            lost[at[(at >= 0) & (at < len(own))]] = True
             touched = np.logical_or(
                 *(
-                    lost[np.clip(f(time).astype(np.int64), 0, len(own) - 1)]
+                    undecided[player, v][
+                        np.clip(f(time).astype(np.int64), 0, len(own) - 1)
+                    ]
                     for f in (np.floor, np.ceil)
                 )
             )
-            seen.append(valid & (undecided[player] | ~touched))
+            seen.append(valid & (sides.undecided[player] | ~touched))
         mask = np.stack(seen, 1)  # frame, player
         frame, owner = np.nonzero(mask)
         offsets = np.r_[0, np.cumsum(mask.sum(1))].astype(np.int64)
@@ -330,7 +341,8 @@ def locate(views: Views, chosen: Rows, view_frame: NDArray[np.float64]) -> Track
     sides = handedness.consistent(views, chosen, shift)
     views = sides.views
     rows = identify(views, view_frame)
-    detections, poses, owners = synchronize(views, rows, view_frame, sides.undecided)
+    undecided = on_own_clocks(sides.undecided, shift)
+    detections, poses, owners = synchronize(views, rows, view_frame, sides, undecided)
     people = tracked(views.source, views.cameras, detections, poses)
     for player, index in enumerate(player_order(people)):
         for v, owner in enumerate(owners):
@@ -339,12 +351,7 @@ def locate(views: Views, chosen: Rows, view_frame: NDArray[np.float64]) -> Track
                 raise ValueError(f"{views.source.clip_id}: the two passes disagree")
     # Only now, because a long gap would end the track of a player.
     people = without(people, sides.undecided)
-    player, frame = np.nonzero(sides.undecided)
-    for v, s in enumerate(shift):
-        own = frame + s
-        inside = (own >= 0) & (own < rows.shape[2])
-        rows[player[inside], v, own[inside]] = -1
-    return Tracked(people, rows, sides)
+    return Tracked(people, rows, sides, undecided)
 
 
 @dataclass(frozen=True)
@@ -354,8 +361,13 @@ class _Cameras:
     cameras: tuple[PinholeCamera, ...]
 
 
-def select_views(views: Views, rows: Rows) -> BodyViewSelectionOutput:
-    """The standard choice of one camera per body, on that camera's own frames."""
+def select_views(result: Tracked) -> BodyViewSelectionOutput:
+    """The standard choice of one camera per body, on that camera's own frames.
+
+    At an undecided time the body model gets the picture without 2D joints. Without the
+    picture too, most sequences of the far player would last a fraction of a second.
+    """
+    views, rows = result.sides.views, result.rows
     source = views.source
     shape = (len(source.camera_ids), source.num_frames, PLAYERS)
     uv: NDArray[np.float32] = np.zeros((*shape, 17, 2), np.float32)
@@ -369,6 +381,7 @@ def select_views(views: Views, rows: Rows) -> BodyViewSelectionOutput:
         index = own[v, frame, player]
         uv[v, frame, player] = pose.keypoints[index, :, :2]
         confidence[v, frame, player] = pose.keypoints[index, :, 2].clip(0, 1)
+        confidence[v, frame, player] *= ~result.undecided[player, v, frame][:, None]
         boxes[v, frame, player] = pose_boxes(detection.boxes_xyxy[index], CROPS)
     ids: Rows = np.arange(PLAYERS, dtype=np.int64)
     raw = ObjectObservations(
@@ -383,14 +396,16 @@ def select_views(views: Views, rows: Rows) -> BodyViewSelectionOutput:
     )
     grouped = group_observations(raw, np.where(own >= 0, ids, -1), threshold=THRESHOLD)
     geometry = cast(CameraGeometryResult, _Cameras(views.cameras))
-    result = BodyViewSelectionModule(source.camera_ids, max_frames=MAX_FRAMES).process(
+    selected = BodyViewSelectionModule(
+        source.camera_ids, max_frames=MAX_FRAMES
+    ).process(
         BodyViewSelectionInput(source, CameraAlignmentOutput(geometry), raw, grouped)
     )
-    if [s.person_id for s in result.selections] != [0, 1] or any(
-        not s.requests for s in result.selections
+    if [s.person_id for s in selected.selections] != [0, 1] or any(
+        not s.requests for s in selected.selections
     ):
         raise ValueError(f"{source.clip_id}: no body crops for a player")
-    return result
+    return selected
 
 
 def save_tracked(
@@ -491,7 +506,7 @@ def build(
             try:
                 chosen = single_views(inputs, skeletons, views)
                 result = locate(views, chosen, view_frame)
-                selection = select_views(result.sides.views, result.rows)
+                selection = select_views(result)
             except ValueError as error:
                 # One run names every clip that needs a look. None is left out.
                 failed.append(f"{name}: {error}")
