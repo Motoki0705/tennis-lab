@@ -624,7 +624,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Root containing the pinned model implementations",
     )
-    parser.add_argument("--annotation-parallel", type=int, default=3)
+    parser.add_argument("--annotation-parallel", type=int, default=10)
     parser.add_argument(
         "--clip-workers",
         type=int,
