@@ -258,7 +258,13 @@ def _assert_initializes_a_new_run(config, dm, checkpoint, tmp_path):
     runner.maybe_load_init_weights(runtime, module)
     after = module.state_dict()
     assert all(torch.equal(after[k], v) for k, v in weights.items())
-    names = trained["hyper_parameters"]["target_bundle_state"]["targets"][0]
+    targets = trained["hyper_parameters"]["target_bundle_state"]["targets"]
+    # Older runs read the same targets from files instead of making them online.
+    for target in targets:
+        target["precomputed"] = not target["precomputed"]
+    torch.save(trained, artifact)
+    runner.maybe_load_init_weights(runtime, module)
+    names = targets[0]
     names["channel_names"] = names["channel_names"][::-1]
     torch.save(trained, artifact)
     with pytest.raises(ValueError, match="other Court targets"):

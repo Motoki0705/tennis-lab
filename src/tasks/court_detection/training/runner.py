@@ -20,7 +20,10 @@ from src.tasks.court_detection.configuration import (
     SyntheticCourtDatasetVersionSourceConfig,
     SyntheticCourtStoresSourceConfig,
 )
-from src.tasks.court_detection.data.bundle_state import deserialize_target_bundle
+from src.tasks.court_detection.data.bundle_state import (
+    deserialize_target_bundle,
+    same_model_outputs,
+)
 from src.tasks.court_detection.data.datamodule import CourtDetectionDataModule
 from src.tasks.court_detection.data.mixed import (
     CourtMixedDataConfig,
@@ -128,7 +131,9 @@ class CourtDetectionTrainingRunner(BaseTrainingRunner):
         state = checkpoint.get("hyper_parameters", {}).get("target_bundle_state")
         if state is None:
             raise ValueError(f"init_weights checkpoint {path} has no target bundle.")
-        if deserialize_target_bundle(state) != lightning_module.target_bundle:
+        if not same_model_outputs(
+            deserialize_target_bundle(state), lightning_module.target_bundle
+        ):
             raise ValueError(
                 f"init_weights checkpoint {path} was trained for other Court targets."
             )

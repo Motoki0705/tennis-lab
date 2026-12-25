@@ -15,10 +15,20 @@ import torch
 from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
+from src.tasks.court_detection.configuration import CourtTrainingConfig
+from src.tasks.court_detection.data.bundle_state import (
+    deserialize_target_bundle,
+    same_model_outputs,
+)
+from src.tasks.court_detection.data.contracts import CourtTargetBundleSpec
 from src.tasks.court_detection.data.inputs.factory import build_court_input
+from src.tasks.court_detection.data.inputs.synthetic_court import (
+    SYNTHETIC_COURT_INPUT_SPEC,
+)
 from src.tasks.court_detection.data.inputs.synthetic_court_dataset_subset import (
     read_subset,
 )
+from src.tasks.court_detection.data.processing.targets import build_target_builder
 from src.tasks.court_detection.scaling.real_split import canonical_sha256
 from src.tasks.court_detection.training.runner import resolve_training_config
 from src.utils.data.image_record_store import file_sha256
@@ -79,7 +89,8 @@ SAME_AS_BASE = (("model",), ("loss",), ("data", "processing", "targets"),
 def validation_subset(subset: str) -> str:
     """Return the validation list with the same sources and seed as the training list."""
     condition, _, seed = subset.split("-")
-    return f"val-far-{seed}" if condition == "far" else f"val-{seed}"
+    own = condition in {"far", "timing"}
+    return f"val-{condition}-{seed}" if own else f"val-{seed}"
 
 
 def overrides(args: argparse.Namespace, campaign: Path, main_root: Path) -> list[str]:
@@ -142,12 +153,27 @@ def same_as_base(config: dict[str, Any], base: Path) -> None:
             raise ValueError(f"{'.'.join(path)} differs from the base run.")
 
 
+def same_targets_as_base(config: CourtTrainingConfig, base: Path) -> None:
+    """Refuse now what the runner would refuse only after opening the whole pool."""
+    payload = torch.load(base, map_location="cpu", mmap=True, weights_only=False)
+    specs = [
+        build_target_builder(target, input_spec=SYNTHETIC_COURT_INPUT_SPEC).spec
+        for target in config.data.processing.targets
+    ]
+    if not same_model_outputs(
+        deserialize_target_bundle(payload["hyper_parameters"]["target_bundle_state"]),
+        CourtTargetBundleSpec({spec.kind: spec for spec in specs}),
+    ):
+        raise ValueError("The base model predicts other targets.")
+
+
 def check(values: list[str], base: Path) -> None:
     """Fail before queueing: opening the pool takes minutes, everything else seconds."""
     with initialize_config_dir(config_dir=str(CONFIGS.resolve()), version_base="1.3"):
         config = compose(config_name="train_data_scaling", overrides=values)
     same_as_base(OmegaConf.to_container(config, resolve=True), base)
-    _, mixed = resolve_training_config(config)
+    standard, mixed = resolve_training_config(config)
+    same_targets_as_base(CourtTrainingConfig.from_config(standard), base)
     source = mixed.sources["synthetic_court"]
     train, _ = read_subset(source.manifest, "train")
     val, _ = read_subset(source.validation_manifest, "val")
