@@ -63,8 +63,7 @@ def test_square_resize_has_the_exact_values_of_the_reference_preprocessing(
     assert sha256(pixels.cpu().numpy().tobytes()).hexdigest() == _REFERENCE_SHA256[shape]
 
 
-@pytest.mark.skipif(torch.version.cuda is None or torch.backends.cpu.get_cpu_capability() == "DEFAULT",
-                    reason="this build of torch, or this CPU, rounds differently")
+@pytest.mark.cuda  # Not for the GPU, but for the build of torch that comes with it.
 @pytest.mark.parametrize("shape", _REFERENCE_SHA256, ids=str)
 def test_the_reference_values_are_those_of_torchvision(shape: tuple[int, int], rng: np.random.Generator) -> None:
     frame = rng.integers(0, 256, (*shape, 3), dtype=np.uint8)
