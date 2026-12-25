@@ -64,8 +64,9 @@ def end_workers(pool: ProcessPoolExecutor) -> None:
 def call_in_processes(
     function: Callable[..., ResultT], inputs: Iterable[tuple[Any, ...]]
 ) -> list[ResultT]:
-    """Call ``function`` with every input at the same time, each in a clean interpreter.
+    """Call ``function`` with every input at the same time, in as many clean interpreters.
 
+    An interpreter whose call ends before another one has started can take its call too.
     Returns the results in the order of ``inputs``. The first error is raised at once and
     ends the other processes, whatever they are doing. So does an interruption.
     """

@@ -16,6 +16,7 @@ from pathlib import Path
 from select import POLLIN, poll
 from typing import Any
 from urllib.request import urlopen
+from uuid import uuid4
 
 import pytest
 
@@ -42,6 +43,7 @@ FIXTURE_ARGS = ("-m", "tests.e2e.tennis_scene.test_match_gpu_queue")
 
 def _probe_clips(workspace: Path, names: list[str], processes: int) -> StageResult:
     """Leave a file per clip. The name "broken" fails, and "endless" does not end."""
+    call = uuid4().hex  # A process that is done early can take another call.
     (workspace / f"{os.getpid()}.started").touch()
     wait_until(
         lambda: len(list(workspace.glob("*.started"))) == processes, seconds=60
@@ -52,7 +54,7 @@ def _probe_clips(workspace: Path, names: list[str], processes: int) -> StageResu
         time.sleep(600)
     files = tuple(workspace / f"{name}.txt" for name in names)
     for path in files:
-        path.write_text(f"{os.getpid()} {os.environ.get('OPENBLAS_NUM_THREADS')}")
+        path.write_text(f"{call} {os.environ.get('OPENBLAS_NUM_THREADS')}")
     return StageResult(files)
 
 
@@ -443,11 +445,14 @@ def test_processes_divide_the_clips_of_people_and_bodies_but_not_of_the_court(
             old.unlink()
         with time_limit(60):
             result = client.run(stage, {"clips": clips, "processes": processes})
-        owners = {path.stem: path.read_text() for path in result.files}
-        assert set(owners) == {"first", "long", "last"}
-        assert owners["first"] == owners["last"]
-        assert len(set(owners.values())) == processes
-        assert {owner.split()[1] for owner in owners.values()} == {"1"}
+        calls, blas_threads = {}, set()
+        for path in result.files:
+            calls[path.stem], count = path.read_text().split()
+            blas_threads.add(count)
+        assert set(calls) == {"first", "long", "last"}
+        assert calls["first"] == calls["last"]
+        assert len(set(calls.values())) == processes
+        assert blas_threads == {"1"}
 
 
 def test_a_broken_clip_ends_the_other_processes_of_its_stage(tmp_path, queue_service):
