@@ -188,6 +188,20 @@ def test_close_contacts_of_two_kinds_explain_each_other(
         }
 
 
+def test_a_contested_discontinuity_does_not_explain_its_neighbor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events = [BallEvent(kind, frame, frame / 30, 1.0, {}, ()) for kind, frame in (("net", 34), ("shot", 39))]
+    monkeypatch.setattr(contact_timing, "analyze_ball_events", lambda *_: (events, {}))
+    # Three shots compete for the only measured one, so it belongs to none of them.
+    proposals = [
+        ContactProposal(GeometryEvent(f"{kind}{frame}", frame, kind))
+        for frame, kind in ((36, "net"), (37, "shot"), (38, "shot"), (39, "shot"))
+    ]
+    timings = contact_timings(_bounce_track(), proposals, 3)
+    assert [row.measured_frame for row in timings] == [None] * 4
+
+
 def test_measured_rebound_before_gap_requires_an_uninterrupted_ascent() -> None:
     track = _bounce_track()
     valid = track.valid.copy()

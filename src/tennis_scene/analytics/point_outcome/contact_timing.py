@@ -114,7 +114,7 @@ def _separate_known_contacts(
         own = [candidate.frame for candidate in candidates if candidate.kind == kind]
         if (
             len(own) == 1
-            and own[0] not in reserved
+            and own[0] not in uses
             and abs(own[0] - row.nominal_frame) <= row.radius_frames
         ):
             claims[row.source_event_id] = own[0]
