@@ -43,6 +43,7 @@
 - **worktreeで作業する**: コードを変更するタスクは、メインworktree配下の `.claude/worktrees/<task-name>` に専用のgit worktreeを作り、その中で行い、関係するテストを通してからPRを出す。メインworktreeのファイルは変更しない。他の場所にworktreeを作らない。
   作成から7日を過ぎると、保存済みのworktreeは[自動で削除](.agents/ops/worktree_cleanup/README.md)される。それより長く使うものは `git worktree lock --reason agent-workflows <path>` で保護し、使い終えたら解除する。
   D:/E:の配置切替後は、作成後のoutputs・共有入力・venvを [ローカルストレージの初期化手順](.agents/ops/storage_tier/README.md#worktrees-and-service) に従って作る。
+  作業が終わったら（PRのmerge・close、または中止）、必要な成果をpush・保存し、ユーザーに確認せずにすぐ自分のworktreeを `git worktree remove` で削除する。作成から14日の[期限削除](.agents/ops/worktree_cleanup/README.md)は消し忘れの回収用で、それを待たない。他の担当が使用中・ロック中のworktreeには触れない。
 - **PR本文は日本語で書く。**
 - **意味のあるテストを書く**: モジュールを実装・改善したら、テストを作成・改善する。テストは設計してから実装する（詳細は [tests/README.md](tests/README.md#テスト作成方針)）。`src/utils` や `src/tasks/base` など、下流への影響が大きいモジュールでは必須。
 - **検証用DBの後始末**: 作成時に用途・所有者・コンテナID・ボリューム名を記録し、検証専用の使い捨てDBを使う。match-build は `--database cleanup` を基本とする。成功・失敗・中断時とも、必要な結果と再現情報を保存し、今回作成した専用DB・コンテナ・ボリューム・ネットワークだけを使用終了後に削除して残存を確認する。再開用に残す場合や削除に失敗した場合は対象、理由、担当、回収時期を報告する。本番・共有・使用中・所有不明の資源、正本、バックアップは対象外。一括 prune は使わない。
