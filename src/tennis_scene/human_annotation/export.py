@@ -260,7 +260,7 @@ def _write_converted_video(
     table = (
         None
         if camera.correction is None
-        else np.stack(
+        else np.ascontiguousarray(
             np.moveaxis(
                 camera.correction.correction.sampling((plan.width, plan.height)), -1, 0
             )
