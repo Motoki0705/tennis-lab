@@ -11,6 +11,7 @@ from src.tasks.mono_scene_fm.visualization.multicamera import (
     LEFT,
     MIDDLE,
     RIGHT,
+    SPACE,
     WIDTH,
     WINDOW,
     People,
@@ -105,9 +106,17 @@ def test_left_and_right_have_their_colours() -> None:
     assert column(parts).shape == (HEIGHT + WINDOW, WIDTH, 3)
 
 
-def test_two_methods_have_two_colours() -> None:
+def test_two_methods_that_agree_are_both_visible() -> None:
     first, second = palette(0, 2), palette(1, 2)
     assert len({first[1], second[1], first[2], second[2], MIDDLE}) == 5
+    shown = view(Path("none"), methods=2)
+    shown.space_joints[:] = shown.people[0].joints[..., :2]
+    parts = panes(np.zeros((SIZE[1], SIZE[0], 3), np.uint8), shown, 0, "")
+    for i, pane in enumerate(parts):
+        annotate(pane, shown, 0, large=i > 0)
+        for color in (first[1], second[1]):
+            assert (pane.image == color).all(-1).any()
+        assert not (pane.image == SPACE).all(-1).any()
 
 
 def test_pictures_are_those_asked_for(video: Path) -> None:

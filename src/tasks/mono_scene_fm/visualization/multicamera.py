@@ -3,12 +3,13 @@
 Every camera has a column: the whole picture above, and below it one window per player
 that follows them. Everything is drawn at the instant of the picture shown. Any number
 of cameras and of detection methods works. With one method, colours tell left from
-right. With more, colours tell the methods apart, and the right half is paler.
+right. With more, colours tell the methods apart and the right half is paler. The first
+method is the widest, so that it stays visible under the others, and the 3D is left out.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -172,15 +173,19 @@ def skeleton(
 
 
 def annotate(pane: Pane, view: View, k: int, *, large: bool) -> None:
-    single = len(view.people) == 1
+    methods = len(view.people)
+    single = methods == 1
     for m, people in enumerate(view.people):
-        colors = palette(m, len(view.people))
+        colors = palette(m, methods)
+        width = 3 if large else 2
+        if not single:
+            width += -1 + (4 if large else 2) * (methods - 1 - m)
         for p in np.flatnonzero(people.seen[k]).tolist():
             box = people.boxes[k, p]
             outline(pane, box, MIDDLE if single else colors[0], single and p > 0)
             if pane.legible(box[1::2]):
-                skeleton(pane, people.joints[k, p], colors, 3 if large else 2)
-    for joints in view.space_joints[k]:
+                skeleton(pane, people.joints[k, p], colors, width)
+    for joints in view.space_joints[k] if single else ():
         if not pane.legible(joints[:, 1]):
             continue
         points = pane.points(joints)
@@ -188,10 +193,11 @@ def annotate(pane: Pane, view: View, k: int, *, large: bool) -> None:
             pane.line(points[a], points[b], SPACE, 1)
         for point in points if large else ():
             pane.dot(point, 1.5, SPACE)
-    trail = pane.points(view.space_ball[max(0, k - TRAIL) : k + 1])
-    for start, stop in zip(trail[:-1], trail[1:], strict=True):
-        pane.line(start, stop, SPACE, 1)
-    pane.dot(trail[-1], 2, SPACE)
+    if single:
+        trail = pane.points(view.space_ball[max(0, k - TRAIL) : k + 1])
+        for start, stop in zip(trail[:-1], trail[1:], strict=True):
+            pane.line(start, stop, SPACE, 1)
+        pane.dot(trail[-1], 2, SPACE)
     pane.dot(pane.points(view.ball[k : k + 1])[0], 8 if large else 6, BALL, 1)
 
 
@@ -303,7 +309,6 @@ def render(
     *,
     limit: int,
     quality: int = 25,
-    progress: Callable[[int, Image], None] | None = None,
 ) -> None:
     """``marked`` has everything drawn on it, ``plain`` the same picture without."""
     frames = len(views[0].frames)
