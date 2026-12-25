@@ -32,6 +32,7 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
    `gpt-6.2-sol` が既定です。比較基準には `--annotation-model gpt-6.1-sol` を指定できます。
    effort は `worker-decision.toml` の `max` を使います。
    モデルを変える場合は別の出力先を指定します。
+   注釈が済んでいるクリップは `--annotations` で[取り込めます](match_pipeline/README.md#済んだ注釈を取り込む)。この場合、Codex は起動しません。
    同一の試合ルートに元映像もコピーするため、出力先に元映像と全段の成果物を置ける容量が必要です。
    `--annotation-parallel` は同時に注釈するクリップの上限です。既定は10です。
    `--clip-workers` は、クリップごとの CPU の段を進めるプロセスの数です。既定は CPU のスレッド数の半分です。結果は変わりません。
