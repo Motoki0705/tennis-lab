@@ -9,6 +9,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import time
 from contextlib import ExitStack, contextmanager, suppress
 from hashlib import sha256
 from pathlib import Path
@@ -28,16 +29,37 @@ from src.tennis_scene.match_pipeline.gpu_queue import (
     MatchGPUQueue,
 )
 from src.tennis_scene.match_pipeline.progress import StageFailure, StageResult
+from src.utils.checksum import FileIntegrityError
 from src.utils.paths import PROJECT_ROOT
 from src.utils.training_queue import named_jobs, read_completion, state_values
 from tests.support.d_capacity import PROBE_PATH
 from tests.support.d_capacity import fake_d_drive as fake_d_drive
+from tests.support.process_end import wait_until
 from tests.support.time_limit import time_limit
 
 FIXTURE_ARGS = ("-m", "tests.e2e.tennis_scene.test_match_gpu_queue")
 
 
+def _probe_clips(workspace: Path, names: list[str], processes: int) -> StageResult:
+    """Leave a file per clip. The name "broken" fails, and "endless" does not end."""
+    (workspace / f"{os.getpid()}.started").touch()
+    wait_until(
+        lambda: len(list(workspace.glob("*.started"))) == processes, seconds=60
+    )
+    if "broken" in names:
+        raise FileIntegrityError("changed input", details={"clip": "broken"})
+    if "endless" in names:
+        time.sleep(600)
+    files = tuple(workspace / f"{name}.txt" for name in names)
+    for path in files:
+        path.write_text(str(os.getpid()))
+    return StageResult(files)
+
+
 def _probe(stage: GPUStage, workspace: Path, payload: dict[str, Any]) -> StageResult:
+    if "clips" in payload:
+        names = [clip["inputs"]["record"]["clip_name"] for clip in payload["clips"]]
+        return _probe_clips(workspace, names, payload["processes"])
     if payload.get("cuda"):
         import torch
 
@@ -398,6 +420,48 @@ def test_failure_and_stage_timeout_are_reported_and_capacity_returns(
         assert list((client.workspace / "timeouts").glob("*.json"))
         later = MatchGPUQueue(tmp_path / "later", tmp_path / "dino.so", "")
         assert later.run(stage, {}).files[0].read_text() == "complete"
+
+
+def _clips(**frames: int) -> list[dict[str, Any]]:
+    return [
+        {"inputs": {"record": {"clip_name": name, "num_frames": length}}}
+        for name, length in frames.items()
+    ]
+
+
+def test_processes_divide_the_clips_of_people_and_bodies_but_not_of_the_court(
+    tmp_path, queue_service
+):
+    client = MatchGPUQueue(tmp_path / "build", tmp_path / "dino.so", "", processes=2)
+    clips = _clips(first=100, long=900, last=300)
+    for stage, processes in {
+        GPUStage.COURT_SEEDS: 1,
+        GPUStage.OBSERVATIONS: 2,
+        GPUStage.TRACKED_SCENES: 2,
+    }.items():
+        for old in client.workspace.glob("*.started"):
+            old.unlink()
+        with time_limit(60):
+            result = client.run(stage, {"clips": clips, "processes": processes})
+        owners = {path.stem: path.read_text() for path in result.files}
+        assert set(owners) == {"first", "long", "last"}
+        assert owners["first"] == owners["last"]
+        assert len(set(owners.values())) == processes
+
+
+def test_a_broken_clip_ends_the_other_processes_of_its_stage(tmp_path, queue_service):
+    client = MatchGPUQueue(tmp_path / "build", tmp_path / "dino.so", "", processes=2)
+    payload = {"clips": _clips(endless=900, broken=100), "processes": 2}
+    with (
+        time_limit(60),
+        pytest.raises(
+            StageFailure,
+            match=r"observations: FileIntegrityError: changed input: .*broken",
+        ) as failed,
+    ):
+        client.run(GPUStage.OBSERVATIONS, payload)
+    job = failed.value.details["queue_job"]
+    assert _completion(queue_service, job)["state"] == "failed"
 
 
 def test_stopped_worker_retains_the_pending_match_job(tmp_path, monkeypatch):

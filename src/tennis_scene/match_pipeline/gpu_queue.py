@@ -38,6 +38,10 @@ class GPUStage(StrEnum):
     TRACKED_SCENES = "tracked_scenes"
 
 
+# The clips of these stages do not see each other. The court needs all of them at once.
+DIVIDED_STAGES = frozenset({GPUStage.OBSERVATIONS, GPUStage.TRACKED_SCENES})
+
+
 class GPUStageTimeout(StageFailure):
     """The queued workload ran past its stage deadline."""
 
@@ -91,6 +95,7 @@ class MatchGPUQueue:
     workspace: Path
     extension: Path | None
     cuda_devices: str | None
+    processes: int = 1
 
     def run(self, stage: GPUStage, payload: dict[str, Any]) -> StageResult:
         """Keep the attempt and FIFO position when the invoking process exits."""
@@ -181,6 +186,7 @@ class MatchGPUQueue:
             "variables": variables,
             "attribution": _attribution(),
             "deadline_seconds": stage_timeout_seconds(),
+            "processes": self.processes if stage in DIVIDED_STAGES else 1,
             "payload": payload,
         }
 

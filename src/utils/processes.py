@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import multiprocessing
 import os
-from collections.abc import Callable
-from concurrent.futures import ProcessPoolExecutor
+from collections.abc import Callable, Iterable
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from threading import Thread
-from typing import Any
+from typing import Any, TypeVar
+
+ResultT = TypeVar("ResultT")
 
 
 def exit_with_parent() -> None:
@@ -50,3 +52,30 @@ def spawn_pool(
         initializer=_initialize_worker,
         initargs=(initializer, initargs),
     )
+
+
+def end_workers(pool: ProcessPoolExecutor) -> None:
+    """Kill the workers of ``pool``. Leaving it would wait for the work they have begun."""
+    for worker in tuple((pool._processes or {}).values()):
+        if worker.is_alive():
+            worker.kill()
+
+
+def run_side_by_side(
+    function: Callable[..., ResultT], inputs: Iterable[tuple[Any, ...]]
+) -> list[ResultT]:
+    """Call ``function`` with every input at the same time, each in a clean interpreter.
+
+    Returns the results in the order of ``inputs``. The first error is raised at once and
+    ends the other processes, whatever they are doing.
+    """
+    calls = list(inputs)
+    with spawn_pool(len(calls)) as pool:
+        futures = [pool.submit(function, *arguments) for arguments in calls]
+        try:
+            for future in as_completed(futures):
+                future.result()
+        except BaseException:
+            end_workers(pool)
+            raise
+    return [future.result() for future in futures]

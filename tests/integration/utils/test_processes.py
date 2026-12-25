@@ -1,4 +1,4 @@
-"""A killed owner must not leave its pool workers behind."""
+"""Worker processes end with their owner and with the first error."""
 
 from __future__ import annotations
 
@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from src.utils.processes import exit_with_parent, spawn_pool
+from src.utils.processes import exit_with_parent, run_side_by_side, spawn_pool
 from tests.support.process_end import running, wait_until
+from tests.support.time_limit import time_limit
 
 
 def _publish_pid(path: Path, pid: int) -> None:
@@ -59,3 +60,30 @@ def test_worker_ends_when_its_owner_is_killed(tmp_path: Path, own_worker: Callab
 def test_main_process_has_no_parent_to_follow() -> None:
     with pytest.raises(RuntimeError, match="started by multiprocessing"):
         exit_with_parent()
+
+
+def _meet(path: Path, others: list[Path]) -> tuple[str, int]:
+    _publish_pid(path, os.getpid())
+    wait_until(lambda: all(other.exists() for other in others), seconds=60)
+    return path.name, os.getpid()
+
+
+def test_all_inputs_are_computed_at_the_same_time(tmp_path: Path) -> None:
+    paths = [tmp_path / name for name in ("c", "a", "b")]
+    results = run_side_by_side(_meet, [(path, paths) for path in paths])
+    assert [name for name, _ in results] == ["c", "a", "b"]
+    assert len({os.getpid(), *(pid for _, pid in results)}) == 4
+
+
+def _fail_beside(path: Path, reason: str | None) -> None:
+    if reason is None:
+        _work_for_long(path)
+    wait_until(path.exists, seconds=60)
+    raise ValueError(reason)
+
+
+def test_the_first_error_ends_the_other_processes(tmp_path: Path) -> None:
+    path = tmp_path / "worker"
+    with time_limit(60), pytest.raises(ValueError, match="broken input"):
+        run_side_by_side(_fail_beside, [(path, None), (path, "broken input")])
+    assert not running(int(path.read_text()))

@@ -45,7 +45,7 @@ from src.utils.inference_recording import (
     span,
     temporary_directory,
 )
-from src.utils.processes import exit_with_parent
+from src.utils.processes import end_workers, exit_with_parent
 from src.utils.video.reader import VideoReadError
 
 ResultT = TypeVar("ResultT")
@@ -358,12 +358,7 @@ class CpuPool:
 
     def close(self, *, abort: bool = False) -> None:
         if abort:
-            # Python 3.11's shutdown cancels queued work and waits for running work.
-            # Kill the processes owned by this executor before joining its manager.
-            processes = self._pool._processes or {}
-            for worker in tuple(processes.values()):
-                if worker.is_alive():
-                    worker.kill()
+            end_workers(self._pool)
         self._pool.shutdown(wait=True, cancel_futures=True)
 
 

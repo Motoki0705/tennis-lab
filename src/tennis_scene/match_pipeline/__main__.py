@@ -343,7 +343,9 @@ def _run(
         annotation_dir = workspace / "ai_annotation"
         court_work = workspace / "court"
         court_work.mkdir(exist_ok=True)
-        queue = MatchGPUQueue(workspace, extension_path, cuda_devices)
+        queue = MatchGPUQueue(
+            workspace, extension_path, cuda_devices, args.gpu_processes
+        )
 
         def run_gpu(
             stage: GPUStage, clips: tuple[PreparedDatasetClip, ...], **inputs: Any
@@ -633,6 +635,13 @@ def main(argv: list[str] | None = None) -> int:
         "(default: half the CPU threads). The results do not depend on it",
     )
     parser.add_argument(
+        "--gpu-processes",
+        type=int,
+        default=2,
+        help="Processes that share the GPU in the stages of people and bodies "
+        "(default: 2). The results do not depend on it",
+    )
+    parser.add_argument(
         "--annotation-model",
         choices=ANNOTATION_MODELS,
         default=DEFAULT_ANNOTATION_MODEL,
@@ -661,8 +670,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Audit and derive a statistics policy",
     )
     args = parser.parse_args(argv)
-    if args.annotation_parallel < 1 or args.clip_workers < 1:
-        parser.error("--annotation-parallel and --clip-workers must be positive")
+    if min(args.annotation_parallel, args.clip_workers, args.gpu_processes) < 1:
+        parser.error(
+            "--annotation-parallel, --clip-workers and --gpu-processes must be positive"
+        )
     if args.rebuild and args.annotation_model != DEFAULT_ANNOTATION_MODEL:
         parser.error("--rebuild keeps the saved annotations and starts no model")
     if args.accept_observations is not None and not args.rebuild:
