@@ -329,7 +329,8 @@ test("the pair marker of the flow is announced as the pair, not as a letter", as
 test("game flow dots are drawn at 28px with a 44px press area", async ({ page }) => {
   await openAsFirstPlayer(page);
   const dot = page.locator("[data-point-dot]").first();
-  await dot.scrollIntoViewIfNeeded();
+  // To the lower edge of the page, clear of what stays on top of it.
+  await dot.evaluate((element) => element.scrollIntoView({ block: "end" }));
   const sizes = await dot.evaluate((element) => {
     const after = getComputedStyle(element, "::after");
     const box = element.getBoundingClientRect();

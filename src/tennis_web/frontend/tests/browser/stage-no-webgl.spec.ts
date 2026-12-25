@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { chips, collectErrors, drawer, expectScene, jump, openAsFirstPlayer, stage } from "./match-page";
+import { chips, collectErrors, drawer, expectScene, jump, openAsFirstPlayer, stage, untidyWords } from "./match-page";
 
 /** Without WebGL the stage draws the same scenes from above and as line figures, says why, and its shots can still be opened. */
 test.use({ launchOptions: { args: ["--disable-webgl", "--disable-3d-apis"] } });
@@ -37,6 +37,16 @@ test("sections, a point and a form are drawn in 2D from the same shots", async (
   await expect(stage(page)).toContainText((await lane.getAttribute("aria-valuetext"))!.split("（")[0]);
   await page.screenshot({ path: info.outputPath(`${info.project.name}-flat-form.png`) });
   expect(errors).toEqual([]);
+});
+
+test("no words on the drawings cover each other or go over the edge of the stage", async ({ page }) => {
+  await openAsFirstPlayer(page, "demo-003");
+  const found: string[] = [];
+  for (const chip of ["ショット", "配置", "サーブ", "配球"]) {
+    await jump(page, chip);
+    found.push(...(await untidyWords(page, "zone")).map((words) => `${chip}: ${words}`));
+  }
+  expect(found).toEqual([]);
 });
 
 test("a pressed chip holds its section and the stage while the page glides past others", async ({ page }) => {

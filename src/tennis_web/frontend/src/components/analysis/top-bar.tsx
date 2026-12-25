@@ -89,10 +89,10 @@ function Score({ page }: { page: AnalysisPage }) {
 }
 
 /** The bar on top of the match: the menu, which match, its score, and whose numbers are shown. */
-export function TopBar({ page, selected, onSelect }: { page: AnalysisPage; selected: PlayerCard | null; onSelect: (playerId: string) => void }) {
+export function TopBar({ page, selected, onSelect, inert }: { page: AnalysisPage; selected: PlayerCard | null; onSelect: (playerId: string) => void; inert: boolean }) {
   const { match } = page;
   return (
-    <header data-analysis-bar className="sticky top-0 z-30 flex h-(--bar-h) items-center gap-1 border-b bg-background px-1.5 lg:gap-3 lg:px-3">
+    <header data-analysis-bar inert={inert} className="sticky top-0 z-30 flex h-(--bar-h) items-center gap-1 border-b bg-background px-1.5 lg:gap-3 lg:px-3">
       <MenuButton />
       <div className={cn("min-w-0", selected ? "hidden lg:block lg:flex-1" : "flex-1")}>
         <p className="truncate text-sm font-semibold">{match.title}</p>

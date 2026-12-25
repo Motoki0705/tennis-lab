@@ -12,7 +12,7 @@ import type { FormSet, FormStudy } from "@/lib/analysis/form-study";
 import { STROKE_LABEL } from "@/lib/format";
 import { JOINT } from "@/lib/motion/rig";
 
-import type { StageView, Vec3 } from "./camera";
+import type { FixedView, Vec3 } from "./camera";
 
 /** The swing around the contact that is played, in seconds. */
 export const SWING_SEC = { start: -1.2, end: 0.6 } as const;
@@ -102,7 +102,7 @@ function range(values: readonly number[]): [low: number, high: number] {
   return [at(0.1), at(0.9)];
 }
 
-export function formView(scene: FormScene, view: FormViewId, layout: FormLayout): StageView {
+export function formView(scene: FormScene, view: FormViewId, layout: FormLayout): FixedView {
   const high = scene.measure === "knee" ? LEGS_M : FIGURE_M;
   const reach = 0.5;
   const subject = scene.actors.flatMap(({ key, cloud }): Vec3[] => {

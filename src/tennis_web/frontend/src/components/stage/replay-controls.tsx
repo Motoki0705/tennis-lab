@@ -1,13 +1,15 @@
 "use client";
 
 import { ChevronFirst, ChevronLast, Pause, Play } from "lucide-react";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import type { ShotView } from "@/lib/analysis/page-model";
 import { type PlaybackClock, type Rate, RATES } from "@/lib/stage/clock";
 import { PAIR_COLOR } from "@/lib/stage/palette";
 import { clockText, goToShot, shotAt } from "@/lib/stage/replay";
 import { cn } from "@/lib/utils";
+
+import { Scrubber } from "./scrubber";
 
 export const RATE_LABEL: Record<Rate, string> = { 1: "1倍", 0.5: "1/2", 0.25: "1/4" };
 
@@ -32,7 +34,6 @@ export function ReplayControls({ clock, shots, onShot }: {
   const index = shots.findIndex(({ id }) => id === shotId);
   const shot = index < 0 ? null : shots[index];
   const span = clock.end - clock.start;
-  const slider = useRef<HTMLInputElement>(null);
   const text = useRef<HTMLSpanElement>(null);
 
   const report = useRef(onShot);
@@ -45,37 +46,30 @@ export function ReplayControls({ clock, shots, onShot }: {
   // The time moves every frame, so it is written past React.
   useEffect(() => {
     const show = () => {
-      const { time } = clock;
-      if (slider.current) {
-        slider.current.value = String(time);
-        slider.current.style.setProperty("--at", `${((time - clock.start) / span) * 100}%`);
-        const on = shotAt(shots, clock.toward);
-        slider.current.setAttribute("aria-valuetext", `${clockText(time - clock.start)}${on ? `、${on.index}球目` : ""}`);
-      }
-      if (text.current) text.current.textContent = `${clockText(time - clock.start)} / ${clockText(span)}`;
+      if (text.current) text.current.textContent = `${clockText(clock.time - clock.start)} / ${clockText(span)}`;
     };
     show();
     return clock.subscribe(show);
-  }, [clock, shots, span]);
+  }, [clock, span]);
+  const describe = useCallback((time: number) => {
+    const on = shotAt(shots, clock.toward);
+    return `${clockText(time - clock.start)}${on ? `、${on.index}球目` : ""}`;
+  }, [clock, shots]);
 
   const previous = shots[index - 1] ?? null;
   const next = shots[index + 1] ?? null;
   return (
-    <div className="pointer-events-auto flex flex-col gap-1.5 rounded-2xl bg-black/55 px-3 pt-2.5 pb-2 text-foreground ring-1 ring-white/10 backdrop-blur-md" data-testid="replay-controls">
-      <div className="relative h-5">
-        {shots.map(({ id, timeSec, hitterSide }) => {
-          const at = (timeSec - clock.start) / span;
-          return at < 0 || at > 1 ? null : (
-            <span key={id} aria-hidden className={cn("pointer-events-none absolute top-0 h-1.5 w-0.75 -translate-x-1/2 rounded-full", id === shotId && "h-2.5")}
-              style={{ left: `calc(7px + ${at} * (100% - 14px))`, background: hitterSide === null ? "var(--muted-foreground)" : PAIR_COLOR[hitterSide] }} />
-          );
-        })}
-        <input ref={slider} type="range" min={clock.start} max={clock.end} step={0.01} defaultValue={clock.time} aria-label="再生位置"
-          onPointerDown={() => clock.pause()} onChange={(event) => clock.seek(Number(event.target.value))} className="stage-range absolute inset-x-0 bottom-0" />
-      </div>
+    <div className="pointer-events-auto flex flex-col gap-0.5 rounded-2xl bg-black/55 px-3 pt-1.5 pb-1 text-foreground ring-1 ring-white/10 backdrop-blur-md" data-testid="replay-controls">
+      <Scrubber clock={clock} label="再生位置" describe={describe} marks={(place) => shots.map(({ id, timeSec, hitterSide }) => {
+        const left = place(timeSec);
+        return left && (
+          <span key={id} className={cn("top-0 h-1.5 w-0.75 -translate-x-1/2 rounded-full", id === shotId && "h-2.5")}
+            style={{ left, background: hitterSide === null ? "var(--muted-foreground)" : PAIR_COLOR[hitterSide] }} />
+        );
+      })} />
       <div className="flex items-center gap-1.5">
         <button type="button" aria-label={playing ? "止める" : "再生"} onClick={() => (playing ? clock.pause() : clock.play())}
-          className={cn(CONTROL, "size-11 bg-primary text-primary-foreground hover:bg-primary/85")}>
+          className={cn(CONTROL, "size-10 bg-primary text-primary-foreground hover:bg-primary/85")}>
           {playing ? <Pause className="size-5 fill-current" aria-hidden /> : <Play className="size-5 translate-x-px fill-current" aria-hidden />}
         </button>
         <button type="button" aria-label="前の球" disabled={previous === null} onClick={() => previous && goToShot(clock, previous)} className={cn(CONTROL, "size-9 hover:bg-white/10")}>

@@ -23,7 +23,8 @@ import { StageNotice } from "./stage-notice";
 import { Caption, FormLabels, GLASS, PlayerTags, SetLegend, ToneLegend, type ViewOption, ViewSwitch, ZoneLabels } from "./stage-parts";
 import { SwingControls } from "./swing-controls";
 import type { Shot } from "./three/stage-canvas";
-import { useCanFillScreen, useCoarsePointer, useReducedMotion } from "./use-media";
+import { useBig } from "./use-big";
+import { useCoarsePointer, useReducedMotion } from "./use-media";
 import { usePointClip } from "./use-motion";
 import { useSettled } from "./use-settled";
 import { useFolded, useHeight, useSize } from "./use-size";
@@ -97,7 +98,7 @@ function useChanges<T>(value: T): number {
 
 /** Room for the caption and for the controls until they are on the page and measured. */
 const CAPTION_PX = 48;
-const FOOT_PX: Record<StageContent["kind"], number> = { shots: 16, replay: 88, form: 56 };
+const FOOT_PX: Record<StageContent["kind"], number> = { shots: 16, replay: 72, form: 48 };
 
 /** What the person chose in one scene. A new scene starts over. */
 interface Own {
@@ -136,11 +137,14 @@ function CloseButton({ onClose }: { onClose: () => void }) {
 }
 
 /** The page's 3D stage with its caption, views and playback. It stays mounted while the scenes change. */
-export function Stage({ page, player, content: wanted, onReplay, onClose, onShot, onFormShot }: {
+export function Stage({ page, player, content: wanted, spread, onSpread, onReplay, onClose, onShot, onFormShot }: {
   page: AnalysisPage;
   /** Whose numbers the page shows; null until someone is chosen. */
   player: PlayerCard | null;
   content: StageContent;
+  /** The stage lies over the whole page, where the browser cannot give it the screen. */
+  spread: boolean;
+  onSpread: (spread: boolean) => void;
   /** Plays a shot of the scene in its point. */
   onReplay: (shot: SceneShot & { pointId: string }) => void;
   onClose: () => void;
@@ -151,10 +155,13 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
 }) {
   const reduced = useReducedMotion();
   const coarse = useCoarsePointer();
-  const canFill = useCanFillScreen();
   const [phase, setPhase] = useState<Phase>("checking");
   const [attempt, setAttempt] = useState(0);
-  const fail = useCallback(() => setPhase("failed"), []);
+  const stop = useCallback((why: "failed" | "lost") => {
+    setPhase(why);
+    onSpread(false);
+  }, [onSpread]);
+  const fail = useCallback(() => stop("failed"), [stop]);
   const { World } = useStageWorld(phase === "ready", fail);
   const in3D = phase === "checking" || phase === "ready";
   const [drawn3D, setDrawn3D] = useState(false);
@@ -162,11 +169,11 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
   const [figures, setFigures] = useState<"waiting" | "ready" | "failed">("waiting");
   const [figureAttempt, setFigureAttempt] = useState(0);
   const [wheelZoom, setWheelZoom] = useState(false);
-  const [full, setFull] = useState(false);
   const [layout, setLayout] = useState<FormLayout>("over");
   const [captionPx, captionRef] = useHeight();
   const [footPx, footRef] = useHeight();
   const host = useRef<HTMLDivElement>(null);
+  const [big, toggleBig] = useBig(host, spread, onSpread);
   const [board] = useState(() => new LabelBoard());
   // On a phone the stage can be folded away: nothing plays, changes or is read for it until it is back.
   const folded = useFolded(host, phase);
@@ -175,11 +182,6 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
 
   // The 3D starts after the text is on the screen.
   useEffect(() => afterPaint(() => setPhase(canDraw3D(attempt > 0) ? "ready" : "no-webgl")), [attempt]);
-  useEffect(() => {
-    const onChange = () => setFull(document.fullscreenElement !== null && document.fullscreenElement === host.current);
-    document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
-  }, []);
 
   const scene = content.kind === "shots" ? content.scene : null;
   const form = content.kind === "form" ? content.scene : null;
@@ -255,11 +257,11 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
   }, [scene, pathsOfPoint, onNow, reduced]);
 
   const caption = captionOf(content);
-  // The subject is fitted into the part of the picture that the caption and the controls leave free.
+  // The subject is fitted into the part of the picture that the caption and the controls leave free, on the court with the names over the farther heads.
   const [top, bottom] = [captionPx ?? CAPTION_PX, footPx ?? FOOT_PX[content.kind]];
   const covered = useMemo((): Insets => {
-    const beside = content.kind === "form" ? 20 : 8;
-    return { top: top + 14, bottom: bottom + 16, left: beside, right: beside };
+    const [over, beside] = content.kind === "form" ? [14, 20] : [28, 8];
+    return { top: top + over, bottom: bottom + 16, left: beside, right: beside };
   }, [content.kind, top, bottom]);
   const stillCourt = useMemo(() => (place === "court" ? <StageBackdrop size={size && { ...size, covered }} /> : null), [place, size, covered]);
   const reading = (form ? waiting : motion) ?? { status: "idle" as const };
@@ -275,31 +277,38 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
     // When a second try fails too, the page may be older than the files it asks for.
     const reload = phase === "failed" && attempt > 0;
     return (
-      <div ref={host} inert={folded} className="flex h-full flex-col gap-2 overflow-hidden bg-background px-3 pt-2 pb-3 lg:px-5 lg:pt-4" data-testid="stage" data-stage-phase={phase} data-stage-scene={sceneId}>
-        <div className="flex items-start gap-2">
-          {replay?.closable && <CloseButton onClose={onClose} />}
-          <Caption {...caption}>{form && <SetLegend scene={form} />}</Caption>
-          <p role="status" className="max-w-44 shrink-0 text-right text-[11px] leading-snug text-muted-foreground">
-            {NO_3D[phase]}
-            {phase !== "no-webgl" && (
-              <button type="button" onClick={() => {
-                if (reload) return window.location.reload();
-                setDrawn3D(false);
-                setAttempt((n) => n + 1);
-              }}
-                className="mt-1 ml-auto flex min-h-9 items-center gap-1 rounded-full border px-3 text-foreground">
-                <RotateCcw className="size-3.5" aria-hidden />{reload ? "ページを読み込み直す" : "3Dをもう一度試す"}
-              </button>
-            )}
-          </p>
+      <div ref={host} inert={folded} className="h-full overflow-hidden bg-background [container:stage/size]" data-testid="stage" data-stage-phase={phase} data-stage-scene={sceneId}>
+        {/* On a low stage the text stands beside the drawing, which then has the whole height. */}
+        <div className="grid size-full grid-cols-[minmax(0,1fr)_45%] grid-rows-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 px-3 pt-2 pb-3 high-stage:grid-cols-1 high-stage:grid-rows-[auto_minmax(0,1fr)_auto] lg:px-5 lg:pt-4">
+          <div className="flex flex-col gap-2 high-stage:flex-row high-stage:justify-between">
+            <div className="flex min-w-0 items-start gap-2">
+              {replay?.closable && <CloseButton onClose={onClose} />}
+              <Caption {...caption}>{form && <SetLegend scene={form} />}</Caption>
+            </div>
+            <p role="status" className="max-w-44 shrink-0 text-[11px] leading-snug text-muted-foreground high-stage:text-right">
+              {NO_3D[phase]}
+              {phase !== "no-webgl" && (
+                <button type="button" onClick={() => {
+                  if (reload) return window.location.reload();
+                  setDrawn3D(false);
+                  setAttempt((n) => n + 1);
+                }}
+                  className="mt-1 flex min-h-9 items-center gap-1 rounded-full border px-3 text-foreground high-stage:ml-auto">
+                  <RotateCcw className="size-3.5" aria-hidden />{reload ? "ページを読み込み直す" : "3Dをもう一度試す"}
+                </button>
+              )}
+            </p>
+          </div>
+          <div className="col-start-2 row-span-2 row-start-1 min-h-0 high-stage:col-start-1 high-stage:row-span-1 high-stage:row-start-2">
+            {form && <FlatForm scene={form} clips={swing?.clips ?? null} />}
+            {scene && <FlatCourt {...scene} focusId={null} onReplay={onReplay} />}
+            {pathsOfPoint && <FlatCourt {...pathsOfPoint} title={caption.title} side={side} zones={[]} marks="landing" focusId={replay!.shotId} onReplay={null} />}
+          </div>
+          <div>
+            {scene && <ToneLegend scene={scene} />}
+            {form && notice}
+          </div>
         </div>
-        <div className="min-h-0 flex-1">
-          {form && <FlatForm scene={form} clips={swing?.clips ?? null} />}
-          {scene && <FlatCourt {...scene} focusId={null} onReplay={onReplay} />}
-          {pathsOfPoint && <FlatCourt {...pathsOfPoint} title={caption.title} side={side} zones={[]} marks="landing" focusId={replay!.shotId} onReplay={null} />}
-        </div>
-        {scene && <ToneLegend scene={scene} />}
-        {form && notice}
       </div>
     );
   }
@@ -307,7 +316,7 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
   const hiddenId = player && !form && courtView === "eyes" ? player.id : null;
   const values = form && { a: valueText(form, 0), b: valueText(form, 1) };
   return (
-    <div ref={host} inert={folded} className="relative isolate h-full overflow-hidden bg-background select-none" data-testid="stage" data-stage-phase={phase} data-stage-scene={sceneId}
+    <div ref={host} inert={folded} className={cn("isolate overflow-hidden bg-background select-none [container:stage/size]", spread ? "fixed inset-0" : "relative h-full")} data-testid="stage" data-stage-phase={phase} data-stage-scene={sceneId}
       onPointerDown={() => setWheelZoom(true)} onPointerLeave={() => setWheelZoom(false)}>
       {stillCourt}
       <div className={cn("absolute inset-0 transition-opacity duration-500 motion-reduce:transition-none", !drawn3D && "opacity-0")} aria-hidden>
@@ -317,7 +326,7 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
               board={board}
               camera={{
                 shot: camera, nonce: `${sceneId}:${form ? `${formViewId}:${layout}` : courtView}:${own.turn}`, place, covered,
-                animate: !reduced, wheelZoom: wheelZoom || full, fullTouch: full, onManual: setMoved,
+                animate: !reduced, wheelZoom: wheelZoom || big, fullTouch: big, onManual: setMoved,
               }}
               players={page.players}
               selectedId={player?.id ?? null}
@@ -326,7 +335,7 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
               shots={drawn && { ...drawn, focusId, coarse, onHover: setHovered, onPick: setPicked }}
               form={form && swing && { scene: form, swing, view: formViewId, layout, coarse, onPick: onFormShot }}
               onDrawn={onDrawn}
-              onLost={() => setPhase("lost")}
+              onLost={() => stop("lost")}
               figureAttempt={figureAttempt}
               onFigures={setFigures}
             />
@@ -353,19 +362,19 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
         </div>
       </div>
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-3 bg-linear-to-b from-background/85 to-transparent px-3 pt-2 pb-8 lg:px-5 lg:pt-4">
-        <div ref={captionRef} className="flex min-w-0 flex-1 items-center gap-2.5">
-          {replay?.closable && <CloseButton onClose={onClose} />}
-          <Caption {...caption}>{form && <SetLegend scene={form} />}</Caption>
+        <div ref={captionRef} className="mr-auto min-w-0">
+          <div ref={board.ref("cover:caption")} className="flex items-center gap-2.5">
+            {replay?.closable && <CloseButton onClose={onClose} />}
+            <Caption {...caption}>{form && <SetLegend scene={form} />}</Caption>
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div ref={board.ref("cover:views")} className="relative flex shrink-0 items-center gap-1.5">
           {form ? <ViewSwitch value={formViewId} options={FORM_VIEWS} onChange={showView} /> : <ViewSwitch value={courtView} options={courtOptions} onChange={showView} />}
-          {canFill && (
-            <button type="button" aria-label={full ? "全画面を終える" : "全画面で見る"}
-              onClick={() => (full ? document.exitFullscreen() : host.current!.requestFullscreen())}
-              className={cn("pointer-events-auto hidden size-10 place-items-center rounded-full outline-none hover:bg-white/15 focus-visible:ring-3 focus-visible:ring-ring/60 sm:grid", GLASS)}>
-              {full ? <Minimize2 className="size-4.5" aria-hidden /> : <Maximize2 className="size-4.5" aria-hidden />}
-            </button>
-          )}
+          {/* Under the views where the stage is narrow, so that the caption keeps its width. */}
+          <button ref={board.ref("cover:big")} type="button" aria-label={big ? "全画面を終える" : "全画面で見る"} onClick={toggleBig}
+            className={cn("pointer-events-auto absolute top-full right-0 mt-1.5 grid size-10 place-items-center rounded-full outline-none hover:bg-white/15 focus-visible:ring-3 focus-visible:ring-ring/60 @xl/stage:static @xl/stage:mt-0", GLASS)}>
+            {big ? <Minimize2 className="size-4.5" aria-hidden /> : <Maximize2 className="size-4.5" aria-hidden />}
+          </button>
         </div>
       </div>
       {scene && <div ref={footRef} className="pointer-events-none absolute bottom-2.5 left-3 lg:bottom-4 lg:left-5"><ToneLegend scene={scene} /></div>}
@@ -380,7 +389,7 @@ export function Stage({ page, player, content: wanted, onReplay, onClose, onShot
       </div>
       {own.moved && (
         <button type="button" onClick={() => change({ moved: false, turn: own.turn + 1 })}
-          className={cn("absolute top-14 right-3 inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs outline-none hover:bg-white/15 focus-visible:ring-3 focus-visible:ring-ring/60 lg:top-17 lg:right-5", GLASS)}>
+          className={cn("absolute top-13.5 right-14.5 inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-xs outline-none hover:bg-white/15 focus-visible:ring-3 focus-visible:ring-ring/60 @xl/stage:right-3 lg:top-17 lg:right-5", GLASS)}>
           <Undo2 className="size-3.5" aria-hidden />視点を戻す
         </button>
       )}

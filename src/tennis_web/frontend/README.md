@@ -105,8 +105,11 @@ npm run test:e2e:auth
 - 欠測は埋めない。体か球の値がないコマでは、その人・球を消す。軌道の途切れた区間は線でつながず、コマの間の姿勢も同じ人の続いたコマの間でだけ補う。動きのないポイントと、打点のコマに体がない打球は、そのことを書く。
 - 人の形は [public/body/](public/body/) の1体で、[export_body_rig.py](scripts/export_body_rig.py) が書き出す。選手ごとに違うのは、映像から推定した背の高さ・手足の長さと動きだけ。顔の特徴は残していない。出典と変更点は同じ場所の `ATTRIBUTION.txt`。ラケットは復元していないので描かない。
 - WebGL がない・止まった・3Dの部品を読み込めないときは、同じ内容を真上のコート図と線の人で描き、打球からポイントを開ける。止まった3Dと、読み込めなかった部品・動きは、舞台のボタンでやり直せる。「視差効果を減らす」設定では自動で再生せず、フォームは打点で止まる。
-- スマートフォンで舞台をたたむと、再生も新しい読み込みも止まり、開いたときに読んでいる節へ移る。
-- 時刻（[clock.ts](src/lib/stage/clock.ts)）と文字の位置（[labels.ts](src/components/stage/labels.ts)）は毎フレーム変わるため、React の外に置く。描画は変化があるときだけ行う。
+- カメラは、見出しと操作に隠れない範囲にコートがちょうど入る所に立つ。舞台が低いほど、後ろと横からの視点は低く構え、真上からの視点はコートを横に倒す（[camera.ts](src/lib/stage/camera.ts)）。
+- 3Dの上の文字は重ねない。区域の名前は重なるときに数値だけにし、それでも重なる数値は上へずらす。選手の名前は、近くに空きがなければ出さない（[labels.ts](src/components/stage/labels.ts)）。低い舞台では、選んだ選手のほかは印だけにする。
+- スマートフォンで舞台をたたむと、再生も新しい読み込みも止まり、開いたときに読んでいる節へ移る。「全画面で見る」は、動画しか全画面にできない iPhone の Safari では、舞台をページの上いっぱいに広げる（[use-big.ts](src/components/stage/use-big.ts)）。
+- 再生の線は、どこを押してもその時刻へ移り、そのままなぞれる（[scrubber.tsx](src/components/stage/scrubber.tsx)）。
+- 時刻（[clock.ts](src/lib/stage/clock.ts)）と文字の位置は毎フレーム変わるため、React の外に置く。描画は変化があるときだけ行う。
 - WebGL の描画部品は `src/components/stage/three/` に閉じ、ほかから直接は読まない（最初の表示に three.js を含めないため）。
 - 3Dの部品・人の形・ブラウザーの描画機能は、試合を読み込んでいる間に用意する（[prepare.ts](src/components/stage/prepare.ts)）。最初の3Dが出るまでは、同じ位置に同じ大きさのコートの[静止画](src/components/court/court-backdrop.tsx)を置く。
 - シェーダーはページを止めずに用意してから映し、一度用意したものは canvas がある間は捨てない（[shaders.tsx](src/components/stage/three/shaders.tsx)）。自前のシェーダーを足すときは、同じファイルの `ownShaders` にも1つ加える。加え忘れると、それを使う節へ戻るたびに作り直しになる。
