@@ -18,7 +18,7 @@ import type { ShotTrajectory } from "../src/lib/contract/types";
 import { COURT, DEPTH_LABEL } from "../src/lib/court/geometry";
 import { demoServeAnalysis } from "../src/lib/demo/generate";
 import { JOINT } from "../src/lib/motion/rig";
-import { boxCorners, COURT_BOX, coveredShares, fitView, rallyBox, standingView, type StageView, type Vec3, VIEW_IDS, viewAxes } from "../src/lib/stage/camera";
+import { boxCorners, type CameraPose, COURT_BOX, coveredShares, fitView, rallyBox, standingView, type StageView, type Vec3, VIEW_IDS, viewAxes } from "../src/lib/stage/camera";
 import { PlaybackClock } from "../src/lib/stage/clock";
 import { courtToWorld } from "../src/lib/stage/coords";
 import { flightCurve, flightOf, type FlightPoint } from "../src/lib/stage/flight";
@@ -36,12 +36,18 @@ const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 // ---- The camera ------------------------------------------------------------
 
+/** Where a camera stands as seen from what it looks at. */
+function stance({ position, target }: CameraPose): { azimuthDeg: number; elevationDeg: number } {
+  const [x, y, z] = minus(position, target);
+  return { azimuthDeg: (Math.atan2(x, -y) * 180) / Math.PI, elevationDeg: (Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI };
+}
+
 /** Where a camera sees a point, -1 to 1 from left to right and bottom to top. */
 function seenAt(view: StageView, aspect: number, insets: Parameters<typeof fitView>[2], point: Vec3): [number, number] {
-  const { position, fovDeg } = fitView(view, aspect, insets);
-  const { back, right, up } = viewAxes(view);
-  const d = minus(point, position);
-  const tan = Math.tan((fovDeg * Math.PI) / 360);
+  const pose = fitView(view, aspect, insets);
+  const { back, right, up } = viewAxes(stance(pose));
+  const d = minus(point, pose.position);
+  const tan = Math.tan((pose.fovDeg * Math.PI) / 360);
   return [dot(d, right) / (-dot(d, back) * tan * aspect), dot(d, up) / (-dot(d, back) * tan)];
 }
 
@@ -49,7 +55,7 @@ test("every view shows its whole subject between the caption and the controls, a
   const free = { top: 0.18, bottom: 0.27, left: 0.02, right: 0.04 };
   const views = VIEW_IDS.flatMap((id) => (["A", "B"] as const).flatMap((side) => [standingView(id, side), standingView(id, side, rallyBox(side), true)]));
   for (const view of views) {
-    for (const aspect of [0.7, 1.1, 1.9]) {
+    for (const aspect of [0.7, 1.1, 1.9, 3.2]) {
       const seen = view.subject.map((point) => seenAt(view, aspect, free, point));
       const [x, y] = [seen.map(([value]) => value), seen.map(([, value]) => value)];
       const [left, right, low, high] = [-1 + 2 * free.left, 1 - 2 * free.right, -1 + 2 * free.bottom, 1 - 2 * free.top];
@@ -62,6 +68,39 @@ test("every view shows its whole subject between the caption and the controls, a
   assert.throws(() => fitView(views[0], 0), /aspect/);
   assert.throws(() => fitView(views[0], 1, { top: 0.6, bottom: 0.4, left: 0, right: 0 }), /cover/);
   assert.throws(() => fitView({ ...views[0], subject: [] }, 1), /something to show/);
+});
+
+test("the camera stands where the subject fills the canvas in both directions, as far as its view allows", () => {
+  const free = { top: 0.2, bottom: 0.2, left: 0.02, right: 0.02 };
+  for (const id of ["behind", "side"] as const) {
+    const view = standingView(id, "A", rallyBox("A"));
+    const [lowest, highest] = view.elevationDeg as readonly [number, number];
+    // From a canvas far wider than high to one far higher than wide.
+    const stands = [6, 2.4, 2, 1.1, 0.9, 0.3].map((aspect) => {
+      const seen = view.subject.map((point) => seenAt(view, aspect, free, point));
+      const [across, upright] = [0, 1].map((k) => Math.max(...seen.map((at) => at[k])) - Math.min(...seen.map((at) => at[k])));
+      return { elevation: stance(fitView(view, aspect, free)).elevationDeg, across: across / 2 / 0.96, upright: upright / 2 / 0.6 };
+    });
+    const [wide, high] = [stands[0], stands.at(-1)!];
+    [wide.elevation, high.elevation].forEach((value, i) => close(value, [lowest, highest][i], 1e-6, id));
+    assert.ok(wide.across < 0.9 && high.upright < 0.9, "at its ends one direction stays partly empty");
+    const between = stands.filter(({ elevation }) => elevation > lowest + 0.01 && elevation < highest - 0.01);
+    assert.ok(between.length > 0, id);
+    for (const { across, upright } of between) [across, upright].forEach((share) => close(share, 1, 5e-3, id));
+    for (let i = 1; i < stands.length; i++) assert.ok(stands[i].elevation >= stands[i - 1].elevation - 1e-6, "the higher the canvas, the higher the camera");
+  }
+});
+
+test("from above, the court lies on a low stage with the shown pair hitting to the right, and else stands with them hitting up", () => {
+  for (const side of ["A", "B"] as const) {
+    const own = side === "A" ? -COURT.halfLength : COURT.halfLength;
+    const ends = (aspect: number) => [own, -own].map((y) => seenAt(standingView("top", side), aspect, undefined, [0, y, 0]));
+    for (const [aspect, along, across] of [[2.2, 0, 1], [1.3, 1, 0], [0.6, 1, 0]] as const) {
+      const [near, far] = ends(aspect);
+      assert.ok(near[along] < -0.4 && far[along] > 0.4, `${side} ${aspect}`);
+      close(near[across], far[across], 0.05, `${side} ${aspect}`);
+    }
+  }
 });
 
 test("controls cover shares of the canvas, and never more than leaves room for the subject", () => {
@@ -274,9 +313,8 @@ test("every section of every player shows that player's own shots, each in a leg
           assert.ok(counts.has(shot.tone), `${where}: ${shot.tone} has no legend`);
         }
         assert.equal([...counts.values()].reduce((sum, count) => sum + count, 0), scene.shots.length, where);
-        // The players stand as in a real shot of the scene, unless nobody saw where any of them was met.
-        const met = scene.shots.filter(({ contact }) => contact !== null).map(({ shotId }) => shotId);
-        assert.ok(met.length > 0 ? met.includes(scene.stillShotId!) : scene.stillShotId === null, where);
+        // The players stand as in a real shot of the scene.
+        assert.ok(scene.shots.length > 0 ? hitters.has(scene.stillShotId!) && scene.shots.some(({ shotId }) => shotId === scene.stillShotId) : scene.stillShotId === null, where);
         if (scene.shots.length === 0) assert.match(scene.note ?? "", /ありません|わかりません/);
         seen.add(section);
       }
@@ -434,6 +472,10 @@ test("the typical shot is a real one near the middle of the group, and one that 
   assert.equal(typicalShot(shots), "middle");
   assert.equal(typicalShot([shots[4]]), null);
   assert.equal(typicalShot([shots[5]]), "no-landing");
+  // Where nobody saw the contact, the start of the path stands for it; and any shot is an example of a group of its own.
+  const unmet = (shotId: string, x: number): SceneShot => ({ ...shot(shotId, 0, [1, 8]), contact: null, flight: { runs: [[[0, x, -10, 0.9], [0.4, 1, 0, 2]]], estimated: false } });
+  assert.equal(typicalShot([shots[0], unmet("path", 1), shots[2]]), "path");
+  assert.equal(typicalShot([{ ...unmet("landing", 0), flight: null }]), "landing");
 });
 
 test("the page opens on a point the player won themselves, else on the longest rally they played in", () => {

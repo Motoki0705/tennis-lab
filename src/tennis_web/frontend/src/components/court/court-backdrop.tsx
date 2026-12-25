@@ -99,9 +99,9 @@ function FirstView({ id, size: { width, height, covered }, className }: { id: st
   );
 }
 
-const PLAYBACK = { top: 62, bottom: 104, left: 8, right: 8 };
+const PLAYBACK = { top: 76, bottom: 88, left: 8, right: 8 };
 /** Beside the text on a computer; and on a phone, where the stage is low in either direction. */
-const USUAL = { high: { width: 980, height: 760, covered: PLAYBACK }, low: { width: 390, height: 363, covered: PLAYBACK } };
+const USUAL = { high: { width: 980, height: 760, covered: PLAYBACK }, low: { width: 390, height: 312, covered: PLAYBACK } };
 
 /**
  * The court where the 3D stage shows it first, until it does. While the size

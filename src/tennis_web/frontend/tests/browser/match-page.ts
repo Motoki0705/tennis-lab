@@ -40,6 +40,41 @@ export async function jump(page: Page, chip: string): Promise<void> {
 /** The scene on the stage, by its id. */
 export const expectScene = (page: Page, id: string | RegExp) => expect(stage(page)).toHaveAttribute("data-stage-scene", id);
 
+/** A part of the stage's text or controls that can be seen, with its place on the page. */
+interface Word {
+  text: string;
+  /** Moved with the picture. */
+  label: boolean;
+  box: readonly [left: number, top: number, right: number, bottom: number];
+}
+
+/** What can be read or pressed on the stage now: the caption, the views, the legend or the playback, and the labels in the picture. */
+const stageWords = (page: Page) => stage(page).evaluate((host): Word[] => {
+  const labels = "[data-testid=player-tag] > *, [data-testid=zone] > *, [data-testid^=measure-] > *";
+  const page = "[data-testid=stage-title], [data-testid=stage-title] ~ *, [role=radiogroup][aria-label=視点], button[aria-label^=全画面], [role=status], ul[aria-label=線の色] > li, [data-testid$=-controls]";
+  return [...host.querySelectorAll<HTMLElement>(`${labels}, ${page}`)].flatMap((element) => {
+    const { left, top, right, bottom, width } = element.getBoundingClientRect();
+    // Not drawn, or only there to be read out.
+    if (width <= 1 || !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return [];
+    return [{ text: element.textContent || element.ariaLabel || "", label: element.matches(labels), box: [left, top, right, bottom].map(Math.round) as unknown as Word["box"] }];
+  });
+});
+
+/** Waits until the labels of the stage stand still, and names what covers something else or goes over the edge. `labelled` waits for a label of this kind first. */
+export async function untidyWords(page: Page, labelled: "player-tag" | "zone"): Promise<string[]> {
+  await expect(stage(page).getByTestId(labelled).filter({ visible: true }).first()).toBeVisible({ timeout: 90_000 });
+  let words: Word[] = [];
+  await expect.poll(async () => {
+    const before = JSON.stringify(words);
+    words = await stageWords(page);
+    return words.length > 0 && JSON.stringify(words) === before;
+  }, { intervals: [300] }).toBe(true);
+  const { x, y, width, height } = (await stage(page).boundingBox())!;
+  const outside = words.filter(({ box: [left, top, right, bottom] }) => left < x - 1 || top < y - 1 || right > x + width + 1 || bottom > y + height + 1).map(({ text }) => `${text} over the edge`);
+  return [...outside, ...words.flatMap((a, i) => words.slice(i + 1).flatMap((b) => (
+    (a.label || b.label) && Math.min(a.box[2], b.box[2]) - Math.max(a.box[0], b.box[0]) > 1 && Math.min(a.box[3], b.box[3]) - Math.max(a.box[1], b.box[1]) > 1 ? [`${a.text} on ${b.text}`] : [])))];
+}
+
 /** How many clearly different colours the 3D picture has, without the text that floats over it and the still court under it. An empty one has a few at most. */
 export async function stageColors(page: Page): Promise<number> {
   const picture = await stage(page).screenshot({ style: "[data-testid=stage] > :not(:has(canvas)) { visibility: hidden !important }" });

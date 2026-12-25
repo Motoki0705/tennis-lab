@@ -128,9 +128,9 @@ function StageCamera({ shot, nonce, place, covered, animate, wheelZoom, fullTouc
 
 /** Moves the page's labels after everything else of the frame is placed. */
 function LabelProjector({ board }: { board: LabelBoard }) {
-  useFrame(({ camera, size }) => {
+  useFrame(({ camera, gl, size }) => {
     camera.updateMatrixWorld();
-    board.project(camera, size.width, size.height);
+    board.project(camera, gl.domElement, size.width, size.height);
   }, -0.2);
   return null;
 }

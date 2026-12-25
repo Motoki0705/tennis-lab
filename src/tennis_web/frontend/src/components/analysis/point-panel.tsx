@@ -33,7 +33,7 @@ function itemLabel(item: DrawerItem, point: PointView | undefined): { title: str
  * point opened in a list, the previous and next items are one press away. The
  * page behind it stays usable, so the stage can be turned and played.
  */
-export function PointPanel({ page, view, container, nowShotId, onOpen, onClose }: {
+export function PointPanel({ page, view, container, covered, nowShotId, onOpen, onClose }: {
   page: AnalysisPage;
   view: PanelView;
   /**
@@ -41,6 +41,8 @@ export function PointPanel({ page, view, container, nowShotId, onOpen, onClose }
    * panel inside `data-protected-match`, which hides it while access is checked.
    */
   container: HTMLElement | null;
+  /** The stage lies over the whole page: the panel is out of sight until that ends, as under a stage that fills the screen. */
+  covered: boolean;
   /** The shot the stage is playing: null before the first contact, undefined while it plays nothing. */
   nowShotId: string | null | undefined;
   onOpen: (target: DrawerTarget) => void;
@@ -63,19 +65,19 @@ export function PointPanel({ page, view, container, nowShotId, onOpen, onClose }
   useEffect(() => {
     // The pressed control may have gone with its list, or be the last step and disabled now: reading goes on from the title.
     const on = document.activeElement;
-    if (document.fullscreenElement === null && (on === null || on === document.body || on.matches(":disabled"))) title.current?.focus({ preventScroll: true });
-  }, [open, pointId, place]);
+    if (!covered && document.fullscreenElement === null && (on === null || on === document.body || on.matches(":disabled"))) title.current?.focus({ preventScroll: true });
+  }, [open, pointId, place, covered]);
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }} modal={false}>
       <Dialog.Portal container={container}>
         <Dialog.Content
+          inert={covered}
           onInteractOutside={(event) => event.preventDefault()}
           onOpenAutoFocus={(event) => {
             // Focus is still on the control that opened the panel; it gets the focus back on close.
             returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-            // Under a stage that fills the screen the panel is out of sight until that ends.
-            if (document.fullscreenElement !== null) event.preventDefault();
+            if (covered || document.fullscreenElement !== null) event.preventDefault();
           }}
           onCloseAutoFocus={(event) => {
             const target = returnFocus.current;

@@ -31,10 +31,10 @@ export function Losses({ page, player, open, focus, setFocus }: SectionProps) {
           <div className={cn(SURFACE, "flex flex-col gap-3 p-4")}>
             {lost !== null && (
               <div className="flex flex-col gap-2">
-                <p className="flex items-baseline gap-1.5 text-[13px] text-muted-foreground">
+                <p className="text-[13px] text-pretty text-muted-foreground">
                   {unattributed.all > 0 ? "終わり方がわかった" : ""}ペアの失点
-                  <span className="font-numeric text-base font-semibold text-foreground">{lost}</span>点のうち、自分のミス
-                  <span className="font-numeric text-2xl leading-none font-bold text-foreground">{total}</span>点
+                  <span className="font-numeric mx-1.5 text-base font-semibold text-foreground">{lost}</span>点のうち、自分のミス
+                  <span className="font-numeric mx-1.5 text-2xl leading-none font-bold text-foreground">{total}</span>点
                 </p>
                 <div className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-white/8" aria-hidden>
                   {kinds.map(({ kind, pointIds }) => <span key={kind} style={{ width: `${(pointIds.length / Math.max(lost, total)) * 100}%`, background: KIND_FILL[kind] }} />)}

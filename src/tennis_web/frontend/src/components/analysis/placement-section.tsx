@@ -33,7 +33,7 @@ export function PlacementSection({ page, player, open, focus, setFocus }: Sectio
                   <span key={zone} style={{ flexGrow: depth[zone], flexBasis: 0, background: DEPTH_FILL[zone] }} />
                 ))}
               </div>
-              <ul className="-mx-2 grid grid-cols-3">
+              <ul className="-mx-2 grid grid-cols-[repeat(3,auto)]">
                 {DEPTH_ZONES.map((zone) => {
                   const text = shareText({ n: inCount, m: depth[zone] }, "本");
                   return (

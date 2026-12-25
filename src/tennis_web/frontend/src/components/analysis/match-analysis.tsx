@@ -14,6 +14,7 @@ import { changeFormChoice, formStudy } from "@/lib/analysis/form-study";
 import { ANALYSIS_SECTIONS, sectionAnchor, type SectionId } from "@/lib/analysis/sections";
 import { formScene } from "@/lib/stage/form-scene";
 import { isShotSection, openingPoint, sectionScene } from "@/lib/stage/section-scenes";
+import { cn } from "@/lib/utils";
 
 import { DataNotes } from "./data-notes";
 import type { DrawerList, DrawerTarget, OpenDrawer } from "./drawer-state";
@@ -197,6 +198,8 @@ export function MatchAnalysis({ page }: { page: AnalysisPage }) {
   const [focus, setFocus] = useState<Partial<Record<SectionId, string>>>({});
   const onFocus = useCallback((id: SectionId, part: string | null) => setFocus((before) => ({ ...before, [id]: part ?? undefined })), []);
   const [nowShot, setNowShot] = useState<string | null | undefined>(undefined);
+  /** The stage lies over the page (see `useBig`). */
+  const [spread, setSpread] = useState(false);
   const settled = useSettled(active, 160);
   const shown = focus[active ?? "flow"] === undefined ? settled : active;
   /** The opening point plays by itself once; coming back to it leaves it at its start. */
@@ -222,18 +225,18 @@ export function MatchAnalysis({ page }: { page: AnalysisPage }) {
   return (
     <div ref={setFrame} className="match-frame [overflow-anchor:none]" data-stage-closed={stageClosed ? "" : undefined}>
       <h1 className="sr-only">{page.match.title}</h1>
-      <TopBar page={page} selected={selected} onSelect={choose} />
+      <TopBar page={page} selected={selected} onSelect={choose} inert={spread} />
       <div className="wide:grid wide:grid-cols-[minmax(0,1fr)_var(--panel-w)]">
-        <div id="stage" className="sticky top-(--bar-h) z-20 h-(--stage-h) overflow-hidden border-b bg-background wide:h-[calc(100svh-var(--bar-h))] wide:border-b-0">
+        <div id="stage" className={cn("sticky top-(--bar-h) h-(--stage-h) overflow-hidden border-b bg-background wide:h-[calc(100svh-var(--bar-h))] wide:border-b-0", spread ? "z-40" : "z-20")}>
           {content === null ? (
             <p className="grid h-full place-items-center px-6 text-center text-sm text-muted-foreground">この試合には、3Dで見せられるポイントがありません。</p>
           ) : (
-            <Stage page={page} player={selected} content={content} onClose={close} onShot={setNowShot}
+            <Stage page={page} player={selected} content={content} spread={spread} onSpread={setSpread} onClose={close} onShot={setNowShot}
               onReplay={(shot) => open({ kind: "point", pointId: shot.pointId, shotId: shot.shotId })}
               onFormShot={(key, shotId) => setFocus((before) => ({ ...before, form: changeFormChoice(before.form ?? null, { [key]: shotId }) }))} />
           )}
         </div>
-        <div className="relative min-w-0 wide:border-l">
+        <div className="relative min-w-0 wide:border-l" inert={spread}>
           {selected && <SectionChips ref={chips} active={active} onJump={jump} stageClosed={stageClosed} onStage={() => setStageClosed((closed) => !closed)} />}
           <div className="flex flex-col gap-8 px-4 pt-4 pb-[max(4rem,20svh)] sm:px-6 wide:px-5">
             {page.players.length === 0 ? (
@@ -273,7 +276,7 @@ export function MatchAnalysis({ page }: { page: AnalysisPage }) {
           </div>
         </div>
       </div>
-      <PointPanel page={page} container={frame} view={{ point: urlPoint === null ? null : { id: urlPoint, shotId: urlShot }, list, listOpen }}
+      <PointPanel page={page} container={frame} covered={spread} view={{ point: urlPoint === null ? null : { id: urlPoint, shotId: urlShot }, list, listOpen }}
         nowShotId={nowShot} onOpen={open} onClose={close} />
     </div>
   );

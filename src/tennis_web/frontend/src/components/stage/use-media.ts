@@ -21,13 +21,6 @@ export function useReducedMotion(): boolean {
   return useSyncExternalStore(subscribeReducedMotion, () => window.matchMedia(REDUCED_MOTION).matches, () => true);
 }
 
-const subscribeNever = () => () => {};
-
-/** Whether the browser fills the screen with a part of a page; an iPhone does not. */
-export function useCanFillScreen(): boolean {
-  return useSyncExternalStore(subscribeNever, () => document.fullscreenEnabled === true, () => false);
-}
-
 /** A touch screen as the main pointer: orbiting waits for an explicit switch so the page scrolls. */
 export function useCoarsePointer(): boolean {
   return useSyncExternalStore(subscribeCoarsePointer, () => window.matchMedia(COARSE_POINTER).matches, () => false);

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { collectErrors, drawer, expectScene, jump, openAsFirstPlayer, replay, stage, stageColors } from "./match-page";
+import { bar, collectErrors, drawer, expectScene, jump, openAsFirstPlayer, replay, stage, stageColors, untidyWords } from "./match-page";
 
 /** The 3D stage of the match page: what it shows for a section, a point and a form, and how it is played. */
 
@@ -52,6 +52,55 @@ test("the stage follows the section being read, and a chosen part keeps only its
   await radios.nth(1).click();
   await expectScene(page, new RegExp(`:${other}:`));
   expect(errors).toEqual([]);
+});
+
+test("no words on the stage cover each other or go over its edge, in any section and from any side", async ({ page }) => {
+  await atRest(page);
+  await openAsFirstPlayer(page, "demo-003");
+  const found: string[] = [];
+  const scenes = { 数値: "key-numbers", 失点: "losses", ショット: "shots", 配置: "formation", 重要: "pressure", サーブ: "serve", 配球: "placement" };
+  for (const [chip, scene] of Object.entries(scenes)) {
+    await jump(page, chip);
+    // The views change with the scene: a press on one that moves away would scroll the page.
+    await expectScene(page, new RegExp(`^${scene}:`));
+    for (const view of ["コートの後ろから", "横から", "真上から"]) {
+      await stage(page).getByRole("radio", { name: view }).click();
+      found.push(...(await untidyWords(page, "player-tag")).map((words) => `${chip}, ${view}: ${words}`));
+    }
+  }
+  expect(found).toEqual([]);
+});
+
+test("the time of a point follows a finger or the mouse that is pressed anywhere on its line", async ({ page, isMobile }) => {
+  await atRest(page);
+  await openAsFirstPlayer(page);
+  const slider = replay(page).getByRole("slider", { name: "再生位置" });
+  await replay(page).getByRole("button", { name: "再生", exact: true }).click();
+  const [start, end] = [Number(await slider.getAttribute("min")), Number(await slider.getAttribute("max"))];
+  const line = (await slider.boundingBox())!;
+  const touch = isMobile ? await page.context().newCDPSession(page) : null;
+  const go = async (share: number, down: number, type: "touchStart" | "touchMove") => {
+    const [x, y] = [line.x + line.width * share, line.y + line.height / 2 + down];
+    if (touch) return void (await touch.send("Input.dispatchTouchEvent", { type, touchPoints: [{ x, y }] }));
+    await page.mouse.move(x, y);
+    if (type === "touchStart") await page.mouse.down();
+  };
+  const release = async () => void (touch ? await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }) : await page.mouse.up());
+  const share = async () => (await seconds(slider) - start) / (end - start);
+  await go(0.3, 0, "touchStart");
+  await expect.poll(share).toBeCloseTo(0.3, 1);
+  await expect(replay(page).getByRole("button", { name: "再生", exact: true })).toBeVisible();
+  // It holds on to the line when the finger slips off it, and the page does not scroll along.
+  const scrolled = await page.evaluate(() => window.scrollY);
+  await go(0.6, 30, "touchMove");
+  await go(0.8, 90, "touchMove");
+  await expect.poll(share).toBeCloseTo(0.8, 1);
+  await release();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+  // The keyboard has the slider itself.
+  await slider.focus();
+  await page.keyboard.press("Home");
+  expect(await seconds(slider)).toBe(start);
 });
 
 test("a point plays on the stage with its balls in step with the list, and closing it brings the section back", async ({ page }, info) => {
@@ -337,24 +386,38 @@ test("a 3D part that does not arrive leaves the drawings, and is fetched again o
   await expectPicture(page);
 });
 
-test("a shot played from a stage that fills the screen does not hand the keyboard to the hidden panel", async ({ page, isMobile }) => {
-  test.skip(isMobile, "a phone has no room for the button");
-  await atRest(page);
-  await openAsFirstPlayer(page);
-  await jump(page, "サーブ");
-  await expectPicture(page);
-  await stage(page).getByRole("button", { name: "全画面で見る" }).click();
-  await expect(stage(page).getByRole("button", { name: "全画面を終える" })).toBeVisible();
-  await pressServe(page);
-  await page.getByTestId("stage-callout").getByRole("button", { name: "再生" }).click();
-  await expectScene(page, /^point:/);
-  await expect(replay(page)).toBeVisible();
-  // The panel's close button would take the space bar.
-  await page.keyboard.press("Space");
-  await expectScene(page, /^point:/);
-  await stage(page).getByRole("button", { name: "全画面を終える" }).click();
-  await expect(drawer(page).getByTestId("point-detail")).toBeVisible();
-});
+for (const [over, own] of [["the screen", true], ["the page, where the browser has no full screen for it", false]] as const) {
+  test(`a shot played from a stage over ${over} does not hand the keyboard to the hidden panel`, async ({ page, isMobile }) => {
+    await atRest(page);
+    // An iPhone gives its screen to videos only.
+    if (!own) await page.addInitScript(() => Object.defineProperty(Document.prototype, "fullscreenEnabled", { get: () => false }));
+    await openAsFirstPlayer(page);
+    await jump(page, "サーブ");
+    await expectPicture(page);
+    const before = await stage(page).boundingBox();
+    await stage(page).getByRole("button", { name: "全画面で見る" }).click();
+    await expect(stage(page).getByRole("button", { name: "全画面を終える" })).toBeVisible();
+    await expect.poll(async () => (await stage(page).boundingBox())!.height).toBeGreaterThan(before!.height * 1.05);
+    if (!own) {
+      expect(await stage(page).boundingBox()).toEqual({ x: 0, y: 0, ...page.viewportSize()! });
+      await expect(bar(page)).toHaveAttribute("inert");
+    }
+    await expectPicture(page);
+    await pressServe(page, isMobile);
+    await page.getByTestId("stage-callout").getByRole("button", { name: "再生" }).click();
+    await expectScene(page, /^point:/);
+    await expect(replay(page)).toBeVisible();
+    // The panel's close button would take the space bar.
+    await page.keyboard.press("Space");
+    await page.waitForTimeout(300);
+    await expectScene(page, /^point:/);
+    if (own) await stage(page).getByRole("button", { name: "全画面を終える" }).click();
+    else await page.keyboard.press("Escape");
+    await expect(stage(page).getByRole("button", { name: "全画面で見る" })).toBeVisible();
+    await expect(drawer(page).getByTestId("point-detail")).toBeVisible();
+    await expect(bar(page)).not.toHaveAttribute("inert");
+  });
+}
 
 test("with reduced motion nothing plays until it is asked to", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
