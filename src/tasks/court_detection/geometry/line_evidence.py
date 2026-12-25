@@ -19,8 +19,9 @@ FloatArray: TypeAlias = NDArray[np.float64]
 def exact_distances(mask: NDArray[np.uint8]) -> NDArray[np.float32]:
     """Distance of every pixel to the nearest zero, the same in every process.
 
-    With one thread OpenCV would switch to IPP. Its distances are less exact and
-    change with the memory address of the mask, and a court fit amplifies that.
+    With one thread, or below 16,384 pixels, OpenCV would switch to IPP. Its distances
+    are less exact and change with the memory address of the mask, and a court fit
+    amplifies that.
     """
     used = cv2.ipp.useIPP()
     cv2.ipp.setUseIPP(False)

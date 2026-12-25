@@ -176,7 +176,7 @@ def seed_courts(
         {node: component.model_specs()},
         expected_assets={node: asset_hashes(component.asset_identities())},
     )
-    # The network takes a twentieth of the time of the fits. Every fit is independent
+    # The network takes a few percent of the time of the fits. Every fit is independent
     # and uses one CPU thread. On 12 threads 8 processes were as fast as 12.
     workers = max(1, (os.cpu_count() or 1) * 2 // 3)
     with (

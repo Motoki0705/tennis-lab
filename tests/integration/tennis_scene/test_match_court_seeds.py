@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import Any
 import cv2
 import numpy as np
 import pytest
+import torch
 
 from src.tasks.court_detection.geometry.homography import (
     COURT_HOMOGRAPHY_EDGES,
@@ -18,9 +20,15 @@ from src.tasks.court_detection.geometry.homography import (
 )
 from src.tasks.court_detection.geometry.hybrid_homography import HybridHomographyConfig
 from src.tasks.court_detection.inference import regions
-from src.tasks.court_detection.inference.contracts import CourtPrediction
+from src.tasks.court_detection.inference.contracts import (
+    CourtKeypointPrediction,
+    CourtPrediction,
+)
 from src.tasks.court_detection.inference.predictor import HybridFit
-from src.tasks.court_detection.inference.regions import CourtRegionSearchConfig
+from src.tasks.court_detection.inference.regions import (
+    CourtRegionSearchConfig,
+    LegacyRegionCandidate,
+)
 from src.tennis_scene.match_pipeline import geometry
 from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
 from src.utils.geometry.image_size import ResizeMapping
@@ -65,6 +73,16 @@ def _frame(video: SimpleNamespace) -> np.ndarray:
     return np.full((320, 320, 3), video.brightness, np.uint8)
 
 
+def _keypoints_of_the_network(crop: np.ndarray) -> CourtPrediction:
+    """The points of the fit for the largest region, and useless ones for the others."""
+    prediction = geometry_prediction()
+    raw = prediction.raw_heads["kp"]
+    assert isinstance(raw, CourtKeypointPrediction)
+    if crop.shape == (320, 320, 3):
+        raw = replace(raw, keypoints=torch.from_numpy(_fit(crop).points)[:, None])
+    return replace(prediction, raw_heads={"kp": raw}, homography=None)
+
+
 def test_seeds_equal_the_fits_of_one_process(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -74,8 +92,16 @@ def test_seeds_equal_the_fits_of_one_process(
     def predict(crop: np.ndarray, *, postprocess: str, heads: Any) -> CourtPrediction:
         assert (postprocess, heads) == ("none", ("kp", "line"))
         crops.append(crop)
-        return replace(geometry_prediction(), homography=None)
+        return _keypoints_of_the_network(crop)
 
+    seen_by_the_network = []
+    finish = LegacyRegionCandidate.finish
+
+    def finish_later(region: LegacyRegionCandidate, homography: Any) -> Any:
+        seen_by_the_network.append(len(crops))
+        return finish(region, homography)
+
+    monkeypatch.setattr(LegacyRegionCandidate, "finish", finish_later)
     network = SimpleNamespace(
         predict=predict, hybrid_fit=lambda _prediction: _fit(crops[-1])
     )
@@ -114,9 +140,9 @@ def test_seeds_equal_the_fits_of_one_process(
     assert [path.name for path in result.files] == ["cam0.json", "cam1.json"]
     assert len(crops) == len(CAMERAS) * len(CLIPS) * len(REGIONS)
     assert len({matrix.tobytes() for matrix in expected if matrix is not None}) == len(crops)
-    rows = [
-        row for path in result.files for row in json.loads(path.read_text())["candidates"]
-    ]
+    assert seen_by_the_network[0] > 1, "The network waits for every single fit"
+    manifests = [json.loads(path.read_text()) for path in result.files]
+    rows = [row for manifest in manifests for row in manifest["candidates"]]
     assert [row["candidate_id"] for row in rows] == [
         f"{clip}/{camera}/region_{index:02d}"
         for camera in CAMERAS
@@ -128,4 +154,18 @@ def test_seeds_equal_the_fits_of_one_process(
     ] * (len(CAMERAS) * len(CLIPS))
     for row, matrix in zip(rows, expected, strict=True):
         assert matrix is not None and row["matrix"] == matrix.tolist()
+    assert [row["model_accepted"] for row in rows] == [True, False, False] * (
+        len(CAMERAS) * len(CLIPS)
+    )
+    for camera, manifest in enumerate(manifests):
+        pictures = {
+            name: hashlib.sha256(bytes([brightness + camera]) * (320 * 320 * 3)).hexdigest()
+            for name, brightness in CLIPS.items()
+        }
+        assert manifest["provenance"]["source_frames"] == {
+            f"{name}/0": {"media_sha256": f"{name}-{CAMERAS[camera]}", "rgb_sha256": picture}
+            for name, picture in pictures.items()
+        }
+        for row in manifest["candidates"]:
+            assert row["source_sha256"] == pictures[row["clip_id"]]
 
