@@ -88,9 +88,13 @@ class ProcessDied(BrokenProcessPool):
     """
 
     def __init__(self, exit_code: int) -> None:
+        super().__init__(exit_code)  # what another process needs to build it again
         self.exit_code = exit_code
-        reason = f"exit code {exit_code}" if exit_code >= 0 else signal.strsignal(-exit_code)
-        super().__init__(f"a process ended abruptly ({reason})")
+
+    def __str__(self) -> str:
+        code = self.exit_code
+        reason = f"exit code {code}" if code >= 0 else signal.strsignal(-code)
+        return f"a process ended abruptly ({reason})"
 
 
 def _end_broken(pool: ProcessPoolExecutor) -> int | None:

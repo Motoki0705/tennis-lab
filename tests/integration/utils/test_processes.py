@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+import pickle
 import signal
 import time
 from collections.abc import Callable
@@ -120,6 +121,8 @@ def test_a_process_that_dies_is_noticed_while_the_others_work(
     with time_limit(60), pytest.raises(ProcessDied, match=reason) as died:
         call_in_processes(_die_beside, [(path, paths) for path in paths])
     assert died.value.exit_code == exit_code
+    # The caller can be a process itself, whose errors travel to another one.
+    assert str(pickle.loads(pickle.dumps(died.value))) == str(died.value)
     assert not running(int((tmp_path / "working").read_text()))
 
 
