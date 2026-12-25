@@ -90,6 +90,7 @@ Codex 本体はモデル API に接続します。注釈中のコマンドはネ
 段ごとの期限は既定で4時間です。`TENNIS_MATCH_STAGE_TIMEOUT_SECONDS` で変更できます。
 同時に進む段の期限は別々に数えます。AI注釈は試行ごとにこの期限を適用します。ほかの段では期限超過時に終了値124と段・理由を `.match_NNN-build/timeouts/` に記録します。
 `court_seeds`、`observations`、`tracked_scenes` は、入口がそれぞれ共有 training queue に `resource=all` で登録します。
+A100 のジョブの中では、登録せずに[その場で動かせます](match_pipeline/README.md#a100-の1つのジョブの中で構築する)。
 `court_seeds` は、GPU の推論を続けながら、コートの当てはめを別々のプロセス（CPU のスレッド数の3分の2）で計算します。
 `observations` と `tracked_scenes` は、フレーム数がそろうようにクリップを `--gpu-processes` 個のプロセスへ分けます。1つが失敗すると、残りもすぐに止めます。
 1プロセスは、GPU のメモリを約1.6 GB、PC のメモリを約3 GB 使います。足りずに失敗した場合は、`--gpu-processes` を減らして再実行します。計算済みの成果物は再利用します。

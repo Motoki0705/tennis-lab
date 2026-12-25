@@ -89,6 +89,7 @@ from .geometry import (
     match_model_identity,
     prepare_geometry,
 )
+from .gpu_job import MatchGPUJob, allocated_job
 from .gpu_queue import (
     CALLER_CUDA_DEVICES,
     GPU_WORKER_FLAG,
@@ -365,7 +366,7 @@ def _run(
         annotation_dir = workspace / "ai_annotation"
         court_work = workspace / "court"
         court_work.mkdir(exist_ok=True)
-        queue = MatchGPUQueue(
+        gpu = (MatchGPUJob if args.gpu_stages == "job" else MatchGPUQueue)(
             workspace, extension_path, cuda_devices, args.gpu_processes
         )
 
@@ -380,7 +381,7 @@ def _run(
                 "implementation": implementation,
                 **inputs,
             }
-            state.run(stage.value, lambda: queue.run(stage, payload))
+            state.run(stage.value, lambda: gpu.run(stage, payload))
 
         # What these edits would export into the source match, to check its clips.
         published = replace(settings, output_dir=source.root)
@@ -688,6 +689,13 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Root containing the pinned model implementations",
     )
+    parser.add_argument(
+        "--gpu-stages",
+        choices=("queue", "job"),
+        default="queue",
+        help="Send the GPU stages to the shared training queue (default), or run "
+        "them here when this command is itself a GPU job of scripts/meiji_ia.py",
+    )
     parser.add_argument("--annotation-parallel", type=int, default=10)
     parser.add_argument(
         "--clip-workers",
@@ -746,6 +754,11 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"{option} uses saved annotations and starts no model")
         if saved and args.export_encoder != parser.get_default("export_encoder"):
             parser.error(f"{option} keeps the exported clips and encodes nothing")
+    if args.gpu_stages == "job":
+        try:
+            allocated_job()
+        except ValueError as error:
+            parser.error(str(error))
     if args.accept_observations is not None and not args.rebuild:
         parser.error("--accept-observations requires --rebuild")
     if args.statistics_output is None:

@@ -81,22 +81,44 @@ def result_path(launch: Path, request: dict[str, Any]) -> Path:
     return launch.with_name(f"{request['attempt']}.result.json")
 
 
-def _result(path: Path, job: str) -> dict[str, Any]:
+def read_result(path: Path, job: str) -> dict[str, Any]:
     if not regular(path):
         return {}
     result: dict[str, Any] = json.loads(path.read_bytes())
     if result["job"] != job:
-        raise ValueError("GPU stage result belongs to a different queue job")
+        raise ValueError("GPU stage result belongs to a different job")
     return result
 
 
 @dataclass(frozen=True)
-class MatchGPUQueue:
+class GPUStages:
+    """What every GPU stage gets, in the training queue and inside a GPU job."""
+
     workspace: Path
     extension: Path | None
     cuda_devices: str | None
     processes: int = 1
 
+    def request(self, stage: GPUStage, payload: dict[str, Any]) -> dict[str, Any]:
+        """A new attempt at the stage, for its worker."""
+        # The solver of the body placement needs very many products of short vectors.
+        # OpenBLAS would divide each one among all cores and wait for the slowest.
+        variables = {"OPENBLAS_NUM_THREADS": "1"}
+        if self.extension is not None:
+            variables["TENNIS_LAB_DINO_EXTENSION"] = str(self.extension)
+        if self.cuda_devices is not None:
+            variables["CUDA_VISIBLE_DEVICES"] = self.cuda_devices
+        return {
+            "stage": stage.value,
+            "attempt": uuid4().hex,
+            "variables": variables,
+            "deadline_seconds": stage_timeout_seconds(),
+            "processes": self.processes if stage in DIVIDED_STAGES else 1,
+            "payload": payload,
+        }
+
+
+class MatchGPUQueue(GPUStages):
     def run(self, stage: GPUStage, payload: dict[str, Any]) -> StageResult:
         """Keep the attempt and FIFO position when the invoking process exits."""
         try:
@@ -140,7 +162,7 @@ class MatchGPUQueue:
         assert request is not None
         # Checksum verification and progress publication run after GPU teardown.
         announce_stage(stage, self.workspace)
-        receipt = _result(result_path(launch, request), job)
+        receipt = read_result(result_path(launch, request), job)
         details = {"queue_job": job}
         if outcome == "done" and receipt.get("status") == "complete":
             return StageResult(
@@ -173,23 +195,11 @@ class MatchGPUQueue:
     def _new_request(
         self, stage: GPUStage, queue: Path, payload: dict[str, Any]
     ) -> dict[str, Any]:
-        # The solver of the body placement needs very many products of short vectors.
-        # OpenBLAS would divide each one among all cores and wait for the slowest.
-        variables = {"OPENBLAS_NUM_THREADS": "1"}
-        if self.extension is not None:
-            variables["TENNIS_LAB_DINO_EXTENSION"] = str(self.extension)
-        if self.cuda_devices is not None:
-            variables["CUDA_VISIBLE_DEVICES"] = self.cuda_devices
         return {
-            "stage": stage.value,
+            **self.request(stage, payload),
             "queue": str(queue),
-            "attempt": uuid4().hex,
             "python": sys.executable,
-            "variables": variables,
             "attribution": _attribution(),
-            "deadline_seconds": stage_timeout_seconds(),
-            "processes": self.processes if stage in DIVIDED_STAGES else 1,
-            "payload": payload,
         }
 
     def _enqueue(self, queue: Path, launch: Path, request: dict[str, Any]) -> str:
