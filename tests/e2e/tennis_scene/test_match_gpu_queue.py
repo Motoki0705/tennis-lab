@@ -24,6 +24,7 @@ from src.tasks.base.annotation.workers.processes import open_pidfd
 from src.tennis_scene.match_pipeline import gpu_queue, gpu_worker
 from src.tennis_scene.match_pipeline.deadline import STAGE_TIMEOUT
 from src.tennis_scene.match_pipeline.gpu_queue import (
+    GPU_WORKER_ARGS,
     QUEUE_SCRIPT,
     GPUStage,
     GPUStageTimeout,
@@ -468,6 +469,23 @@ def test_a_broken_clip_ends_the_other_processes_of_its_stage(tmp_path, queue_ser
         client.run(GPUStage.OBSERVATIONS, payload)
     job = failed.value.details["queue_job"]
     assert _completion(queue_service, job)["state"] == "failed"
+
+
+def test_the_command_of_the_match_build_divides_a_stage_and_checks_its_code(
+    tmp_path, monkeypatch, queue_service
+):
+    """Without a probe: the real worker, up to the last check before it loads a model."""
+    monkeypatch.setattr(gpu_queue, "GPU_WORKER_ARGS", GPU_WORKER_ARGS)
+    client = MatchGPUQueue(tmp_path / "build", None, "", processes=2)
+    payload = {"clips": _clips(first=100, last=300), "code": ["another", "checkout"]}
+    with (
+        time_limit(90),
+        pytest.raises(
+            StageFailure,
+            match="tracked_scenes: ValueError: the match build checkout changed",
+        ),
+    ):
+        client.run(GPUStage.TRACKED_SCENES, payload)
 
 
 def test_stopped_worker_retains_the_pending_match_job(tmp_path, monkeypatch):
