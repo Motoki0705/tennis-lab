@@ -275,7 +275,9 @@ def _write_camera_video(
     on_frame: Callable[[], None],
 ) -> None:
     source_size = (camera.source_info.width, camera.source_info.height)
-    if source_size != (plan.width, plan.height):
+    size = (plan.width, plan.height)
+    if source_size != size:
+        LOGGER.info("%s is converted from %s to %s pixels", camera.source_path, source_size, size)
         _write_converted_video(camera, plan, video_path, crf, on_frame)
         return
     try:
@@ -427,6 +429,7 @@ def _encode_cameras(
                 future.result()
         except BaseException as error:  # an interruption reaches only this thread
             errors.append(error)
+            pool.shutdown(wait=False, cancel_futures=True)
             raise
 
 
@@ -442,8 +445,9 @@ def encode_clip(
     """Encode and check a clip in a private directory before publication.
 
     Args:
-        encoder: Use the GPU or the CPU and nothing else. If it is not given, the
-            GPU encodes the clip, and the CPU does if the GPU cannot.
+        encoder: What copies the videos, the GPU or the CPU. If it is not given, the
+            GPU does, or else the CPU if the GPU cannot. Whatever is chosen, a camera
+            that has to be converted is encoded on the CPU, and the log says why.
         on_progress: Called with the frames written so far and the frames of all
             cameras. The calls come from several threads, one at a time.
         on_cpu: Called with the reason if the GPU cannot be used. The CPU takes twice

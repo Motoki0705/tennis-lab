@@ -298,7 +298,7 @@ def _run(
         carried = (
             CarriedMatch.open(source, fingerprints, names) if args.rebuild else None
         )
-        identity = {
+        identity: dict[str, Any] = {
             "match_id": source.match_id,
             "inputs": fingerprints,
             "clips": names,
@@ -309,10 +309,10 @@ def _run(
                 "width": settings.width,
                 "height": settings.height,
                 "crf": settings.crf,
-                "encoder": args.export_encoder,
             },
         }
         if carried is None:
+            identity["export"]["encoder"] = args.export_encoder
             identity["annotation"] = {
                 "model": worker.agent_model,
                 "effort": worker.agent_effort,
@@ -372,17 +372,17 @@ def _run(
                 players_per_side=args.players_per_side,
                 parallel=args.annotation_parallel,
             ) as annotate:
-                with clip_encoder(args.export_encoder, cuda_devices) as encode:
-                    for plan in media_plans(output, settings):
-                        name = plan.clip_name
-                        state.run(
-                            f"media/{name}",
-                            partial(export_media, plan, settings, workspace, encode),
-                        )
-                        (exported[name],) = prepare_video_inputs(
-                            output.root, [output.clip_id(name)]
-                        )
-                        annotate(exported[name])
+                encode = clip_encoder(args.export_encoder, cuda_devices)
+                for plan in media_plans(output, settings):
+                    name = plan.clip_name
+                    state.run(
+                        f"media/{name}",
+                        partial(export_media, plan, settings, workspace, encode),
+                    )
+                    (exported[name],) = prepare_video_inputs(
+                        output.root, [output.clip_id(name)]
+                    )
+                    annotate(exported[name])
                 clips = tuple(exported[name] for name in output.clip_names())
                 run_gpu(GPUStage.COURT_SEEDS, clips)
                 court_pins = state.run(
@@ -675,6 +675,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--annotation-parallel and --clip-workers must be positive")
     if args.rebuild and args.annotation_model != DEFAULT_ANNOTATION_MODEL:
         parser.error("--rebuild keeps the saved annotations and starts no model")
+    if args.rebuild and args.export_encoder != parser.get_default("export_encoder"):
+        parser.error("--rebuild keeps the published clips and encodes nothing")
     if args.accept_observations is not None and not args.rebuild:
         parser.error("--accept-observations requires --rebuild")
     if args.statistics_output is None:

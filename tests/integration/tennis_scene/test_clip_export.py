@@ -337,30 +337,38 @@ class TestEncodeClip:
         encode_clip(plan, tmp_path / "staged", crf=17, encoder="cpu")
         assert (tmp_path / "staged/clip.json").is_file()
 
-    def test_an_interruption_does_not_wait_for_the_rest_of_the_clip(
-        self, plan: ClipExportPlan, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("at_once", [1, 2])
+    def test_an_interruption_ends_all_cameras_at_their_next_frame(
+        self, plan: ClipExportPlan, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at_once: int
     ) -> None:
+        """A camera that still waits for its turn does not start any more."""
         main = threading.main_thread().ident
         assert main is not None and threading.get_ident() == main
-        finished = []
+        started: list[str] = []
+        finished: list[str] = []
 
         def waits_for_a_camera() -> bool:
             calls = traceback.walk_stack(sys._current_frames()[main])
             return any(frame.f_code is Future.result.__code__ for frame, _ in calls)
 
-        def convert(camera, plan, video_path, crf, on_frame) -> None:
+        def write(camera, plan, video_path, crf, encoder, on_frame) -> None:
+            started.append(camera.camera_id)
             deadline = monotonic() + 10
-            while not waits_for_a_camera() and monotonic() < deadline:
-                sleep(0.001)
-            signal.pthread_kill(main, signal.SIGINT)
+            if started.index(camera.camera_id) == at_once - 1:
+                while not waits_for_a_camera() and monotonic() < deadline:
+                    sleep(0.001)
+                signal.pthread_kill(main, signal.SIGINT)
             while monotonic() < deadline:
                 on_frame()
             finished.append(camera.camera_id)
 
-        monkeypatch.setattr(export, "_write_converted_video", convert)
+        monkeypatch.setattr(export, "_write_camera_video", write)
+        monkeypatch.setattr(
+            export, "reserve_gpu_video", lambda videos, *, pixels: nullcontext(at_once)
+        )
         with pytest.raises(KeyboardInterrupt):
-            encode_clip(plan, tmp_path / "staged", crf=17, encoder="cpu")
-        assert finished == []
+            encode_clip(plan, tmp_path / "staged", crf=17, encoder="gpu")
+        assert (len(started), finished) == (at_once, [])
         assert not (tmp_path / "staged/clip.json").exists()
 
     def test_a_missing_frame_ends_the_clip_for_every_camera(
