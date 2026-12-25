@@ -1233,6 +1233,8 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
     )
 
     def check_plan(plan, *, batching):
+        assert batching.enabled and batching.max_sources >= len(CAMERAS)
+        assert (batching.sizes.dino, batching.sizes.vitpose, batching.sizes.clip) == (1, 8, 16)
         expected = {
             "court_calibration",
             *(

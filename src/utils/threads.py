@@ -19,8 +19,9 @@ def single_threaded_operations() -> Iterator[None]:
     of 78 on 12 cores, joining 8 image crops took 130 ms instead of 0.2 ms, with
     other cores kept waiting.
 
-    The counts belong to the whole process and are restored afterwards. Video
-    decoding, processes and Python threads keep theirs.
+    OpenCV's count belongs to the whole process. Torch's belongs to the calling thread
+    and to the threads that use torch for the first time meanwhile. Video decoding,
+    processes and Python threads keep theirs.
     """
     counts = (
         (torch.get_num_threads, torch.set_num_threads),

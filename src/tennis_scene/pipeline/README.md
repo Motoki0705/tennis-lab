@@ -150,7 +150,7 @@ sourceごとに順次decodeする。
 | `batching.sizes.clip` | 16 | 有効な外観crop。元の検出rowにembeddingを書き戻す |
 | `batching.sizes.hmr2` | 4 | 身体view選択済みcrop。cameraごとに連続decodeし、人物・segment・frameへ書き戻す |
 | `batching.sizes.ball` | 1 | 固定長窓のB軸。T軸は元の1clip・1camera内で、backfill、overlap所有窓、gateと平滑化を維持 |
-| `batching.max_sources` | 4 | 同時に開く推論source数。通常はcameraごと、HMR2はclipごとに数える |
+| `batching.max_sources` | 4 | 同時に開く推論source数。通常はcameraごと、HMR2はclipごとに数える。開いたsourceの予約が `max_working_bytes` の3分の1を超えると、残りは次の回に開く |
 | `batching.max_pending_items` | 32 | 互換キー全体でqueueに保持する推論単位数。全モデルのbatch上限以上 |
 | `batching.max_working_bytes` | 3 GiB | decode作業領域、queue内の入力、前後処理、保持中のfeature/evidence、読み出すartifactとSMPL頂点を含む明示的な作業量 |
 | `batching.store_cache_bytes` | 0 | 全clipのClipStoreが共有するLRUのバイト上限。0でディスクから読む |
@@ -191,7 +191,7 @@ CUDAはワーカーから隠し、初期化された場合は実行を止める�
 個別camera実行では、DINO・RTMPose-X・ViTPoseの次の1バッチを先読みする。
 失敗のない実行では、互換キー、バッチの形状、書き戻す順序を維持する。
 
-DINO以外の3段は、次のバッチをGPUへ投入してから、前のバッチの出力を待って復元と書き戻しを行う
+横断バッチでは、DINO以外の3段は、次のバッチをGPUへ投入してから、前のバッチの出力を待って復元と書き戻しを行う
 （[`readback.py`](../../utils/models/readback.py)）。出力は専用のCUDA streamでpinnedメモリへ転送し、
 転送中と復元中を合わせて最大2バッチを保持する。失敗clipの行は投入済みでも破棄する。
 残るclipへの書き戻しは、モデル出力がバッチの組み合わせに依存しないことを前提とする。
