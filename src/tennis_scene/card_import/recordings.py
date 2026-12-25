@@ -13,7 +13,7 @@ from src.utils.video.gopro import Chapter, MediaSource, Mp4LayoutError, read_cha
 _NAME = re.compile(r"G(?:OPR|P(\d\d))(\d{4})\.MP4", re.IGNORECASE)
 # File times are whole seconds; a following chapter starts when the last one ends.
 _CHAPTER_GAP_SEC = 3.0
-# The camera starts a new file just after 4,000 MB: 14 real chapters had 4,000.4
+# The camera starts a new file just after 4,000 MB: 12 real chapters had 4,000.4
 # to 4,005.5 MB. A last chapter of that size has most likely lost its
 # continuation.
 _FULL_CHAPTER_BYTES = 4_000_000_000
