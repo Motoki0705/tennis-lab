@@ -175,6 +175,7 @@ def test_extraction_plan_no_submission() -> None:
         ("people-trial", "meiji3_people.sh people-trial ''", 45),
         ("people", "meiji3_people.sh people ''", 360),
         ("bodies", "meiji3_people.sh bodies ''", 45),
+        ("fills", "meiji3_people.sh fills ''", 45),
     ]:
         plan = subprocess.check_output(
             ["bash", str(entry), "plan", "e028", stage], text=True

@@ -15,6 +15,7 @@ STAGES = [
     *("e021 pilot", "e027 pilot", "e026 vjepa"),
     *(f"e028 {s}{t}" for s in ("vjepa", "ball", "people") for t in ("-trial", "")),
     "e028 bodies",
+    "e028 fills",
 ]
 
 

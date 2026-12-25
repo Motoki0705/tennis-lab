@@ -7,9 +7,7 @@ both stages and simple body checks, so that a bad clip can be found without watc
 every video.
 
 A time without a body can still have a position, from the middle of the hips, on a smooth
-path between the bodies around it. Times with joints thanks to a side-on view
-(``gained``) are fitted together with the others in a second pass, which leaves the
-values of the first pass alone.
+path between the bodies around it.
 """
 
 from __future__ import annotations
@@ -60,16 +58,15 @@ from ..generate_dataset.dataset import publish
 from ..generate_dataset.inputs import Arrays
 from .disagreement import missed
 from .people import Videos, configuration
-from .players import PLAYERS, THRESHOLD, load_tracked
+from .players import PLAYERS, load_tracked
 from .players import VERSION as PLAYERS_VERSION
+from .pose_scores import joint_scores
 from .source import CAMERAS, FPS, SIZE
 
 REPROJECTION_PX = 40.0  # torso limit of match_001 at 1920x1080
 PLACEMENT = TemporalPlacementConfig()  # the values recorded with match_001
-VERSION = "meiji3-placed-v2"
+VERSION = "meiji3-placed-v3"
 MAX_SPEED = 12.0  # m/s, the limit of match_001 for a placed body
-# A gained body may not face further than this from what the body model saw.
-MAX_TURN_DEG = 45.0
 HIP_NOISE_M = 0.05  # per axis, of the middle of the hips from two of the three views
 # COCO17 joint pairs, left then right.
 BONES = dict(
@@ -89,18 +86,11 @@ class Located:
     body_camera: NDArray[np.int8]
 
 
-def located(data: Arrays, without: NDArray[np.bool_] | None = None) -> Located:
-    """``without`` [player,frame]: times that take no part, as if never observed."""
-    if without is not None:
-        kept = ~without
-        data = data | dict(
-            observed=data["observed"] & kept.T,
-            joint_valid=data["joint_valid"] & kept[..., None],
-            inliers=data["inliers"] & kept[:, None, :, None],
-        )
+def located(data: Arrays) -> Located:
     observed = data["observed"]
+    threshold = joint_scores([str(data["pose_model"])])[1].joint
     # Every 2D joint that the triangulation could use has a say.
-    dropped = np.stack([missed(data, p, THRESHOLD).any(0) for p in range(PLAYERS)])
+    dropped = np.stack([missed(data, p, threshold).any(0) for p in range(PLAYERS)])
     ids: NDArray[np.int64] = np.arange(PLAYERS, dtype=np.int64)
     raw = ObjectObservations(
         CAMERAS,
@@ -114,7 +104,7 @@ def located(data: Arrays, without: NDArray[np.bool_] | None = None) -> Located:
     )
     return Located(
         raw,
-        group_observations(raw, np.where(observed, ids, -1), threshold=THRESHOLD),
+        group_observations(raw, np.where(observed, ids, -1), threshold=threshold),
         PlayerSkeleton(
             data["joints"],
             data["joint_valid"] & ~dropped,
@@ -287,23 +277,6 @@ def check_player(
     )
 
 
-def turned(trace: PlacementTrace) -> NDArray[np.float64]:
-    """[frame of the trace] degrees between the torso of the body model and the 3D joints.
-
-    180 where a shoulder or a hip is missing: then there is nothing to compare.
-    """
-
-    def across(joints: NDArray[np.floating]) -> NDArray[np.float64]:
-        side: NDArray[np.float64] = (joints[:, [5, 11]] - joints[:, [6, 12]]).mean(1)
-        return side[:, :2]
-
-    a, b = across(trace.joints_local), across(trace.target_joints)
-    cross, dot = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], (a * b).sum(1)
-    result: NDArray[np.float64] = np.degrees(np.abs(np.arctan2(cross, dot)))
-    known = np.linalg.norm(a, axis=1) > 0
-    return np.where(known & np.isfinite(result), result, 180.0)
-
-
 def smoothed(
     points: NDArray[np.float64],
     found: NDArray[np.bool_],
@@ -382,79 +355,50 @@ def place(
     cameras: tuple[PinholeCamera, ...],
     geometry: BodyGeometryModel,
 ) -> tuple[Arrays, Row]:
-    gained = data["gained"]
-
-    def fit(view: Located) -> tuple[Arrays, dict[int, PlacementTrace]]:
-        traces: dict[int, PlacementTrace] = {}
-        result = reconstruct_player_bodies(
-            view.grouped,
-            view.raw,
-            view.skeleton,
-            cameras,
-            recovered(bodies, view.body_camera, view_frame),
-            body=geometry,
-            reprojection_px=REPROJECTION_PX,
-            placement_config=PLACEMENT,
-            trace_sink=lambda player, trace: traces.update({player: trace}),
-        )
-        if sorted(traces) != list(range(PLAYERS)):
-            raise ValueError("A player has no recovered body")
-        fields = dict(
-            position=result.position,
-            yaw=result.yaw,
-            global_orient=result.global_orient,
-            body_pose=result.body_pose,
-            betas=result.betas,
-            valid=result.smpl_valid,
-            torso_error_px=result.mesh_reprojection_px,
-        )
-        return fields, traces
-
-    view = located(data, gained)
-    arrays, traces = fit(view)
-    scales = [traces[p].scale for p in range(PLAYERS)]
+    view = located(data)
+    traces: dict[int, PlacementTrace] = {}
+    result = reconstruct_player_bodies(
+        view.grouped,
+        view.raw,
+        view.skeleton,
+        cameras,
+        recovered(bodies, view.body_camera, view_frame),
+        body=geometry,
+        reprojection_px=REPROJECTION_PX,
+        placement_config=PLACEMENT,
+        trace_sink=lambda player, trace: traces.update({player: trace}),
+    )
+    if sorted(traces) != list(range(PLAYERS)):
+        raise ValueError("A player has no recovered body")
     # A body may bridge a short gap. Where left and right are undecided it may not.
-    arrays["valid"] = arrays["valid"] & ~data["undecided"] & (data["side_on"] < 0)
-    joint_valid = view.skeleton.valid
-    refused, new = np.zeros_like(gained), np.zeros_like(gained)
-    if gained.any():
-        view = located(data)
-        joined, traces = fit(view)
-        for p, trace in traces.items():
-            # Without a recovered body there is nothing to compare either.
-            far = np.ones(gained.shape[1], bool)
-            far[trace.frames] = turned(trace) > MAX_TURN_DEG
-            refused[p] = gained[p] & far
-        new = gained & joined["valid"] & ~refused & ~arrays["valid"]
-        for name in ("position", "yaw", "global_orient", "body_pose", "torso_error_px"):
-            use = new.reshape(*new.shape, *[1] * (arrays[name].ndim - 2))
-            arrays[name] = np.where(use, joined[name], arrays[name])
-        arrays["valid"] = arrays["valid"] | new
-        found = view.skeleton.valid & ~refused[..., None]
-        joint_valid = np.where(gained[..., None], found, joint_valid)
-    accepted = arrays["valid"]
+    accepted = result.smpl_valid & ~data["undecided"]
+    scales = [traces[p].scale for p in range(PLAYERS)]
     roots = [
         root_positions(
-            arrays["position"][p], accepted[p], data["hip"][p], data["middle_valid"][p]
+            result.position[p], accepted[p], data["hip"][p], data["middle_valid"][p]
         )
         for p in range(PLAYERS)
     ]
-    arrays |= dict(
+    position_valid = np.stack([valid for _, valid in roots])
+    arrays = dict(
         position=np.stack([position for position, _ in roots]),
-        position_valid=np.stack([valid for _, valid in roots]),
+        position_valid=position_valid,
+        yaw=result.yaw,
+        global_orient=result.global_orient,
+        body_pose=result.body_pose,
+        betas=result.betas,
         # A body that could not be placed has no valid frame. Its scale is unused.
         scale=np.array([1.0 if s is None else s for s in scales], np.float32),
+        valid=accepted,
         joints=view.skeleton.positions,
-        joint_valid=joint_valid,
+        joint_valid=view.skeleton.valid,
         body_camera=view.body_camera,
-        gained=new,
+        torso_error_px=result.mesh_reprojection_px,
     )
     report = [
         dict(
             **check_player(view, p, cameras, traces[p], accepted[p]),
-            gained=int(new[p].sum()),
-            refused=int(refused[p].sum()),
-            position_only=int((arrays["position_valid"] & ~accepted)[p].sum()),
+            position_only=int((position_valid & ~accepted)[p].sum()),
         )
         for p in range(PLAYERS)
     ]
@@ -525,7 +469,6 @@ def build(
                 videos_sha256=videos.sha256,
                 players_sha256=players_sha256,
                 recovered_from_sha256=source_sha256,
-                max_turn_deg=MAX_TURN_DEG,
                 hip_noise_m=HIP_NOISE_M,
                 bodies_sha256=file_sha256(bodies / "manifest.json"),
                 balls_sha256=file_sha256(balls / "manifest.json"),

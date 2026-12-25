@@ -9,7 +9,7 @@ from typing import cast
 import numpy as np
 import pytest
 
-from src.tasks.mono_scene_fm.multiview import players
+from src.tasks.mono_scene_fm.multiview import filling, players
 from src.tasks.mono_scene_fm.multiview.handedness import OTHER
 from src.tasks.mono_scene_fm.multiview.inputs import MeijiInputs
 from src.tasks.mono_scene_fm.multiview.people import Videos
@@ -22,6 +22,7 @@ from src.tasks.mono_scene_fm.multiview.players import (
     select_views,
     single_views,
 )
+from src.tasks.mono_scene_fm.multiview.pose_scores import VITPOSE_H
 from src.tasks.mono_scene_fm.multiview.rectify import level
 from src.tasks.mono_scene_fm.multiview.skeletons import MeijiSkeletons
 from src.tasks.mono_scene_fm.multiview.source import CAMERAS, FPS
@@ -112,7 +113,7 @@ def observations(
                 offsets,
                 rows,
                 np.array(points, np.float32),
-                "1" * 64,
+                VITPOSE_H,
                 "2" * 64,
             )
         )
@@ -141,7 +142,7 @@ def chosen(views: Views) -> np.ndarray:
 def test_joints_are_those_of_the_instant_of_cam0(tmp_path: Path) -> None:
     views = observations(missing=(1, 30))
     time = np.arange(FRAMES) + DELAY[:, None]
-    result = locate(views, chosen(views), time, restore_side_on=True)
+    result = locate(views, chosen(views), time, fills=None)
     people = result.people
     order = player_order(people)
     truth = joints(np.arange(FRAMES)).transpose(1, 0, 2, 3)
@@ -183,7 +184,7 @@ def test_exchanged_names_reach_neither_the_joints_nor_the_body() -> None:
         keypoints[index] = keypoints[index][:, OTHER]
         poses.append(replace(pose, keypoints=keypoints))
     changed = replace(views, poses=tuple(poses))
-    result = locate(changed, rows, time, restore_side_on=True)
+    result = locate(changed, rows, time, fills=None)
     for fixed, pose in zip(result.sides.views.poses, views.poses, strict=True):
         assert np.array_equal(fixed.keypoints, pose.keypoints)
     order = player_order(result.people)
@@ -201,7 +202,7 @@ def test_a_long_undecided_stretch_does_not_end_the_player() -> None:
     # cam1 alone does not find player 1 for 80 frames. The tracker bridges 60.
     rows[1, 1, 31:111] = -1
     time = np.arange(140) + DELAY[:, None]
-    result = locate(views, rows, time, restore_side_on=True)
+    result = locate(views, rows, time, fills=None)
     order = player_order(result.people)
     valid = result.people.skeleton.valid[order]
     undecided = result.sides.undecided
@@ -220,68 +221,6 @@ def test_a_long_undecided_stretch_does_not_end_the_player() -> None:
     assert valid[1, 5:30].all() and valid[1, 110:135].all() and valid[0, 5:135].all()
 
 
-def far_player_from_the_side(first: int, last: int) -> tuple[Views, np.ndarray]:
-    """cam1 names the joints of the far player the other way in every second frame.
-
-    It then sees that player almost from the side, so that both answers fit the other
-    views. Also returns the true [frame,17,3].
-    """
-    views = observations(missing=(-1, -1), speed=0.0)
-    rows = chosen(views)
-    truth = joints(np.arange(FRAMES), 0.0)[:, 1]
-    centre = truth[:, [11, 12]].mean(1, keepdims=True) * [1, 1, 0]
-    # The shoulders lie 14 degrees off the line from cam1 to the player.
-    sight = centre[0, 0, :2] - [-6.9, -18.6]
-    angle = np.arctan2(sight[1], sight[0]) - np.radians(14)
-    turn = np.array(
-        [[np.cos(angle), -np.sin(angle), 0], [np.sin(angle), np.cos(angle), 0]]
-        + [[0, 0, 1]]
-    )
-    truth[first:last] = ((truth - centre) @ turn.T + centre)[first:last]
-    poses = []
-    for v, (camera, pose) in enumerate(zip(views.cameras, views.poses, strict=True)):
-        keypoints = pose.keypoints.copy()
-        uv = camera.project(truth.reshape(-1, 3))[0].reshape(FRAMES, 17, 2)
-        if v == 1:
-            uv[first:last:2] = uv[first:last:2][:, OTHER]
-        keypoints[rows[1, v], :, :2] = uv
-        poses.append(replace(pose, keypoints=keypoints))
-    return replace(views, poses=tuple(poses)), truth
-
-
-def test_a_view_from_the_side_keeps_the_joints_only_when_asked() -> None:
-    views, truth = far_player_from_the_side(20, 40)
-    rows, time = chosen(views), np.arange(FRAMES) + np.zeros((3, 1))
-    kept, left = (locate(views, rows, time, restore_side_on=on) for on in (True, False))
-    lost = np.flatnonzero(left.undecided[1])
-    assert len(lost) >= 5 and lost.min() >= 20 and lost.max() < 40
-    assert (left.side_on == -1).all() and not left.gained.any()
-    restored = np.flatnonzero(kept.side_on[1] == 1)
-    assert len(restored) >= 5 and np.isin(restored, lost).all()
-    assert not kept.gained[0].any() and kept.gained[1, restored].all()
-
-    def far(result: players.Tracked) -> tuple[np.ndarray, np.ndarray]:
-        index = player_order(result.people)[1]
-        skeleton = result.people.skeleton
-        return skeleton.positions[index], skeleton.valid[index]
-
-    points, valid = far(kept)
-    old_points, old_valid = far(left)
-    assert valid[restored][:, 5:].all() and not old_valid[lost].any()
-    # Half of the depth between the shoulders is lost in one of three views.
-    error = np.linalg.norm(points - truth, axis=-1)
-    assert error[restored].max() < 0.10
-    others = ~kept.gained[1]
-    assert np.array_equal(valid[others], old_valid[others])
-    assert np.array_equal(points[others], old_points[others])
-    # The body model reads the same in both: these names stay unknown to it.
-    a, b = (select_views(result) for result in (kept, left))
-    for one, two in zip(a.selections, b.selections, strict=True):
-        assert one.camera_id == two.camera_id
-        for x, y in zip(one.requests, two.requests, strict=True):
-            assert np.array_equal(x.keypoints, y.keypoints)
-
-
 def test_a_view_that_lies_off_leaves_the_position_of_the_other_two(
     tmp_path: Path,
 ) -> None:
@@ -296,7 +235,10 @@ def test_a_view_that_lies_off_leaves_the_position_of_the_other_two(
     poses = (views.poses[0], replace(views.poses[1], keypoints=keypoints))
     time = np.arange(FRAMES) + DELAY[:, None]
     result = locate(
-        replace(views, poses=(*poses, views.poses[2])), rows, time, restore_side_on=True
+        replace(views, poses=(*poses, views.poses[2])),
+        rows,
+        time,
+        fills=None,
     )
     # cam0's frame F reads the frames F + 1 and F + 2 of cam1. Both are wrong for these.
     lost = np.flatnonzero(result.middles[1].astray[1])
@@ -377,7 +319,7 @@ def test_one_run_names_every_clip_without_two_players(
             cast(MeijiSkeletons, SimpleNamespace(sha256="0" * 64)),
             names,
             tmp_path / "players",
-            restore_side_on=False,
+            fills=None,
         )
 
     with pytest.raises(ValueError, match="first: .*; last: "):
@@ -388,4 +330,77 @@ def test_one_run_names_every_clip_without_two_players(
     assert load_tracked(tmp_path / "players", "good")["rows"].shape == (2, 3, FRAMES)
     manifest = json.loads((tmp_path / "players/manifest.json").read_text())
     assert manifest["version"] == players.VERSION
-    assert manifest["side_on_rule"] is None and manifest["centre_rule"]["off"] == 0.3
+    assert manifest["fills"] is None and manifest["centre_rule"]["off"] == 0.3
+
+
+def test_added_skeletons_bring_back_the_time_and_are_recorded(tmp_path: Path) -> None:
+    whole = observations(missing=(-1, -1))
+    lacking = observations(missing=(1, 30))
+    time = np.arange(FRAMES) + DELAY[:, None]
+    rows = chosen(lacking)
+    rows[1, 0, 12:15] = -1  # the match of the views finds these
+    lost = whole.poses[1].keypoints[chosen(whole)[0, 1, 30]]
+    given = filling.Drawn(
+        VITPOSE_H,
+        np.array([0]),
+        np.array([0]),
+        np.array([1]),
+        np.array([30]),
+        whole.detections[1].boxes_xyxy[chosen(whole)[0, 1, [30]]],
+        lost[None],
+        np.array([[True, False, True]]),
+        np.array([[28, 30]]),
+    )
+    plain = locate(lacking, rows, time, fills=None)
+    result = locate(lacking, rows, time, fills=given)
+    assert plain.undecided[1, 12:15].all() and plain.undecided[0, 29]
+    assert not result.undecided[:, 5:-5].any() and not plain.filled.any()
+    path = tmp_path / "video_001-clip_000.npz"
+    save_tracked(path, result, select_views(result))
+    with np.load(path) as saved:
+        assert saved["joint_valid"][:, 5:-5].all()
+        truth = joints(np.arange(FRAMES)).transpose(1, 0, 2, 3)
+        error = np.linalg.norm(saved["joints"] - truth, axis=-1)
+        assert error[saved["joint_valid"]].max() < 0.005
+        # cam0's frames 28.6 and 29.6 read frame 30 of cam1.
+        assert np.flatnonzero(saved["filled"][0]).tolist() == [28, 29]
+        assert np.flatnonzero(saved["filled"][1]).tolist() == [12, 13, 14]
+        assert saved["rows"][0, 1, 30] == -1 and saved["drawn"][0, 1, 30] == 0
+        assert np.array_equal(saved["rows"], plain.rows)
+        kinds = saved["fill_source"]
+    assert kinds[0, 1, 30] == filling.Source.DRAWN
+    assert (kinds[1, 0, 12:15] == filling.Source.MATCHED).all()
+    assert (kinds > 0).sum() == 4
+
+
+def test_nothing_to_add_changes_nothing() -> None:
+    views = observations(missing=(-1, -1))
+    rows, time = chosen(views), np.arange(FRAMES) + DELAY[:, None]
+    none: np.ndarray = np.zeros(0, np.int64)
+    nothing = filling.Drawn(
+        VITPOSE_H,
+        none,
+        none,
+        none,
+        none,
+        np.zeros((0, 4), np.float32),
+        np.zeros((0, 17, 3), np.float32),
+        np.zeros((0, 3), bool),
+        none.reshape(0, 2),
+    )
+    plain, same = (locate(views, rows, time, fills=f) for f in (None, nothing))
+    assert np.array_equal(plain.rows, same.rows) and not same.filled.any()
+    for name in ("positions", "valid", "inliers", "reprojection_px"):
+        a, b = (getattr(r.people.skeleton, name) for r in (plain, same))
+        assert np.array_equal(a, b)
+
+
+def test_a_pose_model_without_registered_scores_stops_the_run() -> None:
+    views = observations(missing=(-1, -1))
+    poses = tuple(replace(p, model_identity="1" * 64) for p in views.poses)
+    time = np.arange(FRAMES) + DELAY[:, None]
+    with pytest.raises(ValueError, match="No joint scores are registered"):
+        locate(replace(views, poses=poses), chosen(views), time, fills=None)
+    mixed = replace(views, poses=(*views.poses[:2], poses[2]))
+    with pytest.raises(ValueError, match="one pose model"):
+        locate(mixed, chosen(views), time, fills=None)

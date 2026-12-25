@@ -28,12 +28,12 @@ elif [[ ${2:-} == e026 ]]; then
     experiment=e026-vjepa-web
 elif [[ ${2:-} == e028 ]]; then
     # The trials read three clips. Run them first, at the same commit.
-    [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 =~ ^((vjepa|ball|people)(-trial)?|bodies)$ ]] || exit 2
+    [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 =~ ^((vjepa|ball|people)(-trial)?|bodies|fills)$ ]] || exit 2
     minutes=180
     if [[ $3 == *-trial ]]; then minutes=30; fi
     prior=${4:-}
     case "$3" in
-        people|people-trial|bodies)
+        people|people-trial|bodies|fills)
             script=meiji3_people.sh
             args=("$3" "$prior")
             case "$3" in people) minutes=360 ;; *) minutes=45 ;; esac ;;

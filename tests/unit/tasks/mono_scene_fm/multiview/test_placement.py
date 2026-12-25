@@ -15,8 +15,8 @@ from src.tasks.mono_scene_fm.multiview.placement import (
     recorded,
     root_positions,
     same_request,
-    turned,
 )
+from src.tasks.mono_scene_fm.multiview.pose_scores import VITPOSE_H
 from src.tasks.mono_scene_fm.multiview.source import FPS
 from src.tennis_scene.pipeline.components.body.gvhmr import RecoveredBodySegment
 from src.tennis_scene.pipeline.components.body.types import BodyParameters
@@ -167,92 +167,49 @@ def test_a_jump_ends_the_position_and_never_the_body() -> None:
     assert np.array_equal(root[valid], position[valid])
 
 
-def test_the_body_and_the_joints_are_compared_by_their_heading() -> None:
-    def torso(degrees: float) -> np.ndarray:
-        joints = np.zeros((17, 3))
-        side = np.array([np.cos(np.radians(degrees)), np.sin(np.radians(degrees)), 0])
-        joints[[5, 11]], joints[[6, 12]] = 0.2 * side, -0.2 * side
-        joints[[5, 6], 2] = 0.5
-        return joints
-
-    target = np.stack([torso(a) for a in (30, -170, 0, 0)])
-    target[2, 12] = np.nan
-    trace = SimpleNamespace(
-        joints_local=np.stack([torso(0), torso(170), torso(0), np.zeros((17, 3))]),
-        target_joints=target,
-    )
-    found = turned(cast(Any, trace))
-    assert found == pytest.approx([30, 20, 180, 180])
-
-
-def fitted(view: placement.Located, shift: float) -> tuple[Any, list[Any]]:
-    """Every time with joints gets a body, and a value that names the pass."""
-    valid = view.skeleton.valid.any(-1)
-    shape = valid.shape
-    ones: np.ndarray = np.ones((*shape, 3), np.float32)
-    result = SimpleNamespace(
-        position=ones * shift,
-        yaw=ones[..., 0] * shift,
-        global_orient=ones * shift,
-        body_pose=np.repeat(ones, 21, -1) * shift,
-        betas=np.zeros((2, 10), np.float32),
-        smpl_valid=valid,
-        mesh_reprojection_px=ones[..., 0] * shift,
-    )
-    traces = [SimpleNamespace(frames=np.arange(shape[1]), scale=shift) for _ in valid]
-    return result, traces
-
-
-def test_gained_times_are_added_without_moving_any_other_body(
+def test_an_undecided_time_keeps_the_position_without_the_body(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     frames = 8
     shape = (2, frames)
-    passes: list[np.ndarray] = []
 
-    def reconstruct(
-        grouped: Any, raw: Any, skeleton: Any, *_: Any, **settings: Any
-    ) -> Any:
-        passes.append(skeleton.valid.any(-1))
-        result, traces = fitted(
-            cast(Any, SimpleNamespace(skeleton=skeleton)), len(passes) / 100
-        )
-        for player, trace in enumerate(traces):
+    def reconstruct(*_: Any, **settings: Any) -> Any:
+        for player in range(2):
+            trace = SimpleNamespace(frames=np.arange(frames), scale=0.9)
             settings["trace_sink"](player, trace)
-        return result
-
-    def heading(trace: Any) -> np.ndarray:
-        # The body model disagrees at frame 5 of both players.
-        degrees: np.ndarray = np.where(np.arange(frames) == 5, 46.0, 44.0)
-        return degrees
+        ones: np.ndarray = np.ones((*shape, 3), np.float32)
+        return SimpleNamespace(
+            position=ones,
+            yaw=ones[..., 0],
+            global_orient=ones,
+            body_pose=np.repeat(ones, 21, -1),
+            betas=np.zeros((2, 10), np.float32),
+            smpl_valid=np.ones(shape, bool),  # it bridges the undecided times
+            mesh_reprojection_px=ones[..., 0],
+        )
 
     monkeypatch.setattr(placement, "reconstruct_player_bodies", reconstruct)
     monkeypatch.setattr(placement, "recovered", lambda *_: {})
-    monkeypatch.setattr(placement, "turned", heading)
     monkeypatch.setattr(placement, "check_player", lambda *_: {})
     undecided: np.ndarray = np.zeros(shape, bool)
-    undecided[1, 7] = True
-    side_on: np.ndarray = np.full(shape, -1, np.int8)
-    side_on[1, 4:6] = 1
-    gained = side_on >= 0
-    joint_valid = np.repeat(~undecided[..., None], 17, 2)
+    undecided[1, [4, 7]] = True
     middle: np.ndarray = np.ones(shape, bool)
+    middle[1, 7] = False
     uv: np.ndarray = np.zeros((3, frames, 2, 17, 2), np.float32)
     uv[..., 1] = np.linspace(0, 100, 17)  # a player 100 px tall
     data = dict(
         uv=uv,
         confidence=np.full((3, frames, 2, 17), 0.9, np.float32),
-        observed=np.ones((3, frames, 2), bool),
+        observed=np.repeat(~undecided.T[None], 3, 0),
         boxes=np.full((3, frames, 2, 3), 50, np.float32),
         joints=np.ones((*shape, 17, 3), np.float32),
-        joint_valid=joint_valid,
+        joint_valid=np.repeat(~undecided[..., None], 17, 2),
         joint_reasons=np.zeros((*shape, 17), np.uint8),
         inliers=np.ones((2, 3, frames, 17), bool),
         reprojection_px=np.ones((2, 3, frames, 17), np.float32),
         body_camera=np.zeros(2, np.int8),
         undecided=undecided,
-        side_on=side_on,
-        gained=gained,
+        pose_model=np.array(VITPOSE_H),
         hip=np.zeros((*shape, 3), np.float32),
         middle_valid=middle,
     )
@@ -263,22 +220,11 @@ def test_gained_times_are_added_without_moving_any_other_body(
         (),
         cast(placement.BodyGeometryModel, None),
     )
-    # The first pass never sees the gained times.
-    assert np.flatnonzero(~passes[0][1]).tolist() == [4, 5, 7]
-    assert np.flatnonzero(~passes[1][1]).tolist() == [7]
-    assert found["valid"][0].all()
-    assert np.flatnonzero(~found["valid"][1]).tolist() == [5, 7]
-    pass_of = (found["yaw"] * 100).round().astype(int)
-    assert (pass_of[0] == 1).all()
-    assert pass_of[1, found["valid"][1]].tolist() == [1, 1, 1, 1, 2, 1]
-    assert found["scale"].tolist() == pytest.approx([0.01, 0.01])
-    assert np.argwhere(found["gained"]).tolist() == [[1, 4]]
-    # Refused by the body model: the position stays, the joints go.
-    assert found["position_valid"].all()
-    assert not found["joint_valid"][1, [5, 7]].any()
-    assert found["joint_valid"][1, 4].all()
-    second = row["players"][1]
-    assert (second["gained"], second["refused"], second["position_only"]) == (1, 1, 2)
+    assert np.array_equal(found["valid"], ~undecided)
+    assert np.argwhere(~found["position_valid"]).tolist() == [[1, 7]]
+    assert found["position"][1, :7] == pytest.approx(1)
+    assert found["scale"].tolist() == pytest.approx([0.9, 0.9])
+    assert [r["position_only"] for r in row["players"]] == [0, 1]
 
 
 def test_a_joint_that_lies_off_one_view_is_dropped_alone() -> None:
@@ -306,6 +252,7 @@ def test_a_joint_that_lies_off_one_view_is_dropped_alone() -> None:
             uv=uv,
             confidence=np.where(seen[..., None], confidence, 0).astype(np.float32),
             observed=seen,
+            pose_model=np.array(VITPOSE_H),
             boxes=np.full((3, frames, 2, 3), 50, np.float32),
             joints=np.ones((2, frames, 17, 3), np.float32),
             joint_valid=joint_valid,

@@ -117,7 +117,11 @@ NPZ の先頭の軸は時刻の基準にしたカメラ `B`（そのカメラの
 | `people.py` | `observe` は人物検出・骨格・外見、`recover` は HMR2 と GVHMR。標準再構成の部品をそのまま使う | GPU |
 | `compare.py` | `observe --match` の結果を match_001 の保存済みの結果と比べる | CPU |
 | `players.py` | 3台の対応づけと2段の三角測量、体を推定するカメラの選択。`undecided` の時刻には関節がない | CPU |
-| `handedness.py` | 2D骨格の左右の取り違えを、教師の側だけで直す。決められない時刻は `undecided` にする。`players` が使う。真横に写るカメラだけ左右の中点を使う形（`side_on`）は、試して不合格 | CPU |
+| `handedness.py` | 2D骨格の左右の取り違えを、教師の側だけで直す。決められない時刻は `undecided` にする。`players` が使う | CPU |
+| `pose_scores.py` | 2D関節を数える信頼度のしきい値を、骨格のモデルごとに登録する。**登録のないモデルの骨格では止まる** | — |
+| `fill_boxes.py` | 1台だけでは骨格がない時刻に、ほかの台と前後の時刻の3Dから枠を描く。その台の観測は使わない | CPU |
+| `fill_poses.py` | 描いた枠を、標準の骨格の部品に検出として渡して読む。保存済みの検出も一緒に読み直し、同じ値にならなければ書き出さない | GPU |
+| `filling.py` | 1台だけでは骨格がない時刻に骨格を足す。先に、ほかの2台との対応づけで見つかった検出、次に、描いた枠の骨格（`--fills`）。足した後に3台の体幹が合わなければ外す。何をどこに足したかを残す。`players` が使う | CPU |
 | `middles.py` | 左右の名前が要らない、腰と肩の中点の3D。ほかの2台から外れたカメラ（`astray`）も見つける。`players` が使う | CPU |
 | `disagreement.py` | 3D関節が、どれかのカメラの2D関節から外れているかの判定。`placement` は関節を外すのに、[確認ページ](#3dの品質を見る確認ページ)は見直す時刻を示すのに使う | CPU |
 | `placement.py` | 体を cam0 の時刻へ移して配置する。2D から外れた関節は当てはめにも教師にも使わない。体のない時刻にも、腰の中点から骨盤の位置だけを置く（`position_valid`）。manifest に段ごとの再投影誤差・足首・骨の長さを残す | CPU |
@@ -132,10 +136,12 @@ NPZ の先頭の軸は時刻の基準にしたカメラ `B`（そのカメラの
 M="src.tasks.mono_scene_fm.multiview"; V=(--videos "$VIDEOS" --videos-sha256 "$VIDEOS_SHA")
 python -m $M.rectify --root "$DATA" --balls "$BALLS" --output "$VIDEOS"
 python -m $M.inputs "${V[@]}" --output "$INPUTS"
-# GPU: scripts/meiji/submit.sh submit e028 vjepa|ball|people|bodies（-trial は3クリップ）
+# GPU: scripts/meiji/submit.sh submit e028 vjepa|ball|people|bodies|fills（-trial は3クリップ）
 python -m $M.compare "$RUN/match/match_001-clip_063" --data "$DATA/data" --skeletons "$MATCH_SKELETONS" --aflink "$AFLINK" --output "$REPORT"
 python -m $M.skeletons --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --output "$SKELETONS"
-python -m $M.players "${V[@]}" --inputs "$INPUTS" --skeletons "$SKELETONS" --stores "$OBSERVATIONS" --balls "$BALLS" --side-on leave-out --output "$PLAYERS"
+python -m $M.fill_boxes "${V[@]}" --inputs "$INPUTS" --skeletons "$SKELETONS" --stores "$OBSERVATIONS" --balls "$BALLS" --output "$FILL_BOXES"
+# GPU: FILL_BOXES をサーバーの fill-boxes に置き、submit e028 fills。結果の drawn/ が DRAWN
+python -m $M.players "${V[@]}" --inputs "$INPUTS" --skeletons "$SKELETONS" --stores "$OBSERVATIONS" --balls "$BALLS" --fills "$DRAWN" --output "$PLAYERS"
 python -m $M.placement "${V[@]}" --players "$PLAYERS" --recovered-from "$RECOVERED_FROM" --bodies "$GVHMR" --balls "$BALLS" --output "$BODIES"
 python -m $M.agreement --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --skeletons "$SKELETONS" --players "$PLAYERS" --output "$REPORT"
 python -m $M.teacher --inputs "$INPUTS" --bodies "$BODIES" --balls "$BALLS" --events "$EVENTS" --output "$TEACHER"
@@ -148,6 +154,9 @@ python -m $M.ball_check --inputs "$INPUTS" --found "$BALLS_2D" --balls "$BALLS" 
 
 `RECOVERED_FROM` は、GVHMR に渡した `players` の版。`placement` は、体を推定したカメラ・映像の切れ方・2D関節が `PLAYERS` と同じことを確かめ、違えば止まる。
 同じなら、左右や位置の規則だけを替えた版に、GVHMR をやり直さずに同じ体を使える。
+
+`players` の NPZ では、`rows` は検出の行番号のままで、描いた枠の骨格を使った所は −1。その行番号は `drawn`（`--fills` のファイルの中の番号）にある。
+由来は `fill_source`（0 検出、1 対応づけで見つけた検出、2 描いた枠）、足した骨格を読んだ cam0 の時刻は `filled`。`--without-fills` なら何も足さない。
 
 体のない時刻の位置は、**骨盤の損失だけ**に使う（`player_pelvis_weight`、`player_position_smoothed`）。採点には入らない。規則と、その合否は E028 にある。
 
