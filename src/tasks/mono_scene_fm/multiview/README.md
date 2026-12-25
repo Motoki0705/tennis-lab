@@ -103,6 +103,7 @@ NPZ の先頭の軸は時刻の基準にしたカメラ `B`（そのカメラの
 | `rectify.py` | 歪みなしの 1920×1080 映像と仮想カメラ。以後はこの映像だけを読む | CPU |
 | `inputs.py` | カメラ・時刻の表。学習と同じ読み方。**manifest の SHA-256 はコードに固定** | CPU |
 | `ball2d.py` | 球の2D。`detect` は i935 と a1024 を同時に求め、`build` で方式ごとの版にする | GPU・CPU |
+| `ball_check.py` | 球の2Dが、球の3D教師の投影に当たる割合を、収録・クリップ・カメラ別に数える | CPU |
 | `people.py` | `observe` は人物検出・骨格・外見、`recover` は HMR2 と GVHMR。標準再構成の部品をそのまま使う | GPU |
 | `compare.py` | `observe --match` の結果を match_001 の保存済みの結果と比べる | CPU |
 | `players.py` | 3台の対応づけと2段の三角測量、体を推定するカメラの選択 | CPU |
@@ -123,7 +124,8 @@ python -m $M.placement "${V[@]}" --players "$PLAYERS" --bodies "$GVHMR" --balls 
 python -m $M.skeletons --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --output "$SKELETONS"
 python -m $M.agreement --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --skeletons "$SKELETONS" --players "$PLAYERS" --output "$REPORT"
 python -m $M.teacher --inputs "$INPUTS" --bodies "$BODIES" --balls "$BALLS" --points "$POINTS" --output "$TEACHER"
-python -m $M.ball2d build --inputs "$INPUTS" --detections "$DETECTIONS" --method i935 --output "$BALLS_2D"
+python -m $M.ball2d build --inputs "$INPUTS" --detections "$DETECTIONS" --method i935 --output "$BALLS_2D/balls-i935"  # a1024 も同じ
+python -m $M.ball_check --inputs "$INPUTS" --found "$BALLS_2D" --balls "$BALLS" --points "$POINTS" --output "$REPORT"
 ```
 
 サーバーの gpu キューは1ホスト1スロットなので、ジョブは必ず `--cpus 1` で投入する（2以上は始まらない）。並列数は `meiji3_people.sh` と `people.THREADS` に明示する。
