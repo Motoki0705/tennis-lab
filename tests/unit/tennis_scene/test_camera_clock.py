@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from src.tennis_scene.camera_clock import (
     CameraClock,
     ClockClip,
+    ClockStatus,
     estimate_camera_clock,
     sample_between_frames,
     synchronized_frame_times,
@@ -186,6 +187,34 @@ def test_unconfirmed_clocks_keep_every_view_in_its_own_frame() -> None:
         pixels = np.stack([camera.project(points)[0] for camera in CAMERAS]) + noise
         still.append(replace(clip, frame_times=same, uv=pixels))
     assert status(still) == "not_improved"
+
+
+def test_shared_footage_ends_when_no_second_view_filmed_the_last_instants() -> None:
+    # The last two views run two frames late, so their footage ends two frames early.
+    delay = (0.0, 0.0, 2 / FPS, 2 / FPS)
+    ids = tuple(camera.camera_id for camera in CAMERAS)
+
+    def shared(seen: list[list[int]], status: ClockStatus = "applied") -> int:
+        line = delay if status == "applied" else (0.0,) * 4
+        clock = CameraClock(ids, status, line, (0.0,) * 4, {})
+        visible: NDArray[np.bool_] = np.zeros((4, 90), dtype=np.bool_)
+        for view, frames in enumerate(seen):
+            visible[view, frames] = True
+        return clock.for_clip(manifest(0)).shared_frames(visible)
+
+    every, none = list(range(90)), list[int]()
+    applied = CameraClock(ids, "applied", delay, (0.0,) * 4, {}).for_clip(manifest(0))
+    end = int(np.flatnonzero(np.isfinite(applied.frame_positions()[2]))[-1]) + 1
+    assert 86 <= end <= 88
+    # Two late views, or one of them with a view in time, cannot show the last instants.
+    assert shared([none, none, every, every]) == end
+    assert shared([every, none, every, none]) == end
+    # Two views in time can, and views in their own frames always can.
+    assert shared([every, every, every, every]) == 90
+    assert shared([none, none, every, every], "insufficient_data") == 90
+    # A view that lost the ball is missing data, not the end of the footage.
+    assert shared([every, none, every[:-1], none]) == 90
+    assert shared([every[:50], none, every[:50], none]) == 90
 
 
 def test_sampling_never_crosses_missing_frames_or_the_clip_ends() -> None:

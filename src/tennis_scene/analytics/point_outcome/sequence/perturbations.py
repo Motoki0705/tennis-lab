@@ -107,7 +107,8 @@ def edit_ball(
     samples = BallSamples(track.positions, track.valid, track.valid)
     changed = uniform_missing(samples, case.strength, case.rng(ordinal))
     edited = BallTrajectory(
-        changed.positions, changed.available, track.fps, track.event_coverage
+        changed.positions, changed.available, track.fps, track.event_coverage,
+        shared_frames=track.shared_frames,
     )
     edited.positions.flags.writeable = False
     edited.valid.flags.writeable = False

@@ -199,6 +199,8 @@ class BallTrajectory:
     event_coverage: BoolArray | None = None
     estimated: BoolArray | None = None
     refinement_gaps: tuple[tuple[int, int, str], ...] = ()
+    # Later frames lie after the footage that the views of the ball have in common.
+    shared_frames: int | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -224,6 +226,13 @@ class BallTrajectory:
         if any(not 0 <= start < stop <= len(self.valid) or not reason
                for start, stop, reason in self.refinement_gaps):
             raise ValueError("Invalid unconfirmed contact refinement window")
+        if self.shared_frames is not None and not 0 < self.shared_frames <= len(self.valid):
+            raise ValueError("Shared footage must end within the trajectory")
+
+    @property
+    def last_shared_frame(self) -> int:
+        """The end of the clip for rules that require the ball in view until the end."""
+        return (len(self.valid) if self.shared_frames is None else self.shared_frames) - 1
 
     def source(self, frames: Sequence[int]) -> GeometrySource:
         if self.estimated is not None and self.estimated[list(frames)].any():

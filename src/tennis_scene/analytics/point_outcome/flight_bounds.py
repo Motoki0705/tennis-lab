@@ -93,10 +93,11 @@ def continuous_motion(
     uncertainty. Ground motion can change vertical speed at a low bounce, but
     a horizontal direction or speed break still requires an explanation.
     """
-    centers = np.arange(max(1, first), min(last + 1, len(track.valid) - 1))
+    end = track.last_shared_frame
+    centers = np.arange(max(1, first), min(last + 1, end))
     if not len(centers):
         return False
-    spans = np.minimum(window, np.minimum(centers, len(track.valid) - 1 - centers))
+    spans = np.minimum(window, np.minimum(centers, end - centers))
     positions = track.positions.astype(np.float64, copy=False)
     before, middle, after = (
         positions[centers - spans],
