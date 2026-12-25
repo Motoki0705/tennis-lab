@@ -6,10 +6,11 @@ import json
 import multiprocessing
 import os
 import signal
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
+from functools import partial
 from multiprocessing.connection import Client, Listener
 from pathlib import Path
 from threading import Event
@@ -515,3 +516,51 @@ def test_prepared_artifacts_require_unchanged_bytes_and_reuse_immutable_destinat
         second.run()
     assert first.plan.references == second.plan.references
     assert len(list(original.root.glob("components/number/*/number.json"))) == 1
+
+
+def _meet(directory: Path, number: int, partner: int) -> tuple[int, int]:
+    """Return once the partner runs too, so that two calls must overlap."""
+    (directory / str(number)).touch()
+    wait_until((directory / str(partner)).exists, seconds=20)
+    return number, os.getpid()
+
+
+def test_stream_keeps_the_order_and_reads_no_further_than_asked(tmp_path: Path) -> None:
+    read: list[int] = []
+
+    def work() -> Iterator[tuple[str, Callable[[], tuple[int, int]]]]:
+        for number in range(6):
+            read.append(number)
+            yield f"item {number}", partial(_meet, tmp_path, number, number ^ 1)
+
+    processes = set()
+    with time_limit(60), CpuPool(2, threads=1) as pool:
+        for expected, (kept, (number, pid)) in enumerate(pool.stream(("clip", "fits"), work(), ahead=2)):
+            assert (kept, number) == (f"item {expected}", expected)
+            assert len(read) <= expected + 2
+            processes.add(pid)
+    assert read == list(range(6))
+    assert len(processes) == 2 and os.getpid() not in processes
+
+
+def _record_and_sleep(pid_file: Path) -> None:
+    pid_file.write_text(str(os.getpid()))
+    Event().wait(300)
+
+
+def _fail_beside(pid_file: Path) -> None:
+    wait_until(lambda: pid_file.exists() and bool(pid_file.read_text()), seconds=20)
+    raise ValueError("no court in this crop")
+
+
+def test_failure_in_a_stream_ends_the_other_workers(tmp_path: Path) -> None:
+    pid_file = tmp_path / "pid"
+    work = [(None, partial(call, pid_file)) for call in (_fail_beside, _record_and_sleep)]
+    with (
+        time_limit(60),
+        pytest.raises(ValueError, match="no court in this crop"),
+        CpuPool(2, threads=1) as pool,
+    ):
+        for _ in pool.stream(("clip", "fits"), work, ahead=2):
+            pytest.fail("A failed call has no result")
+    assert not running(int(pid_file.read_text()))

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TypeAlias, TypedDict
+from typing import TypeAlias, TypedDict, cast
 
 import cv2
 import numpy as np
@@ -14,6 +14,24 @@ from scipy.spatial import cKDTree
 from src.utils.geometry.image_size import ResizeMapping
 
 FloatArray: TypeAlias = NDArray[np.float64]
+
+
+def exact_distances(mask: NDArray[np.uint8]) -> NDArray[np.float32]:
+    """Distance of every pixel to the nearest zero, the same in every process.
+
+    With one thread, or below 16,384 pixels, OpenCV would switch to IPP. Its distances
+    are less exact and change with the memory address of the mask, and a court fit
+    amplifies that.
+    """
+    used = cv2.ipp.useIPP()
+    cv2.ipp.setUseIPP(False)
+    try:
+        return cast(
+            "NDArray[np.float32]",
+            cv2.distanceTransform(mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE),
+        )
+    finally:
+        cv2.ipp.setUseIPP(used)
 
 
 class LineDiagnostics(TypedDict):
@@ -77,7 +95,7 @@ class LineEvidence:
         else:
             raise ValueError("A LINE map of another size needs its mapping to image pixels")
         mask = (resized >= threshold).astype(np.uint8)
-        interior = cv2.distanceTransform(mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+        interior = exact_distances(mask)
         ridge = (interior > 0) & (interior >= maximum_filter(interior, size=3))
         ys, xs = np.nonzero(ridge)
         if len(xs) < 16 or mask.mean() > 0.25:
@@ -95,9 +113,7 @@ class LineEvidence:
         )
         # Equally spaced in deterministic raster order; never random subsampling.
         chosen = np.linspace(0, len(xs) - 1, min(len(xs), max_observations)).astype(int)
-        distance = cv2.distanceTransform(
-            (~ridge).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE
-        ).astype(np.float64)
+        distance = exact_distances((~ridge).astype(np.uint8)).astype(np.float64)
         # All ridge points define the distance/tangent field. The reverse term
         # uses the bounded subset only, with its original sigmoid probabilities.
         return cls(

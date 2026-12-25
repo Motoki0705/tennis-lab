@@ -127,12 +127,13 @@ from src.utils.io import json_value, write_json_atomic
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
 from src.utils.video import VideoInfo, VideoWriter, read_video_frame
+from tests.support.tasks.court_detection.inference.unified_predictor_fixtures import (
+    geometry_prediction,
+    known_court_predictor,
+)
 from tests.support.tennis_scene.clip_stages import CallingThreadPool
 from tests.support.tennis_scene.pipeline.auto_pipeline import materialize_assets
 from tests.support.tennis_scene.video_dataset import write_clip_metadata
-from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
-    geometry_prediction,
-)
 from tests.unit.tennis_scene.multiview_pose.test_reconstruct import (
     cameras,
     observed_inputs,
@@ -336,7 +337,8 @@ def _camera_fixture(monkeypatch, calls):
         external_ball_geometry, "require_accepted_courts", lambda *_: None
     )
     monkeypatch.setattr(reconstruction, "read_saved_inputs", pose_inputs)
-    monkeypatch.setattr(clip_stages, "CpuPool", CallingThreadPool)
+    for module in (clip_stages, geometry_stage):
+        monkeypatch.setattr(module, "CpuPool", CallingThreadPool)
     return oriented
 
 
@@ -573,7 +575,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "cpu",
         "float32",
         {},
-        lambda: SimpleNamespace(predict=predict),
+        lambda: known_court_predictor(predict),
     )
     monkeypatch.setattr(
         geometry_stage.CourtKPModule, "model_specs", lambda _: {"court": court_model}

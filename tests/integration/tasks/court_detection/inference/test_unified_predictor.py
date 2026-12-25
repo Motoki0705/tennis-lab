@@ -167,8 +167,17 @@ def test_hybrid_receives_one_forward_original_pixel_kp_and_native_line(
         return result
 
     monkeypatch.setattr(module, "estimate_hybrid_homography", fit)
-    result = predictor.predict(Image.new("RGB", (31, 17)))
+    image = Image.new("RGB", (31, 17))
+    deferred = predictor.predict(image, postprocess="none", heads=("kp", "line"))
+    assert deferred.homography is None and not captured
+    assert predictor.hybrid_fit(deferred).run() is not None
+    later = dict(captured)
+    model.calls = 0
+    result = predictor.predict(image)
     assert model.calls == 1
+    assert later.keys() == captured.keys()
+    for name, value in captured.items():
+        np.testing.assert_equal(later[name], value)
     assert captured["image_size_hw"] == (17, 31)
     native_h, native_w = captured["line"].shape
     np.testing.assert_allclose(
