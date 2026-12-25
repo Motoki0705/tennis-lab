@@ -14,7 +14,19 @@ resident_units = [
   "data/tennis_multiview/matches/match_001",
 ]
 # Exact absolute E: counterparts only; these references are not managed units.
-unmanaged_data_links = ["data/synthetic_data_generation"]
+# Matches kept only on E:. match_001 is a resident unit above.
+unmanaged_data_links = [
+  "data/synthetic_data_generation",
+  "data/tennis_multiview/matches/match_002",
+  "data/tennis_multiview/matches/match_003",
+  "data/tennis_multiview/matches/match_004",
+  "data/tennis_multiview/matches/match_005",
+  "data/tennis_multiview/matches/match_006",
+  "data/tennis_multiview/matches/match_007",
+  "data/tennis_multiview/matches/match_008",
+  "data/tennis_multiview/matches/match_009",
+  "data/tennis_multiview/matches/match_010",
+]
 # Persistent worktree outputs live only on E: (D: capacity, 2026-11-22). D: keeps
 # `.worktree-outputs` as a symlink to its exact E: counterpart; these outputs are
 # never mirror/evict/hydrate units, and hardlinks between them and D: data fail.

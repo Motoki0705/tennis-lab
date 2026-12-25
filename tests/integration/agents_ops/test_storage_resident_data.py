@@ -66,6 +66,13 @@ def test_resident_and_reference_configuration_is_explicit(
     assert config.external_links == ("data/synthetic_data_generation",)
 
 
+def shipped_policy(lab: Lab, tmp_path: Path) -> Any:
+    config_file = tmp_path / "deployed.toml"
+    shipped = (OPS / "storage_tier/config.toml").read_text()
+    config_file.write_text(shipped.replace('"/mnt/wsl/tennis-data"', json.dumps(str(lab.config.mount))))
+    return lab.layout.Config.load(lab.config.repo, config_file)
+
+
 def test_shipped_policy_scans_match_as_one_resident_unit(lab: Lab, tmp_path: Path) -> None:
     path = "data/tennis_multiview/matches/match_001"
     for base in (lab.config.repo, lab.config.mirror):
@@ -74,10 +81,7 @@ def test_shipped_policy_scans_match_as_one_resident_unit(lab: Lab, tmp_path: Pat
         (match / "match.json").write_text("{}\n")
     archive = lab.config.mirror / "archive/tennis-recordings"
     archive.mkdir(parents=True)
-    config_file = tmp_path / "deployed.toml"
-    shipped = (OPS / "storage_tier/config.toml").read_text()
-    config_file.write_text(shipped.replace('"/mnt/wsl/tennis-data"', json.dumps(str(lab.config.mount))))
-    policy = lab.layout.Config.load(lab.config.repo, config_file)
+    policy = shipped_policy(lab, tmp_path)
     engine = lab.module.Engine(policy, mount_check=lambda config: None)
 
     code, report = engine.run("scan", [], dry_run=True)
@@ -85,6 +89,34 @@ def test_shipped_policy_scans_match_as_one_resident_unit(lab: Lab, tmp_path: Pat
     assert code == 0 and report["layout_errors"] == [], report
     assert report["units"] == [{"unit": path, "kind": "resident", "local": True, "mirror": True}]
     assert report["unmanaged_links_D"] == []
+
+
+def test_shipped_policy_keeps_other_matches_on_the_mirror_only(lab: Lab, tmp_path: Path) -> None:
+    matches = "data/tennis_multiview/matches"
+    policy = shipped_policy(lab, tmp_path)
+    linked = [path for path in policy.external_links if path.startswith(f"{matches}/")]
+    assert linked and f"{matches}/match_001" not in linked
+    for base in (lab.config.repo, lab.config.mirror):
+        (base / matches / "match_001").mkdir(parents=True)
+        (base / matches / "match_001/match.json").write_text("{}\n")
+    for path in linked:
+        (lab.config.mirror / path / "raw").mkdir(parents=True)
+        (lab.config.mirror / path / "raw/cam0.mp4").write_bytes(b"video")
+        (lab.config.repo / path).symlink_to(lab.config.mirror / path, target_is_directory=True)
+    engine = lab.module.Engine(policy, mount_check=lambda config: None)
+
+    code, report = engine.run("cycle", [], dry_run=True)
+
+    assert code == 0 and report["layout_errors"] == [], report
+    assert [record["path"] for record in report["unmanaged_links_D"]] == linked
+    found = lab.layout.discover(policy, lab.config.repo)
+    assert [unit.path for unit in found.units] == [f"{matches}/match_001"]
+
+    undeclared = f"{matches}/match_999"
+    (lab.config.mirror / undeclared).mkdir()
+    (lab.config.repo / undeclared).symlink_to(lab.config.mirror / undeclared, target_is_directory=True)
+    with pytest.raises(lab.filesystem.StorageError, match=f"undeclared unmanaged data link: {undeclared}"):
+        engine.run("scan", [], dry_run=True)
 
 
 @pytest.mark.parametrize(

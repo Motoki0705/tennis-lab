@@ -52,6 +52,8 @@ D: 和 E: 的 `data/tennis_multiview/` 直属目录仅为 `matches/`。使用
 仅在 E: 保存的录像放在 E: 对应 checkout 路径下的 `archive/tennis-recordings/`，该归档位于 storage-tier 的扫描范围之外。
 
 `unmanaged_data_links` 在 [config.toml](config.toml) 中列出允许的 D: 到 E: 引用。
+`match_002` 及以后的比赛只在 E: 上保存视频。新增比赛时，先在 E: 创建其目录，在此声明并部署配置，
+然后在 D: 的 `matches/` 下创建 symlink。
 dataset、常驻和引用的边界彼此独立。
 
 已有引用必须为symlink，链接文本与 `Config.mirror / relative_path` 的**绝对路径完全一致**；

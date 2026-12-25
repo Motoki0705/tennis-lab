@@ -22,7 +22,7 @@ _FIELD_LABELS = {
     "global_start_sec": "開始",
     "global_end_sec": "終了",
     "num_frames": "長さ",
-    "cameras": "カメラの時差か元動画",
+    "cameras": "カメラの時差・元動画・レンズの校正",
     "camera_ids": "カメラの構成",
 }
 

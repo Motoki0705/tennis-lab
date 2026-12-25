@@ -8,6 +8,7 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
 1. `data/tennis_multiview/matches/match_NNN/raw/` に `cam0.mp4` から順に元映像を置きます。
    [Human Annotation](human_annotation/README.md) で同期、ポイント区間、スコアを保存します。
    試合の入力は `match.json`、`raw/`、`human_annotation/{sync,clips,score}.json` です。
+   歪みの大きいカメラには、[レンズの校正](human_annotation/README.md#レンズの歪みの補正) `camera_calibration.json` も置きます。
    統計まで進める場合、入力ファイルや選択した区間のスコアが揃うまで終了値3で待機します。
    理由は出力先の隣の `.match_NNN-build/human-inputs.json` に残ります。入力を保存して同じコマンドを再実行します。
 2. 同じ試合 ID を持つ別の出力先を指定し、端末から次のコマンドを実行します。
@@ -32,6 +33,7 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
    `gpt-6.2-sol` が既定です。比較基準には `--annotation-model gpt-6.1-sol` を指定できます。
    effort は `worker-decision.toml` の `max` を使います。
    モデルを変える場合は別の出力先を指定します。
+   注釈が済んでいるクリップは `--annotations` で[取り込めます](match_pipeline/README.md#済んだ注釈を取り込む)。この場合、Codex は起動しません。
    同一の試合ルートに元映像もコピーするため、出力先に元映像と全段の成果物を置ける容量が必要です。
    `--annotation-parallel` は同時に注釈するクリップの上限です。既定は10です。
    `--clip-workers` は、クリップごとの CPU の段を進めるプロセスの数です。既定は CPU のスレッド数の半分です。結果は変わりません。
@@ -110,6 +112,7 @@ GPU のメモリに空きがない間は、理由を表示して待ちます。�
 カメラの時計の速さが違うと、同じ番号のフレームでも撮影時刻が数フレームずれます。
 `camera_clock` 段は、書き出しの丸めを `clip.json` から計算し、残りのずれを試合ごとに1回、注釈ボールから推定します。
 モデルはカメラごとの直線（開始時のずれと速さの差）で、`observed` の位置だけを使います。
+試合に[校正](human_annotation/README.md#レンズの歪みの補正) `camera_calibration.json` がある場合は、推定せず、校正で測った時計を使います（`report.method` は `camera_calibration`）。
 
 - **時刻の基準**は先頭のカメラです。3Dの各フレームはそのカメラの撮影時刻を表し、イベントのフレーム番号もそのまま使います。
 - **三角測量**では、他のカメラの2Dを前後の2フレームから直線で補間します。どちらかが欠測のとき、クリップの外になるとき、

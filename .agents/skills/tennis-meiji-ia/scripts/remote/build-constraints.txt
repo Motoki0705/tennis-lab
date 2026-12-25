@@ -2,3 +2,6 @@
 setuptools==83.0.0 --hash=sha256:29b23c360f22f414dc7336bb39178cc7bcbf6021ed2733cde173f09dba19abb3
 wheel==0.48.0 --hash=sha256:3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab
 packaging==26.0 --hash=sha256:b36f1fef9334a5588b4166f8bcd26a14e521f2b55e6b9de3aaa80d3ff7a37529
+# The TensorRT source packages need pip, and wheel-stub fetches NVIDIA's wheel of the locked version.
+pip==26.3.1 --hash=sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb
+wheel-stub==0.5.0 --hash=sha256:debb507277eb5793dcfa8e92f1f41ba4b93f7db05035725b5780cb6bcb444f3f

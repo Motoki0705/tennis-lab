@@ -84,7 +84,13 @@ def input_snapshot(
     raw = tuple(
         p for p in sorted(layout.raw_dir.rglob("*")) if not p.is_dir() or p.is_symlink()
     )
-    inputs = {path: layout.relative(path) for path in (*layout.annotation_files, *raw)}
+    # The calibration decides what the clips show, so it is an input like the videos.
+    calibration = layout.camera_calibration_json
+    optional = (calibration,) if calibration.exists() else ()
+    inputs = {
+        path: layout.relative(path)
+        for path in (*layout.annotation_files, *optional, *raw)
+    }
     for path, relative in inputs.items():
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"Match input must be a regular file: {relative}")
@@ -123,18 +129,19 @@ def prepare_inputs(
     project: HumanAnnotationProject,
     files: dict[str, str],
 ) -> StageResult:
-    raw = {
+    calibration = output.relative(output.camera_calibration_json)
+    copied = {
         output.root / relative: digest
         for relative, digest in files.items()
-        if relative.startswith("raw/")
+        if relative.startswith("raw/") or relative == calibration
     }
 
     def copy(destination: Path) -> None:
         original = source.root / output.relative(destination)
-        copy_verified(original, destination, raw[destination], output)
+        copy_verified(original, destination, copied[destination], output)
 
     with ThreadPoolExecutor(4) as threads:
-        list(threads.map(copy, raw))
+        list(threads.map(copy, copied))
 
     remapped = replace(
         project,
@@ -169,7 +176,8 @@ def prepare_inputs(
         )
         write_json_atomic(output.evaluation_splits_json, splits.model_dump(mode="json"))
     return StageResult(
-        (*output.annotation_files, output.evaluation_splits_json, *raw), digests=raw
+        (*output.annotation_files, output.evaluation_splits_json, *copied),
+        digests=copied,
     )
 
 
