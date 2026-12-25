@@ -29,7 +29,6 @@
     "radix-ui": "^1.8.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "recharts": "^3.11.3",
     "server-only": "^0.0.1",
     "shadcn": "^4.24.1",
     "three": "^0.187.0",
