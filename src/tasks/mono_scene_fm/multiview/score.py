@@ -2,7 +2,7 @@
 
 The inputs are single-view, as for match_001. The teacher is a proposal. The model
 saw none of these recordings, but the i935 ball detector was trained on video_002
-and its epoch was selected on video_000: judge the ball on video_001.
+and its epoch was selected on video_000. Report every recording by itself.
 """
 
 from __future__ import annotations

@@ -1,11 +1,18 @@
 """Bodies on cam0's clock, and the numbers that expose a bad clip."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
-from src.tasks.mono_scene_fm.multiview.placement import body_checks, on_reference_clock
+from src.tasks.mono_scene_fm.multiview.placement import (
+    body_checks,
+    on_reference_clock,
+    recorded,
+)
 from src.tennis_scene.pipeline.components.body.gvhmr import RecoveredBodySegment
 from src.tennis_scene.pipeline.components.body.types import BodyParameters
+from src.utils.io import save_json
 
 
 def segment() -> RecoveredBodySegment:
@@ -61,3 +68,11 @@ def test_checks_report_feet_and_uneven_bones() -> None:
     assert (shin["left_m"], shin["right_m"]) == pytest.approx((0.40, 0.44))
     assert shin["asymmetry"] == pytest.approx(0.04 / 0.42)
     assert shin["spread_m"] == pytest.approx(0, abs=1e-9)
+
+
+def test_bodies_of_another_version_of_the_players_are_refused(tmp_path: Path) -> None:
+    clips = [dict(clip="video_001-clip_000", sha256="3" * 64)]
+    save_json(dict(players_sha256="1" * 64, clips=clips), tmp_path / "manifest.json")
+    assert recorded(tmp_path, "1" * 64) == {"video_001-clip_000": "3" * 64}
+    with pytest.raises(ValueError, match="another version of the players"):
+        recorded(tmp_path, "2" * 64)

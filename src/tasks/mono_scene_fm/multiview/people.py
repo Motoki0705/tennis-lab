@@ -257,6 +257,8 @@ def recover(
     selections: Mapping[str, BodyViewSelectionOutput],
     runtime: PipelineRuntimeConfig,
     output: Path,
+    *,
+    players_sha256: str,
 ) -> None:
     """HMR2 for all clips, then GVHMR, so that one model is resident at a time."""
     videos.verify(selections)
@@ -286,7 +288,10 @@ def recover(
                 files.append(dict(clip=name, sha256=file_sha256(path)))
         save_json(
             dict(
-                videos_sha256=videos.sha256, code_sha256=implementation(), clips=files
+                videos_sha256=videos.sha256,
+                players_sha256=players_sha256,
+                code_sha256=implementation(),
+                clips=files,
             ),
             pending / "manifest.json",
         )
@@ -331,7 +336,8 @@ def main() -> None:
     from .players import read_selection
 
     selections = {name: read_selection(args.players, name, videos) for name in names}
-    recover(videos, selections, runtime, args.output)
+    digest = file_sha256(args.players / "manifest.json")
+    recover(videos, selections, runtime, args.output, players_sha256=digest)
 
 
 if __name__ == "__main__":

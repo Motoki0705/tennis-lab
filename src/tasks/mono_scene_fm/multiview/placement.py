@@ -303,9 +303,12 @@ def cpu_geometry(workspace: Path, external: Path, checkpoints: Path) -> SmplGeom
     return SmplGeometry(replace(people, runtime=replace(people.runtime, device="cpu")))
 
 
-def recorded(directory: Path) -> Mapping[str, str]:
+def recorded(directory: Path, players_sha256: str) -> Mapping[str, str]:
+    """Digest of each body file. All must come from this version of the players."""
     path = directory / "manifest.json"
     doc: dict[str, Any] = FileRef(path, file_sha256(path)).read_json()
+    if doc["players_sha256"] != players_sha256:
+        raise ValueError(f"{directory}: recovered from another version of the players")
     return {r["clip"]: r["sha256"] for r in doc["clips"]}
 
 
@@ -318,7 +321,8 @@ def build(
     geometry: BodyGeometryModel,
     output: Path,
 ) -> None:
-    hashes = recorded(bodies)
+    players_sha256 = file_sha256(players / "manifest.json")
+    hashes = recorded(bodies, players_sha256)
     rows = []
     with publish(output) as pending:
         for name in names:
@@ -338,7 +342,7 @@ def build(
         save_json(
             dict(
                 videos_sha256=videos.sha256,
-                players_sha256=file_sha256(players / "manifest.json"),
+                players_sha256=players_sha256,
                 bodies_sha256=file_sha256(bodies / "manifest.json"),
                 balls_sha256=file_sha256(balls / "manifest.json"),
                 code_sha256=file_sha256(Path(__file__)),
