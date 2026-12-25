@@ -1,4 +1,4 @@
-"""Shot pose pages and skeleton details served from the saved analytics rows."""
+"""Shot pose pages served from the saved analytics rows."""
 
 from __future__ import annotations
 
@@ -21,7 +21,6 @@ from src.tennis_web.backend.schemas import EstimationSource, ShotPoseQuery
 from src.tennis_web.backend.shot_pose import (
     CourtEnd,
     CourtEnds,
-    shot_pose_detail,
     shot_pose_page,
 )
 from src.tennis_web.tests.api_support import approve_for_matches, web_client
@@ -211,33 +210,6 @@ def test_empty_pages_name_why_there_is_no_pose() -> None:
         assert page.unavailable_reason == reason and page.rows == [] and page.groups == []
 
 
-def test_detail_draws_the_skeleton_in_the_shot_list_court_frame() -> None:
-    clips, rows = _saved()
-    row = rows[1]
-    detail = shot_pose_detail(row, clips[1], generation="g", source=SOURCE, names={}, ends=_ends(1), geometries={})
-    sequence = detail.sequence
-    assert sequence is not None and detail.shot.sequence_missing_reason is None
-    skeleton = row["skeleton_json"]
-    assert (sequence.fps, sequence.contact_frame, sequence.start_frame) == (30, 40, 28)
-    assert len(sequence.frames) == len(sequence.ball) == 19
-    assert sequence.contact_window is not None
-    assert (sequence.contact_window.start, sequence.contact_window.end) == (-2 / 30, 2 / 30)
-    contact = sequence.frames[12]
-    assert contact.t == 0 and sequence.frames[0].t == pytest.approx(-0.4)
-    assert sequence.frames[-1].t == pytest.approx(0.2)
-    # Pair A at the positive end: the court frame turns x and y over, as the shot list does.
-    x, y, z = skeleton["frames"][12][0]
-    assert contact.joints[0] == (-x, -y, z)
-    assert sequence.ball[0] == (-skeleton["ball"][0][0], -skeleton["ball"][0][1], skeleton["ball"][0][2])
-    assert sequence.court_end_source == "pair_assignment"
-    kept = shot_pose_detail(row, clips[1], generation="g", source=SOURCE, names={}, ends=_ends(-1), geometries={}).sequence
-    assert kept is not None and kept.frames[12].joints[0] == (x, y, z)
-    unresolved = shot_pose_detail(row, clips[1], generation="g", source=SOURCE, names={}, ends=_ends(None), geometries={})
-    assert unresolved.sequence is None and unresolved.shot.sequence_missing_reason == "court_end_unresolved"
-    held = shot_pose_detail(rows[0], clips[1], generation="g", source=SOURCE, names={}, ends=_ends(1), geometries={})
-    assert held.sequence is None and held.shot.sequence_missing_reason == "hitter_unresolved"
-
-
 def test_contact_form_joins_the_fitted_contact_in_the_shot_list_court_frame() -> None:
     clips, rows = _saved()
     # The B1 hitter stands still with the hips at (0, 6, 0.95) in the scene. The ball is met nearer the net.
@@ -332,14 +304,9 @@ def test_saved_shot_pose_is_served_for_the_reviewed_generation(
         assert client.get(url, params={"stroke": "lob"}).status_code == 422
         assert client.get(url, params={"limit": 501}).status_code == 422
 
-        detail = client.get(f"{url}/{row['shotId']}").raise_for_status().json()
-        assert detail["shot"] == row
         # This match registers no court-end input, so the shot list draws no trajectory either.
-        assert row["sequenceMissingReason"] == "court_end_input_unregistered" and detail["sequence"] is None
+        assert row["sequenceMissingReason"] == "court_end_input_unregistered"
         assert row["trunkLean"]["valueDeg"] == pytest.approx(30.0)
-        # An ID no bigint can hold is unknown too, not a database failure.
-        for missing in ("s-999999", "s-0", "x-1", f"s-{2**63}"):
-            assert client.get(f"{url}/{missing}").status_code == 404
 
         with postgres_db.begin() as connection:
             connection.execute(update(ShotPoseSample).values(quality_json={}))

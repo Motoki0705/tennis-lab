@@ -16,7 +16,6 @@ from src.tennis_scene.analytics.shot_pose_contract import (
     MIN_DISTRIBUTION_POINTS,
     MIN_DISTRIBUTION_SHOTS,
     SHOT_POSE_FEATURES,
-    SKELETON_WINDOW_S,
     TIMING_GATES_DEG,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row
@@ -25,17 +24,13 @@ from src.tennis_web.backend.player_names import display_name
 from src.tennis_web.backend.schemas import (
     CourtEndSource,
     EstimationSource,
-    ShotPoseContactWindow,
     ShotPoseCoverage,
     ShotPoseDefinition,
-    ShotPoseDetail,
     ShotPoseFeatureValue,
-    ShotPoseFrame,
     ShotPoseGroup,
     ShotPosePage,
     ShotPoseQuery,
     ShotPoseRow,
-    ShotPoseSequence,
     ShotPoseTimingGates,
     ShotPoseUnavailableReason,
 )
@@ -43,7 +38,6 @@ from src.tennis_web.backend.shots import ShotProjection
 
 DEFINITION = ShotPoseDefinition(
     feature_window_sec=FEATURE_WINDOW_S,
-    skeleton_window_sec=SKELETON_WINDOW_S,
     timing_gates_deg=ShotPoseTimingGates.model_validate(TIMING_GATES_DEG),
     min_distribution_shots=MIN_DISTRIBUTION_SHOTS,
     min_distribution_points=MIN_DISTRIBUTION_POINTS,
@@ -210,44 +204,4 @@ def shot_pose_page(
         limit=query.limit,
         coverage=_coverage(rows),
         groups=[_group(group) for group in shot_pose_groups(rows)],
-    )
-
-
-def _sequence(row: Row, clip: Row, end: CourtEnd) -> ShotPoseSequence | None:
-    skeleton = row["skeleton_json"]
-    a_end, end_source, _ = end
-    if a_end is None or end_source is None:
-        return None
-    if skeleton is None:
-        raise ValueError(f"Shot pose sample {row['id']} has no skeleton but no missing reason")
-    sign, fps, frame = -a_end, clip["fps"], row["frame"]
-
-    def court(point: list[float] | None) -> tuple[float, float, float] | None:
-        return (sign * point[0], sign * point[1], point[2]) if point is not None else None
-
-    start = skeleton["start_frame"]
-    width = row["frame_uncertainty"]
-    return ShotPoseSequence(
-        fps=fps,
-        contact_frame=frame,
-        start_frame=start,
-        contact_window=ShotPoseContactWindow(start=-width / fps, end=width / fps) if width is not None else None,
-        frames=[
-            ShotPoseFrame(t=(start + index - frame) / fps, joints=[court(joint) for joint in joints])
-            for index, joints in enumerate(skeleton["frames"])
-        ],
-        ball=[court(point) for point in skeleton["ball"]],
-        court_end_source=end_source,
-    )
-
-
-def shot_pose_detail(
-    row: Row, clip: Row, *, generation: str, source: EstimationSource, names: Mapping[str, str], ends: CourtEnds,
-    geometries: Mapping[int, Row],
-) -> ShotPoseDetail:
-    end = ends(row)
-    return ShotPoseDetail(
-        source=source, generation=generation,
-        shot=project_row(row, clip, names, end, geometries.get(row["ball_event_id"])),
-        sequence=_sequence(row, clip, end),
     )
