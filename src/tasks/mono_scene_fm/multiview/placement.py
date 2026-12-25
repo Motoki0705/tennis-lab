@@ -275,6 +275,8 @@ def place(
     )
     if sorted(traces) != list(range(PLAYERS)):
         raise ValueError("A player has no recovered body")
+    # A body may bridge a short gap. Where left and right are undecided it may not.
+    accepted = result.smpl_valid & ~data["undecided"]
     scales = [traces[p].scale for p in range(PLAYERS)]
     arrays = dict(
         position=result.position,
@@ -284,15 +286,14 @@ def place(
         betas=result.betas,
         # A body that could not be placed has no valid frame. Its scale is unused.
         scale=np.array([1.0 if s is None else s for s in scales], np.float32),
-        valid=result.smpl_valid,
+        valid=accepted,
         joints=view.skeleton.positions,
         joint_valid=view.skeleton.valid,
         body_camera=view.body_camera,
         torso_error_px=result.mesh_reprojection_px,
     )
     report = [
-        check_player(view, p, cameras, traces[p], result.smpl_valid[p])
-        for p in range(PLAYERS)
+        check_player(view, p, cameras, traces[p], accepted[p]) for p in range(PLAYERS)
     ]
     return arrays, dict(players=report)
 

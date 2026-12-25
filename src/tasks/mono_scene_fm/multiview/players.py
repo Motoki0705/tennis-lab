@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, TypeAlias, cast
 
@@ -58,7 +58,10 @@ from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import save_json
 
 from ..generate_dataset.dataset import publish
+from . import handedness
+from .inputs import MeijiInputs
 from .people import Videos
+from .skeletons import MeijiSkeletons, by_player
 from .source import CAMERAS, FPS
 
 PLAYERS = 2  # 0: -Y side, 1: +Y side
@@ -80,10 +83,14 @@ class Views:
 
 @dataclass(frozen=True)
 class Tracked:
-    """``people`` is on cam0's clock, ``rows`` [player,view,frame] on each view's own."""
+    """``people`` is on cam0's clock, ``rows`` [player,view,frame] on each view's own.
+
+    ``sides`` holds the keypoints that were used, with consistent left and right.
+    """
 
     people: PlayerInputs
     rows: Rows
+    sides: handedness.Consistent
 
 
 def read_views(
@@ -115,6 +122,21 @@ def read_views(
             )
         )
     return Views(source, cameras, tuple(detections), tuple(poses)), file_sha256(index)
+
+
+def single_views(source: MeijiInputs, skeletons: MeijiSkeletons, views: Views) -> Rows:
+    """The player that each camera alone chose, [player,view,own frame]."""
+    rows = {r["camera"]: r for r in source.rows if r["clip"] == views.source.clip_id}
+    result = np.full((PLAYERS, len(CAMERAS), views.source.num_frames), -1, np.int64)
+    for v, camera in enumerate(CAMERAS):
+        table = source.read(rows[camera])
+        chosen = skeletons.arrays(rows[camera], table)["rows"]
+        detection = views.detections[v]
+        for player, found in enumerate(by_player(chosen, bool(table["half_turn"]))):
+            result[player, v] = handedness.every_frame(
+                found, table["frame"], detection.frame_offsets, detection.boxes_xyxy
+            )
+    return result
 
 
 def whole_shifts(view_frame: NDArray[np.float64]) -> Rows:
@@ -230,11 +252,19 @@ def at_instants(
 
 
 def synchronize(
-    views: Views, rows: Rows, view_frame: NDArray[np.float64]
+    views: Views,
+    rows: Rows,
+    view_frame: NDArray[np.float64],
+    undecided: NDArray[np.bool_],
 ) -> tuple[
     tuple[PersonDetectionOutput, ...], tuple[PersonPoseFeaturesOutput, ...], list[Rows]
 ]:
-    """Detections of the two players only, at the instants of cam0's frames."""
+    """Detections of the two players only, at the instants of cam0's frames.
+
+    ``undecided`` [player, frame of cam0]: the times around them read none of their
+    detections. The times themselves keep theirs, so that the players stay tracked.
+    """
+    shift = whole_shifts(view_frame)
     detections, poses, owners = [], [], []
     for v, (detection, pose) in enumerate(
         zip(views.detections, views.poses, strict=True)
@@ -255,7 +285,16 @@ def synchronize(
             )
             boxes.append(box)
             points.append(point)
-            seen.append(valid)
+            lost: NDArray[np.bool_] = np.zeros(len(own), bool)
+            at = np.flatnonzero(undecided[player]) + shift[v]
+            lost[at[(at >= 0) & (at < len(own))]] = True
+            touched = np.logical_or(
+                *(
+                    lost[np.clip(f(time).astype(np.int64), 0, len(own) - 1)]
+                    for f in (np.floor, np.ceil)
+                )
+            )
+            seen.append(valid & (undecided[player] | ~touched))
         mask = np.stack(seen, 1)  # frame, player
         frame, owner = np.nonzero(mask)
         offsets = np.r_[0, np.cumsum(mask.sum(1))].astype(np.int64)
@@ -272,16 +311,40 @@ def synchronize(
     return tuple(detections), tuple(poses), owners
 
 
-def locate(views: Views, view_frame: NDArray[np.float64]) -> Tracked:
+def without(people: PlayerInputs, undecided: NDArray[np.bool_]) -> PlayerInputs:
+    """No joint and no view at the undecided [player,frame]."""
+    lost = np.empty_like(undecided)
+    lost[player_order(people)] = undecided
+    skeleton = replace(
+        people.skeleton,
+        valid=people.skeleton.valid & ~lost[:, :, None],
+        inliers=people.skeleton.inliers & ~lost[:, None, :, None],
+    )
+    raw = replace(people.raw, observed=people.raw.observed & ~lost.T)
+    return replace(people, raw=raw, skeleton=skeleton)
+
+
+def locate(views: Views, chosen: Rows, view_frame: NDArray[np.float64]) -> Tracked:
+    """``chosen`` only tells which detections to compare for left and right."""
+    shift = whole_shifts(view_frame)
+    sides = handedness.consistent(views, chosen, shift)
+    views = sides.views
     rows = identify(views, view_frame)
-    detections, poses, owners = synchronize(views, rows, view_frame)
+    detections, poses, owners = synchronize(views, rows, view_frame, sides.undecided)
     people = tracked(views.source, views.cameras, detections, poses)
     for player, index in enumerate(player_order(people)):
         for v, owner in enumerate(owners):
             used = people.source_rows[index, v]
             if (owner[used[used >= 0]] != player).any():
                 raise ValueError(f"{views.source.clip_id}: the two passes disagree")
-    return Tracked(people, rows)
+    # Only now, because a long gap would end the track of a player.
+    people = without(people, sides.undecided)
+    player, frame = np.nonzero(sides.undecided)
+    for v, s in enumerate(shift):
+        own = frame + s
+        inside = (own >= 0) & (own < rows.shape[2])
+        rows[player[inside], v, own[inside]] = -1
+    return Tracked(people, rows, sides)
 
 
 @dataclass(frozen=True)
@@ -353,6 +416,8 @@ def save_tracked(
         body_camera=np.array(
             [CAMERAS.index(s.camera_id) for s in selection.selections], np.int8
         ),
+        exchanged=result.sides.exchange,
+        undecided=result.sides.undecided,
     )
     if not np.array_equal(grouped.identities, np.sort(grouped.identities)):
         raise ValueError("Expected sorted identities")
@@ -406,7 +471,13 @@ def read_selection(
 
 
 def build(
-    videos: Videos, stores: Path, balls: Path, names: Sequence[str], output: Path
+    videos: Videos,
+    stores: Path,
+    balls: Path,
+    inputs: MeijiInputs,
+    skeletons: MeijiSkeletons,
+    names: Sequence[str],
+    output: Path,
 ) -> None:
     rows: list[dict[str, Any]] = []
     failed = []
@@ -418,8 +489,9 @@ def build(
             with np.load(balls / f"{name}.npz", allow_pickle=False) as ball:
                 view_frame = ball["view_frame"][0]
             try:
-                result = locate(views, view_frame)
-                selection = select_views(views, result.rows)
+                chosen = single_views(inputs, skeletons, views)
+                result = locate(views, chosen, view_frame)
+                selection = select_views(result.sides.views, result.rows)
             except ValueError as error:
                 # One run names every clip that needs a look. None is left out.
                 failed.append(f"{name}: {error}")
@@ -435,16 +507,26 @@ def build(
                     observations_sha256=digest,
                     frames=views.source.num_frames,
                     located=[int(v.any(-1).sum()) for v in valid],
+                    undecided=result.sides.undecided.sum(1).tolist(),
+                    exchanged=result.sides.exchange.sum(2).tolist(),
                 )
             )
-            print(name, rows[-1]["frames"], rows[-1]["located"], flush=True)
+            print(
+                name,
+                *(f"{k}={rows[-1][k]}" for k in ("frames", "located", "undecided")),
+                flush=True,
+            )
         if failed:
             raise ValueError("Players not located in " + "; ".join(failed))
         save_json(
             dict(
                 videos_sha256=videos.sha256,
                 balls_sha256=file_sha256(balls / "manifest.json"),
-                code_sha256=file_sha256(Path(__file__)),
+                skeletons_sha256=skeletons.sha256,
+                left_right_rule=asdict(handedness.RULE),
+                code_sha256=[
+                    file_sha256(Path(str(f))) for f in (__file__, handedness.__file__)
+                ],
                 clips=rows,
             ),
             pending / "manifest.json",
@@ -453,14 +535,17 @@ def build(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("videos", "stores", "balls", "output"):
+    for name in ("videos", "inputs", "stores", "skeletons", "balls", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--videos-sha256", required=True)
     parser.add_argument("--trial", action="store_true")
     args = parser.parse_args()
     videos = Videos(args.videos, args.videos_sha256)
     names = videos.names(trial=args.trial)
-    build(videos, args.stores, args.balls, names, args.output)
+    source = MeijiInputs(args.inputs)
+    digest = file_sha256(args.skeletons / "manifest.json")
+    skeletons = MeijiSkeletons(source, args.skeletons, digest)
+    build(videos, args.stores, args.balls, source, skeletons, names, args.output)
 
 
 if __name__ == "__main__":

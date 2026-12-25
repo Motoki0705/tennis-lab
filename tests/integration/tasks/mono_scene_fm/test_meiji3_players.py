@@ -1,5 +1,6 @@
 """Two walking players, three cameras that fire at different fractions of a frame."""
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -8,6 +9,8 @@ import numpy as np
 import pytest
 
 from src.tasks.mono_scene_fm.multiview import players
+from src.tasks.mono_scene_fm.multiview.handedness import OTHER
+from src.tasks.mono_scene_fm.multiview.inputs import MeijiInputs
 from src.tasks.mono_scene_fm.multiview.people import Videos
 from src.tasks.mono_scene_fm.multiview.players import (
     Views,
@@ -16,8 +19,10 @@ from src.tasks.mono_scene_fm.multiview.players import (
     player_order,
     save_tracked,
     select_views,
+    single_views,
 )
 from src.tasks.mono_scene_fm.multiview.rectify import level
+from src.tasks.mono_scene_fm.multiview.skeletons import MeijiSkeletons
 from src.tasks.mono_scene_fm.multiview.source import CAMERAS, FPS
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.tennis_scene.pipeline.components.people.person_detection import (
@@ -54,9 +59,9 @@ def cameras() -> tuple[PinholeCamera, ...]:
     return tuple(result)
 
 
-def joints(time: np.ndarray) -> np.ndarray:
-    """[time, player, 17, 3]. 5 m/s along X, in opposite directions."""
-    walked = 5 * np.asarray(time)[:, None] / FPS
+def joints(time: np.ndarray, speed: float = 5.0) -> np.ndarray:
+    """[time, player, 17, 3]. ``speed`` in m/s along X, in opposite directions."""
+    walked = speed * np.asarray(time)[:, None] / FPS
     xyz = np.zeros((len(time), 2, 17, 3))
     xyz[..., 0] = SHAPE[:, 0]
     xyz[..., 2] = SHAPE[:, 1]
@@ -66,19 +71,25 @@ def joints(time: np.ndarray) -> np.ndarray:
     return xyz
 
 
-def observations(missing: tuple[int, int], *, alone: bool = False) -> Views:
+def observations(
+    missing: tuple[int, int],
+    *,
+    alone: bool = False,
+    frames: int = FRAMES,
+    speed: float = 5.0,
+) -> Views:
     """The far player comes first in every second frame. One detection is missing.
 
     ``alone`` leaves the far player out.
     """
     detections, poses, views = [], [], cameras()
     for v, camera in enumerate(views):
-        found = joints(np.arange(FRAMES) - DELAY[v])
+        found = joints(np.arange(frames) - DELAY[v], speed)
         uv, front = camera.project(found.reshape(-1, 3))
         assert front.all()
-        uv = uv.reshape(FRAMES, 2, 17, 2)
+        uv = uv.reshape(frames, 2, 17, 2)
         boxes, points, counts = [], [], []
-        for t in range(FRAMES):
+        for t in range(frames):
             people = [0] if alone else [1, 0] if t % 2 else [0, 1]
             if (v, t) == missing:
                 people.remove(0)
@@ -107,22 +118,37 @@ def observations(missing: tuple[int, int], *, alone: bool = False) -> Views:
     source = ClipSource(
         "video_001-clip_000",
         tuple(
-            SourceVideo(c, Path(f"{c}.mp4"), "0" * 64, FRAMES, FPS, 1920, 1080)
+            SourceVideo(c, Path(f"{c}.mp4"), "0" * 64, frames, FPS, 1920, 1080)
             for c in CAMERAS
         ),
     )
     return Views(source, views, tuple(detections), tuple(poses))
 
 
+def chosen(views: Views) -> np.ndarray:
+    """[player,view,own frame], told by size: player 0 stands close to cam0 and cam1."""
+    frames = views.source.num_frames
+    result: np.ndarray = np.full((2, 3, frames), -1)
+    for v, found in enumerate(views.detections):
+        height = found.boxes_xyxy[:, 3] - found.boxes_xyxy[:, 1]
+        frame: np.ndarray = np.repeat(np.arange(frames), np.diff(found.frame_offsets))
+        player = ((height > 100) != (v < 2)).astype(int)
+        result[player, v, frame] = np.arange(len(frame))
+    return result
+
+
 def test_joints_are_those_of_the_instant_of_cam0(tmp_path: Path) -> None:
     views = observations(missing=(1, 30))
     time = np.arange(FRAMES) + DELAY[:, None]
-    result = locate(views, time)
+    result = locate(views, chosen(views), time)
     people = result.people
     order = player_order(people)
     truth = joints(np.arange(FRAMES)).transpose(1, 0, 2, 3)
     valid = people.skeleton.valid[order]
-    assert valid[:, 5:-5].all()
+    # Left and right of player 0 cannot be compared at frame 29, where cam1 is missing.
+    assert np.flatnonzero(result.sides.undecided[0]).tolist() == [29, 59]
+    assert valid[1, 5:-5].all() and not valid[0, 29].any()
+    assert np.delete(valid[0], 29, 0)[5:-5].all()
     # Reading 0.4 frame on the wrong side would move a joint by 3 to 7 cm.
     error = np.linalg.norm(people.skeleton.positions[order] - truth, axis=-1)
     assert error[valid].max() < 0.005
@@ -141,6 +167,75 @@ def test_joints_are_those_of_the_instant_of_cam0(tmp_path: Path) -> None:
     saved = load_tracked(tmp_path, "video_001-clip_000")
     assert saved["joints"][:, 20, 0, 1] == pytest.approx([-12, 11.5], abs=0.005)
     assert saved["body_camera"].shape == (2,)
+
+
+def test_exchanged_names_reach_neither_the_joints_nor_the_body() -> None:
+    views = observations(missing=(-1, -1))
+    rows = chosen(views)
+    time = np.arange(FRAMES) + DELAY[:, None]
+    # The small player of each view, for part of the clip: player 1 in cam0 and cam1
+    # together, which outvotes cam2, and player 0 in cam2.
+    wrong = [rows[1, 0, 10:40], rows[1, 1, 12:42], rows[0, 2, 20:50]]
+    poses = []
+    for pose, index in zip(views.poses, wrong, strict=True):
+        keypoints = pose.keypoints.copy()
+        keypoints[index] = keypoints[index][:, OTHER]
+        poses.append(replace(pose, keypoints=keypoints))
+    result = locate(replace(views, poses=tuple(poses)), rows, time)
+    for fixed, pose in zip(result.sides.views.poses, views.poses, strict=True):
+        assert np.array_equal(fixed.keypoints, pose.keypoints)
+    order = player_order(result.people)
+    skeleton = result.people.skeleton
+    truth = joints(np.arange(FRAMES)).transpose(1, 0, 2, 3)
+    valid = skeleton.valid[order]
+    assert valid[:, 5:-5].all()
+    error = np.linalg.norm(skeleton.positions[order] - truth, axis=-1)
+    assert error[valid].max() < 0.005
+
+
+def test_a_long_undecided_stretch_does_not_end_the_player() -> None:
+    views = observations(missing=(-1, -1), frames=140, speed=1.5)
+    rows = chosen(views)
+    # cam1 alone does not find player 1 for 80 frames. The tracker bridges 60.
+    rows[1, 1, 31:111] = -1
+    result = locate(views, rows, np.arange(140) + DELAY[:, None])
+    order = player_order(result.people)
+    valid = result.people.skeleton.valid[order]
+    undecided = result.sides.undecided
+    assert np.flatnonzero(undecided[1]).tolist() == [*range(30, 110), 139]
+    assert not valid[undecided].any()
+    assert not result.people.raw.observed[:, undecided[1], order[1]].any()
+    assert (result.rows[1, 0, 30:110] == -1).all()
+    assert valid[1, 5:30].all() and valid[1, 110:135].all() and valid[0, 5:135].all()
+
+
+def test_the_single_view_choice_is_ordered_by_side_of_the_court() -> None:
+    views = observations(missing=(-1, -1))
+    truth, frame = chosen(views), np.arange(0, FRAMES, 2)
+
+    def arrays(row: dict[str, str], table: dict[str, np.ndarray]) -> dict:
+        v = CAMERAS.index(row["camera"])
+        slots = np.full((len(frame), 4), -1)
+        # Slots 0-1 hold the player on the side of the camera.
+        for player in (0, 1):
+            slots[:, 2 * int((player == 1) != (v == 2)) + v % 2] = truth[
+                player, v, frame
+            ]
+        return dict(rows=slots)
+
+    source = SimpleNamespace(
+        rows=[dict(clip=views.source.clip_id, camera=c) for c in CAMERAS],
+        read=lambda row: dict(frame=frame, half_turn=np.array(row["camera"] == "cam2")),
+    )
+    found = single_views(
+        cast(MeijiInputs, source),
+        cast(MeijiSkeletons, SimpleNamespace(arrays=arrays)),
+        views,
+    )
+    # The walkers move 8 cm a frame, so the boxes in between match. The last frame
+    # follows no second choice.
+    assert np.array_equal(found[..., :-1], truth[..., :-1])
+    assert (found[..., -1] == -1).all()
 
 
 def test_one_run_names_every_clip_without_two_players(
@@ -162,18 +257,25 @@ def test_one_run_names_every_clip_without_two_players(
             view_frame=(np.arange(FRAMES) + DELAY[:, None])[None],
         )
     (tmp_path / "manifest.json").write_text("{}")
+    monkeypatch.setattr(players, "single_views", lambda source, table, v: chosen(v))
     videos = SimpleNamespace(
         source=lambda name: None, cameras=lambda name: None, sha256="0" * 64
     )
 
     def run(names: list[str]) -> None:
         players.build(
-            cast(Videos, videos), tmp_path, tmp_path, names, tmp_path / "players"
+            cast(Videos, videos),
+            tmp_path,
+            tmp_path,
+            cast(MeijiInputs, None),
+            cast(MeijiSkeletons, SimpleNamespace(sha256="0" * 64)),
+            names,
+            tmp_path / "players",
         )
 
     with pytest.raises(ValueError, match="first: .*; last: "):
         run(["first", "good", "last"])
-    assert "good 60 [60, 60]" in capsys.readouterr().out
+    assert "good frames=60 located=[58, 59] undecided=[2, 1]" in capsys.readouterr().out
     assert not (tmp_path / "players").exists()
     run(["good"])
     assert load_tracked(tmp_path / "players", "good")["rows"].shape == (2, 3, FRAMES)

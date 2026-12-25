@@ -90,6 +90,15 @@ def build(
     return result
 
 
+def by_player(rows: np.ndarray, half_turn: bool) -> np.ndarray:
+    """[time,slot] -> [player,time]. Player 0 stands on the negative side of the court.
+
+    One slot per side is filled, the other holds -1.
+    """
+    sides: np.ndarray = np.stack([rows[:, :2].max(1), rows[:, 2:].max(1)])
+    return sides[::-1] if half_turn else sides
+
+
 class MeijiSkeletons:
     def __init__(self, source: MeijiInputs, directory: Path, digest: str):
         self.directory, self.sha256 = directory, digest

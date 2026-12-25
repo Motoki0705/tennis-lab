@@ -20,7 +20,7 @@ from ..features.inputs import Row
 from ..skeleton.build import observe
 from .inputs import MeijiInputs
 from .players import load_tracked
-from .skeletons import RULES, MeijiSkeletons, index_of, view_of
+from .skeletons import RULES, MeijiSkeletons, by_player, index_of, view_of
 
 SAME_PERSON = 0.5
 
@@ -66,13 +66,12 @@ def compare(
             image=skeletons.arrays(row, table),
             ground=observe(view, table, checkpoint, per_side=1, joining="ground")[0],
         )
+        half_turn = bool(table["half_turn"])
         for far in (False, True):
-            # Player 0 stands on the negative side of the court, player 1 opposite.
-            player = int(far != bool(table["half_turn"]))
+            player = int(far != half_turn)
             three = tracked[player, camera, table["frame"]]
             for joining, found in arrays.items():
-                # One slot per side is filled, the other holds -1.
-                one = found["rows"][:, 2 * far : 2 * far + 2].max(1)
+                one = by_player(found["rows"], half_turn)[player]
                 result.append(
                     dict(
                         clip=row["clip"],

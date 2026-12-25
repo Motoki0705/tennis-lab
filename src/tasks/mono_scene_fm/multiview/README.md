@@ -106,7 +106,8 @@ NPZ の先頭の軸は時刻の基準にしたカメラ `B`（そのカメラの
 | `ball_check.py` | 球の2Dが、球の3D教師の投影に当たる割合を、収録・クリップ・カメラ別に数える | CPU |
 | `people.py` | `observe` は人物検出・骨格・外見、`recover` は HMR2 と GVHMR。標準再構成の部品をそのまま使う | GPU |
 | `compare.py` | `observe --match` の結果を match_001 の保存済みの結果と比べる | CPU |
-| `players.py` | 3台の対応づけと2段の三角測量、体を推定するカメラの選択 | CPU |
+| `players.py` | 3台の対応づけと2段の三角測量、体を推定するカメラの選択。`undecided` の時刻には関節がない | CPU |
+| `handedness.py` | 2D骨格の左右の取り違えを、教師の側だけで直す。決められない時刻は `undecided` にする。`players` が使う | CPU |
 | `placement.py` | 体を cam0 の時刻へ移して配置する。manifest に段ごとの再投影誤差・足首・骨の長さを残す | CPU |
 | `skeletons.py` | 1台だけの骨格と枠。一度も見つからない側を `undetected_sides` に残す。追跡をつなぐ判定だけ match_001 と違う（`rules`） | CPU |
 | `agreement.py` | 1台だけの骨格の抜けと取り違えを、`players` の対応づけと比べて数える。match_001 と同じ規則の値も並べる | CPU |
@@ -119,9 +120,9 @@ python -m $M.rectify --root "$DATA" --balls "$BALLS" --output "$VIDEOS"
 python -m $M.inputs "${V[@]}" --output "$INPUTS"
 # GPU: scripts/meiji/submit.sh submit e028 vjepa|ball|people|bodies（-trial は3クリップ）
 python -m $M.compare "$RUN/match/match_001-clip_063" --data "$DATA/data" --skeletons "$MATCH_SKELETONS" --aflink "$AFLINK" --output "$REPORT"
-python -m $M.players "${V[@]}" --stores "$OBSERVATIONS" --balls "$BALLS" --output "$PLAYERS"
-python -m $M.placement "${V[@]}" --players "$PLAYERS" --bodies "$GVHMR" --balls "$BALLS" --output "$BODIES"
 python -m $M.skeletons --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --output "$SKELETONS"
+python -m $M.players "${V[@]}" --inputs "$INPUTS" --skeletons "$SKELETONS" --stores "$OBSERVATIONS" --balls "$BALLS" --output "$PLAYERS"
+python -m $M.placement "${V[@]}" --players "$PLAYERS" --bodies "$GVHMR" --balls "$BALLS" --output "$BODIES"
 python -m $M.agreement --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --skeletons "$SKELETONS" --players "$PLAYERS" --output "$REPORT"
 python -m $M.teacher --inputs "$INPUTS" --bodies "$BODIES" --balls "$BALLS" --points "$POINTS" --output "$TEACHER"
 python -m $M.ball2d build --inputs "$INPUTS" --detections "$DETECTIONS" --method i935 --output "$BALLS_2D/balls-i935"  # a1024 も同じ
