@@ -1,0 +1,225 @@
+"""The data of the review page: what the 3D shows, what was left out and why."""
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from src.tasks.mono_scene_fm.multiview.disagreement import apart
+from src.tasks.mono_scene_fm.multiview.inspection import (
+    Clip,
+    ball_quality,
+    document,
+    happenings,
+    notes,
+    own_frames,
+    player_quality,
+    runs,
+    shown_views,
+)
+from src.utils.geometry.triangulation import PinholeCamera
+
+FRAMES, VIEWS = 13, 3  # frames of cam0: the movie shows 0, 2, 4, ...
+SHIFT = np.array([0.0, -1.6, 0.5])  # own frame of every view minus that of cam0
+SPEED = 0.1  # metres per frame of cam0, for the players and the ball
+LOST = slice(4, 7)
+
+
+def cameras() -> tuple[PinholeCamera, ...]:
+    """All look along +Y from behind the player at -Y."""
+    K = np.array([[1000.0, 0, 960], [0, 1000, 540], [0, 0, 1]])
+    R = np.array([[1.0, 0, 0], [0, 0, -1], [0, 1, 0]])
+    return tuple(
+        PinholeCamera(f"cam{v}", K, R, -R @ np.array([v - 1.0, -30, 2]))
+        for v in range(VIEWS)
+    )
+
+
+def joints(time: np.ndarray) -> np.ndarray:
+    """[player, time, 17, 3] Two upright players that walk along x."""
+    body = np.stack([np.arange(17) % 3 * 0.2, np.zeros(17), np.arange(17) * 0.1], -1)
+    place = np.array([[0.0, -10, 0], [2.0, 12, 0]])
+    walk = SPEED * time[:, None] * np.array([1.0, 0, 0])
+    result: np.ndarray = (place[:, None] + walk)[:, :, None] + body
+    return result
+
+
+def flight(time: np.ndarray) -> np.ndarray:
+    result: np.ndarray = np.stack(
+        [SPEED * time, np.full(len(time), 5.0), np.full(len(time), 2.0)], 1
+    )
+    return result
+
+
+def clip() -> Clip:
+    """Every detection lies exactly on the 3D at the instant of its own picture."""
+    time: np.ndarray = np.arange(FRAMES, dtype=float)
+    rigs = cameras()
+    own = [time - s for s in SHIFT]  # cam0's clock at the frames of every view
+    uv = np.stack(
+        [
+            [c.project(joints(t)[p])[0] for p in (0, 1)]
+            for c, t in zip(rigs, own, strict=True)
+        ]
+    )
+    at_cam0 = np.stack(
+        [c.project(joints(time))[0] for c in rigs]
+    )  # view, player, frame
+    undecided: np.ndarray = np.zeros((2, FRAMES), bool)
+    undecided[1, LOST] = True
+    exchanged: np.ndarray = np.zeros((2, VIEWS, FRAMES), bool)
+    exchanged[1, 2, 8:] = True
+    valid = np.repeat(~undecided[..., None], 17, 2)
+    detections, poses = [], []
+    for v in range(VIEWS):
+        points = (
+            uv[v].transpose(1, 0, 2, 3).reshape(-1, 17, 2)
+        )  # player 0, 1, 0, 1, ...
+        detections.append(
+            SimpleNamespace(
+                frame_offsets=np.arange(FRAMES + 1) * 2,
+                boxes_xyxy=np.concatenate([points.min(1), points.max(1)], 1),
+            )
+        )
+        sure = np.full((len(points), 17, 1), 0.9)
+        poses.append(SimpleNamespace(keypoints=np.concatenate([points, sure], 2)))
+    rows = np.arange(FRAMES) * 2 + np.arange(2)[:, None]
+    view_frame = time + SHIFT[None, :, None] - SHIFT[:, None, None]
+    ball = np.stack([flight(t) for t in own])
+    return Clip(
+        "video_002-clip_004",
+        rigs,
+        SimpleNamespace(
+            videos=[SimpleNamespace(path=f"{v}.mp4") for v in range(VIEWS)]
+        ),  # type: ignore[arg-type]
+        (SimpleNamespace(detections=detections, poses=poses),),  # type: ignore[arg-type]
+        dict(
+            rows=np.repeat(rows[:, None], VIEWS, 1),
+            joints=joints(time).astype(np.float32),
+            joint_valid=valid,
+            inliers=np.repeat(valid[:, None], VIEWS, 1),
+            reprojection_px=np.zeros((2, VIEWS, FRAMES, 17), np.float32),
+            uv=at_cam0.transpose(0, 2, 1, 3, 4),
+            confidence=np.full((VIEWS, FRAMES, 2, 17), 0.9),
+            observed=np.ones((VIEWS, FRAMES, 2), bool),
+            undecided=undecided,
+            exchanged=exchanged,
+        ),
+        dict(
+            ball_3d=ball.astype(np.float32),
+            valid=np.ones((VIEWS, FRAMES), bool),
+            used=np.ones((VIEWS, VIEWS, FRAMES), bool),
+            reprojection_px=np.ones((VIEWS, VIEWS, FRAMES), np.float32),
+            view_frame=view_frame,
+        ),
+        tuple(
+            np.c_[c.project(b)[0], np.ones((FRAMES, 2))]
+            for c, b in zip(rigs, ball, strict=True)
+        ),
+        [
+            dict(frame=5, kind="shot", in_point=True),
+            dict(frame=1, kind="bounce", in_point=False),
+        ],
+        [dict(clip="video_002/clip_004", release=dict(frame=2), end_frame=8)],
+    )
+
+
+def test_marks_lie_on_the_picture_that_is_shown() -> None:
+    """The offsets between the cameras must not appear as errors of the 3D."""
+    views = shown_views(clip())
+    assert [v.frames.tolist() for v in views] == [
+        [0, 2, 4, 6, 8, 10, 12],
+        [0, 0, 2, 4, 6, 8, 10],
+        [0, 2, 4, 6, 8, 10, 12],
+    ]
+    for view in views:
+        near = view.space_joints[:, 0]
+        known = np.isfinite(near).all((1, 2))
+        # Two frames of cam0 are needed on either side of a view's own instant.
+        assert known[1:6].all()
+        np.testing.assert_allclose(
+            near[known], view.people[0].joints[known, 0, :, :2], atol=1e-3
+        )
+        seen = np.isfinite(view.space_ball).all(1)
+        assert seen.any()
+        np.testing.assert_allclose(view.space_ball[seen], view.ball[seen], atol=1e-3)
+
+
+def test_left_out_times_keep_the_detection_but_not_the_3d() -> None:
+    view = shown_views(clip())[0]
+    assert view.people[0].seen.all()
+    assert np.isnan(view.space_joints[2:4, 1]).all()  # cam0 frames 4 and 6
+    assert np.isfinite(view.space_joints[[0, 1, 4, 5, 6], 1]).all()
+    # The ball outside of the point is no part of the teacher.
+    assert np.isfinite(view.space_ball).all(1).tolist() == [
+        False,
+        *[True] * 4,
+        False,
+        False,
+    ]
+
+
+def test_document_uses_movie_frames() -> None:
+    doc = document(clip())
+    assert doc["frames"] == 7
+    assert doc["joints"]["near"][1][5] == [60, -1000, 50]
+    assert doc["joints"]["far"][2:4] == [None, None]
+    assert doc["undecided"] == dict(near=[], far=[[2, 4]])
+    assert doc["swapped"] == dict(near=[], far=[[2, 4, 7]])
+    assert doc["ball"][1] == [20, 500, 200]
+    assert doc["play"] == [[1, 5]]
+    assert doc["body"] is None
+
+
+def test_happenings_are_in_order_and_inside_points() -> None:
+    kinds = [(e["f"], e["k"]) for e in happenings(clip())]
+    assert kinds == [(1, "release"), (2, "hit"), (4, "end")]
+
+
+def test_quality_shares() -> None:
+    c = clip()
+    far, ball = player_quality(c, 1), ball_quality(c, shown_views(c))
+    assert (far["cover"], far["dropped"], far["swapped"]) == (0.714, 0.286, 0.429)
+    assert ball == dict(cover=1.0, px=[1.0] * 3, hit=[1.0] * 3)
+    texts = notes(dict(far=far), ball)
+    assert texts == ["奥の選手の3Dが29%ない（左右が決まらず外した29%を含む）"]
+
+
+def test_a_clip_without_a_start_has_no_ball_in_the_teacher() -> None:
+    c = clip()
+    c.points[0]["release"] = None
+    ball = ball_quality(c, shown_views(c))
+    assert ball == dict(cover=None, px=[None] * 3, hit=[None] * 3)
+    assert "球を正解に使っていない" in notes({}, ball)[0]
+    assert document(c)["play"] == []
+
+
+@pytest.mark.parametrize(
+    ("joints_off", "confidence", "expected"),
+    [
+        ((13, 15), 0.9, True),
+        ((13,), 0.9, False),
+        ((13, 15), 0.4, False),
+        ((1, 2), 0.9, False),
+    ],
+)
+def test_apart(joints_off: tuple[int, ...], confidence: float, expected: bool) -> None:
+    """Two sure joints of the body in one view, also when the 3D did not use them."""
+    data = clip().players
+    data["reprojection_px"][0, 2, 3, list(joints_off)] = 60  # the player is 80 px tall
+    data["inliers"][0, 2, 3] = False
+    data["confidence"][2, 3, 0] = confidence
+    assert np.flatnonzero(apart(data, 0)).tolist() == ([3] if expected else [])
+    data["joint_valid"][0, 3] = False
+    assert not apart(data, 0).any()
+
+
+def test_runs() -> None:
+    flags = np.array([True, True, False, True])
+    assert runs(flags) == [[0, 2], [3, 4]]
+    assert runs(flags[:0]) == []
+
+
+def test_own_frames_stay_inside_the_video() -> None:
+    frames = own_frames(clip())
+    assert frames.min() == 0 and frames.max() < FRAMES
