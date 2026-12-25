@@ -57,6 +57,8 @@ E:の試合は [`match_manifest verify`](../../../src/tennis_scene/README.md#試
 `archive/tennis-recordings/` に収める。この保管先はstorage-tierの走査範囲外になる。
 
 `unmanaged_data_links` はD:に許すE:参照を [config.toml](config.toml) に列挙する。
+`match_002` 以降の試合は動画をE:だけに置く。試合を追加するときは、E:に試合ディレクトリを作り、
+その試合をここに加えて反映してから、D:の `matches/` にsymlinkを作る。
 dataset・常駐・参照の境界は互いに重複・包含できない。
 
 存在する参照は、link文字列が `Config.mirror / relative_path` の**絶対pathと完全一致**するsymlinkだけを許す。
