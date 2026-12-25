@@ -279,7 +279,7 @@ def run_video_batch(match_directory: Path, orchestrator: TennisSceneOrchestrator
                 video_court = orchestrator.prepare_video_court()
                 if video_court is not None:
                     for clip in prepared:
-                        video_court.bind(clip.media.source)
+                        video_court.check_source(clip.media.source)
                     progress.document["video_court"] = {
                         "artifact_digest": video_court.digest, "cameras": video_court.manifest["cameras"],
                         "unobservable_policy": cfg.video_court_unobservable_policy,

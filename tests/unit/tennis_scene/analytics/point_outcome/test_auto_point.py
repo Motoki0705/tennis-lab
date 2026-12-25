@@ -34,6 +34,7 @@ from src.tennis_scene.analytics.point_outcome.inputs import (
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
 from src.tennis_scene.analytics.profiles import resolve_profile
 from src.tennis_scene.ball_events.rules import EventKind
+from src.tennis_scene.camera_clock import CameraClock, ClockStatus
 from src.tennis_scene.pipeline.storage.codec import encode_value
 from tests.support.tennis_scene.auto_scene import (
     FPS,
@@ -79,6 +80,47 @@ def test_direct_ball_support_counts_only_used_and_observed_views(tmp_path: Path)
     )
     assert observed.ball_direct_support is not None
     assert observed.ball_direct_support.tolist() == [True, False, False]
+
+
+@pytest.mark.parametrize(("status", "shared"), [("applied", 58), ("insufficient_data", 60), (None, None)])
+def test_saved_camera_clock_marks_the_end_of_the_shared_footage(
+    tmp_path: Path, status: ClockStatus | None, shared: int | None
+) -> None:
+    external: dict[str, Any] = {}
+    if status is not None:
+        delay = 1.5 / 60 if status == "applied" else 0.0
+        timing = {
+            "clip_id": "synthetic/clip", "camera_ids": ["a", "b"], "num_frames": 60, "fps": 60.0,
+            "global_start_sec": 0.0,
+            "cameras": [
+                {"camera_id": name, "offset_sec": 0.0, "source_fps": 60.0,
+                 "source_frame_start": 0, "source_frame_end": 59}
+                for name in ("a", "b")
+            ],
+        }
+        clock = CameraClock(("a", "b"), status, (0.0, delay), (0.0, 0.0), {})
+        external["camera_clock"] = clock.for_clip(timing).document
+    arrays: dict[str, Any] = {}
+    payload = encode_value(
+        {
+            "ball_3d": np.zeros((60, 3), dtype=np.float32),
+            "ball_3d_valid": np.ones(60, dtype=np.bool_),
+            "ball_vis": np.ones((2, 60), dtype=np.bool_),
+            "metadata": {"external_ball": external},
+        },
+        tmp_path,
+        arrays,
+    )
+    observed = _decode_observations(
+        tmp_path,
+        {"artifacts": {"scene_assembly": {"sha256": "a" * 64, "path": "artifact.json"}}},
+        {"payload": payload, "arrays": arrays},
+        {"clip_id": "synthetic/clip", "frames": 60, "fps": 60.0},
+        ("ball_3d", "ball_3d_valid"),
+    )
+    track = observed.trajectory(np.ones(60, dtype=np.bool_))
+    assert track.shared_frames == shared
+    assert track.last_shared_frame == (shared or 60) - 1
 
 
 def test_segments_open_only_at_serves_after_a_pause_in_play() -> None:

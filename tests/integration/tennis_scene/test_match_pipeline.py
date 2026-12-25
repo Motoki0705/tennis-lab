@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from threading import Barrier, Event
 from types import SimpleNamespace
@@ -94,6 +95,7 @@ from src.tennis_scene.pipeline.imports import external_ball_geometry
 from src.tennis_scene.pipeline.orchestration.identity_publication import (
     publish_tracked_video,
 )
+from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
@@ -125,12 +127,13 @@ from src.utils.io import json_value, write_json_atomic
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
 from src.utils.video import VideoInfo, VideoWriter, read_video_frame
+from tests.support.tasks.court_detection.inference.unified_predictor_fixtures import (
+    geometry_prediction,
+    known_court_predictor,
+)
 from tests.support.tennis_scene.clip_stages import CallingThreadPool
 from tests.support.tennis_scene.pipeline.auto_pipeline import materialize_assets
 from tests.support.tennis_scene.video_dataset import write_clip_metadata
-from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
-    geometry_prediction,
-)
 from tests.unit.tennis_scene.multiview_pose.test_reconstruct import (
     cameras,
     observed_inputs,
@@ -230,7 +233,7 @@ def _camera_fixture(monkeypatch, calls):
         CAMERAS[0],
         dict.fromkeys(CAMERAS),
     )
-    court = SimpleNamespace(
+    court: Any = SimpleNamespace(
         digest="a" * 64,
         manifest={
             "dataset_id": "match_001",
@@ -334,7 +337,8 @@ def _camera_fixture(monkeypatch, calls):
         external_ball_geometry, "require_accepted_courts", lambda *_: None
     )
     monkeypatch.setattr(reconstruction, "read_saved_inputs", pose_inputs)
-    monkeypatch.setattr(clip_stages, "CpuPool", CallingThreadPool)
+    for module in (clip_stages, geometry_stage):
+        monkeypatch.setattr(module, "CpuPool", CallingThreadPool)
     return oriented
 
 
@@ -571,7 +575,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "cpu",
         "float32",
         {},
-        lambda: SimpleNamespace(predict=predict),
+        lambda: known_court_predictor(predict),
     )
     monkeypatch.setattr(
         geometry_stage.CourtKPModule, "model_specs", lambda _: {"court": court_model}
@@ -670,8 +674,9 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "candidates_and_tracks",
         "prepare_geometry",
         "triangulate",
-        "adopt_tracked_scenes",
+        "adopt_tracked_scene",
         "publish_events",
+        "record_court_sides",
     ):
         actual = getattr(command, stage)
 
@@ -787,7 +792,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     monkeypatch.setattr(ai_annotation, "_invoke", codex)
     monkeypatch.setattr(ai_annotation, "_require_command_sandbox", lambda *_: None)
 
-    def link(layout, clips, _runtime, _code) -> StageResult:
+    def link(layout, clips, _runtime, _code, clip_stages) -> StageResult:
         assert not active
         calls.append("link_identities")
         assert all(layout.ball_events_json(name).exists() for name in CLIPS)
@@ -821,18 +826,18 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
             tracking[key] = store.references["multiview_tracking"]["sha256"]
             descriptors.append(ClipDescriptors(key, float(index), appearance))
         result = link_players(descriptors, config, identity_scope=layout.match_id)
-        return StageResult(
-            publish_tracked_video(
-                layout.player_identity_store,
-                clips,
-                result,
-                config,
-                tracking=tracking,
-                evidence=dict.fromkeys(tracking, {"fixture": "appearance"}),
-                code="a" * 64,
-                pipeline_yaml="device: cpu\n",
-            )
+        files, digests = publish_tracked_video(
+            layout.player_identity_store,
+            clips,
+            result,
+            config,
+            tracking=tracking,
+            evidence=dict.fromkeys(tracking, {"fixture": "appearance"}),
+            code="a" * 64,
+            pipeline_yaml="device: cpu\n",
+            for_each_clip=partial(clip_stages.map, "player_identity/export"),
         )
+        return StageResult(files, digests=digests)
 
     monkeypatch.setattr(command, "link_identities", link)
     args = [
@@ -911,8 +916,15 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert not (output.clip_scene_dir(CLIP) / "exports/old.npz").exists()
     assert not list(output.root.rglob("*.lock"))
     assert "upstream_scenes" not in json.loads(ledger.read_text())["stages"]
+    sides = json.loads((output.shared_scene_dir / "court_side.json").read_bytes())
+    assert list(sides["clips"]) == [output.clip_id(name) for name in CLIPS]
     for name in CLIPS:
         store = StoreReader(output.clip_scene_dir(name) / "scene.json")
+        pins = store.descriptor("multiview_scene_inputs")["identity"]["pins"]
+        assert sides["clips"][output.clip_id(name)] == {
+            "decision": store.descriptor("multiview_pose")["provenance"]["court_side"],
+            "alignment": pins["alignment"],
+        }
         assert not (
             working.clip_scene_dir(name) / "components" / "ball_detection"
         ).exists()
@@ -971,8 +983,9 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         *(["candidates_and_tracks"] * len(CLIPS)),
         *(["triangulate"] * len(CLIPS)),
         "build_tracked_scenes",
-        "adopt_tracked_scenes",
-        "publish_events",
+        *(["adopt_tracked_scene"] * len(CLIPS)),
+        *(["publish_events"] * len(CLIPS)),
+        "record_court_sides",
         "link_identities",
         "link_identities",
     ]
@@ -1201,9 +1214,22 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
         assert model["assets"]["engine_0/engine.plan"]["sha256"] == hashlib.sha256(b"test plan").hexdigest()
 
     source = observed_inputs(cameras(), [[person()[None]]] * 3).source
-    clip = SimpleNamespace(
+    clip: Any = SimpleNamespace(
         inputs=SimpleNamespace(scene_dir=tmp_path / "scene"),
         media=SimpleNamespace(source=source),
+    )
+
+    events: list[str] = []
+    court: Any = SimpleNamespace(
+        manifest={"cameras": dict.fromkeys(CAMERAS, "a" * 64)},
+        check_source=_accept,
+        verify=lambda: events.append("verify the court"),
+    )
+    runtime = replace(
+        runtime,
+        video_court=VideoArtifactConfig(
+            "load", tmp_path / "court", "match_001", "match_001", None, None, "a" * 64, False
+        ),
     )
 
     def check_plan(plan, *, batching):
@@ -1222,10 +1248,11 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
         }
         assert {name for _, name in plan.required} == expected
         assert {name for _, name in plan.nodes} == expected
-        return SimpleNamespace(plan=plan, run=lambda: None)
+        return SimpleNamespace(plan=plan, run=lambda: events.append("run the models"))
 
     monkeypatch.setattr(geometry_stage, "PlanExecutor", check_plan)
-    geometry_stage.observe((clip,), runtime, None, "fixture-code")
+    geometry_stage.observe((clip,), runtime, court, "fixture-code")
+    assert events == ["run the models", "verify the court"]
 
 
 @pytest.mark.parametrize("model", ["unknown-model", "gpt-6.1-tera", "gpt-6.1-terra"])
@@ -1362,7 +1389,35 @@ def test_resume_after_saving_match_inputs(
         state.run("match_inputs", prepare)
         assert state.complete("match_inputs")
         assert output.evaluation_splits_json.is_file()
+        MatchProgress(path, tmp_path, identity).run(
+            "match_inputs", lambda: pytest.fail("the saved inputs were not reused")
+        )
     assert {path: path.read_bytes() for path in output.annotation_files} == saved
+
+
+@pytest.mark.parametrize(
+    "changed,message",
+    [
+        ("source", "differs from its registered checksum"),
+        ("copy", "Copied match input changed"),
+    ],
+)
+def test_copied_recording_must_be_the_registered_one(
+    tmp_path: Path, changed: str, message: str
+) -> None:
+    source, output = (
+        MatchLayout(tmp_path / name / "match_001") for name in ("source", "output")
+    )
+    _source(source)
+    project, files = input_stage.input_snapshot(source, None)
+    match = source if changed == "source" else output
+    path = match.raw_video(CAMERAS[1])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"another recording")
+    with pytest.raises(ValueError, match=f"{message}.*{path.name}"):
+        input_stage.prepare_inputs(source, output, project, files)
+    assert output.raw_video(CAMERAS[1]).exists() == (changed == "copy")
+    assert not output.match_json.exists()
 
 
 @pytest.mark.system_deps
@@ -1724,3 +1779,49 @@ else:
         assert select.select([descriptor], [], [], 2)[0] == [descriptor]
     finally:
         os.close(descriptor)
+
+
+@pytest.mark.parametrize(
+    ("events", "exit_code", "failure"),
+    [
+        pytest.param(["error", "error", "turn.completed"], 0, None, id="reconnected"),
+        pytest.param(["error", "error"], 0, "completed turns 0", id="gave-up"),
+        pytest.param(["error", "turn.failed"], 1, "failed turn True", id="failed-turn"),
+        pytest.param(["turn.failed", "turn.completed"], 0, "failed turn True", id="one-turn-failed"),
+    ],
+)
+def test_annotation_attempt_survives_a_reconnection(
+    tmp_path: Path, events: list[str], exit_code: int, failure: str | None
+) -> None:
+    worker = f"""
+import json, sys
+sys.stdin.read()
+for number, kind in enumerate({events!r}, 1):
+    print(json.dumps({{"type": kind, "message": f"Reconnecting... {{number}}/5", "usage": {{"input_tokens": 9}}}}))
+sys.exit({exit_code})
+"""
+    detail: dict = {}
+
+    def attempt() -> None:
+        ai_annotation._invoke(
+            [sys.executable, "-c", worker],
+            tmp_path,
+            "Annotate",
+            tmp_path / "events.jsonl",
+            tmp_path / "error.log",
+            detail,
+            5,
+            check_directory=tmp_path,
+        )
+
+    if failure is None:
+        attempt()
+        assert detail["usage"] == {"input_tokens": 9}
+    else:
+        with pytest.raises(RuntimeError, match=failure) as error:
+            attempt()
+        # The reason says what Codex met, not only that it stopped.
+        if events.count("error"):
+            assert f"Reconnecting... {events.count('error')}/5" in str(error.value)
+    messages = [f"Reconnecting... {number}/5" for number in range(1, events.count("error") + 1)]
+    assert detail.get("stream_errors", []) == messages

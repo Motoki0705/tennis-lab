@@ -29,6 +29,10 @@ def _write(path: Path) -> StageResult:
     )
 
 
+def _worker(clip: str) -> tuple[str, int]:
+    return clip, os.getpid()
+
+
 def _fail(error: str) -> StageResult:
     if error == "integrity":
         raise FileIntegrityError("providers disagree", details={"path": "cam0.mp4"})
@@ -46,6 +50,7 @@ def test_workers_write_clip_files_and_report_their_errors(tmp_path: Path) -> Non
         with pytest.raises(CpuWorkerError, match="a/ball_3d: _NeedsTwoValues: cam0 stops"):
             stages.run("ball_3d", _fail, {"a": ("unknown",)})
         again = stages.run("tracking", _write, inputs)
+        mapped = stages.map("export", _worker, {"a": ("a",), "b": ("b",)})
 
     workers = {row["worker"] for row in details.values()}
     assert os.getpid() not in workers and len(workers) <= 2
@@ -54,3 +59,5 @@ def test_workers_write_clip_files_and_report_their_errors(tmp_path: Path) -> Non
     assert again == details
     stage = progress.document["stages"]["tracking/a"]
     assert list(stage["files"]) == ["a.txt"] and stage["attempt"] == 1
+    assert {clip: name for clip, (name, _) in mapped.items()} == {"a": "a", "b": "b"}
+    assert os.getpid() not in {worker for _, worker in mapped.values()}

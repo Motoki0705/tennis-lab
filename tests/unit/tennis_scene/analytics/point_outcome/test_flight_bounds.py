@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from numpy.typing import NDArray
@@ -11,6 +13,7 @@ from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     GAP_MISSING_ANCHORS,
     FlightEnvelope,
     FlightGaps,
+    continuous_motion,
     measured_frames,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
@@ -110,3 +113,19 @@ def test_crossing_is_proven_above_in_span_tape() -> None:
     assert envelope is not None
     assert gaps.crosses_above_net(envelope, -1)
     assert not gaps.crosses_above_net(envelope, 1)
+
+
+def test_continuous_motion_uses_no_sample_after_the_shared_footage() -> None:
+    frames = np.arange(40.0)
+    xyz = np.column_stack((0.1 * frames, 0.2 * frames, np.full(40, 2.0)))
+    xyz[37:] = 0  # Nothing was triangulated there.
+    track = BallTrajectory(xyz, frames < 37, 30.0)
+
+    def continuous(ball: BallTrajectory) -> bool:
+        return continuous_motion(
+            ball, 20, 39, window=2, measurement_error_m=0.12, ball_radius_m=0.033,
+            allow_ground=False,
+        )
+
+    assert continuous(replace(track, shared_frames=37))
+    assert not continuous(track)

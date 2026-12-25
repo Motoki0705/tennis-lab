@@ -1,0 +1,23 @@
+Tennis Lab - body figure (body.bin, body.json)
+
+The figure is adapted from SMPL-X Body and SMPL Body, courtesy of the Max Planck
+Institute for Intelligent Systems, and is shared under the Creative Commons
+Attribution 4.0 International License (CC BY 4.0).
+SMPL-X Body License: https://smpl-x.is.tue.mpg.de/bodylicense.html
+SMPL Body License: https://smpl.is.tue.mpg.de/bodylicense.html
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Changes: one lean SMPL-X body with relaxed hands was converted to the SMPL mesh
+of 6,890 vertices. The 686 vertices of the face were smoothed until no features
+remain, and the head was smoothed too. The skin under the shirt and the shorts
+was smoothed and moved outwards to look like clothes, and the feet took the
+rounded shape of their convex hulls to look like shoes.
+The rig keeps 22 joints: fingers follow the wrists, the jaw and eyes follow
+the head, and each vertex keeps its 4 strongest weights. Positions are rounded
+to 0.1 mm. The site colours the figure as sportswear and poses it with motion
+estimated from match video.
+Shape blendshapes, pose blendshapes, joint regressors and model files are not
+included.
+
+The Max Planck Institute for Intelligent Systems does not endorse this site
+or this use of the body.

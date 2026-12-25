@@ -37,10 +37,6 @@
   ],
   "minDistributionPoints": 5,
   "minDistributionShots": 5,
-  "skeletonWindowSec": [
-   -0.4,
-   0.2
-  ],
   "timingGatesDeg": {
    "kneeFlexionDeg": 12.0,
    "trunkLeanDeg": 8.0

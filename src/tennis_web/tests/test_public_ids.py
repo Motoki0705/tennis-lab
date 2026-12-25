@@ -9,8 +9,8 @@ from src.tennis_web.backend.public_ids import stored_id
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize("kind", ["m", "p", "s"])
-def test_public_ids_read_back_to_what_a_bigint_can_hold(kind: Literal["m", "p", "s"]) -> None:
+@pytest.mark.parametrize("kind", ["m", "p"])
+def test_public_ids_read_back_to_what_a_bigint_can_hold(kind: Literal["m", "p"]) -> None:
     assert stored_id(kind, f"{kind}-12") == 12
     assert stored_id(kind, f"{kind}-{2**63 - 1}") == 2**63 - 1
     other = "p" if kind == "m" else "m"

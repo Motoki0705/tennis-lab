@@ -202,6 +202,7 @@ Python APIでは同じresolverと`checkpoint_role=PathRole.ARTIFACT`を渡し、
 
 `CourtPredictor.predict(rgb, postprocess="hybrid")`はraw headとhomographyを分けて返します。
 ordered KP14とLINEでHを推定し、失敗理由を返します。別Hへの代替はありません。
+当てはめを別のプロセスで行う場合は、`postprocess="none"`の結果を`hybrid_fit`に渡し、返る`HybridFit`の`run()`を呼びます。値は同じです。
 KPだけのPROSACは、USACの向き判定に対応して元のテンプレートとx軸を反転した
 テンプレートの両方を評価します。反転側のHは元の座標系へ合成して戻し、同じpixel閾値で
 打ち切った再投影誤差の二乗和が小さい側のinlierを選びます（同点は元の向き）。

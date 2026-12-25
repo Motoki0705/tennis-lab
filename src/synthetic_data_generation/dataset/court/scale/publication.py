@@ -116,6 +116,16 @@ def persist_candidate_plan(root: Path, **kwargs: Any) -> dict[str, Any]:
     }
 
 
+def _read_plan_group(root: Path, reference: dict[str, Any]) -> dict[str, Any]:
+    path = contained(root, reference["path"])
+    if file_sha256(path) != reference["sha256"]:
+        raise ValueError("Frozen trajectory plan hash mismatch.")
+    group = read_json(path)
+    if group["trajectory_id"] != reference["trajectory_id"]:
+        raise ValueError("Frozen trajectory identity mismatch.")
+    return group
+
+
 def iter_plan_groups(root: Path, plan: dict[str, Any]) -> Iterator[dict[str, Any]]:
     if plan["trajectory_storage"] != "curve_files_v1":
         raise ValueError(
@@ -127,13 +137,7 @@ def iter_plan_groups(root: Path, plan: dict[str, Any]) -> Iterator[dict[str, Any
     ) != len(references):
         raise ValueError("Candidate trajectory inventory/count mismatch.")
     for reference in references:
-        path = contained(root, reference["path"])
-        if file_sha256(path) != reference["sha256"]:
-            raise ValueError("Frozen trajectory plan hash mismatch.")
-        group = read_json(path)
-        if group["trajectory_id"] != reference["trajectory_id"]:
-            raise ValueError("Frozen trajectory identity mismatch.")
-        yield group
+        yield _read_plan_group(root, reference)
 
 
 def freeze_request(
@@ -783,17 +787,12 @@ def load_dataset_version(path: Path, *, verify_images: bool = False) -> dict[str
 
         @lru_cache(maxsize=2)
         def planned_group(
-            gid: str,
-            refs: dict[str, Any] = references_by_id,
-            frozen_plan: dict[str, Any] = plan,
-            frozen_layout: MultiCourtLayout = layout,
+            gid: str, refs: dict[str, Any] = references_by_id
         ) -> dict[str, dict[str, Any]]:
-            reference = refs[gid]
-            group = read_json(contained(root, reference["path"]))
-            records: dict[str, dict[str, Any]] = validate_plan_geometry(
-                {**frozen_plan, "trajectory_groups": [group]}, frozen_layout
-            )
-            return records
+            # The loop above recomputed the geometry of this file. The hash shows that
+            # it has not changed since, so its samples are the validated ones.
+            group = _read_plan_group(root, refs[gid])
+            return {sample["sample_id"]: sample for sample in group["samples"]}
 
         membership = read_json(contained(root, scene["accepted_ids_path"]))
         accepted = membership["sample_ids"]

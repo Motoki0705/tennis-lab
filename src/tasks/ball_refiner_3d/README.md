@@ -38,20 +38,22 @@
 .venv/bin/python -m src.tasks.ball_refiner_3d.scripts.generate_dataset generation=net_contacts
 
 # ローカルCUDAは必ずtraining queueへ登録して実行する。
-.venv/bin/python -m src.tasks.ball_refiner_3d.scripts.train data.dataset=ball_refiner/single_object_net_v1
+.venv/bin/python -m src.tasks.ball_refiner_3d.scripts.train data.dataset=ball_refiner/single_object_net_v3
 # Flowの比較実験は model=flow。回帰は model=regression。
 ```
 
 GPU実行は[training queue](../../../.agents/skills/training-queue/SKILL.md)に従う。
 学習設定・再開・保存先は[training README](training/README.md)を参照。
 
-`generation=net_contacts` は `data/ball_refiner/single_object_net_v1/` を生成する。
+`generation=net_contacts` は `data/ball_refiner/single_object_net_v3/` を生成する。
 既定では各splitの50%をネット接触に割り当て、白帯から相手コートへ越えて次の打球がある球と、
 打者側へ落ちて終了する球に均等に配分する。残り半分を通常ラリーとして保持しつつ、
 train 512件、val・testそれぞれ64件の接触を確保する設定。
 割合は `generation.net_contact_fraction` で変更できる。split内で最も近い整数に丸め、
 奇数の場合は越える球を1件多くする。採用した軌道は物理記録の再積分とfloat32のビットを照合する。
 manifestに物理イベント件数と接触の内訳を全体・split別で保存する。
+
+以前の `single_object_net_v1` は、サーブの速さが実際の半分で、返球がバウンドのたびに同じ側へ曲がる。過去のrunを読むために残し、新しい学習には使わない。
 
 ```bash
 .venv/bin/python -m src.tasks.ball_refiner_3d.scripts.predict \
@@ -61,7 +63,7 @@ manifestに物理イベント件数と接触の内訳を全体・split別で保�
 .venv/bin/python -m src.tasks.ball_refiner_3d.scripts.evaluate \
   --checkpoint /absolute/run/logs/version_0/checkpoints/best.ckpt \
   --run-config /absolute/run/config.yaml \
-  --dataset /absolute/data/ball_refiner/single_object_net_v1 \
+  --dataset /absolute/data/ball_refiner/single_object_net_v3 \
   --output /absolute/new-evaluation --device cpu
 
 .venv/bin/python -m src.tasks.ball_refiner_3d.scripts.review_dataset

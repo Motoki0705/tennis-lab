@@ -93,7 +93,6 @@ from src.tennis_web.backend.player_names import (
     summary_with_display_names,
 )
 from src.tennis_web.backend.positioning import position_page, zone_populations
-from src.tennis_web.backend.public_ids import stored_id
 from src.tennis_web.backend.schemas import (
     EstimationMode,
     EstimationSource,
@@ -125,7 +124,6 @@ from src.tennis_web.backend.schemas import (
     ShotMotionQuery,
     ShotMotionSet,
     ShotPage,
-    ShotPoseDetail,
     ShotPosePage,
     ShotPoseQuery,
     ShotQuery,
@@ -140,7 +138,6 @@ from src.tennis_web.backend.serves import serve_row
 from src.tennis_web.backend.shot_pose import (
     CourtEnds,
     court_ends,
-    shot_pose_detail,
     shot_pose_page,
     unavailable_reason,
 )
@@ -538,30 +535,6 @@ def get_shot_poses(
         ends=_shot_pose_ends(inputs), geometries=shot_geometry_by_event(inputs.tables),
     )
     return page
-
-
-def get_shot_pose(
-    connection: Connection, account_id: UUID, match_id: int, shot: str, reads: MatchReads,
-    estimation_mode: EstimationMode,
-) -> ShotPoseDetail | None:
-    event_id = stored_id("s", shot)
-    if event_id is None:
-        return None
-    inputs = _shot_pose_inputs(connection, account_id, match_id, reads, estimation_mode)
-    if inputs is None or inputs.actual_policy.mode != REVIEWED_SEQUENCE:
-        return None
-    rows = read_shot_pose_rows(
-        connection, inputs.match, inputs.shot_pose_input, ball_event_ids=[event_id], include_skeleton=True,
-    )
-    if not rows:
-        return None
-    [row] = rows
-    clip = next(clip for clip in inputs.tables["clips"] if clip["id"] == row["clip_id"])
-    detail: ShotPoseDetail = shot_pose_detail(
-        row, clip, generation=inputs.generation.id, source=inputs.source, names=inputs.display_names,
-        ends=_shot_pose_ends(inputs), geometries=shot_geometry_by_event(inputs.tables),
-    )
-    return detail
 
 
 def get_point_motion(

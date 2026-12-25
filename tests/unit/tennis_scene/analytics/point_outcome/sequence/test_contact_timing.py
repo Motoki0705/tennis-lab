@@ -155,6 +155,53 @@ def test_distinct_neighbor_already_has_an_independent_contact_assignment(
     assert measured_shot.measurement_method == "distinct_measured_contacts"
 
 
+@pytest.mark.parametrize(
+    ("nominal", "observed", "expected"),
+    [
+        # A half volley: the bounce and the shot lie in each other's window.
+        ({"bounce": 30, "shot": 33}, [("bounce", 30), ("shot", 33)], (30, 33)),
+        ({"bounce": 31, "shot": 32}, [("bounce", 29), ("shot", 34)], (29, 34)),
+        # The annotated order contradicts the measured one.
+        ({"bounce": 33, "shot": 30}, [("bounce", 30), ("shot", 33)], (None, None)),
+        # A discontinuity that no proposal explains.
+        ({"bounce": 30, "shot": 33}, [("bounce", 30), ("net", 32), ("shot", 33)], (None, None)),
+        # Two candidates of one kind leave the other window ambiguous as well.
+        ({"bounce": 30, "shot": 33}, [("bounce", 30), ("bounce", 32), ("shot", 33)], (None, None)),
+    ],
+)
+def test_close_contacts_of_two_kinds_explain_each_other(
+    nominal: dict[str, int],
+    observed: list[tuple[str, int]],
+    expected: tuple[int | None, int | None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events = [BallEvent(kind, frame, frame / 30, 1.0, {}, ()) for kind, frame in observed]
+    monkeypatch.setattr(contact_timing, "analyze_ball_events", lambda *_: (events, {}))
+    proposals = [
+        ContactProposal(GeometryEvent(kind, frame, kind)) for kind, frame in nominal.items()
+    ]
+    for ordered in (proposals, proposals[::-1]):
+        timings = {row.source_event_id: row for row in contact_timings(_bounce_track(), ordered, 3)}
+        assert (timings["bounce"].measured_frame, timings["shot"].measured_frame) == expected
+        assert {row.hold_reason for row in timings.values()} == {
+            None if expected[0] else "contact_time_multiple_discontinuities"
+        }
+
+
+def test_a_contested_discontinuity_does_not_explain_its_neighbor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events = [BallEvent(kind, frame, frame / 30, 1.0, {}, ()) for kind, frame in (("net", 34), ("shot", 39))]
+    monkeypatch.setattr(contact_timing, "analyze_ball_events", lambda *_: (events, {}))
+    # Three shots compete for the only measured one, so it belongs to none of them.
+    proposals = [
+        ContactProposal(GeometryEvent(f"{kind}{frame}", frame, kind))
+        for frame, kind in ((36, "net"), (37, "shot"), (38, "shot"), (39, "shot"))
+    ]
+    timings = contact_timings(_bounce_track(), proposals, 3)
+    assert [row.measured_frame for row in timings] == [None] * 4
+
+
 def test_measured_rebound_before_gap_requires_an_uninterrupted_ascent() -> None:
     track = _bounce_track()
     valid = track.valid.copy()
@@ -179,6 +226,32 @@ def test_measured_rebound_before_gap_requires_an_uninterrupted_ascent() -> None:
         replace(track, positions=slow_positions), (bounce,), 3
     )
     assert slow_rebound.hold_reason == "contact_time_window_unmeasured"
+
+
+@pytest.mark.parametrize(
+    ("heights", "measured"),
+    [((0.10, 0.18, 0.50), 30), ((0.10, 0.18, 0.40), None), ((0.10, 0.60, 0.55), None)],
+    ids=["ground-between-the-first-frames", "slow-rebound", "falling-again"],
+)
+def test_the_ascent_before_a_gap_is_measured_over_every_covered_frame(
+    heights: tuple[float, ...], measured: int | None
+) -> None:
+    # In the first two, the ball met the ground within the first step: it rises at 2.4 m/s.
+    track = _bounce_track()
+    valid = track.valid.copy()
+    valid[33:] = False
+    positions = track.positions.copy()
+    positions[30:33, 2] = heights
+    bounce = ContactProposal(GeometryEvent("bounce", 30, "bounce"))
+    [timing] = contact_timings(replace(track, positions=positions, valid=valid), (bounce,), 3)
+    assert timing.measured_frame == measured
+
+
+def test_a_degraded_ball_keeps_the_end_of_the_shared_footage() -> None:
+    track = _bounce_track()
+    track = replace(track, positions=track.positions.astype(np.float32), shared_frames=57)
+    edited, _ = perturbations.edit_ball(track, perturbations.Condition("B5", 0.1, 42), 0)
+    assert not edited.valid.all() and edited.shared_frames == 57
 
 
 def test_e4_keeps_rejected_proposals_without_using_original_time_or_reference(

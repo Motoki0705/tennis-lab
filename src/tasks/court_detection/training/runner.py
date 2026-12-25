@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
 import pytorch_lightning as pl
+import torch
 from omegaconf import DictConfig, OmegaConf
 from pytorch_lightning.loggers import TensorBoardLogger
 
@@ -17,6 +19,10 @@ from src.tasks.court_detection.configuration import (
     SyntheticCourtDatasetSubsetSourceConfig,
     SyntheticCourtDatasetVersionSourceConfig,
     SyntheticCourtStoresSourceConfig,
+)
+from src.tasks.court_detection.data.bundle_state import (
+    deserialize_target_bundle,
+    same_model_outputs,
 )
 from src.tasks.court_detection.data.datamodule import CourtDetectionDataModule
 from src.tasks.court_detection.data.mixed import (
@@ -112,6 +118,27 @@ class CourtDetectionTrainingRunner(BaseTrainingRunner):
             )
         return module
 
+    def load_init_checkpoint(
+        self, path: Path, lightning_module: pl.LightningModule
+    ) -> Mapping[str, Any]:
+        """Court heads carry a target bundle instead of a coordinate normalization.
+
+        Equal tensor shapes do not reveal, for example, another keypoint order.
+        """
+        if not isinstance(lightning_module, CourtDetectionLightningModule):
+            raise TypeError("Mixed Court training requires its own LightningModule.")
+        checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+        state = checkpoint.get("hyper_parameters", {}).get("target_bundle_state")
+        if state is None:
+            raise ValueError(f"init_weights checkpoint {path} has no target bundle.")
+        if not same_model_outputs(
+            deserialize_target_bundle(state), lightning_module.target_bundle
+        ):
+            raise ValueError(
+                f"init_weights checkpoint {path} was trained for other Court targets."
+            )
+        return cast(Mapping[str, Any], checkpoint)
+
     def build_trainer(
         self,
         config: Any,
@@ -139,8 +166,10 @@ class CourtDetectionTrainingRunner(BaseTrainingRunner):
     def callbacks_extra(
         self, config: Any, datamodule: pl.LightningDataModule, logger: TensorBoardLogger
     ) -> list[Any]:
+        callbacks: list[Any]
         if not has_step_schedule(config):
-            return cast(list[Any], super().callbacks_extra(config, datamodule, logger))
+            callbacks = super().callbacks_extra(config, datamodule, logger)
+            return callbacks
         from src.tasks.court_detection.scaling.training import step_checkpoints
 
         callbacks = step_checkpoints(config, logger)

@@ -13,7 +13,6 @@
 | `/v0/matches/{id}/points/{point_id}` | 指定した試合内のポイント |
 | `/v0/matches/{id}/positions` | 局面・得失点などで絞り込んだ選手位置と欠測内訳 |
 | `/v0/matches/{id}/shot-poses` | 打点での打者の姿勢（体幹の傾き・膝の曲がり）、成功・ミスの判定、選手×ショット種別×結果の要約 |
-| `/v0/matches/{id}/shot-poses/{shot_id}` | 1打球の姿勢と、打点前0.4秒〜後0.2秒の骨格（COCO17、コート座標） |
 | `/v0/matches/{id}/points/{point_id}/motion` | ポイントを再生する4人の体の動きとボールの軌道 |
 | `/v0/matches/{id}/shot-motions?playerId=&stroke=` | 選手と球種を指定した全打球の、打点前1.2秒〜後0.6秒の体の動き |
 | `/v0/matches/{id}/points/{point_id}/media` | 閲覧範囲と公開同意を照合して発行するポイント映像の署名付きURL |
@@ -170,7 +169,7 @@ analytics が保存した `shot_pose.v1` の行を返します。`playerId`・`s
 | `contactForm` | 当てはめた打点時刻での、球の高さ `heightM`、腰から見た前後 `frontM`（ネット側が正）と左右 `sideM` の距離、腰の速さ `speedMps` とネット向きの成分 `forwardSpeedMps`。図に使う球・腰の位置と速度も返す。サーブでは腰の速さが信頼できないので、速さと速度を `null` にして `speedMissingReason` に理由を返す |
 | `contactFormMissingReason` | `contactForm` が `null` の理由。打点の当てはめがない打球を、注釈フレームの値で補わない |
 | `poseMissingReason` | 打者のスロットや打点の同一性が決まらず、姿勢を測れない理由 |
-| `sequenceMissingReason` | 骨格を描けない理由。`null` なら詳細に骨格がある。姿勢がなければ `poseMissingReason` と同じ値 |
+| `sequenceMissingReason` | 打球をコート座標に置けない理由。姿勢がなければ `poseMissingReason` と同じ値 |
 | `groups[]` | 選手×ショット種別×成功/ミス。ミスは種類別の行も持つ。各特徴の件数・ポイント数・分位点・欠測内訳・代表ショット |
 
 `groups[].trunkLean.distribution`（第1四分位・中央値・第3四分位）は、値のある打球が
@@ -179,11 +178,8 @@ analytics が保存した `shot_pose.v1` の行を返します。`playerId`・`s
 中央値に最も近いものです（同値はショット ID の小さい方）。分位点は NumPy の線形補間です。
 `outcome=held` の行・選手やショット種別が決まらない行は要約に入りません。
 
-詳細の `sequence.frames[].t` は打点フレームからの秒数で、連続フレームです。`joints` は
-COCO17 の17点で、3D の有効性・同一人物・2視点以上の再投影支持を満たさない関節は `null` です。
-X・Y は `/shots` の軌道と同じ向き（ネットが Y=0、ペアA側が負の Y）、Z は高さで、単位は m です。
-`sequence` は `shot.sequenceMissingReason` が `null` のときだけ返ります。フロントエンドは
-`lib/contract/shot-pose.ts` の `shotPoseSequence` で 3D 表示の `PoseSequence` に変換します。
+`contactForm` の X・Y は `/shots` の軌道と同じ向き（ネットが Y=0、ペアA側が負の Y）、Z は高さで、
+単位は m です。打者の体の動きは[体の動きの再生](#体の動きの再生)の応答で返します。
 
 姿勢は `reviewed_sequence` の試合だけにあり、それ以外では `unavailableReason` が
 `reviewed_sequence_required`、未抽出なら `shot_pose_requires_extraction` です。

@@ -52,6 +52,12 @@ export async function signIn(page: Page) {
   return { google, sid, cookie };
 }
 
+/** A match page keeps the sidebar behind the menu of its bar. */
+export async function openMenu(page: Page) {
+  await page.getByRole("button", { name: "メニューを開く" }).click();
+  await expect(page.getByRole("navigation", { name: "サイドバー" })).toBeVisible();
+}
+
 /** Signs in, requests access and has the CLI approve it for the match. */
 export async function requestAccess(page: Page) {
   const { google, sid, cookie } = await signIn(page);

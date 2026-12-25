@@ -73,6 +73,7 @@ class CourtDetectionDataModule(LoaderRNGDataModule):
                 source_data_config,
                 is_train=False,
                 require_pose=require_pose,
+                input_layer=self._train_pipelines[name].input_layer,
             )
 
         canonical = self._train_pipelines["synthetic_court"].target_bundle_spec

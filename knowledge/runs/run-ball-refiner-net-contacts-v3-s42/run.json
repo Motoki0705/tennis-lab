@@ -1,0 +1,20 @@
+{
+  "run_id": "0-8201911223100954032_2026-12-24T05-06-16-899045967Z_1157471_ball-refiner-net-contacts-v3-s42",
+  "name": "ball-refiner-net-contacts-v3-s42",
+  "command": "set -euo pipefail\nif [[ \"$(git rev-parse HEAD)\" != \"8f910afb1e49508f2830df0a61a1018aa3d2bb28\" ]] || ! git diff-index --quiet HEAD --; then echo \"Training checkout differs from the registered commit\" >&2; exit 1; fi\nprintf '%s  %s\\n' \"d7fce5dbad7f6a33e1df985fbb4b726b1ddd2fbafa980038ff3045f535289406\" \"/home/kamimura/projects/tennis-lab/data/ball_refiner/single_object_net_v3/manifest.json\" | sha256sum --check --strict\nexec env PYTHONUNBUFFERED=1 HYDRA_FULL_ERROR=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=2 timeout --foreground --kill-after=20s 59m .venv/bin/python -m src.tasks.ball_refiner_3d.scripts.train paths.data_root=/home/kamimura/projects/tennis-lab/data paths.output_root=/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/fix-training-silent-failures paths.artifact_root=/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/fix-training-silent-failures data.dataset=ball_refiner/single_object_net_v3 run.output_dir=ball_refiner_3d/train/regression/net-contacts-v3-s42 model=regression training.steps=4000 training.gan.enabled=false loss.event.weight=1.0 run.seed=42 run.gpus=1",
+  "provider": "claude",
+  "session": "f77bd3c4-416e-41e9-8ecc-1a3c88146d4e",
+  "issue": "",
+  "resource": "half",
+  "logical_gpu_slot": "0",
+  "after": [],
+  "commit": "8f910afb1e49508f2830df0a61a1018aa3d2bb28",
+  "branch": "exp/event-detector-real-serves",
+  "remote": "git@github.com:Motoki0705/tennis-lab.git",
+  "cwd": "/home/kamimura/projects/tennis-lab/.claude/worktrees/fix-training-silent-failures",
+  "repo_root": "/home/kamimura/projects/tennis-lab/.claude/worktrees/fix-training-silent-failures",
+  "patch_bytes": 0,
+  "untracked_files": 0,
+  "unsaved_files": 0,
+  "captured_at": "2026-12-24T19:27:14+09:00"
+}

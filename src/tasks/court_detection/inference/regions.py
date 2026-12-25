@@ -6,7 +6,7 @@ Raster evidence remains in the cropped prediction's own coordinate system.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, TypedDict
 
 import cv2
@@ -32,7 +32,10 @@ from src.tasks.court_detection.model_io.contracts import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from src.tasks.court_detection.inference.predictor import CourtPredictor
+    from src.tasks.court_detection.geometry.hybrid_homography import (
+        HybridHomographyResult,
+    )
+    from src.tasks.court_detection.inference.predictor import CourtPredictor, HybridFit
 
 Region = tuple[int, int, int, int]
 
@@ -172,14 +175,16 @@ def predict_court_region(
     predictor: CourtPredictor, image: NDArray[np.uint8], region: Region,
     *, quality_config: CourtQualityConfig = DEFAULT_REGION_SEARCH_CONFIG,
 ) -> CourtRegionPrediction:
+    crop = _crop(image, region)
+    prediction = predictor.predict(crop, postprocess="hybrid", heads=("kp", "line"))
+    return assess_region_prediction(prediction, image, region, quality_config)
+
+
+def _crop(image: NDArray[np.uint8], region: Region) -> NDArray[np.uint8]:
     x0, y0, x1, y1 = region
     if not (0 <= x0 < x1 <= image.shape[1] and 0 <= y0 < y1 <= image.shape[0]):
         raise ValueError(f"Court region {region} is outside image {image.shape[:2]}")
-    prediction = predictor.predict(
-        np.ascontiguousarray(image[y0:y1, x0:x1]),
-        postprocess="hybrid", heads=("kp", "line"),
-    )
-    return assess_region_prediction(prediction, image, region, quality_config)
+    return np.ascontiguousarray(image[y0:y1, x0:x1])
 
 
 def assess_region_prediction(prediction: CourtPrediction, image: NDArray[np.uint8], region: Region,
@@ -320,21 +325,28 @@ def select_court_region(
     return CourtRegionSelection(chosen[1], tuple(candidates))
 
 
-def iter_legacy_court_regions(
-    predictor: CourtPredictor, image: NDArray[np.uint8], config: CourtRegionSearchConfig,
-) -> Iterator[tuple[CourtRegionPrediction, LegacyRegionDiagnostic]]:
-    """Expose each model fit and its standalone gate for shared-court initialization."""
-    if config.acceptance_method != "legacy":
-        raise ValueError("Court candidate collection requires the legacy model gate")
-    left, top, right, bottom = image_content_region(image)
-    height, width = image.shape[:2]
-    threshold = config.inlier_distance_ratio * np.hypot(width, height)
-    for region in region_proposals(image):
-        prediction = predict_court_region(predictor, image, region, quality_config=config)
+@dataclass(frozen=True)
+class LegacyRegionCandidate:
+    """One region after its forward. The caller chooses where ``fit`` runs."""
+
+    fit: HybridFit
+    prediction: CourtPrediction
+    image: NDArray[np.uint8]
+    region: Region
+    content: Region
+    config: CourtRegionSearchConfig
+
+    def finish(self, homography: HybridHomographyResult) -> tuple[CourtRegionPrediction, LegacyRegionDiagnostic]:
+        """Add the result of ``fit`` and apply its standalone gate."""
+        prediction = assess_region_prediction(
+            replace(self.prediction, homography=homography), self.image, self.region, self.config)
+        left, top, right, bottom = self.content
+        height, width = self.image.shape[:2]
+        threshold = self.config.inlier_distance_ratio * np.hypot(width, height)
         points, visible = prediction.downstream_keypoints()
         raw = prediction.cropped.raw_heads["kp"]
         assert isinstance(raw, CourtKeypointPrediction)
-        raw_points = raw.keypoints[:, 0].numpy() + np.asarray(region[:2])
+        raw_points = raw.keypoints[:, 0].numpy() + np.asarray(self.region[:2])
         inliers = (np.linalg.norm(points - raw_points, axis=-1) <= threshold) & raw.valid[:, 0].numpy()
         count = int(inliers.sum())
         score = float(raw.scores[:, 0].numpy()[inliers].sum())
@@ -345,17 +357,27 @@ def iter_legacy_court_regions(
             (points[:, 0] >= left) & (points[:, 0] <= right - 1)
             & (points[:, 1] >= top) & (points[:, 1] <= bottom - 1)
         ).all())
-        geometry = prediction.cropped.homography
-        status = geometry.status if geometry is not None else "not_requested"
         qualifies = (
-            status == "ok" and bool(visible.all()) and inside_content and convex
-            and area >= config.min_area_ratio and count >= config.min_inliers
+            homography.status == "ok" and bool(visible.all()) and inside_content and convex
+            and area >= self.config.min_area_ratio and count >= self.config.min_inliers
         )
-        yield prediction, {
-            "region_xyxy": list(region), "status": status, "accepted": qualifies,
+        return prediction, {
+            "region_xyxy": list(self.region), "status": homography.status, "accepted": qualifies,
             "inliers": count, "inlier_score": score, "area_ratio": area,
             "convex": convex, "inside_content": inside_content,
         }
+
+
+def legacy_court_candidates(
+    predictor: CourtPredictor, image: NDArray[np.uint8], config: CourtRegionSearchConfig,
+) -> Iterator[LegacyRegionCandidate]:
+    """Run the forward of each proposed region and leave the fits to the caller."""
+    if config.acceptance_method != "legacy":
+        raise ValueError("Court candidate collection requires the legacy model gate")
+    content = image_content_region(image)
+    for region in region_proposals(image):
+        prediction = predictor.predict(_crop(image, region), postprocess="none", heads=("kp", "line"))
+        yield LegacyRegionCandidate(predictor.hybrid_fit(prediction), prediction, image, region, content, config)
 
 
 def _select_legacy_region(
@@ -363,7 +385,8 @@ def _select_legacy_region(
 ) -> CourtRegionSelection:
     candidates: list[dict[str, object]] = []
     accepted: list[tuple[int, float, Region]] = []
-    for prediction, diagnostic in iter_legacy_court_regions(predictor, image, config):
+    for candidate in legacy_court_candidates(predictor, image, config):
+        prediction, diagnostic = candidate.finish(candidate.fit.run())
         candidates.append(dict(diagnostic))
         if diagnostic["accepted"]:
             accepted.append((diagnostic["inliers"], diagnostic["inlier_score"], prediction.region))

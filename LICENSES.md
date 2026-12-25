@@ -452,3 +452,10 @@ not replace the model's terms. Terms for sharing estimated parameters alone
 could not be determined from the primary sources checked.
 Distinguish assets such as models and auxiliary matrices from output parameters
 and body meshes.
+
+The figure of the Tennis Web 3D stage
+([`src/tennis_web/frontend/public/body/`](src/tennis_web/frontend/public/body/ATTRIBUTION.txt))
+is one adapted SMPL-X / SMPL Body with its skeleton rig, shared under that
+CC BY 4.0 permission. It holds no blendshapes, joint regressors or model files.
+The attribution, licence links and changes are in its `ATTRIBUTION.txt`, and the
+page names and links them.

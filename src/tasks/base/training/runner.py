@@ -195,6 +195,17 @@ class BaseTrainingRunner:
         _ = output_dir
         return str(config.run.resume) if config.run.resume is not None else None
 
+    def load_init_checkpoint(
+        self, path: Path, lightning_module: pl.LightningModule
+    ) -> Mapping[str, Any]:
+        """Load ``run.init_weights`` and check that its outputs mean the same.
+
+        The default requires the fixed court-coordinate normalization. A task whose
+        model does not predict court coordinates overrides this with its own contract.
+        """
+        checkpoint: Mapping[str, Any] = load_and_validate_checkpoint(path)
+        return checkpoint
+
     def maybe_load_init_weights(
         self, config: TrainingRuntimeConfig, lightning_module: pl.LightningModule
     ) -> None:
@@ -213,7 +224,7 @@ class BaseTrainingRunner:
         init_path = config.run.init_weights
         if init_path is None:
             return
-        checkpoint = load_and_validate_checkpoint(init_path)
+        checkpoint = self.load_init_checkpoint(init_path, lightning_module)
         if "state_dict" not in checkpoint:
             raise ValueError(
                 f"init_weights checkpoint {init_path} has no required 'state_dict'."

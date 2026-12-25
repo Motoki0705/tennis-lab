@@ -1140,8 +1140,7 @@ the annotated frame's value by at most 8° for the trunk and 12° for the knees.
 Nothing is interpolated. The skeleton shows only the joints that pass the same
 joint gates. Its window covers the take-back and follow-through, the study's
 −250 ms to +150 ms quality window and the widest contact uncertainty of 5
-frames. The Web API turns the skeleton into the shot list's court frame when
-it reads the row.
+frames.
 
 Rows are keyed by `shot_pose_input_sha256`, the strict positioning-input
 fingerprint under `shot_pose.v1`. They are not a statistics input, so

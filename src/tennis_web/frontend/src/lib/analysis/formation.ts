@@ -31,6 +31,7 @@
  */
 import { practicalOutcomeGroup, practicalShotPopulation } from "@/lib/contract/shot-analysis";
 import type { PlayerPosition, ShotAnalysisRow, SideId } from "@/lib/contract/types";
+import { landingCall } from "./placement";
 import { pointsAbove, SMALL_SAMPLE, type Share } from "./small-sample";
 
 /** Distance from the net to the service line. */
@@ -89,11 +90,12 @@ export type Course =
   | { kind: "net" }
   | { kind: "unknown" };
 
-export function courseOf(row: Pick<ShotAnalysisRow, "landing" | "practicalOutcome">, frame: (point: FramePoint) => FramePoint): Course {
-  if (row.practicalOutcome?.result === "net_error") return { kind: "net" };
+export function courseOf(row: Pick<ShotAnalysisRow, "role" | "landing" | "practicalOutcome">, frame: (point: FramePoint) => FramePoint): Course {
+  const result = row.practicalOutcome?.result ?? null;
+  if (result === "net_error") return { kind: "net" };
   if (row.landing === null) return { kind: "unknown" };
   const { x, y } = frame(row.landing);
-  return { kind: "landed", lateral: lateralOf(x), deep: Math.abs(y) > SERVICE_LINE_M, out: row.landing.practicalCall === "out" };
+  return { kind: "landed", lateral: lateralOf(x), deep: Math.abs(y) > SERVICE_LINE_M, out: landingCall(row.role, row.landing.practicalCall, result) === "out" };
 }
 
 export interface FormationKey {
@@ -128,6 +130,8 @@ export interface FormationShot {
   /** null: the result is not known. */
   miss: boolean | null;
   course: Course;
+  /** The hitter stood at court x < 0, so the hitter frame turns the court over for this shot. */
+  mirrored: boolean;
 }
 
 export interface FormationGroup {
@@ -164,7 +168,9 @@ const validPosition = (row: PlayerPosition): row is PlayerPosition & { position:
   row.position !== null && row.side !== null && row.playerId !== null;
 
 /** The four players at contact, or null when the positions do not identify all four. */
-export function arrangementAt(rows: readonly PlayerPosition[], hitterId: string): { side: SideId; key: FormationKey; arrangement: Arrangement; frame: (point: FramePoint) => FramePoint } | null {
+export function arrangementAt(rows: readonly PlayerPosition[], hitterId: string): {
+  side: SideId; key: FormationKey; arrangement: Arrangement; frame: (point: FramePoint) => FramePoint; mirrored: boolean;
+} | null {
   const valid = rows.filter(validPosition);
   if (valid.length !== 4 || new Set(valid.map(({ playerId }) => playerId)).size !== 4) return null;
   const hitter = valid.find(({ playerId }) => playerId === hitterId);
@@ -185,7 +191,7 @@ export function arrangementAt(rows: readonly PlayerPosition[], hitterId: string)
     side: hitter.side,
     key: { own: pairFormation([self, partner]), opponent, opponentFront: opponent === "staggered" ? lateralOf(ordered[0].x) : null },
     arrangement: { hitter: self, partner, opponents: ordered },
-    frame,
+    frame, mirrored: hitter.position.x < 0,
   };
 }
 
@@ -232,7 +238,7 @@ export function formationAnalysis(shotRows: readonly ShotAnalysisRow[], position
     const shot: FormationShot = {
       shotId: row.id, pointId: row.pointId,
       miss: group === "unresolved" ? null : group === "miss",
-      course: courseOf(row, found.frame),
+      course: courseOf(row, found.frame), mirrored: found.mirrored,
     };
     estimated ||= (row.practicalOutcome?.sources.length ?? 0) > 0 || row.landing?.source === "estimated" || (row.landing?.practicalSources.length ?? 0) > 0;
     const text = formationKeyText(found.key);

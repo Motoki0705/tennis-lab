@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,7 +26,7 @@ from src.tennis_scene.human_annotation.storage import (
     save_annotation,
 )
 from src.tennis_scene.match_layout import MatchLayout
-from src.utils.checksum import dual_sha256
+from src.utils.checksum import dual_sha256, hash_files
 from src.utils.io import sync_directory, write_json_atomic
 from src.utils.video import probe_video_info
 
@@ -83,12 +84,12 @@ def input_snapshot(
     raw = tuple(
         p for p in sorted(layout.raw_dir.rglob("*")) if not p.is_dir() or p.is_symlink()
     )
-    files = {}
-    for path in (*layout.annotation_files, *raw):
-        relative = layout.relative(path)
+    inputs = {path: layout.relative(path) for path in (*layout.annotation_files, *raw)}
+    for path, relative in inputs.items():
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"Match input must be a regular file: {relative}")
-        files[relative] = dual_sha256(path)
+    digests = hash_files(inputs)
+    files = {relative: digests[path] for path, relative in inputs.items()}
     if load_annotation(layout)[1] != annotation_digest:
         raise ValueError("Human annotations changed during match registration")
     return project, files
@@ -104,7 +105,7 @@ def copy_verified(
         with TemporaryDirectory(prefix=".copy-", dir=output.root.parent) as staging:
             temporary = Path(staging) / destination.name
             shutil.copyfile(path, temporary)
-            if dual_sha256(temporary) != digest:
+            if hash_files([temporary])[temporary] != digest:
                 raise ValueError(
                     f"Match file differs from its registered checksum: {relative}"
                 )
@@ -112,7 +113,7 @@ def copy_verified(
                 os.fsync(stream.fileno())
             temporary.replace(destination)
             sync_directory(destination.parent)
-    elif dual_sha256(destination) != digest:
+    elif hash_files([destination])[destination] != digest:
         raise ValueError(f"Copied match input changed: {relative}")
 
 
@@ -122,12 +123,18 @@ def prepare_inputs(
     project: HumanAnnotationProject,
     files: dict[str, str],
 ) -> StageResult:
-    for relative, digest in files.items():
-        if not relative.startswith("raw/"):
-            continue
-        copy_verified(
-            source.root / relative, output.root / relative, digest, output
-        )
+    raw = {
+        output.root / relative: digest
+        for relative, digest in files.items()
+        if relative.startswith("raw/")
+    }
+
+    def copy(destination: Path) -> None:
+        original = source.root / output.relative(destination)
+        copy_verified(original, destination, raw[destination], output)
+
+    with ThreadPoolExecutor(4) as threads:
+        list(threads.map(copy, raw))
 
     remapped = replace(
         project,
@@ -162,11 +169,7 @@ def prepare_inputs(
         )
         write_json_atomic(output.evaluation_splits_json, splits.model_dump(mode="json"))
     return StageResult(
-        (
-            *output.annotation_files,
-            output.evaluation_splits_json,
-            *(output.root / p for p in files if p.startswith("raw/")),
-        )
+        (*output.annotation_files, output.evaluation_splits_json, *raw), digests=raw
     )
 
 
@@ -188,6 +191,7 @@ def export_media(
     # Publish the export receipt before the rename to identify completed media on retry.
     pin = workspace / f"{plan.clip_name}.json"
     destination = plan.layout.clip_dir(plan.clip_name)
+    media: dict[str, str]
     if verify_existing_export(plan, settings):
         if not pin.is_file():
             raise ValueError(
@@ -202,14 +206,12 @@ def export_media(
         with TemporaryDirectory(prefix=".clip-", dir=workspace) as staging:
             directory = Path(staging)
             encode_clip(plan, directory, crf=settings.crf)
-            write_json_atomic(
-                pin,
-                {
-                    path.relative_to(directory).as_posix(): dual_sha256(path)
-                    for path in sorted(directory.rglob("*"))
-                    if path.is_file()
-                },
-            )
+            media = {
+                path.relative_to(directory).as_posix(): dual_sha256(path)
+                for path in sorted(directory.rglob("*"))
+                if path.is_file()
+            }
+            write_json_atomic(pin, media)
             publish_export(directory, plan, overwrite=False)
     return StageResult(
         (
@@ -219,5 +221,6 @@ def export_media(
                 plan.layout.clip_video(plan.clip_name, camera.camera_id)
                 for camera in plan.cameras
             ),
-        )
+        ),
+        digests={destination / name: digest for name, digest in media.items()},
     )

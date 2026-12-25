@@ -2,18 +2,27 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import get_args
+from types import SimpleNamespace
+from typing import cast, get_args
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.geometry import (
+    BallTrajectory,
+    FittedRacketContact,
+    GeometryEvent,
+)
 from src.tennis_scene.analytics.point_outcome import whole_clip
 from src.tennis_scene.analytics.point_outcome.evidence import FlightEvidence
 from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     GAP_BOUNDARY_UNCERTAIN,
     GAP_CONTACT_POSSIBLE,
+)
+from src.tennis_scene.analytics.point_outcome.geometry import (
+    TimingLanding,
+    TimingShot,
 )
 from src.tennis_scene.analytics.point_outcome.rules import (
     DETAILED_ANNOTATIONS,
@@ -23,6 +32,7 @@ from src.tennis_scene.analytics.point_outcome.rules import (
     predict_point,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.utils.physics.ball.localization import EventEstimate
 
 XYZ = tuple[float, float, float]
 
@@ -384,6 +394,66 @@ def test_uncovered_tail_requires_measured_continuous_motion(
     assert (result.winner_side, result.hold_reason) == (winner, reason)
 
 
+@pytest.mark.parametrize(
+    ("missing_from", "shared", "last_contact", "winner", "reason"),
+    [
+        (137, 137, None, -1, None),
+        (137, None, None, None, "flight_gap_missing_measured_anchors"),
+        (136, 137, None, None, "flight_gap_missing_measured_anchors"),
+        (137, 137, 138, None, GAP_CONTACT_POSSIBLE),
+    ],
+    ids=["footage-ends", "ball-lost", "ball-lost-before-the-end", "contact-seen-by-one-view"],
+)
+def test_the_tail_is_observed_until_the_footage_shared_by_the_views_ends(
+    missing_from: int, shared: int | None, last_contact: int | None,
+    winner: int | None, reason: str | None,
+) -> None:
+    trajectory = track(
+        {**_START_POS, 72: (0.0, 6.0, 0.04), 139: (0.0, 8.0, 0.04)}, gap=slice(missing_from, None)
+    )
+    result = predict_point(
+        replace(trajectory, event_coverage=trajectory.valid, shared_frames=shared),
+        [*_START, event(72, "bounce")],
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+        unadopted_shot_frames=() if last_contact is None else (last_contact,),
+    )
+    assert (result.winner_side, result.hold_reason) == (winner, reason)
+    if winner is not None:
+        assert result.decision is not None
+        assert result.decision.observed_through_frame == 136
+
+
+@pytest.mark.parametrize(("shared", "observed"), [(137, True), (None, False)])
+def test_no_unseen_serve_fits_after_the_shared_footage(shared: int | None, observed: bool) -> None:
+    trajectory = track(_START_POS, gap=slice(137, None))
+    evidence = FlightEvidence(
+        replace(trajectory, event_coverage=trajectory.valid, shared_frames=shared),
+        [_SERVE], SOFT_TENNIS_STANDARD, corroborate=False,
+    )
+    assert evidence.observed_until_last_possible_serve(_SERVE, ()) is observed
+    # A shot that one view shows there still counts.
+    assert not evidence.observed_until_last_possible_serve(_SERVE, (138,))
+
+
+def test_a_reversal_at_the_end_of_the_shared_footage_is_still_a_possible_contact() -> None:
+    knots = {**_START_POS, 72: (0, 6, 0.04), 135: (0, 7.2, 0.8), 136: (0, 7.1, 0.8)}
+    trajectory = track(knots, gap=slice(137, None))
+    coverage = trajectory.valid.copy()
+    coverage[133:] = False
+    result = predict_point(
+        replace(trajectory, event_coverage=coverage, shared_frames=137),
+        [*_START, event(72, "bounce")],
+        mode="annotation_oracle",
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+    )
+    assert (result.winner_side, result.hold_reason) == (None, GAP_CONTACT_POSSIBLE)
+
+
 @pytest.mark.parametrize("what", ["excluded-window", "excluded-shot", "last-step-reversal", "straight-tail"])
 def test_single_bounce_does_not_hide_possible_tail_contact(what: str) -> None:
     reversing = what == "last-step-reversal"
@@ -476,6 +546,80 @@ def test_bounded_rule_does_not_restore_an_in_call_when_the_service_box_is_uncert
     assert result.winner_side is None
     [serve] = result.serve_attempts
     assert (serve.result, result.hold_reason) == ("unknown", "service_box_side_unknown")
+
+
+@pytest.mark.parametrize(
+    ("contact_x", "landing_x", "uncovered", "winner", "reason"),
+    [
+        ((2.0, 1.8), -2.0, slice(55, 70), 1, None),
+        ((2.0, 1.8), 2.0, slice(55, 70), -1, None),
+        ((0.1, -0.1), -2.0, slice(55, 70), None, "service_box_side_unknown"),
+        ((0.3, 0.3), -2.0, slice(55, 70), None, "service_box_side_unknown"),
+        ((0.3, 0.3), 2.0, slice(55, 70), None, "service_box_side_unknown"),
+        ((2.0, 1.8), -2.0, slice(55, 71), None, "serve_restart_tracking_gap"),
+    ],
+    ids=[
+        "ace", "double-fault", "around-the-centre-mark",
+        "in-if-the-side-is-right", "out-if-the-side-is-right", "contact-hidden",
+    ],
+)
+def test_service_side_comes_from_the_contact_frames_when_no_fit_of_the_contact_is_accepted(
+    contact_x: tuple[float, float], landing_x: float, uncovered: slice,
+    winner: int | None, reason: str | None,
+) -> None:
+    # The ball of the first serve is still in view until the second one is struck.
+    # Without covered frames before the contact, no fit places it. Its frames can then
+    # be off by as much as a rejected fit allows, which 0.3 m from the centre is not clear of.
+    trajectory = track(
+        {
+            20: _START_POS[20],
+            36: (0.0, 0.0, 0.7),
+            60: (contact_x[0], 11.0, 2.0),
+            70: (contact_x[0], 11.0, 2.0),
+            71: (contact_x[1], 10.2, 1.9),
+            89: (landing_x, -4.0, 0.04),
+            139: (1.2 * landing_x, -9.0, 0.04),
+        }
+    )
+    coverage = np.ones_like(trajectory.valid)
+    coverage[uncovered] = False
+    second = replace(event(70, "shot", "serve_overhead", 1), frame_uncertainty=1.0)
+    result = predict_point(
+        replace(trajectory, event_coverage=coverage),
+        [_SERVE, event(36, "net", "net_fault"), second, event(89, "bounce")],
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+        dead_ball_windows=((55, uncovered.stop - 1),),
+        serving_players={"e20": "server", "e70": "server"},
+    )
+    assert (result.winner_side, result.hold_reason) == (winner, reason)
+
+
+def test_the_contact_frames_choose_a_side_only_without_a_fit_and_when_all_are_covered() -> None:
+    trajectory = track({20: (2.0, 11.0, 2.0), 36: _START_POS[36], 139: (-2.0, -6.0, 0.04)})
+    serve = replace(_SERVE, frame_uncertainty=1.0)
+    fit = cast(EventEstimate, SimpleNamespace(fractional_frame=20.0))
+    fitted = FittedRacketContact(
+        "e20", 20, "shot", "serve_overhead", 1.0, 1, "certain", 20.0, fit=fit
+    )
+    hidden = np.ones_like(trajectory.valid)
+    hidden[19] = False
+    quality = {"match_format": "doubles", "landing_context_reason": "service_box_side_unknown"}
+
+    def call(shot: GeometryEvent, coverage: NDArray[np.bool_]) -> tuple[set[str], str | None]:
+        evidence = FlightEvidence(
+            replace(trajectory, event_coverage=coverage), [shot, _SERVE_LANDING],
+            SOFT_TENNIS_STANDARD, corroborate=False, flight_error_m=0.12,
+        )
+        landing = TimingLanding(_SERVE_LANDING, trajectory.xyz(36))
+        return evidence.landing(TimingShot(shot, 1, landing, quality), _SERVE_LANDING)
+
+    assert call(serve, trajectory.valid) == ({"in"}, None)
+    # The fit lies within its error of the centre mark, whatever its frames show.
+    assert call(fitted, trajectory.valid) == (set(), "service_box_side_unknown")
+    assert call(serve, hidden) == (set(), "service_box_side_unknown")
 
 
 @pytest.mark.parametrize("unknown_contact", [False, True])

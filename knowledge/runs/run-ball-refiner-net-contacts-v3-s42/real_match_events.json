@@ -1,0 +1,344 @@
+{
+ "net_v1": {
+  "checkpoint_sha256": "b0d4399c23bf77bac115f46027cee545f99a41e9957c4e605f0eeb73ed16bde0",
+  "manifest_sha256": "d2814e8bcf0b7918a311b9922df2e884783fad0b1f136127a6615d3ebe948e2d",
+  "clips": 69,
+  "overhead_serve_recall": [
+   15,
+   78
+  ],
+  "other_shot_recall": [
+   204,
+   255
+  ],
+  "all": {
+   "shot": {
+    "tp": 218,
+    "fp": 36,
+    "fn": 111,
+    "precision": 0.8583,
+    "recall": 0.6626,
+    "f1": 0.7479
+   },
+   "bounce": {
+    "tp": 248,
+    "fp": 117,
+    "fn": 11,
+    "precision": 0.6795,
+    "recall": 0.9575,
+    "f1": 0.7949
+   },
+   "net": {
+    "tp": 16,
+    "fp": 4,
+    "fn": 15,
+    "precision": 0.8,
+    "recall": 0.5161,
+    "f1": 0.6275
+   },
+   "macro_f1": 0.7234
+  },
+  "train": {
+   "shot": {
+    "tp": 144,
+    "fp": 24,
+    "fn": 74,
+    "precision": 0.8571,
+    "recall": 0.6606,
+    "f1": 0.7461
+   },
+   "bounce": {
+    "tp": 167,
+    "fp": 79,
+    "fn": 7,
+    "precision": 0.6789,
+    "recall": 0.9598,
+    "f1": 0.7952
+   },
+   "net": {
+    "tp": 13,
+    "fp": 3,
+    "fn": 8,
+    "precision": 0.8125,
+    "recall": 0.619,
+    "f1": 0.7027
+   },
+   "macro_f1": 0.748
+  },
+  "val": {
+   "shot": {
+    "tp": 37,
+    "fp": 7,
+    "fn": 23,
+    "precision": 0.8409,
+    "recall": 0.6167,
+    "f1": 0.7115
+   },
+   "bounce": {
+    "tp": 44,
+    "fp": 19,
+    "fn": 1,
+    "precision": 0.6984,
+    "recall": 0.9778,
+    "f1": 0.8148
+   },
+   "net": {
+    "tp": 2,
+    "fp": 1,
+    "fn": 4,
+    "precision": 0.6667,
+    "recall": 0.3333,
+    "f1": 0.4444
+   },
+   "macro_f1": 0.6569
+  },
+  "test": {
+   "shot": {
+    "tp": 37,
+    "fp": 5,
+    "fn": 14,
+    "precision": 0.881,
+    "recall": 0.7255,
+    "f1": 0.7957
+   },
+   "bounce": {
+    "tp": 37,
+    "fp": 19,
+    "fn": 3,
+    "precision": 0.6607,
+    "recall": 0.925,
+    "f1": 0.7708
+   },
+   "net": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 3,
+    "precision": 1.0,
+    "recall": 0.25,
+    "f1": 0.4
+   },
+   "macro_f1": 0.6555
+  },
+  "recall_by_subtype": {
+   "bounce": [
+    248,
+    259
+   ],
+   "groundstroke_backhand": [
+    21,
+    24
+   ],
+   "groundstroke_forehand": [
+    152,
+    156
+   ],
+   "net_fault": [
+    15,
+    26
+   ],
+   "net_in": [
+    0,
+    1
+   ],
+   "serve_overhead": [
+    15,
+    78
+   ],
+   "serve_underhand": [
+    14,
+    16
+   ],
+   "service_let": [
+    1,
+    4
+   ],
+   "smash": [
+    0,
+    11
+   ],
+   "volley_backhand": [
+    5,
+    19
+   ],
+   "volley_center": [
+    0,
+    1
+   ],
+   "volley_forehand": [
+    11,
+    24
+   ]
+  }
+ },
+ "net_v3": {
+  "checkpoint_sha256": "ed30a574c3b4bb3d32ac58414456cb759feeb390cff8006d4eff7860e0a60f4e",
+  "manifest_sha256": "d2814e8bcf0b7918a311b9922df2e884783fad0b1f136127a6615d3ebe948e2d",
+  "clips": 69,
+  "overhead_serve_recall": [
+   73,
+   78
+  ],
+  "other_shot_recall": [
+   207,
+   255
+  ],
+  "all": {
+   "shot": {
+    "tp": 280,
+    "fp": 55,
+    "fn": 49,
+    "precision": 0.8358,
+    "recall": 0.8511,
+    "f1": 0.8434
+   },
+   "bounce": {
+    "tp": 246,
+    "fp": 119,
+    "fn": 13,
+    "precision": 0.674,
+    "recall": 0.9498,
+    "f1": 0.7885
+   },
+   "net": {
+    "tp": 14,
+    "fp": 4,
+    "fn": 17,
+    "precision": 0.7778,
+    "recall": 0.4516,
+    "f1": 0.5714
+   },
+   "macro_f1": 0.7344
+  },
+  "train": {
+   "shot": {
+    "tp": 184,
+    "fp": 36,
+    "fn": 34,
+    "precision": 0.8364,
+    "recall": 0.844,
+    "f1": 0.8402
+   },
+   "bounce": {
+    "tp": 165,
+    "fp": 76,
+    "fn": 9,
+    "precision": 0.6846,
+    "recall": 0.9483,
+    "f1": 0.7952
+   },
+   "net": {
+    "tp": 12,
+    "fp": 3,
+    "fn": 9,
+    "precision": 0.8,
+    "recall": 0.5714,
+    "f1": 0.6667
+   },
+   "macro_f1": 0.7673
+  },
+  "val": {
+   "shot": {
+    "tp": 50,
+    "fp": 12,
+    "fn": 10,
+    "precision": 0.8065,
+    "recall": 0.8333,
+    "f1": 0.8197
+   },
+   "bounce": {
+    "tp": 44,
+    "fp": 23,
+    "fn": 1,
+    "precision": 0.6567,
+    "recall": 0.9778,
+    "f1": 0.7857
+   },
+   "net": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 5,
+    "precision": 0.5,
+    "recall": 0.1667,
+    "f1": 0.25
+   },
+   "macro_f1": 0.6185
+  },
+  "test": {
+   "shot": {
+    "tp": 46,
+    "fp": 7,
+    "fn": 5,
+    "precision": 0.8679,
+    "recall": 0.902,
+    "f1": 0.8846
+   },
+   "bounce": {
+    "tp": 37,
+    "fp": 20,
+    "fn": 3,
+    "precision": 0.6491,
+    "recall": 0.925,
+    "f1": 0.7629
+   },
+   "net": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 3,
+    "precision": 1.0,
+    "recall": 0.25,
+    "f1": 0.4
+   },
+   "macro_f1": 0.6825
+  },
+  "recall_by_subtype": {
+   "bounce": [
+    246,
+    259
+   ],
+   "groundstroke_backhand": [
+    21,
+    24
+   ],
+   "groundstroke_forehand": [
+    152,
+    156
+   ],
+   "net_fault": [
+    14,
+    26
+   ],
+   "net_in": [
+    0,
+    1
+   ],
+   "serve_overhead": [
+    73,
+    78
+   ],
+   "serve_underhand": [
+    14,
+    16
+   ],
+   "service_let": [
+    0,
+    4
+   ],
+   "smash": [
+    2,
+    11
+   ],
+   "volley_backhand": [
+    6,
+    19
+   ],
+   "volley_center": [
+    0,
+    1
+   ],
+   "volley_forehand": [
+    12,
+    24
+   ]
+  }
+ }
+}

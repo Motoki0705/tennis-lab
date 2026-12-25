@@ -43,8 +43,12 @@ def test_invalid_head_or_geometry_requests_fail_before_forward(
 
 
 def test_noncanonical_kp_cannot_silently_enter_hybrid() -> None:
+    predictor, image = _predictor(), torch.zeros(1, 3, 5, 6)
     with pytest.raises(CourtModelIOError, match="ordered KP14"):
-        _predictor().predict(torch.zeros(1, 3, 5, 6))
+        predictor.predict(image)
+    raw = predictor.predict(image, postprocess="none", heads=("kp", "line"))
+    with pytest.raises(CourtModelIOError, match="ordered KP14"):
+        predictor.hybrid_fit(raw)
 
 
 def test_failed_geometry_is_zero_masked_and_json_safe_without_fallback() -> None:
