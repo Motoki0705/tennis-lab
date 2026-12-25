@@ -47,11 +47,18 @@ def provenance(version: str) -> dict[str, Any]:
 
 @contextmanager
 def publish(directory: Path, *, file: bool = False) -> Iterator[Path]:
-    """Publish only complete stages. Never overlay an earlier dataset."""
+    """Publish only complete stages. Never overlay an earlier dataset.
+
+    A disk without the atomic rename, such as NFS, stops here and not after the work.
+    """
     if directory.exists():
         raise FileExistsError(directory)
     directory.parent.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=directory.parent) as parent:
+        probe = Path(parent) / "probe"
+        probe.mkdir()
+        renameat2(probe, probe.with_name("renamed"), flags=RENAME_NOREPLACE)
+        probe.with_name("renamed").rmdir()
         pending = Path(parent) / directory.name
         if not file:
             pending.mkdir()

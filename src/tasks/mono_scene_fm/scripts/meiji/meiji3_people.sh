@@ -24,6 +24,25 @@ people() {
         --external "$root/checkout/third_party" --checkpoints "$shared/ckpt"
     echo "[meiji3] $1 ${*: -1}: $((SECONDS - start)) s"
 }
+recover_bodies() {
+    # The shared disk (NFS) has no rename that refuses to replace, so the stage is
+    # published on the local disk and copied. A failure keeps the local result.
+    local scratch
+    mkdir -p "/var/tmp/$USER"
+    scratch=$(mktemp -d "/var/tmp/$USER/meiji3-bodies.XXXXXX")
+    trap 'echo "[meiji3] kept on $(hostname): '"$scratch"'" >&2' EXIT
+    people recover --output "$scratch/bodies" --players "$data/players" "${videos[@]}"
+    [[ ! -e $out/bodies && ! -e $out/bodies.partial ]]
+    cp -r "$scratch/bodies" "$out/bodies.partial"
+    (cd "$scratch/bodies" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$scratch/SHA256SUMS"
+    (cd "$out/bodies.partial" && sha256sum --quiet --strict -c "$scratch/SHA256SUMS")
+    [[ $(find "$out/bodies.partial" -type f | wc -l) == $(wc -l < "$scratch/SHA256SUMS") ]]
+    # The directory gets its final name only after every file agreed.
+    mv -T "$out/bodies.partial" "$out/bodies"
+    trap - EXIT
+    echo "[meiji3] bodies: $(wc -l < "$scratch/SHA256SUMS") files copied and verified"
+    rm -r "$scratch"
+}
 videos=(--videos "$data/videos" --videos-sha256 "$(sha256sum < "$data/videos/manifest.json" | cut -d' ' -f1)")
 case "$1" in
     people-trial)
@@ -31,5 +50,5 @@ case "$1" in
         people observe --output "$out/observations" "${videos[@]}" --trial
         ;;
     people) people observe --output "$out/observations" "${videos[@]}" ;;
-    bodies) people recover --output "$out/bodies" --players "$data/players" "${videos[@]}" ;;
+    bodies) recover_bodies ;;
 esac
