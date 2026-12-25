@@ -14,7 +14,9 @@ if [[ -n $2 ]]; then
     [[ $1 != bodies && $2 =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
     cp -r "$root/runs/$2/result-files/observations" "$out/observations"
 fi
-export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENCV_FFMPEG_THREADS=2
+# The job has one slot. Set every thread count here and in people.THREADS, because
+# the automatic ones follow the allotted cores: 4 decode, 4 resize and prepare.
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENCV_FFMPEG_THREADS=4
 export PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
 people() {
     local start=$SECONDS

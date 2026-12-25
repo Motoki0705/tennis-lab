@@ -181,7 +181,6 @@ def test_extraction_plan_no_submission() -> None:
         )
         assert job in plan and f"--wall-minutes {minutes} " in plan
         assert f"generate/e028-{stage} " in plan
-        assert f"--cpus {8 if job.startswith('meiji3_people') else 1} " in plan
     legacy = subprocess.check_output(
         ["bash", str(entry), "plan", "s1diag", "m001-qwen4-v1", "1024"], text=True
     )

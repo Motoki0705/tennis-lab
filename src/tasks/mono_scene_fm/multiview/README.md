@@ -124,4 +124,6 @@ python -m $M.teacher --inputs "$INPUTS" --bodies "$BODIES" --balls "$BALLS" --po
 python -m $M.ball2d build --inputs "$INPUTS" --detections "$DETECTIONS" --method i935 --output "$BALLS_2D"
 ```
 
+サーバーの gpu キューは1ホスト1スロットなので、ジョブは必ず `--cpus 1` で投入する（2以上は始まらない）。並列数は `meiji3_people.sh` と `people.THREADS` に明示する。
+
 `people observe` は、終わったクリップを同じ出力先で再利用する（コードと設定が同じときだけ）。選手の番号は 0 が Y 負側、1 が正側。

@@ -12,11 +12,14 @@ measures the difference from its saved detections and keypoints.
 from __future__ import annotations
 
 import argparse
+import os
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
+import torch
 
 from src.tennis_scene.analytics.ingest.input_files import FileRef, file_sha256
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
@@ -70,6 +73,7 @@ DETECTORS = dict(dino_detector=1, vitpose=8, clip_reid=16)
 RUNTIME = {"path", "extension", "backend", "batch_size", "precision", "dtype"}
 # The CLIP implementation has named its normalization since match_001 was built.
 RENAMED = {"normalization"}
+THREADS = 4  # OpenCV and PyTorch on the CPU, whatever cores the job was allotted
 
 
 class Videos:
@@ -303,6 +307,9 @@ def main() -> None:
     args = parser.parse_args()
     if (args.match is None) == (args.videos is None):
         parser.error("Use either --videos or --match")
+    cv2.setNumThreads(THREADS)
+    torch.set_num_threads(THREADS)
+    print(f"cores {len(os.sched_getaffinity(0))}, threads {THREADS}", flush=True)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     runtime = configuration(
         args.output.parent, args.external, args.checkpoints, args.engines

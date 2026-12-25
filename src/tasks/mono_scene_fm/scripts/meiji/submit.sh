@@ -36,7 +36,6 @@ elif [[ ${2:-} == e028 ]]; then
         people|people-trial|bodies)
             script=meiji3_people.sh
             args=("$3" "$prior")
-            cpus=8
             case "$3" in people) minutes=360 ;; *) minutes=45 ;; esac ;;
         vjepa) script=feature_env.sh; args=(all vjepa meiji3) ;;
         vjepa-trial) script=feature_env.sh; args=(subset vjepa meiji3) ;;
@@ -82,9 +81,10 @@ if [[ -n $prior ]]; then
     [[ $prior =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
     resume=(--resume-of "$prior")
 fi
+# The gpu queue has one job slot per host. A job of more CPUs never starts.
 command=(bash "$remote/submit.sh"
     --session mono-fm-4891 --issue 4891 --provider codex --commit "$commit"
-    --cpus "${cpus:-1}" --gpu-wait 15m --mem 192G --wall-minutes "$minutes" "${resume[@]}"
+    --cpus 1 --gpu-wait 15m --mem 192G --wall-minutes "$minutes" "${resume[@]}"
     --outputs "outputs/mono_scene_fm/generate/$experiment"
     -- bash "$remote/run_with_outputs.sh" bash "src/tasks/mono_scene_fm/scripts/meiji/$script" "${args[@]}")
 if [[ $1 == plan ]]; then
