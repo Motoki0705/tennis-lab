@@ -7,6 +7,8 @@ import os
 import signal
 import time
 from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 from threading import Thread, get_ident
 
@@ -74,6 +76,29 @@ def test_all_inputs_are_computed_at_the_same_time(tmp_path: Path) -> None:
     results = call_in_processes(_meet, [(path, paths) for path in paths])
     assert [name for name, _ in results] == ["c", "a", "b"]
     assert len({os.getpid(), *(pid for _, pid in results)}) == 4
+
+
+def _die_beside(path: Path, others: list[Path]) -> None:
+    _meet(path, others)
+    if path.name == "killed":
+        os.kill(os.getpid(), signal.SIGKILL)
+    time.sleep(120)
+
+
+def test_a_killed_process_is_noticed_while_the_others_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = ProcessPoolExecutor._spawn_process  # type: ignore[attr-defined]
+
+    def start_late(pool: ProcessPoolExecutor) -> None:
+        time.sleep(0.5)  # The pool waits again before it knows this process.
+        start(pool)
+
+    monkeypatch.setattr(ProcessPoolExecutor, "_spawn_process", start_late)
+    paths = [tmp_path / name for name in ("working", "killed")]
+    with time_limit(60), pytest.raises(BrokenProcessPool):
+        call_in_processes(_die_beside, [(path, paths) for path in paths])
+    assert not running(int((tmp_path / "working").read_text()))
 
 
 def _fail_beside(path: Path, reason: str) -> None:

@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from concurrent.futures.process import BrokenProcessPool
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -24,9 +25,10 @@ from .progress import StageResult
 
 def _require_allocation(request: dict[str, Any]) -> str:
     if "gpu_job" in request:
-        if (job := allocated_job()) != request["gpu_job"]:
+        owner: str = allocated_job()
+        if owner != request["gpu_job"]:
             raise ValueError("GPU stage was requested by a different GPU job")
-        return job
+        return owner
     queue, attempt = Path(request["queue"]), request["attempt"]
     job = os.environ.get("TENNIS_RUN_ID", "") + ".job"
     if not NEW_NAME.fullmatch(job) or not re.fullmatch(r"[0-9a-f]{32}", attempt):
@@ -153,10 +155,19 @@ def compute_stage(
     if processes == 1:
         return _compute(operation, stage, workspace, payload)
     shares = divide_clips(payload["clips"], processes)
-    results = call_in_processes(
-        _compute,
-        [(operation, stage, workspace, {**payload, "clips": clips}) for clips in shares],
-    )
+    try:
+        results = call_in_processes(
+            _compute,
+            [
+                (operation, stage, workspace, {**payload, "clips": clips})
+                for clips in shares
+            ],
+        )
+    except BrokenProcessPool as error:
+        raise StageError(
+            f"one of the {len(shares)} processes was killed. The PC probably ran out "
+            "of memory: rerun with a smaller --gpu-processes"
+        ) from error
     return StageResult(tuple(path for result in results for path in result.files))
 
 

@@ -10,7 +10,7 @@ import sys
 import traceback
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
@@ -45,7 +45,7 @@ from src.utils.inference_recording import (
     span,
     temporary_directory,
 )
-from src.utils.processes import end_workers, exit_with_parent
+from src.utils.processes import WatchedPool, end_workers, exit_with_parent
 from src.utils.video.reader import VideoReadError
 
 ResultT = TypeVar("ResultT")
@@ -295,8 +295,8 @@ class CpuPool:
         # loaded of its own code covers their nodes too.
         package = __name__.partition(".")[0]
         context.set_forkserver_preload(["cv2", "torch", *(name for name in sys.modules if name.partition(".")[0] == package)])
-        self._pool = ProcessPoolExecutor(max_workers=workers, mp_context=context, initializer=_initialize_worker,
-                                         initargs=(threads, {**os.environ, **self._env}))
+        self._pool = WatchedPool(max_workers=workers, mp_context=context, initializer=_initialize_worker,
+                                 initargs=(threads, {**os.environ, **self._env}))
 
     def __enter__(self) -> CpuPool:
         self.start_server()

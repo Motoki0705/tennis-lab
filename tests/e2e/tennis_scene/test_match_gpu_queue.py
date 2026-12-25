@@ -43,7 +43,7 @@ FIXTURE_ARGS = ("-m", "tests.e2e.tennis_scene.test_match_gpu_queue")
 
 
 def _probe_clips(workspace: Path, names: list[str], processes: int) -> StageResult:
-    """Leave a file per clip. The name "broken" fails, and "endless" does not end."""
+    """Leave a file per clip. Three names fail, get killed and do not end."""
     call = uuid4().hex  # A process that is done early can take another call.
     (workspace / f"{os.getpid()}.started").touch()
     wait_until(
@@ -51,6 +51,8 @@ def _probe_clips(workspace: Path, names: list[str], processes: int) -> StageResu
     )
     if "broken" in names:
         raise FileIntegrityError("changed input", details={"clip": "broken"})
+    if "killed" in names:
+        os.kill(os.getpid(), signal.SIGKILL)
     if "endless" in names:
         time.sleep(600)
     files = tuple(workspace / f"{name}.txt" for name in names)
@@ -456,15 +458,21 @@ def test_processes_divide_the_clips_of_people_and_bodies_but_not_of_the_court(
         assert blas_threads == {"1"}
 
 
-def test_a_broken_clip_ends_the_other_processes_of_its_stage(tmp_path, queue_service):
+@pytest.mark.parametrize(
+    ("clip", "reason"),
+    [
+        ("broken", r"FileIntegrityError: changed input: .*broken"),
+        ("killed", r"one of the 2 processes was killed.* a smaller --gpu-processes"),
+    ],
+)
+def test_a_broken_clip_ends_the_other_processes_of_its_stage(
+    tmp_path, queue_service, clip, reason
+):
     client = MatchGPUQueue(tmp_path / "build", tmp_path / "dino.so", "", processes=2)
-    payload = {"clips": _clips(endless=900, broken=100), "processes": 2}
+    payload = {"clips": _clips(**{"endless": 900, clip: 100}), "processes": 2}
     with (
         time_limit(60),
-        pytest.raises(
-            StageFailure,
-            match=r"observations: FileIntegrityError: changed input: .*broken",
-        ) as failed,
+        pytest.raises(StageFailure, match=f"observations: {reason}") as failed,
     ):
         client.run(GPUStage.OBSERVATIONS, payload)
     job = failed.value.details["queue_job"]
@@ -488,21 +496,22 @@ def test_the_command_of_the_match_build_divides_a_stage_and_checks_its_code(
         client.run(GPUStage.TRACKED_SCENES, payload)
 
 
-def test_stopped_worker_retains_the_pending_match_job(tmp_path, monkeypatch):
+def test_stopped_worker_retains_the_pending_match_job(tmp_path, monkeypatch, capsys):
     queue = tmp_path / "stopped"
     monkeypatch.setenv("TRAINING_QUEUE_DIR", str(queue))
     monkeypatch.setattr(gpu_queue, "POLL_SECONDS", 0.05)
     monkeypatch.setattr(gpu_queue, "PUBLICATION_GRACE_SECONDS", 0.2)
-    client = MatchGPUQueue(tmp_path / "build", tmp_path / "dino.so", "")
-    jobs = []
-    for _ in range(2):
+    jobs, kept = [], "observations: the job of the earlier run goes on, with --gpu-processes 3"
+    for processes, reported in ((3, False), (3, False), (1, True)):
+        client = MatchGPUQueue(tmp_path / "build", None, "", processes)
         with pytest.raises(
             StageFailure,
-            match="court_seeds: the queue worker is stopped; rerun to reattach",
+            match="observations: the queue worker is stopped; rerun to reattach",
         ) as stopped:
-            client.run(GPUStage.COURT_SEEDS, {})
+            client.run(GPUStage.OBSERVATIONS, {})
         jobs.append(stopped.value.details["queue_job"])
-    assert jobs[0] == jobs[1]
+        assert (kept in capsys.readouterr().out) == reported
+    assert len(set(jobs)) == 1
     assert [path.name for path in (queue / "jobs").glob("*.job")] == jobs[:1]
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 from collections.abc import Callable, Iterable
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import Future, ProcessPoolExecutor, as_completed
 from threading import Thread
 from typing import Any, TypeVar
 
@@ -35,6 +35,22 @@ def _initialize_worker(initializer: Callable[..., object] | None, initargs: tupl
         initializer(*initargs)
 
 
+class WatchedPool(ProcessPoolExecutor):
+    """A process pool that notices at once when any of its workers is killed.
+
+    The thread behind a pool watches the workers that it knew when it last began to
+    wait. A submission wakes it before the new worker is registered. The death of this
+    worker would then show only after another one has returned a result.
+    """
+
+    def submit(self, function: Callable[..., ResultT], /, *args: Any, **kwargs: Any) -> Future[ResultT]:
+        future = super().submit(function, *args, **kwargs)
+        with self._shutdown_lock:
+            if self._executor_manager_thread_wakeup is not None:
+                self._executor_manager_thread_wakeup.wakeup()
+        return future
+
+
 def spawn_pool(
     workers: int,
     *,
@@ -46,7 +62,7 @@ def spawn_pool(
     Spawning is safe after this process has initialized CUDA or started native
     threads. A fork could inherit their locks without the owners and deadlock.
     """
-    return ProcessPoolExecutor(
+    return WatchedPool(
         max_workers=workers,
         mp_context=multiprocessing.get_context("spawn"),
         initializer=_initialize_worker,
@@ -68,7 +84,8 @@ def call_in_processes(
 
     An interpreter whose call ends before another one has started can take its call too.
     Returns the results in the order of ``inputs``. The first error is raised at once and
-    ends the other processes, whatever they are doing. So does an interruption.
+    ends the other processes, whatever they are doing. So does an interruption, and the
+    death of a process, which raises ``BrokenProcessPool``.
     """
     calls = list(inputs)
     with spawn_pool(len(calls)) as pool:

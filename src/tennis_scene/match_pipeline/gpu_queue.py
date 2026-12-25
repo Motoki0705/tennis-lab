@@ -99,6 +99,9 @@ class GPUStages:
     cuda_devices: str | None
     processes: int = 1
 
+    def processes_of(self, stage: GPUStage) -> int:
+        return self.processes if stage in DIVIDED_STAGES else 1
+
     def request(self, stage: GPUStage, payload: dict[str, Any]) -> dict[str, Any]:
         """A new attempt at the stage, for its worker."""
         # The solver of the body placement needs very many products of short vectors.
@@ -113,7 +116,7 @@ class GPUStages:
             "attempt": uuid4().hex,
             "variables": variables,
             "deadline_seconds": stage_timeout_seconds(),
-            "processes": self.processes if stage in DIVIDED_STAGES else 1,
+            "processes": self.processes_of(stage),
             "payload": payload,
         }
 
@@ -146,6 +149,12 @@ class MatchGPUQueue(GPUStages):
             ):
                 request = self._new_request(stage, queue, payload)
                 write_json_atomic(launch, request)
+            elif request["processes"] != self.processes_of(stage):
+                print(
+                    f"{stage}: the job of the earlier run goes on, with "
+                    f"--gpu-processes {request['processes']}",
+                    flush=True,
+                )
             job = self._enqueue(queue, launch, request)
             status = self._wait(queue, stage, job)
             outcome = "abandoned" if status.lost else status.phase
