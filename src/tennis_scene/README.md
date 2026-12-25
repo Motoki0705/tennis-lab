@@ -6,6 +6,7 @@ GVHMRの身体復元を組み合わせてSceneResultを作ります。根拠不�
 ## 試合を追加する
 
 1. `data/tennis_multiview/matches/match_NNN/raw/` に `cam0.mp4` から順に元映像を置きます。
+   GoPro HERO5 の映像は、[SDカードからの取り込み](card_import/README.md)で分割の結合から時刻合わせまで済みます。
    [Human Annotation](human_annotation/README.md) で同期、ポイント区間、スコアを保存します。
    試合の入力は `match.json`、`raw/`、`human_annotation/{sync,clips,score}.json` です。
    統計まで進める場合、入力ファイルや選択した区間のスコアが揃うまで終了値3で待機します。

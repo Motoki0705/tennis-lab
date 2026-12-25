@@ -1,4 +1,7 @@
-"""Camera offsets measured by the GoPro Lab recording app and stored with a match."""
+"""Camera offsets measured before annotation and stored with a match.
+
+Either the GoPro Lab recording app or the SD card import writes them.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ from src.tennis_scene.human_annotation.project import ClipSource
 
 CAPTURE_FILENAME = "capture.json"
 CAPTURE_AUTHOR = "gopro-lab"
+IMPORT_AUTHOR = "tennis-lab-card-import"
 
 
 @dataclass(frozen=True)
@@ -27,7 +31,7 @@ class CaptureSync:
 def read_capture_sync(
     match_root: Path, sources: Sequence[ClipSource]
 ) -> CaptureSync | None:
-    """Return the app's measurement, or None for a match recorded without the app.
+    """Return the stored measurement, or None for a match without one.
 
     The measurement only applies to the exact videos it was made from, so a file
     that is present but does not describe these sources is an error.
@@ -37,7 +41,7 @@ def read_capture_sync(
         return None
     document = json.loads(path.read_text(encoding="utf-8"))
     header = (document.get("schema_version"), document.get("created_by"))
-    if header != (1, CAPTURE_AUTHOR):
+    if header not in ((1, CAPTURE_AUTHOR), (1, IMPORT_AUTHOR)):
         raise ValueError(f"{path}: 対応していない撮影記録です: {header}")
     cameras = {camera["camera_id"]: camera for camera in document["cameras"]}
     if set(cameras) != {source.camera_id for source in sources} or len(cameras) != len(
@@ -63,4 +67,10 @@ def read_capture_sync(
     return CaptureSync(offsets, str(sync["method"]), sync["ok"], str(sync["note"]))
 
 
-__all__ = ["CAPTURE_AUTHOR", "CAPTURE_FILENAME", "CaptureSync", "read_capture_sync"]
+__all__ = [
+    "CAPTURE_AUTHOR",
+    "CAPTURE_FILENAME",
+    "IMPORT_AUTHOR",
+    "CaptureSync",
+    "read_capture_sync",
+]
