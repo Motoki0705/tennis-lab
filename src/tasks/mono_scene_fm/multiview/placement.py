@@ -1,8 +1,10 @@
 """CPU stage: place the recovered bodies on the triangulated joints, on cam0's clock.
 
 The placement and its limits are those of match_001. Times without support stay
-invalid. The report keeps the errors of both stages and simple body checks, so that
-a bad clip can be found without watching every video.
+invalid. A 3D joint that lies off the 2D joint of any view is dropped, from the fit and
+from the teacher. The other joints of that time stay. The report keeps the errors of
+both stages and simple body checks, so that a bad clip can be found without watching
+every video.
 """
 
 from __future__ import annotations
@@ -45,6 +47,7 @@ from src.utils.paths import PROJECT_ROOT
 from ..features.inputs import Row
 from ..generate_dataset.dataset import publish
 from ..generate_dataset.inputs import Arrays
+from .disagreement import missed
 from .people import Videos, configuration
 from .players import PLAYERS, THRESHOLD, load_tracked
 from .source import CAMERAS, FPS, SIZE
@@ -64,12 +67,15 @@ BONES = dict(
 class Located:
     raw: ObjectObservations
     grouped: GroupedObservations
-    skeleton: PlayerSkeleton
+    skeleton: PlayerSkeleton  # without the dropped joints
+    dropped: NDArray[np.bool_]  # player, frame, joint
     body_camera: NDArray[np.int8]
 
 
 def located(data: Arrays) -> Located:
     observed = data["observed"]
+    # Every 2D joint that the triangulation could use has a say.
+    dropped = np.stack([missed(data, p, THRESHOLD).any(0) for p in range(PLAYERS)])
     ids: NDArray[np.int64] = np.arange(PLAYERS, dtype=np.int64)
     raw = ObjectObservations(
         CAMERAS,
@@ -86,11 +92,12 @@ def located(data: Arrays) -> Located:
         group_observations(raw, np.where(observed, ids, -1), threshold=THRESHOLD),
         PlayerSkeleton(
             data["joints"],
-            data["joint_valid"],
+            data["joint_valid"] & ~dropped,
             data["joint_reasons"],
-            data["inliers"],
+            data["inliers"] & ~dropped[:, None],
             data["reprojection_px"],
         ),
+        dropped,
         data["body_camera"],
     )
 
@@ -242,6 +249,8 @@ def check_player(
             body=len(frames),
             accepted=int(accepted.sum()),
         ),
+        joints_dropped=int(view.dropped[player].sum()),
+        joints_kept=int(skeleton.valid[player].sum()),
         rejected={str(r): int((reasons == r).sum()) for r in np.unique(reasons)},
         triangulation_px=triangulated,
         body_px=placed,
