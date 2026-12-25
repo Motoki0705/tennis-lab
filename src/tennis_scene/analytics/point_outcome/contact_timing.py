@@ -90,40 +90,62 @@ def _ascending_bounce_before_gap(
     rise_mps = float(track.positions[after, 2] - track.positions[frame, 2]) * fps
     # The measured secant gives an average rising speed. Account for
     # deceleration over its entire span as well as over the remaining tail.
-    return rise_mps > MAX_VERTICAL_DECELERATION_MPS2 * (last - frame) / fps
+    return bool(
+        rise_mps > MAX_VERTICAL_DECELERATION_MPS2 * (last - frame) / fps
+    )
 
 
 def _separate_known_contacts(
     rows: Sequence[ContactTiming],
     ambiguous: dict[str, tuple[str, tuple[BallEvent, ...]]],
 ) -> tuple[ContactTiming, ...]:
-    """Use an independent assignment to exclude a different-kind neighbor."""
+    """Resolve a window with several discontinuities when each has its own proposal.
+
+    A disputed proposal takes the only discontinuity of its kind. Every other one
+    in its window must belong to a measured proposal, or be the one that another
+    disputed proposal takes in the annotated order.
+    """
     uses = Counter(row.measured_frame for row in rows if row.measured_frame is not None)
     reserved = {frame for frame, count in uses.items() if count == 1}
-    separated = []
+    nominal = {row.source_event_id: row.nominal_frame for row in rows}
+    claims: dict[str, int] = {}
     for row in rows:
-        disputed = ambiguous.get(row.source_event_id)
-        if disputed is not None:
-            kind, candidates = disputed
-            remaining = [
-                candidate
-                for candidate in candidates
-                if candidate.kind == kind or candidate.frame not in reserved
-            ]
-            if (
-                len(remaining) == 1
-                and remaining[0].kind == kind
-                and remaining[0].frame not in reserved
-                and abs(remaining[0].frame - row.nominal_frame) <= row.radius_frames
-            ):
-                row = replace(
-                    row,
-                    measured_frame=remaining[0].frame,
-                    hold_reason=None,
-                    measurement_method="distinct_measured_contacts",
-                )
-        separated.append(row)
-    return tuple(separated)
+        kind, candidates = ambiguous.get(row.source_event_id, ("", ()))
+        own = [candidate.frame for candidate in candidates if candidate.kind == kind]
+        if (
+            len(own) == 1
+            and own[0] not in reserved
+            and abs(own[0] - row.nominal_frame) <= row.radius_frames
+        ):
+            claims[row.source_event_id] = own[0]
+
+    def explained(source: str, frame: int) -> bool:
+        if frame == claims[source] or frame in reserved:
+            return True
+        owners = [other for other, claimed in claims.items() if claimed == frame]
+        return (
+            len(owners) == 1
+            and (nominal[owners[0]] - nominal[source]) * (frame - claims[source]) > 0
+        )
+
+    while unexplained := [
+        source
+        for source in claims
+        if not all(explained(source, item.frame) for item in ambiguous[source][1])
+    ]:
+        for source in unexplained:
+            del claims[source]
+    return tuple(
+        replace(
+            row,
+            measured_frame=claims[row.source_event_id],
+            hold_reason=None,
+            measurement_method="distinct_measured_contacts",
+        )
+        if row.source_event_id in claims
+        else row
+        for row in rows
+    )
 
 
 def contact_timings(
