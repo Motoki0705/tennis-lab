@@ -41,9 +41,12 @@ def test_batch_preserves_per_image_size_rgb_order_and_tail(tmp_path: Path, monke
     assert [result.scores.tolist() for result in results] == [[.5], [.5], [.5]]
 
 
+@pytest.mark.skipif(torch.backends.cpu.get_cpu_capability() == "DEFAULT",
+                    reason="torchvision rounds differently on a CPU without AVX2")
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.cuda)])
 @pytest.mark.parametrize("shape", [(1080, 1920), (300, 500), (8, 16)], ids=str)
 def test_square_resize_has_the_exact_values_of_the_reference_preprocessing(
-    shape: tuple[int, int], rng: np.random.Generator,
+    shape: tuple[int, int], device: str, rng: np.random.Generator,
 ) -> None:
     """The model input, and so every detection, stays the one torchvision produced."""
     frame = rng.integers(0, 256, (*shape, 3), dtype=np.uint8)
@@ -55,9 +58,9 @@ def test_square_resize_has_the_exact_values_of_the_reference_preprocessing(
                                   [0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
     finally:
         torch.set_num_threads(threads)
-    pixels = rf.SquareResize(*shape, torch.device("cpu"))(torch.from_numpy(frame))
+    pixels = rf.SquareResize(*shape, torch.device(device))(torch.from_numpy(frame).to(device))
     assert pixels.is_contiguous()
-    torch.testing.assert_close(pixels, reference, rtol=0, atol=0)
+    torch.testing.assert_close(pixels.cpu(), reference, rtol=0, atol=0)
 
 
 def test_decode_ranks_query_class_globally_before_selection() -> None:

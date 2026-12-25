@@ -389,7 +389,10 @@ def observe(
     executor = PlanExecutor(
         ExecutionPlan(runs),
         batching=BatchConfig(
-            enabled=True, sizes=replace(BatchSizes(), **runtime.people.batch_sizes)
+            enabled=True,
+            sizes=replace(BatchSizes(), **runtime.people.batch_sizes),
+            # The default limit would end the stage at 200,000 people in one camera of a clip.
+            max_working_bytes=8 * 1024**3,
         ),
     )
     executor.run()

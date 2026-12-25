@@ -423,6 +423,8 @@ class PlanExecutor:
                 for key, adapter in peers.items():
                     if key in plan.statuses:
                         continue
+                    if jobs and self.working_memory.used > self.batching.max_working_bytes // 3:
+                        break  # Long sources wait for a batch of their own instead of failing.
                     starts[key] = time.monotonic()
                     plan.active_node = key
                     node = plan.nodes[key]

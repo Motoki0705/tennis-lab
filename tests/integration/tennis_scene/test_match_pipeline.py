@@ -850,6 +850,8 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "1",
         "--codex-binary",
         "true",
+        "--export-encoder",
+        "cpu",
     ]
 
     assert command.main([*args, "--clip", CLIPS[0], "--clip", CLIPS[1]]) == 1
@@ -1042,6 +1044,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         if p.is_file()
     } == original
     assert command.main([*args, "--export-crf", "18"]) == 1
+    assert command.main([*args, "--export-encoder", "gpu"]) == 1
     assert command.main([*args, "--annotation-model", "gpt-6.1-sol"]) == 1
     assert "Match build inputs or settings changed" in caplog.text
 
@@ -1237,6 +1240,8 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
     )
 
     def check_plan(plan, *, batching):
+        assert batching.enabled and batching.max_sources >= len(CAMERAS)
+        assert (batching.sizes.dino, batching.sizes.vitpose, batching.sizes.clip) == (1, 8, 16)
         expected = {
             "court_calibration",
             *(

@@ -70,6 +70,7 @@ from .ai_annotation import (
     materialize_events,
 )
 from .carry_over import CarriedMatch
+from .clip_encoder import ENCODERS, clip_encoder
 from .clip_stages import ClipStages
 from .deadline import (
     WORKER_FD,
@@ -297,7 +298,7 @@ def _run(
         carried = (
             CarriedMatch.open(source, fingerprints, names) if args.rebuild else None
         )
-        identity = {
+        identity: dict[str, Any] = {
             "match_id": source.match_id,
             "inputs": fingerprints,
             "clips": names,
@@ -311,6 +312,7 @@ def _run(
             },
         }
         if carried is None:
+            identity["export"]["encoder"] = args.export_encoder
             identity["annotation"] = {
                 "model": worker.agent_model,
                 "effort": worker.agent_effort,
@@ -372,11 +374,12 @@ def _run(
                 players_per_side=args.players_per_side,
                 parallel=args.annotation_parallel,
             ) as annotate:
+                encode = clip_encoder(args.export_encoder, cuda_devices)
                 for plan in media_plans(output, settings):
                     name = plan.clip_name
                     state.run(
                         f"media/{name}",
-                        partial(export_media, plan, settings, workspace),
+                        partial(export_media, plan, settings, workspace, encode),
                     )
                     (exported[name],) = prepare_video_inputs(
                         output.root, [output.clip_id(name)]
@@ -608,6 +611,13 @@ def main(argv: list[str] | None = None) -> int:
         "--export-crf", type=int, default=17, choices=range(52), metavar="0–51"
     )
     parser.add_argument(
+        "--export-encoder",
+        choices=ENCODERS,
+        default="gpu",
+        help="Encode the clip videos on the GPU (default) or on the CPU, "
+        "which takes longer and shows moving things less sharply",
+    )
+    parser.add_argument(
         "--rebuild",
         action="store_true",
         help="Carry clip media, annotations, the shared court and person observations "
@@ -676,6 +686,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.rebuild and args.annotation_model != DEFAULT_ANNOTATION_MODEL:
         parser.error("--rebuild keeps the saved annotations and starts no model")
+    if args.rebuild and args.export_encoder != parser.get_default("export_encoder"):
+        parser.error("--rebuild keeps the published clips and encodes nothing")
     if args.accept_observations is not None and not args.rebuild:
         parser.error("--accept-observations requires --rebuild")
     if args.statistics_output is None:

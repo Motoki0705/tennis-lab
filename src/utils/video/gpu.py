@@ -31,6 +31,10 @@ class GpuVideoUnavailable(RuntimeError):
     """The message tells the person who is waiting why the GPU is not used."""
 
 
+class GpuVideoMemoryTaken(GpuVideoUnavailable):
+    """Other programs fill the GPU for now. A later attempt can find room."""
+
+
 def _free_memory_mib() -> int:
     device = os.environ.get("CUDA_VISIBLE_DEVICES", "0").split(",")[0]
     command = ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"]
@@ -58,7 +62,8 @@ def reserve_gpu_video(videos: int, *, pixels: int) -> Iterator[int]:
         pixels: Width times height of the largest pictures.
 
     Raises:
-        GpuVideoUnavailable: No usable GPU, or not even memory for one video.
+        GpuVideoMemoryTaken: Not even memory for one video.
+        GpuVideoUnavailable: No usable GPU.
     """
     if os.environ.get("CUDA_VISIBLE_DEVICES") in ("", "-1"):
         raise GpuVideoUnavailable("GPU を使わない設定で動いています")
@@ -73,10 +78,10 @@ def reserve_gpu_video(videos: int, *, pixels: int) -> Iterator[int]:
         possible = int((free - SPARE_MIB - CONTEXT_MIB) / each)
         if possible < 1:
             needed = round(SPARE_MIB + CONTEXT_MIB + each)
-            raise GpuVideoUnavailable(
+            raise GpuVideoMemoryTaken(
                 f"GPU の空きメモリが {free} MiB しかありません。{needed} MiB 必要です"
             )
         yield min(videos, possible)
 
 
-__all__ = ["GpuVideoUnavailable", "reserve_gpu_video"]
+__all__ = ["GpuVideoMemoryTaken", "GpuVideoUnavailable", "reserve_gpu_video"]

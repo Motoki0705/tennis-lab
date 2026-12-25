@@ -46,21 +46,22 @@ def test_native_box_rows_and_flip_preserve_raw_coco17_scores(tmp_path: Path, mon
     np.testing.assert_allclose(keypoints[:, 2], np.tile([-1, -1, -.4], (3, 1)), atol=1e-6)
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.cuda)])
 def test_submitted_bgr_crops_reach_the_network_as_normalized_rgb_planes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    device: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rng: np.random.Generator,
 ) -> None:
-    model = RTMPoseXPose2D(tmp_path / "model.pth", device="cpu", batch_size=2, flip_test=False)
+    """The model input, and so every pose, stays the one that MMPose's formula produced."""
+    model = RTMPoseXPose2D(tmp_path / "model.pth", device=device, batch_size=2, flip_test=False)
     monkeypatch.setattr(model, "load", lambda: None)
-    crops = torch.zeros((2, 384, 288, 3), dtype=torch.uint8)
-    crops[1, 5, 7] = torch.tensor([10, 20, 250])
+    crops = torch.from_numpy(rng.integers(0, 256, (2, 384, 288, 3), dtype=np.uint8))
+    rgb = crops.numpy()[..., ::-1].astype(np.float32)
+    mean, std = np.array([[123.675, 116.28, 103.53], [58.395, 57.12, 57.375]], np.float32)
+    reference = torch.from_numpy(((rgb - mean) / std).transpose(0, 3, 1, 2).copy())
 
     def forward(pixels: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        assert pixels.is_contiguous() and pixels.shape == (2, 3, 384, 288)
-        rgb = torch.tensor([(250 - 123.675) / 58.395, (20 - 116.28) / 57.12, (10 - 103.53) / 57.375])
-        torch.testing.assert_close(pixels[1, :, 5, 7], rgb)
-        black = torch.tensor([-123.675 / 58.395, -116.28 / 57.12, -103.53 / 57.375])
-        torch.testing.assert_close(pixels[0, :, 5, 7], black)
-        return torch.ones((2, 26, 576)), torch.ones((2, 26, 768))
+        assert pixels.is_contiguous()
+        torch.testing.assert_close(pixels.cpu(), reference, rtol=0, atol=0)
+        return torch.ones((2, 26, 576), device=device), torch.ones((2, 26, 768), device=device)
 
     monkeypatch.setattr(model, "_forward", forward)
     with closing(model.submit_crops(crops, torch.tensor([[15., 20., 12., 16.], [115., 220., 24., 32.]]))) as pending:
