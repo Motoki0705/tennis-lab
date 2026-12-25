@@ -58,8 +58,11 @@ test("no words on the stage cover each other or go over its edge, in any section
   await atRest(page);
   await openAsFirstPlayer(page, "demo-003");
   const found: string[] = [];
-  for (const chip of ["数値", "失点", "ショット", "配置", "重要", "サーブ", "配球"]) {
+  const scenes = { 数値: "key-numbers", 失点: "losses", ショット: "shots", 配置: "formation", 重要: "pressure", サーブ: "serve", 配球: "placement" };
+  for (const [chip, scene] of Object.entries(scenes)) {
     await jump(page, chip);
+    // The views change with the scene: a press on one that moves away would scroll the page.
+    await expectScene(page, new RegExp(`^${scene}:`));
     for (const view of ["コートの後ろから", "横から", "真上から"]) {
       await stage(page).getByRole("radio", { name: view }).click();
       found.push(...(await untidyWords(page, "player-tag")).map((words) => `${chip}, ${view}: ${words}`));
