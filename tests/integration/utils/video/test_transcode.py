@@ -128,9 +128,8 @@ def test_a_frame_that_was_not_recorded_is_not_replaced_by_another(
         ({"pixels": "yuv422p"}, "pixels are stored as"),
         ({"pixels": "yuv420p10le"}, "pixels are stored as"),
         ({"rotation": 90}, "rotated by 90 degrees"),
-        ({"aspect": Fraction(4, 3)}, "not square but 4/3"),
     ],
-    ids=["colour", "bits", "rotation", "aspect"],
+    ids=["colour", "bits", "rotation"],
 )
 def test_pictures_that_a_copy_would_change_are_refused(
     tmp_path: Path, encoder: X264 | Nvenc, recording: dict, reason: str
@@ -145,6 +144,28 @@ def test_pictures_that_a_copy_would_change_are_refused(
             fps=float(RATE),
             encoder=encoder,
         )
+
+
+@pytest.mark.parametrize("encoder", ENCODERS)
+def test_pixels_of_another_shape_are_copied_and_become_square(
+    tmp_path: Path, encoder: X264 | Nvenc
+) -> None:
+    """Positions in a clip are counted in pixels, so none may be added or left out."""
+    source = record(tmp_path / "source.mp4", range(8), aspect=Fraction(4, 3))
+    copy_frames(
+        source,
+        [2, 3],
+        tmp_path / "copy.mp4",
+        source_fps=float(RATE),
+        fps=float(RATE),
+        encoder=encoder,
+    )
+    assert shown(tmp_path / "copy.mp4") == [2, 3]
+    with av.open(str(source)) as before, av.open(str(tmp_path / "copy.mp4")) as after:
+        assert before.streams.video[0].sample_aspect_ratio == Fraction(4, 3)
+        copied = after.streams.video[0]
+        assert (copied.width, copied.height) == (WIDTH, HEIGHT)
+        assert copied.sample_aspect_ratio in (None, 1)
 
 
 @pytest.mark.parametrize("indices", [[], [-1, 0], [3, 2]])

@@ -18,6 +18,7 @@ from src.tennis_scene.human_annotation.export import ExportSettings
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_pipeline import __main__ as command
 from src.tennis_scene.match_pipeline import ai_annotation
+from src.tennis_scene.match_pipeline.clip_encoder import clip_encoder
 from src.tennis_scene.match_pipeline.gpu_queue import MatchGPUQueue
 from src.tennis_scene.match_pipeline.inputs import export_media, media_plans
 from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_inputs
@@ -83,7 +84,7 @@ def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Build:
     receipts.mkdir()
     settings = ExportSettings(source.root, None, None, None, 17, False)
     for plan in media_plans(source, settings):
-        export_media(plan, settings, receipts)
+        export_media(plan, settings, receipts, clip_encoder("cpu", None))
     annotations = tmp_path / "annotations"
     annotations.mkdir()
     for name in CLIPS:
@@ -251,8 +252,10 @@ def test_match_without_exported_clips_is_not_exported_again(
     assert build.gpu_stages == []
 
 
-@pytest.mark.parametrize("option", ["--rebuild", "--annotation-model=gpt-6.1-sol"])
-def test_import_rejects_options_that_choose_other_annotations(
+@pytest.mark.parametrize(
+    "option", ["--rebuild", "--annotation-model=gpt-6.1-sol", "--export-encoder=cpu"]
+)
+def test_import_rejects_options_that_it_would_ignore(
     build: _Build, option: str
 ) -> None:
     with pytest.raises(SystemExit):

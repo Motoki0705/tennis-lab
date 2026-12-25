@@ -73,6 +73,7 @@ from .ai_annotation import (
 )
 from .annotation_import import ImportedAnnotations
 from .carry_over import CarriedMatch
+from .clip_encoder import ENCODERS, clip_encoder
 from .clip_stages import ClipStages
 from .deadline import (
     WORKER_FD,
@@ -315,7 +316,7 @@ def _run(
             if annotations is None
             else ImportedAnnotations.open(annotations, source, names)
         )
-        identity = {
+        identity: dict[str, Any] = {
             "match_id": source.match_id,
             "inputs": fingerprints,
             "clips": names,
@@ -333,6 +334,7 @@ def _run(
         elif imported is not None:
             identity["annotation"] = imported.identity()
         else:
+            identity["export"]["encoder"] = args.export_encoder
             identity["annotation"] = {
                 "model": worker.agent_model,
                 "effort": worker.agent_effort,
@@ -380,42 +382,42 @@ def _run(
 
         # What these edits would export into the source match, to check its clips.
         published = replace(settings, output_dir=source.root)
-        annotations_of_clips: AbstractContextManager[
-            Callable[[PreparedDatasetClip], object]
-        ]
-        if imported is None:
-            annotations_of_clips = annotate_beside(
-                output,
-                annotation_dir,
-                state,
-                binary=binary,
-                worker=worker,
-                players_per_side=args.players_per_side,
-                parallel=args.annotation_parallel,
-            )
-        else:
-            annotation_dir.mkdir(exist_ok=True)
-            annotations_of_clips = nullcontext(
-                lambda clip: state.run(
-                    f"ai_annotation/{clip.inputs.record.clip_name}",
-                    lambda: imported.annotation(
-                        output,
-                        clip,
-                        annotation_dir,
-                        players_per_side=args.players_per_side,
-                    ),
-                )
-            )
-
         announce_stage("media_plan", workspace)
         if carried is None:
             exported = {}
+            annotations_of_clips: AbstractContextManager[
+                Callable[[PreparedDatasetClip], object]
+            ]
             if imported is None:
+                annotations_of_clips = annotate_beside(
+                    output,
+                    annotation_dir,
+                    state,
+                    binary=binary,
+                    worker=worker,
+                    players_per_side=args.players_per_side,
+                    parallel=args.annotation_parallel,
+                )
+                encode = clip_encoder(args.export_encoder, cuda_devices)
                 media = {
-                    plan.clip_name: partial(export_media, plan, settings, workspace)
+                    plan.clip_name: partial(
+                        export_media, plan, settings, workspace, encode
+                    )
                     for plan in media_plans(output, settings)
                 }
             else:
+                annotation_dir.mkdir(exist_ok=True)
+                annotations_of_clips = nullcontext(
+                    lambda clip: state.run(
+                        f"ai_annotation/{clip.inputs.record.clip_name}",
+                        lambda: imported.annotation(
+                            output,
+                            clip,
+                            annotation_dir,
+                            players_per_side=args.players_per_side,
+                        ),
+                    )
+                )
                 media = {
                     plan.clip_name: partial(imported.media, output, plan, published)
                     for plan in media_plans(source, published)
@@ -652,6 +654,13 @@ def main(argv: list[str] | None = None) -> int:
         "--export-crf", type=int, default=17, choices=range(52), metavar="0–51"
     )
     parser.add_argument(
+        "--export-encoder",
+        choices=ENCODERS,
+        default="gpu",
+        help="Encode the clip videos on the GPU (default) or on the CPU, "
+        "which takes longer and shows moving things less sharply",
+    )
+    parser.add_argument(
         "--rebuild",
         action="store_true",
         help="Carry clip media, annotations, the shared court and person observations "
@@ -724,6 +733,8 @@ def main(argv: list[str] | None = None) -> int:
     ):
         if saved and args.annotation_model != DEFAULT_ANNOTATION_MODEL:
             parser.error(f"{option} uses saved annotations and starts no model")
+        if saved and args.export_encoder != parser.get_default("export_encoder"):
+            parser.error(f"{option} keeps the exported clips and encodes nothing")
     if args.accept_observations is not None and not args.rebuild:
         parser.error("--accept-observations requires --rebuild")
     if args.statistics_output is None:
