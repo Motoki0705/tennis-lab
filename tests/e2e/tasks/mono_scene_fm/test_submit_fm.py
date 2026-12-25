@@ -153,7 +153,7 @@ def test_sharing_includes_the_gpu_feature_producer(
         assert options[options.index("--gpu-mode") + 1] == "shared"
     assert command[-len(arguments.split()) :] == arguments.split()
     if "--feature-placement pinned" in arguments:
-        assert options[options.index("--mem") + 1] == "192G"
+        assert options[options.index("--mem") + 1] == "256G"
     elif arguments.startswith("time-group"):
         assert options[options.index("--mem") + 1] == "96G"
     expandable = "--feature-placement gpu" not in arguments
