@@ -92,8 +92,9 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
         )
         if (result[name].train_clips is not None) != (name == "e019-vjepa-half"):
             raise ValueError("Only E019 must select the half training split")
-        if result[name].ball_ray != name.startswith(("e027-", "e029-", "e030-")):
-            raise ValueError("Only E027, E029 and E030 must enable ball rays")
+        rays = ("e027-", "e029-", "e030-", "e031-")
+        if result[name].ball_ray != name.startswith(rays):
+            raise ValueError("Only E027 and E029 to E031 must enable ball rays")
         if (result[name].ball_ray_origin == "closest") != name.startswith("e030-"):
             raise ValueError("Only E030 must use the closest point of the ray")
         if result[name].ball_version != BALL_VERSIONS.get(name):

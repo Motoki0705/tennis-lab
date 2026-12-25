@@ -77,27 +77,39 @@ def feet(ankles: np.ndarray, valid: np.ndarray, pose: Skeleton, slot: int) -> Ro
     )
 
 
-def feet_report(
+def sides_report(
     examples: list[Example], skeletons: dict[str, Skeleton], body: Body, output: Path
 ) -> Row:
-    """Secondary: seed 0 and the teacher at the teacher's valid times, per side."""
+    """Seed 0 at the teacher's valid times, for the near and the far player apart.
+
+    The errors are those of ``evaluation/metrics.py``. The feet of the teacher stand
+    beside those of the model.
+    """
     rows: list[Row] = []
     for example in examples:
         with np.load(output / f"predictions/{example.name}.npz") as saved:
-            drawn = body(Scene.from_arrays(dict(saved))).coco
-        placed = body(example.target()).coco
+            drawn = body(Scene.from_arrays(dict(saved)))
+        placed = body(example.target())
         weight = example.teacher["player_weight"] > 0
         metrics: Row = {}
         for slot in np.flatnonzero(example.player_slots):
-            for name, coco in (("", drawn), ("teacher_", placed)):
-                side = f"{('near', 'far')[slot // 2]}_{name}"
-                found = feet(
-                    coco[:, slot, 15:],
-                    weight[:, slot],
-                    skeletons[example.name],
-                    int(slot),
+            side, use = ("near", "far")[slot // 2], weight[:, slot]
+            offset, pose = (
+                np.linalg.norm(p[use, slot] - t[use, slot], axis=-1)
+                for p, t in (
+                    (drawn.pelvis, placed.pelvis),
+                    (drawn.relative, placed.relative),
                 )
-                metrics.update({side + k: v for k, v in found.items()})
+            )
+            metrics[f"{side}_pelvis_m"] = float(offset.mean()) if use.any() else None
+            metrics[f"{side}_mpjpe_mm"] = (
+                float(pose.mean() * 1000) if use.any() else None
+            )
+            for name, motion in (("", drawn), ("teacher_", placed)):
+                found = feet(
+                    motion.coco[:, slot, 15:], use, skeletons[example.name], int(slot)
+                )
+                metrics.update({f"{side}_{name}{k}": v for k, v in found.items()})
         rows.append(
             dict(
                 clip=example.row["clip"],
@@ -160,18 +172,18 @@ def evaluate_meiji(
     by_use = tables(drawn)["by_use"]
     for use, table in tables(rows("constant"))["by_use"].items():
         by_use[use]["constant"] = table["mean"]
-    feet = feet_report(examples, skeletons, body, output)
+    sides = sides_report(examples, skeletons, body, output)
     trained = model.cfg.meiji_version is not None
     if trained:
         for key in ("seed0", "constant"):
             del report[key]
         for key in ("overall", "by_camera"):
-            del feet[key]
+            del sides[key]
     return dict(
         **report,
         dataset=identity,
         trained_on=recordings("train") if trained else [],
         by_use=by_use,
         by_recording=by_recording(drawn),
-        feet=feet,
+        sides=sides,
     )

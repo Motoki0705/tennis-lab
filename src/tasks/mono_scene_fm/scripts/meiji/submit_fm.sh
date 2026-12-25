@@ -40,10 +40,13 @@ elif [[ $1 == *-group ]]; then
     if [[ $3 != 1 || $placement != host ]]; then gpu_mode=(--gpu-mode shared); fi
     if [[ $placement == gpu ]]; then expandable=False; fi
     memory=192G
+    # training/pinned.py refuses to start above its JOB_BYTES, 256 GB.
+    if [[ $placement == pinned ]]; then memory=256G; fi
     case "$1" in
         time-group)
-            minutes=15
-            if [[ $placement != pinned ]]; then memory=96G; fi
+            # Pinned first reads and verifies every shared grid: 126 GB took 15 minutes.
+            minutes=30
+            if [[ $placement != pinned ]]; then minutes=15 memory=96G; fi
             [[ ${#names[@]} == 1 ]] || usage ;;
         train-group) purpose=train; minutes=600 ;;
         evaluate-group) purpose=evaluate; minutes=240 ;;

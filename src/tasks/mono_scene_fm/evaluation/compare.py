@@ -19,6 +19,14 @@ REPLICATES = 10000
 BOOTSTRAP_SEED = 42
 
 
+def interval95(x: np.ndarray) -> list[float]:
+    """Percentile interval of the mean over clips. Equal sizes share their draws."""
+    rng = np.random.default_rng(BOOTSTRAP_SEED)
+    index = rng.integers(0, len(x), size=(REPLICATES, len(x)))
+    bounds = np.asarray(np.quantile(x[index].mean(axis=1), [0.025, 0.975]))
+    return [float(q) for q in bounds]
+
+
 def paired(left: Row, right: Row) -> Row:
     """Both inputs map clip IDs to scores after view averaging."""
     ids = sorted(left)
@@ -26,8 +34,6 @@ def paired(left: Row, right: Row) -> Row:
         raise ValueError("Comparison requires the same 11 clips")
     if any(left[c].keys() != right[c].keys() for c in ids):
         raise ValueError("Comparison requires identical metrics")
-    rng = np.random.default_rng(BOOTSTRAP_SEED)
-    index = rng.integers(0, len(ids), size=(REPLICATES, len(ids)))
     result = {}
     for key in sorted(left[ids[0]]):
         delta = {
@@ -44,7 +50,7 @@ def paired(left: Row, right: Row) -> Row:
             if not np.isfinite(x).all():
                 raise ValueError("Non-finite paired score")
             mean = float(x.mean())
-            interval = np.quantile(x[index].mean(axis=1), [0.025, 0.975]).tolist()
+            interval = interval95(x)
         result[key] = dict(clips=delta, mean=mean, ci95=interval)
     return result
 

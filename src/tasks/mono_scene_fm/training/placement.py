@@ -163,8 +163,10 @@ def prepare_group(
     }
     mixed = [name for name in dict.fromkeys(names) if configs[name].web_version]
     joint = [name for name in dict.fromkeys(names) if configs[name].meiji_version]
-    if (mixed or joint) and (placement == "gpu" or timing):
+    if (mixed or joint) and placement == "gpu":
         raise ValueError("Mixtures train from pinned or host features only")
+    if timing and (mixed or joint and placement != "pinned"):
+        raise ValueError("Timing covers pinned three-camera mixtures, not Web ones")
     if len({configs[name].features for name in joint}) > 1:
         raise ValueError("One group shares the three-camera grids of one backbone")
     device = None

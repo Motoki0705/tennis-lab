@@ -25,7 +25,14 @@ from src.tasks.mono_scene_fm.training.data import (
     statistics,
 )
 from src.tasks.mono_scene_fm.training.features import GridFile, file_identity
-from src.tasks.mono_scene_fm.training.runner import LAST, RECOVERY, restore, train
+from src.tasks.mono_scene_fm.training.runner import (
+    LAST,
+    RECOVERY,
+    Updater,
+    restore,
+    train,
+)
+from src.tasks.mono_scene_fm.training.timing import time_pinned_epoch
 from src.tasks.mono_scene_fm.training.web_2d import MixedDataset, WebExample
 from src.utils.artifact_store import LocalArtifactStore
 from src.utils.io import save_json
@@ -197,7 +204,7 @@ def test_a_group_shares_the_recordings_once_for_both_detectors(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     feedback_body(tmp_path, monkeypatch)
-    runtime = _fake_registration(monkeypatch, tmp_path)
+    runtime = _fake_registration(monkeypatch)
     match, recordings = data
     names = ("plain", "meiji-i935", "meiji-a1024")
     configs = {
@@ -235,8 +242,11 @@ def test_a_group_shares_the_recordings_once_for_both_detectors(
     monkeypatch.setattr(placement, "load_meiji", load)
     budget = Mock(return_value={})
     monkeypatch.setattr(placement, "budget", budget)
-    for where, timing in (("gpu", False), ("pinned", True)):
-        with pytest.raises(ValueError, match="pinned or host"):
+    for where, timing, message in (
+        ("gpu", False, "pinned or host"),
+        ("host", True, "Timing covers"),
+    ):
+        with pytest.raises(ValueError, match=message):
             placement.prepare_group(["meiji-i935"], "v1", where, timing=timing)
     with ExitStack() as resources:
         _, group = placement.prepare_group(
@@ -265,6 +275,23 @@ def test_a_group_shares_the_recordings_once_for_both_detectors(
                 seen[name] = item.ball_2d
                 store = LocalArtifactStore(tmp_path / name)
                 train(cfg, joint, store, "abc", CPU)
+                # Timing adds the share of the recordings to one pass of the match,
+                # and draws what training draws: here 3 updates, after 4 later ones.
+                with monkeypatch.context() as patch:
+                    drawn: list[str] = []
+                    step = Updater.step
+
+                    def spy(self, example, step=step, drawn=drawn, **kwargs):
+                        drawn.append(example.name)
+                        return step(self, example, **kwargs)
+
+                    patch.setattr(Updater, "step", spy)
+                    measured = time_pinned_epoch(cfg, joint, CPU, None)
+                rows = logged(store)
+                assert drawn == [r["name"] for r in rows[3:7] + rows[:3]]
+                kinds = [r["example_kind"] for r in rows[:3]]
+                assert measured["meiji_updates"] == kinds.count("meiji_3d")
+                assert measured["updates"] - measured["excluded_updates"] == 3
         assert torch.equal(seen[names[1]] + 1, seen[names[2]])
     # Parent: match and recordings. Each worker registers both again.
     assert runtime.cudaHostRegister.call_count == 2 + 2 * 2
@@ -287,18 +314,18 @@ def test_a_trained_model_reports_no_mean_over_both_uses(
             save_json(dict(examples=rows), output / f"{name}.json")
         return dict(generation_weights="ema", seed0="mean", constant="mean")
 
-    feet = dict(overall=1, by_camera=2, by_recording=3, by_use=4)
+    sides = dict(overall=1, by_camera=2, by_recording=3, by_use=4)
     monkeypatch.setattr(score, "load", lambda cfg, root: ([], {}, {}))
     monkeypatch.setattr(score, "evaluate", fake)
-    monkeypatch.setattr(score, "feet_report", lambda *args: dict(feet))
+    monkeypatch.setattr(score, "sides_report", lambda *args: dict(sides))
     settings = MEIJI if trained else {}
     model = Mock(cfg=small("e013-vjepa-fm", **settings))
     report = score.evaluate_meiji(model, Mock(), tmp_path, Mock(), tmp_path)
     assert report["trained_on"] == (["video_000", "video_001"] if trained else [])
     assert report["by_use"]["train"]["mean"] == dict(ball_m=1.0)
     assert report["by_use"]["val"]["constant"] == dict(ball_m=9.0)
-    assert ("seed0" in report) == ("overall" in report["feet"]) == (not trained)
-    assert report["feet"]["by_use"] == 4 and set(report["by_recording"]) == {
+    assert ("seed0" in report) == ("overall" in report["sides"]) == (not trained)
+    assert report["sides"]["by_use"] == 4 and set(report["by_recording"]) == {
         "video_000",
         "video_002",
     }

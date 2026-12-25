@@ -109,6 +109,10 @@
     "e030-vjepa-point": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "ball_ray_origin": "closest", "fk_weight": 40.0}],
     "e030-vjepa-point-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "ball_ray_origin": "closest", "fk_weight": 40.0}],
     "e030-vjepa-general": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "ball_ray_origin": "closest", "fk_weight": 40.0, "web_version": "web-fixed34-v1", "floor_weight": 0.38, "detection_dropout": 0.15, "updates": 40000}],
-    "e030-vjepa-general-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "ball_ray_origin": "closest", "fk_weight": 40.0, "web_version": "web-fixed34-v1", "floor_weight": 0.38, "detection_dropout": 0.15, "updates": 40000}]
+    "e030-vjepa-general-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "ball_ray_origin": "closest", "fk_weight": 40.0, "web_version": "web-fixed34-v1", "floor_weight": 0.38, "detection_dropout": 0.15, "updates": 40000}],
+    "e031-vjepa-meiji-a": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "meiji_version": "meiji3-fm-v1", "meiji_mix": [3, 1], "updates": 40000}],
+    "e031-vjepa-meiji-a-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "meiji_version": "meiji3-fm-v1", "meiji_mix": [3, 1], "updates": 40000}],
+    "e031-vjepa-meiji-b": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "meiji_version": "meiji3-fm-v1", "meiji_mix": [2, 1], "updates": 45000}],
+    "e031-vjepa-meiji-b-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "meiji_version": "meiji3-fm-v1", "meiji_mix": [2, 1], "updates": 45000}]
   }
 }

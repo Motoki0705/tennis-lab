@@ -1,6 +1,8 @@
 """Group scheduling, timing and clip-paired comparisons without a GPU."""
 
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from subprocess import CalledProcessError, CompletedProcess, TimeoutExpired
@@ -451,7 +453,7 @@ def test_pinned_only_charges_visual_runs_in_a_mixed_group(monkeypatch):
     visual.train_sizes.return_value = [123]
     directory = Mock(return_value=Path("q4"))
     allocate = Mock(return_value=nullcontext((Mock(elements=123), 0.1)))
-    budget = Mock(return_value={"shm_required_bytes": 4096})
+    budget = Mock(return_value={"shared_bytes": 4096})
     verify = Mock(side_effect=[skeleton, visual])
     monkeypatch.setattr(placement, "feature_directory", directory)
     monkeypatch.setattr(placement, "VideoInputs", Mock())
@@ -577,19 +579,47 @@ def test_gpu_placement_accepts_4b_and_charges_one_copy(
     allocate.assert_called_once_with(verify.return_value, device, 51 * 10**9)
 
 
-def test_pinned_capacity_checks_job_shm_and_available_ram_independently() -> None:
+def test_pinned_capacity_checks_the_job_and_the_available_ram() -> None:
     from src.tasks.mono_scene_fm.training.pinned import check_capacity
 
     gb = 10**9
-    plan = check_capacity(155 * gb, 3, 189 * gb, 376 * gb)
-    assert plan["ram_required_bytes"] == 183 * gb
-    assert plan["shm_required_bytes"] == 155 * gb
-    with pytest.raises(MemoryError, match="193000000000"):
-        check_capacity(165 * gb, 3, 189 * gb, 376 * gb)
-    with pytest.raises(MemoryError, match="155000000000 bytes on /dev/shm"):
-        check_capacity(155 * gb, 1, 154 * gb, 376 * gb)
-    with pytest.raises(MemoryError, match="182000000000 available"):
-        check_capacity(155 * gb, 3, 189 * gb, 182 * gb)
+    # The match and the three-camera recordings, for three workers.
+    plan = check_capacity(193 * gb, 3, 360 * gb)
+    assert plan["ram_required_bytes"] == 221 * gb
+    assert plan["shared_bytes"] == 193 * gb
+    with pytest.raises(MemoryError, match=r"257000000000 .*\(256000000000 job"):
+        check_capacity(229 * gb, 3, 360 * gb)
+    with pytest.raises(MemoryError, match="220000000000 available"):
+        check_capacity(193 * gb, 3, 220 * gb)
+
+
+def test_the_job_asks_for_the_memory_that_pinned_features_may_use() -> None:
+    from src.tasks.mono_scene_fm.training.pinned import JOB_BYTES
+
+    script = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
+
+    def plan(*args: str) -> str:
+        command = ["bash", script, "plan", *args]
+        done = subprocess.run(command, check=True, text=True, capture_output=True)
+        return done.stdout
+
+    name = "e031-vjepa-meiji-a"
+    where = ("match001-v1", "3", "--feature-placement")
+    for stage, minutes in (("train-group", 600), ("time-group", 30)):
+        found = plan(stage, *where, "pinned", name)
+        assert f"--mem 256G --wall-minutes {minutes} " in found
+    assert JOB_BYTES <= 256 * 2**30
+    assert "--mem 192G " in plan("train-group", *where, "host", name)
+
+
+def test_shared_features_do_not_live_on_a_mount() -> None:
+    from src.tasks.mono_scene_fm.training.pinned import anonymous_file
+
+    with anonymous_file() as file:
+        # A file of /dev/shm would count against the size of that mount.
+        assert os.readlink(f"/proc/self/fd/{file.fileno()}").startswith("/memfd:")
+        assert os.fstat(file.fileno()).st_dev != os.stat("/dev/shm").st_dev
+        assert not os.get_inheritable(file.fileno())
 
 
 def test_pinned_group_checks_all_versions_before_allocating(
@@ -617,7 +647,7 @@ def test_pinned_group_checks_all_versions_before_allocating(
     monkeypatch.setattr(placement, "share_train", allocate)
     monkeypatch.setattr(group, "spawn_and_join", launch)
     required = sum(pinned.mapped_bytes(gb * 10**9 // 2) for gb in (97, 126))
-    with pytest.raises(SystemExit, match=f"pinned needs {required} bytes"):
+    with pytest.raises(SystemExit, match=f"{required} shared"):
         group.main()
     assert verify.call_count == 2
     allocate.assert_not_called()

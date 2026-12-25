@@ -28,13 +28,11 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     all_configs = experiments()
-    assert len(all_configs) == 79
+    assert len(all_configs) == 83
     configs = {
         k: v
         for k, v in all_configs.items()
-        if not k.startswith(
-            ("e020", "e022", "e023", "e024", "e026", "e027", "e029", "e030")
-        )
+        if k[:4] not in {"e020", *(f"e0{n}" for n in (22, 23, 24, 26, 27, 29, 30, 31))}
     }
     assert len(configs) == 65
     previous = {k: v.model_dump(mode="json") for k, v in configs.items()}
@@ -75,10 +73,17 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
         assert general.model_dump() == mixed.model_dump() | closest | dict(
             detection_dropout=0.15
         )
+        # E031 adds the recordings on top of the 30,000 updates of the match.
+        for tag, mix, updates in (("a", (3, 1), 40_000), ("b", (2, 1), 45_000)):
+            joint = all_configs[f"e031-vjepa-meiji-{tag}{suffix}"]
+            assert joint.model_dump() == plain.model_dump() | dict(
+                meiji_version="meiji3-fm-v1", meiji_mix=mix, updates=updates
+            )
+            assert updates * mix[0] / sum(mix) == plain.updates
     earlier = {
         k: v.model_dump(mode="json")
         for k, v in all_configs.items()
-        if not k.startswith("e030")
+        if not k.startswith(("e030", "e031"))
     }
     # All 75 settings, recorded before the E030 fields existed.
     assert hashlib.sha256(json.dumps(earlier, sort_keys=True).encode()).hexdigest() == (

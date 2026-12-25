@@ -124,7 +124,8 @@ NPZ の先頭の軸は時刻の基準にしたカメラ `B`（そのカメラの
 | `agreement.py` | 1台だけの骨格の抜けと取り違えを、`players` の対応づけと比べて数える。match_001 と同じ規則の値も並べる | CPU |
 | `teacher.py` | 球・体・区間を各カメラの時刻で読んだ教師 | CPU |
 | `data.py` | 学習と採点の読み込み。**どの収録を学習・検証に使うかは、ここの `RECORDINGS` だけで決める**（入力表の `split` は全行 `val` のまま） | — |
-| `score.py` | `evaluate configured --meiji-val`。学習に使う収録と検証の収録に分けた点（`by_use`）、収録別の点、足元の副の指標。3カメラを学習したモデルでは、両方を混ぜた平均を `summary.json` に出さない | GPU |
+| `score.py` | `evaluate configured --meiji-val`。学習に使う収録と検証の収録に分けた点（`by_use`）、収録別の点、手前と奥の選手に分けた点と足元の副の指標（`sides`）。3カメラを学習したモデルでは、両方を混ぜた平均を `summary.json` に出さない | GPU |
+| `pairs.py` | 2つの手法の差を、クリップを対にして95%区間つきで出す。1手法に学習 seed の数だけ評価の出力を渡す | CPU |
 
 ```bash
 M="src.tasks.mono_scene_fm.multiview"; V=(--videos "$VIDEOS" --videos-sha256 "$VIDEOS_SHA")
@@ -138,6 +139,7 @@ python -m $M.placement "${V[@]}" --players "$PLAYERS" --bodies "$GVHMR" --balls 
 python -m $M.agreement --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --skeletons "$SKELETONS" --players "$PLAYERS" --output "$REPORT"
 python -m $M.teacher --inputs "$INPUTS" --bodies "$BODIES" --balls "$BALLS" --events "$EVENTS" --output "$TEACHER"
 python -m $M.ball2d build --inputs "$INPUTS" --detections "$DETECTIONS" --method i935 --output "$BALLS_2D/balls-i935"  # a1024 も同じ
+python -m $M.pairs --left "$EVAL"/e029-vjepa-comb{,-43} --right "$EVAL"/e013-vjepa-fm "$EVAL"/e015-vjepa-fm-43 --output "$REPORT"  # 左−右
 python -m $M.ball_check --inputs "$INPUTS" --found "$BALLS_2D" --balls "$BALLS" --points "$EVENTS/points.json" --output "$REPORT"
 ```
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from statistics import fmean, median
 
 import torch
@@ -15,7 +15,7 @@ from src.tennis_scene.analytics.ingest.input_files import json_object
 from ..configuration.flow import FlowConfig
 from ..features.inputs import Row, VideoInputs
 from .data import S2_KEYS, Dataset, statistics
-from .runner import Updater, network, order_at, updates
+from .runner import Updater, example_index, network, updates
 
 PAIRS = 20
 SKIP_PAIRS = 2
@@ -146,24 +146,33 @@ def time_pinned_epoch(
     device: torch.device,
     ready: Callable[[], object] | None,
 ) -> Row:
-    """Measure the entire shuffled train split, including pipeline fill and drain."""
+    """Measure the entire shuffled train split, including pipeline fill and drain.
+
+    With three-camera examples, their share of the updates comes on top of the split.
+    """
     if cfg.purpose != "production" or data.identity["smoke"] or not data.train:
         raise ValueError("Pinned timing requires the full training split")
     torch.manual_seed(cfg.seed)
     rng = torch.Generator(device=device).manual_seed(cfg.seed)
     stats = statistics(data.train, temporal=bool(cfg.temporal_weight)).to(device)
-    updater = Updater(network(cfg, device).to(device), stats, rng)
+    model = network(cfg, device).to(device)
+    updater = Updater(model, stats, rng, mixed=bool(data.meiji_train))
     samples = data.update_examples(cfg)
-    n = len(samples)
+    pool = [*samples, *data.meiji_train]
+    sizes = len(samples), 0, len(data.meiji_train)
+    base, extra = cfg.meiji_mix or (1, 0)
+    n = math.ceil(len(samples) * (base + extra) / base)
     skip = 2 * SKIP_PAIRS
-    warmup = (order_at(n + i, n, cfg.seed) for i in range(skip))
-    initial = list(updates(updater, samples, warmup, pinned=True))
+
+    def order(steps: Iterable[int]) -> Iterator[int]:
+        return (example_index(i, sizes, cfg.meiji_mix, cfg.seed) for i in steps)
+
+    initial = list(updates(updater, pool, order(range(n, n + skip)), pinned=True))
     # Start a fresh pipeline at the barrier so no measured copy runs before it.
     if ready is not None:
         ready()
     start = time.monotonic()
-    order = (order_at(i, n, cfg.seed) for i in range(n))
-    rows = list(updates(updater, samples, order, pinned=True))
+    rows = list(updates(updater, pool, order(range(n)), pinned=True))
     end = time.monotonic()
     elapsed = end - start
     copied = math.fsum(r["transfer_seconds"] for r in rows)
@@ -176,7 +185,12 @@ def time_pinned_epoch(
         excluded_updates=skip,
         first_learning_rate=initial[0]["learning_rate"],
         last_learning_rate=rows[-1]["learning_rate"],
-        train_examples=n,
+        train_examples=len(pool),
+        **(
+            {"meiji_updates": sum(r["example_kind"] == "meiji_3d" for r in rows)}
+            if extra
+            else {}
+        ),
         train_frames=sum(r["frames"] for r in rows),
         feature_bytes=size,
         transfer_seconds=copied,

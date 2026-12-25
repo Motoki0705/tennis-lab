@@ -337,7 +337,7 @@ def test_the_reader_alone_decides_which_recordings_train(
         data.mix_meiji(match, read)
 
 
-def test_scoring_reads_every_version_and_reports_feet_beside_the_teacher(
+def test_scoring_reads_every_version_and_reports_each_side_of_the_net(
     server: Path, tmp_path: Path
 ) -> None:
     cfg = experiments()["e027-vjepa-ray"]
@@ -360,10 +360,18 @@ def test_scoring_reads_every_version_and_reports_feet_beside_the_teacher(
 
     def body(scene: Scene) -> SimpleNamespace:
         pelvis = scene.players[..., :3].numpy()
-        return SimpleNamespace(coco=np.repeat(pelvis[:, :, None], 17, 2))
+        # The relative joints move by 1% of the pelvis: 12 mm between the two scenes.
+        return SimpleNamespace(
+            pelvis=pelvis,
+            relative=np.repeat(pelvis[:, :, None] / 100, 22, 2),
+            coco=np.repeat(pelvis[:, :, None], 17, 2),
+        )
 
-    report = score.feet_report(examples, poses, body, tmp_path)
+    report = score.sides_report(examples, poses, body, tmp_path)
     found = report["overall"]
+    for side in ("near", "far"):
+        assert found[f"{side}_pelvis_m"] == pytest.approx(1.2)
+        assert found[f"{side}_mpjpe_mm"] == pytest.approx(12, rel=1e-3)
     assert found["near_ankle_height_m"] == pytest.approx(-0.2667, abs=1e-3)
     assert found["near_teacher_ankle_height_m"] == pytest.approx(0.9333, abs=1e-3)
     assert (found["near_below_floor"], found["near_teacher_below_floor"]) == (1, 0)

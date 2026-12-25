@@ -1,11 +1,10 @@
-"""One unnamed tmpfs allocation. Spawn passes file descriptors, never tensor data."""
+"""One unnamed allocation in RAM. Spawn passes file descriptors, never tensor data."""
 
 from __future__ import annotations
 
+import ctypes
 import mmap
 import os
-import shutil
-import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -20,9 +19,9 @@ from torch import Tensor
 from ..web.data import VerifiedWeb
 from .data import VerifiedDataset
 
-SHM = Path("/dev/shm")
 GB = 10**9
-JOB_BYTES = 192 * GB
+JOB_BYTES = 256 * GB  # at most the --mem of submit_fm.sh for this placement
+MFD_CLOEXEC = 1  # linux/memfd.h
 
 
 def mapped_bytes(elements: int) -> int:
@@ -30,21 +29,17 @@ def mapped_bytes(elements: int) -> int:
     return (size + mmap.PAGESIZE - 1) // mmap.PAGESIZE * mmap.PAGESIZE
 
 
-def check_capacity(
-    size: int, workers: int, shm_free: int, available: int
-) -> dict[str, int]:
+def check_capacity(size: int, workers: int, available: int) -> dict[str, int]:
     """Charge shared pages once, plus private process budgets and CUDA bookkeeping."""
     private = (4 + 8 * workers) * GB
     required = size + private
-    if required > min(JOB_BYTES, available) or size > shm_free:
+    if required > min(JOB_BYTES, available):
         raise MemoryError(
-            f"pinned needs {size} bytes on /dev/shm ({shm_free} free) and "
-            f"{required} bytes of RAM including {private} private bytes "
-            f"({JOB_BYTES} job limit, {available} available)"
+            f"pinned needs {required} bytes of RAM: {size} shared and {private} "
+            f"private ({JOB_BYTES} job limit, {available} available)"
         )
     return dict(
-        shm_required_bytes=size,
-        shm_free_bytes=shm_free,
+        shared_bytes=size,
         ram_required_bytes=required,
         job_limit_bytes=JOB_BYTES,
         ram_available_bytes=available,
@@ -57,12 +52,20 @@ def budget(sizes: list[int], workers: int) -> dict[str, int]:
         for line in Path("/proc/meminfo").read_text().splitlines()
         if line.startswith("MemAvailable:")
     )
-    return check_capacity(
-        sum(mapped_bytes(size) for size in sizes),
-        workers,
-        shutil.disk_usage(SHM).free,
-        available,
-    )
+    return check_capacity(sum(mapped_bytes(size) for size in sizes), workers, available)
+
+
+def anonymous_file() -> BinaryIO:
+    """RAM behind a descriptor, with no name anywhere.
+
+    The pages are those of /dev/shm, without the size limit of that mount.
+    Python was built without os.memfd_create, so this calls the C library.
+    """
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = int(libc.memfd_create(b"mono-fm", MFD_CLOEXEC))
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "memfd_create failed")
+    return os.fdopen(fd, "r+b")
 
 
 @dataclass(frozen=True)
@@ -116,12 +119,12 @@ def share_train(
 ) -> Iterator[tuple[SharedRegion, float]]:
     sizes = data.train_sizes()
     size = mapped_bytes(sum(sizes))
-    # No directory entry while in use, even if parent and workers receive SIGKILL.
-    with tempfile.TemporaryFile(dir=SHM, prefix="mono-fm-") as file:
+    # The kernel frees the pages with the last user, even after SIGKILL.
+    with anonymous_file() as file:
         try:
             os.posix_fallocate(file.fileno(), 0, size)
         except OSError as exc:
-            raise MemoryError(f"Cannot reserve {size} bytes on {SHM}: {exc}") from exc
+            raise MemoryError(f"Cannot reserve {size} bytes of RAM: {exc}") from exc
         region = SharedRegion(file, sum(sizes))
         storage = region.tensor()
         grids = [example.files[0] for example in data.train]

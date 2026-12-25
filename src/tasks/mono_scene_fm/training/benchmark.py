@@ -20,6 +20,9 @@ from ..features.inputs import Row, VideoInputs
 from .placement import PreparedData, spawn_and_join
 from .timing import time_updates
 
+# Each worker registers all shared pages with CUDA before it reports: up to 193 GB.
+READY_SECONDS = 300
+
 
 def _worker(
     index: int,
@@ -77,7 +80,7 @@ def _trial(
 
     with ThreadPoolExecutor(max_workers=n) as pool:
         workers = [pool.submit(run, i) for i in range(n)]
-        synchronized = all(arrived.acquire(timeout=120) for _ in workers)
+        synchronized = all(arrived.acquire(timeout=READY_SECONDS) for _ in workers)
         for _ in workers:
             start.release()
         codes = [worker.result() for worker in workers]

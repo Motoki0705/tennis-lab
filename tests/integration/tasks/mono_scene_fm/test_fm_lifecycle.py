@@ -983,14 +983,11 @@ def test_progress_h264_has_synchronized_tracks(tmp_path: Path, view: str) -> Non
             assert all(f.pts * f.time_base * 30 == k for k, f in enumerate(frames))
 
 
-def _fake_registration(monkeypatch, tmp_path):
+def _fake_registration(monkeypatch):
     from unittest.mock import Mock
-
-    from src.tasks.mono_scene_fm.training import pinned
 
     runtime = Mock()
     runtime.cudaHostRegister.return_value = runtime.cudaHostUnregister.return_value = 0
-    monkeypatch.setattr(pinned, "SHM", tmp_path)
     monkeypatch.setattr(torch.cuda, "cudart", lambda: runtime)
     monkeypatch.setattr(torch.cuda, "synchronize", Mock())
     return runtime
@@ -1070,7 +1067,7 @@ def test_resident_matches_host_and_cross_placement_resume(
     assert trace(runs[0])[2:] == trace(runs[2])
     original = torch.load(runs[0].local_root / LAST, weights_only=True)
 
-    runtime = _fake_registration(monkeypatch, tmp_path)
+    runtime = _fake_registration(monkeypatch)
     with share_train(verified, CPU) as (region, elapsed):
         bank = PreparedData(
             verified, None, 0, None, region=region, parent_register_seconds=elapsed
@@ -1111,7 +1108,7 @@ def _shared_reader(prepared, gate, fail: bool, output: Path) -> None:
         if prepared.region is None:
             assert prepared.storage.is_shared()
         else:
-            _fake_registration(patch, output.parent)
+            _fake_registration(patch)
             assert os.fstat(prepared.region.file.fileno()).st_nlink == 0
         with prepared.worker(CPU) as (data, _):
             gate.wait()
@@ -1141,7 +1138,7 @@ def test_spawn_keeps_parent_features_after_abnormal_exit(
     expected = resident_storage(verified, CPU, 10**8)
     with ExitStack() as resources:
         if pinned:
-            _fake_registration(monkeypatch, tmp_path)
+            _fake_registration(monkeypatch)
             region, _ = resources.enter_context(share_train(verified, CPU))
             assert os.fstat(region.file.fileno()).st_nlink == 0
             prepared = PreparedData(verified, None, 0, None, region=region)
@@ -1469,12 +1466,12 @@ def test_pinned_worker_times_full_epoch_without_s2_repetition(
     from src.tasks.mono_scene_fm.training.data import verify_dataset
     from src.tasks.mono_scene_fm.training.runner import Updater, order_at
 
-    runtime = _fake_registration(monkeypatch, tmp_path)
+    runtime = _fake_registration(monkeypatch)
     monkeypatch.setattr(
         placement,
         "budget",
         lambda sizes, n: pinned.check_capacity(
-            sum(map(pinned.mapped_bytes, sizes)), n, 189 * 10**9, 376 * 10**9
+            sum(map(pinned.mapped_bytes, sizes)), n, 376 * 10**9
         ),
     )
     original = experiments()["e003c"]
@@ -1581,7 +1578,7 @@ def test_vjepa_pinned_group_with_and_without_feedback(
 
     monkeypatch.chdir(tmp_path)
     body = feedback_body(tmp_path, monkeypatch)
-    runtime = _fake_registration(monkeypatch, tmp_path)
+    runtime = _fake_registration(monkeypatch)
     source, _, teacher = files
     configs = experiments()
     (spec,) = configs[names[0]].features
@@ -2396,7 +2393,7 @@ def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
 
     monkeypatch.chdir(tmp_path)
     feedback_body(tmp_path, monkeypatch)
-    runtime = _fake_registration(monkeypatch, tmp_path)
+    runtime = _fake_registration(monkeypatch)
     load = _web_version(tmp_path, monkeypatch)
     configs = experiments()
     base, name, *others = names
@@ -2425,8 +2422,11 @@ def test_web_group_trains_from_pinned_grids_and_scores_only_hidden_points(
     monkeypatch.setattr(placement, "load_web", load)
     budget = Mock(return_value={})
     monkeypatch.setattr(placement, "budget", budget)
-    for where, timing in (("gpu", False), ("pinned", True)):
-        with pytest.raises(ValueError, match="pinned or host"):
+    for where, timing, message in (
+        ("gpu", False, "pinned or host"),
+        ("pinned", True, "not Web ones"),
+    ):
+        with pytest.raises(ValueError, match=message):
             placement.prepare_group([name], "v1", where, timing=timing)
     small = dict(width=16, heads=2, layers=1, steps=2, updates=8, warmup_updates=1)
     small.update(checkpoint_every=4)
