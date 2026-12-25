@@ -1,6 +1,7 @@
 """Camera-local, row-addressed inference artifacts, separate from CPU tracking."""
 from __future__ import annotations
 
+import math
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
@@ -39,7 +40,10 @@ from src.tasks.person_tracking.features import (
     scatter_appearance,
 )
 from src.tasks.person_tracking.sequence import CLIP_ENCODER
-from src.tasks.player_association.appearance.encoders import AppearanceEncoder
+from src.tasks.player_association.appearance.encoders import (
+    AppearanceEncoder,
+    ClipReIDEncoder,
+)
 from src.tennis_scene.pipeline.components.people.person_detection import (
     PersonDetectionOutput,
 )
@@ -81,6 +85,7 @@ from src.utils.video.reader import OpenCVDecodeIdentity
 CLIP_DIMENSION = 1280
 APPEARANCE_FEATURES_PORT = InputPort('person_appearance_features', 4)
 _IMAGE_DIGEST_SIZE = 32
+_PREFETCHED_CROPS = 16  # About two frames of people, which one decode makes available at once.
 
 
 def pose_feature_settings(config: FeatureConfig, enabled: bool = True) -> dict[str, Any]:
@@ -301,6 +306,7 @@ class PersonPoseFeaturesModule(InferenceComponent[PersonFeaturesInput, PersonPos
         identity = models.identity(self.batch_alias)
         rtmpose = self.people.pose == "rtmpose-x"
         crop_bytes = 3 * (HEIGHT * WIDTH if rtmpose else 256 * 256) * 4
+        prepared_bytes = 3 * HEIGHT * WIDTH if rtmpose else crop_bytes  # RTMPose crops stay bytes on the host.
         # The crop iterator holds a decoded frame, RGB/half-resolution images
         # and one normalized crop while suspended. Track result rows as well.
         if len(rows):
@@ -311,9 +317,8 @@ class PersonPoseFeaturesModule(InferenceComponent[PersonFeaturesInput, PersonPos
         flip = self.people.pose_runtime.flip_test
         heatmap_bytes = HALPE_JOINTS * (HEIGHT + WIDTH) * SIMCC_SPLIT * 4 if rtmpose else 17 * 64 * 48 * 4
         item_bytes = crop_bytes * (7 if flip else 4) + heatmap_bytes * (5 if flip else 2)
-        prefetch = not rtmpose and bool(len(rows))
-        if prefetch:
-            memory.reserve(item_bytes)
+        prefetch = _PREFETCHED_CROPS if len(rows) else 0
+        memory.reserve(prefetch * prepared_bytes)
 
         def units() -> Generator[BatchUnit, None, None]:
             if not len(rows):
@@ -350,25 +355,21 @@ class PersonPoseFeaturesModule(InferenceComponent[PersonFeaturesInput, PersonPos
             return PersonPoseFeaturesOutput(video.camera_id, detections.frame_offsets, rows, poses, identity,
                                             document_digest(self.cache_identity()))
 
-        def submit(units: Sequence[BatchUnit]) -> DeferredBatch:
-            pose: ViTPosePose2D = models.borrow(self.batch_alias)
+        def infer(units: Sequence[BatchUnit]) -> DeferredBatch:
+            pose: ViTPosePose2D | RTMPoseXPose2D = models.borrow(self.batch_alias)
             images, boxes = zip(*(unit.payload for unit in units), strict=True)
             pending = pose.submit_crops(torch.cat(images), torch.cat(boxes))
-            return DeferredBatch(lambda: _pose_rows(pending.decode().keypoints, len(units)), pending.wait, pending.close)
+            return DeferredBatch(lambda: _model_rows(pending.decode().keypoints, (len(units), 17, 3)),
+                                 pending.wait, pending.close)
 
-        return BatchSource(units(), write, finish, prefetch=prefetch, submit=None if rtmpose else submit)
-
-    def infer_batch(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
-        pose: ViTPosePose2D | RTMPoseXPose2D = models.borrow(self.batch_alias)
-        images, boxes = zip(*(unit.payload for unit in units), strict=True)
-        return _pose_rows(pose.predict_crops(torch.cat(images), torch.cat(boxes)).keypoints, len(units))
+        return BatchSource(units(), infer, write, finish, prefetch=prefetch)
 
 
-def _pose_rows(keypoints: torch.Tensor, count: int) -> Sequence[NDArray[np.float32]]:
-    result = keypoints.detach().cpu().numpy()
-    if result.shape != (count, 17, 3) or result.dtype != np.float32:
-        raise ValueError('Pose model changed the detection row contract')
-    return list(result)
+def _model_rows(output: torch.Tensor, shape: tuple[int, ...]) -> Sequence[NDArray[np.float32]]:
+    rows = output.numpy()
+    if rows.shape != shape or rows.dtype != np.float32:
+        raise ValueError('Person feature model changed the detection row contract')
+    return list(rows)
 
 
 class PersonAppearanceFeaturesModule(InferenceComponent[PersonAppearanceFeaturesInput, PersonAppearanceFeaturesOutput]):
@@ -435,8 +436,11 @@ class PersonAppearanceFeaturesModule(InferenceComponent[PersonAppearanceFeatures
         identity = models.identity(self.batch_alias)
         memory.reserve(len(rows) * (CLIP_DIMENSION * 12 + 128)
                        + video.num_frames * _IMAGE_DIGEST_SIZE)
+        prefetch = 0
         if len(rows):
-            memory.reserve(video.height * video.width * 9)
+            encoder = _appearance_encoder(models.borrow(self.batch_alias))
+            prefetch = _PREFETCHED_CROPS
+            memory.reserve(video.height * video.width * 9 + prefetch * 3 * math.prod(encoder.input_size) * 4)
         embeddings: NDArray[np.float32] = np.zeros((len(rows), CLIP_DIMENSION), np.float32)
         valid: NDArray[np.bool_] = np.zeros(len(rows), bool)
         frame_sha256 = np.zeros((video.num_frames, _IMAGE_DIGEST_SIZE), np.uint8)
@@ -444,7 +448,6 @@ class PersonAppearanceFeaturesModule(InferenceComponent[PersonAppearanceFeatures
         def units() -> Generator[BatchUnit, None, None]:
             if not len(rows):
                 return
-            encoder = _appearance_encoder(models.borrow(self.batch_alias))
             with closing(self._crops(inputs, rows, embeddings, valid, frame_sha256, encoder)) as crops:
                 for crop in crops:
                     item_bytes = crop.pixels.numel() * crop.pixels.element_size() * 5 + CLIP_DIMENSION * 12
@@ -463,11 +466,13 @@ class PersonAppearanceFeaturesModule(InferenceComponent[PersonAppearanceFeatures
                                                    CLIP_ENCODER, identity, document_digest(self.preprocessing_settings()),
                                                    frame_sha256)
 
-        return BatchSource(units(), write, finish)
+        def infer(units: Sequence[BatchUnit]) -> DeferredBatch:
+            clip: ClipReIDEncoder = models.borrow(self.batch_alias)
+            pending = clip.submit(torch.stack([unit.payload.pixels for unit in units]))
+            return DeferredBatch(lambda: _model_rows(pending.decode(), (len(units), CLIP_DIMENSION)),
+                                 pending.wait, pending.close)
 
-    def infer_batch(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
-        encoder = _appearance_encoder(models.borrow(self.batch_alias))
-        return list(infer_appearance([unit.payload for unit in units], encoder))
+        return BatchSource(units(), infer, write, finish, prefetch=prefetch)
 
     def _crops(self, inputs: PersonAppearanceFeaturesInput, rows: NDArray[np.int64],
                embeddings: NDArray[np.float32], valid: NDArray[np.bool_], frame_sha256: NDArray[np.uint8],

@@ -44,7 +44,7 @@ from src.tennis_scene.pipeline.recipes.assets import (
     standard_model_components,
 )
 from src.tennis_scene.pipeline.recipes.standard import standard_definition
-from src.tennis_scene.pipeline.runtime.batching import BatchConfig
+from src.tennis_scene.pipeline.runtime.batching import BatchConfig, BatchSizes
 from src.tennis_scene.pipeline.runtime.cpu_workers import CpuPool
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
@@ -391,7 +391,15 @@ def observe(
                 ),
             )
         )
-    executor = PlanExecutor(ExecutionPlan(runs), batching=BatchConfig())
+    executor = PlanExecutor(
+        ExecutionPlan(runs),
+        batching=BatchConfig(
+            enabled=True,
+            sizes=replace(BatchSizes(), **runtime.people.batch_sizes),
+            # The default limit would end the stage at 200,000 people in one camera of a clip.
+            max_working_bytes=8 * 1024**3,
+        ),
+    )
     executor.run()
     court.verify()
     return StageResult(

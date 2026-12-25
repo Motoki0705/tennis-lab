@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import torch
 
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime import inference_runtime, model_assets
@@ -289,6 +290,42 @@ def test_cleanup_failure_still_releases_other_models(tmp_path: Path) -> None:
     assert releases == ["first", "second"] and not runtime.loaded_keys
     assert all(reference() is None for reference in references)
     runtime.close()
+
+
+@pytest.fixture
+def three_torch_threads() -> Iterator[None]:
+    before = torch.get_num_threads()
+    torch.set_num_threads(3)
+    yield
+    torch.set_num_threads(before)
+
+
+@pytest.mark.usefixtures("three_torch_threads")
+@pytest.mark.parametrize(("devices", "expected"), [
+    (("cuda",), 1), (("cuda:0", "cuda:1"), 1), (("cpu",), 3), (("cuda", "cpu"), 3), ((), 3)])
+def test_cpu_operations_get_one_thread_only_while_all_models_are_on_a_gpu(
+        tmp_path: Path, devices: tuple[str, ...], expected: int) -> None:
+    node = ("clip", "node")
+    declarations = {node: {device: spec(tmp_path, device=device) for device in devices}}
+    with InferenceRuntime(declarations) as runtime:
+        assert torch.get_num_threads() == expected
+        with pytest.raises(ValueError, match="broken clip"), runtime.node(node, continue_on_error=True):
+            raise ValueError("broken clip")
+    assert torch.get_num_threads() == 3
+
+
+@pytest.mark.usefixtures("three_torch_threads")
+def test_the_threads_return_when_a_model_cannot_be_released(tmp_path: Path) -> None:
+    node, later = ("clip", "node"), ("clip", "later")
+    request = {"model": spec(tmp_path, device="cuda", factory=Resource)}
+
+    def broken(device: str) -> None:
+        raise RuntimeError("cannot unload")
+
+    with pytest.raises(BaseExceptionGroup, match="cleanup failed"), \
+            InferenceRuntime({node: request, later: request}, cleanup=broken) as runtime, runtime.node(node) as models:
+        models.borrow("model")
+    assert torch.get_num_threads() == 3
 
 
 def test_borrower_cannot_access_other_nodes_or_undeclared_models(tmp_path: Path) -> None:
