@@ -137,6 +137,8 @@ def _synthetic_evaluation_loader(
         raise ValueError(
             "An evaluation manifest requires checkpoint dataset subset provenance."
         )
+    if len(training_input.sources) != 1:
+        raise ValueError("An evaluation manifest supports single-source subsets only.")
     records = _synthetic_evaluation_records(
         manifest,
         source_manifest_sha256=training_input.version_manifest_sha256,
