@@ -4,7 +4,7 @@
  */
 import type { LandingCall, SideId } from "@/lib/contract/types";
 
-import type { Box, Vec3, ViewId } from "./camera";
+import { bodyBox, type Box, boxCorners, type StageView, standingView, type Vec3, type ViewId } from "./camera";
 import type { Flight } from "./flight";
 
 export interface SceneTone {
@@ -71,6 +71,14 @@ export interface ShotScene {
 export function metAt({ contact, flight }: SceneShot): Vec3 | null {
   const start = flight?.runs[0]?.[0];
   return contact ?? (start ? [start[1], start[2], start[3]] : null);
+}
+
+/** A standing view of a scene: its part of the court, and the whole player of the still, who may have run far outside the lines. */
+export function sceneView({ side, box, raised, shots, stillShotId }: ShotScene, id: ViewId): StageView {
+  const view = standingView(id, side, box ?? undefined, raised);
+  const still = shots.find(({ shotId }) => shotId === stillShotId);
+  const met = still ? metAt(still) : null;
+  return met === null ? view : { ...view, subject: [...view.subject, ...boxCorners(bodyBox([met[0], met[1]]))] };
 }
 
 /**

@@ -61,7 +61,7 @@ const stageWords = (page: Page) => stage(page).evaluate((host): Word[] => {
 });
 
 /** Waits until the labels of the stage stand still, and names what covers something else or goes over the edge. `labelled` waits for a label of this kind first. */
-export async function untidyWords(page: Page, labelled: "player-tag" | "zone"): Promise<string[]> {
+export async function untidyWords(page: Page, labelled: "player-tag" | "zone" | "measure-a"): Promise<string[]> {
   await expect(stage(page).getByTestId(labelled).filter({ visible: true }).first()).toBeVisible({ timeout: 90_000 });
   let words: Word[] = [];
   await expect.poll(async () => {

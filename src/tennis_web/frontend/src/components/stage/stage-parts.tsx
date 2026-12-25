@@ -15,6 +15,8 @@ import type { LabelBoard } from "./labels";
 /** The surface of everything that floats over the stage. */
 export const GLASS = "bg-black/50 ring-1 ring-white/10 backdrop-blur-md";
 const SHADE = "[text-shadow:0_1px_8px_rgb(0_0_0/0.9)]";
+/** A soft dark ground under text that bright lines and figures pass behind; for an element with a stacking context of its own. */
+const GROUND = "before:absolute before:-inset-1 before:-z-1 before:rounded-lg before:bg-black/50 before:blur-sm";
 /** Lines end at a space or a mark, not within a word, as long as the words fit. */
 const WHOLE_WORDS = "[overflow-wrap:anywhere] break-keep";
 
@@ -55,7 +57,7 @@ export function ToneLegend({ scene }: { scene: ShotScene }) {
   const tones = scene.tones.filter(({ id }) => scene.zones.every((zone) => zone.id !== id));
   if (tones.length === 0) return null;
   return (
-    <ul className={cn("flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] lg:text-[13px]", SHADE)} aria-label="線の色">
+    <ul className={cn("relative isolate flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] lg:text-[13px]", SHADE, GROUND)} aria-label="線の色">
       {tones.map(({ id, label, color, count }) => (
         <li key={id} className="flex items-center gap-1.5">
           <span aria-hidden className="h-0.75 w-4 rounded-full" style={{ background: color }} />
@@ -104,8 +106,7 @@ export function PlayerTags({ players, selectedId, board }: { players: readonly P
  */
 export function ZoneText({ zone, flat = false }: { zone: FloorZone; flat?: boolean }) {
   return (
-    // A soft dark ground keeps it readable where bright lines cross it.
-    <p className={cn("flex w-max -translate-1/2 flex-col items-center leading-tight whitespace-nowrap before:absolute before:-inset-1 before:-z-1 before:rounded-lg before:bg-black/50 before:blur-sm", SHADE)} data-testid="zone">
+    <p className={cn("flex w-max -translate-1/2 flex-col items-center leading-tight whitespace-nowrap", SHADE, GROUND)} data-testid="zone">
       <span className={cn("text-[10px] text-foreground/80 lg:text-[11px]", flat ? "sr-only high-stage:not-sr-only" : "in-data-crowded:absolute in-data-crowded:opacity-0")}>{zone.title}</span>
       <span className={cn("font-numeric font-semibold lg:text-lg", flat ? "text-[10px] high-stage:text-[13px]" : "text-[13px]", zone.marked && "text-primary")}>{zone.value}</span>
     </p>

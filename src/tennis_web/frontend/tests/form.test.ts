@@ -82,7 +82,7 @@ test("two right-handers are never mirrored, on whichever side of the hips they m
   };
   assert.deepEqual([scene(1).actors[1].mirrored, scene(1).note], [false, null]);
   assert.equal(scene(-1).actors[1].mirrored, true);
-  assert.match(scene(-1).note!, /反対の手で打つ/);
+  assert.match(scene(-1).note!, /左右反転（利き手が逆のため）/);
 });
 
 // ---- Words for a difference ------------------------------------------------

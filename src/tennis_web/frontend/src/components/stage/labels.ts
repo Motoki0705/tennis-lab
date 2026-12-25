@@ -9,7 +9,7 @@ const ZONE = /^zone:/;
 const TAG = /^(player|measure):/;
 /** Those of them that are left out where there is no room near their point; a number is always shown. */
 const NAME = /^player:/;
-/** Parts of the page that lie over the picture: they stay where they are, and names keep clear of them. */
+/** Parts of the page that lie over the picture: they stay where they are, and labels keep clear of them. */
 const COVER = /^cover:/;
 
 /** How far a name may stand above its place, in its own heights: farther up it would seem to be another player's. */
@@ -96,7 +96,8 @@ export class LabelBoard {
    * label moves up, the farther one over the nearer one. Seen from above there
    * is no farther one, and the parts may stand side by side: their numbers then
    * go down like stairs, each on its own part and out from under the controls.
-   * A player's name with no free place near the player is left out.
+   * The number of a measure moves out from under them, too. A player's name with
+   * no free place near the player is left out.
    */
   project(camera: THREE.Camera, canvas: HTMLElement, width: number, height: number) {
     const zones: Seen[] = [];
@@ -123,10 +124,11 @@ export class LabelBoard {
     }
     const nearestFirst = (a: Seen, b: Seen) => a.far - b.far;
     const fromAbove = camera.getWorldDirection(this.spot).y < -0.99;
-    /** Where a label of this size stands: around its point or on it, and not over an edge of the picture. */
-    const boxAt = ({ x, y }: Seen, wide: number, below: number, above: number): Box => {
-      const middle = Math.max(wide / 2, Math.min(width - wide / 2, x));
-      return { left: middle - wide / 2, right: middle + wide / 2, top: y - above, bottom: y + below };
+    const within = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+    /** Where a label of this size stands: around its point or on it, moved in from an edge of the picture that would cut it. */
+    const boxAt = (seen: Seen, wide: number, below: number, above: number): Box & { x: number; y: number } => {
+      const [x, y] = [within(seen.x, wide / 2, width - wide / 2), within(seen.y, above, height - below)];
+      return { x, y, left: x - wide / 2, right: x + wide / 2, top: y - above, bottom: y + below };
     };
     // Only transforms change from frame to frame, so reading the sizes lays nothing out again.
     const boxOf = (zone: Seen, named: boolean) => {
@@ -137,8 +139,8 @@ export class LabelBoard {
     const named = zones.map((zone) => boxOf(zone, true));
     this.crowded = named.some((box, i) => named.slice(i + 1).some((other) => meet(box, other, this.crowded ? SPARE_PX : 0)));
     const taken: Box[] = [];
-    const put = (label: Seen, box: Box, up: number) => {
-      move(label.element, (box.left + box.right) / 2, label.y - up);
+    const put = (label: Seen, box: ReturnType<typeof boxAt>, up: number) => {
+      move(label.element, box.x, box.y - up);
       taken.push({ ...box, top: box.top - up, bottom: box.bottom - up });
     };
     for (const zone of zones.sort(fromAbove ? (a, b) => a.x - b.x : nearestFirst)) {
@@ -149,10 +151,17 @@ export class LabelBoard {
     for (const tag of tags.sort(nearestFirst)) {
       const tall = tag.element.offsetHeight;
       const box = boxAt(tag, tag.element.offsetWidth, 0, tall);
-      const up = wayUp(box, taken);
-      const hidden = NAME.test(tag.id) && (up > tall * FARTHEST || covers.some((cover) => meet({ ...box, top: box.top - up, bottom: box.bottom - up }, cover)));
-      if (hidden) tag.element.style.visibility = "hidden";
-      else put(tag, box, up);
+      if (NAME.test(tag.id)) {
+        const up = wayUp(box, taken);
+        const moved = { ...box, top: box.top - up, bottom: box.bottom - up };
+        if (up > tall * FARTHEST || moved.top < 0 || covers.some((cover) => meet(moved, cover))) tag.element.style.visibility = "hidden";
+        else put(tag, box, up);
+      } else {
+        const others = [...covers, ...taken];
+        const up = wayUp(box, others);
+        // From under the caption the only way is down.
+        put(tag, box, up > box.top ? -wayDown(box, others) : up);
+      }
     }
   }
 }
