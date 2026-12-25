@@ -228,6 +228,25 @@ def test_measured_rebound_before_gap_requires_an_uninterrupted_ascent() -> None:
     assert slow_rebound.hold_reason == "contact_time_window_unmeasured"
 
 
+@pytest.mark.parametrize(
+    ("heights", "measured"),
+    [((0.10, 0.18, 0.50), 30), ((0.10, 0.18, 0.40), None), ((0.10, 0.08, 0.60), None)],
+    ids=["ground-between-the-first-frames", "slow-rebound", "still-falling"],
+)
+def test_the_ascent_before_a_gap_is_measured_over_every_covered_frame(
+    heights: tuple[float, ...], measured: int | None
+) -> None:
+    # The first step alone rises at 2.4 m/s, because the ball met the ground within it.
+    track = _bounce_track()
+    valid = track.valid.copy()
+    valid[33:] = False
+    positions = track.positions.copy()
+    positions[30:33, 2] = heights
+    bounce = ContactProposal(GeometryEvent("bounce", 30, "bounce"))
+    [timing] = contact_timings(replace(track, positions=positions, valid=valid), (bounce,), 3)
+    assert timing.measured_frame == measured
+
+
 def test_e4_keeps_rejected_proposals_without_using_original_time_or_reference(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -175,6 +175,21 @@ class ClipClock:
             np.asarray(self.document["rate"]),
         )
 
+    def shared_frames(self, visible: BoolArray) -> int:
+        """Frames of the clip before two views of the ball can no longer be compared.
+
+        Every view ends at the same frame number, not at the same time. The last
+        reference times can lie after another view's footage. A ball seen in that
+        frame by two views (``visible``, views by frames) then lacks a second view of
+        that instant, although no view lost it.
+        """
+        filmed = visible & np.isfinite(self.frame_positions())
+        ended = (visible.sum(axis=0) >= 2) & (filmed.sum(axis=0) < 2)
+        shared = np.flatnonzero(~ended)
+        if not shared.size:
+            raise ValueError("The views of the ball share no footage in this clip")
+        return int(shared[-1]) + 1
+
     def sample(
         self, uv: NDArray[np.float32], usable: BoolArray
     ) -> tuple[NDArray[np.float32], BoolArray]:

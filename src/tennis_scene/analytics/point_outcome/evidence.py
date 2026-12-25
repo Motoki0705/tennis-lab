@@ -12,6 +12,7 @@ from numpy.typing import NDArray
 from src.tennis_scene.analytics.geometry import (
     SERVE_SUBTYPES,
     BallTrajectory,
+    FittedRacketContact,
     GeometryEvent,
     ShotGeometry,
     analysis_xyz,
@@ -127,15 +128,15 @@ class FlightEvidence:
         self, serve: GeometryEvent, possible_restarts: Sequence[int] | None
     ) -> bool:
         """Exclude a hidden retry with an observed outcome on the same frame grid."""
-        last_frame = len(self.measured) - 1
+        last_frame, last_shared = len(self.measured) - 1, self.track.last_shared_frame
         # A new shot on the final frame cannot have a later deciding contact.
         frames = (
             self.unadopted_shot_frames if possible_restarts is None else possible_restarts
         )
         return (
             not self._unadopted_shot_in(serve.upper, last_frame - 1, frames)
-            and bool(self.positions_observed[last_frame])
-            and self.covers(ceil(serve.lower), last_frame - 1)
+            and bool(self.positions_observed[last_shared])
+            and self.covers(ceil(serve.lower), last_shared - 1)
         )
 
     def gap_error(self, first: int, last: int) -> float | None:
@@ -153,12 +154,13 @@ class FlightEvidence:
     def _motion_hold(
         self, first: int, last: int, *, allow_ground: bool = False
     ) -> str | None:
-        if not 0 <= first <= last < len(self.measured):
+        last_shared = self.track.last_shared_frame
+        if not 0 <= first <= last <= last_shared:
             return str(GAP_MISSING_ANCHORS)
         if reason := self.refinement_hold(first, last):
             return reason
         window = max(1, round(self.track.fps * DEFAULT_THRESHOLDS.velocity_window_s))
-        start, stop = max(0, first - window), min(len(self.measured), last + window + 1)
+        start, stop = max(0, first - window), min(last_shared, last + window) + 1
         if not self.positions_observed[start:stop].all():
             return str(GAP_MISSING_ANCHORS)
         if any(low <= last and first <= high for low, high in self.contact_windows):
@@ -177,12 +179,15 @@ class FlightEvidence:
 
     def unreturned_tail_hold(self, bounce: GeometryEvent) -> str | None:
         """Check the tail after the observed first legal bounce."""
-        first, last = floor(bounce.upper) + 1, len(self.measured) - 1
+        first, last = floor(bounce.upper) + 1, self.track.last_shared_frame
         if first > last:
             return "no_decisive_contact"
         if reason := self.refinement_hold(first, last):
             return reason
-        if self._unadopted_shot_in(bounce.lower, last, self.unadopted_shot_frames):
+        # One view is enough to annotate a contact, so these count until the last frame.
+        if self._unadopted_shot_in(
+            bounce.lower, len(self.measured) - 1, self.unadopted_shot_frames
+        ):
             return str(GAP_CONTACT_POSSIBLE)
         if not self.positions_observed[first : last + 1].all():
             return str(GAP_MISSING_ANCHORS)
@@ -319,6 +324,24 @@ class FlightEvidence:
                         calls.add(direction)
         return calls, None
 
+    def _service_box(
+        self, serve: GeometryEvent, error_m: float
+    ) -> tuple[tuple[float, float, float] | None, str | None]:
+        """Pick the diagonal box when the ball stays on one side during the contact."""
+        first, last = ceil(serve.lower), floor(serve.upper)
+        if not self.covers(first, last):
+            return None, self.contact_gap_reason()
+        x = -serve.court_side * self.track.positions[first : last + 1, 0]
+        guard = self.profile.ball_radius_m + error_m
+        if (x > guard).all():
+            side = 1
+        elif (x < -guard).all():
+            side = -1
+        else:
+            return None, "service_box_side_unknown"
+        left, right = diagonal_service_box(self.profile, side)
+        return (left, right, self.profile.service_line_m), None
+
     def _recovered_landing_bounds(
         self,
         geometry: TimingShot | ShotGeometry,
@@ -349,19 +372,7 @@ class FlightEvidence:
                 else self.profile.doubles_width_m
             )
             return (-width / 2, width / 2, self.profile.half_length), None
-        first, last = ceil(shot.lower), floor(shot.upper)
-        if not self.covers(first, last):
-            return None, self.contact_gap_reason()
-        x = -shot.court_side * self.track.positions[first : last + 1, 0]
-        guard = self.profile.ball_radius_m + error_m
-        if (x > guard).all():
-            side = 1
-        elif (x < -guard).all():
-            side = -1
-        else:
-            return None, "service_box_side_unknown"
-        left, right = diagonal_service_box(self.profile, side)
-        return (left, right, self.profile.service_line_m), None
+        return self._service_box(shot, error_m)
 
     def landing(
         self,
@@ -387,6 +398,15 @@ class FlightEvidence:
             reason = (
                 geometry.quality.get("landing_context_reason") or "uncertain_landing"
             )
+            if (
+                reason == "service_box_side_unknown"
+                and shot.frame_uncertainty is not None
+                and not isinstance(shot, FittedRacketContact)
+                and geometry.quality.get("contact_analysis_xyz_m") is None
+            ):
+                # No fit places the contact, for example because the previous ball is in
+                # view until then. The frames of the contact can still show the side.
+                box, _ = self._service_box(shot, error_m)
         if box is not None:
             return self.line_calls(
                 shot,

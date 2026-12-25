@@ -87,12 +87,14 @@ def _ascending_bounce_before_gap(
     ):
         return False
     fps = float(track.fps)
-    rise_mps = float(track.positions[after, 2] - track.positions[frame, 2]) * fps
-    # The measured secant gives an average rising speed. Account for
-    # deceleration over its entire span as well as over the remaining tail.
-    return bool(
-        rise_mps > MAX_VERTICAL_DECELERATION_MPS2 * (last - frame) / fps
-    )
+    heights = track.positions[frame:first_gap, 2].astype(np.float64, copy=False)
+    if (np.diff(heights) <= 0).any():
+        return False
+    # The measured secant gives an average rising speed. A bounce between two frames
+    # makes its first step too short, so use every measured frame of the ascent.
+    # Account for deceleration over its entire span as well as over the remaining tail.
+    rise_mps = float(heights[-1] - heights[0]) * fps / (len(heights) - 1)
+    return bool(rise_mps > MAX_VERTICAL_DECELERATION_MPS2 * (last - frame) / fps)
 
 
 def _separate_known_contacts(
