@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from types import SimpleNamespace
 from typing import Any, cast
 
 import numpy as np
@@ -20,8 +19,9 @@ from src.tasks.court_detection.inference.regions import (
     region_proposals,
     select_court_region,
 )
-from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
+from tests.support.tasks.court_detection.inference.unified_predictor_fixtures import (
     geometry_prediction,
+    known_court_predictor,
 )
 
 
@@ -217,7 +217,7 @@ def test_default_search_preserves_visibility_inlier_gate_and_stable_confidence_r
             "kp": replace(raw, keypoints=torch.tensor(observed[:, None]),
                           scores=torch.full((14, 1), confidence), valid=torch.ones((14, 1), dtype=torch.bool))}))
     iterator = iter(predictions)
-    predictor = SimpleNamespace(predict=lambda *_a, **_k: next(iterator))
+    predictor = known_court_predictor(lambda *_a, **_k: next(iterator))
     monkeypatch.setattr(module, "region_proposals", lambda _: regions)
 
     def forbidden(*_args, **_kwargs):
@@ -225,7 +225,7 @@ def test_default_search_preserves_visibility_inlier_gate_and_stable_confidence_r
 
     monkeypatch.setattr(module, "assess_prediction_quality", forbidden)
     monkeypatch.setattr(module, "refine_paint", forbidden)
-    selected = select_court_region(cast(Any, predictor), np.ones((100, 100, 3), np.uint8), CourtRegionSearchConfig())
+    selected = select_court_region(predictor, np.ones((100, 100, 3), np.uint8), CourtRegionSearchConfig())
     assert selected.region == regions[4]
     assert [c["accepted"] for c in selected.candidates] == [False, False, True, True, True, True]
     # Full-frame (no region search) still exposes partial-court geometry as before.
