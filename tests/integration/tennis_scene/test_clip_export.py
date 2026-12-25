@@ -20,6 +20,12 @@ import av
 import numpy as np
 import pytest
 
+from src.tennis_scene.camera_calibration import (
+    CalibratedCamera,
+    CameraCalibration,
+    FrameClock,
+    save_camera_calibration,
+)
 from src.tennis_scene.generate_dataset.manifest import load_match_clips
 from src.tennis_scene.human_annotation import export
 from src.tennis_scene.human_annotation.export import (
@@ -28,6 +34,7 @@ from src.tennis_scene.human_annotation.export import (
     encode_clip,
     export_clips,
     plan_clip_export,
+    verify_existing_export,
 )
 from src.tennis_scene.human_annotation.project import (
     Clip,
@@ -39,6 +46,8 @@ from src.tennis_scene.human_annotation.project import (
 from src.tennis_scene.human_annotation.storage import save_annotation
 from src.tennis_scene.human_annotation.web.exporting import _encode_worker
 from src.tennis_scene.match_layout import MatchLayout
+from src.utils.geometry.lens import LensCamera, LensFreeView
+from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import load_json
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
@@ -217,6 +226,86 @@ class TestClipExportRoundTrip:
         assert results[0].clip_dir.parent.parent.name == "match_001"
         with pytest.raises(KeyError, match="not found"):
             export_clips(synced_project, settings, clip_names=["nope"])
+
+
+class TestLensRemoval:
+    """A calibrated match shows every point where the pinhole camera of clip.json does."""
+
+    SIZE = (320, 240)
+    # Drawn well away from the centre, where this lens moves a point by many pixels.
+    DOT = (270, 60)
+
+    def lens_free(self, name: str) -> LensFreeView:
+        turned = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+        K = np.array([[200.0, 0, 160], [0, 200.0, 120], [0, 0, 1]])
+        flat = np.array([[150.0, 0, 160], [0, 150.0, 120], [0, 0, 1]])
+        lens = LensCamera(
+            PinholeCamera(name, K, turned, np.zeros(3)), "fisheye", (0.05, 0.0)
+        )
+        return LensFreeView(lens, PinholeCamera(name, flat, turned, np.zeros(3)))
+
+    @pytest.fixture
+    def project(self, tmp_path: Path) -> HumanAnnotationProject:
+        layout = MatchLayout(tmp_path / "match_001")
+        layout.raw_dir.mkdir(parents=True)
+        # cam1 has half the size, so its pictures are fitted into the clip first.
+        for name, scale in (("cam0", 1), ("cam1", 2)):
+            width, height = (n // scale for n in self.SIZE)
+            x, y = (n // scale for n in self.DOT)
+            frames: np.ndarray = np.zeros((12, height, width, 3), np.uint8)
+            r = 6 // scale
+            frames[:, y - r : y + r, x - r : x + r] = 255
+            save_video_rgb(frames, layout.raw_video(name), fps=FPS, crf=10)
+        clock = FrameClock(0.0, 0.0, 0.0)
+        cameras = tuple(
+            CalibratedCamera(self.lens_free(name), clock) for name in ("cam0", "cam1")
+        )
+        save_camera_calibration(
+            layout,
+            CameraCalibration("match_001", self.SIZE, cameras, {"name": "test"}),
+        )
+        return HumanAnnotationProject(
+            match_id=layout.match_id,
+            sources=[
+                ClipSource(path=layout.raw_video(n), camera_id=n, offset_sec=0.0)
+                for n in ("cam0", "cam1")
+            ],
+            clips=[Clip(name="clip_000", start_sec=0.0, end_sec=0.2)],
+        )
+
+    def test_a_point_moves_to_its_pinhole_position(
+        self, project: HumanAnnotationProject, tmp_path: Path
+    ) -> None:
+        settings = export_settings(tmp_path, width=320, height=240, crf=10)
+        result = export_clips(project, settings)[0]
+        manifest = load_json(result.manifest_path)
+        for name, block in zip(("cam0", "cam1"), manifest["cameras"], strict=True):
+            bent = self.lens_free(name)
+            drawn = np.array([self.DOT], float) - 0.5  # centre of the even square
+            expected = bent.points(drawn)[0]
+            assert np.linalg.norm(expected - drawn) > 15
+            shown = read_video_rgb(result.clip_dir / "media" / f"{name}.mp4")[3, ..., 1]
+            rows, columns = np.nonzero(shown > 128)
+            assert (columns.mean(), rows.mean()) == pytest.approx(expected, abs=0.7)
+            assert block["lens_free"]["K"] == bent.view.intrinsic.tolist()
+            assert block["lens_free"]["R"] == bent.view.rotation.tolist()
+
+    def test_clips_of_another_calibration_are_not_accepted(
+        self, project: HumanAnnotationProject, tmp_path: Path
+    ) -> None:
+        settings = export_settings(tmp_path, width=320, height=240)
+        export_clips(project, settings)
+        layout = MatchLayout(settings.output_dir)
+        infos = [probe_video_info(source.path) for source in project.sources]
+
+        def current() -> bool:
+            plan = plan_clip_export(project, infos, project.clips[0], settings)
+            return verify_existing_export(plan, settings)
+
+        assert current()
+        layout.camera_calibration_json.unlink()
+        with pytest.raises(ValueError, match="differs from current edit/settings"):
+            current()
 
 
 class TestEncodeClip:

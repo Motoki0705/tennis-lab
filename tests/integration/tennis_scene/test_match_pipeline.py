@@ -880,7 +880,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert command.main([*args, "--gpu-processes", "5"]) == 1
     camera = CAMERAS[0]
     assert reserved == ["court_seeds", "observations", "tracked_scenes"]
-    assert shared_by == [2, 2, 5]
+    assert shared_by == [3, 3, 5]
     seed_path = workspace / "court" / f"{camera}.json"
     manifest = json.loads(seed_path.read_text())
     clip_ids = tuple(output.clip_id(name) for name in CLIPS)
@@ -1402,6 +1402,28 @@ def test_resume_after_saving_match_inputs(
             "match_inputs", lambda: pytest.fail("the saved inputs were not reused")
         )
     assert {path: path.read_bytes() for path in output.annotation_files} == saved
+
+
+def test_the_calibration_of_a_match_is_a_registered_input(tmp_path: Path) -> None:
+    source, output = (
+        MatchLayout(tmp_path / name / "match_001") for name in ("source", "output")
+    )
+    _source(source)
+    _, without = input_stage.input_snapshot(source, None)
+    # The build only registers and copies the file. Its reader checks the contents.
+    source.camera_calibration_json.write_text('{"cameras": "measured"}')
+    project, files = input_stage.input_snapshot(source, None)
+    assert files.keys() - without.keys() == {"camera_calibration.json"}
+    result = input_stage.prepare_inputs(source, output, project, files)
+    assert output.camera_calibration_json in result.files
+    assert (
+        output.camera_calibration_json.read_bytes()
+        == source.camera_calibration_json.read_bytes()
+    )
+    source.camera_calibration_json.write_text('{"cameras": "measured again"}')
+    output.camera_calibration_json.unlink()
+    with pytest.raises(ValueError, match="differs from its registered checksum"):
+        input_stage.prepare_inputs(source, output, project, files)
 
 
 @pytest.mark.parametrize(
