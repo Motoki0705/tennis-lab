@@ -848,6 +848,8 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "1",
         "--codex-binary",
         "true",
+        "--export-encoder",
+        "cpu",
     ]
 
     assert command.main([*args, "--clip", CLIPS[0], "--clip", CLIPS[1]]) == 1
@@ -1038,6 +1040,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         if p.is_file()
     } == original
     assert command.main([*args, "--export-crf", "18"]) == 1
+    assert command.main([*args, "--export-encoder", "gpu"]) == 1
     assert command.main([*args, "--annotation-model", "gpt-6.1-sol"]) == 1
     assert "Match build inputs or settings changed" in caplog.text
 
