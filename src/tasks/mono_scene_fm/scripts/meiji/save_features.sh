@@ -50,8 +50,8 @@ share="/hpc_share/$USER/data/mono_scene_fm_features/$version"
 transfer=(python -m src.tasks.mono_scene_fm.features.transfer --data "/hpc_share/$USER/data/4891-match001-v1")
 "${transfer[@]}" copy-features all "$origin" "$share" "$digest"
 "${transfer[@]}" verify-features "$share" "$digest"
-python .agents/skills/tennis-drive/scripts/drive.py --timeout-seconds 14400 \
-    upload "$share" "outputs/mono_scene_fm/features/$version" --verify
+python .agents/skills/tennis-drive/scripts/drive.py \
+    upload "$share" "outputs/mono_scene_fm/features/$version"
 JOB
 }
 

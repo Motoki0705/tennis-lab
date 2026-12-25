@@ -12,7 +12,7 @@ from typing import Any, TypeAlias, cast
 import numpy as np
 from numpy.typing import NDArray
 
-COCO17_MOTION_SCHEMA_VERSION = "coco17_motion_v1"
+COCO17_MOTION_SCHEMA_VERSION = "coco17_motion_v2"
 
 Float32Array: TypeAlias = NDArray[np.float32]
 Float64Array: TypeAlias = NDArray[np.float64]
@@ -72,9 +72,10 @@ class Coco17MotionClip:
     """One losslessly timed motion in a right-handed, metre, Z-up world frame.
 
     ``joints_3d_m`` follows the canonical COCO-17 order from
-    :mod:`src.utils.schema.player`. Root translation and full root rotation are
-    separate required signals: COCO-17 has no pelvis joint and must not be used
-    to silently reconstruct either signal.
+    :mod:`src.utils.schema.player`. ``root_translation_m`` is the SMPL pelvis joint,
+    the point that ``root_rotation`` turns the body about; it is not the SMPL
+    ``transl`` parameter. Both are separate required signals: COCO-17 has no pelvis
+    joint and must not be used to silently reconstruct either signal.
     """
 
     source_id: str

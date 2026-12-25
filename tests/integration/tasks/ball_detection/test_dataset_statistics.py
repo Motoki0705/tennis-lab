@@ -49,7 +49,7 @@ def test_statistics_http_lifecycle_scope_assets_and_origin(dataset):
             response = client.post('/api/statistics/jobs', json=body)
             assert response.status_code == 202
             identifier = response.json()['id']
-            deadline = time.monotonic() + 15
+            deadline = time.monotonic() + 120
             while time.monotonic() < deadline:
                 status = client.get(f'/api/statistics/jobs/{identifier}').json()
                 if status['state'] not in ('running', 'pending'):

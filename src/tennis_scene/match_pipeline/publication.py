@@ -17,7 +17,7 @@ from src.tennis_scene.match_manifest import (
 from src.tennis_scene.pipeline.provenance.video_artifact import validate_digest
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
-    resolve_indexed_scene,
+    scene_export_files,
 )
 from src.tennis_scene.pipeline.storage.scene_pointers import stable_scene_pointers
 from src.tennis_scene.pipeline.video_court.diagnostics import (
@@ -49,11 +49,12 @@ def _physical_files(layout: MatchLayout) -> set[Path]:
 
 
 def _scene_files(root: Path) -> tuple[set[Path], str | None]:
+    """Name the files of the active scene. The new manifest compares their checksums."""
     index_path, marker_path = root / "scene.json", root / "annotation.json"
     with stable_scene_pointers(root):
         index = json.loads(index_path.read_bytes())
         marker = json.loads(marker_path.read_bytes())
-        archive = resolve_indexed_scene(index, root)
+        archive, _ = scene_export_files(index, root)["scene"]
         config = root / marker["pipeline_config"]
         if (
             not config.is_relative_to(root / "configs")

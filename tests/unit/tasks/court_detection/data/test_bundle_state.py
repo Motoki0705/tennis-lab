@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 
 import pytest
 import torch
@@ -10,6 +11,7 @@ import torch
 from src.tasks.court_detection.configuration import CourtConsistencyLossConfig
 from src.tasks.court_detection.data.bundle_state import (
     deserialize_pose_checkpoint_state,
+    same_model_outputs,
     serialize_pose_checkpoint_state,
 )
 from src.tasks.court_detection.data.contracts import (
@@ -205,3 +207,28 @@ def test_pose_checkpoint_supervision_cannot_masquerade_as_dense_only() -> None:
 
     with pytest.raises(ValueError, match="subset"):
         deserialize_pose_checkpoint_state(snapshot)
+
+
+@pytest.mark.parametrize(
+    ("change", "same"),
+    [
+        ({"precomputed": True}, True),
+        ({"schema": "another_order:gaussian_max_v1"}, False),
+        ({"channel_names": tuple(f"kp_{13 - index}" for index in range(14))}, False),
+        ({"target_dtype": torch.long}, False),
+    ],
+)
+def test_only_the_origin_of_targets_may_differ_between_models(change, same) -> None:
+    bundle = _bundle()
+    other = CourtTargetBundleSpec({"kp": replace(bundle.targets["kp"], **change)})
+    assert same_model_outputs(bundle, other) is same
+
+
+def test_models_with_other_heads_do_not_share_outputs() -> None:
+    kp = _bundle().targets["kp"]
+    line = replace(
+        kp, kind="line", output_channels=1, channel_names=("court_line",)
+    )
+    assert not same_model_outputs(
+        _bundle(), CourtTargetBundleSpec({"kp": kp, "line": line})
+    )

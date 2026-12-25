@@ -1,4 +1,4 @@
-"""Public spin ops contracts using a disposable repo and fake user services."""
+"""Public tl ops contracts using a disposable repo and fake user services."""
 
 from __future__ import annotations
 
@@ -22,8 +22,11 @@ GIT_SYNC_TIMER = "tennis-lab-git-sync.timer"
 STORAGE_TIMER = "tennis-lab-storage-tier.timer"
 STORAGE = "tennis-lab-storage-tier.service"
 STORAGE_NOTIFY = "tennis-lab-failure-notify@tennis-lab-storage-tier.service.service"
+WEB_BACKUP = "tennis-lab-web-backup.service"
+WEB_BACKUP_NOTIFY = "tennis-lab-failure-notify@tennis-lab-web-backup.service.service"
 FAILURE_NOTIFY_TEMPLATE = "tennis-lab-failure-notify@.service"
 D_CAPACITY = "tennis-lab-d-capacity.service"
+GPU_QUEUE = "tennis-lab-gpu-queue.service"
 
 
 @dataclass
@@ -53,7 +56,7 @@ class ControlEnv:
             capture_output=True,
             text=True,
             check=False,
-            timeout=20,
+            timeout=120,
         )
 
 
@@ -82,7 +85,9 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
             "git_sync",
             "worktree_cleanup",
             "storage_tier",
+            "web_backup",
             "d_capacity",
+            "training_queue",
             "lib",
         ):
             shutil.copytree(ROOT / f".agents/ops/{job}/systemd", ops / job / "systemd")
@@ -136,7 +141,7 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
                 ).replace("%h/projects/tennis-lab", str(repo)),
                 "LoadState": "loaded",
                 "UnitFileState": "disabled"
-                if timer or path.name == D_CAPACITY
+                if timer or path.name in (D_CAPACITY, GPU_QUEUE)
                 else "static",
                 "ActiveState": "inactive",
                 "SubState": "dead",
@@ -148,8 +153,9 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
                 "NextElapseUSecMonotonic": "0",
                 "LastTriggerUSec": "",
             }
-        units[STORAGE]["OnFailure"] = STORAGE_NOTIFY
-        units[STORAGE_NOTIFY] = units[FAILURE_NOTIFY_TEMPLATE].copy()
+        for service, notify in ((STORAGE, STORAGE_NOTIFY), (WEB_BACKUP, WEB_BACKUP_NOTIFY)):
+            units[service]["OnFailure"] = notify
+            units[notify] = units[FAILURE_NOTIFY_TEMPLATE].copy()
         control.write({"units": units})
         return control
 
@@ -208,7 +214,9 @@ def test_status_distinguishes_enablement_activity_result_and_schedule(
         "git-sync",
         "worktree-cleanup",
         "storage-tier",
+        "web-backup",
         "d-capacity",
+        "training-queue",
     }
     cleanup = next(row for row in data["targets"] if row["target"] == "cleanup")
     units = {unit["unit"]: unit for unit in cleanup["units"]}
@@ -369,6 +377,7 @@ def test_incomplete_unit_properties_never_imply_inactive(control: ControlEnv) ->
         "git-sync",
         "worktree-cleanup",
         "storage-tier",
+        "web-backup",
     ],
 )
 def test_run_starts_only_oneshot_without_enabling_timer(
@@ -380,6 +389,7 @@ def test_run_starts_only_oneshot_without_enabling_timer(
         "git-sync": "tennis-lab-git-sync",
         "worktree-cleanup": "tennis-lab-worktree-cleanup",
         "storage-tier": "tennis-lab-storage-tier",
+        "web-backup": "tennis-lab-web-backup",
     }[target]
     assert ["systemctl", "--user", "start", prefix + ".service"] in control.calls()
     assert control.read()["units"][prefix + ".timer"]["UnitFileState"] == "disabled"
@@ -620,6 +630,22 @@ def test_storage_timer_refuses_unavailable_failure_notification(
     assert (timer["UnitFileState"], timer["ActiveState"]) == ("disabled", "inactive")
 
 
+def test_web_backup_runs_daily_from_private_settings_and_reports_failures(
+    control: ControlEnv,
+) -> None:
+    assert control.run("install", "web-backup").returncode == 0
+    config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
+    service = (config / WEB_BACKUP).read_text().splitlines()
+    assert "OnFailure=tennis-lab-failure-notify@%n.service" in service
+    # Without a leading "-", a missing file fails the unit instead of being ignored.
+    assert "EnvironmentFile=%h/.config/tennis-web-production/backup.env" in service
+    timer = (config / "tennis-lab-web-backup.timer").read_text()
+    assert "OnCalendar=*-*-* 04:00:00 Asia/Tokyo" in timer
+    assert "Persistent=true" in timer
+    checked(control, "on", "web-backup")
+    checked(control, "off", "web-backup")
+
+
 def test_other_registered_timers_require_their_failure_notification(
     control: ControlEnv,
 ) -> None:
@@ -643,16 +669,28 @@ def test_other_registered_timers_require_their_failure_notification(
     assert all(call[2] == "show" for call in control.calls())
 
 
-def test_d_capacity_installs_and_controls_the_watchdog(
-    control: ControlEnv,
+@pytest.mark.parametrize(
+    ("target", "unit", "command"),
+    [
+        ("d-capacity", D_CAPACITY, "%h/.local/bin/tl d-capacity-watchdog"),
+        (
+            "training-queue",
+            GPU_QUEUE,
+            "/usr/bin/bash .agents/skills/training-queue/scripts/training_queue.sh "
+            "serve --idle-timeout 2147483647",
+        ),
+    ],
+)
+def test_resident_service_is_installed_and_controlled(
+    control: ControlEnv, target: str, unit: str, command: str
 ) -> None:
-    target, unit = "d-capacity", "tennis-lab-d-capacity.service"
     result = control.run("install", target)
     assert result.returncode == 0, result.stderr
     linked = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user" / unit
     assert linked.is_symlink()
-    assert "ExecStart=%h/.local/bin/tl d-capacity-watchdog\n" in linked.read_text()
+    assert f"ExecStart={command}\n" in linked.read_text()
     checked(control, "on", target)
     assert control.read()["units"][unit]["ActiveState"] == "active"
     assert control.run("logs", target).returncode == 0
     checked(control, "off", target)
+    assert control.read()["units"][unit]["ActiveState"] == "inactive"

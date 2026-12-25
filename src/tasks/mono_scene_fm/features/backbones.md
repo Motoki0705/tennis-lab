@@ -149,7 +149,7 @@ transfer=(python -m src.tasks.mono_scene_fm.features.transfer --data "$data")
 # all 確定後。Drive 配列は Qwen4 の手順を参照
 if [[ $stage == all ]]; then
     "${transfer[@]}" verify-features "$share" "$digest"
-    "${drive[@]}" upload "$share" "data/mono_scene_fm_features/$version" --verify
+    "${drive[@]}" upload "$share" "data/mono_scene_fm_features/$version"
 fi
 ```
 

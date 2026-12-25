@@ -317,6 +317,10 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
         ? ["nearest_bin", "unverified_estimate"] : [];
       checkOutcome(row);
       contacts.push(contact);
+      if (contact.eligibility !== null && row.landing) {
+        // Of a contact that is not certain the best reading makes no line call, in the point list either.
+        row.landing = shot.landing = { ...row.landing, practicalCall: "unknown", practicalSources: [] };
+      }
       if (endRng.chance(UNRESOLVED_END_SHARE)) {
         // The zone comes from the distance to the net and stays; the court positions go, in the point list too.
         Object.assign(row, {

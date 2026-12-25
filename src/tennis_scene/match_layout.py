@@ -117,6 +117,10 @@ class MatchLayout:
         return self.annotation_dir / "point_outcome_review.json"
 
     @property
+    def camera_calibration_json(self) -> Path:
+        return self.root / "camera_calibration.json"
+
+    @property
     def annotation_files(self) -> tuple[Path, ...]:
         return self.match_json, self.sync_json, self.clips_json, self.score_json
 
@@ -183,6 +187,10 @@ class MatchLayout:
     @property
     def court_drift_store(self) -> Path:
         return self.shared_scene_dir / "court_drift"
+
+    @property
+    def camera_clock_json(self) -> Path:
+        return self.shared_scene_dir / "camera_clock.json"
 
     @property
     def player_identity_store(self) -> Path:

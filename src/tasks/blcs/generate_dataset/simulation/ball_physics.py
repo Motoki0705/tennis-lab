@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from enum import Enum
 from typing import TYPE_CHECKING
 
 import torch
@@ -27,15 +26,12 @@ from src.utils.physics.ball import (
     TENNIS_BALL,
     BallField,
     SurfaceProperties,
-    acceleration,
     ground_bounce,
     semi_implicit_euler_step,
     surface_properties,
 )
 from src.utils.schema.court import (
     HALF_DOUBLES_WIDTH,
-    HALF_LENGTH,
-    HALF_SINGLES_WIDTH,
     X_MAX,
     X_MIN,
     Y_MAX,
@@ -182,24 +178,6 @@ class BallState:
         )
 
 
-class CollisionType(Enum):
-    """Type of collision event."""
-
-    NONE = "none"
-    BOUNCE = "bounce"
-    NET = "net"
-    FENCE = "fence"
-
-
-@dataclass
-class SimulationEvent:
-    """Record of a simulation event."""
-
-    event_type: CollisionType
-    time_step: int
-    position: Tensor
-
-
 class BallPhysics:
     """Tennis ball physics simulation.
 
@@ -241,10 +219,6 @@ class BallPhysics:
             )
         return self._field
 
-    def compute_acceleration(self, state: BallState) -> Tensor:
-        """Acceleration [3] from the shared force model."""
-        return acceleration(state.velocity, state.spin, self.field)
-
     def step(self, state: BallState) -> BallState:
         """Advance ball state by one semi-implicit Euler step of ``dt``."""
         position, velocity = semi_implicit_euler_step(
@@ -273,66 +247,6 @@ class BallPhysics:
             return BallState(position=new_pos, velocity=velocity, spin=spin), True
 
         return state, False
-
-    def check_net_collision(
-        self,
-        prev_pos: Tensor,
-        curr_pos: Tensor,
-    ) -> tuple[bool, Tensor | None]:
-        """Check collision with explicit net geometry.
-
-        Net profile (Y-Z cross-section) is modeled as:
-        - Mesh body: |y| <= net_half_thickness and z <= (net_height - net_cord_radius)
-        - Cord cap: upper half-ellipse above mesh body (kamaboko profile)
-
-        Args:
-            prev_pos: Previous position [3].
-            curr_pos: Current position [3].
-
-        Returns:
-            (hit_net, position_at_net)
-        """
-        half_t = max(float(self.config.net_half_thickness), 1e-4)
-        if curr_pos[1].item() > half_t and prev_pos[1].item() > half_t:
-            return False, None
-        if curr_pos[1].item() < -half_t and prev_pos[1].item() < -half_t:
-            return False, None
-
-        prev_y = prev_pos[1].item()
-        curr_y = curr_pos[1].item()
-        dy = curr_y - prev_y
-
-        # Use first contact with near-side face of net slab.
-        if abs(dy) < 1e-8:
-            t = 0.0
-        elif prev_y <= -half_t < curr_y:
-            t = (-half_t - prev_y) / dy
-        elif prev_y >= half_t > curr_y:
-            t = (half_t - prev_y) / dy
-        else:
-            t = prev_y / (prev_y - curr_y + 1e-8)
-
-        if t < 0.0 or t > 1.0:
-            return False, None
-
-        net_pos = prev_pos + t * (curr_pos - prev_pos)
-        x_at_net = net_pos[0].item()
-        y_at_net = net_pos[1].item()
-        z_at_net = net_pos[2].item()
-
-        if abs(x_at_net) > HALF_DOUBLES_WIDTH:
-            return False, None
-
-        top_z = self._net_profile_top_z_at_y(
-            x_at_net=x_at_net,
-            y_at_net=y_at_net,
-        )
-        if top_z is None:
-            return False, None
-        if z_at_net <= top_z:
-            return True, net_pos
-
-        return False, None
 
     def compute_net_clearance(
         self,
@@ -405,24 +319,6 @@ class BallPhysics:
             velocity=new_vel,
             spin=state.spin.clone(),
         )
-
-    def _net_profile_top_z_at_y(
-        self,
-        x_at_net: float,
-        y_at_net: float,
-    ) -> float | None:
-        """Return top z of the explicit net profile at (x, y)."""
-        half_t = max(float(self.config.net_half_thickness), 1e-4)
-        if abs(y_at_net) > half_t:
-            return None
-
-        cord_r = max(float(self.config.net_cord_radius), 1e-4)
-        net_height = net_height_at_x(x_at_net)
-        mesh_top = net_height - cord_r
-        yy = y_at_net / half_t
-        cap_term = max(0.0, 1.0 - yy * yy)
-        cap_top = mesh_top + cord_r * math.sqrt(cap_term)
-        return float(cap_top)
 
     def _net_surface_normal(
         self,
@@ -573,26 +469,6 @@ class BallPhysics:
             velocity=new_vel,
             spin=state.spin.clone(),
         )
-
-    def is_in_singles_court(self, pos: Tensor, target_side: str) -> bool:
-        """Check if position is within singles court on target side.
-
-        Args:
-            pos: Position [3] (x, y, z).
-            target_side: ``"near"`` (y < 0) or ``"far"`` (y > 0).
-
-        Returns:
-            True if in singles court on target side.
-        """
-        x, y = pos[0].item(), pos[1].item()
-
-        if abs(x) > HALF_SINGLES_WIDTH:
-            return False
-
-        if target_side == "far":
-            return bool(0 < y <= HALF_LENGTH)
-        else:
-            return bool(-HALF_LENGTH <= y < 0)
 
     def normalize_position(self, pos: Tensor) -> Tensor:
         """Normalize metre-valued position with the fixed court contract.

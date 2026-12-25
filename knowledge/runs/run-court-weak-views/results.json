@@ -1,0 +1,231 @@
+{
+ "unit": "share of in-image Meiji points off by more than 5 px (long side 512 px)",
+ "meiji": {
+  "e001-b863": {
+   "checkpoint_sha256": "b863df1f01f00d2ff00a21d56a461879e3c5af193a9f32cec47a88d2842f8383",
+   "miss5": 0.4975,
+   "miss5_by_camera": {
+    "cam0": 0.5714,
+    "cam1": 0.3758,
+    "cam2": 0.5176,
+    "cam3": 0.5251
+   },
+   "median_px": 4.952,
+   "broadcast_val_median_px": 1.013
+  },
+  "e001-scene4": {
+   "checkpoint_sha256": "4519cf00d083de3c64f0ed48995668bb08cad9c82c94a23b2db5cc10aab2a5d4",
+   "miss5": 0.7665,
+   "miss5_by_camera": {
+    "cam0": 0.8416,
+    "cam1": 0.5839,
+    "cam2": 0.8023,
+    "cam3": 0.8384
+   },
+   "median_px": 10.554,
+   "broadcast_val_median_px": 3.4
+  },
+  "e003-even-s42": {
+   "checkpoint_sha256": "89d549c334c264803833fd911628ddb1e4c430a5b9aecae94a728fb4d67c1ab0",
+   "miss5": 0.766,
+   "miss5_by_camera": {
+    "cam0": 0.8571,
+    "cam1": 0.5849,
+    "cam2": 0.8002,
+    "cam3": 0.8216
+   },
+   "median_px": 12.032,
+   "broadcast_val_median_px": 3.664
+  },
+  "e003-even-s43": {
+   "checkpoint_sha256": "14918f821b39e9211317ab8534c6ce3cc03030671dcb57da698fb4ebdc5b0fc0",
+   "miss5": 0.7917,
+   "miss5_by_camera": {
+    "cam0": 0.8747,
+    "cam1": 0.5952,
+    "cam2": 0.8385,
+    "cam3": 0.8584
+   },
+   "median_px": 13.23,
+   "broadcast_val_median_px": 3.708
+  },
+  "e003-near-s42": {
+   "checkpoint_sha256": "065f99bd814242e9187ed15ff1ada4f173d874aba9efb3635b5fa33e4d7b495f",
+   "miss5": 0.7106,
+   "miss5_by_camera": {
+    "cam0": 0.824,
+    "cam1": 0.5031,
+    "cam2": 0.7091,
+    "cam3": 0.806
+   },
+   "median_px": 8.73,
+   "broadcast_val_median_px": 3.402
+  },
+  "e003-near-s43": {
+   "checkpoint_sha256": "9aa532a7ea3635502aba87d617ec9aae42182c1fa5c85378c067a8ecafd6676b",
+   "miss5": 0.7546,
+   "miss5_by_camera": {
+    "cam0": 0.8261,
+    "cam1": 0.5807,
+    "cam2": 0.7453,
+    "cam3": 0.8662
+   },
+   "median_px": 9.787,
+   "broadcast_val_median_px": 3.363
+  },
+  "e003-weak-s42": {
+   "checkpoint_sha256": "f35e94f3ba1fca6657a315655f45c18cc64a787d77959d0bf89dd9e3d7317c54",
+   "miss5": 0.7918,
+   "miss5_by_camera": {
+    "cam0": 0.8427,
+    "cam1": 0.5932,
+    "cam2": 0.8385,
+    "cam3": 0.893
+   },
+   "median_px": 11.147,
+   "broadcast_val_median_px": 3.667
+  },
+  "e003-weak-s43": {
+   "checkpoint_sha256": "41dd9953aa7dfc8aeb74ede5d8efabc9c9028830e3d2629eb98fb4a6115f3247",
+   "miss5": 0.7944,
+   "miss5_by_camera": {
+    "cam0": 0.8427,
+    "cam1": 0.6439,
+    "cam2": 0.8261,
+    "cam3": 0.8651
+   },
+   "median_px": 13.658,
+   "broadcast_val_median_px": 3.602
+  },
+  "e004-far-s42": {
+   "checkpoint_sha256": "6844e393d63e629e7f6390c20ecc50a0d286337a1fd6f7ec527ccc2fad39d2b2",
+   "miss5": 0.6516,
+   "miss5_by_camera": {
+    "cam0": 0.7236,
+    "cam1": 0.4627,
+    "cam2": 0.6687,
+    "cam3": 0.7514
+   },
+   "median_px": 6.828,
+   "broadcast_val_median_px": 2.753
+  },
+  "e004-far-s43": {
+   "checkpoint_sha256": "35b1193c116bc006ed03f9fdb106e08f8a3461a1fb67fdfa44d54eb283da6626",
+   "miss5": 0.6368,
+   "miss5_by_camera": {
+    "cam0": 0.6925,
+    "cam1": 0.4938,
+    "cam2": 0.5818,
+    "cam3": 0.7793
+   },
+   "median_px": 6.521,
+   "broadcast_val_median_px": 2.842
+  },
+  "e005-b863": {
+   "checkpoint_sha256": "b863df1f01f00d2ff00a21d56a461879e3c5af193a9f32cec47a88d2842f8383",
+   "miss5": 0.4975,
+   "miss5_by_camera": {
+    "cam0": 0.5714,
+    "cam1": 0.3758,
+    "cam2": 0.5176,
+    "cam3": 0.5251
+   },
+   "median_px": 4.952,
+   "broadcast_val_median_px": 1.013
+  },
+  "e005-s42": {
+   "checkpoint_sha256": "ee10f9283786a5bb1c8092717e4ce9949b4ce494b4101f960dda1cb9ba68dfc8",
+   "miss5": 0.4901,
+   "miss5_by_camera": {
+    "cam0": 0.53,
+    "cam1": 0.4027,
+    "cam2": 0.4348,
+    "cam3": 0.5931
+   },
+   "median_px": 4.832,
+   "broadcast_val_median_px": 1.119
+  },
+  "e005-s43": {
+   "checkpoint_sha256": "d0da7ade56aaca8fcc05ce7510849f726c9a5f28748b94b2468fbac7b7c0f2e2",
+   "miss5": 0.4665,
+   "miss5_by_camera": {
+    "cam0": 0.5269,
+    "cam1": 0.3685,
+    "cam2": 0.4099,
+    "cam3": 0.5608
+   },
+   "median_px": 4.645,
+   "broadcast_val_median_px": 1.096
+  }
+ },
+ "pipeline_48_images": {
+  "pipeline-b863": {
+   "checkpoint_sha256": "b863df1f01f00d2ff00a21d56a461879e3c5af193a9f32cec47a88d2842f8383",
+   "queue_run_id": "0-8201854312185674841_2026-12-24T20-54-47-814325158Z_137266_court-pipeline-b863",
+   "images": 48,
+   "found": 28,
+   "position_ok": 28,
+   "max_error_px": 5.13
+  },
+  "pipeline-far-s42": {
+   "checkpoint_sha256": "6844e393d63e629e7f6390c20ecc50a0d286337a1fd6f7ec527ccc2fad39d2b2",
+   "queue_run_id": "0-8201854310422892569_2026-12-24T20-54-49-577107430Z_137420_court-pipeline-far-s42",
+   "images": 48,
+   "found": 2,
+   "position_ok": 2,
+   "max_error_px": 4.02
+  },
+  "pipeline-near-s42": {
+   "checkpoint_sha256": "065f99bd814242e9187ed15ff1ada4f173d874aba9efb3635b5fa33e4d7b495f",
+   "queue_run_id": "0-8201854311198978612_2026-12-24T20-54-48-801021387Z_137373_court-pipeline-near-s42",
+   "images": 48,
+   "found": 0,
+   "position_ok": 0,
+   "max_error_px": null
+  }
+ },
+ "pipeline_96_images": {
+  "pipeline-b863": {
+   "checkpoint_sha256": "b863df1f01f00d2ff00a21d56a461879e3c5af193a9f32cec47a88d2842f8383",
+   "queue_run_id": "0-8201796396101671271_2026-12-25T13-00-03-898328728Z_2885184_court-e005-pipeline-b863",
+   "images": 96,
+   "found": 54,
+   "position_ok": 54,
+   "position_ok_by_camera": {
+    "cam0": 8,
+    "cam1": 23,
+    "cam2": 18,
+    "cam3": 5
+   },
+   "max_error_px": 5.1
+  },
+  "pipeline-s42": {
+   "checkpoint_sha256": "ee10f9283786a5bb1c8092717e4ce9949b4ce494b4101f960dda1cb9ba68dfc8",
+   "queue_run_id": "0-8201796393921000573_2026-12-25T13-00-06-078999426Z_2885376_court-e005-pipeline-s42",
+   "images": 96,
+   "found": 64,
+   "position_ok": 61,
+   "position_ok_by_camera": {
+    "cam0": 16,
+    "cam1": 22,
+    "cam2": 20,
+    "cam3": 3
+   },
+   "max_error_px": 7.15
+  },
+  "pipeline-s43": {
+   "checkpoint_sha256": "d0da7ade56aaca8fcc05ce7510849f726c9a5f28748b94b2468fbac7b7c0f2e2",
+   "queue_run_id": "0-8201796391656202019_2026-12-25T13-00-08-343797980Z_2885555_court-e005-pipeline-s43",
+   "images": 96,
+   "found": 57,
+   "position_ok": 52,
+   "position_ok_by_camera": {
+    "cam0": 11,
+    "cam1": 23,
+    "cam2": 16,
+    "cam3": 2
+   },
+   "max_error_px": 8.17
+  }
+ }
+}

@@ -1,0 +1,16 @@
+[Unit]
+Description=tennis-lab: verified backup of the production Tennis Web database
+Documentation=file://%h/projects/tennis-lab/.agents/ops/web_backup/README.md
+OnFailure=tennis-lab-failure-notify@%n.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/tennis-lab
+# Destination, retention and sources. The unit fails when the file is missing.
+EnvironmentFile=%h/.config/tennis-web-production/backup.env
+UMask=0077
+ExecStart=%h/.local/bin/tl web-backup run --wait 300
+KillMode=control-group
+TimeoutStartSec=1h
+Nice=10
+IOSchedulingClass=idle

@@ -18,9 +18,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Tests that need a GPU, local assets, a PostgreSQL service or the pinned
-  # ffmpeg/rclone binaries. Every shard lists them before running the rest.
-  EXCLUDED_MARKERS: cuda or local_data or postgres or system_deps
+  # Tests that need a GPU or local assets.
+  # Every shard lists them before running the rest.
+  EXCLUDED_MARKERS: cuda or local_data
 
 jobs:
   audit:
@@ -33,16 +33,20 @@ jobs:
         include:
           - shard: integration-tasks
             paths: tests/integration/tasks
-            select: ""
+            select: not postgres
+            database: false
             storage_boundaries: sample
             browser: false
             namespaces: false
+            system_deps: false
           - shard: integration-scene
             paths: tests/integration/tennis_scene tests/integration/synthetic_data_generation
-            select: ""
+            select: not postgres
+            database: false
             storage_boundaries: sample
             browser: false
             namespaces: false
+            system_deps: true
           # The complement of the shards above, so a new test directory is never left out.
           - shard: remaining
             paths: >-
@@ -50,24 +54,52 @@ jobs:
               --ignore=tests/integration/tasks
               --ignore=tests/integration/tennis_scene
               --ignore=tests/integration/synthetic_data_generation
-            select: ""
+            select: not postgres
+            database: false
             storage_boundaries: sample
             browser: true
             namespaces: true
+            system_deps: true
           - shard: web
             paths: src/tennis_web/tests
-            select: integration or e2e
+            select: (integration or e2e) and not postgres
+            database: false
             storage_boundaries: sample
             browser: false
             namespaces: false
+            system_deps: false
+          # The tests of every shard above that need a database.
+          - shard: postgres
+            paths: tests/integration tests/e2e src/tennis_web/tests
+            select: postgres
+            database: true
+            storage_boundaries: sample
+            browser: false
+            namespaces: false
+            system_deps: false
           - shard: storage-boundaries
             paths: >-
               tests/integration/agents_ops/test_storage_tier_crash_boundaries.py
               tests/integration/agents_ops/test_storage_tier_recovery_boundaries.py
             select: ""
+            database: false
             storage_boundaries: all
             browser: false
             namespaces: false
+            system_deps: false
+    services:
+      postgres:
+        # An empty image starts no service.
+        image: ${{ matrix.database && 'postgres:17' || '' }}
+        env:
+          POSTGRES_USER: audit
+          POSTGRES_PASSWORD: audit
+          POSTGRES_DB: audit
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1 --username audit"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -109,11 +141,20 @@ jobs:
           npm ci --prefix scripts/ci_metrics
           scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell
           echo "PLAYWRIGHT_MODULE=$PWD/scripts/ci_metrics/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Install the pinned ffmpeg and rclone
+        if: matrix.system_deps
+        run: bash scripts/ci_metrics/install_system_deps.sh
       - name: Allow unprivileged user namespaces for the mount tests
         if: matrix.namespaces
         # Ubuntu 24.04 runners restrict them through AppArmor. The D:/E: mount tests
         # skip, with that reason in the summary, when a private namespace is unavailable.
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Point the tests at the PostgreSQL service
+        if: matrix.database
+        run: |
+          echo "DATABASE_URL=postgresql+psycopg://audit:audit@127.0.0.1:5432/audit" >> "$GITHUB_ENV"
+          # Without a connection the tests fail instead of skipping.
+          echo "CI_REQUIRE_POSTGRES=1" >> "$GITHUB_ENV"
       - name: List the tests excluded by marker
         run: |
           set -euo pipefail

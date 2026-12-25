@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -35,7 +35,7 @@ def people_model_names(values: Mapping[str, object]) -> tuple[DetectorName, Pose
     return detector, pose
 
 
-@lru_cache(maxsize=128)
+@cache  # Unbounded: one DINOv3 repository alone has more files than a small LRU keeps.
 def _asset_digest(path: Path, stat_identity: tuple[int, ...]) -> str:
     digest: str = dual_sha256(path)
     return digest
@@ -139,6 +139,12 @@ class PeopleModelConfig:
     @property
     def pose_runtime(self) -> ViTPoseRuntimeConfig | RTMPoseRuntimeConfig:
         return self.runtime.vitpose if self.pose == "vitpose-h" else self.rtmpose_settings()[1]
+
+    @property
+    def batch_sizes(self) -> dict[str, int]:
+        """The configured batch of each person model, by its name in the batch scheduler."""
+        return {"dino": self.detector_runtime.batch_size, "vitpose": self.pose_runtime.batch_size,
+                "clip": self.runtime.clip_reid.batch_size, "hmr2": self.runtime.hmr2.batch_size}
 
     @property
     def uses_tensorrt(self) -> bool:

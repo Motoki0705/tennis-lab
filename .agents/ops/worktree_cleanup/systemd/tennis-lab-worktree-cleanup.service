@@ -1,5 +1,5 @@
 [Unit]
-Description=tennis-lab: forcibly expire registered worktrees after their retention period
+Description=tennis-lab: expire registered worktrees without unsaved work after their retention period
 Documentation=file://%h/projects/tennis-lab/.agents/ops/worktree_cleanup/README.md
 
 [Service]

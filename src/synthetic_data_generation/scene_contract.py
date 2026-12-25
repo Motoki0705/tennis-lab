@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Self
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 CAMERA_AXES_OPENCV = "opencv:+x_right,+y_down,+z_forward"
 COURT_AXES_METRES = "right_handed_metres:+x_right_sideline,+y_far_baseline,+z_up"
@@ -23,6 +23,8 @@ SCENE_CONTRACT_SCHEMA = "tennis_scene_semantic_v1"
 
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _MATRIX_ATOL = 1.0e-6
+_IDENTITY_ROTATION = np.eye(3, dtype=np.float64)
+_IDENTITY_ROTATION.setflags(write=False)
 
 
 def _validate_id(value: str, *, name: str) -> None:
@@ -70,21 +72,32 @@ def _integer(value: object, *, name: str, minimum: int = 0) -> int:
     return value
 
 
-def _validate_rotation(rotation: NDArray[np.float64], *, name: str) -> None:
-    if rotation.shape != (3, 3) or not np.isfinite(rotation).all():
-        raise ValueError(f"{name} must be a finite 3x3 matrix.")
-    if not np.allclose(rotation.T @ rotation, np.eye(3), atol=_MATRIX_ATOL, rtol=0.0):
-        raise ValueError(f"{name} must be orthonormal.")
-    if not np.isclose(np.linalg.det(rotation), 1.0, atol=_MATRIX_ATOL, rtol=0.0):
-        raise ValueError(f"{name} must be a proper rotation with determinant +1.")
+def within_atol(actual: ArrayLike, expected: ArrayLike, *, atol: float) -> bool:
+    """Compare already validated finite values by absolute tolerance alone.
+
+    Equals ``np.allclose(..., rtol=0)`` for finite inputs. The plan and scene
+    contracts check every camera, where the general function's handling of
+    infinities and relative tolerance costs several times the comparison.
+    """
+    return bool((np.abs(np.subtract(actual, expected)) <= atol).all())
+
+
+def _require_finite_rigid(matrix: NDArray[np.float64], *, name: str) -> None:
+    if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
+        raise ValueError(f"{name} must be a finite 4x4 matrix.")
 
 
 def _validate_rigid(matrix: NDArray[np.float64], *, name: str) -> None:
-    if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
-        raise ValueError(f"{name} must be a finite 4x4 matrix.")
-    if not np.allclose(matrix[3], (0.0, 0.0, 0.0, 1.0), atol=_MATRIX_ATOL, rtol=0.0):
+    _require_finite_rigid(matrix, name=name)
+    if not within_atol(matrix[3], (0.0, 0.0, 0.0, 1.0), atol=_MATRIX_ATOL):
         raise ValueError(f"{name} must have homogeneous bottom row [0, 0, 0, 1].")
-    _validate_rotation(matrix[:3, :3], name=f"{name} rotation")
+    rotation = matrix[:3, :3]
+    if not within_atol(rotation.T @ rotation, _IDENTITY_ROTATION, atol=_MATRIX_ATOL):
+        raise ValueError(f"{name} rotation must be orthonormal.")
+    if not within_atol(np.linalg.det(rotation), 1.0, atol=_MATRIX_ATOL):
+        raise ValueError(
+            f"{name} rotation must be a proper rotation with determinant +1."
+        )
 
 
 def _json_value(value: object, *, name: str) -> object:
@@ -123,8 +136,9 @@ class RigidTransform:
     def from_matrix(cls, matrix: NDArray[np.floating[Any]]) -> RigidTransform:
         """Validate and construct from a ``(4, 4)`` numeric array."""
         array = np.asarray(matrix, dtype=np.float64)
-        _validate_rigid(array, name="rigid transform")
-        return cls(tuple(float(value) for value in array.ravel()))
+        # The constructor validates the rotation and the homogeneous row.
+        _require_finite_rigid(array, name="rigid transform")
+        return cls(tuple(array.ravel().tolist()))
 
     def matrix(self) -> NDArray[np.float64]:
         """Return a new ``(4, 4)`` float64 matrix."""
@@ -173,7 +187,7 @@ class SceneCamera:
         matrix = np.asarray(intrinsics, dtype=np.float64).reshape(3, 3)
         if matrix[0, 0] <= 0.0 or matrix[1, 1] <= 0.0:
             raise ValueError("Camera focal lengths must be positive.")
-        if not np.allclose(matrix[2], (0.0, 0.0, 1.0), atol=_MATRIX_ATOL, rtol=0.0):
+        if not within_atol(matrix[2], (0.0, 0.0, 1.0), atol=_MATRIX_ATOL):
             raise ValueError("Camera intrinsics must have bottom row [0, 0, 1].")
         if not 0.0 <= matrix[0, 2] < self.width or not 0.0 <= matrix[1, 2] < self.height:
             raise ValueError("Camera principal point must lie inside the image.")

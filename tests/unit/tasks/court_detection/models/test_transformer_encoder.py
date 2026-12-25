@@ -1,43 +1,56 @@
-"""Shape and positional contracts for the optional court Transformer trunk."""
+"""Shape and positional contracts for the court Transformer trunk."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
+from dataclasses import replace
 
 import pytest
 import torch
 
+from src.tasks.court_detection.configuration import CourtTransformerEncoderConfig
 from src.tasks.court_detection.models.dinov3_dpt import (
     CourtTransformerEncoder,
     build_patch_positions,
 )
+from src.utils.configuration import SemanticConfigurationError
 from src.utils.models.components.ffn_layers import DeepSeekV4SwiGLU
 
-
-@pytest.mark.parametrize("depth", [None, 0])
-def test_none_or_zero_depth_is_rejected(depth: int | None) -> None:
-    with pytest.raises(ValueError, match="depth must be positive"):
-        CourtTransformerEncoder(dim=16, depth=depth, num_heads=4, rope_dim=4)
+CONFIG = CourtTransformerEncoderConfig(
+    name="transformer",
+    enabled=True,
+    dim=16,
+    depth=1,
+    num_heads=4,
+    head_dim=4,
+    ffn_dim=32,
+    rope_dim=4,
+    rope_theta=10000.0,
+    dropout=0.0,
+    attention_type="mha",
+    n_kv_heads=None,
+    ffn_type="swiglu",
+)
 
 
 def test_depth_and_non_square_grid_preserve_spatial_shape_and_return_query() -> None:
     encoder = CourtTransformerEncoder(
-        dim=32,
-        depth=2,
-        num_heads=4,
-        rope_dim=8,
-        ffn_dim=64,
-        ffn_type="deepseek_v4_swiglu",
+        replace(
+            CONFIG,
+            dim=32,
+            depth=2,
+            head_dim=8,
+            rope_dim=8,
+            ffn_dim=64,
+            ffn_type="deepseek_v4_swiglu",
+        )
     )
     features = torch.randn(2, 32, 2, 3, requires_grad=True)
 
     output = encoder(features)
-    assert output.pose_query is not None
     loss = output.spatial.square().mean() + output.pose_query.square().mean()
     loss.backward()
 
     assert output.spatial.shape == features.shape
-    assert output.pose_query is not None
     assert output.pose_query.shape == (2, 32)
     assert all(isinstance(block.ffn, DeepSeekV4SwiGLU) for block in encoder.blocks)
     assert encoder.pose_query.grad is not None
@@ -46,35 +59,12 @@ def test_depth_and_non_square_grid_preserve_spatial_shape_and_return_query() -> 
 
 @pytest.mark.parametrize("depth", [1, 8])
 def test_depth_presets_build_the_requested_number_of_blocks(depth: int) -> None:
-    encoder = CourtTransformerEncoder(
-        dim=16,
-        depth=depth,
-        num_heads=4,
-        rope_dim=4,
-        ffn_dim=32,
-    )
+    encoder = CourtTransformerEncoder(replace(CONFIG, depth=depth))
 
     output = encoder(torch.zeros(1, 16, 2, 2))
 
     assert len(encoder.blocks) == depth
-    assert output.pose_query is not None
-
-
-def test_config_depth_is_resolved_without_changing_token_dimension() -> None:
-    encoder = CourtTransformerEncoder(
-        dim=32,
-        config=SimpleNamespace(
-            depth=1,
-            num_heads=4,
-            rope_dim=8,
-            ffn_dim=64,
-            rope_theta=10000.0,
-            dropout=0.0,
-        ),
-    )
-
-    assert encoder.depth == 1
-    assert encoder(torch.zeros(1, 32, 3, 2)).spatial.shape == (1, 32, 3, 2)
+    assert output.pose_query.shape == (1, 16)
 
 
 def test_patch_positions_use_zero_query_then_row_major_y_x_coordinates() -> None:
@@ -92,12 +82,7 @@ def test_patch_positions_use_zero_query_then_row_major_y_x_coordinates() -> None
 
 
 def test_query_rope_frequency_is_identity_while_patch_frequency_is_not() -> None:
-    encoder = CourtTransformerEncoder(
-        dim=32,
-        depth=1,
-        num_heads=4,
-        rope_dim=8,
-    )
+    encoder = CourtTransformerEncoder(CONFIG)
     frequencies = encoder.frequency_computer(
         build_patch_positions((2, 3), device=torch.device("cpu"))
     )
@@ -107,25 +92,29 @@ def test_query_rope_frequency_is_identity_while_patch_frequency_is_not() -> None
 
 
 @pytest.mark.parametrize(
-    ("kwargs", "message"),
+    ("changes", "message"),
     [
-        ({"dim": 30, "num_heads": 4}, "divisible"),
-        ({"dim": 32, "num_heads": 3}, "divisible"),
-        ({"dim": 32, "num_heads": 4, "rope_dim": 6}, "four"),
-        ({"dim": 32, "num_heads": 4, "rope_dim": 40}, "head_dim"),
-        ({"dim": 32, "num_heads": 4, "depth": -1}, "depth"),
-        ({"dim": 32, "ffn_type": "unknown"}, "ffn_type"),
+        ({"dim": 18}, "head_dim"),
+        ({"head_dim": 8}, "head_dim"),
+        ({"rope_dim": 6, "dim": 32, "head_dim": 8}, "divisible by 4"),
+        ({"rope_dim": 8}, "no larger than the attention head"),
+        ({"depth": 0}, "depth"),
+        ({"ffn_dim": 0}, "ffn_dim"),
+        ({"rope_theta": 0.0}, "rope_theta"),
+        ({"dropout": 1.0}, "dropout"),
+        ({"ffn_type": "unknown"}, "ffn_type"),
+        ({"enabled": False}, "enabled=true"),
     ],
 )
-def test_invalid_transformer_dimensions_fail_at_construction(
-    kwargs: dict[str, object], message: str
+def test_invalid_settings_fail_before_the_model_is_built(
+    changes: dict[str, object], message: str
 ) -> None:
-    with pytest.raises(ValueError, match=message):
-        CourtTransformerEncoder(**kwargs)  # type: ignore[arg-type]
+    with pytest.raises(SemanticConfigurationError, match=message):
+        replace(CONFIG, **changes)  # type: ignore[arg-type]
 
 
 def test_input_channel_shape_dtype_and_device_are_strict() -> None:
-    encoder = CourtTransformerEncoder(dim=16, depth=1, num_heads=4, rope_dim=4)
+    encoder = CourtTransformerEncoder(CONFIG)
 
     with pytest.raises(ValueError, match="shape"):
         encoder(torch.zeros(1, 16, 2))
@@ -145,13 +134,7 @@ def test_input_channel_shape_dtype_and_device_are_strict() -> None:
 
 def test_padding_token_perturbation_cannot_reach_pose_query_or_gradients() -> None:
     torch.manual_seed(7)
-    encoder = CourtTransformerEncoder(
-        dim=16,
-        depth=2,
-        num_heads=4,
-        rope_dim=4,
-        ffn_dim=32,
-    ).eval()
+    encoder = CourtTransformerEncoder(replace(CONFIG, depth=2)).eval()
     features = torch.randn(1, 16, 2, 3, requires_grad=True)
     patch_valid_mask = torch.tensor(
         [[[True, True, False], [True, True, False]]],
@@ -168,7 +151,6 @@ def test_padding_token_perturbation_cannot_reach_pose_query_or_gradients() -> No
 
     torch.testing.assert_close(output.pose_query, perturbed_output.pose_query)
     torch.testing.assert_close(output.spatial, perturbed_output.spatial)
-    assert output.pose_query is not None
     (output.pose_query.square().sum() + output.spatial.square().sum()).backward()
 
     assert features.grad is not None
@@ -178,7 +160,7 @@ def test_padding_token_perturbation_cannot_reach_pose_query_or_gradients() -> No
 
 
 def test_patch_valid_mask_is_strict_and_rejects_all_invalid_samples() -> None:
-    encoder = CourtTransformerEncoder(dim=16, depth=1, num_heads=4, rope_dim=4)
+    encoder = CourtTransformerEncoder(CONFIG)
     features = torch.zeros(1, 16, 2, 3)
 
     with pytest.raises(ValueError, match="shape"):

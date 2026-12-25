@@ -665,7 +665,7 @@ def explain_clip(
         if contacts_after_shot and terminal == contacts_after_shot[0]:
             if condition == "service_and_terminal_observed":
                 condition = "legal_landing_and_observed_clip_tail"
-            observed_through_frame = len(track.valid) - 1
+            observed_through_frame = track.last_shared_frame
             live = replace(
                 live, terminal_frame=None, terminal_time_s=None, terminal_event_id=None
             )

@@ -1,131 +1,116 @@
-# ジョブの投入・監視・回収
+# ジョブの約束
+
+操作は [SKILL.md](../SKILL.md) のコマンドで行う。ここでは、投入した後に何が起き、ジョブが何を守ればよいかを示す。
 
 ## 投入
 
-操作は SSH 先の Bash で実行する。投入前に `nvidia-smi` と `bjobs -u all -q gpu` を確認する。
-`gpu` キューは `JL/H=1`（1 ホストあたり 1 ジョブスロット）のため、`submit.sh` には
-`--cpus 1`、直接 `bsub` する場合は `-n 1` を指定する。複数スロットを要求すると GPU が空いていても開始できない。
-対象 commit の `uv.lock` と CUDA 拡張のビルド入力は bootstrap の記録と一致する必要がある。
-差がある場合は別の作業ルートに対象 commit の環境を作る。
+`submit` は手元の投入スクリプトを SSH で送り、サーバー上で次の順に処理する。
 
-```bash
-export TENNIS_MEIJI_IA_ROOT="/hpc_share/$USER"
-remote_scripts=".agents/skills/tennis-meiji-ia/scripts/remote"
-commit=$(git rev-parse HEAD)
-bash "$remote_scripts/submit.sh" --session "$session" --commit "$commit" \
-  --provider codex --issue "$issue" --cpus 1 --mem 64G --gpu-wait 15m \
-  --input "$drive_input" --outputs "outputs/$task/$purpose/$experiment" \
-  -- bash path/to/workload.sh
-```
+1. commit を GitHub から取得し、[環境の入力](environment.md#構築と再構築)が作業ルートの環境と同じことを確かめる。
+2. 入力を取得した後もシステムディスクに 50 GB 以上の空きが残ることを確かめる。足りなければ `disk_low` で断る。
+   順番待ちの間に減ることもあるので、ジョブの開始時にも確かめる。
+3. `runs/<run_id>/checkout` に worktree と submodule を作る（約30秒）。
+4. ジョブの監視役を LSF に投入し、最初の記録を Drive に保存する。
 
-GPU は既定で `exclusive_process`。同一ジョブ内で複数プロセスが GPU を使う場合は
-`--gpu-mode shared` を `--` の前に付ける。どちらも `j_exclusive=yes` で他ジョブとの排他を保ち、
-選択したモードを `status.json` の `resources.gpu_mode` に記録する。
+run ID は WSL 側で決めて送る。返事の前に接続が切れると、つながり次第、同じ run ID で成否を確かめる。
+30分たっても確かめられなければ `submission_unconfirmed` を返す。再投入せずに `status <run_id>` で調べる。
 
-`--issue` と `--provider` は training-queue と同じ用途。必要なら `--branch` で commit を指す ref を
-明記する。LSF のメモリ申告は既定 64 GiB。
-LSF の実メモリ制限は今回のサーバー設定では強制されないため、申告に収める。
-run ID は `YYYYMMDDTHHMMSSZ-<4桁hex>`。投入時の JSON に LSF ID と運用記録先が返る。
-`runs/<run-id>/checkout` に detached worktree と submodule を置き、コマンドをそのディレクトリで起動する。
-worktree 名を `checkout` にすることで、プロジェクト相対の `src/…` を設定から解決できる。
-共有 venv を利用し、run のソースを `PYTHONPATH` の先頭へ置く。通常の `python` と
-`python -m` を使い、`cd` した場合もこの環境変数を引き継ぐ。
+`--mem` の既定は gpu キューで 64 GiB、cpu キューで 8 GiB。申告を超えても LSF は止めないので、申告に収める。
+gpu キューで開始できるのは1スロットのジョブだけなので、`--cpus` は既定の 1 のままにする。
 
-`--input` は、Drive root 相対の `data/…` または `ckpt/…` にある検証対象ディレクトリ。
-複数ある場合はフラグを繰り返す。commit 内の
-[tennis-drive の manifest pins](../../tennis-drive/references/commands.md#閉じたdirectoryの一括取得照合) を使って
-sidecar とファイル集合を照合し、ローカル XFS の `/tmp/$USER/<run-id>/inputs` に取得する。
-ジョブは `$TENNIS_MEIJI_IA_INPUT_DIR/<Drive root 相対パス>` で参照する。
-照合が完了すると `status.json` の `inputs` に `download-tree` の結果（`status`、`verified`、`reused`、
-件数、バイト数、期待 manifest の SHA-256）と `elapsed_seconds` が入り、`job.log` に入力ごとの開始・完了時刻が残る。
-`elapsed_seconds` には manifest の取得、ファイル転送、照合を含む。
-細かいファイルが多い入力はアーカイブとして取得し、ジョブ内の一時ディレクトリへ展開する。
-終了処理で run 固有の一時ディレクトリを消す。
+サーバーの shell から投入するときは `submit.sh` を使う。引数は `submit` と同じで、`--commit` を省略できない。
+作業ルートは `TENNIS_MEIJI_IA_ROOT` に絶対パスで指定する。
+
+## ジョブに渡る環境
+
+作業ディレクトリは投入した commit の worktree。`python` は作業ルートの共有 venv で、`cd` した後も
+その worktree の `src` を読み込む。
+
+| 環境変数 | 内容 |
+|---|---|
+| `TENNIS_MEIJI_IA_OUTPUT_DIR` | 成果物を書くディレクトリ。サーバーでは `runs/<run_id>/result-files` |
+| `TENNIS_MEIJI_IA_INPUT_DIR` | `--input` の取得先。この下に Drive と同じ相対パスで置かれる |
+| `TENNIS_MEIJI_IA_DRIVE_OUTPUTS` | Drive の保存先の rclone URI。`--outputs` を指定したときに渡る |
+| `TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT` | 上の URI から `gdrive:` を除いたパス |
+| `TENNIS_MEIJI_IA_ROOT`、`TENNIS_MEIJI_IA_RUN_ID` | 作業ルートの絶対パスと run ID |
+| `RCLONE_CONFIG`、`TMPDIR` | サーバーの Drive 設定と、run 専用の一時ディレクトリ |
+
+一時ディレクトリはシステムディスクの `/tmp/$USER/<run_id>` にあり、終了時に消える。
+`TENNIS_MEIJI_IA_INPUT_DIR` もこの中にある。サーバーは、`/tmp` で10日、`/var/tmp` で30日使われなかったファイルを消す。
+
+## 入力
+
+`--input` には、Drive root からの相対パスで `data/…` か `ckpt/…` のディレクトリを指定する。複数あれば繰り返す。
+実行する commit の [manifest pins](../../tennis-drive/references/commands.md#閉じたdirectoryの一括取得照合) に
+載っているものだけを使え、取得後に件数、サイズ、SHA-256 を照合する。結果と所要時間は記録の `inputs` に入る。
+細かいファイルが多い入力はアーカイブにしておき、ジョブの中で `TMPDIR` に展開する。
+
+## 成果物
+
+`--outputs outputs/<task>/<purpose>/<experiment>` を指定すると、コマンドの成功後に出力ディレクトリ全体を
+Drive の `<--outputs>/<run_id>/` へ送り、照合できたときだけ `completed` になる。ファイルが1つもなければ
+`outputs_missing` で失敗する。記録だけで足りる診断では `--outputs` を省略できる。
+
+- コマンドが失敗した run の成果物は送らない。`fetch` で取得する。
+- 長い処理では、途中の checkpoint を `TENNIS_MEIJI_IA_DRIVE_OUTPUTS` へ自分で送る。サーバーの停止に備えるため。
+- [共通 training runner](../../tennis-colab/references/commands.md#学習) を使う学習では、`run.artifact_store.mode=rclone`、
+  `remote=gdrive`、`remote_root=$TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT` と周期同期を設定する。
+  `paths.output_root` は `"${TENNIS_MEIJI_IA_OUTPUT_DIR%/*}"`、`run.output_dir` は `"${TENNIS_MEIJI_IA_OUTPUT_DIR##*/}"`、
+  入力は `paths.data_root="$TENNIS_MEIJI_IA_INPUT_DIR/data"` と `paths.checkpoint_root="$TENNIS_MEIJI_IA_INPUT_DIR/ckpt"` にする。
 
 ## GPU の開始前判定
 
-`env.sh --job` で環境物を照合し、Drive への書き込みと入力の取得・照合を済ませる。
-GPU の空きは CUDA 初期化の前と、コマンド起動の直前に確かめる。
-最初の判定が通ったら `torch.cuda.is_available()` と GPU 名を検査する。
-GPU 判定は約 1 秒間隔の 3 サンプルを取り、他の UID の計算プロセス、2 GiB を超える使用メモリ、
-3 サンプルすべてで 10% を超える使用率のいずれかで使用中とする。使用中なら 60 秒ごとに再確認する。
-`--gpu-wait`（既定 15 分）は入力取得後から両方の判定に使う上限で、再採取の時間も含む。
-期限内に空きが確認できなければ `gpu_busy`、終了値 75。`0s` では各箇所で一度ずつ判定する。
-UID を確認できない計算プロセスも使用中として扱う。
-必要な再投入は利用者が判断する。実行中に他のプロセスを検知したら警告を記録し、
-他の利用者の処理にはシグナルを送らない。
+LSF を通さない利用もあり得るため、gpu キューのジョブは CUDA の初期化前とコマンドの直前に空きを確かめる。
+約1秒間隔で3回調べ、次のどれかなら使用中とみなす。
 
-## 出力の永続化
+- 他の利用者、または所有者を確認できない計算プロセスがある
+- 使用メモリが 2 GiB を超える
+- 使用率が3回とも 10% を超える
 
-`--outputs outputs/<task>/<purpose>/<experiment>` を指定すると、Drive の下に run ID を付ける。
-ジョブに `TENNIS_MEIJI_IA_OUTPUT_DIR`（run 固有のローカル出力ディレクトリ）、
-`TENNIS_MEIJI_IA_DRIVE_OUTPUTS`（rclone URI）、`TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT`
-（`gdrive:` を除いたパス）、`RCLONE_CONFIG` が渡る。成果物があるジョブはこの出力ツリーを使う。
+使用中なら60秒ごとに調べ直し、`--gpu-wait`（既定15分）の間に空かなければ `gpu_busy`、終了コード 75 で終わる。
+`0s` では待たない。自動では投入し直さない。実行中に他のプロセスを見つけたときは、記録の `warnings` に残して続ける。
 
-学習では [共通 training runner の ArtifactStore](../../tennis-colab/references/commands.md) の
-`run.artifact_store.mode=rclone`、`remote=gdrive`、`remote_root=$TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT`
-と周期同期を設定する。設定の `paths.output_root` は `"${TENNIS_MEIJI_IA_OUTPUT_DIR%/*}"`、
-`run.output_dir` は `"${TENNIS_MEIJI_IA_OUTPUT_DIR##*/}"` にする。
-取得した入力は `paths.data_root="$TENNIS_MEIJI_IA_INPUT_DIR/data"` と
-`paths.checkpoint_root="$TENNIS_MEIJI_IA_INPUT_DIR/ckpt"` から相対パスで指定できる。
-checkpoint は保存のたびに runner が Drive へ送る。ArtifactStore の保存エラーが伝播したら、
-ジョブはその時点で `command_failed` で終わる。`stderr.log` に出る `ArtifactStoreError`
-を確認する。コマンドで `2>&1` を使う場合は `stdout.log` に記録される。
-推論などの任意の処理では、成果物を書くコマンドを `run_with_outputs.sh` で実行する。
-コマンドが成功すると、最後に作った集約ファイルも含めて出力ツリー全体を転送する。
+## 状態と記録
 
-```bash
-bash .agents/skills/tennis-meiji-ia/scripts/remote/run_with_outputs.sh \
-  bash path/to/workload.sh
-```
+`status` の `state` は、記録と LSF の状態を合わせたもの。
 
-コマンドが成功したら、宣言された出力ツリーを Drive と照合し、運用記録を保存してから
-`completed` に進む。診断など運用記録だけで完結するコマンドでは `--outputs` を省略できる。
+| state | 意味 |
+|---|---|
+| `pending` | LSF の開始待ち |
+| `preflight` → `running` → `finalizing` | 環境、入力、GPU の確認 → コマンドの実行と成果物の送信 → 最後の照合と保存 |
+| `completed`、`failed`、`gpu_busy`、`cancelled` | 終わった run。理由は `reason` にある |
+| `lost` | 記録は途中のままで、LSF のジョブは終わっている |
+| `unknown` | SSH に届かず、Drive の記録も10分以上更新されていない |
 
-## 監視・回収・後片付け
+共有ストレージが混んでいると、`preflight` に数分かかる。環境を10分以内に読めなければ `environment_timeout` で終わる。
 
-```bash
-# WSL
-.venv/bin/python scripts/meiji_ia.py status --via auto --run-id "$run_id"
-.venv/bin/python scripts/meiji_ia.py status --via drive --run-id "$run_id"
-```
+運用記録は Drive の `operations/meiji-ia/<session>/<run_id>/` とサーバーの `runs/<run_id>/record/` にあり、
+実行中は60秒ごとに更新される。中身は `status.json`、`command.sh`、`stdout.log`、`stderr.log`、`job.log` と、
+GPU の使用率、メモリ、電力の `gpu.csv`。`status.json`（`schema_version: 1`）の主な項目は次のとおり。
 
-`auto` は SSH に接続できないとき Drive を読む。`--run-id` を指定すると stdout、stderr と
-ジョブログの末尾も返る。LSF の状態は SSH 経路で確認する。運用記録は
-`operations/meiji-ia/<session>/<run-id>/`、サーバーでは `runs/<run-id>/record/`。
-run の状態、heartbeat、GPU の CSV（使用率、メモリ、電力、計算 PID）、コマンド、ログを
-実行中から 60 秒ごとに保存する。ラッパーが行う運用記録の周期保存・正常終了時の保存と
-`--outputs` の最終照合には、最初の失敗から 10 分間の再試行を適用する。
-期限に達した試行にも通常の I/O タイムアウトを与える。
-その結果も失敗なら `failed` と `drive_save_failed` を記録し、実行中のコマンドを止める。
-投入時とジョブ内の運用記録は `rclone copy --checksum --no-traverse` で送る。
-少数ファイルを名前とチェックサムで照合し、転送先全体の走査を省く。
-
-`status.json` は `schema_version: 1`。主な項目は以下。
-
-- `run_id`、`session`、`provider`、`issue`、`lsf_job_id`、`resume_of`
+- `run_id`、`session`、`provider`、`issue`、`lsf_job_id`、`resume_of`、`after`
 - `git`（commit、branch、`uv_lock_sha256`）、`command`、`resources`、`inputs`
 - `state`、`history`、`heartbeat_at`、`reason`、`warnings`、`ended_at`、`exit_code`
-- `gpu`（開始前判定、デバイス、外部プロセスの検知回数、ピーク MiB）
-- `drive_record`、`record_synced_at`、`outputs`（Drive 相対パスと最後に照合した時刻）
+- `gpu`（開始前判定、デバイス、他のプロセスの検知回数、ピーク MiB）
+- `drive_record`、`record_synced_at`、`outputs`（Drive の相対パスと最後に照合した時刻）
 
-通常は `submitted → preflight → running → finalizing → completed`。
-開始前の失敗や停止は `running` を経ず、`finalizing` の後に `failed`、`gpu_busy`、
-`cancelled` のいずれかに進む。実行前後の異常は `reason` を読む。
-非終端の heartbeat が 10 分以上古いとき、CLI の表示状態を `unknown` とする。
-元の状態は `recorded_state` に残る。
+Drive への保存に失敗すると10分間は試し直し、それでも保存できなければコマンドを止めて `drive_save_failed` にする。
+`usage` は `preflight` から終了までを数える。LSF の実行時間より1件あたり20秒ほど短い。
 
-`bkill <LSF ID>` は RUN 中に INT、続いて TERM を送る。終端の `status.json` を送る直前の
-取消確認までに届いた最初の信号を反映し、転送に時間のかかるログは末尾を `*.tail.log` に保存する。
-その確認からアップロード完了までに信号が届き、送信が成功した場合、Drive が受理した状態をローカルにも確定し、
-信号をサーバー側の `job.log` に記録する。アップロードが失敗した場合は、受け取った信号を使って
-`cancelled` の保存を試みる。この順序で Drive に公開した終端 JSON とローカル記録を一致させる。
-成果物は実行中に逐次送っておく。
-PEND 中の取消や SIGKILL ではジョブ内の終了処理が動かないため、LSF の状態と heartbeat を照合する。
-Drive の保存状態に応じた復旧は [復旧手順](recovery.md) を参照する。
+`cancel` では、実行中のコマンドに INT、続いて TERM が送られる。約18秒で強制終了になるため、
+大きなログは末尾だけを `*.tail.log` に保存する。`--wall-minutes` の上限に達したときは、コマンドを止めて
+ログをすべて保存する。どちらも成果物は送らない。
 
-必要な成果物は [tennis-drive](../../tennis-drive/SKILL.md) で照合して回収する。
-終端の `status.json` が Drive と一致したら、SSH 上で `bash "$remote_scripts/cleanup.sh" "$run_id"`
-を実行する。削除対象は run の detached worktree。旧配置の `runs/<run-id>/src` も扱う。
-サーバー側の保存が確認できなければ
-ログや checkpoint を先に回収する。
+## 終わった後の片付け
+
+ジョブのプロセスがすべて終わると、LSF がサーバー側の片付けを始める。GPU の枠を返した後に動くので、
+次のジョブを待たせない。ふつうは2分以内に終わり、共有ストレージが混んでいると10分以上かかる。
+
+1. 監視役が強制終了されていたら、途中の記録を閉じて Drive に保存する。`bkill` なら `cancelled`、それ以外は
+   `failed`（`job_lost`）になる。
+2. 一時ディレクトリが残っていれば消す。
+3. 最後の記録が Drive にあり、worktree に未保存のファイルがなければ、worktree を消す。run の commit にないファイルと、
+   投入後に変わったファイルを未保存とみなす。`__pycache__` は数えない。
+
+worktree が残ったときは、`status <run_id>` の `worktree_kept` に理由と次の操作が出る。
+開始前に取り消した run は、`cancel` が同じ片付けを始める。`record/` と `result-files/` は消さない。

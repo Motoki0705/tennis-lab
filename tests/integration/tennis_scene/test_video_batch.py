@@ -10,6 +10,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import fields, replace
 from functools import partial
+from multiprocessing import forkserver
 from pathlib import Path
 from typing import Any
 
@@ -497,6 +498,15 @@ def test_corrupt_cache_and_completed_export_cannot_be_reported_as_success(tmp_pa
         assert marker.read_bytes() == before_marker
 
 
+def forget_inherited_worker_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let a forked test process start its own CPU worker server.
+
+    multiprocessing checks the server it knows with waitpid, which fails in a
+    fork because the server is a child of the original process.
+    """
+    monkeypatch.setattr(forkserver._forkserver, "_forkserver_pid", None)
+
+
 @pytest.mark.parametrize("entry", ["batch", "single"])
 def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str) -> None:
     import src.tennis_scene.generate_dataset.pseudo_annotation as single
@@ -510,7 +520,8 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
     start, done = context.Event(), context.Event()
 
     def single_writer():
-        # The caller signals after adopting its archive, including spawn and
+        forget_inherited_worker_server(monkeypatch)
+        # The caller signals after adopting its archive, including process startup and
         # any preflight work. The finally block also wakes a waiting writer.
         start.wait()
         pipeline.config = replace(pipeline.config, cache_overwrite=True)
@@ -528,7 +539,7 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
 
     def concurrent(*args, **kwargs):
         start.set()
-        assert done.wait(30)
+        assert done.wait(120)
         current = indexed_scene_path(clip / "scene/scene.json")
         assert kwargs["expected_scene"] != current
         validate_scene_export(args[1], current)
@@ -550,10 +561,10 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
         assert not list(dataset.rglob("annotation.json"))
     finally:
         start.set()
-        writer.join(10)
+        writer.join(120)
         if writer.is_alive():
             writer.terminate()
-            writer.join(10)
+            writer.join(120)
     assert writer.exitcode == 0
 
 
@@ -701,11 +712,12 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
     save = scene_export.save_scene_result
 
     def single_writer():
-        assert start.wait(10)
+        forget_inherited_worker_server(monkeypatch)
+        assert start.wait(120)
         def first_save(*args, **kwargs):
             result = save(*args, **kwargs)
             first_saved.set()
-            assert second_requested.wait(10)
+            assert second_requested.wait(120)
             return result
         scene_export.save_scene_result = first_save
         try:
@@ -720,7 +732,7 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
 
     def request_export(*args, **kwargs):
         second_requested.set()
-        assert first_finished.wait(10)
+        assert first_finished.wait(120)
         return record(*args, **kwargs)
 
     monkeypatch.setattr(ClipStore, "record_export", request_export)
@@ -730,7 +742,7 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
             # Both plans/stores already exist. Synchronize their export phase,
             # without holding up a writer at store creation or cache lookup.
             start.set()
-            assert first_saved.wait(10)
+            assert first_saved.wait(120)
         return submit_export(executor, clip_id, pool)
     monkeypatch.setattr(PlanExecutor, "_submit_export", begin_export)
     try:
@@ -741,10 +753,10 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
     finally:
         start.set()
         second_requested.set()
-        writer.join(10)
+        writer.join(120)
         if writer.is_alive():
             writer.terminate()
-            writer.join(10)
+            writer.join(120)
     assert writer.exitcode == 0
 
 

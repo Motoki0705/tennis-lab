@@ -24,7 +24,7 @@ SCENE = "scene_000000"
 FORMS = ("single_object",)
 
 _data_availability = pytest.mark.skipif(
-    not (DATA_ROOT / "plcs").is_dir(), reason="PLCS dataset is unavailable"
+    not (DATA_ROOT / "plcs/single_object/scenes" / SCENE).is_dir(), reason="PLCS dataset is unavailable"
 )
 
 

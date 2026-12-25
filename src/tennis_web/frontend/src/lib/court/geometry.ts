@@ -8,6 +8,20 @@ export const COURT = {
   apron: { side: 2.2, end: 3.2 },
 } as const;
 
+/** A ground rectangle in court metres. */
+export interface GroundRect {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+/** The court and its margin: what a drawing of the whole court shows. */
+export const COURT_GROUND: GroundRect = {
+  minX: -COURT.doublesHalfWidth - COURT.apron.side, maxX: COURT.doublesHalfWidth + COURT.apron.side,
+  minY: -COURT.halfLength - COURT.apron.end, maxY: COURT.halfLength + COURT.apron.end,
+};
+
 export type DepthZone = "short" | "middle" | "deep";
 
 /** Distance from the net divided into thirds of a half court. */

@@ -1,7 +1,7 @@
 import type { PlayerCard } from "@/lib/analysis/players";
 import { cn } from "@/lib/utils";
 
-const SIZE = { sm: "size-7 text-xs", md: "size-9 text-sm", lg: "size-14 text-xl" } as const;
+const SIZE = { xs: "size-4.5 text-[10px]", sm: "size-7 text-xs", md: "size-9 text-sm", lg: "size-14 text-xl" } as const;
 
 /**
  * Initial on the pair colour. Pair A is a circle, pair B a rounded square, so

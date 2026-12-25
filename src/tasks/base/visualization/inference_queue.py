@@ -8,16 +8,16 @@ import shlex
 import subprocess
 import sys
 import tempfile
-import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
 from src.utils.paths import PROJECT_ROOT
-from src.utils.training_queue import expired_completion
+from src.utils.training_queue import follow_job
 
 Task = Literal["blcs", "plcs", "ball_detection", "court_detection", "ball_refiner_3d"]
 SOURCE_ROOT: Path = PROJECT_ROOT
+POLL_SECONDS = 0.25
 
 
 def shared_repository_root(source_root: Path = SOURCE_ROOT) -> Path:
@@ -88,6 +88,17 @@ def run_queued_inference(
     if len(records) != 1 or Path(records[0]).name != records[0]:
         raise RuntimeError(f"Unexpected queue response: {added.stdout}")
     job = records[0]
+
+    def cancel() -> None:
+        """Nobody would read the result of a request that has been given up."""
+        subprocess.run(
+            ["bash", str(script), "cancel", job],
+            cwd=SOURCE_ROOT,
+            env=environment,
+            check=True,
+            capture_output=True,
+        )
+
     started = subprocess.run(
         ["bash", str(script), "start"],
         cwd=SOURCE_ROOT,
@@ -96,46 +107,32 @@ def run_queued_inference(
         text=True,
     )
     if started.returncode and "worker already running" not in started.stderr:
-        subprocess.run(
-            ["bash", str(script), "cancel", job],
-            cwd=SOURCE_ROOT,
-            env=environment,
-            check=True,
-            capture_output=True,
-        )
+        cancel()
         raise RuntimeError(f"GPU queue could not start: {started.stderr.strip()}")
-    while True:
-        terminal = next(
-            (
-                state
-                for state in ("done", "failed", "cancelled")
-                if (queue / state / job).exists()
-            ),
-            None,
+    completion: dict[str, Any] = {}
+    for status in follow_job(queue, job, poll_seconds=POLL_SECONDS):
+        if status.problem is not None:
+            if status.phase == "queued":
+                cancel()
+            raise RuntimeError(f"GPU inference stopped: {status.problem}: {job}")
+        completion = status.completion or {}
+    error_path = directory / "error.json"
+    if error_path.exists():
+        error = json.loads(error_path.read_text(encoding="utf-8"))
+        if error["type"] == "ValueError":
+            raise ValueError(error["detail"])
+        raise RuntimeError(error["detail"])
+    output = directory / "result.bin"
+    if completion["state"] != "done" or not output.is_file():
+        if "expired_at_ns" in completion:
+            raise RuntimeError(
+                f"GPU inference {completion['state']}; queue history expired: {job}"
+            )
+        raise RuntimeError(
+            f"GPU inference {completion['state']}. Queue log: "
+            f"{queue / 'logs' / (job.removesuffix('.job') + '.log')}"
         )
-        expired = False
-        if terminal is None:
-            completion = expired_completion(queue, job)
-            if completion is not None:
-                terminal = completion["state"]
-                expired = True
-        if terminal is not None:
-            error_path = directory / "error.json"
-            if error_path.exists():
-                error = json.loads(error_path.read_text(encoding="utf-8"))
-                if error["type"] == "ValueError":
-                    raise ValueError(error["detail"])
-                raise RuntimeError(error["detail"])
-            output = directory / "result.bin"
-            if terminal != "done" or not output.is_file():
-                if expired:
-                    raise RuntimeError(f"GPU inference {terminal}; queue history expired: {job}")
-                raise RuntimeError(
-                    f"GPU inference {terminal}. Queue log: "
-                    f"{queue / 'logs' / (job.removesuffix('.job') + '.log')}"
-                )
-            return output.read_bytes()
-        time.sleep(0.25)
+    return output.read_bytes()
 
 
 def execute_request(document: Mapping[str, Any]) -> bytes:

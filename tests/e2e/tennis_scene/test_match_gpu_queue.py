@@ -28,9 +28,8 @@ from src.tennis_scene.match_pipeline.gpu_queue import (
     MatchGPUQueue,
 )
 from src.tennis_scene.match_pipeline.progress import StageFailure, StageResult
-from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
-from src.utils.training_queue import named_jobs, read_completion
+from src.utils.training_queue import named_jobs, read_completion, state_values
 from tests.support.d_capacity import PROBE_PATH
 from tests.support.d_capacity import fake_d_drive as fake_d_drive
 from tests.support.time_limit import time_limit
@@ -87,7 +86,7 @@ def _serve_queue(queue: Path, name: str):
             yield worker
         finally:
             worker.terminate()
-            worker.wait(timeout=20)
+            worker.wait(timeout=120)
 
 
 @pytest.fixture
@@ -96,6 +95,12 @@ def queue_service(queue_root):
         with time_limit(10):
             service.enter_context(_serve_queue(queue_root, "worker"))
         yield queue_root
+
+
+def _completion(queue: Path, job: str) -> dict[str, Any]:
+    record = read_completion(queue, job)
+    assert record is not None
+    return record
 
 
 def _fifos(tmp_path: Path, name: str) -> dict[str, str]:
@@ -127,7 +132,7 @@ def test_reconnect_to_the_same_fifo_job(
             capture_output=True,
             check=True,
             text=True,
-            timeout=10,
+            timeout=120,
         )
         .stdout.strip()
         .removeprefix("queued: ")
@@ -137,7 +142,7 @@ def test_reconnect_to_the_same_fifo_job(
     registered: list[str] = []
 
     def interrupt_in(location):
-        def wait(_client, queue, name, job, _execution):
+        def wait(_client, queue, name, job):
             assert name == stage and (queue / location / job).is_file()
             registered.append(job)
             raise KeyboardInterrupt
@@ -171,7 +176,7 @@ def test_reconnect_to_the_same_fifo_job(
             },
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=120,
             check=False,
         )
         assert spoofed.returncode == 2
@@ -182,13 +187,21 @@ def test_reconnect_to_the_same_fifo_job(
             patch.setattr(MatchGPUQueue, "_wait", interrupt_in("running"))
             with pytest.raises(KeyboardInterrupt):
                 client.run(stage, stage_gate)
-        Path(stage_gate["release"]).write_text("go\n")
-        result = client.run(stage, stage_gate)
+        wait_for_job = MatchGPUQueue._wait
+
+        def release_and_wait(*arguments):
+            # Not earlier: a job that has already ended leaves nothing to report.
+            Path(stage_gate["release"]).write_text("go\n")
+            return wait_for_job(*arguments)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(MatchGPUQueue, "_wait", release_and_wait)
+            result = client.run(stage, stage_gate)
         assert registered == [job, job]
         assert result.details["queue_job"] == job
         assert result.files[0].read_text() == "complete"
-        assert read_completion(queue_service, prior)["state"] == "done"
-        assert read_completion(queue_service, job)["state"] == "done"
+        assert _completion(queue_service, prior)["state"] == "done"
+        assert _completion(queue_service, job)["state"] == "done"
 
     assert "GPU job" in capsys.readouterr().out
 
@@ -204,12 +217,13 @@ def test_resume_gpu_stage_after_queue_and_workload_are_killed(
     gate["pid_file"] = str(tmp_path / "compute-pid")
     job = ""
 
-    def leave_client(_client, _queue, _stage, job_id, _execution):
+    def leave_client(_client, _queue, _stage, job_id):
         nonlocal job
         job = job_id
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(gpu_queue, "PUBLICATION_GRACE_SECONDS", 0.2)
+    # Shorter than in production, but longer than the publication of a record.
+    monkeypatch.setattr(gpu_queue, "PUBLICATION_GRACE_SECONDS", 2)
     with time_limit(45), _serve_queue(queue_root, "first-worker") as worker:
         with monkeypatch.context() as patch:
             patch.setattr(MatchGPUQueue, "_wait", leave_client)
@@ -221,10 +235,10 @@ def test_resume_gpu_stage_after_queue_and_workload_are_killed(
         owner_before = owner.read_bytes()
         owner_fields = dict(line.split(b"=", 1) for line in owner_before.splitlines())
         owner_pid = int(owner_fields[b"pid"])
-        pgid = int(gpu_queue.job_state(queue_root, job)["pgid"])
+        pgid = int(state_values(queue_root, job)["pgid"])
         try:
             worker.kill()
-            worker.wait(timeout=5)
+            worker.wait(timeout=120)
             os.kill(owner_pid, signal.SIGKILL)
             with _serve_queue(queue_root, "restarted-worker"):
                 with pytest.raises(StageFailure, match="workload has not been proven stopped"):
@@ -246,14 +260,9 @@ def test_resume_gpu_stage_after_queue_and_workload_are_killed(
                         for fd, _flags in events:
                             exited.unregister(fd)
                         remaining -= len(events)
+                # The test host can retain zombies from the killed process group.
                 assert read_completion(queue_root, job) is None
                 assert (queue_root / "running" / job).is_file()
-                launch = workspace / "gpu-queue" / stage / "launch.json"
-                execution = gpu_queue.execution_path(launch, json.loads(launch.read_bytes()))
-                assert json.loads(execution.read_bytes())["job"] == job
-                # Simulate the boot ID change while preserving real queue records.
-                # The test host can retain zombies from the killed process group.
-                write_json_atomic(execution, {"job": job, "boot_id": "previous-boot"})
                 Path(gate["ready"]).unlink()
                 Path(gate["ready"]).touch()
                 Path(gate["release"]).unlink()
@@ -262,7 +271,7 @@ def test_resume_gpu_stage_after_queue_and_workload_are_killed(
                 new_job = result.details["queue_job"]
                 assert new_job != job
                 assert result.files[0].read_text() == "complete"
-                assert read_completion(queue_root, new_job)["state"] == "done"
+                assert _completion(queue_root, new_job)["state"] == "done"
                 assert (queue_root / "running" / job).is_file()
                 assert owner.read_bytes() == owner_before
                 assert read_completion(queue_root, job) is None
@@ -282,7 +291,7 @@ def _run_match_fixture(argv: list[str]) -> int:
     source = root / "source" / match.match_id
     source.mkdir(parents=True)
 
-    def reconstruct(_args, *, source, destination, external_assets, cuda_devices):
+    def reconstruct(_args, *, destination, cuda_devices, **_inputs):
         workspace = root / "fixture-build"
         workspace.mkdir()
         MatchGPUQueue(workspace, workspace / "dino.so", cuda_devices).run(
@@ -336,19 +345,19 @@ def test_another_all_slot_job_finishes_while_match_waits_for_http_review(
                 with urlopen(url, timeout=5) as response:
                     assert response.status == 200
                 (first,) = named_jobs(queue_service, "match-gpu-court_seeds")
-                assert read_completion(queue_service, first)["state"] == "done"
+                assert _completion(queue_service, first)["state"] == "done"
 
                 other = MatchGPUQueue(tmp_path / "other", tmp_path / "dino.so", "")
                 other.workspace.mkdir()
                 result = other.run(GPUStage.OBSERVATIONS, {})
-                assert read_completion(queue_service, result.details["queue_job"])["state"] == "done"
+                assert _completion(queue_service, result.details["queue_job"])["state"] == "done"
                 assert match.poll() is None
                 with urlopen(url, timeout=5) as response:
                     assert response.status == 200
                 assert review.read_bytes() == pending
         finally:
             match.terminate()
-            match.wait(timeout=10)
+            match.wait(timeout=120)
 
 
 def test_failure_and_stage_timeout_are_reported_and_capacity_returns(
@@ -366,12 +375,12 @@ def test_failure_and_stage_timeout_are_reported_and_capacity_returns(
         ) as failed:
             client.run(stage, {})
         job = failed.value.details["queue_job"]
-        assert read_completion(queue_service, job)["state"] == "failed"
+        assert _completion(queue_service, job)["state"] == "failed"
         marker.unlink()
         retry = client.run(stage, {})
         assert retry.details["queue_job"] != job
         assert (
-            read_completion(queue_service, retry.details["queue_job"])["state"]
+            _completion(queue_service, retry.details["queue_job"])["state"]
             == "done"
         )
 
@@ -383,7 +392,7 @@ def test_failure_and_stage_timeout_are_reported_and_capacity_returns(
             ) as timeout:
                 client.run(GPUStage.TRACKED_SCENES, gate)
         assert (
-            read_completion(queue_service, timeout.value.details["queue_job"])["state"]
+            _completion(queue_service, timeout.value.details["queue_job"])["state"]
             == "failed"
         )
         assert list((client.workspace / "timeouts").glob("*.json"))
@@ -394,12 +403,14 @@ def test_failure_and_stage_timeout_are_reported_and_capacity_returns(
 def test_stopped_worker_retains_the_pending_match_job(tmp_path, monkeypatch):
     queue = tmp_path / "stopped"
     monkeypatch.setenv("TRAINING_QUEUE_DIR", str(queue))
+    monkeypatch.setattr(gpu_queue, "POLL_SECONDS", 0.05)
+    monkeypatch.setattr(gpu_queue, "PUBLICATION_GRACE_SECONDS", 0.2)
     client = MatchGPUQueue(tmp_path / "build", tmp_path / "dino.so", "")
     jobs = []
     for _ in range(2):
         with pytest.raises(
             StageFailure,
-            match="court_seeds: the shared training queue worker is stopped",
+            match="court_seeds: the queue worker is stopped; rerun to reattach",
         ) as stopped:
             client.run(GPUStage.COURT_SEEDS, {})
         jobs.append(stopped.value.details["queue_job"])

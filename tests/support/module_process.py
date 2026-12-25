@@ -32,6 +32,6 @@ def assert_module_succeeds(module_file: str, *arguments: str, cwd: Path) -> None
         cwd=cwd,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr

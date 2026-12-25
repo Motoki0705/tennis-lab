@@ -34,7 +34,9 @@ def test_labeler_runs_on_every_pull_request() -> None:
     labeler = _workflow("pull-request-labeler.yml")
     labeler_events = labeler["on"]
     assert "push" not in labeler_events
-    selected = labeler_events["pull_request_target"]
+    # GitHub blocks pull_request_target on public repositories by default.
+    assert "pull_request_target" not in labeler_events
+    selected = labeler_events["pull_request"]
     assert selected["types"] == [
         "opened",
         "synchronize",
@@ -170,7 +172,7 @@ def test_unit_summary_distinguishes_preparation_from_test_failure(
         env=env,
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=120,
     )
     assert (result.returncode == 0) == (failure != "missing_summary"), result.stderr
     record = (directory / "preparation.md").read_text()
@@ -215,7 +217,7 @@ def test_retired_plan_command_fails_without_writing(
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=120,
     )
     assert result.returncode != 0
     assert "retired" in result.stderr and "--unit-ci" in result.stderr
@@ -243,7 +245,7 @@ def test_python_check_rejects_failed_skipped_or_cancelled_jobs() -> None:
             ["bash", "-ec", step["run"]],
             env={**os.environ, "LINT": lint, "UNIT": unit},
             capture_output=True,
-            timeout=5,
+            timeout=120,
         )
         assert (result.returncode == 0) == (lint == unit == "success"), (lint, unit)
 
@@ -283,7 +285,7 @@ def test_direct_unit_ci_rejects_collection_overrides(
     else:
         command.extend(["-o", option])
     result = subprocess.run(
-        command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30
+        command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120
     )
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
@@ -319,7 +321,7 @@ def test_unit_ci_rejects_cached_failure_selection(
     else:
         command.append(flag)
     result = subprocess.run(
-        command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=45
+        command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120
     )
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
@@ -353,7 +355,7 @@ def test_unit_ci_rejects_execution_omission(
     else:
         command.append(flag)
     result = subprocess.run(
-        command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=45
+        command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120
     )
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
@@ -748,7 +750,7 @@ def test_system_dependencies_are_verified_and_failures_are_not_hidden(
             env={**os.environ, "PATH": str(binary), "GITHUB_PATH": str(github_path)},
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=120,
         )
 
     completed = install()

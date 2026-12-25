@@ -128,11 +128,11 @@ CUDA、作業領域、残差、allocator の余裕は仮定であり、実測上
 ```bash
 # WSL
 export RCLONE_CONFIG="$HOME/.config/tennis-lab/rclone-drive.conf"
-drive=(.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py --timeout-seconds 14400)
+drive=(.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py)
 "${drive[@]}" quota
 staging="$(mktemp -d)/4891-match001-v1"
 .venv/bin/python -m src.tasks.mono_scene_fm.features.transfer --data data stage "$staging"
-"${drive[@]}" upload "$staging" staging/4891-match001-v1 --verify
+"${drive[@]}" upload "$staging" staging/4891-match001-v1
 ```
 
 `stage` は入力 manifest・NPZ 220 件・動画 220 件だけを複製し、
@@ -145,9 +145,9 @@ umask 077
 export TENNIS_MEIJI_IA_ROOT="/hpc_share/$USER/qwen4-4891"
 source .agents/skills/tennis-meiji-ia/scripts/remote/env.sh --job
 export CUDA_VISIBLE_DEVICES='' RCLONE_CONFIG="$HOME/.config/tennis-lab/rclone-drive.conf"
-drive=(python .agents/skills/tennis-drive/scripts/drive.py --timeout-seconds 14400)
+drive=(python .agents/skills/tennis-drive/scripts/drive.py)
 data="/hpc_share/$USER/data/4891-match001-v1"
-"${drive[@]}" download staging/4891-match001-v1 "$data" --verify
+"${drive[@]}" download staging/4891-match001-v1 "$data"
 python -m src.tasks.mono_scene_fm.features.transfer --data "$data" verify-inputs
 ```
 
@@ -184,9 +184,9 @@ OOM 時は解像度・fps・長さを変えない。分割長や commit を変�
 
 ```bash
 # WSL。run は各投入時の run_id
-.venv/bin/python scripts/meiji_ia.py status --via auto --run-id "$run"
+.venv/bin/python scripts/meiji_ia.py status "$run"
 "${drive[@]}" download "outputs/mono_scene_fm/generate/qwen4-$stage/$run/summary.json" \
-  "./$run-summary.json" --verify
+  "./$run-summary.json"
 ```
 
 進捗・ログは `operations/meiji-ia/mono-fm-4891/<run-id>/` へ周期同期し、
@@ -252,11 +252,11 @@ Drive の転送は GPU を解放してから行う。入力時と同じ側ごと
 version=m001-qwen4-v1
 features=$(python -m src.tasks.mono_scene_fm.features.paths "$version")
 python -m src.tasks.mono_scene_fm.features.transfer --data "$data" verify-features "$features" "$digest"
-"${drive[@]}" upload "$features" "data/mono_scene_fm_features/$version" --verify
+"${drive[@]}" upload "$features" "data/mono_scene_fm_features/$version"
 
 # WSL。回収先は十分な空きがある未使用のディレクトリ
 version=m001-qwen4-v1
-"${drive[@]}" download "data/mono_scene_fm_features/$version" "$recovered" --verify
+"${drive[@]}" download "data/mono_scene_fm_features/$version" "$recovered"
 .venv/bin/python -m src.tasks.mono_scene_fm.features.transfer --data data verify-features "$recovered" "$digest"
 ```
 

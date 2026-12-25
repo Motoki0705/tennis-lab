@@ -98,9 +98,6 @@ Measured setup/transfer/render times and the failed first installation are in th
 The successful setup measurement used an already warmed VM; it is not a cold
 installation estimate. The pinned NHT image-free change must be fetchable even
 while its upstream PR is pending; until it is merged, NHT `main` does not supply it.
-Keep actively growing installation logs outside the `--persist` tree and publish
-them by rename after each command exits; copying an actively changing file can
-fail the worker's periodic Drive save and stop the command.
 
 After setup, download the accepted input to the disposable VM and verify it
 before passing any scene to a generator. Use the configured Drive connection
@@ -110,7 +107,7 @@ from the skill above; never embed its credentials in a notebook or manifest:
 COURT_ASSET_PATH=data/synthetic_data_generation/court-scene-assets-v1-a9281d9a41e39fc9-verified
 COURT_ASSET_SHA256=a9281d9a41e39fc944e684f7bdeb5b3517cb9424b297d318a557bcb263e8009b
 .venv/bin/python .agents/skills/tennis-drive/scripts/drive.py download \
-  "$COURT_ASSET_PATH" "$COURT_ASSET_PATH" --verify
+  "$COURT_ASSET_PATH" "$COURT_ASSET_PATH"
 .venv/bin/python -m src.synthetic_data_generation.scripts.court_scene_assets verify \
   --root "$COURT_ASSET_PATH" --manifest-sha256 "$COURT_ASSET_SHA256"
 ```

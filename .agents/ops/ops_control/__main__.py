@@ -25,7 +25,7 @@ from .targets import TARGETS, select
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="spin ops", description=__doc__)
+    parser = argparse.ArgumentParser(prog="tl ops", description=__doc__)
     parser.add_argument(
         "action",
         choices=("status", "install", "on", "off", "run", "logs", "legacy"),

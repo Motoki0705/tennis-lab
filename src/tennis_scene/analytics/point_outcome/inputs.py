@@ -38,6 +38,7 @@ from src.tennis_scene.ball_events.rules import (
     BallEvent,
     analyze_ball_events,
 )
+from src.tennis_scene.camera_clock import ClipClock, ball_camera_clock
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_manifest import MatchInventory
 from src.tennis_scene.pipeline.storage.codec import unpack_value
@@ -96,6 +97,7 @@ class ObservationClip:
     arrays: Mapping[str, Any]
     projected_ball_sha256: str | None = None
     ball_direct_support: NDArray[np.bool_] | None = None
+    ball_shared_frames: int | None = None
 
     @property
     def observation_sha256(self) -> str:
@@ -105,6 +107,7 @@ class ObservationClip:
         return BallTrajectory(
             self.arrays["ball_3d"], self.arrays["ball_3d_valid"], self.fps, coverage,
             estimated=self.arrays.get("ball_3d_estimated"),
+            shared_frames=self.ball_shared_frames,
         )
 
     def hitter_scene(self) -> HitterScene:
@@ -157,6 +160,20 @@ def _read_assembly(
     return index_path.parent, index, base
 
 
+def _ball_views(
+    directory: Path, ref: dict[str, Any], base: dict[str, Any], row: dict[str, Any]
+) -> NDArray[np.bool_]:
+    """Which views see the ball, each in its own frames."""
+    views = np.asarray(
+        unpack_value(
+            base["payload"]["ball_vis"], (directory / ref["path"]).resolve().parent, base["arrays"]
+        )
+    )
+    if views.dtype != np.bool_ or views.ndim != 2 or views.shape[1] != row["frames"]:
+        raise ValueError(f"{row['clip_id']}: invalid per-view ball observations")
+    return views
+
+
 def _decode_observations(
     directory: Path, index: dict[str, Any], base: dict[str, Any],
     row: dict[str, Any], names: tuple[str, ...],
@@ -182,13 +199,7 @@ def _decode_observations(
             and metadata.get("ball_observation_contract") == "single_detection_per_camera_frame"
         )
         if has_status_codes or detected_views:
-            views = np.asarray(
-                unpack_value(
-                    payload["ball_vis"], (directory / ref["path"]).resolve().parent, base["arrays"]
-                )
-            )
-            if views.dtype != np.bool_ or views.ndim != 2 or views.shape[1] != row["frames"]:
-                raise ValueError(f"{row['clip_id']}: invalid per-view ball observations")
+            views = _ball_views(directory, ref, base, row)
             if has_status_codes:
                 statuses = np.asarray(external["status_codes"])
                 labels = external["status_labels"]
@@ -201,9 +212,13 @@ def _decode_observations(
                     raise ValueError(f"{row['clip_id']}: invalid ball observation status")
                 views = views & (statuses == labels.index("observed"))
             direct = views.sum(axis=0) >= 2
+    clock = ball_camera_clock(base)
     return ObservationClip(
         row["clip_id"], row["frames"], float(row["fps"]), ref["sha256"], arrays,
         ball_direct_support=direct,
+        ball_shared_frames=None if clock is None else ClipClock(clock).shared_frames(
+            _ball_views(directory, ref, base, row)
+        ),
     )
 
 

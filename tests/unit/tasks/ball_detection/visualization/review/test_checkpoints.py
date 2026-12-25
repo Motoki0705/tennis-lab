@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from omegaconf import OmegaConf
 
+from src.tasks.ball_detection.model_io.adapters import BallModelIOAdapter
 from src.tasks.ball_detection.model_io.factory import build_ball_detection_pair
 from src.tasks.ball_detection.visualization.review.checkpoints import (
     DEFAULT_NMS_KERNEL,
@@ -36,6 +37,7 @@ def test_catalog_minimums_match_model_io_factory() -> None:
         if model_name == "conv_next_unet":
             model.update({"dims": [4, 8, 16, 32], "depth": 1, "drop_path_prob": 0.0})
         bound = build_ball_detection_pair(OmegaConf.create({"model": model}))
+        assert isinstance(bound.adapter, BallModelIOAdapter)
         assert bound.adapter.minimum_frames == minimum
         assert MINIMUM_FRAMES_BY_MODEL[model_name] == minimum
 

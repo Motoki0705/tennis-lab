@@ -7,6 +7,7 @@ def main() -> None:
     dispatch_cli("stage", {
         "convnext_heatmap": "src.tasks.ball_detection.training.convnext_heatmap.cli",
         "temporal": "src.tasks.ball_detection.training.temporal.cli",
+        "vjepa": "src.tasks.ball_detection.vjepa.train_cli",
     }, description="Ball detection training; choose an explicit learning stage.")
 
 

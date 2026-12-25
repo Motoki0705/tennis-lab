@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -29,7 +28,8 @@ from src.tennis_web.backend.match_list import (
     prepare_revision_queries,
     registered_c16,
 )
-from src.tennis_web.backend.media import MEDIA_PATH, MediaFiles, stored_point_id
+from src.tennis_web.backend.media import MEDIA_PATH, MediaFiles
+from src.tennis_web.backend.public_ids import stored_id
 from src.tennis_web.backend.schemas import (
     CONTRACT_VERSION,
     ApiError,
@@ -39,13 +39,15 @@ from src.tennis_web.backend.schemas import (
     MatchDetailView,
     MatchSummary,
     PointDetail,
+    PointMotion,
     PointPlayback,
     PositionPage,
     PositionQuery,
     ResponseModel,
     ServeAnalysis,
+    ShotMotionQuery,
+    ShotMotionSet,
     ShotPage,
-    ShotPoseDetail,
     ShotPosePage,
     ShotPoseQuery,
     ShotQuery,
@@ -62,7 +64,6 @@ from src.tennis_web.backend.tokens import (
 _DSN_ENV = "TENNIS_WEB_DATABASE_URL"
 _REQUEST_DSN_ENV = "TENNIS_WEB_REQUEST_DATABASE_URL"
 _LOGGER = logging.getLogger(__name__)
-_MATCH_ID = re.compile(r"m-([1-9][0-9]{0,18})")
 _NOT_FOUND = "Resource not found"
 _DB_UNAVAILABLE = "Tennis Web database unavailable"
 EstimationQuery = Annotated[EstimationMode, Query(alias="estimationMode")]
@@ -100,8 +101,8 @@ class _PlaybackGrant:
 
 
 def _match_id(public_id: str) -> int:
-    key = _MATCH_ID.fullmatch(public_id)
-    if key is None or (match_id := int(key[1])) >= 2**63:
+    match_id: int | None = stored_id("m", public_id)
+    if match_id is None:
         raise HTTPException(404, _NOT_FOUND)
     return match_id
 
@@ -207,9 +208,9 @@ def _signed_playback(
     token: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> _PlaybackGrant:
     match_id = _match_id(id)
-    stored_id = stored_point_id(point_id)
+    media_point_id = stored_id("p", point_id)
     media_files: MediaFiles | None = request.app.state.media_files
-    if stored_id is None or media_files is None:
+    if media_point_id is None or media_files is None:
         raise HTTPException(404, _NOT_FOUND)
     unauthorized = HTTPException(401, "Valid playback token required")
     if token is None:
@@ -218,7 +219,7 @@ def _signed_playback(
         account_id, session_id = media_files.verify(token, match_id, point_id)
     except (KeyError, TypeError, ValueError, AttributeError):
         raise unauthorized from None
-    return _PlaybackGrant(match_id, stored_id, account_id, session_id)
+    return _PlaybackGrant(match_id, media_point_id, account_id, session_id)
 
 
 def create_app(
@@ -433,17 +434,29 @@ def create_app(
             raise HTTPException(404, _NOT_FOUND)
         return page
 
-    def get_shot_pose(
-        id: str, shot_id: str, account_id: ApprovedAccount, connection: Database,
+    def get_point_motion(
+        id: str, point_id: str, account_id: ApprovedAccount, connection: Database,
         estimation_mode: EstimationQuery = EstimationMode.BEST_ESTIMATE,
-    ) -> ShotPoseDetail:
-        """Read one shot's posture and its skeleton window in the court frame."""
-        detail = matches.get_shot_pose(
-            connection, account_id, _match_id(id), shot_id, api.state.match_reads, estimation_mode,
+    ) -> PointMotion:
+        """Read every player's body motion and the ball of one point for 3D replay."""
+        motion = matches.get_point_motion(
+            connection, account_id, _match_id(id), point_id, api.state.match_reads, estimation_mode,
         )
-        if detail is None:
+        if motion is None:
             raise HTTPException(404, _NOT_FOUND)
-        return detail
+        return motion
+
+    def get_shot_motions(
+        id: str, query: Annotated[ShotMotionQuery, Query()], account_id: ApprovedAccount,
+        connection: Database,
+    ) -> ShotMotionSet:
+        """Read one player's body motion around each contact of a stroke."""
+        motions = matches.get_shot_motions(
+            connection, account_id, _match_id(id), query, api.state.match_reads,
+        )
+        if motions is None:
+            raise HTTPException(404, _NOT_FOUND)
+        return motions
 
     def get_media(
         id: str,
@@ -596,7 +609,10 @@ def create_app(
         "/v0/matches/{id}/shot-poses", get_shot_poses, methods=["GET"], responses=detail_errors,
     )
     api.add_api_route(
-        "/v0/matches/{id}/shot-poses/{shot_id}", get_shot_pose, methods=["GET"], responses=detail_errors,
+        "/v0/matches/{id}/shot-motions", get_shot_motions, methods=["GET"], responses=detail_errors,
+    )
+    api.add_api_route(
+        "/v0/matches/{id}/points/{point_id}/motion", get_point_motion, methods=["GET"], responses=detail_errors,
     )
     return api
 

@@ -140,7 +140,7 @@ def operations(
                 stage=stage.stage,
                 pss_bytes=512 * 1024**2,
                 storage_bytes=1024**2,
-                timeout_seconds=15,
+                timeout_seconds=15 if stage.kind == "gpu" else 120,
                 gpu_seconds=30 if stage.kind == "gpu" else 0,
             )
             for stage in plan.resources.stages

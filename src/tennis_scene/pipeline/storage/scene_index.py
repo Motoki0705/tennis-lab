@@ -160,6 +160,22 @@ def resolve_indexed_scene(
     file_checksums: Mapping[Path, str] | None = None,
 ) -> Path:
     """Verify a scene index snapshot, including one staged for publication."""
+    files = scene_export_files(
+        document, root, required_components=required_components, file_checksums=file_checksums
+    )
+    for role, (path, expected) in files.items():
+        digest = dual_sha256(path) if file_checksums is None else file_checksums.get(path)
+        if digest != expected:
+            raise ValueError(f"Scene export {role} path/checksum mismatch")
+    return files["scene"][0]
+
+
+def scene_export_files(
+    document: dict[str, Any], root: Path, *,
+    required_components: Mapping[str, Any] | None = None,
+    file_checksums: Mapping[Path, str] | None = None,
+) -> dict[str, tuple[Path, str]]:
+    """Resolve the active export with its recorded checksums. The caller compares the files."""
     if not has_scene_index_schema(document):
         raise ValueError("Unsupported scene index schema")
     export = document.get("exports", {}).get("scene")
@@ -172,19 +188,16 @@ def resolve_indexed_scene(
     for name, ref in (required_components or {}).items():
         if name not in included or document["artifacts"][name] != ref:
             raise ValueError(f"Scene export does not use the required component: {name}")
-    paths: dict[str, Path] = {}
+    files: dict[str, tuple[Path, str]] = {}
     for role in ("scene", "metadata"):
         record = export["files"][role]
         path = (root / record["path"]).resolve()
         if not path.is_relative_to(root) or not path.is_file():
             raise ValueError(f"Scene export {role} path/checksum mismatch")
-        digest = dual_sha256(path) if file_checksums is None else file_checksums.get(path)
-        if digest != record["sha256"]:
-            raise ValueError(f"Scene export {role} path/checksum mismatch")
-        paths[role] = path
-    if paths["scene"].with_suffix(".metadata.json") != paths["metadata"]:
+        files[role] = path, record["sha256"]
+    if files["scene"][0].with_suffix(".metadata.json") != files["metadata"][0]:
         raise ValueError("Scene export sidecar mismatch")
-    return paths["scene"]
+    return files
 
 
 def annotation_scene_path(directory: Path, marker: dict[str, Any], *, required_components: Mapping[str, Any] | None = None) -> Path:

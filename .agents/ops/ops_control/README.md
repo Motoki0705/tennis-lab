@@ -1,23 +1,23 @@
 # 運用ジョブの制御
 
-`spin ops` の実処理と対象表の正本。[targets.py](targets.py) が常駐 service と timer＋oneshot service を
+`tl ops` の実処理と対象表の正本。[targets.py](targets.py) が常駐 service と timer＋oneshot service を
 宣言する。[systemd.py](systemd.py) が user manager と unit の状態を取得し、
-[control.py](control.py) が開始・停止手順と照合を実行する。[.spin](../../../.spin/README.md) は引数を渡す入口。
+[control.py](control.py) が開始・停止手順と照合を実行する。[`spin ops`](../../../.spin/README.md) は同じ引数を `tl ops` へ渡す。
 
 ## 操作
 
 ```bash
-spin ops status                         # 全登録対象
-spin ops status cleanup
-spin ops install --dry-run              # bus不要、リンク予定だけ表示
-spin ops install                        # 全unitのリンク・更新とdaemon-reloadだけ
-spin ops install git-sync               # 指定対象のunitだけ導入
-spin ops on git-sync
-spin ops off cleanup
-spin ops run cleanup                     # timerの有効化を変えずoneshotを単発実行
-spin ops logs storage-tier --lines 100
-spin ops logs d-capacity --follow
-spin ops legacy                          # tl の外で動く旧コードの一覧。あれば非0
+tl ops status                         # 全登録対象
+tl ops status cleanup
+tl ops install --dry-run              # bus不要、リンク予定だけ表示
+tl ops install                        # 全unitのリンク・更新とdaemon-reloadだけ
+tl ops install git-sync               # 指定対象のunitだけ導入
+tl ops on git-sync
+tl ops off cleanup
+tl ops run cleanup                     # timerの有効化を変えずoneshotを単発実行
+tl ops logs storage-tier --lines 100
+tl ops logs d-capacity --follow
+tl ops legacy                          # tl の外で動く旧コードの一覧。あれば非0
 ```
 
 `status` / `install` の対象省略は全対象。`on` / `off` / `run` / `logs` は対象を必須とする。
@@ -29,9 +29,11 @@ user managerが停止していても、過去のjournalは読める。
 |---|---|
 | `cleanup` | 既存のmerge済みbranch整理timer/service。worktreeの期限削除とは別 |
 | `git-sync` | [メインcheckoutの30分周期fast-forward](../git_sync/README.md) |
-| `worktree-cleanup` | [保持期間を過ぎたworktreeの強制削除](../worktree_cleanup/README.md)。毎日04:30 Asia/Tokyo |
+| `worktree-cleanup` | [保持期間を過ぎた保存済みworktreeの削除](../worktree_cleanup/README.md)。毎日04:30 Asia/Tokyo |
 | `storage-tier` | [D:/E:のミラー・取得・未使用単位の削除と失敗時のWindows通知](../storage_tier/README.md) |
+| `web-backup` | [本番 Web の DB の D: の外へのバックアップと失敗時のWindows通知](../web_backup/README.md)。毎日04:00 Asia/Tokyo |
 | `d-capacity` | [物理D:の空き監視とWindows通知](../d_capacity/README.md)。常駐service。 |
+| `training-queue` | [ローカルGPUのキュー](../../skills/training-queue/SKILL.md#resident-service)。常駐service。CI用のsystem service `tennis-lab-training-queue` とは別 |
 
 `on` は `enable --now` を実行し、永続的な `enabled` と `active` を照合する。
 
@@ -141,7 +143,7 @@ systemctl --user daemon-reload
 systemctl --user show "$unit" -p ActiveState -p UnitFileState -p LoadState
 ```
 
-停止とリンクの解消を確認後、`spin ops install --dry-run` で残存検査をやり直す。
+停止とリンクの解消を確認後、`tl ops install --dry-run` で残存検査をやり直す。
 timerを伴うunitは対象のstemごとに停止・無効化・リンク削除を行い、最後にdaemon-reloadする。
 
 ```bash

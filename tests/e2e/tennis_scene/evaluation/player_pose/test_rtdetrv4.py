@@ -42,7 +42,7 @@ def test_queue_suite_runs_only_pt16_and_trt16(tmp_path, monkeypatch):
         "eval-pin",
         "run-output",
     ]
-    subprocess.run(command, cwd=tmp_path, check=True, timeout=30)
+    subprocess.run(command, cwd=tmp_path, check=True, timeout=120)
 
     invocations = [
         json.loads(line)

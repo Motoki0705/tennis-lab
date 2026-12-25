@@ -7,12 +7,27 @@
   display: none;
 }
 
-/* On a phone, the match page's sticky player bar replaces the header and carries its menu button. */
+/* The match page brings its own top bar with the menu button in it. */
 :root:has([data-analysis-bar]) [data-app-header] {
   display: none;
 }
 
-@custom-variant dark (&:is(.dark *));
+/* The components' `dark:` variants always apply: the page has the dark theme only. */
+@custom-variant dark (&);
+
+/* The stage beside the page's text: a wide screen, or a phone held sideways. */
+@custom-variant wide {
+  @media (min-width: 64rem), (min-width: 40rem) and (max-height: 32rem) {
+    @slot;
+  }
+}
+
+/* A stage with room for the players' names; on a lower one their marks stand for them. */
+@custom-variant high-stage {
+  @container stage (min-height: 26rem) {
+    @slot;
+  }
+}
 
 @theme inline {
   --color-background: var(--background);
@@ -26,6 +41,9 @@
   --color-side-a-soft: var(--side-a-soft);
   --color-side-b-soft: var(--side-b-soft);
   --color-status-critical: var(--status-critical);
+  --color-shot-success: var(--shot-success);
+  --color-shot-miss: var(--shot-miss);
+  --color-other: var(--other);
   --color-court-surface: var(--court-surface);
   --color-court-apron: var(--court-apron);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -67,103 +85,91 @@
 }
 
 /*
- * Tennis Web theme. Light mode only in the prototype; dark mode gets its own
- * validated steps later instead of an automatic flip.
+ * Tennis Web theme: one dark theme, the same night as the 3D court, so the
+ * stage and the page are one picture. The series colours are the dark steps
+ * of the validated palette; `lib/stage/palette.ts` repeats the ones the 3D
+ * stage draws with and a test keeps both equal.
  */
 :root {
-  --background: oklch(0.985 0.004 95);
-  --foreground: oklch(0.21 0.02 255);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.02 255);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.02 255);
-  --primary: oklch(0.36 0.07 170);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.955 0.008 170);
-  --secondary-foreground: oklch(0.28 0.04 170);
-  --muted: oklch(0.955 0.005 95);
-  --muted-foreground: oklch(0.5 0.015 255);
-  --accent: oklch(0.94 0.02 170);
-  --accent-foreground: oklch(0.28 0.05 170);
-  --destructive: oklch(0.577 0.2 27);
-  --border: oklch(0.91 0.006 95);
-  --input: oklch(0.91 0.006 95);
-  --ring: oklch(0.55 0.08 170);
-  --chart-1: #257de0;
-  --chart-2: #f47230;
-  --chart-3: #00b894;
-  --chart-4: #f2a600;
-  --chart-5: #6a4ce2;
-  --radius: 0.75rem;
-  /* App sidebar: one step darker than the page, selection in the primary hue. */
-  --sidebar: oklch(0.965 0.006 95);
-  --sidebar-foreground: oklch(0.21 0.02 255);
-  --sidebar-primary: oklch(0.36 0.07 170);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.92 0.03 170);
-  --sidebar-accent-foreground: oklch(0.26 0.05 170);
-  --sidebar-border: oklch(0.9 0.006 95);
-  --sidebar-ring: oklch(0.55 0.08 170);
+  color-scheme: dark;
+  --background: #070b0e;
+  --foreground: #eef3f4;
+  --card: #0f171c;
+  --card-foreground: #eef3f4;
+  --popover: #152027;
+  --popover-foreground: #eef3f4;
+  --primary: #e2ff6b;
+  --primary-foreground: #11170a;
+  --secondary: #1a262d;
+  --secondary-foreground: #dfe8ea;
+  --muted: #162026;
+  --muted-foreground: #9fb0b5;
+  --accent: #1d2a32;
+  --accent-foreground: #eef3f4;
+  --destructive: #ff8f8a;
+  --border: rgb(255 255 255 / 0.09);
+  --input: rgb(255 255 255 / 0.16);
+  --ring: #e2ff6b;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #9887ef;
+  --radius: 0.875rem;
+  --sidebar: #0a1014;
+  --sidebar-foreground: #eef3f4;
+  --sidebar-primary: #e2ff6b;
+  --sidebar-primary-foreground: #11170a;
+  --sidebar-accent: #17222a;
+  --sidebar-accent-foreground: #eef3f4;
+  --sidebar-border: rgb(255 255 255 / 0.08);
+  --sidebar-ring: #e2ff6b;
 
-  /* Match sides: categorical slots 1 and 2 of the validated palette. */
-  --side-a: #257de0;
-  --side-b: #f47230;
-  --side-a-soft: #e3effc;
-  --side-b-soft: #fdeadf;
-  /* Reserved status colours (always paired with an icon and a label). */
-  --status-critical: #dc3c3d;
-  /* Miss rate: one violet ramp, apart from the pair hues and the status red. */
-  --miss-low: #efecfd;
-  --miss-high: #3b2a99;
-  /* Kinds of own errors: categorical slots 3, 7, 4, 6, 5 (pair hues left out), an order that passes the CVD check. */
-  --loss-1: #00b894;
-  --loss-2: #6a4ce2;
-  --loss-3: #f2a600;
-  --loss-4: #008a17;
-  --loss-5: #ee7fac;
-  /* Landing depth, net to baseline: an ordinal aqua ramp whose lightest step clears 2:1 on white. */
-  --depth-1: #59c9b0;
-  --depth-2: #1f9e85;
-  --depth-3: #0b6b59;
+  /* Match sides: categorical slots 1 and 2. */
+  --side-a: #338ced;
+  --side-b: #e76624;
+  --side-a-soft: rgb(51 140 237 / 0.16);
+  --side-b-soft: rgb(231 102 36 / 0.16);
+  /* Reserved status colour (always paired with an icon or a label). */
+  --status-critical: #ff8f8a;
+  /* How a shot ended. */
+  --shot-success: #00a888;
+  --shot-miss: #9887ef;
+  /* The second set of a comparison: always a ring or a see-through figure beside the filled accent. */
+  --other: #eaf4ff;
+  /* Miss rate: one violet ramp, from the card towards the miss colour. */
+  --miss-low: #1c2030;
+  --miss-high: #a594ff;
+  /* Kinds of own errors: violet, aqua, yellow, magenta, green, an order that passes the colour-vision check. */
+  --loss-1: #9887ef;
+  --loss-2: #00a888;
+  --loss-3: #d28e05;
+  --loss-4: #e24d8b;
+  --loss-5: #0aac23;
+  /* Landing depth, net to baseline: an ordinal aqua ramp. */
+  --depth-1: #3a8f80;
+  --depth-2: #1fc0a0;
+  --depth-3: #a9f5e2;
   /* Court drawing. */
-  --court-surface: #2f6b5c;
-  --court-apron: #24564a;
-  --court-line: rgb(255 255 255 / 0.88);
-  --court-net: rgb(255 255 255 / 0.95);
+  --court-surface: #133740;
+  --court-apron: #0b2028;
+  --court-line: rgb(234 242 239 / 0.85);
+  --court-net: rgb(234 242 239 / 0.95);
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+/* The frame of the match page: a bar, the 3D stage and the text beside or below it. */
+@utility match-frame {
+  --bar-h: 3.5rem;
+  --chips-h: 3.25rem;
+  --panel-w: clamp(20rem, 34vw, 31rem);
+  /* What the stage takes from the height of the text: nothing where it stands beside it. */
+  --stage-h: clamp(16.5rem, 47svh, 30rem);
+  &[data-stage-closed] {
+    --stage-h: 0rem;
+  }
+  @variant wide {
+    --stage-h: 0rem;
+  }
 }
 
 @layer base {

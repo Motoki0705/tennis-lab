@@ -1,4 +1,4 @@
-"""spin worktrees scan / cleanup [--dry-run]."""
+"""tl worktree-cleanup scan / cleanup [--dry-run]."""
 
 from __future__ import annotations
 

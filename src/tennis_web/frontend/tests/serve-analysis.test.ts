@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 
-import { SelectionCard } from "../src/components/viz3d/controls";
 import { playerSubject } from "../src/lib/contract/metric-subject";
 import { checkServeAnalysis, serveConditionKey, serveMetricSpecs, type ServeMetricGroup } from "../src/lib/contract/serve-analysis";
-import type { Point, ServeAnalysis, ServeAnalysisRow } from "../src/lib/contract/types";
+import type { MetricCell, ServeAnalysis, ServeAnalysisRow } from "../src/lib/contract/types";
 import { serveSample } from "../src/lib/demo/analytics-rules";
 import { demoMatches, demoServeAnalysis } from "../src/lib/demo/generate";
-import { serveItem, serveItemsByTeam } from "../src/lib/viz3d/adapters";
-import { serveToTrajectory } from "../src/lib/viz3d/serves";
-import { labServes } from "../src/lib/viz3d/synthetic/lab";
 
 const [match] = demoMatches();
 const fixture = demoServeAnalysis(match.id);
@@ -83,21 +77,27 @@ test("a course's source in a serve row must agree with the saved practical cell"
   assert.throws(() => checkServeAnalysis(demoMatches()[0], changed), /Serve rows disagree with the practical serve.course_share/);
 });
 
-test("the serve lab uses the match's attempt IDs, flight segments and bounce marks", () => {
-  const lab = labServes();
-  for (const side of ["A", "B"] as const) {
-    const rows = response.serves.filter((row) => row.serverTeam === side);
-    assert.deepEqual(lab[side].map((item) => item.id), rows.map((row) => row.id));
-    for (const [i, row] of rows.entries()) {
-      const item = lab[side][i];
-      assert.deepEqual(item.segments, row.trajectory?.segments ?? [], row.id);
-      const landing = row.landing;
-      assert.deepEqual(item.bounce, landing && { x: landing.x, y: landing.y, call: landing.call, source: landing.source }, row.id);
-      assert.equal(item.point?.pointId ?? null, row.pointId, row.id);
-    }
-  }
-  const first = lab.B.find((item) => item.point?.pointId === "demo-001-p1" && item.serveNumber === 1);
-  assert.deepEqual(first?.segments[0][0], [0, -1.64, 11.96, 2.65]);
+test("the first serves marked in the rows must be those of the player's saved first-serve rate", () => {
+  const marks = response.serves.flatMap((row) => row.practicalPopulation?.firstServe ?? []);
+  const [{ playerId }] = marks;
+  const own = marks.filter((serve) => serve.playerId === playerId);
+  const firstIn = own.filter(({ result }) => result === "in").length;
+  // The demo's own rate has no evidence, so add one as the API sends it.
+  const [{ evidence, ...cell }] = response.metrics;
+  assert.ok(evidence?.practical);
+  const check = (numerator: number, denominator: number, serves = response.serves) => {
+    const practical = { ...evidence.practical!, numerator, denominator };
+    const rate: MetricCell = { ...cell, metricId: "serve.first_in_rate", side: null, playerId, condition: null, evidence: { ...evidence, practical } };
+    return checkServeAnalysis({ ...match, metrics: [...match.metrics, rate] }, { ...response, serves });
+  };
+  assert.ok(check(firstIn, own.length));
+  const disagree = /Serve rows disagree with the practical serve.first_in_rate/;
+  assert.throws(() => check(firstIn - 1, own.length), disagree);
+  assert.throws(() => check(firstIn, own.length + 1), disagree);
+  // An API from before the marks must not show "no first serve".
+  const older = structuredClone(response.serves);
+  for (const { practicalPopulation } of older) delete (practicalPopulation as { firstServe?: unknown }).firstServe;
+  assert.throws(() => check(firstIn, own.length, older), disagree);
 });
 
 test("independently deserialized match and endpoint payloads agree, while stale and partial results fail", () => {
@@ -169,100 +169,4 @@ test("serve statistics exclude lets and known outsiders before holding missing f
     { kind: "excluded", reason: "outside_serve_condition" });
   assert.deepEqual(serveSample({ ...row, speedKmh: null, speedMissingReason: "outgoing_speed_unavailable" }, "A", speed),
     { kind: "unknown", reason: "outgoing_speed_unavailable" });
-});
-
-test("the adapter keeps flight pieces, bounce evidence and the authorized point link; missing paths still link", () => {
-  const point: Point = { ...match.points[0], media: { ...match.points[0].media, videoAvailable: true } };
-  const row: ServeAnalysisRow = {
-    ...response.serves[0], pointId: point.id, serveSide: "ad", pointOutcome: "lost", serveNumber: 2, practicalPopulation: undefined,
-    result: "fault", outcome: { result: "fault", kind: "confirmed", source: "reviewed_serve_outcome", holdReason: null },
-    landing: { x: 3.3, y: -6.8, call: "out", source: "observed", practicalCall: "out", practicalSources: [] },
-    practicalCourse: "wide",
-    trajectory: { version: "shot_trajectory.v1", coordinateSystem: "court_pair_a_negative_y", sourceKind: "observed",
-      input: { sceneSchemaVersion: 4, sceneSha256: "scene", geometryVersion: "s4", observationSha256: null },
-      segments: [[[0, -1, 12, 2.5]], [[0.2, 1, 2, 1.8], [0.7, 3.3, -6.8, 0.03]]] },
-    trajectoryMissingReason: null,
-  };
-  const item = serveItem(row, point);
-  assert.deepEqual(item.segments, [[[0, -1, 12, 2.5]], [[0.2, 1, 2, 1.8], [0.7, 3.3, -6.8, 0.03]]]);
-  assert.deepEqual(item.bounce, { x: 3.3, y: -6.8, call: "out", source: "observed" });
-  assert.equal(item.practicalCourse, "wide");
-  assert.deepEqual([item.serveSide, item.outcome, item.serveNumber], ["ad", "lost", 2]);
-  assert.deepEqual(item.point, { pointId: point.id, hasVideo: true });
-  const held = serveItem({ ...row, trajectory: null, trajectoryMissingReason: "shot_geometry_missing" }, point);
-  assert.deepEqual(held.segments, []);
-  assert.equal(held.trajectoryMissingReason, "打球の計測データがない");
-  assert.deepEqual(held.point, item.point);
-  assert.equal(serveItem({ ...row, pointId: null }, null).point, null);
-  assert.throws(() => serveItem(row, match.points[1]), /Mismatched point/);
-});
-
-test("the trajectory card explains only estimated second serves", () => {
-  const row = response.serves.find((serve) => serve.trajectory);
-  assert.ok(row);
-  for (const numberBasis of ["second_serve_after_fault", "outcome_gt_reviewed_sequence"]) {
-    const item = serveItem({
-      ...row, pointId: null, serveNumber: 2, serveNumberMissingReason: null,
-      evidence: { ...row.evidence, numberBasis, numberRestriction: null },
-    }, null);
-    const trajectory = serveToTrajectory(item);
-    const html = renderToStaticMarkup(createElement(SelectionCard, {
-      title: trajectory.label, details: trajectory.details, point: trajectory.point, onClear: () => {},
-    }));
-    if (numberBasis === "second_serve_after_fault") {
-      assert.match(html, /第2サーブ（推定）/);
-      assert.match(html, /同じポイントで同じ選手の直前のサーブがフォルトだったため、第2サーブとした/);
-    } else {
-      assert.match(html, /第2サーブ · /);
-      assert.doesNotMatch(html, /第2サーブ（推定）|直前のサーブがフォルト/);
-    }
-  }
-});
-
-test("the serve trajectory card distinguishes number and result conflicts from missing facts", () => {
-  const row = response.serves.find((serve) => serve.trajectory);
-  assert.ok(row);
-  const conflict = "outcome_gt_serve_conflict";
-  const attempt = (serveNumber: 1 | null, result: "fault" | null, reason: string, conflictingAttemptFields: string[] = []) => serveItem({
-    ...row, pointId: null, displayName: null, practicalPopulation: undefined,
-    serveNumber, serveNumberMissingReason: serveNumber === null ? reason : null,
-    result, resultMissingReason: result === null ? reason : null,
-    evidence: { ...row.evidence, conflictingAttemptFields },
-    outcome: result === null
-      ? { result, kind: "unavailable", source: null, holdReason: reason }
-      : { result, kind: "confirmed", source: "reviewed_serve_outcome", holdReason: null },
-  }, null);
-  const reason = "サーブの確認結果と他の記録が食い違っていた";
-  for (const [item, expected] of [
-    [attempt(null, "fault", conflict), `サーブ番号に矛盾（${reason}） · フォルト`],
-    [attempt(1, null, conflict), `第1サーブ · サーブ結果に矛盾（${reason}）`],
-    [attempt(null, null, "serve_contact_uncertain", ["result"]), `番号不明のサーブ · サーブ結果に矛盾（${reason}）`],
-    [attempt(null, "fault", "serve_number_unknown"), "番号不明のサーブ · フォルト"],
-    [attempt(1, null, "serve_result_unresolved"), "第1サーブ · 結果不明"],
-  ] as const) {
-    const trajectory = serveToTrajectory(item);
-    const card = renderToStaticMarkup(createElement(SelectionCard, {
-      title: trajectory.label, details: trajectory.details, point: trajectory.point, onClear: () => {},
-    }));
-    assert.ok(card.includes(`>${expected}</p>`), expected);
-    assert.doesNotMatch(card, /outcome_gt_serve_conflict/);
-  }
-});
-
-test("serve details are grouped by the practical observation used by the saved cell", () => {
-  const row = response.serves.find((row) => row.serverTeam === "B");
-  assert.ok(row);
-  const adopted: ServeAnalysisRow = {
-    ...row, practicalPopulation: {
-      serverTeam: "A", playerId: "practical-player", serveSide: "ad", pointOutcome: "lost",
-      serveType: "serve_underhand", result: "fault", speedKmh: 68.5,
-      speedSources: ["estimated_measurement"], resultSources: ["unverified_estimate"],
-    },
-  };
-  const teams = serveItemsByTeam([adopted, { ...row, id: "held", practicalPopulation: null }], match.points);
-  const [item] = teams.A;
-  assert.deepEqual([item.id, item.playerId, item.serveSide, item.outcome, item.result, item.serveType, item.speedKmh],
-    [row.id, "practical-player", "ad", "lost", "fault", "serve_underhand", 68.5]);
-  assert.equal(teams.B.length, 0);
-  assert.equal(teams.unknown[0].result, null);
 });

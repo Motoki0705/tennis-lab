@@ -36,6 +36,7 @@ from src.tasks.plcs.model_io import (
     bind_plcs_model_io,
     prepare_plcs_checkpoint_court_keypoint_config,
 )
+from src.tasks.plcs.position_target import warn_unless_pelvis_position
 from src.utils.configuration import PathResolver
 from src.utils.device import resolve_device
 from src.utils.schema.court_normalization import load_and_validate_checkpoint
@@ -51,8 +52,11 @@ class PLCSPredictor(BasePredictor):
         adapter: PLCSModelIOAdapter,
         device: torch.device,
         court_keypoint_contract: CourtKeypointContract | None = None,
+        predicts_pelvis: bool = False,
     ) -> None:
+        """Bind the pair; ``predicts_pelvis`` states that its training data said so."""
         bound = bind_plcs_model_io(model, adapter)
+        self.predicts_pelvis = predicts_pelvis
         self.model_io: PLCSStandardBoundModelIO = bound
         self.model = self.model_io.model.to(device).eval()
         self.io_adapter = adapter
@@ -122,6 +126,9 @@ class PLCSPredictor(BasePredictor):
             adapter=adapter,
             device=resolved_device,
             court_keypoint_contract=keypoint_contract,
+            predicts_pelvis=warn_unless_pelvis_position(
+                checkpoint, artifact=f"PLCS checkpoint {checkpoints[0]}"
+            ),
         )
 
     def _move_call(self, call: ModelCall) -> ModelCall:

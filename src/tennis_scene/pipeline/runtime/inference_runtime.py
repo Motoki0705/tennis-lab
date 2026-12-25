@@ -7,13 +7,14 @@ import json
 import traceback
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.errors import is_clip_failure
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.checksum import dual_sha256
 from src.utils.inference_recording import model_event
 from src.utils.io import json_value
@@ -176,6 +177,9 @@ class InferenceRuntime:
     Undecided cache candidates consume demand but never load a model. Explicit
     load-only nodes declare no demand. A context boundary always closes residual
     ownership, including on BaseException and partial-plan drains.
+
+    While every model runs on a GPU, the CPU only prepares and collects small
+    batches, so each of its operations stays on one thread.
     """
 
     def __init__(self, declarations: Mapping[NodeKey, Mapping[str, ModelSpec[Any]]], *,
@@ -192,6 +196,9 @@ class InferenceRuntime:
         self._load_failed = False
         self._serial = 0
         self._model_event, self._cleanup = model_event, cleanup
+        devices = {spec.device for specs in self._remaining.values() for spec in specs.values()}
+        self._gpu_only = bool(devices) and not any(device.startswith("cpu") for device in devices)
+        self._scope = ExitStack()
 
     @property
     def loaded_keys(self) -> frozenset[ModelKey]:
@@ -200,9 +207,6 @@ class InferenceRuntime:
     @property
     def healthy(self) -> bool:
         return not self._closed and not self._load_failed
-
-    def keys_for(self, node: NodeKey) -> frozenset[ModelKey]:
-        return frozenset(self._key_for(node, alias) for alias in self._remaining.get(node, {}))
 
     def _key_for(self, node: NodeKey, alias: str) -> ModelKey:
         keys = self._keys.setdefault(node, {})
@@ -243,7 +247,8 @@ class InferenceRuntime:
         if cached is not None and cached[0] != signature:
             raise ValueError(f"Model assets changed during the inference plan: {path}")
         if cached is None:
-            cached = (signature, dual_sha256(path))
+            # Planning already hashed this version; loading hashes it once more.
+            cached = (signature, file_identity(path)["sha256"])
             self._assets[path] = cached
         return cached[1]
 
@@ -275,12 +280,17 @@ class InferenceRuntime:
     def __enter__(self) -> InferenceRuntime:
         if self._closed:
             raise RuntimeError("Inference runtime is closed")
+        if self._gpu_only:
+            from src.utils.threads import single_threaded_operations
+
+            self._scope.enter_context(single_threaded_operations())
         return self
 
     def __exit__(self, kind: Any, error: Any, tb: Any) -> None:
         if error is not None:
             _clear_exception_frames(error)
-        self.close()
+        with self._scope:
+            self.close()
 
     @contextmanager
     def node(self, node: NodeKey, *, continue_on_error: bool = False) -> Iterator[ModelBorrower]:

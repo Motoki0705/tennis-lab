@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.tasks.court_detection.configuration import CourtDataConfig
 from src.tasks.court_detection.data.contracts import CourtInputCapability
+from src.tasks.court_detection.data.inputs.contract import CourtInput
 from src.tasks.court_detection.data.inputs.factory import build_court_input
 from src.tasks.court_detection.data.processing.geometry import CourtProcessingGeometry
 from src.tasks.court_detection.data.processing.pipeline import CourtProcessingPipeline
@@ -15,8 +16,14 @@ def build_court_processing_pipeline(
     *,
     is_train: bool,
     require_pose: bool = False,
+    input_layer: CourtInput | None = None,
 ) -> CourtProcessingPipeline:
-    input_layer = build_court_input(config.source)
+    """Compose one pipeline, reusing ``input_layer`` when the caller already opened it.
+
+    Opening a source verifies every image, so pipelines of one source share it.
+    """
+    if input_layer is None:
+        input_layer = build_court_input(config.source)
     if (
         require_pose
         and CourtInputCapability.V3_TARGET_COURT_POSE

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 import torch
@@ -25,7 +26,7 @@ def test_batch_transfer_moves_tensors_without_reconstructing_frozen_metadata() -
         camera_ids=("camera_0", "camera_1"),
         diagnostic_tensor=torch.tensor([7]),
     )
-    batch = {
+    batch: dict[str, Any] = {
         "model_input": torch.ones(2),
         "nested_loss_inputs": [torch.zeros(1), {"target": torch.ones(1)}],
         "reference_metadata": metadata,

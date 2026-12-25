@@ -1,61 +1,85 @@
 ---
 name: tennis-colab
-description: Run and debug tennis-lab workloads on Google Colab GPUs from the local agent. Use for L4 session management, Git-based remote setup, arbitrary Python or shell execution, long training, logs, remote fixes, and recovery with mandatory Drive persistence.
+description: Run tennis-lab training, evaluation, and debugging on Google Colab GPUs through one CLI. Use for allocating and releasing an L4 VM, running commands or scripts on a pushed commit, following long jobs and their logs, fixing code on the VM, and resuming after failures, with results saved to Google Drive.
 ---
 
 # Tennis Lab Colab
 
-ローカルで開発し、Gitの正確なcommitをColabへ反映して実行する。既定GPUはL4。
-Colab上の調査・修正も可能で、変更はローカルへ回収する。
-Driveの配置・版・保持・整理は [tennis-drive](../tennis-drive/SKILL.md) とそのreferencesが正本。
-このスキルへ管理方針を複製しない。
+入口は `scripts/colab.py` だけ。repo rootかworktreeから、下の形でそのまま実行できる。
+GPUを確保するのは `start` だけで、`stop` で解放するまで課金が続く。
 
-入口は `.venv/bin/python .agents/skills/tennis-colab/scripts/colab.py`。
-実行用job catalogは不要。`exec ... -- <argv>` で任意のPython・シェルを起動する。
-シェル構文が必要なら `-- bash -lc '...'` と明示する。
+## よく使う操作
 
-## 準備と接続
+```bash
+# 1. ログイン、残りユニット、Drive、動いているVMを確認する
+.agents/skills/tennis-colab/scripts/colab.py doctor
 
-1. `doctor --remote` でCLI版、認証、利用枠を確認する。CLIは専用環境の0.7.4を使用する。
-   未導入なら `bash .agents/skills/tennis-colab/scripts/install_cli.sh`。
-   現在のLinux/WSL CLIを対象とする。Google認証の同意が必要なら利用者へ案内し、tokenを会話へ貼らせない。
-2. 専用worktreeでコードを検証・commitし、ColabからfetchできるGitHubの版を用意する。
-   Driveスキルの認証手順で接続設定を選び、その`RCLONE_CONFIG`を引き継いで実行する。
-   `start --dry-run` でrepo/commit/GPU/Driveを確認する。作業ツリーの未commit変更は送られない。
-3. 一意なsession名で `start --session ... --ref <commit>`。GPU確保はこの明示操作だけで行う。
-   観測GPUが要求と違えば停止して状況を確認し、CPUや別GPUへ切り替えない。
-4. `exec` で `uv sync --locked` と必要なsubmodule等を準備する。task READMEに従い、必要な入力をDriveから取得・検証する。
+# 2. push済みのcommitでL4を1台確保する（court-workは自分で決める名前）
+.agents/skills/tennis-colab/scripts/colab.py start court-work --ref HEAD
 
-コマンド例は [references/commands.md](references/commands.md)、通信・状態・復旧の契約は
-[references/runtime.md](references/runtime.md) を必要時に読む。
+# 3. コマンドを実行する。短い処理は --wait で結果まで受け取る
+.agents/skills/tennis-colab/scripts/colab.py exec court-work --wait -- nvidia-smi
+.agents/skills/tennis-colab/scripts/colab.py exec court-work --wait --script - <<'EOF'
+uv sync --locked
+.agents/skills/tennis-drive/scripts/drive.py download data/example-v1 data/example-v1
+EOF
+.agents/skills/tennis-colab/scripts/colab.py exec court-work --job evaluate --persist outputs/task/evaluate/run-id -- \
+  .venv/bin/python path/to/evaluate.py --output outputs/task/evaluate/run-id
 
-## 実行と永続化
+# 4. 終了を待つ、途中の様子を見る（ジョブ名を省くと最新のジョブ）
+.agents/skills/tennis-colab/scripts/colab.py wait court-work
+.agents/skills/tennis-colab/scripts/colab.py status court-work
+.agents/skills/tennis-colab/scripts/colab.py logs court-work evaluate --lines 100
 
-- `exec` の応答は提出receipt。成功終了とは扱わず、`status --job-id ...` の終了状態・returncode・`drive_saved_at` を確認する。
-- sessionでは通常1つの管理対象コマンドを実行する。状態・ログ・ファイル操作はSSH接続を共用して利用できる。
-- 実コマンドは公式CLI経由でNotebook kernelに提出し、kernelがworkerの処理完了を待つ。
-  応答待ち時間は`--kernel-timeout-seconds`で指定する（既定24時間）。状態確認とVM寿命はruntime referenceを参照する。
-- 学習前に成果物の出力directoryを決める。repoの共通training runnerでは `--runner-output <repo-relative-output-dir>` と
-  `run.artifact_store` のrclone設定を使い、checkpoint保存直後の永続化を有効にする。
-  runner以外の任意処理は `--persist <repo-relative-output-dir>` でworkerの周期保存を使う。
-  正確な設定例はcommands referenceを参照する。
-- Workerはコマンド・ソース差分・ログ・状態をDriveへ保存し、宣言したoutput treeも周期的にコピーする。
-  任意プログラムの書き込み途中のファイルまで整合したcheckpointとは見なさない。checkpointは完了後に公開する実装を使う。
-- 保存失敗はコマンドを停止して報告する。VM内だけの成果を成功完了にしない。
-- 長時間処理を繰り返し起動せず、既存job IDでstatus/logsを確認する。
-  exec自体が非同期なので、コマンド側を `&` 等でbackground化せず、代表processが処理完了まで待つ形で実行する。
+# 5. ローカルで直してcommit・pushしたら、VMのコードを進める
+.agents/skills/tennis-colab/scripts/colab.py setup court-work --ref HEAD
 
-リードが長時間ジョブを委任するときは、最初の周期checkpointのDrive保存など、安定を確認できる条件を示す。起動担当がその条件まで確かめたら、リードがjob IDを引き継いで完了や異常終了を監視する。異常時の再開も同じ委任の範囲で扱う。
+# 6. 解放する（保存していないものがあれば、解放せずに知らせる）
+.agents/skills/tennis-colab/scripts/colab.py stop court-work
+```
 
-## 調査・修正・終了
+- **`start`** は、CLI・GitHub・Driveを確かめてから確保する。確認だけなら `--dry-run`。
+  VMが使うのはGitHubにあるcommitで、手元の未commitの変更は届かない。
+- **`exec`** は、ジョブが動き始めたら戻る。手元の端末を閉じても、VMの処理は続く。同時に動かせるのは1つ。
+- **`--script FILE`** は、手元のbashスクリプトをそのまま実行する（`-` は標準入力）。引用符を入れ子にしなくてよく、途中で失敗したら止まる。
+- **`--persist DIR`** は、checkout内の出力フォルダを1分ごとと終了時に、Driveの同じpathへ保存する。
+  コマンド・ログ・コードの差分は、指定しなくても `operations/colab/<session>/<job>` に残る。
+- **`wait`** は、終了してDriveへの保存も済むまで待つ。長い処理ではバックグラウンドで実行する。
+  成功したらすぐ解放してよいときは `colab.py wait court-work && colab.py stop court-work` とつなぐ。失敗なら、調べられるようにVMが残る。
+- 学習は `--persist` ではなく `--runner-output` を使う。設定は[学習の例](references/commands.md#学習)に従う。
 
-失敗時はsessionを保持し、logsと保存先を調べ、同じ環境で修正・再実行する。
-任意コードは `exec`、小さなファイルはupload/downloadを使用する。大きなdataset/weightはDriveスキルで転送する。
-`diff --output ...` はtracked差分と安全に回収可能なuntrackedファイルを保存する。
-ローカルの対象worktreeとcommitを照合し、差分を確認して適用・検証・commitする。既存のローカル変更を上書きしない。
+## 結果の読み方
 
-終了前に全jobの終了・Drive保存を確認して `stop`。stopはコード差分もローカルへ退避する。
-実験結果として残すjobは、終了とDrive保存を確認した後、Driveの運用記録
-`operations/colab/<session>/<job-id>` から [knowledge-control](../knowledge-control/references/record.md#colab-job-from-its-drive-record) のColab経路でノード化する。
-モデルや学習結果の全量ローカル回収は行わず、依頼されたものだけDriveから取得する。
-通信断やVM消失をコマンド成功と扱わない。保存済みcheckpointと対応設定から新しいsessionで再開する。
+`logs` はテキスト。それ以外の結果と、すべての失敗はJSONで、次にすることが `next_step` に出る。
+
+| 終了コード | 意味 | 次にすること |
+|---|---|---|
+| 0 | 成功。`wait` では、正常に終わってDriveへの保存も済んだこと | |
+| 1 | 操作の失敗 | `error` と `next_step` を読む |
+| 2 | 引数の誤り | `usage` に正しい形が出る |
+| 3 | ジョブが失敗・中止で終わった | `logs` で原因を調べる |
+| 4 | まだ終わっていない。`wait` の時間切れや、GPUの空きがない `start` | `next_step` に従い、後でもう一度実行する |
+
+## 守ること
+
+- 使い終えたら必ず `stop` する。`"status": "released"` が返れば、Colabの一覧から消えたことまで確認済み。
+- GPUは利用者が指定した種類（指定がなければL4）を使う。空きがなくても、別のGPUやCPUへ替えるのは利用者に聞いてから。
+- 成功と報告するのは、`wait` が終了コード0を返してから。同じ処理を投入し直す前に、元のジョブを `status` で見る。
+- 長い処理は、最初の保存（`last_saved_at` と、学習ならDrive上のcheckpoint）を確かめてから離れる。
+- VMで直したコードは `diff` で手元へ取り出し、ローカルでcommitする。VMの中ではcommitしない。
+- データセットや重みは、VMの中で `drive.py` を使って取得する。置き場所と版は [tennis-drive](../tennis-drive/SKILL.md) に従う。
+- VMで `rclone` を使わない。転送を始めると、ColabがGPUを取り上げる（[理由](references/runtime.md#rcloneを使わない理由)）。
+- コマンドに秘密の値を書かない（記録に残る）。鍵、`cli-sessions.json`、Driveの認証設定の中身を、会話・ログ・成果物へ出さない。
+
+## 必要なときに読むもの
+
+| したいこと | 読む文書 |
+|---|---|
+| 初めて使う、ログインし直す | [初回の準備](references/commands.md#初回の準備) |
+| GPUの空きを待つ、ブラウザで接続したVMを使う | [GPUを確保できないとき](references/commands.md#gpuを確保できないとき) |
+| 学習を動かす、入力データを取得する | [学習](references/commands.md#学習) |
+| 小さなファイルの受け渡し、VMで直したコードの回収 | [ファイルとコード](references/commands.md#ファイルとコード) |
+| ジョブを止める、保存をやり直す | [中止と保存](references/commands.md#中止と保存) |
+| `start` が中断した、接続が切れた、VMが消えた、ジョブが `unknown` になった | [障害からの再開](references/runtime.md#障害からの再開) |
+| 状態・記録・保存の仕組みを知る | [状態と保存の契約](references/runtime.md) |
+| 結果を実験記録に残す | [knowledge-control](../knowledge-control/references/record.md#colab-job-from-its-drive-record) |

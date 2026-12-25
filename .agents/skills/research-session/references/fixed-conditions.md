@@ -2,7 +2,7 @@
 
 人間が [研究issueのテンプレート](../../../../.github/ISSUE_TEMPLATE/04_research_theme.md) から
 `issue:parent` と `research` を付けて起票する。研究対象の選択とリードの起動は人間が行う。
-本文とコメント、名簿、現在のPR・ジョブを確認する。担当開始は `lead guide` に従う。
+本文とコメント、現在のPR・worktree・ジョブを確認し、進行中の担当がいれば始めずに人間に知らせる。
 
 ## 人間と決める項目
 

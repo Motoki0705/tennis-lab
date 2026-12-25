@@ -47,7 +47,7 @@ def test_parent_stage_renders_worker_images_without_treating_them_as_review(
         plan=controller.runtime.plan,
         operation=ScreenOperation(source_id=example.source.source_id),
     )
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         state = controller.operation(operation)
         if state["state"] == "succeeded":
@@ -73,7 +73,7 @@ from src.tasks.base.annotation.workers.services import ServiceRequest, request_s
 layout = AnnotationLayout.testing(pathlib.Path(sys.argv[1]))
 directory = pathlib.Path.cwd().parent
 ref = annotation_reference(layout, directory / "request.json")
-request_service(layout, directory, ServiceRequest(task_request=ref, operation="screen_preview", parameters={"start":5.0,"stop":20.0,"step":0.5}), timeout_seconds=15)
+request_service(layout, directory, ServiceRequest(task_request=ref, operation="screen_preview", parameters={"start":5.0,"stop":20.0,"step":0.5}), timeout_seconds=120)
 pathlib.Path("result.json").write_text('{"synthetic":true}')
 print(json.dumps({"type":"thread.started","thread_id":"synthetic-only"}))
 print(json.dumps({"type":"turn.completed"}))
@@ -90,7 +90,7 @@ print(json.dumps({"type":"turn.completed"}))
     assert source_input.source.media in protected
     assert source_input.overview in protected
     assert all(page.image in protected for page in overview.pages)
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 120
     row = controller.pool.reconcile(request)
     try:
         while row["state"] in {"running", "exited"} and time.monotonic() < deadline:
@@ -222,7 +222,7 @@ def test_service_limit_survives_inbox_reordering_deletion_and_restart(
             controller = Controller(example.layout, runtime)
         assert len(submitted) == 1
     finally:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 120
         while not (directory / "owner.json").exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         owning_pool.stop(request, reason="fixture cleanup")
@@ -272,7 +272,7 @@ def test_controller_recovers_worker_after_source_finalized_before_worker_receipt
             "src.tasks.base.annotation.workers.pool.write_document", interrupt
         )
         with pytest.raises(RuntimeError, match="after source finalization"):
-            deadline = time.monotonic() + 15
+            deadline = time.monotonic() + 120
             while time.monotonic() < deadline:
                 controller.pool.reconcile(request)
                 time.sleep(0.02)

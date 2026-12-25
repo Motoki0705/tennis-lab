@@ -30,8 +30,25 @@ NHT_TINYCUDANN_REQUIREMENT = (
     "@749dd70c5afc5a9dadb85e5652ed65d55e0ba187#subdirectory=bindings/torch"
 )
 DEFAULT_BASE = "origin/main"
-DEFAULT_LINT_PATHS = ("src", "tests", ".spin")
+DEFAULT_LINT_PATHS = ("src", "tests", "scripts", ".agents", ".spin")
 DEFAULT_TYPECHECK_PATHS = ("src", "tests", ".spin/cmds.py")
+CROSS_MODULE_PATHS = ("src", "tests")
+# Names, attributes and arguments that do not exist fail whenever the line runs. Value
+# types (arg-type, assignment, index, union-attr, ...) are left out: most reports there
+# are local variables reused for another type, not mistakes.
+CROSS_MODULE_ERROR_CODES = frozenset(
+    {
+        "abstract",
+        "attr-defined",
+        "call-arg",
+        "call-overload",
+        "name-defined",
+        "override",
+        "typeddict-item",
+        "typeddict-unknown-key",
+        "used-before-def",
+    }
+)
 CI_MARKER_EXPRESSION = "not local_data and not cuda and not postgres"
 UNIT_MARKER_EXPRESSION = (
     f"{CI_MARKER_EXPRESSION} and not system_deps and not integration and not e2e"
@@ -110,6 +127,10 @@ def _run_lint(paths: Sequence[str], *, fix: bool = False) -> None:
     _run(command)
 
 
+def _run_import_check() -> None:
+    _run([sys.executable, "-m", "scripts.check_imports"])
+
+
 def _run_typecheck(paths: Sequence[str]) -> None:
     _run(
         [
@@ -118,6 +139,30 @@ def _run_typecheck(paths: Sequence[str]) -> None:
             "mypy",
             "--follow-imports=skip",
             *paths,
+        ]
+    )
+
+
+def _run_cross_module_typecheck() -> None:
+    # Imported here because the other commands also run without mypy installed.
+    from mypy.errorcodes import error_codes
+
+    unknown = CROSS_MODULE_ERROR_CODES - error_codes.keys()
+    if unknown:
+        raise click.ClickException(f"mypy has no error code {', '.join(sorted(unknown))}")
+    _run(
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--num-workers=4",
+            # The commit hook uses other options, which would invalidate a shared cache.
+            "--cache-dir=.mypy_cache/cross-module",
+            *(
+                f"--disable-error-code={code}"
+                for code in sorted(error_codes.keys() - CROSS_MODULE_ERROR_CODES)
+            ),
+            *CROSS_MODULE_PATHS,
         ]
     )
 
@@ -502,7 +547,10 @@ def _validate_nht_public_commands() -> None:
     type=click.Path(exists=True, path_type=Path),
 )
 def lint(fix: bool, changed: bool, base: str, paths: tuple[Path, ...]) -> None:
-    """Run Ruff on the source, tests, and developer commands."""
+    """Run Ruff on the source, tests, scripts, and developer commands.
+
+    Without PATHS or --changed, also reject imports of repository names that do not exist.
+    """
     if changed and paths:
         raise click.UsageError("PATHS and --changed cannot be used together.")
     selected = (
@@ -514,6 +562,8 @@ def lint(fix: bool, changed: bool, base: str, paths: tuple[Path, ...]) -> None:
         click.echo("No changed Python files to lint.")
         return
     _run_lint(selected, fix=fix)
+    if not changed and not paths:
+        _run_import_check()
 
 
 @click.command()
@@ -524,20 +574,32 @@ def lint(fix: bool, changed: bool, base: str, paths: tuple[Path, ...]) -> None:
     help="Check the complete source and test trees, including existing debt.",
 )
 @click.option(
+    "--cross-module",
+    is_flag=True,
+    help="Follow imports through src and tests, and report only names, attributes and arguments that do not match.",
+)
+@click.option(
     "--base",
     default=DEFAULT_BASE,
     show_default=True,
-    help="Git revision used when neither PATHS nor --all is given.",
+    help="Git revision used when neither PATHS, --all nor --cross-module is given.",
 )
 @click.argument(
     "paths",
     nargs=-1,
     type=click.Path(exists=True, path_type=Path),
 )
-def typecheck(all_files: bool, base: str, paths: tuple[Path, ...]) -> None:
+def typecheck(
+    all_files: bool, cross_module: bool, base: str, paths: tuple[Path, ...]
+) -> None:
     """Run mypy on explicit paths or Python files changed from a Git base."""
-    if all_files and paths:
-        raise click.UsageError("PATHS and --all cannot be used together.")
+    if all_files + cross_module + bool(paths) > 1:
+        raise click.UsageError(
+            "PATHS, --all and --cross-module cannot be used together."
+        )
+    if cross_module:
+        _run_cross_module_typecheck()
+        return
     if paths:
         selected = tuple(str(path) for path in paths)
     elif all_files:

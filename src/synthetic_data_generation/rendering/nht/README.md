@@ -3,7 +3,7 @@
 [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
 `NHTRenderClient` consumes only `nht-render` public files. Request/result schemas
-and the CUDA runtime belong to [NHT](../../../../third_party/nht/README.md#standard-renderer).
+and the CUDA runtime belong to [NHT](https://github.com/Motoki0705/neural-harmonic-textures/blob/main/README.md#standard-renderer).
 The semantics below describe the adopted B00–B03 exports with view encoding enabled.
 
 `rgb.npy` is float32 decoded RGB in the training-image encoding. The current

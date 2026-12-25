@@ -20,9 +20,7 @@ if TYPE_CHECKING:
         BaseDatasetWriter,
         CameraSelection,
         ChunkGenerator,
-        ChunkInfo,
         ChunkManager,
-        ChunkState,
         Scene,
         SceneDataContractError,
         SceneDatasetBase,
@@ -31,7 +29,7 @@ if TYPE_CHECKING:
         TemporalWindow,
     )
     from src.tasks.base.inference.predictor import BasePredictor
-    from src.tasks.base.training import BaseLightningModule, ChunkRotationCallback
+    from src.tasks.base.training import BaseLightningModule
 
 
 __all__ = [
@@ -44,10 +42,7 @@ __all__ = [
     "BaseTrainingConfig",
     "CameraSelection",
     "ChunkGenerator",
-    "ChunkInfo",
     "ChunkManager",
-    "ChunkRotationCallback",
-    "ChunkState",
     "ChunkDataConfig",
     "CompileConfig",
     "Scene",
@@ -80,9 +75,7 @@ _MODULES = {
             "BaseDatasetWriter",
             "CameraSelection",
             "ChunkGenerator",
-            "ChunkInfo",
             "ChunkManager",
-            "ChunkState",
             "Scene",
             "SceneDataContractError",
             "SceneDatasetBase",
@@ -94,7 +87,6 @@ _MODULES = {
     ),
     "BasePredictor": "inference.predictor",
     "BaseLightningModule": "training",
-    "ChunkRotationCallback": "training",
 }
 
 

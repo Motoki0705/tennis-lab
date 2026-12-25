@@ -63,6 +63,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 v3 simfix からの uniform 物理prior fine-tune (smoothness 0.6 / gravity 0.30)。in-dist では Y error を 1.615→1.539m に小改善し、real clip では Y jerk を 0.322→0.107 (-67%) まで削る。一方で X error が 0.511→0.865m に悪化し、重力曲率も -0.0097→-0.0033 と平坦化したため採用は保留。
 

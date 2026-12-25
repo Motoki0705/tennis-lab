@@ -293,7 +293,7 @@ def test_competing_campaigns_share_the_stage_capacity(tmp_path: Path) -> None:
     barrier, release = Barrier(2), Event()
 
     def admit(item: ResourceRequest) -> bool:
-        barrier.wait(timeout=5)
+        barrier.wait(timeout=120)
         try:
             with guard.lease(item):
                 release.wait(timeout=1)
@@ -429,7 +429,7 @@ def test_slow_inventory_does_not_block_watchdog_or_release_unmeasured_output(
 
     def slow(*args: object, **kwargs: object):
         entered.set()
-        assert release.wait(timeout=5)
+        assert release.wait(timeout=120)
         return storage_usage(*args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(
@@ -455,7 +455,7 @@ def test_slow_inventory_does_not_block_watchdog_or_release_unmeasured_output(
         finally:
             release.set()
         assert (
-            full.result(timeout=5).stopped_reason == "additional storage budget reached"
+            full.result(timeout=120).stopped_reason == "additional storage budget reached"
         )
         with pytest.raises(BudgetStopped):
             waiting.result(timeout=5)

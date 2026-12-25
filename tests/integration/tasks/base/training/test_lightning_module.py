@@ -11,6 +11,7 @@ import torch
 from tests.support.tasks.base.training.lightning_module_fixtures import (
     _config,
     _TinyModule,
+    attach_trainer,
 )
 
 
@@ -24,6 +25,7 @@ def test_save_test_predictions_uses_configured_run_location(
 
     m = _PredModule(_config(artifact_root=tmp_path))
     monkeypatch.delenv("TENNIS_REPRO_DIR", raising=False)
+    _trainer = attach_trainer(m)
     m._reset_test_prediction_buffer()
 
     # two batches of differing time length to exercise padding
@@ -58,6 +60,7 @@ def test_save_test_predictions_isolated_between_queue_repro_dirs(
 
     artifact_root = tmp_path / "artifacts"
     module = _PredModule(_config(artifact_root=artifact_root))
+    _trainer = attach_trainer(module)
     repro_dirs = (tmp_path / "queue-a", tmp_path / "queue-b")
 
     saved_paths: list[Path] = []
@@ -93,6 +96,7 @@ def test_saved_padding_excludes_short_batch_tail(
 
     monkeypatch.delenv("TENNIS_REPRO_DIR", raising=False)
     module = PredModule(_config(artifact_root=tmp_path))
+    _trainer = attach_trainer(module)
     for length in (2, 4):
         module.collect_test_predictions(
             None,

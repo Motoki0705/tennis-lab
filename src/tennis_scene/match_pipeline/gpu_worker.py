@@ -1,4 +1,4 @@
-"""Private entry point for a single queue-owned GPU stage."""
+"""Private entry point for one GPU stage of the training queue or of a GPU job."""
 
 from __future__ import annotations
 
@@ -13,22 +13,19 @@ from pathlib import Path
 from typing import Any
 
 from src.utils.io import write_json_atomic
-from src.utils.training_queue import NEW_NAME, regular
+from src.utils.training_queue import NEW_NAME, regular, state_values
 
 from .deadline import record_timeout
-from .gpu_queue import (
-    BOOT_ID,
-    GPU_WORKER_ARGS,
-    GPUStage,
-    attempt_key,
-    execution_path,
-    job_state,
-    result_path,
-)
+from .gpu_job import allocated_job
+from .gpu_queue import GPU_WORKER_ARGS, GPUStage, attempt_key, result_path
 from .progress import StageResult
 
 
 def _require_allocation(request: dict[str, Any]) -> str:
+    if "gpu_job" in request:
+        if (job := allocated_job()) != request["gpu_job"]:
+            raise ValueError("GPU stage was requested by a different GPU job")
+        return job
     queue, attempt = Path(request["queue"]), request["attempt"]
     job = os.environ.get("TENNIS_RUN_ID", "") + ".job"
     if not NEW_NAME.fullmatch(job) or not re.fullmatch(r"[0-9a-f]{32}", attempt):
@@ -39,7 +36,7 @@ def _require_allocation(request: dict[str, Any]) -> str:
         / "registrations"
         / (sha256(attempt_key(attempt).encode()).hexdigest() + ".receipt")
     )
-    state = job_state(queue, job)
+    state = state_values(queue, job)
     if (
         not regular(registration)
         or registration.read_text().split()[1:] != [job]
@@ -56,7 +53,7 @@ def _require_allocation(request: dict[str, Any]) -> str:
 def execute_stage(
     stage: GPUStage, workspace: Path, payload: dict[str, Any]
 ) -> StageResult:
-    # This import and all model loads occur only after validating queue ownership.
+    # This import and all model loads occur only after validating the GPU allocation.
     from omegaconf import OmegaConf
 
     from src.tasks.base.annotation.reproducibility import checkout_identity
@@ -128,11 +125,6 @@ def run_worker(
         request = json.loads(contents)
         stage = GPUStage(request["stage"])
         job = _require_allocation(request)
-        if not compute:
-            write_json_atomic(
-                execution_path(launch, request),
-                {"job": job, "boot_id": BOOT_ID.read_text().strip()},
-            )
     except (OSError, ValueError, KeyError) as error:
         print(error, file=sys.stderr, flush=True)
         return 2
@@ -153,8 +145,8 @@ def run_worker(
             return 1
         return 0
 
-    # The subprocess stays in the queue's process group, including on timeout.
-    # The queue proves teardown of that group before publishing completion.
+    # The subprocess stays in the process group of this worker, including on timeout.
+    # The queue or the GPU job ends that group before it reports the stage.
     limit = request["deadline_seconds"]
     try:
         code = subprocess.run(

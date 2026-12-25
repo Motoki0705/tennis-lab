@@ -309,18 +309,21 @@ def main() -> None:
         )
         return
     if args.command == "render":
-        paths = []
+        versions = []
         for request_path in args.request:
             request = read_json(request_path)
             backend = LocalNHTRenderer(
                 root, fingerprint=request["renderer"], batch_size=args.batch_size
             )
             published_path = execute_request(root, request_path, backend)
-            paths.append(str(published_path))
+            versions.append(str(published_path))
             print(f"published {published_path}", flush=True)
         (root / "review-catalog.json").write_bytes(
             canonical_bytes(
-                {"schema": "court_scale_review_catalog_v1", "dataset_versions": paths}
+                {
+                    "schema": "court_scale_review_catalog_v1",
+                    "dataset_versions": versions,
+                }
             )
         )
         return

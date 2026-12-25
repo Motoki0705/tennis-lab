@@ -423,7 +423,7 @@ workerの再試行は、`RecoveryInput(plan, reason, operation)` を固定root�
 | `continue_review` | 既存WorkRequest参照、`after_attempt`、`max_attempts`。最新attemptが検証済みframeを増やした `deferred` / `timed_out` のレビューだけを `ready` に戻す。processは起動しない |
 | `resume_workers` | quota等で止まった当該campaignのworker受付を再開。資源stopは解除しない |
 | `cancel_pending_stage` | 未起動stageの `launch` 参照。理由を残して予約を取消す。稼働中stageは対象外 |
-| `reopen_incomplete_screening` | `request`・`after_attempt`・`selection` を固定。未応答/失敗の画像要求が残る、準備前の誤確定selectionだけを保留へ戻す |
+| `reopen_incomplete_screening` | `request`・`after_attempt`・`selection` を固定。未応答/失敗の画像要求が残る、準備前の誤確定selectionだけを保留へ戻す。clipを1本でも公開した後は拒否するので、準備を再開する |
 | `observe_host_space` | 認可記録と結んだ `ObservedHostSpacePolicy` の参照。間接host mountの予約控除を実空き監視へ変更し、下限到達時は実行中の所有処理も停止する |
 
 再試行理由と結果を不変保存し、同じ要求の再送は結果を返す。worker開始後、結果保存前に親が

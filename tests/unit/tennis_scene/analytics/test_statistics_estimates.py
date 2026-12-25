@@ -6,15 +6,21 @@ import pytest
 
 from src.tennis_scene.analytics.ingest.match_reader import inactive_ball_intervals
 from src.tennis_scene.analytics.input_policy import InputPolicy
-from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
+from src.tennis_scene.analytics.shot_analysis import SHOT_MISS_RESULTS
+from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_cells import Cell
 from src.tennis_scene.analytics.statistics_estimates import (
     EstimatedInput,
     compare_holds,
     estimate_records,
 )
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
-from tests.support.tennis_scene.analytics_statistics import MatchFixture
+from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+from tests.support.tennis_scene.analytics_statistics import (
+    FIXTURE_GT_SHA256,
+    MatchFixture,
+)
 
 
 def _cell(cells: list[Cell], metric: str, team: str, **bins: str) -> Cell:
@@ -57,6 +63,54 @@ def test_best_estimate_admits_contacts_and_keeps_the_remaining_geometry_hold() -
     }
     assert generate(policy) == strict
     assert strict.record.filters["confirmation_evidence"]["estimated_input_count"] == 0
+
+
+@pytest.mark.parametrize(("cause", "detail", "later_contact", "missed", "net", "known"), [
+    ("net_error", None, False, 1, 1, 2),
+    # The opponent taps the dead ball. That contact does not show that the shot was returned.
+    ("net_error", None, True, 0, 0, 1),
+    ("other", "failed_to_clear_no_net", True, 0, 0, 1),
+    # The review ends the point on another act, so the opponent did play this shot.
+    ("other", "player_touched_net", True, 0, 0, 2),
+])
+def test_displayed_miss_rates_count_the_lost_shot_and_the_returned_shots_before_it(
+    cause: str, detail: str | None, later_contact: bool, missed: int, net: int, known: int,
+) -> None:
+    # serve A, forehand B, forehand A, and the forehand B that ends the point.
+    # No landing was observed, so each result is known only through the play that follows.
+    fixture = MatchFixture()
+    point = fixture.point(fixture.clip(), winner="A", score_source="projects_json")
+    serve = fixture.event(point, 10, "serve_overhead", -1)
+    fixture.attribute_to(serve, "A")
+    shots = [fixture.event(point, frame, "groundstroke_forehand", side) for frame, side in ((25, 1), (40, -1), (55, 1))]
+    for shot, team in zip(shots, ("B", "A", "B"), strict=True):
+        fixture.attribute_to(shot, team)  # type: ignore[arg-type]
+        fixture.geometry(shot, quality_json={"landing_region": "opponent_half"})
+    if later_contact:
+        fixture.attribute_to(fixture.event(point, 70, "volley_forehand", -1), "A")
+    fixture.gt_release()
+    fixture.gt_label(point, cause, shots[-1], source="human_reviewed", detail=detail)
+    policy = InputPolicy.for_mode("gt", outcome_gt=OutcomeGtPolicy(FIXTURE_GT_SHA256, ("human_reviewed",), "high"))
+    ledger = fixture.ledger(policy)
+
+    def rates(reading: InputPolicy) -> dict[str, tuple[int, int, int]]:
+        _, cells = aggregate_statistics(fixture.tables, input_policy=reading, ledger=ledger, generation="test")
+        found = {}
+        for metric in SHOT_MISS_RESULTS:
+            cell = _cell(cells, metric, "B", stroke="forehand")
+            # The strict value leaves both shots out: each was confirmed through its own result.
+            assert cell.record.value is None
+            assert cell.record.excluded_by_reason["outcome_dependent_confirmation"] == 2
+            shown = cell.record.filters["confirmation_evidence"]["practical_estimate"]
+            found[metric] = (shown["numerator"], shown["denominator"], shown["estimated_count"])
+        return found
+
+    assert rates(replace(policy, best_estimate=True)) == {
+        "shot.miss_rate": (missed, known, known), "shot.net_error_rate": (net, known, known),
+        "shot.out_long_rate": (0, known, known), "shot.out_wide_rate": (0, known, known),
+        "shot.out_both_rate": (0, known, known),
+    }
+    assert rates(policy) == dict.fromkeys(SHOT_MISS_RESULTS, (0, 0, 0))
 
 
 def test_coverage_and_unreviewed_errors_are_exclusions_without_erasing_truncation() -> None:

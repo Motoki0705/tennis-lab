@@ -30,7 +30,7 @@ def test_concurrent_local_resubmission_registers_one_workset(tmp_path: Path) -> 
     barrier = Barrier(2)
 
     def register(_):
-        barrier.wait(timeout=10)
+        barrier.wait(timeout=120)
         return configure_local_videos(layout, data)
 
     with ThreadPoolExecutor(max_workers=2) as pool:

@@ -27,6 +27,8 @@ tags:
 
 ## まとめ
 
+**訂正（2026-12-24）:** 全runがchunkを一度も読まず、固定データだけで学習していた。同じデータどうしなので、この比較と結論は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 共有 trunk + readout 分離（pose←cam0 / rot←cam1, `multiview_axial_camtoken`, S=0/H=12）上で `loss.position_weight` を 1→4→8 と振った ablation。共通プロトコルは canonical_rot / chunked_multiview_sequence_bs8 / batch=8 / seq_len[64,256] / 200ep / early-stop OFF。
 
 | run | posw | 位置m (mean/med) | 回転° (mean/med) | 位置@0.5m | 角@15° |

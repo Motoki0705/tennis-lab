@@ -45,11 +45,13 @@ def relative_path(value: str) -> str:
 
 
 class SkillDriveFiles:
-    """No overwrite, deletion, or independent rclone command construction."""
+    """No overwrite, no deletion, and no access to Drive other than the skill's."""
 
     def __init__(self, drive_path: str) -> None:
         self.drive_path = relative_path(drive_path)
-        if not self.drive_path.startswith("data/synthetic_data_generation/court-scale/"):
+        if not self.drive_path.startswith(
+            "data/synthetic_data_generation/court-scale/"
+        ):
             raise ValueError(
                 "Choose a new generated dataset path under data/synthetic_data_generation/court-scale/."
             )
@@ -57,7 +59,7 @@ class SkillDriveFiles:
         if not config:
             raise ValueError("Set RCLONE_CONFIG explicitly before using Drive.")
         self.script = PROJECT_ROOT / ".agents/skills/tennis-drive/scripts/drive.py"
-        # resolve() is the skill library's duplicate-name-aware, optional lookup.
+        # locate() refuses a name that exists twice, unlike a search by name.
         name = "_court_scale_drive_core"
         if name not in sys.modules:
             spec = importlib.util.spec_from_file_location(
@@ -71,10 +73,8 @@ class SkillDriveFiles:
         self.remote_root = os.environ.get(
             "TENNIS_LAB_DRIVE_REMOTE", core.DEFAULT_REMOTE_ROOT
         )
-        self.backend = core.RcloneBackend(
-            remote_root=self.remote_root,
-            executable=os.environ.get("RCLONE_BIN", "rclone"),
-            config_path=Path(config),
+        self.backend = core.DriveBackend(
+            remote_root=self.remote_root, config_path=Path(config)
         )
 
     def _path(self, relative: str) -> str:
@@ -89,42 +89,36 @@ class SkillDriveFiles:
                 self.remote_root,
                 *args,
             ],
-            check=True,
+            check=False,
             text=True,
             stdout=subprocess.PIPE,
         )
         value = json.loads(result.stdout)
         if not isinstance(value, dict) or value.get("schema_version") != 1:
             raise ValueError("Unexpected tennis-drive CLI result schema.")
+        if result.returncode != 0:
+            raise ValueError(f"tennis-drive {args[0]} failed: {value.get('error')}")
         return value
 
+    def _transfer(self, *args: str) -> dict[str, Any]:
+        result = self._call(*args)
+        if result.get("status") != "completed" or result.get("verified") is not True:
+            raise ValueError(f"Drive {args[0]} was not verified.")
+        return result
+
     def exists(self, relative: str) -> bool:
-        return self.backend.resolve(self._path(relative), must_exist=False) is not None
+        return bool(self.backend.locate(self._path(relative)).exists)
 
     def put(self, local: Path, relative: str) -> dict[str, Any]:
+        """Upload one immutable file; the CLI refuses existing different bytes."""
         path = self._path(relative)
-        if self.exists(relative):
-            result = self._call("verify", str(local), path, "--download")
-            if result.get("matches") is not True:
-                raise ValueError(
-                    "Existing Drive bytes conflict with the immutable output."
-                )
-        else:
-            result = self._call("upload", str(local), path, "--verify")
-            if (
-                result.get("status") != "completed"
-                or result.get("verified") is not True
-            ):
-                raise ValueError("Drive upload was not verified.")
-        info = self._call("inspect", path, "--metadata-only")
-        if not info.get("id"):
+        result = self._transfer("upload", str(local), path)
+        if not result.get("id"):
             raise ValueError("Drive did not return an output file ID.")
-        return {"path": path, "id": info["id"], "verified": True}
+        return {"path": path, "id": result["id"], "verified": True}
 
     def get(self, relative: str, local: Path) -> None:
-        result = self._call("download", self._path(relative), str(local), "--verify")
-        if result.get("status") != "completed" or result.get("verified") is not True:
-            raise ValueError("Drive download was not verified.")
+        self._transfer("download", self._path(relative), str(local))
 
 
 def tree_files(root: Path, directory: Path) -> list[str]:
@@ -157,7 +151,7 @@ class BundleStore:
         with tempfile.TemporaryDirectory(dir=self.scratch) as temporary:
             local = Path(temporary) / "receipt.json"
             self.remote.get(relative, local)
-            value = read_json(local)
+            value: dict[str, Any] = read_json(local)
         if value.get("schema") != "court_scale_durable_bundle_v1":
             raise ValueError("Unknown durable bundle receipt schema.")
         return value

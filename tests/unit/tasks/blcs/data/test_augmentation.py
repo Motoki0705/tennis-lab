@@ -5,11 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import cast
 
+import pytest
 import torch
+from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
+from src.tasks.blcs.configuration import validate_training_boundary
 from src.tasks.blcs.data.augmentation import BLCSBallObservationAugmentation
 from src.tasks.blcs.data.types import BLCSMultiViewSample
+from src.utils.configuration import SemanticConfigurationError
 
 
 def test_default_augmentation_parses_once_and_preserves_clean_targets() -> None:
@@ -36,3 +40,24 @@ def test_default_augmentation_parses_once_and_preserves_clean_targets() -> None:
     assert torch.isfinite(result["court_kp"]).all()
     assert bool(((result["ball_uv"] >= 0.0) & (result["ball_uv"] <= 1.0)).all())
     assert bool(((result["court_kp"] >= 0.0) & (result["court_kp"] <= 1.0)).all())
+
+
+def test_turning_clean_targets_off_is_rejected() -> None:
+    config = OmegaConf.load(Path("src/tasks/blcs/configs/data/_augmentation.yaml"))
+    config.augmentation.preserve_clean_targets = False
+
+    with pytest.raises(SemanticConfigurationError, match="must be true"):
+        BLCSBallObservationAugmentation(config.augmentation)
+
+
+def test_training_refuses_to_start_with_clean_targets_off(tmp_path: Path) -> None:
+    config_dir = Path("src/tasks/blcs/configs").resolve()
+    with initialize_config_dir(config_dir=str(config_dir), version_base="1.3"):
+        config = compose(
+            config_name="train", overrides=[f"paths.data_root={tmp_path}"]
+        )
+    validate_training_boundary(config)
+
+    config.data.augmentation.preserve_clean_targets = False
+    with pytest.raises(SemanticConfigurationError, match="must be true"):
+        validate_training_boundary(config)

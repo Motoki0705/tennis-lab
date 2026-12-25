@@ -83,6 +83,21 @@ def test_train_loader_shuffles_and_drops_last(tmp_path: Path) -> None:
     assert train_loader.batch_size == 2
 
 
+def test_train_loader_rejects_a_split_smaller_than_one_batch(tmp_path: Path) -> None:
+    """The last incomplete batch is dropped, so 32 scenes give no batch of 33."""
+    root = _make_scene_root(tmp_path, splits=("train", "val"))
+    exact = _DM(_config(root, batch_size=32))
+    exact.setup("fit")
+    assert len(exact.train_dataloader()) == 1
+
+    short = _DM(_config(root, batch_size=33))
+    short.setup("fit")
+    with pytest.raises(ValueError, match=r"32 samples.*batch_size=33"):
+        short.train_dataloader()
+    # Evaluation keeps the incomplete batch, so a small split is valid there.
+    assert len(short.val_dataloader()) == 1
+
+
 def test_train_shuffle_replays_between_process_equivalent_modules(
     tmp_path: Path,
 ) -> None:

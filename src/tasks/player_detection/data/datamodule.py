@@ -7,6 +7,7 @@ import json
 import torch
 from torch.utils.data import DataLoader, RandomSampler
 
+from src.tasks.base.data.datamodule import require_train_batches
 from src.tasks.base.data.loader_state import LoaderRNGDataModule
 from src.tasks.player_detection.configuration import PlayerDataConfig
 from src.tasks.player_detection.data.detection_dataset import (
@@ -90,7 +91,7 @@ class PlayerDetectionDataModule(LoaderRNGDataModule):
                 "data.train_samples_per_epoch exceeds the train pool "
                 f"({self.config.train_samples_per_epoch} > {len(dataset)})"
             )
-        return DataLoader(
+        loader = DataLoader(
             dataset,
             batch_size=self.config.batch_size,
             sampler=RandomSampler(
@@ -106,6 +107,7 @@ class PlayerDetectionDataModule(LoaderRNGDataModule):
             generator=self.loader_generator("train"),
             persistent_workers=self.config.num_workers > 0,
         )
+        return require_train_batches(loader)
 
     def val_dataloader(self) -> DataLoader[object]:
         return self._eval_loader("val")

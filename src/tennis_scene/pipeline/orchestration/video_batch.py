@@ -188,21 +188,17 @@ def run_video_batch(match_directory: Path, orchestrator: TennisSceneOrchestrator
     cfg = orchestrator.config
     linking = cfg.player_identity_linking
     batching = BatchConfig() if batching is None else batching
-    if batching.enabled and (cfg.people.uses_tensorrt or cfg.people.uses_alternative_models):
-        runtime = cfg.people.runtime
-        detector = cfg.people.detector_runtime
-        pose = cfg.people.pose_runtime
-        sizes = {
-            name: size
-            for name, size, engines in (
-                ("dino", detector.batch_size, detector.engines or cfg.people.detector == "rfdetr-l"),
-                ("vitpose", pose.batch_size, pose.engines or cfg.people.pose == "rtmpose-x"),
-                ("clip", runtime.clip_reid.batch_size, runtime.clip_reid.backend.engines),
-                ("hmr2", runtime.hmr2.batch_size, runtime.hmr2.backend.engines),
-            )
-            if engines
+    if batching.enabled:
+        people = cfg.people
+        # An engine was built for its configured batch, which the shared sizes cannot change.
+        fixed = {
+            "dino": people.detector_runtime.engines or people.detector == "rfdetr-l",
+            "vitpose": people.pose_runtime.engines or people.pose == "rtmpose-x",
+            "clip": people.runtime.clip_reid.backend.engines,
+            "hmr2": people.runtime.hmr2.backend.engines,
         }
-        batching = replace(batching, sizes=replace(batching.sizes, **sizes))
+        batching = replace(batching, sizes=replace(
+            batching.sizes, **{name: size for name, size in people.batch_sizes.items() if fixed[name]}))
     store_cache = ClipStoreCache(batching.store_cache_bytes)
     if cfg.max_frames is not None or cfg.direct_annotation is not None:
         raise ValueError("Video batches require complete clips and the model pipeline")
@@ -283,7 +279,7 @@ def run_video_batch(match_directory: Path, orchestrator: TennisSceneOrchestrator
                 video_court = orchestrator.prepare_video_court()
                 if video_court is not None:
                     for clip in prepared:
-                        video_court.bind(clip.media.source)
+                        video_court.check_source(clip.media.source)
                     progress.document["video_court"] = {
                         "artifact_digest": video_court.digest, "cameras": video_court.manifest["cameras"],
                         "unobservable_policy": cfg.video_court_unobservable_policy,

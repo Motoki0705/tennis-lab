@@ -16,6 +16,8 @@ LATTE-MV にはほかに教師がないため、選択肢は `positive` だけ�
 指定は全 split に適用し、他の出自では指定を拒否します。
 Meiji の `recording_kinds` は `[3cam]`、`[4cam]`、`[3cam, 4cam]` から選べます。省略時は両方です。
 任意の `recording_ids`、`clip_ids` は収録 ID・完全な clip ID のリストです。指定した ID が揃わないときは停止します。
+`clip_ids` を指定すると、ほかの clip の共有情報（`clip.json`・`events.json`）・注釈・画像は読みません。
+Meiji で一部のカメラだけを指定した場合は、時刻の照合のために同じ場面の残りのカメラの注釈も読みます。
 `clip_limit` は選択後の先頭からの件数で、`clip_ids` と併用できません。
 
 [ConvNeXt の設定](../configs/data/rgb_sequence.yaml) は TrackNet、Meiji 3cam、Web の先頭 1,034 件の順で計 1,300 件です。
@@ -44,15 +46,16 @@ val/test の clip を抽選で増減させることはありません。
 
 ### 画像端の位置教師
 
-[保存座標と元画素](datasets/README.md#保存座標と元画素) の対応に従い、[選択設定](selection.py) の
-`SelectedClip.endpoints` で写し方を選びます。Meiji 4cam と外部4件は各軸の両端の画素中心を対応させます。
+[保存座標と元画素](datasets/README.md#保存座標と元画素) の対応は、[選択設定](selection.py) の
+`SelectedClip.endpoints` で決まります。Meiji 4cam と外部4件は各軸の両端の画素中心を対応させます。
+ConvNeXt の保存画像から入力画像への写し方は、全ての出自で両端の画素中心の対応です。
 
-以下は幅比を使う Web・TrackNet・Meiji 3cam の規則です。画像内の採用点が最終画素中心を超えたときは、
+以下は、元画素との対応に幅比を使う Web・TrackNet・Meiji 3cam の規則です。画像内の採用点が最終画素中心を超えたときは、
 超えた軸だけを最終中心へ寄せます。点の採否と損失の重みは変わりません。
 
-- [ConvNeXt](dataset.py) は保存画像から入力画像へ x を幅の比、y を高さの比で写します。
+- [ConvNeXt](dataset.py) は保存画像から入力画像へ x に `(入力幅 − 1) / (保存幅 − 1)`、y に `(入力高さ − 1) / (保存高さ − 1)` を掛けて写します。
   [heatmap の中心](coordinates.py) は入力画像の最終画素中心までに収め、x は `入力幅 − 1`、y は `入力高さ − 1` で割ります。
-  例えば幅 1280 の x = 1279 は幅 512 で 511.6 となり、中心は 511、正規化後は 1 です。
+  例えば幅 1280 の x = 1279 は幅 512 で 511、正規化後は 1 です。x = 1279.5 は 511.2 となり、中心は 511 に収めます。
   [左右反転](augmentation/spatial.py) のときは反転前に右端を最終中心に寄せ、列 0 に写します。
   拡張なしの `coords` と単一観測点の評価参照には、端へ寄せる前の保存座標を使います。
 - [長系列](windows/plan.py) は保存座標を幅比で元画素に戻し、x は `W−1`、y は `H−1` で割ります（元画像は W×H）。

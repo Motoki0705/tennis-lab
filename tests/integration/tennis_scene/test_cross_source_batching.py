@@ -14,7 +14,12 @@ import numpy as np
 import pytest
 import torch
 
-from src.submodules.models import PersonDetectionResult
+from src.submodules.configuration import RFDetrRuntimeConfig, RTMPoseRuntimeConfig
+from src.submodules.models import (
+    PersonDetectionResult,
+    RFDetrPersonDetector,
+    RTMPoseXPose2D,
+)
 from src.submodules.models.dino.person_detector import DinoPreparedFrame
 from src.tasks.ball_detection.inference.x3d_dpt import X3DDPTPredictor
 from src.tasks.ball_detection.model_io.contracts import (
@@ -63,6 +68,7 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
     NodeKey,
     model_identities,
 )
+from src.tennis_scene.pipeline.runtime.model_assets import PeopleModelConfig
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.utils.inference_recording import InferenceRecorder
@@ -108,6 +114,156 @@ def _drain(adapter: BatchAdapter, model: Any, inputs: dict[NodeKey, Any], size: 
     assert budget.used == 0 and all(job.source is None for job in jobs)
     assert budget.peak <= config.max_working_bytes
     return outputs
+
+
+def _default_people(root: Path) -> PeopleModelConfig:
+    """RF-DETR-L and RTMPose-X, the models that the pipeline uses unless told otherwise."""
+    people = make_people_config(root)
+    runtime = replace(people.runtime, rfdetr_l=RFDetrRuntimeConfig(.3, 2, "fp32", ()),
+                      rtmpose_x=RTMPoseRuntimeConfig(False, 4, "fp32", ()))
+    return replace(people, runtime=runtime, detector="rfdetr-l", pose="rtmpose-x",
+                   rfdetr_checkpoint=root / "rfdetr.pth", rtmpose_checkpoint=root / "rtmpose.pth")
+
+
+@pytest.mark.parametrize("size", [1, 2, 3])
+def test_rfdetr_boxes_return_to_the_frame_that_shows_the_person(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int,
+) -> None:
+    """The network sees a person whose place is the brightness of the picture. Black shows none."""
+    shades = {"cam0": (40, 0, 80, 120), "cam1": (200, 160, 0, 240)}
+    videos = {name: SourceVideo(name, tmp_path / name, name, 4, 30., 255, 60) for name in shades}
+
+    def read(path: Path, *, max_frames: int) -> Iterator[SimpleNamespace]:
+        for frame, shade in enumerate(shades[path.name][:max_frames]):
+            yield SimpleNamespace(index=frame, frame=np.full((60, 255, 3), shade, np.uint8))
+
+    batches: list[int] = []
+
+    def forward(pixels: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        batches.append(len(pixels))
+        shade = pixels[:, 0, 0, 0] * .229 + .485  # of 1, which is also the width of a picture
+        boxes = torch.full((len(pixels), 300, 4), .1)
+        boxes[:, 0, 0] = shade
+        logits = torch.full((len(pixels), 300, 91), -10.)
+        logits[:, 0, 1] = torch.where(shade > .1, 5., -10.)
+        return boxes, logits
+
+    detector = RFDetrPersonDetector(tmp_path / "rfdetr.pth", device="cpu")
+    monkeypatch.setattr(detector, "load", lambda: None)
+    monkeypatch.setattr(detector, "_forward", forward)
+    monkeypatch.setattr(person_detection, "OpenCVVideoFrameReader", read)
+    module = PersonDetectionModule(_default_people(tmp_path))
+    inputs = {("clip", name): person_detection.PersonDetectionInput(video) for name, video in videos.items()}
+    outputs = _drain(module, detector, inputs, size)
+
+    assert batches == {1: [1] * 8, 2: [2] * 4, 3: [3, 3, 2]}[size]
+    for name, seen in shades.items():
+        found = outputs["clip", name]
+        assert np.diff(found.frame_offsets).tolist() == [int(shade > 0) for shade in seen]
+        middle = found.boxes_xyxy[:, [0, 2]].mean(axis=1)
+        np.testing.assert_allclose(middle, [shade for shade in seen if shade], atol=1e-3)
+
+
+@pytest.mark.parametrize("size", [1, 3, 4])
+def test_rtmpose_joints_return_to_the_person_that_the_crop_shows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int,
+) -> None:
+    """The confidence is the brightness of the crop, the place is the middle of the box."""
+    shades = {"cam0": (40, 80), "cam1": (160, 240)}
+    offsets, rows = np.array([0, 2, 2, 3]), np.array([3, 8, 11])  # the second frame is empty
+    boxes: np.ndarray = np.array([[2, 4, 14, 20], [30, 4, 42, 20], [6, 8, 18, 24]], np.float32)
+
+    def read(path: Path, *, max_frames: int, expected_decoder: None) -> Iterator[SimpleNamespace]:
+        first, last = shades[path.name]
+        for frame, shade in enumerate((first, 0, last)[:max_frames]):
+            yield SimpleNamespace(index=frame, frame=np.full((30, 50, 3), shade, np.uint8))
+
+    batches: list[int] = []
+
+    def forward(pixels: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        batches.append(len(pixels))
+        peak = pixels[:, 0, 192, 144] * 58.395 + 123.675
+        x, y = torch.zeros((len(pixels), 26, 576)), torch.zeros((len(pixels), 26, 768))
+        x[:, :, 288] = y[:, :, 384] = peak[:, None]
+        return x, y
+
+    model = RTMPoseXPose2D(tmp_path / "rtmpose.pth", device="cpu", batch_size=4, flip_test=False)
+    monkeypatch.setattr(model, "load", lambda: None)
+    monkeypatch.setattr(model, "_forward", forward)
+    monkeypatch.setattr(person_features, "OpenCVVideoFrameReader", read)
+    module = person_features.PersonPoseFeaturesModule(_default_people(tmp_path))
+    monkeypatch.setattr(module, "cache_identity", lambda: {})
+    inputs = {}
+    for camera, name in enumerate(shades):
+        moved = boxes + np.array([camera, 0, camera, 0], np.float32)
+        found = PersonDetectionOutput(name, offsets, moved, np.ones(3, np.float32), rows)
+        video = SourceVideo(name, tmp_path / name, name, 3, 30., 50, 30)
+        inputs["clip", name] = person_features.PersonFeaturesInput(video, found)
+    outputs = _drain(module, model, inputs, size)
+
+    assert batches == {1: [1] * 6, 3: [3, 3], 4: [4, 2]}[size]
+    for camera, (first, last) in enumerate(shades.values()):
+        keypoints = outputs["clip", f"cam{camera}"].keypoints
+        expected = [[8 + camera, 12, first], [36 + camera, 12, first], [12 + camera, 16, last]]
+        np.testing.assert_allclose(keypoints, np.repeat(np.array(expected)[:, None], 17, axis=1), atol=1e-3)
+
+
+@pytest.mark.parametrize(("held", "groups"), [
+    (0, [["a0", "a1", "a2", "b0"], ["b1", "b2"]]),
+    (20_000_000, [["a0", "a1"], ["a2", "b0"], ["b1", "b2"]]),
+    (90_000_000, [["a0"], ["a1"], ["a2"], ["b0"], ["b1"], ["b2"]]),
+])
+def test_cameras_of_a_clip_share_batches_as_long_as_the_memory_suffices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: int, groups: list[list[str]],
+) -> None:
+    """``held`` is what a source keeps until its end. Four of them may exceed the limit of 100 MB."""
+    shades = {f"{clip}{camera}": 20 * index + 20 for index, (clip, camera) in enumerate(
+        (clip, camera) for clip in "ab" for camera in range(3))}
+    opened: list[list[str]] = []
+
+    class Detector:
+        def predict_prepared_batch(self, frames: Sequence[DinoPreparedFrame]) -> list[PersonDetectionResult]:
+            shown = [round((float(item.pixels[0, 0, 0]) * .229 + .485) * 255) for item in frames]
+            return [PersonDetectionResult(np.array([[0, 0, shade, 1]], np.float32), np.ones(1, np.float32))
+                    for shade in shown]
+
+    class Component(PersonDetectionModule):
+        def model_specs(self) -> dict[str, ModelSpec[Detector]]:
+            return {"detector": ModelSpec("dino", {}, "fake", "cpu", "float32", {}, Detector)}
+
+        def open_batch(self, clip_id: str, inputs: Any, models: Any, memory: SourceMemory) -> Any:
+            if memory.budget.used == 0:
+                opened.append([])
+            opened[-1].append(inputs.video.path.name)
+            memory.reserve(held)
+            return super().open_batch(clip_id, inputs, models, memory)
+
+    def read(path: Path, *, max_frames: int) -> Iterator[SimpleNamespace]:
+        return iter([SimpleNamespace(index=0, frame=np.full((16, 32, 3), shades[path.name], np.uint8))])
+
+    monkeypatch.setattr(person_detection, "OpenCVVideoFrameReader", read)
+    people = make_people_config(tmp_path)
+    runtime = replace(people.runtime, dino_detector=replace(people.runtime.dino_detector, short_side=8, max_long_side=16))
+    component = Component(replace(people, runtime=runtime))
+    settings = {"models": model_identities(component.model_specs(), lambda path: {})}
+    executions = []
+    for clip in "ab":
+        videos = tuple(SourceVideo(f"cam{camera}", tmp_path / f"{clip}{camera}", f"{clip}{camera}", 1, 30., 32, 16)
+                       for camera in range(3))
+        source = ClipSource(clip, videos)
+        nodes = tuple(ComponentNode(f"person_detection/{video.camera_id}", component, component.io,
+                                    PersonDetectionInputAssembler(), {}, AssemblyContext(source, video.camera_id),
+                                    settings, "test") for video in videos)
+        executions.append(ClipExecution(clip, nodes, ClipStore(tmp_path / "scenes" / clip, json_value(source))))
+    executor = PlanExecutor(ExecutionPlan(executions), batching=BatchConfig(
+        enabled=True, sizes=replace(BatchSizes(), dino=4), max_working_bytes=100_000_000))
+    executor.run()
+
+    assert opened == groups
+    assert executor.working_memory.used == 0
+    for (clip, node), reference in executor.plan.references.items():
+        assert reference is not None
+        assert executor.output((clip, node)).boxes_xyxy.tolist() == [[0, 0, shades[clip + node[-1]], 1]]
 
 
 def test_dino_batches_only_compatible_sources_and_preserves_every_frame(
@@ -324,12 +480,12 @@ def test_court_publishes_valid_row_when_another_clip_has_nonfinite_output(
     forwards: list[int] = []
 
     class Court(_StaticPoseModel):
-        def forward(self, images: torch.Tensor, *args: Any, **kwargs: Any) -> CourtModelOutput:
-            forwards.append(len(images))
-            output = super().forward(images, *args, **kwargs)
+        def forward(self, x: torch.Tensor, *args: Any, **kwargs: Any) -> CourtModelOutput:
+            forwards.append(len(x))
+            output = super().forward(x, *args, **kwargs)
             logits = dict(output.dense_logits)
-            logits["kp"] = images.new_zeros((len(images), 14, *images.shape[-2:]))
-            bad = images[:, 0, 0, 0] < 0
+            logits["kp"] = x.new_zeros((len(x), 14, *x.shape[-2:]))
+            bad = x[:, 0, 0, 0] < 0
             assert output.pose is not None
             pose = output.pose.values
             if fault == "line":
@@ -415,12 +571,13 @@ def test_pose_and_clip_keep_sparse_rows_and_invalid_crop_masks(
         name = person_features.CLIP_ENCODER
         input_size = (8, 4)
 
-        def embed(self, pixels: torch.Tensor) -> torch.Tensor:
+        def submit(self, pixels: torch.Tensor) -> Any:
             clip_batches.append(len(pixels))
             embeddings = torch.zeros((len(pixels), 1280))
             embeddings[:, 0] = pixels[:, 0, 0, 0]
             embeddings[:, 1] = 1.
-            return torch.nn.functional.normalize(embeddings, dim=1)
+            result = torch.nn.functional.normalize(embeddings, dim=1)
+            return SimpleNamespace(decode=lambda: result, wait=lambda: None, close=lambda: None)
 
     pose_module = person_features.PersonPoseFeaturesModule(make_people_config(tmp_path))
     appearance = person_features.PersonAppearanceFeaturesModule(fake_encoder_spec(Encoder), capture_frame_sha256=True)

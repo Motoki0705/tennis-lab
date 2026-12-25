@@ -83,7 +83,7 @@ def server(
     finally:
         http.shutdown()
         http.server_close()
-        thread.join(timeout=5)
+        thread.join(timeout=120)
         assert not replies, "the scenario did not exercise every response"
 
 

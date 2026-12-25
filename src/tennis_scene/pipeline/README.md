@@ -84,7 +84,11 @@ nodeを`(clip_id, node名)`で識別する。bindingsは同じclip内のproducer
 異なるclipに同じnode名があってもstoreと依存参照は混ざらない。clip IDとstoreの重複は拒否する。
 `targets`を指定すると、その依存閉包だけを実行する。
 
-`PlanExecutor.run()`は、実行するCPU nodeをspawnで作成したプロセスに渡す。
+`PlanExecutor.run()`は、実行するCPU nodeをCUDAを使わないワーカープロセスに渡す。
+ワーカーは、主プロセスごとに1つの分岐元（`forkserver`）から作る。分岐元は、主プロセスが
+読み込み済みの `src` のモジュールを1回だけ読み込み、ワーカーはそのメモリを共有する（分岐元は主プロセスの終了まで約0.5GBを使う）。
+環境変数は、実行開始時の主プロセスの値を使う。
+主プロセスが強制終了されたときは、ワーカーも処理を打ち切って終了する。
 `InferenceComponent`の実行、cache/load判定、公開と進捗は主プロセスが担当する。
 `select_ready(ready_keys) -> key`で、その時点で実行可能なnodeの選択方針を差し替えられる。
 2ワーカー以上では、空き枠にCPU nodeを先に投入する。その候補内と主プロセスの候補内では、
@@ -103,7 +107,7 @@ cache/load判定は依存artifactが確定してから1回だけ行い、完了�
 シーンを公開するrecipeは、`ClipExecution.scene_node`に終端ノードを指定する。
 `finalize_clip(clip_id)`は、そのclipの必要nodeが完了した時点で、指定ノードの`SceneResult`をexportする。
 終端ノードの宣言と成果物参照が同じ`scene_result`の版を示し、`SceneResult.schema_version`も一致する場合に公開する。
-`run(before_export=validate, on_clip_complete=callback)`は、完成したclipの圧縮と書き出しを
+`run(before_export=validate, on_clip_complete=callback)`は、完成したclipの書き出しを
 CPUワーカーに渡す。主プロセスは入力の再検証とarchiveの採用を済ませたclipから1回ずつ通知する。
 `run(on_clip_complete=callback)`はnodeが完成した時点で通知する。
 通知はcallbackを呼ぶ前に`completion_attempts`へ記録し、成功・失敗とエラー情報を
@@ -131,9 +135,11 @@ dataset入口は`select_dataset_clips`・`resolve_dataset_clip`で選択・manif
 ## 横断バッチの設定
 
 `run_video_batch`の`batching.enabled=true`で、推論componentが`batch_adapter()`を宣言したstageに横断バッチを使う。
-adapterはモデルalias、推論単位の列挙、互換キー、forward、書き戻しを持つ。
+試合pipelineの人物観測（`match_pipeline.geometry.observe`）は、各モデルの設定バッチ数でこの経路を使う。
+adapterはモデルaliasを宣言し、開いたsourceが推論単位の列挙、互換キー、forward、書き戻しを持つ。
 推論単位の宛先はclip・camera・source frameと、該当する検出row、Ballのwindow、HMR2の人物・segmentで決まる。
-同じモデル宣言を持つready nodeを複数clipから優先して開き、sourceごとに順次decodeする。
+同じモデル宣言を持つready nodeのうち、フレーム数が揃う同じclipのcameraを先に、残りの枠で他のclipを開き、
+sourceごとに順次decodeする。
 互換キーごとに有限queueを設け、満杯になったbatchと末尾を処理する。完成したcamera/clipの成果物を順次公開する。
 
 | キー | 初期値 | 単位と制約 |
@@ -144,7 +150,7 @@ adapterはモデルalias、推論単位の列挙、互換キー、forward、書�
 | `batching.sizes.clip` | 16 | 有効な外観crop。元の検出rowにembeddingを書き戻す |
 | `batching.sizes.hmr2` | 4 | 身体view選択済みcrop。cameraごとに連続decodeし、人物・segment・frameへ書き戻す |
 | `batching.sizes.ball` | 1 | 固定長窓のB軸。T軸は元の1clip・1camera内で、backfill、overlap所有窓、gateと平滑化を維持 |
-| `batching.max_sources` | 4 | 同時に開く推論source数。通常はcameraごと、HMR2はclipごとに数える |
+| `batching.max_sources` | 4 | 同時に開く推論source数。通常はcameraごと、HMR2はclipごとに数える。開いたsourceの予約が `max_working_bytes` の3分の1を超えると、残りは次の回に開く |
 | `batching.max_pending_items` | 32 | 互換キー全体でqueueに保持する推論単位数。全モデルのbatch上限以上 |
 | `batching.max_working_bytes` | 3 GiB | decode作業領域、queue内の入力、前後処理、保持中のfeature/evidence、読み出すartifactとSMPL頂点を含む明示的な作業量 |
 | `batching.store_cache_bytes` | 0 | 全clipのClipStoreが共有するLRUのバイト上限。0でディスクから読む |
@@ -155,6 +161,8 @@ CPUは1 clipあたり1件、全体でワーカー数まで投入する。GPUはC
 ready nodeから最大 `max_sources` を開くので、既定では最大8 clipの処理が同時に進む。
 pass内のstage barrierは、そのpassの全clipに対して適用する。
 ワーカーあたりのOMP・MKL・OpenBLAS・Torchのスレッド上限は2、Torchのinter-opとOpenCVは1。
+主プロセスは、宣言されたモデルがすべてGPUで動く間、Torch・OpenCVの演算を1スレッドで計算する。
+短い演算を全コアに分けると、混んだPCでは計算より長く待つため。CPUで推論するモデルがあれば制限しない。
 CUDAはワーカーから隠し、初期化された場合は実行を止める。
 配列はstoreを使って渡し、IPCの宣言・参照・診断はメッセージあたり最大8 MiB。
 親のGPU作業枠とCPU各処理にそれぞれ `max_working_bytes` を適用する。既定の予約上限は計15 GiBで、
@@ -172,20 +180,26 @@ CUDAはワーカーから隠し、初期化された場合は実行を止める�
 ワーカーの計測区間は、主プロセスと共通の単調時計（`perf_counter_ns`）で一時ファイルへ逐次書きし、
 主プロセスが取り込む。IPCには計測区間の件数を返す。 [計測ファイルの仕様](../../utils/inference_recording.md)
 
-DINOとViTPoseでは、CPUワーカー1本が開いている各sourceの次の1件を先読みする。
-個別camera実行では、次の1バッチを先読みする。DINOは動画のdecode・resize・正規化、
-ViTPoseは動画のdecodeと人物cropの作成を先読みする。失敗のない実行では、互換キー、バッチの形状、書き戻す順序を維持する。
-ViTPoseはGPUで反転平均したFP32 heatmapを専用のCUDA streamでpinnedメモリへ転送する。
-次バッチをGPUへ投入してから、前バッチの転送完了を待ってUDP decodeと書き戻しを行う。
-失敗clipの行は投入済みでも破棄する。残るclipへの書き戻しはViTPoseのバッチ不変性に依存する。
-転送中とdecode中を合わせて最大2バッチを保持する。8 crops・COCO17・64×48では、
-pinned heatmapはモデルインスタンスあたり最大3,342,336バイト。GPU上の転送用FP32 heatmapも
-2バッチ分まで同時に使う。
+人物の検出・pose・外観特徴では、sourceごとに専用のスレッド1本がGPU処理と並行して入力を先読みする。
+
+| モデル | 先読みする単位と数 | 先読みする処理 |
+|---|---|---|
+| RF-DETR-L | 3フレーム | decode |
+| DINO | 1フレーム | decode・resize・正規化 |
+| RTMPose-X・ViTPose・CLIP-ReID | 16 crop | decode・人物cropの作成 |
+
+個別camera実行では、DINO・RTMPose-X・ViTPoseの次の1バッチを先読みする。
+失敗のない実行では、互換キー、バッチの形状、書き戻す順序を維持する。
+
+横断バッチでは、DINO以外の3段は、次のバッチをGPUへ投入してから、前のバッチの出力を待って復元と書き戻しを行う
+（[`readback.py`](../../utils/models/readback.py)）。出力は専用のCUDA streamでpinnedメモリへ転送し、
+転送中と復元中を合わせて最大2バッチを保持する。失敗clipの行は投入済みでも破棄する。
+残るclipへの書き戻しは、モデル出力がバッチの組み合わせに依存しないことを前提とする。
+RF-DETR-Lのresizeと正規化、RTMPose-Xの正規化はGPUで行い、CPU実装と同じ値になる。
 
 作業量の上限を超える場合は、その時点の要求量を示して停止する。ViTPoseはflipで増えるcropとheatmap、
 Ballは固定長のrolling window、stack、heatmap、候補patch、camera単位の蓄積配列を見積もる。
-DINOとViTPoseの横断バッチでは、各sourceの先読み1件と、投入済みのViTPoseの各バッチを
-`batching.max_working_bytes` に計上する。
+各sourceの先読み分と、投入済みで未復元のバッチを `batching.max_working_bytes` に計上する。
 X3DではFP32のRGB・MDDと結合後の5チャネル入力の同時保持分を、forward前に窓ごとに予約する。
 720×1280・T32でこの前処理は1窓あたり1,125 MiB。固定3clipの最長356 frameを4 sourceで
 同時に処理すると、B=1の予約は約2.24 GiBに収まる。B=2では約3.69 GiBとなり、上限の明示指定が必要。
@@ -221,9 +235,11 @@ nodeと完成markerの`component_overrides`へ含める。モデル宣言がな�
 runtimeはnodeの成果物settingsに`file_identity`で束縛したSHAを`expected_assets`として受け取り、
 初回借用時もそのSHAと照合する。宣言済み資産の置換・欠落は公開前に停止する。
 開始した計画内でキーを固定し、借用時・初期化直後の資産変更も停止する。
+資産の内容は計画時と読み込みの直前に全量hashし、その間はstatの同一性で変更を調べる。
 Courtはcheckpoint metadataをCPUで読み、同じresolverで解決した外部DINOv3 backboneとrepository内の
 全Python source（相対名と内容SHA）を共有キーと成果物settingsの`external_assets`に含める。
 通常clipの完成markerを照合するpublication identityにも同じCourt資産を含め、外部資産の変更を再利用で見逃さない。
+人物対応の係数は`pipeline.yaml`の外のYAMLから読むため、読み込んだ値をpublication identityの`player_association`に含める。
 cache/loadでも資産の宣言・metadata検証は行うが、推論モデルは構築しない。
 同じ`CourtKPConfig`で構築するnode/clipは`asset_catalog`でmetadataと内容digestを共有する。
 checkpointのCPU metadata読込と全量hashは同じ資産につき各1回。statの変更でcacheを無効にし、
@@ -774,6 +790,7 @@ v2では`scene_assembly`、v3・v4では`scene_assembly`に依存する`event_de
 採用componentが差し替わった時点で旧exportへの公開参照を外す。既存のimmutableなexportファイルは保持し、
 `scene.json`から統合sceneを読む際にも上流artifactの依存鎖が現採用版と一致するか検証する。
 `scene.npz`は派生した統合結果で、component間の受け渡しには使わない。
+大半を占める身体の頂点は圧縮しても9%しか縮まず、読み書きの大半が圧縮と展開の待ちになるため、無圧縮で保存する。
 [`archive.load_scene_result`](../archive.py)に`scene.json`またはstore directoryを指定すると、checksum検証後にその統合結果を読める。
 datasetの完成marker（`annotation.json`）は[`orchestration/dataset_publication.py`](orchestration/dataset_publication.py)が公開し、
 [generate_dataset](../generate_dataset/README.md)がclipごとの呼出しと結果を管理する。

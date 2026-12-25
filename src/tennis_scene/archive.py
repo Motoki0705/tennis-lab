@@ -1,4 +1,4 @@
-"""Compressed NPZ archive I/O for :class:`src.tennis_scene.schema.SceneResult`."""
+"""NPZ archive I/O for :class:`src.tennis_scene.schema.SceneResult`."""
 
 from __future__ import annotations
 
@@ -60,7 +60,11 @@ def _optional_array(
 
 
 def save_scene_result(result: SceneResult, path: str | Path) -> None:
-    """Save a scene result to compressed NPZ plus its mandatory JSON sidecar."""
+    """Save a scene result to an uncompressed NPZ plus its mandatory JSON sidecar.
+
+    Body vertices are nearly all of a scene. Deflate makes them only 9% smaller,
+    and every reader and check would then wait for it.
+    """
     validate_scene_result_arrays(result)
     archive_path = Path(path)
     if archive_path.suffix != ".npz":
@@ -112,7 +116,7 @@ def save_scene_result(result: SceneResult, path: str | Path) -> None:
         if getattr(result, name) is not None
     })
 
-    np.savez_compressed(archive_path, **arrays)
+    np.savez(archive_path, **arrays)
     with _metadata_sidecar_path(archive_path).open("w", encoding="utf-8") as handle:
         handle.write(metadata_text)
 

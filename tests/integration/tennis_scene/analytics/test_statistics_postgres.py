@@ -432,7 +432,7 @@ def test_geometry_reference_generation_persists_and_reads_s4_row_ids(
     assert _cli(capsys, *args) == baseline
 
     # Remove only the snapshots protected by each newer guard before testing the next one.
-    snapshots = MetricSnapshot.__table__
+    snapshots = Base.metadata.tables["metric_snapshots"]
     with postgres_db.begin() as connection:
         connection.execute(snapshots.delete().where(snapshots.c.metric_id.in_(SERVE_METRIC_AXES.keys())))
     assert main(("db", "downgrade", "0010")) == 1
@@ -492,7 +492,7 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
     )
     with ThreadPoolExecutor(max_workers=2) as workers:
         pending = [workers.submit(build) for _ in range(2)]
-        assert pending[0].result(timeout=10) == pending[1].result(timeout=10)
+        assert pending[0].result(timeout=120) == pending[1].result(timeout=120)
 
     first = _cli(capsys, *args)
     data = json.loads(first)

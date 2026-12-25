@@ -10,7 +10,8 @@ Submodules:
 - :mod:`rotation_conversions` — axis-angle / quaternion / matrix / 6D
   conversions (torch, PyTorch3D-compatible).
 - :mod:`keypoints` — pixel <-> normalized keypoint conversions (numpy).
-- :mod:`image_size` — image-dimension arithmetic (short-side resize).
+- :mod:`image_size` — image-dimension arithmetic (short-side resize) and the
+  mapping from a resized image back to its source.
 
 Import from the relevant submodule (e.g.
 ``from src.utils.geometry.angles import angular_error``). The most common

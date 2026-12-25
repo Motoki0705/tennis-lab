@@ -28,7 +28,7 @@ def test_gallery_renderers_keep_gaps_on_the_source_frame_axis(tmp_path: Path, mo
         finally:
             plt.close(fig)
         return path.name
-    monkeypatch.setattr("src.tennis_scene.visualization.review.gallery._save_plot", capture)
+    monkeypatch.setattr("src.tennis_scene.visualization.review.gallery.save_plot", capture)
     valid = np.array([True, True, False, True, False])
     position = np.array([[0., 0., 0.], [1., 1., 1.], [0., 0., 0.], [3., 3., 3.], [0., 0., 0.]])
     review.render_ball_triangulation("ball_triangulation", "", {"ball": {"status": "partial", "trajectory": {

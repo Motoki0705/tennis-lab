@@ -25,10 +25,10 @@ GVHMR型の Early Fusion（カメラ内外パラメータ + 2D COCO17 + CLIFF �
 |---|---|---|---|---:|---|---|
 | **B0** | [000124](../nodes/plcs/000124-run-i2520-b0-multiview-axial-e100-s42.md) | 既存多視点 Axial（3〜5カメラ入力） | `done` (100ep) | 52.2M | `0.458 m` / `41.75°` / `0.249 m` | 参照基準（best ep 99） |
 | **v1 M1** | [000125](../nodes/plcs/000125-run-i2520-v1-m1-mono-htd-collapse-e100-s42.md) | 既定 `loss=monocular_htd` 初回実行 | `done` (負の結果) | 43.6M | `25.316 m` / `9.25°` / `0.361 m` | **CLIFF深度崩壊**（原因特定済み） |
-| **M0** | [000126](../nodes/plcs/000126-run-i2520-v2-m0-mono-gvhmr-base-e100-s42.md) | 単眼GVHMR基本形（v2損失） | `done` (100ep) | 40.0M | `1.165 m` / `17.63°` / `0.252 m` | best ep 64 |
+| **M0** | [000126](../nodes/plcs/000126-run-i2520-v2-m0-mono-gvhmr-base-e100-s42.md) | 単眼GVHMR基本形（v2損失） | `done` (100ep) | 40.0M | `1.165 m` / `17.63°` / `0.252 m` | test の値は最後の重み（best は ep 64） |
 | **M1** | [000127](../nodes/plcs/000127-run-i2520-v2-m1-mono-gvhmr-htd-e100-s42.md) | M0 + Stage A PVA-Heads（v2損失） | `failed` (ep 68停止) | 43.6M | *(ep 59 ckpt を横断評価)* | 1フレーム腕伸展 `torsion_angle` 共線例外 |
 | **A1** | [000128](../nodes/plcs/000128-run-i2520-v2-a1-no-cal-noise-e100-s42.md) | M1 − カメラ校正雑音増強 | `failed` (ep 55停止) | 43.6M | *(ep 54 ckpt を横断評価)* | 同上の1フレーム `torsion_angle` 共線例外 |
-| **A2** | [000129](../nodes/plcs/000129-run-i2520-v2-a2-no-bbox-aug-e100-s42.md) | M1 − 合成bboxゆらぎ増強 | `done` (100ep) | 43.6M | `1.315 m` / `15.88°` / `0.241 m` | best ep 59 |
+| **A2** | [000129](../nodes/plcs/000129-run-i2520-v2-a2-no-bbox-aug-e100-s42.md) | M1 − 合成bboxゆらぎ増強 | `done` (100ep) | 43.6M | `1.315 m` / `15.88°` / `0.241 m` | test の値は最後の重み（best は ep 59） |
 | **A3** | [000130](../nodes/plcs/000130-run-i2520-v2-a3-world3d-only-e100-s42.md) | M1 − canonical/角度損失（World3D主体） | `done` (100ep) | 43.6M | `1.184 m` / `13.06°` / `0.273 m` | `torsion` 例外0回で完走 |
 
 ## 3. 横断評価結果（合成 3 split + 実動画 `meiji_4cam`）

@@ -25,6 +25,10 @@ from src.tasks.base.generate_dataset import (
 from src.tasks.plcs.court_keypoint_contract import plcs_artifact_metadata
 from src.tasks.plcs.data.types import PLCSSceneMeta
 from src.tasks.plcs.generate_dataset.scene_generator import SceneData
+from src.tasks.plcs.position_target import (
+    PELVIS_POSITION_TARGET,
+    POSITION_TARGET_KEY,
+)
 from src.utils.schema.court_normalization import (
     court_coordinate_normalization_metadata,
 )
@@ -295,6 +299,7 @@ class PLCSDatasetWriter(BaseDatasetWriter):
             "court_coordinate_normalization": (
                 court_coordinate_normalization_metadata()
             ),
+            POSITION_TARGET_KEY: PELVIS_POSITION_TARGET,
             "track_instances": scene.track_instances,
             "motion_source_kind": scene.meta.get("motion_source_kind"),
             "motion_source_id": scene.meta.get("motion_source_id"),

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
@@ -20,6 +21,7 @@ from torch import nn
 
 from src.utils.device import resolve_device
 from src.utils.inference_recording import model_action, span
+from src.utils.models.readback import OutputReadbacks, Readback
 from src.utils.models.tensorrt_artifacts import PLAN_FILE, EngineBundle
 from src.utils.models.tensorrt_runtime import TensorRTRunner
 
@@ -170,6 +172,7 @@ class ClipReIDEncoder:
                   device=lambda owner: owner.device)
     def __post_init__(self) -> None:
         self._runner: TensorRTRunner | None = None
+        self._readbacks = OutputReadbacks(resolve_device(self.device), model="CLIP-ReID")
         if self.engine is not None:
             self._runner = TensorRTRunner(self.engine, resolve_device(self.device))
             return
@@ -185,6 +188,11 @@ class ClipReIDEncoder:
         return {"checkpoint": self.checkpoint}
 
     def embed(self, crops: torch.Tensor) -> torch.Tensor:
+        with closing(self.submit(crops)) as pending:
+            return pending.decode()
+
+    def submit(self, crops: torch.Tensor) -> Readback[torch.Tensor]:
+        """Enqueue one batch and return its embeddings to decode in input order."""
         with torch.no_grad():
             with span("transfer", model="CLIP-ReID", operation="input_to_device", device=self.device):
                 pixels = crops.to(self.device)
@@ -197,10 +205,9 @@ class ClipReIDEncoder:
                     else torch.cat(self.model(pixels), dim=-1)
                 )
             del pixels
-        with span("postprocess", model="CLIP-ReID", operation="normalize_features", device=self.device):
-            features = _normalize_embedding_rows(features)
-        with span("transfer", model="CLIP-ReID", operation="output_to_host", device=self.device):
-            return features.cpu()
+            with span("postprocess", model="CLIP-ReID", operation="normalize_features", device=self.device):
+                features = _normalize_embedding_rows(features)
+            return self._readbacks.submit((features,), torch.clone)
 
 
 @dataclass

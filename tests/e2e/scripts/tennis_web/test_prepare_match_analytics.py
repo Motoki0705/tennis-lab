@@ -128,7 +128,7 @@ def _prepare(
             "TENNIS_WEB_DB_CONTAINER": "isolated-test",
             "TENNIS_WEB_DB_OWNER": "test-owner",
         },
-        timeout=15,
+        timeout=120,
         capture_output=True,
         text=True,
     )

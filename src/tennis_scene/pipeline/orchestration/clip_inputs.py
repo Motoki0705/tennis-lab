@@ -10,7 +10,7 @@ from src.tennis_scene.generate_dataset.manifest import DatasetClipRecord
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
-from src.utils.checksum import dual_sha256
+from src.utils.checksum import dual_sha256, files_read_once, hash_files
 
 
 @dataclass(frozen=True)
@@ -18,7 +18,8 @@ class InputSnapshot:
     files: tuple[tuple[Path, str], ...]
 
     def assert_unchanged(self) -> None:
-        if any(dual_sha256(path) != digest for path, digest in self.files):
+        digests = hash_files(path for path, _ in self.files)
+        if any(digests[path] != digest for path, digest in self.files):
             raise ValueError("Clip inputs changed during reconstruction")
 
 
@@ -63,11 +64,18 @@ class PreparedDatasetClip:
     media: SourceInputs
 
 
+@files_read_once()
 def prepare_video_inputs(match_directory: Path, clip_ids: Sequence[str] | None = None
                          ) -> tuple[PreparedDatasetClip, ...]:
     """Freeze and validate the whole match selection before creating outputs."""
+    from src.tennis_scene.generate_dataset.manifest import ClipManifest
+
+    records = select_dataset_clips(match_directory, clip_ids)
+    manifests = [ClipManifest.load(match_directory / record.path) for record in records]
+    # The checks of each clip below find these digests instead of reading the videos.
+    hash_files(manifest.media_path(camera) for manifest in manifests for camera in manifest.camera_ids)
     prepared = []
-    for record in select_dataset_clips(match_directory, clip_ids):
+    for record in records:
         bound = resolve_dataset_clip(match_directory, record)
         if len(set(path.resolve() for path in bound.video_paths)) != len(bound.camera_ids):
             raise ValueError(f"Camera media must be one-to-one: {record.clip_id}")

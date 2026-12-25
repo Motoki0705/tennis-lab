@@ -6,6 +6,7 @@ import logging
 from collections.abc import Generator, Iterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -207,6 +208,11 @@ class BallDetectionModule(InferenceComponent[BallDetectionInput, BallDetectionOu
                 "ball_detection.normalize_imagenet does not match the saved "
                 f"checkpoint preprocessing ({predictor.image_normalization.enabled})."
             )
+        if predictor.image_size_hw != self.config.image_size:
+            raise ValueError(
+                f"ball_detection.image_size {self.config.image_size} does not match the "
+                f"input size of the checkpoint's training {predictor.image_size_hw}."
+            )
         if (predictor.configured_frames, predictor.adapter.spec.in_channels) != (self.config.num_frames, self.config.input_channels):
             raise ValueError("Ball checkpoint channels/T do not match the explicit scene configuration")
         if predictor.adapter.spec.model_name != self.config.model_type:
@@ -267,9 +273,9 @@ class BallDetectionModule(InferenceComponent[BallDetectionInput, BallDetectionOu
             frames: NDArray[np.int64] = np.arange(video.num_frames, dtype=np.int64)
             return self._result(video, frames, *output.finish())
 
-        return BatchSource(units(), write, finish)
+        return BatchSource(units(), partial(self._infer, models=models), write, finish)
 
-    def infer_batch(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
+    def _infer(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
         predictor: BallDetectionPredictor | X3DDPTPredictor = models.borrow(self.batch_alias)
         if predictor.configured_frames != self.config.num_frames:
             raise ValueError("Ball checkpoint window length does not match its declaration")

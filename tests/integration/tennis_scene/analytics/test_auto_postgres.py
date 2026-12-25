@@ -40,6 +40,7 @@ from src.tennis_scene.analytics.events import REFINED_SOURCE, stream_coverage
 from src.tennis_scene.analytics.export import export_records
 from src.tennis_scene.analytics.facts.reader import read_facts
 from src.tennis_scene.analytics.geometry import (
+    DEFINITION_VERSION,
     BallTrajectory,
     FittedRacketContact,
     GeometryEvent,
@@ -53,7 +54,7 @@ from src.tennis_scene.analytics.ingest.projection import project_auto_clip
 from src.tennis_scene.analytics.input_policy import InputPolicy, validate_inputs
 from src.tennis_scene.analytics.point_outcome import auto_point
 from src.tennis_scene.analytics.point_outcome.auto_point import stored_outcome
-from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
+from src.tennis_scene.analytics.point_outcome.rules import RULE_VERSION, PointOutcome
 from src.tennis_scene.analytics.point_outcome.stored import (
     read_persisted_run,
 )
@@ -100,6 +101,41 @@ def _owner(engine: Engine) -> str:
             .returning(teams.c.id)
         )
     return str(owner)
+
+
+def _model_events(pin: str, assemblies: dict[str, str]) -> dict[str, Any]:
+    return {
+        "schema": "analytics_model_events_v1",
+        "source_kind": "model",
+        "producer": "test-detector",
+        "producer_version": "v1",
+        "manifest_sha256": pin,
+        "clips": {
+            clip_id: {
+                "input_sha256": assembly,
+                "coverage": [[8, 64]],
+                "events": [
+                    {
+                        "source_event_id": "hit",
+                        "frame": SERVE,
+                        "kind": "shot",
+                        "subtype": "volley_backhand",
+                        "status": "probable",
+                        "confidence": 0.8,
+                        "statistical_eligible": True,
+                    },
+                    {
+                        "source_event_id": "touch",
+                        "frame": 70,
+                        "kind": "net",
+                        "status": "uncertain",
+                        "confidence": 0.2,
+                        "statistical_eligible": False,
+                    },
+                ],
+            } for clip_id, assembly in assemblies.items()
+        },
+    }
 
 
 def test_auto_ingest_rejects_an_unregistered_detector_window_release(
@@ -470,11 +506,11 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
 
     # Even a row inserted directly in the correct scope must carry permitted provenance.
     with postgres_db.begin() as conn:
-        table = _TABLES["player_identity_maps"]
+        maps = _TABLES["player_identity_maps"]
         map_id = attributed["player_identity_map_id"]
         conn.execute(
-            update(table)
-            .where(table.c.id == map_id)
+            update(maps)
+            .where(maps.c.id == map_id)
             .values(evidence_json={"source": "annotation"})
         )
     assert "rejects player_id source 'annotation'" in _call(
@@ -952,38 +988,7 @@ def test_model_stream_is_registered_in_its_own_input_scope(
     owner = _owner(postgres_db)
     root, pin, assemblies, _, _, settings = auto_observations(tmp_path, overlapping=True)
     model_path = tmp_path / "model.json"
-    document: dict[str, Any] = {
-            "schema": "analytics_model_events_v1",
-            "source_kind": "model",
-            "producer": "test-detector",
-            "producer_version": "v1",
-            "manifest_sha256": pin,
-            "clips": {
-                clip_id: {
-                    "input_sha256": assembly,
-                    "coverage": [[8, 64]],
-                    "events": [
-                        {
-                            "source_event_id": "hit",
-                            "frame": SERVE,
-                            "kind": "shot",
-                            "subtype": "volley_backhand",
-                            "status": "probable",
-                            "confidence": 0.8,
-                            "statistical_eligible": True,
-                        },
-                        {
-                            "source_event_id": "touch",
-                            "frame": 70,
-                            "kind": "net",
-                            "status": "uncertain",
-                            "confidence": 0.2,
-                            "statistical_eligible": False,
-                        },
-                    ],
-                } for clip_id, assembly in assemblies.items()
-            },
-        }
+    document = _model_events(pin, assemblies)
     args = [
         "ingest",
         "--mode",
@@ -1081,3 +1086,49 @@ def test_model_stream_is_registered_in_its_own_input_scope(
         assert set(
             conn.scalars(select(_TABLES["metric_snapshots"].c.estimate_kind))
         ) == {"reference", "unavailable"}
+
+
+@pytest.mark.parametrize("source", ("rule", "model"))
+def test_reingest_after_a_geometry_definition_change_measures_the_shots_again(
+    source: str,
+    postgres_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Auto geometry has no stage of its own. The same inputs must not return old rows."""
+    _call(capsys, "db", "upgrade")
+    owner = _owner(postgres_db)
+    root, pin, assemblies, _, _, settings = auto_observations(tmp_path)
+    args = [
+        "ingest", "--mode", "auto", "--owner-team", owner,
+        "--match-directory", str(root), "--manifest-sha256", pin,
+        "--match-settings", str(settings), "--clip-boundaries", "observed",
+    ]
+    if source == "model":
+        events = tmp_path / "model.json"
+        write_json(events, _model_events(pin, assemblies))
+        args += ["--model-events", str(events), "--model-events-sha256", digest(events)]
+
+    def versions(run: dict[str, Any]) -> set[str]:
+        saved = _call(
+            capsys, "export", "--owner-team", owner, "--match-context", str(run["match_context_id"]),
+        )
+        return {row["definition_version"] for row in saved["shot_geometry_features"]}
+
+    earlier = "s4_geometry.v5"
+    with monkeypatch.context() as previous:
+        for name, value in (
+            ("db.geometry.DEFINITION_VERSION", earlier),
+            ("ingest.auto_store.DEFINITION_VERSION", earlier),
+            ("point_outcome.auto_point.RULE_VERSION", RULE_VERSION.replace(DEFINITION_VERSION, earlier)),
+        ):
+            previous.setattr(f"src.tennis_scene.analytics.{name}", value)
+        old = _call(capsys, *args)
+        assert versions(old) == {earlier}
+
+    current = _call(capsys, *args)
+    assert versions(current) == {DEFINITION_VERSION}
+    assert current["ingest_run_id"] != old["ingest_run_id"]
+    assert versions(old) == {earlier}
+    assert _call(capsys, *args) == current

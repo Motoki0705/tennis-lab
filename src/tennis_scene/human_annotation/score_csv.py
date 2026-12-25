@@ -91,8 +91,8 @@ def export_scores(project: HumanAnnotationProject) -> str:
     broken = broken_chain_clip_names(project)
     if broken:
         raise ValueError(
-            f"連鎖切れのクリップ（{'、'.join(broken)}）があります。"
-            "開始前カウントを手入力してからCSVを書き出してください。"
+            f"前とのつながりが切れたクリップがあります（{'、'.join(broken)}）。"
+            "「3 カウント」で直してから、もう一度ダウンロードしてください。"
         )
     output = io.StringIO(newline="")
     writer = csv.writer(output)

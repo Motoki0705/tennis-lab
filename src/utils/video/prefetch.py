@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import queue
 import threading
+from collections import deque
 from collections.abc import Generator, Iterable, Iterator
-from concurrent.futures import Executor, Future, ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing, contextmanager, suppress
 from contextvars import copy_context
 from dataclasses import dataclass
@@ -18,12 +19,16 @@ _STOP_TIMEOUT_SECONDS = 5.0
 
 
 class LookaheadIterator(Iterator[TItem]):
-    """Prepare one upcoming item per source on a caller-owned executor."""
+    """Prepare the next ``depth`` items of one source on a thread of its own."""
 
-    def __init__(self, source: Generator[TItem, None, None], executor: Executor) -> None:
-        self._source, self._executor = source, executor
+    def __init__(self, source: Generator[TItem, None, None], *, depth: int) -> None:
+        if type(depth) is not int or depth < 1:
+            raise ValueError(f"Prefetch depth must be a positive integer, got {depth}")
+        self._source = source
         self._context = copy_context()
-        self._next: Future[TItem] | None = self._submit()
+        # A single worker runs the queued reads in order, never two at once.
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="inference-prefetch")
+        self._pending = deque(self._submit() for _ in range(depth))
 
     def _submit(self) -> Future[TItem]:
         return self._executor.submit(self._context.run, self._read)
@@ -33,38 +38,34 @@ class LookaheadIterator(Iterator[TItem]):
             return next(self._source)
 
     def __next__(self) -> TItem:
-        pending = self._next
-        if pending is not None:
+        if self._pending:
             with span("decode_queue_wait", operation="inference_input"):
                 try:
-                    item = pending.result()
+                    item = self._pending[0].result()
                 except StopIteration:
-                    self._next = None
+                    self._pending.clear()
                 except BaseException:
                     # An interrupted wait can leave the producer in next(self._source).
-                    if pending.done():
-                        self._next = None
+                    if self._pending[0].done():
+                        self._pending.clear()
                     raise
                 else:
-                    self._next = self._submit()
+                    self._pending.popleft()
+                    self._pending.append(self._submit())
                     return item
         raise StopIteration
 
     def close(self) -> None:
-        pending = self._next
-        if pending is not None and not pending.cancel():
-            wait((pending,))
-        self._next = None
+        """Drop unread items and join the thread before closing the source."""
+        self._pending.clear()
+        self._executor.shutdown(cancel_futures=True)
         self._source.close()
 
 
 @contextmanager
-def prefetch_one(source: Generator[TItem, None, None]) -> Iterator[LookaheadIterator[TItem]]:
-    """Own a single-source worker and close it before leaving inference."""
-    with (
-        ThreadPoolExecutor(max_workers=1, thread_name_prefix="inference-prefetch") as executor,
-        closing(LookaheadIterator(source, executor)) as items,
-    ):
+def prefetched(source: Generator[TItem, None, None], *, depth: int = 1) -> Iterator[LookaheadIterator[TItem]]:
+    """Read ``source`` ahead of its consumer and close it before leaving inference."""
+    with closing(LookaheadIterator(source, depth=depth)) as items:
         yield items
 
 
