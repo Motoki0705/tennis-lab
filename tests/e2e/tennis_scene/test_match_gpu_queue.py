@@ -291,7 +291,7 @@ def _run_match_fixture(argv: list[str]) -> int:
     source = root / "source" / match.match_id
     source.mkdir(parents=True)
 
-    def reconstruct(_args, *, source, destination, external_assets, cuda_devices):
+    def reconstruct(_args, *, destination, cuda_devices, **_inputs):
         workspace = root / "fixture-build"
         workspace.mkdir()
         MatchGPUQueue(workspace, workspace / "dino.so", cuda_devices).run(
