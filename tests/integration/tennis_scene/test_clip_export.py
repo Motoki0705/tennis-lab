@@ -7,11 +7,14 @@ manifest.
 """
 
 import signal
+import sys
 import threading
+import traceback
+from concurrent.futures import Future
 from contextlib import nullcontext
 from multiprocessing import Pipe
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 
 import av
 import numpy as np
@@ -341,10 +344,15 @@ class TestEncodeClip:
         assert main is not None and threading.get_ident() == main
         finished = []
 
+        def waits_for_a_camera() -> bool:
+            calls = traceback.walk_stack(sys._current_frames()[main])
+            return any(frame.f_code is Future.result.__code__ for frame, _ in calls)
+
         def convert(camera, plan, video_path, crf, on_frame) -> None:
-            on_frame()
+            deadline = monotonic() + 10
+            while not waits_for_a_camera() and monotonic() < deadline:
+                sleep(0.001)
             signal.pthread_kill(main, signal.SIGINT)
-            deadline = monotonic() + 30
             while monotonic() < deadline:
                 on_frame()
             finished.append(camera.camera_id)
