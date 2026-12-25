@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from src.utils.io import write_json_atomic
-from src.utils.processes import run_side_by_side
+from src.utils.processes import call_in_processes
 from src.utils.training_queue import NEW_NAME, regular, state_values
 
 from .deadline import record_timeout
@@ -148,7 +148,7 @@ def compute_stage(
     if processes == 1:
         return _compute(operation, stage, workspace, payload)
     shares = divide_clips(payload["clips"], processes)
-    results = run_side_by_side(
+    results = call_in_processes(
         _compute,
         [(operation, stage, workspace, {**payload, "clips": clips}) for clips in shares],
     )

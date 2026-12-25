@@ -61,13 +61,13 @@ def end_workers(pool: ProcessPoolExecutor) -> None:
             worker.kill()
 
 
-def run_side_by_side(
+def call_in_processes(
     function: Callable[..., ResultT], inputs: Iterable[tuple[Any, ...]]
 ) -> list[ResultT]:
     """Call ``function`` with every input at the same time, each in a clean interpreter.
 
     Returns the results in the order of ``inputs``. The first error is raised at once and
-    ends the other processes, whatever they are doing.
+    ends the other processes, whatever they are doing. So does an interruption.
     """
     calls = list(inputs)
     with spawn_pool(len(calls)) as pool:

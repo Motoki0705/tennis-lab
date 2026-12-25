@@ -584,12 +584,14 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
     active: list[GPUStage] = []
     reserved = []
+    shared_by = []
 
     def queued(queue, stage, payload):
         assert not active
         assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
         assert queue.cuda_devices == "caller-selection"
         reserved.append(stage.value)
+        shared_by.append(queue.processes)
         active.append(stage)
         try:
             return gpu_worker.execute_stage(stage, queue.workspace, json_value(payload))
@@ -872,9 +874,11 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert not working.ball_events_json(CLIPS[1]).exists()
     assert not output.manifest_json.exists()
     state["interrupt"] = False
-    assert command.main(args) == 1
+    # Another number of processes continues the same build.
+    assert command.main([*args, "--gpu-processes", "5"]) == 1
     camera = CAMERAS[0]
     assert reserved == ["court_seeds", "observations", "tracked_scenes"]
+    assert shared_by == [2, 2, 5]
     seed_path = workspace / "court" / f"{camera}.json"
     manifest = json.loads(seed_path.read_text())
     clip_ids = tuple(output.clip_id(name) for name in CLIPS)
