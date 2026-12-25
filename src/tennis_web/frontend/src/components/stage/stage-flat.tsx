@@ -11,7 +11,7 @@ import { contactJoints, hitterFrame } from "@/lib/motion/hitter-frame";
 import { JOINT, type RigDescriptor } from "@/lib/motion/rig";
 import { type Vec3, viewAxes } from "@/lib/stage/camera";
 import { actorMarks, type FormScene, formView, showsCloud } from "@/lib/stage/form-scene";
-import type { FloorZone, SceneShot, SceneTone } from "@/lib/stage/scene";
+import { type FloorZone, metAt, type SceneShot, type SceneTone } from "@/lib/stage/scene";
 
 import descriptor from "../../../public/body/body.json";
 import { MeasureTag, ZoneText } from "./stage-parts";
@@ -58,7 +58,7 @@ export function FlatCourt({ title, side, shots, tones, zones, marks, focusId, on
     return [at.x, at.y];
   };
   const tone = new Map(tones.map((entry) => [entry.id, entry]));
-  const labels = zones.map((zone): Label => ({ id: zone.id, at: up(...zone.label.at), node: <ZoneText zone={zone} /> }));
+  const labels = zones.map((zone): Label => ({ id: zone.id, at: up(...zone.at), node: <ZoneText zone={zone} flat /> }));
   return (
     <Fitted rect={COURT_GROUND} labels={labels}>
       <CourtSvg title={title} className="rounded-xl">
@@ -72,7 +72,7 @@ export function FlatCourt({ title, side, shots, tones, zones, marks, focusId, on
         {shots.map((shot) => {
           const { color, quiet } = tone.get(shot.tone)!;
           const out = focusId !== null && focusId !== shot.shotId;
-          const met = shot.contact ?? shot.flight?.runs[0]?.[0].slice(1) ?? null;
+          const met = metAt(shot);
           const end = marks === "contact" ? null : shot.landing;
           const [ex, ey] = end ? up(end.x, end.y) : [0, 0];
           return (

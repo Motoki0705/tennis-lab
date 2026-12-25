@@ -114,8 +114,8 @@ test("until the 3D is there the still court stands where its first view will sho
   const { doublesHalfWidth: D, halfLength: L } = COURT;
   const corners = (html: string) => [...html.matchAll(/data-still-court.*?<path d="M([^Z]+)Z"/g)].map(([, path]) => path.split("L").map((point) => point.split(" ").map(Number)));
   // The stage beside the text on two screens, above it on a phone and on an open foldable, in pixels.
-  for (const [width, height] of [[950, 724], [1424, 944], [390, 363], [700, 387]]) {
-    const covered = { top: 62, bottom: 104, left: 8, right: 8 };
+  for (const [width, height] of [[950, 844], [1424, 1024], [390, 312], [700, 387]]) {
+    const covered = { top: 76, bottom: 88, left: 8, right: 8 };
     const camera = new PerspectiveCamera(0, width / height, 0.1, 160);
     const { position, target, fovDeg } = fitView(standingView("behind", "A", rallyBox("A")), width / height, coveredShares(covered, width, height));
     camera.fov = fovDeg;

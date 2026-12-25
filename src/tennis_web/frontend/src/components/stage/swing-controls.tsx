@@ -9,6 +9,7 @@ import type { FormLayout } from "@/lib/stage/form-scene";
 import { cn } from "@/lib/utils";
 
 import { CONTROL, RATE_LABEL, useClock } from "./replay-controls";
+import { Scrubber } from "./scrubber";
 
 const LAYOUTS = ["over", "beside"] as const satisfies readonly FormLayout[];
 const LAYOUT: Record<FormLayout, { label: string; Icon: typeof Layers2 }> = {
@@ -33,37 +34,25 @@ export function SwingControls({ clock, layout, onLayout }: {
   const rate = useClock(clock, ({ rate }) => rate);
   const atContact = useClock(clock, ({ time }) => Math.abs(time) < 0.02);
   const radio = useRovingRadios(LAYOUTS, layout, (next) => onLayout?.(next));
-  const slider = useRef<HTMLInputElement>(null);
   const text = useRef<HTMLSpanElement>(null);
-  const span = clock.end - clock.start;
 
   // The time moves every frame, so it is written past React.
   useEffect(() => {
     const show = () => {
-      const { time } = clock;
-      if (slider.current) {
-        slider.current.value = String(time);
-        slider.current.style.setProperty("--at", `${((time - clock.start) / span) * 100}%`);
-        slider.current.setAttribute("aria-valuetext", swingText(time));
-      }
-      if (text.current) text.current.textContent = Math.abs(time) < 0.02 ? "" : swingText(time);
+      if (text.current) text.current.textContent = Math.abs(clock.time) < 0.02 ? "" : swingText(clock.time);
     };
     show();
     return clock.subscribe(show);
-  }, [clock, span]);
+  }, [clock]);
 
   return (
-    <div className="pointer-events-auto flex items-center gap-1 rounded-2xl bg-black/55 py-1.5 pr-1.5 pl-2 text-foreground ring-1 ring-white/10 backdrop-blur-md sm:gap-2 sm:px-3" data-testid="swing-controls">
+    <div className="pointer-events-auto flex items-center gap-1 rounded-2xl bg-black/55 py-1 pr-1.5 pl-2 text-foreground ring-1 ring-white/10 backdrop-blur-md sm:gap-2 sm:px-3" data-testid="swing-controls">
       <button type="button" aria-label={playing ? "止める" : "スイングを再生"} onClick={() => (playing ? clock.pause() : clock.play())}
-        className={cn(CONTROL, "size-11 bg-primary text-primary-foreground hover:bg-primary/85")}>
+        className={cn(CONTROL, "size-10 bg-primary text-primary-foreground hover:bg-primary/85")}>
         {playing ? <Pause className="size-5 fill-current" aria-hidden /> : <Play className="size-5 translate-x-px fill-current" aria-hidden />}
       </button>
-      <div className="relative ml-1 h-11 min-w-0 flex-1">
-        <span aria-hidden className="pointer-events-none absolute top-1/2 h-4 w-0.75 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary"
-          style={{ left: `calc(7px + ${-clock.start / span} * (100% - 14px))` }} />
-        <input ref={slider} type="range" min={clock.start} max={clock.end} step={0.01} defaultValue={clock.time} aria-label="スイングの時刻"
-          onPointerDown={() => clock.pause()} onChange={(event) => clock.seek(Number(event.target.value))} className="stage-range absolute inset-x-0 top-1/2 -translate-y-1/2" />
-      </div>
+      <Scrubber clock={clock} label="スイングの時刻" describe={swingText} className="ml-1 min-w-0 flex-1"
+        marks={(place) => <span className="top-1/2 h-4 w-0.75 -translate-1/2 rounded-full bg-primary" style={{ left: place(0)! }} />} />
       <span ref={text} className="hidden w-26 text-center text-[11px] tabular-nums text-muted-foreground lg:block" />
       <button type="button" aria-pressed={atContact && !playing} onClick={() => { clock.pause(); clock.seek(0); }}
         className={cn(CONTROL, "h-10 px-2.5 text-xs font-medium hover:bg-white/10", atContact && !playing && "text-primary")}>

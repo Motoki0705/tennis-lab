@@ -46,7 +46,7 @@ export function FormationSection({ page, player, open, focus, setFocus }: Sectio
   const items = chosen.shots.flatMap(({ pointId, shotId }) => (pointId === null ? [] : [{ pointId, shotId }]));
   return (
     <AnalysisSection id="formation" title="配置と打球" estimated={formation.estimated}>
-      <ul className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">
+      <ul className="grid gap-2 @xs:grid-cols-2 @2xl:grid-cols-4">
         {shown.map((group) => (
           <li key={formationKeyText(group.key)}>
             <FormationCard group={group} formation={formation} side={player.side} chosen={group === chosen} onChoose={() => setFocus(formationKeyText(group.key))} />

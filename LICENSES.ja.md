@@ -391,3 +391,9 @@ SMPL／SMPL-Xを使用した出力の生成には、各Model Licenseの条件（
 Bodyはshape blendshapeやそれを使って身体を生成するツールを含まず、Body Licenseがモデル本体の条件を置き換えるものではありません。
 推定パラメータのみの共有条件は、確認した一次情報からは確定できていません。
 モデル本体・補助行列等の資産と、出力したパラメータ・身体meshを区別してください。
+
+Tennis Webの3Dの舞台に立つ人の形
+（[`src/tennis_web/frontend/public/body/`](src/tennis_web/frontend/public/body/ATTRIBUTION.txt)）は、
+SMPL-X／SMPL Bodyを加工した1体とその骨格rigで、上記のCC BY 4.0の許諾に基づいて共有しています。
+blendshape、関節regressor、モデルファイルは含みません。
+帰属表示・ライセンスリンク・変更内容は同じ場所の`ATTRIBUTION.txt`にあり、画面にも名称とリンクを示しています。

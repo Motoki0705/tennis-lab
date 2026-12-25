@@ -22,6 +22,13 @@
   }
 }
 
+/* A stage with room for the players' names; on a lower one their marks stand for them. */
+@custom-variant high-stage {
+  @container stage (min-height: 26rem) {
+    @slot;
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -156,7 +163,7 @@
   --chips-h: 3.25rem;
   --panel-w: clamp(20rem, 34vw, 31rem);
   /* What the stage takes from the height of the text: nothing where it stands beside it. */
-  --stage-h: clamp(16.5rem, 43svh, 30rem);
+  --stage-h: clamp(16.5rem, 47svh, 30rem);
   &[data-stage-closed] {
     --stage-h: 0rem;
   }
@@ -182,45 +189,4 @@
 @utility font-numeric {
   font-family: var(--font-numeric);
   font-variant-numeric: tabular-nums;
-}
-
-/* The playback bar: a thin line filled up to the time, with a thumb a finger can hold. */
-@utility stage-range {
-  appearance: none;
-  height: 1.25rem;
-  width: 100%;
-  cursor: pointer;
-  background: transparent;
-  outline: none;
-  &::-webkit-slider-runnable-track {
-    height: 4px;
-    border-radius: 9999px;
-    background: linear-gradient(to right, var(--primary) var(--at, 0%), rgb(255 255 255 / 0.22) var(--at, 0%));
-  }
-  &::-moz-range-track {
-    height: 4px;
-    border-radius: 9999px;
-    background: linear-gradient(to right, var(--primary) var(--at, 0%), rgb(255 255 255 / 0.22) var(--at, 0%));
-  }
-  &::-webkit-slider-thumb {
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    margin-top: -5px;
-    border-radius: 9999px;
-    background: var(--foreground);
-  }
-  &::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
-    border: none;
-    border-radius: 9999px;
-    background: var(--foreground);
-  }
-  &:focus-visible::-webkit-slider-thumb {
-    box-shadow: 0 0 0 4px rgb(226 255 107 / 0.45);
-  }
-  &:focus-visible::-moz-range-thumb {
-    box-shadow: 0 0 0 4px rgb(226 255 107 / 0.45);
-  }
 }

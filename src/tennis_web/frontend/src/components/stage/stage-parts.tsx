@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 
+import { PlayerAvatar } from "@/components/analysis/player-avatar";
 import { RADIO_FOCUS, useRovingRadios } from "@/components/controls/roving-radios";
 import type { PlayerCard } from "@/lib/analysis/players";
 import type { FormScene } from "@/lib/stage/form-scene";
@@ -14,6 +15,8 @@ import type { LabelBoard } from "./labels";
 /** The surface of everything that floats over the stage. */
 export const GLASS = "bg-black/50 ring-1 ring-white/10 backdrop-blur-md";
 const SHADE = "[text-shadow:0_1px_8px_rgb(0_0_0/0.9)]";
+/** Lines end at a space or a mark, not within a word, as long as the words fit. */
+const WHOLE_WORDS = "[overflow-wrap:anywhere] break-keep";
 
 export interface ViewOption<T extends string> {
   id: T;
@@ -28,7 +31,7 @@ export function ViewSwitch<T extends string>({ value, options, onChange }: { val
     <div role="radiogroup" aria-label="視点" className={cn("pointer-events-auto flex rounded-full p-0.5", GLASS)}>
       {options.map(({ id, short, name }) => (
         <button key={id} type="button" {...radio(id)} aria-label={name} title={name}
-          className={cn("h-9 rounded-full px-2.5 text-xs whitespace-nowrap transition-colors motion-reduce:transition-none sm:px-3.5 sm:text-[13px]", RADIO_FOCUS,
+          className={cn("h-9 rounded-full px-2.5 text-xs whitespace-nowrap transition-colors motion-reduce:transition-none sm:px-3.5 sm:text-[13px] @max-[24rem]/stage:px-2", RADIO_FOCUS,
             id === value ? "bg-white font-semibold text-black" : "text-foreground/75 hover:text-foreground")}>
           {short}
         </button>
@@ -39,10 +42,10 @@ export function ViewSwitch<T extends string>({ value, options, onChange }: { val
 
 export function Caption({ title, note, children }: { title: string; note: string | null; children?: ReactNode }) {
   return (
-    <div className={cn("min-w-0 flex-1", SHADE)}>
-      <p className="line-clamp-2 text-[15px] leading-tight font-semibold lg:text-xl" data-testid="stage-title">{title}</p>
+    <div className={cn("min-w-0", SHADE, WHOLE_WORDS)}>
+      <p className="line-clamp-2 text-[15px] leading-tight font-semibold text-balance lg:text-xl" data-testid="stage-title">{title}</p>
       {children}
-      {note && <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted-foreground lg:text-xs">{note}</p>}
+      {note && <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-pretty text-muted-foreground lg:text-xs">{note}</p>}
     </div>
   );
 }
@@ -77,31 +80,41 @@ export function SetMark({ of, className }: { of: "a" | "b"; className?: string }
   return <span aria-hidden className={cn("size-2.5 shrink-0 rounded-full", of === "a" ? "bg-primary" : "border-2 border-other", className)} />;
 }
 
+/** The players' names over their heads. On a low stage the others carry the mark they have in the bar above, unless their pair shares it. */
 export function PlayerTags({ players, selectedId, board }: { players: readonly PlayerCard[]; selectedId: string | null; board: LabelBoard }) {
-  return players.map((player) => (
-    <div key={player.id} ref={board.ref(`player:${player.id}`)} className="pointer-events-none absolute top-0 left-0" aria-hidden data-testid="player-tag">
-      <span className={cn("flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] leading-3.5 font-medium whitespace-nowrap lg:px-2 lg:text-[11px] lg:leading-4",
-        player.id === selectedId ? "bg-primary text-primary-foreground" : "bg-black/55 text-foreground ring-1 ring-white/10")}>
-        {player.side && <span className="size-1.5 rounded-full" style={{ background: player.id === selectedId ? "currentColor" : PAIR_COLOR[player.side] }} />}
-        {player.name}
-      </span>
-    </div>
-  ));
+  return players.map((player) => {
+    const marked = player.id !== selectedId && players.every(({ id, side, initial }) => id === player.id || side !== player.side || initial !== player.initial);
+    return (
+      <div key={player.id} ref={board.ref(`player:${player.id}`)} className="pointer-events-none absolute top-0 left-0 z-1 flex" aria-hidden data-testid="player-tag">
+        {marked && <PlayerAvatar player={player} size="xs" className="-translate-x-1/2 -translate-y-full ring-1 ring-black/50 high-stage:hidden" />}
+        <span className={cn("-translate-x-1/2 -translate-y-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] leading-3.5 font-medium whitespace-nowrap lg:px-2 lg:text-[11px] lg:leading-4",
+          marked ? "hidden high-stage:flex" : "flex", player.id === selectedId ? "bg-primary text-primary-foreground" : "bg-black/55 text-foreground ring-1 ring-white/10")}>
+          {player.side && <span className="size-1.5 rounded-full" style={{ background: player.id === selectedId ? "currentColor" : PAIR_COLOR[player.side] }} />}
+          {player.name}
+        </span>
+      </div>
+    );
+  });
 }
 
-/** The name and the number of a part of the floor, around its point on the ground. */
-export function ZoneText({ zone }: { zone: FloorZone }) {
+/**
+ * The number of a part of the floor on its point on the ground, under its name.
+ * Where there is no room for the names they are only read out: in the 3D where
+ * `data-crowded` is set, in the drawing (`flat`) on a low stage.
+ */
+export function ZoneText({ zone, flat = false }: { zone: FloorZone; flat?: boolean }) {
   return (
-    <p className={cn("w-max -translate-y-1/2 leading-tight whitespace-nowrap [text-shadow:0_0_4px_rgb(0_0_0/0.9),0_1px_10px_rgb(0_0_0/0.9)]", zone.label.align === "center" && "-translate-x-1/2 text-center")}>
-      <span className="block text-[10px] text-foreground/75 lg:text-[11px]">{zone.title}</span>
-      {zone.value && <span className={cn("font-numeric block text-[13px] font-semibold lg:text-lg", zone.marked && "text-primary")}>{zone.value}</span>}
+    // A soft dark ground keeps it readable where bright lines cross it.
+    <p className={cn("flex w-max -translate-1/2 flex-col items-center leading-tight whitespace-nowrap before:absolute before:-inset-1 before:-z-1 before:rounded-lg before:bg-black/50 before:blur-sm", SHADE)} data-testid="zone">
+      <span className={cn("text-[10px] text-foreground/80 lg:text-[11px]", flat ? "sr-only high-stage:not-sr-only" : "in-data-crowded:absolute in-data-crowded:opacity-0")}>{zone.title}</span>
+      <span className={cn("font-numeric font-semibold lg:text-lg", flat ? "text-[10px] high-stage:text-[13px]" : "text-[13px]", zone.marked && "text-primary")}>{zone.value}</span>
     </p>
   );
 }
 
 export function ZoneLabels({ scene, board }: { scene: ShotScene; board: LabelBoard }) {
   return scene.zones.map((zone) => (
-    <div key={zone.id} ref={board.ref(`zone:${zone.id}`)} data-align={zone.label.align} className="pointer-events-none absolute top-0 left-0"><ZoneText zone={zone} /></div>
+    <div key={zone.id} ref={board.ref(`zone:${zone.id}`)} className="pointer-events-none absolute top-0 left-0"><ZoneText zone={zone} /></div>
   ));
 }
 

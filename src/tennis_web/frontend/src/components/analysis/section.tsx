@@ -31,7 +31,7 @@ export function AnalysisSection({ id, title, estimated = false, aside, children 
   return (
     <section id={anchor} data-analysis-section={id} aria-labelledby={`${anchor}-heading`}
       className="@container flex scroll-mt-[calc(var(--bar-h)+var(--stage-h)+var(--chips-h)+1rem)] flex-col gap-3">
-      <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <h2 id={`${anchor}-heading`} tabIndex={-1} className="text-xl leading-tight font-bold outline-none">{title}</h2>
         {estimated && <EstimateMarker />}
         {aside && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{aside}</span>}

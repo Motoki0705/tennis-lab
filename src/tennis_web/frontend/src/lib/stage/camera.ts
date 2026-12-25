@@ -20,11 +20,23 @@ export interface Box {
 export interface StageView {
   /** Degrees around the vertical: 0 looks from pair A's end over the net, 90 from A's right side, 180 from pair B's end. */
   azimuthDeg: number;
-  /** Degrees above the horizon, up to 90 (straight down). */
-  elevationDeg: number;
+  /**
+   * Degrees above the horizon, up to 90 (straight down). Higher up, the
+   * subject is taller in the picture: of a lowest and a highest elevation, the
+   * camera takes the one between them at which the subject fills the canvas in
+   * both directions, or the end that comes closest to that.
+   */
+  elevationDeg: number | readonly [lowest: number, highest: number];
+  /** Turns by a quarter on a canvas so much wider than high that the subject is then far larger: seen from above, a court lies down on a low one. */
+  turns?: boolean;
   /** All of these points are in the picture. */
   subject: readonly Vec3[];
   fovDeg: number;
+}
+
+/** A view from one elevation, whatever the canvas. */
+export interface FixedView extends StageView {
+  elevationDeg: number;
 }
 
 /** What controls cover along the edges of the canvas: in pixels, or as shares of it from 0 to 1. */
@@ -57,7 +69,7 @@ const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** The camera's axes for a view: from the target back to the camera, to the right and up in the picture. */
-export function viewAxes({ azimuthDeg, elevationDeg }: Pick<StageView, "azimuthDeg" | "elevationDeg">): { back: Vec3; right: Vec3; up: Vec3 } {
+export function viewAxes({ azimuthDeg, elevationDeg }: Pick<FixedView, "azimuthDeg" | "elevationDeg">): { back: Vec3; right: Vec3; up: Vec3 } {
   const [a, e] = [azimuthDeg * RAD, elevationDeg * RAD];
   return {
     back: [Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), Math.sin(e)],
@@ -70,34 +82,49 @@ export function boxCorners({ min, max }: Box): Vec3[] {
   return [min[0], max[0]].flatMap((x) => [min[1], max[1]].flatMap((y) => [min[2], max[2]].map((z): Vec3 => [x, y, z])));
 }
 
+/** How much nearer the camera must come for a view to turn. */
+const WORTH_TURNING = 0.67;
+
+/** The nearest camera of a view, its distance, and whether it is the height of the canvas that keeps it from coming closer. */
+function nearest(view: FixedView, aspect: number, insets: Insets): { pose: CameraPose; away: number; low: boolean } {
+  const { back, right, up } = viewAxes(view);
+  const tan = Math.tan((view.fovDeg * RAD) / 2);
+  const middleOf = (k: 0 | 1 | 2) => (Math.min(...view.subject.map((point) => point[k])) + Math.max(...view.subject.map((point) => point[k]))) / 2;
+  const depth = dot([middleOf(0), middleOf(1), middleOf(2)], back);
+  // A point is inside an edge of the picture where a sum of the camera's place across the view and its depth is
+  // large enough, so in each direction the outermost point of either side sets how close it may come and where it then stands.
+  const direction = (axis: Vec3, slope: number, from: number, to: number) => {
+    const least = Math.max(...view.subject.map((point) => dot(point, axis) + to * slope * dot(point, back)));
+    const most = Math.min(...view.subject.map((point) => dot(point, axis) + from * slope * dot(point, back)));
+    return { nearest: (least - most) / ((to - from) * slope), at: (away: number) => (least - to * slope * away + most - from * slope * away) / 2 };
+  };
+  const across = direction(right, tan * aspect, 2 * insets.left - 1, 1 - 2 * insets.right);
+  const upright = direction(up, tan, 2 * insets.bottom - 1, 1 - 2 * insets.top);
+  const away = Math.max(across.nearest, upright.nearest);
+  const target = add(add(add([0, 0, 0], right, across.at(away)), up, upright.at(away)), back, depth);
+  return { pose: { position: add(target, back, away - depth), target, fovDeg: view.fovDeg }, away, low: upright.nearest > across.nearest };
+}
+
 /** The camera that shows the whole subject inside the uncovered part of a canvas of this aspect, as large as it fits. The insets are shares. */
 export function fitView(view: StageView, aspect: number, insets: Insets = NO_INSETS): CameraPose {
   if (!(aspect > 0)) throw new Error(`A stage needs a positive aspect, not ${aspect}.`);
-  const { back, right, up } = viewAxes(view);
-  const tan = Math.tan((view.fovDeg * RAD) / 2);
-  const free = { x: 1 - insets.left - insets.right, y: 1 - insets.top - insets.bottom };
-  if (!(free.x > 0 && free.y > 0)) throw new Error("The controls cover the whole stage.");
-  // The middle of the uncovered part, in units of half the canvas.
-  const middle = { x: insets.left - insets.right, y: insets.bottom - insets.top };
-  const points = view.subject;
-  if (points.length === 0) throw new Error("A view needs something to show.");
-  const middleOf = (k: 0 | 1 | 2) => (Math.min(...points.map((point) => point[k])) + Math.max(...points.map((point) => point[k]))) / 2;
-  let target: Vec3 = [middleOf(0), middleOf(1), middleOf(2)];
-  let distance = 10;
-  // Perspective moves the middle of the picture as the distance changes, so both are found together.
-  for (let round = 0; round < 24; round++) {
-    const seen = points.map((point) => {
-      const d = add(point, target, -1);
-      const depth = Math.max(distance - dot(d, back), 0.05);
-      return { x: dot(d, right) / (depth * tan * aspect), y: dot(d, up) / (depth * tan) };
-    });
-    const [x0, x1] = [Math.min(...seen.map(({ x }) => x)), Math.max(...seen.map(({ x }) => x))];
-    const [y0, y1] = [Math.min(...seen.map(({ y }) => y)), Math.max(...seen.map(({ y }) => y))];
-    const fill = Math.max((x1 - x0) / 2 / free.x, (y1 - y0) / 2 / free.y);
-    target = add(add(target, right, ((x0 + x1) / 2 - middle.x) * distance * tan * aspect), up, ((y0 + y1) / 2 - middle.y) * distance * tan);
-    distance *= fill;
+  if (!(insets.left + insets.right < 1 && insets.top + insets.bottom < 1)) throw new Error("The controls cover the whole stage.");
+  if (view.subject.length === 0) throw new Error("A view needs something to show.");
+  const { azimuthDeg, elevationDeg } = view;
+  const at = (elevation: number, turned = false) => nearest({ ...view, azimuthDeg: azimuthDeg + (turned ? 90 : 0), elevationDeg: elevation }, aspect, insets);
+  if (typeof elevationDeg === "number") {
+    const [upright, turned] = [at(elevationDeg), at(elevationDeg, true)];
+    return (view.turns && turned.away < upright.away * WORTH_TURNING ? turned : upright).pose;
   }
-  return { position: add(target, back, distance), target, fovDeg: view.fovDeg };
+  let [lowest, highest] = elevationDeg;
+  if (at(lowest).low) return at(lowest).pose;
+  if (!at(highest).low) return at(highest).pose;
+  for (let round = 0; round < 16; round++) {
+    const middle = (lowest + highest) / 2;
+    if (at(middle).low) highest = middle;
+    else lowest = middle;
+  }
+  return at(lowest).pose;
 }
 
 /** The court with a little of its run-off, up to the height a smash is met at. */
@@ -121,9 +148,9 @@ export type ViewId = (typeof VIEW_IDS)[number];
 /** The three standing views of a box, from the end of the pair whose shots are shown. A raised one gives the far ground more room. */
 export function standingView(id: ViewId, side: SideId, box: Box = COURT_BOX, raised = false): StageView {
   const subject = boxCorners(box);
-  if (id === "top") return { azimuthDeg: from(side, 0), elevationDeg: 89.5, subject, fovDeg: 24 };
-  if (id === "side") return { azimuthDeg: from(side, 72), elevationDeg: 17, subject, fovDeg: 30 };
-  return { azimuthDeg: from(side, 0), elevationDeg: raised ? 38 : 24, subject, fovDeg: 34 };
+  if (id === "top") return { azimuthDeg: from(side, 0), elevationDeg: 89.5, turns: true, subject, fovDeg: 24 };
+  if (id === "side") return { azimuthDeg: from(side, 72), elevationDeg: [14, 28], subject, fovDeg: 30 };
+  return { azimuthDeg: from(side, 0), elevationDeg: raised ? [26, 46] : [16, 36], subject, fovDeg: 34 };
 }
 
 /** A box around a point on the ground, for looking at one player. */

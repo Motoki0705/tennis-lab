@@ -19,7 +19,8 @@ export default defineConfig({
   },
   projects: [
     { name: "pc", use: { viewport: { width: 1440, height: 900 } } },
-    { name: "sp", use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } },
+    // What an iPhone shows of a page between the bars of Safari.
+    { name: "sp", use: { viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } },
   ],
   webServer: {
     // Serves the existing `npm run build:demo` output.

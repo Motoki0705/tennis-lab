@@ -154,6 +154,8 @@ function losses(page: AnalysisPage, player: PlayerCard, side: SideId, part: stri
 
 /** How far behind the baseline and beside the court the contact zones are drawn. */
 const BEHIND_M = 3.4;
+/** From the left sideline to the middle of the numbers written along it. */
+const MARGIN_M = 1.35;
 
 function shots(page: AnalysisPage, player: PlayerCard, side: SideId, part: string | null): ShotScene | null {
   const grid = page.byPlayer[player.id].grid;
@@ -178,7 +180,7 @@ function shots(page: AnalysisPage, player: PlayerCard, side: SideId, part: strin
       strength: Math.min(1, share.m / share.n / 0.5), marked: chosen?.zone === zone,
       rect: onCourt(side, { minX: -wide, maxX: wide, minY: -Math.min(to, COURT.halfLength + BEHIND_M), maxY: -from }),
       // Along the left sideline, where the fewest balls are met.
-      label: { at: spot(side, -wide + 0.25, -(from + Math.min(to, COURT.halfLength + BEHIND_M)) / 2), align: "start" },
+      at: spot(side, -wide + MARGIN_M, -(from + Math.min(to, COURT.halfLength + BEHIND_M)) / 2),
     }];
   });
   return build(page, side, {
@@ -221,12 +223,13 @@ function serve(page: AnalysisPage, player: PlayerCard, side: SideId, part: strin
     title: chosen ? `${SERVE_SIDE_LABEL[chosen]}サイドのサーブ` : "サーブの軌道",
     found: servesOf(page, player.id, chosen).map((at) => ({ at, tone: outcome(at.shot.miss) })), tones: SERVE_TONES,
     counted: chosen ? hits[chosen] : hits.deuce + hits.ad + hits.unknown,
-    box: courtPart(side, -COURT.halfLength - 1, COURT.serviceLineFromNet + 3.2),
+    // From the server behind the baseline to the receiver behind the other.
+    box: courtPart(side, -COURT.halfLength - 2, COURT.halfLength + 1),
     zones: SERVE_SIDES.flatMap((id): FloorZone[] => {
       const value = text(sides[id].firstIn);
       return value === null ? [] : [{ id, title: `${SERVE_SIDE_LABEL[id]} 1st`, value, color: OUTCOME_COLOR.success, strength: chosen === null || chosen === id ? 0.4 : 0.05, marked: chosen === id, rect: serveBox(side, id),
         // Behind the service line, where no serve that is in lands.
-        label: { at: spot(side, (id === "deuce" ? -1 : 1) * COURT.singlesHalfWidth * 0.62, COURT.serviceLineFromNet + 2.4), align: "center" } }];
+        at: spot(side, (id === "deuce" ? -1 : 1) * COURT.singlesHalfWidth * 0.75, COURT.serviceLineFromNet + 2.4) }];
     }),
   });
 }
@@ -254,7 +257,7 @@ function placement(page: AnalysisPage, player: PlayerCard, side: SideId, part: s
       return value === null ? [] : [{
         id: zone, title: DEPTH_LABEL[zone], value, color: DEPTH_COLOR[zone], strength: Math.min(1, depth[zone] / inCount), marked: part === zone,
         rect: onCourt(side, { minX: -COURT.doublesHalfWidth, maxX: COURT.doublesHalfWidth, minY: i * third, maxY: (i + 1) * third }),
-        label: { at: spot(side, -COURT.doublesHalfWidth + 0.2, (i + 0.5) * third), align: "start" },
+        at: spot(side, -COURT.doublesHalfWidth + MARGIN_M, (i + 0.5) * third),
       }];
     }),
   });
@@ -351,6 +354,8 @@ function formation(page: AnalysisPage, player: PlayerCard, side: SideId, part: s
       return at ? [{ at, tone: outcome(miss) }] : [];
     }),
     counted: group.shots.length, tones: OUTCOMES,
+    // With the numbers of the courses behind the far baseline.
+    box: courtPart(side, -COURT.halfLength - 2, COURT.halfLength + 2.2),
   });
   // Seen from behind the player, who hits from the right half: the reading the courses are counted by.
   const onRight = new Set(group.shots.filter(({ mirrored }) => mirrored === (side === "B")).map(({ shotId }) => shotId));
@@ -368,7 +373,7 @@ function formation(page: AnalysisPage, player: PlayerCard, side: SideId, part: s
     return [{
       id: lateral, title: COURSE_LABEL[lateral], value, color: OUTCOME_COLOR.success, strength: 0.9 * (group.courses[lateral] / Math.max(1, group.landed)), marked: false,
       rect: onCourt(side, { minX: low, maxX: high, minY: 0, maxY: COURT.halfLength }),
-      label: { at: spot(side, (low + high) / 2, COURT.halfLength + 1.5), align: "center" },
+      at: spot(side, (low + high) / 2, COURT.halfLength + 1.5),
     }];
   });
   return {

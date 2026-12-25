@@ -182,7 +182,7 @@ export function ShotsLayer({ shots, tones, zones, marks, focusId, animate, coars
 
   // Labels: the number of each zone on the ground, and the callout above the focused shot.
   useLayoutEffect(() => {
-    for (const { id, label } of zones) board.place(`zone:${id}`, [label.at[0], label.at[1], 0.02]);
+    for (const { id, at } of zones) board.place(`zone:${id}`, [...at, 0.02]);
     invalidate();
     return () => {
       for (const { id } of zones) board.place(`zone:${id}`, null);

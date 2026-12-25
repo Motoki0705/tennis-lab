@@ -38,9 +38,9 @@ export interface FloorZone {
   /** 0 to 1. */
   strength: number;
   title: string;
-  value: string | null;
-  /** Where its number stands on the ground, and whether it starts there or is centred on it. */
-  label: { at: readonly [x: number, y: number]; align: "start" | "center" };
+  value: string;
+  /** The place on the ground its number is centred on. */
+  at: readonly [x: number, y: number];
   /** The part the person chose. */
   marked: boolean;
 }
@@ -67,14 +67,24 @@ export interface ShotScene {
   stillShotId: string | null;
 }
 
+/** Where a ball was met: as it was measured, else where its path starts. */
+export function metAt({ contact, flight }: SceneShot): Vec3 | null {
+  const start = flight?.runs[0]?.[0];
+  return contact ?? (start ? [start[1], start[2], start[3]] : null);
+}
+
 /**
  * The shot nearest to the others in where it was met and where it went: a real
  * example of the group, never an average. Only shots that can be replayed count.
  */
 export function typicalShot(shots: readonly SceneShot[]): string | null {
-  const features = shots.flatMap(({ shotId, pointId, contact, landing }) => (pointId === null || contact === null ? []
-    : [{ shotId, at: [contact[0], contact[1], contact[2] * 2, ...(landing ? [landing.x, landing.y] : [])] }]));
-  if (features.length === 0) return null;
+  const replayable = shots.filter(({ pointId }) => pointId !== null);
+  const features = replayable.flatMap((shot) => {
+    const met = metAt(shot);
+    return met === null ? [] : [{ shotId: shot.shotId, at: [met[0], met[1], met[2] * 2, ...(shot.landing ? [shot.landing.x, shot.landing.y] : [])] }];
+  });
+  // With nothing to compare them by, one is as good an example as another.
+  if (features.length === 0) return replayable[0]?.shotId ?? null;
   const whole = features.filter(({ at }) => at.length === 5);
   const compared = whole.length > 0 ? whole : features;
   const middle = compared[0].at.map((_, k) => {
