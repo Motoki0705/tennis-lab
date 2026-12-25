@@ -1777,3 +1777,49 @@ else:
         assert select.select([descriptor], [], [], 2)[0] == [descriptor]
     finally:
         os.close(descriptor)
+
+
+@pytest.mark.parametrize(
+    ("events", "exit_code", "failure"),
+    [
+        pytest.param(["error", "error", "turn.completed"], 0, None, id="reconnected"),
+        pytest.param(["error", "error"], 0, "completed turns 0", id="gave-up"),
+        pytest.param(["error", "turn.failed"], 1, "failed turn True", id="failed-turn"),
+        pytest.param(["turn.failed", "turn.completed"], 0, "failed turn True", id="one-turn-failed"),
+    ],
+)
+def test_annotation_attempt_survives_a_reconnection(
+    tmp_path: Path, events: list[str], exit_code: int, failure: str | None
+) -> None:
+    worker = f"""
+import json, sys
+sys.stdin.read()
+for number, kind in enumerate({events!r}, 1):
+    print(json.dumps({{"type": kind, "message": f"Reconnecting... {{number}}/5", "usage": {{"input_tokens": 9}}}}))
+sys.exit({exit_code})
+"""
+    detail: dict = {}
+
+    def attempt() -> None:
+        ai_annotation._invoke(
+            [sys.executable, "-c", worker],
+            tmp_path,
+            "Annotate",
+            tmp_path / "events.jsonl",
+            tmp_path / "error.log",
+            detail,
+            5,
+            check_directory=tmp_path,
+        )
+
+    if failure is None:
+        attempt()
+        assert detail["usage"] == {"input_tokens": 9}
+    else:
+        with pytest.raises(RuntimeError, match=failure) as error:
+            attempt()
+        # The reason says what Codex met, not only that it stopped.
+        if events.count("error"):
+            assert f"Reconnecting... {events.count('error')}/5" in str(error.value)
+    messages = [f"Reconnecting... {number}/5" for number in range(1, events.count("error") + 1)]
+    assert detail.get("stream_errors", []) == messages

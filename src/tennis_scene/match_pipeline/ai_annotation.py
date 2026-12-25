@@ -691,6 +691,7 @@ def _invoke(
         detail["seconds"] = round(monotonic() - start, 3)
 
     turns = []
+    messages = []
     failed = False
     with log.open(encoding="utf-8") as stream:
         for line in stream:
@@ -699,16 +700,22 @@ def _invoke(
                 raise ValueError("Codex emitted a non-object event")
             if event.get("type") == "turn.completed":
                 turns.append(event.get("usage"))
-            elif event.get("type") in ("error", "turn.failed"):
+            elif event.get("type") == "turn.failed":
                 failed = True
+            elif event.get("type") == "error":
+                # Codex also reports a reconnection this way and goes on with the turn.
+                messages.append(str(event.get("message")))
+    if messages:
+        detail["stream_errors"] = messages
     if len(turns) == 1 and isinstance(turns[0], dict):
         usage = Usage.model_validate(
             {k: turns[0][k] for k in Usage.model_fields if k in turns[0]}
         )
         detail["usage"] = usage.model_dump(exclude_none=True)
     if detail["exit_code"] != 0 or failed or len(turns) != 1 or not detail.get("usage"):
+        last = f": {messages[-1]}" if messages else ""
         raise RuntimeError(
-            f"Codex failed (exit {detail['exit_code']}, completed turns {len(turns)}, error event {failed})"
+            f"Codex failed (exit {detail['exit_code']}, completed turns {len(turns)}, failed turn {failed}){last}"
         )
 
 
