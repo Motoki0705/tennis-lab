@@ -5,14 +5,20 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.tasks.court_detection.geometry.video_drift import DriftConfig
-from src.tasks.court_detection.inference.regions import iter_legacy_court_regions
+from src.tasks.court_detection.inference.regions import legacy_court_candidates
 from src.tennis_scene.ball_positions import load_ball_positions
-from src.tennis_scene.camera_clock import clock_clip, estimate_camera_clock
+from src.tennis_scene.camera_calibration import load_camera_calibration
+from src.tennis_scene.camera_clock import (
+    CameraClock,
+    clock_clip,
+    estimate_camera_clock,
+)
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.components.court.court_kp import (
@@ -38,7 +44,8 @@ from src.tennis_scene.pipeline.recipes.assets import (
     standard_model_components,
 )
 from src.tennis_scene.pipeline.recipes.standard import standard_definition
-from src.tennis_scene.pipeline.runtime.batching import BatchConfig
+from src.tennis_scene.pipeline.runtime.batching import BatchConfig, BatchSizes
+from src.tennis_scene.pipeline.runtime.cpu_workers import CpuPool
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ExecutionPlan,
@@ -71,9 +78,16 @@ from src.utils.io import json_value, write_json_atomic
 from .progress import StageResult
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
+    from src.tasks.court_detection.geometry.hybrid_homography import (
+        HybridHomographyResult,
+    )
     from src.tasks.court_detection.inference.predictor import CourtPredictor
+    from src.tasks.court_detection.inference.regions import (
+        CourtRegionSearchConfig,
+        LegacyRegionCandidate,
+    )
     from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
     from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
 
@@ -121,6 +135,37 @@ def geometry_config(
     )
 
 
+def _first_frame_regions(
+    predictor: CourtPredictor,
+    clips: Sequence[PreparedDatasetClip],
+    camera: str,
+    config: CourtRegionSearchConfig,
+    source_frames: dict[str, dict[str, str]],
+) -> Iterator[
+    tuple[
+        tuple[dict[str, Any], LegacyRegionCandidate], Callable[[], HybridHomographyResult]
+    ]
+]:
+    """Run the network on every region of each clip's first frame, without the fits."""
+    for clip in clips:
+        source = clip.media.source
+        video = source.video(camera)
+        rgb = read_court_frame(video)
+        rgb_digest = hashlib.sha256(rgb.tobytes()).hexdigest()
+        source_frames[f"{source.clip_id}/0"] = {
+            "media_sha256": video.sha256,
+            "rgb_sha256": rgb_digest,
+        }
+        for index, region in enumerate(legacy_court_candidates(predictor, rgb, config)):
+            row = {
+                "candidate_id": f"{source.clip_id}/{camera}/region_{index:02d}",
+                "clip_id": source.clip_id,
+                "frame_index": 0,
+                "source_sha256": rgb_digest,
+            }
+            yield (row, region), region.fit.run
+
+
 def seed_courts(
     match: MatchLayout,
     clips: Sequence[PreparedDatasetClip],
@@ -136,37 +181,34 @@ def seed_courts(
         {node: component.model_specs()},
         expected_assets={node: asset_hashes(component.asset_identities())},
     )
-    with inference, inference.node(node) as models:
+    # The network takes a few percent of the time of the fits. Every fit is independent
+    # and uses one CPU thread. On 12 threads 8 processes were as fast as 12.
+    workers = max(1, (os.cpu_count() or 1) * 2 // 3)
+    with (
+        CpuPool(workers, threads=1) as fits,
+        inference,
+        inference.node(node) as models,
+    ):
         predictor: CourtPredictor = models.borrow("court")
         for camera in first.camera_ids:
             rows = []
-            source_frames = {}
-            for clip in clips:
-                source = clip.media.source
-                video = source.video(camera)
-                rgb = read_court_frame(video)
-                rgb_digest = hashlib.sha256(rgb.tobytes()).hexdigest()
-                source_frames[f"{source.clip_id}/0"] = {
-                    "media_sha256": video.sha256,
-                    "rgb_sha256": rgb_digest,
-                }
-                evaluations = iter_legacy_court_regions(
-                    predictor, rgb, runtime.court_kp.region_search
+            source_frames: dict[str, dict[str, str]] = {}
+            regions = _first_frame_regions(
+                predictor, clips, camera, runtime.court_kp.region_search, source_frames
+            )
+            for (row, region), homography in fits.stream(
+                node, regions, ahead=3 * workers
+            ):
+                _, diagnostic = region.finish(homography)
+                matrix = homography.matrix
+                rows.append(
+                    {
+                        **row,
+                        "matrix": None if matrix is None else matrix.tolist(),
+                        "model_accepted": diagnostic["accepted"],
+                        "region_xyxy": diagnostic["region_xyxy"],
+                    }
                 )
-                for index, (prediction, diagnostic) in enumerate(evaluations):
-                    geometry = prediction.cropped.homography
-                    matrix = None if geometry is None else geometry.matrix
-                    rows.append(
-                        {
-                            "candidate_id": f"{source.clip_id}/{camera}/region_{index:02d}",
-                            "clip_id": source.clip_id,
-                            "frame_index": 0,
-                            "matrix": None if matrix is None else matrix.tolist(),
-                            "model_accepted": diagnostic["accepted"],
-                            "region_xyxy": diagnostic["region_xyxy"],
-                            "source_sha256": rgb_digest,
-                        }
-                    )
             path = workspace / f"{camera}.json"
             write_json_atomic(
                 path,
@@ -349,7 +391,15 @@ def observe(
                 ),
             )
         )
-    executor = PlanExecutor(ExecutionPlan(runs), batching=BatchConfig())
+    executor = PlanExecutor(
+        ExecutionPlan(runs),
+        batching=BatchConfig(
+            enabled=True,
+            sizes=replace(BatchSizes(), **runtime.people.batch_sizes),
+            # The default limit would end the stage at 200,000 people in one camera of a clip.
+            max_working_bytes=8 * 1024**3,
+        ),
+    )
     executor.run()
     court.verify()
     return StageResult(
@@ -437,7 +487,16 @@ def build_camera_clock(
     clips: Sequence[PreparedDatasetClip],
     geometry: Mapping[str, PreparedBallGeometry],
 ) -> StageResult:
-    """Measure how the cameras' clocks drift apart from the annotated ball."""
+    """Take the clocks of a calibrated match, or measure them from the annotated ball."""
+    calibration = load_camera_calibration(match)
+    if calibration is not None:
+        clocks = [
+            calibration.match_clock(json.loads(clip.inputs.manifest_path.read_text()))
+            for clip in clips
+        ]
+        if any(clock != clocks[0] for clock in clocks):
+            raise ValueError("The clips were exported with different camera offsets")
+        return _save_camera_clock(match, clocks[0])
     rows = []
     for clip in clips:
         name, inputs = clip.inputs.record.clip_name, clip.inputs
@@ -453,7 +512,10 @@ def build_camera_clock(
                 geometry[name].alignment.cameras,
             )
         )
-    clock = estimate_camera_clock(rows)
+    return _save_camera_clock(match, estimate_camera_clock(rows))
+
+
+def _save_camera_clock(match: MatchLayout, clock: CameraClock) -> StageResult:
     write_json_atomic(match.camera_clock_json, clock.document())
     return StageResult(
         (match.camera_clock_json,),

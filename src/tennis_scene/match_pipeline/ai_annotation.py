@@ -17,7 +17,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from pydantic import ConfigDict, Field, ValidationError
 
@@ -95,6 +95,7 @@ for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
 Path("annotation-sandbox-ready").touch()
 """
 _END = Literal["near", "far"]
+_Document = TypeVar("_Document", bound=Document)
 _PRIVATE_EVIDENCE = re.compile(
     r"(?<![\w/])(?:/[^\s/]+/[^\s]+|[A-Za-z]:[\\/])|\b(?:match|clip|video)_\d+\b",
     re.IGNORECASE,
@@ -194,21 +195,32 @@ def validate_annotation(path: Path, facts: ClipFacts) -> Annotation:
     return _validate_annotation(path.read_bytes(), facts)
 
 
-def _validate_annotation(raw: bytes, facts: ClipFacts) -> Annotation:
+def read_document(raw: bytes, model: type[_Document], name: str) -> _Document:
+    """Parse a JSON document. An error names the fields and does not quote them."""
     try:
         _decode(raw)
-        annotation: Annotation = Annotation.model_validate_json(raw)
+        document: _Document = model.model_validate_json(raw)
     except ValidationError as error:
         errors = error.errors(
             include_input=False, include_url=False, include_context=False
         )
         raise ValueError(
             "; ".join(
-                f"{'.'.join(map(str, row['loc'])) or 'annotation.json'}: {row['msg']}"
+                f"{'.'.join(map(str, row['loc'])) or name}: {row['msg']}"
                 for row in errors[:12]
             )
         ) from None
+    return document
 
+
+def _validate_annotation(raw: bytes, facts: ClipFacts) -> Annotation:
+    annotation = read_document(raw, Annotation, "annotation.json")
+    check_annotation(annotation, facts)
+    return annotation
+
+
+def check_annotation(annotation: Annotation, facts: ClipFacts) -> None:
+    """Compare a parsed annotation with the clip that it describes."""
     if annotation.ball.keys() != facts.cameras.keys():
         raise ValueError("ball: camera keys must match input.json")
     for camera, frames in annotation.ball.items():
@@ -230,7 +242,6 @@ def _validate_annotation(raw: bytes, facts: ClipFacts) -> Annotation:
                 raise ValueError(f"{field}.xy: position is outside the image")
 
     _validate_events(annotation, facts)
-    return annotation
 
 
 def _validate_attempts(attempts: list[ServeAttempt], events: dict[str, Event]) -> None:
@@ -390,7 +401,7 @@ def _validate_events(annotation: Annotation, facts: ClipFacts) -> None:
             )
 
 
-def _ball_positions(
+def ball_positions(
     annotation: Annotation,
     clip: PreparedDatasetClip,
     facts: ClipFacts,
@@ -691,6 +702,7 @@ def _invoke(
         detail["seconds"] = round(monotonic() - start, 3)
 
     turns = []
+    messages = []
     failed = False
     with log.open(encoding="utf-8") as stream:
         for line in stream:
@@ -699,16 +711,22 @@ def _invoke(
                 raise ValueError("Codex emitted a non-object event")
             if event.get("type") == "turn.completed":
                 turns.append(event.get("usage"))
-            elif event.get("type") in ("error", "turn.failed"):
+            elif event.get("type") == "turn.failed":
                 failed = True
+            elif event.get("type") == "error":
+                # Codex also reports a reconnection this way and goes on with the turn.
+                messages.append(str(event.get("message")))
+    if messages:
+        detail["stream_errors"] = messages
     if len(turns) == 1 and isinstance(turns[0], dict):
         usage = Usage.model_validate(
             {k: turns[0][k] for k in Usage.model_fields if k in turns[0]}
         )
         detail["usage"] = usage.model_dump(exclude_none=True)
     if detail["exit_code"] != 0 or failed or len(turns) != 1 or not detail.get("usage"):
+        last = f": {messages[-1]}" if messages else ""
         raise RuntimeError(
-            f"Codex failed (exit {detail['exit_code']}, completed turns {len(turns)}, error event {failed})"
+            f"Codex failed (exit {detail['exit_code']}, completed turns {len(turns)}, failed turn {failed}){last}"
         )
 
 
@@ -822,6 +840,61 @@ def _codex_command(binary: str, worker: WorkerDecision) -> list[str]:
     ]
 
 
+def clip_facts(clip: PreparedDatasetClip, players_per_side: Literal[1, 2]) -> ClipFacts:
+    source = clip.media.source
+    return ClipFacts(
+        clip=clip.inputs.record.clip_name,
+        fps=source.fps,
+        num_frames=source.num_frames,
+        width=source.size[0],
+        height=source.size[1],
+        cameras={
+            camera: f"media/{camera_filename(camera)}" for camera in source.camera_ids
+        },
+        players_per_side=players_per_side,
+    )
+
+
+def save_annotation(
+    layout: MatchLayout,
+    workspace: Path,
+    name: str,
+    annotation: Annotation,
+    ball: MatchBallPositions,
+    *,
+    model: dict[str, str],
+    input_hash: str,
+    details: dict[str, Any],
+    logs: Sequence[Path] = (),
+) -> StageResult:
+    """Write the ball positions and the receipt that ``materialize_events`` reads."""
+    positions = layout.ball_positions_json(name)
+    receipt = workspace / f"{name}.receipt.json"
+    write_json_atomic(positions, ball.model_dump(mode="json"))
+    details = {
+        **model,
+        **details,
+        "ball_states": {
+            camera: dict(Counter(row.state for row in rows))
+            for camera, rows in annotation.ball.items()
+        },
+        "events": dict(Counter(event.subtype for event in annotation.events)),
+        "winner": annotation.point_outcome.winner,
+        "winner_end": annotation.point_outcome.winner_end,
+    }
+    write_json_atomic(
+        receipt,
+        {
+            "input_sha256": input_hash,
+            "outputs": {positions.parent.name: dual_sha256(positions)},
+            "annotation": annotation.model_dump(mode="json"),
+            "details": details,
+            "logs": [path.name for path in logs],
+        },
+    )
+    return StageResult((positions, receipt, *logs), details)
+
+
 def annotate_clip(
     layout: MatchLayout,
     clip: PreparedDatasetClip,
@@ -832,22 +905,11 @@ def annotate_clip(
     players_per_side: Literal[1, 2],
     limit: float,
 ) -> StageResult:
-    source = clip.media.source
     name = clip.inputs.record.clip_name
     work = workspace / name
     receipt = workspace / f"{name}.receipt.json"
     positions = layout.ball_positions_json(name)
-    facts = ClipFacts(
-        clip=name,
-        fps=source.fps,
-        num_frames=source.num_frames,
-        width=source.size[0],
-        height=source.size[1],
-        cameras={
-            camera: f"media/{camera_filename(camera)}" for camera in source.camera_ids
-        },
-        players_per_side=players_per_side,
-    )
+    facts = clip_facts(clip, players_per_side)
     inputs = _workspace_inputs(facts)
     command = _codex_command(binary, worker)
     recorded_command = [Path(binary).name, *command[1:]]
@@ -922,7 +984,7 @@ def annotate_clip(
                 work, inputs, clip, facts, command, prompt, log, stderr, detail, limit
             )
             if annotation is not None:
-                ball = _ball_positions(annotation, clip, facts, model)
+                ball = ball_positions(annotation, clip, facts, model)
         except (OSError, ValueError) as error:
             annotation = None
             detail["reason"] = str(error)
@@ -932,34 +994,28 @@ def annotate_clip(
             prompt = inputs["prompt.md"].decode() + _retry_note(detail)
             continue
 
-        write_json_atomic(positions, ball.model_dump(mode="json"))
         kept_logs = [path for path in logs if path.is_file()]
-        details = {
-            **model,
-            **_totals(attempts),
-            "input_isolation": {"method": "linux_landlock", "sha256": isolation_sha256},
-            "command_network": {"profile": _COMMAND_PROFILE, "access": "disabled"},
-            "log_audit": audit_annotation_logs(kept_logs),
-            "ball_states": {
-                camera: dict(Counter(row.state for row in rows))
-                for camera, rows in annotation.ball.items()
+        result = save_annotation(
+            layout,
+            workspace,
+            name,
+            annotation,
+            ball,
+            model=model,
+            input_hash=input_hash,
+            details={
+                **_totals(attempts),
+                "input_isolation": {
+                    "method": "linux_landlock",
+                    "sha256": isolation_sha256,
+                },
+                "command_network": {"profile": _COMMAND_PROFILE, "access": "disabled"},
+                "log_audit": audit_annotation_logs(kept_logs),
             },
-            "events": dict(Counter(event.subtype for event in annotation.events)),
-            "winner": annotation.point_outcome.winner,
-            "winner_end": annotation.point_outcome.winner_end,
-        }
-        write_json_atomic(
-            receipt,
-            {
-                "input_sha256": input_hash,
-                "outputs": {positions.parent.name: dual_sha256(positions)},
-                "annotation": annotation.model_dump(mode="json"),
-                "details": details,
-                "logs": [path.name for path in kept_logs],
-            },
+            logs=kept_logs,
         )
         shutil.rmtree(work)
-        return StageResult((positions, receipt, *kept_logs), details)
+        return result
 
     failure = attempts[-1]
     raise StageFailure(

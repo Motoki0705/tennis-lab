@@ -19,7 +19,8 @@
 - **`data/verification.py`**: 固定ファイル集合の検証成功をfork/spawn worker間で共有する。hashはfileごとに一度、以後はctimeを含むstatを照合し、変更時に停止する。runを跨ぐ永続cacheは作らない。
 - **`resource_guard.py`**: sampled MemAvailableの継続低下/緊急停止判定と10秒bucketのRAM記録。起動条件は呼出し側が検査する。
 - **`commands.py`**: `subprocess.run(..., check=True)` の薄い共通ラッパー `run_command()`。
-- **`processes.py`**: 並列処理用のプロセスプール `spawn_pool()`。CUDAやOpenCVを使った後のプロセスからも安全に作れ、親が強制終了されるとワーカーも終わる。別の起動方法を使うプールは、初期化で `exit_with_parent()` を呼ぶ。
+- **`processes.py`**: 並列処理用のプロセスプール `spawn_pool()`。CUDAやOpenCVを使った後のプロセスからも安全に作れ、親が強制終了されるとワーカーも終わる。別の起動方法を使うプールは、初期化で `exit_with_parent()` を呼ぶ。`call_in_processes()` は、入力ごとに新しいプロセスで関数を同時に実行し、最初の失敗か中断で残りをすぐに止める。
+- **`threads.py`**: `single_threaded_operations()`。Torch・OpenCVが1つの演算を全コアに分けるのを止める。短い演算を繰り返す処理は、混んだPCで他のコアを待つ時間が計算より長くなる。
 - **`training_queue.py`**: queueの新旧IDの登録順・名前と終了記録の読み取り、終了までジョブを追う `follow_job()`、開始・終了時刻の予測。状態ファイルと保持の契約は [training queueの内部仕様](../../.agents/skills/training-queue/reference/internals.md) を参照する。
 - **`hydra.py`**: 型付き `hydra_main()`。CLI エントリポイントで `hydra.main` の型回避を再実装しないための共通化先。
 - **`tensor_utils.py`**: `clone_tensor_dict()`、`to_numpy()`、`masked_mean()`、`normalize_padding_mask()`、`flatten_time_to_batch()`/`restore_time_from_batch()`。テンソル辞書の複製、NumPy 変換、mask 付き集約、(B,C,T,H,W)↔(B·T,C,H,W) の変形。
@@ -135,6 +136,7 @@ repoをimportできない外部runtime（Blender同梱Pythonのshot、隔離work
 - **`bbox.py`**: bbox の最大辺比率 `bbox_max_side_ratio()`。bbox の縦横スケール比較が必要なときに見る。
 - **`image_size.py`**: `resize_short_side_aligned()`。short side 指定 + 8 の倍数 align の画像サイズ計算。
 - **`triangulation.py`**: CPUのconfidence重み付きDLTと画素再投影誤差最小化。対応済み2D観測と同じ座標系のカメラ行列から3D点・valid maskを返す。
+- **`lens.py`**: 歪みのあるカメラ `LensCamera`（OpenCVのradial・fisheye、係数2つ）と、同じ位置から見た歪みのない映像 `LensFreeView`。点の移動 `points()` と、`cv2.remap` 用の対応表 `sampling()` を返す。
 - **`body_angles.py`**: NumPy の3D点列から、鉛直からの傾き `inclination_from_vertical_deg()` と関節の屈曲角 `joint_flexion_deg()` を返す。区間が指定長未満・非有限なら NaN。
 - **`reprojection_support.py`**: `supporting_views()`。3D点を各カメラへ投影し、confidence・画像内・カメラ前方・再投影残差の条件を満たす視点を `(V, ...)` の bool で返す。
 - **`temporal_smoothing.py`**: FPSと画像対角長に合わせた局所運動consensus、confidence重み付きの頑健な2次LOESS。実観測・除外・短い内側補間・平滑化のmaskを分離し、長い欠損と両端を埋めない。幾何には`accepted`の実観測だけを使う。
@@ -221,9 +223,9 @@ metadata欠落、不明なidentity、scale/単位不一致はload/resume/evaluat
 - **`audio.py`**: PyAV ベースの音声トラック読み出し `read_audio_mono()`（映像のパケットは読まない。コンテナ時刻への位置合わせと進捗通知を選べる）と RMS `audio_envelope()`。音声ベースのカメラ同期が主な用途。
 - **`writer.py`**: PyAV ベースの H.264 `VideoWriter`（fps / CRF 指定）と `save_video_rgb()`。
 - **`transcode.py`**: 選んだコマを RGB に変換せず新しい H.264 へ写す `copy_frames()`。CPU（`X264`）と GPU（`Nvenc`）を選べる。欠けたコマは `VideoReadError`、そのまま写せない形式は `PictureNotPlain` で断る。
-- **`gpu.py`**: GPU の動画回路の利用権 `reserve_gpu_video()`。1プロセスずつ交代で使い、空きメモリから同時に扱える本数を返す。使えない理由は `GpuVideoUnavailable` で示す。
+- **`gpu.py`**: GPU の動画回路の利用権 `reserve_gpu_video()`。1プロセスずつ交代で使い、空きメモリから同時に扱える本数を返す。使えない理由は `GpuVideoUnavailable` で示し、空きメモリが足りないだけなら、その一種の `GpuVideoMemoryTaken` で示す。
 - **`windows.py` / `batching.py`**: 時系列 window / batch iterator、`build_window_starts()`（末尾 anchor 付き sliding-window 開始位置）、`chunked()`。
-- **`prefetch.py`**: イテレータの先読み `PrefetchIterator`。
+- **`prefetch.py`**: イテレータの先読み `PrefetchIterator` と、件数を指定して推論入力を先読みする `prefetched`。
 - **`video/transforms.py`**: `BgrToTensorTransform` と tensor の ImageNet 正規化。
 - **`encoding.py`**: JPEG エンコードと、選択フレームの JPEG 列挙。
 - **`jpeg_source.py`**: 不変動画から指定PTSの最大32枚を読み、固定codec環境でJPEGへ再生成する。publication時のframe別hashと照合し、画像入力を保持したまま動画を保存元に使う。
@@ -234,6 +236,7 @@ metadata欠落、不明なidentity、scale/単位不一致はload/resume/evaluat
 ### `models/`
 - **`state.py`**: dense CPU state_dictの名前・dtype・shape・tensor値からSHA-256を計算する。pickleやstorage IDに依存せず、全重み初期化の一致を検証する。
 - **`__init__.py`**: `__all__`に列挙した高頻度model primitiveのcanonical public API。列挙外の専門APIは責務別sub-packageが公開元となる。
+- **`readback.py`**: 次のバッチをGPUへ投入してから、前のバッチの出力をCPUで復元する `OutputReadbacks` と `decode_ahead`。
 - **`components/`**: Transformer の基本部品。attention、RoPE、FFN、norm、`TransformerBlock`、`CrossAttnBlock`。attention forwardはboundaryで検証済みのsame-device `(B,Q,K)` maskと、`RotaryFrequencyComputer`がconstructor時に固定した`(...,T,1,D/2)` complex RoPEだけを受け取り、rank/dtype/device補完や実装選択を行わない。mHC・FFN の性能判断は[`components/benchmarks.md`](models/components/benchmarks.md)に記録する。
 - **`components/ops/`**: DINO の MSDA CUDA extension を包む`msda/`境界と、`setup.py`が読む extension build（`build.py`）。
 - **`embeddings/`**: court / object 観測のgroup token埋め込みと、その構成要素（不可視token、座標projection）。`CourtBallGroupEmbedding` / `CourtPlayerGroupEmbedding`はcourtとobject観測を1 element = 1 tokenへ写像し、呼び出し側が与えたleading-axis順を変えずにtoken軸へ保持する。入力はadapterで検証済みの構造化shape（court/playerは末尾`(K,2)`、ballは末尾`2`、visibilityはleading shape）に統一し、flattened旧variantやrank補完は受け付けない。

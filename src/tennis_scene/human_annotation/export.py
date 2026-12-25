@@ -26,11 +26,13 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, Literal
 
 import av
+import cv2
 import numpy as np
 
+from src.tennis_scene.camera_calibration import CameraCorrection, camera_corrections
 from src.tennis_scene.generate_dataset.manifest import CLIP_SCHEMA_VERSION, ClipManifest
 from src.tennis_scene.human_annotation.imaging import compute_letterbox, letterbox_frame
 from src.tennis_scene.human_annotation.project import Clip, HumanAnnotationProject
@@ -97,6 +99,8 @@ class CameraExportPlan:
     offset_sec: float
     source_info: VideoInfo
     frame_indices: tuple[int, ...]
+    # The lens to remove after the picture was fitted into the clip size.
+    correction: CameraCorrection | None = None
 
 
 @dataclass(frozen=True)
@@ -192,8 +196,16 @@ def plan_clip_export(
             f"than one frame at {fps} fps"
         )
 
+    layout = MatchLayout(settings.output_dir)
+    if project.match_id != layout.match_id:
+        raise ValueError("Project and export match IDs differ")
+    corrections = camera_corrections(
+        layout, [source.camera_id for source in project.sources], (width, height)
+    ) or (None,) * len(infos)
     cameras: list[CameraExportPlan] = []
-    for source, info in zip(project.sources, infos, strict=True):
+    for source, info, correction in zip(
+        project.sources, infos, corrections, strict=True
+    ):
         indices: list[int] = []
         for output_frame in range(num_frames):
             global_sec = clip.start_sec + output_frame / fps
@@ -221,11 +233,9 @@ def plan_clip_export(
                 offset_sec=source.offset_sec,
                 source_info=info,
                 frame_indices=tuple(indices),
+                correction=correction,
             )
         )
-    layout = MatchLayout(settings.output_dir)
-    if project.match_id != layout.match_id:
-        raise ValueError("Project and export match IDs differ")
     return ClipExportPlan(
         layout=layout,
         clip_name=validate_clip_name(clip.clip_key),
@@ -247,6 +257,15 @@ def _write_converted_video(
     on_frame: Callable[[], None],
 ) -> None:
     """Pictures that a copy would show differently go through RGB, on the CPU."""
+    table = (
+        None
+        if camera.correction is None
+        else np.ascontiguousarray(
+            np.moveaxis(
+                camera.correction.correction.sampling((plan.width, plan.height)), -1, 0
+            )
+        )
+    )
     previous_index: int | None = None
     previous_frame: np.ndarray | None = None
     with (
@@ -260,6 +279,11 @@ def _write_converted_video(
                 frame_bgr = reader.read(index)
                 frame_rgb = np.ascontiguousarray(frame_bgr[..., ::-1])
                 frame_rgb, _ = letterbox_frame(frame_rgb, plan.width, plan.height)
+                if table is not None:
+                    x, y = table
+                    frame_rgb = np.asarray(
+                        cv2.remap(frame_rgb, x, y, cv2.INTER_CUBIC), np.uint8
+                    )
                 previous_index = index
                 previous_frame = frame_rgb
             writer.write_frame(frame_rgb)
@@ -275,7 +299,13 @@ def _write_camera_video(
     on_frame: Callable[[], None],
 ) -> None:
     source_size = (camera.source_info.width, camera.source_info.height)
-    if source_size != (plan.width, plan.height):
+    size = (plan.width, plan.height)
+    if camera.correction is not None:
+        LOGGER.info("%s is converted to remove its lens", camera.source_path)
+        _write_converted_video(camera, plan, video_path, crf, on_frame)
+        return
+    if source_size != size:
+        LOGGER.info("%s is converted from %s to %s pixels", camera.source_path, source_size, size)
         _write_converted_video(camera, plan, video_path, crf, on_frame)
         return
     try:
@@ -313,6 +343,12 @@ def build_clip_manifest(plan: ClipExportPlan) -> dict[str, Any]:
                 "source_frame_start": camera.frame_indices[0],
                 "source_frame_end": camera.frame_indices[-1],
                 "letterbox": letterbox,
+                # Absent from clips that show the pictures as recorded.
+                **(
+                    {}
+                    if camera.correction is None
+                    else {"lens_free": camera.correction.manifest()}
+                ),
             }
         )
     return {
@@ -396,9 +432,11 @@ def _encode_cameras(
     at_once: int,
     on_progress: Callable[[int, int], None] | None,
 ) -> None:
+    # A second attempt replaces the files of the first one.
+    media_dir.mkdir(parents=True, exist_ok=True)
     total = plan.num_frames * len(plan.cameras)
     written = 0
-    errors: list[Exception] = []
+    errors: list[BaseException] = []
     counting = threading.Lock()
 
     def on_frame() -> None:
@@ -420,8 +458,13 @@ def _encode_cameras(
             raise
 
     with ThreadPoolExecutor(at_once, thread_name_prefix="encode") as pool:
-        for future in [pool.submit(write, camera) for camera in plan.cameras]:
-            future.result()
+        try:
+            for future in [pool.submit(write, camera) for camera in plan.cameras]:
+                future.result()
+        except BaseException as error:  # an interruption reaches only this thread
+            errors.append(error)
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
 
 
 def encode_clip(
@@ -429,34 +472,45 @@ def encode_clip(
     directory: Path,
     *,
     crf: int,
+    encoder: Literal["gpu", "cpu"] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
     on_cpu: Callable[[str], None] | None = None,
 ) -> None:
     """Encode and check a clip in a private directory before publication.
 
     Args:
+        encoder: What copies the videos, the GPU or the CPU. If it is not given, the
+            GPU does, or else the CPU if the GPU cannot. Whatever is chosen, a camera
+            that has to be converted is encoded on the CPU, and the log says why.
         on_progress: Called with the frames written so far and the frames of all
             cameras. The calls come from several threads, one at a time.
-        on_cpu: Called with the reason if the GPU cannot be used. The CPU takes at
-            least ten times as long.
+        on_cpu: Called with the reason if the GPU cannot be used. The CPU takes twice
+            as long, and ten times as long while other programs use it.
+
+    Raises:
+        GpuVideoUnavailable: The chosen GPU cannot be used.
+        av.FFmpegError: The chosen GPU, or the CPU, failed.
     """
     manifest = build_clip_manifest(plan)
     ClipManifest.from_dict(manifest, clip_dir=plan.layout.clip_dir(plan.clip_name))
-    media_dir = directory / "media"
-    media_dir.mkdir(parents=True)
     LOGGER.info("Exporting %s: %s frames", plan.clip_name, plan.num_frames)
     cameras = len(plan.cameras)
-    encode = partial(_encode_cameras, plan, media_dir, crf)
-    try:
-        with reserve_gpu_video(cameras, pixels=plan.width * plan.height) as at_once:
-            encode(Nvenc(min(crf + CQ_ABOVE_CRF, 51)), at_once, on_progress)
-    except (GpuVideoUnavailable, av.FFmpegError) as error:
-        reason = str(error)
-        if not isinstance(error, GpuVideoUnavailable):
-            reason = f"GPU での処理に失敗しました（{reason}）"
-        LOGGER.info("%s is encoded on the CPU: %s", plan.clip_name, reason)
-        if on_cpu is not None:
-            on_cpu(reason)
+    encode = partial(_encode_cameras, plan, directory / "media", crf)
+    if encoder != "cpu":
+        try:
+            with reserve_gpu_video(cameras, pixels=plan.width * plan.height) as at_once:
+                encode(Nvenc(min(crf + CQ_ABOVE_CRF, 51)), at_once, on_progress)
+        except (GpuVideoUnavailable, av.FFmpegError) as error:
+            if encoder == "gpu":
+                raise
+            reason = str(error)
+            if not isinstance(error, GpuVideoUnavailable):
+                reason = f"GPU での処理に失敗しました（{reason}）"
+            LOGGER.info("%s is encoded on the CPU: %s", plan.clip_name, reason)
+            if on_cpu is not None:
+                on_cpu(reason)
+            encoder = "cpu"
+    if encoder == "cpu":
         threads = max(1, len(os.sched_getaffinity(0)) // cameras)
         encode(X264(crf, threads=threads), cameras, on_progress)
     save_json_atomic(manifest, directory / CLIP_MANIFEST_FILENAME)

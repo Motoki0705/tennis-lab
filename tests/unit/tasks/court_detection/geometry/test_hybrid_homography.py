@@ -19,6 +19,7 @@ from src.tasks.court_detection.geometry.hybrid_homography import (
 from src.tasks.court_detection.geometry.line_evidence import (
     LineEvidence,
     clip_segments,
+    exact_distances,
     line_residual_vector,
     line_residuals,
     segment_distances,
@@ -92,6 +93,35 @@ def test_native_line_agrees_with_exact_kp_in_image_pixels() -> None:
     )
     assert result.status == "ok"
     np.testing.assert_allclose((result.projected - truth).mean(axis=0), 0, atol=0.3)
+
+
+def test_distances_do_not_depend_on_the_thread_limit_or_the_memory_address() -> None:
+    """A worker process has one thread, where OpenCV would take a less exact way."""
+    _, _, probability = scene()
+    lines = (probability > 0.5).astype(np.uint8)
+    threads, ipp = cv2.getNumThreads(), cv2.ipp.useIPP()
+
+    def at(offset: int, mask: np.ndarray) -> np.ndarray:
+        memory: np.ndarray = np.empty(mask.size + 128, np.uint8)
+        start = -memory.ctypes.data % 64 + offset
+        moved = memory[start : start + mask.size].reshape(mask.shape)
+        moved[:] = mask
+        return moved
+
+    try:
+        for mask in (lines, 1 - lines):
+            cv2.setNumThreads(4)
+            expected = exact_distances(mask)
+            cv2.setNumThreads(1)
+            for offset in (0, 1, 16, 33):
+                np.testing.assert_array_equal(exact_distances(at(offset, mask)), expected)
+        assert cv2.ipp.useIPP() is ipp
+    finally:
+        cv2.setNumThreads(threads)
+    # The nearest marking is a whole number of columns and rows away.
+    rows, columns = np.nonzero(lines)
+    nearest = np.hypot(rows - 300, columns - 10).min()
+    assert exact_distances(1 - lines)[300, 10] == pytest.approx(nearest, abs=1e-4)
 
 
 def test_native_line_without_its_mapping_is_rejected() -> None:

@@ -63,7 +63,7 @@ def test_deferred_batches_collect_in_order_and_drain_on_error(fault: str | None)
         raise error
 
     with InferenceRuntime({key: {"pose": spec}}) as runtime, runtime.batch((key,)) as borrowers:
-        source = BatchSource(units(), write, lambda: rows, submit=dispatch)
+        source = BatchSource(units(), dispatch, write, lambda: rows)
         job = BatchJob(key, "cam", adapter, borrowers[key], source, SourceMemory(budget))
         config = BatchConfig(sizes=replace(BatchSizes(), vitpose=1))
 

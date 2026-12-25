@@ -15,7 +15,6 @@ from src.tennis_scene.evaluation.match import EvaluationSplits, MatchEvaluationS
 from src.tennis_scene.human_annotation.export import (
     ClipExportPlan,
     ExportSettings,
-    encode_clip,
     plan_clip_export,
     publish_export,
     verify_existing_export,
@@ -30,6 +29,7 @@ from src.utils.checksum import dual_sha256, hash_files
 from src.utils.io import sync_directory, write_json_atomic
 from src.utils.video import probe_video_info
 
+from .clip_encoder import ClipEncoder
 from .progress import StageResult
 
 
@@ -84,7 +84,13 @@ def input_snapshot(
     raw = tuple(
         p for p in sorted(layout.raw_dir.rglob("*")) if not p.is_dir() or p.is_symlink()
     )
-    inputs = {path: layout.relative(path) for path in (*layout.annotation_files, *raw)}
+    # The calibration decides what the clips show, so it is an input like the videos.
+    calibration = layout.camera_calibration_json
+    optional = (calibration,) if calibration.exists() else ()
+    inputs = {
+        path: layout.relative(path)
+        for path in (*layout.annotation_files, *optional, *raw)
+    }
     for path, relative in inputs.items():
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"Match input must be a regular file: {relative}")
@@ -123,18 +129,19 @@ def prepare_inputs(
     project: HumanAnnotationProject,
     files: dict[str, str],
 ) -> StageResult:
-    raw = {
+    calibration = output.relative(output.camera_calibration_json)
+    copied = {
         output.root / relative: digest
         for relative, digest in files.items()
-        if relative.startswith("raw/")
+        if relative.startswith("raw/") or relative == calibration
     }
 
     def copy(destination: Path) -> None:
         original = source.root / output.relative(destination)
-        copy_verified(original, destination, raw[destination], output)
+        copy_verified(original, destination, copied[destination], output)
 
     with ThreadPoolExecutor(4) as threads:
-        list(threads.map(copy, raw))
+        list(threads.map(copy, copied))
 
     remapped = replace(
         project,
@@ -169,7 +176,8 @@ def prepare_inputs(
         )
         write_json_atomic(output.evaluation_splits_json, splits.model_dump(mode="json"))
     return StageResult(
-        (*output.annotation_files, output.evaluation_splits_json, *raw), digests=raw
+        (*output.annotation_files, output.evaluation_splits_json, *copied),
+        digests=copied,
     )
 
 
@@ -187,6 +195,7 @@ def export_media(
     plan: ClipExportPlan,
     settings: ExportSettings,
     workspace: Path,
+    encode: ClipEncoder,
 ) -> StageResult:
     # Publish the export receipt before the rename to identify completed media on retry.
     pin = workspace / f"{plan.clip_name}.json"
@@ -205,7 +214,7 @@ def export_media(
     else:
         with TemporaryDirectory(prefix=".clip-", dir=workspace) as staging:
             directory = Path(staging)
-            encode_clip(plan, directory, crf=settings.crf)
+            encode(plan, directory, crf=settings.crf)
             media = {
                 path.relative_to(directory).as_posix(): dual_sha256(path)
                 for path in sorted(directory.rglob("*"))

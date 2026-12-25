@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import closing
+from functools import partial
 from importlib import import_module, metadata
 from pathlib import Path
 from typing import Any, cast
 
-import cv2
 import numpy as np
 import torch
-from torchvision.transforms import functional as tvf
+from numpy.typing import NDArray
 
 from src.submodules.configuration import InferencePrecision, require_absolute_path
 from src.submodules.models._base.inference_model import BaseInferenceModel
@@ -20,6 +21,7 @@ from src.submodules.models.dino.person_detector import (
 )
 from src.submodules.people_model_assets import PEOPLE_MODEL_CHECKPOINTS
 from src.utils.inference_recording import span
+from src.utils.models.readback import OutputReadbacks, Readback, decode_ahead
 from src.utils.models.tensorrt_artifacts import PLAN_FILE, EngineBundle, TensorSpec
 from src.utils.models.tensorrt_runtime import TensorRTRunner
 
@@ -75,28 +77,64 @@ def bindings(batch_size: int) -> tuple[dict[str, TensorSpec], dict[str, TensorSp
     )
 
 
-def prepare_images(requests: Sequence[PersonDetectionRequest]) -> tuple[torch.Tensor, torch.Tensor]:
-    images = []
-    sizes = []
-    for request in requests:
-        frame = request.frame_bgr
-        if frame.dtype != np.uint8 or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size:
-            raise ValueError("RF-DETR-L requires nonempty BGR uint8 frames")
-        rgb = tvf.to_tensor(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-        resized = tvf.resize(rgb, [RESOLUTION, RESOLUTION], antialias=False)
-        images.append(tvf.normalize(resized, IMAGENET_MEAN, IMAGENET_STD))
-        sizes.append(frame.shape[:2])
-    return torch.stack(images), torch.tensor(sizes, dtype=torch.float32)
+class SquareResize:
+    """Normalize RGB and resize it to the model square, alike on every device.
+
+    The values are those of torchvision's multithreaded bilinear CPU resize:
+    along x and then y, with one fused multiply-add each. PyTorch rounds
+    differently on CUDA and on a single CPU thread, which changes the model input.
+    """
+
+    def __init__(self, height: int, width: int, device: torch.device) -> None:
+        self._rows = _bilinear_axis(height, device)
+        self._columns = _bilinear_axis(width, device)
+        self._unit = torch.arange(256, dtype=torch.float32).div(255).to(device)
+        self._mean = torch.tensor(IMAGENET_MEAN, device=device)
+        self._std = torch.tensor(IMAGENET_STD, device=device)
+
+    def __call__(self, frame_bgr: torch.Tensor) -> torch.Tensor:
+        """Map uint8 BGR ``(H,W,3)`` to FP32 RGB ``(3,704,704)``."""
+        top, bottom, top_weight, bottom_weight = self._rows
+        resized = _fused_multiply_add(
+            self._interpolate_columns(frame_bgr[top]), top_weight[:, None, None],
+            self._interpolate_columns(frame_bgr[bottom]) * bottom_weight[:, None, None],
+        )
+        return ((resized.flip(-1) - self._mean) / self._std).permute(2, 0, 1).contiguous()
+
+    def _interpolate_columns(self, rows: torch.Tensor) -> torch.Tensor:
+        left, right, left_weight, right_weight = self._columns
+        return _fused_multiply_add(
+            self._unit[rows[:, left].int()], left_weight[:, None],
+            self._unit[rows[:, right].int()] * right_weight[:, None],
+        )
 
 
-def decode_persons(boxes: torch.Tensor, logits: torch.Tensor, sizes_hw: torch.Tensor,
-                   *, confidence: float) -> list[PersonDetectionResult]:
-    """Apply the upstream stable global query/class selection and project xyxy."""
+def _bilinear_axis(size: int, device: torch.device) -> tuple[torch.Tensor, ...]:
+    """Return both source neighbours of each output position and their FP32 weights."""
+    scale = np.float64(np.float32(size) / np.float32(RESOLUTION))
+    source = (scale * (np.arange(RESOLUTION) + 0.5) - 0.5).astype(np.float32)
+    lower = np.floor(source).astype(np.int64)
+    upper_weight = source - lower.astype(np.float32)
+    axis = (np.maximum(lower, 0), np.minimum(lower + 1, size - 1), np.float32(1) - upper_weight, upper_weight)
+    return tuple(torch.from_numpy(values).to(device) for values in axis)
+
+
+def _fused_multiply_add(a: torch.Tensor, b: torch.Tensor, c: torch.Tensor) -> torch.Tensor:
+    # A CPU rounds once, to FP32. FP64 holds the product exactly and nearly every sum:
+    # none of 12 million values of noise pictures came out differently.
+    return (a.double() * b.double() + c.double()).float()
+
+
+def rank_queries(boxes: torch.Tensor, logits: torch.Tensor, sizes_hw: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Apply the upstream stable global query/class selection and project xyxy.
+
+    Returns ``(x1, y1, x2, y2, score, class)`` rows and whether each image was finite.
+    """
     count = len(sizes_hw)
     if boxes.shape != (count, NUM_QUERIES, 4) or logits.shape != (count, NUM_QUERIES, NUM_CLASSES):
         raise ValueError(f"Unexpected RF-DETR-L output shapes: {boxes.shape}, {logits.shape}")
     boxes, logits = boxes.float(), logits.float()
-    finite = torch.isfinite(boxes).all() & torch.isfinite(logits).all()
+    finite = torch.isfinite(boxes).flatten(1).all(1) & torch.isfinite(logits).flatten(1).all(1)
     probabilities = logits.sigmoid().flatten(1)
     ranked = torch.argsort(probabilities, dim=1, descending=True, stable=True)[:, :NUM_QUERIES]
     scores = probabilities.gather(1, ranked)
@@ -107,12 +145,16 @@ def decode_persons(boxes: torch.Tensor, logits: torch.Tensor, sizes_hw: torch.Te
     height, width = sizes_hw.unbind(1)
     scale = torch.stack((width, height, width, height), dim=1)[:, None, :]
     corners = (corners * scale).clamp_min(0).clamp(max=scale)
-    rows = torch.cat((corners, scores[..., None], (ranked % NUM_CLASSES)[..., None]), dim=-1).cpu().numpy()
-    if not finite.item():
+    return torch.cat((corners, scores[..., None], (ranked % NUM_CLASSES)[..., None]), dim=-1), finite
+
+
+def select_persons(ranked: torch.Tensor, finite: torch.Tensor, *, confidence: float) -> list[PersonDetectionResult]:
+    """Keep each image's confident person boxes with positive area."""
+    if not finite.all():
         raise ValueError("Nonfinite RF-DETR-L output")
     results = []
-    for row in rows:
-        corners_xyxy, score, label = row[:, :4], row[:, 4], row[:, 5]
+    for rows in ranked.numpy():
+        corners_xyxy, score, label = rows[:, :4], rows[:, 4], rows[:, 5]
         keep = (label == PERSON_ID) & (score >= confidence) & (corners_xyxy[:, 2:] > corners_xyxy[:, :2]).all(axis=1)
         results.append(PersonDetectionResult(corners_xyxy[keep], score[keep]))
     return results
@@ -136,6 +178,8 @@ class RFDetrPersonDetector(BaseInferenceModel[PersonDetectionRequest, PersonDete
         self.engines = engines
         self._runners: dict[int, TensorRTRunner] = {}
         self._network: torch.nn.Module | None = None
+        self._resizes: dict[tuple[int, int], SquareResize] = {}
+        self._readbacks: OutputReadbacks | None = None
 
     def recording_assets(self) -> dict[str, Path]:
         return {"checkpoint": self.checkpoint, **{
@@ -160,6 +204,8 @@ class RFDetrPersonDetector(BaseInferenceModel[PersonDetectionRequest, PersonDete
     def _unload_impl(self) -> None:
         self._network = None
         self._runners.clear()
+        self._resizes.clear()
+        self._readbacks = None
 
     def predict_batch(self, requests: Sequence[PersonDetectionRequest], *,
                       batch_size: int = 1) -> list[PersonDetectionResult]:
@@ -167,28 +213,38 @@ class RFDetrPersonDetector(BaseInferenceModel[PersonDetectionRequest, PersonDete
             raise TypeError("batch_size must be an integer")
         if batch_size < 1:
             raise ValueError("batch_size must be positive")
-        if not requests:
-            return []
-        self.load()
-        with torch.no_grad():
-            return [
-                result
-                for offset in range(0, len(requests), batch_size)
-                for result in self._predict_images(requests[offset:offset + batch_size])
-            ]
+        return [result for results in decode_ahead(
+            self.submit_batch(requests[offset:offset + batch_size]) for offset in range(0, len(requests), batch_size)
+        ) for result in results]
 
     def _predict_impl(self, request: PersonDetectionRequest) -> PersonDetectionResult:
-        return self._predict_images((request,))[0]
+        with closing(self.submit_batch((request,))) as pending:
+            return pending.decode()[0]
 
-    def _predict_images(self, requests: Sequence[PersonDetectionRequest]) -> list[PersonDetectionResult]:
-        with span("preprocess", model="RF-DETR-L", operation="resize_and_normalize"):
-            images, sizes = prepare_images(requests)
+    def submit_batch(self, requests: Sequence[PersonDetectionRequest]) -> Readback[list[PersonDetectionResult]]:
+        """Enqueue one forward and return a readback to decode in input order."""
+        self.load()
+        if self._readbacks is None:
+            self._readbacks = OutputReadbacks(self.device, model="RF-DETR-L")
+        with torch.no_grad():
+            images = torch.stack([self._prepare(request.frame_bgr) for request in requests])
+            with span("inference", model="RF-DETR-L", batch_shape=list(images.shape)):
+                boxes, logits = self._forward(images)
+            with span("postprocess", model="RF-DETR-L", operation="rank_queries"):
+                sizes = torch.tensor([request.frame_bgr.shape[:2] for request in requests], dtype=torch.float32)
+                ranked = rank_queries(boxes, logits, sizes.to(self.device))
+            return self._readbacks.submit(ranked, partial(select_persons, confidence=self.confidence))
+
+    def _prepare(self, frame_bgr: NDArray[np.uint8]) -> torch.Tensor:
+        if frame_bgr.dtype != np.uint8 or frame_bgr.ndim != 3 or frame_bgr.shape[2] != 3 or not frame_bgr.size:
+            raise ValueError("RF-DETR-L requires nonempty BGR uint8 frames")
+        height, width = frame_bgr.shape[:2]
+        if (height, width) not in self._resizes:
+            self._resizes[height, width] = SquareResize(height, width, self.device)
         with span("transfer", model="RF-DETR-L", operation="input_to_device"):
-            images, sizes = images.to(self.device), sizes.to(self.device)
-        with span("inference", model="RF-DETR-L", batch_shape=list(images.shape)):
-            boxes, logits = self._forward(images)
-        with span("postprocess", model="RF-DETR-L", operation="decode_boxes"):
-            return decode_persons(boxes, logits, sizes, confidence=self.confidence)
+            frame = torch.from_numpy(frame_bgr).to(self.device)
+        with span("preprocess", model="RF-DETR-L", operation="resize_and_normalize"):
+            return self._resizes[height, width](frame)
 
     def _forward(self, images: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         if self.engines:

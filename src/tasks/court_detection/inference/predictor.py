@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Self, TypeAlias, cast
 
 import numpy as np
 import torch
+from numpy.typing import NDArray
 from PIL import Image
 from torch import Tensor
 
@@ -20,6 +22,7 @@ from src.tasks.court_detection.geometry.homography import (
 from src.tasks.court_detection.geometry.hybrid_homography import (
     DEFAULT_HYBRID_CONFIG,
     HybridHomographyConfig,
+    HybridHomographyResult,
     estimate_hybrid_homography,
 )
 from src.tasks.court_detection.inference.checkpoint import load_court_checkpoint
@@ -54,6 +57,31 @@ from src.utils.schema.court import GROUND_COURT_KP_NAMES
 
 CourtImage: TypeAlias = np.ndarray | Image.Image | Tensor
 CourtBoundModelIO: TypeAlias = CourtDetectionBoundModelIO
+
+
+@dataclass(frozen=True)
+class HybridFit:
+    """The court fit of one forward, as arrays that another process can receive."""
+
+    points: NDArray[np.float64]
+    scores: NDArray[np.float32]
+    line_probability: NDArray[np.float32]
+    image_size_hw: tuple[int, int]
+    image_from_line: ResizeMapping
+    config: HybridHomographyConfig
+
+    def run(self) -> HybridHomographyResult:
+        with span("postprocess", model="Court", operation="hybrid_homography"):
+            return estimate_hybrid_homography(
+                court_template_xy(14),
+                self.points,
+                self.scores,
+                self.line_probability,
+                edges=np.asarray(COURT_HOMOGRAPHY_EDGES),
+                image_size_hw=self.image_size_hw,
+                image_from_line=self.image_from_line,
+                config=self.config,
+            )
 
 
 class CourtPredictor(BasePredictor[CourtPrediction]):
@@ -277,35 +305,37 @@ class CourtPredictor(BasePredictor[CourtPrediction]):
                     original_size_hw=original_size,
                     subpixel_refine=False,
                 )
-        geometry = None
-        if postprocess == "hybrid":
-            kp, line = decoded["kp"], decoded["line"]
-            if not isinstance(kp, CourtKeypointPrediction) or not isinstance(
-                line, CourtLinePrediction
-            ):
-                raise CourtModelIOError("Unexpected decoded KP/LINE types")
-            observed = kp.keypoints[:, 0].numpy().astype(np.float64)
-            observed[~kp.valid[:, 0].numpy()] = np.nan
-            with span("postprocess", model="Court", operation="hybrid_homography"):
-                geometry = estimate_hybrid_homography(
-                    court_template_xy(14),
-                    observed,
-                    kp.scores[:, 0].numpy(),
-                    line.probability.numpy(),
-                    edges=np.asarray(COURT_HOMOGRAPHY_EDGES),
-                    image_size_hw=original_size,
-                    image_from_line=prepared.source_from_model,
-                    config=self.hybrid_config,
-                )
-        return CourtPrediction(
+        result = CourtPrediction(
             decoded,
             original_size,
             prepared.content_size_hw,
             prepared.source_from_model,
-            geometry,
+            None,
             self.adapter.spec.target_bundle.targets["kp"].schema
             if "kp" in decoded
             else None,
+        )
+        if postprocess == "hybrid":
+            result = replace(result, homography=self.hybrid_fit(result).run())
+        return result
+
+    def hybrid_fit(self, prediction: CourtPrediction) -> HybridFit:
+        """What ``postprocess="hybrid"`` fits at once, for a caller that runs it elsewhere."""
+        self._requested_heads(prediction.raw_heads, "hybrid")
+        kp, line = prediction.raw_heads["kp"], prediction.raw_heads["line"]
+        if not isinstance(kp, CourtKeypointPrediction) or not isinstance(
+            line, CourtLinePrediction
+        ):
+            raise CourtModelIOError("Unexpected decoded KP/LINE types")
+        observed = kp.keypoints[:, 0].numpy().astype(np.float64)
+        observed[~kp.valid[:, 0].numpy()] = np.nan
+        return HybridFit(
+            observed,
+            kp.scores[:, 0].numpy(),
+            line.probability.numpy(),
+            prediction.original_size_hw,
+            prediction.source_from_model,
+            self.hybrid_config,
         )
 
     @measured("preprocess")

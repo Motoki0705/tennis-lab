@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable, Generator, Hashable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
@@ -142,15 +141,23 @@ class DeferredBatch:
 
 @dataclass(frozen=True)
 class BatchSource:
+    """One node's inputs, forward pass and writeback.
+
+    ``infer`` runs on the units of every source in the batch. It returns one
+    row per unit, or a deferred batch when the model runs ahead of the host.
+    ``prefetch`` units are read ahead on a thread of the source's own, so
+    ``units`` must not borrow models, and its reservation covers those units.
+    """
+
     units: Generator[BatchUnit, None, None]
+    infer: Callable[[Sequence[BatchUnit]], Sequence[Any] | DeferredBatch]
     write: Callable[[BatchUnit, Any], None]
     finish: Callable[[], Any]
-    prefetch: bool = False
-    submit: Callable[[Sequence[BatchUnit]], DeferredBatch] | None = None
+    prefetch: int = 0
 
 
 class BatchAdapter(Protocol):
-    """A component owns its inputs, forward pass and per-source writeback."""
+    """A component that opens its inputs as a source of the shared scheduler."""
 
     @property
     def batch_model(self) -> str: ...
@@ -159,8 +166,6 @@ class BatchAdapter(Protocol):
     def batch_alias(self) -> str: ...
 
     def open_batch(self, clip_id: str, inputs: Any, models: ModelBorrower, memory: SourceMemory) -> BatchSource: ...
-
-    def infer_batch(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]: ...
 
 
 @dataclass
@@ -297,27 +302,23 @@ def drain_batch_jobs(
             sources = {(unit.address.clip_id, unit.address.camera_id) for unit in units}
             addresses = list(dict.fromkeys(job.key for job, _ in queue))
             assert first.source is not None
-            submit = first.source.submit
-            deferred = None
             with recording_context(batch_nodes=addresses), span(
                       "batch_dispatch", model=model, batch_items=len(units), batch_capacity=capacity,
                       fill_fraction=len(units) / capacity, source_count=len(sources),
                       clip_count=len({clip for clip, _ in sources}), queued_items=pending + len(queue),
                       active_sources=len(active)):
-                if submit is None:
-                    if in_flight is not None:
-                        raise RuntimeError("Batch sources disagree on deferred output")
-                    results = first.adapter.infer_batch(units, first.models)
-                else:
-                    deferred = submit(units)
-                    rollback.callback(deferred.close)
-            if deferred is None:
-                write(queue, results)
-            else:
-                previous, in_flight = in_flight, _PendingDispatch(queue, addresses, deferred)
+                output = first.source.infer(units)
+                if isinstance(output, DeferredBatch):
+                    rollback.callback(output.close)
+            if isinstance(output, DeferredBatch):
+                previous, in_flight = in_flight, _PendingDispatch(queue, addresses, output)
                 rollback.pop_all()
                 if previous is not None:
                     collect(previous)
+            elif in_flight is not None:
+                raise RuntimeError("Batch sources disagree on deferred output")
+            else:
+                write(queue, output)
 
     def abandon() -> None:
         if in_flight is not None:
@@ -327,7 +328,6 @@ def drain_batch_jobs(
                 release(in_flight.entries)
 
     with ExitStack() as cleanup:
-        executor = cleanup.enter_context(ThreadPoolExecutor(max_workers=1, thread_name_prefix="inference-prefetch"))
         cleanup.callback(lambda: budget.release(sum(unit.working_bytes for queue in queues.values() for _, unit in queue)))
         for job in jobs:
             cleanup.callback(retire, job)
@@ -336,7 +336,7 @@ def drain_batch_jobs(
             assert job.source is not None
             if job.source.prefetch:
                 with recording_context(clip_id=job.key[0], camera_id=job.camera_id, node=job.key[1]):
-                    lookahead[job.key] = LookaheadIterator(job.source.units, executor)
+                    lookahead[job.key] = LookaheadIterator(job.source.units, depth=job.source.prefetch)
 
         while readers:
             job = readers.popleft()

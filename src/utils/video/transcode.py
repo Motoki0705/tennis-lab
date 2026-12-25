@@ -73,14 +73,12 @@ def _open_source(source: Path, encoder: X264 | Nvenc) -> InputContainer:
     return reader
 
 
-def _require_plain(video: VideoStream, frame: VideoFrame) -> None:
+def _require_plain(frame: VideoFrame) -> None:
     pixels = (frame.sw_format or frame.format).name
     if pixels not in PLAIN_FORMATS:
         raise PictureNotPlain(f"the pixels are stored as {pixels}")
     if frame.rotation:
         raise PictureNotPlain(f"the pictures are shown rotated by {frame.rotation} degrees")
-    if video.sample_aspect_ratio not in (None, 0, 1):
-        raise PictureNotPlain(f"the pixels are not square but {video.sample_aspect_ratio}")
 
 
 def _add_stream(
@@ -119,6 +117,8 @@ def copy_frames(
 ) -> None:
     """Write the frames ``indices`` of ``source`` as an H.264 video of ``fps`` without sound.
 
+    The new pixels are square. A source with others is copied pixel by pixel all the same.
+
     Args:
         indices: Frame numbers that never decrease. A repeated one is shown again.
         source_fps: Constant frame rate of the source. The number of a frame follows from
@@ -126,8 +126,8 @@ def copy_frames(
         on_frame: Called after every written frame. An exception ends the copy.
 
     Raises:
-        PictureNotPlain: A copy would look different, as the source is stored rotated,
-            with other than square pixels or not in 8 bit 4:2:0. Nothing has been written.
+        PictureNotPlain: The source is stored rotated or not in 8 bit 4:2:0, so a copy
+            would have other pixels than the picture. Nothing has been written.
         VideoReadError: The source has no picture for one of the frames.
         GpuVideoUnavailable: The GPU cannot decode this kind of video.
         av.FFmpegError: The decoder or the encoder failed.
@@ -156,7 +156,7 @@ def copy_frames(
                 if index > indices[written]:
                     break
                 if stream is None:
-                    _require_plain(video, frame)
+                    _require_plain(frame)
                     stream = _add_stream(writer, frame, rate, encoder)
                 # The encoder decides anew where its key frames are.
                 frame.pict_type = PictureType.NONE

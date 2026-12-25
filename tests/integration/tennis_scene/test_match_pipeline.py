@@ -127,12 +127,13 @@ from src.utils.io import json_value, write_json_atomic
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
 from src.utils.video import VideoInfo, VideoWriter, read_video_frame
+from tests.support.tasks.court_detection.inference.unified_predictor_fixtures import (
+    geometry_prediction,
+    known_court_predictor,
+)
 from tests.support.tennis_scene.clip_stages import CallingThreadPool
 from tests.support.tennis_scene.pipeline.auto_pipeline import materialize_assets
 from tests.support.tennis_scene.video_dataset import write_clip_metadata
-from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
-    geometry_prediction,
-)
 from tests.unit.tennis_scene.multiview_pose.test_reconstruct import (
     cameras,
     observed_inputs,
@@ -336,7 +337,8 @@ def _camera_fixture(monkeypatch, calls):
         external_ball_geometry, "require_accepted_courts", lambda *_: None
     )
     monkeypatch.setattr(reconstruction, "read_saved_inputs", pose_inputs)
-    monkeypatch.setattr(clip_stages, "CpuPool", CallingThreadPool)
+    for module in (clip_stages, geometry_stage):
+        monkeypatch.setattr(module, "CpuPool", CallingThreadPool)
     return oriented
 
 
@@ -573,7 +575,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "cpu",
         "float32",
         {},
-        lambda: SimpleNamespace(predict=predict),
+        lambda: known_court_predictor(predict),
     )
     monkeypatch.setattr(
         geometry_stage.CourtKPModule, "model_specs", lambda _: {"court": court_model}
@@ -846,6 +848,8 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         "1",
         "--codex-binary",
         "true",
+        "--export-encoder",
+        "cpu",
     ]
 
     assert command.main([*args, "--clip", CLIPS[0], "--clip", CLIPS[1]]) == 1
@@ -1036,6 +1040,7 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         if p.is_file()
     } == original
     assert command.main([*args, "--export-crf", "18"]) == 1
+    assert command.main([*args, "--export-encoder", "gpu"]) == 1
     assert command.main([*args, "--annotation-model", "gpt-6.1-sol"]) == 1
     assert "Match build inputs or settings changed" in caplog.text
 
@@ -1231,6 +1236,8 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
     )
 
     def check_plan(plan, *, batching):
+        assert batching.enabled and batching.max_sources >= len(CAMERAS)
+        assert (batching.sizes.dino, batching.sizes.vitpose, batching.sizes.clip) == (1, 8, 16)
         expected = {
             "court_calibration",
             *(
@@ -1391,6 +1398,28 @@ def test_resume_after_saving_match_inputs(
             "match_inputs", lambda: pytest.fail("the saved inputs were not reused")
         )
     assert {path: path.read_bytes() for path in output.annotation_files} == saved
+
+
+def test_the_calibration_of_a_match_is_a_registered_input(tmp_path: Path) -> None:
+    source, output = (
+        MatchLayout(tmp_path / name / "match_001") for name in ("source", "output")
+    )
+    _source(source)
+    _, without = input_stage.input_snapshot(source, None)
+    # The build only registers and copies the file. Its reader checks the contents.
+    source.camera_calibration_json.write_text('{"cameras": "measured"}')
+    project, files = input_stage.input_snapshot(source, None)
+    assert files.keys() - without.keys() == {"camera_calibration.json"}
+    result = input_stage.prepare_inputs(source, output, project, files)
+    assert output.camera_calibration_json in result.files
+    assert (
+        output.camera_calibration_json.read_bytes()
+        == source.camera_calibration_json.read_bytes()
+    )
+    source.camera_calibration_json.write_text('{"cameras": "measured again"}')
+    output.camera_calibration_json.unlink()
+    with pytest.raises(ValueError, match="differs from its registered checksum"):
+        input_stage.prepare_inputs(source, output, project, files)
 
 
 @pytest.mark.parametrize(
@@ -1777,3 +1806,49 @@ else:
         assert select.select([descriptor], [], [], 2)[0] == [descriptor]
     finally:
         os.close(descriptor)
+
+
+@pytest.mark.parametrize(
+    ("events", "exit_code", "failure"),
+    [
+        pytest.param(["error", "error", "turn.completed"], 0, None, id="reconnected"),
+        pytest.param(["error", "error"], 0, "completed turns 0", id="gave-up"),
+        pytest.param(["error", "turn.failed"], 1, "failed turn True", id="failed-turn"),
+        pytest.param(["turn.failed", "turn.completed"], 0, "failed turn True", id="one-turn-failed"),
+    ],
+)
+def test_annotation_attempt_survives_a_reconnection(
+    tmp_path: Path, events: list[str], exit_code: int, failure: str | None
+) -> None:
+    worker = f"""
+import json, sys
+sys.stdin.read()
+for number, kind in enumerate({events!r}, 1):
+    print(json.dumps({{"type": kind, "message": f"Reconnecting... {{number}}/5", "usage": {{"input_tokens": 9}}}}))
+sys.exit({exit_code})
+"""
+    detail: dict = {}
+
+    def attempt() -> None:
+        ai_annotation._invoke(
+            [sys.executable, "-c", worker],
+            tmp_path,
+            "Annotate",
+            tmp_path / "events.jsonl",
+            tmp_path / "error.log",
+            detail,
+            5,
+            check_directory=tmp_path,
+        )
+
+    if failure is None:
+        attempt()
+        assert detail["usage"] == {"input_tokens": 9}
+    else:
+        with pytest.raises(RuntimeError, match=failure) as error:
+            attempt()
+        # The reason says what Codex met, not only that it stopped.
+        if events.count("error"):
+            assert f"Reconnecting... {events.count('error')}/5" in str(error.value)
+    messages = [f"Reconnecting... {number}/5" for number in range(1, events.count("error") + 1)]
+    assert detail.get("stream_errors", []) == messages

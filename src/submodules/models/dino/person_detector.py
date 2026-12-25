@@ -25,7 +25,7 @@ from src.submodules.models.dino.architecture import (
 from src.utils.inference_recording import span
 from src.utils.models.tensorrt_artifacts import PLAN_FILE, EngineBundle
 from src.utils.models.tensorrt_runtime import TensorRTRunner
-from src.utils.video.prefetch import prefetch_one
+from src.utils.video.prefetch import prefetched
 
 
 @dataclass(frozen=True)
@@ -151,7 +151,7 @@ class DinoPersonDetector(
         ``batch_size=1`` to explicitly run one image per forward pass. Empty
         requests return an empty list without loading the model.
         """
-        with prefetch_one(self._compatible_batches(requests, batch_size)) as batches:
+        with prefetched(self._compatible_batches(requests, batch_size)) as batches:
             return [result for batch in batches for result in self.predict_prepared_batch(batch)]
 
     def _predict_impl(self, request: PersonDetectionRequest) -> PersonDetectionResult:
@@ -170,7 +170,7 @@ class DinoPersonDetector(
             while window := list(self._compatible_batches(islice(frames, batch_size), batch_size)):
                 yield window
 
-        with prefetch_one(windows()) as prepared_windows:
+        with prefetched(windows()) as prepared_windows:
             for window in prepared_windows:
                 for batch in window:
                     yield from self.predict_prepared_batch(batch)

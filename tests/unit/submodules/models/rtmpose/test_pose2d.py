@@ -1,5 +1,6 @@
 """The RTMPose-X array contract is checked with asymmetric synthetic logits."""
 
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
@@ -45,19 +46,29 @@ def test_native_box_rows_and_flip_preserve_raw_coco17_scores(tmp_path: Path, mon
     np.testing.assert_allclose(keypoints[:, 2], np.tile([-1, -1, -.4], (3, 1)), atol=1e-6)
 
 
-def test_prepared_crops_use_reference_layout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    model = RTMPoseXPose2D(tmp_path / "model.pth", device="cpu", batch_size=1, flip_test=False)
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.cuda)])
+def test_submitted_bgr_crops_reach_the_network_as_normalized_rgb_planes(
+    device: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rng: np.random.Generator,
+) -> None:
+    """The model input, and so every pose, stays the one that MMPose's formula produced."""
+    model = RTMPoseXPose2D(tmp_path / "model.pth", device=device, batch_size=2, flip_test=False)
     monkeypatch.setattr(model, "load", lambda: None)
-    channels_last = torch.zeros((1, 3, 384, 288)).contiguous(memory_format=torch.channels_last)
+    crops = torch.from_numpy(rng.integers(0, 256, (2, 384, 288, 3), dtype=np.uint8))
+    rgb = crops.numpy()[..., ::-1].astype(np.float32)
+    mean, std = np.array([[123.675, 116.28, 103.53], [58.395, 57.12, 57.375]], np.float32)
+    reference = torch.from_numpy(((rgb - mean) / std).transpose(0, 3, 1, 2).copy())
 
     def forward(pixels: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         assert pixels.is_contiguous()
-        torch.testing.assert_close(pixels, channels_last)
-        return torch.ones((1, 26, 576)), torch.ones((1, 26, 768))
+        torch.testing.assert_close(pixels.cpu(), reference, rtol=0, atol=0)
+        return torch.ones((2, 26, 576), device=device), torch.ones((2, 26, 768), device=device)
 
     monkeypatch.setattr(model, "_forward", forward)
-    result = model.predict_crops(channels_last, torch.tensor([[15., 20., 12., 16.]]))
-    torch.testing.assert_close(result.keypoints[0, 0], torch.tensor([9., 12., 1.]))
+    with closing(model.submit_crops(crops, torch.tensor([[15., 20., 12., 16.], [115., 220., 24., 32.]]))) as pending:
+        keypoints = pending.decode().keypoints
+    torch.testing.assert_close(keypoints[:, 0], torch.tensor([[9., 12., 1.], [103., 204., 1.]]))
+    with pytest.raises(ValueError, match="Invalid prepared RTMPose-X"):
+        model.submit_crops(crops.permute(0, 3, 1, 2), torch.ones((2, 4)))
 
 
 def test_rectangular_crop_rejects_missing_frame_instead_of_reordering(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

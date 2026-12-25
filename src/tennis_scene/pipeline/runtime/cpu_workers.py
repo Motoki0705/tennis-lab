@@ -8,10 +8,12 @@ import pickle
 import signal
 import sys
 import traceback
-from collections.abc import Callable, Iterator, Mapping
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import Future, ProcessPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 from multiprocessing import forkserver
 from pathlib import Path
 from threading import Lock, current_thread, main_thread
@@ -43,10 +45,11 @@ from src.utils.inference_recording import (
     span,
     temporary_directory,
 )
-from src.utils.processes import exit_with_parent
+from src.utils.processes import end_workers, exit_with_parent
 from src.utils.video.reader import VideoReadError
 
 ResultT = TypeVar("ResultT")
+KeptT = TypeVar("KeptT")
 
 # Bound both directions of the multiprocessing pipe. Arrays live in the store.
 _MAX_MESSAGE_BYTES = 8 * 1024**2
@@ -256,16 +259,24 @@ def _environment(values: Mapping[str, str]) -> Iterator[None]:
                     os.environ[name] = value
 
 
-def _call_without_cuda(function: Callable[..., ResultT], arguments: tuple[Any, ...]) -> ResultT | TaskFailure:
+def _call_without_cuda(function: Callable[[], ResultT]) -> ResultT | TaskFailure:
     try:
         _require_no_cuda()
         try:
-            return function(*arguments)
+            return function()
         finally:
             _require_no_cuda()
     except Exception as error:
         # Not every exception survives the way back, and one that does not would break the pool.
         return TaskFailure.from_error(error)
+
+
+@contextmanager
+def _process_errors(key: NodeKey) -> Iterator[None]:
+    try:
+        yield
+    except Exception as error:
+        raise CpuWorkerError(f"CPU process failed at {key[0]}/{key[1]}: {error}") from error
 
 
 class CpuPool:
@@ -287,6 +298,14 @@ class CpuPool:
         self._pool = ProcessPoolExecutor(max_workers=workers, mp_context=context, initializer=_initialize_worker,
                                          initargs=(threads, {**os.environ, **self._env}))
 
+    def __enter__(self) -> CpuPool:
+        self.start_server()
+        return self
+
+    def __exit__(self, kind: type[BaseException] | None, *_: object) -> None:
+        with finish_interrupt_cleanup():
+            self.close(abort=kind is not None)
+
     def start_server(self) -> None:
         """Let the server import now, while the caller prepares its own models."""
         with _environment(self._env):
@@ -302,13 +321,35 @@ class CpuPool:
 
     def call(self, key: NodeKey, function: Callable[..., ResultT], *arguments: Any) -> ResultT:
         """Run one function in a worker and wait for it. Threads can wait side by side."""
-        try:
-            result = self._submit(_call_without_cuda, function, arguments).result()
-        except Exception as error:
-            raise CpuWorkerError(f"CPU process failed at {key[0]}/{key[1]}: {error}") from error
-        if isinstance(result, TaskFailure):
-            raise result.to_exception(key)
-        return cast(ResultT, result)
+        ((_, result),) = self.stream(key, [(None, partial(function, *arguments))], ahead=1)
+        return result
+
+    def stream(self, key: NodeKey, work: Iterable[tuple[KeptT, Callable[[], ResultT]]], *, ahead: int
+               ) -> Iterator[tuple[KeptT, ResultT]]:
+        """Run each function of ``work`` in a worker and return the results in its order.
+
+        The first part of an item stays here and comes back beside the result. This
+        thread reads the items, at most ``ahead`` of them before the next result.
+        """
+        if ahead < 1:
+            raise ValueError("A stream needs at least one item ahead of its results")
+        running: deque[tuple[KeptT, Future[ResultT | TaskFailure]]] = deque()
+
+        def oldest() -> tuple[KeptT, ResultT]:
+            kept, future = running.popleft()
+            with _process_errors(key):
+                result = future.result()
+            if isinstance(result, TaskFailure):
+                raise result.to_exception(key)
+            return kept, result
+
+        for kept, function in work:
+            with _process_errors(key):
+                running.append((kept, self._submit(_call_without_cuda, function)))
+            if len(running) == ahead:
+                yield oldest()
+        while running:
+            yield oldest()
 
     def _submit(self, function: Callable[..., ResultT], *arguments: Any) -> Future[ResultT]:
         # Submitting may start a worker, and a new server if the last one died.
@@ -317,17 +358,10 @@ class CpuPool:
 
     def close(self, *, abort: bool = False) -> None:
         if abort:
-            # Python 3.11's shutdown cancels queued work and waits for running work.
-            # Kill the processes owned by this executor before joining its manager.
-            processes = self._pool._processes or {}
-            for worker in tuple(processes.values()):
-                if worker.is_alive():
-                    worker.kill()
+            end_workers(self._pool)
         self._pool.shutdown(wait=True, cancel_futures=True)
 
 
 def worker_result(future: Future[bytes], key: NodeKey) -> TaskResult:
-    try:
+    with _process_errors(key):
         return cast(TaskResult, pickle.loads(future.result()))
-    except Exception as error:
-        raise CpuWorkerError(f"CPU process failed at {key[0]}/{key[1]}: {error}") from error
