@@ -26,7 +26,6 @@ const FPS = 30;
 const SYNTHETIC_DIGEST = "0".repeat(64);
 const DEFINITION: ShotPoseDefinition = {
   featureWindowSec: [-0.05, 0.05],
-  skeletonWindowSec: [-0.4, 0.2],
   timingGatesDeg: { trunkLeanDeg: 8, kneeFlexionDeg: 12 },
   minDistributionShots: 5,
   minDistributionPoints: 5,

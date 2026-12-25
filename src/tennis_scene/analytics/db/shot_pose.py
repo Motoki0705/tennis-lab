@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection
 from pathlib import Path
 
 from sqlalchemy import Connection, Engine, case, cast, func, select
@@ -29,7 +28,7 @@ from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.utils.schema.player import COCO_KP_IDX
 
 _SAMPLES = Base.metadata.tables[SHOT_POSE_TABLE]
-# The windowed skeleton is read only for the shots a caller draws.
+# The windowed skeleton is read whole only to verify a repeated extraction.
 SUMMARY_COLUMNS = tuple(column for column in _SAMPLES.c if column.name != "skeleton_json")
 _SKELETON = _SAMPLES.c.skeleton_json
 _HIP_PATH = f"$.frames[*][{COCO_KP_IDX['left_hip']}, {COCO_KP_IDX['right_hip']}]"
@@ -44,8 +43,7 @@ _HIP_WINDOW = case(
 
 
 def read_shot_pose_rows(
-    connection: Connection, match: Row, input_sha256: str, *,
-    ball_event_ids: Collection[int] | None = None, include_skeleton: bool = False,
+    connection: Connection, match: Row, input_sha256: str, *, include_skeleton: bool = False,
 ) -> list[Row]:
     """Saved rows in event order, each with the ``hip_window`` that ``contact_form`` reads."""
     columns = tuple(_SAMPLES.c) if include_skeleton else SUMMARY_COLUMNS
@@ -54,8 +52,6 @@ def read_shot_pose_rows(
         _SAMPLES.c.match_context_id == match["id"],
         _SAMPLES.c.input_sha256 == input_sha256,
     )
-    if ball_event_ids is not None:
-        statement = statement.where(_SAMPLES.c.ball_event_id.in_(list(ball_event_ids)))
     return [dict(row) for row in connection.execute(statement.order_by(_SAMPLES.c.ball_event_id)).mappings()]
 
 

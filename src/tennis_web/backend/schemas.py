@@ -440,7 +440,6 @@ class ShotPoseDefinition(ResponseModel):
     """Measurement windows and gates of the served pose version."""
 
     feature_window_sec: tuple[float, float] = Field(description="Window of the feature median around the contact.")
-    skeleton_window_sec: tuple[float, float] = Field(description="Requested window of the stored skeleton.")
     timing_gates_deg: ShotPoseTimingGates = Field(
         description="Largest change allowed over every candidate contact frame of the annotation width.",
     )
@@ -525,7 +524,7 @@ class ShotPoseRow(ResponseModel):
     contact_form: ContactForm | None = Field(description="Null exactly when the shot names a missing reason for it.")
     contact_form_missing_reason: str | None
     sequence_missing_reason: str | None = Field(
-        description="Why the shot's skeleton window cannot be drawn in the court frame; null when it can.",
+        description="Why the shot cannot be placed in the court frame; null when it can.",
     )
     input: ShotPoseInput
     input_sha256: str
@@ -585,38 +584,6 @@ class ShotPosePage(ResponseModel):
     limit: int
     coverage: ShotPoseCoverage = Field(description="Whole-match counts before filters and paging.")
     groups: list[ShotPoseGroup] = Field(description="Whole-match summaries before filters and paging.")
-
-
-class ShotPoseContactWindow(ResponseModel):
-    start: float
-    end: float
-
-
-class ShotPoseFrame(ResponseModel):
-    t: float = Field(description="Seconds from the annotated contact frame.")
-    joints: list[tuple[float, float, float] | None] = Field(
-        description="COCO17 joints in court metres; null where the joint is not supported by the measurement gates.",
-    )
-
-
-class ShotPoseSequence(ResponseModel):
-    coordinate_system: Literal["court_pair_a_negative_y"] = COORDINATE_SYSTEM
-    skeleton: Literal["coco17"] = "coco17"
-    fps: float
-    contact_frame: int
-    start_frame: int
-    contact_window: ShotPoseContactWindow | None
-    frames: list[ShotPoseFrame]
-    ball: list[tuple[float, float, float] | None]
-    court_end_source: CourtEndSource
-
-
-class ShotPoseDetail(ResponseModel):
-    source: EstimationSource
-    generation: str
-    pose_version: Literal["shot_pose.v1"] = SHOT_POSE_VERSION
-    shot: ShotPoseRow
-    sequence: ShotPoseSequence | None = Field(description="Null exactly when the shot names a sequence missing reason.")
 
 
 class BodyShape(ResponseModel):

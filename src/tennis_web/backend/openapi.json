@@ -5400,25 +5400,6 @@
         "title": "ShotPage",
         "type": "object"
       },
-      "ShotPoseContactWindow": {
-        "additionalProperties": false,
-        "properties": {
-          "end": {
-            "title": "End",
-            "type": "number"
-          },
-          "start": {
-            "title": "Start",
-            "type": "number"
-          }
-        },
-        "required": [
-          "start",
-          "end"
-        ],
-        "title": "ShotPoseContactWindow",
-        "type": "object"
-      },
       "ShotPoseCoverage": {
         "additionalProperties": false,
         "properties": {
@@ -5492,21 +5473,6 @@
             "title": "Mindistributionshots",
             "type": "integer"
           },
-          "skeletonWindowSec": {
-            "description": "Requested window of the stored skeleton.",
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "number"
-              }
-            ],
-            "title": "Skeletonwindowsec",
-            "type": "array"
-          },
           "timingGatesDeg": {
             "$ref": "#/components/schemas/ShotPoseTimingGates",
             "description": "Largest change allowed over every candidate contact frame of the annotation width."
@@ -5514,53 +5480,11 @@
         },
         "required": [
           "featureWindowSec",
-          "skeletonWindowSec",
           "timingGatesDeg",
           "minDistributionShots",
           "minDistributionPoints"
         ],
         "title": "ShotPoseDefinition",
-        "type": "object"
-      },
-      "ShotPoseDetail": {
-        "additionalProperties": false,
-        "properties": {
-          "generation": {
-            "title": "Generation",
-            "type": "string"
-          },
-          "poseVersion": {
-            "const": "shot_pose.v1",
-            "default": "shot_pose.v1",
-            "title": "Poseversion",
-            "type": "string"
-          },
-          "sequence": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ShotPoseSequence"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null exactly when the shot names a sequence missing reason."
-          },
-          "shot": {
-            "$ref": "#/components/schemas/ShotPoseRow"
-          },
-          "source": {
-            "$ref": "#/components/schemas/EstimationSource"
-          }
-        },
-        "required": [
-          "source",
-          "generation",
-          "poseVersion",
-          "shot",
-          "sequence"
-        ],
-        "title": "ShotPoseDetail",
         "type": "object"
       },
       "ShotPoseDistribution": {
@@ -5790,50 +5714,6 @@
           "timingSpreadDeg"
         ],
         "title": "ShotPoseFeatureValue",
-        "type": "object"
-      },
-      "ShotPoseFrame": {
-        "additionalProperties": false,
-        "properties": {
-          "joints": {
-            "description": "COCO17 joints in court metres; null where the joint is not supported by the measurement gates.",
-            "items": {
-              "anyOf": [
-                {
-                  "maxItems": 3,
-                  "minItems": 3,
-                  "prefixItems": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "number"
-                    }
-                  ],
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "title": "Joints",
-            "type": "array"
-          },
-          "t": {
-            "description": "Seconds from the annotated contact frame.",
-            "title": "T",
-            "type": "number"
-          }
-        },
-        "required": [
-          "t",
-          "joints"
-        ],
-        "title": "ShotPoseFrame",
         "type": "object"
       },
       "ShotPoseGroup": {
@@ -6252,7 +6132,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why the shot's skeleton window cannot be drawn in the court frame; null when it can.",
+            "description": "Why the shot cannot be placed in the court frame; null when it can.",
             "title": "Sequencemissingreason"
           },
           "shotId": {
@@ -6328,101 +6208,6 @@
           "evidence"
         ],
         "title": "ShotPoseRow",
-        "type": "object"
-      },
-      "ShotPoseSequence": {
-        "additionalProperties": false,
-        "properties": {
-          "ball": {
-            "items": {
-              "anyOf": [
-                {
-                  "maxItems": 3,
-                  "minItems": 3,
-                  "prefixItems": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "number"
-                    }
-                  ],
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "title": "Ball",
-            "type": "array"
-          },
-          "contactFrame": {
-            "title": "Contactframe",
-            "type": "integer"
-          },
-          "contactWindow": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ShotPoseContactWindow"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "coordinateSystem": {
-            "const": "court_pair_a_negative_y",
-            "default": "court_pair_a_negative_y",
-            "title": "Coordinatesystem",
-            "type": "string"
-          },
-          "courtEndSource": {
-            "enum": [
-              "match_sequence",
-              "pair_assignment",
-              "c16_player_observations"
-            ],
-            "title": "Courtendsource",
-            "type": "string"
-          },
-          "fps": {
-            "title": "Fps",
-            "type": "number"
-          },
-          "frames": {
-            "items": {
-              "$ref": "#/components/schemas/ShotPoseFrame"
-            },
-            "title": "Frames",
-            "type": "array"
-          },
-          "skeleton": {
-            "const": "coco17",
-            "default": "coco17",
-            "title": "Skeleton",
-            "type": "string"
-          },
-          "startFrame": {
-            "title": "Startframe",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "coordinateSystem",
-          "skeleton",
-          "fps",
-          "contactFrame",
-          "startFrame",
-          "contactWindow",
-          "frames",
-          "ball",
-          "courtEndSource"
-        ],
-        "title": "ShotPoseSequence",
         "type": "object"
       },
       "ShotPoseTimingGates": {
@@ -8375,129 +8160,6 @@
           }
         ],
         "summary": "Get Shot Poses"
-      }
-    },
-    "/v0/matches/{id}/shot-poses/{shot_id}": {
-      "get": {
-        "description": "Read one shot's posture and its skeleton window in the court frame.",
-        "operationId": "get_shot_pose_v0_matches__id__shot_poses__shot_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "title": "Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "shot_id",
-            "required": true,
-            "schema": {
-              "title": "Shot Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "estimationMode",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/EstimationMode",
-              "default": "best_estimate"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShotPoseDetail"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Saved metrics do not match current inputs"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Get Shot Pose"
       }
     },
     "/v0/matches/{id}/shots": {
