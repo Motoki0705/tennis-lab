@@ -1,10 +1,12 @@
 """One movie of all cameras at the same time, for people who check the detections.
 
 Every camera has a column: the whole picture above, and below it one window per player
-that follows them. Everything is drawn at the instant of the picture shown. Any number
-of cameras and of detection methods works. With one method, colours tell left from
-right. With more, colours tell the methods apart and the right half is paler. The first
-method is the widest, so that it stays visible under the others, and the 3D is left out.
+that follows them. The windows of a camera share the width of its column, so that four
+players are drawn as tall as two. Everything is drawn at the instant of the picture
+shown. Any number of cameras, players and detection methods works. With one method,
+colours tell left from right. With more, colours tell the methods apart and the right
+half is paler. The first method is the widest, so that it stays visible under the
+others, and the 3D is left out.
 """
 
 from __future__ import annotations
@@ -30,19 +32,20 @@ Point: TypeAlias = tuple[int, int]
 
 FPS = 30
 LEFT, RIGHT, MIDDLE = (0x35, 0xA7, 0xFF), (0xFF, 0x8A, 0x1F), (255, 255, 255)
-BALL, SPACE = (0xE6, 0xFF, 0x3A), (0xFF, 0x3D, 0xF0)
+BALL, GUESS, SPACE = (0xE6, 0xFF, 0x3A), (0x3D, 0xE0, 0xFF), (0xFF, 0x3D, 0xF0)
 METHODS: tuple[Color, ...] = ((0x3D, 0xFF, 0xA2), (0xFF, 0x5A, 0x5A))
 INK = (16, 18, 22)
 # A joint below SURE is drawn faintly, and below SHOWN not at all.
 SHOWN, SURE, FAINT = 0.15, 0.5, 0.35
 TRAIL = 8  # movie frames of the 3D ball
-WIDTH, HEIGHT, WINDOW = 640, 360, 320
-MARGIN = 2.0  # window side over the height of the player
+WIDTH, HEIGHT, WINDOW = 640, 360, 320  # of a column, its whole picture, its windows
+MARGIN = 2.0  # window height over the height of the player
 SMOOTH = 10.0  # movie frames
 THREADS = 2  # of every decoder and encoder
 SHIFT = 4  # fractional bits of the drawn coordinates
 FAR = 1 << 24  # a line beyond this is cut
 LEGIBLE = 40  # movie pixels: a smaller person gets a box without a skeleton
+FONT, FONT_SCALE = cv2.FONT_HERSHEY_SIMPLEX, 0.4
 
 
 @dataclass(frozen=True)
@@ -56,10 +59,10 @@ class People:
 
 @dataclass(frozen=True)
 class Track:
-    """A square that follows one player."""
+    """A window that follows one player."""
 
     centre: Array  # [frame, 2]
-    side: float
+    height: float  # picture pixels. The width follows from the shape of the window.
 
 
 @dataclass(frozen=True)
@@ -74,7 +77,9 @@ class View:
     ball: Array  # [frame, 2] detected
     space_joints: Array  # [frame, person, 17, 2] projected from 3D
     space_ball: Array  # [frame, 2] projected from 3D
-    windows: tuple[Track, ...]
+    windows: tuple[Track | None, ...]  # None: this view never shows the player
+    names: tuple[str, ...]  # of the players, in ASCII: near A
+    guessed: NDArray[np.bool_]  # [frame] the 2D ball was filled in, not seen
 
 
 @dataclass(frozen=True)
@@ -109,11 +114,11 @@ class Pane:
         return known.size > 0 and float(np.ptp(known)) * self.scale >= LEGIBLE
 
 
-def follow(boxes: Array, seen: NDArray[np.bool_]) -> Track:
+def follow(boxes: Array, seen: NDArray[np.bool_]) -> Track | None:
     """A steady window around the boxes [frame, 4] of one player."""
     known = np.flatnonzero(seen)
     if not len(known):
-        raise ValueError("The player is never seen in this view")
+        return None
     centre = (boxes[known, :2] + boxes[known, 2:]) / 2
     time = np.arange(len(boxes))
     path = np.stack([np.interp(time, known, c) for c in centre.T], -1)
@@ -182,9 +187,14 @@ def annotate(pane: Pane, view: View, k: int, *, large: bool) -> None:
             width += -1 + (4 if large else 2) * (methods - 1 - m)
         for p in np.flatnonzero(people.seen[k]).tolist():
             box = people.boxes[k, p]
-            outline(pane, box, MIDDLE if single else colors[0], single and p > 0)
+            far = single and view.names[p].startswith("far")
+            outline(pane, box, MIDDLE if single else colors[0], far)
             if pane.legible(box[1::2]):
                 skeleton(pane, people.joints[k, p], colors, width)
+            corner = pane.points(box[None, :2])[0]
+            if corner and single and not large and len(view.names) > 2:
+                x, y = (c >> SHIFT for c in corner)  # the letter within the side
+                write(pane.image, view.names[p][-1], (x, y - 3))
     for joints in view.space_joints[k] if single else ():
         if not pane.legible(joints[:, 1]):
             continue
@@ -198,19 +208,30 @@ def annotate(pane: Pane, view: View, k: int, *, large: bool) -> None:
         for start, stop in zip(trail[:-1], trail[1:], strict=True):
             pane.line(start, stop, SPACE, 1)
         pane.dot(trail[-1], 2, SPACE)
-    pane.dot(pane.points(view.ball[k : k + 1])[0], 8 if large else 6, BALL, 1)
+    ball = GUESS if view.guessed[k] else BALL
+    pane.dot(pane.points(view.ball[k : k + 1])[0], 8 if large else 6, ball, 1)
 
 
-def cut(picture: Image, track: Track, k: int) -> Pane:
-    scale = WINDOW / track.side
-    origin = track.centre[k] - track.side / 2
+def write(image: Image, text: str, at: Point) -> None:
+    cv2.putText(image, text, at, FONT, FONT_SCALE, MIDDLE, 1, cv2.LINE_AA)
+
+
+def caption(image: Image, text: str) -> None:
+    (length, _), _ = cv2.getTextSize(text, FONT, FONT_SCALE, 1)
+    image[:18, : length + 12] = INK
+    write(image, text, (6, 13))
+
+
+def cut(picture: Image, track: Track, k: int, width: int = WINDOW) -> Pane:
+    scale = WINDOW / track.height
+    origin = track.centre[k] - np.array([width, WINDOW]) / scale / 2
     # Pixel centres: window x shows picture (x + 0.5) / scale - 0.5 + origin.
     offset = 0.5 / scale - 0.5 + origin
     matrix = np.array([[1 / scale, 0, offset[0]], [0, 1 / scale, offset[1]]])
     image = cv2.warpAffine(
         picture,
         matrix,
-        (WINDOW, WINDOW),
+        (width, WINDOW),
         flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP,
         borderMode=cv2.BORDER_CONSTANT,
         borderValue=INK,
@@ -218,16 +239,28 @@ def cut(picture: Image, track: Track, k: int) -> Pane:
     return Pane(np.asarray(image, np.uint8), scale, origin)
 
 
+def widths(windows: int) -> list[int]:
+    """Whole pixels that fill the column."""
+    edges = np.rint(np.linspace(0, WIDTH, windows + 1)).astype(int)
+    result: list[int] = np.diff(edges).tolist()
+    return result
+
+
 def panes(picture: Image, view: View, k: int, title: str) -> list[Pane]:
     """The whole picture and the windows, without drawings."""
     whole = cv2.resize(picture, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
-    image = np.asarray(whole, np.uint8)
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    (length, _), _ = cv2.getTextSize(title, font, 0.4, 1)
-    image[:18, : length + 12] = INK
-    cv2.putText(image, title, (6, 13), font, 0.4, MIDDLE, 1, cv2.LINE_AA)
-    main = Pane(image, WIDTH / view.size[0], np.zeros(2))
-    return [main, *(cut(picture, track, k) for track in view.windows)]
+    result = [Pane(np.asarray(whole, np.uint8), WIDTH / view.size[0], np.zeros(2))]
+    caption(result[0].image, title)
+    shapes = zip(view.windows, view.names, widths(len(view.windows)), strict=True)
+    for track, name, width in shapes:
+        if track is None:
+            empty: Image = np.full((WINDOW, width, 3), INK, np.uint8)
+            result.append(Pane(empty, 1, np.full(2, np.nan)))  # takes no drawing
+            name = f"{name}: never seen"
+        else:
+            result.append(cut(picture, track, k, width))
+        caption(result[-1].image, name)
+    return result
 
 
 def column(parts: Sequence[Pane]) -> Image:
@@ -235,9 +268,8 @@ def column(parts: Sequence[Pane]) -> Image:
     if not windows:
         return main
     row = np.concatenate(windows, 1)
-    if row.shape[1] != WIDTH:
-        raise ValueError(f"{len(windows)} windows do not fill a column")
-    row[:, WINDOW - 1 : WINDOW + 1] = INK
+    for edge in np.cumsum([w.shape[1] for w in windows])[:-1].tolist():
+        row[:, edge - 1 : edge + 1] = INK
     row[:2] = INK
     return np.concatenate([main, row])
 

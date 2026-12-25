@@ -1,5 +1,6 @@
 """The data of the review page: what the 3D shows, what was left out and why."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -9,7 +10,10 @@ import pytest
 from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.multiview.disagreement import apart
 from src.tasks.mono_scene_fm.multiview.inspection import (
+    DOUBLES,
+    SINGLES,
     Clip,
+    badness,
     ball_quality,
     document,
     happenings,
@@ -19,10 +23,12 @@ from src.tasks.mono_scene_fm.multiview.inspection import (
     player_quality,
     runs,
     shown_views,
+    summary,
 )
 from src.utils.geometry.triangulation import PinholeCamera
 
 FRAMES, VIEWS = 13, 3  # frames of cam0: the movie shows 0, 2, 4, ...
+CAMERAS = ("cam0", "cam1", "cam2")
 SHIFT = np.array([0.0, -1.6, 0.5])  # own frame of every view minus that of cam0
 SPEED = 0.1  # metres per frame of cam0, for the players and the ball
 LOST = slice(4, 7)
@@ -91,9 +97,13 @@ def clip() -> Clip:
     ball = np.stack([flight(t) for t in own])
     return Clip(
         "video_002-clip_004",
+        "val",
+        SINGLES,
         rigs,
         SimpleNamespace(
-            videos=[SimpleNamespace(path=f"{v}.mp4") for v in range(VIEWS)]
+            camera_ids=CAMERAS,
+            size=(1920, 1080),
+            videos=[SimpleNamespace(path=f"{v}.mp4") for v in range(VIEWS)],
         ),  # type: ignore[arg-type]
         (SimpleNamespace(detections=detections, poses=poses),),  # type: ignore[arg-type]
         dict(
@@ -115,15 +125,33 @@ def clip() -> Clip:
             reprojection_px=np.ones((VIEWS, VIEWS, FRAMES), np.float32),
             view_frame=view_frame,
         ),
-        tuple(
-            np.c_[c.project(b)[0], np.ones((FRAMES, 2))]
-            for c, b in zip(rigs, ball, strict=True)
-        ),
+        tuple(c.project(b)[0] for c, b in zip(rigs, ball, strict=True)),
+        None,
         [
             dict(frame=5, kind="shot", in_point=True),
             dict(frame=1, kind="bounce", in_point=False),
         ],
         [dict(clip="video_002/clip_004", release=dict(frame=2), end_frame=8)],
+        "release",
+        None,
+    )
+
+
+def doubles() -> Clip:
+    """The same clip twice over, as the standard pipeline makes it: two players per
+    side, an annotated ball, and no step that repairs or leaves out left and right."""
+    c = clip()
+    pairs = [0, 0, 1, 1]
+    by_view = ("uv", "confidence", "observed")
+    data = {
+        k: v[:, :, pairs] if k in by_view else v[pairs] for k, v in c.players.items()
+    }
+    del data["undecided"], data["exchanged"]
+    guessed: np.ndarray = np.zeros((VIEWS, FRAMES), bool)
+    guessed[0] = True  # two views still see the ball
+    guessed[2, 6:] = True
+    return replace(
+        c, who=DOUBLES, split=None, players=data, guessed=tuple(guessed), starts="serve"
     )
 
 
@@ -183,17 +211,68 @@ def test_quality_shares() -> None:
     c = clip()
     far, ball = player_quality(c, 1), ball_quality(c, shown_views(c))
     assert (far["cover"], far["dropped"], far["swapped"]) == (0.714, 0.286, 0.429)
-    assert ball == dict(cover=1.0, px=[1.0] * 3, hit=[1.0] * 3)
-    texts = notes(dict(far=far), ball)
+    assert ball == dict(cover=1.0, px=[1.0] * 3, hit=[1.0] * 3, guessed=None)
+    texts = notes(dict(far=far), ball, CAMERAS)
     assert texts == ["奥の選手の3Dが29%ない（左右が決まらず外した29%を含む）"]
+
+
+def test_what_the_pipeline_does_not_have_is_none_and_not_zero() -> None:
+    c = doubles()
+    row, doc = summary(c, shown_views(c)), document(c)
+    assert row["split"] is None and row["cameras"] == list(CAMERAS)
+    assert [w for w in row if w in DOUBLES] == list(DOUBLES)
+    for who in DOUBLES:
+        assert row[who]["swapped"] is None and row[who]["dropped"] is None
+    assert row["far-b"]["cover"] == 0.714
+    assert row["notes"][:2] == ["奥Aの選手の3Dが29%ない", "奥Bの選手の3Dが29%ない"]
+    assert row["ball"]["hit"] is None
+    assert doc["swapped"] is None and doc["undecided"] is None
+    assert list(doc["joints"]) == list(DOUBLES) and doc["starts"] == "serve"
+
+
+def test_a_ball_in_fewer_than_two_views_is_a_guess() -> None:
+    """Only cam1 sees it from frame 6 of cam2 on, which is frame 5.5 of cam0, and only
+    cam2 at frame 0 of cam0, when the video of cam1 has not begun."""
+    c = doubles()
+    assert document(c)["guessed"] == [[0, 1], [3, 7]]
+    # The movie shows 2, 4, 6 and 8 of the point, and the ball of 6 and 8 is a guess.
+    ball = ball_quality(c, shown_views(c))
+    assert (ball["guessed"], ball["cover"]) == (0.5, 1.0)
+    assert notes({}, ball, CAMERAS) == [
+        "球の3Dの50%は、球が2台以上で見えない時刻の推定"
+    ]
+    drawn = [v.guessed.tolist() for v in shown_views(c)]
+    assert drawn == [[True] * 7, [False] * 7, [False] * 3 + [True] * 4]
+
+
+def test_the_start_of_play_without_a_toss_is_no_release() -> None:
+    assert [e["k"] for e in happenings(doubles())] == ["hit", "end"]
+
+
+def test_singles_and_doubles_have_one_scale() -> None:
+    good = dict(cover=1.0, apart=0.0, swapped=None)
+    poor = dict(cover=0.6, apart=0.1, swapped=None)
+    ball = dict(cover=1.0, hit=None, guessed=0.2)
+    two = badness(dict(near=poor, far=good), ball)
+    four = {"near-a": good, "near-b": poor, "far-a": good, "far-b": good}
+    assert two == badness(four, ball) == pytest.approx(0.6)
+    assert badness({**four, "near-a": poor}, ball) == two
+    assert badness({**four, "far-a": poor}, ball) > two
+
+
+def test_a_view_without_the_player_has_no_window() -> None:
+    c = doubles()
+    c.players["rows"][3, 1] = -1
+    windows = [[w is None for w in v.windows] for v in shown_views(c)]
+    assert windows == [[False] * 4, [False] * 3 + [True], [False] * 4]
 
 
 def test_a_clip_without_a_start_has_no_ball_in_the_teacher() -> None:
     c = clip()
     c.points[0]["release"] = None
     ball = ball_quality(c, shown_views(c))
-    assert ball == dict(cover=None, px=[None] * 3, hit=[None] * 3)
-    assert "球を正解に使っていない" in notes({}, ball)[0]
+    assert ball == dict(cover=None, px=[None] * 3, hit=[None] * 3, guessed=None)
+    assert "球を正解に使っていない" in notes({}, ball, CAMERAS)[0]
     assert document(c)["play"] == []
 
 
@@ -221,7 +300,7 @@ def test_bodies_have_the_form_of_the_joints() -> None:
         place = scene.players[:, :, None, :3].numpy()
         return SimpleNamespace(coco=np.repeat(place, 17, 2))
 
-    body = placed_joints(placed, at_the_pelvis, np.arange(0, FRAMES, 2))
+    body = placed_joints(replace(clip(), placed=placed), at_the_pelvis)
     assert body["near"][1] == [[20, -1000, 0]] * 17
     assert body["far"][1] == [[220, 1200, 0]] * 17
     assert [f is None for f in body["far"]] == [False, False, True, *[False] * 4]

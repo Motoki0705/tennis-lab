@@ -1,23 +1,24 @@
 """What a person needs to judge the 3D and the 2D detections of one clip.
 
-The movie draws the detections as they were found, before left and right are put in
-order, at the instants of the pictures shown. The document holds the 3D on the movie's
-own frames, and the summary the shares that sort the clips from bad to good.
+``inspect_meiji3`` and ``inspect_match`` read the clips of the two reconstructions in
+the same form, for any number of cameras and players. The movie draws the detections as
+they were found, before left and right are put in order, at the instants of the pictures
+shown. The document holds the 3D on the movie's own frames, and the summary the shares
+that sort the clips from bad to good. None is what a reconstruction does not have.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_object
 from src.tennis_scene.pipeline.contracts import ClipSource
+from src.utils.geometry.rotation_conversions import matrix_to_rotation_6d
 from src.utils.geometry.triangulation import PinholeCamera
 
 from ..evaluation.body import Motion
@@ -29,104 +30,61 @@ from ..generate_dataset.inputs import (
     nearest_frames,
     timetable,
 )
+from ..generate_dataset.players import body_rotations
 from ..models.state import Scene
 from ..visualization.multicamera import FPS, People, View, follow
-from .ball2d import identity, load_view
 from .ball_check import HIT_PX
 from .disagreement import apart
-from .inputs import MeijiInputs
-from .people import Videos
-from .players import PLAYERS, Views, load_tracked, read_views
-from .source import CAMERAS, SIZE
-from .teacher import (
-    ball_arrays,
-    between,
-    play_intervals,
-    player_arrays,
-    verified,
-)
+from .players import Views
+from .teacher import ball_arrays, between, play_intervals
 
-SIDES = ("near", "far")  # as cam0 sees them: the players at -Y and +Y
-NAMES = dict(near="手前", far="奥")
-VALIDATION = ("video_002",)
-KINDS = dict(shot="hit", bounce="bounce", net="net")
+# As the first camera sees them. A stands left of B for most of the clip.
+SINGLES = ("near", "far")
+DOUBLES = ("near-a", "near-b", "far-a", "far-b")
+NAMES = {
+    "near": "手前",
+    "far": "奥",
+    "near-a": "手前A",
+    "near-b": "手前B",
+    "far-a": "奥A",
+    "far-b": "奥B",
+}
+KINDS = dict(shot="hit", bounce="bounce", net="net", unknown="unknown")
 COURT = "m（原点はネットの中央の地面、x 横、y 縦、z 上）"
 # A share or an error from its limit on is worth a note.
 MISSING, APART, EXCHANGED, OFF_PX, MISSED_BALL = 0.2, 0.2, 0.5, 5.0, 0.3
-
-
-@dataclass(frozen=True)
-class Versions:
-    """The versions shown. ``other`` is a second version of the observations."""
-
-    videos: Videos
-    inputs: MeijiInputs
-    players: Path
-    observations: Path
-    ball2d: Path  # every frame, from ``ball2d detect``
-    ball3d: Path
-    events: Mapping[str, Sequence[Row]]
-    points: Sequence[Row]
-    other: Path | None = None
-
-    @property
-    def names(self) -> list[str]:
-        raw = (self.players / "manifest.json").read_bytes()
-        return [r["clip"] for r in json_object(raw, "players")["clips"]]
-
-    @property
-    def label(self) -> str:
-        digest: str = file_sha256(self.players / "manifest.json")
-        return f"{self.players.parent.name}-{digest[:8]}"
+GUESSED = 0.3
 
 
 @dataclass(frozen=True)
 class Clip:
-    name: str
+    """Arrays are [player, view, frame of the view, ...] or as in the versions of
+    ``players`` and ``ball3d``. An array that a reconstruction does not make is absent.
+    """
+
+    name: str  # recording-clip
+    split: str | None  # None: the match has no split
+    who: tuple[str, ...]  # near before far
     cameras: tuple[PinholeCamera, ...]
     source: ClipSource
     observations: tuple[Views, ...]  # one per method
     players: Arrays
     ball: Arrays
-    detected: tuple[NDArray[np.floating], ...]  # [own frame, 4] of every view
+    detected: tuple[NDArray[np.floating], ...]  # [own frame, 2] of every view, or NaN
+    # [own frame] of every view: annotated without seeing the ball. None: the 2D is of
+    # a detector, which the 3D did not use.
+    guessed: tuple[NDArray[np.bool_], ...] | None
     events: Sequence[Row]
     points: Sequence[Row]
+    starts: Literal["release", "serve"]  # what ``release`` of the points holds
+    placed: Arrays | None  # the bodies, or None before a version of them exists
 
     @property
     def shown(self) -> NDArray[np.int64]:
         """Frames of cam0 at 30 Hz: those of the inputs of the scene model."""
-        count = self.players["undecided"].shape[1]
+        count = self.players["joint_valid"].shape[1]
         table = timetable(np.arange(count, dtype=np.int64) * STEP)
         return table["frame"].astype(np.int64)
-
-
-def read(versions: Versions, name: str) -> Clip:
-    source, cameras = versions.videos.source(name), versions.videos.cameras(name)
-    stores = [versions.observations, versions.other]
-    tracks, _ = verified(versions.ball3d)
-    with np.load(tracks[name].verify(), allow_pickle=False) as data:
-        ball = dict(data)
-    rows = {r["camera"]: r for r in versions.inputs.rows if r["clip"] == name}
-    detected = []
-    for camera in CAMERAS:
-        row = rows[camera]
-        meta = identity(row, versions.inputs.manifest_sha)
-        raw = load_view(versions.ball2d / row["file"], meta, row["num_frames"])
-        detected.append(raw["a1024_dp"])
-    players = load_tracked(versions.players, name)
-    if (players["joint_valid"].any(-1) & players["undecided"]).any():
-        raise ValueError(f"{name}: 3D joints at times without a decided left and right")
-    return Clip(
-        name,
-        cameras,
-        source,
-        tuple(read_views(s / name, source, cameras)[0] for s in stores if s),
-        players,
-        ball,
-        tuple(detected),
-        versions.events[name.replace("-", "/", 1)],
-        [p for p in versions.points if p["clip"].replace("/", "-") == name],
-    )
 
 
 def own_frames(clip: Clip) -> NDArray[np.int64]:
@@ -170,8 +128,9 @@ def space(
     """Joints and ball of the teacher in the pictures ``frames`` of view ``v``."""
     data, ball, camera = clip.players, clip.ball, clip.cameras[v]
     time = ball["view_frame"][v, 0, frames]
-    joints = np.full((len(frames), PLAYERS, 17, 2), np.nan)
-    for p in range(PLAYERS):
+    players = len(clip.who)
+    joints = np.full((len(frames), players, 17, 2), np.nan)
+    for p in range(players):
         for j in range(17):
             use = data["joint_valid"][p, :, j]
             xyz, valid = between(data["joints"][p, :, j], time, use)
@@ -179,6 +138,11 @@ def space(
     sampled = dict(xyz=ball["ball_3d"][v, frames], valid=ball["valid"][v, frames])
     teacher = ball_arrays(sampled, clip.points, time, False)
     return joints, projected(camera, teacher["ball_3d"], teacher["ball_weight"] > 0)
+
+
+def ascii_name(who: str) -> str:
+    side, _, letter = who.partition("-")
+    return f"{side} {letter.upper()}".strip()
 
 
 def shown_views(clip: Clip) -> list[View]:
@@ -191,22 +155,24 @@ def shown_views(clip: Clip) -> list[View]:
             if len(clip.observations) == 1
             else tuple(everyone(o, v, frames) for o in clip.observations)
         )
-        found = clip.detected[v][frames]
         joints, ball = space(clip, v, frames)
         windows = tuple(
-            follow(chosen.boxes[:, p], chosen.seen[:, p]) for p in range(PLAYERS)
+            follow(chosen.boxes[:, p], chosen.seen[:, p]) for p in range(len(clip.who))
         )
+        nothing: NDArray[np.bool_] = np.zeros(len(frames), np.bool_)
         result.append(
             View(
-                CAMERAS[v],
+                clip.source.camera_ids[v],
                 clip.source.videos[v].path,
-                SIZE,
+                clip.source.size,
                 frames,
                 people,
-                np.where(found[:, 3:] > 0, found[:, :2], np.nan).astype(float),
+                clip.detected[v][frames].astype(float),
                 joints,
                 ball,
                 windows,
+                tuple(ascii_name(w) for w in clip.who),
+                nothing if clip.guessed is None else clip.guessed[v][frames],
             )
         )
     return result
@@ -247,7 +213,7 @@ def happenings(clip: Clip) -> list[Row]:
     marks = [(e["frame"], KINDS[e["kind"]]) for e in clip.events if e["in_point"]]
     for point in clip.points:
         release = point["release"]
-        if release and release["frame"] is not None:
+        if clip.starts == "release" and release and release["frame"] is not None:
             marks.append((release["frame"], "release"))
         marks.append((point["end_frame"], "end"))
     marks.sort()
@@ -255,58 +221,87 @@ def happenings(clip: Clip) -> list[Row]:
     return [dict(f=f, k=k) for f, (_, k) in zip(nearest.tolist(), marks, strict=True)]
 
 
-def placed_joints(
-    placed: Arrays, body: Callable[[Scene], Motion], shown: NDArray[np.int64]
-) -> Row:
-    """The same 17 joints of the placed bodies, from a file of ``placement``."""
-    arrays = player_arrays(placed, shown.astype(float), 0, False)
-    frames = len(shown)
+def placed_joints(clip: Clip, body: Callable[[Scene], Motion]) -> Row:
+    """The same 17 joints of the placed bodies."""
+    placed, shown = clip.placed, clip.shown
+    if placed is None:
+        raise ValueError(f"{clip.name}: no version of the bodies")
+    valid = placed["valid"][:, shown]
+    rotations = body_rotations(
+        placed["yaw"][:, shown],
+        placed["global_orient"][:, shown],
+        placed["body_pose"][:, shown],
+        valid,
+        np.eye(3, dtype=np.float32),
+    )
+    rotations[~valid] = np.eye(3)
     players = np.concatenate(
         [
-            arrays["player_position"],
-            arrays["root_6d"],
-            arrays["body_6d"].reshape(frames, PLAYERS, -1),
+            np.where(valid[..., None], placed["position"][:, shown], 0),
+            matrix_to_rotation_6d(torch.from_numpy(rotations)).flatten(2).numpy(),
         ],
         -1,
     )
-    static = np.column_stack([arrays["smpl_betas"], arrays["scale"]])
+    static = np.column_stack([placed["betas"], placed["scale"]])
     motion = body(
         Scene(
-            torch.zeros(frames, 3), torch.from_numpy(players), torch.from_numpy(static)
+            torch.zeros(len(shown), 3),
+            torch.from_numpy(players.swapaxes(0, 1).astype(np.float32)),
+            torch.from_numpy(static.astype(np.float32)),
         )
     )
-    seen = np.repeat(arrays["player_smpl_valid"][..., None], 17, -1)
-    every: NDArray[np.int64] = np.arange(frames)
+    every: NDArray[np.int64] = np.arange(len(shown))
     return {
-        side: joints_of(motion.coco[:, p], seen[:, p], every)
-        for p, side in enumerate(SIDES)
+        w: joints_of(motion.coco[:, p], np.repeat(valid[p, :, None], 17, 1), every)
+        for p, w in enumerate(clip.who)
     }
+
+
+def guesses(clip: Clip) -> NDArray[np.bool_] | None:
+    """[frame of cam0] The 3D ball rests on fewer than two views that saw the ball."""
+    if clip.guessed is None:
+        return None
+    seen = []
+    for v, guessed in enumerate(clip.guessed):
+        known = np.isfinite(clip.detected[v]).all(1) & ~guessed
+        frames = np.rint(clip.ball["view_frame"][0, v]).astype(np.int64)
+        inside = (frames >= 0) & (frames < len(known))
+        seen.append(inside & known[frames.clip(0, len(known) - 1)])
+    result: NDArray[np.bool_] = clip.ball["valid"][0] & (np.sum(seen, 0) < 2)
+    return result
 
 
 def document(clip: Clip, body: Mapping[str, Any] | None = None) -> Row:
     """``body`` comes from ``placed_joints`` once a version of the bodies exists."""
     data, ball, shown = clip.players, clip.ball, clip.shown
-    sides = list(enumerate(SIDES))
+    who, guessed = list(enumerate(clip.who)), guesses(clip)
+    undecided, exchanged = data.get("undecided"), data.get("exchanged")
     return dict(
         frames=len(shown),
         court=COURT,
         joints={
-            side: joints_of(data["joints"][p], data["joint_valid"][p], shown)
-            for p, side in sides
+            w: joints_of(data["joints"][p], data["joint_valid"][p], shown)
+            for p, w in who
         },
         body=body,
-        apart={side: runs(apart(data, p)[shown]) for p, side in sides},
-        undecided={side: runs(data["undecided"][p, shown]) for p, side in sides},
-        swapped={
-            side: [
+        apart={w: runs(apart(data, p)[shown]) for p, w in who},
+        undecided=None
+        if undecided is None
+        else {w: runs(undecided[p, shown]) for p, w in who},
+        swapped=None
+        if exchanged is None
+        else {
+            w: [
                 [v, *run]
-                for v in range(len(CAMERAS))
-                for run in runs(data["exchanged"][p, v, shown])
+                for v in range(len(clip.cameras))
+                for run in runs(exchanged[p, v, shown])
             ]
-            for p, side in sides
+            for p, w in who
         },
         ball=centimetres(ball["ball_3d"][0, shown], ball["valid"][0, shown]),
+        guessed=None if guessed is None else runs(guessed[shown]),
         play=runs(in_play(clip.points, shown)),
+        starts=clip.starts,
         events=happenings(clip),
     )
 
@@ -323,38 +318,46 @@ def player_quality(clip: Clip, p: int) -> Row:
     """``px``: the used 2D joints of every view against the 3D."""
     data, shown = clip.players, clip.shown
     used = data["inliers"][p] & data["joint_valid"][p]
+    undecided, exchanged = data.get("undecided"), data.get("exchanged")
     return dict(
         cover=share(data["joint_valid"][p, shown].any(1)),
         px=[
             median(e[u]) for e, u in zip(data["reprojection_px"][p], used, strict=True)
         ],
         apart=share(apart(data, p)[shown]),
-        swapped=share(data["exchanged"][p][:, shown].any(0)),
-        dropped=share(data["undecided"][p, shown]),
+        swapped=None if exchanged is None else share(exchanged[p][:, shown].any(0)),
+        dropped=None if undecided is None else share(undecided[p, shown]),
     )
+
+
+def hits(clip: Clip, views: Sequence[View]) -> list[float | None]:
+    """How often the detection drawn in the movie lies on the 3D ball."""
+    result = []
+    for view in views:
+        uv = view.space_ball
+        limit = HIT_PX * view.size[0] / IMAGE_SIZE[0]
+        with np.errstate(invalid="ignore"):
+            counted = ((uv >= 0) & (uv < view.size)).all(1)
+            near = np.linalg.norm(view.ball - uv, axis=1) <= limit
+        result.append(share(near[counted]))
+    return result
 
 
 def ball_quality(clip: Clip, views: Sequence[View]) -> Row:
     """In play only. ``px``: the annotated 2D against the 3D, in the pictures of the
-    lens. ``hit``: how often the detection drawn in the movie lies on the 3D ball."""
-    ball = clip.ball
+    lens. ``hit`` needs a detector and ``guessed`` an annotation."""
+    ball, guessed = clip.ball, guesses(clip)
     known = ball["valid"][0]
+    playing = in_play(clip.points, clip.shown)
     use = known & in_play(clip.points, np.arange(len(known), dtype=np.int64))
-    limit = HIT_PX * SIZE[0] / IMAGE_SIZE[0]
-    hit = []
-    for view in views:
-        uv = view.space_ball
-        with np.errstate(invalid="ignore"):
-            counted = ((uv >= 0) & (uv < SIZE)).all(1)
-            near = np.linalg.norm(view.ball - uv, axis=1) <= limit
-        hit.append(share(near[counted]))
     return dict(
-        cover=share(known[clip.shown][in_play(clip.points, clip.shown)]),
+        cover=share(known[clip.shown][playing]),
         px=[
             median(e[u & use])
             for e, u in zip(ball["reprojection_px"][0], ball["used"][0], strict=True)
         ],
-        hit=hit,
+        hit=hits(clip, views) if guessed is None else None,
+        guessed=None if guessed is None else share(guessed[clip.shown][playing]),
     )
 
 
@@ -362,33 +365,43 @@ def percent(value: float) -> str:
     return f"{100 * value:.0f}%"
 
 
-def notes(players: Mapping[str, Row], ball: Row) -> list[str]:
+def notes(players: Mapping[str, Row], ball: Row, cameras: Sequence[str]) -> list[str]:
     result = []
     for side, q in players.items():
         who, lost = f"{NAMES[side]}の選手", 1 - q["cover"]
         if lost >= MISSING:
-            why = f"左右が決まらず外した{percent(q['dropped'])}を含む"
-            result.append(f"{who}の3Dが{percent(lost)}ない（{why}）")
+            why = ""
+            if q["dropped"] is not None:
+                why = f"（左右が決まらず外した{percent(q['dropped'])}を含む）"
+            result.append(f"{who}の3Dが{percent(lost)}ない{why}")
         if q["apart"] >= APART:
             result.append(
                 f"{who}の3Dが{percent(q['apart'])}の時刻で映像の骨格から外れる"
             )
-        if q["swapped"] >= EXCHANGED:
+        if q["swapped"] is not None and q["swapped"] >= EXCHANGED:
             result.append(f"{who}の左右を{percent(q['swapped'])}の時刻で直した")
         off = [
             f"{camera} {x:.1f} px"
-            for camera, x in zip(CAMERAS, q["px"], strict=True)
+            for camera, x in zip(cameras, q["px"], strict=True)
             if x is not None and x >= OFF_PX
         ]
         if off:
             result.append(f"{who}の2Dと3Dのずれが大きい（{'、'.join(off)}）")
     if ball["cover"] is None:
-        return [*result, "ポイントの始まりが決まらず、球を正解に使っていない"]
+        if ball["guessed"] is None:
+            text = "ポイントの始まりが決まらず、球を正解に使っていない"
+        else:
+            text = "プレー中の接触がなく、球を確かめる時刻がない"
+        return [*result, text]
     if 1 - ball["cover"] >= MISSING:
         result.append(f"球の3Dが{percent(1 - ball['cover'])}ない")
+    if ball["guessed"] is not None and ball["guessed"] >= GUESSED:
+        result.append(
+            f"球の3Dの{percent(ball['guessed'])}は、球が2台以上で見えない時刻の推定"
+        )
     missed = [
         f"{camera} {percent(1 - x)}"
-        for camera, x in zip(CAMERAS, ball["hit"], strict=True)
+        for camera, x in zip(cameras, ball["hit"] or [None] * len(cameras), strict=True)
         if x is not None and 1 - x >= MISSED_BALL
     ]
     if missed:
@@ -397,28 +410,40 @@ def notes(players: Mapping[str, Row], ball: Row) -> list[str]:
 
 
 def badness(players: Mapping[str, Row], ball: Row) -> float:
-    """Missing 3D and 3D apart from the views count fully, the worst view of the ball
-    detections by half and repaired left and right by a quarter."""
-    missing = sum(1 - q["cover"] + q["apart"] for q in players.values())
-    missing += 1 - (ball["cover"] or 0)
-    lost = max((1 - x for x in ball["hit"] if x is not None), default=1)
-    repaired = sum(q["swapped"] for q in players.values())
+    """Missing 3D and 3D apart from the views count fully. The worst view of the ball
+    detections, or the 3D ball that no two views saw, counts by half, and repaired left
+    and right by a quarter. Every side counts by its worse player, so that clips with
+    two and four players have one scale."""
+
+    def worst(value: Callable[[Row], float]) -> float:
+        sides: dict[str, list[float]] = {}
+        for who, q in players.items():
+            sides.setdefault(who.split("-")[0], []).append(value(q))
+        return sum(max(v) for v in sides.values())
+
+    missing = worst(lambda q: 1 - q["cover"] + q["apart"]) + 1 - (ball["cover"] or 0)
+    if ball["guessed"] is not None:
+        lost = ball["guessed"]
+    else:
+        lost = max((1 - x for x in ball["hit"] or [] if x is not None), default=1)
+    repaired = worst(lambda q: q["swapped"] or 0)
     return round(float(missing + lost / 2 + repaired / 4), 3)
 
 
 def summary(clip: Clip, views: Sequence[View]) -> Row:
-    players = {side: player_quality(clip, p) for p, side in enumerate(SIDES)}
+    players = {w: player_quality(clip, p) for p, w in enumerate(clip.who)}
     ball = ball_quality(clip, views)
-    recording, frames = clip.name.split("-")[0], len(clip.shown)
+    frames = len(clip.shown)
     return dict(
         id=clip.name,
-        rec=recording,
-        split="val" if recording in VALIDATION else "train",
+        rec=clip.name.split("-")[0],
+        split=clip.split,
         frames=frames,
         fps=FPS,
         sec=round(frames / FPS, 1),
+        cameras=list(clip.source.camera_ids),
         **players,
         ball=ball,
-        notes=notes(players, ball),
+        notes=notes(players, ball, clip.source.camera_ids),
         rank=badness(players, ball),
     )

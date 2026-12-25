@@ -118,7 +118,7 @@ NPZ の先頭の軸は時刻の基準にしたカメラ `B`（そのカメラの
 | `compare.py` | `observe --match` の結果を match_001 の保存済みの結果と比べる | CPU |
 | `players.py` | 3台の対応づけと2段の三角測量、体を推定するカメラの選択。`undecided` の時刻には関節がない | CPU |
 | `handedness.py` | 2D骨格の左右の取り違えを、教師の側だけで直す。決められない時刻は `undecided` にする。`players` が使う | CPU |
-| `disagreement.py` | 3D関節が、どれかのカメラの2D関節から外れているかの判定。`placement` は関節を外すのに、`inspection` は見直す時刻を示すのに使う | CPU |
+| `disagreement.py` | 3D関節が、どれかのカメラの2D関節から外れているかの判定。`placement` は関節を外すのに、[確認ページ](#3dの品質を見る確認ページ)は見直す時刻を示すのに使う | CPU |
 | `placement.py` | 体を cam0 の時刻へ移して配置する。2D から外れた関節は当てはめにも教師にも使わない。manifest に段ごとの再投影誤差・足首・骨の長さを残す | CPU |
 | `skeletons.py` | 1台だけの骨格と枠。一度も見つからない側を `undetected_sides` に残す。追跡をつなぐ判定だけ match_001 と違う（`rules`） | CPU |
 | `agreement.py` | 1台だけの骨格の抜けと取り違えを、`players` の対応づけと比べて数える。match_001 と同じ規則の値も並べる | CPU |
@@ -146,3 +146,30 @@ python -m $M.ball_check --inputs "$INPUTS" --found "$BALLS_2D" --balls "$BALLS" 
 サーバーの gpu キューは1ホスト1スロットなので、ジョブは必ず `--cpus 1` で投入する（2以上は始まらない）。並列数は `meiji3_people.sh` と `people.THREADS` に明示する。
 
 `people observe` は、終わったクリップを同じ出力先で再利用する（コードと設定が同じときだけ）。選手の番号は 0 が Y 負側、1 が正側。
+
+## 3Dの品質を見る確認ページ
+
+この収録の版と、[標準の再構成](../../../tennis_scene/README.md)で作った試合（カメラ3〜4台、選手2〜4人）を、同じ作りのページで見る。CPU だけで動く。
+
+| ファイル | 役割 |
+|---|---|
+| `inspection.py` | 1クリップの共通の形 `Clip` と、動画に描くもの・3Dの JSON・品質の数字・注意・並び順 |
+| `inspect_meiji3.py` | この収録の版を `Clip` にする |
+| `inspect_match.py` | 標準の再構成の試合を `Clip` にする。match_001 は固定した split を照合し、**test と除外のクリップは開かずに止める** |
+| `inspection_files.py` | 動画・JSON・一覧を書く。一覧に載ったクリップは飛ばすので、止まっても続きから進む |
+| `static/inspection.html` | ページ。`sets.json` にある組をすべて並べる |
+
+```bash
+python -m src.tasks.mono_scene_fm.scripts.inspect_match --match "$MATCHES/match_001" --teacher "$FM_TEACHER" --site "$SITE" --plain --jobs 2
+python -m src.tasks.mono_scene_fm.scripts.inspect_views "${V[@]}" --inputs "$INPUTS" --players "$PLAYERS" --observations "$OBSERVATIONS" \
+  --ball2d "$DETECTIONS" --ball3d "$BALLS" --events "$EVENTS" --bodies "$BODIES" --output "$SITE" --plain
+```
+
+`inspect_match` は最後に `sets.json` と `index.html` も書く。`SITE` の直下は3カメラの組で、クリップ名は収録名（`video_000` など）のまま、ページだけが試合名で表示する。
+判定の保存先は組ごとに分かれる（3カメラは `reviews_3cam_3d_v1`、試合は `reviews_match_NNN_3d_v1`）。
+
+- `--teacher` は、本人が確認したトスを持つ FM の教師。渡さないと、プレーの始まりはサーブの接触になる（ページにもそう出る）。
+- 標準の再構成には、左右を直す・正解から外す段も、球の検出器もない。その数字は `null` で、ページには「なし」と出る。
+- 標準の再構成の球は注釈から作り、見えない時刻も推定で埋まるので、**3Dがある割合はほぼ100%になる**。代わりに、球が見えたカメラが2台未満の割合（`guessed`）を見る。
+- 選手は cam0 から見て手前・奥に分け、同じ側に2人いるときは左を A、右を B とする（クリップ全体の X の中央値）。
+- カメラの時刻合わせ（`camera_clock`）がある試合は、各カメラのコマをその時刻で選ぶ。

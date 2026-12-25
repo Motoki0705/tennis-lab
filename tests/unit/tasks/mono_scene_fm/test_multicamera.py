@@ -1,5 +1,6 @@
 """The drawing of the review movies: places, colours and the pictures shown."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import av
@@ -7,7 +8,10 @@ import numpy as np
 import pytest
 
 from src.tasks.mono_scene_fm.visualization.multicamera import (
+    BALL,
+    GUESS,
     HEIGHT,
+    INK,
     LEFT,
     MIDDLE,
     RIGHT,
@@ -20,6 +24,7 @@ from src.tasks.mono_scene_fm.visualization.multicamera import (
     annotate,
     column,
     cut,
+    follow,
     half,
     palette,
     panes,
@@ -51,6 +56,8 @@ def view(path: Path, *, windows: int = 2, methods: int = 1, name: str = "cam0") 
         np.full((FRAMES, 1, 17, 2), np.nan),
         missing,
         (Track(np.full((FRAMES, 2), 250.0), 400.0),) * windows,
+        ("near A", "near B", "far A", "far B")[:windows],
+        np.arange(FRAMES) == 1,
     )
 
 
@@ -104,6 +111,42 @@ def test_left_and_right_have_their_colours() -> None:
     assert not (image[:, 205:] == RIGHT).all(-1).any()
     assert (image[:, :195] == RIGHT).all(-1).any()
     assert column(parts).shape == (HEIGHT + WINDOW, WIDTH, 3)
+
+
+def test_four_windows_share_the_column_of_two() -> None:
+    """The player stays as tall, and every window shows the middle of its track."""
+    picture: np.ndarray = np.zeros((SIZE[1], SIZE[0], 3), np.uint8)
+    picture[200:300, 245:255] = 255
+    for windows in (2, 4):
+        parts = panes(picture, view(Path("none"), windows=windows), 0, "")
+        assert column(parts).shape == (HEIGHT + WINDOW, WIDTH, 3)
+        for pane in parts[1:]:
+            assert pane.image.shape == (WINDOW, WIDTH // windows, 3)
+            y, x = np.nonzero(pane.image[20:, :, 0] > 127)
+            assert np.ptp(y) == pytest.approx(100 * WINDOW / 400, abs=2)
+            assert x.mean() == pytest.approx(WIDTH / windows / 2, abs=1)
+
+
+def test_a_player_who_is_never_seen_keeps_the_place_of_the_window() -> None:
+    assert follow(np.zeros((FRAMES, 4)), np.zeros(FRAMES, bool)) is None
+    shown = view(Path("none"), windows=4)
+    shown = replace(shown, windows=(*shown.windows[:3], None))
+    grey: np.ndarray = np.full((SIZE[1], SIZE[0], 3), 90, np.uint8)
+    parts = panes(grey, shown, 0, "")
+    for i, pane in enumerate(parts):
+        annotate(pane, shown, 0, large=i > 0)
+    assert (parts[4].image[20:] == INK).all() and (parts[3].image[20:] != INK).any()
+    assert column(parts).shape == (HEIGHT + WINDOW, WIDTH, 3)
+
+
+def test_a_ball_that_nobody_saw_has_its_own_colour() -> None:
+    shown = view(Path("none"))
+    shown.ball[:] = 250.0
+    for k, (there, absent) in enumerate(((BALL, GUESS), (GUESS, BALL))):
+        pane = panes(np.zeros((SIZE[1], SIZE[0], 3), np.uint8), shown, k, "")[1]
+        annotate(pane, shown, k, large=True)
+        assert (pane.image == there).all(-1).any()
+        assert not (pane.image == absent).all(-1).any()
 
 
 def test_two_methods_that_agree_are_both_visible() -> None:
