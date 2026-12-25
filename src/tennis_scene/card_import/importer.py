@@ -448,11 +448,13 @@ class MatchImporter:
             if len(match.cameras) < self._settings.camera_count:
                 continue
             self._console.say("\n書き込んだ動画の読み直しと、時刻合わせをしています…")
-            broken = [
-                mark
-                for mark, camera in match.cameras.items()
-                if match.analyses[mark].result().md5 != camera["md5"]
-            ]
+            broken = []
+            for checked, (mark, camera) in enumerate(match.cameras.items()):
+                self._console.progress(
+                    f"  {checked}/{len(match.cameras)} 台を確認しました"
+                )
+                if match.analyses[mark].result().md5 != camera["md5"]:
+                    broken.append(mark)
             for mark in broken:
                 self._console.say(
                     f"カメラ{match.cameras[mark]['number']}の動画が正しく保存されていません。"
