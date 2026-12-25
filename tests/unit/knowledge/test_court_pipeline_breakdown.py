@@ -62,3 +62,18 @@ def test_refusal_is_blamed_on_the_edge_only_when_nothing_else_failed(
 def test_found_courts_are_split_by_position(breakdown: Any) -> None:
     assert breakdown.outcome({"h_px": 2.0, "h_ok": True}) == "correct"
     assert breakdown.outcome({"h_px": 7.0, "h_ok": False}) == "wrong"
+
+
+def test_paired_errors_keep_wrong_courts_and_drop_refused_images(breakdown: Any) -> None:
+    """Every accepted court counts, so a wrong one raises the median."""
+
+    def rows(errors: list[float | None]) -> dict[str, dict[str, Any]]:
+        return {str(i): {"clip": f"c{i // 4}", "h_px": e} for i, e in enumerate(errors)}
+
+    base = rows([2.0] * 16 + [None] * 4)
+    other = rows([3.0] * 7 + [7.0] * 8 + [None] + [1.0] * 4)
+    result = breakdown.paired_medians(base, other)
+    assert (result["images"], result["larger"]) == (15, 15)
+    assert result["medians"] == [2.0, 7.0]
+    low, high = result["interval"]
+    assert 1.0 <= low <= high <= 5.0
