@@ -544,6 +544,21 @@ P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ�
 AI注釈 `ai_annotation/`、評価参照 `evaluation/`、切り出し `clips/` を持ちます。
 [保存先の配置規約](../../.agents/ops/storage_tier/README.ja.md#常駐入力と未管理のe参照)
 
+`match_004`〜`match_010` は、以前 `meiji_3cam` の `video_000`〜`video_006` と呼んでいた3カメラの収録です。
+クリップ番号は変わりません（`video_001/clip_003` は `match_005/clip_003`）。
+
+| 試合 | 以前の名前 | 内容 | 撮影 | 用途 |
+|---|---|---|---|---|
+| `match_004` | `video_000` | 試合 | A（後半） | 学習 |
+| `match_005` | `video_001` | 試合 | A（前半） | 学習 |
+| `match_006` | `video_002` | 試合 | B（前半） | 検証 |
+| `match_007` | `video_003` | 試合 | B（後半） | 学習 |
+| `match_008`・`009`・`010` | `video_004`・`005`・`006` | 練習 | C（この順に続く） | 学習 |
+
+- 同じ撮影の中は、カメラを動かさずに録画が続いています。校正とレンズは撮影ごとに1組です。撮影 C の `cam0` だけ、画角と画面の比が違います。
+- 実験記録、保存済みの成果物、ボール検出のデータセット `ball_detection/meiji` は、以前の名前のままです。名前を書き換えるとハッシュや参照が合わなくなるため、変えません。
+- `video_000` は、古い記録では4カメラの `match_001` を指すことがあります。カメラが4台ならば `match_001` です。
+
 `data/tennis_multiview/matches/match_001/` の各 `clips/clip_NNN/scene/` を
 [`load_scene_result`](archive.py) に渡すと、採用中の再構成を読み込めます。
 `scene.json` は採用中のexportと、上流の追跡、検出、pose、校正、ボールなどの
