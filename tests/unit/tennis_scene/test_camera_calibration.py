@@ -1,6 +1,9 @@
 """The calibration file of a match: what it accepts, and what it refuses to guess."""
 
+import json
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -13,7 +16,9 @@ from src.tennis_scene.camera_calibration import (
     load_camera_calibration,
     save_camera_calibration,
 )
+from src.tennis_scene.camera_clock import CameraClock
 from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.match_pipeline.geometry import build_camera_clock
 from src.utils.geometry.lens import LensCamera, LensFreeView
 from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import load_json, write_json_atomic
@@ -117,3 +122,66 @@ def test_the_clock_gives_the_fractional_frame_of_another_camera() -> None:
         CameraCalibration(
             "match_005", SIZE, (camera("cam0", clock), camera("cam1", clock)), {"a": 1}
         )
+
+
+FPS = 60000 / 1001
+
+
+def clip(start: float, offsets: tuple[float, float] = (0.4, 48.9)) -> dict[str, Any]:
+    """The timing of one exported clip, with the nearest source frame of each camera."""
+    return {
+        "camera_ids": ["cam0", "cam1"],
+        "num_frames": 300,
+        "fps": FPS,
+        "global_start_sec": start,
+        "cameras": [
+            {
+                "camera_id": name,
+                "offset_sec": offset,
+                "source_fps": FPS,
+                "source_frame_start": round((start + offset) * FPS),
+                "source_frame_end": round((start + offset) * FPS) + 299,
+            }
+            for name, offset in zip(("cam0", "cam1"), offsets, strict=True)
+        ],
+    }
+
+
+def test_the_clock_of_a_match_reproduces_the_calibrated_frames() -> None:
+    measured = calibration()
+    for start in (3.0, 700.0):
+        manifest = clip(start)
+        first, second = (c["source_frame_start"] for c in manifest["cameras"])
+        positions = (
+            measured.match_clock(manifest).for_clip(manifest).frame_positions()
+        )
+        # Frame n of cam0 is frame n + 2906.304 - 2e-5 (n - 28309) of cam1.
+        n = first + np.arange(300)
+        expected = n + 2906.304 - 2e-5 * (n - 28309) - second
+        inside = (expected >= 0) & (expected <= 299)
+        assert inside.sum() > 290
+        assert positions[0] == pytest.approx(np.arange(300), abs=1e-6)
+        assert positions[1][inside] == pytest.approx(expected[inside], abs=1e-6)
+        assert np.isnan(positions[1][~inside]).all()
+
+
+def test_a_calibrated_match_does_not_estimate_its_clock(
+    layout: MatchLayout, tmp_path: Path
+) -> None:
+    def clips(*manifests: dict[str, Any]) -> list[Any]:
+        paths = [tmp_path / f"{index}.json" for index in range(len(manifests))]
+        for path, manifest in zip(paths, manifests, strict=True):
+            path.write_text(json.dumps(manifest))
+        return [
+            SimpleNamespace(inputs=SimpleNamespace(manifest_path=path))
+            for path in paths
+        ]
+
+    save_camera_calibration(layout, calibration())
+    layout.camera_clock_json.parent.mkdir(parents=True)
+    build_camera_clock(layout, clips(clip(3.0), clip(700.0)), {})
+    saved = CameraClock.from_document(load_json(layout.camera_clock_json))
+    assert saved == calibration().match_clock(clip(3.0))
+    assert saved.applied and saved.report["method"] == "camera_calibration"
+    with pytest.raises(ValueError, match="different camera offsets"):
+        build_camera_clock(layout, clips(clip(3.0), clip(700.0, (0.4, 48.0))), {})

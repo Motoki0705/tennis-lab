@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tennis_scene.camera_clock import CameraClock
 from src.tennis_scene.match_layout import MatchLayout
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.lens import LensCamera, LensFreeView
@@ -76,6 +77,29 @@ class CameraCalibration:
             raise ValueError("The first camera is the reference of the clocks")
         if not self.source:
             raise ValueError("A calibration must name its source")
+
+    def match_clock(self, clip: Mapping[str, Any]) -> CameraClock:
+        """The measured clocks as delays that remain after the offsets of ``clip.json``."""
+        ids = [camera.camera_id for camera in self.cameras]
+        if list(clip["camera_ids"]) != ids:
+            raise ValueError("Calibration and clip camera order differ")
+        rates = {float(camera["source_fps"]) for camera in clip["cameras"]}
+        if len(rates) != 1:
+            raise ValueError("Calibrated clocks need videos of one frame rate")
+        fps = rates.pop()
+        offsets = [float(camera["offset_sec"]) for camera in clip["cameras"]]
+        # Match time t is frame (t + offsets[0]) * fps of the first camera.
+        delays = [
+            float(camera.clock.frame(offsets[0] * fps)) / fps - offset
+            for camera, offset in zip(self.cameras, offsets, strict=True)
+        ]
+        return CameraClock(
+            tuple(ids),
+            "applied",
+            tuple(delays),
+            tuple(camera.clock.rate for camera in self.cameras),
+            {"method": "camera_calibration", "source": dict(self.source)},
+        )
 
     def document(self) -> dict[str, Any]:
         def pose(camera: PinholeCamera) -> dict[str, Any]:
