@@ -7,7 +7,7 @@ import pytest
 
 from src.tasks.mono_scene_fm.generate_dataset.inputs import SCALE
 from src.tasks.mono_scene_fm.skeleton.build import observe
-from src.tasks.mono_scene_fm.skeleton.slots import assign
+from src.tasks.mono_scene_fm.skeleton.slots import Joining, assign, in_image
 from src.tasks.mono_scene_fm.skeleton.tracks import View
 from src.utils.geometry.triangulation import PinholeCamera
 
@@ -219,7 +219,12 @@ def test_pinned_store_without_teacher_or_scene_rejects_stale_inputs(
 class SingleView(View):
     """Detector rows of one camera, already linked to tracks. Boxes stand on the court."""
 
-    def __init__(self, feet: dict[int, tuple[float, float]]) -> None:
+    def __init__(
+        self,
+        feet: dict[int, tuple[float, float]],
+        seen: dict[int, slice] | None = None,
+    ) -> None:
+        self.seen = seen or {}
         self.camera = "cam0"
         K = np.array([[1000.0, 0, 960], [0, 1000, 540], [0, 0, 1]])
         # At (0, -20, 4), looking 0.2 down for each metre ahead.
@@ -240,7 +245,9 @@ class SingleView(View):
         self, camera: PinholeCamera, checkpoint: Path
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         n = len(self.feet)
-        rows = np.arange(n * 40).reshape(40, n).T
+        rows = np.arange(n * 40).reshape(40, n).T.copy()
+        for i, frames in self.seen.items():
+            rows[i, np.setdiff1d(np.arange(40), np.arange(40)[frames])] = -1
         keypoints: np.ndarray = np.full((n * 40, 17, 3), [700.0, 400, 0.9], np.float32)
         used: np.ndarray = np.ones(rows.shape, bool)
         return self.boxes, rows, keypoints, self.boxes, rows, used
@@ -268,3 +275,33 @@ def test_a_side_without_a_player_is_named() -> None:
     assert arrays["player_slots"].tolist() == [False, True, True, False]
     assert arrays["rows"][:3, 1].tolist() == [0, 2, 4]
     assert not arrays["valid"][:, 2].any()
+
+
+def test_travel_in_the_image_ignores_a_box_cut_at_the_hips() -> None:
+    # 85 px stand for 1.7 m. The second box is cut, the third is 60 px aside.
+    boxes = np.array(
+        [[[100, 50, 140, 135]], [[100, 50, 140, 95]], [[160, 50, 200, 135]]]
+    )
+    travel = in_image(boxes)
+    whole, others, now = np.array([0, 0]), np.array([1, 2]), np.array([0, 0])
+    assert travel(whole, now, others, now).tolist() == pytest.approx([0, 1.2])
+    assert travel(others, now, whole, now).tolist() == pytest.approx([0, 1.2])
+
+
+@pytest.mark.parametrize(
+    ("second_x", "joining", "whole"),
+    [(-1.0, "ground", False), (-1.0, "image", True), (4.0, "image", False)],
+)
+def test_far_player_with_blurred_legs_stays_one_track_in_the_image_only(
+    second_x: float, joining: Joining, whole: bool
+) -> None:
+    # The far player is tracked twice. The second track has boxes without the legs.
+    view = SingleView(
+        {0: (2.0, -12.0), 1: (-1.0, 11.0), 2: (second_x, 11.0)},
+        {1: slice(0, 24), 2: slice(24, 40)},
+    )
+    view.boxes[2, :, 3] -= 30
+    arrays, choices = observe(view, view.table, Path(), per_side=1, joining=joining)
+    far = arrays["rows"][:, 2:].max(1) >= 0
+    assert far[:12].all() and far[12:].tolist() == [whole] * 8
+    assert choices["dropped"] == ([] if whole else [2])

@@ -18,14 +18,19 @@ from src.utils.io import save_json
 from ..features.inputs import INPUT_SHA, Row, VideoInputs
 from ..generate_dataset.dataset import publish
 from ..generate_dataset.inputs import SCALE, SOURCE_SIZE, Arrays, resize_pixels
-from .slots import VERSION, assign, supplement
+from .slots import VERSION, Joining, assign, in_image, on_ground, supplement
 from .tracks import View
 
 CALIBRATION = "static_video_shared / camera-local Court14 pinhole, canonical K,R,t from inputs; white lines include test clips"
 
 
 def observe(
-    view: View, table: Arrays, checkpoint: Path, *, per_side: int = 2
+    view: View,
+    table: Arrays,
+    checkpoint: Path,
+    *,
+    per_side: int = 2,
+    joining: Joining = "ground",
 ) -> tuple[Arrays, Row]:
     """Joints of one camera in canonical slots, and how the slots were chosen."""
     frame = table["frame"]
@@ -39,7 +44,13 @@ def observe(
     xy, ok = ground_footpoints(
         box[:, frame], sampled >= 0, camera, SOURCE_SIZE[1], FootpointConfig()
     )
-    rows, choices = assign(sampled, xy, ok, per_side=per_side)
+    rows, choices = assign(
+        sampled,
+        xy,
+        ok,
+        per_side=per_side,
+        motion=in_image(box[:, frame]) if joining == "image" else on_ground(xy),
+    )
     occupied: list[bool] = [True] * 4
     if per_side == 1:
         occupied = (rows >= 0).any(0).tolist()
@@ -53,7 +64,13 @@ def observe(
         raw_box[:, frame], raw >= 0, camera, SOURCE_SIZE[1], FootpointConfig()
     )
     rows, choices["added"] = supplement(
-        rows, raw, used[:, frame], raw_xy, raw_valid, occupied=occupied
+        rows,
+        raw,
+        used[:, frame],
+        raw_xy,
+        raw_valid,
+        occupied=occupied,
+        motion=in_image(raw_box[:, frame]) if joining == "image" else on_ground(raw_xy),
     )
     selected = np.zeros((*rows.shape, 17, 3), kp.dtype)
     selected[rows >= 0] = kp[rows[rows >= 0]]

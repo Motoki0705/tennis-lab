@@ -408,7 +408,8 @@ def read_selection(
 def build(
     videos: Videos, stores: Path, balls: Path, names: Sequence[str], output: Path
 ) -> None:
-    rows = []
+    rows: list[dict[str, Any]] = []
+    failed = []
     with publish(output) as pending:
         for name in names:
             views, digest = read_views(
@@ -416,9 +417,16 @@ def build(
             )
             with np.load(balls / f"{name}.npz", allow_pickle=False) as ball:
                 view_frame = ball["view_frame"][0]
-            result = locate(views, view_frame)
+            try:
+                result = locate(views, view_frame)
+                selection = select_views(views, result.rows)
+            except ValueError as error:
+                # One run names every clip that needs a look. None is left out.
+                failed.append(f"{name}: {error}")
+                print("FAILED", failed[-1], flush=True)
+                continue
             path = pending / f"{name}.npz"
-            save_tracked(path, result, select_views(views, result.rows))
+            save_tracked(path, result, selection)
             valid = result.people.skeleton.valid[player_order(result.people)]
             rows.append(
                 dict(
@@ -430,6 +438,8 @@ def build(
                 )
             )
             print(name, rows[-1]["frames"], rows[-1]["located"], flush=True)
+        if failed:
+            raise ValueError("Players not located in " + "; ".join(failed))
         save_json(
             dict(
                 videos_sha256=videos.sha256,

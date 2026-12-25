@@ -1,7 +1,9 @@
 """Single-view 2D skeletons of the two players, in the slots of the scene models.
 
 Tracking, side and slot rules are those of the match_001 version, with at most one
-player per side. Only one camera is read. No triangulated identity enters.
+player per side. Only the joining of tracks differs: these cameras are too low to
+measure travel on the ground, so it is measured in the image.
+Only one camera is read. No triangulated identity enters.
 """
 
 from __future__ import annotations
@@ -21,12 +23,13 @@ from ..generate_dataset.dataset import publish
 from ..generate_dataset.inputs import Arrays
 from ..models.transformer import PlayerSlots
 from ..skeleton.build import observe
-from ..skeleton.slots import VERSION as RULES
+from ..skeleton.slots import rule
 from ..skeleton.store import Skeleton, checked
 from ..skeleton.tracks import View
 from .inputs import MeijiInputs
 
-VERSION = "meiji3-single-view-pose-v1"
+VERSION = "meiji3-single-view-pose-v2"
+RULES = dict(rule("image"), per_side=1)
 
 
 def index_of(stores: Path, clip: str) -> FileRef:
@@ -55,7 +58,9 @@ def build(
     with publish(output) as pending:
         for row in rows:
             view = view_of(index_of(stores, row["clip"]), row)
-            arrays, choices = observe(view, source.read(row), checkpoint, per_side=1)
+            arrays, choices = observe(
+                view, source.read(row), checkpoint, per_side=1, joining="image"
+            )
             path = pending / row["file"]
             np.savez_compressed(path, **arrays)
             for side in choices["undetected_sides"]:
@@ -92,13 +97,14 @@ class MeijiSkeletons:
         if (
             doc["schema_version"] != 1
             or doc["version"] != VERSION
+            or doc["rules"] != RULES
             or doc["inputs_sha256"] != source.manifest_sha
         ):
             raise ValueError("Incompatible Meiji skeletons")
         self.records = {r["file"]: r for r in doc["examples"]}
         self.undetected: list[str] = doc["undetected_sides"]
 
-    def read(self, row: Row, table: Arrays) -> tuple[Skeleton, PlayerSlots]:
+    def arrays(self, row: Row, table: Arrays) -> Arrays:
         record = self.records[row["file"]]
         path = FileRef(self.directory / row["file"], record["sha256"]).verify()
         with np.load(path, allow_pickle=False) as z:
@@ -114,8 +120,12 @@ class MeijiSkeletons:
             or data["valid"][:, ~slots].any()
         ):
             raise ValueError(f"{row['file']}: invalid players or timetable")
+        return data
+
+    def read(self, row: Row, table: Arrays) -> tuple[Skeleton, PlayerSlots]:
+        data = self.arrays(row, table)
         pose = checked(table, data["uv"], data["score"], data["valid"])
-        return pose, cast(PlayerSlots, tuple(slots.tolist()))
+        return pose, cast(PlayerSlots, tuple(data["player_slots"].tolist()))
 
 
 def main() -> None:

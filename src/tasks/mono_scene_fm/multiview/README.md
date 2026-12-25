@@ -107,7 +107,8 @@ NPZ の先頭の軸は時刻の基準にしたカメラ `B`（そのカメラの
 | `compare.py` | `observe --match` の結果を match_001 の保存済みの結果と比べる | CPU |
 | `players.py` | 3台の対応づけと2段の三角測量、体を推定するカメラの選択 | CPU |
 | `placement.py` | 体を cam0 の時刻へ移して配置する。manifest に段ごとの再投影誤差・足首・骨の長さを残す | CPU |
-| `skeletons.py` | 1台だけの骨格と枠。一度も見つからない側を `undetected_sides` に残す | CPU |
+| `skeletons.py` | 1台だけの骨格と枠。一度も見つからない側を `undetected_sides` に残す。追跡をつなぐ判定だけ match_001 と違う（`rules`） | CPU |
+| `agreement.py` | 1台だけの骨格の抜けと取り違えを、`players` の対応づけと比べて数える。match_001 と同じ規則の値も並べる | CPU |
 | `teacher.py` | 球・体・区間を各カメラの時刻で読んだ教師 | CPU |
 | `score.py` | `evaluate configured --meiji-val`。収録別の点と、足元の副の指標 | GPU |
 
@@ -120,6 +121,7 @@ python -m $M.compare "$RUN/match/match_001-clip_063" --data "$DATA/data" --skele
 python -m $M.players "${V[@]}" --stores "$OBSERVATIONS" --balls "$BALLS" --output "$PLAYERS"
 python -m $M.placement "${V[@]}" --players "$PLAYERS" --bodies "$GVHMR" --balls "$BALLS" --output "$BODIES"
 python -m $M.skeletons --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --output "$SKELETONS"
+python -m $M.agreement --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --skeletons "$SKELETONS" --players "$PLAYERS" --output "$REPORT"
 python -m $M.teacher --inputs "$INPUTS" --bodies "$BODIES" --balls "$BALLS" --points "$POINTS" --output "$TEACHER"
 python -m $M.ball2d build --inputs "$INPUTS" --detections "$DETECTIONS" --method i935 --output "$BALLS_2D"
 ```

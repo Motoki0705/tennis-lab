@@ -218,7 +218,7 @@ def build_skeletons(
     monkeypatch.setattr(
         skeletons,
         "observe",
-        lambda view, table, checkpoint, per_side: (
+        lambda view, table, checkpoint, per_side, joining: (
             view.arrays(table),
             dict(undetected_sides=[] if view.far else ["far"]),
         ),
@@ -242,6 +242,13 @@ def test_a_side_that_was_never_seen_reaches_the_manifest_and_the_log(
     assert slots == (False, True, True, False)
     assert pose.joints[0, 1, 3].tolist() == pytest.approx([40, 40, 0.9, 1])
     assert [r["camera"] for r in source.rows] == list(CAMERAS)
+    manifest = output / "manifest.json"
+    doc = json.loads(manifest.read_text())
+    assert doc["rules"].items() >= dict(joining="image", person_height_m=1.7).items()
+    doc["rules"]["person_height_m"] = 1.6
+    manifest.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="Incompatible"):
+        skeletons.MeijiSkeletons(source, output, file_sha256(manifest))
 
 
 class Features:

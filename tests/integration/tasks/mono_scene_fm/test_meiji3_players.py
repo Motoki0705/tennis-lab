@@ -1,10 +1,14 @@
 """Two walking players, three cameras that fire at different fractions of a frame."""
 
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import numpy as np
 import pytest
 
+from src.tasks.mono_scene_fm.multiview import players
+from src.tasks.mono_scene_fm.multiview.people import Videos
 from src.tasks.mono_scene_fm.multiview.players import (
     Views,
     load_tracked,
@@ -62,8 +66,11 @@ def joints(time: np.ndarray) -> np.ndarray:
     return xyz
 
 
-def observations(missing: tuple[int, int]) -> Views:
-    """The far player comes first in every second frame. One detection is missing."""
+def observations(missing: tuple[int, int], *, alone: bool = False) -> Views:
+    """The far player comes first in every second frame. One detection is missing.
+
+    ``alone`` leaves the far player out.
+    """
     detections, poses, views = [], [], cameras()
     for v, camera in enumerate(views):
         found = joints(np.arange(FRAMES) - DELAY[v])
@@ -72,7 +79,7 @@ def observations(missing: tuple[int, int]) -> Views:
         uv = uv.reshape(FRAMES, 2, 17, 2)
         boxes, points, counts = [], [], []
         for t in range(FRAMES):
-            people = [1, 0] if t % 2 else [0, 1]
+            people = [0] if alone else [1, 0] if t % 2 else [0, 1]
             if (v, t) == missing:
                 people.remove(0)
             counts.append(len(people))
@@ -134,3 +141,39 @@ def test_joints_are_those_of_the_instant_of_cam0(tmp_path: Path) -> None:
     saved = load_tracked(tmp_path, "video_001-clip_000")
     assert saved["joints"][:, 20, 0, 1] == pytest.approx([-12, 11.5], abs=0.005)
     assert saved["body_camera"].shape == (2,)
+
+
+def test_one_run_names_every_clip_without_two_players(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    views = observations(missing=(1, 30))
+    alone = observations(missing=(1, 30), alone=True)
+    monkeypatch.setattr(
+        players,
+        "read_views",
+        lambda store, source, cameras: (
+            views if store.name == "good" else alone,
+            "0" * 64,
+        ),
+    )
+    for name in ("first", "good", "last"):
+        np.savez(
+            tmp_path / f"{name}.npz",
+            view_frame=(np.arange(FRAMES) + DELAY[:, None])[None],
+        )
+    (tmp_path / "manifest.json").write_text("{}")
+    videos = SimpleNamespace(
+        source=lambda name: None, cameras=lambda name: None, sha256="0" * 64
+    )
+
+    def run(names: list[str]) -> None:
+        players.build(
+            cast(Videos, videos), tmp_path, tmp_path, names, tmp_path / "players"
+        )
+
+    with pytest.raises(ValueError, match="first: .*; last: "):
+        run(["first", "good", "last"])
+    assert "good 60 [60, 60]" in capsys.readouterr().out
+    assert not (tmp_path / "players").exists()
+    run(["good"])
+    assert load_tracked(tmp_path / "players", "good")["rows"].shape == (2, 3, FRAMES)

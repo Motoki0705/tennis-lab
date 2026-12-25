@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Literal, Protocol
 
 import numpy as np
 
@@ -13,14 +14,62 @@ from ..features.inputs import Row
 VERSION = "m001-skeleton-v2"
 SIDE_MARGIN = 1.0
 END_MARGIN = 5.0
+SLACK = 1.0
 SPEED = 8.0
+PERSON_HEIGHT = 1.7
+
+Joining = Literal["ground", "image"]
+
+
+def rule(joining: Joining) -> Row:
+    """What decides whether two tracks are one player. Goes into the manifest."""
+    scale = dict(person_height_m=PERSON_HEIGHT) if joining == "image" else {}
+    return dict(slots=VERSION, joining=joining, slack_m=SLACK, speed_m_s=SPEED, **scale)
+
+
+class Motion(Protocol):
+    """Metres between candidate ``i`` at time ``t`` and candidate ``j`` at ``u``."""
+
+    def __call__(
+        self, i: np.ndarray, t: np.ndarray, j: np.ndarray, u: np.ndarray
+    ) -> np.ndarray: ...
+
+
+def on_ground(xy: np.ndarray) -> Motion:
+    def motion(
+        i: np.ndarray, t: np.ndarray, j: np.ndarray, u: np.ndarray
+    ) -> np.ndarray:
+        steps: np.ndarray = np.linalg.norm(xy[i, t] - xy[j, u], axis=-1)
+        return steps
+
+    return motion
+
+
+def in_image(boxes: np.ndarray) -> Motion:
+    """Travel of the top of the box, scaled by the taller box as a person.
+
+    Blurred legs cut the box at the hips. In a low view that moves the footpoint
+    several metres back, while the top of the box stays at the head.
+    """
+    boxes = boxes.astype(np.float64)
+
+    def motion(
+        i: np.ndarray, t: np.ndarray, j: np.ndarray, u: np.ndarray
+    ) -> np.ndarray:
+        a, b = boxes[i, t], boxes[j, u]
+        across = (a[:, 0] + a[:, 2] - b[:, 0] - b[:, 2]) / 2
+        height = np.maximum(a[:, 3] - a[:, 1], b[:, 3] - b[:, 1])
+        steps: np.ndarray = np.hypot(across, a[:, 1] - b[:, 1]) / height * PERSON_HEIGHT
+        return steps
+
+    return motion
 
 
 def _join(
     column: np.ndarray,
     candidate: int,
     valid: np.ndarray,
-    xy: np.ndarray,
+    motion: Motion,
     *,
     extra: np.ndarray | None = None,
 ) -> float | None:
@@ -38,17 +87,25 @@ def _join(
         return None
     before, after = times[edges], times[edges + 1]
     rows = np.where(take, candidate, column)
-    delta = xy[rows[before], before] - xy[rows[after], after]
-    steps = np.linalg.norm(delta, axis=-1)
-    if np.any(steps > 1 + SPEED * (after - before) / 30):
+    steps = motion(rows[before], before, rows[after], after)
+    if np.any(steps > SLACK + SPEED * (after - before) / 30):
         return None
     return float(steps.sum())
 
 
 def assign(
-    rows: np.ndarray, xy: np.ndarray, valid: np.ndarray, *, per_side: int = 2
+    rows: np.ndarray,
+    xy: np.ndarray,
+    valid: np.ndarray,
+    *,
+    per_side: int = 2,
+    motion: Motion | None = None,
 ) -> tuple[np.ndarray, Row]:
-    """Candidate x time -> time x slot. Unobserved rows are -1."""
+    """Candidate x time -> time x slot. Unobserved rows are -1.
+
+    Tracks are joined by their travel ``on_ground``, unless ``motion`` is given.
+    """
+    motion = motion or on_ground(xy)
     if (
         xy.shape != (*rows.shape, 2)
         or valid.shape != rows.shape
@@ -69,7 +126,7 @@ def assign(
             options = [
                 (d, j)
                 for j, col in enumerate(columns)
-                if (d := _join(col, i, valid, xy)) is not None
+                if (d := _join(col, i, valid, motion)) is not None
             ]
             if options:
                 distance, j = min(options)
@@ -117,11 +174,14 @@ def supplement(
     valid: np.ndarray,
     *,
     occupied: Sequence[bool] = (True,) * 4,
+    motion: Motion | None = None,
 ) -> tuple[np.ndarray, list[Row]]:
     """Attach rejected real observations to the frozen first-stage slots.
 
     A slot that is not ``occupied`` has no player and stays empty.
+    ``motion`` is that of ``assign``.
     """
+    motion = motion or on_ground(xy)
     # Identify the raw tracks of the retained anchors via detector row,
     # not via any global player number.
     match = (first.T[:, None, :] == rows[None]) & (first.T[:, None, :] >= 0)
@@ -156,7 +216,7 @@ def supplement(
                     (d, j)
                     for j in group
                     if (not known or j in known)
-                    and (d := _join(columns[j], i, valid, xy, extra=allowed[i]))
+                    and (d := _join(columns[j], i, valid, motion, extra=allowed[i]))
                     is not None
                 ]
                 if not options:
