@@ -89,7 +89,7 @@ from .geometry import (
     match_model_identity,
     prepare_geometry,
 )
-from .gpu_job import MatchGPUJob, allocated_job
+from .gpu_job import MatchGPUJob, allocated_job, require_shared_gpu
 from .gpu_queue import (
     CALLER_CUDA_DEVICES,
     GPU_WORKER_FLAG,
@@ -757,6 +757,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.gpu_stages == "job":
         try:
             allocated_job()
+            require_shared_gpu(args.gpu_processes)
         except ValueError as error:
             parser.error(str(error))
     if args.accept_observations is not None and not args.rebuild:

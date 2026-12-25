@@ -5,16 +5,16 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
-from concurrent.futures.process import BrokenProcessPool
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 from src.utils.io import write_json_atomic
-from src.utils.processes import call_in_processes
+from src.utils.processes import ProcessDied, call_in_processes
 from src.utils.training_queue import NEW_NAME, regular, state_values
 
 from .deadline import record_timeout
@@ -163,11 +163,13 @@ def compute_stage(
                 for clips in shares
             ],
         )
-    except BrokenProcessPool as error:
-        raise StageError(
-            f"one of the {len(shares)} processes was killed. The PC probably ran out "
-            "of memory: rerun with a smaller --gpu-processes"
-        ) from error
+    except ProcessDied as error:
+        advice = (
+            ". The PC probably ran out of memory: "
+            f"rerun with --gpu-processes below {len(shares)}"
+        )
+        killed = error.exit_code == -signal.SIGKILL
+        raise StageError(f"{error}{advice if killed else ''}") from error
     return StageResult(tuple(path for result in results for path in result.files))
 
 

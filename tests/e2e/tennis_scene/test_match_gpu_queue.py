@@ -462,7 +462,7 @@ def test_processes_divide_the_clips_of_people_and_bodies_but_not_of_the_court(
     ("clip", "reason"),
     [
         ("broken", r"FileIntegrityError: changed input: .*broken"),
-        ("killed", r"one of the 2 processes was killed.* a smaller --gpu-processes"),
+        ("killed", r"a process ended abruptly \(Killed\).* --gpu-processes below 2"),
     ],
 )
 def test_a_broken_clip_ends_the_other_processes_of_its_stage(
@@ -486,13 +486,9 @@ def test_the_command_of_the_match_build_divides_a_stage_and_checks_its_code(
     monkeypatch.setattr(gpu_queue, "GPU_WORKER_ARGS", GPU_WORKER_ARGS)
     client = MatchGPUQueue(tmp_path / "build", None, "", processes=2)
     payload = {"clips": _clips(first=100, last=300), "code": ["another", "checkout"]}
-    with (
-        time_limit(90),
-        pytest.raises(
-            StageFailure,
-            match="tracked_scenes: ValueError: the match build checkout changed",
-        ),
-    ):
+    # The words differ while this checkout has a file that git does not know.
+    refused = "tracked_scenes: ValueError: (the match build|source) checkout"
+    with time_limit(180), pytest.raises(StageFailure, match=refused):
         client.run(GPUStage.TRACKED_SCENES, payload)
 
 

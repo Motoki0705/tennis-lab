@@ -39,6 +39,7 @@ Codex CLI も要りません。共有コート以降の段は、通常の構築�
 GPU の段は、既定では共有 training queue に1段ずつ登録します。[meiji-ia](../../../.agents/skills/tennis-meiji-ia/SKILL.md) の
 A100 には training queue がないため、`scripts/meiji_ia.py submit` で投入した GPU ジョブの中では `--gpu-stages job` を付けます。
 
+- `submit` には `--gpu-mode shared` を付けます。既定では1つのプロセスしか GPU を使えないため、`--gpu-processes` が2以上なら何も始めずに停止します。
 - GPU の段を、このコマンドの子プロセスとして1つずつ動かします。GPU は LSF のジョブが占有しています。
 - `meiji_ia.py` の gpu キューのジョブの外で指定すると、何も始めずに停止します。
 - 段の期限、プロセス数（`--gpu-processes`）、失敗の記録、完了した段の再利用は、training queue を使う場合と同じです。段の出力はジョブのログに入ります。

@@ -139,6 +139,38 @@ def test_outside_a_gpu_job_nothing_starts(
     assert "on the gpu queue" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("mode", "processes", "refused"),
+    [("Exclusive_Process", 3, True), ("Exclusive_Process", 1, False)]
+    + [("Default", 3, False)],
+)
+def test_several_processes_need_a_job_that_shares_its_gpu(
+    job: MatchGPUJob,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    processes: int,
+    refused: bool,
+) -> None:
+    from src.tennis_scene.match_pipeline import __main__ as command
+
+    tool = job.workspace / "bin/nvidia-smi"
+    tool.parent.mkdir()
+    tool.write_text(f"#!/bin/sh\necho {mode}\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tool.parent}:{os.environ['PATH']}")
+    with pytest.raises(SystemExit):
+        # The last option is refused by the next check.
+        command.main(
+            ["match_001", "--output", "out", "--players-per-side", "2"]
+            + ["--gpu-stages", "job", "--gpu-processes", str(processes)]
+            + ["--accept-observations", "record.json"]
+        )
+    message = capsys.readouterr().err
+    assert ("--gpu-mode shared" in message) == refused
+    assert ("--accept-observations requires" in message) != refused
+
+
 if __name__ == "__main__":
     raise SystemExit(
         gpu_worker.run_worker(

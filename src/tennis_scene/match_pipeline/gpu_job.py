@@ -40,6 +40,19 @@ def allocated_job() -> str:
     return run
 
 
+def require_shared_gpu(processes: int) -> None:
+    """Refuse several GPU processes in a job whose GPU accepts only one, as by default."""
+    if processes == 1:
+        return
+    query = ["nvidia-smi", "--query-gpu=compute_mode", "--format=csv,noheader"]
+    answer = subprocess.run(query, capture_output=True, check=True, text=True)
+    if answer.stdout.strip() == "Exclusive_Process":
+        raise ValueError(
+            "The GPU of this job accepts a single process. Submit the job with "
+            f"--gpu-mode shared for the {processes} of --gpu-processes"
+        )
+
+
 class MatchGPUJob(GPUStages):
     def run(self, stage: GPUStage, payload: dict[str, Any]) -> StageResult:
         """Run one stage as a child process. Its output goes to the log of the job."""

@@ -8,13 +8,19 @@ import signal
 import time
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
-from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 from threading import Thread, get_ident
+from typing import Any
 
 import pytest
 
-from src.utils.processes import call_in_processes, exit_with_parent, spawn_pool
+from src.utils import processes
+from src.utils.processes import (
+    ProcessDied,
+    call_in_processes,
+    exit_with_parent,
+    spawn_pool,
+)
 from tests.support.process_end import running, wait_until
 from tests.support.time_limit import time_limit
 
@@ -82,11 +88,20 @@ def _die_beside(path: Path, others: list[Path]) -> None:
     _meet(path, others)
     if path.name == "killed":
         os.kill(os.getpid(), signal.SIGKILL)
+    if path.name == "gone":
+        os._exit(3)
     time.sleep(120)
 
 
-def test_a_killed_process_is_noticed_while_the_others_work(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("end", "exit_code", "reason"), [("killed", -9, "Killed"), ("gone", 3, "exit code 3")]
+)
+def test_a_process_that_dies_is_noticed_while_the_others_work(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    end: str,
+    exit_code: int,
+    reason: str,
 ) -> None:
     start = ProcessPoolExecutor._spawn_process  # type: ignore[attr-defined]
 
@@ -94,10 +109,17 @@ def test_a_killed_process_is_noticed_while_the_others_work(
         time.sleep(0.5)  # The pool waits again before it knows this process.
         start(pool)
 
+    def look_late(*sentinels: Any, **options: Any) -> list[Any]:
+        time.sleep(0.5)  # The pool has ended the working process by then.
+        return look(*sentinels, **options)
+
+    look = processes.wait
+    monkeypatch.setattr(processes, "wait", look_late)
     monkeypatch.setattr(ProcessPoolExecutor, "_spawn_process", start_late)
-    paths = [tmp_path / name for name in ("working", "killed")]
-    with time_limit(60), pytest.raises(BrokenProcessPool):
+    paths = [tmp_path / name for name in ("working", end)]
+    with time_limit(60), pytest.raises(ProcessDied, match=reason) as died:
         call_in_processes(_die_beside, [(path, paths) for path in paths])
+    assert died.value.exit_code == exit_code
     assert not running(int((tmp_path / "working").read_text()))
 
 
