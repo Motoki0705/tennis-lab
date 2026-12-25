@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -20,6 +20,7 @@ from src.tasks.mono_scene_fm.multiview.inspect_match import (
     seats,
 )
 from src.tennis_scene.ball_positions import STATES
+from src.tennis_scene.camera_clock import CameraClock, ClipClock
 from src.tennis_scene.match_layout import MatchLayout
 
 
@@ -99,10 +100,37 @@ def test_one_player_per_side_has_no_letter() -> None:
         seats((1, 1), x, x == 0, -20.0)
 
 
+def clip_clock(status: Literal["applied", "imprecise"]) -> ClipClock:
+    """Six frames, whose instants cam1 shows 1.5 of its frames later."""
+    camera = dict(
+        offset_sec=0.0, source_fps=60.0, source_frame_start=60, source_frame_end=65
+    )
+    ids = ("cam0", "cam1")
+    return CameraClock(ids, status, (0.0, 1.5 / 60), (0.0, 0.0), {}).for_clip(
+        dict(
+            camera_ids=list(ids),
+            num_frames=6,
+            fps=60.0,
+            global_start_sec=1.0,
+            cameras=[dict(camera, camera_id=c) for c in ids],
+        )
+    )
+
+
 def test_equal_frames_without_a_clock() -> None:
-    own = positions({}, 4, ["cam0", "cam1"])
-    assert own.tolist() == [[0, 1, 2, 3]] * 2
-    np.testing.assert_array_equal(clocks(own)[0, 1], [0, 1, 2, 3])
+    """Of a scene made before the clocks, and of a clock that was not accepted."""
+    for own in (positions(None, 6, 2), positions(clip_clock("imprecise"), 6, 2)):
+        assert own.tolist() == [[0, 1, 2, 3, 4, 5]] * 2
+        np.testing.assert_array_equal(clocks(own)[0, 1], [0, 1, 2, 3, 4, 5])
+
+
+def test_the_clock_of_the_match_chooses_the_frames() -> None:
+    own = positions(clip_clock("applied"), 6, 2)
+    assert own[0].tolist() == [0, 1, 2, 3, 4, 5]
+    np.testing.assert_allclose(own[1], [1.5, 2.5, 3.5, 4.5, np.nan, np.nan])
+    np.testing.assert_allclose(clocks(own)[0, 1], np.arange(6) + 1.5)
+    with pytest.raises(ValueError, match="Unexpected camera clock"):
+        positions(clip_clock("applied"), 6, 3)
 
 
 def test_a_clock_leads_there_and_back() -> None:
