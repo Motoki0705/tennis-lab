@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
+from types import SimpleNamespace
+from typing import Any
+
 import numpy as np
 import torch
 
@@ -41,6 +46,26 @@ def _predictor(
     return CourtPredictor(
         bind_model_io(model, adapter), torch.device("cpu"), hybrid_config=hybrid_config
     )
+
+
+@dataclass(frozen=True)
+class KnownFit:
+    """Take the place of ``HybridFit`` where a test decides the homography."""
+
+    homography: HybridHomographyResult
+
+    def run(self) -> HybridHomographyResult:
+        return self.homography
+
+
+def known_court_predictor(predict: Callable[..., CourtPrediction]) -> Any:
+    """A predictor whose fits return the homography that ``predict`` already holds."""
+
+    def hybrid_fit(prediction: CourtPrediction) -> KnownFit:
+        assert prediction.homography is not None
+        return KnownFit(prediction.homography)
+
+    return SimpleNamespace(predict=predict, hybrid_fit=hybrid_fit)
 
 
 def geometry_prediction(*, status: str = "ok") -> CourtPrediction:
