@@ -60,6 +60,18 @@ def check_scorer(table: c.Table, decision: Path) -> None:
     check.report()
 
 
+def check_audit(table: c.Table, points: c.Audit, decision: Path) -> None:
+    """The points confirmed by eye, seed by seed. The scorer has no value within 10 px and no report of the control."""
+    check = c.Comparison()
+    for name, seed in product(("A", "B"), c.SEEDS):
+        report = c.load(decision / f"{OUTPUTS[name]}-{seed}-report.json")["visual_audit"]["overall"]
+        assert report["points"] == sum(len(frames) for frames, _ in points.values())
+        for radius in (64, 20):
+            mine = table.audited(f"{name}-{seed}", points, radius)
+            check(f"audit {name}-{seed} {radius} px", mine, report["clip_mean"][f"within_{radius}px"])
+    check.report()
+
+
 def main() -> None:
     parser = c.arguments(__doc__)
     parser.add_argument("--e002", type=Path, required=True, help="outputs/ball_detection/vjepa")
@@ -82,6 +94,7 @@ def main() -> None:
     for radius in RADII:
         print(f"{radius} px", {side: c.show(rate(table, side, radius)) for side in SIDES})
         print("     ", {f"{b} - {a}": c.show(rate(table, b, radius) - rate(table, a, radius)) for b, a in DIFFERENCES})
+    print("B - e002", {f"{r} px": c.show(rate(table, "B", r) - rate(table, "e002", r)) for r in RADII})
     print("by seed, B - A within 64 px", {
         seed: c.show(table.rate(b, within(64)) - table.rate(a, within(64)))
         for seed, a, b in zip(c.SEEDS, SIDES["A"], SIDES["B"], strict=True)
@@ -100,6 +113,7 @@ def main() -> None:
     for radius in RADII:
         value = {side: c.mean_runs([table.audited(run, points, radius) for run in runs]) for side, runs in SIDES.items()}
         print(f"{radius} px", {side: c.show(v) for side, v in value.items()}, "| B - A", c.show(value["B"] - value["A"]))
+        print("     ", {f"{b} - {a}": c.show(value[b] - value[a]) for b, a in DIFFERENCES[1:]})
     print("\n# misses of e003 found by the same seed and by all pairs of seeds")
     for side in ("e002", *OUTPUTS):
         same = [table.recovery([a], b) for a, b in zip(SIDES["e003"], SIDES[side], strict=True)]
@@ -110,6 +124,7 @@ def main() -> None:
           "| B minus it", c.show(rate(table, "B", 64) - simple))
     if args.decision is not None:
         check_scorer(table, args.decision)
+        check_audit(table, points, args.decision)
 
 
 if __name__ == "__main__":
