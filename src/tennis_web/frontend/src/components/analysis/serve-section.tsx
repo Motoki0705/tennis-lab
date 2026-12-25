@@ -1,90 +1,65 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import type { AnalysisPage } from "@/lib/analysis/page-model";
-import type { PlayerCard } from "@/lib/analysis/players";
+import { chosenPart } from "@/lib/analysis/section-parts";
 import { SERVE_SIDE_LABEL } from "@/lib/analysis/serves";
-import { shareText, type Share } from "@/lib/analysis/small-sample";
+import { type Share, shareText } from "@/lib/analysis/small-sample";
 import { SERVE_SIDES } from "@/lib/contract/serve-analysis";
-import { SIDE_COLOR } from "@/lib/format";
-import type { OpenDrawer } from "./drawer-state";
-import { LandingPlot } from "./landing-plot";
-import { AnalysisSection } from "./section";
+import { servesOf } from "@/lib/stage/section-scenes";
+import { cn } from "@/lib/utils";
 
-const SECOND_SERVE_COLOR = "#4b5563";
+import type { SectionProps } from "./match-analysis";
+import { AnalysisSection, CHOSEN, EmptyNote, PART, PartRow, SURFACE } from "./section";
 
 function Figure({ label, share, unit }: { label: string; share: Share; unit: "本" | "点" }) {
   const text = shareText(share, unit);
-  if (text === null) return null;
   return (
-    <div className="flex flex-col">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="flex items-baseline gap-1.5">
-        <span className={text.kind === "percent" ? "font-numeric text-2xl font-semibold" : "text-base font-semibold"}>{text.text}</span>
-        {text.kind === "percent" && <span className="text-[11px] text-muted-foreground">{share.n}{unit}中{share.m}{unit}</span>}
-      </dd>
-    </div>
+    <span className="flex flex-col gap-1">
+      <span className="text-[11px] text-muted-foreground">{label}</span>
+      {text === null ? <span className="text-[13px] text-muted-foreground">記録なし</span> : (
+        <>
+          <span className={cn("font-numeric leading-none font-bold", text.kind === "percent" ? "text-3xl" : "text-lg")}>{text.text}</span>
+          {text.kind === "percent" && <span className="font-numeric text-[11px] text-muted-foreground">{share.n}{unit}中{share.m}{unit}</span>}
+        </>
+      )}
+    </span>
   );
 }
 
-/** Deuce and ad court: first serves in and points won, with where the serves landed. */
-export function ServeSection({ page, player, open }: { page: AnalysisPage; player: PlayerCard; open: OpenDrawer }) {
+/** Deuce and ad court: first serves in and points won. The serves themselves are on the stage. */
+export function ServeSection({ page, player, open, focus, setFocus }: SectionProps) {
   const serve = page.byPlayer[player.id].serve;
-  const color = player.side ? SIDE_COLOR[player.side] : "var(--muted-foreground)";
   const sides = SERVE_SIDES.filter((side) => serve.sides[side].firstIn.n > 0 || serve.sides[side].won.n > 0);
-  const linked = serve.landings.filter((landing) => landing.pointId !== null);
+  const part = chosenPart(page, player, "serve", focus);
+  const chosen = sides.find((side) => side === part) ?? null;
+  const items = servesOf(page, player.id, chosen).map(({ shot, point }) => ({ pointId: point.id, shotId: shot.id }));
+  const count = chosen ? serve.hits[chosen] : serve.hits.deuce + serve.hits.ad + serve.hits.unknown;
   return (
     <AnalysisSection id="serve" title="サーブ" estimated={serve.estimated}>
       {serve.attempts === 0 ? (
-        <p className="rounded-2xl border border-dashed bg-card p-4 text-sm text-muted-foreground">この試合で{player.name}のサーブの記録はありません。</p>
+        <EmptyNote>この試合で{player.name}のサーブの記録はありません。</EmptyNote>
       ) : (
-        // Two short side rows and the video button beside a compact plot, so neither column leaves a gap.
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_13rem] md:items-start">
-          <div className="flex flex-col gap-3">
+        <>
+          <ul className="grid grid-cols-2 gap-2">
             {sides.map((side) => (
-              <article key={side} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-2xl border bg-card px-4 py-3" aria-labelledby={`serve-${side}`}>
-                <h3 id={`serve-${side}`} className="text-sm font-semibold">{SERVE_SIDE_LABEL[side]}サイド</h3>
-                <dl className="grid grid-cols-2 gap-6 sm:min-w-72">
-                  <Figure label="1stサーブ" share={serve.sides[side].firstIn} unit="本" />
-                  <Figure label="得点" share={serve.sides[side].won} unit="点" />
-                </dl>
-              </article>
+              <li key={side}>
+                <button type="button" aria-pressed={side === chosen} onClick={() => setFocus(side === chosen ? null : side)} data-serve-side={side}
+                  className={cn(SURFACE, PART, "flex h-full w-full flex-col gap-4 p-4 text-left", side === chosen && CHOSEN)}>
+                  <span className="text-sm font-semibold">{SERVE_SIDE_LABEL[side]}サイド</span>
+                  <span className="grid gap-4 @sm:grid-cols-2">
+                    <Figure label="1stの確率" share={serve.sides[side].firstIn} unit="本" />
+                    <Figure label="得点率" share={serve.sides[side].won} unit="点" />
+                  </span>
+                </button>
+              </li>
             ))}
-            {(serve.unknownSide.firstIn.n > 0 || serve.unknownSide.won.n > 0) && (
-              <p className="text-xs text-muted-foreground">
-                サイド不明: 1stサーブ{serve.unknownSide.firstIn.n}本・{serve.unknownSide.won.n}点（キー数値には含む）
-              </p>
-            )}
-            {linked.length > 0 && (
-              <Button variant="outline" className="min-h-11 w-fit" onClick={() => open({
-                kind: "list",
-                list: { title: `${player.name}のサーブ（${linked.length}本）`, items: linked.map(({ pointId, shotId }) => ({ pointId: pointId!, shotId })) },
-              })}>
-                サーブを映像で見る（{linked.length}本）
-              </Button>
-            )}
-          </div>
-          {serve.landings.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <LandingPlot
-                title={`${player.name}のサーブの着地点`}
-                dots={serve.landings.map((landing, i) => ({
-                  key: `${landing.shotId ?? i}`,
-                  x: landing.x,
-                  y: landing.y,
-                  call: landing.result === "in" ? "in" : "out",
-                  color: landing.serveNumber === 2 ? SECOND_SERVE_COLOR : color,
-                  onSelect: landing.pointId === null ? null : () => open({ kind: "point", pointId: landing.pointId!, shotId: landing.shotId }),
-                }))}
-              />
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-                <span className="flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: color }} />1st</span>
-                <span className="flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: SECOND_SERVE_COLOR }} />2nd</span>
-                <span className="flex items-center gap-1"><span aria-hidden className="font-bold text-status-critical">×</span>フォルト</span>
-              </div>
-            </div>
+          </ul>
+          {(serve.unknownSide.firstIn.n > 0 || serve.unknownSide.won.n > 0) && (
+            <p className="px-1 text-xs text-muted-foreground">
+              サイド不明: 1stサーブ{serve.unknownSide.firstIn.n}本・{serve.unknownSide.won.n}点（キー数値には含む）
+            </p>
           )}
-        </div>
+          <PartRow label={chosen ? `${SERVE_SIDE_LABEL[chosen]}サイドのサーブ` : "すべてのサーブ"} detail={`${count}本`} title={`${player.name}のサーブ（${items.length}本）`} items={items} open={open} />
+        </>
       )}
     </AnalysisSection>
   );

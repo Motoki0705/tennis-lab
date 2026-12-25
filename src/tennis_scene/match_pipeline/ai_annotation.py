@@ -10,9 +10,9 @@ import signal
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import suppress
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager, suppress
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -54,7 +54,7 @@ from src.utils.tennis_service import ServiceState
 
 from .annotation_audit import audit_annotation_logs
 from .annotation_check import CHECK, annotation_check
-from .deadline import stage_timeout_seconds
+from .deadline import announce_stage, stage_timeout_seconds
 from .progress import MatchProgress, StageFailure, StageResult
 
 _PROTOCOL = "src/tennis_scene/README.md#試合を追加する"
@@ -971,9 +971,9 @@ def annotate_clip(
     )
 
 
-def annotate_match(
+@contextmanager
+def annotate_beside(
     layout: MatchLayout,
-    clips: Sequence[PreparedDatasetClip],
     workspace: Path,
     progress: MatchProgress,
     *,
@@ -981,54 +981,59 @@ def annotate_match(
     worker: WorkerDecision,
     players_per_side: Literal[1, 2],
     parallel: int,
-) -> None:
+) -> Iterator[Callable[[PreparedDatasetClip], None]]:
+    """Annotate the clips given to the yielded function while the block goes on.
+
+    The block is left once every clip was tried, with an error if one of them failed.
+    An error in the block starts no further clip. Codex finishes those it works on.
+    """
     if shutil.which("ffmpeg") is None:
         raise ValueError("ffmpeg is required for Codex annotation")
     workspace.mkdir(exist_ok=True)
     _require_command_sandbox(binary, workspace)
-    needed = sum(
-        video.path.stat().st_size
-        for clip in clips
-        if not progress.complete(f"ai_annotation/{clip.inputs.record.clip_name}")
-        for video in clip.media.source.videos
-    )
-    if shutil.disk_usage(workspace).free < needed:
-        raise ValueError(
-            f"Annotation workspace needs {needed} available bytes for clip media"
-        )
     limit = stage_timeout_seconds()
 
     def run(clip: PreparedDatasetClip) -> None:
-        name = clip.inputs.record.clip_name
-        # Two independently bounded attempts plus a window for validation and cleanup.
-        progress.run(
-            f"ai_annotation/{name}",
-            lambda: annotate_clip(
-                layout,
-                clip,
-                workspace,
-                binary=binary,
-                worker=worker,
-                players_per_side=players_per_side,
-                limit=limit,
-            ),
-            timeout_factor=3,
-        )
-
-    failures = {}
-    with ThreadPoolExecutor(max_workers=parallel) as pool:
-        pending = {
-            pool.submit(run, clip): clip.inputs.record.clip_name for clip in clips
-        }
-        for future in as_completed(pending):
-            try:
-                future.result()
-            except Exception as error:
-                failures[pending[future]] = str(error)
-    if failures:
-        raise ValueError(
-            "AI annotation failed: "
-            + "; ".join(
-                f"{name}: {reason}" for name, reason in sorted(failures.items())
+        name = f"ai_annotation/{clip.inputs.record.clip_name}"
+        try:
+            # Two independently bounded attempts plus a window for validation and cleanup.
+            progress.run(
+                name,
+                lambda: annotate_clip(
+                    layout,
+                    clip,
+                    workspace,
+                    binary=binary,
+                    worker=worker,
+                    players_per_side=players_per_side,
+                    limit=limit,
+                ),
+                timeout_factor=3,
             )
-        )
+        finally:
+            announce_stage(name, timeout_factor=None)
+
+    pool = ThreadPoolExecutor(max_workers=parallel)
+    clips: dict[str, Future[None]] = {}
+
+    def start(clip: PreparedDatasetClip) -> None:
+        clips[clip.inputs.record.clip_name] = pool.submit(run, clip)
+
+    try:
+        yield start
+    except BaseException:
+        pool.shutdown(wait=False, cancel_futures=True)
+        print("ai_annotation: finishing only the clips in progress", flush=True)
+        raise
+    finally:
+        # The clips keep deadlines of their own while this thread waits for them.
+        announce_stage("ai_annotation", timeout_factor=None)
+        pool.shutdown()
+        announce_stage("ai_annotation")
+    failures = [
+        f"{name}: {error}"
+        for name, clip in sorted(clips.items())
+        if (error := clip.exception()) is not None
+    ]
+    if failures:
+        raise ValueError("AI annotation failed: " + "; ".join(failures))

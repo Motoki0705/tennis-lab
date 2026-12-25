@@ -12,21 +12,21 @@ import pytest
 from hydra import compose, initialize_config_dir
 from PIL import Image, ImageDraw, ImageFont
 
-from src.synthetic_data_generation.alignment.evidence_source import (
-    ProductionCourtLineDetector,
-    _alignment_line_heatmaps,
+from src.synthetic_data_generation.alignment.camera_selection import (
     _classify_observable_cameras,
-    _estimate_ground_plane,
     _fixed_camera_selection,
     _partition_cameras_with_holdout_tail,
-    _project_probability_to_ground,
     _require_observable_camera_minima,
 )
+from src.synthetic_data_generation.alignment.ground_plane import _estimate_ground_plane
 from src.synthetic_data_generation.alignment.heatmaps import (
     WEIGHTED_PROJECTION_HEATMAP_FILE,
     aggregate_line_heatmaps,
     validate_line_heatmaps,
     write_line_heatmaps,
+)
+from src.synthetic_data_generation.alignment.line_detector import (
+    ProductionCourtLineDetector,
 )
 from src.synthetic_data_generation.alignment.line_inference_cache import (
     load_or_predict_line_probabilities,
@@ -35,6 +35,10 @@ from src.synthetic_data_generation.alignment.line_inputs import (
     AlignmentLineInputBatch,
     CourtLineInputSource,
     NHTRenderedAlignmentLineInputSource,
+)
+from src.synthetic_data_generation.alignment.line_projection import (
+    _alignment_line_heatmaps,
+    _project_probability_to_ground,
 )
 from src.synthetic_data_generation.alignment.validation import (
     load_alignment_evidence,
@@ -139,6 +143,7 @@ def test_real_b00_rendered_line_detection_and_projection() -> None:
         camera.camera_id: _project_probability_to_ground(
             probabilities[camera.camera_id],
             camera=camera,
+            input_geometry=detector.input_geometry((camera.height, camera.width)),
             plane=plane,
             model_settings=settings.line_model,
             projection_settings=settings.projection,

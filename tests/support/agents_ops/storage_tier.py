@@ -25,6 +25,8 @@ class Lab:
     now: float
     wanted: dict[str, bytes] | None = None
     orphan: Path | None = None
+    # The command an operator repeats after recovering an interruption.
+    repeat: str = "mirror"
 
     def unit(self, path: str = "data/task/v1") -> Any:
         directory = self.config.repo / path

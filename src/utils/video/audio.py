@@ -7,10 +7,12 @@ multi-camera synchronization, but the helpers are task-agnostic.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import av
 import numpy as np
+from av.stream import Discard
 from numpy.typing import NDArray
 
 
@@ -19,6 +21,8 @@ def read_audio_mono(
     *,
     sample_rate: int = 8000,
     max_seconds: float | None = None,
+    container_time: bool = False,
+    on_progress: Callable[[float], None] | None = None,
 ) -> NDArray[np.float32]:
     """Decode the first audio stream of ``media_path`` to mono float32 samples.
 
@@ -26,6 +30,10 @@ def read_audio_mono(
         media_path: Any container PyAV can open (mp4, mkv, wav, ...).
         sample_rate: Output sample rate; the stream is resampled to it.
         max_seconds: Optional cap on the decoded duration (leading samples).
+        container_time: Pad with silence when the audio starts after the
+            container, so that sample ``i`` plays at ``i / sample_rate``.
+        on_progress: Called about once per decoded second with the seconds
+            decoded so far. An exception raised here stops the reading.
 
     Returns:
         1-D float32 array of mono samples at ``sample_rate``.
@@ -44,6 +52,7 @@ def read_audio_mono(
 
     chunks: list[NDArray[np.float32]] = []
     total_samples = 0
+    leading_silence = 0
     with av.open(str(path)) as container:
         audio_streams = [
             stream for stream in container.streams if stream.type == "audio"
@@ -51,6 +60,19 @@ def read_audio_mono(
         if not audio_streams:
             raise ValueError(f"No audio stream found in: {path}")
         stream = audio_streams[0]
+        # Long recordings are almost entirely video; do not read its packets.
+        for other in container.streams:
+            if other.index != stream.index:
+                other.discard = Discard.all
+        if container_time and stream.start_time:
+            assert stream.time_base is not None
+            start_sec = float(stream.start_time * stream.time_base)
+            if start_sec < 0:
+                raise ValueError(f"Audio starts before the container: {path}")
+            leading_silence = round(start_sec * sample_rate)
+            chunks.append(np.zeros(leading_silence, dtype=np.float32))
+            total_samples = leading_silence
+        reported_samples = total_samples
         resampler = av.AudioResampler(format="flt", layout="mono", rate=sample_rate)
 
         def append_frames(frames: list[av.AudioFrame]) -> None:
@@ -70,12 +92,18 @@ def read_audio_mono(
                     "Decoding the selected audio stream returned a non-audio frame."
                 )
             append_frames(resampler.resample(frame))
+            if (
+                on_progress is not None
+                and total_samples - reported_samples >= sample_rate
+            ):
+                reported_samples = total_samples
+                on_progress(total_samples / sample_rate)
             if max_samples is not None and total_samples >= max_samples:
                 break
         else:
             append_frames(resampler.resample(None))
 
-    if total_samples == 0:
+    if total_samples == leading_silence:
         raise ValueError(f"Audio stream decoded to zero samples: {path}")
     mono = np.concatenate(chunks)
     if max_samples is not None:

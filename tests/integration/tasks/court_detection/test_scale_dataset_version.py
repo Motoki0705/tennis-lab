@@ -78,6 +78,12 @@ def scale_version(tmp_path, captured_cameras, multi_court_layout, monkeypatch):
         "from_dict",
         lambda _: SimpleNamespace(layout=multi_court_layout),
     )
+    return publish_scale_version(
+        tmp_path / "data/scale", captured_cameras, multi_court_layout, seed=24
+    )
+
+
+def publish_scale_version(root, cameras, layout, *, seed):
     production = ProductionRecipe.from_dict(
         publication.read_json(
             Path(
@@ -98,13 +104,12 @@ def scale_version(tmp_path, captured_cameras, multi_court_layout, monkeypatch):
         scene_id="fixture",
         method=production.method,
         recipe=production.geometry,
-        seed=24,
+        seed=seed,
         trajectory_count=6,
         density_level=0,
-        cameras=captured_cameras,
-        layout=multi_court_layout,
+        cameras=cameras,
+        layout=layout,
     )
-    root = tmp_path / "data/scale"
     request = publication.freeze_request(
         root,
         plans=[plan],
@@ -212,7 +217,9 @@ def test_generated_version_dataset_matches_accepted_kp_visibility_pose_and_rgb(
         expected, rgb = stored[record.payload["source_sample_id"]]
         loaded = source.load(record)
         assert np.array_equal(np.asarray(loaded.image), rgb)
-        assert loaded.pose_authority is not None and loaded.keypoint_channels is not None
+        assert (
+            loaded.pose_authority is not None and loaded.keypoint_channels is not None
+        )
         assert loaded.pose_authority.camera.to_dict() == expected["camera"]
         assert (
             loaded.pose_authority.target_court.to_dict()

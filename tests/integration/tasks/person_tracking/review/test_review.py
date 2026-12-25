@@ -8,6 +8,8 @@ import numpy as np
 import pytest
 
 from src.tasks.person_tracking.review.sources import (
+    SELECTION_CONTRACT,
+    TRACKS_CONTRACT,
     CheckedFile,
     ComponentStore,
     PoseSource,
@@ -26,6 +28,7 @@ from tests.support.tasks.person_tracking.review import (
     campaign_fixture as campaign_fixture,
 )
 from tests.support.tasks.person_tracking.review import resolver, write_json
+from tests.support.tennis_scene.match_store import move_into_match
 
 
 def test_campaign_uses_snapshot_and_preserves_the_reviewed_raw_fragments(
@@ -164,7 +167,7 @@ def component_fixture(tmp_path: Path) -> tuple[ComponentStore, Path, PathResolve
         payload,
         ArtifactCodec(dict),
         schema="person_tracks",
-        version=5,
+        version=TRACKS_CONTRACT[1],
         identity={"settings": {"profile": {"method": "strongsort_pp_pose"}}},
         dependencies={},
         provenance={"origin": "test"},
@@ -188,6 +191,17 @@ def test_current_component_has_real_rgb_pts_and_separate_gsi(
     assert sequence.frame_info(3)["pts"] == int(sequence.images.pts[3])
 
 
+def test_published_match_store_shows_its_own_images(
+    component_fixture: tuple[ComponentStore, Path, PathResolver], tmp_path: Path
+) -> None:
+    _, root, paths = component_fixture
+    match = tmp_path / "data/tennis_multiview/matches/match_001"
+    source = ComponentStore(move_into_match(root, match), paths, {})
+    sequence = source.load(next(iter(source.records)))
+    assert sequence.clip_id == "match_001/clip_000"
+    assert sequence.images.read(3).shape == (64, 96, 3)
+
+
 def test_source_video_checksum_and_frame_count_must_match(
     component_fixture: tuple[ComponentStore, Path, PathResolver],
 ) -> None:
@@ -208,7 +222,7 @@ def test_old_component_contract_is_catalogued_without_implicit_upgrade(
     write_json(root / "scene.json", index)
     source = ComponentStore(root, paths, {})
     record = next(iter(source.records.values()))
-    assert record["available"] is False and record["status"] == "historical v3"
+    assert record["available"] is False and record["status"] == "unsupported v3"
     with pytest.raises(ValueError, match="暗黙変換"):
         source.load(record["key"])
 
@@ -252,7 +266,7 @@ def test_selection_groups_retain_raw_origins_and_never_include_gsi(
         selection,
         ArtifactCodec(dict),
         schema="selected_player_tracks",
-        version=2,
+        version=SELECTION_CONTRACT[1],
         identity={},
         dependencies={"tracks": reference},
         provenance={"origin": "test"},

@@ -53,6 +53,10 @@ def test_failed_directory_exchange_keeps_existing_clip(
     assert (destination / "annotation.txt").is_file()
 
 
+def ignored(*_) -> None:
+    pass
+
+
 def test_final_worker_message_arriving_during_exit_check_is_drained(
     two_camera_project, two_camera_infos, tmp_path, match_layout, monkeypatch
 ):
@@ -119,7 +123,7 @@ def test_final_worker_message_arriving_during_exit_check_is_drained(
         "src.tennis_scene.human_annotation.web.exporting.publish_export",
         lambda *args, **kwargs: published.append(True),
     )
-    export_interruptibly(plan, settings, threading.Event(), lambda *args: None)
+    export_interruptibly(plan, settings, threading.Event(), ignored, ignored)
     assert receiver.received
     assert published == [True]
 
@@ -137,7 +141,14 @@ def test_successful_worker_waits_for_delayed_shutdown(
     )
 
     class Receiver:
-        messages = iter((("done",),))
+        messages = iter(
+            (
+                ("cpu", "no GPU"),
+                ("frames", 3, 8),
+                ("news of a later version", 5),
+                ("done",),
+            )
+        )
 
         def poll(self, timeout=0):
             return True
@@ -193,6 +204,15 @@ def test_successful_worker_waits_for_delayed_shutdown(
         "src.tennis_scene.human_annotation.web.exporting.publish_export",
         lambda *args, **kwargs: published.append(True),
     )
-    export_interruptibly(plan, settings, threading.Event(), lambda *args: None)
+    frames: list[tuple[int, int]] = []
+    reasons: list[str] = []
+    export_interruptibly(
+        plan,
+        settings,
+        threading.Event(),
+        lambda completed, total: frames.append((completed, total)),
+        reasons.append,
+    )
+    assert frames == [(3, 8)] and reasons == ["no GPU"]
     assert process.joins == 3
     assert published == [True]

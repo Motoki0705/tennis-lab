@@ -26,7 +26,10 @@ from src.tennis_scene.analytics.events import (
     stream_coverage,
     validate_contact_refinement_scope,
 )
-from src.tennis_scene.analytics.geometry import FittedRacketContact
+from src.tennis_scene.analytics.geometry import (
+    DEFINITION_VERSION,
+    FittedRacketContact,
+)
 from src.tennis_scene.analytics.hitter import (
     HitterScene,
     estimate_hitter,
@@ -313,6 +316,8 @@ def persist_auto_ingest(
         "event_source": release.clips[0].stream.source_kind,
         "identity_links_sha256": sidecars.links_sha256,
         "court_pair_assignment_version": ASSIGNMENT_VERSION,
+        # The ingest measures the shots itself. No later stage would refresh them.
+        "geometry_definition_version": DEFINITION_VERSION,
         "match_settings_sha256": settings.sha256,
         "match_format": settings.match_format,
         "initial_score": settings.initial_score,

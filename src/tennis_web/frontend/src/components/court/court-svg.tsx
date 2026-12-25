@@ -1,40 +1,18 @@
-import { COURT } from "@/lib/court/geometry";
+import { COURT, COURT_GROUND, type GroundRect } from "@/lib/court/geometry";
 import { cn } from "@/lib/utils";
-import { type GroundRect, STAGE_GROUND } from "@/lib/viz3d/coords";
-
-/** How far below the net the far-half crop reaches (metres), so marks on the net stay whole. */
-const FAR_HALF_FROM_M = -1.2;
-
-export function CourtOrientationNotice({ count }: { count: number }) {
-  return count > 0 ? (
-    <p className="rounded bg-card px-2 py-1 text-xs text-muted-foreground">打った向きが不明なため、図に表示できない打球が{count}本あります。</p>
-  ) : null;
-}
 
 /**
  * Top view of a soft tennis court in metres. Children are drawn in court
  * coordinates with y pointing up the screen (towards the far end).
  */
-export function CourtSvg({
-  children,
-  className,
-  title,
-  half = "full",
-  ground = STAGE_GROUND,
-}: {
+export function CourtSvg({ children, className, title, ground = COURT_GROUND }: {
   children?: React.ReactNode;
   className?: string;
   title: string;
-  /** Crop to the far half (where shots from the near side land). */
-  half?: "full" | "far";
-  /**
-   * The ground shown, run-off included (default: the stage). A 3D part's
-   * stand-in passes its `CourtFrame.ground`, so it shows what its 3D view does.
-   */
+  /** The ground shown (default: the court and its margin). */
   ground?: GroundRect;
 }) {
-  const minY = half === "full" ? ground.minY : FAR_HALF_FROM_M;
-  const width = ground.maxX - ground.minX;
+  const [width, height] = [ground.maxX - ground.minX, ground.maxY - ground.minY];
   const lw = 0.07;
   const hl = COURT.halfLength;
   const dw = COURT.doublesHalfWidth;
@@ -42,12 +20,12 @@ export function CourtSvg({
   const sl = COURT.serviceLineFromNet;
   return (
     <svg
-      viewBox={`${ground.minX} ${-ground.maxY} ${width} ${ground.maxY - minY}`}
+      viewBox={`${ground.minX} ${-ground.maxY} ${width} ${height}`}
       className={cn("block h-auto w-full select-none", className)}
       role="img"
       aria-label={title}
     >
-      <rect x={ground.minX} y={-ground.maxY} width={width} height={ground.maxY - ground.minY} fill="var(--court-apron)" />
+      <rect x={ground.minX} y={-ground.maxY} width={width} height={height} fill="var(--court-apron)" />
       <rect x={-dw} y={-hl} width={2 * dw} height={2 * hl} fill="var(--court-surface)" />
       <g stroke="var(--court-line)" strokeWidth={lw} fill="none">
         <rect x={-dw} y={-hl} width={2 * dw} height={2 * hl} />

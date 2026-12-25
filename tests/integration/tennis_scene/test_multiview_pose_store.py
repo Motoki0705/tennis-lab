@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from src.tennis_scene.camera_clock import ClipClock
 from src.tennis_scene.multiview_pose import storage as pose_storage
 from src.tennis_scene.multiview_pose.__main__ import main
 from src.tennis_scene.multiview_pose.inputs import (
@@ -18,6 +19,9 @@ from src.tennis_scene.multiview_pose.inputs import (
 from src.tennis_scene.multiview_pose.reconstruct import DEFAULT_CONFIG, reconstruct
 from src.tennis_scene.multiview_pose.storage import publish_candidates, read_candidates
 from src.tennis_scene.multiview_tracking.__main__ import main as tracking_main
+from src.tennis_scene.multiview_tracking.reprojection_inputs import (
+    load_reprojection_views,
+)
 from src.tennis_scene.multiview_tracking.schema import (
     SampleEvent,
     TrackEnd,
@@ -39,6 +43,7 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesModule,
     PersonPoseFeaturesOutput,
 )
+from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.orchestration.people_artifacts import (
     require_current_people_artifacts,
 )
@@ -120,10 +125,24 @@ def saved_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return store, source, calibration, decision, court, pinned
 
 
+@pytest.mark.parametrize("scene", ["without-ball", "before-clocks", "with-clock"])
 def test_cli_writes_candidates_from_only_raw_ports_and_pinned_side(
-    saved_inputs, tmp_path, monkeypatch
+    saved_inputs, tmp_path, monkeypatch, scene
 ):
     store, source, _, decision, court, _ = saved_inputs
+    clock = _second_view_late_by(1.5, source).document if scene == "with-clock" else None
+    if scene != "without-ball":
+        ball = {} if clock is None else {"camera_clock": clock}
+        store.publish(
+            "scene_assembly",
+            {"metadata": {"external_ball": ball}},
+            ArtifactCodec(dict),
+            schema="scene_result",
+            version=1,
+            identity={"fixture": "the annotated ball of this scene"},
+            dependencies={},
+            provenance={},
+        )
     store.publish(
         "camera_alignment",
         {},
@@ -167,6 +186,8 @@ def test_cli_writes_candidates_from_only_raw_ports_and_pinned_side(
     assert (ref.schema, ref.version) == ("frame_pose_candidates", 1)
     evidence = result_store.descriptor(ref)["provenance"]
     assert evidence["court_side"]["digest"] == decision.digest
+    # The players use the clock of the ball that the scene already has.
+    assert evidence["camera_clock"] == clock
     assert "camera_alignment" not in evidence["observations"]
 
 
@@ -268,6 +289,53 @@ def test_tracking_cli_pins_candidates_and_preserves_their_source_timeline(
     with pytest.raises(ValueError, match="Component descriptor path/checksum mismatch"):
         track_store(upstream, output, TrackingConfig(1), observations=wrong_observations)
     assert tracking.index_path.read_bytes() == before
+
+
+def _second_view_late_by(frames: float, source: ClipSource) -> ClipClock:
+    return ClipClock(
+        {
+            "status": "applied",
+            "offset_sec": [0.0, frames / source.fps, 0.0],
+            "rate": [0.0, 0.0, 0.0],
+            "timing": {
+                "num_frames": source.num_frames,
+                "fps": source.fps,
+                "global_start_sec": 0.0,
+                "cameras": [
+                    {
+                        "camera_id": camera,
+                        "offset_sec": 0.0,
+                        "source_fps": source.fps,
+                        "source_frame_start": 0,
+                        "source_frame_end": source.num_frames - 1,
+                    }
+                    for camera in source.camera_ids
+                ],
+            },
+        }
+    )
+
+
+def test_duplicate_evidence_uses_the_joints_and_clock_of_the_candidates(
+    saved_inputs, tmp_path
+):
+    store, source, _, _, _, side = saved_inputs
+    own = read_saved_inputs(store.root, side)
+    clock = _second_view_late_by(1.5, source)
+    inputs = own.at_reference_times(clock)
+    with pytest.raises(ValueError, match="already use a camera clock"):
+        inputs.at_reference_times(clock)
+    # The second view has no frames that far ahead for its last two frames.
+    delayed = inputs.observations.poses[1].keypoints[..., 2]
+    assert (delayed[:-2] > 0).all() and not delayed[-2:].any()
+    candidates = reconstruct(inputs.observations)
+    root = tmp_path / "pose"
+    ref = publish_candidates(root, store.root, inputs, candidates, DEFAULT_CONFIG)
+    provenance = ClipStore(root, json_value(source)).descriptor(ref)["provenance"]
+    assert provenance["camera_clock"] == clock.document
+    views = load_reprojection_views(store.root, source, candidates, provenance)
+    for joints, pose in zip(views.poses, inputs.observations.poses, strict=True):
+        np.testing.assert_array_equal(joints, pose.keypoints)
 
 
 def test_republishing_candidates_uses_the_current_source_identity(

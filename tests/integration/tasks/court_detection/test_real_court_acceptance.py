@@ -25,6 +25,7 @@ from src.tasks.court_detection.model_io.contracts import (
     CourtKeypointPrediction,
     CourtLinePrediction,
 )
+from src.utils.geometry.image_size import ResizeMapping
 
 pytestmark = pytest.mark.integration
 FIXTURES = Path(__file__).parent / "fixtures" / "acceptance"
@@ -37,12 +38,14 @@ def test_real_heads_keep_quality_failure_separate_from_solver_success(name, acce
         line = data["line_probability_u16"].astype(np.float32) / 65535
         size, native = tuple(data["image_size_hw"]), tuple(data["native_size_hw"])
     meta = json.loads((FIXTURES / f"{name}.json").read_text())
+    # This checkpoint warps the crop by one scale to a 512 px long side.
+    mapping = ResizeMapping((max(size) / 512,) * 2)
     observed = xy.astype(float)
     observed[~valid] = np.nan
     before = observed.copy()
     geometry = estimate_hybrid_homography(
         court_template_xy(), observed, scores, line,
-        image_size_hw=size, edges=np.array(COURT_HOMOGRAPHY_EDGES),
+        image_size_hw=size, image_from_line=mapping, edges=np.array(COURT_HOMOGRAPHY_EDGES),
         config=HybridHomographyConfig(support_method="candidate_subsets"),
     )
     np.testing.assert_array_equal(observed, before)
@@ -51,7 +54,7 @@ def test_real_heads_keep_quality_failure_separate_from_solver_success(name, acce
         "kp": CourtKeypointPrediction(torch.from_numpy(xy[:, None]), torch.from_numpy(scores[:, None]),
                                       torch.from_numpy(valid[:, None]), torch.empty((14, 0, 0))),
         "line": CourtLinePrediction(torch.from_numpy(line), torch.logit(torch.from_numpy(line).clamp(1e-6, 1-1e-6))),
-    }, size, native, geometry)
+    }, size, native, mapping, geometry)
     quality = assess_prediction_quality(prediction, CourtQualityConfig(), tuple(meta["source_size_hw"]))
     result = CourtRegionPrediction(prediction, tuple(meta["region"]), tuple(meta["source_size_hw"]), quality)
     points, visible = result.downstream_keypoints()

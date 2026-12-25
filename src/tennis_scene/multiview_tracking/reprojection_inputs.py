@@ -7,8 +7,10 @@ from typing import Any, TypeVar
 
 import numpy as np
 
+from src.tennis_scene.camera_clock import ClipClock
 from src.tennis_scene.multiview_pose.inputs import PoseInputs
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates
+from src.tennis_scene.multiview_pose.time_alignment import align_views
 from src.tennis_scene.multiview_tracking.reassignment import ReprojectionViews
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
@@ -141,11 +143,28 @@ def load_reprojection_views(
         raise ValueError(
             "Pinned detection offsets differ from the original candidate rows"
         )
+    boxes = tuple(det.boxes_xyxy for det in inputs.detections)
+    joints = tuple(pose.keypoints for pose in inputs.poses)
+    # Candidates written before the camera clock have no such entry.
+    clock = provenance.get("camera_clock")
+    if clock is not None:
+        joints = align_views(
+            ClipClock(clock),
+            joints,
+            boxes,
+            candidates.detection_offsets,
+            inputs.source.size,
+        )
     return ReprojectionViews(
         inputs.cameras,
-        tuple(det.boxes_xyxy for det in inputs.detections),
-        tuple(pose.keypoints for pose in inputs.poses),
+        boxes,
+        joints,
         document_digest(
-            {"source": source_key, "observations": consumed, "court_side": side}
+            {
+                "source": source_key,
+                "observations": consumed,
+                "court_side": side,
+                **({} if clock is None else {"camera_clock": clock}),
+            }
         ),
     )

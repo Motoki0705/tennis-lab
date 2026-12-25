@@ -14,6 +14,7 @@ import time
 import traceback
 from contextlib import ExitStack, suppress
 from pathlib import Path
+from typing import Any
 
 from probes import (
     DRIVE_CONFIG,
@@ -21,9 +22,10 @@ from probes import (
     LOG_NAMES,
     REMOTE_SCRIPTS,
     RUN_ID,
+    Refused,
     find_run,
     gpu_sample,
-    user_name,
+    require_space,
 )
 from records import (
     OUTPUT_DIRECTORY,
@@ -33,6 +35,7 @@ from records import (
     rclone_args,
     read_json,
     require_private_root,
+    scratch_home,
     transition,
     utc_now,
     write_json,
@@ -43,11 +46,11 @@ GPU_RECHECK_SECONDS = 60
 GPU_SAMPLE_SECONDS = 1
 DRIVE_FAILURE_SECONDS = 600
 SYNC_SECONDS = 45
+ENVIRONMENT_SECONDS = 600  # Reading the environment takes minutes while the share is busy.
 CANCEL_SECONDS = 13  # #3087 measured SIGKILL about 18s after the first SIGINT.
 CANCEL_LOG_BYTES = 128 * 1024
 POLL_SECONDS = 0.2
 DRIVE_SKILL = Path(".agents/skills/tennis-drive")
-TEMP_ROOT = Path("/tmp")
 
 
 class JobFailure(Exception):
@@ -63,6 +66,10 @@ class JobCancelled(Exception):
 
 
 class CommandFailed(Exception):
+    pass
+
+
+class DeadlineReached(CommandFailed):
     pass
 
 
@@ -85,9 +92,9 @@ class Job:
         self.record = self.run / "record"
         self.status_path = self.record / "status.json"
         self.scratch = None
-        self.status = None
+        self.status: Any = None
         self.env = os.environ.copy()
-        self.cancellation = None
+        self.cancellation: Any = None
         self.lock = threading.Lock()
         self.stop_watch = threading.Event()
         self.wake_watch = threading.Event()
@@ -104,6 +111,11 @@ class Job:
         if self.cancellation is None:
             self.cancellation = (signum, time.monotonic() + CANCEL_SECONDS)
 
+    def expire(self, _signum, _frame):
+        """End the workload at LSF's run limit, which leaves 10 minutes to save the record."""
+        if not self.stop_watch.is_set():
+            self.watch_failure = JobFailure("time_limit", exit_code=128 + signal.SIGUSR2)
+
     def _check(self, watching=False, allow_cancelled=False):
         if self.cancellation is not None and not allow_cancelled:
             raise JobCancelled()
@@ -117,7 +129,7 @@ class Job:
     def _command(self, args, *, deadline=None, output=None, errors=None, watching=False, allow_cancelled=False):
         self._check(watching, allow_cancelled)
         if deadline is not None and time.monotonic() >= deadline:
-            raise CommandFailed("deadline reached")
+            raise DeadlineReached
         try:
             process = subprocess.Popen(
                 args, env=self.env, cwd=str(self.source),
@@ -137,7 +149,7 @@ class Job:
                 if deadline is not None:
                     wait = min(wait, deadline - time.monotonic())
                     if wait <= 0:
-                        raise CommandFailed("deadline reached")
+                        raise DeadlineReached
                 try:
                     stdout, _ = process.communicate(timeout=wait)
                     return process.returncode, stdout
@@ -328,7 +340,7 @@ class Job:
         return max(0, min(started + HEARTBEAT_SECONDS, cutoff) - now)
 
     def _watch_record(self):
-        delay = HEARTBEAT_SECONDS
+        delay: float = HEARTBEAT_SECONDS
         try:
             while not self.stop_watch.is_set():
                 self.wake_watch.wait(delay)
@@ -365,17 +377,22 @@ class Job:
         except OSError:
             self.watch_failure = JobFailure("run_storage_lost")
 
+    def _check_environment(self, args, reason):
+        """Return the output of a command that reads the environment. ``reason`` is what its failure means."""
+        with (self.record / "job.log").open("ab") as log:
+            try:
+                return self._checked_command(args, deadline=time.monotonic() + ENVIRONMENT_SECONDS, errors=log)
+            except DeadlineReached as exc:
+                raise JobFailure("environment_timeout") from exc
+            except CommandFailed as exc:
+                raise JobFailure(reason) from exc
+
     def _load_environment(self):
         env_script = self.source / REMOTE_SCRIPTS / "env.sh"
         self.env["TENNIS_MEIJI_IA_ROOT"] = str(self.root)
-        with (self.record / "job.log").open("ab") as log:
-            try:
-                data = self._checked_command(
-                    ["bash", "-c", 'source "$1" --job >&2 || exit; env -0', "env", str(env_script)],
-                    deadline=time.monotonic() + 30, errors=log,
-                )
-            except CommandFailed as exc:
-                raise JobFailure("environment_invalid") from exc
+        data = self._check_environment(
+            ["bash", "-c", 'source "$1" --job >&2 || exit; env -0', "env", str(env_script)], "environment_invalid",
+        )
         self.env = dict(
             os.fsdecode(entry).split("=", 1) for entry in data.split(b"\0") if entry
         )
@@ -390,13 +407,13 @@ class Job:
         self.env["RCLONE_CONFIG"] = str(Path.home() / DRIVE_CONFIG)
 
     def _stage_inputs(self):
+        try:  # The disk may have filled up while the job was waiting in the queue.
+            require_space(sum(item["total_bytes"] for item in self.status["inputs"]))
+        except Refused as exc:
+            self._log(str(exc))
+            raise JobFailure(exc.reason) from exc
         try:
-            user_tmp = TEMP_ROOT.resolve() / user_name()
-            user_tmp.mkdir(mode=0o700, exist_ok=True)
-            info = user_tmp.lstat()
-            if user_tmp.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o022:
-                raise JobFailure("scratch_unavailable")
-            scratch = user_tmp / self.run.name
+            scratch = scratch_home() / self.run.name
             scratch.mkdir(mode=0o700)
             self.scratch = scratch
             inputs = scratch / "inputs"
@@ -412,7 +429,7 @@ class Job:
             try:
                 result = json.loads(self._checked_command([
                     python, str(drive_skill / "scripts/drive.py"),
-                    "--remote-root", DRIVE_ROOT, "--rclone-bin", str(self.root / "opt/system/bin/rclone"),
+                    "--remote-root", DRIVE_ROOT,
                     "download-tree", drive_path,
                     str(inputs / drive_path), "--manifest-pins", str(drive_skill / "references/manifest-pins.json"),
                 ]).decode("utf-8"))
@@ -450,16 +467,11 @@ class Job:
             "assert torch.cuda.is_available() and torch.cuda.device_count() == 1; "
             "print(torch.cuda.get_device_name(0))"
         )
-        with (self.record / "job.log").open("ab") as log:
-            try:
-                name = self._checked_command(
-                    [str(self.root / "venv/bin/python"), "-c", code, str(self.source)],
-                    deadline=time.monotonic() + 60, errors=log,
-                ).decode().strip()
-                if not name:
-                    raise CommandFailed("CUDA device name is empty")
-            except CommandFailed as exc:
-                raise JobFailure("cuda_unavailable") from exc
+        name = self._check_environment(
+            [str(self.root / "venv/bin/python"), "-c", code, str(self.source)], "cuda_unavailable",
+        ).decode().strip()
+        if not name:
+            raise JobFailure("cuda_unavailable")
         with self.lock:
             self.status["gpu"]["device"] = name
 
@@ -508,7 +520,10 @@ class Job:
         gpu_deadline = time.monotonic() + gpu_wait if gpu_wait else None
         if self.uses_gpu:
             self._gpu_preflight(gpu_deadline, stage="cuda")
+            checking_since = time.monotonic()
             self._cuda_preflight()
+            if gpu_deadline is not None:  # It limits the wait for the GPU, not this check.
+                gpu_deadline += time.monotonic() - checking_since
         with (self.record / "stdout.log").open("ab") as stdout, (self.record / "stderr.log").open("ab") as stderr:
             if self.uses_gpu:
                 self._gpu_preflight(gpu_deadline, stage="command")
@@ -618,6 +633,7 @@ def main():
     job = Job(root, run_id)
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, job.cancel)
+    signal.signal(signal.SIGUSR2, job.expire)
     with lease(job.run / ".lock", wait=True):
         return job.execute()
 

@@ -52,7 +52,7 @@ def build_video_drift(base: VideoCourtArtifact, sources: tuple[ClipSource, ...],
     if len(clips) != len(sources) or not clips or set(frame_plan) != set(base.cameras):
         raise ValueError('Drift input scope is empty, duplicate or missing cameras')
     for source in sources:
-        base.bind(source)
+        base.check_source(source)
         if set(source.camera_ids) != set(base.cameras):
             raise ValueError('Drift source must contain all shared cameras')
     jobs, keys = [], []
@@ -82,8 +82,8 @@ def build_video_drift(base: VideoCourtArtifact, sources: tuple[ClipSource, ...],
     if any(dual_sha256(path) != digest for path, digest in inputs.items()):
         raise ValueError('Drift source inputs changed during measurement')
     grouped: dict[str, dict[str, list[dict[str, Any]]]] = {camera: {clip: [] for clip in clips} for camera in base.cameras}
-    for (camera, clip), report in zip(keys, frames, strict=True):
-        grouped[camera][clip].append(report)
+    for (camera_id, clip), report in zip(keys, frames, strict=True):
+        grouped[camera_id][clip].append(report)
     reports = {camera: {clip: summarize_clip(values) for clip, values in groups.items()} for camera, groups in grouped.items()}
     return publish_video_drift(base, directory, protocol={'settings': asdict(config), 'frame_plan': frame_plan,
         'provenance': provenance, 'temporal_pooling': False, 'common_h_refit': False}, reports=reports)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 import sys
 from contextlib import nullcontext
 from dataclasses import asdict, replace
@@ -347,6 +348,53 @@ def test_restore_uses_pending_receipt_before_the_first_pointer_change(
     change_publication(dataset, output, records, restore=True)
     assert read_pointers(old.root) == before
     assert scene_pointers.read_pending_scene_update(old.root) is None
+
+
+def test_adopted_scene_shares_the_files_of_the_staged_scene(adopted_clip) -> None:
+    dataset, _, _, old, output, new_ref = adopted_clip
+    staged = MatchLayout(output / "match_001").clip_scene_dir("clip_000")
+    change_publication(
+        dataset, output, select_dataset_clips(dataset, [CLIP_ID]), restore=False
+    )
+
+    exports = Path("exports") / new_ref.artifact_id
+    adopted = indexed_scene_path(old.index_path)
+    assert adopted == old.root / exports / "scene.npz"
+    generations = [exports, Path(new_ref.path).parent]
+    files = [p for g in generations for p in (staged / g).rglob("*") if p.is_file()]
+    assert len(files) > len(generations)
+    for path in files:
+        assert path.samefile(old.root / path.relative_to(staged))
+
+
+@pytest.mark.parametrize(
+    ("damage", "accepted"),
+    [(None, True), ("content", False), ("missing", False), ("extra", False)],
+)
+def test_generation_left_by_an_earlier_attempt_must_be_the_same(
+    adopted_clip, damage: str | None, accepted: bool
+) -> None:
+    dataset, _, _, old, output, new_ref = adopted_clip
+    before = read_pointers(old.root)
+    staged = MatchLayout(output / "match_001").clip_scene_dir("clip_000")
+    earlier = old.root / "exports" / new_ref.artifact_id
+    shutil.copytree(staged / "exports" / new_ref.artifact_id, earlier)
+    archive = earlier / "scene.npz"
+    if damage == "content":
+        archive.write_bytes(archive.read_bytes()[::-1])
+    elif damage == "missing":
+        archive.unlink()
+    elif damage == "extra":
+        (earlier / "notes.txt").write_text("not part of the scene")
+
+    records = select_dataset_clips(dataset, [CLIP_ID])
+    if accepted:
+        change_publication(dataset, output, records, restore=False)
+        assert indexed_scene_path(old.index_path) == archive
+    else:
+        with pytest.raises(ValueError, match="Immutable staged generation differs"):
+            change_publication(dataset, output, records, restore=False)
+        assert read_pointers(old.root) == before
 
 
 @pytest.mark.parametrize("engine_path_root", [None, "checkpoint"])

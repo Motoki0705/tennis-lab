@@ -100,7 +100,12 @@ def load_motion_clip(path: str | Path) -> Coco17MotionClip:
         if set(decoded) != expected_metadata:
             raise ValueError(f"{source}: invalid metadata fields.")
         if decoded["schema_version"] != COCO17_MOTION_SCHEMA_VERSION:
-            raise ValueError(f"{source}: unsupported motion schema version.")
+            raise ValueError(
+                f"{source}: motion schema {decoded['schema_version']!r} is not "
+                f"{COCO17_MOTION_SCHEMA_VERSION!r}. Version 1 stored the SMPL "
+                "translation as the root instead of the pelvis joint; convert the "
+                "source motion again."
+            )
         if decoded["coordinate_system"] != "right_handed_z_up_m":
             raise ValueError(f"{source}: unsupported coordinate system.")
         if decoded["keypoint_schema"] != "coco17":

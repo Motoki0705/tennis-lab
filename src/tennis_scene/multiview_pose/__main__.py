@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from src.tennis_scene.camera_clock import ClipClock, ball_camera_clock
 from src.tennis_scene.multiview_pose.inputs import PinnedCourtSide, read_saved_inputs
 from src.tennis_scene.multiview_pose.reconstruct import DEFAULT_CONFIG, reconstruct
 from src.tennis_scene.multiview_pose.storage import publish_candidates
+from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -132,6 +134,12 @@ def main() -> None:
         drift_store,
     )
     inputs = read_saved_inputs(clip_store, side)
+    store = StoreReader(clip_store / "scene.json")
+    if "scene_assembly" in store.references:
+        # Sample the players at the instants of the ball already in this scene.
+        clock = ball_camera_clock(store.descriptor("scene_assembly"))
+        if clock is not None:
+            inputs = inputs.at_reference_times(ClipClock(clock))
     result = reconstruct(inputs.observations, DEFAULT_CONFIG)
     ref = publish_candidates(output, clip_store, inputs, result, DEFAULT_CONFIG)
     print(requested_output / ref.path)

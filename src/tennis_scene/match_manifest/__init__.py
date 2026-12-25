@@ -26,7 +26,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
     resolve_indexed_scene,
 )
 from src.tennis_scene.pipeline.storage.scene_pointers import stable_scene_pointers
-from src.utils.checksum import dual_sha256
+from src.utils.checksum import dual_sha256, hash_files
 from src.utils.io import sync_directory, write_json_atomic
 
 SCHEMA = "tennis_scene.match_manifest"
@@ -247,7 +247,7 @@ def _clip_record(layout: MatchLayout, name: str, checksums: dict[Path, str]) -> 
 
 def _capture(layout: MatchLayout) -> tuple[dict[str, Any], dict[str, str]]:
     snapshot = _file_snapshot(layout)
-    checksums = {layout.root / name: dual_sha256(layout.root / name) for name in snapshot}
+    checksums = hash_files(layout.root / name for name in snapshot)
     registration = _file_record(layout, layout.match_json, checksums)
     match = json.loads(layout.match_json.read_bytes())
     if match.get("match_id") != layout.match_id:

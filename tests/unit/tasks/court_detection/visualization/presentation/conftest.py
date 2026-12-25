@@ -25,6 +25,7 @@ from src.tasks.court_detection.model_io.contracts import (
     CourtKeypointPrediction,
     CourtLinePrediction,
 )
+from src.utils.geometry.image_size import ResizeMapping
 
 
 @pytest.fixture
@@ -94,5 +95,5 @@ def hybrid_prediction() -> tuple[CourtPrediction, NDArray[np.uint8]]:
     )
     line = CourtLinePrediction(probability, torch.zeros_like(probability))
     return CourtPrediction(
-        {"kp": kp, "line": line}, (240, 320), (60, 80), result
+        {"kp": kp, "line": line}, (240, 320), (60, 80), ResizeMapping((4.0, 4.0)), result
     ), np.full((240, 320, 3), 32, dtype=np.uint8)

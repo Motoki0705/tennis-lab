@@ -80,6 +80,9 @@ def project_shot_outcomes(
         source = FactSource("ball_events", shot.id, kind, "immediate_result")
         held = outcome.hold_reason == OUTCOME_DEPENDENT_CONFIRMATION
         prediction = Candidate(outcome.result, source) if held else None
+        disputed = sorted({
+            view.disputed_reply.label_id for view in shot.views if view.disputed_reply is not None
+        })
         dependencies = [
             contact_facts[event_id]
             for event_id in sorted(links | {view.id for view in shot.views})
@@ -101,5 +104,6 @@ def project_shot_outcomes(
                     view.outcome_gt.label_id for view in shot.views
                     if view.immediate_route == route and view.outcome_gt is not None
                 }),
+                **({"disputed_by_label_ids": disputed} if disputed else {}),
             },
         )

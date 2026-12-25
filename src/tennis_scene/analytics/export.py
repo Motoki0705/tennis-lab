@@ -13,6 +13,7 @@ from typing import Any, TextIO
 
 from sqlalchemy import ColumnElement, Connection, Select, Table, or_, select, union_all
 
+from src.tennis_scene.analytics.body_motion import BODY_MOTION_TABLE
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.identity.attribution import (
     SHOT_ATTRIBUTION_FIELDS,
@@ -34,7 +35,8 @@ Record = dict[str, Any]
 DOMAIN_TABLES = {
     table.name: table
     for table in Base.metadata.tables.values()
-    if "owner_team_id" in table.c and table.name != "published_match_summaries"
+    # Body motion is a binary replay asset, not a table of readable records.
+    if "owner_team_id" in table.c and table.name not in ("published_match_summaries", BODY_MOTION_TABLE)
 }
 OUTCOME_GT_TABLES = (
     "point_outcome_gt_releases",

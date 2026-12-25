@@ -86,6 +86,13 @@ class TestMonocularAdapterLossesMetricsAndCheckpoint:
             ckpt_path, resolver=resolver, device="cpu"
         )
         assert predictor.input_profile is PLCSInputProfile.MONOCULAR
+        # A checkpoint from before the position target was recorded still loads.
+        assert not predictor.predicts_pelvis
+        ckpt_payload["position_target"] = "smpl_pelvis_joint"
+        torch.save(ckpt_payload, tmp_path / "recorded.ckpt")
+        assert PLCSPredictor.load_from_checkpoint(
+            tmp_path / "recorded.ckpt", resolver=resolver, device="cpu"
+        ).predicts_pelvis
 
         raw = _synthetic_monocular_inputs(batch_size=1, seq_len=6)
         pred = predictor.predict_monocular_sequence(

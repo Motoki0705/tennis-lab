@@ -155,8 +155,8 @@ CI から外した試験が壊れても、`Python` のチェックは成功す�
 
 | 項目 | 決まり |
 |---|---|
-| 分割 | 6つのジョブに分け、各ジョブは4並列。Integration の `tasks`、`tennis_scene` と `synthetic_data_generation`、その残りと E2E、Web、D:/E: の網羅版、`postgres`。残りのジョブは他のジョブのディレクトリを `--ignore` で除くので、新しいディレクトリも漏れない。`postgres` のジョブは使い捨ての PostgreSQL を立て、ほかのジョブが外した DB の試験を場所を問わず実行する。接続できないときは skip せず失敗にする |
-| 除外 | workflow の `EXCLUDED_MARKERS`（`cuda`・`local_data`・`system_deps`）だけ。各ジョブは除外した試験の一覧を実行前に `excluded.txt` へ保存する。実行中の skip は理由ごとに要約へ出し、run に警告を付ける |
+| 分割 | 6つのジョブに分け、各ジョブは4並列。Integration の `tasks`、`tennis_scene` と `synthetic_data_generation`、その残りと E2E、Web、D:/E: の網羅版、`postgres`。残りのジョブは他のジョブのディレクトリを `--ignore` で除くので、新しいディレクトリも漏れない。`system_deps` の試験がある2つのジョブは、固定した版の ffmpeg と rclone を入れる。`postgres` のジョブは使い捨ての PostgreSQL を立て、ほかのジョブが外した DB の試験を場所を問わず実行する。接続できないときは skip せず失敗にする |
+| 除外 | workflow の `EXCLUDED_MARKERS`（`cuda`・`local_data`）だけ。各ジョブは除外した試験の一覧を実行前に `excluded.txt` へ保存する。実行中の skip は理由ごとに要約へ出し、run に警告を付ける |
 | 時間と取消 | 各ジョブの上限は60分。同じブランチで新しい実行が始まると古い実行を取り消す。一つのジョブが失敗しても、ほかのジョブは最後まで実行する |
 | 失敗したとき | GitHub は cron を最後に変更した利用者に失敗を通知する（担当は `Motoki0705`）。run の Summary で失敗した node と skip の理由を見て、成果物 `integration-e2e-audit-<ジョブ>-<run>-<attempt>`（30日保存）の `junit.xml`・`pytest.log`・`excluded.txt` を確かめる。下の表で区別して直し、修正 PR に run の URL を書く |
 

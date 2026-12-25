@@ -20,6 +20,7 @@ from src.tennis_scene.analytics.geometry import (
     extract_geometry,
     geometry_bin_version,
     landing_line_call,
+    readable_geometry_by_event,
 )
 from src.tennis_scene.analytics.profiles import (
     SOFT_TENNIS_STANDARD,
@@ -553,6 +554,17 @@ def test_geometry_reader_requires_matching_versions_and_one_bin_definition() -> 
         geometry_bin_version([{**new, "bin_version": LEGACY_BIN_VERSION}])
     with pytest.raises(ValueError, match="mixed bin versions"):
         geometry_bin_version([old, new])
+
+
+def test_geometry_reader_keeps_fitted_rows_of_the_previous_ranking_apart() -> None:
+    previous = {"ball_event_id": 1, "definition_version": "s4_geometry.v5", "bin_version": BIN_VERSION}
+    new = {"ball_event_id": 2, "definition_version": DEFINITION_VERSION, "bin_version": BIN_VERSION}
+    assert readable_geometry_by_event([previous]) == {1: previous}
+    with pytest.raises(ValueError, match="requires s4_bins.v3"):
+        geometry_bin_version([{**previous, "bin_version": LEGACY_BIN_VERSION}])
+    # One match must not combine contact times chosen by two rules.
+    with pytest.raises(ValueError, match="mixed definition versions"):
+        readable_geometry_by_event([previous, new])
 
 
 def test_shot_trajectory_keeps_run_endpoints_and_stops_at_fitted_bounce() -> None:

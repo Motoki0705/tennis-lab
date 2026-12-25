@@ -148,7 +148,7 @@ def test_audit_never_runs_for_pull_requests_and_covers_each_test_once() -> None:
     assert set(workflow["on"]) == {"schedule", "workflow_dispatch"}
     assert workflow["concurrency"]["cancel-in-progress"] is True
     excluded = set(workflow["env"]["EXCLUDED_MARKERS"].split(" or "))
-    assert excluded == {"cuda", "local_data", "system_deps"}
+    assert excluded == {"cuda", "local_data"}
     job = workflow["jobs"]["audit"]
     assert job["timeout-minutes"] <= 60 and job["strategy"]["fail-fast"] is False
     shards = {entry["shard"]: entry for entry in job["strategy"]["matrix"]["include"]}
@@ -171,6 +171,16 @@ def test_audit_never_runs_for_pull_requests_and_covers_each_test_once() -> None:
         "storage-boundaries": "all",
     }
     steps = {step["name"]: step for step in job["steps"]}
+    programs = steps["Install the pinned ffmpeg and rclone"]
+    assert programs["if"] == "matrix.system_deps" and "install_system_deps.sh" in programs["run"]
+    directory = {path: name for name in ("integration-tasks", "integration-scene") for path in arguments[name]}
+    needing = {
+        directory.get("/".join(path.relative_to(ROOT).parts[:3]), "remaining")
+        for root in ("tests/integration", "tests/e2e")
+        for path in (ROOT / root).rglob("test_*.py")
+        if "@pytest.mark.system_deps" in path.read_text(encoding="utf-8")
+    }
+    assert needing <= {name for name, entry in shards.items() if entry["system_deps"]}
     connect = steps["Point the tests at the PostgreSQL service"]
     assert connect["if"] == "matrix.database" and "CI_REQUIRE_POSTGRES=1" in connect["run"]
     assert job["services"]["postgres"]["image"] == "${{ matrix.database && 'postgres:17' || '' }}"

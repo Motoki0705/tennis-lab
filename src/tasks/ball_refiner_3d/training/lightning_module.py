@@ -475,6 +475,7 @@ class RefinerLightningModule(BaseLightningModule):
                 "status": "trained",
                 "step": self.generator_updates,
                 "best_step": self.best_step,
-                "best_val_rmse": self.best_rmse,
+                # run.dry_run trains without a validation, so there is no best yet.
+                "best_val_rmse": self.best_rmse if self.best_step else None,
             },
         )

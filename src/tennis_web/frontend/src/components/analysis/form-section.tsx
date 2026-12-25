@@ -1,279 +1,153 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useState } from "react";
+import { ListVideo, RotateCcw } from "lucide-react";
+import { useMemo } from "react";
 
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  FORM_FEATURE_LABEL,
-  FORM_MISS_KINDS,
-  type FormAnalysis,
-  type FormFeature,
-  type FormMarks,
-  type FormMissKind,
-  type FormRow,
-  type FormScale,
-  type FormShot,
-  type FormStroke,
-} from "@/lib/analysis/form";
+import { RADIO_FOCUS, useRovingRadios } from "@/components/controls/roving-radios";
+import { SetMark } from "@/components/stage/stage-parts";
+import { FORM_MEASURES, formScale, type FormStroke, formValue } from "@/lib/analysis/form";
+import { changeFormChoice, formNote, type FormSet, type FormStudy, formStudy, type FormTarget, measureNote } from "@/lib/analysis/form-study";
 import type { AnalysisPage } from "@/lib/analysis/page-model";
-import type { PlayerCard } from "@/lib/analysis/players";
-import { OWN_ERROR_FILL, OWN_ERROR_LABEL } from "@/lib/analysis/point-finish";
-import { SHOT_POSE_FEATURES, type ShotPoseFeature } from "@/lib/contract/shot-pose";
 import { STROKE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
+
 import type { OpenDrawer } from "./drawer-state";
-import { AnalysisSection } from "./section";
+import { Lane } from "./form-lane";
+import type { SectionProps } from "./match-analysis";
+import { AnalysisSection, CHOSEN, EmptyNote, PART, SURFACE } from "./section";
 
-/** The 3D comparison and its scene load only when the player opens it, so the page stays light on phones. */
-const FormCompare = dynamic(() => import("./form-compare").then((module) => module.FormCompare), {
-  ssr: false,
-  loading: () => <Skeleton className="h-72 w-full rounded-2xl" data-testid="form-compare-loading" />,
-});
+const SCROLL_ROW = "-mx-1 flex gap-1.5 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+const CHIP = "flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] whitespace-nowrap transition-colors motion-reduce:transition-none";
 
-/** Success is the neutral reference; misses use the page's miss violet, and a single miss its error kind's colour. */
-const SUCCESS_STROKE = "var(--muted-foreground)";
-const MISS_STROKE = "var(--miss-high)";
-
-export interface FormSelection {
-  stroke: FormStroke;
-  /** The miss shot compared with the representative success; null when the stroke has no measured miss. */
-  miss: FormShot | null;
+function Strokes({ study, onChange }: { study: FormStudy; onChange: (stroke: FormStroke) => void }) {
+  const radio = useRovingRadios(study.strokes.map(({ stroke }) => stroke), study.stroke, onChange);
+  return (
+    <div role="radiogroup" aria-label="球種" className={SCROLL_ROW}>
+      {study.strokes.map(({ stroke, count }) => (
+        <button key={stroke} type="button" {...radio(stroke)} data-form-stroke={stroke}
+          className={cn(CHIP, RADIO_FOCUS, stroke === study.stroke ? "bg-foreground font-semibold text-background" : "bg-white/7 text-foreground/85 hover:bg-white/12")}>
+          {STROKE_LABEL[stroke]}<span className={cn("font-numeric text-xs", stroke === study.stroke ? "opacity-70" : "text-muted-foreground")}>{count}</span>
+        </button>
+      ))}
+    </div>
+  );
 }
 
-/** Hitter posture at contact, success against miss, for each stroke the player hit. */
-export function FormSection({ page, player, open }: { page: AnalysisPage; player: PlayerCard; open: OpenDrawer }) {
-  const form = page.byPlayer[player.id].form;
+function Targets({ study, onChange }: { study: FormStudy; onChange: (target: FormTarget["id"]) => void }) {
+  const radio = useRovingRadios(study.targets.map(({ id }) => id), study.target?.id ?? null, onChange);
+  if (study.targets.length === 0) return null;
   return (
-    <AnalysisSection id="form" title="フォームの違い">
-      {!page.form.available || form === null ? (
-        <p className="rounded-2xl border border-dashed bg-card p-4 text-sm text-muted-foreground">この試合には打点の姿勢の記録がありません。</p>
-      ) : form.rows.length === 0 ? (
-        <p className="rounded-2xl border border-dashed bg-card p-4 text-sm text-muted-foreground">
-          {player.name}のフォア・バック・ボレー・スマッシュに、結果がわかる打球はありません。
-        </p>
-      ) : (
-        <FormBody page={page} form={form} player={player} open={open} />
-      )}
+    <div className="flex flex-col gap-1.5">
+      <p className="text-xs text-muted-foreground" id="form-target">比べる相手</p>
+      <div role="radiogroup" aria-labelledby="form-target" className={SCROLL_ROW}>
+        {study.targets.map((target) => (
+          <button key={target.id} type="button" {...radio(target.id)} data-form-target={target.id}
+            className={cn(CHIP, RADIO_FOCUS, target.id === study.target?.id ? "bg-white/14 font-semibold ring-2 ring-other ring-inset" : "bg-white/7 text-foreground/85 hover:bg-white/12")}>
+            {target.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** One shot of the 3D stage in words, with the way to its point. */
+function ShownShot({ of, set, page, open, onReset }: { of: "a" | "b"; set: FormSet; page: AnalysisPage; open: OpenDrawer; onReset: () => void }) {
+  const { shotId, pointId } = set.shown;
+  const point = page.points.find(({ id }) => id === pointId)!;
+  const shot = point.shots.find(({ id }) => id === shotId)!;
+  return (
+    <li className="flex min-w-0 flex-col gap-2 rounded-2xl bg-white/5 p-3" data-form-shown={of}>
+      <p className="flex items-center gap-1.5 text-[13px] font-semibold"><SetMark of={of} /><span className="truncate">{set.label}</span></p>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        <span className={cn(!set.picked && "text-foreground")}>{set.picked ? "選んだ1本" : set.example}</span><br />
+        {point.context} · {shot.index}球目 · {shot.result}
+      </p>
+      <div className="mt-auto flex flex-wrap gap-1.5">
+        <button type="button" onClick={() => open({ kind: "point", pointId, shotId })}
+          className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-white/9 px-3 text-[13px] font-medium outline-none hover:bg-white/15 focus-visible:ring-3 focus-visible:ring-ring/60">
+          <ListVideo className="size-4" aria-hidden />ポイントで見る
+        </button>
+        {set.picked && (
+          <button type="button" onClick={onReset} aria-label={`${set.label}を${set.example}に戻す`} title={`${set.example}に戻す`}
+            className="grid size-10 place-items-center rounded-xl text-muted-foreground outline-none hover:bg-white/9 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/60">
+            <RotateCcw className="size-4" aria-hidden />
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** The measured shots of a stroke beside those of another player, or of the player's own misses; the chosen ones stand on the 3D stage. */
+export function FormSection({ page, player, open, focus, setFocus }: SectionProps) {
+  const study = useMemo(() => formStudy(page, player, focus), [page, player, focus]);
+  if (!page.form.available) {
+    return <AnalysisSection id="form" title="フォームの比較"><EmptyNote>この試合には、打つ瞬間の姿勢の記録がありません。</EmptyNote></AnalysisSection>;
+  }
+  if (study === null) {
+    return <AnalysisSection id="form" title="フォームの比較"><EmptyNote>{player.name}には、打つ瞬間を測れた打球がありません。</EmptyNote></AnalysisSection>;
+  }
+  const change = (next: Parameters<typeof changeFormChoice>[1]) => setFocus(changeFormChoice(focus, next));
+  const { a, b, comparison, target } = study;
+  const single = target?.kind === "own";
+  const note = formNote(study);
+  return (
+    <AnalysisSection id="form" title="フォームの比較" estimated>
+      <Strokes study={study} onChange={(next) => change({ stroke: next })} />
+      <Targets study={study} onChange={(next) => change({ target: next })} />
+      {note && <p className="text-[13px] leading-relaxed" data-testid="form-note">{note}</p>}
+      <ul className="flex flex-col gap-2">
+        {comparison.map((entry) => {
+          const { id, a: first, b: second, reading } = entry;
+          const short = measureNote(study, entry);
+          const { label, what } = FORM_MEASURES[id];
+          const scale = formScale(id, [...a.shots, ...(b?.shots ?? [])].flatMap(({ values }) => values[id] ?? []));
+          if (scale === null) return null;
+          const chosen = id === study.measure;
+          return (
+            <li key={id} className={cn(SURFACE, "flex flex-col p-1.5", chosen && CHOSEN)} data-form-measure={id}>
+              <button type="button" aria-pressed={chosen} onClick={() => change({ measure: id })} className={cn(PART, "flex flex-col gap-0.5 rounded-xl px-2.5 py-2 text-left")}>
+                <span className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-[15px] font-semibold">{label}</span>
+                  <span className="text-[11px] text-muted-foreground">{what}</span>
+                </span>
+                {reading && <span className="text-[13px] font-medium text-primary" data-form-reading>{reading}</span>}
+                {short && <span className="text-xs text-muted-foreground" data-form-unjudged>{short}</span>}
+              </button>
+              <div className="grid grid-cols-[1rem_minmax(0,1fr)_4.25rem] items-center gap-x-2 px-2.5 pb-1.5">
+                <SetMark of="a" />
+                <Lane of="a" set={a} id={id} scale={scale} middle={single ? null : first.median} onPick={(shotId) => change({ a: shotId, measure: id })} />
+                <Value id={id} value={first.median} />
+                {b && second && (
+                  <>
+                    <SetMark of="b" />
+                    <Lane of="b" set={b} id={id} scale={scale} middle={single ? null : second.median} onPick={(shotId) => change({ b: shotId, measure: id })} />
+                    <Value id={id} value={second.median} />
+                  </>
+                )}
+                <div aria-hidden className="relative col-start-2 h-4 text-[11px] tabular-nums leading-4 text-muted-foreground">
+                  {scale.ticks.map(({ value, text }) => (
+                    <span key={value} className="absolute -translate-x-1/2" style={{ left: `${((value - scale.min) / (scale.max - scale.min)) * 100}%` }}>{text}</span>
+                  ))}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <ul className="grid grid-cols-2 gap-2">
+        <ShownShot of="a" set={a} page={page} open={open} onReset={() => change({ a: null })} />
+        {b && <ShownShot of="b" set={b} page={page} open={open} onReset={() => change({ b: null })} />}
+      </ul>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        点は1本ずつの打球で、大きい点が3Dに出ています。{single ? "" : "縦線は中央値です。"}{study.unresolved > 0 && `結果がわからない${study.unresolved}本は入れていません。`}
+        3Dは、腰の位置と打つ瞬間をそろえて重ねています。差は、測定のぶれより大きいときだけ言葉にしています。ラケットは復元していません。
+      </p>
     </AnalysisSection>
   );
 }
 
-function FormBody({ page, form, player, open }: { page: AnalysisPage; form: FormAnalysis; player: PlayerCard; open: OpenDrawer }) {
-  const first = form.rows.find((row) => row.stroke === form.defaultStroke) ?? form.rows[0];
-  const [selection, setSelection] = useState<FormSelection>({ stroke: first.stroke, miss: first.compare.miss });
-  const [comparing, setComparing] = useState(false);
-  const selectedRow = form.rows.find((row) => row.stroke === selection.stroke) ?? first;
-  const choose = (next: FormSelection) => {
-    setSelection(next);
-    setComparing(true);
-  };
-  const kinds = FORM_MISS_KINDS.filter((kind) => form.rows.some((row) => Object.values(row.features).some((feature) =>
-    feature?.miss.kind === "dots" && feature.miss.dots.some((dot) => dot.kind === kind))));
-  const comparable = selectedRow.compare.success !== null || selection.miss !== null;
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        打った瞬間の体幹の傾き（まっすぐで0°）と膝の曲がり（伸ばして0°）。帯は真ん中の半分の打球、縦線は中央値です。本数が少ない組は1本ずつ点で示します。
-      </p>
-      <ul className="flex flex-col gap-2">
-        {form.rows.map((row) => (
-          <li key={row.stroke}>
-            <FormRowView row={row} scales={form.scales} selected={comparing && row.stroke === selection.stroke} onChoose={choose} />
-          </li>
-        ))}
-      </ul>
-      <Legend kinds={kinds} />
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          className="min-h-11 w-fit"
-          aria-expanded={comparing}
-          disabled={!comparable}
-          onClick={() => setComparing(!comparing)}
-          data-testid="form-compare-toggle"
-        >
-          {comparing ? "3Dを閉じる" : `${STROKE_LABEL[selectedRow.stroke]}の成功とミスを3Dで比べる`}
-        </Button>
-      </div>
-      {comparing && comparable && (
-        <FormCompare
-          key={`${selection.stroke}:${selection.miss?.shotId ?? "none"}`}
-          matchId={page.match.id}
-          generation={page.match.generation}
-          stroke={selectedRow.stroke}
-          success={selectedRow.compare.success}
-          miss={selection.miss}
-          player={player}
-          open={open}
-        />
-      )}
-    </div>
-  );
-}
-
-function FormRowView({ row, scales, selected, onChoose }: {
-  row: FormRow;
-  scales: FormAnalysis["scales"];
-  selected: boolean;
-  onChoose: (selection: FormSelection) => void;
-}) {
-  const drawn = SHOT_POSE_FEATURES.some((name) => row.features[name] !== null);
-  return (
-    <div
-      data-form-row={row.stroke}
-      className={cn("flex flex-col gap-2 rounded-2xl border bg-card p-3", selected && "ring-2 ring-[color:var(--miss-high)]/40")}
-    >
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        <span className="text-sm font-semibold">{STROKE_LABEL[row.stroke]}</span>
-        <span className="text-xs text-muted-foreground" data-form-counts>成功{row.successCount}本・ミス{row.missCount}本</span>
-      </div>
-      {drawn && (
-        <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
-          {SHOT_POSE_FEATURES.map((name) => (
-            <FeatureScale key={name} name={name} row={row} feature={row.features[name]} scale={scales[name]} onChoose={onChoose} />
-          ))}
-        </div>
-      )}
-      {row.reading && <p className="text-sm" data-form-reading>{row.reading}</p>}
-    </div>
-  );
-}
-
-const along = (scale: FormScale, value: number) => ((value - scale.min) / (scale.max - scale.min)) * 100;
-
-function FeatureScale({ name, row, feature, scale, onChoose }: {
-  name: ShotPoseFeature;
-  row: FormRow;
-  feature: FormFeature | null;
-  scale: FormScale | null;
-  onChoose: (selection: FormSelection) => void;
-}) {
-  const label = FORM_FEATURE_LABEL[name];
-  if (feature === null || scale === null) {
-    return (
-      <div className="flex flex-col gap-1">
-        <span className="text-[11px] text-muted-foreground">{label}</span>
-        <span className="text-xs text-muted-foreground">本数が少ないため比べていません</span>
-      </div>
-    );
-  }
-  const stroke = STROKE_LABEL[row.stroke];
-  return (
-    <div className="flex flex-col gap-1" data-form-feature={name}>
-      <span className="text-[11px] text-muted-foreground">{label}</span>
-      <div className="grid grid-cols-[2.25rem_1fr] items-center gap-x-1.5">
-        <span className="text-[11px] text-muted-foreground">成功</span>
-        <Lane>
-          <Marks marks={feature.success} scale={scale} color={SUCCESS_STROKE}
-            label={`${stroke}の成功・${label}`} onChoose={() => onChoose({ stroke: row.stroke, miss: row.compare.miss })} />
-        </Lane>
-        <span className="text-[11px] text-muted-foreground">ミス</span>
-        <Lane>
-          <Marks marks={feature.miss} scale={scale} color={MISS_STROKE}
-            label={`${stroke}のミス・${label}`}
-            onChoose={(shot) => onChoose({ stroke: row.stroke, miss: shot ?? row.compare.miss })} />
-        </Lane>
-        <span />
-        <div className="relative h-3.5 text-[10px] leading-3.5 text-muted-foreground" aria-hidden>
-          {scale.ticks.map((tick) => (
-            // A label at either end of the scale stays inside it.
-            <span key={tick} className={cn("absolute tabular-nums", tick === scale.min ? "" : tick === scale.max ? "-translate-x-full" : "-translate-x-1/2")}
-              style={{ left: `${along(scale, tick)}%` }}>{tick}°</span>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Lane({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="relative h-6">
-      <span aria-hidden className="absolute inset-x-0 top-1/2 h-px bg-border" />
-      {children}
-    </div>
-  );
-}
-
-const degrees = (value: number) => `${Math.round(value)}°`;
-
-/** A spread as a band with its median, or each measured shot as a dot (a miss coloured by its kind). */
-function Marks({ marks, scale, color, label, onChoose }: {
-  marks: FormMarks;
-  scale: FormScale;
-  color: string;
-  label: string;
-  /** Called with the tapped miss shot, or null for a band. */
-  onChoose: (shot: FormShot | null) => void;
-}) {
-  if (marks.kind === "band") {
-    const { q1, median, q3 } = marks.band;
-    const left = along(scale, q1);
-    const width = Math.max(along(scale, q3) - left, 0);
-    const at = width === 0 ? 0 : ((along(scale, median) - left) / width) * 100;
-    return (
-      <button
-        type="button"
-        data-form-band
-        className="absolute top-0.5 h-5 min-w-2 rounded-md border-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/60"
-        style={{ left: `${left}%`, width: `${width}%`, borderColor: color, background: `color-mix(in oklab, ${color} 18%, transparent)` }}
-        aria-label={`${label}: 中央値${degrees(median)}（真ん中の半分は${degrees(q1)}〜${degrees(q3)}）。3Dで比べる`}
-        title={`中央値 ${degrees(median)}（${degrees(q1)}〜${degrees(q3)}）`}
-        onClick={() => onChoose(null)}
-      >
-        <span aria-hidden className="absolute inset-y-0 w-0.5 -translate-x-1/2" style={{ left: `${at}%`, background: color }} />
-      </button>
-    );
-  }
-  return (
-    <>
-      {marks.dots.map((dot) => {
-        const left = `${along(scale, dot.valueDeg)}%`;
-        if (dot.kind === null) {
-          // Success shots below the rule are shown, not offered: the comparison starts from a miss.
-          return (
-            <span key={dot.shotId} data-form-dot="success" aria-hidden title={degrees(dot.valueDeg)}
-              className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-card" style={{ left, borderColor: color }} />
-          );
-        }
-        return (
-          <button
-            key={dot.shotId}
-            type="button"
-            data-form-dot={dot.kind}
-            className="absolute top-0 flex size-6 -translate-x-1/2 items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/60"
-            style={{ left }}
-            aria-label={`${label}: ${OWN_ERROR_LABEL[dot.kind]}のミス ${degrees(dot.valueDeg)}。3Dで比べる`}
-            title={`${OWN_ERROR_LABEL[dot.kind]} ${degrees(dot.valueDeg)}`}
-            onClick={() => onChoose(dot)}
-          >
-            <span aria-hidden className="size-3 rounded-full ring-2 ring-card" style={{ background: OWN_ERROR_FILL[dot.kind] }} />
-          </button>
-        );
-      })}
-    </>
-  );
-}
-
-function Legend({ kinds }: { kinds: readonly FormMissKind[] }) {
-  return (
-    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      <li className="flex items-center gap-1.5">
-        <span aria-hidden className="h-3 w-5 rounded-sm border-2" style={{ borderColor: SUCCESS_STROKE, background: `color-mix(in oklab, ${SUCCESS_STROKE} 18%, transparent)` }} />
-        成功
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span aria-hidden className="h-3 w-5 rounded-sm border-2" style={{ borderColor: MISS_STROKE, background: `color-mix(in oklab, ${MISS_STROKE} 18%, transparent)` }} />
-        ミス
-      </li>
-      {kinds.map((kind) => (
-        <li key={kind} className="flex items-center gap-1.5">
-          <span aria-hidden className="size-3 rounded-full" style={{ background: OWN_ERROR_FILL[kind] }} />
-          {OWN_ERROR_LABEL[kind]}
-        </li>
-      ))}
-    </ul>
-  );
+function Value({ id, value }: { id: keyof typeof FORM_MEASURES; value: number | null }) {
+  return <span className="font-numeric text-right text-[13px] font-semibold">{value === null ? "—" : formValue(id, value)}</span>;
 }

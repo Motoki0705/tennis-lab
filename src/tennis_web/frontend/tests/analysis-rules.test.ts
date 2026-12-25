@@ -1,7 +1,6 @@
 /**
- * The classification and aggregation rules of フォームの違い, 配置と打球,
- * 重要ポイント・ラリーの長さ and 今日の3つ, on hand-made shot poses, positions,
- * shots and score sequences.
+ * The classification and aggregation rules of 配置と打球, 重要ポイント・ラリーの
+ * 長さ and 今日の3つ, on hand-made positions, shots and score sequences.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -10,16 +9,12 @@ import {
   arrangementAt, courseOf, formationAnalysis, formationKeyText, hitterFrame, isFront, lateralOf, pairFormation,
   PAIR_FORMATIONS, LATERALS, type FormationAnalysis, type FormationGroup,
 } from "../src/lib/analysis/formation";
-import { defaultFormStroke, formAnalysis, formReading, formScale, type FormFeature, type FormMarks } from "../src/lib/analysis/form";
 import { playerInsights, type InsightInput } from "../src/lib/analysis/insights";
-import { buildAnalysisPage } from "../src/lib/analysis/page-model";
 import { ownErrors } from "../src/lib/analysis/point-finish";
 import { isImportantScore, pointImportance, pressure, rallyBucket, RALLY_BUCKETS, type Pressure } from "../src/lib/analysis/pressure";
-import { shotMetricTable } from "../src/lib/contract/shot-analysis";
-import { shotPoseGroups, type ShotPoseMissKind, type ShotPoseRow } from "../src/lib/contract/shot-pose";
 import type { Game, PlayerPosition, Point, ShotAnalysisRow, SideId } from "../src/lib/contract/types";
-import { demoMatches, demoPositionPage, demoServeAnalysis, demoShotPage } from "../src/lib/demo/generate";
-import { demoShotPosePage } from "../src/lib/demo/shot-poses";
+import { demoMatches, demoPositionPage, demoShotPage } from "../src/lib/demo/generate";
+import { demoPages } from "./support/pages";
 
 const matches = demoMatches();
 const match = matches[0];
@@ -333,7 +328,7 @@ const emptyPressure = pressure([], [], "A1", "A");
 function input(overrides: Partial<InsightInput>): InsightInput {
   return {
     keyNumbers: { first_serve_in: null, serve_points_won: null, return_miss: null, own_error_share: null },
-    losses: { lost: null, kinds: [] },
+    losses: { lostPointIds: null, kinds: [] },
     grid: null,
     formation: noFormation,
     pressure: emptyPressure,
@@ -381,165 +376,24 @@ test("an issue prefers the worst shot cell, then the arrangement with more misse
 });
 
 test("the practice card names the most common own error when it is 40% of them from ten lost points", () => {
-  const losses = { lost: 12, kinds: [{ kind: "net_error" as const, pointIds: ["a", "b", "c"] }, { kind: "out_long" as const, pointIds: ["d", "e"] }] };
+  const lost = (count: number) => Array.from({ length: count }, (_, i) => `point-${i}`);
+  const losses = { lostPointIds: lost(12), kinds: [{ kind: "net_error" as const, pointIds: ["a", "b", "c"] }, { kind: "out_long" as const, pointIds: ["d", "e"] }] };
   const [card] = playerInsights(input({ losses }));
   assert.deepEqual([card.rule, card.figure, card.items], ["P1", "ネット 3点（自分のミス5点中）", ["a", "b", "c"].map((pointId) => ({ pointId, shotId: null }))]);
-  assert.deepEqual(playerInsights(input({ losses: { ...losses, lost: 9 } })), []);
-  assert.deepEqual(playerInsights(input({ losses: { lost: 12, kinds: [{ kind: "net_error", pointIds: ["a", "b"] }] } })), []);
+  assert.deepEqual(playerInsights(input({ losses: { ...losses, lostPointIds: lost(9) } })), []);
+  assert.deepEqual(playerInsights(input({ losses: { lostPointIds: lost(12), kinds: [{ kind: "net_error", pointIds: ["a", "b"] }] } })), []);
 });
 
 test("every demo player's cards cite their own numbers and link to implemented sections", () => {
-  for (const m of matches) {
-    const page = buildAnalysisPage({
-      match: m, shotRows: demoShotPage(m.id)!.shots, shotTable: shotMetricTable(m), serves: demoServeAnalysis(m.id)!,
-      positions: demoPositionPage(m.id, 0, 100_000)!, shotPoses: demoShotPosePage(m.id, 0, 100_000)!,
-    });
+  for (const page of demoPages()) {
     for (const [playerId, analysis] of Object.entries(page.byPlayer)) {
       assert.ok(analysis.insights.length <= 3);
       assert.deepEqual(analysis.insights.map(({ tone }) => tone), ["strength", "issue", "practice"].filter((tone) => analysis.insights.some((card) => card.tone === tone)));
       for (const card of analysis.insights) {
-        assert.match(card.figure, /\d+%|\d+点/, `${m.id} ${playerId} ${card.rule}`);
+        assert.match(card.figure, /\d+%|\d+点/, `${page.match.id} ${playerId} ${card.rule}`);
         const key = card.rule === "S1" || card.rule === "I5" ? analysis.keyNumbers.first_serve_in : null;
         if (key) assert.ok(card.figure.includes(`${key.n}本中${key.m}本`));
       }
     }
   }
-});
-
-// ---- フォームの違い ------------------------------------------------------------
-
-const posePage = demoShotPosePage(match.id, 0, 100_000)!;
-const poseTemplate = posePage.rows.find((row) => row.poseMissingReason === null && row.outcome.group === "success")!;
-const POSE_DEFINITION = posePage.definition;
-
-interface PoseSpec {
-  stroke?: ShotPoseRow["stroke"];
-  player?: string;
-  outcome?: "success" | "held" | Exclude<ShotPoseMissKind, "serve_fault">;
-  point?: string;
-  trunk: number | null;
-  knee: number | null;
-}
-
-let poseId = 0;
-/** A checked-shape row: a success, a miss of the given kind or a held outcome, with the values or a weak-views hold. */
-function poseRow({ stroke = "forehand", player = "A2", outcome = "success", point, trunk, knee }: PoseSpec): ShotPoseRow {
-  poseId += 1;
-  const value = (valueDeg: number | null) =>
-    valueDeg === null
-      ? { valueDeg: null, missingReason: "weak_views", windowCoverage: 1, timingSpreadDeg: null }
-      : { valueDeg, missingReason: null, windowCoverage: 1, timingSpreadDeg: 1 };
-  const label: ShotPoseRow["outcome"] =
-    outcome === "success"
-      ? { group: "success", basis: "continued_play", missKind: null, heldReason: null, routes: ["continued_play"], sources: [], outcomeGtLabelIds: [] }
-      : outcome === "held"
-        ? { group: "held", basis: null, missKind: null, heldReason: "outcome_unconfirmed", routes: [], sources: [], outcomeGtLabelIds: [] }
-        : { group: "miss", basis: "reviewed_terminal_error", missKind: outcome, heldReason: null, routes: ["outcome_gt_terminal_cause"], sources: ["human_reviewed"], outcomeGtLabelIds: [] };
-  return {
-    ...poseTemplate, shotId: `s-${poseId}`, pointId: point ?? `p-${poseId}`, stroke, playerId: player, outcome: label,
-    trunkLean: value(trunk), kneeFlexion: value(knee),
-  };
-}
-
-function poses(rows: ShotPoseRow[]) {
-  return { rows, groups: shotPoseGroups(rows, POSE_DEFINITION), definition: POSE_DEFINITION };
-}
-
-const sameFive = (outcome: PoseSpec["outcome"], trunk: number[], knee: (number | null)[], extra: Partial<PoseSpec> = {}) =>
-  trunk.map((value, i) => poseRow({ outcome, trunk: value, knee: knee[i], ...extra }));
-
-const kinds = (marks: FormMarks | undefined) => (marks?.kind === "dots" ? marks.dots.map((dot) => dot.kind) : marks?.kind);
-
-test("a stroke draws a band for a group of five shots from five points, each miss as a dot below that, and only counts when no group has five", () => {
-  poseId = 0;
-  const rows = [
-    // Forehand: six successes, three misses (one without a knee value), so the miss group is dots.
-    ...sameFive("success", [10, 12, 14, 16, 18, 14], [30, 32, 34, 36, 38, 34]),
-    poseRow({ outcome: "net_error", trunk: 20, knee: 26 }),
-    poseRow({ outcome: "out_long", trunk: 24, knee: null }),
-    poseRow({ outcome: "out_wide", trunk: 22, knee: 28 }),
-    // A held forehand is left out of the row and counted apart.
-    poseRow({ outcome: "held", trunk: 15, knee: 35 }),
-    // Backhand: four successes and two misses: counts only.
-    ...sameFive("success", [11, 12, 13, 14], [31, 32, 33, 34], { stroke: "backhand" }),
-    ...sameFive("net_error", [20, 21], [25, 26], { stroke: "backhand" }),
-    // Smash: five successes from four points is below the rule too.
-    ...sameFive("success", [30, 31, 32, 33, 34], [20, 21, 22, 23, 24], { stroke: "smash" }).map((row, i) => ({ ...row, pointId: `smash-${Math.min(i, 3)}` })),
-    // Serves and other players are not this player's form rows.
-    poseRow({ stroke: "serve_overhead", trunk: 10, knee: 20 }),
-    poseRow({ player: "A1", trunk: 10, knee: 20 }),
-  ];
-  const form = formAnalysis(poses(rows), "A2");
-  assert.deepEqual(form.rows.map(({ stroke, successCount, missCount }) => [stroke, successCount, missCount]), [
-    ["forehand", 6, 3], ["backhand", 4, 2], ["smash", 5, 0],
-  ]);
-  const [forehand, backhand, smash] = form.rows;
-  assert.deepEqual(forehand.features.trunkLean?.success, { kind: "band", band: { q1: 12.5, median: 14, q3: 15.5, exampleShotId: "s-3" } });
-  assert.deepEqual(kinds(forehand.features.trunkLean?.miss), ["net_error", "out_long", "out_wide"]);
-  // The miss without a knee value has no knee dot.
-  assert.deepEqual(kinds(forehand.features.kneeFlexion?.miss), ["net_error", "out_wide"]);
-  assert.equal(forehand.reading, null, "a reading needs two bands");
-  // The representatives are nearest each group's trunk median (14° and 22°).
-  assert.deepEqual(forehand.compare, { success: { shotId: "s-3", pointId: "p-3", kind: null }, miss: { shotId: "s-9", pointId: "p-9", kind: "out_wide" } });
-  assert.deepEqual([backhand.features, smash.features], [{ trunkLean: null, kneeFlexion: null }, { trunkLean: null, kneeFlexion: null }]);
-  assert.deepEqual(form.excluded, { resultUnknown: 1, missing: { trunkLean: 0, kneeFlexion: 1 } });
-  // One scale per feature for every row: it holds the bands and dots on multiples of 5°.
-  assert.deepEqual(form.scales.trunkLean, { min: 10, max: 30, ticks: [10, 20, 30] });
-  assert.deepEqual(form.scales.kneeFlexion, { min: 20, max: 40, ticks: [20, 30, 40] });
-  assert.equal(form.defaultStroke, "forehand");
-});
-
-test("two bands make a reading line only when their medians differ by more than the timing gate", () => {
-  const band = (median: number): FormMarks => ({ kind: "band", band: { q1: median - 2, median, q3: median + 2, exampleShotId: null } });
-  const gates = { trunkLean: POSE_DEFINITION.timingGatesDeg.trunkLeanDeg, kneeFlexion: POSE_DEFINITION.timingGatesDeg.kneeFlexionDeg };
-  assert.deepEqual(gates, { trunkLean: 8, kneeFlexion: 12 });
-  const features = (trunk: [number, number] | null, knee: [number, number] | null): Record<"trunkLean" | "kneeFlexion", FormFeature | null> => ({
-    trunkLean: trunk && { success: band(trunk[0]), miss: band(trunk[1]) },
-    kneeFlexion: knee && { success: band(knee[0]), miss: band(knee[1]) },
-  });
-  assert.equal(formReading(features([14, 22], [30, 18]), gates), null, "exactly the gate is not more than it");
-  assert.equal(formReading(features([14, 22.6], null), gates), "ミスのときは体幹の傾きが約9°大きい傾向");
-  assert.equal(formReading(features([24, 14], [30, 43.4]), gates), "ミスのときは体幹の傾きが約10°小さく、膝の曲がりが約13°深い傾向");
-  assert.equal(formReading(features(null, [36, 20]), gates), "ミスのときは膝の曲がりが約16°浅い傾向");
-  const dots: FormFeature = { success: band(14), miss: { kind: "dots", dots: [{ shotId: "s", pointId: "p", valueDeg: 40, kind: "net_error" }] } };
-  assert.equal(formReading({ trunkLean: dots, kneeFlexion: null }, gates), null, "a dot is never read as a tendency");
-
-  // From the rows: five misses from five points against six successes, 10° apart in trunk lean.
-  poseId = 0;
-  const rows = [
-    ...sameFive("success", [10, 12, 14, 16, 18, 14], [30, 32, 34, 36, 38, 34]),
-    ...sameFive("net_error", [20, 22, 24, 26, 28], [28, 30, 32, 34, 36]),
-  ];
-  const [forehand] = formAnalysis(poses(rows), "A2").rows;
-  assert.equal(forehand.features.trunkLean?.miss.kind, "band");
-  assert.equal(forehand.reading, "ミスのときは体幹の傾きが約10°大きい傾向");
-});
-
-test("the comparison opens on the forehand when the player has one, else on the stroke with the most misses", () => {
-  const row = (stroke: "forehand" | "backhand" | "volley_forehand" | "smash", missCount: number) => ({ stroke, missCount });
-  assert.equal(defaultFormStroke([row("backhand", 4), row("forehand", 0), row("smash", 9)]), "forehand");
-  assert.equal(defaultFormStroke([row("backhand", 1), row("volley_forehand", 3), row("smash", 3)]), "volley_forehand");
-  assert.equal(defaultFormStroke([row("backhand", 0), row("smash", 0)]), "backhand");
-  assert.equal(defaultFormStroke([]), null);
-});
-
-test("a form scale holds every value with a margin, on multiples of 5°, at least 20° wide", () => {
-  // Too narrow a range widens on both sides.
-  assert.deepEqual(formScale([12.4, 13]), { min: 5, max: 25, ticks: [10, 20] });
-  assert.deepEqual(formScale([3, 71]), { min: 0, max: 75, ticks: [0, 20, 40, 60] });
-  assert.deepEqual(formScale([178]), { min: 160, max: 180, ticks: [160, 170, 180] });
-  assert.equal(formScale([]), null);
-});
-
-test("the demo has both paths: misses as dots in every match, and one stroke with a band for both groups", () => {
-  const paths = matches.flatMap((m) => {
-    const page = demoShotPosePage(m.id, 0, 100_000)!;
-    return m.players.flatMap((player) => formAnalysis(page, player.id).rows.map((row) => ({ match: m.id, player: player.id, row })));
-  });
-  for (const m of matches) {
-    assert.ok(paths.some(({ match: id, row }) => id === m.id && row.features.trunkLean?.miss.kind === "dots" && row.features.trunkLean.miss.dots.length > 0), m.id);
-  }
-  const both = paths.filter(({ row }) => row.features.trunkLean?.success.kind === "band" && row.features.trunkLean.miss.kind === "band");
-  assert.deepEqual(both.map(({ match: id, player, row }) => [id, player, row.stroke]), [["demo-003", "A2", "forehand"]]);
-  assert.match(both[0].row.reading ?? "", /^ミスのときは体幹の傾きが約\d+°大きい傾向$/);
 });

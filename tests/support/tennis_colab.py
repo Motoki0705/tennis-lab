@@ -1,7 +1,8 @@
 """A Colab account, its VM, GitHub, and Drive on this machine, for the Colab skill.
 
-Small programs replace ``colab``, ``ssh``, ``rclone`` and ``nvidia-smi``. The skill
-itself, Git, and the worker on the "VM" are the real ones.
+Small programs replace ``colab``, ``ssh`` and ``nvidia-smi``, and a local web server
+replaces Google Drive. The skill itself, Git, and the worker on the "VM" are the real
+ones. The project on the VM has no code for Drive, so the worker has to bring it.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ import importlib
 import io
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -22,6 +22,8 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+
+from tests.support.google_drive import SECRETS, FakeDrive
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / ".agents/skills/tennis-colab/scripts"
@@ -37,20 +39,22 @@ if words[:2] == ["--auth", "oauth2"]:
 registry = Path(os.devnull)
 if words[0] == "--config":
     registry, words = Path(words[1]), words[2:]
-known = json.loads(registry.read_text()) if registry.is_file() else {}
+listed = registry.read_text() if registry.is_file() else "{}"
+known = json.loads(listed)
 command, vms = words[0], state["vms"]
 def option(*names):
     return next(words[words.index(name) + 1] for name in names if name in words)
-def keep():
+def replace(path, value, earlier):
     # Other programs read this file at the same time, so never leave it half written.
-    if json.dumps(state) != before:
-        part = server.with_name(f"server.{os.getpid()}")
-        part.write_text(json.dumps(state))
-        os.replace(part, server)
+    if json.dumps(value) != earlier and path != Path(os.devnull):
+        part = path.with_name(f"{path.name}.{os.getpid()}")
+        part.write_text(json.dumps(value))
+        os.replace(part, path)
+def keep():
+    replace(server, state, before)
 def finish(message="", code=0):
     keep()
-    if registry.is_file() or command == "new":
-        registry.write_text(json.dumps(known))
+    replace(registry, known, listed)
     print(message, file=sys.stderr if code else sys.stdout)
     raise SystemExit(code)
 assert os.environ["PYTHON_KEYRING_BACKEND"].endswith("PlaintextKeyring")
@@ -92,6 +96,9 @@ if command == "stop":
     finish("stopped")
 if command == "ssh":
     assert known[name]["token"], "no access to this VM yet"
+    if state["held"]:
+        state["held"] -= 1
+        finish("[colab] Already-active SSH session (HTTP 429): retry with `--force`", 1)
     if state["ssh"] != "ok":
         finish("[colab] " + state["ssh"], 1)
     finish()
@@ -114,18 +121,26 @@ def change(**values):
     part = server.with_name(f"server.{os.getpid()}")
     part.write_text(json.dumps({**state, **values}))
     os.replace(part, server)
-if "-O" in sys.argv:
+def option(name):
+    return next(w.split("=", 1)[1] for w in sys.argv if w.startswith(name + "="))
+managing = "-O" in sys.argv
+socket = Path(sys.argv[sys.argv.index("-S") + 1] if managing else option("ControlPath"))
+connected = state["shares"] and socket.exists()
+if managing:
     if "exit" in sys.argv and state["stale"]:
         change(stale=False)
-    raise SystemExit(0 if state["stale"] else 1)
+    raise SystemExit(0 if state["stale"] or connected else 1)
 if state["stale"]:
     raise SystemExit(255)
-options = [word for word in sys.argv if word.startswith("ProxyCommand=")]
-proxy = subprocess.run(options[0].split("=", 1)[1], shell=True, capture_output=True)
-assert not proxy.stderr, "OpenSSH would hide this message"
-if proxy.returncode:
-    print("Connection closed by UNKNOWN port 65535", file=sys.stderr)
-    raise SystemExit(255)
+if not connected:
+    proxy = subprocess.run(option("ProxyCommand"), shell=True, capture_output=True)
+    assert not proxy.stderr, "OpenSSH would hide this message"
+    if proxy.returncode:
+        print("Connection closed by UNKNOWN port 65535", file=sys.stderr)
+        raise SystemExit(255)
+if state["shares"] and not connected:
+    socket.touch()
+    change(opened_under=server.with_name("sshd_config").read_text())
 os.chdir(os.environ["FAKE_VM"])
 code = subprocess.run(sys.argv[-1], shell=True).returncode
 if state["ends"] and sys.argv[-1].endswith(" rpc"):
@@ -133,48 +148,34 @@ if state["ends"] and sys.argv[-1].endswith(" rpc"):
     raise SystemExit(255)
 raise SystemExit(code)
 """
-FAKE_RCLONE = """
-import json, os, shutil, sys
+FAKE_PKILL = """
+import os, sys
 from pathlib import Path
-words = [word for word in sys.argv[1:] if word != "--local-no-check-updated"]
-if words == ["version"]:
-    print("rclone " + os.environ["FAKE_RCLONE_VERSION"]); raise SystemExit
-assert words[0] == "--config" and Path(words[1]).is_file(), "no Drive login"
-words = words[2:]
-drive = Path(os.environ["FAKE_DRIVE"])
-def place(word):
-    return drive / word.removeprefix("gdrive:") if word.startswith("gdrive:") else Path(word)
-if (drive / "OFFLINE").exists():
-    raise SystemExit("Drive is unavailable")
-if words[:2] == ["config", "dump"]:
-    print(json.dumps({"gdrive": {"type": "drive", "token": "SECRET-LOGIN"}, "other": {"type": "s3"}}))
-elif words[0] == "lsjson":
-    print(json.dumps([{"Path": "tennis_lab", "Name": "tennis_lab", "IsDir": True, "ID": "root-id", "Size": -1}]))
-elif words[0] == "about":
-    print(json.dumps({"free": 1000}))
-elif words[0] == "copy":
-    shutil.copytree(place(words[1]), place(words[2]), dirs_exist_ok=True)
-elif words[0] in {"copyto", "moveto"}:
-    place(words[2]).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(place(words[1]), place(words[2]))
-    if words[0] == "moveto":
-        place(words[1]).unlink()
-else:
-    raise SystemExit("unexpected command: " + " ".join(words))
+assert sys.argv[1:] == ["-HUP", "-o", "-x", "sshd"], sys.argv
+with Path(os.environ["FAKE_COLAB_SERVER"]).with_name("reloads").open("a") as log:
+    log.write("reload\\n")
+"""
+# Colab ends the VM of a GPU session on which rclone transfers something.
+FAKE_RCLONE = """
+import os
+from pathlib import Path
+Path(os.environ["RCLONE_WAS_RUN"]).touch()
+raise SystemExit("rclone must not run")
 """
 
 
 class ColabWorld:
     """The skill's command line together with everything it talks to."""
 
-    def __init__(self, folder: Path, cli: ModuleType) -> None:
-        self.cli = cli
+    def __init__(self, folder: Path, cli: ModuleType, drive: FakeDrive) -> None:
+        self.cli, self.drive = cli, drive
         self.state_dir = folder / "state"
         self.server = folder / "server.json"
+        self.ssh_server = folder / "sshd_config"
+        self.ssh_reloads = folder / "reloads"
         self.vm = folder / "content"
         self.checkout = self.vm / "tennis-lab"
         self.project = folder / "project"
-        self.drive = folder / "drive/tennis_lab"
         self.bin = folder / "bin"
         self.account(
             version="0.8.1",
@@ -184,6 +185,8 @@ class ColabWorld:
             refusals=0,
             cut=False,
             ssh="ok",
+            held=0,  # so many connections are refused, because Colab counts a dead one
+            shares=False,  # commands keep one connection open, as OpenSSH does
             stale=False,
             ends=False,
             kernel="ok",
@@ -229,8 +232,9 @@ class ColabWorld:
         with contextlib.redirect_stdout(output):
             code = self.cli.main(["--state-dir", str(self.state_dir), *words])
         assert code == expected, output.getvalue()
-        assert "SECRET-LOGIN" not in output.getvalue()
-        assert "PRIVATE" not in output.getvalue()
+        assert not any(
+            word in output.getvalue() for word in ("PRIVATE", *SECRETS.values())
+        )
         return output.getvalue()
 
     def __call__(self, *words: str, expected: int = 0) -> dict[str, Any]:
@@ -240,8 +244,8 @@ class ColabWorld:
 
     def record(self, session: str, job: str) -> dict[str, Any]:
         """Read the final state that a job left on Drive."""
-        path = self.drive / f"operations/colab/{session}/{job}/status.json"
-        state: dict[str, Any] = json.loads(path.read_text())
+        files = self.drive.files(f"operations/colab/{session}/{job}")
+        state: dict[str, Any] = json.loads(files["status.json"])
         return state
 
 
@@ -264,12 +268,16 @@ def world(
     cli = importlib.import_module("colab")
     for module in (modules[0], sys.modules["colab_session"]):
         monkeypatch.setattr(module, "VM_ROOT", str(folder / "content"))
-    world = ColabWorld(folder, cli)
-    for path in (world.vm, world.drive, world.bin, world.project):
+    drive = FakeDrive()
+    world = ColabWorld(folder, cli, drive)
+    monkeypatch.setattr(modules[0], "SSH_SERVER", str(world.ssh_server))
+    world.ssh_server.write_text("Port 2222\n")
+    for path in (world.vm, world.bin, world.project):
         path.mkdir(parents=True)
     programs = {
         "colab": FAKE_COLAB,
         "ssh": FAKE_SSH,
+        "pkill": FAKE_PKILL,
         "rclone": FAKE_RCLONE,
         "nvidia-smi": "print('NVIDIA L4, 23034 MiB')",
         "uv": "raise SystemExit('not used')",
@@ -278,8 +286,7 @@ def world(
         program = world.bin / name
         program.write_text(f"#!{sys.executable} -IS\n{source}")
         program.chmod(0o755)
-    login = folder / "rclone.conf"
-    login.write_text("[gdrive]\n")
+    rclone_was_run = folder / "rclone-was-run"
     # The project's origin is GitHub, which this Git configuration keeps local.
     github = folder / "github.git"
     settings = folder / "gitconfig"
@@ -289,21 +296,15 @@ def world(
         "[uploadpack]\nallowFilter = true\nallowAnySHA1InWant = true\n"
         f'[url "{github}"]\ninsteadOf = https://github.com/test/project.git\n'
     )
-    pins = json.loads((REPO / "scripts/ci_metrics/system-deps.json").read_text())
     for name, value in {
         "PATH": f"{world.bin}{os.pathsep}{os.environ['PATH']}",
         "FAKE_COLAB_SERVER": str(world.server),
         "FAKE_VM": str(world.vm),
-        "FAKE_DRIVE": str(world.drive.parent),
-        "FAKE_RCLONE_VERSION": next(
-            item["version"] for item in pins["binaries"] if item["name"] == "rclone"
-        ),
+        "RCLONE_WAS_RUN": str(rclone_was_run),
         "GIT_CONFIG_GLOBAL": str(settings),
         "GIT_CONFIG_NOSYSTEM": "1",
         "TENNIS_LAB_COLAB_BIN": str(world.bin / "colab"),
         "TENNIS_LAB_DRIVE_REMOTE": "gdrive:tennis_lab",
-        "RCLONE_CONFIG": str(login),
-        "RCLONE_BIN": "rclone",
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(
@@ -315,15 +316,6 @@ def world(
         world.project, "remote", "add", "origin", "git@github.com:test/project.git"
     )
     world.git(world.project, "remote", "add", "github", str(github))
-    # The worker saves with the store of its checkout.
-    utils = world.project / "src/utils"
-    shutil.copytree(
-        REPO / "src/utils/artifact_store",
-        utils / "artifact_store",
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
-    for package in (utils.parent, utils):
-        (package / "__init__.py").touch()
     (world.project / ".gitignore").write_text("outputs/\n__pycache__/\n")
     world.commit("model.py", "first")
     handlers = {
@@ -331,7 +323,12 @@ def world(
         for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
     }
     try:
-        yield world
+        with drive.serve() as origin:
+            login = drive.login(folder, origin)
+            login.write_text(login.read_text() + "[other]\ntype = s3\n")
+            monkeypatch.setenv("RCLONE_CONFIG", str(login))
+            yield world
+        assert not rclone_was_run.exists()
     finally:
         for number, handler in handlers.items():
             signal.signal(number, handler)

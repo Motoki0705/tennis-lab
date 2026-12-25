@@ -80,6 +80,7 @@ class PLCSSceneMeta:
     num_cameras_sampled: int  # number of cameras generated for this scene
     num_cameras: int  # number of cameras stored for this scene
     court_coordinate_normalization: dict[str, Any]
+    position_target: str  # what position.npy stands for, see position_target.py
     track_instances: list[dict]
     motion_source_kind: str | None = None
     motion_source_id: str | None = None
@@ -101,6 +102,7 @@ class PLCSSceneMeta:
             "num_cameras_sampled": self.num_cameras_sampled,
             "num_cameras": self.num_cameras,
             "court_coordinate_normalization": self.court_coordinate_normalization,
+            "position_target": self.position_target,
             "track_instances": self.track_instances,
         }
         if self.motion_source_kind is not None:
@@ -130,6 +132,7 @@ class PLCSSceneMeta:
             num_cameras_sampled=data["num_cameras_sampled"],
             num_cameras=data["num_cameras"],
             court_coordinate_normalization=data["court_coordinate_normalization"],
+            position_target=data["position_target"],
             track_instances=data["track_instances"],
             motion_source_kind=data.get("motion_source_kind"),
             motion_source_id=data.get("motion_source_id"),

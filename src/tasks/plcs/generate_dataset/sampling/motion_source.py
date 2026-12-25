@@ -73,6 +73,7 @@ class PLCSMotionClip:
 
     The component arrays retain the source floating dtype and frame order. No
     resampling, truncation, normalization, or pose repair is performed here.
+    ``smplh_transl_m`` is the SMPL-H ``transl`` parameter, not a joint of the body.
     """
 
     source_path: str
@@ -83,7 +84,7 @@ class PLCSMotionClip:
     global_orient_axis_angle: FloatArray
     left_hand_pose_axis_angle: FloatArray
     right_hand_pose_axis_angle: FloatArray
-    root_translation_m: FloatArray
+    smplh_transl_m: FloatArray
     betas: FloatArray
     frame_count: int = field(init=False)
 
@@ -127,8 +128,8 @@ class PLCSMotionClip:
             shape_tail=(45,),
         )
         translation = _readonly_float_array(
-            self.root_translation_m,
-            name="root_translation_m",
+            self.smplh_transl_m,
+            name="smplh_transl_m",
             shape_tail=(3,),
         )
         frame_count = int(body.shape[0])
@@ -157,7 +158,7 @@ class PLCSMotionClip:
         object.__setattr__(self, "global_orient_axis_angle", global_orient)
         object.__setattr__(self, "left_hand_pose_axis_angle", left_hand)
         object.__setattr__(self, "right_hand_pose_axis_angle", right_hand)
-        object.__setattr__(self, "root_translation_m", translation)
+        object.__setattr__(self, "smplh_transl_m", translation)
         object.__setattr__(self, "betas", _readonly_betas(self.betas))
         object.__setattr__(self, "frame_count", frame_count)
 
@@ -201,7 +202,7 @@ class PLCSMotionClip:
             global_orient_axis_angle=pose_array[:, :3],
             left_hand_pose_axis_angle=pose_array[:, _LEFT_HAND_SLICE],
             right_hand_pose_axis_angle=pose_array[:, _RIGHT_HAND_SLICE],
-            root_translation_m=translation,
+            smplh_transl_m=translation,
             betas=cast(FloatArray, np.asarray(betas)),
         )
         reconstructed = clip.full_pose_axis_angle()

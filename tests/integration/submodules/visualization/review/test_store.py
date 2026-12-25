@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
+import cv2
 import numpy as np
 import pytest
 
@@ -10,8 +12,58 @@ from src.submodules.visualization.review.store import PoseReviewStore
 from src.tennis_scene.pipeline.components.people.pose_estimation import (
     PoseEstimationModule,
 )
-from tests.unit.submodules.visualization.review.conftest import replace_payload
+from src.utils.checksum import dual_sha256
+from tests.support.tennis_scene.match_store import move_into_match
+from tests.unit.submodules.visualization.review.conftest import (
+    publish_payload,
+    replace_payload,
+)
 from tests.unit.submodules.visualization.review.conftest import snapshot as snapshot
+
+
+def add_tracked_people(root: Path, person: int) -> None:
+    """Add the node with which a multi-view match names its people."""
+    observed = np.array([[[True], [False], [True], [True], [True]]])
+    skeleton: dict[str, np.ndarray] = {"positions": np.full((1, 5, 17, 3), 2.5, np.float32), "valid": np.ones((1, 5, 17), bool), "reasons": np.zeros((1, 5, 17), np.uint8)}
+    raw = {"camera_ids": ["cam0"], "size": [100, 80], "fps": 30.0, "uv_px": np.full((1, 5, 1, 17, 2), 40, np.float32), "confidence": np.full((1, 5, 1, 17), .9, np.float32), "observed": observed, "local_track_ids": np.array([[person]], np.int64), "boxes_xys": np.full((1, 5, 1, 3), 25, np.float32)}
+    people = {"raw": raw, "grouped": {"identities": np.array([person], np.int64)}, "skeleton": skeleton}
+    document: dict[str, Any] = json.loads((root / "scene.json").read_text())
+    document["artifacts"]["multiview_scene_inputs"] = publish_payload(root, "multiview_scene_inputs", "multiview_scene_inputs", 1, {"people": people}, {})
+    (root / "scene.json").write_text(json.dumps(document))
+
+
+def test_multiview_people_come_from_3d_tracking_and_not_from_the_camera_association(snapshot: Path) -> None:
+    replace_payload(snapshot, "player_association", lambda value: {**value, "player_ids": np.full_like(value["player_ids"], 3)})
+    with pytest.raises(ValueError, match="placement rows"):
+        PoseReviewStore(snapshot)
+    add_tracked_people(snapshot, 7)
+    store = PoseReviewStore(snapshot)
+    assert store.metadata()["people"] == [7] and store.metadata()["identity_policy"] == "multiview_3d_tracking"
+    frame = store.frame(7, "cam0", 0)
+    assert frame["observation"]["joints"][0] == pytest.approx([40, 40, .9]) and frame["observation"]["box"] == [25, 25, 25]
+    assert frame["joints_3d"][0] == [2.5, 2.5, 2.5] and frame["placement"]["root_valid"]
+    assert store.timeline(7, "cam0")["observed"] == [True, False, True, True, True]
+
+
+def test_recovered_body_outside_the_tracked_people_is_rejected(snapshot: Path) -> None:
+    add_tracked_people(snapshot, 5)
+    with pytest.raises(ValueError, match="not among the tracked people"):
+        PoseReviewStore(snapshot)
+
+
+def test_published_match_store_shows_its_own_images(snapshot: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    document = json.loads((snapshot / "scene.json").read_text())
+    video = document["source"]["videos"][0]
+    path = tmp_path_factory.mktemp("media") / "cam0.mp4"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"mp4v"), 30, (100, 80))
+    for _ in range(5):
+        writer.write(np.zeros((80, 100, 3), np.uint8))
+    writer.release()
+    video.update(path=str(path), sha256=dual_sha256(path))
+    (snapshot / "scene.json").write_text(json.dumps(document))
+    store = PoseReviewStore(move_into_match(snapshot, tmp_path_factory.mktemp("published") / "match_001"))
+    assert store.metadata()["cameras"][0]["media"] == "available"
+    assert store.image("cam0", 2).startswith(b"\xff\xd8")
 
 
 def test_unsampled_frame_keeps_dense_placement_and_does_not_use_nearest_input(snapshot: Path) -> None:

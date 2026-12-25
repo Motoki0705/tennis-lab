@@ -39,12 +39,11 @@ class SharedCourtAssembler:
     version: int = 1
 
     def assemble(self, context: AssemblyContext, artifacts: Mapping[str, Any]) -> SharedCourtInput:
-        self.artifact.bind(context.source)
         if context.camera_id is None:
             raise ValueError('Shared court requires an explicit camera')
         camera = context.camera_id
         return SharedCourtInput(context.source.video(camera), context.source.clip_id,
-                                self.artifact.cameras[camera], self.artifact.camera_digest(camera),
+                                self.artifact.cameras[camera], self.artifact.manifest['cameras'][camera],
                                 clip_report(self.artifact, camera, context.source.clip_id),
                                 drift_identity(self.artifact).get('camera_digests', {}).get(camera))
 

@@ -7,8 +7,10 @@
 `submit` は手元の投入スクリプトを SSH で送り、サーバー上で次の順に処理する。
 
 1. commit を GitHub から取得し、[環境の入力](environment.md#構築と再構築)が作業ルートの環境と同じことを確かめる。
-2. `runs/<run_id>/checkout` に worktree と submodule を作る（約30秒）。
-3. ジョブの監視役を LSF に投入し、最初の記録を Drive に保存する。
+2. 入力を取得した後もシステムディスクに 50 GB 以上の空きが残ることを確かめる。足りなければ `disk_low` で断る。
+   順番待ちの間に減ることもあるので、ジョブの開始時にも確かめる。
+3. `runs/<run_id>/checkout` に worktree と submodule を作る（約30秒）。
+4. ジョブの監視役を LSF に投入し、最初の記録を Drive に保存する。
 
 run ID は WSL 側で決めて送る。返事の前に接続が切れると、つながり次第、同じ run ID で成否を確かめる。
 30分たっても確かめられなければ `submission_unconfirmed` を返す。再投入せずに `status <run_id>` で調べる。
@@ -33,8 +35,8 @@ gpu キューで開始できるのは1スロットのジョブだけなので、
 | `TENNIS_MEIJI_IA_ROOT`、`TENNIS_MEIJI_IA_RUN_ID` | 作業ルートの絶対パスと run ID |
 | `RCLONE_CONFIG`、`TMPDIR` | サーバーの Drive 設定と、run 専用の一時ディレクトリ |
 
-一時ディレクトリはローカルディスクの `/tmp/$USER/<run_id>` にあり、終了時に消える。
-`TENNIS_MEIJI_IA_INPUT_DIR` もこの中にある。
+一時ディレクトリはシステムディスクの `/tmp/$USER/<run_id>` にあり、終了時に消える。
+`TENNIS_MEIJI_IA_INPUT_DIR` もこの中にある。サーバーは、`/tmp` で10日、`/var/tmp` で30日使われなかったファイルを消す。
 
 ## 入力
 
@@ -80,6 +82,8 @@ LSF を通さない利用もあり得るため、gpu キューのジョブは CU
 | `lost` | 記録は途中のままで、LSF のジョブは終わっている |
 | `unknown` | SSH に届かず、Drive の記録も10分以上更新されていない |
 
+共有ストレージが混んでいると、`preflight` に数分かかる。環境を10分以内に読めなければ `environment_timeout` で終わる。
+
 運用記録は Drive の `operations/meiji-ia/<session>/<run_id>/` とサーバーの `runs/<run_id>/record/` にあり、
 実行中は60秒ごとに更新される。中身は `status.json`、`command.sh`、`stdout.log`、`stderr.log`、`job.log` と、
 GPU の使用率、メモリ、電力の `gpu.csv`。`status.json`（`schema_version: 1`）の主な項目は次のとおり。
@@ -94,4 +98,19 @@ Drive への保存に失敗すると10分間は試し直し、それでも保存
 `usage` は `preflight` から終了までを数える。LSF の実行時間より1件あたり20秒ほど短い。
 
 `cancel` では、実行中のコマンドに INT、続いて TERM が送られる。約18秒で強制終了になるため、
-大きなログは末尾だけを `*.tail.log` に保存する。成果物は送らない。
+大きなログは末尾だけを `*.tail.log` に保存する。`--wall-minutes` の上限に達したときは、コマンドを止めて
+ログをすべて保存する。どちらも成果物は送らない。
+
+## 終わった後の片付け
+
+ジョブのプロセスがすべて終わると、LSF がサーバー側の片付けを始める。GPU の枠を返した後に動くので、
+次のジョブを待たせない。ふつうは2分以内に終わり、共有ストレージが混んでいると10分以上かかる。
+
+1. 監視役が強制終了されていたら、途中の記録を閉じて Drive に保存する。`bkill` なら `cancelled`、それ以外は
+   `failed`（`job_lost`）になる。
+2. 一時ディレクトリが残っていれば消す。
+3. 最後の記録が Drive にあり、worktree に未保存のファイルがなければ、worktree を消す。run の commit にないファイルと、
+   投入後に変わったファイルを未保存とみなす。`__pycache__` は数えない。
+
+worktree が残ったときは、`status <run_id>` の `worktree_kept` に理由と次の操作が出る。
+開始前に取り消した run は、`cancel` が同じ片付けを始める。`record/` と `result-files/` は消さない。

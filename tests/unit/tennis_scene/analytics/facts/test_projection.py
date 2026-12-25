@@ -30,6 +30,7 @@ from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReadin
 from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     DEFINITION_VERSION,
+    FITTED_DEFINITION_VERSIONS,
     LEGACY_BIN_VERSION,
 )
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
@@ -555,13 +556,14 @@ def test_fitted_zone_projects_all_boundary_candidates_without_a_prediction() -> 
     ((0.0, None, None), ["zero_precision"]),
     (None, []),
 ], ids=["time_sigma", "velocity_change", "both", "zero_precision", "legacy"])
+@pytest.mark.parametrize("version", FITTED_DEFINITION_VERSIONS)
 def test_trajectory_timing_hold_requires_the_actual_comparison(
-    values: tuple[float, float | None, float | None] | None, checks: list[str],
+    values: tuple[float, float | None, float | None] | None, checks: list[str], version: str,
 ) -> None:
     reason = "trajectory_time_unresolved"
     fields = ("precision_per_s", "time_sigma_s", "normalized_velocity_change")
     row = _serve_landing(contact_zone={"version": "contact_zone.v2", "zone": None, "missing_reason": reason})
-    row.update(definition_version=DEFINITION_VERSION, bin_version=BIN_VERSION)
+    row.update(definition_version=version, bin_version=BIN_VERSION)
     event = {"fit_missing_reason": reason, "fit": {"time_error_s": 0.042}}
     if values is not None:
         event["timing_comparison"] = dict(zip(fields, values, strict=True))
@@ -926,6 +928,26 @@ def test_landing_uses_the_diagonal_service_box_only_if_the_saved_side_is_unique(
             4,
             0.04,
         ]
+
+
+@pytest.mark.parametrize("version", FITTED_DEFINITION_VERSIONS)
+def test_fitted_landing_uses_the_diagonal_service_box_without_a_timing_window(version: str) -> None:
+    sequence = _sequence_fixture(service_court=_fact(None, "right"))
+    sequence["attempts"]["e1"] = {"frame": 20, "same_point": True, "facts": {}}
+    row = _serve_landing(
+        landing_context_reason="service_box_side_unknown",
+        service_box_line_call_candidates={"right": ["in"], "left": ["out_wide"]},
+    )
+    row.update(definition_version=version, bin_version=BIN_VERSION)
+    ledger = _ledger(
+        points=[_point()],
+        ball_events=[_event(point_id=1)],
+        match_sequence_points=[sequence],
+        court_net_profiles=[{"id": 5, **TENNIS_ITF_STANDARD.to_record()}],
+        shot_geometry_features=[row],
+    )
+    fact = _record(ledger, "landing_result", 9)
+    assert fact.prediction is not None and fact.prediction.value == "in"
 
 
 def _serve_view(

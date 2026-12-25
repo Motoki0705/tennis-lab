@@ -52,15 +52,22 @@ def test_manifest_hashes_the_selected_match_and_is_reproducible(
     assert float(scene.ball_uv[1, 2, 0]) == 0.875
 
 
-def test_manifest_rejects_changed_component_bytes_even_on_generation(
-    reconstructed_match: MatchLayout,
+@pytest.mark.parametrize(
+    "changed,message",
+    [
+        ("components/court/*/*.npy", "Component array checksum mismatch"),
+        ("**/scene.npz", "Scene export scene path/checksum mismatch"),
+        ("**/scene.metadata.json", "Scene export metadata path/checksum mismatch"),
+    ],
+)
+def test_manifest_rejects_changed_bytes_even_on_generation(
+    reconstructed_match: MatchLayout, changed: str, message: str
 ) -> None:
     root = reconstructed_match.clip_scene_dir("clip_012")
-    array = next((root / "components/court").glob("*/*.npy"))
-    with array.open("ab") as stream:
+    with next(root.glob(changed)).open("ab") as stream:
         stream.write(b"changed")
 
-    with pytest.raises(ValueError, match="Component array checksum mismatch"):
+    with pytest.raises(ValueError, match=message):
         generate_match_manifest(reconstructed_match.root)
     assert not reconstructed_match.manifest_json.exists()
 

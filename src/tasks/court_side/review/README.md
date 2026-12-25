@@ -16,7 +16,7 @@ dataset体系と実データの調査・画像は [Dataset Review Issue #1006](h
   --port 8899
 ```
 
-`--store` は `scene.json` を持つdirectoryです。`--diagnostics` と `--comparison-store` は省略できます。
+`--store` は `scene.json` を持つdirectoryです。公開済みの試合の `clips/clip_NNN/scene` も指定できます。`--diagnostics` と `--comparison-store` は省略できます。
 比較storeは独立した観測セットとしてselectorに表示し、frame別costを他のセットへ流用しません。
 HTTPは127.0.0.1にbindし、dataset/注釈/storeへの書込APIは持ちません。
 GPU、モデルload/推論、side scoring、benchmark、人物処理を実行しません。

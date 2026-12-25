@@ -295,6 +295,14 @@ remain available to `metrics evidence`. For older statistics through v20, regene
 the required readings and use the new v21 IDs for evidence and the Web reader.
 Regenerate reviewed best estimates made before the server-conflict and out-subtype
 evidence fixes. Only their estimation fingerprint changes.
+Best estimates of any mode made before missing speeds came from the outgoing flight
+also use contacts from `s4_geometry.v5` or older. Renew the geometry first, because
+`metrics generate` alone would combine the old contacts with the new speed rule. Rerun
+`geometry` on an annotated ingest or reingest the Auto observations. For a reviewed
+sequence, rerun `positioning` and `shot-pose` next, since both pin the geometry. Then
+generate both readings.
+Best estimates made before the practical miss rates counted net errors only need
+`metrics generate --best-estimate` again.
 Republish the Web summary after regeneration.
 
 The best-estimate rules apply when binding statistics. The published annotations and
@@ -323,12 +331,15 @@ the evidence rows stay intact.
   same court and service box. Use the centre for serve thirds and project an
   outside landing to the nearest point in the diagonal half for course only.
   A net stop excludes the shot from landing metrics, including serve course.
-- Use the best rejected paired fit for a residual hold. Use the annotated frame
+- Use the best rejected paired fit when its residual is too large or its two
+  flights miss each other. Use the annotated frame
   for unresolved timing and the annotated bounce at ball radius for unresolved
   ground contact. At a coverage cut, fit across the cut with the original 3D
   validity mask, then interpolate if that fit fails. Interpolate missing heights
-  and unassigned height bins between the bracketing observations. Estimate a
-  missing speed from their 3D displacement divided by elapsed time.
+  and unassigned height bins between the bracketing observations. Take a missing
+  speed from the outgoing flight of the rejected fit or of the fit across the cut.
+  Without either, divide the 3D displacement between the bracketing observations
+  by the elapsed time.
 - Follow annotation order when timing windows overlap. Interpolate only missing
   3D positions. Keep the measured bounce centre when a gap occurred earlier in
   flight. Record a position interpolation separately from the chosen annotation
@@ -339,6 +350,20 @@ the evidence rows stay intact.
   of the final flight arc, after any net touch. Use constant horizontal velocity
   and gravity of 9.81 m/s² until the ball centre reaches the radius. Keep the
   hold if the samples lack point attribution or no future ground crossing exists.
+- Count every shot with a known result in the practical values of the shot error rates.
+  The next contact shows a legal shot. It counts from the same side too, because the
+  annotation can lack the opponent's contact. It shows nothing if the review names the
+  earlier shot as the one that lost the point. It also shows nothing if S4 saw the ball
+  stop in the net or bounce on the hitter's court and the contact is on that side.
+  A net stop, an own-court bounce or a reviewed miss shows a miss. A point that ended
+  unreturned shows that its last shot was legal. A ball in the net never lands, so line
+  calls alone would leave net errors out of every rate. How often these routes find a
+  result depends on the result itself, so the value of the cell still excludes them and
+  gives a range. The practical estimate reports them as `unverified_estimate`, like a
+  reading with a fact policy.
+  One bias remains and lowers these rates. If the ending of a point is unresolved, its
+  earlier shots count as legal, but the last shot, which is often the miss, stays unknown.
+  Read `unknown_count` with the rate.
 - For a held hitter, use the highest scored S2 candidate, including a root-only
   observation. Resolve the global ID from the nearest identified interval of the
   same track in the clip. Use the closest stable roster containing that player
@@ -681,7 +706,7 @@ Meiji defaults to `soft_tennis_standard` with a flat 1.07 m tape and 0.033 m bal
 
 #### Event localization and uncertainty
 
-`s4_geometry.v5` searches for a common position of two free flights around each labelled or detected event. Each candidate splits the samples at a subframe time. The fit uses about 0.10 seconds of observations per side, with at least three valid samples on each side. Adjacent events limit the support and breaks in event coverage cut it. The fit uses the local second-order expansion of the [shared force model](../../utils/physics/ball/dynamics.py), including gravity and quadratic drag. The drag coefficients are 0.035 m⁻¹ for soft tennis and 0.018 m⁻¹ for tennis. Both flights share a fitted time and use separate velocities at the contact. The outgoing velocity gives the reported speed and heading. Racket hits require a measurable velocity change. Ground impacts require a descending flight followed by an ascending flight and use the ball radius as the ball-centre height.
+`s4_geometry.v6` searches for a common position of two free flights around each labelled or detected event. Each candidate divides the observed samples in two. The candidates are ranked by how well their two flights explain the same samples: the search interval and about 0.10 seconds on either side of it. Ranking each candidate on its own neighbouring samples would favour a smooth stretch before or after the contact. The best candidate is then measured with about 0.10 seconds of observations per side, with at least three valid samples on each side and at most two missing samples between the sides. If it lacks this support or fails the checks below, the event is held. A lower-ranked candidate does not replace it. Adjacent events limit the support and breaks in event coverage cut it. These limits leave two exceptions. A break inside the search interval gives the candidates on its two sides different samples, so a smooth flight on one side can outrank the contact on the other and hold the event. A contact with fewer than three samples up to a limit has no candidate, and a neighbouring one can be saved in its place. The fit uses the local second-order expansion of the [shared force model](../../utils/physics/ball/dynamics.py), including gravity and quadratic drag. The drag coefficients are 0.035 m⁻¹ for soft tennis and 0.018 m⁻¹ for tennis. Both flights share a fitted time and use separate velocities at the contact. The outgoing velocity gives the reported speed and heading. Racket hits require a measurable velocity change. Ground impacts require a descending flight followed by an ascending flight and use the ball radius as the ball-centre height.
 
 The fitter checks sample residuals, separation of the two flights, the timing constraint and, for a bounce, the height near the ground. Failure reasons travel with the original event and any rejected candidate. For successful fits, `quality_json.contact.fit` and `quality_json.first_bounce_evidence.fit` record the subframe time, XYZ, axis-wise error, the two sample windows, their residuals, and the time from their closest observations. The axis errors combine regression uncertainty at impact, motion over the timing error and disagreement between the two flights. Clipping a fitted time to the outer search boundary adds the clipped time shift to the timing error. At a bounce the axis errors also cover the horizontal change from projecting each flight independently to ball-centre height when that crossing is in the search interval. The estimated time and coordinates are stored in the S4 columns. Frame columns retain the original event anchors. A contact with an unresolved fit carries its event time as the row's timeline anchor and a NULL position. `observed` means the fit used measured 3D support throughout. `estimated` means at least one supporting sample was estimated.
 
@@ -691,7 +716,7 @@ The first eligible bounce before another hit supplies landing geometry. A self-c
 
 The net-plane crossing remains a separate observation from consecutive valid frames. Exact-plane samples require a transition between opposite sides. A run of exact zeros records the first sampled entry. The first crossing towards the opponent is primary. Its time since contact requires a fitted contact time. The absolute crossing time remains available independently. A closed, fully observed arc can confirm no crossing. Coverage gaps and open clip tails can leave crossings unknown. Excluded contacts end shot attribution.
 
-Old rows from `s4_geometry.v2` through `s4_geometry.v4` are read with `s4_bins.v2` and their saved timing-window decisions. The statistics and fact ledger require one bin version per match generation and one supported S4 row per event. Re-extract the pinned annotation run or reingest Auto observations to create `s4_geometry.v5`, then generate the statistics again. Re-extraction replaces the derived S4 rows atomically.
+Old rows from `s4_geometry.v2` through `s4_geometry.v4` are read with `s4_bins.v2` and their saved timing-window decisions. `s4_geometry.v5` ranked each candidate time on its own neighbouring samples. Its rows have the fields of `s4_geometry.v6` and are read in the same way. The statistics and fact ledger require one bin version per match generation and one supported S4 row per event, and reject a match with both v5 and v6 rows. Re-extract the pinned annotation run or reingest Auto observations to create `s4_geometry.v6`, then generate the statistics again. Re-extraction replaces the derived S4 rows atomically. The Auto input digest includes the S4 version, so reingesting the same observations starts a new run and keeps the old one.
 
 Statistics use the fitted S4 landing and its error interval for geometric line calls. The [point rules](point_outcome/README.md#inputs-and-rule-evidence) judge landings using observed positions in the bounce timing window and flight bounds. These methods can disagree on the same landing.
 
@@ -1127,6 +1152,59 @@ that differ from the attributed global player. Group summaries come from
 `shot_pose_groups` and are computed when a row is read. They cover a player,
 stroke and outcome, and each miss kind separately. Quartiles require five
 measured shots from five points.
+
+### Measure where the ball was met
+
+[`contact_form.v1`](contact_form.py) joins two saved results when a row is
+read: the ball at the fitted contact time of the `s4_geometry.v6` shot
+geometry, and the hips of the `shot_pose.v1` skeleton window. Nothing is
+stored, so a change of definition needs no extraction.
+
+| Measure | Rule |
+|---|---|
+| `height_m` | Height of the ball centre at the fitted contact time. |
+| `front_m` | Ball ahead of the hip midpoint, towards the net. Negative behind the hips. |
+| `side_m` | Distance of the ball from the hip midpoint along the net. |
+| `speed_mps`, `forward_speed_mps` | Horizontal speed of the hip midpoint, and its part towards the net. |
+
+The hip midpoint and its velocity come from a quadratic fit over ±0.10 s
+around the fitted contact. Both hips must pass the joint gates in at least 80%
+of the frames of that window. A contact without an accepted fit keeps the
+reason of the fit (`fit_missing_reason`), and is not replaced by the annotated
+frame. A fit below the ground is held as `contact_below_ground`.
+
+Which measures are reliable enough to show was decided by comparing disjoint
+camera pairs in
+[the contact form study](../../../knowledge/runs/run-meiji-contact-form/README.md).
+The hip speed of a serve is not, so a reader must hold it with
+`hip_speed_missing_reason()`.
+
+### Store the replay motion of the bodies
+
+Upgrade to revision `0021_clip_body_motion`. `body-motion` reads the pinned
+SceneResult v5 archives and stores one `body_motion.v1` row per clip in
+`clip_body_motions`. `match-build` runs it after `identity` in every mode.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics body-motion \
+  --match-directory "$match" --manifest-sha256 "$manifest" \
+  --owner-team "$OWNER_TEAM_ID" --ingest-run "$INGEST_RUN_ID"
+```
+
+A row holds what a skinned SMPL body needs to repeat the scene: the pelvis
+position in the court, the pelvis rotation in the court, 21 joint rotations,
+the mask of frames with a placed body, and the triangulated ball. `tracks_json`
+adds each track's placement scale and bone offsets, which come from the SMPL-X
+model at `--body-model` (the one GVHMR reads). Both are null for a track that
+the scene placed on no frame. No shape coefficient, mesh or model weight is stored.
+The values are the ones the scene renderer uses, rounded to 1 mm for the
+pelvis, 2 mm for the ball and 1/4096 rad for rotations.
+
+The [block layout](body_motion.py) is the wire format of the Web API, so a
+point or a shot is cut without reading an archive. `motion_sha256` covers the
+uncompressed block, and a repeated extraction must match it. Motion is not a
+statistics input. It is left out of `export` and `query`, which list readable
+records. A clip of 700 frames takes about 150 KB.
 
 ### Use S4 line calls in GT rates
 

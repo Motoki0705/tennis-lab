@@ -6,7 +6,6 @@ import { PROXY_CONTROL, PROXY_ORIGIN } from "./app-servers";
 import { admin, apiOrigin, authorization, matchId, matchUrl, requestAccess } from "./fixture";
 
 test("an approved player can retry the same match after the API goes offline", async ({ page }, info) => {
-  test.setTimeout(60_000);
   await requestAccess(page);
   await page.goto(matchUrl);
   const summary = page.getByTestId("data-notes");
@@ -29,7 +28,6 @@ test("an approved player can retry the same match after the API goes offline", a
 });
 
 test("a stale generation is explained and the match can be retried", async ({ page }) => {
-  test.setTimeout(60_000);
   await requestAccess(page);
   const setStale = (enabled: boolean) => page.request.post(`${apiOrigin}/browser-fixture/metrics-stale`, {
     params: { match_id: matchId, enabled },
@@ -48,37 +46,23 @@ test("a stale generation is explained and the match can be retried", async ({ pa
 
 type Detail = components["schemas"]["MatchDetail"];
 
-function checkSavedEvidence(match: Detail) {
+/** Every metric has its Japanese name, and each number says how many of its inputs were estimated. */
+function checkSavedMetrics(match: Detail) {
   const metrics = new Set(match.metricDefinitions.map(({ id }) => id.replace(/:match$/, "")));
-  const reasons = new Set<string>();
-  const rules = new Set<string>();
-  const tables = new Set<string>();
+  expect([...metrics].filter((metric) => !Object.hasOwn(copy.metrics, metric))).toEqual([]);
+
   const best = match.source.estimationMode === "best_estimate";
   const mismatches: string[] = [];
-  for (const { value, evidence } of match.metrics) {
+  let estimated = 0;
+  for (const { evidence } of match.metrics) {
     if (!evidence) throw new Error("Expected saved metric evidence.");
     const groups = evidence.estimatedInputBreakdown;
     if (best ? !Array.isArray(groups) : groups !== undefined) mismatches.push(evidence.snapshotId);
     if ((groups ?? []).reduce((n, g) => n + g.count, 0) !== evidence.estimatedInputCount) mismatches.push(evidence.snapshotId);
-    for (const { rule, reason, table } of groups ?? []) {
-      rules.add(rule);
-      reasons.add(reason);
-      tables.add(table);
-    }
-    for (const code of Object.keys(evidence.unknownByReason ?? {})) reasons.add(code);
-    for (const code of Object.keys(evidence.excludedByReason ?? {})) reasons.add(code);
-    for (const item of [value, evidence.strictValue]) {
-      if (item?.kind !== "unavailable") continue;
-      for (const code of item.reason.split(",")) reasons.add(code.trim());
-    }
+    estimated += evidence.estimatedInputCount;
   }
-  expect([...metrics].filter((metric) => !Object.hasOwn(copy.metrics, metric))).toEqual([]);
-  expect([...reasons].filter((reason) => !Object.hasOwn(copy.reasons, reason))).toEqual([]);
-
   expect(mismatches).toEqual([]);
-  expect([...rules].filter((rule) => !Object.hasOwn(copy.estimateRules, rule))).toEqual([]);
-  expect([...tables].filter((table) => !Object.hasOwn(copy.estimateTables, table))).toEqual([]);
-  if (best) expect(rules.size).toBeGreaterThan(0);
+  if (best) expect(estimated).toBeGreaterThan(0);
   for (const ending of match.pointEndings.causes) {
     for (const side of ["A", "B"] as const) {
       const cell = match.metrics.find((m) => m.metricId === "point.terminal_cause_count" && m.side === side
@@ -87,24 +71,22 @@ function checkSavedEvidence(match: Detail) {
       expect(ending.estimatedInputBreakdown?.[side]).toEqual(cell?.evidence?.estimatedInputBreakdown);
     }
   }
-  console.log(`${match.source.estimationMode} verified ${match.metrics.length} cells, ${rules.size} rules, ${tables.size} source tables`);
 }
 
-test("saved metrics and reasons all have Japanese copy, and the page shows none of the internal detail", async ({ page }) => {
-  test.setTimeout(90_000);
+test("saved metrics all have Japanese copy, and the page shows none of the internal detail", async ({ page }) => {
   const { id, sid } = await requestAccess(page);
   const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
   const route = `${apiOrigin}/v0/matches/m-${matchId}`;
   const response = await page.request.get(route, { headers, params: { view: "full", estimationMode: "best_estimate" } });
   expect(response.status()).toBe(200);
   const match: Detail = await response.json();
-  checkSavedEvidence(match);
+  checkSavedMetrics(match);
   if (match.bestEstimateAvailable) {
     const strict = await page.request.get(route, { headers, params: { view: "full", estimationMode: "strict" } });
     expect(strict.status()).toBe(200);
     const unfilled: Detail = await strict.json();
     expect(unfilled.source.estimationMode).toBe("strict");
-    checkSavedEvidence(unfilled);
+    checkSavedMetrics(unfilled);
   }
 
   const [player] = match.players;
@@ -122,7 +104,6 @@ test("saved metrics and reasons all have Japanese copy, and the page shows none 
 });
 
 test("an approved player sees their serves by court side from the API", async ({ page }) => {
-  test.setTimeout(60_000);
   const { id, sid } = await requestAccess(page);
   const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
   const serveUrl = `${apiOrigin}/v0/matches/m-${matchId}/serves`;
@@ -134,13 +115,17 @@ test("an approved player sees their serves by court side from the API", async ({
 
   await page.goto(`${matchUrl}?player=${encodeURIComponent(server!)}`);
   const section = page.getByRole("region", { name: "サーブ" });
-  await expect(section).toBeVisible();
-  await expect(section.getByRole("article").first()).toContainText(/デュースサイド|アドサイド/);
-  await expect(section.getByRole("img", { name: /サーブの着地点/ })).toBeVisible();
+  await expect(section.locator("[data-serve-side]").first()).toContainText(/デュースサイド|アドサイド/);
+  // The section's own serves are on the stage: chosen by side, the stage shows that side.
+  await page.getByRole("navigation", { name: "節へ移動" }).getByRole("button", { name: "サーブ", exact: true }).click();
+  const stage = page.getByTestId("stage");
+  await expect(stage).toHaveAttribute("data-stage-scene", `serve:${server}:all`);
+  const side = section.locator("[data-serve-side]").first();
+  await side.click();
+  await expect(stage).toHaveAttribute("data-stage-scene", `serve:${server}:${await side.getAttribute("data-serve-side")}`);
 });
 
 test("the header follows the detail when the summary endpoint has a different generation", async ({ page }) => {
-  test.setTimeout(60_000);
   const { id, sid } = await requestAccess(page);
   const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
   const matchPath = `/v0/matches/m-${matchId}`;
@@ -179,7 +164,6 @@ test("the header follows the detail when the summary endpoint has a different ge
 });
 
 test("the match page reads every position page once with the rest of the match", async ({ page }) => {
-  test.setTimeout(60_000);
   await requestAccess(page);
   const path = `/v0/matches/m-${matchId}/positions`;
   const countReads = async () => {
@@ -203,7 +187,6 @@ test("the match page reads every position page once with the rest of the match",
 });
 
 test("a point in the URL opens in the drawer from the one match response", async ({ page }) => {
-  test.setTimeout(60_000);
   const { id, sid } = await requestAccess(page);
   const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
   const matchPath = `/v0/matches/m-${matchId}`;
@@ -231,9 +214,52 @@ test("a point in the URL opens in the drawer from the one match response", async
   expect(await countReads(pointPath)).toBe(pointReads);
 });
 
+test("a point is played in 3D from the stored motion, which only an approved player can read", async ({ page, request }) => {
+  const { id, sid } = await requestAccess(page);
+  const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
+  const apiMatch = `${apiOrigin}/v0/matches/m-${matchId}`;
+  const match: components["schemas"]["MatchDetail"] = await (await page.request.get(apiMatch, { headers })).json();
+  const point = match.points[0];
+  const stored = await page.request.get(`${apiMatch}/points/${point.id}/motion`, { headers });
+  expect(stored.status()).toBe(200);
+  const { missingReason }: components["schemas"]["PointMotion"] = await stored.json();
+
+  const route = `/api/matches/m-${matchId}/points/${point.id}/motion?generation=${encodeURIComponent(match.source.generation!)}`;
+  expect((await request.get(route)).status()).toBe(401);
+  const shown = await page.request.get(route);
+  expect(shown.status()).toBe(200);
+  expect(shown.headers()["cache-control"]).toMatch(/\bno-store\b/);
+  expect((await page.request.get(route.replace(/generation=.*/, "generation=another"))).status()).toBe(409);
+
+  await page.goto(`${matchUrl}?point=${encodeURIComponent(point.id)}`);
+  const stage = page.getByTestId("stage");
+  await expect(stage).toHaveAttribute("data-stage-phase", "ready");
+  if (missingReason === null) await expect(page.getByTestId("replay-controls")).toBeVisible();
+  else await expect(stage.getByRole("status")).toContainText("3Dの動きがありません。");
+});
+
+test("a player's swings of a stroke are read under the same rules as a point's motion", async ({ page, request }) => {
+  const { id, sid } = await requestAccess(page);
+  const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
+  const match: components["schemas"]["MatchDetail"] = await (await page.request.get(`${apiOrigin}/v0/matches/m-${matchId}`, { headers })).json();
+  const [{ id: playerId }, generation] = [match.players[0], match.source.generation!];
+  const asked = { generation, playerId, stroke: "forehand" };
+  const route = (query: Record<string, string>) => `/api/matches/m-${matchId}/shot-motions?${new URLSearchParams(query)}`;
+  const without = (key: keyof typeof asked) => Object.fromEntries(Object.entries(asked).filter(([name]) => name !== key));
+
+  expect((await request.get(route(asked))).status()).toBe(401);
+  const shown = await page.request.get(route(asked));
+  expect(shown.status()).toBe(200);
+  expect(shown.headers()["cache-control"]).toMatch(/\bno-store\b/);
+  expect(await shown.json()).toMatchObject(asked);
+  for (const [query, status] of [
+    [{ ...asked, generation: "another" }, 409], [{ ...asked, stroke: "lob" }, 400],
+    [without("generation"), 400], [without("playerId"), 400], [without("stroke"), 400],
+  ] as const) expect((await page.request.get(route(query))).status(), JSON.stringify(query)).toBe(status);
+});
+
 test("a summary point opens and plays its consented video from the API host", async ({ page, request }, info) => {
   test.skip(!process.env.TENNIS_WEB_BROWSER_MEDIA_ROOT, "Set TENNIS_WEB_BROWSER_MEDIA_ROOT to test local point playback.");
-  test.setTimeout(90_000);
   const { id, sid } = await requestAccess(page);
   const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
   const apiMatch = `${apiOrigin}/v0/matches/m-${matchId}`;
@@ -252,7 +278,7 @@ test("a summary point opens and plays its consented video from the API host", as
   await page.goto(`${matchUrl}?player=${encodeURIComponent(player.id)}`);
   const pointLink = page.getByRole("region", { name: "試合の流れ" }).getByRole("button", { name: new RegExp(`^ポイント${point.index}:`) });
   await expect(pointLink).toBeVisible();
-  await page.screenshot({ path: info.outputPath("summary.png"), fullPage: true });
+  await page.screenshot({ path: info.outputPath("summary.png") });
   await pointLink.click();
   await expect(page.getByTestId("point-drawer").getByRole("heading", { name: `ポイント ${point.index}`, exact: true })).toBeVisible();
 

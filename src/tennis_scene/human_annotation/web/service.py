@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from typing_extensions import TypedDict
 
 from src.tennis_scene.human_annotation.project import (
+    IDENTIFIER_PATTERN,
     Clip,
     HumanAnnotationProject,
     MatchSettings,
@@ -64,8 +65,12 @@ class RevisionConflict(ValueError):
 
 
 class EditPreview(TypedDict):
+    """Consequences for other clips that a person may want to confirm."""
+
     revision: int
-    changed_clips: int
+    # Entered counts that would be recalculated. Tentative fill-ins are not
+    # listed: replacing them is the normal result of scoring the clip before.
+    changed_clips: list[str]
     broken_chain_clips: list[str]
 
 
@@ -186,9 +191,16 @@ class Editor:
             else:
                 index = candidate.clip_index_by_name(request.name or "")
                 clip = candidate.clips[index]
+                name = request.new_name or clip.name
+                if any(other.name == name for other in candidate.clips if other is not clip):
+                    raise ValueError(f"「{name}」という名前のクリップがすでにあります。")
+                if IDENTIFIER_PATTERN.fullmatch(name) is None:
+                    raise ValueError(
+                        "クリップの名前には半角の英数字と . _ - を使ってください（先頭は英数字）。"
+                    )
                 candidate.clips[index] = replace(
                     clip,
-                    name=request.new_name or clip.name,
+                    name=name,
                     key=clip.clip_key,
                     start_sec=request.start_sec,
                     end_sec=request.end_sec,
@@ -212,15 +224,18 @@ class Editor:
                 and request.new_name
             ):
                 already_broken.add(request.new_name)
-            changed_clips = 0
+            changed_clips: list[str] = []
             if request.action in {"set_score", "set_match"}:
-                changed_clips = sum(
-                    old.score != new.score
+                changed_clips = [
+                    old.name
                     for old, new in zip(
                         self.project.clips, candidate.clips, strict=True
                     )
-                    if request.action != "set_score" or old.name != request.name
-                )
+                    if old.score is not None
+                    and old.score.status not in ("auto", "not_point")
+                    and old.score != new.score
+                    and (request.action != "set_score" or old.name != request.name)
+                ]
             return {
                 "revision": self.revision,
                 "changed_clips": changed_clips,
