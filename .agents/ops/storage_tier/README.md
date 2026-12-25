@@ -76,6 +76,9 @@ That archive is outside storage-tier discovery.
 
 `unmanaged_data_links` lists the allowed D: references to E: in
 [config.toml](config.toml). Dataset, resident and reference boundaries must be disjoint.
+Matches from `match_002` on keep their videos only on E:. To add one, create its
+directory on E:, declare it here, and link it under `matches/` on D: once the
+configuration is deployed.
 
 Each present reference must be a symlink whose text is the **absolute, exact**
 `Config.mirror / relative_path`; relative or alternate spellings are rejected.
