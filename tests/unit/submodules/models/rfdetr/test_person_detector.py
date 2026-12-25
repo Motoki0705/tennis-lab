@@ -1,5 +1,6 @@
 """RF-DETR-L shape, preprocessing and score semantics without vendor weights."""
 
+from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
@@ -41,26 +42,41 @@ def test_batch_preserves_per_image_size_rgb_order_and_tail(tmp_path: Path, monke
     assert [result.scores.tolist() for result in results] == [[.5], [.5], [.5]]
 
 
-@pytest.mark.skipif(torch.backends.cpu.get_cpu_capability() == "DEFAULT",
-                    reason="torchvision rounds differently on a CPU without AVX2")
+# The values that torchvision gave when it prepared the pictures, with the CUDA build of
+# torch on a CPU with AVX2 or AVX-512. The CPU-only build of torch rounds differently.
+_REFERENCE_SHA256 = {
+    (1080, 1920): "8e70ce4db5f1142d58af84de73f665a53f1cc0e03787592a745fefbd87bf40a7",
+    (300, 500): "df9afb7dbfa9166a82767881c7c963d31c06db9877e1bf06b83f98b0cbb769e6",
+    (8, 16): "f719b6eb56e75b093e454cd9dee7255e6d8bee4cabc04ac3d2b548aeaa9d7036",
+}
+
+
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.cuda)])
-@pytest.mark.parametrize("shape", [(1080, 1920), (300, 500), (8, 16)], ids=str)
+@pytest.mark.parametrize("shape", _REFERENCE_SHA256, ids=str)
 def test_square_resize_has_the_exact_values_of_the_reference_preprocessing(
     shape: tuple[int, int], device: str, rng: np.random.Generator,
 ) -> None:
     """The model input, and so every detection, stays the one torchvision produced."""
     frame = rng.integers(0, 256, (*shape, 3), dtype=np.uint8)
+    pixels = rf.SquareResize(*shape, torch.device(device))(torch.from_numpy(frame).to(device))
+    assert pixels.is_contiguous()
+    assert sha256(pixels.cpu().numpy().tobytes()).hexdigest() == _REFERENCE_SHA256[shape]
+
+
+@pytest.mark.skipif(torch.version.cuda is None or torch.backends.cpu.get_cpu_capability() == "DEFAULT",
+                    reason="this build of torch, or this CPU, rounds differently")
+@pytest.mark.parametrize("shape", _REFERENCE_SHA256, ids=str)
+def test_the_reference_values_are_those_of_torchvision(shape: tuple[int, int], rng: np.random.Generator) -> None:
+    frame = rng.integers(0, 256, (*shape, 3), dtype=np.uint8)
     threads = torch.get_num_threads()
-    torch.set_num_threads(2)
+    torch.set_num_threads(2)  # a single one takes a path of its own
     try:
         rgb = tvf.to_tensor(frame[..., ::-1].copy())
         reference = tvf.normalize(tvf.resize(rgb, [704, 704], antialias=False),
                                   [0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
     finally:
         torch.set_num_threads(threads)
-    pixels = rf.SquareResize(*shape, torch.device(device))(torch.from_numpy(frame).to(device))
-    assert pixels.is_contiguous()
-    torch.testing.assert_close(pixels.cpu(), reference, rtol=0, atol=0)
+    assert sha256(reference.numpy().tobytes()).hexdigest() == _REFERENCE_SHA256[shape]
 
 
 def test_decode_ranks_query_class_globally_before_selection() -> None:
