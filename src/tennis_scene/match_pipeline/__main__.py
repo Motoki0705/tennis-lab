@@ -70,6 +70,7 @@ from .ai_annotation import (
     materialize_events,
 )
 from .carry_over import CarriedMatch
+from .clip_encoder import ENCODERS, clip_encoder
 from .clip_stages import ClipStages
 from .deadline import (
     WORKER_FD,
@@ -308,6 +309,7 @@ def _run(
                 "width": settings.width,
                 "height": settings.height,
                 "crf": settings.crf,
+                "encoder": args.export_encoder,
             },
         }
         if carried is None:
@@ -370,16 +372,17 @@ def _run(
                 players_per_side=args.players_per_side,
                 parallel=args.annotation_parallel,
             ) as annotate:
-                for plan in media_plans(output, settings):
-                    name = plan.clip_name
-                    state.run(
-                        f"media/{name}",
-                        partial(export_media, plan, settings, workspace),
-                    )
-                    (exported[name],) = prepare_video_inputs(
-                        output.root, [output.clip_id(name)]
-                    )
-                    annotate(exported[name])
+                with clip_encoder(args.export_encoder, cuda_devices) as encode:
+                    for plan in media_plans(output, settings):
+                        name = plan.clip_name
+                        state.run(
+                            f"media/{name}",
+                            partial(export_media, plan, settings, workspace, encode),
+                        )
+                        (exported[name],) = prepare_video_inputs(
+                            output.root, [output.clip_id(name)]
+                        )
+                        annotate(exported[name])
                 clips = tuple(exported[name] for name in output.clip_names())
                 run_gpu(GPUStage.COURT_SEEDS, clips)
                 court_pins = state.run(
@@ -604,6 +607,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--export-height", type=int)
     parser.add_argument(
         "--export-crf", type=int, default=17, choices=range(52), metavar="0–51"
+    )
+    parser.add_argument(
+        "--export-encoder",
+        choices=ENCODERS,
+        default="gpu",
+        help="Encode the clip videos on the GPU (default) or on the CPU, "
+        "which takes longer and shows moving things less sharply",
     )
     parser.add_argument(
         "--rebuild",
