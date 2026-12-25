@@ -260,7 +260,11 @@ def _write_converted_video(
     table = (
         None
         if camera.correction is None
-        else camera.correction.correction.sampling((plan.width, plan.height))
+        else np.stack(
+            np.moveaxis(
+                camera.correction.correction.sampling((plan.width, plan.height)), -1, 0
+            )
+        )
     )
     previous_index: int | None = None
     previous_frame: np.ndarray | None = None
@@ -276,8 +280,9 @@ def _write_converted_video(
                 frame_rgb = np.ascontiguousarray(frame_bgr[..., ::-1])
                 frame_rgb, _ = letterbox_frame(frame_rgb, plan.width, plan.height)
                 if table is not None:
+                    x, y = table
                     frame_rgb = np.asarray(
-                        cv2.remap(frame_rgb, table, None, cv2.INTER_CUBIC), np.uint8
+                        cv2.remap(frame_rgb, x, y, cv2.INTER_CUBIC), np.uint8
                     )
                 previous_index = index
                 previous_frame = frame_rgb

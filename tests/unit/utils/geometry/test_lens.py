@@ -1,5 +1,7 @@
 """Lens-free views against angles worked out by hand."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import pytest
 
@@ -82,6 +84,21 @@ def test_the_sampling_table_is_the_inverse_of_the_point_transfer() -> None:
     x, y = np.array([[40, 700, 1900], [30, 1000, 520]])
     shown = bent.points(table[y, x].astype(float))
     assert shown == pytest.approx(np.stack([x, y], 1).astype(float), abs=0.01)
+
+
+def test_cameras_converted_at_once_get_their_own_tables() -> None:
+    """The matrix products of OpenBLAS 0.3.30 fail this for about every second table."""
+    size = (1920, 1080)
+    views = [
+        view("radial", focal, pinhole(1000, looking(turn, 9)), (-0.03, 0.01))
+        for focal, turn in ((1050, -31.5), (1040, 20.0), (1060, 170.0))
+    ]
+    alone = [bent.sampling(size) for bent in views]
+    with ThreadPoolExecutor(len(views)) as pool:
+        for _ in range(2):
+            together = pool.map(lambda bent: bent.sampling(size), views)
+            for expected, found in zip(alone, together, strict=True):
+                np.testing.assert_array_equal(found, expected)
 
 
 def test_pixels_the_lens_cannot_produce_are_missing() -> None:

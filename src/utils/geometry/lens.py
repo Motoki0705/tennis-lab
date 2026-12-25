@@ -24,6 +24,16 @@ _CRITERIA = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_COUNT, 100, 1e-12)
 _ROUND_TRIP_PX = 1e-3
 
 
+def _turned(points: Array, matrix: Array) -> Array:
+    """``points @ matrix.T`` without OpenBLAS.
+
+    OpenBLAS before 0.3.34 mixes up rows of large products if several threads call it
+    at once, and the cameras of a clip are converted at once.
+    """
+    result: Array = np.einsum("...j,ij->...i", points, matrix)
+    return result
+
+
 @dataclass(frozen=True)
 class LensCamera:
     """``fisheye`` bends the ray angle, ``radial`` the image radius (OpenCV k1, k2)."""
@@ -40,7 +50,7 @@ class LensCamera:
 
     def project(self, points: Array) -> tuple[Array, NDArray[np.bool_]]:
         """Bent pixels [N, 2], and whether each point lies in front of the camera."""
-        cam = np.asarray(points, np.float64) @ self.pinhole.rotation.T
+        cam = _turned(np.asarray(points, np.float64), self.pinhole.rotation)
         cam += self.pinhole.translation
         front = np.isfinite(cam).all(-1) & (cam[:, 2] > 1e-6)
         uv: Array = np.full((len(cam), 2), np.nan)
@@ -78,7 +88,7 @@ class LensCamera:
             PinholeCamera("lens", K, np.eye(3), np.zeros(3)), self.model, self.k
         ).project(rays)[0]
         good = np.linalg.norm(back - uv[ok], axis=1) < _ROUND_TRIP_PX
-        result[ok] = np.where(good[:, None], (rays @ K.T)[:, :2], np.nan)
+        result[ok] = np.where(good[:, None], _turned(rays, K)[:, :2], np.nan)
         return result
 
 
@@ -100,7 +110,7 @@ class LensFreeView:
         K = self.lens.pinhole.intrinsic
         ideal = np.c_[self.lens.ideal(uv), np.ones(len(uv))]
         turn = self.view.rotation @ self.lens.pinhole.rotation.T
-        ray = ideal @ (self.view.intrinsic @ turn @ np.linalg.inv(K)).T
+        ray = _turned(ideal, self.view.intrinsic @ turn @ np.linalg.inv(K))
         with np.errstate(invalid="ignore", divide="ignore"):
             result: Array = np.where(ray[:, 2:] > 0, ray[:, :2] / ray[:, 2:], np.nan)
         return result
@@ -109,7 +119,9 @@ class LensFreeView:
         """Pixel of the bent picture [height, width, 2] shown at every pixel of the view."""
         u, v = np.meshgrid(*(np.arange(n, dtype=float) for n in size))
         pixels = np.stack([u, v, np.ones_like(u)], -1).reshape(-1, 3)
-        rays = pixels @ np.linalg.inv(self.view.intrinsic).T @ self.view.rotation
+        rays = _turned(
+            pixels, self.view.rotation.T @ np.linalg.inv(self.view.intrinsic)
+        )
         uv, front = self.lens.project(self.view.center + rays)
         if not front.all():
             raise ValueError("The view looks behind the lens camera")
