@@ -47,7 +47,7 @@ from src.tasks.ball_detection.vjepa.mixing import plan_chunks
 from src.tennis_scene.analytics.ingest.input_files import FileRef
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionConfig
 from src.utils.io import save_json
-from tests.support.tasks.ball_detection.fusion import scene_detector
+from tests.support.tasks.ball_detection.fusion import UnsavedCNN, scene_detector
 from tests.support.tasks.ball_detection.match_training import (
     CLIPS,
     FRAMES,
@@ -134,6 +134,21 @@ def cnn(setup: Setup) -> FrozenCNN:
 def views(setup: Setup) -> tuple[TrainingView, ...]:
     opened: tuple[TrainingView, ...] = training_views(setup.windows, setup.images, setup.cases("train"), 32)
     return opened
+
+
+def test_the_restored_cnn_is_frozen_and_equals_the_one_of_the_unit_tests(cnn):
+    """The unit tests build it in memory, so this is where its constructor is checked."""
+    unsaved = UnsavedCNN(image_size=IMAGE, seed=42)
+    weights, expected = cnn.detector.state_dict(), unsaved.detector.state_dict()
+    assert weights.keys() == expected.keys() and all(torch.equal(weights[key], expected[key]) for key in weights)
+    for one in (cnn, unsaved):
+        assert not any(module.training for module in one.detector.modules())
+        assert not any(parameter.requires_grad for parameter in one.detector.parameters())
+    for name in ("image_size", "frames", "device", "level_shapes"):
+        assert getattr(cnn, name) == getattr(unsaved, name)
+    rgb = torch.randint(0, 256, (32, 3, *IMAGE), dtype=torch.uint8, generator=torch.Generator().manual_seed(0))
+    for level, reference in zip(cnn.encode(rgb), unsaved.encode(rgb), strict=True):
+        assert torch.equal(level, reference)
 
 
 def expected_levels(setup: Setup, cnn: FrozenCNN, case: Case) -> list[torch.Tensor]:

@@ -25,7 +25,7 @@ from src.tasks.ball_detection.vjepa.fusion.training import (
     train_update,
 )
 from src.utils.data.heatmaps import heatmaps_to_argmax
-from tests.support.tasks.ball_detection.fusion import scene_detector
+from tests.support.tasks.ball_detection.fusion import UnsavedCNN
 from tests.support.tasks.ball_detection.vjepa import readable_ball
 
 CPU = torch.device("cpu")
@@ -43,9 +43,8 @@ def one_thread():
 
 
 @pytest.fixture(scope="module")
-def cnn(tmp_path_factory: pytest.TempPathFactory) -> FrozenCNN:
-    path = tmp_path_factory.mktemp("cnn") / "detector.pt"
-    return FrozenCNN(scene_detector(path, image_size=IMAGE), device=CPU, compile_mode="off")
+def cnn() -> FrozenCNN:
+    return UnsavedCNN(image_size=IMAGE)
 
 
 def frames(cnn: FrozenCNN, seed: int, count: int) -> tuple[FrameBatch, np.ndarray]:

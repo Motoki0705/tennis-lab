@@ -18,7 +18,7 @@ from src.tasks.ball_detection.vjepa.fusion.decoder import (
     axis_weights,
     build_arms,
 )
-from tests.support.tasks.ball_detection.fusion import scene_detector
+from tests.support.tasks.ball_detection.fusion import UnsavedCNN
 
 CPU = torch.device("cpu")
 IMAGE, GRID = (72, 128), (4, 6)
@@ -35,9 +35,8 @@ def one_thread():
 
 
 @pytest.fixture(scope="module")
-def cnn(tmp_path_factory: pytest.TempPathFactory) -> FrozenCNN:
-    path = tmp_path_factory.mktemp("cnn") / "detector.pt"
-    return FrozenCNN(scene_detector(path, image_size=IMAGE), device=CPU, compile_mode="off")
+def cnn() -> FrozenCNN:
+    return UnsavedCNN(image_size=IMAGE)
 
 
 @pytest.mark.parametrize(("cells", "size", "source"), [(28, 720, 1080), (48, 1280, 1920)])
