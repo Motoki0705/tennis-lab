@@ -59,8 +59,12 @@ def shared_hits(monkeypatch):
     hits = np.random.default_rng(3).uniform(2, LENGTH - 12, 25)
     level = np.random.default_rng(4)
 
-    def read(path, *, sample_rate, container_time, on_progress):
-        mark = read_chapter(LocalMedia(path)).camera_mark
+    def read(sound, *, sample_rate, container_time):
+        data = sound.getvalue()
+        source = SimpleNamespace(
+            name="sound", size=len(data), read=lambda at, length: data[at : at + length]
+        )
+        mark = read_chapter(source).camera_mark
         start = {m.hex(): s for m, s in CAMERAS.values()}[mark]
         samples = level.normal(0, 1e-3, LENGTH * sample_rate).astype(np.float32)
         for hit in hits:
@@ -178,16 +182,16 @@ def test_stop_while_naming_the_match_loses_nothing(tmp_path, monkeypatch):
 
 def test_wrongly_written_video_is_copied_again(tmp_path, monkeypatch):
     cards = [make_card(tmp_path / f"card{n}", n) for n in CAMERAS]
-    real = importer_module._read_back_md5
+    real = importer_module._read_back
     damaged: list[Path] = []
 
     def read_back(path, stop):
         if path.name == "22.mp4" and not damaged:
             damaged.append(path)
-            return "0" * 32
+            return "0" * 32, None
         return real(path, stop)
 
-    monkeypatch.setattr(importer_module, "_read_back_md5", read_back)
+    monkeypatch.setattr(importer_module, "_read_back", read_back)
     console = ScriptedConsole(番号=[""], 何番=["1", "2", "3"])
     (layout,) = MatchImporter(settings(tmp_path / "data"), console).run(
         [*cards, cards[1]]

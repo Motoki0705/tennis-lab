@@ -12,7 +12,7 @@ import hashlib
 import os
 import struct
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
@@ -327,10 +327,37 @@ def _sample_table(
     return b"".join(parts)
 
 
+def _telemetry_like_video(chapter: Chapter, track: _Track) -> _Track:
+    """End the telemetry with the last picture of its chapter.
+
+    It runs about 8 ms longer. Without this, every chapter would move it
+    further away from the pictures it belongs to.
+    """
+    excess = track.duration - round(chapter.video_sec * track.timescale)
+    table = track.time_to_sample
+    last = int(table[-1, 1]) - excess
+    if last <= 0:
+        raise Mp4LayoutError(f"{chapter.source.name}: telemetry does not fit the video")
+    changed = np.array(
+        [*table[:-1].tolist(), [int(table[-1, 0]) - 1, int(table[-1, 1])], [1, last]],
+        dtype=np.uint32,
+    )
+    return replace(
+        track,
+        time_to_sample=changed[changed[:, 0] > 0],
+        duration=track.duration - excess,
+    )
+
+
 def _joined_track(
     index: int, chapters: Sequence[Chapter], bases: Sequence[int], movie_duration: int
 ) -> bytes:
     tracks = [chapter.tracks[index] for chapter in chapters]
+    if tracks[0].sample_format == b"gpmd":
+        tracks[:-1] = [
+            _telemetry_like_video(chapter, track)
+            for chapter, track in zip(chapters[:-1], tracks[:-1], strict=True)
+        ]
     first = tracks[0]
     duration = sum(track.duration for track in tracks)
     presented = duration * chapters[0].timescale // first.timescale
@@ -429,13 +456,22 @@ def join_chapters(chapters: Sequence[Chapter]) -> JoinedRecording:
                 f"{chapter.source.name}: recorded with different settings"
             )
     media = sum(chapter.media_size for chapter in chapters)
-    header = first.ftyp + struct.pack(">I4sQ", 1, b"mdat", 16 + media)
+    header = _header(first, media)
     bases = []
     position = len(header)
     for chapter in chapters:
         bases.append(position)
         position += chapter.media_size
+    return JoinedRecording(tuple(chapters), header, _index(chapters, bases))
 
+
+def _header(first: Chapter, media_size: int) -> bytes:
+    return first.ftyp + struct.pack(">I4sQ", 1, b"mdat", 16 + media_size)
+
+
+def _index(chapters: Sequence[Chapter], bases: Sequence[int]) -> bytes:
+    """Write the index for the tracks that the chapters list."""
+    first = chapters[0]
     movie_duration = sum(chapter.duration for chapter in chapters)
     kept = {track.raw: index for index, track in enumerate(first.tracks)}
     parts = []
@@ -447,7 +483,7 @@ def join_chapters(chapters: Sequence[Chapter]) -> JoinedRecording:
                 parts.append(_joined_track(kept[body], chapters, bases, movie_duration))
         else:
             parts.append(_box(kind, body))
-    return JoinedRecording(tuple(chapters), header, _box(b"moov", *parts))
+    return _box(b"moov", *parts)
 
 
 def _payload_time(payload: bytes) -> float | None:
@@ -479,34 +515,101 @@ def _payload_time(payload: bytes) -> float | None:
     return when if fix >= 2 else None
 
 
-def read_gps_times(chapters: Sequence[Chapter]) -> GpsTimes:
-    """Read the satellite time that is stored about once a second."""
-    local: list[float] = []
-    utc: list[float] = []
-    start = 0.0
-    for chapter in chapters:
-        telemetry = [t for t in chapter.tracks if t.sample_format == b"gpmd"]
-        for track in telemetry:
-            if track.chunk_offsets.size != track.sizes.size:
-                raise Mp4LayoutError(
-                    f"{chapter.source.name}: unexpected telemetry layout"
-                )
+def _chunk_sizes(track: _Track) -> NDArray[np.int64]:
+    runs = track.sample_to_chunk.astype(np.int64)
+    lengths = np.diff(np.append(runs[:, 0], track.chunk_offsets.size + 1))
+    per_chunk: NDArray[np.int64] = np.repeat(runs[:, 1], lengths)
+    if per_chunk.sum() != track.sizes.size or (per_chunk <= 0).any():
+        raise Mp4LayoutError("the chunks do not add up to the samples")
+    starts = np.concatenate([[0], np.cumsum(per_chunk)[:-1]])
+    sizes: NDArray[np.int64] = np.add.reduceat(track.sizes.astype(np.int64), starts)
+    return sizes
+
+
+class SideTracks:
+    """Pick sound and satellite time out of a file while it is read once.
+
+    They are spread over about 12 GB of pictures. Looking them up one by one
+    takes minutes on a hard disk, and the whole file is read anyway to check it.
+    """
+
+    def __init__(self, chapter: Chapter) -> None:
+        self._chapter = chapter
+        self._tracks = [
+            track
+            for track in chapter.tracks
+            if track.handler == b"soun" or track.sample_format == b"gpmd"
+        ]
+        pieces = [
+            (offset, size, index)
+            for index, track in enumerate(self._tracks)
+            for offset, size in zip(
+                track.chunk_offsets.tolist(), _chunk_sizes(track).tolist(), strict=True
+            )
+        ]
+        self._pieces = sorted(pieces)
+        self._found = [bytearray() for _ in self._tracks]
+        self._next = 0
+        self._position = 0
+
+    def feed(self, block: bytes) -> None:
+        """Take the next block; the first one starts at the start of the file."""
+        begin, end = self._position, self._position + len(block)
+        while self._next < len(self._pieces):
+            offset, size, index = self._pieces[self._next]
+            if offset >= end:
+                break
+            self._found[index] += block[max(offset - begin, 0) : offset + size - begin]
+            if offset + size > end:
+                break  # The rest is in the next block.
+            self._next += 1
+        self._position = end
+
+    def _bytes(self, index: int) -> bytes:
+        track = self._tracks[index]
+        if len(self._found[index]) != int(track.sizes.sum(dtype=np.int64)):
+            raise Mp4LayoutError(f"{self._chapter.source.name}: not read to the end")
+        return bytes(self._found[index])
+
+    def gps_times(self) -> GpsTimes:
+        """Satellite time, stored about once a second, on the video's time axis."""
+        local: list[float] = []
+        utc: list[float] = []
+        for index, track in enumerate(self._tracks):
+            if track.sample_format != b"gpmd":
+                continue
+            data = self._bytes(index)
             deltas: NDArray[np.uint32] = np.repeat(
                 track.time_to_sample[:, 1], track.time_to_sample[:, 0]
             )
             ticks = np.cumsum(np.concatenate([[0], deltas[:-1]]))
-            for offset, size, tick in zip(
-                track.chunk_offsets.tolist(),
-                track.sizes.tolist(),
-                ticks.tolist(),
-                strict=True,
+            stops = np.cumsum(track.sizes, dtype=np.int64)
+            for tick, size, stop in zip(
+                ticks.tolist(), track.sizes.tolist(), stops.tolist(), strict=True
             ):
-                moment = _payload_time(chapter.source.read(offset, size))
+                moment = _payload_time(data[stop - size : stop])
                 if moment is not None:
-                    local.append(start + tick / track.timescale)
+                    local.append(tick / track.timescale)
                     utc.append(moment)
-        start += chapter.video_sec
-    return GpsTimes(np.array(local), np.array(utc))
+        return GpsTimes(np.array(local), np.array(utc))
+
+    def sound_file(self) -> bytes | None:
+        """The sound alone as a small MP4, or None without a sound track."""
+        for index, track in enumerate(self._tracks):
+            if track.handler != b"soun":
+                continue
+            data = self._bytes(index)
+            sizes = _chunk_sizes(track)
+            starts = np.concatenate([[0], np.cumsum(sizes)[:-1]]).astype(np.uint64)
+            sound = replace(
+                self._chapter,
+                media_offset=0,
+                media_size=len(data),
+                tracks=(replace(track, chunk_offsets=starts),),
+            )
+            header = _header(sound, len(data))
+            return header + data + _index([sound], [len(header)])
+        return None
 
 
 __all__ = [
@@ -516,7 +619,7 @@ __all__ = [
     "LocalMedia",
     "MediaSource",
     "Mp4LayoutError",
+    "SideTracks",
     "join_chapters",
     "read_chapter",
-    "read_gps_times",
 ]

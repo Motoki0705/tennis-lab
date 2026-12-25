@@ -11,9 +11,9 @@ import pytest
 from src.utils.video.gopro import (
     LocalMedia,
     Mp4LayoutError,
+    SideTracks,
     join_chapters,
     read_chapter,
-    read_gps_times,
 )
 from tests.support.gopro_files import SAMPLES_PER_CHUNK, write_chapter
 
@@ -58,27 +58,64 @@ def test_every_sample_is_found_at_its_new_position(tmp_path):
     assert [t.sample_format for t in result.tracks] == [b"avc1", b"mp4a", b"gpmd"]
 
 
-def test_gps_times_continue_over_the_chapters(tmp_path):
+def side_tracks(path: Path, block: int) -> SideTracks:
+    side = SideTracks(read_chapter(LocalMedia(path)))
+    data = path.read_bytes()
+    for start in range(0, len(data), block):
+        side.feed(data[start : start + block])
+    return side
+
+
+@pytest.mark.parametrize("block", [1, 37, 1 << 20])
+def test_gps_times_stay_on_the_video_over_the_chapters(tmp_path, block):
+    """Real telemetry runs 8 ms longer than the pictures of its chapter."""
     utc = datetime(2026, 12, 22, 1, 18, 34, 250_000, tzinfo=UTC)
-    first = write_chapter(tmp_path / "a", created=START, seconds=4, gps_start=utc)
-    second = write_chapter(
-        tmp_path / "b",
-        created=START + timedelta(seconds=4),
-        seconds=3,
-        gps_start=utc + timedelta(seconds=4),
-    )
-    parts = [read_chapter(LocalMedia(path)) for path in (first, second)]
-    times = read_gps_times(parts)
-    np.testing.assert_allclose(times.local_sec, np.arange(7))
-    np.testing.assert_allclose(times.utc_sec, utc.timestamp() + np.arange(7))
+    parts = []
+    for index, (start, seconds) in enumerate(((0, 4), (4, 3), (7, 2))):
+        path = tmp_path / str(index)
+        write_chapter(
+            path,
+            created=START + timedelta(seconds=start),
+            seconds=seconds,
+            gps_start=utc + timedelta(seconds=start),
+            gps_excess_ms=8,
+        )
+        parts.append(read_chapter(LocalMedia(path)))
     join_chapters(parts).write(tmp_path / "joined", lambda count: None)
-    joined = read_gps_times([read_chapter(LocalMedia(tmp_path / "joined"))])
-    np.testing.assert_allclose(joined.local_sec, times.local_sec)
-    np.testing.assert_allclose(joined.utc_sec, times.utc_sec)
+    times = side_tracks(tmp_path / "joined", block).gps_times()
+    np.testing.assert_allclose(times.local_sec, np.arange(9), atol=1e-9)
+    np.testing.assert_allclose(times.utc_sec, utc.timestamp() + np.arange(9))
 
 
 def test_times_without_a_position_fix_are_ignored(tmp_path):
-    assert read_gps_times(chapters(tmp_path, 5)).local_sec.size == 0
+    chapters(tmp_path, 5)
+    assert side_tracks(tmp_path / "0.MP4", 64).gps_times().local_sec.size == 0
+
+
+def test_sound_alone_keeps_every_sample_and_its_time(tmp_path):
+    join_chapters(chapters(tmp_path, 4, 3)).write(tmp_path / "joined", lambda c: None)
+    sound = side_tracks(tmp_path / "joined", 101).sound_file()
+    assert sound is not None
+    (tmp_path / "sound").write_bytes(sound)
+    chapter = read_chapter(LocalMedia(tmp_path / "sound"))
+    (track,) = chapter.tracks
+    whole = read_chapter(LocalMedia(tmp_path / "joined")).track(b"soun")
+    assert track.time_to_sample.tolist() == whole.time_to_sample.tolist()
+    expected = [
+        bytes([seed ^ 0x80, i]) * 4 for seed, n in ((1, 20), (2, 15)) for i in range(n)
+    ]
+    assert sound[chapter.media_offset :][: chapter.media_size] == b"".join(expected)
+    assert track.chunk_offsets.tolist() == [
+        chapter.media_offset + 40 * i for i in range(7)
+    ]
+
+
+def test_side_tracks_need_the_whole_file(tmp_path):
+    chapters(tmp_path, 4)
+    side = SideTracks(read_chapter(LocalMedia(tmp_path / "0.MP4")))
+    side.feed((tmp_path / "0.MP4").read_bytes()[:300])
+    with pytest.raises(Mp4LayoutError, match="not read to the end"):
+        side.sound_file()
 
 
 @pytest.mark.parametrize("change", [{"camera": b"\x09"}, {"audio_format": b"lpcm"}])

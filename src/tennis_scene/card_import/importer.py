@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import io
 import json
 import os
 import re
@@ -38,14 +39,14 @@ from src.utils.video.audio import read_audio_mono
 from src.utils.video.gopro import (
     LocalMedia,
     MediaSource,
+    SideTracks,
     join_chapters,
     read_chapter,
-    read_gps_times,
 )
 
 CAMERA_NUMBERS_FILENAME = "gopro_cameras.json"
 _STAGING = re.compile(r"\.import_\d{8}_\d{6}")
-_READ_BYTES = 1 << 22
+_READ_BYTES = 1 << 24
 
 
 class Console(Protocol):
@@ -137,8 +138,9 @@ class _Stopped(Exception):
     """The command ended while a finished video was still being read."""
 
 
-def _read_back_md5(path: Path, stop: threading.Event) -> str:
-    """Hash what the disk holds, not what the page cache remembers."""
+def _read_back(path: Path, stop: threading.Event) -> tuple[str, SideTracks]:
+    """Read once what the disk holds, not what the page cache remembers."""
+    side = SideTracks(read_chapter(LocalMedia(path)))
     digest = hashlib.md5(usedforsecurity=False)
     with path.open("rb", buffering=0) as stream:
         os.posix_fadvise(stream.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
@@ -146,7 +148,8 @@ def _read_back_md5(path: Path, stop: threading.Event) -> str:
             if stop.is_set():
                 raise _Stopped
             digest.update(block)
-    return digest.hexdigest()
+            side.feed(block)
+    return digest.hexdigest(), side
 
 
 class MatchImporter:
@@ -417,19 +420,19 @@ class MatchImporter:
         path = match.video(mark)
         settings = self._settings
 
-        def keep_going(_: float) -> None:
-            if self._stop.is_set():
-                raise _Stopped
-
         def work() -> Analysis:
-            md5 = _read_back_md5(path, self._stop)
-            clock = fit_clock(read_gps_times([read_chapter(LocalMedia(path))]))
+            md5, side = _read_back(path, self._stop)
+            if md5 != match.cameras[mark]["md5"]:
+                return Analysis(md5, None, None, None)
+            clock = fit_clock(side.gps_times())
+            sound_file = side.sound_file()
+            if sound_file is None:
+                return Analysis(md5, clock, None, "音声が記録されていません")
             try:
                 samples = read_audio_mono(
-                    path,
+                    io.BytesIO(sound_file),
                     sample_rate=settings.sample_rate,
                     container_time=True,
-                    on_progress=keep_going,
                 )
                 sound = build_sound_track(
                     samples,

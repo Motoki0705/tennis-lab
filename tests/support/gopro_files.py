@@ -48,8 +48,9 @@ def _track(
     *,
     per_chunk: int,
     video: bool = False,
+    excess: int = 0,
 ) -> bytes:
-    duration = delta * len(samples)
+    duration = delta * len(samples) + excess
     chunks = []
     position = first_chunk
     for start in range(0, len(samples), per_chunk):
@@ -57,7 +58,13 @@ def _track(
         position += sum(len(sample) for sample in samples[start : start + per_chunk])
     tables = [
         box(b"stsd", struct.pack(">II", 0, 1), box(sample_format, bytes(8))),
-        _table(b"stts", 2, [len(samples), delta]),
+        _table(
+            b"stts",
+            2,
+            [len(samples) - 1, delta, 1, delta + excess]
+            if excess
+            else [len(samples), delta],
+        ),
         _table(b"stsc", 3, [1, per_chunk, 1]),
         box(
             b"stsz",
@@ -97,6 +104,7 @@ def chapter_bytes(
     seed: int = 1,
     gps_start: datetime | None = None,
     audio_format: bytes = b"mp4a",
+    gps_excess_ms: int = 0,
 ) -> bytes:
     """A complete file: 10 video samples and one GPS payload for each second."""
     video = [
@@ -122,7 +130,14 @@ def chapter_bytes(
         b"moov",
         box(
             b"mvhd",
-            struct.pack(">5I", 0, stamp, stamp, VIDEO_SCALE, seconds * VIDEO_SCALE),
+            struct.pack(
+                ">5I",
+                0,
+                stamp,
+                stamp,
+                VIDEO_SCALE,
+                seconds * VIDEO_SCALE + VIDEO_SCALE // 100,
+            ),
             bytes(80),
         ),
         box(b"udta", box(b"FIRM", b"HD5"), box(b"CAME", camera)),
@@ -137,7 +152,16 @@ def chapter_bytes(
             video=True,
         ),
         _track(b"soun", audio_format, 48_000, 9600, audio, starts[1], per_chunk=5),
-        _track(b"meta", b"gpmd", 1000, 1000, gps, starts[2], per_chunk=1),
+        _track(
+            b"meta",
+            b"gpmd",
+            1000,
+            1000,
+            gps,
+            starts[2],
+            per_chunk=1,
+            excess=gps_excess_ms,
+        ),
         _track(b"meta", b"fdsc", 1000, 1000, repair, starts[3], per_chunk=1),
     )
     return ftyp + box(b"mdat", *media) + moov

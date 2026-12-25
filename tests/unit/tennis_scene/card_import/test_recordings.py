@@ -41,7 +41,7 @@ def test_chapters_are_joined_in_order_and_newest_recording_is_first(tmp_path):
         ["GOPR0008.MP4"],
         ["GOPR0007.MP4", "GP010007.MP4", "GP020007.MP4"],
     ]
-    assert found.recordings[1].duration_sec == 45
+    assert round(found.recordings[1].duration_sec) == 45
     assert found.recordings[1].started == datetime(2026, 12, 22, 10, 18, 34)
     assert found.problems == ()
 
