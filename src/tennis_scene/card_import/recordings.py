@@ -13,9 +13,9 @@ from src.utils.video.gopro import Chapter, MediaSource, Mp4LayoutError, read_cha
 _NAME = re.compile(r"G(?:OPR|P(\d\d))(\d{4})\.MP4", re.IGNORECASE)
 # File times are whole seconds; a following chapter starts when the last one ends.
 _CHAPTER_GAP_SEC = 3.0
-# The camera starts a new file at 4,005 MB. A last chapter of that size has
-# most likely lost its continuation.
-_FULL_CHAPTER_BYTES = 4_000_000_000
+# The camera starts a new file at 4,000 to 4,006 MB. A last chapter of about
+# that size has most likely lost its continuation.
+_FULL_CHAPTER_BYTES = 3_950_000_000
 _SAME_MATCH_OVERLAP = 0.5
 
 
@@ -29,16 +29,18 @@ class Recording:
 
     @property
     def camera_mark(self) -> str:
-        return self.chapters[0].camera_mark
+        mark: str = self.chapters[0].camera_mark
+        return mark
 
     @property
     def started(self) -> datetime:
         # The camera stores its local clock without a time zone.
-        return self.chapters[0].created.replace(tzinfo=None)
+        created: datetime = self.chapters[0].created
+        return created.replace(tzinfo=None)
 
     @property
     def duration_sec(self) -> float:
-        return sum(chapter.duration_sec for chapter in self.chapters)
+        return float(sum(chapter.duration_sec for chapter in self.chapters))
 
     @property
     def stopped(self) -> datetime:
