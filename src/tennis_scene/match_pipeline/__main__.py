@@ -8,6 +8,8 @@ import logging
 import os
 import shutil
 import sys
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -69,6 +71,7 @@ from .ai_annotation import (
     annotate_beside,
     materialize_events,
 )
+from .annotation_import import ImportedAnnotations
 from .carry_over import CarriedMatch
 from .clip_stages import ClipStages
 from .deadline import (
@@ -125,6 +128,14 @@ PATH_BOUNDARY = NonHydraPathBoundary(
         ),
         BoundaryPathField(
             "output", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.DIRECTORY
+        ),
+        BoundaryPathField(
+            "annotations",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
         ),
         BoundaryPathField(
             "external_assets",
@@ -211,6 +222,7 @@ def _run(
     *,
     source: MatchLayout,
     destination: MatchLayout,
+    annotations: Path | None,
     external_assets: Path | None,
     cuda_devices: str | None,
 ) -> dict:
@@ -226,7 +238,8 @@ def _run(
         False,
     )
     code = checkout_identity(PROJECT_ROOT)
-    if not args.rebuild:
+    runs_codex = not args.rebuild and annotations is None
+    if runs_codex:
         worker = load_worker_decision().model_copy(
             update={"agent_model": args.annotation_model}
         )
@@ -259,7 +272,7 @@ def _run(
                 "Select the installed DINO CUDA binary with TENNIS_LAB_DINO_EXTENSION"
             )
         extension_path = Path(extension)
-    if not args.rebuild:
+    if runs_codex:
         require_private_paths(
             (
                 PROJECT_ROOT,
@@ -297,6 +310,11 @@ def _run(
         carried = (
             CarriedMatch.open(source, fingerprints, names) if args.rebuild else None
         )
+        imported = (
+            None
+            if annotations is None
+            else ImportedAnnotations.open(annotations, source, names)
+        )
         identity = {
             "match_id": source.match_id,
             "inputs": fingerprints,
@@ -310,14 +328,16 @@ def _run(
                 "crf": settings.crf,
             },
         }
-        if carried is None:
+        if carried is not None:
+            identity["carried_over"] = carried.identity()
+        elif imported is not None:
+            identity["annotation"] = imported.identity()
+        else:
             identity["annotation"] = {
                 "model": worker.agent_model,
                 "effort": worker.agent_effort,
                 "codex_sha256": dual_sha256(Path(binary)),
             }
-        else:
-            identity["carried_over"] = carried.identity()
         state = MatchProgress(
             workspace / "progress.json", destination.root.parent, identity
         )
@@ -358,10 +378,13 @@ def _run(
             }
             state.run(stage.value, lambda: queue.run(stage, payload))
 
-        announce_stage("media_plan", workspace)
-        if carried is None:
-            exported = {}
-            with annotate_beside(
+        # What these edits would export into the source match, to check its clips.
+        published = replace(settings, output_dir=source.root)
+        annotations_of_clips: AbstractContextManager[
+            Callable[[PreparedDatasetClip], object]
+        ]
+        if imported is None:
+            annotations_of_clips = annotate_beside(
                 output,
                 annotation_dir,
                 state,
@@ -369,13 +392,38 @@ def _run(
                 worker=worker,
                 players_per_side=args.players_per_side,
                 parallel=args.annotation_parallel,
-            ) as annotate:
-                for plan in media_plans(output, settings):
-                    name = plan.clip_name
-                    state.run(
-                        f"media/{name}",
-                        partial(export_media, plan, settings, workspace),
-                    )
+            )
+        else:
+            annotation_dir.mkdir(exist_ok=True)
+            annotations_of_clips = nullcontext(
+                lambda clip: state.run(
+                    f"ai_annotation/{clip.inputs.record.clip_name}",
+                    lambda: imported.annotation(
+                        output,
+                        clip,
+                        annotation_dir,
+                        players_per_side=args.players_per_side,
+                    ),
+                )
+            )
+
+        announce_stage("media_plan", workspace)
+        if carried is None:
+            exported = {}
+            if imported is None:
+                media = {
+                    plan.clip_name: partial(export_media, plan, settings, workspace)
+                    for plan in media_plans(output, settings)
+                }
+            else:
+                media = {
+                    plan.clip_name: partial(imported.media, output, plan, published)
+                    for plan in media_plans(source, published)
+                    if plan.clip_name in names
+                }
+            with annotations_of_clips as annotate:
+                for name, provide_media in media.items():
+                    state.run(f"media/{name}", provide_media)
                     (exported[name],) = prepare_video_inputs(
                         output.root, [output.clip_id(name)]
                     )
@@ -391,8 +439,6 @@ def _run(
                 court, runtime = bind_court(output, runtime, court_pins)
                 run_gpu(GPUStage.OBSERVATIONS, clips, court_pins=court_pins)
         else:
-            # Check the published clips against what these edits would export now.
-            published = replace(settings, output_dir=source.root)
             for plan in media_plans(source, published):
                 state.run(
                     f"carry_over/media/{plan.clip_name}",
@@ -618,6 +664,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--person-detector", choices=("rfdetr-l", "dino"))
     parser.add_argument("--person-pose", choices=("rtmpose-x", "vitpose-h"))
+    parser.add_argument(
+        "--annotations",
+        type=Path,
+        metavar="DIRECTORY",
+        help="Take finished annotations, one CLIP_NAME.json per clip, instead of "
+        "running Codex. The clips come from MATCH_DIRECTORY/clips",
+    )
     parser.add_argument("--codex-binary", default="codex")
     parser.add_argument(
         "--external-assets",
@@ -663,8 +716,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.annotation_parallel < 1 or args.clip_workers < 1:
         parser.error("--annotation-parallel and --clip-workers must be positive")
-    if args.rebuild and args.annotation_model != DEFAULT_ANNOTATION_MODEL:
-        parser.error("--rebuild keeps the saved annotations and starts no model")
+    if args.rebuild and args.annotations is not None:
+        parser.error("--rebuild already keeps the annotations of the published match")
+    for option, saved in (
+        ("--rebuild", args.rebuild),
+        ("--annotations", args.annotations is not None),
+    ):
+        if saved and args.annotation_model != DEFAULT_ANNOTATION_MODEL:
+            parser.error(f"{option} uses saved annotations and starts no model")
     if args.accept_observations is not None and not args.rebuild:
         parser.error("--accept-observations requires --rebuild")
     if args.statistics_output is None:
@@ -707,6 +766,11 @@ def main(argv: list[str] | None = None) -> int:
             if args.fact_policy is None
             else args.fact_policy.expanduser().resolve()
         )
+        annotations = (
+            None
+            if args.annotations is None
+            else args.annotations.expanduser().resolve(strict=True)
+        )
         arguments = {"match_directory": source_root, "output": output_root}
         output_authority = output_root.parent
         if statistics is not None:
@@ -716,6 +780,11 @@ def main(argv: list[str] | None = None) -> int:
             )
         if fact_policy is not None:
             arguments["fact_policy"] = fact_policy
+        if annotations is not None:
+            arguments["annotations"] = annotations
+        artifacts = [
+            path.parent for path in (fact_policy, annotations) if path is not None
+        ]
         if external is not None:
             arguments["external_assets"] = external
         paths = PATH_BOUNDARY.validate(
@@ -726,9 +795,9 @@ def main(argv: list[str] | None = None) -> int:
                     data_root=source_root.parent,
                     output_root=output_authority,
                     checkpoint_root=PROJECT_ROOT,
-                    artifact_root=PROJECT_ROOT
-                    if fact_policy is None
-                    else fact_policy.parent,
+                    artifact_root=Path(os.path.commonpath(artifacts))
+                    if artifacts
+                    else PROJECT_ROOT,
                     cache_root=PROJECT_ROOT,
                     external_asset_root=PROJECT_ROOT
                     if external is None
@@ -748,6 +817,9 @@ def main(argv: list[str] | None = None) -> int:
             args,
             source=source,
             destination=destination,
+            annotations=None
+            if annotations is None
+            else paths.declared("annotations").path,
             external_assets=None
             if external is None
             else paths.declared("external_assets").path,
