@@ -3,10 +3,9 @@ import { expect, test } from "@playwright/test";
 import { keyNumbers, KEY_NUMBERS } from "../../src/lib/analysis/key-numbers";
 import { shareText } from "../../src/lib/analysis/small-sample";
 import type { MatchDetail } from "../../src/lib/contract/types";
-import { adminCommands, apiOrigin, authorization, matchId, matchUrl, requestAccess } from "./fixture";
+import { adminCommands, apiOrigin, authorization, matchId, matchUrl, openMenu, requestAccess } from "./fixture";
 
 test("registered names pick a player, every section follows, and the name is remembered", async ({ page }) => {
-  test.setTimeout(120_000);
   const { id, sid } = await requestAccess(page);
   const route = `${apiOrigin}/v0/matches/m-${matchId}`;
   const get = async <T,>(url: string): Promise<T> => {
@@ -45,8 +44,8 @@ test("registered names pick a player, every section follows, and the name is rem
       if (value === null) await expect(tile).toHaveCount(0);
       else await expect(tile).toContainText(shareText(value, spec.unit)!.text);
     }
-    await expect(main.getByRole("heading", { name: "ショットと打った場所" })).toBeVisible();
-    await expect(main.getByRole("heading", { name: "サーブ" })).toBeVisible();
+    await expect(main.getByRole("heading", { name: "ショットと打った場所", exact: true })).toBeVisible();
+    await expect(main.getByRole("heading", { name: "サーブ", exact: true })).toBeVisible();
 
     // A served point opens in the drawer with the server's registered name.
     const point = match.points.find(({ server }) => server?.playerId === player.id);
@@ -57,6 +56,7 @@ test("registered names pick a player, every section follows, and the name is rem
     // The next visit without a player opens on the remembered name.
     await page.goto(matchUrl);
     await expect(switcher.getByRole("radio", { name: new RegExp(name), checked: true })).toBeVisible();
+    await openMenu(page);
     await expect(page.getByRole("navigation", { name: "サイドバー" }).locator(`a[href="${matchUrl}"]`)).toContainText(name);
   } finally {
     adminCommands(original.players.map(({ id }) => ["delete-player-name", id, "--match-id", matchId]));

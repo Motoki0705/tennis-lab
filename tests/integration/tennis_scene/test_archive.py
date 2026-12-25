@@ -4,6 +4,7 @@ import json
 from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
+from zipfile import ZIP_STORED, ZipFile
 
 import numpy as np
 import pytest
@@ -70,6 +71,14 @@ def test_archive_preserves_absent_optional_arrays(tmp_path: Path, v2_scene: Scen
     assert actual.smpl_betas is None
     assert actual.smpl_vertices_local is None
     assert actual.player_track_ids is None
+
+
+def test_every_array_is_saved_without_compression(tmp_path: Path, v2_scene: SceneResult) -> None:
+    path = tmp_path / "scene.npz"
+    save_scene_result(v2_scene, path)
+
+    with ZipFile(path) as archive:
+        assert {member.compress_type for member in archive.infolist()} == {ZIP_STORED}
 
 
 def test_load_rejects_non_object_metadata(tmp_path: Path, v2_scene: SceneResult) -> None:

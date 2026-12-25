@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import fields
 from pathlib import Path
 from typing import Any
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZipFile
 
 import numpy as np
 from numpy.typing import NDArray
@@ -44,7 +44,7 @@ def write_scene_archive_extension(
     """Append new NPY members to an archive copy in a private staging directory."""
     metadata_text = json.dumps(metadata, ensure_ascii=False, indent=2)
     shutil.copyfile(base, path)
-    with ZipFile(path, "a", compression=ZIP_DEFLATED) as archive:
+    with ZipFile(path, "a") as archive:
         names = archive.namelist()
         if len(set(names)) != len(names) or any(f"{name}.npy" in names for name in arrays):
             raise ValueError(f"Base archive has duplicate or already present members: {base}")
@@ -129,7 +129,7 @@ def _record_scene_export(
     store: ClipStore, reference: ArtifactRef, *, node: str,
     create: Callable[[Path], None], validate: Callable[[Path], None],
 ) -> Path:
-    destination = store.root / "exports" / reference.artifact_id
+    destination: Path = store.root / "exports" / reference.artifact_id
     scene_path = destination / "scene.npz"
     inputs = {node: reference}
 

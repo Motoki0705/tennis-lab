@@ -59,9 +59,6 @@ DRIVE_OPTIONS = (
         DEFAULT_REMOTE_ROOT,
         environment="TENNIS_LAB_DRIVE_REMOTE",
     ),
-    SharedOption(
-        "--rclone-bin", "rclone executable", "rclone", environment="RCLONE_BIN"
-    ),
 )
 
 

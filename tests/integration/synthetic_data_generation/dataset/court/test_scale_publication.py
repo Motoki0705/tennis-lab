@@ -165,6 +165,42 @@ def test_corrupt_versions_paths_counts_and_memberships_fail(
             publication.load_dataset_version(invalid)
 
 
+def test_plan_files_are_recomputed_once_and_must_not_change_while_loading(
+    tmp_path, captured_cameras, multi_court_layout, monkeypatch
+):
+    candidate = plan(captured_cameras, multi_court_layout)
+    frozen = request(tmp_path, candidate, multi_court_layout, monkeypatch)
+    path = publication.execute_request(tmp_path, frozen, Renderer())
+    recompute = publication.validate_plan_geometry
+    checked: list[str] = []
+
+    def count(value, layout):
+        checked.extend(g["trajectory_id"] for g in value["trajectory_groups"])
+        return recompute(value, layout)
+
+    monkeypatch.setattr(publication, "validate_plan_geometry", count)
+    version = publication.load_dataset_version(path)
+    scene = version["scenes"][0]
+    stored_plan = publication.read_json(tmp_path / scene["plan_path"])
+    references = stored_plan["trajectory_group_refs"]
+    assert sorted(checked) == sorted(r["trajectory_id"] for r in references)
+
+    def rewrite_afterwards(value, layout):
+        records = recompute(value, layout)
+        (group,) = value["trajectory_groups"]
+        (file,) = (
+            tmp_path / r["path"]
+            for r in references
+            if r["trajectory_id"] == group["trajectory_id"]
+        )
+        file.write_text(file.read_text() + " ")
+        return records
+
+    monkeypatch.setattr(publication, "validate_plan_geometry", rewrite_afterwards)
+    with pytest.raises(ValueError, match="plan hash mismatch"):
+        publication.load_dataset_version(path)
+
+
 def test_no_quota_refill_and_renderer_failure_is_not_qa_rejection(
     tmp_path, captured_cameras, multi_court_layout, monkeypatch
 ):

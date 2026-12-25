@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -15,6 +16,15 @@ import pytest
 from numpy.typing import NDArray
 from PIL import Image
 
+from src.synthetic_data_generation.alignment.camera_selection import (
+    _fixed_camera_selection,
+    _partition_cameras,
+    _partition_cameras_with_holdout_tail,
+    _retain_observable_cameras,
+)
+from src.synthetic_data_generation.alignment.candidate_evidence import (
+    _assign_candidate_evidence,
+)
 from src.synthetic_data_generation.alignment.contracts import (
     AlignmentAcceptancePolicy,
     AlignmentEvidence,
@@ -23,56 +33,75 @@ from src.synthetic_data_generation.alignment.contracts import (
     LineInferenceDeterminismDiagnostics,
     ProposalSearchStopReason,
 )
-from src.synthetic_data_generation.alignment.evidence_source import (
+from src.synthetic_data_generation.alignment.court_search.common_scale import (
+    _resolve_common_scale,
+)
+from src.synthetic_data_generation.alignment.court_search.hypotheses import (
+    _CourtHypothesis,
+)
+from src.synthetic_data_generation.alignment.court_search.pose_optimization import (
+    _optimize_court,
+    _proposal_branch_seed,
+)
+from src.synthetic_data_generation.alignment.court_search.proposal_search import (
+    _fit_court_hypotheses,
+)
+from src.synthetic_data_generation.alignment.court_search.proposal_states import (
+    _deduplicate_tiled_proposals,
+    _NativeProposal,
+    _proposal_frontier_snapshot,
+    _ProposalSearchState,
+    _RefinedCompleteState,
+    _TiledProposal,
+)
+from src.synthetic_data_generation.alignment.court_search.residual_evidence import (
+    _prepare_residual_evidence,
+    _ResidualEvidenceContext,
+)
+from src.synthetic_data_generation.alignment.court_search.search_space import (
     _MAXIMUM_RESIDUAL_STATE_COUNT,
     _MAXIMUM_RETAINED_PROPOSAL_STATE_COUNT,
     _MAXIMUM_TILE_STATE_COUNT,
-    MeasuredAlignmentEvidenceSource,
-    ProductionAlignmentEvidenceSource,
-    ProductionCourtLineDetector,
-    _assign_candidate_evidence,
     _center_space_tiles,
     _CenterTile,
-    _CourtHypothesis,
-    _deduplicate_tiled_proposals,
-    _fit_court_hypotheses,
-    _fit_reliable_hypothesis_indices,
-    _fixed_camera_selection,
-    _GroundPlane,
     _maximum_center_tile_width_scene_units,
-    _NativeProposal,
-    _optimize_court,
     _orientation_search_bands,
-    _partition_cameras,
-    _partition_cameras_with_holdout_tail,
-    _prepare_residual_evidence,
-    _project_probability_to_ground,
-    _ProjectedLineEvidence,
-    _proposal_branch_seed,
-    _proposal_frontier_snapshot,
-    _proposal_search_after_fit_reliability,
     _proposal_search_resource_bounds,
-    _proposal_topology_compatible,
-    _ProposalSearchState,
-    _refine_complete_proposal_state,
-    _RefinedCompleteState,
-    _repair_one_lattice_outlier,
-    _ResidualEvidenceContext,
-    _resolve_common_scale,
-    _retain_fit_reliable_hypotheses,
-    _retain_observable_cameras,
-    _scale_bound_saturation_reason,
     _tile_is_geometrically_impossible,
-    _TiledProposal,
+)
+from src.synthetic_data_generation.alignment.court_search.state_refinement import (
+    _refine_complete_proposal_state,
+    _repair_one_lattice_outlier,
+)
+from src.synthetic_data_generation.alignment.court_search.topology import (
+    _proposal_topology_compatible,
+    _scale_bound_saturation_reason,
+)
+from src.synthetic_data_generation.alignment.evidence_source import (
+    MeasuredAlignmentEvidenceSource,
+    ProductionAlignmentEvidenceSource,
+)
+from src.synthetic_data_generation.alignment.fit_reliability import (
+    _fit_reliable_hypothesis_indices,
+    _proposal_search_after_fit_reliability,
+    _retain_fit_reliable_hypotheses,
 )
 from src.synthetic_data_generation.alignment.fitting import fit_alignment
+from src.synthetic_data_generation.alignment.ground_plane import _GroundPlane
 from src.synthetic_data_generation.alignment.heatmaps import (
     AlignmentLineHeatmaps,
     AlignmentLineHeatmapView,
 )
+from src.synthetic_data_generation.alignment.line_detector import (
+    ProductionCourtLineDetector,
+)
 from src.synthetic_data_generation.alignment.line_inputs import (
     CapturedAlignmentLineInputSource,
     input_rgb_sha256,
+)
+from src.synthetic_data_generation.alignment.line_projection import (
+    _project_probability_to_ground,
+    _ProjectedLineEvidence,
 )
 from src.synthetic_data_generation.alignment.settings import (
     CourtCandidateFitSettings,
@@ -87,6 +116,8 @@ from src.synthetic_data_generation.reconstruction.scene_export import (
     StandardSceneExport,
 )
 from src.synthetic_data_generation.scene_contract import RigidTransform, SceneCamera
+from src.tasks.court_detection.model_io.images import CourtInputGeometry
+from src.utils.geometry.image_size import ResizeMapping
 from src.utils.schema.court import HALF_DOUBLES_WIDTH
 from tests.support.synthetic_data_generation.alignment import (
     alignment_settings as _settings,
@@ -110,6 +141,9 @@ class _Detector:
     ) -> NDArray[np.float32]:
         self.predict_calls += 1
         return np.ones(image_rgb.shape[:2], dtype=np.float32)
+
+    def input_geometry(self, image_size_hw: tuple[int, int]) -> CourtInputGeometry:
+        return CourtInputGeometry(image_size_hw, ResizeMapping((1.0, 1.0)))
 
     def inference_cache_identity(self) -> dict[str, object]:
         return {"schema": "test_line_inference_identity_v1"}
@@ -551,6 +585,7 @@ def test_empty_probability_is_explicit_projected_evidence_not_an_exception(
     projected = _project_probability_to_ground(
         np.zeros((8, 8), dtype=np.float32),
         camera=camera,
+        input_geometry=CourtInputGeometry((8, 8), ResizeMapping((1.5, 1.0))),
         plane=plane,
         model_settings=settings.line_model,
         projection_settings=settings.projection,
@@ -583,6 +618,7 @@ def test_projection_retains_probability_and_applies_camera_range_weight(
     projected = _project_probability_to_ground(
         probability,
         camera=camera,
+        input_geometry=CourtInputGeometry((8, 8), ResizeMapping((1.5, 1.0))),
         plane=plane,
         model_settings=settings.line_model,
         projection_settings=settings.projection,
@@ -737,21 +773,23 @@ def test_spatial_tiles_recover_valid_pair_when_both_band_global_maxima_are_false
         offset = min(removed, len(points))
         return points[offset:], evidence_weights[offset:]
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source._optimize_court",
+    _patch_alignment(
+        monkeypatch,
+        "_optimize_court",
         fake_optimize,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_prepare_residual_evidence",
         counted_prepare_residual_evidence,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source._suppress_assigned_points",
+    _patch_alignment(
+        monkeypatch,
+        "_suppress_assigned_points",
         fake_suppress_points,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_suppress_assigned_evidence",
         fake_suppress_evidence,
     )
@@ -913,8 +951,8 @@ def test_optimizer_score_uses_weighted_coverage_with_unweighted_floor(
         assert -objective(candidate) == pytest.approx(expected)
         return SimpleNamespace(x=candidate)
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "differential_evolution",
         fake_differential_evolution,
     )
@@ -1132,8 +1170,9 @@ def test_native_optimizer_penalizes_duplicate_basin_inside_objective(
         assert objective(valid) < 0.0
         return SimpleNamespace(x=valid)
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source.differential_evolution",
+    _patch_alignment(
+        monkeypatch,
+        "differential_evolution",
         fake_differential_evolution,
     )
 
@@ -1169,8 +1208,9 @@ def test_optimizer_retains_a_better_valid_initial_proposal(
         np.testing.assert_array_equal(kwargs["x0"], initial)
         return SimpleNamespace(x=missed)
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source.differential_evolution",
+    _patch_alignment(
+        monkeypatch,
+        "differential_evolution",
         fake_differential_evolution,
     )
 
@@ -1226,8 +1266,9 @@ def test_one_court_proposal_search_infers_one_and_stops_from_residual(
             return np.asarray((0.0, 0.0, angle, 1.0)), 1.0
         return np.asarray(((lower + upper) / 2.0, v_center, angle, 1.0)), 0.0
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source._optimize_court",
+    _patch_alignment(
+        monkeypatch,
+        "_optimize_court",
         one_court_optimum,
     )
 
@@ -1332,8 +1373,9 @@ def test_refined_shallow_frontier_wins_before_deeper_proposals(
         selected_state: _ProposalSearchState,
         **_kwargs: object,
     ) -> tuple[_CourtHypothesis, ...]:
-        if len(selected_state.selected) == 1:
-            item = selected_state.selected[0]
+        selected: tuple[_CourtHypothesis, ...] = selected_state.selected
+        if len(selected) == 1:
+            item = selected[0]
             return (
                 replace(
                     item,
@@ -1341,29 +1383,30 @@ def test_refined_shallow_frontier_wins_before_deeper_proposals(
                     native_center_uv=(1.0, 0.0),
                 ),
             )
-        return cast(tuple[_CourtHypothesis, ...], selected_state.selected)
+        return selected
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source._optimize_court",
+    _patch_alignment(
+        monkeypatch,
+        "_optimize_court",
         optimize,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_maximum_center_tile_width_scene_units",
         lambda _settings: 200.0,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_tile_is_geometrically_impossible",
         lambda **_kwargs: False,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_suppress_assigned_evidence",
         suppress_evidence,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_refine_selected_native_hypotheses",
         refine,
     )
@@ -1425,17 +1468,18 @@ def test_complete_state_residual_is_recomputed_after_common_scale_refit(
         offset = round(len(values) * explained_fraction)
         return values[offset:], evidence_weights[offset:]
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_refine_selected_native_hypotheses",
         lambda *_args, **_kwargs: (native,),
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source._optimize_court",
+    _patch_alignment(
+        monkeypatch,
+        "_optimize_court",
         lambda *_args, **_kwargs: (np.asarray((0.0, 0.0, 0.0)), 0.9),
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_suppress_assigned_evidence",
         suppress_evidence,
     )
@@ -1478,16 +1522,16 @@ def test_ranked_complete_state_refinement_runs_in_parallel_and_retains_proposal(
         selected_state: _ProposalSearchState,
         **_kwargs: object,
     ) -> tuple[_CourtHypothesis, ...]:
-        selected = selected_state.selected
+        selected: tuple[_CourtHypothesis, ...] = selected_state.selected
         refinement_calls.append(tuple(item.center_uv[0] for item in selected))
         refinement_threads.add(threading.get_ident())
         refinement_barrier.wait(timeout=2.0)
         if selected[0].center_uv[0] < 0.0:
             raise ValueError("ranked basin saturated during refinement")
-        return cast(tuple[_CourtHypothesis, ...], selected)
+        return selected
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_refine_selected_native_hypotheses",
         refine,
     )
@@ -1800,8 +1844,8 @@ def test_complete_state_refinement_falls_back_to_valid_ranked_proposal(
     ) -> tuple[_CourtHypothesis, ...]:
         raise ValueError("refined basin rejected")
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_refine_selected_native_hypotheses",
         reject_refinement,
     )
@@ -1914,15 +1958,15 @@ def test_fit_only_reliability_rejects_semantically_incomplete_candidate(
         "candidate-000": valid,
         "candidate-001": incomplete,
     }
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_assign_candidate_evidence",
         lambda candidates, **_kwargs: {
             candidate.candidate_id: {} for candidate in candidates
         },
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_candidate_correspondences",
         lambda hypothesis, **_kwargs: correspondences[hypothesis.candidate_id],
     )
@@ -2017,8 +2061,8 @@ def test_fit_only_reliability_refits_and_rebuilds_selected_diagnostics(
             (),
         )
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_fit_reliable_hypothesis_indices",
         fit_reliability,
     )
@@ -2092,8 +2136,8 @@ def test_fit_reliability_cannot_relabel_residual_stop_to_accept_missing_evidence
     )
     weights: NDArray[np.float64] = np.ones(len(points), dtype=np.float64)
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_proposal_explanation_for_hypotheses",
         lambda *_args, **_kwargs: ((0.4,), points[40:], weights[40:]),
     )
@@ -2145,9 +2189,7 @@ def test_common_scale_replacement_refits_pose_and_recomputes_score(
         calls[center] = scale
         return np.asarray((center + 0.02, 0.01, 0.1)), 0.91 if center == 0.0 else 0.89
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source._optimize_court", refit
-    )
+    _patch_alignment(monkeypatch, "_optimize_court", refit)
     refined = _refine_native_fixture(native, settings=settings, monkeypatch=monkeypatch)
 
     assert refined.common_scale == pytest.approx(0.071)
@@ -2201,9 +2243,7 @@ def test_common_scale_refit_bounds_preserve_parallel_court_identity(
         x = bounds[0][1] if center == 0.0 else bounds[0][0]
         return np.asarray((x, 0.0, 0.0)), 0.95
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source._optimize_court", refit
-    )
+    _patch_alignment(monkeypatch, "_optimize_court", refit)
     refined = _refine_native_fixture(native, settings=settings, monkeypatch=monkeypatch)
     maximum_scene_displacement = (
         refined.common_scale * settings.maximum_center_refit_displacement_metres()
@@ -2292,9 +2332,23 @@ def _stub_fixed_geometry(monkeypatch: pytest.MonkeyPatch) -> None:
         "src.synthetic_data_generation.alignment.evidence_source._estimate_ground_plane",
         lambda *_args, **_kwargs: plane,
     )
+
+    def project(
+        probability: NDArray[np.float32],
+        *,
+        camera: SceneCamera,
+        input_geometry: CourtInputGeometry,
+        **_kwargs: object,
+    ) -> _ProjectedLineEvidence:
+        assert input_geometry == _Detector().input_geometry(
+            (camera.height, camera.width)
+        )
+        assert probability.shape == input_geometry.content_size_hw
+        return _projected_evidence(20)
+
     monkeypatch.setattr(
         "src.synthetic_data_generation.alignment.evidence_source._project_probability_to_ground",
-        lambda *_args, **_kwargs: _projected_evidence(20),
+        project,
     )
 
 
@@ -2432,20 +2486,40 @@ def _stub_multiple_complete_state_search(
         offset = min(removed, len(points))
         return points[offset:], evidence_weights[offset:]
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source._optimize_court",
+    _patch_alignment(
+        monkeypatch,
+        "_optimize_court",
         optimize,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_tile_is_geometrically_impossible",
         lambda **_kwargs: False,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_suppress_assigned_evidence",
         suppress_evidence,
     )
+
+
+def _patch_alignment(
+    monkeypatch: pytest.MonkeyPatch, name: str, replacement: object
+) -> None:
+    """Replace one function in every alignment module that calls it by name.
+
+    Each importer holds its own reference, so patching only the defining module
+    would silently leave the other callers on the real function.
+    """
+    holders = [
+        module
+        for module_name, module in sorted(sys.modules.items())
+        if module_name.startswith("src.synthetic_data_generation.alignment.")
+        and hasattr(module, name)
+    ]
+    assert holders, f"No alignment module defines {name}."
+    for module in holders:
+        monkeypatch.setattr(module, name, replacement)
 
 
 def _candidate_count_settings(
@@ -2518,27 +2592,28 @@ def _stub_linear_candidate_search(
         cut = max(1, len(points) // 3)
         return points[cut:], evidence_weights[cut:]
 
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source._optimize_court",
+    _patch_alignment(
+        monkeypatch,
+        "_optimize_court",
         optimize,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_maximum_center_tile_width_scene_units",
         lambda _settings: 200.0,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_tile_is_geometrically_impossible",
         lambda **_kwargs: False,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_suppress_assigned_points",
         suppress_points,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source."
+    _patch_alignment(
+        monkeypatch,
         "_suppress_assigned_evidence",
         suppress_evidence,
     )
@@ -2563,12 +2638,14 @@ def _refine_native_fixture(
         orientation_band_indices=(0, 0),
         center_tile_indices=(0, 0),
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source._refine_selected_native_hypotheses",
+    _patch_alignment(
+        monkeypatch,
+        "_refine_selected_native_hypotheses",
         lambda *_args, **_kwargs: native,
     )
-    monkeypatch.setattr(
-        "src.synthetic_data_generation.alignment.evidence_source._suppress_assigned_evidence",
+    _patch_alignment(
+        monkeypatch,
+        "_suppress_assigned_evidence",
         lambda points, evidence_weights, **_kwargs: (
             points[round(len(points) * 0.6) :],
             evidence_weights[round(len(points) * 0.6) :],

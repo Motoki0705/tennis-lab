@@ -45,7 +45,7 @@ def relative_path(value: str) -> str:
 
 
 class SkillDriveFiles:
-    """No overwrite, deletion, or independent rclone command construction."""
+    """No overwrite, no deletion, and no access to Drive other than the skill's."""
 
     def __init__(self, drive_path: str) -> None:
         self.drive_path = relative_path(drive_path)
@@ -59,7 +59,7 @@ class SkillDriveFiles:
         if not config:
             raise ValueError("Set RCLONE_CONFIG explicitly before using Drive.")
         self.script = PROJECT_ROOT / ".agents/skills/tennis-drive/scripts/drive.py"
-        # locate() is the skill library's duplicate-name-aware, optional lookup.
+        # locate() refuses a name that exists twice, unlike a search by name.
         name = "_court_scale_drive_core"
         if name not in sys.modules:
             spec = importlib.util.spec_from_file_location(
@@ -73,10 +73,8 @@ class SkillDriveFiles:
         self.remote_root = os.environ.get(
             "TENNIS_LAB_DRIVE_REMOTE", core.DEFAULT_REMOTE_ROOT
         )
-        self.backend = core.RcloneBackend(
-            remote_root=self.remote_root,
-            executable=os.environ.get("RCLONE_BIN", "rclone"),
-            config_path=Path(config),
+        self.backend = core.DriveBackend(
+            remote_root=self.remote_root, config_path=Path(config)
         )
 
     def _path(self, relative: str) -> str:
@@ -109,7 +107,7 @@ class SkillDriveFiles:
         return result
 
     def exists(self, relative: str) -> bool:
-        return self.backend.locate(self._path(relative)).entry is not None
+        return bool(self.backend.locate(self._path(relative)).exists)
 
     def put(self, local: Path, relative: str) -> dict[str, Any]:
         """Upload one immutable file; the CLI refuses existing different bytes."""

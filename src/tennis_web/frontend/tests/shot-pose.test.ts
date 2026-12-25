@@ -4,23 +4,18 @@ import test from "node:test";
 
 import openapi from "../../backend/openapi.json";
 import {
-  checkShotPoseDetail,
   loadShotPosePages,
   percentile,
-  SHOT_POSE_FORM_STROKES,
   SHOT_POSE_MISS_KINDS,
   SHOT_POSE_PAGE_SIZE,
   ShotPoseGenerationMismatch,
   shotPoseCoverage,
   shotPoseGroups,
-  shotPoseSequence,
-  type ShotPoseDetail,
   type ShotPosePage,
   type ShotPoseRow,
 } from "../src/lib/contract/shot-pose";
 import { demoMatches } from "../src/lib/demo/generate";
-import { demoShotPoseDetail, demoShotPosePage } from "../src/lib/demo/shot-poses";
-import { MAX_POSE_FRAMES, poseProblem } from "../src/lib/viz3d/skeleton";
+import { demoShotPosePage } from "../src/lib/demo/shot-poses";
 
 /** A backend page (`test_shot_pose_api.py`) whose summaries the frontend must recompute exactly. */
 const PARITY = JSON.parse(readFileSync(new URL("../../tests/shot-pose-parity.json", import.meta.url), "utf8")) as ShotPosePage;
@@ -74,6 +69,16 @@ test("pages that disagree with the rows or the match are rejected", async () => 
   unlabelled[0].outcome.missKind = "net_error";
   await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, rows: unlabelled })), /outcome label/);
   await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, unavailableReason: "shot_pose_requires_extraction" })), /availability/);
+  // The drawn ball and hips must give the distance that is written beside them, from either end.
+  const moved = structuredClone(PARITY.rows);
+  moved[0].contactForm!.hip[1] -= 0.01;
+  await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, rows: moved })), /contact form/);
+  const unexplained = structuredClone(PARITY.rows);
+  unexplained[0].contactForm!.speedMps = null;
+  await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, rows: unexplained })), /contact form/);
+  const unnamed = structuredClone(PARITY.rows);
+  unnamed[2].contactFormMissingReason = null;
+  await assert.rejects(loadShotPosePages(undefined, () => ({ ...PARITY, rows: unnamed })), /contact form/);
   const empty = pageOf([]);
   assert.equal((await loadShotPosePages(undefined, () => empty)).unavailableReason, "shot_pose_requires_extraction");
 });
@@ -100,62 +105,18 @@ test("demo pages follow the contract and show both a distribution and a held mis
       const shots = new Set(match.points.flatMap((point) => point.shots.map((shot) => shot.id)));
       assert.equal(loaded.rows.length, shots.size);
       assert.ok(loaded.rows.every((row) => shots.has(row.shotId)));
+      assert.ok(loaded.rows.some((row) => row.contactForm === null && row.poseMissingReason === null));
+      for (const { contactForm, stroke } of loaded.rows) {
+        if (contactForm) assert.equal(contactForm.speedMps === null, stroke === "serve_overhead" || stroke === "serve_underhand");
+      }
       const players = new Set(match.players.map(({ id }) => id));
       assert.ok(loaded.groups.every((group) => players.has(group.playerId)));
       // Misses are rare in one match, as in the real one: their groups show counts and examples only.
-      const form = loaded.groups.filter((group) => group.missKind === null && (SHOT_POSE_FORM_STROKES as readonly string[]).includes(group.stroke));
+      const form = loaded.groups.filter((group) => group.missKind === null && !group.stroke.startsWith("serve_"));
       assert.ok(form.some((group) => group.outcome === "success" && group.trunkLean.distribution !== null), match.id);
       assert.ok(form.some((group) => group.outcome === "miss" && group.trunkLean.distributionHoldReason === "fewer_than_min_shots"
         && group.trunkLean.exampleShotId !== null), match.id);
     }
   }
   assert.equal(demoShotPosePage("missing", 0, 500), null);
-});
-
-test("demo details draw in the 3D view and name why a shot has no skeleton", () => {
-  const [match] = demoMatches("strict");
-  const page = demoShotPosePage(match.id, 0, 500, "strict");
-  assert.ok(page);
-  const drawn = page.rows.find((row) => row.sequenceMissingReason === null && row.side !== null && row.frame > 20);
-  const held = page.rows.find((row) => row.poseMissingReason !== null);
-  assert.ok(drawn && held);
-  const detail = demoShotPoseDetail(match.id, drawn.shotId, "strict");
-  assert.ok(detail?.sequence);
-  checkShotPoseDetail(detail, page.generation);
-  const sequence = shotPoseSequence(detail, { label: "成功", color: "#1f77b4", point: { pointId: drawn.pointId, hasVideo: false } });
-  assert.ok(!("missingReason" in sequence));
-  assert.equal(poseProblem(sequence), null);
-  assert.ok(sequence.frames.length <= MAX_POSE_FRAMES);
-  assert.equal(sequence.frames[detail.sequence.contactFrame - detail.sequence.startFrame].t, 0);
-  assert.equal(sequence.ball?.length, sequence.frames.length);
-  // The illustrative swing takes the row's posture at the contact.
-  const contact = detail.sequence.frames.find((frame) => frame.t === 0)!.joints as [number, number, number][];
-  const mid = (a: number, b: number) => contact[a].map((value, axis) => (value + contact[b][axis]) / 2);
-  const [hip, shoulder] = [mid(11, 12), mid(5, 6)];
-  const lean = Math.acos((shoulder[2] - hip[2]) / Math.hypot(...shoulder.map((value, axis) => value - hip[axis])));
-  assert.ok(Math.abs((lean * 180) / Math.PI - (drawn.trunkLean.valueDeg ?? 20)) < 0.05);
-  const flexion = [[11, 13, 15], [12, 14, 16]].map(([h, k, a]) => {
-    const [u, v] = [h, a].map((j) => contact[j].map((value, axis) => value - contact[k][axis]));
-    const cos = u.reduce((sum, value, axis) => sum + value * v[axis], 0) / (Math.hypot(...u) * Math.hypot(...v));
-    return 180 - (Math.acos(cos) * 180) / Math.PI;
-  });
-  assert.ok(flexion.every((value) => Math.abs(value - (drawn.kneeFlexion.valueDeg ?? 35)) < 0.05));
-  const none = demoShotPoseDetail(match.id, held.shotId, "strict");
-  assert.ok(none);
-  checkShotPoseDetail(none);
-  assert.deepEqual(shotPoseSequence(none, { label: "x", color: "#000", point: null }), { missingReason: held.poseMissingReason });
-  assert.equal(demoShotPoseDetail(match.id, "missing", "strict"), null);
-});
-
-test("details whose skeleton disagrees with the shot are rejected", () => {
-  const [match] = demoMatches("strict");
-  const page = demoShotPosePage(match.id, 0, 500, "strict");
-  const row = page?.rows.find((item) => item.sequenceMissingReason === null);
-  assert.ok(page && row);
-  const detail = demoShotPoseDetail(match.id, row.shotId, "strict") as ShotPoseDetail;
-  assert.throws(() => checkShotPoseDetail(detail, "other"), ShotPoseGenerationMismatch);
-  assert.throws(() => checkShotPoseDetail({ ...detail, sequence: null }), /missing reason/);
-  const shifted = structuredClone(detail);
-  shifted.sequence!.frames[0].t += 0.01;
-  assert.throws(() => checkShotPoseDetail(shifted), /skeleton/);
 });

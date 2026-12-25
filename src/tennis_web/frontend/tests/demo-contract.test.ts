@@ -49,6 +49,22 @@ test("a reading selects one generation across views and counts only filled input
   assert.ok(strict.metrics.every(({ evidence }) => !evidence || evidence.estimatedInputCount === 0));
 });
 
+test("the demo counts a rally and calls a line as the backend does", () => {
+  for (const match of matches) {
+    // The serve that was in and every contact after it; a double fault has no rally.
+    for (const { id, shots, terminalCause, rallyLength } of match.points) {
+      const faulted = terminalCause === "double_fault" || shots.every(({ role }) => role === "serve") && rallyLength === 0;
+      assert.equal(rallyLength, shots.filter(({ role }) => role !== "serve").length + (faulted ? 0 : 1), id);
+    }
+    const calls = new Map(match.points.flatMap(({ shots }) => shots.map((shot) => [shot.id, shot.landing?.practicalCall ?? null] as const)));
+    for (const row of demoShotPage(match.id)!.shots) {
+      assert.equal(calls.get(row.id), row.landing?.practicalCall ?? null, row.id);
+      // A contact without a result has no line call either.
+      if (row.practicalOutcome === null && row.landing) assert.equal(row.landing.practicalCall, "unknown", row.id);
+    }
+  }
+});
+
 test("the points-won display uses estimated winners and preserves the strict interval", () => {
   for (const m of matches) {
     const resolved = m.points.filter(isResolved);

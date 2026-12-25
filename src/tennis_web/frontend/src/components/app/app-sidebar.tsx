@@ -71,7 +71,7 @@ function MatchList() {
       return <p className="px-2.5 text-sm text-muted-foreground">閲覧できる試合はまだありません。</p>;
     }
     return <SidebarMatches groups={sidebarMatchGroups(matches)} />;
-  });
+  }, { brief: true });
 }
 
 function MatchListSkeleton() {
@@ -111,5 +111,5 @@ function SidebarAccount() {
         </div>
       </LogOutForm>
     );
-  });
+  }, { brief: true });
 }

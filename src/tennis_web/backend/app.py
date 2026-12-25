@@ -39,11 +39,14 @@ from src.tennis_web.backend.schemas import (
     MatchDetailView,
     MatchSummary,
     PointDetail,
+    PointMotion,
     PointPlayback,
     PositionPage,
     PositionQuery,
     ResponseModel,
     ServeAnalysis,
+    ShotMotionQuery,
+    ShotMotionSet,
     ShotPage,
     ShotPoseDetail,
     ShotPosePage,
@@ -99,7 +102,7 @@ class _PlaybackGrant:
 
 
 def _match_id(public_id: str) -> int:
-    match_id = stored_id("m", public_id)
+    match_id: int | None = stored_id("m", public_id)
     if match_id is None:
         raise HTTPException(404, _NOT_FOUND)
     return match_id
@@ -444,6 +447,30 @@ def create_app(
             raise HTTPException(404, _NOT_FOUND)
         return detail
 
+    def get_point_motion(
+        id: str, point_id: str, account_id: ApprovedAccount, connection: Database,
+        estimation_mode: EstimationQuery = EstimationMode.BEST_ESTIMATE,
+    ) -> PointMotion:
+        """Read every player's body motion and the ball of one point for 3D replay."""
+        motion = matches.get_point_motion(
+            connection, account_id, _match_id(id), point_id, api.state.match_reads, estimation_mode,
+        )
+        if motion is None:
+            raise HTTPException(404, _NOT_FOUND)
+        return motion
+
+    def get_shot_motions(
+        id: str, query: Annotated[ShotMotionQuery, Query()], account_id: ApprovedAccount,
+        connection: Database,
+    ) -> ShotMotionSet:
+        """Read one player's body motion around each contact of a stroke."""
+        motions = matches.get_shot_motions(
+            connection, account_id, _match_id(id), query, api.state.match_reads,
+        )
+        if motions is None:
+            raise HTTPException(404, _NOT_FOUND)
+        return motions
+
     def get_media(
         id: str,
         point_id: str,
@@ -596,6 +623,12 @@ def create_app(
     )
     api.add_api_route(
         "/v0/matches/{id}/shot-poses/{shot_id}", get_shot_pose, methods=["GET"], responses=detail_errors,
+    )
+    api.add_api_route(
+        "/v0/matches/{id}/shot-motions", get_shot_motions, methods=["GET"], responses=detail_errors,
+    )
+    api.add_api_route(
+        "/v0/matches/{id}/points/{point_id}/motion", get_point_motion, methods=["GET"], responses=detail_errors,
     )
     return api
 

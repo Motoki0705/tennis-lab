@@ -68,6 +68,11 @@ class VideoCourtArtifact:
     cameras: dict[str, dict[str, Any]]
 
     def verify(self) -> None:
+        """Read the store again, to notice that its files or this object changed since loading.
+
+        This takes about a second for a whole match. Do it when a run begins and
+        before it publishes, not for each clip or camera.
+        """
         if load_document(self.root, self.digest) != self.manifest:
             raise ValueError('Video court manifest changed in memory')
         for camera, digest in self.manifest['cameras'].items():
@@ -76,12 +81,8 @@ class VideoCourtArtifact:
                 raise ValueError('Video court camera changed in memory')
             validate_camera(value)
 
-    def bind(self, source: ClipSource) -> None:
-        self.verify()
-        self.check_source(source)
-
     def check_source(self, source: ClipSource) -> None:
-        """Check membership against this snapshot after the caller has verified its objects."""
+        """Check membership in the documents that were verified when they were loaded."""
         if source.clip_id.split('/')[0] != self.manifest['video_id']:
             raise ValueError('Clip belongs to another shared-court video')
         for video in source.videos:
@@ -92,10 +93,6 @@ class VideoCourtArtifact:
             if (record is None or record['sha256'] != video.sha256 or record['num_frames'] != video.num_frames
                     or abs(record['fps'] - video.fps) > 1e-6 or camera['size_wh'] != [video.width, video.height]):
                 raise ValueError('Shared court source membership/content/timeline mismatch')
-
-    def camera_digest(self, camera: str) -> str:
-        self.verify()
-        return str(self.manifest['cameras'][camera])
 
 
 class VideoCourtStore:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from collections.abc import Sequence
 from hashlib import sha256
@@ -128,19 +129,21 @@ def _validate_snapshot(root: Path, pointers: dict[str, str]) -> None:
         )
 
 
-def _copy_generation(source: Path, destination: Path) -> None:
+def _link_generation(source: Path, destination: Path) -> None:
+    """Adopt immutable files without a second copy of a clip's large body meshes."""
     if not destination.exists():
         destination.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=destination.parent, prefix=".stage-") as temporary:
-            staged = Path(temporary) / "copy"
-            shutil.copytree(source, staged)
+            staged = Path(temporary) / "links"
+            shutil.copytree(source, staged, copy_function=os.link)
             staged.replace(destination)
     source_files = {p.relative_to(source) for p in source.rglob("*") if p.is_file()}
     destination_files = {
         p.relative_to(destination) for p in destination.rglob("*") if p.is_file()
     }
     if source_files != destination_files or any(
-        dual_sha256(source / path) != dual_sha256(destination / path)
+        not os.path.samefile(source / path, destination / path)
+        and dual_sha256(source / path) != dual_sha256(destination / path)
         for path in source_files
     ):
         raise ValueError(f"Immutable staged generation differs: {destination}")
@@ -168,12 +171,12 @@ def _stage_revision(
         raise ValueError("The original camera and ball publication has changed")
     if original["artifacts"]["ball_triangulation"] != scene.metadata["reused_ball"]:
         raise ValueError("The candidate does not preserve the active ball reference")
-    # The copy is prepared while the old scene is still adopted.
+    # The files are in place before the old scene gives way to them.
     for ref in candidate.references.values():
         path = Path(ref["path"]).parent
-        _copy_generation(candidate.root / path, root / path)
+        _link_generation(candidate.root / path, root / path)
     destination = Path("exports") / revision
-    _copy_generation(exported.parent, root / destination)
+    _link_generation(exported.parent, root / destination)
     original["artifacts"].update(candidate.references)
     original["exports"]["scene"] = candidate.document["exports"]["scene"]
     original["revision"] += 1

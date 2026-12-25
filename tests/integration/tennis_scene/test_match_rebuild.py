@@ -6,6 +6,7 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -13,10 +14,14 @@ from typing import Any, cast
 import numpy as np
 import pytest
 
+from src.tennis_scene.evaluation.match import read_player_identity_reference
 from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.match_manifest import generate_match_manifest
 from src.tennis_scene.match_pipeline import __main__ as command
-from src.tennis_scene.match_pipeline import carry_over
+from src.tennis_scene.match_pipeline import carry_over, reconstruction
 from src.tennis_scene.match_pipeline import geometry as geometry_stage
+from src.tennis_scene.multiview_tracking.schema import TrackingConfig
+from src.tennis_scene.multiview_tracking.storage import read_tracks
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
@@ -188,7 +193,7 @@ def published(tmp_path, monkeypatch, caplog, capsys):
 
     monkeypatch.setattr(command, "build_court_side", build_side)
     for stage in (
-        "annotate_match",
+        "annotate_beside",
         "materialize_events",
         "export_media",
         "build_court",
@@ -199,6 +204,68 @@ def published(tmp_path, monkeypatch, caplog, capsys):
             lambda *_, name=stage, **__: pytest.fail(f"{name} ran again"),
         )
     return MatchLayout(tmp_path / "output" / "match_001")
+
+
+def _review_identities(match: MatchLayout) -> list[str]:
+    """Publish a review that names the selected tracks of every clip."""
+    registry = ["player_01", "player_02"]
+    clips = {}
+    for name in match.clip_names():
+        root = match.clip_scene_dir(name)
+        tracks = read_tracks(root)
+        reference = StoreReader(root / "scene.json").references["multiview_tracking"]
+        clips[name] = {
+            "num_frames": len(tracks.frame_offsets) - 1,
+            "tracking_artifact_id": reference["artifact_id"],
+            "tracking_sha256": reference["sha256"],
+            "per_player": [
+                {
+                    "local_player_index": index,
+                    "player_track_id": track,
+                    "global_player_id": registry[index],
+                    "frame_intervals": [],
+                    "status": "accepted",
+                    "purity": "pure",
+                    "reason": "fixture",
+                }
+                for index, track in enumerate(tracks.selection.selected_track_ids)
+            ],
+        }
+    write_json_atomic(
+        match.evaluation_player_identity_json,
+        {
+            "schema_version": 1,
+            "match_id": match.match_id,
+            "source": "annotation",
+            "method": "review",
+            "registry_ids": registry,
+            "source_annotation_sha256": "3" * 64,
+            "visual_review_sha256": "4" * 64,
+            "clips": clips,
+        },
+    )
+    write_json_atomic(
+        match.evaluation_visual_hitters_json,
+        {
+            "schema_version": 1,
+            "match_id": match.match_id,
+            "source_labels_sha256": "5" * 64,
+            "labels": [
+                {
+                    "clip_name": built.CLIP,
+                    "source_event_id": "e001",
+                    "frame": 0,
+                    "subtype": "serve_overhead",
+                    "player_id": registry[1],
+                    "visibility_status": "confirmed",
+                    "audit_note": "fixture",
+                    "missing_reason": None,
+                }
+            ],
+        },
+    )
+    generate_match_manifest(match.root)
+    return registry
 
 
 def _snapshot(root: Path) -> dict[str, tuple[Any, ...]]:
@@ -253,7 +320,11 @@ def test_rebuild_carries_saved_inputs_and_stops_on_any_mismatch(
         return status, caplog.text, capsys.readouterr().out
 
     # The same checkout needs no acceptance. Other code needs the exact list.
+    registry = _review_identities(source)
     before = _snapshot(source.root)
+    # Another tracker setting gives the rebuilt tracks artifacts of their own.
+    faster = partial(TrackingConfig, max_speed_mps=9.0)
+    monkeypatch.setattr(reconstruction, "TrackingConfig", faster)
     monkeypatch.setattr(command, "source_digests", lambda _: {"fixture": "e" * 64})
     status, log, out = rebuild("rebuilt")
     assert status == 1
@@ -314,6 +385,25 @@ def test_rebuild_carries_saved_inputs_and_stops_on_any_mismatch(
     ball = [store.payload("ball_triangulation")[0] for store in (old, new)]
     np.testing.assert_equal(ball[0], ball[1])
 
+    # The reviewed players are attached to the new tracking artifacts.
+    reviewed, renamed = (
+        read_player_identity_reference(match).clips for match in (source, output)
+    )
+    for name in built.CLIPS:
+        tracking = StoreReader(output.clip_scene_dir(name) / "scene.json").references[
+            "multiview_tracking"
+        ]
+        assert renamed[name].tracking_sha256 == tracking["sha256"]
+        assert renamed[name].tracking_sha256 != reviewed[name].tracking_sha256
+        players = [row["global_player_id"] for row in renamed[name].per_player]
+        assert players == registry
+    assert (
+        output.evaluation_visual_hitters_json.read_bytes()
+        == source.evaluation_visual_hitters_json.read_bytes()
+    )
+    assert record["identities"]["not_carried"] == []
+    assert record["identities"]["statuses"] == {"accepted": 2 * len(built.CLIPS)}
+
     with pytest.raises(ValueError, match="--rebuild cannot select or add clips"):
         carry_over.CarriedMatch.open(source, {}, built.CLIPS[:2])
 
@@ -327,6 +417,7 @@ def test_rebuild_carries_saved_inputs_and_stops_on_any_mismatch(
             (source.ball_events_json(built.CLIP), "ball_events/clip_000.json"),
             (source.clip_scene_dir(built.CLIP) / "scene.json", "scene.json"),
             (_array(source, node), "checksum"),
+            (source.evaluation_player_identity_json, "evaluation/player_identity.json"),
         )
     ):
         with _damaged(path):

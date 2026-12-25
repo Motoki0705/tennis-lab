@@ -29,7 +29,9 @@ export function isImportantScore(points: PointScore["points"], finalGame: boolea
   return wins(a, b) || wins(b, a);
 }
 
-export type Importance = "important" | "normal";
+export const IMPORTANCES = ["important", "normal"] as const;
+export type Importance = (typeof IMPORTANCES)[number];
+export const IMPORTANCE_LABEL: Record<Importance, string> = { important: "重要ポイント", normal: "それ以外" };
 
 export function pointImportance(point: Pick<Point, "scoreBefore" | "gameIndex">, games: ReadonlyMap<number, Pick<Game, "isFinalGame">>): Importance | null {
   if (point.scoreBefore === null || point.gameIndex === null) return null;

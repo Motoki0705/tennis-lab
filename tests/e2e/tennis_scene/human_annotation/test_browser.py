@@ -53,6 +53,8 @@ class Server:
         self.process = subprocess.Popen(
             self.command,
             cwd=PROJECT_ROOT,
+            # The exports neither take the GPU nor wait for somebody else's.
+            env={**os.environ, "CUDA_VISIBLE_DEVICES": ""},
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,

@@ -27,6 +27,9 @@ export interface GridCell {
   shots: GridShot[];
 }
 
+/** Names a cell, e.g. when the person chooses it. */
+export const cellKey = ({ stroke, zone }: Pick<GridCell, "stroke" | "zone">) => `${stroke}:${zone}`;
+
 /** Rows ordered from the net to behind the baseline; columns in stroke order. */
 export interface ShotGrid {
   rows: { zone: ContactZone; cells: GridCell[] }[];

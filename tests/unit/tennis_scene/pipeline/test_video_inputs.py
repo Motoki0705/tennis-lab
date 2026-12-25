@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
 from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_inputs
+from src.utils import checksum
 from src.utils.video import VideoInfo
 from tests.support.tennis_scene.video_dataset import add_clip
 
@@ -28,6 +30,16 @@ def test_video_all_and_explicit_subset_are_frozen(dataset: Path, selection, expe
     add_clip(dataset, "match_001/clip_002")
     assert tuple(clip.inputs.record.clip_id for clip in prepared) == expected
     assert all(clip.media.source.camera_ids == ("cam0", "cam1", "cam2") for clip in prepared)
+
+
+def test_all_checks_of_one_file_share_one_read(dataset: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    files = {path for path in (dataset / "clips").rglob("*") if path.is_file()}
+    newest = max(path.stat().st_ctime_ns for path in files)
+    monkeypatch.setattr(checksum.time, "time_ns", lambda: newest + 10**9)
+    read = MagicMock(wraps=checksum._read_and_hash)
+    monkeypatch.setattr(checksum, "_read_and_hash", read)
+    prepare_video_inputs(dataset)
+    assert sorted(call.args[0] for call in read.call_args_list) == sorted(files)
 
 
 @pytest.mark.parametrize("selection,error,message", [

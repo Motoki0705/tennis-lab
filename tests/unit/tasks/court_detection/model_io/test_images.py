@@ -9,7 +9,11 @@ from src.tasks.court_detection.data.contracts import (
     CourtTargetSpec,
 )
 from src.tasks.court_detection.model_io.contracts import CourtModelSpec
-from src.tasks.court_detection.model_io.images import prepare_court_input
+from src.tasks.court_detection.model_io.images import (
+    CourtInputGeometry,
+    court_input_geometry,
+    prepare_court_input,
+)
 
 
 @pytest.mark.parametrize('height,width,expected', [(1080, 1920, (288, 512)), (1920, 1080, (512, 288)), (361, 848, (224, 512))])
@@ -40,6 +44,9 @@ def test_mapping_returns_what_the_model_sees_to_its_image_position(pose_long_sid
         blob = np.exp(-((x - centre[0]) ** 2 + (y - centre[1]) ** 2) / (2 * 12.0 ** 2))
         image = np.repeat(np.rint(255 * blob).astype(np.uint8)[..., None], 3, axis=2)
         prepared = prepare_court_input(image, spec=spec, device=torch.device('cpu'))
+        # Known without the image, for outputs that were stored on the native grid.
+        assert court_input_geometry((1080, 1920), spec=spec) == CourtInputGeometry(
+            tuple(prepared.images.shape[-2:]), prepared.source_from_model)
         seen = prepared.images[0, 0].numpy()
         seen = np.clip(seen - seen.min() - 0.02, 0, None)  # drop the black background
         rows, columns = np.mgrid[:seen.shape[0], :seen.shape[1]]

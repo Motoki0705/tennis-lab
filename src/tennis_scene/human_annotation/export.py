@@ -8,8 +8,9 @@ re-encodes, and writes a ``clip.json`` manifest whose ``video_paths`` /
 ``camera_ids`` plug directly into ``run_pipeline.py``.
 
 Planning (:func:`plan_clip_export`) is pure and fully validated; encoding
-(:func:`export_clip`) streams each source once in index order, so long
-videos are never decoded beyond the clip's span. Exported files are
+(:func:`encode_clip`) streams each source once in index order, so long
+videos are never decoded beyond the clip's span. All cameras are encoded at
+the same time, on the GPU if it has room for that. Exported files are
 re-probed and checked against the plan — a broken export raises instead of
 producing an out-of-contract clip.
 """
@@ -18,12 +19,16 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+import av
 import numpy as np
 
 from src.tennis_scene.generate_dataset.manifest import CLIP_SCHEMA_VERSION, ClipManifest
@@ -48,8 +53,15 @@ from src.utils.video import (
     VideoWriter,
     probe_video_info,
 )
+from src.utils.video.gpu import GpuVideoUnavailable, reserve_gpu_video
+from src.utils.video.transcode import X264, Nvenc, PictureNotPlain, copy_frames
 
 LOGGER = logging.getLogger(__name__)
+
+# The GPU has a scale of its own. With 4 more it is on a par with x264 for the picture as
+# a whole (39.8 dB against 40.2 dB at crf 17), and a moving ball or racket stays much
+# sharper (38.6 dB against 31.9 dB). The files become twice as large.
+CQ_ABOVE_CRF = 4
 
 
 @dataclass(frozen=True)
@@ -63,7 +75,8 @@ class ExportSettings:
         width, height: Target resolution. Both ``None`` requires all sources
             to share one resolution; otherwise both must be set and sources
             are letterboxed into it.
-        crf: x264 quality (17 is visually lossless).
+        crf: Quality on the scale of x264 (17 is visually lossless). The GPU
+            encodes with the setting that comes closest.
         overwrite: Allow re-exporting into an existing clip directory.
     """
 
@@ -226,38 +239,58 @@ def plan_clip_export(
     )
 
 
-def _write_camera_video(
+def _write_converted_video(
     camera: CameraExportPlan,
     plan: ClipExportPlan,
     video_path: Path,
     crf: int,
-    on_progress: Callable[[str, int, int], None] | None = None,
+    on_frame: Callable[[], None],
 ) -> None:
-    source_size = (camera.source_info.width, camera.source_info.height)
-    needs_fit = source_size != (plan.width, plan.height)
+    """Pictures that a copy would show differently go through RGB, on the CPU."""
     previous_index: int | None = None
     previous_frame: np.ndarray | None = None
     with (
         RandomAccessVideoReader(camera.source_path) as reader,
         VideoWriter(video_path, fps=plan.fps, crf=crf) as writer,
     ):
-        for position, index in enumerate(camera.frame_indices):
+        for index in camera.frame_indices:
             if index == previous_index and previous_frame is not None:
                 frame_rgb = previous_frame
             else:
                 frame_bgr = reader.read(index)
                 frame_rgb = np.ascontiguousarray(frame_bgr[..., ::-1])
-                if needs_fit:
-                    frame_rgb, _ = letterbox_frame(frame_rgb, plan.width, plan.height)
+                frame_rgb, _ = letterbox_frame(frame_rgb, plan.width, plan.height)
                 previous_index = index
                 previous_frame = frame_rgb
             writer.write_frame(frame_rgb)
-            if on_progress is not None:
-                on_progress(camera.camera_id, position + 1, plan.num_frames)
-            if (position + 1) % 500 == 0:
-                LOGGER.info(
-                    f"  {camera.camera_id}: {position + 1}/{plan.num_frames} frames"
-                )
+            on_frame()
+
+
+def _write_camera_video(
+    camera: CameraExportPlan,
+    plan: ClipExportPlan,
+    video_path: Path,
+    crf: int,
+    encoder: X264 | Nvenc,
+    on_frame: Callable[[], None],
+) -> None:
+    source_size = (camera.source_info.width, camera.source_info.height)
+    if source_size != (plan.width, plan.height):
+        _write_converted_video(camera, plan, video_path, crf, on_frame)
+        return
+    try:
+        copy_frames(
+            camera.source_path,
+            camera.frame_indices,
+            video_path,
+            source_fps=camera.source_info.fps,
+            fps=plan.fps,
+            encoder=encoder,
+            on_frame=on_frame,
+        )
+    except PictureNotPlain as reason:
+        LOGGER.info("%s is converted, as %s", camera.source_path, reason)
+        _write_converted_video(camera, plan, video_path, crf, on_frame)
 
 
 def build_clip_manifest(plan: ClipExportPlan) -> dict[str, Any]:
@@ -355,25 +388,77 @@ def verify_existing_export(plan: ClipExportPlan, settings: ExportSettings) -> bo
     return True
 
 
+def _encode_cameras(
+    plan: ClipExportPlan,
+    media_dir: Path,
+    crf: int,
+    encoder: X264 | Nvenc,
+    at_once: int,
+    on_progress: Callable[[int, int], None] | None,
+) -> None:
+    total = plan.num_frames * len(plan.cameras)
+    written = 0
+    errors: list[Exception] = []
+    counting = threading.Lock()
+
+    def on_frame() -> None:
+        nonlocal written
+        with counting:
+            if errors:  # without one of its cameras the clip is of no use
+                raise errors[0]
+            written += 1
+            if on_progress is not None:
+                on_progress(written, total)
+
+    def write(camera: CameraExportPlan) -> None:
+        video_path = media_dir / f"{camera.camera_id}.mp4"
+        try:
+            _write_camera_video(camera, plan, video_path, crf, encoder, on_frame)
+            _verify_exported_video(video_path, plan)
+        except Exception as error:
+            errors.append(error)
+            raise
+
+    with ThreadPoolExecutor(at_once, thread_name_prefix="encode") as pool:
+        for future in [pool.submit(write, camera) for camera in plan.cameras]:
+            future.result()
+
+
 def encode_clip(
     plan: ClipExportPlan,
     directory: Path,
     *,
     crf: int,
-    on_progress: Callable[[str, int, int], None] | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
+    on_cpu: Callable[[str], None] | None = None,
 ) -> None:
-    """Encode and check a clip in a private directory before publication."""
+    """Encode and check a clip in a private directory before publication.
+
+    Args:
+        on_progress: Called with the frames written so far and the frames of all
+            cameras. The calls come from several threads, one at a time.
+        on_cpu: Called with the reason if the GPU cannot be used. The CPU takes at
+            least ten times as long.
+    """
     manifest = build_clip_manifest(plan)
     ClipManifest.from_dict(manifest, clip_dir=plan.layout.clip_dir(plan.clip_name))
     media_dir = directory / "media"
     media_dir.mkdir(parents=True)
-    for camera in plan.cameras:
-        video_path = media_dir / f"{camera.camera_id}.mp4"
-        LOGGER.info(
-            "Exporting %s/%s: %s frames", plan.clip_name, camera.camera_id, plan.num_frames
-        )
-        _write_camera_video(camera, plan, video_path, crf, on_progress)
-        _verify_exported_video(video_path, plan)
+    LOGGER.info("Exporting %s: %s frames", plan.clip_name, plan.num_frames)
+    cameras = len(plan.cameras)
+    encode = partial(_encode_cameras, plan, media_dir, crf)
+    try:
+        with reserve_gpu_video(cameras, pixels=plan.width * plan.height) as at_once:
+            encode(Nvenc(min(crf + CQ_ABOVE_CRF, 51)), at_once, on_progress)
+    except (GpuVideoUnavailable, av.FFmpegError) as error:
+        reason = str(error)
+        if not isinstance(error, GpuVideoUnavailable):
+            reason = f"GPU での処理に失敗しました（{reason}）"
+        LOGGER.info("%s is encoded on the CPU: %s", plan.clip_name, reason)
+        if on_cpu is not None:
+            on_cpu(reason)
+        threads = max(1, len(os.sched_getaffinity(0)) // cameras)
+        encode(X264(crf, threads=threads), cameras, on_progress)
     save_json_atomic(manifest, directory / CLIP_MANIFEST_FILENAME)
 
 
@@ -415,7 +500,7 @@ def export_clip(
     plan: ClipExportPlan,
     settings: ExportSettings,
     *,
-    on_progress: Callable[[str, int, int], None] | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> ClipExportResult:
     """Encode and publish one planned clip."""
     if not settings.overwrite and verify_existing_export(plan, settings):

@@ -178,29 +178,28 @@ class Jobs:
             self._update(
                 clip=labels[plan.clip_name],
                 message=f"{labels[plan.clip_name]} を準備しています ({index + 1}/{len(pending)})",
+                note="",
                 frames_completed=0,
                 frames_total=clip_frames,
             )
 
             def progress(
-                camera: str,
                 completed: int,
                 total: int,
                 plan: ClipExportPlan = plan,
                 index: int = index,
                 finished_frames: int = finished_frames,
             ) -> None:
-                camera_index = next(
-                    i for i, item in enumerate(plan.cameras) if item.camera_id == camera
-                )
-                done = camera_index * total + completed
                 self._update(
-                    message=f"{labels[plan.clip_name]} / {camera}: {completed}/{total} フレーム ({index + 1}/{len(pending)} クリップ)",
-                    frames_completed=done,
-                    batch_frames_completed=finished_frames + done,
+                    message=f"{labels[plan.clip_name]}: {completed}/{total} フレーム ({index + 1}/{len(pending)} クリップ)",
+                    frames_completed=completed,
+                    batch_frames_completed=finished_frames + completed,
                 )
 
-            export_interruptibly(plan, settings, self._cancel, progress)
+            def on_cpu(reason: str) -> None:
+                self._update(note=f"CPU で書き出しているため、時間がかかります。{reason}。")
+
+            export_interruptibly(plan, settings, self._cancel, progress, on_cpu)
             finished_frames += clip_frames
             self._update(completed=index + 1, batch_frames_completed=finished_frames)
 

@@ -69,6 +69,10 @@ class _ServicePath:
 def _has_gap(clip: ClipObservation, start: int, stop: int) -> bool:
     if clip.timing and not 0 <= start <= stop <= len(clip.track.valid):
         return True
+    shared = clip.track.last_shared_frame + 1
+    if start < shared < stop == len(clip.track.valid):
+        # Until the end of the clip means until the end of the shared footage.
+        stop = shared
     return (
         not clip.track.valid[start:stop].all()
         or (
@@ -353,8 +357,9 @@ def _gaps_after_contacts(
         after_contacts = max(floor(event.upper) + 1 for event in events)
         # No contact separates the uncovered runs in this tail. They give the
         # same score alternatives, and supply no exact opening time.
+        shared = min(stop, clip.track.last_shared_frame + 1)
         missing = next(
-            (i for i in range(after_contacts, stop) if not coverage[i]), None
+            (i for i in range(after_contacts, shared) if not coverage[i]), None
         )
         if missing is not None:
             gaps[stop] = missing

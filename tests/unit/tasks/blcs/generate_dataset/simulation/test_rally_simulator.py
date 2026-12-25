@@ -80,6 +80,24 @@ def test_no_ball_passes_through_the_net(shipped: GeneratorConfig) -> None:
         assert aimed.hit_net
 
 
+def test_return_spin_favours_no_sideline(shipped: GeneratorConfig) -> None:
+    """Balls that fly straight down the court bounce to both sides equally often and far."""
+    simulator, _ = _serve(shipped, "near", 5)
+    torch.manual_seed(5)
+    kicks = []
+    for index in range(400):
+        state = BallState(
+            position=torch.tensor([0.0, 0.0, -0.01]),
+            velocity=torch.tensor([0.0, 16.0 if index % 2 else -16.0, -6.0]),
+            spin=simulator._sample_spin(),
+        )
+        bounced, hit_ground = simulator.physics.handle_bounce(state)
+        assert hit_ground
+        kicks.append(float(bounced.velocity[0]))
+    assert abs(np.mean(kicks)) < 0.1
+    assert np.std(kicks) > 0.2  # the spin does turn the ball
+
+
 def _timing_simulator() -> RallySimulator:
     simulator = object.__new__(RallySimulator)
     simulator.rally_config = RallyConfig(

@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 from src.submodules.vendor.gvhmr.body_model.smplx_lite import batch_rigid_transform_v2
 from src.tasks.ball_refiner_3d.model_io.adapters import normalization
 from src.tennis_scene.schema import SceneResult
-from src.tennis_scene.visualization.player_view.assets import load_body_kinematics
+from src.utils.body_kinematics import load_body_kinematics
 from src.utils.geometry.matrices import (
     SMPL_Y_UP_TO_COURT_Z_UP,
     axis_angle_to_rotation_matrix,

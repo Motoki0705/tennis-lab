@@ -13,7 +13,6 @@ import json
 import os
 import re
 import shutil
-import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -24,25 +23,22 @@ from typing import Any
 
 from drive_core import (
     Comparison,
+    DriveBackend,
+    DriveError,
+    DriveFile,
     DrivePath,
-    DriveToolError,
-    Item,
     LocalHashes,
-    RcloneBackend,
+    ProgressLines,
     check_identity,
     compare,
-    listed_name,
-    local_tree,
     require_verifiable,
     resolve_local,
     shorten,
 )
 
+from src.utils.google_drive import Incomplete, local_tree, refuse_other_kinds
+
 Progress = Callable[..., None]
-
-
-class TransferMismatch(DriveToolError):
-    """The transferred bytes are not what Drive listed before the transfer."""
 
 
 @contextmanager
@@ -58,19 +54,19 @@ def _staging(destination: Path) -> Iterator[Path]:
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise DriveToolError(
+            raise DriveError(
                 f"Another download to {destination} is still running"
             ) from error
         if not stage.exists() or not os.path.samestat(
             stage.stat(), os.fstat(descriptor)
         ):
-            raise DriveToolError(
+            raise DriveError(
                 f"Another download to {destination} has just finished; run this again"
             )
         try:
             yield stage
-        except DriveToolError as error:
-            if any(path.is_file() for path in stage.rglob("*")):
+        except DriveError as error:
+            if any(p.stat().st_size for p in stage.rglob("*") if p.is_file()):
                 error.details["partial_download"] = str(stage)
             else:
                 shutil.rmtree(stage)
@@ -80,41 +76,25 @@ def _staging(destination: Path) -> Iterator[Path]:
 
 
 def _fetch(
-    backend: RcloneBackend,
-    source: DrivePath,
-    items: Mapping[str, Item],
+    backend: DriveBackend,
+    items: Mapping[str, DriveFile],
     stage: Path,
-    *,
-    everything: bool,
-    progress: Callable[[dict[str, Any]], None] | None = None,
+    report: Callable[[Mapping[str, int]], None],
 ) -> None:
-    """Bring the staging folder to exactly the listed names, reusing its files."""
+    """Bring the staging folder to exactly the listed content, reusing its bytes."""
     for name, path in sorted(local_tree(stage).items(), reverse=True):
         if name not in items or items[name].directory != path.is_dir():
             shutil.rmtree(path) if path.is_dir() else path.unlink()
-    names = [name for name, item in items.items() if not item.directory]
-    if names:
-        backend.copy(
-            source.folder,
-            str(stage),
-            names=None if everything else names,
-            progress=progress,
-        )
     for name, item in items.items():
         if item.directory:
             (stage / name).mkdir(parents=True, exist_ok=True)
+    files = {name: item for name, item in items.items() if not item.directory}
+    backend.client.fetch(files, stage, report)
 
 
-def _check_stage(stage: Path, result: Comparison) -> None:
-    """Drop bytes that failed the comparison so that a rerun fetches them again."""
-    if result.matches:
-        return
-    for name in result.changed:
-        (stage / name).unlink(missing_ok=True)
-    raise TransferMismatch(f"Downloaded content differs from Drive; {result}")
-
-
-def _with_parents(items: Mapping[str, Item], names: Iterable[str]) -> dict[str, Item]:
+def _with_parents(
+    items: Mapping[str, DriveFile], names: Iterable[str]
+) -> dict[str, DriveFile]:
     wanted = {
         str(path)
         for name in names
@@ -123,12 +103,14 @@ def _with_parents(items: Mapping[str, Item], names: Iterable[str]) -> dict[str, 
     return {name: item for name, item in items.items() if name in wanted}
 
 
-def select(items: Mapping[str, Item], patterns: Sequence[str]) -> dict[str, Item]:
+def select(
+    items: Mapping[str, DriveFile], patterns: Sequence[str]
+) -> dict[str, DriveFile]:
     """Choose files by name, trailing path, or glob; a folder selects its content."""
     chosen: set[str] = set()
     for pattern in patterns:
         if not pattern.strip("/"):
-            raise DriveToolError(f"Invalid --include pattern: {pattern!r}")
+            raise DriveError(f"Invalid --include pattern: {pattern!r}")
         matched = {
             name
             for name, item in items.items()
@@ -143,26 +125,12 @@ def select(items: Mapping[str, Item], patterns: Sequence[str]) -> dict[str, Item
             )
         }
         if not matched:
-            raise DriveToolError(f"--include {pattern} matches no file in the source")
+            raise DriveError(f"--include {pattern} matches no file in the source")
         chosen |= matched
     return _with_parents(items, chosen)
 
 
-def _refuse_other_kinds(paths: Mapping[str, Path], items: Mapping[str, Item]) -> None:
-    """Stop before a file would replace a folder; Drive would even keep both."""
-    names = sorted(
-        name
-        for name in paths.keys() & items.keys()
-        if paths[name].is_dir() != items[name].directory
-    )
-    if names:
-        raise DriveToolError(
-            f"Nothing was changed. A file on one side is a folder on the other: "
-            f"{shorten(names)}. Rename one of them, or choose another destination."
-        )
-
-
-def _totals(items: Mapping[str, Item], prefix: str) -> dict[str, int]:
+def _totals(items: Mapping[str, DriveFile], prefix: str) -> dict[str, int]:
     files = [item for item in items.values() if not item.directory]
     return {
         f"{prefix}_files": len(files),
@@ -171,7 +139,7 @@ def _totals(items: Mapping[str, Item], prefix: str) -> dict[str, int]:
 
 
 def download(
-    backend: RcloneBackend,
+    backend: DriveBackend,
     source: str,
     destination: str,
     *,
@@ -198,12 +166,12 @@ def download(
     )
     try:
         return attempt()
-    except TransferMismatch:
+    except Incomplete:
         return attempt()
 
 
 def _download_once(
-    backend: RcloneBackend,
+    backend: DriveBackend,
     source: str,
     local: Path,
     *,
@@ -212,22 +180,21 @@ def _download_once(
     dry_run: bool,
     expected_id: str | None,
 ) -> dict[str, Any]:
-    found = backend.require(source)
+    found = backend.locate(source)
     check_identity(found, expected_id)
-    single = not found.is_directory
+    single = not found.entry.directory
     if single and include:
-        raise DriveToolError("--include selects files inside a Drive folder")
+        raise DriveError("--include selects files inside a Drive folder")
     if single and local.is_dir():
-        raise DriveToolError(
+        raise DriveError(
             f"The source is a file but the destination is a folder; use {local / found.name}"
         )
     if not single and local.exists() and not local.is_dir():
-        raise DriveToolError(
+        raise DriveError(
             "The source is a folder but the destination is an existing file"
         )
     if single:
-        assert found.entry is not None
-        items: Mapping[str, Item] = {found.name: Item.of(found.entry)}
+        items = {found.name: found.entry}
         present = {found.name: local} if local.exists() else {}
     else:
         items = backend.tree(found)
@@ -239,12 +206,11 @@ def _download_once(
         else:
             present = local_tree(local) if local.exists() else {}
     require_verifiable(items)
-    _refuse_other_kinds(present, items)
+    refuse_other_kinds(present, items)
 
-    hashes = LocalHashes()
-    before = compare(present, items, hashes)
+    before = compare(present, items, LocalHashes())
     if not overwrite and (before.changed or before.missing_on_drive):
-        raise DriveToolError(
+        raise DriveError(
             f"The destination differs from Drive ({before}). Choose another "
             "destination, or pass --overwrite to replace files that differ."
         )
@@ -252,7 +218,7 @@ def _download_once(
     receipt = {
         "action": "download",
         "source": found.path,
-        "source_id": found.id,
+        "source_id": found.entry.id,
         "destination": str(local),
         "status": "planned" if dry_run else "completed",
         "verified": not dry_run,
@@ -262,9 +228,7 @@ def _download_once(
     if dry_run or not needed:
         return receipt
     with _staging(local) as stage:
-        everything = not single and not include and needed.keys() == items.keys()
-        _fetch(backend, found, needed, stage, everything=everything)
-        _check_stage(stage, compare(local_tree(stage), needed, hashes))
+        _fetch(backend, needed, stage, ProgressLines())
         if single:
             (stage / found.name).replace(local)
         elif not local.exists():
@@ -281,7 +245,7 @@ def _download_once(
 
 
 def upload(
-    backend: RcloneBackend,
+    backend: DriveBackend,
     source: str,
     destination: str,
     *,
@@ -297,65 +261,60 @@ def upload(
     local = resolve_local(source, must_exist=True)
     single = local.is_file()
     if not single and not local.is_dir():
-        raise DriveToolError(
-            f"Only regular files and directories are supported: {local}"
-        )
+        raise DriveError(f"Only regular files and directories are supported: {local}")
     paths = {".": local} if single else local_tree(local)
     target = backend.locate(destination)
     if target.path == ".":
-        raise DriveToolError("The configured Drive root cannot be overwritten.")
-    if target.entry is not None and target.is_directory == single:
+        raise DriveError("The configured Drive root cannot be overwritten.")
+    if target.exists and target.entry.directory == single:
         hint = f"; use {target.path}/{local.name}" if single else ""
-        raise DriveToolError(
+        raise DriveError(
             f"The source is a {'file' if single else 'folder'} but the destination "
             f"is an existing {'folder' if single else 'file'}{hint}"
         )
 
-    def stored(at: DrivePath) -> Mapping[str, Item]:
-        if at.entry is None:
-            return {}
-        return {".": Item.of(at.entry)} if single else backend.tree(at)
+    def stored(at: DrivePath) -> Mapping[str, DriveFile]:
+        return backend.content(at) if at.exists else {}
 
     hashes, items = LocalHashes(), stored(target)
-    _refuse_other_kinds(paths, items)
+    refuse_other_kinds(paths, items)
     before = compare(paths, items, hashes)
     if before.unverifiable:
-        raise DriveToolError(
+        raise DriveError(
             f"The Drive destination has entries without content hashes; {before}"
         )
     if not overwrite and (before.changed or before.extra_on_drive):
-        raise DriveToolError(
+        raise DriveError(
             f"The Drive destination already exists and differs ({before}). Choose "
             "another destination, or pass --overwrite to replace files that differ."
         )
     sizes = {n: p.stat().st_size for n, p in paths.items() if p.is_file()}
-    needed = [n for n in (*before.changed, *before.missing_on_drive) if n in sizes]
-    if not dry_run and (before.changed or before.missing_on_drive):
-        # --checksum keeps identical files; --immutable refuses late conflicts.
-        backend.transfer(
-            [
-                "copyto" if single else "copy",
-                str(local),
-                target.location,
-                "--checksum",
-                *(() if single else ("--create-empty-src-dirs",)),
-                *(() if overwrite else ("--immutable",)),
-            ]
+    different = [*before.changed, *before.missing_on_drive]
+    needed = [name for name in different if name in sizes]
+    if not dry_run and (different or not target.exists):
+        # The local folder itself is named too, because it can be empty.
+        sending = {name: paths[name] for name in different} | {".": local}
+        place = target.below_folder
+        backend.client.send(
+            {str(place / name): path for name, path in sending.items()},
+            target.folder.id,
+            {str(place / name): item for name, item in items.items()},
+            ProgressLines(),
         )
-        target = backend.require(destination)
-        after = compare(paths, stored(target), hashes)
+        target = backend.look_again(target)
+        after = compare(paths, backend.content(target), hashes)
         if (
             after.changed
             or after.missing_on_drive
             or after.unverifiable
             or (after.extra_on_drive and not overwrite)
         ):
-            raise DriveToolError(f"Uploaded content differs from the source; {after}")
+            raise DriveError(f"Uploaded content differs from the source; {after}")
     return {
         "action": "upload",
         "source": str(local),
         "destination": target.path,
-        "id": target.id,
+        "id": target.entry.id if target.exists else None,
         "status": "planned" if dry_run else "completed",
         "verified": not dry_run,
         "total_files": len(sizes),
@@ -367,19 +326,16 @@ def upload(
     }
 
 
-def _expected_files(files: Mapping[str, str]) -> dict[str, str]:
-    result = {}
+def _check_manifest(files: Mapping[str, str]) -> None:
     for name, digest in files.items():
         if not isinstance(name, str) or not isinstance(digest, str):
-            raise DriveToolError("Expected manifest requires path/SHA-256 strings")
+            raise DriveError("Expected manifest requires path/SHA-256 strings")
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
-            raise DriveToolError(f"Invalid expected SHA-256: {name}")
-        result[listed_name(name)] = digest
-    return result
+            raise DriveError(f"Invalid expected SHA-256: {name}")
 
 
 def download_tree(
-    backend: RcloneBackend,
+    backend: DriveBackend,
     source: str,
     destination: Path,
     *,
@@ -393,21 +349,22 @@ def download_tree(
     destination is checked exactly and never repaired or merged silently.
     """
     report = progress if progress is not None else lambda **fields: None
-    expected = _expected_files(expected_files) if expected_files is not None else None
+    if expected_files is not None:
+        _check_manifest(expected_files)
     local = resolve_local(str(destination), must_exist=False)
     report(operation="listing", completed_files=0, completed_bytes=0)
-    root = backend.require(source)
-    if not root.is_directory:
-        raise DriveToolError("download-tree requires an existing Drive directory")
+    root = backend.locate(source)
+    if not root.entry.directory:
+        raise DriveError("download-tree requires an existing Drive directory")
     check_identity(root, expected_id)
     before = backend.tree(root)
     require_verifiable(before)
     files = {name for name, item in before.items() if not item.directory}
-    if expected is not None and files != expected.keys():
-        raise DriveToolError(
+    if expected_files is not None and files != expected_files.keys():
+        raise DriveError(
             "The Drive file set differs from the expected manifest; "
-            f"missing: {shorten(sorted(expected.keys() - files))}; "
-            f"extra: {shorten(sorted(files - expected.keys()))}"
+            f"missing: {shorten(sorted(expected_files.keys() - files))}; "
+            f"extra: {shorten(sorted(files - expected_files.keys()))}"
         )
     totals = _totals(before, "total")
 
@@ -416,60 +373,61 @@ def download_tree(
 
     done = {"completed_files": 0, "completed_bytes": 0}
 
-    def read(name: str, size: int) -> None:
-        done["completed_bytes"] += size
-        update(operation="verifying", current_path=name, **done)
-
-    def finished(name: str) -> None:
-        done["completed_files"] += 1
-        update(operation="verifying", current_path=name, **done)
-
     def verify(folder: Path) -> Comparison:
+        def read(path: Path, size: int) -> None:
+            done["completed_bytes"] += size
+            update(
+                operation="verifying",
+                current_path=str(path.relative_to(folder)),
+                **done,
+            )
+
+        def finished(name: str) -> None:
+            done["completed_files"] += 1
+            update(operation="verifying", current_path=name, **done)
+
         done.update(completed_files=0, completed_bytes=0)
         update(operation="verifying", **done)
-        hashes = LocalHashes(also=("sha256",) if expected else (), progress=read)
+        hashes = LocalHashes(also=("sha256",) if expected_files else (), count=read)
         paths = local_tree(folder)
         result = compare(paths, before, hashes, finished=finished)
         if not result.matches:
             return result
-        for name, digest in (expected or {}).items():
-            if hashes(name, paths[name], "sha256") != digest:
-                raise DriveToolError(
+        for name, digest in (expected_files or {}).items():
+            if hashes(paths[name], "sha256") != digest:
+                raise DriveError(
                     f"Drive content does not match the expected manifest: {name}"
                 )
         update(operation="readback", **done)
-        after = backend.require(source)
-        if after.id != root.id or backend.tree(after) != before:
-            raise DriveToolError("Drive folder changed during download/verification")
+        if backend.tree(backend.locate(source)) != before:
+            raise DriveError("Drive folder changed during download/verification")
         return result
 
     reused = local.exists()
     if reused:
         if not local.is_dir():
-            raise DriveToolError("download-tree destination must be a directory")
+            raise DriveError("download-tree destination must be a directory")
         result = verify(local)
         if not result.matches:
-            raise DriveToolError(
-                f"The existing destination differs from Drive; {result}"
-            )
+            raise DriveError(f"The existing destination differs from Drive; {result}")
     else:
         with _staging(local) as stage:
             update(operation="downloading", completed_files=0, completed_bytes=0)
             _fetch(
                 backend,
-                root,
                 before,
                 stage,
-                everything=True,
-                progress=lambda stats: update(
+                lambda state: update(
                     operation="downloading",
-                    completed_files=int(stats.get("transfers", 0)),
-                    completed_bytes=int(stats.get("bytes", 0)),
+                    completed_files=state["files"],
+                    completed_bytes=state["bytes"],
                 ),
             )
-            _check_stage(stage, verify(stage))
+            result = verify(stage)
+            if not result.matches:
+                raise DriveError(f"Downloaded content differs from Drive; {result}")
             if local.exists():
-                raise DriveToolError("The destination appeared during the download")
+                raise DriveError("The destination appeared during the download")
             stage.rename(local)
     update(
         operation="completed",
@@ -479,7 +437,7 @@ def download_tree(
     return {
         "action": "download-tree",
         "source": root.path,
-        "source_id": root.id,
+        "source_id": root.entry.id,
         "destination": str(local),
         "status": "completed",
         "verified": True,
@@ -515,55 +473,48 @@ class ProgressFile:
             self.last_write = now
 
 
-def read_manifest(path: Path, sha256: str | None = None) -> dict[str, str]:
+def read_manifest(content: bytes) -> dict[str, str]:
     """Read ``{schema_version: 1, files: {relative path: SHA-256}}``."""
     try:
-        contents = path.read_bytes()
-        if sha256 is not None and hashlib.sha256(contents).hexdigest() != sha256:
-            raise DriveToolError(
-                "Drive sidecar SHA-256 does not match the pinned digest"
-            )
-        value = json.loads(contents)
-    except (ValueError, OSError) as error:
-        raise DriveToolError("Cannot read expected subtree manifest") from error
+        value = json.loads(content)
+    except ValueError as error:
+        raise DriveError("The expected manifest is not JSON") from error
     if isinstance(value, dict) and value.get("schema_version") == 1:
         files = value.get("files")
         if isinstance(files, dict):
             return files
-    raise DriveToolError(
-        "Expected subtree manifest requires schema_version=1 and files"
-    )
+    raise DriveError("Expected subtree manifest requires schema_version=1 and files")
 
 
 def read_pinned_manifest(
-    backend: RcloneBackend, source: str, pins_path: Path
+    backend: DriveBackend, source: str, pins_path: Path
 ) -> tuple[dict[str, str], str]:
     """Fetch the sidecar of a Drive folder and check it against the pinned digest."""
     source = backend.normalize_relative(source)
     if source == ".":
-        raise DriveToolError("The configured Drive root has no manifest sidecar")
+        raise DriveError("The configured Drive root has no manifest sidecar")
     try:
         pins = json.loads(pins_path.read_bytes())
     except (ValueError, OSError) as error:
-        raise DriveToolError("Cannot read manifest pins") from error
+        raise DriveError("Cannot read manifest pins") from error
     if (
         not isinstance(pins, dict)
         or pins.get("schema_version") != 1
         or not isinstance(pins.get("manifests"), dict)
     ):
-        raise DriveToolError("Manifest pins require schema_version=1 and manifests")
+        raise DriveError("Manifest pins require schema_version=1 and manifests")
     digest = pins["manifests"].get(source)
     if digest is None:
-        raise DriveToolError(f"No pinned manifest for Drive path: {source}")
+        raise DriveError(f"No pinned manifest for Drive path: {source}")
     if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
-        raise DriveToolError(f"Invalid pinned manifest SHA-256: {source}")
+        raise DriveError(f"Invalid pinned manifest SHA-256: {source}")
 
-    sidecar = backend.require(f"{source}.files.json")
-    if sidecar.is_directory:
-        raise DriveToolError(
-            f"Expected manifest sidecar must be a file: {sidecar.path}"
+    sidecar = backend.locate(f"{source}.files.json").entry
+    if not sidecar.md5:
+        raise DriveError(
+            f"Expected manifest sidecar must be a file: {source}.files.json"
         )
-    with tempfile.TemporaryDirectory(prefix="drive-manifest-") as directory:
-        manifest = Path(directory) / "expected-files.json"
-        manifest.write_bytes(backend.read(sidecar.location))
-        return read_manifest(manifest, digest), digest
+    content = backend.client.read(sidecar)
+    if hashlib.sha256(content).hexdigest() != digest:
+        raise DriveError("Drive sidecar SHA-256 does not match the pinned digest")
+    return read_manifest(content), digest

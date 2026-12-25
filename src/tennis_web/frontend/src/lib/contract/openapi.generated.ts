@@ -168,6 +168,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v0/matches/{id}/points/{point_id}/motion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Point Motion
+         * @description Read every player's body motion and the ball of one point for 3D replay.
+         */
+        get: operations["get_point_motion_v0_matches__id__points__point_id__motion_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v0/matches/{id}/positions": {
         parameters: {
             query?: never;
@@ -200,6 +220,26 @@ export interface paths {
          * @description Read serves and saved side-by-winner metrics in an authorized match.
          */
         get: operations["get_serves_v0_matches__id__serves_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v0/matches/{id}/shot-motions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Shot Motions
+         * @description Read one player's body motion around each contact of a stroke.
+         */
+        get: operations["get_shot_motions_v0_matches__id__shot_motions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -355,6 +395,26 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /**
+         * BodyShape
+         * @description How to size the generic body for one track of a motion block.
+         */
+        BodyShape: {
+            /**
+             * Jointoffsets
+             * @description Scaled rest offset of each of the 22 SMPL body joints from its parent, in metres.
+             */
+            jointOffsets: [
+                number,
+                number,
+                number
+            ][];
+            /**
+             * Scale
+             * @description Size of the generic body relative to its neutral rest shape.
+             */
+            scale: number;
+        };
         /** ConfirmedValue */
         ConfirmedValue: {
             /** Denominator */
@@ -368,6 +428,67 @@ export interface components {
             numerator: number | null;
             /** Value */
             value: number;
+        };
+        /**
+         * ContactForm
+         * @description Where and how fast the hitter met the ball, at the fitted contact time.
+         */
+        ContactForm: {
+            /**
+             * Ball
+             * @description Ball at the contact in the court frame.
+             */
+            ball: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * Forwardspeedmps
+             * @description Hip speed towards the net; negative when moving back.
+             */
+            forwardSpeedMps: number | null;
+            /**
+             * Frontm
+             * @description Ball ahead of the hips, towards the net; negative behind them.
+             */
+            frontM: number;
+            /** Heightm */
+            heightM: number;
+            /**
+             * Hip
+             * @description Midpoint of the hitter's hips at the contact in the court frame.
+             */
+            hip: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * Offsetsec
+             * @description Fitted contact time minus the annotated frame's time.
+             */
+            offsetSec: number;
+            /**
+             * Sidem
+             * @description Distance of the ball beside the hips, along the net.
+             */
+            sideM: number;
+            /**
+             * Speedmissingreason
+             * @description Why the hip velocity and both speeds are null; null when they have values.
+             */
+            speedMissingReason: string | null;
+            /** Speedmps */
+            speedMps: number | null;
+            /**
+             * Velocity
+             * @description Horizontal hip velocity in the court frame, in metres per second.
+             */
+            velocity: [
+                number,
+                number
+            ] | null;
         };
         /** ContactPosition */
         ContactPosition: {
@@ -800,6 +921,22 @@ export interface components {
             /** Winnersource */
             winnerSource: ("projects_json" | "match_sequence") | null;
         };
+        /**
+         * MotionPerson
+         * @description Who a track shows on the frames from `startFrame` up to but not including `endFrame`.
+         */
+        MotionPerson: {
+            /** Displayname */
+            displayName: string | null;
+            /** Endframe */
+            endFrame: number;
+            /** Playerid */
+            playerId: string | null;
+            /** Side */
+            side: ("A" | "B") | null;
+            /** Startframe */
+            startFrame: number;
+        };
         /** PlayerPosition */
         PlayerPosition: {
             /** Clipid */
@@ -897,6 +1034,18 @@ export interface components {
             /** Winnerholdreason */
             winnerHoldReason: string | null;
         };
+        /** PointBodyTrack */
+        PointBodyTrack: {
+            /** @description Null when no frame of the clip has a placed body for this track. */
+            body: components["schemas"]["BodyShape"] | null;
+            /** People */
+            people: components["schemas"]["MotionPerson"][];
+            /**
+             * Slot
+             * @description Zero-based player index on the SceneResult P axis, and in the motion block.
+             */
+            slot: number;
+        };
         /** PointDetail */
         PointDetail: {
             /** Durationsec */
@@ -955,6 +1104,63 @@ export interface components {
             clipId: string | null;
             /** Videoavailable */
             videoAvailable: boolean;
+        };
+        /**
+         * PointMotion
+         * @description Every player's body and the ball on each frame of a point's clip.
+         */
+        PointMotion: {
+            /** Clipid */
+            clipId: string;
+            /**
+             * Endframe
+             * @description Last annotated frame of the point in the clip.
+             */
+            endFrame: number | null;
+            /** Generation */
+            generation: string;
+            /** Missingreason */
+            missingReason: string | null;
+            /**
+             * Motionversion
+             * @default body_motion.v1
+             * @constant
+             */
+            motionVersion: "body_motion.v1";
+            /** Pointid */
+            pointId: string;
+            /** @description Null exactly when the point names a missing reason. */
+            sequence: components["schemas"]["PointMotionSequence"] | null;
+            source: components["schemas"]["EstimationSource"];
+            /**
+             * Startframe
+             * @description First annotated frame of the point in the clip.
+             */
+            startFrame: number | null;
+        };
+        /** PointMotionSequence */
+        PointMotionSequence: {
+            /**
+             * Courtendsource
+             * @enum {string}
+             */
+            courtEndSource: "match_sequence" | "pair_assignment" | "c16_player_observations";
+            /** Fps */
+            fps: number;
+            /** Frames */
+            frames: number;
+            /**
+             * Halfturn
+             * @description Turn the motion by 180 degrees about +Z to reach the court_pair_a_negative_y frame.
+             */
+            halfTurn: boolean;
+            /**
+             * Payload
+             * @description Base64 of a zlib stream holding one body_motion.v1 block of the whole clip.
+             */
+            payload: string;
+            /** Tracks */
+            tracks: components["schemas"]["PointBodyTrack"][];
         };
         /** PointPlayback */
         PointPlayback: {
@@ -1530,6 +1736,87 @@ export interface components {
             /** Status */
             status: ("confirmed" | "estimated") | "unknown";
         };
+        /**
+         * ShotMotion
+         * @description The hitter's body and the ball around one contact.
+         */
+        ShotMotion: {
+            body: components["schemas"]["BodyShape"];
+            /**
+             * Contactindex
+             * @description Contact on the window's frame axis; whole numbers are frames.
+             */
+            contactIndex: number;
+            /**
+             * Contacttimesource
+             * @enum {string}
+             */
+            contactTimeSource: "fit" | "annotation";
+            /** Fps */
+            fps: number;
+            /** Frames */
+            frames: number;
+            /**
+             * Halfturn
+             * @description Turn the motion by 180 degrees about +Z to reach the court_pair_a_negative_y frame.
+             */
+            halfTurn: boolean;
+            /** Shotid */
+            shotId: string;
+            /**
+             * Slot
+             * @description Zero-based player index of the hitter on the SceneResult P axis.
+             */
+            slot: number;
+            /**
+             * Startframe
+             * @description Clip frame of the window's first frame.
+             */
+            startFrame: number;
+        };
+        /** ShotMotionSet */
+        ShotMotionSet: {
+            /** Generation */
+            generation: string;
+            /** Missingreasonbyshot */
+            missingReasonByShot: {
+                [key: string]: string;
+            };
+            /**
+             * Motionversion
+             * @default body_motion.v1
+             * @constant
+             */
+            motionVersion: "body_motion.v1";
+            /**
+             * Payload
+             * @description Base64 of a zlib stream holding the shots' body_motion.v1 blocks in list order.
+             */
+            payload: string;
+            /** Playerid */
+            playerId: string;
+            /** Shots */
+            shots: components["schemas"]["ShotMotion"][];
+            source: components["schemas"]["EstimationSource"];
+            /**
+             * Stroke
+             * @enum {string}
+             */
+            stroke: "forehand" | "backhand" | "volley_forehand" | "volley_backhand" | "smash" | "volley_center" | "serve_overhead" | "serve_underhand";
+            /**
+             * Unavailablereason
+             * @description Why the match has no shots to cut at all; null when an empty list means no such stroke.
+             */
+            unavailableReason: ("reviewed_sequence_required" | "shot_pose_requires_extraction") | null;
+            /**
+             * Windowsec
+             * @description Requested window around the contact.
+             */
+            windowSec: [
+                number,
+                number
+            ];
+        };
         /** ShotPage */
         ShotPage: {
             coverage: components["schemas"]["ShotAnalysisCoverage"];
@@ -1775,6 +2062,12 @@ export interface components {
         };
         /** ShotPosePage */
         ShotPosePage: {
+            /**
+             * Contactformversion
+             * @default contact_form.v1
+             * @constant
+             */
+            contactFormVersion: "contact_form.v1";
             /** @description Whole-match counts before filters and paging. */
             coverage: components["schemas"]["ShotPoseCoverage"];
             definition: components["schemas"]["ShotPoseDefinition"];
@@ -1807,6 +2100,10 @@ export interface components {
         ShotPoseRow: {
             /** Clipid */
             clipId: string;
+            /** @description Null exactly when the shot names a missing reason for it. */
+            contactForm: components["schemas"]["ContactForm"] | null;
+            /** Contactformmissingreason */
+            contactFormMissingReason: string | null;
             /** Displayname */
             displayName: string | null;
             evidence: components["schemas"]["ShotPoseEvidence"];
@@ -2631,6 +2928,94 @@ export interface operations {
             };
         };
     };
+    get_point_motion_v0_matches__id__points__point_id__motion_get: {
+        parameters: {
+            query?: {
+                estimationMode?: components["schemas"]["EstimationMode"];
+            };
+            header?: never;
+            path: {
+                id: string;
+                point_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointMotion"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Saved metrics do not match current inputs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_positions_v0_matches__id__positions_get: {
         parameters: {
             query?: {
@@ -2745,6 +3130,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServeAnalysis"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Saved metrics do not match current inputs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_shot_motions_v0_matches__id__shot_motions_get: {
+        parameters: {
+            query: {
+                estimationMode?: components["schemas"]["EstimationMode"];
+                playerId: string;
+                stroke: "forehand" | "backhand" | "volley_forehand" | "volley_backhand" | "smash" | "volley_center" | "serve_overhead" | "serve_underhand";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShotMotionSet"];
                 };
             };
             /** @description Unauthorized */
