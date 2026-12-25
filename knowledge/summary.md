@@ -64,8 +64,8 @@
 ## 3D Ball Refiner（ball_refiner_3d）
 
 - **方針**（2026-10-06）: 2Dで補完した点の誤差を三角測量に伝えず、観測の不足を3Dの欠損として3D側で補完します。標準pipelineには未導入です。
-- **位置補完の基準**: [イベントヘッド付き回帰](nodes/ball_refiner_3d/000011-run-i1014-3d-eventhead-regression-eventonly-s42-20261006-v1.md)のtest RMSEは全体0.158 m・欠損0.428 m。欠損の誤差は線形補間より約52%低い一方、正確な観測にも約6.8 cmの誤差を生み、欠損付近の速度振動が残ります（合成・1 seed）。
-- **物理head**（#1032）: [比較](nodes/ball_refiner_3d/000015-group-i1032-physics-heads-s42.md)では座標だけのモデルが最良で、場・初期状態のheadと教師を足すと全指標が悪化したため、既定にしません。
+- **位置補完の基準**: [イベントヘッド付き回帰](nodes/ball_refiner_3d/000011-run-i1014-3d-eventhead-regression-eventonly-s42-20261006-v1.md)のtest RMSEは全体0.158 m・欠損0.428 m。欠損の誤差は線形補間より約52%低い一方、正確な観測にも約6.8 cmの誤差を生み、欠損付近の速度は振動します（合成・1 seed）。
+- **物理head**（#1032）: [比較](nodes/ball_refiner_3d/000015-group-i1032-physics-heads-s42.md)では座標だけのモデルが最良で、場・初期状態のheadと教師を足すと全指標が悪化。既定にしません。
 - **3クラスイベント**: [サーブを実際に合わせた合成データ](nodes/ball_refiner_3d/000039-run-ball-refiner-net-contacts-v3-s42.md)で学び直し、実際の試合1本で上から打つサーブの検出が78本中15→73本、打球F1が0.748→0.843（1 seed）。今後はこのcheckpointから始めます。[以前の版](nodes/ball_refiner_3d/000016-run-i2567-net-contacts-s42.md)からの追加学習は、[明治の固定test](nodes/ball_refiner_3d/000027-group-i2600-motion-fusion.md)のmacro-F1がSet Attention 0.679・球のみ0.669、独立6本はShared 0.570が最良で、置換は保留です。
 - **次の実験**: loss係数、観測へのアンカー、区間分割の改善から選びます（ユーザーの判断待ち）。イベント教師の有無も比べます。
 
