@@ -1,10 +1,12 @@
 """The data of the review page: what the 3D shows, what was left out and why."""
 
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
 
+from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.multiview.disagreement import apart
 from src.tasks.mono_scene_fm.multiview.inspection import (
     Clip,
@@ -13,6 +15,7 @@ from src.tasks.mono_scene_fm.multiview.inspection import (
     happenings,
     notes,
     own_frames,
+    placed_joints,
     player_quality,
     runs,
     shown_views,
@@ -192,6 +195,37 @@ def test_a_clip_without_a_start_has_no_ball_in_the_teacher() -> None:
     assert ball == dict(cover=None, px=[None] * 3, hit=[None] * 3)
     assert "球を正解に使っていない" in notes({}, ball)[0]
     assert document(c)["play"] == []
+
+
+def test_bodies_have_the_form_of_the_joints() -> None:
+    """Near before far, on the movie's frames, and None where no body is accepted."""
+    valid: np.ndarray = np.ones((2, FRAMES), bool)
+    valid[1, 4] = False
+    time: np.ndarray = np.arange(FRAMES, dtype=float)
+    position: np.ndarray = joints(time)[:, :, 0].astype(np.float32)
+    placed = dict(
+        position=position,
+        yaw=np.zeros((2, FRAMES), np.float32),
+        global_orient=np.zeros((2, FRAMES, 3), np.float32),
+        body_pose=np.zeros((2, FRAMES, 63), np.float32),
+        betas=np.zeros((2, 10), np.float32),
+        scale=np.ones(2, np.float32),
+        valid=valid,
+        joints=joints(time).astype(np.float32),
+        joint_valid=np.ones((2, FRAMES, 17), bool),
+        body_camera=np.array([1, 2], np.int8),
+    )
+
+    def at_the_pelvis(scene: Scene) -> Any:
+        assert scene.players.shape == (7, 2, 135) and scene.static.shape == (2, 11)
+        place = scene.players[:, :, None, :3].numpy()
+        return SimpleNamespace(coco=np.repeat(place, 17, 2))
+
+    body = placed_joints(placed, at_the_pelvis, np.arange(0, FRAMES, 2))
+    assert body["near"][1] == [[20, -1000, 0]] * 17
+    assert body["far"][1] == [[220, 1200, 0]] * 17
+    assert [f is None for f in body["far"]] == [False, False, True, *[False] * 4]
+    assert document(clip(), body)["body"] is body
 
 
 @pytest.mark.parametrize(

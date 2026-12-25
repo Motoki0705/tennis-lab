@@ -7,18 +7,20 @@ own frames, and the summary the shares that sort the clips from bad to good.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import torch
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_object
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.utils.geometry.triangulation import PinholeCamera
 
+from ..evaluation.body import Motion
 from ..features.inputs import Row
 from ..generate_dataset.inputs import (
     IMAGE_SIZE,
@@ -27,6 +29,7 @@ from ..generate_dataset.inputs import (
     nearest_frames,
     timetable,
 )
+from ..models.state import Scene
 from ..visualization.multicamera import FPS, People, View, follow
 from .ball2d import identity, load_view
 from .ball_check import HIT_PX
@@ -35,7 +38,13 @@ from .inputs import MeijiInputs
 from .people import Videos
 from .players import PLAYERS, Views, load_tracked, read_views
 from .source import CAMERAS, SIZE
-from .teacher import ball_arrays, between, play_intervals, verified
+from .teacher import (
+    ball_arrays,
+    between,
+    play_intervals,
+    player_arrays,
+    verified,
+)
 
 SIDES = ("near", "far")  # as cam0 sees them: the players at -Y and +Y
 NAMES = dict(near="手前", far="奥")
@@ -246,9 +255,36 @@ def happenings(clip: Clip) -> list[Row]:
     return [dict(f=f, k=k) for f, (_, k) in zip(nearest.tolist(), marks, strict=True)]
 
 
+def placed_joints(
+    placed: Arrays, body: Callable[[Scene], Motion], shown: NDArray[np.int64]
+) -> Row:
+    """The same 17 joints of the placed bodies, from a file of ``placement``."""
+    arrays = player_arrays(placed, shown.astype(float), 0, False)
+    frames = len(shown)
+    players = np.concatenate(
+        [
+            arrays["player_position"],
+            arrays["root_6d"],
+            arrays["body_6d"].reshape(frames, PLAYERS, -1),
+        ],
+        -1,
+    )
+    static = np.column_stack([arrays["smpl_betas"], arrays["scale"]])
+    motion = body(
+        Scene(
+            torch.zeros(frames, 3), torch.from_numpy(players), torch.from_numpy(static)
+        )
+    )
+    seen = np.repeat(arrays["player_smpl_valid"][..., None], 17, -1)
+    every: NDArray[np.int64] = np.arange(frames)
+    return {
+        side: joints_of(motion.coco[:, p], seen[:, p], every)
+        for p, side in enumerate(SIDES)
+    }
+
+
 def document(clip: Clip, body: Mapping[str, Any] | None = None) -> Row:
-    """``body`` has the form of ``joints``: the joints of the placed bodies, once a
-    version of them exists."""
+    """``body`` comes from ``placed_joints`` once a version of the bodies exists."""
     data, ball, shown = clip.players, clip.ball, clip.shown
     sides = list(enumerate(SIDES))
     return dict(

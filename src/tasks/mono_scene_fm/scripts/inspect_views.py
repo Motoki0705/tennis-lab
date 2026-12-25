@@ -15,14 +15,44 @@ from pathlib import Path
 from typing import Any
 
 import cv2
+import numpy as np
+import torch
 
+from src.tennis_scene.analytics.ingest.input_files import FileRef, file_sha256
+from src.utils.paths import PROJECT_ROOT
+
+from ..evaluation.body import Body
 from ..features.inputs import Row
 from ..multiview.inputs import MeijiInputs
-from ..multiview.inspection import Versions, document, read, shown_views, summary
+from ..multiview.inspection import (
+    Clip,
+    Versions,
+    document,
+    placed_joints,
+    read,
+    shown_views,
+    summary,
+)
 from ..multiview.people import Videos
+from ..multiview.teacher import verified
 from ..visualization.multicamera import render
 
 LIMIT = 3_000_000  # bytes per movie
+
+
+class Bodies:
+    """The bodies of ``placement``, which must come from the players shown."""
+
+    def __init__(self, directory: Path, players: Path, checkpoints: Path):
+        self.files, digest = verified(directory)
+        manifest = FileRef(directory / "manifest.json", digest).read_json()
+        if manifest["players_sha256"] != file_sha256(players / "manifest.json"):
+            raise ValueError(f"{directory}: placed on another version of the players")
+        self.body, _ = Body.load(checkpoints, torch.device("cpu"))
+
+    def read(self, name: str, clip: Clip) -> Row:
+        with np.load(self.files[name].verify(), allow_pickle=False) as data:
+            return placed_joints(dict(data), self.body, clip.shown)
 
 
 def compact(data: Any, path: Path) -> None:
@@ -34,7 +64,13 @@ def compact(data: Any, path: Path) -> None:
 
 
 def export(
-    versions: Versions, name: str, output: Path, *, plain: bool, drawn: bool
+    versions: Versions,
+    name: str,
+    output: Path,
+    bodies: Bodies | None,
+    *,
+    plain: bool,
+    drawn: bool,
 ) -> Row:
     """``drawn``: the movies of this version are complete and stay as they are."""
     clip = read(versions, name)
@@ -44,7 +80,8 @@ def export(
     if not drawn:
         render(name, views, *paths, limit=LIMIT)
     data = f"d/{name}.json"
-    compact(document(clip), output / data)
+    body = None if bodies is None else bodies.read(name, clip)
+    compact(document(clip, body), output / data)
     return dict(
         summary(clip, views),
         video=movie,
@@ -69,6 +106,8 @@ def main() -> None:
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--videos-sha256", required=True)
     parser.add_argument("--other", type=Path, help="a second version to compare")
+    parser.add_argument("--bodies", type=Path, help="the output of placement")
+    parser.add_argument("--checkpoints", type=Path, default=PROJECT_ROOT / "ckpt")
     parser.add_argument("--plain", action="store_true")
     parser.add_argument("--clips", nargs="*", help="default: all")
     parser.add_argument(
@@ -87,6 +126,9 @@ def main() -> None:
         json.loads((args.events / "points.json").read_bytes()),
         args.other,
     )
+    bodies = (
+        Bodies(args.bodies, args.players, args.checkpoints) if args.bodies else None
+    )
     index = args.output / "index.json"
     done: dict[str, Row] = (
         {r["id"]: r for r in json.loads(index.read_bytes())} if index.exists() else {}
@@ -98,7 +140,9 @@ def main() -> None:
         drawn = name in done and (done[name]["plain"] is not None) == args.plain
         if drawn and not args.rewrite:
             continue
-        done[name] = export(versions, name, args.output, plain=args.plain, drawn=drawn)
+        done[name] = export(
+            versions, name, args.output, bodies, plain=args.plain, drawn=drawn
+        )
         compact([done[n] for n in sorted(done)], index)
         size = (args.output / done[name]["video"]).stat().st_size
         print(
