@@ -221,7 +221,7 @@ metadata欠落、不明なidentity、scale/単位不一致はload/resume/evaluat
 - **`audio.py`**: PyAV ベースの音声トラック読み出し `read_audio_mono()`（映像のパケットは読まない。コンテナ時刻への位置合わせと進捗通知を選べる）と RMS `audio_envelope()`。音声ベースのカメラ同期が主な用途。
 - **`writer.py`**: PyAV ベースの H.264 `VideoWriter`（fps / CRF 指定）と `save_video_rgb()`。
 - **`transcode.py`**: 選んだコマを RGB に変換せず新しい H.264 へ写す `copy_frames()`。CPU（`X264`）と GPU（`Nvenc`）を選べる。欠けたコマは `VideoReadError`、そのまま写せない形式は `PictureNotPlain` で断る。
-- **`gpu.py`**: GPU の動画回路の利用権 `reserve_gpu_video()`。1プロセスずつ交代で使い、空きメモリから同時に扱える本数を返す。使えない理由は `GpuVideoUnavailable` で示す。
+- **`gpu.py`**: GPU の動画回路の利用権 `reserve_gpu_video()`。1プロセスずつ交代で使い、空きメモリから同時に扱える本数を返す。使えない理由は `GpuVideoUnavailable` で示し、空きメモリが足りないだけなら、その一種の `GpuVideoMemoryTaken` で示す。
 - **`windows.py` / `batching.py`**: 時系列 window / batch iterator、`build_window_starts()`（末尾 anchor 付き sliding-window 開始位置）、`chunked()`。
 - **`prefetch.py`**: イテレータの先読み `PrefetchIterator`。
 - **`video/transforms.py`**: `BgrToTensorTransform` と tensor の ImageNet 正規化。
