@@ -77,12 +77,12 @@ def result_path(launch: Path, request: dict[str, Any]) -> Path:
     return launch.with_name(f"{request['attempt']}.result.json")
 
 
-def _result(path: Path, job: str) -> dict[str, Any]:
+def read_result(path: Path, job: str) -> dict[str, Any]:
     if not regular(path):
         return {}
     result: dict[str, Any] = json.loads(path.read_bytes())
     if result["job"] != job:
-        raise ValueError("GPU stage result belongs to a different queue job")
+        raise ValueError("GPU stage result belongs to a different job")
     return result
 
 
@@ -135,7 +135,7 @@ class MatchGPUQueue:
         assert request is not None
         # Checksum verification and progress publication run after GPU teardown.
         announce_stage(stage, self.workspace)
-        receipt = _result(result_path(launch, request), job)
+        receipt = read_result(result_path(launch, request), job)
         details = {"queue_job": job}
         if outcome == "done" and receipt.get("status") == "complete":
             return StageResult(
