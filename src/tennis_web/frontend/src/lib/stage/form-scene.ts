@@ -31,6 +31,8 @@ export interface FormActor {
   mirrored: boolean;
   /** Where the balls of all measured shots of the set were met. */
   cloud: { shotId: string; at: Vec3 }[];
+  /** Where the arrows of their hips' speed end on the floor. */
+  arrows: Vec3[];
 }
 
 /** The measures of the ball at the contact; the others are read off the body, where the other balls would be in the way. */
@@ -53,13 +55,20 @@ export interface FormScene {
 
 const MEASURE_VIEW: Record<FormMeasureId, FormViewId> = { height: "angle", front: "side", side: "behind", speed: "angle", trunk: "angle", knee: "side" };
 
+const FLOOR = 0.012;
+/** Metres on the floor for one metre per second. */
+const SPEED_M = 0.42;
+
 const across = (mirrored: boolean, [x, y, z]: Vec3): Vec3 => [mirrored ? -x : x, y, z];
+/** Where the arrow of a speed ends that starts under the hips. */
+const arrowEnd = (mirrored: boolean, [vx, vy]: readonly [number, number]) => across(mirrored, [vx * SPEED_M, vy * SPEED_M, FLOOR]);
 
 function actor(key: "a" | "b", set: FormSet, hand: FormSet["hand"]): FormActor {
   const mirrored = hand !== null && set.hand !== null && set.hand !== hand;
   return {
     key, playerId: set.playerId, label: set.label, shot: set.shown, mirrored,
     cloud: set.shots.flatMap(({ shotId, contact }) => (contact === null ? [] : [{ shotId, at: across(mirrored, contact.ball) }])),
+    arrows: set.shots.flatMap(({ contact }) => (contact === null || contact.velocity === null ? [] : [arrowEnd(mirrored, contact.velocity)])),
   };
 }
 
@@ -69,7 +78,7 @@ export function formScene({ stroke, target, a, b, measure }: FormStudy): FormSce
   return {
     id: `form:${a.playerId}:${stroke}:${target?.id ?? "alone"}`,
     title: `${STROKE_LABEL[stroke]}の${FORM_MEASURES[measure].label}`,
-    note: turned ? `${turned.label}は反対の手で打つため、左右を反転しています。` : null,
+    note: turned ? `${turned.label}は左右反転（利き手が逆のため）` : null,
     stroke, measure, view: MEASURE_VIEW[measure], contactSide: a.contactSide, actors,
   };
 }
@@ -95,7 +104,7 @@ export const NET_ARROW_M = 1.45;
 /** How much of the body the picture holds, from the floor up, in metres: all of it, or the legs from nearer. */
 const FIGURE_M = 1.95, LEGS_M = 1.35;
 
-/** Where most of the balls of a set were met, on one axis, to a tenth of a metre: the camera rests while single shots change. */
+/** Where most of the points of a set are, on one axis, to a tenth of a metre: the camera rests while single shots change. */
 function range(values: readonly number[]): [low: number, high: number] {
   const sorted = [...values].sort((a, b) => a - b);
   const at = (share: number) => Math.round(sorted[Math.round((sorted.length - 1) * share)] * 10) / 10;
@@ -105,12 +114,14 @@ function range(values: readonly number[]): [low: number, high: number] {
 export function formView(scene: FormScene, view: FormViewId, layout: FormLayout): FixedView {
   const high = scene.measure === "knee" ? LEGS_M : FIGURE_M;
   const reach = 0.5;
-  const subject = scene.actors.flatMap(({ key, cloud }): Vec3[] => {
+  const subject = scene.actors.flatMap(({ key, cloud, arrows }): Vec3[] => {
     const [dx, dy] = actorOffset(layout, view, scene.contactSide, key);
     const body = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4)
       .flatMap((turn) => [0, high].map((z): Vec3 => [dx + Math.cos(turn) * reach, dy + Math.sin(turn) * reach, z]));
-    if (cloud.length === 0 || !showsCloud(scene.measure)) return body;
-    const [x, y, z] = [0, 1, 2].map((k) => range(cloud.map(({ at }) => at[k])));
+    // What a measure points at away from the body: the balls, or the ends of the arrows.
+    const aims = showsCloud(scene.measure) ? cloud.map(({ at }) => at) : scene.measure === "speed" ? arrows : [];
+    if (aims.length === 0) return body;
+    const [x, y, z] = [0, 1, 2].map((k) => range(aims.map((at) => at[k])));
     return [...body, ...x.flatMap((px) => y.flatMap((py) => [0, z[1] + 0.15].map((pz): Vec3 => [dx + px, dy + py, pz])))];
   });
   if (view === "top") return { azimuthDeg: 0, elevationDeg: 89.5, subject: [...subject, [0, NET_ARROW_M, 0]], fovDeg: 26 };
@@ -127,9 +138,6 @@ export interface ActorMarks {
   label: { at: Vec3; text: string } | null;
 }
 
-const FLOOR = 0.012;
-/** Metres on the floor for one metre per second. */
-const SPEED_M = 0.42;
 const middle = (a: Vec3, b: Vec3): Vec3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
 const toward = (a: Vec3, b: Vec3, k: number): Vec3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 
@@ -181,8 +189,7 @@ export function actorMarks(measure: FormMeasureId, { key, shot, mirrored }: Pick
   if (measure === "height") return { lines: [{ kind: "measure", points: [under, ball] }], label: { at: ball, text } };
   if (measure === "speed") {
     if (shot.contact.velocity === null) return { lines: [], label: null };
-    const [vx, vy] = shot.contact.velocity;
-    const tip = across(mirrored, [vx * SPEED_M, vy * SPEED_M, FLOOR]);
+    const tip = arrowEnd(mirrored, shot.contact.velocity);
     return { lines: arrow(origin, tip), label: { at: tip, text } };
   }
   if (measure === "front") {

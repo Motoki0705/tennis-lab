@@ -11,7 +11,7 @@ import { type Insets, rallyBox, standingView, type ViewId } from "@/lib/stage/ca
 import { PlaybackClock } from "@/lib/stage/clock";
 import { type FormLayout, type FormScene, formView, type FormViewId } from "@/lib/stage/form-scene";
 import { replayRange, SHOT_LEAD_SEC } from "@/lib/stage/replay";
-import type { SceneShot, ShotScene } from "@/lib/stage/scene";
+import { type SceneShot, sceneView, type ShotScene } from "@/lib/stage/scene";
 import { pointPaths } from "@/lib/stage/section-scenes";
 import { cn } from "@/lib/utils";
 
@@ -236,7 +236,8 @@ export function Stage({ page, player, content: wanted, spread, onSpread, onRepla
     if (form) return { kind: "view", view: formView(form, formViewId, layout) };
     if (player && courtView === "follow") return { kind: "follow", playerId: player.id, azimuthDeg: side === "A" ? 24 : 204 };
     if (player && courtView === "eyes") return { kind: "eyes", playerId: player.id, toward: side === "A" ? 1 : -1 };
-    return { kind: "view", view: standingView(courtView === "side" || courtView === "top" ? courtView : "behind", side, scene ? (scene.box ?? undefined) : rallyBox(side), scene?.raised) };
+    const standing = courtView === "side" || courtView === "top" ? courtView : "behind";
+    return { kind: "view", view: scene ? sceneView(scene, standing) : standingView(standing, side, rallyBox(side)) };
   })());
 
   const focusId = own.hovered ?? own.picked;
@@ -381,10 +382,14 @@ export function Stage({ page, player, content: wanted, spread, onSpread, onRepla
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-2 pb-2 lg:px-5 lg:pb-5">
         {notice}
         {replay && moment && (
-          <div ref={footRef} className="w-full max-w-2xl"><ReplayControls key={sceneId} clock={moment.clock} shots={replay.point.shots} onShot={report} /></div>
+          <div ref={footRef} className="w-full max-w-2xl">
+            <div ref={board.ref("cover:controls")}><ReplayControls key={sceneId} clock={moment.clock} shots={replay.point.shots} onShot={report} /></div>
+          </div>
         )}
         {form && swing && (
-          <div ref={footRef} className="w-full max-w-2xl"><SwingControls key={form.id} clock={swing.clock} layout={layout} onLayout={form.actors.length > 1 ? setLayout : null} /></div>
+          <div ref={footRef} className="w-full max-w-2xl">
+            <div ref={board.ref("cover:controls")}><SwingControls key={form.id} clock={swing.clock} layout={layout} onLayout={form.actors.length > 1 ? setLayout : null} /></div>
+          </div>
         )}
       </div>
       {own.moved && (

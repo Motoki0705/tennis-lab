@@ -177,8 +177,7 @@ test("the match page reads every position page once with the rest of the match",
   const loaded = await countReads();
   expect(loaded - before).toBeGreaterThan(1);
   // Switching players reads nothing more.
-  const chooser = page.getByRole("region", { name: "誰の振り返りをしますか？" });
-  if (await chooser.count()) await chooser.getByRole("button").first().click();
+  await page.getByRole("region", { name: "誰の振り返りをしますか？" }).getByRole("button").first().click();
   await expect(page.getByRole("heading", { name: "配置と打球", exact: true })).toBeVisible();
   const switcher = page.getByRole("radiogroup", { name: "振り返る選手" });
   await switcher.getByRole("radio").nth(2).click();

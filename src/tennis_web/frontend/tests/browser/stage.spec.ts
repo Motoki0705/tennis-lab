@@ -71,6 +71,30 @@ test("no words on the stage cover each other or go over its edge, in any section
   expect(found).toEqual([]);
 });
 
+test("both numbers of a form can be read, whichever measure is chosen and from any side", async ({ page }) => {
+  await atRest(page);
+  await openAsFirstPlayer(page, "demo-003");
+  await jump(page, "フォーム");
+  const found: string[] = [];
+  const look = async (where: string) => found.push(...(await untidyWords(page, "measure-a")).map((words) => `${where}: ${words}`));
+  const players = page.getByRole("radiogroup", { name: "振り返る選手" }).getByRole("radio");
+  for (const player of [1, 0]) {
+    await players.nth(player).click();
+    for (const measure of await page.locator("[data-form-measure]").all()) {
+      const id = await measure.getAttribute("data-form-measure");
+      await measure.getByRole("button").click();
+      await expectScene(page, new RegExp(`:${id}$`));
+      await look(`player ${player}, ${id}`);
+      // The arrows of the speed lie on the floor, where the controls are near.
+      for (const view of id === "speed" ? ["横から", "後ろから", "真上から"] : []) {
+        await stage(page).getByRole("radio", { name: view }).click();
+        await look(`player ${player}, ${id}, ${view}`);
+      }
+    }
+  }
+  expect(found).toEqual([]);
+});
+
 test("the time of a point follows a finger or the mouse that is pressed anywhere on its line", async ({ page, isMobile }) => {
   await atRest(page);
   await openAsFirstPlayer(page);

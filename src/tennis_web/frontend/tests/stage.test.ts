@@ -8,6 +8,7 @@ import test from "node:test";
 
 import * as THREE from "three";
 
+import { LabelBoard } from "../src/components/stage/labels";
 import { CameraDirector } from "../src/components/stage/three/director";
 import type { FormShot } from "../src/lib/analysis/form";
 import { changeFormChoice, formStudy } from "../src/lib/analysis/form-study";
@@ -18,14 +19,14 @@ import type { ShotTrajectory } from "../src/lib/contract/types";
 import { COURT, DEPTH_LABEL } from "../src/lib/court/geometry";
 import { demoServeAnalysis } from "../src/lib/demo/generate";
 import { JOINT } from "../src/lib/motion/rig";
-import { boxCorners, type CameraPose, COURT_BOX, coveredShares, fitView, rallyBox, standingView, type StageView, type Vec3, VIEW_IDS, viewAxes } from "../src/lib/stage/camera";
+import { bodyBox, boxCorners, type CameraPose, COURT_BOX, coveredShares, fitView, rallyBox, standingView, type StageView, type Vec3, VIEW_IDS, viewAxes } from "../src/lib/stage/camera";
 import { PlaybackClock } from "../src/lib/stage/clock";
 import { courtToWorld } from "../src/lib/stage/coords";
 import { flightCurve, flightOf, type FlightPoint } from "../src/lib/stage/flight";
 import { actorMarks, actorOffset, formScene, formView } from "../src/lib/stage/form-scene";
 import { DEPTH_COLOR, ERROR_COLOR, OUTCOME_COLOR, PAIR_COLOR, STAGE } from "../src/lib/stage/palette";
 import { clockText, goToShot, replayRange, shotAt } from "../src/lib/stage/replay";
-import { type SceneShot, typicalShot } from "../src/lib/stage/scene";
+import { type SceneShot, sceneView, type ShotScene, typicalShot } from "../src/lib/stage/scene";
 import { openingPoint, sectionScene, SHOT_SECTIONS } from "../src/lib/stage/section-scenes";
 import { demoPages } from "./support/pages";
 
@@ -126,6 +127,75 @@ test("both pairs see the court from their own end, with their right on the right
   // The ground behind the own baseline is in a rally's picture, the other end as in a still scene.
   assert.ok(rallyBox("A").min[1] < COURT_BOX.min[1] && rallyBox("A").max[1] === COURT_BOX.max[1]);
   assert.deepEqual(boxCorners(rallyBox("B")).map(([x, y, z]) => [x, -y, z]).sort(), boxCorners(rallyBox("A")).map((corner) => [...corner]).sort());
+});
+
+test("the player a scene stands on the court is whole in the picture, also far outside the lines", () => {
+  const free = { top: 0.18, bottom: 0.12, left: 0.02, right: 0.02 };
+  const scene = (side: "A" | "B", x: number, y: number): ShotScene => ({
+    ...sectionScene(pages[0], pages[0].players[0], "pressure", null)!, side, stillShotId: "still",
+    shots: [{ shotId: "still", pointId: "p", tone: "important", flight: null, contact: [x, y, 0.8], landing: null, label: "" }],
+  });
+  for (const id of VIEW_IDS) for (const side of ["A", "B"] as const) for (const aspect of [0.9, 1.1, 2.2]) {
+    const turn = side === "A" ? 1 : -1;
+    for (const [x, y] of [[-9 * turn, -13 * turn], [2 * turn, -16.5 * turn]]) {
+      for (const corner of boxCorners(bodyBox([x, y]))) {
+        const [across, upright] = seenAt(sceneView(scene(side, x, y), id), aspect, free, corner);
+        assert.ok(across > -1 + 2 * free.left - 1e-3 && across < 1 - 2 * free.right + 1e-3 && upright > -1 + 2 * free.bottom - 1e-3 && upright < 1 - 2 * free.top + 1e-3, `${id} ${side} ${aspect}`);
+      }
+    }
+    // Who stands on the court does not move the camera.
+    const still = scene(side, 1, -9 * turn);
+    const [camera, court] = [sceneView(still, id), standingView(id, side, still.box ?? undefined, still.raised)].map((view) => fitView(view, aspect, free).position);
+    camera.forEach((value, k) => close(value, court[k], 0.02, `${id} ${side} ${aspect}`));
+  }
+});
+
+// ---- The labels ------------------------------------------------------------
+
+test("a measured number stands clear of the controls and the caption, and no label is cut at an edge", () => {
+  const [width, height] = [400, 300];
+  const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 160);
+  camera.position.set(0, 6, 14);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  /** The place on the court that is seen at this point of the picture. */
+  const placeAt = (x: number, y: number): Vec3 => {
+    const spot = new THREE.Vector3((x / width) * 2 - 1, 1 - (y / height) * 2, 0.9).unproject(camera);
+    return [spot.x, -spot.z, spot.y];
+  };
+  const element = (w: number, h: number, left = 0, top = 0) => ({
+    style: {} as Record<string, string>, offsetWidth: w, offsetHeight: h, getBoundingClientRect: () => ({ left, top, right: left + w, bottom: top + h }),
+  });
+  /** Where the labels end up; null for one that is left out. Their points are given in the picture, and each stands on its point. */
+  const placed = (labels: Record<string, readonly [x: number, y: number]>) => {
+    const board = new LabelBoard();
+    const elements = Object.fromEntries(Object.entries(labels).map(([id, at]) => {
+      board.place(id, placeAt(...at));
+      return [id, element(80, 30)];
+    }));
+    const covers = { "cover:caption": element(180, 60), "cover:controls": element(360, 50, 20, 240) };
+    for (const [id, part] of Object.entries({ ...elements, ...covers })) board.ref(id)(part as unknown as HTMLElement);
+    board.project(camera, element(width, height) as unknown as HTMLElement, width, height);
+    return Object.fromEntries(Object.entries(elements).map(([id, { style }]) => {
+      const at = style.transform?.match(/translate3d\((-?[\d.]+)px, (-?[\d.]+)px/);
+      if (style.visibility === "hidden" || !at) return [id, null];
+      return [id, { left: Number(at[1]) - 40, right: Number(at[1]) + 40, top: Number(at[2]) - 30, bottom: Number(at[2]) }];
+    }));
+  };
+  const free = placed({ "measure:a": [250, 150] })["measure:a"]!;
+  [free.left - 210, free.bottom - 150].forEach((off) => close(off, 0, 0.11, "a number with room stands on its point"));
+  // At, under and below the controls, over the caption, and two of them on the same spot.
+  for (const at of [[200, 245], [200, 270], [200, 299], [90, 40], [90, 70]] as const) {
+    const { "measure:a": a, "measure:b": b } = placed({ "measure:a": at, "measure:b": at });
+    for (const box of [a!, b!]) {
+      assert.ok(box.bottom <= 240.1 && (box.top >= 59.9 || box.left >= 179.9) && box.top >= -0.1, `${at}: ${JSON.stringify(box)}`);
+    }
+    assert.ok(a!.bottom <= b!.top + 0.1 || b!.bottom <= a!.top + 0.1, `${at}: one on the other`);
+  }
+  // A name moves in from the edge, and is left out where the page covers it.
+  const names = placed({ "player:far": [390, 12], "player:near": [300, 292], "player:hidden": [60, 50] });
+  assert.ok(names["player:far"]!.top >= -0.1 && names["player:far"]!.right <= 400.1);
+  assert.deepEqual([names["player:near"], names["player:hidden"]], [null, null]);
 });
 
 test("the view through a player's eyes turns until it looks at its aim, also when no playback asks for frames", () => {
@@ -534,6 +604,25 @@ test("the posture is drawn along the body's own joints", () => {
   assert.deepEqual(knee.label!.at.map((value) => Math.round(value * 1e4) / 1e4), [-0.1, 0.3, 0.5], "the number stands at the front knee");
 });
 
+test("the arrows of the hips' speed end inside the picture, as the balls of the other measures do", () => {
+  let scenes = 0;
+  for (const page of pages) for (const player of page.players) for (const { stroke } of page.byPlayer[player.id].form!.groups) {
+    const study = formStudy(page, player, changeFormChoice(changeFormChoice(null, { stroke }), { measure: "speed" }))!;
+    if (study.measure !== "speed") continue;
+    const scene = formScene(study);
+    for (const layout of ["over", "beside"] as const) for (const view of ["angle", "side", "behind"] as const) for (const aspect of [1.05, 1.9]) {
+      const seen = scene.actors.map(({ key, mirrored }, i) => {
+        const [dx, dy] = actorOffset(layout, view, scene.contactSide, key);
+        const ends = [study.a, study.b!][i].shots.map((shot) => actorMarks("speed", { key, shot, mirrored }, null).label).filter((label) => label !== null);
+        return ends.map(({ at: [x, y, z] }) => Math.max(...seenAt(formView(scene, view, layout), aspect, undefined, [x + dx, y + dy, z]).map(Math.abs)) <= 1 + 1e-6);
+      });
+      for (const inside of seen) assert.ok(inside.filter(Boolean).length >= inside.length * 0.6, `${player.name} ${stroke} ${layout} ${view}: ${inside.filter(Boolean).length} of ${inside.length}`);
+    }
+    scenes++;
+  }
+  assert.ok(scenes > 0);
+});
+
 test("a left-hander is turned to the right-hander's side, said so, and figures side by side stand apart in every view", () => {
   let turned = 0;
   for (const page of pages) {
@@ -543,7 +632,7 @@ test("a left-hander is turned to the right-hander's side, said so, and figures s
           const scene = formScene(formStudy(page, player, changeFormChoice(changeFormChoice(null, { stroke }), { target: target.id }))!);
           const [a, b] = scene.actors;
           assert.equal(a.mirrored, false, "the player stands as they played");
-          assert.equal(/左右を反転/.test(scene.note ?? ""), b.mirrored);
+          assert.equal(/左右反転/.test(scene.note ?? ""), b.mirrored);
           turned += Number(b.mirrored);
           for (const { cloud } of scene.actors) {
             const most = cloud.filter(({ at }) => Math.sign(at[0]) === scene.contactSide).length;
