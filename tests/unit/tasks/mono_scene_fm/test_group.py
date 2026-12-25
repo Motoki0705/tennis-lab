@@ -46,7 +46,7 @@ def test_failure_keeps_later_experiments_and_returns_nonzero(
     query = Mock(return_value="Default\n")
     monkeypatch.setattr(group.subprocess, "check_output", query)
 
-    prepared = Mock(web=None)
+    prepared = Mock(web=None, meiji=None)
     prepared.verified.specs = [Mock(version="v1")]
     prepared.summary.return_value = {"shared_train_bytes": 128}
     prepare = Mock(

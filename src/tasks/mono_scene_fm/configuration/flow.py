@@ -110,6 +110,15 @@ class FlowConfig(BaseModel):
         default=None, exclude_if=lambda v: v is None
     )
 
+    # E028: 3D teachers of the three-camera recordings. With meiji_mix = (n, m), n of
+    # every n + m updates follow the sequence of a run without them and m read them.
+    meiji_version: Literal["meiji3-fm-v1"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    meiji_mix: tuple[PositiveInt, PositiveInt] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+
     # E029: one-sided penalty on Web predictions below the court, per metre.
     floor_weight: float = Field(default=0.0, ge=0, exclude_if=lambda v: v == 0)
 
@@ -187,6 +196,12 @@ class FlowConfig(BaseModel):
             not self.ball_feedback or len(self.features) != 1
         ):
             raise ValueError("Web clips require E013 inputs and one visual stream")
+        if (self.meiji_version is None) != (self.meiji_mix is None):
+            raise ValueError("Set the three-camera version and its share together")
+        if self.meiji_version is not None and (
+            self.purpose != "production" or not self.ball_2d or len(self.features) != 1
+        ):
+            raise ValueError("Three-camera clips require detections and one stream")
         if self.floor_weight and self.web_version is None:
             raise ValueError("The floor penalty applies to Web clips only")
         if self.ball_version is not None and not self.ball_2d:

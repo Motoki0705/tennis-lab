@@ -250,7 +250,8 @@ class Updater:
         elif isinstance(sample, WebExample):
             row["example_kind"] = "web_2d"
         elif self.mixed:
-            row["example_kind"] = "3d"
+            meiji = sample.row.get("recording") is not None
+            row["example_kind"] = "meiji_3d" if meiji else "3d"
         if cfg.feedback_limit is not None:
             row["feedback"] = feedback
         if cfg.video_dropout:
@@ -273,6 +274,38 @@ def mixed_index(step: int, supervised: int, web: int, seed: int) -> int:
     if kind == "3d":
         return order_at(ordinal, supervised, seed)
     return supervised + order_at(ordinal, web, seed)
+
+
+def shared_at(seed: int, step: int, mix: tuple[int, int]) -> tuple[bool, int]:
+    """Whether a three-camera example is due, and the ordinal within its own kind."""
+    base, extra = mix
+    block, pos = divmod(step, base + extra)
+    rng = random.Random(f"meiji-3d:{seed}:{block}")
+    due = sorted(rng.sample(range(base + extra), extra))
+    before = sum(p < pos for p in due)
+    if pos in due:
+        return True, block * extra + before
+    return False, block * base + pos - before
+
+
+def example_index(
+    step: int, sizes: tuple[int, int, int], mix: tuple[int, int] | None, seed: int
+) -> int:
+    """Index into the match, Web and three-camera pools, one after the other.
+
+    Without the three-camera examples, the sequence is that of the existing runs.
+    With them, the other updates still follow it, only later.
+    """
+    match, web, meiji = sizes
+    if (mix is None) != (meiji == 0):
+        raise ValueError("Three-camera examples and their share disagree")
+    if mix is not None:
+        due, step = shared_at(seed, step, mix)
+        if due:
+            return match + web + order_at(step, meiji, seed)
+    if web:
+        return mixed_index(step, match, web, seed)
+    return order_at(step, match, seed)
 
 
 def updates(
@@ -335,6 +368,8 @@ def train(
     if isinstance(data, MixedDataset):
         validate_web_config(cfg)
     samples = data.update_examples(cfg)
+    if {e.name for e in data.meiji_train} & {e.name for e in [*samples, *data.val]}:
+        raise ValueError("Three-camera examples must be distinct from the match")
     root = store.local_root
     (root / LAST.parent).mkdir(parents=True, exist_ok=False)
     torch.manual_seed(cfg.seed)
@@ -353,7 +388,8 @@ def train(
             raise ValueError("Training already finished")
         rng.set_state(saved["rng"])
         probe = saved["initial_probe"]
-    updater = Updater(model, stats, rng, mixed=isinstance(data, MixedDataset))
+    web = data.web_train if isinstance(data, MixedDataset) else ()
+    updater = Updater(model, stats, rng, mixed=bool(web or data.meiji_train))
     optimizer, scheduler, ema = updater.optimizer, updater.scheduler, updater.ema
     if resume is not None:
         optimizer.load_state_dict(saved["optimizer"])
@@ -385,15 +421,12 @@ def train(
     )
     store.publish_file(save_json(dict(**provenance, start=start), root / "config.json"))
     log = root / "logs/version_0/metrics.jsonl"
-    pool: Sequence[Example | WebExample] = samples
-    if isinstance(data, MixedDataset):
-        pool = [*samples, *data.web_train]
-        order = (
-            mixed_index(i, len(samples), len(data.web_train), cfg.seed)
-            for i in range(start, cfg.updates)
-        )
-    else:
-        order = (order_at(i, len(samples), cfg.seed) for i in range(start, cfg.updates))
+    pool = [*samples, *web, *data.meiji_train]
+    sizes = len(samples), len(web), len(data.meiji_train)
+    order = (
+        example_index(i, sizes, cfg.meiji_mix, cfg.seed)
+        for i in range(start, cfg.updates)
+    )
     io_wait = 0.0
     byte_count = 0
     transfer_time = 0.0

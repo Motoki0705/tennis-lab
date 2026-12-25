@@ -1,91 +1,47 @@
-"""Score an existing scene model on the three-camera recordings.
+"""Score a scene model on the three-camera recordings.
 
-The inputs are single-view, as for match_001. The teacher is a proposal. The model
-saw none of these recordings, but the i935 ball detector was trained on video_002
-and its epoch was selected on video_000. Report every recording by itself.
+The inputs are single-view, as for match_001. The teacher is a proposal. A model with
+``meiji_version`` was trained on two of the recordings, so every table is also split
+into the training and the validation recordings. The i935 ball detector was trained on
+video_002 and its epoch was selected on video_000.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
-from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_object
+from src.tennis_scene.analytics.ingest.input_files import json_object
 
 from ..configuration.flow import FlowConfig
 from ..evaluation.body import Body
 from ..evaluation.report import aggregate, evaluate
 from ..features.inputs import Row
-from ..features.paths import feature_directory
 from ..models.feedback import clipped_ray_centres
 from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from ..skeleton.store import Skeleton
 from ..training.data import Example
-from ..training.features import Stream
-from ..web.data import feature_identity, same_backbone
-from .ball2d import MeijiBalls
-from .inputs import FEATURES, MeijiInputs
-from .skeletons import MeijiSkeletons
-from .teacher import MeijiTeacher
+from .data import recordings, use_of, verify_meiji
 
-# The ball version of the model's training, and the same method on these videos.
-BALLS = {None: "i935", "m001-ball-a1024dp-v1": "a1024"}
 STANDING = 0.10  # metres: height of the ankle joint of a standing player
 
 
 def load(cfg: FlowConfig, root: Path) -> tuple[list[Example], dict[str, Skeleton], Row]:
-    """``root`` holds inputs, skeletons, teacher and balls-METHOD directories.
+    """Every clip, in the order of the inputs, whichever recordings trained the model.
 
     The skeletons are returned for models without a pose input too: they give the
     2D feet for :func:`feet`.
     """
-    (spec,) = cfg.features
-    source = MeijiInputs(root / "inputs")
-    directory = feature_directory(FEATURES)
-    stream = Stream(
-        source, directory, spec.model_copy(update=dict(version=FEATURES)), smoke=False
-    )
-    same_backbone(stream.identity, feature_identity(feature_directory(spec.version)))
-
-    def digest(name: str) -> str:
-        return str(file_sha256(root / name / "manifest.json"))
-
-    # The skeletons also say which slots are occupied, for models without a pose input.
-    poses = MeijiSkeletons(source, root / "skeletons", digest("skeletons"))
-    teacher = MeijiTeacher(source, root / "teacher", digest("teacher"))
-    identity: Row = dict(
-        inputs_sha256=source.manifest_sha,
-        skeletons_sha256=poses.sha256,
-        undetected_sides=poses.undetected,
-        teacher_sha256=teacher.sha256,
-        teacher_status=teacher.status,
-    )
-    balls = None
-    if cfg.ball_2d:
-        name = f"balls-{BALLS[cfg.ball_version]}"
-        balls = MeijiBalls(
-            source, root / name, digest=digest(name), method=BALLS[cfg.ball_version]
-        )
-        identity.update(ball_method=BALLS[cfg.ball_version], ball_sha256=balls.digest)
+    data = verify_meiji(cfg, root).open()
     examples, skeletons = [], {}
-    for row in source.rows:
-        table = source.read(row)
-        pose, slots = poses.read(row, table)
-        examples.append(
-            Example(
-                row,
-                table,
-                teacher.read(row, table, slots),
-                stream.verify(row, table).open(),
-                pose=pose if cfg.skeleton else None,
-                ball_2d=None if balls is None else balls.read(row, table),
-                player_slots=slots,
-            )
-        )
-        skeletons[examples[-1].name] = pose
-    identity["features"] = stream.provenance()
+    for example in sorted([*data.train, *data.val], key=lambda e: e.name):
+        assert example.pose is not None
+        skeletons[example.name] = example.pose
+        examples.append(example if cfg.skeleton else replace(example, pose=None))
+    identity = dict(data.identity)
     if cfg.ball_ray:
         identity["ball_ray_centres"] = clipped_ray_centres(
             {name: pose.camera for name, pose in skeletons.items()}
@@ -149,14 +105,32 @@ def feet_report(
                 metrics=metrics,
             )
         )
+    return dict(**tables(rows), examples=rows)
+
+
+def tables(rows: list[Row]) -> Row:
+    """Means over clips: all of them, by camera, by recording and by their use."""
+
+    def mean(group: list[Row]) -> Row:
+        found: Row = aggregate(group)["mean"]
+        return found
+
+    def cameras(group: list[Row]) -> Row:
+        names = sorted({r["camera"] for r in group})
+        return {c: mean([r for r in group if r["camera"] == c]) for c in names}
+
+    by_use = {}
+    for use in ("train", "val"):
+        group = [r for r in rows if use_of(r["clip"]) == use]
+        if group:
+            by_use[use] = dict(
+                recordings=recordings(use), mean=mean(group), by_camera=cameras(group)
+            )
     return dict(
-        overall=aggregate(rows)["mean"],
-        by_camera={
-            camera: aggregate([r for r in rows if r["camera"] == camera])["mean"]
-            for camera in sorted({r["camera"] for r in rows})
-        },
+        overall=mean(rows),
+        by_camera=cameras(rows),
         by_recording={k: v["mean"] for k, v in by_recording(rows).items()},
-        examples=rows,
+        by_use=by_use,
     )
 
 
@@ -170,12 +144,34 @@ def by_recording(rows: list[Row]) -> Row:
 def evaluate_meiji(
     model: Velocity, stats: Statistics, root: Path, body: Body, output: Path
 ) -> Row:
+    """``by_use`` separates the recordings for training from those for validation.
+
+    Means over both are left out for a model that was trained on some of them.
+    """
     examples, skeletons, identity = load(model.cfg, root)
     report = evaluate(model, stats, examples, body, output, development=True)
-    rows = json_object((output / "seed0.json").read_bytes(), "seed0")["examples"]
+
+    def rows(name: str) -> list[Row]:
+        doc = json_object((output / f"{name}.json").read_bytes(), name)
+        found: list[Row] = doc["examples"]
+        return found
+
+    drawn = rows("seed0")
+    by_use = tables(drawn)["by_use"]
+    for use, table in tables(rows("constant"))["by_use"].items():
+        by_use[use]["constant"] = table["mean"]
+    feet = feet_report(examples, skeletons, body, output)
+    trained = model.cfg.meiji_version is not None
+    if trained:
+        for key in ("seed0", "constant"):
+            del report[key]
+        for key in ("overall", "by_camera"):
+            del feet[key]
     return dict(
         **report,
         dataset=identity,
-        by_recording=by_recording(rows),
-        feet=feet_report(examples, skeletons, body, output),
+        trained_on=recordings("train") if trained else [],
+        by_use=by_use,
+        by_recording=by_recording(drawn),
+        feet=feet,
     )

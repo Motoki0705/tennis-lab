@@ -99,8 +99,8 @@ def build(videos: Path, digest: str, output: Path) -> str:
                     clip=clip,
                     camera=camera,
                     recording=recording,
-                    # No recording is in training yet. To train on one, assign the
-                    # recordings in the reader: features are bound to these rows.
+                    # data.RECORDINGS decides which recordings train. The features
+                    # are bound to these rows, so this value stays.
                     split="val",
                     media=item["media"],
                     media_sha256=item["sha256"],

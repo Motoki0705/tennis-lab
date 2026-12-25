@@ -129,6 +129,8 @@ class Dataset:
     specs: tuple[FeatureSpec, ...] = ()
     resident: bool = False
     pinned: bool = False
+    # Optimizer draws only: three-camera examples, beside those of ``train``.
+    meiji_train: tuple[Example, ...] = ()
 
     def update_examples(self, cfg: FlowConfig) -> list[Example]:
         """Restrict optimizer draws only. All train rows still define the statistics."""
@@ -170,6 +172,11 @@ class Dataset:
             raise ValueError("Ball configuration and dataset differ")
         if (cfg.web_version is not None) != ("web_2d" in self.identity):
             raise ValueError("Web configuration and dataset differ")
+        meiji = self.identity.get("meiji_3d", {})
+        if cfg.meiji_version != meiji.get("version") or bool(meiji) != bool(
+            self.meiji_train
+        ):
+            raise ValueError("Three-camera configuration and dataset differ")
         resolved: FlowConfig = cfg.model_copy(update={"features": self.specs})
         return resolved
 
@@ -180,6 +187,7 @@ class VerifiedExample:
     table: Arrays
     teacher: Arrays
     files: tuple[GridFile, ...]
+    player_slots: PlayerSlots | None = None
 
     def open(self, resident: torch.Tensor | None = None) -> Example:
         features: FeatureGrid
@@ -188,7 +196,13 @@ class VerifiedExample:
         else:
             grids = tuple(file.open() for file in self.files)
             features = grids[0] if len(grids) == 1 else grids
-        return Example(self.row, self.table, self.teacher, features)
+        return Example(
+            self.row,
+            self.table,
+            self.teacher,
+            features,
+            player_slots=self.player_slots,
+        )
 
 
 @dataclass(frozen=True)

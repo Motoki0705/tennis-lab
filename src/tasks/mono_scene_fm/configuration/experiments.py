@@ -48,6 +48,8 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "fk_weight",
             "train_clips",
             "web_version",
+            "meiji_version",
+            "meiji_mix",
             "floor_weight",
             "updates",
         }:
@@ -56,14 +58,21 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             if not isinstance(overrides["train_clips"], list):
                 raise ValueError("Expected an explicit list of training clips")
             overrides["train_clips"] = tuple(overrides["train_clips"])
+        if "meiji_mix" in overrides:
+            overrides["meiji_mix"] = tuple(overrides["meiji_mix"])
         if "ball_visual" in overrides and not keys:
             raise ValueError("Omit ball_visual when visual is disabled")
         # Web mixtures keep the 30,000 match updates and add the Web ones on top.
         general = name.startswith("e030-vjepa-general")
         floor = general or name.startswith("e029-vjepa-comb-web")
         web = floor or name == "e026-vjepa-web"
-        if web != ("web_version" in overrides) or web != ("updates" in overrides):
-            raise ValueError("Unexpected Web clips or extended updates")
+        meiji = "meiji" in name  # the name says which data a checkpoint has seen
+        if (
+            web != ("web_version" in overrides)
+            or meiji != ("meiji_version" in overrides)
+            or (web or meiji) != ("updates" in overrides)
+        ):
+            raise ValueError("Unexpected Web or Meiji clips, or extended updates")
         if floor != ("floor_weight" in overrides):
             raise ValueError("Only E029 and E030 Web mixtures must penalize the floor")
         if general != ("detection_dropout" in overrides):

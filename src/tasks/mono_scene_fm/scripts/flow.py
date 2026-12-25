@@ -35,6 +35,7 @@ from ..features.inputs import Row, VideoInputs
 from ..features.paths import feature_directory
 from ..inference.euler import generate
 from ..models.feedback import clipped_ray_centres, clipped_ray_points
+from ..multiview.data import load_meiji, mix_meiji
 from ..multiview.score import evaluate_meiji
 from ..training.data import Dataset, Example, load_dataset
 from ..training.placement import PreparedData
@@ -94,8 +95,8 @@ def gpu_device() -> torch.device:
 
 
 def ray_limits(cfg: FlowConfig, data: Dataset) -> Row:
-    """Check every ray input of the run: train, val and the mixed Web clips."""
-    examples: list[Example | WebExample] = [*data.train, *data.val]
+    """Check every ray input of the run: train, val and the clips mixed in."""
+    examples: list[Example | WebExample] = [*data.train, *data.val, *data.meiji_train]
     if isinstance(data, MixedDataset):
         examples.extend(data.web_train)
     views = {}
@@ -189,6 +190,8 @@ def _run(
         if cfg.web_version is not None:
             # The checkpoint is bound to the exact mixture, not only to the match.
             dataset = load_web(cfg, "train").mix(dataset)
+        if cfg.meiji_version is not None:
+            dataset = mix_meiji(dataset, load_meiji(cfg))
     else:
         if not grouped or stage != "train":
             raise ValueError("Only train-group can supply prepared features")

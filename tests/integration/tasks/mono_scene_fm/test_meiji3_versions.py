@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import torch
 
 from src.tasks.mono_scene_fm.ball.hires import Peaks
 from src.tasks.mono_scene_fm.ball.hires_run import checksum
@@ -14,10 +15,17 @@ from src.tasks.mono_scene_fm.configuration.experiments import experiments
 from src.tasks.mono_scene_fm.generate_dataset.dataset import example_name
 from src.tasks.mono_scene_fm.generate_dataset.inputs import calibration, timetable
 from src.tasks.mono_scene_fm.models.state import Scene
-from src.tasks.mono_scene_fm.multiview import ball2d, score, skeletons, teacher
+from src.tasks.mono_scene_fm.multiview import (
+    ball2d,
+    data,
+    score,
+    skeletons,
+    teacher,
+)
 from src.tasks.mono_scene_fm.multiview.inputs import VERSION, MeijiInputs
 from src.tasks.mono_scene_fm.multiview.rectify import level
 from src.tasks.mono_scene_fm.multiview.source import CAMERAS
+from src.tasks.mono_scene_fm.training.data import Dataset
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import save_json
@@ -257,8 +265,8 @@ class Features:
 
     identity = "vjepa"
 
-    def __init__(self, *args: object, **kwargs: object) -> None:
-        pass
+    def __init__(self, source: object, root: object, spec: Any, smoke: bool) -> None:
+        self.spec = spec
 
     def verify(self, row: dict, table: dict) -> "Features":
         return self
@@ -266,25 +274,76 @@ class Features:
     def open(self) -> str:
         return "features"
 
-    def provenance(self) -> dict[str, str]:
-        return dict(features="test")
+    def provenance(self) -> dict[str, Any]:
+        return dict(features="test", feature_metadata_sha256={})
 
 
-def test_scoring_reads_every_version_and_reports_feet_beside_the_teacher(
+@pytest.fixture
+def server(
     source: MeijiInputs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+) -> Path:
+    """Every version beside the inputs, as on the server. Only the grids are missing."""
     build_skeletons(source, tmp_path, monkeypatch)
     build_teacher(source, tmp_path)
     detections(source, tmp_path / "raw")
-    ball2d.build(source, tmp_path / "raw", "i935", tmp_path / "balls-i935")
-    monkeypatch.setattr(score, "MeijiInputs", lambda directory: source)
-    monkeypatch.setattr(score, "Stream", Features)
-    monkeypatch.setattr(score, "same_backbone", lambda *identities: None)
-    monkeypatch.setattr(score, "feature_identity", lambda directory: None)
+    for method in ("i935", "a1024"):
+        ball2d.build(source, tmp_path / "raw", method, tmp_path / f"balls-{method}")
+    monkeypatch.setattr(data, "MeijiInputs", lambda directory: source)
+    monkeypatch.setattr(data, "Stream", Features)
+    monkeypatch.setattr(data, "same_backbone", lambda *identities: None)
+    monkeypatch.setattr(data, "feature_identity", lambda directory: None)
+    return tmp_path
+
+
+def test_the_reader_alone_decides_which_recordings_train(
+    source: MeijiInputs, server: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert {r["split"] for r in source.rows} == {"val"}  # bound to the features
+    cfg = experiments()["e027-vjepa-ray"]
+    read = data.verify_meiji(cfg, server)
+    assert (len(read.train), len(read.val)) == (3, 0)  # video_001
+    assert read.identity["recordings"]["video_002"] == "val"
+    with pytest.raises(ValueError, match="No clips of the recordings for val"):
+        data.verify_meiji(cfg, server, ["val"])
+    match = Dataset([], [], dict(inputs_sha256="match"))
+    joined = data.mix_meiji(match, read)
+    assert joined.identity["meiji_3d"]["examples"] == [
+        f"{CLIP}-cam{i}" for i in range(3)
+    ]
+    assert joined.identity["inputs_sha256"] == "match" and not joined.train
+    assert [e.player_slots for e in joined.meiji_train] == [
+        (False, True, True, False)
+    ] * 3
+
+    # The detector of the model decides the points. Everything else is shared.
+    other = experiments()["e020-vjepa-a1024"]
+    changed = data.with_balls(read, other, server)
+    fresh = data.verify_meiji(other, server)
+    assert changed.identity == fresh.identity != read.identity
+    assert changed.identity["ball_method"] == "a1024"
+    assert changed.balls is not None and fresh.balls is not None
+    assert torch.equal(changed.balls, fresh.balls)
+    assert not torch.equal(changed.balls, read.balls)
+    assert changed.train is read.train
+    with pytest.raises(ValueError, match="No m001-ball-ai2d-v1 points"):
+        data.with_balls(
+            read,
+            other.model_copy(update=dict(ball_version="m001-ball-ai2d-v1")),
+            server,
+        )
+
+    monkeypatch.setitem(data.RECORDINGS, "video_001", "val")
+    with pytest.raises(ValueError, match="training recordings"):
+        data.mix_meiji(match, read)
+
+
+def test_scoring_reads_every_version_and_reports_feet_beside_the_teacher(
+    server: Path, tmp_path: Path
+) -> None:
     cfg = experiments()["e027-vjepa-ray"]
     assert cfg.ball_ray and cfg.ball_version is None
 
-    examples, poses, identity = score.load(cfg, tmp_path)
+    examples, poses, identity = score.load(cfg, server)
     assert identity["ball_method"] == "i935"
     assert identity["undetected_sides"] == [f"{CLIP}-cam1/far"]
     # The highest camera stands at 2.9 m, far below the limit of 14.6 m.
@@ -310,5 +369,6 @@ def test_scoring_reads_every_version_and_reports_feet_beside_the_teacher(
     assert (found["near_below_floor"], found["near_teacher_below_floor"]) == (1, 0)
     assert report["by_camera"]["cam2"]["near_ankle_height_m"] == pytest.approx(-0.2)
     assert set(report["by_recording"]) == {"video_001"}
+    assert report["by_use"]["train"]["mean"] == found
     # cam1 never saw the far player: there is no 2D reference for that view.
     assert report["by_camera"]["cam1"]["far_floor_gap_m"] is None

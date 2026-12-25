@@ -21,6 +21,7 @@ from ..configuration.experiments import experiments
 from ..configuration.flow import FeatureSpec
 from ..features.inputs import Row, VideoInputs
 from ..features.paths import feature_directory
+from ..multiview.data import load_meiji, mix_meiji
 from ..web.data import VerifiedWeb, load_web
 from .data import Dataset, VerifiedDataset, verify_dataset
 from .pinned import SharedRegion, budget, register, share_train
@@ -60,11 +61,15 @@ class PreparedData:
     ball_bytes: int = 0
     web: VerifiedWeb | None = None
     web_region: SharedRegion | None = None
+    meiji: VerifiedDataset | None = None
+    meiji_region: SharedRegion | None = None
 
     def open(self) -> Dataset:
         if self.region is not None:
             raise RuntimeError("Pinned data must stay registered for the entire worker")
         data = self.verified.open(self.storage)
+        if self.meiji is not None:
+            data = mix_meiji(data, self.meiji)
         return data if self.web is None else self.web.mix(data)
 
     @contextmanager
@@ -79,6 +84,13 @@ class PreparedData:
                 register(storage, device)
             )
             data = replace(self.verified.open(storage), resident=False, pinned=True)
+            if self.meiji is not None:
+                assert self.meiji_region is not None
+                grids = self.meiji_region.tensor()
+                info["worker_meiji_register_seconds"] = stack.enter_context(
+                    register(grids, device)
+                )
+                data = mix_meiji(data, self.meiji, grids)
             if self.web is not None:
                 assert self.web_region is not None
                 grids = self.web_region.tensor()
@@ -90,13 +102,17 @@ class PreparedData:
 
     def summary(self) -> Row:
         info = self._match_summary()
-        if self.web is not None:
-            info["web"] = dict(
-                loaded_train_examples=len(self.web.train),
-                shared_train_bytes=0
-                if self.web_region is None
-                else self.web_region.elements * torch.bfloat16.itemsize,
-            )
+        for name, data, region in (
+            ("web", self.web, self.web_region),
+            ("meiji", self.meiji, self.meiji_region),
+        ):
+            if data is not None:
+                info[name] = dict(
+                    loaded_train_examples=len(data.train),
+                    shared_train_bytes=0
+                    if region is None
+                    else region.elements * torch.bfloat16.itemsize,
+                )
         return info
 
     def _match_summary(self) -> Row:
@@ -146,8 +162,11 @@ def prepare_group(
         for name in names
     }
     mixed = [name for name in dict.fromkeys(names) if configs[name].web_version]
-    if mixed and (placement == "gpu" or timing):
-        raise ValueError("Web mixtures train from pinned or host features only")
+    joint = [name for name in dict.fromkeys(names) if configs[name].meiji_version]
+    if (mixed or joint) and (placement == "gpu" or timing):
+        raise ValueError("Mixtures train from pinned or host features only")
+    if len({configs[name].features for name in joint}) > 1:
+        raise ValueError("One group shares the three-camera grids of one backbone")
     device = None
     if placement == "pinned" and (
         resources is None or any(len(key) > 1 for key, _, _ in specs.values())
@@ -225,15 +244,26 @@ def prepare_group(
         cache[key, skeleton, version] = cached
     web = load_web(configs[mixed[0]], "train") if mixed else None
     web_region = None
+    # The grids are verified and shared once. Each detector brings its own ball points.
+    meiji: dict[str, VerifiedDataset] = {}
+    for name in joint:
+        meiji[name] = load_meiji(configs[name], next(iter(meiji.values()), None))
+    meiji_region = None
     if placement == "pinned":
         assert resources is not None and device is not None
         unique = {key: item.verified for (key, _, _), item in cache.items() if key}
         sizes = [sum(d.train_sizes()) for d in unique.values()]
         if web is not None:
             sizes.append(sum(web.train_sizes()))
+        if joint:
+            sizes.append(sum(meiji[joint[0]].train_sizes()))
         plan = budget(sizes, parallel)
         if web is not None:
             web_region, _ = resources.enter_context(share_train(web, device))
+        if joint:
+            meiji_region, _ = resources.enter_context(
+                share_train(meiji[joint[0]], device)
+            )
         # Skeleton-only runs share the allocation budget but have no grids to pin.
         for pair, item in cache.items():
             if not pair[0]:
@@ -259,7 +289,14 @@ def prepare_group(
     result = {name: cache[key] for name, key in specs.items()}
     for name in mixed:
         result[name] = replace(result[name], web=web, web_region=web_region)
-        print(json.dumps({name: result[name].summary()["web"]}), flush=True)
+    for name in joint:
+        result[name] = replace(
+            result[name], meiji=meiji[name], meiji_region=meiji_region
+        )
+    for name in dict.fromkeys(mixed + joint):
+        summary = result[name].summary()
+        shared = {k: summary[k] for k in ("web", "meiji") if k in summary}
+        print(json.dumps({name: shared}), flush=True)
     return source, result
 
 

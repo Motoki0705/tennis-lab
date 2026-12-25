@@ -123,7 +123,8 @@ NPZ の先頭の軸は時刻の基準にしたカメラ `B`（そのカメラの
 | `skeletons.py` | 1台だけの骨格と枠。一度も見つからない側を `undetected_sides` に残す。追跡をつなぐ判定だけ match_001 と違う（`rules`） | CPU |
 | `agreement.py` | 1台だけの骨格の抜けと取り違えを、`players` の対応づけと比べて数える。match_001 と同じ規則の値も並べる | CPU |
 | `teacher.py` | 球・体・区間を各カメラの時刻で読んだ教師 | CPU |
-| `score.py` | `evaluate configured --meiji-val`。収録別の点と、足元の副の指標 | GPU |
+| `data.py` | 学習と採点の読み込み。**どの収録を学習・検証に使うかは、ここの `RECORDINGS` だけで決める**（入力表の `split` は全行 `val` のまま） | — |
+| `score.py` | `evaluate configured --meiji-val`。学習に使う収録と検証の収録に分けた点（`by_use`）、収録別の点、足元の副の指標。3カメラを学習したモデルでは、両方を混ぜた平均を `summary.json` に出さない | GPU |
 
 ```bash
 M="src.tasks.mono_scene_fm.multiview"; V=(--videos "$VIDEOS" --videos-sha256 "$VIDEOS_SHA")

@@ -137,6 +137,7 @@ def flow_loss(
             example.frames,
             pose,
             ball_2d,
+            player_slots=example.player_slots,
         )
         if feedback:
             # Never cache no-grad BF16 weights for the differentiated pass.

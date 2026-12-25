@@ -207,6 +207,7 @@ def _run(resources: ExitStack) -> None:
                     else []
                 )
                 + ([data.web.source.version] if data.web is not None else [])
+                + ([data.meiji.identity["version"]] if data.meiji is not None else [])
             ): data.summary()
             for name, data in prepared.items()
         }
