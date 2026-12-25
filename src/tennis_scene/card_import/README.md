@@ -22,7 +22,7 @@ GoPro HERO5 のSDカードをPCに1枚ずつ差し、1試合分の動画を次�
 | `capture.json` | カメラごとの時差、元のファイル名、大きさ、MD5。[撮影記録の契約](../human_annotation/capture_sync.py) |
 
 保存先は、データを D: と E: に分けているPCでは E: の同じ場所、それ以外では `paths.data_root` です。番号は両方を見て決めます。
-カメラの番号は初めて見る本体のときだけ尋ね、`matches/` の隣の `gopro_cameras.json` に残します。本体は、動画に書かれた本体ごとの固有値で見分けます。
+カメラの番号は初めて見る本体のときだけ尋ね、このPCの `~/.config/tennis-lab/gopro_cameras.json` に残します。本体は、動画に書かれた本体ごとの固有値で見分けます。
 
 ## 自動で決めないこと
 

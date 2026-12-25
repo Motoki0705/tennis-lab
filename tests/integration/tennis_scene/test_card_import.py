@@ -104,6 +104,7 @@ def settings(root: Path, *extra: Path) -> ImportSettings:
     return ImportSettings(
         matches_dir=matches,
         numbered_dirs=(matches, *extra),
+        camera_numbers=root / "config/gopro_cameras.json",
         camera_count=3,
         min_minutes=0.5,
         free_reserve_bytes=0,
@@ -142,6 +143,8 @@ def test_cards_in_any_order_become_one_match(tmp_path):
         [9, 2, 0], abs=5e-3
     )
     assert sorted(p.name for p in layout.root.iterdir()) == ["capture.json", "raw"]
+    # The storage rules allow nothing but matches/ in this folder.
+    assert [p.name for p in layout.root.parents[1].iterdir()] == ["matches"]
     assert "0.5分より短い録画 1 本" in console.text
     assert [snapshot(tmp_path / f"card{n}") for n in (3, 1, 2)] == before
 

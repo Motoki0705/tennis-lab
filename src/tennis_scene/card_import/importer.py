@@ -44,7 +44,6 @@ from src.utils.video.gopro import (
     read_chapter,
 )
 
-CAMERA_NUMBERS_FILENAME = "gopro_cameras.json"
 _STAGING = re.compile(r"\.import_\d{8}_\d{6}")
 _READ_BYTES = 1 << 24
 
@@ -70,6 +69,7 @@ class ImportSettings:
     matches_dir: Path
     # A number is free only if no copy of the data root uses it.
     numbered_dirs: tuple[Path, ...]
+    camera_numbers: Path  # Belongs to the PC and its cameras, not to the data.
     camera_count: int
     min_minutes: float
     free_reserve_bytes: int
@@ -395,7 +395,7 @@ class MatchImporter:
 
     def _camera_number(self, mark: str) -> int:
         """The number on the camera body, asked once per body and remembered."""
-        path = self._settings.matches_dir.parent / CAMERA_NUMBERS_FILENAME
+        path = self._settings.camera_numbers
         known: dict[str, int] = {}
         if path.exists():
             document = json.loads(path.read_text("utf-8"))
@@ -411,6 +411,7 @@ class MatchImporter:
                 if number not in known.values():
                     break
                 self._console.say(f"  {number}番は別のカメラとして登録済みです")
+        path.parent.mkdir(parents=True, exist_ok=True)
         _write_json(path, {"schema_version": 1, "cameras": known | {mark: number}})
         return number
 
@@ -552,7 +553,6 @@ class MatchImporter:
 
 
 __all__ = [
-    "CAMERA_NUMBERS_FILENAME",
     "Card",
     "Console",
     "ImportSettings",

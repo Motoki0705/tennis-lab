@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import cast
 
 from omegaconf import DictConfig
@@ -81,6 +82,7 @@ def parse_card_import_config(cfg: DictConfig) -> CardImportRuntimeConfig:
         settings=ImportSettings(
             matches_dir=archive or local,
             numbered_dirs=(local, archive) if archive else (local,),
+            camera_numbers=Path.home() / ".config/tennis-lab/gopro_cameras.json",
             camera_count=camera_count,
             min_minutes=float(min_minutes),
             free_reserve_bytes=round(reserve * 1e9),
