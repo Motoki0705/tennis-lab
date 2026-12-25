@@ -7,8 +7,11 @@ from src.tasks.mono_scene_fm.multiview.handedness import (
     OTHER,
     TORSO,
     Decision,
+    SideOn,
     decide,
     every_frame,
+    side_on,
+    without_sides,
 )
 from src.tasks.mono_scene_fm.multiview.rectify import level
 from src.utils.geometry.triangulation import PinholeCamera
@@ -45,6 +48,25 @@ def player(bend_m: float) -> np.ndarray:
     xyz[13:15, 1] = -bend_m
     xyz[:, 1] += 12.5
     return xyz
+
+
+def observed(xyz: np.ndarray) -> np.ndarray:
+    """[view,TIMES,17,3] of a player who stands still."""
+    views = []
+    for camera in cameras():
+        uv, front = camera.project(xyz)
+        assert front.all()
+        views.append(np.repeat(np.c_[uv, np.full(17, 0.9)][None], TIMES, 0))
+    result: np.ndarray = np.stack(views)
+    return result
+
+
+def along_the_base_line() -> np.ndarray:
+    """[17,3] facing +X: cam1 sees the player exactly from the side."""
+    xyz = player(0.1) - [0, 12.5, 0]
+    xyz[:, :2] = np.stack([-xyz[:, 1], xyz[:, 0]], 1)
+    result: np.ndarray = xyz + [0, 12.5, 0]
+    return result
 
 
 def run(
@@ -107,6 +129,57 @@ def test_times_without_all_the_views_leave_the_teacher() -> None:
     # The times around the gaps are still decided.
     kept = np.setdiff1d(np.arange(TIMES), lost)
     assert np.array_equal(decision.exchange[:, kept], wrong[:, kept])
+
+
+def test_the_one_view_from_the_side_is_found_and_only_where_it_may_be() -> None:
+    points = observed(along_the_base_line())
+    decision = decide(cameras(), points, np.ones((3, TIMES), bool))
+    # The player stands still, so that only the two ends lack frames that decide.
+    ends = [0, TIMES - 1]
+    assert np.flatnonzero(decision.undecided).tolist() == ends
+    # Both answers of cam1 fit, and the bodies are 19 degrees apart.
+    assert np.flatnonzero(decision.doubtful == 1).tolist() == ends
+    assert decision.turn_deg[ends] == pytest.approx(19, abs=1)
+    view, unknown = side_on(decision, points, (0, 1))
+    assert np.array_equal(view, decision.doubtful) and not unknown.any()
+    for views, rule in (
+        ((0,), SideOn()),  # cam1 may not lose its sides
+        ((0, 1), SideOn(turn_deg=18)),
+        ((0, 1), SideOn(gap=0.05)),
+    ):
+        view, unknown = side_on(decision, points, views, rule)
+        assert (view == -1).all() and not unknown.any()
+
+
+def test_joints_far_apart_in_the_side_view_do_not_share_a_middle() -> None:
+    points = observed(along_the_base_line())
+    # A lunge: the ankles are 0.8 torso heights apart there, the rest stays narrow.
+    points[1, :, 15, 0] += 0.8 * np.ptp(points[1, 0, [5, 11], 1])
+    decision = decide(cameras(), points, np.ones((3, TIMES), bool))
+    view, unknown = side_on(decision, points, (0, 1))
+    assert view[0] == view[-1] == 1
+    assert np.flatnonzero(unknown[0]).tolist() == [15, 16]
+    assert not unknown[view < 0].any()
+
+
+def test_a_decided_or_incomplete_time_has_no_doubtful_view() -> None:
+    right = run(np.zeros((3, TIMES), bool))
+    assert (right.doubtful == -1).all() and not right.turn_deg.any()
+    points = observed(along_the_base_line())
+    present: np.ndarray = np.ones((3, TIMES), bool)
+    present[2, 0] = False
+    found = decide(cameras(), points, present)
+    assert found.undecided[0] and found.doubtful[[0, -1]].tolist() == [-1, 1]
+
+
+def test_a_picture_without_sides_keeps_the_middle_and_the_weaker_score() -> None:
+    points: np.ndarray = observed(player(0.1))[0].astype(np.float32)
+    points[:, 9, 2], points[:, 10, 2] = 0.3, 0.8
+    found = without_sides(points)
+    assert np.array_equal(found, found[:, OTHER])
+    assert found[0, 9, :2] == pytest.approx(points[0, [9, 10], :2].mean(0))
+    assert found[0, [9, 10], 2] == pytest.approx(0.3)
+    assert np.array_equal(found[:, 0], points[:, 0])
 
 
 def test_names_are_exchanged_in_pairs() -> None:

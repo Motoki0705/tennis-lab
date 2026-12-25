@@ -286,14 +286,18 @@ def test_mse_uses_valid_tokens_and_means_over_dimensions() -> None:
         torch.tensor([[0, 1, 1, 0], [0, 1, 1, 1]]),
         torch.tensor([0, 1, 1, 1]),
     )
-    terms = masked_mse(pred, target, w)
+    terms = masked_mse(pred, target, w, pelvis=w.players)
     assert {k: v.item() for k, v in terms.items()} == dict(
         ball=3, players=4, static=9, total=16
     )
     terms["total"].backward()
     for x, mask in zip(pred, w, strict=True):
         assert torch.equal(x.grad.abs().sum(-1) > 0, mask.bool())
-    assert masked_mse(pred, target, w._replace(ball=torch.zeros(2)))["ball"] == 0
+    silent = w._replace(ball=torch.zeros(2))
+    assert masked_mse(pred, target, silent, pelvis=w.players)["ball"] == 0
+    # This loss has one mask for the whole player.
+    with pytest.raises(ValueError, match="position without a pose"):
+        masked_mse(pred, target, w, pelvis=torch.ones(2, 4))
 
 
 def test_euler_left_endpoints_and_physical_units(

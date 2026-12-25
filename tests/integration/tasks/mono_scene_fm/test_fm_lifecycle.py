@@ -87,6 +87,8 @@ def example(clip: str, n: int, split: str) -> Example:
         ball_weight=(np.arange(n) < n - 1).astype(np.float32),
         player_smpl_valid=valid,
         player_weight=valid.astype(np.float32),
+        player_pelvis_weight=valid.astype(np.float32),
+        player_position_smoothed=np.zeros_like(valid),
         body_camera=np.arange(4, dtype=np.int8),
         body_camera_matches=np.arange(4) == 0,
         player_kp_3d=np.zeros((n, 4, 17, 3), np.float32),
@@ -2053,6 +2055,7 @@ def test_clean_fm_weights_only_the_split_loss_and_reuses_clean_feedback(
         output,
         stats.normalize(src.target()),
         src.weights(),
+        pelvis=src.pelvis_weight(),
         loss="split",
         static_weight=cfg.static_weight,
     )

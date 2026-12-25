@@ -117,9 +117,10 @@ NPZ の先頭の軸は時刻の基準にしたカメラ `B`（そのカメラの
 | `people.py` | `observe` は人物検出・骨格・外見、`recover` は HMR2 と GVHMR。標準再構成の部品をそのまま使う | GPU |
 | `compare.py` | `observe --match` の結果を match_001 の保存済みの結果と比べる | CPU |
 | `players.py` | 3台の対応づけと2段の三角測量、体を推定するカメラの選択。`undecided` の時刻には関節がない | CPU |
-| `handedness.py` | 2D骨格の左右の取り違えを、教師の側だけで直す。決められない時刻は `undecided` にする。`players` が使う | CPU |
+| `handedness.py` | 2D骨格の左右の取り違えを、教師の側だけで直す。決められない時刻は `undecided` にする。`players` が使う。真横に写るカメラだけ左右の中点を使う形（`side_on`）は、試して不合格 | CPU |
+| `middles.py` | 左右の名前が要らない、腰と肩の中点の3D。ほかの2台から外れたカメラ（`astray`）も見つける。`players` が使う | CPU |
 | `disagreement.py` | 3D関節が、どれかのカメラの2D関節から外れているかの判定。`placement` は関節を外すのに、[確認ページ](#3dの品質を見る確認ページ)は見直す時刻を示すのに使う | CPU |
-| `placement.py` | 体を cam0 の時刻へ移して配置する。2D から外れた関節は当てはめにも教師にも使わない。manifest に段ごとの再投影誤差・足首・骨の長さを残す | CPU |
+| `placement.py` | 体を cam0 の時刻へ移して配置する。2D から外れた関節は当てはめにも教師にも使わない。体のない時刻にも、腰の中点から骨盤の位置だけを置く（`position_valid`）。manifest に段ごとの再投影誤差・足首・骨の長さを残す | CPU |
 | `skeletons.py` | 1台だけの骨格と枠。一度も見つからない側を `undetected_sides` に残す。追跡をつなぐ判定だけ match_001 と違う（`rules`） | CPU |
 | `agreement.py` | 1台だけの骨格の抜けと取り違えを、`players` の対応づけと比べて数える。match_001 と同じ規則の値も並べる | CPU |
 | `teacher.py` | 球・体・区間を各カメラの時刻で読んだ教師 | CPU |
@@ -134,8 +135,8 @@ python -m $M.inputs "${V[@]}" --output "$INPUTS"
 # GPU: scripts/meiji/submit.sh submit e028 vjepa|ball|people|bodies（-trial は3クリップ）
 python -m $M.compare "$RUN/match/match_001-clip_063" --data "$DATA/data" --skeletons "$MATCH_SKELETONS" --aflink "$AFLINK" --output "$REPORT"
 python -m $M.skeletons --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --output "$SKELETONS"
-python -m $M.players "${V[@]}" --inputs "$INPUTS" --skeletons "$SKELETONS" --stores "$OBSERVATIONS" --balls "$BALLS" --output "$PLAYERS"
-python -m $M.placement "${V[@]}" --players "$PLAYERS" --bodies "$GVHMR" --balls "$BALLS" --output "$BODIES"
+python -m $M.players "${V[@]}" --inputs "$INPUTS" --skeletons "$SKELETONS" --stores "$OBSERVATIONS" --balls "$BALLS" --side-on leave-out --output "$PLAYERS"
+python -m $M.placement "${V[@]}" --players "$PLAYERS" --recovered-from "$RECOVERED_FROM" --bodies "$GVHMR" --balls "$BALLS" --output "$BODIES"
 python -m $M.agreement --inputs "$INPUTS" --stores "$OBSERVATIONS" --aflink "$AFLINK" --skeletons "$SKELETONS" --players "$PLAYERS" --output "$REPORT"
 python -m $M.teacher --inputs "$INPUTS" --bodies "$BODIES" --balls "$BALLS" --events "$EVENTS" --output "$TEACHER"
 python -m $M.ball2d build --inputs "$INPUTS" --detections "$DETECTIONS" --method i935 --output "$BALLS_2D/balls-i935"  # a1024 も同じ
@@ -144,6 +145,11 @@ python -m $M.ball_check --inputs "$INPUTS" --found "$BALLS_2D" --balls "$BALLS" 
 ```
 
 サーバーの gpu キューは1ホスト1スロットなので、ジョブは必ず `--cpus 1` で投入する（2以上は始まらない）。並列数は `meiji3_people.sh` と `people.THREADS` に明示する。
+
+`RECOVERED_FROM` は、GVHMR に渡した `players` の版。`placement` は、体を推定したカメラ・映像の切れ方・2D関節が `PLAYERS` と同じことを確かめ、違えば止まる。
+同じなら、左右や位置の規則だけを替えた版に、GVHMR をやり直さずに同じ体を使える。
+
+体のない時刻の位置は、**骨盤の損失だけ**に使う（`player_pelvis_weight`、`player_position_smoothed`）。採点には入らない。規則と、その合否は E028 にある。
 
 `people observe` は、終わったクリップを同じ出力先で再利用する（コードと設定が同じときだけ）。選手の番号は 0 が Y 負側、1 が正側。
 

@@ -18,6 +18,7 @@ from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.multiview import (
     ball2d,
     data,
+    placement,
     score,
     skeletons,
     teacher,
@@ -122,12 +123,12 @@ def test_both_ball_versions_keep_their_own_rule(
         ball2d.build(source, tmp_path / "raw", "i935", tmp_path / "again")
 
 
-def published(directory: Path, arrays: dict[str, Any]) -> Path:
+def published(directory: Path, arrays: dict[str, Any], **manifest: str) -> Path:
     directory.mkdir()
     path = directory / f"{CLIP}.npz"
     np.savez(path, **arrays)
     record = dict(clip="video_001/clip_004", sha256=file_sha256(path))
-    save_json(dict(clips=[record]), directory / "manifest.json")
+    save_json(dict(manifest, clips=[record]), directory / "manifest.json")
     return directory
 
 
@@ -137,6 +138,7 @@ def build_teacher(source: MeijiInputs, tmp_path: Path) -> tuple[Path, str]:
     position[0] = np.stack([t, np.full(FRAMES, -11), np.full(FRAMES, 0.9)], 1)
     position[1] = np.stack([-t, np.full(FRAMES, 12), np.full(FRAMES, 1.0)], 1)
     valid: np.ndarray = np.ones((2, FRAMES), bool)
+    valid[1, 5] = False  # a position without a body
     bodies = published(
         tmp_path / "bodies",
         dict(
@@ -147,10 +149,12 @@ def build_teacher(source: MeijiInputs, tmp_path: Path) -> tuple[Path, str]:
             betas=np.zeros((2, 10), np.float32),
             scale=np.ones(2, np.float32),
             valid=valid,
+            position_valid=np.ones((2, FRAMES), bool),
             joints=np.repeat(position[:, :, None], 17, 2),
             joint_valid=np.repeat(valid[:, :, None], 17, 2),
             body_camera=np.array([0, 2], np.int8),
         ),
+        version=placement.VERSION,
     )
     # Frame F of cam1 is frame F + 0.5 of cam0, of cam2 F - 1.
     offset = np.array([0, 0.5, -1])
@@ -194,8 +198,33 @@ def test_teacher_follows_the_time_of_each_view(
     ]
     # The last frame of cam1 is after the last frame of cam0.
     assert read[1]["player_weight"][:, 0].tolist() == [1, 1, 1, 1, 1, 0]
-    assert read[2]["player_weight"][:, 0].tolist() == [0, 1, 1, 1, 1, 1]
+    assert read[2]["player_pelvis_weight"][:, 0].tolist() == [0, 1, 1, 1, 1, 1]
     assert not read[0]["player_weight"][:, 1:3].any()
+    # The +Y player has no body at cam0's frame 5: frame 6 of cam2, where that player is
+    # the near one, and frame 4 of cam1, which lies between 4 and 5. cam0 skips it.
+    lost = [r["player_position_smoothed"] for r in read]
+    assert [np.argwhere(x).tolist() for x in lost] == [[], [[2, 3]], [[3, 0]]]
+    records = json.loads((output / "manifest.json").read_text())["examples"]
+    assert [r["located_players"] - r["valid_players"] for r in records] == [0, 1, 1]
+
+
+def test_teachers_and_bodies_of_an_older_rule_are_refused(
+    source: MeijiInputs, tmp_path: Path
+) -> None:
+    output, _ = build_teacher(source, tmp_path)
+    manifest = output / "manifest.json"
+    doc = json.loads(manifest.read_text())
+    save_json(doc | dict(version="meiji3-teacher-v1"), manifest)
+    with pytest.raises(ValueError):
+        teacher.MeijiTeacher(source, output, file_sha256(manifest))
+
+    bodies = tmp_path / "bodies/manifest.json"
+    doc = json.loads(bodies.read_text())
+    del doc["version"]  # as before the times without a body had a position
+    save_json(doc, bodies)
+    folders = (tmp_path / name for name in ("bodies", "balls", "events", "again"))
+    with pytest.raises(ValueError, match=placement.VERSION):
+        teacher.build(source, source.rows, *folders)
 
 
 class Observed:

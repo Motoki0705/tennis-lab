@@ -4,6 +4,10 @@ The three cameras are offset by fractions of a frame. The first pass pairs the
 nearest whole frames and only decides the identities. The second pass interpolates
 each player's own 2D joints to the instant of cam0 and triangulates again with the
 same functions. A missing detection is never bridged.
+
+A time without a decided left and right has no joints, but the middles of the hips and
+shoulders stay. With ``--side-on restore`` the far player also keeps the joints at times
+at which cam0 or cam1 alone, seeing the player from the side, leaves the sides open.
 """
 
 from __future__ import annotations
@@ -58,13 +62,18 @@ from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import save_json
 
 from ..generate_dataset.dataset import publish
-from . import handedness
+from . import handedness, middles
 from .inputs import MeijiInputs
 from .people import Videos
 from .skeletons import MeijiSkeletons, by_player
 from .source import CAMERAS, FPS
 
+VERSION = "meiji3-players-v4"
 PLAYERS = 2  # 0: -Y side, 1: +Y side
+# The views that may be read without left and right, for each player. Without its sides
+# cam2 would leave the far player to cam0 and cam1, which are too close together. The
+# near player is hardly ever undecided.
+SMALL_VIEWS = ((), (0, 1))
 THRESHOLD = 0.15  # joint visibility of the standard reconstruction
 CROPS = FeatureConfig(bbox_enlarge=1.2)
 MAX_FRAMES = 2048
@@ -85,15 +94,23 @@ class Views:
 class Tracked:
     """``people`` is on cam0's clock, ``rows`` [player,view,frame] on each view's own.
 
-    ``sides`` holds the keypoints that were used, with consistent left and right.
-    ``undecided`` [player,view,frame] is on the clock of ``rows``. These times have no
-    joints, but keep their rows.
+    ``sides`` holds the keypoints with consistent left and right. ``untold``
+    [player,view,frame] is on the clock of ``rows``: the names of these keypoints are not
+    certain, and the body model gets the picture without them.
+
+    The rest is on cam0's clock. ``undecided`` [player,frame] has no joints. ``side_on``
+    [player,frame] is the view that was read without left and right, or -1. ``gained``
+    [player,frame] has joints only thanks to such views.
     """
 
     people: PlayerInputs
     rows: Rows
     sides: handedness.Consistent
+    untold: NDArray[np.bool_]
     undecided: NDArray[np.bool_]
+    side_on: Rows
+    gained: NDArray[np.bool_]
+    middles: tuple[middles.Middles, ...]
 
 
 def read_views(
@@ -263,50 +280,78 @@ def at_instants(
     return np.where(valid.reshape(weight.shape), result, 0), valid
 
 
+def touched(
+    marked: NDArray[np.bool_], shift: Rows, view_frame: NDArray[np.float64]
+) -> NDArray[np.bool_]:
+    """[player, frame of cam0] -> [player,view,frame]: reads a marked detection there."""
+    own = on_own_clocks(marked, shift)
+    frames = marked.shape[1]
+    low, high = (
+        np.clip(f(view_frame).astype(np.int64), 0, frames - 1)
+        for f in (np.floor, np.ceil)
+    )
+    view = np.arange(len(view_frame))[:, None]
+    result: NDArray[np.bool_] = own[:, view, low] | own[:, view, high]
+    return result
+
+
+def readable(
+    undecided: NDArray[np.bool_],
+    side_on: Rows,
+    present: NDArray[np.bool_],
+    shift: Rows,
+    view_frame: NDArray[np.float64],
+) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+    """[player,view,frame] detections to triangulate, and the [player,frame] ``gained``.
+
+    The times around an undecided one read none of its detections. The time itself keeps
+    them, so that the player stays tracked. A view without left and right helps only the
+    times that have no two views otherwise. All other times stay as they were.
+    """
+    before = present & (undecided[:, None] | ~touched(undecided, shift, view_frame))
+    restored = side_on >= 0
+    rest = undecided & ~restored
+    after = present & (rest[:, None] | ~touched(rest, shift, view_frame))
+    near = touched(restored, shift, view_frame).any(1)
+    gained = restored | (near & ~undecided & (before.sum(1) < 2))
+    return np.where(gained[:, None], after, before), gained
+
+
+def joints_at(
+    rows: Rows, keypoints: NDArray[np.float32], time: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
+    """[frame,17,3] at the instants, only as certain as the weaker observation."""
+    points, valid = at_instants(rows, keypoints, time)
+    low, high = (
+        keypoints[rows[np.clip(f(time).astype(np.int64), 0, len(rows) - 1)], :, 2]
+        for f in (np.floor, np.ceil)
+    )
+    points[..., 2] = np.where(valid[:, None], np.minimum(low, high), 0)
+    return points, valid
+
+
 def synchronize(
     views: Views,
     rows: Rows,
     view_frame: NDArray[np.float64],
-    sides: handedness.Consistent,
-    undecided: NDArray[np.bool_],
+    use: NDArray[np.bool_],
 ) -> tuple[
     tuple[PersonDetectionOutput, ...], tuple[PersonPoseFeaturesOutput, ...], list[Rows]
 ]:
     """Detections of the two players only, at the instants of cam0's frames.
 
-    The times around an undecided one read none of its detections. The time itself
-    keeps them, so that the player stays tracked.
+    ``use`` [player,view,frame] comes from :func:`readable`.
     """
     detections, poses, owners = [], [], []
     for v, (detection, pose) in enumerate(
         zip(views.detections, views.poses, strict=True)
     ):
-        boxes, points, seen = [], [], []
+        boxes, points = [], []
         for player in range(PLAYERS):
             own, time = rows[player, v], view_frame[v]
-            box, valid = at_instants(own, detection.boxes_xyxy, time)
-            point, _ = at_instants(own, pose.keypoints, time)
-            # A joint is only as certain as the weaker of its two observations.
-            score = pose.keypoints[..., 2]
-            pair = [
-                own[np.clip(f(time).astype(np.int64), 0, len(own) - 1)]
-                for f in (np.floor, np.ceil)
-            ]
-            point[..., 2] = np.where(
-                valid[:, None], np.minimum(score[pair[0]], score[pair[1]]), 0
-            )
-            boxes.append(box)
-            points.append(point)
-            touched = np.logical_or(
-                *(
-                    undecided[player, v][
-                        np.clip(f(time).astype(np.int64), 0, len(own) - 1)
-                    ]
-                    for f in (np.floor, np.ceil)
-                )
-            )
-            seen.append(valid & (sides.undecided[player] | ~touched))
-        mask = np.stack(seen, 1)  # frame, player
+            boxes.append(at_instants(own, detection.boxes_xyxy, time)[0])
+            points.append(joints_at(own, pose.keypoints, time)[0])
+        mask = use[:, v].T  # frame, player
         frame, owner = np.nonzero(mask)
         offsets = np.r_[0, np.cumsum(mask.sum(1))].astype(np.int64)
         d, p = _table(
@@ -322,36 +367,99 @@ def synchronize(
     return tuple(detections), tuple(poses), owners
 
 
-def without(people: PlayerInputs, undecided: NDArray[np.bool_]) -> PlayerInputs:
-    """No joint and no view at the undecided [player,frame]."""
-    lost = np.empty_like(undecided)
+def without(
+    people: PlayerInputs, undecided: NDArray[np.bool_], unknown: NDArray[np.bool_]
+) -> PlayerInputs:
+    """No joint and no view at the undecided [player,frame], nor the unknown joints."""
+    lost, joint = np.empty_like(undecided), np.empty_like(unknown)
     lost[player_order(people)] = undecided
+    joint[player_order(people)] = undecided[:, :, None] | unknown
     skeleton = replace(
         people.skeleton,
-        valid=people.skeleton.valid & ~lost[:, :, None],
-        inliers=people.skeleton.inliers & ~lost[:, None, :, None],
+        valid=people.skeleton.valid & ~joint,
+        inliers=people.skeleton.inliers & ~joint[:, None],
     )
     raw = replace(people.raw, observed=people.raw.observed & ~lost.T)
     return replace(people, raw=raw, skeleton=skeleton)
 
 
-def locate(views: Views, chosen: Rows, view_frame: NDArray[np.float64]) -> Tracked:
+def middle_only(views: Views, sides: handedness.Consistent) -> Views:
+    """The same detections, without left and right where ``sides`` found a view side-on."""
+    keypoints = [pose.keypoints.copy() for pose in views.poses]
+    for row, side_on in zip(sides.row, sides.side_on, strict=True):
+        for v, points in enumerate(keypoints):
+            index = row[v, side_on == v]
+            points[index] = handedness.without_sides(points[index])
+    poses = tuple(
+        replace(pose, keypoints=k)
+        for pose, k in zip(views.poses, keypoints, strict=True)
+    )
+    return replace(views, poses=poses)
+
+
+def locate(
+    views: Views,
+    chosen: Rows,
+    view_frame: NDArray[np.float64],
+    *,
+    restore_side_on: bool,
+) -> Tracked:
     """``chosen`` only tells which detections to compare for left and right."""
     shift = whole_shifts(view_frame)
-    sides = handedness.consistent(views, chosen, shift)
+    small = SMALL_VIEWS if restore_side_on else ((),) * PLAYERS
+    sides = handedness.consistent(views, chosen, shift, small)
     views = sides.views
     rows = identify(views, view_frame)
-    undecided = on_own_clocks(sides.undecided, shift)
-    detections, poses, owners = synchronize(views, rows, view_frame, sides, undecided)
+    # The names were compared on ``chosen``. Another detection has unknown names.
+    same = (handedness.on_reference_frames(rows, shift) == sides.row).all(1)
+    sides = replace(sides, side_on=np.where(same, sides.side_on, -1))
+    at = [
+        [
+            joints_at(own, pose.keypoints, time)
+            for own, pose, time in zip(player, views.poses, view_frame, strict=True)
+        ]
+        for player in rows
+    ]
+    present = np.stack([[valid for _, valid in player] for player in at])
+    centres = tuple(
+        middles.middles(
+            views.cameras,
+            np.stack([points[..., :2] for points, _ in player]),
+            np.stack([points[..., 2] for points, _ in player]),
+            min_score=handedness.RULE.min_score,
+        )
+        for player in at
+    )
+    # One view lies off the others: the names were compared with that skeleton too.
+    lost = np.stack([m.astray.any(0) for m in centres])
+    undecided = sides.undecided & (sides.side_on < 0) | lost
+    read, gained = readable(sides.undecided, sides.side_on, present, shift, view_frame)
+    detections, poses, owners = synchronize(
+        middle_only(views, sides), rows, view_frame, read
+    )
     people = tracked(views.source, views.cameras, detections, poses)
     for player, index in enumerate(player_order(people)):
         for v, owner in enumerate(owners):
             used = people.source_rows[index, v]
             if (owner[used[used >= 0]] != player).any():
                 raise ValueError(f"{views.source.clip_id}: the two passes disagree")
+    # A gained time reads the side-on detections of its own and of the next frames.
+    apart = sides.unknown & (sides.side_on >= 0)[..., None]
+    around = apart.copy()
+    around[:, 1:] |= apart[:, :-1]
+    around[:, :-1] |= apart[:, 1:]
     # Only now, because a long gap would end the track of a player.
-    people = without(people, sides.undecided)
-    return Tracked(people, rows, sides, undecided)
+    people = without(people, undecided, around & gained[..., None])
+    return Tracked(
+        people,
+        rows,
+        sides,
+        on_own_clocks(sides.undecided, shift),
+        undecided,
+        sides.side_on,
+        gained & ~undecided,
+        centres,
+    )
 
 
 @dataclass(frozen=True)
@@ -364,7 +472,7 @@ class _Cameras:
 def select_views(result: Tracked) -> BodyViewSelectionOutput:
     """The standard choice of one camera per body, on that camera's own frames.
 
-    At an undecided time the body model gets the picture without 2D joints. Without the
+    At an untold time the body model gets the picture without 2D joints. Without the
     picture too, most sequences of the far player would last a fraction of a second.
     """
     views, rows = result.sides.views, result.rows
@@ -381,7 +489,7 @@ def select_views(result: Tracked) -> BodyViewSelectionOutput:
         index = own[v, frame, player]
         uv[v, frame, player] = pose.keypoints[index, :, :2]
         confidence[v, frame, player] = pose.keypoints[index, :, 2].clip(0, 1)
-        confidence[v, frame, player] *= ~result.undecided[player, v, frame][:, None]
+        confidence[v, frame, player] *= ~result.untold[player, v, frame][:, None]
         boxes[v, frame, player] = pose_boxes(detection.boxes_xyxy[index], CROPS)
     ids: Rows = np.arange(PLAYERS, dtype=np.int64)
     raw = ObjectObservations(
@@ -432,7 +540,18 @@ def save_tracked(
             [CAMERAS.index(s.camera_id) for s in selection.selections], np.int8
         ),
         exchanged=result.sides.exchange,
-        undecided=result.sides.undecided,
+        undecided=result.undecided,
+    )
+    centres = result.middles
+    arrays |= dict(
+        side_on=result.side_on.astype(np.int8),
+        gained=result.gained,
+        astray=np.stack([m.astray for m in centres]),
+        hip=np.stack([m.hip for m in centres]).astype(np.float32),
+        shoulder=np.stack([m.shoulder for m in centres]).astype(np.float32),
+        middle_valid=np.stack([m.valid for m in centres]),
+        middle_used=np.stack([m.used for m in centres]),
+        middle_off=np.stack([m.off for m in centres]).astype(np.float32),
     )
     if not np.array_equal(grouped.identities, np.sort(grouped.identities)):
         raise ValueError("Expected sorted identities")
@@ -493,6 +612,8 @@ def build(
     skeletons: MeijiSkeletons,
     names: Sequence[str],
     output: Path,
+    *,
+    restore_side_on: bool,
 ) -> None:
     rows: list[dict[str, Any]] = []
     failed = []
@@ -505,7 +626,9 @@ def build(
                 view_frame = ball["view_frame"][0]
             try:
                 chosen = single_views(inputs, skeletons, views)
-                result = locate(views, chosen, view_frame)
+                result = locate(
+                    views, chosen, view_frame, restore_side_on=restore_side_on
+                )
                 selection = select_views(result)
             except ValueError as error:
                 # One run names every clip that needs a look. None is left out.
@@ -522,7 +645,11 @@ def build(
                     observations_sha256=digest,
                     frames=views.source.num_frames,
                     located=[int(v.any(-1).sum()) for v in valid],
-                    undecided=result.sides.undecided.sum(1).tolist(),
+                    undecided=result.undecided.sum(1).tolist(),
+                    side_on=(result.side_on >= 0).sum(1).tolist(),
+                    gained=result.gained.sum(1).tolist(),
+                    middles=[int(m.valid.sum()) for m in result.middles],
+                    astray=[m.astray.sum(1).tolist() for m in result.middles],
                     exchanged=result.sides.exchange.sum(2).tolist(),
                 )
             )
@@ -535,12 +662,16 @@ def build(
             raise ValueError("Players not located in " + "; ".join(failed))
         save_json(
             dict(
+                version=VERSION,
                 videos_sha256=videos.sha256,
                 balls_sha256=file_sha256(balls / "manifest.json"),
                 skeletons_sha256=skeletons.sha256,
                 left_right_rule=asdict(handedness.RULE),
+                side_on_rule=asdict(handedness.SIDE_ON) if restore_side_on else None,
+                centre_rule=asdict(middles.CENTRE),
                 code_sha256=[
-                    file_sha256(Path(str(f))) for f in (__file__, handedness.__file__)
+                    file_sha256(Path(str(f)))
+                    for f in (__file__, handedness.__file__, middles.__file__)
                 ],
                 clips=rows,
             ),
@@ -553,6 +684,7 @@ def main() -> None:
     for name in ("videos", "inputs", "stores", "skeletons", "balls", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--videos-sha256", required=True)
+    parser.add_argument("--side-on", choices=("restore", "leave-out"), required=True)
     parser.add_argument("--trial", action="store_true")
     args = parser.parse_args()
     videos = Videos(args.videos, args.videos_sha256)
@@ -560,7 +692,16 @@ def main() -> None:
     source = MeijiInputs(args.inputs)
     digest = file_sha256(args.skeletons / "manifest.json")
     skeletons = MeijiSkeletons(source, args.skeletons, digest)
-    build(videos, args.stores, args.balls, source, skeletons, names, args.output)
+    build(
+        videos,
+        args.stores,
+        args.balls,
+        source,
+        skeletons,
+        names,
+        args.output,
+        restore_side_on=args.side_on == "restore",
+    )
 
 
 if __name__ == "__main__":

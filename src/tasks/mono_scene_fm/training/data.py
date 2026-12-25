@@ -64,6 +64,11 @@ class Example:
         p = torch.from_numpy(self.teacher["player_weight"])
         return Scene(torch.from_numpy(self.teacher["ball_weight"]), p, p.amax(0))
 
+    def pelvis_weight(self) -> torch.Tensor:
+        """[F,4] times with a position. Some have no pose, and ``weights`` leaves them
+        out: only the losses of the pelvis may use them."""
+        return torch.from_numpy(self.teacher["player_pelvis_weight"])
+
 
 def check_teacher(t: Arrays, table: Arrays, row: Row, record: Row) -> None:
     f = row["frames"]
@@ -74,11 +79,15 @@ def check_teacher(t: Arrays, table: Arrays, row: Row, record: Row) -> None:
         root_6d=(f, 4, 6),
         body_6d=(f, 4, 21, 6),
         player_weight=(f, 4),
+        player_pelvis_weight=(f, 4),
         smpl_betas=(4, 10),
         scale=(4,),
     )
     masks = dict(
-        player_smpl_valid=(f, 4), body_camera_matches=(4,), player_kp_3d_vis=(f, 4, 17)
+        player_smpl_valid=(f, 4),
+        player_position_smoothed=(f, 4),
+        body_camera_matches=(4,),
+        player_kp_3d_vis=(f, 4, 17),
     )
     kp = t["player_kp_3d"]
     if (
@@ -94,6 +103,12 @@ def check_teacher(t: Arrays, table: Arrays, row: Row, record: Row) -> None:
         or not np.isfinite(kp[t["player_kp_3d_vis"]]).all()
         or not np.isin(t["ball_weight"], [0, 1]).all()
         or not np.array_equal(t["player_weight"], t["player_smpl_valid"])
+        or not np.isin(t["player_pelvis_weight"], [0, 1]).all()
+        or not np.array_equal(
+            t["player_position_smoothed"],
+            t["player_pelvis_weight"] > t["player_weight"],
+        )
+        or (t["player_pelvis_weight"] < t["player_weight"]).any()
         or not (t["scale"] > 0).all()
         or t["body_camera"].shape != (4,)
         or not np.isin(t["body_camera"], range(4)).all()
@@ -117,6 +132,9 @@ def read_teacher(teacher: Path, target: Row, row: Row, table: Arrays) -> Arrays:
     )
     with np.load(ref.verify(), allow_pickle=False) as z:
         t = dict(z)
+    # Every position of match_001 is that of a body.
+    t["player_pelvis_weight"] = t["player_weight"]
+    t["player_position_smoothed"] = np.zeros_like(t["player_smpl_valid"])
     check_teacher(t, table, row, target)
     return t
 

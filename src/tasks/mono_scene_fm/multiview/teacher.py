@@ -5,6 +5,11 @@ frames of cam0 needs both of them. The remaining input values are filled, as in 
 match_001 teacher, but their weight is zero. The status is that of the points in play:
 a proposal, or confirmed by a person.
 
+``player_pelvis_weight`` marks the times with a position. Some of them have no body
+(``player_weight`` is zero there), because left and right were undecided. That position
+is the smoothed middle of the hips (``placement.root_positions``), which
+``player_position_smoothed`` says. Only the losses of the pelvis may read it.
+
 The files hold two players: near the camera, then far. ``MeijiTeacher`` puts them in
 the slots that the single-view skeleton occupies.
 """
@@ -32,10 +37,11 @@ from ..generate_dataset.players import body_rotations, fill_motion
 from ..models.transformer import PlayerSlots
 from ..training.data import check_teacher
 from .inputs import MeijiInputs
+from .placement import VERSION as PLACED_VERSION
 from .players import PLAYERS
 from .source import CAMERAS
 
-VERSION = "meiji3-teacher-v1"
+VERSION = "meiji3-teacher-v2"
 # An empty slot holds an identity body of weight zero, from a camera that no rig of
 # this version has.
 IDENTITY_6D = np.array([1, 0, 0, 0, 1, 0], np.float32)
@@ -133,12 +139,18 @@ def player_arrays(
             valid,
             turn,
         )
-        position, seen = between(placed["position"][p] @ turn.T, time, valid)
-        rotations, _ = rotations_between(matrices, time, valid)
+        position, located = between(
+            placed["position"][p] @ turn.T, time, placed["position_valid"][p]
+        )
+        rotations, seen = rotations_between(matrices, time, valid)
+        if (seen & ~located).any():
+            raise ValueError("A body without a position")
         if seen.any():
-            position, rotations = fill_motion(position, rotations, seen)
+            _, rotations = fill_motion(position, rotations, seen)
         else:  # Weight zero for the whole view. The manifest names the player.
             rotations[:] = np.eye(3)
+        if located.any():
+            position, _ = fill_motion(position, rotations, located)
         six = matrix_to_rotation_6d(torch.from_numpy(rotations)).numpy()
         joints = [
             between(
@@ -151,6 +163,8 @@ def player_arrays(
             root_6d=six[:, 0],
             body_6d=six[:, 1:],
             player_smpl_valid=seen,
+            player_pelvis_weight=located.astype(np.float32),
+            player_position_smoothed=located & ~seen,
             player_kp_3d=np.stack([j[0] for j in joints], 1),
             player_kp_3d_vis=np.stack([j[1] for j in joints], 1),
         ).items():
@@ -242,6 +256,9 @@ def build(
     output: Path,
 ) -> str:
     placed, bodies_sha = verified(bodies)
+    version = FileRef(bodies / "manifest.json", bodies_sha).read_json().get("version")
+    if version != PLACED_VERSION:
+        raise ValueError(f"{bodies}: expected {PLACED_VERSION}")
     tracks, balls_sha = verified(balls)
     in_play: Row = json.loads((events / "manifest.json").read_bytes())
     points = FileRef(events / "points.json", in_play["files"]["points.json"])
@@ -270,6 +287,7 @@ def build(
                     sha256=file_sha256(path),
                     input_sha256=row["sha256"],
                     valid_players=int(arrays["player_smpl_valid"].sum()),
+                    located_players=int(arrays["player_pelvis_weight"].sum()),
                     ball_frames=int(arrays["ball_weight"].sum()),
                     in_play_frames=int(arrays["ball_in_play"].sum()),
                 )
@@ -315,6 +333,8 @@ class MeijiTeacher:
         with np.load(path, allow_pickle=False) as z:
             teacher = in_slots(dict(z), slots)
         check_teacher(teacher, table, row, record)
+        if record["located_players"] != teacher["player_pelvis_weight"].sum():
+            raise ValueError(f"{row['file']}: other times with a position")
         return teacher
 
 

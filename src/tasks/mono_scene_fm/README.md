@@ -316,6 +316,8 @@ done
 | `player_position` | float32 [F,P,3] | 正準骨盤（SMPL joint 0、m） |
 | `root_6d`, `body_6d` | float32 [F,P,6], [F,P,21,6] | 全身向きと親相対の関節回転。各回転行列の先頭2行 |
 | `player_smpl_valid`, `player_weight` | bool [F,P], float32 [F,P] | 元の有効性と、その 1/0 損失重み |
+| `player_pelvis_weight` | float32 [F,P] | 位置のある時刻の 1/0 重み。骨盤の損失だけが使う。3カメラの教師では、姿勢のない時刻も含む。match_001 のファイルにはなく、読むときに `player_weight` と同じ値を入れる |
+| `player_position_smoothed` | bool [F,P] | 姿勢がなく、腰の中点をなめらかにした位置だけがある時刻（3カメラだけ）。match_001 ではすべて偽 |
 | `smpl_betas`, `scale` | float32 [P,10], [P] | 体型と `body_placement` の無次元の配置倍率。各選手×クリップで固定 |
 | `player_track_ids` | int32 [P] | クリップ内 track ID |
 | `player_kp_3d`, `player_kp_3d_vis` | float32 [F,P,17,3], bool [F,P,17] | 多視点 COCO17 の正準 XYZ（m）と関節別有効性 |

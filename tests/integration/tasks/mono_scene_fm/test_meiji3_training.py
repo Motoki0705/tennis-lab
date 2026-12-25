@@ -96,7 +96,11 @@ def data(tmp_path: Path) -> tuple[VerifiedDataset, VerifiedDataset]:
     for item in items:
         # Far from every position of the match, to show up in its statistics.
         item.teacher["ball_3d"] += 500
-        for key in ("player_weight", "player_smpl_valid"):
+        for key in (
+            "player_weight",
+            "player_pelvis_weight",
+            "player_smpl_valid",
+        ):
             item.teacher[key][:, 1:3] = 0
     identity = dict(
         version="meiji3-fm-v1",

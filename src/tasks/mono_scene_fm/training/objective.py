@@ -20,14 +20,23 @@ def weighted(values: Tensor, weights: Tensor) -> Tensor:
 
 
 def components(
-    prediction: Scene, target: Scene, weights: Scene, *, split_static: bool = False
+    prediction: Scene,
+    target: Scene,
+    weights: Scene,
+    *,
+    pelvis: Tensor,
+    split_static: bool = False,
 ) -> dict[str, Tensor]:
+    """``pelvis`` [F,4]: the times with a position, also those without a pose."""
     errors = Scene(
         *((p.float() - t).square() for p, t in zip(prediction, target, strict=True))
     )
     terms = {
         "ball": weighted(errors.ball.mean(-1), weights.ball),
-        "pelvis": weighted(errors.players[..., :3].mean(-1), weights.players),
+        "pelvis": weighted(
+            errors.players[..., :3].mean(-1),
+            pelvis,
+        ),
         "root": weighted(errors.players[..., 3:9].mean(-1), weights.players),
         "body": weighted(errors.players[..., 9:].mean(-1), weights.players),
     }
@@ -44,12 +53,15 @@ def masked_mse(
     target: Scene,
     weights: Scene,
     *,
+    pelvis: Tensor,
     loss: str = "grouped",
     static_weight: float = 1.0,
 ) -> dict[str, Tensor]:
     if loss == "split":
-        result = components(prediction, target, weights)
+        result = components(prediction, target, weights, pelvis=pelvis)
     elif loss == "grouped":
+        if not torch.equal(pelvis, weights.players):
+            raise ValueError("The grouped loss cannot use a position without a pose")
         result = {
             key: weighted((p.float() - t).square().mean(-1), w)
             for key, p, t, w in zip(
@@ -156,8 +168,14 @@ def flow_loss(
                 )
         prediction = model(state, s, cond)
     weights = example.weights().to(device)
+    pelvis = example.pelvis_weight().to(device)
     terms = masked_mse(
-        prediction, target, weights, loss=cfg.loss, static_weight=cfg.static_weight
+        prediction,
+        target,
+        weights,
+        pelvis=pelvis,
+        loss=cfg.loss,
+        static_weight=cfg.static_weight,
     )
     weight = path.mse_weight(s)
     if weight is not None:
@@ -196,7 +214,7 @@ def flow_loss(
                 "pelvis",
                 estimate.players[..., :3],
                 truth.players[..., :3],
-                weights.players,
+                pelvis,
             ),
         ):
             value, excluded = projected_huber(p, q, w, K, R, t)

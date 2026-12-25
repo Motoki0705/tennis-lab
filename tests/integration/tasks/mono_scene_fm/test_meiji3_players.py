@@ -1,5 +1,6 @@
 """Two walking players, three cameras that fire at different fractions of a frame."""
 
+import json
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -140,7 +141,7 @@ def chosen(views: Views) -> np.ndarray:
 def test_joints_are_those_of_the_instant_of_cam0(tmp_path: Path) -> None:
     views = observations(missing=(1, 30))
     time = np.arange(FRAMES) + DELAY[:, None]
-    result = locate(views, chosen(views), time)
+    result = locate(views, chosen(views), time, restore_side_on=True)
     people = result.people
     order = player_order(people)
     truth = joints(np.arange(FRAMES)).transpose(1, 0, 2, 3)
@@ -181,7 +182,8 @@ def test_exchanged_names_reach_neither_the_joints_nor_the_body() -> None:
         keypoints = pose.keypoints.copy()
         keypoints[index] = keypoints[index][:, OTHER]
         poses.append(replace(pose, keypoints=keypoints))
-    result = locate(replace(views, poses=tuple(poses)), rows, time)
+    changed = replace(views, poses=tuple(poses))
+    result = locate(changed, rows, time, restore_side_on=True)
     for fixed, pose in zip(result.sides.views.poses, views.poses, strict=True):
         assert np.array_equal(fixed.keypoints, pose.keypoints)
     order = player_order(result.people)
@@ -198,7 +200,8 @@ def test_a_long_undecided_stretch_does_not_end_the_player() -> None:
     rows = chosen(views)
     # cam1 alone does not find player 1 for 80 frames. The tracker bridges 60.
     rows[1, 1, 31:111] = -1
-    result = locate(views, rows, np.arange(140) + DELAY[:, None])
+    time = np.arange(140) + DELAY[:, None]
+    result = locate(views, rows, time, restore_side_on=True)
     order = player_order(result.people)
     valid = result.people.skeleton.valid[order]
     undecided = result.sides.undecided
@@ -206,9 +209,7 @@ def test_a_long_undecided_stretch_does_not_end_the_player() -> None:
     assert not valid[undecided].any()
     assert not result.people.raw.observed[:, undecided[1], order[1]].any()
     # The body model sees the whole clip, without 2D joints at these times.
-    assert (
-        result.undecided[1, 1, 31:111].all() and result.undecided[1].sum() == 3 * 81 - 1
-    )
+    assert result.untold[1, 1, 31:111].all() and result.untold[1].sum() == 3 * 81 - 1
     (body,) = [s for s in select_views(result).selections if s.person_id == 1]
     (request,) = body.requests
     shift = {"cam0": 0, "cam1": 1, "cam2": 0}[body.camera_id]
@@ -217,6 +218,101 @@ def test_a_long_undecided_stretch_does_not_end_the_player() -> None:
     assert not request.keypoints[lost, :, 2].any()
     assert (request.keypoints[~lost, :, 2] > 0).all()
     assert valid[1, 5:30].all() and valid[1, 110:135].all() and valid[0, 5:135].all()
+
+
+def far_player_from_the_side(first: int, last: int) -> tuple[Views, np.ndarray]:
+    """cam1 names the joints of the far player the other way in every second frame.
+
+    It then sees that player almost from the side, so that both answers fit the other
+    views. Also returns the true [frame,17,3].
+    """
+    views = observations(missing=(-1, -1), speed=0.0)
+    rows = chosen(views)
+    truth = joints(np.arange(FRAMES), 0.0)[:, 1]
+    centre = truth[:, [11, 12]].mean(1, keepdims=True) * [1, 1, 0]
+    # The shoulders lie 14 degrees off the line from cam1 to the player.
+    sight = centre[0, 0, :2] - [-6.9, -18.6]
+    angle = np.arctan2(sight[1], sight[0]) - np.radians(14)
+    turn = np.array(
+        [[np.cos(angle), -np.sin(angle), 0], [np.sin(angle), np.cos(angle), 0]]
+        + [[0, 0, 1]]
+    )
+    truth[first:last] = ((truth - centre) @ turn.T + centre)[first:last]
+    poses = []
+    for v, (camera, pose) in enumerate(zip(views.cameras, views.poses, strict=True)):
+        keypoints = pose.keypoints.copy()
+        uv = camera.project(truth.reshape(-1, 3))[0].reshape(FRAMES, 17, 2)
+        if v == 1:
+            uv[first:last:2] = uv[first:last:2][:, OTHER]
+        keypoints[rows[1, v], :, :2] = uv
+        poses.append(replace(pose, keypoints=keypoints))
+    return replace(views, poses=tuple(poses)), truth
+
+
+def test_a_view_from_the_side_keeps_the_joints_only_when_asked() -> None:
+    views, truth = far_player_from_the_side(20, 40)
+    rows, time = chosen(views), np.arange(FRAMES) + np.zeros((3, 1))
+    kept, left = (locate(views, rows, time, restore_side_on=on) for on in (True, False))
+    lost = np.flatnonzero(left.undecided[1])
+    assert len(lost) >= 5 and lost.min() >= 20 and lost.max() < 40
+    assert (left.side_on == -1).all() and not left.gained.any()
+    restored = np.flatnonzero(kept.side_on[1] == 1)
+    assert len(restored) >= 5 and np.isin(restored, lost).all()
+    assert not kept.gained[0].any() and kept.gained[1, restored].all()
+
+    def far(result: players.Tracked) -> tuple[np.ndarray, np.ndarray]:
+        index = player_order(result.people)[1]
+        skeleton = result.people.skeleton
+        return skeleton.positions[index], skeleton.valid[index]
+
+    points, valid = far(kept)
+    old_points, old_valid = far(left)
+    assert valid[restored][:, 5:].all() and not old_valid[lost].any()
+    # Half of the depth between the shoulders is lost in one of three views.
+    error = np.linalg.norm(points - truth, axis=-1)
+    assert error[restored].max() < 0.10
+    others = ~kept.gained[1]
+    assert np.array_equal(valid[others], old_valid[others])
+    assert np.array_equal(points[others], old_points[others])
+    # The body model reads the same in both: these names stay unknown to it.
+    a, b = (select_views(result) for result in (kept, left))
+    for one, two in zip(a.selections, b.selections, strict=True):
+        assert one.camera_id == two.camera_id
+        for x, y in zip(one.requests, two.requests, strict=True):
+            assert np.array_equal(x.keypoints, y.keypoints)
+
+
+def test_a_view_that_lies_off_leaves_the_position_of_the_other_two(
+    tmp_path: Path,
+) -> None:
+    views = observations(missing=(-1, -1), speed=1.0)
+    rows = chosen(views)
+    keypoints = views.poses[1].keypoints.copy()
+    # A skeleton that only cam1 sees 0.3 m higher. Much further off, the tracker would
+    # already have dropped it.
+    found = joints(np.arange(20, 30) - DELAY[1], 1.0)[:, 1] + [0, 0, 0.3]
+    uv = views.cameras[1].project(found.reshape(-1, 3))[0]
+    keypoints[rows[1, 1, 20:30], :, :2] = uv.reshape(10, 17, 2)
+    poses = (views.poses[0], replace(views.poses[1], keypoints=keypoints))
+    time = np.arange(FRAMES) + DELAY[:, None]
+    result = locate(
+        replace(views, poses=(*poses, views.poses[2])), rows, time, restore_side_on=True
+    )
+    # cam0's frame F reads the frames F + 1 and F + 2 of cam1. Both are wrong for these.
+    lost = np.flatnonzero(result.middles[1].astray[1])
+    assert lost.tolist() == list(range(19, 28))
+    assert not result.middles[1].astray[[0, 2]].any()
+    assert not result.middles[0].astray.any()
+    path = tmp_path / "video_001-clip_000.npz"
+    save_tracked(path, result, select_views(result))
+    with np.load(path) as saved:
+        assert saved["undecided"][1, lost].all()
+        assert not saved["joint_valid"][1, lost].any()
+        assert not saved["observed"][:, lost, 1].any()
+        assert saved["middle_valid"][1, lost].all()
+        hip = saved["hip"][1, lost]
+    truth = joints(np.arange(FRAMES), 1.0)[lost, 1][:, [11, 12]].mean(1)
+    assert np.abs(hip - truth).max() < 0.01
 
 
 def test_the_single_view_choice_is_ordered_by_side_of_the_court() -> None:
@@ -281,6 +377,7 @@ def test_one_run_names_every_clip_without_two_players(
             cast(MeijiSkeletons, SimpleNamespace(sha256="0" * 64)),
             names,
             tmp_path / "players",
+            restore_side_on=False,
         )
 
     with pytest.raises(ValueError, match="first: .*; last: "):
@@ -289,3 +386,6 @@ def test_one_run_names_every_clip_without_two_players(
     assert not (tmp_path / "players").exists()
     run(["good"])
     assert load_tracked(tmp_path / "players", "good")["rows"].shape == (2, 3, FRAMES)
+    manifest = json.loads((tmp_path / "players/manifest.json").read_text())
+    assert manifest["version"] == players.VERSION
+    assert manifest["side_on_rule"] is None and manifest["centre_rule"]["off"] == 0.3

@@ -367,7 +367,12 @@ def test_split_loss_has_one_vote_per_component() -> None:
         torch.ones(2), torch.tensor([[1, 0, 1, 1]] * 2), torch.tensor([1, 0, 1, 1])
     )
     actual = masked_mse(
-        y, Scene(*(torch.zeros_like(a) for a in y)), w, loss="split", static_weight=0.1
+        y,
+        Scene(*(torch.zeros_like(a) for a in y)),
+        w,
+        pelvis=w.players,
+        loss="split",
+        static_weight=0.1,
     )
     assert {k: v.item() for k, v in actual.items()} == dict(
         ball=1, pelvis=4, root=9, body=16, static=2.5, total=32.5

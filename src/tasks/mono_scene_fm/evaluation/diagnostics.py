@@ -86,10 +86,10 @@ def endpoint(
         )
     estimate = path.estimate(initial, out, zero).to(torch.device("cpu"))
     target = stats.to(torch.device("cpu")).normalize(e.target())
-    weights = e.weights()
+    weights, pelvis = e.weights(), e.pelvis_weight()
 
     def errors(x: Scene) -> Row:
-        terms = components(x, target, weights, split_static=True)
+        terms = components(x, target, weights, pelvis=pelvis, split_static=True)
         return {key: float(value) for key, value in terms.items()}
 
     return dict(

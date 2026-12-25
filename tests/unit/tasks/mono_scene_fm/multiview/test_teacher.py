@@ -34,6 +34,7 @@ def placed() -> dict[str, np.ndarray]:
         betas=np.stack([np.full(10, 0.1), np.full(10, 0.2)]).astype(np.float32),
         scale=np.array([0.95, 1.05], np.float32),
         valid=valid,
+        position_valid=valid.copy(),
         joints=joints,
         joint_valid=np.repeat(valid[:, :, None], 17, 2),
         body_camera=np.array([1, 2], np.int8),
@@ -73,6 +74,47 @@ def test_near_player_comes_first_and_missing_times_have_no_weight() -> None:
     assert back["scale"] == pytest.approx([1.05, 0.95])
     assert back["body_camera"].tolist() == [2, 1]
     assert back["body_camera_matches"].tolist() == [True, False]
+
+
+def test_a_position_without_a_body_has_its_own_weight() -> None:
+    data = placed()
+    data["position"][1, 3] = [-5, 12, 1.0]
+    data["position_valid"][1, 3] = True
+    found = player_arrays(data, TIME, camera=1, half_turn=False)
+    assert found["player_weight"].tolist() == [[1, 1], [1, 1], [1, 0], [1, 1]]
+    assert found["player_pelvis_weight"].tolist() == [[1, 1]] * 4
+    assert np.argwhere(found["player_position_smoothed"]).tolist() == [[2, 1]]
+    # Frame 2.5 lies between a body and a position without one.
+    assert found["player_position"][2, 1] == pytest.approx([-4.5, 12, 1])
+    assert not found["player_kp_3d_vis"][2, 1].any()
+    data["position_valid"][0, 1] = False
+    with pytest.raises(ValueError, match="without a position"):
+        player_arrays(data, TIME, camera=1, half_turn=False)
+
+
+def test_the_weight_of_the_position_covers_every_body() -> None:
+    ball = dict(xyz=np.ones((4, 3)), valid=np.ones(4, bool))
+    points = [dict(release=dict(frame=0), end_frame=9)]
+    teacher = dict(
+        frame=np.arange(4),
+        **ball_arrays(ball, points, TIME, False),
+        **player_arrays(placed(), TIME, 0, half_turn=False),
+    )
+    full = in_slots(teacher, (True, False, False, True))
+    row = dict(clip="c", camera="cam0", frames=4)
+    record = dict(valid_players=7, ball_frames=4)
+    table = dict(frame=np.arange(4))
+    check_teacher(full, table, row, record)
+    full["player_pelvis_weight"][2, 3] = 1  # more positions than bodies
+    full["player_position_smoothed"][2, 3] = True
+    check_teacher(full, table, row, record)
+    full["player_position_smoothed"][2, 3] = False  # no body, and not said
+    with pytest.raises(ValueError):
+        check_teacher(full, table, row, record)
+    full["player_position_smoothed"][2, 3] = True
+    full["player_pelvis_weight"][0, 0] = 0
+    with pytest.raises(ValueError):
+        check_teacher(full, table, row, record)
 
 
 def test_ball_counts_only_inside_a_point_and_where_it_was_reconstructed() -> None:
@@ -122,7 +164,8 @@ def test_empty_slots_hold_a_valid_body_of_no_weight(camera: str) -> None:
 
 def test_a_player_that_was_never_placed_keeps_weight_zero() -> None:
     data = placed()
-    data["valid"][0] = False
+    data["valid"][0] = data["position_valid"][0] = False
     found = player_arrays(data, TIME, camera=0, half_turn=False)
     assert not found["player_weight"][:, 0].any()
+    assert not found["player_pelvis_weight"][:, 0].any()
     assert found["root_6d"][2, 0].tolist() == [1, 0, 0, 0, 1, 0]
