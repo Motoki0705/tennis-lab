@@ -53,6 +53,22 @@ def axis_weights(cells: int, stride: int, size: int) -> Tensor:
     return torch.from_numpy(weights)
 
 
+class GridToLevel(nn.Module):
+    """Read ``[N, C, H, W]`` V-JEPA cells at the centres of one CNN level's cells, in FP32."""
+
+    rows: Tensor
+    columns: Tensor
+
+    def __init__(self, grid: Size, stride: int, image_size: Size) -> None:
+        super().__init__()
+        self.register_buffer("rows", axis_weights(grid[0], stride, image_size[0]), persistent=False)
+        self.register_buffer("columns", axis_weights(grid[1], stride, image_size[1]), persistent=False)
+
+    def forward(self, cells: Tensor) -> Tensor:
+        with torch.autocast(cells.device.type, enabled=False):
+            return self.rows @ cells.float() @ self.columns.T
+
+
 class VJEPAAdapter(nn.Module):
     """Saved features ``[N, H, W, D]`` to one addition for each adapted CNN level.
 
@@ -71,20 +87,15 @@ class VJEPAAdapter(nn.Module):
         for output in self.outputs:
             nn.init.zeros_(cast(nn.Conv2d, output).weight)
             nn.init.zeros_(cast(Tensor, cast(nn.Conv2d, output).bias))
-        for level in ADAPTED_LEVELS:
-            for axis, cells, size in zip(("rows", "columns"), config.grid, image_size, strict=True):
-                self.register_buffer(
-                    f"{axis}_{level}", axis_weights(cells, STRIDES[level], size), persistent=False
-                )
+        self.placements = nn.ModuleList(
+            GridToLevel(config.grid, STRIDES[level], image_size) for level in ADAPTED_LEVELS
+        )
 
     def forward(self, saved: Tensor, second: Tensor) -> tuple[Tensor, ...]:
         hidden = self.trunk(self.norm(saved).permute(0, 3, 1, 2))
         result = []
-        for level, output in zip(ADAPTED_LEVELS, self.outputs, strict=True):
-            rows, columns = (cast(Tensor, getattr(self, f"{axis}_{level}")) for axis in ("rows", "columns"))
-            with torch.autocast(hidden.device.type, enabled=False):
-                placed = rows @ hidden.float() @ columns.T
-            both = output(placed).unflatten(1, (PAIR, -1))
+        for place, output in zip(self.placements, self.outputs, strict=True):
+            both = output(place(hidden)).unflatten(1, (PAIR, -1))
             result.append(both[torch.arange(len(second), device=second.device), second])
         return tuple(result)
 
@@ -100,8 +111,6 @@ class ArmDecoder(nn.Module):
         self.requires_grad_(True)
 
     def forward(self, levels: Levels, saved: Tensor | None = None, second: Tensor | None = None) -> Tensor:
-        if (self.adapter is None) != (saved is None) or (saved is None) != (second is None):
-            raise ValueError("Only the arm with an adapter takes V-JEPA features, and it needs them")
         fused = list(levels)
         if self.adapter is not None:
             for level, addition in zip(ADAPTED_LEVELS, self.adapter(saved, second), strict=True):
@@ -126,7 +135,9 @@ def build_arms(cnn: FrozenCNN, config: AdapterConfig) -> dict[str, ArmDecoder]:
 def arm_logits(
     arm: ArmDecoder, levels: Levels, saved: Tensor | None, second: Tensor | None, device: torch.device
 ) -> Tensor:
-    """FP32 logits: BF16 autocast on CUDA, FP32 on the CPU."""
+    """FP32 logits: BF16 autocast on CUDA, FP32 on the CPU. Training and inference both enter here."""
+    if (arm.adapter is None) != (saved is None) or (saved is None) != (second is None):
+        raise ValueError("Only the arm with an adapter takes V-JEPA features, and it needs them")
     cuda = device.type == "cuda"
     inputs = [level if cuda else level.float() for level in levels]
     features = None if saved is None else saved.to(device, non_blocking=True).float()

@@ -105,9 +105,11 @@ def test_the_arms_share_no_parameter_and_only_one_takes_vjepa(cnn):
     assert extra and all(name.startswith("adapter.") for name in extra)
     levels, saved, second = inputs(cnn, 4)
     with pytest.raises(ValueError, match="Only the arm with an adapter"):
-        arms[CNN](levels, saved, second)
+        arm_logits(arms[CNN], levels, saved, second, CPU)
     with pytest.raises(ValueError, match="Only the arm with an adapter"):
-        arms[FUSION](levels)
+        arm_logits(arms[FUSION], levels, None, None, CPU)
+    with pytest.raises(ValueError, match="Only the arm with an adapter"):
+        arm_logits(arms[FUSION], levels, saved, None, CPU)
 
 
 def test_the_two_frames_of_a_time_step_have_their_own_projection(cnn):
