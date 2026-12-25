@@ -39,6 +39,7 @@ from src.tennis_scene.ball_events.rules import (
     BallEvent,
     analyze_ball_events,
 )
+from src.utils.physics.ball.localization import MAX_SAMPLE_RESIDUAL_M
 
 LINE_GUARD_M = 0.15
 OUT_CALLS = frozenset(("out_long", "out_wide", "out_both"))
@@ -404,9 +405,10 @@ class FlightEvidence:
                 and not isinstance(shot, FittedRacketContact)
                 and geometry.quality.get("contact_analysis_xyz_m") is None
             ):
-                # No fit places the contact, for example because the previous ball is in
-                # view until then. The frames of the contact can still show the side.
-                box, _ = self._service_box(shot, error_m)
+                # No fit places the contact: the ball leaves a single flight by too much,
+                # or the previous ball is in view until then. The frames of the contact
+                # can still show the side, at a distance that such an error cannot bridge.
+                box, _ = self._service_box(shot, max(error_m, MAX_SAMPLE_RESIDUAL_M))
         if box is not None:
             return self.line_calls(
                 shot,
