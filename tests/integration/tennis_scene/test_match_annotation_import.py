@@ -170,10 +170,11 @@ def test_build_takes_annotations_and_their_videos(
     )
     events = read_event_annotation(build.working.ball_events_json(CLIP))
     assert events.created_by == AUTHOR["model"]
-    assert events.point_outcome.model_extra["annotation"] == AUTHOR
+    outcome = events.point_outcome.model_dump()
+    assert outcome["annotation"] == AUTHOR
     # The winner stands at the near end of cam1, and nobody entered a score.
-    assert events.point_outcome.winner_side == 1
-    assert events.point_outcome.winner_team is None
+    assert outcome["winner_side"] == 1
+    assert outcome["winner_team"] is None
 
     capsys.readouterr()
     assert build.run() == 1
