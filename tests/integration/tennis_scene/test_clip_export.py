@@ -6,11 +6,15 @@ pipeline contract (equal fps / frame count / resolution), and the clip.json
 manifest.
 """
 
+import signal
+import sys
 import threading
+import traceback
+from concurrent.futures import Future
 from contextlib import nullcontext
 from multiprocessing import Pipe
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 
 import av
 import numpy as np
@@ -39,6 +43,7 @@ from src.utils.io import load_json
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
 from src.utils.video import VideoReadError, probe_video_info, read_video_rgb
+from src.utils.video.gpu import GpuVideoUnavailable
 from src.utils.video.transcode import X264, Nvenc, copy_frames
 from src.utils.video.writer import save_video_rgb
 
@@ -304,6 +309,67 @@ class TestEncodeClip:
         assert progress[-120:] == [(written, 120) for written in range(1, 121)]
         frames = read_video_rgb(tmp_path / "staged/media/cam1.mp4")
         assert [decode_local_index(frames[k]) for k in (0, 59)] == [45, 104]
+
+    def test_a_chosen_gpu_is_not_replaced_by_the_cpu(
+        self, plan: ClipExportPlan, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        with pytest.raises(GpuVideoUnavailable, match="GPU を使わない設定"):
+            encode_clip(plan, tmp_path / "staged", crf=17, encoder="gpu", on_cpu=pytest.fail)
+
+        def copy(*args, encoder, **options) -> None:
+            assert isinstance(encoder, Nvenc)
+            raise av.ExternalError(1, "no memory left")
+
+        monkeypatch.setattr(export, "copy_frames", copy)
+        monkeypatch.setattr(
+            export, "reserve_gpu_video", lambda videos, *, pixels: nullcontext(1)
+        )
+        with pytest.raises(av.FFmpegError, match="no memory left"):
+            encode_clip(plan, tmp_path / "staged", crf=17, encoder="gpu", on_cpu=pytest.fail)
+        assert not (tmp_path / "staged/clip.json").exists()
+
+    def test_a_chosen_cpu_leaves_the_gpu_alone(
+        self, plan: ClipExportPlan, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            export, "reserve_gpu_video", lambda *_, **__: pytest.fail("the GPU was asked")
+        )
+        encode_clip(plan, tmp_path / "staged", crf=17, encoder="cpu")
+        assert (tmp_path / "staged/clip.json").is_file()
+
+    @pytest.mark.parametrize("at_once", [1, 2])
+    def test_an_interruption_ends_all_cameras_at_their_next_frame(
+        self, plan: ClipExportPlan, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at_once: int
+    ) -> None:
+        """A camera that still waits for its turn does not start any more."""
+        main = threading.main_thread().ident
+        assert main is not None and threading.get_ident() == main
+        started: list[str] = []
+        finished: list[str] = []
+
+        def waits_for_a_camera() -> bool:
+            calls = traceback.walk_stack(sys._current_frames()[main])
+            return any(frame.f_code is Future.result.__code__ for frame, _ in calls)
+
+        def write(camera, plan, video_path, crf, encoder, on_frame) -> None:
+            started.append(camera.camera_id)
+            deadline = monotonic() + 10
+            if started.index(camera.camera_id) == at_once - 1:
+                while not waits_for_a_camera() and monotonic() < deadline:
+                    sleep(0.001)
+                signal.pthread_kill(main, signal.SIGINT)
+            while monotonic() < deadline:
+                on_frame()
+            finished.append(camera.camera_id)
+
+        monkeypatch.setattr(export, "_write_camera_video", write)
+        monkeypatch.setattr(
+            export, "reserve_gpu_video", lambda videos, *, pixels: nullcontext(at_once)
+        )
+        with pytest.raises(KeyboardInterrupt):
+            encode_clip(plan, tmp_path / "staged", crf=17, encoder="gpu")
+        assert (len(started), finished) == (at_once, [])
+        assert not (tmp_path / "staged/clip.json").exists()
 
     def test_a_missing_frame_ends_the_clip_for_every_camera(
         self, plan: ClipExportPlan, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
