@@ -143,7 +143,7 @@
         <section class="timeline">
           <div class="line">
             <button id="earlier">−10秒</button><button id="later">＋10秒</button
-            ><button id="fit">元の範囲</button><button id="all">全体</button>
+            ><button id="fit">選択区間</button><button id="all">全体</button>
             <div class="space"></div>
             <small id="range"></small>
             <button
@@ -158,6 +158,15 @@
               aria-label="拡大"
               title="時間軸を拡大"
             ></button>
+          </div>
+          <div class="film" id="film">
+            <div class="axisTitle" id="axisTitle">元動画</div>
+            <div class="overview" id="overview">
+              <div id="overviewTrack"></div>
+              <div id="overviewPoints"></div>
+              <div id="viewport"></div>
+              <div id="needle"></div>
+            </div>
           </div>
           <div class="tracks">
             <div class="axis">
@@ -174,7 +183,8 @@
             ><span class="dot reused">注釈あり</span
             ><span class="dot needed">要注釈</span
             ><span class="dot margin">余白</span><span class="space"></span
-            ><span id="hint">ホイールで拡大・縮小</span>
+            ><span id="hint">ホイールで拡大・縮小</span
+            ><span id="cacheInfo"></span>
           </div>
         </section>
       </section>
@@ -188,6 +198,14 @@
             <h2>ポイント <span id="amount"></span></h2>
             <div class="space"></div>
             <button id="add">＋ 追加 <kbd>N</kbd></button>
+          </div>
+          <div id="advanceRow">
+            <label for="advance">O の後</label>
+            <select id="advance">
+              <option value="next">次のクリップへ</option>
+              <option value="continue">直後から続ける</option>
+              <option value="stay">この区間を調整</option>
+            </select>
           </div>
           <div id="points"></div>
           <div id="candidates"></div>

@@ -72,25 +72,43 @@ export class Session {
     this.refresh = refresh;
     this.revision = axis.doc.revision;
     this.points = axis.doc.points;
-    this.check = axis.doc.checks[this.key] || {
+    this.check = structuredClone(axis.doc.checks[this.key]) || {
       status: "unseen",
       reason: "",
       cursor: null,
       selected: null,
     };
     this.selected =
-      this.visible().find((p) => p.id === this.check.selected)?.id ||
-      this.visible()[0]?.id ||
-      null;
+      this.visible().find((p) => p.id === this.check.selected)?.id ?? null;
+    this.defaults = { before: 1, after: 1, scene: "match" };
     this.undo = [];
     this.redo = [];
     this.edits = 0;
     this.saved = 0;
     this.sending = null;
-    statusMessage(
-      this.check.status === "unseen" ? "未編集" : "✓ 保存済み",
-      "ok",
+    statusMessage(this.revision === 0 ? "未編集" : "✓ 保存済み", "ok");
+  }
+  focus(entry) {
+    if (this.edits !== this.saved || entry.recording !== this.entry.recording)
+      throw Error("保存してから同じ元動画内で切り替えてください");
+    this.key = entry.key;
+    this.entry = entry;
+    this.axis.useWindow(entry.key);
+    this.check = structuredClone(
+      this.axis.doc.checks[this.key] ?? {
+        status: "unseen",
+        reason: "",
+        cursor: null,
+        selected: null,
+      },
     );
+    this.selected =
+      this.visible().find(
+        (p) => p.origin === this.key && p.phase === "draft" && !complete(p),
+      )?.id ?? null;
+  }
+  displayPoints() {
+    return this.axis.source ? this.points : this.visible();
   }
   visible() {
     return this.points.filter(
@@ -108,9 +126,8 @@ export class Session {
       origin: this.key,
       start: null,
       end: null,
-      before: 1,
-      after: 1,
-      scene: this.active()?.scene || "match",
+      ...this.defaults,
+      scene: this.active()?.scene || this.defaults.scene,
       phase: "draft",
       note: "",
       marks: {},
@@ -121,6 +138,7 @@ export class Session {
   }
   snapshot() {
     return structuredClone({
+      key: this.key,
       points: this.points,
       check: this.check,
       selected: this.selected,
@@ -146,9 +164,14 @@ export class Session {
     this.changed();
     return true;
   }
-  travel(redo) {
+  async travel(redo, bind) {
     const from = redo ? this.redo : this.undo;
     if (!from.length) return;
+    const step = from.at(-1);
+    if (step.key !== this.key) {
+      if (!(await this.flush()) || step !== from.at(-1)) return;
+      bind(step.key);
+    }
     const to = redo ? this.undo : this.redo;
     to.push(this.snapshot());
     Object.assign(this, from.pop());
@@ -190,10 +213,7 @@ export class Session {
         this.axis.doc.checks = data.checks;
         this.entry.status = this.check.status;
       }
-      statusMessage(
-        this.check.status === "unseen" ? "未編集" : "✓ 保存済み",
-        "ok",
-      );
+      statusMessage(this.revision === 0 ? "未編集" : "✓ 保存済み", "ok");
       return true;
     } catch (err) {
       notify(err.message, true);
@@ -206,6 +226,28 @@ export class Session {
       .filter((p) => p.phase === "confirmed")
       .reduce((n, p) => n + this.axis.missing(p).length, 0);
   }
+  async finishPair(mode) {
+    const p = this.active();
+    if (!complete(p) || mode === "stay") return null;
+    this.defaults = { before: p.before, after: p.after, scene: p.scene };
+    // Save the pair without an active selection. On resume I starts a new draft.
+    this.selected = null;
+    const edit = this.edits;
+    this.refresh();
+    if (!(await this.flush())) {
+      if (edit === this.edits) {
+        this.selected = p.id;
+        this.refresh();
+      }
+      return null;
+    }
+    if (edit !== this.edits || this.selected) return null;
+    const next =
+      mode === "next" && this.axis.nextWindow(p.end, this.axis.doc.checks);
+    return next
+      ? { key: next[0], frame: Math.max(next[1], p.end + 1) }
+      : { key: null, frame: Math.min(this.axis.hi, p.end + 1) };
+  }
   edge(k, f) {
     if (this.active() && this.active().origin !== this.key) {
       notify("共有ポイントです。作成元で編集してください");
@@ -215,10 +257,10 @@ export class Session {
       notify("「境界を修正」を押すと編集できます");
       return;
     }
-    this.change(() => {
+    return this.change(() => {
       const p = this.active() || this.create();
       p[k] = f;
-      if (complete(p) && p.start > p.end)
+      if (complete(p) && p.start >= p.end)
         throw Error("開始を終了より前に指定してください");
       if (Object.keys(p.marks).some((key) => !inside(p, Number(key))))
         throw Error(
@@ -370,9 +412,13 @@ export function createQueue(open) {
       for (const e of all)
         if (e.recording === s.entry.recording) {
           e.local = s.entry.local;
-          const spans = Object.values(s.axis.doc.boundaries).filter((v) =>
-            v.clips.includes(e.key),
-          );
+          const spans = Object.entries(s.axis.doc.boundaries)
+            .filter(
+              ([id, v]) =>
+                v.clips.includes(e.key) ||
+                s.points.some((p) => p.id === id && p.origin === e.key),
+            )
+            .map(([, value]) => value);
           e.pending = spans.reduce((v, p) => v + p.pending.length, 0);
           e.status = s.axis.doc.checks[e.key]?.status || "unseen";
         }

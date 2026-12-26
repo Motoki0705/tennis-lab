@@ -107,7 +107,15 @@ export function render(s, player, labeling, fn) {
   text("video", s.entry.recording);
   text("title", s.entry.title);
   $("title").title = s.entry.title;
-  text("state", states[s.check.status]);
+  text(
+    "state",
+    a.windows.findIndex((w) => w[0] === s.key) +
+      1 +
+      "/" +
+      a.windows.length +
+      "　" +
+      states[s.check.status],
+  );
   $("source").textContent = fn.busy
     ? "取得中…"
     : a.source
@@ -117,9 +125,10 @@ export function render(s, player, labeling, fn) {
   $("source").disabled = fn.busy;
   $("undo").disabled = !s.undo.length;
   $("redo").disabled = !s.redo.length;
-  text("amount", list.length || "");
+  const displayed = s.displayPoints();
+  text("amount", displayed.length || "");
   $("points").replaceChildren(
-    ...list.map((item, index) => {
+    ...displayed.map((item, index) => {
       const b = button(
         "P" + (index + 1),
         () => fn.select(item),
@@ -143,6 +152,7 @@ export function render(s, player, labeling, fn) {
   $("annotation").classList.toggle("active", labeling);
   $("labels").hidden = !labeling;
   $("edit").hidden = labeling;
+  $("advanceRow").hidden = labeling;
   $("candidates").replaceChildren();
   if (!labeling && a.candidates.length) {
     const head = document.createElement("small");
@@ -161,7 +171,7 @@ export function render(s, player, labeling, fn) {
     edgeBox(s.key, "start", "開始", "I", p, fn),
     edgeBox(s.key, "end", "終了", "O", p, fn),
   );
-  const practice = p?.scene === "practice";
+  const practice = (p?.scene ?? s.defaults.scene) === "practice";
   $("practice").classList.toggle("active", practice);
   $("match").classList.toggle("active", !practice);
   text(
@@ -170,8 +180,8 @@ export function render(s, player, labeling, fn) {
       ? "ラリーを始めるトスから、練習内容に応じた終了まで。"
       : "トスで球が手を離れたコマから、ポイントの決着まで。",
   );
-  $("before").value = p?.before ?? 1;
-  $("after").value = p?.after ?? 1;
+  $("before").value = p?.before ?? s.defaults.before;
+  $("after").value = p?.after ?? s.defaults.after;
   for (const id of ["before", "after", "practice", "match"])
     $(id).disabled = locked || shared;
   $("remove").disabled = !p || shared;
@@ -197,7 +207,7 @@ export function render(s, player, labeling, fn) {
       "</span>"
     : !a.source
       ? "保存済み映像で下書きできます。前後の確認・確定には元動画を開いてください。"
-      : "映像を止めて I で開始、O で終了を指定します。";
+      : "I で開始、O で終了。下書きは一覧から選び直せます。";
   if (open && a.source) {
     const [l, r] = a.extent(p);
     $("coverage").innerHTML += "<br>余白込み　" + str(l) + " – " + str(r);
@@ -250,4 +260,7 @@ export const guide = `<h3>最初に元動画の前後を確認</h3>
 <p>前後の余白は各1秒から調整できます。余白は注釈対象外です。球が隠れた時やロブで画面外に出た時はラリーをつなぎ、スコアやサーバーが変わったら次のポイントを追加します。候補は既存の球の記録を使った目安です。</p>
 <h3>生きたボールを記録</h3>
 <p>境界を確定したら「球を注釈」でオレンジの要注釈へ。クリックで中心を指定。遮蔽や画面外では座標を推測せず、球拾い・予備球・トス前の球つきは「生きた球なし」。追加分を後で作業することもできます。既存の記録は原本に残ります。</p>
+<h3>元動画を連続して編集</h3>
+<p>上のバーは元動画全体です。番号をクリックするか 1〜5 で元クリップへ移動。下のバーは前後を含む拡大表示です。元動画の取得前は番号から保存映像を切り替えられます。</p>
+<p>新しい区間を I → O で指定すると下書きを保存し、次の未完了クリップへ進みます。「直後から続ける」は同じ映像の次のポイント向けです。修正や境界の確定は右の一覧で選び直します。高速化中も操作できます。</p>
 <h3>キー操作</h3><p>Space 再生・停止　← → 1コマ　Shift ＋ ← → 1秒<br>I 開始　O 終了　N 別ポイント　P 余白込み再生<br>［ ］ 境界に移動　B マーカー　F 映像を拡大　T 前後を比較<br>Enter 境界確定　Shift ＋ Enter 点検完了・次へ<br>H 保留　Ctrl ＋ Z 元に戻す　Ctrl ＋ S 保存<br>球の注釈中は Tab 次の要注釈　X 画面外　C 遮蔽　V 生きた球なし</p>`;

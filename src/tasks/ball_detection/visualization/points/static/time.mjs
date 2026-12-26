@@ -27,6 +27,10 @@ export function runs(begin, end, read) {
   return output;
 }
 
+function distance([, l, r], f) {
+  return Math.max(l - f, f - r, 0);
+}
+
 export class Axis {
   constructor(data) {
     Object.assign(this, data);
@@ -40,10 +44,43 @@ export class Axis {
         { usable, target, balls },
       ]),
     );
-    this.candidates = runs(...data.target, (f) =>
+    this.windows = [
+      ...(data.windows || [["", data.first, data.last, ...data.target]]),
+    ].sort((x, y) => x[1] - y[1]);
+    this.useWindow(
+      data.key || this.windows.find((w) => w[1] === data.first)?.[0],
+    );
+  }
+  useWindow(key) {
+    const slot = this.windows.find((w) => w[0] === key);
+    if (!slot) throw Error("元動画の区間が見つかりません");
+    const [, first, last, start = first, end = last] = slot;
+    this.key = key;
+    this.first = first;
+    this.last = last;
+    this.target = [start, end];
+    this.candidates = runs(start, end, (f) =>
       this.labels.get(f)?.balls.length ? true : null,
     );
     this.fit();
+    if (this.source) {
+      this.left = this.move(this.first, -4);
+      this.right = this.move(this.last, 4);
+    }
+  }
+  nearest(frame) {
+    return this.windows.reduce((best, w) =>
+      distance(w, frame) < distance(best, frame) ? w : best,
+    );
+  }
+  nextWindow(end, checks) {
+    const pos = this.windows.findIndex((w) => w[0] === this.key);
+    return this.windows
+      .slice(pos + 1)
+      .find(
+        ([key, , last]) =>
+          last > end && !["held", "done"].includes(checks[key]?.status),
+      );
   }
   fit() {
     this.left = this.first;
@@ -141,7 +178,7 @@ export class Timeline {
           )
             drag = k;
       }
-      canvas.setPointerCapture(e.pointerId);
+      if (e.isTrusted) canvas.setPointerCapture(e.pointerId);
       actions.scrub(f, drag, false);
     };
     canvas.onpointermove = (e) => {
@@ -160,7 +197,7 @@ export class Timeline {
     };
     canvas.onpointercancel = () => {
       drag = null;
-      actions.redraw();
+      actions.cancel();
     };
     canvas.onpointerleave = () => (tip.hidden = true);
     new ResizeObserver(() => actions.redraw()).observe(canvas);
@@ -210,13 +247,30 @@ export class Timeline {
     for (const [, l, r] of a.windows)
       rect(l, r, 0, l === a.first ? "#80aafa" : "#4a6590");
     rect(...a.target, 0, "#b4d2ff", 4);
-    for (const [l, r, col] of runs(a.left, a.right, (j) => {
-      const row = a.labels.get(j);
-      if (current?.marks[j]) return "#96ecfa";
-      if (row?.usable) return row.balls.length ? "#55deb5" : "#37645e";
-      return row || inside(current, j) ? "#ffbc60" : null;
-    }))
-      rect(l, r, 1, col);
+    if (
+      this.labelsFor !== a.labels ||
+      this.labelLeft !== a.left ||
+      this.labelRight !== a.right ||
+      this.marked !== current ||
+      this.marks !== current?.marks ||
+      this.start !== current?.start ||
+      this.end !== current?.end
+    ) {
+      this.labelsFor = a.labels;
+      this.labelLeft = a.left;
+      this.labelRight = a.right;
+      this.marked = current;
+      this.marks = current?.marks;
+      this.start = current?.start;
+      this.end = current?.end;
+      this.segments = runs(a.left, a.right, (j) => {
+        const row = a.labels.get(j);
+        if (current?.marks[j]) return "#96ecfa";
+        if (row?.usable) return row.balls.length ? "#55deb5" : "#37645e";
+        return row || inside(current, j) ? "#ffbc60" : null;
+      });
+    }
+    for (const [l, r, col] of this.segments) rect(l, r, 1, col);
     for (const p of points) {
       if (complete(p)) {
         if (p === current) rect(...a.extent(p), 2, "#77859f", 14);

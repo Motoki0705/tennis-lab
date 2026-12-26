@@ -184,8 +184,6 @@ def apply_edit(doc: Document, edit: Edit, rec: Recording, key: str) -> Document:
             for f in (p.start, p.end)
         ):
             raise ValueError("元動画を読み込んでから範囲を広げてください")
-        if p.phase == "confirmed" and not p.touches(rec.windows[p.origin]):
-            raise ValueError("元クリップと重なるプレーを指定してください")
         validate_marks(p, rec.size)
     confirmed = sorted(
         (p for p in edit.points if p.phase == "confirmed"), key=lambda p: p.start or 0
@@ -331,8 +329,9 @@ class Journal:
             pending = (
                 sum(
                     len(v["pending"])
-                    for v in d.boundaries.values()
+                    for pid, v in d.boundaries.items()
                     if e.key in v["clips"]
+                    or any(p.id == pid and p.origin == e.key for p in d.points)
                 )
                 if d
                 else 0

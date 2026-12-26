@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from fractions import Fraction
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from typing import Any, BinaryIO
 
 from fastapi import FastAPI, HTTPException, Request
@@ -21,6 +23,7 @@ from .catalog import Catalog, Entry, Recording
 from .export import archive
 from .media import Movie, download, fingerprint
 from .review import Conflict, Edit, Journal
+from .seek import SeekWorker
 
 LOG = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -107,7 +110,16 @@ def chunks(stream: BinaryIO) -> Iterator[bytes]:
 
 def create_app(data: Path, root: Path, *, fetch: bool = False) -> FastAPI:
     editor = Editor(Catalog(data, root), root, fetch)
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    worker = SeekWorker()
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            worker.close()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
     )
@@ -156,6 +168,7 @@ def create_app(data: Path, root: Path, *, fetch: bool = False) -> FastAPI:
     def open_scene(scene: str, retry: bool = False) -> dict[str, Any]:
         e = editor.entry(scene)
         rec = editor.load(e, retry=retry)
+        worker.focus(rec.seek, rec.windows[e.key].first)
         return dict(
             **rec.payload(e.key),
             doc=editor.journal.read(e),
@@ -163,11 +176,36 @@ def create_app(data: Path, root: Path, *, fetch: bool = False) -> FastAPI:
             canFetch=bool(editor.fetch and not e.new and e.digest),
         )
 
-    @app.get("/api/image")
-    def image(scene: str, frame: int) -> Response:
+    @app.get("/api/seek-status")
+    def seek_status(scene: str) -> dict[str, int | str]:
         rec = editor.load(editor.entry(scene))
+        return rec.seek.status() if rec.seek else {}
+
+    @app.get("/api/image")
+    async def image(scene: str, frame: int, request: Request) -> Response:
+        cancelled = Event()
+
+        def read() -> bytes:
+            rec = editor.load(editor.entry(scene))
+            return rec.image(frame, rec.windows[scene], cancelled)
+
+        task = asyncio.create_task(asyncio.to_thread(read))
+        try:
+            while not task.done():
+                done, _ = await asyncio.wait({task}, timeout=0.04)
+                if not done and await request.is_disconnected():
+                    cancelled.set()
+            payload = task.result()
+        except InterruptedError:
+            if not cancelled.is_set():
+                raise
+            return Response(status_code=204)
+        finally:
+            cancelled.set()
+            if not task.done():
+                task.cancel()
         return Response(
-            rec.image(frame, rec.windows[scene]),
+            payload,
             media_type="image/jpeg",
             headers={"Cache-Control": "private, max-age=600"},
         )
