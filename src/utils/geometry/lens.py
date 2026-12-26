@@ -53,21 +53,22 @@ class LensCamera:
         cam = _turned(np.asarray(points, np.float64), self.pinhole.rotation)
         cam += self.pinhole.translation
         front = np.isfinite(cam).all(-1) & (cam[:, 2] > 1e-6)
+        K, (k1, k2) = self.pinhole.intrinsic, self.k
+        # The formulas of cv2.projectPoints and cv2.fisheye.projectPoints. OpenCV also
+        # derives them, which takes most of the time for all pixels of a picture.
+        x, y = (cam[front, :2] / cam[front, 2:]).T
+        r2 = x * x + y * y
+        if self.model == "fisheye":
+            r = np.sqrt(r2)
+            angle = np.arctan(r)
+            a2 = angle * angle
+            bent = angle * (1 + a2 * (k1 + k2 * a2))
+            scale = np.divide(bent, r, out=np.ones_like(r), where=r > 1e-8)
+        else:
+            scale = 1 + r2 * (k1 + k2 * r2)
         uv: Array = np.full((len(cam), 2), np.nan)
-        if front.any():
-            fun = (
-                cv2.fisheye.projectPoints
-                if self.model == "fisheye"
-                else cv2.projectPoints
-            )
-            zero = np.zeros(3)
-            uv[front] = fun(
-                cam[front][:, None],
-                zero,
-                zero,
-                self.pinhole.intrinsic,
-                np.array([*self.k, 0, 0]),
-            )[0].reshape(-1, 2)
+        uv[front, 0] = K[0, 0] * x * scale + K[0, 2]
+        uv[front, 1] = K[1, 1] * y * scale + K[1, 2]
         return uv, front
 
     def ideal(self, uv: Array) -> Array:

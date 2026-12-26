@@ -71,19 +71,26 @@ def test_a_turned_view_marks_what_lies_behind_it() -> None:
     assert np.isnan(behind).all()
 
 
-def test_the_sampling_table_is_the_inverse_of_the_point_transfer() -> None:
-    bent = view(
-        "fisheye",
-        628,
-        pinhole(1000, looking(-31.5, 9)),
-        (0.057, -0.018),
-        looking(-28, 21),
-    )
+@pytest.mark.parametrize(
+    ("model", "focal", "k"), [("fisheye", 628, (0.057, -0.018)), ("radial", 1050, (-0.04, 0.02))]
+)
+def test_the_sampling_table_is_the_inverse_of_the_point_transfer(
+    model: LensModel, focal: float, k: tuple[float, float]
+) -> None:
+    """The points go through the lens of OpenCV, and the table through a formula."""
+    turn = (-28, 21) if model == "fisheye" else (-31, 10)
+    bent = view(model, focal, pinhole(1000, looking(-31.5, 9)), k, looking(*turn))
     table = bent.sampling((1920, 1080))
     assert table.shape == (1080, 1920, 2)
     x, y = np.array([[40, 700, 1900], [30, 1000, 520]])
     shown = bent.points(table[y, x].astype(float))
     assert shown == pytest.approx(np.stack([x, y], 1).astype(float), abs=0.01)
+
+
+@pytest.mark.parametrize("model", ["fisheye", "radial"])
+def test_the_axis_of_the_lens_is_drawn_at_the_principal_point(model: LensModel) -> None:
+    bent = view(model, 700, pinhole(1000, looking(12, 3)), (0.05, 0.01))
+    assert bent.sampling((1920, 1080))[540, 960] == pytest.approx([960, 540])
 
 
 def test_cameras_converted_at_once_get_their_own_tables() -> None:

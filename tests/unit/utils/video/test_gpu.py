@@ -34,21 +34,24 @@ def free_memory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.parametrize(
-    ("free", "pixels", "at_once"),
+    ("free", "pixels", "redrawn", "at_once"),
     [
-        (9000, FULL_HD, 4),
-        (780, FULL_HD, 4),
-        (779, FULL_HD, 3),
-        (570, FULL_HD, 1),
-        (9000, 64 * 48, 4),
-        (1200, 4 * FULL_HD, 2),
+        (9000, FULL_HD, False, 4),
+        (780, FULL_HD, False, 4),
+        (779, FULL_HD, False, 3),
+        (570, FULL_HD, False, 1),
+        (9000, 64 * 48, False, 4),
+        (1200, 4 * FULL_HD, False, 2),
+        (1020, FULL_HD, True, 4),
+        (1019, FULL_HD, True, 3),
+        (630, FULL_HD, True, 1),
     ],
 )
 def test_as_many_videos_run_at_once_as_the_free_memory_allows(
-    free_memory, free: int, pixels: int, at_once: int
+    free_memory, free: int, pixels: int, redrawn: bool, at_once: int
 ) -> None:
     free_memory(free)
-    with reserve_gpu_video(4, pixels=pixels) as granted:
+    with reserve_gpu_video(4, pixels=pixels, redrawn=redrawn) as granted:
         assert granted == at_once
 
 
