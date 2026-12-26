@@ -22,6 +22,7 @@ def plan(arguments: str) -> subprocess.CompletedProcess[str]:
 @pytest.mark.parametrize(
     ("arguments", "minutes"),
     [
+        ("people match_006 undecided-split", "90"),
         ("drawn match_007 rtmpose-x undecided-split", "30"),
         ("drawn match_001 vitpose-h", "30"),
         ("bodies match_007 pytorch undecided-split", "60"),
@@ -43,6 +44,9 @@ def test_the_job_gets_the_match_the_model_and_the_split(
 @pytest.mark.parametrize(
     "arguments",
     [
+        "people match_006",  # nobody has decided on the split of a record
+        "people match_006 vitpose-h",
+        "people match_006 vitpose-h undecided-split",
         "drawn match_007",  # no model
         "drawn match_007 vitpose",
         "drawn 007 rtmpose-x",

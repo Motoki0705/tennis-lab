@@ -43,11 +43,13 @@ elif [[ ${2:-} == e028 ]]; then
     esac
     experiment="e028-$3"
 elif [[ ${2:-} == match ]]; then
+    # submit.sh plan|submit match people MATCH undecided-split
     # submit.sh plan|submit match drawn MATCH MODEL [undecided-split]
     # submit.sh plan|submit match bodies MATCH RUNTIME [undecided-split]
     # submit.sh plan|submit match bodies-trial MATCH RUNTIME CLIP
     [[ $1 =~ ^(plan|submit)$ && ${4:-} =~ ^match_[0-9]{3}$ ]] || exit 2
     case "${3:-}" in
+        people) minutes=90; [[ $# == 5 && $5 == undecided-split ]] || exit 2 ;;
         drawn) minutes=30; [[ ${5:-} =~ ^(rtmpose-x|vitpose-h)$ ]] || exit 2 ;;
         bodies | bodies-trial) minutes=60; [[ ${5:-} =~ ^(pytorch|match-build)$ ]] || exit 2 ;;
         *) exit 2 ;;

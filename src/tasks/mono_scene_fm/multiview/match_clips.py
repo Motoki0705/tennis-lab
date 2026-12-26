@@ -126,17 +126,18 @@ class MatchClips:
         media: Path | None = None,
     ) -> None:
         self.match = Reconstruction.open(directory, undecided=undecided)
+        self.match_id: str = self.match.layout.match_id
+        self.names: tuple[str, ...] = tuple(self.match.names)
         self.split = UNDECIDED if self.match.undecided else "as in splits.json"
         self.sha256 = file_sha256(self.match.layout.manifest_json)
         self.poses = None if poses is None else PoseFiles(poses, self.sha256)
-        match = self.match.layout.match_id
-        self.held = None if cameras is None else MatchCameras(cameras, match)
+        self.held = None if cameras is None else MatchCameras(cameras, self.match_id)
         self.media = None if media is None else media.resolve(strict=True)
 
     def provenance(self) -> Row:
         """What two stages of one match have to share."""
         return dict(
-            match=self.match.layout.match_id,
+            match=self.match_id,
             videos_sha256=self.sha256,
             split=self.split,
             poses_sha256=None if self.poses is None else self.poses.sha256,
@@ -151,12 +152,17 @@ class MatchClips:
 
     def select(self, names: Sequence[str] | None) -> list[str]:
         """All of them, or those asked for by their full name (match_007-clip_000)."""
-        if unknown := set(names or ()) - set(self.match.names):
+        if unknown := set(names or ()) - set(self.names):
             raise ValueError(f"No such clip, or not to be opened: {sorted(unknown)}")
-        return list(names or self.match.names)
+        return list(names or self.names)
+
+    def store(self, name: str) -> StoreReader:
+        """What the pipeline saved of a clip, at least its people."""
+        result: StoreReader = self.match.store(name)
+        return result
 
     def source(self, name: str) -> ClipSource:
-        return self._source(name, self.match.store(name))
+        return self._source(name, self.store(name))
 
     def verify(self, names: Iterable[str]) -> None:
         for name in names:
@@ -164,17 +170,12 @@ class MatchClips:
                 FileRef(video.path, video.sha256).verify()
 
     def read(self, name: str) -> MatchClip:
-        store = self.match.store(name)
+        store = self.store(name)
         source = self._source(name, store)
         cameras, clock, per_side = _pinned(store)
         views, digest = read_views(store.root, source, cameras)
         store.assert_unchanged()
-        for video, found, pose in zip(
-            source.videos, views.detections, views.poses, strict=True
-        ):
-            rows = require_alignment(video, found, pose)
-            if not np.array_equal(rows, np.arange(len(rows))):
-                raise ValueError(f"{name} {video.camera_id}: detections were left out")
+        require_every_detection(name, views)
         if self.poses is not None:
             views = self.poses.put(name, views, digest)
         timing = clock.document["timing"]["cameras"]
@@ -191,17 +192,25 @@ class MatchClips:
 
     def ball(self, clip: MatchClip) -> NDArray[np.float64]:
         """[view, own frame, 2] on the cameras of ``views``. NaN where nobody saw it."""
-        uv, guessed = annotated_ball(self.match.store(clip.name))
-        seen = np.where(np.stack(guessed)[..., None], np.nan, np.stack(uv))
+        seen = self.seen_ball(clip.name)
         view, frame = np.indices(seen.shape[:2]).reshape(2, -1)
         held = clip.motion.held(view, frame, seen.reshape(-1, 2).astype(np.float64))
         return held.reshape(seen.shape)
 
+    def seen_ball(self, name: str) -> NDArray[np.float64]:
+        """[view, own frame, 2] in the pictures. NaN where nobody saw it."""
+        uv, guessed = annotated_ball(self.store(name))
+        seen: NDArray[np.float64] = np.where(
+            np.stack(guessed)[..., None], np.nan, np.stack(uv)
+        )
+        return seen
+
     def cameras(self, name: str) -> tuple[PinholeCamera, ...]:
         """Those of ``read``."""
-        if self.held is not None:
-            return self.held.cameras
-        return _pinned(self.match.store(name))[0]
+        cameras: tuple[PinholeCamera, ...] = (
+            _pinned(self.store(name))[0] if self.held is None else self.held.cameras
+        )
+        return cameras
 
     def _source(self, name: str, store: StoreReader) -> ClipSource:
         """The rules need three cameras or more, of one size and speed."""
@@ -226,6 +235,16 @@ class MatchClips:
             for video in source.videos
         )
         return replace(source, videos=videos)
+
+
+def require_every_detection(name: str, views: Views) -> None:
+    """The skeletons belong to the detections, and none of these was left out."""
+    for video, found, pose in zip(
+        views.source.videos, views.detections, views.poses, strict=True
+    ):
+        rows = require_alignment(video, found, pose)
+        if not np.array_equal(rows, np.arange(len(rows))):
+            raise ValueError(f"{name} {video.camera_id}: detections were left out")
 
 
 def side_counts(document: Any) -> tuple[int, int]:
@@ -274,6 +293,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def from_arguments(args: argparse.Namespace) -> MatchClips:
+    from . import recorded_clips
+
+    if (args.match / recorded_clips.RECORD).is_file():
+        if args.media is None or args.poses is not None:
+            raise ValueError(f"{args.match}: needs --media, and no --poses")
+        return recorded_clips.RecordedClips(
+            args.match, args.media, args.undecided_split, args.cameras
+        )
     return MatchClips(
         args.match, args.poses, args.undecided_split, args.cameras, args.media
     )

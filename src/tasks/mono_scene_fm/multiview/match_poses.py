@@ -135,7 +135,7 @@ def check(clips: MatchClips, boxes: Path, module: PersonPoseFeaturesModule) -> N
     drawn, expected, _ = drawn_for(boxes, clips.sha256)
     found = declared(module)
     if found != expected and clips.poses is None:
-        store = clips.match.store(drawn["clips"][0]["clip"])
+        store = clips.store(drawn["clips"][0]["clip"])
         node = store.descriptor("person_pose_features/cam0")
         stored = flat(node["identity"]["settings"]["models"])
         here = flat(json_value(model_identities(module.model_specs(), file_identity)))

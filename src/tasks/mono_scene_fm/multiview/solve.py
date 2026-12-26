@@ -40,21 +40,28 @@ class Clock:
         return (frame - self.offset + self.rate * self.origin) / (1 + self.rate)
 
 
+def times(
+    clocks: Sequence[Clock], start: Sequence[int], frames: int, base: int = 0
+) -> Array:
+    """Fractional clip frame [camera, frame] at each frame time of camera ``base``.
+
+    ``start`` is the frame of each raw video at frame 0 of the clip.
+    """
+    frame: Array = np.arange(frames, dtype=np.float64) + start[base]
+    reference = clocks[base].inverse(frame)
+    result = np.stack([c(reference) - s for c, s in zip(clocks, start, strict=True)])
+    result[base] = frame - start[base]  # exactly on its own frames
+    return result
+
+
 @dataclass(frozen=True)
 class Rig:
     cameras: tuple[LensCamera, ...]
     clocks: dict[str, tuple[Clock, ...]]  # recording -> camera
 
     def times(self, clip: Clip, base: int = 0) -> Array:
-        """Fractional clip frame [camera, frame] at each frame time of camera ``base``."""
-        clocks = self.clocks[clip.recording]
-        frame: Array = np.arange(clip.uv.shape[1], dtype=np.float64) + clip.start[base]
-        reference = clocks[base].inverse(frame)
-        times = np.stack(
-            [c(reference) - s for c, s in zip(clocks, clip.start, strict=True)]
-        )
-        times[base] = frame - clip.start[base]  # exactly on its own frames
-        return times
+        """See :func:`times`."""
+        return times(self.clocks[clip.recording], clip.start, clip.uv.shape[1], base)
 
 
 def resample(uv: Array, times: Array) -> Array:

@@ -171,6 +171,7 @@ python -m $M.ball_check --inputs "$INPUTS" --found "$BALLS_2D" --balls "$BALLS" 
 | `match_cameras.py` | パイプラインの校正の代わりに使うカメラと、クリップごとの画面のずれを1つのファイルにする | CPU |
 | `match_solve.py` | 球と白線から試合の校正を解く。`--fit` のクリップで解き、残りで確かめる | CPU |
 | `match_clips.py` | 試合を読む。時計が採用されていない、検出の行が欠けている、別の検出の骨格である、のどれかなら止まる | CPU |
+| `recorded_clips.py` | 試合の出力がないクリップを、動画・カメラ・時計・注釈した球の記録にする。`people observe --clips` の結果を記録の `observations/` に置くと、`match_ball` から後の段が `--match` でそのまま読む | CPU |
 | `match_ball.py` | 注釈者が見た球を三角測量し、`ball3d` と同じ形で書く | CPU |
 | `match_players.py` | `boxes` は枠を描き、`players` は規則を当て、`placed` は体を置く。出力は Meiji-3 の同じ段と同じ形 | CPU |
 | `match_poses.py` | `drawn` は描いた枠を、`all` は保存済みの全検出を読む。`bodies` は体を推定する | GPU |
@@ -188,6 +189,13 @@ python -m $M.match_poses drawn $IN --model rtmpose-x --boxes "$BOXES" --output "
 python -m $M.match_players players $IN --boxes "$BOXES" --fills "$DRAWN" --output "$PLAYERS"
 python -m $M.match_poses bodies $IN --runtime pytorch --players "$PLAYERS" --output "$BODIES"                  # GPU
 python -m $M.match_players placed $IN --players "$PLAYERS" --bodies "$BODIES" --balls "$BALLS" --output "$PLACED"
+```
+
+試合の出力がないクリップは、先に記録を作る。`--match` に記録、`--media` に動画のある試合を渡せば、上の段がそのまま動く。
+
+```bash
+python -m $M.recorded_clips --match "$MATCH_DATA" --clip clip_024 ... --calibration "$BALLS_3D" --recording video_002 --balls "$ANNOTATIONS" --players-per-side 1 --output "$RECORD"
+# GPU: submit.sh submit match people match_006 undecided-split。結果の observations/ を RECORD に置く
 ```
 
 サーバーでは `scripts/meiji/submit.sh submit match drawn match_007 rtmpose-x undecided-split`、`... match bodies match_007 pytorch undecided-split` で投入する。入力の置き場所は `match_people.sh` の先頭にある。`drawn` を投入する前に、同じ引数で `match_people.sh check` を実行すると、GPU を待たずに骨格のモデルの違いが分かる。どちらも最後に一度だけ書き出すので、途中で止まったら初めからやり直す。体のモデルの動かし方は `--runtime` で選ぶ。重みは同じで、`pytorch` は明治3カメラの教師と同じ FP32、`match-build` は試合を作った時と同じ TensorRT の FP16。`... match bodies-trial MATCH RUNTIME clip_NNN` は1クリップだけを計算し、2つの動かし方を比べる時に使う。試合の出力に動画がなければ、同じ動画を持つ試合を `--media` で渡す（sha256 を照合する）。

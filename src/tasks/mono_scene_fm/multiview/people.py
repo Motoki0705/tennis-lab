@@ -322,13 +322,18 @@ def main() -> None:
     parser.add_argument("--videos-sha256")
     parser.add_argument("--trial", action="store_true", help="One clip per recording")
     parser.add_argument("--match", type=Path, help="observe: data root of match_001")
+    parser.add_argument("--clips", type=Path, help="observe: from recorded_clips")
+    parser.add_argument("--media", type=Path, help="with --clips: match of the videos")
+    parser.add_argument("--undecided-split", metavar="MATCH", help="with --clips")
     parser.add_argument("--players", type=Path, help="recover: the selected views")
     parser.add_argument("--external", type=Path, default=PROJECT_ROOT / "third_party")
     parser.add_argument("--checkpoints", type=Path, default=PROJECT_ROOT / "ckpt")
     parser.add_argument("--engines", type=Path, help="TensorRT bundles of this GPU")
     args = parser.parse_args()
-    if (args.match is None) == (args.videos is None):
-        parser.error("Use either --videos or --match")
+    if sum(x is not None for x in (args.match, args.videos, args.clips)) != 1:
+        parser.error("Use one of --videos, --match and --clips")
+    if (args.clips is None) != (args.media is None):
+        parser.error("--media belongs to --clips")
     cv2.setNumThreads(THREADS)
     torch.set_num_threads(THREADS)
     print(f"cores {len(os.sched_getaffinity(0))}, threads {THREADS}", flush=True)
@@ -336,10 +341,16 @@ def main() -> None:
     runtime = configuration(
         args.output.parent, args.external, args.checkpoints, args.engines
     )
-    if args.match is not None:
+    if args.videos is None:
         if args.stage != "observe":
-            parser.error("--match is for observe")
-        observe([match_clip(args.match)], runtime, args.output)
+            parser.error("--match and --clips are for observe")
+        if args.match is not None:
+            observe([match_clip(args.match)], runtime, args.output)
+            return
+        from .recorded_clips import RecordedClips
+
+        clips = RecordedClips(args.clips, args.media, args.undecided_split)
+        observe([clips.source(name) for name in clips.names], runtime, args.output)
         return
     if args.videos_sha256 is None:
         parser.error("--videos requires --videos-sha256")

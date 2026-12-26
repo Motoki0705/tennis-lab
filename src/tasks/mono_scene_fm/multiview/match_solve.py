@@ -174,7 +174,7 @@ def main() -> None:
     print(found["report"])
     save_json(
         match_cameras.document(
-            clips.match.layout.match_id,
+            clips.match_id,
             clips.read(fit[0]).pictures.source.size,
             found["cameras"],
             found["off"],
