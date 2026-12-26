@@ -310,7 +310,10 @@ def joining(record: list[Row], fps: float) -> Join:
 def of_owners(
     owners: Sequence[NDArray[np.int64]], fps: float, rule: RejoinRule = RULE
 ) -> Join:
-    """By the player [view][row] of the detections, where that was decided before."""
+    """By the player [view][row] of the detections, where that was decided before.
+
+    -1 is a detection that belongs to nobody.
+    """
 
     def owner(tracks: PoseTracks, track: int) -> set[int]:
         rows = tracks.source_rows[tracks.observed & (tracks.track_ids == track)]
@@ -318,7 +321,7 @@ def of_owners(
             int(p)
             for own, r in zip(owners, rows.T, strict=True)
             for p in own[r[r >= 0]]
-        }
+        } - {-1}
 
     def pair(tracks: PoseTracks) -> tuple[int, int] | None:
         frames, decisions = frames_of(tracks), tracks.selection.decisions

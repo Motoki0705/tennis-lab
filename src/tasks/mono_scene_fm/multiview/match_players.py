@@ -109,7 +109,7 @@ def locate(clip: MatchClip, path: Path, fills: filling.DrawnFiles) -> Row:
         clip.view_frame,
         clip.per_side,
         fills=held(fills.read(clip.name), clip),
-        join=join,
+        continued=True,
     )
     players.save_tracked(path, result, players.select_views(result))
     valid = result.people.skeleton.valid[result.order]

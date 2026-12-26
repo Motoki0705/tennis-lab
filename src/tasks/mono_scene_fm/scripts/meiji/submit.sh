@@ -45,14 +45,18 @@ elif [[ ${2:-} == e028 ]]; then
 elif [[ ${2:-} == match ]]; then
     # submit.sh plan|submit match drawn MATCH MODEL [undecided-split]
     # submit.sh plan|submit match bodies MATCH RUNTIME [undecided-split]
+    # submit.sh plan|submit match bodies-trial MATCH RUNTIME CLIP
     [[ $1 =~ ^(plan|submit)$ && ${4:-} =~ ^match_[0-9]{3}$ ]] || exit 2
     case "${3:-}" in
         drawn) minutes=30; [[ ${5:-} =~ ^(rtmpose-x|vitpose-h)$ ]] || exit 2 ;;
-        bodies) minutes=60; [[ ${5:-} =~ ^(pytorch|match-build)$ ]] || exit 2 ;;
+        bodies | bodies-trial) minutes=60; [[ ${5:-} =~ ^(pytorch|match-build)$ ]] || exit 2 ;;
         *) exit 2 ;;
     esac
-    rest=("${@:6}")
-    [[ ${#rest[@]} == 0 || ${rest[*]} == undecided-split ]] || exit 2
+    if [[ $3 == bodies-trial ]]; then
+        [[ $# == 6 && $6 =~ ^clip_[0-9]{3}$ ]] || exit 2
+    else
+        [[ $# == 5 || ($# == 6 && $6 == undecided-split) ]] || exit 2
+    fi
     script=match_people.sh
     prior=
     args=("${@:3}")

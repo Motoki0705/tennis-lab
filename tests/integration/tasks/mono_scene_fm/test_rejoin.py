@@ -88,9 +88,8 @@ def test_the_lost_part_comes_back_where_a_camera_leads_over() -> None:
     assert (entry["reason"], entry["cameras"]) == ("bridged", ["cam2"])
 
     # The 3D joints are there too, and nothing is invented in the gap.
-    join = joining([], FPS)
-    rows = identify(views, TIMES, PER_SIDE, join)
-    result = locate(views, rows, TIMES, PER_SIDE, fills=None, join=join)
+    rows = identify(views, TIMES, PER_SIDE, joining([], FPS))
+    result = locate(views, rows, TIMES, PER_SIDE, fills=None, continued=True)
     near = result.order[0]
     valid = result.people.skeleton.valid[near]
     assert valid[2 : FIRST - 2].all() and not valid[FIRST + 2 : BACK - 2].any()
@@ -98,6 +97,27 @@ def test_the_lost_part_comes_back_where_a_camera_leads_over() -> None:
     error = np.linalg.norm(result.people.skeleton.positions[near] - truth, axis=-1)
     assert error[valid].max() < 0.02
     assert not result.people.interpolated_joints[near].any()
+
+
+def test_the_part_stays_when_the_way_is_hidden_later() -> None:
+    """Boxes that are drawn next to the player end the way of the first match."""
+    views = clip(one_camera)
+    rows = identify(views, TIMES, PER_SIDE, joining([], FPS))
+    way = views.detections[2]
+    boxes = way.boxes_xyxy.copy()
+    frames: np.ndarray = np.repeat(np.arange(FRAMES), np.diff(way.frame_offsets))
+    boxes[(frames >= 100) & (frames < 120)] += 300
+    hidden = replace(
+        views, detections=(*views.detections[:2], replace(way, boxes_xyxy=boxes))
+    )
+    after, (entry,) = found(hidden)
+    assert not entry["joined"] and not after[:FIRST].any()
+    for continued in (False, True):
+        result = locate(hidden, rows, TIMES, PER_SIDE, fills=None, continued=continued)
+        valid = result.people.skeleton.valid[result.order[0]]
+        assert valid[2 : FIRST - 2].all() == continued
+        assert (result.rows[0, 0, :FIRST] >= 0).all() == continued
+        assert valid[BACK + 2 : -2].all()
 
 
 def test_a_part_that_no_camera_leads_to_is_only_listed() -> None:

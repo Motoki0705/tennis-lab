@@ -3,6 +3,7 @@
 #   match_people.sh check MATCH MODEL [undecided-split]   is it the model of the boxes?
 #   match_people.sh drawn MATCH MODEL [undecided-split]   skeletons in the drawn boxes
 #   match_people.sh bodies MATCH RUNTIME [undecided-split]   HMR2 and GVHMR
+#   match_people.sh bodies-trial MATCH RUNTIME CLIP       one clip, to compare runtimes
 # data/MATCH of the work root holds the inputs: ``build`` (the output of match_pipeline),
 # ``media`` (the match with its videos), ``ckpt`` (weights, and the engines of this GPU),
 # ``cameras.json``, then ``boxes`` or ``players`` of match_players. ``poses`` is there
@@ -25,6 +26,9 @@ match=(--match "$in/build" --media "$in/media" --cameras "$in/cameras.json")
 case "$what" in
     check | drawn) match+=(--model "${3:?}" --boxes "$in/boxes"); split=${4:-} ;;
     bodies) match+=(--runtime "${3:?}" --players "$in/players"); split=${4:-} ;;
+    bodies-trial)
+        [[ ${4:-} =~ ^clip_[0-9]{3}$ ]] || exit 2
+        match+=(--runtime "$3" --players "$in/players" --clip "$2-$4"); split= ;;
     *) exit 2 ;;
 esac
 # The caller names a match whose split nobody has decided. Nothing here decides it.
@@ -40,4 +44,4 @@ if [[ $what == check ]]; then
     CUDA_VISIBLE_DEVICES='' stage match_poses check "${match[@]}"
     exit
 fi
-through_local_disk "$what" match_poses "$what" "${match[@]}"
+through_local_disk "$what" match_poses "${what%-trial}" "${match[@]}"

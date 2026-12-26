@@ -46,6 +46,17 @@ class LensCamera:
             )[0].reshape(-1, 2)
         return uv, front
 
+    def filmed(self, uv: Array) -> Array:
+        """The reverse of :func:`ideal`."""
+        result: Array = np.full(uv.shape, np.nan)
+        ok = np.isfinite(uv).all(-1)
+        rays = np.linalg.solve(
+            self.pinhole.intrinsic, np.c_[uv[ok], np.ones(ok.sum())].T
+        )
+        eye = PinholeCamera("lens", self.pinhole.intrinsic, np.eye(3), np.zeros(3))
+        result[ok] = LensCamera(eye, self.model, self.k).project(rays.T)[0]
+        return result
+
     def ideal(self, uv: Array) -> Array:
         """Pixels of the same rays without the lens. NaN where the lens is not invertible."""
         result: Array = np.full(uv.shape, np.nan)

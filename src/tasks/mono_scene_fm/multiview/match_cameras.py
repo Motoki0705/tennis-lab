@@ -7,7 +7,8 @@ holds, per clip, how the picture was off the calibration.
 
 Picture minus calibration is taken off once, by :class:`Motion`. It holds the constant
 part too, so it must never be combined with another calibration, and nothing else may
-take a part of it off.
+take a part of it off. If the videos of a match still have the bend of their lenses,
+:class:`Motion` takes that off as well.
 
 The file may also replace the clocks of the pipeline, and name the pictures that a
 recorder wrote twice. After such a picture the frames of that camera come one later than
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypeAlias
 
@@ -34,6 +35,7 @@ from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import load_json, save_json
 
 from ..features.inputs import Row
+from .lens import LensCamera
 from .players import Rows, Views
 from .source import FPS
 
@@ -52,11 +54,15 @@ class Motion:
     ``shift`` [view, own frame, 2] is the same all over the picture. ``turn`` [view, own
     frame, 3] are the radians about x, y and z of a camera without a lens. What it adds
     depends on the place. Points are [n,...,2], with a view and an own frame for each n.
+
+    ``lenses`` holds the views whose videos were filmed through a lens that bends. The
+    turn belongs to the camera without it.
     """
 
     cameras: tuple[PinholeCamera, ...]
     shift: NDArray[np.float64]
     turn: NDArray[np.float64]
+    lenses: Mapping[int, LensCamera] = field(default_factory=dict)
 
     @classmethod
     def none(cls, cameras: tuple[PinholeCamera, ...], frames: int) -> Motion:
@@ -64,7 +70,7 @@ class Motion:
         return cls(cameras, np.zeros((*shape, 2)), np.zeros((*shape, 3)))
 
     def off(self, view: Rows, frame: Rows, uv: NDArray[np.floating]) -> Points:
-        """Picture minus calibration at the points ``uv`` of the picture."""
+        """Picture without its lens minus calibration, at its points ``uv``."""
 
         def each(values: Points) -> Points:
             """One value per n, for the points that belong to it."""
@@ -86,7 +92,8 @@ class Motion:
 
     def held(self, view: Rows, frame: Rows, uv: NDArray[np.floating]) -> Points:
         """Points of the picture as the cameras of the calibration would see them."""
-        result: Points = uv - self.off(view, frame, uv)
+        flat = self._each_lens(LensCamera.ideal, view, uv)
+        result: Points = flat - self.off(view, frame, flat)
         return result
 
     def filmed(self, view: Rows, frame: Rows, uv: NDArray[np.floating]) -> Points:
@@ -95,6 +102,22 @@ class Motion:
         # The turn is below 0.01 rad, so every step leaves less than 1% of the error.
         for _ in range(3):
             result = uv + self.off(view, frame, result)
+        return self._each_lens(LensCamera.filmed, view, result)
+
+    def _each_lens(
+        self,
+        change: Callable[[LensCamera, Points], Points],
+        view: Rows,
+        uv: NDArray[np.floating],
+    ) -> Points:
+        """``uv`` with the points of every view in ``lenses`` changed."""
+        result: Points = np.array(uv, np.float64)
+        for v, lens in self.lenses.items():
+            mine = result[view == v]
+            found = change(lens, mine.reshape(-1, 2)).reshape(mine.shape)
+            if (np.isfinite(mine).all(-1) & np.isnan(found).any(-1)).any():
+                raise ValueError(f"{lens.pinhole.camera_id}: points beyond its lens")
+            result[view == v] = found
         return result
 
 
@@ -165,8 +188,13 @@ def from_solved(path: Path) -> Row:
     record: dict[str, Any] = load_json(path)
     if record["version"] != SOLVED:
         raise ValueError(f"{path}: expected {SOLVED}")
-    if any(c["lens"] != dict(model="none", k=[0.0, 0.0]) for c in record["cameras"]):
-        raise ValueError(f"{path}: the pictures of a match have no lens")
+    lenses = {}
+    for c in record["cameras"]:
+        model, k = c["lens"]["model"], c["lens"]["k"]
+        if model == "radial":
+            lenses[c["camera_id"]] = k
+        elif (model, k) != ("none", [0.0, 0.0]):
+            raise ValueError(f"{path}: unknown lens of {c['camera_id']}: {c['lens']}")
     cameras = [
         PinholeCamera(c["camera_id"], *(np.array(c[k], np.float64) for k in "KRt"))
         for c in record["cameras"]
@@ -183,7 +211,9 @@ def from_solved(path: Path) -> Row:
         motion_sha256=record["motion"]["sha256"],
         calibrated=record["fit"],
     )
-    return document(record["match"], record["picture"], cameras, off, source) | dict(
+    return document(
+        record["match"], record["picture"], cameras, off, source, lenses
+    ) | dict(
         clock=dict(
             offset_sec=clock["offset_sec"],
             rate=clock["rate"],
@@ -231,10 +261,14 @@ def document(
     cameras: Sequence[PinholeCamera],
     off: Mapping[str, list[Row]],
     source: Row,
+    lenses: Mapping[str, Sequence[float]] | None = None,
 ) -> Row:
     """``off`` holds per clip and view either ``px`` or ``turn_deg``, of every ``frame``
     in the row. Without ``frame`` it is one value for the whole clip.
+
+    ``lenses`` holds k1 and k2 (OpenCV) of the cameras whose videos have a lens.
     """
+    bent = {} if lenses is None else lenses
     return dict(
         version=VERSION,
         match=match,
@@ -246,6 +280,7 @@ def document(
                 R=c.rotation.tolist(),
                 t=c.translation.tolist(),
             )
+            | (dict(lens=list(bent[c.camera_id])) if c.camera_id in bent else {})
             for c in cameras
         ],
         off=off,
@@ -277,6 +312,11 @@ class MatchCameras:
             PinholeCamera(c["camera_id"], *(np.array(c[k], np.float64) for k in "KRt"))
             for c in record["cameras"]
         )
+        self.lenses = {
+            v: LensCamera(self.cameras[v], "radial", (c["lens"][0], c["lens"][1]))
+            for v, c in enumerate(record["cameras"])
+            if "lens" in c
+        }
         self.record = record["off"]
         # Without clocks of its own the file leaves those of the pipeline in use.
         self.clock: Row | None = record.get("clock")
@@ -285,11 +325,13 @@ class MatchCameras:
         rows = self.record[clip]
         if len(rows) != len(self.cameras):
             raise ValueError(f"{clip}: expected {len(self.cameras)} cameras")
-        found = Motion.none(self.cameras, frames)
+        found = replace(Motion.none(self.cameras, frames), lenses=self.lenses)
         for v, row in enumerate(rows):
             if ("px" in row) == ("turn_deg" in row):
                 raise ValueError(f"{clip}: expected either px or turn_deg")
             if "px" in row:
+                if v in self.lenses:
+                    raise ValueError(f"{clip}: px do not tell on which side of a lens")
                 found.shift[v] = every_frame(row, "px", frames)
             else:
                 found.turn[v] = np.radians(every_frame(row, "turn_deg", frames))

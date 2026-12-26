@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
+from functools import partial
 from itertools import permutations
 from pathlib import Path
 from typing import Any, TypeAlias, cast
@@ -284,10 +285,13 @@ def identify(
     per_side: tuple[int, int],
     join: Join | None = None,
     like: Rows | None = None,
+    *,
+    continued: bool = False,
 ) -> Rows:
     """First pass. Returns detector rows [player,view,own frame], -1 when absent.
 
     The players come in the order of ``like``, of an earlier match of the same views.
+    If a ``join`` ``continued`` them there, tracks are joined as in ``like`` again.
     """
     frames = views.source.num_frames
     shift = whole_shifts(view_frame)
@@ -310,6 +314,11 @@ def identify(
             )
         )
     detections, poses = zip(*tables, strict=True)
+    if continued:
+        if like is None or join is not None:
+            raise ValueError("Expected the match to follow, and no other join")
+        owners = zip(owners_of(views, like), taken, strict=True)
+        join = rejoin.of_owners([owner[use] for owner, use in owners], FPS)
     people = tracked(views.source, views.cameras, detections, poses, per_side, join)
     result: Rows = np.full((sum(per_side), len(shift), frames), -1, np.int64)
     for player, index in enumerate(player_order(people)):
@@ -428,6 +437,17 @@ def synchronize(
     return tuple(detections), tuple(poses), owners
 
 
+def owners_of(views: Views, rows: Rows) -> list[Rows]:
+    """[view][detection] the player in ``rows`` [player,view,own frame], or -1."""
+    owners: list[Rows] = []
+    for v, detection in enumerate(views.detections):
+        owner: Rows = np.full(len(detection.boxes_xyxy), -1, np.int64)
+        for player, own in enumerate(rows[:, v]):
+            owner[own[own >= 0]] = player
+        owners.append(owner)
+    return owners
+
+
 def by_owner(
     people: PlayerInputs, owners: Sequence[Rows]
 ) -> tuple[list[int], NDArray[np.bool_]]:
@@ -479,33 +499,39 @@ def locate(
     per_side: tuple[int, int],
     *,
     fills: filling.Drawn | None,
-    join: Join | None = None,
+    continued: bool = False,
 ) -> Tracked:
     """``chosen`` only tells which detections to compare for left and right, and the
     order of the players of one side.
 
     ``fills`` are the skeletons that the pose model read in drawn boxes. Without them
-    nothing is added, not even what the match of the views finds. ``join`` as in
-    :func:`tracked`, for the match of the views. The triangulation at the end follows it.
+    nothing is added, not even what the match of the views finds. ``continued`` is for
+    ``chosen`` made with a ``join`` of :func:`identify`. Every match here follows it:
+    the boxes that are added would hide the way on which a camera leads over.
     """
     shift = whole_shifts(view_frame)
     model, scores = joint_scores(p.model_identity for p in views.poses)
     rule = handedness.Rule(scores.torso)
+    match = partial(
+        identify, view_frame=view_frame, per_side=per_side, continued=continued
+    )
     added = None
     if fills is not None:
         # One more match of the views, only to see what each camera alone left out.
         first = handedness.consistent(views, chosen, shift, rule)
-        matched = identify(first.views, view_frame, per_side, join, chosen)
+        matched = match(first.views, like=chosen)
         added = filling.complete(
             views, chosen, matched, fills, shift, rule, filling.RULE
         )
         views, chosen = added.extended.views, added.rows
     sides = handedness.consistent(views, chosen, shift, rule)
     views = sides.views
-    rows = identify(views, view_frame, per_side, join, chosen)
+    rows = match(views, like=chosen)
     disputed = np.zeros_like(rows, np.bool_)
     while True:
-        result = _second_pass(views, rows, sides, view_frame, scores, per_side, join)
+        result = _second_pass(
+            views, rows, sides, view_frame, scores, per_side, continued
+        )
         order, taken = by_owner(result.people, result.owners)
         if not taken.any():
             break
@@ -548,7 +574,7 @@ def _second_pass(
     view_frame: NDArray[np.float64],
     scores: JointScores,
     per_side: tuple[int, int],
-    join: Join | None,
+    continued: bool,
 ) -> _Second:
     """The players of ``rows`` alone, at the instants of cam0's frames."""
     at = [
@@ -576,7 +602,7 @@ def _second_pass(
     untold = on_own_clocks(sides.undecided, whole_shifts(view_frame))
     read = present & (sides.undecided[:, None] | ~reading(untold, view_frame))
     detections, poses, owners = synchronize(views, rows, view_frame, read)
-    again = None if join is None else rejoin.of_owners(owners, FPS)
+    again = rejoin.of_owners(owners, FPS) if continued else None
     people = tracked(views.source, views.cameras, detections, poses, per_side, again)
     return _Second(people, owners, centres, undecided, untold)
 

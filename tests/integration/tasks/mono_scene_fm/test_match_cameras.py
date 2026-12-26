@@ -19,6 +19,7 @@ from src.tasks.mono_scene_fm.multiview import (
     placement,
 )
 from src.tasks.mono_scene_fm.multiview.filling import Drawn
+from src.tasks.mono_scene_fm.multiview.lens import LensCamera
 from src.tasks.mono_scene_fm.multiview.match_cameras import (
     MatchCameras,
     Motion,
@@ -126,11 +127,25 @@ def test_the_motion_is_taken_off_once(tmp_path: Path) -> None:
     assert plain.views is plain.pictures and not plain.motion.shift.any()
 
 
-def test_a_turn_is_taken_off_where_the_point_lies() -> None:
-    """A camera that turned by less than 0.2 degrees, against its projection."""
+LENS = (-0.029, 0.026)
+
+
+@pytest.mark.parametrize("bend", [None, LENS])
+def test_a_turn_is_taken_off_where_the_point_lies(
+    bend: tuple[float, float] | None,
+) -> None:
+    """A camera that turned by less than 0.2 degrees, against its projection.
+
+    Its lens stays with the picture, so the ray turns before it is bent.
+    """
     rng = np.random.default_rng(1)
     turn = rng.uniform(-0.003, 0.003, (3, FRAMES, 3))
-    motion = Motion(cameras(), np.zeros((3, FRAMES, 2)), turn)
+    lenses = (
+        {}
+        if bend is None
+        else {v: LensCamera(c, "radial", bend) for v, c in enumerate(cameras())}
+    )
+    motion = Motion(cameras(), np.zeros((3, FRAMES, 2)), turn, lenses)
     points = joints(np.zeros(1))[0].reshape(-1, 3)
     size = 0.0
     for v, camera in enumerate(cameras()):
@@ -144,7 +159,8 @@ def test_a_turn_is_taken_off_where_the_point_lies() -> None:
                 rotation=by @ camera.rotation,
                 translation=by @ camera.translation,
             )
-            seen.append(turned.project(points)[0])
+            lens = LensCamera(turned, "radial", bend or (0.0, 0.0))
+            seen.append(lens.project(points)[0])
         filmed, view = np.stack(seen), np.full(2, v)
         size = max(size, np.abs(filmed - still).max())
         np.testing.assert_allclose(motion.held(view, frame, filmed), still, atol=0.02)
@@ -256,6 +272,44 @@ def solved_file(root: Path, views: Views, digest: str, **changed: Any) -> Path:
     path = root / "calibration.json"
     path.write_text(json.dumps(record))
     return path
+
+
+def test_a_solved_calibration_brings_its_lenses(tmp_path: Path) -> None:
+    """Without one, neither the file nor the points know of lenses."""
+    views = observations(missing=(-1, -1))
+    path = solved_file(tmp_path, views, "")
+    plain, record = from_solved(path), json.loads(path.read_text())
+    assert not any("lens" in c for c in plain["cameras"])
+    record["cameras"][1]["lens"] = dict(model="radial", k=LENS, meaning="as filmed")
+    path.write_text(json.dumps(record))
+    made = from_solved(path)
+    assert [c.get("lens") for c in made["cameras"]] == [None, list(LENS), None]
+
+    file = tmp_path / "cameras.json"
+    clip = np.arange(FRAMES)
+    view: np.ndarray = np.repeat([0, 1, 2], FRAMES // 3)
+    uv = np.random.default_rng(2).uniform(0, 1080, (FRAMES, 4, 2)).astype(np.float32)
+    uv[:, 3] = np.nan
+    found = []
+    for row in (plain, made):
+        file.write_text(json.dumps(row))
+        motion = MatchCameras(file, "match_007").motion("clip_000", FRAMES)
+        found.append(motion.held(view, clip, uv))
+        back = motion.filmed(view, clip, found[-1])
+        np.testing.assert_allclose(back, uv, atol=1e-6)
+    np.testing.assert_array_equal(found[0], uv - motion.off(view, clip, uv))
+    np.testing.assert_array_equal(found[0][view != 1], found[1][view != 1])
+    assert np.nanmax(np.abs(found[0] - found[1])[view == 1]) > 2
+
+    file.write_text(
+        json.dumps(made | dict(off=dict(clip_000=[dict(px=[1.0, 0.0])] * 3)))
+    )
+    with pytest.raises(ValueError, match="on which side of a lens"):
+        MatchCameras(file, "match_007").motion("clip_000", FRAMES)
+    record["cameras"][1]["lens"] = dict(model="fisheye", k=LENS)
+    path.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match="unknown lens of cam1"):
+        from_solved(path)
 
 
 def test_a_solved_calibration_brings_turns_and_clocks(tmp_path: Path) -> None:
