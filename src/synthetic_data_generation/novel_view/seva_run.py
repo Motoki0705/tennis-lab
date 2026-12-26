@@ -26,9 +26,35 @@ from src.synthetic_data_generation.novel_view.sources import SEVA_COMMIT
 WIDTH, HEIGHT = 1024, 576
 SEED, STEPS = 42, 50
 FRAMES = 21
+TRIAL_GAINS = {"baseline": 1.0, "small-angle": 1.35}
 
 
-def inputs_for_seva(folder: Path) -> tuple[Tensor, Tensor, Tensor, float]:
+def trial_cases(inputs: Path, trial: str) -> list[Path]:
+    """Check the frozen camera pairs before fetching the weights."""
+    if trial not in TRIAL_GAINS:
+        raise ValueError(f"Unknown trial {trial}")
+    cases = sorted(inputs.iterdir())
+    if [p.name for p in cases] != [f"B0{i}-{j}" for i in range(4) for j in range(2)]:
+        raise ValueError("Expected the eight registered pairs")
+    selected = []
+    for folder in cases:
+        scene = json.loads((folder / "scene.json").read_text())
+        (ref,) = scene["contexts"]
+        (target,) = scene["targets"]
+        rotation = np.asarray(ref["c2w"])[:3, :3].T @ np.asarray(target["c2w"])[:3, :3]
+        cosine = (np.trace(rotation) - 1) / 2
+        small = folder.name.endswith("-0")
+        expected = 8 if small else 21
+        if not math.isclose(math.degrees(math.acos(cosine)), expected, abs_tol=0.1):
+            raise ValueError(f"Unexpected camera angle for {folder.name}")
+        if trial == "baseline" or small:
+            selected.append(folder)
+    return selected
+
+
+def inputs_for_seva(
+    folder: Path, trial: str = "baseline"
+) -> tuple[Tensor, Tensor, Tensor, float, float]:
     spec = json.loads((folder / "scene.json").read_text())
     (ref,) = spec["contexts"]
     (target,) = spec["targets"]
@@ -57,9 +83,10 @@ def inputs_for_seva(folder: Path) -> tuple[Tensor, Tensor, Tensor, float]:
         and baseline > 1e-4
     ):
         raise ValueError("Need a finite positive reference depth and camera baseline")
-    # Upstream divides by half the baseline for two views. Our scale fixes one
-    # depth unit at two model units, independent of how far the camera moved.
-    return images, poses, k, baseline / depth
+    # Upstream divides by half the baseline for two views. Only the model's
+    # translation scale changes, leaving the physical target pose untouched.
+    base_scale = baseline / depth
+    return images, poses, k, base_scale, base_scale * TRIAL_GAINS[trial]
 
 
 def select_target(samples: Tensor, frames: int) -> Tensor:
@@ -231,16 +258,18 @@ def padded_conditions(
     return dict(conditions)
 
 
-def generate(folder: Path, components: tuple[Any, ...]) -> tuple[Image.Image, float]:
+def generate(
+    folder: Path, components: tuple[Any, ...], trial: str
+) -> tuple[Image.Image, float, float]:
     api, model, ae, clip, denoiser = components
-    images, poses, k, scale = inputs_for_seva(folder)
+    images, poses, k, base_scale, scale = inputs_for_seva(folder, trial)
     api.seed_everything(SEED)
     conditions = padded_conditions(api, images.to("cuda"), poses, k, scale)
     (sampler,) = api.create_samplers(1, denoiser.discretization, [FRAMES], STEPS, 1.2)
     samples = api.do_sample(
         model, ae, clip, denoiser, sampler, conditions, HEIGHT, WIDTH, 4, 8, FRAMES, 2.0
     )
-    return target_rgb(samples, FRAMES), scale
+    return target_rgb(samples, FRAMES), base_scale, scale
 
 
 def check_attention() -> None:
@@ -257,9 +286,10 @@ def check_attention() -> None:
     print("T4 SDPA efficient attention verified", flush=True)
 
 
-def run(work: Path, output: Path) -> None:
+def run(work: Path, output: Path, trial: str) -> None:
     check_device(torch.cuda.get_device_name(), torch.cuda.get_device_capability())
     check_attention()
+    cases = trial_cases(work / "inputs", trial)
     output.mkdir(parents=True, exist_ok=True)
     assets = work / "weights"
     root = work / "upstream"
@@ -270,6 +300,9 @@ def run(work: Path, output: Path) -> None:
     components = initialize(assets)
     torch.cuda.synchronize()
     info = {
+        "trial": trial,
+        "camera_scale_gain": TRIAL_GAINS[trial],
+        "cases": [p.name for p in cases],
         "seed": SEED,
         "steps": STEPS,
         "cfg": 2.0,
@@ -311,19 +344,20 @@ def run(work: Path, output: Path) -> None:
         flush=True,
     )
     del recon, frames
-    severe = []
-    for folder in sorted((work / "inputs").iterdir()):
+    severe: list[bool] = []
+    for folder in cases:
         target = output / f"{folder.name}.png"
         if target.exists():
             raise FileExistsError(target)
         print(json.dumps({"starting": folder.name, **memory()}), flush=True)
         torch.cuda.reset_peak_memory_stats()
         start = time.monotonic()
-        image, scale = generate(folder, components)
+        image, base_scale, scale = generate(folder, components, trial)
         torch.cuda.synchronize()
         result = {
             "id": folder.name,
             "seconds": time.monotonic() - start,
+            "base_scale": base_scale,
             "scale": scale,
             "clipped_fraction": clipped_fraction(image),
             **memory(),
@@ -333,11 +367,11 @@ def run(work: Path, output: Path) -> None:
         tmp.replace(target)
         (output / f"{folder.name}.json").write_text(json.dumps(result, indent=2))
         print(json.dumps(result), flush=True)
-        if folder.name in ("B00-0", "B00-1"):
+        if len(severe) < 2:
             severe.append(clipped_fraction(image) >= 0.40)
             if severe == [True, True]:
                 raise RuntimeError(
-                    "Exploration stop: both B00 targets are severely clipped"
+                    "Exploration stop: both initial targets are severely clipped"
                 )
 
 
@@ -345,5 +379,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--trial", choices=tuple(TRIAL_GAINS), default="baseline")
     args = parser.parse_args()
-    run(args.work.resolve(), args.output)
+    run(args.work.resolve(), args.output, args.trial)

@@ -100,8 +100,13 @@ def test_seva_single_reference_keeps_relative_distance_and_masks_target(
     Image.new("RGB", (1024, 576), "red").save(tmp_path / "reference.png")
     Image.new("RGB", (1024, 576), "black").save(tmp_path / "target.png")
     (tmp_path / "scene.json").write_text(json.dumps(spec))
-    images, poses, intrinsics, scale = inputs_for_seva(tmp_path)
+    images, poses, intrinsics, base, scale = inputs_for_seva(tmp_path)
     assert scale == pytest.approx(0.25)
+    assert base == scale
+    rgb, c2w, k_scaled, original, scaled = inputs_for_seva(tmp_path, "small-angle")
+    assert original == base
+    assert scaled == pytest.approx(0.3375)
+    assert rgb.equal(images) and c2w.equal(poses) and k_scaled.equal(intrinsics)
     assert poses[1, :, 3].tolist() == [3, 4, 0]
     assert images[0, :, 0, 0].tolist() == [1, -1, -1]
     assert images[1].min().item() == 1
@@ -110,6 +115,42 @@ def test_seva_single_reference_keeps_relative_distance_and_masks_target(
     (tmp_path / "scene.json").write_text(json.dumps(spec))
     with pytest.raises(ValueError, match="baseline"):
         inputs_for_seva(tmp_path)
+
+
+def test_trial_checks_both_camera_groups_and_runs_only_registered_cases(
+    tmp_path: Path,
+) -> None:
+    from src.synthetic_data_generation.novel_view.seva_run import trial_cases
+
+    for venue in range(4):
+        for j, angle in enumerate((8, 21)):
+            folder = tmp_path / f"B0{venue}-{j}"
+            folder.mkdir()
+            a = np.deg2rad(angle)
+            target = np.eye(4)
+            target[:2, :2] = [[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]
+            scene = {
+                "contexts": [{"c2w": np.eye(4).tolist()}],
+                "targets": [{"c2w": target.tolist()}],
+            }
+            (folder / "scene.json").write_text(json.dumps(scene))
+
+    assert len(trial_cases(tmp_path, "baseline")) == 8
+    assert [p.name for p in trial_cases(tmp_path, "small-angle")] == [
+        "B00-0",
+        "B01-0",
+        "B02-0",
+        "B03-0",
+    ]
+    with pytest.raises(ValueError, match="Unknown trial"):
+        trial_cases(tmp_path, "invalid")
+    wrong = tmp_path / "B00-0" / "scene.json"
+    wrong.write_bytes((tmp_path / "B00-1" / "scene.json").read_bytes())
+    with pytest.raises(ValueError, match="angle"):
+        trial_cases(tmp_path, "small-angle")
+    wrong.parent.rename(tmp_path / "extra")
+    with pytest.raises(ValueError, match="eight"):
+        trial_cases(tmp_path, "small-angle")
 
 
 def test_rgb_export_rejects_unusable_samples() -> None:
