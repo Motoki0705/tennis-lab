@@ -13,6 +13,8 @@ import torch
 from torch import Tensor
 from torch.nn.functional import pixel_shuffle
 
+TRAIN_CASES = tuple(f"B0{i}-train-{j}" for i in range(2) for j in range(2))
+
 
 def ray_samples(poses: Tensor, k: Tensor, xy: Tensor) -> Tensor:
     """Analytic unit directions and line moments in the reference frame, metres."""
@@ -86,7 +88,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", type=Path)
     parser.add_argument("upstream", type=Path)
-    parser.add_argument("--web", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--web", action="store_true")
+    mode.add_argument("--train-probe", action="store_true")
     args = parser.parse_args()
     check_device(torch.cuda.get_device_name(), torch.cuda.get_device_capability())
     seva = load_source(
@@ -98,9 +102,11 @@ if __name__ == "__main__":
         "a33716f690c554f110f668252e685c2387e1c4c53ac99b0fd6188660ac5b97bf",
     )
     cases = sorted(args.inputs.glob("*/scene.json"))
-    expected = (
-        ["W00"] if args.web else [f"B0{i}-{j}" for i in range(4) for j in range(2)]
-    )
+    expected = [f"B0{i}-{j}" for i in range(4) for j in range(2)]
+    if args.web:
+        expected = ["W00"]
+    if args.train_probe:
+        expected = list(TRAIN_CASES)
     if [p.parent.name for p in cases] != expected:
         raise ValueError("Missing or extra case")
     print(json.dumps({p.parent.name: compare(p, seva, viewnext) for p in cases}))

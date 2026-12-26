@@ -289,11 +289,7 @@ def check_attention() -> None:
     print("T4 SDPA efficient attention verified", flush=True)
 
 
-def run(work: Path, output: Path, trial: str) -> None:
-    check_device(torch.cuda.get_device_name(), torch.cuda.get_device_capability())
-    check_attention()
-    cases = trial_cases(work / "inputs", trial)
-    output.mkdir(parents=True, exist_ok=True)
+def setup_models(work: Path) -> tuple[tuple[Any, ...], float]:
     assets = work / "weights"
     root = work / "upstream"
     fetch_weights(assets)
@@ -302,6 +298,15 @@ def run(work: Path, output: Path, trial: str) -> None:
     start = time.monotonic()
     components = initialize(assets)
     torch.cuda.synchronize()
+    return components, time.monotonic() - start
+
+
+def run(work: Path, output: Path, trial: str) -> None:
+    check_device(torch.cuda.get_device_name(), torch.cuda.get_device_capability())
+    check_attention()
+    cases = trial_cases(work / "inputs", trial)
+    output.mkdir(parents=True, exist_ok=True)
+    components, load_seconds = setup_models(work)
     info = {
         "trial": trial,
         "camera_scale_gain": TRIAL_GAINS[trial],
@@ -311,7 +316,7 @@ def run(work: Path, output: Path, trial: str) -> None:
         "cfg": 2.0,
         "cfg_min": 1.2,
         "commit": SEVA_COMMIT,
-        "load_seconds": time.monotonic() - start,
+        "load_seconds": load_seconds,
         "load_memory": memory(),
         "frames": FRAMES,
         "padding": "last",

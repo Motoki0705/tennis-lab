@@ -28,11 +28,20 @@ case "$*" in
         digest=3f38b603b53afc719258f89cc61fbf02ae546a4a086675c30dbf4d11a10d5526
         ray_args=(--web)
         ;;
+    "--train-probe")
+        dataset=court-nvs-i5058-ft-probe-v1
+        digest=f1767f1af654ba067cb9dfec0dcb8799e716071ee10fc0527f74905ecbb5fb8d
+        ray_args=(--train-probe)
+        ;;
     *) echo "Unexpected trial arguments" >&2; exit 2 ;;
 esac
 .agents/skills/tennis-drive/scripts/drive.py download \
     "data/synthetic_data_generation/$dataset/inputs.tar" "$work/inputs.tar"
 echo "$digest  $work/inputs.tar" | sha256sum -c -
-mkdir "$work/inputs"
-tar -xf "$work/inputs.tar" -C "$work/inputs"
+if [[ "$*" == "--train-probe" ]]; then
+    tar -xf "$work/inputs.tar" -C "$work"
+else
+    mkdir "$work/inputs"
+    tar -xf "$work/inputs.tar" -C "$work/inputs"
+fi
 PYTHONPATH="$work" .venv/bin/python -m src.synthetic_data_generation.novel_view.camera_check "$work/inputs" "$work" "${ray_args[@]}"

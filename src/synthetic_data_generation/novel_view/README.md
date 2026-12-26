@@ -42,3 +42,23 @@ git -C "$VIEWNEXT" archive --format=tar 15568e71b1a188d24212b555874e6ac6c6a45182
 ## 実写真の単発検証
 
 `--trial web` では [W00 の出典・校正と判定条件](../../../knowledge/research/5058-court-nvs/experiments/E001.md) に従い、別の入力アーカイブ `data/synthetic_data_generation/court-nvs-i5058-w00-v1/inputs.tar` を使う。収録するのは W00 の参照画像1枚とカメラ条件だけ。推定したカメラ条件の検証は既知カメラの8組と分ける。推論は基準の並進尺度、参照の VAE 復元も W00 を使う。写真とそのサイズ変更版には [KeepActive.com.au](https://keepactive.com.au/) の[出典と利用条件](https://commons.wikimedia.org/wiki/File:Empty_clay_tennis_court_in_Melbourne_Australia_looking_down_the_middle.jpg)を添える。
+
+## E003 の学習動作確認
+
+[実験条件と採否](../../../knowledge/research/5058-court-nvs/experiments/E003.md) に従い、B00 と B01 の train だけを含む専用アーカイブを作る。通常の推論用アーカイブは変更しない。画像とカメラは `inputs` に、目標画像とペア情報は `supervision` に分ける。
+
+```bash
+d=outputs/i5058/ft-probe-v1
+.venv/bin/python -m src.synthetic_data_generation.novel_view.prepare --train-probe --output "$d"
+tar --sort=name --mtime='UTC 2020-01-01' --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX -C "$d" -cf "$d/inputs.tar" inputs supervision
+```
+
+Drive の `data/synthetic_data_generation/court-nvs-i5058-ft-probe-v1/inputs.tar` が入力になる。アーカイブの照合、実機の光線検査、学習データの照合に成功すると、固定した SEVA に教師あり更新を行う。新規の T4 と未使用の出力先で次のように実行する。
+
+```bash
+out=outputs/synthetic_data_generation/train/i5058-seva/e003-a01
+.agents/skills/tennis-colab/scripts/colab.py exec "$session" --job e003-a01 --persist "$out" \
+  --script src/synthetic_data_generation/novel_view/seva_colab.sh -- "$out" --train-probe
+```
+
+学習の各ステップは `step-*.json` に記録する。更新した層の重みだけを `camera.safetensors` に保存し、元の値に戻してから保存済みの重みを読み込む。出力の照合後にだけ `training.json` を作る。オプティマイザを含む学習再開用ファイルや精度評価用の生成画像はこの動作確認では保存しない。

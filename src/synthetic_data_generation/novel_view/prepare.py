@@ -1,4 +1,4 @@
-"""Export paired, distortion-free Court V3 views. Only inputs/ goes to the GPU."""
+"""Export paired Court V3 views. Only the explicit train split exports supervision."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from src.utils.schema.court import STANDARD_COURT_CONFIG, court_keypoints_3d
 Array: TypeAlias = NDArray[np.float64]
 Record = dict[str, Any]
 SIZE = (1024, 576)
+TRAIN_PAIRS = {"B00": [(51, 52), (10, 12)], "B01": [(84, 86), (135, 140)]}
 
 
 def pixel_intrinsics(
@@ -57,9 +58,10 @@ def project(world: Array, camera: Array, k: Array) -> tuple[Array, Array]:
     return uv, local[:, 2]
 
 
-def check_pair(a: Record, b: Record) -> None:
-    if a["split"] != "validation" or b["split"] != "validation":
-        raise ValueError("Only validation pairs are allowed")
+def check_pair(a: Record, b: Record, *, training: bool = False) -> None:
+    required = "train" if training else "validation"
+    if a["split"] != required or b["split"] != required:
+        raise ValueError(f"Only {required} pairs are allowed")
     if a["sample_id"] == b["sample_id"]:
         raise ValueError("Require distinct views")
     left, right = (s["target_court"]["binding"] for s in (a, b))
@@ -119,8 +121,12 @@ def view(record: Record) -> tuple[Record, Record]:
     }
 
 
-def prepare(root: Path, output: Path) -> None:
+def prepare(root: Path, output: Path, *, training: bool = False) -> None:
     plan = json.loads(Path(__file__).with_name("pairs.json").read_text())
+    if training:
+        plan = {
+            name: ("train", plan[name][1], pairs) for name, pairs in TRAIN_PAIRS.items()
+        }
     output.mkdir(parents=True, exist_ok=False)
     rows = []
     for name, (split, checksum, pairs) in plan.items():
@@ -133,7 +139,7 @@ def prepare(root: Path, output: Path) -> None:
             raise ValueError(f"Unpinned dataset {name}")
         for i, (a, b) in enumerate(pairs):
             first, second = store.record(a), store.record(b)
-            check_pair(first, second)
+            check_pair(first, second, training=training)
             source, ref = view(first)
             target, gt = view(second)
             translation = float(
@@ -143,10 +149,10 @@ def prepare(root: Path, output: Path) -> None:
             )
             if translation < 0.8:
                 raise ValueError("Expected camera displacement of at least 0.8 m")
-            key = f"{name}-{i}"
+            key = f"{name}-{'train-' if training else ''}{i}"
             inputs = output / "inputs" / key
             inputs.mkdir(parents=True)
-            truth = output / "truth" / key
+            truth = output / ("supervision" if training else "truth") / key
             truth.mkdir(parents=True)
             for index, record, path in (
                 (a, first, inputs / "reference.png"),
@@ -177,7 +183,7 @@ def prepare(root: Path, output: Path) -> None:
                     },
                 }
             )
-    (output / "truth" / "manifest.json").write_text(
+    (output / ("supervision" if training else "truth") / "manifest.json").write_text(
         json.dumps(rows, indent=2, allow_nan=False) + "\n"
     )
 
@@ -188,5 +194,6 @@ if __name__ == "__main__":
         "--root", type=Path, default=Path("data/synthetic_data_generation/scenes")
     )
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--train-probe", action="store_true")
     args = parser.parse_args()
-    prepare(args.root, args.output)
+    prepare(args.root, args.output, training=args.train_probe)

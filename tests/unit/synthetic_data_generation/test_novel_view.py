@@ -44,6 +44,14 @@ def test_pair_must_be_same_target_and_distinct_validation_images() -> None:
     }
     second = {**first, "sample_id": "b"}
     check_pair(first, second)
+    train_a = {**first, "split": "train"}
+    train_b = {**second, "split": "train"}
+    check_pair(train_a, train_b, training=True)
+    with pytest.raises(ValueError, match="validation"):
+        check_pair(train_a, train_b)
+    for other in ("validation", "test"):
+        with pytest.raises(ValueError, match="train"):
+            check_pair(train_a, {**train_b, "split": other}, training=True)
     with pytest.raises(ValueError, match="validation"):
         check_pair(first, {**second, "split": "test"})
     with pytest.raises(ValueError, match="distinct"):
@@ -267,3 +275,94 @@ def test_source_archive_digest_is_checked_before_extraction(tmp_path: Path) -> N
     with pytest.raises(ValueError, match="SHA-256"):
         extract_archive(archive, tmp_path / "out", "0" * 64, "0" * 40)
     assert not (tmp_path / "out").exists()
+
+
+def test_ft_keeps_truth_out_of_reference_and_reference_out_of_loss() -> None:
+    import torch
+
+    from src.synthetic_data_generation.novel_view.seva_train_probe import (
+        conditioning,
+        target_loss,
+    )
+
+    ref = torch.ones(1, 4, 3, 2)
+    rays = torch.arange(21 * 6 * 3 * 2, dtype=torch.float32).view(21, 6, 3, 2)
+    ctx = conditioning(ref, torch.ones(1, 1024), rays)
+    assert ctx["concat"][:, 0, 0, 0].tolist() == [1] + [0] * 20
+    assert torch.equal(ctx["concat"][:, 1:], rays)
+    assert torch.equal(ctx["dense_vector"], rays)
+    assert torch.equal(ctx["replace"][0, :4], ref[0])
+    assert torch.all(ctx["replace"][0, 4] == 1)
+    assert torch.count_nonzero(ctx["replace"][1:]) == 0
+    with pytest.raises(ValueError, match="feature"):
+        conditioning(ref, torch.ones(2, 1024), rays)
+    prediction = torch.full((21, 4, 3, 2), 3.0)
+    prediction[0] = 200
+    prediction.requires_grad_(True)
+    loss = target_loss(prediction, ref, torch.tensor(2.0))
+    assert loss.item() == 1
+    loss.backward()
+    assert not prediction.grad[0].any()
+    assert prediction.grad[1:].gt(0).all()
+
+
+def test_ft_checkpoint_rejects_bad_tensor_before_mutating_any_weights() -> None:
+    import torch
+
+    from src.synthetic_data_generation.novel_view.seva_train_probe import (
+        restore,
+        snapshot,
+    )
+
+    params = {k: torch.nn.Parameter(torch.ones(2)) for k in ["left", "right"]}
+    frozen = snapshot(params)
+    for bad in (
+        torch.ones(3),
+        torch.ones(2, dtype=torch.float64),
+        torch.tensor([1.0, torch.nan]),
+    ):
+        with pytest.raises(ValueError, match="Bad camera"):
+            restore(params, {"left": torch.zeros(2), "right": bad})
+        assert torch.equal(params["left"], frozen["left"])
+    for keys in (["left"], ["left", "right", "other"]):
+        with pytest.raises(ValueError, match="names"):
+            restore(params, {k: torch.zeros(2) for k in keys})
+    restore(params, {k: torch.zeros(2) for k in params})
+    assert not params["left"].any()
+    restore(params, frozen)
+    assert params["left"].sum().item() == 2
+
+
+def test_camera_gradients_reach_checkpointed_layer_after_frozen_prefix() -> None:
+    import torch
+
+    from src.synthetic_data_generation.novel_view.seva_train_probe import (
+        CheckpointBlock,
+        trainable_parameters,
+    )
+
+    class Block(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.dense_emb_layers = torch.nn.Sequential(torch.nn.Conv2d(6, 2, 1))
+
+        def forward(self, x: torch.Tensor, dense_emb: torch.Tensor) -> torch.Tensor:
+            return x + self.dense_emb_layers(dense_emb)
+
+    model = torch.nn.Module()
+    model.output_blocks = torch.nn.ModuleList(
+        [torch.nn.Sequential(Block()) for _ in range(12)]
+    )
+    params = trainable_parameters(model)
+    assert len(params) == 6
+    x = torch.zeros(1, 2, 3, 3)
+    for index in (9, 10, 11):
+        x = CheckpointBlock(model.output_blocks[index][0])(
+            x, dense_emb=torch.ones(1, 6, 3, 3)
+        )
+    x.sum().backward()
+    for name, p in model.named_parameters():
+        if name in params:
+            assert p.grad is not None and p.grad.gt(0).all()
+        else:
+            assert not p.requires_grad and p.grad is None
