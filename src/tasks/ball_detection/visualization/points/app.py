@@ -15,6 +15,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from src.tasks.base.visualization.detection.web import STATIC as PLAYER
+
 from .catalog import Catalog, Entry, Recording
 from .export import archive
 from .media import Movie, download, fingerprint
@@ -22,7 +24,6 @@ from .review import Conflict, Edit, Journal
 
 LOG = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
-PLAYER = Path(__file__).parents[3] / "base" / "visualization" / "detection" / "static"
 
 
 class Editor:
