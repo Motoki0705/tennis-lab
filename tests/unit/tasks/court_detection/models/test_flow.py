@@ -96,6 +96,13 @@ def test_feedback_inputs_and_velocity_gradients(
     _, losses = model.training_estimate(batch, step=0)
     assert ("reprojection" in losses) == (mode == "calibration")
     torch.stack(list(losses.values())).sum().backward()
+    missing = [
+        name
+        for name, param in model.named_parameters()
+        if param.requires_grad
+        and (param.grad is None or not param.grad.isfinite().all())
+    ]
+    assert not missing
     branches = [model.point_embedding, model.line_embedding, *model.heads.values()]
     if views:
         branches.extend([*model.fusion, model.cross])

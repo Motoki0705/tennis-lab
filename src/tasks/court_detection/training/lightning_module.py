@@ -651,9 +651,14 @@ class CourtDetectionLightningModule(BaseLightningModule):
 
     def on_after_backward(self) -> None:
         if self.flow_smoke:
-            if not gradient_finite_status(self.model.parameters()):
+            failed = [
+                name
+                for name, param in self.model.named_parameters()
+                if param.requires_grad and not gradient_finite_status((param,))
+            ]
+            if failed:
                 raise FloatingPointError(
-                    "Court flow smoke found missing or nonfinite gradients."
+                    f"Court flow smoke found missing or nonfinite gradients: {failed}."
                 )
             print("Court flow smoke: all trainable gradients present and finite.")
         if not (self.consistency_instrumented or self._matrix_evidence_enabled()):

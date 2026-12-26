@@ -127,6 +127,8 @@ class CourtFlowModel(CourtHierarchicalModel):
         super().__init__(config, target_bundle)
         if self.encoder.train_mode != "frozen" or self.encoder.lora_enabled:
             raise ValueError("Court flow requires a frozen DINOv3 encoder.")
+        # DPT keeps this unused skip solely for state-dict compatibility.
+        self.decoder.fusion_blocks[-1].skip_block.requires_grad_(False)
         self.flow = flow
         self.overlay_encoder = CourtDINOv3ExecutionBoundary(frozen_backbone=True)
         self.overlay_encoder.bind_model(self)
