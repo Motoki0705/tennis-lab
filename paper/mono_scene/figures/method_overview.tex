@@ -1,0 +1,37 @@
+% !TeX root = ../main.tex
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[
+  x=1mm,y=1mm,
+  box/.style={rounded corners=1.3mm,line width=.55pt,align=center,
+    minimum height=13mm,inner xsep=1mm,inner ysep=.8mm,font=\small},
+  tbox/.style={box,draw=orange!65!black,fill=orange!7},
+  mbox/.style={box,draw=teal!70!black,fill=teal!5},
+  patha/.style={-{Stealth[length=1.9mm,width=1.35mm]},line width=.75pt},
+  train/.style={patha,draw=orange!65!black,dashed},
+  infer/.style={patha,draw=teal!70!black}]
+\node[tbox,minimum width=26mm] (multi) at (0,0) {同期した\\多視点映像};
+\node[tbox,minimum width=36mm] (recon) at (38,0) {三角測量と\\人体モデルの配置};
+\node[tbox,minimum width=36mm] (teacher) at (81,0) {3次元疑似教師\\有効マスク};
+\node[tbox,minimum width=29mm] (loss) at (121,0) {速度・投影・\\関節の損失};
+\node[mbox,minimum width=26mm] (mono) at (0,-25) {1視点の映像\\カメラ校正};
+\node[mbox,minimum width=36mm] (cond) at (38,-25) {映像特徴と\\2次元骨格・球検出};
+\node[mbox,minimum width=36mm,fill=teal!12] (flow) at (81,-25)
+  {\textbf{選手と球の同時生成}\\Flow Matching};
+\node[mbox,minimum width=29mm] (out) at (121,-25) {補正後の\\3次元系列};
+\draw[train] (multi) -- (recon);
+\draw[train] (recon) -- (teacher);
+\draw[train] (teacher) -- (loss);
+\draw[infer] (mono) -- (cond);
+\draw[infer] (cond) -- (flow);
+\draw[infer] (flow) -- (out);
+\draw[train] (flow.north) -- ++(0,6)
+  -| node[pos=.25,above,font=\footnotesize] {学習時の予測} (loss.south);
+\draw[infer,rounded corners=1.6mm] ([xshift=13mm]flow.south) -- ++(0,-8)
+  -- node[below,font=\footnotesize,align=center] {再投影と検出のずれを次の生成ステップへ}
+  ++(-26,0) -- ([xshift=-13mm]flow.south);
+\end{tikzpicture}
+\caption{多視点疑似教師による学習（破線）と単眼推論（実線）。
+生成器への映像入力は常に1視点である。}
+\label{fig:method-overview}
+\end{figure}

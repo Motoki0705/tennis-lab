@@ -1,0 +1,8 @@
+@default_files = ('main.tex');
+$pdf_mode = 4;  # LuaLaTeX
+$out_dir = 'build';
+$aux_dir = $out_dir;
+$lualatex = 'lualatex -synctex=1 -interaction=nonstopmode -file-line-error -halt-on-error %O %S';
+# エディタが latexmk -pdf を指定しても、この原稿には LuaLaTeX を使う。
+$pdflatex = $lualatex;
+$warnings_as_errors = 1;

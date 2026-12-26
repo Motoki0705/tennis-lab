@@ -1,0 +1,19 @@
+% !TeX root = ../main.tex
+% E029:120--146,150--154. Baseline = E013/E015 (43), comb, comb-web. post2 uses a1024.
+\begin{table}[htbp]
+  \centering
+  \caption{同一試合の検証クリップにおける3次元誤差。球と骨盤はm、MPJPEはmm。}
+  \label{tab:results-match}
+  \small
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+    \toprule
+    & \multicolumn{3}{c}{後処理前} & \multicolumn{3}{c}{後処理後} \\
+    \cmidrule(lr){2-4}\cmidrule(l){5-7}
+    学習条件 & 球 & 骨盤 & MPJPE & 球 & 骨盤 & MPJPE \\
+    \midrule
+    基準モデル             & 1.191 & 0.438 & 90.98 & 0.991 & 0.325 & 80.05 \\
+    視線＋関節損失         & 1.138 & 0.440 & 88.63 & 0.980 & 0.322 & 78.90 \\
+    視線＋関節損失＋Web併用 & 1.206 & 0.432 & 88.86 & 1.028 & 0.319 & 78.89 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}

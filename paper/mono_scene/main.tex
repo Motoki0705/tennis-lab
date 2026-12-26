@@ -1,0 +1,34 @@
+% !TeX program = latexmk
+\documentclass[a4paper,10pt]{ltjsarticle}
+\input{preamble}
+
+\newcommand{\papertitle}{多視点疑似教師を用いた単眼テニス映像からの%
+  \texorpdfstring{\\}{}選手の全身動作とボール軌道の同時3次元復元}
+\hypersetup{pdftitle={\papertitle}}
+\title{\papertitle}
+\author{}
+\date{}
+
+\begin{document}
+\begin{center}
+  {\headfont\fontsize{17}{24}\selectfont\papertitle\par}
+\end{center}
+
+\input{chapters/abstract}
+\input{chapters/introduction}
+\input{chapters/related_work}
+
+\clearpage
+\input{chapters/method}
+\clearpage
+\input{chapters/dataset}
+\input{chapters/results}
+\input{chapters/ablation}
+\input{chapters/conclusion}
+
+\appendix
+\input{appendix/index}
+
+\clearpage
+\input{references}
+\end{document}

@@ -1,0 +1,26 @@
+% !TeX root = ../main.tex
+\begin{table}[!htbp]
+  \centering
+  \caption{FMに用いた単眼観測、再投影残差と映像特徴の比較。
+  \(\checkmark\) は入力する情報を示す。骨格を用いる条件ではカメラ校正も使用した。}
+  \label{tab:ablation-input}
+  \small
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lccccrrr@{}}
+    \toprule
+    映像特徴 & 骨格 & 選手残差 & 球検出 & 球残差 & 球 & 骨盤 & MPJPE \\
+    \midrule
+    Qwen4 & & & & & 2.861 & 1.656 & 133.2 \\
+    Qwen4 & \(\checkmark\) & & & & 2.609 & 1.069 & 112.7 \\
+    Qwen4 & \(\checkmark\) & \(\checkmark\) & & & 2.408 & 0.549 & 101.8 \\
+    Qwen4 & \(\checkmark\) & \(\checkmark\) & \(\checkmark\) & & 2.280 & 0.555 & 101.8 \\
+    Qwen4 & \(\checkmark\) & \(\checkmark\) & \(\checkmark\) & \(\checkmark\) & 1.928 & 0.531 & 101.2 \\
+    \midrule
+    なし       & \(\checkmark\) & \(\checkmark\) & \(\checkmark\) & \(\checkmark\) & 1.727 & 0.555 & 106.9 \\
+    Qwen3.5-4B & \(\checkmark\) & \(\checkmark\) & \(\checkmark\) & \(\checkmark\) & 1.902 & 0.534 & 102.0 \\
+    \midrule
+    V-JEPA 2.1 & & & & & 1.422 & 0.920 & 100.4 \\
+    V-JEPA 2.1 & \(\checkmark\) & \(\checkmark\) & & & 1.362 & 0.439 & 92.5 \\
+    V-JEPA 2.1 & \(\checkmark\) & \(\checkmark\) & \(\checkmark\) & \(\checkmark\) & 1.178 & 0.441 & 91.3 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}

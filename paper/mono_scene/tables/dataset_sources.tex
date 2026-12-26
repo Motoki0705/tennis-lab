@@ -1,0 +1,17 @@
+% !TeX root = ../main.tex
+\begin{table}[htbp]
+\centering
+\caption{実験に用いたデータ。種目別の列はクリップ数。クリップの各視点を1例とし、30\,Hzで集計した。}
+\label{tab:dataset-sources}
+\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrrr@{}}
+\toprule
+教師の種類 & 用途 & シングルス & ダブルス & 視点数 & 単眼例 & 延べ時刻数\\
+\midrule
+多視点の3次元系列 & 学習 & 0 & 44 & 4 & 176 & 56,000\\
+                   & 検証 & 0 & 11 & 4 & 44 & 18,224\\
+Webの2次元観測     & 学習 & 21 & 6 & 1 & 27 & 9,880\\
+                   & 検証 & 7 & 0 & 1 & 7 & 2,292\\
+\bottomrule
+\end{tabular*}
+\end{table}

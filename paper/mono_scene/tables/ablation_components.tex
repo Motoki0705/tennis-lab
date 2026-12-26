@@ -1,0 +1,19 @@
+% !TeX root = ../main.tex
+\begin{table}[!htbp]
+  \centering
+  \caption{V-JEPA 2.1を用いたFMにおける追加要素と学習クリップ数の比較。}
+  \label{tab:ablation-components}
+  \small
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}cccrrr@{}}
+    \toprule
+    学習クリップ数 & 球の視線 & 関節損失 & 球 & 骨盤 & MPJPE \\
+    \midrule
+    44 & なし & なし & 1.178 & 0.441 &  91.29 \\
+    44 & あり & なし & 1.117 & 0.432 &  90.36 \\
+    44 & なし & あり & 1.180 & 0.434 &  90.15 \\
+    44 & あり & あり & 1.109 & 0.443 &  88.63 \\
+    \midrule
+    22 & なし & なし & 1.548 & 0.725 & 104.14 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}

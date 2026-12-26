@@ -1,0 +1,19 @@
+% !TeX root = ../main.tex
+\begin{table}[!htbp]
+  \centering
+  \caption{映像特徴のみを用いた方式比較。加速度誤差の単位は\mbox{mm/フレーム\(^2\)}。}
+  \label{tab:ablation-generation}
+  \small
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lcrrrr@{}}
+    \toprule
+    方式 & 時系列損失 & 球 & 骨盤 & MPJPE & 加速度誤差 \\
+    \midrule
+    直接回帰   & なし & 3.446 & 2.496 & 144.1 & 341.5 \\
+    FM         & なし & 2.861 & 1.656 & 133.2 & 150.4 \\
+    拡散モデル & なし & 2.812 & 1.856 & 132.9 & 119.8 \\
+    \midrule
+    FM         & あり & 3.210 & 1.872 & 140.3 & 118.7 \\
+    拡散モデル & あり & 2.679 & 1.701 & 128.7 &  29.1 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}

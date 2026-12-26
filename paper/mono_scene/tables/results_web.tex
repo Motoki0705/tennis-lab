@@ -1,0 +1,16 @@
+% !TeX root = ../main.tex
+\begin{table}[htbp]
+  \centering
+  \caption{Web映像で隠した2次元観測への再投影誤差（px、後処理前）。球は280点。}
+  \label{tab:results-web}
+  \small
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+    \toprule
+    学習条件 & 手前の選手の四肢 & 奥の選手の四肢 & 球 \\
+    \midrule
+    基準モデル             & 114.4 & 34.2 & 30.6 \\
+    視線＋関節損失         & 117.1 & 36.4 & 35.5 \\
+    視線＋関節損失＋Web併用 & 106.1 & 24.0 & 25.6 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}

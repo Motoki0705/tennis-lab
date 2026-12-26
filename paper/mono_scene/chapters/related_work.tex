@@ -1,0 +1,27 @@
+% !TeX root = ../main.tex
+\section{関連研究}\label{sec:related}
+
+\paragraph{単眼映像からの軌道復元。}
+TrackNet\cite{tracknet}は連続画像から高速な球を検出する。
+画像上の軌跡から奥行きを求めるため、バドミントンのMonoTrack\cite{monotrack}は打球区間に飛行モデルを当てはめる。
+テニスでは、SynthNet\cite{synthnet}とPhysLift\cite{physlift}が打球とバウンドで飛行を区切り、
+合成データからそれぞれ初期条件と3次元軌道を学習する。
+
+\paragraph{選手と物体の同時復元。}
+GraviCap\cite{gravicap}は重力下の自由飛行と人体との相互作用から実寸の運動を復元した。
+テニスでは、Yaoら\cite{beyond}が打球時の高さや回転の注釈から球の高さを補間した。Zhangら\cite{bamp}は打球時刻で選手の動作を切り出し、ロボットが再現したラケットの位置に球の軌道を合わせた。
+卓球のTT4D\cite{tt4d}は球の軌道推定と人体の配置を並行して行う。
+本研究に近いBirdseye\cite{birdseye}は、同期4視点から作った教師を使い、
+単眼の2次元検出から選手とシャトルの運動を一定長の窓ごとに復元する。
+
+本手法は2次元検出に映像特徴を加え、打球時刻を与えずにクリップ全体の骨盤位置、関節回転、球の位置を反復推定する。ラケットの位置や打球時刻自体は出力しない。
+
+\paragraph{生成と画像観測の照合。}
+GVHMR\cite{gvhmr}は重力と視線を基準に人体動作を復元し、
+FMPose\cite{fmpose}はFlow Matchingで3次元姿勢の候補を生成する。
+推定の更新にReFit\cite{refit}は投影点周辺の画像特徴を、ScoreHMR\cite{scorehmr}は再投影誤差の勾配を用いる。
+本手法では球と関節のずれを2次元ベクトルとして生成器に渡す。
+
+\paragraph{学習データの拡張。}
+Rhodinら\cite{rhodin}は視点間の姿勢の整合性を利用し、少量の3次元注釈で単眼の姿勢推定器を学習した。Pavlloら\cite{pavllo}は3次元注釈のない動画について予測姿勢を画像に投影し、検出した関節とのずれを学習に使った。
+本研究では後者を球にも適用し、さらに複数の生成結果を相対評価するFlow-GRPO\cite{flowgrpo}の応用を検討する。

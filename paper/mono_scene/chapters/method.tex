@@ -1,0 +1,105 @@
+% !TeX root = ../main.tex
+\section{提案手法}\label{sec:method}
+
+図\ref{fig:method-overview}に学習と推論の流れを示す。多視点映像は教師の作成に用い、
+生成器には校正済みの1視点から得た情報だけを渡す。
+
+\input{figures/method_overview}
+
+\subsection{コート座標系におけるシーン表現}\label{subsec:method-state}
+ネット中央直下を原点とし、幅方向を$X$、長辺方向を$Y$、鉛直上向きを$Z$とする右手系で距離をメートルで表す。
+カメラが$Y>0$側にあれば鉛直軸周りに$180^\circ$回転し、手前を$Y<0$に揃える。
+30\,Hzの映像の$F$時刻について、球の位置$\mathbf b_k$と各選手$i$の骨盤位置$\mathbf p_{ki}$、
+全身の向き$\mathbf r_{ki}$、身体21関節の相対回転$\boldsymbol\theta_{ki}$を生成する。
+\begin{equation}
+ \mathcal X=\left(\{\mathbf b_k\}_{k},\
+ \{(\mathbf p_{ki},\mathbf r_{ki},\boldsymbol\theta_{ki})\}_{k,i},\
+ \{(\boldsymbol\beta_i,a_i)\}_{i}\right).
+ \label{eq:method-scene}
+\end{equation}
+人体にはSMPL\cite{smpl}を拡張したSMPL-X\cite{smplx}の身体部分を用いる。
+各回転を回転行列の先頭2行で表し、体型$\boldsymbol\beta_i\in\mathbb R^{10}$と配置倍率$a_i$は全時刻で共有する。
+各側の2人は最初に両者が映ったときの$X$座標順に固定し、シングルスの空き枠は注意と損失から除く。
+
+\subsection{映像と2次元観測の統合}\label{subsec:method-condition}
+$768\times448$画素の映像から、重みを固定したV-JEPA 2.1 ViT-G/16\cite{vjepa}で
+2フレームごとに$28\times48$点の特徴を抽出する。64フレームの窓を32フレームずつ動かし、
+中央部分をつないで両端を補う。同じ映像から選手の17関節と球の正規化画像座標、検出得点、有効フラグを得る。
+
+球にはカメラ中心$\mathbf C$と検出画素$(u_k,v_k)$を通る単位視線$\mathbf d_k$も与える。
+内部行列を$K$、コートからカメラへの回転と並進を$R,\mathbf t$とすると、
+\begin{equation}
+ \mathbf C=-R^\top\mathbf t,\qquad
+ \mathbf d_k=\frac{R^\top K^{-1}(u_k,v_k,1)^\top}
+                   {\|R^\top K^{-1}(u_k,v_k,1)^\top\|_2}.
+ \label{eq:method-ray}
+\end{equation}
+検出点を通る視線上の球の位置は$\mathbf C+\lambda_k\mathbf d_k$と書ける。距離$\lambda_k$は未知である。
+未検出時は方向をゼロとし、中心は残す。
+
+各時刻の球と4選手、各選手の静的属性を計$5F+4$トークンに変換し、対応する観測を加える。
+Transformer（幅384、6ヘッド、6層）は時刻ごとの映像特徴を交差注意で参照し、
+全トークン間の双方向自己注意で、球が隠れた時刻にも前後の軌道や腕の動きを利用する。
+
+\subsection{条件付きFlow Matchingと再投影残差}\label{subsec:method-fm}
+式\eqref{eq:method-scene}を学習集合の統計量で標準化した系列を$\mathbf x$、標準正規雑音を$\boldsymbol\epsilon$とする。
+生成時刻$s$は映像時刻と独立にクリップ全体で共有する。
+単眼観測$c$と再投影残差に基づく入力$r$を条件に、目標速度$\mathbf v^\ast$を学習する。
+\begin{align}
+ \mathbf z_s &=(1-s)\boldsymbol\epsilon+s\mathbf x,
+ &\mathbf v^\ast&=\mathbf x-\boldsymbol\epsilon, \label{eq:method-path}\\
+ \widehat{\mathbf v}&=v_\theta(\mathbf z_s,s,c,r),
+ &\widehat{\mathbf x}_s&=\mathbf z_s+(1-s)\widehat{\mathbf v}.
+ \label{eq:method-estimate}
+\end{align}
+学習時は確率$1/4$で$s=0$、それ以外は$[0,1]$から一様に選ぶ。
+
+\paragraph{残差の再入力。}
+終端推定$\widehat{\mathbf x}_s$を元の尺度に戻し、球と各選手の左右の肩、肘、手首、股関節、膝、足首の位置を求める。
+時刻$k$の点$j$の推定位置$\widehat{\mathbf X}_{kj}$をカメラ$\pi$で投影し、検出点$\mathbf u_{kj}$との差を取る。
+\begin{equation}
+ \mathbf e_{kj}=\operatorname{clip}_{[-4,4]}
+ \left(\frac{\pi(\widehat{\mathbf X}_{kj})-\mathbf u_{kj}}{32\ \mathrm{px}}\right).
+ \label{eq:method-feedback}
+\end{equation}
+初回、未検出、奥行きが非正の場合は残差をゼロとする。有効性を示すフラグと残差を線形射影して対応トークンに加える。
+学習時は確率$1/2$で同じ$(\mathbf z_s,s)$を先に一度推定し、勾配を止めて残差を作る。
+推論時は雑音からEuler法で16回更新し、2回目から直前の推定の残差を用いる。
+
+\paragraph{疑似教師による学習。}
+球、骨盤、全身の向き、関節回転、静的属性の各群$g$について、有効成分の平均を$\langle\cdot\rangle_g$とする。
+\begin{equation}
+ \mathcal L_{\mathrm{3D}}=
+ \sum_g w_g\big\langle(\widehat{\mathbf v}-\mathbf v^\ast)^2\big\rangle_g
+ +0.5\left(\mathcal P_{\mathrm{ball}}+\mathcal P_{\mathrm{pelvis}}\right)
+ +40\,\mathcal L_{\mathrm{FK}}.
+ \label{eq:method-supervised}
+\end{equation}
+$w_g$は静的属性で0.1、他は1とする。$\mathcal P$は推定点と疑似教師の投影差を32画素で割った値のHuber損失（閾値1）、
+$\mathcal L_{\mathrm{FK}}$は順運動学で得た骨盤相対の22関節の座標に対するHuber損失（閾値0.10\,m）である。
+1更新に1視点の1クリップを使い、AdamWで3万回学習する。
+学習率は最初の1,000回で$2\times10^{-4}$まで上げ、余弦減衰で0にする。推論には重みの指数移動平均（減衰率0.999）を使う。
+
+\paragraph{生成後の補正。}\label{subsec:method-inference}
+選手の動作を平滑化し、骨盤と関節を2次元骨格に合わせる。補正後の骨盤の水平位置と、足首の逆投影から回帰した位置を平均する。
+球は元画像で再検出し、投影点から32画素以内の検出に合わせて視線を修正する。
+軌道の急変からバウンドを除いた打点候補では、手首に近い視線上の位置へ球を寄せ、打点間の補正量を線形補間する。
+
+\subsection{Web映像による学習の拡張}\label{subsec:method-web}
+Web映像では$s=0$で残差を使わずに推定し、球と四肢12点の投影を2次元観測と照合する。
+各群のHuber損失$\mathcal D_g$は有効点の信頼度で重み付けして平均する。3次元教師とWeb映像のいずれの投影損失でも、推定した奥行きが0.1\,m未満の点は除く。
+再投影だけでは視線上の移動を制約できないため、球中心と足首の高さ$z$（m）に下限を設ける。
+\begin{equation}
+ \mathcal L_{\mathrm{Web}}=\tfrac12\left(\mathcal D_{\mathrm{ball}}+\mathcal D_{\mathrm{limb}}\right)
+ +\tfrac{\gamma}{2}\left(
+ \big\langle[0.033-z_{\mathrm{ball}}]_+\big\rangle+
+ \big\langle[0.045-z_{\mathrm{ankle}}]_+\big\rangle\right).
+ \label{eq:method-web}
+\end{equation}
+$[a]_+=\max(a,0)$とし、$\gamma=0$と$0.38\,\mathrm{m}^{-1}$を試した。
+試合映像での3更新につきWeb映像で1回、投影と順運動学を通じて損失を逆伝播する。
+
+\paragraph{強化学習による拡張案（未実施）。}
+打球時刻の一致など微分しにくい基準も扱うため、Group Relative Policy Optimization（GRPO）\cite{grpo}を検討する。
+生成過程を確率化し、同じ映像から複数の系列を生成する。再投影の一致、打球時刻、球の運動や選手の接地の妥当性を
+報酬として群内で標準化し、学習前の方策からの乖離を抑えながら相対評価の高い系列の生成確率を上げる。
