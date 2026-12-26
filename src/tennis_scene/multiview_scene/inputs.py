@@ -15,7 +15,12 @@ from src.tennis_scene.multiview_pose.schema import NODE as POSE_NODE
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates
 from src.tennis_scene.multiview_pose.time_alignment import align_views
 from src.tennis_scene.multiview_tracking.schema import NODE as TRACK_NODE
-from src.tennis_scene.multiview_tracking.schema import PoseTracks
+from src.tennis_scene.multiview_tracking.schema import (
+    PlayersPerSide,
+    PoseTracks,
+    players_document,
+    side_players,
+)
 from src.tennis_scene.multiview_tracking.storage import (
     read_candidate_store,
     read_tracks,
@@ -105,16 +110,16 @@ def assemble_players(
     detections: tuple[PersonDetectionOutput, ...],
     poses: tuple[PersonPoseFeaturesOutput, ...],
     *,
-    players_per_side: int,
+    players_per_side: PlayersPerSide,
     threshold: float,
     crops: FeatureConfig,
     clock: ClipClock | None = None,
 ) -> PlayerInputs:
-    if tracks.selection.players_per_side != players_per_side or any(
+    if tracks.selection.sides != side_players(players_per_side) or any(
         tracks.selection.missing_per_side
     ):
         raise ValueError(
-            f"Required {players_per_side} selected IDs per side; missing {tracks.selection.missing_per_side}"
+            f"Required {players_document(players_per_side)} selected IDs per side; missing {tracks.selection.missing_per_side}"
         )
     if (
         tracks.camera_ids != source.camera_ids
@@ -295,7 +300,7 @@ def read_inputs(
     tracks: StoreReader,
     candidates: Path,
     *,
-    players_per_side: int,
+    players_per_side: PlayersPerSide,
     threshold: float,
     crops: FeatureConfig,
 ) -> tuple[ClipSource, FrozenInputs]:
@@ -446,6 +451,6 @@ def read_inputs(
             "candidates": candidate_ref,
             "observations": observed_refs,
             "external_ball": assembly["payload"]["metadata"].get("external_ball"),
-            "players_per_side": players_per_side,
+            "players_per_side": players_document(players_per_side),
         },
     )

@@ -106,6 +106,18 @@ def test_crops_use_the_original_detector_row_per_camera_and_preserve_gap_masks()
             threshold=0.25,
             crops=FeatureConfig(),
         )
+    # One player per side was selected, but this drill has two at y > 0.
+    with pytest.raises(ValueError, match=r"Required \[1, 2\] selected IDs per side"):
+        assemble_players(
+            source,
+            tracks,
+            candidates,
+            detections,
+            poses,
+            players_per_side=(1, 2),
+            threshold=0.25,
+            crops=FeatureConfig(),
+        )
     # Grouping zero-fills this left shoulder, although the 3D pose used it.
     poses[0].keypoints[0, 5, 2] = 0.2
     with pytest.raises(ValueError, match="1 joint observation.*visibility threshold"):

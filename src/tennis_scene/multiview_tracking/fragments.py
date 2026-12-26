@@ -175,7 +175,7 @@ def describe_fragments(
 def _cores(
     options: list[Fragment],
     selected: set[int],
-    players_per_side: int,
+    players: int,
     links: list[FragmentLink],
 ) -> tuple[int, ...]:
     preferred = sorted(
@@ -186,7 +186,7 @@ def _cores(
         key=lambda f: (-f.rank, f.index),
     )
     first, *others = [*preferred, *provisional]
-    if players_per_side == 1:
+    if players == 1:
         return (first.index,)
 
     # Another piece of an admissible path through the first core can join
@@ -267,7 +267,7 @@ def fragment_graphs(
 ) -> tuple[FragmentGraph, ...]:
     graphs = []
     selected = set(selection.selected_track_ids)
-    for side in (-1, 1):
+    for side, players in zip((-1, 1), selection.sides, strict=True):
         options = sorted(
             (
                 f
@@ -297,6 +297,6 @@ def fragment_graphs(
                 link = _link(before, after, fps, config)
                 if link is not None:
                     links.append(link)
-        cores = _cores(options, selected, selection.players_per_side, links)
+        cores = _cores(options, selected, players, links)
         graphs.append(FragmentGraph(cores, rewards, tuple(links)))
     return tuple(graphs)
