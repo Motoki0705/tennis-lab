@@ -89,3 +89,22 @@ out=outputs/synthetic_data_generation/generate/i5058-seva/e003-a03
 ```
 
 [カメラ層の読込処理](camera_weights.py) で Drive 上のファイルと SHA-256、上流の版、更新する6テンソルの名前・形・型・有限性を検査する。公開重みを厳密に読み込んだ後にカメラ層だけを上書きし、読み戻した全値が保存値と一致した場合に限り生成する。`run.json` の `camera_checkpoint_sha256` に適用した版を残す。
+
+### 指定した視点の白線を条件に加える実験
+
+`court_frames` はカメラと対象面を固定リストと照合し、参照画像に結び付いたコートからシーンへの剛体変換と `scene.json` の SHA-256 だけを出力する。元の撮影条件や学習・評価ペアは書き換えない。学習時は `train.json` のみを使う。
+
+```bash
+d=outputs/i5058/line-conditions-v1
+mkdir "$d"
+.venv/bin/python -m src.synthetic_data_generation.novel_view.court_frames --train --inputs outputs/i5058/ft-train-v1/inputs --output "$d/train.json"
+.venv/bin/python -m src.synthetic_data_generation.novel_view.court_frames --inputs outputs/i5058/pairs-v1/inputs --output "$d/validation.json"
+.agents/skills/tennis-drive/scripts/drive.py upload "$d" data/synthetic_data_generation/court-nvs-i5058-frames-v1
+out=outputs/synthetic_data_generation/train/i5058-seva/e003-a04
+.agents/skills/tennis-colab/scripts/colab.py exec "$session" --job e003-a04 --persist "$out" \
+  --script src/synthetic_data_generation/novel_view/seva_colab.sh -- "$out" --train-lines
+```
+
+[line_condition.py](line_condition.py) は規定コートの地面の線分を指定カメラで投影する。カメラの背後と画面外を同次座標で切り落としてから画素ごとに最も近い線分への距離を測り、標準偏差1.25画素のガウス関数で強度に変換する。8×8画素を64チャンネルに並べ替え、目標枠だけに与える。ネットや背景の画像、採点用の点・可視性、目標の写真は投影処理に使わない。
+
+既存の6チャンネルの光線と合わせて、出力側の3ブロックでだけ70チャンネルを受け取る。追加した入力に対する重みの初期値はゼロ。先行ブロックでは光線の6チャンネルだけを渡す。学習後には同一の重み・入力・時刻・ノイズで、白線入力だけを消した場合と予測値が異なることも検査する。

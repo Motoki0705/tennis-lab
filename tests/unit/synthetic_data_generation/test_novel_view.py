@@ -504,3 +504,113 @@ def test_ft_inference_applies_only_verified_camera_tensors(tmp_path: Path) -> No
     for name, p in net.named_parameters():
         assert torch.equal(p, updated.get(name, before[name]))
         assert not p.requires_grad
+
+
+def test_lines_use_only_bound_camera_and_court_frame(tmp_path: Path) -> None:
+    import hashlib
+
+    import torch
+
+    from src.synthetic_data_generation.novel_view.line_condition import (
+        attach_lines,
+        packed_lines,
+    )
+
+    # Downward looking camera, 8 pixels per metre at court height.
+    pose = np.diag([1.0, -1.0, -1.0, 1.0])
+    pose[2, 3] = 20.0
+    k = [[160, 0, 128], [0, 160, 128], [0, 0, 1]]
+    data = dict(targets=[dict(size=[256, 256], c2w=pose.tolist(), K=k)])
+    f = tmp_path / "scene.json"
+    f.write_text(json.dumps(data))
+    entry = dict(
+        scene_from_court=np.eye(4).ravel().tolist(),
+        scene_sha256=hashlib.sha256(f.read_bytes()).hexdigest(),
+    )
+    frames = {tmp_path.name: entry}
+    # No RGB, KP or target annotations are present.
+    packed = packed_lines(tmp_path, frames, (256, 256))
+    pixels = torch.nn.functional.pixel_shuffle(packed, 8)[0, 0]
+    # Baseline and service line centres y=32.92, 76.8 in corner coordinates.
+    # Index y samples y+0.5. Both maxima must land on the nearer pixel centre.
+    assert pixels[:55, 129].argmax().item() == 32
+    assert pixels[55:110, 129].argmax().item() + 55 == 76
+    assert pixels[32, 129] > 0.9 and pixels[76, 129] > 0.9
+    assert pixels[127, 83] > 0.8 and pixels[128, 127] > 0.8
+    assert pixels[128, 106] == 0  # no net painted
+    smaller = packed_lines(tmp_path, frames, (128, 128))
+    assert torch.nn.functional.pixel_shuffle(smaller, 8)[0, 0, 16, 64] > 0.9
+    rays = torch.ones(21, 6, 32, 32)
+    result = attach_lines(rays, packed)
+    assert torch.equal(result[:, :6], rays)
+    assert not result[0, 6:].any()
+    assert torch.equal(result[1:, 6:], packed.expand(20, -1, -1, -1))
+    with pytest.raises(ValueError, match="ray grid"):
+        attach_lines(rays, smaller)
+    f.write_text(json.dumps(data) + " ")
+    with pytest.raises(ValueError, match="does not match"):
+        packed_lines(tmp_path, frames, (256, 256))
+
+
+def test_line_hints_clip_before_dividing_by_depth() -> None:
+    from src.synthetic_data_generation.novel_view.line_condition import (
+        clip_segment,
+        line_map,
+    )
+
+    # Segment begins behind and enters the image through its left edge.
+    result = clip_segment(
+        np.array([-5.0, -4.0, -1.0]), np.array([4.0, 4.0, 1.0]), (8, 8)
+    )
+    assert result is not None
+    np.testing.assert_allclose(result[0], [0.0, 4.0], atol=1e-8)
+    np.testing.assert_allclose(result[1], [4.0, 4.0])
+    camera = np.eye(4)
+    camera[2, 3] = 10
+    with pytest.raises(ValueError, match="No projected"):
+        line_map(camera, np.eye(3), np.eye(4), (16, 16))
+
+
+def test_line_extension_preserves_rays_and_learns_only_on_last_blocks() -> None:
+    import torch
+
+    from src.synthetic_data_generation.novel_view.line_condition import (
+        attach_lines,
+        enable_lines,
+    )
+    from src.synthetic_data_generation.novel_view.seva_train import trainable_parameters
+
+    class Block(torch.nn.Sequential):
+        def __init__(self) -> None:
+            mod = torch.nn.Module()
+            mod.dense_emb_layers = torch.nn.Sequential(torch.nn.Conv2d(6, 2, 1))
+            super().__init__(mod)
+
+        def forward(self, x: torch.Tensor, *, dense_emb: torch.Tensor) -> torch.Tensor:
+            return x + self[0].dense_emb_layers(dense_emb)
+
+    net = torch.nn.Module()
+    net.input_blocks = torch.nn.ModuleList([Block()])
+    net.middle_block = Block()
+    net.output_blocks = torch.nn.ModuleList([Block() for _ in range(12)])
+    x = torch.zeros(3, 2, 1, 1)
+    rays = torch.ones(3, 6, 1, 1)
+    blocks = [*net.input_blocks, net.middle_block, *net.output_blocks]
+    before = [b(x, dense_emb=rays).detach() for b in blocks]
+    enable_lines(net)
+    params = trainable_parameters(net)
+    signal = attach_lines(rays, torch.ones(1, 64, 1, 1))
+    for b, ref in zip(blocks, before, strict=True):
+        output = b(x, dense_emb=signal)
+        torch.testing.assert_close(output, ref)
+        if output.requires_grad:
+            output.sum().backward()
+    assert len(params) == 6
+    for name, p in params.items():
+        if name.endswith(".weight"):
+            assert p.shape[1] == 70 and not p[:, 6:].any()
+            assert p.grad is not None and p.grad[:, 6:].gt(0).all()
+    with pytest.raises(ValueError, match="Unexpected dense"):
+        enable_lines(net)
+    with pytest.raises(ValueError, match="explicit line"):
+        blocks[0](x, dense_emb=rays)

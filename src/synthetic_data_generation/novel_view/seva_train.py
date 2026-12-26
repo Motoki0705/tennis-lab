@@ -21,6 +21,7 @@ from torch.utils.checkpoint import checkpoint
 
 from .camera_check import FIT_CASES, TRAIN_CASES, check_device
 from .camera_weights import BLOCKS, camera_parameters, restore, snapshot
+from .line_condition import attach_lines, enable_lines, packed_lines
 from .seva_run import (
     FRAMES,
     HEIGHT,
@@ -45,6 +46,7 @@ EPOCHS = 4
 class Example:
     target: Tensor
     cond: dict[str, Tensor]
+    lines: Tensor | None = None
 
 
 def schedule(fit: bool) -> list[tuple[str, int]]:
@@ -124,7 +126,14 @@ def conditioning(
     }
 
 
-def encode(work: Path, case: str, api: Any, ae: Any, clip: nn.Module) -> Example:
+def encode(
+    work: Path,
+    case: str,
+    api: Any,
+    ae: Any,
+    clip: nn.Module,
+    frames_by_case: dict[str, Any] | None,
+) -> Example:
     images, poses, k, scale, _ = inputs_for_seva(work / "inputs" / case)
     with Image.open(work / "supervision" / case / "target.png") as image:
         if image.mode != "RGB" or image.size != (WIDTH, HEIGHT):
@@ -145,11 +154,16 @@ def encode(work: Path, case: str, api: Any, ae: Any, clip: nn.Module) -> Example
         reference = ae.encode(ref)
         embedding = clip(ref)
         label = ae.encode(frames[2:].to("cuda"))
-    return Example(label.float(), conditioning(reference, embedding, rays))
+    packed = (
+        packed_lines(work / "inputs" / case, frames_by_case, TRAIN_HW).to("cuda")
+        if frames_by_case is not None
+        else None
+    )
+    return Example(label.float(), conditioning(reference, embedding, rays), packed)
 
 
 def trainable_parameters(net: nn.Module) -> dict[str, nn.Parameter]:
-    params = camera_parameters(net)
+    params: dict[str, nn.Parameter] = camera_parameters(net)
     net.requires_grad_(False)
     for param in params.values():
         param.requires_grad_(True)
@@ -193,10 +207,11 @@ def predict(
     noisy = pair.target + sigma * noise
     # The upstream denoiser replaces the observed slot and pops "replace".
     noisy[0].zero_()
+    cond = pair.cond.copy()
+    if pair.lines is not None:
+        cond["dense_vector"] = attach_lines(cond["dense_vector"], pair.lines)
     with torch.autocast("cuda", cache_enabled=False):
-        result = denoiser(
-            model, noisy, sigma.expand(FRAMES), pair.cond.copy(), num_frames=FRAMES
-        )
+        result = denoiser(model, noisy, sigma.expand(FRAMES), cond, num_frames=FRAMES)
     return result, sigma
 
 
@@ -228,7 +243,7 @@ def save_epoch(
     tmp.replace(path)
 
 
-def run(work: Path, output: Path, *, fit: bool) -> None:
+def run(work: Path, output: Path, *, fit: bool, lines: bool = False) -> None:
     check_device(torch.cuda.get_device_name(), torch.cuda.get_device_capability())
     check_attention()
     check_training_set(work, fit=fit)
@@ -236,6 +251,14 @@ def run(work: Path, output: Path, *, fit: bool) -> None:
         (work / "supervision" / "manifest.json").read_bytes()
     ).hexdigest()
     cases = FIT_CASES if fit else TRAIN_CASES
+    frames_by_case = None
+    frames_digest = None
+    if lines:
+        data = (work / "frames.json").read_bytes()
+        frames_by_case = json.loads(data)
+        if not fit or set(frames_by_case) != set(FIT_CASES):
+            raise ValueError("Wrong training camera set")
+        frames_digest = hashlib.sha256(data).hexdigest()
     plan = schedule(fit)
     components, load_seconds = setup_models(work)
     api, guidance, ae, clip, denoiser = components
@@ -243,13 +266,17 @@ def run(work: Path, output: Path, *, fit: bool) -> None:
     api.seed_everything(SEED)
     model = guidance.model
     net = model.module
+    if lines:
+        enable_lines(net)
     params = trainable_parameters(net)
-    if sum(p.numel() for p in params.values()) != 31360:
+    if sum(p.numel() for p in params.values()) != (318080 if lines else 31360):
         raise ValueError("Camera layer sizes differ from the pinned model")
     initial = snapshot(params)
     start = time.monotonic()
     with torch.no_grad():
-        pairs = {case: encode(work, case, api, ae, clip) for case in cases}
+        pairs = {
+            case: encode(work, case, api, ae, clip, frames_by_case) for case in cases
+        }
     # Frozen encoders need not occupy host or GPU memory during backward.
     del ae, clip
     torch.cuda.empty_cache()
@@ -265,7 +292,8 @@ def run(work: Path, output: Path, *, fit: bool) -> None:
         "frames": FRAMES,
         "hw": TRAIN_HW,
         "lr": LR,
-        "mode": "fit" if fit else "probe",
+        "mode": "lines" if lines else ("fit" if fit else "probe"),
+        "frames_sha256": frames_digest,
         "manifest_sha256": manifest_digest,
         "inputs": cases,
         "timesteps": [t for _, t in plan],
@@ -348,6 +376,25 @@ def run(work: Path, output: Path, *, fit: bool) -> None:
     after = probe()
     if not torch.isfinite(after).all() or torch.equal(after, baseline):
         raise RuntimeError("No finite change on the fixed training example")
+    if lines:
+        guides = {
+            key: float(value[:, 6:].abs().max())
+            for key, value in trained.items()
+            if key.endswith(".weight")
+        }
+        if len(guides) != 3 or not all(value > 0 for value in guides.values()):
+            raise RuntimeError("Line input weights did not change")
+        results["line_max_changes"] = guides
+        case, timestep = plan[0]
+        pair = pairs[case]
+        assert pair.lines is not None
+        with torch.no_grad():
+            blank = Example(pair.target, pair.cond, torch.zeros_like(pair.lines))
+            no_lines, _ = predict(model, denoiser, blank, timestep, SEED)
+            difference = (no_lines[1:].float().cpu() - after).abs().max()
+            if not torch.isfinite(difference) or difference.item() <= 0:
+                raise RuntimeError("Line condition has no effect on the probe")
+            results["line_effect_max"] = difference.item()
     path = output / "camera.safetensors"
     tmp = path.with_suffix(".partial")
     save_file(
@@ -355,7 +402,9 @@ def run(work: Path, output: Path, *, fit: bool) -> None:
         str(tmp),
         metadata={
             "seva": SEVA_COMMIT,
-            "purpose": "camera fine-tuning" if fit else "train probe",
+            "purpose": "camera and projected lines"
+            if lines
+            else ("camera fine-tuning" if fit else "train probe"),
         },
     )
     tmp.replace(path)
@@ -391,5 +440,11 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--train-probe", action="store_true")
     mode.add_argument("--train", action="store_true")
+    mode.add_argument("--train-lines", action="store_true")
     args = parser.parse_args()
-    run(args.work.resolve(), args.output, fit=args.train)
+    run(
+        args.work.resolve(),
+        args.output,
+        fit=args.train or args.train_lines,
+        lines=args.train_lines,
+    )

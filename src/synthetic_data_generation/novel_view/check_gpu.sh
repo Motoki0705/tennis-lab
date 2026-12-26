@@ -33,7 +33,7 @@ case "$*" in
         digest=f1767f1af654ba067cb9dfec0dcb8799e716071ee10fc0527f74905ecbb5fb8d
         ray_args=(--train-probe)
         ;;
-    "--train")
+    "--train"|"--train-lines")
         dataset=court-nvs-i5058-ft-train-v1
         digest=5f949622a3205d1abca37293b29812b5ef7ab5d78fb863b705278d22749842a3
         ray_args=(--train)
@@ -43,10 +43,15 @@ esac
 .agents/skills/tennis-drive/scripts/drive.py download \
     "data/synthetic_data_generation/$dataset/inputs.tar" "$work/inputs.tar"
 echo "$digest  $work/inputs.tar" | sha256sum -c -
-if [[ "$*" == "--train-probe" || "$*" == "--train" ]]; then
+if [[ "$*" == "--train-probe" || "$*" == "--train" || "$*" == "--train-lines" ]]; then
     tar -xf "$work/inputs.tar" -C "$work"
 else
     mkdir "$work/inputs"
     tar -xf "$work/inputs.tar" -C "$work/inputs"
+fi
+if [[ "$*" == "--train-lines" ]]; then
+    .agents/skills/tennis-drive/scripts/drive.py download \
+        data/synthetic_data_generation/court-nvs-i5058-frames-v1/train.json "$work/frames.json"
+    echo "a1a75453c5dd12c6de9b841ba6e495d08251656b0d71f5f8833fbafbbbe18503  $work/frames.json" | sha256sum -c -
 fi
 PYTHONPATH="$work" .venv/bin/python -m src.synthetic_data_generation.novel_view.camera_check "$work/inputs" "$work" "${ray_args[@]}"
