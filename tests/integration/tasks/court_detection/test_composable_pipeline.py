@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Literal, cast
 
 import numpy as np
@@ -385,6 +386,28 @@ def _prepare_court_roots(tmp_path: Path, *, calibrated_pose: bool = False) -> Pa
 @pytest.fixture
 def court_roots(tmp_path: Path) -> Path:
     return _prepare_court_roots(tmp_path)
+
+
+def test_rebuilt_mixed_loader_continues_after_processed_epoch(
+    court_roots: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = CourtDetectionDataModule(_compose_mixed(court_roots))
+    data.setup("fit")
+    # Exercise the sampler alone, with unequal lengths and wraparound.
+    lengths = {"synthetic_court": 7, "tennis_court_detector": 11}
+    monkeypatch.setattr(data, "_train_source_lengths", lengths)
+    uninterrupted = data.train_dataloader().batch_sampler
+    orders = [list(uninterrupted) for _ in range(13)]
+    assert orders[11] != orders[0] and orders[11] != orders[10]
+
+    # Lightning saves last.ckpt before incrementing completed. Prefetch
+    # begins before it updates current_epoch on a restored fit loop.
+    progress = SimpleNamespace(current=SimpleNamespace(processed=11, completed=10))
+    trainer = SimpleNamespace(fit_loop=SimpleNamespace(epoch_progress=progress))
+    monkeypatch.setattr(data, "trainer", trainer)
+    restored = data.train_dataloader().batch_sampler
+    assert list(restored) == orders[11]
+    assert list(restored) == orders[12]
 
 
 def test_mixed_datamodule_uses_both_real_input_pipelines_in_each_batch(
