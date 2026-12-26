@@ -7,18 +7,17 @@ import signal
 import subprocess
 import sys
 from contextlib import suppress
-from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 from src.utils.io import json_value, write_json_atomic
 
-from .deadline import WORKER_FD, announce_stage, stage_timeout_seconds
+from .deadline import WORKER_FD, announce_stage
 from .gpu_queue import (
     GPU_WORKER_ARGS,
     GPUStage,
+    GPUStages,
     GPUStageTimeout,
     read_result,
     result_path,
@@ -41,35 +40,32 @@ def allocated_job() -> str:
     return run
 
 
-@dataclass(frozen=True)
-class MatchGPUJob:
-    workspace: Path
-    extension: Path | None
-    cuda_devices: str | None
+def require_shared_gpu(processes: int) -> None:
+    """Refuse several GPU processes in a job whose GPU accepts only one, as by default."""
+    if processes == 1:
+        return
+    query = ["nvidia-smi", "--query-gpu=compute_mode", "--format=csv,noheader"]
+    answer = subprocess.run(query, capture_output=True, check=True, text=True)
+    if answer.stdout.strip() == "Exclusive_Process":
+        raise ValueError(
+            "The GPU of this job accepts a single process. Submit the job with "
+            f"--gpu-mode shared for the {processes} of --gpu-processes"
+        )
 
+
+class MatchGPUJob(GPUStages):
     def run(self, stage: GPUStage, payload: dict[str, Any]) -> StageResult:
         """Run one stage as a child process. Its output goes to the log of the job."""
         job = allocated_job()
         details = {"gpu_job": job}
-        limit = stage_timeout_seconds()
         launch = self.workspace / "gpu-job" / stage / "launch.json"
-        request = {
-            "stage": stage.value,
-            "gpu_job": job,
-            "attempt": uuid4().hex,
-            "deadline_seconds": limit,
-            "payload": json_value(payload),
-        }
+        request = {**self.request(stage, json_value(payload)), "gpu_job": job}
         write_json_atomic(launch, request)
         environment = {
             key: value
             for key, value in os.environ.items()
             if key not in (WORKER_FD, "CUDA_VISIBLE_DEVICES")
         }
-        if self.cuda_devices is not None:
-            environment["CUDA_VISIBLE_DEVICES"] = self.cuda_devices
-        if self.extension is not None:
-            environment["TENNIS_LAB_DINO_EXTENSION"] = str(self.extension)
         # The worker keeps the deadline of the stage and records when it is exceeded.
         announce_stage(stage, self.workspace, timeout_factor=None)
         print(f"{stage}: running in GPU job {job}", flush=True)
@@ -82,7 +78,7 @@ class MatchGPUJob:
                 str(launch),
                 sha256(launch.read_bytes()).hexdigest(),
             ],
-            env=environment,
+            env=environment | request["variables"],
             process_group=0,
         ) as worker:
             try:

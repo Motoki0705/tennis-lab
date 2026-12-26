@@ -262,7 +262,10 @@ def build_tracked_scenes(
             path
             for spec in executions
             for path in spec.store.root.rglob("*")
-            if path.is_file() and not path.name.endswith(".lock")
+            if path.is_file()
+            and not path.name.endswith(".lock")
+            # A process that was killed leaves its unfinished files behind.
+            and not any(part.startswith(".writing-") for part in path.parts)
         )
     )
 
