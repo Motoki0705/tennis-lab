@@ -1,10 +1,11 @@
-"""E003: check supervised camera-layer updates on train-only SEVA pairs."""
+"""Supervised camera-layer fine-tuning on train-only SEVA pairs."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import random
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,7 +19,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
-from .camera_check import TRAIN_CASES, check_device
+from .camera_check import FIT_CASES, TRAIN_CASES, check_device
 from .seva_run import (
     FRAMES,
     HEIGHT,
@@ -37,6 +38,7 @@ TRAIN_HW = (320, 512)
 TIMESTEPS = (300, 450, 350, 500)
 LR = 1e-4
 BLOCKS = (9, 10, 11)
+EPOCHS = 4
 
 
 @dataclass(frozen=True)
@@ -45,15 +47,28 @@ class Example:
     cond: dict[str, Tensor]
 
 
-def check_training_set(work: Path) -> None:
+def schedule(fit: bool) -> list[tuple[str, int]]:
+    if not fit:
+        return list(zip(TRAIN_CASES, TIMESTEPS, strict=True))
+    rng = random.Random(SEED)
+    return [
+        (case, rng.randrange(1000))
+        for _ in range(EPOCHS)
+        for case in rng.sample(FIT_CASES, k=len(FIT_CASES))
+    ]
+
+
+def check_training_set(work: Path, *, fit: bool = False) -> None:
     """Only the separate, hash-pinned training archive may reach this path."""
     inputs = work / "inputs"
     labels = work / "supervision"
     manifest = json.loads((labels / "manifest.json").read_text())
-    if sorted(p.name for p in inputs.iterdir()) != list(TRAIN_CASES) or [
-        row["case"] for row in manifest
-    ] != list(TRAIN_CASES):
-        raise ValueError("Expected four train-only pairs")
+    expected_cases = list(FIT_CASES if fit else TRAIN_CASES)
+    if (
+        sorted(p.name for p in inputs.iterdir()) != expected_cases
+        or [row["case"] for row in manifest] != expected_cases
+    ):
+        raise ValueError("Expected the registered train-only pairs")
     seen = set()
     for row in manifest:
         case = row["case"]
@@ -75,8 +90,15 @@ def check_training_set(work: Path) -> None:
                 != expected
             ):
                 raise ValueError("Training input digest mismatch")
-        if not (labels / case / "target.png").is_file():
+        target = labels / case / "target.png"
+        if not target.is_file():
             raise ValueError("Missing supervision")
+        if fit:
+            if hashlib.sha256(target.read_bytes()).hexdigest() != row["target_sha256"]:
+                raise ValueError("Training target digest mismatch")
+            group_a, group_b = row["groups"]
+            if group_a != group_b:
+                raise ValueError("Different training trajectory groups")
 
 
 def conditioning(
@@ -204,10 +226,43 @@ def snapshot(params: dict[str, nn.Parameter]) -> dict[str, Tensor]:
     }
 
 
-def run(work: Path, output: Path) -> None:
+def save_epoch(
+    output: Path,
+    step: int,
+    params: dict[str, nn.Parameter],
+    optimizer: torch.optim.Optimizer,
+    scaler: torch.amp.GradScaler,
+    manifest_digest: str,
+) -> None:
+    # Each step's noise is indexed by step number. The order is precomputed.
+    path = output / f"epoch-{step // len(FIT_CASES)}.pt"
+    tmp = path.with_suffix(".partial")
+    if path.exists():
+        raise FileExistsError(path)
+    torch.save(
+        dict(
+            step=step,
+            seed=SEED,
+            seva=SEVA_COMMIT,
+            manifest_sha256=manifest_digest,
+            camera=snapshot(params),
+            optimizer=optimizer.state_dict(),
+            scaler=scaler.state_dict(),
+        ),
+        tmp,
+    )
+    tmp.replace(path)
+
+
+def run(work: Path, output: Path, *, fit: bool) -> None:
     check_device(torch.cuda.get_device_name(), torch.cuda.get_device_capability())
     check_attention()
-    check_training_set(work)
+    check_training_set(work, fit=fit)
+    manifest_digest = hashlib.sha256(
+        (work / "supervision" / "manifest.json").read_bytes()
+    ).hexdigest()
+    cases = FIT_CASES if fit else TRAIN_CASES
+    plan = schedule(fit)
     components, load_seconds = setup_models(work)
     api, guidance, ae, clip, denoiser = components
     del components
@@ -220,7 +275,7 @@ def run(work: Path, output: Path) -> None:
     initial = snapshot(params)
     start = time.monotonic()
     with torch.no_grad():
-        pairs = [encode(work, case, api, ae, clip) for case in TRAIN_CASES]
+        pairs = {case: encode(work, case, api, ae, clip) for case in cases}
     # Frozen encoders need not occupy host or GPU memory during backward.
     del ae, clip
     torch.cuda.empty_cache()
@@ -236,28 +291,32 @@ def run(work: Path, output: Path) -> None:
         "frames": FRAMES,
         "hw": TRAIN_HW,
         "lr": LR,
-        "inputs": TRAIN_CASES,
-        "timesteps": TIMESTEPS,
+        "mode": "fit" if fit else "probe",
+        "manifest_sha256": manifest_digest,
+        "inputs": cases,
+        "timesteps": [t for _, t in plan],
         "trainable": list(params),
         "load_seconds": load_seconds,
         "encode_seconds": encode_seconds,
         "n_params": sum(p.numel() for p in params.values()),
         "setup": memory(),
     }
-    print(json.dumps(results), flush=True)
+    (output / "configuration.json").write_text(
+        json.dumps(results, indent=2, allow_nan=False)
+    )
 
     def probe() -> Tensor:
         with torch.no_grad():
-            pred, _ = predict(model, denoiser, pairs[0], TIMESTEPS[0], SEED)
+            case, timestep = plan[0]
+            pred, _ = predict(model, denoiser, pairs[case], timestep, SEED)
             return pred[1:].float().cpu()
 
     baseline = probe()
     for idx in BLOCKS:
         net.output_blocks[idx] = CheckpointBlock(net.output_blocks[idx])
     steps = []
-    for i, (case, pair, timestep) in enumerate(
-        zip(TRAIN_CASES, pairs, TIMESTEPS, strict=True)
-    ):
+    for i, (case, timestep) in enumerate(plan):
+        pair = pairs[case]
         start = time.monotonic()
         torch.cuda.reset_peak_memory_stats()
         optimizer.zero_grad(set_to_none=True)
@@ -297,9 +356,17 @@ def run(work: Path, output: Path) -> None:
         )
         steps.append(row)
         print(json.dumps(row), flush=True)
-        (output / f"step-{i + 1}.json").write_text(
-            json.dumps(row, indent=2, allow_nan=False)
-        )
+        if fit:
+            if (i + 1) % 16 == 0:
+                tmp = output / "progress.partial"
+                tmp.write_text(json.dumps(steps, allow_nan=False))
+                tmp.replace(output / "progress.json")
+            if (i + 1) % len(cases) == 0:
+                save_epoch(output, i + 1, params, optimizer, scaler, manifest_digest)
+        else:
+            (output / f"step-{i + 1}.json").write_text(
+                json.dumps(row, indent=2, allow_nan=False)
+            )
     trained = snapshot(params)
     delta = {k: float((trained[k] - v).abs().max()) for k, v in initial.items()}
     if not all(v > 0 for v in delta.values()):
@@ -310,7 +377,12 @@ def run(work: Path, output: Path) -> None:
     path = output / "camera.safetensors"
     tmp = path.with_suffix(".partial")
     save_file(
-        trained, str(tmp), metadata={"seva": SEVA_COMMIT, "purpose": "train probe"}
+        trained,
+        str(tmp),
+        metadata={
+            "seva": SEVA_COMMIT,
+            "purpose": "camera fine-tuning" if fit else "train probe",
+        },
     )
     tmp.replace(path)
     restore(params, initial)
@@ -332,12 +404,18 @@ def run(work: Path, output: Path) -> None:
     (output / "training.json").write_text(
         json.dumps(results, indent=2, allow_nan=False)
     )
-    print("Verified four supervised updates and camera checkpoint reload.", flush=True)
+    print(
+        f"Verified {len(steps)} supervised updates and camera checkpoint reload.",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("work", type=Path)
     parser.add_argument("output", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--train-probe", action="store_true")
+    mode.add_argument("--train", action="store_true")
     args = parser.parse_args()
-    run(args.work.resolve(), args.output)
+    run(args.work.resolve(), args.output, fit=args.train)

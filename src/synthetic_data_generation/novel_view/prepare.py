@@ -6,7 +6,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, TypeAlias
+from typing import Any, Literal, TypeAlias
 
 import numpy as np
 from numpy.typing import NDArray
@@ -121,11 +121,21 @@ def view(record: Record) -> tuple[Record, Record]:
     }
 
 
-def prepare(root: Path, output: Path, *, training: bool = False) -> None:
+def prepare(
+    root: Path, output: Path, *, mode: Literal["probe", "fit"] | None = None
+) -> None:
     plan = json.loads(Path(__file__).with_name("pairs.json").read_text())
+    training = mode is not None
     if training:
+        selected = (
+            json.loads(Path(__file__).with_name("train_pairs.json").read_text())
+            if mode == "fit"
+            else TRAIN_PAIRS
+        )
+        if set(selected) != {"B00", "B01"}:
+            raise ValueError("Only exploration venues may be used for training")
         plan = {
-            name: ("train", plan[name][1], pairs) for name, pairs in TRAIN_PAIRS.items()
+            name: ("train", plan[name][1], pairs) for name, pairs in selected.items()
         }
     output.mkdir(parents=True, exist_ok=False)
     rows = []
@@ -137,6 +147,13 @@ def prepare(root: Path, output: Path, *, training: bool = False) -> None:
             or store.descriptor["index_sha256"] != checksum
         ):
             raise ValueError(f"Unpinned dataset {name}")
+        if training:
+            count = 64 if mode == "fit" else 2
+            if (
+                len(pairs) != count
+                or len({index for pair in pairs for index in pair}) != 2 * count
+            ):
+                raise ValueError("Unexpected number or duplicate training images")
         for i, (a, b) in enumerate(pairs):
             first, second = store.record(a), store.record(b)
             check_pair(first, second, training=training)
@@ -150,6 +167,8 @@ def prepare(root: Path, output: Path, *, training: bool = False) -> None:
             if translation < 0.8:
                 raise ValueError("Expected camera displacement of at least 0.8 m")
             key = f"{name}-{'train-' if training else ''}{i}"
+            if mode == "fit":
+                key = f"{name}-train-{i:02d}"
             inputs = output / "inputs" / key
             inputs.mkdir(parents=True)
             truth = output / ("supervision" if training else "truth") / key
@@ -183,6 +202,11 @@ def prepare(root: Path, output: Path, *, training: bool = False) -> None:
                     },
                 }
             )
+            if mode == "fit":
+                rows[-1]["target_sha256"] = hashlib.sha256(
+                    (truth / "target.png").read_bytes()
+                ).hexdigest()
+                rows[-1]["groups"] = [r["trajectory_group_id"] for r in (first, second)]
     (output / ("supervision" if training else "truth") / "manifest.json").write_text(
         json.dumps(rows, indent=2, allow_nan=False) + "\n"
     )
@@ -194,6 +218,8 @@ if __name__ == "__main__":
         "--root", type=Path, default=Path("data/synthetic_data_generation/scenes")
     )
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--train-probe", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--train-probe", action="store_const", const="probe", dest="mode")
+    mode.add_argument("--train", action="store_const", const="fit", dest="mode")
     args = parser.parse_args()
-    prepare(args.root, args.output, training=args.train_probe)
+    prepare(args.root, args.output, mode=args.mode)

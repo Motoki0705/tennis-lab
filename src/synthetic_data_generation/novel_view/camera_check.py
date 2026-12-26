@@ -14,6 +14,7 @@ from torch import Tensor
 from torch.nn.functional import pixel_shuffle
 
 TRAIN_CASES = tuple(f"B0{i}-train-{j}" for i in range(2) for j in range(2))
+FIT_CASES = tuple(f"B0{i}-train-{j:02d}" for i in range(2) for j in range(64))
 
 
 def ray_samples(poses: Tensor, k: Tensor, xy: Tensor) -> Tensor:
@@ -91,6 +92,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--web", action="store_true")
     mode.add_argument("--train-probe", action="store_true")
+    mode.add_argument("--train", action="store_true")
     args = parser.parse_args()
     check_device(torch.cuda.get_device_name(), torch.cuda.get_device_capability())
     seva = load_source(
@@ -107,6 +109,8 @@ if __name__ == "__main__":
         expected = ["W00"]
     if args.train_probe:
         expected = list(TRAIN_CASES)
+    if args.train:
+        expected = list(FIT_CASES)
     if [p.parent.name for p in cases] != expected:
         raise ValueError("Missing or extra case")
     print(json.dumps({p.parent.name: compare(p, seva, viewnext) for p in cases}))

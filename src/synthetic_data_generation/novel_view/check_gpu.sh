@@ -33,12 +33,17 @@ case "$*" in
         digest=f1767f1af654ba067cb9dfec0dcb8799e716071ee10fc0527f74905ecbb5fb8d
         ray_args=(--train-probe)
         ;;
+    "--train")
+        dataset=court-nvs-i5058-ft-train-v1
+        digest=5f949622a3205d1abca37293b29812b5ef7ab5d78fb863b705278d22749842a3
+        ray_args=(--train)
+        ;;
     *) echo "Unexpected trial arguments" >&2; exit 2 ;;
 esac
 .agents/skills/tennis-drive/scripts/drive.py download \
     "data/synthetic_data_generation/$dataset/inputs.tar" "$work/inputs.tar"
 echo "$digest  $work/inputs.tar" | sha256sum -c -
-if [[ "$*" == "--train-probe" ]]; then
+if [[ "$*" == "--train-probe" || "$*" == "--train" ]]; then
     tar -xf "$work/inputs.tar" -C "$work"
 else
     mkdir "$work/inputs"

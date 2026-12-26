@@ -62,3 +62,18 @@ out=outputs/synthetic_data_generation/train/i5058-seva/e003-a01
 ```
 
 学習の各ステップは `step-*.json` に記録する。更新した層の重みだけを `camera.safetensors` に保存し、元の値に戻してから保存済みの重みを読み込む。出力の照合後にだけ `training.json` を作る。オプティマイザを含む学習再開用ファイルや精度評価用の生成画像はこの動作確認では保存しない。
+
+### 学習用128組での更新
+
+`--train` は [train_pairs.json](train_pairs.json) の各会場64組を使う。行番号は E001 と同じくゼロ始まり。学習用の入力だけに目標画像、元の撮影軌道グループと目標画像の SHA-256 を含める。Drive 上の入力は `data/synthetic_data_generation/court-nvs-i5058-ft-train-v1/inputs.tar` に分けた。
+
+```bash
+d=outputs/i5058/ft-train-v1
+.venv/bin/python -m src.synthetic_data_generation.novel_view.prepare --train --output "$d"
+tar --sort=name --mtime='UTC 2020-01-01' --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX -C "$d" -cf "$d/inputs.tar" inputs supervision
+out=outputs/synthetic_data_generation/train/i5058-seva/e003-a02
+.agents/skills/tennis-colab/scripts/colab.py exec "$session" --job e003-a02 --persist "$out" \
+  --script src/synthetic_data_generation/novel_view/seva_colab.sh -- "$out" --train
+```
+
+`configuration.json` に実行設定、`progress.json` に16ステップごとの累積記録、`epoch-*.pt` に各周のカメラ層・オプティマイザ・勾配スケーラーの状態を保存する。最終成果物は動作確認と同じく `training.json` と `camera.safetensors`。途中保存だけでは完了としない。学習専用の重みは非公開の Drive に保存する。

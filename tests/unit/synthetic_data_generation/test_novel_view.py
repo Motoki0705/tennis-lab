@@ -280,7 +280,7 @@ def test_source_archive_digest_is_checked_before_extraction(tmp_path: Path) -> N
 def test_ft_keeps_truth_out_of_reference_and_reference_out_of_loss() -> None:
     import torch
 
-    from src.synthetic_data_generation.novel_view.seva_train_probe import (
+    from src.synthetic_data_generation.novel_view.seva_train import (
         conditioning,
         target_loss,
     )
@@ -309,7 +309,7 @@ def test_ft_keeps_truth_out_of_reference_and_reference_out_of_loss() -> None:
 def test_ft_checkpoint_rejects_bad_tensor_before_mutating_any_weights() -> None:
     import torch
 
-    from src.synthetic_data_generation.novel_view.seva_train_probe import (
+    from src.synthetic_data_generation.novel_view.seva_train import (
         restore,
         snapshot,
     )
@@ -336,7 +336,7 @@ def test_ft_checkpoint_rejects_bad_tensor_before_mutating_any_weights() -> None:
 def test_camera_gradients_reach_checkpointed_layer_after_frozen_prefix() -> None:
     import torch
 
-    from src.synthetic_data_generation.novel_view.seva_train_probe import (
+    from src.synthetic_data_generation.novel_view.seva_train import (
         CheckpointBlock,
         trainable_parameters,
     )
@@ -366,3 +366,91 @@ def test_camera_gradients_reach_checkpointed_layer_after_frozen_prefix() -> None
             assert p.grad is not None and p.grad.gt(0).all()
         else:
             assert not p.requires_grad and p.grad is None
+
+
+def test_camera_ft_schedule_uses_each_pair_once_per_epoch() -> None:
+    from src.synthetic_data_generation.novel_view.seva_train import schedule
+
+    plan = schedule(True)
+    assert schedule(True) == plan
+    assert len(plan) == 512
+    assert schedule(False) == [
+        ("B00-train-0", 300),
+        ("B00-train-1", 450),
+        ("B01-train-0", 350),
+        ("B01-train-1", 500),
+    ]
+    expected = {f"B0{i}-train-{j:02d}" for i in range(2) for j in range(64)}
+    for start in range(0, 512, 128):
+        assert {name for name, _ in plan[start : start + 128]} == expected
+    assert all(0 <= t < 1000 for _, t in plan)
+    assert plan[0] == ("B00-train-28", 521)
+    assert plan[:128] != plan[128:256]
+
+
+def test_camera_ft_rejects_replaced_targets_and_validation_leakage(
+    tmp_path: Path,
+) -> None:
+    import hashlib
+
+    from src.synthetic_data_generation.novel_view.seva_train import (
+        FIT_CASES,
+        check_training_set,
+    )
+
+    manifest = []
+    for name in FIT_CASES:
+        inputs = tmp_path / "inputs" / name
+        labels = tmp_path / "supervision" / name
+        inputs.mkdir(parents=True)
+        labels.mkdir(parents=True)
+        digest = hashlib.sha256(name.encode()).hexdigest()
+        for f in (
+            inputs / "reference.png",
+            inputs / "scene.json",
+            labels / "target.png",
+        ):
+            f.write_bytes(name.encode())
+        manifest.append(
+            dict(
+                case=name,
+                split="train",
+                groups=["g", "g"],
+                reference=dict(id=name + "a", court="one"),
+                target=dict(id=name + "b", court="one"),
+                input_sha256={"reference.png": digest, "scene.json": digest},
+                target_sha256=digest,
+            )
+        )
+    spec = tmp_path / "supervision" / "manifest.json"
+    spec.write_text(json.dumps(manifest))
+    check_training_set(tmp_path, fit=True)
+    spec.write_text(json.dumps([{**manifest[0], "split": "validation"}, *manifest[1:]]))
+    with pytest.raises(ValueError, match="split"):
+        check_training_set(tmp_path, fit=True)
+    spec.write_text(json.dumps(manifest))
+    (tmp_path / "supervision" / FIT_CASES[0] / "target.png").write_bytes(
+        b"substitution"
+    )
+    with pytest.raises(ValueError, match="target digest"):
+        check_training_set(tmp_path, fit=True)
+
+
+def test_epoch_save_is_atomic_and_preserves_optimizer_state(tmp_path: Path) -> None:
+    import torch
+
+    from src.synthetic_data_generation.novel_view.seva_train import save_epoch
+
+    weight = torch.nn.Parameter(torch.ones(1))
+    opt = torch.optim.AdamW([weight])
+    weight.sum().backward()
+    opt.step()
+    scaler = torch.amp.GradScaler("cpu")
+    save_epoch(tmp_path, 128, {"layer": weight}, opt, scaler, "hash")
+    assert not list(tmp_path.glob("*.partial"))
+    state = torch.load(tmp_path / "epoch-1.pt", map_location="cpu", weights_only=True)
+    assert state["step"] == 128 and state["manifest_sha256"] == "hash"
+    assert torch.equal(state["camera"]["layer"], weight.detach())
+    assert state["optimizer"]["state"][0]["step"].item() == 1
+    with pytest.raises(FileExistsError):
+        save_epoch(tmp_path, 128, {"layer": weight}, opt, scaler, "hash")
