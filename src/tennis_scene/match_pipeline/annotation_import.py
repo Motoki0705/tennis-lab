@@ -17,6 +17,7 @@ from src.tennis_scene.human_annotation.export import (
     verify_existing_export,
 )
 from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.multiview_tracking.schema import PlayersPerSide
 from src.utils.checksum import dual_sha256
 
 from .ai_annotation import (
@@ -107,7 +108,7 @@ class ImportedAnnotations:
         clip: PreparedDatasetClip,
         workspace: Path,
         *,
-        players_per_side: Literal[1, 2],
+        players_per_side: PlayersPerSide,
     ) -> StageResult:
         facts = clip_facts(clip, players_per_side)
         name = facts.clip

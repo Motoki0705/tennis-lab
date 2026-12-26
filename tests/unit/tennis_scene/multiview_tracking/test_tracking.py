@@ -4,6 +4,7 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tennis_scene.multiview_tracking.schema import (
+    PlayerSelection,
     SampleEvent,
     TrackEnd,
     TrackingConfig,
@@ -15,7 +16,9 @@ from src.tennis_scene.multiview_tracking.tracking import (
     track,
     track_with_diagnostics,
 )
+from src.tennis_scene.pipeline.storage.codec import restore_type
 from src.utils.geometry.triangulation import PinholeCamera
+from src.utils.io import json_value
 from tests.support.tennis_scene.multiview_tracking.tracking_fixtures import (
     Person,
     _fixed_stage_one,
@@ -143,8 +146,45 @@ def test_empty_clip_reports_shortfall_and_invalid_mode_fails():
     result = track(candidates([[], [], []]), fps=29.97, config=TrackingConfig(2))
     np.testing.assert_array_equal(result.frame_offsets, [0, 0, 0, 0])
     assert result.selection.missing_per_side == (2, 2)
-    with pytest.raises(ValueError, match="tracking settings"):
-        TrackingConfig(3)
+    for players in (3, True, (1, 2, 1), (0, 1)):
+        with pytest.raises(ValueError, match="1 or 2 players"):
+            TrackingConfig(players)
+
+
+def test_each_side_of_a_drill_keeps_its_own_number_of_players():
+    # Two people stay at y < 0 and two at y > 0. The drill has one player at one side.
+    people = [Person(-1.5, -6), Person(2.0, -9), Person(-2.0, 5), Person(1.5, 8)]
+    # The first person of each side leaves early and ranks second there.
+    timeline = [people if frame < 12 else people[1::2] for frame in range(20)]
+
+    def drill(players):
+        result = track(candidates(timeline), fps=10, config=TrackingConfig(players))
+        return result.selection
+
+    assert drill(2).selected_track_ids == (0, 1, 2, 3)
+    assert drill((1, 2)).selected_track_ids == (1, 2, 3)
+    assert drill((2, 1)).selected_track_ids == (0, 1, 3)
+    assert drill([1, 1]) == drill(1)
+    selection = drill((1, 2))
+    assert (selection.sides, selection.missing_per_side) == ((1, 2), (0, 0))
+    # A missing player counts against the side that wants one.
+    alone = track(
+        candidates([[Person(0, 6)]] * 20), fps=10, config=TrackingConfig((1, 2))
+    )
+    assert alone.selection.missing_per_side == (1, 1)
+
+
+def test_saved_selections_from_before_uneven_sides_stay_readable():
+    selection = track(
+        candidates([[Person(0, 6)]] * 20), fps=10, config=TrackingConfig((1, 2))
+    ).selection
+    saved = json_value(selection)
+    assert restore_type(saved, PlayerSelection) == selection
+    del saved["uneven_sides"]
+    assert restore_type(saved, PlayerSelection).sides == (2, 2)
+    for uneven in ([2, 2], [1, 1]):
+        with pytest.raises(ValueError, match="Uneven sides"):
+            restore_type({**saved, "uneven_sides": uneven}, PlayerSelection)
 
 
 def test_player_residence_combines_fragments_and_marks_the_long_gap():

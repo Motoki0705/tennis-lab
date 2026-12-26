@@ -182,6 +182,36 @@ def test_build_takes_annotations_and_their_videos(
     assert f"ai_annotation/{CLIP}: reused" in capsys.readouterr().out
 
 
+def test_drill_states_the_players_of_each_side_and_clip(
+    build: _Build, caplog: pytest.LogCaptureFixture
+) -> None:
+    drill = ("--players-per-side", "1:2", "--clip-players", f"{CLIPS[1]}=1")
+    assert build.run(*drill, "--clip-players", "clip_999=2") == 1
+    assert "--clip-players must name selected clips once" in caplog.text
+    assert build.gpu_stages == []
+    # The counts are settings of the build: the same output accepts no others.
+    assert build.run(*drill) == 1
+    assert build.gpu_stages == ["court_seeds"]
+    caplog.clear()
+    assert build.run("--players-per-side", "1:2") == 1
+    assert "Match build inputs or settings changed" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ("--players-per-side", "1:2"),
+        ("--players-per-side", "1", "--clip-players", f"{CLIP}=2"),
+        ("--players-per-side", "3", "--annotations", "."),
+        ("--players-per-side", "1", "--annotations", ".", "--clip-players", CLIP),
+    ],
+)
+def test_unusable_player_counts_are_rejected(options: tuple[str, ...]) -> None:
+    # Codex reads one number of players per side from its input file.
+    with pytest.raises(SystemExit):
+        command.main(["match_001", "--output", "out", *options])
+
+
 def test_changed_annotation_needs_a_new_output(
     build: _Build, caplog: pytest.LogCaptureFixture
 ) -> None:
