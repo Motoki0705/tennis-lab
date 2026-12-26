@@ -175,10 +175,14 @@ class PlayerCatalog:
         start: int,
         count: int,
         mode: str,
+        *,
+        camera: CameraClip | None = None,
     ) -> dict[str, Any]:
         if mode not in {"reviewed", "raw"}:
             raise ValueError("Player mode must be reviewed or raw")
-        clip = public.read_clip(clip_id)
+        clip = public.read_clip(clip_id) if camera is None else camera
+        if clip.metadata != public.metadata(clip_id):
+            raise ValueError("Player and image clip identities differ")
         if not 1 <= count <= 64 or start < 0 or start + count > len(clip):
             raise ValueError("Player preview range is outside the clip")
         source = self.source(identity)

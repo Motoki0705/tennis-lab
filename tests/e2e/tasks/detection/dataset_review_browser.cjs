@@ -1,4 +1,4 @@
-// Read-only review of local Meiji and TrackNet clips. Never launches inference or modifies data.
+// Read-only review of local Web, Meiji and TrackNet clips. Never launches inference or modifies data.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -23,10 +23,10 @@ fs.mkdirSync(out, { recursive: true });
     let inferenceRequests = 0;
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("request", (request) => { if (request.url().endsWith("/api/infer")) inferenceRequests++; });
-    // Reuse the browser's catalog. Opening it scans all selected annotations.
+    // Opening a dataset must not start the optional annotation census.
     const catalogReady = page.waitForResponse(
       response => new URL(response.url()).pathname === "/api/catalog",
-      {timeout: 600000},
+      {timeout: 30000},
     );
     await page.goto(url);
     const catalog = await (await catalogReady).json();
@@ -44,10 +44,51 @@ fs.mkdirSync(out, { recursive: true });
       }
       return dataset;
     };
+    assert.equal(catalog.browse, true);
+    assert.ok(catalog.datasets.every(d => !d.overview));
+    await selectDataset("web");
+    await page.fill("#scene-search", "0pIbqXVaV04__a692db01231f6d30__f000008053");
+    await page.selectOption("#review-state-filter", "short_gap");
+    await page.waitForFunction(() => document.querySelector("#filmstrip [aria-current=true]")?.textContent.includes("f121 不明"));
+    await page.click("#next-run");
+    await page.waitForFunction(() => document.querySelector("#filmstrip [aria-current=true]")?.textContent.includes("f133 不明"));
+    assert.equal(await page.locator("#filmstrip button").count(), 5);
+    assert.match(await page.locator("#source-note").textContent(), /中心/);
+    await page.click("#verdicts button:last-child");
+    await page.fill("#mark-note", "確認用");
+    await page.click("#next-run");
+    await page.waitForFunction(() => document.querySelector("#view").dataset.frame === "154");
+    assert.equal(await page.inputValue("#mark-note"), "");
+    await page.click("#marks-open");
+    await page.click("#marks-list button");
+    await page.waitForFunction(() => document.querySelector("#view").dataset.frame === "133");
+    assert.equal(await page.inputValue("#mark-note"), "確認用");
+    await page.click("#replay");
+    await page.waitForFunction(() => document.querySelector("#replay").textContent === "元に戻る");
+    await page.waitForFunction(() => document.querySelector("#replay").textContent === "前後を再生" &&
+      document.querySelector("#view").dataset.frame === "133");
+    const link = await page.getAttribute("#frame-link", "href");
+    await page.goto(new URL(link, url).href);
+    await page.waitForFunction(() => document.querySelector("#view").dataset.frame === "133");
+    assert.equal(await page.inputValue("#mark-note"), "確認用");
+    await page.click("#gallery-open");
+    await page.waitForFunction(() => document.querySelectorAll("#gallery-grid button:enabled").length === 12);
+    const tile = page.locator("#gallery-grid button").first();
+    const chosen = (await tile.textContent()).slice(1);
+    await tile.click();
+    await page.waitForFunction(f => document.querySelector("#view").dataset.frame === f, chosen);
+    assert.equal(await page.inputValue("#mark-note"), "");
+    await page.click("#timeline-detail summary");
+    await page.waitForSelector(".play-track");
+    await page.click("#timeline-detail summary");
     const dataset = await selectDataset("meiji");
+    const completion = page.waitForResponse(async response =>
+      new URL(response.url()).pathname === "/api/review-overview" && !!(await response.json()).overview, { timeout: 90000 });
     await page.click("#dataset-overview-open");
+    const totals = (await (await completion).json()).overview;
+    await page.waitForSelector("#dataset-overview .overview-total");
     const overview = await page.locator("#dataset-overview").textContent();
-    for (const value of [dataset.overview.clips, dataset.overview.counts.frames])
+    for (const value of [dataset.count, totals.counts.frames])
       assert.ok(overview.includes(value.toLocaleString("ja-JP")));
     assert.match(overview, /frame数|フレーム/);
     assert.match(overview, /instance数/);
@@ -89,14 +130,15 @@ fs.mkdirSync(out, { recursive: true });
       }
       findings.push({...sample, annotation: item.review, next});
     }
-    await page.fill("#scene-search", "");
     await selectDataset("meiji");
+    await page.click("#reset-search");
     await page.selectOption("#source-filter", "meiji");
     await page.selectOption("#split-filter", "val");
     await page.selectOption("#review-state-filter", "unresolved");
     await page.waitForFunction(() => document.getElementById("view").dataset.scene?.includes("::meiji/video_000/") && document.getElementById("frame-point-kinds").textContent.includes("位置不明"), null, {timeout: 60000});
     assert.match(await page.locator("#scene-review-meta").textContent(), /Meiji · val/);
     const result = await (await page.request.get(`${url}/api/scenes?${new URLSearchParams({dataset: dataset.id, source: "meiji", split: "val", review_state: "unresolved"})}`)).json();
+    await page.locator("#scan").waitFor({state:"hidden"});
     assert.equal(Number((await page.locator("#scene-count").textContent()).replaceAll(",", "")), result.total);
     for (const [width, height] of [[1440, 1000], [390, 844]]) {
       await page.setViewportSize({width, height});

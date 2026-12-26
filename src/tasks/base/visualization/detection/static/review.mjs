@@ -9,6 +9,9 @@ export const pointKinds = {
   out_of_frame: { label: "画面外（座標なし）", color: "#84998d" },
 };
 export const reviewLabels = {
+  short_gap: "前後に観測あり・不明 1〜3 コマ",
+  empty_target: "対象区間の空欄",
+  multiple: "複数球",
   estimated: "推定", candidate_supported: "候補支持",
   reference: "教師対象外（推定・位置不明）",
   unresolved: "位置不明",
@@ -23,7 +26,7 @@ export const reviewLabels = {
   segment_break: "区間の境界",
 };
 export const sourceLabels = {
-  tracknet: "TrackNet", meiji: "Meiji", web: "Web",
+  tracknet: "TrackNet", meiji: "Meiji", web: "Web", tta: "TTA", tthq: "TTHQ", ball_yolo: "Ball-YOLO", latte_mv: "LATTE-MV",
 };
 const $ = (id) => document.getElementById(id);
 const number = (value) => Number(value).toLocaleString("ja-JP");
@@ -52,10 +55,11 @@ export function jumpTarget(positions, frame, direction) {
 
 export function renderReviewFilters(dataset, ball) {
   $("ball-review-filters").hidden = !ball;
-  $("dataset-overview-open").hidden = !ball || !dataset?.overview;
+  const source = dataset?.source;
+  $("dataset-overview-open").hidden = !ball || !(dataset?.overview || source);
   for (const [id, options, prefix] of [
-    ["source-filter", (dataset?.overview?.sources || []).map((s) => [s.id, sourceLabels[s.id] || s.id]), "Source"],
-    ["split-filter", Object.keys(dataset?.overview?.splits || {}).map((s) => [s, s]), "Split"],
+    ["source-filter", (source ? [{id: source}] : dataset?.overview?.sources || []).map((s) => [s.id, sourceLabels[s.id] || s.id]), "Source"],
+    ["split-filter", (source ? ["train", "val", "test"] : Object.keys(dataset?.overview?.splits || {})).map((s) => [s, s]), "Split"],
     ["review-state-filter", Object.entries(reviewLabels), "注釈状態"],
   ]) {
     const previous = $(id).value;
@@ -66,7 +70,8 @@ export function renderReviewFilters(dataset, ball) {
 
 export function renderSceneReview(item) {
   const meta = item?.review;
-  $("scene-review-meta").hidden = !meta;
+  $("scene-review-meta").hidden = !meta?.counts;
+  if (!meta?.counts) { $("scene-review-meta").textContent = ""; return; }
   $("scene-review-meta").textContent = meta
     ? `${sourceLabels[meta.source] || meta.source} · ${meta.split} · 教師対象 ${number(meta.counts.scored_positive + meta.counts.scored_negative)} / ${number(meta.counts.frames)} frame`
     : "";
@@ -113,6 +118,9 @@ export function updateJumpButtons(review, frame) {
   const positions = review?.positions[$("review-jump-state").value] || [];
   $("review-jump-prev").disabled = jumpTarget(positions, frame, -1) === null;
   $("review-jump-next").disabled = jumpTarget(positions, frame, 1) === null;
+  const starts = positions.filter((f, i) => !i || positions[i-1] !== f-1);
+  $("prev-run").disabled = jumpTarget(starts, frame, -1) === null;
+  $("next-run").disabled = jumpTarget(starts, frame, 1) === null;
   $("review-jump-count").textContent = `${number(positions.length)} frame · 再生は全コマ表示`;
 }
 
@@ -140,7 +148,7 @@ export function renderDatasetOverview(dataset, playerDatasets = []) {
   content.replaceChildren();
   if (!overview) return;
   if (overview.selection?.kind === "pose_approved") {
-    content.append(element("p", `Web dataset  ${number(overview.selection.parent_clips)} clipsからpose承認済みの${number(overview.clips)} clipsを選択しています。以下の件数はこのsubsetだけの集計です。`, "muted"));
+    content.append(element("p", `${overview.dataset}  ${number(overview.selection.parent_clips)} clipsからpose承認済みの${number(overview.clips)} clipsを選択しています。以下の件数はこのsubsetだけの集計です。`, "muted"));
   }
   content.append(
     element("p", `${overview.dataset} · ${number(overview.clips)} clips · ${number(overview.counts.frames)} frames`, "overview-total"),
