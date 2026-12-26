@@ -95,14 +95,33 @@ def test_failed_solve_and_a_displaced_epoch_remain_explicit():
     assert inspect_drift(changed.matrix, moved_frame, (640, 480), CONFIG)['status'] == 'failed'
 
 
+def accepted_court(*, shift, residual, clips):
+    matrix = H.copy()
+    matrix[0, 2] += shift
+    return SharedFit(matrix, matrix, (), {
+        'max_group_p95_px': residual, 'supported_lines': ['near_baseline', 'near_service'],
+        'line_clip_counts': {'near_baseline': clips, 'near_service': clips, 'far_service': 2}})
+
+
 def test_distinct_valid_courts_are_not_resolved_by_score_or_input_order():
-    other = H.copy()
-    other[0, 2] += 20
-    a = SharedFit(H, H, (), {'max_group_p95_px': .1})
-    b = SharedFit(other, other, (), {'max_group_p95_px': 2.})
+    a = accepted_court(shift=0, residual=.1, clips=40)
+    b = accepted_court(shift=20, residual=2., clips=48)
     for order in ((a, b), (b, a)):
         chosen = choose_common_solution(order, CONFIG)
         assert chosen.matrix is None and chosen.reasons == ('ambiguous_line_assignment',)
+        assert len(chosen.diagnostic['alternative_homographies']) == 2
+
+
+def test_a_court_seen_in_a_few_clips_does_not_block_the_court_of_the_match():
+    match = accepted_court(shift=0, residual=3., clips=48)
+    same = accepted_court(shift=.5, residual=2., clips=47)
+    # The smaller residual of a fit is only a consequence of its few observations.
+    few = accepted_court(shift=20, residual=.1, clips=3)
+    for order in ((match, same, few), (few, same, match)):
+        chosen = choose_common_solution(order, CONFIG)
+        assert chosen.matrix is same.matrix and chosen.reasons == ()
+        assert chosen.diagnostic['accepted_support'] == [2 * r.diagnostic['line_clip_counts']['near_service'] for r in order]
+        assert chosen.diagnostic['outvoted_homographies'] == [few.matrix.tolist()]
 
 
 def test_initializer_clustering_is_stable_and_does_not_count_majority_votes():

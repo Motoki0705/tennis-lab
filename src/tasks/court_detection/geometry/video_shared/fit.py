@@ -235,20 +235,37 @@ def fit_common_court(initial: FloatArray, groups: tuple[PaintGroup, ...], size_w
     return SharedFit(None if reasons else numerical.matrix, numerical.fitted_matrix, tuple(reasons), diagnostic)
 
 
+def _support(result: SharedFit) -> int:
+    """Clips behind the fit, counted once for every physical line that constrains it."""
+    counts = result.diagnostic["line_clip_counts"]
+    return sum(int(counts[name]) for name in result.diagnostic["supported_lines"])
+
+
 def choose_common_solution(results: tuple[SharedFit, ...], config: SharedPaintConfig) -> SharedFit:
-    """A better scalar score does not resolve a physically different valid H."""
+    """Share the best supported court; a better residual never decides between courts.
+
+    An initializer that matches a few frames can certify an H that extrapolates a
+    line which nearly every other clip measured. Such an H is outvoted. Courts with
+    comparable support stay ambiguous when their projections differ.
+    """
     accepted = [r for r in results if r.matrix is not None]
     summary: dict[str, Any] = {"candidates": len(results), "accepted_candidates": len(accepted),
                                  "candidate_reasons": [list(r.reasons) for r in results]}
     if not accepted:
         return SharedFit(None, None, ("no_acceptable_shared_court",), summary)
-    projections = [project_candidate(r.matrix, court_template_xy().astype(float)) for r in accepted]
+    support = [_support(r) for r in accepted]
+    required = config.paint.ambiguity_support_ratio * max(support)
+    contenders = [r for r, value in zip(accepted, support, strict=True) if value >= required]
+    summary["accepted_support"] = support
+    summary["outvoted_homographies"] = [r.matrix.tolist() for r, value in zip(accepted, support, strict=True)
+                                         if value < required and r.matrix is not None]
+    projections = [project_candidate(r.matrix, court_template_xy().astype(float)) for r in contenders]
     for i, a in enumerate(projections):
         assert a is not None
         for b in projections[i + 1:]:
             assert b is not None
             if float(np.linalg.norm(a - b, axis=1).max()) > config.equivalent_projection_px:
-                summary["alternative_homographies"] = [r.matrix.tolist() for r in accepted if r.matrix is not None]
+                summary["alternative_homographies"] = [r.matrix.tolist() for r in contenders if r.matrix is not None]
                 return SharedFit(None, None, ("ambiguous_line_assignment",), summary)
-    best = min(accepted, key=lambda r: float(r.diagnostic["max_group_p95_px"]))
+    best = min(contenders, key=lambda r: float(r.diagnostic["max_group_p95_px"]))
     return SharedFit(best.matrix, best.fitted_matrix, (), {**best.diagnostic, **summary})
