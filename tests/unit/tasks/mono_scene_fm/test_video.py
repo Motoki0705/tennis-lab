@@ -195,13 +195,15 @@ def test_recorded_noise_is_the_start_of_the_generation() -> None:
     torch.testing.assert_close(ball_noise(cfg, stats, 7, 3), expected)
 
 
-def test_jobs_leave_no_copy_on_drive() -> None:
+def test_jobs_take_the_only_slot_and_leave_no_copy_on_drive() -> None:
     entry = "src/tasks/mono_scene_fm/scripts/meiji/submit.sh"
     for stage in ("observe", "generate"):
         plan = subprocess.check_output(
             ["bash", entry, "plan", "video", stage, "clip-a"], text=True
         )
         assert f"video.sh {stage} clip-a" in plan and "--wall-minutes 30 " in plan
+        # The gpu queue has one slot per host: a job asking for more never starts.
+        assert "--cpus 1 " in plan
         assert "--outputs" not in plan and "run_with_outputs" not in plan
     for wrong in (
         ["video", "observe"],

@@ -50,7 +50,6 @@ elif [[ ${2:-} == video ]]; then
     script=video.sh
     prior=
     args=("$3" "$4")
-    cpus=8
     drive=no
 elif [[ ${3:-} =~ ^(q35|q38|dinov3|vjepa|da3)$ ]]; then
     [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ ]] || exit 2
