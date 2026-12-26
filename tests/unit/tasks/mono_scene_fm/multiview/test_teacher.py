@@ -35,6 +35,7 @@ def placed() -> dict[str, np.ndarray]:
         scale=np.array([0.95, 1.05], np.float32),
         valid=valid,
         position_valid=valid.copy(),
+        off_hips=np.zeros((2, 6), bool),
         joints=joints,
         joint_valid=np.repeat(valid[:, :, None], 17, 2),
         body_camera=np.array([1, 2], np.int8),
@@ -90,6 +91,17 @@ def test_a_position_without_a_body_has_its_own_weight() -> None:
     data["position_valid"][0, 1] = False
     with pytest.raises(ValueError, match="without a position"):
         player_arrays(data, TIME, camera=1, half_turn=False)
+
+
+def test_a_time_off_the_hips_has_no_weight_at_all() -> None:
+    data = placed()
+    data["off_hips"][0, 1] = True
+    found = player_arrays(data, TIME, camera=1, half_turn=False)
+    # Both frame 0.5 and frame 1 read it.
+    for name in ("player_weight", "player_pelvis_weight"):
+        assert found[name].tolist() == [[0, 1], [0, 1], [1, 0], [1, 1]]
+    assert not found["player_kp_3d_vis"][:2, 0].any()
+    assert not found["player_position_smoothed"].any()
 
 
 def test_the_weight_of_the_position_covers_every_body() -> None:

@@ -124,10 +124,10 @@ NPZ の先頭の軸は時刻の基準にしたカメラ `B`（そのカメラの
 | `filling.py` | 1台だけでは骨格がない時刻に骨格を足す。先に、ほかの2台との対応づけで見つかった検出、次に、描いた枠の骨格（`--fills`）。足した後に3台の体幹が合わなければ外す。何をどこに足したかを残す。`players` が使う | CPU |
 | `middles.py` | 左右の名前が要らない、腰と肩の中点の3D。ほかの2台から外れたカメラ（`astray`）も見つける。`players` が使う | CPU |
 | `disagreement.py` | 3D関節が、どれかのカメラの2D関節から外れているかの判定。`placement` は関節を外すのに、[確認ページ](#3dの品質を見る確認ページ)は見直す時刻を示すのに使う | CPU |
-| `placement.py` | 体を cam0 の時刻へ移して配置する。2D から外れた関節は当てはめにも教師にも使わない。体のない時刻にも、腰の中点から骨盤の位置だけを置く（`position_valid`）。manifest に段ごとの再投影誤差・足首・骨の長さを残す | CPU |
+| `placement.py` | 体を cam0 の時刻へ移して配置する。2D から外れた関節は当てはめにも教師にも使わない。体のない時刻にも、腰の中点から骨盤の位置だけを置く（`position_valid`）。骨盤が腰の中点から**水平に** 35 cm を超えて離れた時刻は、体の有無によらず `off_hips` に印を付ける（位置と体は消さない）。manifest に段ごとの再投影誤差・足首・骨の長さを残す | CPU |
 | `skeletons.py` | 1台だけの骨格と枠。一度も見つからない側を `undetected_sides` に残す。追跡をつなぐ判定だけ match_001 と違う（`rules`） | CPU |
 | `agreement.py` | 1台だけの骨格の抜けと取り違えを、`players` の対応づけと比べて数える。match_001 と同じ規則の値も並べる | CPU |
-| `teacher.py` | 球・体・区間を各カメラの時刻で読んだ教師 | CPU |
+| `teacher.py` | 球・体・区間を各カメラの時刻で読んだ教師。位置だけの時刻は、骨盤の重み（`player_pelvis_weight`）だけが 1。`off_hips` の時刻は、どの重みも 0 | CPU |
 | `data.py` | 学習と採点の読み込み。**どの収録を学習・検証に使うかは、ここの `RECORDINGS` だけで決める**（入力表の `split` は全行 `val` のまま） | — |
 | `score.py` | `evaluate configured --meiji-val`。学習に使う収録と検証の収録に分けた点（`by_use`）、収録別の点、手前と奥の選手に分けた点と足元の副の指標（`sides`）。3カメラを学習したモデルでは、両方を混ぜた平均を `summary.json` に出さない | GPU |
 | `pairs.py` | 2つの手法の差を、クリップを対にして95%区間つきで出す。1手法に学習 seed の数だけ評価の出力を渡す | CPU |
@@ -210,7 +210,7 @@ python -m $M.recorded_clips --match "$MATCH_DATA" --clip clip_024 ... --calibrat
 
 **最初の選択**: 試合には「1台だけでの選択」がないので、3台の対応づけの結果を使う。Meiji-3 の9本で置き換えると、できた3D関節は手前が全部、奥が99.3%同じだった。
 
-**外れた追跡**（`rejoin.py`）: 滞在が短くて選ばれなかった追跡を、同じ選手の続きとして足す。条件は、ネットの同じ側にいる、選手と時刻が重ならない、1台以上のカメラの検出が同じ人の枠で隙間をつなぐ、つながる相手が1人に決まる、の全部。足した追跡も、足さなかった追跡と理由も、`manifest.json` の `left_out` に残る。隙間は埋めない。カメラがつなぐかを調べるのは、検出だけの最初の対応づけの1回だけで、枠を描き足した後の対応づけはその結果に従う。体の大きさは使わない。Meiji-3 の55本では、同じ人の骨の長さでも110組中15組が10%を超えてずれ、別人でも375組中108組が10%以内だった。Meiji-3 の版では、この規則を使っていない。
+**外れた追跡**（`rejoin.py`）: 滞在が短くて選ばれなかった追跡を、同じ選手の続きとして足す。条件は、ネットの同じ側にいる、選手と時刻が重ならない、1台以上のカメラの検出が同じ人の枠で隙間をつなぐ、つながる相手が1人に決まる、の全部。足した追跡も、足さなかった追跡と理由も、`manifest.json` の `left_out` に残る。隙間は埋めない。カメラがつなぐかを調べるのは、検出だけの最初の対応づけの1回だけで、枠を描き足した後の対応づけはその結果に従う。後の対応づけで追跡が切れ、切れ目の近くの標本が誰のものでもない検出だけからできている時は、その標本を捨ててつなぐ。最初の対応づけに2台以上でいた選手が、最後の対応づけのどのカメラにもいない時刻は、数を `vanished`、コマを `vanished_frames` に残す。体の大きさは使わない。Meiji-3 の55本では、同じ人の骨の長さでも110組中15組が10%を超えてずれ、別人でも375組中108組が10%以内だった。Meiji-3 の版では、この規則を使っていない。
 
 **骨格のモデル**: 1つの試合の全部の枠で同じにする。点数の意味も、腰や肩とみなす場所もモデルごとに違うため、混ぜると止まる。`pose_scores.py` にしきい値がないモデルでも止まる。`all` で読み直した骨格は、どの段にも `--poses` で渡す。
 
@@ -225,11 +225,13 @@ python -m $M.recorded_clips --match "$MATCH_DATA" --clip clip_024 ... --calibrat
 | `inspection.py` | 1クリップの共通の形 `Clip` と、動画に描くもの・3Dの JSON・品質の数字・注意・並び順 |
 | `inspect_meiji3.py` | この収録の版を `Clip` にする |
 | `inspect_match.py` | 標準の再構成の試合を `Clip` にする。match_001 は固定した split を照合し、**test と除外のクリップは開かずに止める** |
+| `inspect_placed.py` | 後処理をした試合（`match_players placed`・`match_ball` の版）を `Clip` にする。3Dは、カメラの動きとレンズの歪みを戻して映像に重ねる。「映像の骨格から外れる」の線は、重みありの三角測量なので身長の 15% |
 | `inspection_files.py` | 動画・JSON・一覧を書く。一覧に載ったクリップは飛ばすので、止まっても続きから進む |
 | `static/inspection.html` | ページ。`sets.json` にある組をすべて並べる |
 
 ```bash
 python -m src.tasks.mono_scene_fm.scripts.inspect_match --match "$MATCHES/match_001" --teacher "$FM_TEACHER" --site "$SITE" --plain --jobs 2
+python -m src.tasks.mono_scene_fm.scripts.inspect_placed $IN --players "$PLAYERS" --bodies "$PLACED" --balls "$BALLS" --output "$SITE/match_007" --plain --jobs 2
 python -m src.tasks.mono_scene_fm.scripts.inspect_views "${V[@]}" --inputs "$INPUTS" --players "$PLAYERS" --observations "$OBSERVATIONS" \
   --ball2d "$DETECTIONS" --ball3d "$BALLS" --events "$EVENTS" --bodies "$BODIES" --output "$SITE" --plain
 # 前の版と並べる: --before "$OLD_SITE" --before-players "$OLD_PLAYERS" --motion "$MOTION" を足す

@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from src.tasks.mono_scene_fm.generate_dataset.contacts import is_serve
 from src.tasks.mono_scene_fm.multiview import match_ball, match_clips, recorded_clips
 from src.tasks.mono_scene_fm.multiview.inspect_match import UNDECIDED
 from src.tasks.mono_scene_fm.multiview.match_clips import MatchClips
@@ -43,6 +44,11 @@ def annotation(match: Path) -> dict[str, Any]:
         ]
     rows["cam2"][HIDDEN] |= dict(state="interpolated", xy=[5.0, 5.0])
     rows["cam2"][HIDDEN + 1] |= dict(state="out_of_frame", xy=None)
+    serve = dict(
+        id="s1", kind="shot", subtype="serve_overhead", frame=4, frame_uncertainty=1,
+        status="certain", cameras=["cam0"], player_hint=None, in_point=True,
+        evidence="the racket meets the ball",
+    )  # fmt: skip
     nothing: dict[str, Any] = dict(
         cause_detail=None, undetermined_reason="other", deciding_contact_event_id=None,
         terminal_event_id=None, terminal_frame=None, winner=None, winner_end=None,
@@ -51,7 +57,7 @@ def annotation(match: Path) -> dict[str, Any]:
         schema_version=1, clip="clip_000", model="somebody", effort="high",
         media_sha256={c: file_sha256(media / f"{c}.mp4") for c in CAMERAS},
         annotation=dict(
-            reference_camera="cam0", ball=rows, events=[], excluded_events=[],
+            reference_camera="cam0", ball=rows, events=[serve], excluded_events=[],
             unlabelable=[], notes="",
             point_outcome=nothing | dict(
                 terminal_cause="unknown", confidence="low", rationale="none",
@@ -142,6 +148,12 @@ def test_a_record_is_read_like_the_build(saved: dict[str, Any]) -> None:
     # cam2 fires 0.3 frames early: its frames 7 and 8 serve the instants 7 to 9.
     assert not found["observed"][2, HIDDEN : HIDDEN + 3].any()
     assert found["observed"][2, 2:HIDDEN].all()
+    # What the page of the match shows of the annotation.
+    (serve,) = clips.events(NAME)
+    assert is_serve(serve) and (serve.frame, serve.in_point) == (4, True)
+    _, guessed = clips.annotated(NAME)
+    assert [np.flatnonzero(g).tolist() for g in guessed] == [[], [], [HIDDEN]]
+    assert clips.split_of(NAME) is None
 
 
 def other_video(saved: dict[str, Any]) -> None:

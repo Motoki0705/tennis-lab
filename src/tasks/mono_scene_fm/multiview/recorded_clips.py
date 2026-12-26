@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedEvent
 from src.tennis_scene.analytics.ingest.input_files import FileRef, file_sha256
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_pipeline.ai_annotation import read_document
@@ -99,6 +100,9 @@ class RecordedClips(MatchClips):
     def cameras(self, name: str) -> tuple[PinholeCamera, ...]:
         return self.filmed if self.held is None else self.held.cameras
 
+    def split_of(self, name: str) -> str | None:
+        return None
+
     def read(self, name: str) -> MatchClip:
         row, source = self.rows[name], self.source(name)
         store = self.store(name)
@@ -119,10 +123,35 @@ class RecordedClips(MatchClips):
             name, views, pictures, motion, clock, start, self.per_side, digest
         )
 
-    def seen_ball(self, name: str) -> NDArray[np.float64]:
+    def annotation(self, name: str) -> ImportedClip:
         row = self.rows[name]
-        path = FileRef(self.directory / row["ball"], row["ball_sha256"]).verify()
-        return observed_ball(imported(path), row["frames"])
+        return imported(
+            FileRef(self.directory / row["ball"], row["ball_sha256"]).verify()
+        )
+
+    def annotated(
+        self, name: str
+    ) -> tuple[tuple[NDArray[np.floating], ...], tuple[NDArray[np.bool_], ...]]:
+        return annotated_ball(self.annotation(name), self.rows[name]["frames"])
+
+    def events(self, name: str) -> tuple[AnnotatedEvent, ...]:
+        rows = self.annotation(name).annotation.events
+        return tuple(
+            AnnotatedEvent(
+                source_event_id=e.id,
+                frame=e.frame,
+                kind=e.kind,
+                subtype=e.subtype,
+                status=e.status,
+                frame_uncertainty=e.frame_uncertainty,
+                court_side=None,
+                adopted=True,
+                in_point=e.in_point,
+                excluded_reason=None,
+                evidence={},
+            )
+            for e in sorted(rows, key=lambda e: e.frame)
+        )
 
 
 def imported(path: Path) -> ImportedClip:
@@ -130,9 +159,12 @@ def imported(path: Path) -> ImportedClip:
     return result
 
 
-def observed_ball(clip: ImportedClip, frames: int) -> NDArray[np.float64]:
-    """[view, own frame, 2] in the pictures. NaN where the annotator did not see it."""
-    result: NDArray[np.float64] = np.full((len(CAMERAS), frames, 2), np.nan)
+def annotated_ball(
+    clip: ImportedClip, frames: int
+) -> tuple[tuple[NDArray[np.floating], ...], tuple[NDArray[np.bool_], ...]]:
+    """As ``annotated`` of the clips of a match."""
+    uv: NDArray[np.float64] = np.full((len(CAMERAS), frames, 2), np.nan)
+    guessed: NDArray[np.bool_] = np.zeros((len(CAMERAS), frames), np.bool_)
     if set(clip.annotation.ball) != set(CAMERAS):
         raise ValueError(f"{clip.clip}: expected the ball in {CAMERAS}")
     for v, camera in enumerate(CAMERAS):
@@ -140,11 +172,12 @@ def observed_ball(clip: ImportedClip, frames: int) -> NDArray[np.float64]:
         if [row.frame for row in rows] != list(range(frames)):
             raise ValueError(f"{clip.clip} {camera}: expected every frame once")
         for row in rows:
-            if row.state == "observed":
-                if row.xy is None:
-                    raise ValueError(f"{clip.clip} {camera}: no position")
-                result[v, row.frame] = row.xy
-    return result
+            if row.xy is not None:
+                uv[v, row.frame] = row.xy
+                guessed[v, row.frame] = row.state != "observed"
+            elif row.state == "observed":
+                raise ValueError(f"{clip.clip} {camera}: no position")
+    return tuple(uv), tuple(guessed)
 
 
 def record(
@@ -178,7 +211,7 @@ def record(
                 ):
                     raise ValueError(f"{name}: videos of other cameras")
             annotation = imported(balls / f"{name}.json")
-            observed_ball(annotation, clip["num_frames"])
+            annotated_ball(annotation, clip["num_frames"])
             videos = []
             for c in CAMERAS:
                 path = layout.clip_video(name, c)

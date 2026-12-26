@@ -8,6 +8,9 @@ every video.
 
 A time without a body can still have a position, from the middle of the hips, on a smooth
 path between the bodies around it.
+
+A position that is horizontally far from the middle of the hips is ``off_hips``. It stays
+here, to be looked at, but no teacher takes that time.
 """
 
 from __future__ import annotations
@@ -65,8 +68,10 @@ from .source import FPS, SIZE
 
 REPROJECTION_PX = 40.0  # torso limit of match_001 at 1920x1080
 PLACEMENT = TemporalPlacementConfig()  # the values recorded with match_001
-VERSION = "meiji3-placed-v3"
+VERSION = "meiji3-placed-v4"
 MAX_SPEED = 12.0  # m/s, the limit of match_001 for a placed body
+# Horizontally, from the root to the middle of the hips. Decided by the user.
+OFF_HIPS_M = 0.35
 HIP_NOISE_M = 0.05  # per axis, of the middle of the hips from two of the three views
 # COCO17 joint pairs, left then right.
 BONES = dict(
@@ -384,10 +389,14 @@ def place(
         )
         for p in range(count)
     ]
+    position = np.stack([position for position, _ in roots])
     position_valid = np.stack([valid for _, valid in roots])
+    apart = np.linalg.norm((position - data["hip"])[..., :2], axis=-1) > OFF_HIPS_M
+    off_hips = apart & position_valid & data["middle_valid"]
     arrays = dict(
-        position=np.stack([position for position, _ in roots]),
+        position=position,
         position_valid=position_valid,
+        off_hips=off_hips,
         yaw=result.yaw,
         global_orient=result.global_orient,
         body_pose=result.body_pose,
@@ -404,6 +413,10 @@ def place(
         dict(
             **check_player(view, p, cameras, traces[p], accepted[p]),
             position_only=int((position_valid & ~accepted)[p].sum()),
+            off_hips=dict(
+                body=int((off_hips & accepted)[p].sum()),
+                position_only=int((off_hips & ~accepted)[p].sum()),
+            ),
         )
         for p in range(count)
     ]
@@ -476,6 +489,7 @@ def build(
                 players_sha256=players_sha256,
                 recovered_from_sha256=source_sha256,
                 hip_noise_m=HIP_NOISE_M,
+                off_hips_m=OFF_HIPS_M,
                 bodies_sha256=file_sha256(bodies / "manifest.json"),
                 balls_sha256=file_sha256(balls / "manifest.json"),
                 code_sha256=file_sha256(Path(__file__)),

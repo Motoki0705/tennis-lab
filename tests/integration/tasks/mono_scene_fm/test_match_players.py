@@ -20,6 +20,8 @@ from src.tasks.mono_scene_fm.multiview.match_players import (
     draw,
     fills_of,
     locate,
+    spans,
+    vanished,
     write,
 )
 from src.tasks.mono_scene_fm.multiview.match_poses import RUNTIMES, check, read_all
@@ -497,3 +499,16 @@ def test_four_players_before_four_cameras_keep_their_places(tmp_path: Path) -> N
     assert worst[range(4), who].max() < 0.005
     record = json.loads((tmp_path / "players/manifest.json").read_text())
     assert record["clips"][0]["per_side"] == [2, 2]
+    assert record["clips"][0]["vanished"] == [0, 0, 0, 0]
+
+
+def test_a_player_whom_a_later_match_loses_is_listed() -> None:
+    """With one camera left there is no loss, and a player never found is none either."""
+    first = np.zeros((2, 3, FRAMES), np.int64)
+    first[1, 1:, 40:] = -1  # one view alone
+    last = first.copy()
+    last[0, :, 20:30], last[0, :2, 35:], last[1] = -1, -1, -1
+    gone = vanished(first, last, np.tile(np.arange(FRAMES, dtype=float), (3, 1)))
+    assert spans(gone) == [
+        dict(player=0, frames=[20, 29]), dict(player=1, frames=[0, 39])
+    ]  # fmt: skip

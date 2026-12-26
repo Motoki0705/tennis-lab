@@ -19,10 +19,21 @@ from typing import TypeAlias
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.multiview_tracking.schema import PoseTracks, SampleEvent
+from src.tennis_scene.multiview_tracking.schema import (
+    PlayerDecision,
+    PoseTracks,
+    SampleEvent,
+    SelectionReason,
+    TrackEnd,
+)
+from src.tennis_scene.multiview_tracking.selection import (
+    COURT_HALF_X_M,
+    COURT_HALF_Y_M,
+)
 from src.tennis_scene.pipeline.components.people.person_detection import (
     PersonDetectionOutput,
 )
+from src.utils.schema.court import HALF_SINGLES_WIDTH
 
 from ..features.inputs import Row
 
@@ -112,29 +123,77 @@ def bridges(
     return found
 
 
-def joined(tracks: PoseTracks, lost: int, player: int) -> PoseTracks:
+def counted(torso: NDArray[np.float32], reason: SelectionReason) -> PlayerDecision:
+    """The samples ``torso`` of a track, counted as the selection counts them."""
+    x, y = torso[:, :2].T
+    court = (np.abs(x) <= COURT_HALF_X_M) & (np.abs(y) <= COURT_HALF_Y_M)
+    near, far = (int((court & side).sum()) for side in (y < 0, y > 0))
+    return PlayerDecision(
+        observed_frames=len(torso),
+        court_frames=int(court.sum()),
+        side_frames=(near, far),
+        alley_frames=int((court & (np.abs(x) > HALF_SINGLES_WIDTH)).sum()),
+        side=int(np.sign(far - near)),
+        motion_m=0.0,
+        motion_pairs=0,
+        rank_score=0.0,
+        reason=reason,
+    )
+
+
+def summed(parts: Sequence[tuple[int, PlayerDecision]], of: int) -> PlayerDecision:
+    """``parts`` are (1 or -1, evidence). The rest is that of the part ``of``."""
+
+    def total(name: str) -> int:
+        return sum(sign * int(getattr(part, name)) for sign, part in parts)
+
+    near, far = (sum(sign * d.side_frames[i] for sign, d in parts) for i in (0, 1))
+    observed = total("observed_frames")
+    return replace(
+        parts[of][1],
+        observed_frames=observed,
+        court_frames=total("court_frames"),
+        side_frames=(near, far),
+        alley_frames=total("alley_frames"),
+        motion_pairs=min(total("motion_pairs"), observed),
+    )
+
+
+def joined(
+    tracks: PoseTracks,
+    lost: int,
+    player: int,
+    strange: NDArray[np.bool_] | None = None,
+) -> PoseTracks:
     """``tracks`` whose player ``player`` has the samples of ``lost`` too.
 
-    Nothing is interpolated: the frames between the two hold no joints.
+    Nothing is interpolated: the frames between the two hold no joints. The observed
+    samples ``strange`` of both tracks are not the player's. They are what is left of
+    ``lost``, because every 3D candidate belongs to a track. The other track has to be
+    observed in each of their frames.
     """
-    frames = frames_of(tracks)
-    names = tracks.track_ids.copy()
-    observed = np.isin(names, (lost, player)) & tracks.observed
+    frames, old = frames_of(tracks), tracks.track_ids
+    if strange is None:
+        strange = np.zeros(len(old), bool)
+    names = old.copy()
+    observed = np.isin(old, (lost, player)) & tracks.observed & ~strange
+    names[observed], names[strange] = player, lost
     taken: NDArray[np.bool_] = np.zeros(len(tracks.frame_offsets) - 1, bool)
-    taken[frames[observed & (names == lost)]] = True
+    taken[frames[observed]] = True
     # Joints interpolated over a gap that the lost track fills go away.
-    keep = ~((names == lost) & ~tracks.observed)
-    keep &= ~((names == player) & ~tracks.observed & taken[frames])
-    names[names == lost] = player
-    own: NDArray[np.bool_] = np.zeros(len(taken), bool)
-    own[frames[keep & (names == player)]] = True
-    span = np.flatnonzero(own)
-    empty = np.arange(span[0], span[-1] + 1)
-    empty = empty[~own[empty]]
-    names = names - (names > lost)
-    kept = player - (player > lost)
+    keep = ~((old == lost) & ~tracks.observed)
+    keep &= ~((old == player) & ~tracks.observed & taken[frames])
+    rebuilt = (player, lost) if strange.any() else (player,)
+    spans, holes = [], []
+    for track in rebuilt:
+        own: NDArray[np.bool_] = np.zeros(len(taken), bool)
+        own[frames[keep & (names == track)]] = True
+        first, last = np.flatnonzero(own)[[0, -1]]
+        spans.append(int(last) + 1)
+        holes.append(np.arange(first, last + 1)[~own[first : last + 1]])
+    empty = np.concatenate(holes)
     frame = np.r_[frames[keep], empty]
-    name = np.r_[names[keep], np.full(len(empty), kept)]
+    name = np.r_[names[keep], np.repeat(rebuilt, [len(h) for h in holes])]
     order = np.lexsort((name, frame))
 
     def rows(values: NDArray, fill: float) -> NDArray:
@@ -143,32 +202,31 @@ def joined(tracks: PoseTracks, lost: int, player: int) -> PoseTracks:
 
     name, frame = name[order], frame[order]
     event = rows(tracks.event, SampleEvent.OCCLUDED)
-    mine = np.flatnonzero(name == kept)
-    there = rows(tracks.candidate_indices, -1)[mine] >= 0
-    event[mine] = np.where(there, SampleEvent.OBSERVED, SampleEvent.OCCLUDED)
-    event[mine[1:][there[1:] & ~there[:-1]]] = SampleEvent.REAPPEARED
-    event[mine[0]] = SampleEvent.BORN
     # Which person this is was not decided by the links of the tracking.
     ambiguous = rows(tracks.id_ambiguous, True)
-    old, new = tracks.selection.decisions[player], tracks.selection.decisions[lost]
-    sides = (
-        old.side_frames[0] + new.side_frames[0],
-        old.side_frames[1] + new.side_frames[1],
-    )
-    total = replace(
-        old,
-        observed_frames=old.observed_frames + new.observed_frames,
-        court_frames=old.court_frames + new.court_frames,
-        side_frames=sides,
-        alley_frames=old.alley_frames + new.alley_frames,
-        motion_pairs=old.motion_pairs + new.motion_pairs,
-    )
+    margin = rows(tracks.temporal_margin, -1)
+    seen = rows(tracks.candidate_indices, -1) >= 0
+    for track in rebuilt:
+        mine = np.flatnonzero(name == track)
+        there = seen[mine]
+        event[mine] = np.where(there, SampleEvent.OBSERVED, SampleEvent.OCCLUDED)
+        event[mine[1:][there[1:] & ~there[:-1]]] = SampleEvent.REAPPEARED
+        event[mine[0]] = SampleEvent.BORN
+    ambiguous &= (event != SampleEvent.BORN) | (margin != -1)
     decisions = list(tracks.selection.decisions)
-    decisions[player] = total
-    del decisions[lost]
+    left = counted(tracks.torso_m[strange], decisions[lost].reason)
+    parts = ((1, decisions[player]), (1, decisions[lost]), (-1, left))
+    decisions[player], decisions[lost] = summed(parts, of=0), left
     ends, reasons = tracks.end_frames.copy(), tracks.end_reasons.copy()
     if ends[lost] > ends[player]:
-        ends[player], reasons[player] = ends[lost], reasons[lost]
+        reasons[player] = reasons[lost]
+    ends[list(rebuilt)] = spans
+    if len(rebuilt) == 1:
+        name = name - (name > lost)
+        ends, reasons = np.delete(ends, lost), np.delete(reasons, lost)
+        del decisions[lost]
+    elif spans[1] < len(taken):
+        reasons[lost] = TrackEnd.DISAPPEARED
     return PoseTracks(
         tracks.camera_ids,
         np.searchsorted(frame, np.arange(len(tracks.frame_offsets))).astype(np.int64),
@@ -185,10 +243,10 @@ def joined(tracks: PoseTracks, lost: int, player: int) -> PoseTracks:
         rows(tracks.frame_competing, False),
         rows(tracks.frame_gap, 0),
         rows(tracks.frame_ambiguous, False),
-        rows(tracks.temporal_margin, -1),
+        margin,
         ambiguous,
-        np.delete(ends, lost),
-        np.delete(reasons, lost),
+        ends,
+        reasons,
         replace(tracks.selection, decisions=tuple(decisions)),
     )
 
@@ -315,29 +373,38 @@ def of_owners(
     -1 is a detection that belongs to nobody.
     """
 
-    def owner(tracks: PoseTracks, track: int) -> set[int]:
-        rows = tracks.source_rows[tracks.observed & (tracks.track_ids == track)]
-        return {
-            int(p)
-            for own, r in zip(owners, rows.T, strict=True)
-            for p in own[r[r >= 0]]
-        } - {-1}
+    def owner(tracks: PoseTracks) -> NDArray[np.int64]:
+        """[sample,view]"""
+        found = [
+            np.append(own, -1)[rows]
+            for own, rows in zip(owners, tracks.source_rows.T, strict=True)
+        ]
+        return np.stack(found, axis=1)
 
-    def pair(tracks: PoseTracks) -> tuple[int, int] | None:
+    def pair(tracks: PoseTracks) -> tuple[int, int, NDArray[np.bool_]] | None:
         frames, decisions = frames_of(tracks), tracks.selection.decisions
+        who = owner(tracks)
+        known: NDArray[np.bool_] = (who >= 0).any(1)
         for player in tracks.selection.selected_track_ids:
             mine = tracks.observed & (tracks.track_ids == player)
             for lost, decision in enumerate(decisions):
                 own = tracks.observed & (tracks.track_ids == lost)
+                names = np.unique(who[own])
                 if (
-                    decision.reason != "selected"
-                    and decision.observed_frames >= rule.min_seconds * fps
-                    and side_of(tracks, lost, rule) == decisions[player].side
-                    and len(who := owner(tracks, lost)) == 1
-                    and who == owner(tracks, player)
-                    and not np.isin(frames[own], frames[mine]).any()
+                    decision.reason == "selected"
+                    or decision.observed_frames < rule.min_seconds * fps
+                    or side_of(tracks, lost, rule) != decisions[player].side
+                    or (names >= 0).sum() != 1
+                    or not np.isin(np.unique(who[mine]), (-1, names[-1])).all()
+                    or not known[mine].any()
                 ):
-                    return lost, player
+                    continue
+                # Boxes of nobody may lengthen a track into the time of the other.
+                # Only two samples of the player at one time are two persons.
+                strange = own & ~known & np.isin(frames, frames[mine])
+                strange |= mine & ~known & np.isin(frames, frames[own & known])
+                if not np.isin(frames[own & ~strange], frames[mine & ~strange]).any():
+                    return lost, player, strange
         return None
 
     def join(

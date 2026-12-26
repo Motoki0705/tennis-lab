@@ -8,7 +8,7 @@ and the pipeline has no step that repairs or leaves out a mixed left and right.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -144,11 +144,9 @@ class Reconstruction:
             raise ValueError(f"{name}: {source.fps} frames per second")
         for video in source.videos:
             FileRef(video.path, video.sha256).verify()
-        archive = indexed_scene_path(store.index_path)
-        metadata = json.loads(archive.with_suffix(".metadata.json").read_bytes())
-        with np.load(archive, allow_pickle=False) as data:
+        metadata = assembled(store)
+        with np.load(indexed_scene_path(store.index_path), allow_pickle=False) as data:
             scene = {key: data[key] for key in SCENE}
-            columns = {k: data[k] for k in data.files if k.startswith("ball_event_")}
         inputs = read_payload(store, INPUT_NODE, INPUT_NODE, 1, FrozenInputs)
         skeleton, trajectory = inputs.people.skeleton, inputs.ball.trajectory
         if not (
@@ -176,7 +174,7 @@ class Reconstruction:
             )
         )
         detected, guessed = annotated_ball(store)
-        events = labels(store, metadata, columns, source.num_frames)
+        events = labels(store, source.num_frames)
         points, starts = self.points(clip, events)
         people = inputs.people
         store.assert_unchanged()
@@ -200,7 +198,7 @@ class Reconstruction:
             ball_arrays(scene, trajectory.inliers, trajectory.reprojection_px, clock),
             detected,
             guessed,
-            [dict(frame=e.frame, kind=e.kind, in_point=e.in_point) for e in events],
+            marks(events),
             points,
             starts,
             dict(
@@ -214,26 +212,37 @@ class Reconstruction:
     ) -> tuple[list[Row], Literal["release", "serve"]]:
         """Without a teacher the toss is not known, and play starts at the serve."""
         if self.teacher is None:
-            spans = (
-                [(run.first.frame, run.end) for run in audit_spans(tuple(events))]
-                if any(e.in_point for e in events)
-                else []
-            )
-        else:
-            manifest = json.loads((self.teacher / "manifest.json").read_bytes())
-            (row,) = (
-                r
-                for r in manifest["examples"]
-                if (r["clip"], r["camera"]) == (clip, "cam0")
-            )
-            path = FileRef(self.teacher / row["file"], row["sha256"]).verify()
-            with np.load(path, allow_pickle=False) as data:
-                spans = data["ball_intervals"].tolist()
-        rows = [
-            dict(clip=clip, release=dict(frame=start), end_frame=end)
-            for start, end in spans
-        ]
-        return rows, "serve" if self.teacher is None else "release"
+            return from_serves(clip, events), "serve"
+        manifest = json.loads((self.teacher / "manifest.json").read_bytes())
+        (row,) = (
+            r
+            for r in manifest["examples"]
+            if (r["clip"], r["camera"]) == (clip, "cam0")
+        )
+        path = FileRef(self.teacher / row["file"], row["sha256"]).verify()
+        with np.load(path, allow_pickle=False) as data:
+            spans = data["ball_intervals"].tolist()
+        return played(clip, spans), "release"
+
+
+def played(clip: str, spans: Iterable[tuple[int, int]]) -> list[Row]:
+    return [
+        dict(clip=clip, release=dict(frame=start), end_frame=end)
+        for start, end in spans
+    ]
+
+
+def from_serves(clip: str, events: Sequence[AnnotatedEvent]) -> list[Row]:
+    """The points of a clip whose tosses are not known."""
+    if not any(e.in_point for e in events):
+        return []
+    return played(
+        clip, [(run.first.frame, run.end) for run in audit_spans(tuple(events))]
+    )
+
+
+def marks(events: Sequence[AnnotatedEvent]) -> list[Row]:
+    return [dict(frame=e.frame, kind=e.kind, in_point=e.in_point) for e in events]
 
 
 def seats(
@@ -335,9 +344,18 @@ def annotated_ball(
     return tuple(uv), tuple(present & (status != OBSERVED))
 
 
-def labels(
-    store: StoreReader, metadata: Row, columns: Arrays, frames: int
-) -> tuple[AnnotatedEvent, ...]:
+def assembled(store: StoreReader) -> Row:
+    """What the adopted scene says about itself."""
+    archive = indexed_scene_path(store.index_path)
+    result: Row = json.loads(archive.with_suffix(".metadata.json").read_bytes())
+    return result
+
+
+def labels(store: StoreReader, frames: int) -> tuple[AnnotatedEvent, ...]:
+    """The annotated events of the adopted scene."""
+    metadata = assembled(store)
+    with np.load(indexed_scene_path(store.index_path), allow_pickle=False) as data:
+        columns = {k: data[k] for k in data.files if k.startswith("ball_event_")}
     evidence = store.descriptor("event_detection")["payload"]["event_evidence"]
     version = metadata["scene_schema_version"]
     validate_ball_event_columns(metadata, frames, columns, version=version)

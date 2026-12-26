@@ -10,6 +10,8 @@ a proposal, or confirmed by a person.
 is the smoothed middle of the hips (``placement.root_positions``), which
 ``player_position_smoothed`` says. Only the losses of the pelvis may read it.
 
+A time ``off_hips`` (``placement.OFF_HIPS_M``) has no weight at all, nor joints.
+
 The files hold two players: near the camera, then far. ``MeijiTeacher`` puts them in
 the slots that the single-view skeleton occupies.
 """
@@ -41,7 +43,7 @@ from .placement import VERSION as PLACED_VERSION
 from .players import PLAYERS
 from .source import CAMERAS
 
-VERSION = "meiji3-teacher-v3"
+VERSION = "meiji3-teacher-v4"
 # An empty slot holds an identity body of weight zero, from a camera that no rig of
 # this version has.
 IDENTITY_6D = np.array([1, 0, 0, 0, 1, 0], np.float32)
@@ -131,7 +133,8 @@ def player_arrays(
     order = [1, 0] if half_turn else [0, 1]
     columns: dict[str, list[np.ndarray]] = {}
     for p in order:
-        valid = placed["valid"][p]
+        kept = ~placed["off_hips"][p]
+        valid = placed["valid"][p] & kept
         matrices = body_rotations(
             placed["yaw"][p],
             placed["global_orient"][p],
@@ -140,7 +143,7 @@ def player_arrays(
             turn,
         )
         position, located = between(
-            placed["position"][p] @ turn.T, time, placed["position_valid"][p]
+            placed["position"][p] @ turn.T, time, placed["position_valid"][p] & kept
         )
         rotations, seen = rotations_between(matrices, time, valid)
         if (seen & ~located).any():
@@ -154,7 +157,9 @@ def player_arrays(
         six = matrix_to_rotation_6d(torch.from_numpy(rotations)).numpy()
         joints = [
             between(
-                placed["joints"][p, :, j] @ turn.T, time, placed["joint_valid"][p, :, j]
+                placed["joints"][p, :, j] @ turn.T,
+                time,
+                placed["joint_valid"][p, :, j] & kept,
             )
             for j in range(17)
         ]

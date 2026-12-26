@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedEvent
 from src.tennis_scene.analytics.ingest.input_files import FileRef, file_sha256
 from src.tennis_scene.camera_clock import ClipClock
 from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, read_payload
@@ -41,6 +42,7 @@ from .inspect_match import (
     Reconstruction,
     annotated_ball,
     clocks,
+    labels,
     positions,
 )
 from .match_cameras import MatchCameras, Motion
@@ -199,11 +201,27 @@ class MatchClips:
 
     def seen_ball(self, name: str) -> NDArray[np.float64]:
         """[view, own frame, 2] in the pictures. NaN where nobody saw it."""
-        uv, guessed = annotated_ball(self.store(name))
+        uv, guessed = self.annotated(name)
         seen: NDArray[np.float64] = np.where(
             np.stack(guessed)[..., None], np.nan, np.stack(uv)
         )
         return seen
+
+    def annotated(
+        self, name: str
+    ) -> tuple[tuple[NDArray[np.floating], ...], tuple[NDArray[np.bool_], ...]]:
+        """The ball in the pictures of every view, and where the annotator guessed."""
+        ball: tuple[tuple[NDArray[np.floating], ...], tuple[NDArray[np.bool_], ...]] = (
+            annotated_ball(self.store(name))
+        )
+        return ball
+
+    def events(self, name: str) -> tuple[AnnotatedEvent, ...]:
+        store = self.store(name)
+        result: tuple[AnnotatedEvent, ...] = labels(
+            store, self._source(name, store).num_frames
+        )
+        return result
 
     def cameras(self, name: str) -> tuple[PinholeCamera, ...]:
         """Those of ``read``."""
@@ -211,6 +229,17 @@ class MatchClips:
             _pinned(self.store(name))[0] if self.held is None else self.held.cameras
         )
         return cameras
+
+    def motion(self, name: str, frames: int) -> Motion:
+        """That of ``read``, for a clip of so many frames."""
+        if self.held is None:
+            return Motion.none(self.cameras(name), frames)
+        return self.held.motion(name.split("-", 1)[1], frames)
+
+    def split_of(self, name: str) -> str | None:
+        """None: nobody has decided on it."""
+        split: str | None = self.match.splits[name.split("-", 1)[1]]
+        return split
 
     def _source(self, name: str, store: StoreReader) -> ClipSource:
         """The rules need three cameras or more, of one size and speed."""

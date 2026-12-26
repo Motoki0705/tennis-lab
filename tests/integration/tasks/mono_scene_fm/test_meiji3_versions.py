@@ -150,6 +150,7 @@ def build_teacher(source: MeijiInputs, tmp_path: Path) -> tuple[Path, str]:
             scale=np.ones(2, np.float32),
             valid=valid,
             position_valid=np.ones((2, FRAMES), bool),
+            off_hips=np.zeros((2, FRAMES), bool),
             joints=np.repeat(position[:, :, None], 17, 2),
             joint_valid=np.repeat(valid[:, :, None], 17, 2),
             body_camera=np.array([0, 2], np.int8),

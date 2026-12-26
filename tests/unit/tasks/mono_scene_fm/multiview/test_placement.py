@@ -168,11 +168,12 @@ def test_a_jump_ends_the_position_and_never_the_body() -> None:
     assert np.array_equal(root[valid], position[valid])
 
 
-def test_an_undecided_time_keeps_the_position_without_the_body(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    frames = 8
-    shape = (2, frames)
+def standing(
+    monkeypatch: pytest.MonkeyPatch, hip: np.ndarray, undecided: np.ndarray
+) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+    """Two bodies with every root at (1, 1, 1), before the ``hip`` [2,8,3] seen."""
+    shape = undecided.shape
+    frames = shape[1]
 
     def reconstruct(*_: Any, **settings: Any) -> Any:
         for player in range(2):
@@ -192,10 +193,6 @@ def test_an_undecided_time_keeps_the_position_without_the_body(
     monkeypatch.setattr(placement, "reconstruct_player_bodies", reconstruct)
     monkeypatch.setattr(placement, "recovered", lambda *_: {})
     monkeypatch.setattr(placement, "check_player", lambda *_: {})
-    undecided: np.ndarray = np.zeros(shape, bool)
-    undecided[1, [4, 7]] = True
-    middle: np.ndarray = np.ones(shape, bool)
-    middle[1, 7] = False
     uv: np.ndarray = np.zeros((3, frames, 2, 17, 2), np.float32)
     uv[..., 1] = np.linspace(0, 100, 17)  # a player 100 px tall
     data = dict(
@@ -211,21 +208,53 @@ def test_an_undecided_time_keeps_the_position_without_the_body(
         body_camera=np.zeros(2, np.int8),
         undecided=undecided,
         pose_model=np.array(VITPOSE_H),
-        hip=np.zeros((*shape, 3), np.float32),
-        middle_valid=middle,
+        hip=np.nan_to_num(hip),
+        middle_valid=np.isfinite(hip).all(-1),
     )
-    found, row = placement.place(
+    return placement.place(
         data,
         {},
         np.zeros((3, frames)),
         cameras(),
         cast(placement.BodyGeometryModel, None),
     )
+
+
+def test_an_undecided_time_keeps_the_position_without_the_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    undecided: np.ndarray = np.zeros((2, 8), bool)
+    undecided[1, [4, 7]] = True
+    hip: np.ndarray = np.full((2, 8, 3), 1.1, np.float32)
+    hip[1, 7] = np.nan
+    found, row = standing(monkeypatch, hip, undecided)
     assert np.array_equal(found["valid"], ~undecided)
     assert np.argwhere(~found["position_valid"]).tolist() == [[1, 7]]
     assert found["position"][1, :7] == pytest.approx(1)
     assert found["scale"].tolist() == pytest.approx([0.9, 0.9])
     assert [r["position_only"] for r in row["players"]] == [0, 1]
+    assert not found["off_hips"].any()
+
+
+def test_only_the_horizontal_way_to_the_hips_marks_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    undecided: np.ndarray = np.zeros((2, 8), bool)
+    undecided[1, 4] = True
+    hip: np.ndarray = np.ones((2, 8, 3), np.float32)
+    hip[0, 2, 2] = 1.6  # 60 cm of height alone
+    hip[0, 3] = [1.24, 1.18, 1.3]  # 30 cm on the ground, 42 cm in space
+    hip[0, 5, :2] = [1.29, 0.78]  # 36 cm on the ground
+    hip[1, 3:6, 0] = 1.5  # the time without a body lies between two of these
+    found, row = standing(monkeypatch, hip, undecided)
+    marked = np.argwhere(found["off_hips"]).tolist()
+    assert marked == [[0, 5], [1, 3], [1, 4], [1, 5]]
+    assert [r["off_hips"] for r in row["players"]] == [
+        dict(body=1, position_only=0),
+        dict(body=2, position_only=1),
+    ]
+    # They stay in the version, and are only marked.
+    assert found["position_valid"].all() and np.array_equal(found["valid"], ~undecided)
 
 
 def test_a_joint_that_lies_off_one_view_is_dropped_alone() -> None:

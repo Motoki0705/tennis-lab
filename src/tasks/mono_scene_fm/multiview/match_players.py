@@ -6,7 +6,9 @@ repaired. ``boxes`` draws a box from the 3D of the other views where both find n
 ``match_poses drawn`` reads it, and ``players`` keeps the skeleton while the views agree.
 The rules are those of the Meiji-3 teacher. One is added: ``rejoin`` continues a player with
 a track that the selection left out. ``left_out`` of the manifest lists those tracks, taken
-back or not, as the last match of the views found them.
+back or not, as the last match of the views found them. ``players`` matches the views again
+after it repaired names and added boxes. ``vanished`` counts the times at which the first
+match had a player and the last one has nobody, and ``vanished_frames`` says where.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.io import save_json
@@ -99,13 +102,36 @@ def held(drawn: filling.Drawn, clip: MatchClip) -> filling.Drawn:
     return replace(drawn, boxes=boxes, keypoints=keypoints)
 
 
+def vanished(
+    first: Rows, last: Rows, view_frame: NDArray[np.float64]
+) -> NDArray[np.bool_]:
+    """[player,frame of cam0]: in two views of the match ``first``, in none of ``last``.
+
+    Both are detections [player,view,own frame], -1 when absent.
+    """
+    there = players.reading(first >= 0, view_frame).sum(1) >= 2
+    result: NDArray[np.bool_] = there & ~players.reading(last >= 0, view_frame).any(1)
+    return result
+
+
+def spans(marked: NDArray[np.bool_]) -> list[Row]:
+    """The first and the last frame of every run of a player [player,frame]."""
+    edge = np.diff(np.pad(marked.astype(np.int8), ((0, 0), (1, 1))))
+    begins, ends = np.argwhere(edge == 1), np.argwhere(edge == -1)
+    return [
+        dict(player=int(p), frames=[int(a), int(b) - 1])
+        for (p, a), (_, b) in zip(begins, ends, strict=True)
+    ]
+
+
 def locate(clip: MatchClip, path: Path, fills: filling.DrawnFiles) -> Row:
     """The file of ``players``, so that the stages after it can read a match too."""
     tracks: list[Row] = []
     join = rejoin.joining(tracks, FPS)
+    first = identify(clip.views, clip.view_frame, clip.per_side, join)
     result = players.locate(
         clip.views,
-        identify(clip.views, clip.view_frame, clip.per_side, join),
+        first,
         clip.view_frame,
         clip.per_side,
         fills=held(fills.read(clip.name), clip),
@@ -113,6 +139,7 @@ def locate(clip: MatchClip, path: Path, fills: filling.DrawnFiles) -> Row:
     )
     players.save_tracked(path, result, players.select_views(result))
     valid = result.people.skeleton.valid[result.order]
+    gone = vanished(first, result.rows, clip.view_frame)
     return dict(
         frames=clip.views.source.num_frames,
         located=valid.any(-1).sum(1).tolist(),
@@ -121,6 +148,8 @@ def locate(clip: MatchClip, path: Path, fills: filling.DrawnFiles) -> Row:
         disputed=result.disputed.sum((1, 2)).tolist(),
         middles=[int(m.valid.sum()) for m in result.middles],
         filled=result.filled.sum(1).tolist(),
+        vanished=gone.sum(1).tolist(),
+        vanished_frames=spans(gone),
         left_out=tracks,
     )
 

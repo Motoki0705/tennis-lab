@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, TypeAlias
 
 import numpy as np
 import torch
@@ -35,7 +35,7 @@ from ..generate_dataset.players import body_rotations
 from ..models.state import Scene
 from ..visualization.multicamera import FPS, People, View, follow
 from .ball_check import HIT_PX
-from .disagreement import apart
+from .disagreement import HEIGHT, apart
 from .players import Views
 from .teacher import ball_arrays, between, play_intervals
 
@@ -65,6 +65,11 @@ EARLIER_QUALITY = ("cover", "pose", "swapped", "dropped", "apart", "px")
 LESS, MORE_APART, MORE_PX, TIMES_PX = 0.02, 0.03, 0.5, 1.25
 
 
+Filmed: TypeAlias = Callable[
+    [int, NDArray[np.int64], NDArray[np.float64]], NDArray[np.float64]
+]
+
+
 @dataclass(frozen=True)
 class Clip:
     """Arrays are [player, view, frame of the view, ...] or as in the versions of
@@ -92,6 +97,10 @@ class Clip:
     # Of every view: own frames, and how many pixels the picture lies off there from
     # where it is for most of the recording. None: not measured.
     motion: Sequence[tuple[NDArray[np.int64], NDArray[np.float64]]] | None = None
+    # ``cameras`` to pictures, for points [n,...,2] of a view in its own frames [n].
+    # None: the pictures are those of the cameras.
+    filmed: Filmed | None = None
+    height_share: float = HEIGHT  # of ``disagreement``, for this version of the 3D
 
     @property
     def shown(self) -> NDArray[np.int64]:
@@ -151,7 +160,10 @@ def space(
             joints[:, p, j] = projected(camera, xyz, valid)
     sampled = dict(xyz=ball["ball_3d"][v, frames], valid=ball["valid"][v, frames])
     teacher = ball_arrays(sampled, clip.points, time, False)
-    return joints, projected(camera, teacher["ball_3d"], teacher["ball_weight"] > 0)
+    uv = projected(camera, teacher["ball_3d"], teacher["ball_weight"] > 0)
+    if clip.filmed is not None:
+        return clip.filmed(v, frames, joints), clip.filmed(v, frames, uv)
+    return joints, uv
 
 
 def ascii_name(who: str) -> str:
@@ -345,7 +357,7 @@ def document(
             for p, w in who
         },
         body=body,
-        apart={w: runs(apart(data, p)[shown]) for p, w in who},
+        apart={w: runs(apart(data, p, clip.height_share)[shown]) for p, w in who},
         undecided=None
         if undecided is None
         else {w: runs(undecided[p, shown]) for p, w in who},
@@ -402,7 +414,7 @@ def player_quality(clip: Clip, p: int) -> Row:
         px=[
             median(e[u]) for e, u in zip(data["reprojection_px"][p], used, strict=True)
         ],
-        apart=share(apart(data, p)[shown]),
+        apart=share(apart(data, p, clip.height_share)[shown]),
         swapped=None if exchanged is None else share(exchanged[p][:, shown].any(0)),
         dropped=None if undecided is None else share(undecided[p, shown]),
         filled=None if filled is None else share(filled[p, shown]),
