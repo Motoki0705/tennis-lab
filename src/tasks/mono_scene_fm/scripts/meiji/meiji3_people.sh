@@ -19,32 +19,8 @@ fi
 # the automatic ones follow the allotted cores: 4 decode, 4 resize and prepare.
 export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENCV_FFMPEG_THREADS=4
 export PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
-stage() {
-    local start=$SECONDS
-    "$root/venv/bin/python" -u -m "src.tasks.mono_scene_fm.multiview.$1" "${@:2}" \
-        --external "$root/checkout/third_party" --checkpoints "$shared/ckpt"
-    echo "[meiji3] $1 $2 ${*: -1}: $((SECONDS - start)) s"
-}
-through_local_disk() {
-    # NAME STAGE ARGS... The shared disk (NFS) has no rename that refuses to replace, so
-    # the stage is published on the local disk and copied. A failure keeps the local result.
-    local scratch name=$1
-    shift
-    mkdir -p "/var/tmp/$USER"
-    scratch=$(mktemp -d "/var/tmp/$USER/meiji3-$name.XXXXXX")
-    trap 'echo "[meiji3] kept on $(hostname): '"$scratch"'" >&2' EXIT
-    stage "$@" --output "$scratch/$name" "${videos[@]}"
-    [[ ! -e $out/$name && ! -e $out/$name.partial ]]
-    cp -r "$scratch/$name" "$out/$name.partial"
-    (cd "$scratch/$name" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$scratch/SHA256SUMS"
-    (cd "$out/$name.partial" && sha256sum --quiet --strict -c "$scratch/SHA256SUMS")
-    [[ $(find "$out/$name.partial" -type f | wc -l) == $(wc -l < "$scratch/SHA256SUMS") ]]
-    # The directory gets its final name only after every file agreed.
-    mv -T "$out/$name.partial" "$out/$name"
-    trap - EXIT
-    echo "[meiji3] $name: $(wc -l < "$scratch/SHA256SUMS") files copied and verified"
-    rm -r "$scratch"
-}
+ckpt="$shared/ckpt"
+source "$(dirname "${BASH_SOURCE[0]}")/stages.sh"
 videos=(--videos "$data/videos" --videos-sha256 "$(sha256sum < "$data/videos/manifest.json" | cut -d' ' -f1)")
 case "$1" in
     people-trial)
@@ -52,6 +28,6 @@ case "$1" in
         stage people observe --output "$out/observations" "${videos[@]}" --trial
         ;;
     people) stage people observe --output "$out/observations" "${videos[@]}" ;;
-    bodies) through_local_disk bodies people recover --players "$data/players" ;;
-    fills) through_local_disk drawn fill_poses --boxes "$data/fill-boxes" ;;
+    bodies) through_local_disk bodies people recover --players "$data/players" "${videos[@]}" ;;
+    fills) through_local_disk drawn fill_poses --boxes "$data/fill-boxes" "${videos[@]}" ;;
 esac

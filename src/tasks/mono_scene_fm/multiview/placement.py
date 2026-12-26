@@ -57,7 +57,7 @@ from ..features.inputs import Row
 from ..generate_dataset.dataset import publish
 from ..generate_dataset.inputs import Arrays
 from .disagreement import missed
-from .people import Videos, configuration
+from .people import ClipVideos, Videos, configuration
 from .players import PLAYERS, load_tracked
 from .players import VERSION as PLAYERS_VERSION
 from .pose_scores import joint_scores
@@ -428,7 +428,7 @@ def same_request(name: str, data: Arrays, other: Arrays) -> None:
 
 
 def build(
-    videos: Videos,
+    videos: ClipVideos,
     players: Path,
     recovered_from: Path,
     bodies: Path,
@@ -436,14 +436,15 @@ def build(
     names: Sequence[str],
     geometry: BodyGeometryModel,
     output: Path,
+    version: str = PLAYERS_VERSION,
 ) -> None:
     """``recovered_from`` is the version of the players that the body model read."""
     manifest = FileRef(
         players / "manifest.json",
         players_sha256 := file_sha256(players / "manifest.json"),
     ).read_json()
-    if manifest.get("version") != PLAYERS_VERSION:
-        raise ValueError(f"{players}: expected {PLAYERS_VERSION}")
+    if manifest.get("version") != version:
+        raise ValueError(f"{players}: expected {version}")
     source_sha256 = file_sha256(recovered_from / "manifest.json")
     hashes = recorded(bodies, source_sha256)
     rows = []

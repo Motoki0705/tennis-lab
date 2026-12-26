@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -14,7 +15,7 @@ from src.utils.geometry.triangulation import (
     triangulate_points,
 )
 
-from .lens import Array
+from .lens import Array, LensCamera
 from .solve import Rig, aligned
 from .source import FPS, Clip
 
@@ -47,13 +48,19 @@ def reconstruct(
     Nothing is filled in: a frame without two agreeing views keeps its reason. The gate
     works on lens-free pixels, which are 1.1-1.5 times larger than those of cam0.
     """
-    uv = aligned(rig, clip, base)
-    ideal = np.stack([c.ideal(v) for c, v in zip(rig.cameras, uv, strict=True)])
+    return located(rig.cameras, aligned(rig, clip, base), config)
+
+
+def located(
+    cameras: Sequence[LensCamera], uv: Array, config: BallConfig = CONFIG
+) -> tuple[TriangulatedPoints, Array]:
+    """As :func:`reconstruct`, from pixels [view, F, 2] of the same instants."""
+    ideal = np.stack([c.ideal(v) for c, v in zip(cameras, uv, strict=True)])
     seen: NDArray[np.bool_] = np.isfinite(ideal).all(-1)
     result = triangulate_points(
         np.where(seen[..., None], ideal, 0),
         seen,
-        tuple(c.pinhole for c in rig.cameras),
+        tuple(c.pinhole for c in cameras),
         config=config.points,
     )
     result = reject_excessive_speed(result, fps=FPS, max_speed_mps=config.max_speed_mps)
@@ -61,7 +68,7 @@ def reconstruct(
     error = np.stack(
         [
             np.linalg.norm(c.project(points)[0] - v, axis=1)
-            for c, v in zip(rig.cameras, uv, strict=True)
+            for c, v in zip(cameras, uv, strict=True)
         ]
     )
     return result, error

@@ -13,10 +13,10 @@ from scipy.spatial.transform import Rotation
 from src.utils.geometry.triangulation import PinholeCamera, triangulate_multiview
 
 from .lens import Array, LensCamera, LensModel
-from .source import CAMERAS, SIZE, Clip
+from .source import SIZE, Clip
 
 LENSES: tuple[LensModel, ...] = ("fisheye", "radial", "radial")
-VIEWS = len(CAMERAS)
+LEAST_VIEWS = 3  # that show the ball at a fitted frame; two always meet somewhere
 BALL_PX = 1.5
 PAINT_PX = 1.0
 MAX_FRAMES = 1500
@@ -107,9 +107,9 @@ def leave_one_out(cameras: Sequence[LensCamera], uv: Array) -> Array:
 
 
 # Parameters: per camera [f/1000, k1, k2, rotation vector, t/10], then per recording
-# [offset1, offset2, rate1, rate2] relative to the nominal whole-frame offsets.
+# [offset1, .., rate1, ..] relative to the nominal whole-frame offsets.
 CAMERA_SCALE = np.array([0.1, 0.1, 0.1, 0.05, 0.05, 0.05, 0.1, 0.1, 0.1])
-CLOCK_SCALE = np.array([1.0, 1.0, 0.1, 0.1])
+CLOCK_SCALE = np.array([1.0, 0.1])  # offset, rate
 
 
 def pack_camera(camera: LensCamera) -> Array:
@@ -118,20 +118,27 @@ def pack_camera(camera: LensCamera) -> Array:
     return np.r_[p.intrinsic[0, 0] / 1000, camera.k, rotation, p.translation / 10]
 
 
-def unpack_camera(index: int, v: Array) -> LensCamera:
+def unpack_camera(v: Array, like: LensCamera) -> LensCamera:
+    """``like`` gives the name and the kind of lens."""
     f = v[0] * 1000
     K = np.array([[f, 0, SIZE[0] / 2], [0, f, SIZE[1] / 2], [0, 0, 1]])
     R = Rotation.from_rotvec(v[3:6]).as_matrix()
-    pinhole = PinholeCamera(CAMERAS[index], K, R, v[6:9] * 10)
-    return LensCamera(pinhole, LENSES[index], (float(v[1]), float(v[2])))
+    pinhole = PinholeCamera(like.pinhole.camera_id, K, R, v[6:9] * 10)
+    return LensCamera(pinhole, like.model, (float(v[1]), float(v[2])))
 
 
 class Problem:
     """Residuals of the selected clips. Points are eliminated by triangulation."""
 
     def __init__(
-        self, clips: Sequence[Clip], paint: dict[str, list[tuple[Array, ...]]]
+        self,
+        clips: Sequence[Clip],
+        paint: dict[str, list[tuple[Array, ...]]],
+        start: Sequence[LensCamera],
     ) -> None:
+        self.start, self.views = tuple(start), len(start)
+        if self.views < LEAST_VIEWS or any(len(c.uv) != self.views for c in clips):
+            raise ValueError(f"Expected {LEAST_VIEWS} views or more, the same in all")
         self.recordings = sorted({c.recording for c in clips})
         if set(paint) != set(self.recordings):
             raise ValueError("Every fitted recording needs its own court paint")
@@ -146,11 +153,16 @@ class Problem:
             self.origin[name] = float(np.median(starts[:, 0]))
 
     def rig(self, v: Array) -> Rig:
-        cameras = [unpack_camera(i, v[9 * i : 9 * i + 9]) for i in range(VIEWS)]
+        lenses, others = 9 * self.views, self.views - 1
+        cameras = [
+            unpack_camera(c, like)
+            for c, like in zip(v[:lenses].reshape(-1, 9), self.start, strict=True)
+        ]
         clocks = {}
-        for name, c in zip(self.recordings, v[9 * VIEWS :].reshape(-1, 4), strict=True):
-            offset = self.nominal[name] + np.r_[0, c[:2]]
-            rate = np.r_[0, c[2:]] * RATE_UNIT
+        found = v[lenses:].reshape(-1, 2 * others)
+        for name, c in zip(self.recordings, found, strict=True):
+            offset = self.nominal[name] + np.r_[0, c[:others]]
+            rate = np.r_[0, c[others:]] * RATE_UNIT
             clocks[name] = tuple(
                 Clock(float(o), float(r), self.origin[name])
                 for o, r in zip(offset, rate, strict=True)
@@ -158,20 +170,27 @@ class Problem:
         return Rig(tuple(cameras), clocks)
 
     def select(self, rig: Rig) -> None:
-        """Evenly spaced frames that keep all three views within one frame of shift."""
-        self.rows = []
+        """Evenly spaced frames that keep three views within one frame of shift.
+
+        A view that does not keep the ball there gives no residual.
+        """
+        self.rows, kept = [], []
         for clip in self.clips:
             times = rig.times(clip)
-            seen = np.ones(times.shape[1], bool)
+            seen = np.ones(times.shape, bool)
             for shift in (-1, 0, 1):
-                for uv, t in zip(clip.uv, times, strict=True):
-                    seen &= np.isfinite(resample(uv, t + shift)).all(-1)
-            self.rows.append(np.flatnonzero(seen))
+                for v, (uv, t) in enumerate(zip(clip.uv, times, strict=True)):
+                    seen[v] &= np.isfinite(resample(uv, t + shift)).all(-1)
+            self.rows.append(np.flatnonzero(seen.sum(0) >= LEAST_VIEWS))
+            kept.append(seen)
         total = sum(map(len, self.rows))
         if total < MIN_FRAMES:
             raise ValueError(f"Only {total} frames with three observed balls")
         step = max(1, int(np.ceil(total / MAX_FRAMES)))
         self.rows = [rows[::step] for rows in self.rows]
+        self.seen = np.concatenate(
+            [seen[:, rows] for seen, rows in zip(kept, self.rows, strict=True)], 1
+        )
 
     def residuals(self, rig: Rig) -> Array:
         parts = []
@@ -187,9 +206,10 @@ class Problem:
             ],
             1,
         )
-        points = triangulate(rig.cameras, uv, range(VIEWS))
-        for index, (camera, seen) in enumerate(zip(rig.cameras, uv, strict=True)):
-            error = camera.project(points)[0] - seen
+        uv[~self.seen] = np.nan
+        points = triangulate(rig.cameras, uv, range(self.views))
+        for index, (camera, ball) in enumerate(zip(rig.cameras, uv, strict=True)):
+            error = (camera.project(points)[0] - ball)[self.seen[index]]
             # Only the optimizer sees this bound; a lost point must not stay cheap.
             parts.append(np.nan_to_num(error, nan=300.0).clip(-300, 300) / BALL_PX)
             for views in self.paint.values():
@@ -205,14 +225,24 @@ def fit(
     start: Sequence[LensCamera],
     *,
     fixed_cameras: bool = False,
+    fixed_lenses: bool = False,
 ) -> tuple[Rig, dict[str, Any]]:
-    """Robust least squares from ``start``. Raises if it does not converge."""
-    problem = Problem(clips, paint)
-    count = len(problem.recordings)
-    v = np.r_[np.concatenate([pack_camera(c) for c in start]), np.zeros(4 * count)]
-    scale = np.r_[np.tile(CAMERA_SCALE, VIEWS), np.tile(CLOCK_SCALE, count)]
-    clocks = np.arange(len(v)) >= 9 * VIEWS
+    """Robust least squares from ``start``. Raises if it does not converge.
+
+    ``fixed_lenses`` is for pictures whose lens was taken out: only the focal length
+    and the pose of ``start`` move.
+    """
+    problem = Problem(clips, paint, start)
+    count, views = len(problem.recordings), problem.views
+    clock: Array = np.repeat(CLOCK_SCALE, views - 1)
+    v = np.r_[
+        np.concatenate([pack_camera(c) for c in start]), np.zeros(count * len(clock))
+    ]
+    scale = np.r_[np.tile(CAMERA_SCALE, views), np.tile(clock, count)]
+    clocks = np.arange(len(v)) >= 9 * views
     everything = clocks if fixed_cameras else np.ones(len(v), bool)
+    if fixed_lenses:
+        everything = everything & (clocks | ~np.isin(np.arange(len(v)) % 9, (1, 2)))
     # The frames within reach of all views change with the first solution.
     for free in (clocks, everything, everything):
         problem.select(problem.rig(v))

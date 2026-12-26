@@ -44,6 +44,7 @@ from .players import read_views
 from .teacher import between
 
 PINNED = "match_001"
+UNDECIDED = "every clip is in the test split, read as a split not decided yet"
 OBSERVED = STATES.index("observed")
 BODY = {
     "position": "player_position",
@@ -56,8 +57,22 @@ BODY = {
 SCENE = (*BODY.values(), "ball_3d", "ball_3d_valid", "player_kp_3d", "player_kp_3d_vis")
 
 
-def permitted(layout: MatchLayout) -> dict[str, str | None]:
-    """The split of every clip that may be opened. None: the match has no split."""
+def permitted(
+    layout: MatchLayout, undecided: str | None = None
+) -> dict[str, str | None]:
+    """The split of every clip that may be opened. None: the match has no split.
+
+    The pipeline puts every clip of a new match into the test split, until somebody
+    decides. The file does not tell whether somebody did, so the caller has to name the
+    match in ``undecided``. The frozen split of match_001 cannot be passed over.
+    """
+    if undecided is not None:
+        if layout.match_id == PINNED or undecided != layout.match_id:
+            raise ValueError(f"{layout.root}: not the undecided match {undecided}")
+        found = read_match_splits(layout)[0].assignments()
+        if set(found.values()) != {"test"}:
+            raise ValueError(f"{layout.match_id}: somebody decided on its split")
+        return dict.fromkeys(found)
     if layout.match_id != PINNED and not layout.evaluation_splits_json.exists():
         return dict.fromkeys(layout.clip_names())
     splits, digest = read_match_splits(layout)
@@ -73,19 +88,31 @@ def permitted(layout: MatchLayout) -> dict[str, str | None]:
 
 @dataclass(frozen=True)
 class Reconstruction:
-    """``teacher`` is a version of the FM teacher, whose play starts at the toss."""
+    """``teacher`` is a version of the FM teacher, whose play starts at the toss.
+
+    ``undecided``: the test split of the file was read as "not decided yet".
+    """
 
     layout: MatchLayout
     splits: Mapping[str, str | None]
     scenes: Mapping[str, Row]  # reference to the scene index of every clip
     teacher: Path | None = None
+    undecided: bool = False
 
     @classmethod
-    def open(cls, directory: Path, teacher: Path | None = None) -> Reconstruction:
+    def open(
+        cls,
+        directory: Path,
+        teacher: Path | None = None,
+        undecided: str | None = None,
+    ) -> Reconstruction:
         layout = MatchLayout(directory.resolve(strict=True))
         manifest = json.loads(layout.manifest_json.read_bytes())
         scenes = {layout.clip_name(r["clip_id"]): r["scene"] for r in manifest["clips"]}
-        return cls(layout, permitted(layout), scenes, teacher)
+        splits = permitted(layout, undecided)
+        if undecided is not None:
+            print(f"{undecided}: {UNDECIDED}", flush=True)
+        return cls(layout, splits, scenes, teacher, undecided is not None)
 
     @property
     def names(self) -> list[str]:
@@ -96,7 +123,8 @@ class Reconstruction:
         digest: str = file_sha256(self.layout.manifest_json)
         return f"{self.layout.match_id}-{digest[:8]}"
 
-    def read(self, name: str) -> Clip:
+    def store(self, name: str) -> StoreReader:
+        """The adopted scene of a clip that may be opened."""
         clip = name.removeprefix(f"{self.layout.match_id}-")
         if clip not in self.splits:
             raise ValueError(f"Forbidden clip: {name}")
@@ -104,7 +132,12 @@ class Reconstruction:
             raise ValueError(f"{name}: no scene in the manifest of the match")
         root = self.layout.clip_scene_dir(clip)
         index = FileRef.from_manifest(self.layout.root, self.scenes[clip], within=root)
-        store = StoreReader(index.verify())
+        return StoreReader(index.verify())
+
+    def read(self, name: str) -> Clip:
+        clip = name.removeprefix(f"{self.layout.match_id}-")
+        store = self.store(name)
+        root = store.root
         source = read_scene_source(store.root, store.source)
         if source.fps != TIME_BASE / STEP:
             raise ValueError(f"{name}: {source.fps} frames per second")

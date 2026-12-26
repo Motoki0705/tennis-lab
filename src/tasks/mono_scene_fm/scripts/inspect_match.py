@@ -21,6 +21,11 @@ LIMIT, QUALITY = 2_000_000, 31
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--match", type=Path, required=True)
+    parser.add_argument(
+        "--undecided-split",
+        metavar="MATCH",
+        help="name the match if nobody has decided on its split yet",
+    )
     parser.add_argument("--site", type=Path, required=True)
     parser.add_argument(
         "--teacher", type=Path, help="FM teacher with the reviewed tosses of the match"
@@ -33,7 +38,7 @@ def main() -> None:
     )
     parser.add_argument("--jobs", type=int, default=1, help="clips at the same time")
     args = parser.parse_args()
-    match = Reconstruction.open(args.match, args.teacher)
+    match = Reconstruction.open(args.match, args.teacher, args.undecided_split)
     output = args.site / match.layout.match_id
     writer = Writer(match, output, args.checkpoints, args.plain, LIMIT, QUALITY)
     write_set(writer, args.clips or match.names, rewrite=args.rewrite, jobs=args.jobs)

@@ -1,0 +1,236 @@
+"""CPU stages: the players stage on a match of the standard pipeline.
+
+A match has no choice of each camera alone. The match of the views takes its place: what
+it finds among the detections, then what it finds after a mixed left and right was
+repaired. ``boxes`` draws a box from the 3D of the other views where both find nobody,
+``match_poses drawn`` reads it, and ``players`` keeps the skeleton while the views agree.
+The rules are those of the Meiji-3 teacher. One is added: ``rejoin`` continues a player with
+a track that the selection left out. ``left_out`` of the manifest lists those tracks, taken
+back or not, as the last match of the views found them.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, replace
+from pathlib import Path
+
+import numpy as np
+
+from src.tennis_scene.analytics.ingest.input_files import file_sha256
+from src.utils.io import save_json
+from src.utils.paths import PROJECT_ROOT
+
+from ..features.inputs import Row
+from ..generate_dataset.dataset import publish
+from . import (
+    fill_boxes,
+    filling,
+    handedness,
+    match_cameras,
+    match_clips,
+    middles,
+    placement,
+    players,
+    rejoin,
+)
+from . import pose_scores as registered
+from .match_clips import MatchClip, MatchClips
+from .players import PLAYERS, Rows, identify, player_order, whole_shifts
+from .source import FPS
+
+VERSION = "match-players-v1"
+CODE = (
+    players,
+    fill_boxes,
+    filling,
+    handedness,
+    middles,
+    registered,
+    match_clips,
+    match_cameras,
+    rejoin,
+)
+Work = Callable[[MatchClip, Path], Row]
+
+
+def found_by_the_views(clip: MatchClip, join: rejoin.Join) -> Rows:
+    """[player,view,own frame] rows of the match, before and after names are repaired."""
+    _, scores = registered.joint_scores(p.model_identity for p in clip.views.poses)
+    first = identify(clip.views, clip.view_frame, join)
+    named = handedness.consistent(
+        clip.views, first, whole_shifts(clip.view_frame), handedness.Rule(scores.torso)
+    )
+    again = identify(named.views, clip.view_frame, join)
+    result: Rows = np.where(first >= 0, first, again)
+    return result
+
+
+def draw(clip: MatchClip, path: Path) -> Row:
+    """The file of ``fill_boxes``, for ``match_poses drawn``."""
+    tracks: list[Row] = []
+    drawn = fill_boxes.draw(
+        clip.views,
+        found_by_the_views(clip, rejoin.joining(tracks, FPS)),
+        whole_shifts(clip.view_frame),
+        fill_boxes.RULE,
+    )
+    # The pose model reads the videos, which are off the cameras by their motion.
+    drawn["boxes"] = drawn["boxes"] + np.tile(
+        clip.off[drawn["view"], drawn["frame"]], 2
+    ).astype(np.float32)
+    known = fill_boxes.known(clip.pictures, fill_boxes.KNOWN)
+    np.savez(path, allow_pickle=False, **drawn, **known)
+    return dict(
+        drawn=[int((drawn["player"] == p).sum()) for p in range(PLAYERS)],
+        left_out=tracks,
+    )
+
+
+def held(drawn: filling.Drawn, clip: MatchClip) -> filling.Drawn:
+    """What was read in the videos, in the pixels of the cameras."""
+    off = clip.off[drawn.view, drawn.frame].astype(np.float32)
+    keypoints = drawn.keypoints.copy()
+    keypoints[..., :2] -= off[:, None]
+    return replace(drawn, boxes=drawn.boxes - np.tile(off, 2), keypoints=keypoints)
+
+
+def locate(clip: MatchClip, path: Path, fills: filling.DrawnFiles) -> Row:
+    """The file of ``players``, so that the stages after it can read a match too."""
+    tracks: list[Row] = []
+    join = rejoin.joining(tracks, FPS)
+    result = players.locate(
+        clip.views,
+        identify(clip.views, clip.view_frame, join),
+        clip.view_frame,
+        fills=held(fills.read(clip.name), clip),
+        join=join,
+    )
+    players.save_tracked(path, result, players.select_views(result))
+    valid = result.people.skeleton.valid[player_order(result.people)]
+    return dict(
+        frames=clip.views.source.num_frames,
+        located=valid.any(-1).sum(1).tolist(),
+        undecided=result.undecided.sum(1).tolist(),
+        middles=[int(m.valid.sum()) for m in result.middles],
+        filled=result.filled.sum(1).tolist(),
+        left_out=tracks,
+    )
+
+
+def write(
+    clips: MatchClips, names: Sequence[str], output: Path, work: Work, record: Row
+) -> None:
+    rows: list[Row] = []
+    failed: list[str] = []
+    used: set[tuple[str, str]] = set()
+    with publish(output) as pending:
+        for name in names:
+            clip = clips.read(name)
+            if clip.per_side != (1, 1):
+                raise ValueError(f"{name}: the rules know one player per side only")
+            poses = clip.views.poses
+            # Without registered scores no clip can pass.
+            model, scores = registered.joint_scores(p.model_identity for p in poses)
+            used |= {(model, p.preprocessing_identity) for p in poses}
+            path = pending / f"{name}.npz"
+            try:
+                found = work(clip, path)
+            except ValueError as error:
+                # One run names every clip that needs a look. None is left out.
+                failed.append(f"{name}: {error}")
+                print("FAILED", failed[-1], flush=True)
+                continue
+            print(name, *(f"{k}={v}" for k, v in found.items()), flush=True)
+            digests = dict(
+                sha256=file_sha256(path), observations_sha256=clip.observations_sha256
+            )
+            rows.append(dict(clip=name, **digests, **found))
+        if failed:
+            raise ValueError("Failed clips: " + "; ".join(failed))
+        if len(used) != 1:
+            raise ValueError("Expected one pose model and one crop for all the clips")
+        ((model, crop),) = used
+        save_json(
+            dict(
+                **record,
+                **clips.provenance(),
+                model_identity=model,
+                preprocessing_identity=crop,
+                joint_scores=asdict(scores),
+                left_right_rule=asdict(handedness.Rule(scores.torso)),
+                box_rule=asdict(fill_boxes.RULE),
+                rejoin_rule=asdict(rejoin.RULE),
+                code_sha256=[file_sha256(Path(str(m.__file__))) for m in CODE]
+                + [file_sha256(Path(__file__))],
+                clips=rows,
+            ),
+            pending / "manifest.json",
+        )
+
+
+def fills_of(clips: MatchClips, boxes: Path, drawn: Path) -> filling.DrawnFiles:
+    """The skeletons read in ``boxes``, which were drawn from what ``clips`` holds."""
+    fills = filling.DrawnFiles(drawn)
+    manifest = boxes / "manifest.json"
+    if fills.made["boxes"]["sha256"] != file_sha256(manifest):
+        raise ValueError(f"{drawn}: read in other boxes than {boxes}")
+    clips.same(boxes)
+    return fills
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=("boxes", "players", "placed"))
+    match_clips.add_arguments(parser)
+    parser.add_argument("--boxes", type=Path, help="players: from the stage boxes")
+    parser.add_argument("--fills", type=Path, help="players: from match_poses drawn")
+    parser.add_argument("--players", type=Path, help="placed: from the stage players")
+    parser.add_argument("--bodies", type=Path, help="placed: from match_poses bodies")
+    parser.add_argument("--balls", type=Path, help="placed: from match_ball")
+    parser.add_argument("--external", type=Path, default=PROJECT_ROOT / "third_party")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    needed = dict(
+        boxes=[], players=["boxes", "fills"], placed=["players", "bodies", "balls"]
+    )[args.stage]
+    for name in ("boxes", "fills", "players", "bodies", "balls"):
+        if (getattr(args, name) is not None) != (name in needed):
+            parser.error(f"{args.stage} needs exactly {needed}")
+    clips = match_clips.from_arguments(args)
+    names = clips.select(args.clip)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    if args.stage == "boxes":
+        write(clips, names, args.output, draw, dict(version=fill_boxes.VERSION))
+        return
+    if args.stage == "placed":
+        for made in (args.players, args.balls):
+            clips.same(made)
+        placement.build(
+            clips,
+            args.players,
+            args.players,
+            args.bodies,
+            args.balls,
+            names,
+            placement.cpu_geometry(
+                args.output.parent, args.external, PROJECT_ROOT / "ckpt"
+            ),
+            args.output,
+            VERSION,
+        )
+        return
+    fills = fills_of(clips, args.boxes, args.fills)
+    used = dict(sha256=fills.sha256, rule=asdict(filling.RULE), made=fills.made)
+    write(
+        clips,
+        names,
+        args.output,
+        lambda clip, path: locate(clip, path, fills),
+        dict(version=VERSION, centre_rule=asdict(middles.CENTRE), fills=used),
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import replace
+
 import cv2
 import numpy as np
 import pytest
@@ -10,6 +13,7 @@ from numpy.typing import NDArray
 from src.tasks.mono_scene_fm.multiview import (
     ball3d,
     checks,
+    match_solve,
     paint,
     report,
     solve,
@@ -103,9 +107,9 @@ def disturbed() -> list[LensCamera]:
     shift = np.array([0.02, 0, 0, 0.01, -0.008, 0.006, 0.03, -0.02, 0.04])
     return [
         solve.unpack_camera(
-            i, np.r_[(p := solve.pack_camera(c))[0], 0, 0, p[3:]] + shift
+            np.r_[(p := solve.pack_camera(c))[0], 0, 0, p[3:]] + shift, c
         )
-        for i, c in enumerate(true_cameras())
+        for c in true_cameras()
     ]
 
 
@@ -125,6 +129,105 @@ def test_recovers_cameras_and_drifting_clocks(rig: solve.Rig) -> None:
         # 0.1 frame is 5 cm at 30 m/s; the drift extrapolates less precisely.
         np.testing.assert_allclose(clock(fitted), reference(fitted), atol=0.1)
         np.testing.assert_allclose(clock(later), reference(later), atol=0.2)
+
+
+LATE = (0.0, 0.8, -1.3, 2.1)  # frames of the four cameras of a match
+
+
+def match_cameras() -> tuple[LensCamera, ...]:
+    """Four cameras of the pipeline, on pictures without a lens."""
+    places = ((8.6, -18.6, 2.8), (-6.9, -18.6, 2.9), (-0.3, 18.7, 2.7), (7.5, 18.4, 3))
+    cameras = []
+    for v, centre in enumerate(places):
+        c = look(0, centre, (0.4, -centre[1] / 9, 0.5), 1040 + 5 * v, (0.0, 0.0))
+        name = replace(c.pinhole, camera_id=f"cam{v}")
+        cameras.append(LensCamera(name, "radial", (0.0, 0.0)))
+    return tuple(cameras)
+
+
+def near(cameras: Sequence[LensCamera]) -> list[LensCamera]:
+    """Ten pixels off. The cameras of the pipeline are closer than that."""
+    shift = np.array([0.01, 0, 0, 0.002, -0.0015, 0.0015, 0.005, -0.005, 0.01])
+    return [solve.unpack_camera(solve.pack_camera(c) + shift, c) for c in cameras]
+
+
+def match_clips() -> list[Clip]:
+    """In every clip another camera loses the ball for a while."""
+    rng, result = np.random.default_rng(3), []
+    for number, start in enumerate(STARTS):
+        time: Array = start + np.arange(FRAMES, dtype=float)
+        uv = np.stack(
+            [
+                c.project(ball((time - late - start) / FPS, number))[0]
+                for c, late in zip(match_cameras(), LATE, strict=True)
+            ]
+        )
+        uv += rng.normal(0, 0.2, uv.shape)
+        uv[number, 20:60] = np.nan
+        result.append(Clip(f"match_003/clip_{number:03d}", (start,) * 4, uv, (), ()))
+    return result
+
+
+def test_four_cameras_without_lenses_are_found_from_three_views_of_the_ball() -> None:
+    true, clips = match_cameras(), match_clips()[:2]
+    world = paint.court_paint()[0][::4]
+    views = [(world, *(a[::4] for a in paint.curve(c))) for c in true]
+    rig, record = solve.fit(clips, {"match_003": views}, near(true), fixed_lenses=True)
+    for found, camera in zip(rig.cameras, true, strict=True):
+        assert found.k == (0.0, 0.0)
+        assert found.pinhole.camera_id == camera.pinhole.camera_id
+        error = found.pinhole.center - camera.pinhole.center
+        assert np.linalg.norm(error) < 0.06
+    found_late = [clock.offset for clock in rig.clocks["match_003"]]
+    np.testing.assert_allclose(found_late, LATE, atol=0.1)
+    assert record["frames"] > 1.5 * FRAMES  # also those that one view lost
+    with pytest.raises(ValueError, match="views or more, the same in all"):
+        solve.fit(clips, {"match_003": views}, near(true)[:3], fixed_lenses=True)
+
+
+def court(camera: LensCamera) -> np.ndarray:
+    """White lines and the tape of the net on green turf."""
+    image: np.ndarray = np.full((1080, 1920, 3), (60, 110, 40), np.uint8)
+    x = np.linspace(-5.5, 5.5, 40)
+    tapes = [np.c_[x, 0 * x, 0 * x + z] for z in (0.88, 0.95)]
+    for line in [*paint.court_paint()[0].reshape(-1, paint.SAMPLES, 3), *tapes]:
+        points = np.round(camera.project(line)[0] * 16).astype(np.int32)
+        cv2.polylines(image, [points], False, (235, 235, 235), 3, cv2.LINE_AA, shift=4)
+    return cv2.GaussianBlur(image, (3, 3), 0.7)
+
+
+def test_the_cameras_of_a_match_are_checked_on_clips_that_were_not_fitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    true = match_cameras()
+    stills = tuple(map(court, true))
+    time: Array = np.arange(FRAMES, dtype=float)
+    in_use = np.stack([time + late for late in LATE])
+    seen = [match_solve.Seen(c, stills, in_use) for c in match_clips()]
+    start = [
+        solve.unpack_camera((solve.pack_camera(a) + solve.pack_camera(b)) / 2, a)
+        for a, b in zip(true, near(true), strict=True)
+    ]  # five pixels, which the search around the first cameras still reaches
+    solved = match_solve.solved(seen[:2], start)
+    monkeypatch.setattr(match_solve, "solved", lambda *_: solved)
+    found = match_solve.solution(seen[:2], seen[2:], start)
+    world = np.array([[0, 0, 3.0], [-4, 9, 1], [3, -8, 2]])
+    for camera, reference in zip(found["cameras"], true, strict=True):
+        error = camera.project(world)[0] - reference.project(world)[0]
+        assert np.abs(error).max() < 1.0
+    held = found["report"]["held_out"]
+    assert held["clips"] == ["match_003/clip_002"]
+    for after, before in zip(
+        held["after"]["ball_px"], held["before"]["ball_px"], strict=True
+    ):
+        assert after[0] < 0.6 < before[0]
+    assert sorted(found["off"]) == ["clip_000", "clip_001", "clip_002"]
+    with pytest.raises(ValueError, match="cannot check the cameras"):
+        match_solve.solution(seen[:2], seen[1:], start)
+    # The ball in 3D is read with the clocks in use, not with the solved ones.
+    other = [replace(s, view_frame=in_use + [[0], [1], [0], [0]]) for s in seen]
+    with pytest.raises(ValueError, match="clocks that are 1.0. frames off"):
+        match_solve.solution(other[:2], other[2:], start)
 
 
 def test_held_out_clip_needs_the_clock(clips: list[Clip], rig: solve.Rig) -> None:
@@ -198,18 +301,10 @@ def test_only_observed_annotations_count() -> None:
 def test_paint_offsets_find_the_lines_and_not_the_net(index: int) -> None:
     """The image is drawn by one camera and searched from another about 2 px off."""
     true = true_cameras()[index]
-    image: np.ndarray = np.full((1080, 1920, 3), (60, 110, 40), np.uint8)
-    for line in paint.court_paint()[0].reshape(-1, paint.SAMPLES, 3):
-        points = np.round(true.project(line)[0] * 16).astype(np.int32)
-        cv2.polylines(image, [points], False, (235, 235, 235), 3, cv2.LINE_AA, shift=4)
-    x = np.linspace(-5.5, 5.5, 40)
-    for z in (0.88, 0.95):
-        points = np.round(true.project(np.c_[x, 0 * x, 0 * x + z])[0] * 16)
-        cv2.polylines(image, [points.astype(np.int32)], False, (255,) * 3, 3, shift=4)
     vector = solve.pack_camera(true)
     vector[3] += 0.002
-    search = solve.unpack_camera(index, vector)
-    offset = paint.measure(cv2.GaussianBlur(image, (3, 3), 0.7), search, 8.0)
+    search = solve.unpack_camera(vector, true)
+    offset = paint.measure(court(true), search, 8.0)
     uv, normal = paint.curve(search)
     expected = ((true.project(paint.court_paint()[0])[0] - uv) * normal).sum(1)
     seen = np.isfinite(offset)

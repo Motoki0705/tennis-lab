@@ -77,6 +77,53 @@ def test_a_match_without_a_split_says_so(
     assert "clip_003" not in permitted(files)
 
 
+def write_split(files: MatchLayout, **splits: list[str]) -> bytes:
+    document = dict(match_id=files.match_id, schema_version=1, splits=splits)
+    files.evaluation_splits_json.parent.mkdir(exist_ok=True)
+    files.evaluation_splits_json.write_text(json.dumps(document))
+    return files.evaluation_splits_json.read_bytes()
+
+
+def test_a_new_match_is_read_only_by_its_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The pipeline puts every clip of a new match into the test split."""
+    files = layout(tmp_path, "match_007")
+    names = files.clip_names()
+    before = write_split(files, train=[], val=[], test=list(names))
+    assert permitted(files) == {}
+    assert permitted(files, "match_007") == dict.fromkeys(names)
+    with pytest.raises(ValueError, match="not the undecided match match_008"):
+        permitted(files, "match_008")
+    files.manifest_json.write_text(json.dumps(dict(clips=[])))
+    match = Reconstruction.open(files.root, undecided="match_007")
+    assert match.undecided and len(match.names) == len(names)
+    assert "not decided yet" in capsys.readouterr().out
+    assert files.evaluation_splits_json.read_bytes() == before
+
+
+def test_a_decided_split_stays_although_the_match_is_named(tmp_path: Path) -> None:
+    files = layout(tmp_path, "match_007")
+    with pytest.raises(FileNotFoundError):
+        permitted(files, "match_007")
+    first, *rest = files.clip_names()
+    write_split(files, train=[first], val=[], test=list(rest))
+    with pytest.raises(ValueError, match="somebody decided"):
+        permitted(files, "match_007")
+
+
+def test_the_frozen_split_cannot_be_passed_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = layout(tmp_path, "match_001")
+    write_split(files, train=[], val=[], test=list(files.clip_names()))
+    with pytest.raises(ValueError, match="not the undecided match"):
+        permitted(files, "match_001")
+    frozen(monkeypatch, inspect_match.SPLIT_SHA)
+    with pytest.raises(ValueError, match="not the undecided match"):
+        permitted(files, "match_001")
+
+
 @pytest.mark.parametrize(
     ("camera_y", "expected"), [(-20.0, [3, 1, 0, 2]), (20.0, [2, 0, 1, 3])]
 )

@@ -36,7 +36,7 @@ from ..generate_dataset.dataset import publish
 from ..generate_dataset.inputs import Arrays
 from .fill_boxes import VERSION as BOXES
 from .filling import DRAWN_VERSION
-from .people import THREADS, Videos, configuration
+from .people import THREADS, ClipVideos, Videos, configuration
 
 # Decided before the first run (LSF 4895), which reproduced 200 detections with a median
 # of 0.0 px and a 99th percentile of 0.004 px.
@@ -102,7 +102,7 @@ def reproduced(
     return check
 
 
-def read(videos: Videos, boxes: Path, output: Path, estimate: Estimate) -> None:
+def read(videos: ClipVideos, boxes: Path, output: Path, estimate: Estimate) -> None:
     manifest = boxes / "manifest.json"
     boxes_sha256 = file_sha256(manifest)
     drawn = FileRef(manifest, boxes_sha256).read_json()

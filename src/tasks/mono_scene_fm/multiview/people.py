@@ -15,7 +15,7 @@ import argparse
 import os
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import cv2
 import numpy as np
@@ -74,6 +74,18 @@ RUNTIME = {"path", "extension", "backend", "batch_size", "precision", "dtype"}
 # The CLIP implementation has named its normalization since match_001 was built.
 RENAMED = {"normalization"}
 THREADS = 4  # OpenCV and PyTorch on the CPU, whatever cores the job was allotted
+
+
+class ClipVideos(Protocol):
+    """Clips whose videos can be read, of a dataset version or of a match."""
+
+    sha256: str
+
+    def source(self, name: str) -> ClipSource: ...
+
+    def cameras(self, name: str) -> tuple[PinholeCamera, ...]: ...
+
+    def verify(self, names: Iterable[str]) -> None: ...
 
 
 class Videos:
@@ -253,7 +265,7 @@ def save_bodies(path: Path, output: GVHMROutput) -> None:
 
 
 def recover(
-    videos: Videos,
+    videos: ClipVideos,
     selections: Mapping[str, BodyViewSelectionOutput],
     runtime: PipelineRuntimeConfig,
     output: Path,

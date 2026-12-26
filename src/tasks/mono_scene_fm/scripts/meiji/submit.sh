@@ -42,6 +42,20 @@ elif [[ ${2:-} == e028 ]]; then
         *) script=meiji3_ball.sh; args=("$3" "$prior") ;;
     esac
     experiment="e028-$3"
+elif [[ ${2:-} == match ]]; then
+    # submit.sh plan|submit match drawn MATCH MODEL [undecided-split]
+    # submit.sh plan|submit match bodies MATCH [undecided-split]
+    [[ $1 =~ ^(plan|submit)$ && ${4:-} =~ ^match_[0-9]{3}$ ]] || exit 2
+    case "${3:-}" in
+        drawn) minutes=30; [[ ${5:-} =~ ^(rtmpose-x|vitpose-h)$ ]] || exit 2; rest=("${@:6}") ;;
+        bodies) minutes=60; rest=("${@:5}") ;;
+        *) exit 2 ;;
+    esac
+    [[ ${#rest[@]} == 0 || ${rest[*]} == undecided-split ]] || exit 2
+    script=match_people.sh
+    prior=
+    args=("${@:3}")
+    experiment="$4-$3"
 elif [[ ${3:-} =~ ^(q35|q38|dinov3|vjepa|da3)$ ]]; then
     [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ ]] || exit 2
     case "$2" in

@@ -62,10 +62,11 @@ from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import save_json
 
 from ..generate_dataset.dataset import publish
-from . import filling, handedness, middles, pose_scores
+from . import filling, handedness, middles, pose_scores, rejoin
 from .inputs import MeijiInputs
-from .people import Videos
+from .people import ClipVideos, Videos
 from .pose_scores import JointScores, joint_scores
+from .rejoin import Join
 from .skeletons import MeijiSkeletons, by_player
 from .source import CAMERAS, FPS
 
@@ -170,8 +171,12 @@ def tracked(
     cameras: tuple[PinholeCamera, ...],
     detections: tuple[PersonDetectionOutput, ...],
     poses: tuple[PersonPoseFeaturesOutput, ...],
+    join: Join | None = None,
 ) -> PlayerInputs:
-    """The 3D candidates, tracking and selection of match_001, one player per side."""
+    """The 3D candidates, tracking and selection of match_001, one player per side.
+
+    ``join`` may continue the chosen players with tracks that were left out.
+    """
     model, scores = joint_scores(p.model_identity for p in poses)
     candidates = reconstruct(
         PoseInputs(source, cameras, detections, poses),
@@ -192,6 +197,8 @@ def tracked(
             model,
         ),
     )
+    if join is not None:
+        tracks = join(tracks, detections)
     people = assemble_players(
         source,
         tracks,
@@ -233,7 +240,9 @@ def _table(
     )
 
 
-def identify(views: Views, view_frame: NDArray[np.float64]) -> Rows:
+def identify(
+    views: Views, view_frame: NDArray[np.float64], join: Join | None = None
+) -> Rows:
     """First pass. Returns detector rows [player,view,own frame], -1 when absent."""
     frames = views.source.num_frames
     shift = whole_shifts(view_frame)
@@ -253,7 +262,7 @@ def identify(views: Views, view_frame: NDArray[np.float64]) -> Rows:
             )
         )
     detections, poses = zip(*tables, strict=True)
-    people = tracked(views.source, views.cameras, detections, poses)
+    people = tracked(views.source, views.cameras, detections, poses, join)
     result: Rows = np.full((PLAYERS, len(shift), frames), -1, np.int64)
     for player, index in enumerate(player_order(people)):
         for v, start in enumerate(starts):
@@ -367,11 +376,13 @@ def locate(
     view_frame: NDArray[np.float64],
     *,
     fills: filling.Drawn | None,
+    join: Join | None = None,
 ) -> Tracked:
     """``chosen`` only tells which detections to compare for left and right.
 
     ``fills`` are the skeletons that the pose model read in drawn boxes. Without them
-    nothing is added, not even what the match of the views finds.
+    nothing is added, not even what the match of the views finds. ``join`` as in
+    :func:`tracked`, for the match of the views. The triangulation at the end follows it.
     """
     shift = whole_shifts(view_frame)
     model, scores = joint_scores(p.model_identity for p in views.poses)
@@ -380,14 +391,14 @@ def locate(
     if fills is not None:
         # One more match of the views, only to see what each camera alone left out.
         first = handedness.consistent(views, chosen, shift, rule)
-        matched = identify(first.views, view_frame)
+        matched = identify(first.views, view_frame, join)
         added = filling.complete(
             views, chosen, matched, fills, shift, rule, filling.RULE
         )
         views, chosen = added.extended.views, added.rows
     sides = handedness.consistent(views, chosen, shift, rule)
     views = sides.views
-    rows = identify(views, view_frame)
+    rows = identify(views, view_frame, join)
     at = [
         [
             joints_at(own, pose.keypoints, time)
@@ -413,7 +424,8 @@ def locate(
     untold = on_own_clocks(sides.undecided, shift)
     read = present & (sides.undecided[:, None] | ~reading(untold, view_frame))
     detections, poses, owners = synchronize(views, rows, view_frame, read)
-    people = tracked(views.source, views.cameras, detections, poses)
+    again = None if join is None else rejoin.of_owners(owners, FPS)
+    people = tracked(views.source, views.cameras, detections, poses, again)
     for player, index in enumerate(player_order(people)):
         for v, owner in enumerate(owners):
             used = people.source_rows[index, v]
@@ -559,7 +571,7 @@ def load_tracked(directory: Path, name: str) -> dict[str, np.ndarray]:
 
 
 def read_selection(
-    directory: Path, name: str, videos: Videos
+    directory: Path, name: str, videos: ClipVideos
 ) -> BodyViewSelectionOutput:
     data = load_tracked(directory, name)
     source, cameras = videos.source(name), videos.cameras(name)

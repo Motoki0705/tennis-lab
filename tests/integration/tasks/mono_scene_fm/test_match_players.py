@@ -1,0 +1,359 @@
+"""A match as the standard pipeline saves it, through the rules of the players stage."""
+
+import json
+from collections.abc import Callable
+from dataclasses import replace
+from functools import partial
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+
+import numpy as np
+import pytest
+
+from src.tasks.mono_scene_fm.multiview import fill_boxes, fill_poses
+from src.tasks.mono_scene_fm.multiview.filling import Source
+from src.tasks.mono_scene_fm.multiview.handedness import OTHER
+from src.tasks.mono_scene_fm.multiview.match_clips import MatchClips
+from src.tasks.mono_scene_fm.multiview.match_players import (
+    VERSION,
+    draw,
+    fills_of,
+    locate,
+    write,
+)
+from src.tasks.mono_scene_fm.multiview.match_poses import read_all
+from src.tasks.mono_scene_fm.multiview.players import Views, load_tracked
+from src.tasks.mono_scene_fm.multiview.pose_scores import VITPOSE_H
+from src.tasks.mono_scene_fm.multiview.source import CAMERAS, FPS
+from src.tennis_scene.analytics.ingest.input_files import file_sha256
+from src.tennis_scene.camera_clock import CameraClock
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
+    CalibrationSet,
+    describe_camera_geometry,
+)
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
+    PersonPoseFeaturesOutput,
+    require_alignment,
+)
+from src.tennis_scene.pipeline.contracts import SourceVideo
+from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.pipeline.storage.scene_source import scene_source_document
+from src.utils.io import json_value, save_json
+from tests.support.tasks.mono_scene_fm.two_players import (
+    DELAY,
+    FRAMES,
+    joints,
+    observations,
+)
+
+NAME, CROP, RTMPOSE = "match_007-clip_000", "2" * 64, "7" * 64
+Change = Callable[[Views], Views]
+
+
+def clock(status: Any = "applied") -> dict[str, Any]:
+    """Every camera starts at the same frame number, ``DELAY`` frames apart."""
+    timing = dict(
+        offset_sec=0.0, source_fps=FPS, source_frame_start=60,
+        source_frame_end=59 + FRAMES,
+    )  # fmt: skip
+    line = CameraClock(CAMERAS, status, tuple(DELAY / FPS), (0.0,) * 3, {})
+    clip = dict(
+        camera_ids=list(CAMERAS), num_frames=FRAMES, fps=FPS, global_start_sec=60 / FPS,
+        cameras=[dict(timing, camera_id=c) for c in CAMERAS],
+    )  # fmt: skip
+    return line.for_clip(clip).document
+
+
+def save_match(
+    root: Path,
+    views: Views,
+    *,
+    status: str = "applied",
+    other: str | None = None,
+    per_side: Any = 1,
+) -> Path:
+    """The files that the reader opens, written by the store of the pipeline."""
+    match = root / "match_007"
+    clip = match / "clips" / "clip_000"
+    (clip / "media").mkdir(parents=True)
+    videos = []
+    for video in views.source.videos:
+        path = clip / "media" / f"{video.camera_id}.mp4"
+        path.write_bytes(video.camera_id.encode())
+        videos.append(replace(video, path=path, sha256=file_sha256(path)))
+    source = replace(views.source, clip_id="match_007/clip_000", videos=tuple(videos))
+    store = ClipStore(clip / "scene", scene_source_document(clip / "scene", source))
+
+    def save(node: str, value: Any, schema: str, version: int, **identity: Any) -> Any:
+        return json_value(
+            store.publish(
+                node, value, ArtifactCodec(type(value)), schema=schema, version=version,
+                identity={"node": node, **identity}, dependencies={}, provenance={},
+            )
+        )  # fmt: skip
+
+    used = {}
+    for found, pose in zip(views.detections, views.poses, strict=True):
+        camera = found.camera_id
+        for node, value in (("detection", found), ("pose_features", pose)):
+            kind = "person_detections" if value is found else "person_pose_features"
+            used[f"person_{node}/{camera}"] = save(
+                f"person_{node}/{camera}", value, kind, 2
+            )
+    fits = SimpleNamespace(
+        camera_ids=CAMERAS,
+        views=[SimpleNamespace(rmse_px=0.5, frame_index=0)] * 3,
+        excluded={},
+    )
+    turned = tuple(bool(camera.center[1] > 0) for camera in views.cameras)
+    geometry = describe_camera_geometry(
+        cast(CalibrationSet, fits), "cam0", turned, views.cameras, {}
+    )
+    node = "external_ball_camera_geometry"
+    used[node] = save(node, CameraAlignmentOutput(geometry), "aligned_cameras", 1)
+    if other is not None:
+        used[other] = used[other] | dict(artifact_id="0" * 64)
+    pins = dict(
+        alignment=used.pop(node),
+        observations=used,
+        external_ball=dict(camera_clock=clock(status)),
+        players_per_side=per_side,
+    )
+    save("multiview_scene_inputs", {}, "multiview_scene_inputs", 1, pins=pins)
+    index = clip / "scene" / "scene.json"
+    scene = dict(path=str(index.relative_to(match)), sha256=file_sha256(index))
+    save_json(
+        dict(clips=[dict(clip_id="match_007/clip_000", scene=scene)]),
+        match / "manifest.json",
+    )
+    return match
+
+
+def named(views: Views, model: str) -> Views:
+    poses = tuple(replace(p, model_identity=model) for p in views.poses)
+    return replace(views, poses=poses)
+
+
+def exchanged(views: Views) -> Views:
+    """The pose model takes left for right of the small player of cam0, for a while."""
+    pose, found = views.poses[0], views.detections[0]
+    height = found.boxes_xyxy[:, 3] - found.boxes_xyxy[:, 1]
+    frame: np.ndarray = np.repeat(np.arange(FRAMES), np.diff(found.frame_offsets))
+    rows = np.flatnonzero((height < 100) & (frame >= 10) & (frame < 30))
+    keypoints = pose.keypoints.copy()
+    keypoints[rows] = keypoints[rows][:, OTHER]
+    return replace(views, poses=(replace(pose, keypoints=keypoints), *views.poses[1:]))
+
+
+def pose_model(
+    views: Views, model: str = VITPOSE_H, off: np.ndarray | None = None
+) -> Callable[[SourceVideo, PersonDetectionOutput], PersonPoseFeaturesOutput]:
+    """Reads the stored skeleton in a stored box, and the true one in any other box.
+
+    ``off`` [view, frame, 2] is how far the pictures lie from the cameras.
+    """
+    by: np.ndarray = np.zeros((3, FRAMES, 2)) if off is None else off
+
+    def estimate(
+        video: SourceVideo, detections: PersonDetectionOutput
+    ) -> PersonPoseFeaturesOutput:
+        rows, v = require_alignment(video, detections), CAMERAS.index(video.camera_id)
+        frames: np.ndarray = np.repeat(
+            np.arange(FRAMES), np.diff(detections.frame_offsets)
+        )
+        stored = {b.tobytes(): i for i, b in enumerate(views.detections[v].boxes_xyxy)}
+        points = []
+        for frame, box in zip(frames, detections.boxes_xyxy, strict=True):
+            if (row := stored.get(box.tobytes())) is not None:
+                points.append(views.poses[v].keypoints[row])
+                continue
+            xyz = joints(np.array([frame - DELAY[v]]))[0]
+            uv = views.cameras[v].project(xyz.reshape(-1, 3))[0].reshape(2, 17, 2)
+            uv = uv + by[v, frame]
+            middle = (box[:2] + box[2:]) / 2
+            player = np.linalg.norm(uv.mean(1) - middle, axis=1).argmin()
+            points.append(np.c_[uv[player], np.full(17, 0.9)].astype(np.float32))
+        return PersonPoseFeaturesOutput(
+            video.camera_id,
+            detections.frame_offsets,
+            rows,
+            np.stack(points),
+            model,
+            CROP,
+        )
+
+    return estimate
+
+
+def boxes(clips: MatchClips, output: Path) -> Path:
+    write(clips, clips.select(None), output, draw, dict(version=fill_boxes.VERSION))
+    return output
+
+
+def test_a_match_is_read_as_the_pipeline_saved_it(tmp_path: Path) -> None:
+    views = observations(missing=(1, 30))
+    match = save_match(tmp_path, views)
+    clips = MatchClips(match)
+    clips.verify(clips.select(None))
+    clip = clips.read(NAME)
+    # cam1 fires 1.4 frames late, and its last frames lie outside of the clip.
+    np.testing.assert_allclose(clip.view_frame, np.arange(FRAMES) + DELAY[:, None])
+    for a, b in zip(clip.views.detections, views.detections, strict=True):
+        np.testing.assert_array_equal(a.boxes_xyxy, b.boxes_xyxy)
+    for p, q in zip(clip.views.poses, views.poses, strict=True):
+        np.testing.assert_array_equal(p.keypoints, q.keypoints)
+        assert p.model_identity == VITPOSE_H
+    for c, d in zip(clip.views.cameras, views.cameras, strict=True):
+        np.testing.assert_array_equal(c.matrix, d.matrix)
+    with pytest.raises(ValueError, match="No such clip"):
+        clips.select(["clip_000"])
+    # A build may be kept without its videos. Those of the match have to be the same.
+    (tmp_path / "kept/clips/clip_000").mkdir(parents=True)
+    kept = tmp_path / "kept/clips/clip_000/media"
+    (match / "clips/clip_000/media").rename(kept)
+    with pytest.raises(FileNotFoundError):
+        clips.verify([NAME])
+    clips = MatchClips(match, media=tmp_path / "kept")
+    clips.verify([NAME])
+    assert clips.read(NAME).pictures.source.videos[2].path == kept / "cam2.mp4"
+    (kept / "cam2.mp4").write_bytes(b"another video")
+    with pytest.raises(ValueError, match="mismatch"):
+        clips.verify([NAME])
+
+
+def fifty(views: Views) -> Views:
+    videos = tuple(replace(v, fps=50.0) for v in views.source.videos)
+    return replace(views, source=replace(views.source, videos=videos))
+
+
+def two(views: Views) -> Views:
+    source = replace(views.source, videos=views.source.videos[:2])
+    return replace(
+        views, source=source, detections=views.detections[:2], poses=views.poses[:2]
+    )
+
+
+def shortened(views: Views) -> Views:
+    """The skeletons of the last frame of cam1 are gone."""
+    pose = views.poses[1]
+    offsets = pose.frame_offsets.copy()
+    offsets[-1] = offsets[-2]
+    kept = slice(int(offsets[-1]))
+    pose = replace(
+        pose, frame_offsets=offsets, source_rows=pose.source_rows[kept],
+        keypoints=pose.keypoints[kept],
+    )  # fmt: skip
+    return replace(views, poses=(views.poses[0], pose, views.poses[2]))
+
+
+@pytest.mark.parametrize(
+    ("change", "saved", "message"),
+    [
+        (fifty, {}, "found .*50.000"),
+        (two, {}, r"found \('cam0', 'cam1'\)"),
+        (shortened, {}, "source row mismatch"),
+        (None, dict(status="imprecise"), "no accepted clock"),
+        (None, dict(other="external_ball_camera_geometry"), "other .*camera_geom"),
+        (None, dict(other="person_pose_features/cam2"), "other .*pose_features/cam2"),
+        (None, dict(per_side=[3, 1]), "Unknown number of players"),
+    ],
+)
+def test_a_match_that_the_rules_do_not_know_stops(
+    tmp_path: Path, change: Change | None, saved: dict[str, Any], message: str
+) -> None:
+    views = observations(missing=(-1, -1))
+    match = save_match(tmp_path, views if change is None else change(views), **saved)
+    with pytest.raises(ValueError, match=message):
+        MatchClips(match).read(NAME)
+
+
+@pytest.mark.parametrize("wrong_names", [False, True])
+def test_a_missed_player_comes_back_from_the_other_views(
+    tmp_path: Path, wrong_names: bool
+) -> None:
+    views = observations(missing=(1, 30))
+    if wrong_names:
+        views = exchanged(views)
+    clips = MatchClips(save_match(tmp_path, views))
+    drawn = boxes(clips, tmp_path / "boxes")
+    with np.load(drawn / f"{NAME}.npz") as file:
+        at = np.stack([file[k] for k in ("player", "view", "frame")], 1).tolist()
+    assert [0, 1, 30] in at
+    # Beyond that, only what cam1 and cam2 cannot show of the first and last frames.
+    assert all(v == 0 and 10 <= t < 30 or t in (0, 30, FRAMES - 1) for _, v, t in at)
+
+    fill_poses.read(clips, drawn, tmp_path / "drawn", pose_model(views))
+    fills = fills_of(clips, drawn, tmp_path / "drawn")
+    write(
+        clips,
+        [NAME],
+        tmp_path / "players",
+        partial(locate, fills=fills),
+        dict(version=VERSION),
+    )
+    found = load_tracked(tmp_path / "players", NAME)
+    assert found["fill_source"][0, 1, 30] == Source.DRAWN
+    assert found["joint_valid"][:, 5:-5].all()
+    truth = joints(np.arange(FRAMES)).transpose(1, 0, 2, 3)
+    error = np.linalg.norm(found["joints"] - truth, axis=-1)
+    assert error[found["joint_valid"]].max() < 0.005
+    record = json.loads((tmp_path / "players/manifest.json").read_text())
+    assert (record["version"], record["match"]) == (VERSION, "match_007")
+    assert record["clips"][0]["frames"] == FRAMES
+
+
+def test_another_pose_model_has_to_read_every_box(tmp_path: Path) -> None:
+    """The scores of the match's model have no meaning here yet."""
+    views = observations(missing=(1, 30))
+    match = save_match(tmp_path, named(views, RTMPOSE))
+    stored = MatchClips(match)
+    with pytest.raises(ValueError, match="No joint scores are registered"):
+        boxes(stored, tmp_path / "boxes")
+    read_all(stored, [NAME], tmp_path / "poses", pose_model(views))
+    again = MatchClips(match, tmp_path / "poses")
+    for pose, expected in zip(again.read(NAME).views.poses, views.poses, strict=True):
+        assert pose.model_identity == VITPOSE_H
+        np.testing.assert_array_equal(pose.keypoints, expected.keypoints)
+
+    drawn = boxes(again, tmp_path / "boxes")
+    fill_poses.read(again, drawn, tmp_path / "drawn", pose_model(views))
+    assert fills_of(again, drawn, tmp_path / "drawn").read(NAME).player.size
+    with pytest.raises(ValueError, match="made with other .*poses_sha256"):
+        fills_of(stored, drawn, tmp_path / "drawn")
+    with pytest.raises(ValueError, match="other boxes"):
+        fills_of(again, tmp_path / "poses", tmp_path / "drawn")
+
+
+def test_skeletons_belong_to_one_build_of_the_match(tmp_path: Path) -> None:
+    views = observations(missing=(1, 30))
+    match = save_match(tmp_path / "a", views)
+    read_all(MatchClips(match), [NAME], tmp_path / "poses", pose_model(views))
+    other = save_match(tmp_path / "b", observations(missing=(1, 31)))
+    with pytest.raises(ValueError, match="of this match"):
+        MatchClips(other, tmp_path / "poses")
+
+
+def test_every_clip_without_two_players_is_named(tmp_path: Path) -> None:
+    clips = MatchClips(save_match(tmp_path, observations((-1, -1), alone=True)))
+    with pytest.raises(ValueError, match=f"Failed clips: {NAME}"):
+        boxes(clips, tmp_path / "boxes")
+    assert not (tmp_path / "boxes").exists()
+
+
+@pytest.mark.parametrize(("saved", "count"), [(2, (2, 2)), ([1, 2], (1, 2))])
+def test_more_players_are_read_but_no_rule_is_applied(
+    tmp_path: Path, saved: Any, count: tuple[int, int]
+) -> None:
+    match = save_match(tmp_path, observations(missing=(-1, -1)), per_side=saved)
+    clips = MatchClips(match)
+    assert clips.read(NAME).per_side == count
+    with pytest.raises(ValueError, match="one player per side only"):
+        boxes(clips, tmp_path / "boxes")
