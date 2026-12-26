@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import math
+import resource
 import subprocess
 import sys
 import time
@@ -61,10 +62,16 @@ def inputs_for_seva(folder: Path) -> tuple[Tensor, Tensor, Tensor, float]:
 
 
 def target_rgb(samples: Tensor) -> Image.Image:
-    if samples.shape != (2, 3, HEIGHT, WIDTH) or not torch.isfinite(samples[1]).all():
-        raise ValueError("Expected one finite target after the reference")
+    if samples.shape != (2, 3, HEIGHT, WIDTH):
+        raise ValueError("Expected one target after the reference")
+    return decoded_image(samples[1])
+
+
+def decoded_image(sample: Tensor) -> Image.Image:
+    if sample.shape != (3, HEIGHT, WIDTH) or not torch.isfinite(sample).all():
+        raise ValueError("Expected one finite RGB image")
     pixels = (
-        (((samples[1].detach().cpu().permute(1, 2, 0) + 1) / 2) * 255)
+        (((sample.detach().cpu().permute(1, 2, 0) + 1) / 2) * 255)
         .clamp(0, 255)
         .byte()
         .numpy()
@@ -72,6 +79,19 @@ def target_rgb(samples: Tensor) -> Image.Image:
     if not np.any(pixels != pixels[0, 0]):
         raise ValueError("Generated a constant target")
     return Image.fromarray(pixels)
+
+
+def clipped_fraction(image: Image.Image) -> float:
+    pixels = np.asarray(image)
+    return float(((pixels == 0) | (pixels == 255)).any(axis=2).mean())
+
+
+def memory() -> dict[str, int]:
+    return {
+        "host_peak_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+        "peak_bytes": torch.cuda.max_memory_allocated(),
+        "reserved_bytes": torch.cuda.max_memory_reserved(),
+    }
 
 
 def fetch_weights(root: Path) -> None:
@@ -137,13 +157,19 @@ def initialize(weights: Path) -> tuple[Any, ...]:
         str(weights / "modelv1.1.safetensors"), device="cpu"
     )
     net.load_state_dict(state, strict=True, assign=True)
-    api.set_lowvram_mode(True)
-    autoencoder = import_module("seva.modules.autoencoder").AutoEncoder(chunk_size=1)
-    conditioner = import_module("seva.modules.conditioner").CLIPConditioner()
+    # Returning the full denoiser and CLIP to host RAM after each sample
+    # creates extra anonymous copies of memory-mapped weights.
+    api.set_lowvram_mode(False)
+    net.eval().to("cuda")
+    del state
+    autoencoder = (
+        import_module("seva.modules.autoencoder").AutoEncoder(chunk_size=1).to("cuda")
+    )
+    conditioner = import_module("seva.modules.conditioner").CLIPConditioner().to("cuda")
     denoiser = import_module("seva.sampling").DiscreteDenoiser(
         num_idx=1000, device="cuda"
     )
-    return api, model.SGMWrapper(net.eval()), autoencoder, conditioner, denoiser
+    return api, model.SGMWrapper(net), autoencoder, conditioner, denoiser
 
 
 def generate(folder: Path, components: tuple[Any, ...]) -> tuple[Image.Image, float]:
@@ -193,6 +219,8 @@ def run(work: Path, output: Path) -> None:
         "cfg_min": 1.2,
         "commit": SEVA_COMMIT,
         "load_seconds": time.monotonic() - start,
+        "load_memory": memory(),
+        "lowvram": False,
         "gpu": torch.cuda.get_device_name(),
         "attention": "SDPBackend.EFFICIENT_ATTENTION",
         "capability": torch.cuda.get_device_capability(),
@@ -209,10 +237,24 @@ def run(work: Path, output: Path) -> None:
         },
     }
     (output / "run.json").write_text(json.dumps(info, indent=2))
+    # A round trip of the first exploration reference isolates the VAE from
+    # target generation. The sampler resets its seed before every request.
+    frames, *_ = inputs_for_seva(work / "inputs" / "B00-0")
+    ae = components[2]
+    with torch.inference_mode(), torch.autocast("cuda"):
+        recon = ae.decode(ae.encode(frames[:1].to("cuda")))
+    check = decoded_image(recon[0])
+    check.save(output / "reference-reconstruction.png")
+    print(
+        json.dumps({"vae_reference_clipped": clipped_fraction(check), **memory()}),
+        flush=True,
+    )
+    del recon, frames
     for folder in sorted((work / "inputs").iterdir()):
         target = output / f"{folder.name}.png"
         if target.exists():
             raise FileExistsError(target)
+        print(json.dumps({"starting": folder.name, **memory()}), flush=True)
         torch.cuda.reset_peak_memory_stats()
         start = time.monotonic()
         image, scale = generate(folder, components)
@@ -221,8 +263,8 @@ def run(work: Path, output: Path) -> None:
             "id": folder.name,
             "seconds": time.monotonic() - start,
             "scale": scale,
-            "peak_bytes": torch.cuda.max_memory_allocated(),
-            "reserved_bytes": torch.cuda.max_memory_reserved(),
+            "clipped_fraction": clipped_fraction(image),
+            **memory(),
         }
         tmp = target.with_suffix(".part")
         image.save(tmp, format="PNG")

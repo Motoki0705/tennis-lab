@@ -139,3 +139,16 @@ def test_t4_gate_rejects_misidentified_or_substituted_device() -> None:
     ):
         with pytest.raises(RuntimeError, match="T4"):
             check_device(name, capability)
+
+
+def test_clipping_counts_pixels_once_across_channels() -> None:
+    from PIL import Image
+
+    from src.synthetic_data_generation.novel_view.seva_run import clipped_fraction
+
+    image = Image.fromarray(
+        np.array(
+            [[[0, 255, 0], [1, 254, 16], [33, 255, 55], [50, 99, 51]]], dtype=np.uint8
+        )
+    )
+    assert clipped_fraction(image) == 0.5

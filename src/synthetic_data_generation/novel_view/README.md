@@ -17,8 +17,8 @@
 新規 T4 での一括処理は次の形で行う。出力は未使用の実行名にする。
 
 ```bash
-out=outputs/synthetic_data_generation/generate/i5058-seva/e001-a02
-.agents/skills/tennis-colab/scripts/colab.py exec "$session" --job e001-a02 --persist "$out" \
+out=outputs/synthetic_data_generation/generate/i5058-seva/e001-a03
+.agents/skills/tennis-colab/scripts/colab.py exec "$session" --job e001-a03 --persist "$out" \
   --script src/synthetic_data_generation/novel_view/seva_colab.sh -- "$out"
 ```
 
@@ -26,4 +26,4 @@ out=outputs/synthetic_data_generation/generate/i5058-seva/e001-a02
 
 カメラ2台で公式 `get_value_dict` が使う正規化の分母はカメラ中心間距離の半分になる。[単画像の尺度の曖昧さ](https://arxiv.org/html/2503.14489v1)に対し、`camera_scale` にカメラ中心間距離を参照側の可視点深度中央値で割った値を渡す。これで移動量の大小を維持し、参照深度がモデル空間で2になる。同じ規則を全組に適用し、目標の見え方による倍率の選択は行わない。
 
-参照と未観測の目標を1枚ずつ並べ、参照フレームだけを画像条件とする。画角は両方ともリサイズ後の K を幅・高さで正規化する。推論は seed 42、50ステップ、MultiviewCFG（2.0、下限1.2）。重みは無変更で、公式の low VRAM モードにより処理段階ごとに GPU から降ろす。1組1枚の生成画像、倍率、推論秒数、メモリのピーク、初回ロード時間と環境を記録する。準備や推論が途中で失敗した場合は、完了分を保存してその試行を止める。
+参照と未観測の目標を1枚ずつ並べ、参照フレームだけを画像条件とする。画角は両方ともリサイズ後の K を幅・高さで正規化する。推論は seed 42、50ステップ、MultiviewCFG（2.0、下限1.2）。重みは無変更で、ホストへの再転送を避けるため、SEVA、VAE、CLIP を GPU に保持する。探索用参照 B00-0 は生成前に VAE だけで再構成し、入力復元時の飽和と目標生成時の飽和を区別する。1組1枚の生成画像、倍率、推論秒数、メモリのピーク、初回ロード時間と環境を記録する。準備や推論が途中で失敗した場合は、完了分を保存してその試行を止める。
