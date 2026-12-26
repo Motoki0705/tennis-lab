@@ -16,6 +16,7 @@ from src.utils.geometry.triangulation import PinholeCamera
 
 from ..evaluation.geometry import ankle_xy
 from ..evaluation.metrics import correspondence
+from ..models.transformer import PlayerSlots
 
 WEIGHTS_SHA = "9d6ab63e74664508dce298071c1873706e587a325bae0d3425b4926a699e6a21"
 SEEDS = (0, 1, 2)
@@ -143,13 +144,19 @@ class AnkleModel:
             model.load_state_dict(state)
 
     def estimate(
-        self, camera: PinholeCamera, joints: np.ndarray, reference: np.ndarray
+        self,
+        camera: PinholeCamera,
+        joints: np.ndarray,
+        reference: np.ndarray,
+        slots: PlayerSlots | None = None,
     ) -> np.ndarray:
         f = features(camera, joints)
         x = normalize(f.values, self.mu, self.sd)
         y = np.mean([model(x).numpy() for model in self.models], axis=0)
         xy = f.xy + y[..., :1] * f.radial + y[..., 1:] * f.transverse
-        order, _ = correspondence(xy, reference, np.ones(xy.shape[:2], bool))
+        present = None if slots is None else np.array(slots)
+        everywhere: np.ndarray = np.ones(xy.shape[:2], bool)
+        order, _ = correspondence(xy, reference, everywhere, present)
         smooth = gaussian_filter1d(xy[:, order], 4, axis=0)
         result: np.ndarray = np.where(f.seen[order][None, :, None], smooth, reference)
         return result

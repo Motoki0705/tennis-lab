@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# One video outside every dataset: its detections, or its 3D scenes. See video/README.md.
+set -euo pipefail
+umask 077
+: "${LSB_JOBID:?}"
+[[ ${LSB_QUEUE:-} == gpu && $# == 2 && $1 =~ ^(observe|generate)$ && $2 =~ ^[a-z0-9][a-z0-9_-]*$ ]] || exit 2
+root=${TENNIS_MEIJI_IA_ROOT:?}
+out=${TENNIS_MEIJI_IA_OUTPUT_DIR:?}
+shared="/hpc_share/$USER"
+directory="$shared/data/mono_scene_fm/videos/$2"
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENCV_FFMPEG_THREADS=2
+export PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
+case "$1" in
+    observe)
+        : "${TENNIS_LAB_DINO_EXTENSION:?}"
+        args=(--external "$root/checkout/third_party" --checkpoints "$shared/ckpt"
+            --ball "$root/e020/i935-mixed-ft-s42-epoch09.ckpt") ;;
+    generate)
+        # The settings of feature_env.sh and submit_fm.sh.
+        export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 USE_HUB_KERNELS=0
+        export PYTORCH_ALLOC_CONF=expandable_segments:True
+        args=(--cache "$root/cache" --check web_003 --images "$shared/data/ball_detection/web"
+            --evaluation "$root/runs/20261225T040303Z-5332/result-files") ;;
+esac
+exec "$root/venv/bin/python" -u -m src.tasks.mono_scene_fm.video "$1" "$directory" \
+    --output "$out" "${args[@]}"

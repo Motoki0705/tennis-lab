@@ -55,7 +55,15 @@ class Component:
 class View:
     """``hashes`` names the video and input table that the observations belong to."""
 
-    def __init__(self, index: FileRef, camera: str, hashes: dict[str, str]):
+    def __init__(
+        self,
+        index: FileRef,
+        camera: str,
+        hashes: dict[str, str],
+        *,
+        fps: float = TIME_BASE / STEP,
+    ):
+        self.fps = fps
         self.root = index.path.parent
         self.artifacts = index.read_json()["artifacts"]
         self.camera = camera
@@ -144,7 +152,7 @@ class View:
             self.hashes["aflink"] = AFLINK
             result = track_sequence(
                 frames,
-                fps=TIME_BASE / STEP,
+                fps=self.fps,
                 config=TrackingConfig(),
                 aflink=AFLink(FileRef(checkpoint, AFLINK).verify()),
             )
@@ -166,7 +174,7 @@ class View:
             raw_box = result.boxes
             raw_idx = result.evidence.detection_rows
             used, diag = select_linked_candidates(
-                raw, TIME_BASE / STEP, LinkingConfig(), FootpointConfig()
+                raw, self.fps, LinkingConfig(), FootpointConfig()
             )
             grouped, origins = linked_timeline(raw, diag)
             box = grouped.boxes_xyxy
