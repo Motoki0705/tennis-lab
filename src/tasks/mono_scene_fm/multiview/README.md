@@ -186,17 +186,19 @@ python -m $M.match_poses check $IN --model rtmpose-x --boxes "$BOXES"           
 # match_001 の骨格は TensorRT の ViTPose-H なので、--model vitpose-h --engines "$ENGINES"
 python -m $M.match_poses drawn $IN --model rtmpose-x --boxes "$BOXES" --output "$DRAWN"      # GPU
 python -m $M.match_players players $IN --boxes "$BOXES" --fills "$DRAWN" --output "$PLAYERS"
-python -m $M.match_poses bodies $IN --players "$PLAYERS" --output "$BODIES"                  # GPU
+python -m $M.match_poses bodies $IN --runtime pytorch --players "$PLAYERS" --output "$BODIES"                  # GPU
 python -m $M.match_players placed $IN --players "$PLAYERS" --bodies "$BODIES" --balls "$BALLS" --output "$PLACED"
 ```
 
-サーバーでは `scripts/meiji/submit.sh submit match drawn match_007 rtmpose-x undecided-split`、`... match bodies match_007 undecided-split` で投入する。入力の置き場所は `match_people.sh` の先頭にある。`drawn` を投入する前に、同じ引数で `match_people.sh check` を実行すると、GPU を待たずに骨格のモデルの違いが分かる。どちらも最後に一度だけ書き出すので、途中で止まったら初めからやり直す。試合の出力に動画がなければ、同じ動画を持つ試合を `--media` で渡す（sha256 を照合する）。
+サーバーでは `scripts/meiji/submit.sh submit match drawn match_007 rtmpose-x undecided-split`、`... match bodies match_007 pytorch undecided-split` で投入する。入力の置き場所は `match_people.sh` の先頭にある。`drawn` を投入する前に、同じ引数で `match_people.sh check` を実行すると、GPU を待たずに骨格のモデルの違いが分かる。どちらも最後に一度だけ書き出すので、途中で止まったら初めからやり直す。体のモデルの動かし方は `--runtime` で選ぶ。重みは同じで、`pytorch` は明治3カメラの教師と同じ FP32、`match-build` は試合を作った時と同じ TensorRT の FP16。試合の出力に動画がなければ、同じ動画を持つ試合を `--media` で渡す（sha256 を照合する）。
 
 **カメラ**: `--cameras` を省くと、採用された scene のカメラをそのまま使う。渡すと、カメラを置き換え、そのカメラに対する画面のずれを2Dから引く。ずれは一定の分とクリップごとの動きの両方を含み、画面のどこでも同じ px か、カメラの回転（場所ごとに px が違う）で書く。引くのは読み込みの1か所だけで、映像を読むモデルに渡す枠と骨格では足し戻す。どの段も使ったファイルの sha256 を記録し、違うカメラで作った段はつながらない。コートの寸法は、どの試合も線の外側の縁までで測る（`paint.py`）。パイプラインの `shared_court` は線の中央に当てるため、混ぜると大きさが合わない。
 
 **時計**: scene が使った時計を、カメラのファイルの `clock` で置き換えられる。測った補正は `match_cameras --clock` で足す。録画が同じ絵を2回書いた所は `repeats` に入れる。そこから後、そのカメラのコマは1つ遅れる。どちらもない試合の結果は変わらない。
 
 **選手の並び**: `rows` などの選手は、y < 0 の側が先、y > 0 の側が後。同じ側の2人は最初の対応づけの順で、その後の対応づけは、同じ検出を多く共有する方に合わせる。人数は `manifest.json` の `per_side` にある。左右を決めるには、肩と腰が3台以上に写っている必要がある。
+
+**2人が重なる所**: 画面で2人が重なると、1つのカメラの検出を2回の組が別の選手に渡すことがある。その検出は誰のものにもせず、残りのカメラで三角測量する。数は `manifest.json` の `disputed` に残る。1人のコマの 5% を超えると、選手が入れ替わったとみなして止まる。この 5% は、match_001 での最大 0.9%（すべて重なりだった）を見て置いた値で、入れ替わりの例から決めたものではない。
 
 **最初の選択**: 試合には「1台だけでの選択」がないので、3台の対応づけの結果を使う。Meiji-3 の9本で置き換えると、できた3D関節は手前が全部、奥が99.3%同じだった。
 

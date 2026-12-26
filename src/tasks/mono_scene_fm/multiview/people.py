@@ -37,6 +37,9 @@ from src.tennis_scene.pipeline.components.body.hmr2_features import (
     HMR2FeaturesModule,
 )
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
+from src.tennis_scene.pipeline.components.people.person_features import (
+    feature_model_identity,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import source_digests
@@ -277,6 +280,7 @@ def recover(
     with publish(output) as pending:
         hmr2 = HMR2FeaturesModule(runtime.people)
         gvhmr = GVHMRModule(runtime.people)
+        specs = {**hmr2.model_specs(), **gvhmr.model_specs()}
         nodes: dict[Any, Any] = {}
         for name in selections:
             nodes[name, "hmr2"] = hmr2.model_specs()
@@ -302,6 +306,7 @@ def recover(
             dict(
                 videos_sha256=videos.sha256,
                 players_sha256=players_sha256,
+                models={k: feature_model_identity(v) for k, v in specs.items()},
                 code_sha256=implementation(),
                 clips=files,
             ),

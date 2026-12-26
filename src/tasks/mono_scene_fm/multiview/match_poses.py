@@ -6,7 +6,9 @@ result have to come from one model, because its scores and its idea of a hip or 
 are its own. ``check`` tells without a GPU whether that model would read the boxes, and
 which of its settings differ if not.
 
-``bodies`` recovers the bodies that ``match_players players`` asks for, as for Meiji-3.
+``bodies`` recovers the bodies that ``match_players players`` asks for. ``--runtime`` says
+how HMR2 and GVHMR run, with the same weights: ``pytorch`` in FP32, as for Meiji-3, or
+``match-build`` in the TensorRT engines below ``--checkpoints``, as the match was built.
 """
 
 from __future__ import annotations
@@ -54,7 +56,8 @@ from .players import read_selection
 def pipeline_runtime(
     workspace: Path, external: Path, checkpoints: Path, engines: Path | None = None
 ) -> PipelineRuntimeConfig:
-    """RTMPose-X as a match build runs it, with the engines below ``checkpoints``."""
+    """RTMPose-X, HMR2 and GVHMR as a match build runs them, in the engines below
+    ``checkpoints``."""
     if engines is not None:
         raise ValueError("The engines of rtmpose-x are those below the checkpoints")
     cfg = pipeline_config(
@@ -72,6 +75,7 @@ RUNTIMES: dict[str, Callable[..., PipelineRuntimeConfig]] = {
     "vitpose-h": configuration,
     "rtmpose-x": pipeline_runtime,
 }
+BODIES = {"pytorch": configuration, "match-build": pipeline_runtime}
 
 
 def read_all(
@@ -190,6 +194,7 @@ def main() -> None:
         "--boxes", type=Path, help="check and drawn: from match_players"
     )
     parser.add_argument("--players", type=Path, help="bodies: from match_players")
+    parser.add_argument("--runtime", choices=tuple(BODIES), help="bodies")
     parser.add_argument("--output", type=Path, help="all but check")
     parser.add_argument("--external", type=Path, default=PROJECT_ROOT / "third_party")
     parser.add_argument("--checkpoints", type=Path, default=PROJECT_ROOT / "ckpt")
@@ -201,9 +206,9 @@ def main() -> None:
         all=["model", "output"],
         check=["model", "boxes"],
         drawn=["model", "boxes", "output"],
-        bodies=["players", "output"],
+        bodies=["players", "runtime", "output"],
     )
-    for name in ("model", "boxes", "players", "output"):
+    for name in ("model", "boxes", "players", "runtime", "output"):
         if (getattr(args, name) is not None) != (name in needed[args.stage]):
             parser.error(f"{args.stage} needs exactly {needed[args.stage]}")
     if args.stage == "all" and args.poses is not None:
@@ -230,7 +235,7 @@ def main() -> None:
         recover(
             clips,
             selections,
-            configuration(*places),
+            BODIES[args.runtime](*places),
             args.output,
             players_sha256=digest,
         )

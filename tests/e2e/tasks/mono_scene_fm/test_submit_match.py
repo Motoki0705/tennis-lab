@@ -24,8 +24,8 @@ def plan(arguments: str) -> subprocess.CompletedProcess[str]:
     [
         ("drawn match_007 rtmpose-x undecided-split", "30"),
         ("drawn match_001 vitpose-h", "30"),
-        ("bodies match_007 undecided-split", "60"),
-        ("bodies match_001", "60"),
+        ("bodies match_007 pytorch undecided-split", "60"),
+        ("bodies match_001 match-build", "60"),
     ],
 )
 def test_the_job_gets_the_match_the_model_and_the_split(
@@ -46,7 +46,8 @@ def test_the_job_gets_the_match_the_model_and_the_split(
         "drawn match_007 vitpose",
         "drawn 007 rtmpose-x",
         "bodies match_007 rtmpose-x",
-        "bodies match_007 undecided",
+        "bodies match_007 undecided-split",  # no runtime
+        "bodies match_007 pytorch undecided",
         "players match_007",
     ],
 )

@@ -44,13 +44,14 @@ elif [[ ${2:-} == e028 ]]; then
     experiment="e028-$3"
 elif [[ ${2:-} == match ]]; then
     # submit.sh plan|submit match drawn MATCH MODEL [undecided-split]
-    # submit.sh plan|submit match bodies MATCH [undecided-split]
+    # submit.sh plan|submit match bodies MATCH RUNTIME [undecided-split]
     [[ $1 =~ ^(plan|submit)$ && ${4:-} =~ ^match_[0-9]{3}$ ]] || exit 2
     case "${3:-}" in
-        drawn) minutes=30; [[ ${5:-} =~ ^(rtmpose-x|vitpose-h)$ ]] || exit 2; rest=("${@:6}") ;;
-        bodies) minutes=60; rest=("${@:5}") ;;
+        drawn) minutes=30; [[ ${5:-} =~ ^(rtmpose-x|vitpose-h)$ ]] || exit 2 ;;
+        bodies) minutes=60; [[ ${5:-} =~ ^(pytorch|match-build)$ ]] || exit 2 ;;
         *) exit 2 ;;
     esac
+    rest=("${@:6}")
     [[ ${#rest[@]} == 0 || ${rest[*]} == undecided-split ]] || exit 2
     script=match_people.sh
     prior=
