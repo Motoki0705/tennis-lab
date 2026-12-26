@@ -1,37 +1,190 @@
 % !TeX root = ../main.tex
-\begin{figure}[!htbp]
+\begin{figure}[p]
 \centering
-\begin{tikzpicture}[
-  x=1mm,y=1mm,
-  box/.style={rounded corners=1.3mm,line width=.55pt,align=center,
-    minimum height=13mm,inner xsep=1mm,inner ysep=.8mm,font=\small},
-  tbox/.style={box,draw=orange!65!black,fill=orange!7},
-  mbox/.style={box,draw=teal!70!black,fill=teal!5},
-  patha/.style={-{Stealth[length=1.9mm,width=1.35mm]},line width=.75pt},
-  train/.style={patha,draw=orange!65!black,dashed},
-  infer/.style={patha,draw=teal!70!black}]
-\node[tbox,minimum width=26mm] (multi) at (0,0) {同期した\\多視点映像};
-\node[tbox,minimum width=36mm] (recon) at (38,0) {三角測量と\\人体モデルの配置};
-\node[tbox,minimum width=36mm] (teacher) at (81,0) {3次元疑似教師\\有効マスク};
-\node[tbox,minimum width=29mm] (loss) at (121,0) {速度・投影・\\関節の損失};
-\node[mbox,minimum width=26mm] (mono) at (0,-25) {1視点の映像\\カメラ校正};
-\node[mbox,minimum width=36mm] (cond) at (38,-25) {映像特徴と\\2次元骨格・球検出};
-\node[mbox,minimum width=36mm,fill=teal!12] (flow) at (81,-25)
-  {\textbf{選手と球の同時生成}\\Flow Matching};
-\node[mbox,minimum width=29mm] (out) at (121,-25) {補正後の\\3次元系列};
-\draw[train] (multi) -- (recon);
-\draw[train] (recon) -- (teacher);
-\draw[train] (teacher) -- (loss);
-\draw[infer] (mono) -- (cond);
-\draw[infer] (cond) -- (flow);
-\draw[infer] (flow) -- (out);
-\draw[train] (flow.north) -- ++(0,6)
-  -| node[pos=.25,above,font=\footnotesize] {学習時の予測} (loss.south);
-\draw[infer,rounded corners=1.6mm] ([xshift=13mm]flow.south) -- ++(0,-8)
-  -- node[below,font=\footnotesize,align=center] {再投影と検出のずれを次の生成ステップへ}
-  ++(-26,0) -- ([xshift=-13mm]flow.south);
+% T frames, G = ceil(T/2). Spatial cells and time steps are subsampled in the drawing.
+\begin{tikzpicture}[paperfig,
+ box/.style={draw=#1!52,fill=#1!4,line width=.43pt,rounded corners=1.2mm},
+ layer/.style={rounded corners=.7mm,draw=#1!70,fill=white,line width=.45pt},
+ labelA/.style={text=#1,font=\sffamily\gtfamily\bfseries\small},
+ linkA/.style={-{Stealth[length=1.65mm,width=1.25mm]},draw=#1,line width=.6pt,rounded corners=.7mm},
+ smallarrow/.style={-{Stealth[length=1.07mm,width=.92mm]},draw=#1,line width=.38pt},
+ tok/.style={minimum width=3.3mm,minimum height=3.3mm,rounded corners=.28mm,draw=#1!85!black,fill=#1!77,line width=.35pt},
+ tkhead/.style={font=\sffamily\gtfamily\scriptsize,text=paperink}]
+\definecolor{rgbfeat}{HTML}{365FB3}
+\definecolor{obs}{HTML}{077974}
+\definecolor{sattr}{HTML}{8059A0}
+\definecolor{sphere}{HTML}{D58012}
+\definecolor{state}{HTML}{365368}
+\definecolor{stepcol}{HTML}{AA4836}
+\definecolor{reg}{HTML}{4F528A}
+\newcommand{\dynseq}[2]{%
+  \foreach \dx/\cc in {0/sphere,4.5/obs,9/obs,13.5/obs,18/obs}
+    \node[tok=\cc] at (#1+\dx,#2) {};}
+\newcommand{\statseq}[2]{%
+ \foreach \dx in {0,4.5,9,13.5} \node[tok=sattr] at (#1+\dx,#2) {};}
+\newcommand{\patchseq}[2]{%
+ \foreach \dx in {0,4.5,9,13.5,22.5,27,31.5} \node[tok=rgbfeat] at (#1+\dx,#2) {};
+ \node[fine] at (#1+18,#2) {$\cdots$};}
+% The input branches
+\draw[box=rgbfeat] (0,111) rectangle (43,182);
+\draw[box=obs] (46,119) rectangle (104,182);
+\draw[box=state] (107,119) rectangle (155,182);
+\node[labelA=rgbfeat] at (21.5,177.5) {単眼動画 \; $T$ 枚};
+\node[labelA=obs] at (75,177.5) {2次元観測 $\mathbf u_{kj}$};
+\node[labelA=state] at (131,177.5) {3次元状態 $\mathbf z_s$};
+% Video tubelets
+\foreach \i/\x/\y in {1/15.7/164,2/20.5/162.7,3/25.3/161.4}{
+  \begin{scope}[shift={(\x,\y)},yslant=.14,transform shape]
+    \node[draw=white,line width=.55pt] at (0,0) {\includegraphics[width=26mm]{flow/video\i.png}};
+    \ifnum\i=3
+      \foreach \x in {-9.75,-6.5,...,10} \draw[white,opacity=.61,line width=.2pt] (\x,-7.58)--(\x,7.58);
+      \foreach \y in {-5.06,-2.53,...,5.1} \draw[white,opacity=.61,line width=.2pt] (-13,\y)--(13,\y);
+    \fi
+  \end{scope}}
+\draw[linkA=rgbfeat] (21.5,152)--(21.5,149.3);
+\draw[layer=rgbfeat] (3.5,142) rectangle (39.5,149.3);
+\node[strong,text=rgbfeat] at (21.5,145.7) {V-JEPA 2.1（固定）};
+\draw[linkA=rgbfeat] (21.5,142)--(21.5,139);
+% Two frames share a grid
+\foreach \x/\y in {3/133.7,4/132.5,5/131.3}{
+  \begin{scope}[shift={(\x,\y)},yslant=.16]
+    \filldraw[white,draw=rgbfeat,line width=.35pt] (0,0) rectangle (10,5.5);
+    \foreach \i in {0,...,5} \foreach \j in {0,...,2}
+       {\pgfmathtruncatemacro{\shadeval}{20+mod(19*\i+14*\j,60)}
+        \fill[rgbfeat!\shadeval] (1.65*\i+.09,1.81*\j+.14) rectangle ++(1.5,1.6);}
+  \end{scope}}
+\node[fine] at (28.8,135.4) {2フレームごと\\$28\times48\times1664$};
+\node[fine] at (21.5,127.6) {線形射影 $1664\to384$};
+\node[fine] at (21.5,123.7) {$+$ 空間位置埋め込み};
+\patchseq{5.6}{118.7}
+\node[fine] at (21.5,113.85) {映像トークン $[G,1344,D]$};
+% The coordinates, confidence and valid bit of each detection
+\begin{scope}[shift={(20,143.1)}]
+\input{figures/observation}
+\end{scope}
+\node[fine,text=obs] at (60,151.5) {選手1人あたり};
+\node[fine,text=sphere!80!black] at (89.8,151.5) {球};
+\node at (60,147) {$[T,17,2]$};
+\node at (89.8,147) {$[T,1,2]$};
+\draw[smallarrow=obs] (60,144.8)--(60,141.6);
+\draw[smallarrow=obs] (89.8,144.8)--(89.8,141.6);
+\node[fine] at (75,139.8) {各点に信頼度・有効フラグを付加};
+\draw[layer=obs] (48.5,123) rectangle (74,136.3);
+\draw[layer=sphere] (76,123) rectangle (101.5,136.3);
+\node[strong,text=obs] at (61.25,133.5) {骨格};
+\node[fine] at (61.25,127.8) {$17\times4=68$\\$68\to D$};
+\node[strong,text=sphere!75!black] at (88.75,133.5) {球と視線};
+\node[fine] at (88.75,127.8) {$4\to D$\\$(\mathbf C,\mathbf d_k):6\to D$};
+% Project each slot separately
+\node[fine] at (131,171.8) {初期状態 $\mathbf z_0=\boldsymbol\epsilon$};
+\foreach \y/\cc/\what/\sh/\dim in {
+  163/sphere/球/{$[T,3]$}/3,
+  150/obs/選手/{$[T,4,135]$}/135,
+  137/sattr/静的属性/{$[4,11]$}/11}{
+ \draw[layer=\cc] (109,\y-5.3) rectangle (153,\y+5.3);
+ \node[tok=\cc] at (112.7,\y) {};
+ \node[fine] at (124,\y+2.1) {\what};
+ \node[fine] at (124,\y-2.1) {\sh};
+ \node[fine,text=\cc!80!black] at (144.3,\y) {$\dim\to D$};}
+\node[fine] at (131,125.7) {線形射影に各枠の埋め込みを加算};
+% Fusion
+\draw[linkA=obs] (75,119)--(75,115);
+\draw[linkA=state] (131,119)--(131,115);
+\draw[layer=state,fill=state!5] (46,106) rectangle (155,115);
+\node at (100.5,110.5) {球・選手の状態に、対応する観測と再投影残差 $r$ の埋め込みを加算};
+% Temporal token ordering and visual cross-attention
+\draw[box=reg] (0,49) rectangle (155,88);
+\node[labelA=reg] at (21.5,83) {Transformer $\times\,6$};
+\node[fine] at (21.5,77.8) {6ヘッド，$D=384$};
+\node[fine] at (21.5,72) {生成時刻 $s$ で\\正規化後の値を調整};
+\node[fine] at (21.5,59.5) {自己注意に時間方向の\\回転位置埋め込み};
+\node[strong,text=rgbfeat] at (21.5,105.5) {時刻に対応する格子};
+\draw[linkA=rgbfeat] (21.5,111)--(21.5,108);
+\patchseq{5.6}{100.5}
+\draw[linkA=rgbfeat] (21.5,98.7)--(21.5,93.5)--(40.7,93.5)--(40.7,81.5)--(46,81.5);
+\node[fine,text=rgbfeat,fill=white] at (28,93.5) {$\mathbf K,\mathbf V$};
+\foreach \x/\lab in {57.5/{$k=0$},83/{$k=1$},115/{$k=T-1$},143/{全時刻で共有}}{
+  \draw[smallarrow=state] (\x,106)--(\x,103.6);
+  \node[fine] at (\x,102) {\lab};}
+\dynseq{48.5}{97}
+\dynseq{74}{97}
+\dynseq{106}{97}
+\node at (98.9,97) {$\cdots$};
+\statseq{136.25}{97}
+\draw[obs,line width=.55pt] (46.5,94.1)--(46.5,93)--(126,93)--(126,94.1);
+\node[fine,fill=white] at (86,93) {動的トークン $(1+4)\times T$};
+\draw[linkA=obs] (61,93)--(61,86);
+\node[fine,fill=white,text=obs] at (64,90.3) {$\mathbf Q$};
+\draw[layer=reg] (46,77) rectangle (127,86);
+\node[strong] at (86.5,83.3) {交差注意 \quad Cross-Attention};
+\node[fine] at (86.5,79.5) {2時刻分のクエリ10個が同じ格子の1344点を参照};
+\draw[linkA=sattr] (143,95.3)--(143,73.4);
+\node[fine,fill=reg!4,text=sattr] at (143,82) {静的属性は\\自己注意から\\合流};
+\draw[linkA=obs] (86.5,77)--(86.5,73.4);
+\draw[layer=reg] (46,64.4) rectangle (152,73.4);
+\node[strong] at (99,69) {双方向の自己注意 \quad Self-Attention \quad $[5T+4,D]$};
+\draw[linkA=reg] (99,64.4)--(99,61);
+\draw[layer=reg] (46,52) rectangle (152,61);
+\node at (99,56.5) {FFN \quad $D\to 4D\to D$};
+\draw[linkA=reg] (99,52)--(99,46);
+\node[fine] at (109,47.4) {LayerNorm};
+% Readout
+\draw[box=state] (0,22) rectangle (155,45);
+\node[strong] at (19.5,36.5) {出力トークンを\\速度に射影};
+\node[fine] at (19.5,27.7) {$\widehat{\mathbf v}=v_\theta(\mathbf z_s,s,c,r)$};
+\foreach \x/\cc/\what/\dim/\sh in {
+  58/sphere/球/3/{$[T,3]$},
+  96/obs/選手/135/{$[T,4,135]$},
+  134/sattr/静的属性/11/{$[4,11]$}}{
+  \draw[layer=\cc] (\x-17.4,24) rectangle (\x+17.4,43);
+  \node[strong] at (\x,40) {\what};
+  \node[fine] at (\x,31.5) {線形 $D\to\dim$};
+  \node at (\x,26.8) {\sh};}
+\foreach \x in {49,53.5,62.5,67} \node[tok=sphere] at (\x,35.7) {};
+\node[fine] at (58,35.7) {$\cdots$};
+\foreach \x in {81.5,85.2,88.9,92.6,99.4,103.1,106.8,110.5} \node[tok=obs] at (\x,35.7) {};
+\node[fine] at (96,35.7) {$\cdots$};
+\statseq{127.25}{35.7}
+% Euler update and feedback
+\draw[linkA=state] (74,22)--(74,18.5);
+\draw[linkA=state] (133,22)--(133,18.5);
+\draw[box=stepcol] (0,1) rectangle (98,18.5);
+\node[strong,text=stepcol] at (49,14.3) {推定速度を積分 \quad Euler法 $\times\,16$};
+\node at (49,8.2) {$\mathbf z_{s+1/16}=\mathbf z_s+\widehat{\mathbf v}/16$};
+\draw[box=obs] (101,1) rectangle (155,18.5);
+\node[strong,text=obs] at (128,15) {終端推定と再投影};
+\node at (128,10) {$\widehat{\mathbf x}_s=\mathbf z_s+(1-s)\widehat{\mathbf v}$};
+\node[fine] at (128,4.4) {再投影残差 $\mathbf e_{kj}$ を次の $r$ へ};
+\draw[linkA=obs,dashed] (155,9)--(158,9)--(158,110.5)--(155,110.5);
+\draw[linkA=stepcol] (96,1)--(96,-1.5)--(161,-1.5)--(161,177.4)--(155,177.4);
+
+% Five actual Euler states. The SMPL-X pelvis is fixed for comparing poses.
+\draw[linkA=stepcol] (49,1) -- (49,-5.3);
+\node[strong,text=stepcol] at (72,-7.5) {選手1の姿勢の更新 \quad 映像時刻 $k=125$ を固定};
+\node[fine] at (10,-7.5) {元映像};
+\node at (10,-22) {\includegraphics[height=21mm]{rally/input1.png}};
+\draw[draw=paperink!28,line width=.4pt] (21,-11)--(21,-33.8);
+\node[anchor=south west] at (24.695,-31.894) {\includegraphics[width=9.292mm]{flow/iterZ0.png}};
+\node[fine] at (31.50,-35) {$\mathbf z_{0}$};
+\draw[linkA=stepcol] (39.4,-22)--(42.9,-22);
+\node[anchor=south west] at (44.528,-31.928) {\includegraphics[width=9.688mm]{flow/iterZ4.png}};
+\node[fine] at (51.50,-35) {$\mathbf z_{4/16}$};
+\draw[linkA=stepcol] (59.4,-22)--(62.9,-22);
+\node[anchor=south west] at (64.497,-31.722) {\includegraphics[width=11.450mm]{flow/iterZ8.png}};
+\node[fine] at (71.50,-35) {$\mathbf z_{8/16}$};
+\draw[linkA=stepcol] (79.4,-22)--(82.9,-22);
+\node[anchor=south west] at (84.450,-31.157) {\includegraphics[width=13.035mm]{flow/iterZ12.png}};
+\node[fine] at (91.50,-35) {$\mathbf z_{12/16}$};
+\draw[linkA=stepcol] (99.4,-22)--(102.9,-22);
+\node[anchor=south west] at (104.201,-30.489) {\includegraphics[width=14.621mm]{flow/iterZ16.png}};
+\node[fine] at (111.50,-35) {$\mathbf z_{1}$};
+\draw[linkA=state] (120,-22)--(125,-22);
+\node[strong] at (142,-7.5) {補正後の出力};
+\node at (143.3,-21) {\includegraphics[width=35mm]{flow/output.pdf}};
+\node[fine] at (143,-33.3) {球 $\mathbf b_k$ と選手の\\$\mathbf p_{ki},\mathbf r_{ki},\boldsymbol\theta_{ki}$};
 \end{tikzpicture}
-\caption{多視点疑似教師による学習（破線）と単眼推論（実線）。
-生成器への映像入力は常に1視点である。}
+\caption{単眼映像からのトークン化と速度推定。$T$はフレーム数、$G=\lceil T/2\rceil$、$D=384$。
+色付きの四角は映像（青）、球（橙）、選手（緑）、静的属性（紫）のトークンを示す。右の実線は状態の更新、破線は再投影残差の再入力を表す。
+下段は同じフレームの状態を4回の更新ごとに描いた。骨盤の位置と縮尺を揃え、右端に補正後のシーンを示した。}
 \label{fig:method-overview}
 \end{figure}
