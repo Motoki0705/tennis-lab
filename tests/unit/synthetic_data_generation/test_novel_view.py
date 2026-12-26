@@ -116,6 +116,7 @@ def test_seva_single_reference_keeps_relative_distance_and_masks_target(
     assert scaled == pytest.approx(0.3375)
     assert rgb.equal(images) and c2w.equal(poses) and k_scaled.equal(intrinsics)
     assert inputs_for_seva(tmp_path, "web")[-1] == base
+    assert inputs_for_seva(tmp_path, "ft-512")[-1] == base
     assert poses[1, :, 3].tolist() == [3, 4, 0]
     assert images[0, :, 0, 0].tolist() == [1, -1, -1]
     assert images[1].min().item() == 1
@@ -145,6 +146,7 @@ def test_trial_checks_both_camera_groups_and_runs_only_registered_cases(
             (folder / "scene.json").write_text(json.dumps(scene))
 
     assert len(trial_cases(tmp_path, "baseline")) == 8
+    assert trial_cases(tmp_path, "ft-512") == trial_cases(tmp_path, "baseline")
     assert [p.name for p in trial_cases(tmp_path, "small-angle")] == [
         "B00-0",
         "B01-0",
@@ -178,7 +180,7 @@ def test_web_trial_isolated_from_known_camera_pairs(tmp_path: Path) -> None:
     }
     (folder / "scene.json").write_text(json.dumps(scene))
     assert trial_cases(tmp_path, "web") == [folder]
-    for trial in ("baseline", "small-angle"):
+    for trial in ("baseline", "small-angle", "ft-512"):
         with pytest.raises(ValueError, match="eight"):
             trial_cases(tmp_path, trial)
     (tmp_path / "B00-0").mkdir()
@@ -309,7 +311,7 @@ def test_ft_keeps_truth_out_of_reference_and_reference_out_of_loss() -> None:
 def test_ft_checkpoint_rejects_bad_tensor_before_mutating_any_weights() -> None:
     import torch
 
-    from src.synthetic_data_generation.novel_view.seva_train import (
+    from src.synthetic_data_generation.novel_view.camera_weights import (
         restore,
         snapshot,
     )
@@ -454,3 +456,51 @@ def test_epoch_save_is_atomic_and_preserves_optimizer_state(tmp_path: Path) -> N
     assert state["optimizer"]["state"][0]["step"].item() == 1
     with pytest.raises(FileExistsError):
         save_epoch(tmp_path, 128, {"layer": weight}, opt, scaler, "hash")
+
+
+def test_ft_inference_applies_only_verified_camera_tensors(tmp_path: Path) -> None:
+    import hashlib
+
+    import torch
+    from safetensors.torch import save_file
+
+    from src.synthetic_data_generation.novel_view.camera_weights import (
+        camera_parameters,
+        load_camera_weights,
+    )
+    from src.synthetic_data_generation.novel_view.sources import SEVA_COMMIT
+
+    def block() -> torch.nn.Module:
+        unit = torch.nn.Module()
+        unit.dense_emb_layers = torch.nn.Sequential(torch.nn.Conv2d(6, 2, 1))
+        return torch.nn.Sequential(unit)
+
+    net = torch.nn.Module()
+    net.output_blocks = torch.nn.ModuleList([block() for _ in range(12)])
+    net.requires_grad_(False)
+    before = {name: p.detach().clone() for name, p in net.named_parameters()}
+    selected = camera_parameters(net)
+    updated = {name: torch.full_like(p, 5.0) for name, p in selected.items()}
+    path = tmp_path / "camera.safetensors"
+    for revision, purpose in (
+        ("other", "camera fine-tuning"),
+        (SEVA_COMMIT, "train probe"),
+    ):
+        save_file(updated, str(path), metadata={"seva": revision, "purpose": purpose})
+        with pytest.raises(ValueError, match="metadata"):
+            load_camera_weights(
+                net, path, hashlib.sha256(path.read_bytes()).hexdigest()
+            )
+    save_file(
+        updated,
+        str(path),
+        metadata={"seva": SEVA_COMMIT, "purpose": "camera fine-tuning"},
+    )
+    with pytest.raises(ValueError, match="SHA-256"):
+        load_camera_weights(net, path, "0" * 64)
+    assert all(torch.equal(before[k], p) for k, p in net.named_parameters())
+    load_camera_weights(net, path, hashlib.sha256(path.read_bytes()).hexdigest())
+    assert len(updated) == 6
+    for name, p in net.named_parameters():
+        assert torch.equal(p, updated.get(name, before[name]))
+        assert not p.requires_grad

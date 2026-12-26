@@ -21,12 +21,17 @@ from torch import Tensor
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from src.synthetic_data_generation.novel_view.camera_check import check_device
+from src.synthetic_data_generation.novel_view.camera_weights import (
+    FT_512_PATH,
+    FT_512_SHA256,
+    load_camera_weights,
+)
 from src.synthetic_data_generation.novel_view.sources import SEVA_COMMIT
 
 WIDTH, HEIGHT = 1024, 576
 SEED, STEPS = 42, 50
 FRAMES = 21
-TRIAL_GAINS = {"baseline": 1.0, "small-angle": 1.35, "web": 1.0}
+TRIAL_GAINS = {"baseline": 1.0, "small-angle": 1.35, "web": 1.0, "ft-512": 1.0}
 
 
 def trial_cases(inputs: Path, trial: str) -> list[Path]:
@@ -50,7 +55,7 @@ def trial_cases(inputs: Path, trial: str) -> list[Path]:
         expected = 8 if small else 21
         if not math.isclose(math.degrees(math.acos(cosine)), expected, abs_tol=0.1):
             raise ValueError(f"Unexpected camera angle for {folder.name}")
-        if trial == "baseline" or small:
+        if trial != "small-angle" or small:
             selected.append(folder)
     return selected
 
@@ -306,9 +311,25 @@ def run(work: Path, output: Path, trial: str) -> None:
     check_attention()
     cases = trial_cases(work / "inputs", trial)
     output.mkdir(parents=True, exist_ok=True)
+    camera_file = work / "camera.safetensors"
+    if trial == "ft-512":
+        subprocess.run(
+            [
+                ".agents/skills/tennis-drive/scripts/drive.py",
+                "download",
+                FT_512_PATH,
+                str(camera_file),
+            ],
+            check=True,
+        )
     components, load_seconds = setup_models(work)
+    if trial == "ft-512":
+        started = time.monotonic()
+        load_camera_weights(components[1].model.module, camera_file, FT_512_SHA256)
+        load_seconds += time.monotonic() - started
     info = {
         "trial": trial,
+        "camera_checkpoint_sha256": FT_512_SHA256 if trial == "ft-512" else None,
         "camera_scale_gain": TRIAL_GAINS[trial],
         "cases": [p.name for p in cases],
         "seed": SEED,

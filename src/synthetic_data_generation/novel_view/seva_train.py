@@ -20,6 +20,7 @@ from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
 from .camera_check import FIT_CASES, TRAIN_CASES, check_device
+from .camera_weights import BLOCKS, camera_parameters, restore, snapshot
 from .seva_run import (
     FRAMES,
     HEIGHT,
@@ -37,7 +38,6 @@ from .sources import SEVA_COMMIT
 TRAIN_HW = (320, 512)
 TIMESTEPS = (300, 450, 350, 500)
 LR = 1e-4
-BLOCKS = (9, 10, 11)
 EPOCHS = 4
 
 
@@ -149,15 +149,8 @@ def encode(work: Path, case: str, api: Any, ae: Any, clip: nn.Module) -> Example
 
 
 def trainable_parameters(net: nn.Module) -> dict[str, nn.Parameter]:
-    expected = {
-        f"output_blocks.{block}.0.dense_emb_layers.0.{key}"
-        for block in BLOCKS
-        for key in ("weight", "bias")
-    }
+    params = camera_parameters(net)
     net.requires_grad_(False)
-    params = {name: param for name, param in net.named_parameters() if name in expected}
-    if set(params) != expected:
-        raise ValueError("Incomplete camera parameter set")
     for param in params.values():
         param.requires_grad_(True)
     return params
@@ -205,25 +198,6 @@ def predict(
             model, noisy, sigma.expand(FRAMES), pair.cond.copy(), num_frames=FRAMES
         )
     return result, sigma
-
-
-def restore(params: dict[str, nn.Parameter], state: dict[str, Tensor]) -> None:
-    if set(params) != set(state):
-        raise ValueError("Unexpected camera tensor names")
-    for name, p in params.items():
-        x = state[name]
-        if x.shape != p.shape or x.dtype != p.dtype or not torch.isfinite(x).all():
-            raise ValueError(f"Bad camera tensor: {name}")
-    with torch.no_grad():
-        for name, p in params.items():
-            p.copy_(state[name])
-
-
-def snapshot(params: dict[str, nn.Parameter]) -> dict[str, Tensor]:
-    return {
-        key: p.detach().to(device="cpu", copy=True).contiguous()
-        for key, p in params.items()
-    }
 
 
 def save_epoch(

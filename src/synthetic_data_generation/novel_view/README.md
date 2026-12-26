@@ -77,3 +77,15 @@ out=outputs/synthetic_data_generation/train/i5058-seva/e003-a02
 ```
 
 `configuration.json` に実行設定、`progress.json` に16ステップごとの累積記録、`epoch-*.pt` に各周のカメラ層・オプティマイザ・勾配スケーラーの状態を保存する。最終成果物は動作確認と同じく `training.json` と `camera.safetensors`。途中保存だけでは完了としない。学習専用の重みは非公開の Drive に保存する。
+
+### 追加学習後の位置精度の評価
+
+E003 a02 の512ステップ目だけを使う。入力データ・倍率と生成条件は E001 a05 と共通で、教師画像のアーカイブは読み込まない。新規の T4 で実行する。
+
+```bash
+out=outputs/synthetic_data_generation/generate/i5058-seva/e003-a03
+.agents/skills/tennis-colab/scripts/colab.py exec "$session" --job e003-a03 --persist "$out" \
+  --script src/synthetic_data_generation/novel_view/seva_colab.sh -- "$out" --trial ft-512
+```
+
+[カメラ層の読込処理](camera_weights.py) で Drive 上のファイルと SHA-256、上流の版、更新する6テンソルの名前・形・型・有限性を検査する。公開重みを厳密に読み込んだ後にカメラ層だけを上書きし、読み戻した全値が保存値と一致した場合に限り生成する。`run.json` の `camera_checkpoint_sha256` に適用した版を残す。

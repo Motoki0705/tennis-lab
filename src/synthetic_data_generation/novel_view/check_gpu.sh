@@ -19,7 +19,7 @@ python3 -m pip install --no-deps --disable-pip-version-check --target "$work" ro
 .venv/bin/python -m src.synthetic_data_generation.novel_view.sources "$work"
 ray_args=()
 case "$*" in
-    ""|"--trial baseline"|"--trial small-angle")
+    ""|"--trial baseline"|"--trial small-angle"|"--trial ft-512")
         dataset=court-nvs-i5058-v1
         digest=f379dca3529090fb8e07cf540ad88cad5433314f32218f1de874e47b815a6b00
         ;;
