@@ -5,14 +5,12 @@ from dataclasses import replace
 from typing import Any
 
 import numpy as np
-import pytest
 
 from src.tasks.mono_scene_fm.multiview.players import (
-    PLAYERS,
+    PER_SIDE,
     Views,
     identify,
     locate,
-    player_order,
 )
 from src.tasks.mono_scene_fm.multiview.rejoin import joining
 from src.tasks.mono_scene_fm.multiview.source import FPS
@@ -75,29 +73,25 @@ def nobody(v: int, frames: np.ndarray) -> np.ndarray:
 def found(views: Views) -> tuple[np.ndarray, list[dict[str, Any]]]:
     """Frames of cam0 in which the near player has detections, and the record."""
     record: list[dict[str, Any]] = []
-    rows = identify(views, TIMES, joining(record, FPS))
-    assert rows.shape == (PLAYERS, 3, FRAMES)
+    rows = identify(views, TIMES, PER_SIDE, joining(record, FPS))
+    assert rows.shape == (2, 3, FRAMES)
     return rows[0, 0] >= 0, record
 
 
-@pytest.mark.parametrize(
-    ("seen", "reason", "cameras"),
-    [(one_camera, "bridged", ["cam2"]), (nobody, "alone", [])],
-)
-def test_the_lost_part_of_the_only_player_comes_back(
-    seen: Seen, reason: str, cameras: list[str]
-) -> None:
-    views = clip(seen)
-    before = identify(views, TIMES)[0, 0] >= 0
+def test_the_lost_part_comes_back_where_a_camera_leads_over() -> None:
+    views = clip(one_camera)
+    before = identify(views, TIMES, PER_SIDE)[0, 0] >= 0
     assert not before[:FIRST].any() and before[BACK + 2 : -2].all()
     after, (entry,) = found(views)
     assert after[2 : FIRST - 2].all() and np.array_equal(after[BACK:], before[BACK:])
-    assert entry["joined"] and (entry["reason"], entry["cameras"]) == (reason, cameras)
+    assert entry["joined"]
+    assert (entry["reason"], entry["cameras"]) == ("bridged", ["cam2"])
 
     # The 3D joints are there too, and nothing is invented in the gap.
     join = joining([], FPS)
-    result = locate(views, identify(views, TIMES, join), TIMES, fills=None, join=join)
-    near = player_order(result.people)[0]
+    rows = identify(views, TIMES, PER_SIDE, join)
+    result = locate(views, rows, TIMES, PER_SIDE, fills=None, join=join)
+    near = result.order[0]
     valid = result.people.skeleton.valid[near]
     assert valid[2 : FIRST - 2].all() and not valid[FIRST + 2 : BACK - 2].any()
     truth = joints(np.arange(FRAMES), 0.5)[:, 0]
@@ -106,12 +100,12 @@ def test_the_lost_part_of_the_only_player_comes_back(
     assert not result.people.interpolated_joints[near].any()
 
 
-def test_a_track_that_can_be_somebody_else_stays_out() -> None:
-    after, record = found(clip(nobody, stranger=(210, 270)))
-    assert not after[:FIRST].any()
-    reasons = {r["reason"] for r in record}
-    assert reasons == {"somebody else was on this side"}
-    assert not any(r["joined"] for r in record)
+def test_a_part_that_no_camera_leads_to_is_only_listed() -> None:
+    """Even the only person on that side may be somebody else."""
+    after, (entry,) = found(clip(nobody))
+    assert not after[:FIRST].any() and not entry["joined"]
+    assert entry["reason"] == "no camera leads over"
+    assert (entry["side"], entry["frames"]) == (-1, [0, FIRST - 1])
 
 
 def test_the_camera_that_leads_over_tells_the_player_from_a_stranger() -> None:
@@ -127,19 +121,10 @@ def test_a_box_that_jumps_leads_nowhere() -> None:
         return one_camera(v, frames) & ~((frames >= 100) & (frames < 110) & (v == 2))
 
     after, (entry,) = found(clip(blinks))
-    assert entry["cameras"] == [] and entry["reason"] == "alone" and after[10]
+    assert entry["reason"] == "no camera leads over" and not after[10]
 
 
-@pytest.mark.parametrize(
-    ("seen", "reason", "cameras"),
-    [
-        (one_camera, "bridged", ["cam2"]),
-        (nobody, "off the court, and no camera leads over", []),
-    ],
-)
-def test_a_player_behind_the_court_needs_a_camera_that_leads_over(
-    seen: Seen, reason: str, cameras: list[str]
-) -> None:
+def test_a_player_behind_the_court_is_still_on_that_side() -> None:
     """The selection counts a quarter of the lost frames as off the court."""
     record: list[dict[str, Any]] = []
 
@@ -155,7 +140,6 @@ def test_a_player_behind_the_court_needs_a_camera_that_leads_over(
         selection = replace(tracks.selection, decisions=tuple(decisions))
         return joining(record, FPS)(replace(tracks, selection=selection), detections)
 
-    rows = identify(clip(seen), TIMES, join)
+    rows = identify(clip(one_camera), TIMES, PER_SIDE, join)
     (entry,) = record
-    assert (entry["side"], entry["reason"], entry["cameras"]) == (-1, reason, cameras)
-    assert entry["joined"] == (rows[0, 0, 10] >= 0) == bool(cameras)
+    assert entry["joined"] and entry["side"] == -1 and rows[0, 0, 10] >= 0

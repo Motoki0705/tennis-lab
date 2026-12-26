@@ -14,10 +14,10 @@ from src.tasks.mono_scene_fm.multiview.handedness import OTHER
 from src.tasks.mono_scene_fm.multiview.inputs import MeijiInputs
 from src.tasks.mono_scene_fm.multiview.people import Videos
 from src.tasks.mono_scene_fm.multiview.players import (
+    PER_SIDE,
     Views,
     load_tracked,
     locate,
-    player_order,
     save_tracked,
     select_views,
     single_views,
@@ -50,9 +50,9 @@ def chosen(views: Views) -> np.ndarray:
 def test_joints_are_those_of_the_instant_of_cam0(tmp_path: Path) -> None:
     views = observations(missing=(1, 30))
     time = np.arange(FRAMES) + DELAY[:, None]
-    result = locate(views, chosen(views), time, fills=None)
+    result = locate(views, chosen(views), time, PER_SIDE, fills=None)
     people = result.people
-    order = player_order(people)
+    order = result.order
     truth = joints(np.arange(FRAMES)).transpose(1, 0, 2, 3)
     valid = people.skeleton.valid[order]
     # Left and right of player 0 cannot be compared at frame 29, where cam1 is missing.
@@ -92,10 +92,10 @@ def test_exchanged_names_reach_neither_the_joints_nor_the_body() -> None:
         keypoints[index] = keypoints[index][:, OTHER]
         poses.append(replace(pose, keypoints=keypoints))
     changed = replace(views, poses=tuple(poses))
-    result = locate(changed, rows, time, fills=None)
+    result = locate(changed, rows, time, PER_SIDE, fills=None)
     for fixed, pose in zip(result.sides.views.poses, views.poses, strict=True):
         assert np.array_equal(fixed.keypoints, pose.keypoints)
-    order = player_order(result.people)
+    order = result.order
     skeleton = result.people.skeleton
     truth = joints(np.arange(FRAMES)).transpose(1, 0, 2, 3)
     valid = skeleton.valid[order]
@@ -110,8 +110,8 @@ def test_a_long_undecided_stretch_does_not_end_the_player() -> None:
     # cam1 alone does not find player 1 for 80 frames. The tracker bridges 60.
     rows[1, 1, 31:111] = -1
     time = np.arange(140) + DELAY[:, None]
-    result = locate(views, rows, time, fills=None)
-    order = player_order(result.people)
+    result = locate(views, rows, time, PER_SIDE, fills=None)
+    order = result.order
     valid = result.people.skeleton.valid[order]
     undecided = result.sides.undecided
     assert np.flatnonzero(undecided[1]).tolist() == [*range(30, 110), 139]
@@ -146,6 +146,7 @@ def test_a_view_that_lies_off_leaves_the_position_of_the_other_two(
         replace(views, poses=(*poses, views.poses[2])),
         rows,
         time,
+        PER_SIDE,
         fills=None,
     )
     # cam0's frame F reads the frames F + 1 and F + 2 of cam1. Both are wrong for these.
@@ -259,8 +260,8 @@ def test_added_skeletons_bring_back_the_time_and_are_recorded(tmp_path: Path) ->
         np.array([[True, False, True]]),
         np.array([[28, 30]]),
     )
-    plain = locate(lacking, rows, time, fills=None)
-    result = locate(lacking, rows, time, fills=given)
+    plain = locate(lacking, rows, time, PER_SIDE, fills=None)
+    result = locate(lacking, rows, time, PER_SIDE, fills=given)
     assert plain.undecided[1, 12:15].all() and plain.undecided[0, 29]
     assert not result.undecided[:, 5:-5].any() and not plain.filled.any()
     path = tmp_path / "video_001-clip_000.npz"
@@ -296,7 +297,9 @@ def test_nothing_to_add_changes_nothing() -> None:
         np.zeros((0, 3), bool),
         none.reshape(0, 2),
     )
-    plain, same = (locate(views, rows, time, fills=f) for f in (None, nothing))
+    plain, same = (
+        locate(views, rows, time, PER_SIDE, fills=f) for f in (None, nothing)
+    )
     assert np.array_equal(plain.rows, same.rows) and not same.filled.any()
     for name in ("positions", "valid", "inliers", "reprojection_px"):
         a, b = (getattr(r.people.skeleton, name) for r in (plain, same))
@@ -308,7 +311,7 @@ def test_a_pose_model_without_registered_scores_stops_the_run() -> None:
     poses = tuple(replace(p, model_identity="1" * 64) for p in views.poses)
     time = np.arange(FRAMES) + DELAY[:, None]
     with pytest.raises(ValueError, match="No joint scores are registered"):
-        locate(replace(views, poses=poses), chosen(views), time, fills=None)
+        locate(replace(views, poses=poses), chosen(views), time, PER_SIDE, fills=None)
     mixed = replace(views, poses=(*views.poses[:2], poses[2]))
     with pytest.raises(ValueError, match="one pose model"):
-        locate(mixed, chosen(views), time, fills=None)
+        locate(mixed, chosen(views), time, PER_SIDE, fills=None)

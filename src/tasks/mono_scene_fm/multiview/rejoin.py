@@ -2,15 +2,12 @@
 
 The selection asks for a quarter of the clip, and tracks are not linked over more than
 1.5 s. A player who leaves the pictures for longer comes back with a new ID, and the
-shorter of the two tracks is lost. It is taken back only where it can be nobody else:
+shorter of the two tracks is lost. It is taken back only where one camera follows the
+same box from one track to the other.
 
-``bridged``  one camera follows the same box from one track to the other.
-``alone``    no box leads over, but nobody else was on that side in the whole clip (or,
-             in doubles, the partner was there all the time), and the length of the
-             track, the bones and the speed fit. The track keeps to the court, where
-             officials and spectators do not stand.
-
-Every other track that could fill a gap of a player stays out, with the reason.
+Every other track that could fill a gap of a player stays out, with the reason. The
+lengths of the bones cannot decide: on the 55 Meiji-3 clips two parts of one player often
+differ as much as two persons do.
 """
 
 from __future__ import annotations
@@ -30,10 +27,6 @@ from src.tennis_scene.pipeline.components.people.person_detection import (
 from ..features.inputs import Row
 
 Join: TypeAlias = Callable[[PoseTracks, tuple[PersonDetectionOutput, ...]], PoseTracks]
-BONES = np.array(
-    [(5, 6), (11, 12), (5, 11), (6, 12), (11, 13), (12, 14), (13, 15), (14, 16)]
-    + [(5, 7), (6, 8), (7, 9), (8, 10)]
-)
 
 
 @dataclass(frozen=True)
@@ -44,12 +37,6 @@ class RejoinRule:
     overlap: float = 0.5  # intersection over union
     next_best: float = 0.2  # any other box overlaps this much less
     missing: int = 6  # frames without a box in between
-    # Without such a camera.
-    on_court: float = 0.9  # part of its frames on the court of its side
-    alone_seconds: float = 1.0
-    shared_bones: int = 6
-    bone_ratio: float = 0.10  # median of |log| over the bones
-    speed_mps: float = 8.0
 
 
 RULE = RejoinRule()
@@ -123,28 +110,6 @@ def bridges(
         ):
             found.append(detection.camera_id)
     return found
-
-
-def bone_ratio(
-    tracks: PoseTracks, a: NDArray[np.int64], b: NDArray[np.int64], rule: RejoinRule
-) -> float | None:
-    """Median of |log| of the ratio of the bones that both tracks show."""
-    lengths = []
-    for samples in (a, b):
-        points = tracks.positions_m[samples].astype(np.float64)
-        size = np.linalg.norm(points[:, BONES[:, 0]] - points[:, BONES[:, 1]], axis=-1)
-        seen = tracks.measured_joints[samples][:, BONES].all(-1) & (size > 0)
-        lengths.append(
-            [
-                np.median(s[k]) if k.sum() >= 3 else np.nan
-                for s, k in zip(size.T, seen.T, strict=True)
-            ]
-        )
-    ratio = np.abs(np.log(np.array(lengths[0]) / np.array(lengths[1])))
-    shared = np.isfinite(ratio)
-    return (
-        float(np.median(ratio[shared])) if shared.sum() >= rule.shared_bones else None
-    )
 
 
 def joined(tracks: PoseTracks, lost: int, player: int) -> PoseTracks:
@@ -236,7 +201,6 @@ class Verdict:
     player: int | None
     reason: str
     cameras: tuple[str, ...] = ()
-    bones: float | None = None
 
 
 def side_of(tracks: PoseTracks, track: int, rule: RejoinRule) -> int:
@@ -248,13 +212,6 @@ def side_of(tracks: PoseTracks, track: int, rule: RejoinRule) -> int:
     y = tracks.torso_m[tracks.observed & (tracks.track_ids == track), 1]
     beyond = float((y > 0).mean())
     return 1 if beyond >= rule.on_side else -1 if 1 - beyond >= rule.on_side else 0
-
-
-def on_court(tracks: PoseTracks, track: int, fps: float, rule: RejoinRule) -> bool:
-    """Long enough, and nearly always on the court of one side."""
-    d = tracks.selection.decisions[track]
-    enough = max(1.0, rule.min_seconds * fps, rule.on_court * d.observed_frames)
-    return bool(d.side != 0 and max(d.side_frames) >= enough)
 
 
 def judge(
@@ -284,48 +241,22 @@ def judge(
     free = [i for i, t in zip(chosen, there, strict=True) if not t.any()]
     if not free:
         return Verdict(lost, None, "at the same time as the player")
-    met, around = {}, {}
+    met = {}
     for i in free:
         at = frames[theirs[i]]
         if ((at > first) & (at < last)).any():
             return Verdict(lost, None, "in turns with the player")
-        before, after = around[i] = theirs[i][at < first], theirs[i][at > last]
+        before, after = theirs[i][at < first], theirs[i][at > last]
         met[i] = bridges(tracks, detections, before, own, rule) + bridges(
             tracks, detections, own, after, rule
         )
     led = [i for i in free if met[i]]
-    if len(led) == 1:
-        return Verdict(lost, led[0], "bridged", tuple(sorted(set(met[led[0]]))))
-    if len(free) > 1:
-        return Verdict(lost, None, "could be either player")
-    (player,) = free
-    others = [
-        i
-        for i, d in enumerate(decisions)
-        if i != lost
-        and d.reason != "selected"
-        and d.side == side
-        and on_court(tracks, i, fps, rule)
-    ]
-    if not on_court(tracks, lost, fps, rule):
-        return Verdict(lost, None, "off the court, and no camera leads over")
-    if others:
-        return Verdict(lost, None, "somebody else was on this side")
-    if len(own) < rule.alone_seconds * fps:
-        return Verdict(lost, None, "short, and no camera leads over")
-    if (~np.delete(there, chosen.index(player), 0)).any():
-        return Verdict(lost, None, "the partner was not there all the time")
-    bones = bone_ratio(tracks, theirs[player], own, rule)
-    if bones is None or bones > rule.bone_ratio:
-        return Verdict(lost, None, "another length of the bones", bones=bones)
-    before, after = around[player]
-    for a, b in ((before, own), (own, after)):
-        if len(a) and len(b):
-            seconds = (frames[b[0]] - frames[a[-1]]) / fps
-            way = np.linalg.norm(tracks.torso_m[b[0], :2] - tracks.torso_m[a[-1], :2])
-            if way > rule.speed_mps * seconds:
-                return Verdict(lost, None, "too far for the time", bones=bones)
-    return Verdict(lost, player, "alone", bones=bones)
+    if not led:
+        return Verdict(lost, None, "no camera leads over")
+    if len(led) > 1:
+        return Verdict(lost, None, "leads over to both players")
+    (player,) = led
+    return Verdict(lost, player, "bridged", tuple(sorted(set(met[player]))))
 
 
 def continued(
@@ -346,7 +277,6 @@ def continued(
             joined=v.player is not None,
             reason=v.reason,
             cameras=list(v.cameras),
-            bones=v.bones,
         )
 
     while True:
@@ -356,11 +286,7 @@ def continued(
             if d.reason != "selected"
             and (v := judge(tracks, detections, i, fps, rule)) is not None
         ]
-        # A camera that leads over is the better evidence, so those go first.
-        sure = sorted(
-            (v for v in found if v.player is not None),
-            key=lambda v: v.reason != "bridged",
-        )
+        sure = [v for v in found if v.player is not None]
         if not sure:
             return tracks, record + [entry(v) for v in found]
         best = sure[0]

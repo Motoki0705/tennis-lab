@@ -24,6 +24,7 @@ from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.utils.io import save_json
 
 CROP = "2" * 64
+MODEL = VITPOSE_H, CROP
 FRAMES = 20
 VIDEOS = tuple(
     SourceVideo(f"cam{v}", Path(f"cam{v}.mp4"), "0" * 64, FRAMES, 59.94, 1920, 1080)
@@ -114,7 +115,7 @@ def videos(digest: str = "v") -> Videos:
 
 
 def test_every_box_gets_its_own_skeleton(boxes: Path, tmp_path: Path) -> None:
-    read(videos(), boxes, tmp_path / "drawn", estimator())
+    read(videos(), boxes, tmp_path / "drawn", estimator(), MODEL)
     files = DrawnFiles(tmp_path / "drawn")
     drawn = files.read("a")
     assert files.model_identity == VITPOSE_H and len(drawn.view) == 5
@@ -132,7 +133,11 @@ def test_every_box_gets_its_own_skeleton(boxes: Path, tmp_path: Path) -> None:
     ("digest", "estimate", "message"),
     [
         ("other", estimator(), "same videos"),
-        ("v", estimator(model="1" * 64), "another pose model"),
+        (
+            "v",
+            estimator(model="1" * 64),
+            f"a: another pose model: model {VITPOSE_H} of .* here {'1' * 64}",
+        ),
         ("v", estimator(off=0.1), "not reproduced"),
     ],
 )
@@ -140,5 +145,5 @@ def test_nothing_is_written_by_another_model_or_for_other_videos(
     boxes: Path, tmp_path: Path, digest: str, estimate: Estimate, message: str
 ) -> None:
     with pytest.raises(ValueError, match=message):
-        read(videos(digest), boxes, tmp_path / "drawn", estimate)
+        read(videos(digest), boxes, tmp_path / "drawn", estimate, MODEL)
     assert not (tmp_path / "drawn").exists()

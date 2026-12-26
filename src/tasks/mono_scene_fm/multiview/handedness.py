@@ -5,7 +5,7 @@ such view folds the triangulated body, or keeps the views from being matched at 
 For the teacher only, the agreement of the views, the way the knees bend and the
 turning of the body over time decide which views to exchange. A time at which another
 answer is almost as good, and would move the body, is undecided and leaves the teacher.
-So is every time without all the views: two of them fit almost any naming.
+So is every time with less than three views: two of them fit almost any naming.
 
 Only shoulders and hips are compared between views, so the reprojection of arms and
 legs stays an open check. The single-view input of the scene model keeps its errors.
@@ -29,6 +29,7 @@ Rows: TypeAlias = NDArray[np.int64]
 TORSO = (5, 6, 11, 12)  # COCO17: shoulders, hips, left first
 OTHER = np.array([0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15])
 SAME_BOX = 0.5
+VIEWS = 3  # that have to show the torso, for names that can be told
 
 
 @dataclass(frozen=True)
@@ -184,7 +185,7 @@ def decide(
     now = np.arange(times)
     moved = np.linalg.norm(points - points[best, now], axis=-1).max(-1) > rule.apart_m
     margin = np.where(moved, through - through[best, now], np.inf).min(0)
-    undecided = ~present.all(0) | (margin < rule.margin)
+    undecided = (present.sum(0) < VIEWS) | (margin < rule.margin)
     return Decision(states[best].T & present, undecided, margin, apart[best, now])
 
 
@@ -200,7 +201,7 @@ class Consistent:
 def on_reference_frames(rows: Rows, shift: Rows) -> Rows:
     """[...,view,own frame] detections -> [...,view,frame of cam0], -1 outside."""
     frames = rows.shape[-1]
-    own = np.arange(frames) + shift[:, None]
+    own = np.arange(frames) + shift
     inside = (own >= 0) & (own < frames)
     index = np.broadcast_to(np.where(inside, own, 0), rows.shape)
     result: Rows = np.where(inside, np.take_along_axis(rows, index, -1), -1)
@@ -228,8 +229,8 @@ def consistent(
 ) -> Consistent:
     """The same detections with consistent sides.
 
-    ``chosen`` [player,view,own frame] comes from each camera alone. ``shift`` is the
-    whole number of frames from cam0's clock to each view's.
+    ``chosen`` [player,view,own frame] comes from each camera alone. ``shift``
+    [view,frame] are the whole frames from cam0's clock to each view's.
     """
     keypoints = [pose.keypoints.copy() for pose in views.poses]
     exchange, undecided = [], []

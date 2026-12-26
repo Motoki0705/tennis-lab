@@ -37,7 +37,7 @@ from . import (
 )
 from . import pose_scores as registered
 from .match_clips import MatchClip, MatchClips
-from .players import PLAYERS, Rows, identify, player_order, whole_shifts
+from .players import Rows, identify, whole_shifts
 from .source import FPS
 
 VERSION = "match-players-v1"
@@ -58,13 +58,12 @@ Work = Callable[[MatchClip, Path], Row]
 def found_by_the_views(clip: MatchClip, join: rejoin.Join) -> Rows:
     """[player,view,own frame] rows of the match, before and after names are repaired."""
     _, scores = registered.joint_scores(p.model_identity for p in clip.views.poses)
-    first = identify(clip.views, clip.view_frame, join)
+    first = identify(clip.views, clip.view_frame, clip.per_side, join)
     named = handedness.consistent(
         clip.views, first, whole_shifts(clip.view_frame), handedness.Rule(scores.torso)
     )
-    again = identify(named.views, clip.view_frame, join)
-    result: Rows = np.where(first >= 0, first, again)
-    return result
+    again = identify(named.views, clip.view_frame, clip.per_side, join, first)
+    return filling.together(first, again)
 
 
 def draw(clip: MatchClip, path: Path) -> Row:
@@ -77,23 +76,24 @@ def draw(clip: MatchClip, path: Path) -> Row:
         fill_boxes.RULE,
     )
     # The pose model reads the videos, which are off the cameras by their motion.
-    drawn["boxes"] = drawn["boxes"] + np.tile(
-        clip.off[drawn["view"], drawn["frame"]], 2
-    ).astype(np.float32)
+    drawn["boxes"] = match_cameras.corners(
+        clip.motion.filmed, drawn["view"], drawn["frame"], drawn["boxes"]
+    )
     known = fill_boxes.known(clip.pictures, fill_boxes.KNOWN)
     np.savez(path, allow_pickle=False, **drawn, **known)
     return dict(
-        drawn=[int((drawn["player"] == p).sum()) for p in range(PLAYERS)],
+        drawn=[int((drawn["player"] == p).sum()) for p in range(sum(clip.per_side))],
         left_out=tracks,
     )
 
 
 def held(drawn: filling.Drawn, clip: MatchClip) -> filling.Drawn:
     """What was read in the videos, in the pixels of the cameras."""
-    off = clip.off[drawn.view, drawn.frame].astype(np.float32)
+    move, at = clip.motion.held, (drawn.view, drawn.frame)
     keypoints = drawn.keypoints.copy()
-    keypoints[..., :2] -= off[:, None]
-    return replace(drawn, boxes=drawn.boxes - np.tile(off, 2), keypoints=keypoints)
+    keypoints[..., :2] = move(*at, keypoints[..., :2])
+    boxes = match_cameras.corners(move, *at, drawn.boxes)
+    return replace(drawn, boxes=boxes, keypoints=keypoints)
 
 
 def locate(clip: MatchClip, path: Path, fills: filling.DrawnFiles) -> Row:
@@ -102,13 +102,14 @@ def locate(clip: MatchClip, path: Path, fills: filling.DrawnFiles) -> Row:
     join = rejoin.joining(tracks, FPS)
     result = players.locate(
         clip.views,
-        identify(clip.views, clip.view_frame, join),
+        identify(clip.views, clip.view_frame, clip.per_side, join),
         clip.view_frame,
+        clip.per_side,
         fills=held(fills.read(clip.name), clip),
         join=join,
     )
     players.save_tracked(path, result, players.select_views(result))
-    valid = result.people.skeleton.valid[player_order(result.people)]
+    valid = result.people.skeleton.valid[result.order]
     return dict(
         frames=clip.views.source.num_frames,
         located=valid.any(-1).sum(1).tolist(),
@@ -128,8 +129,6 @@ def write(
     with publish(output) as pending:
         for name in names:
             clip = clips.read(name)
-            if clip.per_side != (1, 1):
-                raise ValueError(f"{name}: the rules know one player per side only")
             poses = clip.views.poses
             # Without registered scores no clip can pass.
             model, scores = registered.joint_scores(p.model_identity for p in poses)
@@ -146,7 +145,7 @@ def write(
             digests = dict(
                 sha256=file_sha256(path), observations_sha256=clip.observations_sha256
             )
-            rows.append(dict(clip=name, **digests, **found))
+            rows.append(dict(clip=name, per_side=clip.per_side, **digests, **found))
         if failed:
             raise ValueError("Failed clips: " + "; ".join(failed))
         if len(used) != 1:

@@ -35,6 +35,7 @@ from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import load_json
 
 from ..features.inputs import Row
+from .handedness import VIEWS
 from .inspect_match import (
     UNDECIDED,
     Reconstruction,
@@ -42,9 +43,9 @@ from .inspect_match import (
     clocks,
     positions,
 )
-from .match_cameras import MatchCameras
+from .match_cameras import MatchCameras, Motion
 from .players import Views, read_views
-from .source import CAMERAS, FPS, SIZE
+from .source import FPS, SIZE
 
 POSES_VERSION = "match-poses-v1"
 
@@ -54,15 +55,15 @@ class MatchClip:
     """``clock`` [base, view, frame]: as ``view_frame`` in the versions of ``ball3d``.
 
     ``start`` is the frame of each recording at frame 0 of the clip. ``per_side`` are
-    the players at y < 0 and y > 0. ``pictures`` holds the detections in
-    the pixels of the videos, ``views`` in those of its cameras, and ``off``
-    [view, own frame, 2] is the first minus the second.
+    the players at y < 0 and y > 0. ``pictures`` holds the detections in the pixels of
+    the videos, ``views`` in those of its cameras, and ``motion`` leads from one to the
+    other.
     """
 
     name: str
     views: Views
     pictures: Views
-    off: NDArray[np.float64]
+    motion: Motion
     clock: NDArray[np.float64]
     start: tuple[int, ...]
     per_side: tuple[int, int]
@@ -176,20 +177,25 @@ class MatchClips:
                 raise ValueError(f"{name} {video.camera_id}: detections were left out")
         if self.poses is not None:
             views = self.poses.put(name, views, digest)
-        time = clocks(positions(clock, source.num_frames, len(cameras)))
-        pictures, off = views, np.zeros((len(cameras), source.num_frames, 2))
-        if self.held is not None:
-            views, off = self.held.held(name.split("-", 1)[1], pictures)
         timing = clock.document["timing"]["cameras"]
         start = tuple(int(camera["source_frame_start"]) for camera in timing)
-        return MatchClip(name, views, pictures, off, time, start, per_side, digest)
+        pictures, motion = views, Motion.none(cameras, source.num_frames)
+        repeats: tuple[tuple[int, ...], ...] = ((),) * len(cameras)
+        if self.held is not None:
+            views, motion = self.held.held(name.split("-", 1)[1], pictures)
+            file = self.match.layout.camera_clock_json
+            clock, repeats = self.held.timed(clock, file, start)
+        own = positions(clock, source.num_frames, len(cameras))
+        time = clocks(own, repeats)
+        return MatchClip(name, views, pictures, motion, time, start, per_side, digest)
 
     def ball(self, clip: MatchClip) -> NDArray[np.float64]:
         """[view, own frame, 2] on the cameras of ``views``. NaN where nobody saw it."""
         uv, guessed = annotated_ball(self.match.store(clip.name))
         seen = np.where(np.stack(guessed)[..., None], np.nan, np.stack(uv))
-        result: NDArray[np.float64] = seen.astype(np.float64) - clip.off
-        return result
+        view, frame = np.indices(seen.shape[:2]).reshape(2, -1)
+        held = clip.motion.held(view, frame, seen.reshape(-1, 2).astype(np.float64))
+        return held.reshape(seen.shape)
 
     def cameras(self, name: str) -> tuple[PinholeCamera, ...]:
         """Those of ``read``."""
@@ -198,11 +204,18 @@ class MatchClips:
         return _pinned(self.match.store(name))[0]
 
     def _source(self, name: str, store: StoreReader) -> ClipSource:
-        """The rules know three cameras of one size and speed. Others stop here."""
+        """The rules need three cameras or more, of one size and speed."""
         source: ClipSource = read_scene_source(store.root, store.source)
-        if (source.camera_ids, source.size, source.fps) != (CAMERAS, SIZE, FPS):
+        count = len(source.camera_ids)
+        ids = tuple(f"cam{i}" for i in range(count))
+        if count < VIEWS or (source.camera_ids, source.size, source.fps) != (
+            ids,
+            SIZE,
+            FPS,
+        ):
             raise ValueError(
-                f"{name}: expected {CAMERAS}, {SIZE} and {FPS:.3f} frames per second, "
+                f"{name}: expected cam0 to cam{VIEWS - 1} or more, {SIZE} and "
+                f"{FPS:.3f} frames per second, "
                 f"found {source.camera_ids}, {source.size} and {source.fps:.3f}"
             )
         if self.media is None:

@@ -21,6 +21,7 @@ from src.tasks.mono_scene_fm.multiview.source import FPS
 from src.tennis_scene.pipeline.components.body.gvhmr import RecoveredBodySegment
 from src.tennis_scene.pipeline.components.body.types import BodyParameters
 from src.utils.io import save_json
+from tests.support.tasks.mono_scene_fm.two_players import cameras
 
 
 def segment() -> RecoveredBodySegment:
@@ -217,7 +218,7 @@ def test_an_undecided_time_keeps_the_position_without_the_body(
         data,
         {},
         np.zeros((3, frames)),
-        (),
+        cameras(),
         cast(placement.BodyGeometryModel, None),
     )
     assert np.array_equal(found["valid"], ~undecided)
@@ -260,7 +261,8 @@ def test_a_joint_that_lies_off_one_view_is_dropped_alone() -> None:
             inliers=used,
             reprojection_px=error,
             body_camera=np.zeros(2, np.int8),
-        )
+        ),
+        ("cam0", "cam1", "cam2"),
     )
     assert np.argwhere(view.dropped).tolist() == [[0, 1, 15], [0, 2, 9]]
     lost = joint_valid & ~view.skeleton.valid

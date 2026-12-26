@@ -3,7 +3,8 @@
 ``all`` reads every stored detection again, for another pose model than the one of the
 pipeline. ``drawn`` reads the boxes of ``match_players boxes``. All the skeletons of one
 result have to come from one model, because its scores and its idea of a hip or shoulder
-are its own.
+are its own. ``check`` tells without a GPU whether that model would read the boxes, and
+which of its settings differ if not.
 
 ``bodies`` recovers the bodies that ``match_players players`` asks for, as for Meiji-3.
 """
@@ -15,11 +16,12 @@ import os
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
 
 import cv2
 import numpy as np
 import torch
-from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
@@ -32,13 +34,18 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     PersonFeaturesInput,
     PersonPoseFeaturesModule,
 )
-from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceRuntime
-from src.utils.io import save_json
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceRuntime,
+    model_identities,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
+from src.utils.io import json_value, save_json
 from src.utils.paths import PROJECT_ROOT
 
 from ..generate_dataset.dataset import publish
 from . import match_clips
-from .fill_poses import Estimate, read
+from .fill_poses import Estimate, declared, drawn_for, read, require_model
+from .match_cameras import Motion
 from .match_clips import POSES_VERSION, MatchClips
 from .people import THREADS, configuration, recover
 from .players import read_selection
@@ -51,7 +58,7 @@ def pipeline_runtime(
     cfg = pipeline_config(
         workspace, workspace, external_assets=external, person_pose="rtmpose-x"
     )
-    cfg.device = "cuda:0"
+    # Its device stays as it is. The setting is a part of the identity of the model.
     cfg.paths.checkpoint_root = str(checkpoints.resolve(strict=True))
     return PipelineRuntimeConfig.from_config(
         cfg, bind_inputs=False, bind_ball_detection=False
@@ -108,20 +115,45 @@ def read_all(
         )
 
 
+def flat(value: Any, name: str = "") -> dict[str, Any]:
+    if isinstance(value, dict):
+        return {
+            k: v for n, x in value.items() for k, v in flat(x, f"{name}.{n}").items()
+        }
+    return {name[1:]: value}
+
+
+def check(clips: MatchClips, boxes: Path, module: PersonPoseFeaturesModule) -> None:
+    """Whether ``module`` is the pose model that the boxes need. It reads no picture."""
+    drawn, expected, _ = drawn_for(boxes, clips.sha256)
+    found = declared(module)
+    if found != expected and clips.poses is None:
+        store = clips.match.store(drawn["clips"][0]["clip"])
+        node = store.descriptor("person_pose_features/cam0")
+        stored = flat(node["identity"]["settings"]["models"])
+        here = flat(json_value(model_identities(module.model_specs(), file_identity)))
+        for name in sorted(stored.keys() | here.keys()):
+            # The digest beside a path tells whether the file is the same.
+            if not name.endswith(".path") and stored.get(name) != here.get(name):
+                print(f"{name}: stored {stored.get(name)}, here {here.get(name)}")
+    require_model(found, expected, str(boxes))
+    print(f"{boxes}: the pose model is {found[0]}, its crop {found[1]}")
+
+
 def in_pictures(
     selection: BodyViewSelectionOutput,
-    cameras: Sequence[str],
-    off: NDArray[np.float64],
+    motion: Motion,
 ) -> BodyViewSelectionOutput:
     """The 2D of the cameras, in the pixels of the videos that the body model reads."""
 
     def moved(request: BodyRecoveryRequest, view: int) -> BodyRecoveryRequest:
-        by = off[view, request.source_frames].astype(np.float32)
+        at = np.full(len(request.source_frames), view), request.source_frames
         keypoints, boxes = request.keypoints.copy(), request.boxes_xys.copy()
-        keypoints[..., :2] += by[:, None]
-        boxes[:, :2] += by
+        keypoints[..., :2] = motion.filmed(*at, keypoints[..., :2])
+        boxes[:, :2] = motion.filmed(*at, boxes[:, :2])
         return replace(request, keypoints=keypoints, boxes_xys=boxes)
 
+    cameras = [camera.camera_id for camera in motion.cameras]
     return BodyViewSelectionOutput(
         tuple(
             replace(
@@ -142,34 +174,46 @@ def requested(
     result = {}
     for name in names:
         selection = read_selection(players, name, clips)
-        clip = clips.read(name)
-        ids = clip.pictures.source.camera_ids
-        result[name] = in_pictures(selection, ids, clip.off)
+        result[name] = in_pictures(selection, clips.read(name).motion)
     return result
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("all", "drawn", "bodies"))
+    parser.add_argument("stage", choices=("all", "check", "drawn", "bodies"))
     match_clips.add_arguments(parser)
-    parser.add_argument("--model", choices=tuple(RUNTIMES), help="all and drawn")
-    parser.add_argument("--boxes", type=Path, help="drawn: from match_players boxes")
+    parser.add_argument("--model", choices=tuple(RUNTIMES), help="all but bodies")
+    parser.add_argument(
+        "--boxes", type=Path, help="check and drawn: from match_players"
+    )
     parser.add_argument("--players", type=Path, help="bodies: from match_players")
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path, help="all but check")
     parser.add_argument("--external", type=Path, default=PROJECT_ROOT / "third_party")
     parser.add_argument("--checkpoints", type=Path, default=PROJECT_ROOT / "ckpt")
     args = parser.parse_args()
-    needed = dict(all=["model"], drawn=["model", "boxes"], bodies=["players"])
-    for name in ("model", "boxes", "players"):
+    needed = dict(
+        all=["model", "output"],
+        check=["model", "boxes"],
+        drawn=["model", "boxes", "output"],
+        bodies=["players", "output"],
+    )
+    for name in ("model", "boxes", "players", "output"):
         if (getattr(args, name) is not None) != (name in needed[args.stage]):
             parser.error(f"{args.stage} needs exactly {needed[args.stage]}")
     if args.stage == "all" and args.poses is not None:
         parser.error("all reads the detections of the match, not other skeletons")
-    if args.stage == "drawn" and args.clip:
-        parser.error("drawn reads the clips of --boxes")
+    if args.stage in ("check", "drawn") and args.clip:
+        parser.error(f"{args.stage} reads the clips of --boxes")
     cv2.setNumThreads(THREADS)
     torch.set_num_threads(THREADS)
     clips = match_clips.from_arguments(args)
+    if args.stage == "check":
+        # The models are only described, so their workspace stays empty.
+        with TemporaryDirectory() as workspace:
+            places = (Path(workspace), args.external, args.checkpoints)
+            people = RUNTIMES[args.model](*places).people
+            check(clips, args.boxes, PersonPoseFeaturesModule(people))
+        return
     args.output.parent.mkdir(parents=True, exist_ok=True)
     places = (args.output.parent, args.external, args.checkpoints)
     if args.stage == "bodies":
@@ -197,7 +241,7 @@ def main() -> None:
         if args.stage == "all":
             read_all(clips, clips.select(args.clip), args.output, estimate)
         else:
-            read(clips, args.boxes, args.output, estimate)
+            read(clips, args.boxes, args.output, estimate, declared(module))
 
 
 if __name__ == "__main__":

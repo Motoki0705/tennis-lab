@@ -1,6 +1,6 @@
 """CPU stage: which detection is which player, and their 3D joints on cam0's clock.
 
-The three cameras are offset by fractions of a frame. The first pass pairs the
+The cameras are offset by fractions of a frame. The first pass pairs the
 nearest whole frames and only decides the identities. The second pass interpolates
 each player's own 2D joints to the instant of cam0 and triangulates again with the
 same functions. A missing detection is never bridged.
@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
+from itertools import permutations
 from pathlib import Path
 from typing import Any, TypeAlias, cast
 
@@ -71,7 +72,8 @@ from .skeletons import MeijiSkeletons, by_player
 from .source import CAMERAS, FPS
 
 VERSION = "meiji3-players-v5"
-PLAYERS = 2  # 0: -Y side, 1: +Y side
+PER_SIDE = (1, 1)  # players of Meiji-3 on the -Y and on the +Y side, in this order
+PLAYERS = sum(PER_SIDE)
 CROPS = FeatureConfig(bbox_enlarge=1.2)
 MAX_FRAMES = 2048
 Rows: TypeAlias = NDArray[np.int64]
@@ -91,6 +93,7 @@ class Views:
 class Tracked:
     """``people`` is on cam0's clock, ``rows`` [player,view,frame] on each view's own.
 
+    ``order`` leads from a player of ``rows`` to its place in ``people``.
     ``sides`` holds the keypoints with consistent left and right. ``untold``
     [player,view,frame] is on the clock of ``rows``: the names of these keypoints are not
     certain, and the body model gets the picture without them.
@@ -100,6 +103,7 @@ class Tracked:
     """
 
     people: PlayerInputs
+    order: list[int]
     rows: Rows
     sides: handedness.Consistent
     untold: NDArray[np.bool_]
@@ -158,11 +162,20 @@ def single_views(source: MeijiInputs, skeletons: MeijiSkeletons, views: Views) -
 
 
 def whole_shifts(view_frame: NDArray[np.float64]) -> Rows:
-    """``view_frame`` [view,frame]: position in each view at every frame of cam0."""
-    delta = view_frame - np.arange(view_frame.shape[1])
-    shift: Rows = np.rint(np.median(delta, axis=1)).astype(np.int64)
-    if np.abs(delta - shift[:, None]).max() > 0.75:
-        raise ValueError("The views drift by more than one frame within the clip")
+    """[view,frame] whole frames from cam0's clock to each view's.
+
+    ``view_frame`` [view,frame] is the position in each view at every frame of cam0. The
+    shift is one number per view. Where a view repeats a picture, its position jumps by
+    a frame, and another number begins.
+    """
+    shift: Rows = np.empty(view_frame.shape, np.int64)
+    for own, result in zip(view_frame, shift, strict=True):
+        delta = own - np.arange(len(own))
+        starts = np.flatnonzero(np.diff(delta) > 0.5) + 1
+        for part in np.split(np.arange(len(own)), starts):
+            result[part] = np.rint(np.median(delta[part]))
+            if np.abs(delta[part] - result[part]).max() > 0.75:
+                raise ValueError("The views drift by more than one frame in the clip")
     return shift
 
 
@@ -171,12 +184,15 @@ def tracked(
     cameras: tuple[PinholeCamera, ...],
     detections: tuple[PersonDetectionOutput, ...],
     poses: tuple[PersonPoseFeaturesOutput, ...],
+    per_side: tuple[int, int],
     join: Join | None = None,
 ) -> PlayerInputs:
-    """The 3D candidates, tracking and selection of match_001, one player per side.
+    """The 3D candidates, tracking and selection of match_001.
 
     ``join`` may continue the chosen players with tracks that were left out.
     """
+    if per_side[0] != per_side[1]:
+        raise ValueError(f"The tracking knows equal sides only, not {per_side}")
     model, scores = joint_scores(p.model_identity for p in poses)
     candidates = reconstruct(
         PoseInputs(source, cameras, detections, poses),
@@ -189,7 +205,7 @@ def tracked(
     tracks = track(
         candidates,
         fps=FPS,
-        config=TrackingConfig(players_per_side=1),
+        config=TrackingConfig(players_per_side=per_side[0]),
         views=ReprojectionViews(
             cameras,
             tuple(d.boxes_xyxy for d in detections),
@@ -205,17 +221,36 @@ def tracked(
         candidates,
         detections,
         poses,
-        players_per_side=1,
+        players_per_side=per_side[0],
         threshold=scores.joint,
         crops=CROPS,
     )
-    if sorted(people.sides) != [-1, 1]:
-        raise ValueError(f"{source.clip_id}: expected one player per side")
+    if sorted(people.sides) != [-1] * per_side[0] + [1] * per_side[1]:
+        raise ValueError(f"{source.clip_id}: expected {per_side} players per side")
     return people
 
 
 def player_order(people: PlayerInputs) -> list[int]:
-    return [people.sides.index(-1), people.sides.index(1)]
+    """Those of the -Y side first. Within a side, as the tracking counts them."""
+    return sorted(range(len(people.sides)), key=lambda i: people.sides[i])
+
+
+def same_players(rows: Rows, like: Rows, per_side: tuple[int, int]) -> list[int]:
+    """The place in ``rows`` of every player of ``like``, by the detections they share.
+
+    Two matches of the views may count the players of one side in different orders.
+    """
+    side: Rows = np.repeat((-1, 1), per_side)
+    shared = ((rows[:, None] == like) & (like >= 0)).sum((2, 3))
+    orders = [
+        list(order)
+        for order in permutations(range(len(side)))
+        if (side[list(order)] == side).all()
+    ]
+    count = [int(shared[order, np.arange(len(side))].sum()) for order in orders]
+    if count.count(max(count)) > 1:
+        raise ValueError("The players of one side cannot be told apart")
+    return orders[count.index(max(count))]
 
 
 def _table(
@@ -241,42 +276,63 @@ def _table(
 
 
 def identify(
-    views: Views, view_frame: NDArray[np.float64], join: Join | None = None
+    views: Views,
+    view_frame: NDArray[np.float64],
+    per_side: tuple[int, int],
+    join: Join | None = None,
+    like: Rows | None = None,
 ) -> Rows:
-    """First pass. Returns detector rows [player,view,own frame], -1 when absent."""
+    """First pass. Returns detector rows [player,view,own frame], -1 when absent.
+
+    The players come in the order of ``like``, of an earlier match of the same views.
+    """
     frames = views.source.num_frames
     shift = whole_shifts(view_frame)
-    tables, starts = [], []
+    tables, taken = [], []
     for s, detection, pose in zip(shift, views.detections, views.poses, strict=True):
-        own = np.clip(np.arange(frames + 1) + s, 0, frames)
-        offsets = detection.frame_offsets[own]
-        use = slice(int(offsets[0]), int(offsets[-1]))
-        starts.append(use.start)
+        own = np.arange(frames) + s
+        inside = (own >= 0) & (own < frames)
+        first = np.where(inside, own, 0)
+        ends = detection.frame_offsets[np.stack([first, first + inside], 1)]
+        offsets = np.r_[0, np.cumsum(ends[:, 1] - ends[:, 0])].astype(np.int64)
+        use = np.concatenate([np.arange(a, b) for a, b in ends]).astype(np.int64)
+        taken.append(use)
         tables.append(
             _table(
                 pose,
-                offsets - offsets[0],
+                offsets,
                 detection.boxes_xyxy[use],
                 detection.confidence[use],
                 pose.keypoints[use],
             )
         )
     detections, poses = zip(*tables, strict=True)
-    people = tracked(views.source, views.cameras, detections, poses, join)
-    result: Rows = np.full((PLAYERS, len(shift), frames), -1, np.int64)
+    people = tracked(views.source, views.cameras, detections, poses, per_side, join)
+    result: Rows = np.full((sum(per_side), len(shift), frames), -1, np.int64)
     for player, index in enumerate(player_order(people)):
-        for v, start in enumerate(starts):
-            t = np.flatnonzero(people.source_rows[index, v] >= 0)
-            result[player, v, t + shift[v]] = people.source_rows[index, v, t] + start
-    return result
+        for v, use in enumerate(taken):
+            found = people.source_rows[index, v]
+            t = np.flatnonzero(found >= 0)
+            result[player, v, t + shift[v, t]] = use[found[t]]
+    if like is None:
+        return result
+    ordered: Rows = result[same_players(result, like, per_side)]
+    return ordered
 
 
 def on_own_clocks(undecided: NDArray[np.bool_], shift: Rows) -> NDArray[np.bool_]:
-    """[player, frame of cam0] -> [player,view,own frame], as :func:`whole_shifts`."""
+    """[player, frame of cam0] -> [player,view,own frame], as :func:`whole_shifts`.
+
+    An own frame that no frame of cam0 reads, where a view repeats a picture, is like
+    the one after it.
+    """
     frames = undecided.shape[1]
-    base = np.arange(frames) - shift[:, None]
-    inside = (base >= 0) & (base < frames)
-    result: NDArray[np.bool_] = undecided[:, np.where(inside, base, 0)] & inside
+    result: NDArray[np.bool_] = np.zeros((len(undecided), *shift.shape), np.bool_)
+    time: Rows = np.arange(frames, dtype=np.int64)
+    for v, own in enumerate(time + shift):
+        base: Rows = np.searchsorted(own, time)
+        inside = (time >= shift[v, 0]) & (base < frames)
+        result[:, v, inside] = undecided[:, base[inside]]
     return result
 
 
@@ -328,7 +384,7 @@ def synchronize(
 ) -> tuple[
     tuple[PersonDetectionOutput, ...], tuple[PersonPoseFeaturesOutput, ...], list[Rows]
 ]:
-    """Detections of the two players only, at the instants of cam0's frames.
+    """Detections of the players only, at the instants of cam0's frames.
 
     ``use`` [player,view,frame] marks those to triangulate.
     """
@@ -337,8 +393,8 @@ def synchronize(
         zip(views.detections, views.poses, strict=True)
     ):
         boxes, points = [], []
-        for player in range(PLAYERS):
-            own, time = rows[player, v], view_frame[v]
+        for own in rows[:, v]:
+            time = view_frame[v]
             boxes.append(at_instants(own, detection.boxes_xyxy, time)[0])
             points.append(joints_at(own, pose.keypoints, time)[0])
         mask = use[:, v].T  # frame, player
@@ -357,10 +413,24 @@ def synchronize(
     return tuple(detections), tuple(poses), owners
 
 
-def without(people: PlayerInputs, undecided: NDArray[np.bool_]) -> PlayerInputs:
+def order_by_owner(people: PlayerInputs, owners: Sequence[Rows]) -> list[int]:
+    """The place in ``people`` of every player that ``owners`` [view][row] names."""
+    names = [
+        {int(p) for own, r in zip(owners, rows, strict=True) for p in own[r[r >= 0]]}
+        for rows in people.source_rows
+    ]
+    expected = [{player} for player in range(len(names))]
+    if any(name not in names for name in expected):
+        raise ValueError("The two passes disagree")
+    return [names.index(name) for name in expected]
+
+
+def without(
+    people: PlayerInputs, order: list[int], undecided: NDArray[np.bool_]
+) -> PlayerInputs:
     """No joint and no view at the undecided [player,frame]."""
     lost = np.empty_like(undecided)
-    lost[player_order(people)] = undecided
+    lost[order] = undecided
     skeleton = replace(
         people.skeleton,
         valid=people.skeleton.valid & ~lost[:, :, None],
@@ -374,11 +444,13 @@ def locate(
     views: Views,
     chosen: Rows,
     view_frame: NDArray[np.float64],
+    per_side: tuple[int, int],
     *,
     fills: filling.Drawn | None,
     join: Join | None = None,
 ) -> Tracked:
-    """``chosen`` only tells which detections to compare for left and right.
+    """``chosen`` only tells which detections to compare for left and right, and the
+    order of the players of one side.
 
     ``fills`` are the skeletons that the pose model read in drawn boxes. Without them
     nothing is added, not even what the match of the views finds. ``join`` as in
@@ -391,14 +463,14 @@ def locate(
     if fills is not None:
         # One more match of the views, only to see what each camera alone left out.
         first = handedness.consistent(views, chosen, shift, rule)
-        matched = identify(first.views, view_frame, join)
+        matched = identify(first.views, view_frame, per_side, join, chosen)
         added = filling.complete(
             views, chosen, matched, fills, shift, rule, filling.RULE
         )
         views, chosen = added.extended.views, added.rows
     sides = handedness.consistent(views, chosen, shift, rule)
     views = sides.views
-    rows = identify(views, view_frame, join)
+    rows = identify(views, view_frame, per_side, join, chosen)
     at = [
         [
             joints_at(own, pose.keypoints, time)
@@ -425,18 +497,15 @@ def locate(
     read = present & (sides.undecided[:, None] | ~reading(untold, view_frame))
     detections, poses, owners = synchronize(views, rows, view_frame, read)
     again = None if join is None else rejoin.of_owners(owners, FPS)
-    people = tracked(views.source, views.cameras, detections, poses, again)
-    for player, index in enumerate(player_order(people)):
-        for v, owner in enumerate(owners):
-            used = people.source_rows[index, v]
-            if (owner[used[used >= 0]] != player).any():
-                raise ValueError(f"{views.source.clip_id}: the two passes disagree")
+    people = tracked(views.source, views.cameras, detections, poses, per_side, again)
+    order = order_by_owner(people, owners)
     filled = np.zeros_like(undecided)
     if added is not None:
         put = (added.source > 0) | (filling.origin(rows, added)[2] > 0)
         filled = np.any(reading(put, view_frame), axis=1)
     return Tracked(
-        without(people, undecided),
+        without(people, order, undecided),
+        order,
         rows,
         sides,
         untold,
@@ -464,7 +533,8 @@ def select_views(result: Tracked) -> BodyViewSelectionOutput:
     """
     views, rows = result.sides.views, result.rows
     source = views.source
-    shape = (len(source.camera_ids), source.num_frames, PLAYERS)
+    players = len(rows)
+    shape = (len(source.camera_ids), source.num_frames, players)
     uv: NDArray[np.float32] = np.zeros((*shape, 17, 2), np.float32)
     confidence: NDArray[np.float32] = np.zeros((*shape, 17), np.float32)
     boxes: NDArray[np.float32] = np.zeros((*shape, 3), np.float32)
@@ -478,7 +548,7 @@ def select_views(result: Tracked) -> BodyViewSelectionOutput:
         confidence[v, frame, player] = pose.keypoints[index, :, 2].clip(0, 1)
         confidence[v, frame, player] *= ~result.untold[player, v, frame][:, None]
         boxes[v, frame, player] = pose_boxes(detection.boxes_xyxy[index], CROPS)
-    ids: Rows = np.arange(PLAYERS, dtype=np.int64)
+    ids: Rows = np.arange(players, dtype=np.int64)
     raw = ObjectObservations(
         source.camera_ids,
         source.size,
@@ -486,7 +556,7 @@ def select_views(result: Tracked) -> BodyViewSelectionOutput:
         uv,
         confidence,
         own >= 0,
-        np.broadcast_to(ids, (shape[0], PLAYERS)).copy(),
+        np.broadcast_to(ids, (shape[0], players)).copy(),
         boxes,
     )
     grouped = group_observations(
@@ -498,7 +568,7 @@ def select_views(result: Tracked) -> BodyViewSelectionOutput:
     ).process(
         BodyViewSelectionInput(source, CameraAlignmentOutput(geometry), raw, grouped)
     )
-    if [s.person_id for s in selected.selections] != [0, 1] or any(
+    if [s.person_id for s in selected.selections] != ids.tolist() or any(
         not s.requests for s in selected.selections
     ):
         raise ValueError(f"{source.clip_id}: no body crops for a player")
@@ -509,7 +579,7 @@ def save_tracked(
     path: Path, result: Tracked, selection: BodyViewSelectionOutput
 ) -> None:
     people = result.people
-    order = player_order(people)
+    order = result.order
     skeleton, grouped = people.skeleton, people.grouped
     if people.raw.boxes_xys is None:
         raise ValueError("Tracked players require their boxes")
@@ -526,7 +596,8 @@ def save_tracked(
         observed=people.raw.observed[:, :, order],
         boxes=people.raw.boxes_xys[:, :, order],
         body_camera=np.array(
-            [CAMERAS.index(s.camera_id) for s in selection.selections], np.int8
+            [people.raw.camera_ids.index(s.camera_id) for s in selection.selections],
+            np.int8,
         ),
         exchanged=result.sides.exchange,
         undecided=result.undecided,
@@ -576,8 +647,7 @@ def read_selection(
     data = load_tracked(directory, name)
     source, cameras = videos.source(name), videos.cameras(name)
     selections = []
-    for person in range(PLAYERS):
-        camera = int(data["body_camera"][person])
+    for person, camera in enumerate(data["body_camera"].tolist()):
         requests: list[BodyRecoveryRequest] = []
         counts = []
         while (key := f"view/{person}/{len(requests)}/") + "frames" in data:
@@ -593,7 +663,9 @@ def read_selection(
             )
             counts.append(int(data[key + "observed"]))
         selections.append(
-            BodySelection(person, CAMERAS[camera], tuple(requests), tuple(counts))
+            BodySelection(
+                person, source.camera_ids[camera], tuple(requests), tuple(counts)
+            )
         )
     return BodyViewSelectionOutput(tuple(selections))
 
@@ -622,7 +694,7 @@ def build(
             try:
                 chosen = single_views(inputs, skeletons, views)
                 drawn = None if fills is None else fills.read(name)
-                result = locate(views, chosen, view_frame, fills=drawn)
+                result = locate(views, chosen, view_frame, PER_SIDE, fills=drawn)
                 selection = select_views(result)
             except ValueError as error:
                 # One run names every clip that needs a look. None is left out.
@@ -632,7 +704,7 @@ def build(
             path = pending / f"{name}.npz"
             save_tracked(path, result, selection)
             used[result.pose_model] = result.scores
-            valid = result.people.skeleton.valid[player_order(result.people)]
+            valid = result.people.skeleton.valid[result.order]
             rows.append(
                 dict(
                     clip=name,

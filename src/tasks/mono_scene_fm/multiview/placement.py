@@ -58,10 +58,10 @@ from ..generate_dataset.dataset import publish
 from ..generate_dataset.inputs import Arrays
 from .disagreement import missed
 from .people import ClipVideos, Videos, configuration
-from .players import PLAYERS, load_tracked
 from .players import VERSION as PLAYERS_VERSION
+from .players import load_tracked
 from .pose_scores import joint_scores
-from .source import CAMERAS, FPS, SIZE
+from .source import FPS, SIZE
 
 REPROJECTION_PX = 40.0  # torso limit of match_001 at 1920x1080
 PLACEMENT = TemporalPlacementConfig()  # the values recorded with match_001
@@ -86,20 +86,21 @@ class Located:
     body_camera: NDArray[np.int8]
 
 
-def located(data: Arrays) -> Located:
+def located(data: Arrays, camera_ids: tuple[str, ...]) -> Located:
     observed = data["observed"]
+    count = len(data["joints"])
     threshold = joint_scores([str(data["pose_model"])])[1].joint
     # Every 2D joint that the triangulation could use has a say.
-    dropped = np.stack([missed(data, p, threshold).any(0) for p in range(PLAYERS)])
-    ids: NDArray[np.int64] = np.arange(PLAYERS, dtype=np.int64)
+    dropped = np.stack([missed(data, p, threshold).any(0) for p in range(count)])
+    ids: NDArray[np.int64] = np.arange(count, dtype=np.int64)
     raw = ObjectObservations(
-        CAMERAS,
+        camera_ids,
         SIZE,
         FPS,
         data["uv"],
         data["confidence"],
         observed,
-        np.broadcast_to(ids, (len(CAMERAS), PLAYERS)).copy(),
+        np.broadcast_to(ids, (len(camera_ids), count)).copy(),
         data["boxes"],
     )
     return Located(
@@ -156,11 +157,13 @@ def on_reference_clock(
 
 
 def recovered(
-    data: Arrays, body_camera: NDArray[np.int8], view_frame: NDArray[np.float64]
+    data: Arrays,
+    body_camera: NDArray[np.int8],
+    view_frame: NDArray[np.float64],
+    camera_ids: tuple[str, ...],
 ) -> GVHMROutput:
     bodies = []
-    for person in range(PLAYERS):
-        camera = int(body_camera[person])
+    for person, camera in enumerate(body_camera.tolist()):
         segments: list[RecoveredBodySegment] = []
         while (key := f"{person}/{len(segments)}/") + "frames" in data:
             parameters = BodyParameters(
@@ -177,7 +180,7 @@ def recovered(
         moved = (on_reference_clock(s, view_frame[camera]) for s in segments)
         bodies.append(
             RecoveredBody(
-                person, CAMERAS[camera], tuple(s for s in moved if s is not None)
+                person, camera_ids[camera], tuple(s for s in moved if s is not None)
             )
         )
     return GVHMROutput(tuple(bodies))
@@ -256,7 +259,7 @@ def check_player(
     fit = np.linalg.norm(body - trace.target_joints, axis=-1)
     reasons = trace.reasons[~trace.valid]
     return dict(
-        body_camera=CAMERAS[view.body_camera[player]],
+        body_camera=cameras[view.body_camera[player]].camera_id,
         scale=trace.scale,
         frames=dict(
             total=int(len(accepted)),
@@ -355,29 +358,31 @@ def place(
     cameras: tuple[PinholeCamera, ...],
     geometry: BodyGeometryModel,
 ) -> tuple[Arrays, Row]:
-    view = located(data)
+    camera_ids = tuple(c.camera_id for c in cameras)
+    view = located(data, camera_ids)
+    count = len(view.body_camera)
     traces: dict[int, PlacementTrace] = {}
     result = reconstruct_player_bodies(
         view.grouped,
         view.raw,
         view.skeleton,
         cameras,
-        recovered(bodies, view.body_camera, view_frame),
+        recovered(bodies, view.body_camera, view_frame, camera_ids),
         body=geometry,
         reprojection_px=REPROJECTION_PX,
         placement_config=PLACEMENT,
         trace_sink=lambda player, trace: traces.update({player: trace}),
     )
-    if sorted(traces) != list(range(PLAYERS)):
+    if sorted(traces) != list(range(count)):
         raise ValueError("A player has no recovered body")
     # A body may bridge a short gap. Where left and right are undecided it may not.
     accepted = result.smpl_valid & ~data["undecided"]
-    scales = [traces[p].scale for p in range(PLAYERS)]
+    scales = [traces[p].scale for p in range(count)]
     roots = [
         root_positions(
             result.position[p], accepted[p], data["hip"][p], data["middle_valid"][p]
         )
-        for p in range(PLAYERS)
+        for p in range(count)
     ]
     position_valid = np.stack([valid for _, valid in roots])
     arrays = dict(
@@ -400,7 +405,7 @@ def place(
             **check_player(view, p, cameras, traces[p], accepted[p]),
             position_only=int((position_valid & ~accepted)[p].sum()),
         )
-        for p in range(PLAYERS)
+        for p in range(count)
     ]
     return arrays, dict(players=report)
 

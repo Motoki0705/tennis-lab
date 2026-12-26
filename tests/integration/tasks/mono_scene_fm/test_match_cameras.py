@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 
 from src.tasks.mono_scene_fm.multiview import (
     fill_poses,
@@ -18,7 +19,13 @@ from src.tasks.mono_scene_fm.multiview import (
     placement,
 )
 from src.tasks.mono_scene_fm.multiview.filling import Drawn
-from src.tasks.mono_scene_fm.multiview.match_cameras import MatchCameras, from_motion
+from src.tasks.mono_scene_fm.multiview.match_cameras import (
+    MatchCameras,
+    Motion,
+    corrected_clock,
+    from_motion,
+    from_solved,
+)
 from src.tasks.mono_scene_fm.multiview.match_clips import MatchClips
 from src.tasks.mono_scene_fm.multiview.match_players import (
     VERSION,
@@ -30,21 +37,28 @@ from src.tasks.mono_scene_fm.multiview.match_players import (
 )
 from src.tasks.mono_scene_fm.multiview.match_poses import in_pictures, requested
 from src.tasks.mono_scene_fm.multiview.players import Views, load_tracked
+from src.tasks.mono_scene_fm.multiview.source import FPS
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
+from src.tennis_scene.camera_clock import ClipClock
 from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodySelection,
     BodyViewSelectionOutput,
 )
 from src.tennis_scene.pipeline.components.body.types import BodyRecoveryRequest
+from src.utils.io import save_json
 from tests.integration.tasks.mono_scene_fm.test_match_players import (
+    MODEL,
     NAME,
     boxes,
+    clock,
+    match_clock,
     pose_model,
     save_match,
 )
 from tests.support.tasks.mono_scene_fm.two_players import (
     DELAY,
     FRAMES,
+    cameras,
     joints,
     observations,
 )
@@ -96,7 +110,8 @@ def test_the_motion_is_taken_off_once(tmp_path: Path) -> None:
     match = save_match(tmp_path, pictures)
     clips = MatchClips(match, cameras=camera_file(tmp_path, views))
     clip = clips.read(NAME)
-    np.testing.assert_allclose(clip.off, OFF, atol=1e-9)
+    np.testing.assert_allclose(clip.motion.shift, OFF, atol=1e-9)
+    assert not clip.motion.turn.any()
     for a, b, c, d in zip(
         clip.views.poses, views.poses, clip.pictures.poses, pictures.poses, strict=True
     ):
@@ -108,7 +123,34 @@ def test_the_motion_is_taken_off_once(tmp_path: Path) -> None:
 
     # Without the file the same match keeps its own cameras and pixels.
     plain = MatchClips(match).read(NAME)
-    assert plain.views is plain.pictures and not plain.off.any()
+    assert plain.views is plain.pictures and not plain.motion.shift.any()
+
+
+def test_a_turn_is_taken_off_where_the_point_lies() -> None:
+    """A camera that turned by less than 0.2 degrees, against its projection."""
+    rng = np.random.default_rng(1)
+    turn = rng.uniform(-0.003, 0.003, (3, FRAMES, 3))
+    motion = Motion(cameras(), np.zeros((3, FRAMES, 2)), turn)
+    points = joints(np.zeros(1))[0].reshape(-1, 3)
+    size = 0.0
+    for v, camera in enumerate(cameras()):
+        frame = np.array([4, 40])
+        still = np.tile(camera.project(points)[0], (2, 1, 1))
+        seen = []
+        for t in frame:
+            by = Rotation.from_rotvec(-turn[v, t]).as_matrix()
+            turned = replace(
+                camera,
+                rotation=by @ camera.rotation,
+                translation=by @ camera.translation,
+            )
+            seen.append(turned.project(points)[0])
+        filmed, view = np.stack(seen), np.full(2, v)
+        size = max(size, np.abs(filmed - still).max())
+        np.testing.assert_allclose(motion.held(view, frame, filmed), still, atol=0.02)
+        again = motion.filmed(view, frame, motion.held(view, frame, filmed))
+        np.testing.assert_allclose(again, filmed, atol=1e-6)
+    assert size > 2
 
 
 def test_a_drawn_box_lies_on_the_person_in_the_video(tmp_path: Path) -> None:
@@ -139,14 +181,20 @@ def test_a_drawn_box_lies_on_the_person_in_the_video(tmp_path: Path) -> None:
     assert all((known == b).all(1).any() for b in data["known_boxes"])
 
     count = len(data["view"])
+    keypoints = np.concatenate(
+        [np.tile(seen, (count, 1, 1)), np.ones((count, 17, 1))], -1
+    )
     read = Drawn(
-        "model",
-        np.arange(count),
-        *(data[k] for k in ("player", "view", "frame", "boxes")),
-        np.concatenate([np.tile(seen, (count, 1, 1)), np.ones((count, 17, 1))], -1).astype(np.float32),
-        data["reference_views"],
-        data["reference_frames"],
-    )  # fmt: skip
+        model_identity="model",
+        index=np.arange(count),
+        player=data["player"],
+        view=data["view"],
+        frame=data["frame"],
+        boxes=data["boxes"],
+        keypoints=keypoints.astype(np.float32),
+        reference_views=data["reference_views"],
+        reference_frames=data["reference_frames"],
+    )
     used = held(read, clip)
     np.testing.assert_allclose(used.keypoints[row, :, :2], body, atol=1e-3)
     assert read.keypoints[row, 0, 0] == np.float32(seen[0, 0])
@@ -159,7 +207,8 @@ def test_the_body_model_reads_the_pixels_of_the_video() -> None:
         Path("cam2.mp4"), frames, points, points[:, 0] * 50, (1920, 1080), np.eye(3)
     )
     chosen = BodyViewSelectionOutput((BodySelection(0, "cam2", (request,), (3,)),))
-    (person,) = in_pictures(chosen, ("cam0", "cam1", "cam2"), OFF).selections
+    motion = Motion(cameras(), OFF, np.zeros((3, FRAMES, 3)))
+    (person,) = in_pictures(chosen, motion).selections
     (found,) = person.requests
     np.testing.assert_allclose(found.keypoints[:, 5, 1], 1 + OFF[2, frames, 1], 1e-6)
     np.testing.assert_allclose(found.boxes_xys[:, 1], 50 + OFF[2, frames, 1], 1e-6)
@@ -171,9 +220,150 @@ def test_a_camera_file_belongs_to_one_match_and_covers_the_clip(tmp_path: Path) 
     with pytest.raises(ValueError, match="expected match-cameras-v1 of match_008"):
         MatchCameras(camera_file(tmp_path, views), "match_008")
     short = dict(clip_000=[dict(frame=[0, 6], px=[[0, 0], [0, 0]])] * 3)
-    cameras = MatchCameras(camera_file(tmp_path, views, off=short), "match_007")
+    found = MatchCameras(camera_file(tmp_path, views, off=short), "match_007")
     with pytest.raises(ValueError, match="does not cover"):
-        cameras.off("clip_000", FRAMES)
+        found.motion("clip_000", FRAMES)
+
+
+def solved_file(root: Path, views: Views, digest: str, **changed: Any) -> Path:
+    """As the calibration of a match comes: turns, and clocks that replace the old."""
+    turn = [0.05, -0.02, 0.03]
+    inside = dict(frame=[0, 30, FRAMES - 1], turn_deg=[turn, turn, [0.1, 0, 0]])
+    rows: dict[str, Any] = {c.camera_id: dict(turn_deg=turn) for c in views.cameras}
+    rows["cam1"] = dict(turn_deg=[9.0, 9.0, 9.0], inside=inside)
+    record = dict(
+        version=match_cameras.SOLVED,
+        match="match_007",
+        picture=[1920, 1080],
+        cameras=[
+            dict(
+                camera_id=c.camera_id,
+                K=c.intrinsic.tolist(),
+                R=c.rotation.tolist(),
+                t=c.translation.tolist(),
+                lens=dict(model="none", k=[0.0, 0.0]),
+            )
+            for c in views.cameras
+        ],
+        clock=dict(
+            offset_sec=(DELAY / FPS).tolist(), rate=[0.0] * 3, jumps=[], replaces=digest
+        )
+        | changed,
+        fit=dict(clips=["clip_000"]),
+        motion=dict(sha256="0" * 64),
+        clips=dict(clip_000=dict(cameras=rows)),
+    )
+    path = root / "calibration.json"
+    path.write_text(json.dumps(record))
+    return path
+
+
+def test_a_solved_calibration_brings_turns_and_clocks(tmp_path: Path) -> None:
+    views = observations(missing=(-1, -1))
+    jump = dict(camera_id="cam2", source_frame=90, add_frames=1)
+    file, later = tmp_path / "clock.json", [0.0, 0.02, -0.01]
+    save_json(match_clock(("cam0", "cam1", "cam2")).document(), file)
+    made = from_solved(
+        solved_file(tmp_path, views, file_sha256(file), jumps=[jump], offset_sec=later)
+    )
+    path = tmp_path / "cameras.json"
+    path.write_text(json.dumps(made))
+    found = MatchCameras(path, "match_007")
+    motion = found.motion("clip_000", FRAMES)
+    assert not motion.shift.any()
+    degrees = np.degrees(motion.turn)
+    np.testing.assert_allclose(degrees[0], [[0.05, -0.02, 0.03]] * FRAMES)
+    np.testing.assert_allclose(degrees[1, [0, 30, 59]], [[0.05, -0.02, 0.03]] * 2 + [[0.1, 0, 0]])  # fmt: skip
+    ids, start = ("cam0", "cam1", "cam2"), (60, 60, 60)
+    pinned = ClipClock(clock(ids))
+    timed, repeats = found.timed(pinned, file, start)
+    assert timed.document["offset_sec"] == later
+    assert timed.document["timing"] == pinned.document["timing"]
+    assert repeats == ((), (), (30,))
+    other = ClipClock(pinned.document | dict(clock_sha256="0" * 64))
+    with pytest.raises(ValueError, match="others than those of the scene"):
+        found.timed(other, file, start)
+    save_json(match_clock(ids).document() | dict(report=dict(a=1)), file)
+    with pytest.raises(ValueError, match="others than those of the scene"):
+        found.timed(pinned, file, start)
+    skipped = solved_file(tmp_path, views, "", jumps=[jump | dict(add_frames=-1)])
+    with pytest.raises(ValueError, match="only single repeated pictures"):
+        from_solved(skipped)
+
+
+def test_a_measured_correction_is_added_to_the_clocks(tmp_path: Path) -> None:
+    views = observations(missing=(-1, -1))
+    match = save_match(tmp_path, views)
+    file = match / "scene" / "camera_clock.json"
+    record = dict(
+        version=match_cameras.CLOCK,
+        match="match_007",
+        camera_ids=["cam0", "cam1", "cam2"],
+        replaces=file_sha256(file),
+        frames=[0, -0.07, 0.03],
+        frames_per_1000_sec=[0, -120.0, 60.0],
+        repeats=[],
+    )
+    path = tmp_path / "correction.json"
+    save_json(record, path)
+    clock = corrected_clock(match, path)
+    before = MatchClips(match).read(NAME).view_frame
+    still = dict(clip_000=[dict(frame=[0, FRAMES - 1], px=[[0, 0], [0, 0]])] * 3)
+    held = camera_file(tmp_path, views, off=still, clock=clock)
+    after = MatchClips(match, cameras=held).read(NAME).view_frame
+    # The clip begins one second into the recordings.
+    second = (60 + np.arange(FRAMES)) / FPS
+    late = np.stack([0 * second, -0.07 - 0.12 * second, 0.03 + 0.06 * second])
+    # Outside of a video a clock goes on by one frame per frame.
+    np.testing.assert_allclose((after - before)[:, 1:-3], late[:, 1:-3], atol=1e-6)
+    save_json(record | dict(replaces="0" * 64), path)
+    with pytest.raises(ValueError, match="not a correction of"):
+        corrected_clock(match, path)
+    save_json(record | dict(frames=[0.1, 0, 0]), path)
+    with pytest.raises(ValueError, match="is the reference"):
+        corrected_clock(match, path)
+
+
+def located(clips: MatchClips, views: Views, root: Path) -> dict[str, np.ndarray]:
+    drawn = boxes(clips, root / "boxes")
+    fill_poses.read(clips, drawn, root / "drawn", pose_model(views), MODEL)
+    work = partial(locate, fills=fills_of(clips, drawn, root / "drawn"))
+    write(clips, [NAME], root / "players", work, dict(version=VERSION))
+    return load_tracked(root / "players", NAME)
+
+
+@pytest.mark.parametrize("again", [None, 25])
+def test_a_repeated_picture_delays_its_camera(
+    tmp_path: Path, again: int | None
+) -> None:
+    """Without one, the clocks of the file give what those of the pipeline gave."""
+    repeat = (-1, -1) if again is None else (2, again)
+    views = observations(missing=(-1, -1), repeat=repeat)
+    match = save_match(tmp_path, views)
+    repeats = [] if again is None else [dict(camera_id="cam2", source_frame=60 + again)]
+    time = dict(
+        offset_sec=(DELAY / FPS).tolist(),
+        rate=[0.0] * 3,
+        repeats=repeats,
+        replaces=file_sha256(match / "scene" / "camera_clock.json"),
+    )
+    still = dict(clip_000=[dict(frame=[0, FRAMES - 1], px=[[0, 0], [0, 0]])] * 3)
+    held = camera_file(tmp_path, views, off=still, clock=time)
+    found = located(MatchClips(match, cameras=held), views, tmp_path / "held")
+    plain = located(MatchClips(match), views, tmp_path / "plain")
+    if again is None:
+        assert found.keys() == plain.keys()
+        for key, values in found.items():
+            np.testing.assert_array_equal(values, plain[key])
+        return
+    truth = joints(np.arange(FRAMES)).transpose(1, 0, 2, 3)
+    valid = found["joint_valid"]
+    assert valid[:, 3:-3].all()
+    error = np.linalg.norm(found["joints"] - truth, axis=-1)
+    assert error[valid].max() < 0.005
+    # The clocks of the pipeline are a frame late from there on: 8 cm in one view.
+    late = np.linalg.norm(plain["joints"] - truth, axis=-1)[:, again + 5 : -5]
+    assert late[plain["joint_valid"][:, again + 5 : -5]].max() > 0.02
 
 
 def test_a_motion_is_used_only_with_its_own_calibration(
@@ -244,7 +434,8 @@ def test_every_stage_uses_the_cameras_of_the_file(
         save_match(tmp_path, pictures), cameras=camera_file(tmp_path, views)
     )
     drawn = boxes(clips, tmp_path / "boxes")
-    fill_poses.read(clips, drawn, tmp_path / "drawn", pose_model(pictures, off=OFF))
+    estimate = pose_model(pictures, off=OFF)
+    fill_poses.read(clips, drawn, tmp_path / "drawn", estimate, MODEL)
     fills = fills_of(clips, drawn, tmp_path / "drawn")
     work, chosen = partial(locate, fills=fills), tmp_path / "players"
     write(clips, [NAME], chosen, work, dict(version=VERSION))

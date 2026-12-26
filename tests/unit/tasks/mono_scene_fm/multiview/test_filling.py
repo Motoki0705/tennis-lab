@@ -37,7 +37,7 @@ from tests.unit.tasks.mono_scene_fm.multiview.test_handedness import (
 )
 
 RULE = Rule(min_score=0.25)
-NO_SHIFT: np.ndarray = np.zeros(3, np.int64)
+NO_SHIFT: np.ndarray = np.zeros((3, TIMES), np.int64)
 
 
 def views_of(points: np.ndarray) -> Views:
@@ -148,7 +148,12 @@ def test_an_added_skeleton_is_compared_at_the_frames_of_cam0() -> None:
     chosen = everybody()
     chosen[0, 1, 11:14] = -1
     filled = complete(
-        views_of(points), chosen, everybody(), NOTHING, np.array([0, 2, 0]), RULE
+        views_of(points),
+        chosen,
+        everybody(),
+        NOTHING,
+        np.repeat([[0], [2], [0]], TIMES, 1),
+        RULE,
     )
     assert np.flatnonzero(filled.rows[0, 1] < 0).tolist() == [12]
 

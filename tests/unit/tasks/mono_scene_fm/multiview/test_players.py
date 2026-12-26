@@ -3,12 +3,19 @@
 import numpy as np
 import pytest
 
-from src.tasks.mono_scene_fm.multiview.players import at_instants, whole_shifts
+from src.tasks.mono_scene_fm.multiview.filling import together
+from src.tasks.mono_scene_fm.multiview.players import (
+    at_instants,
+    on_own_clocks,
+    same_players,
+    whole_shifts,
+)
 
 
 def test_whole_shift_is_the_nearest_frame_and_drift_is_refused() -> None:
     t = np.arange(50.0)
-    assert whole_shifts(np.stack([t, t + 1.4, t - 0.6])).tolist() == [0, 1, -1]
+    shift = whole_shifts(np.stack([t, t + 1.4, t - 0.6]))
+    assert shift.tolist() == [[0] * 50, [1] * 50, [-1] * 50]
     with pytest.raises(ValueError, match="drift"):
         whole_shifts(np.stack([t, t * 1.04]))
 
@@ -21,3 +28,37 @@ def test_values_between_frames_need_the_player_in_both() -> None:
     assert valid.tolist() == [False, True, False, False, True, True, False]
     assert found[valid].tolist() == [[50, 1], [15, 2], [30, 8]]
     assert not found[~valid].any()
+
+
+def test_a_repeated_picture_begins_another_shift() -> None:
+    t = np.arange(20.0)
+    line = t + 0.4
+    # The own frame 9 repeats 8, so everything after it comes a frame later.
+    shift = whole_shifts(np.stack([t, line + (line > 8)]))
+    assert shift[1].tolist() == [0] * 8 + [1] * 12
+    marked: np.ndarray = np.zeros((1, 20), bool)
+    marked[0, [7, 8]] = True
+    own = on_own_clocks(marked, shift)
+    assert np.flatnonzero(own[0, 0]).tolist() == [7, 8]
+    # Nobody reads the frame 8 of the second view. It is like the one after it.
+    assert np.flatnonzero(own[0, 1]).tolist() == [7, 8, 9]
+    back = np.concatenate([np.zeros(10), -np.ones(10)])
+    with pytest.raises(ValueError, match="drift"):
+        whole_shifts(np.stack([t, t + back]))
+
+
+def test_players_of_one_side_keep_their_places_between_two_matches() -> None:
+    like = np.arange(4 * 2 * 5).reshape(4, 2, 5)
+    like[0, 0, :3] = -1
+    other = like[[1, 0, 2, 3]].copy()
+    other[0, 1] = -1  # the second match lost some of them
+    assert same_players(other, like, (2, 2)) == [1, 0, 2, 3]
+    assert same_players(np.full((2, 2, 5), -1), like[:2], (1, 1)) == [0, 1]
+    with pytest.raises(ValueError, match="told apart"):
+        same_players(np.full((4, 2, 5), -1), like, (2, 2))
+
+
+def test_a_detection_is_not_given_to_two_players() -> None:
+    first = np.array([[[3, -1]], [[-1, -1]]])
+    second = np.array([[[4, 7]], [[3, 8]]])
+    assert together(first, second).tolist() == [[[3, 7]], [[-1, 8]]]

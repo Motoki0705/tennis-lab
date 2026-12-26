@@ -22,12 +22,14 @@ from src.tasks.mono_scene_fm.multiview.match_players import (
     locate,
     write,
 )
-from src.tasks.mono_scene_fm.multiview.match_poses import read_all
+from src.tasks.mono_scene_fm.multiview.match_poses import RUNTIMES, check, read_all
 from src.tasks.mono_scene_fm.multiview.players import Views, load_tracked
-from src.tasks.mono_scene_fm.multiview.pose_scores import VITPOSE_H
-from src.tasks.mono_scene_fm.multiview.source import CAMERAS, FPS
+from src.tasks.mono_scene_fm.multiview.pose_scores import REGISTERED, VITPOSE_H
+from src.tasks.mono_scene_fm.multiview.source import FPS
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.tennis_scene.camera_clock import CameraClock
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.match_pipeline.__main__ import pipeline_config
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
 )
@@ -43,31 +45,43 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     require_alignment,
 )
 from src.tennis_scene.pipeline.contracts import SourceVideo
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    ModelSpec,
+    model_identities,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_source import scene_source_document
 from src.utils.io import json_value, save_json
 from tests.support.tasks.mono_scene_fm.two_players import (
     DELAY,
+    DELAYS,
     FRAMES,
     joints,
     observations,
 )
 
 NAME, CROP, RTMPOSE = "match_007-clip_000", "2" * 64, "7" * 64
+MODEL = VITPOSE_H, CROP
 Change = Callable[[Views], Views]
 
 
-def clock(status: Any = "applied") -> dict[str, Any]:
-    """Every camera starts at the same frame number, ``DELAY`` frames apart."""
+def match_clock(ids: tuple[str, ...], status: Any = "applied") -> CameraClock:
+    delay = tuple((DELAYS[: len(ids)] / FPS).tolist())
+    return CameraClock(ids, status, delay, (0.0,) * len(ids), {})
+
+
+def clock(ids: tuple[str, ...], status: Any = "applied") -> dict[str, Any]:
+    """Every camera starts at the same frame number, ``DELAYS`` frames apart."""
+    line = match_clock(ids, status)
     timing = dict(
         offset_sec=0.0, source_fps=FPS, source_frame_start=60,
         source_frame_end=59 + FRAMES,
     )  # fmt: skip
-    line = CameraClock(CAMERAS, status, tuple(DELAY / FPS), (0.0,) * 3, {})
     clip = dict(
-        camera_ids=list(CAMERAS), num_frames=FRAMES, fps=FPS, global_start_sec=60 / FPS,
-        cameras=[dict(timing, camera_id=c) for c in CAMERAS],
+        camera_ids=list(ids), num_frames=FRAMES, fps=FPS, global_start_sec=60 / FPS,
+        cameras=[dict(timing, camera_id=c) for c in ids],
     )  # fmt: skip
     return line.for_clip(clip).document
 
@@ -79,6 +93,7 @@ def save_match(
     status: str = "applied",
     other: str | None = None,
     per_side: Any = 1,
+    models: Any = None,
 ) -> Path:
     """The files that the reader opens, written by the store of the pipeline."""
     match = root / "match_007"
@@ -106,11 +121,12 @@ def save_match(
         for node, value in (("detection", found), ("pose_features", pose)):
             kind = "person_detections" if value is found else "person_pose_features"
             used[f"person_{node}/{camera}"] = save(
-                f"person_{node}/{camera}", value, kind, 2
+                f"person_{node}/{camera}", value, kind, 2, settings=dict(models=models)
             )
+    ids = tuple(camera.camera_id for camera in views.cameras)
     fits = SimpleNamespace(
-        camera_ids=CAMERAS,
-        views=[SimpleNamespace(rmse_px=0.5, frame_index=0)] * 3,
+        camera_ids=ids,
+        views=[SimpleNamespace(rmse_px=0.5, frame_index=0)] * len(ids),
         excluded={},
     )
     turned = tuple(bool(camera.center[1] > 0) for camera in views.cameras)
@@ -124,10 +140,12 @@ def save_match(
     pins = dict(
         alignment=used.pop(node),
         observations=used,
-        external_ball=dict(camera_clock=clock(status)),
+        external_ball=dict(camera_clock=clock(ids, status)),
         players_per_side=per_side,
     )
     save("multiview_scene_inputs", {}, "multiview_scene_inputs", 1, pins=pins)
+    (match / "scene").mkdir()
+    save_json(match_clock(ids).document(), match / "scene" / "camera_clock.json")
     index = clip / "scene" / "scene.json"
     scene = dict(path=str(index.relative_to(match)), sha256=file_sha256(index))
     save_json(
@@ -160,12 +178,14 @@ def pose_model(
 
     ``off`` [view, frame, 2] is how far the pictures lie from the cameras.
     """
-    by: np.ndarray = np.zeros((3, FRAMES, 2)) if off is None else off
+    count = len(views.cameras)
+    by: np.ndarray = np.zeros((count, FRAMES, 2)) if off is None else off
+    everybody = 4 if count == 4 else 2
 
     def estimate(
         video: SourceVideo, detections: PersonDetectionOutput
     ) -> PersonPoseFeaturesOutput:
-        rows, v = require_alignment(video, detections), CAMERAS.index(video.camera_id)
+        rows, v = require_alignment(video, detections), int(video.camera_id[-1])
         frames: np.ndarray = np.repeat(
             np.arange(FRAMES), np.diff(detections.frame_offsets)
         )
@@ -175,8 +195,8 @@ def pose_model(
             if (row := stored.get(box.tobytes())) is not None:
                 points.append(views.poses[v].keypoints[row])
                 continue
-            xyz = joints(np.array([frame - DELAY[v]]))[0]
-            uv = views.cameras[v].project(xyz.reshape(-1, 3))[0].reshape(2, 17, 2)
+            xyz = joints(np.array([frame - DELAYS[v]]), players=everybody)[0]
+            uv = views.cameras[v].project(xyz.reshape(-1, 3))[0].reshape(-1, 17, 2)
             uv = uv + by[v, frame]
             middle = (box[:2] + box[2:]) / 2
             player = np.linalg.norm(uv.mean(1) - middle, axis=1).argmin()
@@ -290,7 +310,7 @@ def test_a_missed_player_comes_back_from_the_other_views(
     # Beyond that, only what cam1 and cam2 cannot show of the first and last frames.
     assert all(v == 0 and 10 <= t < 30 or t in (0, 30, FRAMES - 1) for _, v, t in at)
 
-    fill_poses.read(clips, drawn, tmp_path / "drawn", pose_model(views))
+    fill_poses.read(clips, drawn, tmp_path / "drawn", pose_model(views), MODEL)
     fills = fills_of(clips, drawn, tmp_path / "drawn")
     write(
         clips,
@@ -324,12 +344,68 @@ def test_another_pose_model_has_to_read_every_box(tmp_path: Path) -> None:
         np.testing.assert_array_equal(pose.keypoints, expected.keypoints)
 
     drawn = boxes(again, tmp_path / "boxes")
-    fill_poses.read(again, drawn, tmp_path / "drawn", pose_model(views))
+    fill_poses.read(again, drawn, tmp_path / "drawn", pose_model(views), MODEL)
     assert fills_of(again, drawn, tmp_path / "drawn").read(NAME).player.size
     with pytest.raises(ValueError, match="made with other .*poses_sha256"):
         fills_of(stored, drawn, tmp_path / "drawn")
     with pytest.raises(ValueError, match="other boxes"):
         fills_of(again, tmp_path / "poses", tmp_path / "drawn")
+
+
+def described(device: str, weights: Path) -> Any:
+    """A pose module as far as it can be told without a GPU."""
+    settings = dict(backend="tensorrt", batch_size=8)
+    spec = ModelSpec("pose", dict(checkpoint=weights), "x", device, "float16", settings, object)  # fmt: skip
+    return SimpleNamespace(
+        model_specs=lambda: dict(pose=spec), cache_identity=lambda: dict(crop="x")
+    )
+
+
+def test_the_pose_model_is_checked_before_anything_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The same engine under another device name is another model for the scenes."""
+    weights = tmp_path / "weights.pth"
+    weights.write_bytes(b"weights")
+    built, here = (described(d, weights) for d in ("cuda", "cuda:0"))
+    model = fill_poses.declared(built)
+    monkeypatch.setitem(REGISTERED, model[0], REGISTERED[VITPOSE_H])
+    views = observations(missing=(1, 30))
+    poses = tuple(
+        replace(p, model_identity=model[0], preprocessing_identity=model[1])
+        for p in views.poses
+    )
+    models = json_value(model_identities(built.model_specs(), file_identity))
+    match = save_match(tmp_path, replace(views, poses=poses), models=models)
+    clips = MatchClips(match)
+    drawn = boxes(clips, tmp_path / "boxes")
+    check(clips, drawn, built)
+    assert model[0] in capsys.readouterr().out
+    with pytest.raises(ValueError, match=f"model {model[0]} of the stored .* here"):
+        check(clips, drawn, here)
+    assert capsys.readouterr().out == "pose.device: stored cuda, here cuda:0\n"
+
+    def never(*_: Any) -> Any:
+        raise AssertionError("a picture was read")
+
+    with pytest.raises(ValueError, match="another pose model"):
+        fill_poses.read(
+            clips, drawn, tmp_path / "drawn", never, fill_poses.declared(here)
+        )
+
+
+def test_rtmpose_runs_as_in_a_match_build(tmp_path: Path) -> None:
+    """Its settings are a part of the identity of the stored skeletons."""
+    for name in ("work", "external", "ckpt"):
+        (tmp_path / name).mkdir()
+    work, external, ckpt = (tmp_path / n for n in ("work", "external", "ckpt"))
+    cfg = pipeline_config(work, work, external_assets=external, person_pose="rtmpose-x")
+    cfg.paths.checkpoint_root = str(ckpt)
+    build = PipelineRuntimeConfig.from_config(
+        cfg, bind_inputs=False, bind_ball_detection=False
+    ).people
+    found = RUNTIMES["rtmpose-x"](work, external, ckpt).people
+    assert (found.pose, found.runtime) == (build.pose, build.runtime)
 
 
 def test_skeletons_belong_to_one_build_of_the_match(tmp_path: Path) -> None:
@@ -348,12 +424,44 @@ def test_every_clip_without_two_players_is_named(tmp_path: Path) -> None:
     assert not (tmp_path / "boxes").exists()
 
 
-@pytest.mark.parametrize(("saved", "count"), [(2, (2, 2)), ([1, 2], (1, 2))])
-def test_more_players_are_read_but_no_rule_is_applied(
-    tmp_path: Path, saved: Any, count: tuple[int, int]
+@pytest.mark.parametrize(
+    ("saved", "count", "message"),
+    [(2, (2, 2), "missing"), ([1, 2], (1, 2), "equal sides only")],
+)
+def test_the_number_of_players_has_to_be_there(
+    tmp_path: Path, saved: Any, count: tuple[int, int], message: str
 ) -> None:
     match = save_match(tmp_path, observations(missing=(-1, -1)), per_side=saved)
     clips = MatchClips(match)
     assert clips.read(NAME).per_side == count
-    with pytest.raises(ValueError, match="one player per side only"):
+    with pytest.raises(ValueError, match=message):
         boxes(clips, tmp_path / "boxes")
+
+
+def test_four_players_before_four_cameras_keep_their_places(tmp_path: Path) -> None:
+    """The same player lost a detection, had a box drawn, and got its joints back."""
+    views = observations(missing=(1, 30), count=4)
+    clips = MatchClips(save_match(tmp_path, views, per_side=2))
+    drawn = boxes(clips, tmp_path / "boxes")
+    with np.load(drawn / f"{NAME}.npz") as file:
+        inside = (file["frame"] > 1) & (file["frame"] < FRAMES - 2)
+        (row,) = np.flatnonzero(inside)
+        lost = int(file["player"][row])
+        assert (file["view"][row], file["frame"][row]) == (1, 30)
+        assert file["reference_views"][row].tolist() == [True, False, True, True]
+    fill_poses.read(clips, drawn, tmp_path / "drawn", pose_model(views), MODEL)
+    work = partial(locate, fills=fills_of(clips, drawn, tmp_path / "drawn"))
+    write(clips, [NAME], tmp_path / "players", work, dict(version=VERSION))
+    found = load_tracked(tmp_path / "players", NAME)
+    assert found["rows"].shape == (4, 4, FRAMES)
+    assert found["fill_source"][lost, 1, 30] == Source.DRAWN
+    assert not found["undecided"][:, 2:-2].any()
+    truth = joints(np.arange(FRAMES), players=4).transpose(1, 0, 2, 3)
+    error = np.linalg.norm(found["joints"][:, None] - truth[None], axis=-1)
+    worst = np.where(found["joint_valid"][:, None], error, 0).max((2, 3))
+    who = worst.argmin(1).tolist()
+    # Players 0 and 2 are on the side of -Y, which comes first.
+    assert who[lost] == 0 and {*who[:2]} == {0, 2} and {*who[2:]} == {1, 3}
+    assert worst[range(4), who].max() < 0.005
+    record = json.loads((tmp_path / "players/manifest.json").read_text())
+    assert record["clips"][0]["per_side"] == [2, 2]

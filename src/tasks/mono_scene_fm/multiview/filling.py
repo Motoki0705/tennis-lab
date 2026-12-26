@@ -207,6 +207,13 @@ def _placed(views: Views, stored: Rows, drawn: Drawn) -> tuple[Extended, Rows]:
     return extended, rows
 
 
+def together(first: Rows, second: Rows) -> Rows:
+    """``first`` and, where it is empty, what ``second`` has and nobody in ``first``."""
+    taken = ((second[:, None] == first) & (second[:, None] >= 0)).any(1)
+    result: Rows = np.where(first >= 0, first, np.where(taken, -1, second))
+    return result
+
+
 def complete(
     views: Views,
     chosen: Rows,
@@ -222,7 +229,7 @@ def complete(
     or hips the pose model did not see is no candidate. What does not fit the other
     views is taken out again, so that no later step can read it.
     """
-    stored = np.where(chosen >= 0, chosen, matched)
+    stored = together(chosen, matched)
     source = np.full(chosen.shape, Source.NONE, np.int8)
     source[stored >= 0] = Source.MATCHED
     source[chosen >= 0] = Source.DETECTED
@@ -235,8 +242,9 @@ def complete(
     for player, row in enumerate(compared):
         points, present = handedness.torsos(extended.views, row, names)
         worst = handedness.decide(views.cameras, points, present, names).worst
-        view, frame = np.nonzero(added[player] & present.all(0) & (worst > rule.agree))
-        source[player, view, frame + shift[view]] = Source.NONE
+        told = present.sum(0) >= handedness.VIEWS
+        view, frame = np.nonzero(added[player] & told & (worst > rule.agree))
+        source[player, view, frame + shift[view, frame]] = Source.NONE
     stored = np.where(np.isin(source, (Source.DETECTED, Source.MATCHED)), stored, -1)
     kept = given.take(source[given.at] == Source.DRAWN)
     return Filled(*_placed(views, stored, kept), source)

@@ -1,24 +1,29 @@
 #!/usr/bin/env bash
 # The GPU stages of match_poses on a match of the standard pipeline.
+#   match_people.sh check MATCH MODEL [undecided-split]   is it the model of the boxes?
 #   match_people.sh drawn MATCH MODEL [undecided-split]   skeletons in the drawn boxes
 #   match_people.sh bodies MATCH [undecided-split]        HMR2 and GVHMR
 # data/MATCH of the work root holds the inputs: ``build`` (the output of match_pipeline),
 # ``media`` (the match with its videos), ``ckpt`` (weights, and the engines of this GPU),
 # ``cameras.json``, then ``boxes`` or ``players`` of match_players. ``poses`` is there
 # only if every box was read again by another model.
+# ``check`` takes seconds and no GPU. Run it before ``drawn`` waits for one.
 set -euo pipefail
 umask 077
-: "${LSB_JOBID:?}" "${TENNIS_LAB_DINO_EXTENSION:?}"
-[[ ${LSB_QUEUE:-} == gpu && ${2:-} =~ ^match_[0-9]{3}$ ]] || exit 2
+[[ ${2:-} =~ ^match_[0-9]{3}$ ]] || exit 2
 root=${TENNIS_MEIJI_IA_ROOT:?}
-out=${TENNIS_MEIJI_IA_OUTPUT_DIR:?}
 what=$1
+if [[ $what != check ]]; then
+    : "${LSB_JOBID:?}" "${TENNIS_LAB_DINO_EXTENSION:?}"
+    [[ ${LSB_QUEUE:-} == gpu ]] || exit 2
+    out=${TENNIS_MEIJI_IA_OUTPUT_DIR:?}
+fi
 in="$root/data/$2"
 ckpt="$in/ckpt"
 match=(--match "$in/build" --media "$in/media" --cameras "$in/cameras.json")
 [[ ! -e $in/poses ]] || match+=(--poses "$in/poses")
 case "$what" in
-    drawn) match+=(--model "${3:?}" --boxes "$in/boxes"); split=${4:-} ;;
+    check | drawn) match+=(--model "${3:?}" --boxes "$in/boxes"); split=${4:-} ;;
     bodies) match+=(--players "$in/players"); split=${3:-} ;;
     *) exit 2 ;;
 esac
@@ -31,4 +36,8 @@ esac
 export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENCV_FFMPEG_THREADS=4
 export PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
 source "$(dirname "${BASH_SOURCE[0]}")/stages.sh"
+if [[ $what == check ]]; then
+    CUDA_VISIBLE_DEVICES='' stage match_poses check "${match[@]}"
+    exit
+fi
 through_local_disk "$what" match_poses "$what" "${match[@]}"

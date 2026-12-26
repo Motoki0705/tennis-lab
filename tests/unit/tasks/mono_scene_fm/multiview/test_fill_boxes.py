@@ -75,7 +75,7 @@ def test_the_view_itself_never_takes_part() -> None:
 
 def test_frames_are_counted_on_the_clock_of_the_view() -> None:
     _, points = walking(np.zeros(TIMES))
-    shift = np.array([0, 2, 0])
+    shift = np.repeat([[0], [2], [0]], TIMES, 1)
     found = draw(views_of(points), lost_in_cam1(), shift, RULE)
     assert found["frame"].tolist() == LOST.tolist()
     assert found["reference_frames"].tolist() == [[7, 13]] * 5

@@ -164,7 +164,7 @@ python -m $M.ball_check --inputs "$INPUTS" --found "$BALLS_2D" --balls "$BALLS" 
 
 ## 標準パイプラインの試合に同じ規則を当てる
 
-`match_pipeline` が残した2D（球・検出・骨格）から、球・選手・体を上と同じ規則で作り直す。試合の出力は読むだけで、書き換えない。いまは3カメラで両側1人ずつの試合だけ。ほかの試合は、読めても規則の前で止まる。
+`match_pipeline` が残した2D（球・検出・骨格）から、球・選手・体を上と同じ規則で作り直す。試合の出力は読むだけで、書き換えない。3台以上のカメラと、両側1人ずつか2人ずつの試合に使える。1人対2人は、追跡がまだ片側ごとの人数を受け取らないので止まる。
 
 | ファイル | 役割 | 実行場所 |
 |---|---|---|
@@ -179,21 +179,27 @@ python -m $M.ball_check --inputs "$INPUTS" --found "$BALLS_2D" --balls "$BALLS" 
 IN="--match $MATCH --cameras $CAMERAS"   # 分割が未定の試合は --undecided-split match_007 も足す
 python -m $M.match_cameras --calibration "$MATCH_DATA" --motion "$MOTION" --output "$CAMERAS"      # 同じ収録の校正と、測った動きがある試合
 python -m $M.match_solve --match "$MATCH" --fit match_003-clip_000 ... --output "$CAMERAS"          # 校正がない試合。始まりは scene のカメラ
+python -m $M.match_cameras --solved "$CALIBRATION" --output "$CAMERAS"                             # 校正・動き・時計が1つのファイルにある試合
 python -m $M.match_ball $IN --output "$BALLS"
 python -m $M.match_players boxes $IN --output "$BOXES"
+python -m $M.match_poses check $IN --model rtmpose-x --boxes "$BOXES"                        # 骨格のモデルが同じか。GPUなし、数秒
 python -m $M.match_poses drawn $IN --model rtmpose-x --boxes "$BOXES" --output "$DRAWN"      # GPU
 python -m $M.match_players players $IN --boxes "$BOXES" --fills "$DRAWN" --output "$PLAYERS"
 python -m $M.match_poses bodies $IN --players "$PLAYERS" --output "$BODIES"                  # GPU
 python -m $M.match_players placed $IN --players "$PLAYERS" --bodies "$BODIES" --balls "$BALLS" --output "$PLACED"
 ```
 
-サーバーでは `scripts/meiji/submit.sh submit match drawn match_007 rtmpose-x undecided-split`、`... match bodies match_007 undecided-split` で投入する。入力の置き場所は `match_people.sh` の先頭にある。どちらも最後に一度だけ書き出すので、途中で止まったら初めからやり直す。試合の出力に動画がなければ、同じ動画を持つ試合を `--media` で渡す（sha256 を照合する）。
+サーバーでは `scripts/meiji/submit.sh submit match drawn match_007 rtmpose-x undecided-split`、`... match bodies match_007 undecided-split` で投入する。入力の置き場所は `match_people.sh` の先頭にある。`drawn` を投入する前に、同じ引数で `match_people.sh check` を実行すると、GPU を待たずに骨格のモデルの違いが分かる。どちらも最後に一度だけ書き出すので、途中で止まったら初めからやり直す。試合の出力に動画がなければ、同じ動画を持つ試合を `--media` で渡す（sha256 を照合する）。
 
-**カメラ**: `--cameras` を省くと、採用された scene のカメラをそのまま使う。渡すと、カメラを置き換え、そのカメラに対する画面のずれを2Dから引く。ずれは一定の分とクリップごとの動きの両方を含む。引くのは読み込みの1か所だけで、映像を読むモデルに渡す枠と骨格では足し戻す。どの段も使ったファイルの sha256 を記録し、違うカメラで作った段はつながらない。コートの寸法は、どの試合も線の外側の縁までで測る（`paint.py`）。パイプラインの `shared_court` は線の中央に当てるため、混ぜると大きさが合わない。
+**カメラ**: `--cameras` を省くと、採用された scene のカメラをそのまま使う。渡すと、カメラを置き換え、そのカメラに対する画面のずれを2Dから引く。ずれは一定の分とクリップごとの動きの両方を含み、画面のどこでも同じ px か、カメラの回転（場所ごとに px が違う）で書く。引くのは読み込みの1か所だけで、映像を読むモデルに渡す枠と骨格では足し戻す。どの段も使ったファイルの sha256 を記録し、違うカメラで作った段はつながらない。コートの寸法は、どの試合も線の外側の縁までで測る（`paint.py`）。パイプラインの `shared_court` は線の中央に当てるため、混ぜると大きさが合わない。
+
+**時計**: scene が使った時計を、カメラのファイルの `clock` で置き換えられる。測った補正は `match_cameras --clock` で足す。録画が同じ絵を2回書いた所は `repeats` に入れる。そこから後、そのカメラのコマは1つ遅れる。どちらもない試合の結果は変わらない。
+
+**選手の並び**: `rows` などの選手は、y < 0 の側が先、y > 0 の側が後。同じ側の2人は最初の対応づけの順で、その後の対応づけは、同じ検出を多く共有する方に合わせる。人数は `manifest.json` の `per_side` にある。左右を決めるには、肩と腰が3台以上に写っている必要がある。
 
 **最初の選択**: 試合には「1台だけでの選択」がないので、3台の対応づけの結果を使う。Meiji-3 の9本で置き換えると、できた3D関節は手前が全部、奥が99.3%同じだった。
 
-**外れた追跡**（`rejoin.py`）: 滞在が短くて選ばれなかった追跡を、同じ選手の続きとして足す。条件は、同じ側にいる、選手と時刻が重ならない、相手が1人に決まる、の全部。そのうえで、どれかのカメラの検出が隙間をつなぐか、コートの中にいて、側に他人がおらず、体の大きさと移動の速さが合うこと。側は、ネットのどちらにいるかで決める（ベースラインの後ろも同じ側）。足した追跡も、足さなかった追跡と理由も、`manifest.json` の `left_out` に残る。隙間は埋めない。Meiji-3 の版では使っていない。
+**外れた追跡**（`rejoin.py`）: 滞在が短くて選ばれなかった追跡を、同じ選手の続きとして足す。条件は、ネットの同じ側にいる、選手と時刻が重ならない、1台以上のカメラの検出が同じ人の枠で隙間をつなぐ、つながる相手が1人に決まる、の全部。足した追跡も、足さなかった追跡と理由も、`manifest.json` の `left_out` に残る。隙間は埋めない。体の大きさは使わない。Meiji-3 の55本では、同じ人の骨の長さでも110組中15組が10%を超えてずれ、別人でも375組中108組が10%以内だった。Meiji-3 の版では、この規則を使っていない。
 
 **骨格のモデル**: 1つの試合の全部の枠で同じにする。点数の意味も、腰や肩とみなす場所もモデルごとに違うため、混ぜると止まる。`pose_scores.py` にしきい値がないモデルでも止まる。`all` で読み直した骨格は、どの段にも `--poses` で渡す。
 

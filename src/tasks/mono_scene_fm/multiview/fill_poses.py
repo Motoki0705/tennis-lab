@@ -26,8 +26,10 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     PersonFeaturesInput,
     PersonPoseFeaturesModule,
     PersonPoseFeaturesOutput,
+    feature_model_identity,
 )
 from src.tennis_scene.pipeline.contracts import SourceVideo
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceRuntime
 from src.utils.io import save_json
 from src.utils.paths import PROJECT_ROOT
@@ -45,6 +47,35 @@ KEPT = ("player", "view", "frame", "boxes", "reference_views", "reference_frames
 Estimate: TypeAlias = Callable[
     [SourceVideo, PersonDetectionOutput], PersonPoseFeaturesOutput
 ]
+Identity: TypeAlias = tuple[str, str]  # of the pose model and of its crop
+
+
+def declared(module: PersonPoseFeaturesModule) -> Identity:
+    """What the skeletons of ``module`` will carry. This needs no GPU."""
+    (spec,) = module.model_specs().values()
+    return feature_model_identity(spec), document_digest(module.cache_identity())
+
+
+def drawn_for(boxes: Path, videos_sha256: str) -> tuple[dict[str, Any], Identity, str]:
+    """The manifest of the boxes, the pose model they are for, and its digest."""
+    manifest = boxes / "manifest.json"
+    digest = file_sha256(manifest)
+    drawn: dict[str, Any] = FileRef(manifest, digest).read_json()
+    if drawn["version"] != BOXES or drawn["videos_sha256"] != videos_sha256:
+        raise ValueError(f"{boxes}: expected {BOXES} of the same videos")
+    expected = (drawn["model_identity"], drawn["preprocessing_identity"])
+    return drawn, expected, digest
+
+
+def require_model(found: Identity, expected: Identity, where: str) -> None:
+    if found != expected:
+        names = ("model", "crop")
+        told = "; ".join(
+            f"{name} {b} of the stored skeletons, here {a}"
+            for name, a, b in zip(names, found, expected, strict=True)
+            if a != b
+        )
+        raise ValueError(f"{where}: another pose model: {told}")
 
 
 def in_frame_order(
@@ -102,13 +133,16 @@ def reproduced(
     return check
 
 
-def read(videos: ClipVideos, boxes: Path, output: Path, estimate: Estimate) -> None:
-    manifest = boxes / "manifest.json"
-    boxes_sha256 = file_sha256(manifest)
-    drawn = FileRef(manifest, boxes_sha256).read_json()
-    if drawn["version"] != BOXES or drawn["videos_sha256"] != videos.sha256:
-        raise ValueError(f"{boxes}: expected {BOXES} of the same videos")
-    expected = (drawn["model_identity"], drawn["preprocessing_identity"])
+def read(
+    videos: ClipVideos,
+    boxes: Path,
+    output: Path,
+    estimate: Estimate,
+    model: Identity,
+) -> None:
+    """``model`` is the :func:`declared` one, so that a wrong one reads nothing."""
+    drawn, expected, boxes_sha256 = drawn_for(boxes, videos.sha256)
+    require_model(model, expected, str(boxes))
     names = [r["clip"] for r in drawn["clips"]]
     videos.verify(names)
     clips, again, stored = [], [], []
@@ -121,10 +155,8 @@ def read(videos: ClipVideos, boxes: Path, output: Path, estimate: Estimate) -> N
             keypoints, checked, used = read_clip(
                 data, videos.source(name).videos, estimate
             )
-            if used != {expected}:
-                raise ValueError(
-                    f"{name}: another pose model than the stored skeletons"
-                )
+            for found in used:
+                require_model(found, expected, name)
             again.append(checked)
             stored.append(data["known_keypoints"])
             path = pending / f"{name}.npz"
@@ -179,6 +211,7 @@ def main() -> None:
             lambda video, detections: module.process_with_models(
                 PersonFeaturesInput(video, detections), models
             ),
+            declared(module),
         )
 
 

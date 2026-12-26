@@ -40,6 +40,7 @@ from ..generate_dataset.contacts import audit_spans
 from ..generate_dataset.inputs import STEP, TIME_BASE, Arrays
 from ..generate_dataset.source import EXCLUDED, SPLIT_SHA
 from .inspection import DOUBLES, SINGLES, Clip
+from .match_cameras import meant, shown
 from .players import read_views
 from .teacher import between
 
@@ -280,18 +281,25 @@ def extended(values: NDArray[np.float64]) -> NDArray[np.float64]:
     return result
 
 
-def clocks(own: NDArray[np.float64]) -> NDArray[np.float64]:
+def clocks(
+    own: NDArray[np.float64], repeats: Sequence[Sequence[int]] | None = None
+) -> NDArray[np.float64]:
     """[view, view, frame] as in the versions of ``ball3d``: the frame of the second
     view when the first one shows a frame. Only pairs with the first camera are known.
+
+    ``repeats`` are the own frames of each view that repeat a picture, which the clocks
+    behind ``own`` do not know (``match_cameras``).
     """
     views, count = own.shape
     frames: NDArray[np.float64] = np.arange(count, dtype=np.float64)
     result = np.full((views, views, count), np.nan)
     for v in range(views):
+        again = () if repeats is None else repeats[v]
         time = extended(own[v])
-        result[0, v] = time
-        inside = (frames >= time[0]) & (frames <= time[-1])
-        back = np.where(inside, np.interp(frames, time, frames), np.nan)
+        result[0, v] = shown(time, again)
+        there = meant(np.arange(count), again)
+        inside = (there >= time[0]) & (there <= time[-1])
+        back = np.where(inside, np.interp(there, time, frames), np.nan)
         result[v, 0] = extended(back)
     return result
 
