@@ -56,6 +56,7 @@ from src.utils.video import VideoReadError, probe_video_info, read_video_rgb
 from src.utils.video.gpu import GpuVideoUnavailable
 from src.utils.video.transcode import X264, Nvenc, copy_frames
 from src.utils.video.writer import save_video_rgb
+from tests.support.gpu_video import let_ffmpeg_use_the_gpu
 
 FPS = 30.0
 
@@ -328,6 +329,7 @@ class TestLensRemoval:
         """The lens and another size are no reason to take a detour over the CPU."""
         if encoder == "gpu":
             monkeypatch.delenv("CUDA_VISIBLE_DEVICES")
+            let_ffmpeg_use_the_gpu()
         monkeypatch.setattr(export, "_write_converted_video", pytest.fail)
         settings = export_settings(tmp_path, width=320, height=240, crf=10)
         infos = [probe_video_info(source.path) for source in project.sources]
@@ -405,7 +407,8 @@ class TestPictureSizes:
 
     @pytest.mark.parametrize(
         ("size", "converted"),
-        [((96, 72), False), ((128, 96), False), ((256, 192), True)],
+        # Enlarged this much, the edges and the first centres are 0.8 pixels apart.
+        [((48, 36), False), ((128, 96), False), ((256, 192), True)],
         ids=["enlarged", "only borders", "reduced"],
     )
     def test_borders_and_scale_are_those_of_the_manifest(
@@ -427,7 +430,7 @@ class TestPictureSizes:
         assert (columns.mean(), rows.mean()) == pytest.approx(expected, abs=0.3)
         left, right = fit["pad_x"], fit["pad_x"] + fit["scaled_width"]
         assert picture[:, : left - 2].max() < 8 and picture[:, right + 2 :].max() < 8
-        # The cubic kernel darkens the gray (90) next to the white square a little.
+        # The cubic kernel darkens the gray (90) next to the white square.
         assert picture[4:-4, left + 2 : right - 2].min() > 60
 
 

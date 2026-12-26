@@ -20,7 +20,7 @@ import av
 
 # Measured on an RTX 5060 Ti for H.264 of 1920x1080, decoded and encoded without B-frames:
 # 0.39 GiB for three videos at once, 0.45 GiB for four. Larger pictures need more, and so
-# do those that src.utils.video.resample draws anew: 0.55 GiB for three, 0.68 GiB for four.
+# do those that src.utils.video.resample draws anew: 0.52 GiB for three, 0.65 GiB for four.
 CONTEXT_MIB = 200
 VIDEO_MIB = 70
 REDRAWN_VIDEO_MIB = 130

@@ -56,7 +56,7 @@ from src.utils.video import (
     probe_video_info,
 )
 from src.utils.video.gpu import GpuVideoUnavailable, reserve_gpu_video
-from src.utils.video.resample import Resampling
+from src.utils.video.resample import Resampling, release_unused_gpu_memory
 from src.utils.video.transcode import X264, Nvenc, PictureNotPlain, copy_frames
 
 LOGGER = logging.getLogger(__name__)
@@ -525,7 +525,11 @@ def encode_clip(
             redrawn = any(_is_redrawn(camera, plan) for camera in plan.cameras)
             pixels = plan.width * plan.height
             with reserve_gpu_video(cameras, pixels=pixels, redrawn=redrawn) as at_once:
-                encode(Nvenc(min(crf + CQ_ABOVE_CRF, 51)), at_once, on_progress)
+                try:
+                    encode(Nvenc(min(crf + CQ_ABOVE_CRF, 51)), at_once, on_progress)
+                finally:
+                    if redrawn:
+                        release_unused_gpu_memory()
         except (GpuVideoUnavailable, av.FFmpegError) as error:
             if encoder == "gpu":
                 raise

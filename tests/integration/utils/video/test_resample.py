@@ -1,6 +1,5 @@
 """New pictures show the stored one at the chosen positions, in brightness and colour."""
 
-import ctypes
 from collections.abc import Callable
 
 import numpy as np
@@ -9,7 +8,7 @@ import torch
 from av.video.frame import VideoFrame
 from av.video.reformatter import ColorRange, Colorspace
 
-from src.utils.video.gpu import GpuVideoMemoryTaken
+from src.utils.video.gpu import GpuVideoMemoryTaken, GpuVideoUnavailable
 from src.utils.video.resample import CpuResampler, GpuResampler, Resampling
 
 WIDTH, HEIGHT = 64, 48
@@ -25,9 +24,6 @@ def interleaved(planes: Planes) -> tuple[np.ndarray, np.ndarray]:
 
 
 def on_gpu(planes: Planes, _: str) -> VideoFrame:
-    # Waiting threads sleep. FFmpeg sets this for the GPU, or refuses it if torch was first.
-    assert ctypes.CDLL("libcuda.so.1").cuInit(0) == 0
-    assert ctypes.CDLL("libcuda.so.1").cuDevicePrimaryCtxSetFlags_v2(0, 4) == 0
     copies = [torch.from_numpy(plane).cuda() for plane in interleaved(planes)]
     return VideoFrame.from_dlpack(tuple(c.__dlpack__() for c in copies), "nv12")
 
@@ -143,12 +139,58 @@ def test_a_table_that_does_not_describe_a_picture_is_refused(positions: np.ndarr
         Resampling(positions)
 
 
-def test_a_full_gpu_is_told_apart_from_a_broken_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The caller can wait or take the CPU."""
+@pytest.mark.parametrize(("resampler", "store"), DEVICES)
+def test_black_does_not_shine_through_to_the_edge_of_an_enlarged_picture(
+    resampler: Resampler, store: Store
+) -> None:
+    """The edges of the pictures meet, so the first new pixels lie before the first centre."""
+    stored: Planes = (
+        np.full((HEIGHT, WIDTH), 200, np.uint8),
+        np.full((HEIGHT // 2, WIDTH // 2), 90, np.uint8),
+        np.full((HEIGHT // 2, WIDTH // 2), 170, np.uint8),
+    )
+    border = 8
+    positions = (grid(4 * WIDTH + 2 * border, 4 * HEIGHT + 2 * border) - border + 0.5) / 4 - 0.5
+    drawn = read(resampler(Resampling(positions.astype(np.float32)))(store(stored, "yuv420p")))
+    for plane, inside, black, part in zip(drawn, (200, 90, 170), (16, 128, 128), (1, 2, 2), strict=True):
+        edge = border // part
+        assert (plane[edge:-edge, edge:-edge] == inside).all()
+        plane[edge:-edge, edge:-edge] = black
+        assert (plane == black).all()
 
-    def no_room(*_: object) -> None:
-        raise torch.OutOfMemoryError("CUDA out of memory")
 
-    monkeypatch.setattr(GpuResampler, "_load_grids", no_room)
-    with pytest.raises(GpuVideoMemoryTaken, match="空きメモリ"):
+@pytest.mark.parametrize(
+    ("error", "expected", "reason"),
+    [
+        (torch.OutOfMemoryError("CUDA out of memory"), GpuVideoMemoryTaken, "空きメモリ"),
+        # What the driver says when it needs memory that torch did not ask for.
+        (torch.AcceleratorError("CUDA error: out of memory", 2), GpuVideoMemoryTaken, "空きメモリ"),
+        (torch.AcceleratorError("CUDA error: unknown error", 999), GpuVideoUnavailable, "unknown"),
+        (AssertionError("Torch not compiled with CUDA enabled"), GpuVideoUnavailable, "compiled"),
+        (RuntimeError("No CUDA GPUs are available"), GpuVideoUnavailable, "No CUDA GPUs"),
+    ],
+    ids=["full", "full for the driver", "broken", "torch without CUDA", "torch without GPU"],
+)
+def test_a_full_gpu_is_told_apart_from_one_that_cannot_draw(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, expected: type[Exception], reason: str
+) -> None:
+    """The caller waits for a full one, and otherwise takes the CPU or stops."""
+
+    def fail() -> None:
+        raise error
+
+    monkeypatch.setattr(torch.cuda, "init", fail)
+    with pytest.raises(GpuVideoUnavailable, match=reason) as caught:
+        GpuResampler(Resampling(grid()))(planar(sloping_picture(), "yuv420p"))
+    assert type(caught.value) is expected
+
+
+def test_a_mistake_in_the_program_is_not_taken_for_a_missing_gpu(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*_: object) -> None:
+        raise RuntimeError("The size of tensor a must match the size of tensor b")
+
+    monkeypatch.setattr(GpuResampler, "_load_tables", fail)
+    with pytest.raises(RuntimeError, match="must match"):
         GpuResampler(Resampling(grid()))(planar(sloping_picture(), "yuv420p"))
