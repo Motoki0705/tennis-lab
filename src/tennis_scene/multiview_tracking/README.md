@@ -51,7 +51,7 @@
 | `frame_competing`, `frame_gap`, `frame_ambiguous` | `S`。Cのフレーム内割当の競合・相対差・接戦 |
 | `temporal_margin`, `id_ambiguous` | `S`。連結を除いた場合の損失と、連結の曖昧さ。数値がなければ `-1`。新規連結の未確定marginは `(-1, true)`、比較対象がない行は `(-1, false)`。遮蔽行には再出現リンクの値を入れる |
 | `end_frames`, `end_reasons` | `K`。IDごとに末尾実測の次のフレーム。終了理由の観察期間は時間窓の欠測上限で、期間を満たす場合は `DISAPPEARED=1`、clipが先に終われば `CLIP_BOUNDARY=2` |
-| `selection` | 人数設定、必要滞在数、ID別の観測数・領域内数・側別数・アレー内数・移動量・順位スコア・採否理由。採用IDは `selected_track_ids` |
+| `selection` | 人数設定（両側で違うときは `uneven_sides` に `y<0`・`y>0` の順）、必要滞在数、ID別の観測数・領域内数・側別数・アレー内数・移動量・順位スコア・採否理由。採用IDは `selected_track_ids` |
 
 記述子の `provenance.config.fragment_integration` が統合設定、`provenance.slot_solver` がソルバ診断です。 `provenance.observation_reassignment` v1は、各区間の元tracklet ID・元候補の通し番号・時間範囲・出力ID・枠への採否、固定核、重複仮説と排他制約を保存します。read時に区間の来歴と実測候補の対応を検査します。選外の実測候補も全て個別に保持します。
 

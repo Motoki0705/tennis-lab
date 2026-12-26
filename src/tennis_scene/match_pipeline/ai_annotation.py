@@ -17,9 +17,9 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
-from typing import Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 
-from pydantic import ConfigDict, Field, ValidationError
+from pydantic import AfterValidator, ConfigDict, Field, ValidationError
 
 from src.tasks.base.annotation.contracts import Document, canonical_bytes
 from src.tasks.base.annotation.telemetry.contracts import Usage
@@ -43,6 +43,7 @@ from src.tennis_scene.ball_positions import (
 )
 from src.tennis_scene.human_annotation.project import ClipScore
 from src.tennis_scene.match_layout import MatchLayout, camera_filename
+from src.tennis_scene.multiview_tracking.schema import PlayersPerSide, players_document
 from src.tennis_scene.pipeline.imports.external_ball_geometry import (
     PreparedBallGeometry,
 )
@@ -109,7 +110,8 @@ class ClipFacts(Document):
     width: int = Field(gt=0)
     height: int = Field(gt=0)
     cameras: dict[str, str]
-    players_per_side: Literal[1, 2]
+    # Two counts, at y < 0 and y > 0, only for an imported annotation of a drill.
+    players_per_side: Annotated[int | list[int], AfterValidator(players_document)]
 
 
 class BallFrame(Document):
@@ -840,7 +842,9 @@ def _codex_command(binary: str, worker: WorkerDecision) -> list[str]:
     ]
 
 
-def clip_facts(clip: PreparedDatasetClip, players_per_side: Literal[1, 2]) -> ClipFacts:
+def clip_facts(
+    clip: PreparedDatasetClip, players_per_side: PlayersPerSide
+) -> ClipFacts:
     source = clip.media.source
     return ClipFacts(
         clip=clip.inputs.record.clip_name,
@@ -851,7 +855,7 @@ def clip_facts(clip: PreparedDatasetClip, players_per_side: Literal[1, 2]) -> Cl
         cameras={
             camera: f"media/{camera_filename(camera)}" for camera in source.camera_ids
         },
-        players_per_side=players_per_side,
+        players_per_side=players_document(players_per_side),
     )
 
 

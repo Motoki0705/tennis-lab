@@ -8,7 +8,7 @@ import logging
 import os
 import shutil
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from functools import partial
@@ -34,6 +34,11 @@ from src.tennis_scene.camera_clock import CameraClock
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.human_annotation.export import ExportSettings
 from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.multiview_tracking.schema import (
+    PlayersPerSide,
+    players_document,
+    side_players,
+)
 from src.tennis_scene.pipeline.imports.external_ball_geometry import (
     PinnedBallCourt,
     read_prepared_geometry,
@@ -219,6 +224,35 @@ def _workspace(source: MatchLayout, destination: MatchLayout) -> Path:
     return workspace
 
 
+def players_argument(value: str) -> PlayersPerSide:
+    """``2``, or ``1:2`` for one player at y < 0 and two at y > 0."""
+    counts = [int(part) for part in value.split(":")]
+    players: PlayersPerSide = counts[0] if len(counts) == 1 else counts
+    side_players(players)
+    return players
+
+
+def clip_players_argument(value: str) -> tuple[str, PlayersPerSide]:
+    name, separator, players = value.partition("=")
+    if not name or not separator:
+        raise ValueError(f"Expected CLIP_NAME=PLAYERS, not {value!r}")
+    return name, players_argument(players)
+
+
+def players_of_clips(
+    names: Sequence[str],
+    players_per_side: PlayersPerSide,
+    clip_players: Sequence[tuple[str, PlayersPerSide]],
+) -> dict[str, PlayersPerSide]:
+    """The number of players in every clip: the match's, or the clip's own."""
+    own = dict(clip_players)
+    if len(own) != len(clip_players) or not own.keys() <= set(names):
+        raise ValueError(
+            f"--clip-players must name selected clips once: {[name for name, _ in clip_players]}"
+        )
+    return {name: own.get(name, players_per_side) for name in names}
+
+
 def _run(
     args: argparse.Namespace,
     *,
@@ -286,10 +320,14 @@ def _run(
             additional_runtime=python_runtime_paths(),
         )
     implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
-    reconstruction_identity = {
+    reconstruction_identity: dict[str, Any] = {
         "models": match_model_identity(runtime),
-        "players_per_side": args.players_per_side,
+        "players_per_side": players_document(args.players_per_side),
     }
+    if args.clip_players:
+        reconstruction_identity["clip_players"] = {
+            name: players_document(players) for name, players in args.clip_players
+        }
     if extension_path is not None:
         reconstruction_identity["dino_extension_sha256"] = dual_sha256(extension_path)
 
@@ -309,6 +347,7 @@ def _run(
                 "Output already contains files without a match build receipt"
             )
         names = [clip.clip_key for clip in project.clips]
+        players = players_of_clips(names, args.players_per_side, args.clip_players)
         carried = (
             CarriedMatch.open(source, fingerprints, names) if args.rebuild else None
         )
@@ -417,7 +456,7 @@ def _run(
                             output,
                             clip,
                             annotation_dir,
-                            players_per_side=args.players_per_side,
+                            players_per_side=players[clip.inputs.record.clip_name],
                         ),
                     )
                 )
@@ -516,7 +555,7 @@ def _run(
                 "tracking",
                 candidates_and_tracks,
                 {
-                    name: (clip, pinned, clocks[name], args.players_per_side)
+                    name: (clip, pinned, clocks[name], players[name])
                     for name, clip in by_name.items()
                 },
             )
@@ -544,7 +583,9 @@ def _run(
             GPUStage.TRACKED_SCENES,
             clips,
             geometry=geometry_refs,
-            players_per_side=args.players_per_side,
+            players_per_side={
+                name: players_document(players[name]) for name in by_name
+            },
         )
         with ClipStages(state, args.clip_workers) as clip_stages:
             clip_stages.run(
@@ -643,7 +684,22 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="New match directory with the same match ID",
     )
-    parser.add_argument("--players-per-side", type=int, choices=(1, 2), required=True)
+    parser.add_argument(
+        "--players-per-side",
+        type=players_argument,
+        metavar="N|N:M",
+        required=True,
+        help="1 for singles, 2 for doubles. N:M for a drill with N players on the "
+        "side of the reference camera and M on the other side (needs --annotations)",
+    )
+    parser.add_argument(
+        "--clip-players",
+        type=clip_players_argument,
+        action="append",
+        default=[],
+        metavar="CLIP_NAME=N|N:M",
+        help="The players per side of one clip that differs from the match",
+    )
     parser.add_argument(
         "--clip",
         action="append",
@@ -744,6 +800,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(
             "--annotation-parallel, --clip-workers and --gpu-processes must be positive"
         )
+    if (
+        args.annotations is None
+        and not args.rebuild
+        and (args.clip_players or not isinstance(args.players_per_side, int))
+    ):
+        parser.error("Different players per side or clip require --annotations")
     if args.rebuild and args.annotations is not None:
         parser.error("--rebuild already keeps the annotations of the published match")
     for option, saved in (

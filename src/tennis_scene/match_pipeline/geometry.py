@@ -496,7 +496,8 @@ def build_camera_clock(
         ]
         if any(clock != clocks[0] for clock in clocks):
             raise ValueError("The clips were exported with different camera offsets")
-        return _save_camera_clock(match, clocks[0])
+        if clocks[0] is not None:
+            return _save_camera_clock(match, clocks[0])
     rows = []
     for clip in clips:
         name, inputs = clip.inputs.record.clip_name, clip.inputs
