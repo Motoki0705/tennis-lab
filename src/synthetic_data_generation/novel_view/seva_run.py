@@ -1,0 +1,216 @@
+"""Run SEVA v1.1 on one reference at a time, using the pinned upstream sampler."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import subprocess
+import sys
+import time
+from importlib import import_module, metadata
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+from PIL import Image
+from torch import Tensor
+
+SEVA_COMMIT = "fe19948e9b7bea261ab2db780a59656131404a83"
+WIDTH, HEIGHT = 1024, 576
+SEED, STEPS = 42, 50
+
+
+def inputs_for_seva(folder: Path) -> tuple[Tensor, Tensor, Tensor, float]:
+    spec = json.loads((folder / "scene.json").read_text())
+    (ref,) = spec["contexts"]
+    (target,) = spec["targets"]
+    if (
+        spec["convention"] != "opencv"
+        or ref["image"] != "reference.png"
+        or target["size"] != [WIDTH, HEIGHT]
+        or "image" in target
+    ):
+        raise ValueError("Unexpected camera convention or target input")
+    with Image.open(folder / "reference.png") as image:
+        if image.size != (WIDTH, HEIGHT) or image.mode != "RGB":
+            raise ValueError("Unexpected reference size or channels")
+        rgb = torch.from_numpy(np.array(image)).permute(2, 0, 1).float() / 255 * 2 - 1
+    images = torch.stack((rgb, torch.ones_like(rgb)))
+    k = torch.tensor([ref["K"], target["K"]], dtype=torch.float32)
+    k[:, 0] /= WIDTH
+    k[:, 1] /= HEIGHT
+    poses = torch.tensor([ref["c2w"], target["c2w"]], dtype=torch.float32)[:, :3]
+    baseline = float(torch.linalg.vector_norm(poses[1, :, 3] - poses[0, :, 3]))
+    depth = float(ref["near_depth"])
+    if not (
+        math.isfinite(depth)
+        and depth > 0
+        and math.isfinite(baseline)
+        and baseline > 1e-4
+    ):
+        raise ValueError("Need a finite positive reference depth and camera baseline")
+    # Upstream divides by half the baseline for two views. Our scale fixes one
+    # depth unit at two model units, independent of how far the camera moved.
+    return images, poses, k, baseline / depth
+
+
+def target_rgb(samples: Tensor) -> Image.Image:
+    if samples.shape != (2, 3, HEIGHT, WIDTH) or not torch.isfinite(samples[1]).all():
+        raise ValueError("Expected one finite target after the reference")
+    pixels = (
+        (((samples[1].detach().cpu().permute(1, 2, 0) + 1) / 2) * 255)
+        .clamp(0, 255)
+        .byte()
+        .numpy()
+    )
+    if not np.any(pixels != pixels[0, 0]):
+        raise ValueError("Generated a constant target")
+    return Image.fromarray(pixels)
+
+
+def fetch_weights(root: Path) -> None:
+    assets = json.loads(Path(__file__).with_name("seva_assets.json").read_text())
+    for name, asset in assets.items():
+        location = root / name
+        location.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [
+                ".agents/skills/tennis-drive/scripts/drive.py",
+                "download",
+                asset["drive"],
+                str(location),
+            ],
+            check=True,
+        )
+        with location.open("rb") as handle:
+            if (
+                location.stat().st_size != asset["size"]
+                or hashlib.file_digest(handle, "sha256").hexdigest() != asset["sha256"]
+            ):
+                raise ValueError(f"Invalid weight file {name}")
+
+
+def patch_source(root: Path, weights: Path) -> None:
+    """On a disposable checkout, bind exact local weights and omit UI-only annotations."""
+    commit = subprocess.check_output(
+        ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+    ).strip()
+    if commit != SEVA_COMMIT:
+        raise ValueError("Different upstream SEVA version")
+    changes = {
+        "modules/autoencoder.py": (
+            '"stabilityai/stable-diffusion-2-1-base"',
+            repr(str(weights / "sd21")),
+        ),
+        "modules/conditioner.py": (
+            'pretrained="laion2b_s32b_b79k"',
+            f"pretrained={str(weights / 'open_clip_model.safetensors')!r}",
+        ),
+        "sampling.py": ("import gradio as gr\n", ""),
+    }
+    for relative, (old, new) in changes.items():
+        path = root / "seva" / relative
+        source = path.read_text()
+        if source.count(old) != 1:
+            raise ValueError(f"Unexpected upstream source in {relative}")
+        if relative == "sampling.py":
+            source = "from __future__ import annotations\n" + source
+        path.write_text(source.replace(old, new))
+
+
+def initialize(weights: Path) -> tuple[Any, ...]:
+    api = import_module("seva.eval")
+    model = import_module("seva.model")
+    with torch.device("meta"):
+        net = model.Seva(model.SevaParams())
+    state = import_module("safetensors.torch").load_file(
+        str(weights / "modelv1.1.safetensors"), device="cpu"
+    )
+    net.load_state_dict(state, strict=True, assign=True)
+    api.set_lowvram_mode(True)
+    autoencoder = import_module("seva.modules.autoencoder").AutoEncoder(chunk_size=1)
+    conditioner = import_module("seva.modules.conditioner").CLIPConditioner()
+    denoiser = import_module("seva.sampling").DiscreteDenoiser(
+        num_idx=1000, device="cuda"
+    )
+    return api, model.SGMWrapper(net.eval()), autoencoder, conditioner, denoiser
+
+
+def generate(folder: Path, components: tuple[Any, ...]) -> tuple[Image.Image, float]:
+    api, model, ae, clip, denoiser = components
+    images, poses, k, scale = inputs_for_seva(folder)
+    api.seed_everything(SEED)
+    conditions = api.get_value_dict(images, [0], poses, k, [0, 1], poses, scale)
+    if conditions["cond_frames_mask"].tolist() != [True, False]:
+        raise ValueError("Invalid conditioning mask")
+    (sampler,) = api.create_samplers(1, denoiser.discretization, [2], STEPS, 1.2)
+    samples = api.do_sample(
+        model, ae, clip, denoiser, sampler, conditions, HEIGHT, WIDTH, 4, 8, 2, 2.0
+    )
+    return target_rgb(samples), scale
+
+
+def run(work: Path, output: Path) -> None:
+    if torch.cuda.get_device_name() != "NVIDIA L4":
+        raise RuntimeError("Only L4 was approved")
+    output.mkdir(parents=True, exist_ok=True)
+    assets = work / "weights"
+    root = work / "upstream"
+    fetch_weights(assets)
+    patch_source(root, assets)
+    sys.path.insert(0, str(root))
+    start = time.monotonic()
+    components = initialize(assets)
+    torch.cuda.synchronize()
+    info = {
+        "seed": SEED,
+        "steps": STEPS,
+        "cfg": 2.0,
+        "cfg_min": 1.2,
+        "commit": SEVA_COMMIT,
+        "load_seconds": time.monotonic() - start,
+        "gpu": torch.cuda.get_device_name(),
+        "packages": {
+            name: metadata.version(name)
+            for name in (
+                "torch",
+                "torchvision",
+                "diffusers",
+                "open-clip-torch",
+                "kornia",
+                "safetensors",
+            )
+        },
+    }
+    (output / "run.json").write_text(json.dumps(info, indent=2))
+    for folder in sorted((work / "inputs").iterdir()):
+        target = output / f"{folder.name}.png"
+        if target.exists():
+            raise FileExistsError(target)
+        torch.cuda.reset_peak_memory_stats()
+        start = time.monotonic()
+        image, scale = generate(folder, components)
+        torch.cuda.synchronize()
+        result = {
+            "id": folder.name,
+            "seconds": time.monotonic() - start,
+            "scale": scale,
+            "peak_bytes": torch.cuda.max_memory_allocated(),
+            "reserved_bytes": torch.cuda.max_memory_reserved(),
+        }
+        tmp = target.with_suffix(".part")
+        image.save(tmp, format="PNG")
+        tmp.replace(target)
+        (output / f"{folder.name}.json").write_text(json.dumps(result, indent=2))
+        print(json.dumps(result), flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("work", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    run(args.work.resolve(), args.output)

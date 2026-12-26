@@ -23,3 +23,12 @@
 ## L4 の割り当てと検査
 
 - 初回の `i5058-rays-01` は 2026-12-26 14時23分40秒〜14時25分09秒（日本時間）。空きがなく `start` は終了コード4。割り当て・ジョブ投入とも0件、解放確認時の稼働 VM は0台、残高変化なし。生成要求も0件なので精度集計の対象外。
+- 2回目の `i5058-rays-02` は 14時28分21秒に開始。Colab のセッション記録で確保は15時59分04秒、解放は16時00分13秒。初期設定中の SSH 接続エラーで検査ジョブは未投入。解放後は稼働 VM 0台。空き待ち約91分を GPU 利用時間には計上しない。
+
+## E001 の重みとカメラ変換
+
+[SEVA v1.1](https://huggingface.co/stabilityai/stable-virtual-camera) の重みを取得した。最初の Xet 転送では 402,431,141 bytes 以降の保存が1時間以上進まず、途中まで取得した内容を使って HTTPS の範囲指定で再開した。5,056,009,640 bytes の SHA-256 は配布元と一致。公式実装の全1,146テンソルのキーと形状が一致し、非公開 Drive への転送後にも照合できた。重みそのものは Git に含めない。
+
+[旧 VAE の取得先](https://github.com/Stability-AI/stable-virtual-camera/issues/92) は HTTP 404 だった。[sd2-community](https://huggingface.co/sd2-community/stable-diffusion-2-1-base)、[Manojb](https://huggingface.co/Manojb/stable-diffusion-2-1-base)、[LanguageMachines](https://huggingface.co/LanguageMachines/stable-diffusion-2-1-base) の保存版で VAE の重みの SHA-256 と設定の Git blob ID が一致した。元配布先との直接照合はできないため、取得元を [sd2-community の固定版](../../../src/synthetic_data_generation/novel_view/seva_assets.json) として明示する。
+
+CPU 上で公式 `get_value_dict` に全8組を渡し、参照だけが観測済み、両カメラが有効、光線の形状が 2 × 6 × 72 × 128 で全値が有限、正規化後のカメラ間距離が指定倍率の2倍であることを確認した。倍率は0.1019〜0.3189。モデルの推論は未実施。

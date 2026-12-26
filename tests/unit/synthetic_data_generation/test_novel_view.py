@@ -1,5 +1,8 @@
 """Prevent leakage of validation targets and changes in camera convention."""
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -78,3 +81,47 @@ def test_ray_moment_distinguishes_translation_from_rotation() -> None:
         grid[0, 1],
         torch.tensor([0.0, 1.0, 1.0, 0.0, 0.0, 0.0], dtype=torch.float64) / 2**0.5,
     )
+
+
+def test_seva_single_reference_keeps_relative_distance_and_masks_target(
+    tmp_path: Path,
+) -> None:
+    from PIL import Image
+
+    from src.synthetic_data_generation.novel_view.seva_run import inputs_for_seva
+
+    source = np.eye(4)
+    target = np.eye(4)
+    target[:3, 3] = [3, 4, 0]
+    k = [[512, 0, 512], [0, 144, 288], [0, 0, 1]]
+    ref = {"image": "reference.png", "K": k, "c2w": source.tolist(), "near_depth": 20}
+    dest = {"K": k, "c2w": target.tolist(), "size": [1024, 576]}
+    spec = {"convention": "opencv", "contexts": [ref], "targets": [dest]}
+    Image.new("RGB", (1024, 576), "red").save(tmp_path / "reference.png")
+    Image.new("RGB", (1024, 576), "black").save(tmp_path / "target.png")
+    (tmp_path / "scene.json").write_text(json.dumps(spec))
+    images, poses, intrinsics, scale = inputs_for_seva(tmp_path)
+    assert scale == pytest.approx(0.25)
+    assert poses[1, :, 3].tolist() == [3, 4, 0]
+    assert images[0, :, 0, 0].tolist() == [1, -1, -1]
+    assert images[1].min().item() == 1
+    assert intrinsics[1].tolist() == [[0.5, 0, 0.5], [0, 0.25, 0.5], [0, 0, 1]]
+    dest["c2w"] = ref["c2w"]
+    (tmp_path / "scene.json").write_text(json.dumps(spec))
+    with pytest.raises(ValueError, match="baseline"):
+        inputs_for_seva(tmp_path)
+
+
+def test_rgb_export_rejects_unusable_samples() -> None:
+    import torch
+
+    from src.synthetic_data_generation.novel_view.seva_run import target_rgb
+
+    samples = torch.zeros(2, 3, 576, 1024)
+    with pytest.raises(ValueError, match="constant"):
+        target_rgb(samples)
+    samples[1, 0, 0, 0] = torch.nan
+    with pytest.raises(ValueError, match="finite"):
+        target_rgb(samples)
+    samples[1, 0, 0, 0] = 1.0
+    assert target_rgb(samples).getpixel((0, 0)) == (255, 127, 127)
