@@ -183,6 +183,7 @@ python -m $M.match_cameras --solved "$CALIBRATION" --output "$CAMERAS"          
 python -m $M.match_ball $IN --output "$BALLS"
 python -m $M.match_players boxes $IN --output "$BOXES"
 python -m $M.match_poses check $IN --model rtmpose-x --boxes "$BOXES"                        # 骨格のモデルが同じか。GPUなし、数秒
+# match_001 の骨格は TensorRT の ViTPose-H なので、--model vitpose-h --engines "$ENGINES"
 python -m $M.match_poses drawn $IN --model rtmpose-x --boxes "$BOXES" --output "$DRAWN"      # GPU
 python -m $M.match_players players $IN --boxes "$BOXES" --fills "$DRAWN" --output "$PLAYERS"
 python -m $M.match_poses bodies $IN --players "$PLAYERS" --output "$BODIES"                  # GPU

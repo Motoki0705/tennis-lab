@@ -12,8 +12,11 @@ back or not, as the last match of the views found them.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, replace
+from functools import partial
+from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
@@ -114,43 +117,68 @@ def locate(clip: MatchClip, path: Path, fills: filling.DrawnFiles) -> Row:
         frames=clip.views.source.num_frames,
         located=valid.any(-1).sum(1).tolist(),
         undecided=result.undecided.sum(1).tolist(),
+        disputed=result.disputed.sum((1, 2)).tolist(),
         middles=[int(m.valid.sum()) for m in result.middles],
         filled=result.filled.sum(1).tolist(),
         left_out=tracks,
     )
 
 
+def one(
+    clips: MatchClips, work: Work, output: Path, name: str
+) -> tuple[set[tuple[str, str]], Row | str]:
+    """The pose models and crops of one clip, and its row or why it failed."""
+    clip = clips.read(name)
+    poses = clip.views.poses
+    # Without registered scores no clip can pass.
+    model, _ = registered.joint_scores(p.model_identity for p in poses)
+    used = {(model, p.preprocessing_identity) for p in poses}
+    path = output / f"{name}.npz"
+    try:
+        found = work(clip, path)
+    except ValueError as error:
+        print("FAILED", f"{name}: {error}", flush=True)
+        return used, f"{name}: {error}"
+    print(name, *(f"{k}={v}" for k, v in found.items()), flush=True)
+    digests = dict(
+        sha256=file_sha256(path), observations_sha256=clip.observations_sha256
+    )
+    return used, dict(clip=name, per_side=clip.per_side, **digests, **found)
+
+
 def write(
-    clips: MatchClips, names: Sequence[str], output: Path, work: Work, record: Row
+    clips: MatchClips,
+    names: Sequence[str],
+    output: Path,
+    work: Work,
+    record: Row,
+    jobs: int = 1,
 ) -> None:
+    """``jobs`` processes share the clips. The result does not depend on them."""
     rows: list[Row] = []
     failed: list[str] = []
     used: set[tuple[str, str]] = set()
-    with publish(output) as pending:
-        for name in names:
-            clip = clips.read(name)
-            poses = clip.views.poses
-            # Without registered scores no clip can pass.
-            model, scores = registered.joint_scores(p.model_identity for p in poses)
-            used |= {(model, p.preprocessing_identity) for p in poses}
-            path = pending / f"{name}.npz"
-            try:
-                found = work(clip, path)
-            except ValueError as error:
-                # One run names every clip that needs a look. None is left out.
-                failed.append(f"{name}: {error}")
-                print("FAILED", failed[-1], flush=True)
-                continue
-            print(name, *(f"{k}={v}" for k, v in found.items()), flush=True)
-            digests = dict(
-                sha256=file_sha256(path), observations_sha256=clip.observations_sha256
-            )
-            rows.append(dict(clip=name, per_side=clip.per_side, **digests, **found))
+    with (
+        publish(output) as pending,
+        ProcessPoolExecutor(jobs, get_context("spawn")) as pool,
+    ):
+        each = partial(one, clips, work, pending)
+        done: Iterable[tuple[set[tuple[str, str]], Row | str]] = (
+            map(each, names) if jobs == 1 else pool.map(each, names)
+        )
+        for models, found in done:
+            used |= models
+            # One run names every clip that needs a look. None is left out.
+            if isinstance(found, str):
+                failed.append(found)
+            else:
+                rows.append(found)
         if failed:
             raise ValueError("Failed clips: " + "; ".join(failed))
         if len(used) != 1:
             raise ValueError("Expected one pose model and one crop for all the clips")
         ((model, crop),) = used
+        _, scores = registered.joint_scores([model])
         save_json(
             dict(
                 **record,
@@ -190,6 +218,7 @@ def main() -> None:
     parser.add_argument("--balls", type=Path, help="placed: from match_ball")
     parser.add_argument("--external", type=Path, default=PROJECT_ROOT / "third_party")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--jobs", type=int, default=1, help="boxes and players")
     args = parser.parse_args()
     needed = dict(
         boxes=[], players=["boxes", "fills"], placed=["players", "bodies", "balls"]
@@ -197,15 +226,18 @@ def main() -> None:
     for name in ("boxes", "fills", "players", "bodies", "balls"):
         if (getattr(args, name) is not None) != (name in needed):
             parser.error(f"{args.stage} needs exactly {needed}")
+    if args.stage == "placed" and args.jobs != 1:
+        parser.error("placed runs in one process")
     clips = match_clips.from_arguments(args)
     names = clips.select(args.clip)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     if args.stage == "boxes":
-        write(clips, names, args.output, draw, dict(version=fill_boxes.VERSION))
+        made = dict(version=fill_boxes.VERSION)
+        write(clips, names, args.output, draw, made, args.jobs)
         return
     if args.stage == "placed":
-        for made in (args.players, args.balls):
-            clips.same(made)
+        for stage in (args.players, args.balls):
+            clips.same(stage)
         placement.build(
             clips,
             args.players,
@@ -226,8 +258,9 @@ def main() -> None:
         clips,
         names,
         args.output,
-        lambda clip, path: locate(clip, path, fills),
+        partial(locate, fills=fills),
         dict(version=VERSION, centre_rule=asdict(middles.CENTRE), fills=used),
+        args.jobs,
     )
 
 

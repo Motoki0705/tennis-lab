@@ -52,9 +52,11 @@ from .players import read_selection
 
 
 def pipeline_runtime(
-    workspace: Path, external: Path, checkpoints: Path
+    workspace: Path, external: Path, checkpoints: Path, engines: Path | None = None
 ) -> PipelineRuntimeConfig:
     """RTMPose-X as a match build runs it, with the engines below ``checkpoints``."""
+    if engines is not None:
+        raise ValueError("The engines of rtmpose-x are those below the checkpoints")
     cfg = pipeline_config(
         workspace, workspace, external_assets=external, person_pose="rtmpose-x"
     )
@@ -65,8 +67,9 @@ def pipeline_runtime(
     )
 
 
-RUNTIMES: dict[str, Callable[[Path, Path, Path], PipelineRuntimeConfig]] = {
-    "vitpose-h": configuration,  # as for the Meiji-3 teacher, in PyTorch
+RUNTIMES: dict[str, Callable[..., PipelineRuntimeConfig]] = {
+    # As for the Meiji-3 teacher in PyTorch. Match_001 has it in TensorRT: --engines.
+    "vitpose-h": configuration,
     "rtmpose-x": pipeline_runtime,
 }
 
@@ -190,6 +193,9 @@ def main() -> None:
     parser.add_argument("--output", type=Path, help="all but check")
     parser.add_argument("--external", type=Path, default=PROJECT_ROOT / "third_party")
     parser.add_argument("--checkpoints", type=Path, default=PROJECT_ROOT / "ckpt")
+    parser.add_argument(
+        "--engines", type=Path, help="vitpose-h: TensorRT bundles, as in people.py"
+    )
     args = parser.parse_args()
     needed = dict(
         all=["model", "output"],
@@ -202,6 +208,8 @@ def main() -> None:
             parser.error(f"{args.stage} needs exactly {needed[args.stage]}")
     if args.stage == "all" and args.poses is not None:
         parser.error("all reads the detections of the match, not other skeletons")
+    if args.engines is not None and args.model != "vitpose-h":
+        parser.error("--engines belongs to vitpose-h")
     if args.stage in ("check", "drawn") and args.clip:
         parser.error(f"{args.stage} reads the clips of --boxes")
     cv2.setNumThreads(THREADS)
@@ -211,7 +219,7 @@ def main() -> None:
         # The models are only described, so their workspace stays empty.
         with TemporaryDirectory() as workspace:
             places = (Path(workspace), args.external, args.checkpoints)
-            people = RUNTIMES[args.model](*places).people
+            people = RUNTIMES[args.model](*places, args.engines).people
             check(clips, args.boxes, PersonPoseFeaturesModule(people))
         return
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -227,7 +235,8 @@ def main() -> None:
             players_sha256=digest,
         )
         return
-    module = PersonPoseFeaturesModule(RUNTIMES[args.model](*places).people)
+    runtime = RUNTIMES[args.model](*places, args.engines)
+    module = PersonPoseFeaturesModule(runtime.people)
     with (
         InferenceRuntime({"pose": module.model_specs()}) as inference,
         inference.node("pose") as models,

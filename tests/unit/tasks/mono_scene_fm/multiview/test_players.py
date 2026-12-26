@@ -1,12 +1,17 @@
 """Times between two frames of the same player. Gaps stay gaps."""
 
+from types import SimpleNamespace
+from typing import Any, cast
+
 import numpy as np
 import pytest
 
 from src.tasks.mono_scene_fm.multiview.filling import together
 from src.tasks.mono_scene_fm.multiview.players import (
     at_instants,
+    by_owner,
     on_own_clocks,
+    on_own_frames,
     same_players,
     whole_shifts,
 )
@@ -56,6 +61,23 @@ def test_players_of_one_side_keep_their_places_between_two_matches() -> None:
     assert same_players(np.full((2, 2, 5), -1), like[:2], (1, 1)) == [0, 1]
     with pytest.raises(ValueError, match="told apart"):
         same_players(np.full((4, 2, 5), -1), like, (2, 2))
+
+
+def test_a_detection_that_both_passes_dispute_is_found() -> None:
+    # Two players in every frame of two views. Row 2t is of player 0, 2t+1 of player 1.
+    owners = [np.tile([0, 1], 40)] * 2
+    frame = np.arange(40)
+    rows = np.stack([[2 * frame + 1] * 2, [2 * frame] * 2])
+    order, taken = by_owner(cast(Any, SimpleNamespace(source_rows=rows)), owners)
+    assert order == [1, 0] and not taken.any()
+    rows[0, 1, 7], rows[1, 1, 7] = 14, -1  # player 1 got the detection of player 0
+    order, taken = by_owner(cast(Any, SimpleNamespace(source_rows=rows)), owners)
+    assert order == [1, 0] and np.argwhere(taken).tolist() == [[0, 1, 7]]
+    own = on_own_frames(taken, np.stack([frame, frame - 0.4]))
+    assert np.argwhere(own).tolist() == [[0, 1, 6], [0, 1, 7]]
+    rows[:, :, 30:] = rows[::-1, :, 30:]  # two players were exchanged
+    with pytest.raises(ValueError, match="passes disagree"):
+        by_owner(cast(Any, SimpleNamespace(source_rows=rows)), owners)
 
 
 def test_a_detection_is_not_given_to_two_players() -> None:

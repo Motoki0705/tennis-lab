@@ -75,6 +75,7 @@ VERSION = "meiji3-players-v5"
 PER_SIDE = (1, 1)  # players of Meiji-3 on the -Y and on the +Y side, in this order
 PLAYERS = sum(PER_SIDE)
 CROPS = FeatureConfig(bbox_enlarge=1.2)
+DISPUTED = 0.05  # share of a player's frames in which the two passes may disagree
 MAX_FRAMES = 2048
 Rows: TypeAlias = NDArray[np.int64]
 
@@ -99,7 +100,8 @@ class Tracked:
     certain, and the body model gets the picture without them.
 
     The rest is on cam0's clock. ``undecided`` [player,frame] has no joints. ``filled``
-    [player,frame] reads a skeleton that ``added`` put in.
+    [player,frame] reads a skeleton that ``added`` put in. ``disputed``, on the clock of
+    ``rows``, are the detections that went to two players, so that nobody has them.
     """
 
     people: PlayerInputs
@@ -111,6 +113,7 @@ class Tracked:
     middles: tuple[middles.Middles, ...]
     added: filling.Filled | None
     filled: NDArray[np.bool_]
+    disputed: NDArray[np.bool_]
     pose_model: str
     scores: JointScores
 
@@ -363,6 +366,18 @@ def reading(
     return result
 
 
+def on_own_frames(
+    marked: NDArray[np.bool_], view_frame: NDArray[np.float64]
+) -> NDArray[np.bool_]:
+    """[player,view,frame of cam0] -> [player,view,own frame]: the detections read."""
+    result: NDArray[np.bool_] = np.zeros_like(marked)
+    player, view, frame = np.nonzero(marked)
+    for f in (np.floor, np.ceil):
+        own = f(view_frame[view, frame]).astype(np.int64)
+        result[player, view, own] = True
+    return result
+
+
 def joints_at(
     rows: Rows, keypoints: NDArray[np.float32], time: NDArray[np.float64]
 ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
@@ -413,16 +428,33 @@ def synchronize(
     return tuple(detections), tuple(poses), owners
 
 
-def order_by_owner(people: PlayerInputs, owners: Sequence[Rows]) -> list[int]:
-    """The place in ``people`` of every player that ``owners`` [view][row] names."""
-    names = [
-        {int(p) for own, r in zip(owners, rows, strict=True) for p in own[r[r >= 0]]}
-        for rows in people.source_rows
-    ]
-    expected = [{player} for player in range(len(names))]
-    if any(name not in names for name in expected):
+def by_owner(
+    people: PlayerInputs, owners: Sequence[Rows]
+) -> tuple[list[int], NDArray[np.bool_]]:
+    """The place in ``people`` of every player that ``owners`` [view][row] names, and
+    the detections [player,view,frame] of ``owners`` that went to somebody else.
+
+    That happens where two players cover each other in one picture. More of it means
+    that two players were exchanged, and nothing here can tell who is who.
+    """
+    count = len(people.source_rows)
+    taken: NDArray[np.bool_] = np.zeros(people.source_rows.shape, np.bool_)
+    names = []
+    for rows in people.source_rows:
+        owner: Rows = np.full(rows.shape, -1, np.int64)
+        for own, r, of in zip(owners, rows, owner, strict=True):
+            of[r >= 0] = own[r[r >= 0]]
+        seen = owner >= 0
+        name = int(np.bincount(owner[seen], minlength=count).argmax())
+        other = seen & (owner != name)
+        if other.any(0).sum() > DISPUTED * seen.any(0).sum():
+            raise ValueError("The two passes disagree")
+        view, frame = np.nonzero(other)
+        taken[owner[view, frame], view, frame] = True
+        names.append(name)
+    if sorted(names) != list(range(count)):
         raise ValueError("The two passes disagree")
-    return [names.index(name) for name in expected]
+    return [names.index(player) for player in range(count)], taken
 
 
 def without(
@@ -471,6 +503,54 @@ def locate(
     sides = handedness.consistent(views, chosen, shift, rule)
     views = sides.views
     rows = identify(views, view_frame, per_side, join, chosen)
+    disputed = np.zeros_like(rows, np.bool_)
+    while True:
+        result = _second_pass(views, rows, sides, view_frame, scores, per_side, join)
+        order, taken = by_owner(result.people, result.owners)
+        if not taken.any():
+            break
+        # The two passes give such a detection to different players. Nobody keeps it.
+        disputed |= (rows >= 0) & on_own_frames(taken, view_frame)
+        rows = np.where(disputed, -1, rows)
+    filled = np.zeros_like(result.undecided)
+    if added is not None:
+        put = (added.source > 0) | (filling.origin(rows, added)[2] > 0)
+        filled = np.any(reading(put, view_frame), axis=1)
+    return Tracked(
+        without(result.people, order, result.undecided),
+        order,
+        rows,
+        sides,
+        result.untold,
+        result.undecided,
+        result.middles,
+        added,
+        filled,
+        disputed,
+        model,
+        scores,
+    )
+
+
+@dataclass(frozen=True)
+class _Second:
+    people: PlayerInputs
+    owners: list[Rows]
+    middles: tuple[middles.Middles, ...]
+    undecided: NDArray[np.bool_]
+    untold: NDArray[np.bool_]
+
+
+def _second_pass(
+    views: Views,
+    rows: Rows,
+    sides: handedness.Consistent,
+    view_frame: NDArray[np.float64],
+    scores: JointScores,
+    per_side: tuple[int, int],
+    join: Join | None,
+) -> _Second:
+    """The players of ``rows`` alone, at the instants of cam0's frames."""
     at = [
         [
             joints_at(own, pose.keypoints, time)
@@ -493,29 +573,12 @@ def locate(
     undecided = sides.undecided | lost
     # The times around an undecided one read none of its detections. The time itself
     # keeps them, because a long gap would end the track of a player.
-    untold = on_own_clocks(sides.undecided, shift)
+    untold = on_own_clocks(sides.undecided, whole_shifts(view_frame))
     read = present & (sides.undecided[:, None] | ~reading(untold, view_frame))
     detections, poses, owners = synchronize(views, rows, view_frame, read)
     again = None if join is None else rejoin.of_owners(owners, FPS)
     people = tracked(views.source, views.cameras, detections, poses, per_side, again)
-    order = order_by_owner(people, owners)
-    filled = np.zeros_like(undecided)
-    if added is not None:
-        put = (added.source > 0) | (filling.origin(rows, added)[2] > 0)
-        filled = np.any(reading(put, view_frame), axis=1)
-    return Tracked(
-        without(people, order, undecided),
-        order,
-        rows,
-        sides,
-        untold,
-        undecided,
-        centres,
-        added,
-        filled,
-        model,
-        scores,
-    )
+    return _Second(people, owners, centres, undecided, untold)
 
 
 @dataclass(frozen=True)
@@ -713,6 +776,7 @@ def build(
                     frames=views.source.num_frames,
                     located=[int(v.any(-1).sum()) for v in valid],
                     undecided=result.undecided.sum(1).tolist(),
+                    disputed=result.disputed.sum((1, 2)).tolist(),
                     middles=[int(m.valid.sum()) for m in result.middles],
                     astray=[m.astray.sum(1).tolist() for m in result.middles],
                     exchanged=result.sides.exchange.sum(2).tolist(),

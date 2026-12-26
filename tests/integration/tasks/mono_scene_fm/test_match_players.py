@@ -11,7 +11,7 @@ from typing import Any, cast
 import numpy as np
 import pytest
 
-from src.tasks.mono_scene_fm.multiview import fill_boxes, fill_poses
+from src.tasks.mono_scene_fm.multiview import fill_boxes, fill_poses, players
 from src.tasks.mono_scene_fm.multiview.filling import Source
 from src.tasks.mono_scene_fm.multiview.handedness import OTHER
 from src.tasks.mono_scene_fm.multiview.match_clips import MatchClips
@@ -421,6 +421,9 @@ def test_every_clip_without_two_players_is_named(tmp_path: Path) -> None:
     clips = MatchClips(save_match(tmp_path, observations((-1, -1), alone=True)))
     with pytest.raises(ValueError, match=f"Failed clips: {NAME}"):
         boxes(clips, tmp_path / "boxes")
+    # The same from other processes.
+    with pytest.raises(ValueError, match=f"Failed clips: {NAME}"):
+        write(clips, [NAME], tmp_path / "boxes", draw, {}, jobs=2)
     assert not (tmp_path / "boxes").exists()
 
 
@@ -436,6 +439,35 @@ def test_the_number_of_players_has_to_be_there(
     assert clips.read(NAME).per_side == count
     with pytest.raises(ValueError, match=message):
         boxes(clips, tmp_path / "boxes")
+
+
+def test_nobody_keeps_a_detection_that_went_to_two_players(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    views = observations(missing=(-1, -1), count=4)
+    clip = MatchClips(save_match(tmp_path, views, per_side=2)).read(NAME)
+    first = players.identify(clip.views, clip.view_frame, (2, 2))
+    found, calls = players.tracked, []
+
+    def once(*args: Any) -> Any:
+        people = found(*args)
+        calls.append(1)
+        if len(calls) == 2:  # after the match, the players alone for the first time
+            rows = people.source_rows.copy()
+            rows[0, 2, 25], rows[1, 2, 25] = rows[1, 2, 25], -1
+            people = replace(people, source_rows=rows)
+        return people
+
+    monkeypatch.setattr(players, "tracked", once)
+    result = players.locate(clip.views, first, clip.view_frame, (2, 2), fills=None)
+    assert len(calls) == 3
+    ((player, view, _), *rest) = np.argwhere(result.disputed).tolist()
+    assert view == 2 and all(row[:2] == [player, view] for row in rest)
+    assert (result.rows[result.disputed] == -1).all()
+    kept = ~result.disputed
+    assert np.array_equal(result.rows[kept], first[kept])
+    # Three views are left, so the player keeps the joints.
+    assert result.people.skeleton.valid[result.order[player], 25].all()
 
 
 def test_four_players_before_four_cameras_keep_their_places(tmp_path: Path) -> None:
