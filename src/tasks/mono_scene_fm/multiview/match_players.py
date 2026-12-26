@@ -117,6 +117,7 @@ def locate(clip: MatchClip, path: Path, fills: filling.DrawnFiles) -> Row:
         frames=clip.views.source.num_frames,
         located=valid.any(-1).sum(1).tolist(),
         undecided=result.undecided.sum(1).tolist(),
+        folded=result.folded.sum(1).tolist(),
         disputed=result.disputed.sum((1, 2)).tolist(),
         middles=[int(m.valid.sum()) for m in result.middles],
         filled=result.filled.sum(1).tolist(),

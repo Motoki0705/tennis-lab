@@ -129,6 +129,36 @@ def test_a_long_undecided_stretch_does_not_end_the_player() -> None:
     assert valid[1, 5:30].all() and valid[1, 110:135].all() and valid[0, 5:135].all()
 
 
+def test_shoulders_named_against_the_hips_leave_only_the_position() -> None:
+    """All the views agree, so that no exchange of a whole view can help."""
+    views = observations(missing=(-1, -1))
+    rows = chosen(views)
+    poses = []
+    for pose, index in zip(views.poses, rows[1, :, 20:30], strict=True):
+        keypoints = pose.keypoints.copy()
+        keypoints[index] = keypoints[index][:, [*range(5), 6, 5, *range(7, 17)]]
+        poses.append(replace(pose, keypoints=keypoints))
+    time = np.arange(FRAMES) + DELAY[:, None]
+    result = locate(
+        replace(views, poses=tuple(poses)), rows, time, PER_SIDE, fills=None
+    )
+    # Between a frame with and one without the exchange both shoulders fall together.
+    lost = np.flatnonzero(result.undecided[1, 2:-2]) + 2
+    assert set(range(20, 28)) <= set(lost) <= set(range(18, 31))
+    assert set(range(20, 28)) <= set(np.flatnonzero(result.folded[1]))
+    assert not (result.folded & ~result.undecided).any()
+    assert not result.folded[0].any()
+    valid = result.people.skeleton.valid[result.order]
+    assert not valid[1, lost].any() and valid[0, 5:-5].all()
+    assert result.middles[1].valid[lost].all()
+    kept = np.setdiff1d(np.arange(5, FRAMES - 5), np.arange(17, 32))
+    assert valid[1, kept].all()
+    truth = joints(np.arange(FRAMES)).transpose(1, 0, 2, 3)[1, kept]
+    skeleton = result.people.skeleton
+    error = np.linalg.norm(skeleton.positions[result.order[1], kept] - truth, axis=-1)
+    assert error.max() < 0.005
+
+
 def test_a_view_that_lies_off_leaves_the_position_of_the_other_two(
     tmp_path: Path,
 ) -> None:

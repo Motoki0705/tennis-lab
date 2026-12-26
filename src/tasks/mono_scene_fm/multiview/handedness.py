@@ -7,6 +7,11 @@ turning of the body over time decide which views to exchange. A time at which an
 answer is almost as good, and would move the body, is undecided and leaves the teacher.
 So is every time with less than three views: two of them fit almost any naming.
 
+A body cannot turn its shoulders against its hips. A pose model that sees a player from
+the side may still name them so within one skeleton, and exchanging the whole view does
+not help. ``players`` finds such a time in its joints (:func:`folded`) and calls it
+undecided too. The body model still reads the names of that time.
+
 Only shoulders and hips are compared between views, so the reprojection of arms and
 legs stays an open check. The single-view input of the scene model keeps its errors.
 """
@@ -113,6 +118,17 @@ def bend(
     result: NDArray[np.float64] = np.where(
         (seen.sum(0) >= 2)[:, None], (knee - (hip + ankle) / 2)[:, :2], 0
     )
+    return result
+
+
+def folded(joints: NDArray[np.floating], valid: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """[...]: more than 90 degrees from the shoulders to the hips, seen from above.
+
+    ``joints`` [...,17,3] in metres of the court and ``valid`` [...,17].
+    """
+    across = joints[..., [5, 11], :2] - joints[..., [6, 12], :2]
+    told = valid[..., TORSO].all(-1)
+    result: NDArray[np.bool_] = told & (across.prod(-2).sum(-1) < 0)
     return result
 
 

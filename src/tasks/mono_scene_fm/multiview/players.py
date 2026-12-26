@@ -100,7 +100,8 @@ class Tracked:
     [player,view,frame] is on the clock of ``rows``: the names of these keypoints are not
     certain, and the body model gets the picture without them.
 
-    The rest is on cam0's clock. ``undecided`` [player,frame] has no joints. ``filled``
+    The rest is on cam0's clock. ``undecided`` [player,frame] has no joints, and
+    ``folded`` are those of its times that had joints which no body can have. ``filled``
     [player,frame] reads a skeleton that ``added`` put in. ``disputed``, on the clock of
     ``rows``, are the detections that went to two players, so that nobody has them.
     """
@@ -111,6 +112,7 @@ class Tracked:
     sides: handedness.Consistent
     untold: NDArray[np.bool_]
     undecided: NDArray[np.bool_]
+    folded: NDArray[np.bool_]
     middles: tuple[middles.Middles, ...]
     added: filling.Filled | None
     filled: NDArray[np.bool_]
@@ -538,17 +540,24 @@ def locate(
         # The two passes give such a detection to different players. Nobody keeps it.
         disputed |= (rows >= 0) & on_own_frames(taken, view_frame)
         rows = np.where(disputed, -1, rows)
-    filled = np.zeros_like(result.undecided)
+    skeleton = result.people.skeleton
+    # No body stands like that, so the names of this time are wrong in some view.
+    folded = ~result.undecided & handedness.folded(
+        skeleton.positions[order], skeleton.valid[order]
+    )
+    undecided = result.undecided | folded
+    filled = np.zeros_like(undecided)
     if added is not None:
         put = (added.source > 0) | (filling.origin(rows, added)[2] > 0)
         filled = np.any(reading(put, view_frame), axis=1)
     return Tracked(
-        without(result.people, order, result.undecided),
+        without(result.people, order, undecided),
         order,
         rows,
         sides,
         result.untold,
-        result.undecided,
+        undecided,
+        folded,
         result.middles,
         added,
         filled,
@@ -690,6 +699,7 @@ def save_tracked(
         ),
         exchanged=result.sides.exchange,
         undecided=result.undecided,
+        folded=result.folded,
         pose_model=np.array(result.pose_model),
     )
     if result.added is not None:
@@ -802,6 +812,7 @@ def build(
                     frames=views.source.num_frames,
                     located=[int(v.any(-1).sum()) for v in valid],
                     undecided=result.undecided.sum(1).tolist(),
+                    folded=result.folded.sum(1).tolist(),
                     disputed=result.disputed.sum((1, 2)).tolist(),
                     middles=[int(m.valid.sum()) for m in result.middles],
                     astray=[m.astray.sum(1).tolist() for m in result.middles],

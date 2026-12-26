@@ -10,6 +10,7 @@ from src.tasks.mono_scene_fm.multiview.handedness import (
     Rule,
     decide,
     every_frame,
+    folded,
 )
 from src.tasks.mono_scene_fm.multiview.rectify import level
 from src.utils.geometry.triangulation import PinholeCamera
@@ -107,6 +108,18 @@ def test_a_view_that_mixes_both_names_leaves_the_teacher_for_that_time() -> None
     assert np.flatnonzero(decision.undecided).tolist() == [10, 11, 12, 13]
     off = decision.worst > 0.05
     assert np.flatnonzero(off).tolist() == [10, 11, 12, 13]
+
+
+@pytest.mark.parametrize(("degrees", "wrong"), [(0, False), (80, False), (100, True)])
+def test_shoulders_against_the_hips_are_no_body(degrees: float, wrong: bool) -> None:
+    xyz = player(0.1)
+    turn = np.radians(degrees)
+    middle = xyz[5:7, :2].mean(0)
+    across = np.array([[np.cos(turn), np.sin(turn)], [-np.sin(turn), np.cos(turn)]])
+    xyz[5:7, :2] = middle + (xyz[5:7, :2] - middle) @ across
+    valid: np.ndarray = np.ones((2, 17), bool)
+    valid[1, 11] = False
+    assert folded(np.stack([xyz, xyz]), valid).tolist() == [wrong, False]
 
 
 def test_times_without_all_the_views_leave_the_teacher() -> None:
