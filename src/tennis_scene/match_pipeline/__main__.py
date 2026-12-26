@@ -120,6 +120,7 @@ from .reconstruction import (
     longest_first,
     publish_events,
     record_court_sides,
+    scene_working_bytes,
     triangulate,
 )
 
@@ -605,6 +606,9 @@ def _run(
             players_per_side={
                 name: players_document(players[name]) for name in by_name
             },
+            max_working_bytes=scene_working_bytes(
+                clips, players, long_clips=args.max_sampled_frames is not None
+            ),
         )
         with ClipStages(state, args.clip_workers) as clip_stages:
             clip_stages.run(
