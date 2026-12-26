@@ -366,14 +366,22 @@ def joining(record: list[Row], fps: float) -> Join:
 
 
 def of_owners(
-    owners: Sequence[NDArray[np.int64]], fps: float, rule: RejoinRule = RULE
+    owners: Sequence[NDArray[np.int64]],
+    fps: float,
+    proof: Sequence[NDArray[np.int64]] | None = None,
+    rule: RejoinRule = RULE,
 ) -> Join:
     """By the player [view][row] of the detections, where that was decided before.
 
-    -1 is a detection that belongs to nobody.
+    -1 is a detection that belongs to nobody. ``proof`` are those of the ``owners`` that
+    the evidence of :func:`continued` led to. A track is joined only with a sample where
+    two views have one, because one view alone does not place a person. By default every
+    owner is a proof.
     """
 
-    def owner(tracks: PoseTracks) -> NDArray[np.int64]:
+    def owner(
+        tracks: PoseTracks, owners: Sequence[NDArray[np.int64]]
+    ) -> NDArray[np.int64]:
         """[sample,view]"""
         found = [
             np.append(own, -1)[rows]
@@ -383,8 +391,9 @@ def of_owners(
 
     def pair(tracks: PoseTracks) -> tuple[int, int, NDArray[np.bool_]] | None:
         frames, decisions = frames_of(tracks), tracks.selection.decisions
-        who = owner(tracks)
+        who = owner(tracks, owners)
         known: NDArray[np.bool_] = (who >= 0).any(1)
+        proven = known if proof is None else (owner(tracks, proof) >= 0).sum(1) >= 2
         for player in tracks.selection.selected_track_ids:
             mine = tracks.observed & (tracks.track_ids == player)
             for lost, decision in enumerate(decisions):
@@ -397,6 +406,7 @@ def of_owners(
                     or (names >= 0).sum() != 1
                     or not np.isin(np.unique(who[mine]), (-1, names[-1])).all()
                     or not known[mine].any()
+                    or not proven[own].any()
                 ):
                     continue
                 # Boxes of nobody may lengthen a track into the time of the other.

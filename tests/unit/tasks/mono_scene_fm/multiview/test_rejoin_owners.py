@@ -114,3 +114,22 @@ def test_parts_that_do_not_meet_are_joined_with_every_sample() -> None:
     assert result.observed.sum() == len(tracks.track_ids)
     assert len(result.end_frames) == 2
     assert (rows_of(result, NEAR)[BREAK : BREAK + 30] == -1).all()
+
+
+@pytest.mark.parametrize("views", (0, 1, 2))
+def test_only_a_sample_of_the_first_match_proves_a_player(views: int) -> None:
+    """Boxes that were drawn for the player may all show somebody else.
+
+    One sample of the part has detections of the first match, in some of the views.
+    """
+    tracks = tracked(range(BREAK), range(FRAMES), range(BREAK + 30, FRAMES))
+    owners = owned(tracks, None)
+    without, one = (
+        owned(tracks, (PART, range(BREAK + 30, FRAMES - n)))[0] for n in (0, 1)
+    )
+    proof = [one if v < views else without for v in range(2)]
+    result = of_owners(owners, FPS, proof)(tracks, ())
+    assert (result is tracks) == (views < 2)
+    if views == 2:
+        assert result.observed.sum() == len(tracks.track_ids)
+        assert len(result.end_frames) == 2

@@ -1,11 +1,12 @@
 """A player who leaves the pictures for longer than the tracking links."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
 import numpy as np
 
+from src.tasks.mono_scene_fm.multiview import filling
 from src.tasks.mono_scene_fm.multiview.players import (
     PER_SIDE,
     Views,
@@ -23,10 +24,24 @@ TIMES = np.arange(FRAMES) + DELAY[:, None]
 Seen = Callable[[int, np.ndarray], np.ndarray]
 
 
-def clip(seen: Seen, stranger: tuple[int, int] | None = None) -> Views:
+def stranger_in(views: Views, v: int) -> np.ndarray:
+    """[17,3] of a person who stands on the near side, in a view."""
+    body = joints(np.full(1, 2.5 * FPS / 5.0))[0, 0] + (4.0, -1.5, 0)
+    uv = views.cameras[v].project(body)[0].astype(np.float32)
+    return np.c_[uv, np.full(17, 0.9, np.float32)]
+
+
+def around(person: np.ndarray) -> np.ndarray:
+    return np.r_[person[:, :2].min(0) - 8, person[:, :2].max(0) + 8]
+
+
+def clip(
+    seen: Seen, stranger: tuple[int, int] | None = None, by: Sequence[int] = (0, 1, 2)
+) -> Views:
     """The near player has the detections ``seen(view, frames)``.
 
-    ``stranger`` stands on the near side in the frames between the two numbers.
+    ``stranger`` stands on the near side in the frames between the two numbers. The
+    views ``by`` detect it.
     """
     views = observations(missing=(-1, -1), frames=FRAMES, speed=0.5)
     detections, poses = [], []
@@ -36,13 +51,10 @@ def clip(seen: Seen, stranger: tuple[int, int] | None = None) -> Views:
         keep = ~near | seen(v, frames)
         boxes, points = found.boxes_xyxy[keep], pose.keypoints[keep]
         frames = frames[keep]
-        if stranger is not None:
+        if stranger is not None and v in by:
             here = np.arange(*stranger)
-            body = joints(np.full(1, 2.5 * FPS / 5.0))[0, 0] + (4.0, -1.5, 0)
-            uv = views.cameras[v].project(body)[0].astype(np.float32)
-            box = np.r_[uv.min(0) - 8, uv.max(0) + 8]
-            boxes = np.r_[boxes, np.tile(box, (len(here), 1))]
-            person = np.c_[uv, np.full(17, 0.9, np.float32)]
+            person = stranger_in(views, v)
+            boxes = np.r_[boxes, np.tile(around(person), (len(here), 1))]
             points = np.r_[points, np.tile(person, (len(here), 1, 1))]
             frames = np.r_[frames, here]
             order = np.argsort(frames, kind="stable")
@@ -118,6 +130,36 @@ def test_the_part_stays_when_the_way_is_hidden_later() -> None:
         assert valid[2 : FIRST - 2].all() == continued
         assert (result.rows[0, 0, :FIRST] >= 0).all() == continued
         assert valid[BACK + 2 : -2].all()
+
+
+def test_somebody_else_in_the_drawn_boxes_is_not_joined() -> None:
+    """A box drawn for the lost player shows a stranger, whom one camera detected."""
+    here = np.arange(100, 145)
+    views = clip(one_camera, stranger=(100, 145), by=(0,))
+    rows = identify(views, TIMES, PER_SIDE, joining([], FPS))
+    assert (rows[0, :, :FIRST] >= 0).any() and (rows[0, :, 100:145] == -1).all()
+    count = len(here)
+    person = stranger_in(views, 2)
+    drawn = filling.Drawn(
+        views.poses[2].model_identity,
+        index=np.arange(count),
+        player=np.zeros(count, np.int64),
+        view=np.full(count, 2),
+        frame=here,
+        boxes=np.tile(around(person).astype(np.float32), (count, 1)),
+        keypoints=np.tile(person, (count, 1, 1)),
+        reference_views=np.zeros((count, 3), bool),
+        reference_frames=np.tile([FIRST - 1, BACK], (count, 1)),
+    )
+    result = locate(views, rows, TIMES, PER_SIDE, fills=drawn, continued=True)
+    # The drawn skeleton and the detection fit each other, but nobody is the player.
+    assert result.added is not None
+    assert (result.added.source[0, 2, here] == filling.Source.DRAWN).all()
+    assert (result.rows[0, :, FIRST + 5 : BACK - 5] == -1).all()
+    assert not result.middles[0].valid[FIRST + 5 : BACK - 5].any()
+    # The part that the first match joined is there as before.
+    valid = result.people.skeleton.valid[result.order[0]]
+    assert valid[2 : FIRST - 2].all() and valid[BACK + 2 : -2].all()
 
 
 def test_a_part_that_no_camera_leads_to_is_only_listed() -> None:

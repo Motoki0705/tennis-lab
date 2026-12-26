@@ -290,12 +290,13 @@ def identify(
     join: Join | None = None,
     like: Rows | None = None,
     *,
-    continued: bool = False,
+    evidence: Rows | None = None,
 ) -> Rows:
     """First pass. Returns detector rows [player,view,own frame], -1 when absent.
 
     The players come in the order of ``like``, of an earlier match of the same views.
-    If a ``join`` ``continued`` them there, tracks are joined as in ``like`` again.
+    ``evidence`` is the part of ``like`` that a match with a ``join`` gave. Tracks are
+    joined as in it again.
     """
     frames = views.source.num_frames
     shift = whole_shifts(view_frame)
@@ -318,11 +319,17 @@ def identify(
             )
         )
     detections, poses = zip(*tables, strict=True)
-    if continued:
+    if evidence is not None:
         if like is None or join is not None:
             raise ValueError("Expected the match to follow, and no other join")
-        owners = zip(owners_of(views, like), taken, strict=True)
-        join = rejoin.of_owners([owner[use] for owner, use in owners], FPS)
+        owners, proof = (
+            [
+                owner[use]
+                for owner, use in zip(owners_of(views, own), taken, strict=True)
+            ]
+            for own in (like, evidence)
+        )
+        join = rejoin.of_owners(owners, FPS, proof)
     people = tracked(views.source, views.cameras, detections, poses, per_side, join)
     result: Rows = np.full((sum(per_side), len(shift), frames), -1, np.int64)
     for player, index in enumerate(player_order(people)):
@@ -511,26 +518,28 @@ def locate(
     ``fills`` are the skeletons that the pose model read in drawn boxes. Without them
     nothing is added, not even what the match of the views finds. ``continued`` is for
     ``chosen`` made with a ``join`` of :func:`identify`. Every match here follows it:
-    the boxes that are added would hide the way on which a camera leads over.
+    the boxes that are added would hide the way on which a camera leads over. They are no
+    evidence of a player themselves. One that was drawn may show somebody else.
     """
     shift = whole_shifts(view_frame)
     model, scores = joint_scores(p.model_identity for p in views.poses)
     rule = handedness.Rule(scores.torso)
-    match = partial(
-        identify, view_frame=view_frame, per_side=per_side, continued=continued
-    )
+    match = partial(identify, view_frame=view_frame, per_side=per_side)
+    evidence = chosen if continued else None
     added = None
     if fills is not None:
         # One more match of the views, only to see what each camera alone left out.
         first = handedness.consistent(views, chosen, shift, rule)
-        matched = match(first.views, like=chosen)
+        matched = match(first.views, like=chosen, evidence=evidence)
         added = filling.complete(
             views, chosen, matched, fills, shift, rule, filling.RULE
         )
         views, chosen = added.extended.views, added.rows
+        if continued:
+            evidence = np.where(added.source == filling.Source.DETECTED, chosen, -1)
     sides = handedness.consistent(views, chosen, shift, rule)
     views = sides.views
-    rows = match(views, like=chosen)
+    rows = match(views, like=chosen, evidence=evidence)
     disputed = np.zeros_like(rows, np.bool_)
     while True:
         result = _second_pass(
