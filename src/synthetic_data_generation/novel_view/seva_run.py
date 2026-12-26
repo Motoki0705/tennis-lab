@@ -21,8 +21,8 @@ from torch import Tensor
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from src.synthetic_data_generation.novel_view.camera_check import check_device
+from src.synthetic_data_generation.novel_view.sources import SEVA_COMMIT
 
-SEVA_COMMIT = "fe19948e9b7bea261ab2db780a59656131404a83"
 WIDTH, HEIGHT = 1024, 576
 SEED, STEPS = 42, 50
 FRAMES = 21
@@ -123,11 +123,6 @@ def fetch_weights(root: Path) -> None:
 
 def patch_source(root: Path, weights: Path) -> None:
     """On a disposable checkout, select local weights, T4 attention and headless inference."""
-    commit = subprocess.check_output(
-        ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
-    ).strip()
-    if commit != SEVA_COMMIT:
-        raise ValueError("Different upstream SEVA version")
     changes = {
         "modules/autoencoder.py": (
             '"stabilityai/stable-diffusion-2-1-base"',

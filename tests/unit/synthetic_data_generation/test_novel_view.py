@@ -191,3 +191,13 @@ def test_select_target_never_uses_later_samples() -> None:
     assert select_target(frames, 21)[0, 0, 0].item() == 1
     with pytest.raises(ValueError, match="frames"):
         select_target(frames[:2], 21)
+
+
+def test_source_archive_digest_is_checked_before_extraction(tmp_path: Path) -> None:
+    from src.synthetic_data_generation.novel_view.sources import extract_archive
+
+    archive = tmp_path / "broken.tar"
+    archive.write_bytes(b"unexpected response")
+    with pytest.raises(ValueError, match="SHA-256"):
+        extract_archive(archive, tmp_path / "out", "0" * 64, "0" * 40)
+    assert not (tmp_path / "out").exists()

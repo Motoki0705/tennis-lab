@@ -17,13 +17,22 @@
 新規 T4 での一括処理は次の形で行う。出力は未使用の実行名にする。
 
 ```bash
-out=outputs/synthetic_data_generation/generate/i5058-seva/e001-a04
-.agents/skills/tennis-colab/scripts/colab.py exec "$session" --job e001-a04 --persist "$out" \
+out=outputs/synthetic_data_generation/generate/i5058-seva/e001-a05
+.agents/skills/tennis-colab/scripts/colab.py exec "$session" --job e001-a05 --persist "$out" \
   --script src/synthetic_data_generation/novel_view/seva_colab.sh -- "$out"
 ```
 
-`seva_colab.sh` は光線検査に成功した場合のみ推論へ進む。[重み一覧](seva_assets.json) の各ファイルを Drive から取得し、サイズと SHA-256 を検査する。公式 checkout は VM の一時領域に置き、VAE と CLIP のコンストラクタに渡す参照先をローカルの固定ファイルに変更する。型注釈のためだけに読み込む Gradio を省く。T4 で使う注意計算は PyTorch の `SDPBackend.EFFICIENT_ATTENTION` に固定する。上流の FlashAttention 指定を1か所だけ置換し、モデルのダウンロード前に小さな FP16 入力で照合する。SEVA 本体のキーと形状は厳密に照合する。
+`seva_colab.sh` は光線検査に成功した場合のみ推論へ進む。[重み一覧](seva_assets.json) の各ファイルを Drive から取得し、サイズと SHA-256 を検査する。公式コードは VM の一時領域に展開し、VAE と CLIP のコンストラクタに渡す参照先をローカルの固定ファイルに変更する。型注釈のためだけに読み込む Gradio を省く。T4 で使う注意計算は PyTorch の `SDPBackend.EFFICIENT_ATTENTION` に固定する。上流の FlashAttention 指定を1か所だけ置換し、モデルのダウンロード前に小さな FP16 入力で照合する。SEVA 本体のキーと形状は厳密に照合する。
 
 カメラ2台で公式 `get_value_dict` が使う正規化の分母はカメラ中心間距離の半分になる。[単画像の尺度の曖昧さ](https://arxiv.org/html/2503.14489v1)に対し、`camera_scale` にカメラ中心間距離を参照側の可視点深度中央値で割った値を渡す。これで移動量の大小を維持し、参照深度がモデル空間で2になる。同じ規則を全組に適用し、目標の見え方による倍率の選択は行わない。
 
 上流の `pad_indices` と `assemble` で参照1枚と未観測の目標20枠を作り、参照だけを画像条件とする。採用する出力は最初の目標枠に固定する。画角は両方ともリサイズ後の K を幅・高さで正規化する。推論は seed 42、50ステップ、MultiviewCFG（2.0、下限1.2）。重みは無変更で、ホストへの再転送を避けるため、SEVA 本体は GPU に保持する。条件あり・なしのバッチは別々に処理し、VAE と CLIP は使用時のみ GPU に置く。探索用参照 B00-0 は生成前に VAE だけで再構成し、入力復元時の飽和と目標生成時の飽和を区別する。1組1枚の生成画像、倍率、推論秒数、メモリのピーク、初回ロード時間と環境を記録する。準備や推論が途中で失敗した場合は、完了分を保存してその試行を止める。
+
+## 上流ソースの準備
+
+Colab から GitHub の個々のファイルを取得すると一時的な HTTP 503 で検査前に止まることがある。手元で [SEVA](https://github.com/Stability-AI/stable-virtual-camera) と [ViewNeXt](https://github.com/phai-lab/ViewNext) の指定コミットを取得し、次の2ファイルを Drive の `third_party/court-nvs-i5058-v1/` に保存した。`sources.py` がアーカイブの SHA-256 と埋め込まれた Git コミットを検証した後でのみ展開する。
+
+```bash
+git -C "$SEVA" archive --format=tar fe19948e9b7bea261ab2db780a59656131404a83 LICENSE seva > SEVA-fe19948e.tar
+git -C "$VIEWNEXT" archive --format=tar 15568e71b1a188d24212b555874e6ac6c6a45182 LICENSE NOTICE diffsynth/nvs/cameras.py > ViewNext-cameras-15568e71.tar
+```

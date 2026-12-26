@@ -89,11 +89,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     check_device(torch.cuda.get_device_name(), torch.cuda.get_device_capability())
     seva = load_source(
-        args.upstream / "geometry.py",
+        args.upstream / "upstream/seva/geometry.py",
         "d10a77689fbb7b821fc979a4e21e053ca2a65fdb7d6d88a295f2455488cc14ab",
     )
     viewnext = load_source(
-        args.upstream / "cameras.py",
+        args.upstream / "viewnext/diffsynth/nvs/cameras.py",
         "a33716f690c554f110f668252e685c2387e1c4c53ac99b0fd6188660ac5b97bf",
     )
     cases = sorted(args.inputs.glob("*/scene.json"))
