@@ -9,6 +9,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
+from threading import Event
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
@@ -17,6 +18,7 @@ from src.tasks.ball_detection.data.datasets.contracts import WebClip, WebFrame
 from src.tasks.ball_detection.data.datasets.reader import BallDataset, CameraClip
 
 from .media import Movie
+from .seek import SeekIndex
 
 
 class Incoming(BaseModel):
@@ -216,6 +218,7 @@ class Recording:
                     previous[1].is_target,
                 ):
                     self.originals[f] = w, r
+        self.seek = SeekIndex(movie, self.originals) if movie else None
         if movie:
             self.size = movie.size
             self.time_base = movie.time_base
@@ -228,12 +231,19 @@ class Recording:
         source = self.originals.get(f)
         return source is None or not reusable(source[1])
 
-    def image(self, f: int, window: Window) -> bytes:
+    def image(self, f: int, window: Window, cancelled: Event | None = None) -> bytes:
+        if self.movie:
+            self.movie.check()
+            if f in self.originals:
+                window = self.originals[f][0]
         if window.old and window.first <= f <= window.last:
             jpeg: bytes = window.old[f - window.first].image.read_jpeg()
             return jpeg
-        if self.movie:
-            return self.movie.jpeg(f)
+        if self.movie and self.seek:
+            cached = self.seek.get(f)
+            if cached is not None:
+                return cached
+            return self.movie.jpeg(f, cancelled)
         raise ValueError("元動画が必要です")
 
     def payload(self, key: str) -> dict[str, Any]:
@@ -264,5 +274,9 @@ class Recording:
             rows=evidence,
             time_base=str(self.time_base),
             pts=self.movie.pts if self.movie else [r.pts for r in w.rows],
-            windows=[[v.key, v.first, v.last] for v in self.windows.values()],
+            windows=[
+                [v.key, v.first, v.last, *v.target]
+                for v in sorted(self.windows.values(), key=lambda w: w.first)
+            ],
+            cache=self.seek.status() if self.seek else None,
         )

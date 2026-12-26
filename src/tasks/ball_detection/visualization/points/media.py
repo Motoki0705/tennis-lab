@@ -12,7 +12,7 @@ from bisect import bisect_left
 from collections import OrderedDict
 from fractions import Fraction
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from typing import Any
 
 import av
@@ -73,14 +73,27 @@ class Movie:
             self._reader = av.open(str(self.path))
         video = self._reader.streams.video[0]
         if not video.codec_context.is_open:
-            video.thread_count = 2
+            video.thread_count = 4
+            video.thread_type = "AUTO"
         self._reader.seek(pts, stream=video, backward=True)
         self._frames = self._reader.decode(video=0)
 
-    def jpeg(self, frame: int) -> bytes:
+    def encode(self, image: av.VideoFrame) -> bytes:
+        bgr = image.reformat(
+            width=self.preview[0], height=self.preview[1], format="bgr24"
+        ).to_ndarray()
+        ok, encoded = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 91])
+        if not ok:
+            raise ValueError("フレームを JPEG に変換できません")
+        jpeg: bytes = encoded.tobytes()
+        return jpeg
+
+    def jpeg(self, frame: int, cancelled: Event | None = None) -> bytes:
         if not 0 <= frame < len(self.pts):
             raise ValueError("元動画の範囲外です")
         with self._lock:
+            if cancelled and cancelled.is_set():
+                raise InterruptedError("シークを取り消しました")
             self.check()
             if frame in self._cache:
                 return self._cache[frame]
@@ -89,6 +102,9 @@ class Movie:
                 self._seek(pts)
             self._last = -1
             for image in self._frames:
+                if cancelled and cancelled.is_set():
+                    self._frames = None
+                    raise InterruptedError("シークを取り消しました")
                 if image.pts is None or image.pts > pts:
                     break
                 # Slightly out-of-order HTTP requests must not repeatedly seek a GOP.
@@ -99,15 +115,7 @@ class Movie:
                 if i >= len(self.pts) or self.pts[i] != image.pts:
                     raise ValueError("元動画のフレーム時刻を照合できません")
                 if i not in self._cache:
-                    bgr = image.reformat(
-                        width=self.preview[0], height=self.preview[1], format="bgr24"
-                    ).to_ndarray()
-                    ok, encoded = cv2.imencode(
-                        ".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 91]
-                    )
-                    if not ok:
-                        raise ValueError("フレームを JPEG に変換できません")
-                    self._cache[i] = encoded.tobytes()
+                    self._cache[i] = self.encode(image)
                     if len(self._cache) > 64:
                         self._cache.popitem(last=False)
                 if i == frame:

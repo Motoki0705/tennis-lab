@@ -317,3 +317,70 @@ def test_adding_source_hash_and_overlapping_candidate_keeps_prior_work(
     (root / "incoming.json").write_text("[]")
     with TestClient(create_app(data, root), headers=HEAD) as c:
         assert c.get("/api/open", params=QUERY).status_code == 422
+
+
+def test_seek_cache_pins_original_frame_numbers_and_uses_all_saved_windows(
+    project: tuple[Path, Path],
+) -> None:
+    from threading import Event
+
+    from src.tasks.ball_detection.visualization.points.catalog import Catalog, Recording
+    from src.tasks.ball_detection.visualization.points.media import Movie
+    from src.tasks.ball_detection.visualization.points.seek import SeekIndex
+
+    data, root = project
+    catalog = Catalog(data, root)
+    digest = catalog.entries[CLIP].digest
+    assert digest
+    movie = Movie(root / "sources/test.mp4", digest)
+    rec = Recording(catalog, "test", movie)
+    window = rec.windows[CLIP]
+    assert rec.payload(CLIP)["windows"] == [[CLIP, 4, 9, 4, 9], [NEXT, 12, 15, 12, 15]]
+    assert rec.image(13, window) == catalog.store.read_clip(NEXT)[1].image.read_jpeg()
+    assert rec.seek
+    stop = Event()
+    stop.set()
+    rec.seek.build(stop)
+    assert rec.seek.get(3) is None
+    with pytest.raises(InterruptedError):
+        rec.image(3, window, stop)
+    stop.clear()
+    rec.seek.build(stop)
+    assert rec.seek.status() == dict(processed=24, total=24, error="")
+    assert all(rec.seek.get(i) is None for i in [4, 8, 9, 12, 14])
+    for i in [10, 3, 23, 0, 16, 11]:
+        assert rec.seek.get(i) == movie.jpeg(i) == rec.image(i, window)
+    # Cache pressure must leave direct frame access available.
+    rec.seek = SeekIndex(movie, rec.originals, limit=32)
+    rec.seek.build(stop)
+    assert "容量" in rec.seek.error
+    assert rec.image(20, window) == movie.jpeg(20)
+    with movie.path.open("ab") as f:
+        f.write(b"changed")
+    with pytest.raises(ValueError, match="元動画が変わり"):
+        rec.image(7, window)
+
+
+def test_points_can_be_cut_from_verified_source_between_saved_windows(
+    project: tuple[Path, Path],
+) -> None:
+    data, root = project
+    with TestClient(create_app(data, root), headers=HEAD) as c:
+        source = c.get("/api/open", params=QUERY).json()
+        assert len(source["windows"]) == 2
+        # No prior annotation covers f10 or f11. They must not borrow f9/f12.
+        point = dict(id="gap", origin=CLIP, start=10, end=11, phase="confirmed")
+        body = dict(
+            revision=0,
+            dataset=source["doc"]["dataset"],
+            points=[point],
+            check={"status": "draft"},
+        )
+        saved = c.put("/api/edit", params=QUERY, json=body)
+        assert saved.is_success
+        span = saved.json()["boundaries"]["gap"]
+        assert span["pending"] == [10, 11] and not span["clips"]
+        assert c.get("/api/list").json()["items"][0]["pending"] == 2
+        doc = c.get("/api/open", params={"scene": NEXT}).json()["doc"]
+        assert doc["points"][0]["origin"] == CLIP
+        assert c.get("/api/seek-status", params=QUERY).json()["total"] == 24

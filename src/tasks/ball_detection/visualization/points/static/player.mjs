@@ -7,9 +7,10 @@ export function imageUrl(key, frame) {
 }
 
 export class Player {
-  constructor($, onFrame, mark, notify) {
+  constructor($, onFrame, mark, notify, onSeek) {
     this.$ = $;
     this.onFrame = onFrame;
+    this.onSeek = onSeek;
     this.notify = notify;
     this.epoch = 0;
     this.serial = 0;
@@ -92,11 +93,29 @@ export class Player {
   get ready() {
     return this.image && this.f === this.displayed;
   }
+  scrubbing(frame) {
+    this.pause();
+    // Keep the thumb at the most recent pointer position even when a
+    // previous HTTP request finishes between two throttled previews.
+    if (frame !== this.f) {
+      this.serial++;
+      clearTimeout(this.signal);
+    }
+  }
   async seek(frame, play = false) {
     if (!this.buffer) return;
-    if (!play) this.pause();
+    if (!play) {
+      this.pause();
+      this.onSeek(clamp(Math.round(frame), this.axis.lo, this.axis.hi));
+    }
     const axis = this.axis,
       f = clamp(Math.round(frame), axis.lo, axis.hi);
+    if (!play && this.ready && this.displayed === f) {
+      this.$("loading").hidden = true;
+      this.onFrame(f);
+      this.draw();
+      return;
+    }
     this.f = f;
     const ticket = ++this.serial;
     this.$("loupe").hidden = true;
@@ -114,10 +133,8 @@ export class Player {
       this.$("empty").hidden = true;
       this.onFrame(f);
       this.draw();
-      if (!play)
-        this.idle = setTimeout(() => {
-          if (ticket === this.serial) this.buffer.prefetch(f - axis.lo);
-        }, 110);
+      // A stopped seek needs only the requested image. Dense prefetch is
+      // reserved for playback, where every sequential frame is consumed.
     } catch (error) {
       if (ticket !== this.serial || error.name === "AbortError") return;
       this.pause();

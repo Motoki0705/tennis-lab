@@ -10,6 +10,7 @@ import {
   url,
   createQueue,
 } from "./session.mjs";
+import { Overview } from "./overview.mjs";
 import { Player, imageUrl } from "./player.mjs";
 import { onStage, render, guide, str } from "./panel.mjs";
 
@@ -22,7 +23,19 @@ let s = null,
   dragTimer,
   ghost;
 const errorKey = (entry) => "source-error:" + entry.recording;
-const player = new Player($, onFrame, mark, notify);
+let requested = null,
+  cacheTimer;
+const player = new Player($, onFrame, mark, notify, showPosition);
+const overview = new Overview($("overview"), {
+  scrub,
+  cancel: cancelDrag,
+  pick: pickWindow,
+});
+$("advance").value = localStorage.getItem("point-advance") || "next";
+$("advance").onchange = () => {
+  localStorage.setItem("point-advance", $("advance").value);
+  $("advance").blur();
+};
 const queue = createQueue(open);
 player.onPause = () => {
   if (s && !opening) {
@@ -36,6 +49,7 @@ const timeline = new Timeline($("track"), $("tip"), {
   zoom,
   redraw,
   scrub,
+  cancel: cancelDrag,
 });
 fillIcons();
 const sessionKey = (digest) => "point-editor:" + digest;
@@ -70,6 +84,8 @@ async function open(entry, resume = null, retry = false) {
   ghost = null;
   clearTimeout(compareTimer);
   $("strip").replaceChildren();
+  requested = null;
+  clearTimeout(cacheTimer);
   player.reset();
   $("panel").inert = true;
   document.querySelector("main").inert = true;
@@ -77,8 +93,15 @@ async function open(entry, resume = null, retry = false) {
     const data = await api(
       url("open", entry.key) + (retry ? "&retry=true" : ""),
     );
-    a = new Axis(data);
+    a = new Axis({ ...data, key: entry.key });
     s = new Session(entry, a, refresh);
+    cacheProgress(a, data.cache);
+    if (
+      $("advance").value !== "stay" &&
+      s.active()?.phase === "draft" &&
+      complete(s.active())
+    )
+      s.selected = null;
     labeling = false;
     const cursor =
       resume ?? s.check.cursor ?? a.candidates[0]?.[0] ?? a.target[0];
@@ -110,10 +133,11 @@ async function open(entry, resume = null, retry = false) {
 function redraw() {
   if (!a || !s) return;
   const p = s.active(),
-    items = s.visible();
+    items = s.displayPoints();
+  overview.paint(a, requested ?? s.frame);
   timeline.draw(
     a,
-    s.frame,
+    requested ?? s.frame,
     ghost ? items.map((x) => (x === p ? ghost : x)) : items,
     ghost || p,
   );
@@ -126,6 +150,8 @@ function redraw() {
 }
 function refresh() {
   if (!s) return;
+  overview.render(s);
+  timeline.labelsFor = null;
   render(s, player, labeling, {
     setEdge,
     select,
@@ -175,7 +201,41 @@ $("inspect").onclick = () => {
   compare();
   requestAnimationFrame(() => player.draw());
 };
+function cacheProgress(axis, state) {
+  if (a !== axis) return;
+  const running = state && state.processed < state.total && !state.error;
+  text(
+    "cacheInfo",
+    state?.error
+      ? "一部を直接読込"
+      : running
+        ? "高速化中 " + Math.floor((state.processed * 100) / state.total) + "%"
+        : "",
+  );
+  $("cacheInfo").title =
+    state?.error || "元動画を順次読み込んでいます。作業は続けられます。";
+  if (running)
+    cacheTimer = setTimeout(async () => {
+      if (a !== axis) return;
+      try {
+        cacheProgress(axis, await api(url("seek-status", axis.key)));
+      } catch (error) {
+        if (a === axis) text("cacheInfo", "準備状況を取得できません");
+      }
+    }, 3000);
+}
+function showPosition(f) {
+  requested = f;
+  a.reveal(f);
+  redraw();
+  text("time", clock(a.time(f)));
+  if (document.activeElement !== $("frame")) $("frame").value = f;
+  $("stage").classList.toggle("seeking", player.displayed !== f);
+}
 function onFrame(f) {
+  requested = null;
+  $("stage").classList.remove("seeking");
+
   clearTimeout(compareTimer);
   if (!$("compare").hidden) compareTimer = setTimeout(compare, 140);
 
@@ -186,19 +246,60 @@ function onFrame(f) {
   clearTimeout(navTimer);
   navTimer = setTimeout(() => queue.remember(s), 400);
 }
-function scrub(f, k, final) {
+let lastSeek = -Infinity;
+function cancelDrag() {
   clearTimeout(dragTimer);
-  if (k !== "seek") {
-    ghost = { ...s.active(), [k]: f };
-    redraw();
-  }
+  ghost = null;
+  if (player.displayed != null) seek(player.displayed);
+}
+function scrub(f, k, final) {
+  if (!a || !s || opening) return;
+  player.scrubbing(f);
+  clearTimeout(dragTimer);
+  ghost = k === "seek" ? null : { ...s.active(), [k]: f };
+  showPosition(f);
   if (!final) {
-    dragTimer = setTimeout(() => seek(f), 35);
+    const issue = () => {
+      lastSeek = performance.now();
+      seek(f);
+    };
+    const wait = 45 - (performance.now() - lastSeek);
+    if (wait <= 0) issue();
+    else dragTimer = setTimeout(issue, wait);
     return;
   }
   ghost = null;
   if (k !== "seek") setEdge(k, f, true);
   else seek(f);
+}
+function bind(key) {
+  const entry = queue.byKey(key);
+  queue.sync(s);
+  s.focus(entry);
+  queue.set(entry);
+  labeling = false;
+}
+async function pickWindow(key, frame) {
+  if (!s || opening) return;
+  if (!a.source) {
+    if (key === s.key) return seek(frame ?? a.first);
+    return open(queue.byKey(key), frame);
+  }
+  player.pause();
+  const session = s;
+  if (!(await s.flush()) || s !== session || opening) return;
+  bind(key);
+  refresh();
+  await seek(frame ?? a.first);
+  queue.remember(s);
+}
+async function travel(redo) {
+  player.pause();
+  await s.travel(redo, bind);
+  const p = s.active();
+  if (!p || p.phase !== "confirmed") labeling = false;
+  refresh();
+  if (p) await seek(p.end ?? p.start ?? s.frame);
 }
 function zoom(amount, f = s.frame) {
   a.zoom(amount, f);
@@ -217,8 +318,12 @@ async function navigate(dir, unseen = false) {
   }
   await open(to);
 }
-function select(p) {
+async function select(p) {
   player.pause();
+  if (p.origin !== s.key && a.source) {
+    if (!(await s.flush())) return;
+    bind(p.origin);
+  }
   s.selected = p.id;
   if (p.phase !== "confirmed") labeling = false;
   refresh();
@@ -269,9 +374,9 @@ function suggest(l, r) {
   });
   seek(l);
 }
-function setEdge(k, f = player.displayed, jump = false) {
-  if (!s || labeling || f == null) return;
-  if (!jump && !player.ready) {
+async function setEdge(k, f = player.displayed, jump = false) {
+  if (!s || labeling || f == null || opening) return;
+  if (!jump && (!player.ready || requested != null)) {
     notify("表示が切り替わってから指定してください");
     return;
   }
@@ -280,11 +385,39 @@ function setEdge(k, f = player.displayed, jump = false) {
     return;
   }
   player.pause();
-  s.edge(k, f);
+  if (!s.active() && a.source && !jump) {
+    const key = a.nearest(f)[0];
+    if (key !== s.key) {
+      if (!(await s.flush())) return;
+      bind(key);
+      a.reveal(f);
+    }
+  }
+  const fresh =
+    k === "end" && !jump && s.active()?.start != null && s.active().end == null;
+  const success = s.edge(k, f);
   if (jump) seek(f);
+  const mode = $("advance").value;
+  if (!success || !fresh) return;
+  const session = s;
+  const next = await session.finishPair(mode);
+  if (!next || s !== session || player.f !== f || opening) return;
+  if (next.key) {
+    notify("下書きを保存　次のクリップで I を指定できます");
+    await pickWindow(next.key, next.frame);
+  } else {
+    notify("下書きを保存　I で次のポイントを開始");
+    if (next.frame !== f) await seek(next.frame);
+    queue.remember(s);
+  }
 }
 function settings(k, v) {
   if (s.active()?.phase === "confirmed") return;
+  if (!s.active()) {
+    s.defaults[k] = v;
+    refresh();
+    return;
+  }
   s.change(() => {
     const p = s.active() || s.create();
     p[k] = v;
@@ -318,7 +451,7 @@ async function confirmPoint() {
     }
     return;
   }
-  if (!player.ready)
+  if (!player.ready || requested != null)
     return notify("映像の読み込みが終わってから確定してください");
   player.pause();
   if (p.phase === "confirmed") {
@@ -348,10 +481,6 @@ async function confirmPoint() {
       "確定済みのポイントと重なります。既存のポイントを確認してください。",
       true,
     );
-    return;
-  }
-  if (p.end < a.first || p.start > a.last) {
-    notify("元クリップに重なる区間を指定してください", true);
     return;
   }
   s.change(() => {
@@ -475,6 +604,7 @@ function mark(m) {
   const f = s.frame,
     p = s.active();
   if (
+    requested != null ||
     !player.ready ||
     !labeling ||
     !a.source ||
@@ -579,8 +709,8 @@ click("repeat", () =>
 click("finish", finish);
 click("park", () => park(true));
 click("hold", () => park());
-click("undo", () => s.travel(false));
-click("redo", () => s.travel(true));
+click("undo", () => travel(false));
+click("redo", () => travel(true));
 click("sync", () => s.flush());
 click("source", source);
 click("large", () => {
@@ -648,7 +778,7 @@ window.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey) {
     if (k === "z") {
       e.preventDefault();
-      s.travel(e.shiftKey);
+      travel(e.shiftKey);
     }
     if (k === "s") {
       e.preventDefault();
@@ -657,6 +787,11 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (e.altKey) return;
+  if (/^[1-9]$/.test(k) && a.windows[Number(k) - 1]) {
+    e.preventDefault();
+    if (!e.repeat) pickWindow(a.windows[Number(k) - 1][0]);
+    return;
+  }
   const ops = {
     " ": () => player.toggle(),
     arrowleft: () => seek(e.shiftKey ? a.move(player.f, -1) : player.f - 1),
