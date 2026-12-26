@@ -14,21 +14,21 @@ test("review jumps are strict, bounded, and do not skip the first matching frame
   assert.equal(jumpTarget([], 0, 1), null);
 });
 
-test("ball kinds use distinct colors while retaining small filled dots and hidden unknown positions", () => {
-  const drawn = [];
+test("outlined ball markers preserve point colors, screen size and hidden positions", () => {
+  const drawn = [], outlines = [];
   let arc;
   const ctx = {
     setTransform() {}, fillRect() {}, save() {}, translate() {}, scale() {},
     drawImage() {}, beginPath() {}, rect() {}, clip() {}, restore() {},
     arc(x, y, radius) { arc = {x, y, radius}; },
     fill() { drawn.push({...arc, color: this.fillStyle}); },
-    stroke() { assert.fail("ball points must remain filled dots"); },
+    stroke() { outlines.push({...arc, color: this.strokeStyle, width: this.lineWidth}); },
   };
   const viewer = Object.create(ImageViewer.prototype);
   Object.assign(viewer, {
     ctx, image: {width: 1280, height: 720}, width: 640, height: 360,
     transform: {x: 0, y: 0, scale: 0.5}, people: [],
-    options: {gt: true, ballPoints: true, players: false}, rasters: new Map(),
+    options: {gt: true, ballPoints: true, ballDiameter: 24, players: false}, rasters: new Map(),
     gt: {points: [
       {x: 10, y: 20, state: "observed"},
       {x: 20, y: 20, state: "interpolated"},
@@ -40,7 +40,18 @@ test("ball kinds use distinct colors while retaining small filled dots and hidde
   viewer.draw();
   assert.equal(drawn.length, 3);
   assert.equal(new Set(drawn.map((p) => p.color)).size, 3);
-  assert.ok(drawn.every((p) => p.radius * viewer.transform.scale === 1.25));
+  assert.deepEqual(drawn.map(p => [p.x,p.y,p.radius]), [[10,20,6],[20,20,6],[30,20,6]]);
+  assert.equal(outlines.length, 9);
+  const [edge, ring] = outlines;
+  assert.equal(ring.radius * viewer.transform.scale, 12);
+  assert.equal(ring.color, drawn[0].color);
+  assert.notEqual(edge.color, ring.color);
+  assert.ok(edge.width > ring.width);
+  outlines.length = drawn.length = 0;
+  viewer.transform.scale = 2;
+  viewer.configure({ballDiameter:36});
+  assert.equal(outlines[0].radius, 9);
+  assert.equal(drawn[0].radius, 2.25);
 });
 
 test("Meiji estimates complete the annotation stack and appear on the play timeline", async () => {

@@ -10,6 +10,79 @@ const samples = [
   { name: "unresolved", clip: "meiji/video_000/clip_000/cam0", frame: 86, state: "unresolved", supervision: "reference" },
   { name: "estimated", clip: "tracknet/game1/Clip1", frame: 83, state: "occlusion_estimated", supervision: "reference" },
 ];
+async function checkSeeks(page) {
+  const frames = [];
+  const record = request => {
+    const u = new URL(request.url());
+    if (u.pathname === "/api/image") frames.push(Number(u.searchParams.get("frame")));
+  };
+  await page.waitForSelector("#filmstrip button[aria-current=true]");
+  page.on("request", record);
+  await page.locator("#seek").evaluate(el => {
+    for (let i = 0; i < 40; i++) {
+      el.value = String(70 + 17 * i);
+      el.dispatchEvent(new Event("input"));
+    }
+    el.dispatchEvent(new Event("change"));
+  });
+  await page.waitForFunction(() =>
+    document.querySelector("#filmstrip [aria-current=true]")?.textContent.startsWith("f733 "));
+  page.off("request", record);
+  assert.equal(await page.inputValue("#seek"), "733");
+  assert.equal(await page.inputValue("#frame-index"), "733");
+  assert.equal(frames[0], 733);
+  assert.ok(frames.length <= 5, "no playback prefetch during paused seek");
+
+  // A delayed preview cannot block or replace the selection on release.
+  await page.evaluate(() => {
+    const decode = window.createImageBitmap.bind(window);
+    window.createImageBitmap = async (...args) => {
+      window.createImageBitmap = decode;
+      const image = await decode(...args);
+      window.delayedImage = image;
+      await new Promise(resolve => { window.releaseImage = resolve; });
+      return image;
+    };
+    const slider = document.querySelector("#seek");
+    slider.value = "380";
+    slider.dispatchEvent(new Event("input"));
+  });
+  await page.waitForFunction(() => !!window.releaseImage);
+  await page.locator("#seek").evaluate(el => {
+    el.value = "132";
+    el.dispatchEvent(new Event("input"));
+    el.dispatchEvent(new Event("change"));
+  });
+  await page.waitForFunction(() => document.querySelector("#view").dataset.frame === "132");
+  await page.evaluate(() => window.releaseImage());
+  await page.waitForFunction(() => window.delayedImage.width === 0);
+  const canvas = page.locator("#view");
+  const normal = await canvas.screenshot();
+  await page.selectOption("#ball-size", "36");
+  assert.notDeepEqual(await canvas.screenshot(), normal);
+  await page.selectOption("#ball-size", "24");
+  assert.equal(await canvas.getAttribute("data-frame"), "132");
+  await page.click("#play");
+  await page.waitForFunction(() => Number(document.querySelector("#view").dataset.frame) > 132);
+  await page.evaluate(() => {
+    window.afterSeek = [];
+    const canvas = document.querySelector("#view");
+    const onFrame = e => {
+      window.afterSeek.push(e.detail.frame);
+      if (window.afterSeek.length === 4) canvas.removeEventListener("frame-presented", onFrame);
+    };
+    canvas.addEventListener("frame-presented", onFrame);
+    const slider = document.querySelector("#seek");
+    slider.value = "301";
+    slider.dispatchEvent(new Event("input"));
+    slider.dispatchEvent(new Event("change"));
+  });
+  await page.waitForFunction(() => window.afterSeek.length === 4);
+  assert.deepEqual(await page.evaluate(() => window.afterSeek), [301, 302, 303, 304]);
+  await page.click("#play");
+  await page.waitForSelector("#filmstrip button[aria-current=true]");
+}
+
 fs.mkdirSync(out, { recursive: true });
 (async () => {
   const browser = await chromium.launch({
@@ -78,6 +151,7 @@ fs.mkdirSync(out, { recursive: true });
     await tile.click();
     await page.waitForFunction(f => document.querySelector("#view").dataset.frame === f, chosen);
     assert.equal(await page.inputValue("#mark-note"), "");
+    await checkSeeks(page);
     await page.click("#timeline-detail summary");
     await page.waitForSelector(".play-track");
     await page.click("#timeline-detail summary");
