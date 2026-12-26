@@ -30,7 +30,9 @@ def camera(name: str, clock: FrameClock, focal: float = 1050.0) -> CalibratedCam
     K = np.array([[focal, 0, 960], [0, focal, 540], [0, 0, 1.0]])
     pose = (np.eye(3), np.array([0.1, 0.2, 0.3]))
     lens = LensCamera(PinholeCamera(name, K, *pose), "radial", (-0.03, 0.01))
-    return CalibratedCamera(LensFreeView(lens, PinholeCamera(name, K, *pose)), clock)
+    return CalibratedCamera(
+        name, LensFreeView(lens, PinholeCamera(name, K, *pose)), clock
+    )
 
 
 def calibration(focal: float = 1050.0) -> CameraCalibration:
@@ -56,9 +58,11 @@ def test_a_saved_calibration_comes_back_unchanged(layout: MatchLayout) -> None:
     digest = save_camera_calibration(layout, calibration())
     loaded = load_camera_calibration(layout)
     assert loaded is not None and loaded.document() == calibration().document()
-    found = camera_corrections(layout, ["cam0", "cam1"], SIZE)
+    ids = ["cam0", "cam1"]
+    found = camera_corrections(layout, ids, SIZE)
     assert found is not None
-    assert [c.correction.view.camera_id for c in found] == ["cam0", "cam1"]
+    assert found[0] is not None and found[1] is not None
+    assert [c.correction.view.camera_id for c in (found[0], found[1])] == ids
     assert found[1].manifest() == {
         "calibration_sha256": digest,
         "K": [[1050.0, 0.0, 960.0], [0.0, 1050.0, 540.0], [0.0, 0.0, 1.0]],
@@ -70,6 +74,40 @@ def test_a_saved_calibration_comes_back_unchanged(layout: MatchLayout) -> None:
 def test_a_match_without_a_calibration_keeps_its_pictures(layout: MatchLayout) -> None:
     assert load_camera_calibration(layout) is None
     assert camera_corrections(layout, ["cam0", "cam1"], SIZE) is None
+
+
+def lens_of_cam1() -> CameraCalibration:
+    """Only cam1 has a lens, and nobody measured the clocks."""
+    lens = camera("cam1", FrameClock(0.0, 0.0, 0.0)).correction
+    cameras = (
+        CalibratedCamera("cam0", None, None),
+        CalibratedCamera("cam1", lens, None),
+    )
+    return CameraCalibration("match_005", SIZE, cameras, {"name": "court lines"})
+
+
+def test_a_calibration_can_hold_the_lens_of_one_camera(layout: MatchLayout) -> None:
+    save_camera_calibration(layout, lens_of_cam1())
+    loaded = load_camera_calibration(layout)
+    assert loaded is not None and loaded.document() == lens_of_cam1().document()
+    found = camera_corrections(layout, ["cam0", "cam1"], SIZE)
+    assert found is not None and found[0] is None
+    assert found[1] is not None and found[1].correction.view.camera_id == "cam1"
+
+
+def test_a_calibration_without_a_statement_is_refused() -> None:
+    clock = FrameClock(0.0, 0.0, 0.0)
+    lens = camera("cam1", clock)
+    bare = CalibratedCamera("cam0", None, None)
+    source = {"name": "court lines"}
+    with pytest.raises(ValueError, match="needs a lens or the clocks"):
+        CameraCalibration(
+            "match_005", SIZE, (bare, CalibratedCamera("cam1", None, None)), source
+        )
+    with pytest.raises(ValueError, match="all cameras or to none"):
+        CameraCalibration("match_005", SIZE, (bare, lens), source)
+    with pytest.raises(ValueError, match="belongs to another camera"):
+        CalibratedCamera("cam0", lens.correction, clock)
 
 
 def test_an_existing_calibration_is_not_replaced(layout: MatchLayout) -> None:
@@ -152,9 +190,9 @@ def test_the_clock_of_a_match_reproduces_the_calibrated_frames() -> None:
     for start in (3.0, 700.0):
         manifest = clip(start)
         first, second = (c["source_frame_start"] for c in manifest["cameras"])
-        positions = (
-            measured.match_clock(manifest).for_clip(manifest).frame_positions()
-        )
+        clock = measured.match_clock(manifest)
+        assert clock is not None
+        positions = clock.for_clip(manifest).frame_positions()
         # Frame n of cam0 is frame n + 2906.304 - 2e-5 (n - 28309) of cam1.
         n = first + np.arange(300)
         expected = n + 2906.304 - 2e-5 * (n - 28309) - second
@@ -185,3 +223,43 @@ def test_a_calibrated_match_does_not_estimate_its_clock(
     assert saved.applied and saved.report["method"] == "camera_calibration"
     with pytest.raises(ValueError, match="different camera offsets"):
         build_camera_clock(layout, clips(clip(3.0), clip(700.0, (0.4, 48.0))), {})
+
+
+def test_a_calibration_without_clocks_measures_them_from_the_ball(
+    layout: MatchLayout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lens-only calibration must not count as "the cameras have no delay"."""
+    save_camera_calibration(layout, lens_of_cam1())
+    layout.camera_clock_json.parent.mkdir(parents=True)
+    path = tmp_path / "clip.json"
+    path.write_text(json.dumps(clip(3.0)))
+    record = SimpleNamespace(clip_name="clip_000")
+    inputs = SimpleNamespace(
+        manifest_path=path, record=record, clip_dir=tmp_path, media_sha256={}
+    )
+    measured = CameraClock(
+        ("cam0", "cam1"), "applied", (0.0, 0.25), (0.0, 0.0), {"method": "ball"}
+    )
+    module = "src.tennis_scene.match_pipeline.geometry"
+    monkeypatch.setattr(f"{module}.ClipManifest.load", lambda _: None)
+    monkeypatch.setattr(
+        f"{module}.load_ball_positions",
+        lambda *_, **__: SimpleNamespace(observations="ball"),
+    )
+    monkeypatch.setattr(
+        f"{module}.clock_clip", lambda _, balls, cameras: (balls, cameras)
+    )
+    asked: list[Any] = []
+
+    def estimate(rows: Any) -> CameraClock:
+        asked.append(rows)
+        return measured
+
+    monkeypatch.setattr(f"{module}.estimate_camera_clock", estimate)
+    geometry: Any = {
+        "clip_000": SimpleNamespace(alignment=SimpleNamespace(cameras="cameras"))
+    }
+    build_camera_clock(layout, [SimpleNamespace(inputs=inputs)], geometry)
+    assert asked == [[("ball", "cameras")]]
+    saved = CameraClock.from_document(load_json(layout.camera_clock_json))
+    assert saved == measured

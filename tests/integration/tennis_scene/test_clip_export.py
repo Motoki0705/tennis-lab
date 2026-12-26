@@ -258,7 +258,7 @@ class TestLensRemoval:
             save_video_rgb(frames, layout.raw_video(name), fps=FPS, crf=10)
         clock = FrameClock(0.0, 0.0, 0.0)
         cameras = tuple(
-            CalibratedCamera(self.lens_free(name), clock) for name in ("cam0", "cam1")
+            CalibratedCamera(name, self.lens_free(name), clock) for name in ("cam0", "cam1")
         )
         save_camera_calibration(
             layout,
@@ -289,6 +289,32 @@ class TestLensRemoval:
             assert (columns.mean(), rows.mean()) == pytest.approx(expected, abs=0.7)
             assert block["lens_free"]["K"] == bent.view.intrinsic.tolist()
             assert block["lens_free"]["R"] == bent.view.rotation.tolist()
+
+    def test_a_camera_without_a_lens_keeps_its_pictures(
+        self, project: HumanAnnotationProject, tmp_path: Path
+    ) -> None:
+        layout = MatchLayout(tmp_path / "match_001")
+        layout.camera_calibration_json.unlink()
+        cameras = (
+            CalibratedCamera("cam0", None, None),
+            CalibratedCamera("cam1", self.lens_free("cam1"), None),
+        )
+        save_camera_calibration(
+            layout,
+            CameraCalibration("match_001", self.SIZE, cameras, {"name": "test"}),
+        )
+        settings = export_settings(tmp_path, width=320, height=240, crf=10)
+        result = export_clips(project, settings)[0]
+        blocks = load_json(result.manifest_path)["cameras"]
+        assert ["lens_free" in block for block in blocks] == [False, True]
+        shown = []
+        for name in ("cam0", "cam1"):
+            picture = read_video_rgb(result.clip_dir / "media" / f"{name}.mp4")[3, ..., 1]
+            rows, columns = np.nonzero(picture > 128)
+            shown.append((columns.mean(), rows.mean()))
+        drawn = np.array(self.DOT) - 0.5
+        assert shown[0] == pytest.approx(drawn, abs=0.7)
+        assert np.linalg.norm(shown[1] - drawn) > 15
 
     def test_clips_of_another_calibration_are_not_accepted(
         self, project: HumanAnnotationProject, tmp_path: Path
