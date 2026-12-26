@@ -203,6 +203,8 @@ clip_name,status,sets_a,sets_b,games_a,games_b,points_a,points_b,server,winner,n
 
 `match_pipeline` は歪みのないピンホールの映像を前提にします。歪みの大きいカメラの試合では、測定した校正を `camera_calibration.json` に保存してから書き出します。
 
+- 歪みのないカメラは `lens` と `view` を `null` にします。そのカメラの映像は元のままです。
+- 時計を測っていない試合は、全カメラの `clock` を `null` にします。`match_pipeline` が注釈のボールから測ります。
 - 補正は、元の画面を書き出しサイズへ合わせた（letterbox）後に行います。`K` は書き出しサイズの画素で測った値です。
 - カメラの位置は動かしません。向きと焦点距離は `view` で選べます。
 - 書き出しサイズやカメラの構成が校正と違う場合は、エラーで止まります。
