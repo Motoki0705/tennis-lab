@@ -9,10 +9,10 @@ from torch import Tensor
 
 from src.tasks.court_detection.geometry.pose import (
     CourtPredictedProjection,
-    decode_pose10d_strict,
-    project_predicted_canonical_points,
+    project_camera_tensors,
 )
 from src.utils.data.augmentation import IMAGENET_MEAN, IMAGENET_STD
+from src.utils.geometry.rotation_conversions import rotation_6d_to_matrix
 from src.utils.schema.court import (
     COURT_SKELETON,
     STANDARD_COURT_CONFIG,
@@ -57,11 +57,15 @@ def paint_lines(image: Tensor, valid: Tensor, line: Tensor) -> Tensor:
 
 def project_camera(raw_pose: Tensor, content_hw: Tensor) -> CourtPredictedProjection:
     """Use a centered principal point in the unpadded image, also at inference."""
-    decoded = decode_pose10d_strict(raw_pose)
     xyz = court_keypoints_3d(STANDARD_COURT_CONFIG)[:14].to(raw_pose)
-    return project_predicted_canonical_points(
-        decoded, xyz.expand(raw_pose.shape[0], -1, -1), (content_hw.flip(-1) - 1) * 0.5
-    )
+    with torch.autocast(device_type=raw_pose.device.type, enabled=False):
+        return project_camera_tensors(
+            raw_pose[:, :3],
+            rotation_6d_to_matrix(raw_pose[:, 3:9]),
+            raw_pose[:, 9].exp(),
+            xyz.expand(raw_pose.shape[0], -1, -1),
+            (content_hw.flip(-1) - 1) * 0.5,
+        )
 
 
 def projected_lines(grid: Tensor, projection: CourtPredictedProjection) -> Tensor:

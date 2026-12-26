@@ -30,7 +30,6 @@ from src.tasks.court_detection.models.feedback import (
     project_camera,
     projected_lines,
 )
-from src.utils.data.heatmaps import heatmaps_to_soft_argmax
 
 Features = tuple[Tensor, Tensor, Tensor, Tensor]
 
@@ -168,8 +167,6 @@ class CourtFlowModel(CourtHierarchicalModel):
         patch_mask: Tensor | None = None,
         content_hw: Tensor | None = None,
     ) -> Memory:
-        if f1 is None or f2 is None or f3 is None or f4 is None:
-            raise ValueError("Court flow needs all four original DINO features.")
         if content_hw is None:
             content_hw = x.new_tensor(x.shape[-2:], dtype=torch.long).expand(len(x), -1)
         grid = pixel_grid(x)
@@ -177,7 +174,8 @@ class CourtFlowModel(CourtHierarchicalModel):
         valid = (grid < size[:, :, None]).all(-1)[:, None]
         return Memory(
             x,
-            (f1, f2, f3, f4),
+            # The adapter always supplies the four validated DINO levels.
+            cast(Features, (f1, f2, f3, f4)),
             patch_mask,
             content_hw,
             grid,
@@ -201,9 +199,7 @@ class CourtFlowModel(CourtHierarchicalModel):
                 paint_lines(image, memory.valid, (previous.clean.line + 1) / 2)
             )
         if mode == "calibration":
-            pose = previous.output.pose
-            if pose is None:
-                raise ValueError("Calibration feedback needs a predicted camera.")
+            pose = cast(CourtRawPoseOutput, previous.output.pose)
             projection = project_camera(pose.values, memory.content_hw)
             result.append(
                 paint_lines(
@@ -275,10 +271,12 @@ class CourtFlowModel(CourtHierarchicalModel):
             else None
         )
         kp = logits["kp"].float()
-        normalized = heatmaps_to_soft_argmax(
-            kp, temperature=0.2, valid_mask=memory.valid.expand_as(kp)
-        )
-        xy = normalized * kp.new_tensor([w - 1, h - 1]) / memory.span_xy
+        # Compute soft-argmax directly in the unpadded image coordinate system.
+        logits_xy = (kp / 0.2).masked_fill(~memory.valid, -torch.inf)
+        probs = logits_xy.flatten(2).softmax(-1).view_as(kp)
+        x = (probs.sum(-2) * memory.grid[0, :, 0]).sum(-1)
+        y = (probs.sum(-1) * memory.grid[:, 0, 1]).sum(-1)
+        xy = torch.stack((x, y), dim=-1) / memory.span_xy
         clean = FlowState(2 * xy - 1, 2 * logits["line"].float().sigmoid() - 1)
         return Estimate(CourtModelOutput(logits, pose), clean)
 
@@ -295,8 +293,13 @@ class CourtFlowModel(CourtHierarchicalModel):
         if index and self.flow.feedback != "none":
             # Avoid caching detached AMP weights for the subsequent backward pass.
             device = memory.image.device.type
-            with torch.no_grad(), torch.autocast(
-                device, enabled=torch.is_autocast_enabled(device), cache_enabled=False
+            with (
+                torch.no_grad(),
+                torch.autocast(
+                    device,
+                    enabled=torch.is_autocast_enabled(device),
+                    cache_enabled=False,
+                ),
             ):
                 before = (index - 1) / self.flow.steps
                 previous = self._estimate(
@@ -326,10 +329,10 @@ class CourtFlowModel(CourtHierarchicalModel):
             content_size_hw,
         )
         state = _noise(memory, self.flow.seed)
-        previous = None
-        for i in range(self.flow.steps):
-            previous = self._estimate(memory, state, i / self.flow.steps, previous)
+        previous = self._estimate(memory, state, 0.0, None)
+        for i in range(1, self.flow.steps):
             # Euler step with v=(clean-state)/(1-t), dt=1/N.
-            state = state.towards(previous.clean, 1 / (self.flow.steps - i))
-        assert previous is not None
+            state = state.towards(previous.clean, 1 / (self.flow.steps - i + 1))
+            previous = self._estimate(memory, state, i / self.flow.steps, previous)
+        # The last Euler fraction is one, so its endpoint is the clean output.
         return previous.output

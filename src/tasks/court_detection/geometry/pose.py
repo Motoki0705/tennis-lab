@@ -388,14 +388,30 @@ def project_predicted_canonical_points(
     if not math.isfinite(depth_epsilon_m) or depth_epsilon_m <= 0.0:
         raise ValueError("depth_epsilon_m must be finite and positive.")
 
-    dtype = _pose_compute_dtype(prediction.translation_m.dtype)
-    device = prediction.translation_m.device
+    return project_camera_tensors(
+        prediction.translation_m, prediction.rotation, prediction.focal_px,
+        canonical_points, principal_point_px, depth_epsilon_m=depth_epsilon_m,
+    )
+
+
+def project_camera_tensors(
+    centre: Tensor,
+    rotation_matrix: Tensor,
+    focal_px: Tensor,
+    canonical_points: Tensor,
+    principal_point_px: Tensor,
+    *,
+    depth_epsilon_m: float = PROJECTIVE_DEPTH_EPS_M,
+) -> CourtPredictedProjection:
+    """Projection kernel shared by pose supervision and internal flow estimates."""
+    dtype = _pose_compute_dtype(centre.dtype)
+    device = centre.device
     with torch.autocast(device_type=device.type, enabled=False):
         points = canonical_points.to(device=device, dtype=dtype)
         principal_point = principal_point_px.to(device=device, dtype=dtype)
-        translation = prediction.translation_m.to(dtype=dtype)
-        rotation = prediction.rotation.to(dtype=dtype)
-        focal = prediction.focal_px.to(dtype=dtype)
+        translation = centre.to(dtype=dtype)
+        rotation = rotation_matrix.to(dtype=dtype)
+        focal = focal_px.to(dtype=dtype)
         offset = points - translation[:, None, :]
         points_camera = torch.bmm(offset, rotation)
         depth = points_camera[:, :, 2]
@@ -576,6 +592,7 @@ __all__ = [
     "canonical_semantic_court_points",
     "canonical_semantic_court_points_batched",
     "decode_pose10d_strict",
+    "project_camera_tensors",
     "project_canonical_points",
     "project_predicted_canonical_points",
     "semantic_in_front_mask",
