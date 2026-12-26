@@ -604,6 +604,8 @@ class CourtHierarchicalModel(nn.Module):
         super().__init__()
         if not target_bundle.targets:
             raise ValueError("Court model requires a non-empty target bundle.")
+        if config.flow is not None and type(self) is CourtHierarchicalModel:
+            raise ValueError("Use the Court flow model for a flow configuration.")
         self.in_channels = config.in_channels
         self.target_bundle_spec = target_bundle
 
@@ -631,7 +633,7 @@ class CourtHierarchicalModel(nn.Module):
             encoder_channels=(deepest_dim,) * 4,
         )
         self.transformer_encoder = CourtTransformerEncoder(config.transformer_encoder)
-        if config.flow is None or config.flow.feedback == "calibration":
+        if config.flow is None:
             self.pose_head = CourtPose10DHead(
                 input_dim=deepest_dim,
                 hidden_dim=deepest_dim,

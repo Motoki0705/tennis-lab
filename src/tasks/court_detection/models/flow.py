@@ -20,6 +20,7 @@ from src.tasks.court_detection.model_io.contracts import (
 from src.tasks.court_detection.models.dinov3_dpt import (
     CourtHierarchicalModel,
     CourtModelOutput,
+    CourtPose10DHead,
     CourtRawPoseOutput,
 )
 from src.tasks.court_detection.models.feedback import (
@@ -153,6 +154,7 @@ class CourtFlowModel(CourtHierarchicalModel):
             )
         if flow.feedback == "calibration":
             self.camera_norm = nn.LayerNorm(dim)
+            self.pose_head = CourtPose10DHead(input_dim=dim, hidden_dim=dim, depth=2)
 
     def _memory(
         self,
