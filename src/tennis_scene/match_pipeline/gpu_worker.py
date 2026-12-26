@@ -1,10 +1,11 @@
-"""Private entry point for a single queue-owned GPU stage."""
+"""Private entry point for one GPU stage of the training queue or of a GPU job."""
 
 from __future__ import annotations
 
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -13,14 +14,21 @@ from pathlib import Path
 from typing import Any
 
 from src.utils.io import write_json_atomic
+from src.utils.processes import ProcessDied, call_in_processes
 from src.utils.training_queue import NEW_NAME, regular, state_values
 
 from .deadline import record_timeout
+from .gpu_job import allocated_job
 from .gpu_queue import GPU_WORKER_ARGS, GPUStage, attempt_key, result_path
 from .progress import StageResult
 
 
 def _require_allocation(request: dict[str, Any]) -> str:
+    if "gpu_job" in request:
+        owner: str = allocated_job()
+        if owner != request["gpu_job"]:
+            raise ValueError("GPU stage was requested by a different GPU job")
+        return owner
     queue, attempt = Path(request["queue"]), request["attempt"]
     job = os.environ.get("TENNIS_RUN_ID", "") + ".job"
     if not NEW_NAME.fullmatch(job) or not re.fullmatch(r"[0-9a-f]{32}", attempt):
@@ -45,10 +53,17 @@ def _require_allocation(request: dict[str, Any]) -> str:
     return job
 
 
+Operation = Callable[[GPUStage, Path, dict[str, Any]], StageResult]
+
+
+class StageError(RuntimeError):
+    """Why a stage failed, in words. Not every exception reaches another process."""
+
+
 def execute_stage(
     stage: GPUStage, workspace: Path, payload: dict[str, Any]
 ) -> StageResult:
-    # This import and all model loads occur only after validating queue ownership.
+    # This import and all model loads occur only after validating the GPU allocation.
     from omegaconf import OmegaConf
 
     from src.tasks.base.annotation.reproducibility import checkout_identity
@@ -102,11 +117,67 @@ def execute_stage(
     return result
 
 
+def divide_clips(
+    clips: Sequence[dict[str, Any]], shares: int
+) -> list[list[dict[str, Any]]]:
+    """Give each process about as many frames as the others, in the order of the match."""
+    lengths = [clip["inputs"]["record"]["num_frames"] for clip in clips]
+    frames = [0] * min(shares, len(clips))
+    members: list[list[int]] = [[] for _ in frames]
+    for clip in sorted(range(len(clips)), key=lambda index: -lengths[index]):
+        share = frames.index(min(frames))
+        frames[share] += lengths[clip]
+        members[share].append(clip)
+    return [[clips[index] for index in sorted(share)] for share in members]
+
+
+def _compute(
+    operation: Operation, stage: GPUStage, workspace: Path, payload: dict[str, Any]
+) -> StageResult:
+    try:
+        return operation(stage, workspace, payload)
+    except Exception as error:
+        raise StageError(f"{type(error).__name__}: {error}") from error
+
+
+def compute_stage(
+    operation: Operation,
+    stage: GPUStage,
+    workspace: Path,
+    payload: dict[str, Any],
+    processes: int,
+) -> StageResult:
+    """Compute the stage. Several processes divide the clips and share the GPU.
+
+    A single process leaves the GPU idle for more than half of the time, because it
+    hands over the work in many small pieces.
+    """
+    if processes == 1:
+        return _compute(operation, stage, workspace, payload)
+    shares = divide_clips(payload["clips"], processes)
+    try:
+        results = call_in_processes(
+            _compute,
+            [
+                (operation, stage, workspace, {**payload, "clips": clips})
+                for clips in shares
+            ],
+        )
+    except ProcessDied as error:
+        advice = (
+            ". The PC probably ran out of memory: "
+            f"rerun with --gpu-processes below {len(shares)}"
+        )
+        killed = error.exit_code == -signal.SIGKILL
+        raise StageError(f"{error}{advice if killed else ''}") from error
+    return StageResult(tuple(path for result in results for path in result.files))
+
+
 def run_worker(
     args: Sequence[str],
     *,
     python_args: Sequence[str] = GPU_WORKER_ARGS,
-    operation: Callable[[GPUStage, Path, dict[str, Any]], StageResult] = execute_stage,
+    operation: Operation = execute_stage,
 ) -> int:
     compute = len(args) == 3 and args[2] == "--compute"
     if len(args) != 2 and not compute:
@@ -127,12 +198,15 @@ def run_worker(
     receipt = result_path(launch, request)
     if compute:
         try:
-            result = operation(stage, workspace, request["payload"])
+            result = compute_stage(
+                operation, stage, workspace, request["payload"], request["processes"]
+            )
             write_json_atomic(
                 receipt, {"job": job, "status": "complete", **vars(result)}
             )
         except Exception as error:
-            reason = f"{type(error).__name__}: {error}"
+            named = isinstance(error, StageError)
+            reason = str(error) if named else f"{type(error).__name__}: {error}"
             write_json_atomic(
                 receipt, {"job": job, "status": "failed", "reason": reason}
             )
@@ -140,8 +214,8 @@ def run_worker(
             return 1
         return 0
 
-    # The subprocess stays in the queue's process group, including on timeout.
-    # The queue proves teardown of that group before publishing completion.
+    # The subprocess stays in the process group of this worker, including on timeout.
+    # The queue or the GPU job ends that group before it reports the stage.
     limit = request["deadline_seconds"]
     try:
         code = subprocess.run(

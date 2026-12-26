@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 from typing import Any, Final
 
 import cv2
@@ -62,6 +63,7 @@ from src.tasks.ball_detection.visualization.review.play_intervals import (
 )
 from src.tasks.ball_detection.visualization.review.players import PlayerCatalog
 from src.tasks.ball_detection.visualization.review.quality import REVIEW_FILTERS
+from src.utils.data.verification import file_version
 from src.utils.device import DeviceSelectionError, resolve_device
 
 TASK: Final = TASK_NAME
@@ -133,6 +135,8 @@ class DetectionService:
             self.data_root, play_poses=Path(play_poses).resolve() if play_poses is not None else None,
         )
         self.player_catalog = PlayerCatalog(self.data_root, self.project_root)
+        self._browse_lock = Lock()
+        self._browse_version: list[object] | None = None
         self._checkpoint_cache: dict[str, BallCheckpointInfo] | None = None
 
     # ------------------------------------------------------------- catalog
@@ -147,6 +151,42 @@ class DetectionService:
         roots = checkpoint_roots(self.outputs_root, self.checkpoints_root)
         return {info.id: info for info in scan_checkpoints(roots)}
 
+    def review_catalog(self, *, refresh: bool = False) -> dict[str, Any]:
+        """Publish a new snapshot on metadata changes or an explicit rescan."""
+        with self._browse_lock:
+            catalog = BallDatasetCatalog(
+                self.data_root, play_poses=self.dataset_catalog.play_poses, browsing=True,
+            )
+            items, versions = catalog.browse_entries()
+            versions.append(items)
+            for path in sorted((self.data_root / "player_detection").glob("poses-*/manifest.json")):
+                try:
+                    versions.append((path, file_version(path)))
+                except OSError as error:
+                    # PlayerCatalog.discover reports unreadable manifests per source.
+                    versions.append((path, str(error)))
+            if refresh or versions != self._browse_version:
+                players = PlayerCatalog(self.data_root, self.project_root)
+                players.discover()
+                self.dataset_catalog = catalog
+                self.player_catalog = players
+                self._browse_version = versions
+            return dict(
+                task=TASK, title=TITLE, datasets=items, checkpoints=[], browse=True,
+                player_datasets=self.player_catalog.discover(),
+                warnings=[f"{item['id']}: {item['reason']}" for item in items if not item["available"]],
+            )
+
+    def review_overview(self, dataset: str) -> dict[str, Any]:
+        catalog = self.dataset_catalog
+        index = catalog.review(dataset)
+        refs = catalog.refs(dataset)
+        completed = index.advance([ref.clip_id for ref in refs])
+        return dict(
+            completed=completed, total=len(refs), digest=index.store.digest,
+            overview=catalog.overview(dataset) if completed == len(refs) else None,
+        )
+
     def catalog(self) -> dict[str, Any]:
         """Rescan disk and return datasets, checkpoints, and their warnings.
 
@@ -155,6 +195,7 @@ class DetectionService:
         new clip or a newly copied ``.ckpt`` must show up without a restart, and
         a dataset that became unavailable must keep reporting its reason.
         """
+        self._browse_version = None
         self.dataset_catalog.refresh()
         self.player_catalog = PlayerCatalog(self.data_root, self.project_root)
         self._checkpoint_cache = self._scan_checkpoints()
@@ -223,6 +264,7 @@ class DetectionService:
         source: str = "",
         split: str = "",
         review_state: str = "",
+        browse: bool = False,
     ) -> dict[str, Any]:
         """Return one page of scenes for a dataset, optionally filtered."""
         spec = self._spec(dataset)
@@ -245,11 +287,15 @@ class DetectionService:
                 raise DetectionRequestError(
                     f"Checkpoint {checkpoint!r} cannot run on dataset {dataset!r}."
                 )
+        catalog = self.dataset_catalog
+        store = catalog.store(dataset)
+        review = catalog.review(dataset)
         needle = search.strip().lower()
         refs = [
             ref
-            for ref in self.dataset_catalog.refs(spec.id)
+            for ref in catalog.refs(spec.id)
             if not needle or needle in ref.label.lower()
+            or needle in getattr(store.metadata(ref.clip_id), "title", "").lower()
         ]
         if checkpoint is not None:
             # Dataset-level compatibility only says the source is usable at all;
@@ -259,13 +305,10 @@ class DetectionService:
             refs = [
                 ref for ref in refs if self._scene_supports_checkpoint(ref, info)
             ]
-        store = self.dataset_catalog.store(dataset)
-        review = self.dataset_catalog.review(dataset)
         refs = [
             ref for ref in refs
             if (not source or store.dataset == source)
             and (not split or store.split_of(ref.clip_id) == split)
-            and (not review_state or review.summary(store.metadata(ref.clip_id))["counts"][review_state] > 0)
         ]
         player_source = self.player_catalog.source(player_dataset) if player_dataset else None
         if player_status:
@@ -274,12 +317,20 @@ class DetectionService:
                     "Select a player dataset before filtering its status"
                 )
             refs = [ref for ref in refs if player_source.status(ref.clip_id)["status"] == player_status]
+        progress = None
+        if review_state:
+            if browse:
+                completed = review.advance([ref.clip_id for ref in refs])
+                progress = dict(completed=completed, total=len(refs))
+                refs = refs[:completed]
+            refs = [ref for ref in refs if review.totals(ref.clip_id).frames[review_state] > 0]
         window = refs[offset : offset + limit]
         return {
+            **({"progress": progress, "digest": store.digest} if browse else {}),
             "items": [
                 {
                     **ref.to_dict(),
-                    "review": review.summary(store.metadata(ref.clip_id)),
+                    "review": review.summary(store.metadata(ref.clip_id), brief=browse),
                     **({"player_status": player_source.status(ref.clip_id)} if player_source else {}),
                 }
                 for ref in window
@@ -290,13 +341,16 @@ class DetectionService:
     def review(self, scene: str) -> dict[str, Any]:
         """Return clip composition and jump targets from stored annotation rows."""
         resolved = self._resolve_scene(scene)
-        store = self.dataset_catalog.store(resolved.ref.dataset_id)
+        review = resolved.catalog.review(resolved.ref.dataset_id)
+        store = review.store
         clip = store.metadata(resolved.ref.clip_id)
-        review = self.dataset_catalog.review(resolved.ref.dataset_id)
+        positions = review.positions(clip)
         return {
             "scene": resolved.ref.id,
+            "digest": store.digest,
+            "issues": getattr(clip, "annotation_issues", ()),
             **review.summary(clip),
-            "positions": review.positions(clip),
+            "positions": positions,
         }
 
     def player_preview(
@@ -305,9 +359,11 @@ class DetectionService:
     ) -> dict[str, Any]:
         """Return reviewed or raw observations, joined to the selected RGB clip."""
         dataset_id, local_id = split_scene_id(scene)
-        ref = self.dataset_catalog.scene_ref(dataset_id, local_id)
+        catalog = self.dataset_catalog
+        ref = catalog.scene_ref(dataset_id, local_id)
         payload: dict[str, Any] = self.player_catalog.preview(
-            dataset, self.dataset_catalog.store(dataset_id), ref.clip_id, start, count, mode,
+            dataset, catalog.store(dataset_id), ref.clip_id, start, count, mode,
+            camera=catalog.review(dataset_id).read(ref.clip_id),
         )
         return payload
 
@@ -335,9 +391,8 @@ class DetectionService:
         self._check_range(start, count, frames=frames, label="preview")
         warnings: list[str] = []
         width, height = resolved.frames.original_size(start)
-        store = self.dataset_catalog.store(resolved.ref.dataset_id)
-        clip = store.metadata(resolved.ref.clip_id)
-        review = self.dataset_catalog.review(resolved.ref.dataset_id)
+        review = resolved.catalog.review(resolved.ref.dataset_id)
+        clip = review.store.metadata(resolved.ref.clip_id)
         items: list[dict[str, Any]] = []
         for index in range(start, start + count):
             warning_start = len(warnings)
@@ -370,6 +425,7 @@ class DetectionService:
             )
         return {
             "scene": resolved.ref.id,
+            "digest": review.store.digest,
             "label": resolved.ref.label,
             "frames": frames,
             "start": start,
@@ -719,11 +775,12 @@ class DetectionService:
     def _resolve_scene(self, scene: str) -> _ResolvedScene:
         try:
             dataset_id, local_id = split_scene_id(scene)
-            ref = self.dataset_catalog.scene_ref(dataset_id, local_id)
-            frames = self.dataset_catalog.resolve(dataset_id, local_id)
+            catalog = self.dataset_catalog
+            ref = catalog.scene_ref(dataset_id, local_id)
+            frames = catalog.resolve(dataset_id, local_id)
         except BallDatasetCatalogError as error:
             raise DetectionRequestError(str(error)) from error
-        return _ResolvedScene(ref=ref, frames=frames)
+        return _ResolvedScene(ref=ref, frames=frames, catalog=catalog)
 
     @staticmethod
     def _check_threshold(threshold: float) -> None:
@@ -779,6 +836,7 @@ class _ResolvedScene:
 
     ref: SceneRef
     frames: SceneFrames
+    catalog: BallDatasetCatalog
 
 
 __all__ = [

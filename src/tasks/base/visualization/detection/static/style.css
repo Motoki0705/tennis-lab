@@ -796,3 +796,213 @@ body [hidden] {
   .review-jumps select { max-width: 220px; }
   #dataset-overview { padding: 14px; }
 }
+
+/* Ball annotation inspection */
+.ball-review { --muted: #536a68; --green:#096952; --line:#dce5e2; background:#f6f9f8; }
+.ball-review .topbar {height:50px;padding:0 17px}
+.ball-review .identity strong {font-size:16px}
+.ball-review .top-actions button:not(.icon), #marks button {
+  padding:7px 10px; font-weight:600; color:var(--green); white-space:nowrap;
+}
+.ball-review .workspace {height:calc(100dvh - 50px)}
+.ball-review aside section {padding:13px 14px}
+.ball-review h2 {font-size:12px; color:#364e49; margin-bottom:9px}
+.ball-review .dataset-section {max-height:none}
+.ball-review #datasets {grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px}
+.ball-review .dataset {padding:7px; gap:3px; border:1px solid var(--line)}
+.ball-review .dataset svg {display:none}
+.ball-review .dataset.selected {border-color:#48a68b; color:#075941;font-weight:600}
+.ball-review .dataset .count {font-size:11px;font-variant-numeric:tabular-nums}
+.ball-review #dataset-overview-open {margin-top:6px;padding:5px;font-weight:600}
+.ball-review .scene-section {min-height:352px;box-sizing:border-box}
+.ball-review .section-heading {align-items:center; margin-bottom:7px}
+.ball-review .section-heading h2 {margin:0}
+#reset-search {font-size:11px;border:0;background:none;color:var(--green);padding:3px}
+.ball-review .review-filters {grid-template-columns:1fr 1fr}
+.ball-review #review-state-filter {grid-column:1/-1}
+.ball-review #player-status-filter {font-size:11px;padding:6px}
+.ball-review .scene {padding:9px;border-radius:5px}
+.ball-review .scene.selected {box-shadow:inset 3px 0 0 var(--green)}
+.ball-review .scene strong {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12px;line-height:1.45;font-weight:600;margin-bottom:3px}
+.ball-review .scene span {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);direction:rtl;text-align:left;unicode-bidi:plaintext}
+.ball-review .scene small {font-size:11px}
+.ball-review .pagination {margin-top:3px}
+#scan {display:grid;grid-template-columns:1fr auto;gap:3px;margin-top:6px;font-size:11px;align-items:center}
+#scan progress, #dataset-overview-content progress {width:100%;grid-column:1/-1;accent-color:var(--green)}
+.ball-review .view-header {min-height:63px;padding:9px 16px;background:white;flex-shrink:0}
+.ball-review .view-header>div:first-child {flex:1}
+.ball-review .view-header h1 {font-size:15px;line-height:1.4;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.ball-review .view-header .eyebrow {display:none}
+.ball-review #resolution {white-space:nowrap}
+#clip-nav {display:flex;gap:4px}
+#clip-nav button {display:grid;place-items:center;width:29px;height:29px;padding:0}
+.ball-review .view-toolbar {padding:3px 12px;background:white}
+.ball-review .stage {min-height:210px;background:#112420}
+.ball-review .empty {padding:18px;overflow-wrap:anywhere;color:#e2f3ee}
+.ball-review #frame-name {bottom:6px;left:8px;font-size:10px;max-width:90%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.ball-review .transport {min-height:44px;padding:5px 12px}
+.ball-review .transport #seek {min-width:54px}
+#frame-jump {font-size:12px;white-space:nowrap;margin-left:4px}
+#frame-index {font-size:12px;min-width:0;width:62px;padding:5px;font-variant-numeric:tabular-nums}
+.ball-review #frame-position {min-width:0;margin-right:8px}
+#inspect {background:white;padding:9px 15px;border-bottom:1px solid var(--line)}
+#quality-summary {display:flex;gap:4px 13px;flex-wrap:wrap;color:#324c45;font-size:11px;font-variant-numeric:tabular-nums}
+#quality-summary span {display:inline-flex;align-items:center;gap:4px}
+#quality-summary span::before {content:"";background:var(--ink);border-radius:2px;width:9px;height:9px}
+#quality-track {position:relative;margin:7px 0 10px;height:14px;border-radius:3px;cursor:crosshair}
+#quality-track i {position:absolute;top:-3px;bottom:-3px;width:3px;background:#102b21;outline:1px solid white;border-radius:2px;transform:translateX(-50%)}
+#crop-head {display:flex;align-items:center;gap:9px;font-size:11px;margin-bottom:5px}
+#crop-head label {display:flex;align-items:center;margin-left:auto;white-space:nowrap}
+#crop-info {color:var(--muted);overflow-wrap:anywhere}
+#crop-size {width:auto;font-size:11px;padding:3px}
+#filmstrip {display:flex;justify-content:center;gap:6px;min-height:72px}
+#filmstrip button {width:calc((100% - 24px) / 5);padding:2px 2px 3px;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+#filmstrip button[aria-current=true] {background:#e3f5ef;border-color:var(--green);color:#034831;font-weight:600}
+#filmstrip canvas {display:block;width:100%;height:auto;aspect-ratio:16/9;max-height:95px;object-fit:contain;background:#112420;border-radius:3px;margin-bottom:3px}
+#timeline-detail {font-size:12px;background:white;border-bottom:1px solid var(--line)}
+#timeline-detail>summary {padding:7px 14px;color:var(--green);font-weight:600}
+.ball-review summary {cursor:pointer}
+.ball-review .review-jumps {padding:6px 12px;gap:5px;background:white;flex-shrink:0}
+.ball-review .review-jumps button {font-size:12px;white-space:nowrap;padding:5px}
+.ball-review .review-jumps select {width:auto;max-width:220px}
+.ball-review .status {font-size:11px;min-height:0;padding:3px 12px}
+.ball-review .status:not(.error) {color:var(--muted)}
+.ball-review .playback-status {font-size:11px;float:left}
+.ball-review #frame-stored-meta {font-size:11px}
+.ball-review .inspector details {color:var(--muted);font-size:11px}
+.ball-review .inspector .point-kind-row {font-size:12px}
+.ball-review .supervision-badge {font-weight:600;font-size:12px}
+.ball-review #source-note {margin:10px 0;padding:9px;font-size:12px;background:#f3f6f5;border-radius:6px;overflow-wrap:anywhere;white-space:pre-wrap}
+#clip-issues ul {padding-left:14px;overflow-wrap:anywhere}
+#verdicts {display:flex;gap:5px;flex-wrap:wrap;margin:0 0 10px}
+#verdicts button {flex:1 0 30%;font-size:11px;padding:8px 2px}
+#verdicts [aria-pressed=true] {background:var(--green);border-color:var(--green);color:white}
+#mark-panel label {font-size:11px;color:var(--muted)}
+#mark-note {color:inherit;font:inherit;font-size:12px;width:100%;resize:vertical;border-radius:5px;border:1px solid #cedbd5;padding:7px}
+#save-status {margin:3px 0 9px}
+#marks {width:min(680px,94vw);max-height:84dvh;color:#25332f;background:white;border:0;border-radius:10px;padding:21px}
+#marks::backdrop {background:#142a25a8}
+#marks-list {margin-top:16px}
+#marks-list button {display:block;width:100%;text-align:left;word-break:break-word;white-space:normal;border:0;border-radius:0;border-bottom:1px solid var(--line);font-weight:400;padding:12px}
+.ball-review .inspector .field:has(#raster),.ball-review .inspector .field:has(#opacity) {display:none}
+.ball-review .inspector .field {font-size:11px}
+@media(min-width:1051px){
+  .ball-review .workspace {grid-template-columns:clamp(245px,19vw,312px) minmax(0,1fr) clamp(235px,19vw,320px)}
+}
+@media(max-height:830px) and (min-width:641px) {
+  .ball-review .topbar {height:43px}
+  .ball-review .workspace {height:calc(100dvh - 43px)}
+  .ball-review .view-header {padding:5px 12px;min-height:51px}
+  .ball-review .view-toolbar {padding:0 10px}
+  .ball-review #filmstrip canvas {max-height:63px}
+  .ball-review #inspect {padding:6px 12px}
+  .ball-review .review-jumps>label,.ball-review #review-jump-count {display:none}
+  .ball-review .scene-section {min-height:304px}
+  .ball-review .dataset {padding:4px 6px}
+  .ball-review #scenes {min-height:95px}
+}
+@media(max-width:1050px){
+  .ball-review .workspace {height:auto}
+  .ball-review .inspector section {min-width:0}
+  .ball-review .view-header #resolution {display:none}
+}
+@media(max-width:640px){
+  .ball-review .topbar {padding:6px 9px;gap:5px}
+  .ball-review .top-actions {gap:3px}
+  .ball-review .topbar .mode,.ball-review .brand-symbol {display:none}
+  .ball-review .top-actions button:not(.icon) {padding:6px;font-size:11px}
+  .ball-review .identity strong {font-size:13px;line-height:1}
+  .ball-review .workspace {height:auto}
+  .ball-review .browser {display:grid;grid-template-columns:minmax(120px,36%) minmax(0,1fr);max-height:305px;align-items:start}
+  .ball-review .dataset-section {max-height:305px;overflow:auto}
+  .ball-review aside section {padding:9px}
+  .ball-review .scene-section {height:305px;min-height:0}
+  .ball-review #datasets {grid-template-columns:1fr}
+  .ball-review .dataset {padding:5px}
+  .ball-review .dataset .name {font-size:11px}
+  .ball-review .section-heading {gap:2px;flex-wrap:wrap}
+  .ball-review #scenes {display:block;min-height:50px}
+  .ball-review .scene {min-width:0;max-width:none;padding:4px}
+  .ball-review .center {height:auto;min-height:0}
+  .ball-review .center .stage,.ball-review .center:has(.play-intervals:not([hidden])) .stage {height:auto;aspect-ratio:16/9;min-height:0;flex:none}
+  .ball-review .view-toolbar {gap:2px;padding:3px 9px}
+  .ball-review .view-header {min-height:45px;padding:5px 10px}
+  .ball-review .view-header h1 {font-size:13px}
+  .ball-review #scene-review-meta {font-size:10px}
+  .ball-review #inspect {padding:9px}
+  .ball-review #filmstrip {gap:3px}
+  .ball-review #filmstrip button {width:calc((100% - 12px)/5);font-size:10px}
+  .ball-review .transport {padding:6px}
+  .ball-review #seek {order:5;flex-basis:100%}
+  .ball-review .review-jumps {padding:7px}
+  .ball-review .review-jumps select {max-width:175px}
+}
+
+
+.ball-review .dataset .name {white-space:nowrap}
+.ball-review #clip-issues {margin-top:9px}
+.ball-review .review-jumps label {display:none}
+.ball-review #filmstrip {height:clamp(86px,9.5vw,123px);min-height:0}
+.ball-review #filmstrip canvas {height:calc(100% - 21px);max-height:none}
+.ball-review #filmstrip button {height:100%}
+.ball-review .review-jumps output {font-size:11px}
+.ball-review #mark-panel[inert] {opacity:.55}
+#crop-head button,#gallery button {padding:5px 8px;color:var(--green);font-size:12px}
+#gallery {width:min(980px,96vw);max-height:92dvh;color:#25332f;border:none;border-radius:10px;padding:20px}
+#gallery::backdrop {background:#10201cbb}
+.gallery-actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.gallery-actions select {width:auto;padding:6px}
+#gallery-info {margin-right:auto;font-size:12px}
+#gallery-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#gallery-grid button {overflow-wrap:anywhere;padding:3px;min-height:105px}
+#gallery-grid canvas {width:100%;display:block;background:#12251e}
+#gallery-grid span {position:relative;display:block;margin-bottom:3px}
+#gallery:not(.hide-rings) #gallery-grid span::after {
+  content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:14%;aspect-ratio:1;border:2px solid #25db97;box-shadow:0 0 0 1px #102e26;
+  border-radius:50%;
+}
+#gallery-status {margin:12px 0 0;color:var(--muted);font-size:12px}
+@media(max-height:830px) and (min-width:641px) {
+  .ball-review #filmstrip {height:89px}
+}
+@media(max-width:1250px) {
+  .ball-review #review-jump-count {display:none}
+  .ball-review .dataset .name {font-size:11px}
+}
+@media(max-width:810px) {
+  .ball-review #device-status {display:none}
+  .ball-review .review-jumps select {max-width:168px}
+  .ball-review #filmstrip {height:80px}
+  #gallery-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #crop-head {flex-wrap:wrap;gap:4px}
+  #crop-head strong {display:none}
+  #crop-head button {font-size:11px}
+  #gallery {padding:12px}
+}
+
+
+.ball-review .scene small em {display:inline-block;white-space:nowrap;font-style:normal;background:#eef3f3;color:#364e49;border-radius:4px;padding:1px 4px;margin-left:5px}
+.ball-review #mark-panel .muted {line-height:1.5}
+.ball-review .scene span {direction:ltr}
+@media(min-width:1051px) and (max-width:1180px) {
+  .ball-review .dataset .name {font-size:10px}
+}
+#frame-link {display:inline-block;font-size:12px;color:var(--green);margin:0 0 8px;text-underline-offset:3px}
+
+#ball-size-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+#ball-size {
+  width: auto;
+  padding: 4px 6px;
+  font-size: inherit;
+}
+.view-toolbar:has(#ball-size-control:not([hidden])) { flex-wrap: wrap; }
+@media (max-width: 850px) {
+  .view-toolbar:has(#ball-size-control:not([hidden])) .legend { flex-basis: 100%; }
+}

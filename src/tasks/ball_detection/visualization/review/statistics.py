@@ -37,7 +37,7 @@ class StatisticsService:
     def start(self, dataset: str, settings: StatisticsConfig) -> dict[str, Any]:
         # Validate configuration and catalog membership before scheduling work.
         settings.validate()
-        catalog = BallDatasetCatalog(self.data_root, play_poses=self.play_poses)
+        catalog = BallDatasetCatalog(self.data_root, play_poses=self.play_poses, browsing=True)
         refs = catalog.refs(dataset)
         if not refs:
             raise ValueError('No available clips in the selected dataset')

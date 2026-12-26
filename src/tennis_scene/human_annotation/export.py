@@ -29,8 +29,10 @@ from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
 import av
+import cv2
 import numpy as np
 
+from src.tennis_scene.camera_calibration import CameraCorrection, camera_corrections
 from src.tennis_scene.generate_dataset.manifest import CLIP_SCHEMA_VERSION, ClipManifest
 from src.tennis_scene.human_annotation.imaging import compute_letterbox, letterbox_frame
 from src.tennis_scene.human_annotation.project import Clip, HumanAnnotationProject
@@ -54,6 +56,7 @@ from src.utils.video import (
     probe_video_info,
 )
 from src.utils.video.gpu import GpuVideoUnavailable, reserve_gpu_video
+from src.utils.video.resample import Resampling, release_unused_gpu_memory
 from src.utils.video.transcode import X264, Nvenc, PictureNotPlain, copy_frames
 
 LOGGER = logging.getLogger(__name__)
@@ -97,6 +100,8 @@ class CameraExportPlan:
     offset_sec: float
     source_info: VideoInfo
     frame_indices: tuple[int, ...]
+    # The lens to remove after the picture was fitted into the clip size.
+    correction: CameraCorrection | None = None
 
 
 @dataclass(frozen=True)
@@ -192,8 +197,16 @@ def plan_clip_export(
             f"than one frame at {fps} fps"
         )
 
+    layout = MatchLayout(settings.output_dir)
+    if project.match_id != layout.match_id:
+        raise ValueError("Project and export match IDs differ")
+    corrections = camera_corrections(
+        layout, [source.camera_id for source in project.sources], (width, height)
+    ) or (None,) * len(infos)
     cameras: list[CameraExportPlan] = []
-    for source, info in zip(project.sources, infos, strict=True):
+    for source, info, correction in zip(
+        project.sources, infos, corrections, strict=True
+    ):
         indices: list[int] = []
         for output_frame in range(num_frames):
             global_sec = clip.start_sec + output_frame / fps
@@ -221,11 +234,9 @@ def plan_clip_export(
                 offset_sec=source.offset_sec,
                 source_info=info,
                 frame_indices=tuple(indices),
+                correction=correction,
             )
         )
-    layout = MatchLayout(settings.output_dir)
-    if project.match_id != layout.match_id:
-        raise ValueError("Project and export match IDs differ")
     return ClipExportPlan(
         layout=layout,
         clip_name=validate_clip_name(clip.clip_key),
@@ -239,6 +250,30 @@ def plan_clip_export(
     )
 
 
+def _is_redrawn(camera: CameraExportPlan, plan: ClipExportPlan) -> bool:
+    source = camera.source_info
+    fits = (source.width, source.height) == (plan.width, plan.height)
+    return camera.correction is not None or not fits
+
+
+def _resampling(camera: CameraExportPlan, plan: ClipExportPlan) -> Resampling:
+    """Fit the pictures into the clip and remove their lens, both in one step."""
+    source_size = (camera.source_info.width, camera.source_info.height)
+    size = (plan.width, plan.height)
+    if camera.correction is not None:
+        positions = camera.correction.correction.sampling(size)
+    else:
+        columns, rows = np.meshgrid(*(np.arange(n, dtype=np.float32) for n in size))
+        positions = np.stack([columns, rows], axis=-1).astype(np.float32)
+    if source_size != size:
+        fit = compute_letterbox(*source_size, *size)
+        border = np.array([fit.pad_x, fit.pad_y], np.float32)
+        step = np.array(source_size, np.float32) / (fit.scaled_width, fit.scaled_height)
+        # The edges of the pictures meet, not the centres of their first pixels.
+        positions = ((positions - border + 0.5) * step - 0.5).astype(np.float32)
+    return Resampling(positions)
+
+
 def _write_converted_video(
     camera: CameraExportPlan,
     plan: ClipExportPlan,
@@ -246,7 +281,16 @@ def _write_converted_video(
     crf: int,
     on_frame: Callable[[], None],
 ) -> None:
-    """Pictures that a copy would show differently go through RGB, on the CPU."""
+    """Pictures of other formats, and larger ones, go through RGB, on the CPU."""
+    table = (
+        None
+        if camera.correction is None
+        else np.ascontiguousarray(
+            np.moveaxis(
+                camera.correction.correction.sampling((plan.width, plan.height)), -1, 0
+            )
+        )
+    )
     previous_index: int | None = None
     previous_frame: np.ndarray | None = None
     with (
@@ -260,6 +304,11 @@ def _write_converted_video(
                 frame_bgr = reader.read(index)
                 frame_rgb = np.ascontiguousarray(frame_bgr[..., ::-1])
                 frame_rgb, _ = letterbox_frame(frame_rgb, plan.width, plan.height)
+                if table is not None:
+                    x, y = table
+                    frame_rgb = np.asarray(
+                        cv2.remap(frame_rgb, x, y, cv2.INTER_CUBIC), np.uint8
+                    )
                 previous_index = index
                 previous_frame = frame_rgb
             writer.write_frame(frame_rgb)
@@ -276,7 +325,8 @@ def _write_camera_video(
 ) -> None:
     source_size = (camera.source_info.width, camera.source_info.height)
     size = (plan.width, plan.height)
-    if source_size != size:
+    if compute_letterbox(*source_size, *size).scale < 1:
+        # A few pixels cannot stand for all those that a smaller picture leaves out.
         LOGGER.info("%s is converted from %s to %s pixels", camera.source_path, source_size, size)
         _write_converted_video(camera, plan, video_path, crf, on_frame)
         return
@@ -288,6 +338,7 @@ def _write_camera_video(
             source_fps=camera.source_info.fps,
             fps=plan.fps,
             encoder=encoder,
+            resampling=_resampling(camera, plan) if _is_redrawn(camera, plan) else None,
             on_frame=on_frame,
         )
     except PictureNotPlain as reason:
@@ -315,6 +366,12 @@ def build_clip_manifest(plan: ClipExportPlan) -> dict[str, Any]:
                 "source_frame_start": camera.frame_indices[0],
                 "source_frame_end": camera.frame_indices[-1],
                 "letterbox": letterbox,
+                # Absent from clips that show the pictures as recorded.
+                **(
+                    {}
+                    if camera.correction is None
+                    else {"lens_free": camera.correction.manifest()}
+                ),
             }
         )
     return {
@@ -445,9 +502,10 @@ def encode_clip(
     """Encode and check a clip in a private directory before publication.
 
     Args:
-        encoder: What copies the videos, the GPU or the CPU. If it is not given, the
+        encoder: What writes the videos, the GPU or the CPU. If it is not given, the
             GPU does, or else the CPU if the GPU cannot. Whatever is chosen, a camera
-            that has to be converted is encoded on the CPU, and the log says why.
+            with other pixels than 8 bit 4:2:0, or larger pictures than the clip, is
+            converted and encoded on the CPU, and the log says why.
         on_progress: Called with the frames written so far and the frames of all
             cameras. The calls come from several threads, one at a time.
         on_cpu: Called with the reason if the GPU cannot be used. The CPU takes twice
@@ -464,8 +522,14 @@ def encode_clip(
     encode = partial(_encode_cameras, plan, directory / "media", crf)
     if encoder != "cpu":
         try:
-            with reserve_gpu_video(cameras, pixels=plan.width * plan.height) as at_once:
-                encode(Nvenc(min(crf + CQ_ABOVE_CRF, 51)), at_once, on_progress)
+            redrawn = any(_is_redrawn(camera, plan) for camera in plan.cameras)
+            pixels = plan.width * plan.height
+            with reserve_gpu_video(cameras, pixels=pixels, redrawn=redrawn) as at_once:
+                try:
+                    encode(Nvenc(min(crf + CQ_ABOVE_CRF, 51)), at_once, on_progress)
+                finally:
+                    if redrawn:
+                        release_unused_gpu_memory()
         except (GpuVideoUnavailable, av.FFmpegError) as error:
             if encoder == "gpu":
                 raise

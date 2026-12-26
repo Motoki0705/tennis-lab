@@ -132,7 +132,8 @@ scene IDは `"<dataset>::<scene>"` で、HTTP層はこれをcatalogの列挙結�
 
 ### 更新と境界
 
-- `catalog()` は呼び出しごとにデータ・checkpoint rootを再走査する。追加された
+- [データセット閲覧](visualization/README.md#注釈を点検する)では分割・クリップ一覧・ハッシュ一覧などの変更時や明示更新時にキャッシュを破棄し、注釈の検証・集計は選択に応じて行う。
+- 推論用 `catalog()` は呼び出しごとにデータ・checkpoint rootを再走査する。追加された
   clipや `*.ckpt` は再起動なしで一覧に出て、利用できないsourceの理由は
   2回目以降の呼び出しでも失われない。checkpointの窓・しきい値などの契約も
   常に同じ応答内の情報から決まる。

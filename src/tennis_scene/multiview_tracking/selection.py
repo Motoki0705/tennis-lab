@@ -10,7 +10,9 @@ from numpy.typing import NDArray
 from src.tennis_scene.multiview_tracking.schema import (
     PlayerDecision,
     PlayerSelection,
+    PlayersPerSide,
     SelectionReason,
+    side_players,
 )
 from src.utils.schema.court import HALF_DOUBLES_WIDTH, HALF_LENGTH, HALF_SINGLES_WIDTH
 
@@ -45,7 +47,7 @@ def select_players(
     *,
     num_frames: int,
     fps: float,
-    players_per_side: int,
+    players_per_side: PlayersPerSide,
     player_candidates: set[int] | None = None,
 ) -> PlayerSelection:
     """Count only reconstructed observations; interpolated samples never enter."""
@@ -89,8 +91,8 @@ def select_players(
             ranked[side].append((-score, track))
     selected = {
         track
-        for group in ranked.values()
-        for _, track in sorted(group)[:players_per_side]
+        for side, count in zip((-1, 1), side_players(players_per_side), strict=True)
+        for _, track in sorted(ranked[side])[:count]
     }
     decisions = []
     for track, row in enumerate(evidence):
@@ -104,4 +106,4 @@ def select_players(
         else:
             reason = "side_capacity"
         decisions.append(PlayerDecision(*row, reason))
-    return PlayerSelection(players_per_side, minimum_frames, tuple(decisions))
+    return PlayerSelection.for_sides(players_per_side, minimum_frames, tuple(decisions))

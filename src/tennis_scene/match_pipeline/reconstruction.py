@@ -24,7 +24,7 @@ from src.tennis_scene.multiview_scene.recipe import (
     prepare_store,
 )
 from src.tennis_scene.multiview_tracking.schema import NODE as TRACKS_NODE
-from src.tennis_scene.multiview_tracking.schema import TrackingConfig
+from src.tennis_scene.multiview_tracking.schema import PlayersPerSide, TrackingConfig
 from src.tennis_scene.multiview_tracking.storage import read_tracks, track_store
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
@@ -83,7 +83,7 @@ def candidates_and_tracks(
     clip: PreparedDatasetClip,
     pinned: PinnedBallCourt,
     clock: ClipClock,
-    players_per_side: int,
+    players_per_side: PlayersPerSide,
 ) -> StageResult:
     root = clip.inputs.scene_dir
     side = PinnedCourtSide(pinned.side, pinned.court)
@@ -137,7 +137,7 @@ def tracked_scene_inputs(
     prepared: PreparedBallGeometry,
     positions_sha256: str,
     runtime: MultiviewSceneConfig,
-    players_per_side: int,
+    players_per_side: PlayersPerSide,
 ) -> tuple[ClipSource, FrozenInputs]:
     prepared.require_index(store.document)
     assembly = store.descriptor("scene_assembly")
@@ -200,7 +200,7 @@ def build_tracked_scenes(
     workspace: Path,
     geometry: Mapping[str, PreparedBallGeometry],
     code: str,
-    players_per_side: int,
+    players_per_side: Mapping[str, PlayersPerSide],
 ) -> StageResult:
     executions = []
     expected = {}
@@ -214,7 +214,7 @@ def build_tracked_scenes(
             geometry[name],
             dual_sha256(match.ball_positions_json(name)),
             runtime,
-            players_per_side,
+            players_per_side[name],
         )
         prepared = prepare_store(
             MatchLayout(workspace / clip.inputs.record.match_id).clip_scene_dir(
@@ -262,7 +262,10 @@ def build_tracked_scenes(
             path
             for spec in executions
             for path in spec.store.root.rglob("*")
-            if path.is_file() and not path.name.endswith(".lock")
+            if path.is_file()
+            and not path.name.endswith(".lock")
+            # A process that was killed leaves its unfinished files behind.
+            and not any(part.startswith(".writing-") for part in path.parts)
         )
     )
 

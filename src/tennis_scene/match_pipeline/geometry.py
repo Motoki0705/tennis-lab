@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING, Any
 from src.tasks.court_detection.geometry.video_drift import DriftConfig
 from src.tasks.court_detection.inference.regions import legacy_court_candidates
 from src.tennis_scene.ball_positions import load_ball_positions
-from src.tennis_scene.camera_clock import clock_clip, estimate_camera_clock
+from src.tennis_scene.camera_calibration import load_camera_calibration
+from src.tennis_scene.camera_clock import (
+    CameraClock,
+    clock_clip,
+    estimate_camera_clock,
+)
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.components.court.court_kp import (
@@ -39,7 +44,7 @@ from src.tennis_scene.pipeline.recipes.assets import (
     standard_model_components,
 )
 from src.tennis_scene.pipeline.recipes.standard import standard_definition
-from src.tennis_scene.pipeline.runtime.batching import BatchConfig
+from src.tennis_scene.pipeline.runtime.batching import BatchConfig, BatchSizes
 from src.tennis_scene.pipeline.runtime.cpu_workers import CpuPool
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
@@ -386,7 +391,15 @@ def observe(
                 ),
             )
         )
-    executor = PlanExecutor(ExecutionPlan(runs), batching=BatchConfig())
+    executor = PlanExecutor(
+        ExecutionPlan(runs),
+        batching=BatchConfig(
+            enabled=True,
+            sizes=replace(BatchSizes(), **runtime.people.batch_sizes),
+            # The default limit would end the stage at 200,000 people in one camera of a clip.
+            max_working_bytes=8 * 1024**3,
+        ),
+    )
     executor.run()
     court.verify()
     return StageResult(
@@ -474,7 +487,17 @@ def build_camera_clock(
     clips: Sequence[PreparedDatasetClip],
     geometry: Mapping[str, PreparedBallGeometry],
 ) -> StageResult:
-    """Measure how the cameras' clocks drift apart from the annotated ball."""
+    """Take the clocks of a calibrated match, or measure them from the annotated ball."""
+    calibration = load_camera_calibration(match)
+    if calibration is not None:
+        clocks = [
+            calibration.match_clock(json.loads(clip.inputs.manifest_path.read_text()))
+            for clip in clips
+        ]
+        if any(clock != clocks[0] for clock in clocks):
+            raise ValueError("The clips were exported with different camera offsets")
+        if clocks[0] is not None:
+            return _save_camera_clock(match, clocks[0])
     rows = []
     for clip in clips:
         name, inputs = clip.inputs.record.clip_name, clip.inputs
@@ -490,7 +513,10 @@ def build_camera_clock(
                 geometry[name].alignment.cameras,
             )
         )
-    clock = estimate_camera_clock(rows)
+    return _save_camera_clock(match, estimate_camera_clock(rows))
+
+
+def _save_camera_clock(match: MatchLayout, clock: CameraClock) -> StageResult:
     write_json_atomic(match.camera_clock_json, clock.document())
     return StageResult(
         (match.camera_clock_json,),

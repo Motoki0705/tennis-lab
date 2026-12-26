@@ -33,6 +33,27 @@ function loadImage(url) {
   });
 }
 
+// Canvas coordinates are source pixels. Keep the locator readable at fit scale
+// and use a contrasting edge on both dark courts and white lines.
+function drawBall(ctx, point, color, scale, diameter, prediction) {
+  const radius = (diameter / 2 + (prediction ? 3 : 0)) / scale;
+  ctx.beginPath();
+  ctx.arc(point.x, point.y, radius, 0, 2 * Math.PI);
+  ctx.strokeStyle = "#102126";
+  ctx.lineWidth = 4 / scale;
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2 / scale;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(point.x, point.y, (diameter / 8) / scale, 0, 2 * Math.PI);
+  ctx.strokeStyle = "#102126";
+  ctx.lineWidth = 2 / scale;
+  ctx.stroke();
+  ctx.fill();
+}
+
 export class ImageViewer {
   constructor(canvas, onZoom = () => {}) {
     this.canvas = canvas;
@@ -53,6 +74,7 @@ export class ImageViewer {
       raster: "",
       opacity: 0.55,
       ballPoints: false,
+      ballDiameter: 24,
       referencePoints: false,
       highlightPoint: null,
       players: true,
@@ -244,26 +266,27 @@ export class ImageViewer {
         if (this.options.referencePoints) ctx.setLineDash(reference ? [3 / scale, 2 / scale] : []);
         ctx.fillStyle = pointColor;
         ctx.strokeStyle = pointColor;
-        const radius =
-          (this.options.ballPoints ? 1.25 : kind === "gt" ? 5 : 3.2) / scale;
-        ctx.beginPath();
-        ctx.arc(point.x, point.y, radius, 0, 2 * Math.PI);
-        if (kind === "gt" && !this.options.ballPoints) {
-          ctx.stroke();
+        let labelOffset = 7;
+        if (this.options.ballPoints) {
+          drawBall(ctx, point, pointColor, scale, this.options.ballDiameter, kind === "pred");
+          labelOffset = this.options.ballDiameter / 2 + 5;
         } else {
-          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, (kind === "gt" ? 5 : 3.2) / scale, 0, 2 * Math.PI);
+          if (kind === "gt") ctx.stroke();
+          else ctx.fill();
         }
         if (this.options.labels && point.label) {
           ctx.font = `${10 / scale}px system-ui`;
           const label = String(point.display_label ?? point.label);
           const tw = ctx.measureText(label).width;
           const tx = Math.min(
-            Math.max(point.x + 7 / scale, 0),
+            Math.max(point.x + labelOffset / scale, 0),
             this.image.width - tw - 4 / scale,
           );
           const ty = Math.max(
             13 / scale,
-            Math.min(point.y - 7 / scale, this.image.height - 3 / scale),
+            Math.min(point.y - labelOffset / scale, this.image.height - 3 / scale),
           );
           ctx.fillStyle = "#10251fe6";
           ctx.fillRect(

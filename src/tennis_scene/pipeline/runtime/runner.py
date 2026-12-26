@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, wait
 from contextlib import AbstractContextManager, nullcontext
@@ -380,20 +379,19 @@ class PlanExecutor:
         if not self.batching.enabled or (adapter := self._batch_adapter(key)) is None:
             return {}
         affinity = runtime.batch_affinity(key, adapter.batch_alias)
-        counts: Counter[str] = Counter({key[0]: 1})
-        peers = [(0, key, adapter)]
-        for candidate in ready:
-            if candidate == key or counts[candidate[0]] >= self.batching.max_sources:
-                continue
-            if (other := self._batch_adapter(candidate)) is None:
+        peers = {key: adapter}
+        # Cameras of one clip have equally many frames, so their sources end together
+        # and no short batches are left for the longest one.
+        for candidate in sorted(ready, key=lambda other: other[0] != key[0]):
+            if len(peers) == self.batching.max_sources:
+                break
+            if candidate == key or (other := self._batch_adapter(candidate)) is None:
                 continue
             if (type(other) is type(adapter)
                     and (other.batch_model, other.batch_alias) == (adapter.batch_model, adapter.batch_alias)
                     and runtime.batch_affinity(candidate, other.batch_alias) == affinity):
-                peers.append((counts[candidate[0]], candidate, other))
-                counts[candidate[0]] += 1
-        peers.sort(key=lambda peer: peer[0])
-        return {candidate: other for _, candidate, other in peers[:self.batching.max_sources]}
+                peers[candidate] = other
+        return peers
 
     def _execute_batch(self, peers: dict[NodeKey, BatchAdapter], runtime: InferenceRuntime,
                        notify: Callable[[str], None], failed: Callable[[str, Exception], None],
@@ -425,6 +423,8 @@ class PlanExecutor:
                 for key, adapter in peers.items():
                     if key in plan.statuses:
                         continue
+                    if jobs and self.working_memory.used > self.batching.max_working_bytes // 3:
+                        break  # Long sources wait for a batch of their own instead of failing.
                     starts[key] = time.monotonic()
                     plan.active_node = key
                     node = plan.nodes[key]

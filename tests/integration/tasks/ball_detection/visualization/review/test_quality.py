@@ -85,3 +85,26 @@ def test_catalog_refresh_replaces_annotation_counts_and_jump_targets(tmp_path: P
     assert overview["counts"]["frames"] == 3
     assert overview["counts"]["reference"] == 0
     assert service.review(scene)["positions"]["unresolved"] == []
+
+
+def test_short_gaps_respect_breaks_track_and_time(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from tests.support.tasks.ball_detection.web import ball
+
+    service = quality_service(tmp_path)
+    missing = ball("unresolved", None)
+    write_web_clip(tmp_path / "data/ball_detection/web", "chat_annotation/quality__sample", [
+        frame(0, ball()), replace(frame(1, missing), notes="中心不明"), frame(2, missing), frame(3, ball()),
+        frame(4, missing), frame(5, ball(track="another")),
+        frame(6, missing), replace(frame(7, ball(track="another")), segment_break=True),
+        frame(8, missing), frame(10, ball(track="another")),
+        frame(11), replace(frame(12), is_target=False),
+    ])
+    service.review_catalog()
+    scene = "web::chat_annotation/quality__sample"
+    review = service.review(scene)
+    assert review["positions"]["short_gap"] == [1, 2]
+    assert review["positions"]["empty_target"] == [10]
+    assert service.preview(scene, 1)["items"][0]["review"]["note"] == "中心不明"
+    assert service.scenes("web", review_state="short_gap", browse=True)["items"][0]["id"] == scene

@@ -22,7 +22,7 @@ repoのPython環境から、次のmoduleを実行します。既定のproject ro
 
 左にデータセット・検索とページ付きシーン一覧、推論modeではcheckpoint検索と候補を表示します。未選択時は全データセット、選択後は保存契約と互換なデータだけを提示します。未配置sourceや非互換checkpointには理由があります。
 
-中央は実画像のpan/zoom、GT（Courtは緑の輪郭、Ballは状態別の小さな塗りつぶし点）と予測（赤）、選択したdense layerの重ね表示です。右でGT/予測/ラベル、レイヤー、不透明度、実行device・開始frame・frame数・しきい値を操作できます。表示PNGを保存できます。Ballはフレーム再生、Courtは単画像です。推論対象外フレームを予測なしとして明示し、古い応答で現在のシーンを上書きしません。
+中央は実画像のpan/zoom、GT（Courtは緑の輪郭、Ballは状態別の色の輪と中心点）と予測（赤）、選択したdense layerの重ね表示です。右でGT/予測/ラベル、レイヤー、不透明度、実行device・開始frame・frame数・しきい値を操作できます。表示PNGを保存できます。Ballはフレーム再生、Courtは単画像です。推論対象外フレームを予測なしとして明示し、古い応答で現在のシーンを上書きしません。
 
 画像座標はoriginal image pixelの`x,y`です。2Dラベルから未観測の3Dコートやcamera poseを作りません。データ固有のschema、表示可能な教師、checkpoint互換性は各タスクのREADMEを正本とします。
 
@@ -34,8 +34,11 @@ repoのPython環境から、次のmoduleを実行します。既定のproject ro
 - `GET /api/image?scene=...&frame=0`: 原画像JPEG。
 - `GET /api/play-intervals?scene=...`: Ball dataset reviewの区間候補。`catalog.play_intervals_available`で対応を通知し、未対応mode/taskは404。区間は0始まりの`[start, stop)`、時刻はclip先頭からの実PTS秒。[表示・対象選択](../../../ball_detection/visualization/README.md#プレイ区間の候補)。
 
-- Ballのみ: `GET /api/review?scene=...`: source・splitとframe区分の件数、注釈状態への移動先。
-  `/api/catalog`にはindexから集計したdataset概要、`/api/preview`には各frameの採点可否・注釈kind・文脈/境界/eventを含む。
+- Ball の閲覧では `/api/catalog` に `browse=true` を返す。出自ごとの登録件数を返し、推論用の重みと全注釈の集計を省く。明示した `?refresh=true` では既存の読込結果を破棄する。
+  `/api/scenes?dataset=...&browse=true` は未集計行の `review.counts` を null で返す。注釈状態の指定時は絞り込み後の範囲に対して `progress.completed` が `progress.total` に達するまで同じ引数で取得する。途中の `total` は確認済みの範囲での一致数。
+  `GET /api/review-overview?dataset=...` は同じ注釈集計を使い、`completed == total` になると `overview` を返す。中断後も同じサーバー上で同じ版の集計を再利用する。
+- Ballのみ: `GET /api/review?scene=...` はsource・splitとframe区分の件数、注釈状態への移動先。
+  `/api/preview`には各frameの採点可否・注釈kind・文脈/境界/event、記録があれば注釈メモを含む。
   `/api/scenes`の`source`・`split`・`review_state`は該当frameを含むclipを絞り、一覧のpaginationより先に適用する。
 - Ballのみ: `GET /api/players?scene=...&dataset=players/...&mode=reviewed&start=0&count=32`。
   `mode=raw`で生成結果。状態と利用可否、各frameのpose・枠・ID・軌跡を返す。
@@ -51,7 +54,8 @@ frame layerは`points`とPNG data URLの`rasters`を持ちます。pointsはfini
 Ball reviewでは、タスク専用routerと静的ファイルを登録して[データセット統計](../../../ball_detection/dataset_statistics/README.md)を提供します。
 `catalog.statistics_ui`がある場合だけ統計ボタンを表示し、共有画面はタスク側のpanelを読み込みます。
 
-`static/playback.mjs`は注釈を32frameずつ取得し、画像を12frame先読みします。
+`static/playback.mjs`は注釈を32frameずつ取得し、連続再生中に画像を12frame先読みします。
+シーク中は移動先の注釈と画像を優先し、位置が確定して停止したときだけ前後比較用の画像を追加で取得します。
 画像は最大24枚 / 96 MiB、通信ジョブは最大4件（注釈ジョブはGTとposeの2要求）です。
 画像と注釈が揃ってから同じframeをCanvasに渡します。シークや選択変更で不要な要求を
 中止し、キャッシュ外のImageBitmapを解放します。時刻基準で再生し、遅延時は待機して

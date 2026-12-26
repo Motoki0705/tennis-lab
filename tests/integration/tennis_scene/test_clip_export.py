@@ -15,11 +15,18 @@ from contextlib import nullcontext
 from multiprocessing import Pipe
 from pathlib import Path
 from time import monotonic, sleep
+from typing import Literal
 
 import av
 import numpy as np
 import pytest
 
+from src.tennis_scene.camera_calibration import (
+    CalibratedCamera,
+    CameraCalibration,
+    FrameClock,
+    save_camera_calibration,
+)
 from src.tennis_scene.generate_dataset.manifest import load_match_clips
 from src.tennis_scene.human_annotation import export
 from src.tennis_scene.human_annotation.export import (
@@ -28,6 +35,7 @@ from src.tennis_scene.human_annotation.export import (
     encode_clip,
     export_clips,
     plan_clip_export,
+    verify_existing_export,
 )
 from src.tennis_scene.human_annotation.project import (
     Clip,
@@ -39,6 +47,8 @@ from src.tennis_scene.human_annotation.project import (
 from src.tennis_scene.human_annotation.storage import save_annotation
 from src.tennis_scene.human_annotation.web.exporting import _encode_worker
 from src.tennis_scene.match_layout import MatchLayout
+from src.utils.geometry.lens import LensCamera, LensFreeView
+from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import load_json
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
@@ -46,6 +56,7 @@ from src.utils.video import VideoReadError, probe_video_info, read_video_rgb
 from src.utils.video.gpu import GpuVideoUnavailable
 from src.utils.video.transcode import X264, Nvenc, copy_frames
 from src.utils.video.writer import save_video_rgb
+from tests.support.gpu_video import let_ffmpeg_use_the_gpu
 
 FPS = 30.0
 
@@ -219,6 +230,210 @@ class TestClipExportRoundTrip:
             export_clips(synced_project, settings, clip_names=["nope"])
 
 
+class TestLensRemoval:
+    """A calibrated match shows every point where the pinhole camera of clip.json does."""
+
+    SIZE = (320, 240)
+    # Drawn well away from the centre, where this lens moves a point by many pixels.
+    DOT = (270, 60)
+
+    def lens_free(self, name: str) -> LensFreeView:
+        turned = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+        K = np.array([[200.0, 0, 160], [0, 200.0, 120], [0, 0, 1]])
+        flat = np.array([[150.0, 0, 160], [0, 150.0, 120], [0, 0, 1]])
+        lens = LensCamera(
+            PinholeCamera(name, K, turned, np.zeros(3)), "fisheye", (0.05, 0.0)
+        )
+        return LensFreeView(lens, PinholeCamera(name, flat, turned, np.zeros(3)))
+
+    @pytest.fixture
+    def project(self, tmp_path: Path) -> HumanAnnotationProject:
+        layout = MatchLayout(tmp_path / "match_001")
+        layout.raw_dir.mkdir(parents=True)
+        # cam1 has half the size, so its pictures are fitted into the clip first.
+        for name, scale in (("cam0", 1), ("cam1", 2)):
+            width, height = (n // scale for n in self.SIZE)
+            x, y = (n // scale for n in self.DOT)
+            frames: np.ndarray = np.zeros((12, height, width, 3), np.uint8)
+            r = 6 // scale
+            frames[:, y - r : y + r, x - r : x + r] = 255
+            save_video_rgb(frames, layout.raw_video(name), fps=FPS, crf=10)
+        clock = FrameClock(0.0, 0.0, 0.0)
+        cameras = tuple(
+            CalibratedCamera(name, self.lens_free(name), clock) for name in ("cam0", "cam1")
+        )
+        save_camera_calibration(
+            layout,
+            CameraCalibration("match_001", self.SIZE, cameras, {"name": "test"}),
+        )
+        return HumanAnnotationProject(
+            match_id=layout.match_id,
+            sources=[
+                ClipSource(path=layout.raw_video(n), camera_id=n, offset_sec=0.0)
+                for n in ("cam0", "cam1")
+            ],
+            clips=[Clip(name="clip_000", start_sec=0.0, end_sec=0.2)],
+        )
+
+    def test_a_point_moves_to_its_pinhole_position(
+        self, project: HumanAnnotationProject, tmp_path: Path
+    ) -> None:
+        settings = export_settings(tmp_path, width=320, height=240, crf=10)
+        result = export_clips(project, settings)[0]
+        manifest = load_json(result.manifest_path)
+        for name, block in zip(("cam0", "cam1"), manifest["cameras"], strict=True):
+            bent = self.lens_free(name)
+            drawn = np.array([self.DOT], float) - 0.5  # centre of the even square
+            expected = bent.points(drawn)[0]
+            assert np.linalg.norm(expected - drawn) > 15
+            shown = read_video_rgb(result.clip_dir / "media" / f"{name}.mp4")[3, ..., 1]
+            rows, columns = np.nonzero(shown > 128)
+            assert (columns.mean(), rows.mean()) == pytest.approx(expected, abs=0.7)
+            assert block["lens_free"]["K"] == bent.view.intrinsic.tolist()
+            assert block["lens_free"]["R"] == bent.view.rotation.tolist()
+
+    def test_a_camera_without_a_lens_keeps_its_pictures(
+        self, project: HumanAnnotationProject, tmp_path: Path
+    ) -> None:
+        layout = MatchLayout(tmp_path / "match_001")
+        layout.camera_calibration_json.unlink()
+        cameras = (
+            CalibratedCamera("cam0", None, None),
+            CalibratedCamera("cam1", self.lens_free("cam1"), None),
+        )
+        save_camera_calibration(
+            layout,
+            CameraCalibration("match_001", self.SIZE, cameras, {"name": "test"}),
+        )
+        settings = export_settings(tmp_path, width=320, height=240, crf=10)
+        result = export_clips(project, settings)[0]
+        blocks = load_json(result.manifest_path)["cameras"]
+        assert ["lens_free" in block for block in blocks] == [False, True]
+        shown = []
+        for name in ("cam0", "cam1"):
+            picture = read_video_rgb(result.clip_dir / "media" / f"{name}.mp4")[3, ..., 1]
+            rows, columns = np.nonzero(picture > 128)
+            shown.append((columns.mean(), rows.mean()))
+        drawn = np.array(self.DOT) - 0.5
+        assert shown[0] == pytest.approx(drawn, abs=0.7)
+        assert np.linalg.norm(shown[1] - drawn) > 15
+
+    @pytest.mark.parametrize("encoder", ["cpu", pytest.param("gpu", marks=pytest.mark.cuda)])
+    def test_no_picture_leaves_the_chosen_encoder(
+        self,
+        project: HumanAnnotationProject,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        encoder: Literal["cpu", "gpu"],
+    ) -> None:
+        """The lens and another size are no reason to take a detour over the CPU."""
+        if encoder == "gpu":
+            monkeypatch.delenv("CUDA_VISIBLE_DEVICES")
+            let_ffmpeg_use_the_gpu()
+        monkeypatch.setattr(export, "_write_converted_video", pytest.fail)
+        settings = export_settings(tmp_path, width=320, height=240, crf=10)
+        infos = [probe_video_info(source.path) for source in project.sources]
+        plan = plan_clip_export(project, infos, project.clips[0], settings)
+        encode_clip(plan, tmp_path / "staged", crf=10, encoder=encoder, on_cpu=pytest.fail)
+        for name in ("cam0", "cam1"):
+            shown = read_video_rgb(tmp_path / f"staged/media/{name}.mp4")[3, ..., 1]
+            rows, columns = np.nonzero(shown > 128)
+            expected = self.lens_free(name).points(np.array([self.DOT], float) - 0.5)[0]
+            assert (columns.mean(), rows.mean()) == pytest.approx(expected, abs=0.7)
+
+    def test_the_gpu_is_asked_for_the_memory_to_redraw(
+        self, project: HumanAnnotationProject, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked: list[bool] = []
+
+        def reserve(videos: int, *, pixels: int, redrawn: bool) -> None:
+            asked.append(redrawn)
+            raise GpuVideoUnavailable("asked")
+
+        monkeypatch.setattr(export, "reserve_gpu_video", reserve)
+        settings = export_settings(tmp_path, width=320, height=240)
+        infos = [probe_video_info(source.path) for source in project.sources]
+        for lens in (True, False):
+            if not lens:
+                MatchLayout(settings.output_dir).camera_calibration_json.unlink()
+                infos[1] = infos[0]
+            plan = plan_clip_export(project, infos, project.clips[0], settings)
+            with pytest.raises(GpuVideoUnavailable, match="asked"):
+                encode_clip(plan, tmp_path / "staged", crf=17, encoder="gpu")
+        assert asked == [True, False]
+
+    def test_clips_of_another_calibration_are_not_accepted(
+        self, project: HumanAnnotationProject, tmp_path: Path
+    ) -> None:
+        settings = export_settings(tmp_path, width=320, height=240)
+        export_clips(project, settings)
+        layout = MatchLayout(settings.output_dir)
+        infos = [probe_video_info(source.path) for source in project.sources]
+
+        def current() -> bool:
+            plan = plan_clip_export(project, infos, project.clips[0], settings)
+            return verify_existing_export(plan, settings)
+
+        assert current()
+        layout.camera_calibration_json.unlink()
+        with pytest.raises(ValueError, match="differs from current edit/settings"):
+            current()
+
+
+class TestPictureSizes:
+    """Every point of a recording keeps the place that clip.json gives with its borders."""
+
+    @pytest.fixture
+    def export_dot(self, tmp_path: Path):
+        """Record a white square of 8 pixels at (30, 20) and export it into 192x96."""
+
+        def export_size(width: int, height: int) -> tuple[np.ndarray, dict]:
+            layout = MatchLayout(tmp_path / "match_001")
+            layout.raw_dir.mkdir(parents=True)
+            frames: np.ndarray = np.full((6, height, width, 3), 90, np.uint8)
+            frames[:, 16:24, 26:34] = 255
+            save_video_rgb(frames, layout.raw_video("cam0"), fps=FPS, crf=5)
+            project = HumanAnnotationProject(
+                match_id=layout.match_id,
+                sources=[ClipSource(layout.raw_video("cam0"), "cam0", 0.0)],
+                clips=[Clip(name="clip_000", start_sec=0.0, end_sec=0.1)],
+            )
+            settings = export_settings(tmp_path, width=192, height=96, crf=5)
+            result = export_clips(project, settings)[0]
+            picture = read_video_rgb(result.clip_dir / "media/cam0.mp4")[1, ..., 1]
+            return picture, load_json(result.manifest_path)["cameras"][0]["letterbox"]
+
+        return export_size
+
+    @pytest.mark.parametrize(
+        ("size", "converted"),
+        # Enlarged this much, the edges and the first centres are 0.8 pixels apart.
+        [((48, 36), False), ((128, 96), False), ((256, 192), True)],
+        ids=["enlarged", "only borders", "reduced"],
+    )
+    def test_borders_and_scale_are_those_of_the_manifest(
+        self, export_dot, monkeypatch: pytest.MonkeyPatch, size: tuple[int, int], converted: bool
+    ) -> None:
+        calls: list[int] = []
+        convert = export._write_converted_video
+
+        def counted(*args) -> None:
+            calls.append(1)
+            convert(*args)
+
+        monkeypatch.setattr(export, "_write_converted_video", counted)
+        picture, fit = export_dot(*size)
+        assert bool(calls) == converted
+        assert fit["scale"] == pytest.approx(96 / size[1])
+        rows, columns = np.nonzero(picture > 190)
+        expected = np.array([30, 20]) * fit["scale"] + (fit["pad_x"], fit["pad_y"]) - 0.5
+        assert (columns.mean(), rows.mean()) == pytest.approx(expected, abs=0.3)
+        left, right = fit["pad_x"], fit["pad_x"] + fit["scaled_width"]
+        assert picture[:, : left - 2].max() < 8 and picture[:, right + 2 :].max() < 8
+        # The cubic kernel darkens the gray (90) next to the white square.
+        assert picture[4:-4, left + 2 : right - 2].min() > 60
+
+
 class TestEncodeClip:
     """cam1 has the size of the clip and is copied, while cam0 gets borders."""
 
@@ -280,19 +495,19 @@ class TestEncodeClip:
     ) -> None:
         encoders: list[X264 | Nvenc] = []
 
-        def copy(source, indices, output, *, encoder, on_frame, **rates) -> None:
+        def copy(source, indices, output, *, encoder, on_frame, **options) -> None:
             encoders.append(encoder)
             if isinstance(encoder, Nvenc):
                 output.write_bytes(b"half of a video")
                 on_frame()
                 raise av.ExternalError(1, "no memory left")
             copy_frames(
-                source, indices, output, encoder=encoder, on_frame=on_frame, **rates
+                source, indices, output, encoder=encoder, on_frame=on_frame, **options
             )
 
         monkeypatch.setattr(export, "copy_frames", copy)
         monkeypatch.setattr(
-            export, "reserve_gpu_video", lambda videos, *, pixels: nullcontext(1)
+            export, "reserve_gpu_video", lambda videos, **_: nullcontext(1)
         )
         progress: list[tuple[int, int]] = []
         reasons: list[str] = []
@@ -303,7 +518,9 @@ class TestEncodeClip:
             on_progress=lambda *frames: progress.append(frames),
             on_cpu=reasons.append,
         )
-        assert [type(encoder) for encoder in encoders] == [Nvenc, X264]
+        # One camera at a time on the GPU, and all of them on the CPU.
+        assert encoders[0] == Nvenc(17 + export.CQ_ABOVE_CRF)
+        assert [type(encoder) for encoder in encoders[-2:]] == [X264, X264]
         (reason,) = reasons
         assert "GPU での処理に失敗" in reason and "no memory left" in reason
         assert progress[-120:] == [(written, 120) for written in range(1, 121)]
@@ -322,7 +539,7 @@ class TestEncodeClip:
 
         monkeypatch.setattr(export, "copy_frames", copy)
         monkeypatch.setattr(
-            export, "reserve_gpu_video", lambda videos, *, pixels: nullcontext(1)
+            export, "reserve_gpu_video", lambda videos, **_: nullcontext(1)
         )
         with pytest.raises(av.FFmpegError, match="no memory left"):
             encode_clip(plan, tmp_path / "staged", crf=17, encoder="gpu", on_cpu=pytest.fail)
@@ -364,7 +581,7 @@ class TestEncodeClip:
 
         monkeypatch.setattr(export, "_write_camera_video", write)
         monkeypatch.setattr(
-            export, "reserve_gpu_video", lambda videos, *, pixels: nullcontext(at_once)
+            export, "reserve_gpu_video", lambda videos, **_: nullcontext(at_once)
         )
         with pytest.raises(KeyboardInterrupt):
             encode_clip(plan, tmp_path / "staged", crf=17, encoder="gpu")
@@ -377,7 +594,10 @@ class TestEncodeClip:
         """It is an error of the recording, so another encoder would not help either."""
         both = threading.Barrier(2)
 
-        def convert(camera, plan, video_path, crf, on_frame) -> None:
+        def copy(source, *args, on_frame, **options) -> None:
+            if source.stem == "cam1":
+                both.wait(timeout=30)
+                raise VideoReadError("Frame 45 is missing")
             on_frame()
             both.wait(timeout=30)
             deadline = monotonic() + 30
@@ -385,11 +605,6 @@ class TestEncodeClip:
                 on_frame()
             pytest.fail("the other camera went on")
 
-        def copy(*args, **options) -> None:
-            both.wait(timeout=30)
-            raise VideoReadError("Frame 45 is missing")
-
-        monkeypatch.setattr(export, "_write_converted_video", convert)
         monkeypatch.setattr(export, "copy_frames", copy)
         with pytest.raises(VideoReadError, match="Frame 45 is missing"):
             encode_clip(plan, tmp_path / "staged", crf=17)

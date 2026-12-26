@@ -1,8 +1,8 @@
 """Copy chosen frames of a video into a new H.264 file.
 
 The pictures go from the decoder to the encoder as the camera wrote them (YUV, with its
-range and colour tags). A detour over RGB would cost time and a little colour. With
-:class:`Nvenc` they do not even leave the GPU.
+range and colour tags), or are drawn anew from there. A detour over RGB would cost time
+and a little colour. With :class:`Nvenc` they do not even leave the GPU.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from av.video.stream import VideoStream
 
 from src.utils.video.gpu import GpuVideoUnavailable
 from src.utils.video.reader import VideoReadError
+from src.utils.video.resample import CpuResampler, GpuResampler, Resampling
 
 COLOR_TAGS = ("colorspace", "color_range", "color_primaries", "color_trc")
 # 8 bits per sample and one colour sample for four pixels. The second one uses the full
@@ -113,6 +114,7 @@ def copy_frames(
     source_fps: float,
     fps: float,
     encoder: X264 | Nvenc,
+    resampling: Resampling | None = None,
     on_frame: Callable[[], None] | None = None,
 ) -> None:
     """Write the frames ``indices`` of ``source`` as an H.264 video of ``fps`` without sound.
@@ -123,19 +125,25 @@ def copy_frames(
         indices: Frame numbers that never decrease. A repeated one is shown again.
         source_fps: Constant frame rate of the source. The number of a frame follows from
             its presentation time, counted from the first one.
+        resampling: Draws every picture anew. Without it the pixels stay as they are.
         on_frame: Called after every written frame. An exception ends the copy.
 
     Raises:
         PictureNotPlain: The source is stored rotated or not in 8 bit 4:2:0, so a copy
             would have other pixels than the picture. Nothing has been written.
         VideoReadError: The source has no picture for one of the frames.
-        GpuVideoUnavailable: The GPU cannot decode this kind of video.
+        GpuVideoUnavailable: The GPU cannot decode this kind of video, or
+            (:class:`~src.utils.video.gpu.GpuVideoMemoryTaken`) has no room to draw.
         av.FFmpegError: The decoder or the encoder failed.
     """
     if not indices or indices[0] < 0 or any(a > b for a, b in pairwise(indices)):
         raise ValueError("indices must be frame numbers that never decrease")
     source_rate = Fraction(source_fps).limit_denominator(1_000_000)
     rate = Fraction(fps).limit_denominator(1_000_000)
+    redraw: CpuResampler | GpuResampler | None = None
+    if resampling is not None:
+        on_gpu = isinstance(encoder, Nvenc)
+        redraw = GpuResampler(resampling) if on_gpu else CpuResampler(resampling)
     with _open_source(source, encoder) as reader:
         video = reader.streams.video[0]
         if video.time_base is None:
@@ -157,6 +165,9 @@ def copy_frames(
                     break
                 if stream is None:
                     _require_plain(frame)
+                if redraw is not None:
+                    frame = redraw(frame)
+                if stream is None:
                     stream = _add_stream(writer, frame, rate, encoder)
                 # The encoder decides anew where its key frames are.
                 frame.pict_type = PictureType.NONE
