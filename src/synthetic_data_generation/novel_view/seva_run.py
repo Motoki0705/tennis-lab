@@ -25,6 +25,7 @@ from src.synthetic_data_generation.novel_view.camera_check import check_device
 SEVA_COMMIT = "fe19948e9b7bea261ab2db780a59656131404a83"
 WIDTH, HEIGHT = 1024, 576
 SEED, STEPS = 42, 50
+FRAMES = 21
 
 
 def inputs_for_seva(folder: Path) -> tuple[Tensor, Tensor, Tensor, float]:
@@ -61,10 +62,14 @@ def inputs_for_seva(folder: Path) -> tuple[Tensor, Tensor, Tensor, float]:
     return images, poses, k, baseline / depth
 
 
-def target_rgb(samples: Tensor) -> Image.Image:
-    if samples.shape != (2, 3, HEIGHT, WIDTH):
-        raise ValueError("Expected one target after the reference")
-    return decoded_image(samples[1])
+def select_target(samples: Tensor, frames: int) -> Tensor:
+    if samples.shape != (frames, 3, HEIGHT, WIDTH) or frames < 2:
+        raise ValueError("Unexpected number or shape of frames")
+    return samples[1]
+
+
+def target_rgb(samples: Tensor, frames: int = 2) -> Image.Image:
+    return decoded_image(select_target(samples, frames))
 
 
 def decoded_image(sample: Tensor) -> Image.Image:
@@ -132,6 +137,12 @@ def patch_source(root: Path, weights: Path) -> None:
             'pretrained="laion2b_s32b_b79k"',
             f"pretrained={str(weights / 'open_clip_model.safetensors')!r}",
         ),
+        # Keep only the denoiser resident. CLIP and the VAE can fit together
+        # on the host while we sample the longer sequence on the GPU.
+        "eval.py": (
+            "        unload_model(model)\n",
+            "        # Denoiser remains on device.\n",
+        ),
         "modules/transformer.py": (
             "with sdpa_kernel(SDPBackend.FLASH_ATTENTION):",
             "with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):",
@@ -148,6 +159,32 @@ def patch_source(root: Path, weights: Path) -> None:
         path.write_text(source.replace(old, new))
 
 
+class SequentialGuidance(torch.nn.Module):
+    """Call the two independent halves of upstream CFG one at a time."""
+
+    def __init__(self, model: torch.nn.Module) -> None:
+        super().__init__()
+        self.model = model
+
+    def forward(
+        self, x: Tensor, t: Tensor, c: dict[str, Tensor], num_frames: int
+    ) -> Tensor:
+        if any(v.shape[0] != 2 * num_frames for v in (x, t, *c.values())):
+            raise ValueError("Mismatched guidance batches")
+        predictions = []
+        for offset in (0, num_frames):
+            rows = slice(offset, offset + num_frames)
+            predictions.append(
+                self.model(
+                    x[rows],
+                    t[rows],
+                    {k: v[rows] for k, v in c.items()},
+                    num_frames=num_frames,
+                )
+            )
+        return torch.cat(predictions)
+
+
 def initialize(weights: Path) -> tuple[Any, ...]:
     api = import_module("seva.eval")
     model = import_module("seva.model")
@@ -157,9 +194,7 @@ def initialize(weights: Path) -> tuple[Any, ...]:
         str(weights / "modelv1.1.safetensors"), device="cpu"
     )
     net.load_state_dict(state, strict=True, assign=True)
-    # Returning the full denoiser and CLIP to host RAM after each sample
-    # creates extra anonymous copies of memory-mapped weights.
-    api.set_lowvram_mode(False)
+    api.set_lowvram_mode(True)
     net.eval().to("cuda")
     del state
     autoencoder = (
@@ -169,21 +204,48 @@ def initialize(weights: Path) -> tuple[Any, ...]:
     denoiser = import_module("seva.sampling").DiscreteDenoiser(
         num_idx=1000, device="cuda"
     )
-    return api, model.SGMWrapper(net), autoencoder, conditioner, denoiser
+    return (
+        api,
+        SequentialGuidance(model.SGMWrapper(net)),
+        autoencoder,
+        conditioner,
+        denoiser,
+    )
+
+
+def padded_conditions(
+    api: Any, images: Tensor, poses: Tensor, k: Tensor, scale: float
+) -> dict[str, Tensor]:
+    refs, targets, ref_map, target_map = api.pad_indices(
+        [0], [1], FRAMES, padding_mode="last"
+    )
+    if refs != [0] or targets != list(range(1, FRAMES)):
+        raise ValueError("Unexpected SEVA frame order")
+    padded = [
+        api.assemble(x[:1], x[1:], ref_map, target_map) for x in (images, poses, k)
+    ]
+    # Only the two actual cameras define the centre and scale.
+    conditions = api.get_value_dict(
+        padded[0], refs, padded[1], padded[2], refs + targets, poses, scale
+    )
+    if (
+        conditions["cond_frames_mask"].tolist() != [True] + [False] * (FRAMES - 1)
+        or not conditions["camera_mask"].all()
+    ):
+        raise ValueError("Invalid conditioning mask")
+    return dict(conditions)
 
 
 def generate(folder: Path, components: tuple[Any, ...]) -> tuple[Image.Image, float]:
     api, model, ae, clip, denoiser = components
     images, poses, k, scale = inputs_for_seva(folder)
     api.seed_everything(SEED)
-    conditions = api.get_value_dict(images, [0], poses, k, [0, 1], poses, scale)
-    if conditions["cond_frames_mask"].tolist() != [True, False]:
-        raise ValueError("Invalid conditioning mask")
-    (sampler,) = api.create_samplers(1, denoiser.discretization, [2], STEPS, 1.2)
+    conditions = padded_conditions(api, images.to("cuda"), poses, k, scale)
+    (sampler,) = api.create_samplers(1, denoiser.discretization, [FRAMES], STEPS, 1.2)
     samples = api.do_sample(
-        model, ae, clip, denoiser, sampler, conditions, HEIGHT, WIDTH, 4, 8, 2, 2.0
+        model, ae, clip, denoiser, sampler, conditions, HEIGHT, WIDTH, 4, 8, FRAMES, 2.0
     )
-    return target_rgb(samples), scale
+    return target_rgb(samples, FRAMES), scale
 
 
 def check_attention() -> None:
@@ -220,7 +282,11 @@ def run(work: Path, output: Path) -> None:
         "commit": SEVA_COMMIT,
         "load_seconds": time.monotonic() - start,
         "load_memory": memory(),
-        "lowvram": False,
+        "frames": FRAMES,
+        "padding": "last",
+        "output_index": 1,
+        "sequential_guidance": True,
+        "offload": ["vae", "clip"],
         "gpu": torch.cuda.get_device_name(),
         "attention": "SDPBackend.EFFICIENT_ATTENTION",
         "capability": torch.cuda.get_device_capability(),
@@ -250,6 +316,7 @@ def run(work: Path, output: Path) -> None:
         flush=True,
     )
     del recon, frames
+    severe = []
     for folder in sorted((work / "inputs").iterdir()):
         target = output / f"{folder.name}.png"
         if target.exists():
@@ -271,6 +338,12 @@ def run(work: Path, output: Path) -> None:
         tmp.replace(target)
         (output / f"{folder.name}.json").write_text(json.dumps(result, indent=2))
         print(json.dumps(result), flush=True)
+        if folder.name in ("B00-0", "B00-1"):
+            severe.append(clipped_fraction(image) >= 0.40)
+            if severe == [True, True]:
+                raise RuntimeError(
+                    "Exploration stop: both B00 targets are severely clipped"
+                )
 
 
 if __name__ == "__main__":

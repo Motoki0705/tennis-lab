@@ -152,3 +152,42 @@ def test_clipping_counts_pixels_once_across_channels() -> None:
         )
     )
     assert clipped_fraction(image) == 0.5
+
+
+def test_sequential_guidance_preserves_complete_sequences_and_pairing() -> None:
+    import torch
+
+    from src.synthetic_data_generation.novel_view.seva_run import SequentialGuidance
+
+    class Denoiser(torch.nn.Module):
+        def forward(
+            self,
+            x: torch.Tensor,
+            t: torch.Tensor,
+            c: dict[str, torch.Tensor],
+            num_frames: int,
+        ) -> torch.Tensor:
+            assert num_frames == 3 and x.shape[0] == 3
+            return x + x.sum() + 10 * t + c["concat"]
+
+    model = SequentialGuidance(Denoiser())
+    x = torch.tensor([1, 2, 3, 7, 8, 9])
+    t = torch.tensor([1, 1, 1, 4, 4, 4])
+    c = {"concat": torch.tensor([0, 0, 0, 1, 2, 3])}
+    assert model(x, t, c, num_frames=3).tolist() == [17, 18, 19, 72, 74, 76]
+    with pytest.raises(ValueError, match="guidance"):
+        model(x, t, {"concat": c["concat"][:3]}, num_frames=3)
+
+
+def test_select_target_never_uses_later_samples() -> None:
+    import torch
+
+    from src.synthetic_data_generation.novel_view.seva_run import select_target
+
+    # Constant-size tensor views suffice to distinguish every position.
+    frames = (
+        torch.arange(21, dtype=torch.float32).view(21, 1, 1, 1).expand(21, 3, 576, 1024)
+    )
+    assert select_target(frames, 21)[0, 0, 0].item() == 1
+    with pytest.raises(ValueError, match="frames"):
+        select_target(frames[:2], 21)
