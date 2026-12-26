@@ -14,6 +14,7 @@ from src.utils.geometry.triangulation import PinholeCamera
 
 from ..models.feedback import LimbFK
 from ..models.state import Scene
+from ..models.transformer import PlayerSlots
 from ..skeleton.store import Skeleton
 from .ankles import AnkleModel
 
@@ -64,7 +65,9 @@ def limb_chain(scene: Scene, fk: LimbFK) -> Callable[[Tensor, Tensor, Tensor], T
     return forward
 
 
-def _align(projected: Tensor, joints: Tensor) -> tuple[Tensor, Tensor]:
+def _align(
+    projected: Tensor, joints: Tensor, slots: PlayerSlots | None
+) -> tuple[Tensor, Tensor]:
     uv = joints[..., :2]
     weights = joints[..., 2] * joints[..., 3]
     order = list(range(4))
@@ -76,13 +79,17 @@ def _align(projected: Tensor, joints: Tensor) -> tuple[Tensor, Tensor]:
 
     for start in (0, 2):
         pair = slice(start, start + 2)
+        if slots is not None and not all(slots[pair]):
+            continue  # The prediction in an empty slot is no player.
         points = projected[:, pair]
         if cost(points.flip(1), pair) < cost(points, pair):
             order[pair] = [start + 1, start]
     return uv[:, order], weights[:, order]
 
 
-def fit_pose(scene: Scene, pose: Skeleton, fk: LimbFK) -> Tensor:
+def fit_pose(
+    scene: Scene, pose: Skeleton, fk: LimbFK, slots: PlayerSlots | None = None
+) -> Tensor:
     k, r, t = (a.contiguous() for a in pose.camera.split((3, 3, 1), -1))
 
     def project(points: Tensor) -> tuple[Tensor, Tensor]:
@@ -93,7 +100,8 @@ def fit_pose(scene: Scene, pose: Skeleton, fk: LimbFK) -> Tensor:
     forward = limb_chain(scene, fk)
     rotations = scene.players[..., 3:].unflatten(-1, (22, 6))
     x, root, body = scene.players[..., :3], rotations[:, :, 0], rotations[:, :, JOINTS]
-    uv, weights = _align(project(forward(x, root, body))[0], pose.joints[:, :, 5:])
+    projected = project(forward(x, root, body))[0]
+    uv, weights = _align(projected, pose.joints[:, :, 5:], slots)
     dx, dr, db = [torch.zeros_like(v, requires_grad=True) for v in (x, root, body)]
     optimizer = torch.optim.Adam([dx, dr, db], lr=0.02)
     for _ in range(60):
@@ -121,13 +129,18 @@ def fit_pose(scene: Scene, pose: Skeleton, fk: LimbFK) -> Tensor:
 
 
 def correct_players(
-    scene: Scene, camera: PinholeCamera, pose: Skeleton, fk: LimbFK, ankles: AnkleModel
+    scene: Scene,
+    camera: PinholeCamera,
+    pose: Skeleton,
+    fk: LimbFK,
+    ankles: AnkleModel,
+    slots: PlayerSlots | None = None,
 ) -> Tensor:
     initial = gaussian_filter1d(scene.players.numpy(), 2, axis=0)
     smooth = scene._replace(players=torch.from_numpy(initial))
     with torch.enable_grad():
-        fitted = fit_pose(smooth, pose, fk)
+        fitted = fit_pose(smooth, pose, fk, slots)
     players = gaussian_filter1d(fitted.numpy(), 2, axis=0)
-    xy = ankles.estimate(camera, pose.joints.numpy(), initial[..., :2])
+    xy = ankles.estimate(camera, pose.joints.numpy(), initial[..., :2], slots)
     players[..., :2] = 0.5 * players[..., :2] + 0.5 * xy
     return torch.from_numpy(players)

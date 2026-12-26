@@ -220,6 +220,23 @@ def extract(
     return result
 
 
+def freeze(model: Any) -> Row:
+    """Move a backbone to the GPU for inference and report what was frozen."""
+    model.eval().requires_grad_(False).to("cuda")
+    frozen: Row = dict(
+        trainable=sum(p.numel() for p in model.parameters() if p.requires_grad),
+        training_modules=sum(m.training for m in model.modules()),
+        gpu_bytes=sum(p.nbytes for p in model.parameters() if p.is_cuda),
+    )
+    if (
+        frozen["trainable"]
+        or frozen["training_modules"]
+        or any(not p.is_cuda for p in model.parameters())
+    ):
+        raise RuntimeError("Not a frozen CUDA backbone")
+    return frozen
+
+
 def run(args: argparse.Namespace, output: Path) -> Row:
     start = time.monotonic()
     config = backbone(args.source)
@@ -288,18 +305,7 @@ def run(args: argparse.Namespace, output: Path) -> Row:
     else:
         model, weights = encoders.load(config, args.cache)
         processor = None
-    model.eval().requires_grad_(False).to("cuda")
-    frozen = dict(
-        trainable=sum(p.numel() for p in model.parameters() if p.requires_grad),
-        training_modules=sum(m.training for m in model.modules()),
-        gpu_bytes=sum(p.nbytes for p in model.parameters() if p.is_cuda),
-    )
-    if (
-        frozen["trainable"]
-        or frozen["training_modules"]
-        or any(not p.is_cuda for p in model.parameters())
-    ):
-        raise RuntimeError("Not a frozen CUDA backbone")
+    frozen = freeze(model)
     identity = dict(
         **config.layout(),
         **weights,
