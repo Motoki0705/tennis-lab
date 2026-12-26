@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pytest
 
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.ball_positions import load_ball_positions
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.human_annotation.export import ExportSettings
+from src.tennis_scene.human_annotation.storage import load_annotation, save_annotation
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_pipeline import __main__ as command
 from src.tennis_scene.match_pipeline import ai_annotation
@@ -22,7 +25,9 @@ from src.tennis_scene.match_pipeline.clip_encoder import clip_encoder
 from src.tennis_scene.match_pipeline.gpu_queue import MatchGPUQueue
 from src.tennis_scene.match_pipeline.inputs import export_media, media_plans
 from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_inputs
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.utils.checksum import dual_sha256
+from src.utils.video import VideoWriter
 from tests.integration.tennis_scene.test_match_pipeline import (
     CAMERAS,
     CLIP,
@@ -210,6 +215,45 @@ def test_unusable_player_counts_are_rejected(options: tuple[str, ...]) -> None:
     # Codex reads one number of players per side from its input file.
     with pytest.raises(SystemExit):
         command.main(["match_001", "--output", "out", *options])
+
+
+def test_long_clip_stops_before_the_gpu_until_it_is_allowed(
+    build: _Build, caplog: pytest.LogCaptureFixture
+) -> None:
+    recording = build.source.raw_video(CAMERAS[0])
+    with VideoWriter(recording, fps=30.0) as writer:
+        for _ in range(2060):
+            writer.write_frame(np.zeros((48, 64, 3), np.uint8))
+    for camera in CAMERAS[1:]:
+        shutil.copyfile(recording, build.source.raw_video(camera))
+    project, digest = load_annotation(build.source)
+    clips = [replace(clip, start_sec=0.0, end_sec=0.1) for clip in project.clips]
+    clips[1] = replace(clips[1], end_sec=2050 / 30)
+    save_annotation(
+        build.source, replace(project, clips=clips), expected_digest=digest
+    )
+
+    assert build.run() == 1
+    assert f"{CLIPS[1]} has 2050 (2050 frames, 68.3 s)" in caplog.text
+    assert "--max-sampled-frames 2050" in caplog.text
+    # Nothing is registered yet, so the same output accepts the longer clips.
+    assert not (build.workspace / "progress.json").exists()
+    assert build.run("--max-sampled-frames", "2050") == 1
+    stages = json.loads((build.workspace / "progress.json").read_bytes())["stages"]
+    assert stages["match_inputs"]["status"] == "complete"
+    assert build.gpu_stages == []
+
+
+def test_frame_limit_is_a_setting_only_when_it_is_given(
+    build: _Build, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert build.run() == 1
+    identity = json.loads((build.workspace / "progress.json").read_bytes())["identity"]
+    assert identity["reconstruction"] == document_digest(
+        {"models": {"fixture": 1}, "players_per_side": 1}
+    )
+    assert build.run("--max-sampled-frames", "3072") == 1
+    assert "Match build inputs or settings changed" in caplog.text
 
 
 def test_changed_annotation_needs_a_new_output(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -25,6 +26,7 @@ from src.tennis_scene.human_annotation.storage import (
     save_annotation,
 )
 from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.pipeline.frame_sampling import full_frame_grid
 from src.utils.checksum import dual_sha256, hash_files
 from src.utils.io import sync_directory, write_json_atomic
 from src.utils.video import probe_video_info
@@ -188,6 +190,26 @@ def media_plans(
     videos = tuple(probe_video_info(camera.path) for camera in project.sources)
     return tuple(
         plan_clip_export(project, videos, clip, settings) for clip in project.clips
+    )
+
+
+def require_sampled_lengths(plans: Sequence[ClipExportPlan], max_frames: int) -> None:
+    """Name every clip that a later stage would refuse, before any work on the clips."""
+    too_long = {
+        plan.clip_name: (sampled, plan)
+        for plan in plans
+        if (sampled := len(full_frame_grid(plan.num_frames, plan.fps))) > max_frames
+    }
+    if not too_long:
+        return
+    clips = ", ".join(
+        f"{name} has {sampled} ({plan.num_frames} frames, {plan.num_frames / plan.fps:.1f} s)"
+        for name, (sampled, plan) in too_long.items()
+    )
+    longest = max(sampled for sampled, _ in too_long.values())
+    raise ValueError(
+        f"A clip may have {max_frames} sampled frames (~30 fps), but {clips}. "
+        f"Allow them with --max-sampled-frames {longest} or more"
     )
 
 

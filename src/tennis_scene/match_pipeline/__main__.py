@@ -109,6 +109,7 @@ from .inputs import (
     missing_human_inputs,
     missing_project_edits,
     prepare_inputs,
+    require_sampled_lengths,
 )
 from .progress import MatchProgress
 from .publication import publish_match, resume_published_match
@@ -177,6 +178,7 @@ def pipeline_config(
     external_assets: Path | None = None,
     person_detector: str | None = None,
     person_pose: str | None = None,
+    max_sampled_frames: int | None = None,
 ) -> DictConfig:
     if not OmegaConf.has_resolver("tennis_output"):
         register_output_resolvers()
@@ -204,6 +206,16 @@ def pipeline_config(
     cfg.paths.output_root = str(workspace)
     if external_assets is not None:
         cfg.paths.external_asset_root = str(external_assets.resolve(strict=True))
+    if max_sampled_frames is not None:
+        standard = cfg.frame_sampling.max_frames
+        if max_sampled_frames <= standard:
+            raise ValueError(
+                f"--max-sampled-frames must exceed the standard limit of {standard}"
+            )
+        cfg.frame_sampling.max_frames = max_sampled_frames
+        # The standard TensorRT engine ends at the standard limit. PyTorch has no such limit.
+        gvhmr = cfg.people_models.runtime.gvhmr
+        gvhmr.backend, gvhmr.precision, gvhmr.engines = "pytorch", "fp32", []
     cfg.output_directory = "scene"
     return cfg
 
@@ -291,6 +303,7 @@ def _run(
         external_assets=external_assets,
         person_detector=args.person_detector,
         person_pose=args.person_pose,
+        max_sampled_frames=args.max_sampled_frames,
     )
     runtime = PipelineRuntimeConfig.from_config(
         cfg, bind_inputs=False, bind_ball_detection=False
@@ -328,6 +341,8 @@ def _run(
         reconstruction_identity["clip_players"] = {
             name: players_document(players) for name, players in args.clip_players
         }
+    if args.max_sampled_frames is not None:
+        reconstruction_identity["max_sampled_frames"] = args.max_sampled_frames
     if extension_path is not None:
         reconstruction_identity["dino_extension_sha256"] = dual_sha256(extension_path)
 
@@ -348,6 +363,12 @@ def _run(
             )
         names = [clip.clip_key for clip in project.clips]
         players = players_of_clips(names, args.players_per_side, args.clip_players)
+        # What these edits would export into the source match, to check its clips.
+        published = replace(settings, output_dir=source.root)
+        require_sampled_lengths(
+            [plan for plan in media_plans(source, published) if plan.clip_name in names],
+            runtime.sampling_max_frames,
+        )
         carried = (
             CarriedMatch.open(source, fingerprints, names) if args.rebuild else None
         )
@@ -422,8 +443,6 @@ def _run(
             }
             state.run(stage.value, lambda: gpu.run(stage, payload))
 
-        # What these edits would export into the source match, to check its clips.
-        published = replace(settings, output_dir=source.root)
         announce_stage("media_plan", workspace)
         if carried is None:
             exported = {}
@@ -732,6 +751,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--person-detector", choices=("rfdetr-l", "dino"))
     parser.add_argument("--person-pose", choices=("rtmpose-x", "vitpose-h"))
+    parser.add_argument(
+        "--max-sampled-frames",
+        type=int,
+        metavar="N",
+        help="Allow clips of up to N frames at ~30 fps, more than the standard limit. "
+        "GVHMR then runs in PyTorch FP32 for every clip of the match",
+    )
     parser.add_argument(
         "--annotations",
         type=Path,

@@ -20,6 +20,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from omegaconf import OmegaConf
 
 import src.tennis_scene.configuration.pipeline as pipeline_configuration
 import src.tennis_scene.pipeline.recipes.assets as assets
@@ -70,6 +71,7 @@ from src.tennis_scene.match_pipeline.deadline import supervise
 from src.tennis_scene.match_pipeline.gpu_queue import GPUStage, MatchGPUQueue
 from src.tennis_scene.match_pipeline.progress import MatchProgress, StageResult
 from src.tennis_scene.multiview_pose.inputs import SavedPoseInputs
+from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.multiview_scene.inputs import (
     INPUT_NODE,
     RECIPE,
@@ -1240,6 +1242,28 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
         assert model["dtype"] == "float16"
         assert model["settings"]["engines"][0]["environment"]["device_name"] == "test GPU"
         assert model["assets"]["engine_0/engine.plan"]["sha256"] == hashlib.sha256(b"test plan").hexdigest()
+
+    # Longer clips change GVHMR alone, in the preflight and in the stage on the GPU.
+    longer = command.pipeline_config(tmp_path, tmp_path, max_sampled_frames=3072)
+    longer.paths = cfg.paths
+    long_runtime = pipeline_configuration.PipelineRuntimeConfig.from_config(
+        longer, bind_inputs=False, bind_ball_detection=False
+    )
+    long_identity = command.match_model_identity(long_runtime)
+    mesh = long_identity["models"].pop("gvhmr")["mesh"]
+    assert mesh["dtype"] == "float32"
+    assert "engines" not in mesh["settings"]
+    assert not [name for name in mesh["assets"] if name.startswith("engine")]
+    del identity["models"]["gvhmr"]
+    assert long_identity == identity
+    for saved, limit, precision in ((cfg, 2048, "fp16"), (longer, 3072, "fp32")):
+        body = MultiviewSceneConfig.from_batch_yaml(OmegaConf.to_yaml(saved, resolve=True))
+        assert body.sampling_max_frames == limit
+        assert body.people.runtime.gvhmr.backend.precision == precision
+        assert len(body.people.runtime.gvhmr.backend.engines) == (precision == "fp16")
+    assert (runtime.sampling_max_frames, long_runtime.sampling_max_frames) == (2048, 3072)
+    with pytest.raises(ValueError, match="must exceed the standard limit of 2048"):
+        command.pipeline_config(tmp_path, tmp_path, max_sampled_frames=2048)
 
     source = observed_inputs(cameras(), [[person()[None]]] * 3).source
     clip: Any = SimpleNamespace(
