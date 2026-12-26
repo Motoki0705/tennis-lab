@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D再構成の確認</title>
+<meta name="claude:search" content="3台・4台のカメラのテニス映像から作った、選手2〜4人とボールの3D再構成を、試合ごとに確かめる画面。映像に検出と3Dの投影を重ねた動画と、回して見られる3Dのコートが同じ時刻で動く。クリップごとに品質の数字を見て、選手・ボール・検出の判定とメモを残す。レビュー画面、アノテーションの確認画面。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1518);--ink:light-dark(#10222b,#e9f1f4);--soft:light-dark(#5a6c75,#9db0b8);--line:light-dark(#d5dee2,#2a363c);--field:light-dark(#eef3f5,#182126);--l:#35a7ff;--r:#ff8a1f;--bad:light-dark(#c62f1d,#ff7a66);--ok:light-dark(#0b6e4f,#5fd3a6);--mid:light-dark(#9a6200,#f0b64a);--act:light-dark(#0f4f7c,#7cc4f5);--n:3;--i:0;--ar:2.82}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans JP","Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;overflow-x:clip}
+main,header{max-width:1500px;margin:auto;padding:0 16px}
+header{display:flex;flex-wrap:wrap;gap:6px 20px;align-items:baseline;padding-top:14px}
+h1{font-size:24px;line-height:1.2;margin:0}h2{font-size:17px;margin:0 0 8px}
+#prog{color:var(--soft)}
+button,select,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 12px}
+button{cursor:pointer}button:focus-visible,select:focus-visible,textarea:focus-visible,canvas:focus-visible{outline:3px solid var(--act);outline-offset:1px}
+button[aria-pressed=true]{background:var(--act);color:var(--bg);border-color:var(--act)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* One column of the movie per camera, at most 489 px wide while all are shown. */
+#stage{background:#0a1013;margin-top:10px;position:relative;left:50%;transform:translateX(-50%);width:min(100vw - 32px,var(--n)*489px)}
+#frame{overflow:hidden;margin:auto;aspect-ratio:var(--ar)}
+video{display:block;width:100%;height:100%;background:#0a1013}
+#stage.one{width:100%}
+#stage.one #frame{aspect-ratio:calc(var(--ar)/var(--n));width:min(100%,82svh*var(--ar)/var(--n))}
+#stage.one video{width:calc(var(--n)*100%);max-width:none;transform:translateX(calc(var(--i)*-100%/var(--n)))}
+#tl{display:block;width:100%;cursor:pointer;touch-action:none}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--soft);margin:8px 0}
+.key i{display:inline-block;width:16px;height:4px;vertical-align:middle;margin-right:5px;border-radius:2px}
+.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:20px;margin-top:14px}
+#view{display:block;width:100%;aspect-ratio:16/10;background:#0d1a21;touch-action:none;cursor:grab}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;margin-bottom:12px}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;font-weight:400}
+th:first-child,td:first-child{text-align:left}thead th{color:var(--soft);font-size:14px}
+th{white-space:nowrap}.warn{color:var(--bad);font-weight:600}.none{color:var(--soft)}
+.hint{color:var(--soft);font-size:14px;margin:0 0 8px}
+#notes{margin:8px 0;padding:0;list-style:none}#notes li{padding:6px 10px;background:var(--field);margin-bottom:4px;border-radius:6px}
+.judge{display:grid;grid-template-columns:7em 1fr;gap:8px;align-items:center;margin-bottom:8px}
+.judge .row button{flex:1 1 5.5em;padding:0 6px}
+textarea{width:100%;min-height:72px;padding:8px 12px;resize:vertical}
+#state{color:var(--soft);font-size:14px;min-height:1.5em}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px;padding-bottom:40px}
+#list button{text-align:left;padding:6px 10px;line-height:1.3;min-height:58px;display:grid;grid-template-columns:1fr auto}
+#list small{color:var(--soft);font-size:13px;grid-column:1/-1}
+#list button[aria-current=true]{outline:3px solid var(--act)}
+#list .done{color:var(--ok)}#list .part{color:var(--mid)}#list .bad{color:var(--bad)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:26px 0 10px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){button,select{padding:0 9px}.judge{grid-template-columns:1fr;gap:4px}th,td{padding:5px 4px}}
+</style></head><body>
+<header><h1 id="name">3D再構成の確認</h1><span id="prog">読み込み中</span></header>
+<main>
+<div id="stage"><div id="frame"><video id="v" playsinline muted preload="auto"></video></div></div>
+<canvas id="tl" aria-label="時間の帯。押した所へ移動する"></canvas>
+<div class="row">
+<button id="play">再生</button><button id="b1" aria-label="1コマ戻る">◀ 1コマ</button><button id="f1" aria-label="1コマ進む">1コマ ▶</button>
+<select id="rate" aria-label="速さ"><option value="1">等速</option><option value="0.5">1/2</option><option value="0.25">1/4</option></select>
+<button id="over" aria-pressed="true">重ね描き</button><span id="cams" class="row" role="group" aria-label="大きく見るカメラ"></span><span id="time" style="font-variant-numeric:tabular-nums"></span>
+<span class="row" style="margin-left:auto"><button id="prev">前のクリップ</button><button id="next">次のクリップ</button><button id="todo">次の未確認</button></span>
+</div>
+<div class="key" id="key"></div>
+<div class="two">
+<section><div class="row" style="margin-bottom:8px"><button data-cam="iso">斜め</button><button data-cam="top">真上</button><button data-cam="side">横</button><span id="near" class="row"></span><button id="body" aria-pressed="false" hidden>体の復元後</button></div>
+<canvas id="view" tabindex="0" aria-label="3Dのコート。ドラッグで回し、ホイールで拡大する"></canvas></section>
+<section><h2 id="clip"></h2><ul id="notes"></ul>
+<table id="whole"></table><table id="each"></table><p class="hint" id="hint"></p>
+<h2 style="margin-top:18px">判定</h2><div id="judge"></div>
+<label for="memo">気づいたこと</label><textarea id="memo" placeholder="例: 12.3秒から奥の選手の足が浮く"></textarea>
+<div class="row" style="margin-top:6px"><button id="stamp">いまの時刻を書く</button><span id="state"></span></div></section>
+</div>
+<div class="bar"><h2 style="margin:0 8px 0 0">クリップ</h2><select id="rec" aria-label="試合"><option value="">すべての試合</option></select><select id="sort" aria-label="並べ方"><option value="rank">注意が多い順</option><option value="id">番号順</option></select><button id="only" aria-pressed="false">未確認だけ</button></div>
+<div id="list"></div>
+</main>
+<script>
+{
+/* sets.json lists the sets of clips. inspection_files.py describes the files. */
+const $ = i => document.getElementById(i), v = $('v');
+const ITEMS = [['players', '選手の3D'], ['ball', 'ボールの3D'], ['detect', '2Dの検出']];
+const CHOICES = [['good', '良い'], ['part', '一部おかしい'], ['bad', '使えない']];
+const WHO = {near: '手前', 'near-a': '手前A', 'near-b': '手前B', far: '奥', 'far-a': '奥A', 'far-b': '奥B'};
+const SPLIT = {train: '学習', val: '検証'};
+const BONES = [[5, 7, 'l'], [7, 9, 'l'], [11, 13, 'l'], [13, 15, 'l'], [6, 8, 'r'], [8, 10, 'r'], [12, 14, 'r'], [14, 16, 'r'], [5, 6, 'c'], [11, 12, 'c'], [5, 11, 'l'], [6, 12, 'r']];
+const RGB = {l: '#35a7ff', r: '#ff8a1f', c: '#fff'};
+const BALL = '#c9dc2c', PINK = '#ff3df0', SWAP = '#8a6cf0', GUESS = '#3de0ff';
+let clips = [], cur = null, D = null, f = 0, ans = {}, db = null, seq = 0, saveT = 0, writing = Promise.resolve();
+let cam = {yaw: -.6, pitch: .5, dist: 30, at: [0, 0, .6]}, follow = null, useBody = false, plain = false, one = null;
+
+const el = (tag, text, name) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (name) e.className = name; return e };
+const css = n => { const e = document.createElement('i'); e.style.color = `var(${n})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c };
+const sec = n => (n / (cur?.fps || 30)).toFixed(2);
+const inside = (runs, i) => !!runs?.some(([a, b]) => a <= i && i < b);
+const players = c => Object.keys(WHO).filter(w => w in c);
+/* The first set was written before the index named the cameras. */
+const cameras = c => c.cameras || c.ball.px.map((_, i) => 'cam' + i);
+const number = c => c.id.split('-clip_')[1], label = c => `${c.match}・${number(c)}`;
+const split = c => SPLIT[c.split] || '分割なし', old = c => c.match === c.rec ? '' : `旧 ${c.rec}`;
+const joints = () => useBody && D.body ? D.body : D.joints;
+
+/* 映像の見せ方: 全部のカメラか、1台 */
+function fit() {
+  const n = cur ? cameras(cur).length : 3, s = document.documentElement.style;
+  s.setProperty('--n', n); s.setProperty('--i', one ?? 0);
+  s.setProperty('--ar', v.videoWidth ? v.videoWidth / v.videoHeight : n * 640 / 680);
+  $('stage').classList.toggle('one', one !== null);
+  $('cams').querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', one === (i ? i - 1 : null)));
+}
+function cameraButtons() {
+  const names = cameras(cur); if (one !== null && one >= names.length) one = null;
+  $('cams').replaceChildren(...['全カメラ', ...names].map((n, i) => { const b = el('button', n); b.onclick = () => { one = i ? i - 1 : null; fit() }; return b }));
+  fit();
+}
+
+/* 3D */
+const cv = $('view'), g = cv.getContext('2d');
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function basis() {
+  const {yaw, pitch, dist, at} = cam, cp = Math.cos(pitch);
+  const eye = [at[0] + dist * cp * Math.sin(yaw), at[1] - dist * cp * Math.cos(yaw), at[2] + dist * Math.sin(pitch)];
+  const fw = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]].map(a => a / dist), rt = [Math.cos(yaw), Math.sin(yaw), 0];
+  return {eye, fw, rt, up: [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]]};
+}
+function draw3d() {
+  const r = cv.getBoundingClientRect(), k = devicePixelRatio || 1, W = r.width, H = r.height; if (!W) return;
+  if (cv.width !== Math.round(W * k) || cv.height !== Math.round(H * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k) }
+  g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, W, H);
+  const B = basis(), F = W * 1.15;
+  const p = q => { const d = [q[0] - B.eye[0], q[1] - B.eye[1], q[2] - B.eye[2]], z = dot(d, B.fw); return z < .2 ? null : [W / 2 + F * dot(d, B.rt) / z, H / 2 - F * dot(d, B.up) / z, F / z] };
+  const poly = (pts, fill) => { const s = pts.map(p); if (s.some(a => !a)) return; g.beginPath(); s.forEach((a, i) => i ? g.lineTo(a[0], a[1]) : g.moveTo(a[0], a[1])); g.closePath(); g.fillStyle = fill; g.fill() };
+  const line = (a, b, c, w) => { const s = p(a), t = p(b); if (!s || !t) return; g.beginPath(); g.moveTo(s[0], s[1]); g.lineTo(t[0], t[1]); g.strokeStyle = c; g.lineWidth = w; g.stroke() };
+  const text = (s, x, y, size, align) => { g.fillStyle = '#fff'; g.font = `${size}px sans-serif`; g.textAlign = align; g.fillText(s, x, y) };
+  const shadow = (s, a, b, alpha) => { g.beginPath(); g.ellipse(s[0], s[1], a, b, 0, 0, 7); g.fillStyle = `rgba(0,0,0,${alpha})`; g.fill() };
+  const X = 5.485, Y = 11.885, S = 4.115, V = 6.4, w = 'rgba(255,255,255,.85)';
+  poly([[-9, -18, 0], [9, -18, 0], [9, 18, 0], [-9, 18, 0]], '#174058'); poly([[-X, -Y, 0], [X, -Y, 0], [X, Y, 0], [-X, Y, 0]], '#1d5a86');
+  for (const s of [-1, 1]) { line([s * X, -Y, 0], [s * X, Y, 0], w, 1.5); line([s * S, -Y, 0], [s * S, Y, 0], w, 1.5); line([-X, s * Y, 0], [X, s * Y, 0], w, 1.5); line([-S, s * V, 0], [S, s * V, 0], w, 1.5) }
+  line([0, -V, 0], [0, V, 0], w, 1.5); poly([[-6.4, 0, 0], [6.4, 0, 0], [6.4, 0, 1.07], [0, 0, .914], [-6.4, 0, 1.07]], 'rgba(220,235,240,.18)');
+  line([-6.4, 0, 1.07], [0, 0, .914], w, 2); line([0, 0, .914], [6.4, 0, 1.07], w, 2);
+  if (!D) return;
+  const J = joints(), m = a => a && a.map(x => x / 100), who = players(cur), none = who.filter(n => !J[n][f]);
+  if (none.length) { text(`${none.map(n => WHO[n]).join('・')}：この時刻は${useBody && D.body ? '体' : '骨格'}なし`, 10, 22, 14, 'left') }
+  for (const n of who.toReversed()) {
+    const j = J[n][f]; if (!j) continue;
+    const q = j.map(m), known = q.filter(Boolean);
+    if (known.length) { const c = known.reduce((a, b) => [a[0] + b[0], a[1] + b[1]], [0, 0]).map(a => a / known.length), s = p([c[0], c[1], 0]); if (s) shadow(s, .38 * s[2], .2 * s[2], .35) }
+    for (const [a, b, c] of BONES) if (q[a] && q[b]) line(q[a], q[b], RGB[c], Math.max(2, .06 * (p(q[a])?.[2] || 30)));
+    const h = q.slice(0, 5).filter(Boolean); if (!h.length) continue;
+    const c = [0, 1, 2].map(i => h.reduce((s, a) => s + a[i], 0) / h.length), s = p(c), t = p([c[0], c[1], c[2] + .35]);
+    if (s) { g.beginPath(); g.arc(s[0], s[1], Math.max(3, .11 * s[2]), 0, 7); g.fillStyle = '#fff'; g.fill() }
+    if (t) text(WHO[n], t[0], t[1], 14, 'center');
+  }
+  const b = D.ball;
+  for (let i = Math.max(1, f - 20); i <= f; i++) if (b[i] && b[i - 1]) line(m(b[i - 1]), m(b[i]), `rgba(230,255,58,${.15 + .85 * (i - f + 20) / 20})`, 2.5);
+  if (!b[f]) return;
+  const a = m(b[f]), s = p(a), u = p([a[0], a[1], 0]), guessed = inside(D.guessed, f);
+  if (u) { line(a, [a[0], a[1], 0], 'rgba(230,255,58,.45)', 1); shadow(u, 5, 3, .5) }
+  if (s) { g.beginPath(); g.arc(s[0], s[1], Math.max(4, .05 * s[2]), 0, 7); g.fillStyle = g.strokeStyle = '#e6ff3a'; g.lineWidth = 2; guessed ? g.stroke() : g.fill(); text(a[2].toFixed(1) + ' m' + (guessed ? '（推定）' : ''), s[0] + 9, s[1] + 4, 13, 'left') }
+}
+const nearSide = () => { const a = (D?.joints[players(cur)[0]] || []).find(Boolean)?.find(Boolean); return a ? Math.sign(a[1]) : -1 };
+function centre(who) { const J = joints(); for (let d = 0; d < D.frames; d++) for (const i of [f + d, f - d]) { const q = J[who]?.[i]?.filter(Boolean); if (q?.length) return [0, 1, 2].map(k => q.reduce((s, a) => s + a[k], 0) / q.length / 100) } return [0, 0, 1] }
+function preset(n) {
+  const back = nearSide() > 0 ? Math.PI : 0; follow = null;
+  if (n === 'iso') cam = {yaw: back - .55, pitch: .5, dist: 43, at: [0, 0, .6]};
+  else if (n === 'top') cam = {yaw: back - Math.PI / 2, pitch: 1.55, dist: 37, at: [0, 0, 0]};
+  else if (n === 'side') cam = {yaw: back - Math.PI / 2, pitch: .12, dist: 40, at: [0, 0, 1]};
+  else { follow = n; cam = {yaw: back - .5, pitch: .2, dist: 5.5, at: D ? centre(n) : [0, 0, 1]} }
+  draw3d();
+}
+document.querySelectorAll('[data-cam]').forEach(b => b.onclick = () => preset(b.dataset.cam));
+{
+  const pts = new Map(); let gap = 0;
+  cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); gap = 0 };
+  cv.onpointermove = e => {
+    const o = pts.get(e.pointerId); if (!o) return;
+    const n = [e.clientX, e.clientY]; pts.set(e.pointerId, n);
+    if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (gap) cam.dist = Math.min(70, Math.max(2, cam.dist * gap / d)); gap = d }
+    else if (e.shiftKey) { const B = basis(), s = cam.dist / 900; follow = null; for (let i = 0; i < 3; i++) cam.at[i] += (-(n[0] - o[0]) * B.rt[i] + (n[1] - o[1]) * B.up[i]) * s }
+    else { cam.yaw -= (n[0] - o[0]) * .008; cam.pitch = Math.min(1.56, Math.max(-.1, cam.pitch + (n[1] - o[1]) * .006)) }
+    draw3d();
+  };
+  cv.onpointerup = cv.onpointercancel = e => { pts.delete(e.pointerId); gap = 0 };
+  cv.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.min(70, Math.max(2, cam.dist * Math.exp(e.deltaY * .0012))); draw3d() }, {passive: false});
+}
+
+/* 時間の帯 */
+const tl = $('tl'), t = tl.getContext('2d'), LEFT = 64, RIGHT = 6;
+function drawTl() {
+  const who = cur ? players(cur) : ['near', 'far'], H = 44 + 26 * who.length, k = devicePixelRatio || 1;
+  tl.style.height = H + 'px';
+  const W = tl.clientWidth; tl.width = W * k; tl.height = H * k; t.setTransform(k, 0, 0, k, 0, 0); if (!D || !W) return;
+  const ink = css('--ink'), soft = css('--soft'), field = css('--field'), bad = css('--bad'), x = i => LEFT + (W - LEFT - RIGHT) * i / D.frames;
+  const bars = (runs, colour, y, h) => { t.fillStyle = colour; for (const [a, b] of runs || []) t.fillRect(x(a), y, Math.max(1, x(b) - x(a)), h) };
+  const known = a => { const out = []; let s = -1; for (let i = 0; i <= D.frames; i++) { const on = i < D.frames && a[i]; if (on && s < 0) s = i; if (!on && s >= 0) { out.push([s, i]); s = -1 } } return out };
+  const row = (name, r) => { const y = 6 + r * 26; t.fillStyle = ink; t.fillText(name, 4, y + 9); t.fillStyle = field; t.fillRect(LEFT, y, W - LEFT - RIGHT, 18); return y };
+  t.font = '13px sans-serif'; t.textBaseline = 'middle';
+  who.forEach((n, r) => {
+    const y = row(WHO[n], r);
+    bars(known(joints()[n]), '#4f9bc7', y, 18); bars(D.swapped?.[n].map(([, a, b]) => [a, b]), SWAP, y + 13, 5);
+    bars(D.undecided?.[n], bad, y, 6); bars(D.apart[n], PINK, y + 6, 7);
+  });
+  const y = row('ボール', who.length);
+  bars(known(D.ball), BALL, y + 4, 10); bars(D.guessed, field, y + 4, 10); t.globalAlpha = .35; bars(D.guessed, BALL, y + 4, 10); t.globalAlpha = 1;
+  const base = H - 12; t.fillStyle = soft; for (const [a, b] of D.play) t.fillRect(x(a), base, Math.max(2, x(b) - x(a)), 3);
+  for (const e of D.events) {
+    const X = x(e.f); t.fillStyle = e.k === 'bounce' ? soft : ink; t.beginPath();
+    if (e.k === 'bounce') { t.arc(X, base + 1, 3, 0, 7); t.fill() } else if (e.k === 'hit') t.fillRect(X - 1.5, base - 5, 3, 13); else { t.moveTo(X - 5, base - 5); t.lineTo(X + 5, base - 5); t.lineTo(X, base + 6); t.fill() }
+  }
+  t.fillStyle = soft; t.fillText('プレー', 4, base + 2); t.fillStyle = ink; t.fillRect(x(f) - 1, 0, 2, H);
+}
+
+/* 動画と時刻 */
+let hold = null;
+const mark = () => $('play').textContent = (hold ? hold.run : !v.paused) ? '止める' : '再生';
+const stop = () => { if (hold) hold.run = false; v.pause(); mark() };
+const settle = () => { hold.at = hold.f; v.currentTime = (hold.f + .5) / (cur.fps || 30) };
+const seekTo = n => { f = Math.min((D?.frames || 1) - 1, Math.max(0, n)); if (hold) hold.f = f; else v.currentTime = (f + .5) / (cur.fps || 30); show() };
+{
+  let on = false;
+  const go = e => { const r = tl.getBoundingClientRect(); if (D) seekTo(Math.floor((e.clientX - r.left - LEFT) / (r.width - LEFT - RIGHT) * D.frames)) };
+  tl.onpointerdown = e => { on = true; tl.setPointerCapture(e.pointerId); stop(); go(e) }; tl.onpointermove = e => on && go(e); tl.onpointerup = tl.onpointercancel = () => on = false;
+}
+function show() { if (follow && D) cam.at = centre(follow); $('time').textContent = cur ? `${sec(f)} / ${sec(cur.frames)} 秒` : ''; draw3d(); drawTl() }
+const sync = (now, meta) => { if (cur && D && !hold) { const n = Math.min(D.frames - 1, Math.floor((meta ? meta.mediaTime : v.currentTime) * (cur.fps || 30) + .01)); if (n !== f) { f = n; show() } } };
+if (v.requestVideoFrameCallback) { const loop = (a, b) => { sync(a, b); v.requestVideoFrameCallback(loop) }; v.requestVideoFrameCallback(loop) } else { const loop = () => { if (!v.paused) sync(); requestAnimationFrame(loop) }; loop() }
+v.onplay = v.onpause = mark; v.onloadedmetadata = fit; v.onended = () => v.pause();
+v.onerror = () => { if (v.getAttribute('src')) $('state').textContent = '動画を読み込めなかった。ページを開き直すと直ることがある。' };
+const toggle = () => { if (hold) { hold.run = !hold.run; mark() } else v.paused ? v.play().catch(() => {}) : v.pause() };
+v.onclick = $('play').onclick = toggle; $('b1').onclick = () => { stop(); seekTo(f - 1) }; $('f1').onclick = () => { stop(); seekTo(f + 1) };
+$('rate').onchange = () => v.playbackRate = +$('rate').value;
+/* While the other movie loads, its first picture must not pass for the current time. */
+$('over').onclick = () => { if (!cur?.plain) return; plain = !plain; $('over').setAttribute('aria-pressed', !plain); if (!hold) hold = {f, run: !v.paused}; hold.at = null; v.src = cur.dir + (plain ? cur.plain : cur.video); v.playbackRate = +$('rate').value };
+v.onloadeddata = () => { if (hold) settle() };
+v.onseeked = () => { if (!hold || hold.at === null) return; if (hold.at !== hold.f) { settle(); return } const h = hold; hold = null; f = h.f; show(); mark(); if (h.run) v.play().catch(() => {}) };
+$('body').onclick = () => { useBody = !useBody; $('body').setAttribute('aria-pressed', useBody); show() };
+
+/* 判定 */
+$('judge').innerHTML = ITEMS.map(([k, n]) => `<div class="judge"><span>${n}</span><div class="row">${CHOICES.map(([c, m]) => `<button data-k="${k}" data-c="${c}" id="j-${k}-${c}">${m}</button>`).join('')}</div></div>`).join('');
+$('judge').onclick = e => { const b = e.target.closest('button'); if (!b || !cur) return; const a = {...(ans[cur.id] || {})}; a[b.dataset.k] = a[b.dataset.k] === b.dataset.c ? null : b.dataset.c; keep(cur, a) };
+$('memo').oninput = () => { if (!cur) return; const c = cur; ans[c.id] = {...(ans[c.id] || {}), memo: $('memo').value}; clearTimeout(saveT); saveT = setTimeout(() => { saveT = 0; keep(c, ans[c.id]) }, 700) };
+const flush = () => { if (saveT && cur) { clearTimeout(saveT); saveT = 0; keep(cur, ans[cur.id] || {}) } };
+$('memo').onblur = flush;
+$('stamp').onclick = () => { const m = $('memo'); m.value += (m.value && !m.value.endsWith('\n') ? '\n' : '') + sec(f) + '秒 '; m.focus(); m.oninput() };
+const full = a => a && ITEMS.every(([k]) => a[k]), worst = a => !a ? '' : ITEMS.some(([k]) => a[k] === 'bad') ? 'bad' : ITEMS.some(([k]) => a[k] === 'part') ? 'part' : full(a) ? 'done' : '';
+function keep(c, a) {
+  ans[c.id] = a; paint();
+  if (!db) { $('state').textContent = '保存先につながっていない。いまの判定は保存されていない。'; return }
+  const row = {players: a.players || null, ball: a.ball || null, detect: a.detect || null, memo: a.memo || '', at: Date.now(), version: c.version}; $('state').textContent = '保存中';
+  writing = writing.then(() => db.doc(c.reviews + '/' + c.id).set(row)).then(() => $('state').textContent = '保存した', e => $('state').textContent = '保存に失敗した（' + (e?.code || e?.message || '不明') + '）。もう一度押すと保存し直す。');
+}
+
+/* クリップの一覧 */
+const chosen = () => clips.filter(c => !$('rec').value || c.match === $('rec').value);
+function paint() {
+  const a = ans[cur?.id] || {}, all = chosen(); ITEMS.forEach(([k]) => CHOICES.forEach(([c]) => $(`j-${k}-${c}`).setAttribute('aria-pressed', a[k] === c)));
+  if (document.activeElement !== $('memo')) $('memo').value = a.memo || '';
+  $('prog').textContent = `${$('rec').value ? $('rec').value + ' ' : ''}確認ずみ ${all.filter(c => full(ans[c.id])).length} / ${all.length}`; list();
+}
+const byRank = (a, b) => b.rank - a.rank;
+const shown = () => chosen().filter(c => $('only').getAttribute('aria-pressed') !== 'true' || !full(ans[c.id])).sort($('sort').value === 'id' ? (a, b) => label(a) < label(b) ? -1 : 1 : byRank);
+function list() {
+  $('list').replaceChildren(...shown().map(c => {
+    const b = el('button'), w = worst(ans[c.id]);
+    b.append(el('span', label(c)), el('span', {done: '良い', part: '一部', bad: '不可'}[w] || '', w), el('small', `${c.sec.toFixed(0)}秒・${split(c)}${c.notes.length ? '・注意' + c.notes.length : ''}`));
+    b.setAttribute('aria-current', c === cur); b.onclick = () => open(c, true); return b;
+  }));
+}
+$('rec').onchange = paint; $('sort').onchange = list; $('only').onclick = () => { const b = $('only'); b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); list() };
+const step = n => { const s = shown(), i = s.indexOf(cur); if (s.length) open(s[(i + n + s.length) % s.length] || s[0]) }; $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+$('todo').onclick = () => { const s = chosen().sort(byRank), i = s.indexOf(cur), o = [...s.slice(i + 1), ...s.slice(0, Math.max(0, i))].find(c => !full(ans[c.id])); o ? open(o) : $('state').textContent = 'すべて確認ずみ' };
+
+/* 数字。null は、この再構成にない項目 */
+const pct = x => x == null ? '—' : (x * 100).toFixed(x < .1 && x > 0 ? 1 : 0) + '%';
+const absent = el('td', 'なし', 'none');
+const cell = (text, warn) => el('td', text, warn ? 'warn' : '');
+const share = (x, warn) => x === null ? absent.cloneNode(true) : cell(pct(x), warn(x));
+function table(box, heads, rows) {
+  const top = el('thead'), body = el('tbody'), h = el('tr'); h.append(...['', ...heads].map(x => el('th', x))); top.append(h);
+  body.append(...rows.map(([name, ...cells]) => { const r = el('tr'); r.append(el('td', name), ...cells); return r })); box.replaceChildren(top, body);
+}
+function numbers(c) {
+  const who = players(c), cams = cameras(c), never = () => false, blank = () => cell('');
+  const each = (key, warn) => who.map(w => share(c[w][key], warn)), cover = x => x == null ? cell('—') : cell(pct(x), x < .8);
+  table($('whole'), [...who.map(w => WHO[w]), 'ボール'], [
+    ['3Dがある時刻', ...who.map(w => cover(c[w].cover)), cover(c.ball.cover)],
+    ['3Dが2Dから離れた時刻', ...each('apart', x => x >= .1), blank()],
+    ['左右を直した時刻', ...each('swapped', never), blank()],
+    ['正解から外した時刻', ...each('dropped', x => x >= .2), blank()],
+    /* A set has either the detections of the ball or its annotation. */
+    ['球が推定だけの時刻', ...who.map(blank), c.ball.hit ? absent.cloneNode(true) : cell(pct(c.ball.guessed), c.ball.guessed >= .3)]]);
+  const px = a => a.map(x => cell(x == null ? '—' : x.toFixed(1), x >= 5));
+  table($('each'), cams, [
+    ...who.map(w => [`${WHO[w]}のずれ px`, ...px(c[w].px)]), ['ボールのずれ px', ...px(c.ball.px)],
+    ['球の検出が合う割合', ...cams.map((_, i) => c.ball.hit ? cell(c.ball.hit[i] == null ? '—' : Math.round(c.ball.hit[i] * 100) + '%') : absent.cloneNode(true))]]);
+}
+function legend() {
+  const item = (colour, text, has = true) => { const s = el('span'), i = el('i'); i.style.background = colour; s.append(i, text + (has ? '' : '（この試合にはない項目）')); return s };
+  const four = players(cur).length > 2;
+  $('key').replaceChildren(item('var(--l)', '左半身'), item('var(--r)', '右半身'), item(PINK, '3Dを映像に戻した位置。帯の中では、3Dが2Dの骨格から離れた時刻'), item(BALL, 'ボール'),
+    ...(D?.guessed ? [item(GUESS, '映像の水色の輪：球が見えず推定した2D'), item('#e4edab', '帯の薄い黄色：球が見えたカメラが2台未満で、推定した3D')] : []),
+    item('var(--bad)', '正解から外した時刻', !D || !!D.undecided), item(SWAP, '左右を直した時刻', !D || !!D.swapped),
+    el('span', `枠は手前が実線、奥が破線${four ? '。A・Bは cam0 から見た左・右' : ''}`));
+}
+async function open(c, top) {
+  flush(); cur = c; D = null; f = 0; hold = null; plain = false; useBody = false; const n = ++seq;
+  $('over').setAttribute('aria-pressed', true); $('over').disabled = !c.plain; $('state').textContent = '';
+  v.src = c.dir + c.video; mark(); v.playbackRate = +$('rate').value; cameraButtons(); legend(); numbers(c);
+  $('clip').textContent = `${label(c)}（${[old(c), split(c)].filter(Boolean).join('・')}）`; $('hint').textContent = '';
+  $('notes').replaceChildren(...c.notes.map(x => el('li', x)));
+  $('near').replaceChildren(...players(c).map(w => { const b = el('button', WHO[w] + 'の選手'); b.onclick = () => preset(w); return b }));
+  document.activeElement === $('memo') && $('memo').blur(); paint(); show(); if (top) $('stage').scrollIntoView({block: 'start'});
+  try {
+    const r = await fetch(c.dir + c.data); if (!r.ok) throw Error(r.status); const d = await r.json(); if (n !== seq) return;
+    D = d; useBody = !!D.body; $('body').hidden = !D.body; $('body').setAttribute('aria-pressed', useBody); legend(); preset('iso');
+    /* The first set was written before the documents named the start. Its points start at the toss. */
+    const starts = {release: 'トスで球が手を離れた時刻', serve: 'サーブの接触（トスは未確認）'}[D.starts || 'release'];
+    $('hint').textContent = `「なし」は、この試合の作り方にない項目（0%ではない）。ずれは3Dに使った2Dとの差の中央値。ボールの数字はプレー中だけで、プレーの始まりは${starts}。`;
+    const some = (w, i) => d.joints[w][i]?.some(Boolean), first = d.ball.findIndex((b, i) => b && players(c).every(w => some(w, i)));
+    first > 0 && f === 0 && v.paused ? seekTo(first) : show();
+  } catch (e) { if (n === seq) $('state').textContent = '3Dのデータを読み込めなかった（' + e.message + '）' }
+}
+addEventListener('keydown', e => {
+  if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key;
+  if (k === ' ') { if (e.target.tagName === 'BUTTON') return; toggle() } else if (k === 'ArrowLeft') { stop(); seekTo(f - (e.shiftKey ? 10 : 1)) } else if (k === 'ArrowRight') { stop(); seekTo(f + (e.shiftKey ? 10 : 1)) } else return; e.preventDefault();
+});
+const ro = new ResizeObserver(() => show()); ro.observe(cv); new MutationObserver(() => drawTl()).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+
+/* 読み込み */
+const hot = window.claude?.hot; hot?.snapshot?.(() => ({id: cur?.id, f}));
+const load = async path => { const r = await fetch(path); if (!r.ok) throw Error(`${path}: ${r.status}`); return r.json() };
+async function start(s) {
+  let sets;
+  try {
+    sets = await load('sets.json');
+    const rows = await Promise.all(sets.map(async x => { const dir = x.index.slice(0, x.index.lastIndexOf('/') + 1); return (await load(x.index)).map(c => ({...c, dir, reviews: x.reviews, match: x.renamed[c.rec] || c.rec})) }));
+    clips = rows.flat();
+  } catch (e) { $('prog').textContent = '一覧を読み込めなかった（' + e.message + '）'; return }
+  for (const m of [...new Set(clips.map(c => c.match))].sort()) { const all = clips.filter(c => c.match === m), o = el('option', `${m}（${[old(all[0]), [...new Set(all.map(split))].join('と'), all.length + '本'].filter(Boolean).join('・')}）`); o.value = m; $('rec').append(o) }
+  open(clips.find(c => c.id === s?.id) || shown()[0]);
+  try { db = await window.claude?.use?.('db') || null } catch { db = null }
+  if (!db) { $('state').textContent = '保存先につながっていない。見ることだけできる。'; return }
+  for (const {reviews} of sets) db.collection(reviews).onSnapshot(q => { for (const d of q.docs) { if (d.id === cur?.id && saveT) continue; const x = d.data(); ans[d.id] = {players: x.players, ball: x.ball, detect: x.detect, memo: x.memo} } paint() }, e => $('state').textContent = '保存先との接続が切れた（' + (e?.code || '不明') + '）');
+}
+hot?.ready ? hot.ready(start) : start(hot?.data);
+}
+</script></body></html>

@@ -1,0 +1,2 @@
+flash-linear-attention==0.6.2 --hash=sha256:605fdb1675046fdf7e068bbbd5892b63ee6b20555c2e538fc9745370cbb30105
+fla-core==0.6.2 --hash=sha256:8b061ad4dd4aba3f9ddf91dbd75aed1fe4473a011d12d2251df52a19530e7e4a

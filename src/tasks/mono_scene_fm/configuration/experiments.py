@@ -1,0 +1,102 @@
+"""Expand the shared, versioned experiment matrix into strict checkpoint configs."""
+
+import json
+import re
+from pathlib import Path
+
+from src.tennis_scene.analytics.ingest.input_files import json_object
+
+from ..ball.store import BALL_VERSIONS
+from .flow import FeatureSpec, FlowConfig
+
+CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+
+
+def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConfig]:
+    doc = json_object(path.read_bytes(), "experiments")
+    if doc.keys() != {"common", "sources", "recipes", "runs", "sizes"}:
+        raise ValueError("Unknown experiment sections")
+    sources = {
+        key: FeatureSpec.model_validate_json(json.dumps(v))
+        for key, v in doc["sources"].items()
+    }
+    result = {}
+    for name, row in doc["runs"].items():
+        recipe, keys, seed, *options = row
+        if len(options) > 1:
+            raise ValueError("Expected one optional run settings object")
+        overrides = dict(options[0]) if options else {}
+        size = overrides.pop("size", None)
+        if overrides.keys() - {
+            "pack_2x2",
+            "temporal_weight",
+            "noise_sigma_frames",
+            "skeleton",
+            "feedback_limit",
+            "visual",
+            "ball_visual",
+            "ball_2d",
+            "ball_feedback",
+            "ball_ray",
+            "ball_ray_origin",
+            "ball_version",
+            "fm_target",
+            "video_dropout",
+            "detection_dropout",
+            "contact",
+            "reread",
+            "fk_weight",
+            "train_clips",
+            "web_version",
+            "meiji_version",
+            "meiji_mix",
+            "floor_weight",
+            "updates",
+        }:
+            raise ValueError("Unknown run settings")
+        if "train_clips" in overrides:
+            if not isinstance(overrides["train_clips"], list):
+                raise ValueError("Expected an explicit list of training clips")
+            overrides["train_clips"] = tuple(overrides["train_clips"])
+        if "meiji_mix" in overrides:
+            overrides["meiji_mix"] = tuple(overrides["meiji_mix"])
+        if "ball_visual" in overrides and not keys:
+            raise ValueError("Omit ball_visual when visual is disabled")
+        # Web mixtures keep the 30,000 match updates and add the Web ones on top.
+        general = name.startswith("e030-vjepa-general")
+        floor = general or name.startswith("e029-vjepa-comb-web")
+        web = floor or name == "e026-vjepa-web"
+        meiji = "meiji" in name  # the name says which data a checkpoint has seen
+        if (
+            web != ("web_version" in overrides)
+            or meiji != ("meiji_version" in overrides)
+            or (web or meiji) != ("updates" in overrides)
+        ):
+            raise ValueError("Unexpected Web or Meiji clips, or extended updates")
+        if floor != ("floor_weight" in overrides):
+            raise ValueError("Only E029 and E030 Web mixtures must penalize the floor")
+        if general != ("detection_dropout" in overrides):
+            raise ValueError("Only the general E030 runs must hide detections")
+        dimensions = doc["sizes"][size] if size is not None else {}
+        if size is not None and dimensions.keys() != {"width", "heads", "layers"}:
+            raise ValueError("Only model dimensions can change with size")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name) or bool(
+            keys
+        ) != overrides.get("visual", True):
+            raise ValueError("Invalid experiment name or visual feature settings")
+        result[name] = FlowConfig(
+            **(doc["common"] | dimensions | overrides),
+            **doc["recipes"][recipe],
+            features=tuple(sources[key] for key in keys),
+            seed=seed,
+        )
+        if (result[name].train_clips is not None) != (name == "e019-vjepa-half"):
+            raise ValueError("Only E019 must select the half training split")
+        rays = ("e027-", "e029-", "e030-", "e031-")
+        if result[name].ball_ray != name.startswith(rays):
+            raise ValueError("Only E027 and E029 to E031 must enable ball rays")
+        if (result[name].ball_ray_origin == "closest") != name.startswith("e030-"):
+            raise ValueError("Only E030 must use the closest point of the ray")
+        if result[name].ball_version != BALL_VERSIONS.get(name):
+            raise ValueError("Unexpected ball_version for experiment")
+    return result
