@@ -162,3 +162,34 @@ test("oversized frames fail explicitly instead of exhausting playback memory", a
   await turn();
   assert.ok(images.every((image) => image.closed));
 });
+
+test("seeking fetches only the target, retaining the last painted frame until commit", async () => {
+  const { buffer, calls, images } = fixture();
+  const first = await buffer.get(7, {seek:true});
+  buffer.pin(7, {playing:false});
+  const next = await buffer.get(120, {seek:true});
+  assert.equal(first.image.closed, false);
+  assert.equal(next.item.index, 120);
+  assert.equal(next.people[0].id, "120");
+  buffer.pin(120, {playing:false});
+  await turn();
+  assert.equal(first.image.closed, true);
+  assert.deepEqual(images.map(image => image.index), [7,120]);
+  assert.equal(calls.length, 4);
+  buffer.prefetch(120);
+  await turn();
+  assert.ok(buffer.ready(121));
+  buffer.dispose();
+});
+
+test("an immediate jump cancels unstarted look-ahead and prioritises the new block", async () => {
+  const { buffer, calls, images } = fixture();
+  buffer.prefetch(1);
+  const target = await buffer.get(111, {seek:true});
+  assert.equal(target.image.index, 111);
+  await turn();
+  assert.deepEqual(images.map(image => image.index), [111]);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(url => url.includes("start=96")));
+  buffer.dispose();
+});

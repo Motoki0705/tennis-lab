@@ -22,7 +22,7 @@ repoのPython環境から、次のmoduleを実行します。既定のproject ro
 
 左にデータセット・検索とページ付きシーン一覧、推論modeではcheckpoint検索と候補を表示します。未選択時は全データセット、選択後は保存契約と互換なデータだけを提示します。未配置sourceや非互換checkpointには理由があります。
 
-中央は実画像のpan/zoom、GT（Courtは緑の輪郭、Ballは状態別の小さな塗りつぶし点）と予測（赤）、選択したdense layerの重ね表示です。右でGT/予測/ラベル、レイヤー、不透明度、実行device・開始frame・frame数・しきい値を操作できます。表示PNGを保存できます。Ballはフレーム再生、Courtは単画像です。推論対象外フレームを予測なしとして明示し、古い応答で現在のシーンを上書きしません。
+中央は実画像のpan/zoom、GT（Courtは緑の輪郭、Ballは状態別の色の輪と中心点）と予測（赤）、選択したdense layerの重ね表示です。右でGT/予測/ラベル、レイヤー、不透明度、実行device・開始frame・frame数・しきい値を操作できます。表示PNGを保存できます。Ballはフレーム再生、Courtは単画像です。推論対象外フレームを予測なしとして明示し、古い応答で現在のシーンを上書きしません。
 
 画像座標はoriginal image pixelの`x,y`です。2Dラベルから未観測の3Dコートやcamera poseを作りません。データ固有のschema、表示可能な教師、checkpoint互換性は各タスクのREADMEを正本とします。
 
@@ -54,7 +54,8 @@ frame layerは`points`とPNG data URLの`rasters`を持ちます。pointsはfini
 Ball reviewでは、タスク専用routerと静的ファイルを登録して[データセット統計](../../../ball_detection/dataset_statistics/README.md)を提供します。
 `catalog.statistics_ui`がある場合だけ統計ボタンを表示し、共有画面はタスク側のpanelを読み込みます。
 
-`static/playback.mjs`は注釈を32frameずつ取得し、画像を12frame先読みします。
+`static/playback.mjs`は注釈を32frameずつ取得し、連続再生中に画像を12frame先読みします。
+シーク中は移動先の注釈と画像を優先し、位置が確定して停止したときだけ前後比較用の画像を追加で取得します。
 画像は最大24枚 / 96 MiB、通信ジョブは最大4件（注釈ジョブはGTとposeの2要求）です。
 画像と注釈が揃ってから同じframeをCanvasに渡します。シークや選択変更で不要な要求を
 中止し、キャッシュ外のImageBitmapを解放します。時刻基準で再生し、遅延時は待機して

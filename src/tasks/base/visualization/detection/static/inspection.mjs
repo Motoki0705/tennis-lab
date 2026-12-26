@@ -91,7 +91,10 @@ export class Inspection {
       const rect = e.currentTarget.getBoundingClientRect();
       seek(Math.floor(((e.clientX - rect.left) / rect.width) * state.total));
     };
+    $("frame-index").oninput = () => { this.editing = true; };
+    $("frame-index").onblur = () => { this.editing = false; };
     $("frame-index").onchange = (e) => {
+      this.editing = false;
       if (Number.isInteger(e.target.valueAsNumber)) seek(e.target.valueAsNumber);
       else e.target.value = state.frame;
     };
@@ -124,7 +127,7 @@ export class Inspection {
       };
       const action = actions[key]
         ? $(actions[key])
-        : !state.playing && this.marks.buttons[Number(key) - 1];
+        : !state.playing && !state.scrub && this.marks.buttons[Number(key) - 1];
       if (action) {
         e.preventDefault();
         if (!e.repeat || key.startsWith("arrow")) action.click();
@@ -134,6 +137,7 @@ export class Inspection {
   }
   clear() {
     this.ready = false;
+    this.editing = false;
     this.current = null;
     this.gallery.cancel();
     this.serial = (this.serial || 0) + 1;
@@ -174,7 +178,7 @@ export class Inspection {
   present(item) {
     this.ready = true;
     $("inspect").hidden = $("frame-jump").hidden = false;
-    $("frame-index").value = String(item.index);
+    if (!this.editing) $("frame-index").value = String(item.index);
     $("quality-track").querySelector("i").style.left =
       (100 * (item.index + 0.5)) / this.state.total + "%";
     $("quality-track").setAttribute("aria-valuenow", String(item.index));
@@ -197,10 +201,11 @@ export class Inspection {
     const token = ++this.serial;
     const { frame, buffer, total, playing } = this.state;
     const host = $("filmstrip");
-    if (!playing) this.marks.display(this.current);
-    host.style.visibility = playing ? "hidden" : "";
-    if (playing) {
-      $("crop-info").textContent = "一時停止で比較";
+    const moving = playing || this.state.scrub;
+    if (!moving) this.marks.display(this.current);
+    host.style.visibility = moving ? "hidden" : "";
+    if (moving) {
+      $("crop-info").textContent = playing ? "一時停止で比較" : "移動中…";
       return;
     }
     $("crop-info").textContent = "読み込み中…";

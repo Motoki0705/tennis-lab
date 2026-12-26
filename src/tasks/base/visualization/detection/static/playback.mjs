@@ -50,7 +50,10 @@ class RequestQueue {
       const job = this.pending.shift();
       this.active++;
       Promise.resolve()
-        .then(() => job.load(job.controller.signal))
+        .then(() => {
+          job.controller.signal.throwIfAborted();
+          return job.load(job.controller.signal);
+        })
         .then(job.resolve, job.reject)
         .finally(() => {
           this.active--;
@@ -175,6 +178,20 @@ export class FrameBuffer {
         this.drop(frame);
     }
   }
+  // Keep decoded neighbours for stepping back and for the five-frame strip.
+  // Only the destination gets network slots until it has actually been shown.
+  focusOn(frame) {
+    this.focus = frame;
+    this.queue.retain(new Set([`m${this.block(frame)}`, `i${frame}`]));
+    this.wanted = new Set();
+    const first = Math.max(0, frame - 4);
+    const last = Math.min(this.total - 1, frame + 4);
+    for (let i = first; i <= last; i++) this.wanted.add(i);
+    for (const block of this.metadata.keys())
+      if (block < this.block(first) || block > this.block(last))
+        this.metadata.delete(block);
+    this.trim();
+  }
   prefetch(frame) {
     if (this.disposed) return;
     this.focus = frame;
@@ -207,11 +224,12 @@ export class FrameBuffer {
   ready(frame) {
     return this.images.has(frame) && this.metadata.has(this.block(frame));
   }
-  async get(frame) {
+  async get(frame, { seek = false } = {}) {
     if (this.disposed)
       throw new DOMException("Selection changed", "AbortError");
     this.focus = frame;
-    if (!this.wanted.has(frame)) this.prefetch(frame);
+    if (seek) this.focusOn(frame);
+    else if (!this.wanted.has(frame)) this.prefetch(frame);
     const [{ preview, players }, image] = await Promise.all([
       this.meta(frame),
       this.image(frame),
@@ -222,9 +240,10 @@ export class FrameBuffer {
       throw new Error("選択フレームと注釈が一致しません。");
     return { image, item, preview, players, people: pose?.people || [] };
   }
-  pin(frame) {
+  pin(frame, { playing = true } = {}) {
     this.pinned = frame;
-    this.prefetch(frame);
+    if (playing) this.prefetch(frame);
+    else this.trim();
   }
   dispose() {
     this.disposed = true;

@@ -989,3 +989,20 @@ body [hidden] {
   .ball-review .dataset .name {font-size:10px}
 }
 #frame-link {display:inline-block;font-size:12px;color:var(--green);margin:0 0 8px;text-underline-offset:3px}
+
+#ball-size-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+#ball-size {
+  width: auto;
+  padding: 4px 6px;
+  font-size: inherit;
+}
+.view-toolbar:has(#ball-size-control:not([hidden])) { flex-wrap: wrap; }
+@media (max-width: 850px) {
+  .view-toolbar:has(#ball-size-control:not([hidden])) .legend { flex-basis: 100%; }
+}

@@ -36,16 +36,15 @@ const state = {
   paintTimes: [],
   running: false,
   playing: false,
+  scrub: null,
+  resumeClip: false,
   timer: null,
 };
 const viewer = new ImageViewer(
   $("view"),
   (scale) => ($("zoom").textContent = `${Math.round(scale * 100)}%`),
 );
-const playTimeline = new PlayTimeline($("play-intervals"), (frame) => {
-  stop();
-  showFrame(frame);
-});
+const playTimeline = new PlayTimeline($("play-intervals"), seekTo);
 let courtReview = null;
 const query = (values) =>
   new URLSearchParams(
@@ -89,7 +88,13 @@ function updateRun() {
     $(id).disabled = state.running;
 }
 function stop() {
+  if (state.scrub) {
+    clearTimeout(state.scrub.previewTimer);
+    clearTimeout(state.scrub.finishTimer);
+    state.scrub = null;
+  }
   state.playing = false;
+  state.resumeClip = false;
   state.replay = null;
   if (inspection) {
     $("replay").textContent = "前後を再生";
@@ -307,7 +312,7 @@ async function loadCatalog(refresh = false) {
     if (catalog.browse && !inspection) {
       const { Inspection } = await import("./inspection.mjs");
       if (token !== state.catalogToken) return;
-      inspection = new Inspection(state, frame => { stop(); showFrame(frame); }, selectScene, api);
+      inspection = new Inspection(state, seekTo, selectScene, api);
     }
     // Discard selections and requests made while this catalog was loading.
     state.listToken++;
@@ -324,7 +329,11 @@ async function loadCatalog(refresh = false) {
         loadScenes();
       });
     }
-    viewer.configure({ ballPoints: catalog.task === "ball_detection" });
+    $("ball-size-control").hidden = catalog.task !== "ball_detection";
+    viewer.configure({
+      ballPoints: catalog.task === "ball_detection",
+      ballDiameter: Number($("ball-size").value),
+    });
     $("ball-state-legend").hidden = catalog.task !== "ball_detection";
     $("gt-legend-label").textContent = catalog.task === "ball_detection" ? "観測" : "保存KP / 派生target";
     $("gt-layer-label").textContent = catalog.task === "ball_detection" ? "保存ball注釈" : "保存KP + 派生target";
@@ -399,7 +408,7 @@ function updateClipButtons() {
   $("prev-clip").disabled = at < 0 || (at === 0 && !state.page);
   $("next-clip").disabled = at < 0 || (state.page * 100 + at + 1 >= state.sceneTotal);
 }
-async function loadScenes(pickLast = false, link = null) {
+async function loadScenes(pickLast = false, link = null, resume = false) {
   clearTimeout(searchTimer);
   const token = ++state.listToken;
   const catalogToken = state.catalogToken;
@@ -466,7 +475,7 @@ async function loadScenes(pickLast = false, link = null) {
         return;
       }
       if (!state.scene && result.items.length && (!pickLast || !pending || result.items.length === 100)) {
-        await selectScene(pickLast ? result.items.at(-1) : result.items[0]);
+        await selectScene(pickLast ? result.items.at(-1) : result.items[0], null, resume);
         if (stale()) return;
       }
       if (!pending) {
@@ -485,8 +494,9 @@ async function loadScenes(pickLast = false, link = null) {
     }
   }
 }
-async function selectScene(item, startFrame = null) {
+async function selectScene(item, startFrame = null, resume = false) {
   resetScene();
+  state.resumeClip = resume;
   state.scene = item;
   updateClipButtons();
   $("empty").textContent = "映像と注釈を読み込み中…";
@@ -526,10 +536,13 @@ async function selectScene(item, startFrame = null) {
       return;
     }
   }
-  await Promise.all([
-    showFrame(startFrame ?? state.review?.positions[$("review-state-filter").value]?.[0] ?? 0, true),
-    !inspection || $("timeline-detail").open ? loadPlayIntervals() : null,
-  ]);
+  const first = startFrame ?? state.review?.positions[$("review-state-filter").value]?.[0] ?? 0;
+  const timeline = !inspection || $("timeline-detail").open ? loadPlayIntervals() : null;
+  const shown = await showFrame(first, true);
+  if (selection !== state.sceneToken) return;
+  if (shown && state.resumeClip && !state.playing) startPlayback();
+  state.resumeClip = false;
+  await timeline;
 }
 async function loadPlayIntervals() {
   if (!state.catalog.play_intervals_available) return;
@@ -599,10 +612,10 @@ async function showFrame(frame, reset = false) {
   viewer.token++;
   const selection = state.sceneToken;
   const buffer = state.buffer;
-  if (!buffer.ready(frame))
+  if (!state.scrub && !buffer.ready(frame))
     $("buffer-status").textContent = "読み込み待ち（全フレーム表示）";
   try {
-    const { image, item, preview, players, people } = await buffer.get(frame);
+    const { image, item, preview, players, people } = await buffer.get(frame, { seek: !state.playing });
     if (selection !== state.sceneToken || token !== state.frameToken)
       return false;
     const pred = state.prediction.get(frame)?.pred;
@@ -614,10 +627,10 @@ async function showFrame(frame, reset = false) {
     )
       return false;
     state.frame = frame;
-    buffer.pin(frame);
+    buffer.pin(frame, { playing: state.playing });
     for (const retired of state.retiredBuffers) retired.dispose();
     state.retiredBuffers = [];
-    $("seek").value = String(frame);
+    if (!state.scrub) $("seek").value = String(frame);
     $("frame-position").textContent = inspection ? "/ " + (state.total - 1) : `${frame + 1} / ${state.total}`;
     $("empty").hidden = true;
     $("frame-name").textContent = inspection ? "f " + frame + "　" + item.review.time_seconds.toFixed(2) + " 秒" : item.name;
@@ -630,7 +643,7 @@ async function showFrame(frame, reset = false) {
     state.displayedFrame = frame;
     playTimeline.setFrame(frame);
     $("resolution").textContent = `${preview.width} × ${preview.height}`;
-    $("buffer-status").textContent = "";
+    if (!state.scrub) $("buffer-status").textContent = "";
     renderLayers(item.gt, pred);
     reportPlayers(players, people);
     renderFrameReview(item);
@@ -668,6 +681,8 @@ async function showFrame(frame, reset = false) {
       status(error.message, true);
       if (!$("empty").hidden) $("empty").textContent = error.message;
       stop();
+      $("seek").value = String(state.frame);
+      inspection?.strip();
     }
     return false;
   }
@@ -831,13 +846,14 @@ for (const [id, step] of [["prev-clip",-1], ["next-clip",1]]) {
     const index = state.visible.findIndex(item => item.id === state.scene?.id);
     if (index < 0) return;
     const item = state.visible[index + step];
+    const resume = shouldResume();
     if (item) {
-      selectScene(item);
+      selectScene(item, null, resume);
       $("scenes").children[index + step].scrollIntoView({block:"nearest"});
     } else {
       state.page += step;
       resetScene();
-      loadScenes(step < 0);
+      loadScenes(step < 0, null, resume);
     }
   };
 }
@@ -861,10 +877,7 @@ $("statistics-open").onclick = async () => {
   } catch (error) { status(error.message, true); }
 };
 $("infer").onclick = infer;
-$("first").onclick = () => {
-  stop();
-  showFrame(0);
-};
+$("first").onclick = () => seekTo(0);
 $("previous").onclick = () => {
   stop();
   showFrame(state.frame - 1);
@@ -873,9 +886,86 @@ $("next").onclick = () => {
   stop();
   showFrame(state.frame + 1);
 };
-$("seek").oninput = () => {
-  stop();
-  showFrame(Number($("seek").value));
+// One preview at a time while dragging. Never let a late preview move the
+// slider back or resume an old clip. A release bypasses the preview throttle.
+function previewSeek(scrub) {
+  const frame = scrub.frame;
+  if (scrub.requested !== frame) {
+    scrub.requested = frame;
+    scrub.paint = showFrame(frame);
+  }
+  return scrub.paint;
+}
+function schedulePreview(scrub) {
+  scrub.previewTimer = setTimeout(async () => {
+    if (state.scrub !== scrub || scrub.finishing) return;
+    await previewSeek(scrub);
+    scrub.previewTimer = null;
+    if (state.scrub === scrub && !scrub.finishing && scrub.frame !== scrub.requested)
+      schedulePreview(scrub);
+  }, 75);
+}
+function shouldResume() {
+  return state.scrub?.resume ?? (state.resumeClip || (state.playing && !state.replay));
+}
+function moveSeek(frame) {
+  if (!state.scene || !state.buffer || (inspection && !state.review)) return;
+  frame = Math.max(0, Math.min(state.total - 1, frame));
+  if (!state.scrub || state.scrub.finishing) {
+    const resume = shouldResume();
+    stop();
+    state.scrub = { resume };
+    // Discard the old playback queue before the first preview timer fires.
+    state.buffer.focusOn(frame);
+    $("play").innerHTML = icon(resume ? "pause" : "play");
+    if (inspection) $("mark-panel").inert = true;
+  }
+  const scrub = state.scrub;
+  scrub.frame = frame;
+  $("seek").value = String(scrub.frame);
+  $("buffer-status").textContent = "移動先 f" + scrub.frame;
+  if (!scrub.previewTimer) schedulePreview(scrub);
+  clearTimeout(scrub.finishTimer);
+  // Keyboard and programmatic input may arrive without a change event.
+  if (!dragging) scrub.finishTimer = setTimeout(finishSeek, 110);
+}
+async function finishSeek() {
+  const scrub = state.scrub;
+  if (!scrub || scrub.finishing) return;
+  scrub.finishing = true;
+  clearTimeout(scrub.finishTimer);
+  clearTimeout(scrub.previewTimer);
+  const applied = await previewSeek(scrub);
+  if (!applied || state.scrub !== scrub) return;
+  state.scrub = null;
+  $("buffer-status").textContent = "";
+  if (scrub.resume) startPlayback();
+  else if (inspection) {
+    $("mark-panel").inert = false;
+    inspection.strip();
+  }
+}
+function seekTo(frame) {
+  moveSeek(frame);
+  return finishSeek();
+}
+let dragging = false;
+$("seek").onpointerdown = () => { dragging = true; };
+for (const event of ["pointerup", "pointercancel"]) {
+  window.addEventListener(event, () => {
+    if (dragging) {
+      dragging = false;
+      finishSeek();
+    }
+  });
+}
+$("seek").oninput = () => moveSeek(Number($("seek").value));
+$("seek").onchange = finishSeek;
+$("seek").onkeydown = event => {
+  if (event.key === " ") {
+    event.preventDefault();
+    if (!event.repeat) $("play").click();
+  }
 };
 $("replay").onclick = async () => {
   if (!state.review || state.total < 2) return;
@@ -894,12 +984,21 @@ $("replay").onclick = async () => {
   }
 };
 $("play").onclick = () => {
+  if (state.scrub) {
+    state.scrub.resume = !state.scrub.resume;
+    $("play").innerHTML = icon(state.scrub.resume ? "pause" : "play");
+    finishSeek();
+    return;
+  }
   if (state.playing) {
     stop();
     inspection?.strip();
     return;
   }
-  if (state.total < 2 || (inspection && !inspection.ready)) return;
+  startPlayback();
+};
+function startPlayback() {
+  if (document.hidden || state.total < 2 || (inspection && !inspection.ready)) return;
   state.playing = true;
   if (inspection) $("mark-panel").inert = true;
   $("play").innerHTML = icon("pause");
@@ -908,6 +1007,9 @@ $("play").onclick = () => {
   state.clock = new SequentialClock(Number($("fps").value), performance.now());
   state.buffer.prefetch(state.frame);
   state.timer = requestAnimationFrame(playTick);
+}
+$("ball-size").onchange = () => {
+  viewer.configure({ ballDiameter: Number($("ball-size").value) });
 };
 $("zoom-in").onclick = () => viewer.zoom(1.25);
 $("zoom-out").onclick = () => viewer.zoom(0.8);
@@ -965,7 +1067,7 @@ for (const [id, direction] of [["review-jump-prev", -1], ["review-jump-next", 1]
   };
 for (const id of ["marks-open", "gallery-open", "statistics-open", "dataset-overview-open"])
   $(id).addEventListener("click", () => {
-    if (inspection && state.playing) { stop(); inspection.strip(); }
+    if (inspection && (state.playing || state.scrub)) { stop(); inspection.strip(); }
   });
 let overviewToken = 0;
 $("dataset-overview-open").onclick = async () => {
@@ -1019,7 +1121,11 @@ $("fps").onchange = () => {
 };
 window.addEventListener("pagehide", resetScene);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) stop();
+  if (document.hidden) {
+    dragging = false;
+    stop();
+    $("seek").value = String(state.frame);
+  }
   else inspection?.strip();
 });
 loadCatalog();
