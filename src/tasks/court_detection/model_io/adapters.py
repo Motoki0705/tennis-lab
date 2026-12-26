@@ -231,7 +231,10 @@ class CourtDINOv3ExecutionBoundary:
             raise CourtModelIOError(
                 "Court content_size_hw must keep at least one DINO patch per sample."
             )
-        return replace(call, model_args=(*call.model_args, patch_valid_mask))
+        args = (*call.model_args, patch_valid_mask)
+        if model.requires_content_size:
+            return replace(call, model_args=(*args, content_size_hw))
+        return replace(call, model_args=args)
 
 
 class CourtModelIOAdapter(nn.Module):

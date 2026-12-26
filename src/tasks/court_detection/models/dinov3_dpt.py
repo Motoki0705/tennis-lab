@@ -190,7 +190,6 @@ def build_court_encoder(
     return _build_dinov3_encoder(in_channels=in_channels, config=config)
 
 
-
 def _apply_tensor_module(module: nn.Module, tensor: torch.Tensor) -> torch.Tensor:
     """Invoke a module whose configured contract is tensor-to-tensor."""
     return cast("torch.Tensor", module(tensor))
@@ -469,6 +468,7 @@ class CourtTransformerEncoder(nn.Module):
         features: Tensor,
         *,
         patch_valid_mask: Tensor | None = None,
+        state_tokens: Tensor | None = None,
     ) -> TransformerEncoderOutput:
         """Transform valid deepest-grid tokens and return map plus pose query."""
 
@@ -482,16 +482,22 @@ class CourtTransformerEncoder(nn.Module):
         )
         patch_tokens = features.flatten(2).transpose(1, 2)
         query = self.pose_query.expand(batch, -1, -1)
+        if state_tokens is not None:
+            query = torch.cat((query, state_tokens), dim=1)
         tokens = torch.cat((query, patch_tokens), dim=1)
         token_valid = torch.cat(
             (
-                torch.ones(batch, 1, dtype=torch.bool, device=features.device),
+                torch.ones(
+                    batch, query.shape[1], dtype=torch.bool, device=features.device
+                ),
                 valid_grid.flatten(1),
             ),
             dim=1,
         )
         tokens = torch.where(token_valid.unsqueeze(-1), tokens, 0.0)
         positions = build_patch_positions((height, width), device=features.device)
+        if state_tokens is not None:
+            positions = F.pad(positions, (0, 0, state_tokens.shape[1], 0))
         frequencies = self.frequency_computer(positions)
         attention_mask = token_valid.unsqueeze(1).expand(
             batch,
@@ -505,7 +511,11 @@ class CourtTransformerEncoder(nn.Module):
                 attn_mask=attention_mask,
             )
             tokens = torch.where(token_valid.unsqueeze(-1), tokens, 0.0)
-        spatial = tokens[:, 1:].transpose(1, 2).reshape(batch, self.dim, height, width)
+        spatial = (
+            tokens[:, query.shape[1] :]
+            .transpose(1, 2)
+            .reshape(batch, self.dim, height, width)
+        )
         return TransformerEncoderOutput(spatial=spatial, pose_query=tokens[:, 0])
 
 
@@ -582,6 +592,7 @@ CourtFeatures = tuple[Tensor | None, Tensor | None, Tensor | None, Tensor | None
 class CourtHierarchicalModel(nn.Module):
     """Run the DINOv3/Transformer/DPT trunk with dense heads and a pose query."""
 
+    requires_content_size = False
     transformer_encoder: CourtTransformerEncoder
     pose_head: CourtPose10DHead
 
@@ -593,6 +604,8 @@ class CourtHierarchicalModel(nn.Module):
         super().__init__()
         if not target_bundle.targets:
             raise ValueError("Court model requires a non-empty target bundle.")
+        if config.flow is not None and type(self) is CourtHierarchicalModel:
+            raise ValueError("Use the Court flow model for a flow configuration.")
         self.in_channels = config.in_channels
         self.target_bundle_spec = target_bundle
 
@@ -620,11 +633,12 @@ class CourtHierarchicalModel(nn.Module):
             encoder_channels=(deepest_dim,) * 4,
         )
         self.transformer_encoder = CourtTransformerEncoder(config.transformer_encoder)
-        self.pose_head = CourtPose10DHead(
-            input_dim=deepest_dim,
-            hidden_dim=deepest_dim,
-            depth=2,
-        )
+        if config.flow is None:
+            self.pose_head = CourtPose10DHead(
+                input_dim=deepest_dim,
+                hidden_dim=deepest_dim,
+                depth=2,
+            )
         self.heads = nn.ModuleDict(
             {
                 kind: build_court_dense_head(
