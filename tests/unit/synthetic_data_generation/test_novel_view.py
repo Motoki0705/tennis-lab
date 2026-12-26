@@ -107,6 +107,7 @@ def test_seva_single_reference_keeps_relative_distance_and_masks_target(
     assert original == base
     assert scaled == pytest.approx(0.3375)
     assert rgb.equal(images) and c2w.equal(poses) and k_scaled.equal(intrinsics)
+    assert inputs_for_seva(tmp_path, "web")[-1] == base
     assert poses[1, :, 3].tolist() == [3, 4, 0]
     assert images[0, :, 0, 0].tolist() == [1, -1, -1]
     assert images[1].min().item() == 1
@@ -144,6 +145,8 @@ def test_trial_checks_both_camera_groups_and_runs_only_registered_cases(
     ]
     with pytest.raises(ValueError, match="Unknown trial"):
         trial_cases(tmp_path, "invalid")
+    with pytest.raises(ValueError, match="W00"):
+        trial_cases(tmp_path, "web")
     wrong = tmp_path / "B00-0" / "scene.json"
     wrong.write_bytes((tmp_path / "B00-1" / "scene.json").read_bytes())
     with pytest.raises(ValueError, match="angle"):
@@ -151,6 +154,28 @@ def test_trial_checks_both_camera_groups_and_runs_only_registered_cases(
     wrong.parent.rename(tmp_path / "extra")
     with pytest.raises(ValueError, match="eight"):
         trial_cases(tmp_path, "small-angle")
+
+
+def test_web_trial_isolated_from_known_camera_pairs(tmp_path: Path) -> None:
+    from src.synthetic_data_generation.novel_view.seva_run import trial_cases
+
+    folder = tmp_path / "W00"
+    folder.mkdir()
+    target = np.eye(4)
+    a = np.deg2rad(8)
+    target[:2, :2] = [[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]
+    scene = {
+        "contexts": [{"c2w": np.eye(4).tolist()}],
+        "targets": [{"c2w": target.tolist()}],
+    }
+    (folder / "scene.json").write_text(json.dumps(scene))
+    assert trial_cases(tmp_path, "web") == [folder]
+    for trial in ("baseline", "small-angle"):
+        with pytest.raises(ValueError, match="eight"):
+            trial_cases(tmp_path, trial)
+    (tmp_path / "B00-0").mkdir()
+    with pytest.raises(ValueError, match="W00"):
+        trial_cases(tmp_path, "web")
 
 
 def test_rgb_export_rejects_unusable_samples() -> None:

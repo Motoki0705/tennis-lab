@@ -26,7 +26,7 @@ from src.synthetic_data_generation.novel_view.sources import SEVA_COMMIT
 WIDTH, HEIGHT = 1024, 576
 SEED, STEPS = 42, 50
 FRAMES = 21
-TRIAL_GAINS = {"baseline": 1.0, "small-angle": 1.35}
+TRIAL_GAINS = {"baseline": 1.0, "small-angle": 1.35, "web": 1.0}
 
 
 def trial_cases(inputs: Path, trial: str) -> list[Path]:
@@ -34,7 +34,10 @@ def trial_cases(inputs: Path, trial: str) -> list[Path]:
     if trial not in TRIAL_GAINS:
         raise ValueError(f"Unknown trial {trial}")
     cases = sorted(inputs.iterdir())
-    if [p.name for p in cases] != [f"B0{i}-{j}" for i in range(4) for j in range(2)]:
+    if trial == "web":
+        if [p.name for p in cases] != ["W00"]:
+            raise ValueError("Expected only the registered web photo W00")
+    elif [p.name for p in cases] != [f"B0{i}-{j}" for i in range(4) for j in range(2)]:
         raise ValueError("Expected the eight registered pairs")
     selected = []
     for folder in cases:
@@ -43,7 +46,7 @@ def trial_cases(inputs: Path, trial: str) -> list[Path]:
         (target,) = scene["targets"]
         rotation = np.asarray(ref["c2w"])[:3, :3].T @ np.asarray(target["c2w"])[:3, :3]
         cosine = (np.trace(rotation) - 1) / 2
-        small = folder.name.endswith("-0")
+        small = trial == "web" or folder.name.endswith("-0")
         expected = 8 if small else 21
         if not math.isclose(math.degrees(math.acos(cosine)), expected, abs_tol=0.1):
             raise ValueError(f"Unexpected camera angle for {folder.name}")
@@ -331,9 +334,9 @@ def run(work: Path, output: Path, trial: str) -> None:
         },
     }
     (output / "run.json").write_text(json.dumps(info, indent=2))
-    # A round trip of the first exploration reference isolates the VAE from
+    # A round trip of the first reference isolates the VAE from
     # target generation. The sampler resets its seed before every request.
-    frames, *_ = inputs_for_seva(work / "inputs" / "B00-0")
+    frames, *_ = inputs_for_seva(cases[0])
     ae = components[2]
     with torch.inference_mode(), torch.autocast("cuda"):
         recon = ae.decode(ae.encode(frames[:1].to("cuda")))

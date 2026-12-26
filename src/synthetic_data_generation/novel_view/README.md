@@ -28,7 +28,7 @@ out=outputs/synthetic_data_generation/generate/i5058-seva/e001-a05
 
 並進の補正を試すときは、新しいジョブ名と保存先を指定し、上のコマンドの末尾に `--trial small-angle` を付ける。固定8組の名前とカメラ回転角（8°または21°の±0.1°以内）を照合し、約8°の4組だけを処理する。全4組の `camera_scale` を一律1.35倍し、補正前後の値を保存する。入力写真、内部行列、回転と評価側のカメラは変更しない。既定の `baseline` は8組すべてを補正せずに処理する。
 
-上流の `pad_indices` と `assemble` で参照1枚と未観測の目標20枠を作り、参照だけを画像条件とする。採用する出力は最初の目標枠に固定する。画角は両方ともリサイズ後の K を幅・高さで正規化する。推論は seed 42、50ステップ、MultiviewCFG（2.0、下限1.2）。重みは無変更で、ホストへの再転送を避けるため、SEVA 本体は GPU に保持する。条件あり・なしのバッチは別々に処理し、VAE と CLIP は使用時のみ GPU に置く。探索用参照 B00-0 は生成前に VAE だけで再構成し、入力復元時の飽和と目標生成時の飽和を区別する。1組1枚の生成画像、倍率、推論秒数、メモリのピーク、初回ロード時間と環境を記録する。準備や推論が途中で失敗した場合は、完了分を保存してその試行を止める。
+上流の `pad_indices` と `assemble` で参照1枚と未観測の目標20枠を作り、参照だけを画像条件とする。採用する出力は最初の目標枠に固定する。画角は両方ともリサイズ後の K を幅・高さで正規化する。推論は seed 42、50ステップ、MultiviewCFG（2.0、下限1.2）。重みは無変更で、ホストへの再転送を避けるため、SEVA 本体は GPU に保持する。条件あり・なしのバッチは別々に処理し、VAE と CLIP は使用時のみ GPU に置く。各試行の最初の参照画像は生成前に VAE だけで再構成し、入力復元時の飽和と目標生成時の飽和を区別する。1組1枚の生成画像、倍率、推論秒数、メモリのピーク、初回ロード時間と環境を記録する。準備や推論が途中で失敗した場合は、完了分を保存してその試行を止める。
 
 ## 上流ソースの準備
 
@@ -38,3 +38,7 @@ Colab から GitHub の個々のファイルを取得すると一時的な HTTP 
 git -C "$SEVA" archive --format=tar fe19948e9b7bea261ab2db780a59656131404a83 LICENSE seva > SEVA-fe19948e.tar
 git -C "$VIEWNEXT" archive --format=tar 15568e71b1a188d24212b555874e6ac6c6a45182 LICENSE NOTICE diffsynth/nvs/cameras.py > ViewNext-cameras-15568e71.tar
 ```
+
+## 実写真の単発検証
+
+`--trial web` では [W00 の出典・校正と判定条件](../../../knowledge/research/5058-court-nvs/experiments/E001.md) に従い、別の入力アーカイブ `data/synthetic_data_generation/court-nvs-i5058-w00-v1/inputs.tar` を使う。収録するのは W00 の参照画像1枚とカメラ条件だけ。推定したカメラ条件の検証は既知カメラの8組と分ける。推論は基準の並進尺度、参照の VAE 復元も W00 を使う。写真とそのサイズ変更版には [KeepActive.com.au](https://keepactive.com.au/) の[出典と利用条件](https://commons.wikimedia.org/wiki/File:Empty_clay_tennis_court_in_Melbourne_Australia_looking_down_the_middle.jpg)を添える。

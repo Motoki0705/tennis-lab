@@ -17,9 +17,22 @@ python3 -m venv --system-site-packages --without-pip .venv
 python3 -m pip install --no-deps --disable-pip-version-check --target "$work" roma==1.5.4
 .agents/skills/tennis-drive/scripts/drive.py download third_party/court-nvs-i5058-v1 "$work/sources"
 .venv/bin/python -m src.synthetic_data_generation.novel_view.sources "$work"
+ray_args=()
+case "$*" in
+    ""|"--trial baseline"|"--trial small-angle")
+        dataset=court-nvs-i5058-v1
+        digest=f379dca3529090fb8e07cf540ad88cad5433314f32218f1de874e47b815a6b00
+        ;;
+    "--trial web")
+        dataset=court-nvs-i5058-w00-v1
+        digest=3f38b603b53afc719258f89cc61fbf02ae546a4a086675c30dbf4d11a10d5526
+        ray_args=(--web)
+        ;;
+    *) echo "Unexpected trial arguments" >&2; exit 2 ;;
+esac
 .agents/skills/tennis-drive/scripts/drive.py download \
-    data/synthetic_data_generation/court-nvs-i5058-v1/inputs.tar "$work/inputs.tar"
-echo "f379dca3529090fb8e07cf540ad88cad5433314f32218f1de874e47b815a6b00  $work/inputs.tar" | sha256sum -c -
+    "data/synthetic_data_generation/$dataset/inputs.tar" "$work/inputs.tar"
+echo "$digest  $work/inputs.tar" | sha256sum -c -
 mkdir "$work/inputs"
 tar -xf "$work/inputs.tar" -C "$work/inputs"
-PYTHONPATH="$work" .venv/bin/python -m src.synthetic_data_generation.novel_view.camera_check "$work/inputs" "$work"
+PYTHONPATH="$work" .venv/bin/python -m src.synthetic_data_generation.novel_view.camera_check "$work/inputs" "$work" "${ray_args[@]}"

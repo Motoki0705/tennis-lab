@@ -86,6 +86,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", type=Path)
     parser.add_argument("upstream", type=Path)
+    parser.add_argument("--web", action="store_true")
     args = parser.parse_args()
     check_device(torch.cuda.get_device_name(), torch.cuda.get_device_capability())
     seva = load_source(
@@ -97,8 +98,9 @@ if __name__ == "__main__":
         "a33716f690c554f110f668252e685c2387e1c4c53ac99b0fd6188660ac5b97bf",
     )
     cases = sorted(args.inputs.glob("*/scene.json"))
-    if [p.parent.name for p in cases] != [
-        f"B0{i}-{j}" for i in range(4) for j in range(2)
-    ]:
+    expected = (
+        ["W00"] if args.web else [f"B0{i}-{j}" for i in range(4) for j in range(2)]
+    )
+    if [p.parent.name for p in cases] != expected:
         raise ValueError("Missing or extra case")
     print(json.dumps({p.parent.name: compare(p, seva, viewnext) for p in cases}))
