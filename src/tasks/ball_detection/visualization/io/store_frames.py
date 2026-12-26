@@ -1,5 +1,6 @@
 """Read the exact JPEG and all recorded observations for a scene frame."""
 
+from threading import Lock
 from typing import Literal, cast
 
 import cv2
@@ -16,6 +17,8 @@ from src.tasks.ball_detection.data.types import FrameLabel
 
 
 class StoreSceneFrames:
+    # Several prefetched frames may be the first to access the same JPEG file.
+    _verification = Lock()
     mode: Literal["temporal"] = "temporal"
 
     def __init__(self, store: BallDataset, clip: CameraClip) -> None:
@@ -44,11 +47,13 @@ class StoreSceneFrames:
         shard = self.store.root / self.clip.metadata.shard
         if not shard.resolve().is_relative_to(self.store.root):
             raise ValueError(f"Shard {shard} resolves outside the dataset root")
-        self.store.verify_shard(self.clip.metadata.clip_id)
+        with self._verification:
+            self.store.verify_shard(self.clip.metadata.clip_id)
 
     def read_jpeg(self, index: int) -> bytes:
         self._check_shard()
-        return self._sample(index).image.read_jpeg()
+        jpeg: bytes = self._sample(index).image.read_jpeg()
+        return jpeg
 
     def read_rgb(self, index: int) -> NDArray[np.uint8]:
         self._check_shard()
@@ -70,7 +75,9 @@ class StoreSceneFrames:
         )
 
     def annotated(self, index: int) -> bool:
-        return self._sample(index).annotated
+        annotated: bool = self._sample(index).annotated
+        return annotated
 
     def supervised(self, index: int) -> bool:
-        return scored(self._sample(index))
+        supervised: bool = scored(self._sample(index))
+        return supervised

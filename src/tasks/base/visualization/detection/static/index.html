@@ -15,6 +15,7 @@
         ><span id="mode" class="mode"></span>
       </div>
       <div class="top-actions">
+        <button id="marks-open" hidden>点検記録</button>
         <button id="statistics-open" hidden>データセット統計</button>
         <span id="device-status"></span
         ><button
@@ -45,13 +46,14 @@
           </details>
         </section>
         <section class="dataset-section">
-          <h2>Datasets</h2>
+          <h2 id="datasets-label">Datasets</h2>
           <nav id="datasets" aria-label="データセット一覧"></nav>
           <button id="dataset-overview-open" class="overview-open" hidden>体系・内訳を見る</button>
         </section>
         <section class="scene-section">
           <div class="section-heading">
-            <h2>Scenes</h2>
+            <h2 id="clips-label">Scenes</h2>
+            <button id="reset-search" hidden>絞り込み解除</button>
             <span id="scene-count" class="muted"></span>
           </div>
           <input
@@ -75,6 +77,7 @@
             <option value="skipped">対象外</option>
             <option value="failed">生成エラー</option>
           </select>
+          <div id="scan" hidden><progress aria-label="確認したクリップ数"></progress><span role="status"></span><button>停止</button></div>
           <nav id="scenes" aria-label="シーン一覧"></nav>
           <div class="pagination">
             <button
@@ -103,6 +106,10 @@
             <p id="scene-review-meta" class="muted" hidden></p>
           </div>
           <span id="resolution" class="muted"></span>
+          <div id="clip-nav" hidden>
+            <button id="prev-clip" title="前のクリップ (K)" aria-label="前のクリップ" data-icon="left"></button>
+            <button id="next-clip" title="次のクリップ (J)" aria-label="次のクリップ" data-icon="right"></button>
+          </div>
         </header>
         <div class="view-toolbar">
           <div class="legend">
@@ -148,9 +155,10 @@
             tabindex="0"
             aria-label="GTと推論結果の画像"
           ></canvas>
-          <div id="empty" class="empty">シーン未選択</div>
+          <div id="empty" class="empty" role="status">データセットを読み込み中…</div>
           <span id="frame-name" class="frame-name"></span>
         </div>
+        <label id="frame-jump" hidden>f <input id="frame-index" type="number" aria-label="フレーム番号（0始まり）" min="0" step="1" /></label>
         <div class="transport">
           <button
             id="first"
@@ -194,6 +202,16 @@
             <option value="25">25 fps</option>
           </select>
         </div>
+        <section id="inspect" hidden aria-label="ボールの目視点検">
+          <div id="quality-summary"></div>
+          <div id="quality-track" role="slider" tabindex="0" aria-label="注釈のタイムライン" aria-valuemin="0"><i></i></div>
+          <div id="crop-head"><strong>前後の比較</strong><button id="gallery-open">観測点一覧</button><span id="crop-info"></span>
+            <label><input type="checkbox" id="crop-dots" checked /> 位置</label>
+            <select id="crop-size" aria-label="比較範囲"><option value="-1" selected>自動</option><option value="96">96 px</option><option value="192">192 px</option><option value="320">320 px</option><option value="0">全体</option></select>
+          </div>
+          <div id="filmstrip"></div>
+        </section>
+        <details id="timeline-detail" hidden><summary>プレイ区間・教師窓の詳細</summary></details>
         <section id="play-intervals" class="play-intervals" aria-label="プレイ区間の候補" hidden></section>
         <div class="playback-status"><output id="actual-fps" aria-label="実測fps">実測 — fps</output><span id="buffer-status" role="status"></span></div>
         <div id="review-jumps" class="review-jumps" hidden>
@@ -201,6 +219,9 @@
           <select id="review-jump-state" aria-label="移動する注釈状態"></select>
           <button id="review-jump-prev" aria-label="前の該当フレーム">前へ</button>
           <button id="review-jump-next" aria-label="次の該当フレーム">次へ</button>
+          <button id="prev-run" hidden title="前の該当区間の先頭 ([)">前の区間</button>
+          <button id="next-run" hidden title="次の該当区間の先頭 (])">次の区間</button>
+          <button id="replay" hidden title="前後8コマを一度再生して元の位置へ戻る (R)">前後を再生</button>
           <output id="review-jump-count"></output>
         </div>
         <div id="status" class="status" role="status">読み込み中...</div>
@@ -211,14 +232,27 @@
           <span id="frame-supervision" class="supervision-badge"></span>
           <p id="frame-review-reason" class="review-reason"></p>
           <div id="frame-point-kinds" class="point-kind-list"></div>
+          <p id="source-note" hidden></p>
+          <details id="clip-issues" hidden><summary>クリップの注記</summary><ul></ul></details>
           <p id="frame-stored-meta" class="muted"></p>
+          <a id="frame-link" hidden target="_blank" rel="noopener">このコマを別タブで開く</a>
           <details><summary>教師の読み方</summary>
             <p class="muted">観測点（緑）は正例。補間（黄）・遮蔽推定（紫）は参考位置です。位置不明は座標がありません。いずれかが含まれるフレームは採点対象外です。</p>
             <p class="muted">レビュー済みでボール不在・画面外は負例。未レビューは不在と判断せず、教師に使いません。</p>
           </details>
         </section>
+        <section id="mark-panel" hidden>
+          <h2>このコマの点検</h2>
+          <div id="verdicts"></div>
+          <label for="mark-note">メモ</label>
+          <textarea id="mark-note" rows="2" maxlength="1000" placeholder="気づいた点を記録"></textarea>
+          <div class="muted" id="save-status" role="status"></div>
+          <details><summary>キー操作</summary>
+            <p>← →　1コマずつ移動<br>Space　再生・一時停止<br>R　前後8コマを再生<br>[ ]　該当区間の先頭へ<br>K J　前・次のクリップ<br>G　注釈の表示切替<br>1〜5　判定を記録・解除</p>
+          </details>
+        </section>
         <section>
-          <h2>Layers</h2>
+          <h2 id="layers-label">Layers</h2>
           <label class="check"
             ><span><i class="gt"></i><span id="gt-layer-label">Ground Truth</span></span
             ><input id="show-gt" type="checkbox" checked /></label
@@ -308,6 +342,23 @@
         </section>
       </aside>
     </main>
+    <dialog id="gallery" aria-labelledby="gallery-title">
+      <div class="overview-heading"><h1 id="gallery-title">観測点一覧</h1><button id="gallery-close">閉じる</button></div>
+      <div class="gallery-actions">
+        <span id="gallery-info"></span>
+        <select id="gallery-order" aria-label="表示するコマ"><option value="sample">全体から均等に抽出</option><option value="sequence">観測順にすべて</option></select>
+        <label><input type="checkbox" id="gallery-rings" checked /> 位置</label>
+        <button id="gallery-prev">前へ</button><button id="gallery-next">次へ</button>
+      </div>
+      <div id="gallery-grid"></div>
+      <p id="gallery-status" role="status"></p>
+    </dialog>
+    <dialog id="marks" aria-labelledby="marks-title">
+      <div class="overview-heading"><h1 id="marks-title">点検記録</h1><button id="marks-close">閉じる</button></div>
+      <p>このブラウザだけに保存します。元の注釈は変更しません。現在のデータセットと版が一致する記録だけを表示します。</p>
+      <div class="overview-heading"><select id="marks-filter" aria-label="判定の絞り込み"></select><button id="export-marks">JSONを保存</button></div>
+      <div id="marks-list"></div>
+    </dialog>
     <dialog id="statistics-dialog" aria-label="データセット統計"></dialog>
     <dialog id="dataset-overview" aria-labelledby="dataset-overview-title">
       <div class="overview-heading"><h1 id="dataset-overview-title">データセット体系</h1><button id="dataset-overview-close" aria-label="データセット概要を閉じる">閉じる</button></div>

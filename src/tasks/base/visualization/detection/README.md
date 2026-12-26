@@ -34,8 +34,11 @@ repoのPython環境から、次のmoduleを実行します。既定のproject ro
 - `GET /api/image?scene=...&frame=0`: 原画像JPEG。
 - `GET /api/play-intervals?scene=...`: Ball dataset reviewの区間候補。`catalog.play_intervals_available`で対応を通知し、未対応mode/taskは404。区間は0始まりの`[start, stop)`、時刻はclip先頭からの実PTS秒。[表示・対象選択](../../../ball_detection/visualization/README.md#プレイ区間の候補)。
 
-- Ballのみ: `GET /api/review?scene=...`: source・splitとframe区分の件数、注釈状態への移動先。
-  `/api/catalog`にはindexから集計したdataset概要、`/api/preview`には各frameの採点可否・注釈kind・文脈/境界/eventを含む。
+- Ball の閲覧では `/api/catalog` に `browse=true` を返す。出自ごとの登録件数を返し、推論用の重みと全注釈の集計を省く。明示した `?refresh=true` では既存の読込結果を破棄する。
+  `/api/scenes?dataset=...&browse=true` は未集計行の `review.counts` を null で返す。注釈状態の指定時は絞り込み後の範囲に対して `progress.completed` が `progress.total` に達するまで同じ引数で取得する。途中の `total` は確認済みの範囲での一致数。
+  `GET /api/review-overview?dataset=...` は同じ注釈集計を使い、`completed == total` になると `overview` を返す。中断後も同じサーバー上で同じ版の集計を再利用する。
+- Ballのみ: `GET /api/review?scene=...` はsource・splitとframe区分の件数、注釈状態への移動先。
+  `/api/preview`には各frameの採点可否・注釈kind・文脈/境界/event、記録があれば注釈メモを含む。
   `/api/scenes`の`source`・`split`・`review_state`は該当frameを含むclipを絞り、一覧のpaginationより先に適用する。
 - Ballのみ: `GET /api/players?scene=...&dataset=players/...&mode=reviewed&start=0&count=32`。
   `mode=raw`で生成結果。状態と利用可否、各frameのpose・枠・ID・軌跡を返す。

@@ -4,18 +4,27 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from threading import RLock
 from typing import Any, Final, Literal, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
 
 from src.tasks.ball_detection.data.datasets.contracts import DATASET_LABELS, DATASETS
-from src.tasks.ball_detection.data.datasets.reader import BallDataset, open_dataset
+from src.tasks.ball_detection.data.datasets.integrity import MANIFEST, parse_json
+from src.tasks.ball_detection.data.datasets.reader import (
+    CLIPS_FILE,
+    SPLITS_FILE,
+    BallDataset,
+    Splits,
+    open_dataset,
+)
 from src.tasks.ball_detection.data.types import FrameLabel
 from src.tasks.ball_detection.visualization.io.store_frames import StoreSceneFrames
 from src.tasks.ball_detection.visualization.review.quality import BallReviewIndex
 from src.tasks.player_detection.annotation.pose.reader import PlayerPoseStore
 from src.utils.checksum import FileIntegrityError
+from src.utils.data.verification import file_version
 
 SceneMode = Literal["temporal"]
 
@@ -164,9 +173,12 @@ class BallDatasetCatalog:
         data_root: str | Path,
         *,
         play_poses: Path | None = None,
+        browsing: bool = False,
     ) -> None:
         self.data_root = Path(data_root).expanduser()
         self.play_poses = play_poses
+        self.browsing = browsing
+        self._open_locks = {name: RLock() for name in (*DATASETS, "pose")}
         self._refs: dict[str, tuple[SceneRef, ...]] = {}
         self._ref_index: dict[str, dict[str, SceneRef]] = {}
         # The availability reason is part of the cache: a dataset that cannot be
@@ -246,6 +258,41 @@ class BallDatasetCatalog:
             f"Unknown dataset {dataset_id!r}; expected one of [{known}]."
         )
 
+    def browse_entries(self) -> tuple[list[dict[str, Any]], list[object]]:
+        """Read split sizes only. Full inventory and row checks run on selection."""
+        items: list[dict[str, Any]] = []
+        versions: list[object] = []
+        for spec in self.specs():
+            root = self.root_of(spec)
+            item: dict[str, Any] = dict(id=spec.id, label=spec.label, path=str(root),
+                                        mode=spec.mode, available=False, count=0)
+            try:
+                if spec.pose_approved:
+                    assert self.play_poses is not None
+                    versions.append(file_version(self.play_poses / "manifest.json"))
+                    refs, reason = self._scene_refs(spec)
+                    if reason:
+                        raise ValueError(reason)
+                    count = len(refs)
+                    source = self.store(spec.id).dataset
+                else:
+                    root = _require_within(root, self.data_root, what="ball dataset")
+                    for name in (MANIFEST, CLIPS_FILE, SPLITS_FILE):
+                        path = root / name
+                        if path.is_symlink() or not path.is_file():
+                            raise ValueError(f"Missing or non-regular file: {path}")
+                        versions.append((path, file_version(path)))
+                    splits = Splits.model_validate(parse_json((root / SPLITS_FILE).read_bytes()))
+                    count = len(splits.by_clip())
+                    source = spec.id
+                if not count:
+                    raise ValueError("No clips in dataset")
+                item.update(available=True, count=count, source=source)
+            except (OSError, ValueError, KeyError, TypeError, FileIntegrityError) as error:
+                item["reason"] = str(error)
+            items.append(item)
+        return items, versions
+
     def entries(self) -> list[DatasetEntry]:
         """Return one availability summary per dataset source."""
         entries: list[DatasetEntry] = []
@@ -282,6 +329,10 @@ class BallDatasetCatalog:
     def _scene_refs(
         self, spec: BallDatasetSpec
     ) -> tuple[tuple[SceneRef, ...], str | None]:
+        with self._open_locks["pose" if spec.pose_approved else spec.id]:
+            return self._open_once(spec)
+
+    def _open_once(self, spec: BallDatasetSpec) -> tuple[tuple[SceneRef, ...], str | None]:
         cached = self._refs.get(spec.id)
         if cached is not None:
             # The reason travels with the cache so a second catalog call cannot
@@ -316,7 +367,8 @@ class BallDatasetCatalog:
                 _require_within(root, self.data_root, what="ball dataset")
                 store = open_dataset(root)
             review = BallReviewIndex(store)
-            self._overviews[spec.id] = review.overview(approved)
+            if not self.browsing:
+                self._overviews[spec.id] = review.overview(approved)
             self._reviews[spec.id] = review
         except (OSError, ValueError, KeyError, TypeError, FileIntegrityError) as error:
             return (), str(error)
@@ -358,7 +410,11 @@ class BallDatasetCatalog:
         return self._reviews[dataset_id]
 
     def overview(self, dataset_id: str) -> dict[str, Any]:
-        self.store(dataset_id)
+        index = self.review(dataset_id)
+        if dataset_id not in self._overviews:
+            approved = ({ref.clip_id for ref in self.refs(dataset_id)}
+                        if self.spec(dataset_id).pose_approved else None)
+            self._overviews[dataset_id] = index.overview(approved)
         return self._overviews[dataset_id]
 
 def split_scene_id(scene: str) -> tuple[str, str]:

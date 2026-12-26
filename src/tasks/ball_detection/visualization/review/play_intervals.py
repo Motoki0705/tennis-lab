@@ -20,8 +20,8 @@ from src.tasks.ball_detection.visualization.review.datasets import (
 def review_play_intervals(catalog: BallDatasetCatalog, scene: str) -> dict[str, Any]:
     """Use the training selection rule, without writing a manifest or images."""
     dataset, local = split_scene_id(scene)
-    store, clip_id = catalog.store_clip(dataset, local)
-    clip = store.read_clip(clip_id)
+    ref = catalog.scene_ref(dataset, local)
+    clip = catalog.review(dataset).read(ref.clip_id)
     config = PlayIntervalConfig()
     states = annotation_states(clip)
     presence, observed, eligible, times = states.evidence, states.supervision, states.target, states.times
