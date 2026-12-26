@@ -125,3 +125,17 @@ def test_rgb_export_rejects_unusable_samples() -> None:
         target_rgb(samples)
     samples[1, 0, 0, 0] = 1.0
     assert target_rgb(samples).getpixel((0, 0)) == (255, 127, 127)
+
+
+def test_t4_gate_rejects_misidentified_or_substituted_device() -> None:
+    from src.synthetic_data_generation.novel_view.camera_check import check_device
+
+    for name in ("Tesla T4", "NVIDIA T4"):
+        check_device(name, (7, 5))
+    for name, capability in (
+        ("NVIDIA L4", (8, 9)),
+        ("Tesla T4", (8, 9)),
+        ("Quadro RTX 6000", (7, 5)),
+    ):
+        with pytest.raises(RuntimeError, match="T4"):
+            check_device(name, capability)

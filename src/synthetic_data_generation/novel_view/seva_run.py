@@ -17,6 +17,9 @@ import numpy as np
 import torch
 from PIL import Image
 from torch import Tensor
+from torch.nn.attention import SDPBackend, sdpa_kernel
+
+from src.synthetic_data_generation.novel_view.camera_check import check_device
 
 SEVA_COMMIT = "fe19948e9b7bea261ab2db780a59656131404a83"
 WIDTH, HEIGHT = 1024, 576
@@ -94,7 +97,7 @@ def fetch_weights(root: Path) -> None:
 
 
 def patch_source(root: Path, weights: Path) -> None:
-    """On a disposable checkout, bind exact local weights and omit UI-only annotations."""
+    """On a disposable checkout, select local weights, T4 attention and headless inference."""
     commit = subprocess.check_output(
         ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
     ).strip()
@@ -108,6 +111,10 @@ def patch_source(root: Path, weights: Path) -> None:
         "modules/conditioner.py": (
             'pretrained="laion2b_s32b_b79k"',
             f"pretrained={str(weights / 'open_clip_model.safetensors')!r}",
+        ),
+        "modules/transformer.py": (
+            "with sdpa_kernel(SDPBackend.FLASH_ATTENTION):",
+            "with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):",
         ),
         "sampling.py": ("import gradio as gr\n", ""),
     }
@@ -153,9 +160,23 @@ def generate(folder: Path, components: tuple[Any, ...]) -> tuple[Image.Image, fl
     return target_rgb(samples), scale
 
 
+def check_attention() -> None:
+    """Test the selected kernel on the real T4 before fetching model files."""
+    rng = torch.Generator(device="cuda").manual_seed(SEED)
+    q, k, v = (
+        torch.randn((2, 4, n, 64), device="cuda", dtype=torch.float16, generator=rng)
+        for n in (32, 16, 16)
+    )
+    with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):
+        observed = torch.nn.functional.scaled_dot_product_attention(q, k, v)
+    expected = ((q.float() @ k.float().transpose(-2, -1)) / 8).softmax(-1) @ v.float()
+    torch.testing.assert_close(observed.float(), expected, rtol=0.005, atol=0.002)
+    print("T4 SDPA efficient attention verified", flush=True)
+
+
 def run(work: Path, output: Path) -> None:
-    if torch.cuda.get_device_name() != "NVIDIA L4":
-        raise RuntimeError("Only L4 was approved")
+    check_device(torch.cuda.get_device_name(), torch.cuda.get_device_capability())
+    check_attention()
     output.mkdir(parents=True, exist_ok=True)
     assets = work / "weights"
     root = work / "upstream"
@@ -173,6 +194,8 @@ def run(work: Path, output: Path) -> None:
         "commit": SEVA_COMMIT,
         "load_seconds": time.monotonic() - start,
         "gpu": torch.cuda.get_device_name(),
+        "attention": "SDPBackend.EFFICIENT_ATTENTION",
+        "capability": torch.cuda.get_device_capability(),
         "packages": {
             name: metadata.version(name)
             for name in (

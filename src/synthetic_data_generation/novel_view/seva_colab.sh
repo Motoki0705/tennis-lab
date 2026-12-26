@@ -4,8 +4,8 @@ set -euo pipefail
 output=${1:?expected fresh output directory}
 mkdir -p "$output"
 date -u +%FT%TZ > "$output/begin.txt"
-# Reuse the exact ray check and its verified input directory on the same L4.
-source src/synthetic_data_generation/novel_view/check_l4.sh
+# Reuse the exact ray check and its verified input directory on the same T4.
+source src/synthetic_data_generation/novel_view/check_gpu.sh
 python3 -m pip install --no-deps --disable-pip-version-check --target "$work" \
   diffusers==0.37.1 open-clip-torch==3.2.0 kornia==0.8.2 kornia-rs==0.1.10 \
   colorama==0.4.6 ftfy==6.3.1 timm==1.0.29

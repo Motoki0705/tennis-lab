@@ -18,7 +18,7 @@
 ```
 
 - 規定コートの投影と保存済みラベルの座標変換を照合した。参照80点、目標82点の計162点で、最大差は 1024 × 576 上で 2.42 × 10⁻¹³ px。これは座標変換の一致を表す。実写との一致や生成精度は未測定。
-- 評価用 manifest の SHA-256 は `88af529b07e14bec4c27ee5d93a0e5c179fb9cebc088238a665fa5f44ef70ba6`。生成入力は Drive の `data/synthetic_data_generation/court-nvs-i5058-v1/inputs.tar` で、参照画像8枚とカメラ情報8件を含む。3,502,080 bytes を転送し、転送後の照合に成功した。アーカイブの SHA-256 は [L4 検査スクリプト](../../../src/synthetic_data_generation/novel_view/check_l4.sh)で検査する。
+- 評価用 manifest の SHA-256 は `88af529b07e14bec4c27ee5d93a0e5c179fb9cebc088238a665fa5f44ef70ba6`。生成入力は Drive の `data/synthetic_data_generation/court-nvs-i5058-v1/inputs.tar` で、参照画像8枚とカメラ情報8件を含む。3,502,080 bytes を転送し、転送後の照合に成功した。アーカイブの SHA-256 は [GPU 検査スクリプト](../../../src/synthetic_data_generation/novel_view/check_gpu.sh)で検査する。
 
 ## L4 の割り当てと検査
 

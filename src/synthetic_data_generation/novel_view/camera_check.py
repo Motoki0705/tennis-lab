@@ -77,13 +77,17 @@ def compare(scene: Path, seva: ModuleType, viewnext: ModuleType) -> dict[str, fl
     return result
 
 
+def check_device(name: str, capability: tuple[int, int]) -> None:
+    if name not in {"Tesla T4", "NVIDIA T4", "NVIDIA Tesla T4"} or capability != (7, 5):
+        raise RuntimeError(f"Expected T4 (7.5), found {name} {capability}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", type=Path)
     parser.add_argument("upstream", type=Path)
     args = parser.parse_args()
-    if torch.cuda.get_device_name() != "NVIDIA L4":
-        raise RuntimeError("Expected NVIDIA L4")
+    check_device(torch.cuda.get_device_name(), torch.cuda.get_device_capability())
     seva = load_source(
         args.upstream / "geometry.py",
         "d10a77689fbb7b821fc979a4e21e053ca2a65fdb7d6d88a295f2455488cc14ab",
