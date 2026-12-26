@@ -24,7 +24,11 @@ from src.tennis_scene.multiview_scene.recipe import (
     prepare_store,
 )
 from src.tennis_scene.multiview_tracking.schema import NODE as TRACKS_NODE
-from src.tennis_scene.multiview_tracking.schema import PlayersPerSide, TrackingConfig
+from src.tennis_scene.multiview_tracking.schema import (
+    PlayersPerSide,
+    TrackingConfig,
+    side_players,
+)
 from src.tennis_scene.multiview_tracking.storage import read_tracks, track_store
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
@@ -72,6 +76,8 @@ _BALL_FIELDS = (
     "ball_3d_valid",
     "ball_rejection_code",
 )
+# The SMPL vertices of one player in one frame.
+_BODY_VERTEX_BYTES = 6890 * 3 * 4
 
 
 def longest_first(clips: Sequence[PreparedDatasetClip]) -> list[PreparedDatasetClip]:
@@ -193,6 +199,30 @@ def tracked_scene_inputs(
     return source, frozen
 
 
+def scene_working_bytes(
+    clips: Sequence[PreparedDatasetClip],
+    players_per_side: Mapping[str, PlayersPerSide],
+    *,
+    long_clips: bool,
+) -> int:
+    """How many bytes of arrays one CPU process may hold for the scene of a clip.
+
+    ``long_clips`` says that the match has ``--max-sampled-frames``. Its longest clip can
+    then need more than the standard limit. Assembling or exporting a scene counts the
+    arrays three times: twice to read them, and once for the result. A fourth share is
+    for the observations and the metadata, which are far smaller than the vertices.
+    """
+    standard: int = BatchConfig().max_working_bytes
+    if not long_clips:
+        return standard
+    most_bodies: int = max(
+        clip.media.source.num_frames
+        * sum(side_players(players_per_side[clip.inputs.record.clip_name]))
+        for clip in clips
+    )
+    return max(standard, 4 * most_bodies * _BODY_VERTEX_BYTES)
+
+
 def build_tracked_scenes(
     match: MatchLayout,
     clips: Sequence[PreparedDatasetClip],
@@ -201,6 +231,7 @@ def build_tracked_scenes(
     geometry: Mapping[str, PreparedBallGeometry],
     code: str,
     players_per_side: Mapping[str, PlayersPerSide],
+    max_working_bytes: int,
 ) -> StageResult:
     executions = []
     expected = {}
@@ -231,7 +262,9 @@ def build_tracked_scenes(
         )
 
     plan = ExecutionPlan(executions)
-    executor = PlanExecutor(plan, batching=BatchConfig())
+    executor = PlanExecutor(
+        plan, batching=BatchConfig(max_working_bytes=max_working_bytes)
+    )
 
     def validate(key: str) -> None:
         prepared, clip = expected[key]

@@ -20,6 +20,7 @@ from src.tennis_scene.match_manifest import generate_match_manifest
 from src.tennis_scene.match_pipeline import __main__ as command
 from src.tennis_scene.match_pipeline import carry_over, reconstruction
 from src.tennis_scene.match_pipeline import geometry as geometry_stage
+from src.tennis_scene.match_pipeline.gpu_queue import MatchGPUQueue
 from src.tennis_scene.multiview_tracking.schema import TrackingConfig
 from src.tennis_scene.multiview_tracking.storage import read_tracks
 from src.tennis_scene.pipeline.components.court.court_calibration import (
@@ -346,11 +347,33 @@ def test_rebuild_carries_saved_inputs_and_stops_on_any_mismatch(
     accept = ("--accept-observations", report["digest"])
     assert rebuild("rebuilt", *accept)[0] == 1
     monkeypatch.setattr(command, "candidates_and_tracks", tracks)
+    limits = []
+    run_stage = MatchGPUQueue.run
+
+    def limited(queue, stage, payload):
+        limits.append(payload["max_working_bytes"])
+        return run_stage(queue, stage, payload)
+
+    monkeypatch.setattr(MatchGPUQueue, "run", limited)
     status, log, out = rebuild("rebuilt", *accept)
     assert status == 0, log
     assert "carry_over/observations: reused" in out
     assert "tracked_scenes: running" in out
     assert "manifest: reused" in rebuild("rebuilt", *accept)[2]
+    # Every process that assembles a scene keeps to the limit. Longer clips raise it.
+    longer = (*accept, "--max-sampled-frames", "3072")
+    with monkeypatch.context() as patch:
+        # The fixture's own identity accepts only the standard GVHMR engine.
+        patch.setattr(command, "match_model_identity", lambda _: {"fixture": 1})
+        with patch.context() as small:
+            small.setattr(command, "scene_working_bytes", lambda *_, **__: 1000)
+            status, log, _ = rebuild("longer", *longer)
+            assert status == 1
+            assert "exceeding batching.max_working_bytes=1,000" in log
+        patch.setattr(reconstruction, "_BODY_VERTEX_BYTES", 1024**3)
+        assert rebuild("longer", *longer)[0] == 0
+    bodies = 3 * 2  # frames and players
+    assert limits == [3 * 1024**3, 1000, 4 * bodies * 1024**3]
     assert _snapshot(source.root) == before
 
     output = MatchLayout(tmp_path / "rebuilt" / "match_001")

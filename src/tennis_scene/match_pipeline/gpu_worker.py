@@ -103,6 +103,7 @@ def execute_stage(
             prepared,
             code,
             payload["players_per_side"],
+            payload["max_working_bytes"],
         )
         return result
     cfg = OmegaConf.create(payload["config"])
