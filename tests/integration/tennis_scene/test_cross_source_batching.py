@@ -803,7 +803,7 @@ def test_x3d_rejects_budget_before_production_size_forward(
         def configured_frames(self) -> int:
             raise AssertionError("The X3D predictor was reached before checking the working memory limit")
 
-    monkeypatch.setattr(module, "_windows", windows)
+    monkeypatch.setattr(module, "windows", windows)
     limit = limit_mib * 1024**2
     with pytest.raises(BatchMemoryLimit, match=f"max_working_bytes={limit:,}"):
         _drain(module, UncalledPredictor(), {("a", "cam0"): BallDetectionInput(video)}, 1,

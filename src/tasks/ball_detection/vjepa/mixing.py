@@ -100,7 +100,8 @@ class MixingBuffer:
     def full(self) -> bool:
         return self.inserted >= self.capacity
 
-    def insert(self, pairs: Pairs) -> None:
+    def insert(self, pairs: Pairs) -> Tensor:
+        """Return the slots that now hold the pairs, in their order."""
         count = len(pairs.valid)
         if count > self.capacity:
             raise ValueError("A chunk must fit into the mixing buffer")
@@ -109,6 +110,7 @@ class MixingBuffer:
         self.uv[slots] = pairs.uv
         self.valid[slots] = pairs.valid
         self.inserted += count
+        return slots
 
     def take(self, slots: Tensor, *, features: Tensor) -> Pairs:
         """Copy the drawn pairs; ``features`` is the reusable destination."""

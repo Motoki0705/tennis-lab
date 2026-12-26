@@ -257,7 +257,7 @@ class BallDetectionModule(InferenceComponent[BallDetectionInput, BallDetectionOu
         output = BallWindowEvidence(video, aggregation=config.overlap_aggregation, tail_policy=config.tail_policy, memory=memory)
 
         def units() -> Generator[BatchUnit, None, None]:
-            for window in self._windows(video, length):
+            for window in self.windows(video, length):
                 yield BatchUnit(BatchAddress(clip_id, video.camera_id, window.start_index,
                                              window_end=window.frame_indices[-1] + 1),
                                 (config.model_type, length, config.image_size), window, item_bytes)
@@ -314,7 +314,7 @@ class BallDetectionModule(InferenceComponent[BallDetectionInput, BallDetectionOu
         predictor: BallDetectionPredictor | X3DDPTPredictor,
     ) -> tuple[NDArray[np.float32], NDArray[np.float32], BallHeatmapEvidence]:
         """Stream video windows through the predictor."""
-        batches = iter_temporal_batches(self._windows(video, predictor.configured_frames),
+        batches = iter_temporal_batches(self.windows(video, predictor.configured_frames),
             batch_size=int(self.config.batch_size), pin_memory=bool(self.config.pin_memory))
         prefetched_batches = PrefetchIterator(batches, max_prefetch=int(self.config.prefetch_batches))
         output = BallWindowEvidence(video, aggregation=self.config.overlap_aggregation, tail_policy=self.config.tail_policy)
@@ -326,7 +326,7 @@ class BallDetectionModule(InferenceComponent[BallDetectionInput, BallDetectionOu
         uv, confidence, evidence = output.finish()
         return uv, confidence, evidence
 
-    def _windows(self, video: SourceVideo, sequence_length: int) -> Iterator[TemporalWindow[Tensor]]:
+    def windows(self, video: SourceVideo, sequence_length: int) -> Iterator[TemporalWindow[Tensor]]:
         stride = (
             sequence_length
             if self.config.window_stride is None

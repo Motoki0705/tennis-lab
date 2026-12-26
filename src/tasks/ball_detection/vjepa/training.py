@@ -47,6 +47,14 @@ RUN_SCHEMA = "ball_vjepa_training.v1"
 WEIGHTS = "decoder.pt"
 
 
+def warmup_cosine(update: int, *, updates: int, warmup: int, minimum: float) -> float:
+    """Share of the maximum rate at a zero-based update: linear warmup, then cosine to the last one."""
+    if update < warmup:
+        return (update + 1) / warmup
+    progress = (update - warmup) / max(updates - 1 - warmup, 1)
+    return minimum + (1 - minimum) * (1 + math.cos(math.pi * progress)) / 2
+
+
 @dataclass(frozen=True)
 class TrainingConfig:
     """The E002 recipe of #4894. A pair is one V-JEPA time step."""
@@ -85,12 +93,9 @@ class TrainingConfig:
             raise ValueError("The mixing buffer must hold a batch and a chunk")
 
     def lr(self, update: int) -> float:
-        """Rate of the zero-based update: linear warmup, then cosine to the last update."""
-        if update < self.warmup_updates:
-            return self.learning_rate * (update + 1) / self.warmup_updates
-        progress = (update - self.warmup_updates) / max(self.updates - 1 - self.warmup_updates, 1)
-        cosine = (1 + math.cos(math.pi * progress)) / 2
-        return self.learning_rate * (self.minimum_lr_ratio + (1 - self.minimum_lr_ratio) * cosine)
+        return self.learning_rate * warmup_cosine(
+            update, updates=self.updates, warmup=self.warmup_updates, minimum=self.minimum_lr_ratio
+        )
 
 
 def observed_loss(logits: Tensor, pairs: Pairs, config: TrainingConfig) -> Tensor:
@@ -102,7 +107,7 @@ def observed_loss(logits: Tensor, pairs: Pairs, config: TrainingConfig) -> Tenso
     return loss
 
 
-def _process_seconds() -> float:
+def process_seconds() -> float:
     """Age of this process: how long the job has held its place on the GPU."""
     return time.time() - float(psutil.Process().create_time())
 
@@ -167,7 +172,7 @@ def train_decoder(
         lambda chunk: load_chunk(chunk, files, targets), chunk_order(chunks, config.seed),
         config.prefetch_chunks,
     )
-    setup_seconds, started = _process_seconds(), time.perf_counter()
+    setup_seconds, started = process_seconds(), time.perf_counter()
     try:
         while not buffer.full:
             buffer.insert(next(reads))
@@ -224,7 +229,7 @@ def train_decoder(
         result["projected_run_seconds"] = (
             setup_seconds + fill_seconds + config.updates * result["steady_seconds_per_update"]
         )
-    result["process_seconds"] = _process_seconds()
+    result["process_seconds"] = process_seconds()
     save_json(result, output / "summary.json")
     return result
 
