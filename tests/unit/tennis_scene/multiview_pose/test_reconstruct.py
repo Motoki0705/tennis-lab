@@ -6,6 +6,7 @@ import pytest
 from numpy.typing import NDArray
 from scipy.optimize import least_squares
 
+from src.tennis_scene.multiview_pose import assignment
 from src.tennis_scene.multiview_pose.assignment import assign
 from src.tennis_scene.multiview_pose.inputs import PoseInputs
 from src.tennis_scene.multiview_pose.reconstruct import reconstruct
@@ -267,3 +268,24 @@ def test_milp_finds_global_group_optimum_and_records_close_competition():
     np.testing.assert_allclose(
         selected.relative_gap, [(1.4 - 1) / 1.4, (1.4 - 1) / 1.4, 0.02, 0.0]
     )
+
+
+@pytest.mark.parametrize("better", [5e-7, 2e-6])
+def test_the_better_assignment_wins_inside_the_gap_of_the_solver(
+    monkeypatch: pytest.MonkeyPatch, better: float
+) -> None:
+    """The solver may first return an assignment that is worse by up to 1e-6."""
+    groups: NDArray[np.int64] = np.array([[0, 0], [0, 1]], np.int64)
+    scores = np.array([1.0, 1.0 + better])
+    answers = iter(([True, False], [False, True]))
+    monkeypatch.setattr(
+        assignment, "_optimize", lambda *_: np.array(next(answers), bool)
+    )
+    if better > 1e-6:
+        with pytest.raises(RuntimeError, match="objectives disagree"):
+            assign(groups, scores, 0.05)
+        return
+    result = assign(groups, scores, 0.05)
+    assert result.selected.tolist() == [1]
+    assert result.relative_gap == pytest.approx([better], rel=1e-3)
+    assert result.ambiguous.tolist() == [True]
