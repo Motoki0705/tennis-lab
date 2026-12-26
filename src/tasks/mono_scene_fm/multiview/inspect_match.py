@@ -10,9 +10,8 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from importlib import import_module
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -24,6 +23,7 @@ from src.tennis_scene.analytics.ingest.annotation import (
 from src.tennis_scene.analytics.ingest.input_files import FileRef, file_sha256
 from src.tennis_scene.ball_event_schema import validate_ball_event_columns
 from src.tennis_scene.ball_positions import STATES
+from src.tennis_scene.camera_clock import ClipClock, ball_camera_clock
 from src.tennis_scene.evaluation.match import read_match_splits
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.multiview_scene.inputs import (
@@ -133,7 +133,14 @@ class Reconstruction:
             skeleton.valid,
             float(cameras[0].center[1]),
         )
-        clock = clocks(positions(metadata["external_ball"], source.num_frames, cameras))
+        saved = ball_camera_clock(store.descriptor("scene_assembly"))
+        clock = clocks(
+            positions(
+                None if saved is None else ClipClock(saved),
+                source.num_frames,
+                len(cameras),
+            )
+        )
         detected, guessed = annotated_ball(store)
         events = labels(store, metadata, columns, source.num_frames)
         points, starts = self.points(clip, events)
@@ -216,21 +223,15 @@ def seats(
     raise ValueError(f"Expected one or two players per side, got {sorted(sides)}")
 
 
-def positions(
-    external_ball: Mapping[str, Any], frames: int, cameras: Sequence[object]
-) -> NDArray[np.float64]:
+def positions(clock: ClipClock | None, frames: int, views: int) -> NDArray[np.float64]:
     """[view, frame] The own frame of every view at the instants of the first camera.
 
-    NaN is outside of the video. A scene without a clock pairs equal frame numbers.
+    NaN is outside of the video. A scene made before the clocks pairs equal frame numbers.
     """
-    clock = external_ball.get("camera_clock")
     if clock is None:
-        return np.tile(np.arange(frames, dtype=np.float64), (len(cameras), 1))
-    # The clock came to the pipeline after this branch left main. A scene that has
-    # one stops here until main is merged.
-    module = import_module("src.tennis_scene.camera_clock")
-    result: NDArray[np.float64] = module.ClipClock(clock).frame_positions()
-    if result.shape != (len(cameras), frames):
+        return np.tile(np.arange(frames, dtype=np.float64), (views, 1))
+    result: NDArray[np.float64] = clock.frame_positions()
+    if result.shape != (views, frames):
         raise ValueError(f"Unexpected camera clock: {result.shape}")
     return result
 

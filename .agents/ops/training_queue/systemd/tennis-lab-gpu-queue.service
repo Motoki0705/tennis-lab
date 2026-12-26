@@ -1,0 +1,26 @@
+[Unit]
+Description=tennis-lab local GPU training queue
+Documentation=file://%h/projects/tennis-lab/.agents/skills/training-queue/SKILL.md
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/tennis-lab
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/lib/wsl/lib
+ExecStart=/usr/bin/bash .agents/skills/training-queue/scripts/training_queue.sh serve --idle-timeout 2147483647
+# `training_queue.sh stop` exits 0 and stays stopped; a failed worker returns.
+Restart=on-failure
+RestartSec=30
+# How the worker reports that it was asked to terminate.
+SuccessExitStatus=143
+# Each wrapper ends its job and releases the GPU only afterwards. Never cut
+# that short.
+KillMode=control-group
+SendSIGKILL=no
+TimeoutStopSec=infinity
+# A job that runs out of memory must not take the queue and other jobs with it.
+OOMPolicy=continue
+# As in a login shell; data loaders open more files than the default of 1024.
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=default.target

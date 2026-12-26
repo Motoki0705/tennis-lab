@@ -42,30 +42,13 @@ case "${1:-}" in
             echo 'Full A1 training requires the shared tool-call format' >&2
             exit 2
         fi
-        nvidia-smi
-        queue=$(LC_ALL=C bjobs -u all -q gpu -noheader -o 'user stat' 2>&1) || {
-            if [[ "$queue" != 'No unfinished job found'* ]]; then
-                printf '%s\n' "$queue" >&2
-                exit 1
-            fi
-        }
-        printf '%s\n' "$queue"
-        running=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader,nounits)
-        if [[ -n "$running" ]]; then
-            echo 'CUDA device has an active compute process' >&2
-            exit 75
-        fi
         resume=()
         if [[ -n ${SFT_RESUME_OF:-} ]]; then
-            if awk -v owner="$USER" '$1 != owner && $2 == "PEND" {pending=1} END {exit !pending}' <<<"$queue"; then
-                echo 'A GPU job from another user is pending' >&2
-                exit 75
-            fi
             resume=(--resume-of "$SFT_RESUME_OF")
         fi
         exec bash "$checkout/.agents/skills/tennis-meiji-ia/scripts/remote/submit.sh" \
             --session event-vlm-sft --commit "$commit" --provider codex --issue "$issue" \
-            --cpus 1 --wall-minutes 720 --gpu-wait 0s \
+            --if-idle --wall-minutes 720 --gpu-wait 0s \
             --outputs "outputs/event_vlm/sft/$experiment" "${resume[@]}" \
             -- env SFT_MODEL="$model" SFT_ANSWER_FORMAT="$answer_format" bash "$training/meiji.sh" run "$@"
         ;;

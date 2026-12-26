@@ -96,8 +96,8 @@ single_image_batches = detector.predict_batch(requests, batch_size=1)
 `uv sync --locked --extra rfdetr` が必要です。TRT16 は明示したバッチのエンジンを使います。
 `RTMPoseXPose2D` は `Pose2DRequest`、`Pose2DFrameSequenceRequest` の square box に対応します。
 元画像の矩形 box を保つ場合は `RTMPoseBoxSequenceRequest` に xyxy を渡します。
-`iter_rtmpose_crops` が返す正規化済み `(N,3,384,288)` と元座標の `(cx,cy,w,h)` は
-`predict_crops` に渡せます。両モデルのシーンでの選択とスコアの意味は
+`iter_rtmpose_crops` が返す uint8 BGR の `(N,384,288,3)` と元座標の `(cx,cy,w,h)` は
+`submit_crops` に渡せます。両モデルのシーンでの選択とスコアの意味は
 [人物モデルの選択](../tennis_scene/pipeline/README.md#人物モデルの選択)を参照してください。
 
 ## デモ

@@ -98,7 +98,7 @@ SO(3)距離は急変候補の診断に使用した。v5はquaternionを保存せ
 
 ## 身体表現と時間計測
 
-validation全11clipのGVHMR入力とv5 archiveの `body_pose` は63値（21局所回転）。SMPL-Xでの局所順序はルート0に続くjoint 1〜21で、joint jはbody_poseのtriple j−1。Meiji v5では63値をSMPL-Xに渡し、出力の10,475頂点／20,908面から固定の疎変換でSMPL 6,890頂点／13,776面のメッシュを得る。COCO17は17×6,890の固定regressor、joint0はSMPL regressorの0行を使う。FastHMRのネイティブSMPLは手の2回転を含む69値（23局所回転）を受け取る別のモデル契約で、今回のCPU再生成の誤差は63値を入力としたGVHMR経路についての値。 [joint順とアセットの契約](../../../src/tennis_scene/visualization/player_view/assets.py) [63値と69値の型](../../../src/tennis_scene/pipeline/body_types.py)
+validation全11clipのGVHMR入力とv5 archiveの `body_pose` は63値（21局所回転）。SMPL-Xでの局所順序はルート0に続くjoint 1〜21で、joint jはbody_poseのtriple j−1。Meiji v5では63値をSMPL-Xに渡し、出力の10,475頂点／20,908面から固定の疎変換でSMPL 6,890頂点／13,776面のメッシュを得る。COCO17は17×6,890の固定regressor、joint0はSMPL regressorの0行を使う。FastHMRのネイティブSMPLは手の2回転を含む69値（23局所回転）を受け取る別のモデル契約で、今回のCPU再生成の誤差は63値を入力としたGVHMR経路についての値。 [joint順とアセットの契約](../../../src/utils/body_kinematics.py) [63値と69値の型](../../../src/tennis_scene/pipeline/body_types.py)
 
 clip 024の4人・128保存frameを、CPU2 thread、保存betas/scaleと回転／rootで再生成した。保存meshに対するworld頂点最大差0.00465 mm、RMS 0.000645 mm。mesh回帰COCO17と高速COCO17経路の最大差0.332 mmを実測した。補完後のgeometryと関節は同じ変換・同じmeshのregressorに揃える。 [資産ハッシュと再生成結果](body-geometry.json)
 

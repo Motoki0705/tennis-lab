@@ -2,7 +2,7 @@
 # Link the repo's systemd --user units (.agents/ops/*/systemd/*.{service,timer}) into
 # ~/.config/systemd/user and reload. Never enable or start units here.
 #
-# User entry: spin ops install [target] [--dry-run]; spin ops on <target>
+# User entry: tl ops install [target] [--dry-run]; tl ops on <target>
 # Internal usage: install_units.sh [--repo MAIN_CHECKOUT] [--dry-run] [--unit NAME ...]
 #
 # Unit files stay in the main checkout so they keep working after worktrees are removed.
@@ -16,7 +16,7 @@ main() {
   while (($#)); do
     case "$1" in
       --enable)
-        echo 'install_units: --enable was removed; use spin ops install, then spin ops on <target>' >&2
+        echo 'install_units: --enable was removed; use tl ops install, then tl ops on <target>' >&2
         exit 2 ;;
       --dry-run) dry_run=1; shift ;;
       --repo)

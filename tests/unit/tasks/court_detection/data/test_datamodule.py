@@ -111,7 +111,7 @@ def test_setup_test_requests_explicit_test_split_without_fallback(
     monkeypatch.setattr(
         datamodule_module,
         "build_court_processing_pipeline",
-        lambda config, *, is_train, require_pose: _Pipeline(),
+        lambda config, *, is_train, require_pose, input_layer=None: _Pipeline(),
     )
 
     datamodule = CourtDetectionDataModule(_compose(tmp_path))
@@ -169,8 +169,8 @@ def test_pose_datamodule_scans_all_authority_before_model_or_workers(
         def preflight(self, selected):
             preflight_calls.append((self.is_train, selected[0].split))
 
-    def _factory(config, *, is_train, require_pose=False):
-        _ = config
+    def _factory(config, *, is_train, require_pose=False, input_layer=None):
+        assert is_train == (input_layer is None)
         assert require_pose == (config.source.kind == "synthetic_court")
         return _Pipeline(is_train)
 

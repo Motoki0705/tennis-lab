@@ -1,4 +1,4 @@
-"""Generic ProcessPoolExecutor fan-out for parallel scene generation.
+"""Generic process-pool fan-out for parallel scene generation.
 
 Extracts the executor mechanics shared by the PLCS and BLCS parallel
 runners.  The task-specific worker init (the module-level
@@ -11,10 +11,10 @@ remaining arguments broadcast via :func:`itertools.repeat`.
 from __future__ import annotations
 
 import itertools
-import multiprocessing
 from collections.abc import Callable, Iterator
-from concurrent.futures import ProcessPoolExecutor
 from typing import Any
+
+from src.utils.processes import spawn_pool
 
 
 def run_parallel_scene_generation(
@@ -46,15 +46,8 @@ def run_parallel_scene_generation(
     max_workers = min(num_workers, len(scene_indices))
 
     # Chunk generation runs from a background thread while the training process
-    # has already initialized CUDA and other native thread pools. Forking that
-    # process can inherit locks without their owner threads and deadlock during
-    # generation or ProcessPoolExecutor shutdown. ``spawn`` starts clean worker
-    # interpreters and is safe from non-main threads.
-    mp_context = multiprocessing.get_context("spawn")
-    with ProcessPoolExecutor(
-        max_workers=max_workers,
-        mp_context=mp_context,
-    ) as executor:
+    # has already initialized CUDA and other native thread pools.
+    with spawn_pool(max_workers) as executor:
         yield from executor.map(
             task_fn,
             scene_indices,

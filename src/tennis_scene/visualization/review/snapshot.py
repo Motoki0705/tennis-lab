@@ -11,6 +11,7 @@ from src.tennis_scene.motion_alignment.temporal import PlacementRejection
 from src.tennis_scene.pipeline.components.events.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
+from src.tennis_scene.visualization.review.rendering import ball_events
 from src.tennis_scene.visualization.review.trajectory import mask_intervals
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.triangulation import PointRejection
@@ -26,7 +27,7 @@ def scene_snapshot(value: dict[str, Any]) -> dict[str, Any]:
     scene = SceneResult(**{key: item for key, item in value.items() if key != "event_evidence"})
     validate_scene_result_arrays(scene)
     if scene.schema_version < 2:
-        raise ValueError("Frame inspection requires SceneResult v2 or v3 validity masks")
+        raise ValueError("Frame inspection requires the validity masks of SceneResult v2 or later")
     fields = (
         "player_position", "player_yaw", "player_observed", "player_valid",
         "player_heading_valid", "player_smpl_valid", "player_rejection_code",
@@ -45,7 +46,7 @@ def scene_snapshot(value: dict[str, Any]) -> dict[str, Any]:
         gaps.extend({"name": name, "start": a, "end": b} for a, b in mask_intervals(~row))
     return {"arrays": arrays, "player_ids": player_ids, "status": scene.metadata["status"], "schema_version": scene.schema_version,
             "camera_ids": scene.metadata["camera_ids"], "reference": scene.metadata["court_reference"],
-            "rejection_labels": rejection_labels, "gaps": gaps,
+            "rejection_labels": rejection_labels, "gaps": gaps, "events": ball_events(value),
             "skeleton": COCO17_SKELETON}
 
 

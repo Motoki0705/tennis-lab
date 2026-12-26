@@ -119,7 +119,7 @@ Each record has an `id`, `kind`, `subject`, `source`, `decision` and optional `m
 - `held` carries a `hold_reason`. The `prediction` is a candidate with a value, source and any saved score or margin. Ordered hitter candidates, explicit nominal observations and a unique known candidate can provide a prediction. For ambiguous sequence or Auto score facts, the reader uses a connected path from the saved transitions. The prediction cites the selected transition or serve option. `metadata.prediction_path` records the weights and selected evidence for a weighted sequence or the index for an Auto transition in persisted order. A hold without a prediction carries a `prediction_missing_reason`, such as `no_candidate` or `ambiguous_sequence_link`.
 - `not_applicable` carries an `exclusion_reason` for an out-of-scope observation, such as post-point contact or a net stop without a landing. `metadata.qa_exclusion_reason` identifies the current QA answer vocabulary limit for a resolved `out_both` call.
 
-`dependencies` lists fact IDs in the same export. A `held` record has `chain=root` for a hold in its own evidence or `chain=inherited` when the held IDs in `blocking_dependencies` caused the hold. The reader checks unique IDs, in-scope references and an acyclic dependency graph, so the blocking edges reach a root. Source kinds form a closed vocabulary. It contains `annotation`, `rule`, `model`, `annotation_identity`, `auto_link`, `court_pair`, `geometry`, `geometry_observed`, `geometry_estimated`, `projects_json`, `manual_confirmed`, `derived_annotation_score`, `point_rule`, `auto_score`, `match_sequence`, `outcome_gt` and `unknown`. The reserved `vlm` kind has no rows in this version.
+`dependencies` lists fact IDs in the same export. A `held` record has `chain=root` for a hold in its own evidence or `chain=inherited` when the held IDs in `blocking_dependencies` caused the hold. The reader checks unique IDs, in-scope references and an acyclic dependency graph, so the blocking edges reach a root. Source kinds form a closed vocabulary. It contains `annotation`, `rule`, `model`, `annotation_identity`, `auto_link`, `court_pair`, `geometry`, `geometry_observed`, `geometry_estimated`, `projects_json`, `manual_confirmed`, `derived_annotation_score`, `point_rule`, `auto_score`, `match_sequence`, `reviewed_opening_serve`, `continued_play`, `outcome_gt` and `unknown`. The reserved `vlm` kind has no rows in this version.
 
 | Fact kind | Confirmed when stored | First candidate when held | Dependencies |
 | --- | --- | --- | --- |
@@ -163,7 +163,9 @@ A timing fit rejection records `timing_comparison` inside the saved contact or f
 | `too_far`, `root_only_low_confidence` | The best hitter exceeds reach or is supported only by the player's root. | Normalized distance ≤ 1. Wrist reach 1.30 m. Root reach 1.85 m. Confirmation requires a wrist. | [hitter decision](hitter.py) |
 | `competing_players`, `same_side_competing_players` | The two highest-scoring hitters are too close in score. | Minimum score margin 0.18. The first candidate is the highest saved score. | [hitter decision](hitter.py) |
 | `high_time_uncertainty`, `net_area_ambiguous`, `side_mismatch`, `player_side_unavailable`, `same_side_competitor_wrists_missing`, `hitter_unresolved` | Hitter timing, court side or landmark support fails, or a historical row lacks resolution evidence. | Timing uncertainty ≤ 0.10 s. Net zone 0.70 m. Court-end deadband 0.15 m. Wrist and same-end rival checks use the saved evidence window. | [hitter decision](hitter.py), [project_hitters](facts/observations.py) |
-| `mixed_track_gap`, `low_margin`, `identity_unresolved` | An identity sidecar has an unlabeled interval, a held match, or no resolved global ID. | Use the pinned sidecar's identity status and purity. | [identity spans](identity/pairs.py), [identity facts](facts/observations.py) |
+| `mixed_track_gap`, `identity_unresolved` | An identity sidecar has an unlabeled interval or no resolved global ID. | Use the pinned sidecar's identity status and purity. | [identity spans](identity/pairs.py), [identity facts](facts/observations.py) |
+| `no_common_appearance`, `below_min_score`, `one_to_one_conflict`, `below_min_margin`, `no_anchored_cluster` | Automatic linking has no comparable appearance for the track, a weak best match, a match taken by another player in the clip, a close alternative, or no cluster anchored to a registered player. | A one-to-one assignment at or above the configured minimum score and margin, or membership in an anchored cluster. | [player linking](../player_identity/linking.py) |
+| `duplicate_gt_id_in_clip`, `unverified_observed_frames`, `no_selected_observations` | The evaluation identities assign one ID to several tracks in the clip, leave observed frames unlabeled, or cover no observed frame of the track. | One ID supports every observed frame of the track and belongs to that track alone. | [evaluation identities](../player_identity/remap_tracking.py) |
 | `court_roster_incomplete`, `court_roster_not_stable`, `global_identity_unresolved`, `duplicate_global_identity`, `pair_unresolved` | The court roster is incomplete, too brief or lacks a unique ID for each member. | Each end has the configured number of distinct players outside the 0.35 m deadband for at least max(2, ceil(fps × 0.25 s)) frames. V2 bridges up to 0.25 s with matching maps and no feasible crossing at 12 m/s. | [stable_roster_spans](identity/pairs.py) |
 | `court_pair_unresolved`, `scoring_team_unresolved`, `court_side_team_conflict` | A pair cannot be mapped to A/B, or the mapped ends contradict the observed ends. | Exactly one covering pair, a resolved team, and consistent end equality. | [resolve_rule_teams](point_outcome/rule_evidence.py), [project_pairs](facts/observations.py) |
 | `no_confirmed_scoring_anchor`, `conflicting_scoring_anchors`, `conflicting_match_rosters` | Team mapping has no anchor, competing A/B votes or conflicting rosters. | One match partition, at least one related anchor and one unanimous vote per roster. | [resolve_teams](identity/pairs.py) |
@@ -178,7 +180,8 @@ A timing fit rejection records `timing_comparison` inside the saved contact or f
 | `trajectory_residual_too_large`, `trajectory_flights_disagree` | The fitted flight diverges from measured samples or from the adjacent flight. | Max sample residual 0.30 m. Max disagreement 0.35 m. | [localize_event](../../utils/physics/ball/localization.py) |
 | `trajectory_direct_observation_gap` | A refinement window contains a frame without direct ball observations while other candidate checks pass or leave the type unconfirmed. The retained window records why the refinement lacks support. | Every frame in the guarded window needs direct support when per-frame direct observations are available. | [refine_contacts](contact_refinement.py) |
 | `trajectory_time_unresolved`, `trajectory_ground_contact_unresolved` | The event time or ground contact lacks support in the two fitted flights. | Time sigma ≤0.070 s and normalized velocity change ≥3. Ground height error ≤0.20 m and descent followed by ascent. | [localize_event](../../utils/physics/ball/localization.py) |
-| `player_not_observed`, `body_position_invalid`, `player_identity_unresolved`, `duplicate_player_identity`, `pair_assignment_unresolved`, `conflicting_pair_sides`, `court_end_unresolved`, `player_zone_unobserved` | The position sample lacks a valid player, identity, pair or court end. | Valid 3D observation and unique identity and court end required. | [position sampling](positioning.py), [position facts](facts/spatial.py) |
+| `player_not_observed`, `body_position_invalid`, `identity_map_unresolved`, `player_identity_unresolved`, `duplicate_player_identity`, `pair_assignment_unresolved`, `pair_side_unresolved`, `conflicting_pair_sides`, `court_end_unresolved`, `player_zone_unobserved` | The position sample lacks a valid player, a single identity map covering the frame, an identity, a pair, the pair's A/B team or a court end. | Valid 3D observation and unique identity, pair, team and court end required. | [position sampling](positioning.py), [position facts](facts/spatial.py) |
+| `four_player_slots_unavailable`, `conflicting_team_ends` | The scene lacks four player tracks, or the pairs at the contact frame place one team at both ends or both teams at the same end. | Exactly four player tracks, and the two teams at opposite ends. | [position sampling](positioning.py), [position facts](facts/spatial.py) |
 | `event_timing_uncertainty_missing`, `timing_window_outside_clip`, `timing_window_position_missing`, `timing_window_crosses_zone`, `timing_window_crosses_identity_or_pair` | The position zone changes or loses coverage within the contact window. | The whole frame ± saved uncertainty interval must cover the same identity, pair and zone. Zone edges are the service line and baseline. | [position sampling](positioning.py) |
 | `near_line`, `uncertain_landing`, `out_direction_uncertain` | Clip rule line evidence cannot distinguish in/fault, or out is established but its direction varies. | 0.15 m line guard, plus the rule's persisted mode-specific clearance where applicable. Direction must agree across supported calls. | [line evidence](point_outcome/evidence.py), [whole-clip inference](point_outcome/whole_clip.py) |
 | `flight_gap_contact_possible`, `flight_gap_missing_measured_anchors`, `flight_gap_boundary_uncertain` | Missing frames may contain a contact or boundary crossing, or lack measured endpoints. | Bounded flights use the saved 0.12 m measurement error and 800 m/s² residual acceleration bound for soft tennis. | [flight bounds](point_outcome/flight_bounds.py), [flight evidence](point_outcome/evidence.py) |
@@ -192,16 +195,23 @@ A timing fit rejection records `timing_comparison` inside the saved contact or f
 | `point_correspondence_unresolved`, `point_opening_unobserved`, `point_or_value_unobserved`, `multiple_candidates`, `one_point_per_clip_infeasible` | The sequence lacks a unique point, a fully known value or a legal path, or viable paths disagree. | A common point and one non-missing value over all feasible edges. | [series facts](point_outcome/sequence/projection.py) |
 | `score_before_unresolved`, `score_after_unresolved`, `score_uncertainty_propagated`, `score_chain_interrupted`, `initial_or_transition_unconfirmed` | The saved score is open or an earlier score state carries through a locally decided point. | The same score on every feasible transition. The Auto prefix stops at a blocked transition. | [Auto score candidates](point_outcome/score_candidates.py), [series evidence](facts/point_origins.py) |
 | `initial_service_order_unknown`, `initial_court_side_unavailable`, `score_server_conflict`, `score_court_end_conflict`, `point_after_match_end`, `score_candidate_limit_exceeded`, `excluded_split_gap`, `overlapping_clip_point_identity_unresolved` | Auto has missing opening state, incompatible observations, a discontinuity or too many states. | Legal connected states, known opening settings, and at most 1,024 score candidates. | [Auto score evidence](point_outcome/auto_score.py), [score candidates](point_outcome/score_candidates.py) |
-| `prior_serve_result_unresolved`, `prior_serve_number_unresolved`, `conflicting_prior_serve_evidence`, `overlapping_serve_evidence_conflict` | Earlier attempts block numbering, or overlapping observations disagree. | The prior number, result and replay evidence must give one valid continuation in canonical attempt order. | [serve facts](facts/serves.py) |
+| `prior_serve_result_unresolved`, `prior_serve_number_unresolved`, `conflicting_prior_serve_evidence`, `overlapping_serve_evidence_conflict`, `ambiguous_serve_time_match` | Earlier attempts block numbering, overlapping observations disagree, or their times cannot separate the physical attempts. | The prior number, result and replay evidence must give one valid continuation in canonical attempt order. Every pair of merged views must agree in time within half a frame of each view. | [serve facts](facts/serves.py), [serve merge](identity/serve_merge.py) |
+| `serve_not_certain`, `outcome_not_annotated`, `outcome_gap_or_uncertain`, `legal_serve_not_established` | In a GT or Hybrid ingest, the serve annotation is uncertain, no event settles its result, the settling event is uncertain or follows a coverage gap, or that event does not establish a legal serve. | A certain serve with continuous coverage to a certain net fault, let, or opponent return after one certain bounce. | [serve derivation](identity/serves.py) |
+| `serve_after_live_play`, `contradictory_serve_sequence`, `serve_conflicts_with_confirmed_point`, `serve_restart_interrupted` | In a GT or Hybrid ingest, a serve follows live play, the attempts admit no single numbering or serving end, they contradict the confirmed point, or other events interrupt the restart. | One attempt order that is consistent with every result, the serving end and the confirmed point. | [serve derivation](identity/serves.py) |
+| `rejected_service_observation`, `contact_time_order_unresolved` | The selected path calls the serve differently from its observation or rejects its observed return, or the contact times overlap so that their order is open. | The observed call and return agree with the path, and the contact times have one order. | [sequence hypotheses](point_outcome/sequence/hypotheses.py) |
 | `serve_number_unknown`, `serve_number_unresolved`, `result_unresolved`, `geometry_first_serve_conflicts_with_confirmed_second` | The serve fact lacks a saved value, or a geometry-in prediction conflicts with a confirmed second attempt. | A known number or result and consistency with the confirmed attempts. | [serve facts](facts/serves.py), [serve number evidence](point_outcome/rule_evidence.py) |
 | `gt_serve_number_unresolved`, `gt_serve_result_unobserved`, `terminal_gt_visual_serve_result_unknown` | Human review cannot verify a serve number or its result. | A known number or independent result basis, according to the requested fact. | [GT serve facts](facts/serves.py) |
 | `terminal_gt_serve_observations_missing`, `terminal_gt_serve_evidence_unresolved`, `terminal_gt_serve_contact_missing`, `terminal_gt_serve_evidence_conflict`, `reviewed_serve_result_unknown` | The composed serve review lacks a cited observation, contradicts the evidence or records an unknown result. | A matching contact and one supported serve result. | [serve evidence](outcome_gt/serve_evidence.py) |
+| `confirmed_winner_unavailable`, `outcome_gt_winner_end_unavailable` | The human label names no winning team, or lacks the winner's court end needed to accept its cause. | A labeled winning team. A cause also requires the winner's court end. | [GT facts](facts/outcomes.py), [review binding](sequence_outcomes.py) |
+| `outcome_gt_terminal_winner_conflict`, `outcome_gt_winner_end_conflict`, `sequence_terminal_cause_conflict` | The reviewed ending contradicts the labeled winner, the winner's court end contradicts the score ledger or the sequence, or the reviewed cause differs from the sequence's confirmed cause. | The labeled winner is consistent with the ending, every known winner end agrees, and a known cause equals the sequence's confirmed cause. | [review binding](sequence_outcomes.py) |
 | `human_review_conflict`, `outcome_gt_winner_conflict`, `gt_terminal_cause_undetermined`, `terminal_cause_other`, `terminal_cause_unknown` | Review disagrees, leaves the cause undetermined, or records a non-countable cause. | Consistent winner and a supported cause for the selected GT scope. | [review binding](sequence_outcomes.py), [GT facts](facts/outcomes.py) |
+| `sequence_point_missing`, `sequence_point_ambiguous` | The clip has no saved sequence point, or more than one, for the human label. | Exactly one sequence point in the clip. | [review binding](sequence_outcomes.py) |
 | `sequence_point_unresolved`, `sequence_opening_end_unresolved`, `sequence_opening_contact_mismatch`, `confirmed_score_unavailable`, `outcome_gt_score_mismatch`, `sequence_score_conflict` | Human review cannot bind to the saved sequence point, opening or score. | Unique bound point, matching opening and consistent confirmed fields. | [review binding](sequence_outcomes.py) |
 | `server_team_unresolved`, `server_pair_unresolved`, `server_player_unresolved`, `winner_team_unresolved`, `winner_pair_unresolved`, `terminal_cause_unresolved` | A historical point or sequence field is missing without a more specific hold. | A known resolved value is required. | [point facts](facts/outcomes.py) |
 | `outcome_dependent_confirmation` | The reply supports a legal-shot prediction under continued play. | A supported reply provides a prediction. Confirmation requires an independent outcome route. | [shot outcome facts](facts/shot_outcomes.py) |
 | `local_outcome_unobserved` | A saved sequence/score record has no clip-local outcome to cite. | At least one saved local outcome is required to trace a clip-rule cause. | [point evidence](facts/point_origins.py) |
 | `no_point_segment_detected`, `point_inference_requires_rule_stream`, `point_missing` | A clip cannot contribute a point to Auto scoring. | The observed timeline needs an inferred point from a supported rule stream. | [Auto ingest](ingest/auto_store.py), [score candidates](point_outcome/score_candidates.py) |
+| `service_and_terminal_conflict`, `unobserved_point_in_gap` | These appear in `upstream_reason_codes`. The serve attempts contradict the local ending, or a point lies in an unobserved gap. | A local ending that agrees with the serve attempts, inside observed coverage. | [sequence hypotheses](point_outcome/sequence/hypotheses.py) |
 | `trajectory_timing_comparison_unavailable` | Stored geometry lacks the raw comparisons for a timing fit rejection. | Re-extract annotated geometry or prepare a new Auto ingest to save the comparisons. | [hold origins](facts/hold_origins.py) |
 | `source_evidence_unavailable`, `unsupported_hold_source` | The ledger lacks the source row or an explanation for the recorded source. | Evidence must be available through a known held-fact projection. | [hold origins](facts/hold_origins.py) |
 | `unadopted_annotation`, `outside_point`, `not_a_point`, `landing_not_applicable`, `bounce_outside_point`, `let_after_bounce`, `net_stopped`, `service_let` | The observation is outside the relevant fact population. | In-point, supported contacts and an applicable point or landing. | [contact and landing facts](facts/observations.py), [point facts](facts/outcomes.py) |
@@ -285,6 +295,14 @@ remain available to `metrics evidence`. For older statistics through v20, regene
 the required readings and use the new v21 IDs for evidence and the Web reader.
 Regenerate reviewed best estimates made before the server-conflict and out-subtype
 evidence fixes. Only their estimation fingerprint changes.
+Best estimates of any mode made before missing speeds came from the outgoing flight
+also use contacts from `s4_geometry.v5` or older. Renew the geometry first, because
+`metrics generate` alone would combine the old contacts with the new speed rule. Rerun
+`geometry` on an annotated ingest or reingest the Auto observations. For a reviewed
+sequence, rerun `positioning` and `shot-pose` next, since both pin the geometry. Then
+generate both readings.
+Best estimates made before the practical miss rates counted net errors only need
+`metrics generate --best-estimate` again.
 Republish the Web summary after regeneration.
 
 The best-estimate rules apply when binding statistics. The published annotations and
@@ -313,12 +331,15 @@ the evidence rows stay intact.
   same court and service box. Use the centre for serve thirds and project an
   outside landing to the nearest point in the diagonal half for course only.
   A net stop excludes the shot from landing metrics, including serve course.
-- Use the best rejected paired fit for a residual hold. Use the annotated frame
+- Use the best rejected paired fit when its residual is too large or its two
+  flights miss each other. Use the annotated frame
   for unresolved timing and the annotated bounce at ball radius for unresolved
   ground contact. At a coverage cut, fit across the cut with the original 3D
   validity mask, then interpolate if that fit fails. Interpolate missing heights
-  and unassigned height bins between the bracketing observations. Estimate a
-  missing speed from their 3D displacement divided by elapsed time.
+  and unassigned height bins between the bracketing observations. Take a missing
+  speed from the outgoing flight of the rejected fit or of the fit across the cut.
+  Without either, divide the 3D displacement between the bracketing observations
+  by the elapsed time.
 - Follow annotation order when timing windows overlap. Interpolate only missing
   3D positions. Keep the measured bounce centre when a gap occurred earlier in
   flight. Record a position interpolation separately from the chosen annotation
@@ -329,6 +350,20 @@ the evidence rows stay intact.
   of the final flight arc, after any net touch. Use constant horizontal velocity
   and gravity of 9.81 m/s² until the ball centre reaches the radius. Keep the
   hold if the samples lack point attribution or no future ground crossing exists.
+- Count every shot with a known result in the practical values of the shot error rates.
+  The next contact shows a legal shot. It counts from the same side too, because the
+  annotation can lack the opponent's contact. It shows nothing if the review names the
+  earlier shot as the one that lost the point. It also shows nothing if S4 saw the ball
+  stop in the net or bounce on the hitter's court and the contact is on that side.
+  A net stop, an own-court bounce or a reviewed miss shows a miss. A point that ended
+  unreturned shows that its last shot was legal. A ball in the net never lands, so line
+  calls alone would leave net errors out of every rate. How often these routes find a
+  result depends on the result itself, so the value of the cell still excludes them and
+  gives a range. The practical estimate reports them as `unverified_estimate`, like a
+  reading with a fact policy.
+  One bias remains and lowers these rates. If the ending of a point is unresolved, its
+  earlier shots count as legal, but the last shot, which is often the miss, stays unknown.
+  Read `unknown_count` with the rate.
 - For a held hitter, use the highest scored S2 candidate, including a root-only
   observation. Resolve the global ID from the nearest identified interval of the
   same track in the clip. Use the closest stable roster containing that player
@@ -469,7 +504,7 @@ The rate confirmation policies govern which inferred outcomes contribute to
 bounds. Regenerate earlier best-estimate snapshots in a fresh output directory.
 
 To add a rule, check `input_policy.best_estimate` (or `data.best_estimate` after
-binding). Attach each substituted field to the [Sample](statistics.py) that uses it
+binding). Attach each substituted field to the [Sample](statistics_samples.py) that uses it
 with [EstimatedInput](statistics_estimates.py). For example, a resolved line call
 can carry the following evidence.
 
@@ -671,7 +706,7 @@ Meiji defaults to `soft_tennis_standard` with a flat 1.07 m tape and 0.033 m bal
 
 #### Event localization and uncertainty
 
-`s4_geometry.v5` searches for a common position of two free flights around each labelled or detected event. Each candidate splits the samples at a subframe time. The fit uses about 0.10 seconds of observations per side, with at least three valid samples on each side. Adjacent events limit the support and breaks in event coverage cut it. The fit uses the local second-order expansion of the [shared force model](../../utils/physics/ball/dynamics.py), including gravity and quadratic drag. The drag coefficients are 0.035 m⁻¹ for soft tennis and 0.018 m⁻¹ for tennis. Both flights share a fitted time and use separate velocities at the contact. The outgoing velocity gives the reported speed and heading. Racket hits require a measurable velocity change. Ground impacts require a descending flight followed by an ascending flight and use the ball radius as the ball-centre height.
+`s4_geometry.v6` searches for a common position of two free flights around each labelled or detected event. Each candidate divides the observed samples in two. The candidates are ranked by how well their two flights explain the same samples: the search interval and about 0.10 seconds on either side of it. Ranking each candidate on its own neighbouring samples would favour a smooth stretch before or after the contact. The best candidate is then measured with about 0.10 seconds of observations per side, with at least three valid samples on each side and at most two missing samples between the sides. If it lacks this support or fails the checks below, the event is held. A lower-ranked candidate does not replace it. Adjacent events limit the support and breaks in event coverage cut it. These limits leave two exceptions. A break inside the search interval gives the candidates on its two sides different samples, so a smooth flight on one side can outrank the contact on the other and hold the event. A contact with fewer than three samples up to a limit has no candidate, and a neighbouring one can be saved in its place. The fit uses the local second-order expansion of the [shared force model](../../utils/physics/ball/dynamics.py), including gravity and quadratic drag. The drag coefficients are 0.035 m⁻¹ for soft tennis and 0.018 m⁻¹ for tennis. Both flights share a fitted time and use separate velocities at the contact. The outgoing velocity gives the reported speed and heading. Racket hits require a measurable velocity change. Ground impacts require a descending flight followed by an ascending flight and use the ball radius as the ball-centre height.
 
 The fitter checks sample residuals, separation of the two flights, the timing constraint and, for a bounce, the height near the ground. Failure reasons travel with the original event and any rejected candidate. For successful fits, `quality_json.contact.fit` and `quality_json.first_bounce_evidence.fit` record the subframe time, XYZ, axis-wise error, the two sample windows, their residuals, and the time from their closest observations. The axis errors combine regression uncertainty at impact, motion over the timing error and disagreement between the two flights. Clipping a fitted time to the outer search boundary adds the clipped time shift to the timing error. At a bounce the axis errors also cover the horizontal change from projecting each flight independently to ball-centre height when that crossing is in the search interval. The estimated time and coordinates are stored in the S4 columns. Frame columns retain the original event anchors. A contact with an unresolved fit carries its event time as the row's timeline anchor and a NULL position. `observed` means the fit used measured 3D support throughout. `estimated` means at least one supporting sample was estimated.
 
@@ -681,7 +716,7 @@ The first eligible bounce before another hit supplies landing geometry. A self-c
 
 The net-plane crossing remains a separate observation from consecutive valid frames. Exact-plane samples require a transition between opposite sides. A run of exact zeros records the first sampled entry. The first crossing towards the opponent is primary. Its time since contact requires a fitted contact time. The absolute crossing time remains available independently. A closed, fully observed arc can confirm no crossing. Coverage gaps and open clip tails can leave crossings unknown. Excluded contacts end shot attribution.
 
-Old rows from `s4_geometry.v2` through `s4_geometry.v4` are read with `s4_bins.v2` and their saved timing-window decisions. The statistics and fact ledger require one bin version per match generation and one supported S4 row per event. Re-extract the pinned annotation run or reingest Auto observations to create `s4_geometry.v5`, then generate the statistics again. Re-extraction replaces the derived S4 rows atomically.
+Old rows from `s4_geometry.v2` through `s4_geometry.v4` are read with `s4_bins.v2` and their saved timing-window decisions. `s4_geometry.v5` ranked each candidate time on its own neighbouring samples. Its rows have the fields of `s4_geometry.v6` and are read in the same way. The statistics and fact ledger require one bin version per match generation and one supported S4 row per event, and reject a match with both v5 and v6 rows. Re-extract the pinned annotation run or reingest Auto observations to create `s4_geometry.v6`, then generate the statistics again. Re-extraction replaces the derived S4 rows atomically. The Auto input digest includes the S4 version, so reingesting the same observations starts a new run and keeps the old one.
 
 Statistics use the fitted S4 landing and its error interval for geometric line calls. The [point rules](point_outcome/README.md#inputs-and-rule-evidence) judge landings using observed positions in the bounce timing window and flight bounds. These methods can disagree on the same landing.
 
@@ -1105,8 +1140,7 @@ the annotated frame's value by at most 8° for the trunk and 12° for the knees.
 Nothing is interpolated. The skeleton shows only the joints that pass the same
 joint gates. Its window covers the take-back and follow-through, the study's
 −250 ms to +150 ms quality window and the widest contact uncertainty of 5
-frames. The Web API turns the skeleton into the shot list's court frame when
-it reads the row.
+frames.
 
 Rows are keyed by `shot_pose_input_sha256`, the strict positioning-input
 fingerprint under `shot_pose.v1`. They are not a statistics input, so
@@ -1117,6 +1151,59 @@ that differ from the attributed global player. Group summaries come from
 `shot_pose_groups` and are computed when a row is read. They cover a player,
 stroke and outcome, and each miss kind separately. Quartiles require five
 measured shots from five points.
+
+### Measure where the ball was met
+
+[`contact_form.v1`](contact_form.py) joins two saved results when a row is
+read: the ball at the fitted contact time of the `s4_geometry.v6` shot
+geometry, and the hips of the `shot_pose.v1` skeleton window. Nothing is
+stored, so a change of definition needs no extraction.
+
+| Measure | Rule |
+|---|---|
+| `height_m` | Height of the ball centre at the fitted contact time. |
+| `front_m` | Ball ahead of the hip midpoint, towards the net. Negative behind the hips. |
+| `side_m` | Distance of the ball from the hip midpoint along the net. |
+| `speed_mps`, `forward_speed_mps` | Horizontal speed of the hip midpoint, and its part towards the net. |
+
+The hip midpoint and its velocity come from a quadratic fit over ±0.10 s
+around the fitted contact. Both hips must pass the joint gates in at least 80%
+of the frames of that window. A contact without an accepted fit keeps the
+reason of the fit (`fit_missing_reason`), and is not replaced by the annotated
+frame. A fit below the ground is held as `contact_below_ground`.
+
+Which measures are reliable enough to show was decided by comparing disjoint
+camera pairs in
+[the contact form study](../../../knowledge/runs/run-meiji-contact-form/README.md).
+The hip speed of a serve is not, so a reader must hold it with
+`hip_speed_missing_reason()`.
+
+### Store the replay motion of the bodies
+
+Upgrade to revision `0021_clip_body_motion`. `body-motion` reads the pinned
+SceneResult v5 archives and stores one `body_motion.v1` row per clip in
+`clip_body_motions`. `match-build` runs it after `identity` in every mode.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics body-motion \
+  --match-directory "$match" --manifest-sha256 "$manifest" \
+  --owner-team "$OWNER_TEAM_ID" --ingest-run "$INGEST_RUN_ID"
+```
+
+A row holds what a skinned SMPL body needs to repeat the scene: the pelvis
+position in the court, the pelvis rotation in the court, 21 joint rotations,
+the mask of frames with a placed body, and the triangulated ball. `tracks_json`
+adds each track's placement scale and bone offsets, which come from the SMPL-X
+model at `--body-model` (the one GVHMR reads). Both are null for a track that
+the scene placed on no frame. No shape coefficient, mesh or model weight is stored.
+The values are the ones the scene renderer uses, rounded to 1 mm for the
+pelvis, 2 mm for the ball and 1/4096 rad for rotations.
+
+The [block layout](body_motion.py) is the wire format of the Web API, so a
+point or a shot is cut without reading an archive. `motion_sha256` covers the
+uncompressed block, and a repeated extraction must match it. Motion is not a
+statistics input. It is left out of `export` and `query`, which list readable
+records. A clip of 700 frames takes about 150 KB.
 
 ### Use S4 line calls in GT rates
 
@@ -1169,4 +1256,4 @@ Pass a second Auto context with `--observed-context` for results on the same fix
 CI_REQUIRE_POSTGRES=1 .venv/bin/python -m pytest -n 0 -m postgres tests/integration/tennis_scene/analytics
 ```
 
-The unit tests run in the ordinary CPU shards. The PostgreSQL tests create and remove an isolated schema per case in the configured database, using a role with schema creation privileges. With no `DATABASE_URL` they report a skip locally. The dedicated `postgres:17` CI job sets `CI_REQUIRE_POSTGRES=1` so a missing connection configuration fails, and the aggregate `Python` check requires that job.
+The unit tests run in the pull request CI. The PostgreSQL tests create and remove an isolated schema per case in the configured database, using a role with schema creation privileges. With no `DATABASE_URL` they report a skip locally. The pull request CI does not run them: the [weekly audit](../../../tests/README.md#ci-外の試験の監査) does, on `postgres:17` and with `CI_REQUIRE_POSTGRES=1`, so a missing connection configuration fails.

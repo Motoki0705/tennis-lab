@@ -1,8 +1,12 @@
-"""Real HTTP range delivery, exact-frame seek and export through the browser API."""
+"""Real HTTP range delivery, exact frames, saving and export through the browser API."""
 
 import asyncio
+import itertools
+import json
+import socket
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from pathlib import Path
 from time import monotonic, sleep
 from typing import IO
 
@@ -11,59 +15,19 @@ import numpy as np
 import pytest
 from anyio import AsyncFile
 from fastapi.testclient import TestClient
-from omegaconf import DictConfig, OmegaConf
 from starlette.types import Message
 
-from src.tennis_scene.configuration.human_annotation import (
-    parse_human_annotation_config,
-)
-from src.tennis_scene.human_annotation.project import ClipSource, HumanAnnotationProject
-from src.tennis_scene.human_annotation.storage import load_annotation, save_annotation
+from src.tennis_scene.human_annotation.storage import load_annotation
+from src.tennis_scene.human_annotation.web import app as web_app
 from src.tennis_scene.human_annotation.web.app import create_app
+from tests.support.tennis_scene.human_annotation.web_fixtures import (
+    small_match as small_match,
+)
 
 
 @pytest.fixture
-def web_client(tmp_path):
-    source = tmp_path / "data/tennis_multiview/matches/match_001/raw"
-    source.mkdir(parents=True)
-    videos = []
-    for camera in range(2):
-        video = source / f"cam{camera}.mp4"
-        writer = cv2.VideoWriter(
-            str(video), cv2.VideoWriter.fourcc(*"mp4v"), 10, (64, 48)
-        )
-        for index in range(30):
-            writer.write(np.full((48, 64, 3), index * 7, dtype=np.uint8))
-        writer.release()
-        videos.append(video)
-    cfg = OmegaConf.load(
-        Path(__file__).parents[3] / "src/tennis_scene/configs/human_annotation.yaml"
-    )
-    assert isinstance(cfg, DictConfig)
-    del cfg["defaults"]
-    del cfg["hydra"]
-    cfg.paths = {
-        "project_root": str(tmp_path),
-        "data_root": "data",
-        "checkpoint_root": "ckpt",
-        "artifact_root": "outputs",
-        "output_root": "outputs",
-        "cache_root": ".cache",
-        "external_asset_root": "third_party",
-    }
-    cfg.export.fps = 10.0
-    cfg.export.width = 64
-    cfg.export.height = 48
-    cfg.match_id = "match_001"
-    runtime = parse_human_annotation_config(cfg)
-    project = HumanAnnotationProject(
-        match_id="match_001",
-        sources=[
-            ClipSource(videos[0], "cam0"),
-            ClipSource(videos[1], "cam1", 0.2),
-        ],
-    )
-    save_annotation(runtime.export.layout, project)
+def web_client(small_match):
+    runtime, project = small_match
     with TestClient(create_app(runtime, project)) as client:
         yield client, runtime
 
@@ -74,19 +38,31 @@ def test_ranged_media_and_exact_source_frame(web_client):
     response = client.get("/api/media/0", headers={"Range": "bytes=0-15"})
     assert response.status_code == 206
     assert len(response.content) == 16
-    frame = client.get("/api/frame/1?time=0.5&revision=0")
-    assert frame.headers["x-frame-index"] == "7"
-    image = cv2.imdecode(np.frombuffer(frame.content, dtype=np.uint8), cv2.IMREAD_COLOR)
-    assert image is not None
-    assert image.mean() == pytest.approx(49, abs=3)
-    assert client.get("/api/frame/0?time=-1&revision=0").status_code == 204
-    assert client.get("/api/frame/0?time=nan&revision=0").status_code == 422
-    assert client.get("/api/media/99").status_code == 404
+    for index in (0, 7, 29):
+        frame = client.get(f"/api/frame/1/{index}")
+        assert frame.headers["content-type"] == "image/jpeg"
+        image = cv2.imdecode(
+            np.frombuffer(frame.content, dtype=np.uint8), cv2.IMREAD_COLOR
+        )
+        assert image is not None
+        assert image.mean() == pytest.approx(7 * index, abs=3)
+    # Nothing outside a recording is ever answered with a neighbouring frame.
+    for path in ("/api/frame/1/30", "/api/frame/1/-1", "/api/frame/2/0", "/api/media/99"):
+        assert client.get(path).status_code == 404
+    assert client.get("/api/frame/1/7.5").status_code == 422
+
+
+def test_a_recording_that_can_no_longer_be_read_is_reported_in_words(web_client):
+    client, runtime = web_client
+    runtime.video_paths[1].write_bytes(b"")
+    response = client.get("/api/frame/1/7")
+    assert response.status_code == 500
+    assert response.json() == {"detail": "コマ 7 を取り出せませんでした"}
 
 
 def test_media_stops_reading_and_closes_file_after_disconnect(web_client, monkeypatch):
     client, runtime = web_client
-    file_size = 1024 * 1024
+    file_size = 16 * 1024 * 1024
     with runtime.video_paths[0].open("r+b") as video:
         video.truncate(file_size)
 
@@ -150,17 +126,8 @@ def test_media_stops_reading_and_closes_file_after_disconnect(web_client, monkey
     assert opened_file is not None and opened_file.closed
 
 
-def test_review_time_mapping_matches_real_jpeg_frames_and_stale_requests(web_client):
+def test_export_states_belong_to_the_revision_they_were_asked_for(web_client):
     client, _ = web_client
-    for time in (-1, 0, 0.55, 2.9, 3.0):
-        mapping = client.get(f"/api/correspondence?time={time}&revision=0").json()
-        for camera, block in enumerate(mapping["cameras"]):
-            response = client.get(f"/api/frame/{camera}?time={time}&revision=0")
-            if block["frame_index"] is None:
-                assert response.status_code == 204
-            else:
-                assert int(response.headers["x-frame-index"]) == block["frame_index"]
-    assert client.get("/api/correspondence?time=nan&revision=0").status_code == 422
     assert client.get("/api/review?revision=0").json()["clips"] == []
     assert (
         client.post(
@@ -170,8 +137,106 @@ def test_review_time_mapping_matches_real_jpeg_frames_and_stale_requests(web_cli
         == 200
     )
     assert client.get("/api/review?revision=0").status_code == 409
-    assert client.get("/api/correspondence?time=0&revision=0").status_code == 409
     assert client.get("/api/review?revision=1").json()["counts"] == {"unexported": 1}
+
+
+def test_a_request_sent_again_is_carried_out_once(web_client, monkeypatch):
+    client, _ = web_client
+    create = {"revision": 0, "action": "create", "start_sec": 0.5, "end_sec": 1.0}
+
+    def send(path: str, body: dict[str, object], name: str):
+        return client.post(path, json=body, headers={"X-Annotation-Request": name})
+
+    first = send("/api/edit", create, "a").json()
+    assert send("/api/edit", create, "a").json() == first
+    assert first["revision"] == client.get("/api/project").json()["revision"] == 1
+    assert send("/api/edit", create, "b").status_code == 409, "somebody else's change"
+
+    started = itertools.count(1)
+    monkeypatch.setattr(
+        client.app.state.jobs, "start", lambda job: {"number": next(started)}
+    )
+    export = {"revision": 1, "kind": "export"}
+    assert [send("/api/jobs", export, name).json()["number"] for name in "ccd"] == [1, 1, 2]
+
+
+def test_saving_does_not_wait_for_the_comparison_with_the_exported_videos(
+    web_client, monkeypatch
+):
+    client, _ = web_client
+    comparing, saved = threading.Event(), threading.Event()
+
+    def on_a_busy_disk(project, infos, layout, digest):
+        comparing.set()
+        assert saved.wait(10)
+        return {"clips": [clip.name for clip in project.clips]}
+
+    monkeypatch.setattr(web_app, "review_catalog", on_a_busy_disk)
+    with ThreadPoolExecutor(1) as other_connection:
+        comparison = other_connection.submit(client.get, "/api/review?revision=0")
+        assert comparing.wait(10)
+        create = {"revision": 0, "action": "create", "start_sec": 0.5, "end_sec": 1.0}
+        assert client.post("/api/edit", json=create).json()["revision"] == 1
+        saved.set()
+        assert comparison.result().json() == {"clips": []}, "the state it was asked for"
+
+
+def test_page_and_api_stay_at_the_version_the_server_was_started_with(
+    small_match, tmp_path, monkeypatch
+):
+    # The checkout is updated by a timer while an annotator works for hours.
+    static = tmp_path / "static"
+    static.mkdir()
+    (static / "index.html").write_text("<p>first version</p>")
+    (static / "studio.js").write_text("first();")
+    (static / "notes.txt").write_text("not part of the page")
+    monkeypatch.setattr(web_app, "STATIC", static)
+    with TestClient(create_app(*small_match)) as client:
+        (static / "index.html").write_text("<p>second version</p>")
+        (static / "studio.js").unlink()
+        page = client.get("/")
+        assert page.text == "<p>first version</p>"
+        assert page.headers["content-type"].startswith("text/html")
+        script = client.get("/static/studio.js")
+        assert script.text == "first();"
+        assert script.headers["content-type"].startswith("text/javascript")
+        for name in ("notes.txt", "missing.js", "..%2F..%2Fapp.py"):
+            assert client.get(f"/static/{name}").status_code == 404
+
+
+def test_a_page_of_an_earlier_server_cannot_write_after_a_restart(small_match):
+    # Revisions restart at zero, so only the session tells the two servers apart.
+    runtime, project = small_match
+    edit = {"revision": 0, "action": "create", "start_sec": 0.5, "end_sec": 1.0}
+    with TestClient(create_app(runtime, project)) as first:
+        old = first.get("/api/project").json()["session"]
+    with TestClient(create_app(runtime, project)) as second:
+        new = second.get("/api/project").json()["session"]
+        assert new != old
+        stale = second.post("/api/edit", json=edit, headers={"X-Annotation-Session": old})
+        assert stale.status_code == 409
+        assert load_annotation(runtime.export.layout)[0].clips == []
+        saved = second.post("/api/edit", json=edit, headers={"X-Annotation-Session": new})
+        assert saved.status_code == 200 and saved.json()["session"] == new
+
+
+def test_a_match_without_sound_says_so_and_cannot_be_aligned_by_sound(web_client):
+    client, _ = web_client
+    deadline = monotonic() + 30
+    while any(
+        camera["status"] in {"waiting", "reading"}
+        for camera in client.get("/api/audio").json()["cameras"]
+    ):
+        assert monotonic() < deadline
+        sleep(0.02)
+    cameras = client.get("/api/audio").json()["cameras"]
+    assert [camera["status"] for camera in cameras] == ["failed", "failed"]
+    assert all("No audio stream" in camera["message"] for camera in cameras)
+    assert client.get("/api/audio/0").status_code == 404
+    client.post("/api/jobs", json={"revision": 0, "kind": "sync"}).raise_for_status()
+    job = wait_job(client)
+    assert job["status"] == "failed" and "音声がありません" in job["message"]
+    assert client.get("/api/project").json()["sources"][1]["offset_sec"] == 0.2
 
 
 def test_read_only_review_rejects_every_write_route_and_keeps_original(web_client):
@@ -265,11 +330,11 @@ def test_read_only_review_rejects_every_write_route_and_keeps_original(web_clien
             )
         with pytest.raises(PermissionError):
             review.app.state.jobs.start(JobRequest(revision=0, kind="sync"))
-        assert (
-            review.get("/api/frame/1?time=0.5&revision=0").headers["x-frame-index"]
-            == "7"
-        )
+        assert review.get("/api/frame/1/7").status_code == 200
         assert review.get("/api/jobs").json() == {"status": "idle"}
+        # Reading the sound would leave a cache behind, so a review has none.
+        assert review.get("/api/audio").json() is None
+        assert review.get("/api/audio/0").status_code == 404
     assert _annotation_bytes(runtime) == before
     assert not runtime.export.layout.clips_dir.exists()
 
@@ -293,25 +358,27 @@ def test_review_requires_existing_matching_project_without_initialization(web_cl
     assert not runtime.export.layout.match_json.exists()
 
 
-def test_review_package_cli_opens_saved_project_read_only(web_client, monkeypatch):
+def _review_arguments(runtime, *more):
+    root = runtime.export.layout.root.parents[2]
+    return ["--data-root", str(root), "--match-id", "match_001", *more]
+
+
+def test_review_package_cli_opens_saved_project_read_only(small_match, monkeypatch):
     from src.tennis_scene.human_annotation import __main__ as review_cli
 
-    client, runtime = web_client
-    project = client.app.state.editor.project
+    runtime, project = small_match
     before = _annotation_bytes(runtime)
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
     launches = []
 
-    def run(app, *, host, port):
-        launches.append((host, port))
+    def serve(app, listener):
+        launches.append(listener.getsockname())
         with TestClient(app) as review:
             snapshot = review.get("/api/project").json()
             assert snapshot["read_only"]
             assert snapshot["match_id"] == project.match_id
-            assert review.get("/api/jobs").json() == {"status": "idle"}
-            assert (
-                review.get("/api/frame/1?time=0.5&revision=0").headers["x-frame-index"]
-                == "7"
-            )
+            assert review.get("/api/frame/1/7").status_code == 200
             for path, body in [
                 ("/api/edit", {"revision": 0, "action": "undo"}),
                 ("/api/jobs", {"revision": 0, "kind": "sync"}),
@@ -319,86 +386,37 @@ def test_review_package_cli_opens_saved_project_read_only(web_client, monkeypatc
             ]:
                 assert review.post(path, json=body).status_code == 403
 
-    monkeypatch.setattr(review_cli.uvicorn, "run", run)
-    review_cli.main(
-        [
-            "--data-root",
-            str(runtime.export.layout.root.parents[2]),
-            "--match-id",
-            "match_001",
-            "--port",
-            "8904",
-        ]
-    )
-    assert launches == [("127.0.0.1", 8904)]
+    monkeypatch.setattr(review_cli, "serve", serve)
+    review_cli.main(_review_arguments(runtime, "--port", str(port)))
+    assert launches == [("127.0.0.1", port)]
     assert _annotation_bytes(runtime) == before
     assert not runtime.export.layout.clips_dir.exists()
+    assert not runtime.audio_cache_dir.exists()
+
+    with (
+        socket.create_server(("127.0.0.1", port)),
+        pytest.raises(SystemExit, match=str(port)),
+    ):
+        review_cli.main(_review_arguments(runtime, "--port", str(port)))
+    assert len(launches) == 1
 
 
 def test_review_package_cli_does_not_initialize_missing_project(
-    web_client, monkeypatch
+    small_match, monkeypatch
 ):
     from src.tennis_scene.human_annotation import __main__ as review_cli
 
-    _, runtime = web_client
+    runtime, _ = small_match
     runtime.export.layout.match_json.unlink()
 
-    def run(*args, **kwargs):
+    def serve(*args, **kwargs):
         pytest.fail("review CLI must reject a missing project before server startup")
 
-    monkeypatch.setattr(review_cli.uvicorn, "run", run)
+    monkeypatch.setattr(review_cli, "serve", serve)
     with pytest.raises(FileNotFoundError):
-        review_cli.main(
-            [
-                "--data-root",
-                str(runtime.export.layout.root.parents[2]),
-                "--match-id",
-                "match_001",
-            ]
-        )
+        review_cli.main(_review_arguments(runtime))
     assert not runtime.export.layout.match_json.exists()
     assert not runtime.export.layout.clips_dir.exists()
-
-
-def test_sync_controls_share_a_collapsible_media_area_with_video(web_client):
-    client, _ = web_client
-    index = client.get("/").text
-    assert (
-        '<button id="sync-toggle" aria-expanded="false" '
-        'aria-controls="sync-panel">同期調整を開く</button>'
-    ) in index
-    assert (
-        '<div class="media-check">\n'
-        '<div id="viewers" class="viewers focus"></div>\n'
-        '<section id="sync-panel" aria-labelledby="sync-title" hidden>'
-    ) in index
-
-    stylesheet = client.get("/static/style.css").text
-    assert ".media-check{display:grid;grid-template-columns:minmax(0,1fr)" in stylesheet
-    assert ".media-check.sync-visible{" in stylesheet
-    assert "#sync-panel[hidden]{display:none}" in stylesheet
-    assert (
-        "@media(max-width:850px){.media-check.sync-visible{grid-template-columns:1fr}"
-        in stylesheet
-    )
-
-
-def test_playback_settings_and_fullscreen_stage_are_served(web_client):
-    """Rate/step live in the gear menu inside the fullscreen stage with the timeline."""
-    client, _ = web_client
-    index = client.get("/").text
-    stage = index[
-        index.index('<section id="stage"') : index.index('<section id="time-review"')
-    ]
-    menu = stage[stage.index('<div id="settings-menu"') :]
-    assert '<select id="rate">' in menu and '<select id="step">' in menu
-    for element in ('id="fullscreen"', 'id="viewers"', 'id="seek"', 'id="clip-track"'):
-        assert element in stage
-    assert '<button id="sync-close">同期終了</button>' in index
-
-    stylesheet = client.get("/static/style.css").text
-    assert ".clip-mode #dataset-map,.clip-mode #time-review{display:none}" in stylesheet
-    assert "#stage:fullscreen" in stylesheet
 
 
 def test_autosave_revision_and_cross_origin_protection(web_client):
@@ -413,7 +431,6 @@ def test_autosave_revision_and_cross_origin_protection(web_client):
     assert client.post("/api/edit", json=body).status_code == 200
     assert runtime.export.layout.match_json.is_file()
     assert client.post("/api/edit", json=body).status_code == 409
-    assert client.get("/api/frame/0?time=0.5&revision=0").status_code == 409
     assert (
         client.post("/api/edit", json={"revision": 1, "action": "undo"}).json()["clips"]
         == []
@@ -520,9 +537,53 @@ def test_batch_skips_verified_outputs_but_rejects_changed_edits(web_client):
     assert video.stat().st_mtime_ns == before
 
 
-def test_cancel_stops_active_encoder_and_removes_unpublished_output(web_client):
-    from dataclasses import replace
+def test_a_changed_clip_is_replaced_only_when_it_is_named(web_client):
+    client, runtime = web_client
+    for revision, start in enumerate((0.5, 1.5)):
+        client.post(
+            "/api/edit",
+            json={
+                "revision": revision,
+                "action": "create",
+                "start_sec": start,
+                "end_sec": start + 0.5,
+            },
+        ).raise_for_status()
+    client.post("/api/jobs", json={"revision": 2, "kind": "export"}).raise_for_status()
+    first = wait_job(client)
+    assert first["status"] == "done" and first["completed"] == 2
+    # Two clips of 5 frames from two cameras.
+    assert first["batch_frames_completed"] == first["batch_frames_total"] == 20
+    assert "GPU を使わない設定" in first["note"], "an export that takes long says why"
+    client.post(
+        "/api/edit",
+        json={
+            "revision": 2,
+            "action": "update",
+            "name": "clip_000",
+            "start_sec": 0.5,
+            "end_sec": 0.8,
+        },
+    ).raise_for_status()
+    states = client.get("/api/review?revision=3").json()["clips"]
+    assert [clip["state"] for clip in states] == ["conflict", "exported"]
+    manifest = runtime.export.layout.clip_json("clip_000")
+    untouched = runtime.export.layout.clip_video("clip_001", "cam0").stat().st_mtime_ns
+    unnamed = {"revision": 3, "kind": "export", "overwrite": True}
+    assert client.post("/api/jobs", json=unnamed).status_code == 400
+    assert json.loads(manifest.read_text())["num_frames"] == 5
+    client.post(
+        "/api/jobs", json={**unnamed, "clip_names": ["clip_000"]}
+    ).raise_for_status()
+    assert wait_job(client)["status"] == "done"
+    assert json.loads(manifest.read_text())["num_frames"] == 3
+    states = client.get("/api/review?revision=3").json()["clips"]
+    assert [clip["state"] for clip in states] == ["exported", "exported"]
+    video = runtime.export.layout.clip_video("clip_001", "cam0")
+    assert video.stat().st_mtime_ns == untouched
 
+
+def test_cancel_stops_active_encoder_and_removes_unpublished_output(web_client):
     client, runtime = web_client
     # Long enough to cancel a real active encoder, without depending on sleeps
     # in implementation or mocked progress. The source remains the tiny fixture.
@@ -560,14 +621,12 @@ def test_cancel_stops_active_encoder_and_removes_unpublished_output(web_client):
 
 
 @pytest.mark.parametrize("missing_timestamp", [False, True])
-def test_recording_time_startup_notice_and_saved_sync(web_client, missing_timestamp):
-    from dataclasses import replace
-
+def test_recording_time_startup_notice_and_saved_sync(small_match, missing_timestamp):
     import av
 
     from src.tennis_scene.human_annotation.initialization import load_or_create_project
 
-    _, runtime = web_client
+    runtime, _ = small_match
     for annotation in runtime.export.layout.annotation_files:
         annotation.unlink()
     paths = []
@@ -601,10 +660,6 @@ def test_recording_time_startup_notice_and_saved_sync(web_client, missing_timest
             assert (
                 "cam1" in response["message"] and "creation_time" in response["message"]
             )
-        assert 'id="startup-notice"' in client.get("/").text
-        assert client.get("/api/frame/0?time=0&revision=0").headers[
-            "x-frame-index"
-        ] == ("0" if missing_timestamp else "10")
         assert (
             client.post(
                 "/api/edit",

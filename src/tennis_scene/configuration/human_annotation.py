@@ -89,7 +89,7 @@ class HumanAnnotationGUIRuntimeConfig:
     seek_grab_threshold: int
     window_name: str
     zoom_step: float
-    port: int
+    port: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +110,7 @@ class HumanAnnotationRuntimeConfig:
     camera_ids: tuple[str, ...]
     gui: HumanAnnotationGUIRuntimeConfig
     audio_sync: AudioSyncRuntimeConfig
+    audio_cache_dir: Path
 
 
 _GUI_SCHEMA = StrictConfigSchema(
@@ -121,7 +122,7 @@ _GUI_SCHEMA = StrictConfigSchema(
         "seek_grab_threshold": ConfigField.of(int),
         "window_name": ConfigField.of(str),
         "zoom_step": ConfigField.of(float),
-        "port": ConfigField.of(int),
+        "port": ConfigField.of(int, type(None)),
     },
 )
 
@@ -155,8 +156,8 @@ def parse_human_annotation_config(cfg: DictConfig) -> HumanAnnotationRuntimeConf
     tile_width = cast(int, gui["tile_width"])
     cache_frames = cast(int, gui["cache_frames"])
     seek_grab_threshold = cast(int, gui["seek_grab_threshold"])
-    port = cast(int, gui["port"])
-    if not 1 <= port <= 65535:
+    port = cast(int | None, gui["port"])
+    if port is not None and not 1 <= port <= 65535:
         raise SemanticConfigurationError("gui.port must be between 1 and 65535.")
     zoom_step = cast(float, gui["zoom_step"])
     for field_name, number in (
@@ -180,6 +181,7 @@ def parse_human_annotation_config(cfg: DictConfig) -> HumanAnnotationRuntimeConf
     if max_seconds_raw is not None:
         _positive(max_seconds_raw, name="audio_sync.max_seconds")
     videos = export.layout.discover_camera_paths()
+    _, resolver = _roots(value["paths"])
     return HumanAnnotationRuntimeConfig(
         export=export,
         video_paths=videos,
@@ -197,6 +199,9 @@ def parse_human_annotation_config(cfg: DictConfig) -> HumanAnnotationRuntimeConf
             sample_rate=sample_rate,
             envelope_rate=envelope_rate,
             max_seconds=None if max_seconds_raw is None else float(max_seconds_raw),
+        ),
+        audio_cache_dir=resolver.resolve(
+            PathRole.CACHE, "human_annotation", export.layout.match_id
         ),
     )
 

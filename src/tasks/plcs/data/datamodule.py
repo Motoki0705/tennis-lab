@@ -10,10 +10,18 @@ from typing import Any, cast
 
 from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 
-from src.tasks.base.data.datamodule import SceneDirectoryDataModule
+from src.tasks.base.data.datamodule import (
+    SceneDirectoryDataModule,
+    require_train_batches,
+)
 from src.tasks.base.data.rng import seed_scene_dataset_worker
 from src.tasks.plcs.configuration import PLCSTrainingConfig
 from src.tasks.plcs.data.dataset import SceneDataset, collate_plcs_batch
+
+# The cameras and windows of val/test belong to the evaluation protocol. Drawing
+# them from ``run.seed`` or the dataset path would score each training seed and
+# each machine on different inputs.
+EVALUATION_SEED = 42
 
 
 class PLCSDataModule(SceneDirectoryDataModule):
@@ -37,9 +45,9 @@ class PLCSDataModule(SceneDirectoryDataModule):
             scene_dir=scene_dir,
             split_file=split_file,
             config=self.plcs_runtime.raw,
-            seed=(
-                self._dataset_seed(scene_dir, split_file) if seed is None else seed
-            ),
+            seed=EVALUATION_SEED
+            if not augment
+            else (self._dataset_seed(scene_dir, split_file) if seed is None else seed),
             augment=augment,
         )
 
@@ -72,7 +80,7 @@ class PLCSDataModule(SceneDirectoryDataModule):
             replacement=True,
             generator=self._loader_generators["train"],
         )
-        return DataLoader(
+        loader = DataLoader(
             self.train_dataset,
             batch_size=self.batch_size,
             sampler=sampler,
@@ -83,3 +91,4 @@ class PLCSDataModule(SceneDirectoryDataModule):
             generator=self._loader_generators["train"],
             worker_init_fn=seed_scene_dataset_worker,
         )
+        return require_train_batches(loader)

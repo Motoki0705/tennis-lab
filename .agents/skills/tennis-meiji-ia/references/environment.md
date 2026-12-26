@@ -15,49 +15,18 @@ RHEL 8.10 x86-64 の A100 80 GB（compute capability 8.0）で、repo のロッ�
 
 ## 構築と再構築
 
-`bootstrap.sh` の引数は完全な commit SHA。既定の作業ルートは `/hpc_share/$USER` で、`TENNIS_MEIJI_IA_ROOT` に絶対パスを指定すると分離できる。ルート内に `checkout/`、`venv/`、`opt/`、`cache/`、`data/`、`runs/` を置く。Python 3.11.15 は checkout の `.python-version` と照合する。`checkout/.venv` は同じルート内の `venv/` を指す。
-
-uv 0.13.10 の `export --locked` で `uv.lock` の `dev`・`gpu` group を一時的な `pylock.toml` に出力し、配布 URL と SHA-256 を使って `pip sync` する。隔離ビルドには、setuptools・wheel・packaging のバージョンと wheel の SHA-256 を渡す。依存パッケージのソースビルドと repo の editable インストールの両方に `--require-build-hashes` を適用し、実行時とビルド時の依存をそれぞれ固定する。torchreid の既存ビルドキャッシュは同期前に除去し、editable のビルドも今回の固定依存を使う。[ビルド依存の固定値](../scripts/remote/build-constraints.txt)・[uv のビルドハッシュ仕様](https://docs.astral.sh/uv/concepts/projects/build/#build-constraints)
-
-WSL の repo で対象 commit を選び、同じ commit のスクリプトを送って LSF の CPU キューへ投入する。下の SSH は投入時に戻る。
-
 ```bash
-commit=$(git rev-parse HEAD)
-entry=.agents/skills/tennis-meiji-ia/scripts/remote/bootstrap.sh
-bootstrap=$(git show "$commit:$entry") || exit 1
-{
-    cat <<'REMOTE'
-set -euo pipefail
-umask 077
-base="/hpc_share/$USER"
-mkdir -p "$base"
-input_dir=$(mktemp -d "$base/bootstrap-input.XXXXXXXX")
-cat > "$input_dir/bootstrap.sh" <<'BOOTSTRAP'
-REMOTE
-    printf '%s\nBOOTSTRAP\ncommit=%s\n' "$bootstrap" "$commit"
-    cat <<'REMOTE'
-bsub -q cpu -n 4 -J tennis-env -o "$input_dir/lsf.out" -e "$input_dir/lsf.err" \
-    "MAX_JOBS=4 bash -s -- $commit < '$input_dir/bootstrap.sh'"
-REMOTE
-} | ssh -o BatchMode=yes meiji-ia 'bash -s'
+.venv/bin/python scripts/meiji_ia.py bootstrap --root "$root" --commit "$commit"
 ```
 
-標準入力から起動した bootstrap は対象 commit の checkout を準備し、その checkout にあるビルド手順を実行する。同じルート・同じ commit で再投入すると、同期済みの配布 wheel と、ビルド入力・ハッシュが合う拡張を再利用する。実行中のジョブがその checkout と venv を使い続けるため、別 commit で環境を構築するときは別ルートを選ぶ。構築をやり直す場合は、投入側の `input_dir` を作った直後に次の行を追加する。
+指定した commit の `bootstrap.sh` を CPU キューに投入し、使えるようになるまで待つ。所要は約10分。`--commit` を省略すると HEAD を使う。待機が途中で切れても構築は続くので、同じコマンドで続きを待つ。ログは作業ルートの `cache/bootstrap/` に残り、失敗したときは末尾が返る。
 
-```bash
-export TENNIS_MEIJI_IA_ROOT="$(mktemp -d "$base/rebuild-test.XXXXXXXX")"
-```
+作業ルートには `checkout/`、`venv/`、`opt/`、`cache/`、`data/`、`runs/` ができる。実行中のジョブが `checkout/` と `venv/` を使い続けるため、1つの作業ルートでは1つの commit の環境だけを作り、`checkout/` はその commit のままにする。環境の入力（`uv.lock`、`pyproject.toml`、拡張のビルド入力など）が同じ commit は、同じ作業ルートで実行できる。
 
-2026-12-01 の初回検証では、CPU キューでの通常ルートの構築に 515 秒、同じパッケージと拡張を再利用する実行に 44 秒かかった。所要は bootstrap の開始から終了まで。初回構築には Git、Python、wheel、RPM とシステム実行ファイルの取得、および拡張ビルドを含む。空ルートでの再構築と GPU ジョブの出力は [#3085](https://github.com/Motoki0705/tennis-lab/issues/3085) に記録する。
+Python 3.11.15 は checkout の `.python-version` と照合する。`checkout/.venv` は同じ作業ルートの `venv/` を指す。uv 0.13.10 の `export --locked` で `uv.lock` の `dev`・`gpu` group と、標準の人物モデルが使う `rfdetr`・`tensorrt` extra を一時的な `pylock.toml` に出力し、配布 URL と SHA-256 を使って `pip sync` する。隔離ビルドには、setuptools・wheel・packaging・pip・wheel-stub のバージョンと wheel の SHA-256 を渡す。TensorRT の本体は、wheel-stub が lock と同じバージョンの wheel を NVIDIA から取得し、配布元の SHA-256 と照合する。依存パッケージのソースビルドと repo の editable インストールの両方に `--require-build-hashes` を適用し、実行時とビルド時の依存をそれぞれ固定する。torchreid の既存ビルドキャッシュは同期前に除去し、editable のビルドも今回の固定依存を使う。[ビルド依存の固定値](../scripts/remote/build-constraints.txt)・[uv のビルドハッシュ仕様](https://docs.astral.sh/uv/concepts/projects/build/#build-constraints)
 
-ジョブの Bash では `env.sh` を source してから checkout に移る。LSF が設定した `CUDA_VISIBLE_DEVICES` を引き継ぎ、仮想環境、互換ライブラリ、拡張とキャッシュのパスを設定する。
+最後に、構築に使った commit と Git オブジェクト ID を `cache/environment-commit` と `cache/environment-inputs` に記録し、`cache/job-artifacts.sha256` を公開する。対象のパスは [environment_inputs.py](../scripts/remote/environment_inputs.py) が決める。投入時は、構築時と実行する commit の両方を記録と照合する。ジョブの開始時には、venv の Python と設定、互換ディレクトリ内の共有ライブラリ、DINO の CUDA 拡張、ffmpeg・rclone、uv・Ninja・nvcc の存在、必要な実行権限と SHA-256 を照合する。大容量の Python パッケージは同期時にロックのハッシュで検証し、ホストの C/C++ コンパイラは構築時に実行ファイルの存在を確認する。
 
-bootstrap の最後に構築に使った commit と Git オブジェクト ID を `cache/environment-commit` と `cache/environment-inputs` に記録し、`cache/job-artifacts.sha256` を公開する。対象パスは [environment_inputs.py](../scripts/remote/environment_inputs.py) が定義する。投入時は bootstrap と実行 commit の双方を記録と照合する。ジョブの起動時には、venv の Python と設定、互換ディレクトリ内の共有ライブラリ、DINO の CUDA 拡張、ffmpeg・rclone、uv・Ninja・nvcc の存在、必要な実行権限と SHA-256 を照合する。互換ライブラリの別名が同じファイルを指す場合は、一度読んだハッシュを使う。大容量の Python パッケージは同期時にロックのハッシュで検証し、ホストの C/C++ コンパイラは bootstrap 時に実行ファイルの存在を確認する。
-
-```bash
-export TENNIS_MEIJI_IA_ROOT="/hpc_share/$USER"
-source "$TENNIS_MEIJI_IA_ROOT/checkout/.agents/skills/tennis-meiji-ia/scripts/remote/env.sh" --job || exit 1
-cd "$TENNIS_MEIJI_IA_ROOT/checkout"
-```
+`env.sh`・`bootstrap.sh`・`build-constraints.txt`・`environment_inputs.py` 自体も照合の対象に含まれる。どれかを変えると、それまでの作業ルートはすべて使えなくなる。
 
 標準パイプラインで使う重み、body model、動画と checkpoint の一覧は [導入案内](../../../../docs/installation/README.ja.md#required-assets)を参照する。

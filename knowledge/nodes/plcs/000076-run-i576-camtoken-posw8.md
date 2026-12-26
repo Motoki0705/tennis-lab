@@ -69,6 +69,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 camtoken に position_weight=8 を掛けると、posw=1 baseline（[[run-i576-camtoken-s0-h12]]）から**位置 0.564→0.313m（-0.25m, ≈45%）・回転 10.18→8.62°**。位置は posw4（0.353m）よりさらに改善し camtoken 系で最良、回転は posw4（8.45°）よりわずかに悪化（8.62°）。共有 trunk + readout 分離でも posw 増で位置 0.31m・回転 8.6° の同時達成が可能で、separate-trunk（0.166m/8.46°）に回転は並び位置は ~0.15m 差まで接近。
 

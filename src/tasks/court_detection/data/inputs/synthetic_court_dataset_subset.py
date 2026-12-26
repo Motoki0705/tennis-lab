@@ -1,4 +1,8 @@
-"""Read ordered train/validation subsets of one verified source publication."""
+"""Read ordered train/validation subsets of verified source publications.
+
+``court_dataset_subset_v1`` selects from one publication. ``court_dataset_subset_v2``
+also names ``additional_sources``, so newly rendered views can join an existing pool.
+"""
 
 from __future__ import annotations
 
@@ -25,6 +29,34 @@ from src.tasks.court_detection.scaling.real_split import canonical_sha256
 from src.utils.data.image_record_store import file_sha256
 
 
+def _hashed_source(parent: Path, entry: dict[str, Any]) -> Path:
+    source: Path = contained(parent, entry["source_manifest"])
+    if file_sha256(source) != entry["source_manifest_sha256"]:
+        raise ValueError("Subset source manifest hash changed.")
+    return source
+
+
+def additional_sources(path: Path, document: dict[str, Any]) -> tuple[Path, ...]:
+    """Resolve the hash-bound publications that a v2 subset adds to its first one."""
+    if document["schema"] == "court_dataset_subset_v1":
+        return ()
+    entries = document["additional_sources"]
+    keys = {"source_manifest", "source_manifest_sha256"}
+    if (
+        not isinstance(entries, list)
+        or not entries
+        or any(not isinstance(entry, dict) or set(entry) != keys for entry in entries)
+    ):
+        raise ValueError("A v2 subset requires explicit hash-bound additional sources.")
+    parent = path.resolve(strict=True).parent
+    sources = tuple(_hashed_source(parent, entry) for entry in entries)
+    if len({document["source_manifest_sha256"], *map(file_sha256, sources)}) != (
+        len(sources) + 1
+    ):
+        raise ValueError("A dataset subset lists the same source more than once.")
+    return sources
+
+
 def read_subset(path: Path, split: CourtSourceSplit) -> tuple[dict[str, Any], Path]:
     document = json.loads(path.read_text())
     keys = {
@@ -35,19 +67,22 @@ def read_subset(path: Path, split: CourtSourceSplit) -> tuple[dict[str, Any], Pa
         "split",
         "samples",
     }
+    if isinstance(document, dict) and document.get("schema") == (
+        "court_dataset_subset_v2"
+    ):
+        keys.add("additional_sources")
     if (
         not isinstance(document, dict)
         or set(document) != keys
-        or document["schema"] != "court_dataset_subset_v1"
+        or document["schema"]
+        not in {"court_dataset_subset_v1", "court_dataset_subset_v2"}
         or document["split"] != split
         or split not in {"train", "val"}
         or type(document["selection_seed"]) is not int
         or document["selection_seed"] < 0
     ):
         raise ValueError("Invalid Court dataset subset manifest or split.")
-    source = contained(path.resolve(strict=True).parent, document["source_manifest"])
-    if file_sha256(source) != document["source_manifest_sha256"]:
-        raise ValueError("Subset source manifest hash changed.")
+    source = _hashed_source(path.resolve(strict=True).parent, document)
     rows = document["samples"]
     if not isinstance(rows, list) or not rows:
         raise ValueError("A dataset subset requires nonempty ordered samples.")
@@ -71,19 +106,36 @@ class SyntheticCourtDatasetSubsetInput:
         self.config = config
         train, source_path = read_subset(config.manifest, "train")
         val, val_source_path = read_subset(config.validation_manifest, "val")
+        additional = additional_sources(config.manifest, train)
         if (
             source_path != val_source_path
+            or additional != additional_sources(config.validation_manifest, val)
             or train["selection_seed"] != val["selection_seed"]
         ):
             raise ValueError(
                 "Train/val subsets must use the same pool and selection seed."
             )
-        self.source = SyntheticCourtDatasetVersionInput(
-            SyntheticCourtDatasetVersionSourceConfig(
-                "synthetic_court_dataset_version", "v3", "target_court", source_path
+        self.sources = tuple(
+            SyntheticCourtDatasetVersionInput(
+                SyntheticCourtDatasetVersionSourceConfig(
+                    "synthetic_court_dataset_version", "v3", "target_court", path
+                )
             )
+            for path in (source_path, *additional)
         )
-        lookup = {record.sample_id: record for record in self.source.records("train")}
+        self.source = self.sources[0]
+        if any(source.spec != self.source.spec for source in self.sources):
+            raise ValueError("Subset sources disagree on their input contract.")
+        lookup: dict[str, CourtSampleRecord] = {}
+        self._owners: dict[str, SyntheticCourtDatasetVersionInput] = {}
+        for source in self.sources:
+            for record in source.records("train"):
+                if record.sample_id in lookup:
+                    raise ValueError(
+                        f"Subset sources share a sample: {record.sample_id}"
+                    )
+                lookup[record.sample_id] = record
+                self._owners[record.sample_id] = source
         self._records: dict[CourtSourceSplit, tuple[CourtSampleRecord, ...]] = {}
         seen: set[str] = set()
         groups: dict[tuple[str, str], CourtSourceSplit] = {}
@@ -109,7 +161,9 @@ class SyntheticCourtDatasetSubsetInput:
         self.subset_version = "subset-" + canonical_sha256(self.subsets)
         self.dataset_version = self.source.dataset_version
         self.version_manifest_sha256 = self.source.version_manifest_sha256
-        self.store_roots = self.source.store_roots
+        self.store_roots = tuple(
+            root for source in self.sources for root in source.store_roots
+        )
 
     @property
     def spec(self) -> CourtInputSpec:
@@ -125,4 +179,4 @@ class SyntheticCourtDatasetSubsetInput:
         return self._records[split]
 
     def load(self, record: CourtSampleRecord) -> CourtRawSample:
-        return self.source.load(record)
+        return self._owners[record.sample_id].load(record)

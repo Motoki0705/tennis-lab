@@ -38,13 +38,10 @@ def test_clip_write_failure_preserves_surviving_batches_and_publication(defer: b
         failures: list[tuple[tuple[str, str], str, int]] = []
         budget = WorkingMemory(100)
 
-        def infer(units: Sequence[BatchUnit]) -> list[int]:
+        def infer(units: Sequence[BatchUnit]) -> list[int] | DeferredBatch:
             batches.append([(unit.address.clip_id, unit.address.source_frame) for unit in units])
-            return [int(unit.payload) for unit in units]
-
-        def submit(units: Sequence[BatchUnit]) -> DeferredBatch:
-            result = infer(units)
-            return DeferredBatch(lambda: result, lambda: None, lambda: None)
+            result = [int(unit.payload) for unit in units]
+            return DeferredBatch(lambda: result, lambda: None, lambda: None) if defer else result
 
         def make_source(clip: str) -> BatchSource:
             rows: list[int] = []
@@ -64,10 +61,9 @@ def test_clip_write_failure_preserves_surviving_batches_and_publication(defer: b
                     raise ValueError("invalid pose row")
                 rows.append(value)
 
-            return BatchSource(units(), write, lambda: rows.copy(), prefetch=defer, submit=submit if defer else None)
+            return BatchSource(units(), infer, write, lambda: rows.copy(), prefetch=2 if defer else 0)
 
-        adapter = cast(BatchAdapter, SimpleNamespace(batch_model="vitpose", batch_alias="pose",
-                                                     infer_batch=lambda units, _models: infer(units)))
+        adapter = cast(BatchAdapter, SimpleNamespace(batch_model="vitpose", batch_alias="pose"))
         with InferenceRuntime({key: {"pose": spec} for key in keys}) as runtime, runtime.batch(keys) as borrowers:
             jobs = [
                 BatchJob(key, "cam", adapter, borrowers[key], make_source(key[0]), SourceMemory(budget)) for key in keys

@@ -30,6 +30,7 @@ from src.tennis_scene.pipeline.runtime.batching import (
     BatchAddress,
     BatchSource,
     BatchUnit,
+    DeferredBatch,
     SourceMemory,
 )
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
@@ -49,6 +50,9 @@ from src.tennis_scene.pipeline.runtime.tensorrt_assets import (
 from src.utils.inference_recording import span
 from src.utils.io import json_value
 from src.utils.video import OpenCVVideoFrameReader
+
+# Decoding a frame varies in time; a few ready frames keep the device busy.
+_PREFETCHED_FRAMES = 3
 
 
 @dataclass(frozen=True)
@@ -187,16 +191,18 @@ class PersonDetectionModule(InferenceComponent[PersonDetectionInput, PersonDetec
         original_pixels = video.height * video.width
         dino = self.config.detector == "dino"
         config = self.config.runtime.dino_detector
-        if not dino:
-            shape = (3, RFDETR_RESOLUTION, RFDETR_RESOLUTION)
-            item_bytes = original_pixels * 18 + 3 * RFDETR_RESOLUTION ** 2 * 20
-        else:
+        if dino:
             shape, item_bytes = dino_batch_item_requirements(
                 video.height, video.width, short_side=config.short_side, max_long_side=config.max_long_side)
+            prefetch, prepared_bytes = 1, item_bytes
+        else:
+            # The device holds the frame, its square input and the FP64 terms of the resize.
+            shape, prepared_bytes = (3, RFDETR_RESOLUTION, RFDETR_RESOLUTION), original_pixels * 3
+            item_bytes = prepared_bytes * 2 + 3 * RFDETR_RESOLUTION ** 2 * 32
+            prefetch = _PREFETCHED_FRAMES
         # A reader can retain one decoded frame and a replacement.
         memory.reserve(original_pixels * 6 + (video.num_frames + 1) * 416)
-        if dino:
-            memory.reserve(item_bytes)  # One additional read and resize in the background.
+        memory.reserve(prefetch * prepared_bytes)
         output = _DetectionRows(video, self.merge_duplicates, self.config.detector)
 
         def units() -> Generator[BatchUnit, None, None]:
@@ -213,17 +219,17 @@ class PersonDetectionModule(InferenceComponent[PersonDetectionInput, PersonDetec
             memory.reserve(len(result.scores) * (2 * (5 * 4 + 8) + (192 if self.merge_duplicates else 0)))
             output.write(unit.address.source_frame, result)
 
-        return BatchSource(units(), write, output.finish, prefetch=dino)
+        def infer_dino(units: Sequence[BatchUnit]) -> Sequence[PersonDetectionResult]:
+            detector: DinoPersonDetector = models.borrow(self.batch_alias)
+            detections: list[PersonDetectionResult] = detector.predict_prepared_batch([unit.payload for unit in units])
+            return detections
 
-    def infer_batch(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
-        detections: list[PersonDetectionResult]
-        if self.config.detector == "dino":
-            dino: DinoPersonDetector = models.borrow(self.batch_alias)
-            detections = dino.predict_prepared_batch([unit.payload for unit in units])
-        else:
+        def infer_rfdetr(units: Sequence[BatchUnit]) -> DeferredBatch:
             detector: RFDetrPersonDetector = models.borrow(self.batch_alias)
-            detections = detector.predict_batch([unit.payload for unit in units], batch_size=len(units))
-        return detections
+            pending = detector.submit_batch([unit.payload for unit in units])
+            return DeferredBatch(pending.decode, pending.wait, pending.close)
+
+        return BatchSource(units(), infer_dino if dino else infer_rfdetr, write, output.finish, prefetch=prefetch)
 
 
 class _DetectionRows:

@@ -71,6 +71,8 @@ tags:
 
 ## 考察 / Findings
 
+**訂正（2026-12-24）:** この実行はchunkを一度も読まず、固定データだけで学習していた。本文の「chunked」「data-rich」は、固定データでの学習と読み替える。値は変わらない。[根拠と影響](../../reports/chunked-training-fixed-data-20261224.md)
+
 ### 要約
 S=4/H=4 balanced で strict no-canonical。位置 0.337m→**0.185m に大回復**（baseline [[run-i545-s4-h4]]、閾値 0.27m 以下）一方、回転は 51.91° に崩壊。H=2 の [[run-i560-nocanon-s5-h2]] と同じく、canonical/rotation 教師を外すと共有 trunk が位置に回り位置が戻る。
 

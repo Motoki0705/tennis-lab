@@ -5,10 +5,10 @@ from __future__ import annotations
 import multiprocessing as mp
 import os
 from collections.abc import Callable, Sequence
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from src.utils.checksum import FileIntegrityError, dual_sha256
+from src.utils.processes import spawn_pool
 
 FileVersion = tuple[int, int, int, int, int]
 
@@ -71,10 +71,8 @@ class SharedFileVerification:
                     progress(count, len(indices))
             return
         # Pass shared primitives only at process construction, never as task
-        # payloads. Spawn is safe even if the parent has initialized CUDA.
-        with ProcessPoolExecutor(max_workers=min(workers, len(indices)),
-                                 mp_context=mp.get_context("spawn"),
-                                 initializer=_initialize_verifier, initargs=(self,)) as pool:
+        # payloads.
+        with spawn_pool(min(workers, len(indices)), initializer=_initialize_verifier, initargs=(self,)) as pool:
             for count, _ in enumerate(pool.map(_verify_index, indices), 1):
                 if progress is not None:
                     progress(count, len(indices))

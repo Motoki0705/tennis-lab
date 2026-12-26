@@ -26,7 +26,6 @@ from src.tasks.ball_refiner_3d.model_io.checkpoint import load_checkpoint
 from src.tasks.ball_refiner_3d.training.lightning_module import RefinerLightningModule
 from src.tasks.base.configuration import TrainingRuntimeConfig
 from src.tasks.base.training.runner import BaseTrainingRunner
-from src.utils.artifact_store import ArtifactStore
 from src.utils.configuration import PathRole
 from src.utils.io import write_json_atomic
 
@@ -135,22 +134,6 @@ class RefinerTrainingRunner(BaseTrainingRunner):
         # Refiner schedules count generator updates, not Lightning's G+D optimizer steps.
         # The module drives the shared GAN strategy at that explicit boundary.
         return []
-
-    def build_callbacks(
-        self,
-        config: Any,
-        datamodule: pl.LightningDataModule,
-        logger: TensorBoardLogger,
-        *,
-        artifact_store: ArtifactStore | None = None,
-    ) -> list[Any]:
-        callbacks = super().build_callbacks(
-            config, datamodule, logger, artifact_store=artifact_store
-        )
-        for callback in callbacks:
-            if isinstance(callback, ModelCheckpoint):
-                callback.enable_version_counter = False
-        return cast(list[Any], callbacks)
 
     def maybe_load_init_weights(
         self, config: TrainingRuntimeConfig, lightning_module: pl.LightningModule

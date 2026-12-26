@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +30,22 @@ class LoadedBallCheckpoint:
     model_io: BoundModelIO[Tensor, Tensor, Tensor]
     config: DictConfig
     image_normalization: BallImageNormalization
+    # Input size of the training, on which the learned ball size depends.
+    image_size_hw: tuple[int, int]
+
+
+def _image_size(config: DictConfig, *, location: str) -> tuple[int, int]:
+    data = config.get("data")
+    size = data.get("image_size") if isinstance(data, Mapping) else None
+    if (
+        not isinstance(size, Sequence)
+        or len(size) != 2
+        or any(type(value) is not int or value <= 0 for value in size)
+    ):
+        raise BallInferenceCheckpointError(
+            f"{location}: config data.image_size must be two positive integers, got {size!r}."
+        )
+    return size[0], size[1]
 
 
 def load_ball_checkpoint(
@@ -86,4 +102,4 @@ def load_ball_checkpoint(
         normalization = BallImageNormalization.from_config(config)
     except BallModelIOError as error:
         raise BallInferenceCheckpointError(f"{location}: {error}") from error
-    return LoadedBallCheckpoint(bound, config, normalization)
+    return LoadedBallCheckpoint(bound, config, normalization, _image_size(config, location=location))

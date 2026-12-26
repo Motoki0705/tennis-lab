@@ -43,7 +43,7 @@ class BLCSBallObservationAugmentation(BaseObservationAugmentation[BLCSMultiViewS
     """Apply configured detector-like corruption to BLCS ball observations.
 
     The class intentionally modifies only observation tensors.  Clean 3D labels
-    and camera parameters are left untouched, and optional clean 2D targets are
+    and camera parameters are left untouched, and clean 2D targets are
     preserved for reprojection-style losses before input corruption is applied.
     """
 
@@ -103,7 +103,13 @@ class BLCSBallObservationAugmentation(BaseObservationAugmentation[BLCSMultiViewS
             child = as_config_mapping(config[name], path=f"data.augmentation.{name}")
             self._require_exact_keys(child, keys, path=f"data.augmentation.{name}")
         super().__init__(config)
-        self.preserve_clean_targets = bool(self.config["preserve_clean_targets"])
+        if not require_config_value(
+            self.config, "preserve_clean_targets", bool, path="data.augmentation"
+        ):
+            raise SemanticConfigurationError(
+                "data.augmentation.preserve_clean_targets must be true: BLCS samples "
+                "always keep their clean 2D targets, so false would change nothing."
+            )
         self._uv_scale_activation = self._activation(
             self.uv_scale_cfg, path="data.augmentation.uv_scale"
         )
@@ -298,16 +304,15 @@ class BLCSBallObservationAugmentation(BaseObservationAugmentation[BLCSMultiViewS
         self,
         sample: BLCSMultiViewSample,
     ) -> BLCSMultiViewSample:
-        """Return detector-style augmented observations and optional clean targets."""
+        """Return detector-style augmented observations and their clean targets."""
         if not self.enabled:
             return sample
 
         out: BLCSMultiViewSample = clone_tensor_dict(sample)
         ball_uv = out["ball_uv"]
         ball_vis = out["ball_vis"]
-        if self.preserve_clean_targets:
-            out["ball_uv_target"] = ball_uv.clone()
-            out["ball_vis_target"] = ball_vis.clone()
+        out["ball_uv_target"] = ball_uv.clone()
+        out["ball_vis_target"] = ball_vis.clone()
 
         dropped_mask = torch.zeros_like(ball_vis, dtype=torch.bool)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from src.tasks.plcs.geometry import (
     cliff_and_local_pose_to_world_coco17,
     world_coco17_to_cliff_and_local_pose,
 )
+from src.tasks.plcs.position_target import PositionTargetError
 from src.utils.projection.camera_projector import (
     MIXED_LAYOUT,
     CameraConfig,
@@ -262,6 +264,34 @@ def test_monocular_dataset_clean_and_augmented_calibration_contract(
     assert not torch.allclose(aug_a["camera_C_in"], aug_a["camera_C"])
 
 
+def test_evaluation_cameras_ignore_the_training_seed_and_the_dataset_path(
+    tmp_path: Path,
+) -> None:
+    roots = [tmp_path / name for name in ("local", "server")]
+    for root in roots:
+        _write_mixed_synthetic_dataset(root)
+
+    def inputs(root: Path, run_seed: int) -> dict[str, torch.Tensor]:
+        config = _compose_monocular_config(root)
+        config.run.seed = run_seed
+        module = PLCSDataModule(config)
+        module.setup()
+        return {
+            f"{split}/{field}": torch.stack([dataset[i][field][:, 0] for i in (0, 1)])
+            for split, dataset in (
+                ("val", module.val_dataset),
+                ("test", module.test_dataset),
+            )
+            for field in ("camera_C", "kp2d_norm")
+        }
+
+    expected = inputs(roots[0], 0)
+    for root, run_seed in ((roots[1], 0), (roots[0], 1), (roots[0], 2), (roots[1], 3)):
+        actual = inputs(root, run_seed)
+        for name, value in expected.items():
+            assert torch.equal(actual[name], value), (name, root.name, run_seed)
+
+
 def test_monocular_datamodule_collation_and_padding_invariants(tmp_path: Path) -> None:
     _write_mixed_synthetic_dataset(tmp_path)
     cfg = _compose_monocular_config(tmp_path)
@@ -406,3 +436,22 @@ def test_missing_human_kp_3d_rejected_instead_of_reinterpreting_coco17_as_smplh(
     )
     with pytest.raises(ValueError, match="human_kp_3d"):
         _ = ds[0]
+
+
+def test_training_rejects_a_split_in_which_one_scene_has_no_position_target(
+    tmp_path: Path,
+) -> None:
+    dataset_dir = _write_mixed_synthetic_dataset(tmp_path)
+    meta_path = dataset_dir / "scenes" / "scene_000001" / "meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta.pop("position_target")
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+    with pytest.raises(PositionTargetError, match="scene_000001.*Regenerate"):
+        SceneDataset(
+            scene_dir=dataset_dir,
+            split_file="train.txt",
+            config=_compose_monocular_config(tmp_path),
+            seed=0,
+            augment=True,
+        )

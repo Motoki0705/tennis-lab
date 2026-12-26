@@ -501,25 +501,24 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path, monkey
         visual = configs[name].visual
         directory = tmp_path / name
         directory.mkdir()
+        dataset = dict(inputs_sha256="a", teacher_sha256="b", skeleton_sha256="c")
         summary = dict(
             experiment=name,
             result=dict(development_only=True),
             body_sha256={},
             source_run="x",
             source_sha256="y",
-            dataset=dict(inputs_sha256="a", teacher_sha256="b", skeleton_sha256="c"),
+            dataset=dataset,
             config=configs[name].model_dump(),
         )
         if name == dp:
-            summary["dataset"].update(
+            dataset.update(
                 ball_version=configs[name].ball_version, ball_sha256="d" * 64
             )
         elif name == reference:
-            summary["dataset"].update(
-                ball_version=configs[name].ball_version, ball_sha256=AI_SHA
-            )
+            dataset.update(ball_version=configs[name].ball_version, ball_sha256=AI_SHA)
         elif configs[name].ball_2d:
-            summary["dataset"]["ball_sha256"] = MANIFEST_SHA
+            dataset["ball_sha256"] = MANIFEST_SHA
         split = dict(examples=examples, real=data["overall"], constant=data["overall"])
         if visual:
             split["wrong"] = data["overall"]
@@ -544,7 +543,7 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path, monkey
     assert f"e013-vjepa-fm minus {dp}" in out["comparisons"]
     assert out["reference_only"] == [reference]
     assert f"e013-vjepa-fm minus {reference}" in out["comparisons"]
-    summary["dataset"]["ball_sha256"] = MANIFEST_SHA
+    dataset["ball_sha256"] = MANIFEST_SHA
     (tmp_path / reference / "summary.json").write_text(json.dumps(summary))
     with pytest.raises(ValueError, match="ball inputs"):
         compare([tmp_path / name for name in runs])

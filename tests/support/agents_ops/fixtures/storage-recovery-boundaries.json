@@ -5745,6 +5745,17 @@
         "flush:D/.storage-tier/audit.jsonl",
         "append:audit:process_scope"
       ]
+    },
+    "r190": {
+      "scenario": "cycle-links",
+      "origin_index": 0,
+      "trace": [
+        "open-os:create:D/.storage-tier/lock",
+        "open-os:create+append:D/.storage-tier/audit.jsonl",
+        "write:stream-1:D/.storage-tier/audit.jsonl",
+        "flush:D/.storage-tier/audit.jsonl",
+        "append:audit:process_scope"
+      ]
     }
   },
   "mapping": {
@@ -7369,6 +7380,20 @@
     "repair-removals/13": "r187",
     "repair-removals/14": "r187",
     "repair-removals/15": "r187",
-    "repair-removals/16": "r187"
+    "repair-removals/16": "r187",
+    "cycle-links/0": "r190",
+    "cycle-links/1": "r190",
+    "cycle-links/2": "r190",
+    "cycle-links/3": "r190",
+    "cycle-links/4": "r190",
+    "cycle-links/5": "r190",
+    "cycle-links/6": "r190",
+    "cycle-links/7": "r190",
+    "cycle-links/8": "r190",
+    "cycle-links/9": "r190",
+    "cycle-links/10": "r190",
+    "cycle-links/11": "r190",
+    "cycle-links/12": "r190",
+    "cycle-links/13": "r190"
   }
 }

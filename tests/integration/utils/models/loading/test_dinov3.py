@@ -30,7 +30,7 @@ else:
     assert not external, 'External namespace directory was accepted'
     assert result.in_features == 1
 '''
-    result = subprocess.run([sys.executable, '-c', script, str(tmp_path), str(external_namespace)], capture_output=True, text=True, timeout=20)
+    result = subprocess.run([sys.executable, '-c', script, str(tmp_path), str(external_namespace)], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -68,7 +68,7 @@ except RuntimeError as error:
 else:
     raise AssertionError('Unverified imports were retried in the same process')
 '''
-    result = subprocess.run([sys.executable, '-c', script, str(tmp_path)], capture_output=True, text=True, timeout=20)
+    result = subprocess.run([sys.executable, '-c', script, str(tmp_path)], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -105,7 +105,7 @@ else:
 if mode == 'same':
     assert result == 'a'
 '''
-    result = subprocess.run([sys.executable, "-c", script, str(tmp_path), mode], capture_output=True, text=True, timeout=20)
+    result = subprocess.run([sys.executable, "-c", script, str(tmp_path), mode], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

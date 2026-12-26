@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
+from types import SimpleNamespace
+from typing import Any
+
 import numpy as np
 import torch
 
@@ -22,6 +27,7 @@ from src.tasks.court_detection.model_io.contracts import (
     CourtKeypointPrediction,
     CourtModelSpec,
 )
+from src.utils.geometry.image_size import ResizeMapping
 from tests.unit.tasks.court_detection.inference.test_pose_output_predictors import (
     _bundle,
     _loss_config,
@@ -40,6 +46,26 @@ def _predictor(
     return CourtPredictor(
         bind_model_io(model, adapter), torch.device("cpu"), hybrid_config=hybrid_config
     )
+
+
+@dataclass(frozen=True)
+class KnownFit:
+    """Take the place of ``HybridFit`` where a test decides the homography."""
+
+    homography: HybridHomographyResult
+
+    def run(self) -> HybridHomographyResult:
+        return self.homography
+
+
+def known_court_predictor(predict: Callable[..., CourtPrediction]) -> Any:
+    """A predictor whose fits return the homography that ``predict`` already holds."""
+
+    def hybrid_fit(prediction: CourtPrediction) -> KnownFit:
+        assert prediction.homography is not None
+        return KnownFit(prediction.homography)
+
+    return SimpleNamespace(predict=predict, hybrid_fit=hybrid_fit)
 
 
 def geometry_prediction(*, status: str = "ok") -> CourtPrediction:
@@ -82,6 +108,7 @@ def geometry_prediction(*, status: str = "ok") -> CourtPrediction:
         {"kp": raw},
         (8, 12),
         (4, 6),
+        ResizeMapping((2.0, 2.0)),
         geometry,
         "synthetic_camera_view_kp14_v3_target_court:gaussian_max_v1",
     )

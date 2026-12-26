@@ -70,6 +70,8 @@ relations:
 
 trainは800scene中128frame以上の715sceneからランダム窓、validationは100sceneの固定中心128frame（短いものは全長）、testは全100scene・35,704frameを非重複128frame窓で推論し連結して評価した。カメラ抽選と欠損条件は全比較で固定。主指標は有効全frameの3D軌道RMSE[m]で、以下はすべてtestの値である。mean±SDはseedごとの値の算術平均±標本SDであり、独立したtest集合や信頼区間ではない。保存・再計算・ハッシュ照合は[最終評価run](000067-run-i1044-final-evaluation.md)に集約した。
 
+**訂正（2026-12-24）:** 学習中のvalidationは100 sceneではなく、128 frame以上の92 sceneだった。以下の表は全100 sceneのtestの値なので変わらない。checkpointと追加seed対象の選択への影響は[6条件の選択記録の訂正](000061-group-i1044-seed42-selection.md)を参照。
+
 | seed42条件 | 軌道RMSE m | 速度head RMSE m/s | 位置差分速度 RMSE m/s | 位置差分加速度 RMSE m/s² |
 |---|---:|---:|---:|---:|
 | 位置のみ | 0.988 | 13.599 | 7.250 | 305.617 |

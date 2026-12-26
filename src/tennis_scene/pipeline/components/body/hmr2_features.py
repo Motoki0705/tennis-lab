@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator, Sequence
 from contextlib import closing
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -238,9 +239,9 @@ class HMR2FeaturesModule(InferenceComponent[HMR2FeaturesInput, HMR2FeaturesOutpu
                     for segment, request in enumerate(body.requests)))
                 for body in selection.selections))
 
-        return BatchSource(units(), write, finish)
+        return BatchSource(units(), partial(self._infer, models=models), write, finish)
 
-    def infer_batch(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
+    def _infer(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
         model: Hmr2FeatureExtractor = models.borrow(self.batch_alias)
         result = model.predict_crops(torch.cat([unit.payload for unit in units])).features.detach().cpu().numpy()
         if result.shape != (len(units), 1024) or result.dtype != np.float32:

@@ -9,9 +9,13 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   headers() {
-    return process.env.TENNIS_WEB_AUTH_MODE === "required"
-      ? [{ source: "/matches/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] }]
-      : [];
+    return [
+      // The figure of the 3D stage: its address carries a digest of its contents.
+      { source: "/body/body.bin", has: [{ type: "query" as const, key: "v" }], headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
+      ...(process.env.TENNIS_WEB_AUTH_MODE === "required"
+        ? [{ source: "/matches/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] }]
+        : []),
+    ];
   },
   turbopack: {
     rules: {

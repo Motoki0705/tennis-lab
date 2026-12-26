@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Engine, delete, select, update
 
 from scripts.tennis_web import verify_match
 from src.tennis_scene.analytics.__main__ import main
@@ -230,10 +230,13 @@ def _prepare_reviewed_sequence(
         deciding_contact_event_id=None, deciding_contact_side=None, terminal_event_id=None,
         confidence="high", serve_attempts=[{
             "source_event_id": serve.source_event_id, "serve_number": 1, "replay_index": 0,
-            "result": "unknown", "fault_cause": None,
+            "result": "in", "fault_cause": None,
         }],
     )
-    write_match_outcome_fixture(fixture.layout, video, document)
+    write_match_outcome_fixture(
+        fixture.layout, video, document,
+        first_serve_observations=({"source_event_id": serve.source_event_id, "result": "in", "fault_cause": None},),
+    )
     monkeypatch.setattr(outcome_gt, "read_match_inventory", lambda *args, **kwargs: SimpleNamespace(
         layout=fixture.layout, clips={tracked.clip_id: {} for tracked in release.clips},
         verify_file=lambda path: path.read_bytes(),
@@ -269,7 +272,7 @@ def test_positioning_backfills_missing_end_support_atomically(
     original = support()
     assert len(original) == 4 and all(value and "point_end" in value for value in original.values())
     with postgres_db.begin() as connection:
-        connection.execute(samples.update().where(ends).values(estimation_support=None))
+        connection.execute(update(PlayerPositionSample).where(ends).values(estimation_support=None))
     assert store_positioning(postgres_db, tmp_path, **args) == receipt
     assert support() == original
 
@@ -277,8 +280,8 @@ def test_positioning_backfills_missing_end_support_atomically(
     first, *_, last = sorted(original)
     conflict = {"point_end": {"event_id": -1}}
     with postgres_db.begin() as connection:
-        connection.execute(samples.update().where(samples.c.id == first).values(estimation_support=None))
-        connection.execute(samples.update().where(samples.c.id == last).values(estimation_support=conflict))
+        connection.execute(update(PlayerPositionSample).where(samples.c.id == first).values(estimation_support=None))
+        connection.execute(update(PlayerPositionSample).where(samples.c.id == last).values(estimation_support=conflict))
     with pytest.raises(ValueError, match="Saved positioning disagrees"):
         store_positioning(postgres_db, tmp_path, **args)
     assert support() == {**original, first: None, last: conflict}
@@ -459,6 +462,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         assert point["server"] == {"side": "A", "playerId": None, "displayName": None, "playerHoldReason": reason}
         assert (serve_analysis["playerId"], serve_analysis["displayName"], serve_analysis["playerMissingReason"]) == (None, None, reason)
         assert serve_analysis["serverTeam"] == "A"
+        assert serve_analysis["practicalPopulation"]["firstServe"] is None
         return
     assert point["server"] == {"side": "A", "playerId": "a1", "displayName": "選手甲", "playerHoldReason": None}
     assert point["shots"][0]["hitter"]["displayName"] == "選手甲"
@@ -468,6 +472,13 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         serve_analysis["pointId"], serve_analysis["pointOutcome"], serve_analysis["pointWinnerTeam"],
     ) == (point["id"], "lost", "B")
     assert serve_analysis["evidence"]["scoreLabelIds"]
+    # The page splits this player's rate by court side, from the serves marked as counted in it.
+    [rate] = [
+        cell["evidence"]["practical"] for cell in detail["metrics"]
+        if (cell["metricId"], cell["playerId"]) == ("serve.first_in_rate", "a1")
+    ]
+    assert (rate["numerator"], rate["denominator"]) == (1, 1)
+    assert serve_analysis["practicalPopulation"]["firstServe"] == {"playerId": "a1", "result": "in"}
     assert serve_analysis["evidence"]["projectsSha256"] == fixture.annotation_sha256
     assert serve_analysis["serveSideMissingReason"] == "shot_geometry_missing"
     assert a1["pointId"] == point["id"] and a1["shotId"] == point["shots"][0]["id"]
@@ -537,7 +548,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     source_ids = select(MetricSnapshot.source_ids).where(MetricSnapshot.id == snapshot_id)
     with postgres_db.begin() as connection:
         saved = connection.execute(source_ids).scalar_one()
-        connection.execute(PlayerPositionSample.__table__.delete())
+        connection.execute(delete(PlayerPositionSample))
     assert main(["db", "downgrade", "0012"]) == 1
     assert "require analytics revision 0013_positioning" in capsys.readouterr().err
     with postgres_db.connect() as connection:

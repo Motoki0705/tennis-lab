@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from types import SimpleNamespace
 from typing import Any, cast
 
 import numpy as np
@@ -20,8 +19,9 @@ from src.tasks.court_detection.inference.regions import (
     region_proposals,
     select_court_region,
 )
-from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
+from tests.support.tasks.court_detection.inference.unified_predictor_fixtures import (
     geometry_prediction,
+    known_court_predictor,
 )
 
 
@@ -47,7 +47,7 @@ def test_crop_geometry_maps_to_full_image_without_relabeling_rasters() -> None:
     np.testing.assert_allclose(points[:2], [[3, 7], [20, 7]])
     assert valid.all()  # The court may extend beyond the input crop.
     assert result.cropped.native_size_hw == (4, 6)
-    diagnostic = result.geometry_diagnostics()
+    diagnostic: dict[str, Any] = result.geometry_diagnostics()
     np.testing.assert_allclose(diagnostic["homography_court_metres_to_image_pixels"], [[1, 0, 5], [0, 1, 4], [0, 0, 1]])
     np.testing.assert_allclose(diagnostic["raw_keypoints_px"], np.tile([11, 10], (14, 1)))
     assert diagnostic["postprocess_image_size_hw"] == [8, 12]
@@ -73,7 +73,7 @@ def test_rgb_rejection_keeps_model_evidence_but_never_publishes_its_h(monkeypatc
                                      (5, 4, 17, 12), CourtRegionSearchConfig(acceptance_method="quality", refinement_method="rgb_paint"))
     points, valid = result.downstream_keypoints()
     assert not points.any() and not valid.any()
-    diagnostic = result.geometry_diagnostics()
+    diagnostic: dict[str, Any] = result.geometry_diagnostics()
     assert diagnostic["model_homography"] is not None
     assert diagnostic["homography_court_metres_to_image_pixels"] is None
     quality = cast(dict[str, Any], diagnostic["quality"])
@@ -115,7 +115,7 @@ def test_rgb_result_uses_full_frame_pixels_without_applying_crop_offset_twice(mo
     points, valid = result.downstream_keypoints()
     assert valid.all()
     assert np.max(np.linalg.norm(points-truth, axis=1)) < 1.5
-    diagnostic = result.geometry_diagnostics()
+    diagnostic: dict[str, Any] = result.geometry_diagnostics()
     np.testing.assert_allclose(diagnostic["model_homography"], matrix)
     assert diagnostic["homography_court_metres_to_image_pixels"] is not None
     assert diagnostic["fit_source"] == "rgb_paint_lines"
@@ -217,7 +217,7 @@ def test_default_search_preserves_visibility_inlier_gate_and_stable_confidence_r
             "kp": replace(raw, keypoints=torch.tensor(observed[:, None]),
                           scores=torch.full((14, 1), confidence), valid=torch.ones((14, 1), dtype=torch.bool))}))
     iterator = iter(predictions)
-    predictor = SimpleNamespace(predict=lambda *_a, **_k: next(iterator))
+    predictor = known_court_predictor(lambda *_a, **_k: next(iterator))
     monkeypatch.setattr(module, "region_proposals", lambda _: regions)
 
     def forbidden(*_args, **_kwargs):
@@ -225,7 +225,7 @@ def test_default_search_preserves_visibility_inlier_gate_and_stable_confidence_r
 
     monkeypatch.setattr(module, "assess_prediction_quality", forbidden)
     monkeypatch.setattr(module, "refine_paint", forbidden)
-    selected = select_court_region(cast(Any, predictor), np.ones((100, 100, 3), np.uint8), CourtRegionSearchConfig())
+    selected = select_court_region(predictor, np.ones((100, 100, 3), np.uint8), CourtRegionSearchConfig())
     assert selected.region == regions[4]
     assert [c["accepted"] for c in selected.candidates] == [False, False, True, True, True, True]
     # Full-frame (no region search) still exposes partial-court geometry as before.

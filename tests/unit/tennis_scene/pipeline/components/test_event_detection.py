@@ -22,6 +22,7 @@ from src.tennis_scene.pipeline.components.events.event_detection import (
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.schema import SceneResult
+from src.tennis_scene.visualization.review.gallery import RENDERERS
 
 COMMIT = "0" * 40
 
@@ -203,6 +204,14 @@ def test_annotation_rejects_invalid_labels_or_reference(
         path.write_text(json.dumps({**document, "created_by": "changed"}))
     with pytest.raises(ValueError, match=message):
         module.process(assembly)
+
+
+def test_review_gallery_reads_every_event_format(
+    assembly: EventDetectionInput, annotation_config: EventDetectionConfig,
+) -> None:
+    for config in (annotation_config, EventDetectionConfig("rule")):
+        output = EventDetectionModule(config, assembly.source.clip_id, code_commit=COMMIT).io
+        assert output.version in RENDERERS["event_detection"][output.output_schema][0]
 
 
 def test_rule_uses_original_motion_and_reports_coverage(assembly: EventDetectionInput) -> None:

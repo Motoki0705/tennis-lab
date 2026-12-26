@@ -386,3 +386,9 @@ Body 不包括体型混合形状（shape blendshapes）或使用这些混合形�
 Body License 不会取代模型本身的条款。
 仅共享估计参数时适用的条款，尚无法根据已核查的一手资料确定。
 请区分模型、辅助矩阵等资产与输出的参数、人体网格。
+
+Tennis Web 三维舞台上的人物
+（[`src/tennis_web/frontend/public/body/`](src/tennis_web/frontend/public/body/ATTRIBUTION.txt)）
+是一个经过改编的 SMPL-X / SMPL Body 及其骨骼绑定，依据上述 CC BY 4.0 许可共享。
+其中不含混合形状（blendshapes）、关节回归器或模型文件。
+署名、许可证链接和修改说明见其 `ATTRIBUTION.txt`，页面上也列出了相应的名称和链接。

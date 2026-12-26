@@ -1,222 +1,256 @@
 /**
- * フォームの違い: the selected player's posture at contact (shot_pose.v1),
- * success against miss, per stroke.
+ * フォーム: where the player met the ball and how they stood, shot by shot
+ * (`contact_form.v1` and `shot_pose.v1`), and how two sets of shots differ.
  *
- * A group with enough measured shots (`definition.minDistributionShots` from
- * `definition.minDistributionPoints` points, the analytics rule) is drawn as
- * its middle half and median. A smaller group is drawn shot by shot, so a
- * reader never sees a spread made from two shots. A stroke where neither group
- * of a feature has enough shots draws no scale for it, and a stroke with no
- * scale at all shows its counts only. A reading line is written only from two
- * spreads whose medians differ by more than the feature's timing gate, the
- * change the measurement itself may show within the contact's timing
- * uncertainty.
+ * Only measures that two independent pairs of cameras agree on are used, per
+ * stroke. A difference is put into words only when it is larger than the
+ * measurement itself may differ and both sets have enough shots; below that
+ * the values stand without a judgement. Both rules and their numbers come from
+ * the study in `knowledge/runs/run-meiji-contact-form`.
  */
-import {
-  SHOT_POSE_FEATURES,
-  SHOT_POSE_FORM_STROKES,
-  type ShotPoseAnalysis,
-  type ShotPoseFeature,
-  type ShotPoseGroup,
-  type ShotPoseMissKind,
-} from "@/lib/contract/shot-pose";
+import type { ShotPoseRow } from "@/lib/contract/shot-pose";
+import type { StrokeType } from "@/lib/contract/types";
 
-export type FormStroke = (typeof SHOT_POSE_FORM_STROKES)[number];
-/** Miss kinds of rally strokes; a serve fault never appears on these strokes. */
-export const FORM_MISS_KINDS = ["net_error", "out_long", "out_wide", "out_both"] as const satisfies readonly ShotPoseMissKind[];
-export type FormMissKind = (typeof FORM_MISS_KINDS)[number];
+/** The strokes whose form is compared, in display order. A volley of an unknown side is not one of them. */
+export const FORM_STROKES = [
+  "forehand", "backhand", "volley_forehand", "volley_backhand", "smash", "serve_overhead", "serve_underhand",
+] as const satisfies readonly StrokeType[];
+export type FormStroke = (typeof FORM_STROKES)[number];
 
-export const FORM_FEATURE_LABEL: Record<ShotPoseFeature, string> = { trunkLean: "体幹の傾き", kneeFlexion: "膝の曲がり" };
+export const FORM_MEASURE_IDS = ["height", "front", "side", "speed", "trunk", "knee"] as const;
+export type FormMeasureId = (typeof FORM_MEASURE_IDS)[number];
 
-export interface FormBand {
-  q1: number;
-  median: number;
-  q3: number;
-  /** The shot nearest the median that has a pose. */
-  exampleShotId: string | null;
+export interface FormMeasure {
+  label: string;
+  /** What is measured, in a few words. */
+  what: string;
+  unit: "m" | "m/s" | "°";
+  digits: 0 | 1 | 2;
+  /** Said of a larger and of a smaller value; "{d}" is the difference. */
+  more: string;
+  less: string;
 }
 
-/** A shot the section links to (the 3D comparison and the video drawer). */
+export const FORM_MEASURES: Record<FormMeasureId, FormMeasure> = {
+  height: { label: "打点の高さ", what: "地面から球まで", unit: "m", digits: 2, more: "打点が約{d}高い", less: "打点が約{d}低い" },
+  front: { label: "打点の前後", what: "腰から球まで、ネットへ向かって", unit: "m", digits: 2, more: "約{d}前で打つ", less: "約{d}後ろで打つ" },
+  side: { label: "体からの遠さ", what: "腰から球まで、横に", unit: "m", digits: 2, more: "体から約{d}遠い", less: "体に約{d}近い" },
+  speed: { label: "腰の速さ", what: "打つ瞬間に腰が動く速さ", unit: "m/s", digits: 1, more: "腰の動きが約{d}速い", less: "腰の動きが約{d}遅い" },
+  trunk: { label: "体の傾き", what: "まっすぐ立つと0°", unit: "°", digits: 0, more: "体の傾きが約{d}大きい", less: "体の傾きが約{d}小さい" },
+  knee: { label: "膝の曲がり", what: "脚を伸ばすと0°、両膝の平均", unit: "°", digits: 0, more: "膝の曲がりが約{d}深い", less: "膝の曲がりが約{d}浅い" },
+};
+
+const VOLLEY = { height: 0.1, front: 0.2, side: 0.1, speed: 0.6, trunk: 7, knee: 20 };
+/**
+ * The smallest difference that is not the cameras' own, by stroke. A measure
+ * without a number is not shown for the stroke: the camera pairs disagreed.
+ */
+export const FORM_GATES: Record<FormStroke, Partial<Record<FormMeasureId, number>>> = {
+  forehand: { height: 0.15, front: 0.15, side: 0.15, speed: 0.4, trunk: 5, knee: 20 },
+  backhand: { height: 0.2, front: 0.2, side: 0.15, speed: 0.4, trunk: 5, knee: 20 },
+  volley_forehand: VOLLEY,
+  volley_backhand: VOLLEY,
+  smash: { height: 0.1, front: 0.3, side: 0.2, speed: 1.2 },
+  serve_overhead: { height: 0.05, front: 0.15, side: 0.15, knee: 10 },
+  serve_underhand: { height: 0.1, front: 0.25, side: 0.15 },
+};
+/** A tendency needs this many measured shots on both sides. */
+export const FORM_MIN_SHOTS = 5;
+
+/**
+ * The side a stroke is met on for a right-hander: 1 the right, -1 the left.
+ * The ball of a serve and of a smash is overhead, a little to either side of
+ * the hips, so those say nothing about the hand and are seen from the
+ * racket's side.
+ */
+const STROKE_SIDE: Partial<Record<FormStroke, 1 | -1>> = { forehand: 1, volley_forehand: 1, backhand: -1, volley_backhand: -1 };
+
+export function formMeasures(stroke: FormStroke): FormMeasureId[] {
+  return FORM_MEASURE_IDS.filter((id) => FORM_GATES[stroke][id] !== undefined);
+}
+
+/** One measured shot. Its axes are the hitter's: x to their right, y towards the net, z up, from the ground under the hips. */
 export interface FormShot {
   shotId: string;
   pointId: string;
-  /** The miss kind of a miss shot; null for a success shot. */
-  kind: FormMissKind | null;
+  /** Null when the result is not known. */
+  miss: boolean | null;
+  values: Partial<Record<FormMeasureId, number>>;
+  contact: {
+    ball: [x: number, y: number, z: number];
+    /** Where the hips were on the court (court metres). */
+    hips: [x: number, y: number];
+    /** How the hips moved over the ground, m/s; null for a serve. */
+    velocity: [x: number, y: number] | null;
+  } | null;
 }
 
-export interface FormDot extends FormShot {
-  valueDeg: number;
-}
-
-/** A group on one scale: its spread, or its measured shots one by one. */
-export type FormMarks = { kind: "band"; band: FormBand } | { kind: "dots"; dots: FormDot[] };
-
-export interface FormFeature {
-  success: FormMarks;
-  miss: FormMarks;
-}
-
-export interface FormRow {
+export interface FormGroup {
   stroke: FormStroke;
-  /** Shots with a known result (the groups' shot counts). */
-  successCount: number;
-  missCount: number;
-  /** Null where neither group of the feature has enough measured shots: no scale for it. */
-  features: Record<ShotPoseFeature, FormFeature | null>;
-  /** A plain tendency, only from two spreads that differ by more than the timing gate. */
+  /** Shots with at least one measured value. */
+  shots: FormShot[];
+  /** The side the stroke is met on: 1 the hitter's right, -1 the left. A left-hander's forehand is -1. */
+  contactSide: 1 | -1;
+}
+
+export interface PlayerForm {
+  /** The playing hand: 1 the right, -1 the left. Null when no forehand or backhand was measured. */
+  hand: 1 | -1 | null;
+  groups: FormGroup[];
+  /** For 「データについて」: the player's shots of these strokes, and how many of them miss a part. */
+  total: number;
+  withoutContact: number;
+  withoutPosture: number;
+}
+
+const round = (value: number, digits = 3) => Number(value.toFixed(digits));
+
+function formShot(row: ShotPoseRow, stroke: FormStroke, miss: boolean | null): FormShot | null {
+  const { contactForm: form } = row;
+  const measured: Partial<Record<FormMeasureId, number | null>> = {
+    height: form?.heightM, front: form?.frontM, side: form?.sideM, speed: form?.speedMps,
+    trunk: row.trunkLean.valueDeg, knee: row.kneeFlexion.valueDeg,
+  };
+  const values: FormShot["values"] = {};
+  for (const id of formMeasures(stroke)) {
+    const value = measured[id];
+    if (value !== null && value !== undefined) values[id] = round(value);
+  }
+  if (Object.keys(values).length === 0) return null;
+  // The hitter faces the net, whichever end they stand on.
+  const forward = form && form.hip[1] < 0 ? 1 : -1;
+  return {
+    shotId: row.shotId, pointId: row.pointId, miss, values,
+    contact: form && {
+      ball: [round((form.ball[0] - form.hip[0]) * forward), round((form.ball[1] - form.hip[1]) * forward), round(form.ball[2])],
+      hips: [round(form.hip[0]), round(form.hip[1])],
+      velocity: form.velocity && [round(form.velocity[0] * forward), round(form.velocity[1] * forward)],
+    },
+  };
+}
+
+/** The player's measured shots by stroke. `missOf` is the page's reading of each shot's result. */
+export function playerForm(rows: readonly ShotPoseRow[], playerId: string, missOf: (shotId: string) => boolean | null): PlayerForm {
+  const own = rows.filter((row) => row.playerId === playerId && (FORM_STROKES as readonly (string | null)[]).includes(row.stroke));
+  const measured = FORM_STROKES.map((stroke) => ({ stroke, shots: own.filter((row) => row.stroke === stroke).flatMap((row) => formShot(row, stroke, missOf(row.shotId)) ?? []) }));
+  // How far beside the body the balls were met, over all forehands and backhands: one misread stroke does not turn it.
+  const beside = measured.reduce((sum, { stroke, shots }) => sum + shots.reduce((at, { contact }) => at + (contact?.ball[0] ?? 0), 0) * (STROKE_SIDE[stroke] ?? 0), 0);
+  const hand = beside === 0 ? null : beside > 0 ? 1 : -1;
+  return {
+    hand,
+    groups: measured.filter(({ shots }) => shots.length > 0)
+      .map(({ stroke, shots }) => ({ stroke, shots, contactSide: (hand ?? 1) * (STROKE_SIDE[stroke] ?? 1) > 0 ? 1 : -1 })),
+    total: own.length,
+    withoutContact: own.filter(({ contactForm }) => contactForm === null).length,
+    withoutPosture: own.filter(({ trunkLean, kneeFlexion }) => trunkLean.valueDeg === null || kneeFlexion.valueDeg === null).length,
+  };
+}
+
+export function median(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+const valuesOf = (shots: readonly FormShot[], id: FormMeasureId) => shots.flatMap(({ values }) => values[id] ?? []);
+
+/**
+ * How far a shot is from given values, each difference counted in the stroke's
+ * gates. A value the shot lacks counts as a clear difference.
+ */
+function formDistance(stroke: FormStroke, shot: FormShot, to: Partial<Record<FormMeasureId, number | null>>): number {
+  return formMeasures(stroke).reduce((sum, id) => {
+    const [value, target] = [shot.values[id], to[id] ?? null];
+    return target === null ? sum : sum + (value === undefined ? 2 : Math.abs(value - target) / FORM_GATES[stroke][id]!);
+  }, 0);
+}
+
+/** The real shot that stands for a set: the one nearest to the medians of all measures. The first shot wins a tie. */
+export function typicalForm(stroke: FormStroke, shots: readonly FormShot[]): FormShot | null {
+  const middle = Object.fromEntries(formMeasures(stroke).map((id) => [id, median(valuesOf(shots, id))]));
+  let best: { shot: FormShot; distance: number } | null = null;
+  for (const shot of shots) {
+    const distance = formDistance(stroke, shot, middle);
+    if (best === null || distance < best.distance - 1e-9) best = { shot, distance };
+  }
+  return best?.shot ?? null;
+}
+
+/** The shot of a set most unlike a given one, among the shots with every measure of that one. */
+export function unusualForm(stroke: FormStroke, shots: readonly FormShot[], from: FormShot): FormShot | null {
+  const others = shots.filter(({ shotId }) => shotId !== from.shotId);
+  const whole = others.filter(({ values }) => formMeasures(stroke).every((id) => from.values[id] === undefined || values[id] !== undefined));
+  let best: { shot: FormShot; distance: number } | null = null;
+  for (const shot of whole.length > 0 ? whole : others) {
+    const distance = formDistance(stroke, shot, from.values);
+    if (best === null || distance > best.distance + 1e-9) best = { shot, distance };
+  }
+  return best?.shot ?? null;
+}
+
+export interface FormComparison {
+  id: FormMeasureId;
+  a: { median: number | null; count: number };
+  b: { median: number | null; count: number };
+  /** Both sets have enough measured shots to tell a difference in this measure. */
+  judged: boolean;
+  /** How the first set differs from the second, in words; null when it does not, or when that cannot be told. */
   reading: string | null;
-  /** The shots the 3D comparison starts from: the representative (nearest the median) success and miss. */
-  compare: { success: FormShot | null; miss: FormShot | null };
+}
+
+/** A value with its unit, e.g. "0.83 m", "1.7 m/s" or "15°". */
+export function formValue(id: FormMeasureId, value: number): string {
+  const { unit, digits } = FORM_MEASURES[id];
+  // Rounded first: a value that is written as zero has no sign.
+  return `${round(value, digits).toFixed(digits)}${unit === "°" ? "" : " "}${unit}`;
+}
+
+/** The words for a difference larger than the gate of the stroke, else null. */
+export function formDifference(stroke: FormStroke, id: FormMeasureId, a: number, b: number): string | null {
+  const gate = FORM_GATES[stroke][id];
+  if (gate === undefined || round(Math.abs(a - b)) <= gate) return null;
+  const { more, less, digits } = FORM_MEASURES[id];
+  // The difference of the values as they are written beside it.
+  return (a > b ? more : less).replace("{d}", formValue(id, Math.abs(round(a, digits) - round(b, digits))));
+}
+
+/** The measures of two sets of shots side by side, in the order of the stroke's measures. */
+export function compareForms(stroke: FormStroke, a: readonly FormShot[], b: readonly FormShot[]): FormComparison[] {
+  return formMeasures(stroke).map((id) => {
+    const [left, right] = [valuesOf(a, id), valuesOf(b, id)];
+    const [first, second] = [median(left), median(right)];
+    const judged = left.length >= FORM_MIN_SHOTS && right.length >= FORM_MIN_SHOTS;
+    return {
+      id, a: { median: first, count: left.length }, b: { median: second, count: right.length }, judged,
+      reading: judged ? formDifference(stroke, id, first!, second!) : null,
+    };
+  });
 }
 
 export interface FormScale {
   min: number;
   max: number;
-  ticks: number[];
+  ticks: { value: number; text: string }[];
 }
 
-export interface FormAnalysis {
-  /** Strokes the player hit with a known result, in the strokes' order. */
-  rows: FormRow[];
-  /** One scale per feature, shared by every row. Null when no row draws the feature. */
-  scales: Record<ShotPoseFeature, FormScale | null>;
-  /** Where the comparison opens: the forehand if the player has one, else the stroke with the most misses. */
-  defaultStroke: FormStroke | null;
-  /** The player's shots of these strokes left out, for 「データについて」. */
-  excluded: { resultUnknown: number; missing: Record<ShotPoseFeature, number> };
-}
-
-const PHRASE: Record<ShotPoseFeature, { more: string; less: string }> = {
-  trunkLean: { more: "体幹の傾きが約{d}°大きい", less: "体幹の傾きが約{d}°小さい" },
-  kneeFlexion: { more: "膝の曲がりが約{d}°深い", less: "膝の曲がりが約{d}°浅い" },
-};
-
-/**
- * The tendency line of a row: each feature whose two spreads' medians differ
- * by more than its gate, as "ミスのときは…傾向". The measure has no direction
- * (lean from vertical), so the line names how much, never which way.
- */
-export function formReading(
-  features: Record<ShotPoseFeature, FormFeature | null>,
-  gates: Record<ShotPoseFeature, number>,
-): string | null {
-  const phrases = SHOT_POSE_FEATURES.flatMap((name) => {
-    const feature = features[name];
-    if (feature?.success.kind !== "band" || feature.miss.kind !== "band") return [];
-    const difference = feature.miss.band.median - feature.success.band.median;
-    if (!(Math.abs(difference) > gates[name])) return [];
-    return [PHRASE[name][difference > 0 ? "more" : "less"].replace("{d}", String(Math.round(Math.abs(difference))))];
-  });
-  if (phrases.length === 0) return null;
-  // Every phrase ends in an i-adjective; all but the last take its joining form (大きい → 大きく).
-  const joined = phrases.map((phrase, i) => (i < phrases.length - 1 ? `${phrase.slice(0, -1)}く` : phrase)).join("、");
-  return `ミスのときは${joined}傾向`;
-}
-
-/** The forehand when the player has a forehand row; otherwise the row with the most misses (the first on a tie). */
-export function defaultFormStroke(rows: readonly Pick<FormRow, "stroke" | "missCount">[]): FormStroke | null {
-  if (rows.some(({ stroke }) => stroke === "forehand")) return "forehand";
-  let best: Pick<FormRow, "stroke" | "missCount"> | null = null;
-  for (const row of rows) if (best === null || row.missCount > best.missCount) best = row;
-  return best?.stroke ?? null;
-}
-
-const SCALE_STEP = 5;
-const SCALE_MARGIN = 2;
-const MIN_SPAN = 20;
-
-/** A scale holding every value with a small margin, on multiples of 5°, at least 20° wide, within 0–180°. */
-export function formScale(values: readonly number[]): FormScale | null {
+/** A scale that holds every value with a little room at its ends, and the round values on it. */
+export function formScale(id: FormMeasureId, values: readonly number[]): FormScale | null {
   if (values.length === 0) return null;
-  let min = Math.max(0, Math.floor((Math.min(...values) - SCALE_MARGIN) / SCALE_STEP) * SCALE_STEP);
-  let max = Math.min(180, Math.ceil((Math.max(...values) + SCALE_MARGIN) / SCALE_STEP) * SCALE_STEP);
-  while (max - min < MIN_SPAN) {
-    if (max < 180) max += SCALE_STEP;
-    if (max - min < MIN_SPAN && min > 0) min -= SCALE_STEP;
-  }
-  const step = max - min <= 40 ? 10 : max - min <= 80 ? 20 : 30;
-  const ticks: number[] = [];
-  for (let tick = Math.ceil(min / step) * step; tick <= max; tick += step) ticks.push(tick);
-  return { min, max, ticks };
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const steps = FORM_MEASURES[id].unit === "°" ? [5, 10, 20, 50] : [0.1, 0.2, 0.5, 1, 2, 5];
+  // A set of nearly equal values is not stretched over the whole width.
+  const span = Math.max(high - low, steps[0] * 2);
+  const middle = (low + high) / 2;
+  const [min, max] = [middle - span * 0.54, middle + span * 0.54];
+  const step = steps.find((size) => (max - min) / size <= 6) ?? steps[steps.length - 1];
+  const first = Math.ceil(min / step - 1e-6);
+  const ticks = Array.from({ length: Math.floor(max / step + 1e-6) - first + 1 }, (_, i) => round((first + i) * step));
+  return { min: round(min), max: round(max), ticks: ticks.map((value) => ({ value, text: value.toFixed(step < 1 ? 1 : 0) })) };
 }
 
-function marks(
-  group: ShotPoseGroup | undefined,
-  name: ShotPoseFeature,
-  dots: () => FormDot[],
-): FormMarks {
-  const summary = group?.[name];
-  if (summary?.distribution) {
-    return { kind: "band", band: { ...summary.distribution, exampleShotId: summary.exampleShotId } };
-  }
-  return { kind: "dots", dots: dots() };
-}
-
-function isFormMissKind(kind: ShotPoseMissKind | null): kind is FormMissKind {
-  return kind !== null && (FORM_MISS_KINDS as readonly string[]).includes(kind);
-}
-
-/** The player's form rows from the checked shot pose analysis of the match. */
-export function formAnalysis(poses: Pick<ShotPoseAnalysis, "rows" | "groups" | "definition">, playerId: string): FormAnalysis {
-  const own = poses.rows.filter((row) => row.playerId === playerId && (SHOT_POSE_FORM_STROKES as readonly (string | null)[]).includes(row.stroke));
-  const gates: Record<ShotPoseFeature, number> = {
-    trunkLean: poses.definition.timingGatesDeg.trunkLeanDeg,
-    kneeFlexion: poses.definition.timingGatesDeg.kneeFlexionDeg,
-  };
-  const rows: FormRow[] = [];
-  for (const stroke of SHOT_POSE_FORM_STROKES) {
-    const group = (outcome: "success" | "miss") =>
-      poses.groups.find((g) => g.playerId === playerId && g.stroke === stroke && g.outcome === outcome && g.missKind === null);
-    const success = group("success");
-    const miss = group("miss");
-    if (!success && !miss) continue;
-    const shots = own.filter((row) => row.stroke === stroke);
-    const dots = (outcome: "success" | "miss", name: ShotPoseFeature) => () =>
-      shots.flatMap((row): FormDot[] => {
-        if (row.outcome.group !== outcome || row[name].valueDeg === null) return [];
-        const kind = row.outcome.missKind;
-        if (outcome === "miss" && !isFormMissKind(kind)) throw new Error(`Shot ${row.shotId} is a ${stroke} miss of kind ${kind}.`);
-        return [{ shotId: row.shotId, pointId: row.pointId, valueDeg: row[name].valueDeg as number, kind: outcome === "miss" ? (kind as FormMissKind) : null }];
-      });
-    const features = Object.fromEntries(SHOT_POSE_FEATURES.map((name): [ShotPoseFeature, FormFeature | null] => {
-      const both = [success?.[name].distribution ?? null, miss?.[name].distribution ?? null];
-      if (both.every((distribution) => distribution === null)) return [name, null];
-      return [name, { success: marks(success, name, dots("success", name)), miss: marks(miss, name, dots("miss", name)) }];
-    })) as Record<ShotPoseFeature, FormFeature | null>;
-    const example = (g: ShotPoseGroup | undefined): FormShot | null => {
-      const shotId = g?.trunkLean.exampleShotId ?? g?.kneeFlexion.exampleShotId ?? null;
-      if (shotId === null) return null;
-      const row = shots.find((shot) => shot.shotId === shotId);
-      if (!row) throw new Error(`The ${stroke} example ${shotId} of ${playerId} is not among the player's shots.`);
-      const kind = row.outcome.missKind;
-      if (row.outcome.group === "miss" && !isFormMissKind(kind)) throw new Error(`Shot ${row.shotId} is a ${stroke} miss of kind ${kind}.`);
-      return { shotId, pointId: row.pointId, kind: row.outcome.group === "miss" ? (kind as FormMissKind) : null };
-    };
-    rows.push({
-      stroke,
-      successCount: success?.shotCount ?? 0,
-      missCount: miss?.shotCount ?? 0,
-      features,
-      reading: formReading(features, gates),
-      compare: { success: example(success), miss: example(miss) },
-    });
-  }
-  const scales = Object.fromEntries(SHOT_POSE_FEATURES.map((name): [ShotPoseFeature, FormScale | null] => {
-    const values = rows.flatMap((row) => {
-      const feature = row.features[name];
-      if (!feature) return [];
-      return [feature.success, feature.miss].flatMap((m) => (m.kind === "band" ? [m.band.q1, m.band.median, m.band.q3] : m.dots.map((d) => d.valueDeg)));
-    });
-    return [name, formScale(values)];
-  })) as Record<ShotPoseFeature, FormScale | null>;
-  const known = own.filter((row) => row.outcome.group !== "held");
-  return {
-    rows,
-    scales,
-    defaultStroke: defaultFormStroke(rows),
-    excluded: {
-      resultUnknown: own.length - known.length,
-      missing: Object.fromEntries(SHOT_POSE_FEATURES.map((name) => [name, known.filter((row) => row[name].valueDeg === null).length])) as Record<ShotPoseFeature, number>,
-    },
-  };
+/** Where the section opens: the forehand when enough of them were measured, else the stroke with the most measured shots. */
+export function defaultFormStroke(groups: readonly FormGroup[]): FormStroke | null {
+  if (groups.some(({ stroke, shots }) => stroke === "forehand" && shots.length >= FORM_MIN_SHOTS)) return "forehand";
+  return groups.reduce<FormGroup | null>((best, group) => (best === null || group.shots.length > best.shots.length ? group : best), null)?.stroke ?? null;
 }

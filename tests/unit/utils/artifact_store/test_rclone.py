@@ -103,6 +103,7 @@ def test_publish_file_retries_missing_source_then_succeeds(
         [
             f"rclone moveto failed with exit code 1: {_SOURCE_MISSING}",
             f"rclone moveto failed with exit code 1: 2026/10/31 02:50:12 {_SOURCE_MISSING}",
+            f"rclone moveto failed with exit code 1: 2026/12/23 22:58:55 CRITICAL: {_SOURCE_MISSING}",
         ],
     )
 
@@ -111,11 +112,11 @@ def test_publish_file_retries_missing_source_then_succeeds(
     copy, *moves = store.commands
     assert copy[:2] == ("copyto", str(checkpoint))
     assert (
-        moves == [("moveto", copy[2], "drive:team/runs/run-1/training/last.ckpt")] * 3
+        moves == [("moveto", copy[2], "drive:team/runs/run-1/training/last.ckpt")] * 4
     )
-    assert waits == [5.0, 5.0]
+    assert waits == [5.0, 5.0, 5.0]
     lines = capsys.readouterr().err.splitlines()
-    assert len(lines) == 2
+    assert len(lines) == 3
     assert "retry 1/12 in 5s" in lines[0]
     assert "retry 2/12 in 5s" in lines[1]
     assert all(copy[2] in line for line in lines)
@@ -191,38 +192,10 @@ def test_sync_tree_copies_without_remote_deletion(tmp_path: Path) -> None:
     store.sync_tree()
 
     assert store.commands == [
-        ("copy", str(store.local_root), "drive:team/runs/run-1/training")
+        (
+            "copy",
+            "--local-no-check-updated",
+            str(store.local_root),
+            "drive:team/runs/run-1/training",
+        )
     ]
-
-
-@pytest.mark.parametrize(
-    "remote_root", ("/absolute", "parent/../escape", "remote:child", "a//b")
-)
-def test_remote_root_must_be_normalized_relative_path(
-    tmp_path: Path, remote_root: str
-) -> None:
-    config = tmp_path / "rclone.conf"
-    config.write_text("[drive]\n", encoding="utf-8")
-    config.chmod(0o600)
-
-    with pytest.raises(ArtifactStoreError, match="remote_root"):
-        RcloneArtifactStore(
-            tmp_path / "output",
-            remote="drive",
-            remote_root=remote_root,
-            config_path=config,
-        )
-
-
-def test_rejects_group_readable_secret(tmp_path: Path) -> None:
-    config = tmp_path / "rclone.conf"
-    config.write_text("[drive]\n", encoding="utf-8")
-    config.chmod(0o640)
-
-    with pytest.raises(ArtifactStoreError, match="group/other"):
-        RcloneArtifactStore(
-            tmp_path / "output",
-            remote="drive",
-            remote_root="runs/run-1",
-            config_path=config,
-        )

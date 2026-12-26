@@ -116,7 +116,7 @@ def _scene_receipt(store, archive):
     config = DirectAnnotationConfig(store.root / 'request.json', 'request', store.root / 'bundle.json', 'bundle',
         'stored_artifact', False, 'publication')
     people = make_people_config(store.root)
-    scene_receipt(store, config, 'request', archive, people=people)
+    scene_receipt(store, config, 'request', archive, people=people, settings={})
     return config, people
 
 
@@ -129,7 +129,7 @@ def test_publication_only_resume_rejects_incompatible_body_lineage(
     store, archive = _body_scene(_clip(structured_dataset), valid_scene_result, mode)
     config, people = _scene_receipt(store, archive)
     with pytest.raises(ValueError, match='body_parameters v2|features'):
-        saved_scene(store, config, 'request', people=people)
+        saved_scene(store, config, 'request', people=people, settings={})
 
 
 def test_current_body_publication_can_resume_and_reuse_without_inference(
@@ -139,7 +139,7 @@ def test_current_body_publication_can_resume_and_reuse_without_inference(
 
     store, archive = _body_scene(_clip(structured_dataset), valid_scene_result)
     config, people = _scene_receipt(store, archive)
-    recovered, receipt = saved_scene(store, config, 'request', people=people)
+    recovered, receipt = saved_scene(store, config, 'request', people=people, settings={})
     assert receipt['person_precision'] == {'dino_detector': 'fp32', 'vitpose': 'fp32'}
     assert recovered.num_frames == valid_scene_result.num_frames
     identity = {'schema': 'declared_component_pipeline_v1'}

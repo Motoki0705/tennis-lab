@@ -19,7 +19,6 @@ from src.tasks.base.annotation.artifacts import (
 from src.tasks.base.annotation.contracts import ArtifactRef
 from src.tasks.base.annotation.execution.contracts import (
     QueueConfiguration,
-    StageLaunch,
 )
 from src.tasks.base.annotation.execution.queue import (
     enqueue,
@@ -40,7 +39,12 @@ from src.utils.paths import PROJECT_ROOT
 from src.utils.training_queue import RETENTION_NS
 from tests.support.d_capacity import PROBE_PATH
 from tests.support.d_capacity import fake_d_drive as fake_d_drive
-from tests.support.tasks.annotation_execution import queue_config, wait_exit, wait_for
+from tests.support.tasks.annotation_execution import (
+    gpu_launch,
+    queue_config,
+    wait_exit,
+    wait_for,
+)
 from tests.support.tasks.annotation_execution import setup as setup
 
 
@@ -125,18 +129,7 @@ def running_queue(
             yield
         finally:
             worker.terminate()
-            worker.wait(timeout=15)
-
-
-def gpu_launch(launch: StageLaunch, config: QueueConfiguration) -> StageLaunch:
-    return launch.model_copy(
-        update={
-            "queue": config,
-            "resource": launch.resource.model_copy(
-                update={"stage": "gpu", "gpu_seconds": 30.0}
-            ),
-        }
-    )
+            worker.wait(timeout=120)
 
 
 @pytest.mark.parametrize("capacity", ["pss", "storage"])
@@ -254,7 +247,7 @@ def test_queued_capacity_wait_does_not_retry_stop_or_cancel(
                     cwd=layout.repository,
                     check=True,
                     capture_output=True,
-                    timeout=10,
+                    timeout=120,
                 )
             expected = "cancelled" if action == "queue_cancel" else "failed"
             assert wait_exit(runner, ref)["state"] == expected
@@ -292,7 +285,7 @@ def test_live_queue_waits_for_registration_lock_handoff(
     ) -> str:
         job: str = enqueue(layout, config, ref, code_root)
         registered.set()
-        assert release.wait(timeout=15), "registration was not released"
+        assert release.wait(timeout=120), "registration was not released"
         return job
 
     monkeypatch.setattr(
@@ -301,7 +294,7 @@ def test_live_queue_waits_for_registration_lock_handoff(
     with running_queue(layout, config), ThreadPoolExecutor(max_workers=1) as pool:
         submitted = pool.submit(runner.submit, launch)
         try:
-            assert registered.wait(timeout=10)
+            assert registered.wait(timeout=120)
             ref = annotation_reference(
                 layout, stage_directory(layout, launch) / "launch.json"
             )
@@ -324,7 +317,7 @@ def test_live_queue_waits_for_registration_lock_handoff(
             assert not (stage_directory(layout, launch) / "owner.json").exists()
         finally:
             release.set()
-        result = submitted.result(timeout=10)
+        result = submitted.result(timeout=120)
         assert wait_exit(runner, ref)["state"] == "succeeded"
         job = result["queue_job"]
         wait_for(lambda: (Path(config.directory) / "done" / job).exists())

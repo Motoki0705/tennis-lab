@@ -14,6 +14,8 @@ from typing import cast
 import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
+from PIL.GifImagePlugin import GifImageFile
+from PIL.PngImagePlugin import PngImageFile
 
 from src.synthetic_data_generation.alignment.contracts import (
     ALIGNMENT_SCHEMA,
@@ -170,8 +172,10 @@ def validate_publication_bundle_structure_only(
                 f"Artifact content digest changed: {record.file_name.value}"
             )
         with Image.open(path) as image:
-            expected_format = "GIF" if record.media_type == "image/gif" else "PNG"
-            if image.format != expected_format or image.size != (
+            expected_type: type[GifImageFile] | type[PngImageFile] = (
+                GifImageFile if record.media_type == "image/gif" else PngImageFile
+            )
+            if not isinstance(image, expected_type) or image.size != (
                 record.width,
                 record.height,
             ):
@@ -596,6 +600,8 @@ def _artifact_record(
     mapping: tuple[Mapping[str, object], ...],
 ) -> PublicationArtifactRecord:
     with Image.open(path) as image:
+        if not isinstance(image, (GifImageFile, PngImageFile)):
+            raise ValueError(f"Publication artifacts must be GIF or PNG: {path.name}")
         width, height = image.size
         frame_count = image.n_frames
     return PublicationArtifactRecord(

@@ -56,6 +56,16 @@ def data_condition(dm: CourtDetectionDataModule) -> dict[str, Any]:
                 "source_data_version": version["dataset_version"],
                 "selection_seed": input_layer.subsets["train"]["selection_seed"],
             }
+            if len(input_layer.sources) > 1:
+                identity["dataset_subset"]["additional_dataset_versions"] = [
+                    {
+                        "data_version": source.dataset_version["dataset_version"],
+                        "manifest_sha256": source.version_manifest_sha256,
+                        "method": source.dataset_version["method"],
+                        "generation_seed": source.dataset_version["generation_seed"],
+                    }
+                    for source in input_layer.sources[1:]
+                ]
             validation = input_layer.records("val")
             identity["synthetic_validation"] = {
                 "images": len(validation),

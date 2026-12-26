@@ -121,10 +121,24 @@ def score_views(project: HumanAnnotationProject) -> dict[str, dict[str, Any]]:
         score = entry.clip.score
         before = entry.position.count if entry.position is not None else None
         after = entry.after
+        incoming = (
+            entry.incoming
+            if entry.incoming is not None
+            and not match_over(match.rules, entry.incoming.count)
+            else None
+        )
         views[entry.clip.name] = {
-            "chain_available": not entry.chain_broken
-            and entry.incoming is not None
-            and not match_over(match.rules, entry.incoming.count),
+            "chain_available": not entry.chain_broken and incoming is not None,
+            # The count this clip starts from when it continues the previous one.
+            "incoming": (
+                {
+                    **count_to_dict(incoming.count),
+                    "points_label": format_points(match.rules, incoming.count),
+                    "server": incoming.server(match.rules),
+                }
+                if incoming is not None
+                else None
+            ),
             "chain_broken": entry.chain_broken,
             "discontinuous": before is not None
             and score is not None

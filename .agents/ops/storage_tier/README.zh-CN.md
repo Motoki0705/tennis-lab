@@ -52,6 +52,8 @@ D: 和 E: 的 `data/tennis_multiview/` 直属目录仅为 `matches/`。使用
 仅在 E: 保存的录像放在 E: 对应 checkout 路径下的 `archive/tennis-recordings/`，该归档位于 storage-tier 的扫描范围之外。
 
 `unmanaged_data_links` 在 [config.toml](config.toml) 中列出允许的 D: 到 E: 引用。
+`match_002` 及以后的比赛只在 E: 上保存视频。新增比赛时，先在 E: 创建其目录，在此声明并部署配置，
+然后在 D: 的 `matches/` 下创建 symlink。
 dataset、常驻和引用的边界彼此独立。
 
 已有引用必须为symlink，链接文本与 `Config.mirror / relative_path` 的**绝对路径完全一致**；
@@ -108,6 +110,7 @@ payload内容与atime、其他管理metadata、状态文件及目录均保持不
 两类只镜像、校验和取回，永不清理。E:的ckpt容器inode本身不交换、不删除；拒绝旧的整ckpt单位操作。
 
 已有根文件manifest时，hydrate/mirror/verify/index在发布或更新证据前，必须同时匹配E:的metadata与保存的SHA-256。
+仅link数和ctime不同，且全部SHA-256一致时可以接受。
 显式index也不能覆盖不一致的证据。迁移旧整ckpt manifest时，先校验其记录的直属文件子集。
 
 根文件只复制、哈希直属普通文件，再逐文件发布。旧版本和源端已移除文件保留在目标tier的
@@ -182,6 +185,7 @@ S=(tl storage-tier)
 报告 regular file 逻辑字节数、包含目录和 symlink 的分配量。类似 du，在每个顶层内按 inode 去重，不跟随链接目标或嵌套挂载。
 目录用 O_NOATIME 读取，计量失败明确报错，不视为零字节；这些资产仍不清理。`index --dry-run` 仅对所选 E: 单位计算哈希，
 报告字节数、文件数、tree digest 与 atime 保持结果。dry-run 不创建锁、manifest、目录、审计或副本。
+失败的单位和布局错误会在 JSON 报告之后再次输出到 stderr，因此 journal 末尾即可看到原因。
 退出码为 0=成功或保留、1=安全或校验失败、2=参数语法、78=未通过 `tl` 启动。E: 未挂载时 dry-run 也失败。
 
 迁移后执行 `activate`，建立本地 `.storage-tier/active.json`。未显式选择单位的实际日常 `cycle` 必须先激活。
@@ -274,9 +278,16 @@ namespace 身份始终记录为 `unverified`。`/proc/<pid>/ns/user` 也执行�
 
 镜像先计算 D: 全量 SHA-256，复制到新的 E: staging，再计算 staging 全量 SHA-256 并比较整个 tree。
 未记录的现有 E: 只有与 D: 完全一致才可采用。更新已记录镜像前必须确认旧 E: metadata 未变。
+在 E: 其他位置新增或删除 hardlink 只会改变文件的 link 数和 ctime，不会改变内容；新增后又删除时只剩 ctime 的变化。
+若差异仅限这两项，`cycle` 会重新哈希 E: 单位，仅当全部 SHA-256 与 manifest 一致时才更新记录的 metadata。
+审计事件 `mirror_links_rechecked` 保存前后的 link 数，`cycle --dry-run` 会同时显示随后的处理。
+`hydrate` 以同样的比较为条件接受该变化；`ckpt` 根文件始终计算哈希，因此所有命令都适用同一条件。
+其他任何差异都会失败，包括目录的 ctime。两边都有副本时，`verify <单位>` 会比较两者并重新记录结果。
 使用 Linux `RENAME_NOREPLACE` / `RENAME_EXCHANGE` 发布，manifest 以 atomic JSON 写入
 E:`<mirror-repo>/.storage-tier/manifests/`，保存两边的 SHA-256、size/mtime/ctime/device/inode。
 
+当 E: 文件在单位之外还有 hardlink 时，`cycle` 也保留 D:，因为通过该名称写入会改变仅存的副本；
+请删除该链接，或在知情的前提下运行 `evict <单位>`。
 只有全部 regular file 的 atime 至少 14 天未更新才可清理，空单位保留。删除前重新哈希 D:，
 确认 E: 全部 entry 及记录的 metadata 不变，将 D: 改为同父目录的隔离名，再检查后才删除。
 `ckpt/` 永不删除。已过期且有证据的单位在日常镜像更新证据**之前**校验，不能用重新镜像掩盖不一致。
@@ -405,6 +416,7 @@ TL_STORAGE_BOUNDARIES=all CUDA_VISIBLE_DEVICES= bash .agents/ops/pytest_locked.s
 |---|---|
 | 新建/更新镜像 | copy intent → stage副本 → 已校验copy intent → 发布rename → manifest → 完成receipt → 旧stage退役 |
 | hydrate | copy intent → stage副本 → 已校验copy intent → 发布rename → manifest → 完成receipt → 清除恢复marker |
+| 更新 E: link metadata | 按 manifest 校验 E: 全量哈希 → manifest → audit |
 | evict | prepared transaction → 隔离rename → 移动identity → 创建retained → 已校验计划 → entry claim/删除journal → 删除 → audit → 完成transaction → unlink transaction |
 | stage退役/清理 | 父发布receipt → prepared删除transaction → 创建retained → 已校验计划 → entry claim/删除 → audit → 完成transaction → unlink |
 | ckpt根文件 | prepared journal → 历史/副本 → 发布校验证据 → 逐文件交换/进度 → 旧文件归档/进度 → manifest → 完成journal → audit |
@@ -452,17 +464,17 @@ worktree 消失后持久 outputs 仍保留，仅由 storage_tier 的校验删除
 完成迁移并确认同 UID 进程可检查后再安装启用：
 
 ```bash
-spin ops install storage-tier --dry-run
-spin ops install storage-tier
-spin ops on storage-tier
-spin ops status storage-tier
-spin ops logs storage-tier --lines 100
-spin ops off storage-tier
+tl ops install storage-tier --dry-run
+tl ops install storage-tier
+tl ops on storage-tier
+tl ops status storage-tier
+tl ops logs storage-tier --lines 100
+tl ops off storage-tier
 ```
 
 user timer 每天 05:30 Asia/Tokyo 执行，jitter 最多 15 分钟。service 失败时，systemd 会触发 Windows Toast 通知。
 通知包含失败的 unit 名称和对应的 `journalctl --user -u` 命令。发送结果写入用户 journal，可用
-`spin ops logs storage-tier` 查看。[D: 容量检查](../d_capacity/README.md) 拒绝启动新任务时，cycle 仍可运行。
+`tl ops logs storage-tier` 查看。[D: 容量检查](../d_capacity/README.md) 拒绝启动新任务时，cycle 仍可运行。
 
 启用前检查执行用户的进程；其他 UID 按合意排除。
 不建立对 system mount unit 的顺序依赖，每次直接检查挂载。install 只链接 unit，启用是独立部署操作。

@@ -27,8 +27,11 @@ DOCS = [
     *(ROOT / ".agents/ops").glob("*/README*.md"),
     *(ROOT / ".agents/ops/storage_tier").glob("wsl-vhdx*.md"),
     *(SKILLS_DIR / "research-session").rglob("*.md"),
-    SKILLS_DIR / "training-queue/SKILL.md",
-    SKILLS_DIR / "tennis-colab/SKILL.md",
+    *(SKILLS_DIR / "training-queue").rglob("*.md"),
+    *(SKILLS_DIR / "tennis-colab").rglob("*.md"),
+    *(SKILLS_DIR / "tennis-drive").rglob("*.md"),
+    *(SKILLS_DIR / "tennis-meiji-ia").rglob("*.md"),
+    ROOT / "scripts/github_actions/README.md",
     ROOT / ".github/copilot-instructions.md",
     *(ROOT / ".github/agents").glob("*.md"),
 ]
@@ -58,11 +61,9 @@ def _slug(heading: str) -> str:
 
 
 def _anchors(path: Path) -> set[str]:
-    return {
-        _slug(line.lstrip("#"))
-        for line in _lines_outside_fences(path.read_text(encoding="utf-8"))
-        if line.startswith("#")
-    }
+    lines = _lines_outside_fences(path.read_text(encoding="utf-8"))
+    headings = {_slug(line.lstrip("#")) for line in lines if line.startswith("#")}
+    return headings | set(re.findall(r'<a id="([^"]+)"></a>', "\n".join(lines)))
 
 
 def _links(path: Path) -> list[tuple[str, str, str]]:
@@ -125,9 +126,22 @@ def test_skill_is_discoverable_from_both_agents(skill: Path) -> None:
     assert (claude_skills / name / "SKILL.md").samefile(skill)
 
 
-def test_common_lead_is_discoverable_without_a_local_skill() -> None:
-    for doc in (AGENTS_MD, AGENTS_README, SKILLS_DIR / "research-session/SKILL.md"):
-        assert "lead guide" in doc.read_text()
+def test_guidance_does_not_send_agents_to_the_retired_lead_workflow() -> None:
+    guides = {
+        *DOCS,
+        *SKILLS_DIR.rglob("*.md"),
+        *(ROOT / ".github/ISSUE_TEMPLATE").glob("*.md"),
+    }
+    command = re.compile(
+        r"lead-session|`lead[ `]|\blead (?:guide|list|start|work|review|gate|merge|finish)\b"
+    )
+    # The cleanup still honours assignments made before the retirement.
+    allowed = {ROOT / ".agents/ops/worktree_cleanup/README.md"}
+    found = {
+        str(doc.relative_to(ROOT)): command.findall(doc.read_text())
+        for doc in guides - allowed
+    }
+    assert not {doc: hits for doc, hits in found.items() if hits}
     assert not (SKILLS_DIR / "lead-session").exists()
 
 

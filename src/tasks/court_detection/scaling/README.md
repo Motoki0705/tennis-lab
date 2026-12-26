@@ -13,6 +13,11 @@ Output paths follow [task output conventions](../../OUTPUTS.md).
 without traversal), `source_manifest_sha256`, `selection_seed`, `split`
 (`train` or `val`) and ordered `samples: [{scene_id, sample_id}]` with raw IDs.
 Both files must reference the same complete scale publication and selection seed.
+`schema: court_dataset_subset_v2` additionally requires a nonempty
+`additional_sources: [{source_manifest, source_manifest_sha256}]`: complete
+publications under the same parent, for example views rendered between two training
+rounds. Samples may then come from any listed source. Both files must list the same
+sources, and a sample ID may exist in only one of them.
 The full pool is verified by the generator before selecting records. Unknown or
 duplicate IDs and train/validation trajectory overlap are errors. The original
 pool remains unchanged; selected validation records are remapped only in memory.
@@ -173,8 +178,7 @@ fallback between manifests, historical stores and scene owners.
 
 Enqueue the following command through the shared
 [training queue](../../../../.agents/skills/training-queue/SKILL.md); run it from
-the checkout containing the intended code. For a worktree, explicitly set
-`TRAINING_QUEUE_DIR` to the main repository's `.training_queue` when enqueuing.
+the checkout containing the intended code.
 Use absolute roots for remote/local workloads.
 
 ```bash

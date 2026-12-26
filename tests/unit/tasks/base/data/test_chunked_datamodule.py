@@ -1,8 +1,10 @@
-"""Unit tests for BaseChunkedDataModule chunk-rotation lifecycle."""
+"""Unit tests for the choice of the training chunk."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from torch.utils.data import Dataset
@@ -13,44 +15,30 @@ from src.utils.configuration import MissingConfigurationKeyError
 pytestmark = pytest.mark.unit
 
 
-class _FakeChunk:
-    def __init__(self, chunk_id: int) -> None:
-        self.chunk_id = chunk_id
-        self.path = Path(f"/chunks/scene_{chunk_id}")
-
-
 class _FakeChunkManager:
-    """Records start/stop/mark_used and serves chunks in sequence."""
+    """Serves every chunk at once and records what was asked."""
 
     def __init__(self) -> None:
-        self.started = False
-        self.stopped = False
         self.used: list[int] = []
-        self._next = 0
+        self.stopped = False
 
-    def start(self) -> None:
-        self.started = True
+    def use(self, number: int) -> Path:
+        self.used.append(number)
+        return Path(f"/chunks/chunk_{number}")
 
     def stop(self) -> None:
         self.stopped = True
 
-    def mark_used(self, chunk_id: int) -> None:
-        self.used.append(chunk_id)
-
-    def wait_for_ready_chunk(self):
-        chunk = _FakeChunk(self._next)
-        self._next += 1
-        return chunk
-
 
 class _DummyDataset(Dataset):
-    def __init__(self, scene_dir) -> None:
+    def __init__(self, scene_dir: Path, seed: int) -> None:
         self.scene_dir = scene_dir
+        self.seed = seed
 
     def __len__(self) -> int:
-        return 1
+        return 2
 
-    def __getitem__(self, idx):
+    def __getitem__(self, idx: int) -> int:
         return idx
 
     def seed_worker(self, *, worker_seed: int, worker_id: int) -> None:
@@ -58,17 +46,23 @@ class _DummyDataset(Dataset):
 
 
 class _DM(BaseChunkedDataModule):
-    def _build_collate_fn(self):
+    def __init__(self, config: object) -> None:
+        super().__init__(config)
+        self.read_splits: list[str] = []
+
+    def _build_collate_fn(self) -> None:
         return None
 
-    def _build_dataset(self, scene_dir, split_file, augment, seed=None):
-        del split_file, augment, seed
-        return _DummyDataset(scene_dir)
+    def _build_dataset(self, scene_dir: Path, split_file: str, augment: bool, seed: int | None = None) -> Any:
+        del augment
+        assert seed is not None
+        self.read_splits.append(split_file)
+        return _DummyDataset(scene_dir, seed)
 
     def _dataset_name(self) -> str:
         return "dummy"
 
-    def _build_chunk_manager(self):
+    def _build_chunk_manager(self) -> Any:
         return _FakeChunkManager()
 
 
@@ -140,62 +134,55 @@ def test_chunk_config_rejects_missing_contract() -> None:
         _DM({})
 
 
-def test_epoch_end_rotates_after_epochs_per_chunk(tmp_path: Path) -> None:
+@pytest.fixture
+def data(tmp_path: Path) -> _DM:
     root = tmp_path / "scenes"
     root.mkdir()
-    for s in ("train", "val", "test"):
-        (root / f"{s}.txt").write_text("scene_0000\n", encoding="utf-8")
-
-    dm = _DM(_config(root, epochs_per_chunk=2))
-    dm.setup("fit")
-    assert dm.chunk_manager.started is True  # type: ignore[union-attr]
-    assert dm._current_chunk_id == 0
-    assert dm._epochs_on_current_chunk == 0
-
-    # epoch 1: counter 1 < 2 -> keep the initial generated chunk
-    dm.on_train_epoch_end()
-    assert dm._current_chunk_id == 0
-    assert dm._epochs_on_current_chunk == 1
-
-    # epoch 2: counter 2 >= 2 -> rotate and retire the initial chunk
-    dm.on_train_epoch_end()
-    assert dm._current_chunk_id == 1
-    assert dm._epochs_on_current_chunk == 0
-    assert dm.chunk_manager.used == [0]  # type: ignore[union-attr]
-
-    # next two epochs -> rotate again, marking the old chunk used
-    dm.on_train_epoch_end()
-    dm.on_train_epoch_end()
-    assert dm._current_chunk_id == 2
-    assert dm.chunk_manager.used == [0, 1]  # type: ignore[union-attr]
+    for split in ("train", "val"):
+        (root / f"{split}.txt").write_text("scene_0000\n", encoding="utf-8")
+    module = _DM(_config(root, epochs_per_chunk=2))
+    module.setup("fit")
+    return module
 
 
-def test_teardown_stops_manager(tmp_path: Path) -> None:
-    root = tmp_path / "scenes"
-    root.mkdir()
-    for s in ("train", "val", "test"):
-        (root / f"{s}.txt").write_text("scene_0000\n", encoding="utf-8")
-    dm = _DM(_config(root))
-    dm.setup("fit")
-    manager = dm.chunk_manager
-    dm.teardown("fit")
-    assert manager.stopped is True  # type: ignore[union-attr]
-    assert dm.chunk_manager is None
+def _train_dataset(data: _DM, epoch: int) -> _DummyDataset:
+    data.trainer = SimpleNamespace(current_epoch=epoch)  # type: ignore[assignment]
+    dataset = data.train_dataloader().dataset
+    assert isinstance(dataset, _DummyDataset)
+    return dataset
 
 
-def test_load_next_chunk_raises_when_none(tmp_path: Path) -> None:
-    class _NoneManager(_FakeChunkManager):
-        def wait_for_ready_chunk(self):
-            return None
+def test_the_epoch_decides_the_chunk(data: _DM) -> None:
+    datasets = [_train_dataset(data, epoch) for epoch in range(5)]
 
-    class _DMNone(_DM):
-        def _build_chunk_manager(self):
-            return _NoneManager()
+    assert [dataset.scene_dir.name for dataset in datasets] == ["chunk_0", "chunk_0", "chunk_1", "chunk_1", "chunk_2"]
+    # Two epochs share one dataset, whose random stream then continues.
+    assert datasets[0] is datasets[1] and datasets[2] is datasets[3]
+    assert len({dataset.seed for dataset in datasets}) == 3
+    assert data.chunk_manager.used == [0, 1, 2]  # type: ignore[union-attr]
 
-    root = tmp_path / "scenes"
-    root.mkdir()
-    for s in ("train", "val", "test"):
-        (root / f"{s}.txt").write_text("scene_0000\n", encoding="utf-8")
-    dm = _DMNone(_config(root))
-    with pytest.raises(RuntimeError, match="no ready chunk"):
-        dm.setup("fit")
+
+def test_a_resumed_run_starts_with_the_chunk_of_its_epoch(data: _DM) -> None:
+    assert _train_dataset(data, epoch=7).scene_dir.name == "chunk_3"
+    assert data.chunk_manager.used == [3]  # type: ignore[union-attr]
+
+
+def test_the_fixed_train_split_is_never_read(data: _DM) -> None:
+    assert data.read_splits == ["val.txt"]
+    assert data.train_dataset is None
+    assert data.val_dataset is not None
+
+
+def test_a_checkpoint_without_its_chunk_is_refused(data: _DM) -> None:
+    with pytest.raises(ValueError, match="does not name its training chunk"):
+        data.load_state_dict({"loader_rng": {}, "dataset_rng": {}})
+
+
+def test_teardown_stops_the_generation(data: _DM) -> None:
+    _train_dataset(data, epoch=0)
+    manager: Any = data.chunk_manager
+
+    data.teardown("fit")
+
+    assert manager.stopped is True
+    assert data.chunk_manager is None

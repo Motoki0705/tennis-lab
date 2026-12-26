@@ -92,7 +92,17 @@ def main() -> int:
             code, report = engine.run(
                 args.command, getattr(args, "units", []), dry_run=dry_run
             )
-        print(json.dumps(report, ensure_ascii=True, indent=2))
+        print(json.dumps(report, ensure_ascii=True, indent=2), flush=True)
+        # Repeat failures last: the journal of the daily service ends with the reasons.
+        if "error" in report:
+            for error in (*report.get("layout_errors", []), report["error"]):
+                print(f"storage-tier: {error}", file=sys.stderr)
+        for result in report.get("results", []):
+            if result.get("action") == "failed":
+                print(
+                    f"storage-tier: failed {result['unit']}: {result['error']}",
+                    file=sys.stderr,
+                )
         return code
     except (OSError, ValueError, KeyError, TypeError, StorageError) as exc:
         references = (

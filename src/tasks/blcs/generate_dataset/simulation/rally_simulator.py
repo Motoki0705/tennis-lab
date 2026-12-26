@@ -1,7 +1,7 @@
 """Rally simulator for BLCS - Multi-shot rally simulation.
 
 Generates rally sequences by chaining multiple shots:
-- Optional serve as first shot
+- Optional serve as first shot: a toss, then a launch solved for drawn speed and spin
 - Return shots: volley (no bounce), normal (1st-2nd bounce), or late (2nd-3rd bounce)
 - Rally termination on net hit, out-of-bounds, or max rallies
 - No retry loop: each shot is simulated once with targeted velocity
@@ -37,6 +37,7 @@ from src.tasks.blcs.generate_dataset.simulation.net_contact import (
 from src.tasks.blcs.generate_dataset.simulation.targeted_velocity_sampler import (
     TargetedVelocityConfig,
     TargetedVelocitySampler,
+    sample_uniform,
 )
 from src.utils.schema.court import HALF_LENGTH
 
@@ -87,11 +88,16 @@ class RallyConfig:
 
     # --- Serve ---
     serve_probability: float
-    serve_z_range: tuple[float, float]
+    # Contact point (m): distance from the centre mark on the side facing the
+    # service box diagonally, distance behind the baseline (negative: inside the
+    # court) and height. The launch ranges belong to TargetedVelocityConfig.
+    serve_contact_x_range: tuple[float, float]
+    serve_contact_behind_baseline_range: tuple[float, float]
+    serve_contact_z_range: tuple[float, float]
+    toss_release_z_range: tuple[float, float]
     toss_vz_range: tuple[float, float]
     toss_xy_noise_range: tuple[float, float]
     toss_max_frames: int
-    toss_z0_tolerance: float
 
     # --- Volley / multi-bounce ---
     volley_probability: float
@@ -172,6 +178,8 @@ class RallyResult:
     sim_fps: int
     # Every discontinuity of the concatenated simulation samples, in order.
     physics_events: list[PhysicsEvent]
+    # Draws until the opening serve was legal (None: no opening serve).
+    serve_draws: int | None = None
 
 
 @dataclass
@@ -209,6 +217,7 @@ class InitialConditionResult:
     pre_positions_sim: list[Tensor]
     pre_velocities_sim: list[Tensor]
     serve_target_cell: int | None = None
+    serve_draws: int | None = None
 
 
 class RallySimulator:
@@ -284,113 +293,92 @@ class RallySimulator:
             pre_velocities_sim=[],
         )
 
-    def _sample_serve_start_position(self, from_side: str) -> Tensor:
-        """Sample toss start position behind the baseline."""
+    def _sample_serve_contact_xy(self, from_side: str, target_cell: int) -> Tensor:
+        """Sample where the serve is struck, diagonally opposite its service box."""
         cfg = self.rally_config
-        baseline_y = HALF_LENGTH if from_side == "far" else -HALF_LENGTH
-        x = (torch.rand(1).item() - 0.5) * 2.0
-        behind = 0.5 + torch.rand(1).item() * 1.0
-        y = baseline_y + behind if from_side == "far" else baseline_y - behind
-        z = cfg.serve_z_range[0] + torch.rand(1).item() * (
-            cfg.serve_z_range[1] - cfg.serve_z_range[0]
-        )
-        return torch.tensor([x, y, z], device=self.device)
+        target_side = "far" if from_side == "near" else "near"
+        box = self.cell_manager.cell_id_to_bounds(target_cell, target_side)
+        away_from_box = -1.0 if box.x_min + box.x_max > 0 else 1.0
+        x = away_from_box * sample_uniform(cfg.serve_contact_x_range)
+        y = HALF_LENGTH + sample_uniform(cfg.serve_contact_behind_baseline_range)
+        return torch.tensor([x, y if from_side == "far" else -y], device=self.device)
 
     def _sample_serve_target_cell(self) -> int:
         """Sample target service box cell ID (0: deuce, 1: ad)."""
         return 0 if torch.rand(1).item() < 0.5 else 1
 
     def _simulate_toss_until_contact(
-        self,
-        from_side: str,
-    ) -> tuple[list[Tensor], list[Tensor], Tensor]:
-        """Simulate toss and sample contact point on descending phase.
+        self, contact_xy: Tensor
+    ) -> tuple[list[Tensor], list[Tensor]]:
+        """Simulate a toss up to the racket contact, which is its last sample.
 
-        The contact is sampled from [apex, first return to initial toss height].
+        The contact is drawn among the samples of the descent whose height lies
+        in ``serve_contact_z_range``. The toss is flown once to learn how far it
+        drifts and again from the release point that brings it to ``contact_xy``.
         """
         cfg = self.rally_config
-        position = self._sample_serve_start_position(from_side)
-        z0 = float(position[2].item())
-        vx = cfg.toss_xy_noise_range[0] + torch.rand(1).item() * (
-            cfg.toss_xy_noise_range[1] - cfg.toss_xy_noise_range[0]
-        )
-        vy = cfg.toss_xy_noise_range[0] + torch.rand(1).item() * (
-            cfg.toss_xy_noise_range[1] - cfg.toss_xy_noise_range[0]
-        )
-        vz = cfg.toss_vz_range[0] + torch.rand(1).item() * (
-            cfg.toss_vz_range[1] - cfg.toss_vz_range[0]
-        )
-        state = BallState(
-            position=position,
-            velocity=torch.tensor([vx, vy, vz], device=self.device),
-            spin=torch.zeros(3, device=self.device),
+        low, high = cfg.serve_contact_z_range
+        release_z = sample_uniform(cfg.toss_release_z_range)
+        velocity = torch.tensor(
+            [
+                sample_uniform(cfg.toss_xy_noise_range),
+                sample_uniform(cfg.toss_xy_noise_range),
+                sample_uniform(cfg.toss_vz_range),
+            ],
+            device=self.device,
         )
 
-        positions: list[Tensor] = [state.position.clone()]
-        velocities: list[Tensor] = [state.velocity.clone()]
-        apex_idx = 0
-        return_idx = len(positions) - 1
+        def fly(release_xy: Tensor) -> list[BallState]:
+            release = torch.cat([release_xy, release_xy.new_tensor([release_z])])
+            states = [BallState(release, velocity, torch.zeros_like(velocity))]
+            while len(states) < cfg.toss_max_frames:
+                state = self.physics.step(states[-1])
+                if state.velocity[2] < 0 and state.position[2] < low:
+                    return states
+                states.append(state)
+            raise RuntimeError(
+                f"The serve toss did not fall below {low} m within "
+                f"toss_max_frames={cfg.toss_max_frames}: release_z={release_z}, "
+                f"velocity={velocity.tolist()}."
+            )
 
-        for _ in range(max(1, int(cfg.toss_max_frames)) - 1):
-            prev_vz = float(state.velocity[2].item())
-            state = self.physics.step(state)
-            positions.append(state.position.clone())
-            velocities.append(state.velocity.clone())
-
-            if (
-                prev_vz > 0.0
-                and float(state.velocity[2].item()) <= 0.0
-                and apex_idx == 0
-            ):
-                apex_idx = len(positions) - 1
-
-            if (
-                apex_idx > 0
-                and float(state.position[2].item()) <= z0 + cfg.toss_z0_tolerance
-            ):
-                return_idx = len(positions) - 1
-                break
-            return_idx = len(positions) - 1
-
-        if apex_idx <= 0:
-            apex_idx = min(1, len(positions) - 1)
-        if return_idx < apex_idx:
-            return_idx = apex_idx
-
-        span = return_idx - apex_idx + 1
-        contact_idx = apex_idx + int(torch.randint(0, span, (1,)).item())
-        contact_pos = positions[contact_idx].clone()
-
-        return (
-            positions[: contact_idx + 1],
-            velocities[: contact_idx + 1],
-            contact_pos,
-        )
+        toss = fly(torch.zeros_like(contact_xy))
+        contacts = [
+            index
+            for index, state in enumerate(toss)
+            if state.velocity[2] < 0 and state.position[2] <= high
+        ]
+        if not contacts:
+            raise RuntimeError(
+                f"The serve toss never falls through {low}-{high} m: "
+                f"release_z={release_z}, velocity={velocity.tolist()}."
+            )
+        contact = contacts[int(torch.randint(len(contacts), (1,)).item())]
+        toss = fly(contact_xy - toss[contact].position[:2])[: contact + 1]
+        return [state.position for state in toss], [state.velocity for state in toss]
 
     def _sample_serve_with_toss(self, from_side: str) -> InitialConditionResult:
         """Sample serve by generating toss first, then serve initial state."""
-        toss_positions, toss_velocities, contact_pos = (
-            self._simulate_toss_until_contact(from_side=from_side)
-        )
         target_side = "far" if from_side == "near" else "near"
         target_cell = self._sample_serve_target_cell()
-
-        spin = self._sample_spin()
-        velocity = self.targeted_velocity_sampler.sample_velocity_for_serve(
+        toss_positions, toss_velocities = self._simulate_toss_until_contact(
+            self._sample_serve_contact_xy(from_side, target_cell)
+        )
+        contact_pos = toss_positions[-1].clone()
+        serve = self.targeted_velocity_sampler.sample_serve(
             start_pos=contact_pos,
             target_cell=target_cell,
             target_side=target_side,
-            from_side=from_side,
             physics=self.physics,
-            spin=spin,
         )
-        initial_state = BallState(position=contact_pos, velocity=velocity, spin=spin)
-
         return InitialConditionResult(
-            initial_state=initial_state,
+            initial_state=BallState(
+                position=contact_pos, velocity=serve.velocity, spin=serve.spin
+            ),
             pre_positions_sim=toss_positions,
             pre_velocities_sim=toss_velocities,
             serve_target_cell=target_cell,
+            serve_draws=serve.draws,
         )
 
     def _sample_spin(self) -> Tensor:
@@ -438,10 +426,8 @@ class RallySimulator:
             state = self.physics.step(state)
 
             if bounce_count == 0 and t_net_sim < 0:
-                hit_net, pos_at_net = self.physics.check_net_collision(
-                    prev_pos, state.position
-                )
-                if hit_net:
+                pos_at_net = swept_net_contact(prev_pos, state.position, self.physics)
+                if pos_at_net is not None:
                     t_net_sim = frame + 1
                     net_pos = pos_at_net
                     hit_net_before_bounce = True
@@ -744,7 +730,7 @@ class RallySimulator:
         max_frames: int,
         max_bounces: int = 3,
         *,
-        swept_net: bool = False,
+        aimed_at_net: bool = False,
     ) -> dict:
         """Simulate a single shot within a rally.
 
@@ -791,16 +777,8 @@ class RallySimulator:
 
             # Check net collision
             if bounce_count == 0 and t_net_sim < 0:
-                if swept_net:
-                    pos_at_net = swept_net_contact(
-                        prev_pos, state.position, self.physics
-                    )
-                    hit_net = pos_at_net is not None
-                else:
-                    hit_net, pos_at_net = self.physics.check_net_collision(
-                        prev_pos, state.position
-                    )
-                if hit_net:
+                pos_at_net = swept_net_contact(prev_pos, state.position, self.physics)
+                if pos_at_net is not None:
                     t_net_sim = frame + 1
                     hit_net_before_bounce = True
                     before = state
@@ -847,10 +825,10 @@ class RallySimulator:
             trajectory_sim.append(state.position.clone())
             velocities_sim.append(state.velocity.clone())
 
-        if swept_net and not hit_net_before_bounce:
+        if aimed_at_net and not hit_net_before_bounce:
             raise NetContactProposalRejected("The aimed shot missed the net")
         if (
-            swept_net
+            aimed_at_net
             and bounce1_pos is not None
             and self.cell_manager.is_position_on_side(bounce1_pos, target_side)
             and not self.cell_manager.is_position_in_cell_grid(bounce1_pos, target_side)
@@ -929,6 +907,7 @@ class RallySimulator:
         state_before_hit: BallState | None = None
         end_reason = RallyEndReason.ONGOING
         winner_side: str | None = None
+        serve_draws: int | None = None
 
         # Decide if first shot is a serve
         is_serve = (
@@ -950,6 +929,7 @@ class RallySimulator:
                         from_side=current_side,
                         shot_type=ShotType.SERVE,
                     )
+                    serve_draws = init_result.serve_draws
                     toss = BallState(
                         position=init_result.pre_positions_sim[0],
                         velocity=init_result.pre_velocities_sim[0],
@@ -996,7 +976,7 @@ class RallySimulator:
                 from_side=current_side,
                 max_frames=cfg.max_total_frames - total_sim_frames,
                 max_bounces=3,
-                swept_net=contact_at(rally_count) is not None,
+                aimed_at_net=contact_at(rally_count) is not None,
             )
 
             # --- Decide return type ---
@@ -1171,6 +1151,7 @@ class RallySimulator:
                 fps_out=cfg.output_fps,
                 sim_fps=cfg.sim_fps,
                 physics_events=physics_events,
+                serve_draws=serve_draws,
             )
 
         trajectory_sim = torch.stack(all_positions_sim, dim=0)
@@ -1194,6 +1175,7 @@ class RallySimulator:
             fps_out=cfg.output_fps,
             sim_fps=cfg.sim_fps,
             physics_events=physics_events,
+            serve_draws=serve_draws,
         )
 
     def _convert_time(self, t_sim: int, downsample: int, offset: int) -> int:

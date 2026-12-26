@@ -26,12 +26,6 @@ function checkShare({ n, m }: Share): void {
   }
 }
 
-/** The ratio when the population is large enough to show one, otherwise null. */
-export function shareRatio(share: Share): number | null {
-  checkShare(share);
-  return share.n >= SMALL_SAMPLE ? share.m / share.n : null;
-}
-
 /** "34%" from ten items on, "8本中3本" below, null for none. */
 export function shareText(share: Share, unit: CountUnit): ShareText | null {
   checkShare(share);
@@ -39,11 +33,6 @@ export function shareText(share: Share, unit: CountUnit): ShareText | null {
   if (share.n < SMALL_SAMPLE) return { kind: "count", text: `${share.n}${unit}中${share.m}${unit}` };
   const value = share.m / share.n;
   return { kind: "percent", text: `${Math.round(value * 100)}%`, value };
-}
-
-/** The population written out, e.g. "35本". */
-export function countText(n: number, unit: CountUnit): string {
-  return `${n}${unit}`;
 }
 
 /** `a` is at least `points` percentage points above `b`, compared in integers so a boundary is exact. */

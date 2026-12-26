@@ -1,5 +1,6 @@
 """Exercise the queued CPU script locally, without LSF or external storage."""
 
+import importlib
 import json
 import os
 import shlex
@@ -13,6 +14,7 @@ ENTRY = (
     Path(__file__).resolve().parents[4]
     / "src/tasks/mono_scene_fm/scripts/meiji/save_features.sh"
 )
+DRIVE = ".agents/skills/tennis-drive/scripts/drive.py"
 VERSION = "m001-dinov3-l-v1"
 SHA = "a" * 64
 
@@ -132,8 +134,17 @@ if [[ -n $FAIL && $* == *"$FAIL"* ]]; then exit 17; fi""",
         return
     share = f"/hpc_share/worker/data/mono_scene_fm_features/{VERSION}"
     transfer = "-m src.tasks.mono_scene_fm.features.transfer --data /hpc_share/worker/data/4891-match001-v1"
-    assert (tmp_path / "calls").read_text().splitlines() == [
+    made = (tmp_path / "calls").read_text().splitlines()
+    assert made == [
         f"{transfer} copy-features all /var/tmp/worker/mono_scene_fm_features/{VERSION} {share} {SHA}",
         f"{transfer} verify-features {share} {SHA}",
-        f".agents/skills/tennis-drive/scripts/drive.py --timeout-seconds 14400 upload {share} outputs/mono_scene_fm/features/{VERSION} --verify",
+        f"{DRIVE} upload {share} outputs/mono_scene_fm/features/{VERSION}",
     ][:calls]
+
+
+def test_the_drive_tool_knows_the_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, _, rest = ENTRY.read_text().partition(f"python {DRIVE} ")
+    words = shlex.split(rest.split("\nJOB\n")[0].replace("\\\n", " "))
+    monkeypatch.syspath_prepend(str(ENTRY.parents[5] / DRIVE).removesuffix("/drive.py"))
+    args = importlib.import_module("drive").build_parser().parse_args(words)
+    assert (args.command, args.source) == ("upload", "$share")

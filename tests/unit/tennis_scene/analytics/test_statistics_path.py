@@ -12,8 +12,9 @@ from src.tennis_scene.analytics.facts.statistics_reading import practical_source
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
-from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
+from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_cells import Cell
 from src.tennis_scene.analytics.statistics_endings import estimate_endings
 from src.tennis_scene.analytics.statistics_inputs import Contact, statistics_input
 from src.tennis_scene.analytics.statistics_play import PlayGeometry
@@ -560,6 +561,24 @@ def test_unlanded_failures_count_in_shot_rates_only(reason: str, failure: str, n
     assert _team(cells, "shot.terminal_error_rate", "B").record.value == 1
     landing = _team(cells, "conditional.landing_geometry_out_rate", "B", landing_lane="left")
     assert not landing.unknown_by_reason and landing.record.excluded_by_reason[reason] == 1
+
+
+@pytest.mark.parametrize(("reason", "failure"), [("net_stopped", "net_error"), ("self_court_bounce", "other")])
+@pytest.mark.parametrize("across_the_net", [False, True])
+def test_only_a_contact_across_the_net_overrules_an_observed_failure(
+    reason: str, failure: str, across_the_net: bool,
+) -> None:
+    fixture = _open_serve()
+    [point] = fixture.tables["points"]
+    failed = fixture.event(point, 40, "groundstroke_forehand", 1)
+    fixture.attribute_to(failed, "B")
+    fixture.geometry(failed, landing_result="not_applicable", landing_missing_reason=reason,
+                     quality_json={"landing_region": "opponent_half"})
+    following = fixture.event(point, 55, "volley_forehand", -1 if across_the_net else 1)
+    fixture.attribute_to(following, "A" if across_the_net else "B")
+    data, _ = aggregate_statistics(fixture.tables, input_policy=BEST, generation="best")
+    [shot] = [contact for contact in data.contacts if contact.id == failed["id"]]
+    assert shot.immediate == ("legal" if across_the_net else failure)
 
 
 @pytest.mark.parametrize(("x", "expected"), [(-1.35, "in"), (1.35, "fault")])

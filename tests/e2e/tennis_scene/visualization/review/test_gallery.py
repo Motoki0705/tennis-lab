@@ -10,6 +10,7 @@ from src.tennis_scene.pipeline.contracts import (
     STANDARD_COMPONENTS,
 )
 from src.tennis_scene.visualization.review.gallery import RENDERERS, Review
+from src.tennis_scene.visualization.review.rendering import COMPONENTS
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
@@ -24,10 +25,8 @@ def test_gallery_renders_every_declared_component_without_writing_the_store(tmp_
     assert runner is not None
     # Every renderer understands exactly what its component declares.
     for name, node in runner.nodes.items():
-        schema, version, _ = RENDERERS[name.split("/")[0]]
-        versions = (version,) if isinstance(version, int) else version
-        assert schema == node.io.output_schema and node.io.version in versions, name
-    assert set(RENDERERS) == set(STANDARD_COMPONENTS)
+        assert node.io.version in RENDERERS[name.split("/")[0]][node.io.output_schema][0], name
+    assert set(RENDERERS) == set(COMPONENTS)
 
     monkeypatch.setattr(Review, "frame", lambda self, camera, index: np.zeros((720, 1280, 3), np.uint8))
     monkeypatch.setattr("src.tennis_scene.visualization.review.snapshot.probe_video_info", lambda _: VideoInfo(30., 1280, 720, 24))

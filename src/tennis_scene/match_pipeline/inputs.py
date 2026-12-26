@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,7 +15,6 @@ from src.tennis_scene.evaluation.match import EvaluationSplits, MatchEvaluationS
 from src.tennis_scene.human_annotation.export import (
     ClipExportPlan,
     ExportSettings,
-    encode_clip,
     plan_clip_export,
     publish_export,
     verify_existing_export,
@@ -25,10 +25,11 @@ from src.tennis_scene.human_annotation.storage import (
     save_annotation,
 )
 from src.tennis_scene.match_layout import MatchLayout
-from src.utils.checksum import dual_sha256
+from src.utils.checksum import dual_sha256, hash_files
 from src.utils.io import sync_directory, write_json_atomic
 from src.utils.video import probe_video_info
 
+from .clip_encoder import ClipEncoder
 from .progress import StageResult
 
 
@@ -83,15 +84,43 @@ def input_snapshot(
     raw = tuple(
         p for p in sorted(layout.raw_dir.rglob("*")) if not p.is_dir() or p.is_symlink()
     )
-    files = {}
-    for path in (*layout.annotation_files, *raw):
-        relative = layout.relative(path)
+    # The calibration decides what the clips show, so it is an input like the videos.
+    calibration = layout.camera_calibration_json
+    optional = (calibration,) if calibration.exists() else ()
+    inputs = {
+        path: layout.relative(path)
+        for path in (*layout.annotation_files, *optional, *raw)
+    }
+    for path, relative in inputs.items():
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"Match input must be a regular file: {relative}")
-        files[relative] = dual_sha256(path)
+    digests = hash_files(inputs)
+    files = {relative: digests[path] for path, relative in inputs.items()}
     if load_annotation(layout)[1] != annotation_digest:
         raise ValueError("Human annotations changed during match registration")
     return project, files
+
+
+def copy_verified(
+    path: Path, destination: Path, digest: str, output: MatchLayout
+) -> None:
+    """Copy one file of a match and require its registered checksum."""
+    relative = output.relative(destination)
+    if not destination.exists():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".copy-", dir=output.root.parent) as staging:
+            temporary = Path(staging) / destination.name
+            shutil.copyfile(path, temporary)
+            if hash_files([temporary])[temporary] != digest:
+                raise ValueError(
+                    f"Match file differs from its registered checksum: {relative}"
+                )
+            with temporary.open("rb") as stream:
+                os.fsync(stream.fileno())
+            temporary.replace(destination)
+            sync_directory(destination.parent)
+    elif hash_files([destination])[destination] != digest:
+        raise ValueError(f"Copied match input changed: {relative}")
 
 
 def prepare_inputs(
@@ -100,24 +129,19 @@ def prepare_inputs(
     project: HumanAnnotationProject,
     files: dict[str, str],
 ) -> StageResult:
-    for relative, digest in files.items():
-        if not relative.startswith("raw/"):
-            continue
-        destination = output.root / relative
-        output.relative(destination)
-        if not destination.exists():
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(prefix=".copy-", dir=output.root.parent) as staging:
-                temporary = Path(staging) / destination.name
-                shutil.copyfile(source.root / relative, temporary)
-                if dual_sha256(temporary) != digest:
-                    raise ValueError(f"Match input changed while copying: {relative}")
-                with temporary.open("rb") as stream:
-                    os.fsync(stream.fileno())
-                temporary.replace(destination)
-                sync_directory(destination.parent)
-        elif dual_sha256(destination) != digest:
-            raise ValueError(f"Copied match input changed: {relative}")
+    calibration = output.relative(output.camera_calibration_json)
+    copied = {
+        output.root / relative: digest
+        for relative, digest in files.items()
+        if relative.startswith("raw/") or relative == calibration
+    }
+
+    def copy(destination: Path) -> None:
+        original = source.root / output.relative(destination)
+        copy_verified(original, destination, copied[destination], output)
+
+    with ThreadPoolExecutor(4) as threads:
+        list(threads.map(copy, copied))
 
     remapped = replace(
         project,
@@ -141,20 +165,19 @@ def prepare_inputs(
             },
         )
     output.evaluation_dir.mkdir(exist_ok=True)
-    splits = MatchEvaluationSplits(
-        schema_version=1,
-        match_id=output.match_id,
-        splits=EvaluationSplits(
-            train=[], val=[], test=[clip.clip_key for clip in project.clips]
-        ),
-    )
-    write_json_atomic(output.evaluation_splits_json, splits.model_dump(mode="json"))
-    return StageResult(
-        (
-            *output.annotation_files,
-            output.evaluation_splits_json,
-            *(output.root / p for p in files if p.startswith("raw/")),
+    # A rebuild carries the splits and the review of the published match over first.
+    if not output.evaluation_splits_json.exists():
+        splits = MatchEvaluationSplits(
+            schema_version=1,
+            match_id=output.match_id,
+            splits=EvaluationSplits(
+                train=[], val=[], test=[clip.clip_key for clip in project.clips]
+            ),
         )
+        write_json_atomic(output.evaluation_splits_json, splits.model_dump(mode="json"))
+    return StageResult(
+        (*output.annotation_files, output.evaluation_splits_json, *copied),
+        digests=copied,
     )
 
 
@@ -172,10 +195,12 @@ def export_media(
     plan: ClipExportPlan,
     settings: ExportSettings,
     workspace: Path,
+    encode: ClipEncoder,
 ) -> StageResult:
     # Publish the export receipt before the rename to identify completed media on retry.
     pin = workspace / f"{plan.clip_name}.json"
     destination = plan.layout.clip_dir(plan.clip_name)
+    media: dict[str, str]
     if verify_existing_export(plan, settings):
         if not pin.is_file():
             raise ValueError(
@@ -189,15 +214,13 @@ def export_media(
     else:
         with TemporaryDirectory(prefix=".clip-", dir=workspace) as staging:
             directory = Path(staging)
-            encode_clip(plan, directory, crf=settings.crf)
-            write_json_atomic(
-                pin,
-                {
-                    path.relative_to(directory).as_posix(): dual_sha256(path)
-                    for path in sorted(directory.rglob("*"))
-                    if path.is_file()
-                },
-            )
+            encode(plan, directory, crf=settings.crf)
+            media = {
+                path.relative_to(directory).as_posix(): dual_sha256(path)
+                for path in sorted(directory.rglob("*"))
+                if path.is_file()
+            }
+            write_json_atomic(pin, media)
             publish_export(directory, plan, overwrite=False)
     return StageResult(
         (
@@ -207,5 +230,6 @@ def export_media(
                 plan.layout.clip_video(plan.clip_name, camera.camera_id)
                 for camera in plan.cameras
             ),
-        )
+        ),
+        digests={destination / name: digest for name, digest in media.items()},
     )

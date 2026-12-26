@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 import sys
 from contextlib import nullcontext
 from dataclasses import asdict, replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 from omegaconf import OmegaConf
 
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
@@ -23,6 +26,7 @@ from src.tennis_scene.multiview_scene.publication import (
     open_legacy_store,
     read_pointers,
 )
+from src.tennis_scene.multiview_scene.report import completion
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.orchestration.clip_inputs import select_dataset_clips
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
@@ -346,6 +350,53 @@ def test_restore_uses_pending_receipt_before_the_first_pointer_change(
     assert scene_pointers.read_pending_scene_update(old.root) is None
 
 
+def test_adopted_scene_shares_the_files_of_the_staged_scene(adopted_clip) -> None:
+    dataset, _, _, old, output, new_ref = adopted_clip
+    staged = MatchLayout(output / "match_001").clip_scene_dir("clip_000")
+    change_publication(
+        dataset, output, select_dataset_clips(dataset, [CLIP_ID]), restore=False
+    )
+
+    exports = Path("exports") / new_ref.artifact_id
+    adopted = indexed_scene_path(old.index_path)
+    assert adopted == old.root / exports / "scene.npz"
+    generations = [exports, Path(new_ref.path).parent]
+    files = [p for g in generations for p in (staged / g).rglob("*") if p.is_file()]
+    assert len(files) > len(generations)
+    for path in files:
+        assert path.samefile(old.root / path.relative_to(staged))
+
+
+@pytest.mark.parametrize(
+    ("damage", "accepted"),
+    [(None, True), ("content", False), ("missing", False), ("extra", False)],
+)
+def test_generation_left_by_an_earlier_attempt_must_be_the_same(
+    adopted_clip, damage: str | None, accepted: bool
+) -> None:
+    dataset, _, _, old, output, new_ref = adopted_clip
+    before = read_pointers(old.root)
+    staged = MatchLayout(output / "match_001").clip_scene_dir("clip_000")
+    earlier = old.root / "exports" / new_ref.artifact_id
+    shutil.copytree(staged / "exports" / new_ref.artifact_id, earlier)
+    archive = earlier / "scene.npz"
+    if damage == "content":
+        archive.write_bytes(archive.read_bytes()[::-1])
+    elif damage == "missing":
+        archive.unlink()
+    elif damage == "extra":
+        (earlier / "notes.txt").write_text("not part of the scene")
+
+    records = select_dataset_clips(dataset, [CLIP_ID])
+    if accepted:
+        change_publication(dataset, output, records, restore=False)
+        assert indexed_scene_path(old.index_path) == archive
+    else:
+        with pytest.raises(ValueError, match="Immutable staged generation differs"):
+            change_publication(dataset, output, records, restore=False)
+        assert read_pointers(old.root) == before
+
+
 @pytest.mark.parametrize("engine_path_root", [None, "checkpoint"])
 def test_saved_batch_resolves_engines_under_the_saved_root(
     tmp_path: Path, engine_path_root: str | None,
@@ -446,3 +497,166 @@ def test_saved_batch_without_events_reaches_multiview_inputs(
     )
     with pytest.raises(ReachedSavedInputs):
         scene_cli.main()
+
+
+@pytest.fixture
+def saved_scenes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, adopted_clip):
+    """Two clips whose output stores hold a complete scene from an earlier run."""
+    dataset, progress, source, _, output, _ = adopted_clip
+    another = "match_001/clip_001"
+    clip = add_clip(dataset, another, frames=3, cameras=2)
+    videos = tuple(
+        replace(video, path=path, sha256=dual_sha256(path))
+        for video, path in zip(
+            source.videos, sorted((clip / "media").glob("*.mp4")), strict=True
+        )
+    )
+    sources = {CLIP_ID: source, another: ClipSource(another, videos)}
+    ClipStore(clip / "scene", json_value(sources[another]))
+    record = json.loads(progress.read_text())
+    record["pipeline_config_yaml"] = SAVED_BATCH.read_text(encoding="utf-8").replace(
+        "TEST_PROJECT_ROOT", str(tmp_path)
+    )
+    progress.write_text(json.dumps(record))
+    tracks, candidates = tmp_path / "tracks", tmp_path / "candidates"
+    tracks.mkdir()
+    candidates.mkdir()
+    for clip_id in (CLIP_ID, another):
+        ClipStore(output / clip_id, json_value(sources[clip_id]))
+
+    def complete_scene(store, *, players_per_side, new, reason=""):
+        mask: NDArray[np.bool_] = np.ones((2, 3), bool)
+        segment = SimpleNamespace(source_frames=np.arange(3))
+        body = SimpleNamespace(
+            bodies=[SimpleNamespace(person_id=i, segments=[segment]) for i in (3, 8)]
+        )
+        fields = {
+            "player_track_ids": np.array([3, 8]),
+            "player_valid": mask,
+            "player_smpl_valid": mask,
+            "player_kp_3d_vis": np.ones((2, 3, 17), bool),
+            "ball_3d_valid": np.ones(3, bool),
+        }
+        row = completion(
+            store.source["clip_id"], 3, (3, 8), {3: -1, 8: 1}, players_per_side,
+            body, fields, reason=reason,
+        )
+        return {
+            **row, "unused_view_points": 0,
+            "unused_view_median_px": None, "unused_view_p95_px": None,
+        }
+
+    monkeypatch.setattr(scene_cli, "report_clip", complete_scene)
+    monkeypatch.setattr(
+        scene_cli, "InferenceRecorder", lambda *_a, **_kw: nullcontext()
+    )
+    monkeypatch.setenv("TENNIS_RUN_ID", "fixture")
+    monkeypatch.setenv("TENNIS_GPU_RESOURCE", "fixture")
+
+    def command(phase: str, *clips: str) -> int:
+        selected = [value for clip_id in clips for value in ("--clip", clip_id)]
+        invoke(
+            monkeypatch, "multiview_scene", phase, "--dataset", dataset,
+            "--progress", progress, "--tracks", tracks, "--candidates", candidates,
+            "--output", output, "--players-per-side", 1, *selected,
+        )
+        return scene_cli.main()
+
+    def table() -> dict[str, dict[str, str]]:
+        with (output / "multiview-completion.csv").open(newline="") as stream:
+            return {row["clip_id"]: row for row in csv.DictReader(stream)}
+
+    return command, table, another
+
+
+def test_a_later_run_of_another_clip_keeps_the_failure(saved_scenes) -> None:
+    command, table, another = saved_scenes
+    assert command("run", CLIP_ID) == 1  # No tracks were saved for this clip.
+    assert "FileNotFoundError" in table()[CLIP_ID]["reason"]
+
+    command("run", another)
+
+    row = table()[CLIP_ID]
+    assert row["complete"] == "False"
+    assert "FileNotFoundError" in row["reason"]
+
+
+def test_a_failed_preparation_after_a_run_is_reported(saved_scenes) -> None:
+    command, table, another = saved_scenes
+    command("run", another)
+    assert command("prepare", CLIP_ID) == 1
+
+    assert command("report") == 0
+
+    row = table()[CLIP_ID]
+    assert row["complete"] == "False"
+    assert "FileNotFoundError" in row["reason"]
+
+
+def test_an_interrupted_run_is_not_reported_as_the_earlier_scene(
+    saved_scenes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command, table, _ = saved_scenes
+
+    def crash(*_args):
+        raise MemoryError("simulated stop")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(scene_cli, "resolve_dataset_clip", crash)
+        with pytest.raises(MemoryError):
+            command("run", CLIP_ID)
+
+    assert command("report") == 0
+    assert table()[CLIP_ID]["complete"] == "False"
+    assert table()[CLIP_ID]["reason"] == "run: unfinished"
+
+
+def test_a_successful_run_clears_only_the_failure_of_its_clip(
+    saved_scenes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command, table, another = saved_scenes
+    command("run", CLIP_ID, another)
+    assert {row["complete"] for row in table().values()} == {"False"}
+
+    class SavedIndex(scene_cli.StoreReader):
+        """Accept the missing tracks whose reader is replaced below."""
+
+        def __init__(self, path: Path) -> None:
+            if "tracks" not in path.parts:
+                super().__init__(path)
+
+    class Plan:
+        def __init__(self, clips) -> None:
+            nodes = {"hmr2_features": ("reused", 0.25), "gvhmr": ("executed", 2.5)}
+            self.clips = tuple(clips)
+            self.seconds = {(c, n): v[1] for c in self.clips for n, v in nodes.items()}
+            self.statuses = {(c, n): v[0] for c in self.clips for n, v in nodes.items()}
+
+        def scene_key(self, clip_id: str) -> tuple[str, str]:
+            return clip_id, "scene_assembly"
+
+    class Executor:
+        def __init__(self, plan: Plan, **_options) -> None:
+            self.plan = plan
+
+        def run(self, *, on_clip_complete, **_options) -> None:
+            for clip_id in self.plan.clips:
+                on_clip_complete(clip_id)
+
+        def output(self, _key):
+            return SimpleNamespace(metadata={"status": "ok"})
+
+    people = SimpleNamespace(grouped=SimpleNamespace(identities=np.array([3, 8])))
+    frozen = SimpleNamespace(people=people)
+    with monkeypatch.context() as patch:
+        patch.setattr(scene_cli, "StoreReader", SavedIndex)
+        patch.setattr(scene_cli, "read_inputs", lambda *_a, **_kw: (None, frozen))
+        patch.setattr(scene_cli, "prepare_store", lambda *_a: None)
+        patch.setattr(scene_cli, "make_clip_execution", lambda *_a, **_kw: CLIP_ID)
+        patch.setattr(scene_cli, "ExecutionPlan", Plan)
+        patch.setattr(scene_cli, "PlanExecutor", Executor)
+        assert command("run", CLIP_ID) == 0
+
+    rows = table()
+    assert (rows[CLIP_ID]["complete"], rows[CLIP_ID]["seconds"]) == ("True", "2.5")
+    assert "FileNotFoundError" in rows[another]["reason"]

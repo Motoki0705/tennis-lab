@@ -9,7 +9,6 @@ import {
   type MetricCell, type MetricDefinition, type PlayerPosition, type PositionPage,
 } from "../src/lib/contract/types";
 import { demoMatches, demoPositionPage } from "../src/lib/demo/generate";
-import { positionViewData } from "../src/lib/viz3d/adapters";
 
 const GEN = "api-generation";
 const API_ROW: PlayerPosition = {
@@ -237,25 +236,6 @@ test("coverage and zone cells that disagree with complete position rows are erro
   assert.ok(rate?.evidence && rate.value.kind === "reference");
   rate.value.value = 0.5;
   assert.throws(() => positionZoneTable(match, analysis), /zone cell A\/phase=serve_contact&outcome=lost/);
-});
-
-test("position adapter keeps API coordinates, quality, result and exact evidence point", () => {
-  const demo = demoMatches()[0];
-  const original = demo.points[0];
-  const point = { ...original, id: "p-5", index: 7, media: { ...original.media, videoAvailable: true }, shots: [{ ...original.shots[0], id: "s-23", index: 2 }] };
-  const match = { points: [point], players: [{ ...demo.players[0], id: "a1", displayName: "選手甲" }] };
-  const data = positionViewData([API_ROW, {
-    ...ROWS[2], winnerSide: null, outcome: null, outcomeMissingReason: "confirmed_winner_unavailable", quality: { ...API_ROW.quality, observed: null },
-  }, ROWS[4]], match);
-  assert.deepEqual(data.samples[0], {
-    id: "1", side: "A", playerId: "a1", x: -1, y: -2, quality: "observed", group: "lost",
-    label: "第7ポイント 第2打 選手甲", point: { pointId: "p-5", hasVideo: true },
-  });
-  assert.equal(data.samples[1].group, "unresolved");
-  assert.equal(data.samples[1].quality, "unknown");
-  assert.deepEqual(data.missing, [{ reason: "ポイントの終了時刻が不明", count: 1 }]);
-  assert.ok(data.outcomeMissing.some(({ reason }) => reason === "ポイントの勝敗が未確定"));
-  assert.throws(() => positionViewData([API_ROW], { ...match, points: [] }), /outside the match/);
 });
 
 test("demo match detail and position pages agree across the 500-row boundary", async () => {

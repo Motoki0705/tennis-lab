@@ -1,0 +1,81 @@
+"""Worker processes that end together with the process that started them."""
+
+from __future__ import annotations
+
+import multiprocessing
+import os
+from collections.abc import Callable, Iterable
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from threading import Thread
+from typing import Any, TypeVar
+
+ResultT = TypeVar("ResultT")
+
+
+def exit_with_parent() -> None:
+    """End this worker process as soon as the process that started it is gone.
+
+    A parent that is killed cannot close its pool, and the workers would wait
+    for their next task forever. Call this from the initializer of a pool.
+    """
+    parent = multiprocessing.parent_process()
+    if parent is None:
+        raise RuntimeError("exit_with_parent() needs a process started by multiprocessing")
+
+    def watch(sentinel: Any) -> None:
+        sentinel.join()
+        os._exit(1)
+
+    Thread(target=watch, args=(parent,), name="exit-with-parent", daemon=True).start()
+
+
+def _initialize_worker(initializer: Callable[..., object] | None, initargs: tuple[Any, ...]) -> None:
+    exit_with_parent()
+    if initializer is not None:
+        initializer(*initargs)
+
+
+def spawn_pool(
+    workers: int,
+    *,
+    initializer: Callable[..., object] | None = None,
+    initargs: tuple[Any, ...] = (),
+) -> ProcessPoolExecutor:
+    """Create a pool of clean interpreters that end when this process does.
+
+    Spawning is safe after this process has initialized CUDA or started native
+    threads. A fork could inherit their locks without the owners and deadlock.
+    """
+    return ProcessPoolExecutor(
+        max_workers=workers,
+        mp_context=multiprocessing.get_context("spawn"),
+        initializer=_initialize_worker,
+        initargs=(initializer, initargs),
+    )
+
+
+def end_workers(pool: ProcessPoolExecutor) -> None:
+    """Kill the workers of ``pool``. Leaving it would wait for the work they have begun."""
+    for worker in tuple((pool._processes or {}).values()):
+        if worker.is_alive():
+            worker.kill()
+
+
+def call_in_processes(
+    function: Callable[..., ResultT], inputs: Iterable[tuple[Any, ...]]
+) -> list[ResultT]:
+    """Call ``function`` with every input at the same time, each in a clean interpreter.
+
+    Returns the results in the order of ``inputs``. The first error is raised at once and
+    ends the other processes, whatever they are doing. So does an interruption.
+    """
+    calls = list(inputs)
+    with spawn_pool(len(calls)) as pool:
+        futures = [pool.submit(function, *arguments) for arguments in calls]
+        try:
+            for future in as_completed(futures):
+                future.result()
+        except BaseException:
+            end_workers(pool)
+            raise
+    return [future.result() for future in futures]

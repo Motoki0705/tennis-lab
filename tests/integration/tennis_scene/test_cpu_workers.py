@@ -6,10 +6,11 @@ import json
 import multiprocessing
 import os
 import signal
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
+from functools import partial
 from multiprocessing.connection import Client, Listener
 from pathlib import Path
 from threading import Event
@@ -50,6 +51,7 @@ from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.scene_index import resolve_indexed_scene
 from src.tennis_scene.schema import SceneResult
 from src.utils.inference_recording import InferenceRecorder, span, wall_breakdown
+from tests.support.process_end import running, wait_until
 from tests.support.time_limit import time_limit
 
 
@@ -136,6 +138,26 @@ class SceneStage:
         )
 
 
+@dataclass(frozen=True)
+class DescribeWorker:
+    """Write facts about the process that runs this component, then optionally stay busy."""
+
+    report: Path
+    busy_seconds: float = 0.
+
+    def process(self, inputs: dict[str, Any]) -> Number:
+        pages = Path("/proc/self/smaps_rollup").read_text().splitlines()
+        partial = self.report.with_suffix(".partial")
+        partial.write_text(json.dumps({
+            "pid": os.getpid(), "server": os.getppid(), "cuda": os.environ["CUDA_VISIBLE_DEVICES"],
+            "value": os.environ.get("TENNIS_TEST_WORKER_VALUE"),
+            "private_mib": sum(int(line.split()[1]) for line in pages if line.startswith("Private_")) / 1024,
+        }))
+        partial.rename(self.report)
+        Event().wait(self.busy_seconds)
+        return Number(np.array([2., -1.], np.float32))
+
+
 class Forward(InferenceComponent[dict[str, Any], Number]):
     def __init__(self, run: Callable[[], None]) -> None:
         self.run = run
@@ -148,7 +170,7 @@ class Forward(InferenceComponent[dict[str, Any], Number]):
         return Number(np.array([4., -1.], np.float32))
 
 
-def clip_at(root: Path, clip: str, component: CpuStage | Forward, *, deferred: bool = False) -> ClipExecution:
+def clip_at(root: Path, clip: str, component: CpuStage | DescribeWorker | Forward, *, deferred: bool = False) -> ClipExecution:
     context = AssemblyContext(ClipSource(clip, (SourceVideo("cam0", root / "cam.mp4", "fixed", 2, 30., 64, 36),)))
     nodes = (
         ComponentNode("number", component, ComponentIO("number", dict, Number, {}, "numbers"),
@@ -157,6 +179,14 @@ def clip_at(root: Path, clip: str, component: CpuStage | Forward, *, deferred: b
                       {"number": InputPort("numbers")}, "scene_result", version=2), Assemble(), {"number": "number"}, context, {}, "test"),
     )
     return ClipExecution(clip, nodes, ClipStore(root, {"clip": clip}, defer_adoption=deferred), scene_node="scene")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _loaded_server() -> None:
+    """Load the pipeline code first, so that the limits below cover the behaviour alone."""
+    pool = CpuPool(1)
+    pool.call(("server", "start"), os.getpid)
+    pool.close()
 
 
 def test_ready_inference_overlaps_cpu_process_and_exports_in_processes(tmp_path: Path) -> None:
@@ -290,6 +320,59 @@ def test_interrupt_reaps_running_worker_and_discards_private_files(tmp_path: Pat
         assert not list(root.rglob(".writing-*"))
     finally:
         shutdown(wait=True, cancel_futures=True)
+
+
+def _run_three_pools(root: Path) -> None:
+    # The pool that starts the server may have none of the nodes that later pools run.
+    export = CpuPool(1)
+    export._pool.submit(os.getpid).result()
+    export.close()
+    os.environ.pop("TENNIS_TEST_WORKER_VALUE", None)
+    for name in ("first", "second"):
+        PlanExecutor(ExecutionPlan([clip_at(root / name, name, DescribeWorker(root / f"{name}.json"))])).run(targets=[(name, "number")])
+        os.environ["TENNIS_TEST_WORKER_VALUE"] = "set after the server started"
+
+
+def test_later_pools_share_loaded_libraries_and_use_the_callers_environment(tmp_path: Path) -> None:
+    # The server belongs to a process, so this one must not have used it before.
+    owner = multiprocessing.get_context("spawn").Process(target=_run_three_pools, args=(tmp_path,))
+    owner.start()
+    try:
+        owner.join(90)
+        assert owner.exitcode == 0
+    finally:
+        owner.kill()
+    first, second = (json.loads((tmp_path / f"{name}.json").read_text()) for name in ("first", "second"))
+
+    assert first["value"] is None and second["value"] == "set after the server started"
+    assert first["cuda"] == second["cuda"] == ""
+    assert first["pid"] != second["pid"]
+    assert first["server"] == second["server"] != owner.pid
+    # A process that imports Torch and OpenCV by itself keeps about 280 MiB of private pages.
+    assert second["private_mib"] < 150, second
+
+
+def _run_long_task(root: Path) -> None:
+    PlanExecutor(ExecutionPlan([clip_at(root / "clip", "clip", DescribeWorker(root / "worker.json", busy_seconds=120))])).run()
+
+
+def test_workers_end_when_their_parent_is_killed(tmp_path: Path) -> None:
+    report = tmp_path / "worker.json"
+    parent = multiprocessing.get_context("spawn").Process(target=_run_long_task, args=(tmp_path,))
+    parent.start()
+    processes: list[int] = []
+    try:
+        wait_until(report.exists, seconds=60)
+        worker = json.loads(report.read_text())
+        processes = [worker["pid"], worker["server"]]
+        assert all(map(running, processes))
+        parent.kill()
+        wait_until(lambda: not any(map(running, processes)), seconds=15)
+    finally:
+        parent.kill()
+        parent.join(10)
+        for pid in filter(running, processes):
+            os.kill(pid, signal.SIGKILL)
 
 
 def test_cancelled_export_can_be_retried_in_the_same_executor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -433,3 +516,51 @@ def test_prepared_artifacts_require_unchanged_bytes_and_reuse_immutable_destinat
         second.run()
     assert first.plan.references == second.plan.references
     assert len(list(original.root.glob("components/number/*/number.json"))) == 1
+
+
+def _meet(directory: Path, number: int, partner: int) -> tuple[int, int]:
+    """Return once the partner runs too, so that two calls must overlap."""
+    (directory / str(number)).touch()
+    wait_until((directory / str(partner)).exists, seconds=20)
+    return number, os.getpid()
+
+
+def test_stream_keeps_the_order_and_reads_no_further_than_asked(tmp_path: Path) -> None:
+    read: list[int] = []
+
+    def work() -> Iterator[tuple[str, Callable[[], tuple[int, int]]]]:
+        for number in range(6):
+            read.append(number)
+            yield f"item {number}", partial(_meet, tmp_path, number, number ^ 1)
+
+    processes = set()
+    with time_limit(60), CpuPool(2, threads=1) as pool:
+        for expected, (kept, (number, pid)) in enumerate(pool.stream(("clip", "fits"), work(), ahead=2)):
+            assert (kept, number) == (f"item {expected}", expected)
+            assert len(read) <= expected + 2
+            processes.add(pid)
+    assert read == list(range(6))
+    assert len(processes) == 2 and os.getpid() not in processes
+
+
+def _record_and_sleep(pid_file: Path) -> None:
+    pid_file.write_text(str(os.getpid()))
+    Event().wait(300)
+
+
+def _fail_beside(pid_file: Path) -> None:
+    wait_until(lambda: pid_file.exists() and bool(pid_file.read_text()), seconds=20)
+    raise ValueError("no court in this crop")
+
+
+def test_failure_in_a_stream_ends_the_other_workers(tmp_path: Path) -> None:
+    pid_file = tmp_path / "pid"
+    work = [(None, partial(call, pid_file)) for call in (_fail_beside, _record_and_sleep)]
+    with (
+        time_limit(60),
+        pytest.raises(ValueError, match="no court in this crop"),
+        CpuPool(2, threads=1) as pool,
+    ):
+        for _ in pool.stream(("clip", "fits"), work, ahead=2):
+            pytest.fail("A failed call has no result")
+    assert not running(int(pid_file.read_text()))

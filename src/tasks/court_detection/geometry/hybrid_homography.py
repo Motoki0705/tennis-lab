@@ -12,12 +12,20 @@ from numpy.typing import NDArray
 from scipy.ndimage import gaussian_filter
 from scipy.optimize import least_squares
 
+from src.utils.geometry.image_size import ResizeMapping
+
 from .confidence_homography import (
     ConfidenceHomographyResult,
     _has_support,
     estimate_confidence_homography,
 )
-from .line_evidence import FloatArray, LineDiagnostics, LineEvidence, line_residuals
+from .line_evidence import (
+    FloatArray,
+    LineDiagnostics,
+    LineEvidence,
+    line_residual_vector,
+    line_residuals,
+)
 from .observations import KeypointSupport, keypoint_support
 
 
@@ -218,6 +226,7 @@ def estimate_hybrid_homography(
     *,
     edges: NDArray[np.integer],
     image_size_hw: tuple[int, int],
+    image_from_line: ResizeMapping | None = None,
     config: HybridHomographyConfig = DEFAULT_HYBRID_CONFIG,
 ) -> HybridHomographyResult:
     """KP-generated multiple hypotheses -> LINE selection -> trimmed joint fit.
@@ -226,6 +235,7 @@ def estimate_hybrid_homography(
     enumerates four-point combinations in increasing worst confidence rank;
     this is deterministic enumeration, not a second call to PROSAC. No semantic
     LINE labels, camera intrinsics, LINE-only initializer or GT are assumed.
+    ``image_from_line`` is required when LINE is not on the image grid.
     """
     template = np.asarray(template_xy, dtype=np.float64)
     observed = np.array(image_xy, dtype=np.float64, copy=True)
@@ -251,7 +261,7 @@ def estimate_hybrid_homography(
     threshold = config.threshold_diagonal_ratio * diagonal
     fixed_method = config.support_method != "legacy"
     support = keypoint_support(
-        observed, quality, image_size_hw=image_size_hw,
+        observed, quality, image_from_native=image_from_line or ResizeMapping((1.0, 1.0)),
         native_size_hw=(line_probability.shape[0], line_probability.shape[1]),
         min_score=config.min_score, boundary_margin_cells=config.boundary_margin_cells,
         duplicate_distance_cells=config.duplicate_distance_cells,
@@ -307,6 +317,7 @@ def estimate_hybrid_homography(
         evidence = LineEvidence.from_probability(
             line_probability,
             image_size_hw,
+            image_from_line=image_from_line,
             threshold=config.line_probability_threshold,
             max_observations=config.max_line_observations,
         )
@@ -462,7 +473,7 @@ def estimate_hybrid_homography(
                         projected = project_candidate(unpack(parameters), template)
                         if projected is None:
                             return np.full(2 * int(fixed.sum()) + 2 * len(segments) * config.samples_per_line + len(evidence.points), 100.)
-                        line, _ = line_residuals(projected, segments, evidence, threshold,
+                        line = line_residual_vector(projected, segments, evidence, threshold,
                             samples_per_line=config.samples_per_line, distance_field=field,
                             required_visible=required_visible)
                         kp = selected_kp_residuals(projected, observed, quality, fixed, threshold, support)
@@ -530,7 +541,7 @@ def estimate_hybrid_homography(
                     )
                     if projected is None:
                         return np.full(size, 100.0)
-                    line, _ = line_residuals(
+                    line = line_residual_vector(
                         projected,
                         segments,
                         evidence,

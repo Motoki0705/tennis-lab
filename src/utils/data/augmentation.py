@@ -20,14 +20,6 @@ _IMAGENET_MEAN_ARR = np.asarray(IMAGENET_MEAN, dtype=np.float32)
 _IMAGENET_STD_ARR = np.asarray(IMAGENET_STD, dtype=np.float32)
 
 
-def _should_apply(prob: float, reference: Tensor) -> bool:
-    if prob <= 0:
-        return False
-    if prob >= 1:
-        return True
-    return bool(torch.rand((), device=reference.device).item() < prob)
-
-
 def parse_float_range(value: Any, name: str) -> tuple[float, float]:
     if (
         not isinstance(value, Sequence)

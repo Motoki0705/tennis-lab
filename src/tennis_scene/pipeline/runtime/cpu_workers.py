@@ -1,4 +1,4 @@
-"""Prepare CPU artifacts in spawned processes with the index owned by the caller."""
+"""Prepare CPU artifacts in worker processes with the index owned by the caller."""
 
 from __future__ import annotations
 
@@ -6,14 +6,18 @@ import multiprocessing
 import os
 import pickle
 import signal
+import sys
 import traceback
-from collections.abc import Iterator, Mapping
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import Future, ProcessPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
+from multiprocessing import forkserver
 from pathlib import Path
 from threading import Lock, current_thread, main_thread
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 
 from src.tennis_scene.archive import save_scene_result
 from src.tennis_scene.pipeline.runtime.batching import SourceMemory, WorkingMemory
@@ -41,11 +45,15 @@ from src.utils.inference_recording import (
     span,
     temporary_directory,
 )
+from src.utils.processes import end_workers, exit_with_parent
 from src.utils.video.reader import VideoReadError
+
+ResultT = TypeVar("ResultT")
+KeptT = TypeVar("KeptT")
 
 # Bound both directions of the multiprocessing pipe. Arrays live in the store.
 _MAX_MESSAGE_BYTES = 8 * 1024**2
-_SPAWN_LOCK = Lock()
+_ENVIRONMENT_LOCK = Lock()
 
 
 class CpuWorkerError(RuntimeError):
@@ -184,11 +192,15 @@ def _require_no_cuda() -> None:
         raise CpuWorkerError("CUDA was initialized or exposed in a CPU worker")
 
 
-def _initialize_worker(threads: int) -> None:
+def _initialize_worker(threads: int, environment: dict[str, str]) -> None:
     import cv2
     import torch
 
+    exit_with_parent()
     _require_no_cuda()
+    # The server keeps the environment it was started with.
+    os.environ.clear()
+    os.environ.update(environment)
     torch.set_num_threads(threads)
     torch.set_num_interop_threads(1)
     cv2.setNumThreads(1)
@@ -231,50 +243,125 @@ def _run_work(payload: bytes) -> bytes:
     return _pack(TaskResult(value, 0 if recorder is None else recorder.event_count))
 
 
-class CpuPool:
-    """A bounded submission queue is owned by PlanExecutor; workers have no CUDA devices."""
+@contextmanager
+def _environment(values: Mapping[str, str]) -> Iterator[None]:
+    """Apply limits that native libraries read when a new process loads them."""
+    with _ENVIRONMENT_LOCK:
+        original = {name: os.environ.get(name) for name in values}
+        os.environ.update(values)
+        try:
+            yield
+        finally:
+            for name, value in original.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
 
-    def __init__(self, workers: int) -> None:
-        threads = 2
+
+def _call_without_cuda(function: Callable[[], ResultT]) -> ResultT | TaskFailure:
+    try:
+        _require_no_cuda()
+        try:
+            return function()
+        finally:
+            _require_no_cuda()
+    except Exception as error:
+        # Not every exception survives the way back, and one that does not would break the pool.
+        return TaskFailure.from_error(error)
+
+
+@contextmanager
+def _process_errors(key: NodeKey) -> Iterator[None]:
+    try:
+        yield
+    except Exception as error:
+        raise CpuWorkerError(f"CPU process failed at {key[0]}/{key[1]}: {error}") from error
+
+
+class CpuPool:
+    """The caller bounds what it submits; workers have no CUDA devices.
+
+    Workers fork from one server, which imports the pipeline code once and serves
+    every pool of this process until it exits. Starting each worker from scratch
+    would repeat seconds of imports and keep a separate copy of the libraries.
+    """
+
+    def __init__(self, workers: int, *, threads: int = 2) -> None:
         self._env = {name: str(threads) for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")}
         self._env["CUDA_VISIBLE_DEVICES"] = ""
-        self._pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
-                                         initializer=_initialize_worker, initargs=(threads,))
+        context = multiprocessing.get_context("forkserver")
+        # The first pool fixes this list for all later ones. Whatever this process has
+        # loaded of its own code covers their nodes too.
+        package = __name__.partition(".")[0]
+        context.set_forkserver_preload(["cv2", "torch", *(name for name in sys.modules if name.partition(".")[0] == package)])
+        self._pool = ProcessPoolExecutor(max_workers=workers, mp_context=context, initializer=_initialize_worker,
+                                         initargs=(threads, {**os.environ, **self._env}))
+
+    def __enter__(self) -> CpuPool:
+        self.start_server()
+        return self
+
+    def __exit__(self, kind: type[BaseException] | None, *_: object) -> None:
+        with finish_interrupt_cleanup():
+            self.close(abort=kind is not None)
+
+    def start_server(self) -> None:
+        """Let the server import now, while the caller prepares its own models."""
+        with _environment(self._env):
+            forkserver.ensure_running()
 
     def submit(self, task: NodeWork | ExportWork, recording: WorkerRecording | None) -> Future[bytes]:
         if isinstance(task, NodeWork):
             task = replace(task, node=replace(task.node, require_component=None))
         try:
-            payload = _pack((task, recording))
-            # spawn may import Torch and NumPy before the initializer runs.
-            # Apply resource limits to the child's startup environment.
-            with _SPAWN_LOCK:
-                original = {name: os.environ.get(name) for name in self._env}
-                os.environ.update(self._env)
-                try:
-                    return self._pool.submit(_run_work, payload)
-                finally:
-                    for name, value in original.items():
-                        if value is None:
-                            os.environ.pop(name, None)
-                        else:
-                            os.environ[name] = value
+            return self._submit(_run_work, _pack((task, recording)))
         except Exception as error:
             raise CpuWorkerError(f"Could not dispatch CPU work at {task.key[0]}/{task.key[1]}: {error}") from error
 
+    def call(self, key: NodeKey, function: Callable[..., ResultT], *arguments: Any) -> ResultT:
+        """Run one function in a worker and wait for it. Threads can wait side by side."""
+        ((_, result),) = self.stream(key, [(None, partial(function, *arguments))], ahead=1)
+        return result
+
+    def stream(self, key: NodeKey, work: Iterable[tuple[KeptT, Callable[[], ResultT]]], *, ahead: int
+               ) -> Iterator[tuple[KeptT, ResultT]]:
+        """Run each function of ``work`` in a worker and return the results in its order.
+
+        The first part of an item stays here and comes back beside the result. This
+        thread reads the items, at most ``ahead`` of them before the next result.
+        """
+        if ahead < 1:
+            raise ValueError("A stream needs at least one item ahead of its results")
+        running: deque[tuple[KeptT, Future[ResultT | TaskFailure]]] = deque()
+
+        def oldest() -> tuple[KeptT, ResultT]:
+            kept, future = running.popleft()
+            with _process_errors(key):
+                result = future.result()
+            if isinstance(result, TaskFailure):
+                raise result.to_exception(key)
+            return kept, result
+
+        for kept, function in work:
+            with _process_errors(key):
+                running.append((kept, self._submit(_call_without_cuda, function)))
+            if len(running) == ahead:
+                yield oldest()
+        while running:
+            yield oldest()
+
+    def _submit(self, function: Callable[..., ResultT], *arguments: Any) -> Future[ResultT]:
+        # Submitting may start a worker, and a new server if the last one died.
+        with _environment(self._env):
+            return self._pool.submit(function, *arguments)
+
     def close(self, *, abort: bool = False) -> None:
         if abort:
-            # Python 3.11's shutdown cancels queued work and waits for running work.
-            # Kill the processes owned by this executor before joining its manager.
-            processes = self._pool._processes or {}
-            for worker in tuple(processes.values()):
-                if worker.is_alive():
-                    worker.kill()
+            end_workers(self._pool)
         self._pool.shutdown(wait=True, cancel_futures=True)
 
 
 def worker_result(future: Future[bytes], key: NodeKey) -> TaskResult:
-    try:
+    with _process_errors(key):
         return cast(TaskResult, pickle.loads(future.result()))
-    except Exception as error:
-        raise CpuWorkerError(f"CPU process failed at {key[0]}/{key[1]}: {error}") from error

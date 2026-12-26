@@ -99,6 +99,18 @@ function checkPracticalPopulation(
   }
 }
 
+/** The page splits the first-serve rate by court side: the rows must mark exactly the serves the saved cell counts. */
+function checkFirstServes(rows: ServeAnalysisRow[], cells: MetricCell[]) {
+  for (const { metricId, playerId, evidence } of cells) {
+    const practical = evidence?.practical;
+    if (metricId !== "serve.first_in_rate" || playerId === null || practical?.version !== "ledger_practical.v2") continue;
+    const counted = rows.flatMap((row) => row.practicalPopulation?.firstServe ?? []).filter((serve) => serve.playerId === playerId);
+    if (counted.length !== practical.denominator || counted.filter(({ result }) => result === "in").length !== practical.numerator) {
+      throw new Error(`Serve rows disagree with the practical serve.first_in_rate of ${playerId}.`);
+    }
+  }
+}
+
 function checkFact(row: ServeAnalysisRow, field: string, value: unknown, reason: unknown, present: boolean) {
   if (value === null ? !nonempty(reason) : !present || reason !== null) {
     throw new Error(`Serve ${row.id} has an invalid ${field} or missing reason.`);
@@ -157,6 +169,7 @@ export function checkServeAnalysis(match: MatchDetail, analysis: ServeAnalysis):
     throw new Error("Expected the complete, unpaginated serve analysis.");
   }
   checkRows(analysis, match.points);
+  checkFirstServes(analysis.serves, match.metrics);
 
   const definitions = match.metricDefinitions.filter((def) => METRIC_IDS.includes(def.id));
   const matchCells = match.metrics.filter((cell) => METRIC_IDS.includes(cell.metricId));

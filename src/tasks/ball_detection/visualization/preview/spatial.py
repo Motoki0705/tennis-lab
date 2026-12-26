@@ -77,7 +77,6 @@ def main(cfg: DictConfig) -> int:  # pragma: no cover - CLI entry point
             base_sample=base_sample,
             augmented_sample=augmented_sample,
             frame_names=frame_names,
-            endpoints=base_dataset.endpoints(sample_index),
             cfg=cfg,
         )
 
@@ -138,7 +137,6 @@ def _render_contact_sheet(
     base_sample: BallDetectionSample,
     augmented_sample: BallDetectionSample,
     frame_names: list[str],
-    endpoints: bool,
     cfg: DictConfig,
 ) -> np.ndarray:
     """Render a two-row contact sheet for one sample window."""
@@ -157,7 +155,6 @@ def _render_contact_sheet(
         coords=base_coords,
         visibility=base_visibility,
         original_size=original_size,
-        endpoints=endpoints,
         radius=int(draw_cfg.radius),
         thickness=int(draw_cfg.thickness),
     )
@@ -166,7 +163,6 @@ def _render_contact_sheet(
         coords=augmented_coords,
         visibility=augmented_visibility,
         original_size=original_size,
-        endpoints=endpoints,
         radius=int(draw_cfg.radius),
         thickness=int(draw_cfg.thickness),
     )
@@ -246,13 +242,11 @@ def _annotate_frames(
     coords: np.ndarray,
     visibility: np.ndarray,
     original_size: tuple[int, int],
-    endpoints: bool,
     radius: int,
     thickness: int,
 ) -> list[np.ndarray]:
     """Overlay ball positions on frames using the sample metadata."""
     original_width, original_height = original_size
-    offset = int(endpoints)
     annotated: list[np.ndarray] = []
     for frame, frame_coords, frame_visibility in zip(
         frames,
@@ -265,8 +259,8 @@ def _annotate_frames(
         for coord, visible in zip(frame_coords, frame_visibility, strict=True):
             if float(visible) <= 0.0:
                 continue
-            x = float(coord[0]) * (frame_width - offset) / (original_width - offset)
-            y = float(coord[1]) * (frame_height - offset) / (original_height - offset)
+            x = float(coord[0]) * (frame_width - 1) / (original_width - 1)
+            y = float(coord[1]) * (frame_height - 1) / (original_height - 1)
             x_pos = round(pixel_center(x, frame_width))
             y_pos = round(pixel_center(y, frame_height))
             cv2.circle(

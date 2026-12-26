@@ -71,6 +71,7 @@ from src.tasks.player_association.evaluation import (
     ClipLabels,
     evaluate,
     match_to_labels,
+    precision_recall_f1,
 )
 from src.tasks.player_association.evaluation.dataset_labels import (
     discover_labels,
@@ -483,13 +484,13 @@ def evaluate_clips(args: argparse.Namespace, dataset: Path, report: Path) -> dic
 
 
 def _summary(results: dict[str, Any]) -> dict[str, Any]:
-    """Pooled counts over the clips that were not stopped."""
+    """Pooled counts over the clips that were not stopped.
+
+    The labelled pairs of a stopped clip are in no score: read ``stopped`` with them.
+    """
     done = [value["metrics"] for value in results.values() if value["status"] == "ok"]
     def pooled(key: str) -> dict[str, Any]:
-        tp, fp, fn = (sum(m[key][name] for m in done) for name in ("tp", "fp", "fn"))
-        precision, recall = (tp / (tp + fp) if tp + fp else None), (tp / (tp + fn) if tp + fn else None)
-        f1 = 2 * precision * recall / (precision + recall) if precision and recall else None
-        return {"tp": tp, "fp": fp, "fn": fn, "precision": precision, "recall": recall, "f1": f1}
+        return precision_recall_f1(*(sum(m[key][name] for m in done) for name in ("tp", "fp", "fn")))
     frames = sum(m["group_accuracy"]["frames_scored"] for m in done)
     correct = sum(m["group_accuracy"]["frames_correct"] for m in done)
     switches = {name: sum(m["id_switch"][name] for m in done) for name in ("true", "predicted", "matched")}

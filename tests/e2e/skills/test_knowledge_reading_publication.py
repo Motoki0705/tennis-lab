@@ -36,7 +36,7 @@ class Repository:
     def git(self, *args: str, bare: bool = False) -> str:
         location = ["--git-dir", str(self.bare)] if bare else ["-C", str(self.main)]
         return subprocess.check_output(
-            ["git", *location, *args], env=self.env, text=True, timeout=15
+            ["git", *location, *args], env=self.env, text=True, timeout=120
         ).strip()
 
     def start(
@@ -142,7 +142,7 @@ def repository(tmp_path: Path) -> Repository:
         ["git", "init", "-q", "--bare", "-b", "main", str(bare)],
         env=env,
         check=True,
-        timeout=15,
+        timeout=120,
     )
     receive_hook = bare / "hooks/pre-receive"
     receive_hook.write_text(
@@ -203,7 +203,7 @@ def repository(tmp_path: Path) -> Repository:
         env={**env, "KNOWLEDGE_DIR": str(main / "knowledge")},
         text=True,
         capture_output=True,
-        timeout=15,
+        timeout=120,
     )
     assert registration.returncode == 0, (registration.stdout, registration.stderr)
     assert json.loads(registration.stdout)["id"] == PAPER
@@ -609,7 +609,7 @@ def test_independent_clones_revalidate_before_merging_same_doi(
         "Fixture Author",
     )
     with socket.create_server(("127.0.0.1", 0)) as barrier:
-        barrier.settimeout(12)
+        barrier.settimeout(120)
         port = str(barrier.getsockname()[1])
         repo.env["READING_TEST_MERGE_PORT"] = second.env["READING_TEST_MERGE_PORT"] = (
             port

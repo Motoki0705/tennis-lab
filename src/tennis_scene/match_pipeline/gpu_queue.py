@@ -12,13 +12,13 @@ from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path
-from time import monotonic, sleep
+from time import monotonic
 from typing import Any
 from uuid import uuid4
 
 from src.utils.io import json_value, write_json_atomic
 from src.utils.paths import PROJECT_ROOT
-from src.utils.training_queue import NEW_NAME, read_completion, regular
+from src.utils.training_queue import NEW_NAME, JobStatus, follow_job, regular
 
 from .deadline import WORKER_FD, announce_stage, stage_timeout_seconds
 from .progress import StageFailure, StageResult
@@ -30,7 +30,6 @@ CALLER_CUDA_DEVICES = "TENNIS_MATCH_GPU_VISIBLE_DEVICES"
 POLL_SECONDS = 1.0
 HEARTBEAT_SECONDS = 60
 PUBLICATION_GRACE_SECONDS = 10
-BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 
 
 class GPUStage(StrEnum):
@@ -52,65 +51,6 @@ def queue_directory() -> Path:
         text=True,
     ).strip()
     return Path(common).parent / ".training_queue"
-
-
-def job_state(queue: Path, job: str) -> dict[str, str]:
-    return _job_record(queue, job, "state")
-
-
-def _job_record(queue: Path, job: str, suffix: str) -> dict[str, str]:
-    path = queue / "state" / f"{job.removesuffix('.job')}.{suffix}"
-    try:
-        return (
-            dict(line.split("=", 1) for line in path.read_text().splitlines())
-            if regular(path)
-            else {}
-        )
-    except FileNotFoundError:
-        return {}
-
-
-def _owner_alive(queue: Path, job: str) -> bool:
-    owner = _job_record(queue, job, "owner")
-    if not owner:
-        return False
-    pid, started = owner.get("pid", ""), owner.get("start_time", "")
-    if (
-        owner.get("job") != job
-        or not re.fullmatch(r"[1-9][0-9]*", pid)
-        or not re.fullmatch(r"[0-9]+", started)
-    ):
-        raise ValueError(f"invalid ownership record for GPU queue job {job}")
-    try:
-        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-    except (FileNotFoundError, ProcessLookupError):
-        return False
-    return fields[19] == started and fields[0] not in {"Z", "X"}
-
-
-def _workload_gone(state: dict[str, str]) -> bool:
-    pgid = state.get("pgid", "")
-    if re.fullmatch(r"[1-9][0-9]*", pgid):
-        try:
-            os.killpg(int(pgid), 0)
-        except ProcessLookupError:
-            return True
-        except PermissionError:
-            return False
-    return False
-
-
-def _worker_problem(queue: Path, *, queued: bool) -> str | None:
-    try:
-        pid = int((queue / "worker.pid").read_text())
-        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except (FileNotFoundError, ValueError):
-        state = "Z"
-    if state in {"Z", "X", "T", "t"}:
-        return "the shared training queue worker is stopped"
-    if queued and (queue / "stop").exists():
-        return "the shared training queue worker is stopping admission"
-    return None
 
 
 def _attribution() -> list[str]:
@@ -137,36 +77,13 @@ def result_path(launch: Path, request: dict[str, Any]) -> Path:
     return launch.with_name(f"{request['attempt']}.result.json")
 
 
-def execution_path(launch: Path, request: dict[str, Any]) -> Path:
-    return launch.with_name(f"{request['attempt']}.execution.json")
-
-
-def _previous_boot(execution: Path, job: str) -> bool:
-    if not regular(execution):
-        return False
-    started = json.loads(execution.read_bytes())
-    if started["job"] != job:
-        raise ValueError(f"GPU execution record belongs to a different queue job: {job}")
-    recorded_boot: str = started["boot_id"]
-    return recorded_boot != BOOT_ID.read_text().strip()
-
-
-def _result(path: Path, job: str) -> dict[str, Any]:
+def read_result(path: Path, job: str) -> dict[str, Any]:
     if not regular(path):
         return {}
     result: dict[str, Any] = json.loads(path.read_bytes())
     if result["job"] != job:
-        raise ValueError("GPU stage result belongs to a different queue job")
+        raise ValueError("GPU stage result belongs to a different job")
     return result
-
-
-def _exit_code(log: Path) -> str | None:
-    if not regular(log):
-        return None
-    with log.open("rb") as stream:
-        stream.seek(max(0, stream.seek(0, os.SEEK_END) - 4096))
-        codes = re.findall(rb"^exit_code=(\d+)$", stream.read(), re.M)
-    return codes[-1].decode() if codes else None
 
 
 @dataclass(frozen=True)
@@ -203,7 +120,8 @@ class MatchGPUQueue:
                 request = self._new_request(stage, queue, payload)
                 write_json_atomic(launch, request)
             job = self._enqueue(queue, launch, request)
-            outcome = self._wait(queue, stage, job, execution_path(launch, request))
+            status = self._wait(queue, stage, job)
+            outcome = "abandoned" if status.lost else status.phase
             if outcome != "abandoned" or not can_recover:
                 break
             write_json_atomic(
@@ -217,7 +135,7 @@ class MatchGPUQueue:
         assert request is not None
         # Checksum verification and progress publication run after GPU teardown.
         announce_stage(stage, self.workspace)
-        receipt = _result(result_path(launch, request), job)
+        receipt = read_result(result_path(launch, request), job)
         details = {"queue_job": job}
         if outcome == "done" and receipt.get("status") == "complete":
             return StageResult(
@@ -230,11 +148,12 @@ class MatchGPUQueue:
             )
 
         log = queue / "logs" / f"{job.removesuffix('.job')}.log"
-        code = _exit_code(log)
+        ended = (status.completion or {}).get("outcome", {})
+        code = ended.get("exit_code")
         reason = (
             "queue job lost its owner and workload"
             if outcome == "abandoned"
-            else receipt.get("reason") or f"queue job {outcome}"
+            else receipt.get("reason") or ended.get("reason") or f"queue job {outcome}"
         )
         suffix = f" (exit {code})" if code is not None else ""
         # Keep the queue's own history and record the failed attempt locally.
@@ -312,59 +231,25 @@ class MatchGPUQueue:
             raise ValueError("training queue did not return a valid job ID")
         return job
 
-    def _wait(self, queue: Path, stage: GPUStage, job: str, execution: Path) -> str:
+    def _wait(self, queue: Path, stage: GPUStage, job: str) -> JobStatus:
+        """Follow ``job`` until it has ended or has lost its owner and workload."""
         previous, reported_at = "", 0.0
-        missing_since: float | None = None
-        unowned_since: float | None = None
-        while True:
-            if completion := read_completion(queue, job):
-                return str(completion["state"])
-            queued = (queue / "jobs" / job).is_file()
-            running = (queue / "running" / job).is_file()
-            state = job_state(queue, job)
-            now = monotonic()
-            if queued or running:
-                missing_since = None
-            elif missing_since is None:
-                missing_since = now
-            problem = _worker_problem(queue, queued=queued)
-            if running and _previous_boot(execution, job):
-                # An admitted job is never launched again from running/ by the queue.
-                completion = read_completion(queue, job)
-                return str(completion["state"]) if completion else "abandoned"
-            if running and not _owner_alive(queue, job):
-                if unowned_since is None:
-                    unowned_since = now
-                if now - unowned_since >= PUBLICATION_GRACE_SECONDS:
-                    if completion := read_completion(queue, job):
-                        return str(completion["state"])
-                    if _workload_gone(state):
-                        return "abandoned"
-                    problem = (
-                        "the GPU job has no verified owner and its workload "
-                        "has not been proven stopped"
-                    )
-            else:
-                unowned_since = None
-            if (
-                missing_since is not None
-                and now - missing_since >= PUBLICATION_GRACE_SECONDS
-            ):
-                problem = "the queue has no active job or verified completion record"
-            if problem:
-                # A worker can exit immediately after writing the terminal record.
-                if completion := read_completion(queue, job):
-                    return str(completion["state"])
+        for status in follow_job(
+            queue,
+            job,
+            poll_seconds=POLL_SECONDS,
+            grace_seconds=PUBLICATION_GRACE_SECONDS,
+        ):
+            if status.completion is not None or status.lost:
+                return status
+            if status.problem is not None:
                 raise StageFailure(
-                    f"{stage}: {problem}; rerun to reattach to {job}",
+                    f"{stage}: {status.problem}; rerun to reattach to {job}",
                     {"queue_job": job},
                 )
-            status = state.get(
-                "state", "queued" if queued else "publishing queue state"
-            )
-            wait = state.get("wait", "FIFO" if queued else "none")
-            message = f"{stage}: GPU job {job} {status} (wait={wait})"
+            message = f"{stage}: GPU job {job} {status.state} (wait={status.wait})"
+            now = monotonic()
             if message != previous or now - reported_at >= HEARTBEAT_SECONDS:
                 print(message, flush=True)
                 previous, reported_at = message, now
-            sleep(POLL_SECONDS)
+        raise AssertionError("a job is followed until its completion")

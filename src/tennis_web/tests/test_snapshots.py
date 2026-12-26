@@ -378,14 +378,14 @@ def test_openapi_matches_live_routes() -> None:
         "/v0/matches/{id}/serves": ["get"],
         "/v0/matches/{id}/positions": ["get"],
         "/v0/matches/{id}/shot-poses": ["get"],
-        "/v0/matches/{id}/shot-poses/{shot_id}": ["get"],
+        "/v0/matches/{id}/shot-motions": ["get"],
         "/v0/matches/{id}/points/{point_id}": ["get"],
+        "/v0/matches/{id}/points/{point_id}/motion": ["get"],
         "/v0/matches/{id}/points/{point_id}/media": ["get"],
         "/media/v0/matches/{id}/points/{point_id}/video": ["get", "head"],
     }
-    assert "generation" in schema["components"]["schemas"]["PositionPage"]["required"]
-    assert "generation" in schema["components"]["schemas"]["ShotPosePage"]["required"]
-    assert "generation" in schema["components"]["schemas"]["ShotPoseDetail"]["required"]
+    for name in ("PositionPage", "ShotPosePage", "PointMotion", "ShotMotionSet"):
+        assert "generation" in schema["components"]["schemas"][name]["required"]
     for path, methods in schema["paths"].items():
         if path.startswith("/v0/"):
             assert all(

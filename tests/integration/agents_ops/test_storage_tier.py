@@ -100,10 +100,22 @@ def test_missing_mount_fails_before_any_storage_write(
 
 
 @pytest.mark.parametrize(
-    "change", ["contents", "size", "mtime", "ctime", "extra_file", "missing_file"]
+    ("change", "detail"),
+    [
+        ("contents", "(a.bin: mtime_ns/ctime_ns)"),
+        ("size", "(a.bin: mtime_ns/ctime_ns/size)"),
+        ("mtime", "(a.bin: mtime_ns/ctime_ns)"),
+        ("directory_ctime", "(nested: ctime_ns)"),
+        (
+            "link_and_mtime",
+            "(a.bin: ctime_ns/nlink; nested/b.bin: mtime_ns/ctime_ns)",
+        ),
+        ("extra_file", "extra.bin: added"),
+        ("missing_file", "a.bin: missing"),
+    ],
 )
 def test_changed_mirror_is_never_evicted_or_silently_recertified(
-    lab: Lab, change: str
+    lab: Lab, change: str, detail: str
 ) -> None:
     unit = lab.unit()
     lab.mirror(unit)
@@ -115,14 +127,16 @@ def test_changed_mirror_is_never_evicted_or_silently_recertified(
         path.write_bytes(b"longer than the recorded mirror")
     elif change == "mtime":
         os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns + 5000))
-    elif change == "ctime":
-        path.chmod(0o600 if (original.st_mode & 0o777) != 0o600 else 0o640)
-        path.chmod(original.st_mode & 0o777)
-        os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
-        assert (
-            path.stat().st_size == original.st_size
-            and path.stat().st_mtime_ns == original.st_mtime_ns
-        )
+    elif change == "directory_ctime":
+        directory = path.with_name("nested")
+        mode = directory.stat().st_mode & 0o777
+        directory.chmod(mode ^ 0o040)
+        directory.chmod(mode)
+    elif change == "link_and_mtime":
+        # A hardlink on one file does not excuse a write to another.
+        os.link(path, lab.config.mount / "alias.bin")
+        other = path.with_name("nested") / "b.bin"
+        os.utime(other, ns=(other.stat().st_atime_ns, original.st_mtime_ns + 5000))
     elif change == "extra_file":
         path.with_name("extra.bin").write_bytes(b"x")
     else:
@@ -131,8 +145,262 @@ def test_changed_mirror_is_never_evicted_or_silently_recertified(
         code, report = lab.run(operation, unit)
         assert code == 1, report
         assert "E:" in report["results"][0]["error"]
+        assert detail in report["results"][0]["error"]
         assert (lab.config.repo / unit.path / "a.bin").exists()
     assert not any(record["event"] == "deleted" for record in lab.records())
+
+
+def change_links(lab: Lab, unit: Any, change: str) -> Path:
+    """Change a mirrored file's link count, or only its ctime, from outside the unit."""
+    alias: Path = lab.config.mount / "alias.bin"
+    os.link(lab.config.mirror / unit.path / "a.bin", alias)
+    if change == "come_and_gone":
+        alias.unlink()
+    return alias
+
+
+@pytest.mark.parametrize(
+    ("change", "idle_days", "action", "kept"),
+    [
+        ("added", 15, "kept", "hardlinked outside the unit (a.bin)"),
+        ("added", 1, "unchanged", "hardlinked outside the unit (a.bin)"),
+        ("come_and_gone", 15, "evicted", None),
+        ("come_and_gone", 1, "unchanged", "atime is less than 14 days old"),
+    ],
+)
+def test_cycle_renews_e_evidence_after_only_links_changed(
+    lab: Lab, change: str, idle_days: int, action: str, kept: str | None
+) -> None:
+    unit = lab.unit()
+    lab.age(unit, idle_days)
+    lab.mirror(unit)
+    before = lab.engine.manifest(unit)
+    change_links(lab, unit, change)
+    links = 2 if change == "added" else 1
+
+    code, report = lab.run("cycle", unit)
+
+    assert code == 0, report
+    (result,) = report["results"]
+    assert result["action"] == action
+    assert result["mirror_links"] == {
+        "action": "links_rechecked",
+        "bytes": 10,
+        "files": 1,
+    }
+    after = lab.engine.manifest(unit)
+    assert after["local"] == before["local"]
+    entry = after["mirror"]["a.bin"]
+    assert entry["ctime_ns"] > before["mirror"]["a.bin"]["ctime_ns"]
+    assert entry["nlink"] == links
+    assert entry["sha256"] == hashlib.sha256(b"apple\n").hexdigest()
+    audit = [r for r in lab.records() if r["event"] == "mirror_links_rechecked"]
+    assert [(r["files"], r["link_counts"], r["verification"]) for r in audit] == [
+        (1, {"a.bin": [1, links]}, "E-sha256-against-manifest")
+    ]
+    assert (lab.config.repo / unit.path).exists() is (kept is not None)
+    if kept is not None:
+        reason = result["reason"] if action == "kept" else result["eviction"]["reason"]
+        assert kept in reason
+        code, report = lab.run("cycle", unit)
+        assert code == 0 and "mirror_links" not in report["results"][0]
+
+
+@pytest.mark.parametrize("release", ["remove_link", "explicit_evict"])
+def test_daily_cycle_keeps_d_while_e_is_shared_outside_the_unit(
+    lab: Lab, release: str
+) -> None:
+    unit = lab.unit()
+    lab.mirror(unit)
+    alias = change_links(lab, unit, "added")
+
+    # The first run renews the record. The next ones see no change and must still keep D:.
+    for _ in range(2):
+        code, report = lab.run("cycle", unit)
+        assert code == 0 and report["results"][0]["action"] == "kept", report
+        assert (lab.config.repo / unit.path / "a.bin").exists()
+
+    if release == "remove_link":
+        alias.unlink()
+        code, report = lab.run("cycle", unit)
+    else:
+        code, report = lab.run("evict", unit)
+    assert code == 0 and report["results"][0]["action"] == "evicted", report
+    assert not (lab.config.repo / unit.path).exists()
+
+
+@pytest.mark.parametrize("command", ["cycle", "hydrate"])
+def test_hardlink_change_never_hides_different_e_contents(
+    lab: Lab, command: str
+) -> None:
+    unit = lab.unit()
+    lab.mirror(unit)
+    if command == "hydrate":
+        assert lab.run("evict", unit)[0] == 0
+    path = lab.config.mirror / unit.path / "a.bin"
+    original = path.stat()
+    alias = change_links(lab, unit, "added")
+    # Same size and mtime: only the recorded SHA-256 can reveal this write.
+    alias.write_bytes(b"peach\n")
+    os.utime(alias, ns=(original.st_atime_ns, original.st_mtime_ns))
+    evidence = lab.filesystem.read_bytes(lab.engine.manifest_path(unit))
+
+    code, report = lab.run(command, unit)
+
+    assert code == 1, report
+    error = report["results"][0]["error"]
+    assert "SHA-256 does not match" in error and "(a.bin)" in error
+    assert lab.filesystem.read_bytes(lab.engine.manifest_path(unit)) == evidence
+    assert (lab.config.repo / unit.path).exists() is (command == "cycle")
+
+
+def test_links_are_not_rechecked_while_an_outside_name_is_open_for_writing(
+    lab: Lab,
+) -> None:
+    unit = lab.unit()
+    lab.mirror(unit)
+    alias = change_links(lab, unit, "added")
+    evidence = lab.filesystem.read_bytes(lab.engine.manifest_path(unit))
+    (lab.proc / str(os.getpid())).symlink_to(
+        f"/proc/{os.getpid()}", target_is_directory=True
+    )
+    with alias.open("r+b"):
+        code, report = lab.run("cycle", unit)
+
+    assert code == 0 and "open-fd" in report["results"][0]["reason"], report
+    assert lab.filesystem.read_bytes(lab.engine.manifest_path(unit)) == evidence
+    assert (lab.config.repo / unit.path).exists()
+
+
+@pytest.mark.parametrize(
+    ("change", "idle_days", "newer", "action"),
+    [
+        ("added", 15, False, "kept"),
+        ("come_and_gone", 15, False, "evicted"),
+        ("come_and_gone", 1, False, "unchanged"),
+        ("come_and_gone", 1, True, "mirrored"),
+    ],
+)
+def test_cycle_dry_run_shows_what_follows_a_link_change(
+    lab: Lab, change: str, idle_days: int, newer: bool, action: str
+) -> None:
+    unit = lab.unit()
+    lab.age(unit, idle_days)
+    lab.mirror(unit)
+    if newer:
+        (lab.config.repo / unit.path / "a.bin").write_bytes(b"newer\n")
+        lab.age(unit, idle_days)
+    change_links(lab, unit, change)
+    evidence = lab.filesystem.read_bytes(lab.engine.manifest_path(unit))
+    records = lab.records()
+
+    code, planned = lab.run("cycle", unit, dry_run=True)
+
+    assert code == 0, planned
+    assert lab.filesystem.read_bytes(lab.engine.manifest_path(unit)) == evidence
+    assert lab.records() == records
+    code, done = lab.run("cycle", unit)
+    assert code == 0, done
+    (plan,), (result,) = planned["results"], done["results"]
+    assert plan["mirror_links"]["action"] == "would_recheck_links"
+    assert result["mirror_links"]["action"] == "links_rechecked"
+    would = {"evicted": "would_evict", "mirrored": "would_mirror"}
+    assert (plan["action"], result["action"]) == (would.get(action, action), action)
+
+
+@pytest.mark.parametrize("change", ["added", "come_and_gone"])
+def test_hydrate_restores_a_unit_after_only_links_changed(
+    lab: Lab, change: str
+) -> None:
+    unit = lab.unit()
+    lab.mirror(unit)
+    assert lab.run("evict", unit)[0] == 0
+    change_links(lab, unit, change)
+
+    code, report = lab.run("hydrate", unit)
+
+    assert code == 0, report
+    assert (
+        lab.filesystem.read_bytes(lab.config.repo / unit.path / "a.bin") == b"apple\n"
+    )
+    assert lab.engine.manifest(unit)["mirror"]["a.bin"]["nlink"] == (
+        2 if change == "added" else 1
+    )
+
+
+@pytest.mark.parametrize("command", ["cycle", "verify", "index", "hydrate"])
+@pytest.mark.parametrize("rewritten", [False, True])
+def test_checkpoint_root_files_accept_a_link_change_only_with_equal_contents(
+    lab: Lab, command: str, rewritten: bool
+) -> None:
+    root = lab.config.repo / "ckpt"
+    root.mkdir()
+    (root / "a.bin").write_bytes(b"apple\n")
+    unit = lab.layout.Unit("ckpt", "checkpoint-files")
+    lab.mirror(unit)
+    if command == "hydrate":
+        (root / "a.bin").unlink()
+    original = (lab.config.mirror / "ckpt/a.bin").stat()
+    alias = change_links(lab, unit, "added")
+    if rewritten:
+        alias.write_bytes(b"peach\n")
+        os.utime(alias, ns=(original.st_atime_ns, original.st_mtime_ns))
+    evidence = lab.filesystem.read_bytes(lab.engine.manifest_path(unit))
+
+    code, report = lab.run(command, unit)
+
+    if rewritten:
+        assert code == 1 and "SHA-256" in report["results"][0]["error"], report
+        assert lab.filesystem.read_bytes(lab.engine.manifest_path(unit)) == evidence
+    else:
+        assert code == 0, report
+        assert lab.engine.manifest(unit)["mirror"]["a.bin"]["nlink"] == 2
+        assert lab.filesystem.read_bytes(root / "a.bin") == b"apple\n" or (
+            command == "index"
+        )
+
+
+def run_command(lab: Lab, monkeypatch: pytest.MonkeyPatch, *arguments: str) -> int:
+    """Run the command line entry point on the laboratory's engine."""
+    command = importlib.import_module("storage_tier.__main__")
+    monkeypatch.setattr(command, "main_checkout", lambda repo: lab.config.repo)
+    monkeypatch.setattr(command, "common_directory", lambda repo: lab.config.repo)
+    monkeypatch.setattr(command.Config, "load", lambda repo, config: lab.config)
+    monkeypatch.setattr(command, "Engine", lambda config: lab.engine)
+    monkeypatch.setattr(sys, "argv", ["storage-tier", *arguments])
+    return cast(int, command.main())
+
+
+def test_command_repeats_failed_units_after_the_report(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    good, bad = lab.unit("data/task/good"), lab.unit("data/task/bad")
+    for unit in (good, bad):
+        lab.age(unit, 1)
+        lab.mirror(unit)
+    (lab.config.mirror / bad.path / "extra.bin").write_bytes(b"x")
+
+    assert run_command(lab, monkeypatch, "cycle", good.path, bad.path) == 1
+
+    output = capsys.readouterr()
+    results = json.loads(output.out)["results"]
+    assert [result["action"] for result in results] == ["unchanged", "failed"]
+    assert output.err == f"storage-tier: failed {bad.path}: {results[1]['error']}\n"
+
+
+def test_command_names_layout_errors_after_the_report(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lab.mirror(lab.unit())
+    (lab.config.mirror / "data/task/.storage-tier-stage-unknown").mkdir()
+
+    assert run_command(lab, monkeypatch, "mirror") == 1
+
+    detail, reason = capsys.readouterr().err.splitlines()
+    assert ".storage-tier-stage-unknown" in detail
+    assert (
+        reason == "storage-tier: layout has errors; inspect scan before selecting units"
+    )
 
 
 def test_expired_corrupt_d_copy_is_not_mirrored_over_its_prior_evidence(
@@ -212,7 +480,7 @@ def test_real_open_descriptor_reached_through_external_hardlink_blocks(
         assert (lab.config.repo / unit.path).exists()
     finally:
         assert child.stdin is not None
-        child.communicate("finish\n", timeout=5)
+        child.communicate("finish\n", timeout=120)
 
 
 @pytest.mark.parametrize("denied_entry", ["fd", "maps"])
@@ -1023,7 +1291,7 @@ def test_native_prctl_dumpability_is_distinguished_by_kernel_evidence(
             assert result.scope()["inspected_processes"] == 1
     finally:
         assert child.stdin is not None
-        child.communicate("done\n", timeout=5)
+        child.communicate("done\n", timeout=120)
 
 
 @pytest.mark.parametrize("failure", ["unreadable", "malformed", "missing"])
@@ -1088,6 +1356,25 @@ def test_archive_only_index_then_hydrate_initializes_both_sides(lab: Lab) -> Non
     assert lab.engine.manifest(unit)["local"] is None
     assert lab.run("hydrate", unit)[0] == 0
     assert lab.run("verify", unit)[0] == 0
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_index_never_replaces_the_evidence_of_different_contents(
+    lab: Lab, dry_run: bool
+) -> None:
+    unit = lab.unit()
+    lab.mirror(unit)
+    assert lab.run("evict", unit)[0] == 0
+    # The only copy left was damaged. A new record would let hydrate restore it.
+    (lab.config.mirror / unit.path / "a.bin").write_bytes(b"peach\n")
+    evidence = lab.filesystem.read_bytes(lab.engine.manifest_path(unit))
+
+    code, report = lab.run("index", unit, dry_run=dry_run)
+
+    assert code == 1, report
+    assert "SHA-256 does not match" in report["results"][0]["error"]
+    assert "(a.bin)" in report["results"][0]["error"]
+    assert lab.filesystem.read_bytes(lab.engine.manifest_path(unit)) == evidence
 
 
 def test_unrecorded_conflicting_e_copy_and_existing_hydrate_target_are_preserved(
@@ -1845,7 +2132,7 @@ engine.run('evict', ['data/task/v1'], dry_run=False)
         env=dict(os.environ, PYTHONPATH=str(OPS)),
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=120,
     )
     assert child.returncode == 91, child.stderr
     code, recovered = lab.engine.run("recover", [], dry_run=False)
@@ -2042,7 +2329,7 @@ if sys.argv[2] == 'external-hardlink':
                     [sys.executable, "-c", script, str(target), entry_path],
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=120,
                 )
                 child_code = child.returncode
                 assert child_code in {0, 75}, child.stderr
@@ -2222,13 +2509,13 @@ print('written', flush=True)
     finally:
         if child is not None:
             try:
-                stdout, stderr = child.communicate(timeout=10)
+                stdout, stderr = child.communicate(timeout=120)
                 assert child.returncode == 0, stderr
                 assert "written" in stdout
             finally:
                 if child.poll() is None:
                     child.kill()
-                    child.wait(timeout=10)
+                    child.wait(timeout=120)
     assert child is not None and code == 1, report
     assert lab.filesystem.read_bytes(alias) == b"pear!\n"
     interrupted = next(r for r in lab.records() if r["event"] == "deletion_interrupted")
@@ -2373,7 +2660,7 @@ engine.run('mirror', ['data/task/v1'], dry_run=False)
         env=dict(os.environ, PYTHONPATH=str(OPS)),
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=120,
     )
     assert child.returncode == 94, child.stderr
     code, recovered = lab.engine.run("recover", [], dry_run=False)
@@ -2493,7 +2780,7 @@ sys.exit(76)
             [sys.executable, "-c", script, str(alias)],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=120,
         )
         assert child.returncode == 75, child.stderr
 

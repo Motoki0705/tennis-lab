@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from alembic.script import ScriptDirectory
-from sqlalchemy import CheckConstraint, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, Index, UniqueConstraint
 
 from src.tennis_scene.analytics.db.connection import migration_config
 from src.tennis_scene.analytics.db.models import Base
@@ -31,6 +31,7 @@ REFERENCES = {
     "team_pair_assignments": {"clips", "player_identity_maps"},
     "player_position_samples": {"clips", "points", "ball_events"},
     "shot_pose_samples": {"clips", "points", "ball_events"},
+    "clip_body_motions": {"clips"},
     "serve_attempts": {"points", "ball_events"},
     "metric_snapshots": {"match_contexts"},
     "point_outcome_gt_releases": {"ingest_runs"},
@@ -41,9 +42,9 @@ REFERENCES = {
 
 def test_analytics_migrations_link_shot_serve_and_positioning_under_one_head() -> None:
     script = ScriptDirectory.from_config(migration_config())
-    assert script.revision_map.heads == ("0020_shot_pose",)
+    assert script.revision_map.heads == ("0021_clip_body_motion",)
     assert [revision.revision for revision in script.walk_revisions(base="0010")] == [
-        "0020_shot_pose", "0019_position_support",
+        "0021_clip_body_motion", "0020_shot_pose", "0019_position_support",
         "0018_nullable_gt_winner", "0017_annotation_names", "0016_outcome_gt_generations",
         "0015_fact_test_score_receipts", "0014_published_match_summaries",
         "0013_positioning", "0012", "0011", "0010",
@@ -93,8 +94,8 @@ def test_domain_tables_enforce_ownership_and_index_the_team_prefix(
     assert not table.c.owner_team_id.nullable
     assert not table.c.visibility.nullable
     assert table.c.visibility.server_default.arg == "team"
-    assert table.c.created_at.type.timezone
-    assert table.c.updated_at.type.timezone
+    for column in (table.c.created_at, table.c.updated_at):
+        assert isinstance(column.type, DateTime) and column.type.timezone
     assert any(
         isinstance(constraint, CheckConstraint)
         and str(constraint.sqltext)
@@ -102,12 +103,13 @@ def test_domain_tables_enforce_ownership_and_index_the_team_prefix(
         for constraint in table.constraints
     )
     # PostgreSQL also creates an index for each unique constraint.
-    unique_keys = (
-        constraint for constraint in table.constraints if isinstance(constraint, UniqueConstraint)
-    )
+    indexes: list[Index | UniqueConstraint] = [
+        *table.indexes,
+        *(item for item in table.constraints if isinstance(item, UniqueConstraint)),
+    ]
     assert any(
         len(index.columns) > 1 and list(index.columns)[0] is table.c.owner_team_id
-        for index in (*table.indexes, *unique_keys)
+        for index in indexes
     )
     direct_fk = [
         constraint

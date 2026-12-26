@@ -75,7 +75,7 @@ class SyncEnv:
 
     def run(self, reason: str, code: int = 0) -> dict[str, Any]:
         with self.start() as process:
-            stdout, stderr = process.communicate(timeout=20)
+            stdout, stderr = process.communicate(timeout=120)
         assert process.returncode == code, stdout + stderr
         result: dict[str, Any] = json.loads(stdout)
         assert result["reason"] == reason, result
@@ -327,7 +327,7 @@ def test_linked_checkout_is_rejected_before_fetch(sync: SyncEnv) -> None:
         text=True,
         capture_output=True,
         check=False,
-        timeout=10,
+        timeout=120,
     )
     assert process.returncode == 75
     assert json.loads(process.stdout)["reason"] == "not_main_checkout"

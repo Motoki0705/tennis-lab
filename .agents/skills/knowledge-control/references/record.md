@@ -37,7 +37,7 @@ than editing historical commands or silently omitting required reproduction file
 The tennis-colab worker publishes each job to the Drive-root-relative record
 `operations/colab/<session>/<job-id>/`. After the job reaches a terminal status
 with Drive persistence, fetch the record with the tennis-drive skill, for example
-`.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py download "$DRIVE_RECORD" "$RECORD_DIR" --verify`.
+`.venv/bin/python .agents/skills/tennis-drive/scripts/drive.py download "$DRIVE_RECORD" "$RECORD_DIR"`.
 `RUN_ID` and `TITLE` name the experiment, as for manual runs.
 
 <!-- example:colab -->
@@ -60,9 +60,9 @@ files and conflicting recorded values instead of overwriting them.
 
 ## meiji-ia run from its Drive record
 
-Fetch the terminal `status.json`, `command.sh` and relevant logs from
-`operations/meiji-ia/<session>/<run-id>/` with
-[tennis-drive](../../tennis-drive/SKILL.md). Compare the run ID, LSF ID, Git
+Read the terminal record with `scripts/meiji_ia.py status <run-id> --via drive`
+([tennis-meiji-ia](../../tennis-meiji-ia/SKILL.md)). `command.sh` and the full logs are
+in `operations/meiji-ia/<session>/<run-id>/` on Drive. Compare the run ID, LSF ID, Git
 commit, input receipts, and status to the claimed result. Use the reported
 `outputs.drive_path` to locate metrics and the verified checkpoint.
 

@@ -10,7 +10,8 @@ gui:
   seek_grab_threshold: 24
   window_name: Tennis Human Annotation
   zoom_step: 1.5
-  port: 8765
+  # null takes the first free port from 8765. The address is printed at startup.
+  port: null
 audio_sync:
   sample_rate: 8000
   envelope_rate: 100.0

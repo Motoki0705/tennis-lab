@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass
+from functools import partial
 from importlib import import_module
 from pathlib import Path
 from typing import Any, cast
@@ -36,10 +37,12 @@ from src.submodules.vendor.rtmpose.network import (
 )
 from src.utils.checksum import dual_sha256
 from src.utils.inference_recording import span
+from src.utils.models.readback import OutputReadbacks, Readback, decode_ahead
 from src.utils.models.tensorrt_artifacts import PLAN_FILE, EngineBundle, TensorSpec
 from src.utils.models.tensorrt_runtime import TensorRTRunner
 from src.utils.schema.player import COCO_KP_NAMES, NUM_HUMAN_KP
 from src.utils.video import OpenCVVideoFrameReader
+from src.utils.video.prefetch import prefetched
 
 MODEL_ID = "rtmpose-x"
 SOURCE_COMMIT = "7bea17cdf362cdd731fc5e79b982e4b79be5cca9"
@@ -50,8 +53,10 @@ BBOX_PADDING = 1.25
 HALPE_NAMES = (*COCO_KP_NAMES, "head", "neck", "hip", "left_big_toe", "right_big_toe",
                "left_small_toe", "right_small_toe", "left_heel", "right_heel")
 HALPE_FLIP = (0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 17, 18, 19, 21, 20, 23, 22, 25, 24)
-_RGB_MEAN = np.array([123.675, 116.28, 103.53], np.float32)[:, None, None]
-_RGB_STD = np.array([58.395, 57.12, 57.375], np.float32)[:, None, None]
+_RGB_MEAN = np.array([[123.675], [116.28], [103.53]], np.float32)
+_RGB_STD = np.array([[58.395], [57.12], [57.375]], np.float32)
+# One FP32 result per channel and byte, so that a device only looks values up.
+_NORMALIZED = torch.from_numpy((np.arange(256, dtype=np.float32) - _RGB_MEAN) / _RGB_STD)
 _DST_POINTS = np.array([(WIDTH * .5, HEIGHT * .5), (WIDTH * .5, (HEIGHT - WIDTH) * .5),
                         (0, (HEIGHT - WIDTH) * .5)], np.float32)
 INPUTS = {"pixels": TensorSpec(dtype="float16", shape=(-1, 3, HEIGHT, WIDTH))}
@@ -92,8 +97,8 @@ def load_rtmpose_x(checkpoint: Path) -> RTMPoseXNetwork:
     return model
 
 
-def prepare_rtmpose_crop(frame: NDArray[np.uint8], box: NDArray[np.float32]) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
-    """Apply MMPose's zero-rotation affine crop and RGB normalization."""
+def prepare_rtmpose_crop(frame: NDArray[np.uint8], box: NDArray[np.float32]) -> tuple[NDArray[np.uint8], NDArray[np.float32]]:
+    """Return MMPose's zero-rotation affine BGR crop with its center and scale."""
     start, end = box[:2], box[2:]
     center = (end + start) * np.float32(0.5)
     w, h = (end - start) * np.float32(BBOX_PADDING)
@@ -106,12 +111,11 @@ def prepare_rtmpose_crop(frame: NDArray[np.uint8], box: NDArray[np.float32]) -> 
     src[2] = src[1] + np.array([-delta[1], delta[0]], np.float32)
     warp = cv2.getAffineTransform(src, _DST_POINTS)
     crop = cv2.warpAffine(frame, warp, (WIDTH, HEIGHT), flags=cv2.INTER_LINEAR)
-    rgb = np.ascontiguousarray(crop[..., ::-1].transpose(2, 0, 1), dtype=np.float32)
-    return (rgb - _RGB_MEAN) / _RGB_STD, np.concatenate((center, scale))
+    return cast(NDArray[np.uint8], crop), np.concatenate((center, scale))
 
 
 def iter_rtmpose_crops(request: RTMPoseBoxSequenceRequest, *, batch_size: int) -> Generator[tuple[Tensor, Tensor], None, None]:
-    """Yield prepared pixels and (cx, cy, width, height) in request order."""
+    """Yield uint8 BGR crops ``(B,H,W,3)`` and (cx, cy, width, height) in request order."""
     boxes = request.boxes_xyxy
     if boxes.shape != (len(request.frame_indices), 4) or boxes.device.type != "cpu" or not boxes.is_floating_point():
         raise ValueError("RTMPose-X requires one CPU floating xyxy box per requested frame row")
@@ -120,7 +124,7 @@ def iter_rtmpose_crops(request: RTMPoseBoxSequenceRequest, *, batch_size: int) -
     array = boxes.float().numpy()
     if not np.isfinite(array).all() or (array[:, 2:] <= array[:, :2]).any():
         raise ValueError("RTMPose-X xyxy boxes must be finite with positive area")
-    crops: list[NDArray[np.float32]] = []
+    crops: list[NDArray[np.uint8]] = []
     geometry: list[NDArray[np.float32]] = []
     for image, rows in iter_requested_frames(request.frames_bgr, request.frame_indices):
         for box in array[rows]:
@@ -152,6 +156,10 @@ def decode_simcc(x: NDArray[np.float32], y: NDArray[np.float32], geometry: NDArr
     return torch.from_numpy(np.concatenate((xy.astype(np.float32), scores[..., None]), axis=-1))
 
 
+def _decode_batch(x: Tensor, y: Tensor, *, geometry: Tensor) -> Pose2DResult:
+    return Pose2DResult(decode_simcc(x.numpy(), y.numpy(), geometry.numpy()))
+
+
 def _xyxy_from_squares(boxes: Tensor) -> Tensor:
     if boxes.ndim != 2 or boxes.shape[1] != 3:
         raise ValueError("RTMPose-X square crop requests require (cx, cy, size)")
@@ -180,6 +188,8 @@ class RTMPoseXPose2D(BaseInferenceModel[Pose2DRequest | Pose2DFrameSequenceReque
         self._engine = engine
         self._runner: TensorRTRunner | None = None
         self._network: RTMPoseXNetwork | None = None
+        self._readbacks: OutputReadbacks | None = None
+        self._normalized: Tensor | None = None
 
     def _load_impl(self) -> None:
         if self._engine is None:
@@ -200,6 +210,8 @@ class RTMPoseXPose2D(BaseInferenceModel[Pose2DRequest | Pose2DFrameSequenceReque
     def _unload_impl(self) -> None:
         self._runner = None
         self._network = None
+        self._readbacks = None
+        self._normalized = None
 
     def recording_assets(self) -> dict[str, Path]:
         return {"checkpoint": self.checkpoint} if self._engine is None else {"engine": self._engine.root / PLAN_FILE}
@@ -211,33 +223,40 @@ class RTMPoseXPose2D(BaseInferenceModel[Pose2DRequest | Pose2DFrameSequenceReque
             request = RTMPoseBoxSequenceRequest(stream, _xyxy_from_squares(request.bbx_xys), indices)
         elif isinstance(request, Pose2DFrameSequenceRequest):
             request = RTMPoseBoxSequenceRequest(request.frames_bgr, _xyxy_from_squares(request.bbx_xys), request.frame_indices)
-        crops = iter_rtmpose_crops(request, batch_size=self.batch_size)
-        batches = tqdm(crops, desc="RTMPose-X") if self.show_progress else crops
-        results = [self._predict_prepared(pixels, geometry) for pixels, geometry in batches]
+        with prefetched(iter_rtmpose_crops(request, batch_size=self.batch_size)) as crops:
+            batches = tqdm(crops, desc="RTMPose-X") if self.show_progress else crops
+            results = [result.keypoints for result in decode_ahead(
+                self.submit_crops(images, geometry) for images, geometry in batches)]
         return Pose2DResult(torch.cat(results, dim=0) if results else torch.empty((0, NUM_HUMAN_KP, 3), dtype=torch.float32))
 
-    def predict_crops(self, images: Tensor, geometry: Tensor) -> Pose2DResult:
-        """Infer prepared RTMPose-X RGB crops with their center and scale metadata."""
-        self.load()
-        with torch.no_grad():
-            return Pose2DResult(self._predict_prepared(images, geometry))
-
-    def _predict_prepared(self, images: Tensor, geometry: Tensor) -> Tensor:
-        if (images.ndim != 4 or images.shape[1:] != (3, HEIGHT, WIDTH) or images.dtype != torch.float32
+    def submit_crops(self, images: Tensor, geometry: Tensor) -> Readback[Pose2DResult]:
+        """Enqueue one batch from ``iter_rtmpose_crops`` and return a readback to decode in input order."""
+        if (images.ndim != 4 or images.shape[1:] != (HEIGHT, WIDTH, 3) or images.dtype != torch.uint8
             or geometry.shape != (len(images), 4) or geometry.device.type != "cpu" or geometry.dtype != torch.float32
             or not bool(torch.isfinite(geometry).all()) or bool((geometry[:, 2:] <= 0).any()) or len(images) == 0):
             raise ValueError("Invalid prepared RTMPose-X pixel batch or crop geometry")
-        with span("transfer", model="RTMPose-X", operation="input_to_device"):
+        self.load()
+        if self._readbacks is None:
+            self._readbacks = OutputReadbacks(self.device, model="RTMPose-X")
+        with torch.no_grad():
+            pixels = self._normalize(images)
+            with span("inference", model="RTMPose-X", batch_shape=list(pixels.shape), flip_test=self.flip_test):
+                x, y = self._forward(pixels)
+                if self.flip_test:
+                    flipped_x, flipped_y = self._forward(pixels.flip(-1))
+                    x = (x.float() + flipped_x[:, HALPE_FLIP].flip(-1).float()) * 0.5
+                    y = (y.float() + flipped_y[:, HALPE_FLIP].float()) * 0.5
+            return self._readbacks.submit((x.float(), y.float()), partial(_decode_batch, geometry=geometry))
+
+    def _normalize(self, images: Tensor) -> Tensor:
+        if self._normalized is None:
             dtype = torch.float16 if self._engine is not None else torch.float32
-            pixels = images.to(device=self.device, dtype=dtype, memory_format=torch.contiguous_format)
-        with span("inference", model="RTMPose-X", batch_shape=list(pixels.shape), flip_test=self.flip_test):
-            x, y = self._forward(pixels)
-            if self.flip_test:
-                flipped_x, flipped_y = self._forward(pixels.flip(-1))
-                x = (x.float() + flipped_x[:, HALPE_FLIP].flip(-1).float()) * 0.5
-                y = (y.float() + flipped_y[:, HALPE_FLIP].float()) * 0.5
-        with span("postprocess", model="RTMPose-X", operation="decode_simcc"):
-            return decode_simcc(x.float().cpu().numpy(), y.float().cpu().numpy(), geometry.numpy())
+            self._normalized = _NORMALIZED.to(device=self.device, dtype=dtype)
+        with span("transfer", model="RTMPose-X", operation="input_to_device"):
+            rgb = images.to(self.device).flip(-1).permute(0, 3, 1, 2).contiguous().int()
+        with span("preprocess", model="RTMPose-X", operation="normalize"):
+            channels = torch.arange(3, device=self.device, dtype=torch.int32)[:, None, None]
+            return self._normalized[channels, rgb]
 
     def _forward(self, images: Tensor) -> tuple[Tensor, Tensor]:
         if self._runner is not None:

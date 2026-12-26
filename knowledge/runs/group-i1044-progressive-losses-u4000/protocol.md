@@ -8,6 +8,8 @@
 
 固定snapshotは `data/blcs/single_object-physics-v3-cc863cacd-20261007`。既存runのmanifestは `knowledge/runs/run-i1032-blcs-physics-v3-e200-s42/dataset_files.jsonl.gz`。train/validation/testは800/100/100 scene。trainは128frame以上の715 sceneを従来どおりランダム128frame cropで学習。validationは固定中心128frame（短いsceneは全長）で全100 scene、カメラ抽選の評価seedは42固定。最終保存評価は全100 sceneの全frameを固定128frame窓で推論し、連結後に計測する。従来の88 scene中心窓の値とは直接比較しない。
 
+**訂正（2026-12-24）:** 学習中のvalidationはこの計画と違い、128 frame以上の92 sceneだけで行われた。最終保存評価は計画どおり全100 sceneである。原因と影響は[6条件の選択記録の訂正](../../nodes/blcs/000061-group-i1044-seed42-selection.md)を参照。
+
 全条件でaxial base、xyz/velocity head、3–6 view、batch2×accum8、AdamW LR1e-4・WD0.01、200 update warmup→4,000 update cosine、bf16、GAN/compileなし。checkpoint選定は同じ `val/trajectory_rmse_m` 最小。全runのtestは選定後のみ。
 
 | arm | 前段への追加 |

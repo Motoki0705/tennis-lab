@@ -62,3 +62,21 @@ def test_train_weights_increase_hard_sampling_and_are_replayable(
     (tmp_path / "weights.json").write_text(json.dumps(weights))
     with pytest.raises(ValueError, match="finite and positive"):
         sampler_indices()
+
+
+def test_weighted_train_loader_rejects_a_split_smaller_than_one_batch(
+    tmp_path: Path,
+) -> None:
+    config = _compose_train(
+        tmp_path, ["+data.sampling_weights=weights.json", "data.batch_size=4"]
+    )
+    scenes = [tmp_path / f"scene_{i}" for i in range(3)]
+    (tmp_path / "weights.json").write_text(json.dumps({p.name: 1.0 for p in scenes}))
+    dm = PLCSDataModule(config)
+    dm.scene_dir = tmp_path
+    dataset = object.__new__(SceneDataset)
+    dataset.scenes = scenes
+    dm.train_dataset = dataset
+
+    with pytest.raises(ValueError, match=r"3 samples.*batch_size=4"):
+        dm.train_dataloader()

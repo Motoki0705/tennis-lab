@@ -471,7 +471,7 @@ bash "$entry" plan s3time "$features" "$teacher" "$config"
 bash "$entry" plan train "$features" "$teacher" "$config"
 bash "$entry" plan evaluate "$features" "$teacher" "$config" "$train_run"
 bash "$entry" plan visualize "$features" "$teacher" "$config" "$train_run" "$hard" "$easy"
-.venv/bin/python scripts/meiji_ia.py status --via auto --run-id "$run"
+.venv/bin/python scripts/meiji_ia.py status "$run"
 ```
 
 [s3time](timing.py) は上限30分。短・長の2例を各20回交互に更新し、先頭各2回を除く。

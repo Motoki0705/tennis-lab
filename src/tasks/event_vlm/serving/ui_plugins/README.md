@@ -123,8 +123,6 @@ RUN_ROOT="$PWD/outputs/event_vlm/serving/open-webui"
 (
   set -euo pipefail
   RUN_ROOT="$PWD/outputs/event_vlm/serving/open-webui"
-  queue_git_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
-  export TRAINING_QUEUE_DIR="$(dirname "$queue_git_dir")/.training_queue"
   QUEUE=.agents/skills/training-queue/scripts/training_queue.sh
   queue_status="$(bash "$QUEUE" status)"
   if ! grep -q '^worker: RUNNING' <<< "$queue_status"; then

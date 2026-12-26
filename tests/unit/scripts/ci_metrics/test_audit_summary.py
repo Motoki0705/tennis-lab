@@ -148,7 +148,7 @@ def test_audit_never_runs_for_pull_requests_and_covers_each_test_once() -> None:
     assert set(workflow["on"]) == {"schedule", "workflow_dispatch"}
     assert workflow["concurrency"]["cancel-in-progress"] is True
     excluded = set(workflow["env"]["EXCLUDED_MARKERS"].split(" or "))
-    assert excluded == {"cuda", "local_data", "postgres", "system_deps"}
+    assert excluded == {"cuda", "local_data"}
     job = workflow["jobs"]["audit"]
     assert job["timeout-minutes"] <= 60 and job["strategy"]["fail-fast"] is False
     shards = {entry["shard"]: entry for entry in job["strategy"]["matrix"]["include"]}
@@ -159,11 +159,31 @@ def test_audit_never_runs_for_pull_requests_and_covers_each_test_once() -> None:
     # The complement shard ignores exactly the split directories, so a new directory still runs.
     assert [arg for arg in remaining if not arg.startswith("--")] == ["tests/integration", "tests/e2e"]
     assert ignored == split and all(path.startswith("tests/integration/") for path in split)
-    assert shards["web"]["paths"] == "src/tennis_web/tests" and shards["web"]["select"] == "integration or e2e"
+    assert shards["web"]["paths"] == "src/tennis_web/tests"
+    # Only the postgres shard has a database, and it runs what each directory shard leaves out for that reason.
+    assert {name: entry["select"] for name, entry in shards.items()} == {
+        "integration-tasks": "not postgres", "integration-scene": "not postgres", "remaining": "not postgres",
+        "web": "(integration or e2e) and not postgres", "postgres": "postgres", "storage-boundaries": "",
+    }
+    assert [name for name, entry in shards.items() if entry["database"]] == ["postgres"]
+    assert arguments["postgres"] == ["tests/integration", "tests/e2e", "src/tennis_web/tests"]
     assert {name: entry["storage_boundaries"] for name, entry in shards.items() if entry["storage_boundaries"] != "sample"} == {
         "storage-boundaries": "all",
     }
     steps = {step["name"]: step for step in job["steps"]}
+    programs = steps["Install the pinned ffmpeg and rclone"]
+    assert programs["if"] == "matrix.system_deps" and "install_system_deps.sh" in programs["run"]
+    directory = {path: name for name in ("integration-tasks", "integration-scene") for path in arguments[name]}
+    needing = {
+        directory.get("/".join(path.relative_to(ROOT).parts[:3]), "remaining")
+        for root in ("tests/integration", "tests/e2e")
+        for path in (ROOT / root).rglob("test_*.py")
+        if "@pytest.mark.system_deps" in path.read_text(encoding="utf-8")
+    }
+    assert needing <= {name for name, entry in shards.items() if entry["system_deps"]}
+    connect = steps["Point the tests at the PostgreSQL service"]
+    assert connect["if"] == "matrix.database" and "CI_REQUIRE_POSTGRES=1" in connect["run"]
+    assert job["services"]["postgres"]["image"] == "${{ matrix.database && 'postgres:17' || '' }}"
     assert "if" not in steps["Test"] and "if" not in steps["List the tests excluded by marker"]
     for name in ("Summarize the audit", "Upload JUnit and logs"):
         assert steps[name]["if"] == "always()"

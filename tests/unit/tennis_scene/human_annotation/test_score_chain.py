@@ -240,3 +240,47 @@ def test_soft_final_automatic_server_stays_known_at_the_same_normalised_count(
     set_clip_score(project, anchor.name, score_edit(deuce, winner="B", server="B"))
     assert score_views(project)[anchor.name]["expected_server"] == "A"
     assert third.score is not None and third.score.server == "A"
+
+
+def test_views_offer_the_count_that_continues_from_the_clip_before(
+    two_camera_project: HumanAnnotationProject,
+) -> None:
+    project = two_camera_project
+    project.match = MatchSettings("A", "B", ScoringRules.soft_tennis(7), "A")
+    first = project.clips[0]
+    second, third = Clip("second", 4, 5), Clip("third", 5, 6)
+    project.clips.extend([second, third])
+    assert score_views(project)[first.name]["incoming"] is None
+    set_clip_score(
+        project, first.name, score_edit({"games": [0, 0], "points": [3, 1]}, winner="A")
+    )
+    # A won the first game, so B serves the second one.
+    expected = {"games": [1, 0], "points": [0, 0], "points_label": "0–0", "server": "B"}
+    assert score_views(project)["second"]["incoming"] == expected
+    set_clip_score(project, second.name, score_edit(winner="B"))
+    assert score_views(project)["third"]["incoming"]["points"] == [0, 1]
+
+    # After the gap is closed again, a broken clip can be reconnected with it.
+    set_clip_score(project, first.name, None)
+    broken = score_views(project)["second"]
+    assert broken["chain_broken"] and broken["incoming"] is None
+    set_clip_score(
+        project, first.name, score_edit({"games": [0, 0], "points": [3, 1]}, winner="A")
+    )
+    assert score_views(project)["second"]["incoming"] == expected
+
+
+def test_no_count_continues_after_the_match_has_ended(
+    two_camera_project: HumanAnnotationProject,
+) -> None:
+    project = two_camera_project
+    project.match = MatchSettings("A", "B", ScoringRules.soft_tennis(7), "A")
+    after = Clip("after", 5, 6)
+    project.clips.append(after)
+    set_clip_score(
+        project,
+        project.clips[0].name,
+        score_edit({"games": [3, 0], "points": [3, 0]}, winner="A"),
+    )
+    view = score_views(project)["after"]
+    assert view["incoming"] is None and not view["chain_available"]

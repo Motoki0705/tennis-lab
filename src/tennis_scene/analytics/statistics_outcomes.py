@@ -69,6 +69,8 @@ class ShotFacts:
     adopted_bounce_xy: tuple[float, float] | None = None
     bounce_estimates: tuple[EstimatedInput, ...] = ()
     opponent_reply: bool = False
+    disputed_reply: GtRef | None = None
+    """The review that names this contact as the losing shot, although a contact follows it."""
 
     @property
     def id(self) -> int:
@@ -875,6 +877,13 @@ def bind_point(
                     if shot.event["frame"] < event["frame"] <= end
                 ),
             )
+    if outcome_gt is not None and outcome_gt.names_failed_shot:
+        failed = outcome_gt.label["deciding_contact_event_id"]
+        shots = [
+            replace(shot, disputed_reply=outcome_gt.ref)
+            if shot.id == failed and shot.immediate == "legal" else shot
+            for shot in shots
+        ]
     terminal_attempt = faults[0] if df is True and len(faults) == 1 else None
     if df is True:
         terminal_reason = (

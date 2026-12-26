@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING, Any, cast
 import torch
 from torch import Tensor, nn
 
-from src.tasks.base.configuration import require_config_mapping, require_config_value
+from src.tasks.base.configuration import (
+    as_config_mapping,
+    require_config_mapping,
+    require_config_value,
+)
 from src.tasks.base.training.gan_training import (
     ManualGANSupportMixin,
     loss_component_metrics,
@@ -32,6 +36,11 @@ from src.tasks.plcs.model_io import (
     write_plcs_checkpoint_court_keypoints,
 )
 from src.tasks.plcs.models.discriminators import build_plcs_discriminator
+from src.tasks.plcs.position_target import (
+    PELVIS_POSITION_TARGET,
+    POSITION_TARGET_KEY,
+    warn_unless_pelvis_position,
+)
 from src.tasks.plcs.training.losses import PLCSLoss, PLCSLossConfig
 from src.tasks.plcs.training.mcmc import LangevinNoiseInjector, MCMCConfig
 from src.tasks.plcs.training.metrics import CANONICAL_POSE_HEADLINE_KEYS, PLCSMetrics
@@ -110,7 +119,9 @@ class PLCSLightningModule(ManualGANSupportMixin, BaseLightningModule):
         )
 
         root = runtime.raw
-        loss_cfg = PLCSLossConfig.from_dict(dict(root.loss))
+        loss_cfg = PLCSLossConfig.from_dict(
+            dict(as_config_mapping(root.loss, path="loss"))
+        )
         if loss_cfg.reprojection_weight > 0.0:
             if adapter.profile not in {
                 PLCSInputProfile.MULTIVIEW,
@@ -172,6 +183,7 @@ class PLCSLightningModule(ManualGANSupportMixin, BaseLightningModule):
     def on_save_checkpoint(self, checkpoint: dict[str, Any]) -> None:
         super().on_save_checkpoint(checkpoint)
         add_court_coordinate_normalization(checkpoint, artifact="PLCS checkpoint")
+        checkpoint[POSITION_TARGET_KEY] = PELVIS_POSITION_TARGET
         write_plcs_checkpoint_court_keypoints(
             checkpoint,
             self.plcs_runtime.court_keypoint_contract,
@@ -180,6 +192,7 @@ class PLCSLightningModule(ManualGANSupportMixin, BaseLightningModule):
     def on_load_checkpoint(self, checkpoint: dict[str, Any]) -> None:
         super().on_load_checkpoint(checkpoint)
         validate_court_coordinate_normalization(checkpoint, artifact="PLCS checkpoint")
+        warn_unless_pelvis_position(checkpoint, artifact="PLCS checkpoint")
         validate_plcs_checkpoint_court_keypoints(
             checkpoint,
             self.plcs_runtime.court_keypoint_contract,
@@ -404,6 +417,11 @@ class PLCSLightningModule(ManualGANSupportMixin, BaseLightningModule):
         mask = result.get("gan_padding_mask")
         if mask is not None:
             payload["padding_mask"] = mask
+        if prepared.frame_observed is not None:
+            # The metrics leave unobserved frames out; keep the mask they used.
+            payload["frame_observed"] = prepared.frame_observed
+        if prepared.frame_rate_hz is not None:
+            payload["frame_rate_hz"] = prepared.frame_rate_hz
         if outputs.canonical_pose is not None:
             if prepared.target_human_kp_3d is None:
                 raise ValueError(

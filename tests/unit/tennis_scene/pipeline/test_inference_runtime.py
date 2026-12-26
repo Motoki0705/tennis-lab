@@ -12,12 +12,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import torch
 
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.runtime import inference_runtime, model_assets
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceRuntime,
     ModelSpec,
 )
+from src.utils.checksum import dual_sha256
 
 
 def spec(tmp_path: Path, **changes: Any) -> ModelSpec[Any]:
@@ -64,6 +67,46 @@ def test_key_snapshots_settings_and_rehashes_replaced_file(tmp_path: Path) -> No
 class Resource:
     def __init__(self) -> None:
         self.loaded = False
+
+
+def test_a_planned_model_is_hashed_again_only_right_before_loading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    request, node, later = spec(tmp_path), ("clip", "node"), ("clip", "later")
+    weights, hashed = request.weights["checkpoint"], []
+
+    def digest(path: Path) -> str:
+        hashed.append(path)
+        return str(dual_sha256(path))
+
+    monkeypatch.setattr(model_assets, "dual_sha256", digest)
+    monkeypatch.setattr(inference_runtime, "dual_sha256", digest)
+    planned = model_assets.file_identity(weights)["sha256"]
+    # As many other assets as one DINOv3 repository has must not push it out.
+    for index in range(200):
+        source = tmp_path / f"source{index}.py"
+        source.write_text(str(index))
+        model_assets.file_identity(source)
+    assert model_assets.file_identity(weights)["sha256"] == planned
+    assert hashed.count(weights) == 1
+    bound = {name: {weights: planned} for name in (node, later)}
+    with InferenceRuntime({name: {"model": request} for name in (node, later)}, expected_assets=bound, cleanup=lambda _: None) as runtime:
+        for name in (node, later):
+            with runtime.node(name) as models:
+                models.borrow("model")
+    assert hashed.count(weights) == 2
+
+
+def test_a_rewrite_that_keeps_the_stat_identity_is_found_before_loading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    created: list[bool] = []
+    request, node = spec(tmp_path, factory=lambda: created.append(True)), ("clip", "node")
+    weights = request.weights["checkpoint"]
+    planned = model_assets.file_identity(weights)["sha256"]
+    # A coarse filesystem clock gives the new bytes the old identity.
+    monkeypatch.setattr(model_assets, "_asset_digest", lambda path, stat_identity: planned)
+    weights.write_bytes(b"model-z")
+    with pytest.raises(ValueError, match="changed before loading"), \
+            InferenceRuntime({node: {"model": request}}, expected_assets={node: {weights: planned}}, cleanup=lambda _: None) as runtime, runtime.node(node) as models:
+        models.borrow("model")
+    assert created == []
 
 
 @pytest.mark.parametrize('phase', ['factory', 'initialize', 'release', 'cleanup'])
@@ -247,6 +290,42 @@ def test_cleanup_failure_still_releases_other_models(tmp_path: Path) -> None:
     assert releases == ["first", "second"] and not runtime.loaded_keys
     assert all(reference() is None for reference in references)
     runtime.close()
+
+
+@pytest.fixture
+def three_torch_threads() -> Iterator[None]:
+    before = torch.get_num_threads()
+    torch.set_num_threads(3)
+    yield
+    torch.set_num_threads(before)
+
+
+@pytest.mark.usefixtures("three_torch_threads")
+@pytest.mark.parametrize(("devices", "expected"), [
+    (("cuda",), 1), (("cuda:0", "cuda:1"), 1), (("cpu",), 3), (("cuda", "cpu"), 3), ((), 3)])
+def test_cpu_operations_get_one_thread_only_while_all_models_are_on_a_gpu(
+        tmp_path: Path, devices: tuple[str, ...], expected: int) -> None:
+    node = ("clip", "node")
+    declarations = {node: {device: spec(tmp_path, device=device) for device in devices}}
+    with InferenceRuntime(declarations) as runtime:
+        assert torch.get_num_threads() == expected
+        with pytest.raises(ValueError, match="broken clip"), runtime.node(node, continue_on_error=True):
+            raise ValueError("broken clip")
+    assert torch.get_num_threads() == 3
+
+
+@pytest.mark.usefixtures("three_torch_threads")
+def test_the_threads_return_when_a_model_cannot_be_released(tmp_path: Path) -> None:
+    node, later = ("clip", "node"), ("clip", "later")
+    request = {"model": spec(tmp_path, device="cuda", factory=Resource)}
+
+    def broken(device: str) -> None:
+        raise RuntimeError("cannot unload")
+
+    with pytest.raises(BaseExceptionGroup, match="cleanup failed"), \
+            InferenceRuntime({node: request, later: request}, cleanup=broken) as runtime, runtime.node(node) as models:
+        models.borrow("model")
+    assert torch.get_num_threads() == 3
 
 
 def test_borrower_cannot_access_other_nodes_or_undeclared_models(tmp_path: Path) -> None:

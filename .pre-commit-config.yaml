@@ -6,7 +6,7 @@ repos:
         entry: ./scripts/run_in_repo_venv.sh ruff check --fix --exit-non-zero-on-fix
         language: system
         types: [python]
-        files: ^(src|tests|\.spin)/
+        files: ^(src|tests|scripts|\.agents|\.spin)/
         # Standalone Blender Python kept outside these hooks before the move.
         exclude: ^src/tennis_scene/visualization/blender/shots/
       - id: mypy
@@ -14,6 +14,16 @@ repos:
         entry: ./scripts/run_in_repo_venv.sh mypy --follow-imports=skip
         language: system
         types: [python]
-        files: ^(src|tests|\.spin)/
+        # The operations code goes live within a minute of a merge.
+        files: ^(src|tests|scripts|\.agents/ops|\.spin)/
         exclude: ^src/tennis_scene/visualization/blender/shots/
+        require_serial: true
+      - id: mypy-skills
+        name: mypy (skills)
+        # The skills import each other's scripts by file name, so a changed file alone cannot be checked.
+        entry: ./scripts/run_in_repo_venv.sh mypy --follow-imports=skip scripts .agents
+        language: system
+        types: [python]
+        files: ^\.agents/skills/
+        pass_filenames: false
         require_serial: true
