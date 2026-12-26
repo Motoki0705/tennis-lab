@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from enum import IntEnum
 from math import isfinite
 from typing import Literal
@@ -14,6 +15,24 @@ NODE = "multiview_tracking"
 SCHEMA = "multiview_pose_tracks"
 VERSION = 1
 DEFAULT_SLOT_TIME_LIMIT_SECONDS = 5.0
+
+# One count for both ends of the court, or the counts at y < 0 (where the
+# reference camera stands) and at y > 0 when a drill has more players at one end.
+PlayersPerSide = int | Sequence[int]
+
+
+def side_players(players: PlayersPerSide) -> tuple[int, int]:
+    """The number of players at y < 0 and at y > 0."""
+    counts = (players, players) if isinstance(players, int) else tuple(players)
+    if len(counts) != 2 or any(type(n) is not int or n not in (1, 2) for n in counts):
+        raise ValueError(f"Each side of the court has 1 or 2 players, not {players!r}")
+    return counts[0], counts[1]
+
+
+def players_document(players: PlayersPerSide) -> int | list[int]:
+    """The count as metadata: one number when both sides have it."""
+    negative, positive = side_players(players)
+    return negative if negative == positive else [negative, positive]
 
 
 @dataclass(frozen=True)
@@ -45,7 +64,7 @@ class FragmentConfig:
 
 @dataclass(frozen=True)
 class TrackingConfig:
-    players_per_side: int
+    players_per_side: PlayersPerSide
     window_seconds: float = 1.2
     commit_seconds: float = 0.5
     max_occlusion_seconds: float = 0.4
@@ -55,6 +74,7 @@ class TrackingConfig:
     fragment_integration: FragmentConfig | None = FragmentConfig()
 
     def __post_init__(self) -> None:
+        side_players(self.players_per_side)
         durations = (
             self.window_seconds,
             self.commit_seconds,
@@ -64,9 +84,7 @@ class TrackingConfig:
             self.ambiguity_margin,
         )
         if (
-            type(self.players_per_side) is not int
-            or self.players_per_side not in (1, 2)
-            or not all(isfinite(value) and value > 0 for value in durations)
+            not all(isfinite(value) and value > 0 for value in durations)
             or self.window_seconds - self.commit_seconds
             < self.max_occlusion_seconds + self.motion_span_seconds
             or self.ambiguity_margin >= 1
@@ -111,6 +129,34 @@ class PlayerSelection:
     players_per_side: int
     minimum_residence_frames: int
     decisions: tuple[PlayerDecision, ...]  # Indexed by clip-local track ID.
+    # The counts at y < 0 and y > 0 when they differ. Then ``players_per_side`` is
+    # the larger one. Stores from before uneven sides have no such field.
+    uneven_sides: tuple[int, int] | None = field(
+        default=None, metadata={"artifact_optional": True}
+    )
+
+    def __post_init__(self) -> None:
+        negative, positive = side_players(self.sides)
+        if self.uneven_sides is not None and (
+            negative == positive or max(negative, positive) != self.players_per_side
+        ):
+            raise ValueError("Uneven sides disagree with the players per side")
+
+    @classmethod
+    def for_sides(
+        cls,
+        players: PlayersPerSide,
+        minimum_residence_frames: int,
+        decisions: tuple[PlayerDecision, ...],
+    ) -> PlayerSelection:
+        counts = side_players(players)
+        uneven = None if counts[0] == counts[1] else counts
+        return cls(max(counts), minimum_residence_frames, decisions, uneven)
+
+    @property
+    def sides(self) -> tuple[int, int]:
+        """The number of players wanted at y < 0 and at y > 0."""
+        return self.uneven_sides or (self.players_per_side, self.players_per_side)
 
     @property
     def selected_track_ids(self) -> tuple[int, ...]:
@@ -120,7 +166,7 @@ class PlayerSelection:
     def missing_per_side(self) -> tuple[int, int]:
         negative = sum(d.side == -1 and d.reason == "selected" for d in self.decisions)
         positive = sum(d.side == 1 and d.reason == "selected" for d in self.decisions)
-        return self.players_per_side - negative, self.players_per_side - positive
+        return self.sides[0] - negative, self.sides[1] - positive
 
 
 @dataclass(frozen=True)
@@ -195,8 +241,7 @@ class PoseTracks:
         self._validate_lifetimes()
         observed_counts = np.bincount(self.track_ids[self.observed], minlength=tracks)
         if (
-            self.selection.players_per_side not in (1, 2)
-            or not 1 <= self.selection.minimum_residence_frames <= len(offsets) - 1
+            not 1 <= self.selection.minimum_residence_frames <= len(offsets) - 1
             or len(self.selection.decisions) != tracks
             or min(self.selection.missing_per_side) < 0
         ):

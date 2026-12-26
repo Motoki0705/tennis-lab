@@ -197,8 +197,10 @@ def test_default_sampling_covers_long_meiji_clip_and_still_refuses_truncation() 
     np.testing.assert_array_equal(indices[[0, 250, 251, 500, 1000, 1054]], [0, 500, 501, 999, 1998, 2106])
     boundary = sampled_frame_indices(4096, 60., max_frames=runtime.sampling_max_frames)
     assert len(boundary) == 2048 and boundary[-1] == 4094
-    with pytest.raises(ReconstructionUnavailable, match="maximum"):
+    with pytest.raises(ReconstructionUnavailable, match="2049 sampled frames; maximum is 2048"):
         sampled_frame_indices(4098, 60., max_frames=runtime.sampling_max_frames)
+    with pytest.raises(ValueError, match="positive frame limit"):
+        sampled_frame_indices(1, 60., max_frames=0)
 
 
 def test_explicit_x3d_config_changes_model_and_cache_settings() -> None:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import BinaryIO
 
 import av
 import numpy as np
@@ -17,7 +18,7 @@ from numpy.typing import NDArray
 
 
 def read_audio_mono(
-    media_path: str | Path,
+    media_path: str | Path | BinaryIO,
     *,
     sample_rate: int = 8000,
     max_seconds: float | None = None,
@@ -27,7 +28,8 @@ def read_audio_mono(
     """Decode the first audio stream of ``media_path`` to mono float32 samples.
 
     Args:
-        media_path: Any container PyAV can open (mp4, mkv, wav, ...).
+        media_path: Any container PyAV can open (mp4, mkv, wav, ...), as a path
+            or as an open binary file.
         sample_rate: Output sample rate; the stream is resampled to it.
         max_seconds: Optional cap on the decoded duration (leading samples).
         container_time: Pad with silence when the audio starts after the
@@ -47,13 +49,14 @@ def read_audio_mono(
     if max_seconds is not None and max_seconds <= 0:
         raise ValueError(f"max_seconds must be positive, got {max_seconds}")
 
-    path = Path(media_path)
+    path = Path(media_path) if isinstance(media_path, str | Path) else media_path
     max_samples = None if max_seconds is None else int(round(max_seconds * sample_rate))
 
     chunks: list[NDArray[np.float32]] = []
     total_samples = 0
     leading_silence = 0
-    with av.open(str(path)) as container:
+    source = str(path) if isinstance(path, Path) else path
+    with av.open(source, mode="r") as container:
         audio_streams = [
             stream for stream in container.streams if stream.type == "audio"
         ]

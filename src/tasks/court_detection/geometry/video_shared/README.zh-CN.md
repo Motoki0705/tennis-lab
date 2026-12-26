@@ -13,7 +13,9 @@
 - `fit.fit_common_court`对线、clip、frame等权处理，要求底线和发球线的端点证据。
   只有两条横线时还要求中间发球线来确定顺序。多帧残差保留给drift诊断；线p95的6px条件用于单帧局部fit的可靠性。
   失败时`SharedFit.matrix`为None；单独的`fitted_matrix`仅用于诊断。优化收敛不足以采纳结果。
-- `fit.choose_common_solution`要求有效解的全部14点在3px内一致，再按残差选择。产品采用此策略。
+- `fit.choose_common_solution`选择支持最多的球场。支持按每条约束线的片段数之和计算。
+  支持低于最多者`PaintConfig.ambiguity_support_ratio`倍的解不予采用，并保留在诊断中。
+  其余解的全部14点必须在3px内一致，残差只用于在它们之间选择。产品采用此策略。
 - `drift.inspect_drift`考虑线的相关不确定性，利用诊断局部H报告警告、失败或不可观测。
   不确定性只使用局部fit保留的线。记录每条测量线相对公共H的有符号中位残差、p95及排除标记。
   不替换共享H。3/10/25px按1920×1080的对角线缩放；`SharedPaintConfig`和`PaintConfig`

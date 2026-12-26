@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,11 @@ def _probe(stage: GPUStage, workspace: Path, payload: dict[str, Any]) -> StageRe
         (workspace / "child.pid").write_text(str(child.pid))
     if payload.get("hang"):
         time.sleep(300)
+    if payload.get("divided"):
+        lengths = [clip["inputs"]["record"]["num_frames"] for clip in payload["clips"]]
+        share = workspace / f"{sum(lengths)} frames.txt"
+        share.write_text(os.environ["OPENBLAS_NUM_THREADS"])
+        return StageResult((share,))
     artifact = workspace / f"{stage}.txt"
     artifact.write_text(os.environ.get("CUDA_VISIBLE_DEVICES", "unset"))
     return StageResult((artifact,), {"clips": payload["clips"]})
@@ -68,6 +74,19 @@ def test_a_stage_runs_on_the_gpu_of_the_job_and_leaves_no_process(
     # A later job repeats a stage without looking for the earlier process.
     monkeypatch.setenv("TENNIS_MEIJI_IA_RUN_ID", "run-b")
     assert job.run(GPUStage.COURT_SEEDS, {"clips": 4}).details["clips"] == 4
+
+
+def test_the_processes_of_a_stage_divide_its_clips_as_in_the_queue(
+    job: MatchGPUJob,
+) -> None:
+    clips = [{"inputs": {"record": {"num_frames": n}}} for n in (100, 900, 300)]
+    result = replace(job, processes=2).run(
+        GPUStage.OBSERVATIONS, {"clips": clips, "divided": True}
+    )
+    assert {path.stem: path.read_text() for path in result.files} == {
+        "900 frames": "1",
+        "400 frames": "1",
+    }
 
 
 @pytest.mark.parametrize(
@@ -118,6 +137,38 @@ def test_outside_a_gpu_job_nothing_starts(
             + ["--gpu-stages", "job"]
         )
     assert "on the gpu queue" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("mode", "processes", "refused"),
+    [("Exclusive_Process", 3, True), ("Exclusive_Process", 1, False)]
+    + [("Default", 3, False)],
+)
+def test_several_processes_need_a_job_that_shares_its_gpu(
+    job: MatchGPUJob,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    processes: int,
+    refused: bool,
+) -> None:
+    from src.tennis_scene.match_pipeline import __main__ as command
+
+    tool = job.workspace / "bin/nvidia-smi"
+    tool.parent.mkdir()
+    tool.write_text(f"#!/bin/sh\necho {mode}\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tool.parent}:{os.environ['PATH']}")
+    with pytest.raises(SystemExit):
+        # The last option is refused by the next check.
+        command.main(
+            ["match_001", "--output", "out", "--players-per-side", "2"]
+            + ["--gpu-stages", "job", "--gpu-processes", str(processes)]
+            + ["--accept-observations", "record.json"]
+        )
+    message = capsys.readouterr().err
+    assert ("--gpu-mode shared" in message) == refused
+    assert ("--accept-observations requires" in message) != refused
 
 
 if __name__ == "__main__":

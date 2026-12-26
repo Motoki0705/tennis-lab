@@ -8,7 +8,7 @@ import logging
 import os
 import shutil
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from functools import partial
@@ -34,6 +34,11 @@ from src.tennis_scene.camera_clock import CameraClock
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.human_annotation.export import ExportSettings
 from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.multiview_tracking.schema import (
+    PlayersPerSide,
+    players_document,
+    side_players,
+)
 from src.tennis_scene.pipeline.imports.external_ball_geometry import (
     PinnedBallCourt,
     read_prepared_geometry,
@@ -89,7 +94,7 @@ from .geometry import (
     match_model_identity,
     prepare_geometry,
 )
-from .gpu_job import MatchGPUJob, allocated_job
+from .gpu_job import MatchGPUJob, allocated_job, require_shared_gpu
 from .gpu_queue import (
     CALLER_CUDA_DEVICES,
     GPU_WORKER_FLAG,
@@ -104,6 +109,7 @@ from .inputs import (
     missing_human_inputs,
     missing_project_edits,
     prepare_inputs,
+    require_sampled_lengths,
 )
 from .progress import MatchProgress
 from .publication import publish_match, resume_published_match
@@ -172,6 +178,7 @@ def pipeline_config(
     external_assets: Path | None = None,
     person_detector: str | None = None,
     person_pose: str | None = None,
+    max_sampled_frames: int | None = None,
 ) -> DictConfig:
     if not OmegaConf.has_resolver("tennis_output"):
         register_output_resolvers()
@@ -199,6 +206,16 @@ def pipeline_config(
     cfg.paths.output_root = str(workspace)
     if external_assets is not None:
         cfg.paths.external_asset_root = str(external_assets.resolve(strict=True))
+    if max_sampled_frames is not None:
+        standard = cfg.frame_sampling.max_frames
+        if max_sampled_frames <= standard:
+            raise ValueError(
+                f"--max-sampled-frames must exceed the standard limit of {standard}"
+            )
+        cfg.frame_sampling.max_frames = max_sampled_frames
+        # The standard TensorRT engine ends at the standard limit. PyTorch has no such limit.
+        gvhmr = cfg.people_models.runtime.gvhmr
+        gvhmr.backend, gvhmr.precision, gvhmr.engines = "pytorch", "fp32", []
     cfg.output_directory = "scene"
     return cfg
 
@@ -217,6 +234,35 @@ def _workspace(source: MatchLayout, destination: MatchLayout) -> Path:
     ):
         raise ValueError("Match build workspace must be separate from the source")
     return workspace
+
+
+def players_argument(value: str) -> PlayersPerSide:
+    """``2``, or ``1:2`` for one player at y < 0 and two at y > 0."""
+    counts = [int(part) for part in value.split(":")]
+    players: PlayersPerSide = counts[0] if len(counts) == 1 else counts
+    side_players(players)
+    return players
+
+
+def clip_players_argument(value: str) -> tuple[str, PlayersPerSide]:
+    name, separator, players = value.partition("=")
+    if not name or not separator:
+        raise ValueError(f"Expected CLIP_NAME=PLAYERS, not {value!r}")
+    return name, players_argument(players)
+
+
+def players_of_clips(
+    names: Sequence[str],
+    players_per_side: PlayersPerSide,
+    clip_players: Sequence[tuple[str, PlayersPerSide]],
+) -> dict[str, PlayersPerSide]:
+    """The number of players in every clip: the match's, or the clip's own."""
+    own = dict(clip_players)
+    if len(own) != len(clip_players) or not own.keys() <= set(names):
+        raise ValueError(
+            f"--clip-players must name selected clips once: {[name for name, _ in clip_players]}"
+        )
+    return {name: own.get(name, players_per_side) for name in names}
 
 
 def _run(
@@ -257,6 +303,7 @@ def _run(
         external_assets=external_assets,
         person_detector=args.person_detector,
         person_pose=args.person_pose,
+        max_sampled_frames=args.max_sampled_frames,
     )
     runtime = PipelineRuntimeConfig.from_config(
         cfg, bind_inputs=False, bind_ball_detection=False
@@ -286,10 +333,16 @@ def _run(
             additional_runtime=python_runtime_paths(),
         )
     implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
-    reconstruction_identity = {
+    reconstruction_identity: dict[str, Any] = {
         "models": match_model_identity(runtime),
-        "players_per_side": args.players_per_side,
+        "players_per_side": players_document(args.players_per_side),
     }
+    if args.clip_players:
+        reconstruction_identity["clip_players"] = {
+            name: players_document(players) for name, players in args.clip_players
+        }
+    if args.max_sampled_frames is not None:
+        reconstruction_identity["max_sampled_frames"] = args.max_sampled_frames
     if extension_path is not None:
         reconstruction_identity["dino_extension_sha256"] = dual_sha256(extension_path)
 
@@ -309,6 +362,13 @@ def _run(
                 "Output already contains files without a match build receipt"
             )
         names = [clip.clip_key for clip in project.clips]
+        players = players_of_clips(names, args.players_per_side, args.clip_players)
+        # What these edits would export into the source match, to check its clips.
+        published = replace(settings, output_dir=source.root)
+        require_sampled_lengths(
+            [plan for plan in media_plans(source, published) if plan.clip_name in names],
+            runtime.sampling_max_frames,
+        )
         carried = (
             CarriedMatch.open(source, fingerprints, names) if args.rebuild else None
         )
@@ -367,7 +427,7 @@ def _run(
         court_work = workspace / "court"
         court_work.mkdir(exist_ok=True)
         gpu = (MatchGPUJob if args.gpu_stages == "job" else MatchGPUQueue)(
-            workspace, extension_path, cuda_devices
+            workspace, extension_path, cuda_devices, args.gpu_processes
         )
 
         def run_gpu(
@@ -383,8 +443,6 @@ def _run(
             }
             state.run(stage.value, lambda: gpu.run(stage, payload))
 
-        # What these edits would export into the source match, to check its clips.
-        published = replace(settings, output_dir=source.root)
         announce_stage("media_plan", workspace)
         if carried is None:
             exported = {}
@@ -417,7 +475,7 @@ def _run(
                             output,
                             clip,
                             annotation_dir,
-                            players_per_side=args.players_per_side,
+                            players_per_side=players[clip.inputs.record.clip_name],
                         ),
                     )
                 )
@@ -516,7 +574,7 @@ def _run(
                 "tracking",
                 candidates_and_tracks,
                 {
-                    name: (clip, pinned, clocks[name], args.players_per_side)
+                    name: (clip, pinned, clocks[name], players[name])
                     for name, clip in by_name.items()
                 },
             )
@@ -544,7 +602,9 @@ def _run(
             GPUStage.TRACKED_SCENES,
             clips,
             geometry=geometry_refs,
-            players_per_side=args.players_per_side,
+            players_per_side={
+                name: players_document(players[name]) for name in by_name
+            },
         )
         with ClipStages(state, args.clip_workers) as clip_stages:
             clip_stages.run(
@@ -643,7 +703,22 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="New match directory with the same match ID",
     )
-    parser.add_argument("--players-per-side", type=int, choices=(1, 2), required=True)
+    parser.add_argument(
+        "--players-per-side",
+        type=players_argument,
+        metavar="N|N:M",
+        required=True,
+        help="1 for singles, 2 for doubles. N:M for a drill with N players on the "
+        "side of the reference camera and M on the other side (needs --annotations)",
+    )
+    parser.add_argument(
+        "--clip-players",
+        type=clip_players_argument,
+        action="append",
+        default=[],
+        metavar="CLIP_NAME=N|N:M",
+        help="The players per side of one clip that differs from the match",
+    )
     parser.add_argument(
         "--clip",
         action="append",
@@ -677,6 +752,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--person-detector", choices=("rfdetr-l", "dino"))
     parser.add_argument("--person-pose", choices=("rtmpose-x", "vitpose-h"))
     parser.add_argument(
+        "--max-sampled-frames",
+        type=int,
+        metavar="N",
+        help="Allow clips of up to N frames at ~30 fps, more than the standard limit. "
+        "GVHMR then runs in PyTorch FP32 for every clip of the match",
+    )
+    parser.add_argument(
         "--annotations",
         type=Path,
         metavar="DIRECTORY",
@@ -703,6 +785,13 @@ def main(argv: list[str] | None = None) -> int:
         default=max(1, (os.cpu_count() or 1) // 2),
         help="Processes for the CPU stages of single clips "
         "(default: half the CPU threads). The results do not depend on it",
+    )
+    parser.add_argument(
+        "--gpu-processes",
+        type=int,
+        default=3,
+        help="Processes that share the GPU in the stages of people and bodies "
+        "(default: 3). The results do not depend on it",
     )
     parser.add_argument(
         "--annotation-model",
@@ -733,8 +822,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Audit and derive a statistics policy",
     )
     args = parser.parse_args(argv)
-    if args.annotation_parallel < 1 or args.clip_workers < 1:
-        parser.error("--annotation-parallel and --clip-workers must be positive")
+    if min(args.annotation_parallel, args.clip_workers, args.gpu_processes) < 1:
+        parser.error(
+            "--annotation-parallel, --clip-workers and --gpu-processes must be positive"
+        )
+    if (
+        args.annotations is None
+        and not args.rebuild
+        and (args.clip_players or not isinstance(args.players_per_side, int))
+    ):
+        parser.error("Different players per side or clip require --annotations")
     if args.rebuild and args.annotations is not None:
         parser.error("--rebuild already keeps the annotations of the published match")
     for option, saved in (
@@ -748,6 +845,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.gpu_stages == "job":
         try:
             allocated_job()
+            require_shared_gpu(args.gpu_processes)
         except ValueError as error:
             parser.error(str(error))
     if args.accept_observations is not None and not args.rebuild:

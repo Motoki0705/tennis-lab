@@ -174,14 +174,8 @@ def declared_data_path(root: Path, path: Path, resolved: Path) -> Path | None:
         raise PathContractError(f"Invalid unmanaged DATA reference: {error}") from error
 
 
-def require_hydrated_input(path: Path) -> None:
-    """Give an actionable error for an E:-only input, without reading it.
-
-    Activation is explicit and local to a migrated repository. Non-managed
-    paths keep their normal existence contracts. No data is fetched here.
-    """
-    if path.exists():
-        return
+def _active_mirror(path: Path) -> tuple[Path, Path] | None:
+    """Return the migrated repository around ``path`` and its E: mount."""
     for repository in path.parents:
         marker = repository / ".storage-tier/active.json"
         if not marker.exists():
@@ -199,31 +193,58 @@ def require_hydrated_input(path: Path) -> None:
         mount = Path(record["mirror_mount"])
         if not mount.is_absolute() or mount == Path("/") or mount.resolve() != mount:
             raise PathContractError(f"Invalid local storage mirror mount: {marker}")
-        relative = path.relative_to(repository)
-        parts = relative.parts
-        managed = bool(parts) and (
-            parts[0] in {"data", "outputs", "ckpt", ".worktree-outputs"}
-            or (
-                len(parts) > 3
-                and parts[:2] == (".claude", "worktrees")
-                and parts[3] == "outputs"
-            )
-        )
-        if not managed:
-            return
-        if not os.path.ismount(mount):
-            raise PathContractError(
-                f"Local storage input is missing on D: and E: is not mounted at {mount}: {path}. Mount E: before using the storage-tier hydrate CLI."
-            )
-        mirror = mount / repository.relative_to("/") / relative
-        if mirror.exists():
-            quoted_repo, quoted_relative = (
-                shlex.quote(str(repository)),
-                shlex.quote(str(relative)),
-            )
-            raise PathContractError(
-                f"Input is archived on E: and is missing on D: {path}. "
-                f"Hydrate it before use: tl storage-tier --repo {quoted_repo} "
-                f"hydrate {quoted_relative}"
-            )
+        return repository, mount
+    return None
+
+
+def mirror_counterpart(path: Path) -> Path | None:
+    """Return where E: keeps ``path``, or None outside a migrated repository."""
+    active = _active_mirror(path)
+    if active is None:
+        return None
+    _, mount = active
+    if not os.path.ismount(mount):
+        raise PathContractError(f"E: is not mounted at {mount}")
+    return mount / path.relative_to("/")
+
+
+def require_hydrated_input(path: Path) -> None:
+    """Give an actionable error for an E:-only input, without reading it.
+
+    Activation is explicit and local to a migrated repository. Non-managed
+    paths keep their normal existence contracts. No data is fetched here.
+    """
+    if path.exists():
         return
+    active = _active_mirror(path)
+    if active is None:
+        return
+    repository, mount = active
+    relative = path.relative_to(repository)
+    parts = relative.parts
+    managed = bool(parts) and (
+        parts[0] in {"data", "outputs", "ckpt", ".worktree-outputs"}
+        or (
+            len(parts) > 3
+            and parts[:2] == (".claude", "worktrees")
+            and parts[3] == "outputs"
+        )
+    )
+    if not managed:
+        return
+    if not os.path.ismount(mount):
+        raise PathContractError(
+            f"Local storage input is missing on D: and E: is not mounted at {mount}: {path}. Mount E: before using the storage-tier hydrate CLI."
+        )
+    mirror = mount / repository.relative_to("/") / relative
+    if mirror.exists():
+        quoted_repo, quoted_relative = (
+            shlex.quote(str(repository)),
+            shlex.quote(str(relative)),
+        )
+        raise PathContractError(
+            f"Input is archived on E: and is missing on D: {path}. "
+            f"Hydrate it before use: tl storage-tier --repo {quoted_repo} "
+            f"hydrate {quoted_relative}"
+        )
+    return

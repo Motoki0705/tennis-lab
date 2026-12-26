@@ -1,8 +1,11 @@
 """Lenses, poses and clocks that were measured for the cameras of one match.
 
 The file is optional. Without it the cameras count as pinholes, as in ``match_001``.
-With it the clip export removes the lens from every picture and says so in
+With it the clip export removes the measured lenses from the pictures and says so in
 ``clip.json``, so that all later steps can project with ``K [R | t]``.
+
+A match can name only what it needs: a camera without a lens keeps its pictures, and
+a match without clocks has them measured from the annotated ball.
 """
 
 from __future__ import annotations
@@ -46,15 +49,18 @@ class FrameClock:
 
 @dataclass(frozen=True)
 class CalibratedCamera:
-    """``correction`` takes the source picture, fitted into the clip size, to the clip."""
+    """``correction`` takes the source picture, fitted into the clip size, to the clip.
 
-    correction: LensFreeView
-    clock: FrameClock
+    Without a correction the camera counts as a pinhole and keeps its pictures.
+    """
 
-    @property
-    def camera_id(self) -> str:
-        name: str = self.correction.view.camera_id
-        return name
+    camera_id: str
+    correction: LensFreeView | None
+    clock: FrameClock | None
+
+    def __post_init__(self) -> None:
+        if self.correction and self.correction.view.camera_id != self.camera_id:
+            raise ValueError(f"The lens of {self.camera_id} belongs to another camera")
 
 
 @dataclass(frozen=True)
@@ -72,14 +78,24 @@ class CameraCalibration:
             raise ValueError("A calibration needs at least two different cameras")
         if any(type(n) is not int or n <= 0 for n in self.size):
             raise ValueError("The picture size must be positive")
-        first = self.cameras[0].clock
-        if first.offset != 0 or first.rate != 0:
+        clocks = [camera.clock for camera in self.cameras if camera.clock is not None]
+        if clocks and len(clocks) != len(ids):
+            raise ValueError("Clocks belong to all cameras or to none")
+        if clocks and (clocks[0].offset != 0 or clocks[0].rate != 0):
             raise ValueError("The first camera is the reference of the clocks")
+        if not clocks and all(camera.correction is None for camera in self.cameras):
+            raise ValueError("A calibration needs a lens or the clocks")
         if not self.source:
             raise ValueError("A calibration must name its source")
 
-    def match_clock(self, clip: Mapping[str, Any]) -> CameraClock:
-        """The measured clocks as delays that remain after the offsets of ``clip.json``."""
+    def match_clock(self, clip: Mapping[str, Any]) -> CameraClock | None:
+        """The measured clocks as delays that remain after the offsets of ``clip.json``.
+
+        None if the calibration holds lenses only.
+        """
+        clocks = [camera.clock for camera in self.cameras if camera.clock is not None]
+        if not clocks:
+            return None
         ids = [camera.camera_id for camera in self.cameras]
         if list(clip["camera_ids"]) != ids:
             raise ValueError("Calibration and clip camera order differ")
@@ -90,14 +106,14 @@ class CameraCalibration:
         offsets = [float(camera["offset_sec"]) for camera in clip["cameras"]]
         # Match time t is frame (t + offsets[0]) * fps of the first camera.
         delays = [
-            float(camera.clock.frame(offsets[0] * fps)) / fps - offset
-            for camera, offset in zip(self.cameras, offsets, strict=True)
+            float(clock.frame(offsets[0] * fps)) / fps - offset
+            for clock, offset in zip(clocks, offsets, strict=True)
         ]
         return CameraClock(
             tuple(ids),
             "applied",
             tuple(delays),
-            tuple(camera.clock.rate for camera in self.cameras),
+            tuple(clock.rate for clock in clocks),
             {"method": "camera_calibration", "source": dict(self.source)},
         )
 
@@ -119,13 +135,15 @@ class CameraCalibration:
             "cameras": [
                 {
                     "camera_id": camera.camera_id,
-                    "lens": {
+                    "lens": camera.correction
+                    and {
                         "model": camera.correction.lens.model,
                         "k": list(camera.correction.lens.k),
                         **pose(camera.correction.lens.pinhole),
                     },
-                    "view": pose(camera.correction.view),
-                    "clock": {
+                    "view": camera.correction and pose(camera.correction.view),
+                    "clock": camera.clock
+                    and {
                         "offset": camera.clock.offset,
                         "rate": camera.clock.rate,
                         "origin": camera.clock.origin,
@@ -150,15 +168,17 @@ class CameraCalibration:
 
         cameras = []
         for row in document["cameras"]:
-            name, lens = row["camera_id"], row["lens"]
-            k1, k2 = lens["k"]
+            name, lens, clock = row["camera_id"], row["lens"], row["clock"]
+            correction = None
+            if lens is not None:
+                k1, k2 = lens["k"]
+                correction = LensFreeView(
+                    LensCamera(pose(name, lens), lens["model"], (k1, k2)),
+                    pose(name, row["view"]),
+                )
             cameras.append(
                 CalibratedCamera(
-                    LensFreeView(
-                        LensCamera(pose(name, lens), lens["model"], (k1, k2)),
-                        pose(name, row["view"]),
-                    ),
-                    FrameClock(**row["clock"]),
+                    name, correction, None if clock is None else FrameClock(**clock)
                 )
             )
         result = cls(
@@ -220,8 +240,8 @@ def save_camera_calibration(layout: MatchLayout, calibration: CameraCalibration)
 
 def camera_corrections(
     layout: MatchLayout, camera_ids: Sequence[str], size: tuple[int, int]
-) -> tuple[CameraCorrection, ...] | None:
-    """The lens removal of every camera for clips of this size, if the match has one."""
+) -> tuple[CameraCorrection | None, ...] | None:
+    """The lens removal of each camera for clips of this size, if the match has any."""
     calibration = load_camera_calibration(layout)
     if calibration is None:
         return None
@@ -234,7 +254,10 @@ def camera_corrections(
         )
     digest = dual_sha256(layout.camera_calibration_json)
     return tuple(
-        CameraCorrection(camera.correction, digest) for camera in calibration.cameras
+        None
+        if camera.correction is None
+        else CameraCorrection(camera.correction, digest)
+        for camera in calibration.cameras
     )
 
 

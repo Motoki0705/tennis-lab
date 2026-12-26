@@ -670,6 +670,19 @@ def test_missing_input_with_unmounted_e_has_a_clear_error(
         resolver.resolve(PathRole.DATA, "task/version/input.bin")
 
 
+def test_new_data_can_be_placed_at_its_e_counterpart(
+    migrated_storage: tuple[PathResolver, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, repository, mount = migrated_storage
+    matches = repository / "data/tennis_multiview/matches"
+    expected = mount / repository.relative_to("/") / "data/tennis_multiview/matches"
+    assert local_storage.mirror_counterpart(matches) == expected
+    assert local_storage.mirror_counterpart(mount / "data") is None
+    monkeypatch.setattr(local_storage.os.path, "ismount", lambda path: False)
+    with pytest.raises(PathContractError, match="E: is not mounted"):
+        local_storage.mirror_counterpart(matches)
+
+
 def test_missing_persistent_worktree_output_prompts_canonical_hydration(
     migrated_storage: tuple[PathResolver, Path, Path],
 ) -> None:

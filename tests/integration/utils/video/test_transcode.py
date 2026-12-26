@@ -10,6 +10,7 @@ import pytest
 from av.video.reformatter import ColorPrimaries, ColorRange, Colorspace, ColorTrc
 
 from src.utils.video.reader import VideoReadError
+from src.utils.video.resample import Resampling
 from src.utils.video.transcode import X264, Nvenc, PictureNotPlain, copy_frames
 
 RATE = Fraction(30000, 1001)
@@ -96,6 +97,33 @@ def test_the_copy_shows_the_chosen_frames_unchanged(
         video, original = after.streams.video[0], before.streams.video[0]
         assert (video.width, video.height, video.average_rate) == (WIDTH, HEIGHT, 60)
         assert (video.start_time, video.frames) == (0, len(chosen))
+        for tag in ("pix_fmt", "colorspace", "color_range", "color_primaries", "color_trc"):
+            assert getattr(video.codec_context, tag) == getattr(original.codec_context, tag)
+
+
+@pytest.mark.parametrize("encoder", ENCODERS)
+def test_a_redrawn_copy_shows_the_chosen_frames_in_the_new_size(
+    tmp_path: Path, encoder: X264 | Nvenc
+) -> None:
+    source = record(tmp_path / "source.mp4")
+    size = (180, 100)
+    columns, rows = np.meshgrid(*(np.arange(n) for n in size))
+    # An enlarged part of the recording.
+    positions = np.stack([5 + columns / 2, 7 + rows / 2], axis=-1).astype(np.float32)
+    chosen = [22, 23, 23, 24, 28, 59]
+    copy_frames(
+        source,
+        chosen,
+        tmp_path / "copy.mp4",
+        source_fps=float(RATE),
+        fps=60.0,
+        encoder=encoder,
+        resampling=Resampling(positions),
+    )
+    assert shown(tmp_path / "copy.mp4") == chosen
+    with av.open(str(source)) as before, av.open(str(tmp_path / "copy.mp4")) as after:
+        video, original = after.streams.video[0], before.streams.video[0]
+        assert (video.width, video.height, video.frames) == (*size, len(chosen))
         for tag in ("pix_fmt", "colorspace", "color_range", "color_primaries", "color_trc"):
             assert getattr(video.codec_context, tag) == getattr(original.codec_context, tag)
 

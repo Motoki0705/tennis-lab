@@ -38,6 +38,10 @@ class GPUStage(StrEnum):
     TRACKED_SCENES = "tracked_scenes"
 
 
+# The clips of these stages do not see each other. The court needs all of them at once.
+DIVIDED_STAGES = frozenset({GPUStage.OBSERVATIONS, GPUStage.TRACKED_SCENES})
+
+
 class GPUStageTimeout(StageFailure):
     """The queued workload ran past its stage deadline."""
 
@@ -87,11 +91,37 @@ def read_result(path: Path, job: str) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
-class MatchGPUQueue:
+class GPUStages:
+    """What every GPU stage gets, in the training queue and inside a GPU job."""
+
     workspace: Path
     extension: Path | None
     cuda_devices: str | None
+    processes: int = 1
 
+    def processes_of(self, stage: GPUStage) -> int:
+        return self.processes if stage in DIVIDED_STAGES else 1
+
+    def request(self, stage: GPUStage, payload: dict[str, Any]) -> dict[str, Any]:
+        """A new attempt at the stage, for its worker."""
+        # The solver of the body placement needs very many products of short vectors.
+        # OpenBLAS would divide each one among all cores and wait for the slowest.
+        variables = {"OPENBLAS_NUM_THREADS": "1"}
+        if self.extension is not None:
+            variables["TENNIS_LAB_DINO_EXTENSION"] = str(self.extension)
+        if self.cuda_devices is not None:
+            variables["CUDA_VISIBLE_DEVICES"] = self.cuda_devices
+        return {
+            "stage": stage.value,
+            "attempt": uuid4().hex,
+            "variables": variables,
+            "deadline_seconds": stage_timeout_seconds(),
+            "processes": self.processes_of(stage),
+            "payload": payload,
+        }
+
+
+class MatchGPUQueue(GPUStages):
     def run(self, stage: GPUStage, payload: dict[str, Any]) -> StageResult:
         """Keep the attempt and FIFO position when the invoking process exits."""
         try:
@@ -119,6 +149,12 @@ class MatchGPUQueue:
             ):
                 request = self._new_request(stage, queue, payload)
                 write_json_atomic(launch, request)
+            elif request["processes"] != self.processes_of(stage):
+                print(
+                    f"{stage}: the job of the earlier run goes on, with "
+                    f"--gpu-processes {request['processes']}",
+                    flush=True,
+                )
             job = self._enqueue(queue, launch, request)
             status = self._wait(queue, stage, job)
             outcome = "abandoned" if status.lost else status.phase
@@ -168,20 +204,11 @@ class MatchGPUQueue:
     def _new_request(
         self, stage: GPUStage, queue: Path, payload: dict[str, Any]
     ) -> dict[str, Any]:
-        variables = {}
-        if self.extension is not None:
-            variables["TENNIS_LAB_DINO_EXTENSION"] = str(self.extension)
-        if self.cuda_devices is not None:
-            variables["CUDA_VISIBLE_DEVICES"] = self.cuda_devices
         return {
-            "stage": stage.value,
+            **self.request(stage, payload),
             "queue": str(queue),
-            "attempt": uuid4().hex,
             "python": sys.executable,
-            "variables": variables,
             "attribution": _attribution(),
-            "deadline_seconds": stage_timeout_seconds(),
-            "payload": payload,
         }
 
     def _enqueue(self, queue: Path, launch: Path, request: dict[str, Any]) -> str:

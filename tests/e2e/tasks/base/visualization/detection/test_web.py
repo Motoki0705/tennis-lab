@@ -10,6 +10,7 @@ from src.tasks.base.visualization.detection.web import create_detection_app
 def service():
     backend = Mock()
     backend.catalog.return_value = {"task": "ball_detection"}
+    backend.review_catalog.return_value = {"task": "ball_detection", "browse": True}
     backend.scenes.return_value = {"items": [], "total": 0}
     backend.preview.return_value = {"items": []}
     backend.image.return_value = b"image"

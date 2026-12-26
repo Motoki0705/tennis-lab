@@ -9,6 +9,7 @@ import {
 } from "./review.mjs";
 const $ = (id) => document.getElementById(id);
 let statisticsPanel = null;
+let inspection = null;
 fillIcons();
 const state = {
   catalog: null,
@@ -20,6 +21,7 @@ const state = {
   total: 0,
   page: 0,
   sceneTotal: 0,
+  visible: [],
   sceneToken: 0,
   listToken: 0,
   catalogToken: 0,
@@ -34,16 +36,15 @@ const state = {
   paintTimes: [],
   running: false,
   playing: false,
+  scrub: null,
+  resumeClip: false,
   timer: null,
 };
 const viewer = new ImageViewer(
   $("view"),
   (scale) => ($("zoom").textContent = `${Math.round(scale * 100)}%`),
 );
-const playTimeline = new PlayTimeline($("play-intervals"), (frame) => {
-  stop();
-  showFrame(frame);
-});
+const playTimeline = new PlayTimeline($("play-intervals"), seekTo);
 let courtReview = null;
 const query = (values) =>
   new URLSearchParams(
@@ -87,7 +88,18 @@ function updateRun() {
     $(id).disabled = state.running;
 }
 function stop() {
+  if (state.scrub) {
+    clearTimeout(state.scrub.previewTimer);
+    clearTimeout(state.scrub.finishTimer);
+    state.scrub = null;
+  }
   state.playing = false;
+  state.resumeClip = false;
+  state.replay = null;
+  if (inspection) {
+    $("replay").textContent = "前後を再生";
+    $("mark-panel").inert = false;
+  }
   cancelAnimationFrame(state.timer);
   state.playToken++;
   state.frameToken++;
@@ -98,6 +110,7 @@ function stop() {
 function resetScene() {
   stop();
   playTimeline.clear();
+  inspection?.clear();
   state.sceneToken++;
   state.frameToken++;
   state.scene = null;
@@ -191,6 +204,10 @@ function renderDatasets() {
       count.textContent = d.available ? String(d.count ?? "") : "未配置";
       b.append(span, count);
       b.onclick = () => {
+        if (inspection) {
+          $("source-filter").value = $("scene-search").value = $("player-status-filter").value = "";
+          $("split-filter").value = $("review-state-filter").value = "";
+        }
         state.dataset = d.id;
         state.page = 0;
         resetScene();
@@ -245,7 +262,13 @@ function makeBuffer() {
     total: state.total,
     playerDataset: state.playerDataset,
     mode: $("player-mode").value,
-    json: api,
+    json: async (url, options) => {
+      const data = await api(url, options);
+      if (inspection && data.digest && data.digest !== state.review?.digest) {
+        throw new Error("注釈の版が変わりました。カタログを更新してください。");
+      }
+      return data;
+    },
   });
 }
 function reportPlayers(payload, people) {
@@ -274,7 +297,7 @@ async function changePlayerSource() {
   viewer.draw();
   await showFrame(state.frame);
 }
-async function loadCatalog() {
+async function loadCatalog(refresh = false) {
   const token = ++state.catalogToken;
   // カタログ更新中は古い一覧応答を破棄し、選択中sceneを一度リセットする。
   state.listToken++;
@@ -282,8 +305,15 @@ async function loadCatalog() {
   resetScene();
   status("カタログを読み込み中...");
   try {
-    const catalog = await api("/api/catalog");
+    $("empty").textContent = "データセットを読み込み中…";
+    const firstLoad = !state.catalog;
+    const catalog = await api(refresh && inspection ? "/api/catalog?refresh=true" : "/api/catalog");
     if (token !== state.catalogToken) return;
+    if (catalog.browse && !inspection) {
+      const { Inspection } = await import("./inspection.mjs");
+      if (token !== state.catalogToken) return;
+      inspection = new Inspection(state, seekTo, selectScene, api);
+    }
     // Discard selections and requests made while this catalog was loading.
     state.listToken++;
     clearTimeout(searchTimer);
@@ -299,7 +329,11 @@ async function loadCatalog() {
         loadScenes();
       });
     }
-    viewer.configure({ ballPoints: catalog.task === "ball_detection" });
+    $("ball-size-control").hidden = catalog.task !== "ball_detection";
+    viewer.configure({
+      ballPoints: catalog.task === "ball_detection",
+      ballDiameter: Number($("ball-size").value),
+    });
     $("ball-state-legend").hidden = catalog.task !== "ball_detection";
     $("gt-legend-label").textContent = catalog.task === "ball_detection" ? "観測" : "保存KP / 派生target";
     $("gt-layer-label").textContent = catalog.task === "ball_detection" ? "保存ball注釈" : "保存KP + 派生target";
@@ -315,73 +349,163 @@ async function loadCatalog() {
       "pred-legend",
     ])
       $(id).hidden = review;
-    $("device-status").textContent = catalog.task === "court_detection" && review
+    $("device-status").textContent = inspection ? "注釈は読み取り専用" : catalog.task === "court_detection" && review
       ? "保存データを確認"
       : catalog.cuda_available ? "CUDA available" : "CPU only";
     if (!catalog.checkpoints.some((c) => c.id === state.checkpoint && !c.error))
       state.checkpoint = "";
     renderCheckpoints();
+    const params = new URLSearchParams(location.search);
+    const initial = firstLoad && inspection && params.has("clip");
+    if (initial) state.dataset = params.get("dataset");
     renderDatasets();
     showWarnings(catalog.warnings || []);
-    await loadScenes();
-    status("カタログ更新完了");
+    if (initial) {
+      if (!params.get("clip") || params.get("dataset") !== state.dataset || !/^\d+$/.test(params.get("frame")))
+        throw new Error("リンクのデータセット、クリップ ID またはフレーム番号が無効です。");
+      $("scene-search").value = params.get("clip");
+    }
+    await loadScenes(false, initial ? params : null);
+    if (!inspection && token === state.catalogToken) status("カタログ更新完了");
   } catch (error) {
-    if (token === state.catalogToken) status(error.message, true);
+    if (token === state.catalogToken) {
+      $("empty").textContent = error.message;
+      status(error.message, true);
+    }
   }
 }
-async function loadScenes() {
+function renderSceneButton(item) {
+  const b = document.createElement("button");
+  b.className = `scene ${item.id === state.scene?.id ? "selected" : ""}`;
+  b.dataset.scene = item.id;
+  const name = document.createElement("span");
+  name.textContent = item.label;
+  if (inspection && item.review?.title) {
+    const title = document.createElement("strong");
+    title.textContent = item.review.title;
+    b.append(title);
+    const range = item.id.match(/__f(\d+)-(\d+)/);
+    if (range) name.textContent = item.review.group_id + "　f" + Number(range[1]) + "–" + Number(range[2]);
+  }
+  const meta = document.createElement("small");
+  meta.textContent = `${item.review ? `${sourceLabels[item.review.source] || item.review.source} · ` : ""}${item.frames} frame${item.frames === 1 ? "" : "s"}${item.player_status ? ` · ${item.player_status.label}` : ""}`;
+  const filter = $("review-state-filter").value;
+  if (inspection && item.review) meta.textContent = item.review.split + " · " + item.frames + " コマ" + (item.player_status ? " · 選手 " + item.player_status.label : "");
+  if (inspection && filter && item.review?.counts) {
+    const hits = document.createElement("em");
+    hits.textContent = "該当 " + item.review.counts[filter] + " コマ";
+    meta.append(hits);
+  }
+  b.append(name, meta);
+  b.title = item.label;
+  b.onclick = () => {
+    if (!inspection || state.scene?.id !== item.id || $("status").classList.contains("error")) selectScene(item);
+  };
+  return b;
+}
+function updateClipButtons() {
+  const at = state.visible.findIndex(item => item.id === state.scene?.id);
+  $("prev-clip").disabled = at < 0 || (at === 0 && !state.page);
+  $("next-clip").disabled = at < 0 || (state.page * 100 + at + 1 >= state.sceneTotal);
+}
+async function loadScenes(pickLast = false, link = null, resume = false) {
+  clearTimeout(searchTimer);
   const token = ++state.listToken;
   const catalogToken = state.catalogToken;
   const dataset = state.dataset;
+  const stale = () => token !== state.listToken || dataset !== state.dataset || catalogToken !== state.catalogToken;
+  const scan = $("scan");
+  scan.hidden = true;
+  state.visible = [];
+  updateClipButtons();
+  $("scenes").replaceChildren();
+  $("scene-count").textContent = dataset ? "…" : "0";
+  $("page-prev").disabled = $("page-next").disabled = true;
   if (!dataset) {
-    $("scenes").replaceChildren();
-    $("scene-count").textContent = "0";
+    if (inspection) $("empty").textContent = "利用可能なデータセットがありません。";
     return;
   }
+  if (!state.scene) {
+    const info = state.catalog.datasets.find(d => d.id === dataset);
+    $("empty").textContent = inspection
+      ? info.label + "　" + info.count.toLocaleString() + " クリップの一覧を確認中…"
+      : "クリップを読み込み中…";
+  }
+  const filters = {dataset, search: $("scene-search").value, offset: state.page * 100,
+    limit: 100, checkpoint: state.checkpoint || null, player_dataset: state.playerDataset || null,
+    player_status: $("player-status-filter").value || null, source: $("source-filter").value || null,
+    split: $("split-filter").value || null, review_state: $("review-state-filter").value || null,
+    sample_state: $("court-sample-filter")?.value || null, browse: inspection ? true : null};
   try {
-    const result = await api(
-      `/api/scenes?${query({ dataset, search: $("scene-search").value, offset: state.page * 100, limit: 100, checkpoint: state.checkpoint || null, player_dataset: state.playerDataset || null, player_status: $("player-status-filter").value || null, source: $("source-filter").value || null, split: $("split-filter").value || null, review_state: $("review-state-filter").value || null, sample_state: $("court-sample-filter")?.value || null })}`,
-    );
-    if (
-      token !== state.listToken ||
-      dataset !== state.dataset ||
-      catalogToken !== state.catalogToken
-    )
-      return;
-    state.sceneTotal = result.total;
-    $("scene-count").textContent = result.total.toLocaleString();
-    $("page-label").textContent =
-      `${state.page + 1} / ${Math.max(1, Math.ceil(result.total / 100))}`;
-    $("page-prev").disabled = state.page === 0;
-    $("page-next").disabled = (state.page + 1) * 100 >= result.total;
-    $("scenes").replaceChildren(
-      ...result.items.map((item) => {
-        const b = document.createElement("button");
-        b.className = `scene ${item.id === state.scene?.id ? "selected" : ""}`;
-        b.dataset.scene = item.id;
-        const name = document.createElement("span");
-        name.textContent = item.label;
-        const meta = document.createElement("small");
-        meta.textContent = `${item.review ? `${sourceLabels[item.review.source] || item.review.source} · ` : ""}${item.frames} frame${item.frames === 1 ? "" : "s"}${item.player_status ? ` · ${item.player_status.label}` : ""}`;
-        b.append(name, meta);
-        b.onclick = () => selectScene(item);
-        return b;
-      }),
-    );
-    if (!state.scene && result.items.length) await selectScene(result.items[0]);
-    if (!state.scene && !result.items.length) status("条件に合うクリップがありません");
+    let digest = null;
+    do {
+      const result = await api("/api/scenes?" + query(filters));
+      if (stale()) return;
+      if (digest && result.digest !== digest) throw new Error("データセットの版が変わりました。カタログを更新してください。");
+      digest = result.digest;
+      const {progress} = result;
+      const pending = progress && progress.completed < progress.total;
+      scan.hidden = !pending;
+      if (pending) {
+        const bar = scan.querySelector("progress");
+        bar.max = progress.total;
+        bar.value = progress.completed;
+        scan.querySelector("span").textContent = `確認中　${progress.completed.toLocaleString()} / ${progress.total.toLocaleString()}`;
+        if (!state.scene) $("empty").textContent = "該当するクリップを検索中…";
+      }
+      state.sceneTotal = result.total;
+      $("scene-count").textContent = result.total.toLocaleString() + (pending ? " 件以上" : "");
+      $("page-label").textContent = `${state.page + 1} / ${Math.max(1, Math.ceil(result.total / 100))}`;
+      $("page-prev").disabled = state.page === 0;
+      $("page-next").disabled = (state.page + 1) * 100 >= result.total;
+      // The server only extends the inspected prefix. Keep focus and scroll position.
+      const added = result.items.slice(state.visible.length);
+      state.visible = result.items;
+      if (digest) for (const item of result.items) item.digest = digest;
+      $("scenes").append(...added.map(renderSceneButton));
+      updateClipButtons();
+      if (link) {
+        const requested = result.items.find(item => item.id === dataset + "::" + link.get("clip"));
+        const frame = Number(link.get("frame"));
+        if (!requested || frame >= requested.frames)
+          throw new Error("リンク先のクリップまたはフレームが見つかりません。");
+        if (link.has("digest") && link.get("digest") !== digest)
+          throw new Error("リンクのデータセットと現在の版が異なります。");
+        await selectScene(requested, frame);
+        return;
+      }
+      if (!state.scene && result.items.length && (!pickLast || !pending || result.items.length === 100)) {
+        await selectScene(pickLast ? result.items.at(-1) : result.items[0], null, resume);
+        if (stale()) return;
+      }
+      if (!pending) {
+        if (!state.scene && !result.items.length) {
+          $("empty").textContent = "条件に合うクリップがありません";
+          status("条件に合うクリップがありません");
+        }
+        return;
+      }
+    } while (!stale());
   } catch (error) {
-    if (token === state.listToken) status(error.message, true);
+    if (!stale()) {
+      scan.hidden = true;
+      status(error.message, true);
+      if (!state.scene) $("empty").textContent = error.message;
+    }
   }
 }
-async function selectScene(item) {
+async function selectScene(item, startFrame = null, resume = false) {
   resetScene();
+  state.resumeClip = resume;
   state.scene = item;
+  updateClipButtons();
+  $("empty").textContent = "映像と注釈を読み込み中…";
   state.total = item.frames;
   state.frame = 0;
   state.buffer = makeBuffer();
   $("scene-title").textContent = item.label;
   renderSceneReview(item);
+  if (inspection) $("scene-title").title = item.label;
   courtReview?.dataset(state.catalog.datasets.find((d) => d.id === state.dataset));
   $("start").value = "0";
   $("start").max = String(Math.max(0, item.frames - 1));
@@ -391,23 +515,34 @@ async function selectScene(item) {
     b.classList.toggle("selected", b.dataset.scene === item.id);
   updateRun();
   const selection = state.sceneToken;
-  if (state.catalog.task === "ball_detection" && (item.review || state.catalog.datasets.find((d) => d.id === state.dataset)?.overview)) {
+  if (state.catalog.task === "ball_detection" && (inspection || item.review || state.catalog.datasets.find((d) => d.id === state.dataset)?.overview)) {
     try {
       const review = await api(`/api/review?${query({ scene: item.id })}`);
       if (selection !== state.sceneToken) return;
+      if (inspection && (review.counts.frames !== item.frames || (item.digest && item.digest !== review.digest))) {
+        throw new Error("クリップの版が変わりました。カタログを更新してください。");
+      }
       state.review = review;
       renderSceneReview({ ...item, review });
       renderJumpOptions(review);
+      if (inspection) {
+        inspection.bind(item, review);
+        $("scene-title").textContent = review.title || item.label;
+      }
     } catch (error) {
       if (selection !== state.sceneToken) return;
       status(error.message, true);
+      $("empty").textContent = error.message;
       return;
     }
   }
-  await Promise.all([
-    showFrame(state.review?.positions[$("review-state-filter").value]?.[0] ?? 0, true),
-    loadPlayIntervals(),
-  ]);
+  const first = startFrame ?? state.review?.positions[$("review-state-filter").value]?.[0] ?? 0;
+  const timeline = !inspection || $("timeline-detail").open ? loadPlayIntervals() : null;
+  const shown = await showFrame(first, true);
+  if (selection !== state.sceneToken) return;
+  if (shown && state.resumeClip && !state.playing) startPlayback();
+  state.resumeClip = false;
+  await timeline;
 }
 async function loadPlayIntervals() {
   if (!state.catalog.play_intervals_available) return;
@@ -471,16 +606,16 @@ function renderRasterLegend(rasters) {
   );
 }
 async function showFrame(frame, reset = false) {
-  if (!state.scene || !state.buffer) return false;
+  if (!state.scene || !state.buffer || (inspection && !state.review)) return false;
   frame = Math.max(0, Math.min(state.total - 1, frame));
   const token = ++state.frameToken;
   viewer.token++;
   const selection = state.sceneToken;
   const buffer = state.buffer;
-  if (!buffer.ready(frame))
+  if (!state.scrub && !buffer.ready(frame))
     $("buffer-status").textContent = "読み込み待ち（全フレーム表示）";
   try {
-    const { image, item, preview, players, people } = await buffer.get(frame);
+    const { image, item, preview, players, people } = await buffer.get(frame, { seek: !state.playing });
     if (selection !== state.sceneToken || token !== state.frameToken)
       return false;
     const pred = state.prediction.get(frame)?.pred;
@@ -492,20 +627,27 @@ async function showFrame(frame, reset = false) {
     )
       return false;
     state.frame = frame;
-    buffer.pin(frame);
+    buffer.pin(frame, { playing: state.playing });
     for (const retired of state.retiredBuffers) retired.dispose();
     state.retiredBuffers = [];
-    $("seek").value = String(frame);
-    $("frame-position").textContent = `${frame + 1} / ${state.total}`;
+    if (!state.scrub) $("seek").value = String(frame);
+    $("frame-position").textContent = inspection ? "/ " + (state.total - 1) : `${frame + 1} / ${state.total}`;
     $("empty").hidden = true;
-    $("frame-name").textContent = item.name;
+    $("frame-name").textContent = inspection ? "f " + frame + "　" + item.review.time_seconds.toFixed(2) + " 秒" : item.name;
+    $("frame-name").title = item.name;
+    if (inspection && state.review) {
+      $("frame-link").hidden = false;
+      $("frame-link").href = "/?" + query({dataset: state.dataset,
+        clip:state.scene.id.slice(state.dataset.length + 2), frame, digest:state.review.digest});
+    }
     state.displayedFrame = frame;
     playTimeline.setFrame(frame);
     $("resolution").textContent = `${preview.width} × ${preview.height}`;
-    $("buffer-status").textContent = "";
+    if (!state.scrub) $("buffer-status").textContent = "";
     renderLayers(item.gt, pred);
     reportPlayers(players, people);
     renderFrameReview(item);
+    if (inspection && state.review) inspection.present(item);
     courtReview?.frame(item, state.scene.id);
     updateJumpButtons(state.review, frame);
     showWarnings([
@@ -537,7 +679,10 @@ async function showFrame(frame, reset = false) {
   } catch (error) {
     if (token === state.frameToken) {
       status(error.message, true);
+      if (!$("empty").hidden) $("empty").textContent = error.message;
       stop();
+      $("seek").value = String(state.frame);
+      inspection?.strip();
     }
     return false;
   }
@@ -556,6 +701,12 @@ async function playTick(now) {
   if (state.busyToken === token || !state.clock.due(now)) return;
   state.busyToken = token;
   try {
+    if (state.replay && state.frame >= state.replay.end) {
+      const target = state.replay.target;
+      stop();
+      await showFrame(target);
+      return;
+    }
     const applied = await showFrame((state.frame + 1) % state.total);
     if (!applied || !state.playing || token !== state.playToken) return;
     const painted = performance.now();
@@ -653,6 +804,11 @@ let searchTimer;
 $("scene-search").oninput = () => {
   clearTimeout(searchTimer);
   state.listToken++;
+  if (inspection) {
+    resetScene();
+    $("scenes").replaceChildren();
+    $("empty").textContent = "クリップを検索中…";
+  }
   searchTimer = setTimeout(() => {
     state.page = 0;
     loadScenes();
@@ -660,14 +816,47 @@ $("scene-search").oninput = () => {
 };
 $("page-prev").onclick = () => {
   state.page--;
+  if (inspection) resetScene();
   loadScenes();
 };
 $("page-next").onclick = () => {
   state.page++;
+  if (inspection) resetScene();
   loadScenes();
 };
 // loadCatalog が冒頭で scene をリセットするため、ここでは再読込だけを行う。
-$("refresh").onclick = loadCatalog;
+$("refresh").onclick = () => loadCatalog(true);
+$("timeline-detail").ontoggle = () => {
+  if ($("timeline-detail").open && state.review && !playTimeline.data) loadPlayIntervals();
+};
+$("scan").querySelector("button").onclick = () => {
+  state.listToken++;
+  $("scan").hidden = true;
+  if (!state.scene) $("empty").textContent = "検索を停止しました";
+  status("検索を停止しました。確認済みの結果だけを表示しています。");
+};
+$("reset-search").onclick = () => {
+  for (const id of ["scene-search", "source-filter", "split-filter", "review-state-filter", "player-status-filter"]) $(id).value = "";
+  state.page = 0;
+  resetScene();
+  loadScenes();
+};
+for (const [id, step] of [["prev-clip",-1], ["next-clip",1]]) {
+  $(id).onclick = () => {
+    const index = state.visible.findIndex(item => item.id === state.scene?.id);
+    if (index < 0) return;
+    const item = state.visible[index + step];
+    const resume = shouldResume();
+    if (item) {
+      selectScene(item, null, resume);
+      $("scenes").children[index + step].scrollIntoView({block:"nearest"});
+    } else {
+      state.page += step;
+      resetScene();
+      loadScenes(step < 0, null, resume);
+    }
+  };
+}
 $("statistics-open").onclick = async () => {
   try {
     if (!statisticsPanel) {
@@ -688,10 +877,7 @@ $("statistics-open").onclick = async () => {
   } catch (error) { status(error.message, true); }
 };
 $("infer").onclick = infer;
-$("first").onclick = () => {
-  stop();
-  showFrame(0);
-};
+$("first").onclick = () => seekTo(0);
 $("previous").onclick = () => {
   stop();
   showFrame(state.frame - 1);
@@ -700,23 +886,130 @@ $("next").onclick = () => {
   stop();
   showFrame(state.frame + 1);
 };
-$("seek").oninput = () => {
-  stop();
-  showFrame(Number($("seek").value));
-};
-$("play").onclick = () => {
-  if (state.playing) {
+// One preview at a time while dragging. Never let a late preview move the
+// slider back or resume an old clip. A release bypasses the preview throttle.
+function previewSeek(scrub) {
+  const frame = scrub.frame;
+  if (scrub.requested !== frame) {
+    scrub.requested = frame;
+    scrub.paint = showFrame(frame);
+  }
+  return scrub.paint;
+}
+function schedulePreview(scrub) {
+  scrub.previewTimer = setTimeout(async () => {
+    if (state.scrub !== scrub || scrub.finishing) return;
+    await previewSeek(scrub);
+    scrub.previewTimer = null;
+    if (state.scrub === scrub && !scrub.finishing && scrub.frame !== scrub.requested)
+      schedulePreview(scrub);
+  }, 75);
+}
+function shouldResume() {
+  return state.scrub?.resume ?? (state.resumeClip || (state.playing && !state.replay));
+}
+function moveSeek(frame) {
+  if (!state.scene || !state.buffer || (inspection && !state.review)) return;
+  frame = Math.max(0, Math.min(state.total - 1, frame));
+  if (!state.scrub || state.scrub.finishing) {
+    const resume = shouldResume();
     stop();
+    state.scrub = { resume };
+    // Discard the old playback queue before the first preview timer fires.
+    state.buffer.focusOn(frame);
+    $("play").innerHTML = icon(resume ? "pause" : "play");
+    if (inspection) $("mark-panel").inert = true;
+  }
+  const scrub = state.scrub;
+  scrub.frame = frame;
+  $("seek").value = String(scrub.frame);
+  $("buffer-status").textContent = "移動先 f" + scrub.frame;
+  if (!scrub.previewTimer) schedulePreview(scrub);
+  clearTimeout(scrub.finishTimer);
+  // Keyboard and programmatic input may arrive without a change event.
+  if (!dragging) scrub.finishTimer = setTimeout(finishSeek, 110);
+}
+async function finishSeek() {
+  const scrub = state.scrub;
+  if (!scrub || scrub.finishing) return;
+  scrub.finishing = true;
+  clearTimeout(scrub.finishTimer);
+  clearTimeout(scrub.previewTimer);
+  const applied = await previewSeek(scrub);
+  if (!applied || state.scrub !== scrub) return;
+  state.scrub = null;
+  $("buffer-status").textContent = "";
+  if (scrub.resume) startPlayback();
+  else if (inspection) {
+    $("mark-panel").inert = false;
+    inspection.strip();
+  }
+}
+function seekTo(frame) {
+  moveSeek(frame);
+  return finishSeek();
+}
+let dragging = false;
+$("seek").onpointerdown = () => { dragging = true; };
+for (const event of ["pointerup", "pointercancel"]) {
+  window.addEventListener(event, () => {
+    if (dragging) {
+      dragging = false;
+      finishSeek();
+    }
+  });
+}
+$("seek").oninput = () => moveSeek(Number($("seek").value));
+$("seek").onchange = finishSeek;
+$("seek").onkeydown = event => {
+  if (event.key === " ") {
+    event.preventDefault();
+    if (!event.repeat) $("play").click();
+  }
+};
+$("replay").onclick = async () => {
+  if (!state.review || state.total < 2) return;
+  const previous = state.replay;
+  stop();
+  if (previous) {
+    await showFrame(previous.target);
     return;
   }
-  if (state.total < 2) return;
+  const target = state.frame;
+  const token = state.playToken;
+  if (await showFrame(Math.max(0,target - 8)) && token === state.playToken) {
+    state.replay = {target, end:Math.min(target + 8, state.total - 1)};
+    $("replay").textContent = "元に戻る";
+    $("play").click();
+  }
+};
+$("play").onclick = () => {
+  if (state.scrub) {
+    state.scrub.resume = !state.scrub.resume;
+    $("play").innerHTML = icon(state.scrub.resume ? "pause" : "play");
+    finishSeek();
+    return;
+  }
+  if (state.playing) {
+    stop();
+    inspection?.strip();
+    return;
+  }
+  startPlayback();
+};
+function startPlayback() {
+  if (document.hidden || state.total < 2 || (inspection && !inspection.ready)) return;
   state.playing = true;
+  if (inspection) $("mark-panel").inert = true;
   $("play").innerHTML = icon("pause");
   state.paintTimes = [];
   state.playStarted = state.lastFpsUpdate = performance.now();
   state.clock = new SequentialClock(Number($("fps").value), performance.now());
   state.buffer.prefetch(state.frame);
   state.timer = requestAnimationFrame(playTick);
+}
+$("ball-size").onchange = () => {
+  viewer.configure({ ballDiameter: Number($("ball-size").value) });
 };
 $("zoom-in").onclick = () => viewer.zoom(1.25);
 $("zoom-out").onclick = () => viewer.zoom(0.8);
@@ -772,17 +1065,51 @@ for (const [id, direction] of [["review-jump-prev", -1], ["review-jump-next", 1]
     const target = jumpTarget(state.review?.positions[$("review-jump-state").value] || [], state.frame, direction);
     if (target !== null) { stop(); showFrame(target); }
   };
-$("dataset-overview-open").onclick = () => {
+for (const id of ["marks-open", "gallery-open", "statistics-open", "dataset-overview-open"])
+  $(id).addEventListener("click", () => {
+    if (inspection && (state.playing || state.scrub)) { stop(); inspection.strip(); }
+  });
+let overviewToken = 0;
+$("dataset-overview-open").onclick = async () => {
   if (courtReview) {
     courtReview.overview(state.catalog);
     $("dataset-overview").showModal();
     return;
   }
+  const selected = state.catalog.datasets.find(d => d.id === state.dataset);
+  const dialog = $("dataset-overview");
+  dialog.showModal();
+  if (inspection) {
+    const token = ++overviewToken;
+    const content = $("dataset-overview-content");
+    const bar = document.createElement("progress");
+    const label = document.createElement("p");
+    content.replaceChildren(label, bar);
+    label.textContent = selected.label + " の注釈を集計中…";
+    try {
+      let digest = null;
+      while (dialog.open && token === overviewToken) {
+        const result = await api("/api/review-overview?" + query({dataset:selected.id}));
+        if (!dialog.open || token !== overviewToken) return;
+        if (digest && result.digest !== digest) throw new Error("集計中にデータの版が変わりました。再度開いてください。");
+        digest = result.digest;
+        if (result.overview) {
+          selected.overview = result.overview;
+          break;
+        }
+        bar.max = result.total;
+        bar.value = result.completed;
+        label.textContent = `${selected.label}　${result.completed} / ${result.total} クリップを集計済み。閉じると中断し、再度開くと続きから集計します。`;
+      }
+    } catch (error) {
+      if (token === overviewToken) content.textContent = error.message;
+      return;
+    }
+  }
   renderDatasetOverview(
-    state.catalog.datasets.find((d) => d.id === state.dataset),
+    selected,
     (state.catalog.player_datasets || []).filter((d) => d.ball_dataset === state.dataset || !d.available),
   );
-  $("dataset-overview").showModal();
 };
 $("dataset-overview-close").onclick = () => $("dataset-overview").close();
 $("fps").onchange = () => {
@@ -794,6 +1121,11 @@ $("fps").onchange = () => {
 };
 window.addEventListener("pagehide", resetScene);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) stop();
+  if (document.hidden) {
+    dragging = false;
+    stop();
+    $("seek").value = String(state.frame);
+  }
+  else inspection?.strip();
 });
 loadCatalog();

@@ -521,7 +521,7 @@ COURT_OFFLINE_TARGET_REMOVED_MODULES = (
 )
 TENNIS_SCENE_MODULES_REPLACED_BY_PACKAGES = {
     "src.tennis_scene.configuration": (
-        "blender", "human_annotation", "common", "dataset", "pipeline", "visualization",
+        "blender", "card_import", "human_annotation", "common", "dataset", "pipeline", "visualization",
     ),
     "src.tennis_scene.pipeline.recipes": ("registry", "assets", "standard"),
 }

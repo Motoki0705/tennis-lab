@@ -164,6 +164,7 @@ namespaces = false
 "src.tasks.base.visualization.review" = ["static/*.html", "static/*.css", "static/*.js", "static/*.mjs"]
 "src.tasks.blcs.visualization.review" = ["static/*.css", "static/*.mjs"]
 "src.tasks.base.visualization.detection" = ["static/*.html", "static/*.css", "static/*.js", "static/*.mjs"]
+"src.tasks.ball_detection.visualization.points" = ["static/*.html", "static/*.css", "static/*.mjs"]
 "src.tasks.court_detection.visualization.review" = ["static/*.css", "static/*.mjs"]
 "src.tasks.player_detection.review" = ["static/*.html", "static/*.css", "static/*.js"]
 "src.tasks.base.visualization" = ["shared/*.js", "shared/*.mjs", "shared/*.txt"]
@@ -374,6 +375,8 @@ module = [
     "src.synthetic_data_generation.dataset.court.review.web",
     "src.tasks.base.visualization.review.web",
     "src.tasks.base.visualization.detection.web",
+    "src.tasks.ball_detection.visualization.points.app",
+    "src.tasks.ball_detection.visualization.points.review",
     "src.tasks.blcs.visualization.review.web",
     "src.tasks.plcs.visualization.review.dataset_web",
     "src.tasks.plcs.visualization.inference.web",

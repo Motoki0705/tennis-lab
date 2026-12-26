@@ -1,0 +1,21 @@
+defaults:
+  - paths: default
+  - _self_
+
+camera_count: 4
+# Shorter recordings, such as tests, are not offered as a match.
+min_minutes: 3.0
+# null waits for SD cards. A list of folders, for example copies of the cards,
+# is read once instead. Windows folders are written like 'D:\copy'.
+folders: null
+# Space that must stay free on the destination disk.
+free_reserve_gb: 20.0
+audio_sync:
+  sample_rate: 8000
+  envelope_rate: 100.0
+hydra:
+  run:
+    dir: ${tennis_lab_path:output,${paths.output_root},${tennis_output:tennis_scene,generate,card_import,${tennis_run_id:}},hydra}
+  output_subdir: null
+  job:
+    chdir: false

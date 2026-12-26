@@ -160,6 +160,9 @@ def estimate_camera(*, camera: str, size_wh: tuple[int, int], sources: dict[str,
                                      'frames': [{'clip_id': clip, 'frame_index': frame, 'reason': measured.diagnostic['reason']}
                                                 for (_, clip, frame), measured in zip(tasks, measured_frames, strict=True)]})
     selected = choose_common_solution(tuple(solutions), config)
+    if outvoted := selected.diagnostic.get('outvoted_homographies'):
+        LOGGER.warning('Shared court %s: %d of %d accepted candidates outvoted, clip-line support %s', camera,
+                       len(outvoted), selected.diagnostic['accepted_candidates'], selected.diagnostic['accepted_support'])
     selected_index = next((i for i, solution in enumerate(solutions) if selected.matrix is solution.matrix and selected.matrix is not None), None)
     used_frames = sorted({(row['clip_id'], row['frame_index']) for row in selected.diagnostic.get('group_residuals', []) if row['used']})
     diagnostics: dict[str, Any] = {'profile': PROFILE, 'settings': asdict(config), 'reasons': list(selected.reasons),

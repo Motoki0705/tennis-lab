@@ -136,7 +136,7 @@ repoをimportできない外部runtime（Blender同梱Pythonのshot、隔離work
 - **`bbox.py`**: bbox の最大辺比率 `bbox_max_side_ratio()`。bbox の縦横スケール比較が必要なときに見る。
 - **`image_size.py`**: `resize_short_side_aligned()`。short side 指定 + 8 の倍数 align の画像サイズ計算。
 - **`triangulation.py`**: CPUのconfidence重み付きDLTと画素再投影誤差最小化。対応済み2D観測と同じ座標系のカメラ行列から3D点・valid maskを返す。
-- **`lens.py`**: 歪みのあるカメラ `LensCamera`（OpenCVのradial・fisheye、係数2つ）と、同じ位置から見た歪みのない映像 `LensFreeView`。点の移動 `points()` と、`cv2.remap` 用の対応表 `sampling()` を返す。
+- **`lens.py`**: 歪みのあるカメラ `LensCamera`（OpenCVのradial・fisheye、係数2つ）と、同じ位置から見た歪みのない映像 `LensFreeView`。点の移動 `points()` と、映像を描き直すための対応表 `sampling()` を返す。
 - **`body_angles.py`**: NumPy の3D点列から、鉛直からの傾き `inclination_from_vertical_deg()` と関節の屈曲角 `joint_flexion_deg()` を返す。区間が指定長未満・非有限なら NaN。
 - **`reprojection_support.py`**: `supporting_views()`。3D点を各カメラへ投影し、confidence・画像内・カメラ前方・再投影残差の条件を満たす視点を `(V, ...)` の bool で返す。
 - **`temporal_smoothing.py`**: FPSと画像対角長に合わせた局所運動consensus、confidence重み付きの頑健な2次LOESS。実観測・除外・短い内側補間・平滑化のmaskを分離し、長い欠損と両端を埋めない。幾何には`accepted`の実観測だけを使う。
@@ -222,7 +222,9 @@ metadata欠落、不明なidentity、scale/単位不一致はload/resume/evaluat
 - **`reader.py`**: OpenCV ベースの `probe_video_info()`、単フレーム読み出し、`OpenCVVideoFrameReader`、一括 RGB 読み出し `read_video_rgb()`、smart-seek 付きランダムアクセス `RandomAccessVideoReader`。
 - **`audio.py`**: PyAV ベースの音声トラック読み出し `read_audio_mono()`（映像のパケットは読まない。コンテナ時刻への位置合わせと進捗通知を選べる）と RMS `audio_envelope()`。音声ベースのカメラ同期が主な用途。
 - **`writer.py`**: PyAV ベースの H.264 `VideoWriter`（fps / CRF 指定）と `save_video_rgb()`。
-- **`transcode.py`**: 選んだコマを RGB に変換せず新しい H.264 へ写す `copy_frames()`。CPU（`X264`）と GPU（`Nvenc`）を選べる。欠けたコマは `VideoReadError`、そのまま写せない形式は `PictureNotPlain` で断る。
+- **`transcode.py`**: 選んだコマを RGB に変換せず新しい H.264 へ写す `copy_frames()`。CPU（`X264`）と GPU（`Nvenc`）を選べる。`resampling` を渡すと、写す代わりに描き直す。欠けたコマは `VideoReadError`、そのまま写せない形式は `PictureNotPlain` で断る。
+- **`resample.py`**: 新しい画素ごとに元画像の位置を持つ対応表 `Resampling` で、YUV のまま画像を描き直す。CPU と GPU で同じ対応表・同じ補間を使う。
+- **`gopro.py`**: GoPro の分割ファイルを再エンコードせずに1本へ結合する `join_chapters()`。1回の通し読みで音と衛星時刻を集める `SideTracks`。
 - **`gpu.py`**: GPU の動画回路の利用権 `reserve_gpu_video()`。1プロセスずつ交代で使い、空きメモリから同時に扱える本数を返す。使えない理由は `GpuVideoUnavailable` で示し、空きメモリが足りないだけなら、その一種の `GpuVideoMemoryTaken` で示す。
 - **`windows.py` / `batching.py`**: 時系列 window / batch iterator、`build_window_starts()`（末尾 anchor 付き sliding-window 開始位置）、`chunked()`。
 - **`prefetch.py`**: イテレータの先読み `PrefetchIterator` と、件数を指定して推論入力を先読みする `prefetched`。

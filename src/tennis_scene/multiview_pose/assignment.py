@@ -10,6 +10,10 @@ from numpy.typing import NDArray
 from scipy.optimize import Bounds, LinearConstraint, milp
 from scipy.sparse import csc_matrix
 
+# HiGHS calls a solution optimal when no other is better by more than this. SciPy does
+# not expose the option (mip_abs_gap).
+SOLVER_ABSOLUTE_GAP = 1e-6
+
 
 @dataclass(frozen=True)
 class Assignment:
@@ -86,8 +90,12 @@ def _solve_component(
     )
     best_score = float(scores[selected].sum())
     runner_up = float(scores[alternative].sum())
-    if best_score <= 0 or runner_up > best_score + 1e-7:
+    if best_score <= 0 or runner_up > best_score + SOLVER_ABSOLUTE_GAP:
         raise RuntimeError("Frame pose assignment objectives disagree")
+    if runner_up > best_score + 1e-7:
+        # The first call stopped at the second best assignment.
+        selected, alternative = alternative, selected
+        best_score, runner_up = runner_up, best_score
     return selected, alternative, max(0.0, (best_score - runner_up) / best_score)
 
 

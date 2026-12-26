@@ -20,6 +20,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from omegaconf import OmegaConf
 
 import src.tennis_scene.configuration.pipeline as pipeline_configuration
 import src.tennis_scene.pipeline.recipes.assets as assets
@@ -70,6 +71,7 @@ from src.tennis_scene.match_pipeline.deadline import supervise
 from src.tennis_scene.match_pipeline.gpu_queue import GPUStage, MatchGPUQueue
 from src.tennis_scene.match_pipeline.progress import MatchProgress, StageResult
 from src.tennis_scene.multiview_pose.inputs import SavedPoseInputs
+from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.multiview_scene.inputs import (
     INPUT_NODE,
     RECIPE,
@@ -584,19 +586,33 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
 
     active: list[GPUStage] = []
     reserved = []
+    shared_by = []
 
     def queued(queue, stage, payload):
         assert not active
         assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
         assert queue.cuda_devices == "caller-selection"
         reserved.append(stage.value)
+        shared_by.append(queue.processes)
         active.append(stage)
         try:
-            return gpu_worker.execute_stage(stage, queue.workspace, json_value(payload))
+            return gpu_worker.compute_stage(
+                gpu_worker.execute_stage,
+                stage,
+                queue.workspace,
+                json_value(payload),
+                queue.processes_of(stage),
+            )
         finally:
             active.pop()
 
     monkeypatch.setattr(MatchGPUQueue, "run", queued)
+    # The fixtures exist only in this process, so it computes every share itself.
+    monkeypatch.setattr(
+        gpu_worker,
+        "call_in_processes",
+        lambda function, inputs: [function(*arguments) for arguments in inputs],
+    )
 
     actual_seed = geometry_stage.seed_courts
 
@@ -694,6 +710,11 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     def body(*args):
         assert active == [GPUStage.TRACKED_SCENES]
         calls.append("build_tracked_scenes")
+        # What a process leaves behind that was killed in an earlier attempt.
+        scene = MatchLayout(args[3] / args[0].match_id).clip_scene_dir(CLIP)
+        unfinished = scene / "exports/.writing-killed/scene.npz"
+        unfinished.parent.mkdir(parents=True, exist_ok=True)
+        unfinished.touch()
         return actual_body(*args)
 
     monkeypatch.setattr(reconstruction, "build_tracked_scenes", body)
@@ -870,13 +891,19 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
         stages[f"ai_annotation/{name}"]["status"] == "complete" for name in CLIPS[1:]
     )
     # The failed clip stops the build before the first stage that needs all balls.
-    assert calls == ["seed_courts", "build_court", "observe"]
+    # Each clip of the people and bodies went to a process of its own.
+    assert calls == ["seed_courts", "build_court", *(["observe"] * len(CLIPS))]
     assert not working.ball_events_json(CLIPS[1]).exists()
     assert not output.manifest_json.exists()
     state["interrupt"] = False
-    assert command.main(args) == 1
+    # Another number of processes continues the same build.
+    assert command.main([*args, "--gpu-processes", "5"]) == 1
     camera = CAMERAS[0]
     assert reserved == ["court_seeds", "observations", "tracked_scenes"]
+    assert shared_by == [3, 3, 5]
+    tracked = json.loads(ledger.read_text())["stages"]["tracked_scenes"]["files"]
+    assert {Path(path).name for path in tracked} >= {"scene.json", "scene.npz"}
+    assert not [path for path in tracked if ".writing-" in path]
     seed_path = workspace / "court" / f"{camera}.json"
     manifest = json.loads(seed_path.read_text())
     clip_ids = tuple(output.clip_id(name) for name in CLIPS)
@@ -978,13 +1005,13 @@ def test_match_command_resumes_from_raw_edits_and_creates_inventory(
     assert calls == [
         "seed_courts",
         "build_court",
-        "observe",
+        *(["observe"] * len(CLIPS)),
         "build_court_side",
         *(["prepare_geometry"] * len(CLIPS)),
         "build_camera_clock",
         *(["candidates_and_tracks"] * len(CLIPS)),
         *(["triangulate"] * len(CLIPS)),
-        "build_tracked_scenes",
+        *(["build_tracked_scenes"] * len(CLIPS)),
         *(["adopt_tracked_scene"] * len(CLIPS)),
         *(["publish_events"] * len(CLIPS)),
         "record_court_sides",
@@ -1216,6 +1243,28 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
         assert model["settings"]["engines"][0]["environment"]["device_name"] == "test GPU"
         assert model["assets"]["engine_0/engine.plan"]["sha256"] == hashlib.sha256(b"test plan").hexdigest()
 
+    # Longer clips change GVHMR alone, in the preflight and in the stage on the GPU.
+    longer = command.pipeline_config(tmp_path, tmp_path, max_sampled_frames=3072)
+    longer.paths = cfg.paths
+    long_runtime = pipeline_configuration.PipelineRuntimeConfig.from_config(
+        longer, bind_inputs=False, bind_ball_detection=False
+    )
+    long_identity = command.match_model_identity(long_runtime)
+    mesh = long_identity["models"].pop("gvhmr")["mesh"]
+    assert mesh["dtype"] == "float32"
+    assert "engines" not in mesh["settings"]
+    assert not [name for name in mesh["assets"] if name.startswith("engine")]
+    del identity["models"]["gvhmr"]
+    assert long_identity == identity
+    for saved, limit, precision in ((cfg, 2048, "fp16"), (longer, 3072, "fp32")):
+        body = MultiviewSceneConfig.from_batch_yaml(OmegaConf.to_yaml(saved, resolve=True))
+        assert body.sampling_max_frames == limit
+        assert body.people.runtime.gvhmr.backend.precision == precision
+        assert len(body.people.runtime.gvhmr.backend.engines) == (precision == "fp16")
+    assert (runtime.sampling_max_frames, long_runtime.sampling_max_frames) == (2048, 3072)
+    with pytest.raises(ValueError, match="must exceed the standard limit of 2048"):
+        command.pipeline_config(tmp_path, tmp_path, max_sampled_frames=2048)
+
     source = observed_inputs(cameras(), [[person()[None]]] * 3).source
     clip: Any = SimpleNamespace(
         inputs=SimpleNamespace(scene_dir=tmp_path / "scene"),
@@ -1258,6 +1307,20 @@ def test_match_observation_plan_has_no_ball_detector(tmp_path, monkeypatch):
     monkeypatch.setattr(geometry_stage, "PlanExecutor", check_plan)
     geometry_stage.observe((clip,), runtime, court, "fixture-code")
     assert events == ["run the models", "verify the court"]
+
+
+@pytest.mark.parametrize(
+    "option", ["--annotation-parallel", "--clip-workers", "--gpu-processes"]
+)
+def test_a_build_needs_at_least_one_worker_of_each_kind(tmp_path, capsys, option):
+    source, output = tmp_path / "missing" / "match_001", tmp_path / "match_001"
+    with pytest.raises(SystemExit) as rejected:
+        command.main(
+            [str(source), "--output", str(output), "--players-per-side", "1"]
+            + [option, "0"]
+        )
+    assert rejected.value.code == 2
+    assert "--gpu-processes must be positive" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("model", ["unknown-model", "gpt-6.1-tera", "gpt-6.1-terra"])

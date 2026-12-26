@@ -19,9 +19,11 @@ from pathlib import Path
 import av
 
 # Measured on an RTX 5060 Ti for H.264 of 1920x1080, decoded and encoded without B-frames:
-# 0.39 GiB for three videos at once, 0.45 GiB for four. Larger pictures need more.
+# 0.39 GiB for three videos at once, 0.45 GiB for four. Larger pictures need more, and so
+# do those that src.utils.video.resample draws anew: 0.52 GiB for three, 0.65 GiB for four.
 CONTEXT_MIB = 200
 VIDEO_MIB = 70
+REDRAWN_VIDEO_MIB = 130
 MEASURED_PIXELS = 1920 * 1080
 # Left to the programs that are on the GPU already.
 SPARE_MIB = 300
@@ -52,7 +54,7 @@ def _free_memory_mib() -> int:
 
 
 @contextmanager
-def reserve_gpu_video(videos: int, *, pixels: int) -> Iterator[int]:
+def reserve_gpu_video(videos: int, *, pixels: int, redrawn: bool = False) -> Iterator[int]:
     """Wait for other users of the video circuits, then yield how many videos may run at once.
 
     The number is between 1 and ``videos`` and holds until the context is left. Every
@@ -60,6 +62,7 @@ def reserve_gpu_video(videos: int, *, pixels: int) -> Iterator[int]:
 
     Args:
         pixels: Width times height of the largest pictures.
+        redrawn: The GPU also draws the pictures of a video anew.
 
     Raises:
         GpuVideoMemoryTaken: Not even memory for one video.
@@ -69,7 +72,8 @@ def reserve_gpu_video(videos: int, *, pixels: int) -> Iterator[int]:
         raise GpuVideoUnavailable("GPU を使わない設定で動いています")
     if "h264_nvenc" not in av.codecs_available:
         raise GpuVideoUnavailable("PyAV が GPU での圧縮に対応していません")
-    each = VIDEO_MIB * max(1.0, pixels / MEASURED_PIXELS)
+    video = REDRAWN_VIDEO_MIB if redrawn else VIDEO_MIB
+    each = video * max(1.0, pixels / MEASURED_PIXELS)
     # In the directory all programs of this machine share, whichever checkout they run from.
     name = f"tennis-lab-gpu-video-{os.getuid()}.lock"
     with (Path(tempfile.gettempdir()) / name).open("a") as lock:

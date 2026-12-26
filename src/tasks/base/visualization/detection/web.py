@@ -70,6 +70,10 @@ class InferenceRequest(BaseModel):
 
 
 class BallReviewBackend(Protocol):
+    def review_catalog(self, *, refresh: bool = False) -> dict[str, Any]: ...
+
+    def review_overview(self, dataset: str) -> dict[str, Any]: ...
+
     def review(self, scene: str) -> dict[str, Any]: ...
 
     def player_preview(
@@ -94,6 +98,7 @@ class BallReviewBackend(Protocol):
         source: str = "",
         split: str = "",
         review_state: str = "",
+        browse: bool = False,
     ) -> dict[str, Any]: ...
 
 
@@ -179,6 +184,8 @@ def create_detection_app(
             "style.css",
             "icons.mjs",
             "playback.mjs",
+            "inspection.mjs",
+            "marks.mjs",
             "players.mjs",
             "review.mjs",
             "play_intervals.mjs",
@@ -189,15 +196,25 @@ def create_detection_app(
             media_type="text/css" if name.endswith("css") else "text/javascript",
         )
 
+    ball_review = task == "ball_detection" and mode == "review"
+
     @app.get("/api/catalog")
-    def catalog() -> dict[str, Any]:
+    def catalog(refresh: bool = False) -> dict[str, Any]:
+        listing = (cast(BallReviewBackend, service).review_catalog(refresh=refresh)
+                   if ball_review else service.catalog())
         return {
-            **service.catalog(),
+            **listing,
             "mode": mode,
             "cuda_available": torch.cuda.is_available(),
             "play_intervals_available": play_intervals is not None,
             "statistics_ui": statistics_ui,
         }
+
+    @app.get("/api/review-overview")
+    def overview(dataset: str) -> dict[str, Any]:
+        if not ball_review:
+            raise HTTPException(404)
+        return cast(BallReviewBackend, service).review_overview(dataset)
 
     @app.get("/api/scenes")
     def scenes(
@@ -212,7 +229,10 @@ def create_detection_app(
         split: str = "",
         review_state: str = "",
         sample_state: str = "",
+        browse: bool = False,
     ) -> dict[str, Any]:
+        if browse and (not ball_review or checkpoint is not None):
+            raise ValueError("Progressive listing requires ball dataset review")
         if sample_state:
             if task != "court_detection":
                 raise ValueError("Court sample filters require court_detection")
@@ -221,7 +241,7 @@ def create_detection_app(
             return cast(CourtReviewBackend, service).scenes(
                 dataset, search, offset, limit, checkpoint, sample_state=sample_state
             )
-        if player_dataset or player_status or source or split or review_state:
+        if browse or player_dataset or player_status or source or split or review_state:
             if task != "ball_detection":
                 raise ValueError("Ball review filters require ball_detection")
             return cast(BallReviewBackend, service).scenes(
@@ -235,6 +255,7 @@ def create_detection_app(
                 source=source,
                 split=split,
                 review_state=review_state,
+                browse=browse,
             )
         return service.scenes(dataset, search, offset, limit, checkpoint)
 
