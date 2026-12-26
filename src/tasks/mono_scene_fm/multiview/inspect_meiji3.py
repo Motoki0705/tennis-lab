@@ -26,6 +26,7 @@ from .source import CAMERAS
 from .teacher import verified
 
 VALIDATION = ("video_002",)
+MOTION_VERSION = "meiji3-motion-v1"
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,8 @@ class Versions:
     points: Sequence[Row]
     other: Path | None = None
     bodies: Path | None = None  # the output of placement
+    followed: Path | None = None  # the players that the windows of the movies follow
+    motion: Path | None = None  # how far each camera has moved, as MOTION_VERSION
 
     @property
     def names(self) -> list[str]:
@@ -50,8 +53,20 @@ class Versions:
 
     @property
     def label(self) -> str:
-        digest: str = file_sha256(self.players / "manifest.json")
-        return f"{self.players.parent.name}-{digest[:8]}"
+        return label(self.players)
+
+    @cached_property
+    def moved(self) -> Mapping[str, Row] | None:
+        if self.motion is None:
+            return None
+        record: Row = FileRef(self.motion, file_sha256(self.motion)).read_json()
+        if (
+            record["version"] != MOTION_VERSION
+            or record["videos_sha256"] != self.videos.sha256
+        ):
+            raise ValueError(f"{self.motion}: not the motion of these videos")
+        clips: Mapping[str, Row] = record["clips"]
+        return clips
 
     @cached_property
     def placed(self) -> Mapping[str, FileRef]:
@@ -82,6 +97,10 @@ class Versions:
             raise ValueError(
                 f"{name}: 3D joints at times without a decided left and right"
             )
+        followed = None
+        if self.followed is not None:
+            followed = load_tracked(self.followed, name)["rows"]
+        moved = None if self.moved is None else self.moved[name]
         return Clip(
             name,
             "val" if name.split("-")[0] in VALIDATION else "train",
@@ -97,7 +116,20 @@ class Versions:
             [p for p in self.points if p["clip"].replace("/", "-") == name],
             "release",
             None if self.bodies is None else arrays(self.placed[name]),
+            followed,
+            None
+            if moved is None
+            else [
+                (np.array(moved[c]["frame"], np.int64), np.array(moved[c]["px"], float))
+                for c in CAMERAS
+            ],
         )
+
+
+def label(players: Path) -> str:
+    """The name of a set that shows this version."""
+    digest: str = file_sha256(players / "manifest.json")
+    return f"{players.parent.name}-{digest[:8]}"
 
 
 def arrays(file: FileRef) -> Arrays:

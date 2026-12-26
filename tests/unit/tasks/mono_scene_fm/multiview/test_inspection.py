@@ -17,13 +17,16 @@ from src.tasks.mono_scene_fm.multiview.inspection import (
     ball_quality,
     document,
     happenings,
+    moves,
     notes,
     own_frames,
     placed_joints,
     player_quality,
     runs,
+    shaken,
     shown_views,
     summary,
+    worse,
 )
 from src.utils.geometry.triangulation import PinholeCamera
 
@@ -336,3 +339,111 @@ def test_runs() -> None:
 def test_own_frames_stay_inside_the_video() -> None:
     frames = own_frames(clip())
     assert frames.min() == 0 and frames.max() < FRAMES
+
+
+def placed(valid: np.ndarray, position_valid: np.ndarray) -> dict[str, np.ndarray]:
+    position: np.ndarray = joints(np.arange(FRAMES, dtype=float))[:, :, 0]
+    return dict(position=position, valid=valid, position_valid=position_valid)
+
+
+def test_a_position_without_a_pose_is_shown_apart_from_the_bodies() -> None:
+    """The far player has a body up to frame 5, a position up to 8, then nothing."""
+    time = np.arange(FRAMES)
+    known = np.stack([time >= 0, time <= 8])
+    c = replace(clip(), placed=placed(np.stack([time >= 0, time <= 5]), known))
+    place = document(c)["place"]
+    assert place["near"] == [None] * 7
+    assert place["far"] == [*[None] * 3, [260, 1200, 0], [280, 1200, 0], None, None]
+    row = summary(c, shown_views(c))
+    assert (row["near"]["place"], row["far"]["place"]) == (0.0, 0.286)
+    assert (row["near"]["nothing"], row["far"]["nothing"]) == (0.0, 0.286)
+    # The bodies count here, although joints exist up to the end.
+    assert (row["far"]["pose"], row["far"]["cover"]) == (0.429, 0.714)
+    assert row["notes"][:2] == [
+        "奥の選手の姿勢が57%ない（うち29%は位置だけある）",
+        "奥の選手の位置も姿勢もない時刻が29%ある",
+    ]
+    # The standard pipeline places bodies only.
+    assert c.placed is not None
+    del c.placed["position_valid"]
+    assert document(c)["place"] is None and player_quality(c, 1)["place"] is None
+
+
+def test_times_with_an_added_skeleton_are_marked() -> None:
+    c = clip()
+    assert document(c)["filled"] is None and player_quality(c, 1)["filled"] is None
+    filled: np.ndarray = np.zeros((2, FRAMES), bool)
+    filled[1, [2, 3, 4, 9]] = True  # the movie does not show the odd frames
+    c.players["filled"] = filled
+    assert document(c)["filled"] == dict(near=[], far=[[1, 3]])
+    assert player_quality(c, 1)["filled"] == 0.286
+
+
+def test_the_motion_of_a_camera_is_read_on_its_own_clock() -> None:
+    """cam1 moves at its frames 4 and 6, which the movie shows at 6 and 8 of cam0."""
+    every = np.arange(0, FRAMES, 2)
+    still = (every, np.full(7, 0.5))
+    c = replace(
+        clip(), motion=(still, (every, np.array([0, 0, 6.04, 3, 1, 0, 0])), still)
+    )
+    assert document(c)["moved"] == [(1, 3, 5, 6.0)]
+    row = summary(c, shown_views(c))
+    assert row["moved"] == dict(px=6.0, share=0.286)
+    assert row["notes"][-1] == "cam1 が0.1〜0.1秒に最大6.0 px 動いた"
+    assert (
+        document(clip())["moved"] is None
+        and summary(c, shown_views(c))["before"] is None
+    )
+
+
+def test_a_camera_that_rests_for_a_moment_has_moved_once() -> None:
+    px = np.zeros((2, 60))
+    px[1, [3, 4, 18, 40]] = 2.1, 7.0, 5.5, 2.5
+    assert moves(px, 2.0) == [(1, 3, 19, 7.0), (1, 40, 41, 2.5)]
+    assert shaken(px, CAMERAS) == ["cam1 が0.1〜0.6秒に最大7.0 px 動いた"]
+
+
+def test_the_windows_can_follow_other_boxes() -> None:
+    """So that the movie matches the pictures of an earlier set."""
+    c = clip()
+    rows = c.players["rows"].copy()
+    c.players["rows"][1] = -1  # this version does not find the far player
+    assert all(v.windows[1] is None for v in shown_views(c))
+    for new, old in zip(
+        shown_views(replace(c, followed=rows)), shown_views(clip()), strict=True
+    ):
+        assert not new.people[0].seen[:, 1].any()
+        for a, b in zip(new.windows, old.windows, strict=True):
+            assert a is not None and b is not None and a.height == b.height
+            np.testing.assert_array_equal(a.centre, b.centre)
+
+
+def test_an_earlier_set_stands_next_to_the_values() -> None:
+    old, new = clip(), clip()
+    before, was = document(old), summary(old, shown_views(old))
+    new.players["joint_valid"][1, 7:] = False
+    doc = document(new, None, before)
+    assert doc["before"] == {
+        k: before[k] for k in ("joints", "body", "undecided", "swapped", "apart")
+    }
+    assert doc["joints"]["far"][4] is None and doc["before"]["joints"]["far"][4]
+    row = summary(new, shown_views(new), was)
+    assert row["before"]["far"] == {
+        k: was["far"][k] for k in ("cover", "pose", "swapped", "dropped", "apart", "px")
+    }
+    assert row["notes"][-1] == "奥の選手の3Dがある時刻が、前の版より43ポイント減った"
+    with pytest.raises(ValueError, match="other frames"):
+        document(new, None, dict(before, frames=8))
+
+
+def test_only_a_clear_loss_against_the_earlier_set_is_a_note() -> None:
+    old = dict(cover=0.90, pose=0.85, apart=0.10, px=[1.0, 4.0, None])
+    same = dict(cover=0.70, pose=0.84, apart=0.12, px=[1.4, 4.6, 9.0])
+    assert worse(dict(far=same), dict(far=old), CAMERAS) == []
+    poor = dict(cover=0.90, pose=0.77, apart=0.14, px=[1.6, 4.6, 9.0])
+    assert worse(dict(far=poor), dict(far=old), CAMERAS) == [
+        "奥の選手の姿勢がある時刻が、前の版より8ポイント減った",
+        "奥の選手の3Dが映像の骨格から外れる時刻が、前の版より4ポイント増えた",
+        "奥の選手の2Dと3Dのずれが前の版より大きい（cam0 1.0→1.6 px）",
+    ]
+    assert worse(dict(far=old), dict(far=poor), CAMERAS) == []

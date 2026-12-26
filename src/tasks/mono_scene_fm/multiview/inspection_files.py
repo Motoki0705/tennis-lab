@@ -5,6 +5,7 @@ A set is what one reconstruction made of one or more recordings. Its directory h
 the drawings. Clips in the index are complete and are kept, so that a stopped run
 continues. The site holds the three-camera set at its top and every match of the
 standard pipeline in ``match_NNN``. ``index.html`` finds them through ``sets.json``.
+A set can carry the values of an earlier set of the same clips next to its own.
 """
 
 from __future__ import annotations
@@ -21,12 +22,13 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import cv2
+import numpy as np
 import torch
 
 from ..evaluation.body import Body
 from ..features.inputs import Row
 from ..visualization.multicamera import render
-from .inspection import Clip, document, placed_joints, shown_views, summary
+from .inspection import Clip, document, placed_joints, share, shown_views, summary
 
 PAGE = Path(__file__).parent / "static/inspection.html"
 # The three-camera recordings became matches after their set was published. The IDs of
@@ -57,6 +59,47 @@ def compact(data: Any, path: Path) -> None:
 
 
 @dataclass(frozen=True)
+class Earlier:
+    """A finished set of the same clips. The windows of the new movies must follow the
+    same boxes. Then its movies without the drawings are those of the new set too."""
+
+    directory: Path
+
+    @cached_property
+    def rows(self) -> dict[str, Row]:
+        rows = json.loads((self.directory / "index.json").read_bytes())
+        return {r["id"]: r for r in rows}
+
+    @property
+    def label(self) -> str:
+        (result,) = {str(r["version"]) for r in self.rows.values()}
+        return result
+
+    def document(self, name: str) -> Row:
+        path = self.directory / self.rows[name]["data"]
+        result: Row = json.loads(path.read_bytes())
+        return result
+
+    def summary(self, name: str) -> Row:
+        """Sets made before ``pose`` was a value of their players have it here too."""
+        row, data = dict(self.rows[name]), self.document(name)
+        for who in data["joints"]:
+            if "pose" not in row[who]:
+                pose = None
+                if data["body"] is not None:
+                    pose = share(np.array([x is not None for x in data["body"][who]]))
+                row[who] = dict(row[who], pose=pose)
+        return row
+
+    def copy_plain(self, name: str, target: Path) -> None:
+        source = self.rows[name]["plain"]
+        if source is None:
+            raise ValueError(f"{self.directory}: no movie of {name} without drawings")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(self.directory / source, target)
+
+
+@dataclass(frozen=True)
 class Writer:
     source: Reconstructed
     output: Path
@@ -64,6 +107,7 @@ class Writer:
     plain: bool  # also the movie without the drawings
     limit: int  # bytes per movie
     quality: int  # CRF
+    earlier: Earlier | None = None
 
     @cached_property
     def body(self) -> Body | None:
@@ -77,19 +121,23 @@ class Writer:
         views = shown_views(clip)
         movie = f"v/{name}.mp4"
         raw = f"v/{name}-raw.mp4" if self.plain else None
+        earlier = self.earlier
         if not drawn:
             render(
                 name,
                 views,
                 self.output / movie,
-                self.output / raw if raw else None,
+                self.output / raw if raw and earlier is None else None,
                 limit=self.limit,
                 quality=self.quality,
             )
+            if raw and earlier is not None:
+                earlier.copy_plain(name, self.output / raw)
         placed = None if self.body is None else placed_joints(clip, self.body)
         data = f"d/{name}.json"
-        compact(document(clip, placed), self.output / data)
-        row = summary(clip, views)
+        before = None if earlier is None else earlier.document(name)
+        compact(document(clip, placed, before), self.output / data)
+        row = summary(clip, views, None if earlier is None else earlier.summary(name))
         return dict(row, video=movie, plain=raw, data=data, version=self.source.label)
 
 

@@ -9,6 +9,7 @@ import pytest
 
 from src.tasks.mono_scene_fm.multiview import inspection_files
 from src.tasks.mono_scene_fm.multiview.inspection_files import (
+    Earlier,
     Writer,
     compact,
     write_page,
@@ -105,3 +106,46 @@ def test_a_match_cannot_be_in_two_sets(tmp_path: Path) -> None:
     compact([dict(rec="match_004")], tmp_path / "match_004/index.json")
     with pytest.raises(ValueError, match="two sets"):
         write_page(tmp_path)
+
+
+def test_the_undrawn_movie_of_an_earlier_set_is_used_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = tmp_path / "old"
+    players = dict(near=dict(cover=1.0), far=dict(cover=0.5, pose=0.2))
+    files = dict(plain="v/a-raw.mp4", data="d/a.json")
+    row: dict[str, Any] = dict(id="a", version="v1", **files, **players)
+    compact([row], old / "index.json")
+    body = dict(near=[None, [0], [0]], far=[None] * 3)
+    data = dict(frames=3, joints=dict(near=[], far=[]), body=body)
+    compact(data, old / "d/a.json")
+    (old / "v").mkdir()
+    (old / "v/a-raw.mp4").write_bytes(b"pictures")
+    drawn: list[Any] = []
+    monkeypatch.setattr(inspection_files, "shown_views", lambda clip: [])
+    monkeypatch.setattr(
+        inspection_files,
+        "render",
+        lambda name, views, marked, plain, **_: drawn.append((marked.name, plain)),
+    )
+    monkeypatch.setattr(
+        inspection_files, "document", lambda clip, body, before: [clip, before]
+    )
+    monkeypatch.setattr(
+        inspection_files, "summary", lambda clip, views, before: dict(was=before)
+    )
+    new = tmp_path / "new"
+    made = Writer(Source("v2"), new, None, True, 1, 1, Earlier(old)).write("a", False)
+    assert drawn == [("a.mp4", None)]
+    assert (new / "v/a-raw.mp4").read_bytes() == b"pictures"
+    assert json.loads((new / "d/a.json").read_bytes()) == ["a", data]
+    # A set made before the share of the poses was counted gets it from its data.
+    assert made["was"] == dict(row, near=dict(cover=1.0, pose=0.667))
+    assert made["version"] == "v2"
+    assert Earlier(old).label == "v1"
+
+
+def test_an_earlier_set_without_undrawn_movies_stops_the_run(tmp_path: Path) -> None:
+    compact([dict(id="a", version="v1", plain=None)], tmp_path / "index.json")
+    with pytest.raises(ValueError, match="without drawings"):
+        Earlier(tmp_path).copy_plain("a", tmp_path / "new.mp4")

@@ -41,7 +41,7 @@ from .placement import VERSION as PLACED_VERSION
 from .players import PLAYERS
 from .source import CAMERAS
 
-VERSION = "meiji3-teacher-v2"
+VERSION = "meiji3-teacher-v3"
 # An empty slot holds an identity body of weight zero, from a camera that no rig of
 # this version has.
 IDENTITY_6D = np.array([1, 0, 0, 0, 1, 0], np.float32)

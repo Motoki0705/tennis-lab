@@ -178,11 +178,16 @@ python -m $M.ball_check --inputs "$INPUTS" --found "$BALLS_2D" --balls "$BALLS" 
 python -m src.tasks.mono_scene_fm.scripts.inspect_match --match "$MATCHES/match_001" --teacher "$FM_TEACHER" --site "$SITE" --plain --jobs 2
 python -m src.tasks.mono_scene_fm.scripts.inspect_views "${V[@]}" --inputs "$INPUTS" --players "$PLAYERS" --observations "$OBSERVATIONS" \
   --ball2d "$DETECTIONS" --ball3d "$BALLS" --events "$EVENTS" --bodies "$BODIES" --output "$SITE" --plain
+# 前の版と並べる: --before "$OLD_SITE" --before-players "$OLD_PLAYERS" --motion "$MOTION" を足す
 ```
 
 `inspect_match` は最後に `sets.json` と `index.html` も書く。`SITE` の直下は3カメラの組で、クリップ名は収録名（`video_000` など）のまま、ページだけが試合名で表示する。
 判定の保存先は組ごとに分かれる（3カメラは `reviews_3cam_3d_v1`、試合は `reviews_match_NNN_3d_v1`）。
 
+- `--before` は、同じクリップの前の組。`d/<clip>.json` の `before` に前の3D・体・外した区間・左右を直した区間・外れた区間、`index.json` の `before` に前の数字が入り、
+  悪くなった所は注意に出る。`cover` は3Dの関節がある割合、`pose` は体まで置けた割合。動画の選手の窓は前の組と同じ枠を追うので（`--before-players`）、描き込みのない動画は前の組から写す。
+- 体がなく位置だけの時刻は `place`（骨盤）、足した骨格を読んだ時刻は `filled`、カメラが 2 px を超えて動いた時刻は `moved`（カメラ、始め、終わり、最大 px）。
+  0.5秒より短い切れ目はつなぐ。元の測定は `--motion` の JSON で、`clips` の下のクリップ・カメラごとに `frame`（そのカメラのコマ）と `px`（収録の中央値からのずれ）を持つ。
 - `--teacher` は、本人が確認したトスを持つ FM の教師。渡さないと、プレーの始まりはサーブの接触になる（ページにもそう出る）。
 - 標準の再構成には、左右を直す・正解から外す段も、球の検出器もない。その数字は `null` で、ページには「なし」と出る。
 - 標準の再構成の球は注釈から作り、見えない時刻も推定で埋まるので、**3Dがある割合はほぼ100%になる**。代わりに、球が見えたカメラが2台未満の割合（`guessed`）を見る。

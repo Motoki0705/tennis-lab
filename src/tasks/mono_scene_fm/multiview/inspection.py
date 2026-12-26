@@ -5,6 +5,7 @@ the same form, for any number of cameras and players. The movie draws the detect
 they were found, before left and right are put in order, at the instants of the pictures
 shown. The document holds the 3D on the movie's own frames, and the summary the shares
 that sort the clips from bad to good. None is what a reconstruction does not have.
+An earlier set of the same clips can be put next to the values.
 """
 
 from __future__ import annotations
@@ -53,7 +54,15 @@ KINDS = dict(shot="hit", bounce="bounce", net="net", unknown="unknown")
 COURT = "m（原点はネットの中央の地面、x 横、y 縦、z 上）"
 # A share or an error from its limit on is worth a note.
 MISSING, APART, EXCHANGED, OFF_PX, MISSED_BALL = 0.2, 0.2, 0.5, 5.0, 0.3
-GUESSED = 0.3
+GUESSED, NOTHING = 0.3, 0.05
+# A camera that moved by more than this puts the 3D off. From SHAKEN on it is worth a
+# note. Stretches less than half a second apart are one.
+MOVED_PX, SHAKEN_PX, PAUSE = 2.0, 5.0, FPS // 2
+# What an earlier set says about the same clip, in its document and in its summary.
+EARLIER_DATA = ("joints", "body", "undecided", "swapped", "apart")
+EARLIER_QUALITY = ("cover", "pose", "swapped", "dropped", "apart", "px")
+# This much worse than there is worth a note: shares, and pixels as a ratio too.
+LESS, MORE_APART, MORE_PX, TIMES_PX = 0.02, 0.03, 0.5, 1.25
 
 
 @dataclass(frozen=True)
@@ -78,6 +87,11 @@ class Clip:
     points: Sequence[Row]
     starts: Literal["release", "serve"]  # what ``release`` of the points holds
     placed: Arrays | None  # the bodies, or None before a version of them exists
+    # ``rows`` of the players that the windows of the movie follow, if not those shown.
+    followed: NDArray[np.int64] | None = None
+    # Of every view: own frames, and how many pixels the picture lies off there from
+    # where it is for most of the recording. None: not measured.
+    motion: Sequence[tuple[NDArray[np.int64], NDArray[np.float64]]] | None = None
 
     @property
     def shown(self) -> NDArray[np.int64]:
@@ -156,8 +170,13 @@ def shown_views(clip: Clip) -> list[View]:
             else tuple(everyone(o, v, frames) for o in clip.observations)
         )
         joints, ball = space(clip, v, frames)
+        followed = chosen
+        if clip.followed is not None:
+            other = clip.followed[:, v][:, frames].T
+            followed = gather(clip.observations[0], v, other, other >= 0)
         windows = tuple(
-            follow(chosen.boxes[:, p], chosen.seen[:, p]) for p in range(len(clip.who))
+            follow(followed.boxes[:, p], followed.seen[:, p])
+            for p in range(len(clip.who))
         )
         nothing: NDArray[np.bool_] = np.zeros(len(frames), np.bool_)
         result.append(
@@ -183,6 +202,42 @@ def runs(flags: NDArray[np.bool_]) -> list[list[int]]:
     edges = np.flatnonzero(np.diff(np.r_[False, flags, False]))
     stretches: list[list[int]] = edges.reshape(-1, 2).tolist()
     return stretches
+
+
+def joined(stretches: list[list[int]], gap: int) -> list[list[int]]:
+    """Stretches less than ``gap`` apart become one."""
+    result: list[list[int]] = []
+    for start, stop in stretches:
+        if result and start - result[-1][1] < gap:
+            result[-1][1] = stop
+        else:
+            result.append([start, stop])
+    return result
+
+
+def motion(clip: Clip) -> NDArray[np.float64] | None:
+    """[view, movie frame] pixels that the camera has moved, as measured closest by."""
+    if clip.motion is None:
+        return None
+    pairs = zip(own_frames(clip), clip.motion, strict=True)
+    return np.stack([px[nearest_frames(frame, own)] for own, (frame, px) in pairs])
+
+
+def moves(px: NDArray[np.float64], limit: float) -> list[tuple[int, int, int, float]]:
+    """(view, start, stop, largest px) of every stretch beyond ``limit``."""
+    return [
+        (v, start, stop, round(float(row[start:stop].max()), 1))
+        for v, row in enumerate(px)
+        for start, stop in joined(runs(row > limit), PAUSE)
+    ]
+
+
+def position_only(clip: Clip) -> NDArray[np.bool_] | None:
+    """[player, frame of cam0] The pelvis is known and the pose is not."""
+    if clip.placed is None or "position_valid" not in clip.placed:
+        return None
+    result: NDArray[np.bool_] = clip.placed["position_valid"] & ~clip.placed["valid"]
+    return result
 
 
 def centimetres(xyz: NDArray[np.floating], valid: NDArray[np.bool_]) -> list[Any]:
@@ -271,11 +326,17 @@ def guesses(clip: Clip) -> NDArray[np.bool_] | None:
     return result
 
 
-def document(clip: Clip, body: Mapping[str, Any] | None = None) -> Row:
-    """``body`` comes from ``placed_joints`` once a version of the bodies exists."""
+def document(
+    clip: Clip, body: Mapping[str, Any] | None = None, earlier: Row | None = None
+) -> Row:
+    """``body`` comes from ``placed_joints`` once a version of the bodies exists.
+    ``earlier`` is the document of the same clip in another set."""
     data, ball, shown = clip.players, clip.ball, clip.shown
     who, guessed = list(enumerate(clip.who)), guesses(clip)
     undecided, exchanged = data.get("undecided"), data.get("exchanged")
+    filled, only, moved = data.get("filled"), position_only(clip), motion(clip)
+    if earlier is not None and earlier["frames"] != len(shown):
+        raise ValueError(f"{clip.name}: the earlier set has other frames")
     return dict(
         frames=len(shown),
         court=COURT,
@@ -298,6 +359,16 @@ def document(clip: Clip, body: Mapping[str, Any] | None = None) -> Row:
             ]
             for p, w in who
         },
+        # Where a skeleton that the detector or its choice had missed was put in.
+        filled=None if filled is None else {w: runs(filled[p, shown]) for p, w in who},
+        place=None
+        if clip.placed is None or only is None
+        else {
+            w: centimetres(clip.placed["position"][p, shown], only[p, shown])
+            for p, w in who
+        },
+        moved=None if moved is None else moves(moved, MOVED_PX),
+        before=None if earlier is None else {k: earlier[k] for k in EARLIER_DATA},
         ball=centimetres(ball["ball_3d"][0, shown], ball["valid"][0, shown]),
         guessed=None if guessed is None else runs(guessed[shown]),
         play=runs(in_play(clip.points, shown)),
@@ -319,14 +390,24 @@ def player_quality(clip: Clip, p: int) -> Row:
     data, shown = clip.players, clip.shown
     used = data["inliers"][p] & data["joint_valid"][p]
     undecided, exchanged = data.get("undecided"), data.get("exchanged")
+    filled, only = data.get("filled"), position_only(clip)
+    pose = nothing = None
+    if clip.placed is not None:
+        pose = share(clip.placed["valid"][p, shown])
+        if only is not None:
+            nothing = share(~clip.placed["position_valid"][p, shown])
     return dict(
         cover=share(data["joint_valid"][p, shown].any(1)),
+        pose=pose,  # with a body, which some times with joints do not have
         px=[
             median(e[u]) for e, u in zip(data["reprojection_px"][p], used, strict=True)
         ],
         apart=share(apart(data, p)[shown]),
         swapped=None if exchanged is None else share(exchanged[p][:, shown].any(0)),
         dropped=None if undecided is None else share(undecided[p, shown]),
+        filled=None if filled is None else share(filled[p, shown]),
+        place=None if only is None else share(only[p, shown]),
+        nothing=nothing,  # neither a pose nor a position
     )
 
 
@@ -369,7 +450,18 @@ def notes(players: Mapping[str, Row], ball: Row, cameras: Sequence[str]) -> list
     result = []
     for side, q in players.items():
         who, lost = f"{NAMES[side]}の選手", 1 - q["cover"]
-        if lost >= MISSING:
+        if q["nothing"] is not None:
+            lost = 1 - q["pose"]
+            if lost >= MISSING:
+                kept = percent(q["place"])
+                result.append(
+                    f"{who}の姿勢が{percent(lost)}ない（うち{kept}は位置だけある）"
+                )
+            if q["nothing"] > NOTHING:
+                result.append(
+                    f"{who}の位置も姿勢もない時刻が{percent(q['nothing'])}ある"
+                )
+        elif lost >= MISSING:
             why = ""
             if q["dropped"] is not None:
                 why = f"（左右が決まらず外した{percent(q['dropped'])}を含む）"
@@ -409,6 +501,42 @@ def notes(players: Mapping[str, Row], ball: Row, cameras: Sequence[str]) -> list
     return result
 
 
+def shaken(px: NDArray[np.float64], cameras: Sequence[str]) -> list[str]:
+    """``px`` of :func:`motion`."""
+    return [
+        f"{cameras[v]} が{start / FPS:.1f}〜{stop / FPS:.1f}秒に最大{most:.1f} px 動いた"
+        for v, start, stop, most in moves(px, SHAKEN_PX)
+    ]
+
+
+def worse(
+    players: Mapping[str, Row], earlier: Mapping[str, Row], cameras: Sequence[str]
+) -> list[str]:
+    result = []
+    for side, now in players.items():
+        who, old = f"{NAMES[side]}の選手", earlier[side]
+        # Sets without bodies are compared by their joints.
+        bodies = None not in (old["pose"], now["pose"])
+        what, key = ("姿勢", "pose") if bodies else ("3D", "cover")
+        if (less := old[key] - now[key]) >= LESS:
+            result.append(
+                f"{who}の{what}がある時刻が、前の版より{100 * less:.0f}ポイント減った"
+            )
+        if (more := now["apart"] - old["apart"]) >= MORE_APART:
+            result.append(
+                f"{who}の3Dが映像の骨格から外れる時刻が、"
+                f"前の版より{100 * more:.0f}ポイント増えた"
+            )
+        off = [
+            f"{camera} {a:.1f}→{b:.1f} px"
+            for camera, a, b in zip(cameras, old["px"], now["px"], strict=True)
+            if None not in (a, b) and b - a >= MORE_PX and b >= TIMES_PX * a
+        ]
+        if off:
+            result.append(f"{who}の2Dと3Dのずれが前の版より大きい（{'、'.join(off)}）")
+    return result
+
+
 def badness(players: Mapping[str, Row], ball: Row) -> float:
     """Missing 3D and 3D apart from the views count fully. The worst view of the ball
     detections, or the 3D ball that no two views saw, counts by half, and repaired left
@@ -430,10 +558,17 @@ def badness(players: Mapping[str, Row], ball: Row) -> float:
     return round(float(missing + lost / 2 + repaired / 4), 3)
 
 
-def summary(clip: Clip, views: Sequence[View]) -> Row:
+def summary(clip: Clip, views: Sequence[View], earlier: Row | None = None) -> Row:
+    """``earlier`` is the summary of the same clip in another set."""
     players = {w: player_quality(clip, p) for p, w in enumerate(clip.who)}
-    ball = ball_quality(clip, views)
-    frames = len(clip.shown)
+    ball, cameras = ball_quality(clip, views), clip.source.camera_ids
+    frames, px = len(clip.shown), motion(clip)
+    texts, before = notes(players, ball, cameras), None
+    if px is not None:
+        texts += shaken(px, cameras)
+    if earlier is not None:
+        before = {w: {k: earlier[w][k] for k in EARLIER_QUALITY} for w in clip.who}
+        texts += worse(players, before, cameras)
     return dict(
         id=clip.name,
         rec=clip.name.split("-")[0],
@@ -441,9 +576,15 @@ def summary(clip: Clip, views: Sequence[View]) -> Row:
         frames=frames,
         fps=FPS,
         sec=round(frames / FPS, 1),
-        cameras=list(clip.source.camera_ids),
+        cameras=list(cameras),
         **players,
         ball=ball,
-        notes=notes(players, ball, clip.source.camera_ids),
+        moved=None
+        if px is None
+        else dict(
+            px=round(float(px.max()), 1), share=share((px > MOVED_PX).any(axis=0))
+        ),
+        before=before,
+        notes=texts,
         rank=badness(players, ball),
     )
