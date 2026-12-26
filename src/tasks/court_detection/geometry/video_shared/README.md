@@ -19,8 +19,11 @@ scene configuration, artifact publication, and GPU scheduling belong to callers.
   `fitted_matrix` is diagnostic only. Optimizer convergence alone is insufficient.
   Multi-frame residuals remain diagnostics for clip drift inspection; the 6px
   line p95 gate applies to the reliability of each single-frame local fit.
-- `fit.choose_common_solution` requires admissible projections to agree within
-  3px on all 14 points, then selects by residual. This is the production policy.
+- `fit.choose_common_solution` shares the court with the most support, counted as
+  clips per constraining line. Solutions below `PaintConfig.ambiguity_support_ratio`
+  of that support are outvoted and kept in the diagnostics. The others must agree
+  within 3px on all 14 points; the residual only selects among them. This is the
+  production policy.
 - `drift.inspect_drift` fits diagnostic local geometry with correlated line
   uncertainty, using only retained lines. It records each measured line's signed
   median and p95 residual against the common H, flagging excluded lines. It reports
