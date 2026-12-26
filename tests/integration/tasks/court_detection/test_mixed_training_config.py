@@ -141,3 +141,26 @@ def test_train_mixed_preserves_explicit_variant_output_dir(
     standard, _ = resolve_training_config(config)
 
     assert standard.run.output_dir == output_dir
+
+
+@pytest.mark.parametrize(
+    ("feedback", "loss"), [("dual", "default"), ("calibration", "flow_pose")]
+)
+def test_flow_config_requires_explicit_mode_and_matching_pose_supervision(
+    feedback: str, loss: str
+) -> None:
+    with initialize_config_dir(config_dir=str(_CONFIG_DIR), version_base="1.3"):
+        config = compose(
+            config_name="train_flow",
+            overrides=[
+                f"model.flow.feedback={feedback}",
+                f"loss={loss}",
+                "run.output_dir=court_detection/flow/check",
+            ],
+        )
+    runtime = CourtTrainingConfig.from_config(config)
+    assert [t.kind for t in runtime.data.processing.targets] == ["kp", "line"]
+    assert runtime.loss.pose.enabled == (feedback == "calibration")
+    config.model.flow.feedback = "kp" if feedback == "calibration" else "calibration"
+    with pytest.raises(SemanticConfigurationError, match="pose supervision"):
+        CourtTrainingConfig.from_config(config)

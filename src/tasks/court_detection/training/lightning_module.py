@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -41,6 +42,7 @@ from src.tasks.court_detection.model_io.contracts import (
     CourtModelOutput,
     CourtPoseTargetBatch,
     CourtPoseTrainingResult,
+    CourtTrainingCall,
     CourtTrainingResult,
 )
 from src.tasks.court_detection.model_io.factory import build_court_detection_pair
@@ -48,6 +50,7 @@ from src.tasks.court_detection.model_io.mixed_adapter import (
     MixedCourtPoseModelIOAdapter,
 )
 from src.tasks.court_detection.models.dinov3_dpt import CourtHierarchicalModel
+from src.tasks.court_detection.models.flow import CourtFlowModel
 from src.tasks.court_detection.training.metrics import (
     CourtDetectionMetrics,
     CourtPoseGeometryMetrics,
@@ -92,6 +95,9 @@ class CourtDetectionLightningModule(BaseLightningModule):
         self.save_hyperparameters({"target_bundle_state": bundle_snapshot})
         self.target_bundle = resolved_bundle
         self.pose_variant = runtime.loss.pose.enabled
+        self.flow_smoke = (
+            runtime.model.flow is not None and runtime.shared.run.fast_dev_run
+        )
         self.qualitative_fps = runtime.qualitative_fps
         self.qualitative_style = runtime.render_style
 
@@ -151,6 +157,10 @@ class CourtDetectionLightningModule(BaseLightningModule):
         super().on_load_checkpoint(checkpoint)
         from src.tasks.court_detection.scaling.schedule import has_step_schedule
 
+        if isinstance(self.model, CourtFlowModel):
+            saved_model = checkpoint["hyper_parameters"]["config"]["model"]
+            if saved_model.get("flow") != self.config["model"]["flow"]:
+                raise ValueError("Cannot resume with different Court flow settings.")
         if has_step_schedule(self.config):
             hyper = checkpoint["hyper_parameters"]
             if hyper.get("data_condition") != self.hparams.get("data_condition"):
@@ -189,6 +199,16 @@ class CourtDetectionLightningModule(BaseLightningModule):
             self.model(*model_args),
         )
 
+    def _predict_step(
+        self, call: CourtTrainingCall, stage: str
+    ) -> tuple[CourtModelOutput, Tensor | None]:
+        if isinstance(self.model, CourtFlowModel) and stage == "train":
+            output, terms = self.model.training_estimate(call, self.global_step)
+            for name, value in terms.items():
+                self.log(f"train/{name}", value, sync_dist=True)
+            return output, torch.stack(list(terms.values())).sum()
+        return cast(CourtModelOutput, self.model(*call.model_call.model_args)), None
+
     def _shared_step(
         self,
         batch: Mapping[str, object],
@@ -200,10 +220,7 @@ class CourtDetectionLightningModule(BaseLightningModule):
         model_io = raw_model_io
 
         pose_call = model_io.prepare_training_batch(batch)
-        output = cast(
-            CourtModelOutput,
-            self.model(*pose_call.model_call.model_args),
-        )
+        output, flow_loss = self._predict_step(pose_call, stage)
         progress_fraction = (
             self._progress_fraction(stage)
             if model_io.consistency_instrumented
@@ -214,6 +231,8 @@ class CourtDetectionLightningModule(BaseLightningModule):
             pose_call,
             progress_fraction=progress_fraction,
         )
+        if flow_loss is not None:
+            result = replace(result, loss=result.loss + flow_loss)
         self._log_training_result(stage, result)
         if stage == "train":
             self._record_matrix_loss_result(result)
@@ -270,11 +289,13 @@ class CourtDetectionLightningModule(BaseLightningModule):
         self, batch: Mapping[str, object], stage: str
     ) -> CourtTrainingResult:
         legacy_call = self.model_io.prepare_training_batch(batch)
-        logits = cast(CourtLogits, self.model(*legacy_call.model_call.model_args))
+        logits, flow_loss = self._predict_step(legacy_call, stage)
         result = cast(
             CourtTrainingResult,
             self.model_io.training_result(logits, legacy_call),
         )
+        if flow_loss is not None:
+            result = replace(result, loss=result.loss + flow_loss)
         self.log(
             f"{stage}/loss",
             result.loss,
@@ -629,6 +650,12 @@ class CourtDetectionLightningModule(BaseLightningModule):
         self._train_batch_started_at = None
 
     def on_after_backward(self) -> None:
+        if self.flow_smoke:
+            if not gradient_finite_status(self.model.parameters()):
+                raise FloatingPointError(
+                    "Court flow smoke found missing or nonfinite gradients."
+                )
+            print("Court flow smoke: all trainable gradients present and finite.")
         if not (self.consistency_instrumented or self._matrix_evidence_enabled()):
             return
         model = cast(CourtHierarchicalModel, self.model)
@@ -833,7 +860,13 @@ class CourtDetectionLightningModule(BaseLightningModule):
         batch_idx: int,
     ) -> None:
         _ = batch_idx
-        self._shared_step(batch, "val")
+        result = self._shared_step(batch, "val")
+        if self.flow_smoke:
+            if not torch.isfinite(result.loss):
+                raise FloatingPointError(
+                    "Court flow smoke found nonfinite validation loss."
+                )
+            print(f"Court flow smoke: rollout val/loss={result.loss.item():.6f}")
 
     def on_validation_epoch_end(self) -> None:
         self._flush_stage_metrics("val")

@@ -29,7 +29,7 @@ V1/V2、all-courtsは拒否します。splitは`train / validation / test`を
 
 ## モデルと教師
 
-タスク固有モデル実装は`models/dinov3_dpt.py`の1ファイルです。
+標準モデルと共通部品は`models/dinov3_dpt.py`にあります。
 DINOv3の4段の特徴を`transformer_encoder.dim`へ揃え、最深段をTransformerで処理し、DPTが4段を融合します。
 backbone幅と異なる場合は、各段に独立した学習可能な1×1射影を置きます。
 同じ幅ならIdentityです。射影は凍結backboneの外で学習し、4段とも同じdownstream幅になります。
@@ -80,6 +80,37 @@ checkpoint本体・保存architectureは変更しない。新配置の資産が�
 `run.init_weights={role:artifact,path:court_detection/.../model.ckpt}` を明示する。
 これらは `paths.artifact_root=outputs` を参照し、DINOv3の初期weightは引き続きckptから読む。
 文字列だけの指定はcheckpoint root相対で、resumeとinit_weightsは同時に指定しない。
+
+## 反復推論の実験（#5052）
+
+`--config-name train_flow` はKP14とLINEだけを対象にし、凍結したDINOv3の元画像特徴を全ステップで保持します。
+`model.flow.feedback` を明示します。初回には描画せず、以降は直前に推定したノイズ除去後の結果を
+毎回元画像に重ねます。描画画像と元画像の4段の特徴差を1×1 Convで融合して元画像特徴に加え、
+最深段では元画像から特徴差へのCross Attentionも行います。
+
+| feedback | 元画像に重ねる情報 |
+|---|---|
+| `kp` | 各KPの色付きリング（中心はsoft-argmax、濃さはピーク確率） |
+| `line` | LINEの予測確率を使った半透明の線 |
+| `dual` | 上記2画像を独立したバッチ要素としてエンコードしてから融合 |
+| `none` | 再描画なし。元画像特徴、時刻、現在の座標とLINE状態で更新 |
+| `calibration` | Transformerで推定したPose10Dでコートを投影した線。`loss=flow_pose` が必要 |
+
+`models/flow.py` は正規化した14点のXYとLINE被覆率に対し、独立な標準正規ノイズから教師への
+直線経路でFlow Matchingを行います。Transformerには点ID・XY・時刻のトークンとLINE状態のパッチ特徴を渡し、
+DPTのKP・LINE出力から終点を推定します。学習時は更新ごとに時刻を巡回し、前時刻の描画には勾配を止めた
+予備推論を使います。速度誤差に既存の密な教師の損失を加えます。検証・推論では教師を使わず
+`model.flow.seed` で初期化し、`model.flow.steps` 回のEuler更新を行います。
+⑤だけが毎回校正も返します。直接の姿勢教師は合成画像のみ、可視KPの再投影損失は両データ源で使います。
+主点はpadding前の画像中心と仮定し、両端の奥行きが0.1 mを超える線分を描きます。全線が投影不能でも
+LINE headの出力で代用しません。
+
+共有キューに渡すコマンド例です。`run.fast_dev_run=true` を加えると1更新で勾配と検証を確認できます。
+
+```bash
+.venv/bin/python -m src.tasks.court_detection.scripts.train --config-name train_flow \
+  model.flow.feedback=dual run.output_dir=court_detection/train/flow/dual
+```
 
 ## 学習
 
