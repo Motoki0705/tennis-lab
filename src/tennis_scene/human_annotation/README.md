@@ -14,7 +14,7 @@ DATA rootの `tennis_multiview/matches/match_001/raw/` に `cam0.mp4` から欠�
 
 ポートは8765から順に空いているものを使います。番号を決めたい場合は `gui.port`、DATA rootを変える場合は `paths.data_root` を指定します。同じ試合の編集画面がすでに動いているときは、そのURLを示して起動をやめます。終了は端末の Ctrl+C です。
 
-初回はカメラ一覧を登録し、時差の初期値を決めます。撮影アプリ GoPro Lab の `capture.json` があれば、アプリが音と衛星時刻から測った時差を使います。ないとき、またはアプリが信頼できないと記録したときは、全カメラの録画開始時刻が読める場合は最も遅い開始を共通時刻0秒にします。読めないカメラがある場合は全時差を0秒で保存し、画面に知らせます。再開時は保存済みのカメラ一覧と元動画を照合し、時差・区間・試合設定・カウントを復元します。
+初回はカメラ一覧を登録し、時差の初期値を決めます。撮影記録 `capture.json` があれば、音と衛星時刻から測った時差を使います。ないとき、または時差が信頼できないと記録されているときは、全カメラの録画開始時刻が読める場合は最も遅い開始を共通時刻0秒にします。読めないカメラがある場合は全時差を0秒で保存し、画面に知らせます。再開時は保存済みのカメラ一覧と元動画を照合し、時差・区間・試合設定・カウントを復元します。
 
 ## 保存先とファイル構造
 
@@ -42,7 +42,7 @@ tennis_multiview/matches/match_001/
 | ファイル | 形式 |
 |---|---|
 | `match.json` | `match_id`、`cameras` の `camera_id` と試合ルート相対の `path`、種目を示す `rules.type` と採点ルール、`sides.A`・`sides.B` の表示名、最初の `first_server`。未設定時のルール・表示名・サーブ側は `null`。任意の `recorded_on` と `venue` は省略または `null` にできる。 |
-| `capture.json` | 任意。GoPro Lab が元動画と一緒に保存する撮影記録。`sync` の `ok`・`method`・`note` と、カメラごとの `offset_sec`・`size`・`clock_drift_ppm`・撮影設定を持つ。時差は初回の登録時だけ読み、動画の大きさが記録と違えばエラーにする。`clock_drift_ppm` は記録だけで、同期には使わない。 [読み込み](capture_sync.py) |
+| `capture.json` | 任意。撮影アプリ GoPro Lab または [SDカードの取り込み](../card_import/README.md)が元動画と一緒に保存する撮影記録。`sync` の `ok`・`method`・`note` と、カメラごとの `offset_sec`・`size`・`clock_drift_ppm`・撮影設定を持つ。時差は初回の登録時だけ読み、動画の大きさが記録と違えばエラーにする。`clock_drift_ppm` は記録だけで、同期には使わない。 [読み込み](capture_sync.py) |
 | `camera_calibration.json` | 任意。測定済みのレンズ歪み・姿勢・時計と、歪みのない映像のカメラ `view`。あるときだけ、書き出しで歪みを直す。[歪みの補正](#レンズの歪みの補正) · [読み書き](../camera_calibration.py) |
 | `human_annotation/sync.json` | カメラIDをキーとする `offsets_sec`。共通時刻に時差を足すと元動画時刻になる。 |
 | `human_annotation/clips.json` | `clips` の各要素に `clip_key`、表示用の `name`、秒単位の `start_sec` と `end_sec`。終了時刻を含まない。表示名を変えても `clip_key` は維持する。 |

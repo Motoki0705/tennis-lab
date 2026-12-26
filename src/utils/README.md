@@ -224,6 +224,7 @@ metadata欠落、不明なidentity、scale/単位不一致はload/resume/evaluat
 - **`writer.py`**: PyAV ベースの H.264 `VideoWriter`（fps / CRF 指定）と `save_video_rgb()`。
 - **`transcode.py`**: 選んだコマを RGB に変換せず新しい H.264 へ写す `copy_frames()`。CPU（`X264`）と GPU（`Nvenc`）を選べる。`resampling` を渡すと、写す代わりに描き直す。欠けたコマは `VideoReadError`、そのまま写せない形式は `PictureNotPlain` で断る。
 - **`resample.py`**: 新しい画素ごとに元画像の位置を持つ対応表 `Resampling` で、YUV のまま画像を描き直す。CPU と GPU で同じ対応表・同じ補間を使う。
+- **`gopro.py`**: GoPro の分割ファイルを再エンコードせずに1本へ結合する `join_chapters()`。1回の通し読みで音と衛星時刻を集める `SideTracks`。
 - **`gpu.py`**: GPU の動画回路の利用権 `reserve_gpu_video()`。1プロセスずつ交代で使い、空きメモリから同時に扱える本数を返す。使えない理由は `GpuVideoUnavailable` で示し、空きメモリが足りないだけなら、その一種の `GpuVideoMemoryTaken` で示す。
 - **`windows.py` / `batching.py`**: 時系列 window / batch iterator、`build_window_starts()`（末尾 anchor 付き sliding-window 開始位置）、`chunked()`。
 - **`prefetch.py`**: イテレータの先読み `PrefetchIterator` と、件数を指定して推論入力を先読みする `prefetched`。
