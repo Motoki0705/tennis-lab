@@ -6,8 +6,11 @@ from typing import Any, cast
 import numpy as np
 import pytest
 
+from src.submodules.models.gvhmr.onnx_export import ROTARY_MAX_FRAMES
+from src.submodules.vendor.gvhmr.network.rotary_embedding import ROPE
 from src.tasks.mono_scene_fm.multiview.filling import together
 from src.tasks.mono_scene_fm.multiview.players import (
+    MAX_FRAMES,
     at_instants,
     by_owner,
     on_own_clocks,
@@ -23,6 +26,10 @@ def test_whole_shift_is_the_nearest_frame_and_drift_is_refused() -> None:
     assert shift.tolist() == [[0] * 50, [1] * 50, [-1] * 50]
     with pytest.raises(ValueError, match="drift"):
         whole_shifts(np.stack([t, t * 1.04]))
+
+
+def test_a_clip_may_be_as_long_as_gvhmr_has_positions() -> None:
+    assert MAX_FRAMES == ROTARY_MAX_FRAMES == ROPE(8).max_seq_len
 
 
 def test_values_between_frames_need_the_player_in_both() -> None:

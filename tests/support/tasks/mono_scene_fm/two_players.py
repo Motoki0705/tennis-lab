@@ -1,6 +1,6 @@
 """Walking players and cameras that fire at different fractions of a frame.
 
-Two players and three cameras, or four of each.
+Two players and three cameras, or four of each, or one player against two.
 """
 
 from pathlib import Path
@@ -73,19 +73,22 @@ def observations(
     speed: float = 5.0,
     count: int = 3,
     repeat: tuple[int, int] = (-1, -1),
+    who: tuple[int, ...] | None = None,
 ) -> Views:
     """The players change places in the lists. One detection of player 0 is missing.
 
     ``alone`` leaves the others out. Four players play before ``count`` 4 cameras.
     ``repeat`` is a view and an own frame that shows the picture before it once more.
+    ``who`` names other players of :func:`joints`: (0, 1, 3) is one against two.
     """
     detections, poses, views = [], [], cameras(count)
-    everybody = 4 if count == 4 else 2
+    who = who or tuple(range(4 if count == 4 else 2))
+    everybody = len(who)
     for v, camera in enumerate(views):
         time = np.arange(frames)
         if v == repeat[0]:
             time = time - (time >= repeat[1])
-        found = joints(time - DELAYS[v], speed, everybody)
+        found = joints(time - DELAYS[v], speed, 4)[:, who]
         uv, front = camera.project(found.reshape(-1, 3))
         assert front.all()
         uv = uv.reshape(frames, everybody, 17, 2)

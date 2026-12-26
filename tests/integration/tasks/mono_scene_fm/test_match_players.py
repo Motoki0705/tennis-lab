@@ -24,7 +24,13 @@ from src.tasks.mono_scene_fm.multiview.match_players import (
     vanished,
     write,
 )
-from src.tasks.mono_scene_fm.multiview.match_poses import RUNTIMES, check, read_all
+from src.tasks.mono_scene_fm.multiview.match_poses import (
+    RUNTIMES,
+    check,
+    read_all,
+    requested,
+    require_lengths,
+)
 from src.tasks.mono_scene_fm.multiview.players import Views, load_tracked
 from src.tasks.mono_scene_fm.multiview.pose_scores import REGISTERED, VITPOSE_H
 from src.tasks.mono_scene_fm.multiview.source import FPS
@@ -66,6 +72,7 @@ from tests.support.tasks.mono_scene_fm.two_players import (
 
 NAME, CROP, RTMPOSE = "match_007-clip_000", "2" * 64, "7" * 64
 MODEL = VITPOSE_H, CROP
+ONE_AGAINST_TWO = (0, 1, 3)
 Change = Callable[[Views], Views]
 
 
@@ -174,15 +181,19 @@ def exchanged(views: Views) -> Views:
 
 
 def pose_model(
-    views: Views, model: str = VITPOSE_H, off: np.ndarray | None = None
+    views: Views,
+    model: str = VITPOSE_H,
+    off: np.ndarray | None = None,
+    who: tuple[int, ...] | None = None,
 ) -> Callable[[SourceVideo, PersonDetectionOutput], PersonPoseFeaturesOutput]:
     """Reads the stored skeleton in a stored box, and the true one in any other box.
 
-    ``off`` [view, frame, 2] is how far the pictures lie from the cameras.
+    ``off`` [view, frame, 2] is how far the pictures lie from the cameras. ``who`` as
+    in ``observations``.
     """
     count = len(views.cameras)
     by: np.ndarray = np.zeros((count, FRAMES, 2)) if off is None else off
-    everybody = 4 if count == 4 else 2
+    people = who or tuple(range(4 if count == 4 else 2))
 
     def estimate(
         video: SourceVideo, detections: PersonDetectionOutput
@@ -197,7 +208,7 @@ def pose_model(
             if (row := stored.get(box.tobytes())) is not None:
                 points.append(views.poses[v].keypoints[row])
                 continue
-            xyz = joints(np.array([frame - DELAYS[v]]), players=everybody)[0]
+            xyz = joints(np.array([frame - DELAYS[v]]), players=4)[0, people]
             uv = views.cameras[v].project(xyz.reshape(-1, 3))[0].reshape(-1, 17, 2)
             uv = uv + by[v, frame]
             middle = (box[:2] + box[2:]) / 2
@@ -431,16 +442,57 @@ def test_every_clip_without_two_players_is_named(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("saved", "count", "message"),
-    [(2, (2, 2), "missing"), ([1, 2], (1, 2), "equal sides only")],
+    [
+        (2, (2, 2), r"Required 2 .* missing \(1, 0\)"),
+        ([2, 1], (2, 1), r"Required \[2, 1\] .* missing \(1, 0\)"),
+    ],
 )
 def test_the_number_of_players_has_to_be_there(
     tmp_path: Path, saved: Any, count: tuple[int, int], message: str
 ) -> None:
-    match = save_match(tmp_path, observations(missing=(-1, -1)), per_side=saved)
-    clips = MatchClips(match)
+    """One player stands at y < 0, two at y > 0."""
+    views = observations(missing=(-1, -1), who=ONE_AGAINST_TWO)
+    clips = MatchClips(save_match(tmp_path, views, per_side=saved))
     assert clips.read(NAME).per_side == count
     with pytest.raises(ValueError, match=message):
         boxes(clips, tmp_path / "boxes")
+
+
+def test_one_player_against_two_goes_through_every_stage(tmp_path: Path) -> None:
+    """The first player lost a detection, had a box drawn, and got its joints back."""
+    views = observations(missing=(1, 30), who=ONE_AGAINST_TWO)
+    clips = MatchClips(save_match(tmp_path, views, per_side=[1, 2]))
+    drawn = boxes(clips, tmp_path / "boxes")
+    estimate = pose_model(views, who=ONE_AGAINST_TWO)
+    fill_poses.read(clips, drawn, tmp_path / "drawn", estimate, MODEL)
+    work = partial(locate, fills=fills_of(clips, drawn, tmp_path / "drawn"))
+    write(clips, [NAME], tmp_path / "players", work, dict(version=VERSION))
+    found = load_tracked(tmp_path / "players", NAME)
+    assert found["rows"].shape == (3, 3, FRAMES)
+    assert found["fill_source"][0, 1, 30] == Source.DRAWN
+    assert not found["undecided"][:, 2:-2].any()
+    truth = joints(np.arange(FRAMES), players=4)[:, ONE_AGAINST_TWO]
+    error = np.linalg.norm(
+        found["joints"][:, None] - truth.transpose(1, 0, 2, 3)[None], axis=-1
+    )
+    worst = np.where(found["joint_valid"][:, None], error, 0).max((2, 3))
+    who = worst.argmin(1).tolist()
+    assert who[0] == 0 and {*who[1:]} == {1, 2}
+    assert worst[range(3), who].max() < 0.005
+    asked = requested(clips, tmp_path / "players", [NAME])[NAME].selections
+    assert [person.person_id for person in asked] == [0, 1, 2]
+    (row,) = json.loads((tmp_path / "players/manifest.json").read_text())["clips"]
+    assert (row["per_side"], row["vanished"]) == ([1, 2], [0, 0, 0])
+
+
+def test_a_long_body_stops_before_the_engine() -> None:
+    def clip(*frames: int) -> Any:
+        asked = [SimpleNamespace(source_frames=np.arange(n)) for n in frames]
+        return SimpleNamespace(selections=[SimpleNamespace(requests=asked)])
+
+    require_lengths(dict(a=clip(2048), b=clip(1500, 1500)), 2048)
+    with pytest.raises(ValueError, match=r"reads 2048 frames, not \{'b': 2256\}"):
+        require_lengths(dict(a=clip(100), b=clip(300, 2256)), 2048)
 
 
 def test_nobody_keeps_a_detection_that_went_to_two_players(
@@ -504,7 +556,7 @@ def test_four_players_before_four_cameras_keep_their_places(tmp_path: Path) -> N
 
 def test_a_player_whom_a_later_match_loses_is_listed() -> None:
     """With one camera left there is no loss, and a player never found is none either."""
-    first = np.zeros((2, 3, FRAMES), np.int64)
+    first: np.ndarray = np.zeros((2, 3, FRAMES), np.int64)
     first[1, 1:, 40:] = -1  # one view alone
     last = first.copy()
     last[0, :, 20:30], last[0, :2, 35:], last[1] = -1, -1, -1

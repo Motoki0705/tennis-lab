@@ -252,18 +252,18 @@ def seats(
     camera_y: float,
 ) -> tuple[NDArray[np.int64], tuple[str, ...]]:
     """Order and keys of the players. ``sides`` are the signs of Y, and ``x`` and
-    ``valid`` [player, frame, joint]. The left of a side is that of the first camera."""
+    ``valid`` [player, frame, joint]. The left of a side is that of the first camera.
+    One player of a side has no letter, whatever the other side has."""
     near = 1 if camera_y > 0 else -1
     middle = [float(np.median(a[v])) for a, v in zip(x, valid, strict=True)]
     order = sorted(
         range(len(sides)), key=lambda p: (sides[p] != near, -near * middle[p])
     )
-    on = [sides[p] for p in order]
-    for who in (SINGLES, DOUBLES):
-        half = len(who) // 2
-        if on == [near] * half + [-near] * half:
-            return np.array(order, np.int64), who
-    raise ValueError(f"Expected one or two players per side, got {sorted(sides)}")
+    counts = [list(sides).count(side) for side in (near, -near)]
+    if sum(counts) != len(sides) or not {*counts} <= {1, 2}:
+        raise ValueError(f"Expected one or two players per side, got {sorted(sides)}")
+    who = {1: (SINGLES[:1], SINGLES[1:]), 2: (DOUBLES[:2], DOUBLES[2:])}
+    return np.array(order, np.int64), who[counts[0]][0] + who[counts[1]][1]
 
 
 def positions(clock: ClipClock | None, frames: int, views: int) -> NDArray[np.float64]:

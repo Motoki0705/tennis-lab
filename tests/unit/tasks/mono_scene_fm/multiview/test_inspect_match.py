@@ -147,6 +147,23 @@ def test_one_player_per_side_has_no_letter() -> None:
         seats((1, 1), x, x == 0, -20.0)
 
 
+@pytest.mark.parametrize(
+    ("camera_y", "expected", "names"),
+    [
+        (-20.0, [0, 2, 1], ("near", "far-a", "far-b")),
+        (20.0, [1, 2, 0], ("near-a", "near-b", "far")),
+    ],
+)
+def test_only_the_side_of_two_players_has_letters(
+    camera_y: float, expected: list[int], names: tuple[str, ...]
+) -> None:
+    x = np.array([1.0, 3.0, -2.0])[:, None, None] * np.ones((3, 5, 17))
+    order, who = seats((-1, 1, 1), x, x != 0, camera_y)
+    assert (order.tolist(), who) == (expected, names)
+    with pytest.raises(ValueError, match="per side"):
+        seats((1, 1, 1), x, x != 0, camera_y)
+
+
 def clip_clock(status: Literal["applied", "imprecise"]) -> ClipClock:
     """Six frames, whose instants cam1 shows 1.5 of its frames later."""
     camera = dict(

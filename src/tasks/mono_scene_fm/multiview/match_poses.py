@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import argparse
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -185,6 +185,18 @@ def requested(
     return result
 
 
+def require_lengths(
+    selections: Mapping[str, BodyViewSelectionOutput], limit: int
+) -> None:
+    """Names every clip with a body of more frames than ``limit``."""
+    longest = {
+        name: max(len(r.source_frames) for s in selected.selections for r in s.requests)
+        for name, selected in selections.items()
+    }
+    if over := {name: count for name, count in longest.items() if count > limit}:
+        raise ValueError(f"The engine of GVHMR reads {limit} frames, not {over}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=("all", "check", "drawn", "bodies"))
@@ -232,10 +244,14 @@ def main() -> None:
     if args.stage == "bodies":
         selections = requested(clips, args.players, clips.select(args.clip))
         digest = file_sha256(args.players / "manifest.json")
+        runtime = BODIES[args.runtime](*places)
+        if args.runtime == "match-build":
+            # HMR2 would run for all the clips before GVHMR meets the first long one.
+            require_lengths(selections, runtime.sampling_max_frames)
         recover(
             clips,
             selections,
-            BODIES[args.runtime](*places),
+            runtime,
             args.output,
             players_sha256=digest,
         )

@@ -77,7 +77,10 @@ PER_SIDE = (1, 1)  # players of Meiji-3 on the -Y and on the +Y side, in this or
 PLAYERS = sum(PER_SIDE)
 CROPS = FeatureConfig(bbox_enlarge=1.2)
 DISPUTED = 0.05  # share of a player's frames in which the two passes may disagree
-MAX_FRAMES = 2048
+# Sampled frames of a clip, 137 s. GVHMR reads a body in one piece, and this is the length
+# of its table of positions. It keeps out a whole recording. It does not save memory. The
+# engine of a match build ends earlier, where ``match_poses`` stops.
+MAX_FRAMES = 4096
 Rows: TypeAlias = NDArray[np.int64]
 
 
@@ -195,10 +198,9 @@ def tracked(
 ) -> PlayerInputs:
     """The 3D candidates, tracking and selection of match_001.
 
-    ``join`` may continue the chosen players with tracks that were left out.
+    ``per_side`` are the players at y < 0 and y > 0, one or two each. ``join`` may
+    continue the chosen players with tracks that were left out.
     """
-    if per_side[0] != per_side[1]:
-        raise ValueError(f"The tracking knows equal sides only, not {per_side}")
     model, scores = joint_scores(p.model_identity for p in poses)
     candidates = reconstruct(
         PoseInputs(source, cameras, detections, poses),
@@ -211,7 +213,7 @@ def tracked(
     tracks = track(
         candidates,
         fps=FPS,
-        config=TrackingConfig(players_per_side=per_side[0]),
+        config=TrackingConfig(players_per_side=per_side),
         views=ReprojectionViews(
             cameras,
             tuple(d.boxes_xyxy for d in detections),
@@ -227,7 +229,7 @@ def tracked(
         candidates,
         detections,
         poses,
-        players_per_side=per_side[0],
+        players_per_side=per_side,
         threshold=scores.joint,
         crops=CROPS,
     )
