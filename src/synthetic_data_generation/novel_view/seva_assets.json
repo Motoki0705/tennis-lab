@@ -1,0 +1,34 @@
+{
+  "modelv1.1.safetensors": {
+    "source": "stabilityai/stable-virtual-camera",
+    "revision": "e538e251c1009e9a41cf8b7fee5f21332a1960de",
+    "file": "modelv1.1.safetensors",
+    "drive": "ckpt/stable-virtual-camera/v1.1-e538e251/modelv1.1.safetensors",
+    "size": 5056009640,
+    "sha256": "b45d13cb89fe652d607c31989e5f71c2f1217a4f0939301fb60f3b941d6636da"
+  },
+  "sd21/vae/config.json": {
+    "source": "sd2-community/stable-diffusion-2-1-base",
+    "revision": "4e63672c03103b6c636b8fb4119ba982469b2955",
+    "file": "vae/config.json",
+    "drive": "ckpt/stable-diffusion-2-1-base/4e63672c/vae/config.json",
+    "size": 553,
+    "sha256": "424117cb534ce03497c41305ed868980123917b2b6abba4bbaa615e968772903"
+  },
+  "sd21/vae/diffusion_pytorch_model.safetensors": {
+    "source": "sd2-community/stable-diffusion-2-1-base",
+    "revision": "4e63672c03103b6c636b8fb4119ba982469b2955",
+    "file": "vae/diffusion_pytorch_model.safetensors",
+    "drive": "ckpt/stable-diffusion-2-1-base/4e63672c/vae/diffusion_pytorch_model.safetensors",
+    "size": 334643276,
+    "sha256": "a1d993488569e928462932c8c38a0760b874d166399b14414135bd9c42df5815"
+  },
+  "open_clip_model.safetensors": {
+    "source": "laion/CLIP-ViT-H-14-laion2B-s32B-b79K",
+    "revision": "1c2b8495b28150b8a4922ee1c8edee224c284c0c",
+    "file": "open_clip_model.safetensors",
+    "drive": "ckpt/open-clip/vit-h-14-laion2b-s32b-b79k-1c2b8495/open_clip_model.safetensors",
+    "size": 3944517836,
+    "sha256": "0084e75319a50ad85ef45377bad5bc38f2f58824459eb690048d51c9f8863be5"
+  }
+}
