@@ -78,6 +78,7 @@ annotations/
 !/tests/support/agents_ops/fixtures/storage-crash-boundaries.json
 !/tests/support/agents_ops/fixtures/storage-recovery-boundaries.json
 !/scripts/ci_metrics/lanes.json
+!/src/tasks/mono_scene_fm/configs/*.json
 !/scripts/ci_metrics/system-deps.json
 !/src/tennis_web/frontend/package.json
 !/src/tennis_web/frontend/package-lock.json

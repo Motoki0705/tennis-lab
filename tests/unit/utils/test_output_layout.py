@@ -65,6 +65,7 @@ _OUTPUT_KIND_CONTRACTS = {
     ),
     "generate": (
         "ball_refiner_3d.generate_dataset", "ball_detection.generate_dataset",
+        "mono_scene_fm.generate_dataset",
         "blcs.api_server", "blcs.generate_dataset", "blcs.generate_dataset_samples",
         "player_detection.generate_dataset", "player_detection.export_checkpoint",
         "plcs.generate_dataset", "plcs.generate_dataset_samples",

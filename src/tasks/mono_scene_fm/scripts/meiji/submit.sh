@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Plan anywhere. Submit one stage from a clean checkout of the committed revision on meiji-ia.
+set -euo pipefail
+umask 077
+if [[ ${2:-} =~ ^(e021|e027)$ ]]; then
+    [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 == pilot ]] || exit 2
+    [[ $# == 3 || -n $4 ]] || exit 2
+    minutes=60
+    script=pilot.sh
+    prior=${4:-}
+    args=(run "$prior")
+    experiment="$2-pilot"
+    if [[ $2 == e027 ]]; then args+=(--ball-ray); fi
+elif [[ ${2:-} == e020 ]]; then
+    [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 =~ ^(val|a512|a768|a1024|b1024)$ ]] || exit 2
+    minutes=100
+    if [[ $3 == b1024 ]]; then minutes=160; fi
+    script=hires.sh
+    prior=${4:-}
+    args=("$3" "$prior")
+    experiment="e020-$3"
+elif [[ ${2:-} == e026 ]]; then
+    [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 == vjepa ]] || exit 2
+    minutes=90
+    script=feature_env.sh
+    prior=${4:-}
+    args=(all vjepa web)
+    experiment=e026-vjepa-web
+elif [[ ${2:-} == e028 ]]; then
+    # The trials read three clips. Run them first, at the same commit.
+    [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 =~ ^((vjepa|ball|people)(-trial)?|bodies|fills)$ ]] || exit 2
+    minutes=180
+    if [[ $3 == *-trial ]]; then minutes=30; fi
+    prior=${4:-}
+    case "$3" in
+        people|people-trial|bodies|fills)
+            script=meiji3_people.sh
+            args=("$3" "$prior")
+            case "$3" in people) minutes=360 ;; *) minutes=45 ;; esac ;;
+        vjepa) script=feature_env.sh; args=(all vjepa meiji3) ;;
+        vjepa-trial) script=feature_env.sh; args=(subset vjepa meiji3) ;;
+        *) script=meiji3_ball.sh; args=("$3" "$prior") ;;
+    esac
+    experiment="e028-$3"
+elif [[ ${2:-} == match ]]; then
+    # submit.sh plan|submit match people MATCH undecided-split
+    # submit.sh plan|submit match drawn MATCH MODEL [undecided-split]
+    # submit.sh plan|submit match bodies MATCH RUNTIME [undecided-split]
+    # submit.sh plan|submit match bodies-trial MATCH RUNTIME CLIP
+    [[ $1 =~ ^(plan|submit)$ && ${4:-} =~ ^match_[0-9]{3}$ ]] || exit 2
+    case "${3:-}" in
+        people) minutes=90; [[ $# == 5 && $5 == undecided-split ]] || exit 2 ;;
+        drawn) minutes=30; [[ ${5:-} =~ ^(rtmpose-x|vitpose-h)$ ]] || exit 2 ;;
+        bodies | bodies-trial) minutes=60; [[ ${5:-} =~ ^(pytorch|match-build)$ ]] || exit 2 ;;
+        *) exit 2 ;;
+    esac
+    if [[ $3 == bodies-trial ]]; then
+        [[ $# == 6 && $6 =~ ^clip_[0-9]{3}$ ]] || exit 2
+    else
+        [[ $# == 5 || ($# == 6 && $6 == undecided-split) ]] || exit 2
+    fi
+    script=match_people.sh
+    prior=
+    args=("${@:3}")
+    experiment="$4-$3"
+elif [[ ${3:-} =~ ^(q35|q38|dinov3|vjepa|da3)$ ]]; then
+    [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ ]] || exit 2
+    case "$2" in
+        smoke) minutes=45 ;;
+        subset|extremes) minutes=60 ;;
+        all) minutes=240 ;;
+        *) exit 2 ;;
+    esac
+    script=feature_env.sh
+    args=("$2" "$3")
+    experiment="$3-$2"
+    prior=${4:-}
+else
+    if [[ $# -lt 4 || $# -gt 5 || ! $1 =~ ^(plan|submit)$ ||
+          ! $3 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ || ! $4 =~ ^(1024|2048|4096)$ ]]; then
+        echo 'usage: bash submit.sh plan|submit s0|s1|s1diag|s2|all VERSION CHUNK [RESUME_RUN_ID]' >&2
+        exit 2
+    fi
+    case "$2" in
+        s0) minutes=30 ;;
+        s1) minutes=45 ;;
+        s1diag) [[ $4 == 1024 ]] || exit 2; minutes=60 ;;
+        s2) minutes=90 ;;
+        all) minutes=300 ;;
+        *) exit 2 ;;
+    esac
+    script=job.sh
+    args=("$2" "$3" "$4")
+    experiment="qwen4-$2"
+    prior=${5:-}
+fi
+export TENNIS_MEIJI_IA_ROOT="${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$USER/qwen4-4891}"
+remote=.agents/skills/tennis-meiji-ia/scripts/remote
+commit=$(git rev-parse HEAD)
+resume=()
+if [[ -n $prior ]]; then
+    [[ $prior =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
+    resume=(--resume-of "$prior")
+fi
+# The gpu queue has one job slot per host. A job of more CPUs never starts.
+command=(bash "$remote/submit.sh"
+    --session mono-fm-4891 --issue 4891 --provider codex --commit "$commit"
+    --cpus 1 --gpu-wait 15m --mem 192G --wall-minutes "$minutes" "${resume[@]}"
+    --outputs "outputs/mono_scene_fm/generate/$experiment"
+    -- bash "$remote/run_with_outputs.sh" bash "src/tasks/mono_scene_fm/scripts/meiji/$script" "${args[@]}")
+if [[ $1 == plan ]]; then
+    printf '%q ' "${command[@]}"
+    printf '\n'
+    exit 0
+fi
+[[ -z "$(git status --porcelain --untracked-files=no)" ]]
+if [[ $script == pilot.sh ]]; then
+    bash "src/tasks/mono_scene_fm/scripts/meiji/$script" check "${args[@]:1}"
+fi
+nvidia-smi
+jobs=$(bjobs -u all -q gpu -noheader -o 'jobid stat' 2>&1)
+printf '%s\n' "$jobs"
+if grep -Eq '(^|[[:space:]])(RUN|PEND|PROV|WAIT|UNKWN)([[:space:]]|$)' <<< "$jobs"; then
+    echo 'Check gpu queue before submission' >&2
+    exit 1
+fi
+pids=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader,nounits)
+[[ -z $pids ]] || { echo 'GPU in use' >&2; exit 1; }
+exec "${command[@]}"
