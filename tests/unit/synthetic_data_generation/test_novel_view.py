@@ -117,6 +117,7 @@ def test_seva_single_reference_keeps_relative_distance_and_masks_target(
     assert rgb.equal(images) and c2w.equal(poses) and k_scaled.equal(intrinsics)
     assert inputs_for_seva(tmp_path, "web")[-1] == base
     assert inputs_for_seva(tmp_path, "ft-512")[-1] == base
+    assert inputs_for_seva(tmp_path, "ft-lines-512")[-1] == base
     assert poses[1, :, 3].tolist() == [3, 4, 0]
     assert images[0, :, 0, 0].tolist() == [1, -1, -1]
     assert images[1].min().item() == 1
@@ -147,6 +148,7 @@ def test_trial_checks_both_camera_groups_and_runs_only_registered_cases(
 
     assert len(trial_cases(tmp_path, "baseline")) == 8
     assert trial_cases(tmp_path, "ft-512") == trial_cases(tmp_path, "baseline")
+    assert trial_cases(tmp_path, "ft-lines-512") == trial_cases(tmp_path, "baseline")
     assert [p.name for p in trial_cases(tmp_path, "small-angle")] == [
         "B00-0",
         "B01-0",
@@ -180,7 +182,7 @@ def test_web_trial_isolated_from_known_camera_pairs(tmp_path: Path) -> None:
     }
     (folder / "scene.json").write_text(json.dumps(scene))
     assert trial_cases(tmp_path, "web") == [folder]
-    for trial in ("baseline", "small-angle", "ft-512"):
+    for trial in ("baseline", "small-angle", "ft-512", "ft-lines-512"):
         with pytest.raises(ValueError, match="eight"):
             trial_cases(tmp_path, trial)
     (tmp_path / "B00-0").mkdir()
@@ -485,6 +487,7 @@ def test_ft_inference_applies_only_verified_camera_tensors(tmp_path: Path) -> No
     for revision, purpose in (
         ("other", "camera fine-tuning"),
         (SEVA_COMMIT, "train probe"),
+        (SEVA_COMMIT, "camera and projected lines"),
     ):
         save_file(updated, str(path), metadata={"seva": revision, "purpose": purpose})
         with pytest.raises(ValueError, match="metadata"):
@@ -498,6 +501,10 @@ def test_ft_inference_applies_only_verified_camera_tensors(tmp_path: Path) -> No
     )
     with pytest.raises(ValueError, match="SHA-256"):
         load_camera_weights(net, path, "0" * 64)
+    with pytest.raises(ValueError, match="metadata"):
+        load_camera_weights(
+            net, path, hashlib.sha256(path.read_bytes()).hexdigest(), lines=True
+        )
     assert all(torch.equal(before[k], p) for k, p in net.named_parameters())
     load_camera_weights(net, path, hashlib.sha256(path.read_bytes()).hexdigest())
     assert len(updated) == 6
@@ -614,3 +621,56 @@ def test_line_extension_preserves_rays_and_learns_only_on_last_blocks() -> None:
         enable_lines(net)
     with pytest.raises(ValueError, match="explicit line"):
         blocks[0](x, dense_emb=rays)
+
+
+def test_line_guidance_restores_both_reference_masks_and_keeps_concat_unchanged() -> (
+    None
+):
+    import torch
+
+    from src.synthetic_data_generation.novel_view.line_condition import attach_lines
+    from src.synthetic_data_generation.novel_view.seva_run import SequentialGuidance
+
+    class Inspect(torch.nn.Module):
+        def forward(
+            self,
+            x: torch.Tensor,
+            t: torch.Tensor,
+            c: dict[str, torch.Tensor],
+            num_frames: int,
+        ) -> torch.Tensor:
+            assert num_frames == 21 and c["concat"].shape[1] == 7
+            dense = c["dense_vector"]
+            assert torch.equal(dense[:, :6], c["concat"][:, 1:])
+            assert not dense[0, 6:].any()
+            return dense
+
+    rays = torch.arange(42 * 6, dtype=torch.float32).reshape(42, 6, 1, 1)
+    concat = torch.cat([torch.zeros(42, 1, 1, 1), rays], dim=1)
+    data = {"dense_vector": rays, "concat": concat}
+    for value in (0.25, 0.75):
+        hint = torch.full((1, 64, 1, 1), value)
+        wrapped = SequentialGuidance(Inspect(), lines=hint)
+        output = wrapped(rays, torch.arange(42), data, 21)
+        for part in (slice(0, 21), slice(21, 42)):
+            assert torch.equal(output[part], attach_lines(rays[part], hint))
+            assert torch.all(output[part][1:, 6:] == value)
+        assert data["dense_vector"] is rays and data["concat"] is concat
+
+
+def test_guided_inference_requires_its_specific_geometry(tmp_path: Path) -> None:
+    import torch
+
+    from src.synthetic_data_generation.novel_view.seva_run import (
+        generate,
+        validation_lines,
+    )
+
+    with pytest.raises(ValueError, match="trial"):
+        generate(tmp_path, (), "ft-lines-512")
+    with pytest.raises(ValueError, match="trial"):
+        generate(tmp_path, (), "ft-512", lines=torch.zeros(1, 64, 1, 1))
+    wrong = tmp_path / "frames.json"
+    wrong.write_text("{}")
+    with pytest.raises(ValueError, match="digest"):
+        validation_lines(wrong, [tmp_path])

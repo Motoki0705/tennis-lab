@@ -108,3 +108,13 @@ out=outputs/synthetic_data_generation/train/i5058-seva/e003-a04
 [line_condition.py](line_condition.py) は規定コートの地面の線分を指定カメラで投影する。カメラの背後と画面外を同次座標で切り落としてから画素ごとに最も近い線分への距離を測り、標準偏差1.25画素のガウス関数で強度に変換する。8×8画素を64チャンネルに並べ替え、目標枠だけに与える。ネットや背景の画像、採点用の点・可視性、目標の写真は投影処理に使わない。
 
 既存の6チャンネルの光線と合わせて、出力側の3ブロックでだけ70チャンネルを受け取る。追加した入力に対する重みの初期値はゼロ。先行ブロックでは光線の6チャンネルだけを渡す。学習後には同一の重み・入力・時刻・ノイズで、白線入力だけを消した場合と予測値が異なることも検査する。
+
+### 白線を条件にした重みの評価
+
+a04 の最終重みと `court-nvs-i5058-frames-v1/validation.json` を使う。学習時と同じ方式で、評価用の8組それぞれに指定したカメラから白線の位置を再計算する。生成画像は1024×576。各回の条件あり・なしの21枠を分けた後で、両方の目標枠に同じ位置情報を追加し、参照枠はゼロに保つ。画像条件と結合する光線は変更しない。実験全体の重みと座標変換ファイルの SHA-256 は `run.json` に、各組の位置情報の SHA-256 は各画像と同名の JSON に記録する。
+
+```bash
+out=outputs/synthetic_data_generation/generate/i5058-seva/e003-a05
+.agents/skills/tennis-colab/scripts/colab.py exec "$session" --job e003-a05 --persist "$out" \
+  --script src/synthetic_data_generation/novel_view/seva_colab.sh -- "$out" --trial ft-lines-512
+```

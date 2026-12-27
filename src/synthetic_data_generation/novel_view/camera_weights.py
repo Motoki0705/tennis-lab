@@ -16,6 +16,13 @@ FT_512_PATH = (
     "outputs/synthetic_data_generation/train/i5058-seva/e003-a02/camera.safetensors"
 )
 FT_512_SHA256 = "15decc3e4f03a9fc821b8fd9d509d292092d0ebe95c671f0e213ea595f3319c6"
+FT_CHECKPOINTS = {
+    "ft-512": (FT_512_PATH, FT_512_SHA256),
+    "ft-lines-512": (
+        "outputs/synthetic_data_generation/train/i5058-seva/e003-a04/camera.safetensors",
+        "778f8234452392e0dbd823f20bcaf157f5a284e2e6aadfff31c9fbbc804c36a5",
+    ),
+}
 
 
 def camera_parameters(net: nn.Module) -> dict[str, nn.Parameter]:
@@ -49,13 +56,16 @@ def snapshot(params: dict[str, nn.Parameter]) -> dict[str, Tensor]:
     }
 
 
-def load_camera_weights(net: nn.Module, path: Path, expected_sha256: str) -> None:
+def load_camera_weights(
+    net: nn.Module, path: Path, expected_sha256: str, *, lines: bool = False
+) -> None:
     """Fail before sampling if the delta does not belong to this SEVA revision."""
     if hashlib.sha256(path.read_bytes()).hexdigest() != expected_sha256:
         raise ValueError("Camera checkpoint SHA-256 mismatch")
     params = camera_parameters(net)
     with safe_open(path, framework="pt", device="cpu") as f:
-        if f.metadata() != {"seva": SEVA_COMMIT, "purpose": "camera fine-tuning"}:
+        purpose = "camera and projected lines" if lines else "camera fine-tuning"
+        if f.metadata() != {"seva": SEVA_COMMIT, "purpose": purpose}:
             raise ValueError("Unexpected camera checkpoint metadata")
         if set(f.keys()) != set(params):
             raise ValueError("Unexpected camera tensor names")

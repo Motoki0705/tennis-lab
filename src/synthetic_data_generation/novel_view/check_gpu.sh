@@ -19,7 +19,7 @@ python3 -m pip install --no-deps --disable-pip-version-check --target "$work" ro
 .venv/bin/python -m src.synthetic_data_generation.novel_view.sources "$work"
 ray_args=()
 case "$*" in
-    ""|"--trial baseline"|"--trial small-angle"|"--trial ft-512")
+    ""|"--trial baseline"|"--trial small-angle"|"--trial ft-512"|"--trial ft-lines-512")
         dataset=court-nvs-i5058-v1
         digest=f379dca3529090fb8e07cf540ad88cad5433314f32218f1de874e47b815a6b00
         ;;
@@ -53,5 +53,8 @@ if [[ "$*" == "--train-lines" ]]; then
     .agents/skills/tennis-drive/scripts/drive.py download \
         data/synthetic_data_generation/court-nvs-i5058-frames-v1/train.json "$work/frames.json"
     echo "a1a75453c5dd12c6de9b841ba6e495d08251656b0d71f5f8833fbafbbbe18503  $work/frames.json" | sha256sum -c -
+elif [[ "$*" == "--trial ft-lines-512" ]]; then
+    .agents/skills/tennis-drive/scripts/drive.py download \
+        data/synthetic_data_generation/court-nvs-i5058-frames-v1/validation.json "$work/frames.json"
 fi
 PYTHONPATH="$work" .venv/bin/python -m src.synthetic_data_generation.novel_view.camera_check "$work/inputs" "$work" "${ray_args[@]}"

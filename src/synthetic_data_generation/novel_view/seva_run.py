@@ -22,16 +22,29 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from src.synthetic_data_generation.novel_view.camera_check import check_device
 from src.synthetic_data_generation.novel_view.camera_weights import (
-    FT_512_PATH,
-    FT_512_SHA256,
+    FT_CHECKPOINTS,
     load_camera_weights,
+)
+from src.synthetic_data_generation.novel_view.line_condition import (
+    attach_lines,
+    enable_lines,
+    packed_lines,
 )
 from src.synthetic_data_generation.novel_view.sources import SEVA_COMMIT
 
 WIDTH, HEIGHT = 1024, 576
 SEED, STEPS = 42, 50
 FRAMES = 21
-TRIAL_GAINS = {"baseline": 1.0, "small-angle": 1.35, "web": 1.0, "ft-512": 1.0}
+TRIAL_GAINS = {
+    "baseline": 1.0,
+    "small-angle": 1.35,
+    "web": 1.0,
+    "ft-512": 1.0,
+    "ft-lines-512": 1.0,
+}
+VALIDATION_FRAMES_SHA256 = (
+    "cf29fb86ac66d684b6ea059e11e7e45541c644e8182063afac66c326925ce6dc"
+)
 
 
 def trial_cases(inputs: Path, trial: str) -> list[Path]:
@@ -192,9 +205,10 @@ def patch_source(root: Path, weights: Path) -> None:
 class SequentialGuidance(torch.nn.Module):
     """Call the two independent halves of upstream CFG one at a time."""
 
-    def __init__(self, model: torch.nn.Module) -> None:
+    def __init__(self, model: torch.nn.Module, *, lines: Tensor | None = None) -> None:
         super().__init__()
         self.model = model
+        self.lines = lines
 
     def forward(
         self, x: Tensor, t: Tensor, c: dict[str, Tensor], num_frames: int
@@ -204,11 +218,14 @@ class SequentialGuidance(torch.nn.Module):
         predictions = []
         for offset in (0, num_frames):
             rows = slice(offset, offset + num_frames)
+            half = {k: v[rows] for k, v in c.items()}
+            if self.lines is not None:
+                half["dense_vector"] = attach_lines(half["dense_vector"], self.lines)
             predictions.append(
                 self.model(
                     x[rows],
                     t[rows],
-                    {k: v[rows] for k, v in c.items()},
+                    half,
                     num_frames=num_frames,
                 )
             )
@@ -266,10 +283,30 @@ def padded_conditions(
     return dict(conditions)
 
 
+def validation_lines(path: Path, cases: list[Path]) -> dict[str, Tensor]:
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != VALIDATION_FRAMES_SHA256:
+        raise ValueError("Unexpected validation court frame digest")
+    frames = json.loads(data)
+    if set(frames) != {case.name for case in cases}:
+        raise ValueError("Wrong validation camera set")
+    return {case.name: packed_lines(case, frames, (HEIGHT, WIDTH)) for case in cases}
+
+
 def generate(
-    folder: Path, components: tuple[Any, ...], trial: str
+    folder: Path,
+    components: tuple[Any, ...],
+    trial: str,
+    *,
+    lines: Tensor | None = None,
 ) -> tuple[Image.Image, float, float]:
+    if (trial == "ft-lines-512") != (lines is not None):
+        raise ValueError("Line condition and trial disagree")
     api, model, ae, clip, denoiser = components
+    if lines is not None:
+        # Scope the hint to this request. The frozen sampler keeps six ray
+        # channels in concat, and both guidance halves see the same geometry.
+        model = SequentialGuidance(model.model, lines=lines.to("cuda"))
     images, poses, k, base_scale, scale = inputs_for_seva(folder, trial)
     api.seed_everything(SEED)
     conditions = padded_conditions(api, images.to("cuda"), poses, k, scale)
@@ -312,24 +349,31 @@ def run(work: Path, output: Path, trial: str) -> None:
     cases = trial_cases(work / "inputs", trial)
     output.mkdir(parents=True, exist_ok=True)
     camera_file = work / "camera.safetensors"
-    if trial == "ft-512":
+    checkpoint = FT_CHECKPOINTS.get(trial)
+    with_lines = trial == "ft-lines-512"
+    hints = validation_lines(work / "frames.json", cases) if with_lines else None
+    if checkpoint is not None:
         subprocess.run(
             [
                 ".agents/skills/tennis-drive/scripts/drive.py",
                 "download",
-                FT_512_PATH,
+                checkpoint[0],
                 str(camera_file),
             ],
             check=True,
         )
     components, load_seconds = setup_models(work)
-    if trial == "ft-512":
+    if checkpoint is not None:
         started = time.monotonic()
-        load_camera_weights(components[1].model.module, camera_file, FT_512_SHA256)
+        net = components[1].model.module
+        if with_lines:
+            enable_lines(net)
+        load_camera_weights(net, camera_file, checkpoint[1], lines=with_lines)
         load_seconds += time.monotonic() - started
     info = {
         "trial": trial,
-        "camera_checkpoint_sha256": FT_512_SHA256 if trial == "ft-512" else None,
+        "camera_checkpoint_sha256": checkpoint[1] if checkpoint else None,
+        "frames_sha256": VALIDATION_FRAMES_SHA256 if with_lines else None,
         "camera_scale_gain": TRIAL_GAINS[trial],
         "cases": [p.name for p in cases],
         "seed": SEED,
@@ -381,10 +425,14 @@ def run(work: Path, output: Path, trial: str) -> None:
         print(json.dumps({"starting": folder.name, **memory()}), flush=True)
         torch.cuda.reset_peak_memory_stats()
         start = time.monotonic()
-        image, base_scale, scale = generate(folder, components, trial)
+        hint = hints[folder.name] if hints is not None else None
+        image, base_scale, scale = generate(folder, components, trial, lines=hint)
         torch.cuda.synchronize()
         result = {
             "id": folder.name,
+            "line_sha256": hashlib.sha256(hint.numpy().tobytes()).hexdigest()
+            if hint is not None
+            else None,
             "seconds": time.monotonic() - start,
             "base_scale": base_scale,
             "scale": scale,
