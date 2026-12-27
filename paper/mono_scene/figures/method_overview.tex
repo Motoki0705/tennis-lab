@@ -1,8 +1,8 @@
 % !TeX root = ../main.tex
-\begin{figure}[p]
+\begin{figure*}[p]
 \centering
 % T frames, G = ceil(T/2). Spatial cells and time steps are subsampled in the drawing.
-\begin{tikzpicture}[paperfig,
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[paperfig,
  box/.style={draw=#1!52,fill=#1!4,line width=.43pt,rounded corners=1.2mm},
  layer/.style={rounded corners=.7mm,draw=#1!70,fill=white,line width=.45pt},
  labelA/.style={text=#1,font=\sffamily\gtfamily\bfseries\small},
@@ -182,9 +182,9 @@
 \node[strong] at (142,-7.5) {補正後の出力};
 \node at (143.3,-21) {\includegraphics[width=35mm]{flow/output.pdf}};
 \node[fine] at (143,-33.3) {球 $\mathbf b_k$ と選手の\\$\mathbf p_{ki},\mathbf r_{ki},\boldsymbol\theta_{ki}$};
-\end{tikzpicture}
+\end{tikzpicture}}
 \caption{単眼映像からのトークン化と速度推定。$T$はフレーム数、$G=\lceil T/2\rceil$、$D=384$。
 色付きの四角は映像（青）、球（橙）、選手（緑）、静的属性（紫）のトークンを示す。右の実線は状態の更新、破線は再投影残差の再入力を表す。
 下段は同じフレームの状態を4回の更新ごとに描いた。骨盤の位置と縮尺を揃え、右端に補正後のシーンを示した。}
 \label{fig:method-overview}
-\end{figure}
+\end{figure*}

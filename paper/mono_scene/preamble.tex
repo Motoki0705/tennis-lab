@@ -1,6 +1,7 @@
 % !TeX root = main.tex
-\usepackage[width=162mm,top=21mm,bottom=23mm,footskip=11mm]{geometry}
-\usepackage{amsmath,amssymb,booktabs,tabularx,graphicx,xcolor,float}
+\usepackage[width=178mm,top=17mm,bottom=19mm,footskip=10mm,columnsep=6mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,multirow,tabularx,graphicx,xcolor,capt-of}
+\usepackage{flushend,needspace}
 \usepackage{unicode-math}
 \usepackage{tikz}
 \usetikzlibrary{positioning,arrows.meta,calc,fit,backgrounds}
@@ -11,14 +12,34 @@
 \definecolor{paperink}{HTML}{173849}
 \definecolor{paperlink}{HTML}{116364}
 \renewcommand{\headfont}{\sffamily\gtfamily\bfseries\color{paperink}}
-\renewcommand{\jsParagraphMark}{}
+% 先頭の段抜き部分では概要をその場で組み、図1までを一体にする。
+\renewenvironment{abstract}
+  {\small\noindent{\headfont\abstractname}\quad\ignorespaces}
+  {\par\vspace{10pt}}
+
+\makeatletter
+\renewcommand{\subsection}{\@startsection{subsection}{2}{\z@}%
+  {7pt plus 2pt minus 1pt}{2pt}{\normalfont\fontsize{10}{14}\selectfont\headfont}}
+\renewcommand{\paragraph}{\@startsection{paragraph}{4}{\z@}%
+  {4pt plus 1pt minus 1pt}{-.5\zw}{\normalfont\normalsize\headfont}}
+\long\def\@makecaption#1#2{%
+  \vskip\abovecaptionskip
+  {\small\@hangfrom{\headfont#1\quad}#2\par}%
+  \vskip\belowcaptionskip}
+\makeatother
 \setlength{\abovecaptionskip}{4pt}
-\setlength{\belowcaptionskip}{4pt}
+\setlength{\belowcaptionskip}{3pt}
+\setlength{\tabcolsep}{2pt}
 \clubpenalty=4000
 \widowpenalty=4000
-\renewcommand{\arraystretch}{1.13}
-\setlength{\emergencystretch}{1em}
-\setlength{\textfloatsep}{13pt plus 3pt minus 2pt}
-\setlength{\intextsep}{13pt plus 3pt minus 2pt}
+\renewcommand{\arraystretch}{1.08}
+\setlength{\emergencystretch}{2em}
+\setlength{\textfloatsep}{10pt plus 3pt minus 2pt}
+\setlength{\dbltextfloatsep}{10pt plus 3pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\AtBeginDocument{%
+  \setlength{\abovedisplayskip}{6pt plus 2pt minus 2pt}%
+  \setlength{\belowdisplayskip}{5pt plus 2pt minus 2pt}%
+  \setlength{\belowdisplayshortskip}{5pt plus 2pt minus 2pt}}
 \raggedbottom
 \hypersetup{colorlinks=true,linkcolor=paperlink,citecolor=paperlink,urlcolor=paperlink}

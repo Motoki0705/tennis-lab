@@ -10,7 +10,7 @@
 
 | 編集するもの | ファイル |
 |---|---|
-| 概要と本文 | [概要](chapters/abstract.tex) ・ [1 はじめに](chapters/introduction.tex) ・ [2 関連研究](chapters/related_work.tex) ・ [3 提案手法](chapters/method.tex) ・ [4 データセットの構築](chapters/dataset.tex) ・ [5 実験結果](chapters/results.tex) ・ [6 アブレーション実験](chapters/ablation.tex) ・ [7 結論](chapters/conclusion.tex) |
+| 概要と本文 | [概要](chapters/01_abstract.tex) ・ [1 はじめに](chapters/02_introduction.tex) ・ [2 関連研究](chapters/03_related_work.tex) ・ [3 提案手法](chapters/04_method.tex) ・ [4 データセットの構築](chapters/05_dataset.tex) ・ [5 実験結果](chapters/06_results.tex) ・ [6 アブレーション実験](chapters/07_ablation.tex) ・ [7 結論](chapters/08_conclusion.tex) |
 | 図 | [図1 単眼映像からの復元と軌跡](figures/rally.tex) ・ [図2 トークン化と速度推定](figures/method_overview.tex) ・ [図3 多視点からの教師作成](figures/dataset_pipeline.tex) |
 | 図の素材 | [復元と選手の拡大図](images/rally/) ・ [入力と出力](images/flow/) ・ [2次元観測の描画](figures/observation.tex) ・ [多視点の処理](images/teacher/) ・ [共通の色と矢印](figures/style.tex) |
 | 表 | [tables/](tables/) に表ごとの TeX を置きます。下の出典表から各ファイルに移れます。 |

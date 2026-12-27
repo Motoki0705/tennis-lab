@@ -1,0 +1,47 @@
+% !TeX root = ../main.tex
+\begin{figure*}[t]
+\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[paperfig,
+  panel/.style={draw=courtink!28,rounded corners=.6mm,fill=white,line width=.4pt,minimum width=34mm,minimum height=25mm},
+  arrow/.style={cue,rounded corners=.75mm,draw=courtink!85},
+  paneltext/.style={text=courtink,font=\sffamily\gtfamily\bfseries\footnotesize}]
+\path[use as bounding box] (0,-19.5) rectangle (161,69);
+% The shared atlas contains six synchronized panels, each 640 x 360 px.
+\newcommand{\vframe}[5]{%
+  \node[panel] (#1) at (#2,#3) {};
+  \node[paneltext] at (#2,#3+9) {#4};
+  \node at (#2,#3-2.7) {#5};}
+\vframe{multi}{17.3}{28}{同期した4視点}{\includegraphics[viewport=0 360 640 720,clip,width=32.4mm]{teacher/stages.png}}
+\vframe{marks}{59.5}{56}{コートの14点}{\includegraphics[viewport=0 0 640 360,clip,width=32.4mm]{teacher/stages.png}}
+\vframe{people}{59.5}{28}{選手の対応と骨格}{\includegraphics[viewport=640 360 1280 720,clip,width=32.4mm]{teacher/stages.png}}
+\vframe{ball}{59.5}{0}{球の2次元注釈}{\includegraphics[viewport=1280 360 1920 720,clip,width=32.4mm]{teacher/stages.png}}
+\vframe{calib}{101.7}{56}{カメラ校正}{\includegraphics[width=32.4mm]{teacher/calibration.png}}
+\vframe{tri}{101.7}{28}{関節と球の三角測量}{\includegraphics[viewport=640 0 1280 360,clip,width=32.4mm]{teacher/stages.png}}
+\vframe{out}{143.7}{28}{3次元疑似教師}{\includegraphics[viewport=1280 0 1920 360,clip,width=32.4mm]{teacher/stages.png}}
+\node[panel] (body) at (143.7,0) {};
+\node[paneltext] at (143.7,9) {身体の復元と配置};
+\foreach \a/\b in {0/132,1/140,2/148,3/156} {
+ \node at (\b,-2.6) {\includegraphics[width=7.9mm,height=17mm,keepaspectratio]{teacher/t\a.png}};}
+\draw[arrow] (multi.east) -- (people.west);
+\draw[arrow] (38.4,28) |- (marks.west);
+\draw[arrow] (38.4,28) |- (ball.west);
+\draw[arrow] (marks.east) -- (calib.west);
+\draw[arrow] (calib.south) -- (tri.north);
+\draw[arrow] (people.east) -- (tri.west);
+\draw[arrow] (ball.east) -| (91,15.5);
+\draw[arrow] (tri.east) -- (out.west);
+\draw[arrow] (102,15.5) |- (body.west);
+\draw[arrow] (body.north) -- (out.south);
+\node[fine] at (114,5) {関節に合わせて\\身体を配置};
+\node[panel] (pair) at (143.7,56) {};
+\node[paneltext] at (143.7,65) {映像と教師の組};
+\node at (143.7,58) {\includegraphics[width=16.1mm]{teacher/rgb125.png}};
+\node at (143.7,48.6) {\includegraphics[viewport=1280 0 1920 360,clip,width=16.1mm]{teacher/stages.png}};
+\draw[arrow] (out.north) -- (pair.south);
+\draw[arrow,dashed] (multi.south) -- (17,-17.3) -| (143.7,-12.5);
+\node[fine,fill=white,inner sep=1mm] at (81,-17.3) {選手ごとに代表視点を選び、GVHMRで姿勢と体型を復元};
+\end{tikzpicture}}
+\caption{図\ref{fig:rally}と同じラリーの4視点から3次元疑似教師を作る手順。破線は各選手の代表視点を使う経路。
+\href{https://github.com/Motoki0705/tennis-lab/releases/tag/tennis-scene-presentation-v6}{発表資料V6（スライド4）}の映像と校正図を使用した。}
+\label{fig:dataset-pipeline}
+\end{figure*}

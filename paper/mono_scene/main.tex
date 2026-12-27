@@ -1,5 +1,5 @@
 % !TeX program = latexmk
-\documentclass[a4paper,10pt]{ltjsarticle}
+\documentclass[a4paper,9pt,twocolumn]{ltjsarticle}
 \input{preamble}
 
 \newcommand{\papertitle}{多視点疑似教師を用いた単眼テニス映像からの%
@@ -10,26 +10,24 @@
 \date{}
 
 \begin{document}
-\begin{center}
-  {\headfont\fontsize{17}{24}\selectfont\papertitle\par}
-\end{center}
+\twocolumn[{
+  {\centering\headfont\fontsize{17}{23}\selectfont\papertitle\par}
+  \vspace{10pt}
+  \input{chapters/01_abstract}
+  \input{figures/rally}
+  \vspace{10pt}
+}]
 
-\input{chapters/abstract}
-\input{figures/rally}
-\input{chapters/introduction}
-\clearpage
-\input{chapters/related_work}
-\input{chapters/method}
-\input{chapters/dataset}
-
-\clearpage
-\input{chapters/results}
-\input{chapters/ablation}
-\input{chapters/conclusion}
+\input{chapters/02_introduction}
+\input{chapters/03_related_work}
+\input{chapters/04_method}
+\input{chapters/05_dataset}
+\input{chapters/06_results}
+\input{chapters/07_ablation}
+\input{chapters/08_conclusion}
 
 \appendix
 \input{appendix/index}
 
-\clearpage
 \input{references}
 \end{document}

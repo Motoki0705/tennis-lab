@@ -24,7 +24,7 @@
 生成時刻$s$が進むにつれて、上体の傾きや足の開きが変化する。
 
 \input{figures/method_overview}
-\clearpage
+
 \subsection{映像と2次元観測の統合}\label{subsec:method-condition}
 $768\times448$画素の映像から、重みを固定したV-JEPA 2.1 ViT-G/16\cite{vjepa}で
 2フレームごとに$28\times48$点の特徴を抽出する。64フレームの窓を32フレームずつ動かし、
@@ -46,6 +46,8 @@ $768\times448$画素の映像から、重みを固定したV-JEPA 2.1 ViT-G/16\c
 選手には17関節の座標・得点・有効フラグをまとめた68成分の射影を加える。
 球には検出の4成分と視線の6成分を別々に射影して加える。体型と配置倍率（1人11成分）は各選手に1個の静的トークンとする。
 
+% 図2の前に説明の冒頭だけが残るのを防ぐ。
+\Needspace{4\baselineskip}
 \paragraph{映像の参照と速度の出力。}
 交差注意では、動的トークンからクエリ$\mathbf Q$を、対応する映像格子の$28\times48=1344$点からキー$\mathbf K$とバリュー$\mathbf V$を作る。
 同じ格子を参照する2時刻は、クエリの入力に加える時間差の埋め込みで区別する。
@@ -80,10 +82,12 @@ $768\times448$画素の映像から、重みを固定したV-JEPA 2.1 ViT-G/16\c
 \paragraph{疑似教師による学習。}
 球、骨盤、全身の向き、関節回転、静的属性の各群$g$について、有効成分の平均を$\langle\cdot\rangle_g$とする。
 \begin{equation}
- \mathcal L_{\mathrm{3D}}=
- \sum_g w_g\big\langle(\widehat{\mathbf v}-\mathbf v^\ast)^2\big\rangle_g
- +0.5\left(\mathcal P_{\mathrm{ball}}+\mathcal P_{\mathrm{pelvis}}\right)
+ \begin{split}
+ \mathcal L_{\mathrm{3D}}&=
+ \sum_g w_g\big\langle(\widehat{\mathbf v}-\mathbf v^\ast)^2\big\rangle_g \\
+ &\quad +0.5\left(\mathcal P_{\mathrm{ball}}+\mathcal P_{\mathrm{pelvis}}\right)
  +40\,\mathcal L_{\mathrm{FK}}.
+ \end{split}
  \label{eq:method-supervised}
 \end{equation}
 $w_g$は静的属性で0.1、他は1とする。$\mathcal P$は推定点と疑似教師の投影差を32画素で割った値のHuber損失（閾値1）、
@@ -101,10 +105,12 @@ Web映像では$s=0$で残差を使わずに推定し、球と四肢12点の投�
 各群のHuber損失$\mathcal D_g$は有効点の信頼度で重み付けして平均する。3次元教師とWeb映像のいずれの投影損失でも、推定した奥行きが0.1\,m未満の点は除く。
 再投影だけでは視線上の移動を制約できないため、球中心と足首の高さ$z$（m）に下限を設ける。
 \begin{equation}
- \mathcal L_{\mathrm{Web}}=\tfrac12\left(\mathcal D_{\mathrm{ball}}+\mathcal D_{\mathrm{limb}}\right)
- +\tfrac{\gamma}{2}\left(
- \big\langle[0.033-z_{\mathrm{ball}}]_+\big\rangle+
- \big\langle[0.045-z_{\mathrm{ankle}}]_+\big\rangle\right).
+ \begin{split}
+ \mathcal L_{\mathrm{Web}}&=\tfrac12\left(\mathcal D_{\mathrm{ball}}+\mathcal D_{\mathrm{limb}}\right)\\
+ &\quad+\tfrac{\gamma}{2}\Big(
+ \big\langle[0.033-z_{\mathrm{ball}}]_+\big\rangle\\
+ &\qquad\quad+\big\langle[0.045-z_{\mathrm{ankle}}]_+\big\rangle\Big).
+ \end{split}
  \label{eq:method-web}
 \end{equation}
 $[a]_+=\max(a,0)$とし、$\gamma=0$と$0.38\,\mathrm{m}^{-1}$を試した。
@@ -112,5 +118,5 @@ $[a]_+=\max(a,0)$とし、$\gamma=0$と$0.38\,\mathrm{m}^{-1}$を試した。
 
 \paragraph{強化学習による拡張案（未実施）。}
 打球時刻の一致など微分しにくい基準も扱うため、Group Relative Policy Optimization（GRPO）\cite{grpo}を検討する。
-生成過程を確率化し、同じ映像から複数の系列を生成する。再投影の一致、打球時刻、球の運動や選手の接地の妥当性を
+Flow-GRPO\cite{flowgrpo}に倣い、生成過程を確率化して同じ映像から複数の系列を生成する。再投影の一致、打球時刻、球の運動や選手の接地の妥当性を
 報酬として群内で標準化し、学習前の方策からの乖離を抑えながら相対評価の高い系列の生成確率を上げる。

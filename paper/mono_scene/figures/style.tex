@@ -1,0 +1,16 @@
+% !TeX root = ../main.tex
+\definecolor{poseA}{HTML}{007878}
+\definecolor{poseB}{HTML}{2456B2}
+\definecolor{poseC}{HTML}{C64D18}
+\definecolor{poseD}{HTML}{923E89}
+\definecolor{courtink}{HTML}{1B455D}
+\definecolor{outshot}{HTML}{7E6202}
+\definecolor{returnshot}{HTML}{A23333}
+\tikzset{
+  paperfig/.style={x=1mm,y=1mm,inner sep=0pt,outer sep=0pt,line cap=round,line join=round,
+    every node/.style={text=paperink,font=\sffamily\gtfamily\footnotesize,align=center}},
+  cue/.style={draw=courtink,line width=.66pt,-{Stealth[length=1.7mm,width=1.45mm]}},
+  strong/.style={font=\sffamily\gtfamily\bfseries\footnotesize},
+  fine/.style={font=\sffamily\gtfamily\scriptsize},
+  chip/.style={fill=#1,circle,minimum size=4mm,text=white,font=\sffamily\bfseries\scriptsize},
+  guide/.style={line width=.55pt,draw=#1,preaction={draw=white,line width=1.05pt}}}
