@@ -6,7 +6,7 @@
 
 | ファイル | 役割 |
 |---|---|
-| [config.py](config.py) | 全部の値。既定値はなく、更新数が決まるまで学習は始まらない |
+| [config.py](config.py) | 全部の値。既定値はない |
 | [network.py](network.py) | FM 本体。1 度読んだ映像の Key・Value を、全部の予測が共有する |
 | [geometry.py](geometry.py) | 予測の投影、変位、`s` による量子化 |
 | [schedule.py](schedule.py) | 時刻・戻し方・層を抜く抽選と、推論で描画する歩 |
@@ -18,6 +18,9 @@
 | [data.py](data.py) | 640 視点とその反転、特徴の 2 つの版 |
 | [supply.py](supply.py) | 更新の順に、特徴と、要る時だけ元の映像を GPU へ出す |
 | [run.py](run.py) | 学習・checkpoint・再開。val の損失は記録だけ |
+| [job.py](job.py) | 学習と評価のジョブ。学習の前に、使い捨てのモデルで時間・メモリ・再開を確かめる |
+| [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する |
+| [tables.py](tables.py) | 保存した予測の採点。CPU だけ |
 | [timing.py](timing.py) | 1 更新の部分ごとの時間と最大メモリ、`torch.compile` の有無 |
 
 描画と再エンコードは [redraw](../redraw/README.md)。データ・統計・損失の部品・教師は、これまでの
@@ -42,6 +45,21 @@ N は組、F は時刻、P はいる選手（2 か 4 人）。
 - **カメラの値は投影と損失にだけ使う。** ネットワークには渡さない。
 - **長い視点（800 時刻から）は、逆伝播の時に途中の値を計算し直す。** メモリと時間だけが変わり、重みはビット単位で同じ。
 - **抽選は設定の seed と更新の番号だけで決まる。** 再開しても同じで、描画の要る更新が先に分かる。
+
+## ジョブ
+
+```bash
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 train            # 続きは train RUN_ID
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 evaluate RUN_ID
+```
+
+`plan` は投入するコマンドを表示するだけで、`submit` で投入する。検査に落ちたジョブは `failed.json` と
+`check.json` に理由を残して終わる。採点は評価の出力を手元に取ってから行う。
+
+```bash
+python -m src.tasks.mono_scene_fm.selfcorrect.tables --run DIR --root VERSIONS --frames FRAMES \
+    --contacts CONTACTS.json --output OUT
+```
 
 ## 計時
 
