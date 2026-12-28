@@ -56,9 +56,12 @@ class Backbone:
     name: str
     spec: FeatureSpec
     chunk: int
+    # Frames from one video window to the next. Then every window is a whole one, also
+    # the last. Without it they are half a window apart, and the last one is what is left.
+    stride: int | None = None
 
     def layout(self) -> Row:
-        return dict(
+        layout = dict(
             version=self.spec.version,
             model=self.spec.backbone,
             revision=self.spec.revision,
@@ -68,6 +71,7 @@ class Backbone:
             frame_stride=self.spec.frame_stride,
             chunk=self.chunk,
         )
+        return layout if self.stride is None else dict(layout, stride=self.stride)
 
     def size(self, row: Row) -> int:
         return int(2 * prod(self.spec.shape(row["frames"])))
