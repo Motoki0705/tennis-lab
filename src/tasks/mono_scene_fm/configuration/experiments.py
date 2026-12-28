@@ -23,41 +23,32 @@ E033: dict[str, dict[str, object]] = {
 }
 
 
-# E034 trains two recipes of E033 on all matches. Its runs share their other data, their
-# number of updates and the interval of their checkpoints. Nothing else is new.
+# E034 trains the recipe of E029 on all matches, once. Its number of updates and the
+# interval of its checkpoints are its own. Nothing else is new.
 ALLMATCH = "allmatch-fm-v1"
-E034 = {"e034-allmatch-b": "e033-b", "e034-allmatch-c": "e033-ms"}
+E034 = "e034-allmatch-b"
 
 
 def check_e034(configs: dict[str, FlowConfig]) -> None:
-    runs = {name: cfg for name, cfg in configs.items() if cfg.allmatch_version}
-    expected = {name + suffix for name in E034 for suffix in ("", "-43")}
-    if not runs and not any(name.startswith("e034") for name in configs):
+    found = {n for n, cfg in configs.items() if cfg.allmatch_version or "e034" in n}
+    if not found:
         return
-    if runs.keys() != expected or expected != {n for n in configs if "allmatch" in n}:
-        raise ValueError("All matches train only the listed E034 runs")
-    if len({(cfg.updates, cfg.checkpoint_every) for cfg in runs.values()}) != 1:
-        raise ValueError("The runs of E034 share one number of updates and interval")
-    for name, cfg in runs.items():
-        stem = name.removesuffix("-43")
-        change = dict(
-            teacher_version=None,
-            allmatch_version=ALLMATCH,
-            updates=cfg.updates,
-            checkpoint_every=cfg.checkpoint_every,
-        )
-        if cfg != configs[E034[stem] + name.removeprefix(stem)].model_copy(
-            update=change
-        ):
-            raise ValueError(f"{name} must be {E034[stem]} on all matches")
+    if found != {E034}:
+        raise ValueError(f"All matches train only {E034}")
+    cfg = configs[E034]
+    change = dict(
+        allmatch_version=ALLMATCH,
+        updates=cfg.updates,
+        checkpoint_every=cfg.checkpoint_every,
+    )
+    if cfg != configs["e029-vjepa-comb"].model_copy(update=change):
+        raise ValueError(f"{E034} must be e029-vjepa-comb on all matches")
 
 
 def check_e033(configs: dict[str, FlowConfig]) -> None:
     for name, cfg in configs.items():
         change = E033.get(name.removesuffix("-43"))
         if change is None:
-            if name.removesuffix("-43") in E034:
-                continue  # check_e034 compares it with its E033 run.
             if (
                 name.startswith("e033")
                 or cfg.teacher_version is not None
@@ -140,12 +131,9 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             raise ValueError("Unexpected Web, Meiji or other matches, or updates")
         if floor != ("floor_weight" in overrides):
             raise ValueError("Only E029 and E030 Web mixtures must penalize the floor")
-        stem = name.removesuffix("-43")
-        hides = general or "detection_dropout" in E033.get(E034.get(stem, stem), {})
+        hides = general or "detection_dropout" in E033.get(name.removesuffix("-43"), {})
         if hides != ("detection_dropout" in overrides):
-            raise ValueError(
-                "Only E030 general, E033 m and ms and E034 c must hide detections"
-            )
+            raise ValueError("Only E030 general and E033 m and ms must hide detections")
         dimensions = doc["sizes"][size] if size is not None else {}
         if size is not None and dimensions.keys() != {"width", "heads", "layers"}:
             raise ValueError("Only model dimensions can change with size")

@@ -23,6 +23,19 @@ class Found(NamedTuple):
     table: Arrays
 
 
+def same_film(source: FilmedInputs, old: Row, row: Row, table: Arrays) -> Arrays:
+    """The older table of ``row``, if it shows the same frames at the same times."""
+    before = source.read(old)
+    media = old.get("media_sha256") or source.video(old).sha256
+    if (
+        media != row["media_sha256"]
+        or old["frames"] != row["frames"]
+        or any(not np.array_equal(before[k], table[k]) for k in TIMES)
+    ):
+        raise ValueError(f"{row['file']}: the older version shows other pictures")
+    return before
+
+
 class Earlier:
     def __init__(self, match001: VideoInputs, meiji3: MeijiInputs):
         self.match001, self.meiji3 = match001, meiji3
@@ -38,12 +51,4 @@ class Earlier:
 
     def find(self, row: Row, table: Arrays) -> Found:
         source, old = self.rows[row["clip"], row["camera"]]
-        before = source.read(old)
-        media = old.get("media_sha256") or source.video(old).sha256
-        if (
-            media != row["media_sha256"]
-            or old["frames"] != row["frames"]
-            or any(not np.array_equal(before[k], table[k]) for k in TIMES)
-        ):
-            raise ValueError(f"{row['file']}: the older version shows other pictures")
-        return Found(old, before)
+        return Found(old, same_film(source, old, row, table))

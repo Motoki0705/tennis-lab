@@ -7,8 +7,8 @@ The labels were put into the slots of the input with the answer in hand, one ord
 view (``teacher``), and ``score`` picks one more for the prediction. The report counts
 both, and the changes of person inside a clip, which no fixed order can repair.
 
-This runs beside the model and corrects nothing. ``compare`` scores the saved
-predictions before and after post2 and compares the runs.
+This runs beside the model and corrects nothing. ``tables`` scores the saved
+predictions before and after post2.
 """
 
 from __future__ import annotations

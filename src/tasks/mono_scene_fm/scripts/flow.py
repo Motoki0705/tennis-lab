@@ -29,8 +29,6 @@ from ..allmatch.data import (
     AllMatchFeatures,
     earlier_versions,
     load_scored,
-    match001_dataset,
-    scored_beside,
 )
 from ..allmatch.score import evaluate_allmatch
 from ..ball.store import AI_VERSION
@@ -185,7 +183,6 @@ def _run(
     source = None
     placement: Row = {}
     allmatch = None
-    scored_on: Row | None = None
     scored: dict[str, Dataset] = {}
     if prepared is None and (
         cfg.allmatch_version is not None or args.teacher == ALLMATCH
@@ -194,8 +191,8 @@ def _run(
             raise ValueError(
                 f"Runs on all matches: train-group, or evaluate {ALLMATCH}"
             )
-        if cfg.allmatch_version is None and not scored_beside(cfg):
-            raise ValueError("Beside all matches, only E033 on the new calibration")
+        if cfg.allmatch_version is None:
+            raise ValueError(f"{ALLMATCH} is for the run on all matches")
         if args.web_val or args.meiji_val:
             raise ValueError(
                 "The model trained on two of the recordings of --meiji-val"
@@ -211,9 +208,6 @@ def _run(
             for name in allmatch.scored_rows()
         }
         dataset = next(iter(scored.values()))
-        scored_on = dataset.identity
-        if cfg.allmatch_version is None:
-            dataset = match001_dataset(cfg, root / "data", scored["match_001"].val)
     elif prepared is None:
         source = VideoInputs(root / "data/4891-match001-v1")
         dataset = load_dataset(
@@ -251,8 +245,6 @@ def _run(
         source_run=args.run,
     )
     info.update(placement)
-    if scored_on is not None:
-        info["scored_on"] = scored_on  # ``dataset`` is what the run was trained on
     if cfg.ball_ray and not scored:
         info.update(ray_limits(cfg, dataset))
     for name, part in scored.items():

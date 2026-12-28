@@ -30,7 +30,7 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     all_configs = experiments()
-    assert len(all_configs) == 97
+    assert len(all_configs) == 94
     configs = {
         k: v
         for k, v in all_configs.items()

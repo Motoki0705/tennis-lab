@@ -490,13 +490,10 @@ def verify_dataset(
     ball_2d: bool = False,
     ball_version: str | None = None,
     teacher_version: str | None = None,
-    grids: bool = True,
 ) -> VerifiedDataset:
     """S2 may have only version.json and two verified examples, before 'all'.
 
     ``teacher_version`` names a common teacher, and ``teacher`` is then its directory.
-    Without ``grids`` only their records are checked, for the same identity: the result
-    opens a checkpoint, and no model can read a video from it.
     """
     if ball_version is not None and not ball_2d:
         raise ValueError("Ball input version requires ball_2d")
@@ -565,12 +562,7 @@ def verify_dataset(
         else:
             t = common.read(row, table)
             table = common.camera(row, table)
-        files: tuple[GridFile, ...] = ()
-        for stream in streams:
-            if grids:
-                files += (stream.verify(row, table),)
-            else:
-                stream.find(row, table)
+        files = tuple(stream.verify(row, table) for stream in streams)
         splits[row["split"]].append(VerifiedExample(row, table, t, files))
 
     expected = (16, 16) if probe else (2, 0) if smoke else (176, 44)

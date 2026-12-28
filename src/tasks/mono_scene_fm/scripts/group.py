@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from src.utils.io import save_json
 
-from ..allmatch.data import NAME as ALLMATCH
+from ..allmatch.job import check_first, checked
 from ..configuration.experiments import experiments
 from ..training.placement import PreparedData, prepare_group, spawn_and_join
 
@@ -94,6 +94,24 @@ def require_shared_gpu(parser: argparse.ArgumentParser) -> None:
         )
 
 
+def publish(paths: Iterable[Path]) -> None:
+    """After a failure. The normal output wrapper publishes only on success."""
+    remote = os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUTS"]
+    for path in paths:
+        command = [
+            "rclone",
+            "copyto" if path.is_file() else "copy",
+            "--checksum",
+            "--no-traverse",
+            str(path),
+            f"{remote}/{path.name}",
+        ]
+        try:
+            subprocess.run(command, check=True)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            print(f"Failed to publish {path.name}: {exc}", file=sys.stderr)
+
+
 def main() -> None:
     # Close parent mappings after all workers join, including on exceptions.
     with ExitStack() as resources:
@@ -134,11 +152,11 @@ def _run(resources: ExitStack) -> None:
     if args.stage == "time-group" and (len(jobs) != 1 or jobs[0].run):
         parser.error("time-group requires a single fresh experiment")
     configs = experiments()
-    # Only the scoring of all matches takes runs of E033 too: ``flow`` says which.
-    allmatch = {configs[job.name].allmatch_version is not None for job in jobs}
-    beside = args.stage == "evaluate-group" and args.teacher == ALLMATCH
-    if len(allmatch) != 1 and not beside:
-        parser.error("Runs on all matches need a group of their own")
+    allmatch = any(configs[job.name].allmatch_version for job in jobs)
+    if allmatch and (len(jobs) != 1 or args.parallel != 1):
+        parser.error("The run on all matches has its job for itself")
+    if allmatch and args.stage == "time-group":
+        parser.error("train-group times the run on all matches before it starts")
     # A resident producer holds a CUDA context even with a single consumer.
     if args.parallel >= 2 or placement in ("gpu", "pinned"):
         require_shared_gpu(parser)
@@ -172,6 +190,13 @@ def _run(resources: ExitStack) -> None:
             benchmark(name, args.teacher, output, args.parallel, source, prepared[name])
             return
     stage = args.stage.removesuffix("-group")
+    if allmatch and stage == "train" and jobs[0].run is None:
+        name = jobs[0].name
+        check = check_first(name, output, prepared[name])
+        if not check["passed"]:
+            report = dict(stage=args.stage, failed=True, runs=[], check=check)
+            publish([*checked(output), save_json(report, output / "summary.json")])
+            raise SystemExit(f"{name} did not start: {'; '.join(check['reasons'])}")
 
     def launch(job: Job) -> int:
         argv = [stage, "configured", args.teacher, job.name]
@@ -220,25 +245,11 @@ def _run(resources: ExitStack) -> None:
     summary = save_json(report, output / "summary.json")
     legacy = save_json(report, output / "group.json")
     if failed:
-        # The normal output wrapper publishes only on success. Preserve
-        # completed evaluations as well as the individually published checkpoints.
-        remote = os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUTS"]
-        for path in [summary, legacy, *successful]:
-            command = [
-                "rclone",
-                "copyto" if path.is_file() else "copy",
-                "--checksum",
-                "--no-traverse",
-                str(path),
-                f"{remote}/{path.name}",
-            ]
-            try:
-                subprocess.run(command, check=True)
-            except (OSError, subprocess.CalledProcessError) as exc:
-                print(f"Failed to publish {path.name}: {exc}", file=sys.stderr)
+        # Preserve completed evaluations as well as the individually published checkpoints.
+        publish([*checked(output), summary, legacy, *successful])
         raise SystemExit(1)
-    # ``allmatch.compare`` compares those on all matches, before and after post2.
-    if stage == "evaluate" and not beside:
+    # ``allmatch.tables`` scores the run on all matches, before and after post2.
+    if stage == "evaluate" and not allmatch:
         from ..evaluation.compare import compare
 
         save_json(compare(successful), output / "paired.json")

@@ -53,11 +53,14 @@ elif [[ $1 == *-group ]]; then
         evaluate-group) purpose=evaluate; minutes=240 ;;
         *) usage ;;
     esac
-    if [[ $2 == allmatch-v1 && $1 != evaluate-group ]]; then
-        [[ $placement == pinned && $3 != 3 ]] || usage
-        # 508 GB are read and hashed before the first update: about an hour at the speed
-        # above. About 100 GB are copied, and the trial reads every grid once more.
-        if [[ $1 == time-group ]]; then minutes=180; fi
+    # The run on all matches has its job for itself, and is timed at its start.
+    # 48 hours hold the reading of 508 GB, that check and all of its updates.
+    if [[ $2 == allmatch-v1 ]]; then
+        [[ $1 != time-group && $3 == 1 && ${#names[@]} == 1 ]] || usage
+        if [[ $1 == train-group ]]; then
+            [[ $placement == pinned ]] || usage
+            minutes=2880
+        fi
     fi
     previous=
     declare -A seen=()
@@ -86,9 +89,7 @@ if not all(n in runs for n in names): sys.exit("Unknown experiment")
 options=[o for n in names for o in (runs[n][3:] or [{}])]
 common=teacher if teacher.startswith("m001-common-") else None
 if stage!="evaluate-group" and {o.get("teacher_version") for o in options}!={common}: sys.exit("TEACHER is not the teacher_version of every run")
-beside=lambda o: stage=="evaluate-group" and o.get("teacher_version")=="m001-common-new-v1"
-if teacher=="allmatch-v1" and not all("allmatch_version" in o or beside(o) for o in options): sys.exit("allmatch-v1: runs on all matches, and to score beside them E033 on the new calibration")
-if teacher!="allmatch-v1" and any("allmatch_version" in o for o in options): sys.exit("Runs on all matches read allmatch-v1")' \
+if {"allmatch_version" in o for o in options}!={teacher=="allmatch-v1"}: sys.exit("Runs on all matches, and no others, read allmatch-v1")' \
         "$config" "$1" "$2" "${names[@]}" || usage
 else
     for component in "$2" "$3" "$4"; do

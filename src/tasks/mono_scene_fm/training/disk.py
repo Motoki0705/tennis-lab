@@ -146,6 +146,13 @@ def copy(file: FeatureFile, target: Path) -> DiskGrid:
     return survey(FeatureFile(target, file.shape, file.sha256))
 
 
+def forget(grids: Iterable[DiskGrid]) -> None:
+    """Take the files out of the page cache, where their check has just put them."""
+    for grid in grids:
+        with grid.file.path.open("rb") as handle:
+            os.posix_fadvise(handle.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
+
 class Staging:
     """The buffers of one training process. All of its pipelines take turns in them."""
 

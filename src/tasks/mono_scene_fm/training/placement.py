@@ -164,13 +164,12 @@ def prepare_group(
     if any(configs[name].allmatch_version for name in names):
         from ..allmatch.placement import prepare_allmatch
 
-        return prepare_allmatch(
-            {name: configs[name] for name in names},
-            teacher,
-            placement,
-            parallel=parallel,
-            resources=resources,
+        if len(names) != 1 or parallel != 1 or timing:
+            raise ValueError("The run on all matches has its job for itself")
+        source, prepared = prepare_allmatch(
+            configs[names[0]], teacher, placement, resources
         )
+        return source, {names[0]: prepared}
     # One group reads one teacher directory, so the caches below need no version.
     (teacher_version, *others) = {configs[name].teacher_version for name in names}
     if others or teacher_version not in (None, teacher):

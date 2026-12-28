@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -11,64 +12,64 @@ import torch
 
 from src.tasks.mono_scene_fm.allmatch.data import Located
 from src.tasks.mono_scene_fm.allmatch.placement import stay_on_disk
-from src.tasks.mono_scene_fm.configuration.experiments import CONFIGS, experiments
+from src.tasks.mono_scene_fm.configuration.experiments import (
+    CONFIGS,
+    E034,
+    experiments,
+)
 from src.tasks.mono_scene_fm.models.state import noise
 from src.tasks.mono_scene_fm.models.transformer import Velocity
 from src.tasks.mono_scene_fm.skeleton.store import Skeleton
 from src.tasks.mono_scene_fm.training.features import FeatureFile
 
 
-def test_a_run_differs_from_its_recipe_in_the_data_and_its_length_only() -> None:
+def test_the_run_differs_from_its_recipe_in_the_data_and_its_length_only() -> None:
     configs = experiments()
-    for name, recipe, seed in (
-        ("e034-allmatch-b", "e033-b", 42),
-        ("e034-allmatch-b-43", "e033-b-43", 43),
-        ("e034-allmatch-c", "e033-ms", 42),
-        ("e034-allmatch-c-43", "e033-ms-43", 43),
-    ):
-        ours, theirs = (configs[n].model_dump() for n in (name, recipe))
-        assert ours["seed"] == seed and ours["allmatch_version"] == "allmatch-fm-v1"
-        assert {
-            k for k in ours.keys() | theirs.keys() if ours.get(k) != theirs.get(k)
-        } == {
-            "allmatch_version",
-            "teacher_version",
-            "updates",
-            "checkpoint_every",
-        }
-        # The interval of E033 would repeat up to 2.5 hours after a stop.
-        assert (ours["checkpoint_every"], theirs["checkpoint_every"]) == (2500, 10000)
+    assert [name for name in configs if name.startswith("e034")] == [E034]
+    ours, theirs = (configs[n].model_dump() for n in (E034, "e029-vjepa-comb"))
+    assert {k for k in ours.keys() | theirs.keys() if ours.get(k) != theirs.get(k)} == {
+        "allmatch_version",
+        "updates",
+        "checkpoint_every",
+    }
+    assert ours["seed"] == 42 and ours["allmatch_version"] == "allmatch-fm-v1"
+    # Every example is seen about as often as those of E029: 30000 times 640 / 176.
+    assert ours["updates"] == 109000 == round(30000 * 640 / 176, -3)
+    # The interval of E029 would repeat up to 2.5 hours after a stop.
+    assert (ours["checkpoint_every"], theirs["checkpoint_every"]) == (2500, 10000)
     # Older checkpoints compare their configuration with one that lacks the new key.
     for name, cfg in configs.items():
-        assert ("allmatch_version" in cfg.model_dump()) == name.startswith("e034")
+        assert ("allmatch_version" in cfg.model_dump()) == (name == E034)
 
 
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        (lambda runs: runs.pop("e034-allmatch-c-43"), "only the listed E034 runs"),
-        (lambda runs: runs["e034-allmatch-b"][3].update(updates=20000), "one number"),
+        # Not even for comparison.
         (
-            lambda runs: runs["e034-allmatch-b"][3].update(checkpoint_every=5000),
-            "one number of updates and interval",
+            lambda runs: runs.update({f"{E034}-43": deepcopy(runs[E034])}),
+            "All matches train only",
+        ),
+        (
+            lambda runs: runs["e033-b"][3].update(allmatch_version="allmatch-fm-v1"),
+            "Unexpected Web, Meiji or other matches",
+        ),
+        (
+            lambda runs: runs[E034][3].pop("allmatch_version"),
+            "Unexpected Web, Meiji or other matches",
         ),
         (
             lambda runs: runs["e033-b"][3].update(checkpoint_every=2500),
             "Unexpected Web, Meiji or other matches",
         ),
         (
-            lambda runs: runs["e034-allmatch-b"][3].pop("allmatch_version"),
-            "Unexpected Web, Meiji or other matches",
+            lambda runs: runs[E034][3].update(detection_dropout="m"),
+            "must hide detections",
         ),
         (
-            lambda runs: runs["e034-allmatch-c"][3].pop("detection_dropout"),
-            "E034 c must hide",
+            lambda runs: runs[E034].__setitem__(2, 43),
+            "must be e029-vjepa-comb on all matches",
         ),
-        (
-            lambda runs: runs["e034-allmatch-c"].__setitem__(0, "c"),
-            "must be e033-ms on all matches",
-        ),
-        (lambda runs: runs["e033-b"][3].update(allmatch_version="allmatch-fm-v1"), ""),
     ],
 )
 def test_other_mixtures_of_recipe_and_data_are_refused(
@@ -84,24 +85,21 @@ def test_other_mixtures_of_recipe_and_data_are_refused(
         experiments(path)
 
 
-@pytest.mark.parametrize(("workers", "in_ram"), [(1, 235), (2, 224)])
-def test_the_plan_leaves_six_gigabytes_of_the_job_free(
-    workers: int, in_ram: int
-) -> None:
-    """500 grids of 1 GB. A process needs 8 GB and three buffers, the producer 4 GB."""
+def test_the_plan_leaves_six_gigabytes_of_the_job_free() -> None:
+    """500 grids of 1 GB. The run needs 8 GB and three buffers, the producer 4 GB."""
     # Whole pages, and 1.3 kB less than 1 GB.
     file = FeatureFile(Path("x"), (244140, 2048), "0")
     grids = [Located(file, "v", local=i % 2 == 0) for i in range(500)]
-    on_disk = stay_on_disk(grids, workers)
-    assert len(on_disk) == 500 - in_ram
-    assert in_ram + 4 + workers * (8 + 3) == 250  # of the 256 GB of the job
+    on_disk = stay_on_disk(grids)
+    in_ram = 500 - len(on_disk)
+    assert in_ram + 4 + 8 + 3 == 250  # of the 256 GB of the job
     # Those on the local disk come first, then the others in their order.
     assert on_disk == sorted([*range(0, 500, 2), *range(1, 500, 2)][: 500 - in_ram])
 
 
 @torch.no_grad()
 def test_an_empty_slot_is_not_an_undetected_player() -> None:
-    cfg = experiments()["e034-allmatch-c"]
+    cfg = experiments()[E034]
     spec = cfg.features[0].model_copy(update=dict(grid=(2, 3), dim=8))
     small = dict(width=16, layers=2, heads=2, features=(spec,))
     torch.manual_seed(0)

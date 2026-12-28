@@ -323,13 +323,11 @@ def over_rallies(left: Clips, right: Clips) -> Row:
     return result
 
 
-def difference(
-    scores: Scores,
-    left: tuple[str, ...],
-    right: tuple[str, ...],
-    compare: Callable[[Clips, Clips], Row],
+def contrast(
+    scores: Scores, name: str, compare: Callable[[Clips, Clips], Row] = paired
 ) -> Row:
     """The mean of the training seeds comes before the difference of the clips."""
+    left, right = CONTRASTS[name]
     absent = [
         f"{condition} seed {seed}"
         for condition in (*left, *right)
@@ -349,12 +347,6 @@ def difference(
             seed: compare(side(left, (seed,)), side(right, (seed,))) for seed in SEEDS
         },
     )
-
-
-def contrast(
-    scores: Scores, name: str, compare: Callable[[Clips, Clips], Row] = paired
-) -> Row:
-    return difference(scores, *CONTRASTS[name], compare)
 
 
 def decide(improved: Row, reviewed: Row, status: str) -> Row:
@@ -457,10 +449,10 @@ def side_table(
     )
 
 
-def means(scores: Scores, conditions: Iterable[str] = CONDITIONS) -> Row:
+def means(scores: Scores) -> Row:
     """Mean over clips of every run, and over the seeds if all are there."""
     result: Row = {}
-    for condition in (c for c in conditions if c in scores):
+    for condition in (c for c in CONDITIONS if c in scores):
         by_seed = scores[condition]
         rows = {str(seed): aggregate_clips(by_seed[seed]) for seed in sorted(by_seed)}
         if set(by_seed) == set(SEEDS):

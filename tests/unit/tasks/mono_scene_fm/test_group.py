@@ -105,38 +105,83 @@ def test_failure_keeps_later_experiments_and_returns_nonzero(
         assert "Failed to publish group.json" in capsys.readouterr().err
 
 
-def test_runs_of_one_match_are_generated_beside_those_of_all(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    names = ["e033-b", "e034-allmatch-b"]
-    jobs = [f"{name}@20261228T015100Z-00ff" for name in names]
+ALL_MATCHES = "e034-allmatch-b"
+RUN = "20261228T015100Z-00ff"
+
+
+@pytest.fixture
+def allmatch_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+    """``group`` on all matches. Its processes only note their arguments."""
     monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path))
-    commands: list[list[str]] = []
+    monkeypatch.setenv("TENNIS_MEIJI_IA_DRIVE_OUTPUTS", "gdrive:test")
+    prepared = Mock(web=None, meiji=None)
+    prepared.verified.specs = [Mock(version="v1")]
+    prepared.summary.return_value = {}
+    calls: list[Any] = []
 
-    def launch(command, **_):
-        commands.append(command)
-        return CompletedProcess(command, 0)
+    def note(kind: str, result: Any) -> Any:
+        def called(*args: Any, **_: Any) -> Any:
+            calls.append((kind, *args))
+            return result
 
-    monkeypatch.setattr(group.subprocess, "run", launch)
+        return called
 
-    def start(*arguments: str) -> None:
-        monkeypatch.setattr(sys, "argv", ["group", *arguments, *jobs])
+    for name, value in dict(
+        require_shared_gpu=note("shared", None),
+        prepare_group=note("prepare", (None, {ALL_MATCHES: prepared})),
+        check_first=note("check", dict(passed=True)),
+        spawn_and_join=note("spawn", 0),
+    ).items():
+        monkeypatch.setattr(group, name, value)
+    monkeypatch.setattr(group.subprocess, "run", note("run", CompletedProcess([], 0)))
+
+    def start(arguments: str) -> list[Any]:
+        calls.clear()
+        monkeypatch.setattr(sys, "argv", ["group", *arguments.split()])
         group.main()
+        return list(calls)
 
-    start("evaluate-group", "allmatch-v1", "1")
-    assert [c[-4:-1] for c in commands] == [
-        ["configured", "allmatch-v1", name] for name in names
-    ]
-    # The comparison follows on the CPU, after post2.
+    return start
+
+
+def test_only_a_new_run_on_all_matches_is_checked_first(
+    allmatch_host: Any, tmp_path: Path
+) -> None:
+    train = "train-group allmatch-v1 1 --feature-placement pinned"
+    calls = allmatch_host(f"{train} {ALL_MATCHES}")
+    assert [c[0] for c in calls] == ["shared", "prepare", "check", "spawn"]
+    # The run reads the features that the check has read.
+    assert calls[2][1:3] == (ALL_MATCHES, tmp_path) and calls[2][3] is calls[3][3]
+    calls = allmatch_host(f"{train} {ALL_MATCHES}@{RUN}")
+    assert [c[0] for c in calls] == ["shared", "prepare", "spawn"]
+    assert calls[-1][2] == ["train", "configured", "allmatch-v1", ALL_MATCHES, RUN]
+
+    calls = allmatch_host(f"evaluate-group allmatch-v1 1 {ALL_MATCHES}@{RUN}")
+    assert [c[0] for c in calls] == ["run"]
+    # The tables follow on the CPU, after post2, and need no second run.
     assert not (tmp_path / "paired.json").exists()
-    for refused in (
-        ("evaluate-group", "match001-v1", "1"),
-        ("train-group", "allmatch-v1", "1", "--feature-placement", "pinned"),
-    ):
-        with pytest.raises(SystemExit):
-            start(*refused)
-        assert "a group of their own" in capsys.readouterr().err
-    assert len(commands) == 2
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (f"evaluate-group allmatch-v1 1 {ALL_MATCHES}@{RUN} e033-b@{RUN}", "itself"),
+        (
+            f"train-group allmatch-v1 2 --feature-placement pinned {ALL_MATCHES}",
+            "itself",
+        ),
+        (
+            f"time-group allmatch-v1 1 --feature-placement pinned {ALL_MATCHES}",
+            "before it starts",
+        ),
+    ],
+)
+def test_the_run_on_all_matches_has_its_job_for_itself(
+    arguments: str, message: str, allmatch_host: Any, capsys: Any
+) -> None:
+    with pytest.raises(SystemExit):
+        allmatch_host(arguments)
+    assert message in capsys.readouterr().err
 
 
 def test_web_val_reaches_every_evaluation_and_is_compared(

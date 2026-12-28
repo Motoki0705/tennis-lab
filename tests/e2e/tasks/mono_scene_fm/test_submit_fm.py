@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from src.tasks.mono_scene_fm.allmatch.job import LIMIT_HOURS
+
 REPO = Path(__file__).resolve().parents[4]
 ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
 
@@ -132,21 +134,8 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
             "train-group m001-common-old-v1 1 --feature-placement pinned e033-apair",
             True,
         ),
-        (
-            "train-group allmatch-v1 2 --feature-placement pinned "
-            "e034-allmatch-b e034-allmatch-c e034-allmatch-b-43 e034-allmatch-c-43",
-            True,
-        ),
-        (
-            "evaluate-group allmatch-v1 1 e034-allmatch-b@20261228T015100Z-00ff "
-            "e034-allmatch-c@20261228T015100Z-00ff",
-            False,
-        ),
-        (
-            "evaluate-group allmatch-v1 1 e033-b@20261228T015100Z-00ff "
-            "e034-allmatch-b@20261229T015100Z-00ff",
-            False,
-        ),
+        ("train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-b", True),
+        ("evaluate-group allmatch-v1 1 e034-allmatch-b@20261228T015100Z-00ff", False),
         (
             "evaluate-group match001-v1 2 --web-val "
             "e013-vjepa-fm@20261223T015100Z-00ff e026-vjepa-web@20261225T015100Z-00ff",
@@ -230,15 +219,19 @@ def test_training_on_another_teacher_version_is_rejected_before_submission(
 @pytest.mark.parametrize(
     "arguments",
     [
-        # Three processes leave too little RAM, and only pinned grids can stay on disk.
-        "train-group allmatch-v1 3 --feature-placement pinned e034-allmatch-b",
+        # The RAM is planned for one process, and only pinned grids can stay on disk.
+        "train-group allmatch-v1 2 --feature-placement pinned e034-allmatch-b",
         "train-group allmatch-v1 1 --feature-placement gpu e034-allmatch-b",
         "train-group match001-v1 1 --feature-placement pinned e034-allmatch-b",
         "train-group allmatch-v1 1 --feature-placement pinned e029-vjepa-comb",
-        "train-group allmatch-v1 2 --feature-placement pinned e034-allmatch-b e033-b",
+        "train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-b e033-b",
+        # It is timed at the start of its own job.
+        "time-group allmatch-v1 1 --feature-placement pinned e034-allmatch-b",
+        # There is one run on all matches.
+        "train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-b-43",
+        "train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-c",
         "evaluate-group match001-v1 1 e034-allmatch-b@20261228T015100Z-00ff",
-        # Its cameras are the old ones. The other one was trained on other matches.
-        "evaluate-group allmatch-v1 1 e033-apair@20261228T015100Z-00ff",
+        "evaluate-group allmatch-v1 1 e033-b@20261228T015100Z-00ff",
         "evaluate-group allmatch-v1 1 e031-vjepa-meiji-a@20261228T015100Z-00ff",
         "train-group allmatch-v1 1 --feature-placement pinned e033-b",
     ],
@@ -249,9 +242,21 @@ def test_all_matches_need_their_own_data_and_placement(arguments: str) -> None:
     assert result.returncode == 2 and not result.stdout
 
 
-def test_timing_all_matches_asks_for_time_to_read_them() -> None:
-    placed = "2 --feature-placement pinned e034-allmatch-b"
-    command = ["bash", ENTRY, "plan", "time-group", "allmatch-v1", *placed.split()]
-    options = shlex.split(subprocess.check_output(command, cwd=REPO, text=True))
-    assert options[options.index("--wall-minutes") + 1] == "180"
-    assert options[options.index("--cpus") + 1] == "1"
+@pytest.mark.parametrize("run", ["", "@20261229T015100Z-00ff"])
+def test_the_run_on_all_matches_gets_two_days(run: str) -> None:
+    """The check at its start allows 44 hours for the updates."""
+
+    def options(arguments: str) -> list[str]:
+        command = ["bash", ENTRY, "plan", *arguments.split()]
+        plan = shlex.split(subprocess.check_output(command, cwd=REPO, text=True))
+        return plan[: plan.index("--")]
+
+    placed = "1 --feature-placement pinned"
+    found = options(f"train-group allmatch-v1 {placed} e034-allmatch-b{run}")
+    assert found[found.index("--wall-minutes") + 1] == "2880" == str(48 * 60)
+    assert LIMIT_HOURS == 44
+    assert found[found.index("--cpus") + 1] == "1"
+    assert ("--resume-of" in found) == bool(run)
+    # The other groups keep theirs.
+    found = options(f"train-group match001-v1 {placed} e029-vjepa-comb")
+    assert found[found.index("--wall-minutes") + 1] == "600"

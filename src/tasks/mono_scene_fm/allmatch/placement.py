@@ -1,8 +1,8 @@
 """Train grids of all matches: as many in shared RAM as the job may hold, the rest on disk.
 
 The 508 GB do not fit into the 256 GB of the job. Which grids stay on the local disk of
-the host follows from their sizes and the number of processes alone. It changes neither
-the order of the examples nor a single value of them.
+the host follows from their sizes alone. It changes neither the order of the examples nor
+a single value of them.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import json
 import os
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from math import prod
@@ -45,6 +45,7 @@ from ..training.placement import PreparedData
 from .data import NAME, AllMatch, AllMatchFeatures, Located, dataset, earlier_versions
 
 T = TypeVar("T")
+WORKERS = 1  # the check before the run ends before the process of the run starts
 # What the plan leaves free of the job's memory. More grids stay on disk for it.
 HEADROOM = 6 * GB
 PLANNED = JOB_BYTES - HEADROOM
@@ -60,9 +61,7 @@ def staging_bytes(elements: int) -> int:
     return BUFFERS * elements * size
 
 
-def stay_on_disk(
-    found: Sequence[Located], workers: int, limit: int = PLANNED
-) -> list[int]:
+def stay_on_disk(found: Sequence[Located], limit: int = PLANNED) -> list[int]:
     """Positions of the grids that do not go to RAM, as few as possible.
 
     Those of the older versions first: they are on the local disk already. Then the
@@ -72,7 +71,7 @@ def stay_on_disk(
     order = sorted(range(len(found)), key=lambda i: (not found[i].local, i))
     in_ram, largest = sum(sizes), 0
     for count, index in enumerate([*order, None]):
-        needed = mapped_bytes(in_ram) + private_bytes(workers, staging_bytes(largest))
+        needed = mapped_bytes(in_ram) + private_bytes(WORKERS, staging_bytes(largest))
         if needed <= limit:
             return sorted(order[:count])
         if index is not None:
@@ -103,21 +102,13 @@ def copy_path(item: Located, copies: Path) -> Path:
 
 
 def prepare_allmatch(
-    configs: Mapping[str, FlowConfig],
-    teacher: str,
-    placement: str,
-    *,
-    parallel: int,
-    resources: ExitStack | None,
-) -> tuple[VideoInputs, dict[str, PreparedData]]:
+    cfg: FlowConfig, teacher: str, placement: str, resources: ExitStack | None
+) -> tuple[VideoInputs, PreparedData]:
     """Check everything that is cheap to check first. The grids come last."""
-    first = next(iter(configs.values()))
-    if teacher != NAME or any(c.allmatch_version is None for c in configs.values()):
-        raise ValueError(f"Runs on all matches share a group and the versions {NAME}")
+    if teacher != NAME or cfg.allmatch_version is None:
+        raise ValueError(f"The run on all matches reads the versions {NAME}")
     if placement != "pinned" or resources is None:
         raise ValueError("All matches train from pinned features")
-    if any(c.features != first.features for c in configs.values()):
-        raise ValueError("One group shares the grids of one backbone")
     from ..scripts.flow import gpu_device
 
     device = gpu_device()
@@ -126,18 +117,17 @@ def prepare_allmatch(
     earlier = earlier_versions(server)
     data = AllMatch(server / "mono_scene_fm" / NAME)
     data.require_all()
-    (spec,) = first.features
+    (spec,) = cfg.features
     prepared = place(
         data,
         AllMatchFeatures(data.source, earlier, spec),
         copies_directory(),
         device,
-        parallel,
         resources,
         start=start,
     )
     print(json.dumps(prepared.summary()), flush=True)
-    return earlier.match001, dict.fromkeys(configs, prepared)
+    return earlier.match001, prepared
 
 
 def place(
@@ -145,7 +135,6 @@ def place(
     features: AllMatchFeatures,
     copies: Path,
     device: torch.device,
-    parallel: int,
     resources: ExitStack,
     *,
     start: float,
@@ -157,11 +146,11 @@ def place(
     found = [features.find(v.row, v.table) for v in views]
     val_files = [features.find(v.row, v.table).file for v in val]
 
-    chosen = stay_on_disk(found, parallel, limit)
+    chosen = stay_on_disk(found, limit)
     kept = sorted(set(range(len(found))) - set(chosen))
     sizes = [prod(item.file.shape) for item in found]
     largest = max((sizes[i] for i in chosen), default=0)
-    plan = budget([sum(sizes[i] for i in kept)], parallel, staging_bytes(largest))
+    plan = budget([sum(sizes[i] for i in kept)], WORKERS, staging_bytes(largest))
     copied = missing_bytes(
         (found[i].file, copy_path(found[i], copies))
         for i in chosen
