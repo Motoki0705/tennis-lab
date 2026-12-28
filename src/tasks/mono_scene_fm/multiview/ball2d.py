@@ -3,7 +3,8 @@
 ``i935`` is the detector on the whole 1920x1080 picture (highest peak, E012). ``a1024``
 runs the same weights on 1024 px crops around the path of those peaks (E020). The
 detector was trained on video_002 and its epoch was chosen on video_000, so only
-video_001 measures how well it works on this court.
+video_001 measures how well it works on this court. ``--part`` reads the inputs of all
+matches in the same way.
 """
 
 from __future__ import annotations
@@ -23,13 +24,14 @@ from src.tasks.ball_detection.inference import BallDetectionPredictor
 from src.tennis_scene.analytics.ingest.input_files import FileRef, file_sha256
 from src.utils.io import save_json
 
+from ..allmatch.inputs import AllMatchInputs
 from ..ball import hires, hires_run
 from ..ball.build import select
 from ..ball.hires import Peaks, detect, owners, path, points
 from ..ball.hires_run import blocks, checksum, load_model
 from ..ball.hires_score import at_times
 from ..ball.store import CHECKPOINT, THRESHOLD
-from ..features.inputs import Row
+from ..features.inputs import FilmedInputs, Row
 from ..generate_dataset.dataset import publish
 from ..generate_dataset.inputs import IMAGE_SIZE, Arrays
 from .inputs import MeijiInputs
@@ -87,7 +89,7 @@ def load_view(file: Path, meta: dict[str, str], count: int) -> Arrays:
 
 
 def run(
-    source: MeijiInputs,
+    source: FilmedInputs,
     rows: Iterable[Row],
     checkpoint: Path,
     output: Path,
@@ -202,6 +204,12 @@ class MeijiBalls:
         return torch.from_numpy(found)
 
 
+def detect_all(source: FilmedInputs, rows: list[Row], args: argparse.Namespace) -> None:
+    torch.set_num_threads(1)
+    cv2.setNumThreads(1)
+    run(source, rows, args.checkpoint, args.output, args.prior_output)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("detect", "build"))
@@ -210,18 +218,24 @@ def main() -> None:
     parser.add_argument("--videos", type=Path, help="detect")
     parser.add_argument("--checkpoint", type=Path, help="detect")
     parser.add_argument("--trial", action="store_true", help="detect: three clips")
+    parser.add_argument(
+        "--part", help="detect: these clips of the inputs of all matches"
+    )
     parser.add_argument("--prior-output", type=Path, help="detect: earlier attempt")
     parser.add_argument("--detections", type=Path, help="build")
     parser.add_argument("--method", choices=tuple(METHODS), help="build")
     args = parser.parse_args()
+    if args.part is not None:
+        if args.command != "detect" or args.trial:
+            parser.error("--part belongs to detect, without --trial")
+        chosen = AllMatchInputs(args.inputs, args.videos, part=args.part)
+        detect_all(chosen, chosen.rows, args)
+        return
     source = MeijiInputs(args.inputs, args.videos)
     if args.command == "build":
         print(build(source, args.detections, args.method, args.output))
         return
-    torch.set_num_threads(1)
-    cv2.setNumThreads(1)
-    rows = source.trial() if args.trial else source.rows
-    run(source, rows, args.checkpoint, args.output, args.prior_output)
+    detect_all(source, source.trial() if args.trial else source.rows, args)
 
 
 if __name__ == "__main__":

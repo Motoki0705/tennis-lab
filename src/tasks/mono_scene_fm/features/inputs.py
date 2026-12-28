@@ -41,6 +41,12 @@ class Inputs(Protocol):
     def decode(self, row: Row, table: Arrays) -> NDArray[np.uint8]: ...
 
 
+class FilmedInputs(Inputs, Protocol):
+    """Also the files, for the detectors that read every frame of a video."""
+
+    def video(self, row: Row) -> FileRef: ...
+
+
 def decode_video(path: Path, row: Row, table: Arrays) -> NDArray[np.uint8]:
     """RGB [frames, 448, 768, 3] at the chosen source frames of a verified video."""
     frames = np.empty((row["frames"], *IMAGE_SIZE[::-1], 3), dtype=np.uint8)

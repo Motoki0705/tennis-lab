@@ -2,6 +2,7 @@
 
 import argparse
 import importlib
+import os
 import shlex
 import subprocess
 from pathlib import Path
@@ -19,6 +20,10 @@ STAGES = [
     *(f"e028 {s}{t}" for s in ("vjepa", "ball", "people") for t in ("-trial", "")),
     "e028 bodies",
     "e028 fills",
+    "allmatch vjepa match_003-1of2",
+    "allmatch ball match_006 20261228T080000Z-a1b2",
+    "allmatch people match_003-4of4",
+    "allmatch people-trial match_003-clip_020",
 ]
 
 
@@ -39,3 +44,91 @@ def test_every_stage_asks_for_the_only_slot(
     args = parser.parse_args(command[2:])
     submission.finish_arguments(parser, args)
     assert (args.queue, args.cpus) == ("gpu", 1)
+
+
+def test_a_share_of_the_matches_reaches_the_job() -> None:
+    def plan(stage: str) -> list[str]:
+        command = ["bash", ENTRY, "plan", "allmatch", *stage.split()]
+        return shlex.split(subprocess.check_output(command, cwd=REPO, text=True))
+
+    vjepa = plan("vjepa match_003-2of2")
+    assert vjepa[-4:] == ["all", "vjepa", "allmatch", "match_003-2of2"]
+    ball = plan("ball match_002 20261228T080000Z-a1b2")
+    assert ball[-3:] == ["ball", "match_002", "20261228T080000Z-a1b2"]
+    assert plan("people-trial match_003-clip_020")[-3:] == [
+        "people-trial",
+        "match_003-clip_020",
+        "",
+    ]
+    outputs = [c[c.index("--outputs") + 1] for c in (vjepa, ball)]
+    assert outputs[0].endswith("/allmatch-vjepa-match_003-2of2")
+    assert outputs[1].endswith("/allmatch-ball-match_002")
+
+
+@pytest.mark.parametrize(
+    "stage",
+    [
+        "vjepa match_001",  # has its features
+        "vjepa match_008",  # practice
+        "vjepa",
+        "ball match_003-1of1",
+        "people match_006",  # has the observations of the same models
+        "people-trial match_003",
+        "people-trial match_003-clip_021",  # its cost has nothing to compare with
+        "vjepa match_002 20261228T080000Z-a1b2",  # continues by itself
+    ],
+)
+def test_other_matches_give_no_plan(stage: str) -> None:
+    command = ["bash", ENTRY, "plan", "allmatch", *stage.split()]
+    result = subprocess.run(command, cwd=REPO, capture_output=True, text=True)
+    assert result.returncode == 2 and not result.stdout
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        (
+            ["ball", "match_002", "20261228T080000Z-a1b2"],
+            ["ball2d detect", "--part match_002", "a1b2/result-files", "e020/i935"],
+        ),
+        (
+            ["people", "match_003-2of4", "20261228T080000Z-a1b2"],
+            ["people observe", "--part match_003-2of4", "allmatch-v1", "/ckpt"],
+        ),
+        (
+            ["people-trial", "match_003-clip_020", ""],
+            ["--part match_003 --clip match_003-clip_020", "allmatch.people_cost"],
+        ),
+    ],
+)
+def test_the_script_calls_each_stage(
+    arguments: list[str], expected: list[str], tmp_path: Path
+) -> None:
+    """A stand-in for Python prints its arguments. Nothing else is replaced."""
+    python = tmp_path / "root/venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.write_text('#!/usr/bin/env bash\necho "$*"\n')
+    python.chmod(0o755)
+    earlier = tmp_path / "root/runs/20261228T080000Z-a1b2/result-files/observations"
+    earlier.mkdir(parents=True)
+    (earlier / "scene.json").write_text("{}")
+    out = tmp_path / "out"
+    out.mkdir()
+    environment = dict(
+        os.environ,
+        USER="player1",
+        LSB_JOBID="1",
+        LSB_QUEUE="gpu",
+        TENNIS_MEIJI_IA_ROOT=str(tmp_path / "root"),
+        TENNIS_MEIJI_IA_OUTPUT_DIR=str(out),
+        TENNIS_MEIJI_IA_DRIVE_OUTPUTS="outputs/x",
+        TENNIS_LAB_DINO_EXTENSION=str(tmp_path),
+    )
+    script = "src/tasks/mono_scene_fm/scripts/meiji/allmatch.sh"
+    shown = subprocess.check_output(
+        ["bash", script, *arguments], cwd=REPO, env=environment, text=True
+    )
+    for text in expected:
+        assert text in shown
+    # Only the people continue from a copy. The ball reads the earlier run itself.
+    assert (out / "observations/scene.json").exists() == (arguments[0] == "people")

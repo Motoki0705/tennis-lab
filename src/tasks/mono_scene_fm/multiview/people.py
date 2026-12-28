@@ -57,6 +57,7 @@ from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import json_value, save_json
 from src.utils.paths import PROJECT_ROOT
 
+from ..allmatch.inputs import AllMatchInputs
 from ..features.inputs import MATCH, Row, VideoInputs
 from ..generate_dataset.dataset import publish
 from .inputs import EXAMPLES, TRIAL
@@ -226,6 +227,21 @@ def match_clip(data: Path, clip: str = REFERENCE) -> ClipSource:
     )
 
 
+def allmatch_clips(source: AllMatchInputs, clip: str | None = None) -> list[ClipSource]:
+    """The clips of the rows, or only ``clip``, with every camera of each."""
+    views: dict[str, list[SourceVideo]] = {}
+    for row in source.rows:
+        file = source.video(row)
+        views.setdefault(row["clip"], []).append(
+            SourceVideo(
+                row["camera"], file.path, file.sha256, row["num_frames"], FPS, *SIZE
+            )
+        )
+    if clip is not None:
+        views = {clip: views[clip]}
+    return [ClipSource(name, tuple(videos)) for name, videos in views.items()]
+
+
 def observe(
     sources: Sequence[ClipSource], runtime: PipelineRuntimeConfig, output: Path
 ) -> None:
@@ -325,13 +341,21 @@ def main() -> None:
     parser.add_argument("--clips", type=Path, help="observe: from recorded_clips")
     parser.add_argument("--media", type=Path, help="with --clips: match of the videos")
     parser.add_argument("--undecided-split", metavar="MATCH", help="with --clips")
+    parser.add_argument("--allmatch", type=Path, help="observe: inputs/ and videos/")
+    parser.add_argument("--part", help="with --allmatch: match_003 or match_003-1of4")
+    parser.add_argument("--clip", help="with --part: only this clip")
     parser.add_argument("--players", type=Path, help="recover: the selected views")
     parser.add_argument("--external", type=Path, default=PROJECT_ROOT / "third_party")
     parser.add_argument("--checkpoints", type=Path, default=PROJECT_ROOT / "ckpt")
     parser.add_argument("--engines", type=Path, help="TensorRT bundles of this GPU")
     args = parser.parse_args()
-    if sum(x is not None for x in (args.match, args.videos, args.clips)) != 1:
-        parser.error("Use one of --videos, --match and --clips")
+    chosen = (args.match, args.videos, args.clips, args.allmatch)
+    if sum(x is not None for x in chosen) != 1:
+        parser.error("Use one of --videos, --match, --clips and --allmatch")
+    if (args.allmatch is None) != (args.part is None):
+        parser.error("--part belongs to --allmatch")
+    if args.clip is not None and args.part is None:
+        parser.error("--clip belongs to --part")
     if (args.clips is None) != (args.media is None):
         parser.error("--media belongs to --clips")
     cv2.setNumThreads(THREADS)
@@ -343,7 +367,13 @@ def main() -> None:
     )
     if args.videos is None:
         if args.stage != "observe":
-            parser.error("--match and --clips are for observe")
+            parser.error("--match, --clips and --allmatch are for observe")
+        if args.allmatch is not None:
+            views = AllMatchInputs(
+                args.allmatch / "inputs", args.allmatch / "videos", part=args.part
+            )
+            observe(allmatch_clips(views, args.clip), runtime, args.output)
+            return
         if args.match is not None:
             observe([match_clip(args.match)], runtime, args.output)
             return

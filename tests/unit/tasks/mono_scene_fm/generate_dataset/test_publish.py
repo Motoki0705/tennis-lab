@@ -41,3 +41,37 @@ def test_only_a_finished_stage_gets_its_name(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == [target]
     with pytest.raises(FileExistsError), dataset.publish(target):
         pass
+
+
+def test_a_shared_disk_never_replaces_what_has_the_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """NFS has no renameat2. Another writer may finish the same example first."""
+
+    def refuse(source: Path, destination: Path, *, flags: int) -> None:
+        raise AtomicPublicationUnavailableError(errno.EINVAL, "no such rename")
+
+    monkeypatch.setattr(dataset, "renameat2", refuse)
+    stage, single = tmp_path / "stage", tmp_path / "version.json"
+    with dataset.publish(stage, shared=True) as pending:
+        (pending / "a.npz").write_bytes(b"done")
+        assert not stage.exists()
+    with dataset.publish(single, file=True, shared=True) as pending:
+        pending.write_bytes(b"done")
+    for target, file in ((stage, False), (single, True)):
+        with pytest.raises(FileExistsError), dataset.publish(target, shared=True):
+            pass
+        held = tmp_path / f"{target.name}-2"
+        with (
+            pytest.raises(OSError),
+            dataset.publish(held, file=file, shared=True) as pending,
+        ):
+            (pending if file else pending / "a.npz").write_bytes(b"late")
+            if file:
+                held.write_bytes(b"first")
+            else:
+                held.mkdir()
+                (held / "a.npz").write_bytes(b"first")
+        assert (held if file else held / "a.npz").read_bytes() == b"first"
+    assert single.read_bytes() == (stage / "a.npz").read_bytes() == b"done"
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith("tmp")]

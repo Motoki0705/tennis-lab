@@ -19,7 +19,8 @@ else
     : "${LSB_JOBID:?}" "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}" "${TENNIS_MEIJI_IA_DRIVE_OUTPUTS:?}"
     [[ ${LSB_QUEUE:-} == gpu ]] || exit 2
     [[ $# == 2 || ( $# == 3 && $1 == all && $2 == vjepa && $3 == web ) ||
-        ( $# == 3 && $1 =~ ^(subset|all)$ && $2 == vjepa && $3 == meiji3 ) ]] || exit 2
+        ( $# == 3 && $1 =~ ^(subset|all)$ && $2 == vjepa && $3 == meiji3 ) ||
+        ( $# == 4 && $1 == all && $2 == vjepa && $3 == allmatch ) ]] || exit 2
     root=${TENNIS_MEIJI_IA_ROOT:?}
     python_bin="$root/venv/bin/python"
     data="/hpc_share/$USER/data/4891-match001-v1"
@@ -35,6 +36,12 @@ else
     elif [[ ${3:-} == meiji3 ]]; then
         # E028: inputs/ and the lens-free videos/ of the three-camera recordings.
         extra=(--meiji "/hpc_share/$USER/data/mono_scene_fm/meiji3")
+        set -- "$1" "$2"
+    elif [[ ${3:-} == allmatch ]]; then
+        # One share of the clips that had no features. The encoder and its code stay where
+        # E005 put them, whatever work root runs the job. Their SHA-256 are checked.
+        extra=(--allmatch "/hpc_share/$USER/data/mono_scene_fm/allmatch-v1" --part "$4")
+        cache="/hpc_share/$USER/qwen4-4891/cache"
         set -- "$1" "$2"
     fi
 fi

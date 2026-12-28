@@ -42,6 +42,32 @@ elif [[ ${2:-} == e028 ]]; then
         *) script=meiji3_ball.sh; args=("$3" "$prior") ;;
     esac
     experiment="e028-$3"
+elif [[ ${2:-} == allmatch ]]; then
+    # submit.sh plan|submit allmatch vjepa PART
+    # submit.sh plan|submit allmatch ball|people PART [EARLIER_RUN_ID]
+    # submit.sh plan|submit allmatch people-trial CLIP
+    # PART is a match, or a share of its clips such as match_003-2of4. Features continue
+    # by themselves: the same PART at the same commit skips the finished views.
+    [[ $1 =~ ^(plan|submit)$ && $# -ge 4 && $# -le 5 ]] || exit 2
+    part='^match_00[2367](-[1-9]of[2-9])?$'
+    prior=${5:-}
+    case "$3" in
+        vjepa) minutes=180; [[ $4 =~ $part && $# == 4 ]] || exit 2 ;;
+        ball) minutes=90; [[ $4 =~ $part ]] || exit 2 ;;
+        # match_006 has the observations of DINO and ViTPose-H already.
+        people) minutes=240; [[ $4 =~ $part && $4 != match_006* ]] || exit 2 ;;
+        # The clip with many people whose boxes allmatch/people_cost.py compares.
+        people-trial) minutes=40; [[ $4 == match_003-clip_020 && $# == 4 ]] || exit 2 ;;
+        *) exit 2 ;;
+    esac
+    if [[ $3 == vjepa ]]; then
+        script=feature_env.sh
+        args=(all vjepa allmatch "$4")
+    else
+        script=allmatch.sh
+        args=("$3" "$4" "$prior")
+    fi
+    experiment="allmatch-$3-$4"
 elif [[ ${2:-} == match ]]; then
     # submit.sh plan|submit match people MATCH undecided-split
     # submit.sh plan|submit match drawn MATCH MODEL [undecided-split]

@@ -24,6 +24,7 @@ from torch import Tensor
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.io import save_json
 
+from ..allmatch.inputs import AllMatchInputs
 from ..multiview.inputs import FEATURES as MEIJI_FEATURES
 from ..multiview.inputs import MeijiInputs
 from ..web.data import feature_identity, same_backbone
@@ -32,7 +33,7 @@ from ..web.store import WebInputs
 from . import encoders, qwen3, smoke
 from .backbones import ENCODERS, Backbone, backbone, select_rows
 from .inputs import Inputs, Row, VideoInputs, processor_from_cache, token_info
-from .paths import feature_directory
+from .paths import feature_directory, shared_feature_directory
 from .prefill import prefill
 from .store import (
     bind_version,
@@ -95,10 +96,12 @@ def extract(
     model: Any,
     processor: Any,
     stage: str,
+    *,
+    shared: bool = False,
 ) -> Row:
     testing = stage == "smoke"
     if not testing:
-        version_sha = bind_version(root, identity, source.manifest_sha)
+        version_sha = bind_version(root, identity, source.manifest_sha, shared=shared)
         required = sum(
             config.size(r) for r in rows if not (root / example_key(r)).exists()
         )
@@ -174,7 +177,8 @@ def extract(
                 if k not in ("identity", "frame", "pts", "patch_center_s")
             }
         if grid is not None:
-            save_example(root, grid, dict(meta, job=os.environ["LSB_JOBID"]))
+            meta_with_job = dict(meta, job=os.environ["LSB_JOBID"])
+            save_example(root, grid, meta_with_job, shared=shared)
         before_check = time.monotonic()
         record: Row = check_example(root, meta)
         verified = time.monotonic()
@@ -201,7 +205,12 @@ def extract(
         result["version_sha256"] = version_sha
     if stage == "all":
         result["manifest_sha256"] = finish(
-            root, identity, records, source.manifest_sha, len(source.rows)
+            root,
+            identity,
+            records,
+            source.manifest_sha,
+            len(source.rows),
+            shared=shared,
         )
     elif testing:
         total_tokens = (
@@ -232,6 +241,14 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         or args.web is not None
     ):
         raise ValueError("Meiji inputs are extracted with vjepa, subset or all")
+    if (args.allmatch is None) != (args.part is None):
+        raise ValueError("--allmatch needs the matches of this job in --part")
+    if args.allmatch is not None and (
+        (config.name, args.stage) != ("vjepa", "all")
+        or args.web is not None
+        or args.meiji is not None
+    ):
+        raise ValueError("The inputs of all matches are extracted with vjepa, all")
     if local and (config.name != "q35" or args.stage != "smoke"):
         raise ValueError("Local GPU mode is restricted to q35 smoke")
     if not local and (
@@ -250,12 +267,22 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         raise RuntimeError("Expected one A100 80GB")
     source: Inputs
     rows = None
-    if args.meiji is not None:
-        source = MeijiInputs(args.meiji / "inputs", args.meiji / "videos")
+    # Long versions go straight to NFS. The local disk cannot hold all of them.
+    shared = args.allmatch is not None
+    if args.allmatch is not None:
+        source = AllMatchInputs(
+            args.allmatch / "inputs", args.allmatch / "videos", part=args.part
+        )
+        version_name = f"allmatch-{args.part}-vjepa21-g-v1"
+        config = replace(
+            config, spec=config.spec.model_copy(update=dict(version=version_name))
+        )
+    elif args.meiji is not None:
+        source = meiji = MeijiInputs(args.meiji / "inputs", args.meiji / "videos")
         config = replace(
             config, spec=config.spec.model_copy(update=dict(version=MEIJI_FEATURES))
         )
-        rows = source.trial() if args.stage == "subset" else source.rows
+        rows = meiji.trial() if args.stage == "subset" else source.rows
     elif args.web is None:
         source = VideoInputs(args.data)
     else:
@@ -266,7 +293,8 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         )
     if rows is None:
         rows = select_rows(source.rows, args.stage)
-    root = feature_directory(config.spec.version)
+    directory = shared_feature_directory if shared else feature_directory
+    root = directory(config.spec.version)
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     gate = root.parent / f".{root.name}-{commit}-smoke.json"
     if (
@@ -308,10 +336,10 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         torch=str(torch.__version__),
         gpu=gpu,
     )
-    if args.web is not None or args.meiji is not None:
+    if args.web is not None or args.meiji is not None or shared:
         # Stop before the first clip if the match grids came from other settings.
         match = backbone(args.source).spec.version
-        same_backbone(identity, feature_identity(feature_directory(match)))
+        same_backbone(identity, feature_identity(directory(match)))
     if lm:
         identity.update(
             fla=version("fla-core"), triton=version("triton"), cuda=torch.version.cuda
@@ -342,7 +370,17 @@ def run(args: argparse.Namespace, output: Path) -> Row:
             torch.autocast("cuda", dtype=torch.bfloat16, enabled=not lm)
         )
         report.update(
-            extract(source, rows, root, config, identity, model, processor, args.stage)
+            extract(
+                source,
+                rows,
+                root,
+                config,
+                identity,
+                model,
+                processor,
+                args.stage,
+                shared=shared,
+            )
         )
     report["total_seconds"] = time.monotonic() - start
     path = save_json(report, output / "summary.json")
@@ -379,6 +417,12 @@ def main() -> None:
     parser.add_argument(
         "--meiji", type=Path, help="E028 directory with inputs/ and videos/"
     )
+    parser.add_argument(
+        "--allmatch",
+        type=Path,
+        help="Directory with inputs/ and videos/ of all matches",
+    )
+    parser.add_argument("--part", help="with --allmatch: match_003 or match_003-1of2")
     args = parser.parse_args()
     run(args, args.local or Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"]))
 

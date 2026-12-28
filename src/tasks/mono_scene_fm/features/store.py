@@ -53,14 +53,17 @@ def metadata(
     )
 
 
-def save_example(root: Path, features: Tensor, meta: Row) -> None:
+def save_example(
+    root: Path, features: Tensor, meta: Row, *, shared: bool = False
+) -> None:
+    """``shared`` is for a root on NFS. See ``publish``."""
     if (
         list(features.shape) != meta["shape"]
         or features.dtype != torch.bfloat16
         or not all(torch.isfinite(x).all() for x in features.split(8))
     ):
         raise ValueError("Expected finite BF16 [T,H,W,D]")
-    with publish(root / example_key(meta["input"])) as directory:
+    with publish(root / example_key(meta["input"]), shared=shared) as directory:
         path = directory / "features.safetensors"
         save_file({"features": features.contiguous()}, path)
         meta_path = save_json(
@@ -109,9 +112,9 @@ def check_example(root: Path, expected: Row) -> Row:
     )
 
 
-def _bind(path: Path, expected: Row) -> str:
+def _bind(path: Path, expected: Row, shared: bool) -> str:
     if not path.exists():
-        with publish(path, file=True) as pending:
+        with publish(path, file=True, shared=shared) as pending:
             save_json(expected, pending)
     digest: str = file_sha256(path)
     if FileRef(path, digest).read_json() != expected:
@@ -119,12 +122,15 @@ def _bind(path: Path, expected: Row) -> str:
     return digest
 
 
-def bind_version(root: Path, identity: Row, inputs_sha: str = INPUT_SHA) -> str:
+def bind_version(
+    root: Path, identity: Row, inputs_sha: str = INPUT_SHA, *, shared: bool = False
+) -> str:
     # Fail before producing any examples if a prior attempt used another
     # revision, chunk size, environment or input manifest.
     return _bind(
         root / "version.json",
         dict(schema_version=1, identity=identity, input_manifest_sha256=inputs_sha),
+        shared,
     )
 
 
@@ -134,15 +140,17 @@ def finish(
     records: list[Row],
     inputs_sha: str = INPUT_SHA,
     count: int = 220,
+    *,
+    shared: bool = False,
 ) -> str:
     if len(records) != count or len({r["file"] for r in records}) != count:
         raise ValueError("Refusing to finalize incomplete features")
     manifest = dict(
         schema_version=1,
         identity=identity,
-        version_sha256=bind_version(root, identity, inputs_sha),
+        version_sha256=bind_version(root, identity, inputs_sha, shared=shared),
         input_manifest_sha256=inputs_sha,
         examples=records,
     )
     path = root / "manifest.json"
-    return _bind(path, manifest)
+    return _bind(path, manifest, shared)

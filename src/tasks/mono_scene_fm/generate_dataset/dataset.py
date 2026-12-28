@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -45,11 +46,25 @@ def provenance(version: str) -> dict[str, Any]:
     )
 
 
+def _place(pending: Path, target: Path, *, file: bool, shared: bool) -> None:
+    """Give a complete stage its name. Each branch fails if the name holds anything."""
+    if not shared:
+        renameat2(pending, target, flags=RENAME_NOREPLACE)
+    elif file:
+        os.link(pending, target)
+    else:
+        os.rename(pending, target)
+
+
 @contextmanager
-def publish(directory: Path, *, file: bool = False) -> Iterator[Path]:
+def publish(
+    directory: Path, *, file: bool = False, shared: bool = False
+) -> Iterator[Path]:
     """Publish only complete stages. Never overlay an earlier dataset.
 
-    A disk without the atomic rename, such as NFS, stops here and not after the work.
+    A disk without the atomic rename, such as NFS, stops here and not after the work,
+    unless the caller asks for ``shared``. There a file gets its name by a hard link and
+    a directory by a plain rename, which refuses a directory that is not empty.
     """
     if directory.exists():
         raise FileExistsError(directory)
@@ -57,13 +72,13 @@ def publish(directory: Path, *, file: bool = False) -> Iterator[Path]:
     with TemporaryDirectory(dir=directory.parent) as parent:
         probe = Path(parent) / "probe"
         probe.mkdir()
-        renameat2(probe, probe.with_name("renamed"), flags=RENAME_NOREPLACE)
+        _place(probe, probe.with_name("renamed"), file=False, shared=shared)
         probe.with_name("renamed").rmdir()
         pending = Path(parent) / directory.name
         if not file:
             pending.mkdir()
         yield pending
-        renameat2(pending, directory, flags=RENAME_NOREPLACE)
+        _place(pending, directory, file=file, shared=shared)
 
 
 def example_name(clip: str, camera: str) -> str:
