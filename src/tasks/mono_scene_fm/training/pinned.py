@@ -6,7 +6,7 @@ import ctypes
 import mmap
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from multiprocessing.reduction import DupFd
@@ -29,9 +29,16 @@ def mapped_bytes(elements: int) -> int:
     return (size + mmap.PAGESIZE - 1) // mmap.PAGESIZE * mmap.PAGESIZE
 
 
-def check_capacity(size: int, workers: int, available: int) -> dict[str, int]:
-    """Charge shared pages once, plus private process budgets and CUDA bookkeeping."""
-    private = (4 + 8 * workers) * GB
+def private_bytes(workers: int, staging: int = 0) -> int:
+    """Process budgets and CUDA bookkeeping, and ``staging`` bytes for every worker."""
+    return (4 + 8 * workers) * GB + staging * workers
+
+
+def check_capacity(
+    size: int, workers: int, available: int, staging: int = 0
+) -> dict[str, int]:
+    """Charge shared pages once, plus what every process holds for itself."""
+    private = private_bytes(workers, staging)
     required = size + private
     if required > min(JOB_BYTES, available):
         raise MemoryError(
@@ -43,12 +50,13 @@ def check_capacity(size: int, workers: int, available: int) -> dict[str, int]:
         ram_required_bytes=required,
         job_limit_bytes=JOB_BYTES,
         ram_available_bytes=available,
+        **({"staging_bytes": staging * workers} if staging else {}),
     )
 
 
-def budget(sizes: list[int], workers: int) -> dict[str, int]:
+def budget(sizes: list[int], workers: int, staging: int = 0) -> dict[str, int]:
     shared = sum(mapped_bytes(size) for size in sizes)
-    return check_capacity(shared, workers, ram_available())
+    return check_capacity(shared, workers, ram_available(), staging)
 
 
 def anonymous_file() -> BinaryIO:
@@ -110,10 +118,10 @@ def register(storage: Tensor, device: torch.device) -> Iterator[float]:
 
 
 @contextmanager
-def share_train(
-    data: VerifiedDataset | VerifiedWeb, device: torch.device
+def share(
+    sizes: list[int], fill: Callable[[list[Tensor]], None], device: torch.device
 ) -> Iterator[tuple[SharedRegion, float]]:
-    sizes = data.train_sizes()
+    """``fill`` gets one flat BF16 view per size, one after the other in memory."""
     size = mapped_bytes(sum(sizes))
     # The kernel frees the pages with the last user, even after SIGKILL.
     with anonymous_file() as file:
@@ -123,8 +131,19 @@ def share_train(
             raise MemoryError(f"Cannot reserve {size} bytes of RAM: {exc}") from exc
         region = SharedRegion(file, sum(sizes))
         storage = region.tensor()
-        grids = [example.files[0] for example in data.train]
-        for view, source in zip(storage.split(sizes), grids, strict=True):
-            view.view(source.shape).copy_(source.open())
+        fill(list(storage.split(sizes)))
         with register(storage, device) as elapsed:
             yield region, elapsed
+
+
+@contextmanager
+def share_train(
+    data: VerifiedDataset | VerifiedWeb, device: torch.device
+) -> Iterator[tuple[SharedRegion, float]]:
+    def fill(views: list[Tensor]) -> None:
+        for view, example in zip(views, data.train, strict=True):
+            source = example.files[0]
+            view.view(source.shape).copy_(source.open())
+
+    with share(data.train_sizes(), fill, device) as shared:
+        yield shared

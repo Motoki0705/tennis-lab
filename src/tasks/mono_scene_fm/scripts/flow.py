@@ -23,6 +23,9 @@ from src.tennis_scene.analytics.ingest.input_files import (
 from src.utils.artifact_store import RcloneArtifactStore
 from src.utils.io import save_json
 
+from ..allmatch.data import NAME as ALLMATCH
+from ..allmatch.data import AllMatch, AllMatchFeatures, earlier_versions, load_scored
+from ..allmatch.score import evaluate_allmatch
 from ..ball.store import AI_VERSION
 from ..configuration.experiments import CONFIGS, experiments
 from ..configuration.flow import FlowConfig
@@ -174,7 +177,29 @@ def _run(
     start = time.monotonic()
     source = None
     placement: Row = {}
-    if prepared is None:
+    allmatch = None
+    scored: dict[str, Dataset] = {}
+    if cfg.allmatch_version is not None and prepared is None:
+        if stage != "evaluate" or args.teacher != ALLMATCH:
+            raise ValueError(
+                f"Runs on all matches: train-group, or evaluate {ALLMATCH}"
+            )
+        if args.web_val or args.meiji_val:
+            raise ValueError(
+                "The model trained on two of the recordings of --meiji-val"
+            )
+        # The training grids are not read again. Their manifests are in the identity.
+        allmatch = AllMatch(root / "data/mono_scene_fm" / args.teacher)
+        allmatch.require_all()
+        grids = AllMatchFeatures(
+            allmatch.source, earlier_versions(root / "data"), cfg.features[0]
+        )
+        scored = {
+            name: load_scored(allmatch, grids, name).open()
+            for name in allmatch.scored_rows()
+        }
+        dataset = next(iter(scored.values()))
+    elif prepared is None:
         source = VideoInputs(root / "data/4891-match001-v1")
         dataset = load_dataset(
             source,
@@ -213,6 +238,8 @@ def _run(
     info.update(placement)
     if cfg.ball_ray:
         info.update(ray_limits(cfg, dataset))
+        for name, part in scored.items():
+            info[f"rays_{name}"] = ray_limits(cfg, part)
     if grouped:
         info["experiment"] = args.config
         if cfg.ball_version == AI_VERSION:
@@ -252,7 +279,16 @@ def _run(
                 info["max_abs"] = reproduce(model, stats, dataset.train, saved)
             else:
                 body, info["body_sha256"] = Body.load(root / "ckpt", device)
-                if stage == "evaluate":
+                if allmatch is not None:
+                    info["result"] = evaluate_allmatch(
+                        model,
+                        stats,
+                        allmatch,
+                        {name: part.val for name, part in scored.items()},
+                        body,
+                        output,
+                    )
+                elif stage == "evaluate":
                     info["result"] = (
                         evaluate_development(model, stats, dataset, body, output)
                         if grouped

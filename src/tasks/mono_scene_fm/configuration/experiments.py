@@ -23,10 +23,38 @@ E033: dict[str, dict[str, object]] = {
 }
 
 
+# E034 trains two recipes of E033 on all matches: other data and another number of
+# updates, which all of its runs share, and nothing else.
+ALLMATCH = "allmatch-fm-v1"
+E034 = {"e034-allmatch-b": "e033-b", "e034-allmatch-c": "e033-ms"}
+
+
+def check_e034(configs: dict[str, FlowConfig]) -> None:
+    runs = {name: cfg for name, cfg in configs.items() if cfg.allmatch_version}
+    expected = {name + suffix for name in E034 for suffix in ("", "-43")}
+    if not runs and not any(name.startswith("e034") for name in configs):
+        return
+    if runs.keys() != expected or expected != {n for n in configs if "allmatch" in n}:
+        raise ValueError("All matches train only the listed E034 runs")
+    if len({cfg.updates for cfg in runs.values()}) != 1:
+        raise ValueError("The runs of E034 share one number of updates")
+    for name, cfg in runs.items():
+        stem = name.removesuffix("-43")
+        change = dict(
+            teacher_version=None, allmatch_version=ALLMATCH, updates=cfg.updates
+        )
+        if cfg != configs[E034[stem] + name.removeprefix(stem)].model_copy(
+            update=change
+        ):
+            raise ValueError(f"{name} must be {E034[stem]} on all matches")
+
+
 def check_e033(configs: dict[str, FlowConfig]) -> None:
     for name, cfg in configs.items():
         change = E033.get(name.removesuffix("-43"))
         if change is None:
+            if name.removesuffix("-43") in E034:
+                continue  # check_e034 compares it with its E033 run.
             if (
                 name.startswith("e033")
                 or cfg.teacher_version is not None
@@ -79,6 +107,7 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "meiji_version",
             "meiji_mix",
             "teacher_version",
+            "allmatch_version",
             "floor_weight",
             "updates",
         }:
@@ -96,17 +125,22 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
         floor = general or name.startswith("e029-vjepa-comb-web")
         web = floor or name == "e026-vjepa-web"
         meiji = "meiji" in name  # the name says which data a checkpoint has seen
+        allmatch = "allmatch" in name
         if (
             web != ("web_version" in overrides)
             or meiji != ("meiji_version" in overrides)
-            or (web or meiji) != ("updates" in overrides)
+            or allmatch != ("allmatch_version" in overrides)
+            or (web or meiji or allmatch) != ("updates" in overrides)
         ):
-            raise ValueError("Unexpected Web or Meiji clips, or extended updates")
+            raise ValueError("Unexpected Web, Meiji or other matches, or updates")
         if floor != ("floor_weight" in overrides):
             raise ValueError("Only E029 and E030 Web mixtures must penalize the floor")
-        hides = general or "detection_dropout" in E033.get(name.removesuffix("-43"), {})
+        stem = name.removesuffix("-43")
+        hides = general or "detection_dropout" in E033.get(E034.get(stem, stem), {})
         if hides != ("detection_dropout" in overrides):
-            raise ValueError("Only E030 general and E033 m and ms must hide detections")
+            raise ValueError(
+                "Only E030 general, E033 m and ms and E034 c must hide detections"
+            )
         dimensions = doc["sizes"][size] if size is not None else {}
         if size is not None and dimensions.keys() != {"width", "heads", "layers"}:
             raise ValueError("Only model dimensions can change with size")
@@ -122,12 +156,15 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
         )
         if (result[name].train_clips is not None) != (name == "e019-vjepa-half"):
             raise ValueError("Only E019 must select the half training split")
-        rays = ("e027-", "e029-", "e030-", "e031-", "e033-")
+        rays = ("e027-", "e029-", "e030-", "e031-", "e033-", "e034-")
         if result[name].ball_ray != name.startswith(rays):
-            raise ValueError("Only E027, E029 to E031 and E033 must enable ball rays")
+            raise ValueError(
+                "Only E027, E029 to E031, E033 and E034 must enable ball rays"
+            )
         if (result[name].ball_ray_origin == "closest") != name.startswith("e030-"):
             raise ValueError("Only E030 must use the closest point of the ray")
         if result[name].ball_version != BALL_VERSIONS.get(name):
             raise ValueError("Unexpected ball_version for experiment")
     check_e033(result)
+    check_e034(result)
     return result

@@ -132,6 +132,10 @@ def _run(resources: ExitStack) -> None:
     jobs = parse_jobs(args.experiments, args.stage)
     if args.stage == "time-group" and (len(jobs) != 1 or jobs[0].run):
         parser.error("time-group requires a single fresh experiment")
+    configs = experiments()
+    allmatch = {configs[job.name].allmatch_version is not None for job in jobs}
+    if len(allmatch) != 1:
+        parser.error("Runs on all matches need a group of their own")
     # A resident producer holds a CUDA context even with a single consumer.
     if args.parallel >= 2 or placement in ("gpu", "pinned"):
         require_shared_gpu(parser)
@@ -195,7 +199,6 @@ def _run(resources: ExitStack) -> None:
         stage=args.stage, parallel=args.parallel, runs=statuses, failed=failed
     )
     if prepared:
-        configs = experiments()
         report["feature_placement"] = placement
         report["feature_data"] = {
             "+".join(
@@ -231,7 +234,11 @@ def _run(resources: ExitStack) -> None:
             except (OSError, subprocess.CalledProcessError) as exc:
                 print(f"Failed to publish {path.name}: {exc}", file=sys.stderr)
         raise SystemExit(1)
-    if stage == "evaluate":
+    if stage == "evaluate" and allmatch == {True}:
+        from ..allmatch.score import compare as compare_allmatch
+
+        save_json(compare_allmatch(successful), output / "paired.json")
+    elif stage == "evaluate":
         from ..evaluation.compare import compare
 
         save_json(compare(successful), output / "paired.json")

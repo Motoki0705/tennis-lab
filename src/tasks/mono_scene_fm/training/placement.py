@@ -24,6 +24,7 @@ from ..features.paths import feature_directory
 from ..multiview.data import load_meiji, mix_meiji
 from ..web.data import VerifiedWeb, load_web
 from .data import Dataset, VerifiedDataset, verify_dataset
+from .disk import Staging
 from .pinned import SharedRegion, budget, register, share_train
 
 
@@ -63,6 +64,9 @@ class PreparedData:
     web_region: SharedRegion | None = None
     meiji: VerifiedDataset | None = None
     meiji_region: SharedRegion | None = None
+    # Some train grids stay on the local disk: what they are, and the largest of them.
+    disk: Row | None = None
+    staging_elements: int = 0
 
     def open(self) -> Dataset:
         if self.region is not None:
@@ -84,6 +88,9 @@ class PreparedData:
                 register(storage, device)
             )
             data = replace(self.verified.open(storage), resident=False, pinned=True)
+            if self.staging_elements:
+                staging = Staging(self.staging_elements, pin=device.type == "cuda")
+                data = replace(data, staging=staging)
             if self.meiji is not None:
                 assert self.meiji_region is not None
                 grids = self.meiji_region.tensor()
@@ -126,6 +133,7 @@ class PreparedData:
                 prepare_seconds=self.seconds,
                 parent_register_seconds=self.parent_register_seconds,
                 memory_plan=self.memory_plan,
+                **({"disk": self.disk} if self.disk is not None else {}),
             )
         return dict(
             feature_placement="gpu"
@@ -153,6 +161,16 @@ def prepare_group(
     if placement not in ("gpu", "host", "pinned"):
         raise ValueError("Specify gpu, pinned or host for training features")
     configs = experiments()
+    if any(configs[name].allmatch_version for name in names):
+        from ..allmatch.placement import prepare_allmatch
+
+        return prepare_allmatch(
+            {name: configs[name] for name in names},
+            teacher,
+            placement,
+            parallel=parallel,
+            resources=resources,
+        )
     # One group reads one teacher directory, so the caches below need no version.
     (teacher_version, *others) = {configs[name].teacher_version for name in names}
     if others or teacher_version not in (None, teacher):

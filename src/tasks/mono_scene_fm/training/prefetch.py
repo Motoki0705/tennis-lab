@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import replace
 from itertools import chain
 from typing import TypeAlias
@@ -12,8 +13,10 @@ from typing import TypeAlias
 import torch
 from torch import Tensor
 
+from ..features.inputs import Row
 from ..models.transformer import FeatureGrid
 from .data import Example
+from .disk import DiskGrid, Read, ReadAhead, Staging
 from .web_2d import WebExample
 
 Sample: TypeAlias = Example | WebExample
@@ -61,14 +64,28 @@ def prefetch(
             yield sample, waited, sum(t.nbytes for t in streams(sample.features))
 
 
+def disk_grids(examples: Sequence[Sample]) -> list[DiskGrid | None]:
+    return [e.disk if isinstance(e, Example) else None for e in examples]
+
+
 def pinned_prefetch(
-    examples: Sequence[Sample], indices: Iterable[int], device: torch.device
-) -> Iterator[tuple[Sample, float, float, int]]:
-    """Queue k+1 while the caller computes k. It must finish k before advancing."""
+    examples: Sequence[Sample],
+    indices: Iterable[int],
+    device: torch.device,
+    staging: Staging | None = None,
+) -> Iterator[tuple[Sample, float, float, int, Row]]:
+    """Queue k+1 while the caller computes k. It must finish k before advancing.
+
+    Examples with a ``disk`` grid pass through ``staging``. If the disk is late, only the
+    copy of that example starts late: nothing is taken from elsewhere or in another order.
+    """
     order = iter(indices)
     first = next(order, None)
     if first is None:
         return
+    grids = disk_grids(examples)
+    if any(grids) and staging is None:
+        raise ValueError("Grids on disk need the staging buffers of this process")
     sources = []
     for example in examples:
         grid = example.features
@@ -90,15 +107,12 @@ def pinned_prefetch(
         copy.wait_stream(torch.cuda.current_stream(device))
         slots.record_stream(copy)
 
-    def enqueue(index: int, slot: int) -> tuple[Sample, Callable[[], float]]:
-        src = sources[index]
-        dst = slots[slot, : src.numel()].view_as(src)
-        sample = replace(examples[index], features=dst)
+    def transfer(src: Tensor, dst: Tensor) -> Callable[[], float]:
         if copy is None:
             tic = time.monotonic()
             dst.copy_(src)
             elapsed = time.monotonic() - tic
-            return sample, lambda: elapsed
+            return lambda: elapsed
 
         begin = torch.cuda.Event(enable_timing=True)
         done = torch.cuda.Event(enable_timing=True)
@@ -111,15 +125,50 @@ def pinned_prefetch(
             done.synchronize()
             return float(begin.elapsed_time(done)) / 1000
 
-        return sample, finish
+        return finish
 
-    pending = enqueue(first, 0)
-    for turn, later in enumerate(chain(order, [None])):
-        sample, finish = pending
-        start = time.monotonic()
-        seconds = finish()
-        waited = time.monotonic() - start
-        if later is not None:
-            pending = enqueue(later, (turn + 1) % 2)
-        assert isinstance(sample.features, Tensor)
-        yield sample, waited, seconds, sample.features.nbytes
+    def enqueue(
+        step: tuple[int, Read | None], slot: int
+    ) -> tuple[Sample, Callable[[], tuple[float, Row]]]:
+        index, read = step
+        src = sources[index]
+        dst = slots[slot, : src.numel()].view_as(src)
+        sample = replace(examples[index], features=dst)
+        if read is None:
+            finish = transfer(src, dst)
+            return sample, lambda: (finish(), {})
+        assert ahead is not None
+        reader = ahead
+        early = reader.receive(read) if read.done() else None
+        started = None if early is None else transfer(early[0], dst)
+
+        def arrive() -> tuple[float, Row]:
+            if early is not None and started is not None:
+                seconds, info = started(), early[1]
+            else:
+                staged, info = reader.receive(read)
+                seconds = transfer(staged, dst)()
+            reader.release(read)
+            return seconds, info
+
+        return sample, arrive
+
+    with ExitStack() as stack:
+        ahead: ReadAhead | None = None
+        steps: Iterator[tuple[int, Read | None]]
+        steps = ((index, None) for index in chain([first], order))
+        if staging is not None and any(grids):
+            ahead = stack.enter_context(
+                ReadAhead(staging, grids, chain([first], order))
+            )
+            steps = iter(ahead.take, None)
+        pending = enqueue(next(steps), 0)
+        for turn, later in enumerate(chain(steps, [None])):
+            sample, finish = pending
+            start = time.monotonic()
+            seconds, info = finish()
+            waited = time.monotonic() - start
+            if later is not None:
+                pending = enqueue(later, (turn + 1) % 2)
+            assert isinstance(sample.features, Tensor)
+            yield sample, waited, seconds, sample.features.nbytes, info

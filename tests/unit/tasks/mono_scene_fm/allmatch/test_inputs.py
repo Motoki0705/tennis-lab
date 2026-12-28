@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from src.tasks.mono_scene_fm.allmatch.inputs import convert, of_part
+from src.tasks.mono_scene_fm.allmatch.inputs import AllMatchInputs, convert, of_part
 
 
 def adopted(clip: str, role: str) -> dict[str, Any]:
@@ -77,3 +77,30 @@ def test_other_matches_and_empty_shares_are_refused(part: str) -> None:
     rows = [dict(clip=f"{part[:9]}-clip_000", camera="cam0", num_frames=10)]
     with pytest.raises(ValueError, match="Expected one of|no clips"):
         of_part(rows, part)
+
+
+def source_of(*clips: str) -> AllMatchInputs:
+    source = AllMatchInputs.__new__(AllMatchInputs)
+    source.rows = [dict(clip=clip, file=f"{clip}-cam0.npz") for clip in clips]
+    return source
+
+
+def test_only_listed_recordings_can_be_chosen() -> None:
+    source = source_of("match_001-clip_000", "video_000-clip_001", "match_004-clip_001")
+    found = source.select(["match_004", "match_001-clip_000"])
+    assert [r["clip"] for r in found] == ["match_001-clip_000", "match_004-clip_001"]
+    # Practice, a test clip of match_001, a typing error, and nothing at all.
+    for names in (["match_008"], ["match_001", "match_001-clip_003"], ["match_1"], []):
+        with pytest.raises(ValueError, match="test clips of match_001 stay closed"):
+            source.select(names)
+
+
+def test_all_views_or_none() -> None:
+    source = source_of("match_002-clip_000", "match_002-clip_001")
+    names = [r["file"] for r in source.rows]
+    source.require(names, "teacher")
+    with pytest.raises(ValueError, match="teacher: 1 of 2 .* match_002-clip_001-cam0"):
+        source.require(names[:1], "teacher")
+    for other in (names[::-1], [*names, "match_008-clip_000-cam0.npz"]):
+        with pytest.raises(ValueError, match="other views, or another order"):
+            source.require(other, "teacher")

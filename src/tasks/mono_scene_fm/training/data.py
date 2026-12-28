@@ -24,6 +24,7 @@ from ..generate_dataset.inputs import CAMERAS, Arrays
 from ..models.state import Scene, Statistics
 from ..models.transformer import FeatureGrid, PlayerSlots
 from ..skeleton.store import MANIFEST_SHA, Skeleton, SkeletonStore
+from .disk import DiskGrid, Staging
 from .features import GridFile, Stream
 from .temporal import train_rms
 
@@ -55,6 +56,8 @@ class Example:
         None  # F,4: u, v, score, valid, including off-play frames
     )
     player_slots: PlayerSlots | None = None  # None: all four slots hold a player
+    # Updates read this grid from the local disk, see ``disk``. ``features`` maps it.
+    disk: DiskGrid | None = None
 
     @property
     def name(self) -> str:
@@ -287,6 +290,8 @@ class Dataset:
     # Optimizer draws only: three-camera examples, beside those of ``train``.
     meiji_train: tuple[Example, ...] = ()
     stats: Statistics | None = None
+    # The buffers of this process for the examples with a grid on disk.
+    staging: Staging | None = None
 
     def update_examples(self, cfg: FlowConfig) -> list[Example]:
         """Restrict optimizer draws only. All train rows still define the statistics."""
@@ -319,10 +324,14 @@ class Dataset:
             raise ValueError("Unexpected feature versions")
         if cfg.skeleton != ("skeleton_sha256" in self.identity):
             raise ValueError("Skeleton configuration and dataset differ")
+        allmatch = self.identity.get("allmatch_version")
+        if cfg.allmatch_version != allmatch:
+            raise ValueError("All-match configuration and dataset differ")
         if (
             cfg.ball_2d != ("ball_sha256" in self.identity)
             or cfg.ball_version != self.identity.get("ball_version")
             or cfg.ball_2d
+            and allmatch is None
             and self.identity["ball_sha256"] != manifest_sha(cfg.ball_version)
         ):
             raise ValueError("Ball configuration and dataset differ")
@@ -355,6 +364,7 @@ class VerifiedExample:
     teacher: Arrays
     files: tuple[GridFile, ...]
     player_slots: PlayerSlots | None = None
+    disk: DiskGrid | None = None  # stays on the local disk, also in pinned training
 
     def open(self, resident: torch.Tensor | None = None) -> Example:
         features: FeatureGrid
@@ -369,6 +379,7 @@ class VerifiedExample:
             self.teacher,
             features,
             player_slots=self.player_slots,
+            disk=self.disk,
         )
 
 
@@ -396,10 +407,14 @@ class VerifiedDataset:
             identity.pop("ball_version", None)
         return replace(self, balls=balls, identity=identity)
 
+    def in_memory(self) -> list[VerifiedExample]:
+        """The train examples whose grids are in the storage given to ``open``."""
+        return [e for e in self.train if e.disk is None]
+
     def train_sizes(self) -> list[int]:
         if not self.train or any(len(e.files) != 1 for e in self.train):
             raise ValueError("Resident training requires a single stream")
-        return [torch.Size(e.files[0].shape).numel() for e in self.train]
+        return [torch.Size(e.files[0].shape).numel() for e in self.in_memory()]
 
     def open(self, storage: torch.Tensor | None = None) -> Dataset:
         if storage is None:
@@ -407,10 +422,9 @@ class VerifiedDataset:
         else:
             if storage.dtype != torch.bfloat16 or storage.ndim != 1:
                 raise ValueError("Expected flat BF16 train storage")
-            sizes = self.train_sizes()
+            views = iter(storage.split(self.train_sizes()))
             train = [
-                e.open(view)
-                for e, view in zip(self.train, storage.split(sizes), strict=True)
+                e.open(next(views) if e.disk is None else None) for e in self.train
             ]
         val = [e.open() for e in self.val]
         if self.poses is not None:

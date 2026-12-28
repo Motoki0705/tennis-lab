@@ -16,6 +16,7 @@ from ..configuration.flow import FlowConfig
 from ..features.inputs import Row, VideoInputs
 from ..models.state import Statistics
 from .data import S2_KEYS, Dataset, Example, statistics
+from .disk import reading
 from .runner import Updater, example_index, network, updates, weights_finite
 
 PAIRS = 20
@@ -179,12 +180,17 @@ def time_pinned_epoch(
     def order(steps: Iterable[int]) -> Iterator[int]:
         return (example_index(i, sizes, cfg.meiji_mix, cfg.seed) for i in steps)
 
-    initial = list(updates(updater, pool, order(range(n, n + skip)), pinned=True))
+    def run(steps: Iterable[int]) -> list[Row]:
+        return list(
+            updates(updater, pool, order(steps), pinned=True, staging=data.staging)
+        )
+
+    initial = run(range(n, n + skip))
     # Start a fresh pipeline at the barrier so no measured copy runs before it.
     if ready is not None:
         ready()
     start = time.monotonic()
-    rows = list(updates(updater, pool, order(range(n)), pinned=True))
+    rows = run(range(n))
     end = time.monotonic()
     if not weights_finite(model):
         raise FloatingPointError(f"Weights non-finite after {rows[-1]['name']}")
@@ -212,6 +218,7 @@ def time_pinned_epoch(
         prefetch_wait_seconds=math.fsum(r["prefetch_wait_seconds"] for r in rows),
         transfer_gb_per_s=size / (1e9 * copied) if copied else None,
         effective_gb_per_s=size / (1e9 * elapsed),
+        **({"disk": reading(rows)} if data.staging is not None else {}),
         predicted_epoch_seconds=elapsed,
         predicted_update_seconds=elapsed / n,
         updates_in_8h=math.floor(8 * 3600 * n / elapsed),

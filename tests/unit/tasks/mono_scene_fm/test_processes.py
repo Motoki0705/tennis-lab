@@ -30,12 +30,12 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     all_configs = experiments()
-    assert len(all_configs) == 93
+    assert len(all_configs) == 97
     configs = {
         k: v
         for k, v in all_configs.items()
         if k[:4]
-        not in {"e020", *(f"e0{n}" for n in (22, 23, 24, 26, 27, 29, 30, 31, 33))}
+        not in {"e020", *(f"e0{n}" for n in (22, 23, 24, 26, 27, 29, 30, 31, 33, 34))}
     }
     assert len(configs) == 65
     previous = {k: v.model_dump(mode="json") for k, v in configs.items()}
@@ -86,7 +86,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     earlier = {
         k: v.model_dump(mode="json")
         for k, v in all_configs.items()
-        if not k.startswith(("e030", "e031", "e033"))
+        if not k.startswith(("e030", "e031", "e033", "e034"))
     }
     # All 75 settings, recorded before the E030 fields existed.
     assert hashlib.sha256(json.dumps(earlier, sort_keys=True).encode()).hexdigest() == (
@@ -298,7 +298,9 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
 
 
 def test_settings_before_e033_serialize_to_the_same_bytes() -> None:
-    saved = {k: v for k, v in experiments().items() if not k.startswith("e033")}
+    saved = {
+        k: v for k, v in experiments().items() if not k.startswith(("e033", "e034"))
+    }
     for name in ("fm_d384_l6", "fm_smoke"):
         raw = (CONFIGS / f"{name}.json").read_bytes()
         saved[name] = FlowConfig.model_validate_json(raw)

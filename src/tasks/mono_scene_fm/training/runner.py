@@ -24,6 +24,7 @@ from ..inference.euler import generate
 from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from .data import Dataset, Example, statistics
+from .disk import Staging, reading
 from .objective import flow_loss
 from .occlusion import detection_counts, draw_hidden
 from .prefetch import pinned_prefetch, prefetch
@@ -350,10 +351,11 @@ def updates(
     *,
     resident: bool = False,
     pinned: bool = False,
+    staging: Staging | None = None,
 ) -> Iterator[Row]:
     if pinned:
-        for sample, waited, copied, size in pinned_prefetch(
-            examples, order, updater.rng.device
+        for sample, waited, copied, size, disk in pinned_prefetch(
+            examples, order, updater.rng.device, staging
         ):
             row = updater.step(sample, overlap=True)
             row.update(
@@ -362,6 +364,7 @@ def updates(
                 transfer_gb_per_s=size / (1e9 * copied) if copied else None,
                 prefetch_wait_seconds=waited,
                 seconds=row["seconds"] + waited,
+                **disk,
             )
             yield row
         return
@@ -470,9 +473,17 @@ def train(
     io_wait = 0.0
     byte_count = 0
     transfer_time = 0.0
+    from_disk: list[Row] = []
     for row in updates(
-        updater, pool, order, resident=data.resident, pinned=data.pinned
+        updater,
+        pool,
+        order,
+        resident=data.resident,
+        pinned=data.pinned,
+        staging=data.staging,
     ):
+        if "disk_bytes" in row:
+            from_disk.append({k: v for k, v in row.items() if k.startswith("disk_")})
         transfer_time += row.get("transfer_seconds", 0.0)
         io_wait += row.get("prefetch_wait_seconds", 0.0)
         byte_count += row.get("feature_bytes", 0)
@@ -568,6 +579,7 @@ def train(
             if data.pinned
             else {}
         ),
+        **({"disk": reading(from_disk)} if data.staging is not None else {}),
         parameters=sum(p.numel() for p in model.parameters()),
         checkpoint_sha256=file_sha256(root / LAST),
     )

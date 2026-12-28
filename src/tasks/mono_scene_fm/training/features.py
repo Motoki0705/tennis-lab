@@ -48,6 +48,15 @@ class GridFile:
         return grid
 
 
+@dataclass(frozen=True)
+class FeatureFile:
+    """A grid whose place is known. Nobody has checked its bytes yet."""
+
+    path: Path
+    shape: tuple[int, ...]
+    sha256: str
+
+
 class Stream:
     def __init__(
         self,
@@ -140,9 +149,8 @@ class Stream:
             self.manifest_sha = file_sha256(path)
             self.records = {example_key(r): r for r in doc["examples"]}
 
-    def verify(self, row: Row, table: Arrays) -> GridFile:
-        key = example_key(row)
-        expected = metadata(row, table, self.identity, self.inputs_sha)
+    def _expected(self, row: Row, table: Arrays) -> Row:
+        expected: Row = metadata(row, table, self.identity, self.inputs_sha)
         expected["shape"] = self.spec.shape(row["frames"])
         stride = self.spec.frame_stride
         k = np.arange(row["frames"])
@@ -155,35 +163,52 @@ class Stream:
         if stride == 2 and not np.array_equal(table["patch_center_s"], centers):
             raise ValueError("Feature centers disagree with the output timeline")
         expected["patch_center_s"] = centers.tolist()
-        path = self.root / key / "features.safetensors"
-        stamp = file_identity(path)
+        return expected
+
+    def find(self, row: Row, table: Arrays) -> FeatureFile:
+        """Everything about the grid of an encoder but its bytes.
+
+        Encoder records have no text token IDs. Check the shared store fields and
+        hashes independently of tokenizer-specific diagnostics.
+        """
         if self.spec.kind == "lm":
-            record = check_example(self.root, expected)
-            if not self.smoke and self.records[key] != record:
-                raise ValueError(f"{key}: feature record mismatch")
-        else:
-            # Encoder records have no text token IDs. Check the shared store
-            # fields and hashes independently of tokenizer-specific diagnostics.
-            directory = self.root / key
-            sha = sha256_value((directory / "meta.sha256").read_text().strip(), key)
-            meta = FileRef(directory / "meta.json", sha).read_json()
-            if any(meta.get(k) != v for k, v in expected.items()):
-                raise ValueError(f"{key}: incompatible encoder metadata")
-            path = FileRef(directory / "features.safetensors", meta["sha256"]).verify()
-            record = dict(
-                clip=row["clip"],
-                camera=row["camera"],
-                split=row["split"],
-                file=f"{key}/{path.name}",
-                meta=f"{key}/meta.json",
-                meta_sha256=sha,
-                shape=expected["shape"],
-                sha256=meta["sha256"],
-            )
-            if not self.smoke and any(
-                self.records[key].get(k) != v for k, v in record.items()
-            ):
-                raise ValueError(f"{key}: encoder record mismatch")
+            raise ValueError("The tokens of an LM are checked together with its grid")
+        key = example_key(row)
+        expected = self._expected(row, table)
+        directory = self.root / key
+        sha = sha256_value((directory / "meta.sha256").read_text().strip(), key)
+        meta = FileRef(directory / "meta.json", sha).read_json()
+        if any(meta.get(k) != v for k, v in expected.items()):
+            raise ValueError(f"{key}: incompatible encoder metadata")
+        path = directory / "features.safetensors"
+        record = dict(
+            clip=row["clip"],
+            camera=row["camera"],
+            split=row["split"],
+            file=f"{key}/{path.name}",
+            meta=f"{key}/meta.json",
+            meta_sha256=sha,
+            shape=expected["shape"],
+            sha256=meta["sha256"],
+        )
+        if not self.smoke and any(
+            self.records[key].get(k) != v for k, v in record.items()
+        ):
+            raise ValueError(f"{key}: encoder record mismatch")
+        self.checked[key] = sha
+        return FeatureFile(path, tuple(expected["shape"]), meta["sha256"])
+
+    def verify(self, row: Row, table: Arrays) -> GridFile:
+        key = example_key(row)
+        stamp = file_identity(self.root / key / "features.safetensors")
+        if self.spec.kind != "lm":
+            found = self.find(row, table)
+            FileRef(found.path, found.sha256).verify()
+            return GridFile(found.path, found.shape, stamp)
+        expected = self._expected(row, table)
+        record = check_example(self.root, expected)
+        if not self.smoke and self.records[key] != record:
+            raise ValueError(f"{key}: feature record mismatch")
         self.checked[key] = record["meta_sha256"]
         return GridFile(self.root / record["file"], tuple(expected["shape"]), stamp)
 

@@ -125,6 +125,13 @@ class FlowConfig(BaseModel):
         default=None, exclude_if=lambda v: v is None
     )
 
+    # E034: train on match_001 to match_005 and match_007, all with their adopted 3D
+    # teachers. ``features`` names the version of match_001: the others have the same
+    # encoder. None is match_001 alone.
+    allmatch_version: Literal["allmatch-fm-v1"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+
     # E029: one-sided penalty on Web predictions below the court, per metre.
     floor_weight: float = Field(default=0.0, ge=0, exclude_if=lambda v: v == 0)
 
@@ -218,6 +225,19 @@ class FlowConfig(BaseModel):
             self.purpose != "production" or not self.ball_2d or len(self.features) != 1
         ):
             raise ValueError("Three-camera clips require detections and one stream")
+        if self.allmatch_version is not None and (
+            self.purpose != "production"
+            or not self.ball_2d
+            or self.ball_version is not None
+            or len(self.features) != 1
+            or self.features[0].backbone != "vjepa21_vitg16"
+            or self.temporal_weight
+            or self.train_clips is not None
+            or any((self.teacher_version, self.meiji_version, self.web_version))
+        ):
+            raise ValueError(
+                "All matches need the i935 ball, one V-JEPA stream and no other teacher"
+            )
         if self.floor_weight and self.web_version is None:
             raise ValueError("The floor penalty applies to Web clips only")
         if self.ball_version is not None and not self.ball_2d:

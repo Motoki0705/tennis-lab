@@ -133,6 +133,16 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
             True,
         ),
         (
+            "train-group allmatch-v1 2 --feature-placement pinned "
+            "e034-allmatch-b e034-allmatch-c e034-allmatch-b-43 e034-allmatch-c-43",
+            True,
+        ),
+        (
+            "evaluate-group allmatch-v1 1 e034-allmatch-b@20261228T015100Z-00ff "
+            "e034-allmatch-c@20261228T015100Z-00ff",
+            False,
+        ),
+        (
             "evaluate-group match001-v1 2 --web-val "
             "e013-vjepa-fm@20261223T015100Z-00ff e026-vjepa-web@20261225T015100Z-00ff",
             True,
@@ -210,3 +220,30 @@ def test_training_on_another_teacher_version_is_rejected_before_submission(
         timeout=5,
     )
     assert result.returncode == 2 and "teacher_version" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        # Three processes leave too little RAM, and only pinned grids can stay on disk.
+        "train-group allmatch-v1 3 --feature-placement pinned e034-allmatch-b",
+        "train-group allmatch-v1 1 --feature-placement gpu e034-allmatch-b",
+        "train-group match001-v1 1 --feature-placement pinned e034-allmatch-b",
+        "train-group allmatch-v1 1 --feature-placement pinned e029-vjepa-comb",
+        "train-group allmatch-v1 2 --feature-placement pinned e034-allmatch-b e033-b",
+        "evaluate-group match001-v1 1 e034-allmatch-b@20261228T015100Z-00ff",
+        "evaluate-group allmatch-v1 1 e033-b@20261228T015100Z-00ff",
+    ],
+)
+def test_all_matches_need_their_own_data_and_placement(arguments: str) -> None:
+    command = ["bash", ENTRY, "plan", *arguments.split()]
+    result = subprocess.run(command, cwd=REPO, capture_output=True, timeout=5)
+    assert result.returncode == 2 and not result.stdout
+
+
+def test_timing_all_matches_asks_for_time_to_read_them() -> None:
+    placed = "2 --feature-placement pinned e034-allmatch-b"
+    command = ["bash", ENTRY, "plan", "time-group", "allmatch-v1", *placed.split()]
+    options = shlex.split(subprocess.check_output(command, cwd=REPO, text=True))
+    assert options[options.index("--wall-minutes") + 1] == "90"
+    assert options[options.index("--cpus") + 1] == "1"

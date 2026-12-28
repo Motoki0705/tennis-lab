@@ -67,8 +67,12 @@ NEW = ("match_002", "match_003", "match_006", "match_007")
 PART = re.compile(r"(match_\d{3})(?:-([1-9])of([2-9]))?")
 
 
+def recording_of(clip: str) -> str:
+    return clip.split("-")[0]
+
+
 def match_of(clip: str) -> str:
-    name = clip.split("-")[0]
+    name = recording_of(clip)
     return RECORDINGS.get(name, name)
 
 
@@ -145,6 +149,30 @@ class AllMatchInputs:
             raise ValueError("Incompatible inputs of all matches")
         if part is not None:
             self.rows = of_part(self.rows, part)
+
+    def select(self, names: Iterable[str]) -> list[Row]:
+        """The rows of recordings (``video_000``) or clips, in the order of the inputs."""
+        names = set(names)
+        found = [r for r in self.rows if {r["clip"], recording_of(r["clip"])} & names]
+        known = {r["clip"] for r in found} | {recording_of(r["clip"]) for r in found}
+        if not names or names - known:
+            raise ValueError(
+                f"{sorted(names - known)}: not for training or scoring here. match_008 "
+                "is practice, and the test clips of match_001 stay closed"
+            )
+        return found
+
+    def require(self, files: Iterable[str], what: str) -> None:
+        """Every view, in this order. Anything less stops before the first update."""
+        expected, files = [r["file"] for r in self.rows], list(files)
+        missing = [name for name in expected if name not in set(files)]
+        if missing:
+            raise ValueError(
+                f"{what}: {len(missing)} of {len(expected)} views are missing, "
+                f"first {missing[0]}"
+            )
+        if files != expected:
+            raise ValueError(f"{what}: other views, or another order")
 
     def video(self, row: Row) -> FileRef:
         if self.videos is None:
