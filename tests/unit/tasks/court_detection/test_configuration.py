@@ -452,6 +452,7 @@ def test_court_loss_presets_are_explicit() -> None:
     assert {path.name for path in loss_configs.glob("*.yaml")} == {
         "default.yaml",
         "pose.yaml",
+        "flow_pose.yaml",
     }
 
 

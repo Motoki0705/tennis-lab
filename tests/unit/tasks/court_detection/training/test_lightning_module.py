@@ -233,6 +233,7 @@ def test_after_backward_uses_hierarchical_dense_heads(
         parameter.grad = torch.ones_like(parameter)
     module.model = model
     module.consistency_instrumented = True
+    module.flow_smoke = False
     module._matrix_manifest_path = None
     logged: dict[str, float] = {}
 

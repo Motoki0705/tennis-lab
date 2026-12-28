@@ -1278,6 +1278,34 @@ class CourtDenseHeadConfig:
         )
 
 
+CourtFeedback: TypeAlias = Literal["kp", "line", "dual", "none", "calibration"]
+
+
+@dataclass(frozen=True, slots=True)
+class CourtFlowConfig:
+    """Discrete time grid and visual feedback for the rectified flow model."""
+
+    feedback: CourtFeedback
+    steps: int
+    seed: int
+
+    @classmethod
+    def from_mapping(cls, value: object) -> CourtFlowConfig:
+        path = "model.flow"
+        mapping = as_config_mapping(value, path=path)
+        _exact(mapping, {"feedback", "steps", "seed"}, path=path)
+        feedback = _string(mapping, "feedback", path=path)
+        steps = _integer(mapping, "steps", path=path)
+        seed = _integer(mapping, "seed", path=path)
+        if feedback not in ("kp", "line", "dual", "none", "calibration"):
+            raise SemanticConfigurationError(f"Unknown Court feedback: {feedback!r}.")
+        if steps < 2 or seed < 0:
+            raise SemanticConfigurationError(
+                "Court flow needs >=2 steps and a nonnegative seed."
+            )
+        return cls(cast(CourtFeedback, feedback), steps, seed)
+
+
 @dataclass(frozen=True, slots=True)
 class CourtModelConfig:
     name: Literal["court_hierarchical"]
@@ -1286,6 +1314,7 @@ class CourtModelConfig:
     decoder: CourtDecoderConfig
     transformer_encoder: CourtTransformerEncoderConfig
     dense_head: CourtDenseHeadConfig
+    flow: CourtFlowConfig | None = None
 
     @classmethod
     def from_mapping(cls, value: object, *, resolver: PathResolver) -> CourtModelConfig:
@@ -1298,12 +1327,17 @@ class CourtModelConfig:
             "decoder",
             "dense_head",
         }
+        if "flow" in mapping:
+            expected.add("flow")
         _exact(mapping, expected, path="model")
         name = _string(mapping, "name", path="model")
         if name != "court_hierarchical":
             raise SemanticConfigurationError("model.name must be 'court_hierarchical'.")
         result = cls(
             name="court_hierarchical",
+            flow=CourtFlowConfig.from_mapping(mapping["flow"])
+            if "flow" in mapping
+            else None,
             in_channels=_integer(mapping, "in_channels", path="model"),
             encoder=CourtEncoderConfig.from_mapping(
                 require_config_mapping(mapping, "encoder", path="model"),
@@ -1872,6 +1906,19 @@ class CourtTrainingConfig:
                 "LoRA requires model.encoder.train_mode=frozen."
             )
         configured_targets = tuple(target.kind for target in data.processing.targets)
+        if model.flow is not None:
+            if set(configured_targets) != {"kp", "line"} or loss.pose.enabled != (
+                model.flow.feedback == "calibration"
+            ):
+                raise SemanticConfigurationError(
+                    "Court flow requires KP+LINE and pose supervision only for calibration feedback."
+                )
+            if shared.training.compile.enabled:
+                raise SemanticConfigurationError("Court flow requires eager training.")
+            if not data.augmentation.preserve_fx_fy:
+                raise SemanticConfigurationError(
+                    "Court flow requires pose_safe geometry."
+                )
         missing_loss_targets = set(configured_targets) - set(loss.dense_weights)
         if missing_loss_targets:
             raise SemanticConfigurationError(

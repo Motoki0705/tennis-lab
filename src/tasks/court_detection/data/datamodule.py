@@ -182,6 +182,13 @@ class CourtDetectionDataModule(LoaderRNGDataModule):
         dataset = self._require_dataset(self.train_dataset, stage="fit")
         if self._train_source_lengths is None:
             raise RuntimeError("Mixed Court train source lengths are unresolved.")
+        # Worker prefetch starts before Lightning refreshes current_epoch.
+        # At an epoch-end checkpoint, processed already counts the saved epoch.
+        start_epoch = (
+            self.trainer.fit_loop.epoch_progress.current.processed
+            if self.trainer is not None
+            else 0
+        )
         sampler = MixedSourceBatchSampler(
             self._train_source_lengths,
             {
@@ -189,6 +196,7 @@ class CourtDetectionDataModule(LoaderRNGDataModule):
                 for name in self._train_source_lengths
             },
             seed=self.seed,
+            start_epoch=start_epoch,
         )
         return DataLoader(
             dataset,

@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TypeAlias, cast
 
+import torch
+
 from src.tasks.base.model_io import BoundModelIO, bind_model_io
 from src.tasks.court_detection.configuration import (
     CourtLossConfig,
@@ -73,7 +75,16 @@ def build_court_inference_pair(
         pose_long_side=pose_long_side,
         patch_size=patch_size,
     )
-    model = CourtHierarchicalModel.from_config(model_config, target_bundle)
+    if model_config.flow is not None:
+        from src.tasks.court_detection.models.flow import CourtFlowModel
+
+        if loss_config.pose.enabled != (model_config.flow.feedback == "calibration"):
+            raise ValueError("Court flow pose output disagrees with feedback.")
+        # Keep the sampling and flow-noise streams aligned across view counts.
+        with torch.random.fork_rng(devices=[]):
+            model: CourtHierarchicalModel = CourtFlowModel(model_config, target_bundle)
+    else:
+        model = CourtHierarchicalModel.from_config(model_config, target_bundle)
     adapter = _build_adapter(spec, model_config=model_config, loss_config=loss_config)
     adapter.validate_model_pair(model)
     return cast(CourtDetectionBoundModelIO, bind_model_io(model, adapter))

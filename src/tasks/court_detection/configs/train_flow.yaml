@@ -1,0 +1,26 @@
+# Frozen DINOv3. Select model.flow.feedback and use loss=flow_pose for calibration.
+defaults:
+  - train
+  - override data/processing: kp_line
+  - override loss: default
+  - _self_
+
+data:
+  source:
+    scene_ids: [B00, B01, B02, B03]
+model:
+  flow:
+    feedback: ???
+    steps: 4
+    seed: 42
+training:
+  compile:
+    enabled: false
+  trainer:
+    enable_progress_bar: false
+    enable_model_summary: false
+    check_val_every_n_epoch: 2
+  checkpoint:
+    save_top_k: 1
+  qualitative_logging:
+    enabled: false

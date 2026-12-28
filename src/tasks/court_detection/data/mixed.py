@@ -225,6 +225,7 @@ class MixedSourceBatchSampler(Sampler[list[int]]):
         *,
         seed: int,
         shuffle: bool = True,
+        start_epoch: int = 0,
     ) -> None:
         if not source_lengths or set(source_lengths) != set(batch_counts):
             raise ValueError(
@@ -249,7 +250,9 @@ class MixedSourceBatchSampler(Sampler[list[int]]):
         self._num_batches = max(
             math.ceil(source_lengths[name] / batch_counts[name]) for name in names
         )
-        self._epoch = 0
+        if start_epoch < 0:
+            raise ValueError("The first mixed-source epoch must be nonnegative.")
+        self._epoch = start_epoch
 
     def __len__(self) -> int:
         return self._num_batches
