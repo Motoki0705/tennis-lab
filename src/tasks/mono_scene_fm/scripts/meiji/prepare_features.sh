@@ -14,6 +14,9 @@ else
     python_bin="$root/venv/bin/python"
     uv="$root/opt/bin/uv"
 fi
+# A failed step leaves nothing half-done behind.
+pending=
+trap '[[ -z $pending ]] || rm -rf -- "$pending"' EXIT
 verify_qwen_weights() {
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 HF_HUB_OFFLINE=1 \
         "$python_bin" -m src.tasks.mono_scene_fm.features.weight_check "$1" \
@@ -64,7 +67,6 @@ if [[ $1 == vjepab ]]; then
             "https://dl.fbaipublicfiles.com/vjepa2/$name"
         echo "$digest  $pending/$name" | sha256sum --quiet -c -
         mv -Tn "$pending/$name" "$cache/encoders/$name"
-        rmdir "$pending"
     fi
     echo "$digest  $cache/encoders/$name" | sha256sum --quiet -c -
     exit
@@ -77,16 +79,21 @@ if [[ $1 == nvdiffrast ]]; then
     revision=253ac4fcea7de5f396371124af597e6cc957bfae
     dest="$cache/nvdiffrast-0.4.0"
     if [[ ! -e "$dest" ]]; then
+        # The toolkit here is nvcc and cudart alone. As in bootstrap.sh, the headers that
+        # PyTorch includes from the math libraries are those of the locked NVIDIA wheels.
+        headers=$("$python_bin" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/nvidia/cu13/include
+        for header in cublas_v2.h cusolverDn.h cusparse.h; do
+            [[ -f "$headers/$header" ]] || { echo "Missing $headers/$header" >&2; exit 1; }
+        done
         pending=$(mktemp -d "$cache/.nvdiffrast-XXXXXXXX")
         git -C "$pending" init -q source
         git -C "$pending/source" fetch --depth 1 https://github.com/NVlabs/nvdiffrast.git "$revision"
         git -C "$pending/source" checkout -q --detach "$revision"
-        "$uv" pip install --python "$python_bin" --target "$pending/installed" --no-deps \
+        CPATH="$headers" "$uv" pip install --python "$python_bin" --target "$pending/installed" --no-deps \
             --no-build-isolation "$pending/source"
         cp "$pending/source/LICENSE.txt" "$pending/installed/nvdiffrast/LICENSE.txt"
         (cd "$pending/installed" && find . -type f ! -name installed.sha256 -print0 | sort -z | xargs -0 sha256sum > installed.sha256)
         mv -Tn "$pending/installed" "$dest"
-        rm -rf "$pending"
     fi
     (cd "$dest" && sha256sum --quiet -c installed.sha256)
     PYTHONPATH="$dest" "$python_bin" -c 'import nvdiffrast, nvdiffrast.torch; assert nvdiffrast.__version__ == "0.4.0"'
