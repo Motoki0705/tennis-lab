@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +16,7 @@ from src.tennis_scene.analytics.ingest.input_files import (
 )
 from src.utils.geometry.triangulation import PinholeCamera
 
-from ..ball.store import BallStore, manifest_sha
+from ..ball.store import DP_SHA, BallStore, manifest_sha
 from ..configuration.flow import FeatureSpec, FlowConfig
 from ..features.inputs import INPUT_SHA, Row, VideoInputs
 from ..features.store import example_key
@@ -27,6 +28,17 @@ from .features import GridFile, Stream
 from .temporal import train_rms
 
 S2_KEYS = {"clip_057-cam0", "clip_035-cam0"}
+# Both teachers of match_001 at the times that both support, with the same weights.
+COMMON_OLD = "m001-common-old-v1"
+COMMON_NEW = "m001-common-new-v1"
+CAMERA = ("K", "R", "t")
+# The 2D inputs of every run in the comparison. Only the camera and the 3D labels change:
+# the skeletons keep the player slots that were assigned with the reviewed calibration.
+FIXED_2D = dict(
+    skeleton_sha256=MANIFEST_SHA,
+    ball_sha256=manifest_sha(None),
+    post2_ball_sha256=DP_SHA,
+)
 
 
 @dataclass(frozen=True)
@@ -139,6 +151,131 @@ def read_teacher(teacher: Path, target: Row, row: Row, table: Arrays) -> Arrays:
     return t
 
 
+def camera_sha256(arrays: Arrays) -> str:
+    values = [np.ascontiguousarray(arrays[key], "<f8").tobytes() for key in CAMERA]
+    return sha256(b"".join(values)).hexdigest()
+
+
+def save_statistics(stats: Statistics, path: Path) -> Path:
+    np.savez(
+        path,
+        **{
+            f"{name}_{field}": value.numpy()
+            for name, scene in (("mean", stats.mean), ("std", stats.std))
+            for field, value in scene._asdict().items()
+        },
+    )
+    return path
+
+
+def read_statistics(path: Path) -> Statistics:
+    shapes = dict(ball=(3,), players=(4, 135), static=(4, 11))
+    with np.load(path, allow_pickle=False) as data:
+        arrays = dict(data)
+    if arrays.keys() != {f"{n}_{f}" for n in ("mean", "std") for f in shapes} or any(
+        value.shape != shapes[key.split("_")[1]]
+        or value.dtype != np.float32
+        or not np.isfinite(value).all()
+        or (key.startswith("std") and not (value > 0).all())
+        for key, value in arrays.items()
+    ):
+        raise ValueError(f"{path}: invalid statistics")
+    return Statistics(
+        *(
+            Scene(*(torch.from_numpy(arrays[f"{name}_{f}"]) for f in shapes))
+            for name in ("mean", "std")
+        )
+    )
+
+
+class CommonTeacher:
+    """One bundle of ``generate_dataset.common``: labels, their cameras, statistics."""
+
+    def __init__(self, directory: Path, version: str):
+        self.directory = directory.resolve(strict=True)
+        self.version = version
+        self.sha256 = str(file_sha256(self.directory / "manifest.json"))
+        self.doc = FileRef(self.directory / "manifest.json", self.sha256).read_json()
+        if (
+            version not in (COMMON_OLD, COMMON_NEW)
+            or self.doc["schema_version"] != 1
+            or self.doc["version"] != version
+            or self.doc["inputs_sha256"] != INPUT_SHA
+            or self.doc["fixed_2d"]["manifests"] != FIXED_2D
+            or self.doc["status"] not in ("provisional", "confirmed")
+        ):
+            raise ValueError(f"{directory}: expected the teacher {version}")
+        self.status: str = self.doc["status"]
+        self.records = {example_key(r): r for r in self.doc["examples"]}
+        self.statistics = read_statistics(
+            FileRef(
+                self.directory / "statistics.npz", self.doc["statistics_sha256"]
+            ).verify()
+        )
+
+    def _open(self, row: Row) -> tuple[Row, Path]:
+        record = self.records[example_key(row)]
+        if (
+            any(
+                record[k] != row[k]
+                for k in ("file", "frames", "split", "clip", "camera")
+            )
+            or record["input_sha256"] != row["sha256"]
+        ):
+            raise ValueError(f"{example_key(row)}: teacher of another input")
+        ref = FileRef.from_manifest(
+            self.directory, dict(path=record["file"], sha256=record["sha256"])
+        )
+        return record, ref.verify()
+
+    def camera(self, row: Row, table: Arrays) -> Arrays:
+        """The input of a view with the camera of this version. Reads no label."""
+        record, path = self._open(row)
+        with np.load(path, allow_pickle=False) as data:
+            camera = {key: data[key] for key in CAMERA}
+        if (
+            any(
+                camera[k].shape != table[k].shape or camera[k].dtype != table[k].dtype
+                for k in CAMERA
+            )
+            or camera_sha256(camera) != record["camera_sha256"]
+            or not np.allclose(camera["R"] @ camera["R"].T, np.eye(3), atol=1e-6)
+            # Every view looks from the near side, which is -Y.
+            or (camera["R"].T @ camera["t"])[1] <= 0
+            or self.version == COMMON_OLD
+            and any(not np.array_equal(camera[k], table[k]) for k in CAMERA)
+        ):
+            raise ValueError(f"{example_key(row)}: unexpected camera")
+        return {**table, **camera}
+
+    def read(self, row: Row, table: Arrays) -> Arrays:
+        record, path = self._open(row)
+        with np.load(path, allow_pickle=False) as data:
+            teacher = {key: data[key] for key in data.files if key not in CAMERA}
+        check_teacher(teacher, table, row, record)
+        spans = teacher["ball_intervals"]
+        time = teacher["cam0_frame"][teacher["ball_weight"] > 0, None]
+        inside = (time >= spans[:, 0]) & (time <= spans[:, 1])
+        if (
+            spans.tolist() != self.doc["intervals"][row["clip"]]
+            or not inside.any(1).all()
+            or record["located_players"] != teacher["player_pelvis_weight"].sum()
+        ):
+            raise ValueError(f"{example_key(row)}: other points in play or positions")
+        return teacher
+
+    def identity(self) -> Row:
+        return dict(
+            teacher=self.version,
+            teacher_version=self.version,
+            teacher_status=self.status,
+            test_only=False,
+            release=self.doc["sources"]["play"]["version"],
+            teacher_sha256=self.sha256,
+            statistics_sha256=self.doc["statistics_sha256"],
+        )
+
+
 @dataclass(frozen=True)
 class Dataset:
     train: list[Example]
@@ -149,6 +286,7 @@ class Dataset:
     pinned: bool = False
     # Optimizer draws only: three-camera examples, beside those of ``train``.
     meiji_train: tuple[Example, ...] = ()
+    stats: Statistics | None = None
 
     def update_examples(self, cfg: FlowConfig) -> list[Example]:
         """Restrict optimizer draws only. All train rows still define the statistics."""
@@ -190,6 +328,17 @@ class Dataset:
             raise ValueError("Ball configuration and dataset differ")
         if (cfg.web_version is not None) != ("web_2d" in self.identity):
             raise ValueError("Web configuration and dataset differ")
+        version = self.identity.get("teacher_version")
+        if cfg.teacher_version != version or (self.stats is None) != (version is None):
+            raise ValueError("Teacher configuration and dataset differ")
+        if (
+            version is not None
+            and cfg.purpose == "production"
+            and self.identity["teacher_status"] != "confirmed"
+        ):
+            raise ValueError("Production requires a confirmed teacher")
+        if self.stats is not None and cfg.temporal_weight:
+            raise ValueError("The given statistics have no temporal scale")
         meiji = self.identity.get("meiji_3d", {})
         if cfg.meiji_version != meiji.get("version") or bool(meiji) != bool(
             self.meiji_train
@@ -232,6 +381,7 @@ class VerifiedDataset:
 
     poses: torch.Tensor | None = None
     balls: torch.Tensor | None = None
+    stats: Statistics | None = None
 
     def with_ball(self, source: VideoInputs, version: str | None) -> VerifiedDataset:
         """Keep verified features, poses and labels. Bind the requested points separately."""
@@ -283,6 +433,7 @@ class VerifiedDataset:
             self.specs,
             resident=storage is not None
             or (self.poses is not None and self.poses.is_cuda),
+            stats=self.stats,
         )
 
 
@@ -297,6 +448,7 @@ def load_dataset(
     skeleton: bool = False,
     ball_2d: bool = False,
     ball_version: str | None = None,
+    teacher_version: str | None = None,
 ) -> Dataset:
     return verify_dataset(
         source,
@@ -308,6 +460,7 @@ def load_dataset(
         skeleton=skeleton,
         ball_2d=ball_2d,
         ball_version=ball_version,
+        teacher_version=teacher_version,
     ).open()
 
 
@@ -322,8 +475,12 @@ def verify_dataset(
     skeleton: bool = False,
     ball_2d: bool = False,
     ball_version: str | None = None,
+    teacher_version: str | None = None,
 ) -> VerifiedDataset:
-    """S2 may have only version.json and two verified examples, before 'all'."""
+    """S2 may have only version.json and two verified examples, before 'all'.
+
+    ``teacher_version`` names a common teacher, and ``teacher`` is then its directory.
+    """
     if ball_version is not None and not ball_2d:
         raise ValueError("Ball input version requires ball_2d")
     if ball_2d and not skeleton:
@@ -333,12 +490,19 @@ def verify_dataset(
             "A probe requires a single feature version and reviewed labels"
         )
     teacher = teacher.resolve(strict=True)
+    common = None
+    if teacher_version is not None:
+        if probe:
+            raise ValueError("A probe requires the reviewed labels")
+        common = CommonTeacher(teacher, teacher_version)
+        if not smoke and common.status != "confirmed":
+            raise ValueError("Training requires a confirmed teacher")
     label_path = teacher / "manifest.json"
     labels = json_object(label_path.read_bytes(), "teacher")
     roots = (features,) if isinstance(features, Path) else features
     if len(roots) != (len(specs) if skeleton else len(specs) or 1):
         raise ValueError("Feature directories must match the configured streams")
-    if (
+    if common is None and (
         labels["schema_version"] != 1
         or labels["inputs_sha256"] != INPUT_SHA
         or labels["status"] not in ("draft", "reviewed")
@@ -379,7 +543,11 @@ def verify_dataset(
         if smoke and key not in S2_KEYS:
             continue
         table = source.read(row)
-        t = read_teacher(teacher, targets[key], row, table)
+        if common is None:
+            t = read_teacher(teacher, targets[key], row, table)
+        else:
+            t = common.read(row, table)
+            table = common.camera(row, table)
         files = tuple(stream.verify(row, table) for stream in streams)
         splits[row["split"]].append(VerifiedExample(row, table, t, files))
 
@@ -399,16 +567,23 @@ def verify_dataset(
         )
     data = VerifiedDataset(
         poses=poses,
+        stats=None if common is None else common.statistics,
         **splits,
         specs=tuple(stream.spec for stream in streams) if specs else (),
         identity=dict(
             inputs_sha256=INPUT_SHA,
             **({"skeleton_sha256": MANIFEST_SHA} if skeleton else {}),
-            teacher=labels["version"],
-            teacher_status=labels["status"],
-            test_only=labels["test_only"],
-            release=labels["release_version"],
-            teacher_sha256=file_sha256(label_path),
+            **(
+                dict(
+                    teacher=labels["version"],
+                    teacher_status=labels["status"],
+                    test_only=labels["test_only"],
+                    release=labels["release_version"],
+                    teacher_sha256=file_sha256(label_path),
+                )
+                if common is None
+                else common.identity()
+            ),
             **(
                 streams[0].provenance()
                 if len(streams) == 1

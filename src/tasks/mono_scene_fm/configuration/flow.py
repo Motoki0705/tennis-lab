@@ -119,6 +119,12 @@ class FlowConfig(BaseModel):
         default=None, exclude_if=lambda v: v is None
     )
 
+    # E033: the version of the match_001 teacher over the times and masks that the
+    # old and the improved labels share. None is the original teacher.
+    teacher_version: Literal["m001-common-old-v1", "m001-common-new-v1"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+
     # E029: one-sided penalty on Web predictions below the court, per metre.
     floor_weight: float = Field(default=0.0, ge=0, exclude_if=lambda v: v == 0)
 
