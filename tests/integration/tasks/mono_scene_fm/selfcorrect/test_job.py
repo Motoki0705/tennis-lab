@@ -4,7 +4,6 @@ The versions, their readers, the check, the training and the evaluation are the 
 ones. Only the server, the GPU, the encoder with its renderer and the body are replaced.
 """
 
-import functools
 import json
 from contextlib import ExitStack
 from types import SimpleNamespace
@@ -23,13 +22,13 @@ from src.tasks.mono_scene_fm.redraw.film import Film, Frames
 from src.tasks.mono_scene_fm.redraw.flip import MirroredInputs
 from src.tasks.mono_scene_fm.scripts import flow
 from src.tasks.mono_scene_fm.selfcorrect import data as versions
-from src.tasks.mono_scene_fm.selfcorrect import job, tables
+from src.tasks.mono_scene_fm.selfcorrect import job, scope, tables
 from src.tasks.mono_scene_fm.selfcorrect.data import Views, is_mirrored
 from src.tasks.mono_scene_fm.selfcorrect.run import Parts
-from src.tasks.mono_scene_fm.selfcorrect.score import REGISTERED, Sampler, generate
+from src.tasks.mono_scene_fm.selfcorrect.score import REGISTERED, Sampler
 from src.tasks.mono_scene_fm.training import ending, pinned, recovery
 from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
-from src.utils.artifact_store import LocalArtifactStore
+from src.utils.artifact_store import LocalArtifactStore, RcloneArtifactStore
 from src.utils.io import save_json
 from tests.integration.tasks.mono_scene_fm import test_allmatch_training as small
 from tests.integration.tasks.mono_scene_fm.test_allmatch_training import (
@@ -116,26 +115,33 @@ def host(world, tmp_path, monkeypatch):
     def send(command, **_):
         published.append(command[-1].removeprefix(f"{small.REMOTE}/"))
 
+    archives = []
+
+    def archive(directory, _, kind=RcloneArtifactStore):
+        archives.append(kind)
+        return LocalArtifactStore(directory)
+
     room = pinned.private_bytes(1) + 60 * small.PATCH + job.FILM_RAM
     for module, values in {
         versions: dict(shared_feature_directory=lambda v: nfs / v),
         job: dict(
-            load=lambda: settings[0],
             versions=lambda: world.root / "v1",
-            Views=lambda root: Views(root, source),
             open_parts=parts,
-            PLANNED=room,
             spawn_and_join=in_this_process,
             commit=lambda: "abc",
             Body=Mock(load=lambda *_: (mini_body(tmp_path), "sha")),
-            generate=functools.partial(generate, samplers=(REGISTERED, OTHER)),
             shared=lambda: tmp_path,
         ),
+        small.allmatch: dict(AllMatchInputs=lambda _: source),
+        scope: dict(
+            load=lambda: settings[0], OTHERS=(OTHER,), PLANNED=room, SMOKE_RAM=room
+        ),
+        scope.FewViews: dict(clips=8),
         check: dict(spawn_and_join=in_this_process, UPDATES=40),
         # Two passes over 8 views, as they are and mirrored, as in the real check.
         recovery: dict(UPDATES=32, SAVED=16, WARMUP=2),
         ending: dict(subprocess=SimpleNamespace(run=send, CalledProcessError=OSError)),
-        flow: dict(gpu_device=lambda: CPU, store=lambda d, _: LocalArtifactStore(d)),
+        flow: dict(gpu_device=lambda: CPU, store=archive),
         torch.cuda: dict(
             mem_get_info=lambda _: (6, 10), get_device_name=lambda _: "none"
         ),
@@ -174,6 +180,7 @@ def host(world, tmp_path, monkeypatch):
         encoder=encoder,
         world=world,
         published=published,
+        archives=archives,
         patch=patch,
     )
 
@@ -337,6 +344,39 @@ def tabulate(host, scored, tmp_path, main):
     next((scored / OTHER.name).rglob("*.npz")).unlink()
     with pytest.raises(ValueError, match="expected its"):
         score("refused")
+
+
+def test_the_trial_goes_the_whole_way_with_few_views_and_leaves_no_weights(host):
+    output = host.start(RUN, "smoke")
+    report, summary = read(output / check.REPORT), read(output / "summary.json")
+    assert report["passed"] and not report["recovery"]["failed"]
+    name = "e035-smoke"
+    assert summary["experiment"] == report["config"]["name"] == name
+    trained = lines(output / "logs/version_0/metrics.jsonl")
+    assert len(trained) == summary["config"]["updates"] == 80
+    clips = {row["name"] for row in trained}
+    # The longest and the shortest one of all are among its 8 of the 11 views.
+    assert len(clips) == 8
+    assert {f"match_002-clip_00{i}-cam0" for i in (0, 5)} < clips
+    assert {row["flipped"] for row in trained} == {True, False}
+    # Some grids came from the disk while it trained, and some were in RAM.
+    assert 0 < sum("disk_bytes" in row for row in trained) < len(trained)
+
+    scored = read(output / "evaluation/summary.json")
+    assert scored["source_run"] == RUN and scored["experiment"] == name
+    samplers = (REGISTERED.name, "steps-8-draw-middle")
+    assert tuple(scored["result"]) == samplers
+    for sampler in samplers:
+        views = {k: v["views"] for k, v in scored["result"][sampler].items()}
+        assert views == {"match_001": 1, "match_006": 2}
+
+    assert not list(output.rglob("*.ckpt"))
+    assert host.archives == [scope.RecordsOnly]
+    # Its identity and its settings are those of no other job.
+    data = Views(host.world.root / "v1")
+    real = data.identity(versions.Grids(data, config()))
+    assert {k for k in real if real[k] != summary["dataset"][k]} == {"smoke"}
+    assert summary["config"] != host.settings[0].model_dump(mode="json")
 
 
 def test_the_check_leaves_no_trace_in_the_run(host, monkeypatch):

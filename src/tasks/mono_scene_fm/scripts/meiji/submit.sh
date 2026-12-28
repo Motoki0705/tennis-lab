@@ -76,7 +76,7 @@ elif [[ ${2:-} == e035 ]]; then
     # film and both vjepab read the version that e035_frames.sh makes on the cpu queue.
     # vjepab-mirrored compares its settings with vjepab, so it runs after it. Both
     # continue by themselves at the same commit.
-    # submit.sh plan|submit e035 train [RUN_ID to go on with] | evaluate RUN_ID
+    # submit.sh plan|submit e035 train [RUN_ID to go on with] | evaluate RUN_ID | smoke
     [[ $1 =~ ^(plan|submit)$ ]] || exit 2
     if [[ $# == 4 ]]; then
         [[ $3 =~ ^(train|evaluate)$ && $4 =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
@@ -88,6 +88,10 @@ elif [[ ${2:-} == e035 ]]; then
         # The parent holds the grids, and its child trains on them beside it.
         train) purpose=train; minutes=2880; memory=256G; gpu_mode=(--gpu-mode shared)
             script=e035_run.sh; prior=${4:-}; args=(train ${prior:+--resume "$prior"}) ;;
+        # The same way with few views, in less than half an hour. The check keeps the
+        # last half hour of a job free.
+        smoke) minutes=90; memory=64G; gpu_mode=(--gpu-mode shared)
+            script=e035_run.sh; args=(smoke) ;;
         evaluate) purpose=evaluate; minutes=600; memory=96G
             script=e035_run.sh; args=(evaluate "$4") ;;
         timing) minutes=90; script=e035_timing.sh; args=(timing) ;;

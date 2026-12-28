@@ -42,6 +42,7 @@ class Film:
         self.lengths = lengths
         self.steps: list[Step] = []
         self.open = 0
+        self.totals: dict[str, float] = {}
 
     def __call__(self, order: Iterator[Step]):
         self.open += 1
@@ -151,11 +152,12 @@ def test_a_film_of_other_views_stops_the_run():
     with pytest.raises(RuntimeError, match="another view arrived"):
         list(supply(data, order, Film((6, 6, 6)), CPU))
 
-    def short(asked):
-        yield from islice(Film()(asked), 2)
+    class Short(Film):
+        def __call__(self, order):
+            yield from islice(super().__call__(order), 2)
 
     with pytest.raises(RuntimeError, match="StopIteration"):
-        list(supply(data, order, short, CPU))
+        list(supply(data, order, Short(), CPU))
 
 
 def test_a_restart_ends_bit_for_bit_like_a_run_without_a_stop(tmp_path):

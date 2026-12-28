@@ -65,8 +65,12 @@ class Views(AllMatch):
         super().__init__(root, source)
         self.frames = Frames(self.source, frames or shared_feature_directory(FRAMES))
 
+    def original_rows(self) -> tuple[list[Row], list[Row]]:
+        rows: tuple[list[Row], list[Row]] = super().training_rows()
+        return rows
+
     def training_rows(self) -> tuple[list[Row], list[Row]]:
-        train, val = super().training_rows()
+        train, val = self.original_rows()
         return [*train, *({**row, FLIPPED: True} for row in train)], val
 
     def view(self, row: Row) -> View:

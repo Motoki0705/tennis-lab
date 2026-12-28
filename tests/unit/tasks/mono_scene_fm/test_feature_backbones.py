@@ -225,7 +225,13 @@ def test_extraction_plan_no_submission() -> None:
         shared = "--mem 256G --wall-minutes 2880 " in plan and "-mode shared " in plan
         assert shared == (purpose == "train")
         assert ("--resume-of" in plan) == (arguments == ["train", run])
-    for wrong in (["evaluate"], ["train", "latest"], ["timing", run]):
+    plan = subprocess.check_output(
+        ["bash", str(entry), "plan", "e035", "smoke"], text=True
+    )
+    assert plan.rstrip().endswith("e035_run.sh smoke") and "-mode shared " in plan
+    assert "--outputs outputs/mono_scene_fm/generate/e035-smoke " in plan
+    assert "--mem 64G --wall-minutes 90 " in plan
+    for wrong in (["evaluate"], ["train", "latest"], ["timing", run], ["smoke", run]):
         with pytest.raises(subprocess.CalledProcessError):
             subprocess.run(["bash", str(entry), "plan", "e035", *wrong], check=True)
     legacy = subprocess.check_output(

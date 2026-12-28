@@ -58,8 +58,12 @@ from ..visualization.replay import replay
 from ..web.data import load_web
 
 
-def store(directory: Path, remote_root: str) -> RcloneArtifactStore:
-    return RcloneArtifactStore(
+def store(
+    directory: Path,
+    remote_root: str,
+    kind: type[RcloneArtifactStore] = RcloneArtifactStore,
+) -> RcloneArtifactStore:
+    return kind(
         directory,
         remote="gdrive",
         remote_root=remote_root,

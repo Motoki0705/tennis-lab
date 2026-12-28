@@ -154,7 +154,7 @@ def generate(
     parts: Parts,
     body: Body,
     output: Path,
-    samplers: Sequence[Sampler] = (REGISTERED, *OTHERS),
+    samplers: Sequence[Sampler],
 ) -> Row:
     """All samplers of a view run on one read of it. The sets are never averaged."""
     device = next(network.parameters()).device

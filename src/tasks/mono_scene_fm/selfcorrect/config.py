@@ -17,6 +17,7 @@ from pydantic import (
 from ..configuration.flow import FeatureSpec
 
 NAME = "e035-selfcorrect"
+SMOKE = "e035-smoke"  # the same with few views and updates, see ``scope``
 PATH = Path(__file__).resolve().parents[1] / "configs/e035.json"
 
 Share = Annotated[float, Field(ge=0, lt=1)]
@@ -27,7 +28,7 @@ class Config(BaseModel):
         extra="forbid", frozen=True, strict=True, allow_inf_nan=False
     )
 
-    name: Literal["e035-selfcorrect"]
+    name: Literal["e035-selfcorrect", "e035-smoke"]
     seed: int
     features: FeatureSpec
     flipped: str  # the version with the features of the mirrored training views

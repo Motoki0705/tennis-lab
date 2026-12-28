@@ -19,6 +19,7 @@
 | [supply.py](supply.py) | 更新の順に、特徴と、要る時だけ元の映像を GPU へ出す |
 | [run.py](run.py) | 学習・checkpoint・再開。val の損失は記録だけ |
 | [job.py](job.py) | 学習と評価のジョブ。学習の前に、使い捨てのモデルで時間・メモリ・再開を確かめる |
+| [scope.py](scope.py) | ジョブの規模。本番の値と、[短い通し確認](#短い通し確認)の値 |
 | [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する |
 | [tables.py](tables.py) | 保存した予測の採点。CPU だけ |
 | [timing.py](timing.py) | 1 更新の部分ごとの時間と最大メモリ、`torch.compile` の有無 |
@@ -51,6 +52,7 @@ N は組、F は時刻、P はいる選手（2 か 4 人）。
 ```bash
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 train            # 続きは train RUN_ID
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 evaluate RUN_ID
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            # 短い通し確認
 ```
 
 `plan` は投入するコマンドを表示するだけで、`submit` で投入する。検査に落ちたジョブは `failed.json` と
@@ -60,6 +62,27 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 evaluate RUN_ID
 python -m src.tasks.mono_scene_fm.selfcorrect.tables --run DIR --root VERSIONS --frames FRAMES \
     --contacts CONTACTS.json --output OUT
 ```
+
+### 短い通し確認
+
+`smoke` は、学習のジョブと評価のジョブと同じ関数を、少ない例で続けて呼ぶ。本番が最初に約 230 GB を読む前に、GPU での誤りを見つけるためのもの。設定を選ぶためには使わず、重みは最後に消す。
+
+本番と違うのは次だけ。値の違いは [scope.py](scope.py) に、最後に重みを消す処理は `job.trial` にある。
+
+| | 本番 | 通し確認 |
+|---|---|---|
+| 学習の視点 | 640 とその反転 | 10 とその反転。4 人と 2 人の最長、計算し直さない中の最大、最短と、残りを長さで均等に。別々のクリップ |
+| 途中の検証／評価の視点 | 44／44 と 111 | 最短と最長の 2／001 の 1 と 006 の 2 |
+| 更新・warmup・保存と検証の間隔 | 50,000・1,000・5,000 | 80・8・40 |
+| 検査で時間を測る更新 | 288 | 80（全更新） |
+| 歩数と描画の頻度 | 9 通り | 16 歩・4 歩ごとと、8 歩・中間 1 回 |
+| ジョブのメモリ、特徴と先読みに使う分、制限時間 | 256 GB、本番の割り当て、48 時間（評価は 96 GB・10 時間） | 64 GB、27 GB、90 分 |
+| 特徴の置き場所 | 352 例が RAM、928 例が `/hpc_share` | 6 例と 14 例 |
+| checkpoint | Drive にも送る | Drive に送らない。評価の後に消す |
+| 評価 | 別のジョブ | 同じジョブの続き。出力は `evaluation/` |
+| 記録 | `smoke` は偽 | `smoke` は真。この重みは、本番の続きにも評価にも使えない |
+
+通し確認が通らない所: checkpoint の Drive への送信と、Drive からの取得。別のジョブでの再開（`train RUN_ID`。同じ読み込みは検査の再開が通る）。歩数と描画の頻度の残り 8 通り。CPU での採点（`tables`）。
 
 ## 計時
 

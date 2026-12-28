@@ -1,0 +1,121 @@
+"""How much a job takes: the whole run, or a few views to try all of its code.
+
+Both go the same way through ``job``, which does not know which one it is. Everything
+that differs between them is a value here. The trial exists to find errors on the server
+before the run reads 230 GB. Its weights are never scored for the study, and are deleted.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from src.utils.artifact_store import RcloneArtifactStore
+
+from ..allmatch.inputs import occupied
+from ..allmatch.placement import PLANNED
+from ..features.inputs import Row
+from ..training.pinned import GB
+from ..training.saving import LAST
+from .config import NAME, SMOKE, Config, load
+from .data import Grids, Views
+from .objective import RECOMPUTE_FROM
+from .score import OTHERS, REGISTERED, Sampler
+
+CLIPS = 10  # of the trial. The restart takes 8 of them.
+# Some of its grids find no place in this, and are read before every use.
+SMOKE_RAM = 27 * GB
+
+
+def largest(sizes: Sequence[tuple[int, int]]) -> list[int]:
+    """Positions of the largest views with either number of players, and of the largest
+    one that keeps everything for the backward pass. ``sizes`` are times and players."""
+    found = []
+    for name, belongs in dict(
+        doubles=lambda frames, players: players == 4,
+        singles=lambda frames, players: players == 2,
+        kept=lambda frames, players: frames < RECOMPUTE_FROM,
+    ).items():
+        members = [i for i, size in enumerate(sizes) if belongs(*size)]
+        if not members:
+            raise ValueError(f"No view to try: {name}")
+        found.append(max(members, key=lambda i: sizes[i][0] * (1 + sizes[i][1])))
+    return list(dict.fromkeys(found))
+
+
+def few(rows: Sequence[Row], count: int) -> list[Row]:
+    """One view of each of ``count`` clips, by length and players alone: the largest ones,
+    the shortest one, and others at even steps between them."""
+    chosen = [rows[i] for i in largest([(r["frames"], sum(occupied(r))) for r in rows])]
+    chosen.append(min(rows, key=lambda r: r["frames"]))
+    taken = {r["clip"] for r in chosen}
+    others = {r["clip"]: r for r in rows if r["clip"] not in taken}
+    left = sorted(others.values(), key=lambda r: (-r["frames"], r["clip"]))
+    if len(taken) != len(chosen) or len(taken) + len(left) < count:
+        raise ValueError(f"Expected {count} clips to try")
+    places = np.linspace(0, len(left) - 1, count - len(chosen)).round().astype(int)
+    names = {r["file"] for r in (*chosen, *(left[i] for i in places))}
+    return [r for r in rows if r["file"] in names]
+
+
+def ends_of(rows: Sequence[Row]) -> list[Row]:
+    """The shortest and the longest."""
+    by_length = sorted(rows, key=lambda r: r["frames"])
+    return [*by_length[:1], *by_length[1:][-1:]]
+
+
+class FewViews(Views):
+    clips = CLIPS
+
+    def original_rows(self) -> tuple[list[Row], list[Row]]:
+        train, val = super().original_rows()
+        return few(train, self.clips), ends_of(val)
+
+    def scored_rows(self) -> dict[str, list[Row]]:
+        first, second = super().scored_rows().items()
+        return {first[0]: ends_of(first[1])[-1:], second[0]: ends_of(second[1])}
+
+    def identity(self, features: Grids) -> Row:
+        """Nothing that trains or scores on all views takes a checkpoint of these."""
+        return super().identity(features) | dict(smoke=True)
+
+
+class RecordsOnly(RcloneArtifactStore):
+    """The checkpoints stay on the server, where the job deletes them at its end."""
+
+    def publish_file(self, path: Path) -> None:
+        if path.suffix != LAST.suffix:
+            super().publish_file(path)
+
+
+@dataclass(frozen=True)
+class Scope:
+    cfg: Config
+    views: type[Views]
+    ram: int  # of the job, for the grids in it and all that is beside them
+    samplers: tuple[Sampler, ...]
+    archive: type[RcloneArtifactStore]
+
+
+def scope_of(name: str) -> Scope:
+    if name == NAME:
+        return Scope(load(), Views, PLANNED, (REGISTERED, *OTHERS), RcloneArtifactStore)
+    if name != SMOKE:
+        raise ValueError(f"Expected {NAME} or {SMOKE}, not {name}")
+    small = dict(
+        name=SMOKE,
+        updates=80,
+        warmup_updates=8,
+        checkpoint_every=40,
+        validate_every=40,
+    )
+    return Scope(
+        load().model_copy(update=small),
+        FewViews,
+        SMOKE_RAM,
+        (REGISTERED, Sampler(8, "middle")),
+        RecordsOnly,
+    )

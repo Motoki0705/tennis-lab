@@ -269,6 +269,7 @@ def train(
         final=row,
         updates_with_drawing=pictures,
         checkpoints_not_sent=unsent,
+        film=dict(film.totals),
         **totals,
         **(
             dict(disk=reading(from_disk), all_reads=data.staging.disk.totals())

@@ -30,6 +30,8 @@ class Film(Protocol):
     the GPU. The next ones may be written over them.
     """
 
+    totals: dict[str, float]  # what was read and unpacked, and the seconds of it
+
     def __call__(self, steps: Iterator[Step], /) -> Generator[Tensor]: ...
 
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# E035: train [--resume RUN_ID], or evaluate RUN_ID. See selfcorrect/job.py.
+# E035: train [--resume RUN_ID], evaluate RUN_ID, or smoke. See selfcorrect/job.py.
 set -euo pipefail
 umask 077
 : "${LSB_JOBID:?}" "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}"
-[[ ${LSB_QUEUE:-} == gpu && ${1:-} =~ ^(train|evaluate)$ ]] || exit 2
+[[ ${LSB_QUEUE:-} == gpu && ${1:-} =~ ^(train|evaluate|smoke)$ ]] || exit 2
 root=${TENNIS_MEIJI_IA_ROOT:?}
 drawing="$root/cache/nvdiffrast-0.4.0"
 (cd "$drawing" && sha256sum --quiet -c installed.sha256)

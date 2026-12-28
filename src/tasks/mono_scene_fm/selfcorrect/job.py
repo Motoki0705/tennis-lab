@@ -1,8 +1,10 @@
 """The jobs of E035: the training with the check before it, and the evaluation.
 
-To train, this process reads the grids once and holds them for its children. The first child tries
-the real thing with a throwaway network, see ``allmatch.job``. The run starts in the
-second one, and only if the first one has found nothing against it.
+To train, this process reads the grids once and holds them for its children. The first
+child tries the real thing with a throwaway network, see ``allmatch.job``. The run starts
+in the second one, and only if the first one has found nothing against it.
+
+``smoke`` does both with few views, see ``scope``.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from dataclasses import replace
 from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 import numpy as np
 import torch
@@ -39,7 +42,7 @@ from ..allmatch.job import (
     tell_stuck,
     time_the_run,
 )
-from ..allmatch.placement import PLANNED, place
+from ..allmatch.placement import place
 from ..evaluation.body import Body
 from ..features import encoders
 from ..features.backbones import backbone
@@ -65,14 +68,16 @@ from ..training.recovery import (
     short_settings,
 )
 from ..training.runner import weights_finite
+from ..training.saving import LAST
 from ..training.usage import watch
-from .config import Config, load
-from .data import Grids, Views
+from .config import NAME, SMOKE, Config
+from .data import Grids
 from .geometry import Camera, PhysicalScene
-from .objective import RECOMPUTE_FROM, Redraw
+from .objective import Redraw
 from .order import Step, steps
 from .run import Parts, begin, finished, monitor, train, updates
 from .schedule import Draw
+from .scope import largest, scope_of
 from .score import generate
 from .timing import USUAL, WORST, plan_of, players_of, work
 
@@ -153,22 +158,11 @@ def disk_of(data: Dataset) -> SharedDisk:
 
 
 def hardest(cfg: Config, views: Sequence[Example]) -> list[Step]:
-    """The largest updates: with either number of players, and the largest of those that
-    keep everything for the backward pass."""
-    found = []
-    for name, belongs in dict(
-        doubles=lambda e: players_of(e) == 4,
-        singles=lambda e: players_of(e) == 2,
-        kept=lambda e: e.frames < RECOMPUTE_FROM,
-    ).items():
-        members = [i for i, e in enumerate(views) if belongs(e)]
-        if not members:
-            raise ValueError(f"No example to try: {name}")
-        size = lambda i: views[i].frames * (1 + players_of(views[i]))  # noqa: E731
-        found.append(max(members, key=size))
+    """The largest updates, with all draws redrawn and with a usual mix of them."""
+    found = largest([(e.frames, players_of(e)) for e in views])
     return [
         Step(0, view, mirrored, plan_of(cfg, kinds))
-        for view in dict.fromkeys(found)
+        for view in found
         for mirrored, kinds in ((False, WORST), (True, USUAL))
     ]
 
@@ -248,7 +242,7 @@ def attempt(
             )
 
     first = list(islice(steps(cfg, count), UPDATES))
-    return time_the_run(
+    timing, rows = time_the_run(
         cfg,
         data,
         advance,
@@ -258,6 +252,8 @@ def attempt(
         lambda: monitor(updater.network, updater.stats, data.val, device, parts),
         functools.partial(estimate, cfg, data, sizes),
     )
+    waited = sum(row["film_wait_seconds"] for row in rows)
+    return timing | dict(film=dict(film.totals, wait_seconds=waited)), rows
 
 
 def fixed_state(state: Row) -> Row:
@@ -297,7 +293,7 @@ def recover(
     count = len(data.train) // 2
     mirrored = {e.name: e for e in data.train[count:]}
 
-    def short(cfg: Config, chosen: Dataset, *args: object, **kwargs: object) -> Row:
+    def short(cfg: Config, chosen: Dataset, *args: Any, **kwargs: Any) -> Row:
         both = [*chosen.train, *(mirrored[e.name] for e in chosen.train)]
         return train(cfg, replace(chosen, train=both), *args, parts=parts, **kwargs)
 
@@ -323,7 +319,7 @@ def kind() -> Kind:
         return made[0]
 
     return Kind(
-        lambda name, data: load(),
+        lambda name, data: scope_of(name).cfg,
         lambda cfg, data, device: attempt(cfg, data, device, parts(data, device)),
         lambda cfg, data, device, directory: recover(
             cfg, data, device, directory, parts(data, device)
@@ -351,11 +347,14 @@ def about(stage: str, cfg: Config, identity: Row, run: str | None) -> Row:
     )
 
 
-def run_the_training(output: Path, prepared: PreparedData, resume: str | None) -> None:
+def run_the_training(
+    output: Path, prepared: PreparedData, name: str, resume: str | None
+) -> None:
     """The process of the run."""
     from ..scripts.flow import fetch_from, gpu_device, run_directory, store
 
-    start, device, cfg = time.monotonic(), gpu_device(), load()
+    start, device, scope = time.monotonic(), gpu_device(), scope_of(name)
+    cfg = scope.cfg
     with ExitStack() as stack:
         data, placement = stack.enter_context(prepared.worker(device))
         stack.enter_context(sdpa_kernel(BACKENDS))
@@ -367,7 +366,8 @@ def run_the_training(output: Path, prepared: PreparedData, resume: str | None) -
             checkpoint = fetch_from(Path(temp), resume, TRAINING)
             print(f"Checkpoint: {checkpoint}", flush=True)
         print(json.dumps(info), flush=True)
-        archive = store(output, os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"])
+        remote = os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"]
+        archive = store(output, remote, scope.archive)
         parts = open_parts(data.identity, device, disk_of(data))
         info["result"] = train(
             cfg, data, archive, info["commit"], device, checkpoint, parts=parts
@@ -376,16 +376,17 @@ def run_the_training(output: Path, prepared: PreparedData, resume: str | None) -
         save_json(info, output / "summary.json")
 
 
-def training(output: Path, resume: str | None, resources: ExitStack) -> None:
+def training(output: Path, name: str, resume: str | None, resources: ExitStack) -> None:
     from ..scripts.flow import gpu_device
 
-    cfg = load()
-    print(f"{cfg.name}: {cfg.total} updates", flush=True)  # else nothing is read
+    scope = scope_of(name)
+    cfg = scope.cfg
+    print(f"{name}: {cfg.total} updates", flush=True)  # else nothing is read
     device, start, ends = gpu_device(), time.monotonic(), job_end()
     disk = SharedDisk()
     # For the children too, until ``resources`` are closed.
     resources.enter_context(guard(disk.progress, tell_stuck(disk)))
-    data = Views(versions())
+    data = scope.views(versions())
     data.require_all()
     prepared = place(
         data,
@@ -396,7 +397,7 @@ def training(output: Path, resume: str | None, resources: ExitStack) -> None:
         start=start,
         ends=ends,
         gpu=0,
-        ram=PLANNED - FILM_RAM,
+        ram=scope.ram - FILM_RAM,
         gpu_for_the_run=GPU_FOR_THE_RUN,
     )
     print(json.dumps(prepared.summary()), flush=True)
@@ -410,26 +411,27 @@ def training(output: Path, resume: str | None, resources: ExitStack) -> None:
 
     # A run that goes on has passed the check already.
     if resume is None:
-        check = check_first(cfg.name, output, prepared, kind)
+        check = check_first(name, output, prepared, kind)
         if not check["passed"]:
-            end(f"{cfg.name} did not start: {'; '.join(check['reasons'])}")
-    if code := spawn_and_join(run_the_training, output, prepared, resume):
-        end(f"{cfg.name} ended early", returncode=code)
+            end(f"{name} did not start: {'; '.join(check['reasons'])}")
+    if code := spawn_and_join(run_the_training, output, prepared, name, resume):
+        end(f"{name} ended early", returncode=code)
 
 
-def evaluation(output: Path, run: str, resources: ExitStack) -> None:
+def evaluation(output: Path, name: str, run: str, resources: ExitStack) -> None:
     from ..scripts.flow import fetch_from, gpu_device, run_directory
 
-    start, cfg, device = time.monotonic(), load(), gpu_device()
+    start, device, scope = time.monotonic(), gpu_device(), scope_of(name)
+    cfg = scope.cfg
     disk = SharedDisk()
     resources.enter_context(guard(disk.progress, tell_stuck(disk)))
     resources.enter_context(sdpa_kernel(BACKENDS))
-    data = Views(versions())
+    data = scope.views(versions())
     data.require_all()
     grids = Grids(data, cfg)
     sets = {
-        name: load_scored(data, grids, name, disk).open().val
-        for name in data.scored_rows()
+        part: load_scored(data, grids, part, disk).open().val
+        for part in data.scored_rows()
     }
     identity = data.identity(grids)
     temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
@@ -444,9 +446,23 @@ def evaluation(output: Path, run: str, resources: ExitStack) -> None:
     )
     print(json.dumps(info), flush=True)
     parts = open_parts(identity, device, disk)
-    info["result"] = generate(network, stats, sets, parts, body, output)
+    info["result"] = generate(network, stats, sets, parts, body, output, scope.samplers)
     info["seconds"] = time.monotonic() - start
     save_json(info, output / "summary.json")
+
+
+def trial(output: Path) -> None:
+    """The training and then its evaluation, with few views.
+
+    The supervisor of the job sends what is left here after a success, so the weights go
+    first. After a failure it sends nothing.
+    """
+    with ExitStack() as resources:
+        training(output, SMOKE, None, resources)
+    with ExitStack() as resources:
+        evaluation(output / "evaluation", SMOKE, output.parent.name, resources)
+    for path in (output / LAST.parent).glob(f"*{LAST.suffix}"):
+        path.unlink()
 
 
 def main() -> None:
@@ -454,13 +470,17 @@ def main() -> None:
     stages = parser.add_subparsers(dest="stage", required=True)
     stages.add_parser("train").add_argument("--resume", metavar="RUN_ID")
     stages.add_parser("evaluate").add_argument("run", metavar="RUN_ID")
+    stages.add_parser("smoke")
     args = parser.parse_args()
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
+    if args.stage == "smoke":
+        trial(output)
+        return
     with ExitStack() as resources:
         if args.stage == "train":
-            training(output, args.resume, resources)
+            training(output, NAME, args.resume, resources)
         else:
-            evaluation(output, args.run, resources)
+            evaluation(output, NAME, args.run, resources)
 
 
 if __name__ == "__main__":
