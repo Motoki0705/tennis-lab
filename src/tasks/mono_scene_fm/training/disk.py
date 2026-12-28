@@ -75,6 +75,35 @@ def _read(path: Path, view: memoryview, offset: int) -> None:
         os.close(fd)
 
 
+class Turns:
+    """Room for a few reads at a time. A waiting ``urgent`` one comes before all others.
+
+    A semaphore gives a free place to whoever asks first, and that is a thread which has
+    just finished a read of a grid. A film then waited for every grid that was asked for.
+    """
+
+    def __init__(self, places: int):
+        self._free, self._urgent = places, 0
+        self._changed = threading.Condition()
+
+    @contextmanager
+    def __call__(self, urgent: bool) -> Iterator[None]:
+        with self._changed:
+            self._urgent += urgent
+            try:
+                while not self._free or (self._urgent and not urgent):
+                    self._changed.wait()
+                self._free -= 1
+            finally:
+                self._urgent -= urgent
+        try:
+            yield
+        finally:
+            with self._changed:
+                self._free += 1
+                self._changed.notify_all()
+
+
 class SharedDisk:
     """All reads of a process. Its grids hold the same object, also after a spawn.
 
@@ -94,7 +123,7 @@ class SharedDisk:
         self.bytes = 0
         self.repeated = 0
         self._reads, self._since, self._busy = 0, 0.0, 0.0  # see ``busy_seconds``
-        self._turn = threading.BoundedSemaphore(readers)
+        self._turn = Turns(readers)
         self._lock = threading.Lock()
         self._free = 0.0  # when the limit lets the next read begin
 
@@ -129,10 +158,12 @@ class SharedDisk:
             now = time.monotonic() - self._since if self._reads else 0.0
             return self._busy + now
 
-    def fill(self, path: Path, view: memoryview, offset: int) -> Part:
+    def fill(
+        self, path: Path, view: memoryview, offset: int, *, urgent: bool = False
+    ) -> Part:
         """Fill ``view`` from the file. The caller checks what it got."""
         held, repeated = 0.0, 0
-        with self._turn, self._on_its_way():
+        with self._turn(urgent), self._on_its_way():
             begin = time.monotonic()
             for pause in (*PAUSES, None):
                 held += self._hold(len(view))

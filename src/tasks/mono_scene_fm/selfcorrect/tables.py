@@ -113,6 +113,7 @@ def read_runs(directory: Path, data: Views, cfg: Config) -> tuple[list[Run], Row
         run=summary["source_run"],
         checkpoint=summary["source_sha256"],
         training_commit=summary["training_commit"],
+        evaluation_commit=summary["commit"],
         updates=cfg.total,
         config=summary["config"],
         features=dataset["features"],

@@ -1,5 +1,9 @@
 """What was stored comes back bit for bit, in the order of the updates, or not at all."""
 
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -20,6 +24,7 @@ from src.tasks.mono_scene_fm.redraw.film import (
 )
 from src.tasks.mono_scene_fm.selfcorrect.config import load
 from src.tasks.mono_scene_fm.selfcorrect.order import films
+from src.tasks.mono_scene_fm.training import disk
 from src.tasks.mono_scene_fm.training.disk import SharedDisk
 
 CPU = torch.device("cpu")
@@ -73,8 +78,8 @@ def frames(tmp_path: Path) -> Frames:
     return Frames(source, root)
 
 
-def reel(frames: Frames) -> Film:
-    return Film(frames, frames.rows, SharedDisk(mb_per_s=1e6), CPU)
+def reel(frames: Frames, **options: int) -> Film:
+    return Film(frames, frames.rows, SharedDisk(1e6, **options), CPU)
 
 
 def test_any_bytes_come_back_across_the_parts(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -145,6 +150,49 @@ def test_it_reads_two_views_ahead_and_ends_early(frames: Frames) -> None:
     assert asked == [0, 1, 2, 3]
     shown.close()
     assert len(next(reel(frames)(iter([Step(1, False)])))) == 5
+
+
+def test_a_film_comes_before_the_grids_that_wait(
+    frames: Frames, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Many more grids are asked for than the disk can give for some time."""
+    begun, real = [], disk._read
+    may_end = {"grid": threading.Event(), film.FILE: threading.Event()}
+
+    def slow(path: Path, view: memoryview, offset: int) -> None:
+        begun.append(path.name)
+        assert may_end[path.name].wait(30)
+        real(path, view, offset)
+
+    monkeypatch.setattr(disk, "_read", slow)
+    film_ = reel(frames, readers=3)
+    size = sum(frames.record(frames.rows[1])["sizes"])
+    monkeypatch.setattr(film, "CHUNK", size // 3 + 1)  # three reads
+    grid = tmp_path / "grid"
+    grid.write_bytes(bytes(10))
+
+    def until(ready: Callable[[], bool]) -> None:
+        end = time.monotonic() + 30
+        while not ready():
+            assert time.monotonic() < end
+            time.sleep(0.001)
+
+    with ThreadPoolExecutor(13) as pool:
+        grids = [
+            pool.submit(film_.disk.fill, grid, memoryview(bytearray(10)), 0)
+            for _ in range(12)
+        ]
+        until(lambda: len(begun) == 3)
+        shown = film_(iter([Step(1, False)]))
+        frame = pool.submit(next, shown)
+        until(lambda: film_.disk._turn._urgent == 3)
+        may_end["grid"].set()
+        until(lambda: len(begun) == 6)
+        may_end[film.FILE].set()
+        np.testing.assert_array_equal(frame.result().numpy(), picture(5, 1))
+        for job in grids:
+            job.result()
+    assert begun == ["grid"] * 3 + [film.FILE] * 3 + ["grid"] * 9
 
 
 @pytest.mark.parametrize("fault", ["changed", "cut"])

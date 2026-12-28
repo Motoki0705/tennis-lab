@@ -318,10 +318,13 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
     # Both sides of the pictures arrived, the mirrored ones turned.
     assert set(host.encoder.sides) == {True, False}
 
+    # The evaluation may be repaired after the training. The record names both commits.
     host.to_drive(output)
+    host.patch.setattr(job, "commit", lambda: "def")
     scored = host.start(OTHER_RUN, "evaluate", RUN)
     assert host.fetched == ["checkpoint.json", LAST.name]
     found = read(scored / "summary.json")
+    assert (found["training_commit"], found["commit"]) == ("abc", "def")
     assert found["generation_weights"] == "ema 0.999"
     assert found["result"].keys() == {REGISTERED.name, OTHER.name}
     main = found["result"][REGISTERED.name]
@@ -380,6 +383,8 @@ def tabulate(host, scored, tmp_path, main):
 
     result = score("tables")
     own = host.settings[0].name
+    source = result["runs"][own]
+    assert (source["training_commit"], source["evaluation_commit"]) == ("abc", "def")
     sets = result["sets"]
     assert {k: v["views"] for k, v in sets.items()} == {
         "match_001": 1,
@@ -486,14 +491,35 @@ def test_the_trial_goes_the_whole_way_with_few_views_and_leaves_no_weights(host)
     assert summary["config"] != host.settings[0].model_dump(mode="json")
 
 
+@pytest.mark.parametrize("broken", ["reading_speed", "evaluation"])
+def test_the_trial_keeps_one_of_its_last_stages_without_the_other(
+    broken, host, monkeypatch, tmp_path
+):
+    inside = dict(reading_speed="measure", evaluation="generate")[broken]
+    monkeypatch.setattr(job, inside, Mock(side_effect=RuntimeError("mat2 is on cpu")))
+    with pytest.raises(SystemExit, match=f"the trial failed, .*'{broken}': 1}}"):
+        host.start(RUN, "smoke")
+    output = tmp_path / "runs" / RUN / "result-files"
+    assert (output / "reading.json").exists() == (broken == "evaluation")
+    scored = output / "evaluation/summary.json"
+    assert scored.exists() == (broken == "reading_speed")
+    # After a failure nobody else sends them.
+    kept = {"evaluation"} if broken == "reading_speed" else {"reading.json"}
+    assert {"summary.json", "check.json", "logs", "failed.json", *kept} <= set(
+        host.published
+    )
+    assert broken in read(output / "failed.json")["reason"]
+    assert not list(output.rglob("*.ckpt"))
+
+
 def test_the_speed_is_that_of_files_that_nothing_has_read(host, monkeypatch):
     read_from = []
 
     class Watched(small.SharedDisk):
-        def fill(self, path, view, offset):
+        def fill(self, path, view, offset, **options):
             if len(view) > 1000 or path.name == film.FILE:
                 read_from.append((path, offset))
-            return super().fill(path, view, offset)
+            return super().fill(path, view, offset, **options)
 
     monkeypatch.setattr(reading, "ROUNDS", (("ahead", 3000), ("one by one", 3000)) * 2)
     data, cfg = Views(host.world.root / "v1"), host.settings[0]

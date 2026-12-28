@@ -16,7 +16,7 @@ import os
 import subprocess
 import time
 import traceback
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import ExitStack
 from dataclasses import replace
 from itertools import islice
@@ -147,7 +147,7 @@ def open_parts(identity: Row, device: torch.device, disk: SharedDisk) -> Parts:
         raster.CudaRasterizer(faces, vertices, device),
     )
     return Parts(
-        LimbFK(checkpoints),
+        LimbFK(checkpoints).to(device),
         drawn_by(real),
         lambda rows: Film(frames, rows, disk, device),
         real.encode,
@@ -537,20 +537,40 @@ def reading_speed(output: Path, resources: ExitStack) -> None:
     save_json(dict(rounds=found), output / "reading.json")
 
 
-def trial(output: Path) -> None:
-    """The training and then its evaluation, with few views. Then the speed of the disk.
+def alone(stage: Callable[..., None], *arguments: Any) -> None:
+    """The process of a stage of the trial."""
+    with ExitStack() as resources:
+        stage(*arguments, resources)
 
-    The supervisor of the job sends what is left here after a success, so the weights go
-    first. After a failure it sends nothing.
+
+def trial(output: Path) -> None:
+    """The training with few views. Then the speed of the disk, and the evaluation.
+
+    Neither of these two needs the other, so both run, and the trial fails if one does.
+    The supervisor of the job sends what is left here after a success only. The weights
+    go before that.
     """
     with ExitStack() as resources:
         training(output, SMOKE, None, resources)
-    with ExitStack() as resources:
-        evaluation(output / "evaluation", SMOKE, output.parent.name, resources)
-    with ExitStack() as resources:
-        reading_speed(output, resources)
+    stages: dict[Callable[..., None], tuple[Any, ...]] = {
+        reading_speed: (output,),
+        evaluation: (output / "evaluation", SMOKE, output.parent.name),
+    }
+    codes = {
+        stage.__name__: spawn_and_join(alone, stage, *arguments)
+        for stage, arguments in stages.items()
+    }
     for path in (output / LAST.parent).glob(f"*{LAST.suffix}"):
         path.unlink()
+    failed = {name: code for name, code in codes.items() if code}
+    if failed:
+        reason = f"the trial failed, exit codes {failed}"
+
+        def records() -> None:
+            save_json(dict(failed=True, reason=reason), output / "failed.json")
+            publish(sorted(output.iterdir()))
+
+        end_failed(records, reason, RECORD_SECONDS)
 
 
 def main() -> None:

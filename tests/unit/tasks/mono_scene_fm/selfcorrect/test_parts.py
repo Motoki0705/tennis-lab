@@ -14,6 +14,7 @@ from src.tasks.mono_scene_fm.redraw.raster import TorchRasterizer
 from src.tasks.mono_scene_fm.redraw.scene import DrawnScene
 from src.tasks.mono_scene_fm.selfcorrect import job
 from src.tasks.mono_scene_fm.selfcorrect.geometry import Camera, PhysicalScene
+from src.tasks.mono_scene_fm.training.disk import SharedDisk
 from tests.support.tasks.mono_scene_fm.selfcorrect import CPU
 
 DOUBLES, SINGLES = (True, True, True, True), (True, False, True, False)
@@ -35,6 +36,12 @@ class Plates(torch.nn.Module):
         size = scale + betas[:, 0]
         turned = torch.einsum("tpij,vj->tpvi", rotation[:, :, 0], CORNERS)
         return pelvis[..., None, :] + turned * size[:, None, None]
+
+
+class Joints(torch.nn.Module):
+    def __init__(self, root: Path):
+        super().__init__()
+        self.root = root
 
 
 class Means(torch.nn.Module):
@@ -61,12 +68,12 @@ def parts(monkeypatch):
     monkeypatch.setenv("USER", "someone")
     monkeypatch.setattr(job.encoders, "load", encoder)
     monkeypatch.setattr(job, "Bodies", Plates)
-    monkeypatch.setattr(job, "LimbFK", lambda root: SimpleNamespace(root=root))
+    monkeypatch.setattr(job, "LimbFK", Joints)
     monkeypatch.setattr(job.raster, "CudaRasterizer", rasterizer)
     monkeypatch.setattr(job, "AllMatchInputs", lambda path: path)
     frames = SimpleNamespace(identity=lambda: dict(version="v"))
     monkeypatch.setattr(job, "Frames", lambda source, root: frames)
-    made = job.open_parts(dict(frames=dict(version="v")), CPU, SimpleNamespace())
+    made = job.open_parts(dict(frames=dict(version="v")), CPU, SharedDisk())
     return SimpleNamespace(made=made, asked=asked)
 
 
@@ -126,4 +133,4 @@ def test_the_parts_come_from_the_shared_disk_and_need_the_frames_of_the_data(par
     assert parts.made.fk.root == shared / "ckpt"
     assert parts.asked.cache == shared / "qwen4-4891/cache"
     with pytest.raises(ValueError, match="not those of the dataset"):
-        job.open_parts(dict(frames=dict(version="other")), CPU, SimpleNamespace())
+        job.open_parts(dict(frames=dict(version="other")), CPU, SharedDisk())

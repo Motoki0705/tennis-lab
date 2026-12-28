@@ -270,8 +270,9 @@ class Film:
     """Hands out the frames of ``rows[step.view]`` for every step, in their order.
 
     One thread reads and unpacks the next two views while the caller computes. All reads
-    go through ``disk``, with its limit and its watch. In RAM are two buffers as large as
-    the longest view and one compressed file: ``ram_bytes``.
+    go through ``disk``, with its limit and its watch, and before those of the grids: of
+    these, more are ready. In RAM are two buffers as large as the longest view and one
+    compressed file: ``ram_bytes``.
     """
 
     def __init__(
@@ -308,7 +309,7 @@ class Film:
         start = time.monotonic()
         data = memoryview(bytearray(size))
         parts = [
-            readers.submit(self.disk.fill, path, data[i : i + CHUNK], i)
+            readers.submit(self.disk.fill, path, data[i : i + CHUNK], i, urgent=True)
             for i in range(0, size, CHUNK)
         ]
         for part in parts:
