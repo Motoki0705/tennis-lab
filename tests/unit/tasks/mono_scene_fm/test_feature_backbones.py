@@ -19,6 +19,7 @@ def test_sources_and_sizes() -> None:
         "q38": [2, 14, 24, 5120],
         "dinov3": [3, 28, 48, 1024],
         "vjepa": [2, 28, 48, 1664],
+        "vjepab": [2, 28, 48, 768],
         "da3": [3, 32, 54, 2048],
     }.items():
         config = backbone(key)
@@ -66,7 +67,7 @@ def test_window_centers_and_seams(n: int) -> None:
         )
 
 
-@pytest.mark.parametrize("name", ["dinov3", "da3", "vjepa"])
+@pytest.mark.parametrize("name", ["dinov3", "da3", "vjepa", "vjepab"])
 def test_official_output_orientation_and_packing(name: str) -> None:
     cfg = backbone(name)
     cfg = replace(cfg, spec=cfg.spec.model_copy(update={"dim": 1}))
@@ -82,7 +83,7 @@ def test_official_output_orientation_and_packing(name: str) -> None:
             return {"x_norm_patchtokens": tokens}
 
         def __call__(self, x: torch.Tensor) -> Any:
-            if name == "vjepa":
+            if name.startswith("vjepa"):
                 assert x.shape == (1, 3, 4, 448, 768)
                 return tokens.reshape(1, -1, 1)
             assert x.shape == (2, 1, 3, 448, 756)
@@ -92,7 +93,7 @@ def test_official_output_orientation_and_packing(name: str) -> None:
     grid = encoders.forward(cfg, Model(), rgb)
     assert torch.equal(grid, stamps)
     assert pack_cells(grid)[:, 0, 0].tolist() == [[1, 2, 4, 8], [10, 20, 40, 80]]
-    if name == "vjepa":
+    if name.startswith("vjepa"):
         with pytest.raises(ValueError, match="Odd"):
             encoders.forward(cfg, Model(), rgb[:3])
 
@@ -182,6 +183,15 @@ def test_extraction_plan_no_submission() -> None:
         )
         assert job in plan and f"--wall-minutes {minutes} " in plan
         assert f"generate/e028-{stage} " in plan
+    for stage, job, minutes in [
+        ("timing", "e035_timing.sh", 60),
+        ("vjepab", "feature_env.sh all vjepab allmatch", 180),
+        ("vjepab-mirrored", "feature_env.sh all vjepab allmatch-mirrored", 180),
+    ]:
+        plan = subprocess.check_output(
+            ["bash", str(entry), "plan", "e035", stage], text=True
+        )
+        assert plan.rstrip().endswith(job) and f"--wall-minutes {minutes} " in plan
     legacy = subprocess.check_output(
         ["bash", str(entry), "plan", "s1diag", "m001-qwen4-v1", "1024"], text=True
     )

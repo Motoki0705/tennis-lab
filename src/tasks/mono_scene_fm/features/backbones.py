@@ -24,10 +24,31 @@ ENCODERS = {
         "41736238f5bced4debf3f2a12375d2466874866d",
         "739905c423cf0d6ccaf9e61a8401d82ba1ac32d7f4d3ee6dca8f92b377633f64",
     ),
+    # https://dl.fbaipublicfiles.com/vjepa2/vjepa2_1_vitb_dist_vitG_384.pt
+    "vjepab": (
+        "204698b45b3712590f06245fbfba32d3be539812",
+        "848a77c33cc9e6649ed2119c9bea1e2c569bcdab9539ff3e7c02ccc2959ddf4d",
+    ),
 }
+# Architecture in the official code, and the entry of the checkpoint that its hub loader
+# reads. Both are the averaged weights, under the two names that the authors gave them.
+VJEPA = {
+    "vjepa": ("vit_gigantic_xformers", "target_encoder"),
+    "vjepab": ("vit_base", "ema_encoder"),
+}
+# Bytes, to find a checkpoint without hashing every larger one beside it.
+SIZES = {"vjepab": 1_664_223_428}
 QWEN = {"q35": "M2", "q38": "M4", "q4": "M5"}
 # LM segment in tokens, video window or image batch in frames.
-CHUNKS = {"q35": 1024, "q38": 1024, "q4": 1024, "dinov3": 16, "vjepa": 64, "da3": 16}
+CHUNKS = {
+    "q35": 1024,
+    "q38": 1024,
+    "q4": 1024,
+    "dinov3": 16,
+    "vjepa": 64,
+    "da3": 16,
+    "vjepab": 64,
+}
 
 
 @dataclass(frozen=True)
@@ -69,6 +90,7 @@ def backbone(name: str) -> Backbone:
     shapes = {
         "dinov3": [2, 28, 48, 1024],
         "vjepa": [1, 28, 48, 1664],
+        "vjepab": [1, 28, 48, 768],
         "da3": [2, 32, 54, 2048],
     }
     if name in shapes and spec.shape(2) != shapes[name]:
