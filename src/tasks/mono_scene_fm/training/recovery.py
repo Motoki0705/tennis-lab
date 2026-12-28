@@ -279,8 +279,8 @@ def check_recovery(
     rules = RULES if cfg.skeleton or cfg.ball_2d else VIDEO_RULES
     views = choose_views(data.update_examples(cfg), rules)
     names = [view.example.name for view in views]
-    # The longest validation view: training reads it from the host files, on top of the
-    # memory of an update.
+    # The longest validation view: training reads it outside the train storage, on top of
+    # the memory of an update.
     val = max(data.val, key=lambda e: (e.frames, e.name))
     changes = dict(
         updates=UPDATES,

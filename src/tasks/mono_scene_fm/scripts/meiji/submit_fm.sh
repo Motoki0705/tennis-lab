@@ -5,7 +5,8 @@ umask 077
 usage() {
     echo 'usage: bash submit_fm.sh plan|submit s3|s3time|s4|train|evaluate|visualize|probe FEATURES TEACHER CONFIG [RUN_ID [CLIP-CAMERA ...]]
        bash submit_fm.sh plan|submit train-group|time-group TEACHER PARALLEL --feature-placement gpu|pinned|host NAME[@RUN_ID] ...
-       bash submit_fm.sh plan|submit evaluate-group TEACHER PARALLEL [--web-val] [--meiji-val] NAME@RUN_ID ...' >&2
+       bash submit_fm.sh plan|submit evaluate-group TEACHER PARALLEL [--web-val] [--meiji-val] NAME@RUN_ID ...
+       allmatch-v1 only, before NAME: --read-limit MB_PER_SECOND from the shared disk (150)' >&2
     exit 2
 }
 [[ $# -ge 5 && $1 =~ ^(plan|submit)$ ]] || usage
@@ -34,8 +35,12 @@ elif [[ $1 == *-group ]]; then
         placement=$5
     else
         while [[ ${names[0]:-} =~ ^--(web|meiji)-val$ ]]; do names=("${names[@]:1}"); done
-        [[ ${#names[@]} -ge 1 ]] || usage
     fi
+    if [[ $2 == allmatch-v1 && ${names[0]:-} == --read-limit ]]; then
+        [[ ${names[1]:-} =~ ^[1-9][0-9]*$ ]] || usage
+        names=("${names[@]:2}")
+    fi
+    [[ ${#names[@]} -ge 1 ]] || usage
     # The producer needs a CUDA context for IPC or host registration.
     if [[ $3 != 1 || $placement != host ]]; then gpu_mode=(--gpu-mode shared); fi
     if [[ $placement == gpu ]]; then expandable=False; fi
@@ -59,6 +64,8 @@ elif [[ $1 == *-group ]]; then
         [[ $1 != time-group && $3 == 1 && ${#names[@]} == 1 ]] || usage
         if [[ $1 == train-group ]]; then
             [[ $placement == pinned ]] || usage
+            # Some of its grids are on the GPU, and shared from there as in gpu above.
+            expandable=False
             minutes=2880
         fi
     fi

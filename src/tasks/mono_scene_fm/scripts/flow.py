@@ -30,6 +30,7 @@ from ..allmatch.data import (
     earlier_versions,
     load_scored,
 )
+from ..allmatch.job import tell_stuck
 from ..allmatch.score import evaluate_allmatch
 from ..ball.store import AI_VERSION
 from ..configuration.experiments import CONFIGS, experiments
@@ -46,6 +47,8 @@ from ..models.feedback import clipped_ray_centres, clipped_ray_points
 from ..multiview.data import load_meiji, mix_meiji
 from ..multiview.score import evaluate_meiji
 from ..training.data import Dataset, Example, load_dataset
+from ..training.disk import MB_PER_S, SharedDisk
+from ..training.ending import guard
 from ..training.placement import PreparedData
 from ..training.runner import (
     LAST,
@@ -68,6 +71,11 @@ def store(directory: Path, remote_root: str) -> RcloneArtifactStore:
         remote_root=remote_root,
         config_path=Path(os.environ["RCLONE_CONFIG"]),
     )
+
+
+def run_directory() -> Path:
+    """For files that are too large for ``/tmp`` and not among the results."""
+    return Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"]).parent
 
 
 def named_checkpoint(root: Path) -> FileRef:
@@ -163,6 +171,12 @@ def _run(
     parser.add_argument(
         "--meiji-val", action="store_true", help="Also score the E028 recordings"
     )
+    parser.add_argument(
+        "--read-limit",
+        type=float,
+        default=MB_PER_S,
+        help="evaluate on all matches: MB/s from the shared disk",
+    )
     args = parser.parse_args(argv)
     stage = args.stage
     smoke = stage in ("s3", "s4")
@@ -218,6 +232,8 @@ def _run(
             raise ValueError(
                 "The model trained on two of the recordings of --meiji-val"
             )
+        disk = SharedDisk(args.read_limit)
+        resources.enter_context(guard(disk.progress, tell_stuck(disk)))
         # The training grids are not read again. Their manifests are in the identity.
         allmatch = AllMatch(root / "data/mono_scene_fm" / args.teacher)
         allmatch.require_all()
@@ -225,7 +241,7 @@ def _run(
             allmatch.source, earlier_versions(root / "data"), cfg.features[0]
         )
         scored = {
-            name: load_scored(allmatch, grids, name).open()
+            name: load_scored(allmatch, grids, name, disk).open()
             for name in allmatch.scored_rows()
         }
         dataset = next(iter(scored.values()))
@@ -275,7 +291,7 @@ def _run(
     if not timing:
         print(json.dumps(info), flush=True)
     with (
-        TemporaryDirectory(dir=os.environ["TENNIS_MEIJI_IA_INPUT_DIR"]) as temp,
+        TemporaryDirectory(dir=run_directory()) as temp,
         sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]),
     ):
         checkpoint = None

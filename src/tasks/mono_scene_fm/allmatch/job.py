@@ -1,7 +1,7 @@
 """What the job of the run on all matches does before the run starts.
 
 A process of its own first tries the real thing with a throwaway model: the longest
-examples, the first updates of the run from the same RAM and local disk, and a short run
+examples, the first updates of the run from the same places, and a short run
 that stops and starts again. The run starts in a new process after that one has ended, so
 its model, optimizer, random numbers and order of examples come from its seed alone.
 
@@ -19,6 +19,7 @@ import time
 import traceback
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import ExitStack
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -33,7 +34,8 @@ from ..configuration.experiments import experiments
 from ..configuration.flow import FlowConfig
 from ..features.inputs import Row
 from ..training.data import Dataset, Example
-from ..training.disk import forget, reading
+from ..training.disk import SharedDisk, reading
+from ..training.ending import publish
 from ..training.placement import PreparedData, spawn_and_join
 from ..training.recovery import check_recovery
 from ..training.runner import (
@@ -49,17 +51,22 @@ from ..training.usage import process_memory, watch
 
 UPDATES = 300  # of the throwaway model, the restart comes on top
 MARGIN = 1.1  # the checkpoints and their upload are not in the estimate
-LIMIT_HOURS = 44.0  # of the run, from its first update. The job has 48 for everything.
-CHECK_MINUTES = 60.0  # of the check. It takes about ten, and a stuck one never ends.
+# Of the run, from its first update. The job has 48 for everything, and what is left of
+# them is the limit if the grids and the check took longer than three and a half.
+LIMIT_HOURS = 44.0
+LAST_HOURS = 0.5
+CHECK_MINUTES = 60.0  # of the check, after the grids are read. A stuck one never ends.
 SHOWN = 50  # updates of the throwaway model between two lines of output
 REPORT = "check.json"
 ROWS = "check-updates.jsonl"
+STUCK = "stuck.json"
 MEMORY = ("name", "frames", "seconds", "peak_allocated", "peak_reserved")
 
 KINDS: dict[str, Callable[[Example], bool]] = {
     "all": lambda e: True,
+    "on the GPU": lambda e: e.on_device,
+    "in RAM": lambda e: e.disk is None and not e.on_device,
     "on disk": lambda e: e.disk is not None,
-    "in RAM": lambda e: e.disk is None,
     "doubles": lambda e: e.player_slots is None or all(e.player_slots),
     "singles": lambda e: e.player_slots is not None and not all(e.player_slots),
 }
@@ -88,6 +95,51 @@ def at_all_lengths(rows: Sequence[Row], seconds: float, frames: Sequence[int]) -
     if not 0 < mean < math.inf:
         raise ValueError(f"No usable estimate: {mean} seconds for an update")
     return float(mean)
+
+
+def update_seconds(
+    rows: Sequence[Row], seconds: float, examples: Sequence[Example]
+) -> Row:
+    """Mean seconds of an update of the run, from its first ones.
+
+    While the updates wait for the shared disk, their time follows the bytes from there.
+    These have nothing to do with the length: the longest views are not on that disk. The
+    larger of the two estimates counts.
+    """
+    length = at_all_lengths(rows, seconds, [e.frames for e in examples])
+    timed = sum(row.get("disk_bytes", 0) for row in rows) / len(rows)
+    whole = sum(e.disk.nbytes for e in examples if e.disk is not None) / len(examples)
+    reads = seconds / len(rows) * whole / timed if timed else 0.0
+    return dict(
+        update_seconds=max(length, reads),
+        update_seconds_by_length=length,
+        update_seconds_by_reads=reads,
+        disk_bytes_per_update=whole,
+    )
+
+
+def job_end() -> float:
+    """``time.time`` at which LSF ends this job, from the record of its supervisor."""
+    run = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"]).parent
+    doc = json_object((run / "record/status.json").read_bytes(), "job")
+    began = next(h["at"] for h in doc["history"] if h["state"] == "preflight")
+    minutes = doc["resources"]["wall_minutes"]
+    return datetime.fromisoformat(began).timestamp() + 60 * float(minutes)
+
+
+def hours_for_the_run(ends: float) -> float:
+    return min(LIMIT_HOURS, (ends - time.time()) / 3600 - LAST_HOURS)
+
+
+def tell_stuck(disk: SharedDisk) -> Callable[[str], None]:
+    """The last records of a job that ``guard`` ends."""
+    output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
+
+    def records(reason: str) -> None:
+        found = dict(failed=True, reason=reason, reads=disk.totals())
+        publish([*checked(output), save_json(found, output / STUCK)])
+
+    return records
 
 
 def say(text: str) -> None:
@@ -119,10 +171,10 @@ def try_updates(
     # The first pass has no state of the optimizer in memory yet, so each comes twice.
     rows = run(2 * longest_of_each(data.train))
 
-    # Then what the run does first. Its files must come from the disk, as they mostly will.
+    # Then what the run does first. No read leaves its file in the page cache of this
+    # host, but the NFS server may answer from its own: then the run will be slower.
     sizes = len(data.train), 0, 0
     count = min(UPDATES - len(rows), cfg.updates)
-    forget(e.disk for e in data.train if e.disk is not None)
     start = time.monotonic()
     timed = run(example_index(i, sizes, None, cfg.seed) for i in range(count))
     seconds = time.monotonic() - start
@@ -133,10 +185,8 @@ def try_updates(
     validation = time.monotonic() - start
 
     frames = [e.frames for e in data.train]
-    update = at_all_lengths(timed, seconds, frames)
+    update = update_seconds(timed, seconds, data.train)
     validations = math.ceil(cfg.updates / cfg.validate_every)
-    # Of the seconds that the limit leaves, the last validation comes off first.
-    usable = LIMIT_HOURS * 3600 / MARGIN - validation
     found = dict(
         updates=len(rows) + count,
         longest=[{k: row[k] for k in MEMORY if k in row} for row in rows],
@@ -148,17 +198,42 @@ def try_updates(
         transfer_seconds=sum(row["transfer_seconds"] for row in timed),
         prefetch_wait_seconds=sum(row["prefetch_wait_seconds"] for row in timed),
         disk=reading(timed),
-        update_seconds=update,
+        **update,
         validation_seconds=validation,
         validations=validations,
-        train_hours=(cfg.updates * update + validations * validation) / 3600,
-        # For whoever registers the next number. Nothing is lowered here.
-        updates_within_limit=int(usable / (update + validation / cfg.validate_every)),
+        train_hours=(cfg.updates * update["update_seconds"] + validations * validation)
+        / 3600,
     )
     return found, rows + timed
 
 
-def _check(name: str, output: Path, prepared: PreparedData) -> None:
+def updates_within(limit_hours: float, timing: Row, cfg: FlowConfig) -> int:
+    """For whoever registers the next number. Nothing is lowered here."""
+    validation = timing["validation_seconds"]
+    # Of the seconds that the limit leaves, the last validation comes off first.
+    usable = limit_hours * 3600 / MARGIN - validation
+    each = timing["update_seconds"] + validation / cfg.validate_every
+    return max(0, int(usable / each))
+
+
+def time_reasons(
+    timing: Row, cfg: FlowConfig, ends: float | None, save: Callable[..., None]
+) -> list[str]:
+    """Why the run does not fit into what the job has left now, if so."""
+    limit = LIMIT_HOURS if ends is None else hours_for_the_run(ends)
+    timing["updates_within_limit"] = updates_within(limit, timing, cfg)
+    save(timing=timing, limit_hours=limit)
+    hours = timing["train_hours"]
+    if hours * MARGIN <= limit:
+        return []
+    return [
+        f"time: {hours:.2f} h for the run, {hours * MARGIN:.2f} h with the margin, "
+        f"and the limit is {limit:.3g} h. "
+        f"At most {timing['updates_within_limit']} updates fit"
+    ]
+
+
+def _check(name: str, output: Path, prepared: PreparedData, temp: Path) -> None:
     """The process of the check. Whatever stops it, ``REPORT`` holds what it found."""
     from ..scripts.flow import gpu_device
 
@@ -181,29 +256,24 @@ def _check(name: str, output: Path, prepared: PreparedData) -> None:
             backends = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]
             stack.enter_context(sdpa_kernel(backends))
             usage = stack.enter_context(watch(device))
-            temp = stack.enter_context(
-                TemporaryDirectory(dir=os.environ["TENNIS_MEIJI_IA_INPUT_DIR"])
-            )
             cfg = data.bind(experiments()[name])
             timing, rows = try_updates(cfg, data, device)
             text = "".join(json.dumps(row, allow_nan=False) + "\n" for row in rows)
             (output / ROWS).write_text(text)
-            save(config=cfg.model_dump(), timing=timing, memory=dict(usage))
-            say("a short run that stops and starts again")
-            recovery = check_recovery(cfg, data, device, Path(temp))
-        save(recovery=recovery, memory=dict(usage, **process_memory()))
+            save(config=cfg.model_dump(), memory=dict(usage))
+            reasons = time_reasons(timing, cfg, prepared.ends, save)
+            if not reasons:
+                say("a short run that stops and starts again")
+                recovery = check_recovery(cfg, data, device, temp)
+                save(recovery=recovery)
+                reasons = [f"restart: {failure}" for failure in recovery["failures"]]
+                reasons += time_reasons(timing, cfg, prepared.ends, save)
+        reads = {} if data.staging is None else data.staging.disk.totals()
+        save(memory=dict(usage, **process_memory()), reads=reads)
     except Exception as exc:
         # The notes name the example of a non-finite update.
         save(reasons=["".join(traceback.format_exception_only(exc)).strip()])
         raise
-    reasons = [f"restart: {failure}" for failure in recovery["failures"]]
-    hours = timing["train_hours"]
-    if hours * MARGIN > LIMIT_HOURS:
-        reasons.append(
-            f"time: {hours:.2f} h for the run, {hours * MARGIN:.2f} h with the margin, "
-            f"and the limit is {LIMIT_HOURS:g} h. "
-            f"At most {timing['updates_within_limit']} updates fit"
-        )
     save(passed=not reasons, reasons=reasons)
     if reasons:
         raise SystemExit(1)
@@ -212,10 +282,16 @@ def _check(name: str, output: Path, prepared: PreparedData) -> None:
 def check_first(name: str, output: Path, prepared: PreparedData) -> Row:
     """``passed`` in the report says whether the run may start."""
     stuck = []
-    try:
-        code = spawn_and_join(_check, name, output, prepared, limit=CHECK_MINUTES * 60)
-    except TimeoutError as exc:
-        code, stuck = -signal.SIGKILL, [f"time of the check: {exc}"]
+    # This process removes the checkpoints of the restart, also after a killed check. A
+    # check that survived that may still write there.
+    with TemporaryDirectory(
+        dir=output.parent, prefix="check-", ignore_cleanup_errors=True
+    ) as temp:
+        arguments = name, output, prepared, Path(temp)
+        try:
+            code = spawn_and_join(_check, *arguments, limit=CHECK_MINUTES * 60)
+        except TimeoutError as exc:
+            code, stuck = -signal.SIGKILL, [f"time of the check: {exc}"]
     path = output / REPORT
     report: Row = dict(passed=False, reasons=["the check did not begin"])
     if path.exists():

@@ -23,7 +23,7 @@ import torch
 
 from ..configuration.flow import FeatureSpec
 from ..features.inputs import Row, VideoInputs
-from ..features.paths import feature_directory, shared_feature_directory
+from ..features.paths import shared_feature_directory
 from ..generate_dataset.inputs import Arrays
 from ..models.transformer import PlayerSlots
 from ..multiview.inputs import FEATURES as MEIJI3_FEATURES
@@ -34,8 +34,8 @@ from ..training.data import (
     VerifiedExample,
     statistics,
 )
-from ..training.disk import DiskGrid, survey
-from ..training.features import FeatureFile, GridFile, Stream
+from ..training.disk import DiskGrid, SharedDisk, each, inspect
+from ..training.features import FeatureFile, GridFile, Stream, file_identity
 from ..web.data import same_backbone
 from .earlier import Earlier
 from .inputs import VERSION, AllMatchInputs, occupied, recording_of
@@ -62,7 +62,6 @@ def part_version(part: str) -> str:
 class Located(NamedTuple):
     file: FeatureFile
     version: str
-    local: bool  # on the disk of the host, else on NFS
 
 
 class AllMatchFeatures:
@@ -85,7 +84,7 @@ class AllMatchFeatures:
         ):
             stream = Stream(
                 older,
-                feature_directory(version),
+                shared_feature_directory(version),
                 spec.model_copy(update=dict(version=version)),
                 smoke=False,
             )
@@ -116,8 +115,8 @@ class AllMatchFeatures:
         stream = self.streams[version]
         older = self.earlier.source(row)
         if older is None:
-            return Located(stream.find(row, table), version, False)
-        return Located(stream.find(*self.earlier.find(row, table)), version, True)
+            return Located(stream.find(row, table), version)
+        return Located(stream.find(*self.earlier.find(row, table)), version)
 
     def identity(self) -> Row:
         """The manifests fix every grid, whichever views this process has read."""
@@ -138,9 +137,17 @@ class View:
     labels: Arrays
     slots: PlayerSlots
 
-    def example(self, file: GridFile, disk: DiskGrid | None = None) -> VerifiedExample:
+    def example(
+        self,
+        file: FeatureFile,
+        disk: DiskGrid | None = None,
+        *,
+        on_device: bool = False,
+    ) -> VerifiedExample:
+        """With ``disk`` its grid stays there. Else a storage already holds it."""
+        named = GridFile(file.path, file.shape, file_identity(file.path))
         return VerifiedExample(
-            self.row, self.table, self.labels, (file,), self.slots, disk
+            self.row, self.table, self.labels, (named,), self.slots, disk, on_device
         )
 
 
@@ -211,14 +218,16 @@ def earlier_versions(server_data: Path) -> Earlier:
 
 
 def load_scored(
-    data: AllMatch, features: AllMatchFeatures, name: str
+    data: AllMatch, features: AllMatchFeatures, name: str, disk: SharedDisk
 ) -> VerifiedDataset:
-    """One set for scoring, with the identity that the checkpoints carry."""
-    examples = []
-    for row in data.scored_rows()[name]:
-        view = data.view(row)
-        found = features.find(row, view.table)
-        examples.append(view.example(survey(found.file).file))
+    """One set for scoring, with the identity that the checkpoints carry.
+
+    Every grid stays on the shared disk, and is checked when it is read for its scores.
+    """
+    views = [data.view(row) for row in data.scored_rows()[name]]
+    files = [features.find(v.row, v.table).file for v in views]
+    grids = each(lambda file: inspect(file, disk), files)
+    examples = [v.example(g.file, g) for v, g in zip(views, grids, strict=True)]
     return dataset(data, features, [], examples)
 
 

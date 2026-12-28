@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from src.tasks.mono_scene_fm.training import saving
+from src.tasks.mono_scene_fm.training.ending import Progress
 from src.utils.artifact_store import ArtifactStoreError, LocalArtifactStore
 
 
@@ -74,6 +75,25 @@ def test_what_has_to_arrive_ends_in_an_error(
         saving.send(Drive(tmp_path, range(1, 100)), files)
     assert str(files[0]) in error.value.__notes__[0]
     assert all(path.exists() for path in files)
+
+
+def test_a_slow_drive_is_no_stuck_disk(tmp_path: Path, files: list[Path]) -> None:
+    """An attempt may take 80 minutes, and no read ends the wait for it earlier."""
+    progress = Progress()
+    seen: list[float] = []
+
+    class Slow(Drive):
+        def publish_file(self, path: Path) -> None:
+            progress.beat()  # a read ahead of the training comes to its end
+            seen.append(progress.quiet())
+            super().publish_file(path)
+
+    slow = Slow(tmp_path, range(2, 3))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(saving, "PAUSES", (0.0,))
+        saving.send(slow, files, progress)
+    assert len(seen) == 4 and all(-4800 <= quiet < -4790 for quiet in seen)
+    assert 0 <= progress.quiet() < 10
 
 
 def test_only_the_store_may_fail(

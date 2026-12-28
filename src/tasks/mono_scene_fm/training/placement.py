@@ -24,7 +24,7 @@ from ..features.paths import feature_directory
 from ..multiview.data import load_meiji, mix_meiji
 from ..web.data import VerifiedWeb, load_web
 from .data import Dataset, VerifiedDataset, verify_dataset
-from .disk import Staging
+from .disk import MB_PER_S, Staging
 from .pinned import SharedRegion, budget, register, share_train
 
 
@@ -64,9 +64,11 @@ class PreparedData:
     web_region: SharedRegion | None = None
     meiji: VerifiedDataset | None = None
     meiji_region: SharedRegion | None = None
-    # Some train grids stay on the local disk: what they are, and the largest of them.
+    # Some train grids stay on the shared disk: what they are, and the largest of them.
+    # Beside a ``region``, ``storage`` holds others on the GPU.
     disk: Row | None = None
     staging_elements: int = 0
+    ends: float | None = None  # see ``Dataset``
 
     def open(self) -> Dataset:
         if self.region is not None:
@@ -87,9 +89,17 @@ class PreparedData:
             info["worker_register_seconds"] = stack.enter_context(
                 register(storage, device)
             )
-            data = replace(self.verified.open(storage), resident=False, pinned=True)
-            if self.staging_elements:
-                staging = Staging(self.staging_elements, pin=device.type == "cuda")
+            data = replace(
+                self.verified.open(storage, self.storage),
+                resident=False,
+                pinned=True,
+                ends=self.ends,
+            )
+            grids = [e.disk for e in data.train if e.disk is not None]
+            if grids:
+                staging = Staging(
+                    self.staging_elements, grids[0].disk, pin=device.type == "cuda"
+                )
                 data = replace(data, staging=staging)
             if self.meiji is not None:
                 assert self.meiji_region is not None
@@ -133,6 +143,11 @@ class PreparedData:
                 prepare_seconds=self.seconds,
                 parent_register_seconds=self.parent_register_seconds,
                 memory_plan=self.memory_plan,
+                **(
+                    {"gpu_train_bytes": self.storage.nbytes}
+                    if self.storage is not None
+                    else {}
+                ),
                 **({"disk": self.disk} if self.disk is not None else {}),
             )
         return dict(
@@ -156,8 +171,12 @@ def prepare_group(
     timing: bool,
     parallel: int = 1,
     resources: ExitStack | None = None,
+    read_limit: float = MB_PER_S,
 ) -> tuple[VideoInputs, dict[str, PreparedData]]:
-    """Verify one dataset per distinct feature specification, once across all trials."""
+    """Verify one dataset per distinct feature specification, once across all trials.
+
+    ``read_limit`` holds back the run on all matches, which reads all the time.
+    """
     if placement not in ("gpu", "host", "pinned"):
         raise ValueError("Specify gpu, pinned or host for training features")
     configs = experiments()
@@ -167,7 +186,7 @@ def prepare_group(
         if len(names) != 1 or parallel != 1 or timing:
             raise ValueError("The run on all matches has its job for itself")
         source, prepared = prepare_allmatch(
-            configs[names[0]], teacher, placement, resources
+            configs[names[0]], teacher, placement, resources, read_limit
         )
         return source, {names[0]: prepared}
     # One group reads one teacher directory, so the caches below need no version.
@@ -326,6 +345,7 @@ def prepare_group(
 
 # Serialize IPC handle export from supervisor threads, not the workers' lifetimes.
 _start_lock = threading.Lock()
+KILLED_SECONDS = 60.0  # for a killed process to be gone
 
 
 def spawn_and_join(
@@ -333,7 +353,8 @@ def spawn_and_join(
 ) -> int:
     """An abnormal exit must not terminate siblings or poison a shared worker queue.
 
-    A process that is still running after ``limit`` seconds is killed: TimeoutError.
+    A process that is still running after ``limit`` seconds is killed: TimeoutError. If
+    it is not gone then, this process has to leave by ``ending.end_failed``.
     """
     process = mp.get_context("spawn").Process(target=target, args=args)
     with _start_lock:
@@ -342,7 +363,7 @@ def spawn_and_join(
     if process.is_alive():
         # Not SIGTERM: a process that hangs in the driver may never handle it.
         process.kill()
-        process.join(60)
+        process.join(KILLED_SECONDS)
         gone = not process.is_alive()  # Not while the kernel waits for a disk or GPU.
         raise TimeoutError(f"no end within {limit:g} s, killed ({gone=})")
     code = process.exitcode

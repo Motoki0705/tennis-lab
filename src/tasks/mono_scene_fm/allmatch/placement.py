@@ -1,38 +1,38 @@
-"""Train grids of all matches: as many in shared RAM as the job may hold, the rest on disk.
+"""Train grids of all matches: on the GPU, in shared RAM, and the rest on the shared disk.
 
-The 508 GB do not fit into the 256 GB of the job. Which grids stay on the local disk of
-the host follows from their sizes alone. It changes neither the order of the examples nor
-a single value of them.
+The 508 GB do not fit into the 256 GB of the job. Where a grid is follows from its size
+alone: the largest ones go to the GPU, the next ones to RAM, and the smallest ones are
+read just before their updates. It changes neither the order of the examples nor a single
+value of them. Nothing is copied to another disk.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Sequence
 from contextlib import ExitStack
 from math import prod
 from pathlib import Path
-from typing import Any, TypeVar
 
 import torch
+from torch import Tensor
 
 from ..configuration.flow import FlowConfig
-from ..features.inputs import VideoInputs
+from ..features.inputs import Row, VideoInputs
 from ..training.disk import (
     BUFFERS,
-    READERS,
+    MB_PER_S,
     DiskGrid,
-    copy,
+    SharedDisk,
+    each,
+    inspect,
     load,
-    missing_bytes,
-    require_space,
-    survey,
 )
-from ..training.features import GridFile
+from ..training.ending import QUIET_SECONDS, guard
 from ..training.pinned import (
     GB,
     JOB_BYTES,
@@ -42,67 +42,97 @@ from ..training.pinned import (
     share,
 )
 from ..training.placement import PreparedData
-from .data import NAME, AllMatch, AllMatchFeatures, Located, dataset, earlier_versions
+from .data import NAME, AllMatch, AllMatchFeatures, dataset, earlier_versions
+from .job import job_end, tell_stuck
 
-T = TypeVar("T")
 WORKERS = 1  # the check before the run ends before the process of the run starts
 # What the plan leaves free of the job's memory. More grids stay on disk for it.
 HEADROOM = 6 * GB
 PLANNED = JOB_BYTES - HEADROOM
+ON_GPU = 48 * GB
+# One run took 16.9 GB of the whole GPU at 1056 times (E033), and 1178 are the longest.
+GPU_FOR_THE_RUN = 24 * GB
+SHOWN = 25 * GB  # read between two lines of output
 
 
-def copies_directory() -> Path:
-    """Copies of grids from NFS. They can be deleted whenever no job runs."""
-    return Path("/var/tmp") / os.environ["USER"] / "mono_scene_fm_disk"
-
-
-def staging_bytes(elements: int) -> int:
-    size: int = BUFFERS * elements * torch.bfloat16.itemsize
+def staging_bytes(largest: int, validation: int) -> int:
+    """The buffers for train grids of ``largest`` elements, and one for validation."""
+    size: int = (BUFFERS * largest + validation) * torch.bfloat16.itemsize
     return size
 
 
-def stay_on_disk(found: Sequence[Located], limit: int = PLANNED) -> list[int]:
-    """Positions of the grids that do not go to RAM, as few as possible.
+def split(
+    sizes: Sequence[int], validation: int, gpu: int = ON_GPU, ram: int = PLANNED
+) -> tuple[list[int], list[int], list[int]]:
+    """Positions of the grids on the GPU, in RAM and on the shared disk.
 
-    Those of the older versions first: they are on the local disk already. Then the
-    others, both in the order of the inputs.
+    ``sizes`` are elements, ``gpu`` and ``ram`` bytes. Large grids on disk would need
+    large buffers in RAM and on the GPU, so the smallest ones stay there.
     """
-    sizes = [prod(item.file.shape) for item in found]
-    order = sorted(range(len(found)), key=lambda i: (not found[i].local, i))
-    in_ram, largest = sum(sizes), 0
-    for count, index in enumerate([*order, None]):
-        needed = mapped_bytes(in_ram) + private_bytes(WORKERS, staging_bytes(largest))
-        if needed <= limit:
-            return sorted(order[:count])
-        if index is not None:
-            in_ram -= sizes[index]
-            largest = max(largest, sizes[index])
-    raise MemoryError(f"The buffers alone need {needed} bytes of RAM, limit {limit}")
+    order = sorted(range(len(sizes)), key=lambda i: (-sizes[i], i))
+    count, used = 0, 0
+    for index in order:
+        used += sizes[index] * torch.bfloat16.itemsize
+        if used > gpu:
+            break
+        count += 1
+    on_gpu, rest = order[:count], order[count:]
+    in_ram = sum(sizes[i] for i in rest)
+    for stop in range(len(rest), -1, -1):
+        largest = sizes[rest[stop]] if stop < len(rest) else 0
+        staging = staging_bytes(largest, validation)
+        needed = mapped_bytes(in_ram) + private_bytes(WORKERS, staging)
+        if needed <= ram:
+            return sorted(on_gpu), sorted(rest[:stop]), sorted(rest[stop:])
+        if stop:
+            in_ram -= sizes[rest[stop - 1]]
+    raise MemoryError(f"The buffers alone need {needed} bytes of RAM, limit {ram}")
 
 
-def each(function: Callable[..., T], *columns: Iterable[Any]) -> list[T]:
-    """In a few threads. The first failure keeps the remaining files unread."""
-    with ThreadPoolExecutor(READERS, thread_name_prefix="fm-check") as pool:
-        jobs = [pool.submit(function, *items) for items in zip(*columns, strict=True)]
-        try:
-            return [job.result() for job in jobs]
-        except BaseException:
-            pool.shutdown(wait=False, cancel_futures=True)
-            raise
+def require_gpu(size: int, device: torch.device) -> None:
+    """Before anything is read: room for ``size`` bytes of grids beside the run."""
+    if device.type != "cuda":
+        return
+    if "expandable_segments:True" in os.environ.get("PYTORCH_ALLOC_CONF", ""):
+        raise ValueError("Grids on the GPU are shared without expandable_segments")
+    free, _ = torch.cuda.mem_get_info(device)
+    if size + GPU_FOR_THE_RUN > free:
+        raise MemoryError(
+            f"{size} bytes of grids and {GPU_FOR_THE_RUN} for the run do not fit on "
+            f"{device}: {free} free"
+        )
 
 
-def keep_on_disk(item: Located, copies: Path) -> DiskGrid:
-    if item.local:
-        return survey(item.file)
-    return copy(item.file, copy_path(item, copies))
+class Loading:
+    """Reads grids into their places once, and says how fast."""
 
+    def __init__(self, total: int):
+        self.total, self.done, self.shown = total, 0, 0
+        self.start = time.monotonic()
+        self._lock = threading.Lock()
 
-def copy_path(item: Located, copies: Path) -> Path:
-    return copies / item.version / f"{item.file.path.parent.name}.safetensors"
+    def __call__(self, grid: DiskGrid, out: Tensor) -> None:
+        load(grid, out)
+        with self._lock:
+            self.done += grid.nbytes
+            if self.done < self.total and self.done - self.shown < SHOWN:
+                return
+            self.shown = self.done
+            seconds = time.monotonic() - self.start
+            print(
+                f"{time.strftime('%H:%M:%S')} grids: {self.done / 1e9:.0f} of "
+                f"{self.total / 1e9:.0f} GB in {seconds:.0f} s, "
+                f"{self.done / 1e6 / seconds:.0f} MB/s",
+                flush=True,
+            )
 
 
 def prepare_allmatch(
-    cfg: FlowConfig, teacher: str, placement: str, resources: ExitStack | None
+    cfg: FlowConfig,
+    teacher: str,
+    placement: str,
+    resources: ExitStack | None,
+    read_limit: float = MB_PER_S,
 ) -> tuple[VideoInputs, PreparedData]:
     """Check everything that is cheap to check first. The grids come last."""
     if teacher != NAME or cfg.allmatch_version is None:
@@ -113,6 +143,10 @@ def prepare_allmatch(
 
     device = gpu_device()
     start = time.monotonic()
+    ends = job_end()
+    disk = SharedDisk(read_limit)
+    # For the check and the run too, until ``resources`` are closed.
+    resources.enter_context(guard(disk.progress, tell_stuck(disk)))
     server = Path("/hpc_share") / os.environ["USER"] / "data"
     earlier = earlier_versions(server)
     data = AllMatch(server / "mono_scene_fm" / NAME)
@@ -121,10 +155,11 @@ def prepare_allmatch(
     prepared = place(
         data,
         AllMatchFeatures(data.source, earlier, spec),
-        copies_directory(),
+        disk,
         device,
         resources,
         start=start,
+        ends=ends,
     )
     print(json.dumps(prepared.summary()), flush=True)
     return earlier.match001, prepared
@@ -133,72 +168,82 @@ def prepare_allmatch(
 def place(
     data: AllMatch,
     features: AllMatchFeatures,
-    copies: Path,
+    disk: SharedDisk,
     device: torch.device,
     resources: ExitStack,
     *,
     start: float,
-    limit: int = PLANNED,
+    ends: float | None = None,
+    gpu: int = ON_GPU,
+    ram: int = PLANNED,
 ) -> PreparedData:
+    """Every file is there and has its size before the first grid is read.
+
+    The SHA-256 of a grid on the GPU or in RAM is checked here, in the one read of it.
+    Those that stay on disk are checked by every read before its update.
+    """
     rows, watched = data.training_rows()
-    views = [data.view(row) for row in rows]
-    val = [data.view(row) for row in watched]
+    views = [data.view(row) for row in [*rows, *watched]]
     found = [features.find(v.row, v.table) for v in views]
-    val_files = [features.find(v.row, v.table).file for v in val]
-
-    chosen = stay_on_disk(found, limit)
-    kept = sorted(set(range(len(found))) - set(chosen))
     sizes = [prod(item.file.shape) for item in found]
-    largest = max((sizes[i] for i in chosen), default=0)
-    plan = budget([sum(sizes[i] for i in kept)], WORKERS, staging_bytes(largest))
-    copied = missing_bytes(
-        (found[i].file, copy_path(found[i], copies))
-        for i in chosen
-        if not found[i].local
-    )
-    copies.mkdir(parents=True, exist_ok=True)
-    require_space(copies, copied)
+    train, val = range(len(rows)), range(len(rows), len(views))
 
-    val_grids = each(survey, val_files)
-    on_disk = each(keep_on_disk, (found[i] for i in chosen), [copies] * len(chosen))
+    largest_val = max(sizes[i] for i in val)
+    on_gpu, in_ram, on_disk = split([sizes[i] for i in train], largest_val, gpu, ram)
+    largest = max((sizes[i] for i in on_disk), default=0)
+    elements = {
+        name: sum(sizes[i] for i in part)
+        for name, part in (("gpu", on_gpu), ("ram", in_ram), ("disk", on_disk))
+    }
+    bytes_on = {k: v * torch.bfloat16.itemsize for k, v in elements.items()}
+    require_gpu(bytes_on["gpu"], device)
+    plan = budget([elements["ram"]], WORKERS, staging_bytes(largest, largest_val))
+    grids = each(lambda item: inspect(item.file, disk), found)
+
     checked = time.monotonic()
-    in_ram: list[GridFile] = []
+    loading = Loading(bytes_on["gpu"] + bytes_on["ram"])
+    # Before the region below takes its RAM: these pass through buffers of their own.
+    storage = torch.empty(elements["gpu"], dtype=torch.bfloat16, device=device)
+    each(
+        loading,
+        (grids[i] for i in on_gpu),
+        storage.split([sizes[i] for i in on_gpu]) if on_gpu else (),
+    )
 
-    def fill(parts: list[torch.Tensor]) -> None:
-        in_ram.extend(each(load, (found[i].file for i in kept), parts))
+    def fill(parts: list[Tensor]) -> None:
+        each(loading, (grids[i] for i in in_ram), parts)
 
     region, registered = resources.enter_context(
-        share([sizes[i] for i in kept], fill, device)
+        share([sizes[i] for i in in_ram], fill, device)
     )
-    examples = {
-        **{
-            i: views[i].example(grid.file, grid)
-            for i, grid in zip(chosen, on_disk, strict=True)
-        },
-        **{i: views[i].example(file) for i, file in zip(kept, in_ram, strict=True)},
-    }
+    loaded = time.monotonic()
+    there, held = {*on_disk, *val}, {*on_gpu}
+    examples = [
+        view.example(item.file, grids[i] if i in there else None, on_device=i in held)
+        for i, (view, item) in enumerate(zip(views, found, strict=True))
+    ]
+    summary: Row = dict(
+        examples=len(on_disk),
+        bytes=bytes_on["disk"],
+        by_version=dict(Counter(found[i].version for i in on_disk)),
+        val_bytes=sum(grids[i].nbytes for i in val),
+        buffers=BUFFERS,
+        buffer_bytes=largest * torch.bfloat16.itemsize,
+        metadata_seconds=checked - start,
+        load_seconds=loaded - checked,
+        load_mb_per_s=loading.done / 1e6 / (loaded - checked),
+        quiet_seconds=QUIET_SECONDS,
+        **disk.totals(),
+    )
     return PreparedData(
-        dataset(
-            data,
-            features,
-            [examples[i] for i in range(len(views))],
-            [v.example(grid.file) for v, grid in zip(val, val_grids, strict=True)],
-        ),
-        None,
+        dataset(data, features, examples[: len(rows)], examples[len(rows) :]),
+        storage,
         time.monotonic() - start,
         None,
         region=region,
         parent_register_seconds=registered,
         memory_plan=plan,
-        disk=dict(
-            examples=len(chosen),
-            bytes=sum(grid.elements for grid in on_disk) * torch.bfloat16.itemsize,
-            by_version=dict(Counter(found[i].version for i in chosen)),
-            copied_bytes=copied,
-            copies=str(copies),
-            check_seconds=checked - start,
-            buffers=BUFFERS,
-            readers=READERS,
-        ),
+        disk=summary,
         staging_elements=largest,
+        ends=ends,
     )

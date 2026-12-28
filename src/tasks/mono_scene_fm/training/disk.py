@@ -1,201 +1,268 @@
-"""Train grids that do not fit into RAM: read from the local disk just before their update.
+"""Grids that stay on the shared disk, and the only way to read any grid from there.
 
 The order of the examples is known, so a few pinned buffers always hold the next grids.
-Every byte is hashed again on its way to an update. There is no other copy to turn to:
-a file that is missing, short, replaced or changed ends the run and is named.
+Every read checks the SHA-256 of the whole file before the grid is used. There is no
+other copy to turn to: a file that is missing, short or changed ends the run and is named.
+
+The disk is NFS and serves others too. A process reads not more than a set number of bytes
+in a second, and keeps none of them in the page cache. A single reader waits for the server
+most of the time, so many of them read small parts of the files side by side. A read that
+NFS answers with an error is repeated, of the same file, and counted.
 """
 
 from __future__ import annotations
 
+import errno
 import json
 import os
-import shutil
+import sys
+import threading
 import time
 from collections import deque
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from hashlib import sha256
 from math import prod
 from pathlib import Path
+from typing import Any, NamedTuple, TypeVar
 
 import torch
 from torch import Tensor
 
 from ..features.inputs import Row
-from ..generate_dataset.dataset import publish
-from .features import FeatureFile, GridFile, file_identity
+from .ending import Progress
+from .features import FeatureFile
 
-CHUNK = 64 * 2**20
+CHUNK = 8 * 2**20  # of one read
 BUFFERS = 3  # of a training process, each as large as the largest grid on disk
-READERS = 4  # threads of a training process
-# What the meiji-ia skill leaves free on the system disk for its other users.
-RESERVE = 50 * 10**9
+# At most, over all reads of the job: about half of the line that all users share.
+MB_PER_S = 150.0
+# Reads at a time. The kernel reads 128 kB ahead of each, in two requests of 64 kB that
+# take 7.75 ms. 150 MB/s need 18 requests on their way, and this allows 32.
+READERS = 16
+FILES = 4  # at a time, before the training
+# Errors that say nothing about the file, and the seconds before each further attempt.
+TRANSIENT = frozenset({errno.EIO, errno.ESTALE, errno.ETIMEDOUT})
+PAUSES = (5.0, 30.0, 120.0)
+
+T = TypeVar("T")
+
+
+class Part(NamedTuple):
+    """Seconds of one read: its start, its end, and how long the limit held it back."""
+
+    begin: float
+    end: float
+    held: float
+    repeated: int
+
+
+def _read(path: Path, view: memoryview, offset: int) -> None:
+    # A descriptor of its own: the kernel reads ahead for each of them.
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        first, size = offset, len(view)
+        while len(view):
+            count = os.preadv(fd, [view], offset)
+            if count == 0:
+                raise ValueError(f"{path}: the file ends early")
+            view, offset = view[count:], offset + count
+        # An epoch does not fit into the page cache, and others need the room.
+        os.posix_fadvise(fd, first, size, os.POSIX_FADV_DONTNEED)
+    finally:
+        os.close(fd)
+
+
+class SharedDisk:
+    """All reads of a process. Its grids hold the same object, also after a spawn.
+
+    The processes of a job read one after the other, so its limits are those of the job.
+    """
+
+    def __init__(
+        self,
+        mb_per_s: float = MB_PER_S,
+        readers: int = READERS,
+        progress: Progress | None = None,
+    ):
+        if not mb_per_s > 0 or readers < 1:
+            raise ValueError("Expected a positive limit and at least one reader")
+        self.mb_per_s, self.readers = mb_per_s, readers
+        self.progress = progress or Progress()
+        self.bytes = 0
+        self.repeated = 0
+        self._turn = threading.BoundedSemaphore(readers)
+        self._lock = threading.Lock()
+        self._free = 0.0  # when the limit lets the next read begin
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return SharedDisk, (self.mb_per_s, self.readers, self.progress)
+
+    def _hold(self, size: int) -> float:
+        with self._lock:
+            now = time.monotonic()
+            start = max(now, self._free)
+            self._free = start + size / (1e6 * self.mb_per_s)
+        time.sleep(start - now)
+        return start - now
+
+    def fill(self, path: Path, view: memoryview, offset: int) -> Part:
+        """Fill ``view`` from the file. The caller checks what it got."""
+        held, repeated = 0.0, 0
+        with self._turn:
+            begin = time.monotonic()
+            for pause in (*PAUSES, None):
+                held += self._hold(len(view))
+                try:
+                    _read(path, view, offset)
+                    break
+                except OSError as exc:
+                    if pause is None or exc.errno not in TRANSIENT:
+                        exc.add_note(f"Reading {path} from {offset}: {repeated=}")
+                        raise
+                    repeated += 1
+                    print(
+                        f"{path} from {offset}: {exc}. Read again in {pause:g} s",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    time.sleep(pause)
+            end = time.monotonic()
+        with self._lock:
+            self.bytes += len(view)
+            self.repeated += repeated
+        self.progress.beat()
+        return Part(begin, end, held, repeated)
+
+    def totals(self) -> Row:
+        """What this process has read so far, and the limits."""
+        return dict(
+            read_bytes=self.bytes,
+            repeated_reads=self.repeated,
+            readers=self.readers,
+            limit_mb_per_s=self.mb_per_s,
+        )
 
 
 @dataclass(frozen=True)
 class DiskGrid:
-    """A file that had the right SHA-256, with the digest of each chunk of its grid."""
+    """A file with the right size and header. Its bytes are checked by every read."""
 
-    file: GridFile
-    offset: int
-    digests: tuple[bytes, ...]
+    file: FeatureFile
+    head: bytes  # what comes before the grid
+    disk: SharedDisk
 
     @property
     def elements(self) -> int:
         return prod(self.file.shape)
 
+    @property
+    def nbytes(self) -> int:
+        return self.elements * int(torch.bfloat16.itemsize)
+
+    def chunks(self) -> Iterator[tuple[int, int]]:
+        for start in range(0, self.nbytes, CHUNK):
+            yield start, min(start + CHUNK, self.nbytes)
+
+    def refuse(self, digest: str) -> None:
+        if digest != self.file.sha256:
+            raise ValueError(f"{self.file.path}: SHA-256 mismatch")
+
 
 def _bytes(values: Tensor) -> memoryview:
-    return memoryview(values.view(torch.uint8).numpy())
+    return memoryview(values.view(-1).view(torch.uint8).numpy())
 
 
-def _read(fd: int, view: memoryview, offset: int, path: Path) -> None:
-    while len(view):
-        count = os.preadv(fd, [view], offset)
-        if count == 0:
-            raise ValueError(f"{path}: the file ends early")
-        view, offset = view[count:], offset + count
-
-
-def _header(fd: int, file: FeatureFile) -> tuple[bytes, int]:
-    """The bytes before the grid, which has to be the only tensor of the file."""
-    size = prod(file.shape) * torch.bfloat16.itemsize
+def inspect(file: FeatureFile, disk: SharedDisk) -> DiskGrid:
+    """Cheap, and enough to find a missing or cut file. The grid has to be all of it."""
+    path, size = file.path, prod(file.shape) * torch.bfloat16.itemsize
     start = bytearray(8)
-    _read(fd, memoryview(start), 0, file.path)
+    disk.fill(path, memoryview(start), 0)
     length = int.from_bytes(start, "little")
     if length > 2**20:
-        raise ValueError(f"{file.path}: not a safetensors file")
+        raise ValueError(f"{path}: not a safetensors file")
     text = bytearray(length)
-    _read(fd, memoryview(text), 8, file.path)
+    disk.fill(path, memoryview(text), 8)
     header = json.loads(text)
     header.pop("__metadata__", None)
     layout = dict(dtype="BF16", shape=list(file.shape), data_offsets=[0, size])
-    if header != {"features": layout} or os.fstat(fd).st_size != 8 + length + size:
-        raise ValueError(f"{file.path}: expected one BF16 grid {list(file.shape)}")
-    return bytes(start + text), 8 + length
+    if header != {"features": layout} or path.stat().st_size != 8 + length + size:
+        raise ValueError(f"{path}: expected one BF16 grid {list(file.shape)}")
+    return DiskGrid(file, bytes(start + text), disk)
 
 
-def _chunks(file: FeatureFile, out: Tensor | None) -> Iterator[tuple[int, memoryview]]:
-    """The header, then the grid. The end checks the SHA-256 of the whole file.
-
-    The grid goes to ``out``, or through one buffer. The first item has offset 0.
-    """
-    size = prod(file.shape) * torch.bfloat16.itemsize
-    room = memoryview(bytearray(min(CHUNK, size))) if out is None else _bytes(out)
-    whole = sha256()
-    with file.path.open("rb", buffering=0) as handle:
-        head, offset = _header(handle.fileno(), file)
-        whole.update(head)
-        yield 0, memoryview(head)
-        for start in range(0, size, CHUNK):
-            stop = min(start + CHUNK, size)
-            view = room[: stop - start] if out is None else room[start:stop]
-            _read(handle.fileno(), view, offset + start, file.path)
-            whole.update(view)
-            yield offset + start, view
-    if whole.hexdigest() != file.sha256:
-        raise ValueError(f"{file.path}: SHA-256 mismatch")
-
-
-def load(file: FeatureFile, out: Tensor) -> GridFile:
-    """Read a grid once, into ``out``, and check all of its file on the way."""
-    stamp = file_identity(file.path)
-    for _ in _chunks(file, out.view(-1)):
-        pass
-    return GridFile(file.path, file.shape, stamp)
-
-
-def survey(file: FeatureFile) -> DiskGrid:
-    """Check a file that stays on disk, and note what later reads have to find."""
-    stamp = file_identity(file.path)
-    chunks = _chunks(file, None)
-    offset = len(next(chunks)[1])
-    digests = tuple(sha256(view).digest() for _, view in chunks)
-    return DiskGrid(GridFile(file.path, file.shape, stamp), offset, digests)
-
-
-def missing_bytes(copies: Iterable[tuple[FeatureFile, Path]]) -> int:
-    return sum(
-        file.path.stat().st_size for file, target in copies if not target.exists()
+def _start(
+    grid: DiskGrid, out: memoryview, pool: ThreadPoolExecutor
+) -> tuple[Future[Part], ...]:
+    return tuple(
+        pool.submit(
+            grid.disk.fill, grid.file.path, out[start:stop], len(grid.head) + start
+        )
+        for start, stop in grid.chunks()
     )
 
 
-def require_space(root: Path, needed: int) -> None:
-    free = shutil.disk_usage(root).free
-    if needed > free - RESERVE:
-        raise MemoryError(
-            f"The local disk needs {needed} bytes for copies of grids: {free} free at "
-            f"{root}, {RESERVE} stay for its other users"
-        )
+def _check(
+    grid: DiskGrid, out: memoryview, parts: Sequence[Future[Part]]
+) -> tuple[float, float]:
+    """Hash the chunks in their order as they come. The seconds of it, and its end."""
+    whole, seconds = sha256(grid.head), 0.0
+    for (start, stop), part in zip(grid.chunks(), parts, strict=True):
+        part.result()
+        begin = time.monotonic()
+        whole.update(out[start:stop])
+        seconds += time.monotonic() - begin
+    grid.refuse(whole.hexdigest())
+    return seconds, time.monotonic()
 
 
-def copy(file: FeatureFile, target: Path) -> DiskGrid:
-    """A copy on the local disk, checked against the same SHA-256 as its source.
-
-    An earlier copy is used only if it still has that SHA-256. It is never replaced.
-    """
-    if not target.exists():
-        with publish(target, file=True) as pending, pending.open("wb") as handle:
-            for _, view in _chunks(file, None):
-                handle.write(view)
-            handle.flush()
-            os.fsync(handle.fileno())
-            # The check below should see the disk, not the pages just written.
-            os.posix_fadvise(handle.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
-    return survey(FeatureFile(target, file.shape, file.sha256))
+def read(grid: DiskGrid) -> Tensor:
+    """The grid in a buffer of its own, for a single use of it."""
+    values = torch.empty(grid.elements, dtype=torch.bfloat16)
+    load(grid, values)
+    return values.view(grid.file.shape)
 
 
-def forget(grids: Iterable[DiskGrid]) -> None:
-    """Take the files out of the page cache, where their check has just put them."""
-    for grid in grids:
-        with grid.file.path.open("rb") as handle:
-            os.posix_fadvise(handle.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+def load(grid: DiskGrid, out: Tensor) -> None:
+    """One read into ``out`` on any device. After an error, nothing there may be used."""
+    if out.device.type != "cpu":
+        out.copy_(read(grid).view_as(out))
+        return
+    view = _bytes(out)
+    with ThreadPoolExecutor(grid.disk.readers, thread_name_prefix="fm-disk") as pool:
+        try:
+            _check(grid, view, _start(grid, view, pool))
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+
+
+def each(function: Callable[..., T], *columns: Iterable[Any]) -> list[T]:
+    """For a few files at a time. The first failure keeps the remaining ones unread."""
+    with ThreadPoolExecutor(FILES, thread_name_prefix="fm-load") as pool:
+        jobs = [pool.submit(function, *items) for items in zip(*columns, strict=True)]
+        try:
+            return [job.result() for job in jobs]
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
 
 
 class Staging:
     """The buffers of one training process. All of its pipelines take turns in them."""
 
     def __init__(
-        self,
-        elements: int,
-        *,
-        pin: bool,
-        buffers: int = BUFFERS,
-        readers: int = READERS,
+        self, elements: int, disk: SharedDisk, *, pin: bool, buffers: int = BUFFERS
     ):
-        if buffers < 2 or readers < 1:
+        if buffers < 2:
             # One buffer stays in use until its grid is on the GPU.
-            raise ValueError("Expected at least two buffers and one reader")
-        self.readers = readers
+            raise ValueError("Expected at least two buffers")
+        self.disk = disk
         self.slots = [
             torch.empty(elements, dtype=torch.bfloat16, pin_memory=pin)
             for _ in range(buffers)
         ]
-
-
-def _read_chunk(
-    grid: DiskGrid, number: int, out: memoryview
-) -> tuple[float, float, float]:
-    """When the read began, when its bytes were there, and when they were checked."""
-    begin = time.monotonic()
-    path, stamp = grid.file.path, grid.file.stamp
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        stat = os.fstat(fd)
-        if (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns) != stamp:
-            raise ValueError(f"{path}: replaced after its check")
-        view = out[number * CHUNK : (number + 1) * CHUNK]
-        _read(fd, view, grid.offset + number * CHUNK, path)
-    except OSError as exc:
-        exc.add_note(f"While reading {path}")
-        raise
-    finally:
-        os.close(fd)
-    arrived = time.monotonic()
-    if sha256(view).digest() != grid.digests[number]:
-        raise ValueError(f"{path}: SHA-256 of chunk {number} changed after its check")
-    return begin, arrived, time.monotonic()
 
 
 @dataclass(frozen=True)
@@ -204,23 +271,26 @@ class Read:
 
     slot: Tensor
     grid: DiskGrid
-    parts: tuple[Future[tuple[float, float, float]], ...]
-
-    def done(self) -> bool:
-        return all(part.done() for part in self.parts)
+    parts: tuple[Future[Part], ...]
+    check: Future[tuple[float, float]]
 
     def tensor(self) -> tuple[Tensor, float, float, Row]:
-        """Wait for the grid. Also the first start and the last end of its chunks.
+        """Wait for the grid. Also the start of its first read and the end of its check.
 
         The readers work side by side, so their seconds are added up over the threads.
         """
-        begin, arrived, end = zip(*(part.result() for part in self.parts), strict=True)
+        hashed, end = self.check.result()
+        parts = [part.result() for part in self.parts]
         view = self.slot[: self.grid.elements].view(self.grid.file.shape)
-        threads = dict(
-            disk_read_thread_seconds=sum(arrived) - sum(begin),
-            disk_hash_thread_seconds=sum(end) - sum(arrived),
+        held = sum(part.held for part in parts)
+        spent = sum(part.end - part.begin for part in parts)
+        info = dict(
+            disk_read_thread_seconds=spent - held,
+            disk_held_thread_seconds=held,
+            disk_hash_seconds=hashed,
+            disk_repeated_reads=sum(part.repeated for part in parts),
         )
-        return view, min(begin), max(end), threads
+        return view, min(part.begin for part in parts), end, info
 
 
 class ReadAhead:
@@ -238,22 +308,27 @@ class ReadAhead:
         self.queue: deque[tuple[int, Read | None]] = deque()
         self.held: int | None = None  # drawn, but there is no buffer for it yet
         self.busy_until = 0.0
-        self.pool = ThreadPoolExecutor(staging.readers, thread_name_prefix="fm-disk")
+        self.pool = ThreadPoolExecutor(
+            staging.disk.readers, thread_name_prefix="fm-disk"
+        )
+        # A check waits for its reads, so it must not take the thread of one.
+        self.checks = ThreadPoolExecutor(
+            len(staging.slots), thread_name_prefix="fm-check"
+        )
 
     def __enter__(self) -> ReadAhead:
         return self
 
     def __exit__(self, *_: object) -> None:
+        # Cancelled reads end the checks that wait for them.
         self.pool.shutdown(cancel_futures=True)
+        self.checks.shutdown(cancel_futures=True)
 
     def _start(self, grid: DiskGrid) -> Read:
         slot = self.free.popleft()
         out = _bytes(slot[: grid.elements])
-        parts = tuple(
-            self.pool.submit(_read_chunk, grid, number, out)
-            for number in range(len(grid.digests))
-        )
-        return Read(slot, grid, parts)
+        parts = _start(grid, out, self.pool)
+        return Read(slot, grid, parts, self.checks.submit(_check, grid, out, parts))
 
     def _fill(self) -> None:
         while True:
@@ -277,12 +352,12 @@ class ReadAhead:
 
     def ready(self) -> int:
         """Later grids that are already in their buffers."""
-        return sum(read is not None and read.done() for _, read in self.queue)
+        return sum(read is not None and read.check.done() for _, read in self.queue)
 
     def receive(self, read: Read) -> tuple[Tensor, Row]:
         """Wait for ``read``. Its seconds leave out the reads that came before it."""
         start, ready = time.monotonic(), self.ready()
-        view, begin, end, threads = read.tensor()
+        view, begin, end, info = read.tensor()
         seconds = max(0.0, end - max(begin, self.busy_until))
         self.busy_until = max(end, self.busy_until)
         return view, dict(
@@ -290,7 +365,7 @@ class ReadAhead:
             disk_seconds=seconds,
             disk_wait_seconds=time.monotonic() - start,
             disk_reads_ahead=ready,
-            **threads,
+            **info,
         )
 
     def release(self, read: Read) -> None:
@@ -301,18 +376,21 @@ class ReadAhead:
 def reading(rows: Iterable[Row]) -> Row:
     """How the disk kept up, over some updates."""
     found = [row for row in rows if "disk_bytes" in row]
-    size = sum(row["disk_bytes"] for row in found)
-    seconds = sum(row["disk_seconds"] for row in found)
+
+    def total(key: str) -> Any:
+        return sum(row[f"disk_{key}"] for row in found)
+
+    size, seconds = total("bytes"), total("seconds")
     return dict(
         updates=len(found),
         waited_updates=sum(row["disk_wait_seconds"] > 0.001 for row in found),
         bytes=size,
         seconds=seconds,
-        wait_seconds=sum(row["disk_wait_seconds"] for row in found),
-        read_thread_seconds=sum(row["disk_read_thread_seconds"] for row in found),
-        hash_thread_seconds=sum(row["disk_hash_thread_seconds"] for row in found),
+        wait_seconds=total("wait_seconds"),
+        read_thread_seconds=total("read_thread_seconds"),
+        held_thread_seconds=total("held_thread_seconds"),
+        hash_seconds=total("hash_seconds"),
+        repeated_reads=total("repeated_reads"),
         gb_per_s=size / (1e9 * seconds) if seconds > 0 else None,
-        mean_reads_ahead=sum(row["disk_reads_ahead"] for row in found) / len(found)
-        if found
-        else None,
+        mean_reads_ahead=total("reads_ahead") / len(found) if found else None,
     )

@@ -10,23 +10,34 @@ from __future__ import annotations
 import sys
 import time
 from collections.abc import Sequence
+from contextlib import nullcontext
 from pathlib import Path
 
 from src.utils.artifact_store import ArtifactStore, ArtifactStoreError
 
 from ..features.inputs import Row
+from .ending import Progress
 
 # Seconds before each further attempt at a file. The supervisor of the job ends it when
 # its own record cannot reach Drive for 10 minutes, so that waiting longer is useless.
 PAUSES = (15.0, 60.0, 180.0)
+# What rclone allows itself for one attempt: the upload, the rename and the clean-up.
+ATTEMPT_SECONDS = 3600.0 + 900.0 + 300.0
 
 
-def send(store: ArtifactStore, paths: Sequence[Path]) -> None:
-    """In this order: a manifest comes after the file that it names."""
+def send(
+    store: ArtifactStore, paths: Sequence[Path], progress: Progress | None = None
+) -> None:
+    """In this order: a manifest comes after the file that it names.
+
+    A slow Drive is no stuck disk: ``progress`` expects no reads during an attempt.
+    """
     for path in paths:
         for pause in (*PAUSES, None):
+            sending = progress.without_reads(ATTEMPT_SECONDS) if progress else None
             try:
-                store.publish_file(path)
+                with sending or nullcontext():
+                    store.publish_file(path)
                 break
             except ArtifactStoreError as exc:
                 if pause is None:
@@ -40,7 +51,12 @@ def send(store: ArtifactStore, paths: Sequence[Path]) -> None:
                 time.sleep(pause)
 
 
-def send_or_warn(store: ArtifactStore, paths: Sequence[Path], step: int) -> Row | None:
+def send_or_warn(
+    store: ArtifactStore,
+    paths: Sequence[Path],
+    step: int,
+    progress: Progress | None = None,
+) -> Row | None:
     """What was not sent after update ``step``, if anything. The run goes on.
 
     After a failure, the next checkpoint may replace the file that the manifest on Drive
@@ -48,7 +64,7 @@ def send_or_warn(store: ArtifactStore, paths: Sequence[Path], step: int) -> Row 
     """
     start = time.monotonic()
     try:
-        send(store, paths)
+        send(store, paths, progress)
     except ArtifactStoreError as exc:
         failure = dict(
             step=step, seconds=time.monotonic() - start, error=str(exc).strip()

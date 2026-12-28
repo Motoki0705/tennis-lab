@@ -180,7 +180,7 @@ def evaluate(
         draws = generate_many(
             model,
             stats,
-            e.features,
+            e.loaded().features,
             e.frames,
             range(8),
             pose=e.pose,

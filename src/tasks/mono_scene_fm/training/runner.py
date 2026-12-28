@@ -25,6 +25,7 @@ from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from .data import Dataset, Example, statistics
 from .disk import Staging, reading
+from .ending import Outlook
 from .objective import flow_loss
 from .occlusion import detection_counts, draw_hidden
 from .prefetch import pinned_prefetch, prefetch
@@ -129,7 +130,9 @@ def monitor(
     model.eval()
     rng = torch.Generator(device=device).manual_seed(model.cfg.seed)
     with torch.no_grad():
-        losses = [flow_loss(model, e, stats, rng, monitor=True) for e in examples]
+        losses = [
+            flow_loss(model, e.loaded(), stats, rng, monitor=True) for e in examples
+        ]
     return numbers(
         {key: torch.stack([item[key] for item in losses]).mean() for key in losses[0]}
     )
@@ -464,7 +467,9 @@ def train(
         initial_probe=probe,
         generation_weights=cfg.generation_weights,
     )
-    send(store, [save_json(dict(**provenance, start=start), root / "config.json")])
+    progress = None if data.staging is None else data.staging.disk.progress
+    begun = save_json(dict(**provenance, start=start), root / "config.json")
+    send(store, [begun], progress)
     log = root / "logs/version_0/metrics.jsonl"
     pool = [*samples, *web, *data.meiji_train]
     sizes = len(samples), len(web), len(data.meiji_train)
@@ -477,6 +482,7 @@ def train(
     transfer_time = 0.0
     from_disk: list[Row] = []
     unsent: list[Row] = []
+    outlook = None if data.ends is None else Outlook(start, cfg.updates, data.ends)
     for row in updates(
         updater,
         pool,
@@ -501,6 +507,8 @@ def train(
                 row["val"] = monitor(model, stats, data.val, device)
         if unsent and unsent[-1]["step"] == step - 1:
             row["checkpoint_not_sent"] = unsent[-1]
+        if outlook is not None and (expected := outlook.after(step)):
+            row["outlook"] = expected
         line = json.dumps(row, allow_nan=False)
         with log.open("a") as f:
             print(line, file=f)
@@ -561,8 +569,8 @@ def train(
             )
             files = (log, checkpoint, manifest)
             if last:
-                send(store, files)
-            elif failure := send_or_warn(store, files, step):
+                send(store, files, progress)
+            elif failure := send_or_warn(store, files, step, progress):
                 unsent.append(failure)
     if smoke and (probe is None or row["probe"]["total"] >= probe["total"]):
         raise RuntimeError("S3 fixed-noise two-example loss did not decrease")
@@ -585,7 +593,11 @@ def train(
             if data.pinned
             else {}
         ),
-        **({"disk": reading(from_disk)} if data.staging is not None else {}),
+        **(
+            dict(disk=reading(from_disk), all_reads=data.staging.disk.totals())
+            if data.staging is not None
+            else {}
+        ),
         parameters=sum(p.numel() for p in model.parameters()),
         checkpoint_sha256=file_sha256(root / LAST),
     )

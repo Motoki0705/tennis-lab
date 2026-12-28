@@ -175,7 +175,8 @@ def test_sharing_includes_the_gpu_feature_producer(
         assert options[options.index("--mem") + 1] == "256G"
     elif arguments.startswith("time-group"):
         assert options[options.index("--mem") + 1] == "96G"
-    expandable = "--feature-placement gpu" not in arguments
+    on_gpu = ("--feature-placement gpu", "train-group allmatch-v1")
+    expandable = not any(words in arguments for words in on_gpu)
     assert f"PYTORCH_ALLOC_CONF=expandable_segments:{expandable}" in command
 
 
@@ -240,6 +241,11 @@ def test_training_on_another_teacher_version_is_rejected_before_submission(
         "evaluate-group allmatch-v1 1 e033-b@20261228T015100Z-00ff",
         "evaluate-group allmatch-v1 1 e031-vjepa-meiji-a@20261228T015100Z-00ff",
         "train-group allmatch-v1 1 --feature-placement pinned e033-b",
+        # Others do not read from the shared disk all the time.
+        "train-group match001-v1 1 --feature-placement pinned --read-limit 300 e033-b",
+        "train-group allmatch-v1 1 --feature-placement pinned --read-limit 0 "
+        "e034-allmatch-video",
+        "train-group allmatch-v1 1 --feature-placement pinned --read-limit 300",
     ],
 )
 def test_all_matches_need_their_own_data_and_placement(arguments: str) -> None:
@@ -263,6 +269,28 @@ def test_the_run_on_all_matches_gets_two_days(run: str) -> None:
     assert LIMIT_HOURS == 44
     assert found[found.index("--cpus") + 1] == "1"
     assert ("--resume-of" in found) == bool(run)
+    assert found[found.index("--mem") + 1] == "256G"
     # The other groups keep theirs.
     found = options(f"train-group match001-v1 {placed} e029-vjepa-comb")
     assert found[found.index("--wall-minutes") + 1] == "600"
+
+
+def test_all_matches_share_the_gpu_and_can_read_slower() -> None:
+    def command(arguments: str) -> list[str]:
+        words = ["bash", ENTRY, "plan", *arguments.split()]
+        plan = shlex.split(subprocess.check_output(words, cwd=REPO, text=True))
+        return plan[plan.index("env") :]
+
+    placed = "1 --feature-placement pinned"
+    plain = command(f"train-group allmatch-v1 {placed} e034-allmatch-video")
+    # Grids on the GPU go to another process, which expandable segments do not allow.
+    assert "PYTORCH_ALLOC_CONF=expandable_segments:False" in plain
+    other = command(f"train-group match001-v1 {placed} e029-vjepa-comb")
+    assert "PYTORCH_ALLOC_CONF=expandable_segments:True" in other
+    for stage, run in (
+        (f"train-group allmatch-v1 {placed}", ""),
+        ("evaluate-group allmatch-v1 1", "@20261229T015100Z-00ff"),
+    ):
+        name = f"e034-allmatch-video{run}"
+        slower = command(f"{stage} --read-limit 300 {name}")
+        assert slower[-3:] == ["--read-limit", "300", name]

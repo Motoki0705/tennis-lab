@@ -9,10 +9,12 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import tempfile
 import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -55,12 +57,13 @@ from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.multiview.inputs import MeijiInputs
 from src.tasks.mono_scene_fm.multiview.rectify import level
 from src.tasks.mono_scene_fm.scripts import flow, group
-from src.tasks.mono_scene_fm.training import disk, pinned, recovery, saving
+from src.tasks.mono_scene_fm.training import disk, ending, pinned, recovery, saving
 from src.tasks.mono_scene_fm.training import placement as training_placement
 from src.tasks.mono_scene_fm.training.data import (
     Example,
     statistics,
 )
+from src.tasks.mono_scene_fm.training.disk import SharedDisk
 from src.tasks.mono_scene_fm.training.objective import flow_loss
 from src.tasks.mono_scene_fm.training.placement import PreparedData, spawn_and_join
 from src.tasks.mono_scene_fm.training.recovery import check_recovery
@@ -92,7 +95,9 @@ SPEC = FeatureSpec(
     grid=(2, 3),
 )
 PATCH = 2 * 2 * 3 * 1024  # bytes
-ROOM = 40 * PATCH  # in RAM, with three buffers of 7 patches
+# Of the 51 patches 13 go to the GPU, 16 to RAM and 22 stay on disk: the buffers in RAM
+# hold three times the largest of these, 5 patches, and the 4 of the validation.
+ON_GPU, ROOM = 13 * PATCH, 36 * PATCH
 K = np.array([[600.0, 0, 384], [0, 600, 224], [0, 0, 1]])
 # Clip, cameras, role in the adopted version, times.
 CLIPS = [
@@ -188,16 +193,23 @@ class World:
         return [(r["frames"] + 1) // 2 * PATCH for r in rows]
 
     def place(self, resources: ExitStack, room: int | None = None) -> PreparedData:
-        """``room`` bytes of RAM beside the budget of the processes. None: enough."""
+        """``room`` bytes of RAM beside the budget of the processes, and 13 patches on
+        the GPU. None: enough RAM for everything."""
         return placement.place(
             self.data,
             self.features(),
-            self.root / "copies",
+            SharedDisk(1e6),
             CPU,
             resources,
             start=time.monotonic(),
-            limit=pinned.private_bytes(1) + (room or 2 * sum(self.files())),
+            ends=time.time() + 48 * 3600,
+            gpu=0 if room is None else ON_GPU,
+            ram=pinned.private_bytes(1) + (room or 2 * sum(self.files())),
         )
+
+    def grid(self, name: str) -> Path:
+        (path,) = (self.root / "nfs").glob(f"*/{name}/features.safetensors")
+        return path
 
 
 def write_features(
@@ -326,12 +338,11 @@ def write_world(root: Path, patch: pytest.MonkeyPatch, shift: float = 0.0) -> Wo
 
     patch.setattr(labels, "ADOPTED_SHA", file_sha256(root / "adopted/manifest.json"))
     patch.setattr(allmatch, "PARTS", ("match_002", "match_006"))
-    patch.setattr(allmatch, "feature_directory", lambda v: root / "local" / v)
     patch.setattr(allmatch, "shared_feature_directory", lambda v: root / "nfs" / v)
     parts = [
-        (root / "local" / SPEC.version, earlier.match001, INPUT_SHA),
+        (root / "nfs" / SPEC.version, earlier.match001, INPUT_SHA),
         (
-            root / "local" / allmatch.MEIJI3_FEATURES,
+            root / "nfs" / allmatch.MEIJI3_FEATURES,
             earlier.meiji3,
             earlier.meiji3.manifest_sha,
         ),
@@ -354,7 +365,10 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     feedback_body(tmp_path, monkeypatch)
     _fake_registration(monkeypatch)
     monkeypatch.setattr(disk, "CHUNK", PATCH // 2 + 100)  # chunks end inside patches
-    monkeypatch.setattr(disk, "RESERVE", 0)
+    # The server's job has these. Neither may get a file, and only one is ever read.
+    (tmp_path / "scratch").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "scratch"))
+    monkeypatch.delenv("TENNIS_MEIJI_IA_INPUT_DIR", raising=False)
     yield write_world(tmp_path / "world", monkeypatch)
 
 
@@ -375,7 +389,7 @@ def saved(directory: Path) -> tuple[Row, list[Row]]:
 
 def same_run(a: Path, b: Path) -> None:
     (state, rows), (other, others) = saved(a), saved(b)
-    keys = ("step", "name", "frames", "train", "grad_norm_before_clip", "feature_bytes")
+    keys = ("step", "name", "frames", "train", "grad_norm_before_clip")
     for row, again in zip(rows, others, strict=True):
         assert {k: row[k] for k in keys} == {k: again[k] for k in keys}
         assert row.get("val") == again.get("val")
@@ -397,50 +411,71 @@ def run_in_process(prepared: PreparedData, cfg: FlowConfig, output: Path) -> Non
     save_json(dict(report=report, info=info), output / "report.json")
 
 
-def test_what_stays_on_disk_changes_nothing(world: World, tmp_path: Path) -> None:
+def tree(root: Path) -> dict[str, tuple[int, int]]:
+    """Every file with its size and time."""
+    files = (p for p in root.rglob("*") if p.is_file())
+    return {str(p): (p.stat().st_size, p.stat().st_mtime_ns) for p in files}
+
+
+def test_where_the_grids_are_changes_nothing(world: World, tmp_path: Path) -> None:
     asset = tmp_path / "ckpt/body_models/smplx/SMPLX_NEUTRAL.npz"
     (tmp_path / "sha.txt").write_text(file_sha256(asset))
     threads = torch.get_num_threads()
     torch.set_num_threads(1)
-    nfs = world.root / "nfs/allmatch-match_002-vjepa21-g-v1"
     total = sum(world.files())
     assert total == 51 * PATCH
-    ram, tiered = tmp_path / "ram", tmp_path / "disk"
+    ram, tiered = tmp_path / "ram", tmp_path / "tiered"
+    before = tree(tmp_path)
     try:
         with ExitStack() as resources:
             whole = world.place(resources)
             summary = whole.summary()
             assert summary["shared_train_bytes"] == total
-            assert summary["disk"]["examples"] == 0 and not whole.staging_elements
+            assert summary["disk"]["examples"] == summary["gpu_train_bytes"] == 0
             run_in_process(whole, config(), ram)
-        assert not list((world.root / "copies").iterdir())
         with ExitStack() as resources:
             prepared = world.place(resources, ROOM)
             summary = prepared.summary()
-            # Those on the local disk stay there (24 patches). Then the others in
-            # order: 7 and 4 patches, until RAM holds the rest and the buffers.
+            assert summary["gpu_train_bytes"] == 13 * PATCH
+            assert summary["shared_train_bytes"] == 16 * PATCH
+            assert summary["disk"]["bytes"] == 22 * PATCH
             assert summary["disk"]["by_version"] == {
-                SPEC.version: 2,
-                allmatch.MEIJI3_FEATURES: 3,
-                "allmatch-match_002-vjepa21-g-v1": 2,
+                SPEC.version: 1,
+                allmatch.MEIJI3_FEATURES: 1,
+                "allmatch-match_002-vjepa21-g-v1": 4,
             }
-            assert summary["disk"]["bytes"] + summary["shared_train_bytes"] == total
-            assert summary["memory_plan"]["staging_bytes"] == (
-                3 * 2 * prepared.staging_elements
+            staging = (3 * 5 + 4) * PATCH
+            assert summary["memory_plan"]["staging_bytes"] == staging
+            # Those on the GPU and in RAM were read once, the others not yet.
+            heads = (
+                sum(
+                    world.grid(e.row["file"][:-4].removeprefix("match_001-"))
+                    .stat()
+                    .st_size
+                    for e in [*prepared.verified.train, *prepared.verified.val]
+                )
+                - (51 + 4) * PATCH
             )
-            files = [nfs / f"match_002-clip_00{i}-cam0" for i in (0, 1)]
-            assert summary["disk"]["copied_bytes"] == sum(
-                (f / "features.safetensors").stat().st_size for f in files
-            )
+            assert summary["disk"]["read_bytes"] == 29 * PATCH + heads
+            assert summary["disk"]["limit_mb_per_s"] == 1e6
             # A process of its own, as in the job.
             assert spawn_and_join(run_in_process, prepared, config(), tiered) == 0
         same_run(ram, tiered)
-        found = json.loads((tiered / "report.json").read_text())["report"]["disk"]
+        report = json.loads((tiered / "report.json").read_text())["report"]
         _, rows = saved(tiered)
-        from_disk = [r for r in rows if "disk_bytes" in r]
-        assert found["updates"] == len(from_disk) > 5
-        assert found["bytes"] == sum(r["disk_bytes"] for r in from_disk)
-        assert len(rows) - len(from_disk) > 2  # and some from RAM
+        place = {e.name: "disk" if e.disk else e.on_device for e in views_of(prepared)}
+        size = {e.name: (e.row["frames"] + 1) // 2 * PATCH for e in views_of(prepared)}
+        for row in rows:
+            here, bytes_ = place[row["name"]], size[row["name"]]
+            assert row["feature_bytes"] == (0 if here is True else bytes_)
+            assert row.get("disk_bytes") == (bytes_ if here == "disk" else None)
+        assert {place[r["name"]] for r in rows} == {"disk", True, False}
+        from_disk = sum(r.get("disk_bytes", 0) for r in rows)
+        assert report["disk"]["bytes"] == from_disk
+        # Also the validations after 10, 20 and 25 updates. A grid that is read ahead and
+        # never used would show here.
+        assert report["all_reads"]["read_bytes"] == from_disk + 3 * 4 * PATCH
+        assert report["disk"]["repeated_reads"] == 0
         # The order is that of the seed over all 11 views, as in every other run.
         names = [
             Path(r["file"]).stem for r in world.source.rows if r["split"] == "train"
@@ -449,12 +484,26 @@ def test_what_stays_on_disk_changes_nothing(world: World, tmp_path: Path) -> Non
         assert [r["name"] for r in rows] == [
             names[order_at(i, 11, 42)] for i in range(25)
         ]
-        # The next placement uses the copies of this one again.
-        with ExitStack() as resources:
-            again = world.place(resources, ROOM).summary()["disk"]
-        assert again["copied_bytes"] == 0 and again["examples"] == 7
+        # No copy anywhere: the only new files are those of the two runs.
+        new = {k: v for k, v in tree(tmp_path).items() if before.get(k) != v}
+        runs = (f"{ram}/", f"{tiered}/")
+        assert new and all(path.startswith(runs) for path in new)
+        assert not any(path.endswith(".safetensors") for path in new)
     finally:
         torch.set_num_threads(threads)
+
+
+def views_of(prepared: PreparedData) -> list[Any]:
+    """The train examples, with the place of their grids and without values."""
+    return [
+        SimpleNamespace(
+            name=f"{e.row['clip']}-{e.row['camera']}",
+            row=e.row,
+            disk=e.disk,
+            on_device=e.on_device,
+        )
+        for e in prepared.verified.train
+    ]
 
 
 def test_labels_slots_and_splits_reach_the_model(world: World) -> None:
@@ -560,6 +609,34 @@ def test_held_out_labels_change_no_statistic(world: World, tmp_path: Path) -> No
         statistics([Example(v.row, v.table, v.labels, torch.empty(0))])
 
 
+def job_record(patch: pytest.MonkeyPatch, run: Path, minutes: int = 2880) -> float:
+    """What the supervisor of a job writes. Returns when its work began."""
+    began = datetime(2026, 12, 28, 14, 30, tzinfo=UTC)
+    states = [("submitted", -3600), ("preflight", 0), ("running", 60)]
+    history = [
+        dict(
+            state=state,
+            at=f"{began + timedelta(seconds=seconds):%Y-%m-%dT%H:%M:%SZ}",
+        )
+        for state, seconds in states
+    ]
+    (run / "record").mkdir()
+    save_json(
+        dict(history=history, resources=dict(wall_minutes=minutes)),
+        run / "record/status.json",
+    )
+    patch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(run / "result-files"))
+    return began.timestamp()
+
+
+def test_the_job_ends_two_days_after_its_work_began(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not after it was submitted: it may wait for others in the queue."""
+    began = job_record(monkeypatch, tmp_path)
+    assert job.job_end() == began + 48 * 3600
+
+
 def without(world: World, name: str) -> None:
     """Take the last view out of one version, as if its job had not finished."""
     path = world.root / name / "manifest.json"
@@ -582,9 +659,14 @@ def without(world: World, name: str) -> None:
     ],
 )
 def test_one_missing_view_stops_before_any_grid(
-    harm: Any, message: str, world: World, monkeypatch: pytest.MonkeyPatch
+    harm: Any,
+    message: str,
+    world: World,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     harm(world)
+    job_record(monkeypatch, tmp_path)
     monkeypatch.setattr(flow, "gpu_device", lambda: CPU)
     monkeypatch.setattr(training_placement, "experiments", lambda: {NAME: config()})
     monkeypatch.setattr(placement, "earlier_versions", lambda _: world.earlier)
@@ -598,40 +680,71 @@ def test_one_missing_view_stops_before_any_grid(
         )
 
 
-def test_a_copy_that_changes_during_training_ends_the_run(
+def damage(path: Path) -> None:
+    """The last bit, with the size and the time stamp of before."""
+    stat = path.stat()
+    with path.open("r+b") as handle:
+        handle.seek(-1, os.SEEK_END)
+        last = handle.read(1)
+        handle.seek(-1, os.SEEK_END)
+        handle.write(bytes([last[0] ^ 1]))
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+
+def test_a_wrong_grid_on_disk_ends_the_run_before_its_update(
     world: World, tmp_path: Path
 ) -> None:
-    """The source on NFS is still right, and is not used in its place."""
+    """It was wrong before the run, and nobody has read it until its first update."""
+    name = "match_002-clip_002-cam0"
+    damage(world.grid(name))
     with ExitStack() as resources:
         prepared = world.place(resources, room=ROOM)
-        copies = sorted((world.root / "copies").rglob("*.safetensors"))
-        assert [p.stem for p in copies] == [
-            f"match_002-clip_00{i}-cam0" for i in (0, 1)
-        ]
-        stat = copies[0].stat()
         with prepared.worker(CPU) as (data, _):
             cfg = data.bind(config())
-            with copies[0].open("r+b") as handle:
-                handle.seek(-1, os.SEEK_END)
-                last = handle.read(1)
-                handle.seek(-1, os.SEEK_END)
-                handle.write(bytes([last[0] ^ 1]))
-            os.utime(copies[0], ns=(stat.st_atime_ns, stat.st_mtime_ns))
             store = LocalArtifactStore(tmp_path / "run")
-            with pytest.raises(ValueError, match="clip_000-cam0.*changed"):
+            with pytest.raises(ValueError, match=f"{name}.*SHA-256 mismatch"):
                 train(cfg, data, store, "x", CPU)
-        copies[0].unlink()
-        with pytest.raises(FileNotFoundError), prepared.worker(CPU):
-            pass
+    names = [Path(r["file"]).stem for r in world.source.rows if r["split"] == "train"]
+    order = [names[order_at(i, 11, 42)] for i in range(25)]
+    log = tmp_path / "run/logs/version_0/metrics.jsonl"
+    done = log.read_text().splitlines() if log.exists() else []
+    before = order[: order.index(name)]
+    # Its error may come up while the update before it is still under way.
+    assert [json.loads(row)["name"] for row in done] in (before, before[:-1])
+    assert not (tmp_path / "run" / LAST).exists()
 
 
-def test_a_full_disk_stops_before_the_first_copy(
+@pytest.mark.parametrize("name", ["match_002-clip_000-cam0", "match_002-clip_004-cam0"])
+def test_a_wrong_grid_never_gets_to_the_gpu_or_ram(name: str, world: World) -> None:
+    damage(world.grid(name))
+    with (
+        ExitStack() as resources,
+        pytest.raises(ValueError, match=f"{name}.*SHA-256 mismatch"),
+    ):
+        world.place(resources, room=ROOM)
+
+
+def test_wrong_validation_grids_and_scores_are_refused(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    damage(world.grid("clip_009-cam0"))
+    with ExitStack() as resources, world.place(resources).worker(CPU) as (data, _):
+        assert data.val[0].features.is_meta  # no way around ``loaded``
+        cfg = data.bind(config())
+        with pytest.raises(ValueError, match="clip_009-cam0.*SHA-256 mismatch"):
+            train(cfg, data, LocalArtifactStore(tmp_path / "run"), "x", CPU)
+
+
+def test_a_missing_or_cut_grid_stops_before_any_is_loaded(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    usage = SimpleNamespace(free=PATCH)
-    monkeypatch.setattr(disk.shutil, "disk_usage", lambda _: usage)
-    monkeypatch.setattr(placement, "each", lambda *_: pytest.fail("read"))
-    with ExitStack() as resources, pytest.raises(MemoryError, match="local disk"):
+    monkeypatch.setattr(placement, "load", lambda *_: pytest.fail("read"))
+    path = world.grid("clip_009-cam0")
+    os.truncate(path, path.stat().st_size - 1)
+    with ExitStack() as resources, pytest.raises(ValueError, match="one BF16 grid"):
+        world.place(resources, room=ROOM)
+    path.unlink()
+    with ExitStack() as resources, pytest.raises(FileNotFoundError):
         world.place(resources, room=ROOM)
 
 
@@ -649,7 +762,7 @@ def test_the_restart_check_and_the_timing_read_from_disk_too(
             timed = time_updates(cfg, data, world.earlier.match001, CPU)
             report = check_recovery(cfg, data, CPU, work)
     assert timed["updates"] - timed["excluded_updates"] == 11
-    assert timed["disk"]["updates"] == info["disk"]["examples"]
+    assert timed["disk"]["updates"] == info["disk"]["examples"] == 6
     assert timed["disk"]["bytes"] == info["disk"]["bytes"]
     assert not report["failed"], report["failures"]
 
@@ -678,7 +791,6 @@ def evaluation_host(
     patch.setattr(torch.cuda, "get_device_properties", lambda _: gpu)
     patch.setattr(flow.subprocess, "check_output", lambda *_, **__: "abc")
     patch.setenv("LSB_JOBID", "1")
-    patch.setenv("TENNIS_MEIJI_IA_INPUT_DIR", str(tmp_path))
     (tmp_path / "output").mkdir()
     patch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path / "output"))
 
@@ -746,7 +858,7 @@ def saved_earlier(world: World, name: str, output: Path) -> Path:
             )
             np.savez(output / "predictions" / row["file"], **scene)  # type: ignore[arg-type]
     cfg = config(name)
-    manifest = file_sha256(world.root / "local" / SPEC.version / "manifest.json")
+    manifest = file_sha256(world.root / "nfs" / SPEC.version / "manifest.json")
     versions = dict(skeleton_sha256=common.SKELETON_SHA, ball_sha256=BALL_SHA)
     summary = dict(
         experiment=name,
@@ -1029,9 +1141,13 @@ def in_this_process(target: Any, *args: Any, limit: float | None = None) -> int:
 def test_the_check_leaves_no_trace_in_the_run(
     world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(ending, "LOOK_EVERY", 10)
     with ExitStack() as resources:
         output = job_host(world, tmp_path, monkeypatch, resources)
         group.main()
+        # The checkpoints of the restart were beside the results, and are gone.
+        assert not list(tmp_path.glob("check-*"))
+        assert not list((tmp_path / "scratch").iterdir())
         with monkeypatch.context() as patch:
             passed = Mock(return_value=dict(passed=True))
             patch.setattr(group, "check_first", passed)
@@ -1049,8 +1165,8 @@ def test_the_check_leaves_no_trace_in_the_run(
         for r in world.source.rows
         if r["split"] == "train"
     }
-    # Longest of all and on disk, in RAM (also in doubles), and in singles.
-    kinds = ["match_002-clip_000-cam0", "match_002-clip_004-cam0"]
+    # Longest of all (on the GPU, also in doubles), in RAM, on disk, and in singles.
+    kinds = [f"match_002-clip_00{i}-cam0" for i in (0, 4, 2)]
     kinds.append("video_000-clip_001-cam0")
     tried = [row["name"] for row in timing["longest"]]
     assert tried == 2 * kinds  # the second time with the state of the optimizer
@@ -1063,6 +1179,12 @@ def test_the_check_leaves_no_trace_in_the_run(
     assert timed == [r["name"] for r in trained][: len(timed)]
     assert timing["timed_updates"] == len(timed)
     assert timing["mean_frames"] == sum(frames.values()) / 11
+    # 22 patches of the 11 views stay on disk.
+    assert timing["disk_bytes_per_update"] == 22 * PATCH / 11
+    share = timing["disk"]["bytes"] / len(timed) / (2 * PATCH)
+    assert timing["update_seconds_by_reads"] * share == pytest.approx(
+        timing["timed_seconds"] / len(timed)
+    )
     assert timing["disk"]["updates"] == sum(
         "disk_bytes" in r for r in rows[len(tried) :]
     )
@@ -1074,6 +1196,11 @@ def test_the_check_leaves_no_trace_in_the_run(
         not check["recovery"]["failed"] and check["memory"]["gpu_min_free_bytes"] == 6
     )
     assert check["memory"]["ram_min_available_bytes"] > 0
+    assert check["limit_hours"] == job.LIMIT_HOURS
+    assert check["reads"]["read_bytes"] > timing["disk"]["bytes"] > 0
+    # The run says how it keeps up with the end of its job. 25 is its last update.
+    looks = {r["step"]: r["outlook"]["fits"] for r in trained if "outlook" in r}
+    assert looks == {10: True, 20: True}
 
 
 def test_the_check_runs_in_its_own_process_and_says_why_it_failed(
@@ -1088,7 +1215,14 @@ def test_the_check_runs_in_its_own_process_and_says_why_it_failed(
     assert "GPU" in report["reasons"][0]
 
 
-@pytest.mark.parametrize("harm", ["weights", "restart", "time", "stuck"])
+class Gone(BaseException):
+    """In place of the end of this process."""
+
+
+HARMS = ["weights", "restart", "time", "late", "stuck", "left behind"]
+
+
+@pytest.mark.parametrize("harm", HARMS)
 def test_a_failed_check_starts_no_run(
     harm: str, world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1105,26 +1239,52 @@ def test_a_failed_check_starts_no_run(
         if harm == "restart":
             broken = dict(failed=True, failures=["C: update 6 differs"])
             monkeypatch.setattr(job, "check_recovery", lambda *_: broken)
+        if harm in ("time", "late"):
+            # The restart is not tried any more: the answer is there.
+            monkeypatch.setattr(job, "check_recovery", lambda *_: pytest.fail("read"))
         if harm == "time":
             monkeypatch.setattr(job, "LIMIT_HOURS", 1e-9)
-        if harm == "stuck":
+        if harm == "late":
+            # The grids took so long that half an hour and 36 s are left.
+            hours = 48 - 0.51
+            monkeypatch.setattr(
+                job.time, "time", lambda at=time.time: at() + 3600 * hours
+            )
+            monkeypatch.setattr(job, "MARGIN", 1e6)
+        if harm in ("stuck", "left behind"):
             late = Mock(side_effect=TimeoutError("no end within 3600 s, killed"))
             monkeypatch.setattr(job, "spawn_and_join", late)
-        with pytest.raises(SystemExit, match=f"{NAME} did not start") as stop:
-            group.main()
-    assert stop.value.code not in (0, None)
+        if harm == "left behind":
+            # SIGKILL did not end the check. The real thing is in ``test_ending``.
+            monkeypatch.setattr(ending.mp, "active_children", lambda: ["the check"])
+            leave = Mock(side_effect=Gone)
+            monkeypatch.setattr(ending.os, "_exit", leave)
+            with pytest.raises(Gone):
+                group.main()
+            leave.assert_called_once_with(1)
+        else:
+            with pytest.raises(SystemExit, match=f"{NAME} did not start") as stop:
+                group.main()
+            assert stop.value.code not in (0, None)
+            reasons = str(stop.value)
     message = {
         "weights": "FloatingPointError: Non-finite flow loss",
         "restart": "restart: C: update 6 differs",
         "time": "the limit is 1e-09 h",
+        "late": "the limit is 0.0",
         "stuck": "time of the check: no end within 3600 s",
+        "left behind": "time of the check: no end within 3600 s",
     }[harm]
     check = json.loads((output / job.REPORT).read_text())
     assert not check["passed"] and message in "; ".join(check["reasons"])
-    assert message in str(stop.value)
+    assert harm == "left behind" or message in reasons
     assert json.loads((output / "summary.json").read_text())["failed"]
-    timed = harm in ("restart", "time")
+    timed = harm in ("restart", "time", "late")
     assert ("timing" in check) == timed
+    if harm in ("time", "late"):
+        assert f"At most {check['timing']['updates_within_limit']} updates fit" in (
+            reasons
+        )
     logs = [job.REPORT, "summary.json"] + ([job.ROWS] if timed else [])
     assert sorted(published) == sorted(logs)
 
@@ -1195,7 +1355,11 @@ def test_a_run_goes_on_without_drive_and_ends_the_same(
     """Checkpoints after updates 10, 20 and 25. Drive is out for the first two."""
     out = {10, 20}
     start = runs_on_server(world, tmp_path, monkeypatch, out)
+    waits = Mock(side_effect=ending.Progress.without_reads, autospec=True)
+    monkeypatch.setattr(ending.Progress, "without_reads", lambda *args: waits(*args))
     output = start(RUN)
+    # The settings, twice what fails, and all three files at the end.
+    assert waits.call_count == 1 + 2 * len(saving.PAUSES + (None,)) + 3
     assert named(output)[0] == 25 and named(output)[1].name == LAST.name
     assert named(tmp_path / "drive" / RUN)[0] == 25
     key = "checkpoint_not_sent"

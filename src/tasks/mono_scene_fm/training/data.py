@@ -24,7 +24,7 @@ from ..generate_dataset.inputs import CAMERAS, Arrays
 from ..models.state import Scene, Statistics
 from ..models.transformer import FeatureGrid, PlayerSlots
 from ..skeleton.store import MANIFEST_SHA, Skeleton, SkeletonStore
-from .disk import DiskGrid, Staging
+from .disk import DiskGrid, Staging, read
 from .features import GridFile, Stream
 from .temporal import train_rms
 
@@ -56,8 +56,9 @@ class Example:
         None  # F,4: u, v, score, valid, including off-play frames
     )
     player_slots: PlayerSlots | None = None  # None: all four slots hold a player
-    # Updates read this grid from the local disk, see ``disk``. ``features`` maps it.
+    # The grid stays on the shared disk, and ``features`` has its shape but no values.
     disk: DiskGrid | None = None
+    on_device: bool = False  # ``features`` are where the model is, beside other grids
 
     @property
     def name(self) -> str:
@@ -66,6 +67,12 @@ class Example:
     @property
     def frames(self) -> int:
         return len(self.table["frame"])
+
+    def loaded(self) -> Example:
+        """With its grid, for a use outside the updates. They read ahead instead."""
+        if self.disk is None:
+            return self
+        return replace(self, features=read(self.disk), disk=None)
 
     def camera(self) -> PinholeCamera:
         return PinholeCamera(
@@ -292,6 +299,7 @@ class Dataset:
     stats: Statistics | None = None
     # The buffers of this process for the examples with a grid on disk.
     staging: Staging | None = None
+    ends: float | None = None  # ``time.time`` at which the job is ended, if it matters
 
     def update_examples(self, cfg: FlowConfig) -> list[Example]:
         """Restrict optimizer draws only. All train rows still define the statistics."""
@@ -364,12 +372,18 @@ class VerifiedExample:
     teacher: Arrays
     files: tuple[GridFile, ...]
     player_slots: PlayerSlots | None = None
-    disk: DiskGrid | None = None  # stays on the local disk, also in pinned training
+    disk: DiskGrid | None = None  # stays on the shared disk, also in pinned training
+    on_device: bool = False  # in a storage on the GPU, also in pinned training
 
     def open(self, resident: torch.Tensor | None = None) -> Example:
         features: FeatureGrid
         if resident is not None:
             features = resident.view(self.files[0].shape)
+        elif self.disk is not None:
+            # Any use of its values is an error, so none can be read past the checks.
+            features = torch.empty(
+                self.disk.file.shape, dtype=torch.bfloat16, device="meta"
+            )
         else:
             grids = tuple(file.open() for file in self.files)
             features = grids[0] if len(grids) == 1 else grids
@@ -380,6 +394,7 @@ class VerifiedExample:
             features,
             player_slots=self.player_slots,
             disk=self.disk,
+            on_device=self.on_device,
         )
 
 
@@ -407,24 +422,35 @@ class VerifiedDataset:
             identity.pop("ball_version", None)
         return replace(self, balls=balls, identity=identity)
 
-    def in_memory(self) -> list[VerifiedExample]:
-        """The train examples whose grids are in the storage given to ``open``."""
-        return [e for e in self.train if e.disk is None]
-
-    def train_sizes(self) -> list[int]:
+    def train_sizes(self, on_device: bool = False) -> list[int]:
+        """Of the grids in the storages given to ``open``, in the order of ``train``."""
         if not self.train or any(len(e.files) != 1 for e in self.train):
             raise ValueError("Resident training requires a single stream")
-        return [torch.Size(e.files[0].shape).numel() for e in self.in_memory()]
+        return [
+            torch.Size(e.files[0].shape).numel()
+            for e in self.train
+            if e.disk is None and e.on_device == on_device
+        ]
 
-    def open(self, storage: torch.Tensor | None = None) -> Dataset:
+    def open(
+        self,
+        storage: torch.Tensor | None = None,
+        device_storage: torch.Tensor | None = None,
+    ) -> Dataset:
         if storage is None:
             train = [e.open() for e in self.train]
         else:
-            if storage.dtype != torch.bfloat16 or storage.ndim != 1:
-                raise ValueError("Expected flat BF16 train storage")
-            views = iter(storage.split(self.train_sizes()))
+            views = {}
+            for on_device, flat in ((False, storage), (True, device_storage)):
+                sizes = self.train_sizes(on_device)
+                if flat is None:
+                    flat = storage[:0]
+                if flat.dtype != torch.bfloat16 or flat.shape != (sum(sizes),):
+                    raise ValueError("Expected flat BF16 train storage")
+                views[on_device] = iter(flat.split(sizes))
             train = [
-                e.open(next(views) if e.disk is None else None) for e in self.train
+                e.open(next(views[e.on_device]) if e.disk is None else None)
+                for e in self.train
             ]
         val = [e.open() for e in self.val]
         if self.poses is not None:

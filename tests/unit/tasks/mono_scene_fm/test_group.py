@@ -145,7 +145,7 @@ def allmatch_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
 
 
 def test_only_a_new_run_on_all_matches_is_checked_first(
-    allmatch_host: Any, tmp_path: Path
+    allmatch_host: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     train = "train-group allmatch-v1 1 --feature-placement pinned"
     calls = allmatch_host(f"{train} {ALL_MATCHES}")
@@ -156,9 +156,21 @@ def test_only_a_new_run_on_all_matches_is_checked_first(
     assert [c[0] for c in calls] == ["shared", "prepare", "spawn"]
     assert calls[-1][2] == ["train", "configured", "allmatch-v1", ALL_MATCHES, RUN]
 
+    # The limit holds for the process that reads: here this one, then the evaluation.
+    prepare = Mock(side_effect=group.prepare_group)
+    with monkeypatch.context() as patch:
+        patch.setattr(group, "prepare_group", prepare)
+        allmatch_host(f"{train} {ALL_MATCHES}")
+        assert "read_limit" not in prepare.call_args.kwargs
+        allmatch_host(f"{train} --read-limit 250 {ALL_MATCHES}")
+        assert prepare.call_args.kwargs["read_limit"] == 250
+    limited = f"evaluate-group allmatch-v1 1 --read-limit 250 {ALL_MATCHES}@{RUN}"
+    ((_, command),) = allmatch_host(limited)
+    assert command[-1] == "--read-limit=250"
+
     calls = allmatch_host(f"evaluate-group allmatch-v1 1 {ALL_MATCHES}@{RUN}")
     assert [c[0] for c in calls] == ["run"]
-    # The tables follow on the CPU, after post2, and need no second run.
+    # The tables follow on the CPU, and need no second run.
     assert not (tmp_path / "paired.json").exists()
 
 
@@ -173,6 +185,14 @@ def test_only_a_new_run_on_all_matches_is_checked_first(
         (
             f"time-group allmatch-v1 1 --feature-placement pinned {ALL_MATCHES}",
             "before it starts",
+        ),
+        (
+            "train-group match001-v1 1 --feature-placement pinned --read-limit 9 e033-b",
+            "all matches",
+        ),
+        (
+            f"evaluate-group allmatch-v1 1 --read-limit 0 {ALL_MATCHES}@{RUN}",
+            "above 0",
         ),
     ],
 )

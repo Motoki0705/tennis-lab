@@ -180,7 +180,11 @@ def test_the_earlier_runs_stand_beside_the_run_on_match_001_alone() -> None:
     # 1.5 of the run against 2.5, 4.5 and 2.25.
     for name, gain in ((E005, -1.0), (E029, -3.0), (f"{E029} after post2", -0.75)):
         assert found[f"{E034} minus {name}"]["ball_m"]["mean"] == gain
-    assert "旧校正" in result["notes"]["reference"]
+    note = result["notes"]["reference"]
+    assert "旧校正" in note
+    configs = experiments()
+    for name, views in ((E034, 640), (E005, 176), (E029, 176)):
+        assert f"約{configs[name].updates / views:.0f}回" in note
     alone = of([r for r in rows if r["condition"] == E034])
     assert "reference" not in alone["notes"]
     for name, part in alone["sets"].items():
@@ -305,7 +309,7 @@ def test_the_run_is_read_with_its_length(finished: Any) -> None:
     write(directory, summary)
     run = read_run(directory, data)
     assert (run.name, run.seed) == (E034, 42)
-    assert run.source["examples_seen"] == 109000 / 640  # about 170 for each view
+    assert run.source["examples_seen"] == 50000 / 640  # about 78 for each view
     assert run.prediction(view("video_002-clip_000", "cam1")).exists()
 
 

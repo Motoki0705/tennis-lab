@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -19,6 +19,8 @@ from src.utils.io import save_json
 
 from ..allmatch.job import check_first, checked
 from ..configuration.experiments import experiments
+from ..training.disk import MB_PER_S
+from ..training.ending import RECORD_SECONDS, end_failed, publish
 from ..training.placement import PreparedData, prepare_group, spawn_and_join
 
 
@@ -94,24 +96,6 @@ def require_shared_gpu(parser: argparse.ArgumentParser) -> None:
         )
 
 
-def publish(paths: Iterable[Path]) -> None:
-    """After a failure. The normal output wrapper publishes only on success."""
-    remote = os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUTS"]
-    for path in paths:
-        command = [
-            "rclone",
-            "copyto" if path.is_file() else "copy",
-            "--checksum",
-            "--no-traverse",
-            str(path),
-            f"{remote}/{path.name}",
-        ]
-        try:
-            subprocess.run(command, check=True)
-        except (OSError, subprocess.CalledProcessError) as exc:
-            print(f"Failed to publish {path.name}: {exc}", file=sys.stderr)
-
-
 def main() -> None:
     # Close parent mappings after all workers join, including on exceptions.
     with ExitStack() as resources:
@@ -134,6 +118,11 @@ def _run(resources: ExitStack) -> None:
         action="store_true",
         help="evaluate-group: also score the E028 recordings",
     )
+    parser.add_argument(
+        "--read-limit",
+        type=float,
+        help=f"all matches only: MB/s from the shared disk, {MB_PER_S:g} if not given",
+    )
     parser.add_argument("experiments", nargs="+")
     args = parser.parse_args()
     placement = args.feature_placement
@@ -155,6 +144,8 @@ def _run(resources: ExitStack) -> None:
     allmatch = any(configs[job.name].allmatch_version for job in jobs)
     if allmatch and (len(jobs) != 1 or args.parallel != 1):
         parser.error("The run on all matches has its job for itself")
+    if args.read_limit is not None and not (allmatch and args.read_limit > 0):
+        parser.error("--read-limit is above 0 and for the run on all matches")
     if allmatch and args.stage == "time-group":
         parser.error("train-group times the run on all matches before it starts")
     # A resident producer holds a CUDA context even with a single consumer.
@@ -162,6 +153,7 @@ def _run(resources: ExitStack) -> None:
         require_shared_gpu(parser)
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
     prepared: dict[str, PreparedData] = {}
+    limits = {} if args.read_limit is None else {"read_limit": args.read_limit}
     if placement is not None:
         try:
             source, prepared = prepare_group(
@@ -171,6 +163,7 @@ def _run(resources: ExitStack) -> None:
                 timing=args.stage == "time-group",
                 parallel=args.parallel,
                 resources=resources,
+                **limits,
             )
         except MemoryError as exc:
             save_json(
@@ -195,8 +188,11 @@ def _run(resources: ExitStack) -> None:
         check = check_first(name, output, prepared[name])
         if not check["passed"]:
             report = dict(stage=args.stage, failed=True, runs=[], check=check)
-            publish([*checked(output), save_json(report, output / "summary.json")])
-            raise SystemExit(f"{name} did not start: {'; '.join(check['reasons'])}")
+
+            def refused() -> None:
+                publish([*checked(output), save_json(report, output / "summary.json")])
+
+            end_failed(refused, f"{name} did not start: {'; '.join(check['reasons'])}")
 
     def launch(job: Job) -> int:
         argv = [stage, "configured", args.teacher, job.name]
@@ -206,6 +202,8 @@ def _run(resources: ExitStack) -> None:
             argv.append("--web-val")
         if args.meiji_val:
             argv.append("--meiji-val")
+        if args.read_limit is not None and stage == "evaluate":
+            argv.append(f"--read-limit={args.read_limit:g}")
         if stage == "train":
             from .flow import main as run_flow
 
@@ -242,13 +240,19 @@ def _run(resources: ExitStack) -> None:
             ): data.summary()
             for name, data in prepared.items()
         }
-    summary = save_json(report, output / "summary.json")
-    legacy = save_json(report, output / "group.json")
-    if failed:
+
+    def last() -> None:
         # Preserve completed evaluations as well as the individually published checkpoints.
-        publish([*checked(output), summary, legacy, *successful])
-        raise SystemExit(1)
-    # ``allmatch.tables`` scores the run on all matches, before and after post2.
+        publish([*checked(output), *save(), *successful])
+
+    def save() -> list[Path]:
+        return [save_json(report, output / f"{k}.json") for k in ("summary", "group")]
+
+    if failed:
+        # Finished evaluations of the other groups may need longer on their way.
+        end_failed(last, 1, RECORD_SECONDS if allmatch else None)
+    save()
+    # ``allmatch.tables`` scores the run on all matches, from its predictions as they are.
     if stage == "evaluate" and not allmatch:
         from ..evaluation.compare import compare
 

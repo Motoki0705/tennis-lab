@@ -78,6 +78,7 @@ def pinned_prefetch(
 
     Examples with a ``disk`` grid pass through ``staging``. If the disk is late, only the
     copy of that example starts late: nothing is taken from elsewhere or in another order.
+    Those ``on_device`` are used where they are.
     """
     order = iter(indices)
     first = next(order, None)
@@ -86,21 +87,35 @@ def pinned_prefetch(
     grids = disk_grids(examples)
     if any(grids) and staging is None:
         raise ValueError("Grids on disk need the staging buffers of this process")
+    stay = [isinstance(e, Example) and e.on_device for e in examples]
     sources = []
-    for example in examples:
+    for example, stays, on_disk in zip(examples, stay, grids, strict=True):
         grid = example.features
+        place = device.type if stays else "cpu" if on_disk is None else "meta"
         if (
             not isinstance(grid, Tensor)
-            or grid.device.type != "cpu"
+            or grid.device.type != place
             or grid.dtype != torch.bfloat16
         ):
-            raise ValueError("Expected a single shared CPU BF16 grid per example")
+            raise ValueError(f"Expected a single shared BF16 grid per example, {place}")
         sources.append(grid)
 
     # Allocate on the compute stream. Keep both slots alive on the copy stream
     # even if the consumer unwinds with a transfer in flight.
     slots = torch.empty(
-        (2, max(s.numel() for s in sources)), dtype=torch.bfloat16, device=device
+        (
+            2,
+            max(
+                (
+                    s.numel()
+                    for s, stays in zip(sources, stay, strict=True)
+                    if not stays
+                ),
+                default=0,
+            ),
+        ),
+        dtype=torch.bfloat16,
+        device=device,
     )
     copy = torch.cuda.Stream(device=device) if device.type == "cuda" else None
     if copy is not None:
@@ -132,6 +147,8 @@ def pinned_prefetch(
     ) -> tuple[Sample, Callable[[], tuple[float, Row]]]:
         index, read = step
         src = sources[index]
+        if stay[index]:
+            return examples[index], lambda: (0.0, {})
         dst = slots[slot, : src.numel()].view_as(src)
         sample = replace(examples[index], features=dst)
         if read is None:
@@ -139,7 +156,7 @@ def pinned_prefetch(
             return sample, lambda: (finish(), {})
         assert ahead is not None
         reader = ahead
-        early = reader.receive(read) if read.done() else None
+        early = reader.receive(read) if read.check.done() else None
         started = None if early is None else transfer(early[0], dst)
 
         def arrive() -> tuple[float, Row]:
@@ -171,4 +188,5 @@ def pinned_prefetch(
             if later is not None:
                 pending = enqueue(later, (turn + 1) % 2)
             assert isinstance(sample.features, Tensor)
-            yield sample, waited, seconds, sample.features.nbytes, info
+            moved = not (isinstance(sample, Example) and sample.on_device)
+            yield sample, waited, seconds, moved * sample.features.nbytes, info

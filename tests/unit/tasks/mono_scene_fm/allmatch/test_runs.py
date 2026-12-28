@@ -11,8 +11,6 @@ import pytest
 import torch
 from pydantic import ValidationError
 
-from src.tasks.mono_scene_fm.allmatch.data import Located
-from src.tasks.mono_scene_fm.allmatch.placement import stay_on_disk
 from src.tasks.mono_scene_fm.configuration.experiments import (
     CONFIGS,
     E034,
@@ -22,7 +20,7 @@ from src.tasks.mono_scene_fm.configuration.flow import FlowConfig
 from src.tasks.mono_scene_fm.models.state import noise
 from src.tasks.mono_scene_fm.models.transformer import Velocity
 from src.tasks.mono_scene_fm.skeleton.store import Skeleton
-from src.tasks.mono_scene_fm.training.features import FeatureFile
+from src.tasks.mono_scene_fm.training.runner import lr_factor
 
 
 def test_the_run_differs_from_its_recipe_in_the_data_and_its_length_only() -> None:
@@ -47,13 +45,27 @@ def test_the_run_differs_from_its_recipe_in_the_data_and_its_length_only() -> No
         assert not ours.get(key)
     assert ours["feedback_limit"] is None and ours["visual"]
     assert ours["seed"] == 42 and ours["allmatch_version"] == "allmatch-fm-v1"
-    # Every example is seen about as often as those of E005: 30000 times 640 / 176.
-    assert ours["updates"] == 109000 == round(30000 * 640 / 176, -3)
-    # The interval of E005 would repeat up to 2.5 hours after a stop.
+    # From the speed of the shared disk alone. E005 saw every example 170 times, not 78.
+    assert ours["updates"] == 50000
+    # The interval of E005 would repeat up to 7 hours after a stop.
     assert (ours["checkpoint_every"], theirs["checkpoint_every"]) == (2500, 10000)
     # Older checkpoints compare their configuration with one that lacks the new key.
     for name, cfg in configs.items():
         assert ("allmatch_version" in cfg.model_dump()) == (name == E034)
+
+
+def test_the_learning_rate_ends_with_the_updates() -> None:
+    cfg = experiments()[E034]
+    assert (cfg.schedule, cfg.warmup_updates, cfg.updates) == ("cosine", 1000, 50000)
+    # The factor of update N is that after N - 1 completed ones.
+    factor = [lr_factor(cfg, n) for n in range(cfg.updates)]
+    assert factor[:1000] == [(n + 1) / 1000 for n in range(1000)]
+    assert factor[25499] == pytest.approx(0.5)  # halfway from 1,000 to 50,000
+    assert factor[-1] == 0 < factor[-2] < 1e-8
+    falls = factor[999:]
+    assert all(b < a for a, b in zip(falls, falls[1:], strict=False))
+    # Saved 20 times, the last time at the end, and validated 13 times.
+    assert cfg.updates % cfg.checkpoint_every == 0
 
 
 @pytest.mark.parametrize(
@@ -126,18 +138,6 @@ def test_no_2d_input_fits_into_the_run(change: dict[str, Any]) -> None:
     FlowConfig(**ours)
     with pytest.raises(ValidationError):
         FlowConfig(**ours | change)
-
-
-def test_the_plan_leaves_six_gigabytes_of_the_job_free() -> None:
-    """500 grids of 1 GB. The run needs 8 GB and three buffers, the producer 4 GB."""
-    # Whole pages, and 1.3 kB less than 1 GB.
-    file = FeatureFile(Path("x"), (244140, 2048), "0")
-    grids = [Located(file, "v", local=i % 2 == 0) for i in range(500)]
-    on_disk = stay_on_disk(grids)
-    in_ram = 500 - len(on_disk)
-    assert in_ram + 4 + 8 + 3 == 250  # of the 256 GB of the job
-    # Those on the local disk come first, then the others in their order.
-    assert on_disk == sorted([*range(0, 500, 2), *range(1, 500, 2)][: 500 - in_ram])
 
 
 @torch.no_grad()
