@@ -18,6 +18,7 @@ from src.tasks.mono_scene_fm.allmatch.tables import (
     FIRST,
     HELD_OUT,
     lines,
+    notes_beside,
     read_run,
     report,
     score_view,
@@ -93,7 +94,8 @@ def of(rows: list[dict[str, Any]]) -> dict[str, Any]:
         file: dict(sides=pairs if row["match"] == "match_001" else {})
         for file, row in views.items()
     }
-    result: dict[str, Any] = report(rows, cover, views, records)
+    notes = notes_beside({r["condition"] for r in rows} - {E034})
+    result: dict[str, Any] = report(rows, cover, views, records, E034, notes)
     return result
 
 
@@ -346,5 +348,5 @@ def test_no_view_that_trains_is_scored() -> None:
     row = view("video_000-clip_000", "cam0") | dict(split="train")
     unused: Any = None
     with pytest.raises(ValueError, match="train nothing"):
-        score_view(row, unused, [], None, unused, unused, unused)
+        score_view(row, [], unused, unused, unused)
     assert tables.sets_of(view("match_006-clip_037", "cam2")) == (HELD_OUT, ADDED)

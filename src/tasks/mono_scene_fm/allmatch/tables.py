@@ -391,6 +391,10 @@ def failures(rows: Iterable[Row], main: str) -> dict[str, list[Row]]:
     return result
 
 
+def notes_beside(others: Iterable[str]) -> dict[str, str]:
+    return NOTES | (dict(reference=REFERENCE_NOTE) if any(others) else {})
+
+
 def report(
     rows: Sequence[Row],
     cover: Mapping[str, Row],
@@ -493,7 +497,7 @@ def main() -> None:
     runs = [run, *earlier]
     if len({r.name for r in runs}) != len(runs):
         raise ValueError("Expected distinct runs")
-    notes = NOTES | (dict(reference=REFERENCE_NOTE) if earlier else {})
+    notes = notes_beside(r.name for r in earlier)
     views = {r["file"]: r for rows in data.scored_rows().values() for r in rows}
     rows: list[Row] = []
     cover: dict[str, Row] = {}
