@@ -44,7 +44,7 @@ from tests.integration.tasks.mono_scene_fm.test_fm_lifecycle import mini_body
 from tests.support.tasks.mono_scene_fm.selfcorrect import CPU, Sticks, tiny
 
 __all__ = ["world"]  # the fixture
-RUN = "20261229T000000Z-00ab"
+RUN, OTHER_RUN = "20261229T000000Z-00ab", "20261229T000001Z-00ab"
 OTHER = Sampler(2, "none")
 PLAIN, FLIPPED = "allmatch-vitb21-v1", "allmatch-vitb21-flip-v1"
 
@@ -318,7 +318,9 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
     # Both sides of the pictures arrived, the mirrored ones turned.
     assert set(host.encoder.sides) == {True, False}
 
-    scored = host.start("20261229T000001Z-00ab", "evaluate", RUN)
+    host.to_drive(output)
+    scored = host.start(OTHER_RUN, "evaluate", RUN)
+    assert host.fetched == ["checkpoint.json", LAST.name]
     found = read(scored / "summary.json")
     assert found["generation_weights"] == "ema 0.999"
     assert found["result"].keys() == {REGISTERED.name, OTHER.name}
@@ -558,9 +560,6 @@ def stopped_at_20(whole):
     (whole / "checkpoint.json").write_text(
         json.dumps(dict(manifest, step=20, file=path.name, sha256=digest))
     )
-
-
-OTHER_RUN = "20261229T000001Z-00ab"
 
 
 @pytest.mark.parametrize("place", ["server", "Drive"])
