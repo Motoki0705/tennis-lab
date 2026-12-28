@@ -1,0 +1,90 @@
+"""When an estimate is drawn, the same for the sampler and for training.
+
+Step k of K begins at the flow time (k - 1) / K. A drawing made after step k is seen in
+step k + 1 and by no other.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from collections.abc import Sequence
+from typing import Literal, NamedTuple
+
+from .config import Config
+from .network import SUBLAYERS, Kept
+
+Frequency = Literal["none", "middle", "every-4", "every"]
+FREQUENCIES: tuple[Frequency, ...] = ("none", "middle", "every-4", "every")
+Kind = Literal["alone", "projected", "redrawn"]
+SMALLEST = 2.0**-24
+
+
+def every(steps: int, interval: int) -> tuple[int, ...]:
+    """The steps whose estimates are drawn. The last one is never drawn."""
+    return tuple(range(interval, steps, interval))
+
+
+def drawing_steps(steps: int, frequency: Frequency) -> tuple[int, ...]:
+    """Few steps leave nothing to draw. Then this is the sampler of ``none``."""
+    if steps < 1:
+        raise ValueError("Expected at least one step")
+    if frequency == "none":
+        return ()
+    if frequency == "middle":
+        return (steps // 2,) if steps > 1 else ()
+    return every(steps, 1 if frequency == "every" else 4)
+
+
+def last_drawing(s: float, cfg: Config) -> float | None:
+    """Where the step began that was drawn last before ``s``, with the usual sampler."""
+    before = [k for k in every(cfg.steps, cfg.redraw_every) if k / cfg.steps <= s]
+    return (before[-1] - 1) / cfg.steps if before else None
+
+
+class Draw(NamedTuple):
+    """One of the states that an update trains on."""
+
+    s: float
+    kind: Kind
+    first: Kept
+    second: Kept
+
+
+def _kept(cfg: Config, rng: random.Random) -> Kept:
+    """Stochastic depth: a residual is left out, or grows by what others lose."""
+    rows = []
+    for layer in range(1, cfg.layers + 1):
+        out = cfg.stochastic_depth * layer / cfg.layers
+        rows.append(
+            tuple(0.0 if rng.random() < out else 1 / (1 - out) for _ in SUBLAYERS)
+        )
+    return tuple(rows)
+
+
+def draws(cfg: Config, key: str) -> list[Draw]:
+    """From the seed and ``key`` alone, so a restart and a look ahead find the same.
+
+    The kind does not depend on the time, except that pure noise is always alone.
+    """
+    rng = random.Random(f"{cfg.name}:{cfg.seed}:{key}")
+    found = []
+    for _ in range(cfg.draws):
+        s = 0.0
+        kind: Kind = "alone"
+        if rng.random() >= cfg.pure_noise:
+            uniform = rng.random() < 0.5
+            s = rng.random() if uniform else 1 / (1 + math.exp(-rng.gauss(0.0, 1.0)))
+            s = min(max(s, SMALLEST), 1 - SMALLEST)
+            kind = "redrawn" if rng.random() < cfg.redrawn else "projected"
+        found.append(Draw(s, kind, _kept(cfg, rng), _kept(cfg, rng)))
+    return found
+
+
+def of_update(cfg: Config, done: int) -> list[Draw]:
+    """Those of the update after ``done`` updates."""
+    return draws(cfg, f"update:{done}")
+
+
+def draws_a_picture(found: Sequence[Draw]) -> bool:
+    return any(d.kind == "redrawn" for d in found)
