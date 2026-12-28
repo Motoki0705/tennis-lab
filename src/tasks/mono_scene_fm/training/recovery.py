@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from statistics import median
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import torch
 from torch import Tensor
@@ -31,7 +31,8 @@ from src.utils.artifact_store import LocalArtifactStore
 from ..configuration.flow import FlowConfig
 from ..features.inputs import Row
 from .data import Dataset, Example
-from .runner import LAST, RECOVERY, train
+from .runner import train
+from .saving import LAST, RECOVERY
 
 UPDATES, SAVED, WARMUP = 32, 16, 8
 COMMIT = "recovery-check"
@@ -162,6 +163,17 @@ class Run(NamedTuple):
     state: Row
 
 
+class Subject(NamedTuple):
+    """The training code to check, and how to read what a run of it leaves."""
+
+    train: Callable[..., Row]  # as ``runner.train``
+    changes: Row  # the settings of the short runs
+    rules: Rules
+    drawn: Callable[[Row], Row]  # of a row of the log: fixed by seed and number
+    fixed: Callable[[Row], Row]  # of a checkpoint: the same bit for bit
+    measured: Callable[[Run], dict[str, list[Tensor]]]  # may differ on a GPU
+
+
 def _log(root: Path) -> list[Row]:
     text = (root / "logs/version_0/metrics.jsonl").read_text()
     return [json.loads(line) for line in text.splitlines()]
@@ -220,19 +232,37 @@ def distance(x: Iterable[Tensor], y: Iterable[Tensor]) -> dict[str, float]:
     return dict(max=largest, rms=math.sqrt(total / count))
 
 
-def compare(a: Run, b: Run, c: Run) -> Row:
+def drawn_values(row: Row) -> Row:
+    return {
+        **{key: row[key] for key in DRAWN if key in row},
+        "flow_time": row["train"]["flow_time"],
+    }
+
+
+def short_settings() -> Row:
+    return dict(
+        updates=UPDATES,
+        warmup_updates=WARMUP,
+        checkpoint_every=SAVED,
+        validate_every=UPDATES,
+    )
+
+
+def flow_subject(cfg: FlowConfig) -> Subject:
+    return Subject(
+        train,
+        dict(short_settings(), train_clips=None),
+        RULES if cfg.skeleton or cfg.ball_2d else VIDEO_RULES,
+        drawn_values,
+        fixed_state,
+        measured_state,
+    )
+
+
+def compare(subject: Subject, a: Run, b: Run, c: Run) -> Row:
     """Everything drawn must agree in all runs. The rest is measured against A and B."""
     failures = []
-    drawn = [
-        [
-            {
-                **{key: row[key] for key in DRAWN if key in row},
-                "flow_time": row["train"]["flow_time"],
-            }
-            for row in run.rows
-        ]
-        for run in (a, b, c)
-    ]
+    drawn = [[subject.drawn(row) for row in run.rows] for run in (a, b, c)]
     if [row["step"] for row in a.rows] != list(range(1, a.state["step"] + 1)):
         failures.append("A: the log does not hold every update once")
     for name, run, rows in (("B", b, drawn[1]), ("C", c, drawn[2])):
@@ -243,13 +273,13 @@ def compare(a: Run, b: Run, c: Run) -> Row:
             if wrong:
                 failures.append(f"{name}: update {i} differs in {sorted(wrong)}")
                 break
-        expected, found = fixed_state(a.state), fixed_state(run.state)
+        expected, found = subject.fixed(a.state), subject.fixed(run.state)
         failures.extend(
             f"{name}: {key} differs"
             for key in expected
             if not same(expected[key], found[key])
         )
-    parts = [measured_state(run) for run in (a, b, c)]
+    parts = [subject.measured(run) for run in (a, b, c)]
     for name, values in zip("ABC", parts, strict=True):
         for key, tensors in values.items():
             if not all(bool(t.isfinite().all()) for t in tensors):
@@ -272,24 +302,27 @@ def compare(a: Run, b: Run, c: Run) -> Row:
 
 
 def check_recovery(
-    cfg: FlowConfig, data: Dataset, device: torch.device, directory: Path
+    cfg: Any,
+    data: Dataset,
+    device: torch.device,
+    directory: Path,
+    subject: Subject | None = None,
 ) -> Row:
-    """``directory`` must be temporary. The report says whether the check failed."""
+    """``directory`` must be temporary. The report says whether the check failed.
+
+    ``subject`` belongs to the class of ``cfg``. Without it, both are of ``runner``.
+    """
     start = time.monotonic()
-    rules = RULES if cfg.skeleton or cfg.ball_2d else VIDEO_RULES
-    views = choose_views(data.update_examples(cfg), rules)
+    examples = data.train
+    if subject is None:
+        subject = flow_subject(cfg)
+        examples = data.update_examples(cfg)
+    views = choose_views(examples, subject.rules)
     names = [view.example.name for view in views]
     # The longest validation view: training reads it outside the train storage, on top of
     # the memory of an update.
     val = max(data.val, key=lambda e: (e.frames, e.name))
-    changes = dict(
-        updates=UPDATES,
-        warmup_updates=WARMUP,
-        checkpoint_every=SAVED,
-        validate_every=UPDATES,
-        train_clips=None,
-    )
-    cfg = cfg.model_copy(update=changes)
+    cfg = cfg.model_copy(update=subject.changes)
     data = replace(
         data,
         train=[view.example for view in views],
@@ -299,7 +332,7 @@ def check_recovery(
 
     def finish(name: str, resume: Path | None = None) -> Run:
         root = directory / name
-        train(cfg, data, LocalArtifactStore(root), COMMIT, device, resume)
+        subject.train(cfg, data, LocalArtifactStore(root), COMMIT, device, resume)
         state = torch.load(root / LAST, map_location="cpu", weights_only=True)
         rows = _log(root)
         shutil.rmtree(root)
@@ -309,7 +342,7 @@ def check_recovery(
     def stop(name: str) -> tuple[Path, list[Row]]:
         root = directory / name
         try:
-            train(cfg, data, StoppingStore(root), COMMIT, device)
+            subject.train(cfg, data, StoppingStore(root), COMMIT, device)
         except Stopped:
             pass
         else:
@@ -337,11 +370,11 @@ def check_recovery(
         for key in ("peak_allocated", "peak_reserved")
     }
     return dict(
-        **compare(a, b, c),
+        **compare(subject, a, b, c),
         model_change_after_restart=change,
         updates=len(rows),
         saved_after=SAVED,
-        settings=changes,
+        settings=subject.changes,
         views=[
             dict(
                 name=view.example.name,

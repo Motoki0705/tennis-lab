@@ -25,13 +25,8 @@ from src.tasks.mono_scene_fm.training.data import (
     statistics,
 )
 from src.tasks.mono_scene_fm.training.features import GridFile, file_identity
-from src.tasks.mono_scene_fm.training.runner import (
-    LAST,
-    RECOVERY,
-    Updater,
-    restore,
-    train,
-)
+from src.tasks.mono_scene_fm.training.runner import Updater, restore, train
+from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
 from src.tasks.mono_scene_fm.training.timing import time_pinned_epoch
 from src.tasks.mono_scene_fm.training.web_2d import MixedDataset, WebExample
 from src.utils.artifact_store import LocalArtifactStore

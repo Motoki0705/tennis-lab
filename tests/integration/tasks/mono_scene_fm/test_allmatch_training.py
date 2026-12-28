@@ -67,14 +67,8 @@ from src.tasks.mono_scene_fm.training.disk import SharedDisk
 from src.tasks.mono_scene_fm.training.objective import flow_loss
 from src.tasks.mono_scene_fm.training.placement import PreparedData, spawn_and_join
 from src.tasks.mono_scene_fm.training.recovery import check_recovery
-from src.tasks.mono_scene_fm.training.runner import (
-    LAST,
-    MANIFEST,
-    network,
-    order_at,
-    restore,
-    train,
-)
+from src.tasks.mono_scene_fm.training.runner import network, order_at, restore, train
+from src.tasks.mono_scene_fm.training.saving import LAST, MANIFEST
 from src.tasks.mono_scene_fm.training.timing import time_updates
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.artifact_store import ArtifactStoreError, LocalArtifactStore

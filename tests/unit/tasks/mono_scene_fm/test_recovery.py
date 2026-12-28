@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 import torch
 
+from src.tasks.mono_scene_fm.configuration.experiments import experiments
 from src.tasks.mono_scene_fm.skeleton.store import Skeleton
 from src.tasks.mono_scene_fm.training import usage
 from src.tasks.mono_scene_fm.training.data import Example
@@ -18,7 +19,10 @@ from src.tasks.mono_scene_fm.training.recovery import (
     Run,
     choose_views,
     compare,
+    flow_subject,
 )
+
+FLOW = flow_subject(experiments()["e033-b"])
 
 
 def view(
@@ -187,7 +191,7 @@ def test_equal_runs_pass_whatever_their_speed() -> None:
     other = finished()
     for row in other.rows:
         row["seconds"] = 9.0
-    report = compare(finished(), other, finished())
+    report = compare(FLOW, finished(), other, finished())
     assert not report["failed"] and report["failures"] == []
     for values in report["differences"].values():
         assert values["a_b"] == values["a_c"] == dict(max=0, rms=0)
@@ -198,7 +202,7 @@ def test_the_difference_of_equal_runs_is_the_scale_for_the_restarted_one() -> No
     b, c = finished(), finished()
     b.state["model"]["w"] += torch.tensor([0.5, 0.0])
     c.state["model"]["w"] += torch.tensor([-1.0, 1.0])
-    report = compare(finished(), b, c)
+    report = compare(FLOW, finished(), b, c)
     # The caller judges the size. It is no failure by itself.
     assert not report["failed"]
     weights = report["differences"]["model"]
@@ -252,9 +256,9 @@ def test_what_the_seed_fixes_must_agree_even_when_the_gpu_does_not_repeat(
             if values.ndim:
                 values += 0.1
         b.rows[0]["train"]["total"] += 0.1
-    assert not compare(a, b, deepcopy(c))["failed"]
+    assert not compare(FLOW, a, b, deepcopy(c))["failed"]
     change(c)
-    report = compare(a, b, c)
+    report = compare(FLOW, a, b, c)
     assert report["failed"]
     with pytest.raises(AssertionError, match=message):
         raise AssertionError("; ".join(report["failures"]))
@@ -264,7 +268,7 @@ def test_what_the_seed_fixes_must_agree_even_when_the_gpu_does_not_repeat(
 def test_repeatable_weights_must_be_equal_after_the_restart(key: str) -> None:
     c = finished()
     c.state[key]["w"][1] = c.state[key]["w"][1].nextafter(torch.tensor(9.0))
-    assert compare(finished(), finished(), c)["failures"] == [
+    assert compare(FLOW, finished(), finished(), c)["failures"] == [
         f"C: {key} differs, and A and B are equal"
     ]
 
@@ -273,7 +277,7 @@ def test_non_finite_weights_name_the_last_example() -> None:
     b = finished()
     b.state["ema"]["w"][0] = torch.nan
     with pytest.raises(FloatingPointError, match="B: non-finite ema.*clip_3"):
-        compare(finished(), b, finished())
+        compare(FLOW, finished(), b, finished())
 
 
 def test_watch_keeps_the_lowest_values_and_reports_a_failed_measurement(

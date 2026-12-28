@@ -21,14 +21,8 @@ from src.tasks.mono_scene_fm.skeleton.store import Skeleton
 from src.tasks.mono_scene_fm.training.data import Dataset, Example, statistics
 from src.tasks.mono_scene_fm.training.objective import flow_loss
 from src.tasks.mono_scene_fm.training.occlusion import Hidden, hide
-from src.tasks.mono_scene_fm.training.runner import (
-    LAST,
-    RECOVERY,
-    Updater,
-    monitor,
-    restore,
-    train,
-)
+from src.tasks.mono_scene_fm.training.runner import Updater, monitor, restore, train
+from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
 from src.utils.artifact_store import LocalArtifactStore
 from tests.integration.tasks.mono_scene_fm.test_fm_lifecycle import (
     CPU,
