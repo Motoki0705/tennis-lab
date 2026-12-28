@@ -3,8 +3,10 @@
 Every run is corrected by post2 with the cameras that it was generated with. Then the
 improved teacher scores all runs, and so does the reviewed one, at the same times. No
 option can give two conditions different labels. Every number stands before and after
-post2, because its weights come from the reviewed teacher (see ``NOTES``). ``--reproduce`` adds the reviewed teacher
-with its own times, only to check the numbers of earlier reports.
+post2, because its weights come from the reviewed teacher (see ``NOTES``). A side table
+repeats ``C minus B`` without one registered view and never changes the decision.
+``--reproduce`` adds the reviewed teacher with its own times, only to check the numbers
+of earlier reports.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -98,11 +101,18 @@ MEASURES = (
 )
 # 30 Hz frames in a row without a detection of the ball.
 GAPS = {"unseen_1_4": (1, 4), "unseen_5_15": (5, 15), "unseen_16_up": (16, None)}
+# The input skeleton of one player there is another person. Registered in E033 before
+# C minus B was known, so no option can change the view.
+LEFT_OUT = ("clip_002", "cam0")
 NOTES = dict(
     post2=(
-        "post2 の足首の重みは、旧教師と旧校正の骨格で学習したもの（weights_sha256）で、"
+        "post2 の足首の重みは、旧教師の train と旧校正の骨格で学習したもの（weights_sha256）で、"
         "全条件で同じ。C−B などレシピの比較には影響しないが、B−A-pair の post2 後の姿勢は"
         "旧教師に寄る可能性がある。生（raw）と post2 後を並べて読む。"
+    ),
+    post2_val=(
+        "post2 の球の補正の係数と、その入力に a1024 を使うことは、この採点と同じ val で決めた。"
+        "全条件で同じだが、post2 後の値は val に寄っている。"
     ),
     fixed_2d=(
         "骨格・球の2D・映像の特徴は全条件で同じ。骨格の選手の枠は旧校正で割り当てたまま。"
@@ -378,6 +388,65 @@ def decide(improved: Row, reviewed: Row, status: str) -> Row:
     return dict(choice="B" if failed else "C", checks=checks, reasons=failed)
 
 
+def without_view(rows: Iterable[Row]) -> list[Row]:
+    """The rows of every other view. Each run has to have the one that is left out."""
+    rows = list(rows)
+
+    def keys(found: Iterable[Row]) -> set[tuple[Any, ...]]:
+        return {tuple(r[k] for k in ("condition", "seed", "stage")) for r in found}
+
+    left_out = [r for r in rows if (r["clip"], r["camera"]) == LEFT_OUT]
+    if not left_out or keys(left_out) != keys(rows):
+        raise ValueError(f"A run without the view {'-'.join(LEFT_OUT)}")
+    return [r for r in rows if (r["clip"], r["camera"]) != LEFT_OUT]
+
+
+def side_table(
+    teachers: Mapping[str, Sequence[Row]],
+    main: Mapping[str, Row],
+    decision: Row,
+    status: str,
+) -> Row:
+    """C minus B without the registered view, by the functions of the main comparison.
+
+    ``main`` and ``decision`` are only compared with it: the sign of the ball after
+    post2 under the improved teacher, and each condition of ``decide``.
+    """
+    rows = {name: without_view(teachers[name]) for name in (COMMON_NEW, COMMON_OLD)}
+    scores = {
+        name: {stage: collect(own, stage, "metrics") for stage in STAGES}
+        for name, own in rows.items()
+    }
+    found = {
+        name: {stage: contrast(scores[name][stage], MAIN) for stage in STAGES}
+        for name in rows
+    }
+    again = decide(found[COMMON_NEW], found[COMMON_OLD], status)
+    differs = None
+    if "checks" in decision and "checks" in again:
+        signs = {
+            float(np.sign(c[COMMON_NEW]["post2"]["mean"]["ball_m"]["mean"]))
+            for c in (main, found)
+        }
+        passed = decision["checks"]
+        differs = dict(
+            ball_sign=len(signs) > 1,
+            checks=[key for key in passed if passed[key] != again["checks"][key]],
+        )
+    return dict(
+        left_out="-".join(LEFT_OUT),
+        views=len({(r["clip"], r["camera"]) for r in rows[COMMON_NEW]}),
+        used_for_decision=False,
+        scores={n: {s: means(scores[n][s]) for s in STAGES} for n in rows},
+        contrasts={n: {s: {MAIN: found[n][s]} for s in STAGES} for n in rows},
+        checks=again.get("checks"),
+        unavailable=sorted(
+            {r for d in (decision, again) if "checks" not in d for r in d["reasons"]}
+        ),
+        differs=differs,
+    )
+
+
 def means(scores: Scores) -> Row:
     """Mean over clips of every run, and over the seeds if all are there."""
     result: Row = {}
@@ -440,19 +509,51 @@ def report(rows: list[Row], cover: dict[str, list[Row]], status: str) -> Row:
     result["ball_order"] = dict(
         orders, reversed=orders[COMMON_NEW] != orders[COMMON_OLD]
     )
+    result["without_view"] = side_table(teachers, main, result["decision"], status)
     return result
+
+
+def side_verdict(side: Row, checks: Row | None) -> str:
+    """The last line of the output: whether the left out view changes a conclusion."""
+    head = f"{side['left_out']} を除いた{side['views']}視点（採否には使わない）"
+    differs = side["differs"]
+    if differs is None or checks is None:
+        return f"{head}: 主の比較と比べられない {side['unavailable']}"
+    if not differs["ball_sign"] and not differs["checks"]:
+        return f"{head}: 球の差の符号も7条件の合否も、主の比較と同じ"
+
+    def word(passed: bool) -> str:
+        return "合格" if passed else "不合格"
+
+    found = ["球の差の符号が逆"] if differs["ball_sign"] else []
+    found += [
+        f"{name} が{word(checks[name])}→{word(side['checks'][name])}"
+        for name in differs["checks"]
+    ]
+    return f"!!! 食い違い !!! {head}: {'、'.join(found)}。結論と必ず並べて書く"
 
 
 def lines(result: Row) -> list[str]:
     """The three main errors of every run and contrast, before beside after post2."""
+    side = result["without_view"]
+    return [
+        ", ".join(PRIMARY),
+        *table(result),
+        *(f"{side['left_out']} を除く {line}" for line in table(side)),
+        *result["notes"].values(),
+        str(result["decision"]),
+        side_verdict(side, result["decision"].get("checks")),
+    ]
 
+
+def table(result: Row) -> list[str]:
     def beside(rows: Row) -> str:
         return " | ".join(
             f"{stage} {[None if row[k] is None else round(row[k], 4) for k in PRIMARY]}"
             for stage, row in rows.items()
         )
 
-    text = [", ".join(PRIMARY)]
+    text = []
     for name, stages in result["scores"].items():
         for condition, scored in stages["raw"].items():
             for seed in scored:
@@ -468,7 +569,7 @@ def lines(result: Row) -> list[str]:
                 for s in STAGES
             }
             text.append(f"{name} {item}: {beside(rows)}")
-    return [*text, *result["notes"].values(), str(result["decision"])]
+    return text
 
 
 def summed(rows: list[Row]) -> Row:

@@ -189,7 +189,7 @@ bash .agents/skills/training-queue/scripts/training_queue.sh add \
   末窓は短縮し、奇数の最後だけ [公式の画像経路](https://github.com/facebookresearch/vjepa2/blob/204698b45b3712590f06245fbfba32d3be539812/app/vjepa_2_1/models/vision_transformer.py#L235-L267)
   に通す。複製・黒埋めなし。`windows` は窓と採用区間の各始端・終端（終端を含まない）。
   [Meta のライセンス表記](https://github.com/facebookresearch/vjepa2/blob/204698b45b3712590f06245fbfba32d3be539812/LICENSE) を保持する。
-  重みの SHA はサーバー計測値で、配布元との照合は未了。
+  重みの SHA はサーバー計測値。S3 の ETag `0389612716b4526fcf338d225df87e75-3605` と一致し、配布元との照合は済み。
 - [DA3-LARGE-1.1](https://huggingface.co/depth-anything/DA3-LARGE-1.1/blob/main/config.json)
   は 756×448 に縮小し 1 枚 1 視点、最終ブロックの local/global 連結を使う。
   [公式コード](https://github.com/ByteDance-Seed/Depth-Anything-3/tree/41736238f5bced4debf3f2a12375d2466874866d)
