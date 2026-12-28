@@ -655,6 +655,77 @@ def development_data(src: Example) -> Dataset:
     return Dataset(split(44, "train"), split(11, "val"), dict(smoke=False))
 
 
+def test_fixed_times_share_the_noise_and_see_the_mixed_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.tasks.mono_scene_fm.evaluation.diagnostics import (
+        TIMES,
+        fixed_time_errors,
+        fixed_times,
+    )
+    from src.tasks.mono_scene_fm.models.process import Process
+
+    e = example("clip_001", 5, "train")
+    model = Velocity(config("smoke", ema_decay=None, schedule="constant")).eval()
+    stats = statistics([e, example("clip_002", 4, "train")])
+    x = stats.normalize(e.target())
+    noise = Process(model.cfg).initial(5, torch.Generator().manual_seed(0))
+    seen = []
+
+    def field(state, time, cond):
+        seen.append(float(time))
+        for value, start, end in zip(state, noise, x, strict=True):
+            torch.testing.assert_close(value, start + time * (end - start))
+        # The true velocity, except that the ball is off by two.
+        ball, *others = (end - start for start, end in zip(noise, x, strict=True))
+        return Scene(ball + 2, *others)
+
+    monkeypatch.setattr(model, "forward", field)
+    for s in TIMES:
+        errors = fixed_time_errors(model, stats, e, s)
+        assert set(errors) == {"plain/velocity", "plain/clean"}
+        velocity, clean = errors["plain/velocity"], errors["plain/clean"]
+        assert velocity["ball"] == pytest.approx(4)
+        # The remaining way to the clean scene scales the error.
+        assert clean["ball"] == pytest.approx(4 * (1 - s) ** 2, abs=1e-6)
+        assert max(v for k, v in velocity.items() if k != "ball") < 1e-9
+    assert seen == [0, 0.25, 0.5, 0.75, 0.875, 0.9375]
+    report = fixed_times(model, stats, development_data(e))
+    for split, views in (("train", 11), ("val", 44)):
+        half = report[split]["0.5"]["plain/clean"]
+        assert (half["views"], half["mean"]["ball"]) == (views, pytest.approx(1))
+    with pytest.raises(ValueError, match="eval mode"):
+        fixed_time_errors(model.train(), stats, e, 0.5)
+
+
+def test_fixed_time_errors_are_the_velocity_losses_of_training(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.tasks.mono_scene_fm.evaluation.diagnostics import fixed_time_errors
+    from src.tasks.mono_scene_fm.models.process import Process
+    from src.tasks.mono_scene_fm.training.objective import flow_loss
+
+    monkeypatch.chdir(tmp_path)
+    feedback_body(tmp_path, monkeypatch)
+    cfg, src = _vjepa_example("e029-vjepa-comb")
+    stats = statistics([src])
+    torch.manual_seed(42)
+    model = Velocity(cfg).eval()
+    assert model.ball_error is not None
+    torch.nn.init.ones_(model.ball_error.weight)
+    monkeypatch.setattr(Process, "time", lambda *_: torch.tensor(0.75))
+    found = fixed_time_errors(model, stats, src, 0.75)
+    assert found["plain/velocity"]["ball"] != found["feedback/velocity"]["ball"]
+    for name, feedback in (("plain", False), ("feedback", True)):
+        rng = torch.Generator().manual_seed(0)
+        with torch.no_grad():
+            terms = flow_loss(model, src, stats, rng, feedback=feedback)
+        shared = terms.keys() & found[f"{name}/velocity"].keys()
+        assert {"ball", "pelvis"} <= shared
+        for key in shared - {"total", "static"}:  # the loss weights the static part
+            assert found[f"{name}/velocity"][key] == pytest.approx(terms[key].item())
+
+
 def test_development_evaluation_and_fixed_controls(tmp_path: Path) -> None:
     from src.tasks.mono_scene_fm.evaluation.compare import compare
     from src.tasks.mono_scene_fm.evaluation.diagnostics import evaluate_development
@@ -674,6 +745,8 @@ def test_development_evaluation_and_fixed_controls(tmp_path: Path) -> None:
     assert "pelvis_px" in result["wrong_video"]
     assert "smpl22_accel_mm" in result["seed0"]
     assert "pelvis_accel_ratio" in result["constant"]
+    # Only the runs with a common teacher have it.
+    assert not (output / "fixed_times.json").exists()
     diag = json.loads((output / "diagnostics.json").read_text())
     assert diag["pairs"]["val"]["clip_010-cam2"] == "clip_000-cam2"
     assert diag["s0"]["train"]["real"]["views"] == 11

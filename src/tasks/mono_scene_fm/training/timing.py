@@ -14,7 +14,8 @@ from src.tennis_scene.analytics.ingest.input_files import json_object
 
 from ..configuration.flow import FlowConfig
 from ..features.inputs import Row, VideoInputs
-from .data import S2_KEYS, Dataset, statistics
+from ..models.state import Statistics
+from .data import S2_KEYS, Dataset, Example, statistics
 from .runner import Updater, example_index, network, updates
 
 PAIRS = 20
@@ -89,6 +90,17 @@ def summarize(rows: list[Row], manifest: list[Row]) -> Row:
     )
 
 
+def train_statistics(
+    cfg: FlowConfig, data: Dataset, examples: list[Example]
+) -> Statistics:
+    """Those of a common teacher, else from the labels, as in ``runner.train``."""
+    if data.stats is not None:
+        return data.stats
+    if cfg.teacher_version is not None:
+        raise ValueError("The runs on a common teacher share one set of statistics")
+    return statistics(examples, temporal=bool(cfg.temporal_weight))
+
+
 def time_updates(
     cfg: FlowConfig,
     data: Dataset,
@@ -110,7 +122,7 @@ def time_updates(
         raise ValueError("Timing requires production settings and the S2 pair")
     torch.manual_seed(cfg.seed)
     rng = torch.Generator(device=device).manual_seed(cfg.seed)
-    stats = statistics(pair, temporal=bool(cfg.temporal_weight)).to(device)
+    stats = train_statistics(cfg, data, pair).to(device)
     updater = Updater(network(cfg, device).to(device), stats, rng)
     sequence = updates(updater, pair, [0, 1] * PAIRS, resident=data.resident)
     rows = [next(sequence) for _ in range(2 * SKIP_PAIRS)]
@@ -154,7 +166,7 @@ def time_pinned_epoch(
         raise ValueError("Pinned timing requires the full training split")
     torch.manual_seed(cfg.seed)
     rng = torch.Generator(device=device).manual_seed(cfg.seed)
-    stats = statistics(data.train, temporal=bool(cfg.temporal_weight)).to(device)
+    stats = train_statistics(cfg, data, data.train).to(device)
     model = network(cfg, device).to(device)
     updater = Updater(model, stats, rng, mixed=bool(data.meiji_train))
     samples = data.update_examples(cfg)

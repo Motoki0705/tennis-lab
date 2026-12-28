@@ -19,6 +19,9 @@ from .body import Body
 from .metrics import score
 from .report import aggregate, evaluate, stratified
 
+# From the noise to the last two of the 16 left endpoints of the sampler.
+TIMES = (0.0, 1 / 4, 1 / 2, 3 / 4, 14 / 16, 15 / 16)
+
 
 def replacement_pairs(examples: list[Example]) -> dict[str, Example]:
     """Cycle sorted clips within a split. All cameras use the same next clip."""
@@ -96,6 +99,74 @@ def endpoint(
         real=errors(estimate),
         constant=errors(Scene(*(torch.zeros_like(x) for x in target))),
     )
+
+
+def fixed_time_errors(
+    model: Velocity, stats: Statistics, e: Example, s: float
+) -> dict[str, Row]:
+    """Masked MSE of the velocity and of the clean scene, both standardized.
+
+    The state is mixed from the teacher and the noise of seed 0, the same at every time.
+    With ``feedback`` the model also reads the reprojection of its first estimate at
+    this time, as in half of the updates.
+    """
+    if model.training or model.cfg.method != "fm" or model.cfg.fm_target != "velocity":
+        raise ValueError("Fixed times require a velocity model in eval mode")
+    path = Process(model.cfg)
+    device = next(model.parameters()).device
+    rng = torch.Generator(device=device).manual_seed(0)
+    stats = stats.to(device)
+    x = stats.normalize(e.target().to(device))
+    time = torch.tensor(s, device=device)
+    state, velocity = path.training_pair(x, path.initial(e.frames, rng), time)
+    weights, pelvis = e.weights().to(device), e.pelvis_weight().to(device)
+    result: dict[str, Row] = {}
+
+    def record(name: str, output: Scene) -> Scene:
+        clean = path.estimate(state, output, time)
+        for kind, value, target in (
+            ("velocity", output, velocity),
+            ("clean", clean, x),
+        ):
+            terms = components(value, target, weights, pelvis=pelvis, split_static=True)
+            result[f"{name}/{kind}"] = {k: float(v) for k, v in terms.items()}
+        return clean
+
+    with (
+        torch.no_grad(),
+        torch.autocast(
+            device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
+        ),
+    ):
+        cond = model.condition(
+            e.features, e.frames, e.pose, e.ball_2d, player_slots=e.player_slots
+        )
+        clean = record("plain", model(state, time, cond))
+        if model.cfg.feedback_limit is not None:
+            cond = model.feedback(cond, stats.decode(clean))
+            record("feedback", model(state, time, cond))
+    return result
+
+
+def fixed_times(model: Velocity, stats: Statistics, data: Dataset) -> Row:
+    """Every val view and the 11 fixed train views. Nothing is hidden from the model."""
+    result: Row = {}
+    for split, examples in (("train", subset(data.train, 4)), ("val", data.val)):
+        result[split] = {}
+        for s in TIMES:
+            rows: list[Row] = [
+                dict(
+                    clip=e.row["clip"],
+                    camera=e.row["camera"],
+                    **fixed_time_errors(model, stats, e, s),
+                )
+                for e in examples
+            ]
+            fields = [key for key in rows[0] if "/" in key]
+            result[split][str(s)] = dict(
+                {key: aggregate(rows, key) for key in fields}, examples=rows
+            )
+    return result
 
 
 def diagnostics(
@@ -178,6 +249,8 @@ def evaluate_development(
         raise ValueError("Expected full train and validation splits")
     report = evaluate(model, stats, data.val, body, output, development=True)
     diag = diagnostics(model, stats, data, body, output)
+    if data.stats is not None:  # the runs of E033
+        save_json(fixed_times(model, stats, data), output / "fixed_times.json")
     return dict(
         **report,
         development_only=True,
