@@ -13,16 +13,42 @@ from collections.abc import Sequence
 from contextlib import nullcontext
 from pathlib import Path
 
+import torch
+
+from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.artifact_store import ArtifactStore, ArtifactStoreError
+from src.utils.io import save_json_atomic
 
 from ..features.inputs import Row
 from .ending import Progress
+
+LAST = Path("logs/version_0/checkpoints/last.ckpt")
+RECOVERY = (LAST.with_name("resume-0.ckpt"), LAST.with_name("resume-1.ckpt"))
+MANIFEST = "checkpoint.json"
 
 # Seconds before each further attempt at a file. The supervisor of the job ends it when
 # its own record cannot reach Drive for 10 minutes, so that waiting longer is useless.
 PAUSES = (15.0, 60.0, 180.0)
 # What rclone allows itself for one attempt: the upload, the rename and the clean-up.
 ATTEMPT_SECONDS = 3600.0 + 900.0 + 300.0
+
+
+def save_checkpoint(root: Path, state: Row, every: int, *, last: bool) -> list[Path]:
+    """The file and then the manifest that names it, complete before anything is sent.
+
+    Never overwrite the file that the manifest names. Only the final step produces LAST.
+    """
+    step = state["step"]
+    checkpoint = root / (LAST if last else RECOVERY[(step // every) % 2])
+    pending = checkpoint.with_suffix(".tmp")
+    torch.save(state, pending)
+    pending.replace(checkpoint)
+    # From here on a restart on the server finds this checkpoint, sent or not.
+    manifest = save_json_atomic(
+        dict(step=step, file=checkpoint.name, sha256=file_sha256(checkpoint)),
+        root / MANIFEST,
+    )
+    return [checkpoint, manifest]
 
 
 def send(

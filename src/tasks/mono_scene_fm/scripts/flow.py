@@ -50,14 +50,8 @@ from ..training.data import Dataset, Example, load_dataset
 from ..training.disk import MB_PER_S, SharedDisk
 from ..training.ending import guard
 from ..training.placement import PreparedData
-from ..training.runner import (
-    LAST,
-    MANIFEST,
-    RECOVERY,
-    reproduce,
-    restore,
-    train,
-)
+from ..training.runner import reproduce, restore, train
+from ..training.saving import LAST, MANIFEST, RECOVERY
 from ..training.timing import time_updates, timing_config
 from ..training.web_2d import MixedDataset, WebExample
 from ..visualization.replay import replay

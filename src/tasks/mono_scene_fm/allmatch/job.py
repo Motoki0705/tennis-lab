@@ -22,6 +22,7 @@ from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any, NamedTuple
 
 import numpy as np
 import torch
@@ -155,13 +156,35 @@ def try_updates(
     stats = train_statistics(cfg, data, data.train).to(device)
     model = network(cfg, device).to(device)
     updater = Updater(model, stats, rng)
+    sizes = len(data.train), 0, 0
+    return time_the_run(
+        cfg,
+        data,
+        lambda order: updates(
+            updater, data.train, order, pinned=True, staging=data.staging
+        ),
+        longest_of_each(data.train),
+        lambda i: example_index(i, sizes, None, cfg.seed),
+        lambda: weights_finite(model),
+        lambda: monitor(model, stats, data.val, device),
+    )
+
+
+def time_the_run(
+    cfg: Any,
+    data: Dataset,
+    advance: Callable[[Iterable[Any]], Iterable[Row]],
+    hardest: Sequence[Any],
+    nth: Callable[[int], Any],
+    finite: Callable[[], bool],
+    validate: Callable[[], object],
+) -> tuple[Row, list[Row]]:
+    """``advance`` makes the updates of an order. ``nth`` is that of the run itself."""
     begin = time.monotonic()
 
-    def run(order: Iterable[int]) -> list[Row]:
+    def run(order: Iterable[Any]) -> list[Row]:
         done = []
-        for row in updates(
-            updater, data.train, order, pinned=True, staging=data.staging
-        ):
+        for row in advance(order):
             done.append(row)
             if row["step"] % SHOWN == 0:
                 passed = time.monotonic() - begin
@@ -169,19 +192,18 @@ def try_updates(
         return done
 
     # The first pass has no state of the optimizer in memory yet, so each comes twice.
-    rows = run(2 * longest_of_each(data.train))
+    rows = run([*hardest, *hardest])
 
     # Then what the run does first. No read leaves its file in the page cache of this
     # host, but the NFS server may answer from its own: then the run will be slower.
-    sizes = len(data.train), 0, 0
     count = min(UPDATES - len(rows), cfg.updates)
     start = time.monotonic()
-    timed = run(example_index(i, sizes, None, cfg.seed) for i in range(count))
+    timed = run(nth(i) for i in range(count))
     seconds = time.monotonic() - start
-    if not weights_finite(model):
+    if not finite():
         raise FloatingPointError(f"Weights non-finite after {timed[-1]['name']}")
     start = time.monotonic()
-    monitor(model, stats, data.val, device)
+    validate()
     validation = time.monotonic() - start
 
     frames = [e.frames for e in data.train]
@@ -207,7 +229,7 @@ def try_updates(
     return found, rows + timed
 
 
-def updates_within(limit_hours: float, timing: Row, cfg: FlowConfig) -> int:
+def updates_within(limit_hours: float, timing: Row, cfg: Any) -> int:
     """For whoever registers the next number. Nothing is lowered here."""
     validation = timing["validation_seconds"]
     # Of the seconds that the limit leaves, the last validation comes off first.
@@ -217,7 +239,7 @@ def updates_within(limit_hours: float, timing: Row, cfg: FlowConfig) -> int:
 
 
 def time_reasons(
-    timing: Row, cfg: FlowConfig, ends: float | None, save: Callable[..., None]
+    timing: Row, cfg: Any, ends: float | None, save: Callable[..., None]
 ) -> list[str]:
     """Why the run does not fit into what the job has left now, if so."""
     limit = LIMIT_HOURS if ends is None else hours_for_the_run(ends)
@@ -233,7 +255,27 @@ def time_reasons(
     ]
 
 
-def _check(name: str, output: Path, prepared: PreparedData, temp: Path) -> None:
+class Kind(NamedTuple):
+    """The training code of a run: what the check has to know of it."""
+
+    configure: Callable[[str, Dataset], Any]
+    try_updates: Callable[[Any, Dataset, torch.device], tuple[Row, list[Row]]]
+    recovery: Callable[[Any, Dataset, torch.device, Path], Row]
+
+
+def flow_kind() -> Kind:
+    return Kind(
+        lambda name, data: data.bind(experiments()[name]), try_updates, check_recovery
+    )
+
+
+def _check(
+    name: str,
+    output: Path,
+    prepared: PreparedData,
+    temp: Path,
+    kind: Callable[[], Kind] = flow_kind,
+) -> None:
     """The process of the check. Whatever stops it, ``REPORT`` holds what it found."""
     from ..scripts.flow import gpu_device
 
@@ -256,15 +298,16 @@ def _check(name: str, output: Path, prepared: PreparedData, temp: Path) -> None:
             backends = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]
             stack.enter_context(sdpa_kernel(backends))
             usage = stack.enter_context(watch(device))
-            cfg = data.bind(experiments()[name])
-            timing, rows = try_updates(cfg, data, device)
+            configure, attempt, recover = kind()
+            cfg = configure(name, data)
+            timing, rows = attempt(cfg, data, device)
             text = "".join(json.dumps(row, allow_nan=False) + "\n" for row in rows)
             (output / ROWS).write_text(text)
             save(config=cfg.model_dump(), memory=dict(usage))
             reasons = time_reasons(timing, cfg, prepared.ends, save)
             if not reasons:
                 say("a short run that stops and starts again")
-                recovery = check_recovery(cfg, data, device, temp)
+                recovery = recover(cfg, data, device, temp)
                 save(recovery=recovery)
                 reasons = [f"restart: {failure}" for failure in recovery["failures"]]
                 reasons += time_reasons(timing, cfg, prepared.ends, save)
@@ -279,7 +322,12 @@ def _check(name: str, output: Path, prepared: PreparedData, temp: Path) -> None:
         raise SystemExit(1)
 
 
-def check_first(name: str, output: Path, prepared: PreparedData) -> Row:
+def check_first(
+    name: str,
+    output: Path,
+    prepared: PreparedData,
+    kind: Callable[[], Kind] = flow_kind,
+) -> Row:
     """``passed`` in the report says whether the run may start."""
     stuck = []
     # This process removes the checkpoints of the restart, also after a killed check. A
@@ -287,7 +335,7 @@ def check_first(name: str, output: Path, prepared: PreparedData) -> Row:
     with TemporaryDirectory(
         dir=output.parent, prefix="check-", ignore_cleanup_errors=True
     ) as temp:
-        arguments = name, output, prepared, Path(temp)
+        arguments = name, output, prepared, Path(temp), kind
         try:
             code = spawn_and_join(_check, *arguments, limit=CHECK_MINUTES * 60)
         except TimeoutError as exc:

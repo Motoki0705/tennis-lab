@@ -128,6 +128,7 @@ def test_only_a_check_that_ended_well_has_passed(
         output: Path,
         prepared: Any,
         temp: Path,
+        kind: Any,
         *,
         limit: float,
     ) -> int:
@@ -148,7 +149,7 @@ def test_only_a_check_that_ended_well_has_passed(
     assert [*tmp_path.iterdir()] == [output]
 
 
-def stuck(name: str, output: Path, prepared: Any, temp: Path) -> None:
+def stuck(name: str, output: Path, prepared: Any, temp: Path, kind: Any) -> None:
     """In place of the check, in its process: a report, and then no end."""
     (output / job.REPORT).write_text(json.dumps(dict(passed=False, reasons=["begun"])))
     time.sleep(600)

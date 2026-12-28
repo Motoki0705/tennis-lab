@@ -13,7 +13,8 @@ from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.models.transformer import Velocity
 from src.tasks.mono_scene_fm.training.data import Dataset, statistics
 from src.tasks.mono_scene_fm.training.objective import fk_loss, flow_loss
-from src.tasks.mono_scene_fm.training.runner import LAST, RECOVERY, train
+from src.tasks.mono_scene_fm.training.runner import train
+from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
 from src.utils.artifact_store import LocalArtifactStore
 from tests.integration.tasks.mono_scene_fm.test_fm_lifecycle import (
     CPU,

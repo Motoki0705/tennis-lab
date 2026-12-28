@@ -16,7 +16,7 @@ from torch import Tensor
 
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.artifact_store import ArtifactStore
-from src.utils.io import save_json, save_json_atomic
+from src.utils.io import save_json
 
 from ..configuration.flow import FlowConfig
 from ..features.inputs import Row
@@ -29,14 +29,11 @@ from .ending import Outlook
 from .objective import flow_loss
 from .occlusion import detection_counts, draw_hidden
 from .prefetch import pinned_prefetch, prefetch
-from .saving import send, send_or_warn
+from .saving import LAST, save_checkpoint, send, send_or_warn
 from .synthetic import BallExample, ball_loss
 from .web_2d import MixedDataset, WebExample, draw_at, validate_web_config, web_loss
 
 SEED = 42
-LAST = Path("logs/version_0/checkpoints/last.ckpt")
-RECOVERY = (LAST.with_name("resume-0.ckpt"), LAST.with_name("resume-1.ckpt"))
-MANIFEST = "checkpoint.json"
 
 
 def lr_factor(cfg: FlowConfig, completed: int) -> float:
@@ -499,7 +496,7 @@ def train(
         step = row["step"]
         last = step == cfg.updates
         validate = step % cfg.validate_every == 0 or last
-        save_checkpoint = step % cfg.checkpoint_every == 0 or last
+        save = step % cfg.checkpoint_every == 0 or last
         if validate:
             if smoke:
                 row["probe"] = monitor(model, stats, data.train, device)
@@ -512,9 +509,9 @@ def train(
         line = json.dumps(row, allow_nan=False)
         with log.open("a") as f:
             print(line, file=f)
-        if smoke or step <= 10 or validate or save_checkpoint:
+        if smoke or step <= 10 or validate or save:
             print(line, flush=True)
-        if save_checkpoint:
+        if save:
             # S4 compares against what the in-memory S3 model actually produced.
             reference = {}
             if last and smoke:
@@ -532,42 +529,30 @@ def train(
                     )
                     for e in data.train
                 }
-            # Never overwrite the file that the manifest names. Only the final step
-            # produces LAST.
-            checkpoint = root / (
-                LAST if last else RECOVERY[(step // cfg.checkpoint_every) % 2]
+            state = dict(
+                **provenance,
+                step=step,
+                model=model.state_dict(),
+                optimizer=optimizer.state_dict(),
+                scheduler=scheduler.state_dict(),
+                **({"ema": ema.state_dict()} if ema is not None else {}),
+                rng=rng.get_state(),
+                dropout_rng=(
+                    torch.cuda.get_rng_state(device)
+                    if device.type == "cuda"
+                    else torch.get_rng_state()
+                )
+                if cfg.dropout
+                else None,
+                mean=tuple(stats.mean),
+                std=tuple(stats.std),
+                temporal_rms=stats.temporal_rms,
+                reference=reference,
             )
-            pending = checkpoint.with_suffix(".tmp")
-            torch.save(
-                dict(
-                    **provenance,
-                    step=step,
-                    model=model.state_dict(),
-                    optimizer=optimizer.state_dict(),
-                    scheduler=scheduler.state_dict(),
-                    **({"ema": ema.state_dict()} if ema is not None else {}),
-                    rng=rng.get_state(),
-                    dropout_rng=(
-                        torch.cuda.get_rng_state(device)
-                        if device.type == "cuda"
-                        else torch.get_rng_state()
-                    )
-                    if cfg.dropout
-                    else None,
-                    mean=tuple(stats.mean),
-                    std=tuple(stats.std),
-                    temporal_rms=stats.temporal_rms,
-                    reference=reference,
-                ),
-                pending,
+            files = (
+                log,
+                *save_checkpoint(root, state, cfg.checkpoint_every, last=last),
             )
-            pending.replace(checkpoint)
-            # From here on a restart on the server finds this checkpoint, sent or not.
-            manifest = save_json_atomic(
-                dict(step=step, file=checkpoint.name, sha256=file_sha256(checkpoint)),
-                root / MANIFEST,
-            )
-            files = (log, checkpoint, manifest)
             if last:
                 send(store, files, progress)
             elif failure := send_or_warn(store, files, step, progress):

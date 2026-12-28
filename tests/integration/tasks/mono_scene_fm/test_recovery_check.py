@@ -18,7 +18,8 @@ from src.tasks.mono_scene_fm.scripts import flow
 from src.tasks.mono_scene_fm.training import benchmark, recovery, runner
 from src.tasks.mono_scene_fm.training.data import Dataset, Example
 from src.tasks.mono_scene_fm.training.recovery import check_recovery
-from src.tasks.mono_scene_fm.training.runner import RECOVERY, restore, train
+from src.tasks.mono_scene_fm.training.runner import restore, train
+from src.tasks.mono_scene_fm.training.saving import RECOVERY
 from tests.integration.tasks.mono_scene_fm.test_fm_lifecycle import CPU, feedback_body
 from tests.integration.tasks.mono_scene_fm.test_recipe import clip, config
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# E035: what drawing, encoding and decoding cost, before any update.
+# E035: what drawing, encoding, decoding and an update of the network cost.
 # Each stage is a process of its own and leaves one JSON file per item. A failed stage
 # does not keep the next one from running, but the job then ends with an error.
 set -uo pipefail
@@ -25,6 +25,8 @@ stage() {
 }
 stage redraw src.tasks.mono_scene_fm.redraw.timing \
     --allmatch "$data" --cache "$cache" --checkpoints "$shared/ckpt"
+stage network src.tasks.mono_scene_fm.selfcorrect.timing \
+    --allmatch "$data" --checkpoints "$shared/ckpt"
 if (( ${#failed[@]} )); then
     echo "[timing] failed: ${failed[*]}" >&2
     exit 1

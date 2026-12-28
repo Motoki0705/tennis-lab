@@ -39,14 +39,8 @@ from src.tasks.mono_scene_fm.training.data import (
     load_dataset,
     statistics,
 )
-from src.tasks.mono_scene_fm.training.runner import (
-    LAST,
-    RECOVERY,
-    monitor,
-    reproduce,
-    restore,
-    train,
-)
+from src.tasks.mono_scene_fm.training.runner import monitor, reproduce, restore, train
+from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
 from src.tasks.mono_scene_fm.training.timing import time_updates, timing_config
 from src.tasks.mono_scene_fm.visualization.replay import replay
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
