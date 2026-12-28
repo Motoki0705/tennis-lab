@@ -10,7 +10,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from multiprocessing.reduction import DupFd
-from pathlib import Path
 from typing import Any, BinaryIO
 
 import torch
@@ -18,6 +17,7 @@ from torch import Tensor
 
 from ..web.data import VerifiedWeb
 from .data import VerifiedDataset
+from .usage import ram_available
 
 GB = 10**9
 JOB_BYTES = 256 * GB  # at most the --mem of submit_fm.sh for this placement
@@ -47,12 +47,8 @@ def check_capacity(size: int, workers: int, available: int) -> dict[str, int]:
 
 
 def budget(sizes: list[int], workers: int) -> dict[str, int]:
-    available = next(
-        int(line.split()[1]) * 1024
-        for line in Path("/proc/meminfo").read_text().splitlines()
-        if line.startswith("MemAvailable:")
-    )
-    return check_capacity(sum(mapped_bytes(size) for size in sizes), workers, available)
+    shared = sum(mapped_bytes(size) for size in sizes)
+    return check_capacity(shared, workers, ram_available())
 
 
 def anonymous_file() -> BinaryIO:

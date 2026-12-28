@@ -1,4 +1,8 @@
-"""Compare total update throughput for 1, 2 and 3 synchronized A100 processes."""
+"""Compare total update throughput for 1, 2 and 3 synchronized A100 processes.
+
+With pinned features, also measure the memory of each trial, and let the processes of the
+largest one stop and restart a short run side by side, see ``recovery``.
+"""
 
 from __future__ import annotations
 
@@ -7,9 +11,11 @@ import multiprocessing as mp
 import os
 import subprocess
 import sys
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing.synchronize import Semaphore
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
@@ -18,7 +24,9 @@ from src.utils.io import save_json
 from ..configuration.experiments import experiments
 from ..features.inputs import Row, VideoInputs
 from .placement import PreparedData, spawn_and_join
+from .recovery import check_recovery
 from .timing import time_updates
+from .usage import process_memory, watch
 
 # Each worker registers all shared pages with CUDA before it reports: up to 193 GB.
 READY_SECONDS = 300
@@ -32,6 +40,26 @@ def _worker(
     start: Semaphore,
     source: VideoInputs,
     prepared: PreparedData,
+    recovery: bool,
+) -> None:
+    try:
+        _measure(index, name, directory, arrived, start, source, prepared, recovery)
+    except Exception as exc:
+        # The notes name the example of a non-finite update.
+        text = "".join(traceback.format_exception_only(exc))
+        (directory / f"{index}-error.txt").write_text(text)
+        raise
+
+
+def _measure(
+    index: int,
+    name: str,
+    directory: Path,
+    arrived: Semaphore,
+    start: Semaphore,
+    source: VideoInputs,
+    prepared: PreparedData,
+    recovery: bool,
 ) -> None:
     from ..scripts.flow import gpu_device
 
@@ -46,20 +74,32 @@ def _worker(
         sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]),
     ):
         cfg = data.bind(experiments()[name])
-        measurement = time_updates(cfg, data, source, device, ready=ready)
-    save_json(
-        dict(
-            **measurement,
+        report = dict(
+            **time_updates(cfg, data, source, device, ready=ready),
             dataset=data.identity,
             config=cfg.model_dump(),
             **placement,
-        ),
-        directory / f"{index}.json",
-    )
+        )
+        save_json(report, directory / f"{index}.json")
+        if recovery:
+            # Weights of the check never reach the results of the job.
+            with TemporaryDirectory(
+                dir=os.environ["TENNIS_MEIJI_IA_INPUT_DIR"]
+            ) as temp:
+                report["recovery"] = check_recovery(cfg, data, device, Path(temp))
+        report["memory"] = process_memory()
+        save_json(report, directory / f"{index}.json")
+    if recovery and report["recovery"]["failed"]:
+        raise RuntimeError(f"Recovery: {'; '.join(report['recovery']['failures'])}")
 
 
 def _trial(
-    n: int, directory: Path, name: str, source: VideoInputs, prepared: PreparedData
+    n: int,
+    directory: Path,
+    name: str,
+    source: VideoInputs,
+    prepared: PreparedData,
+    recovery: bool,
 ) -> Row:
     # No shared condition lock: a dead worker must not strand the other consumers.
     ctx = mp.get_context("spawn")
@@ -67,8 +107,16 @@ def _trial(
 
     def run(index: int) -> int:
         try:
-            code = spawn_and_join(
-                _worker, index, name, directory, arrived, start, source, prepared
+            code: int = spawn_and_join(
+                _worker,
+                index,
+                name,
+                directory,
+                arrived,
+                start,
+                source,
+                prepared,
+                recovery,
             )
         except Exception as exc:
             print(f"Failed to launch timing worker {index}: {exc}", file=sys.stderr)
@@ -84,13 +132,27 @@ def _trial(
         for _ in workers:
             start.release()
         codes = [worker.result() for worker in workers]
+    files = [directory / f"{i}.json" for i in range(n)]
+    reports = [json.loads(p.read_bytes()) for p in files if p.exists()]
     if any(codes) or not synchronized:
+        errors = {p.name: p.read_text() for p in sorted(directory.glob("*-error.txt"))}
         return dict(
-            processes=n, failed=True, returncodes=codes, ready_timeout=not synchronized
+            processes=n,
+            failed=True,
+            returncodes=codes,
+            ready_timeout=not synchronized,
+            errors=errors,
+            workers=reports,
         )
-    return throughput(
-        [json.loads((directory / f"{i}.json").read_bytes()) for i in range(n)]
-    )
+    result = throughput(reports)
+    updates = [
+        w["updates"] + w.get("recovery", {}).get("updates", 0)
+        for w in result["workers"]
+    ]
+    result["updates_per_process"] = updates
+    if len(set(updates)) != 1:
+        result["failed"] = True
+    return result
 
 
 def throughput(workers: list[Row]) -> Row:
@@ -128,9 +190,10 @@ def benchmark(
     source: VideoInputs,
     prepared: PreparedData,
 ) -> None:
+    cfg = experiments()[name]
     summary: Row = dict(
         experiment=name,
-        config=experiments()[name].model_dump(),
+        config=cfg.model_dump(),
         teacher=teacher,
         job=os.environ["LSB_JOBID"],
         commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
@@ -138,10 +201,26 @@ def benchmark(
         failed=False,
         **prepared.summary(),
     )
+    pinned = summary["feature_placement"] == "pinned"
+    if pinned:
+        from ..scripts.flow import gpu_device
+
+        device = gpu_device()
+        summary["recovery_check"] = (
+            f"{parallel} processes at the same time"
+            if cfg.ball_2d
+            else "not done: the views are chosen by their 2D detections"
+        )
     for n in range(1, parallel + 1):
         directory = output / f"workers-{n}"
         directory.mkdir()
-        result = _trial(n, directory, name, source, prepared)
+        recovery = pinned and cfg.ball_2d and n == parallel
+        if pinned:
+            with watch(device) as usage:
+                result = _trial(n, directory, name, source, prepared, recovery)
+            result["memory"] = dict(usage, parent=process_memory())
+        else:
+            result = _trial(n, directory, name, source, prepared, recovery)
         summary["results"].append(result)
         if result.get("failed"):
             summary["failed"] = True

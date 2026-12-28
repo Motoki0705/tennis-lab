@@ -400,7 +400,7 @@ E005 の正本は `/hpc_share` に置き、使う版だけを `/var/tmp` に用�
 ### E003〜E005・E007・E008
 
 `plan` で確認し、投入時だけ `submit` に替える。`time-group` は1から指定上限（最大3）までを
-順に計測する（上限は pinned が30分、他は15分。重みの保存なし）。host・gpu は S2 の短・長を交互に各20回、先頭各2回後に同期する。
+順に計測する（上限は pinned が45分、他は15分。重みは残さない）。host・gpu は S2 の短・長を交互に各20回、先頭各2回後に同期する。
 pinned は本番と同じ転送経路で4更新後に同期し、先頭の転送から train 全176例を本番の順序で1周測る。
 メモリの指定は、pinned の学習と計時が256G、host の学習と評価が192G、ほかの計時が96G。登録時間は更新時間から除外する。
 子の準備完了を待つ各回の上限は300秒で、超過した並列数は計測失敗とする。
@@ -417,6 +417,21 @@ gpu は `free_before_bytes`、pinned は `memory_plan` と親・子の登録秒�
 pinned の `results` は子ごとの転送秒（CUDA イベントの `transfer_seconds`）と待ち秒（`prefetch_wait_seconds`）を合計する。
 転送量の合計を転送秒の合計で割った値が `transfer_gb_per_s`、全体の実経過秒で割った値が `effective_gb_per_s`。
 `results[].workers` で子ごとの値を確認できる。失敗した並列数は速度比較から外し、後続も測って終了コード1を返す。
+
+pinned の計時は、メモリと[再開](recovery.py)も調べる。
+
+- 指定上限の並列数の回では、計時の後に全部の子が同時に、本番の `train` と `restore` で短い学習をする。
+  続けて32更新を2回（A・B）と、16更新で保存して止め、読み直して残り16更新（C）。この間だけ warmup は8更新。
+- 使う8視点は、時刻数と2D検出だけで決める（最長、最短、球が速い2、球の未検出が多い2、関節の未検出が多い2）。
+  名前・理由・値は `workers[].recovery.views` に残る。検証は最長の val 1視点。2D を使わない設定では行わず、`recovery_check` に書く。
+- 更新番号、例の順、隠した時刻、FM の時刻、学習率、scheduler、乱数、optimizer の更新回数が A・B・C で1つでも違えば失敗。
+- 重み・EMA・optimizer のモーメント・損失は、A と B が等しいときだけ C にも一致を求める。等しくないときは
+  `recovery.differences` に A と B の差（`a_b`）、A と C の差（`a_c`）、その比を出すだけで、合否は人が決める。
+- 重みは一時ディレクトリに置き、比べたら消す。設定・データ・commit の記録を本番と変えてあるので、写しても本学習では開けない。
+- `results[].memory` に、GPU 全体の最小の空き、ホストの最小の空き、親の最大 RSS。`workers[].memory` に子の最大 RSS。
+  共有の特徴は親にも子にも数えられるので、`peak_private_bytes` で比べる。
+- `workers[].longest_update` は最長クリップの1更新の秒とメモリ、`updates_per_process` は子ごとの更新数。更新数が違えば失敗。
+- 失敗した子の理由は `errors` と `workers-<n>/<子>-error.txt` に残る。損失・勾配・重みが非有限なら、その例の名前が入る。
 
 ```bash
 entry=src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh

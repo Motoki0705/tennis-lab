@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from subprocess import CalledProcessError, CompletedProcess, TimeoutExpired
 from threading import Barrier
+from typing import Any
 from unittest.mock import ANY, Mock
 
 import numpy as np
@@ -332,9 +333,10 @@ def test_failed_timing_does_not_suppress_later_trials_or_claim_speedup(
     starts = []
 
     def simulated_worker(
-        target, index, name, directory, arrived, start, source, prepared
+        target, index, name, directory, arrived, start, source, prepared, recovery
     ):
         starts.append((directory.name, index))
+        assert not recovery
         if directory.name == "workers-2" and index == 0:
             return 7
         arrived.release()
@@ -366,6 +368,80 @@ def test_failed_timing_does_not_suppress_later_trials_or_claim_speedup(
     _, failed, last = summary["results"]
     assert failed["returncodes"] == [7, 0] and "speedup" not in failed
     assert last["speedup"] == pytest.approx(3)
+
+
+@pytest.mark.parametrize(
+    ("name", "broken", "checked"),
+    [
+        ("e033-ms", None, True),
+        ("e033-ms", "updates", True),
+        ("e033-ms", "recovery", True),
+        ("e005-vjepa-fm", None, False),
+    ],
+)
+def test_pinned_timing_checks_recovery_and_memory_with_all_processes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, broken, checked: bool
+) -> None:
+    from src.tasks.mono_scene_fm.scripts import flow
+
+    monkeypatch.setenv("LSB_JOBID", "1")
+    monkeypatch.setattr(benchmark.subprocess, "check_output", Mock(return_value="abc"))
+    monkeypatch.setattr(flow, "gpu_device", Mock(return_value="cuda:0"))
+    memory = Mock(return_value=(30, 80))
+    monkeypatch.setattr("torch.cuda.mem_get_info", memory)
+    asked = []
+
+    def simulated_worker(
+        target, index, name, directory, arrived, start, source, prepared, recovery
+    ):
+        asked.append((directory.name, recovery))
+        arrived.release()
+        assert start.acquire(timeout=3)
+        last = recovery and index == 1
+        report: dict[str, Any] = dict(
+            updates=180,
+            excluded_updates=4,
+            start=1,
+            end=10,
+            predicted_update_seconds=0.3,
+            config=dict(updates=30000),
+            **({"recovery": dict(updates=96)} if recovery else {}),
+        )
+        if last and broken == "updates":
+            report["updates"] -= 1
+        (directory / f"{index}.json").write_text(json.dumps(report))
+        if last and broken == "recovery":
+            (directory / f"{index}-error.txt").write_text("C: scheduler differs")
+            return 1
+        return 0
+
+    monkeypatch.setattr(benchmark, "spawn_and_join", simulated_worker)
+    prepared = Mock()
+    prepared.summary.return_value = dict(feature_placement="pinned")
+    arguments = name, "v1", tmp_path, 2, Mock(), prepared
+    if broken:
+        with pytest.raises(SystemExit):
+            benchmark.benchmark(*arguments)
+    else:
+        benchmark.benchmark(*arguments)
+    assert asked == [("workers-1", False)] + [("workers-2", checked)] * 2
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    assert summary["failed"] == bool(broken)
+    assert ("at the same time" in summary["recovery_check"]) == checked
+    first, last = summary["results"]
+    assert first["updates_per_process"] == [180] and len(last["workers"]) == 2
+    if broken == "recovery":
+        assert last["errors"] == {"1-error.txt": "C: scheduler differs"}
+    else:
+        extra = 96 if checked else 0
+        expected = [180 + extra, 180 + extra - (broken == "updates")]
+        assert last["updates_per_process"] == expected
+    for result in summary["results"]:
+        used = result["memory"]
+        assert (used["gpu_total_bytes"], used["gpu_min_free_bytes"]) == (80, 30)
+        assert used["ram_min_available_bytes"] > 0
+        assert used["parent"]["peak_rss_bytes"] > 0
+    memory.assert_called_with("cuda:0")
 
 
 def test_gpu_capacity_failure_is_recorded_without_launch_or_fallback(
@@ -638,7 +714,7 @@ def test_the_job_asks_for_the_memory_that_pinned_features_may_use() -> None:
 
     name = "e031-vjepa-meiji-a"
     where = ("match001-v1", "3", "--feature-placement")
-    for stage, minutes in (("train-group", 600), ("time-group", 30)):
+    for stage, minutes in (("train-group", 600), ("time-group", 45)):
         found = plan(stage, *where, "pinned", name)
         assert f"--mem 256G --wall-minutes {minutes} " in found
     assert JOB_BYTES <= 256 * 2**30

@@ -1277,7 +1277,7 @@ def test_resident_timing_uses_s2_only_and_host_detects_replaced_grid(
     monkeypatch.setattr(benchmark, "experiments", lambda: {"e003c": cfg})
     monkeypatch.setattr(benchmark, "sdpa_kernel", lambda _: nullcontext())
     prepared = PreparedData(verified, storage, 0, 10**8)
-    benchmark._worker(0, "e003c", tmp_path, Mock(), Mock(), source, prepared)
+    benchmark._worker(0, "e003c", tmp_path, Mock(), Mock(), source, prepared, False)
     measurements = json.loads((tmp_path / "0.json").read_text())
     assert measurements["loaded_train_examples"] == 3
     assert measurements["train_examples"] == 176
@@ -1588,7 +1588,9 @@ def test_pinned_worker_times_full_epoch_without_s2_repetition(
         assert group["e003a"] is group["e003c"]
         verify.assert_called_once()
         assert not verify.call_args.kwargs["smoke"]
-        benchmark._worker(0, "e003c", tmp_path, Mock(), Mock(), source, group["e003c"])
+        benchmark._worker(
+            0, "e003c", tmp_path, Mock(), Mock(), source, group["e003c"], False
+        )
         assert runtime.cudaHostRegister.call_count == 2
         assert runtime.cudaHostUnregister.call_count == 1
     assert runtime.cudaHostUnregister.call_count == 2

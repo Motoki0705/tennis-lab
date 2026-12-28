@@ -45,7 +45,8 @@ elif [[ $1 == *-group ]]; then
     case "$1" in
         time-group)
             # Pinned first reads and verifies every shared grid: 126 GB took 15 minutes.
-            minutes=30
+            # The largest trial also stops and restarts a short run, about 3 minutes.
+            minutes=45
             if [[ $placement != pinned ]]; then minutes=15 memory=96G; fi
             [[ ${#names[@]} == 1 ]] || usage ;;
         train-group) purpose=train; minutes=600 ;;

@@ -116,6 +116,10 @@ def numbers(terms: dict[str, Tensor]) -> dict[str, float]:
     return dict(zip(terms, values.tolist(), strict=True))
 
 
+def weights_finite(model: Velocity) -> bool:
+    return all(bool(p.isfinite().all()) for p in model.parameters())
+
+
 def monitor(
     model: Velocity, stats: Statistics, examples: list[Example], device: torch.device
 ) -> dict[str, float]:
@@ -180,6 +184,7 @@ class Updater:
         if cfg.ema_decay is not None:
             self.ema = deepcopy(model).eval().requires_grad_(False)
             self.ema.weight_source = "ema"
+        self.previous: str | None = None  # example of the last completed update
 
     def step(
         self, sample: Example | WebExample | BallExample, *, overlap: bool = False
@@ -240,10 +245,16 @@ class Updater:
                 time_rng=time_rng,
             )
         terms["total"].backward()
-        loss = numbers(terms)
-        grad_norm = torch.nn.utils.clip_grad_norm_(
-            model.parameters(), 1.0, error_if_nonfinite=True
-        )
+        try:
+            loss = numbers(terms)
+            grad_norm = torch.nn.utils.clip_grad_norm_(
+                model.parameters(), 1.0, error_if_nonfinite=True
+            )
+        except (FloatingPointError, RuntimeError) as exc:
+            exc.add_note(f"Update {self.scheduler.last_epoch + 1}: {sample.name}")
+            if not weights_finite(model):
+                exc.add_note(f"Weights already non-finite after {self.previous}")
+            raise
         lr = optimizer.param_groups[0]["lr"]
         optimizer.step()
         self.scheduler.step()
@@ -288,6 +299,7 @@ class Updater:
                 peak_allocated=torch.cuda.max_memory_allocated(device),
                 peak_reserved=torch.cuda.max_memory_reserved(device),
             )
+        self.previous = sample.name
         return row
 
 

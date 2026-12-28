@@ -1,0 +1,322 @@
+"""Does a run that stops and starts again end like one that does not, on this machine?
+
+Three short runs from the same start use the training code at its real size. A and B go
+through. C stops after its checkpoint, and a new run continues from the file. A and B
+differ only by what the GPU does not repeat, so their difference is the scale for the
+difference of A and C. Only the 8 chosen train views and one validation view are read.
+
+The checkpoints cannot start a training run: other settings, dataset and commit are in
+them, they stay in a temporary directory, and each is deleted once it was compared.
+"""
+
+from __future__ import annotations
+
+import gc
+import json
+import math
+import shutil
+import time
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import replace
+from pathlib import Path
+from statistics import median
+from typing import NamedTuple
+
+import torch
+from torch import Tensor
+
+from src.tennis_scene.analytics.ingest.input_files import FileRef, json_object
+from src.utils.artifact_store import LocalArtifactStore
+
+from ..configuration.flow import FlowConfig
+from ..features.inputs import Row
+from .data import Dataset, Example
+from .runner import LAST, RECOVERY, train
+
+UPDATES, SAVED, WARMUP = 32, 16, 8
+COMMIT = "recovery-check"
+# What the seed and the update number fix, on every machine.
+DRAWN = (
+    "step",
+    "name",
+    "frames",
+    "learning_rate",
+    "example_kind",
+    "feedback",
+    "video_dropped",
+    "hidden_times",
+    "valid_detections",
+    "hidden_detections",
+)
+
+
+class View(NamedTuple):
+    example: Example
+    reason: str
+    value: float
+
+
+def detections(example: Example) -> tuple[Tensor, Tensor]:
+    if example.pose is None or example.ball_2d is None:
+        raise ValueError("The views are chosen by their detections")
+    return example.pose.joints, example.ball_2d
+
+
+def ball_step(example: Example) -> float:
+    """Median pixels between ball detections at consecutive times, zero without any."""
+    _, points = detections(example)
+    seen = points[:, 3] > 0
+    steps = (points[1:, :2] - points[:-1, :2]).norm(dim=-1)[seen[1:] & seen[:-1]]
+    return float(steps.median()) if len(steps) else 0.0
+
+
+def ball_missing(example: Example) -> float:
+    return 1 - float((detections(example)[1][:, 3] > 0).float().mean())
+
+
+def joints_missing(example: Example) -> float:
+    return 1 - float((detections(example)[0][..., 3] > 0).float().mean())
+
+
+# Reason, number of views, 1 for the largest value or -1 for the smallest, value.
+RULES: tuple[tuple[str, int, int, Callable[[Example], float]], ...] = (
+    ("longest, times", 1, 1, lambda e: e.frames),
+    ("shortest, times", 1, -1, lambda e: e.frames),
+    ("fastest ball, median px per time", 2, 1, ball_step),
+    ("ball undetected, share of times", 2, 1, ball_missing),
+    ("joints undetected, share", 2, 1, joints_missing),
+)
+
+
+def choose_views(examples: Sequence[Example]) -> list[View]:
+    """Eight clips by length and detections alone, in the order of the rules.
+
+    The first name wins a tie. A clip is taken once.
+    """
+    left = sorted(examples, key=lambda e: e.name)
+    views = []
+    for reason, count, sign, value in RULES:
+        for _ in range(count):
+            if not left:
+                raise ValueError("Expected at least 8 train clips")
+            values = [value(e) for e in left]
+            i = max(range(len(left)), key=lambda i: sign * values[i])
+            best = left[i]
+            views.append(View(best, reason, values[i]))
+            left = [e for e in left if e.row["clip"] != best.row["clip"]]
+    return views
+
+
+class Stopped(Exception):
+    """The simulated end of a job."""
+
+
+class StoppingStore(LocalArtifactStore):
+    """The job ends as soon as its first checkpoint is published."""
+
+    def publish_file(self, path: Path) -> None:
+        super().publish_file(path)
+        if path.name == "checkpoint.json":
+            raise Stopped
+
+
+class Run(NamedTuple):
+    rows: list[Row]
+    state: Row
+
+
+def _log(root: Path) -> list[Row]:
+    text = (root / "logs/version_0/metrics.jsonl").read_text()
+    return [json.loads(line) for line in text.splitlines()]
+
+
+def _release(device: torch.device) -> None:
+    # The updater has reference cycles. A real run starts with an empty GPU.
+    gc.collect()
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
+
+
+def fixed_state(state: Row) -> Row:
+    """The parts of a checkpoint that must be the same bit for bit."""
+    optimizer = state["optimizer"]
+    return {
+        "update number": state["step"],
+        "scheduler": state["scheduler"],
+        "noise generator": state["rng"],
+        "dropout generator": state["dropout_rng"],
+        "optimizer settings": optimizer["param_groups"],
+        "optimizer update numbers": [
+            float(s["step"]) for s in optimizer["state"].values()
+        ],
+    }
+
+
+def measured_state(run: Run) -> dict[str, list[Tensor]]:
+    """The parts that a GPU may not repeat exactly."""
+    moments = list(run.state["optimizer"]["state"].values())
+    result = dict(
+        loss=[torch.tensor(row["train"]["total"]).double() for row in run.rows],
+        model=list(run.state["model"].values()),
+        optimizer_mean=[s["exp_avg"] for s in moments],
+        optimizer_square=[s["exp_avg_sq"] for s in moments],
+    )
+    if "ema" in run.state:
+        result["ema"] = list(run.state["ema"].values())
+    return result
+
+
+def same(x: object, y: object) -> bool:
+    if isinstance(x, Tensor) and isinstance(y, Tensor):
+        return bool(torch.equal(x, y))
+    return type(x) is type(y) and x == y
+
+
+def distance(x: Iterable[Tensor], y: Iterable[Tensor]) -> dict[str, float]:
+    largest, total, count = 0.0, 0.0, 0
+    # Only the losses can differ in number, which ``compare`` reports.
+    for a, b in zip(x, y, strict=False):
+        error = (a.double() - b.double()).abs()
+        largest = max(largest, float(error.max()))
+        total += float(error.square().sum())
+        count += error.numel()
+    return dict(max=largest, rms=math.sqrt(total / count))
+
+
+def compare(a: Run, b: Run, c: Run) -> Row:
+    """Everything drawn must agree in all runs. The rest is measured against A and B."""
+    failures = []
+    drawn = [
+        [
+            {
+                **{key: row[key] for key in DRAWN if key in row},
+                "flow_time": row["train"]["flow_time"],
+            }
+            for row in run.rows
+        ]
+        for run in (a, b, c)
+    ]
+    if [row["step"] for row in a.rows] != list(range(1, a.state["step"] + 1)):
+        failures.append("A: the log does not hold every update once")
+    for name, run, rows in (("B", b, drawn[1]), ("C", c, drawn[2])):
+        if len(rows) != len(drawn[0]):
+            failures.append(f"{name}: {len(rows)} updates, {len(drawn[0])} in A")
+        for i, (x, y) in enumerate(zip(drawn[0], rows, strict=False), 1):
+            wrong = [key for key in x.keys() | y.keys() if x.get(key) != y.get(key)]
+            if wrong:
+                failures.append(f"{name}: update {i} differs in {sorted(wrong)}")
+                break
+        expected, found = fixed_state(a.state), fixed_state(run.state)
+        failures.extend(
+            f"{name}: {key} differs"
+            for key in expected
+            if not same(expected[key], found[key])
+        )
+    parts = [measured_state(run) for run in (a, b, c)]
+    for name, values in zip("ABC", parts, strict=True):
+        for key, tensors in values.items():
+            if not all(bool(t.isfinite().all()) for t in tensors):
+                last = a.rows[-1]["name"]
+                raise FloatingPointError(
+                    f"{name}: non-finite {key}, last update {last}"
+                )
+    differences = {}
+    for key, reference in parts[0].items():
+        width, after = (distance(reference, p[key]) for p in parts[1:])
+        if width["max"] == 0 and after["max"] != 0:
+            failures.append(f"C: {key} differs, and A and B are equal")
+        differences[key] = dict(
+            a_b=width,
+            a_c=after,
+            # Null without a width: then C must be equal too.
+            ratio={k: after[k] / width[k] if width[k] else None for k in width},
+        )
+    return dict(failed=bool(failures), failures=failures, differences=differences)
+
+
+def check_recovery(
+    cfg: FlowConfig, data: Dataset, device: torch.device, directory: Path
+) -> Row:
+    """``directory`` must be temporary. The report says whether the check failed."""
+    start = time.monotonic()
+    views = choose_views(data.update_examples(cfg))
+    names = [view.example.name for view in views]
+    # The longest validation view: training reads it from the host files, on top of the
+    # memory of an update.
+    val = max(data.val, key=lambda e: (e.frames, e.name))
+    changes = dict(
+        updates=UPDATES,
+        warmup_updates=WARMUP,
+        checkpoint_every=SAVED,
+        validate_every=UPDATES,
+        train_clips=None,
+    )
+    cfg = cfg.model_copy(update=changes)
+    data = replace(
+        data,
+        train=[view.example for view in views],
+        val=[val],
+        identity=dict(data.identity, recovery_check=names),
+    )
+
+    def finish(name: str, resume: Path | None = None) -> Run:
+        root = directory / name
+        train(cfg, data, LocalArtifactStore(root), COMMIT, device, resume)
+        state = torch.load(root / LAST, map_location="cpu", weights_only=True)
+        rows = _log(root)
+        shutil.rmtree(root)
+        _release(device)
+        return Run(rows, state)
+
+    def stop(name: str) -> tuple[Path, list[Row]]:
+        root = directory / name
+        try:
+            train(cfg, data, StoppingStore(root), COMMIT, device)
+        except Stopped:
+            pass
+        else:
+            raise RuntimeError("The run went past its first checkpoint")
+        _release(device)
+        saved = json_object((root / "checkpoint.json").read_bytes(), "checkpoint")
+        path = root / LAST.parent / saved["file"]
+        if saved["step"] != SAVED or path.name not in {p.name for p in RECOVERY}:
+            raise RuntimeError(f"Expected a recovery file after update {SAVED}")
+        FileRef(path, saved["sha256"]).verify()
+        return path, _log(root)
+
+    _release(device)
+    a, b = finish("a"), finish("b")
+    checkpoint, before = stop("c")
+    resumed = finish("c-resumed", checkpoint)
+    old = torch.load(checkpoint, map_location="cpu", weights_only=True)["model"]
+    # How far the weights go from there, for reading the differences.
+    change = distance(old.values(), resumed.state["model"].values())
+    shutil.rmtree(directory / "c")
+    c = Run(before + resumed.rows, resumed.state)
+    rows = a.rows + b.rows + c.rows
+    peaks = {
+        key: max((row[key] for row in rows if key in row), default=None)
+        for key in ("peak_allocated", "peak_reserved")
+    }
+    return dict(
+        **compare(a, b, c),
+        model_change_after_restart=change,
+        updates=len(rows),
+        saved_after=SAVED,
+        settings=changes,
+        views=[
+            dict(
+                name=view.example.name,
+                frames=view.example.frames,
+                reason=view.reason,
+                value=view.value,
+                median_update_seconds=median(
+                    row["seconds"] for row in rows if row["name"] == view.example.name
+                ),
+            )
+            for view in views
+        ],
+        validation_view=dict(name=val.name, frames=val.frames),
+        **peaks,
+        seconds=time.monotonic() - start,
+    )

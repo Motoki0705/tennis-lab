@@ -16,7 +16,7 @@ from ..configuration.flow import FlowConfig
 from ..features.inputs import Row, VideoInputs
 from ..models.state import Statistics
 from .data import S2_KEYS, Dataset, Example, statistics
-from .runner import Updater, example_index, network, updates
+from .runner import Updater, example_index, network, updates, weights_finite
 
 PAIRS = 20
 SKIP_PAIRS = 2
@@ -186,6 +186,9 @@ def time_pinned_epoch(
     start = time.monotonic()
     rows = list(updates(updater, pool, order(range(n)), pinned=True))
     end = time.monotonic()
+    if not weights_finite(model):
+        raise FloatingPointError(f"Weights non-finite after {rows[-1]['name']}")
+    longest = max(rows, key=lambda r: (r["frames"], r["seconds"]))
     elapsed = end - start
     copied = math.fsum(r["transfer_seconds"] for r in rows)
     size = sum(r["feature_bytes"] for r in rows)
@@ -212,5 +215,11 @@ def time_pinned_epoch(
         predicted_epoch_seconds=elapsed,
         predicted_update_seconds=elapsed / n,
         updates_in_8h=math.floor(8 * 3600 * n / elapsed),
+        # One update: the slowest among the views of the longest clip.
+        longest_update={
+            key: longest[key]
+            for key in ("name", "frames", "seconds", "peak_allocated", "peak_reserved")
+            if key in longest
+        },
         **peaks(initial + rows),
     )
