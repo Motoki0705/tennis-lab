@@ -227,6 +227,7 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
     drawing = sum(r["redrawn"] for r in trained)
     assert summary["result"]["updates_with_drawing"] == drawing > 0
     assert summary["dataset"]["features"].keys() == {PLAIN, FLIPPED}
+    assert summary["placement"]["disk"]["buffers"] == 8
 
     # Both sides of the pictures arrived, the mirrored ones turned.
     assert set(host.encoder.sides) == {True, False}
@@ -523,8 +524,10 @@ def test_the_views_and_their_mirrored_ones_share_nothing_but_the_scene(host):
             start=0.0,
             gpu=0,
             ram=pinned.private_bytes(1) + 60 * small.PATCH,
+            buffers=4,
         )
         with prepared.worker(CPU) as (opened, _):
+            assert opened.staging is not None and len(opened.staging.slots) == 4
             assert {e.disk is None for e in opened.train} == {True, False}
             for plain, mirrored in zip(
                 opened.train[:count], opened.train[count:], strict=True
