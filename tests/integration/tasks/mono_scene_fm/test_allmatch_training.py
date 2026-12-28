@@ -10,7 +10,7 @@ import json
 import os
 import shutil
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -56,7 +56,7 @@ from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.multiview.inputs import MeijiInputs
 from src.tasks.mono_scene_fm.multiview.rectify import level
 from src.tasks.mono_scene_fm.scripts import flow, group
-from src.tasks.mono_scene_fm.training import disk, pinned, recovery
+from src.tasks.mono_scene_fm.training import disk, pinned, recovery, saving
 from src.tasks.mono_scene_fm.training import placement as training_placement
 from src.tasks.mono_scene_fm.training.data import (
     Example,
@@ -64,10 +64,15 @@ from src.tasks.mono_scene_fm.training.data import (
 )
 from src.tasks.mono_scene_fm.training.placement import PreparedData, spawn_and_join
 from src.tasks.mono_scene_fm.training.recovery import check_recovery
-from src.tasks.mono_scene_fm.training.runner import LAST, order_at, train
+from src.tasks.mono_scene_fm.training.runner import (
+    LAST,
+    MANIFEST,
+    order_at,
+    train,
+)
 from src.tasks.mono_scene_fm.training.timing import time_updates
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
-from src.utils.artifact_store import LocalArtifactStore
+from src.utils.artifact_store import ArtifactStoreError, LocalArtifactStore
 from src.utils.io import save_json
 from tests.integration.tasks.mono_scene_fm.test_fm_lifecycle import (
     CPU,
@@ -987,7 +992,7 @@ def job_host(
     return tmp_path / "output"
 
 
-def in_this_process(target: Any, *args: Any) -> int:
+def in_this_process(target: Any, *args: Any, limit: float | None = None) -> int:
     try:
         target(*args)
     except SystemExit as exc:
@@ -1061,7 +1066,7 @@ def test_the_check_runs_in_its_own_process_and_says_why_it_failed(
     assert "GPU" in report["reasons"][0]
 
 
-@pytest.mark.parametrize("harm", ["weights", "restart", "time"])
+@pytest.mark.parametrize("harm", ["weights", "restart", "time", "stuck"])
 def test_a_failed_check_starts_no_run(
     harm: str, world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1080,6 +1085,9 @@ def test_a_failed_check_starts_no_run(
             monkeypatch.setattr(job, "check_recovery", lambda *_: broken)
         if harm == "time":
             monkeypatch.setattr(job, "LIMIT_HOURS", 1e-9)
+        if harm == "stuck":
+            late = Mock(side_effect=TimeoutError("no end within 3600 s, killed"))
+            monkeypatch.setattr(job, "spawn_and_join", late)
         with pytest.raises(SystemExit, match=f"{NAME} did not start") as stop:
             group.main()
     assert stop.value.code not in (0, None)
@@ -1087,61 +1095,178 @@ def test_a_failed_check_starts_no_run(
         "weights": "FloatingPointError: Non-finite flow loss",
         "restart": "restart: C: update 6 differs",
         "time": "the limit is 1e-09 h",
+        "stuck": "time of the check: no end within 3600 s",
     }[harm]
     check = json.loads((output / job.REPORT).read_text())
-    assert not check["passed"] and message in check["reasons"][0]
+    assert not check["passed"] and message in "; ".join(check["reasons"])
     assert message in str(stop.value)
     assert json.loads((output / "summary.json").read_text())["failed"]
-    assert ("timing" in check) == (harm != "weights")
-    logs = [job.REPORT, "summary.json"] + ([job.ROWS] if harm != "weights" else [])
+    timed = harm in ("restart", "time")
+    assert ("timing" in check) == timed
+    logs = [job.REPORT, "summary.json"] + ([job.ROWS] if timed else [])
     assert sorted(published) == sorted(logs)
 
 
 class Stopped(Exception):
-    pass
+    """The supervisor ends the job."""
 
 
-def test_a_stopped_run_goes_on_from_its_last_checkpoint(
+class Drive(LocalArtifactStore):
+    """Keeps what arrives in ``arrived``. It is out while a step of ``out`` is sent."""
+
+    def __init__(self, directory: Path, arrived: Path, out: set[int]) -> None:
+        super().__init__(directory)
+        self.arrived, self.out = arrived, out
+
+    def publish_file(self, path: Path) -> None:
+        super().publish_file(path)
+        manifest = self.local_root / MANIFEST
+        step = json.loads(manifest.read_text())["step"] if manifest.exists() else 0
+        if step in self.out:
+            raise ArtifactStoreError(f"no answer at update {step}")
+        target = self.arrived / self.relative_path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+
+    def fetch_file(self, path: Path) -> None:
+        raise ArtifactStoreError("Drive must not be read")
+
+
+def runs_on_server(
+    world: World, tmp_path: Path, patch: pytest.MonkeyPatch, out: set[int]
+) -> Callable[..., Path]:
+    """Starts ``train`` as a job of its own, and says where its files are."""
+    fetch = flow.fetch
+    evaluation_host(world, tmp_path, patch, {NAME: config()}, {})
+    patch.setattr(flow, "fetch", fetch)
+    patch.setattr(saving, "PAUSES", (0.0, 0.0))
+    patch.setenv("TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT", "a/outputs/mono_scene_fm/b/c/d")
+
+    def store(directory: Path, _: str) -> Drive:
+        run = directory.parents[1].name
+        return Drive(directory, tmp_path / "drive" / run, out)
+
+    patch.setattr(flow, "store", store)
+
+    def start(attempt: str, *run: str) -> Path:
+        output = tmp_path / "runs" / attempt / "result-files"
+        output.mkdir(parents=True)
+        patch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(output))
+        with ExitStack() as resources:
+            prepared = world.place(resources, room=ROOM)
+            flow.main(["train", "configured", "allmatch-v1", NAME, *run], prepared)
+        return output / NAME
+
+    return start
+
+
+def named(directory: Path) -> tuple[int, Path]:
+    doc = json.loads((directory / MANIFEST).read_text())
+    path = directory / LAST.parent / doc["file"]
+    assert file_sha256(path) == doc["sha256"]
+    return doc["step"], path
+
+
+def test_a_run_goes_on_without_drive_and_ends_the_same(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: Any
+) -> None:
+    """Checkpoints after updates 10, 20 and 25. Drive is out for the first two."""
+    out = {10, 20}
+    start = runs_on_server(world, tmp_path, monkeypatch, out)
+    output = start(RUN)
+    assert named(output)[0] == 25 and named(output)[1].name == LAST.name
+    assert named(tmp_path / "drive" / RUN)[0] == 25
+    key = "checkpoint_not_sent"
+    told = {r["step"]: r[key]["step"] for r in saved(output)[1] if key in r}
+    assert told == {11: 10, 21: 20}
+    summary = json.loads((output / "summary.json").read_text())
+    unsent = summary["result"]["checkpoints_not_sent"]
+    assert [(x["step"], x["error"]) for x in unsent] == [
+        (10, "no answer at update 10"),
+        (20, "no answer at update 20"),
+    ]
+    warnings = capfd.readouterr().err
+    assert "after update 10 is NOT on Drive" in warnings
+    assert "after update 20 is NOT on Drive" in warnings
+
+    out.clear()
+    plain = start("20261228T000000Z-0002")
+    same_run(output, plain)
+    summary = json.loads((plain / "summary.json").read_text())
+    assert summary["result"]["checkpoints_not_sent"] == []
+
+
+def test_the_last_checkpoint_has_to_arrive(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = runs_on_server(world, tmp_path, monkeypatch, {25})
+    with pytest.raises(ArtifactStoreError, match="no answer at update 25"):
+        start(RUN)
+    output = tmp_path / "runs" / RUN / "result-files" / NAME
+    # The server keeps the finished run, and an evaluation can read it.
+    assert named(output)[0] == 25
+    assert named(tmp_path / "drive" / RUN)[0] == 20
+    monkeypatch.setenv(
+        "TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path / "runs/other/result-files")
+    )
+    assert flow.fetch(tmp_path / "unused", RUN, False, NAME) == named(output)[1]
+
+
+@pytest.mark.parametrize(("out", "ended"), [({10, 20}, True), ({25}, False)])
+def test_only_the_last_checkpoint_decides_how_the_job_ends(
+    out: set[int],
+    ended: bool,
+    world: World,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``train-group`` from its check to its exit code."""
+    published: list[str] = []
+    monkeypatch.setattr(saving, "PAUSES", (0.0,))
+    monkeypatch.setattr(
+        group, "publish", lambda paths: published.extend(p.name for p in paths)
+    )
+    with ExitStack() as resources:
+        output = job_host(world, tmp_path, monkeypatch, resources)
+        monkeypatch.setattr(
+            flow, "store", lambda path, _: Drive(path, tmp_path / "drive", out)
+        )
+        if ended:
+            group.main()
+        else:
+            with pytest.raises(SystemExit) as stop:
+                group.main()
+            assert stop.value.code == 1
+    summary = json.loads((output / "summary.json").read_text())
+    assert summary["failed"] is not ended
+    assert [run["returncode"] for run in summary["runs"]] == [0 if ended else 1]
+    assert ("summary.json" in published) is not ended
+    assert named(output / NAME)[0] == 25
+
+
+def test_a_stopped_run_goes_on_from_a_checkpoint_that_drive_never_got(
     world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``train-group NAME@RUN``, against a run that was never stopped."""
-    name = NAME
-    evaluation_host(world, tmp_path, monkeypatch, {name: config(name)}, {})
+    out: set[int] = set()
+    start = runs_on_server(world, tmp_path, monkeypatch, out)
+    whole = start("20261228T000000Z-0001")
 
-    class Store(LocalArtifactStore):
-        """The host is lost right after the second checkpoint, at update 20 of 25."""
-
-        def publish_file(self, path: Path) -> Any:
-            result = super().publish_file(path)
-            if path.name == "checkpoint.json" and path.parent.parent.name == "lost":
-                doc = json.loads(path.read_text())
-                if doc["file"] == recovery.RECOVERY[0].name:
-                    raise Stopped
-            return result
-
-    monkeypatch.setattr(flow, "store", lambda directory, _: Store(directory))
-    monkeypatch.setenv("TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT", "drive")
-
-    def start(attempt: str, *run: str) -> None:
-        (tmp_path / attempt).mkdir()
-        monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path / attempt))
-        with ExitStack() as resources:
-            prepared = world.place(resources, room=ROOM)
-            flow.main(["train", "configured", "allmatch-v1", name, *run], prepared)
-
-    start("whole")
-    with pytest.raises(Stopped):
-        start("lost")
-    left = tmp_path / "lost" / name
-    doc = json.loads((left / "checkpoint.json").read_text())
-    checkpoint = left / LAST.parent / doc["file"]
+    # Drive is out after update 20 of 25, and the job ends between two attempts.
+    out.add(20)
+    clock = SimpleNamespace(monotonic=time.monotonic, sleep=Mock(side_effect=Stopped))
+    with monkeypatch.context() as patch, pytest.raises(Stopped):
+        patch.setattr(saving, "time", clock)
+        start(RUN)
+    left = tmp_path / "runs" / RUN / "result-files" / NAME
+    step, checkpoint = named(left)
     # The two latest ones are kept, and the last one exists only at the end.
-    assert len(list(checkpoint.parent.glob("*.ckpt"))) == 2
-    monkeypatch.setattr(flow, "fetch", lambda *_: checkpoint)
-    start("resumed", RUN)
-    (state, rows), (other, others) = (
-        saved(tmp_path / attempt / name) for attempt in ("whole", "resumed")
-    )
+    assert step == 20 and len(list(checkpoint.parent.glob("*.ckpt"))) == 2
+    assert named(tmp_path / "drive" / RUN)[0] == 10
+    resumed = start("20261228T000000Z-0003", RUN)
+    summary = json.loads((resumed / "summary.json").read_text())
+    assert summary["source_from"] == "server"
+    (state, rows), (other, others) = saved(whole), saved(resumed)
     assert [r["step"] for r in others] == [21, 22, 23, 24, 25]
     for row, again in zip(rows[20:], others, strict=True):
         assert (row["name"], row["train"]) == (again["name"], again["train"])

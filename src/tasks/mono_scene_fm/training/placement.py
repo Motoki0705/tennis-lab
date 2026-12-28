@@ -328,12 +328,23 @@ def prepare_group(
 _start_lock = threading.Lock()
 
 
-def spawn_and_join(target: Callable[..., None], *args: Any) -> int:
-    """An abnormal exit must not terminate siblings or poison a shared worker queue."""
+def spawn_and_join(
+    target: Callable[..., None], *args: Any, limit: float | None = None
+) -> int:
+    """An abnormal exit must not terminate siblings or poison a shared worker queue.
+
+    A process that is still running after ``limit`` seconds is killed: TimeoutError.
+    """
     process = mp.get_context("spawn").Process(target=target, args=args)
     with _start_lock:
         process.start()
-    process.join()
+    process.join(limit)
+    if process.is_alive():
+        # Not SIGTERM: a process that hangs in the driver may never handle it.
+        process.kill()
+        process.join(60)
+        gone = not process.is_alive()  # Not while the kernel waits for a disk or GPU.
+        raise TimeoutError(f"no end within {limit:g} s, killed ({gone=})")
     code = process.exitcode
     process.close()
     if code is None:

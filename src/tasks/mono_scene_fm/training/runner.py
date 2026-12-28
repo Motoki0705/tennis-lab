@@ -16,7 +16,7 @@ from torch import Tensor
 
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.artifact_store import ArtifactStore
-from src.utils.io import save_json
+from src.utils.io import save_json, save_json_atomic
 
 from ..configuration.flow import FlowConfig
 from ..features.inputs import Row
@@ -28,12 +28,14 @@ from .disk import Staging, reading
 from .objective import flow_loss
 from .occlusion import detection_counts, draw_hidden
 from .prefetch import pinned_prefetch, prefetch
+from .saving import send, send_or_warn
 from .synthetic import BallExample, ball_loss
 from .web_2d import MixedDataset, WebExample, draw_at, validate_web_config, web_loss
 
 SEED = 42
 LAST = Path("logs/version_0/checkpoints/last.ckpt")
 RECOVERY = (LAST.with_name("resume-0.ckpt"), LAST.with_name("resume-1.ckpt"))
+MANIFEST = "checkpoint.json"
 
 
 def lr_factor(cfg: FlowConfig, completed: int) -> float:
@@ -462,7 +464,7 @@ def train(
         initial_probe=probe,
         generation_weights=cfg.generation_weights,
     )
-    store.publish_file(save_json(dict(**provenance, start=start), root / "config.json"))
+    send(store, [save_json(dict(**provenance, start=start), root / "config.json")])
     log = root / "logs/version_0/metrics.jsonl"
     pool = [*samples, *web, *data.meiji_train]
     sizes = len(samples), len(web), len(data.meiji_train)
@@ -474,6 +476,7 @@ def train(
     byte_count = 0
     transfer_time = 0.0
     from_disk: list[Row] = []
+    unsent: list[Row] = []
     for row in updates(
         updater,
         pool,
@@ -496,6 +499,8 @@ def train(
                 row["probe"] = monitor(model, stats, data.train, device)
             else:
                 row["val"] = monitor(model, stats, data.val, device)
+        if unsent and unsent[-1]["step"] == step - 1:
+            row["checkpoint_not_sent"] = unsent[-1]
         line = json.dumps(row, allow_nan=False)
         with log.open("a") as f:
             print(line, file=f)
@@ -519,8 +524,8 @@ def train(
                     )
                     for e in data.train
                 }
-            # Never overwrite the file referenced by the published manifest
-            # while uploading its successor. Only the final step produces LAST.
+            # Never overwrite the file that the manifest names. Only the final step
+            # produces LAST.
             checkpoint = root / (
                 LAST if last else RECOVERY[(step // cfg.checkpoint_every) % 2]
             )
@@ -549,21 +554,22 @@ def train(
                 pending,
             )
             pending.replace(checkpoint)
-            store.publish_file(log)
-            store.publish_file(checkpoint)
-            store.publish_file(
-                save_json(
-                    dict(
-                        step=step, file=checkpoint.name, sha256=file_sha256(checkpoint)
-                    ),
-                    root / "checkpoint.json",
-                )
+            # From here on a restart on the server finds this checkpoint, sent or not.
+            manifest = save_json_atomic(
+                dict(step=step, file=checkpoint.name, sha256=file_sha256(checkpoint)),
+                root / MANIFEST,
             )
+            files = (log, checkpoint, manifest)
+            if last:
+                send(store, files)
+            elif failure := send_or_warn(store, files, step):
+                unsent.append(failure)
     if smoke and (probe is None or row["probe"]["total"] >= probe["total"]):
         raise RuntimeError("S3 fixed-noise two-example loss did not decrease")
     return dict(
         initial_probe=probe,
         final=row,
+        checkpoints_not_sent=unsent,
         **(
             {"feature_bytes": byte_count, "prefetch_wait_seconds": io_wait}
             if cfg.features

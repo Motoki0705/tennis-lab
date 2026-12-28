@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import signal
 import time
 import traceback
 from collections.abc import Callable, Iterable, Sequence
@@ -49,6 +50,8 @@ from ..training.usage import process_memory, watch
 UPDATES = 300  # of the throwaway model, the restart comes on top
 MARGIN = 1.1  # the checkpoints and their upload are not in the estimate
 LIMIT_HOURS = 44.0  # of the run, from its first update. The job has 48 for everything.
+CHECK_MINUTES = 60.0  # of the check. It takes about ten, and a stuck one never ends.
+SHOWN = 50  # updates of the throwaway model between two lines of output
 REPORT = "check.json"
 ROWS = "check-updates.jsonl"
 MEMORY = ("name", "frames", "feedback", "seconds", "peak_allocated", "peak_reserved")
@@ -87,6 +90,10 @@ def at_all_lengths(rows: Sequence[Row], seconds: float, frames: Sequence[int]) -
     return float(mean)
 
 
+def say(text: str) -> None:
+    print(f"{time.strftime('%H:%M:%S')} check: {text}", flush=True)
+
+
 def try_updates(
     cfg: FlowConfig, data: Dataset, device: torch.device
 ) -> tuple[Row, list[Row]]:
@@ -96,11 +103,18 @@ def try_updates(
     stats = train_statistics(cfg, data, data.train).to(device)
     model = network(cfg, device).to(device)
     updater = Updater(model, stats, rng)
+    begin = time.monotonic()
 
     def run(order: Iterable[int]) -> list[Row]:
-        return list(
-            updates(updater, data.train, order, pinned=True, staging=data.staging)
-        )
+        done = []
+        for row in updates(
+            updater, data.train, order, pinned=True, staging=data.staging
+        ):
+            done.append(row)
+            if row["step"] % SHOWN == 0:
+                passed = time.monotonic() - begin
+                say(f"{row['step']} of {UPDATES} updates in {passed:.0f} s")
+        return done
 
     # The random feedback pass takes more memory, so the longest one needs both cases.
     first = longest_of_each(data.train)
@@ -179,6 +193,7 @@ def _check(name: str, output: Path, prepared: PreparedData) -> None:
             text = "".join(json.dumps(row, allow_nan=False) + "\n" for row in rows)
             (output / ROWS).write_text(text)
             save(config=cfg.model_dump(), timing=timing, memory=dict(usage))
+            say("a short run that stops and starts again")
             recovery = check_recovery(cfg, data, device, Path(temp))
         save(recovery=recovery, memory=dict(usage, **process_memory()))
     except Exception as exc:
@@ -200,14 +215,19 @@ def _check(name: str, output: Path, prepared: PreparedData) -> None:
 
 def check_first(name: str, output: Path, prepared: PreparedData) -> Row:
     """``passed`` in the report says whether the run may start."""
-    code = spawn_and_join(_check, name, output, prepared)
+    stuck = []
+    try:
+        code = spawn_and_join(_check, name, output, prepared, limit=CHECK_MINUTES * 60)
+    except TimeoutError as exc:
+        code, stuck = -signal.SIGKILL, [f"time of the check: {exc}"]
     path = output / REPORT
     report: Row = dict(passed=False, reasons=["the check did not begin"])
     if path.exists():
         report = json_object(path.read_bytes(), "check")
     # A killed process leaves its last report behind.
     if code:
-        report.update(passed=False, reasons=[*report["reasons"], f"exit code {code}"])
+        reasons = [*report["reasons"], *stuck, f"exit code {code}"]
+        report.update(passed=False, reasons=reasons)
     report["returncode"] = code
     save_json(report, path)
     print(json.dumps(report), flush=True)

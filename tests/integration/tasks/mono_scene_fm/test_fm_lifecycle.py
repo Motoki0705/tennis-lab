@@ -443,6 +443,10 @@ def test_fetch_uses_meiji_drive_prefix_and_rejects_bad_bytes(
     monkeypatch.setenv(
         "TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT", f"{prefix}/evaluate/fm-s4/other-run"
     )
+    # The training run belongs to another work root, so only Drive has it.
+    monkeypatch.setenv(
+        "TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path / "runs/other-run/result-files")
+    )
     archive = tmp_path / "remote"
     archived = archive / LAST
     archived.parent.mkdir(parents=True)

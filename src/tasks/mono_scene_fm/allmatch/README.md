@@ -102,6 +102,7 @@ bash "$entry" submit evaluate-group allmatch-v1 1 e034-allmatch-b@<run ID>
 
 1. 使い捨てのモデルで300更新。初めに、全体・ディスク・RAM・ダブルス・シングルスのそれぞれで最長の例を通す
    （全体の最長は、メモリを余分に使う feedback のある更新とない更新の両方）。残りは本学習の最初の例を同じ順に読み、計時する。
+   50更新ごとに、時刻と経過秒を1行出す。
    照合で OS のキャッシュに載ったファイルは、計時の前に外す。
 2. 計時した1更新の時間を、全 640 例の平均の長さに直す。更新数を掛け、val の時間を足したものが学習時間の見積り。
 3. [再開の検査](../training/recovery.py)。短い学習を止めて続け、止めない学習と比べる。
@@ -109,6 +110,7 @@ bash "$entry" submit evaluate-group allmatch-v1 1 e034-allmatch-b@<run ID>
 次のどれかなら、学習を始めずに非0で終わる。更新数を自動で変えることはない。
 
 - 非有限値、メモリ不足、そのほかの例外
+- 検査が60分で終わらない（検査のプロセスを止める）
 - 再開の検査の失敗
 - 見積り × 1.1 が 44 時間を超える。収まる最大の更新数は `check.json` の `timing.updates_within_limit` に出る
 
@@ -126,6 +128,7 @@ bash "$entry" submit train-group allmatch-v1 1 --feature-placement pinned e034-a
 
 - 元と同じコミットの checkout から投入する。コミット・設定・データの版のどれかが違えば、更新の前に止まる。
 - 2回目以降の続きには、最後に checkpoint を残した run の ID を使う。最新の2つ（`resume-0`・`resume-1`）と、終わりの `last` が残る。
+- サーバーの `checkpoint.json` が指すファイルから続ける。[Drive に送れなかった checkpoint](../training/README.md#教師統計学習と復元) からも続けられる。
 - 途中の checkpoint は評価できない。`evaluate-group` は、設定の更新数まで終わったものだけを受け付ける。
 
 ### 特徴の置き場所
@@ -140,7 +143,8 @@ train の特徴は 508 GB で、ジョブの 256 GB に入らない。[placement
   `/hpc_share` へは切り替えない。
 - `metrics.jsonl` の `disk_*` と、`summary.json` の `disk` に、読み出しの量・速度・待ち時間が出る。`disk_read_thread_seconds` は読み出し、
   `disk_hash_thread_seconds` は SHA-256 の照合だけの時間で、4つの読み手の合計。どちらが待ちの原因かを見分ける。
-- 写しは次のジョブが照合して再利用する。E034 が終わったら `/var/tmp/$USER/mono_scene_fm_disk/` を消してよい。
+- 写しは次のジョブが照合して再利用する。E034 の学習と評価が終わったら、研究の担当が続きの予定がないことを確かめて、
+  `/var/tmp/$USER/mono_scene_fm_disk/` を中の写し（約 85 GB）と、途中で止まった写しの残りごと消す。
 
 ### 評価
 

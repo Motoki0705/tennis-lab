@@ -163,8 +163,14 @@ S3・S4・`s3time`・host 配置の `time-group` は `clip_057-cam0`、`clip_035
    途中は `resume-0.ckpt` と `resume-1.ckpt` を交互に使い、最終だけ `last.ckpt` にする。
    学習中の重み、設定時の EMA、optimizer、学習率スケジューラ、更新番号、乱数状態、
    train 統計、設定、commit、Torch 版、データ・特徴の版と SHA-256 を保持する。
-   再開時は保存した学習率と更新番号の整合性も検査する。保存ごとに ArtifactStore で Drive に送り、最後に `checkpoint.json`
-   でファイル名と SHA-256 を公開する。再開は未完の同一条件に限り、次の更新から新しい run に保存する。
+   再開時は保存した学習率と更新番号の整合性も検査する。再開は未完の同一条件に限り、次の更新から新しい run に保存する。
+   保存ごとに、サーバーの `checkpoint.json` をそのファイル名と SHA-256 に書き換えてから、[記録・重み・`checkpoint.json` の順に
+   Drive へ送る](saving.py)。失敗したファイルは15・60・180秒おいて送り直す。それでも送れないときは、途中の checkpoint なら
+   標準エラーに警告を出して学習を続け、次の更新の `checkpoint_not_sent` と、`summary.json` の `result.checkpoints_not_sent` に
+   更新番号と理由を残す。最初の `config.json` と最終の checkpoint は必ず届かせる。届かなければ終了コード1で終わるが、
+   サーバーのファイルは残る。
+   `NAME@RUN` は、同じ作業ルートに run があればサーバーのファイルを読み、なければ Drive から取る（`summary.json` の `source_from`）。
+   SHA-256 が合わなければ止まり、もう一方には切り替えない。
 5. [推論](../inference/euler.py) の入力は学習済みモデルと保存統計、1例の設定済みの観測（視覚特徴・骨格）と時刻数・seed。
    最終重みの評価は別 commit でも許可し、学習版を `training_commit` に記録する。学習再開は同一 commit に限る。
    生成後に物理単位に戻す。再開時は dropout 用の乱数状態も復元する。
@@ -536,4 +542,4 @@ S3・S4・学習・評価・可視化の LSF 時間上限は順に30、20、600�
 [復旧](../../../../.agents/skills/tennis-meiji-ia/references/recovery.md) では
 旧ジョブの終端と最後の正常な `checkpoint.json` を確認し、同一 commit・設定・データの
 `s3` または `train` の引数末尾に旧 run ID を加える。`--resume-of` 付きの新規 attempt で
-Drive から取得した checkpoint の SHA-256 を検査し、保存時の更新番号から続ける。
+サーバー（なければ Drive）の checkpoint の SHA-256 を検査し、保存時の更新番号から続ける。

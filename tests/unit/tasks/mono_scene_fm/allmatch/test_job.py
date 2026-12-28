@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -61,7 +62,10 @@ def test_every_kind_is_tried_at_its_longest() -> None:
 def test_only_a_check_that_ended_well_has_passed(
     written: Any, code: int, passed: bool, tmp_path: Path, monkeypatch: Any
 ) -> None:
-    def process(target: Any, name: str, output: Path, prepared: Any) -> int:
+    def process(
+        target: Any, name: str, output: Path, prepared: Any, *, limit: float
+    ) -> int:
+        assert limit == 3600
         if written is not None:
             (output / job.REPORT).write_text(json.dumps(written))
         return code
@@ -72,3 +76,22 @@ def test_only_a_check_that_ended_well_has_passed(
     assert report["passed"] is passed and report["returncode"] == code
     assert bool(report["reasons"]) != passed
     assert json.loads((tmp_path / job.REPORT).read_text()) == report
+
+
+def stuck(name: str, output: Path, prepared: Any) -> None:
+    """In place of the check, in its process: a report, and then no end."""
+    (output / job.REPORT).write_text(json.dumps(dict(passed=False, reasons=["begun"])))
+    time.sleep(600)
+
+
+def test_a_stuck_check_is_ended(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setattr(job, "_check", stuck)
+    monkeypatch.setattr(job, "CHECK_MINUTES", 0.5)
+    unused: Any = None
+    start = time.monotonic()
+    report = job.check_first("e034-allmatch-b", tmp_path, unused)
+    assert 30 <= time.monotonic() - start < 120
+    assert not report["passed"] and report["returncode"] == -9
+    begun, late, code = report["reasons"]
+    assert (begun, code) == ("begun", "exit code -9")
+    assert late == "time of the check: no end within 30 s, killed (gone=True)"

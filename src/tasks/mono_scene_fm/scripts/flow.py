@@ -47,7 +47,14 @@ from ..multiview.data import load_meiji, mix_meiji
 from ..multiview.score import evaluate_meiji
 from ..training.data import Dataset, Example, load_dataset
 from ..training.placement import PreparedData
-from ..training.runner import LAST, RECOVERY, reproduce, restore, train
+from ..training.runner import (
+    LAST,
+    MANIFEST,
+    RECOVERY,
+    reproduce,
+    restore,
+    train,
+)
 from ..training.timing import time_updates, timing_config
 from ..training.web_2d import MixedDataset, WebExample
 from ..visualization.replay import replay
@@ -63,29 +70,43 @@ def store(directory: Path, remote_root: str) -> RcloneArtifactStore:
     )
 
 
+def named_checkpoint(root: Path) -> FileRef:
+    """The file that the manifest in the directory of a run names."""
+    doc = json_object((root / MANIFEST).read_bytes(), "checkpoint")
+    if doc["file"] not in {path.name for path in (LAST, *RECOVERY)}:
+        raise ValueError("Unknown checkpoint file")
+    return FileRef(root / LAST.parent / doc["file"], doc["sha256"])
+
+
 def fetch(directory: Path, run: str, smoke: bool, name: str | None = None) -> Path:
+    """The latest checkpoint of a run, or the last one after its end.
+
+    A run of this work root still has its files, among them what Drive never received.
+    Only a run that is not here comes from Drive, into ``directory``.
+    """
     experiment = "fm-s3" if smoke else "fm-train"
     if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}", run):
         raise ValueError("Invalid training run ID")
+    if name is not None and (smoke or name not in experiments()):
+        raise ValueError("Invalid grouped checkpoint")
+    output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])  # runs/<run ID>/<files>
+    here = output.parents[1] / run / output.name / (name or "")
+    if (here / MANIFEST).is_file():
+        found: Path = named_checkpoint(here).verify()
+        return found
     # Keep the Drive mount prefix supplied by meiji-ia for this attempt.
     current = PurePosixPath(os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"])
     task = current.parents[2]
     if task.parts[-2:] != ("outputs", "mono_scene_fm"):
         raise ValueError("Unexpected Drive outputs path")
     if name is not None:
-        if smoke or name not in experiments():
-            raise ValueError("Invalid grouped checkpoint")
         archive = store(directory, str(task / "train" / "fm-train-group" / run / name))
     else:
         archive = store(directory, str(task / "train" / experiment / run))
-    manifest = directory / "checkpoint.json"
-    archive.fetch_file(manifest)
-    doc = json_object(manifest.read_bytes(), "checkpoint")
-    if doc["file"] not in {path.name for path in (LAST, *RECOVERY)}:
-        raise ValueError("Unknown checkpoint file")
-    checkpoint: Path = directory / LAST.parent / doc["file"]
-    archive.fetch_file(checkpoint)
-    FileRef(checkpoint, doc["sha256"]).verify()
+    archive.fetch_file(directory / MANIFEST)
+    sent = named_checkpoint(directory)
+    archive.fetch_file(sent.path)
+    checkpoint: Path = sent.verify()
     return checkpoint
 
 
@@ -265,6 +286,9 @@ def _run(
                 Path(temp), args.run, smoke, args.config if grouped else None
             )
             info["source_sha256"] = file_sha256(checkpoint)
+            on_drive = checkpoint.is_relative_to(temp)
+            info["source_from"] = "Drive" if on_drive else "server"
+            print(f"Checkpoint from {info['source_from']}: {checkpoint}", flush=True)
         if timing:
             assert source is not None
             info["result"] = time_updates(cfg, dataset, source, device)
