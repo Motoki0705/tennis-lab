@@ -161,6 +161,20 @@ if [[ -n $prior ]]; then
     [[ $prior =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
     resume=(--resume-of "$prior")
 fi
+if [[ $experiment == e035-train && -n $prior ]]; then
+    # The job refuses the checkpoint of another commit. Better to know before it waits.
+    record="$TENNIS_MEIJI_IA_ROOT/runs/$prior/record/status.json"
+    if [[ -f $record ]]; then
+        trained=$(python3 -c \
+            'import json, sys; print(json.load(open(sys.argv[1]))["git"]["commit"])' "$record")
+        if [[ $trained != "$commit" ]]; then
+            echo "$prior ran at $trained, and this is $commit. Go on from a checkout of that commit" >&2
+            exit 1
+        fi
+    else
+        echo "No record of $prior here. The job itself compares the commits, before it reads the grids" >&2
+    fi
+fi
 # The gpu queue has one job slot per host. A job of more CPUs never starts.
 command=(bash "$remote/submit.sh"
     --session mono-fm-4891 --issue 4891 --provider codex --commit "$commit"

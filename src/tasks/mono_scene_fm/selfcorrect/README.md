@@ -59,6 +59,10 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            
 `plan` は投入するコマンドを表示するだけで、`submit` で投入する。検査に落ちたジョブは `failed.json` と
 `check.json` に理由を残して終わる。採点は評価の出力を手元に取ってから行う。
 
+`train` は特徴をまとめて読む前に、再開かどうかによらず、描画の経路で作った無加工の映像の特徴を保存した特徴と比べる
+（[stored.py](stored.py)）。視点ごとの差は `check.json` の `stored_features` に残る。視点の選び方と許容差、再開の決まりは
+[E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#学習の前の検査)にある。
+
 ```bash
 python -m src.tasks.mono_scene_fm.selfcorrect.tables --run DIR --root VERSIONS --frames FRAMES \
     --contacts CONTACTS.json --output OUT
@@ -74,6 +78,7 @@ python -m src.tasks.mono_scene_fm.selfcorrect.tables --run DIR --root VERSIONS -
 |---|---|---|
 | 学習の視点 | 640 とその反転 | 14 とその反転。4 人と 2 人の最長、計算し直さない中の最大、最短と、残りを長さで均等に。別々のクリップ |
 | 途中の検証／評価の視点 | 44／44 と 111 | 最短と最長の 2／001 の 1 と 006 の 2 |
+| 保存した特徴と比べる視点 | 最短と、301 時刻に最も近い 2 つ | 4 人と 2 人の最長も足して 4 つ |
 | 更新・warmup・保存と検証の間隔 | 50,000・1,000・5,000 | 80・8・40 |
 | 検査で時間を測る更新 | 288 | 80（全更新） |
 | 歩数と描画の頻度 | 9 通り | 16 歩・4 歩ごとと、8 歩・中間 1 回 |

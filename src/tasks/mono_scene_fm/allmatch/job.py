@@ -281,11 +281,13 @@ def _check(
     prepared: PreparedData,
     temp: Path,
     kind: Callable[[], Kind] = flow_kind,
+    known: Row | None = None,
 ) -> None:
     """The process of the check. Whatever stops it, ``REPORT`` holds what it found."""
     from ..scripts.flow import gpu_device
 
     report: Row = dict(
+        **(known or {}),
         passed=False,
         reasons=["the check did not reach its end"],
         limit_hours=LIMIT_HOURS,
@@ -333,15 +335,16 @@ def check_first(
     output: Path,
     prepared: PreparedData,
     kind: Callable[[], Kind] = flow_kind,
+    known: Row | None = None,
 ) -> Row:
-    """``passed`` in the report says whether the run may start."""
+    """``passed`` in the report says whether the run may start. It begins with ``known``."""
     stuck = []
     # This process removes the checkpoints of the restart, also after a killed check. A
     # check that survived that may still write there.
     with TemporaryDirectory(
         dir=output.parent, prefix="check-", ignore_cleanup_errors=True
     ) as temp:
-        arguments = name, output, prepared, Path(temp), kind
+        arguments = name, output, prepared, Path(temp), kind, known
         try:
             code = spawn_and_join(_check, *arguments, limit=CHECK_MINUTES * 60)
         except TimeoutError as exc:

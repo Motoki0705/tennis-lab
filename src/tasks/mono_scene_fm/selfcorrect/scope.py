@@ -32,6 +32,7 @@ BUFFERS = 8
 # Of the trial. The restart takes 8 of them. With fewer, all grids would need less room
 # than the longest ones with the buffers for the others, and none would stay on disk.
 CLIPS = 14
+USUAL_FRAMES = 301
 SMOKE_RAM = 31 * GB  # 12 grids and the buffers for the other 16
 
 
@@ -49,6 +50,19 @@ def largest(sizes: Sequence[tuple[int, int]]) -> list[int]:
             raise ValueError(f"No view to try: {name}")
         found.append(max(members, key=lambda i: sizes[i][0] * (1 + sizes[i][1])))
     return list(dict.fromkeys(found))
+
+
+def compared(rows: Sequence[Row], longest: bool) -> list[Row]:
+    """The views whose stored features are made again before anything trains: the shortest
+    one and a usual one, and the ``longest`` ones with either number of players."""
+    chosen = [
+        min(rows, key=lambda r: r["frames"]),
+        min(rows, key=lambda r: abs(r["frames"] - USUAL_FRAMES)),
+    ]
+    for side in (2, 1) if longest else ():
+        members = [r for r in rows if r["players_per_side"] == side]
+        chosen.append(max(members, key=lambda r: r["frames"]))
+    return list({row["file"]: row for row in chosen}.values())
 
 
 def few(rows: Sequence[Row], count: int) -> list[Row]:
@@ -103,11 +117,19 @@ class Scope:
     ram: int  # of the job, for the grids in it and all that is beside them
     samplers: tuple[Sampler, ...]
     archive: type[RcloneArtifactStore]
+    compare_longest: bool  # see ``compared``
 
 
 def scope_of(name: str) -> Scope:
     if name == NAME:
-        return Scope(load(), Views, PLANNED, (REGISTERED, *OTHERS), RcloneArtifactStore)
+        return Scope(
+            load(),
+            Views,
+            PLANNED,
+            (REGISTERED, *OTHERS),
+            RcloneArtifactStore,
+            compare_longest=False,
+        )
     if name != SMOKE:
         raise ValueError(f"Expected {NAME} or {SMOKE}, not {name}")
     small = dict(
@@ -123,4 +145,5 @@ def scope_of(name: str) -> Scope:
         SMOKE_RAM,
         (REGISTERED, Sampler(8, "middle")),
         RecordsOnly,
+        compare_longest=True,
     )

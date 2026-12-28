@@ -207,7 +207,12 @@ class World:
 
 
 def write_features(
-    root: Path, source: Any, rows: list[Row], sha: str, commit: str = "abc"
+    root: Path,
+    source: Any,
+    rows: list[Row],
+    sha: str,
+    commit: str = "abc",
+    seed: int = 0,
 ) -> None:
     identity = dict(
         version=root.name,
@@ -225,7 +230,7 @@ def write_features(
     records = []
     for row in rows:
         meta = metadata(row, source.read(row), identity, sha)
-        rng = torch.Generator().manual_seed(sum(row["file"].encode()))
+        rng = torch.Generator().manual_seed(seed + sum(row["file"].encode()))
         grid = torch.randn(meta["shape"], generator=rng).bfloat16()
         tokens = meta["shape"][0] * 6
         measured = dict(seconds=1.0, peak_allocated=0, peak_reserved=0)
@@ -770,10 +775,15 @@ def evaluation_host(
 ) -> None:
     """The entry of evaluate-group. Only the server and the GPU are replaced."""
     versions = AllMatch(world.root / "v1", world.source)
+
+    def fetch(_: Path, run: str, smoke: bool, name: str, progress: Any) -> Path:
+        assert isinstance(progress, ending.Progress)  # Drive may be slow
+        return checkpoints[name]
+
     for key, value in dict(
         experiments=lambda: configs,
         gpu_device=lambda: CPU,
-        fetch=lambda _, run, smoke, name: checkpoints[name],
+        fetch=fetch,
         AllMatch=lambda _: versions,
         earlier_versions=lambda _: world.earlier,
         Body=Mock(load=lambda *_: (mini_body(tmp_path), "sha")),
@@ -1445,7 +1455,10 @@ def test_a_stopped_run_goes_on_from_a_checkpoint_that_drive_never_got(
     # The two latest ones are kept, and the last one exists only at the end.
     assert step == 20 and len(list(checkpoint.parent.glob("*.ckpt"))) == 2
     assert named(tmp_path / "drive" / RUN)[0] == 10
+    fetched = Mock(side_effect=flow.fetch_from)
+    monkeypatch.setattr(flow, "fetch_from", fetched)
     resumed = start("20261228T000000Z-0003", RUN)
+    assert isinstance(fetched.call_args.args[-1], ending.Progress)
     summary = json.loads((resumed / "summary.json").read_text())
     assert summary["source_from"] == "server"
     (state, rows), (other, others) = saved(whole), saved(resumed)

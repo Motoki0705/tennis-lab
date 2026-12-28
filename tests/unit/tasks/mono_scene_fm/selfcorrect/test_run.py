@@ -84,7 +84,7 @@ def parts(films=None) -> Parts:
             films.append(film)
         return film
 
-    return Parts(Sticks(), Renderer(), opened)
+    return Parts(Sticks(), Renderer(), opened, lambda frames: pytest.fail("encoded"))
 
 
 def small(**changes):

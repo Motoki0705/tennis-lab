@@ -100,7 +100,7 @@ def test_the_redraw_of_a_job_is_the_drawn_and_encoded_video(parts, slots):
     assert (frames == 90).all()
 
     # The same by hand: draw every value under its own name, then encode.
-    real = parts.made.redraw.__closure__[0].cell_contents
+    real = parts.made.encode.__self__
     by_name = DrawnScene(
         ball=now.ball,
         pelvis=now.pelvis,
@@ -118,6 +118,7 @@ def test_the_redraw_of_a_job_is_the_drawn_and_encoded_video(parts, slots):
     plain = real.encode(frames)
     changed = (found != plain).any(-1)
     assert changed.any() and not changed.all()
+    assert torch.equal(parts.made.encode(frames), plain)
 
 
 def test_the_parts_come_from_the_shared_disk_and_need_the_frames_of_the_data(parts):

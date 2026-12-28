@@ -9,6 +9,7 @@ from src.tasks.mono_scene_fm.selfcorrect.config import NAME, SMOKE
 from src.tasks.mono_scene_fm.selfcorrect.objective import RECOMPUTE_FROM
 from src.tasks.mono_scene_fm.selfcorrect.scope import (
     RecordsOnly,
+    compared,
     ends_of,
     few,
     largest,
@@ -54,6 +55,16 @@ def test_the_ends_are_two_views_or_the_only_one():
     rows = [row(0, 7), row(1, 3), row(2, 9)]
     assert [r["frames"] for r in ends_of(rows)] == [3, 9]
     assert ends_of(rows[:1]) == rows[:1]
+
+
+def test_the_compared_views_are_the_shortest_a_usual_one_and_the_longest():
+    rows = [row(0, 1140), row(1, 1178, 1), row(2, 290), row(3, 88, 1), row(4, 330)]
+    rows += [row(5, 1000), row(6, 900, 1)]
+    assert [r["frames"] for r in compared(rows, longest=False)] == [88, 290]
+    assert [r["frames"] for r in compared(rows, longest=True)] == [88, 290, 1140, 1178]
+    # One view may be two of them, and is compared once.
+    assert compared(rows[:2], longest=True) == rows[:2]
+    assert scope_of(SMOKE).compare_longest and not scope_of(NAME).compare_longest
 
 
 def test_the_trial_differs_from_the_run_in_these_values_alone():

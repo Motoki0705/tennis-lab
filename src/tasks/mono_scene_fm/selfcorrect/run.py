@@ -8,7 +8,7 @@ configuration and the number of the update.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
@@ -46,6 +46,7 @@ class Parts:
     fk: LimbFK
     redraw: Redraw
     film: OpenFilm
+    encode: Callable[[Tensor], Tensor]  # what ``redraw`` does with the drawn frames
 
 
 def dropout_state(device: torch.device) -> Tensor:
@@ -73,6 +74,18 @@ def read(path: Path, cfg: Config, identity: Row, device: torch.device) -> Row:
     wrong = [key for key, value in expected.items() if saved.get(key) != value]
     if wrong or not 0 < saved["step"] <= cfg.total:
         raise ValueError(f"{path.name}: another {wrong or 'number of updates'}")
+    return saved
+
+
+def resumable(
+    path: Path, cfg: Config, identity: Row, commit: str, device: torch.device
+) -> Row:
+    """A checkpoint that the same code can go on from."""
+    saved = read(path, cfg, identity, device)
+    if saved["commit"] != commit:
+        raise ValueError(f"The checkpoint is of another commit: {saved['commit']}")
+    if saved["step"] == cfg.total:
+        raise ValueError("Training already finished")
     return saved
 
 
@@ -187,11 +200,7 @@ def train(
     updater, stats = begin(cfg, data, device, parts)
     pictures = 0  # updates that changed the weights behind a drawing
     if resume is not None:
-        saved = read(resume, cfg, data.identity, device)
-        if saved["commit"] != commit:
-            raise ValueError("The checkpoint is of another commit")
-        if saved["step"] == cfg.total:
-            raise ValueError("Training already finished")
+        saved = resumable(resume, cfg, data.identity, commit, device)
         if not same_statistics(saved_statistics(saved), stats):
             raise ValueError("The checkpoint and the dataset have different statistics")
         go_on(updater, saved)

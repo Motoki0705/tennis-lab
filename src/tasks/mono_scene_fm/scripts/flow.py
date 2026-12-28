@@ -8,7 +8,7 @@ import os
 import re
 import subprocess
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
@@ -48,10 +48,10 @@ from ..multiview.data import load_meiji, mix_meiji
 from ..multiview.score import evaluate_meiji
 from ..training.data import Dataset, Example, load_dataset
 from ..training.disk import MB_PER_S, SharedDisk
-from ..training.ending import guard
+from ..training.ending import Progress, guard
 from ..training.placement import PreparedData
 from ..training.runner import reproduce, restore, train
-from ..training.saving import LAST, MANIFEST, RECOVERY
+from ..training.saving import ATTEMPT_SECONDS, LAST, MANIFEST, RECOVERY
 from ..training.timing import time_updates, timing_config
 from ..training.web_2d import MixedDataset, WebExample
 from ..visualization.replay import replay
@@ -84,7 +84,13 @@ def named_checkpoint(root: Path) -> FileRef:
     return FileRef(root / LAST.parent / doc["file"], doc["sha256"])
 
 
-def fetch(directory: Path, run: str, smoke: bool, name: str | None = None) -> Path:
+def fetch(
+    directory: Path,
+    run: str,
+    smoke: bool,
+    name: str | None = None,
+    progress: Progress | None = None,
+) -> Path:
     """The latest checkpoint of a run, or the last one after its end.
 
     A run of this work root still has its files, among them what Drive never received.
@@ -93,11 +99,21 @@ def fetch(directory: Path, run: str, smoke: bool, name: str | None = None) -> Pa
     if name is not None and (smoke or name not in experiments()):
         raise ValueError("Invalid grouped checkpoint")
     group = "fm-s3" if smoke else "fm-train" if name is None else "fm-train-group"
-    return fetch_from(directory, run, group, name)
+    return fetch_from(directory, run, group, name, progress)
 
 
-def fetch_from(directory: Path, run: str, group: str, name: str | None = None) -> Path:
-    """``group`` is the directory of the output of such runs."""
+def fetch_from(
+    directory: Path,
+    run: str,
+    group: str,
+    name: str | None = None,
+    progress: Progress | None = None,
+) -> Path:
+    """``group`` is the directory of the output of such runs.
+
+    ``progress`` belongs to the job that ``guard`` watches, if any: Drive may take longer
+    than the disk may stay quiet.
+    """
     if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}", run):
         raise ValueError("Invalid training run ID")
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])  # runs/<run ID>/<files>
@@ -111,9 +127,14 @@ def fetch_from(directory: Path, run: str, group: str, name: str | None = None) -
     if task.parts[-2:] != ("outputs", "mono_scene_fm"):
         raise ValueError("Unexpected Drive outputs path")
     archive = store(directory, str(task / "train" / group / run / (name or "")))
-    archive.fetch_file(directory / MANIFEST)
+
+    def receive(path: Path) -> None:
+        with progress.without_reads(ATTEMPT_SECONDS) if progress else nullcontext():
+            archive.fetch_file(path)
+
+    receive(directory / MANIFEST)
     sent = named_checkpoint(directory)
-    archive.fetch_file(sent.path)
+    receive(sent.path)
     checkpoint: Path = sent.verify()
     return checkpoint
 
@@ -218,6 +239,7 @@ def _run(
     source = None
     placement: Row = {}
     allmatch = None
+    progress: Progress | None = None  # of a job that ``guard`` watches
     scored: dict[str, Dataset] = {}
     if prepared is None and (
         cfg.allmatch_version is not None or args.teacher == ALLMATCH
@@ -233,6 +255,7 @@ def _run(
                 "The model trained on two of the recordings of --meiji-val"
             )
         disk = SharedDisk(args.read_limit)
+        progress = disk.progress
         resources.enter_context(guard(disk.progress, tell_stuck(disk)))
         # The training grids are not read again. Their manifests are in the identity.
         allmatch = AllMatch(root / "data/mono_scene_fm" / args.teacher)
@@ -268,6 +291,8 @@ def _run(
         if not grouped or stage != "train":
             raise ValueError("Only train-group can supply prepared features")
         dataset, placement = resources.enter_context(prepared.worker(device))
+        if dataset.staging is not None:
+            progress = dataset.staging.disk.progress
     cfg = dataset.bind(cfg)
     info: Row = dict(
         stage=stage,
@@ -297,7 +322,11 @@ def _run(
         checkpoint = None
         if args.run:
             checkpoint = fetch(
-                Path(temp), args.run, smoke, args.config if grouped else None
+                Path(temp),
+                args.run,
+                smoke,
+                args.config if grouped else None,
+                progress,
             )
             info["source_sha256"] = file_sha256(checkpoint)
             on_drive = checkpoint.is_relative_to(temp)

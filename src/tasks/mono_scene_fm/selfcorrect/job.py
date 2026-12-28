@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import time
+import traceback
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import ExitStack
 from dataclasses import replace
@@ -28,12 +29,13 @@ import torch
 from torch import Tensor
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
-from src.tennis_scene.analytics.ingest.input_files import file_sha256
+from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_object
 from src.utils.io import save_json
 
 from ..allmatch.data import load_scored
 from ..allmatch.inputs import AllMatchInputs
 from ..allmatch.job import (
+    REPORT,
     UPDATES,
     Kind,
     check_first,
@@ -76,10 +78,11 @@ from .geometry import Camera, PhysicalScene
 from .objective import Redraw
 from .order import Step, steps
 from .reading import measure
-from .run import Parts, begin, finished, monitor, train, updates
+from .run import Parts, begin, finished, monitor, resumable, train, updates
 from .schedule import Draw
-from .scope import BUFFERS, largest, scope_of
+from .scope import BUFFERS, compared, largest, scope_of
 from .score import generate
+from .stored import LIMIT, compare
 from .timing import USUAL, WORST, plan_of, players_of, work
 
 TRAINING = "e035-train"  # the directory of the output of such jobs, see ``submit.sh``
@@ -137,17 +140,17 @@ def open_parts(identity: Row, device: torch.device, disk: SharedDisk) -> Parts:
     )
     if frames.identity() != identity["frames"]:
         raise ValueError("The frames are not those of the dataset")
+    real = drawing.Redraw(
+        config,
+        encoder.eval().requires_grad_(False).to(device),
+        bodies,
+        raster.CudaRasterizer(faces, vertices, device),
+    )
     return Parts(
         LimbFK(checkpoints),
-        drawn_by(
-            drawing.Redraw(
-                config,
-                encoder.eval().requires_grad_(False).to(device),
-                bodies,
-                raster.CudaRasterizer(faces, vertices, device),
-            )
-        ),
+        drawn_by(real),
         lambda rows: Film(frames, rows, disk, device),
+        real.encode,
     )
 
 
@@ -328,6 +331,45 @@ def kind() -> Kind:
     )
 
 
+def compare_stored(output: Path, name: str, disk: SharedDisk) -> None:
+    """A process of its own, so that its encoder leaves the GPU. See ``stored``."""
+    from ..scripts.flow import gpu_device
+
+    found: list[Row] = []
+
+    def save(reasons: list[str]) -> None:
+        save_json(
+            dict(
+                passed=not reasons,
+                reasons=reasons,
+                stored_features_limit=LIMIT,
+                stored_features=found,
+            ),
+            output / REPORT,
+        )
+
+    save(["the comparison with the stored features did not reach its end"])
+    try:
+        device, scope = gpu_device(), scope_of(name)
+        data = scope.views(versions())
+        grids = Grids(data, scope.cfg)
+        rows = compared(data.original_rows()[0], scope.compare_longest)
+        with sdpa_kernel(BACKENDS):
+            parts = open_parts(data.identity(grids), device, disk)
+            found.extend(compare(data, grids, rows, parts, disk, device))
+    except Exception as exc:
+        save(["".join(traceback.format_exception_only(exc)).strip()])
+        raise
+    save(
+        [
+            f"stored features: {row['name']}, flipped={row['flipped']}: "
+            f"{row['largest_relative_difference']}, and the limit is {LIMIT}"
+            for row in found
+            if not row["passed"]
+        ]
+    )
+
+
 def commit() -> str:
     found = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True)
     return str(found.strip())
@@ -349,10 +391,14 @@ def about(stage: str, cfg: Config, identity: Row, run: str | None) -> Row:
 
 
 def run_the_training(
-    output: Path, prepared: PreparedData, name: str, resume: str | None
+    output: Path,
+    prepared: PreparedData,
+    name: str,
+    resume: str | None,
+    checkpoint: Path | None,
 ) -> None:
-    """The process of the run."""
-    from ..scripts.flow import fetch_from, gpu_device, run_directory, store
+    """The process of the run. ``checkpoint`` is that of the run ``resume``."""
+    from ..scripts.flow import gpu_device, store
 
     start, device, scope = time.monotonic(), gpu_device(), scope_of(name)
     cfg = scope.cfg
@@ -361,11 +407,6 @@ def run_the_training(
         stack.enter_context(sdpa_kernel(BACKENDS))
         usage = stack.enter_context(watch(device))
         info = about("train", cfg, data.identity, resume) | dict(placement=placement)
-        checkpoint = None
-        if resume is not None:
-            temp = stack.enter_context(TemporaryDirectory(dir=run_directory()))
-            checkpoint = fetch_from(Path(temp), resume, TRAINING)
-            print(f"Checkpoint: {checkpoint}", flush=True)
         print(json.dumps(info), flush=True)
         remote = os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"]
         archive = store(output, remote, scope.archive)
@@ -378,7 +419,7 @@ def run_the_training(
 
 
 def training(output: Path, name: str, resume: str | None, resources: ExitStack) -> None:
-    from ..scripts.flow import gpu_device
+    from ..scripts.flow import fetch_from, gpu_device, run_directory
 
     scope = scope_of(name)
     cfg = scope.cfg
@@ -389,9 +430,36 @@ def training(output: Path, name: str, resume: str | None, resources: ExitStack) 
     resources.enter_context(guard(disk.progress, tell_stuck(disk)))
     data = scope.views(versions())
     data.require_all()
+    grids = Grids(data, cfg)
+
+    def end(reason: str, **found: object) -> None:
+        def records() -> None:
+            report = dict(stage="train", failed=True, reason=reason, **found)
+            publish([*checked(output), save_json(report, output / "failed.json")])
+
+        end_failed(records, reason, RECORD_SECONDS)
+
+    # What can stop the job comes before it reads the grids, which takes half an hour.
+    checkpoint = None
+    if resume is not None:
+        temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
+        checkpoint = fetch_from(Path(temp), resume, TRAINING, progress=disk.progress)
+        print(f"Checkpoint: {checkpoint}", flush=True)
+        try:
+            resumable(checkpoint, cfg, data.identity(grids), commit(), device)
+        except ValueError as exc:
+            end(f"{name} did not go on: {exc}")
+    code = spawn_and_join(compare_stored, output, name, disk)
+    report: Row = dict(passed=False, reasons=["the comparison did not begin"])
+    if (output / REPORT).exists():
+        report = json_object((output / REPORT).read_bytes(), "check")
+    if code or not report["passed"]:
+        reasons = [*report["reasons"], *([f"exit code {code}"] if code else [])]
+        end(f"{name} did not start: {'; '.join(reasons)}")
+
     prepared = place(
         data,
-        Grids(data, cfg),
+        grids,
         disk,
         device,
         resources,
@@ -404,19 +472,15 @@ def training(output: Path, name: str, resume: str | None, resources: ExitStack) 
     )
     print(json.dumps(prepared.summary()), flush=True)
 
-    def end(reason: str, **found: object) -> None:
-        def records() -> None:
-            report = dict(stage="train", failed=True, reason=reason, **found)
-            publish([*checked(output), save_json(report, output / "failed.json")])
-
-        end_failed(records, reason, RECORD_SECONDS)
-
-    # A run that goes on has passed the check already.
+    # A run that goes on has passed the rest of the check already.
     if resume is None:
-        check = check_first(name, output, prepared, kind)
+        known = {k: v for k, v in report.items() if k.startswith("stored_")}
+        check = check_first(name, output, prepared, kind, known)
         if not check["passed"]:
             end(f"{name} did not start: {'; '.join(check['reasons'])}")
-    if code := spawn_and_join(run_the_training, output, prepared, name, resume):
+    if code := spawn_and_join(
+        run_the_training, output, prepared, name, resume, checkpoint
+    ):
         end(f"{name} ended early", returncode=code)
 
 
@@ -437,7 +501,7 @@ def evaluation(output: Path, name: str, run: str, resources: ExitStack) -> None:
     }
     identity = data.identity(grids)
     temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
-    checkpoint = fetch_from(Path(temp), run, TRAINING)
+    checkpoint = fetch_from(Path(temp), run, TRAINING, progress=disk.progress)
     network, stats, saved = finished(checkpoint, cfg, identity, device, cfg.scored_ema)
     body, body_sha256 = Body.load(shared() / "ckpt", device)
     info = about("evaluate", cfg, identity, run) | dict(

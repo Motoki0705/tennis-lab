@@ -1,6 +1,9 @@
 """Check time, grid orientation, native terminal images, and fused-query slicing."""
 
+import json
+import os
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -160,9 +163,8 @@ def test_layer_profiles_split_query_only() -> None:
     assert result["by_window"][0]["layers"][0]["max_abs"] < 1e-4
 
 
-def test_extraction_plan_no_submission() -> None:
+def test_extraction_plan_no_submission(tmp_path: Path) -> None:
     import subprocess
-    from pathlib import Path
 
     entry = Path("src/tasks/mono_scene_fm/scripts/meiji/submit.sh")
     for stage, name, minutes in [
@@ -231,6 +233,26 @@ def test_extraction_plan_no_submission() -> None:
     assert plan.rstrip().endswith("e035_run.sh smoke") and "-mode shared " in plan
     assert "--outputs outputs/mono_scene_fm/generate/e035-smoke " in plan
     assert "--mem 64G --wall-minutes 90 " in plan
+    # The record of the first run, if it is on this machine, names the commit it needs.
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    record = tmp_path / "runs" / run / "record/status.json"
+    record.parent.mkdir(parents=True)
+    for trained, code, said in (
+        (None, 0, "The job itself compares the commits"),
+        (commit, 0, ""),
+        ("a" * 40, 1, "Go on from a checkout of that commit"),
+    ):
+        if trained is not None:
+            record.write_text(json.dumps(dict(git=dict(commit=trained))))
+        done = subprocess.run(
+            ["bash", str(entry), "plan", "e035", "train", run],
+            env=os.environ | dict(TENNIS_MEIJI_IA_ROOT=str(tmp_path)),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == code and bool(done.stdout) == (code == 0)
+        assert said in done.stderr if said else not done.stderr
     for wrong in (["evaluate"], ["train", "latest"], ["timing", run], ["smoke", run]):
         with pytest.raises(subprocess.CalledProcessError):
             subprocess.run(["bash", str(entry), "plan", "e035", *wrong], check=True)
