@@ -17,6 +17,7 @@ from pathlib import Path
 
 from src.utils.io import save_json
 
+from ..allmatch.data import NAME as ALLMATCH
 from ..configuration.experiments import experiments
 from ..training.placement import PreparedData, prepare_group, spawn_and_join
 
@@ -133,8 +134,10 @@ def _run(resources: ExitStack) -> None:
     if args.stage == "time-group" and (len(jobs) != 1 or jobs[0].run):
         parser.error("time-group requires a single fresh experiment")
     configs = experiments()
+    # Only the scoring of all matches takes runs of E033 too: ``flow`` says which.
     allmatch = {configs[job.name].allmatch_version is not None for job in jobs}
-    if len(allmatch) != 1:
+    beside = args.stage == "evaluate-group" and args.teacher == ALLMATCH
+    if len(allmatch) != 1 and not beside:
         parser.error("Runs on all matches need a group of their own")
     # A resident producer holds a CUDA context even with a single consumer.
     if args.parallel >= 2 or placement in ("gpu", "pinned"):
@@ -234,11 +237,8 @@ def _run(resources: ExitStack) -> None:
             except (OSError, subprocess.CalledProcessError) as exc:
                 print(f"Failed to publish {path.name}: {exc}", file=sys.stderr)
         raise SystemExit(1)
-    if stage == "evaluate" and allmatch == {True}:
-        from ..allmatch.score import compare as compare_allmatch
-
-        save_json(compare_allmatch(successful), output / "paired.json")
-    elif stage == "evaluate":
+    # ``allmatch.compare`` compares those on all matches, before and after post2.
+    if stage == "evaluate" and not beside:
         from ..evaluation.compare import compare
 
         save_json(compare(successful), output / "paired.json")

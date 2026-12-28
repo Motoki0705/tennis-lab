@@ -105,6 +105,40 @@ def test_failure_keeps_later_experiments_and_returns_nonzero(
         assert "Failed to publish group.json" in capsys.readouterr().err
 
 
+def test_runs_of_one_match_are_generated_beside_those_of_all(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    names = ["e033-b", "e034-allmatch-b"]
+    jobs = [f"{name}@20261228T015100Z-00ff" for name in names]
+    monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path))
+    commands: list[list[str]] = []
+
+    def launch(command, **_):
+        commands.append(command)
+        return CompletedProcess(command, 0)
+
+    monkeypatch.setattr(group.subprocess, "run", launch)
+
+    def start(*arguments: str) -> None:
+        monkeypatch.setattr(sys, "argv", ["group", *arguments, *jobs])
+        group.main()
+
+    start("evaluate-group", "allmatch-v1", "1")
+    assert [c[-4:-1] for c in commands] == [
+        ["configured", "allmatch-v1", name] for name in names
+    ]
+    # The comparison follows on the CPU, after post2.
+    assert not (tmp_path / "paired.json").exists()
+    for refused in (
+        ("evaluate-group", "match001-v1", "1"),
+        ("train-group", "allmatch-v1", "1", "--feature-placement", "pinned"),
+    ):
+        with pytest.raises(SystemExit):
+            start(*refused)
+        assert "a group of their own" in capsys.readouterr().err
+    assert len(commands) == 2
+
+
 def test_web_val_reaches_every_evaluation_and_is_compared(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

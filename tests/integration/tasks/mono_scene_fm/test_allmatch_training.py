@@ -23,13 +23,24 @@ import numpy as np
 import pytest
 import torch
 
-from src.tasks.mono_scene_fm.allmatch import balls, inputs, placement, skeletons
+from src.tasks.mono_scene_fm.allmatch import (
+    balls,
+    compare,
+    contacts,
+    inputs,
+    placement,
+    skeletons,
+)
 from src.tasks.mono_scene_fm.allmatch import data as allmatch
 from src.tasks.mono_scene_fm.allmatch import teacher as labels
-from src.tasks.mono_scene_fm.allmatch.data import AllMatch, AllMatchFeatures
+from src.tasks.mono_scene_fm.allmatch.data import (
+    AllMatch,
+    AllMatchFeatures,
+    load_scored,
+)
 from src.tasks.mono_scene_fm.allmatch.earlier import Earlier
 from src.tasks.mono_scene_fm.allmatch.inputs import AllMatchInputs
-from src.tasks.mono_scene_fm.allmatch.score import compare
+from src.tasks.mono_scene_fm.ball.store import MANIFEST_SHA as BALL_SHA
 from src.tasks.mono_scene_fm.configuration.experiments import experiments
 from src.tasks.mono_scene_fm.configuration.flow import FeatureSpec, FlowConfig
 from src.tasks.mono_scene_fm.features.inputs import INPUT_SHA, Row, VideoInputs
@@ -41,15 +52,24 @@ from src.tasks.mono_scene_fm.features.store import (
     save_example,
 )
 from src.tasks.mono_scene_fm.generate_dataset.inputs import timetable
+from src.tasks.mono_scene_fm.inference.euler import generate
+from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.multiview.inputs import MeijiInputs
 from src.tasks.mono_scene_fm.multiview.rectify import level
 from src.tasks.mono_scene_fm.scripts import flow
 from src.tasks.mono_scene_fm.training import disk, pinned, recovery
 from src.tasks.mono_scene_fm.training import placement as training_placement
-from src.tasks.mono_scene_fm.training.data import Example, statistics
+from src.tasks.mono_scene_fm.training.data import (
+    COMMON_NEW,
+    Dataset,
+    Example,
+    VerifiedDataset,
+    VerifiedExample,
+    statistics,
+)
 from src.tasks.mono_scene_fm.training.placement import PreparedData, spawn_and_join
 from src.tasks.mono_scene_fm.training.recovery import check_recovery
-from src.tasks.mono_scene_fm.training.runner import LAST, order_at, train
+from src.tasks.mono_scene_fm.training.runner import LAST, order_at, restore, train
 from src.tasks.mono_scene_fm.training.timing import time_updates
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.artifact_store import LocalArtifactStore
@@ -351,6 +371,13 @@ def write_world(root: Path, patch: pytest.MonkeyPatch, shift: float = 0.0) -> Wo
     return World(root, source, earlier, data, adopted)
 
 
+def path_points(row: Row, table: Any) -> Any:
+    """The other method, which only post2 reads: a point at every time."""
+    found = np.tile(np.array([310, 210, 0.7, 1], np.float32), (row["frames"], 1))
+    found[:, 1] += np.arange(row["frames"])
+    return found, {}
+
+
 def build_versions(
     root: Path,
     source: AllMatchInputs,
@@ -383,6 +410,8 @@ def build_versions(
     skeletons.build(source, rows, unused, [], Path(), target / "skeletons")
     detections: Any = SimpleNamespace(method="i935", read=points)
     balls.build(source, rows, detections, target / "balls-i935")
+    path: Any = SimpleNamespace(method="a1024", read=path_points)
+    balls.build(source, rows, path, target / "balls-a1024")
     labels.build(
         source,
         rows,
@@ -685,40 +714,55 @@ def test_the_restart_check_and_the_timing_read_from_disk_too(
     assert not report["failed"], report["failures"]
 
 
+def evaluation_host(
+    world: World,
+    tmp_path: Path,
+    patch: pytest.MonkeyPatch,
+    configs: dict[str, FlowConfig],
+    checkpoints: dict[str, Path],
+) -> None:
+    """The entry of evaluate-group. Only the server and the GPU are replaced."""
+    versions = AllMatch(world.root / "v1", world.source)
+    for key, value in dict(
+        experiments=lambda: configs,
+        gpu_device=lambda: CPU,
+        fetch=lambda _, run, smoke, name: checkpoints[name],
+        AllMatch=lambda _: versions,
+        earlier_versions=lambda _: world.earlier,
+        Body=Mock(load=lambda *_: (mini_body(tmp_path), "sha")),
+    ).items():
+        patch.setattr(flow, key, value)
+    if torch.cuda.is_available():
+        torch.cuda.init()  # AdamW does it too, and must not see the name below
+    gpu = SimpleNamespace(name="none")
+    patch.setattr(torch.cuda, "get_device_properties", lambda _: gpu)
+    patch.setattr(flow.subprocess, "check_output", lambda *_, **__: "abc")
+    patch.setenv("LSB_JOBID", "1")
+    patch.setenv("TENNIS_MEIJI_IA_INPUT_DIR", str(tmp_path))
+    (tmp_path / "output").mkdir()
+    patch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path / "output"))
+
+
+RUN = "20261228T000000Z-00ab"
+
+
 def test_both_sets_are_scored_apart_with_the_checkpoint_of_training(
     world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Through the entry of evaluate-group. Only the server and the GPU are replaced."""
     name = "e034-allmatch-c"
     with ExitStack() as resources:
         prepared = world.place(resources, room=ROOM[1])
         with prepared.worker(CPU) as (data, _):
             cfg = data.bind(config(name))
             train(cfg, data, LocalArtifactStore(tmp_path / "run"), "x", CPU)
-    checkpoint = tmp_path / "run" / LAST
-    versions = AllMatch(world.root / "v1", world.source)
-    body = Mock(load=lambda *_: (mini_body(tmp_path), "sha"))
-    for key, value in dict(
-        experiments=lambda: {name: config(name)},
-        gpu_device=lambda: CPU,
-        fetch=lambda *_: checkpoint,
-        AllMatch=lambda _: versions,
-        earlier_versions=lambda _: world.earlier,
-        Body=body,
-    ).items():
-        monkeypatch.setattr(flow, key, value)
-    gpu = SimpleNamespace(name="none")
-    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _: gpu)
-    monkeypatch.setattr(flow.subprocess, "check_output", lambda *_, **__: "abc")
-    monkeypatch.setenv("LSB_JOBID", "1")
-    monkeypatch.setenv("TENNIS_MEIJI_IA_INPUT_DIR", str(tmp_path))
-    for side in ("left", "right"):
-        (tmp_path / side).mkdir()
-        monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path / side))
-        flow.main(["evaluate", "configured", "allmatch-v1", name, "20261228T0000Z-ab"])
-        (tmp_path / side / name).rename(tmp_path / f"{side}-run")
-    summary = json.loads((tmp_path / "left-run/summary.json").read_text())
+    configs = {n: config(n) for n in (name, "e033-apair", "e029-vjepa-comb")}
+    checkpoints = dict.fromkeys(configs, tmp_path / "run" / LAST)
+    evaluation_host(world, tmp_path, monkeypatch, configs, checkpoints)
+    flow.main(["evaluate", "configured", "allmatch-v1", name, RUN])
+    output = tmp_path / "output"
+    summary = json.loads((output / name / "summary.json").read_text())
     assert summary["rays_match_001"] and summary["rays_match_006"]
+    assert summary["scored_on"] == summary["dataset"]
     result = summary["result"]
     assert result.keys() == {"match_001", "match_006"}  # and no mean of both
     names = result["match_001"]["names"]
@@ -726,20 +770,264 @@ def test_both_sets_are_scored_apart_with_the_checkpoint_of_training(
     assert names["labels_moved_in_singles"] == 0
     names = result["match_006"]["names"]
     assert (names["labels_reordered"], names["labels_moved_in_singles"]) == (0, 4)
-    assert result["match_006"]["by_recording"].keys() == {"video_002", "match_006"}
-    found = compare([tmp_path / "left-run", tmp_path / "right-run"])["pairs"]
-    difference = found["left-run minus right-run"]["match_006"]["ball_m"]
-    assert difference["mean"] == 0 and difference["rallies"] == 2
 
-    monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path / "left"))
-    for arguments in (
-        ["train", "configured", "allmatch-v1", name],
-        ["evaluate", "configured", "match001-v1", name, "20261228T0000Z-ab"],
-        ["evaluate", "configured", "allmatch-v1", name, "x", "--meiji-val"],
+    (output / name).rename(tmp_path / "scored")
+    for arguments, message in (
+        (["train", "configured", "allmatch-v1", name], "Runs on all matches"),
+        (["evaluate", "configured", "match001-v1", name, RUN], "Runs on all matches"),
+        (["evaluate", "configured", "allmatch-v1", name, RUN, "--meiji-val"], "val"),
+        # Its cameras are the old ones, or its labels are the reviewed ones.
+        (["evaluate", "configured", "allmatch-v1", "e033-apair", RUN], "only E033"),
+        (["evaluate", "configured", "allmatch-v1", "e029-vjepa-comb", RUN], "only E0"),
     ):
-        with pytest.raises(ValueError, match="all matches|--meiji-val"):
+        with pytest.raises(ValueError, match=message):
             flow.main(arguments)
-        (tmp_path / "left" / name).rmdir()
+        (output / arguments[3]).rmdir()
+
+
+def trained_on_match001(world: World, name: str, output: Path) -> Dataset:
+    """A run of E033: two views of match_001, and statistics that nothing else has."""
+    features = world.features()
+    train_rows, val_rows = (
+        [
+            r
+            for r in world.source.rows
+            if r["match"] == "match_001" and r["split"] == split
+        ]
+        for split in ("train", "val")
+    )
+
+    def pairs(rows: list[Row]) -> Any:
+        views = [world.data.view(row) for row in rows]
+        files = [disk.survey(features.find(v.row, v.table).file).file for v in views]
+        return [(v, v.example(f)) for v, f in zip(views, files, strict=True)]
+
+    opened = allmatch.dataset(
+        world.data, features, pairs(train_rows), pairs(val_rows)
+    ).open()
+    moments = statistics(opened.train)
+    given = moments._replace(std=Scene(*(3 * x for x in moments.std)))
+    identity = dict(
+        inputs_sha256=INPUT_SHA,
+        skeleton_sha256="5" * 64,
+        ball_sha256=BALL_SHA,
+        teacher_version=COMMON_NEW,
+        teacher_status="confirmed",
+        smoke=False,
+    )
+    data = replace(opened, identity=identity, stats=given)
+    train(data.bind(config(name)), data, LocalArtifactStore(output), "old", CPU)
+    return data
+
+
+def as_e033_reads_it(world: World, data: Dataset) -> VerifiedDataset:
+    """The validation view in the older input version, with the new calibration."""
+    val = [
+        VerifiedExample(
+            dict(e.row, clip=e.row["clip"].removeprefix("match_001-")), e.table, {}, ()
+        )
+        for e in data.val
+    ]
+    return VerifiedDataset([], val, data.identity, data.specs, stats=data.stats)
+
+
+def test_a_model_of_one_match_is_compared_on_the_same_views(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """From the checkpoints of E033 and E034 to the tables of ``allmatch.compare``."""
+    one, more = "e033-b", "e034-allmatch-b"
+    old = trained_on_match001(world, one, tmp_path / one)
+    with ExitStack() as resources, world.place(resources).worker(CPU) as (data, _):
+        cfg = data.bind(config(more))
+        train(cfg, data, LocalArtifactStore(tmp_path / more), "x", CPU)
+    configs = {name: config(name) for name in (one, more)}
+    checkpoints = {name: tmp_path / name / LAST for name in configs}
+    evaluation_host(world, tmp_path, monkeypatch, configs, checkpoints)
+    verify = Mock(return_value=as_e033_reads_it(world, old))
+    monkeypatch.setattr(allmatch, "VideoInputs", lambda path: path.name)
+    monkeypatch.setattr(allmatch, "verify_dataset", verify)
+    for name in configs:
+        flow.main(["evaluate", "configured", "allmatch-v1", name, RUN])
+    assert verify.call_count == 1 and verify.call_args.kwargs["grids"] is False
+    source, _, teacher = verify.call_args.args
+    assert source == "4891-match001-v1"
+    assert teacher.parts[-2:] == (COMMON_NEW, "teacher")
+    output = tmp_path / "output"
+    summaries = {
+        name: json.loads((output / name / "summary.json").read_text())
+        for name in configs
+    }
+    assert summaries[one]["dataset"]["teacher_version"] == COMMON_NEW
+    assert summaries[one]["scored_on"] == summaries[more]["scored_on"]
+    assert summaries[one]["scored_on"]["allmatch_version"] == inputs.VERSION
+
+    # Its own statistics and weights, on the inputs of all matches.
+    model, stats, _ = restore(checkpoints[one], old.bind(configs[one]), old, "any", CPU)
+    examples = {
+        e.name: (part, e)
+        for part in ("match_001", "match_006")
+        for e in load_scored(world.data, world.features(), part).open().val
+    }
+    assert len(examples) == 5
+    for name, (part, e) in examples.items():
+        expected = generate(
+            model,
+            stats,
+            e.features,
+            e.frames,
+            pose=e.pose,
+            ball_2d=e.ball_2d,
+            player_slots=e.player_slots,
+        )
+        with np.load(output / one / part / f"predictions/{name}.npz") as saved:
+            for key, value in expected.arrays().items():
+                assert np.array_equal(saved[key], value)
+
+    # The comparison. Post2 is replaced by a shift of the ball by one metre.
+    events: list[Any] = []
+    body = mini_body(tmp_path)
+
+    class Shift:
+        body_sha256 = "sha"
+
+        def __init__(self, *_: object) -> None:
+            self.body = body
+
+        def __call__(self, raw: Scene, camera: Any, pose: Any, *rest: Any) -> Any:
+            events.append((raw, *rest))
+            refined = raw._replace(ball=raw.ball + torch.tensor([0.0, 0, 1]))
+            return refined, body(refined)
+
+    read = labels.AllMatchTeacher.read
+
+    def reading_labels(self: Any, row: Row, *rest: Any) -> Any:
+        events.append(row["file"])
+        return read(self, row, *rest)
+
+    monkeypatch.setattr(labels.AllMatchTeacher, "read", reading_labels)
+    monkeypatch.setattr(compare, "Post2", Shift)
+    monkeypatch.setattr(compare, "AllMatchInputs", lambda _: world.source)
+    monkeypatch.setattr(compare, "experiments", lambda: configs)
+    marks = dict(source="", contacts=[[4.0, "shot"]])
+    clips = ("match_001-clip_009", "video_002-clip_000", "match_006-clip_024")
+    save_json(
+        dict(
+            schema_version=1,
+            version=contacts.VERSION,
+            inputs_sha256=world.source.manifest_sha,
+            clips=dict.fromkeys(clips, marks),
+        ),
+        tmp_path / "contacts.json",
+    )
+    command = ["compare", "--root", str(world.root / "v1"), "--runs"]
+    command += [str(output / name) for name in configs]
+    command += ["--contacts", str(tmp_path / "contacts.json"), "--weights", "w"]
+    monkeypatch.setattr("sys.argv", [*command, "--output", str(tmp_path / "table")])
+    compare.main()
+
+    # Both predictions of a view are fixed before its labels are read.
+    assert len(events) == 5 * 3
+    for i in range(0, 15, 3):
+        file = events[i + 2]
+        row = next(r for r in world.source.rows if r["file"] == file)
+        points, _ = path_points(row, None)
+        for _, detector, slots in events[i : i + 2]:
+            assert np.array_equal(detector, points)  # a1024, not the input
+            if row["match"] == "match_001":
+                assert slots is None  # the path of E033
+            else:
+                assert slots == (False, True, True, False)
+    result = json.loads((tmp_path / "table/compare.json").read_text())
+    assert {k: v["views"] for k, v in result["sets"].items()} == {
+        "match_001": 1,
+        "match_006": 4,
+        compare.FIRST: 3,
+        compare.ADDED: 1,
+    }
+    truth = {f: world.adopted[f"{f}.npz"] for f in examples}
+
+    def ball_error(name: str, raised: float) -> float:
+        part, e = examples[name]
+        with np.load(output / one / part / f"predictions/{name}.npz") as saved:
+            ball = saved["ball_3d"] + [0, 0, raised]
+        keep = truth[name]["eval_ball"]
+        gap = ball[keep] - truth[name]["ball_3d"][keep]
+        return float(np.sqrt((gap**2).sum(-1)).mean())
+
+    for stage, raised in (("raw", 0), ("post2", 1)):
+        found = result["sets"]["match_006"]["scores"][stage][one]["42"]["ball_m"]
+        first = [ball_error(f"video_002-clip_000-cam{v}", raised) for v in range(3)]
+        added = ball_error("match_006-clip_024-cam0", raised)
+        assert found == pytest.approx((np.mean(first) + added) / 2, rel=1e-5)
+        strata = result["sets"][compare.ADDED]["strata"][stage][one]["42"]
+        assert strata["ball_m/shot"] is not None and strata["ball_m/bounce"] is None
+    missing = result["sets"]["match_006"]["contrasts"]["post2"]["metrics"]
+    assert missing[f"{more} minus {one}"]["missing"] == [
+        f"{more} seed 43",
+        f"{one} seed 43",
+    ]
+    assert result["runs"][one]["examples_seen"] == 25 / 176
+    assert (tmp_path / "table/post2" / one / "match_006-clip_024-cam0.npz").exists()
+
+    # Other cameras than those of the training are refused.
+    moved = as_e033_reads_it(world, old)
+    moved.val[0].table["t"] = moved.val[0].table["t"] + 0.01
+    monkeypatch.setattr(allmatch, "verify_dataset", Mock(return_value=moved))
+    shutil.rmtree(output / one)
+    with pytest.raises(ValueError, match="other times or cameras"):
+        flow.main(["evaluate", "configured", "allmatch-v1", one, RUN])
+
+
+class Stopped(Exception):
+    pass
+
+
+def test_a_stopped_run_goes_on_from_its_last_checkpoint(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``train-group NAME@RUN``, against a run that was never stopped."""
+    name = "e034-allmatch-c"
+    evaluation_host(world, tmp_path, monkeypatch, {name: config(name)}, {})
+
+    class Store(LocalArtifactStore):
+        """The host is lost right after the second checkpoint, at update 20 of 25."""
+
+        def publish_file(self, path: Path) -> Any:
+            result = super().publish_file(path)
+            if path.name == "checkpoint.json" and path.parent.parent.name == "lost":
+                doc = json.loads(path.read_text())
+                if doc["file"] == recovery.RECOVERY[0].name:
+                    raise Stopped
+            return result
+
+    monkeypatch.setattr(flow, "store", lambda directory, _: Store(directory))
+    monkeypatch.setenv("TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT", "drive")
+
+    def start(attempt: str, *run: str) -> None:
+        (tmp_path / attempt).mkdir()
+        monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path / attempt))
+        with ExitStack() as resources:
+            prepared = world.place(resources, room=ROOM[1])
+            flow.main(["train", "configured", "allmatch-v1", name, *run], prepared)
+
+    start("whole")
+    with pytest.raises(Stopped):
+        start("lost")
+    left = tmp_path / "lost" / name
+    doc = json.loads((left / "checkpoint.json").read_text())
+    checkpoint = left / LAST.parent / doc["file"]
+    # The two latest ones are kept, and the last one exists only at the end.
+    assert len(list(checkpoint.parent.glob("*.ckpt"))) == 2
+    monkeypatch.setattr(flow, "fetch", lambda *_: checkpoint)
+    start("resumed", RUN)
+    (state, rows), (other, others) = (
+        saved(tmp_path / attempt / name) for attempt in ("whole", "resumed")
+    )
+    assert [r["step"] for r in others] == [21, 22, 23, 24, 25]
+    for row, again in zip(rows[20:], others, strict=True):
+        assert (row["name"], row["train"]) == (again["name"], again["train"])
+    for key in ("model", "ema", "optimizer", "rng", "dropout_rng"):
+        torch.testing.assert_close(state[key], other[key], rtol=0, atol=0)
 
 
 def test_every_version_is_checked_against_its_inputs_and_files(world: World) -> None:

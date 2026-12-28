@@ -167,7 +167,10 @@ class Staging:
         ]
 
 
-def _read_chunk(grid: DiskGrid, number: int, out: memoryview) -> tuple[float, float]:
+def _read_chunk(
+    grid: DiskGrid, number: int, out: memoryview
+) -> tuple[float, float, float]:
+    """When the read began, when its bytes were there, and when they were checked."""
     begin = time.monotonic()
     path, stamp = grid.file.path, grid.file.stamp
     fd = os.open(path, os.O_RDONLY)
@@ -182,9 +185,10 @@ def _read_chunk(grid: DiskGrid, number: int, out: memoryview) -> tuple[float, fl
         raise
     finally:
         os.close(fd)
+    arrived = time.monotonic()
     if sha256(view).digest() != grid.digests[number]:
         raise ValueError(f"{path}: SHA-256 of chunk {number} changed after its check")
-    return begin, time.monotonic()
+    return begin, arrived, time.monotonic()
 
 
 @dataclass(frozen=True)
@@ -193,16 +197,23 @@ class Read:
 
     slot: Tensor
     grid: DiskGrid
-    parts: tuple[Future[tuple[float, float]], ...]
+    parts: tuple[Future[tuple[float, float, float]], ...]
 
     def done(self) -> bool:
         return all(part.done() for part in self.parts)
 
-    def tensor(self) -> tuple[Tensor, float, float]:
-        """Wait for the grid. Also the first start and the last end of its chunks."""
-        begin, end = zip(*(part.result() for part in self.parts), strict=True)
+    def tensor(self) -> tuple[Tensor, float, float, Row]:
+        """Wait for the grid. Also the first start and the last end of its chunks.
+
+        The readers work side by side, so their seconds are added up over the threads.
+        """
+        begin, arrived, end = zip(*(part.result() for part in self.parts), strict=True)
         view = self.slot[: self.grid.elements].view(self.grid.file.shape)
-        return view, min(begin), max(end)
+        threads = dict(
+            disk_read_thread_seconds=sum(arrived) - sum(begin),
+            disk_hash_thread_seconds=sum(end) - sum(arrived),
+        )
+        return view, min(begin), max(end), threads
 
 
 class ReadAhead:
@@ -264,7 +275,7 @@ class ReadAhead:
     def receive(self, read: Read) -> tuple[Tensor, Row]:
         """Wait for ``read``. Its seconds leave out the reads that came before it."""
         start, ready = time.monotonic(), self.ready()
-        view, begin, end = read.tensor()
+        view, begin, end, threads = read.tensor()
         seconds = max(0.0, end - max(begin, self.busy_until))
         self.busy_until = max(end, self.busy_until)
         return view, dict(
@@ -272,6 +283,7 @@ class ReadAhead:
             disk_seconds=seconds,
             disk_wait_seconds=time.monotonic() - start,
             disk_reads_ahead=ready,
+            **threads,
         )
 
     def release(self, read: Read) -> None:
@@ -290,6 +302,8 @@ def reading(rows: Iterable[Row]) -> Row:
         bytes=size,
         seconds=seconds,
         wait_seconds=sum(row["disk_wait_seconds"] for row in found),
+        read_thread_seconds=sum(row["disk_read_thread_seconds"] for row in found),
+        hash_thread_seconds=sum(row["disk_hash_thread_seconds"] for row in found),
         gb_per_s=size / (1e9 * seconds) if seconds > 0 else None,
         mean_reads_ahead=sum(row["disk_reads_ahead"] for row in found) / len(found)
         if found

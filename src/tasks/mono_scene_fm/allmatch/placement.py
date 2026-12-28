@@ -34,6 +34,7 @@ from ..training.disk import (
 )
 from ..training.features import GridFile
 from ..training.pinned import (
+    GB,
     JOB_BYTES,
     budget,
     mapped_bytes,
@@ -44,6 +45,9 @@ from ..training.placement import PreparedData
 from .data import NAME, AllMatch, AllMatchFeatures, Located, dataset, earlier_versions
 
 T = TypeVar("T")
+# What the plan leaves free of the job's memory. More grids stay on disk for it.
+HEADROOM = 6 * GB
+PLANNED = JOB_BYTES - HEADROOM
 
 
 def copies_directory() -> Path:
@@ -57,7 +61,7 @@ def staging_bytes(elements: int) -> int:
 
 
 def stay_on_disk(
-    found: Sequence[Located], workers: int, limit: int = JOB_BYTES
+    found: Sequence[Located], workers: int, limit: int = PLANNED
 ) -> list[int]:
     """Positions of the grids that do not go to RAM, as few as possible.
 
@@ -145,7 +149,7 @@ def place(
     resources: ExitStack,
     *,
     start: float,
-    limit: int = JOB_BYTES,
+    limit: int = PLANNED,
 ) -> PreparedData:
     rows, watched = data.training_rows()
     views = [data.view(row) for row in rows]

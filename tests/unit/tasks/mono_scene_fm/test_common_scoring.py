@@ -478,6 +478,16 @@ def test_strata_follow_the_natural_gaps_events_and_sides() -> None:
     assert total["ball_m/bounce"]["excluded_fraction"] is None
 
 
+def test_an_empty_slot_is_no_unscored_player() -> None:
+    """In singles each side has one player, so all of their times can be scored."""
+    e, _, _ = scene_example()
+    e.teacher["player_smpl_valid"][:, [0, 2]] = False
+    cover = coverage(replace(e, player_slots=(False, True, False, True)))
+    assert cover["pelvis_m/near"] == (30, 30)
+    assert cover["mpjpe_mm/far"] == (15, 30)
+    assert coverage(e)["pelvis_m/near"] == (30, 60)  # an undetected partner
+
+
 def test_ball_velocity_counts_labelled_pairs_also_across_a_shot() -> None:
     e, truth, guess = scene_example()  # labels from frame 1 to 28, a shot at 22
     e.teacher["ball_weight"][10] = 0
@@ -557,7 +567,7 @@ def test_every_run_is_corrected_with_its_own_camera_before_any_teacher_is_read(
             return example.table if table is None else example.ball_2d
 
     labels = {COMMON_NEW: Labels(COMMON_NEW, 2), COMMON_OLD: Labels(COMMON_OLD, 1)}
-    teachers = cast(Any, labels)
+    teachers, post = cast(Any, labels), cast(Any, Post())
     runs = []
     for condition, (name, version) in list(CONDITIONS.items())[:3]:
         for directory in (tmp_path / "in" / name, tmp_path / "out" / name):
@@ -566,9 +576,7 @@ def test_every_run_is_corrected_with_its_own_camera_before_any_teacher_is_read(
         source = dict(experiment=name)
         runs.append(Run(condition, 42, tmp_path / "in" / name, version, source))
     stores = Stores(*[Table()] * 4)
-    rows, cover = score_view(
-        row, runs, stores, Post(), teachers, None, tmp_path / "out"
-    )
+    rows, cover = score_view(row, runs, stores, post, teachers, None, tmp_path / "out")
     assert events == [
         "post2 9",  # A: the camera of the input
         "post2 1",
@@ -590,5 +598,5 @@ def test_every_run_is_corrected_with_its_own_camera_before_any_teacher_is_read(
     assert set(cover) == set(teachers)
     with pytest.raises(ValueError, match="Only the validation"):
         score_view(
-            dict(row, split="test"), runs, stores, Post(), teachers, None, tmp_path
+            dict(row, split="test"), runs, stores, post, teachers, None, tmp_path
         )

@@ -1792,6 +1792,51 @@ def test_vjepa_pinned_group_with_and_without_feedback(
             assert np.isfinite(report["wrong_video"]["pelvis_m"])
 
 
+def test_records_alone_give_the_identity_of_a_run(files, tmp_path: Path) -> None:
+    """A checkpoint can be opened without reading its training grids again."""
+    from src.tasks.mono_scene_fm.configuration.flow import FeatureSpec
+    from src.tasks.mono_scene_fm.training.data import verify_dataset
+
+    source, _, teacher = files
+    spec = FeatureSpec(
+        version="grids", backbone="encoder", revision="r1", dim=8, grid=(2, 3),
+        kind="video",
+    )  # fmt: skip
+    cache = tmp_path / spec.version
+    identity = dict(
+        version=spec.version, model=spec.backbone, revision=spec.revision, dim=8,
+        kind="video", grid=[2, 3], frame_stride=2, model_files_sha256="b" * 64,
+        frozen=dict(trainable=0, training_modules=0),
+    )  # fmt: skip
+    bind_version(cache, identity)
+    for row in source.rows:
+        meta = metadata(row, source.read(row), identity)
+        grid = torch.randn(meta["shape"], dtype=torch.bfloat16)
+        measured = dict(seconds=1.0, peak_allocated=0, peak_reserved=0)
+        tokens = meta["shape"][0] * 6
+        save_example(cache, grid, dict(meta, video_tokens=tokens, **measured))
+
+    def verified(grids: bool):
+        return verify_dataset(
+            source, cache, teacher, smoke=True, specs=(spec,), grids=grids
+        )
+
+    full, records = verified(True), verified(False)
+    assert records.identity == full.identity and records.specs == full.specs
+    assert [e.row for e in records.train] == [e.row for e in full.train]
+    assert not any(e.files for e in records.train)
+    example = next(p for p in sorted(cache.iterdir()) if p.is_dir())
+    grid_file = example / "features.safetensors"
+    content = grid_file.read_bytes()
+    grid_file.write_bytes(content[:-1] + bytes([content[-1] ^ 1]))
+    with pytest.raises(ValueError, match="SHA-256"):
+        verified(True)
+    assert verified(False).identity == full.identity
+    (example / "meta.json").write_text("{}")
+    with pytest.raises(ValueError, match="SHA-256"):
+        verified(False)
+
+
 @pytest.mark.parametrize(
     "names",
     [

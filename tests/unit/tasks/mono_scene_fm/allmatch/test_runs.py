@@ -9,13 +9,16 @@ from typing import Any
 import pytest
 import torch
 
+from src.tasks.mono_scene_fm.allmatch.data import Located
+from src.tasks.mono_scene_fm.allmatch.placement import stay_on_disk
 from src.tasks.mono_scene_fm.configuration.experiments import CONFIGS, experiments
 from src.tasks.mono_scene_fm.models.state import noise
 from src.tasks.mono_scene_fm.models.transformer import Velocity
 from src.tasks.mono_scene_fm.skeleton.store import Skeleton
+from src.tasks.mono_scene_fm.training.features import FeatureFile
 
 
-def test_a_run_differs_from_its_recipe_in_the_data_and_the_updates_only() -> None:
+def test_a_run_differs_from_its_recipe_in_the_data_and_its_length_only() -> None:
     configs = experiments()
     for name, recipe, seed in (
         ("e034-allmatch-b", "e033-b", 42),
@@ -27,11 +30,14 @@ def test_a_run_differs_from_its_recipe_in_the_data_and_the_updates_only() -> Non
         assert ours["seed"] == seed and ours["allmatch_version"] == "allmatch-fm-v1"
         assert {
             k for k in ours.keys() | theirs.keys() if ours.get(k) != theirs.get(k)
-        } <= {
+        } == {
             "allmatch_version",
             "teacher_version",
             "updates",
+            "checkpoint_every",
         }
+        # The interval of E033 would repeat up to 2.5 hours after a stop.
+        assert (ours["checkpoint_every"], theirs["checkpoint_every"]) == (2500, 10000)
     # Older checkpoints compare their configuration with one that lacks the new key.
     for name, cfg in configs.items():
         assert ("allmatch_version" in cfg.model_dump()) == name.startswith("e034")
@@ -42,6 +48,14 @@ def test_a_run_differs_from_its_recipe_in_the_data_and_the_updates_only() -> Non
     [
         (lambda runs: runs.pop("e034-allmatch-c-43"), "only the listed E034 runs"),
         (lambda runs: runs["e034-allmatch-b"][3].update(updates=20000), "one number"),
+        (
+            lambda runs: runs["e034-allmatch-b"][3].update(checkpoint_every=5000),
+            "one number of updates and interval",
+        ),
+        (
+            lambda runs: runs["e033-b"][3].update(checkpoint_every=2500),
+            "Unexpected Web, Meiji or other matches",
+        ),
         (
             lambda runs: runs["e034-allmatch-b"][3].pop("allmatch_version"),
             "Unexpected Web, Meiji or other matches",
@@ -68,6 +82,21 @@ def test_other_mixtures_of_recipe_and_data_are_refused(
     path.write_text(json.dumps(doc))
     with pytest.raises(ValueError, match=message):
         experiments(path)
+
+
+@pytest.mark.parametrize(("workers", "in_ram"), [(1, 235), (2, 224)])
+def test_the_plan_leaves_six_gigabytes_of_the_job_free(
+    workers: int, in_ram: int
+) -> None:
+    """500 grids of 1 GB. A process needs 8 GB and three buffers, the producer 4 GB."""
+    # Whole pages, and 1.3 kB less than 1 GB.
+    file = FeatureFile(Path("x"), (244140, 2048), "0")
+    grids = [Located(file, "v", local=i % 2 == 0) for i in range(500)]
+    on_disk = stay_on_disk(grids, workers)
+    assert len(on_disk) == 500 - in_ram
+    assert in_ram + 4 + workers * (8 + 3) == 250  # of the 256 GB of the job
+    # Those on the local disk come first, then the others in their order.
+    assert on_disk == sorted([*range(0, 500, 2), *range(1, 500, 2)][: 500 - in_ram])
 
 
 @torch.no_grad()

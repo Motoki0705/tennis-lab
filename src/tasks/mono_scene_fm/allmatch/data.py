@@ -2,7 +2,7 @@
 
 640 views of match_001 to match_005 and match_007 train. The 44 validation views of
 match_001 watch the training. The 111 views of match_006 are scored apart from them: no
-update and no statistic sees that match, but its place and its cameras are not new.
+update and no statistic sees that match, but its day, place and cameras are not new.
 
 Everything is read from finished versions, and one missing view stops a run at the start.
 """
@@ -16,9 +16,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
+import numpy as np
 import torch
 
-from ..configuration.flow import FeatureSpec
+from ..configuration.flow import FeatureSpec, FlowConfig
 from ..features.inputs import Row, VideoInputs
 from ..features.paths import feature_directory, shared_feature_directory
 from ..generate_dataset.inputs import Arrays
@@ -26,7 +27,15 @@ from ..models.transformer import PlayerSlots
 from ..multiview.inputs import FEATURES as MEIJI3_FEATURES
 from ..multiview.inputs import MeijiInputs
 from ..skeleton.store import Skeleton
-from ..training.data import Example, VerifiedDataset, VerifiedExample, statistics
+from ..training.data import (
+    COMMON_NEW,
+    Dataset,
+    Example,
+    VerifiedDataset,
+    VerifiedExample,
+    statistics,
+    verify_dataset,
+)
 from ..training.disk import DiskGrid, survey
 from ..training.features import FeatureFile, GridFile, Stream
 from ..web.data import same_backbone
@@ -219,6 +228,47 @@ def load_scored(
         found = features.find(row, view.table)
         pairs.append((view, view.example(survey(found.file).file)))
     return dataset(data, features, [], pairs)
+
+
+def scored_beside(cfg: FlowConfig) -> bool:
+    """Whether a run on match_001 alone can be scored on the same views.
+
+    The runs of E033 with the new calibration can. They read the skeletons and the ball
+    of the same methods, and nobody trained them on another match or on Web clips.
+    """
+    return bool(cfg.teacher_version == COMMON_NEW)
+
+
+def match001_dataset(
+    cfg: FlowConfig, server_data: Path, scored: Sequence[Example]
+) -> Dataset:
+    """What a run of E033 was bound to, to open its checkpoint with its own statistics.
+
+    ``scored`` are the validation views of match_001 as all matches hold them. They must
+    have the cameras that the run was trained with.
+    """
+    if not scored_beside(cfg):
+        raise ValueError("Expected a run on match_001 with the new calibration")
+    own = verify_dataset(
+        VideoInputs(server_data / "4891-match001-v1"),
+        tuple(feature_directory(f.version) for f in cfg.features),
+        server_data / "mono_scene_fm" / COMMON_NEW / "teacher",
+        smoke=False,
+        specs=cfg.features,
+        skeleton=cfg.skeleton,
+        ball_2d=cfg.ball_2d,
+        ball_version=cfg.ball_version,
+        teacher_version=COMMON_NEW,
+        grids=False,
+    )
+    tables = {f"match_001-{e.row['clip']}-{e.row['camera']}": e.table for e in own.val}
+    if tables.keys() != {e.name for e in scored} or any(
+        not np.array_equal(tables[e.name][key], e.table[key])
+        for e in scored
+        for key in ("frame", "pts", "K", "R", "t")
+    ):
+        raise ValueError("The run and the scored views have other times or cameras")
+    return Dataset([], [], own.identity, own.specs, stats=own.stats)
 
 
 def look(data: AllMatch, rows: Sequence[Row]) -> Row:

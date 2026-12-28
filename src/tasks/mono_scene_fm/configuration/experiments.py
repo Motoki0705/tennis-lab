@@ -23,8 +23,8 @@ E033: dict[str, dict[str, object]] = {
 }
 
 
-# E034 trains two recipes of E033 on all matches: other data and another number of
-# updates, which all of its runs share, and nothing else.
+# E034 trains two recipes of E033 on all matches. Its runs share their other data, their
+# number of updates and the interval of their checkpoints. Nothing else is new.
 ALLMATCH = "allmatch-fm-v1"
 E034 = {"e034-allmatch-b": "e033-b", "e034-allmatch-c": "e033-ms"}
 
@@ -36,12 +36,15 @@ def check_e034(configs: dict[str, FlowConfig]) -> None:
         return
     if runs.keys() != expected or expected != {n for n in configs if "allmatch" in n}:
         raise ValueError("All matches train only the listed E034 runs")
-    if len({cfg.updates for cfg in runs.values()}) != 1:
-        raise ValueError("The runs of E034 share one number of updates")
+    if len({(cfg.updates, cfg.checkpoint_every) for cfg in runs.values()}) != 1:
+        raise ValueError("The runs of E034 share one number of updates and interval")
     for name, cfg in runs.items():
         stem = name.removesuffix("-43")
         change = dict(
-            teacher_version=None, allmatch_version=ALLMATCH, updates=cfg.updates
+            teacher_version=None,
+            allmatch_version=ALLMATCH,
+            updates=cfg.updates,
+            checkpoint_every=cfg.checkpoint_every,
         )
         if cfg != configs[E034[stem] + name.removeprefix(stem)].model_copy(
             update=change
@@ -110,6 +113,7 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "allmatch_version",
             "floor_weight",
             "updates",
+            "checkpoint_every",
         }:
             raise ValueError("Unknown run settings")
         if "train_clips" in overrides:
@@ -131,6 +135,7 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             or meiji != ("meiji_version" in overrides)
             or allmatch != ("allmatch_version" in overrides)
             or (web or meiji or allmatch) != ("updates" in overrides)
+            or allmatch != ("checkpoint_every" in overrides)
         ):
             raise ValueError("Unexpected Web, Meiji or other matches, or updates")
         if floor != ("floor_weight" in overrides):

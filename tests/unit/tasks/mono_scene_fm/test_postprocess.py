@@ -150,6 +150,60 @@ def test_pose_fit_uses_one_within_team_assignment_and_ignores_missing_joints() -
     torch.testing.assert_close(result[..., 3:], players[..., 3:])
 
 
+def test_an_empty_slot_never_takes_the_place_of_the_player() -> None:
+    from unittest.mock import Mock
+
+    from src.tasks.mono_scene_fm.postprocess.players import fit_pose
+
+    # The player stands in slot 0. The empty slot 1 happens to lie on the joints.
+    fk = Mock(
+        template=torch.zeros(22, 3),
+        dirs=torch.zeros(22, 3, 10),
+        levels=torch.zeros((1, 22), dtype=torch.long),
+    )
+    players = torch.zeros(5, 4, 135)
+    players[..., 0] = torch.tensor([-0.5, 0.0, -5.0, 5.0])
+    players[..., 2] = 10
+    players[..., 3:] = torch.tensor([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]).repeat(22)
+    scene = Scene(torch.zeros(5, 3), players, torch.ones(4, 11))
+    joints = torch.zeros(5, 4, 17, 4)
+    joints[:, 0, :, 2:] = 1
+    lens = torch.diag(torch.tensor([100.0, 100.0, 1.0]))
+    pose = Skeleton(joints, torch.cat((lens, torch.eye(3), torch.zeros(3, 1)), -1))
+    alone = fit_pose(scene, pose, fk, (True, False, True, True))
+    assert alone[:, 0, 0].abs().max() < 0.1
+    torch.testing.assert_close(alone[:, 1], players[:, 1])
+    # Four players: the closer one of the side is taken, as before.
+    both = fit_pose(scene, pose, fk)
+    torch.testing.assert_close(both, fit_pose(scene, pose, fk, (True,) * 4))
+    torch.testing.assert_close(both[:, 0], players[:, 0])
+
+
+def test_ankles_of_a_single_player_stay_in_the_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.tasks.mono_scene_fm.postprocess import ankles
+
+    values = ankles.Features(
+        np.zeros((9, 4, 83)),
+        np.zeros((9, 4, 2)),
+        np.zeros((9, 4, 2)),
+        np.zeros((9, 4, 2)),
+        np.array([True, False, True, True]),
+    )
+    values.xy[:, 0] = [3, 3]
+    monkeypatch.setattr(ankles, "features", lambda *_: values)
+    model = object.__new__(AnkleModel)
+    model.mu, model.sd, model.models = np.zeros(83), np.ones(83), [lambda x: x[..., :2]]
+    # The empty slot was predicted where the ankles are.
+    reference = np.zeros((9, 4, 2))
+    reference[:, 1] = [3, 3]
+    slots = (True, False, True, True)
+    found = model.estimate(camera(), np.zeros((9, 4, 17, 4)), reference, slots)
+    np.testing.assert_allclose(found[:, 0], 3)
+    np.testing.assert_allclose(found[:, 1], reference[:, 1])
+
+
 def test_side_by_side_reports_are_paired_after_view_averaging(tmp_path: Path) -> None:
     from src.tasks.mono_scene_fm.evaluation.postprocess import summarize
     from src.tasks.mono_scene_fm.features.inputs import Row

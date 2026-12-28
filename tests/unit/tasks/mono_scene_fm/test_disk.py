@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -146,7 +147,7 @@ def test_reads_start_before_they_are_needed(tmp_path: Path, monkeypatch) -> None
     third = threading.Event()
     original = disk._read_chunk
 
-    def record(grid: DiskGrid, *rest: Any) -> tuple[float, float]:
+    def record(grid: DiskGrid, *rest: Any) -> tuple[float, float, float]:
         started.append(grid.file.path.stem)
         if len(started) == 3:
             third.set()
@@ -164,6 +165,34 @@ def test_reads_start_before_they_are_needed(tmp_path: Path, monkeypatch) -> None
             [ahead.take() for _ in range(3)]
     with pytest.raises(ValueError, match="two buffers"):
         Staging(1, pin=False, buffers=1)
+
+
+@pytest.mark.parametrize("slow", ["read", "hash"])
+def test_the_log_tells_a_slow_disk_from_slow_checks(
+    slow: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file, _ = write(tmp_path / "a.safetensors", 5)
+    grid = survey(file)
+    count = len(grid.digests)
+    name = "_read" if slow == "read" else "sha256"
+    original = getattr(disk, name)
+
+    def late(*args: Any) -> Any:
+        time.sleep(0.03)
+        return original(*args)
+
+    monkeypatch.setattr(disk, name, late)
+    ((_, _, info),) = read([grid], [0], readers=2)
+    other = "hash" if slow == "read" else "read"
+    assert count > 2
+    # Added up over the readers, so more than the time that passed.
+    assert info[f"disk_{slow}_thread_seconds"] >= 0.03 * count
+    assert info[f"disk_{other}_thread_seconds"] < 0.03
+    assert 0.03 * count / 2 <= info["disk_seconds"] < 0.03 * count
+    total = reading([info, info])
+    for part in ("read", "hash"):
+        key = f"{part}_thread_seconds"
+        assert total[key] == pytest.approx(2 * info[f"disk_{key}"])
 
 
 def test_a_file_that_changes_during_the_run_stops_it(tmp_path: Path) -> None:

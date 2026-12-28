@@ -24,7 +24,14 @@ from src.utils.artifact_store import RcloneArtifactStore
 from src.utils.io import save_json
 
 from ..allmatch.data import NAME as ALLMATCH
-from ..allmatch.data import AllMatch, AllMatchFeatures, earlier_versions, load_scored
+from ..allmatch.data import (
+    AllMatch,
+    AllMatchFeatures,
+    earlier_versions,
+    load_scored,
+    match001_dataset,
+    scored_beside,
+)
 from ..allmatch.score import evaluate_allmatch
 from ..ball.store import AI_VERSION
 from ..configuration.experiments import CONFIGS, experiments
@@ -178,12 +185,17 @@ def _run(
     source = None
     placement: Row = {}
     allmatch = None
+    scored_on: Row | None = None
     scored: dict[str, Dataset] = {}
-    if cfg.allmatch_version is not None and prepared is None:
+    if prepared is None and (
+        cfg.allmatch_version is not None or args.teacher == ALLMATCH
+    ):
         if stage != "evaluate" or args.teacher != ALLMATCH:
             raise ValueError(
                 f"Runs on all matches: train-group, or evaluate {ALLMATCH}"
             )
+        if cfg.allmatch_version is None and not scored_beside(cfg):
+            raise ValueError("Beside all matches, only E033 on the new calibration")
         if args.web_val or args.meiji_val:
             raise ValueError(
                 "The model trained on two of the recordings of --meiji-val"
@@ -199,6 +211,9 @@ def _run(
             for name in allmatch.scored_rows()
         }
         dataset = next(iter(scored.values()))
+        scored_on = dataset.identity
+        if cfg.allmatch_version is None:
+            dataset = match001_dataset(cfg, root / "data", scored["match_001"].val)
     elif prepared is None:
         source = VideoInputs(root / "data/4891-match001-v1")
         dataset = load_dataset(
@@ -236,10 +251,12 @@ def _run(
         source_run=args.run,
     )
     info.update(placement)
-    if cfg.ball_ray:
+    if scored_on is not None:
+        info["scored_on"] = scored_on  # ``dataset`` is what the run was trained on
+    if cfg.ball_ray and not scored:
         info.update(ray_limits(cfg, dataset))
-        for name, part in scored.items():
-            info[f"rays_{name}"] = ray_limits(cfg, part)
+    for name, part in scored.items():
+        info[f"rays_{name}"] = ray_limits(cfg, part)
     if grouped:
         info["experiment"] = args.config
         if cfg.ball_version == AI_VERSION:
