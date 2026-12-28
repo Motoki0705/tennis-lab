@@ -124,6 +124,15 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
             True,
         ),
         (
+            "train-group m001-common-new-v1 2 --feature-placement pinned "
+            "e033-b e033-m e033-s e033-ms e033-b-43 e033-m-43 e033-s-43 e033-ms-43",
+            True,
+        ),
+        (
+            "train-group m001-common-old-v1 1 --feature-placement pinned e033-apair",
+            True,
+        ),
+        (
             "evaluate-group match001-v1 2 --web-val "
             "e013-vjepa-fm@20261223T015100Z-00ff e026-vjepa-web@20261225T015100Z-00ff",
             True,
@@ -179,3 +188,25 @@ def test_invalid_feature_placement_is_rejected_before_submission(
         timeout=5,
     )
     assert result.returncode == 2
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        "train-group m001-common-new-v1 2 --feature-placement pinned e033-b e033-apair",
+        "train-group m001-common-old-v1 1 --feature-placement pinned e033-b",
+        "train-group match001-v1 1 --feature-placement pinned e033-ms",
+        "time-group m001-common-new-v1 1 --feature-placement pinned e029-vjepa-comb",
+    ],
+)
+def test_training_on_another_teacher_version_is_rejected_before_submission(
+    arguments: str,
+) -> None:
+    result = subprocess.run(
+        ["bash", ENTRY, "plan", *arguments.split()],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    assert result.returncode == 2 and "teacher_version" in result.stderr

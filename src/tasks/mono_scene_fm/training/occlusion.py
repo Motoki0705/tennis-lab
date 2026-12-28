@@ -1,4 +1,4 @@
-"""Contiguous times without 2D detections: E030 training, and E026 Web val scoring.
+"""Contiguous times without 2D detections: E030 and E033 training, E026 Web val scoring.
 
 A hidden detection looks exactly like a missing one. The model never sees a flag,
 and the losses keep the original observations.
@@ -58,3 +58,24 @@ def hide(pose: Skeleton, ball_2d: Tensor, hidden: Hidden) -> tuple[Skeleton, Ten
     ball = ~hidden.ball.to(ball_2d.device)
     joints = pose.joints * players[:, :, None, None]
     return Skeleton(joints, pose.camera), ball_2d * ball[:, None]
+
+
+def detection_counts(
+    pose: Skeleton, ball_2d: Tensor, hidden: Hidden
+) -> dict[str, dict[str, object]]:
+    """Valid joints per slot and valid ball points, before hiding and among the hidden.
+
+    A detection that was missing already is in neither count.
+    """
+    joints, ball = pose.joints[..., 3] > 0, ball_2d[:, 3] > 0
+
+    def count(joints: Tensor, ball: Tensor) -> dict[str, object]:
+        return dict(players=joints.sum((0, 2)).tolist(), ball=int(ball.sum()))
+
+    return dict(
+        valid_detections=count(joints, ball),
+        hidden_detections=count(
+            joints & hidden.players.to(joints.device)[..., None],
+            ball & hidden.ball.to(ball.device),
+        ),
+    )

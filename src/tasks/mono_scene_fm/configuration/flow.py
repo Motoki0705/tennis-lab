@@ -63,7 +63,7 @@ class FlowConfig(BaseModel):
     rope_max_rad_per_s: PositiveFloat
     rope_base: Annotated[float, Field(gt=1)]
     steps: PositiveInt
-    tau: Literal["uniform", "logit_normal", "zero_mix"] | None
+    tau: Literal["uniform", "logit_normal", "zero_mix", "zero_logit_mix"] | None
     projection: Literal["linear", "factorized"]
     projection_rank: PositiveInt | None
     updates: PositiveInt
@@ -116,6 +116,12 @@ class FlowConfig(BaseModel):
         default=None, exclude_if=lambda v: v is None
     )
     meiji_mix: tuple[PositiveInt, PositiveInt] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+
+    # E033: the version of the match_001 teacher over the times and masks that the
+    # old and the improved labels share. None is the original teacher.
+    teacher_version: Literal["m001-common-old-v1", "m001-common-new-v1"] | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
 
@@ -177,6 +183,16 @@ class FlowConfig(BaseModel):
             )
         if self.fm_target == "x0" and self.method != "fm":
             raise ValueError("The x0 FM target requires flow matching")
+        # Ball-only synthetic updates all need video dropout, see ``ball_loss``.
+        if self.tau == "zero_logit_mix" and (
+            self.method != "fm"
+            or self.fm_target != "velocity"
+            or self.web_version is not None
+            or self.video_dropout
+        ):
+            raise ValueError(
+                "zero_logit_mix requires velocity FM on 3D scene teachers only"
+            )
         if self.video_dropout and not self.visual:
             raise ValueError("Video dropout requires visual features")
         if self.train_clips is not None and (

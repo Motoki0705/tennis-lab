@@ -9,6 +9,7 @@ from src.tasks.mono_scene_fm.training.occlusion import (
     LONGEST,
     SHORTEST,
     Hidden,
+    detection_counts,
     draw_hidden,
     hide,
 )
@@ -84,3 +85,19 @@ def test_hidden_detections_equal_missing_ones_and_keep_the_input() -> None:
     assert torch.equal(pose.joints[~hidden.players], joints[~hidden.players])
     assert torch.equal(ball[~hidden.ball], points[~hidden.ball])
     assert torch.equal(joints, before[0]) and torch.equal(points, before[1])
+
+
+def test_detections_missing_already_are_not_counted_as_hidden() -> None:
+    joints, points = torch.zeros(6, 4, 17, 4), torch.zeros(6, 4)
+    joints[:, 0, :, 3] = 1  # player 0: all 17 joints at all times
+    joints[2:4, 2, 5:, 3] = 1  # player 2: 12 joints at times 2 and 3
+    points[[0, 3, 4], 3] = 1
+    hidden = Hidden(torch.zeros(6, 4, dtype=torch.bool), torch.zeros(6).bool())
+    hidden.players[3:, 2] = True
+    hidden.players[5, :] = True
+    hidden.ball[1:4] = True
+    counts = detection_counts(Skeleton(joints, torch.zeros(3, 7)), points, hidden)
+    assert counts == dict(
+        valid_detections=dict(players=[102, 0, 24, 0], ball=3),
+        hidden_detections=dict(players=[17, 0, 12, 0], ball=1),
+    )

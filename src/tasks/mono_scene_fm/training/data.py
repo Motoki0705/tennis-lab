@@ -149,6 +149,7 @@ class Dataset:
     pinned: bool = False
     # Optimizer draws only: three-camera examples, beside those of ``train``.
     meiji_train: tuple[Example, ...] = ()
+    stats: Statistics | None = None
 
     def update_examples(self, cfg: FlowConfig) -> list[Example]:
         """Restrict optimizer draws only. All train rows still define the statistics."""

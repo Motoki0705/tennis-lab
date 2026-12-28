@@ -70,9 +70,16 @@ elif [[ $1 == *-group ]]; then
     done
     python_bin="${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$USER/qwen4-4891}/venv/bin/python"
     if [[ $mode == plan && -x .venv/bin/python ]]; then python_bin=.venv/bin/python; fi
+    # One group reads one teacher directory, named after its version.
     "$python_bin" -B -c 'import json,sys
-runs=json.load(open(sys.argv[1]))["runs"]
-if not all(i.split("@")[0] in runs for i in sys.argv[2:]): sys.exit("Unknown experiment")' "$config" "${names[@]}" || usage
+config,stage,teacher,*items=sys.argv[1:]
+runs=json.load(open(config))["runs"]
+names=[i.split("@")[0] for i in items]
+if not all(n in runs for n in names): sys.exit("Unknown experiment")
+common=teacher if teacher.startswith("m001-common-") else None
+versions={o.get("teacher_version") for n in names for o in (runs[n][3:] or [{}])}
+if stage!="evaluate-group" and versions!={common}: sys.exit("TEACHER is not the teacher_version of every run")' \
+        "$config" "$1" "$2" "${names[@]}" || usage
 else
     for component in "$2" "$3" "$4"; do
         [[ $component =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || usage

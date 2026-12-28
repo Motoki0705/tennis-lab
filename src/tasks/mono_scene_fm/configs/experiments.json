@@ -28,7 +28,8 @@
     "c": {"method": "fm",         "tau": "zero_mix",     "loss": "split",   "projection_weight": 0.5},
     "d": {"method": "diffusion",  "tau": "zero_mix",     "loss": "split",   "projection_weight": 0.5},
     "e": {"method": "regression", "tau": null,           "loss": "split",   "projection_weight": 0.5},
-    "f": {"method": "fm",         "tau": "zero_mix",     "loss": "split",   "projection_weight": 0.0}
+    "f": {"method": "fm",         "tau": "zero_mix",     "loss": "split",   "projection_weight": 0.0},
+    "g": {"method": "fm",         "tau": "zero_logit_mix", "loss": "split", "projection_weight": 0.5}
   },
   "runs": {
     "e003a": ["a", ["q4"], 42],
@@ -113,6 +114,16 @@
     "e031-vjepa-meiji-a": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "meiji_version": "meiji3-fm-v1", "meiji_mix": [3, 1], "updates": 40000}],
     "e031-vjepa-meiji-a-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "meiji_version": "meiji3-fm-v1", "meiji_mix": [3, 1], "updates": 40000}],
     "e031-vjepa-meiji-b": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "meiji_version": "meiji3-fm-v1", "meiji_mix": [2, 1], "updates": 45000}],
-    "e031-vjepa-meiji-b-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "meiji_version": "meiji3-fm-v1", "meiji_mix": [2, 1], "updates": 45000}]
+    "e031-vjepa-meiji-b-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "meiji_version": "meiji3-fm-v1", "meiji_mix": [2, 1], "updates": 45000}],
+    "e033-apair": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "teacher_version": "m001-common-old-v1"}],
+    "e033-apair-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "teacher_version": "m001-common-old-v1"}],
+    "e033-b": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "teacher_version": "m001-common-new-v1"}],
+    "e033-b-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "teacher_version": "m001-common-new-v1"}],
+    "e033-m": ["c", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "detection_dropout": 0.15, "teacher_version": "m001-common-new-v1"}],
+    "e033-m-43": ["c", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "detection_dropout": 0.15, "teacher_version": "m001-common-new-v1"}],
+    "e033-s": ["g", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "teacher_version": "m001-common-new-v1"}],
+    "e033-s-43": ["g", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "teacher_version": "m001-common-new-v1"}],
+    "e033-ms": ["g", ["vjepa"], 42, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "detection_dropout": 0.15, "teacher_version": "m001-common-new-v1"}],
+    "e033-ms-43": ["g", ["vjepa"], 43, {"skeleton": true, "feedback_limit": 4.0, "ball_2d": true, "ball_feedback": true, "ball_ray": true, "fk_weight": 40.0, "detection_dropout": 0.15, "teacher_version": "m001-common-new-v1"}]
   }
 }

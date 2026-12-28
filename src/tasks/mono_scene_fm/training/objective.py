@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+
 import torch
 from torch import Tensor
 from torch.nn import functional as F
@@ -124,6 +126,8 @@ def flow_loss(
     feedback: bool = False,
     hide_video: bool = False,
     hidden: Hidden | None = None,
+    time_rng: random.Random | None = None,
+    monitor: bool = False,
 ) -> dict[str, Tensor]:
     if not isinstance(example, Example):
         raise TypeError("flow_loss requires a 3D teacher")
@@ -133,7 +137,7 @@ def flow_loss(
     truth = example.target().to(device)
     x = stats.normalize(truth)
     eps = path.initial(example.frames, rng)
-    s = path.time(rng)
+    s = path.time(rng, (), time_rng, monitor)
     state, target = path.training_pair(x, eps, s)
     pose, ball_2d = example.pose, example.ball_2d
     if hidden is not None:
@@ -180,6 +184,7 @@ def flow_loss(
     weight = path.mse_weight(s)
     if weight is not None:
         terms = {key: value * weight for key, value in terms.items()}
+    terms["flow_time"] = s
     if not (cfg.temporal_weight or cfg.projection_weight or cfg.fk_weight):
         return terms
     clean = path.estimate(state, prediction, s)

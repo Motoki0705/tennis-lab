@@ -32,6 +32,10 @@ E002 の32万更新は A100 の `s3time`（LSF 4680）で1更新0.078秒、計�
 E013 に個別に加える。[E026](../../../../knowledge/research/4891-qwen4-fm/experiments/E026.md) は Web の更新（`web_version`）を混ぜ、試合の30,000更新を保って計40,000更新とする。
 [E029](../../../../knowledge/research/4891-qwen4-fm/experiments/E029.md) は [E027](../../../../knowledge/research/4891-qwen4-fm/experiments/E027.md) の球の視線（`ball_ray`）と FK 損失を重ね、`-web` の 2 本には Web の更新と床の罰則（`floor_weight`、Web の例だけ）も加える。
 [E030](../../../../knowledge/research/4891-qwen4-fm/experiments/E030.md) は視線のカメラ中心を、視線がコートの中心に最も近づく点に替え（`ball_ray_origin`）、`general` の 2 本では学習だけで 2D の検出を[区間ごとに隠す](occlusion.py)（`detection_dropout`）。隠した時刻も損失に残し、時刻数を `hidden_times` に記録する。
+元から有効だった関節・球の点の数は `valid_detections`、そのうち実際に消えた数は `hidden_detections` に、選手の枠ごとと球に分けて残す。
+E033 は教師の改善とレシピの変更を分けて測る。どれも `e029-vjepa-comb` から[表](../configuration/experiments.py)の項目だけを変え、ほかの違いは読込で拒否する。
+`apair` は旧教師、`b` は改善教師の共通版（`teacher_version`）、`m` は `b` に検出の連続欠測、`s` は `b` に時刻の配分 `zero_logit_mix`、`ms` は両方を加える。
+`train-group` の教師のディレクトリ名は `teacher_version` と同じにする。平均・標準偏差は例から求めず、[Dataset](data.py) の `stats` にある共通の値を全条件で使う。
 既定はすべて無効。選手の空き枠を除外し、映像のない合成例は読み直さず、3D 教師のない例には FK 損失を掛けない。
 
 ## 生成方式
@@ -39,6 +43,9 @@ E013 に個別に加える。[E026](../../../../knowledge/research/4891-qwen4-fm
 [Process](../models/process.py) の s は0が雑音、1が答え。ガウス雑音 ε の FM と diffusion は同じ族で、
 違いは雑音の混ぜ方、予測対象、損失の重み、サンプラーにある。x は標準化した答え。
 `logit_normal` は sigmoid(N(0,1))、`zero_mix` は25%が厳密に0、75%が U(0,1)。
+`zero_logit_mix` は `zero_mix` と同じ乱数で s を引き、0 でない値を確率1/2で sigmoid(N(0,1)) に替える。
+替えるかどうかと正規乱数は、seed と更新番号で決まる専用の CPU の乱数列から毎回同じ数だけ引く。val の損失には替える前の s を使う。
+実際に使った s は学習の各行の `flow_time` に残す（val の行は全例の平均）。3D 教師のある例の速度予測だけに使え、Web や球だけの合成とは組み合わせられない。
 
 - FM は `x_s=(1−s)ε+s x`、目標 `x−ε` の MSE。`x̂=x_s+(1−s)v`。Euler 16歩。
 - diffusion は `x_s=sin(πs/2)x+cos(πs/2)ε`、目標 x の等重み MSE。出力が x̂。

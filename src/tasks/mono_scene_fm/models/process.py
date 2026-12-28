@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import random
 from collections.abc import Callable
 
 import torch
@@ -28,6 +29,17 @@ def ddim_coefficients(step: int, steps: int) -> tuple[float, float]:
     return ratio, math.sin((step + 1) * angle) - ratio * math.sin(step * angle)
 
 
+def exchange_half(s: Tensor, rng: random.Random) -> Tensor:
+    """With probability 1/2, a logit-normal time in place of a positive ``s``."""
+    # Both draws are made in every update. gauss takes two uniforms each time,
+    # normalvariate a number that depends on their values.
+    exchange, z = rng.random() < 0.5, rng.gauss(0.0, 1.0)
+    if not exchange:
+        return s
+    value = min(max(1 / (1 + math.exp(-z)), 2**-24), 1 - 2**-24)
+    return torch.where(s > 0, value, s)
+
+
 class Process:
     def __init__(self, cfg: FlowConfig):
         self.method = cfg.method
@@ -36,7 +48,23 @@ class Process:
         self.noise_sigma_frames = cfg.noise_sigma_frames
         self.steps = 1 if self.method == "regression" else cfg.steps
 
-    def time(self, rng: torch.Generator, shape: tuple[int, ...] = ()) -> Tensor:
+    def time(
+        self,
+        rng: torch.Generator,
+        shape: tuple[int, ...] = (),
+        exchange: random.Random | None = None,
+        monitor: bool = False,
+    ) -> Tensor:
+        """Training with zero_logit_mix needs ``exchange``, the stream of the update.
+
+        ``monitor`` keeps the times of zero_mix there: losses on fixed draws then
+        compare between the two distributions.
+        """
+        mixed = self.distribution == "zero_logit_mix"
+        if (exchange is not None) != (mixed and not monitor):
+            raise ValueError("zero_logit_mix, and nothing else, trains with a stream")
+        if exchange is not None and shape:
+            raise ValueError("The stream of an update gives a single time")
         if self.distribution is None:
             return torch.zeros(shape, device=rng.device)
         if self.distribution == "logit_normal":
@@ -44,8 +72,9 @@ class Process:
         u = torch.rand(shape, generator=rng, device=rng.device)
         if self.distribution == "uniform":
             return u
-        if self.distribution == "zero_mix":
-            return torch.where(u < 0.25, 0.0, ((u - 0.25) / 0.75).clamp_min(2**-24))
+        if self.distribution == "zero_mix" or mixed:
+            s = torch.where(u < 0.25, 0.0, ((u - 0.25) / 0.75).clamp_min(2**-24))
+            return s if exchange is None else exchange_half(s, exchange)
         raise ValueError("Unknown time distribution")
 
     def initial(self, frames: int, rng: torch.Generator) -> Scene:

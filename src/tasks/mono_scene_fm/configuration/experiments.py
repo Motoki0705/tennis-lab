@@ -11,6 +11,34 @@ from .flow import FeatureSpec, FlowConfig
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 
+# E033 separates the teacher from two changes of the recipe. Both seeds of each run
+# are e029-vjepa-comb with these settings and nothing else.
+OLD, NEW = "m001-common-old-v1", "m001-common-new-v1"
+E033: dict[str, dict[str, object]] = {
+    "e033-apair": dict(teacher_version=OLD),
+    "e033-b": dict(teacher_version=NEW),
+    "e033-m": dict(teacher_version=NEW, detection_dropout=0.15),
+    "e033-s": dict(teacher_version=NEW, tau="zero_logit_mix"),
+    "e033-ms": dict(teacher_version=NEW, detection_dropout=0.15, tau="zero_logit_mix"),
+}
+
+
+def check_e033(configs: dict[str, FlowConfig]) -> None:
+    for name, cfg in configs.items():
+        change = E033.get(name.removesuffix("-43"))
+        if change is None:
+            if (
+                name.startswith("e033")
+                or cfg.teacher_version is not None
+                or cfg.tau == "zero_logit_mix"
+            ):
+                raise ValueError("Only the listed E033 runs set these teachers or tau")
+            continue
+        seed = 43 if name.endswith("-43") else 42
+        base = configs["e029-vjepa-comb"].model_dump()
+        if cfg.model_dump() != base | change | dict(seed=seed):
+            raise ValueError(f"{name} must be e029-vjepa-comb with {change}")
+
 
 def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConfig]:
     doc = json_object(path.read_bytes(), "experiments")
@@ -50,6 +78,7 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             "web_version",
             "meiji_version",
             "meiji_mix",
+            "teacher_version",
             "floor_weight",
             "updates",
         }:
@@ -75,8 +104,9 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
             raise ValueError("Unexpected Web or Meiji clips, or extended updates")
         if floor != ("floor_weight" in overrides):
             raise ValueError("Only E029 and E030 Web mixtures must penalize the floor")
-        if general != ("detection_dropout" in overrides):
-            raise ValueError("Only the general E030 runs must hide detections")
+        hides = general or "detection_dropout" in E033.get(name.removesuffix("-43"), {})
+        if hides != ("detection_dropout" in overrides):
+            raise ValueError("Only E030 general and E033 m and ms must hide detections")
         dimensions = doc["sizes"][size] if size is not None else {}
         if size is not None and dimensions.keys() != {"width", "heads", "layers"}:
             raise ValueError("Only model dimensions can change with size")
@@ -92,11 +122,12 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
         )
         if (result[name].train_clips is not None) != (name == "e019-vjepa-half"):
             raise ValueError("Only E019 must select the half training split")
-        rays = ("e027-", "e029-", "e030-", "e031-")
+        rays = ("e027-", "e029-", "e030-", "e031-", "e033-")
         if result[name].ball_ray != name.startswith(rays):
-            raise ValueError("Only E027 and E029 to E031 must enable ball rays")
+            raise ValueError("Only E027, E029 to E031 and E033 must enable ball rays")
         if (result[name].ball_ray_origin == "closest") != name.startswith("e030-"):
             raise ValueError("Only E030 must use the closest point of the ray")
         if result[name].ball_version != BALL_VERSIONS.get(name):
             raise ValueError("Unexpected ball_version for experiment")
+    check_e033(result)
     return result

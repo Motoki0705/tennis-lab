@@ -3,6 +3,8 @@
 import hashlib
 import json
 import math
+import random
+from unittest.mock import Mock
 
 import pytest
 import torch
@@ -28,11 +30,12 @@ def test_nonvisual_recipe_omits_ball_visual(tmp_path, flag) -> None:
 
 def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     all_configs = experiments()
-    assert len(all_configs) == 83
+    assert len(all_configs) == 93
     configs = {
         k: v
         for k, v in all_configs.items()
-        if k[:4] not in {"e020", *(f"e0{n}" for n in (22, 23, 24, 26, 27, 29, 30, 31))}
+        if k[:4]
+        not in {"e020", *(f"e0{n}" for n in (22, 23, 24, 26, 27, 29, 30, 31, 33))}
     }
     assert len(configs) == 65
     previous = {k: v.model_dump(mode="json") for k, v in configs.items()}
@@ -83,7 +86,7 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
     earlier = {
         k: v.model_dump(mode="json")
         for k, v in all_configs.items()
-        if not k.startswith(("e030", "e031"))
+        if not k.startswith(("e030", "e031", "e033"))
     }
     # All 75 settings, recorded before the E030 fields existed.
     assert hashlib.sha256(json.dumps(earlier, sort_keys=True).encode()).hexdigest() == (
@@ -294,6 +297,79 @@ def test_matrix_uses_fixed_recipes_and_seed_replicates() -> None:
             )
 
 
+def test_settings_before_e033_serialize_to_the_same_bytes() -> None:
+    saved = {k: v for k, v in experiments().items() if not k.startswith("e033")}
+    for name in ("fm_d384_l6", "fm_smoke"):
+        raw = (CONFIGS / f"{name}.json").read_bytes()
+        saved[name] = FlowConfig.model_validate_json(raw)
+    assert len(saved) == 85
+    lines = "\n".join(f"{k} {v.model_dump_json()}" for k, v in saved.items())
+    # Computed with 8c6249d93, before teacher_version and zero_logit_mix existed.
+    assert hashlib.sha256(lines.encode()).hexdigest() == (
+        "43bce61ac8f0c91f1b36da6293dd049d7e21ea2afc01f4ec271b7738d39cd123"
+    )
+
+
+OLD, NEW = "m001-common-old-v1", "m001-common-new-v1"
+
+
+@pytest.mark.parametrize(
+    ("run", "change"),
+    [
+        ("apair", dict(teacher_version=OLD)),
+        ("b", dict(teacher_version=NEW)),
+        ("m", dict(teacher_version=NEW, detection_dropout=0.15)),
+        ("s", dict(teacher_version=NEW, tau="zero_logit_mix")),
+        (
+            "ms",
+            dict(teacher_version=NEW, detection_dropout=0.15, tau="zero_logit_mix"),
+        ),
+    ],
+)
+def test_e033_runs_differ_from_e029_only_by_their_changes(run, change) -> None:
+    configs = experiments()
+    for suffix in ("", "-43"):
+        base = configs[f"e029-vjepa-comb{suffix}"]
+        cfg = configs[f"e033-{run}{suffix}"]
+        assert cfg.model_dump() == base.model_dump() | change
+        assert FlowConfig.model_validate_json(cfg.model_dump_json()) == cfg
+
+
+@pytest.mark.parametrize(
+    ("name", "recipe", "settings"),
+    [
+        ("e033-apair", "c", dict(teacher_version=NEW)),
+        ("e033-b", "c", {}),
+        ("e033-b", "g", dict(teacher_version=NEW)),
+        ("e033-b", "c", dict(teacher_version=NEW, detection_dropout=0.15)),
+        ("e033-b", "c", dict(teacher_version=NEW, updates=40000)),
+        ("e033-b", "c", dict(teacher_version=NEW, web_version="web-fixed34-v1")),
+        ("e033-b", "c", dict(teacher_version=NEW, fk_weight=20.0)),
+        ("e033-b", "c", dict(teacher_version=NEW, ball_ray_origin="closest")),
+        ("e033-b-43", "c", dict(teacher_version=NEW)),  # with seed 42
+        ("e033-m", "c", dict(teacher_version=NEW)),
+        ("e033-m", "c", dict(teacher_version=NEW, detection_dropout=0.3)),
+        ("e033-ms", "c", dict(teacher_version=NEW, detection_dropout=0.15)),
+        ("e033-other", "c", dict(teacher_version=NEW)),
+        ("e029-other", "c", dict(teacher_version=NEW)),
+        ("e029-other", "g", {}),
+    ],
+)
+def test_other_teacher_and_recipe_combinations_are_refused(
+    tmp_path, name, recipe, settings
+) -> None:
+    doc = json.loads((CONFIGS / "experiments.json").read_bytes())
+    base = doc["runs"]["e029-vjepa-comb"]
+    doc["runs"] = {
+        "e029-vjepa-comb": base,
+        name: [recipe, base[1], 42, base[3] | settings],
+    }
+    path = tmp_path / "invalid.json"
+    path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError):
+        experiments(path)
+
+
 @pytest.mark.parametrize("name", ["e003c", "e003d", "e003e"])
 def test_endpoints_exact_reconstruction_and_oracle_sampler(name) -> None:
     process = Process(experiments()[name])
@@ -352,6 +428,72 @@ def test_zero_mixture() -> None:
     assert len(positive) / len(t) == pytest.approx(0.75, abs=0.005)
     assert float(positive.mean()) == pytest.approx(0.5, abs=0.005)
     assert positive.max() < 1 and t.min() == 0
+
+
+def test_zero_logit_mix_exchanges_half_of_the_positive_times() -> None:
+    configs = experiments()
+    mixed, zero_mix = Process(configs["e033-s"]), Process(configs["e033-b"])
+    count = 100_000
+    rng, reference = (torch.Generator().manual_seed(42) for _ in range(2))
+    streams = [random.Random(f"fm-time:42:{i}") for i in range(count)]
+    s = torch.stack([mixed.time(rng, exchange=stream) for stream in streams])
+    old = zero_mix.time(reference, (count,))
+    assert s.dtype == torch.float32
+    assert torch.equal(rng.get_state(), reference.get_state())
+
+    def share(low: float, high: float) -> float:
+        return float(((s >= low) & (s <= high)).float().mean())
+
+    # A point mass, and one half each of U(0,1) and sigmoid(N(0,1)) for the rest.
+    assert share(0, 0) == pytest.approx(0.25, abs=0.005)
+    assert share(0.25, 0.75) == pytest.approx(0.4605, abs=0.005)
+    assert share(15 / 16, 1) == pytest.approx(0.0247, abs=0.005)
+    # The first uniform of each stream decides. All other times keep every bit.
+    draws = [random.Random(f"fm-time:42:{i}") for i in range(count)]
+    exchanged = torch.tensor([stream.random() < 0.5 for stream in draws])
+    assert torch.equal(s[~exchanged], old[~exchanged])
+    assert torch.equal(s == 0, old == 0)
+    new = s[exchanged & (old > 0)].double().logit()
+    assert float(new.mean()) == pytest.approx(0, abs=0.02)
+    assert float(new.std()) == pytest.approx(1, abs=0.02)
+    # Streams of neighbouring updates, and a stream and u, are not related.
+    pairs = torch.stack((new[:-1], new[1:], old[exchanged & (old > 0)][1:].double()))
+    assert (torch.corrcoef(pairs) - torch.eye(3)).abs().max() < 0.02
+
+
+def test_time_stream_is_required_reproducible_and_of_fixed_length() -> None:
+    configs = experiments()
+    path, zero_mix = Process(configs["e033-ms"]), Process(configs["e033-m"])
+
+    def rng(seed: int) -> torch.Generator:
+        return torch.Generator().manual_seed(seed)
+
+    old = {seed: float(zero_mix.time(rng(seed))) for seed in range(20)}
+    assert 0 < sum(value == 0 for value in old.values()) < 20
+    for seed, value in old.items():
+        # The stream ends in the same state, whatever u and the coin were.
+        a, b, c = (random.Random("fm-time:42:7") for _ in range(3))
+        s = path.time(rng(seed), exchange=a)
+        assert torch.equal(s, path.time(rng(seed), exchange=b))
+        c.random(), c.random(), c.random()
+        assert a.getstate()[1] == c.getstate()[1]
+        # The losses of val use the times of every other condition.
+        assert float(path.time(rng(seed), monitor=True)) == value
+        assert float(zero_mix.time(rng(seed), monitor=True)) == value
+    positive = next(seed for seed, value in old.items() if value > 0)
+    for z, end in ((-40.0, 2**-24), (40.0, 1 - 2**-24)):
+        fixed = Mock(random=lambda: 0.0, gauss=lambda mean, sd, z=z: z)
+        s = path.time(rng(positive), exchange=fixed)
+        assert s.dtype == torch.float32 and s.item() == end
+    stream = random.Random(0)
+    for process, arguments in (
+        (path, {}),
+        (path, dict(exchange=stream, monitor=True)),
+        (path, dict(exchange=stream, shape=(2,))),
+        (zero_mix, dict(exchange=stream)),
+    ):
+        with pytest.raises(ValueError, match="stream"):
+            process.time(rng(0), **arguments)
 
 
 def test_split_loss_has_one_vote_per_component() -> None:
@@ -602,6 +744,10 @@ def test_new_controls_reject_incompatible_paths() -> None:
         ("e003c", dict(video_dropout=1.0)),
         ("e003c", dict(web_version="web-fixed34-v1")),
         ("e019-vjepa-half", dict(train_clips=("clip_000",) * 22)),
+        ("e029-vjepa-comb-web", dict(tau="zero_logit_mix")),
+        ("e018-vjepa-videodrop", dict(tau="zero_logit_mix")),  # needed by ball_loss
+        ("e017-vjepa-x0", dict(tau="zero_logit_mix")),
+        ("e015-vjepa-diffusion", dict(tau="zero_logit_mix")),
     ):
         with pytest.raises(ValueError):
             FlowConfig.model_validate(configs[name].model_dump() | fields)

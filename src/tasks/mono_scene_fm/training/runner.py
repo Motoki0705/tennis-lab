@@ -25,7 +25,7 @@ from ..models.state import Scene, Statistics
 from ..models.transformer import Velocity
 from .data import Dataset, Example, statistics
 from .objective import flow_loss
-from .occlusion import draw_hidden
+from .occlusion import detection_counts, draw_hidden
 from .prefetch import pinned_prefetch, prefetch
 from .synthetic import BallExample, ball_loss
 from .web_2d import MixedDataset, WebExample, draw_at, validate_web_config, web_loss
@@ -54,6 +54,17 @@ def network(cfg: FlowConfig, device: torch.device) -> Velocity:
         Path("/hpc_share") / os.environ["USER"] if device.type == "cuda" else Path(".")
     )
     return Velocity(cfg, root / "ckpt")
+
+
+def same_statistics(a: Statistics, b: Statistics) -> bool:
+    """Bitwise, on the CPU."""
+
+    def values(stats: Statistics) -> list[Tensor]:
+        rms = () if stats.temporal_rms is None else (stats.temporal_rms,)
+        return [x.cpu() for x in (*stats.mean, *stats.std, *rms)]
+
+    x, y = values(a), values(b)
+    return len(x) == len(y) and all(map(torch.equal, x, y))
 
 
 def restore(
@@ -93,6 +104,8 @@ def restore(
     ):
         raise ValueError("Missing or invalid train temporal RMS")
     stats = Statistics(Scene(*saved["mean"]), Scene(*saved["std"]), rms)
+    if data.stats is not None and not same_statistics(stats, data.stats):
+        raise ValueError("The checkpoint and the dataset have different statistics")
     return model.to(device).eval(), stats.to(device), saved
 
 
@@ -109,7 +122,7 @@ def monitor(
     model.eval()
     rng = torch.Generator(device=device).manual_seed(model.cfg.seed)
     with torch.no_grad():
-        losses = [flow_loss(model, e, stats, rng) for e in examples]
+        losses = [flow_loss(model, e, stats, rng, monitor=True) for e in examples]
     return numbers(
         {key: torch.stack([item[key] for item in losses]).mean() for key in losses[0]}
     )
@@ -193,7 +206,11 @@ class Updater:
         )
         hidden = None
         if cfg.detection_dropout:
-            if isinstance(sample, BallExample):
+            if (
+                isinstance(sample, BallExample)
+                or sample.pose is None
+                or sample.ball_2d is None
+            ):
                 raise ValueError("Detection dropout is for complete scenes")
             hidden = draw_hidden(
                 cfg.detection_dropout,
@@ -201,6 +218,10 @@ class Updater:
                 sample.player_slots or (True,) * 4,
                 random.Random(f"detections:{cfg.seed}:{self.scheduler.last_epoch}"),
             )
+            counts = detection_counts(sample.pose, sample.ball_2d, hidden)
+        time_rng = None
+        if cfg.tau == "zero_logit_mix":
+            time_rng = random.Random(f"fm-time:{cfg.seed}:{self.scheduler.last_epoch}")
         if isinstance(sample, BallExample):
             hide_video = True
             terms = ball_loss(model, sample, self.stats, self.rng, feedback=feedback)
@@ -216,6 +237,7 @@ class Updater:
                 feedback=feedback,
                 hide_video=hide_video,
                 hidden=hidden,
+                time_rng=time_rng,
             )
         terms["total"].backward()
         loss = numbers(terms)
@@ -260,6 +282,7 @@ class Updater:
             row["hidden_times"] = dict(
                 players=hidden.players.sum(0).tolist(), ball=int(hidden.ball.sum())
             )
+            row.update(counts)
         if device.type == "cuda":
             row.update(
                 peak_allocated=torch.cuda.max_memory_allocated(device),
@@ -365,6 +388,8 @@ def train(
         or (not smoke and not data.val)
     ):
         raise ValueError("Configuration and split disagree")
+    if cfg.teacher_version is not None and data.stats is None:
+        raise ValueError("The runs on a common teacher share one set of statistics")
     if isinstance(data, MixedDataset):
         validate_web_config(cfg)
     samples = data.update_examples(cfg)
@@ -377,7 +402,10 @@ def train(
     start = 0
     probe = None
     if resume is None:
-        stats = statistics(data.train, temporal=bool(cfg.temporal_weight)).to(device)
+        stats = data.stats
+        if stats is None:
+            stats = statistics(data.train, temporal=bool(cfg.temporal_weight))
+        stats = stats.to(device)
         model = network(cfg, device).to(device)
         if smoke:
             probe = monitor(model, stats, data.train, device)
