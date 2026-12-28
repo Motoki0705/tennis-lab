@@ -13,10 +13,12 @@ import torch
 
 from src.tasks.mono_scene_fm.ball.audit import TEACHER
 from src.tasks.mono_scene_fm.ball.store import MANIFEST_SHA as BALL_SHA
+from src.tasks.mono_scene_fm.evaluation import common
 from src.tasks.mono_scene_fm.evaluation.body import Motion
 from src.tasks.mono_scene_fm.evaluation.common import (
     CONDITIONS,
     CONTRASTS,
+    MAIN,
     STAGES,
     Run,
     Stores,
@@ -235,6 +237,101 @@ def test_one_teacher_scores_every_condition() -> None:
         report([dict(r, teacher=COMMON_NEW) for r in rows], COVER, "confirmed")
     with pytest.raises(ValueError, match="scored twice"):
         collect([rows[0], rows[0]], "raw", "metrics")
+
+
+def worse_in_the_left_out_view(rows: list[dict], amount: float) -> list[dict]:
+    """The ball of C in clip_002-cam0. The mean of C minus B grows by amount / 22."""
+    return [
+        dict(r, metrics=dict(r["metrics"], ball_m=r["metrics"]["ball_m"] + amount))
+        if (r["condition"], r["clip"], r["camera"]) == ("C", "clip_002", "cam0")
+        else r
+        for r in rows
+    ]
+
+
+@pytest.mark.parametrize(
+    ("amount", "choice", "sign", "checks"),
+    [
+        (0.0, "C", False, []),
+        # C minus B: -0.025 over all views, and still -0.15 without the view
+        (2.75, "B", False, ["ball_mean", "ball_each_seed", "ball_upper_end"]),
+        # +0.05 over all views
+        (4.4, "B", True, ["ball_mean", "ball_each_seed", "ball_upper_end", "raw_ball"]),
+    ],
+)
+def test_the_side_table_shows_a_difference_and_never_decides(
+    monkeypatch, amount, choice, sign, checks
+) -> None:
+    rows = worse_in_the_left_out_view(view_rows(), amount)
+    before = copy.deepcopy(rows)
+    result = report(rows, COVER, "confirmed")
+    side = result["without_view"]
+    assert (side["left_out"], side["views"]) == ("clip_002-cam0", 21)
+    assert side["used_for_decision"] is False and "choice" not in side
+    assert side["checks"] == dict.fromkeys(side["checks"], True)
+    assert len(side["checks"]) == 7
+    assert side["differs"] == dict(ball_sign=sign, checks=checks)
+    assert result["decision"]["choice"] == choice
+    last = lines(result)[-1]
+    assert last.startswith("!!! 食い違い !!!") == bool(checks)
+    assert ("符号が逆" in last) == sign
+    assert all(f"{name} が不合格→合格" in last for name in checks)
+    # Everything else is bit for bit what it is without the side table.
+    assert rows == before
+    monkeypatch.setattr(common, "side_table", lambda *_: None)
+    plain = report(rows, COVER, "confirmed")
+    assert json.dumps(dict(result, without_view=None)) == json.dumps(plain)
+
+
+def test_the_side_table_repeats_the_registered_rules_on_the_other_views() -> None:
+    rng = np.random.default_rng(1)
+    rows = [
+        dict(r, metrics={k: v + rng.normal() for k, v in r["metrics"].items()})
+        for r in view_rows()
+    ]
+    side = report(rows, COVER, "confirmed")["without_view"]
+
+    def rally(teacher: str, condition: str, stage: str, clip: str, key: str) -> float:
+        """Views, then seeds."""
+        seeds = []
+        for seed in (42, 43):
+            want = (teacher, condition, stage, clip, seed)
+            views = [
+                r["metrics"][key]
+                for r in rows
+                if (r["teacher"], r["condition"], r["stage"], r["clip"], r["seed"])
+                == want
+                and (clip, r["camera"]) != ("clip_002", "cam0")
+            ]
+            assert len(views) == (1 if clip == "clip_002" else 2)
+            seeds.append(sum(views) / len(views))
+        return sum(seeds) / 2
+
+    draws = np.random.default_rng(42).integers(0, 11, (10000, 11))
+    for teacher in (COMMON_NEW, COMMON_OLD):
+        for stage in STAGES:
+            found = side["contrasts"][teacher][stage][MAIN]["mean"]
+            for key in ("ball_m", "pelvis_m", "mpjpe_mm"):
+                b, c = (
+                    np.array([rally(teacher, x, stage, clip, key) for clip in CLIPS])
+                    for x in ("B", "C")
+                )
+                assert found[key]["mean"] == pytest.approx((c - b).mean())
+                ends = np.percentile((c - b)[draws].mean(1), [2.5, 97.5])
+                assert found[key]["ci95"] == pytest.approx(ends)
+                table = side["scores"][teacher][stage]
+                assert table["C"]["mean"][key] == pytest.approx(c.mean())
+
+
+def test_the_side_table_needs_the_view_in_every_run_and_a_decision() -> None:
+    rows = view_rows()
+    view = [r for r in rows if (r["clip"], r["camera"]) == ("clip_002", "cam0")]
+    for lost in (view, [r for r in view if (r["condition"], r["seed"]) == ("A", 43)]):
+        with pytest.raises(ValueError, match="without the view clip_002-cam0"):
+            report([r for r in rows if r not in lost], COVER, "confirmed")
+    result = report(rows, COVER, "provisional")
+    assert result["without_view"]["differs"] is None
+    assert "比べられない ['the teachers are provisional']" in lines(result)[-1]
 
 
 class Teacher:
