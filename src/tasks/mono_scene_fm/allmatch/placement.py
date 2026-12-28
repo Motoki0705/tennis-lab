@@ -57,8 +57,8 @@ def copies_directory() -> Path:
 
 
 def staging_bytes(elements: int) -> int:
-    size: int = torch.bfloat16.itemsize
-    return BUFFERS * elements * size
+    size: int = BUFFERS * elements * torch.bfloat16.itemsize
+    return size
 
 
 def stay_on_disk(found: Sequence[Located], limit: int = PLANNED) -> list[int]:
@@ -181,8 +181,8 @@ def place(
         dataset(
             data,
             features,
-            [(view, examples[i]) for i, view in enumerate(views)],
-            [(v, v.example(grid.file)) for v, grid in zip(val, val_grids, strict=True)],
+            [examples[i] for i in range(len(views))],
+            [v.example(grid.file) for v, grid in zip(val, val_grids, strict=True)],
         ),
         None,
         time.monotonic() - start,

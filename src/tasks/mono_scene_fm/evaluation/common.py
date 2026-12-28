@@ -53,6 +53,7 @@ from .metrics import (
     PRIMARY,
     arm_motion,
     avg,
+    ball_axes,
     ball_velocity,
     below_floor,
     distance,
@@ -180,13 +181,13 @@ def gap_lengths(missing: NDArray[np.bool_]) -> NDArray[np.int64]:
 
 
 def ball_groups(e: Example) -> dict[str, NDArray[np.bool_]]:
-    """Times by the detections that the model reads, and by the annotated contacts."""
-    if e.ball_2d is None:
-        raise ValueError("Expected the ball detections of the input")
-    length = gap_lengths(e.ball_2d.numpy()[:, 3] == 0)
-    groups = {"seen": length == 0}
-    for name, (least, most) in GAPS.items():
-        groups[name] = (length >= least) & (most is None or length <= most)
+    """Times by the annotated contacts, and by the detections if the model reads any."""
+    groups = {}
+    if e.ball_2d is not None:
+        length = gap_lengths(e.ball_2d.numpy()[:, 3] == 0)
+        groups["seen"] = length == 0
+        for name, (least, most) in GAPS.items():
+            groups[name] = (length >= least) & (most is None or length <= most)
     t = e.teacher
     for kind in ("shot", "bounce"):
         events = t["event_frame"][t["event_kind"] == kind]
@@ -251,11 +252,13 @@ def measure(e: Example, truth: Motion, prediction: Motion, groups: bool) -> Row:
     ordered = prediction.ordered(row["order"])
     posed = e.teacher["player_smpl_valid"]
     located = e.teacher["player_pelvis_weight"] > 0
+    ball = e.teacher["ball_weight"] > 0
     metrics = dict(
         row["metrics"],
+        **ball_axes(e.camera(), ordered.ball, truth.ball, ball),
         # Also the times that have a position but no pose.
         pelvis_located_m=avg(distance(ordered.pelvis, truth.pelvis)[located]),
-        ball_velocity_mps=ball_velocity(ordered, truth, e.teacher["ball_weight"] > 0),
+        ball_velocity_mps=ball_velocity(ordered, truth, ball),
         arm_motion_mm=arm_motion(ordered, truth, posed),
         below_floor_mm=below_floor(ordered, posed),
         below_floor_teacher_mm=below_floor(truth, posed),

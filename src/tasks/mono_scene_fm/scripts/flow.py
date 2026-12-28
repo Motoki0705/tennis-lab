@@ -266,10 +266,8 @@ def _run(
         source_run=args.run,
     )
     info.update(placement)
-    if cfg.ball_ray and not scored:
+    if cfg.ball_ray:
         info.update(ray_limits(cfg, dataset))
-    for name, part in scored.items():
-        info[f"rays_{name}"] = ray_limits(cfg, part)
     if grouped:
         info["experiment"] = args.config
         if cfg.ball_version == AI_VERSION:

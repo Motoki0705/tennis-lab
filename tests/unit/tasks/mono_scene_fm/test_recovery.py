@@ -13,7 +13,12 @@ import torch
 from src.tasks.mono_scene_fm.skeleton.store import Skeleton
 from src.tasks.mono_scene_fm.training import usage
 from src.tasks.mono_scene_fm.training.data import Example
-from src.tasks.mono_scene_fm.training.recovery import Run, choose_views, compare
+from src.tasks.mono_scene_fm.training.recovery import (
+    VIDEO_RULES,
+    Run,
+    choose_views,
+    compare,
+)
 
 
 def view(
@@ -95,6 +100,54 @@ def test_too_few_clips_or_no_detections_are_refused() -> None:
         choose_views(clips[:7])
     with pytest.raises(ValueError, match="detections"):
         choose_views([*clips[:7], replace(clips[7], ball_2d=None)])
+
+
+def unseen(
+    clip: int,
+    frames: int = 20,
+    *,
+    singles: bool = False,
+    ball: int | None = None,
+    poses: int | None = None,
+) -> Example:
+    """A view of a run without 2D inputs, and its labels before they end."""
+    slots = (True, not singles, True, not singles)
+    weight = np.tile(np.float32(slots), (frames, 1))
+    weight[frames if poses is None else poses :] = 0
+    labelled = np.arange(frames) < (frames if ball is None else ball)
+    return Example(
+        dict(clip=f"clip_{clip:03}", camera="cam0", split="train"),
+        dict(frame=np.arange(frames)),
+        dict(ball_weight=labelled.astype(np.float32), player_weight=weight),
+        torch.empty(0),
+        player_slots=slots,
+    )
+
+
+def test_without_detections_the_views_follow_lengths_players_and_labels() -> None:
+    views = [
+        unseen(1, 90, singles=True),
+        unseen(2, 5, singles=True),
+        unseen(3, 60),
+        unseen(4, 50),
+        unseen(5, 70, singles=True),
+        unseen(6, ball=3),
+        unseen(7, singles=True, ball=5),
+        unseen(8, singles=True, poses=15),  # an empty slot is no missing pose
+        unseen(9, poses=19),
+    ]
+    chosen = choose_views(views, VIDEO_RULES)
+    assert [v.example.name for v in chosen] == [
+        f"clip_{i:03}-cam0" for i in (1, 2, 3, 4, 5, 6, 7, 8)
+    ]
+    assert [v.value for v in chosen] == pytest.approx(
+        [90, 5, 60, 50, 70, 17 / 20, 15 / 20, 5 / 20]
+    )
+    singles = [unseen(i, singles=True) for i in range(9)]
+    with pytest.raises(ValueError, match="No train clip for: longest with two"):
+        choose_views(singles, VIDEO_RULES)
+    with pytest.raises(ValueError, match="chosen by their detections"):
+        choose_views(views)
 
 
 def finished(updates: int = 3) -> Run:

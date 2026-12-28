@@ -126,8 +126,9 @@ class FlowConfig(BaseModel):
     )
 
     # E034: train on match_001 to match_005 and match_007, all with their adopted 3D
-    # teachers. ``features`` names the version of match_001: the others have the same
-    # encoder. None is match_001 alone.
+    # teachers. The model reads one video stream and how many players a side has, but no
+    # 2D detection and no camera. ``features`` names the version of match_001: the others
+    # have the same encoder. None is match_001 alone.
     allmatch_version: Literal["allmatch-fm-v1"] | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
@@ -227,8 +228,7 @@ class FlowConfig(BaseModel):
             raise ValueError("Three-camera clips require detections and one stream")
         if self.allmatch_version is not None and (
             self.purpose != "production"
-            or not self.ball_2d
-            or self.ball_version is not None
+            or self.skeleton  # every other 2D input and the camera come with it
             or len(self.features) != 1
             or self.features[0].backbone != "vjepa21_vitg16"
             or self.temporal_weight
@@ -236,7 +236,7 @@ class FlowConfig(BaseModel):
             or any((self.teacher_version, self.meiji_version, self.web_version))
         ):
             raise ValueError(
-                "All matches need the i935 ball, one V-JEPA stream and no other teacher"
+                "All matches train from one V-JEPA stream alone and no other teacher"
             )
         if self.floor_weight and self.web_version is None:
             raise ValueError("The floor penalty applies to Web clips only")

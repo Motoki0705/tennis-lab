@@ -23,10 +23,12 @@ E033: dict[str, dict[str, object]] = {
 }
 
 
-# E034 trains the recipe of E029 on all matches, once. Its number of updates and the
-# interval of its checkpoints are its own. Nothing else is new.
+# E034 trains on all matches, once, from the video alone: the inputs of E005 with the FK
+# loss that E024 added. Its number of updates and the interval of its checkpoints are its
+# own. Nothing else is new.
 ALLMATCH = "allmatch-fm-v1"
-E034 = "e034-allmatch-b"
+E034 = "e034-allmatch-video"
+VIDEO_ALONE = "e005-vjepa-fm"
 
 
 def check_e034(configs: dict[str, FlowConfig]) -> None:
@@ -38,11 +40,12 @@ def check_e034(configs: dict[str, FlowConfig]) -> None:
     cfg = configs[E034]
     change = dict(
         allmatch_version=ALLMATCH,
+        fk_weight=configs["e029-vjepa-comb"].fk_weight,
         updates=cfg.updates,
         checkpoint_every=cfg.checkpoint_every,
     )
-    if cfg != configs["e029-vjepa-comb"].model_copy(update=change):
-        raise ValueError(f"{E034} must be e029-vjepa-comb on all matches")
+    if cfg != configs[VIDEO_ALONE].model_copy(update=change):
+        raise ValueError(f"{E034} must be {VIDEO_ALONE} with FK on all matches")
 
 
 def check_e033(configs: dict[str, FlowConfig]) -> None:
@@ -149,11 +152,9 @@ def experiments(path: Path = CONFIGS / "experiments.json") -> dict[str, FlowConf
         )
         if (result[name].train_clips is not None) != (name == "e019-vjepa-half"):
             raise ValueError("Only E019 must select the half training split")
-        rays = ("e027-", "e029-", "e030-", "e031-", "e033-", "e034-")
+        rays = ("e027-", "e029-", "e030-", "e031-", "e033-")
         if result[name].ball_ray != name.startswith(rays):
-            raise ValueError(
-                "Only E027, E029 to E031, E033 and E034 must enable ball rays"
-            )
+            raise ValueError("Only E027, E029 to E031 and E033 must enable ball rays")
         if (result[name].ball_ray_origin == "closest") != name.startswith("e030-"):
             raise ValueError("Only E030 must use the closest point of the ray")
         if result[name].ball_version != BALL_VERSIONS.get(name):

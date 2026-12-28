@@ -38,60 +38,63 @@ bash "$entry" submit allmatch people match_002-1of2 [前の run ID]
 あるので対象外。`people-trial` は `cost.json` に、段ごとの単価と 002・003・007 の合計時間の見込みを書く
 （[people_cost.py](people_cost.py)）。
 
-## 骨格・球・教師の版
+球と人物の抽出は、2D検出を入力に使う学習のための入口で、E034 では使わない。
 
-抽出が終わったら、手元で3つの版を作る。どれも `inputs/` の全 795 視点を求め、1つでも欠けていれば
-出力を残さずに止まる。`--only video_000 match_001-clip_066` を付けると、その記録・クリップだけの版になる
-（見るためのもので、学習は始まらない）。
+## 教師の版
+
+E034 のモデルが読むのは映像と、シングルスかダブルスかだけ。選手と球の 2D 検出は、入力にも、教師の並びを決めるのにも使わない。
+版は教師だけで、映像特徴を待たずに手元で作れる。全 795 視点を求め、1つでも欠けていれば出力を残さずに止まる。
+`--only video_000 match_001-clip_066` を付けると、その記録・クリップだけの版になる（見るためのもので、学習は始まらない）。
 
 ```bash
 export OMP_NUM_THREADS=1 PYTHONPATH=.
 A=outputs/mono_scene_fm/allmatch/allmatch-fm-v1/inputs V=outputs/mono_scene_fm/allmatch/<版の名前>
 run() { .venv/bin/python -m "src.tasks.mono_scene_fm.allmatch.$@"; }
-run skeletons --inputs $A --stores <人物の観測>... --aflink ckpt/person_tracking/AFLink_epoch20.pth \
-  --output $V/skeletons
-run balls --inputs $A --meiji3-inputs <meiji3-fm-v1/inputs> --match001 <m001-ball-i935-v1> \
-  --meiji3 <meiji3-fm-v1/balls-i935> --detections <result-files>... --method i935 --output $V/balls-i935
-run balls <同じ引数。--match001 と --meiji3 は a1024 の版> --method a1024 --output $V/balls-a1024
-run teacher --inputs $A --adopted <teacher-20261228-v1/teacher> --skeletons $V/skeletons --output $V/teacher
+run teacher --inputs $A --adopted <teacher-20261228-v1/teacher> --output $V/teacher
 run data $V --inputs $A
 ```
 
-最後の `data` は、映像特徴なしで全視点を読み、試合ごとの時刻数・重みの合計・教師の並べ替えの件数・
-train だけから求めた統計を出す。サーバーでは `allmatch-v1/` の下に `skeletons/`・`balls-i935/`・`teacher/` を置く。
-`balls-a1024/` は採点の post2 だけが読むので、手元に置く。
+`data` は、映像特徴なしで全視点を読み、試合ごとの時刻数・重みの合計・下の並びの件数・train だけから求めた統計を出す。
+サーバーでは `allmatch-v1/teacher/` に置く。
 
-- 骨格（[skeletons.py](skeletons.py)）: 001 の枠は、採用版の校正で割り当て直す。E033 が読む 001 の骨格は変わらない。
-- 前からある特徴と球（[earlier.py](earlier.py)）: 動画の SHA-256、コマ番号、PTS がすべて同じ視点だけを引き継ぐ。
-- 教師（[teacher.py](teacher.py)）: 入力の枠は直さず、教師の側を視点ごとに1つの並びで入力の枠に合わせる。
-  正解を見て名前を合わせる処理なので、件数と名前を `manifest.json` の `slots` に残す。評価用の行には、推定で足した球が入らない。
-- シングルスで出場していない枠は `player_slots` が偽になり、モデルの注意から外れ、損失と評価の重みも0になる。
-  出場していて検出できない枠は `player_slots` が真のままで、関節の有効フラグだけが0になる。
+- 評価用の行には、推定で足した球が入らない。
+- カメラの K/R/t は、投影の損失と、画素の誤差の採点だけに使う。checkpoint の `dataset.model_inputs` に、使う・使わないを残す。
+- 前からある特徴（[earlier.py](earlier.py)）: 動画の SHA-256、コマ番号、PTS がすべて同じ視点だけを引き継ぐ。
 
-### ダブルスの枠の合わせ方
+### 選手の枠
 
-手前の2人、奥の2人のそれぞれで、教師の関節をそのカメラに投影し、入力の2Dとの距離（px）の中央値が小さい並びを選ぶ。
-ただし、もう一方の並びが2倍以上遠い時刻が、比べられる時刻（両方に共通の関節が4つ以上）の 2/3 に満たなければ、
-並べ替えずに元の並びのままにする（`undecided`）。シングルスは、1人しかいない選手を入力の枠に移すだけ。
+モデルは4人を枠 0〜3 に分けて出す。どの枠が誰かは、教師の3D位置とカメラのある側だけで決める。E005 が学習した match_001 の
+教師と同じ決まり（[slot_order](../generate_dataset/players.py)）で、クリップの間は変えない。
 
-| 視点（001・004・005・006） | ダブルス | 並べ替え | 決めずに元のまま | 1人が2枠に入った側 | 途中で相方を映す時刻 | シングルスで枠を移した視点 |
-|---|---:|---:|---:|---:|---:|---:|
-| train 272 | 176 | 1（`match_001-clip_066-cam3`） | 3側 | 3側 | 1,408 / 198,366 | 93 |
-| 001 の val と 006、計 155 | 44 | 0 | 0 | 0 | 19 / 65,545 | 109 |
+1. カメラのある側を手前とする座標で、手前の2人が枠 0・1、奥の2人が枠 2・3。
+2. 組の中では、2人とも姿勢がある最初の時刻に、コートの左（x が小さい）にいた人が先。途中で左右が入れ替わっても、枠は人に付いていく。
+3. シングルスは、手前が枠 0、奥が枠 2。枠 1・3 は空きで、モデルの注意から外れ、損失と評価の重みも0になる。
 
-決めなかった3側は `match_001-clip_035-cam3`・`clip_065-cam3`・`clip_066-cam2` の奥で、どれも1人が2枠に入っている。
-002・003・007 は人物の抽出が終わっていないので、まだ数えていない。**版ができたら、学習を投入する前に**、`slots` の
-`undecided`・`one_person_in_both`・`crossed_times` を見る。ダブルスの 002・003 は特に確かめる。
+採用版の教師は、初めからこの並びになっている。[teacher.py](teacher.py) は並べ替えず、全視点で決まりを計算し直して、1視点でも違えば止まる。
+同じクリップの視点どうしで、枠と人の対応が合うこと（ネットの反対側のカメラでは逆順）も確かめる。
+
+| ダブルス、側ごと | 学習（001〜003） | 001 の val |
+|---|---:|---:|
+| 側の数 | 944 | 88 |
+| 並びを決める時刻の、2人の左右の差の最小 | 1.66 m | 3.14 m |
+| クリップの途中で左右が入れ替わっている時刻 | 25,825 / 271,374（9.5%） | 1,200 / 35,075（3.4%） |
+| そのような時刻が 25% を超える側 | 129 | 4 |
+| 50% を超える側 | 24 | 0 |
+
+- 件数は `manifest.json` の `slots` と、視点ごとの `sides` に残る。25% を超える側も除かない。
+- 損失は枠を固定して計算するので、並びに敏感（標準化の統計も枠ごと）。採点は、側ごとにクリップで1つの並びを選ぶので敏感でない。
+- 左右の入れ替わりに、3D追跡の取り違えが混ざっているかは確かめていない。
 
 ## 学習と評価（E034）
 
-学習は `e034-allmatch-b` の1本だけ。レシピは `e029-vjepa-comb` と同じで、違うのはデータ、更新数（109,000）、checkpoint の間隔
-（2,500 更新、結果には影響しない）。設定の検査は、全試合版のほかの設定を受け付けない。
+学習は `e034-allmatch-video` の1本だけ。[E005](../../../../knowledge/research/4891-qwen4-fm/experiments/E005.md) の `e005-vjepa-fm` と
+違うのは、データと教師、FK の損失（`fk_weight` 40）、更新数（109,000）、checkpoint の間隔（2,500 更新、結果には影響しない）。
+設定の検査は、全試合版のほかの設定を受け付けない。
 
 ```bash
 entry=src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh
-bash "$entry" submit train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-b
-bash "$entry" submit evaluate-group allmatch-v1 1 e034-allmatch-b@<run ID>
+bash "$entry" submit train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-video
+bash "$entry" submit evaluate-group allmatch-v1 1 e034-allmatch-video@<run ID>
 ```
 
 学習は1つのジョブで最後まで行う。制限時間は48時間で、最初の約1時間は特徴 508 GB の照合に使う。
@@ -101,11 +104,12 @@ bash "$entry" submit evaluate-group allmatch-v1 1 e034-allmatch-b@<run ID>
 `train-group` は、特徴を読み終えた後、最初の更新の前に [job.py](job.py) の検査を行う。別のジョブでの計時（`time-group`）はない。
 
 1. 使い捨てのモデルで300更新。初めに、全体・ディスク・RAM・ダブルス・シングルスのそれぞれで最長の例を通す
-   （全体の最長は、メモリを余分に使う feedback のある更新とない更新の両方）。残りは本学習の最初の例を同じ順に読み、計時する。
+   （2回ずつ。1回目は optimizer の状態がまだメモリにない）。残りは本学習の最初の例を同じ順に読み、計時する。
    50更新ごとに、時刻と経過秒を1行出す。
    照合で OS のキャッシュに載ったファイルは、計時の前に外す。
 2. 計時した1更新の時間を、全 640 例の平均の長さに直す。更新数を掛け、val の時間を足したものが学習時間の見積り。
-3. [再開の検査](../training/recovery.py)。短い学習を止めて続け、止めない学習と比べる。
+3. [再開の検査](../training/recovery.py)。短い学習を止めて続け、止めない学習と比べる。使う8視点は、時刻数と教師の
+   欠けだけで決める（最長、最短、ダブルスの最長2、シングルスの最長、球の教師が少ない2、姿勢の教師が少ない1）。
 
 次のどれかなら、学習を始めずに非0で終わる。更新数を自動で変えることはない。
 
@@ -123,7 +127,7 @@ bash "$entry" submit evaluate-group allmatch-v1 1 e034-allmatch-b@<run ID>
 run ID を付けて続ける。検査は省く。
 
 ```bash
-bash "$entry" submit train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-b@<run ID>
+bash "$entry" submit train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-video@<run ID>
 ```
 
 - 元と同じコミットの checkout から投入する。コミット・設定・データの版のどれかが違えば、更新の前に止まる。
@@ -152,29 +156,29 @@ train の特徴は 508 GB で、ジョブの 256 GB に入らない。[placement
 両方の平均は出さない。学習に使った試合の成績も出さない。006 は 004・005・007 と同じ日・同じ場所・同じカメラで撮ったので、
 「未学習の試合」であって「未知の撮影環境」ではない。
 
-採点は、回収したディレクトリを [tables.py](tables.py) に渡して手元の CPU で行う。`weights` は
-[post2](../training/README.md#e033-の共通採点) の `nets.pt`。
+採点は、回収したディレクトリを [tables.py](tables.py) に渡して手元の CPU で行う。
 
 ```bash
 run contacts --inputs $A --match001 data/mono_scene_fm/match001-v1/teacher --events <events-v2> \
   --record <match_006b-v1/record> --output $V/contacts.json
-run tables --run <run>/e034-allmatch-b --root $V --inputs $A --contacts $V/contacts.json --weights "$weights" --output "$dest"
+run tables --run <run>/e034-allmatch-video --root $V --inputs $A --contacts $V/contacts.json --output "$dest"
 ```
 
-- E033 と同じ post2（重み・係数・a1024）に通し、[E033 の採点](../evaluation/common.py)の関数で、補正前と補正後を並べて出す。
-  シングルスの空き枠は、並べ替えにも、手首への球の補正にも使わない。
-- 表は、001 の val、006 の全体、006 の前半（23クリップ・69視点）、追加の14クリップ（42視点）の4つ。前半の映像は球の検出器の学習に
-  使ったが、追加の14クリップは使っていない。読むときの注意は、結果の `notes` に入る。
+- 予測は補正せずに採点する。post2 は 2D 検出を使うので通さない。計算は [E033 の採点](../evaluation/common.py)と同じ関数。
+- 表は、001 の val、006 の全体、006 の前半（23クリップ・69視点）、追加の14クリップ（42視点）の4つ。読むときの注意は、結果の `notes` に入る。
 - どの値にも95%区間が付く。クリップごとに視点を平均し、クリップを1万回再抽出する（E033 の採点と同じ関数、seed 42）。
-- `strata` は球の未検出の長さ・打点とバウンドの前後・手前と奥の内訳、`coverage` は採点した時刻の割合。打点とバウンドは採用版の教師に
+- `strata` は打点とバウンドの前後・手前と奥の内訳、`coverage` は採点した時刻の割合。打点とバウンドは採用版の教師に
   ないので、[contacts.py](contacts.py) が3か所から集める。
-- `names` に、教師と予測を並べ替えた視点と、クリップの途中で人が入れ替わった視点の数が出る。
-- `failures` は、001 の val と 006 の全体のそれぞれで、post2 後の球・骨盤・MPJPE の誤差が最も大きい3視点。視点ごとに誤差の大きい時刻を
+- `names` は、ダブルスで予測の並びを替えて採点した側の数（`sides_reordered`、手前と奥の別は `reordered`）と、教師に近い並びが
+  クリップの途中で替わった回数（`changes_inside`、2人分で数える）。ダブルスがあるのは 001 の val だけ。
+- `failures` は、001 の val と 006 の全体のそれぞれで、球・骨盤・MPJPE の誤差が最も大きい3視点。視点ごとに誤差の大きい時刻を
   3つまで、0.5秒以上離して添える（`frame` はその動画のコマ番号、`time` は30 Hz の配列の位置）。
 
-E029 の保存済みの予測は、参考として 001 の val にだけ並べられる。学習も生成もしない。教師と採点の時刻は同じだが、生成と post2 には
-E029 が使った旧校正のカメラと骨格（`m001-skeleton-v2`）を使うので、差には校正と教師の違いも入る。
+E005 と E029 の保存済みの予測は、参考として 001 の val にだけ並べられる。学習も生成もしない。教師と採点の時刻は同じだが、どちらも
+match_001 だけを旧教師と旧校正で学習したので、差には教師と校正の違いも入る。E029 には [post2](../training/README.md#e033-の共通採点) の
+補正後も並べる。post2 には、E029 が使った旧校正のカメラと骨格（`m001-skeleton-v2`）、a1024 の球（`m001-ball-a1024dp-v1`）、重み `nets.pt` を渡す。
 
 ```bash
-run tables <同じ引数> --reference <E029 の評価>/e029-vjepa-comb <E029 の評価>/e029-vjepa-comb-43 --data data --skeletons <m001-skeleton-v2>
+run tables <同じ引数> --reference <E005 の評価>/e005-vjepa-fm <E029 の評価>/e029-vjepa-comb --data data \
+  --skeletons <m001-skeleton-v2> --balls <m001-ball-a1024dp-v1> --weights "$weights"
 ```

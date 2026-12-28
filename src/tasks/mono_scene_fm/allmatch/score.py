@@ -3,12 +3,12 @@
 match_006 was filmed on the day, at the place and with the cameras of match_004,
 match_005 and match_007. It is an unseen match, not an unseen place.
 
-The labels were put into the slots of the input with the answer in hand, one order per
-view (``teacher``), and ``score`` picks one more for the prediction. The report counts
-both, and the changes of person inside a clip, which no fixed order can repair.
+The model names the two partners of a side by the rule of ``teacher``. The scores do not
+ask it to: ``score`` picks for every side the order that is nearer to the labels, one for
+the whole clip. The report counts the sides that it reordered, and how often the nearer
+order changes inside a clip, which no fixed order can repair.
 
-This runs beside the model and corrects nothing. ``tables`` scores the saved
-predictions before and after post2.
+This runs beside the model and corrects nothing. ``tables`` scores the saved predictions.
 """
 
 from __future__ import annotations
@@ -26,30 +26,38 @@ from ..models.transformer import Velocity
 from ..training.data import Example
 from .data import AllMatch
 
-IDENTITY = [0, 1, 2, 3]
+PAIRS = dict(near=slice(0, 2), far=slice(2, 4))
 
 
 def names(rows: Sequence[Row], records: Mapping[str, Row]) -> Row:
-    """How names were matched. ``rows`` are those of one run and generation seed."""
-    orders: Row = dict(
+    """How names were matched. ``rows`` are those of one run and generation seed.
+
+    Only doubles have a choice. ``changes_inside`` counts a change for both partners, as
+    the metric ``id_switches`` does.
+    """
+    found: Row = dict(
         views=len(rows),
-        labels_reordered=0,
-        labels_moved_in_singles=0,
-        predictions_reordered=0,
+        doubles=0,
+        sides=0,
+        sides_reordered=0,
+        reordered=dict(near=0, far=0),
         views_with_changes_inside=0,
         changes_inside=0.0,
     )
     for row in rows:
-        record = records[f"{row['clip']}-{row['camera']}.npz"]
-        moved = record["order"] != IDENTITY
-        doubles = "decided" in record["sides"]["near"]
         inside = row["metrics"]["id_switches"]
-        orders["labels_reordered"] += moved and doubles
-        orders["labels_moved_in_singles"] += moved and not doubles
-        orders["predictions_reordered"] += row["order"] != IDENTITY
-        orders["views_with_changes_inside"] += inside > 0
-        orders["changes_inside"] += inside
-    return orders
+        doubles = bool(records[f"{row['clip']}-{row['camera']}.npz"]["sides"])
+        moved = {k: row["order"][v] != [*range(4)][v] for k, v in PAIRS.items()}
+        if not doubles and (inside or any(moved.values())):
+            raise ValueError(f"{row['clip']}-{row['camera']}: singles have no partners")
+        found["doubles"] += doubles
+        found["sides"] += 2 * doubles
+        found["sides_reordered"] += sum(moved.values())
+        for side, value in moved.items():
+            found["reordered"][side] += value
+        found["views_with_changes_inside"] += inside > 0
+        found["changes_inside"] += inside
+    return found
 
 
 def evaluate_allmatch(

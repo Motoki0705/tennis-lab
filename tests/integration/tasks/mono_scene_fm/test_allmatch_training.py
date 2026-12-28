@@ -1,7 +1,7 @@
 """All matches from their versions to the updates and the scores, on small files.
 
-The writers and readers are the real ones. Only the pinned SHA-256 values, the detectors
-and the directories of the server are replaced.
+The writers and readers are the real ones. Only the pinned SHA-256 values and the
+directories of the server are replaced.
 """
 
 from __future__ import annotations
@@ -23,12 +23,10 @@ import pytest
 import torch
 
 from src.tasks.mono_scene_fm.allmatch import (
-    balls,
     contacts,
     inputs,
     job,
     placement,
-    skeletons,
     tables,
 )
 from src.tasks.mono_scene_fm.allmatch import data as allmatch
@@ -43,6 +41,7 @@ from src.tasks.mono_scene_fm.ball.store import MANIFEST_SHA as BALL_SHA
 from src.tasks.mono_scene_fm.configuration.experiments import experiments
 from src.tasks.mono_scene_fm.configuration.flow import FeatureSpec, FlowConfig
 from src.tasks.mono_scene_fm.evaluation import common
+from src.tasks.mono_scene_fm.evaluation.report import evaluate
 from src.tasks.mono_scene_fm.features.inputs import INPUT_SHA, Row, VideoInputs
 from src.tasks.mono_scene_fm.features.store import (
     bind_version,
@@ -62,12 +61,15 @@ from src.tasks.mono_scene_fm.training.data import (
     Example,
     statistics,
 )
+from src.tasks.mono_scene_fm.training.objective import flow_loss
 from src.tasks.mono_scene_fm.training.placement import PreparedData, spawn_and_join
 from src.tasks.mono_scene_fm.training.recovery import check_recovery
 from src.tasks.mono_scene_fm.training.runner import (
     LAST,
     MANIFEST,
+    network,
     order_at,
+    restore,
     train,
 )
 from src.tasks.mono_scene_fm.training.timing import time_updates
@@ -107,9 +109,8 @@ CLIPS = [
     ("match_002-clip_005", 1, "train", 4),
     ("match_006-clip_024", 1, "val_match", 6),
 ]
-NAME = "e034-allmatch-b"
-SWAPPED = "match_002-clip_001-cam0"  # the input has the near pair the other way round
-SWAPPED_VAL = "match_001-clip_009-cam0"
+NAME = "e034-allmatch-video"
+VAL = "match_001-clip_009-cam0"
 
 
 def table_of(frames: int, x: float) -> dict[str, Any]:
@@ -133,7 +134,7 @@ def teacher_of(row: Row, table: dict[str, np.ndarray], shift: float) -> dict[str
         slots[[1, 3]] = False
     here: np.ndarray = np.tile(slots, (n, 1))
     places = np.array([[-3.0, -9, 0.9], [2, -7, 0.9], [-2, 8, 0.9], [3, 10, 0.9]])
-    position = places + rng.normal(0, 0.1, (n, 4, 3)) + shift
+    position = places + rng.normal(0, 0.1, (n, 4, 3)) + [shift, 0, 0]
     joints = position[:, :, None] + rng.uniform(-0.5, 0.5, (17, 3))
     six = np.tile(np.array([1, 0, 0, 0, 1, 0], np.float32), (n, 4, 22, 1))
     six += rng.normal(0, 0.05, six.shape).astype(np.float32)
@@ -268,31 +269,9 @@ def write_older(root: Path, rows: list[Row]) -> Earlier:
     return Earlier(match001, MeijiInputs(root / "meiji3", digest=digest))
 
 
-def observed(row: Row, table: dict[str, np.ndarray], adopted: dict[str, Any]) -> Any:
-    """What the tracker would give: the projected people, in the slots of the input."""
-    uv = labels.projected(adopted["player_kp_3d"], table).astype(np.float32) + 0.25
-    order = [0, 1, 2, 3]
-    name = Path(row["file"]).stem
-    if name in (SWAPPED, SWAPPED_VAL):
-        order = [1, 0, 2, 3]
-    if row["players_per_side"] == 1:
-        order = [1, 0, 2, 3]  # the near player stands on the right
-    held = adopted["player_slots"][order]
-    valid = np.repeat(np.tile(held, (row["frames"], 1))[..., None], 17, 2)
-    valid[2] = False  # a time without anybody
-    arrays = dict(
-        frame=table["frame"],
-        rows=np.where(valid[..., 0], 0, -1),
-        uv=np.where(valid[..., None], uv[:, order], 0).astype(np.float32),
-        score=np.where(valid, 0.8, 0).astype(np.float32),
-        valid=valid,
-        player_slots=held,
-    )
-    return arrays, {}
-
-
 def write_world(root: Path, patch: pytest.MonkeyPatch, shift: float = 0.0) -> World:
-    """``shift`` metres move the labels of every view that is not for training."""
+    """``shift`` metres move the labels of every view that is not for training, all of
+    them to one side."""
     (root / "v1/inputs").mkdir(parents=True)
     (root / "adopted").mkdir()
     rows: list[Row] = []
@@ -363,59 +342,10 @@ def write_world(root: Path, patch: pytest.MonkeyPatch, shift: float = 0.0) -> Wo
     for number, (directory, origin, sha) in enumerate(parts):
         write_features(directory, origin, origin.rows, sha, f"commit{number}")
 
-    build_versions(root, source, adopted, rows, patch)
+    teacher = labels.Adopted(root / "adopted", labels.ADOPTED_SHA)
+    labels.build(source, rows, teacher, root / "v1/teacher")
     data = AllMatch(root / "v1", source)
     return World(root, source, earlier, data, adopted)
-
-
-def path_points(row: Row, table: Any) -> Any:
-    """The other method, which only post2 reads: a point at every time."""
-    found = np.tile(np.array([310, 210, 0.7, 1], np.float32), (row["frames"], 1))
-    found[:, 1] += np.arange(row["frames"])
-    return found, {}
-
-
-def build_versions(
-    root: Path,
-    source: AllMatchInputs,
-    adopted: dict[str, dict[str, Any]],
-    rows: list[Row],
-    patch: pytest.MonkeyPatch,
-) -> None:
-    """Skeletons, balls and labels of ``rows``, by the commands that write them."""
-
-    def view(row: Row, *_: object) -> Any:
-        hashes = dict(input=row["sha256"], video=row["media_sha256"])
-        return SimpleNamespace(row=row, hashes=hashes)
-
-    def observe(view: Any, table: Any, checkpoint: Path, **rule: object) -> Any:
-        assert rule["per_side"] == view.row["players_per_side"]
-        single = view.row["match"] in ("match_004", "match_006")
-        assert rule["joining"] == ("image" if single else "ground")
-        return observed(view.row, table, adopted[view.row["file"]])
-
-    def points(row: Row, table: Any) -> Any:
-        found = np.tile(np.array([300, 200, 0.9, 1], np.float32), (row["frames"], 1))
-        found[::3] = 0
-        found[:, 0] += np.where(found[:, 3] > 0, np.arange(row["frames"]), 0)
-        return found, {}
-
-    patch.setattr(skeletons, "observations", view)
-    patch.setattr(skeletons, "observe", observe)
-    target = root / "v1"
-    unused: Any = None
-    skeletons.build(source, rows, unused, [], Path(), target / "skeletons")
-    detections: Any = SimpleNamespace(method="i935", read=points)
-    balls.build(source, rows, detections, target / "balls-i935")
-    path: Any = SimpleNamespace(method="a1024", read=path_points)
-    balls.build(source, rows, path, target / "balls-a1024")
-    labels.build(
-        source,
-        rows,
-        labels.Adopted(root / "adopted", labels.ADOPTED_SHA),
-        skeletons.AllMatchSkeletons(source, target / "skeletons"),
-        target / "teacher",
-    )
 
 
 @pytest.fixture
@@ -533,37 +463,74 @@ def test_labels_slots_and_splits_reach_the_model(world: World) -> None:
         with prepared.worker(CPU) as (data, _):
             assert data.pinned and data.staging is not None
             views = {e.name: e for e in [*data.train, *data.val]}
-            assert [e.name for e in data.val] == [SWAPPED_VAL]
+            assert [e.name for e in data.val] == [VAL]
             assert {e.row["match"] for e in data.train} == {
                 "match_001",
                 "match_002",
                 "match_004",
             }
-            for name, order in (
-                ("match_002-clip_000-cam0", [0, 1, 2, 3]),
-                (SWAPPED, [1, 0, 2, 3]),
-                ("video_000-clip_001-cam2", [1, 0, 2, 3]),
-            ):
+            for name in ("match_002-clip_000-cam0", "video_000-clip_001-cam2"):
                 e, truth = views[name], world.adopted[f"{name}.npz"]
                 assert np.array_equal(
-                    e.teacher["player_position"], truth["player_position"][:, order]
+                    e.teacher["player_position"], truth["player_position"]
                 )
-                assert e.player_slots == tuple(truth["player_slots"][order].tolist())
                 assert e.teacher["ball_weight"].all()  # also the estimated ball
-                assert e.pose is not None
-                assert not e.pose.joints[2, ..., 3].any()  # undetected, not absent
+            assert all(e.pose is None and e.ball_2d is None for e in views.values())
+            doubles = views["match_002-clip_000-cam0"]
             single = views["video_000-clip_001-cam0"]
-            assert single.player_slots == (False, True, True, False)
-            assert not single.weights().players[:, [0, 3]].any()
-            assert not single.pelvis_weight()[:, [0, 3]].any()
-            # Scoring reads no estimated ball. The calibration is the new one.
-            val = views[SWAPPED_VAL]
+            assert doubles.player_slots == (True, True, True, True)
+            assert single.player_slots == (True, False, True, False)
+            assert not single.weights().players[:, [1, 3]].any()
+            assert not single.pelvis_weight()[:, [1, 3]].any()
+            # Scoring reads no estimated ball. The loss projects with the new camera.
+            val = views[VAL]
             assert val.teacher["ball_weight"].tolist() == [1.0] * 7 + [0.0]
-            assert val.pose is not None
             table = world.source.read(val.row)
-            torch.testing.assert_close(
-                val.pose.camera[:, 6].numpy(), table["t"].astype(np.float32)
-            )
+            assert np.array_equal(val.camera().translation, table["t"])
+            # Every checkpoint says what the model is not given.
+            assert data.identity["model_inputs"] == allmatch.MODEL_INPUTS
+            assert {v for k, v in allmatch.MODEL_INPUTS.items() if "2d" in k} == {
+                "not used"
+            }
+
+
+def test_an_empty_slot_and_the_camera_in_the_loss(world: World) -> None:
+    """Labels of nobody change no loss and no gradient. The camera only projects."""
+    with ExitStack() as resources, world.place(resources).worker(CPU) as (data, _):
+        cfg = data.bind(config(dropout=0.0))
+        stats = statistics(data.train)
+        single = next(e for e in data.train if e.row["match"] == "match_004")
+        torch.manual_seed(0)
+        model = network(cfg, CPU)
+        with torch.no_grad():  # a fresh model gives zeros
+            for parameter in model.parameters():
+                parameter.add_(0.05 * torch.randn_like(parameter))
+
+        def losses(example: Example) -> tuple[dict[str, float], list[torch.Tensor]]:
+            model.zero_grad()
+            terms = flow_loss(model, example, stats, torch.Generator().manual_seed(4))
+            terms["total"].backward()
+            grads = [p.grad.clone() for p in model.parameters() if p.grad is not None]
+            return {k: float(v) for k, v in terms.items()}, grads
+
+        def labels_of(slots: list[int]) -> Example:
+            changed = {k: v.copy() for k, v in single.teacher.items()}
+            for key in ("player_position", "root_6d", "body_6d", "player_kp_3d"):
+                changed[key][:, slots] += 0.3
+            for key in ("smpl_betas", "scale"):
+                changed[key][slots] += 0.3
+            return replace(single, teacher=changed)
+
+        expected, grads = losses(single)
+        found, same = losses(labels_of([1, 3]))
+        assert found == expected
+        assert all(torch.equal(a, b) for a, b in zip(grads, same, strict=True))
+        found, _ = losses(labels_of([2]))
+        assert all(found[k] != expected[k] for k in ("pelvis", "root", "body", "fk"))
+        table = single.table | dict(t=single.table["t"] + [0, 0, 5])
+        found, _ = losses(replace(single, table=table))
+        differ = {k for k in expected if found[k] != expected[k]}
+        assert differ == {"projection_ball", "projection_pelvis", "total"}
 
 
 def test_held_out_labels_change_no_statistic(world: World, tmp_path: Path) -> None:
@@ -579,8 +546,8 @@ def test_held_out_labels_change_no_statistic(world: World, tmp_path: Path) -> No
     with pytest.MonkeyPatch.context() as patch:
         other = write_world(tmp_path / "other", patch, shift=50.0)
         assert not np.array_equal(
-            other.adopted[f"{SWAPPED_VAL}.npz"]["ball_3d"],
-            world.adopted[f"{SWAPPED_VAL}.npz"]["ball_3d"],
+            other.adopted[f"{VAL}.npz"]["ball_3d"],
+            world.adopted[f"{VAL}.npz"]["ball_3d"],
         )
         found = moments(other)
     expected = moments(world)
@@ -603,8 +570,6 @@ def without(world: World, name: str) -> None:
 @pytest.mark.parametrize(
     ("harm", "message"),
     [
-        (lambda w: without(w, "v1/skeletons"), "labels of these|1 of 16 views"),
-        (lambda w: without(w, "v1/balls-i935"), "1 of 16 views are missing"),
         (lambda w: without(w, "v1/teacher"), "1 of 16 views are missing"),
         (
             lambda w: without(w, "nfs/allmatch-match_002-vjepa21-g-v1"),
@@ -730,21 +695,24 @@ def test_both_sets_are_scored_apart_with_the_checkpoint_of_training(
         with prepared.worker(CPU) as (data, _):
             cfg = data.bind(config(name))
             train(cfg, data, LocalArtifactStore(tmp_path / "run"), "x", CPU)
-    configs = {n: config(n) for n in (name, "e033-b", "e029-vjepa-comb")}
+    configs = {n: config(n) for n in (name, "e033-b", "e005-vjepa-fm")}
     checkpoints = dict.fromkeys(configs, tmp_path / "run" / LAST)
     evaluation_host(world, tmp_path, monkeypatch, configs, checkpoints)
     flow.main(["evaluate", "configured", "allmatch-v1", name, RUN])
     output = tmp_path / "output"
     summary = json.loads((output / name / "summary.json").read_text())
-    assert summary["rays_match_001"] and summary["rays_match_006"]
+    assert not any(key.startswith("rays") for key in summary)
     assert summary["dataset"]["allmatch_version"] == inputs.VERSION
+    assert summary["dataset"]["model_inputs"] == allmatch.MODEL_INPUTS
     result = summary["result"]
     assert result.keys() == {"match_001", "match_006"}  # and no mean of both
-    names = result["match_001"]["names"]
-    assert (names["views"], names["labels_reordered"]) == (1, 1)
-    assert names["labels_moved_in_singles"] == 0
-    names = result["match_006"]["names"]
-    assert (names["labels_reordered"], names["labels_moved_in_singles"]) == (0, 4)
+    for part, views, sides in (("match_001", 1, 2), ("match_006", 4, 0)):
+        names = result[part]["names"]
+        assert (names["views"], names["sides"]) == (views, sides)
+        rows = json.loads((output / name / part / "seed0.json").read_text())
+        orders = [row["order"] for row in rows["examples"]]
+        moved = sum((o[:2] != [0, 1]) + (o[2:] != [2, 3]) for o in orders)
+        assert names["sides_reordered"] == moved
 
     (output / name).rename(tmp_path / "scored")
     for arguments, message in (
@@ -752,18 +720,18 @@ def test_both_sets_are_scored_apart_with_the_checkpoint_of_training(
         (["evaluate", "configured", "match001-v1", name, RUN], "Runs on all matches"),
         (["evaluate", "configured", "allmatch-v1", name, RUN, "--meiji-val"], "val"),
         (["evaluate", "configured", "allmatch-v1", "e033-b", RUN], "for the run on"),
-        (["evaluate", "configured", "allmatch-v1", "e029-vjepa-comb", RUN], "for the"),
+        (["evaluate", "configured", "allmatch-v1", "e005-vjepa-fm", RUN], "for the"),
     ):
         with pytest.raises(ValueError, match=message):
             flow.main(arguments)
         (output / arguments[3]).rmdir()
 
 
-def saved_by_e029(world: World, output: Path) -> Path:
-    """An evaluation of E029, with its own names, labels and calibration."""
+def saved_earlier(world: World, name: str, output: Path) -> Path:
+    """An evaluation on match_001 alone, with its own names, labels and calibration."""
     first = world.earlier.match001
     (output / "predictions").mkdir(parents=True)
-    rng = np.random.default_rng(29)
+    rng = np.random.default_rng(len(name))
     for row in first.rows:
         if row["split"] == "val":
             n = row["frames"]
@@ -777,17 +745,17 @@ def saved_by_e029(world: World, output: Path) -> Path:
                 scale=np.ones(4, np.float32),
             )
             np.savez(output / "predictions" / row["file"], **scene)  # type: ignore[arg-type]
-    cfg = config("e029-vjepa-comb")
+    cfg = config(name)
     manifest = file_sha256(world.root / "local" / SPEC.version / "manifest.json")
+    versions = dict(skeleton_sha256=common.SKELETON_SHA, ball_sha256=BALL_SHA)
     summary = dict(
-        experiment="e029-vjepa-comb",
+        experiment=name,
         config=cfg.model_dump(),
         dataset=dict(
             teacher_sha256=common.TEACHER,
             inputs_sha256=INPUT_SHA,
-            skeleton_sha256=common.SKELETON_SHA,
-            ball_sha256=BALL_SHA,
             feature_manifest_sha256=manifest,
+            **(versions if cfg.skeleton else {}),
         ),
         generation_weights="ema",
         source_run="old",
@@ -797,14 +765,17 @@ def saved_by_e029(world: World, output: Path) -> Path:
     return output
 
 
-def test_the_run_is_scored_alone_and_beside_saved_predictions_of_e029(
+E005, E029 = "e005-vjepa-fm", "e029-vjepa-comb"
+
+
+def test_the_run_is_scored_alone_and_beside_the_earlier_ones(
     world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """From the checkpoint of E034 to the tables of ``allmatch.tables``."""
     with ExitStack() as resources, world.place(resources).worker(CPU) as (data, _):
         cfg = data.bind(config())
         train(cfg, data, LocalArtifactStore(tmp_path / "run"), "x", CPU)
-    configs = {NAME: config()}
+    configs = {NAME: config(), E005: config(E005)}
     checkpoint = tmp_path / "run" / LAST
     evaluation_host(world, tmp_path, monkeypatch, configs, {NAME: checkpoint})
     flow.main(["evaluate", "configured", "allmatch-v1", NAME, RUN])
@@ -820,26 +791,36 @@ def test_the_run_is_scored_alone_and_beside_saved_predictions_of_e029(
         def __init__(self, *_: object) -> None:
             self.body = body
 
-        def __call__(self, raw: Scene, camera: Any, pose: Any, *rest: Any) -> Any:
-            events.append((camera, pose, *rest))
+        def __call__(self, raw: Scene, camera: Any, pose: Any, detector: Any) -> Any:
+            events.append((camera, pose, detector.tolist()))
             refined = raw._replace(ball=raw.ball + torch.tensor([0.0, 0, 1]))
             return refined, body(refined)
 
+    class First:
+        digest = "sha"
+
+        def __init__(self, *_: object, version: str | None = None) -> None:
+            self.version = version
+
+        def read(self, row: Row, table: Any) -> Any:
+            assert table["t"].tolist() == world.earlier.match001.read(row)["t"].tolist()
+            if self.version is None:
+                return f"first {row['file']}"
+            assert self.version == "m001-ball-a1024dp-v1"
+            return torch.ones(2)
+
     read = labels.AllMatchTeacher.read
 
-    def reading_labels(self: Any, row: Row, *rest: Any) -> Any:
+    def reading_labels(self: Any, row: Row, table: Any) -> Any:
         events.append(row["file"])
-        return read(self, row, *rest)
+        return read(self, row, table)
 
     monkeypatch.setattr(labels.AllMatchTeacher, "read", reading_labels)
-    monkeypatch.setattr(tables, "Post2", Shift)
+    monkeypatch.setattr(tables, "Body", Mock(load=lambda *_: (body, "sha")))
     monkeypatch.setattr(tables, "AllMatchInputs", lambda _: world.source)
     monkeypatch.setattr(tables, "VideoInputs", lambda _: world.earlier.match001)
-    monkeypatch.setattr(
-        tables,
-        "SkeletonStore",
-        lambda *_: SimpleNamespace(read=lambda row, _: f"first {row['file']}"),
-    )
+    monkeypatch.setattr(tables, "SkeletonStore", First)
+    monkeypatch.setattr(tables, "BallStore", First)
     monkeypatch.setattr(tables, "experiments", lambda: configs)
     marks = dict(source="", contacts=[[4.0, "shot"]])
     clips = ("match_001-clip_009", "video_002-clip_000", "match_006-clip_024")
@@ -855,7 +836,7 @@ def test_the_run_is_scored_alone_and_beside_saved_predictions_of_e029(
 
     def score(name: str, *reference: str) -> dict[str, Any]:
         command = ["tables", "--root", str(world.root / "v1"), "--run", str(output)]
-        command += ["--contacts", str(tmp_path / "contacts.json"), "--weights", "w"]
+        command += ["--contacts", str(tmp_path / "contacts.json")]
         command += [*reference, "--output", str(tmp_path / name)]
         monkeypatch.setattr("sys.argv", command)
         tables.main()
@@ -864,16 +845,11 @@ def test_the_run_is_scored_alone_and_beside_saved_predictions_of_e029(
         )
         return result
 
-    alone = score("alone")
-    # A prediction is fixed before the labels of its view are read.
-    assert len(events) == 5 * 2
-    for i in range(0, 10, 2):
-        file = events[i + 1]
-        row = next(r for r in world.source.rows if r["file"] == file)
-        _, _, detector, slots = events[i]
-        assert np.array_equal(detector, path_points(row, None)[0])  # not the input
-        singles = row["match"] == "match_006"
-        assert slots == ((False, True, True, False) if singles else None)
+    # The run alone needs no post2, no skeleton and no ball detection.
+    with monkeypatch.context() as patch:
+        patch.setattr(tables, "Post2", lambda *_: pytest.fail("post2"))
+        alone = score("alone")
+    assert len(events) == 5 and alone["post2_sha256"] is None
     assert {k: v["views"] for k, v in alone["sets"].items()} == {
         "match_001": 1,
         "match_006": 4,
@@ -883,81 +859,129 @@ def test_the_run_is_scored_alone_and_beside_saved_predictions_of_e029(
     assert alone["runs"].keys() == {NAME} and "reference" not in alone["notes"]
     assert alone["runs"][NAME]["examples_seen"] == 25 / 640
 
-    def errors(path: Path, name: str, raised: float) -> Any:
+    def errors(path: Path, name: str, raised: float = 0) -> Any:
         """At the times that the teacher found directly, and nan elsewhere."""
         truth = world.adopted[f"{name}.npz"]
         with np.load(path) as arrays:
             gap = arrays["ball_3d"] + [0, 0, raised] - truth["ball_3d"]
         return np.where(truth["eval_ball"], np.sqrt((gap**2).sum(-1)), np.nan)
 
-    def of_run(name: str, raised: float) -> Any:
+    def of_run(name: str) -> Any:
         part = "match_001" if name.startswith("match_001") else "match_006"
-        return errors(output / part / f"predictions/{name}.npz", name, raised)
+        return errors(output / part / f"predictions/{name}.npz", name)
 
     first = [f"video_002-clip_000-cam{v}" for v in range(3)]
     added = "match_006-clip_024-cam0"
-    for stage, raised in (("raw", 0), ("post2", 1)):
-        found = alone["sets"]["match_006"]["scores"][stage][NAME]["ball_m"]
-        by_clip = [
-            np.mean([np.nanmean(of_run(name, raised)) for name in names])
-            for names in (first, [added])
-        ]
-        assert found["mean"] == pytest.approx(np.mean(by_clip), rel=1e-5)
-        # With two clips, a quarter of the draws holds only one of them.
-        assert found["ci95"] == pytest.approx(sorted(by_clip), rel=1e-5)
-        assert found["rallies"] == 2
-        strata = alone["sets"][tables.ADDED]["strata"][stage][NAME]
-        assert strata["ball_m/shot"]["mean"] is not None
-        assert strata["ball_m/bounce"] == dict(rallies=0, mean=None, ci95=None)
+    found = alone["sets"]["match_006"]["scores"][NAME]["ball_m"]
+    by_clip = [
+        np.mean([np.nanmean(of_run(name)) for name in names])
+        for names in (first, [added])
+    ]
+    assert found["mean"] == pytest.approx(np.mean(by_clip), rel=1e-5)
+    # With two clips, a quarter of the draws holds only one of them.
+    assert found["ci95"] == pytest.approx(sorted(by_clip), rel=1e-5)
+    assert found["rallies"] == 2
+    strata = alone["sets"][tables.ADDED]["strata"][NAME]
+    assert strata["ball_m/shot"]["mean"] is not None
+    assert strata["ball_m/bounce"] == dict(rallies=0, mean=None, ci95=None)
+    assert not any("seen" in key for key in strata)
+    assert alone["sets"]["match_006"]["names"][NAME]["sides"] == 0
+    assert alone["sets"]["match_001"]["names"][NAME]["sides"] == 2
     # The three worst of the four views, with the times where they are worst.
     listed = alone["sets"]["match_006"]["failures"]["ball_m"]
-    after = {name: of_run(name, 1) for name in [*first, added]}
-    worst = sorted(after, key=lambda name: -np.nanmean(after[name]))
+    own = {name: of_run(name) for name in [*first, added]}
+    worst = sorted(own, key=lambda name: -np.nanmean(own[name]))
     assert [f"{v['clip']}-{v['camera']}" for v in listed] == worst[:3]
     for view in listed:
         name = f"{view['clip']}-{view['camera']}"
-        assert view["error"] == pytest.approx(np.nanmean(after[name]), rel=1e-5)
+        assert view["error"] == pytest.approx(np.nanmean(own[name]), rel=1e-5)
         (time_,) = view["times"]  # the whole view is shorter than half a second
-        assert time_["time"] == np.nanargmax(after[name])
+        assert time_["time"] == np.nanargmax(own[name])
         assert time_["frame"] == 2 * time_["time"]
-        assert time_["error"] == pytest.approx(np.nanmax(after[name]), rel=1e-5)
-    assert (tmp_path / "alone/post2" / NAME / f"{added}.npz").exists()
+        assert time_["error"] == pytest.approx(np.nanmax(own[name]), rel=1e-5)
 
-    # The same numbers for the run, and E029 on match_001 at the same times.
+    # The same numbers for the run, and the earlier ones on match_001 at the same times.
     events.clear()
-    e029 = saved_by_e029(world, tmp_path / "e029")
-    options = ("--reference", str(e029), "--data", "data", "--skeletons", "m001")
-    both = score("both", *options)
-    assert len(events) == 5 * 2 + 1
-    (camera, pose, detector, slots) = events[1]
-    assert pose == "first clip_009-cam0.npz" and slots is None
-    assert np.array_equal(detector, events[0][2])
-    # Its own calibration.
-    assert camera.translation.tolist() != events[0][0].translation.tolist()
+    monkeypatch.setattr(tables, "Post2", Shift)
+    earlier = {n: saved_earlier(world, n, tmp_path / n) for n in (E005, E029)}
+    options = ["--reference", *map(str, earlier.values())]
+    for name in ("data", "skeletons", "balls"):
+        options += [f"--{name}", name]
+    with pytest.raises(SystemExit):
+        score("incomplete", *options)
+    both = score("both", *options, "--weights", "w")
+    # Only E029 is corrected: with its own camera, and before the labels are read.
+    assert len(events) == 5 + 1
+    camera, pose, detector = events[0]
+    assert pose == "first clip_009-cam0.npz" and detector == [1.0, 1.0]
+    row = next(r for r in world.earlier.match001.rows if r["split"] == "val")
+    before = world.earlier.match001.read(row)["t"]
+    assert camera.translation.tolist() == before.tolist()
     assert "reference" in both["notes"]
+    corrected = f"{E029} after post2"
     for name, part in both["sets"].items():
-        scores = part["scores"]["post2"]
-        assert scores[NAME] == alone["sets"][name]["scores"]["post2"][NAME]
+        assert part["scores"][NAME] == alone["sets"][name]["scores"][NAME]
         assert part.get("failures") == alone["sets"][name].get("failures")
-        assert (scores.keys() == {NAME}) == (name != "match_001")
+        others = {E005, E029, corrected} if name == "match_001" else set()
+        assert part["scores"].keys() == {NAME} | others
     part = both["sets"]["match_001"]
-    old = np.nanmean(
-        errors(e029 / "predictions/clip_009-cam0.npz", "match_001-clip_009-cam0", 1)
-    )
-    cell = part["scores"]["post2"]["e029-vjepa-comb"]["ball_m"]
-    assert cell["mean"] == pytest.approx(old, rel=1e-5) and cell["ci95"] is None
-    difference = part["differences"]["post2"]["metrics"]
-    gain = difference[f"{NAME} minus e029-vjepa-comb"]["ball_m"]["mean"]
-    assert gain == pytest.approx(
-        np.nanmean(of_run("match_001-clip_009-cam0", 1)) - old, abs=1e-4
-    )
+    for name, item, raised in ((E005, E005, 0), (E029, E029, 0), (E029, corrected, 1)):
+        path = earlier[name] / "predictions/clip_009-cam0.npz"
+        old = np.nanmean(errors(path, VAL, raised))
+        cell = part["scores"][item]["ball_m"]
+        assert cell["mean"] == pytest.approx(old, rel=1e-5) and cell["ci95"] is None
+        gain = part["differences"]["scores"][f"{NAME} minus {item}"]["ball_m"]["mean"]
+        assert gain == pytest.approx(np.nanmean(of_run(VAL)) - old, abs=1e-4)
 
-    # Other features, or a missing view, are refused.
-    doc = json.loads((e029 / "summary.json").read_text())
-    doc["dataset"]["feature_manifest_sha256"] = "0" * 64
-    save_json(doc, e029 / "summary.json")
-    with pytest.raises(ValueError, match="other video features"):
-        score("refused", *options)
+    # Other features, seeds, labels or inputs are refused.
+    for name, field, key, value, message in (
+        (E029, "dataset", "feature_manifest_sha256", "0" * 64, "other video features"),
+        (E005, "dataset", "feature_manifest_sha256", "0" * 64, "other video features"),
+        (E005, "dataset", "teacher_sha256", "0" * 64, "other seed, teacher"),
+        (E005, "dataset", "skeleton_sha256", common.SKELETON_SHA, "other seed"),
+        (E005, "config", "ball_2d", True, "other seed, teacher, inputs"),
+        (E005, "config", "seed", 43, "other seed"),
+    ):
+        path = earlier[name] / "summary.json"
+        good = path.read_text()
+        doc = json.loads(good)
+        doc[field][key] = value
+        save_json(doc, path)
+        with pytest.raises(ValueError, match=message):
+            score("refused", *options, "--weights", "w")
+        path.write_text(good)
+
+
+def test_the_camera_and_the_labels_reach_no_prediction(
+    world: World, tmp_path: Path
+) -> None:
+    """They are in the example for the loss and the scores. The model gets neither."""
+    with ExitStack() as resources, world.place(resources).worker(CPU) as (data, _):
+        cfg = data.bind(config())
+        train(cfg, data, LocalArtifactStore(tmp_path / "run"), "x", CPU)
+        model, stats, _ = restore(tmp_path / "run" / LAST, cfg, data, "x", CPU)
+        (example,) = data.val
+        turned = replace(
+            example,
+            table=example.table | dict(K=2 * example.table["K"], t=np.ones(3) * 30),
+            teacher=example.teacher
+            | {k: example.teacher[k] + 2 for k in ("ball_3d", "player_position")},
+        )
+        directory = tmp_path / "scenes"
+        scenes = []
+        for number, e in enumerate((example, turned)):
+            output = directory / str(number)
+            evaluate(model, stats, [e], mini_body(tmp_path), output, development=True)
+            with np.load(output / f"predictions/{e.name}.npz") as arrays:
+                scenes.append(dict(arrays))
+    assert scenes[0].keys() == scenes[1].keys()
+    for key, value in scenes[0].items():
+        assert np.array_equal(value, scenes[1][key]), key
+    one, other = (
+        json.loads((directory / f"{i}/seed0.json").read_text())["overall"]["mean"]
+        for i in range(2)
+    )
+    assert one["ball_px"] != other["ball_px"]  # the scores do read the camera
 
 
 def job_host(
@@ -1029,9 +1053,7 @@ def test_the_check_leaves_no_trace_in_the_run(
     kinds = ["match_002-clip_000-cam0", "match_002-clip_004-cam0"]
     kinds.append("video_000-clip_001-cam0")
     tried = [row["name"] for row in timing["longest"]]
-    assert tried == kinds * (len(tried) // 3)
-    feedback = {r["feedback"] for r in timing["longest"] if r["name"] == kinds[0]}
-    assert feedback == {False, True}
+    assert tried == 2 * kinds  # the second time with the state of the optimizer
     # Then the first updates of the run, up to the limit of the check.
     log = (output / job.ROWS).read_text().splitlines()
     rows = [json.loads(line) for line in log]
@@ -1276,54 +1298,44 @@ def test_a_stopped_run_goes_on_from_a_checkpoint_that_drive_never_got(
 
 def test_every_version_is_checked_against_its_inputs_and_files(world: World) -> None:
     row = world.source.rows[0]
-    for name in ("skeletons", "balls-i935", "teacher"):
-        root = world.root / "v1" / name
-        file, manifest = root / row["file"], root / "manifest.json"
-        good, doc = file.read_bytes(), manifest.read_text()
-        file.write_bytes(good[:-1] + bytes([good[-1] ^ 1]))
-        with pytest.raises(ValueError, match="SHA-256"):
-            AllMatch(world.root / "v1", world.source).view(row)
-        file.write_bytes(good)
-        manifest.write_text(doc.replace(world.source.manifest_sha, "f" * 64))
-        with pytest.raises(ValueError):
+    root = world.root / "v1/teacher"
+    file, manifest = root / row["file"], root / "manifest.json"
+    good, doc = file.read_bytes(), manifest.read_text()
+    file.write_bytes(good[:-1] + bytes([good[-1] ^ 1]))
+    with pytest.raises(ValueError, match="SHA-256"):
+        AllMatch(world.root / "v1", world.source).view(row)
+    file.write_bytes(good)
+    for old, new in (
+        (world.source.manifest_sha, "f" * 64),
+        (labels.ADOPTED_SHA, "f" * 64),
+        (labels.VERSION, "allmatch-teacher-v1"),  # in the slots of the skeletons
+        (labels.RULE, "another rule"),
+    ):
+        manifest.write_text(doc.replace(old, new))
+        with pytest.raises(ValueError, match="not the labels of these inputs"):
             AllMatch(world.root / "v1", world.source)
-        manifest.write_text(doc)
+    manifest.write_text(doc)
     AllMatch(world.root / "v1", world.source).view(row)
 
 
-def test_ball_points_come_from_the_one_place_that_detected_them(
+def test_a_version_in_other_slots_than_the_rule_gives_is_not_written(
     world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def older(value: float) -> Any:
-        return lambda row, table: torch.full((row["frames"], 4), value)
-
-    found = balls.Detections.__new__(balls.Detections)
-    found.source, found.earlier, found.method = world.source, world.earlier, "i935"
-    found.new = [tmp_path / "job1", tmp_path / "job2"]
-    found.stores = [
-        (world.earlier.match001, older(1)),
-        (world.earlier.meiji3, older(2)),
-    ]
-    for path in found.new:
-        path.mkdir()
-    monkeypatch.setattr(balls, "load_view", lambda *_: "raw")
-    monkeypatch.setattr(balls, "ball_points", lambda *_: np.full((14, 4), 3.0))
-    rows = {r["file"]: r for r in world.source.rows}
-
-    def value(name: str) -> float:
-        row = rows[name]
-        return float(found.read(row, world.source.read(row))[0][0, 0])
-
-    assert value("match_001-clip_000-cam0.npz") == 1
-    assert value("video_002-clip_000-cam1.npz") == 2
-    new = "match_002-clip_000-cam0.npz"
-    with pytest.raises(ValueError, match="detected 0 times"):
-        value(new)
-    (tmp_path / "job1" / new).touch()
-    assert value(new) == 3
-    (tmp_path / "job2" / new).touch()
-    with pytest.raises(ValueError, match="detected 2 times"):
-        value(new)
+    """One view of the adopted version is enough to stop, and nothing is left behind."""
+    file = "match_002-clip_001-cam0.npz"
+    truth = world.adopted[file]
+    order = [1, 0, 2, 3]
+    swapped = truth | dict(player_position=truth["player_position"][:, order])
+    np.savez(world.root / "adopted" / file, **swapped)
+    manifest = world.root / "adopted/manifest.json"
+    doc = json.loads(manifest.read_text())
+    record = next(r for r in doc["examples"] if r["file"] == file)
+    record["sha256"] = file_sha256(world.root / "adopted" / file)
+    save_json(doc, manifest)
+    adopted = labels.Adopted(world.root / "adopted", file_sha256(manifest))
+    with pytest.raises(ValueError, match=f"{file}: the rule gives .*1, 0, 2, 3"):
+        labels.build(world.source, world.source.rows, adopted, tmp_path / "again")
+    assert not (tmp_path / "again").exists()
 
 
 def test_another_film_or_time_is_not_the_same_view(world: World) -> None:
@@ -1351,9 +1363,14 @@ def test_configurations_and_datasets_stay_apart(world: World) -> None:
         prepared = world.place(resources)
         with prepared.worker(CPU) as (data, _):
             assert data.bind(config()).allmatch_version == inputs.VERSION
-            other = config("e033-b")
-            with pytest.raises(ValueError, match="All-match configuration"):
-                data.bind(other)
+            for name, message in (("e033-b", "Skeleton"), (E005, "All-match")):
+                with pytest.raises(ValueError, match=f"{message} configuration"):
+                    data.bind(config(name))
+            # The run has no use for detections, so it refuses a dataset with them.
+            for key, message in (("skeleton", "Skeleton"), ("ball", "Ball")):
+                more = data.identity | {f"{key}_sha256": "a" * 64}
+                with pytest.raises(ValueError, match=f"{message} configuration"):
+                    replace(data, identity=more).bind(config())
             old = replace(data, identity=dict(data.identity))
             del old.identity["allmatch_version"]
             with pytest.raises(ValueError, match="All-match configuration"):

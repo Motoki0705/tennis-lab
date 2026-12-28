@@ -78,30 +78,67 @@ def joints_missing(example: Example) -> float:
     return 1 - float((detections(example)[0][..., 3] > 0).float().mean())
 
 
+def players(example: Example) -> list[bool]:
+    return list(example.player_slots or (True,) * 4)
+
+
+def ball_unlabelled(example: Example) -> float:
+    return 1 - float((example.teacher["ball_weight"] > 0).mean())
+
+
+def poses_unlabelled(example: Example) -> float:
+    posed = example.teacher["player_weight"][:, players(example)] > 0
+    return 1 - float(posed.mean())
+
+
 # Reason, number of views, 1 for the largest value or -1 for the smallest, value.
-RULES: tuple[tuple[str, int, int, Callable[[Example], float]], ...] = (
+# An infinite value is that of a view that the rule cannot take.
+Rules = tuple[tuple[str, int, int, Callable[[Example], float]], ...]
+RULES: Rules = (
     ("longest, times", 1, 1, lambda e: e.frames),
     ("shortest, times", 1, -1, lambda e: e.frames),
     ("fastest ball, median px per time", 2, 1, ball_step),
     ("ball undetected, share of times", 2, 1, ball_missing),
     ("joints undetected, share", 2, 1, joints_missing),
 )
+# Without 2D inputs the gaps are those of the labels. Two views of doubles come before
+# them: the statistics of the short run need a player in every slot, and two bodies there
+# for a spread.
+VIDEO_RULES: Rules = (
+    *RULES[:2],
+    (
+        "longest with two players on a side, times",
+        2,
+        1,
+        lambda e: e.frames if all(players(e)) else -math.inf,
+    ),
+    (
+        "longest with one player on a side, times",
+        1,
+        1,
+        lambda e: -math.inf if all(players(e)) else e.frames,
+    ),
+    ("ball unlabelled, share of times", 2, 1, ball_unlabelled),
+    ("poses unlabelled, share", 1, 1, poses_unlabelled),
+)
 
 
-def choose_views(examples: Sequence[Example]) -> list[View]:
-    """Eight clips by length and detections alone, in the order of the rules.
+def choose_views(examples: Sequence[Example], rules: Rules = RULES) -> list[View]:
+    """Eight clips by length and by gaps in what is given, in the order of the rules.
 
     The first name wins a tie. A clip is taken once.
     """
     left = sorted(examples, key=lambda e: e.name)
     views = []
-    for reason, count, sign, value in RULES:
+    for reason, count, sign, value in rules:
         for _ in range(count):
             if not left:
                 raise ValueError("Expected at least 8 train clips")
             values = [value(e) for e in left]
             i = max(range(len(left)), key=lambda i: sign * values[i])
             best = left[i]
+            if math.isinf(values[i]):
+                raise ValueError(f"No train clip for: {reason}")
             views.append(View(best, reason, values[i]))
             left = [e for e in left if e.row["clip"] != best.row["clip"]]
     return views
@@ -239,7 +276,8 @@ def check_recovery(
 ) -> Row:
     """``directory`` must be temporary. The report says whether the check failed."""
     start = time.monotonic()
-    views = choose_views(data.update_examples(cfg))
+    rules = RULES if cfg.skeleton or cfg.ball_2d else VIDEO_RULES
+    views = choose_views(data.update_examples(cfg), rules)
     names = [view.example.name for view in views]
     # The longest validation view: training reads it from the host files, on top of the
     # memory of an update.

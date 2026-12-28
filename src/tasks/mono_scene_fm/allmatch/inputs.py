@@ -76,6 +76,12 @@ def match_of(clip: str) -> str:
     return RECORDINGS.get(name, name)
 
 
+def occupied(row: Row) -> tuple[bool, bool, bool, bool]:
+    """Near players in slots 0 and 1, far ones in 2 and 3. Singles leave 1 and 3 empty."""
+    second = row["players_per_side"] == 2
+    return True, second, True, second
+
+
 def media(row: Row) -> str:
     return f"media/{row['clip']}/{row['camera']}.mp4"
 

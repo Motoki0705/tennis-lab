@@ -105,7 +105,7 @@ def test_failure_keeps_later_experiments_and_returns_nonzero(
         assert "Failed to publish group.json" in capsys.readouterr().err
 
 
-ALL_MATCHES = "e034-allmatch-b"
+ALL_MATCHES = "e034-allmatch-video"
 RUN = "20261228T015100Z-00ff"
 
 
@@ -690,7 +690,9 @@ def test_compare_skeleton_only_omits_only_inapplicable_controls(tmp_path, monkey
         visual = configs[name].visual
         directory = tmp_path / name
         directory.mkdir()
-        dataset = dict(inputs_sha256="a", teacher_sha256="b", skeleton_sha256="c")
+        dataset: dict[str, str | None] = dict(
+            inputs_sha256="a", teacher_sha256="b", skeleton_sha256="c"
+        )
         summary = dict(
             experiment=name,
             result=dict(development_only=True),

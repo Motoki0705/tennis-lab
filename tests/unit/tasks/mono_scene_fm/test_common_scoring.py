@@ -18,6 +18,7 @@ from src.tasks.mono_scene_fm.evaluation.body import Motion
 from src.tasks.mono_scene_fm.evaluation.common import (
     CONDITIONS,
     CONTRASTS,
+    GAPS,
     MAIN,
     STAGES,
     Run,
@@ -476,6 +477,21 @@ def test_strata_follow_the_natural_gaps_events_and_sides() -> None:
     )
     assert total["ball_m/bounce"]["rallies"] == 0
     assert total["ball_m/bounce"]["excluded_fraction"] is None
+
+
+def test_a_run_without_detections_has_the_same_scores_and_fewer_groups() -> None:
+    e, truth, guess = scene_example()
+    seen, alone = (
+        measure(x, truth, guess, groups=True) for x in (e, replace(e, ball_2d=None))
+    )
+    assert alone["metrics"] == seen["metrics"]
+    # The camera looks along +Y, so an error in height has no depth.
+    assert alone["metrics"]["ball_height_m"] == pytest.approx(np.arange(1, 29).mean())
+    dropped = seen["strata"].keys() - alone["strata"].keys()
+    assert dropped == {f"ball_m/{k}" for k in ("seen", *GAPS)}
+    assert alone["strata"] == {k: seen["strata"][k] for k in alone["strata"]}
+    cover = coverage(replace(e, ball_2d=None))
+    assert cover == {k: v for k, v in coverage(e).items() if k not in dropped}
 
 
 def test_an_empty_slot_is_no_unscored_player() -> None:

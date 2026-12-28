@@ -1,14 +1,16 @@
 """The scores of the run on all matches, from its saved predictions. CPU only.
 
-The predictions of ``evaluate-group allmatch-v1`` are corrected by the post2 of E033 and
-scored with the functions of ``evaluation.common``, before beside after. The labels of a
-view are read once, after every prediction of it is fixed.
+The predictions of ``evaluate-group allmatch-v1`` are scored as they are, with the
+functions of ``evaluation.common``. The model saw the video alone, so nothing that reads
+2D detections comes after it either. The labels of a view are read once, after every
+prediction of it is fixed.
 
 The four sets have tables of their own and are never averaged: the validation views of
 match_001, all of match_006, and its two halves. No match that trained the run is scored.
 
-``--reference`` puts saved predictions of E029 beside the run, on match_001 alone. They
-get the same labels and times. Nothing is trained or generated again.
+``--reference`` puts saved predictions beside the run, on match_001 alone: E005, which
+also saw the video alone, and E029, before and after its post2. They get the same labels
+and times. Nothing is trained or generated again.
 """
 
 from __future__ import annotations
@@ -24,12 +26,13 @@ import numpy as np
 import torch
 
 from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_object
-from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import save_json
 
-from ..configuration.experiments import E034, experiments
+from ..ball.audit import TEACHER
+from ..ball.store import DP_VERSION, BallStore
+from ..configuration.experiments import E034, VIDEO_ALONE, experiments
 from ..evaluation import common
-from ..evaluation.body import Motion
+from ..evaluation.body import Body, Motion
 from ..evaluation.common import (
     STAGES,
     Clips,
@@ -43,27 +46,25 @@ from ..evaluation.common import (
 from ..evaluation.compare import BOOTSTRAP_SEED, REPLICATES, interval95
 from ..evaluation.metrics import PRIMARY, avg, distance
 from ..evaluation.postprocess import load_prediction
-from ..features.inputs import Row, VideoInputs
+from ..features.inputs import INPUT_SHA, Row, VideoInputs
 from ..generate_dataset.dataset import publish
 from ..generate_dataset.inputs import Arrays
-from ..models.transformer import PlayerSlots
 from ..postprocess import Post2
 from ..postprocess.ankles import WEIGHTS_SHA
-from ..skeleton.store import Skeleton, SkeletonStore
+from ..skeleton.store import MANIFEST_SHA as SKELETON_SHA
+from ..skeleton.store import SkeletonStore
 from ..training.data import Example
-from .balls import AllMatchBalls
 from .contacts import Contacts
-from .data import HELD_OUT, AllMatch
+from .data import HELD_OUT, MODEL_INPUTS, AllMatch
 from .earlier import same_film
-from .inputs import RECORDINGS, ROLES, AllMatchInputs, recording_of
+from .inputs import RECORDINGS, ROLES, AllMatchInputs, occupied, recording_of
 from .score import names
-from .skeletons import pose_of
 
 MATCH001 = "match_001"
 FIRST, ADDED = f"{HELD_OUT} first 23 clips", f"{HELD_OUT} added 14 clips"
 SETS = (MATCH001, HELD_OUT, FIRST, ADDED)
-REFERENCES = ("e029-vjepa-comb", "e029-vjepa-comb-43")
-# E034.md fixed the failures to show before the run: after post2, three views each.
+CORRECTED = ("e029-vjepa-comb", "e029-vjepa-comb-43")  # by post2, E005 is not
+# E034.md fixed the failures to show before the run: three views each.
 FAILURES_IN = (MATCH001, HELD_OUT)
 FAILURES = 3  # views of every main error, and times of each of them
 APART = 15  # times of 30 Hz, at least, between two listed ones of an object
@@ -73,19 +74,19 @@ NOTES = dict(
         "未知の撮影環境ではない。"
     ),
     halves=(
-        "match_006 の前半23クリップ（69視点）の映像は、球の検出器（i935・a1024 の重み）の学習に使った。"
-        "追加の14クリップ（42視点）は、検出器の学習にも使っていない。"
+        "match_006 の前半23クリップ（69視点）の映像は、球の検出器の学習に使った。追加の14クリップ"
+        "（42視点）は使っていない。このモデルは球の検出を読まないので、入力には影響しない。"
     ),
     match_001=(
         "match_001 の val は、採用版の教師の eval_* の時刻と校正で採点した。以前の報告の値とは教師と"
         "時刻が違うので、直接には比べない。"
     ),
-    post2=(
-        "post2 の重みは match_001 の train、係数と a1024 を使うことは match_001 の val で決めた。"
+    inputs=(
+        "モデルの入力は映像と、シングルスかダブルスかだけ。2D検出もカメラも読まず、予測は補正せずに採点する。"
     ),
     names=(
-        "選手の名前は、正解を見て視点ごとに1つの並びに合わせてから採点する。並べ替えた数と、クリップの"
-        "途中の入れ替わりは names にある。"
+        "ダブルスでは、正解を見て、側ごとにクリップで1つの並びを選んでから採点する。並べ替えた側の数と、"
+        "近い並びがクリップの途中で替わった回数（2人分で数える）は names にある。"
     ),
     contacts=(
         "打点・バウンドの出どころは、match_001 が人の確認を経た注釈、match_006 の前半が球の3Dからの計算、"
@@ -97,8 +98,9 @@ NOTES = dict(
     ),
 )
 REFERENCE_NOTE = (
-    "E029 は参考。同じ教師・同じ時刻で採点したが、match_001 だけを旧教師と旧校正で学習し、生成と post2 にも"
-    "旧校正のカメラと骨格を使った。差には、データと更新数のほかに、教師と校正の違いも入る。"
+    "E005 と E029 は参考。同じ教師・同じ時刻で採点したが、どちらも match_001 だけを旧教師と旧校正で学習した。"
+    "E005 の入力は同じ映像だけで、FK の損失がない。E029 は選手と球の2D検出とカメラも読み、post2 にも使う。"
+    "post2 の係数はこの val で決めた。差には、データ・更新数・教師・校正の違いが全部入る。"
 )
 
 
@@ -115,32 +117,32 @@ class Run:
         return path
 
 
-@dataclass(frozen=True)
-class Given:
-    """What post2 reads beside a prediction: the inputs that the model was given."""
+class References:
+    """match_001 as the earlier runs saw it: its first calibration and its detections."""
 
-    camera: PinholeCamera
-    pose: Skeleton
-    slots: PlayerSlots | None
-
-
-class FirstInputs:
-    """match_001 with its first calibration, as the runs of E029 read it."""
-
-    def __init__(self, source: VideoInputs, skeletons: Path):
-        self.source = source
+    def __init__(self, source: VideoInputs, skeletons: Path, balls: Path, post: Post2):
+        self.source, self.post = source, post
         self.poses = SkeletonStore(source, skeletons)
+        self.balls = BallStore(source, balls, version=DP_VERSION)
         self.rows = {
             (f"{MATCH001}-{r['clip']}", r["camera"]): r
             for r in source.rows
             if r["split"] == "val"
         }
 
-    def given(self, row: Row, table: Arrays) -> tuple[Row, Given]:
+    def motions(self, run: Run, row: Row, table: Arrays) -> dict[str, Motion]:
+        """The stages of ``run`` for this view, E005 without a correction."""
         old = self.rows[row["clip"], row["camera"]]
-        before = same_film(self.source, old, row, table)
-        camera = Example(old, before, {}, ()).camera()
-        return old, Given(camera, self.poses.read(old, before), None)
+        raw = load_prediction(run.directory / old["file"], old["frames"])
+        found = dict(raw=self.post.body(raw))
+        if run.name != VIDEO_ALONE:
+            before = same_film(self.source, old, row, table)
+            camera = Example(old, before, {}, ()).camera()
+            detector = self.balls.read(old, before).numpy()
+            _, found["post2"] = self.post(
+                raw, camera, self.poses.read(old, before), detector
+            )
+        return found
 
 
 def sets_of(row: Row) -> tuple[str, ...]:
@@ -171,12 +173,11 @@ def read_run(directory: Path, data: AllMatch) -> Run:
         raise ValueError(f"{directory}: other settings than those of {E034}")
     versions = dict(
         inputs_sha256=data.source.manifest_sha,
-        skeleton_sha256=data.skeletons.sha256,
-        ball_sha256=data.balls.sha256,
         teacher_sha256=data.teacher.sha256,
+        model_inputs=MODEL_INPUTS,
     )
     if (
-        any(summary["dataset"][k] != v for k, v in versions.items())
+        any(summary["dataset"].get(k) != v for k, v in versions.items())
         or summary["generation_weights"] != "ema"
     ):
         raise ValueError(f"{directory}: other versions or weights")
@@ -195,21 +196,48 @@ def read_run(directory: Path, data: AllMatch) -> Run:
     return Run(E034, config["seed"], directory, source)
 
 
-def read_reference(directory: Path, run: Run, first: FirstInputs) -> Run:
-    """An evaluation of E029 on the same video features, by the reader of E033."""
+def read_video_alone(directory: Path, summary: Row) -> Run:
+    """E005, whose input versions E029 also had. It read none of their detections."""
+    config, dataset = summary["config"], summary["dataset"]
+    if (
+        config["seed"] != experiments()[VIDEO_ALONE].seed
+        or dataset["inputs_sha256"] != INPUT_SHA
+        or dataset["teacher_sha256"] != TEACHER
+        or config["skeleton"]
+        or config["ball_2d"]
+        or dataset.keys() & {"skeleton_sha256", "ball_sha256"}
+        or summary["generation_weights"] != "ema"
+    ):
+        raise ValueError(f"{directory}: other seed, teacher, inputs or weights")
+    source = dict(
+        experiment=VIDEO_ALONE,
+        features_sha256=dataset["feature_manifest_sha256"],
+        run=summary["source_run"],
+        checkpoint=summary["source_sha256"],
+        config=config,
+    )
+    return Run(VIDEO_ALONE, config["seed"], directory / "predictions", source)
+
+
+def read_reference(directory: Path, run: Run, references: References) -> Run:
+    """An evaluation of E005 or E029 on the same video features."""
     summary = json_object((directory / "summary.json").read_bytes(), "summary")
     name = summary["experiment"]
-    if name not in REFERENCES:
-        raise ValueError(f"Expected one of {REFERENCES}, not {name}")
-    found = common.read_run(directory, {})
+    if name == VIDEO_ALONE:
+        found = read_video_alone(directory, summary)
+    elif name in CORRECTED:
+        old = common.read_run(directory, {})
+        found = Run(name, old.seed, old.predictions, old.source)
+    else:
+        raise ValueError(f"Expected {VIDEO_ALONE} or one of {CORRECTED}, not {name}")
     (version,) = (f["version"] for f in found.source["config"]["features"])
     if (
         found.source["features_sha256"]
         != run.source["features"][version]["manifest_sha256"]
     ):
         raise ValueError(f"{directory}: other video features")
-    require_views(found.predictions, (r["file"] for r in first.rows.values()))
-    return Run(name, found.seed, found.predictions, found.source)
+    require_views(found.directory, (r["file"] for r in references.rows.values()))
+    return found
 
 
 def worst_times(e: Example, truth: Motion, prediction: Motion) -> dict[str, list[Row]]:
@@ -248,43 +276,28 @@ def worst_times(e: Example, truth: Motion, prediction: Motion) -> dict[str, list
 def score_view(
     row: Row,
     run: Run,
-    references: Sequence[Run],
+    earlier: Sequence[Run],
+    references: References | None,
     data: AllMatch,
-    first: FirstInputs | None,
-    corrections: AllMatchBalls,
     contacts: Contacts,
-    post: Post2,
-    output: Path,
+    body: Body,
 ) -> tuple[list[Row], Row]:
     if row["split"] != "val":
         raise ValueError("Only views that train nothing are scored")
     table = data.source.read(row)
-    pose, slots = pose_of(data.skeletons.arrays(row, table), table)
-    # Doubles take the path of E033, which knows no slots.
-    occupied = None if all(slots) else slots
-    own = Given(Example(row, table, {}, ()).camera(), pose, occupied)
-    given = [(run, run.prediction(row), own)]
-    if first is not None and row["match"] == MATCH001:
-        old, before = first.given(row, table)
-        given += [(r, r.directory / old["file"], before) for r in references]
-    detector = corrections.read(row, table).numpy()
-    fixed: list[tuple[Run, dict[str, Motion]]] = []
-    for scored, path, read in given:
-        raw = load_prediction(path, row["frames"])
-        refined, motion = post(raw, read.camera, read.pose, detector, read.slots)
-        np.savez(output / scored.name / row["file"], **refined.arrays())
-        fixed.append((scored, dict(raw=post.body(raw), post2=motion)))
+    raw = load_prediction(run.prediction(row), row["frames"])
+    fixed = [(run, dict(raw=body(raw)))]
+    if references is not None and row["match"] == MATCH001:
+        fixed += [(old, references.motions(old, row, table)) for old in earlier]
 
     # The labels are read only after every prediction has been fixed.
-    labels = data.teacher.read(row, table, slots) | contacts.arrays(row["clip"])
-    points = data.balls.read(row, table)
-    e = Example(row, table, labels, (), ball_2d=points, player_slots=slots)
-    truth = post.body(e.target())
+    labels = data.teacher.read(row, table) | contacts.arrays(row["clip"])
+    e = Example(row, table, labels, (), player_slots=occupied(row))
+    truth = body(e.target())
     rows = []
     for scored, stages in fixed:
-        for stage in STAGES:
-            found = measure(e, truth, stages[stage], groups=True)
-            ordered = stages[stage].ordered(found["order"])
+        for stage, motion in stages.items():
+            found = measure(e, truth, motion, groups=True)
             rows.append(
                 dict(
                     teacher_sha256=data.teacher.sha256,
@@ -292,7 +305,7 @@ def score_view(
                     seed=scored.seed,
                     stage=stage,
                     **found,
-                    worst=worst_times(e, truth, ordered),
+                    worst=worst_times(e, truth, motion.ordered(found["order"])),
                 )
             )
     return rows, dict(clip=row["clip"], groups=coverage(e))
@@ -310,32 +323,37 @@ def over_clips(clips: Clips) -> Row:
     return result
 
 
+def label(condition: str, stage: str) -> str:
+    return condition if stage == "raw" else f"{condition} after {stage}"
+
+
 def table(rows: list[Row], cover: list[Row], records: Mapping[str, Row]) -> Row:
     """All numbers of one set."""
-    result: Row = dict(coverage=summed(cover), scores={}, strata={}, differences={})
-    for stage in STAGES:
-        for field, key in (("metrics", "scores"), ("strata", "strata")):
-            runs = {
-                name: clips
-                for name, by_seed in collect(rows, stage, field).items()
-                for clips in by_seed.values()
-            }
-            result[key][stage] = {n: over_clips(clips) for n, clips in runs.items()}
-            result["differences"].setdefault(stage, {})[field] = {
-                f"{E034} minus {name}": over_rallies(runs[E034], clips)
-                for name, clips in runs.items()
-                if name != E034
-            }
+    result: Row = dict(coverage=summed(cover), differences={})
+    for field, key in (("metrics", "scores"), ("strata", "strata")):
+        runs = {
+            label(name, stage): clips
+            for stage in STAGES
+            if any(r["stage"] == stage for r in rows)
+            for name, by_seed in collect(rows, stage, field).items()
+            for clips in by_seed.values()
+        }
+        result[key] = {name: over_clips(clips) for name, clips in runs.items()}
+        result["differences"][key] = {
+            f"{E034} minus {name}": over_rallies(runs[E034], clips)
+            for name, clips in runs.items()
+            if name != E034
+        }
     groups: dict[str, list[Row]] = defaultdict(list)
     for row in rows:
-        groups[f"{row['condition']} {row['stage']}"].append(row)
+        groups[label(row["condition"], row["stage"])].append(row)
     result["names"] = {name: names(own, records) for name, own in groups.items()}
     return result
 
 
 def failures(rows: Iterable[Row]) -> dict[str, list[Row]]:
-    """The views with the largest main errors of the run after post2, the largest first."""
-    own = [r for r in rows if (r["condition"], r["stage"]) == (E034, "post2")]
+    """The views with the largest main errors of the run, the largest first."""
+    own = [r for r in rows if r["condition"] == E034]
     result = {}
     for metric in PRIMARY:
         scored = [r for r in own if r["metrics"][metric] is not None]
@@ -380,7 +398,7 @@ def report(
 
 
 def lines(result: Row) -> list[str]:
-    """The main errors with their intervals, before beside after post2, and failures."""
+    """The main errors with their intervals, the reordered sides and the failures."""
 
     def number(cell: Row) -> str:
         if cell["mean"] is None:
@@ -389,28 +407,25 @@ def lines(result: Row) -> list[str]:
         text = f"{cell['mean']:.3f}"
         return text if span is None else f"{text} [{span[0]:.3f}, {span[1]:.3f}]"
 
-    def beside(stages: Mapping[str, Row]) -> str:
-        return " | ".join(
-            f"{stage} {', '.join(number(cells[k]) for k in PRIMARY)}"
-            for stage, cells in stages.items()
-        )
-
     text = [", ".join(PRIMARY)]
     for name, found in result["sets"].items():
         text.append(f"{name}: {found['views']} views")
-        for run in found["scores"]["raw"]:
-            stages = {s: found["scores"][s][run] for s in STAGES}
-            text.append(f"  {run}: {beside(stages)}")
-        for item in found["differences"]["raw"]["metrics"]:
-            stages = {s: found["differences"][s]["metrics"][item] for s in STAGES}
-            text.append(f"  {item}: {beside(stages)}")
+        for item, cells in (found["scores"] | found["differences"]["scores"]).items():
+            text.append(f"  {item}: {', '.join(number(cells[k]) for k in PRIMARY)}")
+        for item, own in found["names"].items():
+            if own["sides"]:
+                text.append(
+                    f"  sides reordered, {item}: {own['sides_reordered']} of "
+                    f"{own['sides']} (near {own['reordered']['near']}, "
+                    f"far {own['reordered']['far']})"
+                )
         for metric, listed in found.get("failures", {}).items():
             for view in listed:
                 times = ", ".join(
                     f"{t['error']:.3f} at frame {t['frame']}" for t in view["times"]
                 )
                 text.append(
-                    f"  largest {metric} after post2: {view['clip']}-{view['camera']} "
+                    f"  largest {metric}: {view['clip']}-{view['camera']} "
                     f"{view['error']:.3f} ({times})"
                 )
     return [*text, *result["notes"].values()]
@@ -422,54 +437,49 @@ def main() -> None:
     parser.add_argument("--root", type=Path, required=True, help="the versions")
     parser.add_argument("--inputs", type=Path, help="if they are not under ROOT")
     parser.add_argument("--contacts", type=Path, required=True)
-    parser.add_argument("--weights", type=Path, required=True, help="ankles of post2")
     parser.add_argument("--ckpt", type=Path, default=Path("ckpt"))
     parser.add_argument(
-        "--reference", type=Path, nargs="+", default=[], help="evaluations of E029"
+        "--reference", type=Path, nargs="+", help="evaluations of E005 and E029"
     )
-    parser.add_argument("--data", type=Path, help="with --reference: its inputs")
-    parser.add_argument("--skeletons", type=Path, help="with --reference: m001 v2")
+    for name, text in dict(
+        data="the inputs of match_001",
+        skeletons="m001-skeleton-v2",
+        balls=DP_VERSION,
+        weights="ankles of post2",
+    ).items():
+        parser.add_argument(f"--{name}", type=Path, help=f"with --reference: {text}")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if (
-        len({bool(args.reference), args.data is not None, args.skeletons is not None})
-        > 1
-    ):
-        parser.error("--reference, --data and --skeletons belong together")
+    together = (args.reference, args.data, args.skeletons, args.balls, args.weights)
+    if len({value is None for value in together}) > 1:
+        parser.error(
+            "--reference, --data, --skeletons, --balls and --weights belong together"
+        )
     torch.set_num_threads(1)
     source = AllMatchInputs(args.inputs or args.root / "inputs")
     data = AllMatch(args.root, source)
-    corrections = AllMatchBalls(source, args.root / "balls-a1024", "a1024")
     contacts = Contacts(args.contacts, source)
     run = read_run(args.run, data)
-    first, references = None, []
+    references, earlier = None, []
     if args.reference:
-        first = FirstInputs(VideoInputs(args.data), args.skeletons)
-        references = [read_reference(d, run, first) for d in args.reference]
-    runs = [run, *references]
+        post = Post2(args.ckpt, args.weights)
+        references = References(
+            VideoInputs(args.data), args.skeletons, args.balls, post
+        )
+        earlier = [read_reference(d, run, references) for d in args.reference]
+        body, body_sha256 = post.body, post.body_sha256
+    else:
+        body, body_sha256 = Body.load(args.ckpt, torch.device("cpu"))
+    runs = [run, *earlier]
     if len({r.name for r in runs}) != len(runs):
         raise ValueError("Expected distinct runs")
     views = {r["file"]: r for rows in data.scored_rows().values() for r in rows}
-    missing = views.keys() - corrections.records.keys()
-    if missing:
-        raise ValueError(f"No a1024 points for {len(missing)} of {len(views)} views")
-    post = Post2(args.ckpt, args.weights)
     rows: list[Row] = []
     cover: dict[str, Row] = {}
     with publish(args.output) as directory:
-        for item in runs:
-            (directory / "post2" / item.name).mkdir(parents=True)
         for file, row in views.items():
             found, cover[file] = score_view(
-                row,
-                run,
-                references,
-                data,
-                first,
-                corrections,
-                contacts,
-                post,
-                directory / "post2",
+                row, run, earlier, references, data, contacts, body
             )
             rows.extend(found)
             print(file, flush=True)
@@ -485,16 +495,19 @@ def main() -> None:
                 r.name: {
                     p.name: file_sha256(p) for p in sorted(r.directory.glob("*.npz"))
                 }
-                for r in references
+                for r in earlier
             },
             inputs_sha256=source.manifest_sha,
-            skeleton_sha256=data.skeletons.sha256,
-            ball_sha256=data.balls.sha256,
-            correction_sha256=corrections.sha256,
             teacher_sha256=data.teacher.sha256,
             contacts_sha256=contacts.sha256,
-            weights_sha256=WEIGHTS_SHA,
-            body_sha256=post.body_sha256,
+            post2_sha256=None
+            if references is None
+            else dict(
+                weights=WEIGHTS_SHA,
+                balls=references.balls.digest,
+                skeletons=SKELETON_SHA,
+            ),
+            body_sha256=body_sha256,
             code_sha256=file_sha256(Path(__file__)),
             **report(rows, cover, views, data.teacher.records),
         )

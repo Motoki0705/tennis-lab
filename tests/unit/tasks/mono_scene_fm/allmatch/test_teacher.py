@@ -1,4 +1,4 @@
-"""Adopted labels in the slots of the input: which order, which weights, which rows."""
+"""The adopted labels as the run reads them: which slots, which weights, which rows."""
 
 from __future__ import annotations
 
@@ -10,17 +10,17 @@ import pytest
 
 from src.tasks.mono_scene_fm.allmatch.teacher import (
     ADOPTED,
+    USED,
     Adopted,
-    in_input_slots,
-    slot_order,
+    SamePeople,
+    as_used,
+    check_slots,
     summary,
 )
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.io import save_json
 
 F = 30
-# Pixels of four people who stand still. The near pair is far apart, the far pair not.
-PLACES = np.array([[100.0, 300], [500, 320], [300, 100], [330, 105]])
 TABLE = dict(
     K=np.diag([1.0, 1, 1]),
     R=np.eye(3),
@@ -28,41 +28,39 @@ TABLE = dict(
     frame=np.arange(F) * 2,
     pts=np.arange(F) * 2002,
 )
-DOUBLES = dict(file="match_002-clip_000-cam1.npz", players_per_side=2)
-SINGLES = dict(file="video_000-clip_001-cam1.npz", players_per_side=1)
-
-
-def people(places: np.ndarray) -> np.ndarray:
-    """[time, person, joint, 2]: 17 joints below each other, two pixels apart."""
-    joints = places[:, None] + np.arange(17)[:, None] * np.array([0, 2.0])
-    return np.tile(joints, (F, 1, 1, 1))
+DOUBLES = dict(
+    file="match_002-clip_000-cam1.npz", clip="match_002-clip_000", players_per_side=2
+)
+SINGLES = dict(
+    file="video_000-clip_001-cam1.npz", clip="video_000-clip_001", players_per_side=1
+)
+# Near pair, then far pair. Of each pair the first stands farther to the left.
+PLACES = np.array([[-3.0, -9, 1], [2, -7, 1], [-2, 8, 1], [3, 10, 1]], np.float32)
 
 
 def labels(slots: tuple[bool, ...] = (True,) * 4) -> dict[str, Any]:
-    """Person i stands at x = 10 i in every array that names a person."""
+    """Four people who stand still, the last times of the ball estimated."""
     here = np.tile(np.array(slots), (F, 1))
-    number: np.ndarray = np.arange(4, dtype=np.float32)
-    uv = people(PLACES)
     estimated: np.ndarray = np.arange(F) >= F - 4
     return dict(
         frame=TABLE["frame"],
         cam0_frame=np.arange(F, dtype=float),
         pts=TABLE["pts"],
         player_slots=np.array(slots),
-        player_position=np.tile(number[:, None] * 10, (F, 1, 3)),
-        root_6d=np.tile(number[:, None], (F, 1, 6)),
-        body_6d=np.tile(number[:, None, None], (F, 1, 21, 6)),
+        player_position=np.where(here[..., None], PLACES, 0),
+        root_6d=np.zeros((F, 4, 6), np.float32),
+        body_6d=np.zeros((F, 4, 21, 6), np.float32),
         player_smpl_valid=here,
         player_weight=here.astype(np.float32),
         player_pelvis_weight=here.astype(np.float32),
         player_position_smoothed=np.zeros((F, 4), bool),
-        player_kp_3d=np.concatenate((uv, np.ones((F, 4, 17, 1))), -1),
+        player_kp_3d=np.zeros((F, 4, 17, 3), np.float32),
         player_kp_3d_vis=np.repeat(here[..., None], 17, 2),
-        smpl_betas=np.tile(number[:, None], (1, 10)),
-        scale=1 + number,
+        smpl_betas=np.zeros((4, 10), np.float32),
+        scale=np.ones(4, np.float32),
         body_camera=np.arange(4, dtype=np.int8),
         body_camera_matches=np.arange(4) == 1,
-        player_track_ids=np.arange(4) + 20,
+        player_track_ids=np.where(slots, np.arange(4) + 20, -1),
         ball_3d=np.zeros((F, 3), np.float32),
         ball_weight=np.ones(F, np.float32),
         ball_in_play=np.ones(F, bool),
@@ -76,90 +74,85 @@ def labels(slots: tuple[bool, ...] = (True,) * 4) -> dict[str, Any]:
     )
 
 
-def seen(shown: np.ndarray, slots: tuple[bool, ...] = (True,) * 4) -> dict[str, Any]:
-    """The 2D input. ``shown[time, slot]`` is the person that the slot follows."""
-    uv = people(PLACES)[np.arange(F)[:, None], shown] + 0.5
-    here = np.array(slots)
-    return dict(
-        uv=np.where(here[:, None, None], uv, 0),
-        valid=np.repeat(np.tile(here, (F, 1))[..., None], 17, 2),
-        player_slots=here,
+def test_partners_keep_their_slots_when_they_change_places() -> None:
+    """The first common pose decides, not where they stand for most of the clip."""
+    adopted = labels()
+    adopted["player_smpl_valid"][:2, 0] = False  # so the third time decides
+    adopted["player_position"][:2, 0, 0] = 9
+    adopted["player_position"][5:, :2, 0] = [4, -4]
+    sides = check_slots(DOUBLES, adopted)
+    assert sides["near"] == dict(
+        first_time=2, first_gap_m=5.0, shared_times=F - 2, changed_times=F - 5
     )
-
-
-def test_the_whole_clip_gets_the_nearer_order_and_the_input_stays() -> None:
-    shown = np.tile([1, 0, 2, 3], (F, 1))
-    shown[:3, :2] = [0, 1]  # a change of person inside the clip
-    pose = seen(shown)
-    before = {k: v.copy() for k, v in pose.items()}
-    order, sides = slot_order(DOUBLES, pose, labels(), TABLE)
-    assert order == [1, 0, 2, 3]
-    assert sides["near"]["decided"] and sides["near"]["swapped_px"] < 1
-    assert sides["near"]["agreeing_times"] == pytest.approx(0.9)
-    assert (sides["near"]["crossed_times"], sides["far"]["crossed_times"]) == (6, 0)
-    assert all(np.array_equal(before[k], v) for k, v in pose.items())
-    result = in_input_slots(labels(), order, scoring=False)
-    assert result["player_position"][0, :, 0].tolist() == [10, 0, 20, 30]
-    assert result["body_6d"][-1, :, 20, 5].tolist() == [1, 0, 2, 3]
-    assert result["player_track_ids"].tolist() == [21, 20, 22, 23]
-    assert result["scale"].tolist() == [2, 1, 3, 4]
-    assert result["body_camera_matches"].tolist() == [True, False, False, False]
-    assert not any(key.startswith("player_axis") for key in result)
-
-
-def test_a_view_that_does_not_agree_keeps_the_order_and_is_named() -> None:
-    # Both far slots follow person 2, as when one track is split into two players.
-    shown = np.tile([0, 1, 2, 2], (F, 1))
-    pose = seen(shown)
-    pose["valid"][: F // 2, 3] = pose["valid"][F // 2 + 4 :, 2] = False
-    order, sides = slot_order(DOUBLES, pose, labels(), TABLE)
-    assert order == [0, 1, 2, 3]
-    assert not sides["far"]["decided"] and sides["far"]["one_person_in_both"]
-    assert sides["near"]["decided"] and not sides["near"]["one_person_in_both"]
-    # Nothing to compare is no reason to swap either.
-    pose["valid"][:] = False
-    order, nothing = slot_order(DOUBLES, pose, labels(), TABLE)
-    assert order == [0, 1, 2, 3] and nothing["near"]["shared_times"] == 0
-    assert not nothing["near"]["decided"]
-    single = slot_order(
-        SINGLES,
-        seen(np.tile(np.arange(4), (F, 1)), (True, False, True, False)),
-        labels((True, False, True, False)),
-        TABLE,
+    assert sides["far"] == dict(
+        first_time=0, first_gap_m=5.0, shared_times=F, changed_times=0
     )
-    rows = [
-        dict(file="a-cam0.npz", split="train", order=[0, 1, 2, 3], sides=sides),
-        dict(file="b-cam0.npz", split="train", order=single[0], sides=single[1]),
-        dict(file="c-cam0.npz", split="train", order=[1, 0, 2, 3], sides=single[1]),
-    ]
-    found = summary(rows)["train"]
-    assert (found["views"], found["doubles"], found["singles_moved"]) == (3, 1, 1)
-    assert found["undecided"] == found["one_person_in_both"] == ["a-cam0/far"]
-    assert found["reordered"] == []
+    found = summary(
+        [
+            dict(split="train", sides=sides),
+            dict(split="train", sides={}),
+            dict(split="val", sides=dict(far=sides["far"])),
+        ]
+    )
+    assert found["train"] == dict(
+        views=2,
+        doubles=1,
+        sides=2,
+        smallest_first_gap_m=5.0,
+        latest_first_time=2,
+        shared_times=2 * F - 2,
+        changed_times=F - 5,
+        sides_changed_over_quarter=1,
+        sides_changed_over_half=1,
+    )
+    assert found["val"]["sides_changed_over_quarter"] == 0
 
 
-def test_singles_follow_the_slot_of_the_input_and_leave_the_other_empty() -> None:
-    adopted = labels((True, False, True, False))
-    held = (False, True, True, False)
-    pose = seen(np.tile([1, 0, 2, 3], (F, 1)), held)
-    order, sides = slot_order(SINGLES, pose, adopted, TABLE)
-    assert order == [1, 0, 2, 3]
-    assert sides["near"]["kept_px"] == pytest.approx(0.5 * 2**0.5)
-    result = in_input_slots(adopted, order, scoring=False)
-    weights = result["player_weight"], result["player_pelvis_weight"]
-    for weight in weights:
-        assert np.array_equal(weight, np.tile(np.float32(held), (F, 1)))
-    assert result["player_position"][0, 1, 0] == 0  # the near person of the labels
-    with pytest.raises(ValueError, match="one near player"):
-        slot_order(SINGLES, seen(np.tile(np.arange(4), (F, 1))), adopted, TABLE)
-    with pytest.raises(ValueError, match="four players"):
-        slot_order(DOUBLES, pose, adopted, TABLE)
+@pytest.mark.parametrize("order", [[1, 0, 2, 3], [0, 1, 3, 2], [2, 3, 0, 1]])
+def test_an_adopted_order_that_the_rule_does_not_give_stops(order: list[int]) -> None:
+    adopted = labels()
+    adopted["player_position"] = adopted["player_position"][:, order]
+    with pytest.raises(ValueError, match="clip_000-cam1.npz: the rule gives"):
+        check_slots(DOUBLES, adopted)
+
+
+def test_singles_are_in_the_first_slot_of_their_side() -> None:
+    held = (True, False, True, False)
+    assert check_slots(SINGLES, labels(held)) == {}
+    for other in ((False, True, True, False), (True,) * 4):
+        with pytest.raises(ValueError, match="format of the match"):
+            check_slots(SINGLES, labels(other))
+    with pytest.raises(ValueError, match="format of the match"):
+        check_slots(DOUBLES, labels(held))
+    ends = labels(held)
+    ends["player_position"][..., 1] *= -1
+    with pytest.raises(ValueError, match="near player is not on that side"):
+        check_slots(SINGLES, ends)
+
+
+def test_views_of_a_clip_name_the_same_people() -> None:
+    """From the other side of the net the four come in the reverse order."""
+    here, there = dict(half_turn=np.array(False)), dict(half_turn=np.array(True))
+    opposite, single = labels(), labels((True, False, True, False))
+    opposite["player_track_ids"] = np.array([23, 22, 21, 20])
+    turned = single | dict(player_track_ids=np.array([22, -1, 20, -1]))
+    people = SamePeople()
+    people.add(DOUBLES, labels(), here)
+    people.add(DOUBLES, opposite, there)
+    people.add(SINGLES, single, here)
+    people.add(SINGLES, turned, there)
+    for row, given, table in (
+        (DOUBLES, opposite, here),
+        (DOUBLES, labels(), there),
+        (SINGLES, turned, here),
+    ):
+        with pytest.raises(ValueError, match="other views of the clip"):
+            people.add(row, given, table)
 
 
 def test_scoring_uses_direct_labels_only() -> None:
-    train, scored = (
-        in_input_slots(labels(), [1, 0, 2, 3], scoring=flag) for flag in (False, True)
-    )
+    train, scored = (as_used(labels(), scoring=flag) for flag in (False, True))
+    assert train.keys() == scored.keys() == set(USED)  # no axis without a pose
     assert train["ball_weight"].sum() == F
     assert scored["ball_weight"].tolist() == [1.0] * (F - 4) + [0.0] * 4
     assert scored["player_weight"][:, 0].tolist() == [1.0, 0.0] * (F // 2)
@@ -167,6 +160,14 @@ def test_scoring_uses_direct_labels_only() -> None:
     assert scored["player_pelvis_weight"][:3, 0].tolist() == [1.0, 0.0, 1.0]
     # A position without a pose stays marked as one.
     assert scored["player_position_smoothed"][:4, 0].tolist() == [False] * 3 + [True]
+    changed = {k for k in USED if not np.array_equal(train[k], scored[k])}
+    assert changed == {
+        "ball_weight",
+        "player_smpl_valid",
+        "player_weight",
+        "player_pelvis_weight",
+        "player_position_smoothed",
+    }
 
 
 @pytest.mark.parametrize(

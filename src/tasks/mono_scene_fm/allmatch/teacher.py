@@ -1,13 +1,14 @@
-"""The adopted 3D labels of all matches, in the player slots of the single-view input.
+"""The adopted 3D labels of all matches, for a model that sees the video alone.
 
-The input is never corrected with the labels. Instead each view gets one fixed order of
-the labels for the whole clip, within the near pair and within the far pair. In doubles
-it is the order whose projected joints lie nearer to the 2D input (median). If the times
-do not agree on it, the labels keep their order and the view is counted. In singles the
-one player of a side goes to the slot that the input occupies.
+No 2D detection says who is who, so the slots follow one rule on the labels and the side
+of the camera. It is that of the reviewed teacher of match_001, which E005 learned from.
+Seen from the camera, the near players are in slots 0 and 1, the far ones in 2 and 3. Of
+two partners the one farther to the left on the court comes first, at the first time when
+both have a pose. The order holds for the whole clip, also after they change places. In
+singles the player of a side takes the first of its slots.
 
-This matches names with the answer in hand, for training and for scoring alike. The
-manifest counts the views that it changed, and those where one person fills two slots.
+The adopted version has these slots already. ``build`` applies the rule again to every
+view and stops if one of them disagrees. It never changes an order.
 
 Training rows keep the training weights. The rows for scoring keep only what the adopted
 version calls evaluation: no estimated ball is among them.
@@ -18,10 +19,8 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
 
 import numpy as np
-from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.ingest.input_files import FileRef, file_sha256
 from src.utils.io import save_json
@@ -29,14 +28,23 @@ from src.utils.io import save_json
 from ..features.inputs import Row
 from ..generate_dataset.dataset import publish
 from ..generate_dataset.inputs import Arrays
+from ..generate_dataset.players import slot_order
 from ..training.data import check_teacher
-from .inputs import SPLITS, AllMatchInputs, recording_of
-from .skeletons import AllMatchSkeletons
+from .inputs import SPLITS, AllMatchInputs, occupied, recording_of
 
-VERSION = "allmatch-teacher-v1"
+VERSION = "allmatch-teacher-v2"
+RULE = "generate_dataset.players.slot_order, singles in slots 0 and 2"
 ADOPTED = "teacher-20261228-v1-teacher"
 ADOPTED_SHA = "aef25d017c7c11dd8784c11a65cf68278b9f3a8507b6e8aae8be1c7bdca0acf1"
-PER_TIME = (
+USED = (
+    "frame",
+    "cam0_frame",
+    "pts",
+    "ball_3d",
+    "ball_weight",
+    "ball_in_play",
+    "ball_intervals",
+    "ball_contact_intervals",
     "player_position",
     "root_6d",
     "body_6d",
@@ -46,111 +54,64 @@ PER_TIME = (
     "player_position_smoothed",
     "player_kp_3d",
     "player_kp_3d_vis",
-)
-PER_PLAYER = (
     "smpl_betas",
     "scale",
     "body_camera",
     "body_camera_matches",
     "player_track_ids",
 )
-SCENE = (
-    "frame",
-    "cam0_frame",
-    "pts",
-    "ball_3d",
-    "ball_weight",
-    "ball_in_play",
-    "ball_intervals",
-    "ball_contact_intervals",
-)
-JOINTS = 4  # shared by the input and the label, for a time to count
-CLEAR = 2.0  # A time speaks for an order if the other one is this much farther.
-DECIDED = 2 / 3  # of all shared times
+PAIRS = (("near", 0), ("far", 2))
 
 
-def projected(kp: NDArray[Any], table: Arrays) -> NDArray[np.float64]:
-    points = kp @ table["R"].T + table["t"]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        pixels: NDArray[np.float64] = (points @ table["K"].T)[..., :2] / points[..., 2:]
-    return np.where(points[..., 2:] > 0, pixels, np.nan)
+def check_slots(row: Row, labels: Arrays) -> dict[str, Row]:
+    """Stop unless the rule gives the slots that ``labels`` have.
 
-
-def distances(pose: Arrays, labels: Arrays, table: Arrays) -> NDArray[np.float64]:
-    """[time, input slot, label slot, joint] in pixels. NaN unless both have the joint."""
-    uv = projected(labels["player_kp_3d"], table)
-    gap = np.linalg.norm(pose["uv"][:, :, None] - uv[:, None], axis=-1)
-    both = pose["valid"][:, :, None] & labels["player_kp_3d_vis"][:, None]
-    result: NDArray[np.float64] = np.where(both, gap, np.nan)
-    return result
-
-
-def median(values: NDArray[np.float64]) -> float | None:
-    values = values[np.isfinite(values)]
-    return float(np.median(values)) if values.size else None
-
-
-def compare(gap: NDArray[np.float64], first: int) -> tuple[bool, Row]:
-    """Whether the labels of slots ``first`` and ``first + 1`` change places."""
-    own = np.stack([gap[:, first + i, first + i] for i in (0, 1)], 1)
-    partner = np.stack([gap[:, first + i, first + 1 - i] for i in (0, 1)], 1)
-    kept, swapped = median(own), median(partner)
-    enough = (np.isfinite(own) & np.isfinite(partner)).sum(-1) >= JOINTS
-    here, there = (np.nanmedian(x[enough], axis=-1) for x in (own, partner))
-    swap = kept is not None and swapped is not None and swapped < kept
-    near, far = (there, here) if swap else (here, there)
-    share = float((near * CLEAR < far).mean()) if len(near) else None
-    decided = share is not None and share >= DECIDED
-    swap = swap and decided
-    crossed = here * CLEAR < there if swap else there * CLEAR < here
-    # The label that each of the two input slots shows most of the time.
-    medians = [[median(x[:, slot]) for x in (own, partner)] for slot in (0, 1)]
-    shown = [
-        slot if a < b else 1 - slot
-        for slot, (a, b) in enumerate(medians)
-        if a is not None and b is not None
-    ]
-    return swap, dict(
-        kept_px=kept,
-        swapped_px=swapped,
-        agreeing_times=share,
-        shared_times=int(enough.sum()),
-        decided=decided,
-        # After the choice: the input of a slot shows the partner of its label.
-        crossed_times=int(crossed.sum()),
-        one_person_in_both=len(shown) == 2 and shown[0] == shown[1],
-    )
-
-
-def slot_order(
-    row: Row, pose: Arrays, labels: Arrays, table: Arrays
-) -> tuple[list[int], Row]:
-    """The adopted slot of the labels for every input slot, and what decided it."""
-    order, sides = list(range(4)), {}
+    For doubles the result says how the two partners of a side stand to each other.
+    """
+    name, position = row["file"], labels["player_position"]
+    if labels["player_slots"].tolist() != list(occupied(row)):
+        raise ValueError(f"{name}: players in other slots than the format of the match")
     if row["players_per_side"] == 1:
-        for first, name in ((0, "near"), (2, "far")):
-            held = pose["player_slots"][first : first + 2]
-            given = labels["player_slots"][first : first + 2]
-            if held.sum() != 1 or given.sum() != 1:
-                raise ValueError(f"{row['file']}: expected one {name} player")
-            if held.argmax() != given.argmax():
-                order[first : first + 2] = [first + 1, first]
-        gap = distances(pose, labels, table)
-        for first, name in ((0, "near"), (2, "far")):
-            slot = first + int(pose["player_slots"][first : first + 2].argmax())
-            sides[name] = dict(kept_px=median(gap[:, slot, order[slot]]))
-        return order, sides
-    if not (pose["player_slots"].all() and labels["player_slots"].all()):
-        raise ValueError(f"{row['file']}: expected four players")
-    gap = distances(pose, labels, table)
-    for first, name in ((0, "near"), (2, "far")):
-        swap, sides[name] = compare(gap, first)
-        if swap:
-            order[first : first + 2] = [first + 1, first]
-    return order, sides
+        for (side, slot), sign in zip(PAIRS, (-1, 1), strict=True):
+            y = position[labels["player_pelvis_weight"][:, slot] > 0, slot, 1]
+            if (np.sign(y) * sign).sum() <= 0:
+                raise ValueError(f"{name}: the {side} player is not on that side")
+        return {}
+    posed = labels["player_smpl_valid"]
+    order = slot_order(position.swapaxes(0, 1), posed.T).tolist()
+    if order != [0, 1, 2, 3]:
+        raise ValueError(f"{name}: the rule gives the players in the order {order}")
+    sides = {}
+    for side, first in PAIRS:
+        times = np.flatnonzero(posed[:, first] & posed[:, first + 1])
+        gap = position[times, first + 1, 0] - position[times, first, 0]
+        sides[side] = dict(
+            first_time=int(times[0]),
+            first_gap_m=float(gap[0]),
+            shared_times=len(times),
+            # The slots follow the people when they change places.
+            changed_times=int((gap < 0).sum()),
+        )
+    return sides
 
 
-def in_input_slots(labels: Arrays, order: Sequence[int], *, scoring: bool) -> Arrays:
+class SamePeople:
+    """The views of a clip have to agree: from the other side the order is reversed."""
+
+    def __init__(self) -> None:
+        self.clips: dict[str, list[int]] = {}
+
+    def add(self, row: Row, labels: Arrays, table: Arrays) -> None:
+        people = labels["player_track_ids"][labels["player_slots"]].tolist()
+        if table["half_turn"]:
+            people.reverse()
+        if self.clips.setdefault(row["clip"], people) != people:
+            raise ValueError(
+                f"{row['file']}: other views of the clip order the players otherwise"
+            )
+
+
+def as_used(labels: Arrays, *, scoring: bool) -> Arrays:
     """The arrays that the readers use. ``scoring`` replaces the training weights."""
     given = dict(labels)
     if scoring:
@@ -159,12 +120,7 @@ def in_input_slots(labels: Arrays, order: Sequence[int], *, scoring: bool) -> Ar
         given["player_weight"] = given["eval_pose"].astype(np.float32)
         given["player_pelvis_weight"] = given["eval_pelvis"].astype(np.float32)
         given["player_position_smoothed"] = given["eval_pelvis"] & ~given["eval_pose"]
-    index = list(order)
-    return {
-        **{key: given[key] for key in SCENE},
-        **{key: given[key][:, index] for key in PER_TIME},
-        **{key: given[key][index] for key in PER_PLAYER},
-    }
+    return {key: given[key] for key in USED}
 
 
 def counted(labels: Arrays) -> Row:
@@ -212,57 +168,41 @@ class Adopted:
 
 
 def summary(examples: Sequence[Row]) -> Row:
-    """The views where names were matched with the answer in hand, by split."""
+    """How the two partners of a side stand to each other in doubles, by split."""
     result = {}
     for split in ("train", "val"):
         rows = [r for r in examples if r["split"] == split]
-        doubles = [r for r in rows if "decided" in r["sides"]["near"]]
-
-        def named(key: str, value: bool, rows: list[Row] = doubles) -> list[str]:
-            return [
-                f"{Path(r['file']).stem}/{side}"
-                for r in rows
-                for side, found in r["sides"].items()
-                if found[key] is value
-            ]
-
+        sides = [side for r in rows for side in r["sides"].values()]
         result[split] = dict(
             views=len(rows),
-            doubles=len(doubles),
-            # Singles: only the empty slot differs, which no person can fill.
-            singles_moved=sum(
-                r["order"] != [0, 1, 2, 3] for r in rows if r not in doubles
+            doubles=sum(bool(r["sides"]) for r in rows),
+            sides=len(sides),
+            smallest_first_gap_m=min((s["first_gap_m"] for s in sides), default=None),
+            latest_first_time=max((s["first_time"] for s in sides), default=None),
+            shared_times=sum(s["shared_times"] for s in sides),
+            changed_times=sum(s["changed_times"] for s in sides),
+            sides_changed_over_quarter=sum(
+                s["changed_times"] > s["shared_times"] / 4 for s in sides
             ),
-            reordered=[
-                Path(r["file"]).stem for r in doubles if r["order"] != [0, 1, 2, 3]
-            ],
-            undecided=named("decided", False),
-            one_person_in_both=named("one_person_in_both", True),
-            crossed_times=sum(
-                side["crossed_times"] for r in doubles for side in r["sides"].values()
-            ),
-            shared_times=sum(
-                side["shared_times"] for r in doubles for side in r["sides"].values()
+            sides_changed_over_half=sum(
+                s["changed_times"] > s["shared_times"] / 2 for s in sides
             ),
         )
     return result
 
 
 def build(
-    source: AllMatchInputs,
-    rows: Sequence[Row],
-    adopted: Adopted,
-    skeletons: AllMatchSkeletons,
-    output: Path,
+    source: AllMatchInputs, rows: Sequence[Row], adopted: Adopted, output: Path
 ) -> Row:
     examples = []
+    people = SamePeople()
     with publish(output) as pending:
         for row in rows:
             table = source.read(row)
             _, labels = adopted.read(row, table)
-            pose = skeletons.arrays(row, table)
-            order, sides = slot_order(row, pose, labels, table)
-            arrays = in_input_slots(labels, order, scoring=row["split"] != "train")
+            sides = check_slots(row, labels)
+            people.add(row, labels, table)
+            arrays = as_used(labels, scoring=row["split"] != "train")
             count = counted(arrays)
             check_teacher(arrays, table, row, count)
             path = pending / row["file"]
@@ -273,10 +213,8 @@ def build(
                     split=row["split"],
                     sha256=file_sha256(path),
                     input_sha256=row["sha256"],
-                    skeleton_sha256=skeletons.records[row["file"]]["sha256"],
                     adopted_sha256=adopted.records[row["file"]]["sha256"],
                     weights="training" if row["split"] == "train" else "evaluation",
-                    order=order,
                     sides=sides,
                     **count,
                 )
@@ -288,10 +226,8 @@ def build(
                 version=VERSION,
                 inputs_sha256=source.manifest_sha,
                 adopted_sha256=adopted.sha256,
-                skeletons_sha256=skeletons.sha256,
                 recordings=sorted({recording_of(r["clip"]) for r in rows}),
-                rule=dict(joints=JOINTS, clear=CLEAR, decided=DECIDED),
-                slots=found,
+                slots=dict(rule=RULE, **found),
                 examples=examples,
             ),
             pending / "manifest.json",
@@ -300,9 +236,7 @@ def build(
 
 
 class AllMatchTeacher:
-    def __init__(
-        self, source: AllMatchInputs, directory: Path, skeletons: AllMatchSkeletons
-    ):
+    def __init__(self, source: AllMatchInputs, directory: Path):
         self.directory = directory.resolve(strict=True)
         self.sha256 = str(file_sha256(self.directory / "manifest.json"))
         doc = FileRef(self.directory / "manifest.json", self.sha256).read_json()
@@ -311,20 +245,20 @@ class AllMatchTeacher:
             or doc["version"] != VERSION
             or doc["inputs_sha256"] != source.manifest_sha
             or doc["adopted_sha256"] != ADOPTED_SHA
-            or doc["skeletons_sha256"] != skeletons.sha256
+            or doc["slots"]["rule"] != RULE
         ):
-            raise ValueError(f"{directory}: not the labels of these inputs and slots")
+            raise ValueError(f"{directory}: not the labels of these inputs")
         self.records: dict[str, Row] = {r["file"]: r for r in doc["examples"]}
         self.slots: Row = doc["slots"]
 
-    def read(self, row: Row, table: Arrays, slots: Sequence[bool]) -> Arrays:
+    def read(self, row: Row, table: Arrays) -> Arrays:
         record = self.records[row["file"]]
         weights = "training" if row["split"] == "train" else "evaluation"
         path = FileRef(self.directory / row["file"], record["sha256"]).verify()
         with np.load(path, allow_pickle=False) as z:
             labels = dict(z)
         check_teacher(labels, table, row, record)
-        empty = ~np.array(slots)
+        empty = ~np.array(occupied(row))
         if (
             record["input_sha256"] != row["sha256"]
             or record["weights"] != weights
@@ -338,21 +272,13 @@ class AllMatchTeacher:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("inputs", "adopted", "skeletons", "output"):
+    for name in ("inputs", "adopted", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--only", nargs="+", help="recordings or clips, for a look")
     args = parser.parse_args()
     source = AllMatchInputs(args.inputs)
     rows = source.rows if args.only is None else source.select(args.only)
-    print(
-        build(
-            source,
-            rows,
-            Adopted(args.adopted),
-            AllMatchSkeletons(source, args.skeletons),
-            args.output.resolve(),
-        )
-    )
+    print(build(source, rows, Adopted(args.adopted), args.output.resolve()))
 
 
 if __name__ == "__main__":

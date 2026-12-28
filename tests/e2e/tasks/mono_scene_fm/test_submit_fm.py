@@ -134,8 +134,14 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
             "train-group m001-common-old-v1 1 --feature-placement pinned e033-apair",
             True,
         ),
-        ("train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-b", True),
-        ("evaluate-group allmatch-v1 1 e034-allmatch-b@20261228T015100Z-00ff", False),
+        (
+            "train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-video",
+            True,
+        ),
+        (
+            "evaluate-group allmatch-v1 1 e034-allmatch-video@20261228T015100Z-00ff",
+            False,
+        ),
         (
             "evaluate-group match001-v1 2 --web-val "
             "e013-vjepa-fm@20261223T015100Z-00ff e026-vjepa-web@20261225T015100Z-00ff",
@@ -220,17 +226,17 @@ def test_training_on_another_teacher_version_is_rejected_before_submission(
     "arguments",
     [
         # The RAM is planned for one process, and only pinned grids can stay on disk.
-        "train-group allmatch-v1 2 --feature-placement pinned e034-allmatch-b",
-        "train-group allmatch-v1 1 --feature-placement gpu e034-allmatch-b",
-        "train-group match001-v1 1 --feature-placement pinned e034-allmatch-b",
+        "train-group allmatch-v1 2 --feature-placement pinned e034-allmatch-video",
+        "train-group allmatch-v1 1 --feature-placement gpu e034-allmatch-video",
+        "train-group match001-v1 1 --feature-placement pinned e034-allmatch-video",
         "train-group allmatch-v1 1 --feature-placement pinned e029-vjepa-comb",
-        "train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-b e033-b",
+        "train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-video e033-b",
         # It is timed at the start of its own job.
-        "time-group allmatch-v1 1 --feature-placement pinned e034-allmatch-b",
+        "time-group allmatch-v1 1 --feature-placement pinned e034-allmatch-video",
         # There is one run on all matches.
-        "train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-b-43",
+        "train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-video-43",
         "train-group allmatch-v1 1 --feature-placement pinned e034-allmatch-c",
-        "evaluate-group match001-v1 1 e034-allmatch-b@20261228T015100Z-00ff",
+        "evaluate-group match001-v1 1 e034-allmatch-video@20261228T015100Z-00ff",
         "evaluate-group allmatch-v1 1 e033-b@20261228T015100Z-00ff",
         "evaluate-group allmatch-v1 1 e031-vjepa-meiji-a@20261228T015100Z-00ff",
         "train-group allmatch-v1 1 --feature-placement pinned e033-b",
@@ -252,7 +258,7 @@ def test_the_run_on_all_matches_gets_two_days(run: str) -> None:
         return plan[: plan.index("--")]
 
     placed = "1 --feature-placement pinned"
-    found = options(f"train-group allmatch-v1 {placed} e034-allmatch-b{run}")
+    found = options(f"train-group allmatch-v1 {placed} e034-allmatch-video{run}")
     assert found[found.index("--wall-minutes") + 1] == "2880" == str(48 * 60)
     assert LIMIT_HOURS == 44
     assert found[found.index("--cpus") + 1] == "1"

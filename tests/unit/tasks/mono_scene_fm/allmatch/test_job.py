@@ -72,7 +72,7 @@ def test_only_a_check_that_ended_well_has_passed(
 
     monkeypatch.setattr(job, "spawn_and_join", process)
     unused: Any = None
-    report = job.check_first("e034-allmatch-b", tmp_path, unused)
+    report = job.check_first("e034-allmatch-video", tmp_path, unused)
     assert report["passed"] is passed and report["returncode"] == code
     assert bool(report["reasons"]) != passed
     assert json.loads((tmp_path / job.REPORT).read_text()) == report
@@ -89,7 +89,7 @@ def test_a_stuck_check_is_ended(tmp_path: Path, monkeypatch: Any) -> None:
     monkeypatch.setattr(job, "CHECK_MINUTES", 0.5)
     unused: Any = None
     start = time.monotonic()
-    report = job.check_first("e034-allmatch-b", tmp_path, unused)
+    report = job.check_first("e034-allmatch-video", tmp_path, unused)
     assert 30 <= time.monotonic() - start < 120
     assert not report["passed"] and report["returncode"] == -9
     begun, late, code = report["reasons"]

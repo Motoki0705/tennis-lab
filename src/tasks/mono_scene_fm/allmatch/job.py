@@ -54,7 +54,7 @@ CHECK_MINUTES = 60.0  # of the check. It takes about ten, and a stuck one never 
 SHOWN = 50  # updates of the throwaway model between two lines of output
 REPORT = "check.json"
 ROWS = "check-updates.jsonl"
-MEMORY = ("name", "frames", "feedback", "seconds", "peak_allocated", "peak_reserved")
+MEMORY = ("name", "frames", "seconds", "peak_allocated", "peak_reserved")
 
 KINDS: dict[str, Callable[[Example], bool]] = {
     "all": lambda e: True,
@@ -116,12 +116,8 @@ def try_updates(
                 say(f"{row['step']} of {UPDATES} updates in {passed:.0f} s")
         return done
 
-    # The random feedback pass takes more memory, so the longest one needs both cases.
-    first = longest_of_each(data.train)
-    longest = data.train[first[0]].name
-    rows = run(first)
-    while len({row["feedback"] for row in rows if row["name"] == longest}) < 2:
-        rows += run(first)
+    # The first pass has no state of the optimizer in memory yet, so each comes twice.
+    rows = run(2 * longest_of_each(data.train))
 
     # Then what the run does first. Its files must come from the disk, as they mostly will.
     sizes = len(data.train), 0, 0

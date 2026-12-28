@@ -4,6 +4,9 @@
 match_001 watch the training. The 111 views of match_006 are scored apart from them: no
 update and no statistic sees that match, but its day, place and cameras are not new.
 
+The model reads the video and how many players a side has. The calibration is there for
+the projected part of the loss and for errors in pixels. No 2D detection is read.
+
 Everything is read from finished versions, and one missing view stops a run at the start.
 """
 
@@ -25,7 +28,6 @@ from ..generate_dataset.inputs import Arrays
 from ..models.transformer import PlayerSlots
 from ..multiview.inputs import FEATURES as MEIJI3_FEATURES
 from ..multiview.inputs import MeijiInputs
-from ..skeleton.store import Skeleton
 from ..training.data import (
     Example,
     VerifiedDataset,
@@ -35,16 +37,22 @@ from ..training.data import (
 from ..training.disk import DiskGrid, survey
 from ..training.features import FeatureFile, GridFile, Stream
 from ..web.data import same_backbone
-from .balls import AllMatchBalls
 from .earlier import Earlier
-from .inputs import VERSION, AllMatchInputs, recording_of
-from .skeletons import AllMatchSkeletons, pose_of
+from .inputs import VERSION, AllMatchInputs, occupied, recording_of
 from .teacher import AllMatchTeacher
 
 NAME = "allmatch-v1"  # the directory of these versions on the server
 # The jobs that extracted what the two older versions do not hold.
 PARTS = ("match_002", "match_003-1of2", "match_003-2of2", "match_006", "match_007")
 HELD_OUT = "match_006"
+# Every checkpoint carries it, see ``Dataset.identity``.
+MODEL_INPUTS = dict(
+    video="used",
+    players_per_side="used",
+    skeletons="not used",
+    ball_2d="not used",
+    camera="not used, only in the loss and the scores",
+)
 
 
 def part_version(part: str) -> str:
@@ -128,8 +136,6 @@ class View:
     row: Row
     table: Arrays
     labels: Arrays
-    pose: Skeleton
-    ball: torch.Tensor
     slots: PlayerSlots
 
     def example(self, file: GridFile, disk: DiskGrid | None = None) -> VerifiedExample:
@@ -139,33 +145,26 @@ class View:
 
 
 class AllMatch:
-    """``root`` holds inputs, skeletons, balls-i935 and teacher."""
+    """``root`` holds inputs and teacher."""
 
     def __init__(self, root: Path, source: AllMatchInputs | None = None):
         self.root = root
         self.source = source or AllMatchInputs(root / "inputs")
-        self.skeletons = AllMatchSkeletons(self.source, root / "skeletons")
-        self.balls = AllMatchBalls(self.source, root / "balls-i935", "i935")
-        self.teacher = AllMatchTeacher(self.source, root / "teacher", self.skeletons)
+        self.teacher = AllMatchTeacher(self.source, root / "teacher")
 
     def require_all(self) -> None:
-        for name in ("skeletons", "balls", "teacher"):
-            self.source.require(getattr(self, name).records, name)
+        self.source.require(self.teacher.records, "teacher")
 
     def view(self, row: Row) -> View:
         table = self.source.read(row)
-        pose, slots = pose_of(self.skeletons.arrays(row, table), table)
-        labels = self.teacher.read(row, table, slots)
-        return View(row, table, labels, pose, self.balls.read(row, table), slots)
+        return View(row, table, self.teacher.read(row, table), occupied(row))
 
     def identity(self, features: AllMatchFeatures) -> Row:
         return dict(
             allmatch_version=VERSION,
             inputs_sha256=self.source.manifest_sha,
-            skeleton_sha256=self.skeletons.sha256,
-            ball_sha256=self.balls.sha256,
             teacher_sha256=self.teacher.sha256,
-            undetected_sides=self.skeletons.undetected,
+            model_inputs=MODEL_INPUTS,
             features=features.identity(),
             smoke=False,
         )
@@ -192,17 +191,14 @@ class AllMatch:
 def dataset(
     data: AllMatch,
     features: AllMatchFeatures,
-    train: Sequence[tuple[View, VerifiedExample]],
-    val: Sequence[tuple[View, VerifiedExample]],
+    train: list[VerifiedExample],
+    val: list[VerifiedExample],
 ) -> VerifiedDataset:
-    views = [view for view, _ in (*train, *val)]
     return VerifiedDataset(
-        train=[example for _, example in train],
-        val=[example for _, example in val],
+        train=train,
+        val=val,
         identity=data.identity(features),
         specs=(features.spec,),
-        poses=torch.cat([x.flatten() for view in views for x in view.pose]),
-        balls=torch.cat([view.ball for view in views]),
     )
 
 
@@ -218,12 +214,12 @@ def load_scored(
     data: AllMatch, features: AllMatchFeatures, name: str
 ) -> VerifiedDataset:
     """One set for scoring, with the identity that the checkpoints carry."""
-    pairs = []
+    examples = []
     for row in data.scored_rows()[name]:
         view = data.view(row)
         found = features.find(row, view.table)
-        pairs.append((view, view.example(survey(found.file).file)))
-    return dataset(data, features, [], pairs)
+        examples.append(view.example(survey(found.file).file))
+    return dataset(data, features, [], examples)
 
 
 def look(data: AllMatch, rows: Sequence[Row]) -> Row:
@@ -243,10 +239,8 @@ def look(data: AllMatch, rows: Sequence[Row]) -> Row:
             views=1,
             times=v.row["frames"],
             ball_labels=int((v.labels["ball_weight"] > 0).sum()),
-            ball_detections=int(v.ball[:, 3].sum()),
             bodies=int(v.labels["player_weight"].sum()),
             positions=int(v.labels["player_pelvis_weight"].sum()),
-            joints=int(v.pose.joints[..., 3].sum()),
             empty_slots=4 - sum(v.slots),
         ).items():
             group[key] = group.get(key, 0) + value
