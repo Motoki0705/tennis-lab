@@ -17,7 +17,7 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple, Protocol
 
 import torch
 
@@ -25,6 +25,7 @@ from ..configuration.flow import FeatureSpec
 from ..features.inputs import Row, VideoInputs
 from ..features.paths import shared_feature_directory
 from ..generate_dataset.inputs import Arrays
+from ..models.state import Statistics
 from ..models.transformer import PlayerSlots
 from ..multiview.inputs import FEATURES as MEIJI3_FEATURES
 from ..multiview.inputs import MeijiInputs
@@ -62,6 +63,15 @@ def part_version(part: str) -> str:
 class Located(NamedTuple):
     file: FeatureFile
     version: str
+
+
+class Features(Protocol):
+    """Where the grid of every view is, and what its version is."""
+
+    spec: FeatureSpec
+
+    def find(self, row: Row, table: Arrays) -> Located: ...
+    def identity(self) -> Row: ...
 
 
 class AllMatchFeatures:
@@ -166,7 +176,11 @@ class AllMatch:
         table = self.source.read(row)
         return View(row, table, self.teacher.read(row, table), occupied(row))
 
-    def identity(self, features: AllMatchFeatures) -> Row:
+    def statistics(self, train: Sequence[View]) -> Statistics | None:
+        """For all processes of a job. None: each computes its own."""
+        return None
+
+    def identity(self, features: Any) -> Row:
         return dict(
             allmatch_version=VERSION,
             inputs_sha256=self.source.manifest_sha,
@@ -197,7 +211,7 @@ class AllMatch:
 
 def dataset(
     data: AllMatch,
-    features: AllMatchFeatures,
+    features: Features,
     train: list[VerifiedExample],
     val: list[VerifiedExample],
 ) -> VerifiedDataset:
@@ -218,7 +232,7 @@ def earlier_versions(server_data: Path) -> Earlier:
 
 
 def load_scored(
-    data: AllMatch, features: AllMatchFeatures, name: str, disk: SharedDisk
+    data: AllMatch, features: Features, name: str, disk: SharedDisk
 ) -> VerifiedDataset:
     """One set for scoring, with the identity that the checkpoints carry.
 

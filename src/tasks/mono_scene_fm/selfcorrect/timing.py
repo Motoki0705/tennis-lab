@@ -430,7 +430,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("allmatch", "checkpoints", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
-    parser.add_argument("--no-compile", action="store_true")
+    parser.add_argument("--compile", action="store_true", help="time that as well")
     args = parser.parse_args()
     from ..scripts.flow import gpu_device
 
@@ -442,7 +442,7 @@ def main() -> None:
             training_views(args.allmatch),
             LimbFK(args.checkpoints),
             device,
-            compiler=None if args.no_compile else COMPILER,
+            compiler=COMPILER if args.compile else None,
             save=lambda found: print(
                 save_json_atomic(found, args.output / "network.json"), flush=True
             ),

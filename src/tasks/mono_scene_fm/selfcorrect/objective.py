@@ -24,6 +24,11 @@ from .geometry import Camera, PhysicalScene, Points, nowhere, physical, points, 
 from .network import SceneNetwork, Video, present
 from .schedule import Draw, last_drawing
 
+# Updates of views with this many times or more keep less for the backward pass. That
+# changes the time and the memory, and no number. Without it, four drawings of 1,140
+# times took 71 GB on an A100, beside which the encoder has to fit.
+RECOMPUTE_FROM = 800
+
 
 class Redraw(Protocol):
     """Draw one scene into the original frames and encode the result.
@@ -197,6 +202,7 @@ def losses(
     state = each(lambda e, v: e + along(s, e) * v, eps, path)
     again = [i for i, d in enumerate(draws) if d.kind != "alone"]
     cuda = device.type == "cuda"
+    recompute = torch.is_grad_enabled() and example.frames >= RECOMPUTE_FROM
 
     def autocast(cached: bool = True) -> torch.autocast:
         return torch.autocast(
@@ -204,13 +210,14 @@ def losses(
         )
 
     with autocast():
-        video = network.video(clip.features)
+        video = network.video(clip.features, recompute=recompute)
         first = network(
             state,
             s,
             video,
             clip.slots,
             kept=[d.first for d in draws] if regularized else None,
+            recompute=recompute,
         )
     clean = estimate(state, first, s)
     mark("first")
@@ -245,6 +252,7 @@ def losses(
                 geometry=found.geometry,
                 redrawn=found.redrawn,
                 kept=[draws[i].second for i in again] if regularized else None,
+                recompute=recompute,
             )
         clean_again = estimate(take(state, again), second, s[again])
         mark("second")

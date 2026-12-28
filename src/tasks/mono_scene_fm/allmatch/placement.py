@@ -15,6 +15,7 @@ import time
 from collections import Counter
 from collections.abc import Sequence
 from contextlib import ExitStack
+from dataclasses import replace
 from math import prod
 from pathlib import Path
 
@@ -42,7 +43,14 @@ from ..training.pinned import (
     share,
 )
 from ..training.placement import PreparedData
-from .data import NAME, AllMatch, AllMatchFeatures, dataset, earlier_versions
+from .data import (
+    NAME,
+    AllMatch,
+    AllMatchFeatures,
+    Features,
+    dataset,
+    earlier_versions,
+)
 from .job import job_end, tell_stuck
 
 WORKERS = 1  # the check before the run ends before the process of the run starts
@@ -89,16 +97,16 @@ def split(
     raise MemoryError(f"The buffers alone need {needed} bytes of RAM, limit {ram}")
 
 
-def require_gpu(size: int, device: torch.device) -> None:
+def require_gpu(size: int, device: torch.device, run: int = GPU_FOR_THE_RUN) -> None:
     """Before anything is read: room for ``size`` bytes of grids beside the run."""
     if device.type != "cuda":
         return
     if "expandable_segments:True" in os.environ.get("PYTORCH_ALLOC_CONF", ""):
         raise ValueError("Grids on the GPU are shared without expandable_segments")
     free, _ = torch.cuda.mem_get_info(device)
-    if size + GPU_FOR_THE_RUN > free:
+    if size + run > free:
         raise MemoryError(
-            f"{size} bytes of grids and {GPU_FOR_THE_RUN} for the run do not fit on "
+            f"{size} bytes of grids and {run} for the run do not fit on "
             f"{device}: {free} free"
         )
 
@@ -167,7 +175,7 @@ def prepare_allmatch(
 
 def place(
     data: AllMatch,
-    features: AllMatchFeatures,
+    features: Features,
     disk: SharedDisk,
     device: torch.device,
     resources: ExitStack,
@@ -176,6 +184,7 @@ def place(
     ends: float | None = None,
     gpu: int = ON_GPU,
     ram: int = PLANNED,
+    gpu_for_the_run: int = GPU_FOR_THE_RUN,
 ) -> PreparedData:
     """Every file is there and has its size before the first grid is read.
 
@@ -196,13 +205,15 @@ def place(
         for name, part in (("gpu", on_gpu), ("ram", in_ram), ("disk", on_disk))
     }
     bytes_on = {k: v * torch.bfloat16.itemsize for k, v in elements.items()}
-    require_gpu(bytes_on["gpu"], device)
+    require_gpu(bytes_on["gpu"], device, gpu_for_the_run)
+    # Before the region below takes its RAM.
+    stats = data.statistics([views[i] for i in train])
     plan = budget([elements["ram"]], WORKERS, staging_bytes(largest, largest_val))
     grids = each(lambda item: inspect(item.file, disk), found)
 
     checked = time.monotonic()
     loading = Loading(bytes_on["gpu"] + bytes_on["ram"])
-    # Before the region below takes its RAM: these pass through buffers of their own.
+    # Before the region as well: these pass through buffers of their own.
     storage = torch.empty(elements["gpu"], dtype=torch.bfloat16, device=device)
     each(
         loading,
@@ -236,7 +247,10 @@ def place(
         **disk.totals(),
     )
     return PreparedData(
-        dataset(data, features, examples[: len(rows)], examples[len(rows) :]),
+        replace(
+            dataset(data, features, examples[: len(rows)], examples[len(rows) :]),
+            stats=stats,
+        ),
         storage,
         time.monotonic() - start,
         None,

@@ -13,8 +13,8 @@ Only players on the court have tokens, so an empty slot cannot influence anythin
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
-from typing import NamedTuple
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, NamedTuple
 
 import torch
 from torch import Tensor, nn
@@ -42,6 +42,15 @@ class Video(NamedTuple):
 
     features: Tensor  # G,rows,columns,C
     layers: tuple[KeyValue, ...]
+
+
+def call(run: Callable[..., Any], *args: object) -> Any:
+    return run(*args)
+
+
+def again(run: Callable[..., Any], *args: object) -> Any:
+    """Keep only ``args``. The second time gets the same dropout, see ``checkpoint``."""
+    return checkpoint(run, *args, use_reentrant=False)
 
 
 def rms_norm(x: Tensor) -> Tensor:
@@ -148,10 +157,7 @@ class Block(nn.Module):
         q = to_grids(enter(moving, part[:, :, None]) + query)
         # A drawing is as large as the video, so its keys are not kept for the gradient
         # but computed again.
-        found = {
-            i: checkpoint(self.look, q[:, i], drawn, use_reentrant=False)
-            for i, drawn in redrawn.items()
-        }
+        found = {i: again(self.look, q[:, i], drawn) for i, drawn in redrawn.items()}
         nothing = torch.zeros_like(q[:, 0])
         every = [found.get(i, nothing) for i in range(q.shape[1])]
         return from_grids(torch.stack(every, 1), frames, objects)
@@ -244,13 +250,18 @@ class SceneNetwork(nn.Module):
             "drawn_positions", spatial_grid(d, *cfg.features.grid), persistent=False
         )
 
-    def video(self, features: Tensor) -> Video:
-        """For every draw, prediction and step of this clip."""
+    def video(self, features: Tensor, *, recompute: bool = False) -> Video:
+        """For every draw, prediction and step of this clip.
+
+        With ``recompute``, here and in ``forward``, the backward pass computes what it
+        needs again. It takes less memory and longer, and gives the same numbers.
+        """
         if features.shape[1:] != (*self.cfg.features.grid, self.cfg.features.channels):
             raise ValueError("Expected the grids of the configured encoder")
         x = rms_norm(features.flatten(1, 2))
         x = x + self.positions.to(x.dtype)
-        return Video(features, tuple(layer.video.read(x) for layer in self.layers))
+        run = again if recompute else call
+        return Video(features, tuple(run(layer.video.read, x) for layer in self.layers))
 
     def drawn(self, video: Video, redrawn: Tensor) -> Tensor:
         """What the layers read of one drawing, [G,cells,D]."""
@@ -262,9 +273,7 @@ class SceneNetwork(nn.Module):
             x = rms_norm(self.change(both))
             return x + self.drawn_positions.to(x.dtype)
 
-        result: Tensor = checkpoint(
-            project, redrawn, video.features, use_reentrant=False
-        )
+        result: Tensor = again(project, redrawn, video.features)
         return result
 
     def geometry(self, values: Tensor) -> Tensor:
@@ -299,6 +308,7 @@ class SceneNetwork(nn.Module):
         geometry: Tensor | None = None,
         redrawn: Mapping[int, Tensor] | None = None,
         kept: Sequence[Kept] | None = None,
+        recompute: bool = False,
     ) -> Scene:
         """The velocity of every state.
 
@@ -333,6 +343,7 @@ class SceneNetwork(nn.Module):
             query = query + geometry
         redrawn = redrawn or {}
         table = None if kept is None else torch.tensor(kept, device=x.device)
+        run = again if recompute else call
         for number, layer in enumerate(self.layers):
             # A residual that is left out is not computed: its weights get no gradient
             # at all, and not one of zero, see ``optimizer``.
@@ -341,7 +352,8 @@ class SceneNetwork(nn.Module):
                 for i, drawn in redrawn.items()
                 if kept is None or kept[i][number][1]
             }
-            x = layer(
+            x = run(
+                layer,
                 x,
                 time,
                 phase,

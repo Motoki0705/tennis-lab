@@ -15,6 +15,9 @@
 | [optimizer.py](optimizer.py) | Muon ＋ AdamW と、3 つの EMA |
 | [updater.py](updater.py) | 1 視点・4 組からの 1 更新 |
 | [sampler.py](sampler.py) | 1 本の生成。歩数と描画の頻度は引数 |
+| [data.py](data.py) | 640 視点とその反転、特徴の 2 つの版 |
+| [supply.py](supply.py) | 更新の順に、特徴と、要る時だけ元の映像を GPU へ出す |
+| [run.py](run.py) | 学習・checkpoint・再開。val の損失は記録だけ |
 | [timing.py](timing.py) | 1 更新の部分ごとの時間と最大メモリ、`torch.compile` の有無 |
 
 描画と再エンコードは [redraw](../redraw/README.md)。データ・統計・損失の部品・教師は、これまでの
@@ -37,6 +40,7 @@ N は組、F は時刻、P はいる選手（2 か 4 人）。
 - **勾配を切るのは、1 回目の予測を 2 回目へ渡す所だけ。** 描画と、履歴用の予測（最後に描いた時の代わり）は勾配なし。
 - **描画のない更新では、描画を読む重みの勾配は `None`。** 0 を渡すと Muon が運動量だけで動かす。
 - **カメラの値は投影と損失にだけ使う。** ネットワークには渡さない。
+- **長い視点（800 時刻から）は、逆伝播の時に途中の値を計算し直す。** メモリと時間だけが変わり、重みはビット単位で同じ。
 - **抽選は設定の seed と更新の番号だけで決まる。** 再開しても同じで、描画の要る更新が先に分かる。
 
 ## 計時
@@ -49,4 +53,4 @@ python -m src.tasks.mono_scene_fm.selfcorrect.timing \
 `DIR/network.json` を、1 つ測るごとに書き直す。`plain.mean` は、測った 60 更新を長さと組の種類で
 あてはめて求めた、学習全体での平均。`largest_worst` は最も大きい視点で 4 組とも描画を使う時で、
 入らなければ `too_large` に理由が残る。
-`compiled` は同じ 60 更新を 2 周する。2 周目の `updates_with_new_graphs` が 0 でなければ、長さが変わるたびに作り直している。
+`--compile` を付けると `compiled` も測る。同じ 60 更新を 2 周する。2 周目の `updates_with_new_graphs` が 0 でなければ、長さが変わるたびに作り直している。
