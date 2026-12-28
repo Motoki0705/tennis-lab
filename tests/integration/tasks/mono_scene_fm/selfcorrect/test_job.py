@@ -304,6 +304,24 @@ def tabulate(host, scored, tmp_path, main):
         assert len(result["cost"][own][part]["steps"]) == 16
     assert "描いた映像だけ" in result["notes"]["drawing_only"]
 
+    # Which of two partners comes first in the prediction changes no error.
+    (file,) = (scored / REGISTERED.name / "match_001/predictions").iterdir()
+    with np.load(file) as arrays:
+        scene = dict(arrays)
+    order = [1, 0, 3, 2]
+    swapped = {
+        k: v if k == "ball_3d" else v[order] if len(v) == 4 else v[:, order]
+        for k, v in scene.items()
+    }
+    np.savez(file, **swapped)
+    found = score("swapped")["sets"]["match_001"]
+    assert (
+        found["names"][own]["sides_reordered"]
+        == 2 - (sets["match_001"]["names"][own]["sides_reordered"])
+    )
+    for key, cell in sets["match_001"]["scores"][own].items():
+        assert found["scores"][own][key]["mean"] == pytest.approx(cell["mean"]), key
+
     # Other settings, another checkpoint of the averages, or a missing view.
     path = scored / "summary.json"
     good = path.read_text()
