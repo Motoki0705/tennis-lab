@@ -35,6 +35,11 @@ from src.tasks.mono_scene_fm.evaluation.common import (
     score_view,
     summed,
 )
+from src.tasks.mono_scene_fm.evaluation.metrics import (
+    arm_motion,
+    ball_velocity,
+    below_floor,
+)
 from src.tasks.mono_scene_fm.features.inputs import INPUT_SHA
 from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.skeleton.store import MANIFEST_SHA as SKELETON_SHA
@@ -374,6 +379,47 @@ def test_strata_follow_the_natural_gaps_events_and_sides() -> None:
     )
     assert total["ball_m/bounce"]["rallies"] == 0
     assert total["ball_m/bounce"]["excluded_fraction"] is None
+
+
+def test_ball_velocity_counts_labelled_pairs_also_across_a_shot() -> None:
+    e, truth, guess = scene_example()  # labels from frame 1 to 28, a shot at 22
+    e.teacher["ball_weight"][10] = 0
+    guess.ball[:] = truth.ball + 5  # a constant error is no velocity
+    guess.ball[22:] += [0.6, 0, 0.8]  # one step of 1 m, at the shot
+    guess.ball[10] = 99
+    row = measure(e, truth, guess, groups=False)["metrics"]
+    # 8 pairs before frame 10 and 17 after it
+    assert row["ball_velocity_mps"] == pytest.approx(30 / 25)
+    single = np.arange(F) == 4
+    assert ball_velocity(guess, truth, single) is None
+
+
+def test_arm_motion_and_the_floor_count_only_frames_with_a_pose() -> None:
+    e, truth, guess = scene_example()  # Slot 4 has a pose from frame 15 on.
+    elbow, wrist, shoulder, foot = 19, 20, 16, 10
+    step = np.arange(F) / 1000
+    truth.relative[:, 0, wrist, 0] = 3 * step
+    guess.relative[:, 0, wrist, 1] = 4 * step  # 5 mm off in each of 29 steps
+    guess.relative[:, 1, elbow] += 1  # a constant error is no motion
+    guess.relative[:, 1, shoulder, 0] = 50 * step  # not an arm joint here
+    guess.relative[20:, 3, wrist, 0] = 0.1  # one step of 100 mm
+    guess.relative[:15, 3, :, 2] = -9  # far below the floor, but without a pose
+    # The pelvis is 1 m high.
+    truth.relative[:, 0, foot, 2] = -1.02
+    guess.relative[:, 0, foot, 2] = -1.05
+    guess.relative[:, 1, foot, 2] = -0.9  # above the floor
+    swapped = guess.ordered([1, 0, 2, 3])
+    for prediction in (guess, swapped):
+        row = measure(e, truth, prediction, groups=False)["metrics"]
+        # 3 * 29 + 14 pairs of frames with 4 joints, 3 * 30 + 15 poses with 22 joints
+        assert row["arm_motion_mm"] == pytest.approx((29 * 5 + 100) / (101 * 4))
+        assert row["below_floor_mm"] == pytest.approx(30 * 50 / (105 * 22))
+        assert row["below_floor_teacher_mm"] == pytest.approx(30 * 20 / (105 * 22))
+    single: np.ndarray = np.zeros((F, 4), bool)
+    assert below_floor(guess, single) is None
+    single[4, 0] = True
+    assert arm_motion(guess, truth, single) is None
+    assert below_floor(guess, single) == pytest.approx(50 / 22)
 
 
 def test_every_run_is_corrected_with_its_own_camera_before_any_teacher_is_read(

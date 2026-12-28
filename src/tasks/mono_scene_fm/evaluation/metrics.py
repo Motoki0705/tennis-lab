@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from src.utils.geometry.triangulation import PinholeCamera
+from src.utils.schema.player import SMPLH_JOINT_IDX
 
 from ..features.inputs import Row
 from ..training.data import Example
@@ -21,6 +22,10 @@ DEVELOPMENT = (
     *ACCELERATION,
     *RATIOS,
 )
+ARMS = [
+    SMPLH_JOINT_IDX[name]
+    for name in ("left_elbow", "right_elbow", "left_wrist", "right_wrist")
+]
 Metrics = dict[str, float | None]
 
 
@@ -139,6 +144,33 @@ def acceleration(
         if reference
         else None,
     }
+
+
+def step_errors(pred: np.ndarray, truth: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """Errors of the change to the next frame, where both frames are valid."""
+    keep = valid[:-1] & valid[1:]
+    p, t = (np.diff(x.astype(np.float64), axis=0)[keep] for x in (pred, truth))
+    return distance(p, t)
+
+
+def ball_velocity(pred: Motion, truth: Motion, valid: np.ndarray) -> float | None:
+    """Error in m/s of the change to the next frame, also across shots and bounces."""
+    return avg(step_errors(pred.ball, truth.ball, valid) * 30)
+
+
+def arm_motion(pred: Motion, truth: Motion, valid: np.ndarray) -> float | None:
+    """Error in mm of the change to the next frame, for elbows and wrists.
+
+    Relative to the pelvis, and only where both frames have a pose.
+    """
+    p, t = (m.relative[:, :, ARMS] for m in (pred, truth))
+    return avg(step_errors(p, t, valid) * 1000)
+
+
+def below_floor(motion: Motion, valid: np.ndarray) -> float | None:
+    """Mean depth in mm of the 22 joints under z = 0. Those above it count as zero."""
+    height = motion.relative[..., 2].astype(np.float64) + motion.pelvis[..., None, 2]
+    return avg(np.maximum(0.0, -height)[valid] * 1000)
 
 
 def score(

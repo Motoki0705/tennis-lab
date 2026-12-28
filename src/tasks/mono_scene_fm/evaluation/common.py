@@ -45,7 +45,16 @@ from ..training.data import (
 )
 from .body import Motion
 from .compare import BOOTSTRAP_SEED, REPLICATES, interval95, paired
-from .metrics import DEVELOPMENT, PRIMARY, avg, distance, score
+from .metrics import (
+    DEVELOPMENT,
+    PRIMARY,
+    arm_motion,
+    avg,
+    ball_velocity,
+    below_floor,
+    distance,
+    score,
+)
 from .postprocess import load_prediction
 from .report import aggregate
 
@@ -82,6 +91,10 @@ MEASURES = (
     "ball_depth_m",
     "id_switches",
     "ball_over_70_fraction",
+    "ball_velocity_mps",
+    "arm_motion_mm",
+    "below_floor_mm",
+    "below_floor_teacher_mm",  # the same for every condition
 )
 # 30 Hz frames in a row without a detection of the ball.
 GAPS = {"unseen_1_4": (1, 4), "unseen_5_15": (5, 15), "unseen_16_up": (16, None)}
@@ -224,11 +237,16 @@ def strata(e: Example, truth: Motion, prediction: Motion) -> dict[str, float | N
 def measure(e: Example, truth: Motion, prediction: Motion, groups: bool) -> Row:
     row = score(e, truth, prediction, development=True)
     ordered = prediction.ordered(row["order"])
+    posed = e.teacher["player_smpl_valid"]
     located = e.teacher["player_pelvis_weight"] > 0
     metrics = dict(
         row["metrics"],
         # Also the times that have a position but no pose.
         pelvis_located_m=avg(distance(ordered.pelvis, truth.pelvis)[located]),
+        ball_velocity_mps=ball_velocity(ordered, truth, e.teacher["ball_weight"] > 0),
+        arm_motion_mm=arm_motion(ordered, truth, posed),
+        below_floor_mm=below_floor(ordered, posed),
+        below_floor_teacher_mm=below_floor(truth, posed),
     )
     return dict(
         clip=row["clip"],
