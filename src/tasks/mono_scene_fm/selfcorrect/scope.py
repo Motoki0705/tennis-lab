@@ -25,9 +25,14 @@ from .data import Grids, Views
 from .objective import RECOMPUTE_FROM
 from .score import OTHERS, REGISTERED, Sampler
 
-CLIPS = 10  # of the trial. The restart takes 8 of them.
-# Some of its grids find no place in this, and are read before every use.
-SMOKE_RAM = 27 * GB
+# Grids that are read ahead of the updates. They differ in size, and so do the seconds of
+# the updates. In a simulation of the run with a disk that is just as fast as it needs on
+# average, 3 buffers wait a sixth of the time, and 8 a twelfth.
+BUFFERS = 8
+# Of the trial. The restart takes 8 of them. With fewer, all grids would need less room
+# than the longest ones with the buffers for the others, and none would stay on disk.
+CLIPS = 14
+SMOKE_RAM = 31 * GB  # 12 grids and the buffers for the other 16
 
 
 def largest(sizes: Sequence[tuple[int, int]]) -> list[int]:

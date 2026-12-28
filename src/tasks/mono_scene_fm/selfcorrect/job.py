@@ -75,9 +75,10 @@ from .data import Grids
 from .geometry import Camera, PhysicalScene
 from .objective import Redraw
 from .order import Step, steps
+from .reading import measure
 from .run import Parts, begin, finished, monitor, train, updates
 from .schedule import Draw
-from .scope import largest, scope_of
+from .scope import BUFFERS, largest, scope_of
 from .score import generate
 from .timing import USUAL, WORST, plan_of, players_of, work
 
@@ -399,6 +400,7 @@ def training(output: Path, name: str, resume: str | None, resources: ExitStack) 
         gpu=0,
         ram=scope.ram - FILM_RAM,
         gpu_for_the_run=GPU_FOR_THE_RUN,
+        buffers=BUFFERS,
     )
     print(json.dumps(prepared.summary()), flush=True)
 
@@ -451,8 +453,28 @@ def evaluation(output: Path, name: str, run: str, resources: ExitStack) -> None:
     save_json(info, output / "summary.json")
 
 
+def reading_speed(output: Path, resources: ExitStack) -> None:
+    """Of what the run leaves on the disk and the trial has not read."""
+    from ..scripts.flow import gpu_device
+
+    disk = SharedDisk()
+    resources.enter_context(guard(disk.progress, tell_stuck(disk)))
+    few = scope_of(SMOKE).views(versions())
+    known = [*few.training_rows(), *few.scored_rows().values()]
+    run = scope_of(NAME)
+    found = measure(
+        run.cfg,
+        run.views(versions()),
+        run.ram - FILM_RAM,
+        {row["file"] for rows in known for row in rows},
+        disk,
+        gpu_device(),
+    )
+    save_json(dict(rounds=found), output / "reading.json")
+
+
 def trial(output: Path) -> None:
-    """The training and then its evaluation, with few views.
+    """The training and then its evaluation, with few views. Then the speed of the disk.
 
     The supervisor of the job sends what is left here after a success, so the weights go
     first. After a failure it sends nothing.
@@ -461,6 +483,8 @@ def trial(output: Path) -> None:
         training(output, SMOKE, None, resources)
     with ExitStack() as resources:
         evaluation(output / "evaluation", SMOKE, output.parent.name, resources)
+    with ExitStack() as resources:
+        reading_speed(output, resources)
     for path in (output / LAST.parent).glob(f"*{LAST.suffix}"):
         path.unlink()
 

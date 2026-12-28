@@ -24,7 +24,7 @@ from ..features.paths import feature_directory
 from ..multiview.data import load_meiji, mix_meiji
 from ..web.data import VerifiedWeb, load_web
 from .data import Dataset, VerifiedDataset, verify_dataset
-from .disk import MB_PER_S, Staging
+from .disk import BUFFERS, MB_PER_S, Staging
 from .pinned import SharedRegion, budget, register, share_train
 
 
@@ -68,6 +68,7 @@ class PreparedData:
     # Beside a ``region``, ``storage`` holds others on the GPU.
     disk: Row | None = None
     staging_elements: int = 0
+    staging_buffers: int = BUFFERS
     ends: float | None = None  # see ``Dataset``
 
     def open(self) -> Dataset:
@@ -98,7 +99,10 @@ class PreparedData:
             grids = [e.disk for e in data.train if e.disk is not None]
             if grids:
                 staging = Staging(
-                    self.staging_elements, grids[0].disk, pin=device.type == "cuda"
+                    self.staging_elements,
+                    grids[0].disk,
+                    pin=device.type == "cuda",
+                    buffers=self.staging_buffers,
                 )
                 data = replace(data, staging=staging)
             if self.meiji is not None:

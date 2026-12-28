@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# E035: the 768 x 448 frames of all 795 views, lossless, straight to /hpc_share (63 GB).
+# E035: the 768 x 448 frames of all 795 views, lossless, straight to /hpc_share (57 GB).
 # CPU queue. Goes on where an earlier run of the same commit or environment ended.
 #   e035_frames.sh PROCESSES
 set -euo pipefail

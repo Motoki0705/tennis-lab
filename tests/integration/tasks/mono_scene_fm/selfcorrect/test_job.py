@@ -22,7 +22,7 @@ from src.tasks.mono_scene_fm.redraw.film import Film, Frames
 from src.tasks.mono_scene_fm.redraw.flip import MirroredInputs
 from src.tasks.mono_scene_fm.scripts import flow
 from src.tasks.mono_scene_fm.selfcorrect import data as versions
-from src.tasks.mono_scene_fm.selfcorrect import job, scope, tables
+from src.tasks.mono_scene_fm.selfcorrect import job, reading, scope, tables
 from src.tasks.mono_scene_fm.selfcorrect.data import Views, is_mirrored
 from src.tasks.mono_scene_fm.selfcorrect.run import Parts
 from src.tasks.mono_scene_fm.selfcorrect.score import REGISTERED, Sampler
@@ -121,7 +121,10 @@ def host(world, tmp_path, monkeypatch):
         archives.append(kind)
         return LocalArtifactStore(directory)
 
-    room = pinned.private_bytes(1) + 60 * small.PATCH + job.FILM_RAM
+    def room(patches):
+        """Some grids stay on disk with these, beside eight buffers for them."""
+        return pinned.private_bytes(1) + patches * small.PATCH + job.FILM_RAM
+
     for module, values in {
         versions: dict(shared_feature_directory=lambda v: nfs / v),
         job: dict(
@@ -134,9 +137,13 @@ def host(world, tmp_path, monkeypatch):
         ),
         small.allmatch: dict(AllMatchInputs=lambda _: source),
         scope: dict(
-            load=lambda: settings[0], OTHERS=(OTHER,), PLANNED=room, SMOKE_RAM=room
+            load=lambda: settings[0],
+            OTHERS=(OTHER,),
+            PLANNED=room(80),
+            SMOKE_RAM=room(70),
         ),
         scope.FewViews: dict(clips=8),
+        reading: dict(ROUNDS=(("ahead", 1), ("one by one", 1))),
         check: dict(spawn_and_join=in_this_process, UPDATES=40),
         # Two passes over 8 views, as they are and mirrored, as in the real check.
         recovery: dict(UPDATES=32, SAVED=16, WARMUP=2),
@@ -370,6 +377,11 @@ def test_the_trial_goes_the_whole_way_with_few_views_and_leaves_no_weights(host)
         views = {k: v["views"] for k, v in scored["result"][sampler].items()}
         assert views == {"match_001": 1, "match_006": 2}
 
+    # Then the disk alone, with files that nothing has read before.
+    rounds = read(output / "reading.json")["rounds"]
+    assert [r["way"] for r in rounds] == ["ahead", "one by one"]
+    assert all(r["bytes"] > 0 and r["busy_mb_per_s"] > 0 for r in rounds)
+
     assert not list(output.rglob("*.ckpt"))
     assert host.archives == [scope.RecordsOnly]
     # Its identity and its settings are those of no other job.
@@ -377,6 +389,46 @@ def test_the_trial_goes_the_whole_way_with_few_views_and_leaves_no_weights(host)
     real = data.identity(versions.Grids(data, config()))
     assert {k for k in real if real[k] != summary["dataset"][k]} == {"smoke"}
     assert summary["config"] != host.settings[0].model_dump(mode="json")
+
+
+def test_the_speed_is_that_of_files_that_nothing_has_read(host, monkeypatch):
+    read_from = []
+
+    class Watched(small.SharedDisk):
+        def fill(self, path, view, offset):
+            if len(view) > 1000 or path.name == film.FILE:
+                read_from.append((path, offset))
+            return super().fill(path, view, offset)
+
+    monkeypatch.setattr(reading, "ROUNDS", (("ahead", 3000), ("one by one", 3000)) * 2)
+    data, cfg = Views(host.world.root / "v1"), host.settings[0]
+    rows, val = data.training_rows()
+    ram = scope.PLANNED - job.FILM_RAM
+    known = {"match_002-clip_001-cam0.npz"}
+    order = list(reading.left_on_disk(cfg, rows, val, ram, known))
+    names = [rows[s.view]["file"] for s in order]
+    assert len(set(names)) == len(names) and not known & set(names)
+    # The longest view is in RAM in the run, as it is and mirrored.
+    assert "match_002-clip_000-cam0.npz" not in names
+    assert [s.done for s in order] == sorted(s.done for s in order)
+
+    found = reading.measure(cfg, data, ram, known, Watched(), CPU)
+    assert [r["way"] for r in found] == ["ahead", "one by one"] * 2
+    assert len(set(read_from)) == len(read_from) > 0
+    used = order[: sum(r["files"] - r["film"]["films"] for r in found)]
+    drawn = sum(r["film"]["films"] for r in found)
+    assert drawn == sum(s.redrawn for s in used) > 0
+    for r in found:
+        frames = [
+            rows[s.view]["frames"] for s in used[: r["files"] - r["film"]["films"]]
+        ]
+        used = used[len(frames) :]
+        grids = sum((n + 1) // 2 * small.PATCH for n in frames)
+        assert r["bytes"] == grids + r["film"]["bytes"]
+        assert r["buffers"] == 8 and r["readers"] == 16
+
+    with pytest.raises(ValueError, match="No unread view left"):
+        reading.measure(cfg, data, ram, set(names), Watched(), CPU)
 
 
 def test_the_check_leaves_no_trace_in_the_run(host, monkeypatch):

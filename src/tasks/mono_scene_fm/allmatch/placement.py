@@ -63,14 +63,18 @@ GPU_FOR_THE_RUN = 24 * GB
 SHOWN = 25 * GB  # read between two lines of output
 
 
-def staging_bytes(largest: int, validation: int) -> int:
+def staging_bytes(largest: int, validation: int, buffers: int = BUFFERS) -> int:
     """The buffers for train grids of ``largest`` elements, and one for validation."""
-    size: int = (BUFFERS * largest + validation) * torch.bfloat16.itemsize
+    size: int = (buffers * largest + validation) * torch.bfloat16.itemsize
     return size
 
 
 def split(
-    sizes: Sequence[int], validation: int, gpu: int = ON_GPU, ram: int = PLANNED
+    sizes: Sequence[int],
+    validation: int,
+    gpu: int = ON_GPU,
+    ram: int = PLANNED,
+    buffers: int = BUFFERS,
 ) -> tuple[list[int], list[int], list[int]]:
     """Positions of the grids on the GPU, in RAM and on the shared disk.
 
@@ -88,7 +92,7 @@ def split(
     in_ram = sum(sizes[i] for i in rest)
     for stop in range(len(rest), -1, -1):
         largest = sizes[rest[stop]] if stop < len(rest) else 0
-        staging = staging_bytes(largest, validation)
+        staging = staging_bytes(largest, validation, buffers)
         needed = mapped_bytes(in_ram) + private_bytes(WORKERS, staging)
         if needed <= ram:
             return sorted(on_gpu), sorted(rest[:stop]), sorted(rest[stop:])
@@ -186,6 +190,7 @@ def place(
     gpu: int = ON_GPU,
     ram: int = PLANNED,
     gpu_for_the_run: int = GPU_FOR_THE_RUN,
+    buffers: int = BUFFERS,
 ) -> PreparedData:
     """Every file is there and has its size before the first grid is read.
 
@@ -199,7 +204,9 @@ def place(
     train, val = range(len(rows)), range(len(rows), len(views))
 
     largest_val = max(sizes[i] for i in val)
-    on_gpu, in_ram, on_disk = split([sizes[i] for i in train], largest_val, gpu, ram)
+    on_gpu, in_ram, on_disk = split(
+        [sizes[i] for i in train], largest_val, gpu, ram, buffers
+    )
     largest = max((sizes[i] for i in on_disk), default=0)
     elements = {
         name: sum(sizes[i] for i in part)
@@ -209,7 +216,9 @@ def place(
     require_gpu(bytes_on["gpu"], device, gpu_for_the_run)
     # Before the region below takes its RAM.
     stats = data.statistics([views[i] for i in train])
-    plan = budget([elements["ram"]], WORKERS, staging_bytes(largest, largest_val))
+    plan = budget(
+        [elements["ram"]], WORKERS, staging_bytes(largest, largest_val, buffers)
+    )
     grids = each(lambda item: inspect(item.file, disk), found)
 
     checked = time.monotonic()
@@ -241,7 +250,7 @@ def place(
         bytes=bytes_on["disk"],
         by_version=dict(Counter(found[i].version for i in on_disk)),
         val_bytes=sum(grids[i].nbytes for i in val),
-        buffers=BUFFERS,
+        buffers=buffers,
         buffer_bytes=largest * torch.bfloat16.itemsize,
         metadata_seconds=checked - start,
         load_seconds=loaded - checked,
@@ -262,5 +271,6 @@ def place(
         memory_plan=plan,
         disk=summary,
         staging_elements=largest,
+        staging_buffers=buffers,
         ends=ends,
     )
