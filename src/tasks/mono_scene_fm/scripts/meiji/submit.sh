@@ -75,7 +75,7 @@ elif [[ ${2:-} == e035 ]]; then
     [[ $# == 3 && $1 =~ ^(plan|submit)$ ]] || exit 2
     prior=
     case "$3" in
-        timing) minutes=60; script=e035_timing.sh; args=() ;;
+        timing) minutes=90; script=e035_timing.sh; args=() ;;
         vjepab) minutes=180; script=feature_env.sh; args=(all vjepab allmatch) ;;
         vjepab-mirrored) minutes=180; script=feature_env.sh; args=(all vjepab allmatch-mirrored) ;;
         *) exit 2 ;;

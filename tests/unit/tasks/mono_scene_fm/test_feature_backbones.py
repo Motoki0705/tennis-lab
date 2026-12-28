@@ -184,7 +184,7 @@ def test_extraction_plan_no_submission() -> None:
         assert job in plan and f"--wall-minutes {minutes} " in plan
         assert f"generate/e028-{stage} " in plan
     for stage, job, minutes in [
-        ("timing", "e035_timing.sh", 60),
+        ("timing", "e035_timing.sh", 90),
         ("vjepab", "feature_env.sh all vjepab allmatch", 180),
         ("vjepab-mirrored", "feature_env.sh all vjepab allmatch-mirrored", 180),
     ]:
