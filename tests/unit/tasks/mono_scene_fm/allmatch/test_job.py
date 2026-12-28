@@ -129,11 +129,13 @@ def test_only_a_check_that_ended_well_has_passed(
         prepared: Any,
         temp: Path,
         kind: Any,
+        known: Any,
         *,
         limit: float,
     ) -> int:
         # For the checkpoints of the restart, on the disk of the results and beside them.
         assert limit == 3600 and temp.is_dir() and temp.parent == tmp_path
+        assert known == dict(before=1)
         if written is not None:
             (output / job.REPORT).write_text(json.dumps(written))
         return code
@@ -142,14 +144,18 @@ def test_only_a_check_that_ended_well_has_passed(
     unused: Any = None
     output = tmp_path / "results"
     output.mkdir()
-    report = job.check_first("e034-allmatch-video", output, unused)
+    report = job.check_first(
+        "e034-allmatch-video", output, unused, known=dict(before=1)
+    )
     assert report["passed"] is passed and report["returncode"] == code
     assert bool(report["reasons"]) != passed
     assert json.loads((output / job.REPORT).read_text()) == report
     assert [*tmp_path.iterdir()] == [output]
 
 
-def stuck(name: str, output: Path, prepared: Any, temp: Path, kind: Any) -> None:
+def stuck(
+    name: str, output: Path, prepared: Any, temp: Path, kind: Any, known: Any
+) -> None:
     """In place of the check, in its process: a report, and then no end."""
     (output / job.REPORT).write_text(json.dumps(dict(passed=False, reasons=["begun"])))
     time.sleep(600)
