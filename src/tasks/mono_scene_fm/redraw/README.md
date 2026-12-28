@@ -73,7 +73,15 @@ grid = redraw(DrawnScene.of(scene, slots), Camera(K, R, t), frames, slots)
 | x265 可逆 | 1/4.1〜4.3 | 31〜33 ms |
 | 元の mp4 の復号と縮小 | – | 約 25 ms |
 
-`Film` は、更新の順に2視点先まで読む。`training/disk.py` の `SharedDisk` を通すので、読み出しの上限と見張りは特徴と共通。
+```bash
+# cpu キュー。--cpus 8 --mem 48G。1視点ごとに書き、同じコマンドで続きから進む
+bash src/tasks/mono_scene_fm/scripts/meiji/e035_frames.sh 8
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh submit e035 film  # GPU で戻した画素を元の動画と比べる
+```
+
+特徴の抽出（`vjepab`）も、動画ではなくこの版を読む。
+
+`Film` は、更新の順に2視点先まで読む。RAM は最大 2.7 GB（展開用の 1.22 GB が2つと、圧縮したままの1本）。`training/disk.py` の `SharedDisk` を通すので、読み出しの上限と見張りは特徴と共通。
 
 ## 左右反転
 

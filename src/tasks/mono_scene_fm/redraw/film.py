@@ -79,17 +79,31 @@ def pack(rgb: NDArray[np.uint8]) -> tuple[bytes, list[int]]:
     return b"".join(parts), [len(p) for p in parts]
 
 
-def unpack(data: memoryview, sizes: Sequence[int], out: NDArray[np.uint8]) -> None:
-    """The differences into ``out`` [T,3,448,768], for ``restore``."""
-    if sum(sizes) != len(data) or out.shape != (len(sizes), 3, HEIGHT, WIDTH):
+def _differences(data: memoryview, sizes: Sequence[int]) -> Iterator[NDArray[np.uint8]]:
+    if sum(sizes) != len(data):
         raise ValueError("The file and the sizes of its frames disagree")
     codec, start = _codec(), 0
-    flat = out.reshape(len(sizes), SIZE)
-    for frame, size in zip(flat, sizes, strict=True):
-        frame[:] = np.frombuffer(
-            codec.decompress(data[start : start + size], SIZE), np.uint8
-        )
+    for size in sizes:
+        frame = codec.decompress(data[start : start + size], SIZE)
+        yield np.frombuffer(frame, np.uint8).reshape(3, HEIGHT, WIDTH)
         start += size
+
+
+def unpack(data: memoryview, sizes: Sequence[int], out: NDArray[np.uint8]) -> None:
+    """The differences into ``out`` [T,3,448,768], for ``restore``."""
+    for frame, found in zip(out, _differences(data, sizes), strict=True):
+        frame[:] = found
+
+
+def rgb_of(data: memoryview, sizes: Sequence[int]) -> NDArray[np.uint8]:
+    """[T,448,768,3] on the CPU, where this is much faster than ``restore``."""
+    out: NDArray[np.uint8] = np.empty((len(sizes), HEIGHT, WIDTH, 3), np.uint8)
+    planes = np.zeros((3, HEIGHT, WIDTH), np.uint8)
+    for frame, found in zip(out, _differences(data, sizes), strict=True):
+        planes += found
+        green = planes[1]
+        cv2.merge((planes[0] + green, green, planes[2] + green), frame)
+    return out
 
 
 def restore(differences: Tensor, out: Tensor, *, mirrored: bool = False) -> None:
@@ -137,11 +151,7 @@ def store(source: Inputs, root: Path, row: Row) -> Row:
         rgb = source.decode(row, source.read(row))
         decoded = time.monotonic()
         data, sizes = pack(rgb)
-        again = torch.empty((len(rgb), 3, HEIGHT, WIDTH), dtype=torch.uint8)
-        unpack(memoryview(data), sizes, again.numpy())
-        back = torch.empty(rgb.shape, dtype=torch.uint8)
-        restore(again, back)
-        if not np.array_equal(back.numpy(), rgb):
+        if not np.array_equal(rgb_of(memoryview(data), sizes), rgb):
             raise ValueError(f"{key}: the frames do not come back")
         with publish(root / key, shared=True) as pending:
             (pending / FILE).write_bytes(data)
@@ -242,11 +252,7 @@ class Frames:
         data = (self.root / record["file"]).read_bytes()
         if sha256(data).hexdigest() != record["sha256"]:
             raise ValueError(f"{record['file']}: SHA-256 mismatch")
-        moved = torch.empty((row["frames"], 3, HEIGHT, WIDTH), dtype=torch.uint8)
-        unpack(memoryview(data), record["sizes"], moved.numpy())
-        out = torch.empty((row["frames"], HEIGHT, WIDTH, 3), dtype=torch.uint8)
-        restore(moved, out)
-        rgb: NDArray[np.uint8] = out.numpy()
+        rgb = rgb_of(memoryview(data), record["sizes"])
         if sha256(rgb).hexdigest() != record["rgb_sha256"]:
             raise ValueError(f"{record['file']}: other pixels than were stored")
         return rgb
