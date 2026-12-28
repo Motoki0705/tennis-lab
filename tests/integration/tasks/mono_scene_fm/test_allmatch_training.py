@@ -790,6 +790,8 @@ def evaluation_host(
 
 
 RUN = "20261228T000000Z-00ab"
+# No machine has it: a job that fails in a test must not reach a real Drive.
+REMOTE = "no-such-remote:test"
 
 
 def test_both_sets_are_scored_apart_with_the_checkpoint_of_training(
@@ -1116,7 +1118,7 @@ def job_host(
     patch.setattr(torch.cuda, "mem_get_info", lambda _: (6, 10))
     patch.setattr(flow, "store", lambda directory, _: LocalArtifactStore(directory))
     patch.setenv("TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT", "drive")
-    patch.setenv("TENNIS_MEIJI_IA_DRIVE_OUTPUTS", "gdrive:test")
+    patch.setenv("TENNIS_MEIJI_IA_DRIVE_OUTPUTS", REMOTE)
     command = ["group", "train-group", "allmatch-v1", "1"]
     patch.setattr("sys.argv", [*command, "--feature-placement", "pinned", NAME])
     return tmp_path / "output"
@@ -1224,7 +1226,7 @@ def test_a_failed_check_starts_no_run(
     published: list[str] = []
 
     def send(command: list[str], **_: object) -> None:
-        published.append(command[-1].removeprefix("gdrive:test/"))
+        published.append(command[-1].removeprefix(f"{REMOTE}/"))
 
     with ExitStack() as resources:
         output = job_host(world, tmp_path, monkeypatch, resources, **changes)

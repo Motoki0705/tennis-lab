@@ -43,7 +43,7 @@ def test_failure_keeps_later_experiments_and_returns_nonzero(
         ],
     )
     monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path))
-    monkeypatch.setenv("TENNIS_MEIJI_IA_DRIVE_OUTPUTS", "gdrive:test")
+    monkeypatch.setenv("TENNIS_MEIJI_IA_DRIVE_OUTPUTS", "no-such-remote:test")
     commands = []
     copied = []
     query = Mock(return_value="Default\n")
@@ -66,7 +66,7 @@ def test_failure_keeps_later_experiments_and_returns_nonzero(
     def publish(command, check):
         assert command[0] == "rclone"
         copied.append(command[-1])
-        if parallel == 3 and command[-1] == "gdrive:test/group.json":
+        if parallel == 3 and command[-1] == "no-such-remote:test/group.json":
             raise CalledProcessError(1, command)
         return CompletedProcess(command, 0)
 
@@ -93,10 +93,10 @@ def test_failure_keeps_later_experiments_and_returns_nonzero(
     assert any(command[-2:] == ["e003c", run] for command in commands)
     assert len(commands) == 3
     assert set(copied) == {
-        "gdrive:test/summary.json",
-        "gdrive:test/group.json",
-        "gdrive:test/e003a",
-        "gdrive:test/e003c",
+        "no-such-remote:test/summary.json",
+        "no-such-remote:test/group.json",
+        "no-such-remote:test/e003a",
+        "no-such-remote:test/e003c",
     }
     if parallel == 1:
         assert commands[-1][-2:] == ["e003c", run]
@@ -113,7 +113,7 @@ RUN = "20261228T015100Z-00ff"
 def allmatch_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     """``group`` on all matches. Its processes only note their arguments."""
     monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(tmp_path))
-    monkeypatch.setenv("TENNIS_MEIJI_IA_DRIVE_OUTPUTS", "gdrive:test")
+    monkeypatch.setenv("TENNIS_MEIJI_IA_DRIVE_OUTPUTS", "no-such-remote:test")
     prepared = Mock(web=None, meiji=None)
     prepared.verified.specs = [Mock(version="v1")]
     prepared.summary.return_value = {}
