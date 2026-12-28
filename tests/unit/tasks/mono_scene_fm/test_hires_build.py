@@ -112,8 +112,18 @@ def test_pinned_training_and_host_evaluation_use_the_same_dp(
     file = SimpleNamespace(shape=(8,), open=lambda: grid)
 
     def verify(
-        source, roots, teacher, *, specs, skeleton, ball_2d, ball_version, smoke
+        source,
+        roots,
+        teacher,
+        *,
+        specs,
+        skeleton,
+        ball_2d,
+        ball_version,
+        smoke,
+        teacher_version,
     ):
+        assert teacher_version is None
         assert ball_version == DP_VERSION and skeleton and ball_2d and not smoke
         train, val = [
             VerifiedExample(row, source.read(row), {}, (file,)) for row in source.rows

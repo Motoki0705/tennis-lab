@@ -34,7 +34,7 @@ E013 に個別に加える。[E026](../../../../knowledge/research/4891-qwen4-fm
 [E030](../../../../knowledge/research/4891-qwen4-fm/experiments/E030.md) は視線のカメラ中心を、視線がコートの中心に最も近づく点に替え（`ball_ray_origin`）、`general` の 2 本では学習だけで 2D の検出を[区間ごとに隠す](occlusion.py)（`detection_dropout`）。隠した時刻も損失に残し、時刻数を `hidden_times` に記録する。
 元から有効だった関節・球の点の数は `valid_detections`、そのうち実際に消えた数は `hidden_detections` に、選手の枠ごとと球に分けて残す。
 E033 は教師の改善とレシピの変更を分けて測る。どれも `e029-vjepa-comb` から[表](../configuration/experiments.py)の項目だけを変え、ほかの違いは読込で拒否する。
-`apair` は旧教師、`b` は改善教師の共通版（`teacher_version`）、`m` は `b` に検出の連続欠測、`s` は `b` に時刻の配分 `zero_logit_mix`、`ms` は両方を加える。
+`apair` は旧教師、`b` は改善教師の[束](../README.md#旧教師と改善教師の束e033)（`teacher_version`）、`m` は `b` に検出の連続欠測、`s` は `b` に時刻の配分 `zero_logit_mix`、`ms` は両方を加える。
 `train-group` の教師のディレクトリ名は `teacher_version` と同じにする。平均・標準偏差は例から求めず、[Dataset](data.py) の `stats` にある共通の値を全条件で使う。
 既定はすべて無効。選手の空き枠を除外し、映像のない合成例は読み直さず、3D 教師のない例には FK 損失を掛けない。
 
@@ -247,6 +247,25 @@ E022 の診断では別の出力先で `--no-anchor` を付ける。球の画面
 train 44 本・176 視点だけで正規化と学習を行い、seed 0・1・2 各12 epoch の出力を平均する。
 照合した環境は PyTorch 2.13.0+cu130 の CPU 2 スレッド、NumPy 2.3.5。
 再作成した重みが一致した場合に `nets.pt` と、入力版・使用例・seed を含む `manifest.json` を保存する。
+
+### E033 の共通採点
+
+[common.py](../evaluation/common.py) は、各 run の seed 0 の予測を、その run を生成したカメラで post2 に通してから、
+すべての条件を同じ教師・同じ時刻で採点する。主表は改善教師、もう1つは旧教師。`runs` は `evaluate-group` を回収した run ごとのディレクトリ、
+`teachers` は束の置き場所、`state` と `skeleton` は post2 の節と同じ。
+
+```bash
+.venv/bin/python -m src.tasks.mono_scene_fm.evaluation.common --runs "$runs"/* \
+  --old "$teachers/m001-common-old-v1/teacher" --new "$teachers/m001-common-new-v1/teacher" \
+  --weights "$state/postprocess/postfit/nets.pt" --skeleton-dir "$skeleton" \
+  --ball-dir "$state/m001-ball-i935-v1" --correction-dir "$state/m001-ball-a1024dp-v1" --output "$dest"
+```
+
+- `e029-vjepa-comb` と `e033-*`、それぞれの `-43` を渡せる。足りない run を使う差は `missing` になる。8 run で CPU 約5分半。
+- `common.json` の `scores` は条件別の値、`contrasts` は差（左−右）と95%区間、`strata` は未検出の長さ・打点・手前と奥などの内訳、`coverage` は採点した時刻の割合。
+  `decision` は C を採るかの判定で、run が足りないか、束が `provisional` なら `choice` は null。`views.json` に視点ごとの値、`post2/` に補正後の予測が残る。
+- `--reproduce` は、旧教師の元の時刻での採点も足す。以前の報告値との照合だけに使う。
+- E033 の評価は、固定した s での速度と x̂ の誤差を `fixed_times.json` に残す。教師は run ごとの束なので、同じ教師の条件どうしだけを比べる。
 
 ### 進捗ページの動画（CPU）
 

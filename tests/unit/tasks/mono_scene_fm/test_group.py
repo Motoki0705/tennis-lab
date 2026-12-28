@@ -298,6 +298,31 @@ def test_prepare_once_across_runs_or_counts(
         assert info["shared_train_bytes"] == 0
 
 
+def test_a_group_reads_the_common_teacher_that_its_runs_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.tasks.mono_scene_fm.training import placement
+
+    verify = Mock(return_value=Mock(train=[]))
+    monkeypatch.setattr(placement, "VideoInputs", Mock())
+    monkeypatch.setattr(placement, "verify_dataset", verify)
+
+    def prepare(names: list[str], teacher: str) -> None:
+        placement.prepare_group(names, teacher, "host", timing=False)
+
+    prepare(["e033-b", "e033-ms-43"], "m001-common-new-v1")
+    verify.assert_called_once()
+    assert verify.call_args.kwargs["teacher_version"] == "m001-common-new-v1"
+    for names, teacher in (
+        (["e033-apair", "e033-b"], "m001-common-new-v1"),
+        (["e029-vjepa-comb", "e033-b"], "m001-common-new-v1"),
+        (["e033-b"], "match001-v1"),
+    ):
+        with pytest.raises(ValueError, match="One group"):
+            prepare(names, teacher)
+    verify.assert_called_once()
+
+
 def test_failed_timing_does_not_suppress_later_trials_or_claim_speedup(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -383,9 +408,18 @@ def test_mixed_group_shares_pose_and_skips_visual_files_for_m(monkeypatch):
     from src.tasks.mono_scene_fm.training.data import VerifiedDataset
 
     def verify(
-        source, roots, teacher, *, specs, skeleton, ball_2d, smoke, ball_version
+        source,
+        roots,
+        teacher,
+        *,
+        specs,
+        skeleton,
+        ball_2d,
+        smoke,
+        ball_version,
+        teacher_version,
     ):
-        assert ball_version is None
+        assert ball_version is None and teacher_version is None
         assert not smoke and len(roots) == len(specs)
         return VerifiedDataset(
             [],

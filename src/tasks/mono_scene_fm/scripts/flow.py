@@ -185,6 +185,7 @@ def _run(
             skeleton=cfg.skeleton,
             ball_2d=cfg.ball_2d,
             ball_version=cfg.ball_version,
+            teacher_version=cfg.teacher_version,
             probe=stage == "probe",
         )
         if cfg.web_version is not None:

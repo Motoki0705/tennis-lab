@@ -316,8 +316,8 @@ done
 | `player_position` | float32 [F,P,3] | 正準骨盤（SMPL joint 0、m） |
 | `root_6d`, `body_6d` | float32 [F,P,6], [F,P,21,6] | 全身向きと親相対の関節回転。各回転行列の先頭2行 |
 | `player_smpl_valid`, `player_weight` | bool [F,P], float32 [F,P] | 元の有効性と、その 1/0 損失重み |
-| `player_pelvis_weight` | float32 [F,P] | 位置のある時刻の 1/0 重み。骨盤の損失だけが使う。3カメラの教師では、姿勢のない時刻も含む。match_001 のファイルにはなく、読むときに `player_weight` と同じ値を入れる |
-| `player_position_smoothed` | bool [F,P] | 姿勢がなく、腰の中点をなめらかにした位置だけがある時刻（3カメラだけ）。match_001 ではすべて偽 |
+| `player_pelvis_weight` | float32 [F,P] | 位置のある時刻の 1/0 重み。骨盤の損失だけが使う。3カメラの教師では、姿勢のない時刻も含む。`match001-v1` のファイルにはなく、読むときに `player_weight` と同じ値を入れる |
+| `player_position_smoothed` | bool [F,P] | 姿勢がなく、腰の中点をなめらかにした位置だけがある時刻。`match001-v1` ではすべて偽 |
 | `smpl_betas`, `scale` | float32 [P,10], [P] | 体型と `body_placement` の無次元の配置倍率。各選手×クリップで固定 |
 | `player_track_ids` | int32 [P] | クリップ内 track ID |
 | `player_kp_3d`, `player_kp_3d_vis` | float32 [F,P,17,3], bool [F,P,17] | 多視点 COCO17 の正準 XYZ（m）と関節別有効性 |
@@ -342,3 +342,22 @@ True の連続区間を False または次のサーブで区切る。飛ばし�
 `outputs/mono_scene_fm/analyze/s5/<run-id>/` のみに `test_only=true` の
 サーブ起点の仮注釈・draft 教師・`s5.json` を保存する。
 再投影は全時刻で正深度かつ可視の観測を使い、正規化 2D 座標を元幅・高さで画素に戻して縮小する。
+
+## 旧教師と改善教師の束（E033）
+
+[common.py](generate_dataset/common.py) は `match001-v1` の教師と、[試合の改善した3D](multiview/README.md)から、
+値とカメラの K・R・t だけが違う2つの版（束）を作る。球・骨盤・姿勢は、両方にある時刻だけを別々に残す。
+重みと平均・標準偏差は2つの束で同じ。統計は、残した時刻の旧教師の train から求める。
+
+```bash
+IN=(--placed "$PLACED" --balls "$BALLS" --players "$PLAYERS" --cameras "$CAMERAS" --play "$PLAY")
+.venv/bin/python -m src.tasks.mono_scene_fm.generate_dataset.common play "${IN[@]}"
+.venv/bin/python -m src.tasks.mono_scene_fm.generate_dataset.common build "${IN[@]}" --output "$OUT"
+```
+
+- `play` は旧教師の区間から、ラリーの区間の JSON を `$PLAY` に新しく作る。`status` は `provisional`（暫定）になる。
+  人が区間を確かめたら、`intervals`・`version`・`status`（`confirmed`）を書き換えて `build` をやり直す。
+- `build` は CPU で約2分半、最大 2 GB。`$OUT/m001-common-old-v1/teacher/` と `$OUT/m001-common-new-v1/teacher/` を作る。既存の束は上書きしない。
+  `manifest.json` に、枠ごとの選手の対応、両方・片方だけにある時刻の数、元の3Dと区間の SHA-256 が残る。
+- 学習では、版名のディレクトリごと `/hpc_share/$USER/data/mono_scene_fm/` の下に置く。`provisional` の束は、`smoke` 以外の `train-group` と `evaluate-group` では読み込みで止まる。
+- `intervals` から `excluded` へ移したクリップは束に入らない。本学習は全220例を求めるので、1本でも除くと読み込みで止まる。

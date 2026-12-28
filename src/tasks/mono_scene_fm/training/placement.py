@@ -153,6 +153,10 @@ def prepare_group(
     if placement not in ("gpu", "host", "pinned"):
         raise ValueError("Specify gpu, pinned or host for training features")
     configs = experiments()
+    # One group reads one teacher directory, so the caches below need no version.
+    (teacher_version, *others) = {configs[name].teacher_version for name in names}
+    if others or teacher_version not in (None, teacher):
+        raise ValueError("One group trains on the teacher that its runs name")
     specs = {
         name: (
             configs[name].features,
@@ -208,6 +212,7 @@ def prepare_group(
                 skeleton=skeleton,
                 ball_2d=version is not None,
                 ball_version=ball_version,
+                teacher_version=teacher_version,
             )
             if version:
                 checked[key, skeleton] = data
