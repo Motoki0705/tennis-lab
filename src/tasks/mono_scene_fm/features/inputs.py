@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from concurrent.futures import Future, ThreadPoolExecutor
 from fractions import Fraction
 from hashlib import sha256
 from pathlib import Path
+from threading import BoundedSemaphore
 from typing import Any, Protocol
 
 import av
@@ -47,8 +49,16 @@ class FilmedInputs(Inputs, Protocol):
     def video(self, row: Row) -> FileRef: ...
 
 
-def decode_video(path: Path, row: Row, table: Arrays) -> NDArray[np.uint8]:
-    """RGB [frames, 448, 768, 3] at the chosen source frames of a verified video."""
+def decode_video(
+    path: Path, row: Row, table: Arrays, threads: int = 1
+) -> NDArray[np.uint8]:
+    """RGB [frames, 448, 768, 3] at the chosen source frames of a verified video.
+
+    More ``threads`` decode, convert and resize side by side. The pixels are the same:
+    H.264 fixes the decoded picture, and each frame is converted on its own.
+    """
+    if threads > 1:
+        return _decode_in_threads(path, row, table, threads)
     frames = np.empty((row["frames"], *IMAGE_SIZE[::-1], 3), dtype=np.uint8)
     chosen, count = 0, 0
     with av.open(str(path)) as container:
@@ -62,6 +72,45 @@ def decode_video(path: Path, row: Row, table: Arrays) -> NDArray[np.uint8]:
                     raise ValueError(f"PTS mismatch: {path} frame {index}")
                 frames[chosen] = resize_rgb(frame.to_ndarray(format="rgb24"))
                 chosen += 1
+    if count != table["num_frames"] or chosen != len(frames):
+        raise ValueError(f"Incomplete video: {path}")
+    return frames
+
+
+def _decode_in_threads(
+    path: Path, row: Row, table: Arrays, threads: int
+) -> NDArray[np.uint8]:
+    frames = np.empty((row["frames"], *IMAGE_SIZE[::-1], 3), dtype=np.uint8)
+    chosen, count = 0, 0
+    # A full-size picture takes 6 MB, so only a few of them wait at a time.
+    room = BoundedSemaphore(2 * threads)
+
+    def place(index: int, frame: av.VideoFrame) -> None:
+        try:
+            frames[index] = resize_rgb(frame.to_ndarray(format="rgb24"))
+        finally:
+            room.release()
+
+    jobs: list[Future[None]] = []
+    with (
+        ThreadPoolExecutor(threads, thread_name_prefix="fm-resize") as pool,
+        av.open(str(path)) as container,
+    ):
+        (stream,) = container.streams.video
+        if stream.time_base != Fraction(1, TIME_BASE):
+            raise ValueError(f"Unexpected time base: {path}")
+        stream.thread_type = "AUTO"
+        stream.codec_context.thread_count = threads
+        for index, frame in enumerate(container.decode(stream)):
+            count += 1
+            if chosen < len(frames) and index == table["frame"][chosen]:
+                if frame.pts != table["pts"][chosen]:
+                    raise ValueError(f"PTS mismatch: {path} frame {index}")
+                room.acquire()
+                jobs.append(pool.submit(place, chosen, frame))
+                chosen += 1
+        for job in jobs:
+            job.result()
     if count != table["num_frames"] or chosen != len(frames):
         raise ValueError(f"Incomplete video: {path}")
     return frames

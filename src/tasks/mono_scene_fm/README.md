@@ -10,6 +10,7 @@
 
 別収録 `meiji_3cam` の共有校正と球の3D（欠測つき）は [multiview](multiview/README.md) で作る。
 match_001〜007 を1つにまとめた単眼入力・特徴の抽出・学習・評価（E034）は [allmatch](allmatch/README.md)。
+予測した場面を映像へ描き直して読み返す部品と、左右反転（E035）は [redraw](redraw/README.md)。
 
 ## CPU での生成
 

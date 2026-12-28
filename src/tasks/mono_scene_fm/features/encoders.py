@@ -21,7 +21,7 @@ from src.utils.models.loading.dinov3 import (
     require_dinov3_patch_tokens,
 )
 
-from .backbones import ENCODERS, Backbone
+from .backbones import ENCODERS, SIZES, VJEPA, Backbone
 from .inputs import Row
 from .prefill import differences
 
@@ -38,7 +38,7 @@ def _package(name: str, path: Path) -> None:
     sys.modules[name] = namespace
 
 
-def _vjepa(repo: Path, checkpoint: Path) -> nn.Module:
+def _vjepa(repo: Path, checkpoint: Path, name: str) -> nn.Module:
     # The upstream app imports src.utils.tensors and src.masks.utils. Keep
     # tennis-lab's own src and src.utils packages in place.
     _package("src.masks", repo / "src/masks")
@@ -54,7 +54,8 @@ def _vjepa(repo: Path, checkpoint: Path) -> nn.Module:
     ):
         vit = importlib.import_module("app.vjepa_2_1.models.vision_transformer")
     # facebookresearch/vjepa2 src/hub/backbones.py, without the predictor.
-    model = vit.vit_gigantic_xformers(
+    architecture, entry = VJEPA[name]
+    model = getattr(vit, architecture)(
         patch_size=16,
         img_size=(384, 384),
         num_frames=64,
@@ -68,9 +69,7 @@ def _vjepa(repo: Path, checkpoint: Path) -> nn.Module:
         interpolate_rope=True,
         handle_nonsquare_inputs=True,
     )
-    state = torch.load(checkpoint, map_location="cpu", weights_only=True)[
-        "target_encoder"
-    ]
+    state = torch.load(checkpoint, map_location="cpu", weights_only=True)[entry]
     keys = {
         k.removeprefix("module.").removeprefix("backbone."): v for k, v in state.items()
     }
@@ -115,7 +114,7 @@ def load(config: Backbone, cache: Path) -> tuple[Any, Row]:
     repo = (
         Path("third_party/dinov3")
         if name == "dinov3"
-        else cache / "encoder-code" / name
+        else cache / "encoder-code" / ("vjepa" if name in VJEPA else name)
     ).resolve(strict=True)
     git = ["git", "-C", str(repo)]
     if subprocess.check_output(
@@ -125,6 +124,8 @@ def load(config: Backbone, cache: Path) -> tuple[Any, Row]:
     # Identify the exact file by content, irrespective of its staging name.
     root = cache / "encoders"
     paths = [p for p in root.rglob("*") if p.suffix in {".pth", ".pt", ".safetensors"}]
+    if name in SIZES:
+        paths = [p for p in paths if p.stat().st_size == SIZES[name]]
     path = next((p for p in paths if file_sha256(p) == digest), None)
     if path is None:
         raise ValueError(f"No matching {name} checkpoint SHA-256 under {root}")
@@ -135,8 +136,8 @@ def load(config: Backbone, cache: Path) -> tuple[Any, Row]:
             backbone_name=config.spec.backbone,
             strict=True,
         ).module
-    elif name == "vjepa":
-        model = _vjepa(repo, path)
+    elif name in VJEPA:
+        model = _vjepa(repo, path, name)
     else:
         model = _da3(repo, path)
     return model, dict(
@@ -179,7 +180,7 @@ def forward(config: Backbone, model: Any, rgb: Tensor) -> Tensor:
         ((patches, _),), _ = model(x.unsqueeze(1))
         if patches.shape != (len(x), 1, h * w, spec.channels):
             raise ValueError("Unexpected DA3 backbone output")
-    elif config.name == "vjepa":
+    elif config.name in VJEPA:
         if len(x) > 1 and len(x) % 2:
             raise ValueError("Odd V-JEPA tail must use the native image embedding")
         patches = model(x.transpose(0, 1).unsqueeze(0))
@@ -214,8 +215,17 @@ def windows(n: int, size: int) -> Iterator[tuple[int, int, int, int]]:
 
 
 def encode_video(
-    config: Backbone, frames: int, encode: Callable[[int, int], Tensor]
+    config: Backbone,
+    frames: int,
+    encode: Callable[[int, int], Tensor],
+    *,
+    device: torch.device | None = None,
+    seams: bool = True,
 ) -> tuple[Tensor, Row]:
+    """The grid of a clip, on the CPU unless ``device`` says otherwise.
+
+    ``seams`` compares the windows where they overlap. It costs a wait for the GPU.
+    """
     if config.spec.kind == "image":
         parts = [
             (i, min(i + config.chunk, frames), i, min(i + config.chunk, frames))
@@ -224,8 +234,8 @@ def encode_video(
     else:
         parts = list(windows(frames, config.chunk))
     stride = config.spec.frame_stride
-    result = torch.empty(config.spec.shape(frames), dtype=torch.bfloat16)
-    seams = []
+    result = torch.empty(config.spec.shape(frames), dtype=torch.bfloat16, device=device)
+    overlap = []
     previous = None
     cursor = 0
     for start, end, left, right in parts:
@@ -236,11 +246,11 @@ def encode_video(
             or left != cursor
         ):
             raise ValueError("Broken temporal or spatial grid")
-        if previous is not None:
+        if seams and previous is not None:
             offset, old = previous
             count = (offset + len(old) * stride - start) // stride
             if count > 0:
-                seams.append(
+                overlap.append(
                     dict(
                         start_frame=start,
                         shared_grids=count,
@@ -255,6 +265,6 @@ def encode_video(
         raise ValueError("Missing frames")
     return result, dict(
         windows=[list(p) for p in parts],
-        overlap=seams,
+        overlap=overlap,
         singleton_frame=frames - 1 if stride == 2 and frames % 2 else None,
     )

@@ -27,6 +27,7 @@ from src.utils.io import save_json
 from ..allmatch.inputs import AllMatchInputs
 from ..multiview.inputs import FEATURES as MEIJI_FEATURES
 from ..multiview.inputs import MeijiInputs
+from ..redraw.flip import MirroredInputs
 from ..web.data import feature_identity, same_backbone
 from ..web.store import FEATURES as WEB_FEATURES
 from ..web.store import WebInputs
@@ -45,6 +46,8 @@ from .store import (
 )
 
 Payload: TypeAlias = dict[str, Tensor] | Tensor
+MIRRORED = "allmatch-vitb21-flip-v1"
+THREADS = 4  # that decode and resize a video. ViT-B waits for a single one.
 
 
 def pipeline(
@@ -241,14 +244,22 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         or args.web is not None
     ):
         raise ValueError("Meiji inputs are extracted with vjepa, subset or all")
-    if (args.allmatch is None) != (args.part is None):
-        raise ValueError("--allmatch needs the matches of this job in --part")
+    base = config.name == "vjepab"  # one version of all views, one of the mirrored ones
+    if base != (args.allmatch is not None and args.part is None) or (
+        args.part is not None and args.allmatch is None
+    ):
+        raise ValueError(
+            "--allmatch needs the matches of this job in --part, except with vjepab"
+        )
+    if args.mirrored and not base:
+        raise ValueError("Only vjepab has mirrored views")
     if args.allmatch is not None and (
-        (config.name, args.stage) != ("vjepa", "all")
+        config.name not in ("vjepa", "vjepab")
+        or args.stage != "all"
         or args.web is not None
         or args.meiji is not None
     ):
-        raise ValueError("The inputs of all matches are extracted with vjepa, all")
+        raise ValueError("The inputs of all matches are extracted with vjepa(b), all")
     if local and (config.name != "q35" or args.stage != "smoke"):
         raise ValueError("Local GPU mode is restricted to q35 smoke")
     if not local and (
@@ -271,9 +282,16 @@ def run(args: argparse.Namespace, output: Path) -> Row:
     shared = args.allmatch is not None
     if args.allmatch is not None:
         source = AllMatchInputs(
-            args.allmatch / "inputs", args.allmatch / "videos", part=args.part
+            args.allmatch / "inputs",
+            args.allmatch / "videos",
+            part=args.part,
+            threads=THREADS if base else 1,
         )
         version_name = f"allmatch-{args.part}-vjepa21-g-v1"
+        if base:
+            version_name = MIRRORED if args.mirrored else config.spec.version
+        if args.mirrored:
+            source = MirroredInputs(source)
         config = replace(
             config, spec=config.spec.model_copy(update=dict(version=version_name))
         )
@@ -336,9 +354,11 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         torch=str(torch.__version__),
         gpu=gpu,
     )
-    if args.web is not None or args.meiji is not None or shared:
+    match = backbone(args.source).spec.version
+    if (args.web is not None or args.meiji is not None or shared) and (
+        config.spec.version != match
+    ):
         # Stop before the first clip if the match grids came from other settings.
-        match = backbone(args.source).spec.version
         same_backbone(identity, feature_identity(directory(match)))
     if lm:
         identity.update(
@@ -423,6 +443,9 @@ def main() -> None:
         help="Directory with inputs/ and videos/ of all matches",
     )
     parser.add_argument("--part", help="with --allmatch: match_003 or match_003-1of2")
+    parser.add_argument(
+        "--mirrored", action="store_true", help="vjepab: the training views, flipped"
+    )
     args = parser.parse_args()
     run(args, args.local or Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"]))
 
