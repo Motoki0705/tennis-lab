@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -366,8 +367,49 @@ def test_all_grids_share_one_disk_after_a_spawn(tmp_path: Path) -> None:
         first, second = pickle.loads(pickle.dumps(grids))
     assert first.disk is second.disk
     assert first.disk.totals() == dict(
-        read_bytes=0, repeated_reads=0, readers=2, limit_mb_per_s=123.0
+        read_bytes=0,
+        busy_seconds=0.0,
+        repeated_reads=0,
+        readers=2,
+        limit_mb_per_s=123.0,
     )
+
+
+def test_the_busy_time_counts_reads_side_by_side_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also while they are still on their way: a disk that is always late never rests."""
+    now, shared = [100.0], SharedDisk(FAST, readers=2)
+    clock = SimpleNamespace(monotonic=lambda: now[0], sleep=lambda _: None)
+    monkeypatch.setattr(disk, "time", clock)
+    begun, ends = threading.Semaphore(0), [threading.Event(), threading.Event()]
+
+    def held(path: Path, view: memoryview, offset: int) -> None:
+        begun.release()
+        assert ends[offset].wait(10)
+
+    monkeypatch.setattr(disk, "_read", held)
+    reads = [
+        threading.Thread(target=shared.fill, args=(tmp_path, memoryview(b"abc"), i))
+        for i in range(2)
+    ]
+    now[0] += 7  # nothing to do
+    assert shared.busy_seconds() == 0
+    reads[0].start()
+    assert begun.acquire(timeout=10)
+    now[0] += 2
+    reads[1].start()
+    assert begun.acquire(timeout=10)
+    now[0] += 3
+    assert shared.busy_seconds() == 5
+    ends[0].set()
+    reads[0].join()
+    now[0] += 4
+    ends[1].set()
+    reads[1].join()
+    now[0] += 11
+    assert shared.busy_seconds() == 9
+    assert shared.bytes == 6
 
 
 def test_the_order_survives_any_mix_of_disk_and_ram(tmp_path: Path) -> None:

@@ -167,6 +167,7 @@ def try_updates(
         lambda i: example_index(i, sizes, None, cfg.seed),
         lambda: weights_finite(model),
         lambda: monitor(model, stats, data.val, device),
+        lambda rows, seconds: update_seconds(rows, seconds, data.train),
     )
 
 
@@ -178,8 +179,13 @@ def time_the_run(
     nth: Callable[[int], Any],
     finite: Callable[[], bool],
     validate: Callable[[], object],
+    estimate: Callable[[list[Row], float], Row],
 ) -> tuple[Row, list[Row]]:
-    """``advance`` makes the updates of an order. ``nth`` is that of the run itself."""
+    """``advance`` makes the updates of an order. ``nth`` is that of the run itself.
+
+    ``estimate`` gives the mean ``update_seconds`` of the run, from its first updates and
+    the seconds that all of them took.
+    """
     begin = time.monotonic()
 
     def run(order: Iterable[Any]) -> list[Row]:
@@ -207,7 +213,7 @@ def time_the_run(
     validation = time.monotonic() - start
 
     frames = [e.frames for e in data.train]
-    update = update_seconds(timed, seconds, data.train)
+    update = estimate(timed, seconds)
     validations = math.ceil(cfg.updates / cfg.validate_every)
     found = dict(
         updates=len(rows) + count,

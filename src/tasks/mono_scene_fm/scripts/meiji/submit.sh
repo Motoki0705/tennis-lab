@@ -2,6 +2,9 @@
 # Plan anywhere. Submit one stage from a clean checkout of the committed revision on meiji-ia.
 set -euo pipefail
 umask 077
+purpose=generate
+memory=192G
+gpu_mode=()
 if [[ ${2:-} =~ ^(e021|e027)$ ]]; then
     [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 == pilot ]] || exit 2
     [[ $# == 3 || -n $4 ]] || exit 2
@@ -72,9 +75,20 @@ elif [[ ${2:-} == e035 ]]; then
     # submit.sh plan|submit e035 timing|vjepab|vjepab-mirrored
     # vjepab-mirrored compares its settings with vjepab, so it runs after it. Both
     # continue by themselves at the same commit.
-    [[ $# == 3 && $1 =~ ^(plan|submit)$ ]] || exit 2
+    # submit.sh plan|submit e035 train [RUN_ID to go on with] | evaluate RUN_ID
+    [[ $1 =~ ^(plan|submit)$ ]] || exit 2
+    if [[ $# == 4 ]]; then
+        [[ $3 =~ ^(train|evaluate)$ && $4 =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
+    else
+        [[ $# == 3 && $3 != evaluate ]] || exit 2
+    fi
     prior=
     case "$3" in
+        # The parent holds the grids, and its child trains on them beside it.
+        train) purpose=train; minutes=2880; memory=256G; gpu_mode=(--gpu-mode shared)
+            script=e035_run.sh; prior=${4:-}; args=(train ${prior:+--resume "$prior"}) ;;
+        evaluate) purpose=evaluate; minutes=600; memory=96G
+            script=e035_run.sh; args=(evaluate "$4") ;;
         timing) minutes=90; script=e035_timing.sh; args=() ;;
         vjepab) minutes=180; script=feature_env.sh; args=(all vjepab allmatch) ;;
         vjepab-mirrored) minutes=180; script=feature_env.sh; args=(all vjepab allmatch-mirrored) ;;
@@ -144,8 +158,8 @@ fi
 # The gpu queue has one job slot per host. A job of more CPUs never starts.
 command=(bash "$remote/submit.sh"
     --session mono-fm-4891 --issue 4891 --provider codex --commit "$commit"
-    --cpus 1 --gpu-wait 15m --mem 192G --wall-minutes "$minutes" "${resume[@]}"
-    --outputs "outputs/mono_scene_fm/generate/$experiment"
+    --cpus 1 --gpu-wait 15m --mem "$memory" --wall-minutes "$minutes" "${resume[@]}"
+    "${gpu_mode[@]}" --outputs "outputs/mono_scene_fm/$purpose/$experiment"
     -- bash "$remote/run_with_outputs.sh" bash "src/tasks/mono_scene_fm/scripts/meiji/$script" "${args[@]}")
 if [[ $1 == plan ]]; then
     printf '%q ' "${command[@]}"

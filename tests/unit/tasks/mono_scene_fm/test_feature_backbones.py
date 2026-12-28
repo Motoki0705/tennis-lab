@@ -192,6 +192,24 @@ def test_extraction_plan_no_submission() -> None:
             ["bash", str(entry), "plan", "e035", stage], text=True
         )
         assert plan.rstrip().endswith(job) and f"--wall-minutes {minutes} " in plan
+    run = "20261229T010203Z-ab12"
+    for arguments, job, purpose in [
+        (["train"], "e035_run.sh train", "train"),
+        (["train", run], f"e035_run.sh train --resume {run}", "train"),
+        (["evaluate", run], f"e035_run.sh evaluate {run}", "evaluate"),
+    ]:
+        plan = subprocess.check_output(
+            ["bash", str(entry), "plan", "e035", *arguments], text=True
+        )
+        assert plan.rstrip().endswith(job)
+        assert f"--outputs outputs/mono_scene_fm/{purpose}/e035-{purpose} " in plan
+        # The run and the process that holds its grids share the GPU, for two days.
+        shared = "--mem 256G --wall-minutes 2880 " in plan and "-mode shared " in plan
+        assert shared == (purpose == "train")
+        assert ("--resume-of" in plan) == (arguments == ["train", run])
+    for wrong in (["evaluate"], ["train", "latest"], ["timing", run]):
+        with pytest.raises(subprocess.CalledProcessError):
+            subprocess.run(["bash", str(entry), "plan", "e035", *wrong], check=True)
     legacy = subprocess.check_output(
         ["bash", str(entry), "plan", "s1diag", "m001-qwen4-v1", "1024"], text=True
     )

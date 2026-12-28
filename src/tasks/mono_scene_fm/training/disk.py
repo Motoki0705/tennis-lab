@@ -21,6 +21,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from math import prod
@@ -92,6 +93,7 @@ class SharedDisk:
         self.progress = progress or Progress()
         self.bytes = 0
         self.repeated = 0
+        self._reads, self._since, self._busy = 0, 0.0, 0.0  # see ``busy_seconds``
         self._turn = threading.BoundedSemaphore(readers)
         self._lock = threading.Lock()
         self._free = 0.0  # when the limit lets the next read begin
@@ -107,10 +109,30 @@ class SharedDisk:
         time.sleep(start - now)
         return start - now
 
+    @contextmanager
+    def _on_its_way(self) -> Iterator[None]:
+        with self._lock:
+            if self._reads == 0:
+                self._since = time.monotonic()
+            self._reads += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._reads -= 1
+                if self._reads == 0:
+                    self._busy += time.monotonic() - self._since
+
+    def busy_seconds(self) -> float:
+        """So far, with one read or more on its way. One that the limit holds counts."""
+        with self._lock:
+            now = time.monotonic() - self._since if self._reads else 0.0
+            return self._busy + now
+
     def fill(self, path: Path, view: memoryview, offset: int) -> Part:
         """Fill ``view`` from the file. The caller checks what it got."""
         held, repeated = 0.0, 0
-        with self._turn:
+        with self._turn, self._on_its_way():
             begin = time.monotonic()
             for pause in (*PAUSES, None):
                 held += self._hold(len(view))
@@ -139,6 +161,7 @@ class SharedDisk:
         """What this process has read so far, and the limits."""
         return dict(
             read_bytes=self.bytes,
+            busy_seconds=self.busy_seconds(),
             repeated_reads=self.repeated,
             readers=self.readers,
             limit_mb_per_s=self.mb_per_s,

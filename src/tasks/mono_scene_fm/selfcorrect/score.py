@@ -1,0 +1,196 @@
+"""Generate every scored view, and see how its error changes with the steps.
+
+The registered sampler has 16 steps and draws after every fourth one. Beside it, the same
+network, views and first noise run with other numbers of steps, and with other intervals
+between two drawings. Nothing here chooses among them, and nothing corrects a scene.
+
+Every sampler leaves its scenes, and for each view the errors, the seconds and the memory.
+The registered one also has the errors of the estimate of each of its steps.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Mapping, Sequence
+from contextlib import closing
+from pathlib import Path
+from typing import NamedTuple
+
+import numpy as np
+import torch
+from torch import Tensor
+
+from src.utils.io import save_json
+
+from ..evaluation.body import Body, Motion
+from ..evaluation.metrics import PRIMARY, Metrics, score
+from ..evaluation.report import aggregate
+from ..features.inputs import Row
+from ..models.state import Scene, Statistics
+from ..models.transformer import PlayerSlots
+from ..training.data import Example
+from .network import SceneNetwork, present
+from .objective import Clip, clip_of
+from .order import Step
+from .run import Parts
+from .sampler import Sample, in_slots, sample
+from .schedule import Frequency, drawing_steps
+
+SEED = 0
+SHOWN = (*PRIMARY, "ball_px", "pelvis_px", "smpl22_px")
+
+
+class Sampler(NamedTuple):
+    steps: int
+    drawings: Frequency
+
+    @property
+    def name(self) -> str:
+        return f"steps-{self.steps}-draw-{self.drawings}"
+
+
+REGISTERED = Sampler(16, "every-4")
+# One of the two changes at a time.
+OTHERS = (
+    *(Sampler(steps, "every-4") for steps in (1, 2, 4, 8, 32)),
+    *(Sampler(16, drawings) for drawings in ("none", "middle", "every")),
+)
+
+
+def scene_of(found: Scene, stats: Statistics, slots: PlayerSlots) -> Scene:
+    """With four players. An empty slot gets the mean, and nothing scores it."""
+    return in_slots(found, present(slots), stats.mean.to("cpu"))
+
+
+def shown(e: Example, truth: Motion, scene: Scene, body: Body) -> Metrics:
+    found: Metrics = score(e, truth, body(scene))["metrics"]
+    return {key: found[key] for key in SHOWN}
+
+
+def run_sampler(
+    sampler: Sampler,
+    network: SceneNetwork,
+    clip: Clip,
+    frames: Tensor,
+    parts: Parts,
+) -> tuple[Sample, Row]:
+    """The seconds are those of the steps and their drawings: the features and the frames
+    of the video are on the GPU before them."""
+    device = clip.features.device
+    cuda = device.type == "cuda"
+    if cuda:
+        torch.cuda.synchronize(device)
+        torch.cuda.reset_peak_memory_stats(device)
+    start = time.monotonic()
+    found = sample(
+        network,
+        parts.fk,
+        clip,
+        len(frames),
+        SEED,
+        sampler.steps,
+        drawing_steps(sampler.steps, sampler.drawings),
+        parts.redraw,
+        lambda: frames,
+    )
+    # The scene is on the CPU, so the GPU has finished.
+    row: Row = dict(seconds=time.monotonic() - start, calls=dict(found.calls))
+    if cuda:
+        row["peak_allocated"] = torch.cuda.max_memory_allocated(device)
+    return found, row
+
+
+def by_step(
+    e: Example,
+    truth: Motion,
+    found: Sample,
+    stats: Statistics,
+    slots: PlayerSlots,
+    body: Body,
+) -> list[Row]:
+    """The end of the path as every step saw it, and what the step had to see."""
+    return [
+        dict(
+            step=step.number,
+            s=step.s,
+            projected=step.projected,
+            redrawn=step.redrawn,
+            metrics=shown(e, truth, scene_of(estimate, stats, slots), body),
+        )
+        for step, estimate in zip(found.steps, found.estimates, strict=True)
+    ]
+
+
+def means(rows: Sequence[Row]) -> Row:
+    """Views within a clip first, then clips, as in the tables."""
+    result: Row = dict(
+        views=len(rows),
+        errors=aggregate(list(rows))["mean"],
+        seconds=float(np.mean([r["seconds"] for r in rows])),
+        seconds_per_frame=sum(r["seconds"] for r in rows)
+        / sum(r["frames"] for r in rows),
+        peak_allocated=max(r.get("peak_allocated", 0) for r in rows),
+    )
+    if "steps" in rows[0]:
+        result["steps"] = [
+            dict(
+                {k: v for k, v in step.items() if k != "metrics"},
+                errors=aggregate(
+                    [
+                        dict(clip=r["clip"], metrics=r["steps"][i]["metrics"])
+                        for r in rows
+                    ]
+                )["mean"],
+            )
+            for i, step in enumerate(rows[0]["steps"])
+        ]
+    return result
+
+
+def generate(
+    network: SceneNetwork,
+    stats: Statistics,
+    sets: Mapping[str, Sequence[Example]],
+    parts: Parts,
+    body: Body,
+    output: Path,
+    samplers: Sequence[Sampler] = (REGISTERED, *OTHERS),
+) -> Row:
+    """All samplers of a view run on one read of it. The sets are never averaged."""
+    device = next(network.parameters()).device
+    result: Row = {sampler.name: {} for sampler in samplers}
+    for part, examples in sets.items():
+        if any(e.row["split"] != "val" for e in examples):
+            raise ValueError("Only views that train nothing are scored")
+        rows: dict[Sampler, list[Row]] = {sampler: [] for sampler in samplers}
+        places = {s: output / s.name / part for s in samplers}
+        for place in places.values():
+            (place / "predictions").mkdir(parents=True)
+        order = [Step(i, i, False, []) for i in range(len(examples))]
+        with closing(parts.film([e.row for e in examples])(iter(order))) as films:
+            for e, frames in zip(examples, films, strict=True):
+                slots = e.player_slots or (True,) * 4
+                clip = clip_of(e.loaded(), stats, device)
+                truth = body(e.target())
+                for sampler in samplers:
+                    found, row = run_sampler(sampler, network, clip, frames, parts)
+                    scene = scene_of(found.scene, stats, slots)
+                    path = places[sampler] / f"predictions/{e.name}.npz"
+                    np.savez(path, **scene.arrays())
+                    row = dict(
+                        clip=e.row["clip"],
+                        camera=e.row["camera"],
+                        frames=e.frames,
+                        players=sum(slots),
+                        **row,
+                        metrics=shown(e, truth, scene, body),
+                    )
+                    if sampler == REGISTERED:
+                        row["steps"] = by_step(e, truth, found, stats, slots, body)
+                    rows[sampler].append(row)
+                    print(sampler.name, e.name, f"{row['seconds']:.2f} s", flush=True)
+        for sampler in samplers:
+            save_json(rows[sampler], places[sampler] / "views.json")
+            result[sampler.name][part] = means(rows[sampler])
+        save_json(result, output / "samplers.json")
+    return result

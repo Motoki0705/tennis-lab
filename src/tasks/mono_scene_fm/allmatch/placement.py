@@ -101,7 +101,8 @@ def require_gpu(size: int, device: torch.device, run: int = GPU_FOR_THE_RUN) -> 
     """Before anything is read: room for ``size`` bytes of grids beside the run."""
     if device.type != "cuda":
         return
-    if "expandable_segments:True" in os.environ.get("PYTORCH_ALLOC_CONF", ""):
+    alloc = os.environ.get("PYTORCH_ALLOC_CONF", "")
+    if size and "expandable_segments:True" in alloc:
         raise ValueError("Grids on the GPU are shared without expandable_segments")
     free, _ = torch.cuda.mem_get_info(device)
     if size + run > free:
@@ -214,7 +215,9 @@ def place(
     checked = time.monotonic()
     loading = Loading(bytes_on["gpu"] + bytes_on["ram"])
     # Before the region as well: these pass through buffers of their own.
-    storage = torch.empty(elements["gpu"], dtype=torch.bfloat16, device=device)
+    # Under expandable_segments no memory of the GPU can be shared, not even none of it.
+    where = device if on_gpu else torch.device("cpu")
+    storage = torch.empty(elements["gpu"], dtype=torch.bfloat16, device=where)
     each(
         loading,
         (grids[i] for i in on_gpu),

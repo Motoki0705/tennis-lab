@@ -1,0 +1,467 @@
+"""The jobs of E035: the training with the check before it, and the evaluation.
+
+To train, this process reads the grids once and holds them for its children. The first child tries
+the real thing with a throwaway network, see ``allmatch.job``. The run starts in the
+second one, and only if the first one has found nothing against it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import json
+import os
+import subprocess
+import time
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import ExitStack
+from dataclasses import replace
+from itertools import islice
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+import torch
+from torch import Tensor
+from torch.nn.attention import SDPBackend, sdpa_kernel
+
+from src.tennis_scene.analytics.ingest.input_files import file_sha256
+from src.utils.io import save_json
+
+from ..allmatch.data import load_scored
+from ..allmatch.inputs import AllMatchInputs
+from ..allmatch.job import (
+    UPDATES,
+    Kind,
+    check_first,
+    checked,
+    job_end,
+    tell_stuck,
+    time_the_run,
+)
+from ..allmatch.placement import PLANNED, place
+from ..evaluation.body import Body
+from ..features import encoders
+from ..features.backbones import backbone
+from ..features.inputs import Row
+from ..features.paths import shared_feature_directory
+from ..models.feedback import LimbFK
+from ..models.transformer import PlayerSlots
+from ..redraw import raster
+from ..redraw import scene as drawing
+from ..redraw.body import Bodies
+from ..redraw.film import VERSION as FRAMES
+from ..redraw.film import Film, Frames
+from ..training.data import Dataset, Example
+from ..training.disk import SharedDisk
+from ..training.ending import RECORD_SECONDS, end_failed, guard, publish
+from ..training.pinned import GB
+from ..training.placement import PreparedData, spawn_and_join
+from ..training.recovery import (
+    VIDEO_RULES,
+    Run,
+    Subject,
+    check_recovery,
+    short_settings,
+)
+from ..training.runner import weights_finite
+from ..training.usage import watch
+from .config import Config, load
+from .data import Grids, Views
+from .geometry import Camera, PhysicalScene
+from .objective import RECOMPUTE_FROM, Redraw
+from .order import Step, steps
+from .run import Parts, begin, finished, monitor, train, updates
+from .schedule import Draw
+from .score import generate
+from .timing import USUAL, WORST, plan_of, players_of, work
+
+TRAINING = "e035-train"  # the directory of the output of such jobs, see ``submit.sh``
+# The largest update, with the encoder, the body, the frames and two grids beside it.
+GPU_FOR_THE_RUN = 72 * GB
+FILM_RAM = 4 * GB  # two views and a packed one, see ``redraw.film``
+BACKENDS = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]
+DRAWN = (
+    "step",
+    "name",
+    "flipped",
+    "frames",
+    "learning_rate",
+    "draws",
+    "redrawn",
+    "updates_with_drawing",
+    "tensors_without_gradient",
+)
+
+
+def shared() -> Path:
+    return Path("/hpc_share") / os.environ["USER"]
+
+
+def versions() -> Path:
+    return shared() / "data/mono_scene_fm/allmatch-v1"
+
+
+def drawn_by(real: drawing.Redraw) -> Redraw:
+    """Both sides call the same values by the same names."""
+
+    def redraw(
+        scene: PhysicalScene, camera: Camera, frames: Tensor, slots: PlayerSlots
+    ) -> Tensor:
+        result: Tensor = real(
+            drawing.DrawnScene(**scene._asdict()),
+            raster.Camera(*camera),
+            frames,
+            slots,
+        )
+        return result
+
+    return redraw
+
+
+def open_parts(identity: Row, device: torch.device, disk: SharedDisk) -> Parts:
+    """``identity`` is that of the dataset, which names the frames."""
+    checkpoints = shared() / "ckpt"
+    config = backbone("vjepab")
+    encoder, _ = encoders.load(config, shared() / "qwen4-4891/cache")
+    bodies = Bodies(checkpoints).to(device)
+    faces, vertices = bodies.faces, len(bodies.model.v_template)
+    frames = Frames(
+        AllMatchInputs(versions() / "inputs"), shared_feature_directory(FRAMES)
+    )
+    if frames.identity() != identity["frames"]:
+        raise ValueError("The frames are not those of the dataset")
+    return Parts(
+        LimbFK(checkpoints),
+        drawn_by(
+            drawing.Redraw(
+                config,
+                encoder.eval().requires_grad_(False).to(device),
+                bodies,
+                raster.CudaRasterizer(faces, vertices, device),
+            )
+        ),
+        lambda rows: Film(frames, rows, disk, device),
+    )
+
+
+def disk_of(data: Dataset) -> SharedDisk:
+    """The one of this process: every read of the job has to pass it."""
+    disk: SharedDisk
+    (disk,) = {e.disk.disk for e in [*data.train, *data.val] if e.disk is not None}
+    return disk
+
+
+def hardest(cfg: Config, views: Sequence[Example]) -> list[Step]:
+    """The largest updates: with either number of players, and the largest of those that
+    keep everything for the backward pass."""
+    found = []
+    for name, belongs in dict(
+        doubles=lambda e: players_of(e) == 4,
+        singles=lambda e: players_of(e) == 2,
+        kept=lambda e: e.frames < RECOMPUTE_FROM,
+    ).items():
+        members = [i for i, e in enumerate(views) if belongs(e)]
+        if not members:
+            raise ValueError(f"No example to try: {name}")
+        size = lambda i: views[i].frames * (1 + players_of(views[i]))  # noqa: E731
+        found.append(max(members, key=size))
+    return [
+        Step(0, view, mirrored, plan_of(cfg, kinds))
+        for view in dict.fromkeys(found)
+        for mirrored, kinds in ((False, WORST), (True, USUAL))
+    ]
+
+
+def estimate(
+    cfg: Config,
+    data: Dataset,
+    films: Sequence[int],
+    rows: Sequence[Row],
+    seconds: float,
+) -> Row:
+    """Mean seconds of an update of the run, from its first ones.
+
+    These have other lengths and another share of drawings than all updates of the run,
+    which are known. So their seconds are fitted by ``timing.work``, for which every kind
+    of draw and the length count, and the fit is asked for all updates.
+
+    The reads go on beside the updates. If their bytes need longer at the speed that was
+    measured, they decide. ``films`` are the stored bytes of the frames of every view.
+    """
+    count = len(data.train) // 2
+    x, y = [], []
+    for row in rows:
+        plan = [Draw(d["s"], d["kind"], (), ()) for d in row["draws"]]
+        x.append(work(cfg, row["frames"], plan))
+        y.append(row["seconds"])
+    fitted = np.linalg.lstsq(np.array(x), np.array(y), rcond=None)[0]
+    between = (seconds - sum(y)) / len(y)  # updates: the log of the check
+
+    total, size, redrawn = np.zeros(len(fitted)), 0, 0
+    for step in islice(steps(cfg, count), cfg.total):
+        example = data.train[step.view + count * step.mirrored]
+        total += work(cfg, example.frames, step.draws)
+        size += 0 if example.disk is None else example.disk.nbytes
+        size += films[step.view] * step.redrawn
+        redrawn += step.redrawn
+    by_work = float(fitted @ total) / cfg.total + between
+
+    first, last = rows[0], rows[-1]
+    read = last["read_bytes"] - first["read_bytes"]
+    busy = last["read_busy_seconds"] - first["read_busy_seconds"]
+    if size and not (read > 0 and busy > 0):
+        raise ValueError("No read between the first updates to measure the disk by")
+    by_reads = size / cfg.total * busy / read if size else 0.0
+    if not 0 < max(by_work, by_reads) < np.inf:
+        raise ValueError(f"No usable estimate: {by_work} and {by_reads} seconds")
+    return dict(
+        update_seconds=max(by_work, by_reads),
+        update_seconds_by_work=by_work,
+        update_seconds_by_reads=by_reads,
+        disk_bytes_per_update=size / cfg.total,
+        read_mb_per_s=read / 1e6 / busy if busy else None,
+        redrawn_share=dict(
+            timed=sum(row["redrawn"] for row in rows) / len(rows),
+            run=redrawn / cfg.total,
+        ),
+    )
+
+
+def attempt(
+    cfg: Config, data: Dataset, device: torch.device, parts: Parts
+) -> tuple[Row, list[Row]]:
+    """The time that the run needs, and every update of the throwaway network."""
+    count, disk = len(data.train) // 2, disk_of(data)
+    updater, _ = begin(cfg, data, device, parts)
+    film = parts.film([e.row for e in data.train[:count]])
+    if not isinstance(film, Film):
+        raise TypeError("The estimate needs the stored sizes of the frames")
+    sizes = [sum(film.frames.record(row)["sizes"]) for row in film.rows]
+
+    def advance(order: Iterable[Step]) -> Iterator[Row]:
+        # Its own numbers, but the views and the draws of the run.
+        planned = [s._replace(done=updater.done + i) for i, s in enumerate(order)]
+        for row in updates(updater, data, lambda: planned, film):
+            yield row | dict(
+                read_bytes=disk.bytes, read_busy_seconds=disk.busy_seconds()
+            )
+
+    first = list(islice(steps(cfg, count), UPDATES))
+    return time_the_run(
+        cfg,
+        data,
+        advance,
+        hardest(cfg, data.train[:count]),
+        first.__getitem__,
+        lambda: weights_finite(updater.network),
+        lambda: monitor(updater.network, updater.stats, data.val, device, parts),
+        functools.partial(estimate, cfg, data, sizes),
+    )
+
+
+def fixed_state(state: Row) -> Row:
+    """The parts of a checkpoint that must be the same bit for bit."""
+    muon, adamw = state["optimizer"]["muon"], state["optimizer"]["adamw"]
+    return {
+        "update number": state["step"],
+        "updates with a drawing": state["updates_with_drawing"],
+        "noise generator": state["rng"],
+        "dropout generator": state["dropout_rng"],
+        "optimizer settings": [muon["param_groups"], adamw["param_groups"]],
+        "optimizer update numbers": [float(s["step"]) for s in adamw["state"].values()],
+    }
+
+
+def measured_state(run: Run) -> dict[str, list[Tensor]]:
+    """The parts that a GPU may not repeat exactly."""
+    optimizer = run.state["optimizer"]
+    muon, adamw = (list(optimizer[k]["state"].values()) for k in ("muon", "adamw"))
+    return dict(
+        loss=[torch.tensor(row["train"]["total"]).double() for row in run.rows],
+        model=list(run.state["model"].values()),
+        muon_momentum=[s["momentum_buffer"] for s in muon],
+        adamw_mean=[s["exp_avg"] for s in adamw],
+        adamw_square=[s["exp_avg_sq"] for s in adamw],
+        **{
+            f"average_{name}": list(copy.values())
+            for name, copy in run.state["averages"].items()
+        },
+    )
+
+
+def recover(
+    cfg: Config, data: Dataset, device: torch.device, directory: Path, parts: Parts
+) -> Row:
+    """``check_recovery`` chooses among the views as they are. Each comes twice then."""
+    count = len(data.train) // 2
+    mirrored = {e.name: e for e in data.train[count:]}
+
+    def short(cfg: Config, chosen: Dataset, *args: object, **kwargs: object) -> Row:
+        both = [*chosen.train, *(mirrored[e.name] for e in chosen.train)]
+        return train(cfg, replace(chosen, train=both), *args, parts=parts, **kwargs)
+
+    subject = Subject(
+        short,
+        short_settings(),
+        VIDEO_RULES,
+        lambda row: {key: row[key] for key in DRAWN},
+        fixed_state,
+        measured_state,
+    )
+    data = replace(data, train=data.train[:count])
+    return check_recovery(cfg, data, device, directory, subject)
+
+
+def kind() -> Kind:
+    """For the process of the check. It loads the encoder once."""
+    made: list[Parts] = []
+
+    def parts(data: Dataset, device: torch.device) -> Parts:
+        if not made:
+            made.append(open_parts(data.identity, device, disk_of(data)))
+        return made[0]
+
+    return Kind(
+        lambda name, data: load(),
+        lambda cfg, data, device: attempt(cfg, data, device, parts(data, device)),
+        lambda cfg, data, device, directory: recover(
+            cfg, data, device, directory, parts(data, device)
+        ),
+    )
+
+
+def commit() -> str:
+    found = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True)
+    return str(found.strip())
+
+
+def about(stage: str, cfg: Config, identity: Row, run: str | None) -> Row:
+    return dict(
+        experiment=cfg.name,
+        stage=stage,
+        commit=commit(),
+        config=cfg.model_dump(mode="json"),
+        dataset=identity,
+        job=os.environ["LSB_JOBID"],
+        torch=str(torch.__version__),
+        cuda=torch.version.cuda,
+        gpu=torch.cuda.get_device_name(0),
+        source_run=run,
+    )
+
+
+def run_the_training(output: Path, prepared: PreparedData, resume: str | None) -> None:
+    """The process of the run."""
+    from ..scripts.flow import fetch_from, gpu_device, run_directory, store
+
+    start, device, cfg = time.monotonic(), gpu_device(), load()
+    with ExitStack() as stack:
+        data, placement = stack.enter_context(prepared.worker(device))
+        stack.enter_context(sdpa_kernel(BACKENDS))
+        usage = stack.enter_context(watch(device))
+        info = about("train", cfg, data.identity, resume) | dict(placement=placement)
+        checkpoint = None
+        if resume is not None:
+            temp = stack.enter_context(TemporaryDirectory(dir=run_directory()))
+            checkpoint = fetch_from(Path(temp), resume, TRAINING)
+            print(f"Checkpoint: {checkpoint}", flush=True)
+        print(json.dumps(info), flush=True)
+        archive = store(output, os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"])
+        parts = open_parts(data.identity, device, disk_of(data))
+        info["result"] = train(
+            cfg, data, archive, info["commit"], device, checkpoint, parts=parts
+        )
+        info.update(memory=dict(usage), seconds=time.monotonic() - start)
+        save_json(info, output / "summary.json")
+
+
+def training(output: Path, resume: str | None, resources: ExitStack) -> None:
+    from ..scripts.flow import gpu_device
+
+    cfg = load()
+    print(f"{cfg.name}: {cfg.total} updates", flush=True)  # else nothing is read
+    device, start, ends = gpu_device(), time.monotonic(), job_end()
+    disk = SharedDisk()
+    # For the children too, until ``resources`` are closed.
+    resources.enter_context(guard(disk.progress, tell_stuck(disk)))
+    data = Views(versions())
+    data.require_all()
+    prepared = place(
+        data,
+        Grids(data, cfg),
+        disk,
+        device,
+        resources,
+        start=start,
+        ends=ends,
+        gpu=0,
+        ram=PLANNED - FILM_RAM,
+        gpu_for_the_run=GPU_FOR_THE_RUN,
+    )
+    print(json.dumps(prepared.summary()), flush=True)
+
+    def end(reason: str, **found: object) -> None:
+        def records() -> None:
+            report = dict(stage="train", failed=True, reason=reason, **found)
+            publish([*checked(output), save_json(report, output / "failed.json")])
+
+        end_failed(records, reason, RECORD_SECONDS)
+
+    # A run that goes on has passed the check already.
+    if resume is None:
+        check = check_first(cfg.name, output, prepared, kind)
+        if not check["passed"]:
+            end(f"{cfg.name} did not start: {'; '.join(check['reasons'])}")
+    if code := spawn_and_join(run_the_training, output, prepared, resume):
+        end(f"{cfg.name} ended early", returncode=code)
+
+
+def evaluation(output: Path, run: str, resources: ExitStack) -> None:
+    from ..scripts.flow import fetch_from, gpu_device, run_directory
+
+    start, cfg, device = time.monotonic(), load(), gpu_device()
+    disk = SharedDisk()
+    resources.enter_context(guard(disk.progress, tell_stuck(disk)))
+    resources.enter_context(sdpa_kernel(BACKENDS))
+    data = Views(versions())
+    data.require_all()
+    grids = Grids(data, cfg)
+    sets = {
+        name: load_scored(data, grids, name, disk).open().val
+        for name in data.scored_rows()
+    }
+    identity = data.identity(grids)
+    temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
+    checkpoint = fetch_from(Path(temp), run, TRAINING)
+    network, stats, saved = finished(checkpoint, cfg, identity, device, cfg.scored_ema)
+    body, body_sha256 = Body.load(shared() / "ckpt", device)
+    info = about("evaluate", cfg, identity, run) | dict(
+        source_sha256=file_sha256(checkpoint),
+        training_commit=saved["commit"],
+        generation_weights=f"ema {cfg.scored_ema}",
+        body_sha256=body_sha256,
+    )
+    print(json.dumps(info), flush=True)
+    parts = open_parts(identity, device, disk)
+    info["result"] = generate(network, stats, sets, parts, body, output)
+    info["seconds"] = time.monotonic() - start
+    save_json(info, output / "summary.json")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    stages = parser.add_subparsers(dest="stage", required=True)
+    stages.add_parser("train").add_argument("--resume", metavar="RUN_ID")
+    stages.add_parser("evaluate").add_argument("run", metavar="RUN_ID")
+    args = parser.parse_args()
+    output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
+    with ExitStack() as resources:
+        if args.stage == "train":
+            training(output, args.resume, resources)
+        else:
+            evaluation(output, args.run, resources)
+
+
+if __name__ == "__main__":
+    main()

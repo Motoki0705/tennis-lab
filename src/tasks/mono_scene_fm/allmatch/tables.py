@@ -18,7 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,7 +44,7 @@ from ..evaluation.common import (
     summed,
 )
 from ..evaluation.compare import BOOTSTRAP_SEED, REPLICATES, interval95
-from ..evaluation.metrics import PRIMARY, avg, distance
+from ..evaluation.metrics import PRIMARY, Metrics, avg, distance
 from ..evaluation.postprocess import load_prediction
 from ..features.inputs import INPUT_SHA, Row, VideoInputs
 from ..generate_dataset.dataset import publish
@@ -116,6 +116,11 @@ class Run:
         name = HELD_OUT if row["match"] == HELD_OUT else MATCH001
         path: Path = self.directory / name / "predictions" / row["file"]
         return path
+
+
+# The stages of a run for one view. Its predictions are fixed before the labels are read.
+Fixed = tuple[Run, dict[str, Motion]]
+More = Callable[[Example, Motion, Motion], Metrics]
 
 
 class References:
@@ -274,24 +279,34 @@ def worst_times(e: Example, truth: Motion, prediction: Motion) -> dict[str, list
     return result
 
 
-def score_view(
+def predicted(
     row: Row,
     run: Run,
     earlier: Sequence[Run],
     references: References | None,
     data: AllMatch,
+    body: Body,
+) -> list[Fixed]:
+    raw = load_prediction(run.prediction(row), row["frames"])
+    fixed: list[Fixed] = [(run, dict(raw=body(raw)))]
+    if references is not None and row["match"] == MATCH001:
+        table = data.source.read(row)
+        fixed += [(old, references.motions(old, row, table)) for old in earlier]
+    return fixed
+
+
+def score_view(
+    row: Row,
+    fixed: Sequence[Fixed],
+    data: AllMatch,
     contacts: Contacts,
     body: Body,
+    more: More | None = None,
 ) -> tuple[list[Row], Row]:
+    """``more`` adds measures. It gets the prediction in the order of the teacher."""
     if row["split"] != "val":
         raise ValueError("Only views that train nothing are scored")
     table = data.source.read(row)
-    raw = load_prediction(run.prediction(row), row["frames"])
-    fixed = [(run, dict(raw=body(raw)))]
-    if references is not None and row["match"] == MATCH001:
-        fixed += [(old, references.motions(old, row, table)) for old in earlier]
-
-    # The labels are read only after every prediction has been fixed.
     labels = data.teacher.read(row, table) | contacts.arrays(row["clip"])
     e = Example(row, table, labels, (), player_slots=occupied(row))
     truth = body(e.target())
@@ -299,6 +314,9 @@ def score_view(
     for scored, stages in fixed:
         for stage, motion in stages.items():
             found = measure(e, truth, motion, groups=True)
+            ordered = motion.ordered(found["order"])
+            if more is not None:
+                found["metrics"] |= more(e, truth, ordered)
             rows.append(
                 dict(
                     teacher_sha256=data.teacher.sha256,
@@ -306,7 +324,7 @@ def score_view(
                     seed=scored.seed,
                     stage=stage,
                     **found,
-                    worst=worst_times(e, truth, motion.ordered(found["order"])),
+                    worst=worst_times(e, truth, ordered),
                 )
             )
     return rows, dict(clip=row["clip"], groups=coverage(e))
@@ -328,8 +346,10 @@ def label(condition: str, stage: str) -> str:
     return condition if stage == "raw" else f"{condition} after {stage}"
 
 
-def table(rows: list[Row], cover: list[Row], records: Mapping[str, Row]) -> Row:
-    """All numbers of one set."""
+def table(
+    rows: list[Row], cover: list[Row], records: Mapping[str, Row], main: str
+) -> Row:
+    """All numbers of one set. ``main`` is the run that the others are compared with."""
     result: Row = dict(coverage=summed(cover), differences={})
     for field, key in (("metrics", "scores"), ("strata", "strata")):
         runs = {
@@ -341,9 +361,9 @@ def table(rows: list[Row], cover: list[Row], records: Mapping[str, Row]) -> Row:
         }
         result[key] = {name: over_clips(clips) for name, clips in runs.items()}
         result["differences"][key] = {
-            f"{E034} minus {name}": over_rallies(runs[E034], clips)
+            f"{main} minus {name}": over_rallies(runs[main], clips)
             for name, clips in runs.items()
-            if name != E034
+            if name != main
         }
     groups: dict[str, list[Row]] = defaultdict(list)
     for row in rows:
@@ -352,9 +372,9 @@ def table(rows: list[Row], cover: list[Row], records: Mapping[str, Row]) -> Row:
     return result
 
 
-def failures(rows: Iterable[Row]) -> dict[str, list[Row]]:
+def failures(rows: Iterable[Row], main: str) -> dict[str, list[Row]]:
     """The views with the largest main errors of the run, the largest first."""
-    own = [r for r in rows if r["condition"] == E034]
+    own = [r for r in rows if r["condition"] == main]
     result = {}
     for metric in PRIMARY:
         scored = [r for r in own if r["metrics"][metric] is not None]
@@ -376,6 +396,8 @@ def report(
     cover: Mapping[str, Row],
     views: Mapping[str, Row],
     records: Mapping[str, Row],
+    main: str,
+    notes: Mapping[str, str],
 ) -> Row:
     """``cover`` and ``views`` are by file name. Every set has its own tables."""
 
@@ -388,14 +410,11 @@ def report(
         if not files:
             continue
         own = [r for r in rows if key(r) in files]
-        found = table(own, [cover[f] for f in views if f in files], records)
+        found = table(own, [cover[f] for f in views if f in files], records, main)
         if name in FAILURES_IN:
-            found["failures"] = failures(own)
+            found["failures"] = failures(own, main)
         sets[name] = dict(views=len(files), **found)
-    notes = dict(NOTES)
-    if any(r["condition"] != E034 for r in rows):
-        notes["reference"] = REFERENCE_NOTE
-    return dict(notes=notes, sets=sets)
+    return dict(notes=dict(notes), sets=sets)
 
 
 def lines(result: Row) -> list[str]:
@@ -474,14 +493,14 @@ def main() -> None:
     runs = [run, *earlier]
     if len({r.name for r in runs}) != len(runs):
         raise ValueError("Expected distinct runs")
+    notes = NOTES | (dict(reference=REFERENCE_NOTE) if earlier else {})
     views = {r["file"]: r for rows in data.scored_rows().values() for r in rows}
     rows: list[Row] = []
     cover: dict[str, Row] = {}
     with publish(args.output) as directory:
         for file, row in views.items():
-            found, cover[file] = score_view(
-                row, run, earlier, references, data, contacts, body
-            )
+            fixed = predicted(row, run, earlier, references, data, body)
+            found, cover[file] = score_view(row, fixed, data, contacts, body)
             rows.extend(found)
             print(file, flush=True)
         result = dict(
@@ -510,7 +529,7 @@ def main() -> None:
             ),
             body_sha256=body_sha256,
             code_sha256=file_sha256(Path(__file__)),
-            **report(rows, cover, views, data.teacher.records),
+            **report(rows, cover, views, data.teacher.records, E034, notes),
         )
         save_json(rows, directory / "views.json")
         save_json(result, directory / "tables.json")

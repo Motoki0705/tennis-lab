@@ -1,0 +1,432 @@
+"""E035 from its versions to the scores, on small files and the CPU.
+
+The versions, their readers, the check, the training and the evaluation are the real
+ones. Only the server, the GPU, the encoder with its renderer and the body are replaced.
+"""
+
+import functools
+import json
+from contextlib import ExitStack
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import numpy as np
+import pytest
+import torch
+
+from src.tasks.mono_scene_fm.allmatch import job as check
+from src.tasks.mono_scene_fm.allmatch.inputs import AllMatchInputs
+from src.tasks.mono_scene_fm.evaluation.metrics import PRIMARY
+from src.tasks.mono_scene_fm.evaluation.postprocess import load_prediction
+from src.tasks.mono_scene_fm.redraw import film
+from src.tasks.mono_scene_fm.redraw.film import Film, Frames
+from src.tasks.mono_scene_fm.redraw.flip import MirroredInputs
+from src.tasks.mono_scene_fm.scripts import flow
+from src.tasks.mono_scene_fm.selfcorrect import data as versions
+from src.tasks.mono_scene_fm.selfcorrect import job, tables
+from src.tasks.mono_scene_fm.selfcorrect.data import Views, is_mirrored
+from src.tasks.mono_scene_fm.selfcorrect.run import Parts
+from src.tasks.mono_scene_fm.selfcorrect.score import REGISTERED, Sampler, generate
+from src.tasks.mono_scene_fm.training import ending, pinned, recovery
+from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
+from src.utils.artifact_store import LocalArtifactStore
+from src.utils.io import save_json
+from tests.integration.tasks.mono_scene_fm import test_allmatch_training as small
+from tests.integration.tasks.mono_scene_fm.test_allmatch_training import (
+    in_this_process,
+    world,
+)
+from tests.integration.tasks.mono_scene_fm.test_fm_lifecycle import mini_body
+from tests.support.tasks.mono_scene_fm.selfcorrect import CPU, Sticks, tiny
+
+__all__ = ["world"]  # the fixture
+RUN = "20261229T000000Z-00ab"
+OTHER = Sampler(2, "none")
+PLAIN, FLIPPED = "allmatch-vitb21-v1", "allmatch-vitb21-flip-v1"
+
+
+def picture(row):
+    """The frames of a view: one level of grey, brighter on the left."""
+    level = sum(row["file"].encode()) % 100
+    frame: np.ndarray = np.full((448, 768, 3), level, np.uint8)
+    frame[:, :384] += 100
+    return np.repeat(frame[None], row["frames"], 0)
+
+
+class Encoder:
+    """Grids that follow the frames and the scene, in place of the real drawing."""
+
+    def __init__(self):
+        rng = torch.Generator().manual_seed(1)
+        self.pattern = torch.randn(2, 3, small.SPEC.dim, generator=rng)
+        self.sides = []
+
+    def __call__(self, scene, camera, frames, slots):
+        level = frames[::2].float().mean((1, 2, 3)) / 100 + scene.ball[::2].mean(-1)
+        left, right = frames[0, 0, 0, 0], frames[0, 0, -1, 0]
+        self.sides.append(bool(left > right))
+        return level[:, None, None, None] * self.pattern
+
+
+def config(**changes):
+    spec = small.SPEC.model_copy(update=dict(version=PLAIN))
+    values = dict(
+        features=spec,
+        flipped=FLIPPED,
+        layers=2,
+        redraw_layers=(2,),
+        updates=30,
+        checkpoint_every=10,
+        validate_every=10,
+    )
+    return tiny(**(values | changes))
+
+
+@pytest.fixture
+def host(world, tmp_path, monkeypatch):
+    """The server: its versions, a job record, and one process after the other."""
+    patch, source, nfs = monkeypatch, world.source, world.root / "nfs"
+    small.write_features(nfs / PLAIN, source, source.rows, source.manifest_sha)
+    mirrored = MirroredInputs(source)
+    small.write_features(nfs / FLIPPED, mirrored, mirrored.rows, source.manifest_sha)
+    patch.setattr(AllMatchInputs, "decode", lambda self, row, table: picture(row))
+    film.bind_version(
+        nfs / film.VERSION, film._identity(), source.manifest_sha, shared=True
+    )
+    records = [film.store(source, nfs / film.VERSION, row) for row in source.rows]
+    film.finish(
+        nfs / film.VERSION,
+        film._identity(),
+        records,
+        source.manifest_sha,
+        len(records),
+        shared=True,
+    )
+
+    encoder = Encoder()
+
+    def parts(identity, device, disk):
+        frames = Frames(source, nfs / film.VERSION)
+        assert frames.identity() == identity["frames"]
+        return Parts(Sticks(), encoder, lambda rows: Film(frames, rows, disk, device))
+
+    settings = [config()]
+    published = []
+
+    def send(command, **_):
+        published.append(command[-1].removeprefix(f"{small.REMOTE}/"))
+
+    room = pinned.private_bytes(1) + 60 * small.PATCH + job.FILM_RAM
+    for module, values in {
+        versions: dict(shared_feature_directory=lambda v: nfs / v),
+        job: dict(
+            load=lambda: settings[0],
+            versions=lambda: world.root / "v1",
+            Views=lambda root: Views(root, source),
+            open_parts=parts,
+            PLANNED=room,
+            spawn_and_join=in_this_process,
+            commit=lambda: "abc",
+            Body=Mock(load=lambda *_: (mini_body(tmp_path), "sha")),
+            generate=functools.partial(generate, samplers=(REGISTERED, OTHER)),
+            shared=lambda: tmp_path,
+        ),
+        check: dict(spawn_and_join=in_this_process, UPDATES=40),
+        # Two passes over 8 views, as they are and mirrored, as in the real check.
+        recovery: dict(UPDATES=32, SAVED=16, WARMUP=2),
+        ending: dict(subprocess=SimpleNamespace(run=send, CalledProcessError=OSError)),
+        flow: dict(gpu_device=lambda: CPU, store=lambda d, _: LocalArtifactStore(d)),
+        torch.cuda: dict(
+            mem_get_info=lambda _: (6, 10), get_device_name=lambda _: "none"
+        ),
+    }.items():
+        for name, value in values.items():
+            patch.setattr(module, name, value)
+    patch.setattr(job, "UPDATES", 40)
+    if torch.cuda.is_available():
+        torch.cuda.init()
+    patch.setattr(
+        torch.cuda, "get_device_properties", lambda _: SimpleNamespace(name="none")
+    )
+    for name, value in dict(
+        LSB_JOBID="1",
+        TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT="a/outputs/mono_scene_fm/b/c/d",
+        TENNIS_MEIJI_IA_DRIVE_OUTPUTS=small.REMOTE,
+    ).items():
+        patch.setenv(name, value)
+
+    def start(run, *arguments):
+        """One job. Returns its output directory."""
+        directory = tmp_path / "runs" / run
+        directory.mkdir(parents=True)
+        small.job_record(patch, directory)
+        # The record is of an earlier day, and the job has just begun.
+        patch.setattr(check, "job_end", lambda: check.time.time() + 48 * 3600)
+        patch.setattr(job, "job_end", check.job_end)
+        (directory / "result-files").mkdir()
+        patch.setattr("sys.argv", ["job", *arguments])
+        job.main()
+        return directory / "result-files"
+
+    return SimpleNamespace(
+        start=start,
+        settings=settings,
+        encoder=encoder,
+        world=world,
+        published=published,
+        patch=patch,
+    )
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def lines(path):
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def test_the_run_is_checked_trained_and_scored(host, tmp_path):
+    output = host.start(RUN, "train")
+    report = read(output / check.REPORT)
+    assert report["passed"] and not report["recovery"]["failed"]
+    assert not list((tmp_path / "runs" / RUN).glob("check-*"))
+    timing = report["timing"]
+    tried = [r["name"] for r in timing["longest"]]
+    # The longest doubles and singles, as it is and mirrored, and then again.
+    pair = ["match_002-clip_000-cam0"] * 2 + ["video_000-clip_001-cam0"] * 2
+    assert tried == 2 * pair
+    rows, trained = (
+        lines(output / name) for name in (check.ROWS, "logs/version_0/metrics.jsonl")
+    )
+    assert len(rows) == 38 and len(trained) == 30
+    keys = "name", "flipped", "draws", "redrawn"
+    assert [[r[k] for k in keys] for r in rows[8:]] == [
+        [r[k] for k in keys] for r in trained
+    ]
+    assert timing["disk_bytes_per_update"] > 0
+    assert timing["update_seconds"] == max(
+        timing["update_seconds_by_work"], timing["update_seconds_by_reads"]
+    )
+    # The run is the same as one without any check before it.
+    summary = read(output / "summary.json")
+    drawing = sum(r["redrawn"] for r in trained)
+    assert summary["result"]["updates_with_drawing"] == drawing > 0
+    assert summary["dataset"]["features"].keys() == {PLAIN, FLIPPED}
+
+    # Both sides of the pictures arrived, the mirrored ones turned.
+    assert set(host.encoder.sides) == {True, False}
+
+    scored = host.start("20261229T000001Z-00ab", "evaluate", RUN)
+    found = read(scored / "summary.json")
+    assert found["generation_weights"] == "ema 0.999"
+    assert found["result"].keys() == {REGISTERED.name, OTHER.name}
+    main = found["result"][REGISTERED.name]
+    assert {k: v["views"] for k, v in main.items()} == {"match_001": 1, "match_006": 4}
+    steps = main["match_006"]["steps"]
+    assert [s["step"] for s in steps if s["redrawn"]] == [5, 9, 13]
+    for part in main:
+        # The estimate of the last step is the scene that is scored.
+        for key in PRIMARY:
+            assert main[part]["steps"][-1]["errors"][key] == pytest.approx(
+                main[part]["errors"][key], rel=1e-4
+            )
+        views = read(scored / REGISTERED.name / part / "views.json")
+        assert {v["calls"]["drawing"] for v in views} == {3}
+        for view in views:
+            name = f"{view['clip']}-{view['camera']}.npz"
+            path = scored / REGISTERED.name / part / "predictions" / name
+            assert len(load_prediction(path, view["frames"]).ball) == view["frames"]
+
+    tabulate(host, scored, tmp_path, main)
+
+
+def tabulate(host, scored, tmp_path, main):
+    """The tables on the CPU, from the predictions alone."""
+    world, patch = host.world, host.patch
+    marks = dict(source="", contacts=[[4.0, "shot"]])
+    clips = ("match_001-clip_009", "video_002-clip_000", "match_006-clip_024")
+    contacts = dict(
+        schema_version=1,
+        version=small.contacts.VERSION,
+        inputs_sha256=world.source.manifest_sha,
+        clips=dict.fromkeys(clips, marks),
+    )
+    save_json(contacts, tmp_path / "contacts.json")
+    body = Mock(load=lambda *_: (mini_body(tmp_path), "sha"))
+    for name, value in dict(
+        AllMatchInputs=lambda _: world.source,
+        load=lambda: host.settings[0],
+        Body=body,
+        OTHERS=(OTHER,),
+    ).items():
+        patch.setattr(tables, name, value)
+
+    def score(name):
+        paths = dict(
+            run=scored,
+            root=world.root / "v1",
+            frames=world.root / "nfs" / film.VERSION,
+            contacts=tmp_path / "contacts.json",
+            output=tmp_path / name,
+        )
+        options = [x for k, v in paths.items() for x in (f"--{k}", str(v))]
+        patch.setattr("sys.argv", ["tables", *options])
+        tables.main()
+        return read(tmp_path / name / "tables.json")
+
+    result = score("tables")
+    own = host.settings[0].name
+    sets = result["sets"]
+    assert {k: v["views"] for k, v in sets.items()} == {
+        "match_001": 1,
+        "match_006": 4,
+        small.tables.FIRST: 3,
+        small.tables.ADDED: 1,
+    }
+    for part in ("match_001", "match_006"):
+        scores = sets[part]["scores"]
+        assert scores.keys() == {own, OTHER.name}
+        # The GPU job has scored the same scenes the same way.
+        for key in (*PRIMARY, "ball_px", "pelvis_px", "smpl22_px"):
+            assert scores[own][key]["mean"] == pytest.approx(
+                main[part]["errors"][key], rel=1e-4
+            )
+        for key in ("shake_px", "id_switches", "smpl22_accel_mm"):
+            assert scores[own][key]["mean"] is not None
+        teacher = "shake_teacher_px"
+        assert scores[own][teacher] == scores[OTHER.name][teacher]
+        gain = sets[part]["differences"]["scores"][f"{own} minus {OTHER.name}"]
+        assert gain["ball_m"]["mean"] == pytest.approx(
+            scores[own]["ball_m"]["mean"] - scores[OTHER.name]["ball_m"]["mean"]
+        )
+        assert result["cost"][own][part]["seconds"] == main[part]["seconds"]
+        assert len(result["cost"][own][part]["steps"]) == 16
+    assert "描いた映像だけ" in result["notes"]["drawing_only"]
+
+    # Other settings, another checkpoint of the averages, or a missing view.
+    path = scored / "summary.json"
+    good = path.read_text()
+    for change in (
+        dict(generation_weights="ema 0.9999"),
+        dict(config=config(updates=31).model_dump(mode="json")),
+        dict(dataset=json.loads(good)["dataset"] | dict(frames={})),
+    ):
+        save_json(json.loads(good) | change, path)
+        with pytest.raises(ValueError, match="other settings, versions or weights"):
+            score("refused")
+    path.write_text(good)
+    next((scored / OTHER.name).rglob("*.npz")).unlink()
+    with pytest.raises(ValueError, match="expected its"):
+        score("refused")
+
+
+def test_the_check_leaves_no_trace_in_the_run(host, monkeypatch):
+    checked = host.start(RUN, "train")
+    monkeypatch.setattr(job, "check_first", lambda *_: dict(passed=True))
+    plain = host.start("20261229T000001Z-00ab", "train")
+    a, b = (torch.load(d / LAST, weights_only=True) for d in (checked, plain))
+    assert a.keys() == b.keys()
+    for key in ("model", "averages", "rng", "dropout_rng", "optimizer"):
+        assert_same(a[key], b[key])
+
+
+def assert_same(a, b):
+    if isinstance(a, dict):
+        assert a.keys() == b.keys()
+        for key in a:
+            assert_same(a[key], b[key])
+    elif isinstance(a, list | tuple):
+        for x, y in zip(a, b, strict=True):
+            assert_same(x, y)
+    elif isinstance(a, torch.Tensor):
+        assert torch.equal(a, b)
+    else:
+        assert a == b
+
+
+def test_a_job_goes_on_from_the_files_of_another_one(host):
+    whole = host.start(RUN, "train")
+    # As if the first job had ended after 20 updates.
+    path = whole / RECOVERY[0]
+    state = torch.load(path, weights_only=True)
+    assert state["step"] == 20
+    last = torch.load(whole / LAST, weights_only=True)
+    manifest = read(whole / "checkpoint.json")
+    digest = job.file_sha256(path)
+    (whole / "checkpoint.json").write_text(
+        json.dumps(dict(manifest, step=20, file=path.name, sha256=digest))
+    )
+    other = host.start("20261229T000001Z-00ab", "train", "--resume", RUN)
+    assert not (other / check.REPORT).exists()  # the first job had checked it
+    assert_same(torch.load(other / LAST, weights_only=True), last)
+
+
+@pytest.mark.parametrize("harm", ["time", "restart", "updates", "crash"])
+def test_what_stops_a_run(harm, host, monkeypatch, tmp_path):
+    message = {
+        "time": "did not start: time: ",
+        "restart": "did not start: restart: C: update 6",
+        "updates": "set updates after the timing",
+        "crash": "ended early",
+    }[harm]
+    if harm == "time":
+        monkeypatch.setattr(check, "LIMIT_HOURS", 1e-9)
+    if harm == "restart":
+        broken = dict(failed=True, failures=["C: update 6 differs"])
+        monkeypatch.setattr(job, "check_recovery", lambda *_: broken)
+    if harm == "updates":
+        host.settings[0] = config(updates=None)
+        monkeypatch.setattr(job, "place", lambda *_, **__: pytest.fail("read"))
+    if harm == "crash":
+        monkeypatch.setattr(job, "check_first", lambda *_: dict(passed=True))
+        monkeypatch.setattr(job, "train", Mock(side_effect=MemoryError))
+    else:
+        monkeypatch.setattr(job, "run_the_training", lambda *_: pytest.fail("ran"))
+    error = ValueError if harm == "updates" else SystemExit
+    with pytest.raises(error, match=message):
+        host.start(RUN, "train")
+    output = tmp_path / "runs" / RUN / "result-files"
+    assert not (output / "summary.json").exists()
+    if harm != "updates":
+        assert "failed.json" in host.published
+        assert read(output / "failed.json")["failed"]
+        # The whole check, also when it is the reason.
+        assert (check.REPORT in host.published) == (harm != "crash")
+
+
+def test_the_views_and_their_mirrored_ones_share_nothing_but_the_scene(host):
+    world = host.world
+    data = Views(world.root / "v1", world.source)
+    train, val = data.training_rows()
+    count = len(train) // 2
+    assert [is_mirrored(r) for r in train] == [False] * count + [True] * count
+    assert not any(is_mirrored(r) for r in val)
+    grids = versions.Grids(data, config())
+    with ExitStack() as resources:
+        prepared = small.placement.place(
+            data,
+            grids,
+            small.SharedDisk(1e6),
+            CPU,
+            resources,
+            start=0.0,
+            gpu=0,
+            ram=pinned.private_bytes(1) + 60 * small.PATCH,
+        )
+        with prepared.worker(CPU) as (opened, _):
+            assert {e.disk is None for e in opened.train} == {True, False}
+            for plain, mirrored in zip(
+                opened.train[:count], opened.train[count:], strict=True
+            ):
+                assert plain.name == mirrored.name
+                x, y = (e.target().ball for e in (plain, mirrored))
+                assert torch.equal(x * torch.tensor([-1, 1, 1]), y)
+                one, other = (e.loaded().features for e in (plain, mirrored))
+                stored = [world.root / "nfs" / v / plain.name for v in (PLAIN, FLIPPED)]
+                assert all(p.is_dir() for p in stored)
+                assert one.shape == other.shape
+            # The statistics count both, so the court has no left and right.
+            assert opened.stats is not None
+            assert abs(float(opened.stats.mean.ball[0])) < 1e-5
+            assert opened.identity["frames"]["version"] == film.VERSION

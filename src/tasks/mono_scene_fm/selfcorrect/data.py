@@ -12,11 +12,13 @@ from pathlib import Path
 import torch
 
 from ..allmatch.data import AllMatch, Located, View
-from ..allmatch.inputs import VERSION
+from ..allmatch.inputs import VERSION, AllMatchInputs
 from ..features.inputs import Inputs, Row
 from ..features.paths import shared_feature_directory
 from ..generate_dataset.inputs import Arrays
 from ..models.state import Statistics
+from ..redraw.film import VERSION as FRAMES
+from ..redraw.film import Frames
 from ..redraw.flip import MirroredInputs, flip_labels, flip_table
 from ..training.data import Example, statistics
 from ..training.features import Stream
@@ -52,6 +54,17 @@ def mirrored(view: View) -> View:
 
 
 class Views(AllMatch):
+    """``frames`` holds the original frames, if not at their place on the server."""
+
+    def __init__(
+        self,
+        root: Path,
+        source: AllMatchInputs | None = None,
+        frames: Path | None = None,
+    ):
+        super().__init__(root, source)
+        self.frames = Frames(self.source, frames or shared_feature_directory(FRAMES))
+
     def training_rows(self) -> tuple[list[Row], list[Row]]:
         train, val = super().training_rows()
         return [*train, *({**row, FLIPPED: True} for row in train)], val
@@ -76,6 +89,7 @@ class Views(AllMatch):
             teacher_sha256=self.teacher.sha256,
             model_inputs=MODEL_INPUTS,
             features=features.identity(),
+            frames=self.frames.identity(),
             smoke=False,
         )
 

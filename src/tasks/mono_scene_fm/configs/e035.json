@@ -34,7 +34,7 @@
   "clip_norm": 1.0,
   "warmup_updates": 1000,
   "schedule": "cosine",
-  "updates": null,
+  "updates": 50000,
   "ema_decays": [0.999, 0.9995, 0.9999],
   "scored_ema": 0.999,
   "checkpoint_every": 5000,
