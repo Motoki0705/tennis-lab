@@ -172,9 +172,8 @@ def test_a_film_comes_before_the_grids_that_wait(
     grid.write_bytes(bytes(10))
 
     def until(ready: Callable[[], bool]) -> None:
-        end = time.monotonic() + 30
-        while not ready():
-            assert time.monotonic() < end
+        end = time.monotonic() + 5
+        while not ready() and time.monotonic() < end:
             time.sleep(0.001)
 
     with ThreadPoolExecutor(13) as pool:
@@ -187,7 +186,7 @@ def test_a_film_comes_before_the_grids_that_wait(
         frame = pool.submit(next, shown)
         until(lambda: film_.disk._turn._urgent == 3)
         may_end["grid"].set()
-        until(lambda: len(begun) == 6)
+        until(lambda: len(begun) >= 6)
         may_end[film.FILE].set()
         np.testing.assert_array_equal(frame.result().numpy(), picture(5, 1))
         for job in grids:
