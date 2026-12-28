@@ -14,9 +14,12 @@ from src.tasks.mono_scene_fm.redraw.film import (
     build,
     pack,
     restore,
+    rgb_of,
     store,
     unpack,
 )
+from src.tasks.mono_scene_fm.selfcorrect.config import load
+from src.tasks.mono_scene_fm.selfcorrect.order import films
 from src.tasks.mono_scene_fm.training.disk import SharedDisk
 
 CPU = torch.device("cpu")
@@ -86,6 +89,7 @@ def test_any_bytes_come_back_across_the_parts(monkeypatch: pytest.MonkeyPatch) -
     np.testing.assert_array_equal(out.numpy(), rgb)
     restore(moved, out, mirrored=True)
     np.testing.assert_array_equal(out.numpy()[:, :, ::-1], rgb)
+    np.testing.assert_array_equal(rgb_of(memoryview(data), sizes), rgb)
     with pytest.raises(ValueError, match="disagree"):
         unpack(memoryview(data)[:-1], sizes, moved.numpy())
 
@@ -96,7 +100,7 @@ def test_a_still_picture_costs_almost_nothing() -> None:
 
 
 def test_the_frames_arrive_in_the_order_of_the_updates(frames: Frames) -> None:
-    films = reel(frames)
+    film_ = reel(frames)
     steps = [
         Step(1, False),
         Step(0, True),
@@ -104,15 +108,27 @@ def test_the_frames_arrive_in_the_order_of_the_updates(frames: Frames) -> None:
         Step(1, True),
         Step(1, False),
     ]
-    for step, found in zip(steps, films(iter(steps)), strict=True):
+    for step, found in zip(steps, film_(iter(steps)), strict=True):
         expected = picture(Source.lengths[step.view], step.view)
         if step.mirrored:
             expected = expected[:, :, ::-1]
         np.testing.assert_array_equal(found.numpy(), expected)
-    assert films.totals["films"] == 5
+    assert film_.totals["films"] == 5
     # Everything was read through the disk that the features share.
-    assert films.disk.bytes == films.totals["bytes"] > 0
-    assert list(films(iter([]))) == []
+    assert film_.disk.bytes == film_.totals["bytes"] > 0
+    assert list(film_(iter([]))) == []
+
+
+def test_it_follows_the_updates_of_the_training(frames: Frames) -> None:
+    """The view and the mirror of ``selfcorrect.order``, for the updates that draw."""
+    steps = list(films(load(), len(frames.rows), 0, 20))
+    assert 0 < len(steps) < 20 and {s.mirrored for s in steps} == {False, True}
+    found = reel(frames)(films(load(), len(frames.rows), 0, 20))
+    for step, shown in zip(steps, found, strict=True):
+        expected = picture(Source.lengths[step.view], step.view)
+        np.testing.assert_array_equal(
+            shown.numpy(), expected[:, :, :: -1 if step.mirrored else 1]
+        )
 
 
 def test_it_reads_two_views_ahead_and_ends_early(frames: Frames) -> None:
@@ -123,11 +139,11 @@ def test_it_reads_two_views_ahead_and_ends_early(frames: Frames) -> None:
             asked.append(i)
             yield Step(i % 3, False)
 
-    films = reel(frames)(steps())
-    next(films)
-    next(films)
+    shown = reel(frames)(steps())
+    next(shown)
+    next(shown)
     assert asked == [0, 1, 2, 3]
-    films.close()
+    shown.close()
     assert len(next(reel(frames)(iter([Step(1, False)])))) == 5
 
 

@@ -72,7 +72,8 @@ elif [[ ${2:-} == allmatch ]]; then
     fi
     experiment="allmatch-$3-$4"
 elif [[ ${2:-} == e035 ]]; then
-    # submit.sh plan|submit e035 timing|vjepab|vjepab-mirrored
+    # submit.sh plan|submit e035 timing|windows|film|vjepab|vjepab-mirrored
+    # film and both vjepab read the version that e035_frames.sh makes on the cpu queue.
     # vjepab-mirrored compares its settings with vjepab, so it runs after it. Both
     # continue by themselves at the same commit.
     # submit.sh plan|submit e035 train [RUN_ID to go on with] | evaluate RUN_ID
@@ -89,7 +90,8 @@ elif [[ ${2:-} == e035 ]]; then
             script=e035_run.sh; prior=${4:-}; args=(train ${prior:+--resume "$prior"}) ;;
         evaluate) purpose=evaluate; minutes=600; memory=96G
             script=e035_run.sh; args=(evaluate "$4") ;;
-        timing) minutes=90; script=e035_timing.sh; args=() ;;
+        timing) minutes=90; script=e035_timing.sh; args=(timing) ;;
+        windows|film) minutes=20; script=e035_timing.sh; args=("$3") ;;
         vjepab) minutes=180; script=feature_env.sh; args=(all vjepab allmatch) ;;
         vjepab-mirrored) minutes=180; script=feature_env.sh; args=(all vjepab allmatch-mirrored) ;;
         *) exit 2 ;;

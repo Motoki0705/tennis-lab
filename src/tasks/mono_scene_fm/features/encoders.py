@@ -214,6 +214,33 @@ def windows(n: int, size: int) -> Iterator[tuple[int, int, int, int]]:
         yield even, n, even, n
 
 
+def whole_windows(
+    n: int, size: int, stride: int
+) -> Iterator[tuple[int, int, int, int]]:
+    """As ``windows``, but the last one ends with the clip and is as long as the others.
+
+    Two neighbours share ``size - stride`` frames, and each keeps its half of them.
+    """
+    if n < 1 or size % 2 or stride % 2 or not 0 < stride < size or (size - stride) % 4:
+        raise ValueError("Expected windows of whole pairs that share pairs evenly")
+    even, margin = n - n % 2, (size - stride) // 2
+    start = kept = 0
+    while kept < even:
+        start = min(start, max(even - size, 0))
+        end = min(start + size, even)
+        right = end if end == even else end - margin
+        yield start, end, kept, right
+        start, kept = start + stride, right
+    if even < n:
+        yield even, n, even, n
+
+
+def video_windows(config: Backbone, n: int) -> list[tuple[int, int, int, int]]:
+    if config.stride is None:
+        return list(windows(n, config.chunk))
+    return list(whole_windows(n, config.chunk, config.stride))
+
+
 def encode_video(
     config: Backbone,
     frames: int,
@@ -232,7 +259,7 @@ def encode_video(
             for i in range(0, frames, config.chunk)
         ]
     else:
-        parts = list(windows(frames, config.chunk))
+        parts = video_windows(config, frames)
     stride = config.spec.frame_stride
     result = torch.empty(config.spec.shape(frames), dtype=torch.bfloat16, device=device)
     overlap = []

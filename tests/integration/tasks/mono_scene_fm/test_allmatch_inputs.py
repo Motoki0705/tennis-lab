@@ -17,12 +17,12 @@ from src.tasks.mono_scene_fm.allmatch import inputs
 from src.tasks.mono_scene_fm.allmatch.inputs import AllMatchInputs, build, media
 from src.tasks.mono_scene_fm.features import run, smoke
 from src.tasks.mono_scene_fm.features.backbones import backbone
-from src.tasks.mono_scene_fm.features.inputs import decode_video
 from src.tasks.mono_scene_fm.generate_dataset import dataset
 from src.tasks.mono_scene_fm.generate_dataset.inputs import calibration, timetable
 from src.tasks.mono_scene_fm.multiview import ball2d, people
 from src.tasks.mono_scene_fm.multiview.people import allmatch_clips
 from src.tasks.mono_scene_fm.multiview.rectify import level
+from src.tasks.mono_scene_fm.redraw import film
 from src.tasks.mono_scene_fm.redraw.flip import MirroredInputs
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.atomic_rename import AtomicPublicationUnavailableError
@@ -38,7 +38,7 @@ VIEWS = [
 ]
 
 
-def film(path: Path, frames: int) -> None:
+def recorded(path: Path, frames: int) -> None:
     path.parent.mkdir(parents=True)
     with av.open(str(path), "w") as writer:
         stream = writer.add_stream("libx264", rate=Fraction(60000, 1001))
@@ -64,7 +64,7 @@ def adopted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path
     rows = []
     for clip, role, frames in VIEWS:
         path = videos / media(dict(clip=clip, camera="cam0"))
-        film(path, frames)
+        recorded(path, frames)
         # The writer of the test stores 1/60000 s as the adopted videos do.
         table = {**timetable(np.arange(frames, dtype=np.int64) * 1001), **camera}
         file = directory / f"{clip}-cam0.npz"
@@ -197,43 +197,29 @@ def test_a_part_is_finished_on_the_shared_disk_and_continues(
     assert [r["clip"] for r in result["examples"]] == [first, second]
 
 
-def test_threads_and_the_mirror_read_the_same_pictures(
+def test_the_stored_frames_are_those_of_the_videos(
     adopted: tuple[Path, Path], tmp_path: Path
 ) -> None:
     directory, videos = adopted
     digest = build(
         directory, tmp_path / "inputs", file_sha256(directory / "manifest.json")
     )
-    # A gradient across the picture, so that a mirrored or a mixed-up frame shows.
-    row = AllMatchInputs(tmp_path / "inputs", videos, digest=digest).rows[2]
-    path = tmp_path / "gradient.mp4"
-    with av.open(str(path), "w") as writer:
-        stream = writer.add_stream("libx264", rate=Fraction(60000, 1001))
-        stream.width, stream.height, stream.pix_fmt = 1920, 1080, "yuv420p"
-        stream.options = dict(crf="20", preset="ultrafast")
-        for level_ in range(5):
-            picture: np.ndarray = np.full((1620, 1920), 128, np.uint8)
-            picture[:1080] = np.linspace(16, 150, 1920, dtype=np.uint8) + 20 * level_
-            writer.mux(
-                stream.encode(av.VideoFrame.from_ndarray(picture, format="yuv420p"))
-            )
-        writer.mux(stream.encode())
     source = AllMatchInputs(tmp_path / "inputs", videos, digest=digest)
-    table = source.read(row)
-    alone = decode_video(path, row, table)
-    np.testing.assert_array_equal(decode_video(path, row, table, 3), alone)
-    assert alone[0, 9, 700].mean() > alone[0, 9, 60].mean() + 50
-    assert alone[2, 9, 60].mean() > alone[0, 9, 60].mean() + 50
-    wrong = {**table, "pts": table["pts"] + 1}
-    for threads in (1, 3):
-        with pytest.raises(ValueError, match="PTS"):
-            decode_video(path, row, wrong, threads)
-        with pytest.raises(ValueError, match="Incomplete"):
-            decode_video(path, row, {**table, "num_frames": np.array(6)}, threads)
-    mirrored = MirroredInputs(source)
+    found = film.build(source, tmp_path / "frames", 2)
+    assert found["views"] == len(source.rows) == 4
+    frames = film.Frames(source, tmp_path / "frames")
+    for row in source.rows:
+        table = source.read(row)
+        shown = source.decode(row, table)
+        assert len(shown) == row["frames"] and shown.std() > 0
+        np.testing.assert_array_equal(frames.decode(row, table), shown)
+    mirrored = MirroredInputs(frames)
     assert [r["split"] for r in mirrored.rows] == ["train"] * 3
+    row = mirrored.rows[2]
     shown = mirrored.decode(row, mirrored.read(row))
-    np.testing.assert_array_equal(shown[:, :, ::-1], source.decode(row, table))
+    np.testing.assert_array_equal(
+        shown[:, :, ::-1], source.decode(row, source.read(row))
+    )
 
 
 def test_the_detectors_get_the_clips_of_the_part(

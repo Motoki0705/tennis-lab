@@ -28,6 +28,22 @@ def test_sources_and_sizes() -> None:
     assert backbone("da3").size({"frames": 1056}) == 1056 * 32 * 54 * 2048 * 2
 
 
+def test_vitb_reads_32_frames_every_24_and_says_so() -> None:
+    config = backbone("vjepab")
+    assert encoders.video_windows(config, 71) == [
+        (0, 32, 0, 28),
+        (24, 56, 28, 52),
+        (38, 70, 52, 70),
+        (70, 71, 70, 71),
+    ]
+    layout = config.layout()
+    assert (layout["chunk"], layout["stride"]) == (32, 24)
+    # The finished versions keep their identity and their windows.
+    old = backbone("vjepa")
+    assert old.layout()["chunk"] == 64 and "stride" not in old.layout()
+    assert encoders.video_windows(old, 71) == list(encoders.windows(71, 64))
+
+
 @pytest.mark.parametrize("n", [1, 17, 63, 64, 65, 66, 96, 97, 143, 151, 1056])
 def test_window_centers_and_seams(n: int) -> None:
     config = backbone("vjepa")
@@ -184,7 +200,9 @@ def test_extraction_plan_no_submission() -> None:
         assert job in plan and f"--wall-minutes {minutes} " in plan
         assert f"generate/e028-{stage} " in plan
     for stage, job, minutes in [
-        ("timing", "e035_timing.sh", 90),
+        ("timing", "e035_timing.sh timing", 90),
+        ("windows", "e035_timing.sh windows", 20),
+        ("film", "e035_timing.sh film", 20),
         ("vjepab", "feature_env.sh all vjepab allmatch", 180),
         ("vjepab-mirrored", "feature_env.sh all vjepab allmatch-mirrored", 180),
     ]:

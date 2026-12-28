@@ -47,8 +47,10 @@ CHUNKS = {
     "dinov3": 16,
     "vjepa": 64,
     "da3": 16,
-    "vjepab": 64,
+    "vjepab": 32,
 }
+# Chosen with ``redraw/windows.py`` before the first grid was stored. See its README.
+STRIDES = {"vjepab": 24}
 
 
 @dataclass(frozen=True)
@@ -56,9 +58,12 @@ class Backbone:
     name: str
     spec: FeatureSpec
     chunk: int
+    # Frames from one video window to the next. Then every window is a whole one, also
+    # the last. Without it they are half a window apart, and the last one is what is left.
+    stride: int | None = None
 
     def layout(self) -> Row:
-        return dict(
+        layout = dict(
             version=self.spec.version,
             model=self.spec.backbone,
             revision=self.spec.revision,
@@ -68,6 +73,7 @@ class Backbone:
             frame_stride=self.spec.frame_stride,
             chunk=self.chunk,
         )
+        return layout if self.stride is None else dict(layout, stride=self.stride)
 
     def size(self, row: Row) -> int:
         return int(2 * prod(self.spec.shape(row["frames"])))
@@ -95,7 +101,7 @@ def backbone(name: str) -> Backbone:
     }
     if name in shapes and spec.shape(2) != shapes[name]:
         raise ValueError("Mismatched encoder layout")
-    return Backbone(name, spec, CHUNKS[name])
+    return Backbone(name, spec, CHUNKS[name], STRIDES.get(name))
 
 
 def select_rows(rows: list[Row], stage: str) -> list[Row]:

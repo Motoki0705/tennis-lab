@@ -27,6 +27,8 @@ from src.utils.io import save_json
 from ..allmatch.inputs import AllMatchInputs
 from ..multiview.inputs import FEATURES as MEIJI_FEATURES
 from ..multiview.inputs import MeijiInputs
+from ..redraw.film import VERSION as FRAMES
+from ..redraw.film import Frames
 from ..redraw.flip import MirroredInputs
 from ..web.data import feature_identity, same_backbone
 from ..web.store import FEATURES as WEB_FEATURES
@@ -47,7 +49,6 @@ from .store import (
 
 Payload: TypeAlias = dict[str, Tensor] | Tensor
 MIRRORED = "allmatch-vitb21-flip-v1"
-THREADS = 4  # that decode and resize a video. ViT-B waits for a single one.
 
 
 def pipeline(
@@ -277,18 +278,17 @@ def run(args: argparse.Namespace, output: Path) -> Row:
     ):
         raise RuntimeError("Expected one A100 80GB")
     source: Inputs
-    rows = None
+    rows, frames = None, None
     # Long versions go straight to NFS. The local disk cannot hold all of them.
     shared = args.allmatch is not None
     if args.allmatch is not None:
         source = AllMatchInputs(
-            args.allmatch / "inputs",
-            args.allmatch / "videos",
-            part=args.part,
-            threads=THREADS if base else 1,
+            args.allmatch / "inputs", args.allmatch / "videos", part=args.part
         )
         version_name = f"allmatch-{args.part}-vjepa21-g-v1"
         if base:
+            # The pixels that training draws into, so that both are encoded alike.
+            source = frames = Frames(source, shared_feature_directory(FRAMES))
             version_name = MIRRORED if args.mirrored else config.spec.version
         if args.mirrored:
             source = MirroredInputs(source)
@@ -354,6 +354,8 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         torch=str(torch.__version__),
         gpu=gpu,
     )
+    if frames is not None:
+        identity.update(frames=frames.identity())
     match = backbone(args.source).spec.version
     if (args.web is not None or args.meiji is not None or shared) and (
         config.spec.version != match
