@@ -28,6 +28,22 @@ def test_sources_and_sizes() -> None:
     assert backbone("da3").size({"frames": 1056}) == 1056 * 32 * 54 * 2048 * 2
 
 
+def test_vitb_reads_32_frames_every_24_and_says_so() -> None:
+    config = backbone("vjepab")
+    assert encoders.video_windows(config, 71) == [
+        (0, 32, 0, 28),
+        (24, 56, 28, 52),
+        (38, 70, 52, 70),
+        (70, 71, 70, 71),
+    ]
+    layout = config.layout()
+    assert (layout["chunk"], layout["stride"]) == (32, 24)
+    # The finished versions keep their identity and their windows.
+    old = backbone("vjepa")
+    assert old.layout()["chunk"] == 64 and "stride" not in old.layout()
+    assert encoders.video_windows(old, 71) == list(encoders.windows(71, 64))
+
+
 @pytest.mark.parametrize("n", [1, 17, 63, 64, 65, 66, 96, 97, 143, 151, 1056])
 def test_window_centers_and_seams(n: int) -> None:
     config = backbone("vjepa")

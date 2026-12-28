@@ -296,9 +296,7 @@ class Bench:
         cost: float = result["longest"]["seconds"] / result["longest"]["windows"]
 
         def hours(rows: list[Row]) -> float:
-            count = sum(
-                len(list(encoders.windows(r["frames"], config.chunk))) for r in rows
-            )
+            count = sum(len(encoders.video_windows(config, r["frames"])) for r in rows)
             return count * cost / 3600
 
         result["seconds_per_window"] = cost

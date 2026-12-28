@@ -47,8 +47,10 @@ CHUNKS = {
     "dinov3": 16,
     "vjepa": 64,
     "da3": 16,
-    "vjepab": 64,
+    "vjepab": 32,
 }
+# Chosen with ``redraw/windows.py`` before the first grid was stored. See its README.
+STRIDES = {"vjepab": 24}
 
 
 @dataclass(frozen=True)
@@ -99,7 +101,7 @@ def backbone(name: str) -> Backbone:
     }
     if name in shapes and spec.shape(2) != shapes[name]:
         raise ValueError("Mismatched encoder layout")
-    return Backbone(name, spec, CHUNKS[name])
+    return Backbone(name, spec, CHUNKS[name], STRIDES.get(name))
 
 
 def select_rows(rows: list[Row], stage: str) -> list[Row]:

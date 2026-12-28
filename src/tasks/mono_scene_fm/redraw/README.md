@@ -37,7 +37,10 @@ grid = redraw(DrawnScene.of(scene, slots), Camera(K, R, t), frames, slots)
 重みは [facebookresearch/vjepa2](https://github.com/facebookresearch/vjepa2) の `vjepa2_1_vitb_dist_vitG_384.pt`。
 公式の読み込みと同じく `ema_encoder` を使い、最後の層の正規化の後の値を保存する。位置は RoPE だけで、学習した位置の表はない。
 
-## 窓の選び方（ジョブを流す前に決めた。2026-12-29）
+## 窓の選び方
+
+**結果は 32/24**（[数値](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#映像の特徴の窓)）。値は [backbones.py](../features/backbones.py) の `CHUNKS`・`STRIDES`
+にあり、抽出と `Redraw` の両方が読む。下の決め方は、ジョブを流す前に書いた（2026-12-29）。
 
 64 フレームの窓を 32 フレームずつずらす形（64/32）は、1視点の符号化に平均 5.81 秒、1更新に 3.5 秒かかる。注意の計算は
 トークン数の2乗で増えるので、窓を短くする。[windows.py](windows.py) が train の5視点（最短、中央、match_001・002 の

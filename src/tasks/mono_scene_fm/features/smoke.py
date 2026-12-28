@@ -193,7 +193,7 @@ def encoder_controls(config: Backbone, model: Any, rgb: Tensor) -> Row:
     spans = (
         {
             s: (left, right)
-            for s, _, left, right in encoders.windows(len(rgb), config.chunk)
+            for s, _, left, right in encoders.video_windows(config, len(rgb))
         }
         if stride == 2
         else {}
