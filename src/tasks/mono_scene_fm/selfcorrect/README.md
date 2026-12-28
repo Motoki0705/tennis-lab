@@ -10,6 +10,7 @@
 | [network.py](network.py) | FM 本体。1 度読んだ映像の Key・Value を、全部の予測が共有する |
 | [geometry.py](geometry.py) | 予測の投影、変位、`s` による量子化 |
 | [schedule.py](schedule.py) | 時刻・戻し方・層を抜く抽選と、推論で描画する歩 |
+| [order.py](order.py) | 各更新の視点・反転・抽選と、元の映像が要る更新の先読み |
 | [objective.py](objective.py) | 同じ状態からの 2 回の予測と損失。描き直しの境界 `Redraw` |
 | [optimizer.py](optimizer.py) | Muon ＋ AdamW と、3 つの EMA |
 | [updater.py](updater.py) | 1 視点・4 組からの 1 更新 |
