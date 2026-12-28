@@ -186,6 +186,7 @@ def test_extraction_plan_no_submission() -> None:
     for stage, job, minutes in [
         ("timing", "e035_timing.sh timing", 90),
         ("windows", "e035_timing.sh windows", 20),
+        ("film", "e035_timing.sh film", 20),
         ("vjepab", "feature_env.sh all vjepab allmatch", 180),
         ("vjepab-mirrored", "feature_env.sh all vjepab allmatch-mirrored", 180),
     ]:

@@ -69,14 +69,15 @@ elif [[ ${2:-} == allmatch ]]; then
     fi
     experiment="allmatch-$3-$4"
 elif [[ ${2:-} == e035 ]]; then
-    # submit.sh plan|submit e035 timing|windows|vjepab|vjepab-mirrored
+    # submit.sh plan|submit e035 timing|windows|film|vjepab|vjepab-mirrored
+    # film and both vjepab read the version that e035_frames.sh makes on the cpu queue.
     # vjepab-mirrored compares its settings with vjepab, so it runs after it. Both
     # continue by themselves at the same commit.
     [[ $# == 3 && $1 =~ ^(plan|submit)$ ]] || exit 2
     prior=
     case "$3" in
         timing) minutes=90; script=e035_timing.sh; args=(timing) ;;
-        windows) minutes=20; script=e035_timing.sh; args=(windows) ;;
+        windows|film) minutes=20; script=e035_timing.sh; args=("$3") ;;
         vjepab) minutes=180; script=feature_env.sh; args=(all vjepab allmatch) ;;
         vjepab-mirrored) minutes=180; script=feature_env.sh; args=(all vjepab allmatch-mirrored) ;;
         *) exit 2 ;;

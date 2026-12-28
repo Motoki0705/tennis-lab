@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # E035: what drawing, encoding, decoding and an update of the network cost (timing), or
-# the windows of the encoder that ``Redraw`` runs (windows).
+# the windows of the encoder that ``Redraw`` runs (windows), or the stored frames (film).
 # Each stage is a process of its own and leaves one JSON file per item. A failed stage
 # does not keep the next one from running, but the job then ends with an error.
 set -uo pipefail
 umask 077
 : "${LSB_JOBID:?}" "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}"
-[[ ${LSB_QUEUE:-} == gpu && $# == 1 && $1 =~ ^(timing|windows)$ ]] || exit 2
+[[ ${LSB_QUEUE:-} == gpu && $# == 1 && $1 =~ ^(timing|windows|film)$ ]] || exit 2
 root=${TENNIS_MEIJI_IA_ROOT:?}
 out=${TENNIS_MEIJI_IA_OUTPUT_DIR:?}
 shared="/hpc_share/$USER"
@@ -26,6 +26,9 @@ stage() {
 }
 if [[ $1 == windows ]]; then
     stage windows src.tasks.mono_scene_fm.redraw.windows \
+        --allmatch "$data" --cache "$cache" --checkpoints "$shared/ckpt"
+elif [[ $1 == film ]]; then
+    stage film src.tasks.mono_scene_fm.redraw.timing --only film \
         --allmatch "$data" --cache "$cache" --checkpoints "$shared/ckpt"
 else
     stage redraw src.tasks.mono_scene_fm.redraw.timing \

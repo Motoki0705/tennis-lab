@@ -145,10 +145,9 @@ class AllMatchInputs:
         *,
         part: str | None = None,
         digest: str = MANIFEST_SHA,
-        threads: int = 1,
     ):
         self.directory = directory.resolve(strict=True)
-        self.videos, self.threads = videos, threads
+        self.videos = videos
         self.manifest_sha = digest
         manifest = FileRef(self.directory / "manifest.json", digest).read_json()
         self.rows: list[Row] = manifest["examples"]
@@ -190,7 +189,7 @@ class AllMatchInputs:
         return load_input(self.directory, row)
 
     def decode(self, row: Row, table: Arrays) -> NDArray[np.uint8]:
-        return decode_video(self.video(row).verify(), row, table, self.threads)
+        return decode_video(self.video(row).verify(), row, table)
 
 
 def build(adopted: Path, output: Path, digest: str = ADOPTED_SHA) -> str:

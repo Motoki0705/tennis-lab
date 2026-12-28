@@ -10,12 +10,12 @@ import os
 import sys
 import time
 from collections.abc import Callable
+from contextlib import closing
 from functools import cached_property, partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
-import numpy as np
 import torch
 from torch import Tensor
 
@@ -24,13 +24,17 @@ from ..allmatch.teacher import AllMatchTeacher
 from ..features import encoders
 from ..features.backbones import backbone
 from ..features.inputs import Row, decode_video
+from ..features.paths import shared_feature_directory
 from ..features.prefill import differences
 from ..generate_dataset.inputs import Arrays
 from ..models.state import Scene
 from ..models.transformer import PlayerSlots
+from ..training.disk import SharedDisk
 from ..training.usage import ram_available
 from .bench import measure, run_items
 from .body import Bodies
+from .film import VERSION as FRAMES
+from .film import Film, Frames, restore
 from .raster import (
     HEIGHT,
     WIDTH,
@@ -74,6 +78,11 @@ def known_pixels(
         expected[i, max(v - 1, 0) : v + 2, max(u - 1, 0) : u + 2] = front
     wrong = (owner != expected).flatten(1).sum(1).tolist()
     return [f"{wrong} pixels differ from the known squares"] if any(wrong) else []
+
+
+class Scheduled(NamedTuple):
+    view: int
+    mirrored: bool
 
 
 class Bench:
@@ -122,7 +131,7 @@ class Bench:
         if name not in self.decoded:
             row, table = self.rows[name], self.table(name)
             path = self.source.video(row).verify()
-            self.decoded[name] = torch.from_numpy(decode_video(path, row, table, 4))
+            self.decoded[name] = torch.from_numpy(decode_video(path, row, table))
         return self.decoded[name].to(self.device)
 
     def scene(self, name: str) -> tuple[DrawnScene, Camera, PlayerSlots]:
@@ -171,36 +180,37 @@ class Bench:
             },
         )
 
-    def decode(self) -> Row:
-        """The whole file first, then with a warm cache. More threads, the same pixels."""
-        result: Row = dict(problems=[])
-        for name, row in self.rows.items():
-            table = self.table(name)
-            start = time.perf_counter()
-            path = self.source.video(row).verify()
-            found: Row = dict(
-                frames=row["frames"],
-                file_bytes=path.stat().st_size,
-                read_and_hash_seconds=time.perf_counter() - start,
-            )
-            single = None
-            for threads in (1, 2, 4, 8):
+    def film(self) -> Row:
+        """The stored frames as training gets them: the pixels of the videos, and when."""
+        frames = Frames(self.source, shared_feature_directory(FRAMES))
+        rows = list(self.rows.values())
+        film = Film(frames, rows, SharedDisk(), self.device)
+        result: Row = dict(problems=[], ram_bytes=film.ram_bytes)
+        for i, name in enumerate(self.rows):
+            expected = self.frames(name)
+            for mirrored in (False, True):
+                before = dict(film.totals)
                 start, cpu = time.perf_counter(), time.process_time()
-                rgb = decode_video(path, row, table, threads)
-                found[f"threads_{threads}"] = dict(
-                    seconds=time.perf_counter() - start,
-                    cpu_seconds=time.process_time() - cpu,
+                with closing(film(iter([Scheduled(i, mirrored)]))) as films:
+                    found = next(films)
+                    torch.cuda.synchronize()
+                    seconds = time.perf_counter() - start
+                    cpu = time.process_time() - cpu
+                    if not torch.equal(found.flip(2) if mirrored else found, expected):
+                        result["problems"].append(f"{name}: {mirrored=} other pixels")
+                result[f"{name}{'-mirrored' * mirrored}"] = dict(
+                    frames=len(expected),
+                    seconds=seconds,
+                    cpu_seconds=cpu,
+                    **{k: v - before[k] for k, v in film.totals.items()},
+                    restore=measure(
+                        partial(
+                            restore,
+                            film.slots[0][: len(expected)],
+                            film.out[: len(expected)],
+                        )
+                    ),
                 )
-                if single is None:
-                    single = rgb
-                elif not np.array_equal(single, rgb):
-                    result["problems"].append(
-                        f"{name}: {threads} threads change pixels"
-                    )
-            assert single is not None
-            self.decoded[name] = torch.from_numpy(single)
-            found["upload"] = measure(partial(self.decoded[name].to, self.device))
-            result[name] = found
         return result
 
     def drawing(self) -> Row:
@@ -326,7 +336,7 @@ class Bench:
         return result
 
     def items(self) -> dict[str, Callable[[], Row]]:
-        names = ("environment", "decode", "drawing", "parts", "encode", "whole")
+        names = ("environment", "drawing", "parts", "encode", "whole", "film")
         return {name: getattr(self, name) for name in names}
 
 
