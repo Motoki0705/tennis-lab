@@ -8,8 +8,9 @@ on other views than those the heads have learned from.
 
 The table has no advice. The settings hold the scales of the losses, and their weights
 change nothing here. One draw at a time, with the projection of the first estimate and
-without a drawing, and all blocks are computed again for every gradient, so views of a
-usual length fit on a GPU with 16 GB. ``--list`` prints the videos that are needed. Their
+without a drawing, and all blocks are computed again for every gradient. What is left are
+the keys and values of the video and their gradients, 25 MB for a frame, so views of 320
+frames fit on a GPU with 16 GB. ``--list`` prints the videos that are needed. Their
 features are made once.
 """
 
@@ -181,7 +182,7 @@ def pulls(
 
     own = both("total") - added
     terms = {
-        name: dict(loss=float(both(name)), norm=norm(both(name)))
+        name: dict(loss=both(name).item(), norm=norm(both(name)))
         for name in names
         if any(counts[k] > 0 for k in NEEDS[name])
     }
@@ -189,9 +190,9 @@ def pulls(
         name=view.example.name,
         frames=view.example.frames,
         s=s,
-        e035=dict(loss=float(own), norm=norm(own)),
+        e035=dict(loss=own.item(), norm=norm(own)),
         terms=terms,
-        reach_m=float(both("reach_m")) if "reach" in terms else None,
+        reach_m=both("reach_m").item() if "reach" in terms else None,
         counts=counts,
     )
 
@@ -331,7 +332,7 @@ def main() -> None:
     parser.add_argument("--root", type=Path, required=True, help="has teacher/")
     parser.add_argument("--inputs", type=Path, help="if they are not under ROOT")
     parser.add_argument("--views", type=int, default=60, help="half for the heads")
-    parser.add_argument("--frames", type=int, default=400, help="of the longest view")
+    parser.add_argument("--frames", type=int, default=320, help="of the longest view")
     parser.add_argument("--list", action="store_true", help="the videos, and stop")
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--events", type=Path, help="the table of the contacts")
