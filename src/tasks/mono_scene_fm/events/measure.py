@@ -256,19 +256,28 @@ def _around(clip: Clip, seconds: float, p: int, slot: int, used: int) -> Row:
 # Flights
 
 
-def differences(clip: Clip, stride: int, drag: float) -> dict[str, Vector]:
-    """The residual of the loss at every middle of three frames of one flight.
-
-    ``near`` is the time from a contact to the closest of the three. ``measured`` tells
-    the three that are measurements from those that only count for the losses.
-    """
-    t, x, w = clip.seconds, clip.ball, stride
+def bending(t: Vector, x: Vector, stride: int, drag: float) -> tuple[Vector, Vector]:
+    """What gravity and drag leave of the curve through every three frames, in metres as
+    in the loss and in m/s². The frames need not be equally far apart."""
+    w = stride
     h0, h1 = (t[w:-w] - t[: -2 * w])[:, None], (t[2 * w :] - t[w:-w])[:, None]
     back, ahead = x[w:-w] - x[: -2 * w], x[2 * w :] - x[w:-w]
     speed = (h0**2 * ahead + h1**2 * back) / (h0 * h1 * (h0 + h1))
     curve = 2 * (h0 * ahead - h1 * back) / (h0 + h1)
     fall = -drag * _length(speed)[:, None] * speed
     fall[:, 2] -= GRAVITY
+    left: Vector = curve - h0 * h1 * fall
+    return left, left / (h0 * h1)
+
+
+def differences(clip: Clip, stride: int, drag: float) -> dict[str, Vector]:
+    """The residual of the loss at every middle of three frames of one flight.
+
+    ``near`` is the time from a contact to the closest of the three. ``measured`` tells
+    the three that are measurements from those that only count for the losses.
+    """
+    w = stride
+    residual, acceleration = bending(clip.seconds, clip.ball, stride, drag)
 
     def three(values: NDArray[np.generic]) -> NDArray[np.generic]:
         return np.stack((values[: -2 * w], values[w:-w], values[2 * w :]))
@@ -276,8 +285,8 @@ def differences(clip: Clip, stride: int, drag: float) -> dict[str, Vector]:
     flight = three(np.where(clip.counted, clip.flight, -1))
     use = (flight == flight[1]).all(0) & (flight[1] >= 0)
     return dict(
-        residual=(curve - h0 * h1 * fall)[use],
-        acceleration=((curve - h0 * h1 * fall) / (h0 * h1))[use],
+        residual=residual[use],
+        acceleration=acceleration[use],
         near=three(clip.near).min(0)[use],
         flight=flight[1][use],
         measured=three(clip.direct).all(0)[use],

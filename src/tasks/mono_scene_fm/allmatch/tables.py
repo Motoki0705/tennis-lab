@@ -21,6 +21,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import torch
@@ -116,6 +117,10 @@ class Run:
         name = HELD_OUT if row["match"] == HELD_OUT else MATCH001
         path: Path = self.directory / name / "predictions" / row["file"]
         return path
+
+
+class ContactTimes(Protocol):
+    def arrays(self, clip: str) -> Arrays: ...
 
 
 # The stages of a run for one view. Its predictions are fixed before the labels are read.
@@ -357,7 +362,7 @@ def score_view(
     row: Row,
     fixed: Sequence[Fixed],
     data: AllMatch,
-    contacts: Contacts,
+    contacts: ContactTimes,
     body: Body,
     more: More | None = None,
 ) -> tuple[list[Row], Row]:

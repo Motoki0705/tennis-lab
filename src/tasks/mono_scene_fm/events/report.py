@@ -1,0 +1,284 @@
+"""``compare.json`` as Markdown: for every group of measures the values and the
+differences of neighbours, each with its 95% interval over the clips."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import NamedTuple
+
+from ..allmatch.tables import FAILURES_IN
+from ..features.inputs import Row
+from ..selfcorrect.summary import ERRORS, IN_THE_IMAGE, MOTION, Column, grid, number
+from .scores import DEPTHS, DRAG, DRAG_OF, HEIGHTS, RADIUS, REACH, STRIDE
+
+TEACHER = "_teacher"
+
+
+class Group(NamedTuple):
+    title: str
+    part: str  # of a set in the result
+    columns: tuple[Column, ...]
+    notes: tuple[str, ...] = ()
+    halves: bool = False  # whether the two parts of match_006 have it, too
+
+
+def bands(name: str, edges: Sequence[float]) -> tuple[Column, ...]:
+    ends = ["0", *(f"{e:g}" for e in edges), ""]
+    return tuple(
+        (f"{a}〜{b} m", f"ball_m/{name}_{i}", 3)
+        for i, (a, b) in enumerate(zip(ends, ends[1:], strict=False))
+    )
+
+
+GROUPS = (
+    Group("主の 3 指標と再投影", "main", (*ERRORS, *IN_THE_IMAGE), halves=True),
+    Group(
+        "球の位置の誤差 m",
+        "around",
+        (
+            ("飛行中", "ball_m/flight", 3),
+            ("打点の近く", "ball_m/shot", 3),
+            ("バウンドの近く", "ball_m/bounce", 3),
+            ("ネットの近く", "ball_m/net", 3),
+        ),
+        (
+            "近くは、接触の前後 2 フレーム（30 Hz、67 ms）。飛行中は、接触から次の接触までのうち、どの接触の近くでもない時刻。",
+        ),
+        halves=True,
+    ),
+    Group(
+        "球の速度の誤差 m/s",
+        "around",
+        (
+            ("飛行中", "velocity_mps/flight", 2),
+            ("打点の近く", "velocity_mps/shot", 2),
+            ("バウンドの近く", "velocity_mps/bounce", 2),
+            ("ネットの近く", "velocity_mps/net", 2),
+        ),
+        ("次のフレームまでの平均の速度。接触をまたぐ組は入れない。",),
+        halves=True,
+    ),
+    Group(
+        "接触の前後の変化",
+        "around",
+        (
+            ("打点の速度変化の誤差 m/s", "change_mps/shot", 2),
+            ("バウンドの速度変化の誤差 m/s", "change_mps/bounce", 2),
+            ("残った変化、打点", "change_kept/shot", 2),
+            ("残った変化、バウンド", "change_kept/bounce", 2),
+            ("打点での球の飛び m", "gap_m/shot", 3),
+            ("バウンドでの球の飛び m", "gap_m/bounce", 3),
+        ),
+        (
+            "接触の時刻の位置と速度は、前後それぞれ 0.25 秒までの採点時刻に、重力と空気抵抗を入れた曲線を当てはめて求める。両側に 3 点以上ある接触だけ。",
+            "「残った変化」は、予測した速度変化を教師の変化の向きに測った割合。1 なら同じ大きさ、0 なら急変が消えている。",
+            "「飛び」は、前からと後からの位置のずれ。教師にも雑音の分がある。",
+        ),
+        halves=True,
+    ),
+    Group(
+        "バウンドの高さと床",
+        "around",
+        (
+            ("バウンドの高さの誤差 m", "bounce_height_m", 3),
+            (f"球の中心と {RADIUS} m の差 m", "bounce_off_floor_m", 3),
+            (f"中心が {RADIUS} m より低い時刻の割合", "under_floor", 4),
+        ),
+        halves=True,
+    ),
+    Group(
+        "飛行中の動き",
+        "around",
+        (
+            ("加速度の誤差 m/s²", "acceleration_mps2", 2),
+            ("jerk の大きさ m/s³", "jerk_mps3", 0),
+            ("運動方程式の残差 m/s²", "motion_mps2", 2),
+            ("同、1 フレームの差分", "motion_next_frame_mps2", 1),
+            ("同、球の種類ごとの抗力", "motion_own_drag_mps2", 2),
+        ),
+        (
+            f"加速度と残差は、前後 {STRIDE} フレーム（0.1 秒）の 2 階差分。接触から 17 ms 以上離れた、1 つの飛行の中だけ。",
+            f"残差は、重力と空気抵抗（{DRAG} /m）で説明できない加速度の大きさ。回転の力も残差に入るので、正しい球でも 0 にはならない。教師の値と比べる。",
+            f"参考の抗力は、ソフトテニス（001）{DRAG_OF['soft']}、硬式（006）{DRAG_OF['hard']} /m。",
+            "jerk と 1 フレームの差分は、細かい震えを見るための値。教師の値は、ほとんどが測定の雑音。",
+        ),
+    ),
+    Group(
+        "球の誤差の向きと、球の高さ・奥行きごとの誤差 m",
+        "main",
+        (
+            ("奥行きの向き", "ball_depth_m", 3),
+            ("高さの向き", "ball_height_m", 3),
+        ),
+    ),
+    Group("球の高さごとの、球の誤差", "around", bands("height", HEIGHTS)),
+    Group(
+        "カメラからの奥行きごとの、球の誤差",
+        "around",
+        bands("depth", DEPTHS),
+        ("高さと奥行きの区切りは、学習の視点を 3 等分する値を丸めた物。",),
+    ),
+    Group(
+        "打点での手と球",
+        "around",
+        (
+            ("許容帯の外の打球の割合", "reach_outside", 3),
+            ("外れた量 m", "reach_beyond_m", 3),
+            ("手首と球の距離 m", "reach_m", 3),
+            ("教師の距離との差 m", "reach_wrong_m", 3),
+            ("打った手の手首の誤差 m", "hit_wrist_m", 3),
+        ),
+        (
+            f"正解の打った人と時刻での、ラケットを持つ手の手首と球の距離。許容帯は {REACH[0]:.2f}〜{REACH[1]:.2f} m。外れた量は、帯の中を 0 とした平均。",
+            "左の 3 列は、確認した打球の全部。教師に球か姿勢がない打球も入る。右の 2 列は、教師に両方がある打球だけ。",
+        ),
+    ),
+    Group(
+        "手首と選手の動き",
+        "around",
+        (
+            ("手首の誤差 m", "wrist_m", 3),
+            ("骨盤を合わせた手首の誤差 mm", "wrist_relative_mm", 1),
+            ("教師のある打球で、許容帯の外", "reach_outside_measured", 3),
+        ),
+    ),
+    Group("選手の加速度と震え", "main", MOTION),
+    Group(
+        "接触の検出（D・E）",
+        "said",
+        (
+            ("macro F1 ±1", "macro_f1_1", 3),
+            ("macro F1 ±2", "macro_f1_2", 3),
+            *(
+                (f"{name} F1 ±{n}", f"f1_{n}/{kind}", 3)
+                for name, kind in (
+                    ("打球", "shot"),
+                    ("バウンド", "bounce"),
+                    ("ネット", "net"),
+                )
+                for n in (1, 2)
+            ),
+        ),
+        (
+            "同じ種類の接触を 1 対 1 で組にする。±1・±2 は 30 Hz のフレーム（33・67 ms）。漏れなく確認した区間の外の検出は、組がなくても誤りに数えない。",
+            "しきい値は、条件と種類ごとに、001 の val の ±2 フレームの F1 が最大の値。001 の F1 はその分だけ良く出る。006 では選ばない。",
+            "数は、視点をクリップの中で平均してから、クリップの合計で割る。区間はクリップの引き直し。ネットの接触は少なく、macro F1 はその数回に左右される。",
+        ),
+        halves=True,
+    ),
+    Group(
+        "検出の適合率・再現率と時刻（±2 フレーム）",
+        "said",
+        tuple(
+            (f"{name} {what}", f"{key}/{kind}", digits)
+            for name, kind in (
+                ("打球", "shot"),
+                ("バウンド", "bounce"),
+                ("ネット", "net"),
+            )
+            for what, key, digits in (
+                ("適合率", "precision_2", 3),
+                ("再現率", "recall_2", 3),
+                ("時刻の誤差 ms", "off_ms", 1),
+            )
+        ),
+    ),
+    Group(
+        "打った人（D・E）",
+        "said",
+        (
+            ("正解の時刻で、人が合う", "hitter", 3),
+            ("同、側が合う", "hitter_side", 3),
+            ("時刻と人が合う打球の F1 ±1", "hit_f1_1", 3),
+            ("同 ±2", "hit_f1_2", 3),
+        ),
+        ("006 はシングルスなので、側が合えば人も合う。",),
+    ),
+)
+NOTES = (
+    "A・B・C・D・E は E036 の条件で、C は E035。隣り合う条件の差は、同じクリップを組にした差の平均。区間が 0 をまたげば「差は見えない」と読み、効果がないとは読まない。",
+    "学習は 1 seed。区間はクリップのばらつきだけで、学習のばらつきは含まない。",
+    "球の値は、教師の球を直接測れた採点の時刻だけ。教師の球が乱れている時刻は、「球の位置の誤差」から下の値では除く。どの条件も同じ時刻・同じ接触で測る。",
+    "接触は、イベント表（AI が映像で見た時刻。人の確認ではない）の物で、モデルが見つけた接触ではない。",
+    "006 の前半 23 クリップの接触は、もともと 3D の球の折れ目から計算した物。時刻は映像で読み直したが、見つけ方が球の 3D に依るので、接触の近くの値を内訳で別に示す。",
+    "接触の時刻が違うので、接触の近くの値は、条件ごとの採点（tables.json の strata）とは少し違う。",
+)
+
+
+def title(run: str, letters: Mapping[str, str]) -> str:
+    return f"{letters[run]}（{run}）" if run in letters else run
+
+
+def values(
+    group: Group, found: Row, clips: int, letters: Mapping[str, str]
+) -> list[str]:
+    """The values of every run and of the teacher, then the differences."""
+    part = found[group.part]
+    heads = [head for head, *_ in group.columns]
+    if not part["scores"]:
+        return []
+
+    def cells(row: Row, sign: bool = False) -> list[str]:
+        return [
+            number(row[key], digits, clips, sign) for _, key, digits in group.columns
+        ]
+
+    rows = [[title(run, letters), *cells(row)] for run, row in part["scores"].items()]
+    first = next(iter(part["scores"].values()))
+    if any(key + TEACHER in first for _, key, _ in group.columns):
+        rows.append(
+            [
+                "教師",
+                *(
+                    number(first[key + TEACHER], digits, clips)
+                    if key + TEACHER in first
+                    else ""
+                    for _, key, digits in group.columns
+                ),
+            ]
+        )
+    text = [f"### {group.title}", "", *grid(["条件", *heads], rows)]
+    if part["differences"]:
+        text += grid(
+            ["差", *heads],
+            ([pair, *cells(row, True)] for pair, row in part["differences"].items()),
+        )
+    if group.part == "around":
+        counts = "、".join(
+            f"{head} {found['counts'][key]:,}" for head, key, _ in group.columns
+        )
+        text += [f"測った数（視点の合計）: {counts}。", ""]
+    return [*text, *(f"- {note}" for note in group.notes), ""]
+
+
+def of_set(name: str, found: Row, letters: Mapping[str, str]) -> list[str]:
+    kinds, recorded = found["contacts"]["kinds"], found["contacts"]["recorded_as"]
+    text = [
+        f"## {name}",
+        "",
+        f"{found['clips']} クリップ・{found['views']} 視点。接触は、打球 {kinds.get('shot', 0)}、"
+        f"バウンド {kinds.get('bounce', 0)}、ネット {kinds.get('net', 0)}。もとの記録は、"
+        f"映像の注釈 {recorded.get('ai', 0)}、3D の球からの計算 {recorded.get('computed', 0)}。",
+        "",
+    ]
+    for group in GROUPS:
+        if name in FAILURES_IN or group.halves:
+            text += values(group, found, found["clips"], letters)
+    return text
+
+
+def markdown(result: Row) -> str:
+    text = ["# 条件の比較", "", *(f"- {note}" for note in NOTES), ""]
+    if "job" in result:
+        job = result["job"]
+        text += [
+            f"主の指標は、評価のジョブが GPU で採点した値と {job['compared']} か所を比べ、差は相対で最大 "
+            f"{job['largest']['relative']:.1g}。",
+            "",
+        ]
+    for run, at in result["thresholds"].items():
+        listed = "、".join(f"{kind} {value:g}" for kind, value in at.items())
+        text += [f"{title(run, result['letters'])} の検出のしきい値: {listed}。", ""]
+    for name, found in result["sets"].items():
+        text += of_set(name, found, result["letters"])
+    return "\n".join(text)

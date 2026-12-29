@@ -23,6 +23,7 @@ from src.tasks.mono_scene_fm.allmatch import placement
 from src.tasks.mono_scene_fm.allmatch.inputs import AllMatchInputs
 from src.tasks.mono_scene_fm.evaluation.metrics import PRIMARY
 from src.tasks.mono_scene_fm.evaluation.postprocess import load_prediction
+from src.tasks.mono_scene_fm.events import compare
 from src.tasks.mono_scene_fm.features.store import example_key
 from src.tasks.mono_scene_fm.redraw import film
 from src.tasks.mono_scene_fm.redraw.film import Film, Frames
@@ -436,6 +437,16 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
     assert ("drawing_only" in result["notes"]) == draws
     text = (tmp_path / "tables/tables.md").read_text()
     assert f"# {name} の採点" in text and "差（主 − 相手" not in text
+    beside = beside_its_neighbours(host, scored, tmp_path)
+    for part, found in beside["sets"].items():
+        ball = found["main"]["scores"][name]["ball_m"]
+        assert ball == result["sets"][part]["scores"][name]["ball_m"]
+        assert found["around"]["scores"][name]["ball_m/shot"]["mean"] > 0
+        assert found["said"]["scores"].keys() == ({name} if heads else set())
+    assert beside["job"]["compared"] == 2 * 6
+    assert beside["thresholds"].keys() == ({name} if heads else set())
+    text = (tmp_path / "compared/compare.md").read_text()
+    assert ("### 打った人" in text) == bool(heads) and "## match_006\n" in text
     movies_of = film_them(tmp_path / "tables", "movies")
     assert read(movies_of / "views.json")["run"]["config"]["name"] == name
     # E035 has registered the other samplers, too.
@@ -581,6 +592,31 @@ def scorer(host, scored, tmp_path):
         return output
 
     return score, film_them
+
+
+def beside_its_neighbours(host, scored, tmp_path):
+    """The comparison of the conditions, with this one alone."""
+    world, patch = host.world, host.patch
+    doc = read(world.root / "v1/events.json")
+    for clip in doc["clips"].values():
+        clip["disorder"] = []
+        clip["events"] = [e | dict(recorded_as="ai") for e in clip["events"]]
+    save_json(doc, tmp_path / "table.json")
+    patch.setattr(compare, "AllMatchInputs", lambda _: world.source)
+    patch.setattr(compare, "Body", Mock(load=lambda *_: (mini_body(tmp_path), "sha")))
+    options = dict(
+        runs=scored,
+        root=world.root / "v1",
+        frames=world.root / "nfs" / film.VERSION,
+        events=tmp_path / "table.json",
+        output=tmp_path / "compared",
+    )
+    patch.setattr(
+        "sys.argv",
+        ["compare", *(str(x) for k, v in options.items() for x in (f"--{k}", v))],
+    )
+    compare.main()
+    return read(tmp_path / "compared/compare.json")
 
 
 def tabulate(host, scored, tmp_path, main):

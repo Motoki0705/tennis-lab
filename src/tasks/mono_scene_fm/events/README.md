@@ -15,6 +15,9 @@
 | [measure.py](measure.py) | 教師の球と手首を、接触と飛行のところで測る。接触の位置・速度・手首は、損失（[contacts.py](../selfcorrect/contacts.py)・[physics.py](../selfcorrect/physics.py)）の計算をそのまま使う |
 | [values.py](values.py) | 測った量から、[登録した規則](../../../../knowledge/research/4891-qwen4-fm/experiments/E036-values.md)で設定の値を決める |
 | [tables.py](tables.py) | 全部の量の表、外した理由、両端の値、ヒストグラム |
+| [scores.py](scores.py) | 採点。1つの視点の予測について、飛行中・接触の近く・接触の前後の球と、打った人の手を測る。数値の定義と定数はここだけにある |
+| [detections.py](detections.py) | 採点。モデルが出した接触と打った人を、イベント表と突き合わせる |
+| [compare.py](compare.py)・[report.py](report.py) | 条件 A〜E を並べ、隣り合う条件の差と区間を出す／それを読む文書にする |
 
 ## イベント表
 
@@ -152,3 +155,20 @@ python -m src.tasks.mono_scene_fm.events.tables --values "$OUT/statistics/v2" --
 ```
 
 `values.json` は値ごとに、出発点・決まった値・その理由の統計。`contacts.csv`・`flights.csv` は1行が1つの接触・飛行。結果と値の案は、規則と同じファイルにある。
+
+## 採点
+
+評価の出力（`result-files`）を手元に取り、CPU で行う。155視点・5条件で約5分の見込み（001 の44視点・2つの予測で1分）。
+
+```bash
+python -m src.tasks.mono_scene_fm.events.compare --runs A/result-files B/result-files C/result-files … \
+  --root VERSIONS --inputs INPUTS --frames FRAMES --events "$TABLE" --output OUT \
+  [--reference E005 E029 --data data --skeletons … --balls … --weights nets.pt]
+```
+
+- どの条件かは、評価の `summary.json` から決まる。ある条件だけでも動き、隣がそろった所の差が出る（B−A・C−B・D−C・E−D）。`VERSIONS` などは [selfcorrect の採点](../selfcorrect/README.md#採点と動画)と同じ。
+- 読むのは主の生成（16歩・4歩ごと）だけ。主の指標は、その採点と同じ関数で計算し、評価のジョブが GPU で採点した値と合わなければ止まる。
+- `OUT/compare.md` に、測り方の説明と表がある。全部の値は `compare.json`、視点と接触ごとの値は `views.json`、検出の数え方の元は `said.json`。
+- 全条件を、同じ接触・同じ時刻・同じ定数で測る。定数（許容帯・抗力・半径・差分の幅）は[学習の統計で決めた値](../../../../knowledge/research/4891-qwen4-fm/experiments/E036-values.md)で、成績を見て変えない。
+- 検出のしきい値だけは、D・E の学習の後に、条件と種類ごとに 001 の val で決まる。規則は `detections.best_threshold`。006 では選ばない。
+- 連続値は、視点をクリップの中で平均し、クリップを等しい重みで平均する。検出は、クリップごとに視点を平均した数を足してから割る。
