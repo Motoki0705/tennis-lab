@@ -175,6 +175,27 @@ def timing_strip(scene: Scene, task: Task, *, last: bool = False) -> Picture:
     )
 
 
+def closer_strip(scene: Scene, task: Task) -> Picture:
+    """For a second look: every camera that has the ball, and more frames, larger."""
+    metres, size, row_length = 1.8, 170, 10
+    frame = shown(task)
+    point = scene.ball_at(frame)
+    rows = []
+    for view in scene.views(frame, point)[:3]:
+        centre, scale = scene.project(view, point)
+        taken = scene.frames(view, frame, tuple(range(-8, 12)))
+        for start in range(0, len(taken), row_length):
+            part = taken[start : start + row_length]
+            row = stretched(
+                np.hstack([crop(p, centre, metres / scale, size) for _, p in part])
+            )
+            for i, (late, _) in enumerate(part):
+                write(row, f"{late:+.1f}", (2 + i * size, 12), YELLOW)
+            write(row, scene.rows[view]["camera"], (2, size - 6), YELLOW)
+            rows.append(row)
+    return np.vstack([title(f"{task.tag} {task.clip}", rows[0].shape[1]), *rows])
+
+
 def letters(seed: str, players: int) -> list[str]:
     """The letter of each player. It says nothing about the player's place in the lists."""
     names = list("PQRS"[:players])

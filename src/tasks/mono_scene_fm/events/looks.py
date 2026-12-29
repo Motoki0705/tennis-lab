@@ -2,7 +2,8 @@
 
 ``draw`` writes one strip for each tag and ``pages`` puts them on pages. ``keep`` takes the
 judgements as lines of text, checks them, and writes them with the time of the day. A tag
-that was judged once cannot be judged again: a correction is a new file with its reason.
+that was judged once cannot be judged again: a correction is a line of a second file with
+its reason (``keep --corrects``), and ``draw --again`` draws moments closer for it.
 
 A line about a moment is ``tag kind offset width [note]``. The kind is shot, bounce, net,
 none or unsure, the offset counts the frames of cam0 from the picture called 0, and the
@@ -29,6 +30,7 @@ from .sheets import (
     Picture,
     Scene,
     Task,
+    closer_strip,
     hitter_strip,
     media_of,
     save,
@@ -53,7 +55,8 @@ def draw(args: argparse.Namespace) -> None:
     by_clip: dict[str, list[tuple[str, Row]]] = defaultdict(list)
     for kind in ("moments", "hitters"):
         for row in tasks[kind]:
-            by_clip[row["clip"]].append((kind, row))
+            if args.again is None or row["tag"] in args.again:
+                by_clip[row["clip"]].append((kind, row))
     part, parts = map(int, args.part.split("/"))
     args.output.mkdir(parents=True, exist_ok=True)
     for clip in sorted(by_clip)[part::parts]:
@@ -66,16 +69,20 @@ def draw(args: argparse.Namespace) -> None:
             continue
         scene = Scene(source, args.teacher, media, rows[clip])
         for kind, row, path in left:
-            strip = (
-                hitter_strip(scene, task_of(row))
-                if kind == "hitters"
-                else timing_strip(scene, task_of(row), last=row["last"])
-            )
+            if kind == "hitters":
+                strip = hitter_strip(scene, task_of(row))
+            elif args.again is not None:
+                strip = closer_strip(scene, task_of(row))
+            else:
+                strip = timing_strip(scene, task_of(row), last=row["last"])
             save([strip], path)
 
 
 def pages(args: argparse.Namespace) -> None:
-    """The order of the tags. A page is full at 1,560 pixels."""
+    """The order of the tags. A page is full at 1,560 pixels.
+
+    A strip that is not drawn yet ends the kind: full pages before it do not change later.
+    """
     tasks = json.loads(args.tasks.read_text())
     args.output.mkdir(parents=True, exist_ok=True)
     for kind in ("moments", "hitters"):
@@ -86,7 +93,8 @@ def pages(args: argparse.Namespace) -> None:
             if row is not None:
                 strip = cv2.imread(str(args.strips / f"{row['tag']}.png"))
                 if strip is None:
-                    raise FileNotFoundError(row["tag"])
+                    print("stopped before", row["tag"], "which is not drawn")
+                    break
             if page and (strip is None or height + len(strip) > 1560):
                 save(page, args.output / f"{kind}-{count:03d}.jpg")
                 page, height, count = [], 0, count + 1
@@ -137,6 +145,10 @@ def keep(args: argparse.Namespace) -> None:
     tags = [row["tag"] for row in found]
     if len(set(tags)) != len(tags) or known & set(tags):
         raise ValueError(f"Judged twice: {sorted(known & set(tags))}")
+    if args.corrects is not None:
+        first = {json.loads(x)["tag"] for x in args.corrects.read_text().splitlines()}
+        if bad := [r["tag"] for r in found if r["tag"] not in first or not r["note"]]:
+            raise ValueError(f"Not judged before, or without a reason: {bad}")
     with args.output.open("a") as file:
         for row in found:
             file.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -152,12 +164,14 @@ def main() -> None:
     one.add_argument("--inputs", type=Path, required=True)
     one.add_argument("--teacher", type=Path, required=True)
     one.add_argument("--part", default="0/1", help="i/n of the clips")
+    one.add_argument("--again", nargs="+", help="only these tags, moments closer")
     one.set_defaults(run=draw)
     two = commands.add_parser("pages")
     two.add_argument("--strips", type=Path, required=True)
     two.set_defaults(run=pages)
     three = commands.add_parser("keep")
     three.add_argument("--lines", type=Path, required=True)
+    three.add_argument("--corrects", type=Path, help="the first judgements")
     three.set_defaults(run=keep)
     for command in (one, two, three):
         command.add_argument("--output", type=Path, required=True)

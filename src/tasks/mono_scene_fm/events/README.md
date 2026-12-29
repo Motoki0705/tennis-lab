@@ -1,7 +1,7 @@
 # 打球・バウンド・ネット接触の一覧
 
 [比較の方針](https://github.com/Motoki0705/tennis-lab/issues/4891#issuecomment-8171252556)の条件 D・E の教師と、全条件の採点に使う接触を扱う。
-いまあるのは次の4つ。イベント表そのものは、まだ無い。
+いまあるのは次の5つ。イベント表そのものは、まだ無い。
 
 | ファイル | 役割 |
 |---|---|
@@ -9,6 +9,7 @@
 | [inventory.py](inventory.py) | 足りない所をクリップごとに数える |
 | [tasks.py](tasks.py) | AI が映像で見る接触と打球を、画像を見る前に選んで書く。3Dの測り方は [native.py](native.py) |
 | [sheets.py](sheets.py) | 選んだ所の映像を並べる。規則の答え・距離・選んだ理由は描かない。選手の記号は打球ごとに無作為 |
+| [looks.py](looks.py) | 帯とページを作り、読んだ判定を検査して時刻つきで残す |
 
 ## 数える
 
@@ -41,3 +42,22 @@
 
 `moments` は接触の有無と時刻、`hitters` はダブルスの打球者と使用手を見る一覧。選び方は [tasks.py](tasks.py) の先頭にある。
 **`tasks.json` の `why` と `group` には、規則で決まらなかった打球かどうかが出る。判定を保存するまで、判定する側は開かない。**
+
+## 判定する
+
+```bash
+LOOKS=".venv/bin/python -m src.tasks.mono_scene_fm.events.looks --tasks $OUT/tasks.json"
+$LOOKS draw --inputs "$INPUTS" --teacher "$TEACHER" --output "$OUT/strips"
+$LOOKS pages --strips "$OUT/strips" --output "$OUT/pages"
+$LOOKS keep --lines lines.txt --output "$OUT/judged.jsonl"
+```
+
+`lines.txt` の書き方は [looks.py](looks.py) の先頭にある。同じ札は2回判定できない。直す時は `keep --corrects judged.jsonl` で、理由をつけて別のファイルに書く。
+画像の 0 は、記録の時刻から ±2 コマの乱数でずらしてある。だから、読んだ時刻は記録の時刻の写しではない。
+
+2026-12-29 の判定。規則の答え・既存の判定・記録の時刻と突き合わせる前に固定した。
+
+| ファイル（`issue-4891-events/looks/v2/`） | 中身 | SHA-256 |
+|---|---|---|
+| `tasks.json` | 接触 788 件、打球者 309 件 | `8597a60d80e9672c3359f6ae8307f739798233a46635958763e4caa38488d761` |
+| `judged.jsonl` | 1回目の判定。全部の札 | `f003fa76b9181ef02f6ab027150c29a12d7a5ab96c0a3f5a585e97eff4a081d2` |
