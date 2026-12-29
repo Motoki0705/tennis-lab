@@ -6,7 +6,6 @@ drawn, and players carry letters in an order that is drawn anew for every shot.
 
 from __future__ import annotations
 
-import json
 import random
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -26,8 +25,7 @@ from ..generate_dataset.inputs import IMAGE_SIZE
 Picture: TypeAlias = NDArray[np.uint8]
 Vector: TypeAlias = NDArray[np.float64]
 FILMED = np.array([1920, 1080])
-TIMING = (-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 7)  # frames of cam0 as filmed
-AFTER = (0, 1, 2, 4, 6, 7)
+TIMING = tuple(range(-6, 9))  # frames of cam0 as filmed
 WHITE, YELLOW = (255, 255, 255), (0, 255, 255)
 
 
@@ -134,32 +132,37 @@ def title(text: str, width: int) -> Picture:
     return line
 
 
-def timing_strip(
-    scene: Scene,
-    task: Task,
-    offsets: Sequence[int] = TIMING,
-    *,
-    views: Sequence[int] | None = None,
-    metres: float = 1.7,
-    size: int = 130,
-) -> Picture:
-    """Two cameras, one row each. A tile names its time after the frame of the task."""
-    point = scene.ball_at(task.frame)
-    chosen = list(views or scene.views(task.frame, point)[:2])
+def shown(task: Task) -> int:
+    """The frame that a strip calls 0: up to two away from the recorded one.
+
+    Whoever reads the strip cannot copy the recorded time, so the two times are
+    independent and their difference measures how well a contact is timed.
+    """
+    return task.frame + random.Random(task.tag + task.clip).randint(-2, 2)
+
+
+def timing_strip(scene: Scene, task: Task, *, last: bool = False) -> Picture:
+    """Two cameras, one row each, and a wide third row for the last contact of a play."""
+    metres, size, wide = 1.7, 124, 4.5
+    frame = shown(task)
+    point = scene.ball_at(frame)
+    views = scene.views(frame, point)[:2]
     rows = []
-    for view in chosen:
+    for view, field in [
+        *((v, metres) for v in views),
+        *([(views[0], wide)] if last else []),
+    ]:
         centre, scale = scene.project(view, point)
         tiles = []
-        for late, picture in scene.frames(view, task.frame, offsets):
-            tile = crop(picture, centre, metres / scale, size)
+        for late, picture in scene.frames(view, frame, TIMING):
+            tile = crop(picture, centre, field / scale, size)
             write(tile, f"{late:+.1f}", (2, 12), YELLOW)
             tiles.append(tile)
         rows.append(np.hstack(tiles))
-    while len(rows) < 2:
-        rows.append(np.zeros((size, size * len(offsets), 3), np.uint8))
-    names = "+".join(scene.rows[v]["camera"] for v in chosen)
-    text = f"{task.tag}  {task.clip} f{task.frame} {names}"
-    return np.vstack([title(text, size * len(offsets)), *rows])
+    names = "+".join(scene.rows[v]["camera"] for v in views)
+    return np.vstack(
+        [title(f"{task.tag} {task.clip} {names}", rows[0].shape[1]), *rows]
+    )
 
 
 def letters(seed: str, players: int) -> list[str]:
@@ -169,17 +172,11 @@ def letters(seed: str, players: int) -> list[str]:
     return names
 
 
-def hitter_strip(
-    scene: Scene,
-    task: Task,
-    *,
-    views: Sequence[int] | None = None,
-    metres: float = 3.6,
-    size: int = 300,
-) -> Picture:
+def hitter_strip(scene: Scene, task: Task) -> Picture:
     """All players at the contact, then the ball at three times, then another camera."""
+    metres, size = 3.6, 340
     point = scene.ball_at(task.frame)
-    seen = list(views or scene.views(task.frame, point)[:2])
+    seen = scene.views(task.frame, point)[:2]
     first, second = seen[0], seen[-1]
     names = letters(task.tag + task.clip, len(scene.players))
     frame = task.frame
@@ -228,7 +225,3 @@ def save(strips: Sequence[Picture], path: Path) -> None:
     padded = [np.pad(s, ((0, 0), (0, width - s.shape[1]), (0, 0))) for s in strips]
     if not cv2.imwrite(str(path), np.vstack(padded), [cv2.IMWRITE_JPEG_QUALITY, 90]):
         raise OSError(f"{path}: not written")
-
-
-def read_tasks(path: Path) -> list[Task]:
-    return [Task(**json.loads(line)) for line in path.read_text().splitlines()]

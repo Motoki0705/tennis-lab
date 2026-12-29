@@ -91,13 +91,19 @@ def moments(record: ClipRecord, native: Native) -> list[Row]:
             if (shift := late[c.id]) is None or abs(shift) > LATE
         ]
     known = {row["id"] for row in found}
+    lasts = set()
     for first, last in record.play:
         own = [c for c in inside if first <= c.frame <= last]
-        if own and own[-1].id not in known:
-            found.append(moment(record, own[-1], "after"))
+        if own:
+            lasts.add(own[-1].id)
+            if own[-1].id not in known:
+                found.append(moment(record, own[-1], "after"))
     for kink in unmatched(record, native):
         found.append(dict(clip=record.clip, frame=kink.frame, id=None, why="kink"))
-    return sorted(found, key=lambda row: row["frame"])
+    # Behind the last contact of a play nothing is known yet, so more is drawn of it.
+    return sorted(
+        (row | dict(last=row["id"] in lasts) for row in found), key=lambda r: r["frame"]
+    )
 
 
 def main() -> None:
