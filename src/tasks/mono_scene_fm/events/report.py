@@ -113,16 +113,16 @@ GROUPS = (
         ),
     ),
     Group(
-        "球の誤差の向きと、球の高さ・奥行きごとの誤差 m",
+        "球の誤差の向き m",
         "main",
         (
             ("奥行きの向き", "ball_depth_m", 3),
             ("高さの向き", "ball_height_m", 3),
         ),
     ),
-    Group("球の高さごとの、球の誤差", "around", bands("height", HEIGHTS)),
+    Group("球の高さごとの、球の誤差 m", "around", bands("height", HEIGHTS)),
     Group(
-        "カメラからの奥行きごとの、球の誤差",
+        "カメラからの奥行きごとの、球の誤差 m",
         "around",
         bands("depth", DEPTHS),
         ("高さと奥行きの区切りは、学習の視点を 3 等分する値を丸めた物。",),

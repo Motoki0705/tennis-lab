@@ -158,7 +158,7 @@ python -m src.tasks.mono_scene_fm.events.tables --values "$OUT/statistics/v2" --
 
 ## 採点
 
-評価の出力（`result-files`）を手元に取り、CPU で行う。155視点・5条件で約5分の見込み（001 の44視点・2つの予測で1分）。
+評価の出力（`result-files`）を手元に取り、CPU で行う。155視点・5条件で2〜3分の見込み（155視点・4条件の仮の予測で50秒、参考の E005・E029 に1分）。
 
 ```bash
 python -m src.tasks.mono_scene_fm.events.compare --runs A/result-files B/result-files C/result-files … \
