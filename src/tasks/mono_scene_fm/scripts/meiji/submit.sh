@@ -122,6 +122,21 @@ elif [[ ${2:-} == match ]]; then
     prior=
     args=("${@:3}")
     experiment="$4-$3"
+elif [[ ${2:-} == video ]]; then
+    # A video of somebody else: its results stay on the server, without a Drive copy.
+    [[ $# -ge 4 && $1 =~ ^(plan|submit)$ && $4 =~ ^[a-z0-9][a-z0-9_-]*$ ]] || exit 2
+    if [[ $3 == generate ]]; then
+        # The finished evaluation, then the models to take from it.
+        [[ $# -ge 6 && $5 =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
+    else
+        [[ $# == 4 && $3 == observe ]] || exit 2
+    fi
+    minutes=30
+    script=video.sh
+    prior=
+    args=("${@:3}")
+    experiment="video-$3"
+    drive=no
 elif [[ ${3:-} =~ ^(q35|q38|dinov3|vjepa|da3)$ ]]; then
     [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ ]] || exit 2
     case "$2" in
@@ -176,11 +191,16 @@ if [[ $experiment == e035-train && -n $prior ]]; then
     fi
 fi
 # The gpu queue has one job slot per host. A job of more CPUs never starts.
+outputs=(--)
+if [[ ${drive:-yes} == yes ]]; then
+    outputs=(--outputs "outputs/mono_scene_fm/$purpose/$experiment"
+        -- bash "$remote/run_with_outputs.sh")
+fi
 command=(bash "$remote/submit.sh"
     --session mono-fm-4891 --issue 4891 --provider codex --commit "$commit"
     --cpus 1 --gpu-wait 15m --mem "$memory" --wall-minutes "$minutes" "${resume[@]}"
-    "${gpu_mode[@]}" --outputs "outputs/mono_scene_fm/$purpose/$experiment"
-    -- bash "$remote/run_with_outputs.sh" bash "src/tasks/mono_scene_fm/scripts/meiji/$script" "${args[@]}")
+    "${gpu_mode[@]}" "${outputs[@]}"
+    bash "src/tasks/mono_scene_fm/scripts/meiji/$script" "${args[@]}")
 if [[ $1 == plan ]]; then
     printf '%q ' "${command[@]}"
     printf '\n'
