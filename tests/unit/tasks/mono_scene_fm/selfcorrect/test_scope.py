@@ -80,7 +80,7 @@ def test_the_trial_differs_from_the_run_in_these_values_alone():
     }
     assert run.cfg.total == 50_000 and run.archive is RcloneArtifactStore
     assert run.samplers[0] == trial.samplers[0]
-    with pytest.raises(ValueError, match="Expected e035-selfcorrect or"):
+    with pytest.raises(ValueError, match="Expected e035-selfcorrect, e036-a, e036-b, e035-smoke"):
         scope_of("e034-allmatch-video")
 
 
