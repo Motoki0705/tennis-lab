@@ -80,6 +80,11 @@ elif name == "bqueues":
     print("gpu Open:Active\ncpu Open:Active")
 elif name == "quota":
     print("Disk quotas\nFilesystem blocks quota limit grace\nserver:/homes/somebody 1000000 5000000 6000000")
+    if os.environ.get("TEST_SHARE_QUOTA") != "none":  # KiB
+        print("server:/share 1000", os.environ.get("TEST_SHARE_QUOTA", "9000000"), "9900000")
+elif name == "df" and "--output=source,avail" in args:
+    assert Path(args[-1]) == test
+    print("Filesystem Avail\nserver:/share", os.environ.get("TEST_SHARE_FREE", "20000000000"))
 elif name == "df":
     print("Avail Used\n" + os.environ.get("TEST_DISK_FREE", "200000000000"), "1000000000000")
 elif name == "du":

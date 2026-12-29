@@ -100,6 +100,8 @@ NEXT_STEP = {
     "bootstrap_failed": "log の原因を直し、同じ `bootstrap` を再実行する",
     "gpu_in_use": "空くまで待つか、--if-idle を外して順番待ちに入れる",
     "disk_low": "`doctor` の disks.system.mine_gb で自分の使用量を確かめ、/tmp と /var/tmp の要らないファイルを減らす",
+    "share_low": "`doctor` の disks の /hpc_share で空きを確かめ、自分の要らないデータを減らすか、--input を小さくする",
+    "space_unknown": "ディスクの空きを読めなかった。`doctor` の disks が読めるようになってから投入し直す",
     "submission_unconfirmed": "再投入しない。`status <RUN_ID>` で投入の成否を確かめる",
     "worktree_setup_failed": "ジョブは投入されていない。原因を直して投入し直す",
     # How a run ended
@@ -121,11 +123,12 @@ NEXT_STEP = {
     "run_storage_lost": "`doctor` の disks で /hpc_share の空きを確かめる",
     "run_storage_error": "`doctor` の disks で /hpc_share の空きを確かめる",
     "lost": "ジョブは終わり、記録だけが途中で残っている。`cancel <RUN_ID>` で閉じる",
-    # A worktree that stayed on the server
+    # A worktree or inputs that stayed on the server
     "unsaved_files": "要るファイルを `fetch <RUN_ID> checkout/<path> --to <dir>` で回収し、"
                      "`cleanup <RUN_ID> --apply --discard-files` で消す",
     "record_not_on_drive": "`doctor --root <名前>` で Drive を確かめ、`cleanup <RUN_ID> --apply` を再実行する",
     "check_failed": "`cleanup <RUN_ID> --apply` を再実行する。同じ `detail` で残るなら、サーバーで原因を直す",
+    "inputs_left": "入力だけが残っている。`cleanup <RUN_ID> --apply` で消す",
     "cleanup_missing": "後片付けが動かなかった。`cleanup <RUN_ID> --apply` で消す。run_busy なら片付けの途中なので待つ",
     # Following a run
     "run_not_found": "`status` で run ID を確かめる",
@@ -543,7 +546,7 @@ def cleanup(args: argparse.Namespace) -> dict[str, Any]:
         raise Failure("selection_required", "--discard-files は RUN_ID を指定したときだけ使える", code=2)
     selected = args.run_ids or [
         run["run_id"] for run in survey("ssh")["runs"]
-        if run["worktree"] and run["state"] in TERMINAL and args.issue in (None, run["issue"])
+        if (run["worktree"] or run["inputs"]) and run["state"] in TERMINAL and args.issue in (None, run["issue"])
     ]
     results: list[dict[str, Any]] = []
     for start in range(0, len(selected), CLEANUP_BATCH):
@@ -558,7 +561,7 @@ def cleanup(args: argparse.Namespace) -> dict[str, Any]:
                  for action in ("removable", "removed") if counts[action]}}
     steps = []
     if counts["removable"]:
-        steps.append("`--apply` を付けると removable の worktree を消す。run の記録と成果物は残る")
+        steps.append("`--apply` を付けると removable の worktree と入力を消す。run の記録と成果物は残る")
     steps += [f"{reason} は、{NEXT_STEP[reason]}" for reason in sorted({result["reason"] for result in kept})
               if reason in NEXT_STEP]
     if steps:

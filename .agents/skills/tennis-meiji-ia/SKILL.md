@@ -46,7 +46,7 @@ meiji-ia は A100 80 GB 1基の共有サーバーで、GPU を使う処理は LS
 | `logs RUN_ID [--lines N]` | ログの末尾を表示する |
 | `fetch RUN_ID [PATH…] --to DIR` | 記録と成果物、または run 内の指定したパスを取得する。SSH に届かなければ Drive から取る |
 | `cancel RUN_ID` | 取り消す。`lost` になった run の記録を閉じるときにも使う |
-| `cleanup RUN_ID…｜--issue N｜--all` | 自動で消えなかった worktree を調べ、`--apply` で消す。未回収のファイルがあれば残す |
+| `cleanup RUN_ID…｜--issue N｜--all` | 自動で消えなかった worktree と入力を調べ、`--apply` で消す。worktree に未回収のファイルがあれば残す |
 | `usage [--issue N] [--since 日付]` | Issue と session ごとの GPU 時間 |
 | `vpn connect｜wait｜disconnect` | [VPN](references/setup.md#vpn) の操作と接続待ち |
 

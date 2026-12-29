@@ -7,8 +7,10 @@
 `submit` は手元の投入スクリプトを SSH で送り、サーバー上で次の順に処理する。
 
 1. commit を GitHub から取得し、[環境の入力](environment.md#構築と再構築)が作業ルートの環境と同じことを確かめる。
-2. システムディスクに 50 GB 以上の空きがあることを確かめる。足りなければ `disk_low` で断る。
-   順番待ちの間に減ることもあるので、ジョブの開始時にも確かめる。
+2. 空きを確かめ、足りなければ断る。順番待ちの間に減ることもあるので、ジョブの開始時にも確かめる。
+   - システムディスクの空きが 50 GB 未満なら `disk_low`。
+   - `--input` の合計が `/hpc_share` の自分の空き（`doctor` と同じ `quota` の値）より大きければ `share_low`。`quota` で
+     分からないときは、全員で分け合う空き（`df` の値）と比べ、記録の `warnings` に `share_quota_unavailable` を残す。
 3. `runs/<run_id>/checkout` に worktree と submodule を作る（約30秒）。
 4. ジョブの監視役を LSF に投入し、最初の記録を Drive に保存する。
 
@@ -111,9 +113,10 @@ Drive への保存に失敗すると10分間は試し直し、それでも保存
 
 1. 監視役が強制終了されていたら、途中の記録を閉じて Drive に保存する。`bkill` なら `cancelled`、それ以外は
    `failed`（`job_lost`）になる。
-2. `input-files` を消す。一時ディレクトリも、残っていれば消す。
+2. `input-files` を消す。中身は Drive の写しと一時ファイルなので、未保存かどうかは調べない。リンクに置き換えられていれば、
+   リンクだけを外す。一時ディレクトリも、残っていれば消す。
 3. 最後の記録が Drive にあり、worktree に未保存のファイルがなければ、worktree を消す。run の commit にないファイルと、
    投入後に変わったファイルを未保存とみなす。`__pycache__` は数えない。
 
-worktree が残ったときは、`status <run_id>` の `worktree_kept` に理由と次の操作が出る。
+worktree か `input-files` が残ったときは、`status <run_id>` の `worktree_kept` に理由と次の操作が出る。
 開始前に取り消した run は、`cancel` が同じ片付けを始める。`record/` と `result-files/` は消さない。

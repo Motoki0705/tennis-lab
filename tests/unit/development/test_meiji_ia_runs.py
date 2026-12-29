@@ -152,6 +152,50 @@ def test_worktree_that_nothing_removed_is_reported_after_a_while(cli: ModuleType
     assert "cleanup" in cli.NEXT_STEP[kept["reason"]]
 
 
+def test_inputs_left_without_a_worktree_are_reported(cli: ModuleType, tmp_path: Path) -> None:
+    probes = importlib.import_module("probes")
+    ended = "2026-10-01T13:05:00Z"
+    (tmp_path / "control").mkdir()
+    (tmp_path / "control/cleanup.json").write_text('{"action": "removed"}')
+    (tmp_path / "input-files").mkdir()
+    assert probes.worktree_kept(tmp_path, None, probes.parse_time(ended)) is None
+    kept = probes.worktree_kept(tmp_path, ended, probes.parse_time(ended))
+    assert kept == {"reason": "inputs_left"}
+    assert "cleanup" in cli.NEXT_STEP[kept["reason"]]
+
+
+@pytest.mark.parametrize(("quota", "free", "inputs", "expected"), [
+    ("nfs:/share 100 300 400", 10**12, 200 * 1024, "quota"),
+    ("nfs:/share 100 300 400", 10**12, 200 * 1024 + 1, "from quota)"),
+    ("nfs:/share 301* 300 400 6days", 10**12, 1, "from quota)"),
+    # Only df can answer if the share has no quota or quota does not list it.
+    ("nfs:/share 100 0 0", 500, 500, "df"),
+    ("nfs:/home 100 300 400", 500, 500, "df"),
+    ("nfs:/home 100 300 400", 500, 501, "from df, which counts all users"),
+    ("nfs:/share unreadable", 500, 501, "from df, which counts all users"),
+    ("nfs:/share 301* 300 400 6days", 0, 0, None),
+])
+def test_inputs_must_fit_into_the_space_of_this_user(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, quota: str, free: int, inputs: int, expected: str | None,
+) -> None:
+    probes = importlib.import_module("probes")
+
+    def answer(args: list[str], **_: object) -> argparse.Namespace:
+        text = {"quota": f"Disk quotas\nFilesystem blocks quota limit grace\n{quota}\n",
+                "df /tmp": f"Avail Used\n{10**12} 0\n"}
+        name = "df /tmp" if args[-1] == "/tmp" else args[0]
+        return argparse.Namespace(returncode=0, stdout=text.get(name, f"Filesystem Avail\nnfs:/share {free}\n"))
+
+    monkeypatch.setattr(probes, "run_text", answer)
+    if expected in {"quota", "df", None}:
+        assert probes.require_space(inputs) == expected
+        return
+    with pytest.raises(probes.Refused, match=re.escape(expected)) as refusal:
+        probes.require_space(inputs)
+    assert refusal.value.reason == "share_low"
+    assert "--input" in cli.NEXT_STEP["share_low"]
+
+
 VALUES = {
     "root": "qwen4-4891", "session": "mono-fm-4891", "issue": "4891", "commit": "4d" * 20, "run_id": RUN,
     "previous_run_id": RUN, "dir": "/tmp/results", "task": "a1", "purpose": "eval", "experiment": "e001", "module": "src.x",

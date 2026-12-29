@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import fcntl
 import json
+import os
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -147,6 +149,34 @@ def test_runs_leave_space_for_the_other_users_of_the_host(host: Host) -> None:
     assert (record["state"], record["reason"]) == ("failed", "disk_low")
     assert "running" not in [event["state"] for event in record["history"]]
     assert json.loads(host.remote_record(run).read_text()) == record
+
+
+@pytest.mark.parametrize(("full", "room", "source", "warnings"), [
+    # The stand-in input has 5 bytes. The user's quota counts even if the share itself has room.
+    ({"TEST_SHARE_QUOTA": "1000"}, {"TEST_SHARE_QUOTA": "1001"}, "from quota)", []),
+    ({"TEST_SHARE_QUOTA": "none", "TEST_SHARE_FREE": "4"}, {"TEST_SHARE_QUOTA": "none", "TEST_SHARE_FREE": "5"},
+     "from df, which counts all users", ["share_quota_unavailable"]),
+], ids=["quota", "df"])
+def test_inputs_need_room_on_the_share(
+    host: Host, full: dict[str, Any], room: dict[str, Any], source: str, warnings: list[str],
+) -> None:
+    submit = (*SUBMIT, *CPU, "--input", "data/test", "--", "cat", "../input-files/data/test/frame.txt")
+    code, report = host.cli(*submit, **full)
+    assert (code, report["reason"], "run_id" in report) == (1, "share_low", False)
+    assert source in report["detail"]
+    assert "--input" in report["next"]
+    assert not host.queued
+    assert not list((host.root / "runs").iterdir())
+    assert host.cli(*SUBMIT, *CPU, "--", "true", **full)[0] == 0  # Without inputs there is nothing to compare.
+
+    waited, ended = (host.root / "runs" / host.cli(*submit, **room)[1]["run_id"] for _ in range(2))
+    assert host.status(waited)["warnings"] == warnings
+    assert host.run_job(1, **full).returncode == 1  # The share filled up while the job was waiting.
+    record = host.status(waited)
+    assert (record["state"], record["reason"]) == ("failed", "share_low")
+    assert source in (waited / "record/job.log").read_text()
+    assert host.run_job(2, **room).returncode == 0
+    assert (host.status(ended)["warnings"], (ended / "record/stdout.log").read_text()) == (warnings, "12345")
 
 
 def test_cpu_queue_job_neither_waits_for_nor_sees_the_gpu(host: Host) -> None:
@@ -313,10 +343,42 @@ def test_interrupted_removal_can_be_repeated(host: Host, stuck: str) -> None:
     assert run.name not in git(host.root / "checkout", "worktree", "list")
 
 
+@pytest.mark.parametrize("link", [False, True], ids=["directory", "dangling-link"])
+def test_inputs_without_a_worktree_can_still_be_removed(host: Host, link: bool) -> None:
+    run = _finish(host, "--input", "data/test")
+    assert host.cli("cleanup", "--all")[1]["counts"] == {}
+    # A cleanup by a version that does not know this directory removes only the worktree.
+    if link:
+        (run / "input-files").symlink_to("missing")
+    else:
+        (run / "input-files/data").mkdir(parents=True)
+    kept = host.cli("status", run.name)[1]["worktree_kept"]
+    assert kept["reason"] == "inputs_left"
+    assert "cleanup" in kept["next"]
+    assert host.cli("cleanup", "--all")[1]["removable"] == [run.name]
+    assert os.path.lexists(run / "input-files")
+    assert host.cli("cleanup", "--all", "--apply")[1]["removed"] == [run.name]
+    assert not os.path.lexists(run / "input-files")
+    assert host.cli("status", run.name)[1]["worktree_kept"] is None
+    assert host.cli("cleanup", "--all")[1]["counts"] == {}
+
+
+@pytest.mark.parametrize("obstacle", ["none", "drive-disconnected"])
+def test_link_in_place_of_the_inputs_goes_without_its_target(host: Host, tmp_path: Path, obstacle: str) -> None:
+    (tmp_path / "kept").mkdir()
+    (tmp_path / "kept/result.txt").write_text("result\n")
+    script = 'rm -r "$TENNIS_MEIJI_IA_INPUT_DIR"; ln -s "$0" "$TENNIS_MEIJI_IA_INPUT_DIR"; touch "$1"'
+    _, run = host.submit(*CPU, "--input", "data/test", command=(
+        "bash", "-c", script, str(tmp_path / "kept"), str(host.root.parent / obstacle)))
+    host.run_job()
+    assert not os.path.lexists(run / "input-files")
+    assert (tmp_path / "kept/result.txt").read_text() == "result\n"
+
+
 def test_runs_from_before_the_inputs_moved_still_end_and_clean_up(host: Host) -> None:
     """Their own copies of the control scripts keep the inputs in the temporary directory."""
     old = {"lsf_job.py": ('inputs = self.run / INPUT_DIRECTORY\n', 'inputs = scratch / "inputs"\n'),
-           "control.py": ('shutil.rmtree(str(run / INPUT_DIRECTORY), ignore_errors=True)\n', 'pass\n')}
+           "control.py": ('with suppress(OSError):\n            remove_inputs(inputs)\n', 'pass\n')}
 
     def submit(*command: str) -> Path:
         _, run = host.submit(*CPU, "--input", "data/test", command=command)
@@ -451,6 +513,7 @@ def test_doctor_separates_connection_root_and_environment_problems(host: Host) -
     code, report = host.cli("doctor", "--root", "root")
     assert (code, report["issues"], report["usable_roots"]) == (0, [], ["root"])
     assert report["disks"]["home"] == {"free_gb": 4.1, "used_gb": 1.0}
+    assert report["disks"]["/hpc_share"] == {"free_gb": 9.2, "used_gb": 0.0}
     assert "somebody" not in json.dumps(report)
     assert not list(host.drive.rglob(".doctor-*"))
 

@@ -48,4 +48,6 @@ A100 には training queue がないため、`scripts/meiji_ia.py submit` で投
 - 段の期限、プロセス数（`--gpu-processes`）、失敗の記録、完了した段の再利用は、training queue を使う場合と同じです。段の出力はジョブのログに入ります。
 - ジョブが途中で終わったら、同じコマンドをもう一度投入します。完了していない GPU の段は、最初からやり直します。
 - 出力先は `/hpc_share/$USER` の下に置きます。`/var/tmp` と `/tmp` には置きません（[サーバーの決まり](../../../.agents/skills/tennis-meiji-ia/SKILL.md#守ること)）。
-  `/hpc_share` の上で最後まで構築できるかは、まだ確かめていません（これまでの手順は `/var/tmp` を使っていました）。最初は短い試合で試します。
+  - `/hpc_share`（NFSv3）は、`renameat2` の `RENAME_NOREPLACE` に対応していません（実測で `EINVAL`）。
+  - `match_pipeline` の成果物の入れ替えは普通の改名なので、これでは止まらない見込みです。
+  - ただし、`/hpc_share` の上で最後まで構築したことはまだありません。最初は短い試合で試します。

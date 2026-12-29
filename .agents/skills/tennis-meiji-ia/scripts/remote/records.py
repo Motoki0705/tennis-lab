@@ -24,7 +24,6 @@ from probes import (
     user_name,
 )
 
-INPUT_DIRECTORY = "input-files"
 OUTPUT_DIRECTORY = "result-files"
 SOURCE_DIRECTORY = "checkout"
 TEMP_ROOT = Path("/tmp")
@@ -121,6 +120,14 @@ def finish_command(run):
     control = run / "control"
     call = ("python3", "-Es", control / "control.py", "finish", json.dumps({"run_id": run.name}))
     return " ".join(shlex.quote(str(part)) for part in call) + f" >{shlex.quote(str(control / 'finish.log'))} 2>&1"
+
+
+def remove_inputs(inputs):
+    """Delete a run's copy of its Drive inputs. If a job put a link in its place, only the link goes."""
+    if inputs.is_dir() and not inputs.is_symlink():
+        shutil.rmtree(str(inputs))
+    else:
+        inputs.unlink()
 
 
 def remove_worktree(run, source):
