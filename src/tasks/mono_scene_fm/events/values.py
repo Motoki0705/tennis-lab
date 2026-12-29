@@ -12,6 +12,7 @@ import argparse
 import json
 import math
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from itertools import product
 from pathlib import Path
 
@@ -225,6 +226,14 @@ def scale_of(residual: Vector) -> float:
 # All of it
 
 
+def flights_of(
+    asked: tuple[Path, str, Row, Row, float],
+) -> list[tuple[Row, dict[str, Vector]]]:
+    teacher, name, row, copied, clear = asked
+    native = Native(teacher, row["match"], name)
+    return list(flight_rows(native, name, row, copied, clear=clear, shortest=0.3))
+
+
 def intervals(clips: Sequence[Row]) -> dict[str, Vector]:
     """Seconds between contacts of one kind that follow each other within a play."""
     found: dict[str, list[float]] = {kind: [] for kind in KINDS}
@@ -264,7 +273,7 @@ def velocity_noise(paths: Sequence[tuple[int, Vector]], lag: int) -> Vector:
 def usable_moves(clips: Sequence[Clip], lag: int, clear: float) -> int:
     count = 0
     for c in clips:
-        free = np.where(c.counted & (c.near >= clear - 1e-4), c.flight, -1)
+        free = np.where(c.moving & (c.near >= clear - 1e-4), c.flight, -1)
         count += int(((free[lag:] == free[:-lag]) & (free[lag:] >= 0)).sum())
     return count
 
@@ -275,6 +284,7 @@ def main() -> None:
     parser.add_argument("--table", type=Path, required=True, help="allmatch-events-v1")
     parser.add_argument("--copied", type=Path, required=True, help="copied.json")
     parser.add_argument("--clock-error", type=float, required=True, help="frames, RMS")
+    parser.add_argument("--workers", type=int, default=3, help="for the flights")
     parser.add_argument("--ckpt", type=Path, default=Path("ckpt"))
     parser.add_argument("--output", type=Path, required=True, help="a new folder")
     args = parser.parse_args()
@@ -297,15 +307,16 @@ def main() -> None:
         print(name, old, "->", new, json.dumps(why)[:600], flush=True)
 
     # Drag, which everything after it uses.
-    flights, paths = [], []
-    for name in names:
-        native = Native(args.teacher, rows[name]["match"], name)
-        for row, residuals in flight_rows(
-            native, name, rows[name], copied, clear=physics.clear, shortest=0.3
-        ):
-            flights.append(row)
-            if "spin" in residuals:
-                paths.append((row["start"], residuals["spin"]))
+    asked = [(args.teacher, n, rows[n], copied, physics.clear) for n in names]
+    with ProcessPoolExecutor(args.workers) as pool:
+        found_flights = list(pool.map(flights_of, asked, chunksize=2))
+    flights = [row for own in found_flights for row, _ in own]
+    paths = [
+        (row["start"], residuals["spin"])
+        for own in found_flights
+        for row, residuals in own
+        if "spin" in residuals
+    ]
     flown = pd.DataFrame(flights)
     soft = ("match_001", "match_002", "match_003")
     flown["ball"] = np.where(flown.match.isin(soft), "soft", "hard")
@@ -384,6 +395,9 @@ def main() -> None:
         by_stroke=by_stroke,
         rule_only=describe(shots.reach_m[shots.hitter_source == "rule"]),
         both_sides=choose_reach(shots[shots.before & shots.after]),
+        nearer_hand=choose_reach(
+            shots.assign(reach_m=shots[["reach_m", "other_hand_m"]].min(axis=1))
+        ),
     )
     apart_m = (shots.reach_m - shots.reach_triangulated_m).abs()
     value(

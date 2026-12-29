@@ -40,6 +40,7 @@ from tests.support.tasks.mono_scene_fm.rally import (
     RETURN,
     SECOND,
     clip,
+    clock,
     fly,
     path,
     rally,
@@ -88,6 +89,16 @@ def test_the_contacts_of_a_known_rally() -> None:
     assert back["other_hand_m"] == pytest.approx(0.7, abs=5e-3)
     assert back["others_m"] == pytest.approx(2.5, abs=5e-3)
     assert "reach_triangulated_m" not in back
+    # Two frames after the contact, and nothing of the serve, whose hitter is at 0.
+    hand = np.array([*path([RETURN])[0]]) + [0, 0.5, 0]
+    at = clock()[clock() > RETURN][1]
+    assert back["reach_+2_m"] == pytest.approx(
+        np.linalg.norm(path([at])[0] - hand), abs=1e-3
+    )
+    at = clock()[clock() < RETURN][-1]
+    assert back["reach_-1_m"] == pytest.approx(
+        np.linalg.norm(path([at])[0] - hand), abs=1e-3
+    )
 
 
 def test_differences_are_those_of_the_loss() -> None:
@@ -118,7 +129,10 @@ def test_what_is_no_measurement_is_left_out() -> None:
     out = set(np.flatnonzero(~use))
     assert out == {30, 31, 32, *range(99, 161)}
     assert not usable(row(), "b", frames, drawn).any()
-    # Then the contacts at both ends of that flight have no ball from there.
+    # The velocity loses the wrong frames, but its target may be drawn.
+    found = a_clip(drawn, disorder=wrong)
+    assert set(clock()[found.counted & ~found.moving]) == {30, 32}
+    # The contacts at both ends of the drawn flight have no ball from there.
     _, _, back, second = contact_rows(a_clip(drawn), settings()[0])
     assert (back["before"], back["after"], second["before"]) == (True, False, False)
 

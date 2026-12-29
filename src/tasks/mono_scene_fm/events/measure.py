@@ -48,6 +48,7 @@ class Clip:
     seconds: Vector
     ball: Vector
     counted: Mask  # where the losses have a target
+    moving: Mask  # and where that for the velocity has one
     direct: Mask  # and it was measured
     joints: Vector  # F,P,22,3 of the body model
     who: list[int]
@@ -74,10 +75,16 @@ def usable(row: Row, name: str, frames: Vector, copied: Row) -> Mask:
     if name in copied["clips"]:
         return np.zeros(len(frames), bool)
     drawn = {f["first"] for f in copied["flights"] if f["clip"] == name}
-    bad = [(d["first"], d["last"]) for d in row["disorder"]]
-    bad += [(a, b) for a, b in row["flights"] if a in drawn]
+    return outside(
+        [(d["first"], d["last"]) for d in row["disorder"]]
+        + [(a, b) for a, b in row["flights"] if a in drawn],
+        frames,
+    )
+
+
+def outside(stretches: Sequence[tuple[float, float]], frames: Vector) -> Mask:
     use: Mask = np.ones(len(frames), bool)
-    for first, last in bad:
+    for first, last in stretches:
         use &= (frames < first) | (frames > last)
     return use
 
@@ -95,7 +102,11 @@ def of_arrays(name: str, row: Row, t: Arrays, copied: Row, body: Vector) -> Clip
     """``t`` is the teacher as cam0 sees it, ``body`` [F,4,22,3] its joints."""
     frames = t["cam0_frame"].astype(np.float64)
     counted = t["ball_weight"] > 0
-    direct = counted & t["ball_direct"] & usable(row, name, frames, copied)
+    direct = counted & t["ball_direct"]
+    moving = direct & outside(
+        [(d["first"], d["last"]) for d in row["disorder"]], frames
+    )
+    direct = direct & usable(row, name, frames, copied)
     slots = tuple(bool(v) for v in t["player_slots"])
     who = present((slots[0], slots[1], slots[2], slots[3]))
     measured = t | dict(ball_weight=np.where(direct, t["ball_weight"], 0))
@@ -112,6 +123,7 @@ def of_arrays(name: str, row: Row, t: Arrays, copied: Row, body: Vector) -> Clip
         frames / FPS,
         t["ball_3d"].astype(np.float64),
         counted,
+        moving,
         direct,
         body[:, who],
         who,
@@ -191,7 +203,7 @@ def _reach(
     t = clip.example.teacher
     posed = t["player_weight"][:, clip.who] > 0
     row: Row = {}
-    used = dict(left=[0], right=[1], both=[0, 1]).get(hand)
+    used = dict(left=0, right=1)[hand]
     nearest = []
     for p, slot in enumerate(clip.who):
         body = _between(clip, seconds, clip.joints[:, p], posed[:, p])
@@ -205,22 +217,39 @@ def _reach(
         row["pelvis_m"] = float(_length(body[0] - ball))
         row["shoulder_m"] = float(_length(body[[16, 17]] - ball).min())
         row["stature_m"] = float(t["scale"][slot])
-        if used is None:
-            continue
-        row["reach_m"] = float(hands[used].min())
-        if len(used) == 1:
-            row["other_hand_m"] = float(hands[1 - used[0]])
-        seen = t["player_kp_3d_vis"][:, slot][:, [COCO_WRISTS[u] for u in used]]
+        row["reach_m"] = float(hands[used])
+        row["other_hand_m"] = float(hands[1 - used])
+        joint = COCO_WRISTS[used]
         wrist = _between(
             clip,
             seconds,
-            t["player_kp_3d"][:, slot][:, [COCO_WRISTS[u] for u in used]].astype(float),
-            seen.all(1),
+            t["player_kp_3d"][:, slot, joint].astype(float),
+            t["player_kp_3d_vis"][:, slot, joint],
         )
         if wrist is not None:
-            row["reach_triangulated_m"] = float(_length(wrist - ball).min())
+            row["reach_triangulated_m"] = float(_length(wrist - ball))
+        row |= _around(clip, seconds, p, slot, used)
     if nearest:
         row["others_m"] = min(nearest)
+    return row
+
+
+def _around(clip: Clip, seconds: float, p: int, slot: int, used: int) -> Row:
+    """The hand with the racket: its speed, and the measured ball beside it from five
+    frames before the contact to five after it."""
+    wrist = clip.joints[:, p, WRISTS[used]]
+    posed = clip.example.teacher["player_weight"][:, slot] > 0
+    after = int(np.searchsorted(clip.seconds, seconds))
+    first, last = after - 2, after + 1
+    row: Row = {}
+    if first >= 0 and last < len(posed) and posed[first : last + 1].all():
+        apart = clip.seconds[last] - clip.seconds[first]
+        row["wrist_mps"] = float(_length(wrist[last] - wrist[first]) / apart)
+    both = posed & clip.direct
+    for step in (*range(-5, 0), *range(1, 6)):  # 0 is the contact, see ``reach_m``
+        at = after + step - (step > 0)
+        if 0 <= at < len(both) and both[at]:
+            row[f"reach_{step:+d}_m"] = float(_length(wrist[at] - clip.ball[at]))
     return row
 
 
@@ -318,6 +347,30 @@ def fit_flight(ball: Vector, seen: Mask, model: str) -> tuple[Vector, Vector] | 
     return fit.x * SCALE[:count], residual
 
 
+def _flown(params: Vector, residual: Vector) -> Row:
+    """The speed at both ends, and what drag alone leaves along the path over the ground,
+    across it, and in height."""
+    path = fly(params[None, :6], params[6:], np.zeros((1, 3)), len(residual))[:, 0]
+    speed = np.gradient(path, axis=0) * FPS
+    level = _length(speed[:, :2])
+    along = speed[:, :2] / level[:, None]
+    parts = dict(
+        along=(residual[:, :2] * along).sum(1),
+        across=residual[:, 0] * along[:, 1] - residual[:, 1] * along[:, 0],
+        height=residual[:, 2],
+    )
+    seconds = (len(residual) - 1) / FPS
+    return dict(
+        speed_mps=float(_length(speed[0])),
+        speed_end_mps=float(_length(speed[-1])),
+        slowing_mps2=float((level[0] - level[-1]) / seconds),
+        **{
+            f"rms_{name}_m": float(np.sqrt(np.nanmean(part**2)))
+            for name, part in parts.items()
+        },
+    )
+
+
 def flight_rows(
     native: Native, name: str, row: Row, copied: Row, *, clear: float, shortest: float
 ) -> Iterator[tuple[Row, dict[str, Vector]]]:
@@ -353,7 +406,8 @@ def flight_rows(
                 params, residual = fit
                 residuals[model] = residual
                 found[f"rms_{model}_m"] = float(np.sqrt(np.nanmean(residual**2) * 3))
-                found["speed_mps"] = float(_length(params[3:6]))
+                if model == "drag":
+                    found |= _flown(params, residual)
                 if len(params) > 6:
                     found[f"drag_{model}"] = float(params[6])
                 if len(params) > 7:
