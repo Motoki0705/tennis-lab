@@ -30,6 +30,7 @@
 | [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
 | [start.py](start.py) | 無学習のネットワークでの、接触と飛行の各損失。CPU だけ |
 | [weights.py](weights.py) | 上の 2 つの結果から、損失の重みを決める規則 |
+| [beginning.py](beginning.py) | A・B・D・E の学習の始めを、C の同じ更新と比べる |
 | [timing.py](timing.py) | 1 更新の部分ごとの時間と最大メモリ、`torch.compile` の有無 |
 
 描画と再エンコードは [redraw](../redraw/README.md)。データ・統計・損失の部品・教師は、これまでの
@@ -199,6 +200,19 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-e train 256G --re
 | 記録 | `smoke` は偽 | `smoke` は真。この重みは、本番の続きにも評価にも使えない |
 
 通し確認が通らない所: checkpoint の Drive への送信と、Drive からの取得。別のジョブでの再開（`train RUN_ID`。同じ読み込みは検査の再開が通る）。歩数と描画の頻度の残り 8 通り。CPU での採点は、出力を手元に取って `tables --smoke` で通す。
+
+### 学習の始めを見る
+
+1,000 更新と 3,000 更新を過ぎたら、C（E035）のログと比べる。サーバーのログの先頭 3,000 行を読むだけで、計算は手元の CPU。
+
+```bash
+bash src/tasks/mono_scene_fm/scripts/meiji/beginning.sh OUTPUT START.json C_RUN_ID e036-d=RUN_ID [e036-b=RUN_ID]
+bash src/tasks/mono_scene_fm/scripts/meiji/beginning.sh OUTPUT - C_RUN_ID e036-a=RUN_ID                # A・B は START.json が要らない
+```
+
+`START.json` は [start.py](start.py) の出力。判定するのは先頭の 1 つで、後ろに並べた学習は、C との比を記録として出すだけ。
+見る値と止める条件は [E036 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md#学習の始めに見ること)。**当たっても自動では止まらない。**
+`e036-ae` の学習は、`e036-e=RUN_ID` と `e036-a=RUN_ID` に分けて見る。
 
 ## 採点と動画
 

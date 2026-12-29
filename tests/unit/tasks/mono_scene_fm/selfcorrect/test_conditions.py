@@ -105,23 +105,43 @@ def test_d_adds_the_contacts_to_c_and_e_the_flight_to_d():
         tiny(E, events=None)
 
 
+def test_d_and_e_have_the_weights_that_were_registered():
+    """As the losses count: E036.md, and the reports that ``weights.py`` reads."""
+    d, e = (load(CONDITIONS[name]) for name in CONTACTS)
+    assert d.events is not None and e.physics is not None
+    assert d.events == e.events and d.physics is None
+    weights = d.events
+    assert dict(
+        heatmap=weights.event_weight,
+        tte=float(f"{weights.event_weight * weights.tte_weight:.2g}"),
+        hitter=weights.hitter_weight,
+        reach=weights.reach_weight,
+    ) == dict(heatmap=0.036, tte=0.026, hitter=0.09, reach=0.0029)
+    flight = {k: v for k, v in e.physics.model_dump().items() if k.endswith("_weight")}
+    assert flight == dict(
+        velocity_weight=0.0019,
+        dynamics_weight=0.0022,
+        bounce_weight=0.0034,
+        contact_weight=0.015,
+        floor_weight=10.0,
+    )
+
+
 @pytest.mark.parametrize("name", CONTACTS)
 def test_nothing_trains_with_values_that_nobody_has_decided(name):
-    """Until then the files hold values that only try the code."""
+    """Not even with one part of them."""
     cfg = load(CONDITIONS[name])
-    parts = [p for p in (cfg.events, cfg.physics) if p is not None]
-    if all(part.decided for part in parts):
-        assert cfg.total == load().total
-        return
+    assert cfg.total == load().total  # these are
+    last = "physics" if name == E else "events"
+
+    def undecided(cfg: Config) -> Config:
+        part = getattr(cfg, last).model_copy(update=dict(decided=False))
+        return cfg.model_copy(update={last: part})
+
     with pytest.raises(ValueError, match="Settings are not decided"):
-        _ = cfg.total
+        _ = undecided(cfg).total
     run = updater(name)
-    undecided = {
-        key: getattr(run.network.cfg, key).model_copy(update=dict(decided=False))
-        for key in ("events", "physics")
-        if getattr(cfg, key) is not None
-    }
-    run.optimizer.cfg = run.network.cfg.model_copy(update=undecided)
+    run.optimizer.cfg = undecided(run.network.cfg)
     run.done = run.optimizer.cfg.warmup_updates
     with pytest.raises(ValueError, match="Settings are not decided"):
         run.step(example(), frames_for(name, 5))
