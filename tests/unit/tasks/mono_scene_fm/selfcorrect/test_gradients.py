@@ -25,6 +25,7 @@ from src.tasks.mono_scene_fm.selfcorrect.network import SceneNetwork
 from src.tasks.mono_scene_fm.selfcorrect.physics import AtContacts, reach_loss
 from src.tasks.mono_scene_fm.selfcorrect.weights import NEEDS, STEP
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
+from src.utils.io import load_json
 from tests.support.tasks.mono_scene_fm.rally import EveryClip
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
     CPU,
@@ -203,6 +204,50 @@ def test_the_table_has_to_be_that_of_the_settings(tmp_path, monkeypatch, capsys)
             gradients.main()
         assert told in capsys.readouterr().out
         assert opened.called == (error is InterruptedError)
+
+
+@pytest.mark.parametrize("update", [None, 5000])
+def test_only_the_measurement_of_the_rule_reports_weights(
+    tmp_path, monkeypatch, capsys, update
+):
+    path = tmp_path / "events.json"
+    path.write_text("{}")
+    settings = load(CONDITIONS[E])
+    assert settings.events is not None
+    part = settings.events.model_copy(update=dict(table_sha256=file_sha256(path)))
+    cfg = settings.model_copy(update=dict(events=part))
+    row = dict(
+        name="v",
+        s=0.5,
+        e035=dict(loss=1.0, norm=1.0),
+        terms={name: dict(loss=1.0, norm=1.0) for name in NEEDS},
+    )
+    opened = Mock(return_value=(None, None))
+    for name, value in dict(
+        load=lambda _: cfg,
+        choose=lambda *_: [],
+        AllMatchInputs=Mock(),
+        EventTable=Mock(),
+        AllMatch=Mock(),
+        LimbFK=Mock(),
+        encode=Mock(),
+        from_checkpoint=opened,
+        learn_heads=lambda *_: {},
+        measure=lambda *_: [row | dict(quarter=q) for q in range(4)],
+    ).items():
+        monkeypatch.setattr(gradients, name, value)
+    monkeypatch.setattr(gradients.encoders, "load", lambda *_: (torch.nn.Identity(), 0))
+    names = "root", "checkpoint", "events", "videos", "encoder", "cache"
+    line = [x for name in names for x in (f"--{name}", str(path))]
+    line += ["--device", "cpu", "--output", str(tmp_path / "report.json")]
+    line += [] if update is None else ["--reference", str(update)]
+    monkeypatch.setattr("sys.argv", ["gradients", *line])
+    gradients.main()
+    report = load_json(tmp_path / "report.json")
+    assert opened.call_args.args[-1] == report["step"] == (update or STEP)
+    assert report["reference"] == (update is not None) != ("weights" in report)
+    said = capsys.readouterr().out
+    assert ("update 5000 gives no weights" in said) == (update is not None)
 
 
 def test_the_update_of_the_weights_is_no_reference():
