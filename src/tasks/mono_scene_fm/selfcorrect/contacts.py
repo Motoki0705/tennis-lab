@@ -4,6 +4,11 @@ The event table (``allmatch-events-v1``) has the contacts of a clip in frames of
 says for each kind in which stretches none can be missing. Outside of these a contact is
 unknown. That is no example of a time without one, and no flight.
 
+It also marks where the ball of the teacher is not measured: the frames of a view with an
+estimated ball, and the stretches in which the ball leaves its path without a contact. Only
+the loss of the velocity takes the motion of that ball for the truth, and leaves both out.
+What else is taken there from the estimate of the network is counted, see ``Targets.marked``.
+
 All times are seconds of cam0. The frames of a view are not equally far apart: where its
 video was brought to 30 Hz, one or two steps of a clip have half the length.
 """
@@ -57,6 +62,9 @@ class Known(NamedTuple):
     contacts: tuple[Contact, ...]
     known: tuple[Vector, ...]  # by kind [n,2]: nothing of it is missing in there
     flights: Vector  # n,2
+    disorder: Vector  # n,2: the ball of the teacher is wrong in there
+    # The frames of this view with an estimated ball. None: nobody has looked.
+    estimated: tuple[int, ...] | None = None
 
 
 def turned(slot: int, players_per_side: int) -> int:
@@ -96,12 +104,15 @@ def as_seen(
         tuple(contacts),
         tuple(spans(clip["known"][kind]) for kind in KINDS),
         spans(clip["flights"]),
+        # Two reasons may name the same frames.
+        spans([(d["first"], d["last"]) for d in clip["disorder"]], apart=False),
     )
 
 
-def spans(frames: Sequence[Sequence[float]]) -> Vector:
+def spans(frames: Sequence[Sequence[float]], *, apart: bool = True) -> Vector:
     found = np.asarray(frames, np.float64).reshape(-1, 2) / RATE
-    if (found[:, 0] > found[:, 1]).any() or (found[1:, 0] < found[:-1, 1]).any():
+    overlap = apart and (found[1:, 0] < found[:-1, 1]).any()
+    if (found[:, 0] > found[:, 1]).any() or overlap:
         raise ValueError("Expected stretches of time in order")
     return found
 
@@ -119,12 +130,30 @@ class EventTable:
 
     def of(self, example: Example) -> Known:
         row = example.row
-        return as_seen(
-            self.clips[row["clip"]],
+        clip = self.clips[row["clip"]]
+        found = as_seen(
+            clip,
             half_turn=bool(example.table["half_turn"]),
             flipped=bool(row.get("flipped")),
             players_per_side=row["players_per_side"],
         )
+        return found._replace(
+            estimated=estimated(clip["views"][row["camera"]], example)
+        )
+
+
+def estimated(view: Row, example: Example) -> tuple[int, ...]:
+    """The marks of the table are numbers of frames, so its frames must be these."""
+    if "ball_estimated" not in view:
+        raise ValueError(f"{example.name}: the table has no marks of estimated balls")
+    here = np.asarray(example.teacher["cam0_frame"], np.float64)
+    there = np.asarray(view["cam0_frame"], np.float64)
+    if here.shape != there.shape or np.abs(here - there).max() > SAME * RATE:
+        raise ValueError(f"{example.name}: the table has other frames of this view")
+    marks = tuple(view["ball_estimated"])
+    if any(not 0 <= i < len(here) for i in marks):
+        raise ValueError(f"{example.name}: estimated balls outside of the view")
+    return marks
 
 
 class Targets(NamedTuple):
@@ -151,6 +180,9 @@ class Targets(NamedTuple):
     move: Tensor  # L,F: by lag, where a difference of two frames begins
     bent: Tensor  # F: the middle of a difference of three
     play: Tensor  # F
+    # Of ``move``, ``bent`` and ``fit``, what has a ball that nobody has measured. The
+    # moves with one are left out. All others are of the estimate of the network alone.
+    marked: dict[str, int]
 
     def counts(self) -> dict[str, float]:
         """How much there is of everything, for the log of an update."""
@@ -166,6 +198,7 @@ class Targets(NamedTuple):
             hitter_sides=self.hit_who.sum(1) > 1,
             reaches=self.reach_weight > 0,
             reaches_from_one_side=one[self.reach_at],
+            fits=self.sides,
             contacts=both,
             bounces_from_both_sides=both & kind[BOUNCE],
             moves=self.move > 0,
@@ -173,7 +206,8 @@ class Targets(NamedTuple):
             play_times=self.play > 0,
         )
         numbers = torch.stack([x.sum() for x in found.values()]).tolist()
-        return dict(zip(found, map(float, numbers), strict=True))
+        marked = {name: float(count) for name, count in self.marked.items()}
+        return dict(zip(found, map(float, numbers), strict=True)) | marked
 
 
 def inside(time: Vector, stretches: Vector) -> NDArray[np.int64]:
@@ -238,6 +272,11 @@ def of_view(
     if frames > 1 and np.diff(time).min() <= 0:
         raise ValueError(f"{example.name}: the frames are not in order")
     seen, posed = t["ball_weight"] > 0, t["player_weight"] > 0
+    if physics is not None and known.estimated is None:
+        raise ValueError(f"{example.name}: unknown which balls are estimated")
+    guessed: Mask = np.zeros(frames, bool)
+    guessed[list(known.estimated or ())] = True
+    wrong: Mask = inside(time, known.disorder) >= 0
     heat, heat_weight, until, until_weight = heat_map(time, known, events)
 
     contacts, flights = known.contacts, known.flights
@@ -284,6 +323,11 @@ def of_view(
 
     lags: tuple[int, ...] = ()
     move, bent = np.zeros((0, frames)), np.zeros(frames)
+    fitted: Mask = (fit != 0).any(2)[sides]  # by fit, F
+    marked = {
+        "fits_with_estimated": int((fitted & guessed).any(1).sum()),
+        "fits_with_disorder": int((fitted & wrong).any(1).sum()),
+    }
     if physics is not None:
         near = np.full(frames, np.inf)
         if len(tau):
@@ -291,12 +335,23 @@ def of_view(
         free = np.where(seen & (near >= physics.clear - SAME), flight, -1)
         lags = physics.lags
         move = np.zeros((len(lags), frames))
+        marked |= dict(moves_left_out_estimated=0, moves_left_out_disorder=0)
         for row, lag in zip(move, lags, strict=True):
-            row[:-lag] = (free[lag:] == free[:-lag]) & (free[lag:] >= 0)
+            within = (free[lag:] == free[:-lag]) & (free[lag:] >= 0)
+            of_guess = guessed[lag:] | guessed[:-lag]
+            of_wrong = wrong[lag:] | wrong[:-lag]
+            row[:-lag] = within & ~of_guess & ~of_wrong
+            marked["moves_left_out_estimated"] += int((within & of_guess).sum())
+            marked["moves_left_out_disorder"] += int(
+                (within & of_wrong & ~of_guess).sum()
+            )
         w = physics.stride
-        middle = free[w:-w]
-        bent[w:-w] = (middle >= 0) & (free[2 * w :] == middle)
-        bent[w:-w] *= free[: -2 * w] == middle
+        three = np.stack((free[: -2 * w], free[w:-w], free[2 * w :]))
+        curved = (three >= 0).all(0) & (three == three[1]).all(0)
+        bent[w:-w] = curved
+        for name, held in dict(estimated=guessed, disorder=wrong).items():
+            one = held[: -2 * w] | held[w:-w] | held[2 * w :]
+            marked[f"bends_with_{name}"] = int((curved & one).sum())
 
     def number(x: object) -> Tensor:
         return torch.as_tensor(np.asarray(x), dtype=torch.float32, device=device)
@@ -328,6 +383,7 @@ def of_view(
         number(move),
         number(bent),
         number(t["ball_in_play"]),
+        marked,
     )
 
 

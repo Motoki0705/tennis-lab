@@ -241,6 +241,7 @@ class Losses(NamedTuple):
     first: list[dict[str, Tensor]]  # by draw
     second: dict[int, dict[str, Tensor]]  # by draw, where there was feedback
     counts: dict[str, float] | None  # of the targets behind the losses of the contacts
+    ends: tuple[Scene, ...]  # the estimates that the losses are of, first and second
 
 
 def losses(
@@ -359,7 +360,8 @@ def losses(
         totals.append(value)
     mark("loss")
     counts = None if targets is None else targets.counts()
-    return Losses(torch.stack(totals).mean(), alone, corrected, counts)
+    ends = (clean,) if clean_again is None else (clean, clean_again)
+    return Losses(torch.stack(totals).mean(), alone, corrected, counts, ends)
 
 
 def earlier_drawing(

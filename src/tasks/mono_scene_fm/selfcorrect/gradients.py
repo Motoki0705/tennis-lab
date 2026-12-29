@@ -9,6 +9,9 @@ on other views than those the heads have learned from.
 The weights that are in the settings change nothing here, and their scales do. ``weights``
 is the rule that E036.md registered before the first measurement.
 
+The reach loss can move the ball to the hand or the hand to the ball. The table also has
+its gradient through each of the two outputs alone. No weight depends on these rows.
+
 One draw at a time, with the projection of the first estimate and without a drawing, and
 all blocks are computed again for every gradient. What is left are the keys and values of
 the video and their gradients, 25 MB for a frame, so views of 320 frames fit on a GPU with
@@ -54,7 +57,10 @@ from .schedule import Draw
 QUARTERS = 4
 HEAD_TIMES = 8  # per view, for the heads to learn from
 # These count ``s`` in the objective, see ``objective.contact_terms``.
-LATE = ("reach", "velocity", "dynamics", "bounce", "contact", "floor")
+LATE = (
+    *("reach", "reach_by_ball", "reach_by_player"),
+    *("velocity", "dynamics", "bounce", "contact", "floor"),
+)
 # A loss without any of these targets is zero, and no view of its row in the table.
 NEEDS = dict(
     heatmap=("heat_times",),
@@ -67,7 +73,8 @@ NEEDS = dict(
     contact=("contacts",),
     floor=("play_times",),
 )
-
+# The outputs behind the reach loss: the ball, and all that places the wrist.
+REACH_BY = dict(reach_by_ball=("ball",), reach_by_player=("players", "static"))
 
 # The rule for the weights. The losses of a group share this ratio to the gradient of the
 # losses of E035 equally, and none has more than ``MOST`` where it is active.
@@ -189,8 +196,12 @@ def pulls(
     added = torch.stack([both(f"weighted_{name}") for name in names]).sum()
     shared = list(network.layers.parameters())
 
-    def norm(value: Tensor) -> float:
-        grads = torch.autograd.grad(value, shared, retain_graph=True, allow_unused=True)
+    def norm(
+        values: Tensor | list[Tensor], pull: Sequence[Tensor] | None = None
+    ) -> float:
+        grads = torch.autograd.grad(
+            values, shared, pull, retain_graph=True, allow_unused=True
+        )
         return math.sqrt(sum(float(g.square().sum()) for g in grads if g is not None))
 
     own = both("total") - added
@@ -199,6 +210,13 @@ def pulls(
         for name in names
         if any(counts[k] > 0 for k in NEEDS[name])
     }
+    if "reach" in terms:
+        for name, parts in REACH_BY.items():
+            outputs = [getattr(end, part) for end in found.ends for part in parts]
+            pull = torch.autograd.grad(
+                both("reach"), outputs, retain_graph=True, materialize_grads=True
+            )
+            terms[name] = dict(loss=both("reach").item(), norm=norm(outputs, pull))
     return dict(
         name=view.example.name,
         frames=view.example.frames,
@@ -276,7 +294,7 @@ def table(rows: Sequence[Row]) -> dict[str, list[Row]]:
                 norm=median(r["e035"]["norm"] for r in here),
             )
         )
-        for name in NEEDS:
+        for name in (*NEEDS, *REACH_BY):
             own = [r for r in here if name in r["terms"]]
             if not own:
                 found[name].append(dict(views=0))
@@ -374,6 +392,12 @@ def viewed(
         yield Viewed(e, table.of(e))
 
 
+def chosen_table(cfg: Config) -> str | None:
+    if cfg.events is None:
+        raise ValueError(f"{cfg.name}: no settings for the contacts")
+    return cfg.events.table_sha256
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True, help="has teacher/")
@@ -401,7 +425,11 @@ def main() -> None:
         parser.error(f"all but --list need {', '.join(missing)}")
 
     device, cfg = torch.device(args.device), load(CONDITIONS["e036-e"])
-    digest = file_sha256(args.events)
+    digest, chosen = file_sha256(args.events), chosen_table(cfg)
+    if chosen is None:
+        print(f"No table is in the settings yet. This one is {digest}", flush=True)
+    elif digest != chosen:
+        raise ValueError(f"{args.events}: {digest}, and the settings name {chosen}")
     contacts = EventTable(args.events, digest, source.manifest_sha)
     contacts.require(rows)
     data = AllMatch(args.root, source)
@@ -428,6 +456,7 @@ def main() -> None:
         step=step,
         config=cfg.record(),
         events_sha256=digest,
+        events_sha256_in_settings=chosen,
         heads=learned,
         table=table(found),
         weights=weights(found),

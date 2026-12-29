@@ -1,12 +1,16 @@
 """The table from which people choose the weights of the losses of the contacts."""
 
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import pytest
 import torch
 
-from src.tasks.mono_scene_fm.selfcorrect import objective
-from src.tasks.mono_scene_fm.selfcorrect.config import NAME, load
+from src.tasks.mono_scene_fm.selfcorrect import gradients, objective
+from src.tasks.mono_scene_fm.selfcorrect.config import CONDITIONS, NAME, load
 from src.tasks.mono_scene_fm.selfcorrect.gradients import (
     NEEDS,
+    REACH_BY,
     Viewed,
     as_text,
     choose,
@@ -19,6 +23,8 @@ from src.tasks.mono_scene_fm.selfcorrect.gradients import (
     weights,
 )
 from src.tasks.mono_scene_fm.selfcorrect.network import SceneNetwork
+from src.tasks.mono_scene_fm.selfcorrect.physics import AtContacts, reach_loss
+from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from tests.support.tasks.mono_scene_fm.rally import EveryClip
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
     CPU,
@@ -70,7 +76,7 @@ def test_only_the_heads_learn():
         assert last < 0.7 * first, name
 
 
-def test_a_norm_is_that_of_what_the_loss_adds_to_the_gradient():
+def test_a_norm_is_that_of_what_the_loss_adds_to_the_gradient(monkeypatch):
     """However large the weights in the settings are: the table is there to choose them."""
     e, s = view(), 0.6
     fk, stats = Sticks(), statistics_of(e.example)
@@ -122,7 +128,29 @@ def test_a_norm_is_that_of_what_the_loss_adds_to_the_gradient():
         assert added > 0
         assert found["terms"][name]["norm"] * counts == pytest.approx(added, rel=1e-3)
     # The view has no bounce that is seen from both sides, and that is no loss of zero.
-    assert "bounce" not in found["terms"] and found["terms"].keys() < NEEDS.keys()
+    assert "bounce" not in found["terms"]
+    assert found["terms"].keys() < NEEDS.keys() | REACH_BY.keys()
+
+    # Of the reach, what is left of it if only the ball or only the player can move.
+    def one_moves(ball: bool, player: bool):
+        def loss(at, wrists, *others):
+            at = at if ball else AtContacts(*(x.detach() for x in at))
+            return reach_loss(at, wrists if player else wrists.detach(), *others)
+
+        return loss
+
+    parts = []
+    for name, moving in (
+        ("reach_by_ball", dict(ball=True, player=False)),
+        ("reach_by_player", dict(ball=False, player=True)),
+    ):
+        monkeypatch.setattr(objective, "reach_loss", one_moves(**moving))
+        parts.append(gradient(network(reach_weight=1.0)) - base)
+        added = parts[-1].norm().item()
+        assert added > 0
+        assert found["terms"][name]["norm"] * s == pytest.approx(added, rel=1e-3)
+    together = sum(parts).norm().item()
+    assert found["terms"]["reach"]["norm"] * s == pytest.approx(together, rel=1e-3)
 
 
 def test_the_table_compares_with_the_losses_of_e035_in_each_view():
@@ -130,6 +158,7 @@ def test_the_table_compares_with_the_losses_of_e035_in_each_view():
         terms = dict(heatmap=dict(loss=1.0, norm=2 * norm))
         if reach is not None:
             terms["reach"] = dict(loss=0.1, norm=reach)
+            terms["reach_by_ball"] = dict(loss=0.1, norm=reach / 2)
         return dict(quarter=quarter, s=s, e035=dict(loss=3.0, norm=norm), terms=terms)
 
     rows = [row(0, 0.1, 1.0, None), row(1, 0.3, 1.0, None), row(2, 0.6, 1.0, None)]
@@ -140,8 +169,10 @@ def test_the_table_compares_with_the_losses_of_e035_in_each_view():
     last = found["reach"][3]
     assert (last["views"], last["ratio"]) == (2, 2.5)
     assert last["counted"] == pytest.approx((3.2 + 1.0) / 2)
-    assert found["reach"][0] == dict(views=0)
-    assert as_text(found).count("\n") == len(NEEDS) + 2
+    ball = found["reach_by_ball"][3]
+    assert ball["counted"] == pytest.approx(last["counted"] / 2)
+    assert found["reach"][0] == found["reach_by_ball"][0] == dict(views=0)
+    assert as_text(found).count("\n") == len(NEEDS) + len(REACH_BY) + 2
 
 
 def test_the_weights_follow_the_registered_rule():
@@ -180,6 +211,36 @@ def test_the_weights_follow_the_registered_rule():
     for r in rows[:6]:
         r["terms"]["velocity"]["norm"] = 1000.0
     assert weights(rows)["velocity"]["weight"] == 0.0012
+
+
+def test_the_table_has_to_be_that_of_the_settings(tmp_path, monkeypatch, capsys):
+    """Before any video is read. Without one in the settings, the report says so."""
+    path = tmp_path / "events.json"
+    path.write_text("{}")
+    source = SimpleNamespace(rows=[], manifest_sha="i")
+    monkeypatch.setattr(gradients, "AllMatchInputs", lambda *_: source)
+    monkeypatch.setattr(gradients, "choose", lambda *_: [])
+    opened = Mock(side_effect=InterruptedError)
+    monkeypatch.setattr(gradients, "EventTable", opened)
+    names = "root", "checkpoint", "events", "videos", "encoder", "cache", "output"
+    line = [x for name in names for x in (f"--{name}", str(path))]
+    monkeypatch.setattr("sys.argv", ["gradients", *line])
+    settings = load(CONDITIONS[E])
+    assert settings.events is not None
+    for chosen, error, told in (
+        ("0" * 64, ValueError, ""),
+        (None, InterruptedError, "No table is in the settings"),
+        (file_sha256(path), InterruptedError, ""),
+    ):
+        part = settings.events.model_copy(update=dict(table_sha256=chosen))
+        cfg = settings.model_copy(update=dict(events=part))
+        monkeypatch.setattr(gradients, "load", lambda _, cfg=cfg: cfg)
+        with pytest.raises(
+            error, match="settings name 0" if error is ValueError else None
+        ):
+            gradients.main()
+        assert told in capsys.readouterr().out
+        assert opened.called == (error is InterruptedError)
 
 
 def test_it_goes_on_from_a_checkpoint_of_e035_with_new_heads(tmp_path):

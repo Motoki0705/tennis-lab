@@ -125,13 +125,19 @@ def clip() -> dict[str, Any]:
             dict(id="second", kind="bounce", frame=SECOND),
         ],
         flights=[[SERVE, FIRST], [FIRST, RETURN], [RETURN, SECOND]],
+        disorder=[],
     )
 
 
-def known(table: dict[str, Any] | None = None, sides: int = 2) -> Known:
-    return as_seen(
+def known(
+    table: dict[str, Any] | None = None,
+    sides: int = 2,
+    estimated: tuple[int, ...] = (),
+) -> Known:
+    found = as_seen(
         table or clip(), half_turn=False, flipped=False, players_per_side=sides
     )
+    return found._replace(estimated=estimated)
 
 
 @cache
@@ -170,6 +176,7 @@ class EveryClip(EventTable):
             known={kind: [[0, end]] for kind in KINDS},
             events=[shot("a", 1.1), dict(id="b", kind="bounce", frame=end)],
             flights=[[1.1, end]],
+            disorder=[],
         )
         slots = e.player_slots or DOUBLES
         return known(table, 1 if sum(slots) == 2 else 2)
