@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from math import factorial
-from typing import TypeAlias
+from typing import NamedTuple, TypeAlias
 
 import numpy as np
 import torch
@@ -226,18 +226,36 @@ def hands(motion: Motion) -> Vector:
     return joints[:, :, list(WRISTS)].astype(np.float64)
 
 
-def at_shots(targets: Targets, ball: Vector, wrists: Vector) -> tuple[Vector, Vector]:
-    """[R] from the wrist to the ball, and [R,3] this wrist, of the hand that hit."""
+class Shots(NamedTuple):
+    """At the time of every shot of which the hitter is known."""
+
+    apart: Vector  # R: metres from the ball to the wrist of the hand that hit
+    hand: Vector  # R,3: this wrist
+    nearest: Vector  # R: to the nearer wrist of the hitter
+    others: Vector  # R: to the nearest wrist of anybody else
+
+
+def at_shots(targets: Targets, ball: Vector, wrists: Vector) -> Shots:
+    """``wrists`` [F,P,2,3] has the players that ``targets`` counts."""
     if (targets.reach_hands.sum(1) != 1).any():
         raise ValueError("Expected to know the hand of every scored shot")
     sides = targets.sides[targets.reach_at].float()[..., None]
     at = at_contacts(torch.from_numpy(ball).float(), targets, DRAG)
     place = (at.place[targets.reach_at] * sides).sum(1) / sides.sum(1)
-    own = torch.from_numpy(wrists).float()[:, targets.reach_who]
-    both = torch.einsum("rf,frhc->rhc", targets.reach_wrist, own)
-    hand = both[targets.reach_hands]
-    apart = torch.linalg.vector_norm(hand - place, dim=-1)
-    return apart.double().numpy(), hand.double().numpy()
+    everyone = torch.from_numpy(wrists).float()
+    there = torch.einsum("rf,fphc->rphc", targets.reach_wrist, everyone)
+    near = torch.linalg.vector_norm(there - place[:, None, None], dim=-1).amin(-1)
+    row = torch.arange(len(place))
+    hand = there[row, targets.reach_who][targets.reach_hands]
+    others = near.clone()
+    others[row, targets.reach_who] = torch.inf
+    found = (
+        torch.linalg.vector_norm(hand - place, dim=-1),
+        hand,
+        near[row, targets.reach_who],
+        others.amin(-1),
+    )
+    return Shots(*(x.double().numpy() for x in found))
 
 
 def beyond(apart: Vector) -> Vector:
@@ -263,21 +281,26 @@ def of_the_hands(
     ]
     found.add("wrist_relative_mm", 1000 * distance(*relative)[posed])
     # Every shot, wherever the teacher has the ball or the player.
-    apart, _ = at_shots(every, prediction.ball.astype(np.float64), wrists[:, who])
-    found.add("reach_outside", beyond(apart) > 0)
-    found.add("reach_beyond_m", beyond(apart))
-    found.add("reach_m", apart)
+    shots = at_shots(every, prediction.ball.astype(np.float64), wrists[:, who])
+    found.add("reach_outside", beyond(shots.apart) > 0)
+    found.add("reach_beyond_m", beyond(shots.apart))
+    found.add("reach_m", shots.apart)
     # And the shots where it has both, against the distance that it has there.
-    own, hand = at_shots(seen, prediction.ball.astype(np.float64), wrists[:, who])
-    there, right_hand = at_shots(seen, truth.ball.astype(np.float64), right[:, who])
-    found.add("reach_wrong_m", np.abs(own - there))
-    found.add("hit_wrist_m", distance(hand, right_hand))
-    found.add("reach_outside_measured", beyond(own) > 0)
-    found.add("reach_outside_measured_teacher", beyond(there) > 0)
-    found.add("reach_m_teacher", there)
+    own = at_shots(seen, prediction.ball.astype(np.float64), wrists[:, who])
+    there = at_shots(seen, truth.ball.astype(np.float64), right[:, who])
+    found.add("reach_wrong_m", np.abs(own.apart - there.apart))
+    found.add("hit_wrist_m", distance(own.hand, there.hand))
+    found.add("reach_outside_measured", beyond(own.apart) > 0)
+    found.add("reach_outside_measured_teacher", beyond(there.apart) > 0)
+    found.add("reach_m_teacher", there.apart)
+    # Whether the scene itself shows who hit.
+    for name, some in {"": shots, "_teacher": there}.items():
+        found.add(f"hitter_is_nearest{name}", some.nearest < some.others)
+        found.add(f"others_m{name}", some.others)
+        found.add(f"others_in_reach{name}", some.others <= REACH[1])
     return [
-        dict(contact=int(i), reach_m=float(d))
-        for i, d in zip(every.reach_at, apart, strict=True)
+        dict(contact=int(i), reach_m=float(a), others_m=float(b))
+        for i, a, b in zip(every.reach_at, shots.apart, shots.others, strict=True)
     ]
 
 

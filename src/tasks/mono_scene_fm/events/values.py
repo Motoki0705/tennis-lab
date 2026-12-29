@@ -51,6 +51,8 @@ HALF_HIGH = math.sqrt(2 * math.log(2))  # of a Gaussian, in sigmas: 1.18
 GAPS = (0.0, 0.017, 0.034)
 WINDOWS = (0.10, 0.135, 0.17, 0.20, 0.25)
 CLEARS = (0.017, 0.034, 0.05, 0.067)
+# Before ``clear`` is chosen. The fits of whole flights leave out as much at both ends.
+ENDS = 0.034
 FAR = 0.1  # seconds from a contact: there it bends nothing any more
 RADIUS = 0.033
 ENOUGH = 30
@@ -328,7 +330,7 @@ def main() -> None:
         print(name, old, "->", new, json.dumps(why)[:600], flush=True)
 
     # Drag, which everything after it uses.
-    asked = [(args.teacher, n, rows[n], copied, physics.clear) for n in names]
+    asked = [(args.teacher, n, rows[n], copied, ENDS) for n in names]
     with ProcessPoolExecutor(args.workers) as pool:
         found_flights = list(pool.map(flights_of, asked, chunksize=2))
     flights = [row for own in found_flights for row, _ in own]
@@ -449,7 +451,7 @@ def main() -> None:
         for j, (a, b) in enumerate(clip.known.flights)
         if b - a >= 0.2
     ]
-    clear, tried_clears = physics.clear, []
+    clear, tried_clears = ENDS, []
     while clear not in tried_clears:
         tried_clears.append(clear)
         stride, strides = choose_stride(measured, long, clear)

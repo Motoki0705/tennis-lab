@@ -11,14 +11,12 @@ import pytest
 from src.tasks.mono_scene_fm.evaluation.body import Motion
 from src.tasks.mono_scene_fm.events import scores
 from src.tasks.mono_scene_fm.events.scores import rate, score_contacts, together
+from src.tasks.mono_scene_fm.selfcorrect.config import CONDITIONS, load
 from src.tasks.mono_scene_fm.selfcorrect.contacts import RATE
 from tests.support.tasks.mono_scene_fm.rally import (
     DRAG,
     FIRST,
-    KNOWN,
-    RADIUS,
     RETURN,
-    SECOND,
     SERVE,
     clip,
     clock,
@@ -180,6 +178,18 @@ def test_the_reach_of_every_shot_counts_with_a_label_or_without() -> None:
     assert close["reach_beyond_m"] == pytest.approx(least - 0.1, abs=0.01)
 
 
+def test_the_hitter_need_not_have_the_nearest_hand() -> None:
+    found = measure(scene())
+    assert (found["hitter_is_nearest"], found["others_in_reach"]) == (1, 0)
+    assert found["others_m"] == found["others_m_teacher"] > 3
+    # The partner of the one who serves stands at the ball, the hitter 2 m from it.
+    wrong = scene(reach=2.0)
+    wrong.pelvis[:, 0] = wrong.pelvis[:, 1] - [1.5, 0, 0]
+    found = measure(wrong)
+    assert found["hitter_is_nearest"] == found["others_in_reach"] == 0.5
+    assert found["hitter_is_nearest_teacher"] == 1
+
+
 def test_an_unknown_hand_stops_the_scoring() -> None:
     row = clip() | dict(disorder=[])
     row["events"][0]["hand"] = "unknown"
@@ -187,6 +197,16 @@ def test_an_unknown_hand_stops_the_scoring() -> None:
         score_contacts(view(), row, scene(), scene())
 
 
-def test_the_contacts_are_all_inside_the_play() -> None:
-    assert KNOWN[0] < SERVE < FIRST < RETURN < SECOND < KNOWN[1]
-    assert scores.RADIUS == RADIUS
+def test_the_scoring_measures_with_the_values_of_the_training(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Conditions without these losses are scored with the same values."""
+    monkeypatch.undo()  # the drag of the scoring itself
+    cfg = load(CONDITIONS["e036-e"])
+    events, physics = cfg.events, cfg.physics
+    assert events is not None and physics is not None
+    assert load(CONDITIONS["e036-d"]).events == events
+    assert (events.drag, events.reach) == (scores.DRAG, scores.REACH)
+    assert {name: getattr(events, name) for name in scores.SIDE} == scores.SIDE
+    assert (physics.stride, physics.clear) == (scores.STRIDE, scores.CLEAR)
+    assert physics.radius == scores.RADIUS

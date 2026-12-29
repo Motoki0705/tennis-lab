@@ -168,7 +168,7 @@ python -m src.tasks.mono_scene_fm.events.compare --runs A/result-files B/result-
 
 - どの条件かは、評価の `summary.json` から決まる。ある条件だけでも動き、隣がそろった所の差が出る（B−A・C−B・D−C・E−D）。`VERSIONS` などは [selfcorrect の採点](../selfcorrect/README.md#採点と動画)と同じ。
 - 読むのは主の生成（16歩・4歩ごと）だけ。主の指標は、その採点と同じ関数で計算し、評価のジョブが GPU で採点した値と合わなければ止まる。
-- `OUT/compare.md` に、測り方の説明と表がある。全部の値は `compare.json`、視点と接触ごとの値は `views.json`、検出の数え方の元は `said.json`。
+- `OUT/compare.md` に、測り方の説明と表がある。`hands.png` は、001 の打球ごとの、球から打った人の手とほかの選手の手までの距離。全部の値は `compare.json`、視点と接触ごとの値は `views.json`、検出の数え方の元は `said.json`。
 - 全条件を、同じ接触・同じ時刻・同じ定数で測る。定数（許容帯・抗力・半径・差分の幅）は[学習の統計で決めた値](../../../../knowledge/research/4891-qwen4-fm/experiments/E036-values.md)で、成績を見て変えない。
 - 検出のしきい値だけは、D・E の学習の後に、条件と種類ごとに 001 の val で決まる。規則は `detections.best_threshold`。006 では選ばない。
 - 連続値は、視点をクリップの中で平均し、クリップを等しい重みで平均する。検出は、クリップごとに視点を平均した数を足してから割る。

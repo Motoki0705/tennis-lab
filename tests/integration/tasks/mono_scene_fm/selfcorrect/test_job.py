@@ -455,6 +455,7 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
     assert beside["job"]["compared"] == 2 * 6
     assert beside["thresholds"].keys() == ({name} if heads else set())
     text = (tmp_path / "compared/compare.md").read_text()
+    assert (tmp_path / "compared/hands.png").stat().st_size > 1000
     assert ("### 打った人" in text) == bool(heads) and "## match_006\n" in text
     movies_of = film_them(tmp_path / "tables", "movies")
     assert read(movies_of / "views.json")["run"]["config"]["name"] == name

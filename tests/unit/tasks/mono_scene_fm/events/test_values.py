@@ -79,10 +79,10 @@ def test_the_contacts_of_a_known_rally() -> None:
     serve, first, back, second = contact_rows(a_clip(), settings()[0])
     assert (serve["before"], serve["after"]) == (False, True)
     assert np.isnan(serve["gap_m"]) and np.isnan(serve["vz_before"])
-    assert first["gap_m"] < 2e-3 and first["height_m"] == pytest.approx(
-        RADIUS, abs=2e-3
-    )
-    assert -first["vz_after"] / first["vz_before"] == pytest.approx(BOUNCE, abs=5e-3)
+    # The fit of a quarter of a second takes the drag from the slope at the contact.
+    assert first["gap_m"] < 4e-3
+    assert first["height_m"] == pytest.approx(RADIUS, abs=4e-3)
+    assert -first["vz_after"] / first["vz_before"] == pytest.approx(BOUNCE, abs=1e-2)
     assert not second["after"]
     # The left hand holds the racket of the return, the other player stands behind.
     assert back["reach_m"] == pytest.approx(0.5, abs=5e-3)
@@ -109,7 +109,8 @@ def test_differences_are_those_of_the_loss() -> None:
     for stride in (1, 2, 3):
         mine = differences(found, stride, DRAG)
         cfg = physics.model_copy(update=dict(stride=stride))
-        targets = of_view(found.known, e, (0, 1, 2, 3), events, cfg, CPU)
+        seen = found.known._replace(estimated=())
+        targets = of_view(seen, e, (0, 1, 2, 3), events, cfg, CPU)
         ball = torch.tensor(e.teacher["ball_3d"])
         loss = physics_losses(
             ball, ball, at_contacts(ball, targets, DRAG), targets, cfg, DRAG

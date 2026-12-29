@@ -10,6 +10,7 @@ import pytest
 
 from src.tasks.mono_scene_fm.events.tables import (
     between_contacts,
+    shares,
     why_not,
     with_changes,
     with_hitters,
@@ -50,6 +51,21 @@ def test_only_contacts_of_one_play_are_paired() -> None:
     found = between_contacts({"c": row})
     assert found.pair.tolist() == ["shot→bounce"]
     assert found.seconds[0] == pytest.approx(60 * 1001 / 60000)
+
+
+def test_shares_are_of_the_known_play_alone() -> None:
+    # Ten seconds of play with contacts at 0 and 5 s. The second view begins later.
+    row = dict(match="m", players_per_side=1, known=dict(shot=[[0, 600]]))
+    row["events"] = [dict(frame=0), dict(frame=300)]
+    row["views"] = dict(
+        cam0=dict(cam0_frame=list(range(0, 1200, 2)), ball_estimated=[0, 1, 2, 500]),
+        cam1=dict(cam0_frame=list(range(300, 1200, 2)), ball_estimated=[]),
+    )
+    nothing = row | dict(known=dict(shot=[]))
+    quiet, guessed = shares({"c": row, "d": nothing})
+    # Three stretches of 0.3 s are not quiet.
+    assert quiet.quiet_share.tolist() == [pytest.approx(0.91, abs=5e-3)]
+    assert guessed.estimated_share.tolist() == [pytest.approx(3 / 301), 0]
 
 
 def test_the_first_reason_is_given() -> None:

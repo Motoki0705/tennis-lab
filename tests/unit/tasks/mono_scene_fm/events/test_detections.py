@@ -86,7 +86,16 @@ def test_what_counts_as_found() -> None:
     bounces = count(network, known(), BOUNCE, 0.5)
     assert (bounces["true"], bounces["found_2"]) == (2, 0) and "hits_1" not in bounces
     # Without any threshold: who hit at the true times.
-    assert hitters(network, known()) == dict(asked=2, right=1, right_side=2)
+    named = hitters(network, known())
+    assert [named[k] for k in ("asked", "right", "right_side")] == [2, 1, 2]
+
+
+def test_a_doubtful_hitter_is_not_counted_among_the_sure_ones() -> None:
+    network = said((SHOT, SERVE, 0.9, 1), (SHOT, RETURN, 0.9, 3))
+    network.hitter[TIME > 50 / RATE, 2] = 4.5  # 0.62 for the wrong one, 0.37 for this
+    named = hitters(network, known())
+    assert [named[f"asked_{p}"] for p in detections.SURE] == [2, 1, 1]
+    assert [named[f"right_{p}"] for p in detections.SURE] == [1, 1, 1]
 
 
 def test_the_hitter_is_named_in_the_slots_of_the_teacher(tmp_path: Path) -> None:
@@ -118,7 +127,9 @@ def test_clips_are_added_up_after_their_views() -> None:
 
 
 def everything(clips: dict[str, Any]) -> dict[str, Any]:
-    asked = {c: dict(asked=2.0, right=1.0, right_side=2.0) for c in clips}
+    named = dict(asked=2.0, right=1.0, right_side=2.0)
+    named |= {f"{n}_{p}": 1.0 for n in ("asked", "right") for p in detections.SURE}
+    asked = {c: named for c in clips}
     return dict(shot=clips, bounce=clips, net=clips, hitter=asked)
 
 
@@ -131,6 +142,8 @@ def test_two_runs_are_compared_draw_by_draw() -> None:
     assert found["hit_f1_2"]["mean"] == pytest.approx(0.375)
     assert found["off_ms/net"]["mean"] == pytest.approx(10)
     assert found["hitter"]["mean"] == 0.5 and found["hitter_side"]["mean"] == 1
+    assert found["hitter_sure/0.7"]["mean"] == 1
+    assert found["hitter_covers/0.7"]["mean"] == 0.5
     gain = detections.scores(better, worse)["recall_2/shot"]
     assert gain["mean"] == pytest.approx(0.25)
     assert gain["ci95"] == pytest.approx([0.25, 0.25]) and gain["rallies"] == 3

@@ -22,6 +22,7 @@ from typing import NamedTuple, TypeAlias
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment
+from scipy.special import softmax
 
 from ..evaluation.compare import BOOTSTRAP_SEED, REPLICATES
 from ..features.inputs import Row
@@ -35,6 +36,7 @@ TOLERANCES = (1, 2)  # frames of 30 Hz
 # Half of the first percentile of the time between contacts of one kind in training. For
 # the net there was one such time, so it has that of all kinds together. Seconds.
 SPACING = (0.22, 0.30, 0.23)
+SURE = (0.5, 0.7, 0.9)  # probabilities of the named hitter
 THRESHOLDS = tuple(round(0.05 * i, 2) for i in range(1, 20))
 
 
@@ -135,14 +137,19 @@ def right_hitter(said: Said, frame: int, contact: Contact) -> bool:
 def hitters(said: Said, known: Known) -> dict[str, float]:
     """Who hit at the time of every true shot, whether it was found or not."""
     row = dict(asked=0.0, right=0.0, right_side=0.0)
+    row |= {f"{name}_{p}": 0.0 for name in ("asked", "right") for p in SURE}
     for contact in known.contacts:
         if contact.kind != SHOT or len(contact.who) != 1:
             continue
         frame = int(np.abs(said.seconds - contact.seconds).argmin())
         named = int(said.hitter[frame].argmax())
+        share = float(softmax(said.hitter[frame])[named])
         row["asked"] += 1
         row["right"] += named == contact.who[0]
         row["right_side"] += named // 2 == contact.who[0] // 2
+        for p in SURE:
+            row[f"asked_{p}"] += share >= p
+            row[f"right_{p}"] += share >= p and named == contact.who[0]
     return row
 
 
@@ -216,9 +223,12 @@ def measured(sums: Mapping[str, Mapping[str, Vector]]) -> dict[str, Vector]:
         own = sums[kind]
         found[f"off_ms/{kind}"] = 1000 * ratio(own[f"off_{n}"], own[f"pairs_{n}"])
         found[f"late_ms/{kind}"] = 1000 * ratio(own[f"late_{n}"], own[f"pairs_{n}"])
-    asked = sums["hitter"]["asked"]
-    found["hitter"] = ratio(sums["hitter"]["right"], asked)
-    found["hitter_side"] = ratio(sums["hitter"]["right_side"], asked)
+    named = sums["hitter"]
+    found["hitter"] = ratio(named["right"], named["asked"])
+    found["hitter_side"] = ratio(named["right_side"], named["asked"])
+    for p in SURE:
+        found[f"hitter_sure/{p}"] = ratio(named[f"right_{p}"], named[f"asked_{p}"])
+        found[f"hitter_covers/{p}"] = ratio(named[f"asked_{p}"], named["asked"])
     return found
 
 

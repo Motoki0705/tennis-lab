@@ -22,12 +22,14 @@ import pandas as pd  # type: ignore[import-untyped]
 
 from ..features.inputs import Row
 from .measure import views
+from .scores import REACH
 from .sources import FPS
 from .values import ENOUGH, describe
 
 INK, QUIET, GRID, SURFACE = "#0b0b0b", "#52514e", "#e1e0d9", "#fcfcfb"
 SERIES = ("#2a78d6", "#1baf7a", "#eda100")
 UNITS = dict(m="m", mps="m/s", mps2="m/s²", s="s", px="px", deg="度", hz="回/秒")
+AWAY = 0.3  # seconds: the window of the time to an event
 EDGES = (0, 0.017, 0.034, 0.05, 0.067, 0.1, 0.2, np.inf)
 
 
@@ -62,6 +64,7 @@ def with_hitters(shots: pd.DataFrame) -> pd.DataFrame:
     own = shots[["wrist_left_m", "wrist_right_m"]].min(axis=1)
     known = own.notna() & shots.others_m.notna()
     return shots.assign(
+        others_in_reach=(shots.others_m <= REACH[1]).astype(float).where(known),
         others_margin_m=(shots.others_m - own).where(known),
         nearest_is_hitter=(shots.others_m > own).astype(float).where(known),
     )
@@ -79,6 +82,27 @@ def between_contacts(clips: Mapping[str, Row]) -> pd.DataFrame:
             for a, b in row["flights"]
         ]
     return pd.DataFrame(rows)
+
+
+def shares(clips: Mapping[str, Row]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Of the play that is known: by clip the time that is far from every contact, and by
+    view the frames whose ball is estimated."""
+    times, frames = [], []
+    for name, row in clips.items():
+        start = {k: row[k] for k in ("match", "players_per_side")} | dict(clip=name)
+        play = np.array(row["known"]["shot"]).reshape(-1, 2)
+        if not len(play):
+            continue
+        at = np.concatenate([np.arange(a, b) for a, b in play])
+        contacts = np.array([e["frame"] for e in row["events"]], np.float64)
+        apart = np.abs(at[:, None] - contacts).min(1, initial=np.inf) / FPS
+        times.append(start | dict(quiet_share=float((apart > AWAY).mean())))
+        for view in row["views"].values():
+            here = np.array(view["cam0_frame"])[:, None]
+            seen = ((here >= play[:, 0]) & (here <= play[:, 1])).any(1)
+            guessed = np.isin(np.arange(len(here)), view["ball_estimated"])
+            frames.append(start | dict(estimated_share=float(guessed[seen].mean())))
+    return pd.DataFrame(times), pd.DataFrame(frames)
 
 
 def groups(
@@ -226,6 +250,7 @@ def main() -> None:
     seen["reprojection_p95_px"] = seen.used_px.str[1]
     seen["clock_lag_s"] = seen.lag_frames / FPS
     apart = between_contacts(clips)
+    quiet, guessed = shares(clips)
     contacts["time_sigma_s"] = contacts.sigma_frames / FPS
     steps = tuple(f"reach_{i:+d}_m" for i in (*range(-5, 0), *range(1, 6)))
     found = [
@@ -240,13 +265,21 @@ def main() -> None:
                 "clock_lag_s",
             ),
         ),
+        *lines("quality", guessed, ("estimated_share",)),
         *lines("event", pd.DataFrame(rows), ("shot_hz", "bounce_hz", "net_hz")),
+        *lines("event", quiet, ("quiet_share",)),
         *lines("event", contacts, ("time_sigma_s",), ("kind",)),
         *lines("event", apart, ("seconds",), ("pair",)),
         *lines(
             "hitter",
             own,
-            ("nearest_is_hitter", "others_margin_m", "others_m", "wrist_mps"),
+            (
+                "nearest_is_hitter",
+                "others_margin_m",
+                "others_m",
+                "others_in_reach",
+                "wrist_mps",
+            ),
             ("stroke", "side", "hitter_source"),
         ),
         *lines(

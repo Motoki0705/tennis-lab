@@ -59,7 +59,7 @@ from ..selfcorrect.tables import (
 from ..training.data import Example
 from . import detections, scores
 from .detections import THRESHOLDS, best_threshold
-from .report import markdown
+from .report import hands, markdown
 from .scores import known_in, score_contacts
 from .sources import KINDS
 
@@ -354,6 +354,14 @@ def main() -> None:
         save_json(rows, directory / "views.json")
         save_json(counted, directory / "said.json")
         save_json(result, directory / "compare.json")
+        chosen = by_run(r for r in rows if CHOSEN_ON in sets_of(views[file_of(r)]))
+        hands(
+            directory / "hands.png",
+            {
+                run: [c for r in own for c in r["contacts"]]
+                for run, own in chosen.items()
+            },
+        )
         text = markdown(result)
         (directory / "compare.md").write_text(text)
     print(text)

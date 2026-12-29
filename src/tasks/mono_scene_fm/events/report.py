@@ -1,15 +1,24 @@
 """``compare.json`` as Markdown: for every group of measures the values and the
-differences of neighbours, each with its 95% interval over the clips."""
+differences of neighbours, each with its 95% interval over the clips. And one picture."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import NamedTuple
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
 
 from ..allmatch.tables import FAILURES_IN
 from ..features.inputs import Row
 from ..selfcorrect.summary import ERRORS, IN_THE_IMAGE, MOTION, Column, grid, number
+from .detections import SURE
 from .scores import DEPTHS, DRAG, DRAG_OF, HEIGHTS, RADIUS, REACH, STRIDE
+from .tables import GRID, INK, QUIET, SERIES, SURFACE
 
 TEACHER = "_teacher"
 
@@ -142,7 +151,28 @@ GROUPS = (
             ("教師のある打球で、許容帯の外", "reach_outside_measured", 3),
         ),
     ),
-    Group("選手の加速度と震え", "main", MOTION),
+    Group(
+        "球に一番近いのは誰の手か",
+        "around",
+        (
+            ("打った人の手首が一番近い打球の割合", "hitter_is_nearest", 3),
+            ("ほかの選手の、一番近い手首と球 m", "others_m", 3),
+            (
+                f"ほかの選手の手首も {REACH[1]:.2f} m 以内の割合",
+                "others_in_reach",
+                3,
+            ),
+        ),
+        (
+            "正解の打球の時刻に、予測した 3D だけから見た値。モデルが答えた打った人ではないので、A〜E の全部で測れる。両手の近い方で比べる。",
+            "001（ダブルス）の打球ごとの値は hands.png。006 はシングルスで、ほかの選手はネットの向こうにいる。",
+        ),
+    ),
+    Group(
+        "選手の加速度と震え、並びの入れ替わり",
+        "main",
+        (*MOTION, ("近い並びが替わった回数、1 視点あたり", "id_switches", 2)),
+    ),
     Group(
         "接触の検出（D・E）",
         "said",
@@ -193,6 +223,19 @@ GROUPS = (
             ("同 ±2", "hit_f1_2", 3),
         ),
         ("006 はシングルスなので、側が合えば人も合う。",),
+    ),
+    Group(
+        "打った人の確信度（D・E）",
+        "said",
+        tuple(
+            (f"{p:g} 以上で{what}", f"{key}/{p}", 3)
+            for p in SURE
+            for what, key in (
+                ("人が合う", "hitter_sure"),
+                ("ある打球の割合", "hitter_covers"),
+            )
+        ),
+        ("確信度は、一番高い人の確率。正解の打球の時刻で読む。",),
     ),
 )
 NOTES = (
@@ -265,6 +308,56 @@ def of_set(name: str, found: Row, letters: Mapping[str, str]) -> list[str]:
         if name in FAILURES_IN or group.halves:
             text += values(group, found, found["clips"], letters)
     return text
+
+
+def hands(path: Path, runs: Mapping[str, Sequence[Row]]) -> None:
+    """Every shot in every view: from the ball to the hitter, and to the nearest hand of
+    anybody else. ``runs`` has the rows of ``score_contacts``."""
+    columns = min(3, len(runs))
+    lines = -(-len(runs) // columns)
+    figure, axes = plt.subplots(
+        lines,
+        columns,
+        figsize=(3.4 * columns, 0.8 + 3.2 * lines),
+        sharex=True,
+        sharey=True,
+        squeeze=False,
+    )
+    figure.set_facecolor(SURFACE)
+    low, high = 0.05, 30.0
+    for axis in axes.flat[len(runs) :]:
+        axis.set_visible(False)
+    for axis, (name, rows) in zip(axes.flat, runs.items(), strict=False):
+        shots = [r for r in rows if "reach_m" in r]
+        own, others = (
+            np.clip([r[key] for r in shots], low, high)
+            for key in ("reach_m", "others_m")
+        )
+        axis.set_facecolor(SURFACE)
+        axis.axvspan(*REACH, color=GRID, linewidth=0)
+        axis.plot((low, high), (low, high), color=QUIET, linewidth=1)
+        axis.scatter(own, others, s=16, color=SERIES[0], alpha=0.6, linewidth=0)
+        axis.set(xscale="log", yscale="log", xlim=(low, high), ylim=(low, high))
+        axis.set_xticks((0.1, 0.3, 1, 3, 10), ("0.1", "0.3", "1", "3", "10"))
+        axis.set_yticks((0.1, 0.3, 1, 3, 10), ("0.1", "0.3", "1", "3", "10"))
+        axis.minorticks_off()
+        axis.tick_params(colors=QUIET, length=0, labelsize=8)
+        for spine in axis.spines.values():
+            spine.set_visible(False)
+        axis.set_title(f"{name}  n={len(shots)}", loc="left", fontsize=9, color=QUIET)
+    figure.supxlabel("ball to the wrist that hit, m", color=QUIET, fontsize=9)
+    figure.supylabel("ball to the nearest other player, m", color=QUIET, fontsize=9)
+    figure.suptitle(
+        f"Hands at the true shots. Below the line another player is closer. "
+        f"Grey: {REACH[0]:.2f}-{REACH[1]:.2f} m",
+        x=0.01,
+        ha="left",
+        color=INK,
+        fontsize=10,
+    )
+    figure.tight_layout()
+    figure.savefig(path, dpi=140)
+    plt.close(figure)
 
 
 def markdown(result: Row) -> str:
