@@ -101,6 +101,7 @@ class Watch:
             for file in files
         ]
         different = early | self.differing(states)
+        unknown = sorted(different - self.kept.keys())
         return dict(
             runs=self.runs,
             update=self.update,
@@ -108,7 +109,7 @@ class Watch:
             tensors_changed_by_them=self.changed,
             items=len(self.kept),
             tensors=self.tensors,
-            different=sorted(different),
+            different=[*(n for n in self.kept if n in different), *unknown],
         )
 
 
