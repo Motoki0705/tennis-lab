@@ -1,122 +1,93 @@
 % !TeX root = ../main.tex
 \section{提案手法}\label{sec:method}
 
-生成器は、校正済みの1視点の映像と2次元観測から選手と球の3次元系列を生成する（図\ref{fig:method-overview}）。
+\subsection{入力とコート座標系での出力}
+図\ref{fig:method-overview}に推論の流れを示す。固定カメラのRGB映像 $I$、その内部行列 $K$ とコートからカメラへの剛体変換 $(R,\mathbf t)$、試合形式から得た各側の選手数を用いる。
+校正はあらかじめ行い、映像を $768\times448$ 画素、30\,Hzに揃えて内部行列も変換する。
+ネット中央の真下を原点とし、コート幅方向を $X$、長辺方向を $Y$、鉛直上向きを $Z$ とする。手前側が $Y<0$ となるように座標を揃える。長さの単位はmとする。
 
-\subsection{コート座標系におけるシーン表現}\label{subsec:method-state}
-ネット中央直下を原点とし、幅方向を$X$、長辺方向を$Y$、鉛直上向きを$Z$とする。距離はメートルで表す。
-カメラが$Y>0$側にあれば鉛直軸周りに$180^\circ$回転し、手前を$Y<0$に揃える。
-
-30\,Hzの入力映像のフレーム数を$T$とする。各時刻$k=0,\ldots,T-1$で、球の位置$\mathbf b_k$と各選手$i$の骨盤位置$\mathbf p_{ki}$、
-全身の向き$\mathbf r_{ki}$、身体21関節の相対回転$\boldsymbol\theta_{ki}$を生成する。
-\begin{equation}
- \mathcal X=\left(\{\mathbf b_k\}_{k},\
- \{(\mathbf p_{ki},\mathbf r_{ki},\boldsymbol\theta_{ki})\}_{k,i},\
- \{(\boldsymbol\beta_i,a_i)\}_{i}\right).
- \label{eq:method-scene}
-\end{equation}
-人体にはSMPL\cite{smpl}を拡張したSMPL-X\cite{smplx}の身体部分を用いる。
-各回転を回転行列の先頭2行で表し、体型$\boldsymbol\beta_i\in\mathbb R^{10}$と配置倍率$a_i$は全時刻で共有する。
-各側の2人は最初に両者が映ったときの$X$座標順に固定し、シングルスの空き枠は自己注意の参照先と損失から除く。
-
-図\ref{fig:rally}と図\ref{fig:method-overview}は、検証用クリップ033のカメラ1の映像を用いた例である。
-学習シード42、生成シード0で推定した。図\ref{fig:method-overview}の下段では、選手1の打球時のフレーム（$k=125$）を固定した。
-生成時刻$s$が進むにつれて、上体の傾きや足の開きが変化する。
+フレーム数を $T$、選手数を $P$ とする。本研究で扱うのはシングルスとダブルス（$P=2,4$）である。メタデータから手前と奥の有効な選手枠を定め、空き枠のトークンは作らない。ダブルスの教師では、同じ側の2人に初めて同時に姿勢が得られた時刻の $X$ 座標順で枠を割り当て、以後は交差しても固定する。映像からの人数推定は評価に含めない。
+各映像時刻 $k$ について、球の位置 $\mathbf b_k$ と、選手 $i$ の骨盤位置、全身の向き、身体21関節の相対回転を出力する。回転は各6次元で表す。人体にはSMPL-X\cite{smplx}の身体部分を用いる。体型10成分と配置倍率は選手ごとに全時刻で共有する。
 
 \input{figures/method_overview}
 
-\subsection{映像と2次元観測の統合}\label{subsec:method-condition}
-$768\times448$画素の映像から、重みを固定したV-JEPA 2.1 ViT-G/16\cite{vjepa}で
-2フレームごとに$28\times48$点の特徴を抽出する。64フレームの窓を32フレームずつ動かし、
-中央部分をつないで両端を補う。同じ映像から選手の17関節と球の正規化画像座標、検出得点、有効フラグを得る。
-
-球にはカメラ中心$\mathbf C$と検出画素$(u_k,v_k)$を通る単位視線$\mathbf d_k$も与える。
-内部行列を$K$、コートからカメラへの回転と並進を$R,\mathbf t$とすると、
-\begin{equation}
- \mathbf C=-R^\top\mathbf t,\qquad
- \mathbf d_k=\frac{R^\top K^{-1}(u_k,v_k,1)^\top}
-                   {\|R^\top K^{-1}(u_k,v_k,1)^\top\|_2}.
- \label{eq:method-ray}
-\end{equation}
-検出点を通る視線上の球の位置は$\mathbf C+\lambda_k\mathbf d_k$と書ける。距離$\lambda_k$は未知である。
-未検出時は方向をゼロとし、中心は残す。
-
-\paragraph{トークン化。}
-幅を$D=384$に揃え、各時刻の球（3成分）と選手（1人135成分）をそれぞれ1個の動的トークンに変換する。
-選手には17関節の座標・得点・有効フラグをまとめた68成分の射影を加える。
-球には検出の4成分と視線の6成分を別々に射影して加える。体型と配置倍率（1人11成分）は各選手に1個の静的トークンとする。
-
-% 図2の前に説明の冒頭だけが残るのを防ぐ。
-\Needspace{4\baselineskip}
-\paragraph{映像の参照と速度の出力。}
-交差注意では、動的トークンからクエリ$\mathbf Q$を、対応する映像格子の$28\times48=1344$点からキー$\mathbf K$とバリュー$\mathbf V$を作る。
-同じ格子を参照する2時刻は、クエリの入力に加える時間差の埋め込みで区別する。
-続く双方向自己注意は静的属性も含めた全$5T+4$トークンを統合し、球が隠れた時刻にも前後の動きを利用する。
-6層を通した後、各トークンを正規化し、枠ごとの線形層で元の次元に戻して生成過程の速度を得る。
-
-\subsection{条件付きFlow Matchingと再投影残差}\label{subsec:method-fm}
-式\eqref{eq:method-scene}を学習集合の統計量で標準化した系列を$\mathbf x$、標準正規雑音を$\boldsymbol\epsilon$とする。
-生成時刻$s$は映像時刻と独立にクリップ全体で共有する。
-単眼観測$c$と再投影残差に基づく入力$r$を条件に、目標速度$\mathbf v^\ast$を学習する。
+\subsection{クリップ全体の同時生成}
+出力を群ごとに学習集合の統計で標準化した系列を $\mathbf x$ とする。
+Flow Matching\cite{fm}で独立な標準正規雑音 $\boldsymbol\epsilon$ と $\mathbf x$ を結ぶ速度場を学習する。
+生成時刻 $s$ は映像時刻 $k$ と独立で、全時刻・全選手・球に共通である。
 \begin{align}
- \mathbf z_s &=(1-s)\boldsymbol\epsilon+s\mathbf x,
- &\mathbf v^\ast&=\mathbf x-\boldsymbol\epsilon, \label{eq:method-path}\\
- \widehat{\mathbf v}&=v_\theta(\mathbf z_s,s,c,r),
- &\widehat{\mathbf x}_s&=\mathbf z_s+(1-s)\widehat{\mathbf v}.
- \label{eq:method-estimate}
+ \mathbf z_s &=(1-s)\boldsymbol\epsilon+s\mathbf x,&
+ \mathbf v^\star &=\mathbf x-\boldsymbol\epsilon .\label{eq:path}
 \end{align}
-学習時は確率$1/4$で$s=0$、それ以外は$[0,1]$から一様に選ぶ。
+生成器の予測速度を $\widehat{\mathbf v}_s$ とする。
+$N$ 歩の生成において第 $j$ 歩の開始時刻を $s=(j-1)/N$ とし、以下の二つの状態を求める。
+\begin{align}
+ \widehat{\mathbf x}_{1|s}&=\mathbf z_s+(1-s)\widehat{\mathbf v}_s,
+   \label{eq:terminal}\\
+ \mathbf z_{s+1/N}&=\mathbf z_s+\widehat{\mathbf v}_s/N .
+   \label{eq:euler}
+\end{align}
+式\eqref{eq:terminal}は現在の速度から見積もった生成終端の全系列である。投影と描画にはこの推定を元の尺度に戻して使う。
+式\eqref{eq:euler}は次の歩へ進むEuler更新である。最後の更新で得た $\mathbf z_1$ を逆標準化し、平滑化や位置補正を加えず出力する。
 
-\paragraph{残差の再入力。}
-終端推定$\widehat{\mathbf x}_s$を元の尺度に戻し、球と各選手の左右の肩、肘、手首、股関節、膝、足首の位置を求める。
-時刻$k$の点$j$の推定位置$\widehat{\mathbf X}_{kj}$をカメラ$\pi$で投影し、検出点$\mathbf u_{kj}$との差を取る。
+\subsection{映像特徴とシーンのトークン化}
+凍結したV-JEPA 2.1 ViT-B/16\cite{vjepa}を $E$ とする。
+32フレームの窓を24フレームずつ移動して元映像を符号化し、重複部分を調整してつなぐ。
+得られる特徴 $F=E(I)$ の形状は
+$\lceil T/2\rceil\times28\times48\times768$ である。2時刻に1枚の格子を共有するため、格子内の先頭・後続を区別する埋め込みを与える。窓は映像特徴の抽出にのみ用い、生成器はクリップ全長を一度に扱う。
+
+球3成分と選手1人135成分を時刻ごとに、静的属性11成分を選手ごとに線形射影する。
+計 $(P+1)T+P$ 個のトークンに種類と、選手ならコートの側・同じ側での枠の埋め込みを加える。入出力射影の重みは選手間で共有する。
+
+Transformerは幅768、6層、12ヘッドとする。各層で動的トークンが対応する映像格子の1,344点を交差注意で参照し、必要な歩と層で再描画映像にも交差注意を適用する。
+続く双方向自己注意が静的属性を含む全トークンを結び、中間幅2,048のSwiGLUで変換する。
+生成時刻に応じてRMS正規化後の特徴と残差経路のゲートを変調する。ゲートはゼロで初期化する。ヘッドごとにQueryとKeyをRMS正規化し、自己注意では映像時刻を回転位置埋め込みで表す。最後に種類ごとの線形層で各成分の速度を得る。
+
+\subsection{幾何と映像による二つのフィードバック}
+\paragraph{投影点を使った参照位置の更新。}
+第2歩以降では、直前の終端推定から順運動学（FK）で求めた各選手の22関節と球を、入力カメラに投影する。
+3次元点 $\mathbf X$ のカメラ深度を $d$、画素座標を $(u,v)$ とすると、
 \begin{equation}
- \mathbf e_{kj}=\operatorname{clip}_{[-4,4]}
- \left(\frac{\pi(\widehat{\mathbf X}_{kj})-\mathbf u_{kj}}{32\ \mathrm{px}}\right).
- \label{eq:method-feedback}
+ d[u,v,1]^\top=K(R\mathbf X+\mathbf t).
+ \label{eq:projection}
 \end{equation}
-初回、未検出、奥行きが非正の場合は残差をゼロとする。有効性を示すフラグと残差を線形射影して対応トークンに加える。
-学習時は確率$1/2$で同じ$(\mathbf z_s,s)$を先に一度推定し、勾配を止めて残差を作る。
-推論時は雑音からEuler法で16回更新し、2回目から直前の推定の残差を用いる。
+各点の特徴は画像内の位置2成分、対数深度 $\log(d/10)$、直前の歩の投影点から最後の描画時の投影点を引いた変位2成分、位置と変位の有効性2成分の計7成分とする。
+深度が0.1\,m以下、または画面の各辺から画像1枚分を超えて外れた投影は無効とする。
 
-\paragraph{疑似教師による学習。}
-球、骨盤、全身の向き、関節回転、静的属性の各群$g$について、有効成分の平均を$\langle\cdot\rangle_g$とする。
+生成時刻が $[0,1/4)$、$[1/4,1/2)$、$[1/2,3/4)$ のとき、各点の位置をそれぞれ32、16、8画素幅のセル中心に丸める。$s\geq 3/4$ では連続値を使う。いずれも画像幅と高さで正規化する。
+変位は量子化前の座標差を32画素で割る。初回の描画までは変位が無効であり、描画直後は有効な点の変位がゼロになる。
+この差は二つの自己予測の間で定義し、外部の検出点を必要としない。
+
+球の7成分、各選手の $22\times7$ 成分を別々のMLPに通す。
+得た特徴を元映像と再描画映像の交差注意で、対応する動的トークンのQuery射影前に加える。注意スコアへの位置バイアスは加えない。校正値そのものをトークン化する経路も持たない。
+
+\paragraph{身体と球の再描画。}
+指定した歩では、同じ終端推定を同じカメラで描画する。
+元映像に身体メッシュを選手枠ごとの色で不透明度35\%で重ね、球を半径6〜8画素のマゼンタの輪で示す。
+身体の重なりは手前を優先し、輪の内側は塗らない。毎回元映像から作り直し、再符号化した特徴 $\widetilde F$ と元の特徴との差を用いる。
 \begin{equation}
- \begin{split}
- \mathcal L_{\mathrm{3D}}&=
- \sum_g w_g\big\langle(\widehat{\mathbf v}-\mathbf v^\ast)^2\big\rangle_g \\
- &\quad +0.5\left(\mathcal P_{\mathrm{ball}}+\mathcal P_{\mathrm{pelvis}}\right)
- +40\,\mathcal L_{\mathrm{FK}}.
- \end{split}
- \label{eq:method-supervised}
+ D=\operatorname{RMSNorm}\!\left(W_d[\widetilde F\,;\,\widetilde F-F]+\mathbf a_d\right)+E_{\mathrm{pos}}
+ \label{eq:draw}
 \end{equation}
-$w_g$は静的属性で0.1、他は1とする。$\mathcal P$は推定点と疑似教師の投影差を32画素で割った値のHuber損失（閾値1）、
-$\mathcal L_{\mathrm{FK}}$は順運動学で得た骨盤相対の22関節の座標に対するHuber損失（閾値0.10\,m）である。
-1更新に1視点の1クリップを使い、AdamWで3万回学習する。
-学習率は最初の1,000回で$2\times10^{-4}$まで上げ、余弦減衰で0にする。推論には重みの指数移動平均（減衰率0.999）を使う。
 
-\paragraph{生成後の補正。}\label{subsec:method-inference}
-選手の動作を平滑化し、骨盤と関節を2次元骨格に合わせる。補正後の骨盤の水平位置と、足首の逆投影から回帰した位置を平均する。
-球は元画像で再検出し、投影点から32画素以内の検出に合わせて視線を修正する。
-軌道の急変からバウンドを除いた打点候補では、手首に近い視線上の位置へ球を寄せ、打点間の補正量を線形補間する。
+ここで $E_{\mathrm{pos}}$ は格子の位置埋め込みである。$D$ から得たKeyとValueを、直後の1歩だけ、第2・4・6層の独立した交差注意で読む。元映像のKeyとValueは全歩で再利用する。
 
-\subsection{Web映像による学習の拡張}\label{subsec:method-web}
-Web映像では$s=0$で残差を使わずに推定し、球と四肢12点の投影を2次元観測と照合する。
-各群のHuber損失$\mathcal D_g$は有効点の信頼度で重み付けして平均する。3次元教師とWeb映像のいずれの投影損失でも、推定した奥行きが0.1\,m未満の点は除く。
-再投影だけでは視線上の移動を制約できないため、球中心と足首の高さ$z$（m）に下限を設ける。
-\begin{equation}
- \begin{split}
- \mathcal L_{\mathrm{Web}}&=\tfrac12\left(\mathcal D_{\mathrm{ball}}+\mathcal D_{\mathrm{limb}}\right)\\
- &\quad+\tfrac{\gamma}{2}\Big(
- \big\langle[0.033-z_{\mathrm{ball}}]_+\big\rangle\\
- &\qquad\quad+\big\langle[0.045-z_{\mathrm{ankle}}]_+\big\rangle\Big).
- \end{split}
- \label{eq:method-web}
-\end{equation}
-$[a]_+=\max(a,0)$とし、$\gamma=0$と$0.38\,\mathrm{m}^{-1}$を試した。
-試合映像での3更新につきWeb映像で1回、投影と順運動学を通じて損失を逆伝播する。
+\subsection{初回と修正後の予測を学ぶ}
+1更新で単眼例1本を使い、生成時刻と雑音を独立に4組引く。4組で元映像の特徴を共有する。各組は確率25\%で $s=0$ とし、初回予測だけを行う。残りでは一様分布と、標準正規乱数をシグモイドに通した分布を等確率で選び、 $s$ を引く。
+このうち80\%で投影点を、20\%で投影点と再描画特徴を戻す。全体での割合は順に25、60、15\%となる。
 
-\paragraph{強化学習による拡張案（未実施）。}
-打球時刻の一致など微分しにくい基準も扱うため、Group Relative Policy Optimization（GRPO）\cite{grpo}を検討する。
-Flow-GRPO\cite{flowgrpo}に倣い、生成過程を確率化して同じ映像から複数の系列を生成する。再投影の一致、打球時刻、球の運動や選手の接地の妥当性を
-報酬として群内で標準化し、学習前の方策からの乖離を抑えながら相対評価の高い系列の生成確率を上げる。
+修正予測では初回と同じ重み、状態 $\mathbf z_s$、生成時刻 $s$ を使う。初回の終端推定から投影・描画へ渡す箇所で勾配を止める。初回の予測自体にも損失を与え、幾何特徴や再描画特徴の射影層も学習する。
+投影だけの組で過去の描画に対応する点が必要な場合は、同じ教師と雑音から直近の描画歩の開始状態を作り、勾配なしで参照点を別に推定する。教師そのものを映像に描いて条件に使うことはない。
+推論では一つ前の歩の予測を使うため、途中の誤差が次の歩に伝わり得る。
+
+\input{figures/observation}
+図\ref{fig:train}の各予測の損失を次式とする。
+\begin{align}
+ \mathcal L={}&\sum_g w_g
+ \langle(\widehat{\mathbf v}_s-\mathbf v^\star)^2\rangle_g \notag\\
+ &+0.5(\mathcal P_{\mathrm{ball}}+\mathcal P_{\mathrm{pelvis}})
+   +40\mathcal L_{\mathrm{FK}}. \label{eq:loss}
+\end{align}
+$\langle\cdot\rangle_g$ は群ごとの有効成分の平均である。球、骨盤、全身の向き、身体姿勢の重みを各1、体型・倍率をまとめた静的属性の重みを0.1とする。
+$\mathcal P$ は終端推定と疑似教師の投影位置の差を32画素で割ったHuber損失（閾値1）、$\mathcal L_{\mathrm{FK}}$ は骨盤相対22関節の座標に対するHuber損失（閾値0.10\,m）である。
+修正を行う組では初回と修正後の損失を半分ずつ足し、修正を行わない組では初回損失を使う。4組の平均で重みを更新する。再描画を使う組が一つもない更新では、再描画専用のパラメータとその最適化状態を保持する。

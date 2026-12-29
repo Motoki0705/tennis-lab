@@ -1,20 +1,28 @@
 % !TeX root = ../main.tex
-% E029:120--146,150--154. Baseline = E013/E015 (43), comb, comb-web. post2 uses a1024.
-\begin{table}[htbp]
-  \centering
-  \caption{同一試合の検証クリップにおける3次元誤差。球と骨盤はm、MPJPEはmm。}
-  \label{tab:results-match}
-  \small
-  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
-    \toprule
-    & \multicolumn{3}{c}{後処理前} & \multicolumn{3}{c}{後処理後} \\
-    \cmidrule(lr){2-4}\cmidrule(l){5-7}
-    学習条件 & 球 & 骨盤 & MPJPE & 球 & 骨盤 & MPJPE \\
-    \midrule
-    基準モデル             & 1.191 & 0.438 & 90.98 & 0.991 & 0.325 & 80.05 \\
-    視線＋関節損失         & 1.138 & 0.440 & 88.63 & 0.980 & 0.322 & 78.90 \\
-    \begin{tabular}{@{}l@{}}視線＋関節損失\\＋Web併用\end{tabular}
-                           & 1.206 & 0.432 & 88.86 & 1.028 & 0.319 & 78.89 \\
-    \bottomrule
-  \end{tabular*}
+% 実測が届くまで結果は空欄。各欄は平均とクリップ単位95%区間。
+\begin{table}[!htb]
+\centering\small
+\caption{試合001の開発検証。数値欄は評価待ち。}
+\label{tab:results-dev}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrccc@{}}
+\toprule
+対象 & 本数 & 視点 & 球 (m) & 骨盤 (m) & MPJPE (mm)\\
+\midrule
+開発用 &11&44& & & \\
+\bottomrule
+\end{tabular*}
+\end{table}
+\begin{table}[!htb]
+\centering\small
+\caption{試合006の検証。前半と追加分は全体の内訳。数値欄は評価待ち。}
+\label{tab:results-held}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrccc@{}}
+\toprule
+対象 & 本数 & 視点 & 球 (m) & 骨盤 (m) & MPJPE (mm)\\
+\midrule
+全体 &37&111& & & \\
+前半 &23&69& & & \\
+追加分 &14&42& & & \\
+\bottomrule
+\end{tabular*}
 \end{table}

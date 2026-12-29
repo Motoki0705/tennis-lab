@@ -2,7 +2,7 @@
 \documentclass[a4paper,9pt,twocolumn]{ltjsarticle}
 \input{preamble}
 
-\newcommand{\papertitle}{多視点疑似教師を用いた単眼テニス映像からの%
+\newcommand{\papertitle}{再投影と再描画を用いた単眼テニス映像からの%
   \texorpdfstring{\\}{}選手の全身動作とボール軌道の同時3次元復元}
 \hypersetup{pdftitle={\papertitle}}
 \title{\papertitle}
@@ -12,12 +12,11 @@
 \begin{document}
 \twocolumn[{
   {\centering\headfont\fontsize{17}{23}\selectfont\papertitle\par}
-  \vspace{10pt}
+  \vspace{9pt}
   \input{chapters/01_abstract}
   \input{figures/rally}
-  \vspace{10pt}
+  \vspace{8pt}
 }]
-
 \input{chapters/02_introduction}
 \input{chapters/03_related_work}
 \input{chapters/04_method}
@@ -25,9 +24,8 @@
 \input{chapters/06_results}
 \input{chapters/07_ablation}
 \input{chapters/08_conclusion}
-
 \appendix
 \input{appendix/index}
-
+\clearpage
 \input{references}
 \end{document}
