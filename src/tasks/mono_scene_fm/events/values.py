@@ -11,14 +11,15 @@ from __future__ import annotations
 import argparse
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from itertools import product
+from itertools import groupby, product
 from pathlib import Path
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 import torch
+from numpy.typing import NDArray
 from scipy.special import erf
 
 from src.tennis_scene.analytics.ingest.input_files import FileRef, file_sha256
@@ -90,6 +91,20 @@ def between(rows: pd.DataFrame, column: str, draws: int = 10_000) -> list[float]
         )
     apart = medians[0] - medians[1]
     return [float(np.percentile(apart, p)) for p in (2.5, 97.5)]
+
+
+def per_ball(rows: pd.DataFrame, value: Callable[[pd.DataFrame], object]) -> Row:
+    """What the value would be if soft and hard balls had their own."""
+    return {str(ball): value(own) for ball, own in rows.groupby("ball")}
+
+
+def rebounds(fast: pd.DataFrame) -> tuple[float, float]:
+    return outward(float(fast.up.quantile(0.05)), float(fast.up.quantile(0.95)), 0.05)
+
+
+def turning(fast: pd.DataFrame) -> pd.Series:
+    """How far a bounce is from the usual one, in m/s."""
+    return fast.vz_after + fast.up.median() * fast.vz_before
 
 
 # Condition D
@@ -270,12 +285,18 @@ def velocity_noise(paths: Sequence[tuple[int, Vector]], lag: int) -> Vector:
     return every
 
 
-def usable_moves(clips: Sequence[Clip], lag: int, clear: float) -> int:
-    count = 0
-    for c in clips:
-        free = np.where(c.moving & (c.near >= clear - 1e-4), c.flight, -1)
-        count += int(((free[lag:] == free[:-lag]) & (free[lag:] >= 0)).sum())
-    return count
+def moves(clip: Clip, lag: int, clear: float) -> NDArray[np.int64]:
+    """The flight of every difference that the loss of the velocity takes."""
+    free = np.where(clip.moving & (clip.near >= clear - 1e-4), clip.flight, -1)
+    found: NDArray[np.int64] = free[lag:][
+        (free[lag:] == free[:-lag]) & (free[lag:] >= 0)
+    ]
+    return found
+
+
+def moving_flights(clip: Clip, lag: int, clear: float) -> Mask:
+    found: Mask = np.isin(np.arange(len(clip.known.flights)), moves(clip, lag, clear))
+    return found
 
 
 def main() -> None:
@@ -331,6 +352,7 @@ def main() -> None:
         by_ball={b: describe(g.drag_drag) for b, g in flown.groupby("ball")},
         by_match={m: describe(g.drag_drag) for m, g in flown.groupby("match")},
         hard_minus_soft=between(flown, "drag_drag"),
+        own_values=per_ball(flown, lambda g: digits(float(g.drag_drag.median()))),
         rms_m={m: describe(flown[f"rms_{m}_m"]) for m in ("gravity", "drag", "spin")},
     )
     cfg = with_values(cfg, drag=drag)
@@ -435,15 +457,15 @@ def main() -> None:
     value("clear", clear, physics.clear, bins=bins, tried=tried_clears)
     value("stride", stride, physics.stride, strides=strides)
     noise = {lag: velocity_noise(paths, lag) for lag in (1, 2, 3)}
-    moves = {lag: usable_moves(clips, lag, clear) for lag in (1, 2, 3)}
-    lags = choose_lags(noise, moves)
+    times = {lag: sum(len(moves(c, lag, clear)) for c in clips) for lag in (1, 2, 3)}
+    lags = choose_lags(noise, times)
     value(
         "lags",
         lags,
         physics.lags,
         noise_mps={k: describe(np.abs(v)) for k, v in noise.items()},
         p68_mps={k: float(np.percentile(np.abs(v), 68)) for k, v in noise.items()},
-        times=moves,
+        times=times,
     )
     bounces = both[both.kind == "bounce"]
     middle = {m: float(g.height_m.median()) for m, g in bounces.groupby("match")}
@@ -457,10 +479,12 @@ def main() -> None:
         physics.radius,
         height_m=describe(bounces.height_m),
         by_match_median=middle,
+        hard_minus_soft=between(bounces, "height_m"),
+        own_values=per_ball(bounces, lambda g: digits(float(g.height_m.median()))),
     )
     fast = bounces[bounces.vz_before <= -2]
-    up = -fast.vz_after / fast.vz_before
-    rebound = fast.assign(up=up)
+    fast = fast.assign(up=-fast.vz_after / fast.vz_before)
+    up = fast.up
     across = np.hypot(fast.vx_after, fast.vy_after) / np.hypot(
         fast.vx_before, fast.vy_before
     )
@@ -470,12 +494,13 @@ def main() -> None:
     }
     value(
         "restitution",
-        outward(float(up.quantile(0.05)), float(up.quantile(0.95)), 0.05),
+        rebounds(fast),
         physics.restitution,
         all=describe(up),
-        by_ball={b: describe(g.up) for b, g in rebound.groupby("ball")},
-        by_match={m: describe(g.up) for m, g in rebound.groupby("match")},
-        hard_minus_soft=between(rebound, "up"),
+        by_ball={b: describe(g.up) for b, g in fast.groupby("ball")},
+        by_match={m: describe(g.up) for m, g in fast.groupby("match")},
+        hard_minus_soft=between(fast, "up"),
+        own_values=per_ball(fast, rebounds),
         slow_left_out=int(len(bounces) - len(fast)),
         speed_across=describe(across),
         spread_across=kept,
@@ -489,6 +514,10 @@ def main() -> None:
         physics.floor_allowance,
         height_m=describe(low),
         below_radius=float((low < radius).mean()),
+        by_match={
+            m: describe(np.concatenate([_beside_bounces(c) for c in own]))
+            for m, own in groupby(clips, key=lambda c: str(c.row["match"]))
+        },
         all_play=describe(np.concatenate([c.ball[c.direct, 2] for c in clips])),
     )
 
@@ -507,13 +536,37 @@ def main() -> None:
         "height_scale",
         scale_of(bounces.height_m.to_numpy() - radius),
         physics.height_scale,
+        own_values=per_ball(
+            bounces, lambda g: scale_of(g.height_m.to_numpy() - radius)
+        ),
     )
-    turn = fast.vz_after + float(up.median()) * fast.vz_before
     value(
         "bounce_scale",
-        scale_of(turn.to_numpy()),
+        scale_of(turning(fast).to_numpy()),
         physics.bounce_scale,
-        mps=describe(turn),
+        mps=describe(turning(fast)),
+        own_values=per_ball(fast, lambda g: scale_of(turning(g).to_numpy())),
+    )
+    lengths = np.array([b - a for c in clips for a, b in c.known.flights])
+    empty = {
+        f"velocity_{lag}": ~np.concatenate(
+            [moving_flights(c, lag, clear) for c in clips]
+        )
+        for lag in lags
+    }
+    free = d["near"] >= clear - 1e-4
+    numbers = [
+        1000 * i + j for i, c in enumerate(clips) for j in range(len(c.known.flights))
+    ]
+    empty["dynamics"] = ~np.isin(numbers, np.unique(d["flight"][free]))
+    for name, none in empty.items():
+        print(name, "gets nothing from", int(none.sum()), "of", len(none), "flights")
+    value(
+        "shortest_flight",
+        None,
+        None,
+        seconds=describe(lengths),
+        without={k: describe(lengths[v]) for k, v in empty.items()},
     )
     joined = {k: describe(g.gap_m) for k, g in both.groupby("kind")}
     value(
