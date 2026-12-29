@@ -16,12 +16,13 @@
 ## イベント表
 
 ```bash
-.venv/bin/python -m src.tasks.mono_scene_fm.events.table --inputs "$INPUTS" --teacher "$TEACHER" --looks "$OUT/looks/v2" \
-  --match001 data/tennis_multiview/matches/match_001/ai_annotation/ball_events --imports "$IMPORTS" --output "$OUT/table/v1/allmatch-events-v1.json"
+.venv/bin/python -m src.tasks.mono_scene_fm.events.table --inputs "$INPUTS" --teacher "$TEACHER" --looks "$OUT/looks/v3" \
+  --match001 data/tennis_multiview/matches/match_001/ai_annotation/ball_events --imports "$IMPORTS" --output "$OUT/table/v2/allmatch-events-v1.json"
 ```
 
-`issue-4891-events/table/v1/allmatch-events-v1.json`、SHA-256 `36fdc34624460aa7098802012b3b4155410952d87489529ec49370f5772a7e87`。
-train 174 クリップ（打球 865・バウンド 713・ネット 79、飛行 1,436、確認済み 1,389 秒）と、
+`issue-4891-events/table/v2/allmatch-events-v1.json`、SHA-256 `f0f295e6f80f69f4ff25e06e8336000b6ea6ef242b3d399994cd57169866121f`。
+`table/v1/`（`36fdc346…`）は、[記録した側が迷った接触](#迷いのあった接触)を見直す前の物。
+train 174 クリップ（打球 864・バウンド 713・ネット 79、飛行 1,435、確認済み 1,389 秒）と、
 val 48 クリップ（001 の 11 本と 006 の 37 本。打球 177・バウンド 141・ネット 18）。
 
 時刻は全部 cam0 の元のコマ（60000/1001 Hz、小数）。クリップごとに次を持つ。
@@ -38,7 +39,7 @@ val 48 クリップ（001 の 11 本と 006 の 37 本。打球 177・バウン�
 | 接触の項目 | 意味 |
 |---|---|
 | `frame_sigma` | 時刻の不確かさ（コマ）。映像で読んだ物は、読んだ幅 ÷ √3（下限 0.2）。記録のままの物は、その試合で2人目が読んだ時刻との差の RMS（0.41〜0.73） |
-| `confidence` | `high`: 記録と映像の読みが2コマ以内で一致。`medium`: どちらか1つだけ、または食い違いを見直して決めた物。`low`: 記録した側が迷った物 |
+| `confidence` | `high`: 記録と映像の読みが2コマ以内で一致。`medium`: どちらか1つだけ、または食い違いを見直して決めた物。`low`: 記録した側が迷い、まだ見直していない物。いまは 0 件 |
 | `evidence` | 判定の札、`settled`（突き合わせの後に見直した）、`record`（記録のまま） |
 | `source` | 全部 `ai`。計算だけの接触は、全部を映像で読み直した。`recorded_as` が元の出所 |
 | `side`・`hitter` | cam0 から見た側と、cam0 の選手枠。反対側のカメラと左右反転は、読む側で直す |
@@ -94,10 +95,10 @@ $LOOKS keep --lines lines.txt --output "$OUT/judged.jsonl"
 
 2026-12-29 の判定。規則の答え・既存の判定・記録の時刻と突き合わせる前に固定した。
 
-| ファイル（`issue-4891-events/looks/v2/`） | 中身 | SHA-256 |
+| ファイル（`issue-4891-events/looks/v3/`） | 中身 | SHA-256 |
 |---|---|---|
-| `tasks.json` | 接触 788 件、打球者 309 件 | `8597a60d80e9672c3359f6ae8307f739798233a46635958763e4caa38488d761` |
-| `judged.jsonl` | 1回目の判定。全部の札 | `f003fa76b9181ef02f6ab027150c29a12d7a5ab96c0a3f5a585e97eff4a081d2` |
+| `tasks.json` | 接触 812 件（後の 24 件は[迷いのあった接触](#迷いのあった接触)）、打球者 309 件 | `13287e74e9599badb7af78d513b4418d641c889b8c0633502f17d4cf29b4b859` |
+| `judged.jsonl` | 1回目の判定。全部の札 | `69d233052444a95d66a9c6bb80721cff57d2aa019dc2fb814f6710da8ed868a7` |
 | `judged-2.jsonl` | 2回目の見直し 48 件（1回目で決まらなかった物・幅の広い物・手が不明だった物）。拡大した3視点で読み、理由つき | `d8e8fe3a26394b0b8afa44a249107f867e8bf0c670e6ddf0719d138a6dbf3bb4` |
 
 2回とも決まらなかったのは `T134`（match_001-clip_029、球が画面の外へ出る）だけ。
@@ -123,7 +124,14 @@ $LOOKS keep --lines lines.txt --output "$OUT/judged.jsonl"
 
 | ファイル | 中身 | SHA-256 |
 |---|---|---|
-| `settled.jsonl` | 見直して決めた接触 37 行（うち「見たが接触なし」9 行） | `006b01a611cb3e44f5b6c4ba239ed40beaed2b2357d595b67fe393fbfa3e32bc` |
+| `settled.jsonl` | 見直して決めた接触 37 行（うち、表に入れない物 10 行） | `9f665adaf224cd3d92f4a071e1519c59acc22747cfa900f4bcf8201c2d8fa3cf` |
 | `strokes.jsonl` | 順番だけでは決まらない打球の種類 16 行 | `4f6539096c7cb309ca529c2a74c370cc9cb3a77b7f1c5c2ffecfb70056e1c4e3` |
 | `players.jsonl` | 選手がラケットを持つ手 67 行 | `cb74b22d49b5895872e8290f2911ec386e5eb32080eafcf973bca3e1f9ed1e8d` |
-| `spans.jsonl` | 確認済みの区間の例外 14 行 | `1950911d3125c1139df155e11fcf20a68e20b18b8c819db4a3faa68944b56b44` |
+| `spans.jsonl` | 確認済みの区間の例外 15 行 | `bdb0d2128b20c6296a43a1acc5fc388eaee8e376ebf6fefe5911983b546c0e57` |
+
+### 迷いのあった接触
+
+記録した側が迷った 17 件を、迷いのない 8 件と混ぜて、拡大した3視点で読み直した。読み取りは、記録の時刻や迷いの有無と突き合わせる前に固定した（`looks/v3/doubtful/`）。
+
+- 16 件（train 15、val 1）は、記録と同じ種類で、差は 1.5 コマ以内。読んだ時刻に直して `high` にした。混ぜた 8 件の差は 0.6 コマ以内。
+- match_003-clip_004 の最後の接触（232 コマ）だけは、ラケットと床のどちらが先か決められない。教師から外し、`known` を 6 コマ手前の 226.5 で切った。

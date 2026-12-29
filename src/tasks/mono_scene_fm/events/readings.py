@@ -66,6 +66,8 @@ class Readings:
             )
             if row["id"] is None:
                 self.kinks.setdefault(row["clip"], []).append(found)
+            elif (row["clip"], row["id"]) in self.moments:
+                raise ValueError(f"{row['clip']}: two looks at {row['id']}")
             else:
                 self.moments[row["clip"], row["id"]] = found
         self.hits: dict[tuple[str, str], Hit] = {}

@@ -73,6 +73,15 @@ def test_no_tag_is_judged_twice_or_left_out(looks: Path) -> None:
         Readings(looks)
 
 
+def test_a_contact_has_one_look(looks: Path) -> None:
+    again = MOMENT | dict(tag="T001", why="doubtful")
+    save_json(dict(moments=[MOMENT, again], hitters=[]), looks / "tasks.json")
+    write(looks, "judged.jsonl", "T000 bounce 0 0.6", "T001 bounce 1 0.6")
+    (looks / "judged-2.jsonl").write_text("")
+    with pytest.raises(ValueError, match="two looks at e1"):
+        Readings(looks)
+
+
 def test_a_player_does_not_change_the_hand_within_a_clip(looks: Path) -> None:
     letter = letters("H000a", 4)[1]
     write(looks, "judged.jsonl", "T000 none", f"H000 {letter} right")
