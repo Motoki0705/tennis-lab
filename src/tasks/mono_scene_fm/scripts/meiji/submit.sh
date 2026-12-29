@@ -4,7 +4,17 @@ set -euo pipefail
 umask 077
 purpose=generate
 memory=192G
+later=()
+after=()
 gpu_mode=()
+run_id='^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$'
+# A training of selfcorrect/job.py: the parent holds the grids, and its child trains on them
+# beside it. They have their RAM within minutes, so LSF need not keep it for them for long.
+training() {
+    purpose=train; minutes=2880; script=e035_run.sh
+    gpu_mode=(--gpu-mode shared); later=(--mem-later 40G@90m)
+    args=(train "$1" ${prior:+--resume "$prior"})
+}
 if [[ ${2:-} =~ ^(e021|e027)$ ]]; then
     [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 == pilot ]] || exit 2
     [[ $# == 3 || -n $4 ]] || exit 2
@@ -79,21 +89,19 @@ elif [[ ${2:-} == e035 ]]; then
     # submit.sh plan|submit e035 train [RUN_ID to go on with] | evaluate RUN_ID | smoke
     [[ $1 =~ ^(plan|submit)$ ]] || exit 2
     if [[ $# == 4 ]]; then
-        [[ $3 =~ ^(train|evaluate)$ && $4 =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
+        [[ $3 =~ ^(train|evaluate)$ && $4 =~ $run_id ]] || exit 2
     else
         [[ $# == 3 && $3 != evaluate ]] || exit 2
     fi
     prior=
     case "$3" in
-        # The parent holds the grids, and its child trains on them beside it.
-        train) purpose=train; minutes=2880; memory=256G; gpu_mode=(--gpu-mode shared)
-            script=e035_run.sh; prior=${4:-}; args=(train ${prior:+--resume "$prior"}) ;;
+        train) memory=256G; prior=${4:-}; training e035-selfcorrect ;;
         # The same way with few views, in less than half an hour. The check keeps the
         # last half hour of a job free.
         smoke) minutes=90; memory=64G; gpu_mode=(--gpu-mode shared)
             script=e035_run.sh; args=(smoke) ;;
         evaluate) purpose=evaluate; minutes=600; memory=96G
-            script=e035_run.sh; args=(evaluate "$4") ;;
+            script=e035_run.sh; args=(evaluate e035-selfcorrect "$4" all) ;;
         timing) minutes=90; script=e035_timing.sh; args=(timing) ;;
         windows|film) minutes=20; script=e035_timing.sh; args=("$3") ;;
         vjepab) minutes=180; script=feature_env.sh; args=(all vjepab allmatch) ;;
@@ -101,6 +109,33 @@ elif [[ ${2:-} == e035 ]]; then
         *) exit 2 ;;
     esac
     experiment="e035-$3"
+elif [[ ${2:-} =~ ^e036-[ab]$ ]]; then
+    # submit.sh plan|submit e036-a|e036-b train MEMORY [--resume RUN_ID] [--after RUN_ID]
+    # submit.sh plan|submit e036-a|e036-b evaluate RUN_ID main|all [--after RUN_ID]
+    # MEMORY is that of the job while it takes the grids. More of it leaves fewer of them
+    # on the shared disk and changes nothing else. --after waits in LSF until that run has
+    # completed, and never starts if it fails.
+    [[ $1 =~ ^(plan|submit)$ && $# -ge 4 ]] || exit 2
+    options=("${@:5}")
+    if [[ $3 == evaluate ]]; then options=("${@:6}"); fi
+    prior=
+    while [[ ${#options[@]} -gt 0 ]]; do
+        [[ ${options[1]:-} =~ $run_id ]] || exit 2
+        case "${options[0]}" in
+            --resume) [[ $3 == train && -z $prior ]] || exit 2; prior=${options[1]} ;;
+            --after) [[ ${#after[@]} == 0 ]] || exit 2; after=(--after "${options[1]}") ;;
+            *) exit 2 ;;
+        esac
+        options=("${options[@]:2}")
+    done
+    case "$3" in
+        train) memory=$4; [[ $memory =~ ^(256|288)G$ ]] || exit 2; training "$2" ;;
+        evaluate) [[ $4 =~ $run_id && ${5:-} =~ ^(main|all)$ ]] || exit 2
+            purpose=evaluate; minutes=600; memory=96G
+            script=e035_run.sh; args=(evaluate "$2" "$4" "$5") ;;
+        *) exit 2 ;;
+    esac
+    experiment="$2-$3"
 elif [[ ${2:-} == match ]]; then
     # submit.sh plan|submit match people MATCH undecided-split
     # submit.sh plan|submit match drawn MATCH MODEL [undecided-split]
@@ -158,10 +193,10 @@ remote=.agents/skills/tennis-meiji-ia/scripts/remote
 commit=$(git rev-parse HEAD)
 resume=()
 if [[ -n $prior ]]; then
-    [[ $prior =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
+    [[ $prior =~ $run_id ]] || exit 2
     resume=(--resume-of "$prior")
 fi
-if [[ $experiment == e035-train && -n $prior ]]; then
+if [[ $purpose == train && -n $prior ]]; then
     # The job refuses the checkpoint of another commit. Better to know before it waits.
     record="$TENNIS_MEIJI_IA_ROOT/runs/$prior/record/status.json"
     if [[ -f $record ]]; then
@@ -178,8 +213,8 @@ fi
 # The gpu queue has one job slot per host. A job of more CPUs never starts.
 command=(bash "$remote/submit.sh"
     --session mono-fm-4891 --issue 4891 --provider codex --commit "$commit"
-    --cpus 1 --gpu-wait 15m --mem "$memory" --wall-minutes "$minutes" "${resume[@]}"
-    "${gpu_mode[@]}" --outputs "outputs/mono_scene_fm/$purpose/$experiment"
+    --cpus 1 --gpu-wait 15m --mem "$memory" "${later[@]}" --wall-minutes "$minutes" "${resume[@]}"
+    "${after[@]}" "${gpu_mode[@]}" --outputs "outputs/mono_scene_fm/$purpose/$experiment"
     -- bash "$remote/run_with_outputs.sh" bash "src/tasks/mono_scene_fm/scripts/meiji/$script" "${args[@]}")
 if [[ $1 == plan ]]; then
     printf '%q ' "${command[@]}"
@@ -189,6 +224,10 @@ fi
 [[ -z "$(git status --porcelain --untracked-files=no)" ]]
 if [[ $script == pilot.sh ]]; then
     bash "src/tasks/mono_scene_fm/scripts/meiji/$script" check "${args[@]:1}"
+fi
+if [[ ${#after[@]} -gt 0 ]]; then
+    # The GPU may be in use now, by the run before this one. LSF starts them in turn.
+    exec "${command[@]}"
 fi
 nvidia-smi
 jobs=$(bjobs -u all -q gpu -noheader -o 'jobid stat' 2>&1)

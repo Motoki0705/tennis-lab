@@ -11,7 +11,7 @@ The registered one also has the errors of the estimate of each of its steps.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
@@ -71,11 +71,12 @@ def run_sampler(
     sampler: Sampler,
     network: SceneNetwork,
     clip: Clip,
-    frames: Tensor,
+    times: int,
+    frames: Tensor | None,
     parts: Parts,
 ) -> tuple[Sample, Row]:
     """The seconds are those of the steps and their drawings: the features and the frames
-    of the video are on the GPU before them."""
+    of the video are on the GPU before them. Without a drawing there are no ``frames``."""
     device = clip.features.device
     cuda = device.type == "cuda"
     if cuda:
@@ -86,12 +87,12 @@ def run_sampler(
         network,
         parts.fk,
         clip,
-        len(frames),
+        times,
         SEED,
         sampler.steps,
         drawing_steps(sampler.steps, sampler.drawings),
         parts.redraw,
-        lambda: frames,
+        None if frames is None else lambda: frames,
     )
     # The scene is on the CPU, so the GPU has finished.
     row: Row = dict(seconds=time.monotonic() - start, calls=dict(found.calls))
@@ -147,6 +148,18 @@ def means(rows: Sequence[Row]) -> Row:
     return result
 
 
+def films_of(
+    examples: Sequence[Example], parts: Parts, visual: bool
+) -> Generator[Tensor | None]:
+    """The original frames of every view, or nothing where nothing is drawn."""
+    if not visual:
+        yield from [None] * len(examples)
+        return
+    order = [Step(i, i, False, []) for i in range(len(examples))]
+    with closing(parts.film([e.row for e in examples])(iter(order))) as films:
+        yield from films
+
+
 def generate(
     network: SceneNetwork,
     stats: Statistics,
@@ -166,14 +179,15 @@ def generate(
         places = {s: output / s.name / part for s in samplers}
         for place in places.values():
             (place / "predictions").mkdir(parents=True)
-        order = [Step(i, i, False, []) for i in range(len(examples))]
-        with closing(parts.film([e.row for e in examples])(iter(order))) as films:
+        with closing(films_of(examples, parts, network.cfg.visual)) as films:
             for e, frames in zip(examples, films, strict=True):
                 slots = e.player_slots or (True,) * 4
                 clip = clip_of(e.loaded(), stats, device)
                 truth = body(e.target())
                 for sampler in samplers:
-                    found, row = run_sampler(sampler, network, clip, frames, parts)
+                    found, row = run_sampler(
+                        sampler, network, clip, e.frames, frames, parts
+                    )
                     scene = scene_of(found.scene, stats, slots)
                     path = places[sampler] / f"predictions/{e.name}.npz"
                     np.savez(path, **scene.arrays())

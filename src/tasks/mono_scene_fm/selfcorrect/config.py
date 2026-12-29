@@ -1,9 +1,14 @@
-"""The settings of E035. Every size is in ``configs/e035.json``, none has a default."""
+"""The settings of E035, and of the conditions of E036 that are compared with it.
+
+Every size is in ``configs/e035.json``, none has a default. The file of a condition names
+the file that it starts ``from`` and holds only what differs. E035 itself is condition C.
+"""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -18,7 +23,12 @@ from ..configuration.flow import FeatureSpec
 
 NAME = "e035-selfcorrect"
 SMOKE = "e035-smoke"  # the same with few views and updates, see ``scope``
-PATH = Path(__file__).resolve().parents[1] / "configs/e035.json"
+CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+PATH = CONFIGS / "e035.json"
+CONDITIONS = {
+    NAME: PATH,
+    **{name: CONFIGS / f"{name}.json" for name in ("e036-a", "e036-b")},
+}
 
 Share = Annotated[float, Field(ge=0, lt=1)]
 
@@ -28,8 +38,12 @@ class Config(BaseModel):
         extra="forbid", frozen=True, strict=True, allow_inf_nan=False
     )
 
-    name: Literal["e035-selfcorrect", "e035-smoke"]
+    name: Literal["e035-selfcorrect", "e035-smoke", "e036-a", "e036-b"]
     seed: int
+    # The run whose draws of times, kinds and left out layers this one repeats.
+    draws_of: str
+    visual: bool  # estimates are drawn into the video and read again
+    difference: bool  # beside a drawing, what it changed. Else zeros of the same size
     features: FeatureSpec
     flipped: str  # the version with the features of the mirrored training views
 
@@ -71,6 +85,8 @@ class Config(BaseModel):
     validate_every: PositiveInt
 
     def model_post_init(self, _context: object) -> None:
+        if self.difference and not self.visual:
+            raise ValueError("The difference to a drawing needs the drawing")
         if self.width % self.heads or (self.width // self.heads) % 2:
             raise ValueError("RoPE needs heads of an even size")
         if self.width % 4 or self.features.channels % 4:
@@ -94,7 +110,30 @@ class Config(BaseModel):
             raise ValueError(f"{self.name}: set updates after the timing")
         return int(self.updates)
 
+    def record(self) -> dict[str, Any]:
+        """As every run writes its settings. E035 did not know what came after it, so
+        what is as in E035 is left out."""
+        later = without_conditions(self.name)
+        return {
+            key: value
+            for key, value in self.model_dump(mode="json").items()
+            if key not in later or value != later[key]
+        }
+
+
+def without_conditions(name: str) -> dict[str, Any]:
+    """The settings of E035 for everything that came after it."""
+    return dict(draws_of=name, visual=True, difference=True)
+
+
+def values_in(path: Path) -> dict[str, Any]:
+    values: dict[str, Any] = json.loads(path.read_bytes())
+    first = values.pop("from", None)
+    return values if first is None else values_in(path.parent / first) | values
+
 
 def load(path: Path = PATH) -> Config:
-    cfg: Config = Config.model_validate_json(path.read_bytes())
+    values = values_in(path)
+    text = json.dumps(without_conditions(values["name"]) | values)
+    cfg: Config = Config.model_validate_json(text)
     return cfg

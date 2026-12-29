@@ -37,6 +37,7 @@ from ..features.inputs import Row
 from ..training.data import Dataset, Example
 from ..training.disk import SharedDisk, reading
 from ..training.ending import publish
+from ..training.pinned import GB
 from ..training.placement import PreparedData, spawn_and_join
 from ..training.recovery import check_recovery
 from ..training.runner import (
@@ -119,13 +120,29 @@ def update_seconds(
     )
 
 
-def job_end() -> float:
-    """``time.time`` at which LSF ends this job, from the record of its supervisor."""
+def job_record() -> tuple[float, Row]:
+    """``time.time`` at the start of this job, and what it asked LSF for."""
     run = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"]).parent
     doc = json_object((run / "record/status.json").read_bytes(), "job")
     began = next(h["at"] for h in doc["history"] if h["state"] == "preflight")
-    minutes = doc["resources"]["wall_minutes"]
-    return datetime.fromisoformat(began).timestamp() + 60 * float(minutes)
+    return datetime.fromisoformat(began).timestamp(), doc["resources"]
+
+
+def job_end() -> float:
+    """``time.time`` at which LSF ends this job, from the record of its supervisor."""
+    began, resources = job_record()
+    return began + 60 * float(resources["wall_minutes"])
+
+
+def job_memory() -> tuple[int, float]:
+    """The bytes that LSF reserves for this job, and until when (``time.time``).
+
+    A GiB counts as a GB here. The rest is for what no plan knows of.
+    """
+    began, resources = job_record()
+    later = resources["memory_later"]
+    until = math.inf if later is None else began + 60 * float(later["after_minutes"])
+    return resources["memory_mb"] // 1024 * GB, until
 
 
 def hours_for_the_run(ends: float) -> float:

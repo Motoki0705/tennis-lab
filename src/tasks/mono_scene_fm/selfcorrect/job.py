@@ -1,4 +1,4 @@
-"""The jobs of E035: the training with the check before it, and the evaluation.
+"""The jobs of E035 and E036: the training with the check before it, and the evaluation.
 
 To train, this process reads the grids once and holds them for its children. The first
 child tries the real thing with a throwaway network, see ``allmatch.job``. The run starts
@@ -41,10 +41,11 @@ from ..allmatch.job import (
     check_first,
     checked,
     job_end,
+    job_memory,
     tell_stuck,
     time_the_run,
 )
-from ..allmatch.placement import place
+from ..allmatch.placement import HEADROOM, PLANNED, place
 from ..evaluation.body import Body
 from ..features import encoders
 from ..features.backbones import backbone
@@ -72,7 +73,7 @@ from ..training.recovery import (
 from ..training.runner import weights_finite
 from ..training.saving import LAST
 from ..training.usage import watch
-from .config import NAME, SMOKE, Config
+from .config import CONDITIONS, NAME, SMOKE, Config
 from .data import Grids
 from .geometry import Camera, PhysicalScene
 from .objective import Redraw
@@ -80,12 +81,11 @@ from .order import Step, steps
 from .reading import measure
 from .run import Parts, begin, finished, monitor, resumable, train, updates
 from .schedule import Draw
-from .scope import BUFFERS, compared, largest, scope_of
+from .scope import BUFFERS, Scope, compared, largest, scope_of
 from .score import generate
 from .stored import LIMIT, compare
 from .timing import USUAL, WORST, plan_of, players_of, work
 
-TRAINING = "e035-train"  # the directory of the output of such jobs, see ``submit.sh``
 # The largest update, with the encoder, the body, the frames and two grids beside it.
 GPU_FOR_THE_RUN = 72 * GB
 FILM_RAM = 4 * GB  # two views and a packed one, see ``redraw.film``
@@ -101,6 +101,11 @@ DRAWN = (
     "updates_with_drawing",
     "tensors_without_gradient",
 )
+
+
+def trained_in(name: str) -> str:
+    """The directory of the outputs of such trainings, see ``submit.sh``."""
+    return "e035-train" if name in (NAME, SMOKE) else f"{name}-train"
 
 
 def shared() -> Path:
@@ -128,30 +133,39 @@ def drawn_by(real: drawing.Redraw) -> Redraw:
     return redraw
 
 
-def open_parts(identity: Row, device: torch.device, disk: SharedDisk) -> Parts:
-    """``identity`` is that of the dataset, which names the frames."""
+def nothing_is_drawn(*_: Any, **__: Any) -> Tensor:
+    raise RuntimeError("This condition draws no estimate and encodes no frames")
+
+
+def open_parts(
+    identity: Row, device: torch.device, disk: SharedDisk, visual: bool = True
+) -> Parts:
+    """``identity`` is that of the dataset, which names the frames. Without ``visual``,
+    neither the encoder nor the renderer is loaded."""
     checkpoints = shared() / "ckpt"
-    config = backbone("vjepab")
-    encoder, _ = encoders.load(config, shared() / "qwen4-4891/cache")
-    bodies = Bodies(checkpoints).to(device)
-    faces, vertices = bodies.faces, len(bodies.model.v_template)
     frames = Frames(
         AllMatchInputs(versions() / "inputs"), shared_feature_directory(FRAMES)
     )
     if frames.identity() != identity["frames"]:
         raise ValueError("The frames are not those of the dataset")
+
+    def film(rows: Sequence[Row]) -> Film:
+        return Film(frames, rows, disk, device)
+
+    fk = LimbFK(checkpoints).to(device)
+    if not visual:
+        return Parts(fk, nothing_is_drawn, film, nothing_is_drawn)
+    config = backbone("vjepab")
+    encoder, _ = encoders.load(config, shared() / "qwen4-4891/cache")
+    bodies = Bodies(checkpoints).to(device)
+    faces, vertices = bodies.faces, len(bodies.model.v_template)
     real = drawing.Redraw(
         config,
         encoder.eval().requires_grad_(False).to(device),
         bodies,
         raster.CudaRasterizer(faces, vertices, device),
     )
-    return Parts(
-        LimbFK(checkpoints).to(device),
-        drawn_by(real),
-        lambda rows: Film(frames, rows, disk, device),
-        real.encode,
-    )
+    return Parts(fk, drawn_by(real), film, real.encode)
 
 
 def disk_of(data: Dataset) -> SharedDisk:
@@ -317,16 +331,16 @@ def kind() -> Kind:
     """For the process of the check. It loads the encoder once."""
     made: list[Parts] = []
 
-    def parts(data: Dataset, device: torch.device) -> Parts:
+    def parts(cfg: Config, data: Dataset, device: torch.device) -> Parts:
         if not made:
-            made.append(open_parts(data.identity, device, disk_of(data)))
+            made.append(open_parts(data.identity, device, disk_of(data), cfg.visual))
         return made[0]
 
     return Kind(
         lambda name, data: scope_of(name).cfg,
-        lambda cfg, data, device: attempt(cfg, data, device, parts(data, device)),
+        lambda cfg, data, device: attempt(cfg, data, device, parts(cfg, data, device)),
         lambda cfg, data, device, directory: recover(
-            cfg, data, device, directory, parts(data, device)
+            cfg, data, device, directory, parts(cfg, data, device)
         ),
     )
 
@@ -380,7 +394,7 @@ def about(stage: str, cfg: Config, identity: Row, run: str | None) -> Row:
         experiment=cfg.name,
         stage=stage,
         commit=commit(),
-        config=cfg.model_dump(mode="json"),
+        config=cfg.record(),
         dataset=identity,
         job=os.environ["LSB_JOBID"],
         torch=str(torch.__version__),
@@ -410,12 +424,16 @@ def run_the_training(
         print(json.dumps(info), flush=True)
         remote = os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"]
         archive = store(output, remote, scope.archive)
-        parts = open_parts(data.identity, device, disk_of(data))
+        parts = open_parts(data.identity, device, disk_of(data), cfg.visual)
         info["result"] = train(
             cfg, data, archive, info["commit"], device, checkpoint, parts=parts
         )
         info.update(memory=dict(usage), seconds=time.monotonic() - start)
         save_json(info, output / "summary.json")
+
+
+def planned(scope: Scope, memory: int) -> int:
+    return memory - HEADROOM if scope.ram is None else scope.ram
 
 
 def training(output: Path, name: str, resume: str | None, resources: ExitStack) -> None:
@@ -443,7 +461,9 @@ def training(output: Path, name: str, resume: str | None, resources: ExitStack) 
     checkpoint = None
     if resume is not None:
         temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
-        checkpoint = fetch_from(Path(temp), resume, TRAINING, progress=disk.progress)
+        checkpoint = fetch_from(
+            Path(temp), resume, trained_in(name), progress=disk.progress
+        )
         print(f"Checkpoint: {checkpoint}", flush=True)
         try:
             resumable(checkpoint, cfg, data.identity(grids), commit(), device)
@@ -457,6 +477,7 @@ def training(output: Path, name: str, resume: str | None, resources: ExitStack) 
         reasons = [*report["reasons"], *([f"exit code {code}"] if code else [])]
         end(f"{name} did not start: {'; '.join(reasons)}")
 
+    memory, held = job_memory()
     prepared = place(
         data,
         grids,
@@ -466,7 +487,9 @@ def training(output: Path, name: str, resume: str | None, resources: ExitStack) 
         start=start,
         ends=ends,
         gpu=0,
-        ram=scope.ram - FILM_RAM,
+        ram=planned(scope, memory) - FILM_RAM,
+        job=memory,
+        held=held,
         gpu_for_the_run=GPU_FOR_THE_RUN,
         buffers=BUFFERS,
     )
@@ -484,7 +507,10 @@ def training(output: Path, name: str, resume: str | None, resources: ExitStack) 
         end(f"{name} ended early", returncode=code)
 
 
-def evaluation(output: Path, name: str, run: str, resources: ExitStack) -> None:
+def evaluation(
+    output: Path, name: str, run: str, samplers: int | None, resources: ExitStack
+) -> None:
+    """With the first ``samplers`` of the scope, or with all of them."""
     from ..scripts.flow import fetch_from, gpu_device, run_directory
 
     start, device, scope = time.monotonic(), gpu_device(), scope_of(name)
@@ -501,7 +527,7 @@ def evaluation(output: Path, name: str, run: str, resources: ExitStack) -> None:
     }
     identity = data.identity(grids)
     temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
-    checkpoint = fetch_from(Path(temp), run, TRAINING, progress=disk.progress)
+    checkpoint = fetch_from(Path(temp), run, trained_in(name), progress=disk.progress)
     network, stats, saved = finished(checkpoint, cfg, identity, device, cfg.scored_ema)
     body, body_sha256 = Body.load(shared() / "ckpt", device)
     info = about("evaluate", cfg, identity, run) | dict(
@@ -511,8 +537,9 @@ def evaluation(output: Path, name: str, run: str, resources: ExitStack) -> None:
         body_sha256=body_sha256,
     )
     print(json.dumps(info), flush=True)
-    parts = open_parts(identity, device, disk)
-    info["result"] = generate(network, stats, sets, parts, body, output, scope.samplers)
+    parts = open_parts(identity, device, disk, cfg.visual)
+    chosen = scope.samplers[:samplers]
+    info["result"] = generate(network, stats, sets, parts, body, output, chosen)
     info["seconds"] = time.monotonic() - start
     save_json(info, output / "summary.json")
 
@@ -529,7 +556,7 @@ def reading_speed(output: Path, resources: ExitStack) -> None:
     found = measure(
         run.cfg,
         run.views(versions()),
-        run.ram - FILM_RAM,
+        PLANNED - FILM_RAM,
         {row["file"] for rows in known for row in rows},
         disk,
         gpu_device(),
@@ -554,7 +581,7 @@ def trial(output: Path) -> None:
         training(output, SMOKE, None, resources)
     stages: dict[Callable[..., None], tuple[Any, ...]] = {
         reading_speed: (output,),
-        evaluation: (output / "evaluation", SMOKE, output.parent.name),
+        evaluation: (output / "evaluation", SMOKE, output.parent.name, None),
     }
     codes = {
         stage.__name__: spawn_and_join(alone, stage, *arguments)
@@ -576,8 +603,17 @@ def trial(output: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     stages = parser.add_subparsers(dest="stage", required=True)
-    stages.add_parser("train").add_argument("--resume", metavar="RUN_ID")
-    stages.add_parser("evaluate").add_argument("run", metavar="RUN_ID")
+    begin_or_go_on = stages.add_parser("train")
+    begin_or_go_on.add_argument("name", choices=CONDITIONS)
+    begin_or_go_on.add_argument("--resume", metavar="RUN_ID")
+    evaluate = stages.add_parser("evaluate")
+    evaluate.add_argument("name", choices=CONDITIONS)
+    evaluate.add_argument("run", metavar="RUN_ID")
+    evaluate.add_argument(
+        "samplers",
+        choices=("main", "all"),
+        help="the registered sampler alone, or also other steps and drawings",
+    )
     stages.add_parser("smoke")
     args = parser.parse_args()
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
@@ -586,9 +622,12 @@ def main() -> None:
         return
     with ExitStack() as resources:
         if args.stage == "train":
-            training(output, NAME, args.resume, resources)
+            training(output, args.name, args.resume, resources)
         else:
-            evaluation(output, NAME, args.run, resources)
+            count = 1 if args.samplers == "main" else None
+            if count is None and len(scope_of(args.name).samplers) == 1:
+                parser.error(f"{args.name} draws nothing: main is all that there is")
+            evaluation(output, args.name, args.run, count, resources)
 
 
 if __name__ == "__main__":

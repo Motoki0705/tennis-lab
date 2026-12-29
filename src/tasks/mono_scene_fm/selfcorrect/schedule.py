@@ -16,7 +16,9 @@ from .network import SUBLAYERS, Kept
 
 Frequency = Literal["none", "middle", "every-4", "every"]
 FREQUENCIES: tuple[Frequency, ...] = ("none", "middle", "every-4", "every")
-Kind = Literal["alone", "projected", "redrawn"]
+# ``undrawn`` stands for ``redrawn`` where no estimate is ever drawn: at the same times,
+# and with the displacements that a drawing just made would give, but without the drawing.
+Kind = Literal["alone", "projected", "redrawn", "undrawn"]
 SMALLEST = 2.0**-24
 
 
@@ -42,6 +44,10 @@ def last_drawing(s: float, cfg: Config) -> float | None:
     return (before[-1] - 1) / cfg.steps if before else None
 
 
+def drawn_kind(cfg: Config) -> Kind:
+    return "redrawn" if cfg.visual else "undrawn"
+
+
 class Draw(NamedTuple):
     """One of the states that an update trains on."""
 
@@ -63,11 +69,12 @@ def _kept(cfg: Config, rng: random.Random) -> Kept:
 
 
 def draws(cfg: Config, key: str) -> list[Draw]:
-    """From the seed and ``key`` alone, so a restart and a look ahead find the same.
+    """From the seed and ``key`` alone, so a restart and a look ahead find the same, and
+    so do all runs that name the same one in ``draws_of``.
 
     The kind does not depend on the time, except that pure noise is always alone.
     """
-    rng = random.Random(f"{cfg.name}:{cfg.seed}:{key}")
+    rng = random.Random(f"{cfg.draws_of}:{cfg.seed}:{key}")
     found = []
     for _ in range(cfg.draws):
         s = 0.0
@@ -76,7 +83,8 @@ def draws(cfg: Config, key: str) -> list[Draw]:
             uniform = rng.random() < 0.5
             s = rng.random() if uniform else 1 / (1 + math.exp(-rng.gauss(0.0, 1.0)))
             s = min(max(s, SMALLEST), 1 - SMALLEST)
-            kind = "redrawn" if rng.random() < cfg.redrawn else "projected"
+            due = rng.random() < cfg.redrawn
+            kind = drawn_kind(cfg) if due else "projected"
         found.append(Draw(s, kind, _kept(cfg, rng), _kept(cfg, rng)))
     return found
 

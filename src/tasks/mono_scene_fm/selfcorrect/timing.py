@@ -43,6 +43,7 @@ from .schedule import (
     Draw,
     Kind,
     drawing_steps,
+    drawn_kind,
     draws,
     draws_a_picture,
     last_drawing,
@@ -201,6 +202,7 @@ def players_of(example: Example) -> int:
 def plan_of(cfg: Config, kinds: Sequence[Kind], s: float = 0.6) -> list[Draw]:
     """At a time after a first drawing, so that a projected draw looks back for it."""
     full = ((1.0,) * 4,) * cfg.layers
+    kinds = [drawn_kind(cfg) if k == "redrawn" else k for k in kinds]
     return [Draw(0.0 if k == "alone" else s, k, full, full) for k in kinds]
 
 
@@ -267,7 +269,7 @@ def time_network(
     lengths = [e.frames for e in views]
     grids = RandomGrids(cfg, max(lengths), device)
     found: Row = dict(
-        config=cfg.model_dump(),
+        config=cfg.record(),
         views=2 * len(views),
         mean_frames=fmean(lengths),
         real_drawing=redraw is not None,

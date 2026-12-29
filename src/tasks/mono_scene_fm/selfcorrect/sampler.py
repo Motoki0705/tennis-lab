@@ -4,7 +4,8 @@
     x_next = x + v / K         with s = (k - 1) / K
 
 Step k + 1 reads the projection of x_hat, and its drawing if step k was one to draw. Each
-drawing starts from the original frames.
+drawing starts from the original frames. Without any drawing (condition A), the steps to
+draw still set where the displacements start.
 """
 
 from __future__ import annotations
@@ -63,9 +64,10 @@ def sample(
 
     ``film`` gives the original frames, and is asked only if something is drawn.
     """
+    visual = network.cfg.visual
     if any(not 1 <= k < steps for k in drawing):
         raise ValueError("Only steps before the last one can be drawn")
-    if drawing and (redraw is None or film is None):
+    if visual and drawing and (redraw is None or film is None):
         raise ValueError("Drawing needs a renderer and the frames")
     device = clip.features.device
     cfg = network.cfg
@@ -79,7 +81,7 @@ def sample(
         state = noise(1, frames, clip.stats.mean.players.shape[0], rng)
         with autocast:
             video = network.video(clip.features)
-        pictures = film() if drawing and film is not None else None
+        pictures = film() if visual and drawing and film is not None else None
         now: Points | None = None
         drawn: Points | None = None
         picture: Tensor | None = None  # of the step before, if it was drawn
@@ -106,7 +108,9 @@ def sample(
                     redrawn=None if found is None else found.redrawn,
                 )
             record.append(
-                Step(k, s, now is not None, picture is not None, k in drawing)
+                Step(
+                    k, s, now is not None, picture is not None, visual and k in drawing
+                )
             )
             calls["network"] += 1
             calls["video attention"] += cfg.layers
@@ -118,10 +122,11 @@ def sample(
                 now = points(fk, clip.camera, seen)
                 calls["projection"] += 1
             if k in drawing:
+                drawn = now
+            if visual and k in drawing:
                 assert redraw is not None and pictures is not None
                 scene = physical(Scene(*(x[0] for x in seen)))
                 picture = redraw(scene, clip.camera, pictures, clip.slots)
-                drawn = now
                 calls["drawing"] += 1
             state = each(lambda x, v: x + v / steps, state, velocity)
         end = clip.stats.decode(state)

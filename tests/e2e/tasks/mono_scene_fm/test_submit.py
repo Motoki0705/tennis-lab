@@ -27,6 +27,63 @@ STAGES = [
 ]
 
 
+RUN, OTHER = "20261230T010203Z-ab12", "20261230T010204Z-ab12"
+CONDITIONS = {
+    "e036-b train 256G": "--mem 256G --mem-later 40G@90m train e036-b",
+    f"e036-a train 288G --after {RUN}": f"--mem 288G --after {RUN} train e036-a",
+    f"e036-b train 256G --resume {RUN} --after {OTHER}": (
+        f"--resume-of {RUN} --after {OTHER} train e036-b --resume {RUN}"
+    ),
+    f"e036-a evaluate {RUN} main": f"--mem 96G evaluate e036-a {RUN} main",
+    f"e036-b evaluate {RUN} all --after {OTHER}": (
+        f"--after {OTHER} evaluate e036-b {RUN} all"
+    ),
+}
+STAGES += CONDITIONS
+
+
+@pytest.mark.parametrize("stage", CONDITIONS)
+def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -> None:
+    plan = subprocess.check_output(
+        ["bash", ENTRY, "plan", *stage.split()], cwd=REPO, text=True, timeout=5
+    )
+    command, expected = shlex.split(plan), CONDITIONS[stage].split()
+    where = next(i for i, x in enumerate(expected) if x in ("train", "evaluate"))
+    assert command[command.index("--") :][-len(expected[where:]) :] == expected[where:]
+    for option, value in zip(expected[:where:2], expected[1:where:2], strict=True):
+        assert command[command.index(option) + 1] == value
+    name, purpose = stage.split()[:2]
+    outputs = f"outputs/mono_scene_fm/{purpose}/{name}-{purpose}"
+    assert command[command.index("--outputs") + 1] == outputs
+    assert ("--mem-later" in command) == (purpose == "train")
+
+
+@pytest.mark.parametrize(
+    "stage",
+    [
+        "e036-b train",
+        "e036-b train 300G",
+        "e036-c train 256G",  # that is E035
+        "e036-b train 256G --after",
+        "e036-b train 256G --after yesterday",
+        f"e036-b train 256G --resume {RUN} --resume {OTHER}",
+        f"e036-b evaluate {RUN}",
+        f"e036-b evaluate {RUN} main --resume {OTHER}",
+        "e036-b evaluate 256G main",
+    ],
+)
+def test_no_condition_starts_from_an_incomplete_line(stage: str) -> None:
+    done = subprocess.run(
+        ["bash", ENTRY, "plan", *stage.split()],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    assert done.returncode == 2 and not done.stdout
+
+
 @pytest.mark.parametrize("stage", STAGES)
 def test_every_stage_asks_for_the_only_slot(
     stage: str, monkeypatch: pytest.MonkeyPatch

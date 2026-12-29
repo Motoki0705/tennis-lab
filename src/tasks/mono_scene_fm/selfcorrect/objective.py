@@ -251,6 +251,9 @@ def losses(
                 clip.slots,
                 geometry=found.geometry,
                 redrawn=found.redrawn,
+                undrawn=[
+                    row for row, i in enumerate(again) if draws[i].kind == "undrawn"
+                ],
                 kept=[draws[i].second for i in again] if regularized else None,
                 recompute=recompute,
             )
@@ -292,14 +295,15 @@ def earlier_drawing(
 ) -> Points:
     """Which estimate the displacement of every draw starts from, as in the sampler.
 
-    A drawing that was just made shows this very estimate. Else it showed the estimate of
+    A drawing that was just made shows this very estimate, and one that a condition leaves
+    out would show it. Else it showed the estimate of
     an earlier step, which is predicted here from the same noise, without any feedback
     and without a gradient. Before the first drawing there is none.
     """
     drawn = nowhere(now)
     times: dict[int, float] = {}
     for row, d in enumerate(draws):
-        if d.kind == "redrawn":
+        if d.kind in ("redrawn", "undrawn"):
             for part, new in zip(drawn, now, strict=True):
                 part[row] = new[row]
         elif (began := last_drawing(d.s, network.cfg)) is not None:

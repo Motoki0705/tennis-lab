@@ -5,6 +5,7 @@ ones. Only the server, the GPU, the encoder with its renderer and the body are r
 """
 
 import json
+import math
 import shutil
 import sys
 from contextlib import ExitStack
@@ -18,6 +19,7 @@ import torch
 from safetensors.torch import load_file
 
 from src.tasks.mono_scene_fm.allmatch import job as check
+from src.tasks.mono_scene_fm.allmatch import placement
 from src.tasks.mono_scene_fm.allmatch.inputs import AllMatchInputs
 from src.tasks.mono_scene_fm.evaluation.metrics import PRIMARY
 from src.tasks.mono_scene_fm.evaluation.postprocess import load_prediction
@@ -28,6 +30,7 @@ from src.tasks.mono_scene_fm.redraw.flip import MirroredInputs
 from src.tasks.mono_scene_fm.scripts import flow
 from src.tasks.mono_scene_fm.selfcorrect import data as versions
 from src.tasks.mono_scene_fm.selfcorrect import job, movies, reading, scope, tables
+from src.tasks.mono_scene_fm.selfcorrect.config import NAME, PATH
 from src.tasks.mono_scene_fm.selfcorrect.data import Views, is_mirrored
 from src.tasks.mono_scene_fm.selfcorrect.run import Parts
 from src.tasks.mono_scene_fm.selfcorrect.score import REGISTERED, Sampler
@@ -44,6 +47,7 @@ from tests.integration.tasks.mono_scene_fm.test_fm_lifecycle import mini_body
 from tests.support.tasks.mono_scene_fm.selfcorrect import CPU, Sticks, tiny
 
 __all__ = ["world"]  # the fixture
+GENERATORS = "rng", "dropout_rng"
 RUN, OTHER_RUN = "20261229T000000Z-00ab", "20261229T000001Z-00ab"
 OTHER = Sampler(2, "none")
 PLAIN, FLIPPED = "allmatch-vitb21-v1", "allmatch-vitb21-flip-v1"
@@ -91,7 +95,7 @@ class Extraction:
         return (self.grids[self.key(frames)].float() * self.scale).bfloat16()
 
 
-def config(**changes):
+def config(condition=NAME, **changes):
     spec = small.SPEC.model_copy(update=dict(version=PLAIN))
     values = dict(
         features=spec,
@@ -102,7 +106,7 @@ def config(**changes):
         checkpoint_every=10,
         validate_every=10,
     )
-    return tiny(**(values | changes))
+    return tiny(condition, **(values | changes))
 
 
 @pytest.fixture
@@ -140,14 +144,15 @@ def host(world, tmp_path, monkeypatch):
         for row in rows
     )
 
-    def parts(identity, device, disk):
+    def parts(identity, device, disk, visual=True):
         frames = Frames(source, nfs / film.VERSION)
         assert frames.identity() == identity["frames"]
+        nothing = job.nothing_is_drawn
         return Parts(
             Sticks(),
-            encoder,
+            encoder if visual else nothing,
             lambda rows: Film(frames, rows, disk, device),
-            extraction,
+            extraction if visual else nothing,
         )
 
     settings = [config()]
@@ -182,7 +187,10 @@ def host(world, tmp_path, monkeypatch):
         for file in (output / "checkpoint.json", *output.rglob("*.ckpt")):
             shutil.move(file, drive / file.name)
 
-    def archive(directory, _, kind=RcloneArtifactStore):
+    asked = []
+
+    def archive(directory, remote, kind=RcloneArtifactStore):
+        asked.append(remote)
         if directory.name == "result-files":
             archives.append(kind)
             return LocalArtifactStore(directory)
@@ -202,14 +210,15 @@ def host(world, tmp_path, monkeypatch):
             commit=lambda: "abc",
             Body=Mock(load=lambda *_: (mini_body(tmp_path), "sha")),
             shared=lambda: tmp_path,
+            PLANNED=room(80),
+            job_memory=lambda: (room(80) + placement.HEADROOM, math.inf),
         ),
         small.allmatch: dict(AllMatchInputs=lambda _: source),
         # The plan is that of a job. The grids here are tiny, whatever else runs.
         pinned: dict(ram_available=lambda: pinned.JOB_BYTES),
         scope: dict(
-            load=lambda: settings[0],
+            load=lambda path=PATH: settings[0] if path == PATH else config(path.stem),
             OTHERS=(OTHER,),
-            PLANNED=room(80),
             SMOKE_RAM=room(70),
         ),
         scope.FewViews: dict(clips=8),
@@ -262,6 +271,7 @@ def host(world, tmp_path, monkeypatch):
         archives=archives,
         to_drive=to_drive,
         fetched=fetched,
+        asked=asked,
         module=sys.modules[__name__],
         patch=patch,
     )
@@ -276,7 +286,7 @@ def lines(path):
 
 
 def test_the_run_is_checked_trained_and_scored(host, tmp_path):
-    output = host.start(RUN, "train")
+    output = host.start(RUN, "train", NAME)
     report = read(output / check.REPORT)
     assert report["passed"] and not report["recovery"]["failed"]
     assert not list((tmp_path / "runs" / RUN).glob("check-*"))
@@ -320,7 +330,7 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
     # The evaluation may be repaired after the training. The record names both commits.
     host.to_drive(output)
     host.patch.setattr(job, "commit", lambda: "def")
-    scored = host.start(OTHER_RUN, "evaluate", RUN)
+    scored = host.start(OTHER_RUN, "evaluate", NAME, RUN, "all")
     assert host.fetched == ["checkpoint.json", LAST.name]
     found = read(scored / "summary.json")
     assert (found["training_commit"], found["commit"]) == ("abc", "def")
@@ -344,6 +354,50 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
             assert len(load_prediction(path, view["frames"]).ball) == view["frames"]
 
     tabulate(host, scored, tmp_path, main)
+
+
+@pytest.mark.parametrize("name", ["e036-a", "e036-b"])
+def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
+    host, name, monkeypatch
+):
+    output = host.start(RUN, "train", name)
+    draws = name != "e036-a"
+    report, summary = read(output / check.REPORT), read(output / "summary.json")
+    # The way of the drawings is compared with the stored features before any of them.
+    assert report["passed"] and len(report["stored_features"]) == 4
+    assert summary["experiment"] == name and summary["config"]["draws_of"] == NAME
+    trained = lines(output / "logs/version_0/metrics.jsonl")
+    assert any(r["redrawn"] for r in trained) == draws == bool(host.encoder.sides)
+    films = summary["result"]["film"], report["timing"]["film"]
+    assert [f["films"] > 0 for f in films] == [draws, draws]
+    assert all(row["tensors_without_gradient"] for row in trained) or draws
+
+    # Not the views and the noise alone: the dropout went the same way as in E035.
+    monkeypatch.setattr(job, "check_first", lambda *_: dict(passed=True))
+    reference = host.start("20261229T000002Z-00ab", "train", NAME)
+    a, b = (torch.load(d / LAST, weights_only=True) for d in (output, reference))
+    assert_same([a[k] for k in GENERATORS], [b[k] for k in GENERATORS])
+    assert a["model"].keys() == b["model"].keys()
+    rows = lines(reference / "logs/version_0/metrics.jsonl")
+    assert [[r["name"], r["flipped"]] for r in trained] == [
+        [r["name"], r["flipped"]] for r in rows
+    ]
+
+    # Its checkpoint is that of no other condition, here or on Drive.
+    host.encoder.sides.clear()
+    host.to_drive(output)
+    with pytest.raises(ValueError, match="another"):
+        host.start("20261229T000003Z-00ab", "evaluate", NAME, RUN, "main")
+    scored = host.start(OTHER_RUN, "evaluate", name, RUN, "main")
+    assert host.asked[-1].endswith(f"/train/{name}-train/{RUN}")
+    found = read(scored / "summary.json")
+    assert found["result"].keys() == {REGISTERED.name} and found["experiment"] == name
+    views = read(scored / REGISTERED.name / "match_006" / "views.json")
+    assert {v["calls"].get("drawing", 0) for v in views} == {3 * draws}
+    assert bool(host.encoder.sides) == draws
+    if not draws:
+        with pytest.raises(SystemExit):
+            host.start("20261229T000004Z-00ab", "evaluate", name, RUN, "all")
 
 
 def scorer(host, scored, tmp_path):
@@ -679,7 +733,7 @@ def test_the_speed_is_that_of_files_that_nothing_has_read(host, monkeypatch):
     monkeypatch.setattr(reading, "ROUNDS", (("ahead", 3000), ("one by one", 3000)) * 2)
     data, cfg = Views(host.world.root / "v1"), host.settings[0]
     rows, val = data.training_rows()
-    ram = scope.PLANNED - job.FILM_RAM
+    ram = job.PLANNED - job.FILM_RAM
     known = {"match_002-clip_001-cam0.npz"}
     order = list(reading.left_on_disk(cfg, rows, val, ram, known))
     names = [rows[s.view]["file"] for s in order]
@@ -708,9 +762,9 @@ def test_the_speed_is_that_of_files_that_nothing_has_read(host, monkeypatch):
 
 
 def test_the_check_leaves_no_trace_in_the_run(host, monkeypatch):
-    checked = host.start(RUN, "train")
+    checked = host.start(RUN, "train", NAME)
     monkeypatch.setattr(job, "check_first", lambda *_: dict(passed=True))
-    plain = host.start("20261229T000001Z-00ab", "train")
+    plain = host.start("20261229T000001Z-00ab", "train", NAME)
     a, b = (torch.load(d / LAST, weights_only=True) for d in (checked, plain))
     assert a.keys() == b.keys()
     for key in ("model", "averages", "rng", "dropout_rng", "optimizer"):
@@ -745,12 +799,12 @@ def stopped_at_20(whole):
 
 @pytest.mark.parametrize("place", ["server", "Drive"])
 def test_a_job_goes_on_from_the_files_of_another_one(place, host, monkeypatch):
-    whole = host.start(RUN, "train")
+    whole = host.start(RUN, "train", NAME)
     last = torch.load(whole / LAST, weights_only=True)
     stopped_at_20(whole)
     if place == "Drive":
         host.to_drive(whole)
-    other = host.start(OTHER_RUN, "train", "--resume", RUN)
+    other = host.start(OTHER_RUN, "train", NAME, "--resume", RUN)
     # The first job had passed the check. The features are compared by every job.
     report = read(other / check.REPORT)
     assert report["passed"] and "timing" not in report
@@ -760,11 +814,11 @@ def test_a_job_goes_on_from_the_files_of_another_one(place, host, monkeypatch):
 
 
 def test_another_commit_does_not_go_on_and_reads_no_grids(host, monkeypatch, tmp_path):
-    stopped_at_20(host.start(RUN, "train"))
+    stopped_at_20(host.start(RUN, "train", NAME))
     monkeypatch.setattr(job, "commit", lambda: "def")
     monkeypatch.setattr(job, "place", lambda *_, **__: pytest.fail("read"))
     with pytest.raises(SystemExit, match="did not go on: .* another commit: abc"):
-        host.start(OTHER_RUN, "train", "--resume", RUN)
+        host.start(OTHER_RUN, "train", NAME, "--resume", RUN)
     output = tmp_path / "runs" / OTHER_RUN / "result-files"
     assert read(output / "failed.json")["failed"]
     assert "failed.json" in host.published
@@ -776,7 +830,7 @@ def test_other_features_than_the_stored_ones_stop_every_job(
     harm, arguments, host, monkeypatch, tmp_path
 ):
     if arguments:
-        stopped_at_20(host.start(RUN, "train"))
+        stopped_at_20(host.start(RUN, "train", NAME))
         host.published.clear()
     monkeypatch.setattr(job, "place", lambda *_, **__: pytest.fail("read"))
     if harm == "mirrored":
@@ -794,7 +848,7 @@ def test_other_features_than_the_stored_ones_stop_every_job(
         monkeypatch.setattr(job, "compare", Mock(side_effect=MemoryError("too large")))
     message = "too large" if harm == "crash" else "stored features: match_002-clip_005"
     with pytest.raises(SystemExit, match=f"did not start: .*{message}"):
-        host.start(OTHER_RUN, "train", *arguments)
+        host.start(OTHER_RUN, "train", NAME, *arguments)
     output = tmp_path / "runs" / OTHER_RUN / "result-files"
     report = read(output / check.REPORT)
     assert not report["passed"]
@@ -828,7 +882,7 @@ def test_what_stops_a_run(harm, host, monkeypatch, tmp_path):
         monkeypatch.setattr(job, "run_the_training", lambda *_: pytest.fail("ran"))
     error = ValueError if harm == "updates" else SystemExit
     with pytest.raises(error, match=message):
-        host.start(RUN, "train")
+        host.start(RUN, "train", NAME)
     output = tmp_path / "runs" / RUN / "result-files"
     assert not (output / "summary.json").exists()
     if harm != "updates":

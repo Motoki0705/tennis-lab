@@ -9,6 +9,7 @@ value of them. Nothing is copied to another disk.
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 import time
@@ -40,6 +41,7 @@ from ..training.pinned import (
     budget,
     mapped_bytes,
     private_bytes,
+    require_left,
     share,
 )
 from ..training.placement import PreparedData
@@ -61,6 +63,7 @@ ON_GPU = 48 * GB
 # One run took 16.9 GB of the whole GPU at 1056 times (E033), and 1178 are the longest.
 GPU_FOR_THE_RUN = 24 * GB
 SHOWN = 25 * GB  # read between two lines of output
+HELD_SECONDS = 600  # for taking 224 GB, which has taken less than a minute
 
 
 def staging_bytes(largest: int, validation: int, buffers: int = BUFFERS) -> int:
@@ -117,10 +120,14 @@ def require_gpu(size: int, device: torch.device, run: int = GPU_FOR_THE_RUN) -> 
 
 
 class Loading:
-    """Reads grids into their places once, and says how fast."""
+    """Reads grids into their places once, and says how fast.
 
-    def __init__(self, total: int):
+    ``spare`` bytes of RAM must stay free all the time, for what comes after the grids.
+    """
+
+    def __init__(self, total: int, spare: int = 0):
         self.total, self.done, self.shown = total, 0, 0
+        self.spare = spare
         self.start = time.monotonic()
         self._lock = threading.Lock()
 
@@ -138,6 +145,7 @@ class Loading:
                 f"{self.done / 1e6 / seconds:.0f} MB/s",
                 flush=True,
             )
+            require_left(self.spare)
 
 
 def prepare_allmatch(
@@ -189,10 +197,16 @@ def place(
     ends: float | None = None,
     gpu: int = ON_GPU,
     ram: int = PLANNED,
+    job: int = JOB_BYTES,
+    held: float = math.inf,
     gpu_for_the_run: int = GPU_FOR_THE_RUN,
     buffers: int = BUFFERS,
 ) -> PreparedData:
     """Every file is there and has its size before the first grid is read.
+
+    ``job`` is the RAM that the job has reserved, of which ``ram`` is planned, and LSF
+    keeps it for the job until ``held`` (``time.time``). The region has to be in place by
+    then: all of its pages are taken at once, before the first grid.
 
     The SHA-256 of a grid on the GPU or in RAM is checked here, in the one read of it.
     Those that stay on disk are checked by every read before its update.
@@ -216,13 +230,14 @@ def place(
     require_gpu(bytes_on["gpu"], device, gpu_for_the_run)
     # Before the region below takes its RAM.
     stats = data.statistics([views[i] for i in train])
-    plan = budget(
-        [elements["ram"]], WORKERS, staging_bytes(largest, largest_val, buffers)
-    )
+    staging = staging_bytes(largest, largest_val, buffers)
+    plan = budget([elements["ram"]], WORKERS, staging, job)
     grids = each(lambda item: inspect(item.file, disk), found)
 
     checked = time.monotonic()
-    loading = Loading(bytes_on["gpu"] + bytes_on["ram"])
+    loading = Loading(
+        bytes_on["gpu"] + bytes_on["ram"], private_bytes(WORKERS, staging)
+    )
     # Before the region as well: these pass through buffers of their own.
     # Under expandable_segments no memory of the GPU can be shared, not even none of it.
     where = device if on_gpu else torch.device("cpu")
@@ -236,13 +251,15 @@ def place(
     def fill(parts: list[Tensor]) -> None:
         each(loading, (grids[i] for i in in_ram), parts)
 
+    if time.time() > held - HELD_SECONDS:
+        raise MemoryError("Too late for the grids: LSF gives their RAM to others soon")
     region, registered = resources.enter_context(
         share([sizes[i] for i in in_ram], fill, device)
     )
     loaded = time.monotonic()
-    there, held = {*on_disk, *val}, {*on_gpu}
+    there, resident = {*on_disk, *val}, {*on_gpu}
     examples = [
-        view.example(item.file, grids[i] if i in there else None, on_device=i in held)
+        view.example(item.file, grids[i] if i in there else None, on_device=i in resident)
         for i, (view, item) in enumerate(zip(views, found, strict=True))
     ]
     summary: Row = dict(

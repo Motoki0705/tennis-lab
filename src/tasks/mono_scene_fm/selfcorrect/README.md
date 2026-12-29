@@ -1,12 +1,12 @@
-# 自分の予測を映像と見比べて直す FM（E035）
+# 自分の予測を映像と見比べて直す FM（E035・E036）
 
 設計の正本は[本人のコメント](https://github.com/Motoki0705/tennis-lab/issues/4891#issuecomment-8155312120)、
 決めたことと評価の読み方は [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md)、
-値は [configs/e035.json](../configs/e035.json)。
+値は [configs/e035.json](../configs/e035.json)。E035 と比べる条件（E036）は[下](#比べる条件)。
 
 | ファイル | 役割 |
 |---|---|
-| [config.py](config.py) | 全部の値。既定値はない |
+| [config.py](config.py) | 全部の値。既定値はない。条件の設定ファイルは、もとの設定との差だけを持つ |
 | [network.py](network.py) | FM 本体。1 度読んだ映像の Key・Value を、全部の予測が共有する |
 | [geometry.py](geometry.py) | 予測の投影、変位、`s` による量子化 |
 | [schedule.py](schedule.py) | 時刻・戻し方・層を抜く抽選と、推論で描画する歩 |
@@ -42,6 +42,26 @@ N は組、F は時刻、P はいる選手（2 か 4 人）。
 
 空の枠のトークンは作らない。
 
+## 比べる条件
+
+設計の正本は[本人のコメント](https://github.com/Motoki0705/tennis-lab/issues/4891#issuecomment-8171252556)。C は E035 そのもの。
+
+| 条件 | 設定 | C との差 |
+|---|---|---|
+| A | [e036-a.json](../configs/e036-a.json) | 描画も再エンコードもしない。描画に当たった組も、投影で直す。変位は、描画する条件と同じ歩から数える |
+| B | [e036-b.json](../configs/e036-b.json) | 描いた映像の特徴の隣に、差の代わりに同じ大きさの 0 を置く |
+
+どの条件も、次は C と同じになる（[test_conditions.py](../../../../tests/unit/tasks/mono_scene_fm/selfcorrect/test_conditions.py)）。
+
+- **始めの重み。** 使わない層も残す。同じ順に作るので、共通の重みは C とビット単位で同じ。使わない層の勾配は `None` か 0 なので、
+  勾配ノルムの上限にも、ほかの重みの更新にも効かない。
+- **視点の順・反転・時刻・組の種類・抜く層。** 抽選の種は設定の名前ではなく `draws_of` から作り、全条件が `e035-selfcorrect` を指す。
+- **雑音と dropout。** A は、描画を読むはずの層で、同じ大きさの dropout を引いて捨てる。引かないと、最初の描画から後の dropout が
+  全部ずれる。checkpoint の `rng` と `dropout_rng` は、同じ更新数ならどの条件でも同じになる。
+- **記録。** `Config.record()` は、E035 と同じ項目を書かない。E035 の checkpoint と記録は、そのまま読める。
+
+バイアス・埋め込み・gain には weight decay をかけない（[optimizer.py](optimizer.py)）。これは本人のコメントに書かれていない、E035 からの決まり。
+
 ## 守っていること
 
 - **勾配を切るのは、1 回目の予測を 2 回目へ渡す所だけ。** 描画と、履歴用の予測（最後に描いた時の代わり）は勾配なし。
@@ -56,7 +76,14 @@ N は組、F は時刻、P はいる選手（2 か 4 人）。
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 train            # 続きは train RUN_ID
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 evaluate RUN_ID
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            # 短い通し確認
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b train 256G [--resume RUN_ID] [--after RUN_ID]
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID main|all [--after RUN_ID]
 ```
+
+`main` は 16 歩・4 歩ごとの描画だけ、`all` は 9 通り。A は描画しないので `main` だけ。`--after` は、その run が成功で終わってから始める。
+`256G` は、特徴を置く時に予約するメモリ。多いほど、更新のたびにディスクから読む特徴が減る。ほかの結果は変わらない。
+特徴は開始から数分でメモリを取り終えるので、予約は 90 分後に 40 GiB へ減り、ほかの人のジョブが始められるようになる。
+間に合わない時と、読む間に空きが足りなくなった時は、ジョブを止める。
 
 `plan` は投入するコマンドを表示するだけで、`submit` で投入する。検査に落ちたジョブは `failed.json` と
 `check.json` に理由を残して終わる。採点は評価の出力を手元に取ってから[行う](#採点と動画)。

@@ -66,7 +66,7 @@ def read(path: Path, cfg: Config, identity: Row, device: torch.device) -> Row:
     """A checkpoint of this configuration and these data, on the CPU."""
     saved: Row = torch.load(path, map_location="cpu", weights_only=True)
     expected = dict(
-        config=cfg.model_dump(mode="json"),
+        config=cfg.record(),
         dataset=identity,
         torch=str(torch.__version__),
         device=device.type,
@@ -109,7 +109,7 @@ def finished(
 def watched(cfg: Config, name: str) -> list[Draw]:
     """The same times at every validation. Without a drawing no frames are read."""
     return [
-        d._replace(kind="projected") if d.kind == "redrawn" else d
+        d if d.kind == "alone" else d._replace(kind="projected")
         for d in draws(cfg, f"validation:{name}")
     ]
 
@@ -208,7 +208,7 @@ def train(
         del saved
     start = updater.done
     provenance = dict(
-        config=cfg.model_dump(mode="json"),
+        config=cfg.record(),
         commit=commit,
         dataset=data.identity,
         torch=str(torch.__version__),

@@ -72,6 +72,7 @@ def test_the_trial_differs_from_the_run_in_these_values_alone():
     a, b = (s.cfg.model_dump() for s in (run, trial))
     assert {k for k in a if a[k] != b[k]} == {
         "name",
+        "draws_of",
         "updates",
         "warmup_updates",
         "checkpoint_every",

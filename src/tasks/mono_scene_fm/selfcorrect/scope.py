@@ -16,11 +16,10 @@ import numpy as np
 from src.utils.artifact_store import RcloneArtifactStore
 
 from ..allmatch.inputs import occupied
-from ..allmatch.placement import PLANNED
 from ..features.inputs import Row
 from ..training.pinned import GB
 from ..training.saving import LAST
-from .config import NAME, SMOKE, Config, load
+from .config import CONDITIONS, SMOKE, Config, load
 from .data import Grids, Views
 from .objective import RECOMPUTE_FROM
 from .score import OTHERS, REGISTERED, Sampler
@@ -114,26 +113,30 @@ class RecordsOnly(RcloneArtifactStore):
 class Scope:
     cfg: Config
     views: type[Views]
-    ram: int  # of the job, for the grids in it and all that is beside them
-    samplers: tuple[Sampler, ...]
+    # For the grids and all that is beside them. None: what the job has reserved for it.
+    ram: int | None
+    samplers: tuple[Sampler, ...]  # the first one is the result, the others its cost
     archive: type[RcloneArtifactStore]
     compare_longest: bool  # see ``compared``
 
 
 def scope_of(name: str) -> Scope:
-    if name == NAME:
+    if name in CONDITIONS:
+        cfg = load(CONDITIONS[name])
         return Scope(
-            load(),
+            cfg,
             Views,
-            PLANNED,
-            (REGISTERED, *OTHERS),
+            None,
+            # Without a drawing there is no interval between two of them to change.
+            (REGISTERED, *OTHERS) if cfg.visual else (REGISTERED,),
             RcloneArtifactStore,
             compare_longest=False,
         )
     if name != SMOKE:
-        raise ValueError(f"Expected {NAME} or {SMOKE}, not {name}")
+        raise ValueError(f"Expected {', '.join((*CONDITIONS, SMOKE))}, not {name}")
     small = dict(
         name=SMOKE,
+        draws_of=SMOKE,
         updates=80,
         warmup_updates=8,
         checkpoint_every=40,

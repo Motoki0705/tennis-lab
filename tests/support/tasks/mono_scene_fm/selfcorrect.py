@@ -11,7 +11,7 @@ from torch import Tensor
 from src.tasks.mono_scene_fm.models.feedback import LimbFK
 from src.tasks.mono_scene_fm.models.state import Scene, Statistics
 from src.tasks.mono_scene_fm.models.transformer import PlayerSlots
-from src.tasks.mono_scene_fm.selfcorrect.config import Config, load
+from src.tasks.mono_scene_fm.selfcorrect.config import CONDITIONS, NAME, Config, load
 from src.tasks.mono_scene_fm.selfcorrect.geometry import Camera, PhysicalScene
 from src.tasks.mono_scene_fm.selfcorrect.network import SceneNetwork
 from src.tasks.mono_scene_fm.selfcorrect.schedule import Draw, Kind
@@ -29,8 +29,8 @@ CENTRE = np.array([0.0, -20.0, 3.0])
 PLACES = np.array([[-3.0, -9, 0.9], [2, -7, 0.9], [-2, 8, 0.9], [3, 10, 0.9]])
 
 
-def tiny(**changes: object) -> Config:
-    cfg = load()
+def tiny(condition: str = NAME, **changes: object) -> Config:
+    cfg = load(CONDITIONS[condition])
     spec = cfg.features.model_copy(update=dict(dim=CHANNELS, grid=GRID))
     small = dict(
         features=spec, width=16, heads=2, layers=6, ffn_width=24, warmup_updates=2

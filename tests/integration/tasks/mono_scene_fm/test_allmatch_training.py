@@ -7,6 +7,7 @@ directories of the server are replaced.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -186,7 +187,9 @@ class World:
         rows = [r for r in self.source.rows if r["split"] == "train"]
         return [(r["frames"] + 1) // 2 * PATCH for r in rows]
 
-    def place(self, resources: ExitStack, room: int | None = None) -> PreparedData:
+    def place(
+        self, resources: ExitStack, room: int | None = None, **options: Any
+    ) -> PreparedData:
         """``room`` bytes of RAM beside the budget of the processes, and 13 patches on
         the GPU. None: enough RAM for everything."""
         return placement.place(
@@ -199,6 +202,7 @@ class World:
             ends=time.time() + 48 * 3600,
             gpu=0 if room is None else ON_GPU,
             ram=pinned.private_bytes(1) + (room or 2 * sum(self.files())),
+            **options,
         )
 
     def grid(self, name: str) -> Path:
@@ -608,7 +612,9 @@ def test_held_out_labels_change_no_statistic(world: World, tmp_path: Path) -> No
         statistics([Example(v.row, v.table, v.labels, torch.empty(0))])
 
 
-def job_record(patch: pytest.MonkeyPatch, run: Path, minutes: int = 2880) -> float:
+def job_record(
+    patch: pytest.MonkeyPatch, run: Path, minutes: int = 2880, **memory: object
+) -> float:
     """What the supervisor of a job writes. Returns when its work began."""
     began = datetime(2026, 12, 28, 14, 30, tzinfo=UTC)
     states = [("submitted", -3600), ("preflight", 0), ("running", 60)]
@@ -621,7 +627,7 @@ def job_record(patch: pytest.MonkeyPatch, run: Path, minutes: int = 2880) -> flo
     ]
     (run / "record").mkdir()
     save_json(
-        dict(history=history, resources=dict(wall_minutes=minutes)),
+        dict(history=history, resources=dict(wall_minutes=minutes, **memory)),
         run / "record/status.json",
     )
     patch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(run / "result-files"))
@@ -634,6 +640,50 @@ def test_the_job_ends_two_days_after_its_work_began(
     """Not after it was submitted: it may wait for others in the queue."""
     began = job_record(monkeypatch, tmp_path)
     assert job.job_end() == began + 48 * 3600
+
+
+def test_the_plan_is_made_of_what_the_job_has_reserved_and_for_how_long(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    later = dict(mb=40 * 1024, after_minutes=90)
+    for number, (gigabytes, less, held) in enumerate(
+        ((256, later, 90 * 60), (288, later, 90 * 60), (256, None, math.inf))
+    ):
+        run = tmp_path / str(number)
+        run.mkdir()
+        began = job_record(
+            monkeypatch, run, memory_mb=gigabytes * 1024, memory_later=less
+        )
+        assert job.job_memory() == (gigabytes * pinned.GB, began + held)
+    assert pinned.JOB_BYTES == 256 * pinned.GB
+
+
+@pytest.mark.parametrize("left", [590, 660])
+def test_no_grid_is_read_after_the_reservation_has_gone_to_others(
+    world: World, monkeypatch: pytest.MonkeyPatch, left: int
+) -> None:
+    """The check of the free RAM knows nothing of what LSF has promised to others."""
+    held = time.time() + left
+    with ExitStack() as resources:
+        if left > placement.HELD_SECONDS:
+            assert world.place(resources, held=held).disk is not None
+            return
+        monkeypatch.setattr(placement, "load", lambda *_: pytest.fail("read"))
+        with pytest.raises(MemoryError, match="Too late for the grids"):
+            world.place(resources, held=held)
+
+
+def test_others_who_take_the_ram_meanwhile_stop_the_loading(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    free = iter([10**12, 10**12, 5 * pinned.GB])
+    monkeypatch.setattr(pinned, "ram_available", lambda: next(free))
+    monkeypatch.setattr(placement, "SHOWN", 1)
+    with (
+        ExitStack() as resources,
+        pytest.raises(MemoryError, match="5000000000 bytes of RAM are left"),
+    ):
+        world.place(resources)
 
 
 def without(world: World, name: str) -> None:
