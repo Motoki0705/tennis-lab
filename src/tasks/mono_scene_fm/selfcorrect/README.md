@@ -2,7 +2,7 @@
 
 設計の正本は[本人のコメント](https://github.com/Motoki0705/tennis-lab/issues/4891#issuecomment-8155312120)、
 決めたことと評価の読み方は [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md)、
-値は [configs/e035.json](../configs/e035.json)。E035 と比べる条件（E036）は[下](#比べる条件)。
+値は [configs/e035.json](../configs/e035.json)。E035 と比べる条件（[E036](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md)）は[下](#比べる条件)。
 
 | ファイル | 役割 |
 |---|---|
@@ -95,6 +95,7 @@ python -m src.tasks.mono_scene_fm.selfcorrect.gradients --root ROOT --videos VID
 ```
 
 `ratio` は、同じ視点・同じ時刻での、E035 の全損失の勾配ノルムに対する比の中央値。括弧の中は `s` を掛けた後。設定の重みは掛けていない。
+`weights` は、[登録した規則](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md#λ-の規則)で決まる重み。
 
 ## 守っていること
 

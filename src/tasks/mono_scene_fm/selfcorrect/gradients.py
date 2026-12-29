@@ -6,8 +6,8 @@ the network, which stays as it is. Then the gradient of every loss is taken by i
 times in each quarter of the path, beside that of all losses that E035 has. This is done
 on other views than those the heads have learned from.
 
-The table has no advice. The settings hold the scales of the losses, and their weights
-change nothing here. One draw at a time, with the projection of the first estimate and
+The weights that are in the settings change nothing here, and their scales do. ``weights``
+is the rule that E036.md registered before the first measurement. One draw at a time, with the projection of the first estimate and
 without a drawing, and all blocks are computed again for every gradient. What is left are
 the keys and values of the video and their gradients, 25 MB for a frame, so views of 320
 frames fit on a GPU with 16 GB. ``--list`` prints the videos that are needed. Their
@@ -25,6 +25,7 @@ from pathlib import Path
 from statistics import median
 from typing import NamedTuple
 
+import numpy as np
 import torch
 from torch import Tensor, nn
 
@@ -65,6 +66,16 @@ NEEDS = dict(
     contact=("contacts",),
     floor=("play_times",),
 )
+
+
+# The rule for the weights. The losses of a group share this ratio to the gradient of the
+# losses of E035 equally, and none has more than ``MOST`` where it is active.
+GROUPS = (
+    ("heatmap", "tte", "hitter", "reach"),
+    ("velocity", "dynamics", "bounce", "contact", "floor"),
+)
+SHARE, MOST = 0.2, 0.3
+FEWEST = 0.05  # of the rows. A loss that is active in less of them gets weight 1
 
 
 class Viewed(NamedTuple):
@@ -216,6 +227,33 @@ def measure(
     return rows
 
 
+def ratio(row: Row, name: str) -> float:
+    """The gradient of a loss as it counts, over that of the losses of E035."""
+    norm: float = row["terms"][name]["norm"] / row["e035"]["norm"]
+    return norm * (row["s"] if name in LATE else 1.0)
+
+
+def weights(rows: Sequence[Row]) -> dict[str, Row]:
+    """A loss is active in a row if it has targets there and its gradient is not zero."""
+    found: dict[str, Row] = {}
+    for group in GROUPS:
+        for name in group:
+            here = [ratio(r, name) for r in rows if name in r["terms"]]
+            active = [x for x in here if x > 0]
+            row: Row = dict(rows=len(rows), active=len(active))
+            weight = 1.0
+            if active and len(active) >= FEWEST * len(rows):
+                usual, high = median(active), float(np.quantile(active, 0.95))
+                even = SHARE / len(group) / (len(active) / len(rows) * usual)
+                weight = min(even, MOST / high)
+                row |= dict(median=usual, high=high, capped=weight < even)
+            found[name] = row | dict(weight=float(f"{weight:.2g}"))
+    # In the settings the time until a contact counts within the event loss.
+    share = found["tte"]["weight"] / found["heatmap"]["weight"]
+    found["tte"]["within_event"] = float(f"{share:.2g}")
+    return found
+
+
 def table(rows: Sequence[Row]) -> dict[str, list[Row]]:
     """By loss and quarter. ``ratio`` is the median over the views of its norm over that
     of the losses of E035, and ``counted`` the same after ``w(s)``."""
@@ -234,15 +272,15 @@ def table(rows: Sequence[Row]) -> dict[str, list[Row]]:
             if not own:
                 found[name].append(dict(views=0))
                 continue
-            ratios = [r["terms"][name]["norm"] / r["e035"]["norm"] for r in own]
-            late = [r["s"] if name in LATE else 1.0 for r in own]
             found[name].append(
                 dict(
                     views=len(own),
                     loss=median(r["terms"][name]["loss"] for r in own),
                     norm=median(r["terms"][name]["norm"] for r in own),
-                    ratio=median(ratios),
-                    counted=median(x * w for x, w in zip(ratios, late, strict=True)),
+                    ratio=median(
+                        r["terms"][name]["norm"] / r["e035"]["norm"] for r in own
+                    ),
+                    counted=median(ratio(r, name) for r in own),
                 )
             )
     return dict(found)
@@ -381,6 +419,7 @@ def main() -> None:
         events_sha256=digest,
         heads=learned,
         table=table(found),
+        weights=weights(found),
         rows=found,
         peak_allocated=torch.cuda.max_memory_allocated()
         if args.device == "cuda"
@@ -388,6 +427,7 @@ def main() -> None:
     )
     save_json(report, args.output)
     print(as_text(report["table"]))
+    print(json.dumps(report["weights"], indent=1))
 
 
 if __name__ == "__main__":

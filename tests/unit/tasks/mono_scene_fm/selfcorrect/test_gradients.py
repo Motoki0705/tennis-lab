@@ -16,6 +16,7 @@ from src.tasks.mono_scene_fm.selfcorrect.gradients import (
     nothing_is_drawn,
     pulls,
     table,
+    weights,
 )
 from src.tasks.mono_scene_fm.selfcorrect.network import SceneNetwork
 from tests.support.tasks.mono_scene_fm.rally import EveryClip
@@ -141,6 +142,39 @@ def test_the_table_compares_with_the_losses_of_e035_in_each_view():
     assert last["counted"] == pytest.approx((3.2 + 1.0) / 2)
     assert found["reach"][0] == dict(views=0)
     assert as_text(found).count("\n") == len(NEEDS) + 2
+
+
+def test_the_weights_follow_the_registered_rule():
+    """0.05 for each loss of the contacts and 0.04 for each of the flight, on average over
+    all rows, and at most 0.3 in nearly all rows where a loss is active."""
+
+    def row(s: float, **norms: float) -> dict:
+        terms = {name: dict(loss=1.0, norm=norm) for name, norm in norms.items()}
+        return dict(quarter=0, s=s, e035=dict(loss=1.0, norm=2.0), terms=terms)
+
+    usual = dict(heatmap=0.2, tte=0.4, hitter=1.0, velocity=1.0, dynamics=4.0)
+    rows = [row(0.5, **usual, reach=0.0, floor=0.0) for _ in range(90)]
+    rows += [row(0.5, **usual, reach=0.8, bounce=2.0) for _ in range(8)]
+    rows += [row(0.5, **usual, floor=5.0) for _ in range(2)]
+    found = weights(rows)
+    assert found.keys() == NEEDS.keys()
+    # The norm is half as large beside that of E035, and what counts ``s`` a quarter.
+    assert found["heatmap"]["weight"] == 0.5 and found["hitter"]["weight"] == 0.1
+    assert found["tte"]["weight"] == 0.25 and found["tte"]["within_event"] == 0.5
+    assert found["velocity"]["weight"] == 0.16 and found["dynamics"]["weight"] == 0.04
+    # Active in 8 of 100: 0.05 / (0.08 * 0.2) is 3.1, and 0.2 times that is too much.
+    assert found["reach"]["active"] == 8 and found["reach"]["capped"]
+    assert found["reach"]["weight"] == 1.5
+    assert found["bounce"]["weight"] == 0.6
+    # Too rare to say.
+    assert found["floor"] == dict(rows=100, active=2, weight=1.0)
+    assert found["contact"] == dict(rows=100, active=0, weight=1.0)
+    # One outlier does not decide, and a tail does.
+    rows[0]["terms"]["velocity"]["norm"] = 1000.0
+    assert weights(rows)["velocity"]["weight"] == 0.16
+    for r in rows[:6]:
+        r["terms"]["velocity"]["norm"] = 1000.0
+    assert weights(rows)["velocity"]["weight"] == 0.0012
 
 
 def test_it_goes_on_from_a_checkpoint_of_e035_with_new_heads(tmp_path):
