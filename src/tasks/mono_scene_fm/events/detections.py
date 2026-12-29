@@ -2,6 +2,7 @@
 
 A contact is a peak of the probability of its kind. Its time comes from the parabola
 through the logarithm of the peak and its two neighbours, which is exact for a Gaussian.
+The weights of the loss make the learned peak broader. That moves its time by 1 ms at most.
 Of two peaks closer than contacts of one kind ever were in training, the lower one goes.
 
 A found contact and a true one of the same kind are one pair at most, and never farther
