@@ -312,15 +312,21 @@ def of_clip(
 
 
 def clocks(inputs: AllMatchInputs, teacher: Path, clip: str) -> Row:
-    """The frame of cam0 at each frame of every view, and the end where the view stands."""
+    """The frame of cam0 at each frame of every view, and the end where the view stands.
+
+    ``ball_estimated`` are the frames of the view whose 3D ball was bridged, not measured.
+    """
     views = {}
     for row in inputs.rows:
         if row["clip"] != clip:
             continue
         with np.load(teacher / "teacher" / f"{clip}-{row['camera']}.npz") as z:
             frames = z["cam0_frame"].round(4).tolist()
+            estimated = np.flatnonzero(z["ball_estimated"]).tolist()
         turned = bool(inputs.read(row)["half_turn"])
-        views[row["camera"]] = dict(half_turn=turned, cam0_frame=frames)
+        views[row["camera"]] = dict(
+            half_turn=turned, cam0_frame=frames, ball_estimated=estimated
+        )
     return views
 
 

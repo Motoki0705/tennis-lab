@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar, cast
 
 import numpy as np
 import pytest
 
+from src.tasks.mono_scene_fm.allmatch.inputs import AllMatchInputs
 from src.tasks.mono_scene_fm.events.native import disorder
 from src.tasks.mono_scene_fm.events.readings import Hit
 from src.tasks.mono_scene_fm.events.sources import FPS, ClipRecord, Contact
-from src.tasks.mono_scene_fm.events.table import of_clip
+from src.tasks.mono_scene_fm.events.table import clocks, of_clip
 from src.tasks.mono_scene_fm.redraw.flip import flip_labels, slot_order
 
 CLIP = "match_001-clip_900"
@@ -171,3 +173,28 @@ def test_a_bad_stretch_of_the_ball_is_named_and_a_flight_with_drag_is_not() -> N
         dict(first=39.0, last=43.0, reason="off the path"),
         dict(first=64.0, last=76.0, reason="kink"),
     ]
+
+
+def test_every_view_names_its_bridged_frames(tmp_path: Path) -> None:
+    class Inputs:
+        rows: ClassVar = [
+            dict(clip=c, camera=v) for c in ("a", "b") for v in ("cam0", "cam1")
+        ]
+
+        def read(self, row: Any) -> Any:
+            return dict(half_turn=row["camera"] == "cam1")
+
+    (tmp_path / "teacher").mkdir()
+    for camera, bridged in (("cam0", [1, 3]), ("cam1", [])):
+        estimated: Any = np.zeros(4, bool)
+        estimated[bridged] = True
+        np.savez(
+            tmp_path / f"teacher/a-{camera}.npz",
+            cam0_frame=np.arange(4) * 2.0,
+            ball_estimated=estimated,
+        )
+    found = clocks(cast(AllMatchInputs, Inputs()), tmp_path, "a")
+    assert found["cam0"]["ball_estimated"] == [1, 3]
+    assert found["cam1"] == dict(
+        half_turn=True, cam0_frame=[0, 2, 4, 6], ball_estimated=[]
+    )

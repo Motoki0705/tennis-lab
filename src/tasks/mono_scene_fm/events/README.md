@@ -17,10 +17,11 @@
 
 ```bash
 .venv/bin/python -m src.tasks.mono_scene_fm.events.table --inputs "$INPUTS" --teacher "$TEACHER" --looks "$OUT/looks/v3" \
-  --match001 data/tennis_multiview/matches/match_001/ai_annotation/ball_events --imports "$IMPORTS" --output "$OUT/table/v2/allmatch-events-v1.json"
+  --match001 data/tennis_multiview/matches/match_001/ai_annotation/ball_events --imports "$IMPORTS" --output "$OUT/table/v3/allmatch-events-v1.json"
 ```
 
-`issue-4891-events/table/v2/allmatch-events-v1.json`、SHA-256 `f0f295e6f80f69f4ff25e06e8336000b6ea6ef242b3d399994cd57169866121f`。
+`issue-4891-events/table/v3/allmatch-events-v1.json`、SHA-256 `da28e5aea3e514abfd4e5d1471605e7d72fcb46a6fa7a59ab9d7940a408a9dc9`。
+`table/v2/`（`f0f295e6…`）は、`views` に `ball_estimated` がないほかは同じ物。
 `table/v1/`（`36fdc346…`）は、[記録した側が迷った接触](#迷いのあった接触)を見直す前の物。
 train 174 クリップ（打球 864・バウンド 713・ネット 79、飛行 1,435、確認済み 1,389 秒）と、
 val 48 クリップ（001 の 11 本と 006 の 37 本。打球 177・バウンド 141・ネット 18）。
@@ -34,7 +35,7 @@ val 48 クリップ（001 の 11 本と 006 の 37 本。打球 177・バウン�
 | `flights` | 続く2つの接触の間。プレーをまたがない。トスは入らない |
 | `events` | 接触。下の表 |
 | `disorder` | 接触がないのに、教師の3Dの球が乱れている所と理由。統計から外す |
-| `views` | 視点ごとの、30 Hz の各コマの `cam0_frame` と `half_turn` |
+| `views` | 視点ごとの、30 Hz の各コマの `cam0_frame` と `half_turn`。`ball_estimated` は、教師の球が橋渡しで補った点であるコマの番号（`cam0_frame` の添字、0 から）。重みのある球のうち、残りは全部 `ball_direct` |
 
 | 接触の項目 | 意味 |
 |---|---|
