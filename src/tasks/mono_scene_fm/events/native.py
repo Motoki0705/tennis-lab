@@ -30,6 +30,8 @@ KINK_MPS = 5.0
 KINK_REACH = 6  # frames on each side
 KINK_RMS = 0.08
 APART = 8
+CLEAR = 1.5  # frames beside a contact that a flight does not use
+OFF = 0.15  # metres from the smooth path of the flight
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,9 @@ class Kink:
 class Native:
     def __init__(self, teacher: Path, match: str, clip: str):
         native = teacher / "native" / match
+        with np.load(teacher / "teacher" / f"{clip}-cam0.npz") as z:
+            # Which player fills each slot of the model, or -1.
+            self.slots: NDArray[np.int64] = z["player_track_ids"].astype(np.int64)
         with np.load(native / "support" / f"{clip}.npz") as z:
             self.ball: Vector = z["xyz"].astype(np.float64)
             self.direct: Mask = z["direct"]
@@ -144,3 +149,38 @@ def unmatched(record: ClipRecord, native: Native, margin: int = 5) -> list[Kink]
         for kink in kinks(native, first, last)
         if all(abs(kink.frame - f) > margin for f in frames)
     ]
+
+
+def disorder(
+    native: Native, flights: Sequence[Sequence[float]], kinks: Sequence[int]
+) -> list[dict[str, float | str]]:
+    """Where the 3D ball is wrong between two contacts, with one frame on both sides.
+
+    A flight is a smooth curve whatever its physics are: a polynomial of the fourth degree
+    in time, fitted so that a few bad points do not bend it. ``kinks`` are jumps of the
+    3D ball for which the videos show no contact.
+    """
+    found: list[dict[str, float | str]] = [
+        dict(first=float(k - KINK_REACH), last=float(k + KINK_REACH), reason="kink")
+        for k in kinks
+    ]
+    for first, last in flights:
+        frames = np.arange(int(np.ceil(first + CLEAR)), int(last - CLEAR) + 1)
+        frames = frames[native.direct[frames]]
+        if len(frames) < 10:
+            continue
+        t = (frames - frames.mean()) / max(np.ptp(frames), 1)
+        design = np.vander(t, 5 if len(frames) >= 20 else 4)
+        ball = native.ball[frames]
+        weight: Vector = np.ones(len(frames))
+        for _ in range(20):
+            root = np.sqrt(weight)[:, None]
+            curve = design @ np.linalg.lstsq(design * root, ball * root, rcond=None)[0]
+            off = np.linalg.norm(ball - curve, axis=1)
+            weight = 1 / (1 + (off / 0.05) ** 2)
+        bad = frames[off > OFF]
+        for run in np.split(bad, np.flatnonzero(np.diff(bad) > 3) + 1):
+            if len(run):
+                at = dict(first=float(run[0] - 1), last=float(run[-1] + 1))
+                found.append(at | dict(reason="off the path"))
+    return sorted(found, key=lambda d: d["first"])
