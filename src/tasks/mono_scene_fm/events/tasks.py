@@ -1,12 +1,13 @@
 """Which contacts an AI looks at, and why. Written before any of the pictures is seen.
 
-Four lists of moments, and the pictures do not say from which one a strip comes:
+Five lists of moments, and the pictures do not say from which one a strip comes:
 
 - ``verify``: every contact in play that was computed from the 3D ball
 - ``retime``: contacts of match_001 that are more than 1.5 frames from where the flights
   of the 3D ball meet, or where these do not meet
 - ``kink``: jumps of the 3D ball in play without a recorded contact
 - ``after``: the last contact of every other play, for the 6 frames behind it
+- ``control``: 60 shots and bounces of 002, 003 and 007 to compare the times of two readers
 
 and one list of shots in doubles, in a random order, that needs the hitter and the hand:
 
@@ -37,6 +38,8 @@ SEED = 4891
 SAMPLE = 150
 SMALLEST = 3  # shots of one group, or all that it has
 LATE = 1.5  # frames as filmed
+CONTROL = 60
+SECOND = ("match_002", "match_003", "match_007")
 
 
 def stroke(subtype: str | None) -> str:
@@ -123,9 +126,17 @@ def main() -> None:
     )
     looks: list[Row] = []
     shots: list[Row] = []
+    others: list[Row] = []
     for record in source.all():
         native = Native(args.teacher, record.match, record.clip)
         looks += moments(record, native)
+        if record.split == "train" and record.match in SECOND:
+            chosen_here = {row["id"] for row in looks if row["clip"] == record.clip}
+            others += [
+                moment(record, c, "control") | dict(last=False)
+                for c in record.inside()
+                if c.kind != "net" and c.id not in chosen_here
+            ]
         for contact in record.inside():
             if contact.kind != "shot" or record.players_per_side == 1:
                 continue
@@ -159,6 +170,7 @@ def main() -> None:
                 {k: shot[k] for k in ("clip", "frame", "id", "group")} | {"why": why}
             )
     random.Random(SEED).shuffle(asked)
+    looks += random.Random(SEED).sample(others, CONTROL)
     looks = [dict(tag=f"T{i:03d}", **row) for i, row in enumerate(looks)]
     asked = [dict(tag=f"H{i:03d}", **row) for i, row in enumerate(asked)]
     if args.output.exists():
@@ -175,7 +187,7 @@ def main() -> None:
         ),
         args.output,
     )
-    for name in ("verify", "retime", "after", "kink"):
+    for name in ("verify", "retime", "after", "kink", "control"):
         print(name, sum(row["why"] == name for row in looks))
     print(
         {

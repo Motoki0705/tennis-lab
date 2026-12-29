@@ -25,7 +25,7 @@ from ..generate_dataset.inputs import IMAGE_SIZE
 Picture: TypeAlias = NDArray[np.uint8]
 Vector: TypeAlias = NDArray[np.float64]
 FILMED = np.array([1920, 1080])
-TIMING = tuple(range(-6, 9))  # frames of cam0 as filmed
+TIMING = tuple(range(-6, 8))  # frames of cam0 as filmed
 WHITE, YELLOW = (255, 255, 255), (0, 255, 255)
 
 
@@ -126,6 +126,14 @@ def write(
     cv2.putText(picture, text, at, 0, 0.42, colour, 1)
 
 
+def stretched(row: Picture) -> Picture:
+    """The same contrast for the sun and the shade."""
+    low, high = (float(np.percentile(row, q)) for q in (0.5, 99.5))
+    scaled = (row.astype(np.float32) - low) * 255 / max(high - low, 1)
+    result: Picture = np.clip(scaled, 0, 255).astype(np.uint8)
+    return result
+
+
 def title(text: str, width: int) -> Picture:
     line: Picture = np.zeros((18, width, 3), np.uint8)
     write(line, text, (4, 13), WHITE)
@@ -143,7 +151,7 @@ def shown(task: Task) -> int:
 
 def timing_strip(scene: Scene, task: Task, *, last: bool = False) -> Picture:
     """Two cameras, one row each, and a wide third row for the last contact of a play."""
-    metres, size, wide = 1.7, 124, 4.5
+    metres, size, wide = 1.5, 136, 4.5
     frame = shown(task)
     point = scene.ball_at(frame)
     views = scene.views(frame, point)[:2]
@@ -153,12 +161,14 @@ def timing_strip(scene: Scene, task: Task, *, last: bool = False) -> Picture:
         *([(views[0], wide)] if last else []),
     ]:
         centre, scale = scene.project(view, point)
-        tiles = []
+        tiles, times = [], []
         for late, picture in scene.frames(view, frame, TIMING):
-            tile = crop(picture, centre, field / scale, size)
-            write(tile, f"{late:+.1f}", (2, 12), YELLOW)
-            tiles.append(tile)
-        rows.append(np.hstack(tiles))
+            tiles.append(crop(picture, centre, field / scale, size))
+            times.append(late)
+        row = stretched(np.hstack(tiles))
+        for i, late in enumerate(times):
+            write(row, f"{late:+.1f}", (2 + i * size, 12), YELLOW)
+        rows.append(row)
     names = "+".join(scene.rows[v]["camera"] for v in views)
     return np.vstack(
         [title(f"{task.tag} {task.clip} {names}", rows[0].shape[1]), *rows]
