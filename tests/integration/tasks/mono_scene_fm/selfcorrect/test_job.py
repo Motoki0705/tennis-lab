@@ -379,7 +379,7 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
 
 @pytest.mark.parametrize("name", ["e036-a", "e036-b", "e036-e"])
 def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
-    host, name, monkeypatch
+    host, name, monkeypatch, tmp_path
 ):
     output = host.start(RUN, "train", name)
     draws = name != "e036-a"
@@ -427,6 +427,22 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
     if not draws:
         with pytest.raises(SystemExit):
             host.start("20261229T000004Z-00ab", "evaluate", name, RUN, "all")
+
+    # The tables and the movies find out whose run it is.
+    score, film_them = scorer(host, scored, tmp_path)
+    result = score("tables")
+    assert result["main"] == name and result["runs"].keys() == {name}
+    assert ("描画せず" in result["notes"]["inputs"]) == (not draws)
+    assert ("drawing_only" in result["notes"]) == draws
+    text = (tmp_path / "tables/tables.md").read_text()
+    assert f"# {name} の採点" in text and "差（主 − 相手" not in text
+    movies_of = film_them(tmp_path / "tables", "movies")
+    assert read(movies_of / "views.json")["run"]["config"]["name"] == name
+    # E035 has registered the other samplers, too.
+    summary = read(scored / "summary.json")
+    save_json(summary | dict(config=config().record()), scored / "summary.json")
+    with pytest.raises(ValueError, match="expected every registered sampler"):
+        score("refused")
 
 
 PAIR = "e036-ae"
