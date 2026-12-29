@@ -13,6 +13,7 @@ from src.tasks.mono_scene_fm.selfcorrect.gradients import (
     REACH_BY,
     Viewed,
     as_text,
+    at_limit,
     choose,
     draw_at,
     from_checkpoint,
@@ -199,9 +200,14 @@ def test_the_weights_follow_the_registered_rule():
     assert found["bounce"]["weight"] == 0.6
     # Too rare for a median: at most 1, and at most 0.3 in the hardest of these rows.
     assert found["floor"] == dict(
-        rows=100, active=2, high=1.25, capped=True, weight=0.24
+        rows=100, active=2, at_limit=False, high=1.25, capped=True, weight=0.24
     )
-    assert found["contact"] == dict(rows=100, active=0, weight=1.0)
+    assert found["contact"] == dict(rows=100, active=0, at_limit=False, weight=1.0)
+    assert not at_limit(found)
+    # What was asked for, and what an upper bound left of it.
+    assert found["hitter"]["reached"] == pytest.approx(0.05)
+    assert found["bounce"]["target"] == pytest.approx(0.04)
+    assert found["bounce"]["reached"] == pytest.approx(0.6 * 0.08 * 0.5)
     for r in rows[-2:]:
         r["terms"]["floor"]["norm"] = 0.4
     assert weights(rows)["floor"]["weight"] == 1.0
@@ -211,6 +217,25 @@ def test_the_weights_follow_the_registered_rule():
     for r in rows[:6]:
         r["terms"]["velocity"]["norm"] = 1000.0
     assert weights(rows)["velocity"]["weight"] == 0.0012
+
+
+def test_what_pulls_at_nothing_gets_no_weight_without_limit():
+    """As heads that have learned to be right, beside the fresh ones of a run."""
+
+    def row(**norms: float) -> dict:
+        terms = {name: dict(loss=1.0, norm=norm) for name, norm in norms.items()}
+        return dict(quarter=0, s=1.0, e035=dict(loss=1.0, norm=1.0), terms=terms)
+
+    small = dict(heatmap=0.02, tte=1e-3, hitter=1e-7, reach=1e-4, velocity=0.005)
+    found = weights([row(**small)] * 20)
+    limited = {name for name, r in found.items() if r["at_limit"]}
+    assert limited == {"heatmap", "tte", "hitter", "reach"}
+    assert [found[n]["weight"] for n in small] == [2, 2, 2, 10, 8]
+    assert found["tte"]["within_event"] == 1
+    assert found["hitter"]["reached"] == pytest.approx(2e-7)
+    lines = at_limit(found)
+    assert len(lines) == 4 and lines[2].startswith("hitter: 2 is the largest weight")
+    assert "2e-07 over all rows, and not its 0.05" in lines[2]
 
 
 def test_the_table_has_to_be_that_of_the_settings(tmp_path, monkeypatch, capsys):

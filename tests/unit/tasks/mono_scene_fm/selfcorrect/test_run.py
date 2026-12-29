@@ -4,12 +4,14 @@ import json
 import time
 from collections.abc import Iterator
 from dataclasses import replace
+from functools import partial
 from itertools import islice
 from unittest.mock import Mock
 
 import pytest
 import torch
 
+from src.tasks.mono_scene_fm.features.inputs import Row
 from src.tasks.mono_scene_fm.selfcorrect import objective, run
 from src.tasks.mono_scene_fm.selfcorrect.config import NAME
 from src.tasks.mono_scene_fm.selfcorrect.data import FLIPPED
@@ -24,9 +26,11 @@ from src.tasks.mono_scene_fm.selfcorrect.run import (
 from src.tasks.mono_scene_fm.selfcorrect.sampler import sample
 from src.tasks.mono_scene_fm.selfcorrect.supply import supply
 from src.tasks.mono_scene_fm.selfcorrect.updater import Updater
+from src.tasks.mono_scene_fm.training import saving
 from src.tasks.mono_scene_fm.training.data import Dataset
 from src.tasks.mono_scene_fm.training.recovery import Stopped, StoppingStore
-from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
+from src.tasks.mono_scene_fm.training.saving import LAST, LOG, RECOVERY, Saver
+from src.tasks.mono_scene_fm.training.snapshot import Watched, failures
 from src.utils.artifact_store import LocalArtifactStore
 from tests.support.tasks.mono_scene_fm.rally import EveryClip
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
@@ -358,6 +362,79 @@ def test_the_updates_do_not_wait_for_drive_and_stay_the_same(tmp_path):
         names = ("step", "train", "grad_norm_before_clip", "draws", "val")
         assert [row.get(k) for k in names] == [other.get(k) for k in names]
     assert result["checkpoints_not_sent"] == []
+
+
+def test_a_checkpoint_written_late_holds_the_update_that_it_names(
+    tmp_path, monkeypatch
+):
+    """Those after 5 and 10 of 14 updates, three updates late, against those of a run
+    whose updates wait until each file is there. All of it: the weights, the optimizers,
+    the averages and the random numbers."""
+    data, updates = dataset(), 14
+
+    def checkpoints(root):
+        train(pair(), data, LocalArtifactStore(root), "commit", CPU)
+        files = {5: RECOVERY[1], 10: RECOVERY[0]}
+        return {
+            (name, step): torch.load(root / name / file, weights_only=True)
+            for name in (E, A)
+            for step, file in files.items()
+        }
+
+    save, write, ahead = Saver.save, torch.save, []
+
+    def and_wait(self, states, *, last):
+        save(self, states, last=last)
+        if self._work is not None:
+            self._work[0].join()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Saver, "save", and_wait)
+        expected = checkpoints(tmp_path / "waiting")
+    # Else a file with values of a later update could pass.
+    for name in (E, A):
+        five, ten = expected[name, 5], expected[name, 10]
+        assert (five["step"], ten["step"]) == (5, 10)
+        moving = {"model", "optimizer", "averages", "rng", "dropout_rng"}
+        assert moving <= {k for k in five if not equal(five[k], ten[k])}
+
+    def late(state, path):
+        step, log_of_a = state["step"], tmp_path / "late" / A / LOG
+        if step < updates:
+            deadline = time.monotonic() + 60
+            while (done := log_of_a.read_bytes().count(b"\n")) < step + 3:
+                assert time.monotonic() < deadline, "the updates do not go on"
+                time.sleep(0.01)
+            ahead.append((step, done - step))
+        write(state, path)
+
+    monkeypatch.setattr(saving.torch, "save", late)
+    found = checkpoints(tmp_path / "late")
+    assert [step for step, _ in ahead] == [5, 5, 10, 10]
+    assert all(more >= 3 for _, more in ahead)
+    for key, state in expected.items():
+        assert state.keys() == found[key].keys()
+        assert [k for k in state if not equal(state[k], found[key][k])] == [], key
+
+
+def test_the_check_of_the_checkpoints_changes_no_run(tmp_path):
+    data = dataset()
+    found: list[Row] = []
+    watching = partial(Watched, found=found)
+
+    def runs(root, **kwargs):
+        store = LocalArtifactStore(tmp_path / root)
+        return train(pair(), data, store, "commit", CPU, **kwargs)
+
+    runs("plain")
+    runs("watched", saving=watching)
+    assert [row["update"] for row in found] == [5, 10] and failures(found, 2) == []
+    for name in (E, A):
+        plain, watched = (tmp_path / root / name for root in ("plain", "watched"))
+        for file in (LAST, *RECOVERY):
+            states = (torch.load(d / file, weights_only=True) for d in (plain, watched))
+            assert equal(*states)
+        assert without_times(log(plain)) == without_times(log(watched))
 
 
 def test_only_the_same_run_goes_on(tmp_path):

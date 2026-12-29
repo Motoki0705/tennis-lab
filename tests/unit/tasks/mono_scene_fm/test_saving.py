@@ -174,6 +174,9 @@ def ended(saver: Saver) -> None:
 
 
 def test_the_updates_go_on_while_a_checkpoint_is_sent(root: Path) -> None:
+    """The file is mostly written before the weights change, so this rarely finds out
+    that the state was not copied. ``selfcorrect/test_run.py`` and ``test_snapshot.py``
+    write it later and do."""
     drive, weights = Gate(root), torch.arange(4.0)
     saver = Saver(drive, [root], 5, None)
     with saver:

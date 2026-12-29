@@ -37,8 +37,9 @@ from src.tasks.mono_scene_fm.selfcorrect.data import Views, is_mirrored
 from src.tasks.mono_scene_fm.selfcorrect.run import Parts
 from src.tasks.mono_scene_fm.selfcorrect.score import REGISTERED, Sampler
 from src.tasks.mono_scene_fm.selfcorrect.updater import Updater
-from src.tasks.mono_scene_fm.training import ending, pinned, recovery
+from src.tasks.mono_scene_fm.training import ending, pinned, recovery, saving
 from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
+from src.tasks.mono_scene_fm.training.snapshot import BEHIND
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.artifact_store import LocalArtifactStore, RcloneArtifactStore
 from src.utils.io import save_json
@@ -316,10 +317,23 @@ def lines(path):
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
+def compared_checkpoints(report):
+    """That all of them were tested, and held their own update. Returns the runs."""
+    found = report["recovery"]["checkpoints"]
+    assert [row["update"] for row in found] == [16] * 3
+    for row in found:
+        assert row["updates_before_the_write"] >= BEHIND and row["different"] == []
+        # Some weights change only with a drawing. The random numbers are copies already.
+        assert row["tensors"] / 2 < row["tensors_changed_by_them"] < row["tensors"]
+        assert row["tensors"] < row["items"]
+    return set(found[0]["runs"])
+
+
 def test_the_run_is_checked_trained_and_scored(host, tmp_path):
     output = host.start(RUN, "train", NAME)
     report = read(output / check.REPORT)
     assert report["passed"] and not report["recovery"]["failed"]
+    assert compared_checkpoints(report) == {NAME}
     assert not list((tmp_path / "runs" / RUN).glob("check-*"))
     # The shortest view and the one closest to 301 times, against their own versions.
     compared = [
@@ -501,6 +515,7 @@ def test_two_conditions_side_by_side_leave_the_outputs_of_two_runs(host, monkeyp
     report = read(output / check.REPORT)
     assert report["passed"] and report["config"]["name"] == "e036-e"
     assert report["recovery"]["places"].keys() == {"e036-e", "e036-a"}
+    assert compared_checkpoints(report) == {"e036-e", "e036-a"}
     # Both were tried on the largest views, and the estimate has the time of both.
     tried = lines(output / check.ROWS)
     for row in tried:
@@ -1132,12 +1147,16 @@ def test_other_features_than_the_stored_ones_stop_every_job(
         assert found > 1 if harm == "mirrored" else 0.01 < found < 0.03
 
 
-@pytest.mark.parametrize("harm", ["grids", "time", "restart", "updates", "crash"])
+@pytest.mark.parametrize(
+    "harm", ["grids", "time", "restart", "checkpoint", "updates", "crash"]
+)
 def test_what_stops_a_run(harm, host, monkeypatch, tmp_path):
     message = {
         "grids": "did not get its grids: MemoryError: others took what was free",
         "time": "did not start: time: ",
         "restart": "did not start: restart: C: update 6",
+        "checkpoint": "did not start: .*update 16 does not hold the state then: .*"
+        "items differ .e035-selfcorrect: model",
         "updates": "set updates after the timing",
         "crash": "ended early",
     }[harm]
@@ -1149,6 +1168,9 @@ def test_what_stops_a_run(harm, host, monkeypatch, tmp_path):
     if harm == "restart":
         broken = dict(failed=True, failures=["C: update 6 differs"])
         monkeypatch.setattr(job, "check_recovery", lambda *_: broken)
+    if harm == "checkpoint":
+        # The tensors themselves, which the next updates change in place.
+        monkeypatch.setattr(saving, "copied", lambda states: states)
     if harm == "updates":
         host.settings[0] = config(updates=None)
         monkeypatch.setattr(job, "place", lambda *_, **__: pytest.fail("read"))
@@ -1170,6 +1192,10 @@ def test_what_stops_a_run(harm, host, monkeypatch, tmp_path):
         report = read(output / check.REPORT)
         assert len(report["stored_features"]) == 4
         assert report["passed"] == (harm == "crash")
+    if harm == "checkpoint":
+        for row in report["recovery"]["checkpoints"]:
+            of = {name.split(": ")[1].split(".")[0] for name in row["different"]}
+            assert of == {"model", "optimizer", "averages"}
 
 
 def test_the_views_and_their_mirrored_ones_share_nothing_but_the_scene(host):

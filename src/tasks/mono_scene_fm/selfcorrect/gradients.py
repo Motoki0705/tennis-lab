@@ -84,6 +84,10 @@ GROUPS = (
 )
 SHARE, MOST = 0.2, 0.3
 FEWEST = 0.05  # of the rows. With less of them, their largest ratio alone counts
+# No weight is larger, however small the ratio is. A run begins with fresh heads, which
+# lose about 1 in each of these, and here they have learned: what they get right pulls at
+# nothing. The other limit has no statistics behind it.
+LIMITS = {name: 2.0 if name in ("heatmap", "tte", "hitter") else 10.0 for name in NEEDS}
 STEP = 25_000  # of the checkpoint, registered with the rule
 
 
@@ -257,20 +261,25 @@ def weights(rows: Sequence[Row]) -> dict[str, Row]:
     """A loss is active in a row if it has targets there and its gradient is not zero.
 
     One that is active in too few rows for its median keeps weight 1, or less if that is
-    more than ``MOST`` in one of them.
+    more than ``MOST`` in one of them. ``reached`` is the ratio over all rows that the
+    weight gives, beside its ``target``.
     """
     found: dict[str, Row] = {}
     for group in GROUPS:
         for name in group:
             here = [ratio(r, name) for r in rows if name in r["terms"]]
             active = [x for x in here if x > 0]
-            row: Row = dict(rows=len(rows), active=len(active))
+            row: Row = dict(rows=len(rows), active=len(active), at_limit=False)
             weight = 1.0
             if active and len(active) >= FEWEST * len(rows):
                 usual, high = median(active), float(np.quantile(active, 0.95))
-                even = SHARE / len(group) / (len(active) / len(rows) * usual)
+                target, part = SHARE / len(group), len(active) / len(rows)
+                even = target / (part * usual)
                 weight = min(even, MOST / high)
                 row |= dict(median=usual, high=high, capped=weight < even)
+                row["at_limit"] = weight > LIMITS[name]
+                weight = min(weight, LIMITS[name])
+                row |= dict(target=target, reached=weight * part * usual)
             elif active:
                 weight = min(1.0, MOST / max(active))
                 row |= dict(high=max(active), capped=weight < 1)
@@ -279,6 +288,15 @@ def weights(rows: Sequence[Row]) -> dict[str, Row]:
     share = found["tte"]["weight"] / found["heatmap"]["weight"]
     found["tte"]["within_event"] = float(f"{share:.2g}")
     return found
+
+
+def at_limit(found: dict[str, Row]) -> list[str]:
+    return [
+        f"{name}: {row['weight']:g} is the largest weight that it may have. It reaches a "
+        f"ratio of {row['reached']:.2g} over all rows, and not its {row['target']:g}"
+        for name, row in found.items()
+        if row["at_limit"]
+    ]
 
 
 def table(rows: Sequence[Row]) -> dict[str, list[Row]]:
@@ -395,7 +413,8 @@ def viewed(
 def chosen_table(cfg: Config) -> str | None:
     if cfg.events is None:
         raise ValueError(f"{cfg.name}: no settings for the contacts")
-    return cfg.events.table_sha256
+    chosen: str | None = cfg.events.table_sha256
+    return chosen
 
 
 def main() -> None:
@@ -468,6 +487,7 @@ def main() -> None:
     save_json(report, args.output)
     print(as_text(report["table"]))
     print(json.dumps(report["weights"], indent=1))
+    print("\n".join(at_limit(report["weights"])))
 
 
 if __name__ == "__main__":
