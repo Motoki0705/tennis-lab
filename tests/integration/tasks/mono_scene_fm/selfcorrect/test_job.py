@@ -484,6 +484,7 @@ def test_two_conditions_side_by_side_leave_the_outputs_of_two_runs(host, monkeyp
     with pytest.raises(SystemExit):
         arguments = "evaluate", "e036-b", after, "main", "--trained-in", PAIR
         host.start("20261229T000024Z-00ab", *arguments)
+    host.to_drive(other / "e036-a")
     for i, name in enumerate(ends):
         arguments = "evaluate", name, after, "main", "--trained-in", PAIR
         scored = host.start(f"20261229T00003{i}Z-00ab", *arguments)
@@ -491,6 +492,9 @@ def test_two_conditions_side_by_side_leave_the_outputs_of_two_runs(host, monkeyp
         assert found["experiment"] == name and found["source_run"] == after
         digest = read(other / name / "summary.json")["result"]["checkpoint_sha256"]
         assert found["source_sha256"] == digest
+    # That of E came from the server, and that of A from its own directory on Drive.
+    assert host.fetched[-2:] == ["checkpoint.json", LAST.name]
+    assert host.asked[-1].endswith(f"/train/{PAIR}-train/{after}/e036-a")
 
 
 def scorer(host, scored, tmp_path):
