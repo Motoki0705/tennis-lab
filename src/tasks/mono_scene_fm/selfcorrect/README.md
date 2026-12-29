@@ -12,6 +12,8 @@
 | [schedule.py](schedule.py) | 時刻・戻し方・層を抜く抽選と、推論で描画する歩 |
 | [order.py](order.py) | 各更新の視点・反転・抽選と、元の映像が要る更新の先読み |
 | [objective.py](objective.py) | 同じ状態からの 2 回の予測と損失。描き直しの境界 `Redraw` |
+| [contacts.py](contacts.py) | 接触の表を 1 つの視点から見た形にし、損失の教師にする |
+| [physics.py](physics.py) | 接触と、その間の飛行の損失 |
 | [optimizer.py](optimizer.py) | Muon ＋ AdamW と、3 つの EMA |
 | [updater.py](updater.py) | 1 視点・4 組からの 1 更新 |
 | [sampler.py](sampler.py) | 1 本の生成。歩数と描画の頻度は引数 |
@@ -25,6 +27,7 @@
 | [tables.py](tables.py) | 保存した予測の採点。CPU だけ |
 | [summary.py](summary.py) | 採点の結果を、人が比べる表（`tables.md`）にする |
 | [movies.py](movies.py) | 採点が選んだ視点の動画。元の映像の上と、3D のコート。CPU だけ |
+| [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
 | [timing.py](timing.py) | 1 更新の部分ごとの時間と最大メモリ、`torch.compile` の有無 |
 
 描画と再エンコードは [redraw](../redraw/README.md)。データ・統計・損失の部品・教師は、これまでの
@@ -50,10 +53,12 @@ N は組、F は時刻、P はいる選手（2 か 4 人）。
 |---|---|---|
 | A | [e036-a.json](../configs/e036-a.json) | 描画も再エンコードもしない。描画に当たった組も、投影で直す。変位は、描画する条件と同じ歩から数える |
 | B | [e036-b.json](../configs/e036-b.json) | 描いた映像の特徴の隣に、差の代わりに同じ大きさの 0 を置く |
+| D | [e036-d.json](../configs/e036-d.json) | 接触の種類・接触までの時間・打った人を当てるヘッドと、その損失、手が届く距離の損失を足す |
+| E | [e036-e.json](../configs/e036-e.json) | D に、接触の間の速度・運動方程式・バウンド・接触の前後のつながり・床の損失を足す |
 
 どの条件も、次は C と同じになる（[test_conditions.py](../../../../tests/unit/tasks/mono_scene_fm/selfcorrect/test_conditions.py)）。
 
-- **始めの重み。** 使わない層も残す。同じ順に作るので、共通の重みは C とビット単位で同じ。使わない層の勾配は `None` か 0 なので、
+- **始めの重み。** 使わない層も残す。同じ順に作るので、共通の重みは C とビット単位で同じ。D・E のヘッドは最後に、別の乱数から作る。使わない層の勾配は `None` か 0 なので、
   勾配ノルムの上限にも、ほかの重みの更新にも効かない。
 - **視点の順・反転・時刻・組の種類・抜く層。** 抽選の種は設定の名前ではなく `draws_of` から作り、全条件が `e035-selfcorrect` を指す。
 - **雑音と dropout。** A は、描画を読むはずの層で、同じ大きさの dropout を引いて捨てる。引かないと、最初の描画から後の dropout が
@@ -61,6 +66,35 @@ N は組、F は時刻、P はいる選手（2 か 4 人）。
 - **記録。** `Config.record()` は、E035 と同じ項目を書かない。E035 の checkpoint と記録は、そのまま読める。
 
 バイアス・埋め込み・gain には weight decay をかけない（[optimizer.py](optimizer.py)）。これは本人のコメントに書かれていない、E035 からの決まり。
+
+### 接触と飛行の損失（D・E）
+
+接触は、クリップごとに 1 つの表（`allmatch-events-v1`）から読む。ジョブは特徴を読む前に `VERSIONS/events.json` の SHA-256 を設定の
+`table_sha256` と比べ、学習と検証の全視点で教師を作れることを確かめて、件数の合計をログに書く（`Contacts of train`・`val`）。
+**設定の `decided` が `false` の間は、値は仮で、学習は始まらない。**
+
+- **表の時刻は cam0 の元のコマ（59.94 Hz）。** 視点の時刻も `cam0_frame` から秒にし、間隔が一定でない差分を使う。
+  `side`・`hitter` は cam0 から見た枠で、反対側のカメラと左右反転の読み替えは `contacts.as_seen` だけが行う。
+- **`known` の外は「不明」。** 接触なしの例にも、飛行にも使わない。不明な接触が近いかもしれない時刻は、接触までの時間の教師からも外す。
+- **打った人は 3 通り。** 個人が分かれば 1 人、側だけなら 2 人のどちらでもよい、不明なら損失なし。
+- **接触の時刻の球は、その前後の飛行から別々に求める。** 予測した球の前後 `side_window` 秒に、重力と空気抵抗を入れた曲線を当てはめる。
+  接触をまたぐ差分は使わない。片側しか見えない打点は、手の届く距離だけに重み `one_side` で使う。
+- **両手か不明の打点は、外れの小さい方の手で数える。** 距離は手首と球の間で、許容帯 `reach` の中なら損失は 0。
+- **各損失は、有効な重みの和で割った平均。** 該当がなければ 0 で、勾配もない。手の距離と飛行の損失には、さらに FM の時刻 `s` を掛ける。
+
+1 回目と 2 回目の両方の予測に足す。更新の行には、各損失（`dynamics` など）と、重みを掛けた値（`weighted_dynamics`）、その更新の教師の件数
+（`targets`）が残る。`reach_m` は手首と球の距離で、`targets.reaches` が 0 の行では意味がない。
+生成では、最後の歩で言ったことを `events/視点.npz`（`logits`・`until`・`hitter`）に残すだけで、3D には戻さない。
+
+重みを決める前に、E035 の途中の checkpoint から、損失ごとの勾配の大きさを測る。
+
+```bash
+python -m src.tasks.mono_scene_fm.selfcorrect.gradients --root ROOT --list   # 要る映像
+python -m src.tasks.mono_scene_fm.selfcorrect.gradients --root ROOT --videos VIDEOS --events events.json \
+    --checkpoint resume-N.ckpt --encoder ENCODERS --cache FEATURES --output gradients.json
+```
+
+`ratio` は、同じ視点・同じ時刻での、E035 の全損失の勾配ノルムに対する比の中央値。括弧の中は `s` を掛けた後。設定の重みは掛けていない。
 
 ## 守っていること
 
@@ -80,7 +114,7 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b train 256G [--r
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID main|all [--after RUN_ID]
 ```
 
-`main` は 16 歩・4 歩ごとの描画だけ、`all` は 9 通り。A は描画しないので `main` だけ。`--after` は、その run が成功で終わってから始める。
+A・D・E も B と同じ書き方。`main` は 16 歩・4 歩ごとの描画だけ、`all` は 9 通り。A は描画しないので `main` だけ。`--after` は、その run が成功で終わってから始める。
 `256G` は、特徴を置く時に予約するメモリ。多いほど、更新のたびにディスクから読む特徴が減る。ほかの結果は変わらない。
 特徴は開始から数分でメモリを取り終えるので、予約は 90 分後に 40 GiB へ減り、ほかの人のジョブが始められるようになる。
 間に合わない時と、読む間に空きが足りなくなった時は、ジョブを止める。

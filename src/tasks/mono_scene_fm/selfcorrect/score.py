@@ -5,7 +5,8 @@ network, views and first noise run with other numbers of steps, and with other i
 between two drawings. Nothing here chooses among them, and nothing corrects a scene.
 
 Every sampler leaves its scenes, and for each view the errors, the seconds and the memory.
-The registered one also has the errors of the estimate of each of its steps.
+The registered one also has the errors of the estimate of each of its steps. A network
+that learns the contacts leaves what its last step said of them in ``events``, unscored.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from ..features.inputs import Row
 from ..models.state import Scene, Statistics
 from ..models.transformer import PlayerSlots
 from ..training.data import Example
-from .network import SceneNetwork, present
+from .network import Events, SceneNetwork, present
 from .objective import Clip, clip_of
 from .order import Step
 from .run import Parts
@@ -60,6 +61,15 @@ OTHERS = (
 def scene_of(found: Scene, stats: Statistics, slots: PlayerSlots) -> Scene:
     """With four players. An empty slot gets the mean, and nothing scores it."""
     return in_slots(found, present(slots), stats.mean.to("cpu"))
+
+
+def save_events(path: Path, found: Events, slots: PlayerSlots) -> None:
+    """Logits by kind, seconds until the next one, and logits of the four slots as the
+    hitter of a shot at that time. An empty slot has -inf there."""
+    hitter = found.hitter.new_full((len(found.hitter), 4), -np.inf)
+    hitter[:, list(present(slots))] = found.hitter
+    named = dict(logits=found.logits, until=found.until, hitter=hitter)
+    np.savez(path, **{k: v.float().numpy() for k, v in named.items()})
 
 
 def shown(e: Example, truth: Motion, scene: Scene, body: Body) -> Metrics:
@@ -179,6 +189,8 @@ def generate(
         places = {s: output / s.name / part for s in samplers}
         for place in places.values():
             (place / "predictions").mkdir(parents=True)
+            if network.cfg.events is not None:
+                (place / "events").mkdir()
         with closing(films_of(examples, parts, network.cfg.visual)) as films:
             for e, frames in zip(examples, films, strict=True):
                 slots = e.player_slots or (True,) * 4
@@ -191,6 +203,9 @@ def generate(
                     scene = scene_of(found.scene, stats, slots)
                     path = places[sampler] / f"predictions/{e.name}.npz"
                     np.savez(path, **scene.arrays())
+                    if found.events is not None:
+                        path = places[sampler] / f"events/{e.name}.npz"
+                        save_events(path, found.events, slots)
                     row = dict(
                         clip=e.row["clip"],
                         camera=e.row["camera"],

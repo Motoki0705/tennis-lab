@@ -35,6 +35,8 @@ CONDITIONS = {
         f"--resume-of {RUN} --after {OTHER} train e036-b --resume {RUN}"
     ),
     f"e036-a evaluate {RUN} main": f"--mem 96G evaluate e036-a {RUN} main",
+    "e036-d train 256G": "--mem 256G --mem-later 40G@90m train e036-d",
+    f"e036-e evaluate {RUN} all": f"--mem 96G evaluate e036-e {RUN} all",
     f"e036-b evaluate {RUN} all --after {OTHER}": (
         f"--after {OTHER} evaluate e036-b {RUN} all"
     ),

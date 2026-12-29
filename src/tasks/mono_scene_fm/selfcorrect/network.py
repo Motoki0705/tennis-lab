@@ -27,10 +27,11 @@ from torch.utils.checkpoint import checkpoint
 
 from ..models.state import Scene
 from ..models.transformer import PlayerSlots, angles, rotate, sinusoid, spatial_grid
-from .config import Config
+from .config import Config, EventSettings
 
 VALUES = 7  # of a projected point, see ``geometry``
 JOINTS = 22
+HEAD = 256  # inner width of the heads for the contacts
 SUBLAYERS = ("video", "redrawn", "scene", "ffn")
 # For a draw, layer by layer: what multiplies its residuals, in the order of SUBLAYERS.
 Kept = tuple[tuple[float, ...], ...]
@@ -39,6 +40,19 @@ Kept = tuple[tuple[float, ...], ...]
 class KeyValue(NamedTuple):
     key: Tensor
     value: Tensor
+
+
+class Events(NamedTuple):
+    """What the network says about the contacts, for N scenes or for one."""
+
+    logits: Tensor  # N,F,3: shot, bounce, net
+    until: Tensor  # N,F,3: seconds until the nearest one of each kind
+    hitter: Tensor  # N,F,P: scores of the players, if there is a shot
+
+
+class Prediction(NamedTuple):
+    velocity: Scene
+    events: Events | None
 
 
 class Video(NamedTuple):
@@ -216,6 +230,32 @@ class Block(nn.Module):
         return x + leave(self.think(x, parts[:, -1]), -1)
 
 
+class EventHeads(nn.Module):
+    """From the tokens of the ball and the players at every frame. All scores start equal,
+    and every kind of contact at its ``prior``."""
+
+    def __init__(self, width: int, cfg: EventSettings):
+        super().__init__()
+        self.event = nn.Sequential(
+            nn.Linear(width, HEAD), nn.SiLU(), zeros(nn.Linear(HEAD, 6))
+        )
+        self.hitter = nn.Sequential(
+            nn.Linear(2 * width, HEAD), nn.SiLU(), zeros(nn.Linear(HEAD, 1))
+        )
+        self.window = cfg.tte_window
+        with torch.no_grad():
+            self.event[-1].bias[:3] = torch.logit(torch.tensor(cfg.prior))
+
+    def forward(self, tokens: Tensor) -> Events:
+        """Of [N,F,1+P,D]."""
+        ball, players = rms_norm(tokens).split((1, tokens.shape[2] - 1), 2)
+        logits, until = self.event(ball[:, :, 0]).float().chunk(2, -1)
+        pairs = torch.cat((ball.expand_as(players), players), -1)
+        return Events(
+            logits, until * self.window, self.hitter(pairs).float().squeeze(-1)
+        )
+
+
 def present(slots: PlayerSlots) -> list[int]:
     """The canonical slots with a player: 0 and 1 are near the camera, 2 and 3 far."""
     if len(slots) != 4 or any(type(v) is not bool for v in slots) or not any(slots):
@@ -251,6 +291,13 @@ class SceneNetwork(nn.Module):
             Block(cfg, layer in cfg.redraw_layers) for layer in range(1, cfg.layers + 1)
         )
         self.last = zeros(nn.Linear(d, 2 * d))
+        self.heads: EventHeads | None = None
+        if cfg.events is not None:
+            # After all shared weights, and from a seed of its own. ``manual_seed`` of
+            # torch itself would also change the dropout of the GPU.
+            with torch.random.fork_rng(devices=[]):
+                torch.default_generator.manual_seed(cfg.seed + 1)
+                self.heads = EventHeads(d, cfg.events)
         self.register_buffer(
             "positions", spatial_grid(channels, *cfg.features.grid), persistent=False
         )
@@ -320,8 +367,8 @@ class SceneNetwork(nn.Module):
         undrawn: Sequence[int] = (),
         kept: Sequence[Kept] | None = None,
         recompute: bool = False,
-    ) -> Scene:
-        """The velocity of every state.
+    ) -> Prediction:
+        """The velocity of every state, and the contacts in it if there are heads.
 
         ``geometry`` and ``redrawn`` (by draw, from ``drawn``) are the feedback, and
         ``undrawn`` are the draws that lack their drawing, see ``schedule.Kind``. With
@@ -374,11 +421,17 @@ class SceneNetwork(nn.Module):
                 None if table is None else table[:, number],
                 any(map(reads, undrawn)),
             )
+        events = None
+        if self.heads is not None:
+            events = self.heads(
+                x[:, : frames * objects].unflatten(1, (frames, objects))
+            )
         shift, scale = self.last(time).float()[:, None].chunk(2, -1)
         x = rms_norm(x) * (1 + scale) + shift
         moving = x[:, : frames * objects].unflatten(1, (frames, objects))
-        return Scene(
+        velocity = Scene(
             self.ball_out(moving[:, :, 0]).float(),
             self.player_out(moving[:, :, 1:]).float(),
             self.static_out(x[:, frames * objects :]).float(),
         )
+        return Prediction(velocity, events)

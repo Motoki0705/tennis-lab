@@ -74,6 +74,7 @@ from ..training.runner import weights_finite
 from ..training.saving import LAST
 from ..training.usage import watch
 from .config import CONDITIONS, NAME, SMOKE, Config
+from .contacts import EventTable, all_views
 from .data import Grids
 from .geometry import Camera, PhysicalScene
 from .objective import Redraw
@@ -167,6 +168,25 @@ def open_parts(
         raster.CudaRasterizer(faces, vertices, device),
     )
     return Parts(fk, drawn_by(real), film, real.encode)
+
+
+def events_of(cfg: Config, identity: Row) -> EventTable | None:
+    """For the conditions that learn the contacts: the version that their settings name."""
+    if cfg.events is None:
+        return None
+    if cfg.events.table_sha256 is None:
+        raise ValueError(f"{cfg.name}: no table of the contacts has been chosen")
+    path = versions() / "events.json"
+    return EventTable(path, cfg.events.table_sha256, identity["inputs_sha256"])
+
+
+def to_train(cfg: Config, data: Dataset, device: torch.device) -> Parts:
+    if (events := events_of(cfg, data.identity)) is not None:
+        for part, views in dict(train=data.train, val=data.val).items():
+            found = all_views(events, views, cfg)
+            print(f"Contacts of {part}: {json.dumps(found)}", flush=True)
+    parts = open_parts(data.identity, device, disk_of(data), cfg.visual)
+    return replace(parts, events=events)
 
 
 def disk_of(data: Dataset) -> SharedDisk:
@@ -334,7 +354,7 @@ def kind() -> Kind:
 
     def parts(cfg: Config, data: Dataset, device: torch.device) -> Parts:
         if not made:
-            made.append(open_parts(data.identity, device, disk_of(data), cfg.visual))
+            made.append(to_train(cfg, data, device))
         return made[0]
 
     return Kind(
@@ -425,7 +445,7 @@ def run_the_training(
         print(json.dumps(info), flush=True)
         remote = os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"]
         archive = store(output, remote, scope.archive)
-        parts = open_parts(data.identity, device, disk_of(data), cfg.visual)
+        parts = to_train(cfg, data, device)
         info["result"] = train(
             cfg, data, archive, info["commit"], device, checkpoint, parts=parts
         )
@@ -438,7 +458,8 @@ def why(exc: Exception) -> str:
 
 
 def planned(scope: Scope, memory: int) -> int:
-    return memory - HEADROOM if scope.ram is None else scope.ram
+    ram: int = memory - HEADROOM if scope.ram is None else scope.ram
+    return ram
 
 
 def training(output: Path, name: str, resume: str | None, resources: ExitStack) -> None:
@@ -467,6 +488,9 @@ def training(output: Path, name: str, resume: str | None, resources: ExitStack) 
         end_failed(records, reason, RECORD_SECONDS)
 
     # What can stop the job comes before it reads the grids, which takes half an hour.
+    if (events := events_of(cfg, data.identity(grids))) is not None:
+        train_rows, val_rows = data.original_rows()
+        events.require([*train_rows, *val_rows])
     checkpoint = None
     if resume is not None:
         temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))

@@ -29,6 +29,7 @@ from ..training.ending import Outlook
 from ..training.runner import numbers, same_statistics
 from ..training.saving import LAST, Saver, send
 from .config import Config
+from .contacts import EventTable
 from .network import SceneNetwork
 from .objective import Redraw, described, losses
 from .order import Step, steps
@@ -47,6 +48,7 @@ class Parts:
     redraw: Redraw
     film: OpenFilm
     encode: Callable[[Tensor], Tensor]  # what ``redraw`` does with the drawn frames
+    events: EventTable | None = None  # for the conditions that learn the contacts
 
 
 def dropout_state(device: torch.device) -> Tensor:
@@ -135,6 +137,7 @@ def monitor(
                 rng,
                 parts.redraw,
                 None,
+                None if parts.events is None else parts.events.of(example),
                 regularized=False,
             )
             rows.append(described(found))
@@ -169,7 +172,8 @@ def begin(
     network = SceneNetwork(cfg).to(device)
     rng = torch.Generator(device=device).manual_seed(cfg.seed)
     fk = parts.fk.to(device)
-    return Updater(network, fk, stats.to(device), rng, parts.redraw), stats
+    updater = Updater(network, fk, stats.to(device), rng, parts.redraw, parts.events)
+    return updater, stats
 
 
 def go_on(updater: Updater, saved: Row) -> None:

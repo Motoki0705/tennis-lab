@@ -28,6 +28,7 @@ from src.tasks.mono_scene_fm.redraw import film
 from src.tasks.mono_scene_fm.redraw.film import Film, Frames
 from src.tasks.mono_scene_fm.redraw.flip import MirroredInputs
 from src.tasks.mono_scene_fm.scripts import flow
+from src.tasks.mono_scene_fm.selfcorrect import contacts as events
 from src.tasks.mono_scene_fm.selfcorrect import data as versions
 from src.tasks.mono_scene_fm.selfcorrect import job, movies, reading, scope, tables
 from src.tasks.mono_scene_fm.selfcorrect.config import NAME, PATH
@@ -36,6 +37,7 @@ from src.tasks.mono_scene_fm.selfcorrect.run import Parts
 from src.tasks.mono_scene_fm.selfcorrect.score import REGISTERED, Sampler
 from src.tasks.mono_scene_fm.training import ending, pinned, recovery
 from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
+from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.artifact_store import LocalArtifactStore, RcloneArtifactStore
 from src.utils.io import save_json
 from tests.integration.tasks.mono_scene_fm import test_allmatch_training as small
@@ -44,7 +46,8 @@ from tests.integration.tasks.mono_scene_fm.test_allmatch_training import (
     world,
 )
 from tests.integration.tasks.mono_scene_fm.test_fm_lifecycle import mini_body
-from tests.support.tasks.mono_scene_fm.selfcorrect import CPU, Sticks, tiny
+from tests.support.tasks.mono_scene_fm.rally import shot
+from tests.support.tasks.mono_scene_fm.selfcorrect import CPU, Sticks, decided, tiny
 
 __all__ = ["world"]  # the fixture
 GENERATORS = "rng", "dropout_rng"
@@ -109,6 +112,21 @@ def config(condition=NAME, **changes):
     return tiny(condition, **(values | changes))
 
 
+def write_events(path, source):
+    """A shot and a bounce in every clip. Returns the digest of the table."""
+    clips: dict[str, Any] = {}
+    for row in source.rows:
+        last = 2.0 * row["frames"]
+        clips[row["clip"]] = dict(
+            known={kind: [[0, last]] for kind in events.KINDS},
+            events=[shot("a", 5.2), dict(id="b", kind="bounce", frame=last / 2 + 6)],
+            flights=[[5.2, last / 2 + 6]],
+        )
+    doc = dict(version=events.VERSION, inputs_sha256=source.manifest_sha, clips=clips)
+    save_json(doc, path)
+    return file_sha256(path)
+
+
 @pytest.fixture
 def host(world, tmp_path, monkeypatch):
     """The server: its versions, a job record, and one process after the other."""
@@ -156,6 +174,7 @@ def host(world, tmp_path, monkeypatch):
         )
 
     settings = [config()]
+    table = write_events(world.root / "v1/events.json", source)
     published = []
 
     def send(command, **_):
@@ -217,7 +236,9 @@ def host(world, tmp_path, monkeypatch):
         # The plan is that of a job. The grids here are tiny, whatever else runs.
         pinned: dict(ram_available=lambda: pinned.JOB_BYTES),
         scope: dict(
-            load=lambda path=PATH: settings[0] if path == PATH else config(path.stem),
+            load=lambda path=PATH: (
+                settings[0] if path == PATH else decided(config(path.stem), table)
+            ),
             OTHERS=(OTHER,),
             SMOKE_RAM=room(70),
         ),
@@ -356,7 +377,7 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
     tabulate(host, scored, tmp_path, main)
 
 
-@pytest.mark.parametrize("name", ["e036-a", "e036-b"])
+@pytest.mark.parametrize("name", ["e036-a", "e036-b", "e036-e"])
 def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
     host, name, monkeypatch
 ):
@@ -377,7 +398,9 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
     reference = host.start("20261229T000002Z-00ab", "train", NAME)
     a, b = (torch.load(d / LAST, weights_only=True) for d in (output, reference))
     assert_same([a[k] for k in GENERATORS], [b[k] for k in GENERATORS])
-    assert a["model"].keys() == b["model"].keys()
+    heads = {k for k in a["model"] if k.startswith("heads.")}
+    assert a["model"].keys() - heads == b["model"].keys()
+    assert bool(heads) == all("targets" in r for r in trained) == (name == "e036-e")
     rows = lines(reference / "logs/version_0/metrics.jsonl")
     assert [[r["name"], r["flipped"]] for r in trained] == [
         [r["name"], r["flipped"]] for r in rows
@@ -395,6 +418,12 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
     views = read(scored / REGISTERED.name / "match_006" / "views.json")
     assert {v["calls"].get("drawing", 0) for v in views} == {3 * draws}
     assert bool(host.encoder.sides) == draws
+    said = scored / REGISTERED.name / "match_006" / "events"
+    assert len(list(said.glob("*.npz"))) == (len(views) if heads else 0)
+    for path in said.glob("*.npz"):
+        with np.load(path) as found:
+            assert found["logits"].shape == found["until"].shape
+            assert found["hitter"].shape == (len(found["logits"]), 4)
     if not draws:
         with pytest.raises(SystemExit):
             host.start("20261229T000004Z-00ab", "evaluate", name, RUN, "all")

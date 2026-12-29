@@ -109,9 +109,9 @@ elif [[ ${2:-} == e035 ]]; then
         *) exit 2 ;;
     esac
     experiment="e035-$3"
-elif [[ ${2:-} =~ ^e036-[ab]$ ]]; then
-    # submit.sh plan|submit e036-a|e036-b train MEMORY [--resume RUN_ID] [--after RUN_ID]
-    # submit.sh plan|submit e036-a|e036-b evaluate RUN_ID main|all [--after RUN_ID]
+elif [[ ${2:-} =~ ^e036-[abde]$ ]]; then
+    # submit.sh plan|submit e036-a|b|d|e train MEMORY [--resume RUN_ID] [--after RUN_ID]
+    # submit.sh plan|submit e036-a|b|d|e evaluate RUN_ID main|all [--after RUN_ID]
     # MEMORY is that of the job while it takes the grids. More of it leaves fewer of them
     # on the shared disk and changes nothing else. --after waits in LSF until that run has
     # completed, and never starts if it fails.

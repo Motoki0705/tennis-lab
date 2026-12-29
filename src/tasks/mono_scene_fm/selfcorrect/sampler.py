@@ -20,7 +20,7 @@ from torch import Tensor
 from ..models.feedback import LimbFK
 from ..models.state import Scene
 from .geometry import Points, nowhere, physical, points
-from .network import SceneNetwork
+from .network import Events, SceneNetwork
 from .objective import (
     Clip,
     Feedback,
@@ -47,6 +47,7 @@ class Sample(NamedTuple):
     estimates: list[Scene]  # x_hat of every step, in metres, on the CPU
     steps: list[Step]
     calls: Counter[str]
+    events: Events | None  # of the last step, on the CPU. They change no scene
 
 
 def sample(
@@ -99,7 +100,7 @@ def sample(
                         {} if picture is None else {0: picture},
                     )
                 times = torch.tensor([s], device=device)
-                velocity = network(
+                velocity, said = network(
                     state,
                     times,
                     video,
@@ -133,7 +134,8 @@ def sample(
     scene = Scene(*(x[0].cpu() for x in end))
     if not all(x.isfinite().all() for x in scene):
         raise FloatingPointError("Non-finite generated state")
-    return Sample(scene, estimates, record, calls)
+    events = None if said is None else Events(*(x[0].cpu() for x in said))
+    return Sample(scene, estimates, record, calls, events)
 
 
 def in_slots(scene: Scene, who: Sequence[int], empty: Scene) -> Scene:

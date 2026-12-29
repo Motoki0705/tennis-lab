@@ -20,14 +20,26 @@ from ..models.transformer import PlayerSlots
 from ..training.data import Example
 from ..training.objective import fk_loss, masked_mse, projected_huber
 from .config import Config
-from .geometry import Camera, PhysicalScene, Points, nowhere, physical, points, values
-from .network import SceneNetwork, Video, present
+from .contacts import Known, Targets, of_view
+from .geometry import (
+    Camera,
+    PhysicalScene,
+    Points,
+    joints,
+    nowhere,
+    physical,
+    points,
+    values,
+)
+from .network import Events, SceneNetwork, Video, present
+from .physics import at_contacts, event_losses, physics_losses, reach_loss
 from .schedule import Draw, last_drawing
 
 # Updates of views with this many times or more keep less for the backward pass. That
 # changes the time and the memory, and no number. Without it, four drawings of 1,140
 # times took 71 GB on an A100, beside which the encoder has to fit.
 RECOMPUTE_FROM = 800
+WRISTS = (20, 21)  # left and right, of the 22 joints
 
 
 class Redraw(Protocol):
@@ -118,6 +130,47 @@ class Teacher(NamedTuple):
         )
 
 
+def contact_terms(
+    cfg: Config,
+    fk: LimbFK,
+    events: Events,
+    targets: Targets,
+    found: Scene,
+    truth: Scene,
+    s: float,
+) -> dict[str, Tensor]:
+    """What the conditions D and E add, every loss as it is and as it counts.
+
+    What asks for a plausible estimate counts ``s``: early ones are blurred anyway.
+    """
+    if cfg.events is None:
+        raise ValueError("No settings for the contacts")
+    weights = cfg.events
+    terms: dict[str, Tensor] = event_losses(events, targets, weights)
+    share = dict(
+        heatmap=weights.event_weight,
+        tte=weights.event_weight * weights.tte_weight,
+        hitter=weights.hitter_weight,
+        reach=weights.reach_weight * s,
+    )
+    at = at_contacts(found.ball, targets, weights.drag)
+    body = joints(fk, Scene(*(x[None] for x in found)))[0]
+    terms["reach"], distance = reach_loss(at, body[:, :, WRISTS], targets, weights)
+    if (physics := cfg.physics) is not None:
+        terms |= physics_losses(
+            found.ball, truth.ball, at, targets, physics, weights.drag
+        )
+        share |= dict(
+            velocity=physics.velocity_weight * s,
+            dynamics=physics.dynamics_weight * s,
+            bounce=physics.bounce_weight * s,
+            contact=physics.contact_weight * s,
+            floor=physics.floor_weight * s,
+        )
+    counted = {f"weighted_{name}": terms[name] * share[name] for name in terms}
+    return terms | counted | dict(reach_m=distance)
+
+
 def scene_loss(
     cfg: Config,
     fk: LimbFK,
@@ -125,8 +178,12 @@ def scene_loss(
     teacher: Teacher,
     velocity: tuple[Scene, Scene],  # predicted, and that of the path
     clean: Scene,
+    s: float,
+    events: Events | None = None,
+    targets: Targets | None = None,
 ) -> dict[str, Tensor]:
-    """Of one prediction. The parts and their weights are those of the earlier runs."""
+    """Of one prediction. The parts and their weights are those of the earlier runs, and
+    ``events`` with their ``targets`` add those of the contacts."""
     weights, pelvis = teacher.weights, teacher.pelvis
     terms: dict[str, Tensor] = masked_mse(
         *velocity,
@@ -150,6 +207,12 @@ def scene_loss(
         + cfg.projection_weight
         * (terms["projection_ball"] + terms["projection_pelvis"])
     )
+    if events is not None and targets is not None:
+        more = contact_terms(cfg, fk, events, targets, found, truth, s)
+        terms["total"] = terms["total"] + sum(
+            value for name, value in more.items() if name.startswith("weighted_")
+        )
+        terms |= more
     return terms
 
 
@@ -177,6 +240,7 @@ class Losses(NamedTuple):
     total: Tensor
     first: list[dict[str, Tensor]]  # by draw
     second: dict[int, dict[str, Tensor]]  # by draw, where there was feedback
+    counts: dict[str, float] | None  # of the targets behind the losses of the contacts
 
 
 def losses(
@@ -188,21 +252,32 @@ def losses(
     rng: torch.Generator,
     redraw: Redraw,
     frames: Tensor | None,
+    known: Known | None = None,
     *,
     regularized: bool = True,
+    recompute_from: int | None = None,
     mark: Callable[[str], None] = lambda part: None,
 ) -> Losses:
-    """``frames`` are needed if a draw is redrawn. ``mark`` is told what has just ended."""
+    """``frames`` are needed if a draw is redrawn, and ``known`` if the network has heads
+    for the contacts. ``mark`` is told what has just ended. ``recompute_from`` frames on,
+    a backward pass computes the blocks again: less memory, more time, the same values."""
     cfg, device = network.cfg, rng.device
     clip = clip_of(example, stats, device)
     teacher = Teacher.of(example, clip)
+    if (cfg.events is None) != (known is None):
+        raise ValueError("Contacts are needed with the heads for them, and only then")
+    targets = None
+    if cfg.events is not None and known is not None:
+        who = present(clip.slots)
+        targets = of_view(known, example, who, cfg.events, cfg.physics, device)
     eps = noise(len(draws), example.frames, teacher.normal.players.shape[1], rng)
     path = each(torch.sub, teacher.normal, eps)
     s = torch.tensor([d.s for d in draws], device=device)
     state = each(lambda e, v: e + along(s, e) * v, eps, path)
     again = [i for i, d in enumerate(draws) if d.kind != "alone"]
     cuda = device.type == "cuda"
-    recompute = torch.is_grad_enabled() and example.frames >= RECOMPUTE_FROM
+    limit = RECOMPUTE_FROM if recompute_from is None else recompute_from
+    recompute = torch.is_grad_enabled() and example.frames >= limit
 
     def autocast(cached: bool = True) -> torch.autocast:
         return torch.autocast(
@@ -211,7 +286,7 @@ def losses(
 
     with autocast():
         video = network.video(clip.features, recompute=recompute)
-        first = network(
+        first, said = network(
             state,
             s,
             video,
@@ -221,7 +296,7 @@ def losses(
         )
     clean = estimate(state, first, s)
     mark("first")
-    second = clean_again = None
+    second = clean_again = said_again = None
     if again:
         seen = clip.stats.decode(take(clean, again))
         # The only place where the gradient of the first prediction ends.
@@ -244,7 +319,7 @@ def losses(
             found = feedback(
                 network, video, now, drawn, [draws[i].s for i in again], pictures
             )
-            second = network(
+            second, said_again = network(
                 take(state, again),
                 s[again],
                 video,
@@ -260,16 +335,20 @@ def losses(
         clean_again = estimate(take(state, again), second, s[again])
         mark("second")
 
-    def loss(velocity: Scene, ends: Scene, row: int, i: int) -> dict[str, Tensor]:
+    def loss(
+        velocity: Scene, ends: Scene, events: Events | None, row: int, i: int
+    ) -> dict[str, Tensor]:
         pair = Scene(*(x[row] for x in velocity)), Scene(*(x[i] for x in path))
         end = Scene(*(x[row] for x in ends))
-        return scene_loss(cfg, fk, clip, teacher, pair, end)
+        own = None if events is None else Events(*(x[row] for x in events))
+        return scene_loss(cfg, fk, clip, teacher, pair, end, draws[i].s, own, targets)
 
-    alone = [loss(first, clean, i, i) for i in range(len(draws))]
+    alone = [loss(first, clean, said, i, i) for i in range(len(draws))]
     corrected = {}
     if second is not None and clean_again is not None:
         corrected = {
-            i: loss(second, clean_again, row, i) for row, i in enumerate(again)
+            i: loss(second, clean_again, said_again, row, i)
+            for row, i in enumerate(again)
         }
     totals = []
     for i, terms in enumerate(alone):
@@ -279,7 +358,8 @@ def losses(
             value = w * value + (1 - w) * corrected[i]["total"]
         totals.append(value)
     mark("loss")
-    return Losses(torch.stack(totals).mean(), alone, corrected)
+    counts = None if targets is None else targets.counts()
+    return Losses(torch.stack(totals).mean(), alone, corrected, counts)
 
 
 def earlier_drawing(
@@ -326,7 +406,7 @@ def earlier_drawing(
             cache_enabled=False,
         ),
     ):
-        velocity = network(state, s, video, clip.slots)
+        velocity = network(state, s, video, clip.slots).velocity
     old = points(fk, clip.camera, clip.stats.decode(estimate(state, velocity, s)))
     for part, new in zip(drawn, old, strict=True):
         part[list(times)] = new

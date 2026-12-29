@@ -1,6 +1,9 @@
 """What the conditions of E036 share with E035, and what sets each of them apart."""
 
 import json
+import operator
+from collections.abc import Callable
+from functools import partial
 from itertools import islice
 
 import pytest
@@ -23,6 +26,7 @@ from src.tasks.mono_scene_fm.selfcorrect.sampler import sample
 from src.tasks.mono_scene_fm.selfcorrect.schedule import drawing_steps, of_update
 from src.tasks.mono_scene_fm.selfcorrect.scope import scope_of
 from src.tasks.mono_scene_fm.selfcorrect.updater import Updater
+from tests.support.tasks.mono_scene_fm.rally import EveryClip
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
     CPU,
     SINGLES,
@@ -37,8 +41,9 @@ from tests.support.tasks.mono_scene_fm.selfcorrect import (
     tiny,
 )
 
-A, B, C = "e036-a", "e036-b", NAME
+A, B, C, D, E = "e036-a", "e036-b", NAME, "e036-d", "e036-e"
 ALL = (A, B, C)
+CONTACTS = (D, E)  # C with more to learn
 BEHIND_A_DRAWING = ["redrawn", "change"]
 
 
@@ -56,7 +61,8 @@ def updater(name: str, **changes) -> Updater:
     net = started(cfg)
     rng = torch.Generator().manual_seed(cfg.seed)
     draw = Renderer() if cfg.visual else never
-    return Updater(net, Sticks(), statistics_of(example()), rng, draw)
+    table = EveryClip() if name in CONTACTS else None
+    return Updater(net, Sticks(), statistics_of(example()), rng, draw, table)
 
 
 def frames_for(name: str, count: int):
@@ -69,6 +75,8 @@ def test_a_condition_changes_its_axis_and_nothing_else():
         draws_of=C,
         visual=True,
         difference=True,
+        events=None,
+        physics=None,
         # JSON has lists where the settings have tuples.
         **{k: values[C][k] for k in ("features", "redraw_layers", "ema_decays")},
     )
@@ -77,6 +85,40 @@ def test_a_condition_changes_its_axis_and_nothing_else():
     assert values[A] == values[B] | dict(name=A, visual=False)
     with pytest.raises(ValueError, match="needs the drawing"):
         tiny(visual=False)
+
+
+def test_d_adds_the_contacts_to_c_and_e_the_flight_to_d():
+    values = {name: load(CONDITIONS[name]).model_dump() for name in (C, D, E)}
+    c, d, e = (values[name] for name in (C, D, E))
+    assert c["events"] is c["physics"] is None and d["draws_of"] == C
+    assert d == c | dict(name=D, events=d["events"]) and d["events"] is not None
+    assert e == d | dict(name=E, physics=e["physics"]) and e["physics"] is not None
+    record = load(CONDITIONS[E]).record()
+    assert record.keys() - load().record().keys() == {"draws_of", "events", "physics"}
+    with pytest.raises(ValueError, match="needs its contacts"):
+        tiny(E, events=None)
+
+
+@pytest.mark.parametrize("name", CONTACTS)
+def test_nothing_trains_with_values_that_nobody_has_decided(name):
+    """Until then the files hold values that only try the code."""
+    cfg = load(CONDITIONS[name])
+    parts = [p for p in (cfg.events, cfg.physics) if p is not None]
+    if all(part.decided for part in parts):
+        assert cfg.total == load().total
+        return
+    with pytest.raises(ValueError, match="Settings are not decided"):
+        _ = cfg.total
+    run = updater(name)
+    undecided = {
+        key: getattr(run.network.cfg, key).model_copy(update=dict(decided=False))
+        for key in ("events", "physics")
+        if getattr(cfg, key) is not None
+    }
+    run.optimizer.cfg = run.network.cfg.model_copy(update=undecided)
+    run.done = run.optimizer.cfg.warmup_updates
+    with pytest.raises(ValueError, match="Settings are not decided"):
+        run.step(example(), frames_for(name, 5))
 
 
 def test_the_record_of_e035_is_what_its_own_code_wrote():
@@ -95,7 +137,8 @@ def test_the_record_of_e035_is_what_its_own_code_wrote():
 
 def test_all_take_the_same_views_times_and_left_out_layers():
     a, b, c = (list(islice(steps(tiny(name), 5), 60)) for name in ALL)
-    assert b == c
+    d, e = (list(islice(steps(tiny(name), 5), 60)) for name in CONTACTS)
+    assert b == c == d == e
     assert any(s.redrawn for s in c) and not any(s.redrawn for s in a)
     kinds = dict(alone="alone", projected="projected", redrawn="undrawn")
     for one, other in zip(a, c, strict=True):
@@ -146,6 +189,31 @@ def test_all_start_from_the_same_weights():
     a, b, c = (started(tiny(name)).state_dict() for name in ALL)
     assert a.keys() == b.keys() == c.keys()
     assert all(a[k].equal(c[k]) and b[k].equal(c[k]) for k in c)
+    after = torch.get_rng_state()
+    d, e = (started(tiny(name)).state_dict() for name in CONTACTS)
+    # The heads come after all others, and take nothing from the generator of the rest.
+    assert after.equal(torch.get_rng_state())
+    assert d.keys() == e.keys() and all(d[k].equal(e[k]) for k in d)
+    assert list(d)[: len(c)] == list(c) and all(d[k].equal(c[k]) for k in c)
+    heads = d.keys() - c.keys()
+    assert heads and all(k.startswith("heads.") for k in heads)
+
+
+def test_a_contact_is_as_likely_as_its_prior_before_the_network_learns():
+    cfg = tiny(D)
+    assert cfg.events is not None
+    net, e = started(cfg), example()
+    state = statistics_of(e).normalize(e.target())
+    with torch.no_grad():
+        said = net(
+            type(state)(*(x[None] for x in state)),
+            torch.tensor([0.5]),
+            net.video(e.features),
+            (True,) * 4,
+        ).events
+    prior = torch.tensor(cfg.events.prior).expand(e.frames, 3)
+    torch.testing.assert_close(said.logits[0].sigmoid(), prior)
+    assert not said.until.any() and not said.hitter.any()
 
 
 @pytest.mark.parametrize("recompute_from", [1, 1000])
@@ -161,7 +229,7 @@ def test_noise_and_dropout_stay_the_same_whatever_is_drawn(monkeypatch, recomput
 
     monkeypatch.setattr(network.F, "dropout", spy)
     found = {}
-    for name in ALL:
+    for name in (*ALL, *CONTACTS):
         dropped.clear()
         run, states = updater(name), []
         kinds = set()
@@ -173,7 +241,7 @@ def test_noise_and_dropout_stay_the_same_whatever_is_drawn(monkeypatch, recomput
         # Some updates draw, some do not, and stochastic depth leaves some layers out.
         assert len(kinds) > 3
         found[name] = states, list(dropped)
-    for name in (A, B):
+    for name in (A, B, D, E):
         assert found[name][1] == found[C][1]  # the same sizes in the same order
         assert all(x.equal(y) for x, y in zip(found[name][0], found[C][0], strict=True))
 
@@ -283,6 +351,128 @@ def test_only_a_drawing_sets_the_losses_and_the_gradients_apart(drawn):
         else:
             assert loss == loss_
             assert all(grads[k].equal(grads_[k]) for k in shared)
+
+
+@pytest.mark.parametrize("name", CONTACTS)
+def test_the_contacts_add_their_losses_to_those_of_c(name, monkeypatch):
+    """With the same weights, noise and dropout. Early estimates count less for what
+    needs a plausible one."""
+    number = next(
+        i for i in range(99) if len({d.kind for d in of_update(tiny(), i)}) == 3
+    )
+    e, found = example(frames=9), {}
+    for condition in (C, name):
+        run = updater(condition)
+        awake(run.network)
+        torch.manual_seed(1)
+        found[condition] = objective.losses(
+            run.network,
+            run.fk,
+            e,
+            run.stats,
+            draws := of_update(run.network.cfg, number),
+            run.rng,
+            run.redraw,
+            film(e.frames),
+            None if run.events is None else run.events.of(e),
+        )
+    cfg = tiny(name)
+    assert (own := cfg.events) is not None
+    share: dict[str, Callable[[float], float]] = dict(
+        heatmap=lambda s: own.event_weight,
+        tte=lambda s: own.event_weight * own.tte_weight,
+        hitter=lambda s: own.hitter_weight,
+        reach=partial(operator.mul, own.reach_weight),
+    )
+    if name == E:
+        for key in ("velocity", "dynamics", "bounce", "contact", "floor"):
+            weight = getattr(cfg.physics, f"{key}_weight")
+            share[key] = partial(operator.mul, weight)
+
+    def compare(own, base, s):
+        assert base.keys() < own.keys()
+        for key in base.keys() - {"total"}:
+            assert own[key].equal(base[key]), key
+        added = 0.0
+        for key, weight in share.items():
+            value = own[f"weighted_{key}"]
+            assert value.item() == pytest.approx(weight(s) * own[key].item())
+            added += value.item()
+        assert own["total"].item() == pytest.approx(base["total"].item() + added)
+        assert own.keys() == base.keys() | share.keys() | {"reach_m"} | {
+            f"weighted_{key}" for key in share
+        }
+
+    for i, d in enumerate(draws):
+        compare(found[name].first[i], found[C].first[i], d.s)
+        if d.s > 0:
+            compare(found[name].second[i], found[C].second[i], d.s)
+    terms = [*found[name].first, *found[name].second.values()]
+    active = {k for k in share if any(t[k] > 0 for t in terms)}
+    assert active >= share.keys() - {"bounce", "contact", "floor"}
+    counts = found[name].counts
+    assert found[C].counts is None and counts is not None and counts["reaches"] == 1
+
+
+@pytest.mark.parametrize("name", CONTACTS)
+def test_what_is_learned_of_the_contacts_reaches_the_weights_that_all_share(name):
+    e, run = example(frames=9), updater(name)
+    awake(run.network)
+    found = objective.losses(
+        run.network,
+        run.fk,
+        e,
+        run.stats,
+        of_update(run.network.cfg, 0),
+        run.rng,
+        run.redraw,
+        film(e.frames),
+        EveryClip().of(e),
+    )
+    parts = {k.removeprefix("weighted_") for k in found.first[0] if "weighted" in k}
+    shared = run.network.layers[0].video.key.weight
+    velocity, heads = run.network.ball_out.weight, run.network.heads
+    assert heads is not None
+    said = {"heatmap", "tte", "hitter"}
+    for part in parts - {"bounce", "contact", "floor"}:
+        run.network.zero_grad()
+        value = sum(t[f"weighted_{part}"] for t in found.first)
+        value.backward(retain_graph=True)
+        assert shared.grad.any(), part
+        # The heads learn from what they say, and the scene from where things are.
+        assert (velocity.grad is None or not velocity.grad.any()) == (part in said)
+        assert any(p.grad is not None and p.grad.any() for p in heads.parameters()) == (
+            part in said
+        )
+
+
+def test_the_contacts_are_there_with_their_heads_and_only_then():
+    e = example()
+    for name in (D, C):
+        run = updater(name)
+        run.events = EveryClip() if name == C else None
+        with pytest.raises(ValueError, match="needed with the heads for them"):
+            run.step(e, frames_for(name, e.frames))
+
+
+@pytest.mark.parametrize("name", CONTACTS)
+def test_what_is_said_of_the_contacts_changes_no_sample(name):
+    e = example(slots=SINGLES)
+    places = drawing_steps(16, "every-4")
+    clip = clip_of(e, statistics_of(e), CPU)
+    found = {}
+    for condition in (C, name):
+        net = awake(started(tiny(condition)))
+        films = frames_for(condition, e.frames)
+        found[condition] = sample(
+            net, Sticks(), clip, e.frames, 0, 16, places, Renderer(), films
+        )
+    pairs = zip(found[C].scene, found[name].scene, strict=True)
+    assert all(a.equal(b) for a, b in pairs)
+    said = found[name].events
+    assert found[C].events is None and said is not None
+    assert said.logits.shape == said.until.shape == (e.frames, 3)
+    assert said.hitter.shape == (e.frames, 2) and said.logits.std(0).min() > 0
 
 
 def test_samples_part_at_the_step_after_the_first_drawing():

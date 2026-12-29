@@ -115,7 +115,7 @@ def test_euler_ends_where_its_velocities_lead(net, monkeypatch):
 
     def spy(self, state, s, *args, **kwargs):
         out = real(self, state, s, *args, **kwargs)
-        taken.append((state, float(s), out))
+        taken.append((state, float(s), out.velocity))
         return out
 
     monkeypatch.setattr(SceneNetwork, "forward", spy)
