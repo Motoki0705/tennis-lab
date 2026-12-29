@@ -250,11 +250,12 @@ def system_disk():
     return int(free), int(used)
 
 
-def require_space(needed):
+def require_space():
+    """Refuse a run while the disk of its temporary files has little room left for the other users."""
     free, _ = system_disk()
-    if free - needed < DISK_RESERVE:
-        raise Refused("disk_low", f"/tmp has {free / 1e9:.0f} GB free; this run needs {needed / 1e9:.0f} GB "
-                                  f"and must leave {DISK_RESERVE / 1e9:.0f} GB to other users")
+    if free < DISK_RESERVE:
+        raise Refused("disk_low", f"/tmp has {free / 1e9:.1f} GB free; a run must leave "
+                                  f"{DISK_RESERVE / 1e9:.0f} GB to other users")
 
 
 def _own_gb(shared):

@@ -24,6 +24,7 @@ from probes import (
     user_name,
 )
 
+INPUT_DIRECTORY = "input-files"
 OUTPUT_DIRECTORY = "result-files"
 SOURCE_DIRECTORY = "checkout"
 TEMP_ROOT = Path("/tmp")

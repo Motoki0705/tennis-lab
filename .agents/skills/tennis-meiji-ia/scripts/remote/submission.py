@@ -154,7 +154,7 @@ def submit(root, args):
                               ".agents/skills/tennis-drive/references/manifest-pins.json"):
         raise Refused("inputs_unpinned", "--input requires a commit containing the tennis-drive manifest pins")
     inputs = [{"drive_path": path, "total_bytes": drive_bytes(root, path)} for path in args.input]
-    require_space(sum(item["total_bytes"] for item in inputs))
+    require_space()
     condition = start_condition(args.after) if args.after else []
     if args.if_idle:
         require_idle_gpu()

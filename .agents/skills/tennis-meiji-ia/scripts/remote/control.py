@@ -28,6 +28,7 @@ from probes import (
     worktree,
 )
 from records import (
+    INPUT_DIRECTORY,
     file_digest,
     finish_command,
     lease,
@@ -105,6 +106,8 @@ def finish(run_id):
     _close(run, killed="SIG_TERM_USER" in os.environ.get("LSB_JOBEXIT_INFO", ""), wait=True)
     with suppress(OSError):
         shutil.rmtree(str(scratch_home() / run.name), ignore_errors=True)
+    # They also go if Drive cannot be read below. ``cleanup`` reports what could not be removed.
+    shutil.rmtree(str(run / INPUT_DIRECTORY), ignore_errors=True)
     try:
         result = cleanup([run_id], apply=True, wait=True)["runs"][0]
     except Refused as exc:
@@ -143,7 +146,7 @@ def _saved_records(runs):
 
 
 def cleanup(run_ids, apply=False, discard=False, wait=False):
-    """Remove worktrees whose record is final on Drive and whose files are all kept elsewhere."""
+    """Remove inputs, and worktrees whose record is final on Drive and whose files are all kept elsewhere."""
     runs = [find_run(run_id) for run_id in run_ids]
     saved = _saved_records(runs)
 
@@ -153,7 +156,9 @@ def cleanup(run_ids, apply=False, discard=False, wait=False):
         if record["state"] not in TERMINAL:
             return {"action": "keep", "reason": "not_finished"}
         with lease(run / ".lock", wait=wait):
-            source = worktree(run)
+            source, inputs = worktree(run), run / INPUT_DIRECTORY
+            if apply and inputs.is_dir():  # Copies of what Drive has, so nothing in them has to be kept.
+                shutil.rmtree(str(inputs))
             if source is None:
                 return {"action": "none"}
             if record["lsf_job_id"]:  # Otherwise nothing has run in this worktree.

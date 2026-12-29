@@ -28,6 +28,7 @@ from probes import (
     require_space,
 )
 from records import (
+    INPUT_DIRECTORY,
     OUTPUT_DIRECTORY,
     SOURCE_DIRECTORY,
     drive_uri,
@@ -408,7 +409,7 @@ class Job:
 
     def _stage_inputs(self):
         try:  # The disk may have filled up while the job was waiting in the queue.
-            require_space(sum(item["total_bytes"] for item in self.status["inputs"]))
+            require_space()
         except Refused as exc:
             self._log(str(exc))
             raise JobFailure(exc.reason) from exc
@@ -416,10 +417,12 @@ class Job:
             scratch = scratch_home() / self.run.name
             scratch.mkdir(mode=0o700)
             self.scratch = scratch
-            inputs = scratch / "inputs"
-            inputs.mkdir()
         except OSError as exc:
             raise JobFailure("scratch_unavailable") from exc
+        # The system disk is not a place for data. The share is slow to delete it, so
+        # control.py does that after the job has returned its slot.
+        inputs = self.run / INPUT_DIRECTORY
+        inputs.mkdir()
         drive_skill = self.source / DRIVE_SKILL
         python = str(self.root / "venv/bin/python")
         for item in self.status["inputs"]:

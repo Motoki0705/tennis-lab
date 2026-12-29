@@ -7,7 +7,7 @@
 `submit` は手元の投入スクリプトを SSH で送り、サーバー上で次の順に処理する。
 
 1. commit を GitHub から取得し、[環境の入力](environment.md#構築と再構築)が作業ルートの環境と同じことを確かめる。
-2. 入力を取得した後もシステムディスクに 50 GB 以上の空きが残ることを確かめる。足りなければ `disk_low` で断る。
+2. システムディスクに 50 GB 以上の空きがあることを確かめる。足りなければ `disk_low` で断る。
    順番待ちの間に減ることもあるので、ジョブの開始時にも確かめる。
 3. `runs/<run_id>/checkout` に worktree と submodule を作る（約30秒）。
 4. ジョブの監視役を LSF に投入し、最初の記録を Drive に保存する。
@@ -29,21 +29,24 @@ gpu キューで開始できるのは1スロットのジョブだけなので、
 | 環境変数 | 内容 |
 |---|---|
 | `TENNIS_MEIJI_IA_OUTPUT_DIR` | 成果物を書くディレクトリ。サーバーでは `runs/<run_id>/result-files` |
-| `TENNIS_MEIJI_IA_INPUT_DIR` | `--input` の取得先。この下に Drive と同じ相対パスで置かれる |
+| `TENNIS_MEIJI_IA_INPUT_DIR` | `--input` の取得先。この下に Drive と同じ相対パスで置かれる。サーバーでは `runs/<run_id>/input-files` |
 | `TENNIS_MEIJI_IA_DRIVE_OUTPUTS` | Drive の保存先の rclone URI。`--outputs` を指定したときに渡る |
 | `TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT` | 上の URI から `gdrive:` を除いたパス |
 | `TENNIS_MEIJI_IA_ROOT`、`TENNIS_MEIJI_IA_RUN_ID` | 作業ルートの絶対パスと run ID |
 | `RCLONE_CONFIG`、`TMPDIR` | サーバーの Drive 設定と、run 専用の一時ディレクトリ |
 
-一時ディレクトリはシステムディスクの `/tmp/$USER/<run_id>` にあり、終了時に消える。
-`TENNIS_MEIJI_IA_INPUT_DIR` もこの中にある。サーバーは、`/tmp` で10日、`/var/tmp` で30日使われなかったファイルを消す。
+`TMPDIR` はシステムディスクの `/tmp/$USER/<run_id>` にあり、小さい一時ファイルだけに使う。大きな一時ファイルは、`/hpc_share` の側にある
+`TENNIS_MEIJI_IA_INPUT_DIR` に作る。`--input` がなくても使える。どちらも[終わった後に消える](#終わった後の片付け)。
 
 ## 入力
 
 `--input` には、Drive root からの相対パスで `data/…` か `ckpt/…` のディレクトリを指定する。複数あれば繰り返す。
 実行する commit の [manifest pins](../../tennis-drive/references/commands.md#閉じたdirectoryの一括取得照合) に
 載っているものだけを使え、取得後に件数、サイズ、SHA-256 を照合する。結果と所要時間は記録の `inputs` に入る。
-細かいファイルが多い入力はアーカイブにしておき、ジョブの中で `TMPDIR` に展開する。
+細かいファイルが多い入力はアーカイブにしておき、ジョブの中で `TENNIS_MEIJI_IA_INPUT_DIR` に展開する。
+
+何度も使う大きな入力は、`/hpc_share/$USER/data` に置いて照合し、ジョブに絶対パスで渡す。読み出しは
+[合計 150 MB/s 以下](../SKILL.md#守ること)が目安。
 
 ## 成果物
 
@@ -108,7 +111,7 @@ Drive への保存に失敗すると10分間は試し直し、それでも保存
 
 1. 監視役が強制終了されていたら、途中の記録を閉じて Drive に保存する。`bkill` なら `cancelled`、それ以外は
    `failed`（`job_lost`）になる。
-2. 一時ディレクトリが残っていれば消す。
+2. `input-files` を消す。一時ディレクトリも、残っていれば消す。
 3. 最後の記録が Drive にあり、worktree に未保存のファイルがなければ、worktree を消す。run の commit にないファイルと、
    投入後に変わったファイルを未保存とみなす。`__pycache__` は数えない。
 

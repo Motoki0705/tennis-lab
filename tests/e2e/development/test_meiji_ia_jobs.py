@@ -43,6 +43,7 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
         'target.write_text(f"{src.VERSION}:{input_file.read_text()}")\n'
         'from hashlib import sha256\n'
         'target.with_name("SHA256SUMS").write_text(f"{sha256(target.read_bytes()).hexdigest()}  raw.jsonl\\n")\n'
+        'target.with_name("places").write_text(os.environ["TENNIS_MEIJI_IA_INPUT_DIR"] + " " + os.environ["TMPDIR"])\n'
         'print(src.VERSION)\n',
     )
     _, run = host.submit(
@@ -104,7 +105,15 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
     ]
     assert {"submitted", "preflight", "finalizing"} <= {copy["state"] for copy in record_copies}
     assert all(copy["checksum"] and copy["no_traverse"] for copy in record_copies)
-    assert not list((host.root.parent / "local").glob("*/*"))
+
+    # Inputs belong to the shared storage, and only small temporary files to the system disk.
+    inputs, temporary = map(Path, (published / "places").read_text().split())
+    assert inputs == run / "input-files"
+    assert (temporary.parents[1], temporary.name) == (host.root.parent / "local", run.name)
+    assert not temporary.exists()
+    assert inputs.stat().st_mode & 0o777 == 0o700
+    host.finish_job()  # The share is slow to delete them, so they do not hold the GPU meanwhile.
+    assert sorted(path.name for path in run.iterdir()) == [".lock", "control", "record", "result-files"]
 
 
 @pytest.mark.parametrize("file", [
@@ -310,10 +319,10 @@ def test_terminal_status_must_reach_drive_before_local_completion(host: Host) ->
 
 @contextmanager
 def _running(host: Host, scenario: str = "") -> Iterator[tuple[subprocess.Popen[bytes], Path]]:
-    """Start a job that prints 250 kB and then runs until something stops it."""
+    """Start a job with an input that prints 250 kB and then runs until something stops it."""
     fifo = host.root.parent / "ready"
     os.mkfifo(fifo)
-    _, run = host.submit(command=(
+    _, run = host.submit("--input", "data/test", command=(
         "python", "-c", "import signal, sys; print('x' * 250000, flush=True); "
         "open(sys.argv[1], 'w').write('ready'); signal.pause()", str(fifo),
     ))
@@ -356,11 +365,12 @@ def test_end_of_a_run_waits_for_a_live_supervisor(host: Host) -> None:
         with pytest.raises(subprocess.TimeoutExpired):
             ending.wait(timeout=1)
         assert host.status(run)["state"] == "running"
+        assert (run / "input-files/data/test/frame.txt").is_file()
         os.kill(job.pid, signal.SIGUSR2)
         assert job.wait(timeout=120) == 140
         assert ending.wait(timeout=120) == 0
     assert host.status(run)["reason"] == "time_limit"
-    assert not (run / "checkout").exists()
+    assert not (run / "checkout").exists() and not (run / "input-files").exists()
 
 
 def test_bkill_finalizes_once_and_saves_a_bounded_log(host: Host) -> None:
@@ -378,6 +388,8 @@ def test_bkill_finalizes_once_and_saves_a_bounded_log(host: Host) -> None:
     assert json.loads(host.remote_record(run).read_text()) == value
     assert (host.remote_record(run).parent / "stdout.tail.log").stat().st_size == 128 * 1024
     assert not list((host.root.parent / "local").glob("*/*"))
+    host.finish_job()
+    assert not (run / "checkout").exists() and not (run / "input-files").exists()
 
 
 @pytest.mark.parametrize(("scenario", "state", "code"), [
