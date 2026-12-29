@@ -50,7 +50,7 @@ class Strict(BaseModel):
 class EventSettings(Strict):
     """Contacts, their hitters and what these can reach. Seconds and metres."""
 
-    # False while the values only serve to try the code. Nothing trains with them.
+    # False while some of these are not chosen yet. Nothing trains with them.
     decided: bool
     table_sha256: str | None  # of ``allmatch-events-v1``
 

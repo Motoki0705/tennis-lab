@@ -71,12 +71,15 @@ N は組、F は時刻、P はいる選手（2 か 4 人）。
 
 接触は、クリップごとに 1 つの表（`allmatch-events-v1`）から読む。ジョブは特徴を読む前に `VERSIONS/events.json` の SHA-256 を設定の
 `table_sha256` と比べ、学習と検証の全視点で教師を作れることを確かめて、件数の合計をログに書く（`Contacts of train`・`val`）。
-**設定の `decided` が `false` の間は、値は仮で、学習は始まらない。**
+**設定の `decided` が `false` の間は、決まっていない値があり、学習は始まらない。** 決めた値と規則は [E036 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md#決めた値)。
 
 - **表の時刻は cam0 の元のコマ（59.94 Hz）。** 視点の時刻も `cam0_frame` から秒にし、間隔が一定でない差分を使う。
   `side`・`hitter` は cam0 から見た枠で、反対側のカメラと左右反転の読み替えは `contacts.as_seen` だけが行う。
 - **`known` の外は「不明」。** 接触なしの例にも、飛行にも使わない。不明な接触が近いかもしれない時刻は、接触までの時間の教師からも外す。
 - **打った人は 3 通り。** 個人が分かれば 1 人、側だけなら 2 人のどちらでもよい、不明なら損失なし。
+- **速度の損失だけが、教師の球の差分と比べる。** だから、測れずに補った球（視点ごとの `ball_estimated`）と、教師の球が乱れている時刻（`disorder`）を、
+  差分の端のどちらかに含めば除く。ほかの損失は予測した球だけを使うので、その時刻も使う。除いた数と含んだ数は `targets` の
+  `moves_left_out_*`・`bends_with_*`・`fits_with_*`。補った球の印がない表と、コマの時刻が教師と違う表では止まる。
 - **接触の時刻の球は、その前後の飛行から別々に求める。** 予測した球の前後 `side_window` 秒に、重力と空気抵抗を入れた曲線を当てはめる。
   接触をまたぐ差分は使わない。片側しか見えない打点は、手の届く距離だけに重み `one_side` で使う。
 - **両手か不明の打点は、外れの小さい方の手で数える。** 距離は手首と球の間で、許容帯 `reach` の中なら損失は 0。
@@ -96,6 +99,8 @@ python -m src.tasks.mono_scene_fm.selfcorrect.gradients --root ROOT --videos VID
 
 `ratio` は、同じ視点・同じ時刻での、E035 の全損失の勾配ノルムに対する比の中央値。括弧の中は `s` を掛けた後。設定の重みは掛けていない。
 `weights` は、[登録した規則](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md#λ-の規則)で決まる重み。
+`reach_by_ball` と `reach_by_player` は、手の届く距離の損失が球の出力だけ、選手の出力（位置・姿勢・体型）だけを通って共有の重みに作る勾配で、重みの計算には使わない。
+`--events` の SHA-256 が設定の `table_sha256` と違えば止まる。設定が空の時は、そう書いて続ける。
 
 ## 守っていること
 
@@ -124,7 +129,7 @@ A・D・E も B と同じ書き方。`main` は 16 歩・4 歩ごとの描画だ
 `check.json` に理由を残して終わる。採点は評価の出力を手元に取ってから[行う](#採点と動画)。
 
 `train` は特徴をまとめて読む前に、再開かどうかによらず、描画の経路で作った無加工の映像の特徴を保存した特徴と比べる
-（[stored.py](stored.py)）。視点ごとの差は `check.json` の `stored_features` に残る。視点の選び方と許容差、再開の決まりは
+（[stored.py](stored.py)）。その前に、checkpoint を置く空きを確かめ、足りなければ止める。検査の再開と学習は、1 条件あたり最大 4 つ（10 GB）を同時に置く。視点ごとの差は `check.json` の `stored_features` に残る。視点の選び方と許容差、再開の決まりは
 [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#学習の前の検査)にある。
 
 途中の保存は、重みなどの写しを RAM に取る間だけ学習を止め、書き込み・SHA-256・Drive への送信は更新と並行して行う
@@ -141,6 +146,7 @@ Drive に送れなければ `checkpoint_not_sent` と `summary.json` の `result
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-ae train 256G [--resume RUN_ID] [--after RUN_ID]
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-a evaluate RUN_ID main --trained-in e036-ae
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-e evaluate RUN_ID main|all --trained-in e036-ae
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-e train 256G --resume RUN_ID --trained-in e036-ae  # A が壊れた時
 ```
 
 - **値は、別々に学習した時とビット単位で同じ**（CPU で確認。GPU の計算は、1 つだけの学習でもビット単位では再現しない）。重み・最適化・EMA・雑音の乱数は
@@ -149,7 +155,9 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-e evaluate RUN_ID
 - **出力は条件ごとのディレクトリ**（`e036-e/`・`e036-a/`）で、中は 1 つだけ学習した時と同じ形。`config.json` と `summary.json` の `beside` が、一緒に学習した条件。
   `check.json`・`failed.json` は 1 つで、検査の時間は 2 つの合計、メモリは 2 つとも載せた時の最大、再開の結果は条件ごと。
 - 更新の行の `seconds` は、そのモデルの更新と、読み込みの待ち。待ちは共通なので、2 つを足す時は 1 回だけ数える。
-- **続きは必ず 2 つとも、同じ更新から。** 保存は、2 つのファイルが揃ってから目録を書き換える。片方だけの再開と、更新数の違う組は断る。
+- **`e036-ae` の続きは 2 つとも、同じ更新から。** 保存は、2 つのファイルが揃ってから目録を書き換える。更新数の違う組は断る。
+- **片方が壊れたら、もう片方だけを続ける。** `e036-e`（または `e036-a`）の `train` に、元の run と `--trained-in e036-ae` を渡す。そこからは 1 つだけの学習で、出力も
+  その形になる。次に続ける時は、その run を `--resume` に渡すだけでよい。値は、始めから 1 つだけで学習した時とビット単位で同じ（CPU で確認）。
 
 ### 短い通し確認
 

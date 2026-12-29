@@ -8,6 +8,7 @@ later=()
 after=()
 source_run=  # whose checkpoint the job needs, and the directory of such trainings
 source_training=
+trained_in=()  # --trained-in TRAINING, if that training had other conditions, too
 gpu_mode=()
 run_id='^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$'
 # A training of selfcorrect/job.py: the parent holds the grids, and its child trains on them
@@ -15,7 +16,7 @@ run_id='^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$'
 training() {
     purpose=train; minutes=2880; script=e035_run.sh
     gpu_mode=(--gpu-mode shared); later=(--mem-later 40G@90m)
-    args=(train "$1" ${prior:+--resume "$prior"})
+    args=(train "$1" ${prior:+--resume "$prior"} "${trained_in[@]}")
 }
 if [[ ${2:-} =~ ^(e021|e027)$ ]]; then
     [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 == pilot ]] || exit 2
@@ -113,11 +114,12 @@ elif [[ ${2:-} == e035 ]]; then
     esac
     experiment="e035-$3"
 elif [[ ${2:-} =~ ^e036-([abde]|ae)$ ]]; then
-    # submit.sh plan|submit e036-a|b|d|e|ae train MEMORY [--resume RUN_ID] [--after RUN_ID]
+    # submit.sh plan|submit e036-a|b|d|e|ae train MEMORY [--after RUN_ID]
+    #     [--resume RUN_ID [--trained-in e036-ae]]
     # submit.sh plan|submit e036-a|b|d|e evaluate RUN_ID main|all [--trained-in e036-ae]
     #     [--after RUN_ID]
-    # e036-ae trains A and E in one job. Each has a directory in its outputs, and is
-    # evaluated by itself, with --trained-in.
+    # e036-ae trains A and E in one job. Each has a directory in its outputs. With
+    # --trained-in it is evaluated by itself, or goes on alone if the other one broke down.
     # MEMORY is that of the job while it takes the grids. More of it leaves fewer of them
     # on the shared disk and changes nothing else. --after waits in LSF until that run has
     # completed, and never starts if it fails.
@@ -125,20 +127,20 @@ elif [[ ${2:-} =~ ^e036-([abde]|ae)$ ]]; then
     options=("${@:5}")
     if [[ $3 == evaluate ]]; then options=("${@:6}"); fi
     prior=
-    trained_in=()
     while [[ ${#options[@]} -gt 0 ]]; do
         [[ ${options[0]} == --trained-in || ${options[1]:-} =~ $run_id ]] || exit 2
         case "${options[0]}" in
             --resume) [[ $3 == train && -z $prior ]] || exit 2; prior=${options[1]} ;;
             --after) [[ ${#after[@]} == 0 ]] || exit 2; after=(--after "${options[1]}") ;;
             --trained-in)
-                [[ $3 == evaluate && $2 =~ ^e036-[ae]$ && ${#trained_in[@]} == 0 &&
+                [[ $2 =~ ^e036-[ae]$ && ${#trained_in[@]} == 0 &&
                    ${options[1]:-} == e036-ae ]] || exit 2
                 trained_in=(--trained-in e036-ae) ;;
             *) exit 2 ;;
         esac
         options=("${options[@]:2}")
     done
+    [[ $3 == evaluate || -n $prior || ${#trained_in[@]} == 0 ]] || exit 2
     case "$3" in
         train) memory=$4; [[ $memory =~ ^(256|288)G$ ]] || exit 2; training "$2" ;;
         evaluate) [[ $4 =~ $run_id && ${5:-} =~ ^(main|all)$ && $2 != e036-ae ]] || exit 2
@@ -210,7 +212,11 @@ if [[ -n $prior ]]; then
     [[ $prior =~ $run_id ]] || exit 2
     resume=(--resume-of "$prior")
 fi
-if [[ $purpose == train && -n $prior ]]; then source_run=$prior; source_training=$experiment; fi
+if [[ $purpose == train && -n $prior ]]; then
+    source_run=$prior
+    source_training=$experiment
+    if [[ ${#trained_in[@]} -gt 0 ]]; then source_training="${trained_in[1]}-train"; fi
+fi
 if [[ -n $source_run ]]; then
     # The job finds no checkpoint of another training, and refuses that of another commit.
     # Better to know before it waits.

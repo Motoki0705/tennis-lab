@@ -36,6 +36,7 @@ from src.tasks.mono_scene_fm.selfcorrect.config import NAME, PATH
 from src.tasks.mono_scene_fm.selfcorrect.data import Views, is_mirrored
 from src.tasks.mono_scene_fm.selfcorrect.run import Parts
 from src.tasks.mono_scene_fm.selfcorrect.score import REGISTERED, Sampler
+from src.tasks.mono_scene_fm.selfcorrect.updater import Updater
 from src.tasks.mono_scene_fm.training import ending, pinned, recovery
 from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
@@ -114,14 +115,21 @@ def config(condition=NAME, **changes):
 
 
 def write_events(path, source):
-    """A shot and a bounce in every clip. Returns the digest of the table."""
+    """A shot and a bounce in every clip, and an estimated ball in every view. Returns the
+    digest of the table."""
     clips: dict[str, Any] = {}
     for row in source.rows:
         last = 2.0 * row["frames"]
-        clips[row["clip"]] = dict(
+        clip = clips.setdefault(row["clip"], dict(views={}))
+        clip |= dict(
             known={kind: [[0, last]] for kind in events.KINDS},
             events=[shot("a", 5.2), dict(id="b", kind="bounce", frame=last / 2 + 6)],
             flights=[[5.2, last / 2 + 6]],
+            disorder=[dict(first=last / 4, last=last / 4 + 1, reason="kink")],
+        )
+        frames = source.read(row)["frame"].astype(float).tolist()
+        clip["views"][row["camera"]] = dict(
+            cam0_frame=frames, ball_estimated=[3 * len(frames) // 4]
         )
     doc = dict(version=events.VERSION, inputs_sha256=source.manifest_sha, clips=clips)
     save_json(doc, path)
@@ -294,6 +302,7 @@ def host(world, tmp_path, monkeypatch):
         to_drive=to_drive,
         fetched=fetched,
         asked=asked,
+        runs=tmp_path / "runs",
         module=sys.modules[__name__],
         patch=patch,
     )
@@ -465,7 +474,23 @@ def test_two_conditions_side_by_side_leave_the_outputs_of_two_runs(host, monkeyp
     memory, held = job.job_memory()
     more = memory + job.ANOTHER_CONDITION
     monkeypatch.setattr(job, "job_memory", lambda: (more, held))
-    output = host.start(RUN, "train", PAIR)
+    kept, written = [], torch.save
+
+    def save(state, path):
+        written(state, path)
+        files = [
+            p for p in host.runs.rglob("*") if p.suffix in (".ckpt", ".tmp", ".pt")
+        ]
+        kept.append((len(files), sum(p.stat().st_size for p in files)))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(torch, "save", save)
+        output = host.start(RUN, "train", PAIR)
+    # The space that the job asked for at its start is what it has used, and no more.
+    files, size = map(max, zip(*kept, strict=True))
+    assert files == 2 * job.CHECKPOINTS
+    needed = job.CHECKPOINTS * sum(map(job.checkpoint_bytes, job.configured(PAIR)))
+    assert 0.7 * needed < size < needed
     report = read(output / check.REPORT)
     assert report["passed"] and report["config"]["name"] == "e036-e"
     assert report["recovery"]["places"].keys() == {"e036-e", "e036-a"}
@@ -488,7 +513,7 @@ def test_two_conditions_side_by_side_leave_the_outputs_of_two_runs(host, monkeyp
         a, b = (torch.load(d / LAST, weights_only=True) for d in (output / name, alone))
         assert_same(a, b)
 
-    # One of them does not go on by itself, and both do.
+    # They go on together, and none of them without a word on where it began.
     whole = {name: output / name for name in ("e036-e", "e036-a")}
     ends = {k: torch.load(v / LAST, weights_only=True) for k, v in whole.items()}
     stopped_at(20, whole["e036-e"])
@@ -522,6 +547,98 @@ def test_two_conditions_side_by_side_leave_the_outputs_of_two_runs(host, monkeyp
     # That of E came from the server, and that of A from its own directory on Drive.
     assert host.fetched[-2:] == ["checkpoint.json", LAST.name]
     assert host.asked[-1].endswith(f"/train/{PAIR}-train/{after}/e036-a")
+
+
+@pytest.mark.parametrize(
+    ("broken", "left", "where"),
+    [("e036-a", "e036-e", "server"), ("e036-e", "e036-a", "Drive")],
+)
+def test_one_goes_on_alone_after_the_other_broke_down(
+    broken, left, where, host, monkeypatch
+):
+    """As if it had been alone from the beginning, bit for bit."""
+    monkeypatch.setattr(job, "check_first", lambda *_: dict(passed=True))
+    whole = host.start(RUN, "train", left)
+    step = Updater.step
+
+    def breaks(self, *arguments, **options):
+        if self.network.cfg.name == broken and self.done == 14:
+            with torch.no_grad():
+                next(self.network.parameters()).fill_(math.nan)
+        return step(self, *arguments, **options)
+
+    memory, held = job.job_memory()
+    with monkeypatch.context() as patch:
+        patch.setattr(Updater, "step", breaks)
+        more = memory + job.ANOTHER_CONDITION
+        patch.setattr(job, "job_memory", lambda: (more, held))
+        with pytest.raises(SystemExit, match=f"{PAIR} ended early"):
+            host.start(OTHER_RUN, "train", PAIR)
+    pair = host.runs / OTHER_RUN / "result-files"
+    assert read(pair / "failed.json")["failed"]
+    assert read(pair / left / "checkpoint.json")["step"] == 10
+    shutil.rmtree(pair / broken)
+    if where == "Drive":
+        host.to_drive(pair / left)
+
+    after = "20261229T000002Z-00ab"
+    line = "train", left, "--resume", OTHER_RUN, "--trained-in", PAIR
+    output = host.start(after, *line)
+    ends = (torch.load(d / LAST, weights_only=True) for d in (output, whole))
+    assert_same(*ends)
+    rows, others = (
+        [
+            {k: row[k] for k in ("step", "name", "draws", "train", "learning_rate")}
+            for row in lines(d / "logs/version_0/metrics.jsonl")
+        ]
+        for d in (output, whole)
+    )
+    assert rows == others[10:] and len(rows) == 20
+    summary = read(output / "summary.json")
+    assert summary["experiment"] == left and summary["result"]["beside"] == []
+    assert (summary["source_run"], summary["source_training"]) == (OTHER_RUN, PAIR)
+    if where == "Drive":
+        assert host.asked[-2].endswith(f"/train/{PAIR}-train/{OTHER_RUN}/{left}")
+    # From here on it is a run like any other, and is found as one.
+    stopped_at(20, output)
+    again = host.start("20261229T000003Z-00ab", "train", left, "--resume", after)
+    assert_same(*(torch.load(d / LAST, weights_only=True) for d in (again, whole)))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        ("train", "e036-a", "--trained-in", PAIR),  # without a run to go on with
+        ("train", PAIR, "--resume", RUN, "--trained-in", PAIR),
+        ("train", "e036-b", "--resume", RUN, "--trained-in", PAIR),
+        ("train", "e036-e", "--resume", RUN, "--trained-in", "e036-e"),
+    ],
+)
+def test_only_a_condition_of_the_pair_goes_on_from_it(line, host):
+    with pytest.raises(SystemExit) as refused:
+        host.start(OTHER_RUN, *line)
+    assert refused.value.code == 2 and not host.asked
+
+
+@pytest.mark.parametrize("resume", [(), ("--resume", RUN)])
+def test_a_job_without_room_for_its_checkpoints_reads_nothing(
+    resume, host, monkeypatch
+):
+    needed = job.CHECKPOINTS * job.checkpoint_bytes(job.configured("e036-e")[0])
+    asked = []
+
+    def usage(path):
+        asked.append(path)
+        return SimpleNamespace(free=needed - 1)
+
+    monkeypatch.setattr(job.shutil, "disk_usage", usage)
+    with pytest.raises(SystemExit, match="did not start: it needs .* are free"):
+        host.start(OTHER_RUN, "train", "e036-e", *resume)
+    run = host.runs / OTHER_RUN
+    assert asked == [run] and "failed.json" in host.published
+    assert {p.name for p in (run / "result-files").iterdir()} == {"failed.json"}
+    # Not even the checkpoint of the earlier run.
+    assert not host.asked
 
 
 def scorer(host, scored, tmp_path):

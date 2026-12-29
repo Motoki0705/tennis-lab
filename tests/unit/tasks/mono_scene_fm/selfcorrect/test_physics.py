@@ -106,6 +106,24 @@ def test_a_flight_that_is_not_one_costs(world):
     assert moved["dynamics"] == pytest.approx(clean["dynamics"], abs=1e-5)
 
 
+def test_a_wrong_ball_of_the_teacher_is_no_target_for_the_velocity(world):
+    """Estimated balls and those beside a kink may be anywhere. The true rally pays for
+    them only where nobody has marked them."""
+    ball, targets = world
+    e, guess = rally(), (28, 29)
+    wrong = ball.clone()
+    wrong[list(guess)] += 0.5
+    wrong[60:62] -= 0.5
+    assert flight(ball, targets, wrong)["velocity"] > 0.1
+    table = clip() | dict(
+        disorder=[dict(first=float(TIME[60]), last=float(TIME[61]), reason="kink")]
+    )
+    who = 0, 1, 2, 3
+    marked = of_view(known(table, estimated=guess), e, who, EVENTS, PHYSICS, CPU)
+    found = flight(ball, marked, wrong)
+    assert found == flight(ball, targets) and found["velocity"] == 0
+
+
 def test_a_contact_smoothed_away_is_not_rewarded(world):
     """The speed may jump there. A ball that turns in advance is what costs."""
     ball, targets = world
@@ -196,18 +214,19 @@ def wrists_at(world, metres, hand=0):
 def test_a_ball_in_reach_costs_nothing_and_one_out_of_reach_more_and_more(world):
     ball, targets = world
     both = targets._replace(reach_hands=torch.ones(2, 2, dtype=torch.bool))
-    for metres, expected in ((0.4001, 0), (0.6, 0), (0.7999, 0)):
+    least, most = EVENTS.reach
+    for metres in (least + 1e-4, 0.6, most - 1e-4):
         at, wrists = wrists_at(world, metres)
         loss, distance = reach_loss(at, wrists, both, EVENTS)
-        assert float(loss) == pytest.approx(expected, abs=1e-6)
+        assert float(loss) == pytest.approx(0, abs=1e-6)
         assert float(distance) == pytest.approx(metres, abs=1e-4)
 
     def cost(metres):
         at, wrists = wrists_at(world, metres)
         return float(reach_loss(at, wrists, both, EVENTS)[0])
 
-    assert 0 < cost(0.85) < cost(0.9) < cost(1.2)
-    assert 0 < cost(0.3) < cost(0.1)
+    assert 0 < cost(most + 0.05) < cost(most + 0.1) < cost(most + 0.4)
+    assert 0 < cost(least - 0.1) < cost(least - 0.3)
 
     # The hand is known: that the other one is in reach does not help.
     at, wrists = wrists_at(world, 0.6, hand=0)
@@ -235,7 +254,9 @@ def test_reach_moves_the_ball_and_the_arm_towards_each_other(world):
     assert moved.tolist() == [[False] * 2, [True, False], [True, False], [False] * 2]
     # Only the frames around the contact, and of the ball those of its flights.
     assert (arm_grad.abs().sum((1, 2, 3)) > 0).sum() == 4
-    assert 6 <= (ball_grad.abs().sum(1) > 0).sum() <= 20
+    # That of the serve is on one side, and that of the return on both.
+    most = 3 * EVENTS.side_window * 30 + 1  # one step has half the length
+    assert 2 * most / 3 < (ball_grad.abs().sum(1) > 0).sum() <= most
 
 
 def said(targets, sure=12.0):
@@ -304,7 +325,8 @@ def test_without_targets_a_loss_is_zero_and_moves_nothing(flights):
     e = rally()
     if not flights:
         e.teacher["ball_in_play"] = e.teacher["ball_in_play"] & False
-    table = dict(known=dict(shot=[], bounce=[], net=[]), events=[], flights=flights)
+    nothing: dict[str, list] = dict(shot=[], bounce=[], net=[])
+    table = dict(known=nothing, events=[], flights=flights, disorder=[])
     targets = of_view(known(table), e, (0, 1, 2, 3), EVENTS, PHYSICS, CPU)
     x = (ball_of(e) + 1).requires_grad_()
     wrists = torch.randn(FRAMES, 4, 2, 3, requires_grad=True)
