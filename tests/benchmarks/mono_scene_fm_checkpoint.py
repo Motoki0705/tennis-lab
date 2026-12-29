@@ -76,7 +76,7 @@ def inside(options: argparse.Namespace) -> int:
     tree = options.inside / "tree"
     if not Path(run.__file__).is_relative_to(tree):
         raise RuntimeError(f"The code is not that of the commit: {run.__file__}")
-    device = torch.device("cpu" if options.small else "cuda")
+    device = torch.device("cpu" if options.small else "cuda:0")
     if device.type == "cuda":
         total = torch.cuda.get_device_properties(device).total_memory
         torch.cuda.set_per_process_memory_fraction(min(1.0, GPU_BYTES / total))
