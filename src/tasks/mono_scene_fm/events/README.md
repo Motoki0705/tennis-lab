@@ -12,6 +12,9 @@
 | [looks.py](looks.py) | 帯とページを作り、読んだ判定を検査して時刻つきで残す |
 | [readings.py](readings.py) | 残した判定と、突き合わせた後に決めた物を読む |
 | [table.py](table.py) | 記録と判定を合わせて、イベント表を作る。読むのは `read` |
+| [measure.py](measure.py) | 教師の球と手首を、接触と飛行のところで測る。接触の位置・速度・手首は、損失（[contacts.py](../selfcorrect/contacts.py)・[physics.py](../selfcorrect/physics.py)）の計算をそのまま使う |
+| [values.py](values.py) | 測った量から、[登録した規則](../../../../knowledge/research/4891-qwen4-fm/experiments/E036-values.md)で設定の値を決める |
+| [tables.py](tables.py) | 全部の量の表、外した理由、両端の値、ヒストグラム |
 
 ## イベント表
 
@@ -136,3 +139,16 @@ $LOOKS keep --lines lines.txt --output "$OUT/judged.jsonl"
 
 - 16 件（train 15、val 1）は、記録と同じ種類で、差は 1.5 コマ以内。読んだ時刻に直して `high` にした。混ぜた 8 件の差は 0.6 コマ以内。
 - match_003-clip_004 の最後の接触（232 コマ）だけは、ラケットと床のどちらが先か決められない。教師から外し、`known` を 6 コマ手前の 226.5 で切った。
+
+## 設定の値と統計
+
+学習の6試合だけを使う。`copied.json` は、2D点が曲線から描かれた飛行の一覧。`views.json` は、視点ごとの1視点抜きの復元のずれ・再投影誤差・時計のずれ。
+
+```bash
+python -m src.tasks.mono_scene_fm.events.values --teacher "$TEACHER" --table "$TABLE" \
+  --copied copied.json --clock-error 0.038 --output "$OUT/statistics/v2"   # 3プロセスで約4分
+python -m src.tasks.mono_scene_fm.events.tables --values "$OUT/statistics/v2" --table "$TABLE" \
+  --copied copied.json --views views.json --output "$OUT/statistics/v2/tables"
+```
+
+`values.json` は値ごとに、出発点・決まった値・その理由の統計。`contacts.csv`・`flights.csv` は1行が1つの接触・飛行。結果と値の案は、規則と同じファイルにある。
