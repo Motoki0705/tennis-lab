@@ -223,11 +223,14 @@ def test_jobs_take_the_only_slot_and_leave_no_copy_on_drive() -> None:
     for given in (
         ["observe", "clip-a"],
         ["generate", "clip-a", evaluation, "model-a", "model-b"],
+        ["selfcorrect", "clip-a", evaluation],
     ):
         plan = subprocess.check_output(
             ["bash", entry, "plan", "video", *given], text=True
         )
-        assert f"video.sh {' '.join(given)} \n" in plan and "--wall-minutes 30 " in plan
+        minutes = 45 if given[0] == "selfcorrect" else 30
+        assert f"video.sh {' '.join(given)} \n" in plan
+        assert f"--wall-minutes {minutes} " in plan
         # The gpu queue has one slot per host: a job asking for more never starts.
         assert "--cpus 1 " in plan
         assert "--outputs" not in plan and "run_with_outputs" not in plan
@@ -240,6 +243,8 @@ def test_jobs_take_the_only_slot_and_leave_no_copy_on_drive() -> None:
         ["video", "generate", "clip-a"],
         ["video", "generate", "clip-a", evaluation],
         ["video", "generate", "clip-a", "model-a", "model-b"],
+        ["video", "selfcorrect", "clip-a"],
+        ["video", "selfcorrect", "clip-a", evaluation, "model-a"],
     ):
         with pytest.raises(subprocess.CalledProcessError):
             subprocess.run(["bash", entry, "plan", *wrong], check=True)

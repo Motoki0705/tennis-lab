@@ -23,6 +23,15 @@ case "$1" in
         export PYTORCH_ALLOC_CONF=expandable_segments:True
         args=(--cache "$root/cache" --check web_003 --images "$shared/data/ball_detection/web"
             --evaluation "$root/runs/$3/result-files" --models "${@:4}") ;;
+    selfcorrect)
+        [[ $# == 3 && $3 =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
+        # The settings of e035_run.sh.
+        drawing="$root/cache/nvdiffrast-0.4.0"
+        (cd "$drawing" && sha256sum --quiet -c installed.sha256)
+        export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+        export PYTORCH_ALLOC_CONF=expandable_segments:True
+        export PYTHONPATH="$PWD:$drawing${PYTHONPATH:+:$PYTHONPATH}"
+        args=(--evaluation "$root/runs/$3/result-files") ;;
     *) exit 2 ;;
 esac
 exec "$root/venv/bin/python" -u -m src.tasks.mono_scene_fm.video "$1" "$directory" \

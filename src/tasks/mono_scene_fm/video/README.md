@@ -10,6 +10,7 @@
 | `observe DIR --output OUT` | A100 | 人物の検出、ViTPose-H、CLIP-ReID、球の検出（`i935` と `a1024`） | `OUT/observations/`・`OUT/ball.npz` |
 | `table DIR --observed OUT` | CPU | 選手の選別（各側1人、`--per-side 2` でダブルス）と 30 Hz の入力表 | `inputs.npz`・`inputs.json` |
 | `generate DIR --output OUT` | A100 | V-JEPA の特徴と、モデル × 生成 seed の3D | `OUT/MODEL/seedN.npz`・`noiseN.npy` |
+| `selfcorrect DIR --evaluation E --output OUT` | A100 | E035 の3D。`observe`・`table` は要らない | `OUT/e035-selfcorrect/seedN.npz`・`noiseN.npy`・`OUT/summary.json` |
 | `post2 DIR --scenes OUT --output P --ankles W` | CPU | 固定の後処理 | `P/MODEL/seedN.npz` |
 
 ```bash
@@ -17,6 +18,7 @@
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh submit video observe NAME   # サーバー
 .venv/bin/python -m src.tasks.mono_scene_fm.video table DIR --observed OUT
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh submit video generate NAME RUN MODEL...  # サーバー
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh submit video selfcorrect NAME RUN  # サーバー、E035 の評価の RUN
 ```
 
 サーバーでは `DIR` は `/hpc_share/$USER/data/mono_scene_fm/videos/NAME`。結果は Drive に写さず、run の `result-files` だけに残す。
@@ -26,3 +28,6 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh submit video generate NAME 
 - **使わない列**は、[明治の1対1](../multiview/README.md)と同じくマスクする。後処理も、使わない列の予測を選手の代わりにしない。
 - **モデル**は、終わった評価の run（`RUN`）と実験の名前（`MODEL`、1つ以上）で選ぶ。評価の `summary.json` から設定・データの記録・重みの SHA-256 を読む。`--check web_003` は、同じ評価の Web val 1本の特徴と予測を、画像から作り直して保存ずみのものと比べる。
 - `noiseN.npy` は、生成の最初に入れた球の雑音（m）。結果に残った割合を測るために置く。
+- **`selfcorrect`**（[E035](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md)）が使うのは `video.mp4`・`video.json`・`court.json` と、各側の人数だけ。検出は読まず、後処理もしない。画素の読み方、特徴の窓、描き直しは学習と同じコード。重みは、終わった評価（`e035 evaluate` の run）が採点したもの（EMA）で、SHA-256 を確かめる。作業の置き場所は E035 の `TENNIS_MEIJI_IA_ROOT` にする。
+  - 先に、その評価の `match_001` の一番短い1本を作り直す。特徴が保存ずみの版と、3Dが評価の予測と合わなければ、全部を保存した後に失敗で終わる。
+  - **選手の枠が `generate` と違う。** E035 の1対1は、学習と同じく必ず枠 0（手前）と 2（奥）。`table` の枠は左右でも決まるので、奥の選手が枠 3 のことがある。比べる時は `player_slots` を見て合わせる。空の枠には学習データの平均が入っている。

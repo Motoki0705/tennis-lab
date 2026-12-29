@@ -53,6 +53,15 @@ def calibration(court: Row) -> Arrays:
     )
 
 
+def prepared(directory: Path) -> tuple[Video, Arrays]:
+    """The video, and its 30 Hz times with the camera. No detection takes part."""
+    video = Video(directory)
+    court = json_object((directory / "court.json").read_bytes(), "court")
+    if court["source_sha256"] != video.record["source_sha256"]:
+        raise ValueError("The calibration belongs to another video")
+    return video, video.timetable() | calibration(court)
+
+
 class SceneInputs(NamedTuple):
     table: Arrays
     pose: Skeleton
@@ -62,11 +71,7 @@ class SceneInputs(NamedTuple):
 
 def build(directory: Path, observed: Path, aflink: Path, *, per_side: int = 1) -> Row:
     """Write inputs.npz and inputs.json into the prepared directory."""
-    video = Video(directory)
-    court = json_object((directory / "court.json").read_bytes(), "court")
-    if court["source_sha256"] != video.record["source_sha256"]:
-        raise ValueError("The calibration belongs to another video")
-    table = video.timetable() | calibration(court)
+    video, table = prepared(directory)
     index = observed / "observations" / NAME / "scene.json"
     scene = FileRef(index, file_sha256(index))
     if scene.read_json()["source"]["videos"][0]["sha256"] != video.file.sha256:

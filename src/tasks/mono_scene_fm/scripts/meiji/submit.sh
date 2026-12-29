@@ -125,13 +125,18 @@ elif [[ ${2:-} == match ]]; then
 elif [[ ${2:-} == video ]]; then
     # A video of somebody else: its results stay on the server, without a Drive copy.
     [[ $# -ge 4 && $1 =~ ^(plan|submit)$ && $4 =~ ^[a-z0-9][a-z0-9_-]*$ ]] || exit 2
+    minutes=30
     if [[ $3 == generate ]]; then
         # The finished evaluation, then the models to take from it.
         [[ $# -ge 6 && $5 =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
+    elif [[ $3 == selfcorrect ]]; then
+        # The finished evaluation of E035, in the work root of E035.
+        [[ $# == 5 && $5 =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$ ]] || exit 2
+        minutes=45
+        memory=64G
     else
         [[ $# == 4 && $3 == observe ]] || exit 2
     fi
-    minutes=30
     script=video.sh
     prior=
     args=("${@:3}")

@@ -47,6 +47,11 @@ def main(argv: list[str] | None = None) -> None:
     stage.add_argument("--seeds", type=int, nargs="+", default=list(range(5)))
     stage.add_argument("--check", help="also repeat this Web val clip first")
     stage.add_argument("--images", type=Path, help="Web pictures, for --check")
+    stage = command("selfcorrect", "A100: 3D scenes of E035, without any detection")
+    stage.add_argument("--output", type=Path, required=True)
+    stage.add_argument("--evaluation", type=Path, required=True)
+    stage.add_argument("--per-side", type=int, choices=(1, 2), default=1)
+    stage.add_argument("--seeds", type=int, nargs="+", default=list(range(5)))
     stage = command("post2", "CPU: the fixed correction of saved scenes")
     stage.add_argument("--scenes", type=Path, required=True)
     stage.add_argument("--output", type=Path, required=True)
@@ -96,6 +101,18 @@ def main(argv: list[str] | None = None) -> None:
             device=gpu_device(),
             images=args.images,
             check=args.check,
+        )
+    elif args.stage == "selfcorrect":
+        from ..scripts.flow import gpu_device
+        from .selfcorrect import run
+
+        run(
+            args.directory,
+            args.evaluation,
+            args.seeds,
+            args.output,
+            per_side=args.per_side,
+            device=gpu_device(),
         )
     else:
         from .post import correct
