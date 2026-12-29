@@ -1,7 +1,16 @@
 # 打球・バウンド・ネット接触の一覧
 
 [比較の方針](https://github.com/Motoki0705/tennis-lab/issues/4891#issuecomment-8171252556)の条件 D・E の教師と、全条件の採点に使う接触を扱う。
-いまあるのは、記録済みの接触を読む [sources.py](sources.py) と、足りない所を数える [inventory.py](inventory.py)。
+いまあるのは次の4つ。イベント表そのものは、まだ無い。
+
+| ファイル | 役割 |
+|---|---|
+| [sources.py](sources.py) | 記録済みの接触を1つの形で読む |
+| [inventory.py](inventory.py) | 足りない所をクリップごとに数える |
+| [tasks.py](tasks.py) | AI が映像で見る接触と打球を、画像を見る前に選んで書く。3Dの測り方は [native.py](native.py) |
+| [sheets.py](sheets.py) | 選んだ所の映像を並べる。規則の答え・距離・選んだ理由は描かない。選手の記号は打球ごとに無作為 |
+
+## 数える
 
 ```bash
 .venv/bin/python -m src.tasks.mono_scene_fm.events.inventory --inputs "$INPUTS" --lock "$TEACHER/inputs-lock.json" \
@@ -22,3 +31,13 @@
   接触の一覧が教師を作った時と違えば止まる。区間の外は、接触がないとは言えない。
 - `coarse` は、時刻の幅が ±2 コマ（30 Hz で ±1）を超えるか、球が見えていない接触。
 - match_001 の test クリップは開かない（入力表にあるクリップだけを読む）。
+
+## 映像で見る所を選ぶ
+
+```bash
+.venv/bin/python -m src.tasks.mono_scene_fm.events.tasks --inputs "$INPUTS" --teacher "$TEACHER" \
+  --match001 data/tennis_multiview/matches/match_001/ai_annotation/ball_events --imports "$IMPORTS" --output "$OUT/tasks.json"
+```
+
+`moments` は接触の有無と時刻、`hitters` はダブルスの打球者と使用手を見る一覧。選び方は [tasks.py](tasks.py) の先頭にある。
+**`tasks.json` の `why` と `group` には、規則で決まらなかった打球かどうかが出る。判定を保存するまで、判定する側は開かない。**
