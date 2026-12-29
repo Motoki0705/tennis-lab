@@ -16,7 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -133,30 +133,48 @@ Counted = dict[str, dict[str, dict[str, float]]]  # by file, then as in ``said``
 
 
 def of_kinds(
-    counted: Counted, files: Iterable[str], views: Mapping[str, Row], at: Row
+    counted: Counted,
+    files: Collection[str],
+    views: Mapping[str, Row],
+    at: Mapping[str, Row],
 ) -> dict[str, detections.Counts]:
-    """The counts at the thresholds ``at``, by kind and then by clip."""
-    keys = {kind: f"{kind}/{at[kind]}" for kind in KINDS} | dict(hitter="hitter")
-    files = list(files)
+    """The counts by kind and then by clip. ``at`` has the thresholds of every clip."""
+
+    clips = {f: views[f]["clip"] for f in files}
+    keys = {
+        kind: {f: f"{kind}/{at[clip][kind]}" for f, clip in clips.items()}
+        for kind in KINDS
+    } | dict(hitter=dict.fromkeys(clips, "hitter"))
     return {
-        part: detections.over_views((views[f]["clip"], counted[f][key]) for f in files)
-        for part, key in keys.items()
+        part: detections.over_views((clips[f], counted[f][k]) for f, k in own.items())
+        for part, own in keys.items()
     }
 
 
-def thresholds(counted: Counted, views: Mapping[str, Row]) -> dict[str, float]:
-    files = [f for f in counted if CHOSEN_ON in sets_of(views[f])]
+def thresholds(
+    counted: Counted, views: Mapping[str, Row], without: str = ""
+) -> dict[str, float]:
+    """The best ones of match_001, or of what is left of it without one clip."""
+    clips = {f: views[f]["clip"] for f in counted if CHOSEN_ON in sets_of(views[f])}
+    rows = [(clip, counted[f]) for f, clip in clips.items() if clip != without]
     return {
         kind: best_threshold(
             {
-                t: detections.over_views(
-                    (views[f]["clip"], counted[f][f"{kind}/{t}"]) for f in files
-                )
+                t: detections.over_views((c, row[f"{kind}/{t}"]) for c, row in rows)
                 for t in THRESHOLDS
             }
         )
         for kind in KINDS
     }
+
+
+def left_out(counted: Counted, views: Mapping[str, Row]) -> dict[str, dict[str, float]]:
+    """For every clip of match_001 the thresholds that the other clips choose. A single
+    clip has no others, and no such thresholds."""
+    clips = {views[f]["clip"] for f in counted if CHOSEN_ON in sets_of(views[f])}
+    if len(clips) < 2:
+        return {}
+    return {clip: thresholds(counted, views, clip) for clip in sorted(clips)}
 
 
 # The sets
@@ -199,6 +217,23 @@ def true_contacts(clips: Iterable[Row]) -> Row:
     )
 
 
+def heard(
+    counted: Mapping[str, Counted],
+    files: Collection[str],
+    views: Mapping[str, Row],
+    at: Mapping[str, Mapping[str, Row]],
+) -> Row:
+    """What the networks found. ``at`` has the thresholds by run and clip."""
+    runs = {n: of_kinds(counts, files, views, at[n]) for n, counts in counted.items()}
+    return dict(
+        scores={run: detections.scores(found) for run, found in runs.items()},
+        differences={
+            pair: detections.scores(runs[a], runs[b])
+            for pair, (a, b) in neighbours(runs).items()
+        },
+    )
+
+
 def of_set(
     name: str,
     rows: Iterable[Row],
@@ -206,16 +241,19 @@ def of_set(
     clips: Mapping[str, Row],
     counted: Mapping[str, Counted],
     at: Mapping[str, Row],
+    without: Mapping[str, Mapping[str, Row]],
 ) -> Row:
+    """``at`` has the thresholds of every run, ``without`` those of ``left_out``."""
     files = [f for f, r in views.items() if name in sets_of(r)]
     own = by_run(r for r in rows if file_of(r) in files)
     main = averaged(own, "metrics")
     contacts = averaged(own, "contact")
-    heard = {
-        run: of_kinds(counts, files, views, at[run]) for run, counts in counted.items()
-    }
     names = sorted({views[f]["clip"] for f in files})
-    return dict(
+    fixed = {run: dict.fromkeys(names, own) for run, own in at.items()}
+    said = dict(said=heard(counted, files, views, fixed))
+    if name == CHOSEN_ON and all(without.values()):
+        said["said_left_out"] = heard(counted, files, views, without)
+    return said | dict(
         views=len(files),
         clips=len(names),
         contacts=true_contacts(clips[c] for c in names),
@@ -223,13 +261,6 @@ def of_set(
         around=contacts,
         # The masks are those of the teacher, so all runs have the same numbers.
         counts=summed(r["counts"] for r in next(iter(own.values()))),
-        said=dict(
-            scores={run: detections.scores(found) for run, found in heard.items()},
-            differences={
-                pair: detections.scores(heard[a], heard[b])
-                for pair, (a, b) in neighbours(heard).items()
-            },
-        ),
     )
 
 
@@ -239,6 +270,17 @@ def same_masks(rows: Iterable[Row]) -> None:
     for row in rows:
         if seen.setdefault(file_of(row), row["counts"]) != row["counts"]:
             raise ValueError(f"{file_of(row)}: measured at other times for another run")
+
+
+def whole(rows: Iterable[Row]) -> None:
+    """The parts of the ball are all of its main error."""
+    for row in rows:
+        parts = [row["contact"][f"ball_part_m/{name}"] for name in scores.PARTS]
+        main = row["metrics"]["ball_m"]
+        if (main is None) != (None in parts) or (
+            main is not None and abs(sum(parts) - main) > 1e-5 * max(main, 1)
+        ):
+            raise ValueError(f"{file_of(row)}: the parts are not the error of the ball")
 
 
 def settings() -> Row:
@@ -336,14 +378,19 @@ def main() -> None:
                 counted[run.name][file] = said(run, row, order, clips, read)
             print(file, flush=True)
         same_masks(rows)
+        whole(rows)
         at = {name: thresholds(own, views) for name, own in counted.items()}
+        without = {name: left_out(own, views) for name, own in counted.items()}
         sets = {
-            name: of_set(name, rows, views, clips, counted, at)
+            name: of_set(name, rows, views, clips, counted, at, without)
             for name in SETS
             if any(name in sets_of(r) for r in views.values())
         }
         result = json.loads(json.dumps(identity)) | dict(
-            letters=LETTERS, thresholds=at, sets=sets
+            letters=LETTERS,
+            thresholds=at,
+            thresholds_left_out=without,
+            sets=sets,
         )
         if runs:
             scored = {

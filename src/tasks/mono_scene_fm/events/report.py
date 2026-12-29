@@ -18,9 +18,31 @@ from ..features.inputs import Row
 from ..selfcorrect.summary import ERRORS, IN_THE_IMAGE, MOTION, Column, grid, number
 from .detections import SURE
 from .scores import DEPTHS, DRAG, DRAG_OF, HEIGHTS, RADIUS, REACH, STRIDE
+from .sources import KINDS
 from .tables import GRID, INK, QUIET, SERIES, SURFACE
 
-TEACHER = "_teacher"
+# What a loss computes in the same way, and the conditions that have this loss. The drag
+# or the stride of the difference may be another one.
+TRAINED = {
+    "D・E": (
+        "reach_outside",
+        "reach_beyond_m",
+        "reach_outside_measured",
+        "reach_beyond_m_measured",
+    ),
+    "E": (
+        *(f"velocity_mps/{name}" for name in ("flight", *KINDS)),
+        "motion_mps2",
+        "motion_next_frame_mps2",
+        "motion_own_drag_mps2",
+        "gap_m/shot",
+        "gap_m/bounce",
+        "bounce_height_m",
+        "bounce_off_floor_m",
+        "under_floor",
+    ),
+}
+MARKS = {key: f" ◆{who}" for who, keys in TRAINED.items() for key in keys}
 
 
 class Group(NamedTuple):
@@ -29,6 +51,13 @@ class Group(NamedTuple):
     columns: tuple[Column, ...]
     notes: tuple[str, ...] = ()
     halves: bool = False  # whether the two parts of match_006 have it, too
+    # What the teacher has under this key, if it is measured at the same times.
+    teacher: Mapping[str, str] = {}
+    by_threshold: bool = False
+
+
+def of_teacher(*keys: str) -> dict[str, str]:
+    return {key: f"{key.removesuffix('_measured')}_teacher" for key in keys}
 
 
 def bands(name: str, edges: Sequence[float]) -> tuple[Column, ...]:
@@ -39,8 +68,28 @@ def bands(name: str, edges: Sequence[float]) -> tuple[Column, ...]:
     )
 
 
+WHOSE_HAND: tuple[Column, ...] = (
+    ("打った人の手首が一番近い打球の割合", "hitter_is_nearest", 3),
+    ("ほかの選手の、一番近い手首と球 m", "others_m", 3),
+    (f"ほかの選手の手首も {REACH[1]:.2f} m 以内の割合", "others_in_reach", 3),
+)
 GROUPS = (
     Group("主の 3 指標と再投影", "main", (*ERRORS, *IN_THE_IMAGE), halves=True),
+    Group(
+        "主の「球 m」の内訳 m",
+        "around",
+        (
+            ("飛行中の分", "ball_part_m/flight", 3),
+            ("接触の近くの分", "ball_part_m/contact", 3),
+            ("最初の接触より前の分", "ball_part_m/before", 3),
+            ("そのほかの分", "ball_part_m/other", 3),
+        ),
+        (
+            "4 つを足すと、主の「球 m」になる。どの採点の時刻も、4 つのどれか 1 つに入る。",
+            "最初の接触より前は、プレーごとの、サーブを打つ前（トスなど）。そのほかは、最後の接触より後と、教師の球が乱れている時刻。",
+        ),
+        halves=True,
+    ),
     Group(
         "球の位置の誤差 m",
         "around",
@@ -49,6 +98,7 @@ GROUPS = (
             ("打点の近く", "ball_m/shot", 3),
             ("バウンドの近く", "ball_m/bounce", 3),
             ("ネットの近く", "ball_m/net", 3),
+            ("最初の接触より前", "ball_m/before", 3),
         ),
         (
             "近くは、接触の前後 2 フレーム（30 Hz、67 ms）。飛行中は、接触から次の接触までのうち、どの接触の近くでもない時刻。",
@@ -84,6 +134,7 @@ GROUPS = (
             "「飛び」は、前からと後からの位置のずれ。教師にも雑音の分がある。",
         ),
         halves=True,
+        teacher=of_teacher("gap_m/shot", "gap_m/bounce"),
     ),
     Group(
         "バウンドの高さと床",
@@ -94,6 +145,7 @@ GROUPS = (
             (f"中心が {RADIUS} m より低い時刻の割合", "under_floor", 4),
         ),
         halves=True,
+        teacher=of_teacher("bounce_off_floor_m", "under_floor"),
     ),
     Group(
         "飛行中の動き",
@@ -110,6 +162,9 @@ GROUPS = (
             f"残差は、重力と空気抵抗（{DRAG} /m）で説明できない加速度の大きさ。回転の力も残差に入るので、正しい球でも 0 にはならない。教師の値と比べる。",
             f"参考の抗力は、ソフトテニス（001）{DRAG_OF['soft']}、硬式（006）{DRAG_OF['hard']} /m。",
             "jerk と 1 フレームの差分は、細かい震えを見るための値。教師の値は、ほとんどが測定の雑音。",
+        ),
+        teacher=of_teacher(
+            "jerk_mps3", "motion_mps2", "motion_next_frame_mps2", "motion_own_drag_mps2"
         ),
     ),
     Group(
@@ -128,41 +183,50 @@ GROUPS = (
         ("高さと奥行きの区切りは、学習の視点を 3 等分する値を丸めた物。",),
     ),
     Group(
-        "打点での手と球",
+        "打点での手と球、確認した打球の全部",
         "around",
         (
             ("許容帯の外の打球の割合", "reach_outside", 3),
             ("外れた量 m", "reach_beyond_m", 3),
             ("手首と球の距離 m", "reach_m", 3),
-            ("教師の距離との差 m", "reach_wrong_m", 3),
-            ("打った手の手首の誤差 m", "hit_wrist_m", 3),
         ),
         (
             f"正解の打った人と時刻での、ラケットを持つ手の手首と球の距離。許容帯は {REACH[0]:.2f}〜{REACH[1]:.2f} m。外れた量は、帯の中を 0 とした平均。",
-            "左の 3 列は、確認した打球の全部。教師に球か姿勢がない打球も入る。右の 2 列は、教師に両方がある打球だけ。",
+            "教師に球か姿勢がない打球も入るので、教師の値はない。教師と比べる時は、次の表を読む。",
         ),
     ),
     Group(
-        "手首と選手の動き",
+        "打点での手と球、教師に球と姿勢がある打球だけ",
+        "around",
+        (
+            ("許容帯の外の打球の割合", "reach_outside_measured", 3),
+            ("外れた量 m", "reach_beyond_m_measured", 3),
+            ("手首と球の距離 m", "reach_m_measured", 3),
+            ("教師の距離との差 m", "reach_wrong_m", 3),
+            ("打った手の手首の誤差 m", "hit_wrist_m", 3),
+        ),
+        ("条件も教師も、同じ打球で測った値。",),
+        teacher=of_teacher("reach_beyond_m_measured", "reach_m_measured")
+        | dict(reach_outside_measured="reach_outside_measured_teacher"),
+    ),
+    Group(
+        "手首の誤差",
         "around",
         (
             ("手首の誤差 m", "wrist_m", 3),
             ("骨盤を合わせた手首の誤差 mm", "wrist_relative_mm", 1),
-            ("教師のある打球で、許容帯の外", "reach_outside_measured", 3),
         ),
     ),
     Group(
-        "球に一番近いのは誰の手か",
+        "球に一番近いのは誰の手か、教師に球と姿勢がある打球だけ",
         "around",
-        (
-            ("打った人の手首が一番近い打球の割合", "hitter_is_nearest", 3),
-            ("ほかの選手の、一番近い手首と球 m", "others_m", 3),
-            (
-                f"ほかの選手の手首も {REACH[1]:.2f} m 以内の割合",
-                "others_in_reach",
-                3,
-            ),
-        ),
+        tuple((head, f"{key}_measured", digits) for head, key, digits in WHOSE_HAND),
+        teacher=of_teacher(*(f"{key}_measured" for _, key, _ in WHOSE_HAND)),
+    ),
+    Group(
+        "球に一番近いのは誰の手か、確認した打球の全部",
+        "around",
+        WHOSE_HAND,
         (
             "正解の打球の時刻に、予測した 3D だけから見た値。モデルが答えた打った人ではないので、A〜E の全部で測れる。両手の近い方で比べる。",
             "001（ダブルス）の打球ごとの値は hands.png。006 はシングルスで、ほかの選手はネットの向こうにいる。",
@@ -191,10 +255,11 @@ GROUPS = (
         ),
         (
             "同じ種類の接触を 1 対 1 で組にする。±1・±2 は 30 Hz のフレーム（33・67 ms）。漏れなく確認した区間の外の検出は、組がなくても誤りに数えない。",
-            "しきい値は、条件と種類ごとに、001 の val の ±2 フレームの F1 が最大の値。001 の F1 はその分だけ良く出る。006 では選ばない。",
-            "数は、視点をクリップの中で平均してから、クリップの合計で割る。区間はクリップの引き直し。ネットの接触は少なく、macro F1 はその数回に左右される。",
+            "しきい値は、条件と種類ごとに、001 の val の ±2 フレームの F1 が最大の値。006 では選ばない。",
+            "数は、視点をクリップの中で平均してから、クリップの合計で割る。区間はクリップの引き直しで、しきい値の選び直しは含まない。ネットの接触は少なく、macro F1 はその数回に左右される。",
         ),
         halves=True,
+        by_threshold=True,
     ),
     Group(
         "検出の適合率・再現率と時刻（±2 フレーム）",
@@ -212,6 +277,7 @@ GROUPS = (
                 ("時刻の誤差 ms", "off_ms", 1),
             )
         ),
+        by_threshold=True,
     ),
     Group(
         "打った人（D・E）",
@@ -223,6 +289,7 @@ GROUPS = (
             ("同 ±2", "hit_f1_2", 3),
         ),
         ("006 はシングルスなので、側が合えば人も合う。",),
+        by_threshold=True,
     ),
     Group(
         "打った人の確信度（D・E）",
@@ -240,6 +307,9 @@ GROUPS = (
 )
 NOTES = (
     "A・B・C・D・E は E036 の条件で、C は E035。隣り合う条件の差は、同じクリップを組にした差の平均。区間が 0 をまたげば「差は見えない」と読み、効果がないとは読まない。",
+    "◆ の付いた値は、その条件に足した損失と同じ計算（抗力か差分の幅だけが違う物も含む）。◆D・E は手の届く距離（Reach）、◆E は物理の損失。その条件が直接下げるように学習した量なので、良くなっても、それだけでは 3D が正しくなった証拠にならない。",
+    "◆ のない値を先に読む。位置・骨盤・MPJPE は A〜E が同じ損失で学習し、手の近さの順位、打点の速度変化、加速度の誤差、jerk は、どの条件も直接は学習していない。◆ のうち、速度とバウンドの高さの誤差は教師との差なので、下がれば教師には近づいている。",
+    "◆ がなくても、手首と球の距離と、教師の距離との差は Reach の損失と同じ距離から、バウンドの速度変化は E の反発の損失と同じ速度から出るので、その影響を直接受ける。",
     "学習は 1 seed。区間はクリップのばらつきだけで、学習のばらつきは含まない。",
     "球の値は、教師の球を直接測れた採点の時刻だけ。教師の球が乱れている時刻は、「球の位置の誤差」から下の値では除く。どの条件も同じ時刻・同じ接触で測る。",
     "接触は、イベント表（AI が映像で見た時刻。人の確認ではない）の物で、モデルが見つけた接触ではない。",
@@ -256,10 +326,32 @@ def values(
     group: Group, found: Row, clips: int, letters: Mapping[str, str]
 ) -> list[str]:
     """The values of every run and of the teacher, then the differences."""
-    part = found[group.part]
-    heads = [head for head, *_ in group.columns]
-    if not part["scores"]:
+    if not found[group.part]["scores"]:
         return []
+    text = [f"### {group.title}", ""]
+    if group.by_threshold and "said_left_out" in found:
+        text += [
+            "1 クリップ抜き: それぞれのクリップを、ほかのクリップで選んだしきい値で数えた値。**こちらを読む。**",
+            "",
+            *tables_of(group, found["said_left_out"], clips, letters),
+            "参考: 同じ 001 の全部で選んだしきい値での値。選んだ分だけ良く出る。",
+            "",
+        ]
+    text += tables_of(group, found[group.part], clips, letters)
+    if group.part == "around":
+        # The summands of an error are of all times. What counts is how many are theirs.
+        counts = "、".join(
+            f"{head} {found['counts'][key.replace('ball_part_m/', 'ball_m/')]:,}"
+            for head, key, _ in group.columns
+        )
+        text += [f"測った数（視点の合計）: {counts}。", ""]
+    return [*text, *(f"- {note}" for note in group.notes), ""]
+
+
+def tables_of(
+    group: Group, part: Row, clips: int, letters: Mapping[str, str]
+) -> list[str]:
+    heads = [head + MARKS.get(key, "") for head, key, _ in group.columns]
 
     def cells(row: Row, sign: bool = False) -> list[str]:
         return [
@@ -268,30 +360,25 @@ def values(
 
     rows = [[title(run, letters), *cells(row)] for run, row in part["scores"].items()]
     first = next(iter(part["scores"].values()))
-    if any(key + TEACHER in first for _, key, _ in group.columns):
+    if group.teacher:
         rows.append(
             [
                 "教師",
                 *(
-                    number(first[key + TEACHER], digits, clips)
-                    if key + TEACHER in first
+                    number(first[group.teacher[key]], digits, clips)
+                    if key in group.teacher
                     else ""
                     for _, key, digits in group.columns
                 ),
             ]
         )
-    text = [f"### {group.title}", "", *grid(["条件", *heads], rows)]
+    text: list[str] = grid(["条件", *heads], rows)
     if part["differences"]:
         text += grid(
             ["差", *heads],
             ([pair, *cells(row, True)] for pair, row in part["differences"].items()),
         )
-    if group.part == "around":
-        counts = "、".join(
-            f"{head} {found['counts'][key]:,}" for head, key, _ in group.columns
-        )
-        text += [f"測った数（視点の合計）: {counts}。", ""]
-    return [*text, *(f"- {note}" for note in group.notes), ""]
+    return text
 
 
 def of_set(name: str, found: Row, letters: Mapping[str, str]) -> list[str]:
@@ -372,6 +459,18 @@ def markdown(result: Row) -> str:
     for run, at in result["thresholds"].items():
         listed = "、".join(f"{kind} {value:g}" for kind, value in at.items())
         text += [f"{title(run, result['letters'])} の検出のしきい値: {listed}。", ""]
+        without = result["thresholds_left_out"][run]
+        ranges = "、".join(
+            f"{kind} {min(v):g}〜{max(v):g}"
+            for kind in (at if without else ())
+            if (v := [own[kind] for own in without.values()])
+        )
+        text += [
+            f"1 クリップ抜きで選ばれたしきい値: {ranges}。"
+            if without
+            else "001 が 1 クリップしかないので、1 クリップ抜きの値はない。",
+            "",
+        ]
     for name, found in result["sets"].items():
         text += of_set(name, found, result["letters"])
     return "\n".join(text)

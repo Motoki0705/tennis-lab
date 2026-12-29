@@ -16,7 +16,9 @@ from src.tasks.mono_scene_fm.selfcorrect.contacts import RATE
 from tests.support.tasks.mono_scene_fm.rally import (
     DRAG,
     FIRST,
+    KNOWN,
     RETURN,
+    SECOND,
     SERVE,
     clip,
     clock,
@@ -136,6 +138,44 @@ def test_a_ball_that_flies_on_has_no_change_left() -> None:
     assert found["change_kept/shot"] is not None
 
 
+def test_every_scored_time_is_in_one_part_of_the_main_error() -> None:
+    """Off by 1 m before the serve, 2 m beside contacts, 3 m in a flight, and 4 m where
+    the teacher is wrong or the last contact is over."""
+    e = view()
+    e.teacher["ball_weight"] = np.ones(len(TIME), np.float32)
+    apart = np.abs(TIME[:, None] - [SERVE, FIRST, RETURN, SECOND]).min(1)
+    off = np.where((TIME > SERVE) & (TIME < SECOND), 3.0, 4.0)
+    off[TIME < SERVE] = np.where(TIME[TIME < SERVE] >= KNOWN[0], 1.0, 4.0)
+    off[apart <= 4] = 2
+    wrong = (TIME >= 85) & (TIME <= 90)
+    off[wrong] = 4
+    disorder = [dict(first=85.0, last=90.0, reason="kink")]
+    prediction = scene(path(TIME) + off[:, None] * [1, 0, 0])
+    row = clip() | dict(disorder=disorder)
+    found, counts, _ = score_contacts(e, row, scene(), prediction)
+    for i, name in enumerate(("before", "contact", "flight", "other")):
+        assert found[f"ball_m/{name}"] == pytest.approx(i + 1)
+        assert counts[f"ball_m/{name}"] == (off == i + 1).sum() > 0
+        share = (off == i + 1).mean()
+        assert found[f"ball_part_m/{name}"] == pytest.approx((i + 1) * share)
+    total = sum(float(found[f"ball_part_m/{name}"] or 0) for name in scores.PARTS)
+    assert total == pytest.approx(off.mean())
+
+
+def test_a_second_play_begins_with_a_toss_again() -> None:
+    e, row = view(), clip() | dict(disorder=[])
+    e.teacher["ball_weight"] = np.ones(len(TIME), np.float32)
+    # The return serves another play. The ball is nobody's between 80 and 90.
+    row["known"] = {k: [[KNOWN[0], 80.0], [90.0, KNOWN[1]]] for k in row["known"]}
+    row["flights"] = [[SERVE, FIRST], [RETURN, SECOND]]
+    counts = score_contacts(e, row, scene(), scene())[1]
+    toss = ((KNOWN[0] <= TIME) & (TIME < SERVE - 4)) | (
+        (TIME >= 90) & (TIME < RETURN - 4)
+    )
+    assert counts["ball_m/before"] == toss.sum()
+    assert sum(counts[f"ball_m/{name}"] for name in scores.PARTS) == len(TIME)
+
+
 def test_an_error_beside_a_contact_is_not_one_of_the_flight() -> None:
     at = int(np.abs(TIME - FIRST).argmin())
     ball = path(TIME)
@@ -173,6 +213,12 @@ def test_the_reach_of_every_shot_counts_with_a_label_or_without() -> None:
     assert metrics["reach_wrong_m"] == pytest.approx(0.5, abs=0.01)
     assert metrics["hit_wrist_m"] == pytest.approx(0.5, abs=1e-3)
     assert metrics["reach_outside_measured_teacher"] == 0
+    # The teacher has the return alone. Beside it stands the same shot of the prediction.
+    for name in ("reach_m", "reach_beyond_m", "hitter_is_nearest", "others_m"):
+        assert counts[f"{name}_measured"] == counts[f"{name}_teacher"] == 1
+        assert counts[name] == 2
+    assert metrics["reach_m_measured"] == pytest.approx(1.1, abs=0.01)
+    assert metrics["reach_m_teacher"] == pytest.approx(0.6, abs=0.01)
     assert [c["id"] for c in contacts if "reach_m" in c] == ["serve", "return"]
     close = measure(scene(reach=0.1))
     assert close["reach_beyond_m"] == pytest.approx(least - 0.1, abs=0.01)

@@ -25,7 +25,15 @@ from ..evaluation.body import Motion
 from ..evaluation.metrics import Metrics, avg, distance
 from ..features.inputs import Row
 from ..selfcorrect.config import CONDITIONS, EventSettings, load
-from ..selfcorrect.contacts import SAME, Known, Targets, as_seen, inside, of_view
+from ..selfcorrect.contacts import (
+    SAME,
+    SHOT,
+    Known,
+    Targets,
+    as_seen,
+    inside,
+    of_view,
+)
 from ..selfcorrect.network import present
 from ..selfcorrect.objective import WRISTS
 from ..selfcorrect.physics import at_contacts
@@ -47,6 +55,7 @@ SIDE = dict(side_gap=0.0, side_window=0.25, side_frames=3, one_side=0.5)
 # The thirds of the training views, rounded: the height of the ball and its depth in m.
 HEIGHTS, DEPTHS = (1.0, 2.0), (16.0, 23.0)
 SOFT = ("match_001",)  # of the scored matches
+PARTS = ("flight", "contact", "before", "other")  # of the scored times of the ball
 
 
 def fits() -> EventSettings:
@@ -141,6 +150,36 @@ def of_the_ball(found: Found, around: Around, truth: Vector, ball: Vector) -> No
         # No step goes over a contact. What the ball does there is ``change_mps``.
         pair = together(around.between, around.seen & here, 1)
         found.add(f"velocity_mps/{name}", step[pair])
+
+
+def of_the_parts(
+    found: Found,
+    around: Around,
+    known: Known,
+    scored: Mask,
+    truth: Vector,
+    ball: Vector,
+) -> None:
+    """The scored times of the main error, each of them in one part. ``ball_part_m`` are
+    the summands of that error: a part of it for each part of the times."""
+    error, time = distance(ball, truth), around.seconds
+    beside: Mask = np.any(list(around.near.values()), axis=0)
+    # Before the first contact of a play the ball is held or tossed.
+    play = inside(time, known.known[SHOT])
+    begins = np.append(known.known[SHOT][:, 0], -np.inf)[play]
+    latest = np.array([-np.inf, *(c.seconds for c in known.contacts)])[around.between]
+    before = latest < begins
+    parts = dict(
+        flight=around.seen & around.free,
+        contact=around.seen & beside,
+        before=around.seen & ~around.free & ~beside & before,
+    )
+    # After the last contact, or where the ball of the teacher is wrong.
+    parts["other"] = scored & ~np.any(list(parts.values()), axis=0)
+    for name in PARTS:
+        found.add(f"ball_part_m/{name}", (error * parts[name])[scored])
+    for name in PARTS[1:]:  # ``of_the_ball`` has the flight
+        found.add(f"ball_m/{name}", error[parts[name]])
 
 
 def of_the_flight(
@@ -292,9 +331,12 @@ def of_the_hands(
     found.add("hit_wrist_m", distance(own.hand, there.hand))
     found.add("reach_outside_measured", beyond(own.apart) > 0)
     found.add("reach_outside_measured_teacher", beyond(there.apart) > 0)
+    found.add("reach_m_measured", own.apart)
     found.add("reach_m_teacher", there.apart)
-    # Whether the scene itself shows who hit.
-    for name, some in {"": shots, "_teacher": there}.items():
+    found.add("reach_beyond_m_measured", beyond(own.apart))
+    found.add("reach_beyond_m_teacher", beyond(there.apart))
+    # Whether the scene itself shows who hit. The teacher has only the shots of ``own``.
+    for name, some in {"": shots, "_measured": own, "_teacher": there}.items():
         found.add(f"hitter_is_nearest{name}", some.nearest < some.others)
         found.add(f"others_m{name}", some.others)
         found.add(f"others_in_reach{name}", some.others <= REACH[1])
@@ -344,6 +386,7 @@ def score_contacts(
     right, ball = (m.ball.astype(np.float64) for m in (truth, prediction))
     kind = "soft" if e.row["match"] in SOFT else "hard"
     of_the_ball(found, around, right, ball)
+    of_the_parts(found, around, known, e.teacher["ball_weight"] > 0, right, ball)
     of_the_flight(found, around, right, ball, DRAG_OF[kind])
     bands(found, e, around, right, ball)
     targets, every = of(labelled), of(without_a_label(e))

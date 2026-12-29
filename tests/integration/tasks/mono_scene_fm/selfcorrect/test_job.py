@@ -387,12 +387,12 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
     tabulate(host, scored, tmp_path, main)
 
 
-@pytest.mark.parametrize("name", ["e036-a", "e036-b", "e036-e"])
+@pytest.mark.parametrize("name", ["e036-a", "e036-b", "e036-d", "e036-e"])
 def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
     host, name, monkeypatch, tmp_path
 ):
     output = host.start(RUN, "train", name)
-    draws = name != "e036-a"
+    draws, talks = name != "e036-a", name in ("e036-d", "e036-e")
     report, summary = read(output / check.REPORT), read(output / "summary.json")
     # The way of the drawings is compared with the stored features before any of them.
     assert report["passed"] and len(report["stored_features"]) == 4
@@ -410,7 +410,7 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
     assert_same([a[k] for k in GENERATORS], [b[k] for k in GENERATORS])
     heads = {k for k in a["model"] if k.startswith("heads.")}
     assert a["model"].keys() - heads == b["model"].keys()
-    assert bool(heads) == all("targets" in r for r in trained) == (name == "e036-e")
+    assert bool(heads) == all("targets" in r for r in trained) == talks
     rows = lines(reference / "logs/version_0/metrics.jsonl")
     assert [[r["name"], r["flipped"]] for r in trained] == [
         [r["name"], r["flipped"]] for r in rows
@@ -454,6 +454,12 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
         assert found["said"]["scores"].keys() == ({name} if heads else set())
     assert beside["job"]["compared"] == 2 * 6
     assert beside["thresholds"].keys() == ({name} if heads else set())
+    config_of = beside["runs"][name]["config"]
+    assert [bool(config_of.get(k)) for k in ("events", "physics")] == [
+        talks,
+        name == "e036-e",
+    ]
+    assert not talks or config_of["events"]["decided"]
     text = (tmp_path / "compared/compare.md").read_text()
     assert (tmp_path / "compared/hands.png").stat().st_size > 1000
     assert ("### 打った人" in text) == bool(heads) and "## match_006\n" in text
