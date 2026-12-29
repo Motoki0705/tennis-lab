@@ -253,7 +253,7 @@ def read_runs(directory: Path, data: Views, scope: Scope) -> tuple[list[Run], Ro
     )
     versions = {cfg.features.version, cfg.flipped}
     if (
-        summary["config"] != cfg.model_dump(mode="json")
+        summary["config"] != cfg.record()
         or any(dataset.get(k) != v for k, v in expected.items())
         or dataset["features"].keys() != versions
         or summary["generation_weights"] != f"ema {cfg.scored_ema}"

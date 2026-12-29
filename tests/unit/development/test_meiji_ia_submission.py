@@ -57,6 +57,31 @@ def test_gpu_mode_keeps_the_job_exclusive_and_the_other_options(
     assert json.loads((record / "status.json").read_text())["resources"]["gpu_mode"] == mode
 
 
+def test_a_job_can_give_back_its_reservation_once_its_memory_is_in_use(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The form is that of ``man bsub`` on the server: amounts, then the minutes of all but the last one."""
+    monkeypatch.syspath_prepend(str(REMOTE))
+    submission = importlib.import_module("submission")
+
+    def parse(*options: str) -> argparse.Namespace:
+        parser = argparse.ArgumentParser()
+        submission.add_arguments(parser)
+        args = parser.parse_args(["--session", "test", "--wall-minutes", "120", *options, "--", "true"])
+        submission.finish_arguments(parser, args)
+        return args
+
+    args = parse("--mem", "256G", "--mem-later", "40G@90m")
+    assert submission.reservation(args.mem, args.mem_later) == "mem=(262144 40960):duration=(90):decay=(0)"
+    assert args.mem_later == json.loads(json.dumps(args.mem_later))  # it travels as JSON
+    assert parse("--mem-later", "1G@1h").mem_later == {"mb": 1024, "after_minutes": 60}
+    assert submission.reservation(parse("--mem", "2G").mem, None) == "mem=2048"
+    for wrong in ("40G", "40G@", "40@90m", "256G@90m", "40G@2h", "40G@90m "):
+        with pytest.raises(SystemExit):
+            parse("--mem", "256G", "--mem-later", wrong)
+    assert "MEM@TIME" in capsys.readouterr().err
+
+
 def test_multiple_workers_are_not_foreign_but_other_users_still_are(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

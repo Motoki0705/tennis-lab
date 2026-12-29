@@ -13,6 +13,7 @@ from ..models.feedback import LimbFK
 from ..models.state import Statistics
 from ..training.data import Example
 from ..training.runner import numbers
+from .contacts import EventTable
 from .network import SceneNetwork
 from .objective import Redraw, described, losses
 from .optimizer import Averages, Optimizer, without_gradient
@@ -27,10 +28,11 @@ class Updater:
         stats: Statistics,
         rng: torch.Generator,
         redraw: Redraw,
+        events: EventTable | None = None,
         done: int = 0,
     ):
         self.network, self.fk, self.stats = network, fk, stats
-        self.rng, self.redraw = rng, redraw
+        self.rng, self.redraw, self.events = rng, redraw, events
         self.optimizer = Optimizer(network)
         self.averages = Averages(network)
         self.done = done
@@ -65,6 +67,7 @@ class Updater:
             self.rng,
             self.redraw,
             frames() if pictures else None,
+            None if self.events is None else self.events.of(example),
             mark=mark,
         )
         found.total.backward()
@@ -73,7 +76,8 @@ class Updater:
             loss = numbers(described(found))
             rate, norm = self.optimizer.step(self.done)
         except (FloatingPointError, RuntimeError) as exc:
-            exc.add_note(f"Update {self.done + 1}: {example.name}")
+            name = self.network.cfg.name
+            exc.add_note(f"Update {self.done + 1} of {name}: {example.name}")
             exc.add_note(f"The update before it: {self.previous}")
             raise
         untouched = sum(1 for _ in without_gradient(self.network))
@@ -97,6 +101,8 @@ class Updater:
             seconds=time.monotonic() - start,
             train=loss,
         )
+        if found.counts is not None:
+            row["targets"] = found.counts
         if cuda:
             row.update(
                 peak_allocated=torch.cuda.max_memory_allocated(device),

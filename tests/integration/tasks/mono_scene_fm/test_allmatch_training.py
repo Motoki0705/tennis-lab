@@ -7,6 +7,7 @@ directories of the server are replaced.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -15,6 +16,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from itertools import chain, repeat
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -186,7 +188,9 @@ class World:
         rows = [r for r in self.source.rows if r["split"] == "train"]
         return [(r["frames"] + 1) // 2 * PATCH for r in rows]
 
-    def place(self, resources: ExitStack, room: int | None = None) -> PreparedData:
+    def place(
+        self, resources: ExitStack, room: int | None = None, **options: Any
+    ) -> PreparedData:
         """``room`` bytes of RAM beside the budget of the processes, and 13 patches on
         the GPU. None: enough RAM for everything."""
         return placement.place(
@@ -197,8 +201,8 @@ class World:
             resources,
             start=time.monotonic(),
             ends=time.time() + 48 * 3600,
-            gpu=0 if room is None else ON_GPU,
             ram=pinned.private_bytes(1) + (room or 2 * sum(self.files())),
+            **(dict(gpu=0 if room is None else ON_GPU) | options),
         )
 
     def grid(self, name: str) -> Path:
@@ -608,7 +612,9 @@ def test_held_out_labels_change_no_statistic(world: World, tmp_path: Path) -> No
         statistics([Example(v.row, v.table, v.labels, torch.empty(0))])
 
 
-def job_record(patch: pytest.MonkeyPatch, run: Path, minutes: int = 2880) -> float:
+def job_record(
+    patch: pytest.MonkeyPatch, run: Path, minutes: int = 2880, **memory: object
+) -> float:
     """What the supervisor of a job writes. Returns when its work began."""
     began = datetime(2026, 12, 28, 14, 30, tzinfo=UTC)
     states = [("submitted", -3600), ("preflight", 0), ("running", 60)]
@@ -621,7 +627,7 @@ def job_record(patch: pytest.MonkeyPatch, run: Path, minutes: int = 2880) -> flo
     ]
     (run / "record").mkdir()
     save_json(
-        dict(history=history, resources=dict(wall_minutes=minutes)),
+        dict(history=history, resources=dict(wall_minutes=minutes, **memory)),
         run / "record/status.json",
     )
     patch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(run / "result-files"))
@@ -634,6 +640,88 @@ def test_the_job_ends_two_days_after_its_work_began(
     """Not after it was submitted: it may wait for others in the queue."""
     began = job_record(monkeypatch, tmp_path)
     assert job.job_end() == began + 48 * 3600
+
+
+def test_the_plan_is_made_of_what_the_job_has_reserved_and_for_how_long(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    later = dict(mb=40 * 1024, after_minutes=90)
+    for number, (gigabytes, less, held) in enumerate(
+        ((256, later, 90 * 60), (288, later, 90 * 60), (256, None, math.inf))
+    ):
+        run = tmp_path / str(number)
+        run.mkdir()
+        began = job_record(
+            monkeypatch, run, memory_mb=gigabytes * 1024, memory_later=less
+        )
+        assert job.job_memory() == (gigabytes * pinned.GB, began + held)
+    assert pinned.JOB_BYTES == 256 * pinned.GB
+
+
+@pytest.mark.parametrize("left", [590, 660])
+def test_no_grid_is_read_after_the_reservation_has_gone_to_others(
+    world: World, monkeypatch: pytest.MonkeyPatch, left: int
+) -> None:
+    """The check of the free RAM knows nothing of what LSF has promised to others."""
+    held = time.time() + left
+    with ExitStack() as resources:
+        if left > placement.HELD_SECONDS:
+            assert world.place(resources, held=held).disk is not None
+            return
+        monkeypatch.setattr(placement, "load", lambda *_: pytest.fail("read"))
+        with pytest.raises(MemoryError, match="Too late for the grids"):
+            world.place(resources, held=held)
+
+
+def test_others_who_take_the_ram_meanwhile_stop_the_loading(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Files are read side by side, and each of them asks for what is left.
+    free = chain([10**12, 10**12], repeat(5 * pinned.GB))
+    monkeypatch.setattr(pinned, "ram_available", lambda: next(free))
+    monkeypatch.setattr(placement, "SHOWN", 1)
+    with (
+        ExitStack() as resources,
+        pytest.raises(MemoryError, match="5000000000 bytes of RAM are left"),
+    ):
+        world.place(resources)
+
+
+def test_what_a_run_holds_beside_its_grids_is_counted_everywhere(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    beside, total = 7 * pinned.GB, sum(world.files())
+    monkeypatch.setattr(placement, "SHOWN", 1)
+    # In what goes to RAM, and in what the job needs.
+    with ExitStack() as resources:
+        whole = world.place(resources).summary()
+    with ExitStack() as resources:
+        less = world.place(resources, beside=2 * total - 40 * PATCH).summary()
+    with ExitStack() as resources:
+        same = world.place(resources, 2 * total + beside, gpu=0, beside=beside)
+        plan = same.summary()["memory_plan"]
+    assert whole["disk"]["bytes"] == 0 < less["disk"]["bytes"]
+    assert plan["shared_bytes"] == whole["memory_plan"]["shared_bytes"]
+    needed = whole["memory_plan"]["ram_required_bytes"] + beside
+    assert plan["ram_required_bytes"] == needed and plan["beside_bytes"] == beside
+    with ExitStack() as resources, pytest.raises(MemoryError, match="job limit"):
+        world.place(
+            resources, 2 * total + beside, gpu=0, beside=beside, job=needed - 1
+        )
+
+    # And in what has to stay free while the grids are read.
+    def left(bytes_free: int) -> None:
+        free = chain([10**12], repeat(bytes_free))
+        monkeypatch.setattr(pinned, "ram_available", lambda: next(free))
+
+    process = needed - beside - plan["shared_bytes"]
+    for extra in (0, beside):
+        left(process + extra)
+        with ExitStack() as resources:
+            world.place(resources, 2 * total + beside, gpu=0, beside=extra)
+        left(process + extra - 1)
+        with ExitStack() as resources, pytest.raises(MemoryError, match="are left"):
+            world.place(resources, 2 * total + beside, gpu=0, beside=extra)
 
 
 def without(world: World, name: str) -> None:

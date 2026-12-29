@@ -5,13 +5,14 @@ network, views and first noise run with other numbers of steps, and with other i
 between two drawings. Nothing here chooses among them, and nothing corrects a scene.
 
 Every sampler leaves its scenes, and for each view the errors, the seconds and the memory.
-The registered one also has the errors of the estimate of each of its steps.
+The registered one also has the errors of the estimate of each of its steps. A network
+that learns the contacts leaves what its last step said of them in ``events``, unscored.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
@@ -29,7 +30,7 @@ from ..features.inputs import Row
 from ..models.state import Scene, Statistics
 from ..models.transformer import PlayerSlots
 from ..training.data import Example
-from .network import SceneNetwork, present
+from .network import Events, SceneNetwork, present
 from .objective import Clip, clip_of
 from .order import Step
 from .run import Parts
@@ -62,6 +63,15 @@ def scene_of(found: Scene, stats: Statistics, slots: PlayerSlots) -> Scene:
     return in_slots(found, present(slots), stats.mean.to("cpu"))
 
 
+def save_events(path: Path, found: Events, slots: PlayerSlots) -> None:
+    """Logits by kind, seconds until the next one, and logits of the four slots as the
+    hitter of a shot at that time. An empty slot has -inf there."""
+    hitter = found.hitter.new_full((len(found.hitter), 4), -np.inf)
+    hitter[:, list(present(slots))] = found.hitter
+    named = dict(logits=found.logits, until=found.until, hitter=hitter)
+    np.savez(path, **{k: v.float().numpy() for k, v in named.items()})
+
+
 def shown(e: Example, truth: Motion, scene: Scene, body: Body) -> Metrics:
     found: Metrics = score(e, truth, body(scene))["metrics"]
     return {key: found[key] for key in SHOWN}
@@ -71,11 +81,12 @@ def run_sampler(
     sampler: Sampler,
     network: SceneNetwork,
     clip: Clip,
-    frames: Tensor,
+    times: int,
+    frames: Tensor | None,
     parts: Parts,
 ) -> tuple[Sample, Row]:
     """The seconds are those of the steps and their drawings: the features and the frames
-    of the video are on the GPU before them."""
+    of the video are on the GPU before them. Without a drawing there are no ``frames``."""
     device = clip.features.device
     cuda = device.type == "cuda"
     if cuda:
@@ -86,12 +97,12 @@ def run_sampler(
         network,
         parts.fk,
         clip,
-        len(frames),
+        times,
         SEED,
         sampler.steps,
         drawing_steps(sampler.steps, sampler.drawings),
         parts.redraw,
-        lambda: frames,
+        None if frames is None else lambda: frames,
     )
     # The scene is on the CPU, so the GPU has finished.
     row: Row = dict(seconds=time.monotonic() - start, calls=dict(found.calls))
@@ -147,6 +158,18 @@ def means(rows: Sequence[Row]) -> Row:
     return result
 
 
+def films_of(
+    examples: Sequence[Example], parts: Parts, visual: bool
+) -> Generator[Tensor | None]:
+    """The original frames of every view, or nothing where nothing is drawn."""
+    if not visual:
+        yield from [None] * len(examples)
+        return
+    order = [Step(i, i, False, []) for i in range(len(examples))]
+    with closing(parts.film([e.row for e in examples])(iter(order))) as films:
+        yield from films
+
+
 def generate(
     network: SceneNetwork,
     stats: Statistics,
@@ -166,17 +189,23 @@ def generate(
         places = {s: output / s.name / part for s in samplers}
         for place in places.values():
             (place / "predictions").mkdir(parents=True)
-        order = [Step(i, i, False, []) for i in range(len(examples))]
-        with closing(parts.film([e.row for e in examples])(iter(order))) as films:
+            if network.cfg.events is not None:
+                (place / "events").mkdir()
+        with closing(films_of(examples, parts, network.cfg.visual)) as films:
             for e, frames in zip(examples, films, strict=True):
                 slots = e.player_slots or (True,) * 4
                 clip = clip_of(e.loaded(), stats, device)
                 truth = body(e.target())
                 for sampler in samplers:
-                    found, row = run_sampler(sampler, network, clip, frames, parts)
+                    found, row = run_sampler(
+                        sampler, network, clip, e.frames, frames, parts
+                    )
                     scene = scene_of(found.scene, stats, slots)
                     path = places[sampler] / f"predictions/{e.name}.npz"
                     np.savez(path, **scene.arrays())
+                    if found.events is not None:
+                        path = places[sampler] / f"events/{e.name}.npz"
+                        save_events(path, found.events, slots)
                     row = dict(
                         clip=e.row["clip"],
                         camera=e.row["camera"],

@@ -208,7 +208,7 @@ def test_the_displacement_of_training_is_that_of_the_sampler(net, monkeypatch):
     state = Scene(*(n[1:2] + s * (a - n[1:2]) for a, n in zip(x, eps, strict=True)))
     clip = objective.clip_of(e, stats, CPU)
     with torch.no_grad():
-        v = net(state, s, net.video(clip.features), DOUBLES)
+        v = net(state, s, net.video(clip.features), DOUBLES).velocity
     ends = stats.decode(objective.estimate(state, v, s))
     old = points(Sticks(), clip.camera, ends)
     keep = moved[1] > 0

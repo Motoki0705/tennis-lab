@@ -6,7 +6,7 @@ differ only by what the GPU does not repeat, so their difference is the scale fo
 difference of A and C. Only the 8 chosen train views and one validation view are read.
 
 The checkpoints cannot start a training run: other settings, dataset and commit are in
-them, they stay in a temporary directory, and each is deleted once it was compared.
+them, they stay in a temporary directory, and are deleted once they were compared.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from ..configuration.flow import FlowConfig
 from ..features.inputs import Row
 from .data import Dataset, Example
 from .runner import train
-from .saving import LAST, RECOVERY
+from .saving import LAST, LOG, MANIFEST, RECOVERY
 
 UPDATES, SAVED, WARMUP = 32, 16, 8
 COMMIT = "recovery-check"
@@ -154,7 +154,7 @@ class StoppingStore(LocalArtifactStore):
 
     def publish_file(self, path: Path) -> None:
         super().publish_file(path)
-        if path.name == "checkpoint.json":
+        if path.name == MANIFEST:
             raise Stopped
 
 
@@ -166,16 +166,20 @@ class Run(NamedTuple):
 class Subject(NamedTuple):
     """The training code to check, and how to read what a run of it leaves."""
 
-    train: Callable[..., Row]  # as ``runner.train``
+    # As ``runner.train``. With several ``places`` it gets a checkpoint of each to go on.
+    train: Callable[..., object]
     changes: Row  # the settings of the short runs
     rules: Rules
     drawn: Callable[[Row], Row]  # of a row of the log: fixed by seed and number
     fixed: Callable[[Row], Row]  # of a checkpoint: the same bit for bit
     measured: Callable[[Run], dict[str, list[Tensor]]]  # may differ on a GPU
+    # The directories of the networks that train in one process, each with files of its
+    # own. One alone has all of the outputs.
+    places: tuple[str, ...] = ("",)
 
 
 def _log(root: Path) -> list[Row]:
-    text = (root / "logs/version_0/metrics.jsonl").read_text()
+    text = (root / LOG).read_text()
     return [json.loads(line) for line in text.splitlines()]
 
 
@@ -301,6 +305,14 @@ def compare(subject: Subject, a: Run, b: Run, c: Run) -> Row:
     return dict(failed=bool(failures), failures=failures, differences=differences)
 
 
+def together(reports: dict[str, Row]) -> Row:
+    """By place. That of a network alone is the report itself."""
+    if reports.keys() == {""}:
+        return reports[""]
+    failures = [f"{p}: {f}" for p, found in reports.items() for f in found["failures"]]
+    return dict(failed=bool(failures), failures=failures, places=reports)
+
+
 def check_recovery(
     cfg: Any,
     data: Dataset,
@@ -330,16 +342,16 @@ def check_recovery(
         identity=dict(data.identity, recovery_check=names),
     )
 
-    def finish(name: str, resume: Path | None = None) -> Run:
+    def finish(name: str, resume: Sequence[Path] = ()) -> None:
         root = directory / name
-        subject.train(cfg, data, LocalArtifactStore(root), COMMIT, device, resume)
-        state = torch.load(root / LAST, map_location="cpu", weights_only=True)
-        rows = _log(root)
-        shutil.rmtree(root)
+        subject.train(cfg, data, LocalArtifactStore(root), COMMIT, device, *resume)
+        for path in (
+            root / place / file for place in subject.places for file in RECOVERY
+        ):
+            path.unlink(missing_ok=True)
         _release(device)
-        return Run(rows, state)
 
-    def stop(name: str) -> tuple[Path, list[Row]]:
+    def stop(name: str) -> tuple[list[Path], list[list[Row]]]:
         root = directory / name
         try:
             subject.train(cfg, data, StoppingStore(root), COMMIT, device)
@@ -348,30 +360,56 @@ def check_recovery(
         else:
             raise RuntimeError("The run went past its first checkpoint")
         _release(device)
-        saved = json_object((root / "checkpoint.json").read_bytes(), "checkpoint")
-        path = root / LAST.parent / saved["file"]
-        if saved["step"] != SAVED or path.name not in {p.name for p in RECOVERY}:
-            raise RuntimeError(f"Expected a recovery file after update {SAVED}")
-        FileRef(path, saved["sha256"]).verify()
-        return path, _log(root)
+        paths, logs = [], []
+        for own in (root / place for place in subject.places):
+            saved = json_object((own / MANIFEST).read_bytes(), "checkpoint")
+            path = own / LAST.parent / saved["file"]
+            if saved["step"] != SAVED or path.name not in {p.name for p in RECOVERY}:
+                raise RuntimeError(f"Expected a recovery file after update {SAVED}")
+            FileRef(path, saved["sha256"]).verify()
+            paths.append(path)
+            # Updates go on until the run has seen that its store has stopped it.
+            logs.append([row for row in _log(own) if row["step"] <= SAVED])
+        return paths, logs
+
+    def report(
+        place: str, checkpoint: Path, before: list[Row]
+    ) -> tuple[Row, list[Row]]:
+        """Only here are checkpoints in RAM, those of one network at a time."""
+
+        def read(path: Path) -> Row:
+            state: Row = torch.load(path, map_location="cpu", weights_only=True)
+            return state
+
+        a, b, resumed = (
+            Run(_log(root), read(root / LAST))
+            for root in (directory / name / place for name in ("a", "b", "c-resumed"))
+        )
+        c = Run(before + resumed.rows, resumed.state)
+        found = compare(subject, a, b, c)
+        # How far the weights go from there, for reading the differences.
+        old = read(checkpoint)["model"]
+        change = distance(old.values(), c.state["model"].values())
+        return found | dict(model_change_after_restart=change), a.rows + b.rows + c.rows
 
     _release(device)
-    a, b = finish("a"), finish("b")
-    checkpoint, before = stop("c")
-    resumed = finish("c-resumed", checkpoint)
-    old = torch.load(checkpoint, map_location="cpu", weights_only=True)["model"]
-    # How far the weights go from there, for reading the differences.
-    change = distance(old.values(), resumed.state["model"].values())
-    shutil.rmtree(directory / "c")
-    c = Run(before + resumed.rows, resumed.state)
-    rows = a.rows + b.rows + c.rows
+    finish("a")
+    finish("b")
+    checkpoints, before = stop("c")
+    finish("c-resumed", checkpoints)
+    reports: dict[str, Row] = {}
+    rows: list[Row] = []
+    for place, checkpoint, log in zip(subject.places, checkpoints, before, strict=True):
+        reports[place], own = report(place, checkpoint, log)
+        rows += own
+    for name in ("a", "b", "c", "c-resumed"):
+        shutil.rmtree(directory / name)
     peaks = {
         key: max((row[key] for row in rows if key in row), default=None)
         for key in ("peak_allocated", "peak_reserved")
     }
     return dict(
-        **compare(subject, a, b, c),
-        model_change_after_restart=change,
+        **together(reports),
         updates=len(rows),
         saved_after=SAVED,
         settings=subject.changes,

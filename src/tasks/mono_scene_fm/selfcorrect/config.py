@@ -1,9 +1,15 @@
-"""The settings of E035. Every size is in ``configs/e035.json``, none has a default."""
+"""The settings of E035, and of the conditions of E036 that are compared with it.
+
+Every size is in ``configs/e035.json``, none has a default. The file of a condition names
+the file that it starts ``from`` and holds only what differs. E035 itself is condition C.
+"""
 
 from __future__ import annotations
 
+import json
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -18,18 +24,95 @@ from ..configuration.flow import FeatureSpec
 
 NAME = "e035-selfcorrect"
 SMOKE = "e035-smoke"  # the same with few views and updates, see ``scope``
-PATH = Path(__file__).resolve().parents[1] / "configs/e035.json"
+CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+PATH = CONFIGS / "e035.json"
+CONDITIONS = {
+    NAME: PATH,
+    **{
+        name: CONFIGS / f"{name}.json"
+        for name in ("e036-a", "e036-b", "e036-d", "e036-e")
+    },
+}
+
+# Trainings of several conditions in one job, see ``run.train``. The first one draws, if
+# any of them does.
+TOGETHER = {"e036-ae": ("e036-e", "e036-a")}
 
 Share = Annotated[float, Field(ge=0, lt=1)]
 
 
-class Config(BaseModel):
+class Strict(BaseModel):
     model_config = ConfigDict(
         extra="forbid", frozen=True, strict=True, allow_inf_nan=False
     )
 
-    name: Literal["e035-selfcorrect", "e035-smoke"]
+
+class EventSettings(Strict):
+    """Contacts, their hitters and what these can reach. Seconds and metres."""
+
+    # False while the values only serve to try the code. Nothing trains with them.
+    decided: bool
+    table_sha256: str | None  # of ``allmatch-events-v1``
+
+    sigma: PositiveFloat  # of the Gaussian around a contact
+    # By kind: shot, bounce, net.
+    positive: tuple[PositiveFloat, PositiveFloat, PositiveFloat]  # weight of a contact
+    prior: tuple[Share, Share, Share]  # what the head says before it learns
+    tte_window: PositiveFloat  # the time until a contact counts so close to it
+    tte_scale: PositiveFloat
+
+    # The ball at a contact comes from the flight on each side of it: from frames of
+    # that side that are at least the gap and at most the window away.
+    side_gap: NonNegativeFloat
+    side_window: PositiveFloat
+    side_frames: Annotated[int, Field(ge=2)]
+    drag: NonNegativeFloat  # per metre
+    reach: tuple[NonNegativeFloat, PositiveFloat]  # from the wrist to the ball
+    reach_scale: PositiveFloat
+    # Weight of a reach with one such flight, beside 1 with both.
+    one_side: Annotated[float, Field(ge=0, le=1)]
+
+    event_weight: NonNegativeFloat  # of the heat map and of the time until contacts
+    tte_weight: NonNegativeFloat  # of the latter within it
+    hitter_weight: NonNegativeFloat
+    reach_weight: NonNegativeFloat
+
+
+class PhysicsSettings(Strict):
+    """How the ball flies between contacts, and passes through them."""
+
+    decided: bool
+    clear: PositiveFloat  # seconds beside a contact that no difference uses
+    lags: tuple[PositiveInt, ...]  # frames, of the differences for the velocity
+    stride: PositiveInt  # frames on each side, of the difference for the acceleration
+    radius: PositiveFloat
+    restitution: tuple[Share, Share]  # up over down. A bounce between these is free
+    floor_allowance: NonNegativeFloat
+
+    velocity_scale: PositiveFloat  # m/s
+    dynamics_scale: PositiveFloat  # m
+    height_scale: PositiveFloat  # m
+    bounce_scale: PositiveFloat  # m/s
+    contact_scale: PositiveFloat  # m
+
+    velocity_weight: NonNegativeFloat
+    dynamics_weight: NonNegativeFloat
+    bounce_weight: NonNegativeFloat
+    contact_weight: NonNegativeFloat
+    floor_weight: NonNegativeFloat
+
+
+class Config(Strict):
+    name: Literal[
+        "e035-selfcorrect", "e035-smoke", "e036-a", "e036-b", "e036-d", "e036-e"
+    ]
     seed: int
+    # The run whose draws of times, kinds and left out layers this one repeats.
+    draws_of: str
+    visual: bool  # estimates are drawn into the video and read again
+    difference: bool  # beside a drawing, what it changed. Else zeros of the same size
+    events: EventSettings | None  # heads for contacts and hitters, and their losses
+    physics: PhysicsSettings | None  # losses of the flight
     features: FeatureSpec
     flipped: str  # the version with the features of the mirrored training views
 
@@ -71,6 +154,19 @@ class Config(BaseModel):
     validate_every: PositiveInt
 
     def model_post_init(self, _context: object) -> None:
+        if self.difference and not self.visual:
+            raise ValueError("The difference to a drawing needs the drawing")
+        if self.physics is not None and self.events is None:
+            raise ValueError("The physics of a flight needs its contacts")
+        if self.events is not None:
+            if self.events.reach[0] >= self.events.reach[1]:
+                raise ValueError("Expected the least and then the greatest reach")
+            if min(self.events.prior) <= 0:
+                raise ValueError("Every kind of contact is possible at first")
+        if self.physics is not None:
+            low, high = self.physics.restitution
+            if low > high or not self.physics.lags:
+                raise ValueError("Expected a range of bounces, and a lag at least")
         if self.width % self.heads or (self.width // self.heads) % 2:
             raise ValueError("RoPE needs heads of an even size")
         if self.width % 4 or self.features.channels % 4:
@@ -92,9 +188,58 @@ class Config(BaseModel):
         """The number of updates, for whatever depends on it."""
         if self.updates is None:
             raise ValueError(f"{self.name}: set updates after the timing")
+        for part in (self.events, self.physics):
+            if part is not None and not part.decided:
+                raise ValueError(
+                    f"{self.name}: its {type(part).__name__} are not decided"
+                )
         return int(self.updates)
+
+    def record(self) -> dict[str, Any]:
+        """As every run writes its settings. E035 did not know what came after it, so
+        what is as in E035 is left out."""
+        later = without_conditions(self.name)
+        return {
+            key: value
+            for key, value in self.model_dump(mode="json").items()
+            if key not in later or value != later[key]
+        }
+
+
+def without_conditions(name: str) -> dict[str, Any]:
+    """The settings of E035 for everything that came after it."""
+    return dict(draws_of=name, visual=True, difference=True, events=None, physics=None)
+
+
+def conditions_of(training: str) -> tuple[str, ...]:
+    """What the training of this name trains. Most train the condition they are named by."""
+    return TOGETHER.get(training, (training,))
+
+
+def leading(cfgs: Sequence[Config]) -> Config:
+    """The first of the conditions that train side by side. Its updates are those of all:
+    they take the same views in the same order, with the same draws, and need no other
+    frames than it does."""
+    first = cfgs[0]
+    own = {"name", *without_conditions("")} - {"draws_of"}
+    expected = first.model_dump(exclude=own)
+    for cfg in cfgs[1:]:
+        found = cfg.model_dump(exclude=own)
+        if wrong := [key for key in expected if found[key] != expected[key]]:
+            raise ValueError(f"{cfg.name} beside {first.name}: another {wrong}")
+        if cfg.visual and not first.visual:
+            raise ValueError(f"{cfg.name} draws, so it comes before {first.name}")
+    return first
+
+
+def values_in(path: Path) -> dict[str, Any]:
+    values: dict[str, Any] = json.loads(path.read_bytes())
+    first = values.pop("from", None)
+    return values if first is None else values_in(path.parent / first) | values
 
 
 def load(path: Path = PATH) -> Config:
-    cfg: Config = Config.model_validate_json(path.read_bytes())
+    values = values_in(path)
+    text = json.dumps(without_conditions(values["name"]) | values)
+    cfg: Config = Config.model_validate_json(text)
     return cfg

@@ -1,4 +1,4 @@
-"""The scene transformer of E035.
+"""The scene transformer of E035 and of the conditions of E036.
 
 A batch holds several drawn states of one clip. They share the video: its keys and values
 are computed once, for all states, both predictions of an update and all steps of a
@@ -8,6 +8,10 @@ A block reads the video, then the drawing of an earlier estimate if there is one
 whole scene, and ends in a SwiGLU. Every residual starts behind a gate of zero.
 
 Only players on the court have tokens, so an empty slot cannot influence anything.
+
+All conditions have the same weights with the same start, also those that a condition never
+uses. Such weights get no gradient, so they change neither the clipping nor any other
+weight, and the network never reads them.
 """
 
 from __future__ import annotations
@@ -23,10 +27,11 @@ from torch.utils.checkpoint import checkpoint
 
 from ..models.state import Scene
 from ..models.transformer import PlayerSlots, angles, rotate, sinusoid, spatial_grid
-from .config import Config
+from .config import Config, EventSettings
 
 VALUES = 7  # of a projected point, see ``geometry``
 JOINTS = 22
+HEAD = 256  # inner width of the heads for the contacts
 SUBLAYERS = ("video", "redrawn", "scene", "ffn")
 # For a draw, layer by layer: what multiplies its residuals, in the order of SUBLAYERS.
 Kept = tuple[tuple[float, ...], ...]
@@ -35,6 +40,19 @@ Kept = tuple[tuple[float, ...], ...]
 class KeyValue(NamedTuple):
     key: Tensor
     value: Tensor
+
+
+class Events(NamedTuple):
+    """What the network says about the contacts, for N scenes or for one."""
+
+    logits: Tensor  # N,F,3: shot, bounce, net
+    until: Tensor  # N,F,3: seconds until the nearest one of each kind
+    hitter: Tensor  # N,F,P: scores of the players, if there is a shot
+
+
+class Prediction(NamedTuple):
+    velocity: Scene
+    events: Events | None
 
 
 class Video(NamedTuple):
@@ -183,6 +201,7 @@ class Block(nn.Module):
         query: Tensor,  # N,F,O,D: what the queries of all videos get on top
         redrawn: Mapping[int, Tensor],  # by draw, only those that this layer reads
         kept: Tensor | None,  # N,4
+        undrawn: bool = False,  # this layer would read one, if the condition had any
     ) -> Tensor:
         # In FP32: BF16 has no numbers between 1 and 1.0078.
         parts = self.modulate(time).float().unflatten(-1, (-1, 3, 1, x.shape[-1]))
@@ -204,8 +223,37 @@ class Block(nn.Module):
         x = x + leave(moving(self.see(x, parts[:, first], query, video)), first)
         if self.redrawn is not None and redrawn:
             x = x + leave(moving(self.compare(x, parts[:, -3], query, redrawn)), -3)
+        elif self.redrawn is not None and undrawn and kept is not None:
+            # Whatever is dropped after this is the same with and without the drawing.
+            F.dropout(torch.zeros_like(x), self.dropout)
         x = x + leave(self.relate(x, parts[:, -2], phase), -2)
         return x + leave(self.think(x, parts[:, -1]), -1)
+
+
+class EventHeads(nn.Module):
+    """From the tokens of the ball and the players at every frame. All scores start equal,
+    and every kind of contact at its ``prior``."""
+
+    def __init__(self, width: int, cfg: EventSettings):
+        super().__init__()
+        self.event = nn.Sequential(
+            nn.Linear(width, HEAD), nn.SiLU(), zeros(nn.Linear(HEAD, 6))
+        )
+        self.hitter = nn.Sequential(
+            nn.Linear(2 * width, HEAD), nn.SiLU(), zeros(nn.Linear(HEAD, 1))
+        )
+        self.window = cfg.tte_window
+        with torch.no_grad():
+            self.event[-1].bias[:3] = torch.logit(torch.tensor(cfg.prior))
+
+    def forward(self, tokens: Tensor) -> Events:
+        """Of [N,F,1+P,D]."""
+        ball, players = rms_norm(tokens).split((1, tokens.shape[2] - 1), 2)
+        logits, until = self.event(ball[:, :, 0]).float().chunk(2, -1)
+        pairs = torch.cat((ball.expand_as(players), players), -1)
+        return Events(
+            logits, until * self.window, self.hitter(pairs).float().squeeze(-1)
+        )
 
 
 def present(slots: PlayerSlots) -> list[int]:
@@ -243,6 +291,13 @@ class SceneNetwork(nn.Module):
             Block(cfg, layer in cfg.redraw_layers) for layer in range(1, cfg.layers + 1)
         )
         self.last = zeros(nn.Linear(d, 2 * d))
+        self.heads: EventHeads | None = None
+        if cfg.events is not None:
+            # After all shared weights, and from a seed of its own. ``manual_seed`` of
+            # torch itself would also change the dropout of the GPU.
+            with torch.random.fork_rng(devices=[]):
+                torch.default_generator.manual_seed(cfg.seed + 1)
+                self.heads = EventHeads(d, cfg.events)
         self.register_buffer(
             "positions", spatial_grid(channels, *cfg.features.grid), persistent=False
         )
@@ -264,12 +319,14 @@ class SceneNetwork(nn.Module):
         return Video(features, tuple(run(layer.video.read, x) for layer in self.layers))
 
     def drawn(self, video: Video, redrawn: Tensor) -> Tensor:
-        """What the layers read of one drawing, [G,cells,D]."""
+        """What the layers read of one drawing, [G,cells,D]. Without the difference, the
+        weights for it stay: they get zeros, and so do their gradients."""
         if redrawn.shape != video.features.shape:
             raise ValueError("Expected the grids of the same clip")
 
         def project(new: Tensor, old: Tensor) -> Tensor:
-            both = torch.cat((new, new - old), -1).flatten(1, 2)
+            change = new - old if self.cfg.difference else torch.zeros_like(new)
+            both = torch.cat((new, change), -1).flatten(1, 2)
             x = rms_norm(self.change(both))
             return x + self.drawn_positions.to(x.dtype)
 
@@ -307,12 +364,14 @@ class SceneNetwork(nn.Module):
         *,
         geometry: Tensor | None = None,
         redrawn: Mapping[int, Tensor] | None = None,
+        undrawn: Sequence[int] = (),
         kept: Sequence[Kept] | None = None,
         recompute: bool = False,
-    ) -> Scene:
-        """The velocity of every state.
+    ) -> Prediction:
+        """The velocity of every state, and the contacts in it if there are heads.
 
-        ``geometry`` and ``redrawn`` (by draw, from ``drawn``) are the feedback. With
+        ``geometry`` and ``redrawn`` (by draw, from ``drawn``) are the feedback, and
+        ``undrawn`` are the draws that lack their drawing, see ``schedule.Kind``. With
         ``kept``, dropout and stochastic depth are on, and only then.
         """
         who = present(slots)
@@ -347,11 +406,10 @@ class SceneNetwork(nn.Module):
         for number, layer in enumerate(self.layers):
             # A residual that is left out is not computed: its weights get no gradient
             # at all, and not one of zero, see ``optimizer``.
-            read = {
-                i: drawn
-                for i, drawn in redrawn.items()
-                if kept is None or kept[i][number][1]
-            }
+            def reads(i: int, number: int = number) -> bool:
+                return kept is None or bool(kept[i][number][1])
+
+            read = {i: drawn for i, drawn in redrawn.items() if reads(i)}
             x = run(
                 layer,
                 x,
@@ -361,12 +419,19 @@ class SceneNetwork(nn.Module):
                 query,
                 read,
                 None if table is None else table[:, number],
+                any(map(reads, undrawn)),
+            )
+        events = None
+        if self.heads is not None:
+            events = self.heads(
+                x[:, : frames * objects].unflatten(1, (frames, objects))
             )
         shift, scale = self.last(time).float()[:, None].chunk(2, -1)
         x = rms_norm(x) * (1 + scale) + shift
         moving = x[:, : frames * objects].unflatten(1, (frames, objects))
-        return Scene(
+        velocity = Scene(
             self.ball_out(moving[:, :, 0]).float(),
             self.player_out(moving[:, :, 1:]).float(),
             self.static_out(x[:, frames * objects :]).float(),
         )
+        return Prediction(velocity, events)

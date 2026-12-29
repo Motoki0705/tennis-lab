@@ -1,23 +1,25 @@
-# 自分の予測を映像と見比べて直す FM（E035）
+# 自分の予測を映像と見比べて直す FM（E035・E036）
 
 設計の正本は[本人のコメント](https://github.com/Motoki0705/tennis-lab/issues/4891#issuecomment-8155312120)、
 決めたことと評価の読み方は [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md)、
-値は [configs/e035.json](../configs/e035.json)。
+値は [configs/e035.json](../configs/e035.json)。E035 と比べる条件（[E036](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md)）は[下](#比べる条件)。
 
 | ファイル | 役割 |
 |---|---|
-| [config.py](config.py) | 全部の値。既定値はない |
+| [config.py](config.py) | 全部の値。既定値はない。条件の設定ファイルは、もとの設定との差だけを持つ |
 | [network.py](network.py) | FM 本体。1 度読んだ映像の Key・Value を、全部の予測が共有する |
 | [geometry.py](geometry.py) | 予測の投影、変位、`s` による量子化 |
 | [schedule.py](schedule.py) | 時刻・戻し方・層を抜く抽選と、推論で描画する歩 |
 | [order.py](order.py) | 各更新の視点・反転・抽選と、元の映像が要る更新の先読み |
 | [objective.py](objective.py) | 同じ状態からの 2 回の予測と損失。描き直しの境界 `Redraw` |
+| [contacts.py](contacts.py) | 接触の表を 1 つの視点から見た形にし、損失の教師にする |
+| [physics.py](physics.py) | 接触と、その間の飛行の損失 |
 | [optimizer.py](optimizer.py) | Muon ＋ AdamW と、3 つの EMA |
 | [updater.py](updater.py) | 1 視点・4 組からの 1 更新 |
 | [sampler.py](sampler.py) | 1 本の生成。歩数と描画の頻度は引数 |
 | [data.py](data.py) | 640 視点とその反転、特徴の 2 つの版 |
 | [supply.py](supply.py) | 更新の順に、特徴と、要る時だけ元の映像を GPU へ出す |
-| [run.py](run.py) | 学習・checkpoint・再開。val の損失は記録だけ |
+| [run.py](run.py) | 学習・checkpoint・再開。条件を並べて学習することもできる。val の損失は記録だけ |
 | [job.py](job.py) | 学習と評価のジョブ。学習の前に、使い捨てのモデルで時間・メモリ・再開を確かめる |
 | [scope.py](scope.py) | ジョブの規模。本番の値と、[短い通し確認](#短い通し確認)の値 |
 | [reading.py](reading.py) | 通し確認の最後の、読み出しの速さ |
@@ -25,6 +27,7 @@
 | [tables.py](tables.py) | 保存した予測の採点。CPU だけ |
 | [summary.py](summary.py) | 採点の結果を、人が比べる表（`tables.md`）にする |
 | [movies.py](movies.py) | 採点が選んだ視点の動画。元の映像の上と、3D のコート。CPU だけ |
+| [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
 | [timing.py](timing.py) | 1 更新の部分ごとの時間と最大メモリ、`torch.compile` の有無 |
 
 描画と再エンコードは [redraw](../redraw/README.md)。データ・統計・損失の部品・教師は、これまでの
@@ -42,6 +45,58 @@ N は組、F は時刻、P はいる選手（2 か 4 人）。
 
 空の枠のトークンは作らない。
 
+## 比べる条件
+
+設計の正本は[本人のコメント](https://github.com/Motoki0705/tennis-lab/issues/4891#issuecomment-8171252556)。C は E035 そのもの。
+
+| 条件 | 設定 | C との差 |
+|---|---|---|
+| A | [e036-a.json](../configs/e036-a.json) | 描画も再エンコードもしない。描画に当たった組も、投影で直す。変位は、描画する条件と同じ歩から数える |
+| B | [e036-b.json](../configs/e036-b.json) | 描いた映像の特徴の隣に、差の代わりに同じ大きさの 0 を置く |
+| D | [e036-d.json](../configs/e036-d.json) | 接触の種類・接触までの時間・打った人を当てるヘッドと、その損失、手が届く距離の損失を足す |
+| E | [e036-e.json](../configs/e036-e.json) | D に、接触の間の速度・運動方程式・バウンド・接触の前後のつながり・床の損失を足す |
+
+どの条件も、次は C と同じになる（[test_conditions.py](../../../../tests/unit/tasks/mono_scene_fm/selfcorrect/test_conditions.py)）。
+
+- **始めの重み。** 使わない層も残す。同じ順に作るので、共通の重みは C とビット単位で同じ。D・E のヘッドは最後に、別の乱数から作る。使わない層の勾配は `None` か 0 なので、
+  勾配ノルムの上限にも、ほかの重みの更新にも効かない。
+- **視点の順・反転・時刻・組の種類・抜く層。** 抽選の種は設定の名前ではなく `draws_of` から作り、全条件が `e035-selfcorrect` を指す。
+- **雑音と dropout。** A は、描画を読むはずの層で、同じ大きさの dropout を引いて捨てる。引かないと、最初の描画から後の dropout が
+  全部ずれる。checkpoint の `rng` と `dropout_rng` は、同じ更新数ならどの条件でも同じになる。
+- **記録。** `Config.record()` は、E035 と同じ項目を書かない。E035 の checkpoint と記録は、そのまま読める。
+
+バイアス・埋め込み・gain には weight decay をかけない（[optimizer.py](optimizer.py)）。これは本人のコメントに書かれていない、E035 からの決まり。
+
+### 接触と飛行の損失（D・E）
+
+接触は、クリップごとに 1 つの表（`allmatch-events-v1`）から読む。ジョブは特徴を読む前に `VERSIONS/events.json` の SHA-256 を設定の
+`table_sha256` と比べ、学習と検証の全視点で教師を作れることを確かめて、件数の合計をログに書く（`Contacts of train`・`val`）。
+**設定の `decided` が `false` の間は、値は仮で、学習は始まらない。**
+
+- **表の時刻は cam0 の元のコマ（59.94 Hz）。** 視点の時刻も `cam0_frame` から秒にし、間隔が一定でない差分を使う。
+  `side`・`hitter` は cam0 から見た枠で、反対側のカメラと左右反転の読み替えは `contacts.as_seen` だけが行う。
+- **`known` の外は「不明」。** 接触なしの例にも、飛行にも使わない。不明な接触が近いかもしれない時刻は、接触までの時間の教師からも外す。
+- **打った人は 3 通り。** 個人が分かれば 1 人、側だけなら 2 人のどちらでもよい、不明なら損失なし。
+- **接触の時刻の球は、その前後の飛行から別々に求める。** 予測した球の前後 `side_window` 秒に、重力と空気抵抗を入れた曲線を当てはめる。
+  接触をまたぐ差分は使わない。片側しか見えない打点は、手の届く距離だけに重み `one_side` で使う。
+- **両手か不明の打点は、外れの小さい方の手で数える。** 距離は手首と球の間で、許容帯 `reach` の中なら損失は 0。
+- **各損失は、有効な重みの和で割った平均。** 該当がなければ 0 で、勾配もない。手の距離と飛行の損失には、さらに FM の時刻 `s` を掛ける。
+
+1 回目と 2 回目の両方の予測に足す。更新の行には、各損失（`dynamics` など）と、重みを掛けた値（`weighted_dynamics`）、その更新の教師の件数
+（`targets`）が残る。`reach_m` は手首と球の距離で、`targets.reaches` が 0 の行では意味がない。
+生成では、最後の歩で言ったことを `events/視点.npz`（`logits`・`until`・`hitter`）に残すだけで、3D には戻さない。
+
+重みを決める前に、E035 の途中の checkpoint から、損失ごとの勾配の大きさを測る。
+
+```bash
+python -m src.tasks.mono_scene_fm.selfcorrect.gradients --root ROOT --list   # 要る映像
+python -m src.tasks.mono_scene_fm.selfcorrect.gradients --root ROOT --videos VIDEOS --events events.json \
+    --checkpoint resume-N.ckpt --encoder ENCODERS --cache FEATURES --output gradients.json
+```
+
+`ratio` は、同じ視点・同じ時刻での、E035 の全損失の勾配ノルムに対する比の中央値。括弧の中は `s` を掛けた後。設定の重みは掛けていない。
+`weights` は、[登録した規則](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md#λ-の規則)で決まる重み。
+
 ## 守っていること
 
 - **勾配を切るのは、1 回目の予測を 2 回目へ渡す所だけ。** 描画と、履歴用の予測（最後に描いた時の代わり）は勾配なし。
@@ -56,7 +111,14 @@ N は組、F は時刻、P はいる選手（2 か 4 人）。
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 train            # 続きは train RUN_ID
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 evaluate RUN_ID
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            # 短い通し確認
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b train 256G [--resume RUN_ID] [--after RUN_ID]
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID main|all [--after RUN_ID]
 ```
+
+A・D・E も B と同じ書き方。`main` は 16 歩・4 歩ごとの描画だけ、`all` は 9 通り。A は描画しないので `main` だけ。`--after` は、その run が成功で終わってから始める。
+`256G` は、特徴を置く時に予約するメモリ。多いほど、更新のたびにディスクから読む特徴が減る。ほかの結果は変わらない。
+特徴は開始から数分でメモリを取り終えるので、予約は 90 分後に 40 GiB へ減り、ほかの人のジョブが始められるようになる。
+間に合わない時と、読む間に空きが足りなくなった時は、ジョブを止める。
 
 `plan` は投入するコマンドを表示するだけで、`submit` で投入する。検査に落ちたジョブは `failed.json` と
 `check.json` に理由を残して終わる。採点は評価の出力を手元に取ってから[行う](#採点と動画)。
@@ -64,6 +126,30 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            
 `train` は特徴をまとめて読む前に、再開かどうかによらず、描画の経路で作った無加工の映像の特徴を保存した特徴と比べる
 （[stored.py](stored.py)）。視点ごとの差は `check.json` の `stored_features` に残る。視点の選び方と許容差、再開の決まりは
 [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#学習の前の検査)にある。
+
+途中の保存は、重みなどの写しを RAM に取る間だけ学習を止め、書き込み・SHA-256・Drive への送信は更新と並行して行う
+（[saving.py](../training/saving.py) の `Saver`）。前の保存が終わっていなければ、終わるまで待つ。最後の保存は、送り終わるまで待つ。
+終わった保存は、その後の最初の更新の行の `checkpoint` に、止めた秒数とかかった秒数が残る。サーバーに書けなければ学習は止まり、
+Drive に送れなければ `checkpoint_not_sent` と `summary.json` の `result.checkpoints_not_sent` に理由が残る。
+
+### 2 つの条件を 1 つのジョブで学習する
+
+`e036-ae` は、E と A を並べて学習する（[config.py](config.py) の `TOGETHER`）。A だけの学習は、計算より特徴の読み込みで時間が決まる。並べれば、
+1 度の読み込みを 2 つのモデルが順に使う。A だけ・E だけの投入も、今までどおりできる。
+
+```bash
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-ae train 256G [--resume RUN_ID] [--after RUN_ID]
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-a evaluate RUN_ID main --trained-in e036-ae
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-e evaluate RUN_ID main|all --trained-in e036-ae
+```
+
+- **値は、別々に学習した時とビット単位で同じ**（CPU で確認。GPU の計算は、1 つだけの学習でもビット単位では再現しない）。重み・最適化・EMA・雑音の乱数は
+  モデルごとにある。dropout はプロセスに 1 つの乱数を使うので、順番が来るたびに、そのモデルの続きの状態へ入れ替える（`run.Learner.turn`）。
+- **並べられるのは、比べる項目（描画・差・接触・飛行）だけが違う設定。** ほかが 1 つでも違えば始まらない。
+- **出力は条件ごとのディレクトリ**（`e036-e/`・`e036-a/`）で、中は 1 つだけ学習した時と同じ形。`config.json` と `summary.json` の `beside` が、一緒に学習した条件。
+  `check.json`・`failed.json` は 1 つで、検査の時間は 2 つの合計、メモリは 2 つとも載せた時の最大、再開の結果は条件ごと。
+- 更新の行の `seconds` は、そのモデルの更新と、読み込みの待ち。待ちは共通なので、2 つを足す時は 1 回だけ数える。
+- **続きは必ず 2 つとも、同じ更新から。** 保存は、2 つのファイルが揃ってから目録を書き換える。片方だけの再開と、更新数の違う組は断る。
 
 ### 短い通し確認
 
@@ -79,8 +165,8 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            
 | 更新・warmup・保存と検証の間隔 | 50,000・1,000・5,000 | 80・8・40 |
 | 検査で時間を測る更新 | 288 | 80（全更新） |
 | 歩数と描画の頻度 | 9 通り | 16 歩・4 歩ごとと、8 歩・中間 1 回 |
-| ジョブのメモリ、特徴と先読みに使う分、制限時間 | 256 GB、本番の割り当て、48 時間（評価は 96 GB・10 時間） | 64 GB、31 GB、90 分 |
-| 特徴の置き場所 | 347 例が RAM、933 例が `/hpc_share` | 12 例と 16 例 |
+| ジョブのメモリ、特徴と先読みに使う分、制限時間 | 256 GB、本番の割り当て、48 時間（評価は 96 GB・10 時間） | 64 GB、34 GB、90 分 |
+| 特徴の置き場所 | 340 例が RAM、940 例が `/hpc_share` | 12 例と 16 例 |
 | checkpoint | Drive にも送る | Drive に送らない。評価の後に消す |
 | 評価 | 別のジョブ | 同じジョブの最後。出力は `evaluation/` |
 | 読み出しだけの計測 | なし | 学習の後、評価の前に約 36 GB。[reading.py](reading.py) が、本番の順番・先読みの数・`supply` で読み、1 本ずつ読む時と 2 回ずつ交互に比べる。通し確認で読んだファイルは使わない |

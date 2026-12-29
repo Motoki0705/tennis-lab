@@ -199,3 +199,25 @@ def test_sync_tree_copies_without_remote_deletion(tmp_path: Path) -> None:
             "drive:team/runs/run-1/training",
         )
     ]
+
+
+def test_a_copy_from_another_place_gets_the_same_name_on_the_remote(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    log = store.local_root / "logs/metrics.jsonl"
+    part = tmp_path / "part/logs/metrics.jsonl"
+    for path in (log, part):
+        path.parent.mkdir(parents=True)
+        path.write_text("row")
+
+    elsewhere = store.at(tmp_path / "part")
+    elsewhere.publish_file(part)
+    copy, move = store.commands
+    assert copy[1] == str(part)
+    assert move[-1] == "drive:team/runs/run-1/training/logs/metrics.jsonl"
+    # The first store stays where it was, and neither takes the files of the other.
+    with pytest.raises(ArtifactStoreError, match="outside local_root"):
+        store.publish_file(part)
+    with pytest.raises(ArtifactStoreError, match="outside local_root"):
+        elsewhere.publish_file(log)

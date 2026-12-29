@@ -133,6 +133,27 @@ def test_every_part_of_the_generation_is_on_the_gpu(server, monkeypatch, tmp_pat
     assert len(scenes) == 2 * (2 * len(samplers) + REGISTERED.steps)
 
 
+def test_a_condition_without_drawings_loads_neither_encoder_nor_renderer(
+    server, monkeypatch
+):
+    for owner, name in (
+        (job, "Bodies"),
+        (job.encoders, "load"),
+        (job.raster, "CudaRasterizer"),
+    ):
+        monkeypatch.setattr(owner, name, lambda *_: pytest.fail("loaded"))
+    identity = dict(frames=dict(version="v"))
+    parts = job.open_parts(identity, CPU, SharedDisk(), False)
+    assert isinstance(parts.fk, Sticks) and parts.film([]).rows == []
+    nothing = torch.empty(0)
+    with pytest.raises(RuntimeError, match="draws no estimate"):
+        parts.encode(nothing)
+    with pytest.raises(RuntimeError, match="draws no estimate"):
+        parts.redraw(None, None, nothing, DOUBLES)
+    with pytest.raises(ValueError, match="not those of the dataset"):
+        job.open_parts(dict(frames=dict(version="w")), CPU, SharedDisk(), False)
+
+
 def test_the_pretended_gpu_refuses_what_a_real_one_does():
     with pretended_gpu():
         here, there = torch.ones(2, 2), torch.ones(2, 2, device=GPU)

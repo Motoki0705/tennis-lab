@@ -1,0 +1,25 @@
+{
+  "from": "e035.json",
+  "name": "e036-d",
+  "draws_of": "e035-selfcorrect",
+  "events": {
+    "decided": false,
+    "table_sha256": null,
+    "sigma": 0.04,
+    "positive": [10.0, 10.0, 10.0],
+    "prior": [0.02, 0.02, 0.01],
+    "tte_window": 0.3,
+    "tte_scale": 0.1,
+    "side_gap": 0.0,
+    "side_window": 0.17,
+    "side_frames": 3,
+    "drag": 0.012,
+    "reach": [0.4, 0.8],
+    "reach_scale": 0.1,
+    "one_side": 0.5,
+    "event_weight": 1.0,
+    "tte_weight": 1.0,
+    "hitter_weight": 1.0,
+    "reach_weight": 1.0
+  }
+}

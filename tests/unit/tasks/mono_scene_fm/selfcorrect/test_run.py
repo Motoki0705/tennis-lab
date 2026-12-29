@@ -1,18 +1,26 @@
 """The supply of the updates, the run and its restart, on a few small views."""
 
 import json
+import time
 from collections.abc import Iterator
 from dataclasses import replace
 from itertools import islice
+from unittest.mock import Mock
 
 import pytest
 import torch
 
 from src.tasks.mono_scene_fm.selfcorrect import objective, run
+from src.tasks.mono_scene_fm.selfcorrect.config import NAME
 from src.tasks.mono_scene_fm.selfcorrect.data import FLIPPED
 from src.tasks.mono_scene_fm.selfcorrect.objective import clip_of
 from src.tasks.mono_scene_fm.selfcorrect.order import Step, steps
-from src.tasks.mono_scene_fm.selfcorrect.run import Parts, finished, train
+from src.tasks.mono_scene_fm.selfcorrect.run import (
+    Condition,
+    Parts,
+    finished,
+    train,
+)
 from src.tasks.mono_scene_fm.selfcorrect.sampler import sample
 from src.tasks.mono_scene_fm.selfcorrect.supply import supply
 from src.tasks.mono_scene_fm.selfcorrect.updater import Updater
@@ -20,6 +28,7 @@ from src.tasks.mono_scene_fm.training.data import Dataset
 from src.tasks.mono_scene_fm.training.recovery import Stopped, StoppingStore
 from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
 from src.utils.artifact_store import LocalArtifactStore
+from tests.support.tasks.mono_scene_fm.rally import EveryClip
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
     CPU,
     DOUBLES,
@@ -32,7 +41,8 @@ from tests.support.tasks.mono_scene_fm.selfcorrect import (
 )
 
 LENGTHS = 5, 8, 7
-TIMES = ("seconds", "wait", "transfer")
+# When a checkpoint came to its end depends on the disk, too.
+TIMES = ("seconds", "wait", "transfer", "checkpoint")
 
 
 class Film:
@@ -87,11 +97,11 @@ def parts(films=None) -> Parts:
     return Parts(Sticks(), Renderer(), opened, lambda frames: pytest.fail("encoded"))
 
 
-def small(**changes):
+def small(condition=NAME, **changes):
     values = dict(
         updates=14, warmup_updates=2, checkpoint_every=5, validate_every=7, layers=2
     )
-    return tiny(**(values | dict(redraw_layers=(2,)) | changes))
+    return tiny(condition, **(values | dict(redraw_layers=(2,)) | changes))
 
 
 def without_times(rows):
@@ -120,7 +130,9 @@ def equal(x, y) -> bool:
 
 
 def go(cfg, data, root, own=None, resume=None, store=LocalArtifactStore):
-    return train(cfg, data, store(root), "commit", CPU, resume, parts=own or parts())
+    condition = Condition(cfg, own or parts(), resume=resume)
+    (result,) = train([condition], data, store(root), "commit", CPU)
+    return result
 
 
 def test_every_update_gets_its_view_and_only_a_drawing_gets_frames():
@@ -166,7 +178,8 @@ def test_a_restart_ends_bit_for_bit_like_a_run_without_a_stop(tmp_path):
     result = go(cfg, data, tmp_path / "a", parts(films))
     with pytest.raises(Stopped):
         go(cfg, data, tmp_path / "b", store=StoppingStore)
-    before = log(tmp_path / "b")
+    # The run sees that it has been stopped at one of the next updates.
+    before = log(tmp_path / "b")[:5]
     assert before[-1]["step"] == 5
     path = tmp_path / "b" / RECOVERY[1]
     # Whatever this process has drawn in the meantime is not part of the run.
@@ -187,6 +200,100 @@ def test_a_restart_ends_bit_for_bit_like_a_run_without_a_stop(tmp_path):
     assert len(first) == drawing and second == [s for s in first if s.done >= 5]
     assert whole["updates_with_drawing"] == result["updates_with_drawing"] == drawing
     assert rows[-1]["updates_with_drawing"] == drawing
+
+
+E, A = "e036-e", "e036-a"
+
+
+def pair(resume=(), films=None, **changes):
+    """E draws and learns the contacts, and A does neither."""
+    of_e = replace(parts(films), events=EveryClip())
+    of_a = replace(parts(films), redraw=lambda *_: pytest.fail("drawn"))
+    found = zip((E, A), (of_e, of_a), resume or (None, None), strict=True)
+    return [
+        Condition(small(name, **changes), own, name, path) for name, own, path in found
+    ]
+
+
+def test_side_by_side_each_ends_bit_for_bit_as_it_does_alone(tmp_path, monkeypatch):
+    """With dropout, with the contacts in one of them, and after a stop of both."""
+    data = dataset()
+    for c in pair():
+        go(c.cfg, data, tmp_path / "alone" / c.place, c.parts)
+    supplied = Mock(side_effect=supply)
+    monkeypatch.setattr(run, "supply", supplied)
+    films: list[Film] = []
+
+    def together(root, store=LocalArtifactStore, resume=()):
+        conditions = pair(resume, films)
+        return train(conditions, data, store(tmp_path / root), "commit", CPU)
+
+    results = together("both")
+    # One read of a view for the two of them, and one of its frames, if E draws.
+    drawing = [s for s in islice(steps(small(E), 3), 14) if s.redrawn]
+    (film,) = films
+    assert supplied.call_count == 1 and film.steps == drawing
+    assert [r["updates_with_drawing"] for r in results] == [len(drawing), 0]
+    assert [r["beside"] for r in results] == [[A], [E]]
+
+    with pytest.raises(Stopped):
+        together("stopped", StoppingStore)
+    paths = [tmp_path / "stopped" / name / RECOVERY[1] for name in (E, A)]
+    torch.rand(3)
+    together("resumed", resume=paths)
+
+    for name in (E, A):
+        alone = tmp_path / "alone" / name
+        whole, rows = last(alone), without_times(log(alone))
+        assert whole["config"]["name"] == name and whole["step"] == 14
+        for root in ("both", "resumed"):
+            found = last(tmp_path / root / name)
+            assert whole.keys() == found.keys()
+            assert [k for k in whole if not equal(whole[k], found[k])] == []
+        assert without_times(log(tmp_path / "both" / name)) == rows
+        before = log(tmp_path / "stopped" / name)[:5]
+        assert before[-1]["step"] == 5
+        assert without_times(before + log(tmp_path / "resumed" / name)) == rows, (
+            "the rows after the stop"
+        )
+        network, _, _ = finished(
+            tmp_path / "both" / name / LAST, small(name), data.identity, CPU, 0.999
+        )
+        assert equal(dict(network.state_dict()), whole["averages"]["0.999"])
+
+
+def test_they_go_on_together_or_not_at_all(tmp_path):
+    data = dataset()
+    stopped = {}
+    for every in (5, 4):
+        root = tmp_path / str(every)
+        with pytest.raises(Stopped):
+            train(
+                pair(checkpoint_every=every), data, StoppingStore(root), "commit", CPU
+            )
+        stopped[every] = [root / name / RECOVERY[1] for name in (E, A)]
+    assert {torch.load(p, weights_only=True)["step"] for p in stopped[4]} == {4}
+
+    def refused(message, conditions):
+        root = tmp_path / message
+        with pytest.raises(ValueError, match=message):
+            train(conditions, data, LocalArtifactStore(root), "commit", CPU)
+        assert not list(root.rglob("metrics.jsonl"))
+
+    of_e, of_a = stopped[5]
+    refused("not at all: e036-e after 5, e036-a after 0", pair((of_e, None)))
+    refused("not at all: e036-e after 0, e036-a after 5", pair((None, of_a)))
+    # A checkpoint of the other one.
+    refused("another .*config", pair((of_a, of_e)))
+    # Different updates, as after files that somebody has mixed.
+    saved = torch.load(of_a, weights_only=True)
+    torch.save(saved | dict(step=6), tmp_path / "other.ckpt")
+    refused("e036-e after 5, e036-a after 6", pair((of_e, tmp_path / "other.ckpt")))
+
+    first, second = pair()
+    refused("e036-e draws, so it comes before e036-a", [second, first])
+    other = replace(second, cfg=small(A, learning_rate=1e-4))
+    refused("e036-a beside e036-e: another .'learning_rate'", [first, other])
 
 
 def test_long_views_take_less_memory_and_give_the_same_run(tmp_path, monkeypatch):
@@ -224,6 +331,35 @@ def test_long_views_take_less_memory_and_give_the_same_run(tmp_path, monkeypatch
         assert (b < a) == (frames >= 7)
 
 
+def test_the_updates_do_not_wait_for_drive_and_stay_the_same(tmp_path):
+    """Checkpoints after 5 and 10 of 14 updates. Drive takes the first one only after
+    three more updates."""
+    cfg, data = small(), dataset()
+    go(cfg, data, tmp_path / "plain")
+    seen: list[int] = []
+
+    class Slow(LocalArtifactStore):
+        def publish_file(self, path):
+            super().publish_file(path)
+            if path.name == RECOVERY[1].name:
+                deadline = time.monotonic() + 60
+                while len(log(root)) < 8 and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                seen.append(len(log(root)))
+
+    root = tmp_path / "slow"
+    result = go(cfg, data, root, store=Slow)
+    assert len(seen) == 1 and seen[0] >= 8
+    assert equal(last(tmp_path / "plain"), last(root))
+    rows, plain = log(root), log(tmp_path / "plain")
+    told = {r["checkpoint"]["step"]: r["step"] for r in rows if "checkpoint" in r}
+    assert told[5] >= 8 and told.keys() <= {5, 10}
+    for row, other in zip(rows, plain, strict=True):
+        names = ("step", "train", "grad_norm_before_clip", "draws", "val")
+        assert [row.get(k) for k in names] == [other.get(k) for k in names]
+    assert result["checkpoints_not_sent"] == []
+
+
 def test_only_the_same_run_goes_on(tmp_path):
     cfg, data = small(), dataset()
     with pytest.raises(Stopped):
@@ -233,13 +369,11 @@ def test_only_the_same_run_goes_on(tmp_path):
     def refused(name, message, cfg=cfg, data=data, resume=path, commit="commit"):
         with pytest.raises(ValueError, match=message):
             train(
-                cfg,
+                [Condition(cfg, parts(), resume=resume)],
                 data,
                 LocalArtifactStore(tmp_path / name),
                 commit,
                 CPU,
-                resume,
-                parts=parts(),
             )
         assert not (tmp_path / name / "logs/version_0/metrics.jsonl").exists()
 
