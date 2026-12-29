@@ -15,7 +15,9 @@ from src.tasks.mono_scene_fm.selfcorrect.config import (
     CONDITIONS,
     NAME,
     PATH,
+    TOGETHER,
     Config,
+    leading,
     load,
 )
 from src.tasks.mono_scene_fm.selfcorrect.network import SceneNetwork
@@ -23,7 +25,11 @@ from src.tasks.mono_scene_fm.selfcorrect.objective import clip_of
 from src.tasks.mono_scene_fm.selfcorrect.order import steps
 from src.tasks.mono_scene_fm.selfcorrect.run import watched
 from src.tasks.mono_scene_fm.selfcorrect.sampler import sample
-from src.tasks.mono_scene_fm.selfcorrect.schedule import drawing_steps, of_update
+from src.tasks.mono_scene_fm.selfcorrect.schedule import (
+    drawing_steps,
+    of_update,
+    under,
+)
 from src.tasks.mono_scene_fm.selfcorrect.scope import scope_of
 from src.tasks.mono_scene_fm.selfcorrect.updater import Updater
 from tests.support.tasks.mono_scene_fm.rally import EveryClip
@@ -166,6 +172,20 @@ def test_the_draws_are_those_of_the_run_that_is_named():
             assert [d.kind for d in found] == [kind for kind, _ in expected]
             assert [d.s for d in found] == pytest.approx([s for _, s in expected])
     assert of_update(tiny(B, draws_of="another"), 3) != of_update(tiny(C), 3)
+
+
+@pytest.mark.parametrize("training", TOGETHER)
+def test_the_first_of_a_joint_training_names_the_updates_of_all(training):
+    """With the settings of the real runs. Its draws are those of each one alone."""
+    cfgs = [load(CONDITIONS[name]) for name in TOGETHER[training]]
+    first = leading(cfgs)
+    for cfg in cfgs:
+        for step, own in zip(
+            islice(steps(first, 640), 300), steps(cfg, 640), strict=False
+        ):
+            assert (step.done, step.view, step.mirrored) == own[:3]
+            assert under(cfg, step.draws) == own.draws
+            assert step.redrawn or not own.redrawn
 
 
 def test_e035_still_learns_and_samples_as_at_the_commit_of_its_run():

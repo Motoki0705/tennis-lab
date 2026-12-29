@@ -247,12 +247,14 @@ def test_extraction_plan_no_submission(tmp_path: Path) -> None:
     record = tmp_path / "runs" / run / "record/status.json"
     record.parent.mkdir(parents=True)
     for trained, code, said in (
-        (None, 0, "The job itself compares the commits"),
+        (None, 0, "The job itself looks for it"),
         (commit, 0, ""),
         ("a" * 40, 1, "Go on from a checkout of that commit"),
     ):
         if trained is not None:
-            record.write_text(json.dumps(dict(git=dict(commit=trained))))
+            outputs = f"outputs/mono_scene_fm/train/e035-train/{run}"
+            doc = dict(git=dict(commit=trained), outputs=dict(drive_path=outputs))
+            record.write_text(json.dumps(doc))
         done = subprocess.run(
             ["bash", str(entry), "plan", "e035", "train", run],
             env=os.environ | dict(TENNIS_MEIJI_IA_ROOT=str(tmp_path)),

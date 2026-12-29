@@ -2,6 +2,7 @@
 
 import argparse
 import importlib
+import json
 import os
 import shlex
 import subprocess
@@ -40,6 +41,15 @@ CONDITIONS = {
     f"e036-b evaluate {RUN} all --after {OTHER}": (
         f"--after {OTHER} evaluate e036-b {RUN} all"
     ),
+    f"e036-ae train 256G --after {RUN}": (
+        f"--mem 256G --mem-later 40G@90m --after {RUN} train e036-ae"
+    ),
+    f"e036-ae train 256G --resume {RUN}": (
+        f"--resume-of {RUN} train e036-ae --resume {RUN}"
+    ),
+    f"e036-a evaluate {RUN} main --trained-in e036-ae --after {RUN}": (
+        f"--after {RUN} evaluate e036-a {RUN} main --trained-in e036-ae"
+    ),
 }
 STAGES += CONDITIONS
 
@@ -73,6 +83,10 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
         f"e036-b evaluate {RUN} main --resume {OTHER}",
         "e036-b evaluate 256G main",
         f"e036-a evaluate {RUN} all",  # it has the registered sampler alone
+        f"e036-ae evaluate {RUN} main",  # each of the two by itself
+        f"e036-b evaluate {RUN} main --trained-in e036-ae",
+        f"e036-e evaluate {RUN} main --trained-in e036-e",
+        "e036-a train 256G --trained-in e036-ae",
     ],
 )
 def test_no_condition_starts_from_an_incomplete_line(stage: str) -> None:
@@ -85,6 +99,41 @@ def test_no_condition_starts_from_an_incomplete_line(stage: str) -> None:
         check=False,
     )
     assert done.returncode == 2 and not done.stdout
+
+
+def test_a_job_that_would_not_find_its_checkpoint_is_not_submitted(
+    tmp_path: Path,
+) -> None:
+    """The record of the earlier run says what it trained, also while that run waits."""
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True)
+    record = tmp_path / "runs" / RUN / "record/status.json"
+    record.parent.mkdir(parents=True)
+    pair, alone = "e036-ae-train", "e036-a-train"
+    for stage, trained, at, message in (
+        (f"e036-a evaluate {RUN} main", alone, "a" * 40, None),
+        (f"e036-a evaluate {RUN} main", pair, commit, f"not a {alone}"),
+        (f"e036-a evaluate {RUN} main --trained-in e036-ae", pair, "a" * 40, None),
+        (f"e036-a evaluate {RUN} main --trained-in e036-ae", alone, commit, pair),
+        (f"e036-ae train 256G --resume {RUN}", pair, commit, None),
+        (f"e036-ae train 256G --resume {RUN}", pair, "a" * 40, "ran at aaaa"),
+        # One of the two does not go on by itself.
+        (f"e036-e train 256G --resume {RUN}", pair, commit, "not a e036-e-train"),
+    ):
+        outputs = f"outputs/mono_scene_fm/train/{trained}/{RUN}"
+        doc = dict(git=dict(commit=at.strip()), outputs=dict(drive_path=outputs))
+        record.write_text(json.dumps(doc))
+        done = subprocess.run(
+            ["bash", ENTRY, "plan", *stage.split()],
+            cwd=REPO,
+            env=os.environ | dict(TENNIS_MEIJI_IA_ROOT=str(tmp_path)),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        assert done.returncode == (message is not None), (stage, done.stderr)
+        assert bool(done.stdout) == (message is None)
+        assert message in done.stderr if message else not done.stderr
 
 
 @pytest.mark.parametrize("stage", STAGES)

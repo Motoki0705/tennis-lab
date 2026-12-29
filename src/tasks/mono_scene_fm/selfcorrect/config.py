@@ -7,6 +7,7 @@ the file that it starts ``from`` and holds only what differs. E035 itself is con
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -32,6 +33,10 @@ CONDITIONS = {
         for name in ("e036-a", "e036-b", "e036-d", "e036-e")
     },
 }
+
+# Trainings of several conditions in one job, see ``run.train``. The first one draws, if
+# any of them does.
+TOGETHER = {"e036-ae": ("e036-e", "e036-a")}
 
 Share = Annotated[float, Field(ge=0, lt=1)]
 
@@ -204,6 +209,27 @@ class Config(Strict):
 def without_conditions(name: str) -> dict[str, Any]:
     """The settings of E035 for everything that came after it."""
     return dict(draws_of=name, visual=True, difference=True, events=None, physics=None)
+
+
+def conditions_of(training: str) -> tuple[str, ...]:
+    """What the training of this name trains. Most train the condition they are named by."""
+    return TOGETHER.get(training, (training,))
+
+
+def leading(cfgs: Sequence[Config]) -> Config:
+    """The first of the conditions that train side by side. Its updates are those of all:
+    they take the same views in the same order, with the same draws, and need no other
+    frames than it does."""
+    first = cfgs[0]
+    own = {"name", *without_conditions("")} - {"draws_of"}
+    expected = first.model_dump(exclude=own)
+    for cfg in cfgs[1:]:
+        found = cfg.model_dump(exclude=own)
+        if wrong := [key for key in expected if found[key] != expected[key]]:
+            raise ValueError(f"{cfg.name} beside {first.name}: another {wrong}")
+        if cfg.visual and not first.visual:
+            raise ValueError(f"{cfg.name} draws, so it comes before {first.name}")
+    return first
 
 
 def values_in(path: Path) -> dict[str, Any]:

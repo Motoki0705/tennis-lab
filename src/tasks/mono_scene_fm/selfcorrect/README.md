@@ -19,7 +19,7 @@
 | [sampler.py](sampler.py) | 1 本の生成。歩数と描画の頻度は引数 |
 | [data.py](data.py) | 640 視点とその反転、特徴の 2 つの版 |
 | [supply.py](supply.py) | 更新の順に、特徴と、要る時だけ元の映像を GPU へ出す |
-| [run.py](run.py) | 学習・checkpoint・再開。val の損失は記録だけ |
+| [run.py](run.py) | 学習・checkpoint・再開。条件を並べて学習することもできる。val の損失は記録だけ |
 | [job.py](job.py) | 学習と評価のジョブ。学習の前に、使い捨てのモデルで時間・メモリ・再開を確かめる |
 | [scope.py](scope.py) | ジョブの規模。本番の値と、[短い通し確認](#短い通し確認)の値 |
 | [reading.py](reading.py) | 通し確認の最後の、読み出しの速さ |
@@ -131,6 +131,25 @@ A・D・E も B と同じ書き方。`main` は 16 歩・4 歩ごとの描画だ
 （[saving.py](../training/saving.py) の `Saver`）。前の保存が終わっていなければ、終わるまで待つ。最後の保存は、送り終わるまで待つ。
 終わった保存は、その後の最初の更新の行の `checkpoint` に、止めた秒数とかかった秒数が残る。サーバーに書けなければ学習は止まり、
 Drive に送れなければ `checkpoint_not_sent` と `summary.json` の `result.checkpoints_not_sent` に理由が残る。
+
+### 2 つの条件を 1 つのジョブで学習する
+
+`e036-ae` は、E と A を並べて学習する（[config.py](config.py) の `TOGETHER`）。A だけの学習は、計算より特徴の読み込みで時間が決まる。並べれば、
+1 度の読み込みを 2 つのモデルが順に使う。A だけ・E だけの投入も、今までどおりできる。
+
+```bash
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-ae train 256G [--resume RUN_ID] [--after RUN_ID]
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-a evaluate RUN_ID main --trained-in e036-ae
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-e evaluate RUN_ID main|all --trained-in e036-ae
+```
+
+- **値は、別々に学習した時とビット単位で同じ**（CPU で確認。GPU の計算は、1 つだけの学習でもビット単位では再現しない）。重み・最適化・EMA・雑音の乱数は
+  モデルごとにある。dropout はプロセスに 1 つの乱数を使うので、順番が来るたびに、そのモデルの続きの状態へ入れ替える（`run.Learner.turn`）。
+- **並べられるのは、比べる項目（描画・差・接触・飛行）だけが違う設定。** ほかが 1 つでも違えば始まらない。
+- **出力は条件ごとのディレクトリ**（`e036-e/`・`e036-a/`）で、中は 1 つだけ学習した時と同じ形。`config.json` と `summary.json` の `beside` が、一緒に学習した条件。
+  `check.json`・`failed.json` は 1 つで、検査の時間は 2 つの合計、メモリは 2 つとも載せた時の最大、再開の結果は条件ごと。
+- 更新の行の `seconds` は、そのモデルの更新と、読み込みの待ち。待ちは共通なので、2 つを足す時は 1 回だけ数える。
+- **続きは必ず 2 つとも、同じ更新から。** 保存は、2 つのファイルが揃ってから目録を書き換える。片方だけの再開と、更新数の違う組は断る。
 
 ### 短い通し確認
 

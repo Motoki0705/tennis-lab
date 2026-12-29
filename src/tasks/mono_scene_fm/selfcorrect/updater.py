@@ -76,7 +76,8 @@ class Updater:
             loss = numbers(described(found))
             rate, norm = self.optimizer.step(self.done)
         except (FloatingPointError, RuntimeError) as exc:
-            exc.add_note(f"Update {self.done + 1}: {example.name}")
+            name = self.network.cfg.name
+            exc.add_note(f"Update {self.done + 1} of {name}: {example.name}")
             exc.add_note(f"The update before it: {self.previous}")
             raise
         untouched = sum(1 for _ in without_gradient(self.network))

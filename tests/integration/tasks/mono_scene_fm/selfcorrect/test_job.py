@@ -429,6 +429,70 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
             host.start("20261229T000004Z-00ab", "evaluate", name, RUN, "all")
 
 
+PAIR = "e036-ae"
+
+
+def test_two_conditions_side_by_side_leave_the_outputs_of_two_runs(host, monkeypatch):
+    """The check and the training of both in one job, a restart of both in another one,
+    and an evaluation of each by itself. The weights are those of a job of its own."""
+    memory, held = job.job_memory()
+    more = memory + job.ANOTHER_CONDITION
+    monkeypatch.setattr(job, "job_memory", lambda: (more, held))
+    output = host.start(RUN, "train", PAIR)
+    report = read(output / check.REPORT)
+    assert report["passed"] and report["config"]["name"] == "e036-e"
+    assert report["recovery"]["places"].keys() == {"e036-e", "e036-a"}
+    # Both were tried on the largest views, and the estimate has the time of both.
+    tried = lines(output / check.ROWS)
+    for row in tried:
+        (other,) = row["beside"]
+        waited = row["prefetch_wait_seconds"] + row["film_wait_seconds"]
+        assert (other["name"], other["step"]) == (row["name"], row["step"])
+        assert row["seconds"] > other["seconds"] > waited
+        assert not other["redrawn"]
+    assert not (output / "checkpoint.json").exists()
+
+    monkeypatch.setattr(job, "check_first", lambda *_: dict(passed=True))
+    for i, name in enumerate(("e036-e", "e036-a")):
+        summary = read(output / name / "summary.json")
+        assert summary["experiment"] == summary["config"]["name"] == name
+        assert len(lines(output / name / "logs/version_0/metrics.jsonl")) == 30
+        alone = host.start(f"20261229T00001{i}Z-00ab", "train", name)
+        a, b = (torch.load(d / LAST, weights_only=True) for d in (output / name, alone))
+        assert_same(a, b)
+
+    # One of them does not go on by itself, and both do.
+    whole = {name: output / name for name in ("e036-e", "e036-a")}
+    ends = {k: torch.load(v / LAST, weights_only=True) for k, v in whole.items()}
+    stopped_at(20, whole["e036-e"])
+    stopped_at(10, whole["e036-a"])
+    with pytest.raises(
+        SystemExit, match="not at all: e036-e after 20, e036-a after 10"
+    ):
+        host.start("20261229T000020Z-00ab", "train", PAIR, "--resume", RUN)
+    stopped_at(20, whole["e036-a"])
+    with pytest.raises(FileNotFoundError):
+        host.start("20261229T000021Z-00ab", "train", "e036-a", "--resume", RUN)
+    assert host.asked[-1].endswith(f"/train/e036-a-train/{RUN}")
+    after = "20261229T000022Z-00ab"
+    other = host.start(after, "train", PAIR, "--resume", RUN)
+    for name, end in ends.items():
+        assert_same(torch.load(other / name / LAST, weights_only=True), end)
+
+    with pytest.raises(FileNotFoundError):
+        host.start("20261229T000023Z-00ab", "evaluate", "e036-a", after, "main")
+    with pytest.raises(SystemExit):
+        arguments = "evaluate", "e036-b", after, "main", "--trained-in", PAIR
+        host.start("20261229T000024Z-00ab", *arguments)
+    for i, name in enumerate(ends):
+        arguments = "evaluate", name, after, "main", "--trained-in", PAIR
+        scored = host.start(f"20261229T00003{i}Z-00ab", *arguments)
+        found = read(scored / "summary.json")
+        assert found["experiment"] == name and found["source_run"] == after
+        digest = read(other / name / "summary.json")["result"]["checkpoint_sha256"]
+        assert found["source_sha256"] == digest
+
+
 def scorer(host, scored, tmp_path):
     """The tables and the movies on the CPU, from the predictions alone."""
     world, patch = host.world, host.patch
@@ -814,15 +878,15 @@ def assert_same(a, b):
         assert a == b
 
 
-def stopped_at_20(whole):
-    """As if the job had ended after 20 updates."""
-    path = whole / RECOVERY[0]
+def stopped_at(step, whole):
+    """As if the job had ended after 10 or 20 updates."""
+    path = whole / RECOVERY[step // 10 % 2]
     state = torch.load(path, weights_only=True)
-    assert state["step"] == 20
+    assert state["step"] == step
     manifest = read(whole / "checkpoint.json")
     digest = job.file_sha256(path)
     (whole / "checkpoint.json").write_text(
-        json.dumps(dict(manifest, step=20, file=path.name, sha256=digest))
+        json.dumps(dict(manifest, step=step, file=path.name, sha256=digest))
     )
 
 
@@ -830,7 +894,7 @@ def stopped_at_20(whole):
 def test_a_job_goes_on_from_the_files_of_another_one(place, host, monkeypatch):
     whole = host.start(RUN, "train", NAME)
     last = torch.load(whole / LAST, weights_only=True)
-    stopped_at_20(whole)
+    stopped_at(20, whole)
     if place == "Drive":
         host.to_drive(whole)
     other = host.start(OTHER_RUN, "train", NAME, "--resume", RUN)
@@ -843,7 +907,7 @@ def test_a_job_goes_on_from_the_files_of_another_one(place, host, monkeypatch):
 
 
 def test_another_commit_does_not_go_on_and_reads_no_grids(host, monkeypatch, tmp_path):
-    stopped_at_20(host.start(RUN, "train", NAME))
+    stopped_at(20, host.start(RUN, "train", NAME))
     monkeypatch.setattr(job, "commit", lambda: "def")
     monkeypatch.setattr(job, "place", lambda *_, **__: pytest.fail("read"))
     with pytest.raises(SystemExit, match="did not go on: .* another commit: abc"):
@@ -859,7 +923,7 @@ def test_other_features_than_the_stored_ones_stop_every_job(
     harm, arguments, host, monkeypatch, tmp_path
 ):
     if arguments:
-        stopped_at_20(host.start(RUN, "train", NAME))
+        stopped_at(20, host.start(RUN, "train", NAME))
         host.published.clear()
     monkeypatch.setattr(job, "place", lambda *_, **__: pytest.fail("read"))
     if harm == "mirrored":

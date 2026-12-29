@@ -94,5 +94,13 @@ def of_update(cfg: Config, done: int) -> list[Draw]:
     return draws(cfg, f"update:{done}")
 
 
+def under(cfg: Config, found: Sequence[Draw]) -> list[Draw]:
+    """The same draws for a condition that trains beside the one they were made for."""
+    kind = drawn_kind(cfg)
+    return [
+        d._replace(kind=kind) if d.kind in ("redrawn", "undrawn") else d for d in found
+    ]
+
+
 def draws_a_picture(found: Sequence[Draw]) -> bool:
     return any(d.kind == "redrawn" for d in found)

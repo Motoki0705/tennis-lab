@@ -151,5 +151,5 @@ def test_a_bad_update_names_its_example_and_changes_nothing():
     before = parameters(net)
     with pytest.raises(FloatingPointError) as found:
         updater.step(e, lambda: film(e.frames))
-    assert "Update 1: clip_bad-cam0" in found.value.__notes__
+    assert "Update 1 of e035-selfcorrect: clip_bad-cam0" in found.value.__notes__
     assert all(v.equal(before[k]) for k, v in parameters(net).items())
