@@ -8,6 +8,7 @@ the run in place. Then everything in it must be what was there before them, bit 
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -34,20 +35,19 @@ def leaves(value: Any, name: str = "") -> Iterator[tuple[str, Any]]:
         yield name, value
 
 
-def at_rest(value: Any) -> Any:
-    """In RAM, and not by the way of ``saving.copied``. Nothing may run meanwhile."""
-    return value.detach().clone().cpu() if isinstance(value, Tensor) else value
+def bits(value: Any) -> tuple[object, ...]:
+    """Equal for the same type and the same bits only. Of a tensor it keeps a digest: the
+    state of a run is large. Not by the way of ``saving.copied``."""
+    if not isinstance(value, Tensor):
+        return type(value), value
+    flat = value.detach().clone().cpu().reshape(-1).view(torch.uint8)
+    digest = hashlib.sha256(flat.numpy()).hexdigest()
+    return value.dtype, tuple(value.shape), digest
 
 
 def rest() -> None:
     if torch.cuda.is_available() and torch.cuda.is_initialized():
         torch.cuda.synchronize()
-
-
-def same(x: object, y: object) -> bool:
-    if isinstance(x, Tensor) and isinstance(y, Tensor):
-        return x.dtype == y.dtype and bool(torch.equal(x, y))
-    return type(x) is type(y) and bool(x == y)
 
 
 class Watch:
@@ -58,7 +58,7 @@ class Watch:
         self.update = states[0]["step"]
         self.runs = [state["config"]["name"] for state in states]
         self.live = self._items(states)  # they change with the updates
-        self.kept = {name: at_rest(value) for name, value in self.live.items()}
+        self.kept = {name: bits(value) for name, value in self.live.items()}
         rest()
         self.updates = 0  # made since then
         self.changed = 0  # tensors, by these updates
@@ -80,7 +80,7 @@ class Watch:
         """Between two updates. Without a changed tensor the file would prove nothing."""
         if not self.go.is_set():
             self.changed = sum(
-                not same(at_rest(value), self.kept[name])
+                bits(value) != self.kept[name]
                 for name, value in self.live.items()
                 if isinstance(value, Tensor)
             )
@@ -92,20 +92,17 @@ class Watch:
             torch.load(file, map_location="cpu", weights_only=True, mmap=True)
             for file in files
         ]
-        found, missing = self._items(states), object()
-        names = [*self.kept, *(name for name in found if name not in self.kept)]
+        items = self._items(states)
+        found = {name: bits(value) for name, value in items.items()}
+        names = list(self.kept | found)
         return dict(
             runs=self.runs,
             update=self.update,
             updates_before_the_write=updates,
             tensors_changed_by_them=self.changed,
             items=len(names),
-            tensors=sum(isinstance(value, Tensor) for value in self.kept.values()),
-            different=[
-                name
-                for name in names
-                if not same(self.kept.get(name, missing), found.get(name, missing))
-            ],
+            tensors=sum(isinstance(value, Tensor) for value in items.values()),
+            different=[n for n in names if self.kept.get(n) != found.get(n)],
         )
 
 

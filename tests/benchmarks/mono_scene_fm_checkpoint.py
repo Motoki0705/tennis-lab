@@ -209,7 +209,7 @@ def main() -> int:
     parser.add_argument("--commit", required=True)
     parser.add_argument("--condition", required=True, help="such as e036-b")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--work", type=Path, help="has to take one checkpoint, 2.3 GB")
+    parser.add_argument("--work", type=Path, help="has to take one checkpoint, 2.6 GB")
     parser.add_argument(
         "--small", action="store_true", help="a tiny network on the CPU"
     )
