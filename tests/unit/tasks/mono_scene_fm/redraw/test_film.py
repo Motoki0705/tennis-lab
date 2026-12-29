@@ -72,9 +72,9 @@ class Step(NamedTuple):
 def frames(tmp_path: Path) -> Frames:
     """As ``build`` without its processes."""
     source, root = Source(), tmp_path / "version"
-    film.bind_version(root, film._identity(), source.manifest_sha, shared=True)
+    film.bind_version(root, film._identity(), source.manifest_sha)
     records = [store(source, root, row) for row in source.rows]
-    film.finish(root, film._identity(), records, source.manifest_sha, 3, shared=True)
+    film.finish(root, film._identity(), records, source.manifest_sha, 3)
     return Frames(source, root)
 
 
@@ -159,10 +159,10 @@ def test_a_film_comes_before_the_grids_that_wait(
     begun, real = [], disk._read
     may_end = {"grid": threading.Event(), film.FILE: threading.Event()}
 
-    def slow(path: Path, view: memoryview, offset: int) -> None:
+    def slow(path: Path, view: memoryview, offset: int, keep: bool) -> None:
         begun.append(path.name)
         assert may_end[path.name].wait(30)
-        real(path, view, offset)
+        real(path, view, offset, keep)
 
     monkeypatch.setattr(disk, "_read", slow)
     film_ = reel(frames, readers=3)

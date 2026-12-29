@@ -122,7 +122,7 @@ def run(stage: str, data: Path, cache: Path, destination: Path, chunk: int) -> R
         destination.parent.mkdir(parents=True, exist_ok=True)
         with (
             TemporaryDirectory(dir=destination.parent) as scratch,
-            publish(Path(scratch) / "probe"),
+            publish(Path(scratch) / "probe", shared=True),
         ):
             pass
     snapshot, weights = verified_snapshot(cache)

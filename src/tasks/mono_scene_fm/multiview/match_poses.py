@@ -84,7 +84,7 @@ def read_all(
     clips.verify(names)
     used: set[tuple[str, str]] = set()
     rows = []
-    with publish(output) as pending:
+    with publish(output, shared=True) as pending:
         for name in names:
             clip = clips.read(name)
             poses = [

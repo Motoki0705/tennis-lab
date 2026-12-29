@@ -53,4 +53,4 @@ if [[ $what == check ]]; then
     CUDA_VISIBLE_DEVICES='' stage match_poses check "${match[@]}"
     exit
 fi
-through_local_disk "$what" match_poses "${what%-trial}" "${match[@]}"
+stage match_poses "${what%-trial}" "${match[@]}" --output "$out/$what"

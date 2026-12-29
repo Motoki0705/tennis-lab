@@ -146,7 +146,7 @@ def read(
     names = [r["clip"] for r in drawn["clips"]]
     videos.verify(names)
     clips, again, stored = [], [], []
-    with publish(output) as pending:
+    with publish(output, shared=True) as pending:
         for row in drawn["clips"]:
             name = row["clip"]
             path = FileRef(boxes / f"{name}.npz", row["sha256"]).verify()

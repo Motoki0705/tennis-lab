@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Submit from the extraction host. LSF spools the job text, including the commit.
+# Check a finished version, then keep a copy on Drive. LSF spools the job text, including
+# the commit.
 set -euo pipefail
 umask 077
 if [[ $# != 2 || ! $1 =~ ^(plan|submit)$ || ! $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]; then
@@ -8,15 +9,14 @@ if [[ $# != 2 || ! $1 =~ ^(plan|submit)$ || ! $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$
 fi
 root=${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$USER/qwen4-4891}
 commit=$(git rev-parse HEAD)
-host=$(hostname -s)
-command=(bsub -q cpu -n 1 -m "$host" -J "save-$2" -o "$root/save-$2.%J.log")
+command=(bsub -q cpu -n 1 -J "save-$2" -o "$root/save-$2.%J.log")
 
 job() {
     printf '#!/bin/bash\nset -euo pipefail\numask 077\n'
     printf 'export TENNIS_MEIJI_IA_ROOT=%q\nversion=%q\ncheckout=%q\ncommit=%q\n' "$root" "$1" "$PWD" "$commit"
     cat <<'JOB'
 export CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1
-code=$(mktemp -d "${TMPDIR:-/tmp}/save-features.XXXXXXXX")
+code=$(mktemp -d "$TENNIS_MEIJI_IA_ROOT/save-features.XXXXXXXX")
 trap 'rm -rf -- "$code"' EXIT
 git -C "$checkout" archive "$commit" -- src .agents/skills/tennis-drive/scripts \
     .agents/skills/tennis-meiji-ia/scripts/remote/env.sh | tar -x -C "$code"
@@ -45,10 +45,8 @@ PY
 )
 [[ $digest =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid manifest_sha256' >&2; exit 1; }
 echo "version=$version commit=$commit manifest_sha256=$digest"
-origin="/var/tmp/$USER/mono_scene_fm_features/$version"
 share="/hpc_share/$USER/data/mono_scene_fm_features/$version"
 transfer=(python -m src.tasks.mono_scene_fm.features.transfer --data "/hpc_share/$USER/data/4891-match001-v1")
-"${transfer[@]}" copy-features all "$origin" "$share" "$digest"
 "${transfer[@]}" verify-features "$share" "$digest"
 python .agents/skills/tennis-drive/scripts/drive.py \
     upload "$share" "outputs/mono_scene_fm/features/$version"

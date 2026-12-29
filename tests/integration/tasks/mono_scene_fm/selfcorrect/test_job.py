@@ -115,9 +115,7 @@ def host(world, tmp_path, monkeypatch):
         nfs / FLIPPED, mirrored, mirrored.rows, source.manifest_sha, seed=10_000
     )
     patch.setattr(AllMatchInputs, "decode", lambda self, row, table: picture(row))
-    film.bind_version(
-        nfs / film.VERSION, film._identity(), source.manifest_sha, shared=True
-    )
+    film.bind_version(nfs / film.VERSION, film._identity(), source.manifest_sha)
     records = [film.store(source, nfs / film.VERSION, row) for row in source.rows]
     film.finish(
         nfs / film.VERSION,
@@ -125,7 +123,6 @@ def host(world, tmp_path, monkeypatch):
         records,
         source.manifest_sha,
         len(records),
-        shared=True,
     )
 
     encoder = Encoder()

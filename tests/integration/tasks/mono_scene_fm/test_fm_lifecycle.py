@@ -1893,7 +1893,7 @@ def test_ball_group_resident_training_and_host_evaluation(
     monkeypatch.setattr(data, "SkeletonStore", lambda _: Poses())
     monkeypatch.setattr(data, "BallStore", lambda _, *, version: Points())
     monkeypatch.setattr(placement, "experiments", lambda: configs)
-    monkeypatch.setattr(placement, "feature_directory", lambda _: cache)
+    monkeypatch.setattr(placement, "shared_feature_directory", lambda _: cache)
     monkeypatch.setattr(placement, "VideoInputs", lambda _: source)
     monkeypatch.setattr(placement, "verify_dataset", verify)
     monkeypatch.setattr(flow, "gpu_device", lambda: CPU)

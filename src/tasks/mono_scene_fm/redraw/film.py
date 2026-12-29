@@ -187,7 +187,7 @@ def store(source: Inputs, root: Path, row: Row) -> Row:
 def build(source: Inputs, root: Path, processes: int) -> Row:
     """All views. The same call goes on where an earlier one ended."""
     identity = _identity()
-    bind_version(root, identity, source.manifest_sha, shared=True)
+    bind_version(root, identity, source.manifest_sha)
     records = []
     with ProcessPoolExecutor(processes, mp.get_context("spawn")) as pool:
         try:
@@ -204,9 +204,7 @@ def build(source: Inputs, root: Path, processes: int) -> Row:
         except BaseException:
             pool.shutdown(wait=False, cancel_futures=True)
             raise
-    digest = finish(
-        root, identity, records, source.manifest_sha, len(source.rows), shared=True
-    )
+    digest = finish(root, identity, records, source.manifest_sha, len(source.rows))
     return dict(
         views=len(records),
         frames=sum(len(r["sizes"]) for r in records),

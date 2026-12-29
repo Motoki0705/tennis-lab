@@ -36,7 +36,7 @@ from ..web.store import WebInputs
 from . import encoders, qwen3, smoke
 from .backbones import ENCODERS, Backbone, backbone, select_rows
 from .inputs import Inputs, Row, VideoInputs, processor_from_cache, token_info
-from .paths import feature_directory, shared_feature_directory
+from .paths import shared_feature_directory
 from .prefill import prefill
 from .store import (
     bind_version,
@@ -100,12 +100,10 @@ def extract(
     model: Any,
     processor: Any,
     stage: str,
-    *,
-    shared: bool = False,
 ) -> Row:
     testing = stage == "smoke"
     if not testing:
-        version_sha = bind_version(root, identity, source.manifest_sha, shared=shared)
+        version_sha = bind_version(root, identity, source.manifest_sha)
         required = sum(
             config.size(r) for r in rows if not (root / example_key(r)).exists()
         )
@@ -182,7 +180,7 @@ def extract(
             }
         if grid is not None:
             meta_with_job = dict(meta, job=os.environ["LSB_JOBID"])
-            save_example(root, grid, meta_with_job, shared=shared)
+            save_example(root, grid, meta_with_job)
         before_check = time.monotonic()
         record: Row = check_example(root, meta)
         verified = time.monotonic()
@@ -214,7 +212,6 @@ def extract(
             records,
             source.manifest_sha,
             len(source.rows),
-            shared=shared,
         )
     elif testing:
         total_tokens = (
@@ -279,8 +276,6 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         raise RuntimeError("Expected one A100 80GB")
     source: Inputs
     rows, frames = None, None
-    # Long versions go straight to NFS. The local disk cannot hold all of them.
-    shared = args.allmatch is not None
     if args.allmatch is not None:
         source = AllMatchInputs(
             args.allmatch / "inputs", args.allmatch / "videos", part=args.part
@@ -311,8 +306,7 @@ def run(args: argparse.Namespace, output: Path) -> Row:
         )
     if rows is None:
         rows = select_rows(source.rows, args.stage)
-    directory = shared_feature_directory if shared else feature_directory
-    root = directory(config.spec.version)
+    root = shared_feature_directory(config.spec.version)
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     gate = root.parent / f".{root.name}-{commit}-smoke.json"
     if (
@@ -357,11 +351,9 @@ def run(args: argparse.Namespace, output: Path) -> Row:
     if frames is not None:
         identity.update(frames=frames.identity())
     match = backbone(args.source).spec.version
-    if (args.web is not None or args.meiji is not None or shared) and (
-        config.spec.version != match
-    ):
+    if config.spec.version != match:
         # Stop before the first clip if the match grids came from other settings.
-        same_backbone(identity, feature_identity(directory(match)))
+        same_backbone(identity, feature_identity(shared_feature_directory(match)))
     if lm:
         identity.update(
             fla=version("fla-core"), triton=version("triton"), cuda=torch.version.cuda
@@ -401,7 +393,6 @@ def run(args: argparse.Namespace, output: Path) -> Row:
                 model,
                 processor,
                 args.stage,
-                shared=shared,
             )
         )
     report["total_seconds"] = time.monotonic() - start

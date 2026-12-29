@@ -35,15 +35,18 @@ gpu キューで開始できるのは1スロットのジョブだけなので、
 | `TENNIS_MEIJI_IA_ROOT`、`TENNIS_MEIJI_IA_RUN_ID` | 作業ルートの絶対パスと run ID |
 | `RCLONE_CONFIG`、`TMPDIR` | サーバーの Drive 設定と、run 専用の一時ディレクトリ |
 
-一時ディレクトリはシステムディスクの `/tmp/$USER/<run_id>` にあり、終了時に消える。
-`TENNIS_MEIJI_IA_INPUT_DIR` もこの中にある。サーバーは、`/tmp` で10日、`/var/tmp` で30日使われなかったファイルを消す。
+一時ディレクトリはシステムディスクの `/tmp/$USER/<run_id>` にあり、終了時に消える。小さい一時ファイルだけに使う。
+大きな一時ファイルは `$TENNIS_MEIJI_IA_OUTPUT_DIR` の隣（`runs/<run_id>/` の下）に作り、終わったら消す。
 
 ## 入力
 
 `--input` には、Drive root からの相対パスで `data/…` か `ckpt/…` のディレクトリを指定する。複数あれば繰り返す。
 実行する commit の [manifest pins](../../tennis-drive/references/commands.md#閉じたdirectoryの一括取得照合) に
 載っているものだけを使え、取得後に件数、サイズ、SHA-256 を照合する。結果と所要時間は記録の `inputs` に入る。
-細かいファイルが多い入力はアーカイブにしておき、ジョブの中で `TMPDIR` に展開する。
+
+**`--input` の取得先は、いまは一時ディレクトリ（`/tmp`）の中にある。**[データを `/tmp` に置かない決まり](../SKILL.md#守ること)があるので、
+`--input` は小さい入力だけに使う。大きな入力は先に `/hpc_share/$USER/data` に置いて照合し、ジョブには絶対パスで渡す。
+細かいファイルが多い入力はアーカイブにしておき、`/hpc_share` の上で展開する。
 
 ## 成果物
 

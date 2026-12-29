@@ -259,6 +259,54 @@ def test_wrong_bytes_are_not_read_again(
     assert faulty.calls == 5
 
 
+@pytest.mark.parametrize("size", [0, 1, 100, 730, 2000])
+def test_a_digest_reads_all_parts_and_leaves_them_in_the_page_cache(
+    size: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "grid"
+    path.write_bytes(torch.randint(256, (size,), dtype=torch.uint8).numpy().tobytes())
+    shared = SharedDisk(FAST, readers=3)
+    active, most, lock = 0, 0, threading.Lock()
+    original = os.preadv
+
+    def slow(fd: int, views: list[memoryview], offset: int) -> int:
+        nonlocal active, most
+        with lock:
+            active += 1
+            most = max(most, active)
+        time.sleep(0.01 + 0.01 * (offset // 100 % 2 == 0))  # out of order
+        with lock:
+            active -= 1
+        return original(fd, views, offset)
+
+    dropped: list[int] = []
+    monkeypatch.setattr(disk.os, "preadv", slow)
+    monkeypatch.setattr(disk.os, "posix_fadvise", lambda *a: dropped.append(a[2]))
+    assert disk.digest(path, shared) == file_sha256(path)
+    assert shared.bytes == size and not dropped
+    assert most == min(3, -(-size // 100))
+
+
+def test_a_digest_keeps_the_limit_and_stops_at_the_first_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "grid"
+    path.write_bytes(bytes(5000))
+    start = time.monotonic()
+    disk.digest(path, SharedDisk(mb_per_s=0.01))
+    assert 4900 / 10_000 <= time.monotonic() - start < 3  # at 10 kB/s
+    faulty = Faulty({3: errno.EACCES})
+
+    def slow(*args: Any) -> int:
+        time.sleep(0.02)
+        return faulty(*args)
+
+    monkeypatch.setattr(disk.os, "preadv", slow)
+    with pytest.raises(PermissionError):
+        disk.digest(path, SharedDisk(FAST, readers=2))
+    assert faulty.calls < 12  # of 50
+
+
 def two_pipelines(grids: Sequence[DiskGrid]) -> tuple[list[Any], float]:
     """As in a validation: the read ahead of the training goes on beside it."""
     start = time.monotonic()
@@ -384,7 +432,7 @@ def test_the_busy_time_counts_reads_side_by_side_once(
     monkeypatch.setattr(disk, "time", clock)
     begun, ends = threading.Semaphore(0), [threading.Event(), threading.Event()]
 
-    def held(path: Path, view: memoryview, offset: int) -> None:
+    def held(path: Path, view: memoryview, offset: int, keep: bool) -> None:
         begun.release()
         assert ends[offset].wait(10)
 
