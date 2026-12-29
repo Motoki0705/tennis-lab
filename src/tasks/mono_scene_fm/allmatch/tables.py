@@ -47,7 +47,7 @@ from ..evaluation.compare import BOOTSTRAP_SEED, REPLICATES, interval95
 from ..evaluation.metrics import PRIMARY, Metrics, avg, distance
 from ..evaluation.postprocess import load_prediction
 from ..features.inputs import INPUT_SHA, Row, VideoInputs
-from ..generate_dataset.dataset import publish
+from ..generate_dataset.dataset import example_name, publish
 from ..generate_dataset.inputs import Arrays
 from ..postprocess import Post2
 from ..postprocess.ankles import WEIGHTS_SHA
@@ -157,6 +157,11 @@ def sets_of(row: Row) -> tuple[str, ...]:
     return HELD_OUT, FIRST if recording_of(row["clip"]) in RECORDINGS else ADDED
 
 
+def file_of(row: Row) -> str:
+    name: str = example_name(row["clip"], row["camera"])
+    return name
+
+
 def require_views(directory: Path, expected: Iterable[str]) -> None:
     files = set(expected)
     if {p.name for p in directory.glob("*.npz")} != files:
@@ -225,8 +230,8 @@ def read_video_alone(directory: Path, summary: Row) -> Run:
     return Run(VIDEO_ALONE, config["seed"], directory / "predictions", source)
 
 
-def read_reference(directory: Path, run: Run, references: References) -> Run:
-    """An evaluation of E005 or E029 on the same video features."""
+def read_reference(directory: Path, references: References) -> Run:
+    """An evaluation of E005 or E029. The features are for the caller to compare."""
     summary = json_object((directory / "summary.json").read_bytes(), "summary")
     name = summary["experiment"]
     if name == VIDEO_ALONE:
@@ -236,14 +241,64 @@ def read_reference(directory: Path, run: Run, references: References) -> Run:
         found = Run(name, old.seed, old.predictions, old.source)
     else:
         raise ValueError(f"Expected {VIDEO_ALONE} or one of {CORRECTED}, not {name}")
-    (version,) = (f["version"] for f in found.source["config"]["features"])
-    if (
-        found.source["features_sha256"]
-        != run.source["features"][version]["manifest_sha256"]
-    ):
-        raise ValueError(f"{directory}: other video features")
     require_views(found.directory, (r["file"] for r in references.rows.values()))
     return found
+
+
+def require_features(run: Run, earlier: Iterable[Run]) -> None:
+    """The same video features in all of them."""
+    for old in earlier:
+        (version,) = (f["version"] for f in old.source["config"]["features"])
+        if (
+            old.source["features_sha256"]
+            != run.source["features"][version]["manifest_sha256"]
+        ):
+            raise ValueError(f"{old.name}: other video features")
+
+
+def add_references(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--reference", type=Path, nargs="+", help="evaluations of E005 and E029"
+    )
+    for name, text in dict(
+        data="the inputs of match_001",
+        skeletons="m001-skeleton-v2",
+        balls=DP_VERSION,
+        weights="ankles of post2",
+    ).items():
+        parser.add_argument(f"--{name}", type=Path, help=f"with --reference: {text}")
+
+
+def open_references(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> tuple[References | None, list[Run]]:
+    together = (args.reference, args.data, args.skeletons, args.balls, args.weights)
+    if len({value is None for value in together}) > 1:
+        parser.error(
+            "--reference, --data, --skeletons, --balls and --weights belong together"
+        )
+    if not args.reference:
+        return None, []
+    post = Post2(args.ckpt, args.weights)
+    found = References(VideoInputs(args.data), args.skeletons, args.balls, post)
+    return found, [read_reference(d, found) for d in args.reference]
+
+
+def reference_records(references: References | None, earlier: Iterable[Run]) -> Row:
+    """What fixes the numbers of the earlier runs."""
+    return dict(
+        references_sha256={
+            r.name: {p.name: file_sha256(p) for p in sorted(r.directory.glob("*.npz"))}
+            for r in earlier
+        },
+        post2_sha256=None
+        if references is None
+        else dict(
+            weights=WEIGHTS_SHA,
+            balls=references.balls.digest,
+            skeletons=SKELETON_SHA,
+        ),
+    )
 
 
 def worst_times(e: Example, truth: Motion, prediction: Motion) -> dict[str, list[Row]]:
@@ -281,14 +336,17 @@ def worst_times(e: Example, truth: Motion, prediction: Motion) -> dict[str, list
 
 def predicted(
     row: Row,
-    run: Run,
+    runs: Sequence[Run],
     earlier: Sequence[Run],
     references: References | None,
     data: AllMatch,
     body: Body,
 ) -> list[Fixed]:
-    raw = load_prediction(run.prediction(row), row["frames"])
-    fixed: list[Fixed] = [(run, dict(raw=body(raw)))]
+    """The earlier runs stand beside ``runs`` on match_001 alone."""
+    fixed: list[Fixed] = [
+        (run, dict(raw=body(load_prediction(run.prediction(row), row["frames"]))))
+        for run in runs
+    ]
     if references is not None and row["match"] == MATCH001:
         table = data.source.read(row)
         fixed += [(old, references.motions(old, row, table)) for old in earlier]
@@ -372,8 +430,8 @@ def table(
     return result
 
 
-def failures(rows: Iterable[Row], main: str) -> dict[str, list[Row]]:
-    """The views with the largest main errors of the run, the largest first."""
+def by_error(rows: Iterable[Row], main: str) -> dict[str, list[Row]]:
+    """For every main error the views of the run that have it, the largest first."""
     own = [r for r in rows if r["condition"] == main]
     result = {}
     for metric in PRIMARY:
@@ -386,9 +444,14 @@ def failures(rows: Iterable[Row], main: str) -> dict[str, list[Row]]:
                 error=r["metrics"][metric],
                 times=r["worst"][metric],
             )
-            for r in scored[:FAILURES]
+            for r in scored
         ]
     return result
+
+
+def failures(rows: Iterable[Row], main: str) -> dict[str, list[Row]]:
+    """The views with the largest main errors of the run, the largest first."""
+    return {k: views[:FAILURES] for k, views in by_error(rows, main).items()}
 
 
 def notes_beside(others: Iterable[str]) -> dict[str, str]:
@@ -404,16 +467,12 @@ def report(
     notes: Mapping[str, str],
 ) -> Row:
     """``cover`` and ``views`` are by file name. Every set has its own tables."""
-
-    def key(row: Row) -> str:
-        return f"{row['clip']}-{row['camera']}.npz"
-
     sets = {}
     for name in SETS:
         files = {f for f, r in views.items() if name in sets_of(r)}
         if not files:
             continue
-        own = [r for r in rows if key(r) in files]
+        own = [r for r in rows if file_of(r) in files]
         found = table(own, [cover[f] for f in views if f in files], records, main)
         if name in FAILURES_IN:
             found["failures"] = failures(own, main)
@@ -462,38 +521,17 @@ def main() -> None:
     parser.add_argument("--inputs", type=Path, help="if they are not under ROOT")
     parser.add_argument("--contacts", type=Path, required=True)
     parser.add_argument("--ckpt", type=Path, default=Path("ckpt"))
-    parser.add_argument(
-        "--reference", type=Path, nargs="+", help="evaluations of E005 and E029"
-    )
-    for name, text in dict(
-        data="the inputs of match_001",
-        skeletons="m001-skeleton-v2",
-        balls=DP_VERSION,
-        weights="ankles of post2",
-    ).items():
-        parser.add_argument(f"--{name}", type=Path, help=f"with --reference: {text}")
+    add_references(parser)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    together = (args.reference, args.data, args.skeletons, args.balls, args.weights)
-    if len({value is None for value in together}) > 1:
-        parser.error(
-            "--reference, --data, --skeletons, --balls and --weights belong together"
-        )
     torch.set_num_threads(1)
+    references, earlier = open_references(parser, args)
     source = AllMatchInputs(args.inputs or args.root / "inputs")
     data = AllMatch(args.root, source)
     contacts = Contacts(args.contacts, source)
     run = read_run(args.run, data)
-    references, earlier = None, []
-    if args.reference:
-        post = Post2(args.ckpt, args.weights)
-        references = References(
-            VideoInputs(args.data), args.skeletons, args.balls, post
-        )
-        earlier = [read_reference(d, run, references) for d in args.reference]
-        body, body_sha256 = post.body, post.body_sha256
-    else:
-        body, body_sha256 = Body.load(args.ckpt, torch.device("cpu"))
+    require_features(run, earlier)
+    body, body_sha256 = Body.load(args.ckpt, torch.device("cpu"))
     runs = [run, *earlier]
     if len({r.name for r in runs}) != len(runs):
         raise ValueError("Expected distinct runs")
@@ -503,7 +541,7 @@ def main() -> None:
     cover: dict[str, Row] = {}
     with publish(args.output) as directory:
         for file, row in views.items():
-            fixed = predicted(row, run, earlier, references, data, body)
+            fixed = predicted(row, [run], earlier, references, data, body)
             found, cover[file] = score_view(row, fixed, data, contacts, body)
             rows.extend(found)
             print(file, flush=True)
@@ -515,24 +553,12 @@ def main() -> None:
             predictions_sha256={
                 f: file_sha256(run.prediction(v)) for f, v in views.items()
             },
-            references_sha256={
-                r.name: {
-                    p.name: file_sha256(p) for p in sorted(r.directory.glob("*.npz"))
-                }
-                for r in earlier
-            },
             inputs_sha256=source.manifest_sha,
             teacher_sha256=data.teacher.sha256,
             contacts_sha256=contacts.sha256,
-            post2_sha256=None
-            if references is None
-            else dict(
-                weights=WEIGHTS_SHA,
-                balls=references.balls.digest,
-                skeletons=SKELETON_SHA,
-            ),
             body_sha256=body_sha256,
             code_sha256=file_sha256(Path(__file__)),
+            **reference_records(references, earlier),
             **report(rows, cover, views, data.teacher.records, E034, notes),
         )
         save_json(rows, directory / "views.json")

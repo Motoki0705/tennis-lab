@@ -3,13 +3,18 @@
 The tables, their sets, strata, intervals and failures are those of ``allmatch.tables``.
 Beside the registered sampler stand the other ones: they started from the same noise, so
 each has its differences over the same clips. None of them replaces the registered one.
+
+``--reference`` puts E005 and E029 beside them on match_001, as in ``allmatch.tables``.
+``shown`` in the result names the views that ``movies`` draws, by the rule that E035.md
+fixed before the first score. ``--smoke`` reads the predictions of the trial, which mean
+nothing, and says so in the result. Nothing else takes them.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import numpy as np
@@ -21,17 +26,27 @@ from src.utils.io import save_json
 from ..allmatch import tables
 from ..allmatch.contacts import Contacts
 from ..allmatch.inputs import AllMatchInputs
-from ..allmatch.tables import Run, require_views, score_view
+from ..allmatch.tables import (
+    FAILURES,
+    FAILURES_IN,
+    Run,
+    by_error,
+    file_of,
+    predicted,
+    require_views,
+    score_view,
+)
 from ..evaluation.body import Body, Motion
 from ..evaluation.compare import BOOTSTRAP_SEED, REPLICATES
 from ..evaluation.metrics import Metrics, avg, reprojection
-from ..evaluation.postprocess import load_prediction
 from ..features.inputs import Row
 from ..generate_dataset.dataset import publish
 from ..training.data import Example
-from .config import Config, load
+from .config import NAME, SMOKE
 from .data import MODEL_INPUTS, Views
-from .score import OTHERS, REGISTERED, SEED
+from .scope import Scope, scope_of
+from .score import REGISTERED, SEED
+from .summary import markdown
 
 NOTES = tables.NOTES | dict(
     inputs=(
@@ -53,6 +68,15 @@ NOTES = tables.NOTES | dict(
         "steps は、各歩で推定した最終状態の誤差。学習では同じ時刻の予測を戻し、生成では1歩前の予測を戻す。"
     ),
 )
+REFERENCE_NOTE = (
+    "E005 と E029 は参考。同じ教師・同じ時刻で採点したが、どちらも match_001 だけを旧教師と旧校正で学習し、"
+    "映像の特徴は V-JEPA 2.1 の ViT-G（E035 は ViT-B）。E005 の入力は映像だけ。E029 は選手と球の2D検出と"
+    "カメラも読み、post2 はそれを使って予測を直す。post2 の係数はこの val で決めた。"
+    "1視点あたりの学習の回数も違う（E005・E029 は約170回、E035 は反転を別に数えず約78回）。"
+    "差には、データ・教師・校正・特徴・構成・回数の違いが全部入り、どれの効果かは分けられない。"
+    "E005 と E029 の生成の時間とメモリは記録がない。"
+)
+SMOKE_NOTE = "通し確認の予測。80更新の重みなので、どの数値にも意味はない。"
 
 
 def shake(e: Example, motion: Motion, valid: np.ndarray) -> float | None:
@@ -87,8 +111,24 @@ def in_the_image(e: Example, truth: Motion, prediction: Motion) -> Metrics:
     )
 
 
-def read_runs(directory: Path, data: Views, cfg: Config) -> tuple[list[Run], Row]:
+def to_show(rows: Iterable[Row], main: str) -> dict[str, list[Row]]:
+    """The views to look at: the largest errors, the one in the middle and the smallest.
+
+    ``rank`` counts from the largest error of the ``of`` views that have one.
+    """
+    result = {}
+    for metric, views in by_error(rows, main).items():
+        n = len(views)
+        ranks = sorted(
+            {*range(1, min(n, FAILURES) + 1), *((n // 2 + 1, n) if n else ())}
+        )
+        result[metric] = [dict(rank=r, of=n, **views[r - 1]) for r in ranks]
+    return result
+
+
+def read_runs(directory: Path, data: Views, scope: Scope) -> tuple[list[Run], Row]:
     """One for each sampler, the registered one first, and what each of them cost."""
+    cfg = scope.cfg
     summary = json_object((directory / "summary.json").read_bytes(), "summary")
     dataset = summary["dataset"]
     expected = dict(
@@ -97,6 +137,7 @@ def read_runs(directory: Path, data: Views, cfg: Config) -> tuple[list[Run], Row
         frames=data.frames.identity(),
         # As the summary holds it.
         model_inputs=json.loads(json.dumps(MODEL_INPUTS)),
+        smoke=cfg.name == SMOKE,
     )
     versions = {cfg.features.version, cfg.flipped}
     if (
@@ -106,7 +147,7 @@ def read_runs(directory: Path, data: Views, cfg: Config) -> tuple[list[Run], Row
         or summary["generation_weights"] != f"ema {cfg.scored_ema}"
     ):
         raise ValueError(f"{directory}: other settings, versions or weights")
-    samplers = (REGISTERED, *OTHERS)
+    samplers = scope.samplers
     if set(summary["result"]) != {s.name for s in samplers}:
         raise ValueError(f"{directory}: expected every registered sampler")
     source = dict(
@@ -124,7 +165,8 @@ def read_runs(directory: Path, data: Views, cfg: Config) -> tuple[list[Run], Row
         for part, rows in data.scored_rows().items():
             require_views(root / part / "predictions", (r["file"] for r in rows))
         name = cfg.name if sampler == REGISTERED else sampler.name
-        runs.append(Run(name, cfg.seed, root, source | dict(sampler=sampler.name)))
+        how = dict(sampler=sampler.name, steps=sampler.steps, drawings=sampler.drawings)
+        runs.append(Run(name, cfg.seed, root, source | how))
     return runs, {
         run.name: {
             part: {k: v for k, v in found.items() if k != "errors"}
@@ -132,13 +174,6 @@ def read_runs(directory: Path, data: Views, cfg: Config) -> tuple[list[Run], Row
         }
         for run in runs
     }
-
-
-def predicted(runs: Sequence[Run], row: Row, body: Body) -> list[tables.Fixed]:
-    return [
-        (run, dict(raw=body(load_prediction(run.prediction(row), row["frames"]))))
-        for run in runs
-    ]
 
 
 def main() -> None:
@@ -149,30 +184,43 @@ def main() -> None:
     parser.add_argument("--frames", type=Path, required=True)
     parser.add_argument("--contacts", type=Path, required=True)
     parser.add_argument("--ckpt", type=Path, default=Path("ckpt"))
+    tables.add_references(parser)
+    parser.add_argument("--smoke", action="store_true", help="the run is the trial")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     torch.set_num_threads(1)
+    references, earlier = tables.open_references(parser, args)
+    scope = scope_of(SMOKE if args.smoke else NAME)
     source = AllMatchInputs(args.inputs or args.root / "inputs")
-    data = Views(args.root, source, args.frames)
+    data = scope.views(args.root, source, args.frames)
     contacts = Contacts(args.contacts, source)
-    runs, cost = read_runs(args.run, data, load())
+    runs, cost = read_runs(args.run, data, scope)
+    main_run = runs[0].name
+    notes: Mapping[str, str] = {
+        **(dict(smoke=SMOKE_NOTE) if args.smoke else {}),
+        **NOTES,
+        **(dict(reference=REFERENCE_NOTE) if earlier else {}),
+    }
     body, body_sha256 = Body.load(args.ckpt, torch.device("cpu"))
     views = {r["file"]: r for rows in data.scored_rows().values() for r in rows}
     rows: list[Row] = []
     cover: dict[str, Row] = {}
     with publish(args.output) as directory:
         for file, row in views.items():
+            fixed = predicted(row, runs, earlier, references, data, body)
             found, cover[file] = score_view(
-                row, predicted(runs, row, body), data, contacts, body, in_the_image
+                row, fixed, data, contacts, body, in_the_image
             )
             rows.extend(found)
             print(file, flush=True)
         records = data.teacher.records
         result = dict(
+            smoke=args.smoke,
+            main=main_run,
             generation_seed=SEED,
             replicates=REPLICATES,
             bootstrap_seed=BOOTSTRAP_SEED,
-            runs={r.name: r.source for r in runs},
+            runs={r.name: r.source for r in (*runs, *earlier)},
             predictions_sha256={
                 r.name: {f: file_sha256(r.prediction(v)) for f, v in views.items()}
                 for r in runs
@@ -183,11 +231,17 @@ def main() -> None:
             body_sha256=body_sha256,
             code_sha256=file_sha256(Path(__file__)),
             cost=cost,
-            **tables.report(rows, cover, views, records, runs[0].name, NOTES),
+            **tables.reference_records(references, earlier),
+            **tables.report(rows, cover, views, records, main_run, notes),
         )
+        for name in FAILURES_IN:
+            own = [r for r in rows if name in tables.sets_of(views[file_of(r)])]
+            result["sets"][name]["shown"] = to_show(own, main_run)
         save_json(rows, directory / "views.json")
         save_json(result, directory / "tables.json")
-    print("\n".join(tables.lines(result)))
+        text = markdown(result)
+        (directory / "tables.md").write_text(text)
+    print(text)
 
 
 if __name__ == "__main__":

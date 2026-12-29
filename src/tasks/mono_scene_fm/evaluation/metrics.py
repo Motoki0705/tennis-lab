@@ -62,6 +62,20 @@ def correspondence(
     return order, switches
 
 
+def present_slots(example: Example) -> np.ndarray:
+    """The slots with a player. What a prediction holds in the other ones is nobody."""
+    present: np.ndarray = np.ones(4, bool)
+    if example.player_slots is not None:
+        present = np.array(example.player_slots)
+        if (
+            present.shape != (4,)
+            or present.dtype != bool
+            or example.teacher["player_smpl_valid"][:, ~present].any()
+        ):
+            raise ValueError("Teacher players must be inside the occupied slots")
+    return present
+
+
 def pa_errors(pred: np.ndarray, truth: np.ndarray, valid: np.ndarray) -> np.ndarray:
     """Proper similarity fit to visible joints, independently per frame/player."""
     shape = valid.shape
@@ -182,11 +196,7 @@ def score(
     valid = t["player_smpl_valid"]
     ball = t["ball_weight"].astype(bool)
     camera = example.camera()
-    present: np.ndarray = np.ones(4, bool)
-    if example.player_slots is not None:
-        present = np.array(example.player_slots)
-        if present.shape != (4,) or present.dtype != bool or valid[:, ~present].any():
-            raise ValueError("Teacher players must be inside the occupied slots")
+    present = present_slots(example)
     order, changes = correspondence(prediction.pelvis, truth.pelvis, valid, present)
     p = prediction.ordered(order)
     speed = 30 * np.linalg.norm(np.diff(p.ball, axis=0), axis=-1)

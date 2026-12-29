@@ -17,7 +17,7 @@ from src.utils.schema.player import SMPLH_SKELETON
 from src.utils.video.writer import VideoWriter
 
 from ..evaluation.body import Motion
-from ..evaluation.metrics import correspondence
+from ..evaluation.metrics import correspondence, present_slots
 from ..training.data import Example
 
 Color = tuple[int, int, int]
@@ -123,7 +123,9 @@ def replay(
         raise ValueError("Expected all RGB input frames at 768x448")
     active = example.teacher["ball_weight"].astype(bool)
     valid = example.teacher["player_smpl_valid"]
-    order, _ = correspondence(prediction.pelvis, truth.pelvis, valid)
+    order, _ = correspondence(
+        prediction.pelvis, truth.pelvis, valid, present_slots(example)
+    )
     pred = prediction.ordered(order)
     camera = example.camera()
     template = court_background()

@@ -27,7 +27,7 @@ from src.tasks.mono_scene_fm.redraw.film import Film, Frames
 from src.tasks.mono_scene_fm.redraw.flip import MirroredInputs
 from src.tasks.mono_scene_fm.scripts import flow
 from src.tasks.mono_scene_fm.selfcorrect import data as versions
-from src.tasks.mono_scene_fm.selfcorrect import job, reading, scope, tables
+from src.tasks.mono_scene_fm.selfcorrect import job, movies, reading, scope, tables
 from src.tasks.mono_scene_fm.selfcorrect.data import Views, is_mirrored
 from src.tasks.mono_scene_fm.selfcorrect.run import Parts
 from src.tasks.mono_scene_fm.selfcorrect.score import REGISTERED, Sampler
@@ -347,8 +347,8 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
     tabulate(host, scored, tmp_path, main)
 
 
-def tabulate(host, scored, tmp_path, main):
-    """The tables on the CPU, from the predictions alone."""
+def scorer(host, scored, tmp_path):
+    """The tables and the movies on the CPU, from the predictions alone."""
     world, patch = host.world, host.patch
     marks = dict(source="", contacts=[[4.0, "shot"]])
     clips = ("match_001-clip_009", "video_002-clip_000", "match_006-clip_024")
@@ -359,30 +359,69 @@ def tabulate(host, scored, tmp_path, main):
         clips=dict.fromkeys(clips, marks),
     )
     save_json(contacts, tmp_path / "contacts.json")
-    body = Mock(load=lambda *_: (mini_body(tmp_path), "sha"))
-    for name, value in dict(
-        AllMatchInputs=lambda _: world.source,
-        load=lambda: host.settings[0],
-        Body=body,
-        OTHERS=(OTHER,),
-    ).items():
-        patch.setattr(tables, name, value)
+    body = mini_body(tmp_path)
 
-    def score(name):
-        paths = dict(
-            run=scored,
-            root=world.root / "v1",
-            frames=world.root / "nfs" / film.VERSION,
-            contacts=tmp_path / "contacts.json",
-            output=tmp_path / name,
-        )
+    class Raised:
+        """Post2, but it only lifts the ball by one metre."""
+
+        def __init__(self, *_):
+            self.body, self.body_sha256 = body, "sha"
+
+        def __call__(self, raw, camera, pose, detector):
+            refined = raw._replace(ball=raw.ball + torch.tensor([0.0, 0, 1]))
+            return refined, body(refined)
+
+    first = SimpleNamespace(
+        digest="sha", read=lambda *_: torch.ones(2), rows=world.source.rows
+    )
+    replaced: dict[Any, dict[str, Any]] = {
+        tables: dict(AllMatchInputs=lambda _: world.source),
+        movies: dict(AllMatchInputs=lambda *_: world.source),
+        small.tables: dict(
+            Post2=Raised,
+            VideoInputs=lambda _: world.earlier.match001,
+            SkeletonStore=lambda *_: first,
+            BallStore=lambda *_, version: first,
+        ),
+    }
+    for module in (tables, movies):
+        replaced[module]["Body"] = Mock(load=lambda *_: (body, "sha"))
+    for module, values in replaced.items():
+        for name, value in values.items():
+            patch.setattr(module, name, value)
+    common = dict(
+        run=scored,
+        root=world.root / "v1",
+        frames=world.root / "nfs" / film.VERSION,
+    )
+
+    def call(module, paths, *more):
         options = [x for k, v in paths.items() for x in (f"--{k}", str(v))]
-        patch.setattr("sys.argv", ["tables", *options])
-        tables.main()
-        return read(tmp_path / name / "tables.json")
+        patch.setattr("sys.argv", [module.__name__, *options, *more])
+        module.main()
 
+    def score(name, *more):
+        output = tmp_path / name
+        call(
+            tables,
+            common | dict(contacts=tmp_path / "contacts.json", output=output),
+            *more,
+        )
+        return read(output / "tables.json")
+
+    def film_them(source, name):
+        output = tmp_path / name
+        call(movies, common | dict(tables=source, videos=".", output=output))
+        return output
+
+    return score, film_them
+
+
+def tabulate(host, scored, tmp_path, main):
+    score, film_them = scorer(host, scored, tmp_path)
     result = score("tables")
     own = host.settings[0].name
+    assert result["main"] == own and not result["smoke"]
     source = result["runs"][own]
     assert (source["training_commit"], source["evaluation_commit"]) == ("abc", "def")
     sets = result["sets"]
@@ -411,6 +450,8 @@ def tabulate(host, scored, tmp_path, main):
         assert result["cost"][own][part]["seconds"] == main[part]["seconds"]
         assert len(result["cost"][own][part]["steps"]) == 16
     assert "描いた映像だけ" in result["notes"]["drawing_only"]
+    beside_the_earlier_ones(host, score, result, tmp_path)
+    draw_the_views(host, film_them, result, tmp_path)
 
     # Which of two partners comes first in the prediction changes no error.
     (file,) = (scored / REGISTERED.name / "match_001/predictions").iterdir()
@@ -430,6 +471,9 @@ def tabulate(host, scored, tmp_path, main):
     for key, cell in sets["match_001"]["scores"][own].items():
         assert found["scores"][own][key]["mean"] == pytest.approx(cell["mean"]), key
 
+    # The full run is not the trial.
+    with pytest.raises(ValueError, match="other settings, versions or weights"):
+        score("refused", "--smoke")
     # Other settings, another checkpoint of the averages, or a missing view.
     path = scored / "summary.json"
     good = path.read_text()
@@ -437,6 +481,7 @@ def tabulate(host, scored, tmp_path, main):
         dict(generation_weights="ema 0.9999"),
         dict(config=config(updates=31).model_dump(mode="json")),
         dict(dataset=json.loads(good)["dataset"] | dict(frames={})),
+        dict(dataset=json.loads(good)["dataset"] | dict(smoke=True)),
     ):
         save_json(json.loads(good) | change, path)
         with pytest.raises(ValueError, match="other settings, versions or weights"):
@@ -447,7 +492,84 @@ def tabulate(host, scored, tmp_path, main):
         score("refused")
 
 
-def test_the_trial_goes_the_whole_way_with_few_views_and_leaves_no_weights(host):
+def beside_the_earlier_ones(host, score, alone, tmp_path):
+    """E005 and E029 on match_001, at the same times. They change no other number."""
+    names = small.E005, small.E029
+    earlier = [
+        str(small.saved_earlier(host.world, n, tmp_path / "earlier" / n)) for n in names
+    ]
+    options = ["--reference", *earlier, "--data", "d", "--skeletons", "s"]
+    result = score("both", *options, "--balls", "b", "--weights", "w")
+    corrected = f"{small.E029} after post2"
+    assert "ViT-G" in result["notes"]["reference"]
+    assert "reference" not in alone["notes"]
+    for part, found in result["sets"].items():
+        before = alone["sets"][part]
+        others = {*names, corrected} if part == "match_001" else set()
+        assert found["scores"].keys() == before["scores"].keys() | others
+        for name, cells in before["scores"].items():
+            assert found["scores"][name] == cells
+        assert found.get("shown") == before.get("shown")
+    scores = result["sets"]["match_001"]["scores"]
+    for name in (*names, corrected):
+        for key in (*PRIMARY, "ball_px", "smpl22_px", "shake_px", "smpl22_accel_mm"):
+            assert scores[name][key]["mean"] is not None, (name, key)
+    assert scores[corrected]["ball_m"] != scores[small.E029]["ball_m"]
+    assert scores[corrected]["pelvis_m"] == scores[small.E029]["pelvis_m"]
+
+    text = (tmp_path / "both/tables.md").read_text()
+    first, second = text.split("## match_006\n")
+    for name in (*names, corrected):
+        value = scores[name]["ball_m"]["mean"]
+        assert f"| {name} | {value:.3f} |" in first and name not in second
+    assert "通し確認" not in text
+
+
+def draw_the_views(host, film_them, result, tmp_path):
+    """Every view that the tables name, once, over the pixels that the model saw."""
+    output = film_them(tmp_path / "tables", "movies")
+    named = {
+        f"{v['clip']}-{v['camera']}"
+        for part in ("match_001", "match_006")
+        for views in result["sets"][part]["shown"].values()
+        for v in views
+    }
+    assert {p.name for p in output.iterdir() if p.is_dir()} == named
+    for name in named:
+        assert {p.name for p in (output / name).iterdir()} == {"input.mp4", "court.mp4"}
+    reasons = read(output / "views.json")["views"]
+    assert sum(map(len, reasons.values())) == sum(
+        len(views)
+        for part in ("match_001", "match_006")
+        for views in result["sets"][part]["shown"].values()
+    )
+    text = (output / "index.md").read_text()
+    assert all(name in text for name in named)
+
+    # Tables of other predictions, and a video with other pixels.
+    path = tmp_path / "tables/tables.json"
+    good = path.read_text()
+    doc = json.loads(good)
+    changed = doc["predictions_sha256"][doc["main"]]
+    changed.update(dict.fromkeys(changed, "0" * 64))
+    save_json(doc, path)
+    with pytest.raises(ValueError, match="not the tables of this run"):
+        film_them(path.parent, "refused")
+    path.write_text(good)
+
+    def brighter(self, row, table):
+        return picture(row) + np.uint8(1)
+
+    with host.patch.context() as patch:
+        patch.setattr(AllMatchInputs, "decode", brighter)
+        with pytest.raises(ValueError, match="not the pixels that the model saw"):
+            film_them(path.parent, "refused")
+    assert not (tmp_path / "refused").exists()
+
+
+def test_the_trial_goes_the_whole_way_with_few_views_and_leaves_no_weights(
+    host, tmp_path
+):
     output = host.start(RUN, "smoke")
     report, summary = read(output / check.REPORT), read(output / "summary.json")
     assert report["passed"] and not report["recovery"]["failed"]
@@ -476,6 +598,14 @@ def test_the_trial_goes_the_whole_way_with_few_views_and_leaves_no_weights(host)
     for sampler in samplers:
         views = {k: v["views"] for k, v in scored["result"][sampler].items()}
         assert views == {"match_001": 1, "match_006": 2}
+    # Its tables say what it is, and only those who ask for the trial get them.
+    score, _ = scorer(host, output / "evaluation", tmp_path)
+    found = score("trial", "--smoke")
+    assert found["smoke"] and found["main"] == name
+    assert found["sets"]["match_006"]["views"] == 2
+    assert "どの数値にも意味はない" in (tmp_path / "trial/tables.md").read_text()
+    with pytest.raises(ValueError, match="expected|other settings"):
+        score("refused")
 
     # Then the disk alone, with files that nothing has read before.
     rounds = read(output / "reading.json")["rounds"]

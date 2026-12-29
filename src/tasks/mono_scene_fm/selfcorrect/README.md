@@ -23,6 +23,8 @@
 | [reading.py](reading.py) | 通し確認の最後の、読み出しの速さ |
 | [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する |
 | [tables.py](tables.py) | 保存した予測の採点。CPU だけ |
+| [summary.py](summary.py) | 採点の結果を、人が比べる表（`tables.md`）にする |
+| [movies.py](movies.py) | 採点が選んだ視点の動画。元の映像の上と、3D のコート。CPU だけ |
 | [timing.py](timing.py) | 1 更新の部分ごとの時間と最大メモリ、`torch.compile` の有無 |
 
 描画と再エンコードは [redraw](../redraw/README.md)。データ・統計・損失の部品・教師は、これまでの
@@ -57,16 +59,11 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            
 ```
 
 `plan` は投入するコマンドを表示するだけで、`submit` で投入する。検査に落ちたジョブは `failed.json` と
-`check.json` に理由を残して終わる。採点は評価の出力を手元に取ってから行う。
+`check.json` に理由を残して終わる。採点は評価の出力を手元に取ってから[行う](#採点と動画)。
 
 `train` は特徴をまとめて読む前に、再開かどうかによらず、描画の経路で作った無加工の映像の特徴を保存した特徴と比べる
 （[stored.py](stored.py)）。視点ごとの差は `check.json` の `stored_features` に残る。視点の選び方と許容差、再開の決まりは
 [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#学習の前の検査)にある。
-
-```bash
-python -m src.tasks.mono_scene_fm.selfcorrect.tables --run DIR --root VERSIONS --frames FRAMES \
-    --contacts CONTACTS.json --output OUT
-```
 
 ### 短い通し確認
 
@@ -89,7 +86,27 @@ python -m src.tasks.mono_scene_fm.selfcorrect.tables --run DIR --root VERSIONS -
 | 読み出しだけの計測 | なし | 学習の後、評価の前に約 36 GB。[reading.py](reading.py) が、本番の順番・先読みの数・`supply` で読み、1 本ずつ読む時と 2 回ずつ交互に比べる。通し確認で読んだファイルは使わない |
 | 記録 | `smoke` は偽 | `smoke` は真。この重みは、本番の続きにも評価にも使えない |
 
-通し確認が通らない所: checkpoint の Drive への送信と、Drive からの取得。別のジョブでの再開（`train RUN_ID`。同じ読み込みは検査の再開が通る）。歩数と描画の頻度の残り 8 通り。CPU での採点（`tables`）。
+通し確認が通らない所: checkpoint の Drive への送信と、Drive からの取得。別のジョブでの再開（`train RUN_ID`。同じ読み込みは検査の再開が通る）。歩数と描画の頻度の残り 8 通り。CPU での採点は、出力を手元に取って `tables --smoke` で通す。
+
+## 採点と動画
+
+評価のジョブの出力（`result-files`）を手元に取り、CPU で行う。155 視点・9 通りと E005・E029 で約 4 分、1.3 GB。
+
+```bash
+python -m src.tasks.mono_scene_fm.selfcorrect.tables --run DIR/result-files --root VERSIONS --frames FRAMES \
+    --contacts CONTACTS.json --output OUT \
+    --reference E005 E029 --data data --skeletons m001-skeleton-v2 --balls m001-ball-a1024dp-v1 --weights nets.pt
+python -m src.tasks.mono_scene_fm.selfcorrect.movies --tables OUT --list > media.txt
+rsync -a --bwlimit=2000 --files-from=media.txt meiji-ia:VERSIONS_ON_THE_SERVER/videos/ VIDEOS/
+python -m src.tasks.mono_scene_fm.selfcorrect.movies --tables OUT --run DIR/result-files --root VERSIONS \
+    --frames FRAMES --videos VIDEOS --output MOVIES
+```
+
+- `VERSIONS` には `inputs/` と `teacher/` が要る（`inputs/` が別の場所なら `--inputs`）。`FRAMES` は、映像の版の `manifest.json` と `version.json` だけでよい。
+- `--reference` の行を外すと、E035 だけを採点する。E005・E029 は 001 の val の表だけに並ぶ。
+- `tables` は、設定・版・重み・9 通りの視点が 1 つでも違えば止まる。`OUT` には、読むための `tables.md`、全部の値の `tables.json`、視点ごとの `views.json` ができる。
+- 動画にする視点は `tables` が決める。選び方は [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#動画で見る視点)。`movies` は、採点した予測と同じファイルか、映像の画素がモデルの見たものと同じかを確かめてから描く。
+- 通し確認の予測は `--smoke` を付けた時だけ読み、結果にそう書く。付けなければ拒否する。
 
 ## 計時
 
