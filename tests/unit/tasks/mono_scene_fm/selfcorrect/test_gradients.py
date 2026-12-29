@@ -166,9 +166,14 @@ def test_the_weights_follow_the_registered_rule():
     assert found["reach"]["active"] == 8 and found["reach"]["capped"]
     assert found["reach"]["weight"] == 1.5
     assert found["bounce"]["weight"] == 0.6
-    # Too rare to say.
-    assert found["floor"] == dict(rows=100, active=2, weight=1.0)
+    # Too rare for a median: at most 1, and at most 0.3 in the hardest of these rows.
+    assert found["floor"] == dict(
+        rows=100, active=2, high=1.25, capped=True, weight=0.24
+    )
     assert found["contact"] == dict(rows=100, active=0, weight=1.0)
+    for r in rows[-2:]:
+        r["terms"]["floor"]["norm"] = 0.4
+    assert weights(rows)["floor"]["weight"] == 1.0
     # One outlier does not decide, and a tail does.
     rows[0]["terms"]["velocity"]["norm"] = 1000.0
     assert weights(rows)["velocity"]["weight"] == 0.16

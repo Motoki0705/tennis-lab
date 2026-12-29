@@ -7,11 +7,12 @@ times in each quarter of the path, beside that of all losses that E035 has. This
 on other views than those the heads have learned from.
 
 The weights that are in the settings change nothing here, and their scales do. ``weights``
-is the rule that E036.md registered before the first measurement. One draw at a time, with the projection of the first estimate and
-without a drawing, and all blocks are computed again for every gradient. What is left are
-the keys and values of the video and their gradients, 25 MB for a frame, so views of 320
-frames fit on a GPU with 16 GB. ``--list`` prints the videos that are needed. Their
-features are made once.
+is the rule that E036.md registered before the first measurement.
+
+One draw at a time, with the projection of the first estimate and without a drawing, and
+all blocks are computed again for every gradient. What is left are the keys and values of
+the video and their gradients, 25 MB for a frame, so views of 320 frames fit on a GPU with
+16 GB. ``--list`` prints the videos that are needed. Their features are made once.
 """
 
 from __future__ import annotations
@@ -75,7 +76,8 @@ GROUPS = (
     ("velocity", "dynamics", "bounce", "contact", "floor"),
 )
 SHARE, MOST = 0.2, 0.3
-FEWEST = 0.05  # of the rows. A loss that is active in less of them gets weight 1
+FEWEST = 0.05  # of the rows. With less of them, their largest ratio alone counts
+STEP = 25_000  # of the checkpoint, registered with the rule
 
 
 class Viewed(NamedTuple):
@@ -234,7 +236,11 @@ def ratio(row: Row, name: str) -> float:
 
 
 def weights(rows: Sequence[Row]) -> dict[str, Row]:
-    """A loss is active in a row if it has targets there and its gradient is not zero."""
+    """A loss is active in a row if it has targets there and its gradient is not zero.
+
+    One that is active in too few rows for its median keeps weight 1, or less if that is
+    more than ``MOST`` in one of them.
+    """
     found: dict[str, Row] = {}
     for group in GROUPS:
         for name in group:
@@ -247,6 +253,9 @@ def weights(rows: Sequence[Row]) -> dict[str, Row]:
                 even = SHARE / len(group) / (len(active) / len(rows) * usual)
                 weight = min(even, MOST / high)
                 row |= dict(median=usual, high=high, capped=weight < even)
+            elif active:
+                weight = min(1.0, MOST / max(active))
+                row |= dict(high=max(active), capped=weight < 1)
             found[name] = row | dict(weight=float(f"{weight:.2g}"))
     # In the settings the time until a contact counts within the event loss.
     share = found["tte"]["weight"] / found["heatmap"]["weight"]
@@ -407,6 +416,8 @@ def main() -> None:
 
     torch.manual_seed(cfg.seed)
     network, stats, step = from_checkpoint(args.checkpoint, cfg, device)
+    if step != STEP:
+        raise ValueError(f"The checkpoint is of update {step}, not {STEP}")
     fk = LimbFK(args.ckpt).to(device)
     rng = torch.Generator(device=device).manual_seed(cfg.seed)
     learned = learn_heads(network, fk, stats, of_heads, args.head_updates, rng)
