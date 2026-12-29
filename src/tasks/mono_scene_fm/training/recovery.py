@@ -353,7 +353,8 @@ def check_recovery(
         if saved["step"] != SAVED or path.name not in {p.name for p in RECOVERY}:
             raise RuntimeError(f"Expected a recovery file after update {SAVED}")
         FileRef(path, saved["sha256"]).verify()
-        return path, _log(root)
+        # Updates go on until the run has seen that its store has stopped it.
+        return path, [row for row in _log(root) if row["step"] <= SAVED]
 
     _release(device)
     a, b = finish("a"), finish("b")

@@ -242,6 +242,72 @@ def test_b_reads_the_drawing_and_zeros_beside_it():
     assert not torch.allclose(out[B], out[C])
 
 
+@pytest.mark.parametrize("drawn", [True, False])
+def test_only_a_drawing_sets_the_losses_and_the_gradients_apart(drawn):
+    """Of networks whose gates are open. A new one learns so little in its first updates
+    that the losses of all three are the same."""
+    number = next(
+        i
+        for i in range(99)
+        if {"projected", "redrawn"} - {d.kind for d in of_update(tiny(), i)}
+        == (set() if drawn else {"redrawn"})
+    )
+    e, found = example(), {}
+    for name in ALL:
+        run = updater(name)
+        awake(run.network)
+        torch.manual_seed(1)  # of the dropout
+        loss = objective.losses(
+            run.network,
+            run.fk,
+            e,
+            run.stats,
+            of_update(run.network.cfg, number),
+            run.rng,
+            run.redraw,
+            film(e.frames) if drawn and name != A else None,
+        ).total
+        loss.backward()
+        grads = {k: p.grad for k, p in run.network.named_parameters()}
+        found[name] = loss.item(), grads
+    shared = {k for k, x in found[A][1].items() if x is not None and x.any()}
+    # Also in what all of them have: the video is read by every condition.
+    assert {"ball_in.weight", "layers.0.video.key.weight"} < shared
+    for one, other in ((A, B), (A, C), (B, C)):
+        (loss, grads), (loss_, grads_) = found[one], found[other]
+        if drawn:
+            assert abs(loss - loss_) > 1e-4 * loss
+            for key in shared:
+                change = (grads[key] - grads_[key]).norm() / grads[key].norm()
+                assert change > 1e-5, (one, other, key)
+        else:
+            assert loss == loss_
+            assert all(grads[k].equal(grads_[k]) for k in shared)
+
+
+def test_samples_part_at_the_step_after_the_first_drawing():
+    e, found = example(), {}
+    for name in ALL:
+        net = started(tiny(name))
+        awake(net)
+        clip = clip_of(e, statistics_of(e), CPU)
+        draw = Renderer() if name != A else never
+        places = drawing_steps(16, "every-4")
+        films = frames_for(name, e.frames)
+        found[name] = sample(net, Sticks(), clip, e.frames, 0, 16, places, draw, films)
+    first = [s.redrawn for s in found[C].steps].index(True)
+    assert first == 4 and [s.redrawn for s in found[B].steps].index(True) == first
+    assert not any(s.redrawn for s in found[A].steps)
+    for one, other in ((A, B), (A, C), (B, C)):
+        x, y = found[one].estimates, found[other].estimates
+        same = [
+            all(a.equal(b) for a, b in zip(p, q, strict=True))
+            for p, q in zip(x, y, strict=True)
+        ]
+        assert same == [True] * first + [False] * (16 - first)
+        assert (x[first].ball - y[first].ball).abs().max() > 1e-3
+
+
 def test_a_samples_with_projections_alone(monkeypatch):
     seen = []
     real = objective.values

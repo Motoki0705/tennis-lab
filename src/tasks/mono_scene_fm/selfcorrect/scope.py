@@ -32,7 +32,7 @@ BUFFERS = 8
 # than the longest ones with the buffers for the others, and none would stay on disk.
 CLIPS = 14
 USUAL_FRAMES = 301
-SMOKE_RAM = 31 * GB  # 12 grids and the buffers for the other 16
+SMOKE_RAM = 34 * GB  # 12 grids and the buffers for the other 16
 
 
 def largest(sizes: Sequence[tuple[int, int]]) -> list[int]:

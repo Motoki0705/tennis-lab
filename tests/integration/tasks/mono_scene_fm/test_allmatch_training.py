@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from itertools import chain, repeat
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -200,9 +201,8 @@ class World:
             resources,
             start=time.monotonic(),
             ends=time.time() + 48 * 3600,
-            gpu=0 if room is None else ON_GPU,
             ram=pinned.private_bytes(1) + (room or 2 * sum(self.files())),
-            **options,
+            **(dict(gpu=0 if room is None else ON_GPU) | options),
         )
 
     def grid(self, name: str) -> Path:
@@ -676,7 +676,8 @@ def test_no_grid_is_read_after_the_reservation_has_gone_to_others(
 def test_others_who_take_the_ram_meanwhile_stop_the_loading(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    free = iter([10**12, 10**12, 5 * pinned.GB])
+    # Files are read side by side, and each of them asks for what is left.
+    free = chain([10**12, 10**12], repeat(5 * pinned.GB))
     monkeypatch.setattr(pinned, "ram_available", lambda: next(free))
     monkeypatch.setattr(placement, "SHOWN", 1)
     with (
@@ -684,6 +685,43 @@ def test_others_who_take_the_ram_meanwhile_stop_the_loading(
         pytest.raises(MemoryError, match="5000000000 bytes of RAM are left"),
     ):
         world.place(resources)
+
+
+def test_what_a_run_holds_beside_its_grids_is_counted_everywhere(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    beside, total = 7 * pinned.GB, sum(world.files())
+    monkeypatch.setattr(placement, "SHOWN", 1)
+    # In what goes to RAM, and in what the job needs.
+    with ExitStack() as resources:
+        whole = world.place(resources).summary()
+    with ExitStack() as resources:
+        less = world.place(resources, beside=2 * total - 40 * PATCH).summary()
+    with ExitStack() as resources:
+        same = world.place(resources, 2 * total + beside, gpu=0, beside=beside)
+        plan = same.summary()["memory_plan"]
+    assert whole["disk"]["bytes"] == 0 < less["disk"]["bytes"]
+    assert plan["shared_bytes"] == whole["memory_plan"]["shared_bytes"]
+    needed = whole["memory_plan"]["ram_required_bytes"] + beside
+    assert plan["ram_required_bytes"] == needed and plan["beside_bytes"] == beside
+    with ExitStack() as resources, pytest.raises(MemoryError, match="job limit"):
+        world.place(
+            resources, 2 * total + beside, gpu=0, beside=beside, job=needed - 1
+        )
+
+    # And in what has to stay free while the grids are read.
+    def left(bytes_free: int) -> None:
+        free = chain([10**12], repeat(bytes_free))
+        monkeypatch.setattr(pinned, "ram_available", lambda: next(free))
+
+    process = needed - beside - plan["shared_bytes"]
+    for extra in (0, beside):
+        left(process + extra)
+        with ExitStack() as resources:
+            world.place(resources, 2 * total + beside, gpu=0, beside=extra)
+        left(process + extra - 1)
+        with ExitStack() as resources, pytest.raises(MemoryError, match="are left"):
+            world.place(resources, 2 * total + beside, gpu=0, beside=extra)
 
 
 def without(world: World, name: str) -> None:

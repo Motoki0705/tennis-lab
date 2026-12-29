@@ -198,7 +198,7 @@ def host(world, tmp_path, monkeypatch):
 
     def room(patches):
         """Some grids stay on disk with these, beside eight buffers for them."""
-        return pinned.private_bytes(1) + patches * small.PATCH + job.FILM_RAM
+        return pinned.private_bytes(1) + patches * small.PATCH + job.BESIDE_THE_GRIDS
 
     replaced: dict[Any, dict[str, Any]] = {
         versions: dict(shared_feature_directory=lambda v: nfs / v),
@@ -733,7 +733,7 @@ def test_the_speed_is_that_of_files_that_nothing_has_read(host, monkeypatch):
     monkeypatch.setattr(reading, "ROUNDS", (("ahead", 3000), ("one by one", 3000)) * 2)
     data, cfg = Views(host.world.root / "v1"), host.settings[0]
     rows, val = data.training_rows()
-    ram = job.PLANNED - job.FILM_RAM
+    ram = job.PLANNED - job.BESIDE_THE_GRIDS
     known = {"match_002-clip_001-cam0.npz"}
     order = list(reading.left_on_disk(cfg, rows, val, ram, known))
     names = [rows[s.view]["file"] for s in order]
@@ -859,14 +859,18 @@ def test_other_features_than_the_stored_ones_stop_every_job(
         assert found > 1 if harm == "mirrored" else 0.01 < found < 0.03
 
 
-@pytest.mark.parametrize("harm", ["time", "restart", "updates", "crash"])
+@pytest.mark.parametrize("harm", ["grids", "time", "restart", "updates", "crash"])
 def test_what_stops_a_run(harm, host, monkeypatch, tmp_path):
     message = {
+        "grids": "did not get its grids: MemoryError: others took what was free",
         "time": "did not start: time: ",
         "restart": "did not start: restart: C: update 6",
         "updates": "set updates after the timing",
         "crash": "ended early",
     }[harm]
+    if harm == "grids":
+        full = Mock(side_effect=MemoryError("others took what was free"))
+        monkeypatch.setattr(job, "place", full)
     if harm == "time":
         monkeypatch.setattr(check, "LIMIT_HOURS", 1e-9)
     if harm == "restart":

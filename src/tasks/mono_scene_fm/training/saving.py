@@ -3,15 +3,22 @@
 A run goes on from the files on the server, which are complete before anything is sent.
 Drive holds a copy. A checkpoint on the way that cannot be sent is reported and left
 behind, because the next one replaces it. The last one has to arrive.
+
+With ``Saver`` the updates go on meanwhile.
 """
 
 from __future__ import annotations
 
 import sys
+import threading
 import time
-from collections.abc import Sequence
+from collections import deque
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future
 from contextlib import nullcontext
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any, Self
 
 import torch
 
@@ -20,7 +27,8 @@ from src.utils.artifact_store import ArtifactStore, ArtifactStoreError
 from src.utils.io import save_json_atomic
 
 from ..features.inputs import Row
-from .ending import Progress
+from .disk import SharedDisk, digest
+from .ending import RECORD_SECONDS, Progress
 
 LAST = Path("logs/version_0/checkpoints/last.ckpt")
 RECOVERY = (LAST.with_name("resume-0.ckpt"), LAST.with_name("resume-1.ckpt"))
@@ -33,7 +41,14 @@ PAUSES = (15.0, 60.0, 180.0)
 ATTEMPT_SECONDS = 3600.0 + 900.0 + 300.0
 
 
-def save_checkpoint(root: Path, state: Row, every: int, *, last: bool) -> list[Path]:
+def save_checkpoint(
+    root: Path,
+    state: Row,
+    every: int,
+    *,
+    last: bool,
+    sha256: Callable[[Path], str] = file_sha256,
+) -> list[Path]:
     """The file and then the manifest that names it, complete before anything is sent.
 
     Never overwrite the file that the manifest names. Only the final step produces LAST.
@@ -45,7 +60,7 @@ def save_checkpoint(root: Path, state: Row, every: int, *, last: bool) -> list[P
     pending.replace(checkpoint)
     # From here on a restart on the server finds this checkpoint, sent or not.
     manifest = save_json_atomic(
-        dict(step=step, file=checkpoint.name, sha256=file_sha256(checkpoint)),
+        dict(step=step, file=checkpoint.name, sha256=sha256(checkpoint)),
         root / MANIFEST,
     )
     return [checkpoint, manifest]
@@ -92,15 +107,136 @@ def send_or_warn(
     try:
         send(store, paths, progress)
     except ArtifactStoreError as exc:
-        failure = dict(
-            step=step, seconds=time.monotonic() - start, error=str(exc).strip()
-        )
-        line = "!" * 72
-        print(
-            f"{line}\nThe checkpoint after update {step} is NOT on Drive. Training goes "
-            f"on.\nThe server has it: {store.local_root}\n{failure['error']}\n{line}",
-            file=sys.stderr,
-            flush=True,
-        )
-        return failure
+        return _not_sent(store.local_root, step, start, exc)
     return None
+
+
+def _not_sent(root: Path, step: int, start: float, exc: ArtifactStoreError) -> Row:
+    failure = dict(step=step, seconds=time.monotonic() - start, error=str(exc).strip())
+    line = "!" * 72
+    print(
+        f"{line}\nThe checkpoint after update {step} is NOT on Drive. Training goes "
+        f"on.\nThe server has it: {root}\n{failure['error']}\n{line}",
+        file=sys.stderr,
+        flush=True,
+    )
+    return failure
+
+
+def copied(value: Any) -> Any:
+    """The state as it is now, in RAM: what follows changes the tensors in place."""
+    if isinstance(value, torch.Tensor):
+        return value.detach().to("cpu", copy=True)
+    if isinstance(value, dict):
+        return {key: copied(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        items = [copied(item) for item in value]
+        return items if isinstance(value, list) else tuple(items)
+    return value
+
+
+class Saver:
+    """Writes and sends the checkpoints of a run while its updates go on.
+
+    One at a time: the next one waits until this one is on Drive or given up, and the
+    last one is written and sent before ``save`` returns. The files and their order are
+    those of ``save_checkpoint`` and ``send``, so that a restart finds either the new
+    checkpoint or the one before it. An error on the server ends the run at the next
+    ``news``. What Drive does not take is told there, and kept in ``unsent``.
+    """
+
+    def __init__(
+        self, store: ArtifactStore, log: Path, every: int, disk: SharedDisk | None
+    ) -> None:
+        self.store, self.log, self.every, self.disk = store, log, every, disk
+        self.unsent: list[Row] = []
+        self.stopped_seconds = 0.0  # the updates, for all checkpoints but the last
+        self._work: tuple[threading.Thread, Future[Row]] | None = None
+        self._news: deque[Row] = deque()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """After an error of the run, a checkpoint may still be on its way."""
+        if self._work is None:
+            return
+        thread, found = self._work
+        thread.join(RECORD_SECONDS)
+        left = "is not finished" if thread.is_alive() else found.exception()
+        if left is not None:
+            print(f"The latest checkpoint: {left}", file=sys.stderr, flush=True)
+
+    def news(self) -> Row:
+        """For the log of an update: a checkpoint that has come to its end before it."""
+        if self._work is not None and not self._work[0].is_alive():
+            self._collect(*self._work)
+        return self._news.popleft() if self._news else {}
+
+    def _collect(self, thread: threading.Thread, work: Future[Row]) -> None:
+        """Python must not end while the thread gives back the memory of the copy."""
+        thread.join()
+        self._work = None
+        found = work.result()
+        if "checkpoint_not_sent" in found:
+            self.unsent.append(found["checkpoint_not_sent"])
+        self._news.append(found)
+
+    def save(self, state: Row, *, last: bool) -> None:
+        start = time.monotonic()
+        if self._work is not None:
+            self._collect(*self._work)
+        if last:
+            files = self._write(state, last=True)
+            progress = None if self.disk is None else self.disk.progress
+            send(self.store, (self.log, *files), progress)
+            return
+        state, size = copied(state), self.log.stat().st_size
+        stopped = time.monotonic() - start
+        self.stopped_seconds += stopped
+        work: Future[Row] = Future()
+
+        def beside() -> None:
+            try:
+                work.set_result(self._save(state, size, stopped))
+            except BaseException as exc:
+                work.set_exception(exc)
+
+        # Python waits for other threads than daemons before it ends, see ``ending``.
+        thread = threading.Thread(target=beside, daemon=True, name="fm-checkpoint")
+        thread.start()
+        self._work = thread, work
+
+    def _write(self, state: Row, *, last: bool) -> list[Path]:
+        def paced(path: Path) -> str:
+            """The grids are read at the same time, and all reads share one limit."""
+            disk = self.disk
+            found: str = file_sha256(path) if disk is None else digest(path, disk)
+            return found
+
+        root = self.store.local_root
+        return save_checkpoint(root, state, self.every, last=last, sha256=paced)
+
+    def _save(self, state: Row, size: int, stopped: float) -> Row:
+        start, step, root = time.monotonic(), state["step"], self.store.local_root
+        files = self._write(state, last=False)
+        failure = None
+        # Reads go on, but the watch over them is as patient as with nothing beside it.
+        progress = None if self.disk is None else self.disk.progress
+        sending = time.monotonic()
+        try:
+            with TemporaryDirectory(dir=root, prefix="sending-") as temp:
+                # The log grows, and rclone refuses a file that changes under its reads.
+                part = Path(temp) / self.store.relative_path(self.log)
+                part.parent.mkdir(parents=True)
+                with self.log.open("rb") as whole:
+                    part.write_bytes(whole.read(size))
+                send(self.store.at(Path(temp)), [part], progress)
+            send(self.store, files, progress)
+        except ArtifactStoreError as exc:
+            failure = _not_sent(root, step, sending, exc)
+        seconds = time.monotonic() - start
+        found = dict(step=step, stopped_seconds=stopped, seconds=seconds)
+        return dict(checkpoint=found) | (
+            dict(checkpoint_not_sent=failure) if failure is not None else {}
+        )

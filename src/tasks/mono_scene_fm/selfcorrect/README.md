@@ -92,6 +92,11 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID
 （[stored.py](stored.py)）。視点ごとの差は `check.json` の `stored_features` に残る。視点の選び方と許容差、再開の決まりは
 [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#学習の前の検査)にある。
 
+途中の保存は、重みなどの写しを RAM に取る間だけ学習を止め、書き込み・SHA-256・Drive への送信は更新と並行して行う
+（[saving.py](../training/saving.py) の `Saver`）。前の保存が終わっていなければ、終わるまで待つ。最後の保存は、送り終わるまで待つ。
+終わった保存は、その後の最初の更新の行の `checkpoint` に、止めた秒数とかかった秒数が残る。サーバーに書けなければ学習は止まり、
+Drive に送れなければ `checkpoint_not_sent` と `summary.json` の `result.checkpoints_not_sent` に理由が残る。
+
 ### 短い通し確認
 
 `smoke` は、学習のジョブと評価のジョブと同じ関数を、少ない例で続けて呼ぶ。本番が最初に約 230 GB を読む前に、GPU での誤りを見つけるためのもの。設定を選ぶためには使わず、重みは最後に消す。
@@ -106,8 +111,8 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID
 | 更新・warmup・保存と検証の間隔 | 50,000・1,000・5,000 | 80・8・40 |
 | 検査で時間を測る更新 | 288 | 80（全更新） |
 | 歩数と描画の頻度 | 9 通り | 16 歩・4 歩ごとと、8 歩・中間 1 回 |
-| ジョブのメモリ、特徴と先読みに使う分、制限時間 | 256 GB、本番の割り当て、48 時間（評価は 96 GB・10 時間） | 64 GB、31 GB、90 分 |
-| 特徴の置き場所 | 347 例が RAM、933 例が `/hpc_share` | 12 例と 16 例 |
+| ジョブのメモリ、特徴と先読みに使う分、制限時間 | 256 GB、本番の割り当て、48 時間（評価は 96 GB・10 時間） | 64 GB、34 GB、90 分 |
+| 特徴の置き場所 | 340 例が RAM、940 例が `/hpc_share` | 12 例と 16 例 |
 | checkpoint | Drive にも送る | Drive に送らない。評価の後に消す |
 | 評価 | 別のジョブ | 同じジョブの最後。出力は `evaluation/` |
 | 読み出しだけの計測 | なし | 学習の後、評価の前に約 36 GB。[reading.py](reading.py) が、本番の順番・先読みの数・`supply` で読み、1 本ずつ読む時と 2 回ずつ交互に比べる。通し確認で読んだファイルは使わない |

@@ -70,6 +70,7 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
         f"e036-b evaluate {RUN}",
         f"e036-b evaluate {RUN} main --resume {OTHER}",
         "e036-b evaluate 256G main",
+        f"e036-a evaluate {RUN} all",  # it has the registered sampler alone
     ],
 )
 def test_no_condition_starts_from_an_incomplete_line(stage: str) -> None:

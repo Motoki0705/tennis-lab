@@ -88,7 +88,8 @@ from .timing import USUAL, WORST, plan_of, players_of, work
 
 # The largest update, with the encoder, the body, the frames and two grids beside it.
 GPU_FOR_THE_RUN = 72 * GB
-FILM_RAM = 4 * GB  # two views and a packed one, see ``redraw.film``
+# Two views and a packed one, see ``redraw.film``, and the copy of a checkpoint (2.2 GB).
+BESIDE_THE_GRIDS = 7 * GB
 BACKENDS = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]
 DRAWN = (
     "step",
@@ -372,7 +373,7 @@ def compare_stored(output: Path, name: str, disk: SharedDisk) -> None:
             parts = open_parts(data.identity(grids), device, disk)
             found.extend(compare(data, grids, rows, parts, disk, device))
     except Exception as exc:
-        save(["".join(traceback.format_exception_only(exc)).strip()])
+        save([why(exc)])
         raise
     save(
         [
@@ -432,6 +433,10 @@ def run_the_training(
         save_json(info, output / "summary.json")
 
 
+def why(exc: Exception) -> str:
+    return "".join(traceback.format_exception_only(exc)).strip()
+
+
 def planned(scope: Scope, memory: int) -> int:
     return memory - HEADROOM if scope.ram is None else scope.ram
 
@@ -450,8 +455,12 @@ def training(output: Path, name: str, resume: str | None, resources: ExitStack) 
     data.require_all()
     grids = Grids(data, cfg)
 
-    def end(reason: str, **found: object) -> None:
+    def end(reason: str, check: Row | None = None, **found: object) -> None:
+        """``check`` replaces the report of a check that had found nothing by then."""
+
         def records() -> None:
+            if check is not None:
+                save_json(check, output / REPORT)
             report = dict(stage="train", failed=True, reason=reason, **found)
             publish([*checked(output), save_json(report, output / "failed.json")])
 
@@ -478,21 +487,27 @@ def training(output: Path, name: str, resume: str | None, resources: ExitStack) 
         end(f"{name} did not start: {'; '.join(reasons)}")
 
     memory, held = job_memory()
-    prepared = place(
-        data,
-        grids,
-        disk,
-        device,
-        resources,
-        start=start,
-        ends=ends,
-        gpu=0,
-        ram=planned(scope, memory) - FILM_RAM,
-        job=memory,
-        held=held,
-        gpu_for_the_run=GPU_FOR_THE_RUN,
-        buffers=BUFFERS,
-    )
+    try:
+        prepared = place(
+            data,
+            grids,
+            disk,
+            device,
+            resources,
+            start=start,
+            ends=ends,
+            gpu=0,
+            ram=planned(scope, memory),
+            beside=BESIDE_THE_GRIDS,
+            job=memory,
+            held=held,
+            gpu_for_the_run=GPU_FOR_THE_RUN,
+            buffers=BUFFERS,
+        )
+    except Exception as exc:
+        traceback.print_exc()
+        failed = report | dict(passed=False, reasons=[why(exc)])
+        end(f"{name} did not get its grids: {why(exc)}", failed)
     print(json.dumps(prepared.summary()), flush=True)
 
     # A run that goes on has passed the rest of the check already.
@@ -556,7 +571,7 @@ def reading_speed(output: Path, resources: ExitStack) -> None:
     found = measure(
         run.cfg,
         run.views(versions()),
-        PLANNED - FILM_RAM,
+        PLANNED - BESIDE_THE_GRIDS,
         {row["file"] for rows in known for row in rows},
         disk,
         gpu_device(),

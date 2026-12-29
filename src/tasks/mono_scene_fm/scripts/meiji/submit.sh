@@ -131,6 +131,8 @@ elif [[ ${2:-} =~ ^e036-[ab]$ ]]; then
     case "$3" in
         train) memory=$4; [[ $memory =~ ^(256|288)G$ ]] || exit 2; training "$2" ;;
         evaluate) [[ $4 =~ $run_id && ${5:-} =~ ^(main|all)$ ]] || exit 2
+            # Nothing is drawn in A, so there are no other intervals to draw at.
+            [[ $2 != e036-a || $5 == main ]] || exit 2
             purpose=evaluate; minutes=600; memory=96G
             script=e035_run.sh; args=(evaluate "$2" "$4" "$5") ;;
         *) exit 2 ;;

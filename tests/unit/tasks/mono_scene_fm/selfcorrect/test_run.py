@@ -1,6 +1,7 @@
 """The supply of the updates, the run and its restart, on a few small views."""
 
 import json
+import time
 from collections.abc import Iterator
 from dataclasses import replace
 from itertools import islice
@@ -32,7 +33,8 @@ from tests.support.tasks.mono_scene_fm.selfcorrect import (
 )
 
 LENGTHS = 5, 8, 7
-TIMES = ("seconds", "wait", "transfer")
+# When a checkpoint came to its end depends on the disk, too.
+TIMES = ("seconds", "wait", "transfer", "checkpoint")
 
 
 class Film:
@@ -166,7 +168,8 @@ def test_a_restart_ends_bit_for_bit_like_a_run_without_a_stop(tmp_path):
     result = go(cfg, data, tmp_path / "a", parts(films))
     with pytest.raises(Stopped):
         go(cfg, data, tmp_path / "b", store=StoppingStore)
-    before = log(tmp_path / "b")
+    # The run sees that it has been stopped at one of the next updates.
+    before = log(tmp_path / "b")[:5]
     assert before[-1]["step"] == 5
     path = tmp_path / "b" / RECOVERY[1]
     # Whatever this process has drawn in the meantime is not part of the run.
@@ -222,6 +225,35 @@ def test_long_views_take_less_memory_and_give_the_same_run(tmp_path, monkeypatch
         )
     for (frames, a), (_, b) in zip(kept["none"], kept["some"], strict=True):
         assert (b < a) == (frames >= 7)
+
+
+def test_the_updates_do_not_wait_for_drive_and_stay_the_same(tmp_path):
+    """Checkpoints after 5 and 10 of 14 updates. Drive takes the first one only after
+    three more updates."""
+    cfg, data = small(), dataset()
+    go(cfg, data, tmp_path / "plain")
+    seen: list[int] = []
+
+    class Slow(LocalArtifactStore):
+        def publish_file(self, path):
+            super().publish_file(path)
+            if path.name == RECOVERY[1].name:
+                deadline = time.monotonic() + 60
+                while len(log(root)) < 8 and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                seen.append(len(log(root)))
+
+    root = tmp_path / "slow"
+    result = go(cfg, data, root, store=Slow)
+    assert len(seen) == 1 and seen[0] >= 8
+    assert equal(last(tmp_path / "plain"), last(root))
+    rows, plain = log(root), log(tmp_path / "plain")
+    told = {r["checkpoint"]["step"]: r["step"] for r in rows if "checkpoint" in r}
+    assert told[5] >= 8 and told.keys() <= {5, 10}
+    for row, other in zip(rows, plain, strict=True):
+        names = ("step", "train", "grad_norm_before_clip", "draws", "val")
+        assert [row.get(k) for k in names] == [other.get(k) for k in names]
+    assert result["checkpoints_not_sent"] == []
 
 
 def test_only_the_same_run_goes_on(tmp_path):

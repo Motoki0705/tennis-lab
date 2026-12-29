@@ -35,13 +35,19 @@ def private_bytes(workers: int, staging: int = 0) -> int:
 
 
 def check_capacity(
-    size: int, workers: int, available: int, staging: int = 0, job: int = JOB_BYTES
+    size: int,
+    workers: int,
+    available: int,
+    staging: int = 0,
+    job: int = JOB_BYTES,
+    beside: int = 0,
 ) -> dict[str, int]:
     """Charge shared pages once, plus what every process holds for itself.
 
-    ``job`` is what the job has reserved.
+    ``job`` is what the job has reserved, and ``beside`` what this kind of run holds
+    in addition to the budget of every process.
     """
-    private = private_bytes(workers, staging)
+    private = private_bytes(workers, staging) + beside
     required = size + private
     if required > min(job, available):
         raise MemoryError(
@@ -54,14 +60,19 @@ def check_capacity(
         job_limit_bytes=job,
         ram_available_bytes=available,
         **({"staging_bytes": staging * workers} if staging else {}),
+        **({"beside_bytes": beside} if beside else {}),
     )
 
 
 def budget(
-    sizes: list[int], workers: int, staging: int = 0, job: int = JOB_BYTES
+    sizes: list[int],
+    workers: int,
+    staging: int = 0,
+    job: int = JOB_BYTES,
+    beside: int = 0,
 ) -> dict[str, int]:
     shared = sum(mapped_bytes(size) for size in sizes)
-    return check_capacity(shared, workers, ram_available(), staging, job)
+    return check_capacity(shared, workers, ram_available(), staging, job, beside)
 
 
 def require_left(spare: int) -> None:

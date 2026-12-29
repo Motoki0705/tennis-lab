@@ -201,12 +201,14 @@ def place(
     held: float = math.inf,
     gpu_for_the_run: int = GPU_FOR_THE_RUN,
     buffers: int = BUFFERS,
+    beside: int = 0,
 ) -> PreparedData:
     """Every file is there and has its size before the first grid is read.
 
     ``job`` is the RAM that the job has reserved, of which ``ram`` is planned, and LSF
     keeps it for the job until ``held`` (``time.time``). The region has to be in place by
-    then: all of its pages are taken at once, before the first grid.
+    then: all of its pages are taken at once, before the first grid. ``beside`` is for
+    what this kind of run holds in addition to the grids, the buffers and ``HEADROOM``.
 
     The SHA-256 of a grid on the GPU or in RAM is checked here, in the one read of it.
     Those that stay on disk are checked by every read before its update.
@@ -219,7 +221,7 @@ def place(
 
     largest_val = max(sizes[i] for i in val)
     on_gpu, in_ram, on_disk = split(
-        [sizes[i] for i in train], largest_val, gpu, ram, buffers
+        [sizes[i] for i in train], largest_val, gpu, ram - beside, buffers
     )
     largest = max((sizes[i] for i in on_disk), default=0)
     elements = {
@@ -231,12 +233,12 @@ def place(
     # Before the region below takes its RAM.
     stats = data.statistics([views[i] for i in train])
     staging = staging_bytes(largest, largest_val, buffers)
-    plan = budget([elements["ram"]], WORKERS, staging, job)
+    plan = budget([elements["ram"]], WORKERS, staging, job, beside)
     grids = each(lambda item: inspect(item.file, disk), found)
 
     checked = time.monotonic()
     loading = Loading(
-        bytes_on["gpu"] + bytes_on["ram"], private_bytes(WORKERS, staging)
+        bytes_on["gpu"] + bytes_on["ram"], private_bytes(WORKERS, staging) + beside
     )
     # Before the region as well: these pass through buffers of their own.
     # Under expandable_segments no memory of the GPU can be shared, not even none of it.

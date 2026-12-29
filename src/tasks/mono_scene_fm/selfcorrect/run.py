@@ -27,7 +27,7 @@ from ..training.data import Dataset, Example, statistics
 from ..training.disk import reading
 from ..training.ending import Outlook
 from ..training.runner import numbers, same_statistics
-from ..training.saving import LAST, save_checkpoint, send, send_or_warn
+from ..training.saving import LAST, Saver, send
 from .config import Config
 from .network import SceneNetwork
 from .objective import Redraw, described, losses
@@ -214,13 +214,14 @@ def train(
         torch=str(torch.__version__),
         device=device.type,
     )
-    progress = None if data.staging is None else data.staging.disk.progress
+    disk = None if data.staging is None else data.staging.disk
     send(
         store,
         [save_json(dict(**provenance, start=start), root / "config.json")],
-        progress,
+        None if disk is None else disk.progress,
     )
     log = root / "logs/version_0/metrics.jsonl"
+    saver = Saver(store, log, cfg.checkpoint_every, disk)
 
     def order() -> Iterator[Step]:
         return islice(steps(cfg, count, start), cfg.total - start)
@@ -228,61 +229,56 @@ def train(
     film = parts.film([e.row for e in data.train[:count]])
     totals = dict.fromkeys(("feature_bytes", *WAITS), 0.0)
     from_disk: list[Row] = []
-    unsent: list[Row] = []
     outlook = None if data.ends is None else Outlook(start, cfg.total, data.ends)
-    for row in updates(updater, data, order, film):
-        step, last = row["step"], row["step"] == cfg.total
-        pictures += row["redrawn"]
-        row["updates_with_drawing"] = pictures
-        for key in totals:
-            totals[key] += row[key]
-        if "disk_bytes" in row:
-            from_disk.append({k: v for k, v in row.items() if k.startswith("disk_")})
-        validate = step % cfg.validate_every == 0 or last
-        save = step % cfg.checkpoint_every == 0 or last
-        if validate:
-            row["val"] = monitor(
-                updater.network, updater.stats, data.val, device, parts
-            )
-        if unsent and unsent[-1]["step"] == step - 1:
-            row["checkpoint_not_sent"] = unsent[-1]
-        if outlook is not None and (expected := outlook.after(step)):
-            row["outlook"] = expected
-        line = json.dumps(row, allow_nan=False)
-        with log.open("a") as f:
-            print(line, file=f)
-        if step <= 10 or validate or save:
-            print(line, flush=True)
-        if save:
-            state = dict(
-                **provenance,
-                step=step,
-                model=updater.network.state_dict(),
-                optimizer=updater.optimizer.state_dict(),
-                averages=updater.averages.state_dict(),
-                rng=updater.rng.get_state(),
-                dropout_rng=dropout_state(device),
-                mean=tuple(x.cpu() for x in stats.mean),
-                std=tuple(x.cpu() for x in stats.std),
-                updates_with_drawing=pictures,
-            )
-            files = (
-                log,
-                *save_checkpoint(root, state, cfg.checkpoint_every, last=last),
-            )
-            if last:
-                send(store, files, progress)
-            elif failure := send_or_warn(store, files, step, progress):
-                unsent.append(failure)
+    with saver:
+        for row in updates(updater, data, order, film):
+            step, last = row["step"], row["step"] == cfg.total
+            pictures += row["redrawn"]
+            row["updates_with_drawing"] = pictures
+            for key in totals:
+                totals[key] += row[key]
+            if "disk_bytes" in row:
+                from_disk.append(
+                    {k: v for k, v in row.items() if k.startswith("disk_")}
+                )
+            validate = step % cfg.validate_every == 0 or last
+            save = step % cfg.checkpoint_every == 0 or last
+            if validate:
+                row["val"] = monitor(
+                    updater.network, updater.stats, data.val, device, parts
+                )
+            row |= saver.news()
+            if outlook is not None and (expected := outlook.after(step)):
+                row["outlook"] = expected
+            line = json.dumps(row, allow_nan=False)
+            with log.open("a") as f:
+                print(line, file=f)
+            if step <= 10 or validate or save:
+                print(line, flush=True)
+            if save:
+                state = dict(
+                    **provenance,
+                    step=step,
+                    model=updater.network.state_dict(),
+                    optimizer=updater.optimizer.state_dict(),
+                    averages=updater.averages.state_dict(),
+                    rng=updater.rng.get_state(),
+                    dropout_rng=dropout_state(device),
+                    mean=tuple(x.cpu() for x in stats.mean),
+                    std=tuple(x.cpu() for x in stats.std),
+                    updates_with_drawing=pictures,
+                )
+                saver.save(state, last=last)
     return dict(
         final=row,
         updates_with_drawing=pictures,
-        checkpoints_not_sent=unsent,
+        checkpoints_not_sent=saver.unsent,
+        checkpoints_stopped_seconds=saver.stopped_seconds,
         film=dict(film.totals),
         **totals,
         **(
-            dict(disk=reading(from_disk), all_reads=data.staging.disk.totals())
-            if data.staging is not None
+            dict(disk=reading(from_disk), all_reads=disk.totals())
+            if disk is not None
             else {}
         ),
         parameters=sum(p.numel() for p in updater.network.parameters()),
