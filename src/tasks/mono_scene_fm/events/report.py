@@ -22,7 +22,8 @@ from .sources import KINDS
 from .tables import GRID, INK, QUIET, SERIES, SURFACE
 
 # What a loss computes in the same way, and the conditions that have this loss. The drag
-# or the stride of the difference may be another one.
+# or the stride of the difference may be another one. The error of the acceleration is the
+# difference of two residuals of the loss of the velocity over three frames.
 TRAINED = {
     "D・E": (
         "reach_outside",
@@ -32,6 +33,7 @@ TRAINED = {
     ),
     "E": (
         *(f"velocity_mps/{name}" for name in ("flight", *KINDS)),
+        "acceleration_mps2",
         "motion_mps2",
         "motion_next_frame_mps2",
         "motion_own_drag_mps2",
@@ -86,6 +88,7 @@ GROUPS = (
         ),
         (
             "4 つを足すと、主の「球 m」になる。どの採点の時刻も、4 つのどれか 1 つに入る。",
+            "次の表の「球の位置の誤差」に「測った数」の割合を掛けて足しても、主の値には戻らない。主の値は、視点、クリップの順に平均するので、時刻の少ない視点も同じ重みを持つ。",
             "最初の接触より前は、プレーごとの、サーブを打つ前（トスなど）。そのほかは、最後の接触より後と、教師の球が乱れている時刻。",
         ),
         halves=True,
@@ -307,9 +310,9 @@ GROUPS = (
 )
 NOTES = (
     "A・B・C・D・E は E036 の条件で、C は E035。隣り合う条件の差は、同じクリップを組にした差の平均。区間が 0 をまたげば「差は見えない」と読み、効果がないとは読まない。",
-    "◆ の付いた値は、その条件に足した損失と同じ計算（抗力か差分の幅だけが違う物も含む）。◆D・E は手の届く距離（Reach）、◆E は物理の損失。その条件が直接下げるように学習した量なので、良くなっても、それだけでは 3D が正しくなった証拠にならない。",
-    "◆ のない値を先に読む。位置・骨盤・MPJPE は A〜E が同じ損失で学習し、手の近さの順位、打点の速度変化、加速度の誤差、jerk は、どの条件も直接は学習していない。◆ のうち、速度とバウンドの高さの誤差は教師との差なので、下がれば教師には近づいている。",
-    "◆ がなくても、手首と球の距離と、教師の距離との差は Reach の損失と同じ距離から、バウンドの速度変化は E の反発の損失と同じ速度から出るので、その影響を直接受ける。",
+    "◆ の付いた値は、その条件に足した損失と同じ計算（抗力か差分の幅だけが違う物と、損失の残差どうしの差も含む）。◆D・E は手の届く距離（Reach）、◆E は物理の損失。その条件が直接下げるように学習した量なので、良くなっても、それだけでは 3D が正しくなった証拠にならない。",
+    "◆ のない値を先に読む。位置・骨盤・MPJPE は、A〜E が同じ損失で学習した。◆ のうち、速度・加速度・バウンドの高さの誤差は教師との差なので、下がれば教師には近づいている。",
+    "◆ がなくても、足した損失の影響を直接受ける値がある。D・E の Reach からは、手首と球の距離、教師の距離との差、打った人の手首が一番近い打球の割合。E の速度の損失からは、jerk と打点の速度変化。E の反発の損失からは、バウンドの速度変化。",
     "学習は 1 seed。区間はクリップのばらつきだけで、学習のばらつきは含まない。",
     "球の値は、教師の球を直接測れた採点の時刻だけ。教師の球が乱れている時刻は、「球の位置の誤差」から下の値では除く。どの条件も同じ時刻・同じ接触で測る。",
     "接触は、イベント表（AI が映像で見た時刻。人の確認ではない）の物で、モデルが見つけた接触ではない。",

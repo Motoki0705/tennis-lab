@@ -5,9 +5,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import numpy as np
 import pytest
 
-from src.tasks.mono_scene_fm.events import compare, report
+from src.tasks.mono_scene_fm.events import compare, report, scores
 from src.tasks.mono_scene_fm.events.compare import heard, left_out, thresholds, whole
 from src.tasks.mono_scene_fm.events.detections import THRESHOLDS
 from src.tasks.mono_scene_fm.events.scores import PARTS
@@ -96,9 +97,23 @@ def test_what_a_condition_was_trained_to_lower_is_marked() -> None:
     assert set(report.MARKS) - {"velocity_mps/net"} < set(heads)
     marked = {key: re.findall("◆.*", head) for key, head in heads.items()}
     assert marked["reach_outside"] == ["◆D・E"]
-    assert marked["motion_mps2"] == marked["bounce_height_m"] == ["◆E"]
+    for key in ("motion_mps2", "bounce_height_m", "acceleration_mps2"):
+        assert marked[key] == ["◆E"]
     for key in ("ball_m", "pelvis_m", "mpjpe_mm", "hitter_is_nearest", "ball_m/shot"):
         assert marked[key] == []
+    assert marked["jerk_mps3"] == marked["change_mps/shot"] == []
+
+
+def test_the_error_of_the_acceleration_is_made_of_residuals_of_the_velocity() -> None:
+    """So it has the mark of that loss."""
+    rng, w = np.random.default_rng(0), scores.STRIDE
+    time = np.cumsum(rng.uniform(0.01, 0.04, 40))
+    ball, truth = rng.normal(size=(2, 40, 3))
+    step = (time[w:] - time[:-w])[:, None]
+    wrong = ((ball - truth)[w:] - (ball - truth)[:-w]) / step  # as in physics_losses
+    made = 2 * (wrong[w:] - wrong[:-w]) / (step[w:] + step[:-w])
+    found = scores.rate(time, ball, 2, w) - scores.rate(time, truth, 2, w)
+    np.testing.assert_allclose(found, made, rtol=1e-6, atol=1e-6)
 
 
 def test_the_teacher_stands_only_beside_the_same_shots() -> None:
