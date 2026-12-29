@@ -169,5 +169,6 @@ GMM・2D Refinerとそれに依存するcontext / confidence / court-side比較�
 `mono_scene_fm_checkpoint.py --commit <commit> --condition e036-b --work <2.6 GB 書ける場所> --output <JSON>` は、
 [自己修正 FM](../../src/tasks/mono_scene_fm/selfcorrect/README.md#ジョブ) の途中の保存が、書く前に進んだ更新の値を含まないかを、
 その commit のコードと本物の大きさの網で確かめる。入力は乱数で、GPU の使用は 10 GB まで。
-続けて、写しをやめたコードでも動かし、違いを見つけられることを確かめる。どちらかが外れれば終了コードは 1。
+続けて、写しをやめたコードでも別のプロセスで動かし、違いを見つけられることを確かめる。どちらかが外れれば終了コードは 1 で、
+先に終わった方の結果は JSON に残る。
 `--small` は CPU の小さい網で、入口の確認だけに使う。
