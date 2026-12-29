@@ -163,3 +163,11 @@ run 16/17の推論・一回採点・比較動画の入口は廃止した。knowl
 GMM・2D Refinerとそれに依存するcontext / confidence / court-side比較の実行入口は廃止した。
 過去の結果・制約・再現commitは `knowledge/nodes/ball_refiner/` と `knowledge/nodes/court_side/` に保存している。
 現在の3D Refinerの学習・比較は [task README](../../src/tasks/ball_refiner_3d/README.md)を参照。
+
+## 途中の保存の写し
+
+`mono_scene_fm_checkpoint.py --commit <commit> --condition e036-b --work <2.3 GB 書ける場所> --output <JSON>` は、
+[自己修正 FM](../../src/tasks/mono_scene_fm/selfcorrect/README.md#ジョブ) の途中の保存が、書く前に進んだ更新の値を含まないかを、
+その commit のコードと本物の大きさの網で確かめる。入力は乱数で、GPU の使用は 10 GB まで。
+続けて、写しをやめたコードでも動かし、違いを見つけられることを確かめる。どちらかが外れれば終了コードは 1。
+`--small` は CPU の小さい網で、入口の確認だけに使う。

@@ -282,10 +282,12 @@ def train(
     store: ArtifactStore,
     commit: str,
     device: torch.device,
+    saving: Callable[..., Saver] = Saver,
 ) -> list[Row]:
     """Each of ``conditions`` as if it were alone, bit for bit, and with files of its own.
 
-    They share what is read for an update, and the wait for it.
+    They share what is read for an update, and the wait for it. Only the check before the
+    training has another way of ``saving``.
     """
     if not data.train or not data.val or len(data.train) % 2:
         raise ValueError("Expected the views, the mirrored ones and a validation")
@@ -318,7 +320,7 @@ def train(
         for learner, root in zip(learners, roots, strict=True)
     ]
     send(store, settings, None if disk is None else disk.progress)
-    saver = Saver(store, roots, cfg.checkpoint_every, disk)
+    saver = saving(store, roots, cfg.checkpoint_every, disk)
 
     def order() -> Iterator[Step]:
         return islice(steps(cfg, count, start), cfg.total - start)

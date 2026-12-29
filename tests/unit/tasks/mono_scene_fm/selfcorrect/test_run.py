@@ -4,12 +4,14 @@ import json
 import time
 from collections.abc import Iterator
 from dataclasses import replace
+from functools import partial
 from itertools import islice
 from unittest.mock import Mock
 
 import pytest
 import torch
 
+from src.tasks.mono_scene_fm.features.inputs import Row
 from src.tasks.mono_scene_fm.selfcorrect import objective, run
 from src.tasks.mono_scene_fm.selfcorrect.config import NAME
 from src.tasks.mono_scene_fm.selfcorrect.data import FLIPPED
@@ -28,6 +30,7 @@ from src.tasks.mono_scene_fm.training import saving
 from src.tasks.mono_scene_fm.training.data import Dataset
 from src.tasks.mono_scene_fm.training.recovery import Stopped, StoppingStore
 from src.tasks.mono_scene_fm.training.saving import LAST, LOG, RECOVERY, Saver
+from src.tasks.mono_scene_fm.training.snapshot import Watched, failures
 from src.utils.artifact_store import LocalArtifactStore
 from tests.support.tasks.mono_scene_fm.rally import EveryClip
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
@@ -412,6 +415,26 @@ def test_a_checkpoint_written_late_holds_the_update_that_it_names(
     for key, state in expected.items():
         assert state.keys() == found[key].keys()
         assert [k for k in state if not equal(state[k], found[key][k])] == [], key
+
+
+def test_the_check_of_the_checkpoints_changes_no_run(tmp_path):
+    data = dataset()
+    found: list[Row] = []
+    watching = partial(Watched, found=found)
+
+    def runs(root, **kwargs):
+        store = LocalArtifactStore(tmp_path / root)
+        return train(pair(), data, store, "commit", CPU, **kwargs)
+
+    runs("plain")
+    runs("watched", saving=watching)
+    assert [row["update"] for row in found] == [5, 10] and failures(found, 2) == []
+    for name in (E, A):
+        plain, watched = (tmp_path / root / name for root in ("plain", "watched"))
+        for file in (LAST, *RECOVERY):
+            states = (torch.load(d / file, weights_only=True) for d in (plain, watched))
+            assert equal(*states)
+        assert without_times(log(plain)) == without_times(log(watched))
 
 
 def test_only_the_same_run_goes_on(tmp_path):

@@ -79,6 +79,7 @@ from ..training.recovery import (
 )
 from ..training.runner import weights_finite
 from ..training.saving import LAST
+from ..training.snapshot import Watched, failures
 from ..training.usage import watch
 from .config import (
     CONDITIONS,
@@ -124,6 +125,7 @@ ANOTHER_CONDITION = 3 * GB  # the copy of its checkpoint, and its modules
 # it stops, and the one that goes on from there. The training has two on the way, the last
 # one, and that of Drive from which it goes on.
 CHECKPOINTS = 4
+SAVING_RUNS = 3  # of the check: the two whole ones, and the one that it stops
 BACKENDS = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]
 SUMMARY = "summary.json"
 PEAKS = "peak_allocated", "peak_reserved"
@@ -408,10 +410,14 @@ def recover(
     device: torch.device,
     directory: Path,
 ) -> Row:
-    """``check_recovery`` chooses among the views as they are. Each comes twice then."""
+    """``check_recovery`` chooses among the views as they are. Each comes twice then.
+
+    Three of its runs save a checkpoint on the way. It must hold its own update.
+    """
     count = len(data.train) // 2
     mirrored = {e.name: e for e in data.train[count:]}
     changes = short_settings()
+    checkpoints: list[Row] = []
 
     def short(
         _: Config,
@@ -430,7 +436,8 @@ def recover(
             )
             for i, c in enumerate(conditions)
         ]
-        train(shortened, replace(chosen, train=both), store, commit, device)
+        saving = functools.partial(Watched, found=checkpoints)
+        train(shortened, replace(chosen, train=both), store, commit, device, saving)
 
     subject = Subject(
         short,
@@ -443,7 +450,9 @@ def recover(
     )
     data = replace(data, train=data.train[:count])
     cfg = leading([c.cfg for c in conditions])
-    return check_recovery(cfg, data, device, directory, subject)
+    found = check_recovery(cfg, data, device, directory, subject)
+    reasons = [*found["failures"], *failures(checkpoints, SAVING_RUNS)]
+    return found | dict(failed=bool(reasons), failures=reasons, checkpoints=checkpoints)
 
 
 def kind(training: str) -> Kind:
