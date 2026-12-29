@@ -104,7 +104,10 @@ python -m src.tasks.mono_scene_fm.selfcorrect.movies --tables OUT --run DIR/resu
 
 - `VERSIONS` には `inputs/` と `teacher/` が要る（`inputs/` が別の場所なら `--inputs`）。`FRAMES` は、映像の版の `manifest.json` と `version.json` だけでよい。
 - `--reference` の行を外すと、E035 だけを採点する。E005・E029 は 001 の val の表だけに並ぶ。
-- `tables` は、設定・版・重み・9 通りの視点が 1 つでも違えば止まる。`OUT` には、読むための `tables.md`、全部の値の `tables.json`、視点ごとの `views.json` ができる。
+- `tables` は、設定・版・重み・9 通りの視点が 1 つでも違えば止まる。`OUT` には、読むための `tables.md`、全部の値の `tables.json`、視点ごとの `views.json` ができる。`tables.md` にない値の場所は、その「ほかの値の場所」に書いてある。
+- 評価のジョブも GPU で同じ予測を採点している。`tables` は 6 つの指標を 2 つの試合・9 通りの全部で比べ、相対で 1e-5 を超えて違えば何も書かずに止まる。結果は `tables.json` の `job`。
+- カメラの後ろに出た予測の点は、画像の上に位置がないので px と震えに入らない。数と割合を表の下に書き、1 つでもあれば、px が実際より良く見えると注を付ける。
+- `OUT` や `MOVIES` が既にある時は、同じ予測・教師・採点のコードで作ったものなら、そのまま使う。違えば、何が違うかを言って止まる。
 - 動画にする視点は `tables` が決める。選び方は [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#動画で見る視点)。`movies` は、採点した予測と同じファイルか、映像の画素がモデルの見たものと同じかを確かめてから描く。
 - 通し確認の予測は `--smoke` を付けた時だけ読み、結果にそう書く。付けなければ拒否する。
 

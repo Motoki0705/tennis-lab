@@ -29,7 +29,7 @@ from .config import NAME, SMOKE
 from .data import Views
 from .scope import scope_of
 from .summary import SHOWN, grid, shown
-from .tables import read_runs
+from .tables import finished, read_runs
 
 
 def chosen(result: Row) -> dict[str, list[Row]]:
@@ -103,21 +103,21 @@ def main() -> None:
         file_sha256(path) != scored[file] for file, path in predictions.items()
     ):
         raise ValueError(f"{args.tables}: not the tables of this run")
+    identity = dict(
+        smoke=result["smoke"],
+        run=run.source,
+        tables_sha256=file_sha256(args.tables / "tables.json"),
+        views=reasons,
+    )
+    if finished(args.output, "views.json", identity):
+        return
     body, _ = Body.load(args.ckpt, torch.device("cpu"))
     with publish(args.output) as directory:
         for file, path in predictions.items():
             name = file.removesuffix(".npz")
             draw(rows[file], data, videos, path, body, directory / name)
             print(name, flush=True)
-        save_json(
-            dict(
-                smoke=result["smoke"],
-                run=run.source,
-                tables_sha256=file_sha256(args.tables / "tables.json"),
-                views=reasons,
-            ),
-            directory / "views.json",
-        )
+        save_json(identity, directory / "views.json")
         (directory / "index.md").write_text(index(reasons))
 
 

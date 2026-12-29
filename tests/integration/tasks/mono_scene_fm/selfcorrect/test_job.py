@@ -207,6 +207,8 @@ def host(world, tmp_path, monkeypatch):
             shared=lambda: tmp_path,
         ),
         small.allmatch: dict(AllMatchInputs=lambda _: source),
+        # The plan is that of a job. The grids here are tiny, whatever else runs.
+        pinned: dict(ram_available=lambda: pinned.JOB_BYTES),
         scope: dict(
             load=lambda: settings[0],
             OTHERS=(OTHER,),
@@ -450,6 +452,8 @@ def tabulate(host, scored, tmp_path, main):
         assert result["cost"][own][part]["seconds"] == main[part]["seconds"]
         assert len(result["cost"][own][part]["steps"]) == 16
     assert "描いた映像だけ" in result["notes"]["drawing_only"]
+    assert result["job"]["compared"] == 2 * 2 * 6
+    again(score, tmp_path / "tables")
     beside_the_earlier_ones(host, score, result, tmp_path)
     draw_the_views(host, film_them, result, tmp_path)
 
@@ -486,10 +490,30 @@ def tabulate(host, scored, tmp_path, main):
         save_json(json.loads(good) | change, path)
         with pytest.raises(ValueError, match="other settings, versions or weights"):
             score("refused")
+    # The errors of the job, from other predictions than these.
+    doc = json.loads(good)
+    doc["result"][OTHER.name]["match_006"]["errors"]["pelvis_px"] *= 1.001
+    save_json(doc, path)
+    with pytest.raises(ValueError, match="Other errors than those of the job"):
+        score("refused")
+    assert not (tmp_path / "refused").exists()
     path.write_text(good)
     next((scored / OTHER.name).rglob("*.npz")).unlink()
     with pytest.raises(ValueError, match="expected its"):
         score("refused")
+
+
+def again(score, output):
+    """A second call keeps what the same files made, and nothing else."""
+    before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in output.iterdir()}
+    score(output.name)
+    assert before == {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in before}
+    path = output / "tables.json"
+    doc = read(path)
+    save_json(doc | dict(contacts_sha256="0" * 64), path)
+    with pytest.raises(ValueError, match="is there, with other contacts_sha256"):
+        score(output.name)
+    path.write_bytes(before[path][0])
 
 
 def beside_the_earlier_ones(host, score, alone, tmp_path):
@@ -545,6 +569,9 @@ def draw_the_views(host, film_them, result, tmp_path):
     )
     text = (output / "index.md").read_text()
     assert all(name in text for name in named)
+    with host.patch.context() as patch:
+        patch.setattr(movies, "draw", Mock(side_effect=AssertionError("drawn twice")))
+        film_them(tmp_path / "tables", "movies")
 
     # Tables of other predictions, and a video with other pixels.
     path = tmp_path / "tables/tables.json"

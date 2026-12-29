@@ -120,7 +120,7 @@ class Run:
 
 # The stages of a run for one view. Its predictions are fixed before the labels are read.
 Fixed = tuple[Run, dict[str, Motion]]
-More = Callable[[Example, Motion, Motion], Metrics]
+More = Callable[[Example, Motion, Motion], tuple[Metrics, Row]]
 
 
 class References:
@@ -361,7 +361,8 @@ def score_view(
     body: Body,
     more: More | None = None,
 ) -> tuple[list[Row], Row]:
-    """``more`` adds measures. It gets the prediction in the order of the teacher."""
+    """``more`` adds measures, and what else to keep of the view. It gets the prediction
+    in the order of the teacher."""
     if row["split"] != "val":
         raise ValueError("Only views that train nothing are scored")
     table = data.source.read(row)
@@ -374,7 +375,9 @@ def score_view(
             found = measure(e, truth, motion, groups=True)
             ordered = motion.ordered(found["order"])
             if more is not None:
-                found["metrics"] |= more(e, truth, ordered)
+                measures, kept = more(e, truth, ordered)
+                found["metrics"] |= measures
+                found |= kept
             rows.append(
                 dict(
                     teacher_sha256=data.teacher.sha256,
