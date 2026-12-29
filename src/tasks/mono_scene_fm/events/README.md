@@ -61,3 +61,6 @@ $LOOKS keep --lines lines.txt --output "$OUT/judged.jsonl"
 |---|---|---|
 | `tasks.json` | 接触 788 件、打球者 309 件 | `8597a60d80e9672c3359f6ae8307f739798233a46635958763e4caa38488d761` |
 | `judged.jsonl` | 1回目の判定。全部の札 | `f003fa76b9181ef02f6ab027150c29a12d7a5ab96c0a3f5a585e97eff4a081d2` |
+| `judged-2.jsonl` | 2回目の見直し 48 件（1回目で決まらなかった物・幅の広い物・手が不明だった物）。拡大した3視点で読み、理由つき | `d8e8fe3a26394b0b8afa44a249107f867e8bf0c670e6ddf0719d138a6dbf3bb4` |
+
+2回とも決まらなかったのは `T134`（match_001-clip_029、球が画面の外へ出る）だけ。
