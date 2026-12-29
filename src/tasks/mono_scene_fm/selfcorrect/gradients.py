@@ -7,7 +7,9 @@ times in each quarter of the path, beside that of all losses that E035 has. This
 on other views than those the heads have learned from.
 
 The weights that are in the settings change nothing here, and their scales do. ``weights``
-is the rule that E036.md registered before the first measurement.
+in the report follow the rule of ``weights.py``, for the checkpoint that it names. With
+``--reference N`` the checkpoint of update N is measured in the same way, and the report
+has no weights.
 
 The reach loss can move the ball to the hand or the hand to the ball. The table also has
 its gradient through each of the two outputs alone. No weight depends on these rows.
@@ -29,7 +31,6 @@ from pathlib import Path
 from statistics import median
 from typing import NamedTuple
 
-import numpy as np
 import torch
 from torch import Tensor, nn
 
@@ -53,42 +54,12 @@ from .objective import losses
 from .physics import event_losses
 from .run import saved_statistics
 from .schedule import Draw
+from .weights import NEEDS, STEP, at_limit, ratio, weights
 
 QUARTERS = 4
 HEAD_TIMES = 8  # per view, for the heads to learn from
-# These count ``s`` in the objective, see ``objective.contact_terms``.
-LATE = (
-    *("reach", "reach_by_ball", "reach_by_player"),
-    *("velocity", "dynamics", "bounce", "contact", "floor"),
-)
-# A loss without any of these targets is zero, and no view of its row in the table.
-NEEDS = dict(
-    heatmap=("heat_times",),
-    tte=("tte_times",),
-    hitter=("hitters", "hitter_sides"),
-    reach=("reaches",),
-    velocity=("moves",),
-    dynamics=("bends",),
-    bounce=("bounces_from_both_sides",),
-    contact=("contacts",),
-    floor=("play_times",),
-)
 # The outputs behind the reach loss: the ball, and all that places the wrist.
 REACH_BY = dict(reach_by_ball=("ball",), reach_by_player=("players", "static"))
-
-# The rule for the weights. The losses of a group share this ratio to the gradient of the
-# losses of E035 equally, and none has more than ``MOST`` where it is active.
-GROUPS = (
-    ("heatmap", "tte", "hitter", "reach"),
-    ("velocity", "dynamics", "bounce", "contact", "floor"),
-)
-SHARE, MOST = 0.2, 0.3
-FEWEST = 0.05  # of the rows. With less of them, their largest ratio alone counts
-# No weight is larger, however small the ratio is. A run begins with fresh heads, which
-# lose about 1 in each of these, and here they have learned: what they get right pulls at
-# nothing. The other limit has no statistics behind it.
-LIMITS = {name: 2.0 if name in ("heatmap", "tte", "hitter") else 10.0 for name in NEEDS}
-STEP = 25_000  # of the checkpoint, registered with the rule
 
 
 class Viewed(NamedTuple):
@@ -251,54 +222,6 @@ def measure(
     return rows
 
 
-def ratio(row: Row, name: str) -> float:
-    """The gradient of a loss as it counts, over that of the losses of E035."""
-    norm: float = row["terms"][name]["norm"] / row["e035"]["norm"]
-    return norm * (row["s"] if name in LATE else 1.0)
-
-
-def weights(rows: Sequence[Row]) -> dict[str, Row]:
-    """A loss is active in a row if it has targets there and its gradient is not zero.
-
-    One that is active in too few rows for its median keeps weight 1, or less if that is
-    more than ``MOST`` in one of them. ``reached`` is the ratio over all rows that the
-    weight gives, beside its ``target``.
-    """
-    found: dict[str, Row] = {}
-    for group in GROUPS:
-        for name in group:
-            here = [ratio(r, name) for r in rows if name in r["terms"]]
-            active = [x for x in here if x > 0]
-            row: Row = dict(rows=len(rows), active=len(active), at_limit=False)
-            weight = 1.0
-            if active and len(active) >= FEWEST * len(rows):
-                usual, high = median(active), float(np.quantile(active, 0.95))
-                target, part = SHARE / len(group), len(active) / len(rows)
-                even = target / (part * usual)
-                weight = min(even, MOST / high)
-                row |= dict(median=usual, high=high, capped=weight < even)
-                row["at_limit"] = weight > LIMITS[name]
-                weight = min(weight, LIMITS[name])
-                row |= dict(target=target, reached=weight * part * usual)
-            elif active:
-                weight = min(1.0, MOST / max(active))
-                row |= dict(high=max(active), capped=weight < 1)
-            found[name] = row | dict(weight=float(f"{weight:.2g}"))
-    # In the settings the time until a contact counts within the event loss.
-    share = found["tte"]["weight"] / found["heatmap"]["weight"]
-    found["tte"]["within_event"] = float(f"{share:.2g}")
-    return found
-
-
-def at_limit(found: dict[str, Row]) -> list[str]:
-    return [
-        f"{name}: {row['weight']:g} is the largest weight that it may have. It reaches a "
-        f"ratio of {row['reached']:.2g} over all rows, and not its {row['target']:g}"
-        for name, row in found.items()
-        if row["at_limit"]
-    ]
-
-
 def table(rows: Sequence[Row]) -> dict[str, list[Row]]:
     """By loss and quarter. ``ratio`` is the median over the views of its norm over that
     of the losses of E035, and ``counted`` the same after ``w(s)``."""
@@ -348,18 +271,20 @@ def as_text(found: dict[str, list[Row]]) -> str:
 
 
 def from_checkpoint(
-    path: Path, cfg: Config, device: torch.device
-) -> tuple[SceneNetwork, Statistics, int]:
-    """The live weights of a run of E035, with new heads."""
+    path: Path, cfg: Config, device: torch.device, update: int
+) -> tuple[SceneNetwork, Statistics]:
+    """The live weights of a run of E035 after this update, with new heads."""
     saved: Row = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if saved["config"] != load().record():
         raise ValueError(f"{path}: not a checkpoint of {load().name}")
+    if saved["step"] != update:
+        raise ValueError(f"{path}: of update {saved['step']}, not {update}")
     network = SceneNetwork(cfg)
     missing, unknown = network.load_state_dict(saved["model"], strict=False)
     if unknown or not missing or any(not k.startswith("heads.") for k in missing):
         raise ValueError(f"{path}: other weights than expected: {missing}, {unknown}")
     # No dropout: the same views and noise give the same table.
-    return network.eval().to(device), saved_statistics(saved).to(device), saved["step"]
+    return network.eval().to(device), saved_statistics(saved).to(device)
 
 
 def encode(
@@ -417,6 +342,13 @@ def chosen_table(cfg: Config) -> str | None:
     return chosen
 
 
+def update_of(reference: int | None) -> int:
+    """The rule is for one update. What another one gives must not be taken for it."""
+    if reference == STEP:
+        raise ValueError(f"The weights come from update {STEP}: it is no reference")
+    return STEP if reference is None else reference
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True, help="has teacher/")
@@ -432,6 +364,9 @@ def main() -> None:
     parser.add_argument("--ckpt", type=Path, default=Path("ckpt"))
     parser.add_argument("--head-updates", type=int, default=3000)
     parser.add_argument("--device", default="cuda")
+    parser.add_argument(
+        "--reference", type=int, help="the update of another checkpoint, for no weights"
+    )
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     source = AllMatchInputs(args.inputs or args.root / "inputs", args.videos)
@@ -442,6 +377,7 @@ def main() -> None:
     needed = "checkpoint", "events", "videos", "encoder", "cache", "output"
     if missing := [name for name in needed if getattr(args, name) is None]:
         parser.error(f"all but --list need {', '.join(missing)}")
+    update, reference = update_of(args.reference), args.reference is not None
 
     device, cfg = torch.device(args.device), load(CONDITIONS["e036-e"])
     digest, chosen = file_sha256(args.events), chosen_table(cfg)
@@ -462,23 +398,22 @@ def main() -> None:
     )
 
     torch.manual_seed(cfg.seed)
-    network, stats, step = from_checkpoint(args.checkpoint, cfg, device)
-    if step != STEP:
-        raise ValueError(f"The checkpoint is of update {step}, not {STEP}")
+    network, stats = from_checkpoint(args.checkpoint, cfg, device, update)
     fk = LimbFK(args.ckpt).to(device)
     rng = torch.Generator(device=device).manual_seed(cfg.seed)
     learned = learn_heads(network, fk, stats, of_heads, args.head_updates, rng)
     print(json.dumps(dict(heads=learned)), flush=True)
     found = measure(network, fk, stats, measured, rng)
-    report = dict(
+    report: Row = dict(
         checkpoint_sha256=file_sha256(args.checkpoint),
-        step=step,
+        step=update,
         config=cfg.record(),
         events_sha256=digest,
         events_sha256_in_settings=chosen,
         heads=learned,
         table=table(found),
-        weights=weights(found),
+        reference=reference,
+        **({} if reference else dict(weights=weights(found))),
         rows=found,
         peak_allocated=torch.cuda.max_memory_allocated()
         if args.device == "cuda"
@@ -486,6 +421,9 @@ def main() -> None:
     )
     save_json(report, args.output)
     print(as_text(report["table"]))
+    if reference:
+        print(f"For reference: update {update} gives no weights")
+        return
     print(json.dumps(report["weights"], indent=1))
     print("\n".join(at_limit(report["weights"])))
 

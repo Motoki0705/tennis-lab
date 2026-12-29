@@ -28,6 +28,8 @@
 | [summary.py](summary.py) | 採点の結果を、人が比べる表（`tables.md`）にする |
 | [movies.py](movies.py) | 採点が選んだ視点の動画。元の映像の上と、3D のコート。CPU だけ |
 | [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
+| [start.py](start.py) | 無学習のネットワークでの、接触と飛行の各損失。CPU だけ |
+| [weights.py](weights.py) | 上の 2 つの結果から、損失の重みを決める規則 |
 | [timing.py](timing.py) | 1 更新の部分ごとの時間と最大メモリ、`torch.compile` の有無 |
 
 描画と再エンコードは [redraw](../redraw/README.md)。データ・統計・損失の部品・教師は、これまでの
@@ -89,16 +91,25 @@ N は組、F は時刻、P はいる選手（2 か 4 人）。
 （`targets`）が残る。`reach_m` は手首と球の距離で、`targets.reaches` が 0 の行では意味がない。
 生成では、最後の歩で言ったことを `events/視点.npz`（`logits`・`until`・`hitter`）に残すだけで、3D には戻さない。
 
-重みを決める前に、E035 の途中の checkpoint から、損失ごとの勾配の大きさを測る。
+重みは、E035 の途中の checkpoint から測った損失ごとの勾配の大きさと、無学習での損失から決める。
 
 ```bash
 python -m src.tasks.mono_scene_fm.selfcorrect.gradients --root ROOT --list   # 要る映像
 python -m src.tasks.mono_scene_fm.selfcorrect.gradients --root ROOT --videos VIDEOS --events events.json \
     --checkpoint resume-N.ckpt --encoder ENCODERS --cache FEATURES --output gradients.json
+# 同じ測定を 5,000 更新の checkpoint で。ほかに --reference 5000 を足す
+python -m src.tasks.mono_scene_fm.selfcorrect.start --root ROOT --events events.json \
+    --checkpoint resume-N.ckpt --output start.json                            # CPU、統計だけを読む
+python -m src.tasks.mono_scene_fm.selfcorrect.weights --measured gradients.json --start start.json \
+    --early reference-5000.json --output weights.json
 ```
 
+`gradients` は、規則が決めた更新数（25,000）の checkpoint だけを受け付ける。`--reference N` を付けた時だけ N 更新のものを測り、
+結果に `reference: true` と書いて、重みは出さない。`weights` は、3 つの結果の設定・接触の表・視点・時刻がそろわなければ止まる。
+床の重みだけが、無学習での損失と 5,000 更新での比にもよる。
+
 `ratio` は、同じ視点・同じ時刻での、E035 の全損失の勾配ノルムに対する比の中央値。括弧の中は `s` を掛けた後。設定の重みは掛けていない。
-`weights` は、[登録した規則](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md#λ-の規則)で決まる重み。
+`gradients.json` の `weights` は、[登録した規則](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md#λ-の規則)で決まる重み。
 `reach_by_ball` と `reach_by_player` は、手の届く距離の損失が球の出力だけ、選手の出力（位置・姿勢・体型）だけを通って共有の重みに作る勾配で、重みの計算には使わない。
 `--events` の SHA-256 が設定の `table_sha256` と違えば止まる。設定が空の時は、そう書いて続ける。
 

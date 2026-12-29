@@ -9,11 +9,9 @@ import torch
 from src.tasks.mono_scene_fm.selfcorrect import gradients, objective
 from src.tasks.mono_scene_fm.selfcorrect.config import CONDITIONS, NAME, load
 from src.tasks.mono_scene_fm.selfcorrect.gradients import (
-    NEEDS,
     REACH_BY,
     Viewed,
     as_text,
-    at_limit,
     choose,
     draw_at,
     from_checkpoint,
@@ -21,10 +19,11 @@ from src.tasks.mono_scene_fm.selfcorrect.gradients import (
     nothing_is_drawn,
     pulls,
     table,
-    weights,
+    update_of,
 )
 from src.tasks.mono_scene_fm.selfcorrect.network import SceneNetwork
 from src.tasks.mono_scene_fm.selfcorrect.physics import AtContacts, reach_loss
+from src.tasks.mono_scene_fm.selfcorrect.weights import NEEDS, STEP
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from tests.support.tasks.mono_scene_fm.rally import EveryClip
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
@@ -176,68 +175,6 @@ def test_the_table_compares_with_the_losses_of_e035_in_each_view():
     assert as_text(found).count("\n") == len(NEEDS) + len(REACH_BY) + 2
 
 
-def test_the_weights_follow_the_registered_rule():
-    """0.05 for each loss of the contacts and 0.04 for each of the flight, on average over
-    all rows, and at most 0.3 in nearly all rows where a loss is active."""
-
-    def row(s: float, **norms: float) -> dict:
-        terms = {name: dict(loss=1.0, norm=norm) for name, norm in norms.items()}
-        return dict(quarter=0, s=s, e035=dict(loss=1.0, norm=2.0), terms=terms)
-
-    usual = dict(heatmap=0.2, tte=0.4, hitter=1.0, velocity=1.0, dynamics=4.0)
-    rows = [row(0.5, **usual, reach=0.0, floor=0.0) for _ in range(90)]
-    rows += [row(0.5, **usual, reach=0.8, bounce=2.0) for _ in range(8)]
-    rows += [row(0.5, **usual, floor=5.0) for _ in range(2)]
-    found = weights(rows)
-    assert found.keys() == NEEDS.keys()
-    # The norm is half as large beside that of E035, and what counts ``s`` a quarter.
-    assert found["heatmap"]["weight"] == 0.5 and found["hitter"]["weight"] == 0.1
-    assert found["tte"]["weight"] == 0.25 and found["tte"]["within_event"] == 0.5
-    assert found["velocity"]["weight"] == 0.16 and found["dynamics"]["weight"] == 0.04
-    # Active in 8 of 100: 0.05 / (0.08 * 0.2) is 3.1, and 0.2 times that is too much.
-    assert found["reach"]["active"] == 8 and found["reach"]["capped"]
-    assert found["reach"]["weight"] == 1.5
-    assert found["bounce"]["weight"] == 0.6
-    # Too rare for a median: at most 1, and at most 0.3 in the hardest of these rows.
-    assert found["floor"] == dict(
-        rows=100, active=2, at_limit=False, high=1.25, capped=True, weight=0.24
-    )
-    assert found["contact"] == dict(rows=100, active=0, at_limit=False, weight=1.0)
-    assert not at_limit(found)
-    # What was asked for, and what an upper bound left of it.
-    assert found["hitter"]["reached"] == pytest.approx(0.05)
-    assert found["bounce"]["target"] == pytest.approx(0.04)
-    assert found["bounce"]["reached"] == pytest.approx(0.6 * 0.08 * 0.5)
-    for r in rows[-2:]:
-        r["terms"]["floor"]["norm"] = 0.4
-    assert weights(rows)["floor"]["weight"] == 1.0
-    # One outlier does not decide, and a tail does.
-    rows[0]["terms"]["velocity"]["norm"] = 1000.0
-    assert weights(rows)["velocity"]["weight"] == 0.16
-    for r in rows[:6]:
-        r["terms"]["velocity"]["norm"] = 1000.0
-    assert weights(rows)["velocity"]["weight"] == 0.0012
-
-
-def test_what_pulls_at_nothing_gets_no_weight_without_limit():
-    """As heads that have learned to be right, beside the fresh ones of a run."""
-
-    def row(**norms: float) -> dict:
-        terms = {name: dict(loss=1.0, norm=norm) for name, norm in norms.items()}
-        return dict(quarter=0, s=1.0, e035=dict(loss=1.0, norm=1.0), terms=terms)
-
-    small = dict(heatmap=0.02, tte=1e-3, hitter=1e-7, reach=1e-4, velocity=0.005)
-    found = weights([row(**small)] * 20)
-    limited = {name for name, r in found.items() if r["at_limit"]}
-    assert limited == {"heatmap", "tte", "hitter", "reach"}
-    assert [found[n]["weight"] for n in small] == [2, 2, 2, 10, 8]
-    assert found["tte"]["within_event"] == 1
-    assert found["hitter"]["reached"] == pytest.approx(2e-7)
-    lines = at_limit(found)
-    assert len(lines) == 4 and lines[2].startswith("hitter: 2 is the largest weight")
-    assert "2e-07 over all rows, and not its 0.05" in lines[2]
-
-
 def test_the_table_has_to_be_that_of_the_settings(tmp_path, monkeypatch, capsys):
     """Before any video is read. Without one in the settings, the report says so."""
     path = tmp_path / "events.json"
@@ -268,6 +205,12 @@ def test_the_table_has_to_be_that_of_the_settings(tmp_path, monkeypatch, capsys)
         assert opened.called == (error is InterruptedError)
 
 
+def test_the_update_of_the_weights_is_no_reference():
+    assert update_of(None) == STEP
+    with pytest.raises(ValueError, match="it is no reference"):
+        update_of(STEP)
+
+
 def test_it_goes_on_from_a_checkpoint_of_e035_with_new_heads(tmp_path):
     torch.manual_seed(1)
     saved, stats = awake(SceneNetwork(tiny(NAME))), statistics_of(example())
@@ -280,15 +223,17 @@ def test_it_goes_on_from_a_checkpoint_of_e035_with_new_heads(tmp_path):
     )
     path = tmp_path / "resume-5000.ckpt"
     torch.save(doc, path)
-    network, found, step = from_checkpoint(path, tiny(E), CPU)
-    assert step == 5000 and found.mean.players.equal(stats.mean.players)
+    with pytest.raises(ValueError, match="of update 5000, not 25000"):
+        from_checkpoint(path, tiny(E), CPU, update_of(None))
+    network, found = from_checkpoint(path, tiny(E), CPU, update_of(5000))
+    assert found.mean.players.equal(stats.mean.players)
     state = network.state_dict()
     assert all(state[k].equal(v) for k, v in saved.state_dict().items())
     assert network.heads is not None and not network.training
     torch.save(doc | dict(config=load().record() | dict(seed=1)), path)
     with pytest.raises(ValueError, match="not a checkpoint of e035-selfcorrect"):
-        from_checkpoint(path, tiny(E), CPU)
+        from_checkpoint(path, tiny(E), CPU, 5000)
     del doc["model"]["ball_out.weight"]
     torch.save(doc, path)
     with pytest.raises(ValueError, match="other weights than expected"):
-        from_checkpoint(path, tiny(E), CPU)
+        from_checkpoint(path, tiny(E), CPU, 5000)
