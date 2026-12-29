@@ -603,7 +603,8 @@ def test_the_trial_goes_the_whole_way_with_few_views_and_leaves_no_weights(
     found = score("trial", "--smoke")
     assert found["smoke"] and found["main"] == name
     assert found["sets"]["match_006"]["views"] == 2
-    assert "どの数値にも意味はない" in (tmp_path / "trial/tables.md").read_text()
+    before_any_table = (tmp_path / "trial/tables.md").read_text().split("## ")[0]
+    assert "どの数値にも意味はない" in before_any_table
     with pytest.raises(ValueError, match="expected|other settings"):
         score("refused")
 
