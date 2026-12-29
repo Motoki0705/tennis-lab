@@ -136,6 +136,35 @@ def test_every_item_that_differs_is_named(
     assert reason.endswith(", ...)") == (len(different) > 3)
 
 
+def test_a_copy_that_arrives_late_is_found_although_the_file_is_right(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As one from a GPU that nobody has waited for. The run writes it at once."""
+    kept: list[Any] = []
+    write = saving.Saver._write
+
+    def empty(states: Any) -> Any:
+        monkeypatch.setattr(saving, "copied", copied)
+        kept.append(copied(states))
+        result = copied(states)
+        result[0]["model"]["w"].zero_()
+        return result
+
+    def arrived(self: Any, states: Any, *, last: bool) -> list[Path]:
+        states[0]["model"]["w"].copy_(kept[0][0]["model"]["w"])
+        files: list[Path] = write(self, states, last=last)
+        return files
+
+    monkeypatch.setattr(saving, "copied", empty)
+    monkeypatch.setattr(saving.Saver, "_write", arrived)
+    runs = Runs(tmp_path)
+    (row,) = runs.go("update", "save", *["update"] * BEHIND)
+    (file,) = (tmp_path / "a").rglob("*.ckpt")
+    right = torch.load(file, weights_only=True)["model"]["w"]
+    assert torch.equal(right, torch.arange(4.0) + 1)
+    assert row["different"] == ["a: model.w"]
+
+
 def test_the_last_checkpoint_is_written_as_ever(tmp_path: Path) -> None:
     runs = Runs(tmp_path)
     with runs.saver:

@@ -138,13 +138,18 @@ def inside(options: argparse.Namespace) -> int:
             run.train([run.Condition(cfg, parts)], data, store, "none", device, watched)
 
     else:
-        # There, ``Saver.save`` takes the state itself and not a list of one.
-        save = saving.Saver.save
-        saving.Saver.save = lambda self, states, *, last: save(self, *states, last=last)
+        # There, the ``Saver`` takes the state itself and not a list of one.
+        base: Any = saving.Saver
+        save, write = base.save, base._write
+        base.save = lambda self, states, *, last: save(self, *states, last=last)
+        base._write = lambda self, states, *, last: write(self, *states, last=last)
 
         class Watched(snapshot.Watched):
             def save(self, state: Any, *, last: bool) -> None:
                 super().save([state], last=last)
+
+            def _write(self, state: Any, *, last: bool) -> list[Path]:
+                return super()._write([state], last=last)
 
         def train(store: Any, found: list[dict[str, Any]]) -> None:
             run.Saver = partial(Watched, found=found)

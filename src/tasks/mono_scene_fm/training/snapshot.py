@@ -2,8 +2,9 @@
 
 For the check before a training, on the GPU of the run. ``Watched`` takes the place of the
 ``Saver`` there. It takes the state by itself while nothing runs, and lets the ``Saver``
-do its work. The file is written only after some more updates, which change the tensors of
-the run in place. Then everything in it must be what was there before them, bit for bit.
+do its work. What that would write must be the same at once, bit for bit: a copy may not
+have arrived yet. But the file is written only after some more updates, which change the
+tensors of the run in place. So everything in it must still be what was there before them.
 """
 
 from __future__ import annotations
@@ -59,6 +60,7 @@ class Watch:
         self.runs = [state["config"]["name"] for state in states]
         self.live = self._items(states)  # they change with the updates
         self.kept = {name: bits(value) for name, value in self.live.items()}
+        self.tensors = sum(isinstance(value, Tensor) for value in self.live.values())
         rest()
         self.updates = 0  # made since then
         self.changed = 0  # tensors, by these updates
@@ -87,22 +89,26 @@ class Watch:
             self.live = {}
             self.go.set()
 
-    def compared(self, updates: int, files: Sequence[Path]) -> Row:
+    def differing(self, states: Sequence[Row]) -> set[str]:
+        found = {name: bits(value) for name, value in self._items(states).items()}
+        names = self.kept | found
+        return {name for name in names if self.kept.get(name) != found.get(name)}
+
+    def compared(self, updates: int, early: set[str], files: Sequence[Path]) -> Row:
+        """``early`` are those that differed before the updates."""
         states = [
             torch.load(file, map_location="cpu", weights_only=True, mmap=True)
             for file in files
         ]
-        items = self._items(states)
-        found = {name: bits(value) for name, value in items.items()}
-        names = list(self.kept | found)
+        different = early | self.differing(states)
         return dict(
             runs=self.runs,
             update=self.update,
             updates_before_the_write=updates,
             tensors_changed_by_them=self.changed,
-            items=len(names),
-            tensors=sum(isinstance(value, Tensor) for value in items.values()),
-            different=[n for n in names if self.kept.get(n) != found.get(n)],
+            items=len(self.kept),
+            tensors=self.tensors,
+            different=sorted(different),
         )
 
 
@@ -143,12 +149,13 @@ class Watched(Saver):
         if watch is None:
             files = super()._write(states, last=last)
             return files
+        early = watch.differing(states)
         if not watch.go.wait(WAIT_SECONDS):
             raise TimeoutError(f"No {BEHIND} updates in {WAIT_SECONDS:g} s")
         updates = watch.updates
         files = super()._write(states, last=last)
         checkpoints = [file for file in files if file.suffix == LAST.suffix]
-        self.found.append(watch.compared(updates, checkpoints))
+        self.found.append(watch.compared(updates, early, checkpoints))
         return files
 
 

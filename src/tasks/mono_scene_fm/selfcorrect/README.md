@@ -138,8 +138,8 @@ A・D・E も B と同じ書き方。`main` は 16 歩・4 歩ごとの描画だ
 Drive に送れなければ `checkpoint_not_sent` と `summary.json` の `result.checkpoints_not_sent` に理由が残る。
 
 **途中の保存に後の更新の値が混ざらないことは、学習の前の検査が本番の GPU で確かめる**（[snapshot.py](../training/snapshot.py)）。
-再開の検査で流す短い学習のうち、途中で保存する 3 つを使う。GPU を止めて取った写しと、3 更新以上進めてから書いたファイルを、
-重み・最適化・EMA・乱数の全項目でビット比較し、1 つでも違えば学習を始めない。`check.json` の `recovery.checkpoints` に、比べた項目の数
+再開の検査で流す短い学習のうち、途中で保存する 3 つを使う。GPU を止めて取った値と、`Saver` の写し（取った直後）、3 更新以上
+進めてから書いたファイルを、重み・最適化・EMA・乱数の全項目でビット比較し、1 つでも違えば学習を始めない。`check.json` の `recovery.checkpoints` に、比べた項目の数
 （`items`）、書くまでに進んだ更新の数（`updates_before_the_write`）、その間に変わったテンソルの数（`tensors_changed_by_them`）、
 違った項目の名前（`different`）が残る。更新が進まなかった時と、どのテンソルも変わらなかった時は、確かめていないので合格にしない。
 手元の GPU では、任意の commit の保存を[同じように比べられる](../../../../tests/benchmarks/README.md#途中の保存の写し)。
