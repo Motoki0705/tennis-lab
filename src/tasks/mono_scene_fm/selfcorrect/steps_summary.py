@@ -21,6 +21,7 @@ from ..features.inputs import Row
 from . import rise
 from .score import SHOWN
 from .steps import (
+    ACROSS,
     COUNT,
     DRAWN,
     ERRORS,
@@ -33,6 +34,8 @@ from .steps import (
     NATURAL,
     ON_THE_WAY,
     ONE,
+    SHAPE,
+    SIGHT,
     Reader,
     Steps,
     of_view,
@@ -90,9 +93,13 @@ def require(views: Sequence[Row], jobs: Mapping[str, Steps]) -> Row:
     """What has to come out the same. ``jobs`` has what each job itself measured."""
     drawn = DRAWN[0]
 
-    def same(places: Callable[[Row], Iterable[Row]], what: str) -> Row:
+    def same(
+        places: Callable[[Row], Iterable[Row]],
+        what: str,
+        limits: Mapping[str, float] = LIMITS,
+    ) -> Row:
         found = [dict(view=v["file"], **gap) for v in views for gap in places(v)]
-        return require_same(found, what)
+        return require_same(found, what, limits)
 
     wrong, largest, compared = [], 0.0, 0
     for name, parts in jobs.items():
@@ -118,8 +125,11 @@ def require(views: Sequence[Row], jobs: Mapping[str, Steps]) -> Row:
                         wrong.append((name, part, i + 1, key, a, b))
     if wrong or not compared:
         raise ValueError(f"Other errors than those of the job: {wrong}")
+    # The one step was made by the evaluation, and all the others by the later jobs.
+    one = same(lambda v: v["first"], f"Step 1 and {ONE.name}", ACROSS)
+    one["same_bits"] = all(gap["same_bits"] for v in views for gap in v["first"])
     return dict(
-        one_step=same(lambda v: v["first"], f"Step 1 and {ONE.name}"),
+        one_step=one,
         before_any_drawing=same(lambda v: v["apart"][:drawn], f"Steps 1 to {drawn}"),
         last_step=same(lambda v: v["last"], "The last step and the scene"),
         job=dict(limit=AGREE, compared=compared, largest=largest),
@@ -362,9 +372,8 @@ NOTES = (
     "同じ関数と定数で測る。",
     "「動き」は、隣の歩の推定との距離。「減った誤差」は、その歩で誤差が減った量で、正なら教師に近づいた。",
     f"余弦は、{100 * FAR:g} cm 以上動いた時刻だけで出す。1 なら教師の方へ、−1 なら反対へ動いた。"
-    "奥行きの余弦は時刻ごとに +1 か −1。",
-    "奥行きは、カメラの中心から教師の位置への視線の向き。直交は、それを除いた残り。"
-    "奥行きの方へ動いても、画像の上の位置は変わらない。",
+    "視線方向の余弦は時刻ごとに +1 か −1。",
+    SIGHT,
     "選手の並びは、歩ごとに教師に合わせる。並びが替わった歩では、選手の動きにその分も入る。",
     "「Geometry だけ」の 5・9・13 歩は、変位が 0 で描いた映像がない。この組は学習に出ないので、"
     "5・9・13 歩の差には、この不慣れの分も入りうる。",
@@ -372,25 +381,40 @@ NOTES = (
 )
 
 
+def gaps(found: Row) -> str:
+    """The largest ones that ``require_same`` has found, and where."""
+    text: str = "、".join(
+        f"{ERRORS[k].title} {found['largest'][k]:.2g} {ERRORS[k].unit}"
+        f"（{found['largest_in'][k].removesuffix('.npz')}、上限 {limit:g}）"
+        for k, limit in found["limits"].items()
+    )
+    return text
+
+
+def across_jobs(found: Row) -> str:
+    """What the two jobs made of the same generation."""
+    if found["same_bits"]:
+        return "ビット単位で同じ。"
+    return (
+        f"**ビット単位では同じでない。** 視点の平均の違いの最大は {gaps(found)}。"
+        "許す差の中なので、続けた。"
+    )
+
+
 def markdown(result: Row, labels: Mapping[str, str]) -> str:
     checks = result["checks"]
-
-    def gaps(found: Row) -> str:
-        return "、".join(
-            f"{ERRORS[k].title} {found['largest'][k]:.2g} {ERRORS[k].unit}"
-            f"（上限 {limit:g}）"
-            for k, limit in LIMITS.items()
-        )
 
     text = [
         "# 歩ごとの推定: いつから良いか、歩を重ねると何が良くなるか",
         "",
         "値はクリップの平均で、[ ] は 95% 区間。2 つの試合は合わせて平均しない。",
         "歩ごとの全部の値（視点ごと、区間つき）は `steps.json`。",
+        "主も「Geometry だけ」も、描き直しだけを外すジョブの中の生成。主の値として報告するのは、"
+        "先の評価のジョブの値（`visual.md`）。",
         "",
         "同じはずの値の確かめ（差の最大）:",
         "",
-        f"- 1 歩目の推定と、1 歩だけの生成: {gaps(checks['one_step'])}。",
+        f"- 1 歩目の推定と、先の評価のジョブの 1 歩だけの生成: {across_jobs(checks['one_step'])}",
         f"- {DRAWN[0]} 歩目までの、主と「Geometry だけ」: "
         f"{gaps(checks['before_any_drawing'])}。",
         f"- 最後の歩の推定と、採点した予測: {gaps(checks['last_step'])}。",
@@ -411,7 +435,8 @@ def section(title: str, found: Row, labels: Mapping[str, str]) -> list[str]:
         return text
 
     def mean(value: Row, key: str) -> str:
-        return plain(value[key]["mean"], MEASURES[key].digits)
+        text: str = plain(value[key]["mean"], MEASURES[key].digits)
+        return text
 
     text = [
         f"## {title}",
@@ -437,7 +462,9 @@ def section(title: str, found: Row, labels: Mapping[str, str]) -> list[str]:
         rows = []
         for key in ESTIMATES:
             gap, base = found["first_to_last"][name][key], last[key]["mean"]
-            share = plain(100 * gap["mean"] / base, 1, "+") + "%" if base else ABSENT
+            share = ABSENT
+            if base and key != SHAPE:
+                share = plain(100 * gap["mean"] / base, 1, "+") + "%"
             teacher = found["teacher"].get(key)
             rows.append(
                 [
