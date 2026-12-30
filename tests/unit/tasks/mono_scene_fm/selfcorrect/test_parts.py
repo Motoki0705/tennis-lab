@@ -17,6 +17,7 @@ from src.tasks.mono_scene_fm.selfcorrect import job
 from src.tasks.mono_scene_fm.selfcorrect.geometry import Camera, PhysicalScene
 from src.tasks.mono_scene_fm.training.disk import SharedDisk
 from tests.support.tasks.mono_scene_fm.selfcorrect import CPU
+from tests.support.tasks.mono_scene_fm.vjepa import blocks
 
 DOUBLES, SINGLES = (True, True, True, True), (True, False, True, False)
 FACES = torch.tensor([[0, 1, 2], [0, 2, 3]], dtype=torch.int32)
@@ -50,17 +51,7 @@ class Means(torch.nn.Module):
 
     def __init__(self):
         super().__init__()
-        attention = torch.nn.Module()
-        attention.__dict__.update(  # as the released one is made
-            n_registers=0,
-            has_cls_first=False,
-            interpolate_rope=True,
-            is_causal=False,
-            use_sdpa=True,
-            proj_drop_prob=0.0,
-        )
-        self.blocks = torch.nn.ModuleList([torch.nn.Module()])
-        self.blocks[0].attn = attention
+        self.blocks = blocks(1)
 
     def forward(self, x):
         step = min(2, x.shape[2])

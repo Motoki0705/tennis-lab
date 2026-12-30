@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from src.tasks.mono_scene_fm.features.rotation import SharedAttention
 from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.selfcorrect import job, score
 from src.tasks.mono_scene_fm.selfcorrect.config import load
@@ -24,21 +25,37 @@ from tests.support.tasks.mono_scene_fm.selfcorrect import (
     example,
     statistics_of,
 )
+from tests.support.tasks.mono_scene_fm.vjepa import WIDTH, blocks
 
 VERTICES = 5
 
 
 class Patches(torch.nn.Module):
-    """In place of ViT-B: one layer in FP32, which autocast makes BF16."""
+    """In place of ViT-B: one layer in FP32, which autocast makes BF16, and an attention
+    whose rotations are shared."""
 
     def __init__(self):
         super().__init__()
         self.register_buffer("weight", torch.zeros(768, 3))
+        self.blocks = blocks(1)
+        for module in self.blocks.modules():  # parameters do not move to such a GPU
+            for name, value in list(module.named_parameters(recurse=False)):
+                delattr(module, name)
+                module.register_buffer(name, value.detach())
 
     def forward(self, x):
         step = min(2, x.shape[2])
         grid = torch.nn.functional.avg_pool3d(x, (step, 16, 16))
-        return torch.nn.functional.linear(grid.flatten(2).mT, self.weight)
+        shape = dict(zip(("T", "H_patches", "W_patches"), grid.shape[2:], strict=True))
+        tokens = torch.nn.functional.linear(grid.flatten(2).mT, self.weight)
+        attention = self.blocks[0].attn
+        assert isinstance(attention, SharedAttention)
+        turned, _ = attention(tokens[..., :WIDTH], **shape)
+        sin, cos = attention.rotations.of(
+            attention.released, tuple(shape.values()), turned
+        )
+        assert {(x.device, x.dtype) for x in (sin, cos)} == {(GPU, torch.bfloat16)}
+        return torch.cat((turned, tokens[..., WIDTH:]), dim=-1)
 
 
 class Balls(torch.nn.Module):

@@ -1,7 +1,6 @@
 """The features of V-JEPA may not change by a single bit with ``share_rotations``.
 
-``Released`` is the attention of the released code, for a whole video. The test on the
-real encoder is ``tests/benchmarks/mono_scene_fm_rotation.py``.
+The test on the real encoder is ``tests/benchmarks/mono_scene_fm_rotation.py``.
 """
 
 from __future__ import annotations
@@ -9,82 +8,17 @@ from __future__ import annotations
 import pytest
 import torch
 from torch import Tensor, nn
-from torch.nn import functional
 
 from src.tasks.mono_scene_fm.features.rotation import Rotations, share_rotations
+from tests.support.tasks.mono_scene_fm.vjepa import WIDTH, ReleasedAttention, blocks
 
-HEADS, WIDTH = 2, 32  # 4 channels turn for each axis, and 4 are left
 WHOLE, SINGLE = (4, 3, 5), (1, 3, 5)
-
-
-def turned(x: Tensor, positions: Tensor) -> Tensor:
-    size = x.shape[-1]
-    omega = torch.arange(size // 2, dtype=x.dtype)
-    omega /= size / 2.0
-    omega = 1.0 / 10000**omega
-    freq = torch.einsum("..., f -> ... f", positions, omega)
-    sin, cos = (v.repeat_interleave(2, dim=-1) for v in (freq.sin(), freq.cos()))
-    a, b = x.unflatten(-1, (-1, 2)).unbind(dim=-1)
-    return (x * cos) + (torch.stack((-b, a), dim=-1).flatten(-2) * sin)
-
-
-class Released(nn.Module):
-    def __init__(self) -> None:
-        super().__init__()
-        self.num_heads = HEADS
-        self.d_dim = self.h_dim = self.w_dim = 4
-        self.pretrained_grid_size = 16
-        self.n_registers, self.has_cls_first = 0, False
-        self.interpolate_rope, self.is_causal, self.use_sdpa = True, False, True
-        self.proj_drop_prob = 0.0
-        self.qkv = nn.Linear(WIDTH, 3 * WIDTH)
-        self.proj = nn.Linear(WIDTH, WIDTH)
-        self.asked = 0
-
-    def separate_positions(
-        self, ids: Tensor, rows: int, columns: int
-    ) -> tuple[Tensor, Tensor, Tensor]:
-        self.asked += 1
-        in_grid = ids % (rows * columns)
-        time = ids // (rows * columns)
-        return 1.0 * time, 1.0 * (in_grid // columns), 1.0 * (in_grid % columns)
-
-    def forward(
-        self,
-        x: Tensor,
-        mask: None = None,
-        T: int = 0,
-        H_patches: int = 0,
-        W_patches: int = 0,
-        return_attn: bool = False,
-    ) -> tuple[Tensor, None]:
-        qkv = self.qkv(x).unflatten(-1, (3, HEADS, -1)).permute(2, 0, 3, 1, 4)
-        ids = torch.arange(T * H_patches * W_patches)
-        time, row, column = self.separate_positions(ids, H_patches, W_patches)
-        row = row * (self.pretrained_grid_size - 1) / (H_patches - 1)
-        column = column * (self.pretrained_grid_size - 1) / (W_patches - 1)
-        q, k = (
-            torch.cat(
-                [
-                    turned(v[..., 0:4], time),
-                    turned(v[..., 4:8], row),
-                    turned(v[..., 8:12], column),
-                    v[..., 12:],
-                ],
-                dim=-1,
-            )
-            for v in qkv[:2]
-        )
-        y = functional.scaled_dot_product_attention(q, k, qkv[2])
-        return self.proj(y.transpose(1, 2).reshape(x.shape)), None
 
 
 class Encoder(nn.Module):
     def __init__(self) -> None:
         super().__init__()
-        self.blocks = nn.ModuleList(nn.Module() for _ in range(3))
-        for block in self.blocks:
-            block.attn = Released()
+        self.blocks = blocks(3)
 
     def forward(self, x: Tensor, shape: tuple[int, int, int]) -> Tensor:
         for block in self.blocks:
@@ -161,7 +95,7 @@ def test_refuses_what_it_does_not_repeat() -> None:
 
 def test_the_table_is_not_that_of_another_shape() -> None:
     """The same number of tokens in another grid."""
-    attention, rotations = Released(), Rotations()
+    attention, rotations = ReleasedAttention(), Rotations()
     like = torch.zeros(())
     first = rotations.of(attention, (2, 3, 5), like)
     second = rotations.of(attention, (2, 5, 3), like)
