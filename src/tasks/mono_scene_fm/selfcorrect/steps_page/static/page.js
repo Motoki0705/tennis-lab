@@ -621,6 +621,7 @@ function controls() {
     node.prepend(...order.map((key) => el("span", {}, swatch(key), names[key])));
   for (const node of document.querySelectorAll(".read-steps")) node.textContent = data.read.join("・");
   for (const node of document.querySelectorAll(".halfway:not(.swatch)")) node.hidden = !names.halfway;
+  if (names.halfway) for (const node of document.querySelectorAll(".chosen-ends")) node.textContent = chosenEnds();
   for (const key of order)
     $("labels").append(el("dt", {}, swatch(key), names[key]), el("dd", { textContent: numbers.labels[key] }));
   $("jobs").textContent = jobs();
@@ -642,6 +643,18 @@ function controls() {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaint);
   new MutationObserver(repaint).observe(document.documentElement, { attributeFilter: ["data-theme"] });
   for (const canvas of [$("overlay"), $("court")]) watch.observe(canvas);
+}
+
+/** Where the weights with the least loss end better than the last ones, from the means. */
+function chosenEnds() {
+  const found = Object.entries(numbers.sets).flatMap(([part, { scores }]) => Object.entries(SHORT).map(([key, name]) => {
+    const [last, chosen] = [scores.main, scores.halfway].map((own) => own[key].mean.at(-1));
+    return { name: `${part} ${name}`, chosen: chosen < last };
+  }));
+  const better = found.filter((one) => one.chosen).map((one) => one.name);
+  if (!better.length) return `それでも、最後の誤差（${Object.values(SHORT).join("・")}）は、どちらの試合も 50,000 更新の方が小さい。`;
+  if (better.length === found.length) return "最後の誤差は、どちらの試合も 3 つとも 20,000 更新の方が小さい。";
+  return `最後の誤差が 20,000 更新の方が小さいのは、${better.join("、")}だけ。`;
 }
 
 /** The tables of the study are of another job, which made the registered generation too. */

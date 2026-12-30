@@ -22,7 +22,7 @@
       <span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="4.5" class="open"/></svg>ステップ 1</span>
       <span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5"/></svg>最後</span>
       <span>左ほど良い。</span>
-      <span class="halfway">20,000 更新は、001 では選んだ分だけ良く出る。</span>
+      <span class="halfway">20,000 更新は、001 の検証の損失で選んだ重み。<span class="chosen-ends"></span></span>
     </p>
     <div id="compare"></div>
   </section>
@@ -95,7 +95,7 @@
 
     <section aria-labelledby="errors-title">
       <h2 id="errors-title">ステップごとの誤差</h2>
-      <p class="key legend"><span class="halfway">20,000 更新は、001 では選んだ分だけ良く出る。</span></p>
+      <p class="key legend"><span class="halfway">20,000 更新は、001 の検証の損失で選んだ重み。</span></p>
       <div id="errors" class="charts three"></div>
       <p class="small">縦軸は 0 から始まらない。図を押すとそのステップへ動く。</p>
       <details>
@@ -143,7 +143,7 @@
       <li>視線方向は、カメラの中心から正解の位置への向きで測った奥行き。この向きに動いても、画像の上の位置は変わらない。直交方向は、それを除いた残り。</li>
       <li id="jobs"></li>
       <li>match_001 も match_006 も、学習に使っていない場面。ただし 006 は、同じ日・同じカメラ配置の映像が学習にある。</li>
-      <li class="halfway">20,000 更新は、001 の検証の損失を見て選んだ途中の重み。その検証の 44 視点は、ここの 001 と同じ。001 では選んだ分だけ良く出る。</li>
+      <li class="halfway">20,000 更新は、001 の検証の損失がいちばん低いので選んだ途中の重み。その検証の 44 視点は、ここの 001 と同じなので、001 では有利なはず。<span class="chosen-ends"></span></li>
       <li>ステップ 1 が悪くても、直接回帰が駄目とは言えない。直接回帰のために学習したモデルではない。</li>
       <li>視点は、主の生成の誤差の順位だけで決めた。球と選手は正解のある時刻だけを描き、補正も平滑化もしていない。</li>
     </ul>
