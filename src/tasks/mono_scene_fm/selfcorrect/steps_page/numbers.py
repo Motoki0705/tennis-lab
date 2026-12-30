@@ -145,7 +145,11 @@ class Numbers:
                 teacher=of_teacher(own["teacher"], file),
                 scores={k: row(own["scores"][k], f"{file}, {k}") for k in generations},
             )
-        labels = {k: self.file["generations"][k]["label"] for k in generations}
+        # The page has one word for a step.
+        labels = {
+            k: self.file["generations"][k]["label"].replace("歩", "ステップ")
+            for k in generations
+        }
         return dict(
             labels=labels,
             metrics=self.metrics,

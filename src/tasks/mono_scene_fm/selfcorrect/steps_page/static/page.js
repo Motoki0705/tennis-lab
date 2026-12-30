@@ -647,7 +647,10 @@ function controls() {
 /** The tables of the study are of another job, which made the registered generation too. */
 function jobs() {
   const gaps = (own) => Object.entries(own)
-    .map(([key, value]) => `${SHORT[key]} ${Number(value.toPrecision(2))} ${numbers.metrics[key].unit}`).join("・");
+    .map(([key, value]) => {
+      const { digits, unit } = numbers.metrics[key], least = 10 ** -digits; // as the tables show it
+      return `${SHORT[key]} ${value < least ? `${least.toFixed(digits)} ${unit} 未満` : `${value.toFixed(digits)} ${unit}`}`;
+    }).join("・");
   const first = numbers.first.same_bits ? "ビット単位で同じ"
     : `ビット単位では同じでなく、視点の平均の違いは最大で ${gaps(numbers.first.largest)}`;
   const ends = Object.entries(numbers.apart).map(([part, own]) => `${part} で ${gaps(own)}`).join("、");
