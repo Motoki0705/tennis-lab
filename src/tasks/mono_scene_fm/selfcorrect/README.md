@@ -34,6 +34,7 @@
 | [curves.py](curves.py) | 1 本の学習の途中の重みを、同じ視点・同じノイズで測る（生成の誤差、損失の内訳、`x̂₁` の誤差） |
 | [errors.py](errors.py) | 多くの場面の誤差を GPU でまとめて出す。値は採点（CPU）と同じ |
 | [curve_tables.py](curve_tables.py) | `curves.py` の値の集計と、登録した判定。CPU だけ |
+| [curve_details.py](curve_details.py) | 同じ値の内訳（重みを掛けた成分、学習に使った視点との差、隣どうしの重みの差、`s` ごと）。判定はしない。CPU だけ |
 | [cause_tables.py](cause_tables.py) | `CAUSES` の生成の集計と、登録した判定。CPU だけ |
 | [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
 | [start.py](start.py) | 無学習のネットワークでの、接触と飛行の各損失。CPU だけ |
@@ -306,6 +307,7 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 ```bash
 .venv/bin/python -m src.tasks.mono_scene_fm.selfcorrect.curve_tables RUN/result-files OUT \
     --geometry DIR_OF_GEOMETRY/result-files  # 途中で止まったジョブは --partial を足す
+.venv/bin/python -m src.tasks.mono_scene_fm.selfcorrect.curve_details RUN/result-files DETAILS
 ```
 
 `--geometry` を渡すと、最後の重みの生成が「Geometry だけ」の評価と同じかを確かめ、違えば何も書かない。

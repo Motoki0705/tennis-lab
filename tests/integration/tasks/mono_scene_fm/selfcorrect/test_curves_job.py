@@ -10,7 +10,12 @@ import pytest
 import torch
 
 from src.tasks.mono_scene_fm.evaluation.compare import interval95
-from src.tasks.mono_scene_fm.selfcorrect import curve_tables, curves, job
+from src.tasks.mono_scene_fm.selfcorrect import (
+    curve_details,
+    curve_tables,
+    curves,
+    job,
+)
 from src.tasks.mono_scene_fm.selfcorrect.config import NAME
 from src.tasks.mono_scene_fm.selfcorrect.curve_tables import (
     LAST,
@@ -156,6 +161,7 @@ def test_the_weights_on_the_way_go_to_the_tables(trained, tmp_path, monkeypatch)
     row = check["updates"][worst["worst_in"]]
     assert row["share_of_the_limit"] == check["share_of_the_limit"]
     assert row["worst"] == worst["worst"]
+    the_details_are_of_the_same_numbers(output, tmp_path / "details", rows, result)
 
     # A job that ended in the middle of a view.
     short = tmp_path / "short"
@@ -167,6 +173,8 @@ def test_the_weights_on_the_way_go_to_the_tables(trained, tmp_path, monkeypatch)
     (short / "views.jsonl").write_text("".join(whole[:6]))
     with pytest.raises(ValueError, match="Only 6 of 11 views"):
         summarize(short, None, partial=False)
+    with pytest.raises(ValueError, match="Only 6 of 11 views"):
+        curve_details.summarize(short)
     (short / "views.jsonl").write_text("".join(whole[:6]) + whole[6][:100])
     part = summarize(short, None, partial=True)
     assert part["verdict"] is None and part["planned_views"] == 11
@@ -194,6 +202,54 @@ def test_the_weights_on_the_way_go_to_the_tables(trained, tmp_path, monkeypatch)
     save_json(others, views)
     with pytest.raises(ValueError, match="not those of the evaluation"):
         summarize(output, geometry, partial=False)
+
+
+def the_details_are_of_the_same_numbers(output, directory, rows, tables):
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, "argv", ["x", str(output), str(directory)])
+        curve_details.main()
+    found = load_json(directory / "details.json")
+    for part, change in found["changes"].items():
+        assert change == tables["sets"][part]["differences"]["30"]
+    assert [*found["neighbours"]["match_006"]] == ["20-30"]
+    assert found["neighbours"]["match_006"]["20-30"] == found["changes"]["match_006"]
+    # The parts with these weights are the whole loss.
+    parts = [k for _, k, _ in curve_tables.PARTS if k != "total"]
+    for row in rows:
+        loss = row["updates"]["30"]["raw"]["second"]["loss"]
+        for i, total in enumerate(loss["total"]):
+            own = [found["weights"].get(k, 1) * loss[k][i] for k in parts]
+            assert sum(own) == pytest.approx(total, rel=1e-4)
+    key = "generation/end/mpjpe_mm"
+    left, right = (
+        tables["sets"][part]["scores"]["30"][key]
+        for part in ("match_006", "taught_others")
+    )
+    gap = found["gaps"]["match_006 - taught_others"]["30"][key]
+    assert gap["mean"] == pytest.approx(left - right)
+    assert gap["ci95"][0] <= gap["mean"] <= gap["ci95"][1]
+    assert found["gaps"]["match_001 - taught_001"]["30"][key]["ci95"] is None
+    scores = tables["sets"]["match_006"]["scores"]
+    share = [
+        scores[n][key] - scores[n]["generation/end/mpjpe_teacher_shape_mm"]
+        for n in ("30", "20")
+    ]
+    row = found["shape_share"]["match_006"]
+    assert row["mean"] == pytest.approx(share[0] - share[1])
+    percent = 100 * row["mean"] / scores["20"][key]
+    assert row["percent_of_reference"] == pytest.approx(percent)
+    text = (directory / "details.md").read_text()
+    assert f"| 006 | {curve_tables.signed(row, 2)} | {percent:+.2f}% |" in text
+
+
+def test_a_signed_cell_scales_the_interval_and_marks_it():
+    row = dict(mean=-0.02, ci95=[-0.031, -0.01], rallies=5)
+    assert curve_tables.signed(row, 1, 100) == "**-2.0 [-3.1, -1.0]**"
+    assert curve_tables.signed(row | dict(ci95=[-0.03, 0.01]), 2) == (
+        "-0.02 [-0.03, +0.01]"
+    )
+    assert curve_tables.signed(row | dict(ci95=None), 2) == "-0.02 [+nan, +nan]"
+    assert curve_tables.signed(dict(mean=None, ci95=None), 2) == "–"
 
 
 def test_nothing_is_measured_with_other_weights(trained):

@@ -315,19 +315,19 @@ def curve(found: Row, columns: Sequence[tuple[str, str, int]]) -> list[str]:
     return lines
 
 
+def signed(row: Row, digits: int, scale: float = 1) -> str:
+    """A cell of a difference. It is bold where the interval leaves out zero."""
+    if row["mean"] is None:
+        return "–"
+    low, high = row["ci95"] or (float("nan"),) * 2
+    mean, low, high = (f"{scale * x:+.{digits}f}" for x in (row["mean"], low, high))
+    text = f"{mean} [{low}, {high}]"
+    return f"**{text}**" if worse(row) or better(row) else text
+
+
 def changes(found: Row, name: str) -> list[str]:
     """From ``REFERENCE`` to ``LAST`` at every time, with the live weights."""
-
-    def cell(what: str, value: str, digits: int, time: float) -> str:
-        key = key_of("raw", name, what, value, time)
-        row = found["differences"][LAST][key]
-        if row["mean"] is None:
-            return "–"
-        low, high = row["ci95"] or (float("nan"),) * 2
-        form = f"+.{digits}f"
-        text = f"{row['mean']:{form}} [{low:{form}}, {high:{form}}]"
-        return f"**{text}**" if worse(row) or better(row) else text
-
+    change = found["differences"][LAST]
     shown = (("損失の全体", "loss", "total", 3),) + tuple(
         (head, "error", key, digits) for head, key, digits in ERRORS if key in PRIMARY
     )
@@ -336,7 +336,10 @@ def changes(found: Row, name: str) -> list[str]:
         (
             [
                 f"{time:g}",
-                *(cell(what, key, digits, time) for _, what, key, digits in shown),
+                *(
+                    signed(change[key_of("raw", name, what, key, time)], digits)
+                    for _, what, key, digits in shown
+                ),
             ]
             for time in times_of(name)
         ),
