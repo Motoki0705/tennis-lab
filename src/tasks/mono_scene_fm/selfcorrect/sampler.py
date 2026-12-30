@@ -4,8 +4,8 @@
     x_next = x + v / K         with s = (k - 1) / K
 
 Step k + 1 reads the projection of x_hat, and its drawing if step k was one to draw. Each
-drawing starts from the original frames. Without any drawing (condition A), the steps to
-draw still set where the displacements start.
+drawing starts from the original frames. Without any drawing (condition A, or ``visual``
+turned off), the steps to draw still set where the displacements start.
 """
 
 from __future__ import annotations
@@ -60,12 +60,15 @@ def sample(
     drawing: Sequence[int],
     redraw: Redraw | None,
     film: Callable[[], Tensor] | None = None,
+    *,
+    visual: bool = True,
 ) -> Sample:
     """``drawing`` are step numbers, see ``schedule.drawing_steps``.
 
-    ``film`` gives the original frames, and is asked only if something is drawn.
+    ``film`` gives the original frames, and is asked only if something is drawn. With
+    ``visual`` off, a network that has learned from drawings gets none.
     """
-    visual = network.cfg.visual
+    visual = visual and network.cfg.visual
     if any(not 1 <= k < steps for k in drawing):
         raise ValueError("Only steps before the last one can be drawn")
     if visual and drawing and (redraw is None or film is None):

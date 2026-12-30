@@ -110,8 +110,8 @@ from .run import (
     updates,
 )
 from .schedule import Draw
-from .scope import BUFFERS, Scope, compared, largest, scope_of
-from .score import generate
+from .scope import BUFFERS, Scope, compared, ends_of, largest, scope_of
+from .score import GEOMETRY_ONLY, REGISTERED, generate
 from .stored import LIMIT, compare
 from .timing import USUAL, WORST, plan_of, players_of, work
 
@@ -128,6 +128,7 @@ CHECKPOINTS = 4
 SAVING_RUNS = 3  # of the check: the two whole ones, and the one that it stops
 BACKENDS = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]
 SUMMARY = "summary.json"
+REPEATED = "repeated"  # among the outputs of an evaluation, see there
 PEAKS = "peak_allocated", "peak_reserved"
 DRAWN = (
     "step",
@@ -691,12 +692,16 @@ def evaluation(
     output: Path,
     name: str,
     run: str,
-    samplers: int | None,
+    which: str,
     began_in: str,
     resources: ExitStack,
 ) -> None:
-    """With the first ``samplers`` of the scope, or with all of them. ``run`` was one of
-    ``began_in``: of the condition itself, or of several with it among them."""
+    """``which`` samplers: the first one of the scope (``main``), ``all`` of them, or
+    ``geometry``: ``GEOMETRY_ONLY``, and the registered one on a few views again. They
+    have to come out as in the evaluation that it is compared with, see ``visual``.
+
+    ``run`` was one of ``began_in``: of the condition itself, or of several with it
+    among them."""
     from ..scripts.flow import fetch_from, gpu_device, run_directory
 
     start, device, scope = time.monotonic(), gpu_device(), scope_of(name)
@@ -726,8 +731,19 @@ def evaluation(
     )
     print(json.dumps(info), flush=True)
     parts = open_parts(identity, device, disk, cfg.visual)
-    chosen = scope.samplers[:samplers]
-    info["result"] = generate(network, stats, sets, parts, body, output, chosen)
+    samplers = dict(
+        main=scope.samplers[:1], all=scope.samplers, geometry=(GEOMETRY_ONLY,)
+    )[which]
+    info["result"] = generate(network, stats, sets, parts, body, output, samplers)
+    if which == "geometry":
+        files = {
+            r["file"] for rows in data.scored_rows().values() for r in ends_of(rows)
+        }
+        few = {k: [e for e in v if e.row["file"] in files] for k, v in sets.items()}
+        again = output / REPEATED
+        info[REPEATED] = generate(
+            network, stats, few, parts, body, again, (REGISTERED,)
+        )
     info["seconds"] = time.monotonic() - start
     save_json(info, output / SUMMARY)
 
@@ -769,7 +785,7 @@ def trial(output: Path) -> None:
         training(output, SMOKE, None, SMOKE, resources)
     stages: dict[Callable[..., None], tuple[Any, ...]] = {
         reading_speed: (output,),
-        evaluation: (output / "evaluation", SMOKE, output.parent.name, None, SMOKE),
+        evaluation: (output / "evaluation", SMOKE, output.parent.name, "all", SMOKE),
     }
     codes = {
         stage.__name__: spawn_and_join(alone, stage, *arguments)
@@ -799,8 +815,9 @@ def main() -> None:
     evaluate.add_argument("run", metavar="RUN_ID")
     evaluate.add_argument(
         "samplers",
-        choices=("main", "all"),
-        help="the registered sampler alone, or also other steps and drawings",
+        choices=("main", "all", "geometry"),
+        help="the registered sampler alone, or also other steps and drawings, or that "
+        "without its drawings",
     )
     for stage in (begin_or_go_on, evaluate):
         stage.add_argument(
@@ -823,10 +840,9 @@ def main() -> None:
                 parser.error("--trained-in needs --resume")
             training(output, args.name, args.resume, began_in, resources)
         else:
-            count = 1 if args.samplers == "main" else None
-            if count is None and len(scope_of(args.name).samplers) == 1:
+            if args.samplers != "main" and not scope_of(args.name).cfg.visual:
                 parser.error(f"{args.name} draws nothing: main is all that there is")
-            evaluation(output, args.name, args.run, count, began_in, resources)
+            evaluation(output, args.name, args.run, args.samplers, began_in, resources)
 
 
 if __name__ == "__main__":

@@ -23,9 +23,10 @@
 | [job.py](job.py) | 学習と評価のジョブ。学習の前に、使い捨てのモデルで時間・メモリ・再開を確かめる |
 | [scope.py](scope.py) | ジョブの規模。本番の値と、[短い通し確認](#短い通し確認)の値 |
 | [reading.py](reading.py) | 通し確認の最後の、読み出しの速さ |
-| [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する |
+| [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する。別のジョブで、描き直しだけを外した生成（`GEOMETRY_ONLY`）も行う |
 | [tables.py](tables.py) | 保存した予測の採点。CPU だけ |
 | [summary.py](summary.py) | 採点の結果を、人が比べる表（`tables.md`）にする |
+| [visual.py](visual.py) | 描き直しだけを外した生成と、主の生成の比較。CPU だけ |
 | [movies.py](movies.py) | 採点が選んだ視点の動画。元の映像の上と、3D のコート。CPU だけ |
 | [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
 | [start.py](start.py) | 無学習のネットワークでの、接触と飛行の各損失。CPU だけ |
@@ -127,6 +128,7 @@ python -m src.tasks.mono_scene_fm.selfcorrect.weights --measured gradients.json 
 ```bash
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 train            # 続きは train RUN_ID
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 evaluate RUN_ID
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 geometry RUN_ID [--after RUN_ID]
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            # 短い通し確認
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b train 256G [--resume RUN_ID] [--after RUN_ID]
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID main|all [--after RUN_ID]
@@ -236,6 +238,20 @@ python -m src.tasks.mono_scene_fm.selfcorrect.movies --tables OUT --run DIR/resu
 - `OUT` や `MOVIES` が既にある時は、同じ予測・教師・採点のコードで作ったものなら、そのまま使う。違えば、何が違うかを言って止まる。
 - 動画にする視点は `tables` が決める。選び方は [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#動画で見る視点)。`movies` は、採点した予測と同じファイルか、映像の画素がモデルの見たものと同じかを確かめてから描く。
 - 通し確認の予測は `--smoke` を付けた時だけ読み、結果にそう書く。付けなければ拒否する。
+
+### 描き直しだけを外した生成との比較
+
+`submit.sh … e035 geometry` は、主の生成から描画と、描いた映像を読む Cross Attention だけを外す。投影した点と変位は主と同じに渡す。
+`none` は変位もなくなるので、これとは別のもの。主の生成も、最短と最長の 4 視点で `repeated/` にもう一度作る。
+見方と判定は [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#後から足した評価-描き直しだけを外す)。
+
+```bash
+python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --geometry DIR_OF_GEOMETRY/result-files \
+    --root VERSIONS --frames FRAMES --contacts CONTACTS.json --output OUT
+```
+
+155 視点・4 通りで約 1.5 分、CPU だけ。読むための `visual.md` と、全部の値の `visual.json` ができる。
+2 つのジョブの重みが違う時、もう一度作った主の予測か、最初の描画より前の歩の誤差が[許す差](visual.py)を超えて違う時は、何も書かずに止まる。
 
 ## 計時
 

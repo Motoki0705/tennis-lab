@@ -41,6 +41,10 @@ CONDITIONS = {
     f"e036-b evaluate {RUN} all --after {OTHER}": (
         f"--after {OTHER} evaluate e036-b {RUN} all"
     ),
+    f"e035 geometry {RUN} --after {OTHER}": (
+        f"--mem 64G --wall-minutes 90 --after {OTHER} "
+        f"evaluate e035-selfcorrect {RUN} geometry"
+    ),
     f"e036-ae train 256G --after {RUN}": (
         f"--mem 256G --mem-later 40G@90m --after {RUN} train e036-ae"
     ),
@@ -72,7 +76,8 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
     for option, value in zip(expected[:where:2], expected[1:where:2], strict=True):
         assert command[command.index(option) + 1] == value
     name, purpose = stage.split()[:2]
-    outputs = f"outputs/mono_scene_fm/{purpose}/{name}-{purpose}"
+    kind = "evaluate" if purpose == "geometry" else purpose
+    outputs = f"outputs/mono_scene_fm/{kind}/{name}-{purpose}"
     assert command[command.index("--outputs") + 1] == outputs
     assert ("--mem-later" in command) == (purpose == "train")
 
@@ -86,6 +91,10 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
         "e036-b train 256G --after",
         "e036-b train 256G --after yesterday",
         f"e036-b train 256G --resume {RUN} --resume {OTHER}",
+        "e035 geometry",
+        f"e035 geometry {RUN} --after",
+        f"e035 geometry {RUN} --resume {OTHER}",
+        f"e035 evaluate {RUN} --after {OTHER}",
         f"e036-b evaluate {RUN}",
         f"e036-b evaluate {RUN} main --resume {OTHER}",
         "e036-b evaluate 256G main",
@@ -121,6 +130,8 @@ def test_a_job_that_would_not_find_its_checkpoint_is_not_submitted(
     pair, alone = "e036-ae-train", "e036-a-train"
     alone_from_pair = f"train 256G --resume {RUN} --trained-in e036-ae"
     for stage, trained, at, message in (
+        (f"e035 geometry {RUN}", "e035-train", "a" * 40, None),
+        (f"e035 geometry {RUN}", alone, commit, "not a e035-train"),
         (f"e036-a evaluate {RUN} main", alone, "a" * 40, None),
         (f"e036-a evaluate {RUN} main", pair, commit, f"not a {alone}"),
         (f"e036-a evaluate {RUN} main --trained-in e036-ae", pair, "a" * 40, None),

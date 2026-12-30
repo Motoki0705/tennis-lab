@@ -4,9 +4,13 @@ The registered sampler has 16 steps and draws after every fourth one. Beside it,
 network, views and first noise run with other numbers of steps, and with other intervals
 between two drawings. Nothing here chooses among them, and nothing corrects a scene.
 
+``GEOMETRY_ONLY`` is the registered one without its drawings: the projected points and
+their displacements stay as they are, and the attention to a drawing is never called.
+``none`` is something else. It has no displacements either.
+
 Every sampler leaves its scenes, and for each view the errors, the seconds and the memory.
-The registered one also has the errors of the estimate of each of its steps. A network
-that learns the contacts leaves what its last step said of them in ``events``, unscored.
+These two also have the errors of the estimate of each of their steps. A network that
+learns the contacts leaves what its last step said of them in ``events``, unscored.
 """
 
 from __future__ import annotations
@@ -44,13 +48,18 @@ SHOWN = (*PRIMARY, "ball_px", "pelvis_px", "smpl22_px")
 class Sampler(NamedTuple):
     steps: int
     drawings: Frequency
+    # Off: nothing is drawn, and ``drawings`` only sets where the displacements start.
+    visual: bool = True
 
     @property
     def name(self) -> str:
+        if not self.visual:
+            return f"steps-{self.steps}-geometry-only-{self.drawings}"
         return f"steps-{self.steps}-draw-{self.drawings}"
 
 
 REGISTERED = Sampler(16, "every-4")
+GEOMETRY_ONLY = REGISTERED._replace(visual=False)
 # One of the two changes at a time.
 OTHERS = (
     *(Sampler(steps, "every-4") for steps in (1, 2, 4, 8, 32)),
@@ -103,6 +112,7 @@ def run_sampler(
         drawing_steps(sampler.steps, sampler.drawings),
         parts.redraw,
         None if frames is None else lambda: frames,
+        visual=sampler.visual,
     )
     # The scene is on the CPU, so the GPU has finished.
     row: Row = dict(seconds=time.monotonic() - start, calls=dict(found.calls))
@@ -191,7 +201,8 @@ def generate(
             (place / "predictions").mkdir(parents=True)
             if network.cfg.events is not None:
                 (place / "events").mkdir()
-        with closing(films_of(examples, parts, network.cfg.visual)) as films:
+        visual = network.cfg.visual and any(s.visual for s in samplers)
+        with closing(films_of(examples, parts, visual)) as films:
             for e, frames in zip(examples, films, strict=True):
                 slots = e.player_slots or (True,) * 4
                 clip = clip_of(e.loaded(), stats, device)
@@ -214,7 +225,7 @@ def generate(
                         **row,
                         metrics=shown(e, truth, scene, body),
                     )
-                    if sampler == REGISTERED:
+                    if sampler in (REGISTERED, GEOMETRY_ONLY):
                         row["steps"] = by_step(e, truth, found, stats, slots, body)
                     rows[sampler].append(row)
                     print(sampler.name, e.name, f"{row['seconds']:.2f} s", flush=True)

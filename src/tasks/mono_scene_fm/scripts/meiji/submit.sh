@@ -90,11 +90,16 @@ elif [[ ${2:-} == e035 ]]; then
     # vjepab-mirrored compares its settings with vjepab, so it runs after it. Both
     # continue by themselves at the same commit.
     # submit.sh plan|submit e035 train [RUN_ID to go on with] | evaluate RUN_ID | smoke
+    # submit.sh plan|submit e035 geometry RUN_ID [--after RUN_ID]
+    # geometry is an evaluation with the projected points and without the drawings.
     [[ $1 =~ ^(plan|submit)$ ]] || exit 2
-    if [[ $# == 4 ]]; then
-        [[ $3 =~ ^(train|evaluate)$ && $4 =~ $run_id ]] || exit 2
+    if [[ $# == 6 ]]; then
+        [[ $3 == geometry && $4 =~ $run_id && $5 == --after && $6 =~ $run_id ]] || exit 2
+        after=(--after "$6")
+    elif [[ $# == 4 ]]; then
+        [[ $3 =~ ^(train|evaluate|geometry)$ && $4 =~ $run_id ]] || exit 2
     else
-        [[ $# == 3 && $3 != evaluate ]] || exit 2
+        [[ $# == 3 && ! $3 =~ ^(evaluate|geometry)$ ]] || exit 2
     fi
     prior=
     case "$3" in
@@ -106,6 +111,9 @@ elif [[ ${2:-} == e035 ]]; then
         evaluate) purpose=evaluate; minutes=600; memory=96G
             source_run=$4; source_training=e035-train
             script=e035_run.sh; args=(evaluate e035-selfcorrect "$4" all) ;;
+        geometry) purpose=evaluate; minutes=90; memory=64G
+            source_run=$4; source_training=e035-train
+            script=e035_run.sh; args=(evaluate e035-selfcorrect "$4" geometry) ;;
         timing) minutes=90; script=e035_timing.sh; args=(timing) ;;
         windows|film) minutes=20; script=e035_timing.sh; args=("$3") ;;
         vjepab) minutes=180; script=feature_env.sh; args=(all vjepab allmatch) ;;

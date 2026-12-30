@@ -30,11 +30,22 @@ from src.tasks.mono_scene_fm.redraw.flip import MirroredInputs
 from src.tasks.mono_scene_fm.scripts import flow
 from src.tasks.mono_scene_fm.selfcorrect import contacts as events
 from src.tasks.mono_scene_fm.selfcorrect import data as versions
-from src.tasks.mono_scene_fm.selfcorrect import job, movies, reading, scope, tables
+from src.tasks.mono_scene_fm.selfcorrect import (
+    job,
+    movies,
+    reading,
+    scope,
+    tables,
+    visual,
+)
 from src.tasks.mono_scene_fm.selfcorrect.config import NAME, PATH
 from src.tasks.mono_scene_fm.selfcorrect.data import Views, is_mirrored
 from src.tasks.mono_scene_fm.selfcorrect.run import Parts
-from src.tasks.mono_scene_fm.selfcorrect.score import REGISTERED, Sampler
+from src.tasks.mono_scene_fm.selfcorrect.score import (
+    GEOMETRY_ONLY,
+    REGISTERED,
+    Sampler,
+)
 from src.tasks.mono_scene_fm.selfcorrect.updater import Updater
 from src.tasks.mono_scene_fm.training import ending, pinned, recovery, saving
 from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
@@ -397,6 +408,7 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
             path = scored / REGISTERED.name / part / "predictions" / name
             assert len(load_prediction(path, view["frames"]).ball) == view["frames"]
 
+    compare_without_drawings(host, tmp_path)
     tabulate(host, scored, tmp_path, main)
 
 
@@ -448,8 +460,9 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
             assert found["logits"].shape == found["until"].shape
             assert found["hitter"].shape == (len(found["logits"]), 4)
     if not draws:
-        with pytest.raises(SystemExit):
-            host.start("20261229T000004Z-00ab", "evaluate", name, RUN, "all")
+        for i, which in enumerate(("all", "geometry")):
+            with pytest.raises(SystemExit):
+                host.start(f"20261229T00001{i}Z-00ab", "evaluate", name, RUN, which)
 
 
 PAIR = "e036-ae"
@@ -699,6 +712,133 @@ def scorer(host, scored, tmp_path):
     return score, film_them
 
 
+def compare_without_drawings(host, tmp_path):
+    """The other job of the same weights, and the tables of both."""
+    trained = job.finished
+
+    def longer(*arguments):
+        """After 30 updates a drawing still changes next to nothing."""
+        network, stats, saved = trained(*arguments)
+        rng = torch.Generator().manual_seed(5)
+        for p in network.parameters():
+            p.add_(torch.randn(p.shape, generator=rng) * 0.05)
+        return network, stats, saved
+
+    host.patch.setattr(job, "finished", longer)
+    scored = host.start("20261229T000004Z-00ab", "evaluate", NAME, RUN, "all")
+    pictures = len(host.encoder.sides)
+    geometry = host.start("20261229T000005Z-00ab", "evaluate", NAME, RUN, "geometry")
+    summary = read(geometry / "summary.json")
+    assert summary["result"].keys() == {GEOMETRY_ONLY.name}
+    counts = {k: v["views"] for k, v in summary["repeated"][REGISTERED.name].items()}
+    assert counts == {"match_001": 1, "match_006": 2}  # the shortest and the longest
+    # Three drawings of these alone.
+    assert len(host.encoder.sides) == pictures + 3 * 3
+    views = read(geometry / GEOMETRY_ONLY.name / "match_006/views.json")
+    assert len(views) == 4 and all(len(v["steps"]) == 16 for v in views)
+    for view in views:
+        assert view["calls"]["network"] == 16 and view["calls"]["projection"] == 15
+        assert (
+            not view["calls"].get("drawing") and not view["calls"]["drawing attention"]
+        )
+
+    call = comparer(host, scored, geometry, tmp_path)
+    result = call("compared")
+    assert result["repeated"]["same_bits"] and result["repeated"]["compared"] == 3
+    assert result["before_any_drawing"]["same"]
+    assert result["before_any_drawing"]["compared"] == 5 * 4
+    names = [NAME, GEOMETRY_ONLY.name, OTHER.name]
+    assert [*result["labels"]] == names
+    for part in ("match_001", "match_006"):
+        found = result["sets"][part]
+        assert found["scores"].keys() == set(names)
+        gain = found["differences"]["scores"][f"{NAME} minus {GEOMETRY_ONLY.name}"]
+        steps = result["steps"][part]
+        assert [s["step"] for s in steps if s["drawing_read"]] == [5, 9, 13]
+        gaps = {
+            key: [s["main_minus_geometry_only"][key]["mean"] for s in steps]
+            for key in PRIMARY
+        }
+        # The first steps are the same, and the last one is the scored scene.
+        assert not any(gap for its in gaps.values() for gap in its[:4])
+        assert all(all(its[4:]) for its in gaps.values())
+        for key, its in gaps.items():
+            assert its[-1] == pytest.approx(gain[key]["mean"], abs=1e-3)
+        assert gain["id_switches"]["mean"] is not None
+    assert result["job"]["compared"] == 3 * 2 * 6
+    text = (tmp_path / "compared/visual.md").read_text()
+    assert "ビット単位で同じ" in text and "Geometry だけ（Visual なし）" in text
+    again(call, tmp_path / "compared", "visual.json")
+    refuse_another_generation(call, geometry, tmp_path)
+    host.patch.setattr(job, "finished", trained)
+
+
+def comparer(host, scored, geometry, tmp_path):
+    scorer(host, scored, tmp_path)  # the contacts, and what stands for the body
+    for name, value in dict(
+        AllMatchInputs=lambda _: host.world.source,
+        Body=Mock(load=lambda *_: (mini_body(tmp_path), "sha")),
+        BESIDE=(OTHER,),
+        LABELS=visual.LABELS | {OTHER: "none"},
+    ).items():
+        host.patch.setattr(visual, name, value)
+
+    def call(name):
+        options = dict(
+            run=scored,
+            geometry=geometry,
+            root=host.world.root / "v1",
+            frames=host.world.root / "nfs" / film.VERSION,
+            contacts=tmp_path / "contacts.json",
+            output=tmp_path / name,
+        )
+        arguments = [x for k, v in options.items() for x in (f"--{k}", str(v))]
+        host.patch.setattr("sys.argv", ["visual", *arguments])
+        visual.main()
+        return read(tmp_path / name / "visual.json")
+
+    return call
+
+
+def refuse_another_generation(call, geometry, tmp_path):
+    """The same sampler came out otherwise, or the weights are others."""
+    (file,) = (geometry / f"repeated/{REGISTERED.name}/match_001/predictions").iterdir()
+    good = file.read_bytes()
+    with np.load(file) as arrays:
+        scene = dict(arrays)
+    for name, key, by, passes in (
+        ("near", "ball_3d", 0.004, True),
+        ("ball", "ball_3d", 0.006, False),
+        ("pelvis", "player_position", 0.006, False),
+    ):
+        moved = scene[key] + np.array([by, 0, 0], np.float32)
+        np.savez(file, **scene | {key: moved})
+        if passes:
+            assert not call(name)["repeated"]["same_bits"]
+            assert "差の最大は" in (tmp_path / name / "visual.md").read_text()
+            continue
+        with pytest.raises(ValueError, match="registered sampler again: not those"):
+            call("refused")
+    file.write_bytes(good)
+
+    path = geometry / GEOMETRY_ONLY.name / "match_006/views.json"
+    before = path.read_text()
+    views = read(path)
+    views[0]["steps"][3]["metrics"]["ball_m"] += 0.006
+    save_json(views, path)
+    with pytest.raises(ValueError, match="first 4 steps: not those"):
+        call("refused")
+    path.write_text(before)
+
+    path = geometry / "summary.json"
+    before = path.read_text()
+    save_json(read(path) | dict(source_sha256="0" * 64), path)
+    with pytest.raises(ValueError, match="another checkpoint than"):
+        call("refused")
+    path.write_text(before)
+    assert not (tmp_path / "refused").exists()
+
+
 def tabulate(host, scored, tmp_path, main):
     score, film_them = scorer(host, scored, tmp_path)
     result = score("tables")
@@ -783,12 +923,12 @@ def tabulate(host, scored, tmp_path, main):
         score("refused")
 
 
-def again(score, output):
+def again(score, output, name="tables.json"):
     """A second call keeps what the same files made, and nothing else."""
     before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in output.iterdir()}
     score(output.name)
     assert before == {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in before}
-    path = output / "tables.json"
+    path = output / name
     doc = read(path)
     save_json(doc | dict(contacts_sha256="0" * 64), path)
     with pytest.raises(ValueError, match="is there, with other contacts_sha256"):

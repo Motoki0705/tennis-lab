@@ -28,7 +28,9 @@ def net() -> SceneNetwork:
         return awake(SceneNetwork(tiny()))
 
 
-def run(net, steps=16, frequency="every-4", renderer=None, seed=0) -> Sample:
+def run(
+    net, steps=16, frequency="every-4", renderer=None, seed=0, visual=True
+) -> Sample:
     e = example(slots=SINGLES)
     clip = clip_of(e, statistics_of(e), CPU)
     return sample(
@@ -41,6 +43,7 @@ def run(net, steps=16, frequency="every-4", renderer=None, seed=0) -> Sample:
         drawing_steps(steps, frequency),
         renderer or Renderer(),
         lambda: film(e.frames),
+        visual=visual,
     )
 
 
@@ -107,6 +110,97 @@ def test_a_displacement_starts_at_the_last_drawing(net, monkeypatch):
         change = ((now.uv - drawn.uv) / 32)[moved]
         torch.testing.assert_close(value[..., 3:5][moved], change)
         assert change.any()
+
+
+def given(net, monkeypatch, **options):
+    """What the network gets at every step, beside the video: the state, the time, the
+    seven values of every point, and the drawing."""
+    found, points = [], [None]
+    forward, values = SceneNetwork.forward, objective.values
+
+    def spy(self, state, s, video, slots, *, geometry=None, redrawn=None, **more):
+        assert not more
+        found.append((state, float(s), points[-1], geometry, redrawn))
+        return forward(self, state, s, video, slots, geometry=geometry, redrawn=redrawn)
+
+    def kept(*arguments):
+        points.append(values(*arguments))
+        return points[-1]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SceneNetwork, "forward", spy)
+        patch.setattr(objective, "values", kept)
+        sampled = run(net, **options)
+    return found, sampled
+
+
+def equal(a, b):
+    return all(x.equal(y) for x, y in zip(a, b, strict=True))
+
+
+def test_without_its_drawings_every_step_keeps_the_seven_values(net, monkeypatch):
+    called: list[int] = []
+    real = Attention.forward
+
+    def spy(self, x, seen, phase=None):
+        called.extend(n for n, layer in enumerate(net.layers) if layer.redrawn is self)
+        return real(self, x, seen, phase)
+
+    monkeypatch.setattr(Attention, "forward", spy)
+    renderer = Renderer()
+    steps, found = given(net, monkeypatch, renderer=renderer, visual=False)
+    assert not called and not renderer.scenes
+    assert not any(s.draws or s.redrawn for s in found.steps)
+    assert found.calls == {
+        "network": 16,
+        "projection": 15,
+        "video attention": 96,
+        "drawing attention": 0,
+    }
+    assert all(not redrawn for *_, redrawn in steps)
+    # u, v, depth, du, dv, valid, displacement valid.
+    for k, (_, s, value, geometry, _) in enumerate(steps, 1):
+        assert s == (k - 1) / 16
+        assert (value is None) == (geometry is None) == (k == 1)
+        if k == 1:
+            continue
+        assert value[..., 5].any()
+        assert value[..., 6].any() == (k >= 5)
+        assert value[..., 3:5].any() == (k >= 5 and k not in (5, 9, 13))
+
+
+def test_the_drawing_is_all_that_differs_from_the_registered_sampler(net, monkeypatch):
+    main, _ = given(net, monkeypatch)
+    alone, found = given(net, monkeypatch, visual=False)
+    for k in range(1, 6):
+        (state, s, value, geometry, drawn), other = main[k - 1], alone[k - 1]
+        assert equal(state, other[0]) and s == other[1]
+        assert k == 1 or (value.equal(other[2]) and geometry.equal(other[3]))
+        assert bool(drawn) == (k == 5)
+    # From then on the drawing has changed the scene, and only through this attention.
+    assert not equal(main[5][0], alone[5][0])
+    deaf = awake(SceneNetwork(tiny()))
+    deaf.load_state_dict(net.state_dict())
+    with torch.no_grad():
+        for layer in deaf.layers:
+            if layer.redrawn is not None:
+                layer.redrawn.out.weight.zero_()
+    main, a = given(deaf, monkeypatch)
+    alone, b = given(deaf, monkeypatch, visual=False)
+    for (state, s, value, *_), other in zip(main, alone, strict=True):
+        assert equal(state, other[0]) and s == other[1]
+        assert value is other[2] is None or value.equal(other[2])
+    assert equal(a.scene, b.scene) and equal(a.scene, found.scene)
+
+
+def test_it_is_the_sampler_of_the_condition_without_drawings(net):
+    same = SceneNetwork(tiny("e036-a"))
+    same.load_state_dict(net.state_dict())
+    a, b = run(net, visual=False), run(same)
+    assert a.calls == b.calls and a.steps == b.steps
+    assert equal(a.scene, b.scene)
+    # ``none`` has no displacements either, and ends somewhere else.
+    assert not equal(a.scene, run(net, frequency="none").scene)
 
 
 def test_euler_ends_where_its_velocities_lead(net, monkeypatch):

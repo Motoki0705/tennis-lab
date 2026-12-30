@@ -13,7 +13,12 @@ from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.selfcorrect import job, score
 from src.tasks.mono_scene_fm.selfcorrect.config import load
 from src.tasks.mono_scene_fm.selfcorrect.network import SceneNetwork
-from src.tasks.mono_scene_fm.selfcorrect.score import REGISTERED, Sampler, generate
+from src.tasks.mono_scene_fm.selfcorrect.score import (
+    GEOMETRY_ONLY,
+    REGISTERED,
+    Sampler,
+    generate,
+)
 from src.tasks.mono_scene_fm.training.disk import SharedDisk
 from tests.support.tasks.mono_scene_fm.no_gpu import GPU, pretended_gpu
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
@@ -99,7 +104,13 @@ def server(monkeypatch):
     monkeypatch.setenv("USER", "someone")
 
 
-def test_every_part_of_the_generation_is_on_the_gpu(server, monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    "samplers",
+    [(REGISTERED, Sampler(8, "middle"), Sampler(1, "every-4")), (GEOMETRY_ONLY,)],
+)
+def test_every_part_of_the_generation_is_on_the_gpu(
+    samplers, server, monkeypatch, tmp_path
+):
     scenes = []
 
     def arrays(scene):
@@ -116,7 +127,6 @@ def test_every_part_of_the_generation_is_on_the_gpu(server, monkeypatch, tmp_pat
 
     monkeypatch.setattr(Scene, "arrays", arrays)
     monkeypatch.setattr(score, "shown", shown)
-    samplers = (REGISTERED, Sampler(8, "middle"), Sampler(1, "every-4"))
     with pretended_gpu():
         parts = job.open_parts(dict(frames=dict(version="v")), GPU, SharedDisk())
         with torch.device(GPU):
@@ -129,7 +139,7 @@ def test_every_part_of_the_generation_is_on_the_gpu(server, monkeypatch, tmp_pat
     assert {name: part["val"]["views"] for name, part in found.items()} == {
         s.name: 2 for s in samplers
     }
-    # The end of every sampler, and every step of the registered one: twice, for 2 views.
+    # The end of every sampler, and every step of the first one: twice, for 2 views.
     assert len(scenes) == 2 * (2 * len(samplers) + REGISTERED.steps)
 
 
