@@ -5,8 +5,11 @@ same weights with ``GEOMETRY_ONLY``: every step gets the same projected points a
 displacements as in the registered one, and no step reads a drawing.
 
 Both have to be the same but for that, or nothing is written. ``--geometry`` holds the
-registered sampler again on a few views, and in every view the four steps before the first
-drawing are those of the registered one. Both have to come out within ``LIMITS``.
+registered sampler again, and the four steps before the first drawing are those of the
+registered one. Both have to come out within ``LIMITS`` in every view.
+
+``--halfway`` puts the registered sampler with the weights after ``HALFWAY`` updates
+beside them, for reference. It replaces nothing.
 
 E035.md fixed the limits, the comparison and what it may say before any of its numbers.
 """
@@ -32,7 +35,6 @@ from ..allmatch.tables import (
     Run,
     file_of,
     predicted,
-    require_views,
     score_view,
 )
 from ..evaluation.body import Body
@@ -45,9 +47,8 @@ from ..features.inputs import Row
 from ..generate_dataset.dataset import publish
 from .config import NAME
 from .data import Views
-from .job import REPEATED
 from .schedule import drawing_steps
-from .scope import ends_of, scope_of
+from .scope import scope_of
 from .score import GEOMETRY_ONLY, REGISTERED, SEED, Sampler
 from .summary import (
     ABSENT,
@@ -87,7 +88,15 @@ COLUMNS: tuple[Column, ...] = (
     *IN_THE_IMAGE,
     ("ID の入れ替わり（1 視点、2 人分）", "id_switches", 3),
 )
-SAME = ("run", "checkpoint", "training_commit", "updates", "config", "features")
+SAME = ("run", "training_commit", "config", "features")
+HALFWAY = 20_000
+HALFWAY_LABEL = f"参考: 途中の重み（{HALFWAY:,} 更新）で、主と同じ生成"
+HALFWAY_NOTE = (
+    f"{HALFWAY:,} 更新の重みは、後から足した参考。主の値は最後の重み（50,000 更新）のまま変えない。"
+    f"{HALFWAY:,} は、途中の検証の損失が一番小さかった更新なので選んだ。その検証は 001 val の 44 視点で、"
+    "ここで採点する 001 の視点と同じ。だから 001 では、選んだ分だけ良く出うる。006 は途中の検証に"
+    "使っていない。検証は学習中の生の重み、ここでの生成は、どちらの更新でも EMA 0.999。"
+)
 NOTES = dict(
     added=(
         "この比較は後から足した。C の評価の登録にはなく、C の評価の結果を見る前に、予想と判定の"
@@ -141,14 +150,13 @@ def require_same(found: Sequence[Row], what: str) -> Row:
 
 
 def repeated(run: Path, geometry: Path, data: Views, body: Body) -> Row:
-    """The registered sampler on the views that both jobs have made."""
+    """The registered sampler in both jobs."""
     found = []
     for part, rows in data.scored_rows().items():
-        few = ends_of(rows)
-        again = geometry / REPEATED / REGISTERED.name / part / "predictions"
-        require_views(again, (r["file"] for r in few))
-        first = run / REGISTERED.name / part / "predictions"
-        found += [apart(first / r["file"], again / r["file"], r, body) for r in few]
+        first, again = (
+            job / REGISTERED.name / part / "predictions" for job in (run, geometry)
+        )
+        found += [apart(first / r["file"], again / r["file"], r, body) for r in rows]
     checked = require_same(found, "The registered sampler again")
     return checked | dict(same_bits=all(r["same_bits"] for r in found), views=found)
 
@@ -346,20 +354,32 @@ def markdown(result: Row) -> str:
     ]
     for name in FAILURES_IN:
         text += of_set(name, result)
-    text += ["## 読み方", "", *(f"- {note}" for note in NOTES.values()), ""]
+    text += ["## 読み方", "", *(f"- {note}" for note in result["notes"].values()), ""]
     return "\n".join(text)
+
+
+def require_kin(run: Run, other: Run, more: Sequence[str] = ()) -> None:
+    wrong = [k for k in (*SAME, *more) if run.source[k] != other.source[k]]
+    if wrong:
+        raise ValueError(f"{other.directory}: another {', '.join(wrong)}")
+
+
+def read_halfway(directory: Path, data: Views, main: Run) -> tuple[Run, Row]:
+    scope = replace(scope_of(NAME), samplers=(REGISTERED,))
+    (found,), _, errors = read_runs(directory, data, scope, HALFWAY)
+    require_kin(main, found)
+    name = f"updates-{HALFWAY}"
+    return replace(found, name=name), {name: errors[found.name]}
 
 
 def read_both(run: Path, geometry: Path, data: Views) -> tuple[dict[Sampler, Run], Row]:
     """The four compared runs, the registered one first, and the errors of the jobs."""
     scope = scope_of(NAME)
     first, _, errors = read_runs(run, data, scope)
-    alone = replace(scope, samplers=(GEOMETRY_ONLY,))
-    (second,), _, more = read_runs(geometry, data, alone)
-    main = first[0]
-    other = [k for k in SAME if main.source[k] != second.source[k]]
-    if other:
-        raise ValueError(f"{geometry}: another {', '.join(other)} than {run}")
+    both = replace(scope, samplers=(REGISTERED, GEOMETRY_ONLY))
+    (_, second), _, more = read_runs(geometry, data, both)
+    require_kin(first[0], second, ("checkpoint", "updates"))
+    del more[NAME]  # that of ``run`` is the result
     made = {r.source["sampler"]: r for r in (*first, second)}
     chosen = {s: made[s.name] for s in (REGISTERED, GEOMETRY_ONLY, *BESIDE)}
     errors |= more
@@ -370,6 +390,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--geometry", type=Path, required=True)
+    parser.add_argument("--halfway", type=Path, help="with the weights on the way")
     parser.add_argument("--root", type=Path, required=True, help="the versions")
     parser.add_argument("--inputs", type=Path, help="if they are not under ROOT")
     parser.add_argument("--frames", type=Path, required=True)
@@ -383,11 +404,18 @@ def main() -> None:
     contacts = Contacts(args.contacts, source)
     chosen, errors = read_both(args.run, args.geometry, data)
     runs = list(chosen.values())
+    labels, notes = {chosen[s].name: LABELS[s] for s in chosen}, NOTES
+    if args.halfway:
+        reference, more = read_halfway(args.halfway, data, runs[0])
+        runs.append(reference)
+        errors |= more
+        labels[reference.name] = HALFWAY_LABEL
+        notes = NOTES | dict(halfway=HALFWAY_NOTE)
     body, body_sha256 = Body.load(args.ckpt, torch.device("cpu"))
     views = {r["file"]: r for rows in data.scored_rows().values() for r in rows}
     identity = dict(
         main=NAME,
-        labels={chosen[s].name: LABELS[s] for s in chosen},
+        labels=labels,
         generation_seed=SEED,
         replicates=REPLICATES,
         bootstrap_seed=BOOTSTRAP_SEED,
@@ -428,7 +456,7 @@ def main() -> None:
         result: Row = (
             identity
             | checks
-            | tables.report(rows, cover, views, records, NAME, NOTES)
+            | tables.report(rows, cover, views, records, NAME, notes)
             | dict(steps=step_by_step(first, second, clips))
         )
         for name, its in result["sets"].items():

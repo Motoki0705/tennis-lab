@@ -100,12 +100,18 @@ def saved_statistics(saved: Row) -> Statistics:
 
 
 def finished(
-    path: Path, cfg: Config, identity: Row, device: torch.device, decay: float
+    path: Path,
+    cfg: Config,
+    identity: Row,
+    device: torch.device,
+    decay: float,
+    updates: int | None = None,
 ) -> tuple[SceneNetwork, Statistics, Row]:
-    """The averaged network of a run that has made all of its updates."""
+    """The averaged network of a run that has made all of its updates, or ``updates``."""
     saved = read(path, cfg, identity, device)
-    if saved["step"] != cfg.total:
-        raise ValueError(f"Update {saved['step']} of {cfg.total}: not finished")
+    expected = updates or cfg.total
+    if saved["step"] != expected:
+        raise ValueError(f"Update {saved['step']}, not {expected}: not finished")
     network = SceneNetwork(cfg)
     network.load_state_dict(saved["averages"][str(decay)], strict=True)
     network.to(device).requires_grad_(False)

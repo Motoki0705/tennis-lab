@@ -24,6 +24,8 @@
 | [scope.py](scope.py) | ジョブの規模。本番の値と、[短い通し確認](#短い通し確認)の値 |
 | [reading.py](reading.py) | 通し確認の最後の、読み出しの速さ |
 | [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する。別のジョブで、描き直しだけを外した生成（`GEOMETRY_ONLY`）も行う |
+| [estimates.py](estimates.py) | 各歩で見えていた行き先（全部の歩の推定）のファイル |
+| [pictures.py](pictures.py) | 主の生成が描いた映像の動画。サーバーにだけ置く |
 | [tables.py](tables.py) | 保存した予測の採点。CPU だけ |
 | [summary.py](summary.py) | 採点の結果を、人が比べる表（`tables.md`）にする |
 | [visual.py](visual.py) | 描き直しだけを外した生成と、主の生成の比較。CPU だけ |
@@ -128,7 +130,8 @@ python -m src.tasks.mono_scene_fm.selfcorrect.weights --measured gradients.json 
 ```bash
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 train            # 続きは train RUN_ID
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 evaluate RUN_ID
-bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 geometry RUN_ID [--after RUN_ID]
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 geometry RUN_ID EVALUATION                  # EVALUATION は evaluate の run
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 halfway RUN_ID UPDATES SHA256 --after RUN_ID  # 途中の重み
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            # 短い通し確認
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b train 256G [--resume RUN_ID] [--after RUN_ID]
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID main|all [--after RUN_ID]
@@ -239,19 +242,28 @@ python -m src.tasks.mono_scene_fm.selfcorrect.movies --tables OUT --run DIR/resu
 - 動画にする視点は `tables` が決める。選び方は [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#動画で見る視点)。`movies` は、採点した予測と同じファイルか、映像の画素がモデルの見たものと同じかを確かめてから描く。
 - 通し確認の予測は `--smoke` を付けた時だけ読み、結果にそう書く。付けなければ拒否する。
 
-### 描き直しだけを外した生成との比較
+### 描き直しだけを外した生成と、途中の重みとの比較
 
 `submit.sh … e035 geometry` は、主の生成から描画と、描いた映像を読む Cross Attention だけを外す。投影した点と変位は主と同じに渡す。
-`none` は変位もなくなるので、これとは別のもの。主の生成も、最短と最長の 4 視点で `repeated/` にもう一度作る。
+`none` は変位もなくなるので、これとは別のもの。同じジョブで、主の生成ももう一度作る。`EVALUATION` は比べる相手の `evaluate` で、終わるまで待つ。
+`submit.sh … e035 halfway` は、途中の更新の重みで主と同じ生成をする。重みは学習が上書きするので、先に
+`/hpc_share/$USER/data/mono_scene_fm/kept-checkpoints/RUN_ID/step-UPDATES.ckpt` へ置く。更新数・設定・データの目録・学習の commit・SHA-256 のどれかが違えば止まる。
 見方と判定は [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#後から足した評価-描き直しだけを外す)。
 
 ```bash
 python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --geometry DIR_OF_GEOMETRY/result-files \
-    --root VERSIONS --frames FRAMES --contacts CONTACTS.json --output OUT
+    [--halfway DIR_OF_HALFWAY/result-files] --root VERSIONS --frames FRAMES --contacts CONTACTS.json --output OUT
 ```
 
 155 視点・4 通りで約 1.5 分、CPU だけ。読むための `visual.md` と、全部の値の `visual.json` ができる。
 2 つのジョブの重みが違う時、もう一度作った主の予測か、最初の描画より前の歩の誤差が[許す差](visual.py)を超えて違う時は、何も書かずに止まる。
+
+どちらのジョブも、サーバーの run のフォルダにだけ残す物がある。`result-files` に置くと、Drive へ送る間も GPU を持ち続けるため。
+
+| 場所 | 中身 |
+|---|---|
+| `runs/<run ID>/estimates/<生成>/<集合>/<視点>.npz` | 全部の歩の推定 `x̂₁` と最後の `x₁`。先頭の軸が歩。1 つの生成で 1.6 GB。形は [estimates.py](estimates.py) |
+| `runs/<run ID>/pictures/<集合>/<視点>/step-04.mp4`（08・12 も） | `geometry` だけ。主の生成が描いた映像（768×448）を、`EVALUATION` の誤差で選んだ最大 30 視点で。**選手が写るので、Drive や公開の場所に置かない** |
 
 ## 計時
 

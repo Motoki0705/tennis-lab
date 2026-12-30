@@ -237,11 +237,15 @@ def to_show(rows: Iterable[Row], main: str) -> dict[str, list[Row]]:
     return result
 
 
-def read_runs(directory: Path, data: Views, scope: Scope) -> tuple[list[Run], Row, Row]:
+def read_runs(
+    directory: Path, data: Views, scope: Scope, updates: int | None = None
+) -> tuple[list[Run], Row, Row]:
     """One for each sampler, the registered one first, what each of them cost, and the
-    errors that the job found."""
+    errors that the job found. The weights are those after all updates, or ``updates``."""
     cfg = scope.cfg
     summary = json_object((directory / "summary.json").read_bytes(), "summary")
+    # The first evaluations did not name them, and could only take the last weights.
+    done = summary.get("updates", cfg.total)
     dataset = summary["dataset"]
     expected = dict(
         inputs_sha256=data.source.manifest_sha,
@@ -257,6 +261,7 @@ def read_runs(directory: Path, data: Views, scope: Scope) -> tuple[list[Run], Ro
         or any(dataset.get(k) != v for k, v in expected.items())
         or dataset["features"].keys() != versions
         or summary["generation_weights"] != f"ema {cfg.scored_ema}"
+        or done != (updates or cfg.total)
     ):
         raise ValueError(f"{directory}: other settings, versions or weights")
     samplers = scope.samplers
@@ -267,7 +272,7 @@ def read_runs(directory: Path, data: Views, scope: Scope) -> tuple[list[Run], Ro
         checkpoint=summary["source_sha256"],
         training_commit=summary["training_commit"],
         evaluation_commit=summary["commit"],
-        updates=cfg.total,
+        updates=done,
         config=summary["config"],
         features=dataset["features"],
     )

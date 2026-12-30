@@ -466,6 +466,11 @@ def test_only_the_same_run_goes_on(tmp_path):
     refused("h", "already finished", resume=tmp_path / "g" / LAST)
     with pytest.raises(ValueError, match="not finished"):
         finished(path, cfg, data.identity, CPU, 0.999)
+    # Unless just these updates are asked for.
+    step = torch.load(path, weights_only=True)["step"]
+    assert finished(path, cfg, data.identity, CPU, 0.999, step)[2]["step"] == step
+    with pytest.raises(ValueError, match="not finished"):
+        finished(tmp_path / "g" / LAST, cfg, data.identity, CPU, 0.999, step)
 
 
 def test_an_update_out_of_its_turn_stops_the_run(monkeypatch, tmp_path):

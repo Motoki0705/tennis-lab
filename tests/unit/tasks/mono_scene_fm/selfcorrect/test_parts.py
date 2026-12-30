@@ -118,6 +118,7 @@ def test_the_redraw_of_a_job_is_the_drawn_and_encoded_video(parts, slots):
     camera = job.raster.Camera(K=CAMERA.K, R=CAMERA.R, t=CAMERA.t)
     video = real.draw(by_name, camera, frames, slots)
     assert torch.equal(found, real.encode(video))
+    assert torch.equal(job.frames_only(CPU)(now, CAMERA, frames, slots), video)
     # Every player was drawn in the colour of the own slot, and the ball as a ring.
     assert (video == torch.tensor([255, 0, 255])).all(-1).any()
     assert len(video.flatten(0, 2).unique(dim=0)) == 2 + sum(slots)

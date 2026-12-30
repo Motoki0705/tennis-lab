@@ -32,7 +32,7 @@ from typing import Any
 
 import numpy as np
 import torch
-from torch import Tensor
+from torch import Tensor, nn
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_object
@@ -96,6 +96,7 @@ from .geometry import Camera, PhysicalScene
 from .network import SceneNetwork
 from .objective import Redraw
 from .order import Step, steps
+from .pictures import draw_again, to_look_at
 from .reading import measure
 from .run import (
     WAITS,
@@ -110,7 +111,7 @@ from .run import (
     updates,
 )
 from .schedule import Draw
-from .scope import BUFFERS, Scope, compared, ends_of, largest, scope_of
+from .scope import BUFFERS, Scope, compared, largest, scope_of
 from .score import GEOMETRY_ONLY, REGISTERED, generate
 from .stored import LIMIT, compare
 from .timing import USUAL, WORST, plan_of, players_of, work
@@ -128,7 +129,8 @@ CHECKPOINTS = 4
 SAVING_RUNS = 3  # of the check: the two whole ones, and the one that it stops
 BACKENDS = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]
 SUMMARY = "summary.json"
-REPEATED = "repeated"  # among the outputs of an evaluation, see there
+# Beside the outputs of an evaluation, see there.
+ESTIMATES, PICTURES = "estimates", "pictures"
 PEAKS = "peak_allocated", "peak_reserved"
 DRAWN = (
     "step",
@@ -176,7 +178,7 @@ def versions() -> Path:
     return shared() / "data/mono_scene_fm/allmatch-v1"
 
 
-def drawn_by(real: drawing.Redraw) -> Redraw:
+def drawn_by(real: Callable[..., Tensor]) -> Redraw:
     """Both sides call the same values by the same names."""
 
     def redraw(
@@ -226,6 +228,16 @@ def open_parts(
         raster.CudaRasterizer(faces, vertices, device),
     )
     return Parts(fk, drawn_by(real), film, real.encode)
+
+
+def frames_only(device: torch.device) -> Redraw:
+    """The renderer of ``open_parts``, that leaves the drawn frames as they are."""
+    bodies = Bodies(shared() / "ckpt").to(device)
+    faces, vertices = bodies.faces, len(bodies.model.v_template)
+    rasterizer = raster.CudaRasterizer(faces, vertices, device)
+    nothing = nn.Identity().eval()
+    real = drawing.Redraw(backbone("vjepab"), nothing, bodies, rasterizer)
+    return drawn_by(real.draw)
 
 
 def events_of(cfg: Config, identity: Row) -> EventTable | None:
@@ -688,6 +700,14 @@ def training(
         end(f"{name} ended early", returncode=code)
 
 
+def on_the_way(run: str, updates: int, sha256: str) -> Path:
+    """A checkpoint that ``run`` has replaced since. It was brought back by hand."""
+    path = versions().parent / "kept-checkpoints" / run / f"step-{updates}.ckpt"
+    if (found := file_sha256(path)) != sha256:
+        raise ValueError(f"{path.name}: {found}, not {sha256}")
+    return path
+
+
 def evaluation(
     output: Path,
     name: str,
@@ -695,13 +715,21 @@ def evaluation(
     which: str,
     began_in: str,
     resources: ExitStack,
+    beside: str | None = None,
+    at: tuple[int, str] | None = None,
 ) -> None:
     """``which`` samplers: the first one of the scope (``main``), ``all`` of them, or
-    ``geometry``: ``GEOMETRY_ONLY``, and the registered one on a few views again. They
-    have to come out as in the evaluation that it is compared with, see ``visual``.
+    ``geometry``: ``GEOMETRY_ONLY`` and the first one again. That has to come out as in
+    the evaluation that ``geometry`` is compared with, see ``visual``. ``beside`` is the
+    run of that evaluation. Of its views to look at, the drawn frames stay as well.
 
     ``run`` was one of ``began_in``: of the condition itself, or of several with it
-    among them."""
+    among them. ``at`` takes its weights after fewer updates, with their digest.
+
+    With ``geometry`` and ``at``, the estimates of every step stay. What is among the
+    outputs goes to Drive before the job gives the GPU back. The estimates would take
+    minutes, and the drawn frames show the players. Both stay in the directory of the
+    run on the server."""
     from ..scripts.flow import fetch_from, gpu_device, run_directory
 
     start, device, scope = time.monotonic(), gpu_device(), scope_of(name)
@@ -711,6 +739,10 @@ def evaluation(
     resources.enter_context(sdpa_kernel(BACKENDS))
     data = scope.views(versions())
     data.require_all()
+    # What is missing or wrong here should not wait for the grids.
+    runs = run_directory().parent
+    shown = to_look_at(runs / beside / output.name, run) if beside else set()
+    early = on_the_way(run, *at) if at else None
     grids = Grids(data, cfg)
     sets = {
         part: load_scored(data, grids, part, disk).open().val
@@ -718,34 +750,48 @@ def evaluation(
     }
     identity = data.identity(grids)
     temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
-    checkpoint = fetch_from(
-        Path(temp), run, trained_in(began_in), places(began_in)[name], disk.progress
+    place = places(began_in)[name]
+    checkpoint = early or fetch_from(
+        Path(temp), run, trained_in(began_in), place, disk.progress
     )
-    network, stats, saved = finished(checkpoint, cfg, identity, device, cfg.scored_ema)
+    network, stats, saved = finished(
+        checkpoint, cfg, identity, device, cfg.scored_ema, at[0] if at else None
+    )
+    if at:
+        path = runs / run / output.name / place / "config.json"
+        trained = json_object(path.read_bytes(), "config")["commit"]
+        if saved["commit"] != trained:
+            raise ValueError(f"{checkpoint.name}: of {saved['commit']}, not {trained}")
     body, body_sha256 = Body.load(shared() / "ckpt", device)
     info = about("evaluate", cfg, identity, run, began_in) | dict(
         source_sha256=file_sha256(checkpoint),
         training_commit=saved["commit"],
+        updates=saved["step"],
         generation_weights=f"ema {cfg.scored_ema}",
         body_sha256=body_sha256,
     )
     print(json.dumps(info), flush=True)
     parts = open_parts(identity, device, disk, cfg.visual)
     samplers = dict(
-        main=scope.samplers[:1], all=scope.samplers, geometry=(GEOMETRY_ONLY,)
+        main=scope.samplers[:1],
+        all=scope.samplers,
+        geometry=(REGISTERED, GEOMETRY_ONLY),
     )[which]
-    info["result"] = generate(network, stats, sets, parts, body, output, samplers)
-    if which == "geometry":
-        files = {
-            r["file"] for rows in data.scored_rows().values() for r in ends_of(rows)
-        }
-        few = {k: [e for e in v if e.row["file"] in files] for k, v in sets.items()}
-        again = output / REPEATED
-        info[REPEATED] = generate(
-            network, stats, few, parts, body, again, (REGISTERED,)
-        )
+    seen = run_directory() / ESTIMATES if beside or at else None
+    info["result"] = generate(network, stats, sets, parts, body, output, samplers, seen)
     info["seconds"] = time.monotonic() - start
     save_json(info, output / SUMMARY)
+    if beside and seen:  # The scores are complete, whatever happens to the movies.
+        few = {k: [e for e in v if e.row["file"] in shown] for k, v in sets.items()}
+        drawn = draw_again(
+            few,
+            parts,
+            frames_only(device),
+            device,
+            seen / REGISTERED.name,
+            run_directory() / PICTURES,
+        )
+        save_json(drawn, output / f"{PICTURES}.json")
 
 
 def reading_speed(output: Path, resources: ExitStack) -> None:
@@ -819,6 +865,17 @@ def main() -> None:
         help="the registered sampler alone, or also other steps and drawings, or that "
         "without its drawings",
     )
+    evaluate.add_argument(
+        "--beside",
+        metavar="RUN_ID",
+        help="with geometry: the evaluation of the same weights with all samplers",
+    )
+    evaluate.add_argument(
+        "--at",
+        nargs=2,
+        metavar=("UPDATES", "SHA256"),
+        help="with main: the weights that were kept after fewer updates",
+    )
     for stage in (begin_or_go_on, evaluate):
         stage.add_argument(
             "--trained-in",
@@ -842,7 +899,15 @@ def main() -> None:
         else:
             if args.samplers != "main" and not scope_of(args.name).cfg.visual:
                 parser.error(f"{args.name} draws nothing: main is all that there is")
-            evaluation(output, args.name, args.run, args.samplers, began_in, resources)
+            if (args.samplers == "geometry") != (args.beside is not None):
+                parser.error("geometry and --beside belong together")
+            if args.at and args.samplers != "main":
+                parser.error("--at goes with main")
+            at = (int(args.at[0]), args.at[1]) if args.at else None
+            which = args.samplers
+            evaluation(
+                output, args.name, args.run, which, began_in, resources, args.beside, at
+            )
 
 
 if __name__ == "__main__":

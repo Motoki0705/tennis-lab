@@ -31,6 +31,7 @@ from src.tasks.mono_scene_fm.scripts import flow
 from src.tasks.mono_scene_fm.selfcorrect import contacts as events
 from src.tasks.mono_scene_fm.selfcorrect import data as versions
 from src.tasks.mono_scene_fm.selfcorrect import (
+    estimates,
     job,
     movies,
     reading,
@@ -84,12 +85,27 @@ class Encoder:
         rng = torch.Generator().manual_seed(1)
         self.pattern = torch.randn(2, 3, small.SPEC.dim, generator=rng)
         self.sides = []
+        self.scenes = []
 
     def __call__(self, scene, camera, frames, slots):
         level = frames[::2].float().mean((1, 2, 3)) / 100 + scene.ball[::2].mean(-1)
         left, right = frames[0, 0, 0, 0], frames[0, 0, -1, 0]
         self.sides.append(bool(left > right))
+        self.scenes.append(scene)
         return level[:, None, None, None] * self.pattern
+
+
+class FramesOnly:
+    """In place of the renderer alone: the frames as they are, and what it got."""
+
+    def __init__(self):
+        self.scenes = []
+
+    def __call__(self, scene, camera, frames, slots):
+        assert len(frames) == len(scene.ball) and scene.pelvis.shape[1] == sum(slots)
+        assert camera.K.shape == camera.R.shape == (3, 3) and camera.t.shape == (3,)
+        self.scenes.append(scene)
+        return frames
 
 
 class Extraction:
@@ -167,7 +183,7 @@ def host(world, tmp_path, monkeypatch):
         len(records),
     )
 
-    encoder = Encoder()
+    encoder, frames_only = Encoder(), FramesOnly()
     extraction = Extraction(
         (
             torch.from_numpy(picture(row)[:, :, ::side].copy()),
@@ -244,6 +260,7 @@ def host(world, tmp_path, monkeypatch):
         job: dict(
             versions=lambda: world.root / "v1",
             open_parts=parts,
+            frames_only=lambda _: frames_only,
             SharedDisk=watched_disk,
             spawn_and_join=in_this_process,
             commit=lambda: "abc",
@@ -306,6 +323,7 @@ def host(world, tmp_path, monkeypatch):
         start=start,
         settings=settings,
         encoder=encoder,
+        frames_only=frames_only,
         extraction=extraction,
         world=world,
         published=published,
@@ -460,9 +478,9 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
             assert found["logits"].shape == found["until"].shape
             assert found["hitter"].shape == (len(found["logits"]), 4)
     if not draws:
-        for i, which in enumerate(("all", "geometry")):
+        for i, which in enumerate((("all",), ("geometry", "--beside", RUN))):
             with pytest.raises(SystemExit):
-                host.start(f"20261229T00001{i}Z-00ab", "evaluate", name, RUN, which)
+                host.start(f"20261229T00001{i}Z-00ab", "evaluate", name, RUN, *which)
 
 
 PAIR = "e036-ae"
@@ -713,7 +731,7 @@ def scorer(host, scored, tmp_path):
 
 
 def compare_without_drawings(host, tmp_path):
-    """The other job of the same weights, and the tables of both."""
+    """The other jobs of the same training, and the tables of them all."""
     trained = job.finished
 
     def longer(*arguments):
@@ -725,15 +743,17 @@ def compare_without_drawings(host, tmp_path):
         return network, stats, saved
 
     host.patch.setattr(job, "finished", longer)
-    scored = host.start("20261229T000004Z-00ab", "evaluate", NAME, RUN, "all")
+    first = "20261229T000004Z-00ab"
+    scored = host.start(first, "evaluate", NAME, RUN, "all")
     pictures = len(host.encoder.sides)
-    geometry = host.start("20261229T000005Z-00ab", "evaluate", NAME, RUN, "geometry")
+    geometry = host.start(
+        "20261229T000005Z-00ab", "evaluate", NAME, RUN, "geometry", "--beside", first
+    )
     summary = read(geometry / "summary.json")
-    assert summary["result"].keys() == {GEOMETRY_ONLY.name}
-    counts = {k: v["views"] for k, v in summary["repeated"][REGISTERED.name].items()}
-    assert counts == {"match_001": 1, "match_006": 2}  # the shortest and the longest
-    # Three drawings of these alone.
-    assert len(host.encoder.sides) == pictures + 3 * 3
+    assert summary["result"].keys() == {REGISTERED.name, GEOMETRY_ONLY.name}
+    # Three drawings of every view, all by the registered sampler.
+    assert len(host.encoder.sides) == pictures + 5 * 3
+    look_at(host, geometry, host.encoder.scenes[pictures:])
     views = read(geometry / GEOMETRY_ONLY.name / "match_006/views.json")
     assert len(views) == 4 and all(len(v["steps"]) == 16 for v in views)
     for view in views:
@@ -744,7 +764,7 @@ def compare_without_drawings(host, tmp_path):
 
     call = comparer(host, scored, geometry, tmp_path)
     result = call("compared")
-    assert result["repeated"]["same_bits"] and result["repeated"]["compared"] == 3
+    assert result["repeated"]["same_bits"] and result["repeated"]["compared"] == 5
     assert result["before_any_drawing"]["same"]
     assert result["before_any_drawing"]["compared"] == 5 * 4
     names = [NAME, GEOMETRY_ONLY.name, OTHER.name]
@@ -771,6 +791,108 @@ def compare_without_drawings(host, tmp_path):
     again(call, tmp_path / "compared", "visual.json")
     refuse_another_generation(call, geometry, tmp_path)
     host.patch.setattr(job, "finished", trained)
+    beside_the_weights_on_the_way(host, call, result, tmp_path)
+
+
+def look_at(host, geometry, drawn):
+    """What stays to look at. ``drawn`` has the scenes that the sampler drew."""
+    names = [REGISTERED.name, GEOMETRY_ONLY.name]
+    parts = dict(match_001=1, match_006=4)
+    found = {}
+    for sampler in names:
+        for part, count in parts.items():
+            files = [*(geometry.parent / "estimates" / sampler / part).iterdir()]
+            assert len(files) == count
+            for file in files:
+                found[sampler, file.name] = seen = estimates.load(file)
+                assert seen.s.tolist() == [i / 16 for i in range(17)]
+                assert seen.slots == (True, False, True, False) or all(seen.slots)
+                path = geometry / sampler / part / "predictions" / file.name
+                frames = len(seen.scenes[0].ball)
+                scene = load_prediction(path, frames)
+                # The last step sees the end of the path as it will be.
+                assert all(
+                    a.equal(b) for a, b in zip(seen.scenes[-1], scene, strict=True)
+                )
+                for a, b in zip(seen.scenes[-2], scene, strict=True):
+                    assert a.dtype == torch.float32 and torch.allclose(a, b, atol=1e-4)
+                assert not torch.allclose(seen.scenes[0].ball, scene.ball)
+    for (sampler, name), seen in found.items():
+        # The first drawing is read by the fifth step.
+        other = found[GEOMETRY_ONLY.name, name]
+        same = [
+            all(a.equal(b) for a, b in zip(x, y, strict=True))
+            for x, y in zip(seen.scenes, other.scenes, strict=True)
+        ]
+        expected = [sampler == GEOMETRY_ONLY.name] * 13
+        assert same == [True] * 4 + expected
+
+    # The players are not to be seen in what goes to Drive.
+    kept = {p.name for p in geometry.rglob("*") if p.is_dir()}
+    assert kept == {*names, *parts, "predictions"} and not [*geometry.rglob("*.mp4")]
+    listed = read(geometry / "pictures.json")
+    assert len(listed) == 5
+    for name, view in listed.items():
+        directory = geometry.parent / "pictures" / view["set"] / name
+        assert [f["step"] for f in view["drawn"]] == [4, 8, 12]
+        for movie in view["drawn"]:
+            path = directory / f"step-{movie['step']:02d}.mp4"
+            assert path.stat().st_size == movie["bytes"] > 0
+    # Bit for bit what the sampler has drawn, in its order.
+    assert len(drawn) == len(host.frames_only.scenes) == 5 * 3
+    for a, b in zip(drawn, host.frames_only.scenes, strict=True):
+        assert all(x.equal(y) for x, y in zip(a, b, strict=True))
+
+
+def beside_the_weights_on_the_way(host, call, alone, tmp_path):
+    whole = host.runs / RUN / "result-files"
+    kept = host.world.root / "kept-checkpoints" / RUN
+    kept.mkdir(parents=True)
+    for step in (10, 20):  # they have left the server by now
+        file = tmp_path / "drive" / RECOVERY[step // 10 % 2].name
+        shutil.copy(file, kept / f"step-{step}.ckpt")
+    shutil.copy(kept / "step-10.ckpt", kept / "step-15.ckpt")
+    sha = {s: file_sha256(kept / f"step-{s}.ckpt") for s in (10, 15, 20)}
+    count = 20
+
+    def evaluate(step, digest):
+        nonlocal count
+        count += 1
+        line = ("evaluate", NAME, RUN, "main", "--at", str(step), digest)
+        return host.start(f"20261229T0000{count}Z-00ab", *line)
+
+    halfway = evaluate(20, sha[20])
+    summary = read(halfway / "summary.json")
+    assert summary["updates"] == 20 and summary["source_sha256"] == sha[20]
+    assert summary["result"].keys() == {REGISTERED.name}
+    seen = halfway.parent / "estimates" / REGISTERED.name
+    assert len([*seen.rglob("*.npz")]) == 5
+    with pytest.raises(ValueError, match="step-20.ckpt: .* not 0000"):
+        evaluate(20, "0" * 64)
+    with pytest.raises(ValueError, match="Update 10, not 15"):
+        evaluate(15, sha[15])
+    settings = whole / "config.json"
+    before = settings.read_text()
+    save_json(read(settings) | dict(commit="other"), settings)
+    with pytest.raises(ValueError, match="step-20.ckpt: of abc, not other"):
+        evaluate(20, sha[20])
+    settings.write_text(before)
+
+    host.patch.setattr(visual, "HALFWAY", 20)
+    result = call("with-halfway", halfway=halfway)
+    assert [*result["labels"]] == [*alone["labels"], "updates-20"]
+    assert result["notes"].keys() - alone["notes"].keys() == {"halfway"}
+    assert result["verdict"] == alone["verdict"]
+    for part, found in result["sets"].items():
+        before = alone["sets"][part]
+        assert found["scores"].items() >= before["scores"].items()
+        assert found["scores"]["updates-20"] != found["scores"][NAME]
+        assert f"{NAME} minus updates-20" in found["differences"]["scores"]
+    assert "途中の重み" in (tmp_path / "with-halfway/visual.md").read_text()
+    # The last weights do not pass for those on the way.
+    host.patch.setattr(visual, "HALFWAY", 25)
+    with pytest.raises(ValueError, match="other settings, versions or weights"):
+        call("refused", halfway=halfway)
 
 
 def comparer(host, scored, geometry, tmp_path):
@@ -783,10 +905,11 @@ def comparer(host, scored, geometry, tmp_path):
     ).items():
         host.patch.setattr(visual, name, value)
 
-    def call(name):
+    def call(name, **more):
         options = dict(
             run=scored,
             geometry=geometry,
+            **more,
             root=host.world.root / "v1",
             frames=host.world.root / "nfs" / film.VERSION,
             contacts=tmp_path / "contacts.json",
@@ -802,7 +925,8 @@ def comparer(host, scored, geometry, tmp_path):
 
 def refuse_another_generation(call, geometry, tmp_path):
     """The same sampler came out otherwise, or the weights are others."""
-    (file,) = (geometry / f"repeated/{REGISTERED.name}/match_001/predictions").iterdir()
+    place = geometry / REGISTERED.name / "match_001/predictions"
+    (file,) = place.iterdir()
     good = file.read_bytes()
     with np.load(file) as arrays:
         scene = dict(arrays)
@@ -833,7 +957,7 @@ def refuse_another_generation(call, geometry, tmp_path):
     path = geometry / "summary.json"
     before = path.read_text()
     save_json(read(path) | dict(source_sha256="0" * 64), path)
-    with pytest.raises(ValueError, match="another checkpoint than"):
+    with pytest.raises(ValueError, match="only-every-4: another checkpoint"):
         call("refused")
     path.write_text(before)
     assert not (tmp_path / "refused").exists()

@@ -90,16 +90,23 @@ elif [[ ${2:-} == e035 ]]; then
     # vjepab-mirrored compares its settings with vjepab, so it runs after it. Both
     # continue by themselves at the same commit.
     # submit.sh plan|submit e035 train [RUN_ID to go on with] | evaluate RUN_ID | smoke
-    # submit.sh plan|submit e035 geometry RUN_ID [--after RUN_ID]
-    # geometry is an evaluation with the projected points and without the drawings.
+    # submit.sh plan|submit e035 geometry RUN_ID EVALUATION
+    # submit.sh plan|submit e035 halfway RUN_ID UPDATES SHA256 --after RUN_ID
+    # geometry is an evaluation with the projected points and without the drawings. It
+    # waits for EVALUATION, that of the same weights with all samplers, and leaves more
+    # of the views to look at in it. halfway takes the weights after fewer updates.
     [[ $1 =~ ^(plan|submit)$ ]] || exit 2
-    if [[ $# == 6 ]]; then
-        [[ $3 == geometry && $4 =~ $run_id && $5 == --after && $6 =~ $run_id ]] || exit 2
-        after=(--after "$6")
+    if [[ ${3:-} == geometry ]]; then
+        [[ $# == 5 && $4 =~ $run_id && $5 =~ $run_id ]] || exit 2
+        after=(--after "$5")
+    elif [[ ${3:-} == halfway ]]; then
+        [[ $# == 8 && $4 =~ $run_id && $5 =~ ^[1-9][0-9]*$ && $6 =~ ^[0-9a-f]{64}$ &&
+           $7 == --after && $8 =~ $run_id ]] || exit 2
+        after=(--after "$8")
     elif [[ $# == 4 ]]; then
-        [[ $3 =~ ^(train|evaluate|geometry)$ && $4 =~ $run_id ]] || exit 2
+        [[ $3 =~ ^(train|evaluate)$ && $4 =~ $run_id ]] || exit 2
     else
-        [[ $# == 3 && ! $3 =~ ^(evaluate|geometry)$ ]] || exit 2
+        [[ $# == 3 && $3 != evaluate ]] || exit 2
     fi
     prior=
     case "$3" in
@@ -113,7 +120,11 @@ elif [[ ${2:-} == e035 ]]; then
             script=e035_run.sh; args=(evaluate e035-selfcorrect "$4" all) ;;
         geometry) purpose=evaluate; minutes=90; memory=64G
             source_run=$4; source_training=e035-train
-            script=e035_run.sh; args=(evaluate e035-selfcorrect "$4" geometry) ;;
+            script=e035_run.sh
+            args=(evaluate e035-selfcorrect "$4" geometry --beside "$5") ;;
+        halfway) purpose=evaluate; minutes=90; memory=64G
+            source_run=$4; source_training=e035-train
+            script=e035_run.sh; args=(evaluate e035-selfcorrect "$4" main --at "$5" "$6") ;;
         timing) minutes=90; script=e035_timing.sh; args=(timing) ;;
         windows|film) minutes=20; script=e035_timing.sh; args=("$3") ;;
         vjepab) minutes=180; script=feature_env.sh; args=(all vjepab allmatch) ;;

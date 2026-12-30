@@ -11,6 +11,7 @@ their displacements stay as they are, and the attention to a drawing is never ca
 Every sampler leaves its scenes, and for each view the errors, the seconds and the memory.
 These two also have the errors of the estimate of each of their steps. A network that
 learns the contacts leaves what its last step said of them in ``events``, unscored.
+The estimates themselves can stay too, see ``estimates``.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from ..features.inputs import Row
 from ..models.state import Scene, Statistics
 from ..models.transformer import PlayerSlots
 from ..training.data import Example
+from . import estimates
 from .network import Events, SceneNetwork, present
 from .objective import Clip, clip_of
 from .order import Step
@@ -125,8 +127,7 @@ def by_step(
     e: Example,
     truth: Motion,
     found: Sample,
-    stats: Statistics,
-    slots: PlayerSlots,
+    scenes: Sequence[Scene],
     body: Body,
 ) -> list[Row]:
     """The end of the path as every step saw it, and what the step had to see."""
@@ -136,9 +137,9 @@ def by_step(
             s=step.s,
             projected=step.projected,
             redrawn=step.redrawn,
-            metrics=shown(e, truth, scene_of(estimate, stats, slots), body),
+            metrics=shown(e, truth, scene, body),
         )
-        for step, estimate in zip(found.steps, found.estimates, strict=True)
+        for step, scene in zip(found.steps, scenes, strict=True)
     ]
 
 
@@ -188,8 +189,10 @@ def generate(
     body: Body,
     output: Path,
     samplers: Sequence[Sampler],
+    seen: Path | None = None,
 ) -> Row:
-    """All samplers of a view run on one read of it. The sets are never averaged."""
+    """All samplers of a view run on one read of it. The sets are never averaged.
+    ``seen`` is the directory for the estimates, if they are to stay."""
     device = next(network.parameters()).device
     result: Row = {sampler.name: {} for sampler in samplers}
     for part, examples in sets.items():
@@ -226,7 +229,12 @@ def generate(
                         metrics=shown(e, truth, scene, body),
                     )
                     if sampler in (REGISTERED, GEOMETRY_ONLY):
-                        row["steps"] = by_step(e, truth, found, stats, slots, body)
+                        steps = [scene_of(x, stats, slots) for x in found.estimates]
+                        row["steps"] = by_step(e, truth, found, steps, body)
+                        if seen is not None:
+                            path = seen / sampler.name / part / f"{e.name}.npz"
+                            path.parent.mkdir(parents=True, exist_ok=True)
+                            estimates.save(path, steps, scene, slots)
                     rows[sampler].append(row)
                     print(sampler.name, e.name, f"{row['seconds']:.2f} s", flush=True)
         for sampler in samplers:
