@@ -195,8 +195,15 @@ def test_all_of_it_on_the_gpu(weights, tmp_path):
     assert len(written(tmp_path)) == 4
     check = json.loads((tmp_path / CHECK).read_text())
     assert check["passed"] and check["share_of_the_limit"] < 0.01
-    for key, values in found[1].items():
-        assert found[0][key].tolist() == pytest.approx(values.tolist(), rel=1e-4), key
+    # The first of the two scenes is the teacher: what is left of its errors is rounding.
+    least = dict(m=1e-6, mm=1e-3, px=1e-3)
+    far = {
+        key: (here, there)
+        for key, there in ((k, v.tolist()) for k, v in found[1].items())
+        if (here := found[0][key].tolist())
+        != pytest.approx(there, rel=1e-4, abs=least[key.rsplit("_", 1)[1]])
+    }
+    assert found[0].keys() == found[1].keys() and not far
 
 
 class Grid:
