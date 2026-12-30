@@ -252,7 +252,7 @@ def views(**changes: Any) -> list[dict[str, Any]]:
                     scores=generations,
                     teacher=dict(motion_mps2=1.0, shake_px=1.0) | steps.AS_THE_TEACHER,
                     apart=[same] * COUNT,
-                    first=[same],
+                    first=[same | dict(same_bits=True)],
                     last=[same] * 3,
                 )
             )
@@ -317,12 +317,16 @@ def test_the_tables_have_the_first_step_beside_the_last_and_the_drawings() -> No
 
     text = steps_summary.markdown(result, labels)
     assert "## match_001 の val" in text and "| **5** |" in text and "None" not in text
+    assert "ビット単位で同じ" in text
+    for line in text.splitlines():  # the one value that is no whole has no share
+        if line.startswith("| MPJPE のうち体型の分"):
+            assert line.split(" | ")[4] == "–"
 
 
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        (lambda v: v["first"][0].update(ball_m=0.006), "Step 1 and steps-1-draw"),
+        (lambda v: v["first"][0].update(ball_m=0.06), "Step 1 and steps-1-draw"),
         (
             lambda v: v["apart"].__setitem__(3, dict(ball_m=0, pelvis_m=1, mpjpe_mm=0)),
             "Steps 1 to 4",
@@ -342,6 +346,17 @@ def test_nothing_is_said_of_files_that_do_not_fit(change: Any, message: str) -> 
     change(rows[2])
     with pytest.raises(ValueError, match=message):
         steps_summary.summarize(rows, jobs)
+
+
+def test_the_same_step_of_two_jobs_may_be_rounded_otherwise() -> None:
+    rows = views()
+    rows[2]["first"] = [dict(rows[2]["first"][0], ball_m=0.02, same_bits=False)]
+    result = steps_summary.summarize(rows, jobs_of(rows))
+    found = result["checks"]["one_step"]
+    assert not found["same_bits"] and found["largest"]["ball_m"] == 0.02
+    assert found["largest_in"]["ball_m"] == "match_006-0.npz"
+    text = steps_summary.markdown(result, dict.fromkeys(NAMES, "名"))
+    assert "同じでない" in text and "球 0.02 m（match_006-0、上限 0.05）" in text
 
 
 def test_the_steps_after_a_drawing_may_differ() -> None:
@@ -393,6 +408,7 @@ def test_where_the_last_weights_are_worse(tmp_path: Path) -> None:
     assert not found["sets"]["match_001"]["first"]["ball_depth_m"]["mean"]
     assert [x["right"] for x in found["judged"]] == [True] * 4
     text = (tmp_path / "rise.md").read_text()
+    assert "001 の値。体型の分" in text and "視線方向 +0.300 [" in text
     assert "+0.300 [" in text and "| match_001-4 | +0.000 | +0.200 | +0.0 |" in text
 
 

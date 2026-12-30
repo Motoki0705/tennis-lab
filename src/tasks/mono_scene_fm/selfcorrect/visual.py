@@ -4,9 +4,11 @@
 same weights with ``GEOMETRY_ONLY``: every step gets the same projected points and
 displacements as in the registered one, and no step reads a drawing.
 
-Both have to be the same but for that, or nothing is written. ``--geometry`` holds the
-registered sampler again, and the four steps before the first drawing are those of the
-registered one. Both have to come out within ``LIMITS`` in every view.
+Nothing is written if the two jobs do not generate the same. ``--geometry`` holds the
+registered sampler again, which has to be within ``ACROSS`` of that of ``--run`` in every
+view. Without its drawings it is compared with this one, of its own job, and there the
+four steps before the first drawing have to be the same within ``LIMITS``. The errors of
+the study stay those of ``--run``.
 
 ``--halfway`` puts the registered sampler with the weights after ``HALFWAY`` updates
 beside them, for reference. It replaces nothing.
@@ -21,7 +23,7 @@ E035.md fixed the limits, the comparison and what it may say before any of its n
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -58,6 +60,7 @@ from .schedule import drawing_steps
 from .scope import scope_of
 from .score import GEOMETRY_ONLY, REGISTERED, SEED, Sampler
 from .steps import (
+    ACROSS,
     GEOMETRY,
     LIMITS,
     MAIN,
@@ -67,9 +70,10 @@ from .steps import (
     Steps,
     between,
     require_same,
+    same_bits,
     steps_of,
 )
-from .steps_summary import MEASURED_BY, write
+from .steps_summary import MEASURED_BY, WORDS, across_jobs, gaps, write
 from .summary import (
     ABSENT,
     ERRORS,
@@ -106,6 +110,11 @@ COLUMNS: tuple[Column, ...] = (
     ("ID の入れ替わり（1 視点、2 人分）", "id_switches", 3),
 )
 SAME = ("run", "training_commit", "config", "features")
+AGAIN = f"{NAME}-again"  # the registered sampler in the job of ``GEOMETRY_ONLY``
+AGAIN_LABEL = "主をもう一度（「Geometry だけ」と同じジョブ）"
+TOGETHER = f"{AGAIN} minus {GEOMETRY_ONLY.name}"
+# What was expected of the drawings: percent of the pelvis, and mm of the pose.
+PELVIS, POSE = 5.0, 1.0
 HALFWAY = 20_000
 HALFWAY_LABEL = f"参考: 途中の重み（{HALFWAY:,} 更新）で、主と同じ生成"
 HALFWAY_NOTE = (
@@ -137,6 +146,14 @@ NOTES = dict(
         "学習済みの 1 つのモデルが、生成の時に描いた映像をどれだけ使っているかを見る。"
         "描き直しを入れて学習した方が良くなるかは、A・B・C の比較で見る。"
     ),
+    again=(
+        "「Geometry だけ」との差は、いつも同じジョブの中の主（主をもう一度）と取る。主の値として"
+        "報告するのは、先の評価のジョブの値（1 行目）。"
+    ),
+    depth=(
+        "`visual.json` の `ball_depth_m` は、カメラの光軸の向きの大きさ。`steps.md`・`rise.md` の"
+        "「視線方向」とは別の値。"
+    ),
     rallies=tables.NOTES["rallies"],
     match_006=tables.NOTES["match_006"],
 )
@@ -148,7 +165,7 @@ def apart(run: Path, again: Path, row: Row, body: Body) -> Row:
     return dict(
         view=row["file"],
         frames=row["frames"],
-        same_bits=all(p.equal(q) for p, q in zip(a, b, strict=True)),
+        same_bits=same_bits(a, b),
         **between(body(a), body(b), np.flatnonzero(occupied(row)).tolist()),
     )
 
@@ -161,12 +178,13 @@ def repeated(run: Path, geometry: Path, data: Views, body: Body) -> Row:
             job / REGISTERED.name / part / "predictions" for job in (run, geometry)
         )
         found += [apart(first / r["file"], again / r["file"], r, body) for r in rows]
-    checked = require_same(found, "The registered sampler again")
+    checked = require_same(found, "The registered sampler again", ACROSS)
     return checked | dict(same_bits=all(r["same_bits"] for r in found), views=found)
 
 
 def before_any_drawing(main: Steps, geometry: Steps) -> Row:
-    """The steps that no drawing has reached yet have the same input in both."""
+    """The steps that no drawing has reached yet have the same input in both. They are
+    of one job."""
     first = drawing_steps(REGISTERED.steps, REGISTERED.drawings)[0]
     found = []
     for part, views in main.items():
@@ -213,12 +231,66 @@ def step_by_step(main: Steps, geometry: Steps, clips: dict[str, str]) -> Row:
     return result
 
 
+def made_together(rows: Sequence[Row], result: Row, *cover: Mapping[str, Row]) -> None:
+    """In place of the difference between two jobs that of the one with both."""
+    own = [r for r in rows if r["condition"] in (AGAIN, GEOMETRY_ONLY.name)]
+    inside = tables.report(own, *cover, AGAIN, {})["sets"]
+    for part, its in result["sets"].items():
+        for field, found in its["differences"].items():
+            del found[f"{NAME} minus {GEOMETRY_ONLY.name}"]
+            found[TOGETHER] = inside[part]["differences"][field][TOGETHER]
+
+
+def expected(sets: Row) -> list[Row]:
+    """The predictions of E035.md for the drawings, in both sets."""
+    found = []
+    for part in FAILURES_IN:
+        its = sets[part]
+        gaps = its["differences"]["scores"][TOGETHER]
+        base = its["scores"][GEOMETRY_ONLY.name]["pelvis_m"]["mean"]
+        better = -100 * gaps["pelvis_m"]["mean"] / base
+        span, pose = gaps["ball_m"]["ci95"], gaps["mpjpe_mm"]["mean"]
+        found += [
+            dict(
+                set=part, metric="pelvis_m", value=better, right=0 <= better <= PELVIS
+            ),
+            dict(
+                set=part,
+                metric="ball_m",
+                value=gaps["ball_m"]["mean"],
+                right=None if span is None else span[0] <= 0 <= span[1],
+            ),
+            dict(set=part, metric="mpjpe_mm", value=pose, right=abs(pose) <= POSE),
+        ]
+    return found
+
+
+def in_one_line(found: Sequence[Row]) -> str:
+    what = dict(
+        pelvis_m=(f"骨盤は主が 0〜{PELVIS:g}% 良い", 1, "%"),
+        ball_m=("球は差の区間が 0 をまたぐ", 3, " m"),
+        mpjpe_mm=(f"MPJPE の差は ±{POSE:g} mm 以内", 2, " mm"),
+    )
+
+    def of(metric: str) -> str:
+        title, digits, unit = what[metric]
+        its = "、".join(
+            f"{r['set'].removeprefix('match_')} は {r['value']:+.{digits}f}{unit} で"
+            f"{WORDS[r['right']]}"
+            for r in found
+            if r["metric"] == metric
+        )
+        return f"{title}（{its}）"
+
+    return f"予想（結果の前に決めた）が当たったか: {'。'.join(map(of, what))}。"
+
+
 def verdict(sets: Row) -> Row:
     """By the rule of E035.md, on the main errors: lower is better in all of them."""
     better, worse = [], []
     for part in FAILURES_IN:
         its = sets[part]["differences"]["scores"]
-        cells = its[f"{NAME} minus {GEOMETRY_ONLY.name}"]
+        cells = its[TOGETHER]
         for metric in PRIMARY:
             interval = cells[metric]["ci95"]
             if interval is None:
@@ -247,7 +319,13 @@ def said(found: Row) -> list[str]:
             "",
             f"逆に、主の方が悪い（区間が 0 を含まない）: {listed(found['worse'])}。",
         ]
-    return [*text, ""]
+    return [
+        *text,
+        "",
+        f"{len(PRIMARY)} 指標 × {len(FAILURES_IN)} 試合で見るので、効果がなくても 14% は"
+        " 1 つ以上当たる（互いに独立とした時）。",
+        "",
+    ]
 
 
 def of_set(name: str, result: Row) -> list[str]:
@@ -257,9 +335,10 @@ def of_set(name: str, result: Row) -> list[str]:
     differences = found["differences"]["scores"]
     others = [run for run in labels if run != NAME]
     geometry = GEOMETRY_ONLY.name
+    names = {r: TOGETHER if r == geometry else f"{NAME} minus {r}" for r in others}
     relative = [ABSENT] * len(COLUMNS)
     for i, (_, key, _) in enumerate(COLUMNS):
-        mean, base = differences[f"{NAME} minus {geometry}"][key], scores[geometry][key]
+        mean, base = differences[TOGETHER][key], scores[geometry][key]
         if mean["mean"] is not None and base["mean"]:
             relative[i] = f"{100 * mean['mean'] / base['mean']:+.1f}%"
     heads = [head for head, *_ in COLUMNS]
@@ -274,7 +353,7 @@ def of_set(name: str, result: Row) -> list[str]:
             ["生成", *heads],
             ([labels[r], *numbers(scores[r], COLUMNS, clips)] for r in labels),
         ),
-        "差（主 − 相手。負なら主が良い）:",
+        "差（主 − 相手。負なら主が良い）。「Geometry だけ」だけは、同じジョブの主と比べる:",
         "",
         *grid(
             ["相手", *heads],
@@ -282,9 +361,7 @@ def of_set(name: str, result: Row) -> list[str]:
                 *(
                     [
                         labels[r],
-                        *numbers(
-                            differences[f"{NAME} minus {r}"], COLUMNS, clips, sign=True
-                        ),
+                        *numbers(differences[names[r]], COLUMNS, clips, sign=True),
                     ]
                     for r in others
                 ),
@@ -298,7 +375,7 @@ def of_set(name: str, result: Row) -> list[str]:
         "### 歩ごとの推定",
         "",
         "その歩で終わらせた時の誤差と、差（主 − Geometry だけ）。主は、太字の歩で描いた映像を読む。"
-        "4 歩目までは、2 つの生成の入力が同じ。",
+        "4 歩目までは、2 つの生成の入力が同じ。どちらも、描き直しだけを外すジョブの値。",
         "",
     ]
     cells = []
@@ -316,27 +393,19 @@ def of_set(name: str, result: Row) -> list[str]:
 
 def markdown(result: Row) -> str:
     again, before = result["repeated"], result["before_any_drawing"]
-
-    def gaps(found: Row) -> str:
-        largest, limits = found["largest"], found["limits"]
-        return "、".join(
-            f"{METRICS[k][0]} {largest[k]:.2g}（上限 {limits[k]:g}）" for k in LIMITS
-        )
-
     text = ["# 描き直し（Visual Feedback）は、学習済みの C に効いているか", ""]
     text += [
         *said(result["verdict"]),
+        in_one_line(result["expected"]),
+        "",
         "値はクリップの平均で、[ ] は 95% 区間。2 つの試合は合わせて平均しない。",
         "",
-        "2 つのジョブが同じ生成をしたことの確かめ:",
+        "同じはずの生成の確かめ:",
         "",
-        f"- 主の生成をもう一度した {again['compared']} 視点の予測: "
-        + (
-            "ビット単位で同じ。"
-            if again["same_bits"]
-            else f"差の最大は {gaps(again)}。"
-        ),
-        f"- 最初の描画を読む前の歩の誤差、155 視点の {before['compared']} か所: "
+        f"- 別のジョブで主をもう一度した {again['compared']} 視点の予測: "
+        + across_jobs(again),
+        "- 同じジョブの主と「Geometry だけ」の、最初の描画を読む前の歩の誤差、"
+        f"{before['compared']} か所: "
         + ("全部同じ。" if before["same"] else f"差の最大は {gaps(before)}。"),
         "",
     ]
@@ -365,18 +434,23 @@ def read_halfway(directory: Path, data: Views, main: Run) -> tuple[Run, Row]:
     return replace(found, name=name), {name: errors[found.name]}
 
 
-def read_both(run: Path, geometry: Path, data: Views) -> tuple[dict[Sampler, Run], Row]:
-    """The four compared runs, the registered one first, and the errors of the jobs."""
+def read_both(
+    run: Path, geometry: Path, data: Views
+) -> tuple[dict[Sampler, Run], Run, Row]:
+    """The four compared runs, the registered one first, this one again in the other job,
+    and the errors of the jobs."""
     scope = scope_of(NAME)
     first, _, errors = read_runs(run, data, scope)
     both = replace(scope, samplers=(REGISTERED, GEOMETRY_ONLY))
-    (_, second), _, more = read_runs(geometry, data, both)
+    (again, second), _, more = read_runs(geometry, data, both)
     require_kin(first[0], second, ("checkpoint", "updates"))
-    del more[NAME]  # that of ``run`` is the result
+    more[AGAIN] = more.pop(NAME)  # that of ``run`` is the result
     made = {r.source["sampler"]: r for r in (*first, second)}
     chosen = {s: made[s.name] for s in (REGISTERED, GEOMETRY_ONLY, *BESIDE)}
     errors |= more
-    return chosen, {r.name: errors[r.name] for r in chosen.values()}
+    again = replace(again, name=AGAIN)
+    kept = (*chosen.values(), again)
+    return chosen, again, {r.name: errors[r.name] for r in kept}
 
 
 def moments_of(path: Path, run: Run) -> Statistics:
@@ -415,9 +489,10 @@ def main() -> None:
     source = AllMatchInputs(args.inputs or args.root / "inputs")
     data = scope_of(NAME).views(args.root, source, args.frames)
     contacts = Contacts(args.contacts, source)
-    chosen, errors = read_both(args.run, args.geometry, data)
-    runs = list(chosen.values())
-    labels, notes = {chosen[s].name: LABELS[s] for s in chosen}, NOTES
+    chosen, repeat, errors = read_both(args.run, args.geometry, data)
+    runs = [*chosen.values(), repeat]
+    labels = {chosen[s].name: LABELS[s] for s in chosen} | {AGAIN: AGAIN_LABEL}
+    notes = NOTES
     if args.halfway:
         reference, more = read_halfway(args.halfway, data, runs[0])
         runs.append(reference)
@@ -463,8 +538,10 @@ def main() -> None:
     )
     if finished(args.output, "visual.json", identity):
         return
-    first = steps_of(args.run, REGISTERED, data)
-    second = steps_of(args.geometry, GEOMETRY_ONLY, data)
+    first, second = (
+        steps_of(args.geometry, sampler, data)
+        for sampler in (REGISTERED, GEOMETRY_ONLY)
+    )
     # Before any score: whether the two jobs may be compared at all.
     checks = dict(
         repeated=repeated(args.run, args.geometry, data, body),
@@ -491,11 +568,13 @@ def main() -> None:
             | tables.report(rows, cover, views, records, NAME, notes)
             | dict(steps=step_by_step(first, second, clips))
         )
+        made_together(rows, result, cover, views, records)
         for name, its in result["sets"].items():
             own = [r for r in rows if name in tables.sets_of(views[file_of(r)])]
             its |= counts(own, NAME)
         result["job"] = against_the_job(result["sets"], errors)
         result["verdict"] = verdict(result["sets"])
+        result["expected"] = expected(result["sets"])
         save_json(rows, directory / "views.json")
         save_json(result, directory / "visual.json")
         text = markdown(result)

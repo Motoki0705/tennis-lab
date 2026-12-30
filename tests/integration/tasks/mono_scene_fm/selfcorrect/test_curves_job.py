@@ -42,7 +42,17 @@ VIEW_KEYS = {"set", "view", "match", "clip", "camera", "frames", "updates", "sec
 def light(path, whole):
     """What stays of a checkpoint whose optimizer nobody needs."""
     saved = torch.load(whole, weights_only=True)
-    keys = ["config", "commit", "dataset", "torch", "device", "step", "mean", "std", "model"]
+    keys = [
+        "config",
+        "commit",
+        "dataset",
+        "torch",
+        "device",
+        "step",
+        "mean",
+        "std",
+        "model",
+    ]
     averages = {"0.999": saved["averages"]["0.999"]}
     more = dict(averages=averages, taken_from=file_sha256(whole))
     torch.save({k: saved[k] for k in keys} | more, path)
@@ -124,8 +134,7 @@ def test_the_weights_on_the_way_go_to_the_tables(trained, tmp_path, monkeypatch)
     )
     curve_tables.main()
     result = load_json(tmp_path / "tables/curves.json")
-    assert result["generation"]["compared"] == 10
-    assert result["generation"]["largest"]["mpjpe_mm"] < 0.05
+    assert result["generation"]["compared"] == 10 and result["generation"]["same"]
     assert [*result["sets"]] == ["match_001", "match_006", *TAUGHT]
     found = result["sets"]["taught_others"]
     key = "raw/first/loss/total@0.25"
@@ -140,6 +149,7 @@ def test_the_weights_on_the_way_go_to_the_tables(trained, tmp_path, monkeypatch)
     assert result["verdict"].keys() == {"a", "e", "late_times"}
     text = (tmp_path / "tables/curves.md").read_text()
     assert "(a) 学習データを覚えた" in text and "途中まで" not in text
+    assert "「Geometry だけ」の評価: 同じ。" in text
 
     # A job that ended in the middle of a view.
     short = tmp_path / "short"
@@ -162,9 +172,21 @@ def test_the_weights_on_the_way_go_to_the_tables(trained, tmp_path, monkeypatch)
     # Another generation is no confirmation.
     views = geometry / "steps-16-geometry-only-every-4/match_006/views.json"
     others = load_json(views)
-    others[0]["steps"][0]["metrics"]["ball_m"] += 0.006
+    errors = others[0]["steps"][0]["metrics"]
+    before = errors["ball_m"]
+    errors["ball_m"] = before + 0.04  # other rounding may do that
     save_json(others, views)
-    with pytest.raises(ValueError, match="Not the generation of"):
+    near = summarize(output, geometry, partial=False)
+    assert not near["generation"]["same"]
+    assert near["generation"]["largest"]["ball_m"] == pytest.approx(0.04, abs=1e-5)
+    name = f"{others[0]['clip']}-{others[0]['camera']}、1 ステップ目の推定"
+    assert near["generation"]["largest_in"]["ball_m"] == name
+    text = curve_tables.markdown(near)
+    assert "**同じではない。**" in text and name in text
+    assert "**していない**" in curve_tables.markdown(near | dict(generation=None))
+    errors["ball_m"] = before + 0.06
+    save_json(others, views)
+    with pytest.raises(ValueError, match="not those of the evaluation"):
         summarize(output, geometry, partial=False)
 
 
