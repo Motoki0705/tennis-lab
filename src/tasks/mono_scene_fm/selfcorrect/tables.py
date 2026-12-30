@@ -55,7 +55,7 @@ from ..training.data import Example
 from .config import NAME, SMOKE, Config
 from .data import MODEL_INPUTS, Views
 from .scope import Scope, scope_of
-from .score import REGISTERED, SEED
+from .score import LASTING, REGISTERED, SEED, Sampler
 from .score import SHOWN as MEASURED
 from .summary import markdown
 
@@ -254,11 +254,40 @@ def notes_of(cfg: Config, runs: int) -> dict[str, str]:
     return notes
 
 
+def samplers_of(
+    directory: Path, summary: Row, scope: Scope, chosen: Sampler | None
+) -> tuple[Sampler, ...]:
+    """Those that the job had to make, or of them the ``chosen`` one."""
+    cfg, made = scope.cfg, set(summary["result"])
+    if chosen is not None:
+        # E035 makes all of LASTING at once, and a condition of E036 the chosen one alone.
+        whole = {s.name for s in LASTING} if cfg.name == NAME else {chosen.name}
+        if chosen not in LASTING or made != whole:
+            raise ValueError(
+                f"{directory}: expected {', '.join(sorted(whole))}, and has "
+                f"{', '.join(sorted(made)) or 'nothing'}"
+            )
+        return (chosen,)
+    samplers: tuple[Sampler, ...] = scope.samplers
+    if cfg.name not in (NAME, SMOKE) and len(made) == 1:
+        samplers = (REGISTERED,)
+    if made != {s.name for s in samplers}:
+        raise ValueError(f"{directory}: expected every registered sampler")
+    return samplers
+
+
 def read_runs(
-    directory: Path, data: Views, scope: Scope, updates: int | None = None
+    directory: Path,
+    data: Views,
+    scope: Scope,
+    updates: int | None = None,
+    chosen: Sampler | None = None,
 ) -> tuple[list[Run], Row, Row]:
     """One for each sampler, the registered one first, what each of them cost, and the
-    errors that the job found. The weights are those after all updates, or ``updates``."""
+    errors that the job found. The weights are those after all updates, or ``updates``.
+
+    With ``chosen``, a generation of ``LASTING``, it is that one alone. It has the name of
+    its condition, and its source says which generation it is."""
     cfg = scope.cfg
     summary = json_object((directory / "summary.json").read_bytes(), "summary")
     # The first evaluations did not name them, and could only take the last weights.
@@ -281,11 +310,7 @@ def read_runs(
         or done != (updates or cfg.total)
     ):
         raise ValueError(f"{directory}: other settings, versions or weights")
-    samplers = scope.samplers
-    if cfg.name not in (NAME, SMOKE) and len(summary["result"]) == 1:
-        samplers = (REGISTERED,)
-    if set(summary["result"]) != {s.name for s in samplers}:
-        raise ValueError(f"{directory}: expected every registered sampler")
+    samplers = samplers_of(directory, summary, scope, chosen)
     source = dict(
         run=summary["source_run"],
         checkpoint=summary["source_sha256"],
@@ -300,7 +325,7 @@ def read_runs(
         root = directory / sampler.name
         for part, rows in data.scored_rows().items():
             require_views(root / part / "predictions", (r["file"] for r in rows))
-        name = cfg.name if sampler == REGISTERED else sampler.name
+        name = cfg.name if sampler in (REGISTERED, chosen) else sampler.name
         how = dict(sampler=sampler.name, steps=sampler.steps, drawings=sampler.drawings)
         runs.append(Run(name, cfg.seed, root, source | how))
     results = {run.name: summary["result"][run.source["sampler"]] for run in runs}

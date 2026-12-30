@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from src.tasks.mono_scene_fm.selfcorrect.score import LASTING, REGISTERED
+
 REPO = Path(__file__).resolve().parents[4]
 ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit.sh"
 REMOTE = ".agents/skills/tennis-meiji-ia/scripts/remote"
@@ -30,6 +32,7 @@ STAGES = [
 
 RUN, OTHER = "20261230T010203Z-ab12", "20261230T010204Z-ab12"
 SHA = "0123456789abcdef" * 4
+KEPT = [s.name for s in LASTING]  # generations that E035 can choose for D and E
 ALSO = ("geometry", "halfway", "curves", "causes", "lasting")  # evaluations of E035
 CONDITIONS = {
     "e036-b train 256G": "--mem 256G --mem-later 40G@90m train e036-b",
@@ -78,6 +81,17 @@ CONDITIONS = {
     f"e036-a evaluate {RUN} main --trained-in e036-ae --after {RUN}": (
         f"--after {RUN} evaluate e036-a {RUN} main --trained-in e036-ae"
     ),
+    **{
+        f"e036-d evaluate {RUN} chosen {name} --after {OTHER}": (
+            f"--mem 64G --wall-minutes 90 --after {OTHER} "
+            f"evaluate e036-d {RUN} chosen --generation {name}"
+        )
+        for name in KEPT
+    },
+    f"e036-e evaluate {RUN} chosen {KEPT[1]} --trained-in e036-ae": (
+        f"--mem 64G --wall-minutes 90 "
+        f"evaluate e036-e {RUN} chosen --generation {KEPT[1]} --trained-in e036-ae"
+    ),
 }
 STAGES += CONDITIONS
 
@@ -97,6 +111,7 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
     name, purpose = stage.split()[:2]
     kind = "evaluate" if purpose in ALSO else purpose
     outputs = f"outputs/mono_scene_fm/{kind}/{name}-{purpose}"
+    outputs += "-chosen" * (" chosen " in stage)
     assert command[command.index("--outputs") + 1] == outputs
     assert ("--mem-later" in command) == (purpose == "train")
 
@@ -127,6 +142,18 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
         f"e036-b evaluate {RUN} main --resume {OTHER}",
         "e036-b evaluate 256G main",
         f"e036-a evaluate {RUN} all",  # it has the registered sampler alone
+        f"e036-a evaluate {RUN} chosen {KEPT[1]}",
+        f"e036-a evaluate {RUN} chosen {KEPT[1]} --trained-in e036-ae",
+        f"e036-b evaluate {RUN} chosen {KEPT[1]}",  # it was never trained
+        f"e036-ae evaluate {RUN} chosen {KEPT[1]}",
+        f"e036-d evaluate {RUN} chosen",
+        f"e036-d evaluate {RUN} chosen --after {OTHER}",
+        f"e036-d evaluate {RUN} chosen {REGISTERED.name}",
+        f"e036-d evaluate {RUN} chosen steps-16-geometry-only-every-4",
+        f"e036-d evaluate {RUN} chosen {KEPT[1]} {KEPT[2]}",
+        f"e036-d evaluate {RUN} main {KEPT[1]}",
+        f"e036-d train 256G chosen {KEPT[1]}",
+        f"e035 evaluate {RUN} chosen {KEPT[1]}",  # C has them from lasting
         f"e036-ae evaluate {RUN} main",  # each of the two by itself
         f"e036-b evaluate {RUN} main --trained-in e036-ae",
         f"e036-e evaluate {RUN} main --trained-in e036-e",

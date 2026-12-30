@@ -146,9 +146,10 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 lasting RUN_ID --
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            # 短い通し確認
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b train 256G [--resume RUN_ID] [--after RUN_ID]
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID main|all [--after RUN_ID]
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-d evaluate RUN_ID chosen GENERATION [--after RUN_ID]  # D・E だけ
 ```
 
-A・D・E も B と同じ書き方。`main` は 16 歩・4 歩ごとの描画だけ、`all` は 9 通り。A は描画しないので `main` だけ。`--after` は、その run が成功で終わってから始める。
+A・D・E も B と同じ書き方。`main` は 16 歩・4 歩ごとの描画だけ、`all` は 9 通り。A は描画しないので `main` だけ。`chosen` は [C で選んだ生成](#選んだ生成を-de-にも当てる)の 1 通りだけ。`--after` は、その run が成功で終わってから始める。
 `256G` は、特徴を置く時に予約するメモリ。多いほど、更新のたびにディスクから読む特徴が減る。ほかの結果は変わらない。
 特徴は開始から数分でメモリを取り終えるので、予約は 90 分後に 40 GiB へ減り、ほかの人のジョブが始められるようになる。
 間に合わない時と、読む間に空きが足りなくなった時は、ジョブを止める。
@@ -290,7 +291,7 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 
 | 場所 | 中身 |
 |---|---|
-| `runs/<run ID>/estimates/<生成>/<集合>/<視点>.npz` | 主と `geometry` の生成の、全部の歩の推定 `x̂₁` と最後の `x₁`。どの条件の評価でも残る。先頭の軸が歩。1 つの生成で 1.6 GB。形は [estimates.py](estimates.py) |
+| `runs/<run ID>/estimates/<生成>/<集合>/<視点>.npz` | 主・`geometry`・`causes`・`lasting`・`chosen` の生成の、全部の歩の推定 `x̂₁` と最後の `x₁`。どの条件の評価でも残る。先頭の軸が歩。1 つの生成で 1.6 GB。形は [estimates.py](estimates.py) |
 | `runs/<run ID>/pictures/<集合>/<視点>/step-04.mp4`（08・12 も） | `geometry` だけ。主の生成が描いた映像（768×448）を、`EVALUATION` の誤差で選んだ最大 30 視点で。**選手が写るので、Drive や公開の場所に置かない** |
 
 ### 描き直しの直しが戻る原因と、直しを保つ生成
@@ -320,6 +321,15 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 python -m src.tasks.mono_scene_fm.selfcorrect.lasting_tables --lasting DIR/result-files \
     --geometry DIR_OF_GEOMETRY/result-files --output OUT   # 001 だけ終わったジョブは --partial を足す
 ```
+
+#### 選んだ生成を D・E にも当てる
+
+`submit.sh … e036-d evaluate RUN_ID chosen GENERATION`（E を A と一緒に学習した時は `--trained-in e036-ae` も）は、上の表の 1 つだけを生成する。
+どれを当てるかの決まりは [E036 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md#c-で選んだ生成を-de-にも当てる)。
+
+- D と E だけが受ける。描かない A と、4 つに入っていない名前は、投入の前に断る。C は `lasting` で 4 つとも作る。
+- `carried` なら、足す前の経路（主と同じ計算）の誤差も `views.json` の `before` に出る。
+- 主の採点（上の `tables`）はこの出力を読まずに止まる。並べるのは [events の採点](../events/README.md#選んだ生成の採点)だけ。
 
 A100 が空かない時は、`python -m src.tasks.mono_scene_fm.selfcorrect.local` が、手元の GPU で 9 視点を先に流す（training queue から）。
 要る物は、サーバーと同じ版の torch（重みがこれに結び付いている）、CUDA 版の nvdiffrast、入力と教師、映像と特徴の版の `manifest.json` と `version.json`、動画、学習の終わった重み、エンコーダ。

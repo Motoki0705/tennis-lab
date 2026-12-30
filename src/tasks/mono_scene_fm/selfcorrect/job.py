@@ -741,6 +741,7 @@ def evaluation(
     resources: ExitStack,
     beside: str | None = None,
     at: tuple[int, str] | None = None,
+    generation: str | None = None,
 ) -> None:
     """``which`` samplers: the first one of the scope (``main``), ``all`` of them, or
     ``geometry``: ``GEOMETRY_ONLY`` and the first one again. That has to come out as in
@@ -748,7 +749,7 @@ def evaluation(
     run of that evaluation. Of its views to look at, the drawn frames stay as well.
     ``causes`` are those of ``CAUSES``, and then ``EVERY`` for the views of ``some``. What
     one of them has made is among the outputs before the next one begins. ``lasting`` are
-    those of ``LASTING``.
+    those of ``LASTING``, and ``chosen`` is the one of them with the name ``generation``.
 
     ``run`` was one of ``began_in``: of the condition itself, or of several with it
     among them. ``at`` takes its weights after fewer updates, with their digest.
@@ -817,8 +818,9 @@ def evaluation(
         all=scope.samplers,
         geometry=(REGISTERED, GEOMETRY_ONLY),
         lasting=LASTING,
+        chosen=tuple(s for s in LASTING if s.name == generation),
     )[which]
-    if which == "lasting":
+    if which in ("lasting", "chosen"):
         # The generations of match_001 are complete, and can be read, long before the end.
         info |= dict(planned=[s.name for s in samplers], result={})
         save_json(info, output / SUMMARY)
@@ -992,10 +994,15 @@ def main() -> None:
     evaluate.add_argument("run", metavar="RUN_ID")
     evaluate.add_argument(
         "samplers",
-        choices=("main", "all", "geometry", "causes", "lasting"),
+        choices=("main", "all", "geometry", "causes", "lasting", "chosen"),
         help="the registered sampler alone, or also other steps and drawings, or that "
         "without its drawings, or those that ask where the gain of a drawing goes, or "
-        "those that try to keep it",
+        "those that try to keep it, or the one of these that E035 has chosen",
+    )
+    evaluate.add_argument(
+        "--generation",
+        choices=[s.name for s in LASTING],
+        help="with chosen: which one. The rule for it is in E036.md",
     )
     evaluate.add_argument(
         "--beside",
@@ -1042,10 +1049,22 @@ def main() -> None:
                 parser.error("geometry and --beside belong together")
             if args.at and args.samplers != "main":
                 parser.error("--at goes with main")
+            if (args.samplers == "chosen") != (args.generation is not None):
+                parser.error("chosen and --generation belong together")
+            if args.samplers == "chosen" and args.name == NAME:
+                parser.error(f"{NAME} makes all of them at once, with lasting")
             at = (int(args.at[0]), args.at[1]) if args.at else None
             which = args.samplers
             evaluation(
-                output, args.name, args.run, which, began_in, resources, args.beside, at
+                output,
+                args.name,
+                args.run,
+                which,
+                began_in,
+                resources,
+                args.beside,
+                at,
+                args.generation,
             )
 
 

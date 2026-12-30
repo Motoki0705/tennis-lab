@@ -1145,7 +1145,7 @@ def refuse_another_generation(call, geometry, tmp_path):
     assert not (tmp_path / "refused").exists()
 
 
-def compare_conditions(host, tmp_path, name, *scored):
+def compare_conditions(host, tmp_path, name, *scored, **others):
     """The comparison of the conditions, with the evaluations ``scored`` alone."""
     world, patch = host.world, host.patch
     table = scorable_events(host, tmp_path)
@@ -1156,6 +1156,7 @@ def compare_conditions(host, tmp_path, name, *scored):
         frames=world.root / "nfs" / film.VERSION,
         events=table,
         output=tmp_path / name,
+        **others,
     )
     more = [x for k, v in options.items() for x in (f"--{k}", v)]
     patch.setattr("sys.argv", [str(x) for x in ("compare", "--runs", *scored, *more)])

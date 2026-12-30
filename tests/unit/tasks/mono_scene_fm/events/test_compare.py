@@ -190,5 +190,5 @@ def test_c_minus_a_is_that_of_the_same_clips() -> None:
         assert "測れない" in line and not re.search(r"\d", line)
     # What was only not given is named once, at the top.
     assert not any(k.startswith(("D − C", "E − D")) for k in lines)
-    top = "\n".join(report.pairs(lacking))
+    top = "\n".join(report.pairs(lacking, {}))
     assert "| C − A |" in top and "D の評価を渡していない" in top

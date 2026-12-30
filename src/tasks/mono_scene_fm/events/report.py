@@ -25,6 +25,7 @@ from ..selfcorrect.summary import (
     grid,
     number,
 )
+from . import chosen
 from .detections import SURE
 from .scores import DEPTHS, DRAG, DRAG_OF, HEIGHTS, RADIUS, REACH, STRIDE
 from .sources import KINDS
@@ -347,10 +348,13 @@ def lacks(pair: Row) -> str:
     return f"{'・'.join(pair['not_given'])} の評価を渡していないので、ここにはない"
 
 
-def pairs(lacking: Mapping[str, Row]) -> list[str]:
-    """All differences that E036 names, whether they are here or not."""
+def pairs(lacking: Mapping[str, Row], known: Mapping[str, str]) -> list[str]:
+    """All differences that E036 names, whether they are here or not. ``known`` is what
+    to know of one that is here."""
     rows = (
-        [pair, what, lacks(lacking[pair]) if pair in lacking else "下の表にある"]
+        [pair, what, lacks(lacking[pair])]
+        if pair in lacking
+        else [pair, f"{what}。{known[pair]}" if pair in known else what, "下の表にある"]
         for pair, what in SEEN.items()
     )
     return ["## 条件の差", "", *grid(["差", "見る物", "値"], rows, "---")]
@@ -502,8 +506,13 @@ def hands(path: Path, runs: Mapping[str, Sequence[Row]]) -> None:
 
 
 def markdown(result: Row) -> str:
-    lacking = result["not_compared"]
-    text = ["# 条件の比較", "", *(f"- {note}" for note in NOTES), "", *pairs(lacking)]
+    lacking, letters = result["not_compared"], chosen.letters(result)
+    text = ["# 条件の比較", ""]
+    if "chosen" in result:
+        text = ["# 条件の比較、選んだ生成", "", *chosen.markdown(result)]
+        text += ["## 読み方", ""]
+    text += [*(f"- {note}" for note in NOTES), ""]
+    text += pairs(lacking, chosen.beside_the_pairs(result))
     if "job" in result:
         job = result["job"]
         text += [
@@ -513,7 +522,7 @@ def markdown(result: Row) -> str:
         ]
     for run, at in result["thresholds"].items():
         listed = "、".join(f"{kind} {value:g}" for kind, value in at.items())
-        text += [f"{title(run, result['letters'])} の検出のしきい値: {listed}。", ""]
+        text += [f"{title(run, letters)} の検出のしきい値: {listed}。", ""]
         without = result["thresholds_left_out"][run]
         ranges = "、".join(
             f"{kind} {min(v):g}〜{max(v):g}"
@@ -527,5 +536,5 @@ def markdown(result: Row) -> str:
             "",
         ]
     for name, found in result["sets"].items():
-        text += of_set(name, found, result["letters"], lacking)
+        text += of_set(name, found, letters, lacking)
     return "\n".join(text)

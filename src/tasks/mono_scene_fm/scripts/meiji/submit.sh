@@ -153,14 +153,24 @@ elif [[ ${2:-} =~ ^e036-([abde]|ae)$ ]]; then
     #     [--resume RUN_ID [--trained-in e036-ae]]
     # submit.sh plan|submit e036-a|b|d|e evaluate RUN_ID main|all [--trained-in e036-ae]
     #     [--after RUN_ID]
+    # submit.sh plan|submit e036-d|e evaluate RUN_ID chosen GENERATION
+    #     [--trained-in e036-ae] [--after RUN_ID]
     # e036-ae trains A and E in one job. Each has a directory in its outputs. With
     # --trained-in it is evaluated by itself, or goes on alone if the other one broke down.
     # MEMORY is that of the job while it takes the grids. More of it leaves fewer of them
     # on the shared disk and changes nothing else. --after waits in LSF until that run has
     # completed, and never starts if it fails.
+    # GENERATION is the one of LASTING in selfcorrect/score.py that was chosen with E035,
+    # see E036.md. A draws nothing and has none of them.
     [[ $1 =~ ^(plan|submit)$ && $# -ge 4 ]] || exit 2
     options=("${@:5}")
     if [[ $3 == evaluate ]]; then options=("${@:6}"); fi
+    generation=
+    if [[ $3 == evaluate && ${5:-} == chosen ]]; then
+        generation=${6:-}; options=("${@:7}")
+        [[ $2 =~ ^e036-[de]$ && $generation =~ ^steps-(16-draw-every-4-(carried|held-drawn|held-moving)|4-draw-every)$ ]] || {
+            echo "Only D and E take one, and by its name: '$2' '$generation'" >&2; exit 2; }
+    fi
     prior=
     while [[ ${#options[@]} -gt 0 ]]; do
         [[ ${options[0]} == --trained-in || ${options[1]:-} =~ $run_id ]] || exit 2
@@ -178,15 +188,18 @@ elif [[ ${2:-} =~ ^e036-([abde]|ae)$ ]]; then
     [[ $3 == evaluate || -n $prior || ${#trained_in[@]} == 0 ]] || exit 2
     case "$3" in
         train) memory=$4; [[ $memory =~ ^(256|288)G$ ]] || exit 2; training "$2" ;;
-        evaluate) [[ $4 =~ $run_id && ${5:-} =~ ^(main|all)$ && $2 != e036-ae ]] || exit 2
+        evaluate) [[ $4 =~ $run_id && ${5:-} =~ ^(main|all|chosen)$ && $2 != e036-ae ]] || exit 2
             # Nothing is drawn in A, so there are no other intervals to draw at.
             [[ $2 != e036-a || $5 == main ]] || exit 2
             purpose=evaluate; minutes=600; memory=96G
             source_run=$4; source_training="${trained_in[1]:-$2}-train"
-            script=e035_run.sh; args=(evaluate "$2" "$4" "$5" "${trained_in[@]}") ;;
+            if [[ -n $generation ]]; then minutes=90; memory=64G; fi
+            script=e035_run.sh
+            args=(evaluate "$2" "$4" "$5" ${generation:+--generation "$generation"}
+                "${trained_in[@]}") ;;
         *) exit 2 ;;
     esac
-    experiment="$2-$3"
+    experiment="$2-$3${generation:+-chosen}"
 elif [[ ${2:-} == match ]]; then
     # submit.sh plan|submit match people MATCH undecided-split
     # submit.sh plan|submit match drawn MATCH MODEL [undecided-split]
