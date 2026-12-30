@@ -113,7 +113,16 @@ from .run import (
 )
 from .schedule import Draw
 from .scope import BUFFERS, Scope, compared, largest, scope_of
-from .score import GEOMETRY_ONLY, REGISTERED, generate
+from .score import (
+    CAUSES,
+    EVERY,
+    GEOMETRY_ONLY,
+    REGISTERED,
+    Sampler,
+    generate,
+    generate_some,
+)
+from .some import planned as some_views
 from .stored import LIMIT, compare
 from .timing import USUAL, WORST, plan_of, players_of, work
 
@@ -727,6 +736,8 @@ def evaluation(
     ``geometry``: ``GEOMETRY_ONLY`` and the first one again. That has to come out as in
     the evaluation that ``geometry`` is compared with, see ``visual``. ``beside`` is the
     run of that evaluation. Of its views to look at, the drawn frames stay as well.
+    ``causes`` are those of ``CAUSES``, and then ``EVERY`` for the views of ``some``. What
+    one of them has made is among the outputs before the next one begins.
 
     ``run`` was one of ``began_in``: of the condition itself, or of several with it
     among them. ``at`` takes its weights after fewer updates, with their digest.
@@ -747,6 +758,7 @@ def evaluation(
     # What is missing or wrong here should not wait for the grids.
     runs = run_directory().parent
     shown = to_look_at(runs / beside / output.name, run) if beside else set()
+    some = some_views(data.scored_rows()) if which == "causes" else []
     early = on_the_way(run, *at) if at else None
     grids = Grids(data, cfg)
     sets = {
@@ -777,7 +789,20 @@ def evaluation(
     )
     print(json.dumps(info), flush=True)
     parts = open_parts(identity, device, disk, cfg.visual)
-    samplers = dict(
+    if which == "causes":
+        info |= dict(planned=[s.name for group in CAUSES for s in group], result={})
+        info["some"] = dict(sampler=EVERY.name, views=[file for _, file in some])
+        for group in CAUSES:
+            info["result"] |= generate(network, stats, sets, parts, body, output, group)
+            save_json(info["result"], output / "samplers.json")
+            info["seconds"] = time.monotonic() - start
+            save_json(info, output / SUMMARY)
+        views = {e.row["file"]: e for own in sets.values() for e in own}
+        chosen = [(part, views[file]) for part, file in some]
+        generate_some(network, stats, chosen, parts, body, output, EVERY)
+        save_json(info | dict(seconds=time.monotonic() - start), output / SUMMARY)
+        return
+    samplers: tuple[Sampler, ...] = dict(
         main=scope.samplers[:1],
         all=scope.samplers,
         geometry=(REGISTERED, GEOMETRY_ONLY),
@@ -952,9 +977,9 @@ def main() -> None:
     evaluate.add_argument("run", metavar="RUN_ID")
     evaluate.add_argument(
         "samplers",
-        choices=("main", "all", "geometry"),
+        choices=("main", "all", "geometry", "causes"),
         help="the registered sampler alone, or also other steps and drawings, or that "
-        "without its drawings",
+        "without its drawings, or those that ask where the gain of a drawing goes",
     )
     evaluate.add_argument(
         "--beside",

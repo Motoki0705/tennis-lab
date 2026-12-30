@@ -23,7 +23,8 @@
 | [job.py](job.py) | 学習と評価のジョブ。学習の前に、使い捨てのモデルで時間・メモリ・再開を確かめる |
 | [scope.py](scope.py) | ジョブの規模。本番の値と、[短い通し確認](#短い通し確認)の値 |
 | [reading.py](reading.py) | 通し確認の最後の、読み出しの速さ |
-| [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する。別のジョブで、描き直しだけを外した生成（`GEOMETRY_ONLY`）も行う |
+| [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する。別のジョブで、描き直しだけを外した生成（`GEOMETRY_ONLY`）と、描き直しの直しが戻る原因を分ける生成（`CAUSES`）も行う |
+| [some.py](some.py) | 毎ステップ描く生成の、ステップごとの誤差を測る 59 視点 |
 | [estimates.py](estimates.py) | 各歩で見えていた行き先（全部の歩の推定）のファイル |
 | [pictures.py](pictures.py) | 主の生成が描いた映像の動画。サーバーにだけ置く |
 | [tables.py](tables.py) | 保存した予測の採点。CPU だけ |
@@ -136,6 +137,7 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 evaluate RUN_ID
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 geometry RUN_ID EVALUATION                  # EVALUATION は evaluate の run
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 halfway RUN_ID UPDATES SHA256 --after RUN_ID  # 途中の重み
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 curves RUN_ID --after RUN_ID  # 5,000 更新ごとの重み 10 個
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 causes RUN_ID --after RUN_ID  # 描き直しの直しが戻る原因
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            # 短い通し確認
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b train 256G [--resume RUN_ID] [--after RUN_ID]
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID main|all [--after RUN_ID]
@@ -285,6 +287,12 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 | `runs/<run ID>/pictures/<集合>/<視点>/step-04.mp4`（08・12 も） | `geometry` だけ。主の生成が描いた映像（768×448）を、`EVALUATION` の誤差で選んだ最大 30 視点で。**選手が写るので、Drive や公開の場所に置かない** |
 
 ### 5,000 更新ごとの重みの曲線
+
+`submit.sh … e035 causes` は、描き直しの直しが次のステップで戻る原因を分ける 4 つの生成をする。生成の中身と判定の決まりは
+[E035](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#後から足した評価-描き直しの直しが戻る原因)。
+
+- 全視点の 3 つは、`summary.json` の `result` と、生成ごとの `views.json`。1 度に読む組が終わるたびに書くので、途中で切れても前の組は残る。
+- 毎ステップ描く生成は 59 視点だけで、`steps-16-draw-every/views.jsonl` に 1 視点ずつ書く。予定した視点は `summary.json` の `some`。行が足りなければ、途中で切れている。
 
 `submit.sh … e035 curves` は、残してある 10 個の重みを同じ視点で測る。学習はせず、数だけを残す。測る物と判定の決まりは
 [E035.md](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#検証の損失が上がった原因の調査) に登録した。
