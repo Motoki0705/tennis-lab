@@ -2,8 +2,9 @@
 and at them, the hands of the hitters, and what the networks say of the contacts.
 
 A RUN is the output of an evaluation. It says itself which condition it is, and only its
-registered sampler is read. The difference of two neighbours in ``PAIRS`` is that of the
-same clips, with an interval over the clips. Runs that are missing leave their rows out.
+registered sampler is read. The difference of the two in one of ``PAIRS`` is that of the
+same clips, with an interval over the clips. Every other pair is named with the reason why
+it has none: a condition was never trained, or its run is not among RUNS.
 
 The main errors are those of ``selfcorrect.tables`` and are compared with the errors that
 the job found on the GPU. What is new here is in ``scores`` and ``detections``. Near a
@@ -64,7 +65,9 @@ from .scores import known_in, score_contacts
 from .sources import KINDS
 
 LETTERS = {"e036-a": "A", "e036-b": "B", NAME: "C", "e036-d": "D", "e036-e": "E"}
-PAIRS = (("B", "A"), ("C", "B"), ("D", "C"), ("E", "D"))  # the first minus the second
+# The first minus the second. C − A is the sum of the two before it, see E036.md.
+PAIRS = (("B", "A"), ("C", "B"), ("C", "A"), ("D", "C"), ("E", "D"))
+UNTRAINED = ("B",)  # its training was called off before the first update, see E036.md
 CHOSEN_ON = FAILURES_IN[0]  # the thresholds. match_006 chooses nothing
 PACKAGE = Path(__file__).parents[1]
 CODE = tuple(
@@ -187,11 +190,27 @@ def by_run(rows: Iterable[Row]) -> dict[str, list[Row]]:
     return found
 
 
-def neighbours(names: Iterable[str]) -> dict[str, tuple[str, str]]:
+def compared(names: Iterable[str]) -> dict[str, tuple[str, str]]:
     """The pairs of which both are there, by what the difference is called."""
     here = {LETTERS[n]: n for n in names if n in LETTERS}
     return {
         f"{a} − {b}": (here[a], here[b]) for a, b in PAIRS if a in here and b in here
+    }
+
+
+def not_compared(names: Iterable[str]) -> dict[str, Row]:
+    """All other pairs, and the letters of what they lack: ``untrained`` can never be
+    had, ``not_given`` was only left out of this call."""
+    here = {LETTERS[n] for n in names if n in LETTERS}
+    if wrong := here & {*UNTRAINED}:
+        raise ValueError(f"{', '.join(sorted(wrong))}: a run of what was not trained")
+    return {
+        f"{a} − {b}": dict(
+            untrained=[x for x in (a, b) if x in UNTRAINED],
+            not_given=[x for x in (a, b) if x not in here and x not in UNTRAINED],
+        )
+        for a, b in PAIRS
+        if not {a, b} <= here
     }
 
 
@@ -203,7 +222,7 @@ def averaged(rows: Mapping[str, list[Row]], field: str) -> Row:
         scores={name: tables.over_clips(own) for name, own in clips.items()},
         differences={
             name: over_rallies(clips[a], clips[b])
-            for name, (a, b) in neighbours(clips).items()
+            for name, (a, b) in compared(clips).items()
         },
     )
 
@@ -229,7 +248,7 @@ def heard(
         scores={run: detections.scores(found) for run, found in runs.items()},
         differences={
             pair: detections.scores(runs[a], runs[b])
-            for pair, (a, b) in neighbours(runs).items()
+            for pair, (a, b) in compared(runs).items()
         },
     )
 
@@ -328,6 +347,7 @@ def main() -> None:
         runs.append(run)
         errors[run.name] = found[run.name]
     runs.sort(key=lambda r: LETTERS[r.name])
+    lacking = not_compared(r.name for r in runs)
     digest = file_sha256(args.events)
     clips = EventTable(args.events, digest, source.manifest_sha).clips
     body, body_sha256 = Body.load(args.ckpt, torch.device("cpu"))
@@ -388,6 +408,7 @@ def main() -> None:
         }
         result = json.loads(json.dumps(identity)) | dict(
             letters=LETTERS,
+            not_compared=lacking,
             thresholds=at,
             thresholds_left_out=without,
             sets=sets,

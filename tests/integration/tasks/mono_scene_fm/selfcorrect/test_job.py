@@ -451,7 +451,8 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
 
     # Not the views and the noise alone: the dropout went the same way as in E035.
     monkeypatch.setattr(job, "check_first", lambda *_: dict(passed=True))
-    reference = host.start("20261229T000002Z-00ab", "train", NAME)
+    reference_run = "20261229T000002Z-00ab"
+    reference = host.start(reference_run, "train", NAME)
     a, b = (torch.load(d / LAST, weights_only=True) for d in (output, reference))
     assert_same([a[k] for k in GENERATORS], [b[k] for k in GENERATORS])
     heads = {k for k in a["model"] if k.startswith("heads.")}
@@ -503,23 +504,37 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
     assert ("drawing_only" in result["notes"]) == draws
     text = (tmp_path / "tables/tables.md").read_text()
     assert f"# {name} の採点" in text and "差（主 − 相手" not in text
-    beside = beside_its_neighbours(host, scored, tmp_path)
-    for part, found in beside["sets"].items():
-        ball = found["main"]["scores"][name]["ball_m"]
-        assert ball == result["sets"][part]["scores"][name]["ball_m"]
-        assert found["around"]["scores"][name]["ball_m/shot"]["mean"] > 0
-        assert found["said"]["scores"].keys() == ({name} if heads else set())
-    assert beside["job"]["compared"] == 2 * 6
-    assert beside["thresholds"].keys() == ({name} if heads else set())
-    config_of = beside["runs"][name]["config"]
-    assert [bool(config_of.get(k)) for k in ("events", "physics")] == [
-        talks,
-        name == "e036-e",
-    ]
-    assert not talks or config_of["events"]["decided"]
-    text = (tmp_path / "compared/compare.md").read_text()
-    assert (tmp_path / "compared/hands.png").stat().st_size > 1000
-    assert ("### 打った人" in text) == bool(heads) and "## match_006\n" in text
+    if compare.LETTERS[name] in compare.UNTRAINED:
+        # The real training was called off, so whatever says to be its run is not.
+        with pytest.raises(ValueError, match="B: a run of what was not trained"):
+            compare_conditions(host, tmp_path, "compared", scored)
+        assert not (tmp_path / "compared").exists()
+    else:
+        beside = compare_conditions(host, tmp_path, "compared", scored)
+        for part, found in beside["sets"].items():
+            ball = found["main"]["scores"][name]["ball_m"]
+            assert ball == result["sets"][part]["scores"][name]["ball_m"]
+            assert found["around"]["scores"][name]["ball_m/shot"]["mean"] > 0
+            assert found["said"]["scores"].keys() == ({name} if heads else set())
+        assert beside["job"]["compared"] == 2 * 6
+        assert beside["thresholds"].keys() == ({name} if heads else set())
+        config_of = beside["runs"][name]["config"]
+        assert [bool(config_of.get(k)) for k in ("events", "physics")] == [
+            talks,
+            name == "e036-e",
+        ]
+        assert not talks or config_of["events"]["decided"]
+        text = (tmp_path / "compared/compare.md").read_text()
+        assert (tmp_path / "compared/hands.png").stat().st_size > 1000
+        assert ("### 打った人" in text) == bool(heads) and "## match_006\n" in text
+        if pair := {"e036-a": "C − A", "e036-d": "D − C"}.get(name):
+            c = host.start(
+                "20261229T000004Z-00ab", "evaluate", NAME, reference_run, "all"
+            )
+            both = compare_conditions(host, tmp_path, "both", scored, c)
+            beside_c(both, beside, name, pair)
+            text = (tmp_path / "both/compare.md").read_text()
+            assert f"| {pair} | " in text and "B は学習していないので測れない" in text
     movies_of = film_them(tmp_path / "tables", "movies")
     assert read(movies_of / "views.json")["run"]["config"]["name"] == name
     # E035 has registered the other samplers, too.
@@ -1130,25 +1145,45 @@ def refuse_another_generation(call, geometry, tmp_path):
     assert not (tmp_path / "refused").exists()
 
 
-def beside_its_neighbours(host, scored, tmp_path):
-    """The comparison of the conditions, with this one alone."""
+def compare_conditions(host, tmp_path, name, *scored):
+    """The comparison of the conditions, with the evaluations ``scored`` alone."""
     world, patch = host.world, host.patch
     table = scorable_events(host, tmp_path)
     patch.setattr(compare, "AllMatchInputs", lambda _: world.source)
     patch.setattr(compare, "Body", Mock(load=lambda *_: (mini_body(tmp_path), "sha")))
     options = dict(
-        runs=scored,
         root=world.root / "v1",
         frames=world.root / "nfs" / film.VERSION,
         events=table,
-        output=tmp_path / "compared",
+        output=tmp_path / name,
     )
-    patch.setattr(
-        "sys.argv",
-        ["compare", *(str(x) for k, v in options.items() for x in (f"--{k}", v))],
-    )
+    more = [x for k, v in options.items() for x in (f"--{k}", v)]
+    patch.setattr("sys.argv", [str(x) for x in ("compare", "--runs", *scored, *more)])
     compare.main()
-    return read(tmp_path / "compared/compare.json")
+    return read(tmp_path / name / "compare.json")
+
+
+def beside_c(both, alone, name, pair):
+    """C beside the condition ``name`` changes none of its values, and gives ``pair``."""
+    first, second = (NAME, name) if pair == "C − A" else (name, NAME)
+    assert both["runs"].keys() == {NAME, name} and both["job"]["compared"] == 2 * 2 * 6
+    assert both["not_compared"].keys() == {*alone["not_compared"]} - {pair}
+    # C says nothing of the contacts, so there is nothing to compare in that.
+    assert both["thresholds"] == alone["thresholds"]
+    for part, found in both["sets"].items():
+        own = alone["sets"][part]
+        assert found["said"] == own["said"] and not found["said"]["differences"]
+        for table, key in (("main", "ball_m"), ("around", "ball_m/shot")):
+            scores = found[table]["scores"]
+            assert scores.keys() == {NAME, name}
+            assert scores[name] == own[table]["scores"][name]
+            assert found[table]["differences"].keys() == {pair}
+            gain = found[table]["differences"][pair][key]
+            # After so few updates the averaged weights of A and C score the same. That the
+            # sign is right for other values is tested with those of ``test_compare``.
+            assert gain["mean"] == pytest.approx(
+                scores[first][key]["mean"] - scores[second][key]["mean"]
+            )
 
 
 def tabulate(host, scored, tmp_path, main):
