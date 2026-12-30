@@ -46,6 +46,13 @@ TITLES = {
 # Mean errors of a view, here and in the evaluation: other kernels, the same scenes.
 LIMITS = dict(ball_m=0.005, pelvis_m=0.005, mpjpe_mm=0.5)
 LATE = (0.5, 0.75, 0.9)
+NAMES = dict(
+    first="1 回目の損失",
+    second="2 回目の損失",
+    ball_m="球",
+    pelvis_m="骨盤",
+    mpjpe_mm="MPJPE",
+)
 MEAN = "mean"  # over the times, of a view
 STEPS = dict(first="1 ステップ目の推定", end="最後の 3D")
 PREDICTIONS = dict(first="1 回目", second="戻した 2 回目")
@@ -87,7 +94,8 @@ NOTES = (
 
 def times_of(name: str) -> tuple[float, ...]:
     """The second prediction needs a first one to look at."""
-    return TIMES if name == "first" else TIMES[1:]
+    times: tuple[float, ...] = TIMES if name == "first" else TIMES[1:]
+    return times
 
 
 def key_of(kind: str, name: str, what: str, value: str, time: float | str) -> str:
@@ -329,7 +337,9 @@ def verdict(found: Row) -> list[str]:
     a, e = found["a"], found["e"]
 
     def listed(values: Mapping[str, bool]) -> str:
-        return "、".join(f"{k} {'○' if v else '×'}" for k, v in values.items())
+        return "、".join(
+            f"{NAMES.get(k, k)} {'○' if v else '×'}" for k, v in values.items()
+        )
 
     lines = [
         f"- **(a) 学習データを覚えた: {'合う' if a['holds'] else '合わない'}。**",
@@ -346,7 +356,7 @@ def verdict(found: Row) -> list[str]:
     ]
     for part, rows in found["late_times"].items():
         for row in rows:
-            seen = "、".join(row["worse_errors"])
+            seen = "、".join(NAMES[key] for key in row["worse_errors"])
             text = (
                 f"増えた（{seen}）"
                 if seen
