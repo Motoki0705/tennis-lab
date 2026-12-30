@@ -4,6 +4,7 @@ The versions, their readers, the check, the training and the evaluation are the 
 ones. Only the server, the GPU, the encoder with its renderer and the body are replaced.
 """
 
+import functools
 import json
 import math
 import shutil
@@ -37,6 +38,7 @@ from src.tasks.mono_scene_fm.selfcorrect import (
     movies,
     reading,
     scope,
+    steps,
     tables,
     visual,
 )
@@ -412,8 +414,8 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
     assert found["result"].keys() == {REGISTERED.name, OTHER.name}
     main = found["result"][REGISTERED.name]
     assert {k: v["views"] for k, v in main.items()} == {"match_001": 1, "match_006": 4}
-    steps = main["match_006"]["steps"]
-    assert [s["step"] for s in steps if s["redrawn"]] == [5, 9, 13]
+    its = main["match_006"]["steps"]
+    assert [s["step"] for s in its if s["redrawn"]] == [5, 9, 13]
     for part in main:
         # The estimate of the last step is the scene that is scored.
         for key in PRIMARY:
@@ -778,6 +780,8 @@ def compare_without_drawings(host, tmp_path):
 
     host.patch.setattr(job, "finished", longer)
     first = "20261229T000004Z-00ab"
+    # With the only step that sees what the first one of any other sampler sees.
+    host.patch.setattr(scope, "OTHERS", (OTHER, steps.ONE))
     scored = host.start(first, "evaluate", NAME, RUN, "all")
     pictures = len(host.encoder.sides)
     geometry = host.start(
@@ -797,7 +801,12 @@ def compare_without_drawings(host, tmp_path):
         )
 
     call = comparer(host, scored, geometry, tmp_path)
-    result = call("compared")
+    seen = dict(
+        estimates=geometry.parent / "estimates",
+        events=scorable_events(host, tmp_path),
+        moments=tmp_path / "drive" / LAST.name,
+    )
+    result = call("compared", **seen)
     assert result["repeated"]["same_bits"] and result["repeated"]["compared"] == 5
     assert result["before_any_drawing"]["same"]
     assert result["before_any_drawing"]["compared"] == 5 * 4
@@ -807,10 +816,10 @@ def compare_without_drawings(host, tmp_path):
         found = result["sets"][part]
         assert found["scores"].keys() == set(names)
         gain = found["differences"]["scores"][f"{NAME} minus {GEOMETRY_ONLY.name}"]
-        steps = result["steps"][part]
-        assert [s["step"] for s in steps if s["drawing_read"]] == [5, 9, 13]
+        rows = result["steps"][part]
+        assert [s["step"] for s in rows if s["drawing_read"]] == [5, 9, 13]
         gaps = {
-            key: [s["main_minus_geometry_only"][key]["mean"] for s in steps]
+            key: [s["main_minus_geometry_only"][key]["mean"] for s in rows]
             for key in PRIMARY
         }
         # The first steps are the same, and the last one is the scored scene.
@@ -822,10 +831,69 @@ def compare_without_drawings(host, tmp_path):
     assert result["job"]["compared"] == 3 * 2 * 6
     text = (tmp_path / "compared/visual.md").read_text()
     assert "ビット単位で同じ" in text and "Geometry だけ（Visual なし）" in text
-    again(call, tmp_path / "compared", "visual.json")
+    steps_of_the_generations(result, tmp_path / "compared")
+    again(functools.partial(call, **seen), tmp_path / "compared", "visual.json")
+    refuse_other_estimates(call, seen, tmp_path)
     refuse_another_generation(call, geometry, tmp_path)
     host.patch.setattr(job, "finished", trained)
-    beside_the_weights_on_the_way(host, call, result, tmp_path)
+    beside_the_weights_on_the_way(host, call, result, seen, tmp_path)
+    host.patch.setattr(scope, "OTHERS", (OTHER,))
+
+
+def scorable_events(host, tmp_path):
+    """The table of the training, with what only the scores of the contacts ask for."""
+    doc = read(host.world.root / "v1/events.json")
+    for clip in doc["clips"].values():
+        clip["disorder"] = []
+        clip["events"] = [e | dict(recorded_as="ai") for e in clip["events"]]
+    save_json(doc, tmp_path / "table.json")
+    return tmp_path / "table.json"
+
+
+def steps_of_the_generations(result, output):
+    """The file of the pages has the same errors as the tables, step by step."""
+    pages = read(output / "steps.json")
+    assert [*pages["generations"]] == [steps.MAIN, steps.GEOMETRY]
+    assert pages["checks"]["one_step"]["compared"] == 5
+    assert not any(pages["checks"]["before_any_drawing"]["largest"].values())
+    assert "selfcorrect/steps.py" in result["code_sha256"]
+    for part, found in pages["sets"].items():
+        own = [v for v in pages["views"].values() if v["set"] == part]
+        assert len(own) == found["views"] == result["sets"][part]["views"]
+        for name, label in {
+            steps.MAIN: NAME,
+            steps.GEOMETRY: GEOMETRY_ONLY.name,
+        }.items():
+            scores = result["sets"][part]["scores"][label]
+            for key in (*PRIMARY, "ball_px", "pelvis_px", "smpl22_px", "shake_px"):
+                its = found["scores"][name][key]["mean"]
+                assert len(its) == 17
+                assert its[-1] == pytest.approx(scores[key]["mean"], rel=1e-5), key
+        gaps = found["differences"][f"{steps.MAIN} minus {steps.GEOMETRY}"]
+        assert not any(gaps["pelvis_m"]["mean"][:4])
+        assert all(gaps["pelvis_m"]["mean"][4:])
+        assert [x["step"] for x in found["with_a_drawing"][::3]] == [5, 9, 13]
+    assert "歩ごとの推定" in (output / "steps.md").read_text()
+    assert not (output / "rise.md").exists()
+
+
+def refuse_other_estimates(call, seen, tmp_path):
+    (file,) = (seen["estimates"] / REGISTERED.name / "match_001").iterdir()
+    good = file.read_bytes()
+    found = estimates.load(file)
+    for change, message in (
+        (lambda x: [*x[:-1], x[0]], "the estimates are not of this prediction"),
+        (lambda x: [x[2], *x[1:]], "Other errors than those of the job"),
+        (lambda x: x[1:], "other players or steps"),
+    ):
+        *others, last = change(found.scenes)
+        estimates.save(file, others, last, found.slots)
+        with pytest.raises(ValueError, match=message):
+            call("refused", **seen)
+    file.write_bytes(good)
+    with pytest.raises(SystemExit):
+        call("refused", estimates=seen["estimates"])
+    assert not (tmp_path / "refused").exists()
 
 
 def look_at(host, geometry, drawn):
@@ -878,7 +946,7 @@ def look_at(host, geometry, drawn):
         assert all(x.equal(y) for x, y in zip(a, b, strict=True))
 
 
-def beside_the_weights_on_the_way(host, call, alone, tmp_path):
+def beside_the_weights_on_the_way(host, call, alone, seen, tmp_path):
     whole = host.runs / RUN / "result-files"
     kept = host.world.root / "kept-checkpoints" / RUN
     kept.mkdir(parents=True)
@@ -899,8 +967,8 @@ def beside_the_weights_on_the_way(host, call, alone, tmp_path):
     summary = read(halfway / "summary.json")
     assert summary["updates"] == 20 and summary["source_sha256"] == sha[20]
     assert summary["result"].keys() == {REGISTERED.name}
-    seen = halfway.parent / "estimates" / REGISTERED.name
-    assert len([*seen.rglob("*.npz")]) == 5
+    early = halfway.parent / "estimates"
+    assert len([*(early / REGISTERED.name).rglob("*.npz")]) == 5
     with pytest.raises(ValueError, match="step-20.ckpt: .* not 0000"):
         evaluate(20, "0" * 64)
     with pytest.raises(ValueError, match="Update 10, not 15"):
@@ -923,6 +991,19 @@ def beside_the_weights_on_the_way(host, call, alone, tmp_path):
         assert found["scores"]["updates-20"] != found["scores"][NAME]
         assert f"{NAME} minus updates-20" in found["differences"]["scores"]
     assert "途中の重み" in (tmp_path / "with-halfway/visual.md").read_text()
+    with_steps = call("rise", halfway=halfway, halfway_estimates=early, **seen)
+    assert with_steps["sets"] == result["sets"]
+    rise = read(tmp_path / "rise/rise.json")
+    assert len(rise["judged"]) == 4
+    for part, found in rise["sets"].items():
+        gaps = result["sets"][part]["differences"]["scores"][f"{NAME} minus updates-20"]
+        scores = result["sets"][part]["scores"]
+        for key in PRIMARY:
+            cell = found["last"][key]
+            assert cell["mean"] == pytest.approx(gaps[key]["mean"], rel=1e-4)
+            assert cell["before"] == pytest.approx(scores["updates-20"][key]["mean"])
+            assert cell["after"] == pytest.approx(scores[NAME][key]["mean"])
+    assert "20,000 更新の重みより悪いか" in (tmp_path / "rise/rise.md").read_text()
     # The last weights do not pass for those on the way.
     host.patch.setattr(visual, "HALFWAY", 25)
     with pytest.raises(ValueError, match="other settings, versions or weights"):
@@ -949,7 +1030,8 @@ def comparer(host, scored, geometry, tmp_path):
             contacts=tmp_path / "contacts.json",
             output=tmp_path / name,
         )
-        arguments = [x for k, v in options.items() for x in (f"--{k}", str(v))]
+        named = {k.replace("_", "-"): str(v) for k, v in options.items()}
+        arguments = [x for k, v in named.items() for x in (f"--{k}", v)]
         host.patch.setattr("sys.argv", ["visual", *arguments])
         visual.main()
         return read(tmp_path / name / "visual.json")
@@ -1000,18 +1082,14 @@ def refuse_another_generation(call, geometry, tmp_path):
 def beside_its_neighbours(host, scored, tmp_path):
     """The comparison of the conditions, with this one alone."""
     world, patch = host.world, host.patch
-    doc = read(world.root / "v1/events.json")
-    for clip in doc["clips"].values():
-        clip["disorder"] = []
-        clip["events"] = [e | dict(recorded_as="ai") for e in clip["events"]]
-    save_json(doc, tmp_path / "table.json")
+    table = scorable_events(host, tmp_path)
     patch.setattr(compare, "AllMatchInputs", lambda _: world.source)
     patch.setattr(compare, "Body", Mock(load=lambda *_: (mini_body(tmp_path), "sha")))
     options = dict(
         runs=scored,
         root=world.root / "v1",
         frames=world.root / "nfs" / film.VERSION,
-        events=tmp_path / "table.json",
+        events=table,
         output=tmp_path / "compared",
     )
     patch.setattr(
@@ -1388,9 +1466,9 @@ def test_other_features_than_the_stored_ones_stop_every_job(
     if harm == "mirrored":
 
         class Turned(Film):
-            def __call__(self, steps):
+            def __call__(self, order):
                 return super().__call__(
-                    s._replace(mirrored=not s.mirrored) for s in steps
+                    s._replace(mirrored=not s.mirrored) for s in order
                 )
 
         monkeypatch.setattr(host.module, "Film", Turned)

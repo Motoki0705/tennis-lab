@@ -11,6 +11,10 @@ registered one. Both have to come out within ``LIMITS`` in every view.
 ``--halfway`` puts the registered sampler with the weights after ``HALFWAY`` updates
 beside them, for reference. It replaces nothing.
 
+``--estimates`` is where the job of ``--geometry`` left what every step saw. Then the
+output has what ``steps`` finds in them, too, and with ``--halfway-estimates`` that of the
+weights on the way.
+
 E035.md fixed the limits, the comparison and what it may say before any of its numbers.
 """
 
@@ -25,7 +29,7 @@ import numpy as np
 import torch
 
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
-from src.utils.io import load_json, save_json
+from src.utils.io import save_json
 
 from ..allmatch import tables
 from ..allmatch.contacts import Contacts
@@ -40,16 +44,32 @@ from ..allmatch.tables import (
 from ..evaluation.body import Body
 from ..evaluation.common import over_rallies
 from ..evaluation.compare import BOOTSTRAP_SEED, REPLICATES
-from ..evaluation.metrics import PRIMARY, distance
+from ..evaluation.metrics import PRIMARY
 from ..evaluation.postprocess import load_prediction
 from ..evaluation.report import aggregate
 from ..features.inputs import Row
 from ..generate_dataset.dataset import publish
+from ..models.state import Statistics
 from .config import NAME
+from .contacts import EventTable
 from .data import Views
+from .run import saved_statistics
 from .schedule import drawing_steps
 from .scope import scope_of
 from .score import GEOMETRY_ONLY, REGISTERED, SEED, Sampler
+from .steps import (
+    GEOMETRY,
+    LIMITS,
+    MAIN,
+    ON_THE_WAY,
+    Generation,
+    Reader,
+    Steps,
+    between,
+    require_same,
+    steps_of,
+)
+from .steps_summary import MEASURED_BY, write
 from .summary import (
     ABSENT,
     ERRORS,
@@ -72,9 +92,6 @@ from .tables import (
     read_runs,
 )
 
-# Mean distances between two predictions of a view, of the ball, of the pelvis and of the
-# 22 joints around it. The errors of the steps before any drawing get the same limits.
-LIMITS = dict(ball_m=0.005, pelvis_m=0.005, mpjpe_mm=0.5)
 # From the evaluation, beside the registered one.
 BESIDE = (Sampler(16, "none"), Sampler(16, "every"))
 LABELS = {
@@ -128,25 +145,12 @@ NOTES = dict(
 def apart(run: Path, again: Path, row: Row, body: Body) -> Row:
     """Two predictions of the registered sampler for one view."""
     a, b = (load_prediction(p, row["frames"]) for p in (run, again))
-    x, y = body(a), body(b)
-    who = np.flatnonzero(occupied(row))
     return dict(
         view=row["file"],
         frames=row["frames"],
         same_bits=all(p.equal(q) for p, q in zip(a, b, strict=True)),
-        ball_m=float(distance(x.ball, y.ball).mean()),
-        pelvis_m=float(distance(x.pelvis, y.pelvis)[:, who].mean()),
-        mpjpe_mm=1000 * float(distance(x.relative, y.relative)[:, who].mean()),
+        **between(body(a), body(b), np.flatnonzero(occupied(row)).tolist()),
     )
-
-
-def require_same(found: Sequence[Row], what: str) -> Row:
-    """Within ``LIMITS``. Also refuses what is no number."""
-    wrong = [r for r in found if any(not r[k] <= limit for k, limit in LIMITS.items())]
-    if wrong or not found:
-        raise ValueError(f"{what}: not those of the evaluation: {wrong}")
-    largest = {k: max(r[k] for r in found) for k in LIMITS}
-    return dict(compared=len(found), limits=LIMITS, largest=largest)
 
 
 def repeated(run: Path, geometry: Path, data: Views, body: Body) -> Row:
@@ -159,22 +163,6 @@ def repeated(run: Path, geometry: Path, data: Views, body: Body) -> Row:
         found += [apart(first / r["file"], again / r["file"], r, body) for r in rows]
     checked = require_same(found, "The registered sampler again")
     return checked | dict(same_bits=all(r["same_bits"] for r in found), views=found)
-
-
-Steps = dict[str, dict[str, list[Row]]]  # by set and then by file, the errors of a step
-
-
-def steps_of(directory: Path, sampler: Sampler, data: Views) -> Steps:
-    result: Steps = {}
-    for part, rows in data.scored_rows().items():
-        views = load_json(directory / sampler.name / part / "views.json")
-        result[part] = {file_of(v): v["steps"] for v in views}
-        if result[part].keys() != {r["file"] for r in rows} or any(
-            [s["step"] for s in steps] != [*range(1, sampler.steps + 1)]
-            for steps in result[part].values()
-        ):
-            raise ValueError(f"{directory}: expected every step of every view")
-    return result
 
 
 def before_any_drawing(main: Steps, geometry: Steps) -> Row:
@@ -354,6 +342,11 @@ def markdown(result: Row) -> str:
     ]
     for name in FAILURES_IN:
         text += of_set(name, result)
+    if result["estimates"]:
+        text += [
+            "歩ごとの修正と動きの自然さは `steps.md`、途中の重みとの比較は `rise.md`。",
+            "",
+        ]
     text += ["## 読み方", "", *(f"- {note}" for note in result["notes"].values()), ""]
     return "\n".join(text)
 
@@ -386,11 +379,27 @@ def read_both(run: Path, geometry: Path, data: Views) -> tuple[dict[Sampler, Run
     return chosen, {r.name: errors[r.name] for r in chosen.values()}
 
 
+def moments_of(path: Path, run: Run) -> Statistics:
+    """From any checkpoint of this training: they never change."""
+    saved = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    source = run.source
+    if (saved["config"], saved["commit"]) != (
+        source["config"],
+        source["training_commit"],
+    ):
+        raise ValueError(f"{path}: of another training")
+    return saved_statistics(saved)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--geometry", type=Path, required=True)
     parser.add_argument("--halfway", type=Path, help="with the weights on the way")
+    parser.add_argument("--estimates", type=Path, help="of the steps of GEOMETRY")
+    parser.add_argument("--halfway-estimates", type=Path, help="of those of HALFWAY")
+    parser.add_argument("--events", type=Path, help="the event table, for ESTIMATES")
+    parser.add_argument("--moments", type=Path, help="a checkpoint, for ESTIMATES")
     parser.add_argument("--root", type=Path, required=True, help="the versions")
     parser.add_argument("--inputs", type=Path, help="if they are not under ROOT")
     parser.add_argument("--frames", type=Path, required=True)
@@ -398,6 +407,10 @@ def main() -> None:
     parser.add_argument("--ckpt", type=Path, default=Path("ckpt"))
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if len({x is None for x in (args.estimates, args.events, args.moments)}) > 1:
+        parser.error("--estimates, --events and --moments go together")
+    if args.halfway_estimates and not (args.halfway and args.estimates):
+        parser.error("--halfway-estimates needs --halfway and --estimates")
     torch.set_num_threads(1)
     source = AllMatchInputs(args.inputs or args.root / "inputs")
     data = scope_of(NAME).views(args.root, source, args.frames)
@@ -413,6 +426,20 @@ def main() -> None:
         notes = NOTES | dict(halfway=HALFWAY_NOTE)
     body, body_sha256 = Body.load(args.ckpt, torch.device("cpu"))
     views = {r["file"]: r for rows in data.scored_rows().values() for r in rows}
+    reader = None
+    if args.estimates:
+        made = {MAIN: (args.geometry, args.estimates, REGISTERED)}
+        made[GEOMETRY] = (args.geometry, args.estimates, GEOMETRY_ONLY)
+        if args.halfway_estimates:
+            made[ON_THE_WAY] = (args.halfway, args.halfway_estimates, REGISTERED)
+        reader = Reader(
+            data,
+            body,
+            EventTable(args.events, file_sha256(args.events), source.manifest_sha),
+            {k: Generation(run, seen, s) for k, (run, seen, s) in made.items()},
+            args.run,
+            moments_of(args.moments, runs[0]),
+        )
     identity = dict(
         main=NAME,
         labels=labels,
@@ -429,8 +456,10 @@ def main() -> None:
         contacts_sha256=contacts.sha256,
         body_sha256=body_sha256,
         code_sha256={
-            str(p.relative_to(PACKAGE)): file_sha256(p) for p in (Path(__file__), *CODE)
+            str(p.relative_to(PACKAGE)): file_sha256(p)
+            for p in (Path(__file__), *CODE, *(MEASURED_BY if reader else ()))
         },
+        estimates=reader.identity() if reader else None,
     )
     if finished(args.output, "visual.json", identity):
         return
@@ -444,6 +473,9 @@ def main() -> None:
     rows: list[Row] = []
     cover: dict[str, Row] = {}
     with publish(args.output) as directory:
+        if reader:
+            names = LABELS[REGISTERED], LABELS[GEOMETRY_ONLY], HALFWAY_LABEL
+            write(directory, reader, dict(zip(reader.made, names, strict=False)))
         for file, row in views.items():
             fixed = predicted(row, runs, [], None, data, body)
             found, cover[file] = score_view(
