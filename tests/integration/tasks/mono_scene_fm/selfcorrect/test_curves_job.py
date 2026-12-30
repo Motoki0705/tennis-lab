@@ -24,6 +24,7 @@ from src.tasks.mono_scene_fm.selfcorrect.curve_tables import (
     key_of,
     summarize,
 )
+from src.tasks.mono_scene_fm.selfcorrect.scope import scope_of
 from src.tasks.mono_scene_fm.training.saving import LAST as LAST_FILE
 from src.tasks.mono_scene_fm.training.saving import LOG, RECOVERY
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
@@ -239,6 +240,13 @@ def test_the_interval_is_that_of_the_other_tables():
     x = np.random.default_rng(0).normal(size=37)
     assert interval(x) == pytest.approx(interval95(x), abs=1e-12)
     assert interval(x[:1]) is None
+
+
+def test_the_tables_say_how_the_parts_go_into_the_whole_loss():
+    cfg = scope_of(NAME).cfg
+    note = next(n for n in curve_tables.NOTES if n.startswith("損失の成分は"))
+    assert f"体型だけが {cfg.static_weight:g} 倍" in note
+    assert f"{cfg.projection_weight:g} 倍と {cfg.fk_weight:g} 倍で入る" in note
 
 
 UP, DOWN, BOTH = ([0.1, 0.3], [-0.3, -0.1], [-0.1, 0.3])
