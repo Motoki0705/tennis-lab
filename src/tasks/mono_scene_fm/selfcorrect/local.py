@@ -2,11 +2,16 @@
 
 ``job`` needs the stored films and grids of all views. Here a view comes from its video,
 which has to give the pixels that were stored, and the encoder of the drawings makes its
-features. They are the stored ones but for rounding, see ``stored``, and where a stored
-grid is at hand the difference is written down.
+features. On another kind of GPU they are not the stored ones: of the one view that was
+compared, half of the tokens were off by more than 1.7 percent. Where a stored grid is at
+hand, the difference is written down.
 
-Another GPU does not repeat the server bit for bit. The registered generation is made
-again beside the others, as the path of ``CARRIED``, and all differences are to that one.
+Nor is the noise that of the server, although the seed is. ``torch.randn`` deals its values
+out by the number of threads that the GPU runs at once, so those of the players differ
+after the first hundred frames or so. No error here may be compared with one of the server.
+The registered generation is made again beside the others, as the path of ``CARRIED``, from
+the same noise, and all differences are to that one.
+
 Of every validation clip that the GPU can hold, one camera is generated. That is a first
 look, and nothing is chosen from it, see E035.md.
 """

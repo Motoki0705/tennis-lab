@@ -256,6 +256,8 @@ python -m src.tasks.mono_scene_fm.selfcorrect.movies --tables OUT --run DIR/resu
 - 動画にする視点は `tables` が決める。選び方は [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#動画で見る視点)。`movies` は、採点した予測と同じファイルか、映像の画素がモデルの見たものと同じかを確かめてから描く。
 - 通し確認の予測は `--smoke` を付けた時だけ読み、結果にそう書く。付けなければ拒否する。
 
+**種類の違う GPU の結果は、同じ seed でも別のノイズから生成した物。** CUDA の乱数の並びが GPU の並列数で変わるため。誤差を比べるのは、同じ種類の GPU どうしだけにする（[確かめた記録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#追記31-日-1-時台-手元の-9-視点の結果とサーバーとの違いの原因)）。
+
 ### 描き直しだけを外した生成と、途中の重みとの比較
 
 `submit.sh … e035 geometry` は、主の生成から描画と、描いた映像を読む Cross Attention だけを外す。投影した点と変位は主と同じに渡す。
