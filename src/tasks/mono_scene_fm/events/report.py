@@ -353,7 +353,7 @@ def pairs(lacking: Mapping[str, Row]) -> list[str]:
         [pair, what, lacks(lacking[pair]) if pair in lacking else "下の表にある"]
         for pair, what in SEEN.items()
     )
-    return ["## 条件の差", "", *grid(["差", "見る物", "値"], rows)]
+    return ["## 条件の差", "", *grid(["差", "見る物", "値"], rows, "---")]
 
 
 def title(run: str, letters: Mapping[str, str]) -> str:
