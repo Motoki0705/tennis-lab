@@ -74,6 +74,12 @@ class Numbers:
                 or metric["of"] not in ("estimate", "move")
             ):
                 raise ValueError(f"{path}: {key} is not described as expected")
+        # The first step, against the same one of the job behind the tables.
+        self.first: Row = self.file.get("checks", {}).get("one_step", {})
+        if type(self.first.get("same_bits")) is not bool or (
+            self.first.get("largest", {}).keys() != set(PRIMARY)
+        ):
+            raise ValueError(f"{path}: does not say how close the two jobs are")
 
     @property
     def missing(self) -> list[str]:
@@ -145,6 +151,7 @@ class Numbers:
             metrics=self.metrics,
             places=PLACES,
             missing=self.missing,
+            first={k: self.first[k] for k in ("same_bits", "largest")},
             sets=sets,
             views=views,
         )

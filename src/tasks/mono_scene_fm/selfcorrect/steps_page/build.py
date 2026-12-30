@@ -12,7 +12,8 @@ more than the tables.
 
 The page shows the numbers of ``steps.json``. The estimates of the chosen views are scored
 again, only to see that they belong to these numbers: every step has to give the errors
-of its view, and the end of the registered generation those of the tables.
+of its view. The tables are of another job, which made the registered generation too. Its
+errors at the end may differ by ``steps.ACROSS``, and the page says by how much they do.
 
 A missing or different file stops the build. ``--without`` leaves a generation or the
 pictures out, and only when it is asked for. Data with the file ``TRIAL`` are made up:
@@ -57,6 +58,7 @@ from ...models.state import Scene
 from ...training.data import Example
 from ..schedule import drawing_steps
 from ..score import REGISTERED
+from ..steps import ACROSS, LIMITS
 from .choice import chosen
 from .numbers import GENERATIONS, GEOMETRY, HALFWAY, Numbers
 from .pack import millimetres, pack
@@ -65,9 +67,6 @@ HERE = Path(__file__).parent
 STEPS = REGISTERED.steps
 DRAWN = sorted(drawing_steps(STEPS, REGISTERED.drawings))
 PICTURES = "pictures"
-# What E035.md allows between two jobs that make the same generation, on average over a
-# view. The numbers may be of one job, and the estimates of another.
-LIMITS = dict(zip(PRIMARY, (0.005, 0.005, 0.5), strict=True))
 SAME_END = 1e-3  # m, between the estimate of the last step and the scene
 FILE_LIMIT = 32 * 2**20  # of the server that shows the page
 FILM_CRF, DRAWN_CRF = 25, 29
@@ -113,14 +112,19 @@ def read_estimates(path: Path, row: Row) -> Estimates:
     return Estimates(scenes[:-1], scenes[-1])
 
 
-def require_close(found: Metrics, expected: Metrics, what: str) -> dict[str, float]:
+def require_close(
+    found: Metrics,
+    expected: Metrics,
+    what: str,
+    limits: Mapping[str, float] = LIMITS,
+) -> dict[str, float]:
     gaps = {}
-    for key, limit in LIMITS.items():
+    for key, limit in limits.items():
         a, b = found[key], expected[key]
         if (a is None) != (b is None):
             raise ValueError(f"{what}: {key} is there in one of the two only")
         gaps[key] = 0.0 if a is None or b is None else abs(a - b)
-        if gaps[key] > limit:
+        if not gaps[key] <= limit:
             raise ValueError(f"{what}: {key} is {a}, and not {b}")
     return gaps
 
@@ -263,14 +267,18 @@ def write(path: Path, value: Any) -> None:
     path.write_text(text)
 
 
-def require_tables(numbers: Numbers, tables: Row, parts: Iterable[str]) -> None:
-    """The end of the registered generation is what the tables of E035 say."""
+def require_tables(numbers: Numbers, tables: Row, parts: Iterable[str]) -> Row:
+    """By how much the means of the registered generation at the end differ from those in
+    the tables of E035, by set. They are of two jobs."""
+    found = {}
     for part in parts:
         scores = tables["sets"][part]["scores"][tables["main"]]
         expected = {k: scores[k]["mean"] for k in PRIMARY}
-        gaps = require_close(numbers.end(part), expected, f"{part}, mean at the end")
+        what = f"{part}, mean at the end"
+        gaps = found[part] = require_close(numbers.end(part), expected, what, ACROSS)
         text = ", ".join(f"{k} {v:.2g}" for k, v in gaps.items())
         print(f"{part}: the tables and the numbers differ by {text}")
+    return found
 
 
 def report(page: Path, views: Sequence[Row]) -> None:
@@ -334,7 +342,7 @@ def main() -> None:
     scored = scenes.scored_rows()
     numbers = Numbers(args.data / "steps.json", STEPS, DRAWN)
     numbers.require_all(keys, scored)
-    require_tables(numbers, tables, scored)
+    apart = require_tables(numbers, tables, scored)
     adopted = FileRef(args.adopted, ADOPTED_SHA).read_json()["examples"]
     body, _ = Body.load(args.ckpt, torch.device("cpu"))
     court = court_keypoints_3d(STANDARD_COURT_CONFIG).numpy().round(3)
@@ -378,7 +386,7 @@ def main() -> None:
             ),
         )
         files = {view["id"]: f"{view['name']}.npz" for view in found}
-        write(page / "numbers.json", numbers.of_page(keys, files))
+        write(page / "numbers.json", numbers.of_page(keys, files) | dict(apart=apart))
         for path in sorted((HERE / "static").iterdir()):
             copyfile(path, page / path.name)
         subprocess.run(["node", HERE / "check.mjs", page, check], check=True)

@@ -25,8 +25,8 @@ $P --root VERSIONS --adopted MANIFEST --output PAGE
 
 | 確かめ | 許す差 |
 |---|---|
-| 選んだ視点の全部のステップと最後を採点し直し、`steps.json` の値と比べる。推定と数値が同じ生成のものだと分かる | 球・骨盤 5 mm、MPJPE 0.5 mm（[E035 の登録](../../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md)がジョブの間に許す差） |
-| 主の最後の平均と、`tables` の値 | 同上 |
+| 選んだ視点の全部のステップと最後を採点し直し、`steps.json` の値と比べる。推定と数値が同じ生成のものだと分かる | `steps.LIMITS`（[同じジョブの中](../steps.py)の許す差） |
+| 主の最後の平均と、`tables` の値。別のジョブの同じ生成なので、違いの大きさを「読み方」に書く。1 ステップ目がビット単位で同じかも、`steps.json` から写す | `steps.ACROSS`（[決まり](../../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#別のジョブとの照合-1729-に変更)） |
 | ステップ 16 の推定と、最後の状態 | 1 mm |
 | ページの投影（`static/scene.js`）と、採点の投影 | 1 px（[check.mjs](check.mjs)） |
 | 1 ファイルの大きさ | 32 MiB |

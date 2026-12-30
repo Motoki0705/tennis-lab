@@ -14,6 +14,7 @@ from src.tasks.mono_scene_fm.selfcorrect.steps_page.build import (
     STEPS,
     read_estimates,
     require_close,
+    require_tables,
 )
 from src.tasks.mono_scene_fm.selfcorrect.steps_page.choice import COUNT, chosen
 from src.tasks.mono_scene_fm.selfcorrect.steps_page.numbers import (
@@ -152,6 +153,31 @@ def test_errors_have_to_be_those_of_the_job():
         require_close(expected | dict(mpjpe_mm=60.6), expected, "x")
     with pytest.raises(ValueError, match="one of the two"):
         require_close(expected | dict(pelvis_m=1.0), expected, "x")
+    with pytest.raises(ValueError, match="x: ball_m"):
+        require_close(expected | dict(ball_m=float("nan")), expected, "x")
+
+
+def of_the_tables(**more):
+    """The tables of the job before, next to the numbers of ``aggregated``."""
+    end = {k: v["mean"][-1] for k, v in cells_of(aggregated()).items() if k in PRIMARY}
+    means = {k: dict(mean=v + more.get(k, 0)) for k, v in end.items()}
+    return dict(main="c", sets=dict(match_001=dict(scores=dict(c=means))))
+
+
+def cells_of(given):
+    return given["sets"]["match_001"]["scores"]["main"]
+
+
+def test_the_tables_of_another_job_may_differ_by_its_rounding(tmp_path):
+    found = numbers(tmp_path, aggregated())
+    near = require_tables(
+        found, of_the_tables(ball_m=0.04, mpjpe_mm=1.9), ["match_001"]
+    )
+    expected = dict(ball_m=0.04, pelvis_m=0, mpjpe_mm=1.9)
+    assert near["match_001"] == pytest.approx(expected)
+    for wrong in (dict(ball_m=0.06), dict(pelvis_m=-0.06), dict(mpjpe_mm=2.1)):
+        with pytest.raises(ValueError, match="match_001, mean at the end"):
+            require_tables(found, of_the_tables(**wrong), ["match_001"])
 
 
 def aggregated():
@@ -173,6 +199,9 @@ def aggregated():
             for name in GENERATIONS
         },
         metrics=dict.fromkeys(keys, metric),
+        checks=dict(
+            one_step=dict(same_bits=False, largest=dict.fromkeys(PRIMARY, 0.001))
+        ),
         sets=dict(
             match_001=dict(
                 views=1,
@@ -200,6 +229,7 @@ def test_the_page_gets_the_numbers_of_the_study_as_they_are(tmp_path):
     found = numbers(tmp_path, given)
     page = found.of_page(["main", "geometry"], {"001-1": "a-cam0.npz"})
     assert page["missing"] == ["shake_px"]  # named on the page, and not made up
+    assert page["first"] == given["checks"]["one_step"]
     assert page["views"].keys() == {"001-1"}  # and nothing of the views it leaves out
     own = given["views"]["a-cam0.npz"]["scores"]["main"]
     assert page["views"]["001-1"]["scores"] == dict(main=own, geometry=own)
@@ -229,6 +259,8 @@ def test_values_that_are_not_there_stay_so(tmp_path):
             "geometry is another",
         ),
         (lambda d: d["metrics"].pop("ball_m"), "expected ball_m"),
+        (lambda d: d.pop("checks"), "how close the two jobs are"),
+        (lambda d: d["checks"]["one_step"].pop("same_bits"), "how close the two jobs"),
         (
             lambda d: d["metrics"].update(ball_px=dict(title="t", unit="px")),
             "ball_px is not described",

@@ -88,7 +88,7 @@
         <span><svg width="14" height="14" viewBox="0 0 14 14"><path d="M7 1 13 7 7 13 1 7z"/></svg>ステップ <span class="read-steps"></span>（描き直しを読む）</span>
         <span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5"/></svg>ステップ 16</span>
         <span><svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 2 12 12M12 2 2 12" class="line"/></svg>正解</span>
-        <span><svg width="22" height="14" viewBox="0 0 22 14"><path d="M1 7H21" class="ray"/></svg>カメラからの奥行き</span>
+        <span><svg width="22" height="14" viewBox="0 0 22 14"><path d="M1 7H21" class="ray"/></svg>視線方向</span>
       </p>
       <div id="trails"></div>
     </section>
@@ -124,7 +124,7 @@
     <p class="key legend"></p>
     <div id="natural" class="charts"></div>
     <details id="more">
-      <summary>奥行きとその直交に分けた値など</summary>
+      <summary>視線方向と直交方向に分けた値など</summary>
       <div id="rest" class="charts"></div>
     </details>
   </section>
@@ -140,6 +140,8 @@
   <section id="notes" aria-labelledby="notes-title">
     <h2 id="notes-title">読み方</h2>
     <ul>
+      <li>視線方向は、カメラの中心から正解の位置への向きで測った奥行き。この向きに動いても、画像の上の位置は変わらない。直交方向は、それを除いた残り。</li>
+      <li id="jobs"></li>
       <li>match_001 も match_006 も、学習に使っていない場面。ただし 006 は、同じ日・同じカメラ配置の映像が学習にある。</li>
       <li class="halfway">20,000 更新は、001 の検証の損失を見て選んだ途中の重み。その検証の 44 視点は、ここの 001 と同じ。001 では選んだ分だけ良く出る。</li>
       <li>ステップ 1 が悪くても、直接回帰が駄目とは言えない。直接回帰のために学習したモデルではない。</li>

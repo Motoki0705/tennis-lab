@@ -623,6 +623,7 @@ function controls() {
   for (const node of document.querySelectorAll(".halfway:not(.swatch)")) node.hidden = !names.halfway;
   for (const key of order)
     $("labels").append(el("dt", {}, swatch(key), names[key]), el("dd", { textContent: numbers.labels[key] }));
+  $("jobs").textContent = jobs();
   document.addEventListener("keydown", (event) => {
     if (event.target.matches("input, button, summary, select") || event.ctrlKey || event.metaKey || event.altKey || !scene) return;
     const act = {
@@ -641,6 +642,17 @@ function controls() {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaint);
   new MutationObserver(repaint).observe(document.documentElement, { attributeFilter: ["data-theme"] });
   for (const canvas of [$("overlay"), $("court")]) watch.observe(canvas);
+}
+
+/** The tables of the study are of another job, which made the registered generation too. */
+function jobs() {
+  const gaps = (own) => Object.entries(own)
+    .map(([key, value]) => `${SHORT[key]} ${Number(value.toPrecision(2))} ${numbers.metrics[key].unit}`).join("・");
+  const first = numbers.first.same_bits ? "ビット単位で同じ"
+    : `ビット単位では同じでなく、視点の平均の違いは最大で ${gaps(numbers.first.largest)}`;
+  const ends = Object.entries(numbers.apart).map(([part, own]) => `${part} で ${gaps(own)}`).join("、");
+  return "「描き直しあり」の数値は、成績として報告する評価とは別のジョブが、同じ生成をやり直した値。"
+    + `2 つのジョブのステップ 1 の推定は、${first}。最後の誤差の平均の差は、${ends}。`;
 }
 
 function picker() {
