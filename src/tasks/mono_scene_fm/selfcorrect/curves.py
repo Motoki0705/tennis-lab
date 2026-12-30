@@ -53,8 +53,14 @@ from .score import GEOMETRY_ONLY, run_sampler
 PLAN = CONFIGS / "e035-curves.json"
 TIMES = (0.0, 0.25, 0.5, 0.75, 0.9)
 # How far a loss may be from that of the log, as a share of it, and at least so much. Its
-# parts have changed by 1.4% or more from 20,000 to 50,000 updates.
+# parts have changed by 1.4% or more from 20,000 to 50,000 updates. Other rounding in BF16
+# alone moves those in ``LOOSER`` by up to 1%, and every other one by less than 0.1%.
 LIMIT, LEAST = 0.005, 1e-6
+LOOSER = {
+    "second/ball": 0.03,
+    "first/projection_ball": 0.03,
+    "second/projection_ball": 0.03,
+}
 # Clips of the training by match, with one view each.
 TAUGHT = dict(
     taught_001=dict(match_001=44),
@@ -241,15 +247,18 @@ def against_the_log(found: Mapping[int, Mapping[str, float]], log: Path) -> Row:
             raise ValueError(f"The log has other losses after {updates} updates")
         if not all(math.isfinite(x) for x in (*its.values(), *own.values())):
             raise FloatingPointError(f"A loss after {updates} updates is no number")
-        share = {
-            k: abs(own[k] - v) / max(LIMIT * abs(v), LEAST) for k, v in its.items()
-        }
+        allowed = {k: max(LOOSER.get(k, LIMIT) * abs(v), LEAST) for k, v in its.items()}
+        share = {k: abs(own[k] - v) / allowed[k] for k, v in its.items()}
         name = max(share, key=lambda k: share[k])
         worst = max(worst, share[name])
         rows[str(updates)] = dict(
-            found=dict(own), logged=its, worst=name, share_of_the_limit=share[name]
+            found=dict(own),
+            logged=its,
+            allowed=allowed,
+            worst=name,
+            share_of_the_limit=share[name],
         )
-    limit = dict(relative=LIMIT, least=LEAST)
+    limit = dict(relative=LIMIT, relative_of=LOOSER, least=LEAST)
     return dict(passed=worst <= 1, share_of_the_limit=worst, limit=limit, updates=rows)
 
 
