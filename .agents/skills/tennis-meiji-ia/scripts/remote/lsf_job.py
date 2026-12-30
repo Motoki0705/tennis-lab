@@ -19,6 +19,7 @@ from typing import Any
 from probes import (
     DRIVE_CONFIG,
     DRIVE_ROOT,
+    INPUT_DIRECTORY,
     LOG_NAMES,
     REMOTE_SCRIPTS,
     RUN_ID,
@@ -407,19 +408,26 @@ class Job:
         self.env["RCLONE_CONFIG"] = str(Path.home() / DRIVE_CONFIG)
 
     def _stage_inputs(self):
-        try:  # The disk may have filled up while the job was waiting in the queue.
-            require_space(sum(item["total_bytes"] for item in self.status["inputs"]))
+        try:  # The disks may have filled up while the job was waiting in the queue.
+            space = require_space(sum(item["total_bytes"] for item in self.status["inputs"]))
         except Refused as exc:
             self._log(str(exc))
             raise JobFailure(exc.reason) from exc
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            raise JobFailure("space_unknown") from exc
+        if space == "df":
+            with self.lock:
+                self._warn("share_quota_unavailable")
         try:
             scratch = scratch_home() / self.run.name
             scratch.mkdir(mode=0o700)
             self.scratch = scratch
-            inputs = scratch / "inputs"
-            inputs.mkdir()
         except OSError as exc:
             raise JobFailure("scratch_unavailable") from exc
+        # The system disk is not a place for data. The share is slow to delete it, so
+        # control.py does that after the job has returned its slot.
+        inputs = self.run / INPUT_DIRECTORY
+        inputs.mkdir()
         drive_skill = self.source / DRIVE_SKILL
         python = str(self.root / "venv/bin/python")
         for item in self.status["inputs"]:

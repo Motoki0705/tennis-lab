@@ -122,6 +122,14 @@ def finish_command(run):
     return " ".join(shlex.quote(str(part)) for part in call) + f" >{shlex.quote(str(control / 'finish.log'))} 2>&1"
 
 
+def remove_inputs(inputs):
+    """Delete a run's copy of its Drive inputs. If a job put a link in its place, only the link goes."""
+    if inputs.is_dir() and not inputs.is_symlink():
+        shutil.rmtree(str(inputs))
+    else:
+        inputs.unlink()
+
+
 def remove_worktree(run, source):
     """Delete a run's worktree. Its .git file goes last, so an interrupted attempt can be checked and repeated."""
     for item in sorted(source.iterdir(), key=lambda item: item.name == ".git"):

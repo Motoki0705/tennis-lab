@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import fcntl
 import json
+import os
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -129,8 +131,6 @@ def test_runs_leave_space_for_the_other_users_of_the_host(host: Host) -> None:
     code, report = host.cli(*SUBMIT, "--", "true", TEST_DISK_FREE="49999999999")
     assert (code, report["reason"], "run_id" in report) == (1, "disk_low", False)
     assert "mine_gb" in report["next"]
-    # The input of 5 bytes counts as used before it is downloaded.
-    assert host.cli(*SUBMIT, "--input", "data/test", "--", "true", TEST_DISK_FREE="50000000004")[1]["reason"] == "disk_low"
     assert host.cli(*SUBMIT, "--input", "data/missing", "--", "true")[1]["reason"] == "inputs_missing"
     assert not host.queued
     assert not list((host.root / "runs").iterdir())
@@ -140,8 +140,8 @@ def test_runs_leave_space_for_the_other_users_of_the_host(host: Host) -> None:
         "free_gb": 50.0, "used_gb": 1000.0, "low": True, "mine_gb": {"/tmp": 3.0, "/var/tmp": 3.0},
     }
 
-    # The disk can also fill up while a job is waiting.
-    code, report = host.cli(*SUBMIT, *CPU, "--", "true", TEST_DISK_FREE="50000000000")
+    # The disk can also fill up while a job is waiting. Inputs take none of its space.
+    code, report = host.cli(*SUBMIT, *CPU, "--input", "data/test", "--", "true", TEST_DISK_FREE="50000000000")
     assert code == 0, report
     assert host.run_job(TEST_DISK_FREE="49999999999").returncode == 1
     run = host.root / "runs" / report["run_id"]
@@ -149,6 +149,34 @@ def test_runs_leave_space_for_the_other_users_of_the_host(host: Host) -> None:
     assert (record["state"], record["reason"]) == ("failed", "disk_low")
     assert "running" not in [event["state"] for event in record["history"]]
     assert json.loads(host.remote_record(run).read_text()) == record
+
+
+@pytest.mark.parametrize(("full", "room", "source", "warnings"), [
+    # The stand-in input has 5 bytes. The user's quota counts even if the share itself has room.
+    ({"TEST_SHARE_QUOTA": "1000"}, {"TEST_SHARE_QUOTA": "1001"}, "from quota)", []),
+    ({"TEST_SHARE_QUOTA": "none", "TEST_SHARE_FREE": "4"}, {"TEST_SHARE_QUOTA": "none", "TEST_SHARE_FREE": "5"},
+     "from df, which counts all users", ["share_quota_unavailable"]),
+], ids=["quota", "df"])
+def test_inputs_need_room_on_the_share(
+    host: Host, full: dict[str, Any], room: dict[str, Any], source: str, warnings: list[str],
+) -> None:
+    submit = (*SUBMIT, *CPU, "--input", "data/test", "--", "cat", "../input-files/data/test/frame.txt")
+    code, report = host.cli(*submit, **full)
+    assert (code, report["reason"], "run_id" in report) == (1, "share_low", False)
+    assert source in report["detail"]
+    assert "--input" in report["next"]
+    assert not host.queued
+    assert not list((host.root / "runs").iterdir())
+    assert host.cli(*SUBMIT, *CPU, "--", "true", **full)[0] == 0  # Without inputs there is nothing to compare.
+
+    waited, ended = (host.root / "runs" / host.cli(*submit, **room)[1]["run_id"] for _ in range(2))
+    assert host.status(waited)["warnings"] == warnings
+    assert host.run_job(1, **full).returncode == 1  # The share filled up while the job was waiting.
+    record = host.status(waited)
+    assert (record["state"], record["reason"]) == ("failed", "share_low")
+    assert source in (waited / "record/job.log").read_text()
+    assert host.run_job(2, **room).returncode == 0
+    assert (host.status(ended)["warnings"], (ended / "record/stdout.log").read_text()) == (warnings, "12345")
 
 
 def test_cpu_queue_job_neither_waits_for_nor_sees_the_gpu(host: Host) -> None:
@@ -244,22 +272,25 @@ def test_pending_lost_and_cancelled_runs_are_told_apart(host: Host) -> None:
 def test_end_of_a_run_replaces_a_supervisor_that_was_killed(
     host: Host, signalled: str, state: str, reason: str,
 ) -> None:
-    _, run = host.submit(*CPU, command=("bash", "-c", 'touch "$TMPDIR/large"; kill -9 $PPID'))
+    _, run = host.submit(*CPU, "--input", "data/test", command=("bash", "-c", (
+        'ls "$TENNIS_MEIJI_IA_INPUT_DIR"; touch "$TMPDIR/small" "$TENNIS_MEIJI_IA_INPUT_DIR/large"; kill -9 $PPID')))
     host.run_job(LSB_JOBEXIT_INFO=signalled)
     record = host.status(run)
     assert (record["state"], record["reason"]) == (state, reason)
     assert "running" in [event["state"] for event in record["history"]]
     assert json.loads(host.remote_record(run).read_text()) == record
+    assert (run / "record/stdout.log").read_text() == "data\n"
     assert not list((host.root.parent / "local").glob("*/*"))
-    assert not (run / "checkout").exists()
+    assert not (run / "checkout").exists() and not (run / "input-files").exists()
 
 
 def test_unsaved_files_keep_the_worktree_until_someone_decides(host: Host, tmp_path: Path) -> None:
     (tmp_path / "older").mkdir()  # Its files keep their times when a job moves the directory.
     (tmp_path / "older/only-copy.txt").touch()
     script = 'echo found >notes.txt; ln -s notes.txt link; mv "$0" moved; mkdir __pycache__; touch __pycache__/x.pyc; exit 3'
-    _, run = host.submit(*CPU, command=("bash", "-c", script, str(tmp_path / "older")))
+    _, run = host.submit(*CPU, "--input", "data/test", command=("bash", "-c", script, str(tmp_path / "older")))
     assert host.run_job().returncode == 3
+    assert not (run / "input-files").exists()  # Drive has them, whatever the worktree still holds.
     report = host.cli("status", run.name)[1]
     kept = {"reason": "unsaved_files", "files": 3, "examples": ["link", "moved/only-copy.txt", "notes.txt"]}
     assert "--discard-files" in report["worktree_kept"].pop("next")
@@ -284,9 +315,11 @@ def test_unsaved_files_keep_the_worktree_until_someone_decides(host: Host, tmp_p
 def test_worktree_stays_until_drive_has_the_final_record(
     host: Host, obstacle: str, reason: str, detail: str | None,
 ) -> None:
-    _, run = host.submit(*CPU, command=("true",))
-    (host.root.parent / obstacle).touch()
+    # Drive fails once the job has its input.
+    _, run = host.submit(*CPU, "--input", "data/test", command=("touch", str(host.root.parent / obstacle)))
     assert host.run_job().returncode == 1
+    assert "running" in [event["state"] for event in host.status(run)["history"]]
+    assert not (run / "input-files").exists()
     kept = host.cli("status", run.name)[1]["worktree_kept"]
     assert (kept["reason"], kept.get("detail")) == (reason, detail)
     assert "cleanup" in kept["next"]
@@ -297,13 +330,86 @@ def test_worktree_stays_until_drive_has_the_final_record(
     assert json.loads(host.remote_record(run).read_text()) == host.status(run)
 
 
-def test_interrupted_removal_can_be_repeated(host: Host) -> None:
-    run = _finish(host, command=("chmod", "a-w", "src"))
+@pytest.mark.parametrize("stuck", ["checkout/src", "input-files/data/test"])
+def test_interrupted_removal_can_be_repeated(host: Host, stuck: str) -> None:
+    run = _finish(host, "--input", "data/test", command=("chmod", "a-w", f"../{stuck}"))
     kept = host.cli("status", run.name)[1]["worktree_kept"]
     assert (kept["reason"], kept["detail"].split(":")[0]) == ("check_failed", "PermissionError")
-    (run / "checkout/src").chmod(0o755)
+    (run / stuck).chmod(0o755)
+    assert host.cli("cleanup", run.name)[1]["removable"] == [run.name]
+    assert (run / stuck).is_dir()
     assert host.cli("cleanup", run.name, "--apply")[1]["removed"] == [run.name]
+    assert not (run / "checkout").exists() and not (run / "input-files").exists()
     assert run.name not in git(host.root / "checkout", "worktree", "list")
+
+
+@pytest.mark.parametrize("link", [False, True], ids=["directory", "dangling-link"])
+def test_inputs_without_a_worktree_can_still_be_removed(host: Host, link: bool) -> None:
+    run = _finish(host, "--input", "data/test")
+    assert host.cli("cleanup", "--all")[1]["counts"] == {}
+    # A cleanup by a version that does not know this directory removes only the worktree.
+    if link:
+        (run / "input-files").symlink_to("missing")
+    else:
+        (run / "input-files/data").mkdir(parents=True)
+    kept = host.cli("status", run.name)[1]["worktree_kept"]
+    assert kept["reason"] == "inputs_left"
+    assert "cleanup" in kept["next"]
+    assert host.cli("cleanup", "--all")[1]["removable"] == [run.name]
+    assert os.path.lexists(run / "input-files")
+    assert host.cli("cleanup", "--all", "--apply")[1]["removed"] == [run.name]
+    assert not os.path.lexists(run / "input-files")
+    assert host.cli("status", run.name)[1]["worktree_kept"] is None
+    assert host.cli("cleanup", "--all")[1]["counts"] == {}
+
+
+@pytest.mark.parametrize("obstacle", ["none", "drive-disconnected"])
+def test_link_in_place_of_the_inputs_goes_without_its_target(host: Host, tmp_path: Path, obstacle: str) -> None:
+    (tmp_path / "kept").mkdir()
+    (tmp_path / "kept/result.txt").write_text("result\n")
+    script = 'rm -r "$TENNIS_MEIJI_IA_INPUT_DIR"; ln -s "$0" "$TENNIS_MEIJI_IA_INPUT_DIR"; touch "$1"'
+    _, run = host.submit(*CPU, "--input", "data/test", command=(
+        "bash", "-c", script, str(tmp_path / "kept"), str(host.root.parent / obstacle)))
+    host.run_job()
+    assert not os.path.lexists(run / "input-files")
+    assert (tmp_path / "kept/result.txt").read_text() == "result\n"
+
+
+def test_runs_from_before_the_inputs_moved_still_end_and_clean_up(host: Host) -> None:
+    """Their own copies of the control scripts keep the inputs in the temporary directory."""
+    old = {"lsf_job.py": ('inputs = self.run / INPUT_DIRECTORY\n', 'inputs = scratch / "inputs"\n'),
+           "control.py": ('with suppress(OSError):\n            remove_inputs(inputs)\n', 'pass\n')}
+
+    def submit(*command: str) -> Path:
+        _, run = host.submit(*CPU, "--input", "data/test", command=command)
+        for name, (new, former) in old.items():
+            script = run / "control" / name
+            text = script.read_text()
+            assert text.count(new) == 1
+            script.write_text(text.replace(new, former))
+        return run
+
+    script = 'echo "$TENNIS_MEIJI_IA_INPUT_DIR"; cat "$TENNIS_MEIJI_IA_INPUT_DIR/data/test/frame.txt"; '
+    ended = submit("bash", "-c", script)
+    assert host.run_job().returncode == 0
+    place, content = (ended / "record/stdout.log").read_text().splitlines()
+    assert (Path(place).parents[2], Path(place).parent.name) == (host.root.parent / "local", ended.name)
+    assert content == "12345"
+    assert not Path(place).exists() and not (ended / "checkout").exists()
+    assert host.cli("status", ended.name)[1]["worktree_kept"] is None
+
+    unsaved = submit("bash", "-c", script + "echo found >notes.txt")
+    assert host.run_job().returncode == 0
+    waiting = submit("true")
+    host.set_lsf(**{unsaved.name: "DONE", waiting.name: "PEND"})
+    assert host.cli("cancel", waiting.name)[1]["state"] == "cancelled"
+    assert _wait_for_end(waiting)["action"] == "removed"
+    report = host.cli("status")[1]
+    assert report["counts"] == {"completed": 2, "cancelled": 1}
+    assert host.cli("doctor", "--root", "root")[1]["worktrees"] == {"root": 1}
+    assert host.cli("cleanup", "--all")[1]["kept"][0]["reason"] == "unsaved_files"
+    assert host.cli("cleanup", unsaved.name, "--apply", "--discard-files")[1]["removed"] == [unsaved.name]
+    assert not list((host.root.parent / "local").glob("*/*"))
 
 
 def test_status_covers_every_root_and_never_hides_an_unreadable_record(host: Host) -> None:
@@ -407,6 +513,7 @@ def test_doctor_separates_connection_root_and_environment_problems(host: Host) -
     code, report = host.cli("doctor", "--root", "root")
     assert (code, report["issues"], report["usable_roots"]) == (0, [], ["root"])
     assert report["disks"]["home"] == {"free_gb": 4.1, "used_gb": 1.0}
+    assert report["disks"]["/hpc_share"] == {"free_gb": 9.2, "used_gb": 0.0}
     assert "somebody" not in json.dumps(report)
     assert not list(host.drive.rglob(".doctor-*"))
 

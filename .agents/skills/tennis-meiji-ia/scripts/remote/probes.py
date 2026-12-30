@@ -28,6 +28,7 @@ STALE_SECONDS = 600
 UNLISTED_SECONDS = 60  # LSF and the record are not read at the same instant.
 SETUP_SECONDS = 1800
 CLEANUP_SECONDS = 600  # The end of a run usually removes its worktree within minutes.
+INPUT_DIRECTORY = "input-files"
 REMOTE_SCRIPTS = Path(".agents/skills/tennis-meiji-ia/scripts/remote")
 DRIVE_CONFIG = Path(".config/tennis-lab/rclone-drive.conf")
 DRIVE_ROOT = "gdrive:tennis_lab"
@@ -86,10 +87,19 @@ def worktree(run):
     return next((run / name for name in ("checkout", "src") if (run / name).is_dir()), None)
 
 
+def staged_inputs(run):
+    """Return the directory with a run's inputs, or a link that a job put in its place, or None."""
+    path = run / INPUT_DIRECTORY
+    return path if os.path.lexists(str(path)) else None
+
+
 def worktree_kept(run, ended_at, now):
-    """Return why an ended run still has its worktree, or None."""
-    if not ended_at or worktree(run) is None:
+    """Return why an ended run still has its worktree or its inputs, or None."""
+    if not ended_at:
         return None
+    if worktree(run) is None:
+        # The inputs go first, except in a cleanup by a version that does not know their directory.
+        return {"reason": "inputs_left"} if staged_inputs(run) else None
     path = run / "control/cleanup.json"
     if path.is_file():
         result = json.loads(path.read_text(encoding="utf-8"))
@@ -185,6 +195,7 @@ def status(run_id=None, lines=20):
                 unreadable.append(run.name)
                 continue
             view.update(root=os.path.relpath(str(root), str(base_dir())), worktree=worktree(run) is not None,
+                        inputs=staged_inputs(run) is not None,
                         worktree_kept=_observe(worktree_kept, run, view["ended_at"], now))
             if run_id:
                 view.update(
@@ -250,11 +261,45 @@ def system_disk():
     return int(free), int(used)
 
 
-def require_space(needed):
+def quotas():
+    """Map each file system that limits this user to the free and used bytes."""
+    result = {}
+    # quota prints KiB: filesystem, blocks, quota, limit, grace, files, ...
+    for line in run_text(["quota", "-w"]).stdout.splitlines()[2:]:
+        fields = line.split()
+        used, soft = (int(value.rstrip("*")) * 1024 for value in fields[1:3])
+        if soft:
+            result[fields[0]] = (soft - used, used)
+    return result
+
+
+def share_disk():
+    """Return the file system that holds the work roots, and its free bytes for all users together."""
+    device, free = checked_text(["df", "-B1", "--output=source,avail", str(base_dir())]).split()[-2:]
+    return device, int(free)
+
+
+def require_space(inputs):
+    """Refuse a run without room for its temporary files on the system disk or its inputs on the share.
+
+    Return the command that told the free space of the share: quota, or df if quota does not
+    know it, or None if there are no inputs.
+    """
     free, _ = system_disk()
-    if free - needed < DISK_RESERVE:
-        raise Refused("disk_low", f"/tmp has {free / 1e9:.0f} GB free; this run needs {needed / 1e9:.0f} GB "
-                                  f"and must leave {DISK_RESERVE / 1e9:.0f} GB to other users")
+    if free < DISK_RESERVE:
+        raise Refused("disk_low", f"/tmp has {free / 1e9:.1f} GB free; a run must leave "
+                                  f"{DISK_RESERVE / 1e9:.0f} GB to other users")
+    if not inputs:
+        return None
+    device, free = share_disk()
+    limited = _observe(quotas) or {}
+    source = "quota" if device in limited else "df"
+    free = limited[device][0] if source == "quota" else free
+    if free < inputs:
+        note = "" if source == "quota" else ", which counts all users, because quota reports nothing for it"
+        raise Refused("share_low", f"/hpc_share has {free / 1e9:.3f} GB free and the inputs need "
+                                   f"{inputs / 1e9:.3f} GB (from {source}{note})")
+    return source
 
 
 def _own_gb(shared):
@@ -264,16 +309,12 @@ def _own_gb(shared):
 
 def disks():
     """Report the space this user can still write, by location."""
-    share = next((line.split()[0] for line in Path("/proc/mounts").read_text().splitlines()
-                  if line.split()[1] == "/hpc_share"), None)
+    share, _ = share_disk()
     result: dict = {}
-    # quota prints KiB: filesystem, blocks, quota, limit, grace, files, ...
-    for line in run_text(["quota", "-w"]).stdout.splitlines()[2:]:
-        fields = line.split()
-        used, soft = (int(value.rstrip("*")) * 1024 for value in fields[1:3])
+    for device, (free, used) in quotas().items():
         # The device of a home quota can name another user's directory.
-        result["/hpc_share" if fields[0] == share else "home"] = {
-            "free_gb": round((soft - used) / 1e9, 1), "used_gb": round(used / 1e9, 1),
+        result["/hpc_share" if device == share else "home"] = {
+            "free_gb": round(free / 1e9, 1), "used_gb": round(used / 1e9, 1),
         }
     free, used = system_disk()
     result["system"] = {"free_gb": round(free / 1e9, 1), "used_gb": round(used / 1e9, 1), "low": free < DISK_RESERVE,

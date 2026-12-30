@@ -23,6 +23,7 @@ from probes import (
     host_root,
     lsf_jobs,
     run_text,
+    staged_inputs,
     tail_lines,
     tool_root,
     worktree,
@@ -35,6 +36,7 @@ from records import (
     queue_job,
     rclone_args,
     read_json,
+    remove_inputs,
     remove_worktree,
     scratch_home,
     transition,
@@ -105,6 +107,10 @@ def finish(run_id):
     _close(run, killed="SIG_TERM_USER" in os.environ.get("LSB_JOBEXIT_INFO", ""), wait=True)
     with suppress(OSError):
         shutil.rmtree(str(scratch_home() / run.name), ignore_errors=True)
+    inputs = staged_inputs(run)
+    if inputs:  # They also go if Drive cannot be read below. ``cleanup`` reports what could not be removed.
+        with suppress(OSError):
+            remove_inputs(inputs)
     try:
         result = cleanup([run_id], apply=True, wait=True)["runs"][0]
     except Refused as exc:
@@ -143,7 +149,7 @@ def _saved_records(runs):
 
 
 def cleanup(run_ids, apply=False, discard=False, wait=False):
-    """Remove worktrees whose record is final on Drive and whose files are all kept elsewhere."""
+    """Remove inputs, and worktrees whose record is final on Drive and whose files are all kept elsewhere."""
     runs = [find_run(run_id) for run_id in run_ids]
     saved = _saved_records(runs)
 
@@ -153,9 +159,11 @@ def cleanup(run_ids, apply=False, discard=False, wait=False):
         if record["state"] not in TERMINAL:
             return {"action": "keep", "reason": "not_finished"}
         with lease(run / ".lock", wait=wait):
-            source = worktree(run)
+            source, inputs = worktree(run), staged_inputs(run)
+            if inputs and apply:  # Copies of what Drive has and temporary files. Results belong elsewhere.
+                remove_inputs(inputs)
             if source is None:
-                return {"action": "none"}
+                return {"action": ("removed" if apply else "removable") if inputs else "none"}
             if record["lsf_job_id"]:  # Otherwise nothing has run in this worktree.
                 # A cancelled job has only seconds to save its final record.
                 if saved.get(run.name) != file_digest(path) and not (
