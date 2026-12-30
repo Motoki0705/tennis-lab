@@ -258,11 +258,11 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 155 視点・4 通りで約 1.5 分、CPU だけ。読むための `visual.md` と、全部の値の `visual.json` ができる。
 2 つのジョブの重みが違う時、もう一度作った主の予測か、最初の描画より前の歩の誤差が[許す差](visual.py)を超えて違う時は、何も書かずに止まる。
 
-どちらのジョブも、サーバーの run のフォルダにだけ残す物がある。`result-files` に置くと、Drive へ送る間も GPU を持ち続けるため。
+評価のジョブには、サーバーの run のフォルダにだけ残す物がある。`result-files` に置くと、Drive へ送る間も GPU を持ち続けるため。
 
 | 場所 | 中身 |
 |---|---|
-| `runs/<run ID>/estimates/<生成>/<集合>/<視点>.npz` | 全部の歩の推定 `x̂₁` と最後の `x₁`。先頭の軸が歩。1 つの生成で 1.6 GB。形は [estimates.py](estimates.py) |
+| `runs/<run ID>/estimates/<生成>/<集合>/<視点>.npz` | 主と `geometry` の生成の、全部の歩の推定 `x̂₁` と最後の `x₁`。どの条件の評価でも残る。先頭の軸が歩。1 つの生成で 1.6 GB。形は [estimates.py](estimates.py) |
 | `runs/<run ID>/pictures/<集合>/<視点>/step-04.mp4`（08・12 も） | `geometry` だけ。主の生成が描いた映像（768×448）を、`EVALUATION` の誤差で選んだ最大 30 視点で。**選手が写るので、Drive や公開の場所に置かない** |
 
 ## 計時
