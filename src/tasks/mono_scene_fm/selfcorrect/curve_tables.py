@@ -380,9 +380,14 @@ def verdict(found: Row) -> list[str]:
 
 
 def checked(result: Row) -> list[str]:
+    log = result["log"]
+    looser = "、".join(
+        f"`{k}` は {100 * v:g}%" for k, v in log["limit"]["relative_of"].items()
+    )
     lines = [
-        "- 学習の記録の損失: 差は、最大で許す差の "
-        f"{result['log']['share_of_the_limit']:.2g} 倍。"
+        f"- 学習の記録の損失: 差は、最大で許す差の {log['share_of_the_limit']:.2g} 倍"
+        f"（{int(log['worst_in']):,} 更新の `{log['worst']}`）。許す差は、記録の値の "
+        f"{100 * log['limit']['relative']:g}%（{looser}）。"
     ]
     last, found = f"{int(LAST):,}", result["generation"]
     text = "**していない**（`--geometry` を渡していない）。"
@@ -435,10 +440,17 @@ def summarize(directory: Path, geometry: Path | None, partial: bool) -> Row:
         grouped[row["set"]].append(row)
     sets = {part: tabulate(grouped[part], updates) for part in TITLES if grouped[part]}
     whole = len(rows) == len(about["order"])
+    logged = check["updates"]
+    worst_in = max(logged, key=lambda n: float(logged[n]["share_of_the_limit"]))
     return dict(
         about={k: about[k] for k in ("commit", "job", "source_run", "training_commit")},
         views_sha256=file_sha256(directory / VIEWS),
-        log=dict(share_of_the_limit=check["share_of_the_limit"], limit=check["limit"]),
+        log=dict(
+            share_of_the_limit=check["share_of_the_limit"],
+            limit=check["limit"],
+            worst_in=worst_in,
+            worst=logged[worst_in]["worst"],
+        ),
         generation=None if geometry is None else same_generation(rows, geometry),
         planned_views=len(about["order"]),
         reference=REFERENCE,

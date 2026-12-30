@@ -150,6 +150,11 @@ def test_the_weights_on_the_way_go_to_the_tables(trained, tmp_path, monkeypatch)
     text = (tmp_path / "tables/curves.md").read_text()
     assert "(a) 学習データを覚えた" in text and "途中まで" not in text
     assert "「Geometry だけ」の評価: 同じ。" in text
+    assert "記録の値の 0.5%（`second/ball` は 3%、" in text
+    worst = result["log"]
+    row = check["updates"][worst["worst_in"]]
+    assert row["share_of_the_limit"] == check["share_of_the_limit"]
+    assert row["worst"] == worst["worst"]
 
     # A job that ended in the middle of a view.
     short = tmp_path / "short"
