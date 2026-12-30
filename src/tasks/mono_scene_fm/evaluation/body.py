@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -81,7 +81,8 @@ class Body:
             smplx=model_sha, **{k: s.sha256 for k, s in SMPL_ASSET_SOURCES.items()}
         )
 
-    def __call__(self, scene: Scene) -> Motion:
+    def skeleton(self, scene: Scene) -> Motion:
+        """Without the COCO joints. Only they need the skin, which takes most of the time."""
         ball, players, static = scene.to(self.device)
         pelvis, six = players[..., :3], players[..., 3:]
         rot = rotation_6d_to_matrix(six.unflatten(-1, (22, 6)))
@@ -97,6 +98,19 @@ class Body:
         rest = self.model.get_skeleton(beta)[..., :22, :]
         joints, _ = batch_rigid_transform_v2(rot, rest[None], self.model.parents[:22])
         relative = (joints - joints[..., :1, :]) * scale
+        coco = relative.new_zeros(*pelvis.shape[:-1], 0, 3)
+        return Motion(
+            *(
+                x.detach().cpu().numpy()
+                for x in (ball, pelvis, rot[..., 0, :, :], relative, coco)
+            )
+        )
+
+    def __call__(self, scene: Scene) -> Motion:
+        motion = self.skeleton(scene)
+        _, players, static = scene.to(self.device)
+        pelvis, six = players[..., :3], players[..., 3:]
+        beta, scale = static[:, :10], static[:, None, 10:11]
         # The root 6D already contains the camera turn, yaw and axis conversion.
         chunks = []
         for pose in six.split(64):
@@ -109,9 +123,4 @@ class Body:
             root = self.regression[:1] @ verts
             chunks.append(self.regression[1:] @ (verts - root))
         coco = torch.cat(chunks) * scale + pelvis[..., None, :]
-        return Motion(
-            *(
-                x.detach().cpu().numpy()
-                for x in (ball, pelvis, rot[..., 0, :, :], relative, coco)
-            )
-        )
+        return replace(motion, coco=coco.detach().cpu().numpy())

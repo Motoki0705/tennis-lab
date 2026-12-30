@@ -418,6 +418,10 @@ def test_fk_keeps_root_orientation_shape_scale_and_writes_both_mp4s(
     np.testing.assert_allclose(predicted.relative[0, 0, 1], [0, 3.5, 0])
     np.testing.assert_allclose(predicted.coco[0, 0, 0], [-2, -1.5, 0])
     assert np.all(predicted.relative[..., 0, :] == 0)
+    bones = body.skeleton(scene)
+    for key in ("ball", "pelvis", "rotation", "relative"):
+        np.testing.assert_array_equal(getattr(bones, key), getattr(predicted, key))
+    assert bones.coco.shape == (*bones.pelvis.shape[:-1], 0, 3)
     replay(e, np.zeros((3, 448, 768, 3), np.uint8), target, predicted, tmp_path)
     for path, width in (("input.mp4", 768), ("court.mp4", 1152)):
         with av.open(str(tmp_path / path)) as video:

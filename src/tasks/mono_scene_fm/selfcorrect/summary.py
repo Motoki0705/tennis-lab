@@ -87,6 +87,10 @@ def grid(
     return [f"| {' | '.join(r)} |" for r in (heads, marks, *rows)] + [""]
 
 
+def plain(x: float | None, digits: int, sign: str = "") -> str:
+    return ABSENT if x is None else f"{x:{sign}.{digits}f}"
+
+
 def number(value: Row, digits: int, clips: int, sign: bool = False) -> str:
     """A cell of the scores or of the differences, over ``clips`` clips."""
     if value["mean"] is None:

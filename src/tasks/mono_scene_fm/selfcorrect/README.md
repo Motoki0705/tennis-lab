@@ -255,10 +255,21 @@ python -m src.tasks.mono_scene_fm.selfcorrect.movies --tables OUT --run DIR/resu
 
 ```bash
 python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --geometry DIR_OF_GEOMETRY/result-files \
-    [--halfway DIR_OF_HALFWAY/result-files] --root VERSIONS --frames FRAMES --contacts CONTACTS.json --output OUT
+    [--halfway DIR_OF_HALFWAY/result-files] --root VERSIONS --frames FRAMES --contacts CONTACTS.json --output OUT \
+    [--estimates DIR_OF_GEOMETRY/estimates --events EVENTS.json --moments CHECKPOINT \
+     [--halfway-estimates DIR_OF_HALFWAY/estimates]]
 ```
 
 155 視点・4 通りで約 1.5 分、CPU だけ。読むための `visual.md` と、全部の値の `visual.json` ができる。
+`--estimates` は、下の表の全部の歩の推定も測る（約 10 分）。`EVENTS.json` は採点と同じ[イベントの表](../events/README.md)、`CHECKPOINT` は同じ学習のどの重みでもよく、学習データの平均と標準偏差だけを読む。
+
+| ファイル | 中身 |
+|---|---|
+| `steps.md` | 1 歩目と最後の差、歩ごとの修正の大きさと向き、動きの自然さ、描いた映像を読む歩だけの改善 |
+| `steps.json` | 歩ごとの全部の値。長さ 17 の並びで、添字 0〜15 が 1〜16 歩目の推定、16 が採点した予測。形は [steps_summary.py](steps_summary.py) の `document` |
+| `rise.md`・`rise.json` | `--halfway-estimates` も渡した時だけ。最後の重みと途中の重みの差を、奥行きと直交、体型の分、クリップごとに分けたもの |
+
+測り方と予想は [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#後から足した評価-歩ごとの推定)。推定が採点した予測のものでない時や、ジョブが測った歩ごとの誤差と違う時も、何も書かずに止まる。
 2 つのジョブの重みが違う時、もう一度作った主の予測か、最初の描画より前の歩の誤差が[許す差](visual.py)を超えて違う時は、何も書かずに止まる。
 
 どちらのジョブも、サーバーの run のフォルダにだけ残す物がある。`result-files` に置くと、Drive へ送る間も GPU を持ち続けるため。
