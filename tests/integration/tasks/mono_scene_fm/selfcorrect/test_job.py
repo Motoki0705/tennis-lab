@@ -474,6 +474,16 @@ def test_a_condition_goes_the_whole_way_from_a_directory_of_its_own(
     views = read(scored / REGISTERED.name / "match_006" / "views.json")
     assert {v["calls"].get("drawing", 0) for v in views} == {3 * draws}
     assert bool(host.encoder.sides) == draws
+    # Every step of the scored scenes stays on the server, beside the outputs.
+    for part in ("match_001", "match_006"):
+        ends = sorted((scored / REGISTERED.name / part / "predictions").iterdir())
+        kept = sorted((scored.parent / "estimates" / REGISTERED.name / part).iterdir())
+        assert [p.name for p in kept] == [p.name for p in ends] and ends
+        for path, end in zip(kept, ends, strict=True):
+            steps = estimates.load(path).scenes
+            scene = load_prediction(end, len(steps[0].ball))
+            assert len(steps) == REGISTERED.steps + 1
+            assert all(a.equal(b) for a, b in zip(steps[-1], scene, strict=True))
     said = scored / REGISTERED.name / "match_006" / "events"
     assert len(list(said.glob("*.npz"))) == (len(views) if heads else 0)
     for path in said.glob("*.npz"):

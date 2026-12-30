@@ -753,10 +753,9 @@ def evaluation(
     ``run`` was one of ``began_in``: of the condition itself, or of several with it
     among them. ``at`` takes its weights after fewer updates, with their digest.
 
-    With ``geometry``, ``lasting`` and ``at``, the estimates of every step stay. What is
-    among the outputs goes to Drive before the job gives the GPU back. The estimates would
-    take minutes, and the drawn frames show the players. Both stay in the directory of the
-    run on the server."""
+    The estimates of every step stay, see ``score``. What is among the outputs goes to
+    Drive before the job gives the GPU back. The estimates would take minutes, and the
+    drawn frames show the players. Both stay in the directory of the run on the server."""
     from ..scripts.flow import fetch_from, gpu_device, run_directory
 
     start, device, scope = time.monotonic(), gpu_device(), scope_of(name)
@@ -823,12 +822,11 @@ def evaluation(
         # The generations of match_001 are complete, and can be read, long before the end.
         info |= dict(planned=[s.name for s in samplers], result={})
         save_json(info, output / SUMMARY)
-    keep = beside or at or which == "lasting"
-    seen = run_directory() / ESTIMATES if keep else None
+    seen = run_directory() / ESTIMATES
     info["result"] = generate(network, stats, sets, parts, body, output, samplers, seen)
     info["seconds"] = time.monotonic() - start
     save_json(info, output / SUMMARY)
-    if beside and seen:  # The scores are complete, whatever happens to the movies.
+    if beside:  # The scores are complete, whatever happens to the movies.
         few = {k: [e for e in v if e.row["file"] in shown] for k, v in sets.items()}
         drawn = draw_again(
             few,

@@ -286,11 +286,11 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 「Geometry だけ」との差は、いつも同じジョブの中でもう一度した主と取る。主の値は `--run` のもの。
 2 つのジョブの重みが違う時、もう一度した主の予測か、同じジョブの中で最初の描画より前の歩の誤差が[許す差](steps.py)（ジョブをまたぐ時は `ACROSS`、中は `LIMITS`）を超えて違う時は、何も書かずに止まる。ビット単位で同じだったかは、必ず表に出る。
 
-どちらのジョブも、サーバーの run のフォルダにだけ残す物がある。`result-files` に置くと、Drive へ送る間も GPU を持ち続けるため。
+評価のジョブには、サーバーの run のフォルダにだけ残す物がある。`result-files` に置くと、Drive へ送る間も GPU を持ち続けるため。
 
 | 場所 | 中身 |
 |---|---|
-| `runs/<run ID>/estimates/<生成>/<集合>/<視点>.npz` | 全部の歩の推定 `x̂₁` と最後の `x₁`。先頭の軸が歩。1 つの生成で 1.6 GB。形は [estimates.py](estimates.py) |
+| `runs/<run ID>/estimates/<生成>/<集合>/<視点>.npz` | 主と `geometry` の生成の、全部の歩の推定 `x̂₁` と最後の `x₁`。どの条件の評価でも残る。先頭の軸が歩。1 つの生成で 1.6 GB。形は [estimates.py](estimates.py) |
 | `runs/<run ID>/pictures/<集合>/<視点>/step-04.mp4`（08・12 も） | `geometry` だけ。主の生成が描いた映像（768×448）を、`EVALUATION` の誤差で選んだ最大 30 視点で。**選手が写るので、Drive や公開の場所に置かない** |
 
 ### 描き直しの直しが戻る原因と、直しを保つ生成

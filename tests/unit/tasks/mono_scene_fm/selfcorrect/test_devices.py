@@ -11,7 +11,7 @@ import torch
 
 from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.selfcorrect import estimates, job, pictures, score
-from src.tasks.mono_scene_fm.selfcorrect.config import load
+from src.tasks.mono_scene_fm.selfcorrect.config import CONDITIONS, NAME, load
 from src.tasks.mono_scene_fm.selfcorrect.network import SceneNetwork
 from src.tasks.mono_scene_fm.selfcorrect.score import (
     CAUSES,
@@ -106,17 +106,21 @@ def server(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "samplers",
+    ("name", "samplers"),
     [
-        (REGISTERED, Sampler(8, "middle"), Sampler(1, "every-4")),
-        (GEOMETRY_ONLY,),
-        *((s,) for group in CAUSES for s in group),
+        (NAME, (REGISTERED, Sampler(8, "middle"), Sampler(1, "every-4"))),
+        (NAME, (GEOMETRY_ONLY,)),
+        ("e036-a", (REGISTERED,)),
+        ("e036-d", (REGISTERED,)),
+        ("e036-e", (REGISTERED,)),
+        *((NAME, (s,)) for group in CAUSES for s in group),
     ],
 )
 def test_every_part_of_the_generation_is_on_the_gpu(
-    samplers, server, monkeypatch, tmp_path
+    name, samplers, server, monkeypatch, tmp_path
 ):
-    scenes = []
+    scenes, said = [], []
+    cfg = load(CONDITIONS[name])
 
     def arrays(scene):
         """What is saved and scored has left the GPU, with four players."""
@@ -134,13 +138,21 @@ def test_every_part_of_the_generation_is_on_the_gpu(
         for scene in (*steps, end):
             arrays(scene)
 
+    def save_events(path, found, slots):
+        assert {x.device for x in found} == {CPU} and len(found.hitter) == len(
+            found.until
+        )
+        said.append(path)
+
     monkeypatch.setattr(score.estimates, "save", save)
+    monkeypatch.setattr(score, "save_events", save_events)
     monkeypatch.setattr(Scene, "arrays", arrays)
     monkeypatch.setattr(score, "shown", shown)
     with pretended_gpu():
-        parts = job.open_parts(dict(frames=dict(version="v")), GPU, SharedDisk())
+        identity = dict(frames=dict(version="v"))
+        parts = job.open_parts(identity, GPU, SharedDisk(), cfg.visual)
         with torch.device(GPU):
-            network = SceneNetwork(load()).requires_grad_(False)
+            network = SceneNetwork(cfg).requires_grad_(False)
         views = [view("clip_000", 88, DOUBLES), view("clip_001", 65, SINGLES)]
         stats = statistics_of(views[0]).to(GPU)
         found = generate(
@@ -159,6 +171,7 @@ def test_every_part_of_the_generation_is_on_the_gpu(
     # The end of every sampler, and every step of the first one: twice, for 2 views. The
     # estimates that stay have the end as well.
     assert len(scenes) == 2 * (2 * len(samplers) + 2 * REGISTERED.steps + 1)
+    assert len(said) == (0 if cfg.events is None else 2 * len(samplers))
 
 
 def test_the_drawn_estimates_are_drawn_again_on_the_gpu(server, monkeypatch, tmp_path):
