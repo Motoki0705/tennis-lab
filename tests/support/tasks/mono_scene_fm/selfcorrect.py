@@ -8,6 +8,7 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from src.tasks.mono_scene_fm.evaluation.body import Motion
 from src.tasks.mono_scene_fm.models.feedback import LimbFK
 from src.tasks.mono_scene_fm.models.state import Scene, Statistics
 from src.tasks.mono_scene_fm.models.transformer import PlayerSlots
@@ -68,6 +69,18 @@ class Sticks(LimbFK):
         size = 1 + 0.1 * scene.static[:, :10].mean(-1)
         found = (turn @ self.offsets[..., None]).squeeze(-1)
         return found * (size * scene.static[:, 10])[:, None, None]
+
+
+def stick_figure(scene: Scene) -> Motion:
+    """The body of ``Sticks`` for the scores of the evaluation."""
+    pelvis = scene.players[..., :3].cpu().numpy()
+    return Motion(
+        scene.ball.cpu().numpy(),
+        pelvis,
+        rotation_6d_to_matrix(scene.players[..., 3:9]).cpu().numpy(),
+        Sticks().relative(scene).cpu().numpy(),
+        np.zeros((*pelvis.shape[:2], 17, 3), np.float32),
+    )
 
 
 def teacher(frames: int, slots: PlayerSlots, seed: int = 0) -> dict[str, np.ndarray]:

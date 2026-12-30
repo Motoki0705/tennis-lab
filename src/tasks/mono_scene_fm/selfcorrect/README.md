@@ -30,6 +30,9 @@
 | [summary.py](summary.py) | 採点の結果を、人が比べる表（`tables.md`）にする |
 | [visual.py](visual.py) | 描き直しだけを外した生成と、主の生成の比較。CPU だけ |
 | [movies.py](movies.py) | 採点が選んだ視点の動画。元の映像の上と、3D のコート。CPU だけ |
+| [curves.py](curves.py) | 1 本の学習の途中の重みを、同じ視点・同じノイズで測る（生成の誤差、損失の内訳、`x̂₁` の誤差） |
+| [errors.py](errors.py) | 多くの場面の誤差を GPU でまとめて出す。値は採点（CPU）と同じ |
+| [curve_tables.py](curve_tables.py) | `curves.py` の値の集計と、登録した判定。CPU だけ |
 | [steps_page/](steps_page/README.md) | 全部の歩の推定を、歩と時刻のつまみで見るページ。CPU だけ |
 | [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
 | [start.py](start.py) | 無学習のネットワークでの、接触と飛行の各損失。CPU だけ |
@@ -133,6 +136,7 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 train            
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 evaluate RUN_ID
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 geometry RUN_ID EVALUATION                  # EVALUATION は evaluate の run
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 halfway RUN_ID UPDATES SHA256 --after RUN_ID  # 途中の重み
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 curves RUN_ID --after RUN_ID  # 5,000 更新ごとの重み 10 個
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            # 短い通し確認
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b train 256G [--resume RUN_ID] [--after RUN_ID]
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID main|all [--after RUN_ID]
@@ -279,6 +283,22 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 |---|---|
 | `runs/<run ID>/estimates/<生成>/<集合>/<視点>.npz` | 全部の歩の推定 `x̂₁` と最後の `x₁`。先頭の軸が歩。1 つの生成で 1.6 GB。形は [estimates.py](estimates.py) |
 | `runs/<run ID>/pictures/<集合>/<視点>/step-04.mp4`（08・12 も） | `geometry` だけ。主の生成が描いた映像（768×448）を、`EVALUATION` の誤差で選んだ最大 30 視点で。**選手が写るので、Drive や公開の場所に置かない** |
+
+### 5,000 更新ごとの重みの曲線
+
+`submit.sh … e035 curves` は、残してある 10 個の重みを同じ視点で測る。学習はせず、数だけを残す。測る物と判定の決まりは
+[E035.md](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#検証の損失が上がった原因の調査) に登録した。
+
+- 重みの更新数と SHA-256 は [e035-curves.json](../configs/e035-curves.json)。どれか 1 つでも無いか違えば、何も測らずに止まる。
+- 始めに、学習の検証と同じ計算をして `metrics.jsonl` の値と比べる（`check.json`）。許す差を超えたら止まる。
+- `views.jsonl` は 1 視点 1 行で、10 個の重みの値が全部入る。1 視点ごとに書くので、途中で止まっても使える。
+
+```bash
+.venv/bin/python -m src.tasks.mono_scene_fm.selfcorrect.curve_tables RUN/result-files OUT \
+    --geometry DIR_OF_GEOMETRY/result-files  # 途中で止まったジョブは --partial を足す
+```
+
+`--geometry` を渡すと、最後の重みの生成が「Geometry だけ」の評価と同じかを確かめ、違えば何も書かない。
 
 ## 計時
 

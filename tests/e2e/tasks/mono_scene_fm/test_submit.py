@@ -50,6 +50,9 @@ CONDITIONS = {
         f"--mem 64G --wall-minutes 90 --after {OTHER} "
         f"evaluate e035-selfcorrect {RUN} main --at 20000 {SHA}"
     ),
+    f"e035 curves {RUN} --after {OTHER}": (
+        f"--mem 64G --wall-minutes 75 --after {OTHER} curves e035-selfcorrect {RUN}"
+    ),
     f"e036-ae train 256G --after {RUN}": (
         f"--mem 256G --mem-later 40G@90m --after {RUN} train e036-ae"
     ),
@@ -76,12 +79,14 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
         ["bash", ENTRY, "plan", *stage.split()], cwd=REPO, text=True, timeout=5
     )
     command, expected = shlex.split(plan), CONDITIONS[stage].split()
-    where = next(i for i, x in enumerate(expected) if x in ("train", "evaluate"))
+    where = next(
+        i for i, x in enumerate(expected) if x in ("train", "evaluate", "curves")
+    )
     assert command[command.index("--") :][-len(expected[where:]) :] == expected[where:]
     for option, value in zip(expected[:where:2], expected[1:where:2], strict=True):
         assert command[command.index(option) + 1] == value
     name, purpose = stage.split()[:2]
-    kind = "evaluate" if purpose in ("geometry", "halfway") else purpose
+    kind = "evaluate" if purpose in ("geometry", "halfway", "curves") else purpose
     outputs = f"outputs/mono_scene_fm/{kind}/{name}-{purpose}"
     assert command[command.index("--outputs") + 1] == outputs
     assert ("--mem-later" in command) == (purpose == "train")
@@ -103,6 +108,9 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
         f"e035 halfway {RUN} 20000 {SHA[1:]} --after {OTHER}",
         f"e035 halfway {RUN} {SHA} 20000 --after {OTHER}",
         f"e035 evaluate {RUN} --after {OTHER}",
+        f"e035 curves {RUN}",
+        f"e035 curves {RUN} {OTHER}",
+        f"e035 curves {RUN} --after",
         f"e036-b evaluate {RUN}",
         f"e036-b evaluate {RUN} main --resume {OTHER}",
         "e036-b evaluate 256G main",

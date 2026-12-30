@@ -210,16 +210,17 @@ def monitor(
                         regularized=False,
                     )
                 rows.append(described(result))
-    means = []
-    for rows in found:
-        # A view may have drawn four times without feedback, and then has no second loss.
-        names = sorted({key for row in rows for key in row})
-        means.append(
-            numbers(
-                {n: torch.stack([r[n] for r in rows if n in r]).mean() for n in names}
-            )
-        )
-    return means
+    return [means_of(rows) for rows in found]
+
+
+def means_of(rows: Sequence[dict[str, Tensor]]) -> dict[str, float]:
+    """Over the views. One may have drawn four times without feedback, and then has no
+    second loss."""
+    names = sorted({key for row in rows for key in row})
+    result: dict[str, float] = numbers(
+        {n: torch.stack([r[n] for r in rows if n in r]).mean() for n in names}
+    )
+    return result
 
 
 def updates(

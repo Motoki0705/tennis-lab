@@ -39,7 +39,7 @@ from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_obje
 from src.utils.artifact_store import ArtifactStore
 from src.utils.io import save_json
 
-from ..allmatch.data import load_scored
+from ..allmatch.data import load_scored, load_views
 from ..allmatch.inputs import AllMatchInputs
 from ..allmatch.job import (
     REPORT,
@@ -66,7 +66,7 @@ from ..redraw.body import Bodies
 from ..redraw.film import VERSION as FRAMES
 from ..redraw.film import Film, Frames
 from ..training.data import Dataset, Example
-from ..training.disk import SharedDisk
+from ..training.disk import SharedDisk, digest
 from ..training.ending import RECORD_SECONDS, end_failed, guard, publish
 from ..training.pinned import GB
 from ..training.placement import PreparedData, spawn_and_join
@@ -78,9 +78,10 @@ from ..training.recovery import (
     short_settings,
 )
 from ..training.runner import weights_finite
-from ..training.saving import LAST
+from ..training.saving import LAST, LOG
 from ..training.snapshot import Watched, failures
 from ..training.usage import watch
+from . import curves as over_updates
 from .config import (
     CONDITIONS,
     NAME,
@@ -700,9 +701,13 @@ def training(
         end(f"{name} ended early", returncode=code)
 
 
-def on_the_way(run: str, updates: int, sha256: str) -> Path:
+def kept_at(run: str, updates: int) -> Path:
     """A checkpoint that ``run`` has replaced since. It was brought back by hand."""
-    path = versions().parent / "kept-checkpoints" / run / f"step-{updates}.ckpt"
+    return versions().parent / "kept-checkpoints" / run / f"step-{updates}.ckpt"
+
+
+def on_the_way(run: str, updates: int, sha256: str) -> Path:
+    path = kept_at(run, updates)
     if (found := file_sha256(path)) != sha256:
         raise ValueError(f"{path.name}: {found}, not {sha256}")
     return path
@@ -794,6 +799,92 @@ def evaluation(
         save_json(drawn, output / f"{PICTURES}.json")
 
 
+def curves(output: Path, name: str, run: str, resources: ExitStack) -> None:
+    """Why the validation of ``run`` got worse, from its weights on the way and its last
+    ones, see ``curves``. Leaves numbers only."""
+    from ..scripts.flow import fetch_from, gpu_device, run_directory
+
+    start, device, scope = time.monotonic(), gpu_device(), scope_of(name)
+    cfg, plan = scope.cfg, over_updates.planned()
+    if (run, name) != (plan.training, NAME):
+        raise ValueError(f"The kept weights are those of {plan.training}, {NAME}")
+    disk = SharedDisk()
+    resources.enter_context(guard(disk.progress, tell_stuck(disk)))
+    resources.enter_context(sdpa_kernel(BACKENDS))
+    usage = resources.enter_context(watch(device))
+    trained = run_directory().parent / run / output.name
+    commit_then = json_object((trained / "config.json").read_bytes(), "config")[
+        "commit"
+    ]
+    log_sha256 = file_sha256(trained / LOG)
+    if (commit_then, log_sha256) != (plan.commit, plan.log_sha256):
+        raise ValueError(f"{run} has another commit or log: {commit_then} {log_sha256}")
+    absent = [
+        str(w.updates)
+        for w in plan.weights
+        if w.updates != cfg.total and not kept_at(run, w.updates).is_file()
+    ]
+    if absent:
+        raise FileNotFoundError(f"No weights of {run} after {', '.join(absent)}")
+    data = scope.views(versions())
+    data.require_all()
+    sets = over_updates.chosen(data)
+    grids = Grids(data, cfg)
+    identity = data.identity(grids)
+    temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
+
+    def files() -> Iterator[tuple[over_updates.Kept, Path]]:
+        for kept in plan.weights:
+            if kept.updates == cfg.total:
+                path = fetch_from(
+                    Path(temp), run, trained_in(name), None, disk.progress
+                )
+            else:
+                path = kept_at(run, kept.updates)
+            if (found := digest(path, disk)) != kept.sha256:
+                raise ValueError(f"{path.name}: {found}, not {kept.sha256}")
+            yield kept, path
+
+    weights, stats = over_updates.load_weights(
+        files(), plan.commit, cfg, identity, device
+    )
+    examples = {
+        e.row["file"]: e
+        for rows in sets.values()
+        for e in load_views(data, grids, rows, disk).open().val
+    }
+    order = over_updates.mixed(sets)
+    info = about("curves", cfg, identity, run, name) | dict(
+        plan=json_object(over_updates.PLAN.read_bytes(), "plan"),
+        training_commit=plan.commit,
+        averaged_weights=f"ema {cfg.scored_ema}",
+        views={k: [r["file"] for r in rows] for k, rows in sets.items()},
+        order=[row["file"] for _, row in order],
+    )
+    save_json(info, output / "about.json")
+    print(json.dumps({k: len(rows) for k, rows in sets.items()}), flush=True)
+    prepared = time.monotonic() - start
+    _, watchers = data.original_rows()
+    took = over_updates.measure(
+        [examples[row["file"]] for row in watchers],
+        [(part, examples[row["file"]]) for part, row in order],
+        weights,
+        stats,
+        open_parts(identity, device, disk, visual=False),
+        trained / LOG,
+        output,
+        device,
+    )
+    info |= dict(
+        prepared_seconds=prepared,
+        **took,
+        seconds=time.monotonic() - start,
+        memory=dict(usage),
+        disk=disk.totals(),
+    )
+    save_json(info, output / SUMMARY)
+
+
 def reading_speed(output: Path, resources: ExitStack) -> None:
     """Of what the run leaves on the disk and the trial has not read."""
     from ..scripts.flow import gpu_device
@@ -882,11 +973,18 @@ def main() -> None:
             choices=TOGETHER,
             help="the training of RUN_ID, if it had other conditions beside this one",
         )
+    get_worse = stages.add_parser("curves", help="see curves.py")
+    get_worse.add_argument("name", choices=CONDITIONS)
+    get_worse.add_argument("run", metavar="RUN_ID")
     stages.add_parser("smoke")
     args = parser.parse_args()
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
     if args.stage == "smoke":
         trial(output)
+        return
+    if args.stage == "curves":
+        with ExitStack() as resources:
+            curves(output, args.name, args.run, resources)
         return
     began_in = args.trained_in or args.name
     if args.trained_in and args.name not in conditions_of(began_in):
