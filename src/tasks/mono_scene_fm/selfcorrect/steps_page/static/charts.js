@@ -136,9 +136,9 @@ export function charts({ data, numbers, order, names, watch, go, state }) {
       return;
     }
     let [low, high] = [Math.min(...found), Math.max(...found)];
-    // A change of a few parts in a hundred must not look like a cliff.
-    const least = 0.03 * Math.max(Math.abs(low), Math.abs(high));
-    const room = Math.max((high - low) * 0.1, (least - (high - low)) / 2, 1e-9);
+    // A change of a few parts in a hundred, or below the digits, must not look like a cliff.
+    const least = Math.max(0.03 * Math.max(Math.abs(low), Math.abs(high)), 4 * 10 ** -metric.digits);
+    const room = Math.max((high - low) * 0.1, (least - (high - low)) / 2);
     [low, high] = [low - room, high + room];
     const up = (v) => h - PAD.bottom - ((v - low) / (high - low)) * (h - PAD.top - PAD.bottom);
     const nodes = [];
@@ -183,7 +183,7 @@ export function charts({ data, numbers, order, names, watch, go, state }) {
 
   function point(event, picture, lines, metric, its, reference) {
     const step = stepAt(event, picture), tip = $("tip");
-    const when = metric.of === "move" ? (step === 1 ? "1 歩目（前の歩がない）" : `${step - 1} → ${step} 歩目`) : `${step} 歩目`;
+    const when = metric.of === "move" ? (step === 1 ? "ステップ 1（前のステップがない）" : `ステップ ${step - 1} → ${step}`) : `ステップ ${step}`;
     tip.replaceChildren(`${its.name}、${when}`, ...lines.map(({ name, label, cell }) =>
       el("div", {}, swatch(name), el("b", { textContent: show(cell.mean[step - 1], metric) + wide(cell, step - 1, metric) }), label)));
     if (reference !== undefined) tip.append(el("div", {}, el("b", { textContent: show(reference, metric) }), "教師"));
@@ -219,7 +219,10 @@ export function charts({ data, numbers, order, names, watch, go, state }) {
   const taken = new Set(Object.values(numbers.places).flat());
   function lower() {
     const its = scope(state.scope);
-    const line = (key) => (BETTER[numbers.metrics[key].better] ? [el("br"), BETTER[numbers.metrics[key].better]] : [el("br"), "\u00a0"]);
+    const line = (key) => {
+      const { unit, better } = numbers.metrics[key];
+      return [el("br"), [unit, BETTER[better]].filter(Boolean).join("、") || "\u00a0"];
+    };
     const rest = Object.keys(numbers.metrics).filter((key) => !taken.has(key));
     for (const [id, keys] of [["moves", numbers.places.moves], ["natural", numbers.places.natural], ["rest", rest]])
       fill(id, known(keys).map((key) => curve(key, its, line(key))));
@@ -228,7 +231,7 @@ export function charts({ data, numbers, order, names, watch, go, state }) {
   function table() {
     const metric = numbers.metrics[$("measure").value], key = $("measure").value;
     const its = scopes(), steps = data.steps + 1;
-    const head = el("tr", {}, el("th", { className: "name", textContent: "歩" }), ...its.flatMap((s) =>
+    const head = el("tr", {}, el("th", { className: "name", textContent: "ステップ" }), ...its.flatMap((s) =>
       order.map((name) => el("th", {}, s.name, el("br"), names[name]))));
     const rows = Array.from({ length: steps }, (_, i) => el("tr", {},
       el("td", { className: "name", textContent: i < data.steps ? (metric.of === "move" ? (i ? `${i} → ${i + 1}` : "1") : String(i + 1)) : "x₁" }),

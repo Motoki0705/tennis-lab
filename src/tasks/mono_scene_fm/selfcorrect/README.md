@@ -33,7 +33,7 @@
 | [curves.py](curves.py) | 1 本の学習の途中の重みを、同じ視点・同じノイズで測る（生成の誤差、損失の内訳、`x̂₁` の誤差） |
 | [errors.py](errors.py) | 多くの場面の誤差を GPU でまとめて出す。値は採点（CPU）と同じ |
 | [curve_tables.py](curve_tables.py) | `curves.py` の値の集計と、登録した判定。CPU だけ |
-| [steps_page/](steps_page/README.md) | 全部の歩の推定を、歩と時刻のつまみで見るページ。CPU だけ |
+| [steps_page/](steps_page/README.md) | 全部のステップの推定を、ステップと時刻のつまみで見るページ。CPU だけ |
 | [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
 | [start.py](start.py) | 無学習のネットワークでの、接触と飛行の各損失。CPU だけ |
 | [weights.py](weights.py) | 上の 2 つの結果から、損失の重みを決める規則 |

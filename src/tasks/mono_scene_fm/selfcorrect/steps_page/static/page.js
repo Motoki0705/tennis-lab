@@ -430,8 +430,8 @@ async function film() {
   const name = filmOf(), mine = scene, video = $("video");
   const step = Number(name.split("-")[1]);
   $("film-note").textContent = step
-    ? `${step} 歩目の推定を描いた映像。${step + 1} 歩目が読む。`
-    : state.film === "drawn" ? `元の映像。最初に描くのは ${data.drawn[0]} 歩目の推定。` : "元の映像";
+    ? `ステップ ${step} の推定を描いた映像。ステップ ${step + 1} が読む。`
+    : state.film === "drawn" ? `元の映像。最初に描くのはステップ ${data.drawn[0]} の推定。` : "元の映像";
   if (video.dataset.film === name) return;
   if (!mine.films[name]) {
     try {
@@ -516,7 +516,7 @@ function walk() {
   const stop = () => {
     clearInterval(state.walking);
     state.walking = 0;
-    $("walk").textContent = "歩を送る";
+    $("walk").textContent = "順に送る";
   };
   if (state.walking) return stop();
   if (state.step === data.steps) go(1);
@@ -533,8 +533,8 @@ function render() {
     waiting = false;
     const reads = data.read.includes(state.step);
     $("step").value = state.step;
-    $("step-now").replaceChildren(el("b", { textContent: `${state.step} 歩目` }),
-      el("small", { textContent: reads ? "描き直しを読む" : `全 ${data.steps} 歩` }));
+    $("step-now").replaceChildren(el("b", { textContent: `ステップ ${state.step}` }),
+      el("small", { textContent: reads ? "描き直しを読む" : `全 ${data.steps} ステップ` }));
     if (!state.playing) graphs?.draw();
     if (!scene || $("status").textContent) return;
     $("time").value = state.frame;
