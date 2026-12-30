@@ -2,12 +2,17 @@ import pytest
 import torch
 
 from src.tasks.mono_scene_fm.models.state import Scene
-from src.tasks.mono_scene_fm.selfcorrect import objective
+from src.tasks.mono_scene_fm.selfcorrect import objective, sampler
 from src.tasks.mono_scene_fm.selfcorrect.geometry import physical
-from src.tasks.mono_scene_fm.selfcorrect.network import Attention, SceneNetwork
-from src.tasks.mono_scene_fm.selfcorrect.objective import clip_of
+from src.tasks.mono_scene_fm.selfcorrect.network import (
+    Attention,
+    Prediction,
+    SceneNetwork,
+)
+from src.tasks.mono_scene_fm.selfcorrect.objective import clip_of, each
 from src.tasks.mono_scene_fm.selfcorrect.sampler import Sample, in_slots, sample
 from src.tasks.mono_scene_fm.selfcorrect.schedule import drawing_steps
+from src.tasks.mono_scene_fm.selfcorrect.score import CAUSES
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
     CPU,
     SINGLES,
@@ -28,9 +33,7 @@ def net() -> SceneNetwork:
         return awake(SceneNetwork(tiny()))
 
 
-def run(
-    net, steps=16, frequency="every-4", renderer=None, seed=0, visual=True
-) -> Sample:
+def run(net, steps=16, frequency="every-4", renderer=None, seed=0, **options) -> Sample:
     e = example(slots=SINGLES)
     clip = clip_of(e, statistics_of(e), CPU)
     return sample(
@@ -43,7 +46,7 @@ def run(
         drawing_steps(steps, frequency),
         renderer or Renderer(),
         lambda: film(e.frames),
-        visual=visual,
+        **options,
     )
 
 
@@ -193,6 +196,109 @@ def test_the_drawing_is_all_that_differs_from_the_registered_sampler(net, monkey
     assert equal(a.scene, b.scene) and equal(a.scene, found.scene)
 
 
+def asked(own):
+    """What ``score.run_sampler`` asks for."""
+    return dict(
+        steps=own.steps,
+        frequency=own.drawings,
+        visual=own.visual,
+        starts=own.starts,
+        written=own.written,
+    )
+
+
+def test_one_drawing_for_the_last_step_and_nothing_else(net, monkeypatch):
+    ((last, _), _) = CAUSES
+    assert last.name == "steps-16-draw-last"
+    renderer = Renderer()
+    steps, found = given(net, monkeypatch, renderer=renderer, **asked(last))
+    alone, without = given(net, monkeypatch, visual=False)
+    assert [s.number for s in found.steps if s.draws] == [15]
+    assert [s.number for s in found.steps if s.redrawn] == [16]
+    assert found.calls["drawing"] == 1 and found.calls["written"] == 0
+    (scene,) = renderer.scenes
+    assert scene.pelvis.equal(physical(found.estimates[14]).pelvis)
+    # Up to there it is the one without drawings, with the same displacements.
+    for (state, s, value, *_), other in zip(steps[:15], alone[:15], strict=True):
+        assert equal(state, other[0]) and s == other[1]
+        assert value is other[2] is None or value.equal(other[2])
+    assert all(map(equal, found.estimates[:15], without.estimates[:15]))
+    state, _, value, _, drawn = steps[15]
+    assert equal(state, alone[15][0]) and drawn and not alone[15][4]
+    # The drawing shows this very estimate, so nothing has moved since.
+    assert value[..., 6].any() and not value[..., 3:5].any()
+    assert alone[15][2][..., 3:5].any()
+    assert not equal(found.scene, without.scene)
+
+
+@pytest.mark.parametrize("visual", [True, False])
+def test_a_written_estimate_is_where_the_path_from_the_first_noise_leads(
+    net, monkeypatch, visual
+):
+    name = "draw" if visual else "geometry-only"
+    ((_, alone), (drawn,)) = CAUSES
+    own = drawn if visual else alone
+    assert own.name == f"steps-16-{name}-every-4-written"
+    steps, found = given(net, monkeypatch, **asked(own))
+    before, usual = given(net, monkeypatch, visual=visual)
+    assert found.steps == usual.steps  # the same drawings, or none, at the same steps
+    assert found.calls == usual.calls | {"written": 3}
+    assert all(map(equal, found.estimates[:5], usual.estimates[:5]))
+    assert not equal(found.estimates[5], usual.estimates[5])
+    noise = steps[0][0]
+    assert equal(noise, before[0][0])
+    e = example(slots=SINGLES)
+    stats = clip_of(e, statistics_of(e), CPU).stats
+    for k in range(1, 16):
+        # In the space of the state, from the estimate in metres that is on record.
+        end = each(
+            lambda x, mean, std: ((x - mean) / std)[None],
+            found.estimates[k - 1],
+            stats.mean,
+            stats.std,
+        )
+        state, later, s = steps[k - 1][0], steps[k][0], (k - 1) / 16
+        written = each(lambda e, x, t=k / 16: (1 - t) * e + t * x, noise, end)
+        euler = each(lambda x, e, s=s: x + (e - x) / (1 - s) / 16, state, end)
+        expected, other = (written, euler) if k in (5, 9, 13) else (euler, written)
+        for a, b in zip(later, expected, strict=True):
+            torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-4)
+        apart = max((a - b).abs().max() for a, b in zip(later, other, strict=True))
+        assert (apart > 5e-4) == (k > 1)
+
+
+@pytest.mark.parametrize("wrong", [None, "time", "noise"])
+def test_writing_changes_nothing_if_every_step_sees_the_same_end(
+    net, monkeypatch, wrong
+):
+    """And a state for another time, or from another noise, would show."""
+    states, real = [], sampler.between
+
+    def straight(self, state, s, video, slots, **_):
+        states.append(state)
+        return Prediction(each(lambda x: (0.5 - x) / (1 - s), state), None)
+
+    def mistaken(noise, end, s):
+        if wrong == "time":
+            return real(noise, end, s - 1 / 16)
+        return real(states[-1] if wrong == "noise" else noise, end, s)
+
+    monkeypatch.setattr(SceneNetwork, "forward", straight)
+    monkeypatch.setattr(sampler, "between", mistaken)
+    usual = run(net, visual=False)
+    expected = states[:]
+    states.clear()
+    found = run(net, visual=False, written=True)
+    apart = [
+        max(float((a - b).abs().max()) for a, b in zip(x, y, strict=True))
+        for x, y in zip(states, expected, strict=True)
+    ]
+    assert found.calls["written"] == 3 and usual.calls["written"] == 0
+    assert max(apart[:5]) == 0
+    assert (max(apart) < 1e-5) == (wrong is None)
+    assert wrong is None or apart[5] > 0.01
+
+
 def test_it_is_the_sampler_of_the_condition_without_drawings(net):
     same = SceneNetwork(tiny("e036-a"))
     same.load_state_dict(net.state_dict())
@@ -263,6 +369,8 @@ def test_no_step_needs_the_frames_without_a_drawing(net):
         sample(net, Sticks(), clip, e.frames, 0, 4, (2,), None)
     with pytest.raises(ValueError, match="before the last"):
         sample(net, Sticks(), clip, e.frames, 0, 4, (4,), Renderer(), lambda: film(5))
+    with pytest.raises(ValueError, match="before the last"):
+        sample(net, Sticks(), clip, e.frames, 0, 4, (), None, starts=(4,))
 
 
 def test_predictions_of_two_players_go_back_to_four_slots(net):

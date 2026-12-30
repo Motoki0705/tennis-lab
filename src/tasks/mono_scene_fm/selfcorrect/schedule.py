@@ -14,7 +14,7 @@ from typing import Literal, NamedTuple
 from .config import Config
 from .network import SUBLAYERS, Kept
 
-Frequency = Literal["none", "middle", "every-4", "every"]
+Frequency = Literal["none", "middle", "every-4", "every", "last"]
 FREQUENCIES: tuple[Frequency, ...] = ("none", "middle", "every-4", "every")
 # ``undrawn`` stands for ``redrawn`` where no estimate is ever drawn: at the same times,
 # and with the displacements that a drawing just made would give, but without the drawing.
@@ -35,6 +35,8 @@ def drawing_steps(steps: int, frequency: Frequency) -> tuple[int, ...]:
         return ()
     if frequency == "middle":
         return (steps // 2,) if steps > 1 else ()
+    if frequency == "last":
+        return (steps - 1,) if steps > 1 else ()
     return every(steps, 1 if frequency == "every" else 4)
 
 

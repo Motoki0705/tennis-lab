@@ -14,6 +14,7 @@ from src.tasks.mono_scene_fm.selfcorrect import estimates, job, pictures, score
 from src.tasks.mono_scene_fm.selfcorrect.config import load
 from src.tasks.mono_scene_fm.selfcorrect.network import SceneNetwork
 from src.tasks.mono_scene_fm.selfcorrect.score import (
+    CAUSES,
     GEOMETRY_ONLY,
     REGISTERED,
     Sampler,
@@ -106,7 +107,11 @@ def server(monkeypatch):
 
 @pytest.mark.parametrize(
     "samplers",
-    [(REGISTERED, Sampler(8, "middle"), Sampler(1, "every-4")), (GEOMETRY_ONLY,)],
+    [
+        (REGISTERED, Sampler(8, "middle"), Sampler(1, "every-4")),
+        (GEOMETRY_ONLY,),
+        *((s,) for group in CAUSES for s in group),
+    ],
 )
 def test_every_part_of_the_generation_is_on_the_gpu(
     samplers, server, monkeypatch, tmp_path

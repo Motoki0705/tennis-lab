@@ -24,6 +24,8 @@ from tests.support.tasks.mono_scene_fm.selfcorrect import tiny
         (2, "middle", (1,)),
         (1, "middle", ()),
         (1, "every", ()),
+        (16, "last", (15,)),
+        (1, "last", ()),
     ],
 )
 def test_steps_that_are_drawn(steps, frequency, expected):

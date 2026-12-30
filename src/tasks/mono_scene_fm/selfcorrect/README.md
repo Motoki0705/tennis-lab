@@ -23,13 +23,19 @@
 | [job.py](job.py) | 学習と評価のジョブ。学習の前に、使い捨てのモデルで時間・メモリ・再開を確かめる |
 | [scope.py](scope.py) | ジョブの規模。本番の値と、[短い通し確認](#短い通し確認)の値 |
 | [reading.py](reading.py) | 通し確認の最後の、読み出しの速さ |
-| [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する。別のジョブで、描き直しだけを外した生成（`GEOMETRY_ONLY`）も行う |
+| [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する。別のジョブで、描き直しだけを外した生成（`GEOMETRY_ONLY`）と、描き直しの直しが戻る原因を分ける生成（`CAUSES`）も行う |
+| [some.py](some.py) | 毎ステップ描く生成の、ステップごとの誤差を測る 59 視点 |
 | [estimates.py](estimates.py) | 各歩で見えていた行き先（全部の歩の推定）のファイル |
 | [pictures.py](pictures.py) | 主の生成が描いた映像の動画。サーバーにだけ置く |
 | [tables.py](tables.py) | 保存した予測の採点。CPU だけ |
 | [summary.py](summary.py) | 採点の結果を、人が比べる表（`tables.md`）にする |
 | [visual.py](visual.py) | 描き直しだけを外した生成と、主の生成の比較。CPU だけ |
 | [movies.py](movies.py) | 採点が選んだ視点の動画。元の映像の上と、3D のコート。CPU だけ |
+| [curves.py](curves.py) | 1 本の学習の途中の重みを、同じ視点・同じノイズで測る（生成の誤差、損失の内訳、`x̂₁` の誤差） |
+| [errors.py](errors.py) | 多くの場面の誤差を GPU でまとめて出す。値は採点（CPU）と同じ |
+| [curve_tables.py](curve_tables.py) | `curves.py` の値の集計と、登録した判定。CPU だけ |
+| [curve_details.py](curve_details.py) | 同じ値の内訳（重みを掛けた成分、学習に使った視点との差、隣どうしの重みの差、`s` ごと）。判定はしない。CPU だけ |
+| [cause_tables.py](cause_tables.py) | `CAUSES` の生成の集計と、登録した判定。CPU だけ |
 | [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
 | [start.py](start.py) | 無学習のネットワークでの、接触と飛行の各損失。CPU だけ |
 | [weights.py](weights.py) | 上の 2 つの結果から、損失の重みを決める規則 |
@@ -132,6 +138,8 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 train            
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 evaluate RUN_ID
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 geometry RUN_ID EVALUATION                  # EVALUATION は evaluate の run
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 halfway RUN_ID UPDATES SHA256 --after RUN_ID  # 途中の重み
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 curves RUN_ID --after RUN_ID  # 5,000 更新ごとの重み 10 個
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 causes RUN_ID --after RUN_ID  # 描き直しの直しが戻る原因
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            # 短い通し確認
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b train 256G [--resume RUN_ID] [--after RUN_ID]
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID main|all [--after RUN_ID]
@@ -279,6 +287,30 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 |---|---|
 | `runs/<run ID>/estimates/<生成>/<集合>/<視点>.npz` | 全部の歩の推定 `x̂₁` と最後の `x₁`。先頭の軸が歩。1 つの生成で 1.6 GB。形は [estimates.py](estimates.py) |
 | `runs/<run ID>/pictures/<集合>/<視点>/step-04.mp4`（08・12 も） | `geometry` だけ。主の生成が描いた映像（768×448）を、`EVALUATION` の誤差で選んだ最大 30 視点で。**選手が写るので、Drive や公開の場所に置かない** |
+
+### 5,000 更新ごとの重みの曲線
+
+`submit.sh … e035 causes` は、描き直しの直しが次のステップで戻る原因を分ける 4 つの生成をする。生成の中身と判定の決まりは
+[E035](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#後から足した評価-描き直しの直しが戻る原因)。
+
+- 全視点の 3 つは、`summary.json` の `result` と、生成ごとの `views.json`。1 度に読む組が終わるたびに書くので、途中で切れても前の組は残る。
+- 毎ステップ描く生成は 59 視点だけで、`steps-16-draw-every/views.jsonl` に 1 視点ずつ書く。予定した視点は `summary.json` の `some`。行が足りなければ、途中で切れている。
+- 集計は `python -m src.tasks.mono_scene_fm.selfcorrect.cause_tables --run … --geometry … --causes … --output …`。3 つの評価の出力だけを読む。
+
+`submit.sh … e035 curves` は、残してある 10 個の重みを同じ視点で測る。学習はせず、数だけを残す。測る物と判定の決まりは
+[E035.md](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#検証の損失が上がった原因の調査) に登録した。
+
+- 重みの更新数と SHA-256 は [e035-curves.json](../configs/e035-curves.json)。どれか 1 つでも無いか違えば、何も測らずに止まる。
+- 始めに、学習の検証と同じ計算をして `metrics.jsonl` の値と比べる（`check.json`）。許す差を超えたら止まる。
+- `views.jsonl` は 1 視点 1 行で、10 個の重みの値が全部入る。1 視点ごとに書くので、途中で止まっても使える。
+
+```bash
+.venv/bin/python -m src.tasks.mono_scene_fm.selfcorrect.curve_tables RUN/result-files OUT \
+    --geometry DIR_OF_GEOMETRY/result-files  # 途中で止まったジョブは --partial を足す
+.venv/bin/python -m src.tasks.mono_scene_fm.selfcorrect.curve_details RUN/result-files DETAILS
+```
+
+`--geometry` を渡すと、最後の重みの生成が「Geometry だけ」の評価と同じかを確かめ、違えば何も書かない。
 
 ## 計時
 
