@@ -4,9 +4,16 @@ import json
 
 import pytest
 
-from src.tasks.mono_scene_fm.selfcorrect import job, some
+from src.tasks.mono_scene_fm.selfcorrect import cause_tables, job, some
 from src.tasks.mono_scene_fm.selfcorrect.config import NAME
-from src.tasks.mono_scene_fm.selfcorrect.score import CAUSES, EVERY, SHOWN, SOME
+from src.tasks.mono_scene_fm.selfcorrect.score import (
+    CAUSES,
+    EVERY,
+    GEOMETRY_ONLY,
+    REGISTERED,
+    SHOWN,
+    SOME,
+)
 from src.utils.io import load_json, save_json
 from tests.integration.tasks.mono_scene_fm.selfcorrect.test_job import (
     RUN,
@@ -60,6 +67,28 @@ def test_every_view_has_the_errors_of_all_steps(trained):
         path = output / EVERY.name / row["set"] / "predictions" / row["view"]
         assert path.is_file()
     assert {r["set"] for r in rows} == {"match_001", "match_006"}
+
+
+def test_the_tables_take_the_files_of_the_jobs(trained, monkeypatch):
+    """Three jobs of the same weights. They share all but the generations."""
+    places = []
+    for i, samplers in enumerate(
+        [(REGISTERED, EVERY), (REGISTERED, GEOMETRY_ONLY), None]
+    ):
+        with monkeypatch.context() as patch:
+            if samplers:
+                patch.setattr(job, "CAUSES", (samplers,))
+                patch.setattr(job, "generate_some", lambda *_: None)
+            run = f"20261230T00000{i}Z-00ab"
+            places.append(trained.start(run, "evaluate", NAME, RUN, "causes"))
+    result = cause_tables.summarize(*places, partial=False)
+    # On the CPU the same generation is the same in every job.
+    assert len(result["checks"]) == 6
+    assert all(found["same"] for found in result["checks"].values())
+    assert result["views"] == dict(match_001=1, match_006=4)
+    assert result["verdict"].keys() == {"where_it_goes", "two_curves"}
+    text = cause_tables.markdown(result)
+    assert all(label in text for label in result["labels"].values())
 
 
 def check(view, drawings, written):

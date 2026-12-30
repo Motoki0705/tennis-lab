@@ -34,6 +34,7 @@
 | [curves.py](curves.py) | 1 本の学習の途中の重みを、同じ視点・同じノイズで測る（生成の誤差、損失の内訳、`x̂₁` の誤差） |
 | [errors.py](errors.py) | 多くの場面の誤差を GPU でまとめて出す。値は採点（CPU）と同じ |
 | [curve_tables.py](curve_tables.py) | `curves.py` の値の集計と、登録した判定。CPU だけ |
+| [cause_tables.py](cause_tables.py) | `CAUSES` の生成の集計と、登録した判定。CPU だけ |
 | [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
 | [start.py](start.py) | 無学習のネットワークでの、接触と飛行の各損失。CPU だけ |
 | [weights.py](weights.py) | 上の 2 つの結果から、損失の重みを決める規則 |
@@ -293,6 +294,7 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 
 - 全視点の 3 つは、`summary.json` の `result` と、生成ごとの `views.json`。1 度に読む組が終わるたびに書くので、途中で切れても前の組は残る。
 - 毎ステップ描く生成は 59 視点だけで、`steps-16-draw-every/views.jsonl` に 1 視点ずつ書く。予定した視点は `summary.json` の `some`。行が足りなければ、途中で切れている。
+- 集計は `python -m src.tasks.mono_scene_fm.selfcorrect.cause_tables --run … --geometry … --causes … --output …`。3 つの評価の出力だけを読む。
 
 `submit.sh … e035 curves` は、残してある 10 個の重みを同じ視点で測る。学習はせず、数だけを残す。測る物と判定の決まりは
 [E035.md](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#検証の損失が上がった原因の調査) に登録した。
