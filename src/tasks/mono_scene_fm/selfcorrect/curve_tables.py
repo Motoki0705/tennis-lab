@@ -5,7 +5,7 @@ views with the same noise. ``REFERENCE`` is the number of updates that it is fro
 sets are never averaged with one another.
 
 ``--geometry`` is the evaluation of the last weights with ``GEOMETRY_ONLY``. Its errors
-have to be those of the last weights here, or nothing is written.
+have to be those of the last weights here within ``steps.ACROSS``, or nothing is written.
 
 A job that has ended early needs ``--partial``: the tables say how many views they have,
 and there is no verdict. E035.md has fixed the rules of the verdicts before the job.
@@ -32,6 +32,8 @@ from ..features.inputs import Row
 from ..generate_dataset.dataset import publish
 from .curves import CHECK, TIMES, VIEWS
 from .score import GEOMETRY_ONLY
+from .steps import ACROSS, SIGHT, require_same
+from .steps_summary import gaps
 from .summary import grid
 
 REFERENCE, LAST = "20000", "50000"
@@ -43,8 +45,9 @@ TITLES = {
     TAUGHT[0]: "001 の学習に使った視点",
     TAUGHT[1]: "ほかの 5 試合の学習に使った視点",
 }
-# Mean errors of a view, here and in the evaluation: other kernels, the same scenes.
-LIMITS = dict(ball_m=0.005, pelvis_m=0.005, mpjpe_mm=0.5)
+# What the errors of the same scenes differ by, on the GPU and rounded here, and on the CPU
+# there. No other generation comes so close in every view.
+ROUNDING = dict(ball_m=1e-5, pelvis_m=1e-5, mpjpe_mm=1e-3)
 LATE = (0.5, 0.75, 0.9)
 NAMES = dict(
     first="1 回目の損失",
@@ -59,12 +62,12 @@ PREDICTIONS = dict(first="1 回目", second="戻した 2 回目")
 KINDS = dict(raw="学習中の生の重み", ema="EMA 0.999")
 ERRORS = (
     ("球 m", "ball_m", 3),
-    ("球の奥行き m", "ball_depth_m", 3),
-    ("球の直交 m", "ball_across_m", 3),
+    ("球の視線方向 m", "ball_depth_m", 3),
+    ("球の直交方向 m", "ball_across_m", 3),
     ("球 px", "ball_px", 1),
     ("骨盤 m", "pelvis_m", 3),
-    ("骨盤の奥行き m", "pelvis_depth_m", 3),
-    ("骨盤の直交 m", "pelvis_across_m", 3),
+    ("骨盤の視線方向 m", "pelvis_depth_m", 3),
+    ("骨盤の直交方向 m", "pelvis_across_m", 3),
     ("骨盤 px", "pelvis_px", 1),
     ("MPJPE mm", "mpjpe_mm", 1),
     ("教師の体型で mm", "mpjpe_teacher_shape_mm", 1),
@@ -88,6 +91,7 @@ NOTES = (
     "▲ は悪い、▽ は良い。",
     "多くの値を並べているので、印の一部は偶然でも付く。印の数で読まない。",
     "001 の val は、検証の損失を見て更新を選んだ視点と同じ。主の値は 50,000 更新のまま変えない。",
+    f"{SIGHT}ここの表と `curves.json` も「視線方向」の値。",
     "損失は、体型が 0.1 倍、投影が 0.5 倍された後の値。検証の記録とは時刻の引き方が違う。",
 )
 
@@ -232,7 +236,8 @@ def decide(sets: Mapping[str, Row]) -> Row:
 
 
 def same_generation(rows: Sequence[Row], geometry: Path) -> Row:
-    """The errors of the last weights, against those that another job has scored."""
+    """The errors of the last weights, against those that another job has scored. This job
+    keeps no scenes, so ``same`` can only say that the errors are."""
     apart = []
     for part in (VAL, HELD_OUT):
         views = load_json(geometry / GEOMETRY_ONLY.name / part / "views.json")
@@ -241,16 +246,21 @@ def same_generation(rows: Sequence[Row], geometry: Path) -> Row:
             its, own = scored[row["view"]], row["updates"][LAST]["generation"]
             scored_at = dict(first=its["steps"][0]["metrics"], end=its["metrics"])
             for step, errors in scored_at.items():
-                pairs = {k: (own[step][k], errors[k]) for k in LIMITS}
+                pairs = {k: (own[step][k], errors[k]) for k in ACROSS}
                 if any((a is None) != (b is None) for a, b in pairs.values()):
                     raise ValueError(f"{row['view']}: other labels than in {geometry}")
-                delta = {k: abs(a - b) for k, (a, b) in pairs.items() if a is not None}
-                apart.append(dict(view=row["view"], step=step, **delta))
-    wrong = [r for r in apart if any(r.get(k, 0) > v for k, v in LIMITS.items())]
-    if wrong or not apart:
-        raise ValueError(f"Not the generation of {geometry}: {wrong[:5]}")
-    largest = {k: max(r.get(k, 0) for r in apart) for k in LIMITS}
-    return dict(compared=len(apart), limits=LIMITS, largest=largest)
+                view = f"{row['view'].removesuffix('.npz')}、{STEPS[step]}"
+                apart.append(
+                    dict(view=view)
+                    | {
+                        k: 0.0 if a is None else abs(a - b)
+                        for k, (a, b) in pairs.items()
+                    }
+                )
+    found = require_same(apart, f"The generation of {geometry}", ACROSS)
+    return found | dict(
+        same=all(found["largest"][k] <= limit for k, limit in ROUNDING.items())
+    )
 
 
 def read(directory: Path, partial: bool) -> tuple[list[Row], Row, Row]:
@@ -369,12 +379,30 @@ def verdict(found: Row) -> list[str]:
     return [*lines, ""]
 
 
+def checked(result: Row) -> list[str]:
+    lines = [
+        "- 学習の記録の損失: 差は、最大で許す差の "
+        f"{result['log']['share_of_the_limit']:.2g} 倍。"
+    ]
+    last, found = f"{int(LAST):,}", result["generation"]
+    text = "**していない**（`--geometry` を渡していない）。"
+    if found is not None:
+        text = f"視点の誤差の違いの最大は {gaps(found)}。"
+        text = (
+            f"同じ。{text}違いは計算の丸めの範囲"
+            if found["same"]
+            else f"**同じではない。** {text}許す差の中なので、続けた"
+        ) + "。3D を残さないジョブなので、ビット単位ではなく誤差で比べた。"
+    return [*lines, f"- {last} 更新の生成と、「Geometry だけ」の評価: {text}"]
+
+
 def markdown(result: Row) -> str:
     planned = result["planned_views"]
     counted = sum(found["views"] for found in result["sets"].values())
     lines = ["# 5,000 更新ごとの重み 10 個の曲線", "", *(f"- {n}" for n in NOTES), ""]
     if counted < planned:
         lines += [f"**途中まで: {planned} 視点のうち {counted}。判定はしない。**", ""]
+    lines += ["照合:", "", *checked(result), ""]
     if result["verdict"]:
         lines += ["## 登録した判定", "", *verdict(result["verdict"])]
     for part, found in result["sets"].items():
