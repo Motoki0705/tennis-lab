@@ -14,6 +14,12 @@ those of ``GEOMETRY_ONLY`` do. ``written`` puts the estimate of a step that has 
 drawing into the state, see ``sampler``, and without the drawings it does so after the same
 steps.
 
+``LASTING`` are for the question how to keep that gain, with the same weights and no more
+drawings than the registered one. ``carried`` and ``held`` are ways of the sampler. The last
+one has four steps and draws after each of them but the last, so it ends with a step that
+has read a drawing. ``carried`` also leaves its path without what was added, which is the
+registered one again: the errors of it in ``before``, and its estimates beside the others.
+
 Every sampler leaves its scenes, and for each view the errors, the seconds and the memory.
 Those in ``WITH_STEPS`` also have the errors of the estimate of each of their steps. A network that
 learns the contacts leaves what its last step said of them in ``events``, unscored.
@@ -36,7 +42,7 @@ from torch import Tensor
 from src.utils.io import save_json
 
 from ..evaluation.body import Body, Motion
-from ..evaluation.metrics import PRIMARY, Metrics, score
+from ..evaluation.metrics import PRIMARY, Metrics, score, shake
 from ..evaluation.report import aggregate
 from ..features.inputs import Row
 from ..models.state import Scene, Statistics
@@ -47,7 +53,7 @@ from .network import Events, SceneNetwork, present
 from .objective import Clip, clip_of
 from .order import Step
 from .run import Parts
-from .sampler import Sample, in_slots, sample
+from .sampler import Held, Sample, in_slots, sample
 from .schedule import Frequency, drawing_steps, every
 
 SEED = 0
@@ -60,11 +66,14 @@ class Sampler(NamedTuple):
     # Off: nothing is drawn, and ``drawings`` only sets where the displacements start.
     visual: bool = True
     written: bool = False
+    carried: bool = False
+    held: Held | None = None
 
     @property
     def name(self) -> str:
         kind = "draw" if self.visual else "geometry-only"
-        end = "-written" if self.written else ""
+        end = "-written" * self.written + "-carried" * self.carried
+        end += f"-held-{self.held}" if self.held else ""
         return f"steps-{self.steps}-{kind}-{self.drawings}{end}"
 
     @property
@@ -81,7 +90,20 @@ CAUSES = (
     (Sampler(16, "last"), GEOMETRY_ONLY._replace(written=True)),
     (REGISTERED._replace(written=True),),
 )
-WITH_STEPS = (REGISTERED, GEOMETRY_ONLY, *(s for group in CAUSES for s in group))
+LASTING = (
+    REGISTERED._replace(carried=True),
+    REGISTERED._replace(held="drawn"),
+    REGISTERED._replace(held="moving"),
+    Sampler(4, "every"),
+)
+WITH_STEPS = (
+    REGISTERED,
+    GEOMETRY_ONLY,
+    *(s for group in CAUSES for s in group),
+    *LASTING,
+)
+BEFORE = "before"  # what ``carried`` had without its corrections
+STEADY = "steady"  # what the scenes of ``LASTING`` have beside their errors
 EVERY = Sampler(16, "every")
 SOME = "views.jsonl"
 # One of the two changes at a time.
@@ -108,6 +130,18 @@ def save_events(path: Path, found: Events, slots: PlayerSlots) -> None:
 def shown(e: Example, truth: Motion, scene: Scene, body: Body) -> Metrics:
     found: Metrics = score(e, truth, body(scene))["metrics"]
     return {key: found[key] for key in SHOWN}
+
+
+def steadiness(e: Example, truth: Motion, scene: Scene, body: Body) -> Metrics:
+    """A correction that comes and goes would show here. The image does not show what
+    moves along the line of sight, and the acceleration does."""
+    motion = body(scene)
+    row = score(e, truth, motion)
+    posed = e.teacher["player_smpl_valid"]
+    return dict(
+        shake_px=shake(e, motion.ordered(row["order"]), posed),
+        smpl22_accel_mm=row["metrics"]["smpl22_accel_mm"],
+    )
 
 
 def run_sampler(
@@ -139,6 +173,8 @@ def run_sampler(
         visual=sampler.visual,
         starts=sampler.starts,
         written=sampler.written,
+        carried=sampler.carried,
+        held=sampler.held,
     )
     # The scene is on the CPU, so the GPU has finished.
     row: Row = dict(seconds=time.monotonic() - start, calls=dict(found.calls))
@@ -215,8 +251,10 @@ def saved(
     place: Path,
     with_steps: bool,
     seen: Path | None = None,
+    steady: bool = False,
 ) -> Row:
-    """The scene goes to ``place``, and all estimates to ``seen`` if that is given."""
+    """The scene goes to ``place``, and all estimates to ``seen`` if that is given, with
+    those of ``Sample.before`` in a directory of it."""
     slots = e.player_slots or (True,) * 4
     scene = scene_of(found.scene, stats, slots)
     np.savez(place / f"predictions/{e.name}.npz", **scene.arrays())
@@ -230,12 +268,24 @@ def saved(
         **made,
         metrics=shown(e, truth, scene, body),
     )
+    if steady:
+        row[STEADY] = steadiness(e, truth, scene, body)
     if with_steps:
         steps = [scene_of(x, stats, slots) for x in found.estimates]
         row["steps"] = by_step(e, truth, found, steps, body)
         if seen is not None:
             seen.mkdir(parents=True, exist_ok=True)
             estimates.save(seen / f"{e.name}.npz", steps, scene, slots)
+        if found.before:
+            *steps, end = (scene_of(x, stats, slots) for x in found.before)
+            row[BEFORE] = {
+                "metrics": shown(e, truth, end, body),
+                "steps": by_step(e, truth, found, steps, body),
+                STEADY: steadiness(e, truth, end, body),
+            }
+            if seen is not None:
+                (seen / BEFORE).mkdir(exist_ok=True)
+                estimates.save(seen / BEFORE / f"{e.name}.npz", steps, end, slots)
     return row
 
 
@@ -282,6 +332,7 @@ def generate(
                         places[sampler],
                         sampler in WITH_STEPS,
                         kept,
+                        steady=sampler in LASTING,
                     )
                     rows[sampler].append(row)
                     print(sampler.name, e.name, f"{row['seconds']:.2f} s", flush=True)

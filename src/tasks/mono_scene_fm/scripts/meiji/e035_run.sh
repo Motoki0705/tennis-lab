@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# E035 and E036: train NAME [--resume RUN_ID], evaluate NAME RUN_ID main|all|causes,
+# E035 and E036: train NAME [--resume RUN_ID], evaluate NAME RUN_ID main|all|causes|lasting,
 # evaluate NAME RUN_ID geometry --beside RUN_ID, curves NAME RUN_ID, or smoke. See
 # selfcorrect/job.py.
 set -euo pipefail

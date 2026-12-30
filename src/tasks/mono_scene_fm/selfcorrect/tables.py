@@ -48,7 +48,7 @@ from ..allmatch.tables import (
 )
 from ..evaluation.body import Body, Motion
 from ..evaluation.compare import BOOTSTRAP_SEED, REPLICATES
-from ..evaluation.metrics import Metrics, avg, reprojection
+from ..evaluation.metrics import Metrics, reprojection, shake
 from ..features.inputs import Row
 from ..generate_dataset.dataset import publish
 from ..training.data import Example
@@ -113,19 +113,6 @@ CODE = tuple(  # what makes the numbers and their text
 SMOKE_NOTE = "通し確認の予測。80更新の重みなので、どの数値にも意味はない。"
 
 
-def shake(e: Example, motion: Motion, valid: np.ndarray) -> float | None:
-    """Mean length in px of the second difference in time of the 22 joints in the image.
-
-    Only where all three times have a pose and the joint is before the camera.
-    """
-    points, front = e.camera().project(motion.relative + motion.pelvis[..., None, :])
-    seen = front & valid[..., None]
-    keep = seen[:-2] & seen[1:-1] & seen[2:]
-    second = np.diff(np.where(seen[..., None], points, 0.0), n=2, axis=0)
-    found: float | None = avg(np.linalg.norm(second[keep], axis=-1))
-    return found
-
-
 def left_out(
     camera: PinholeCamera, pred: np.ndarray, truth: np.ndarray, valid: np.ndarray
 ) -> Row:
@@ -146,13 +133,13 @@ def in_the_image(
     """What the tables of E034 leave out. ``prediction`` has the teacher's order."""
     valid = e.teacher["player_smpl_valid"]
     ball = e.teacher["ball_weight"] > 0
-    joints = [m.relative + m.pelvis[..., None, :] for m in (prediction, truth)]
-    every = np.broadcast_to(valid[..., None], joints[0].shape[:-1])
+    found, right = (m.relative + m.pelvis[..., None, :] for m in (prediction, truth))
+    every = np.broadcast_to(valid[..., None], found.shape[:-1])
     camera = e.camera()
-    places = dict(
+    places: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = dict(
         ball=(prediction.ball, truth.ball, ball),
         pelvis=(prediction.pelvis, truth.pelvis, valid),
-        smpl22=(*joints, every),
+        smpl22=(found, right, every),
     )
     metrics = dict(
         ball_px=reprojection(camera, *places["ball"], "ball")["ball_px"],

@@ -23,7 +23,7 @@
 | [job.py](job.py) | 学習と評価のジョブ。学習の前に、使い捨てのモデルで時間・メモリ・再開を確かめる |
 | [scope.py](scope.py) | ジョブの規模。本番の値と、[短い通し確認](#短い通し確認)の値 |
 | [reading.py](reading.py) | 通し確認の最後の、読み出しの速さ |
-| [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する。別のジョブで、描き直しだけを外した生成（`GEOMETRY_ONLY`）と、描き直しの直しが戻る原因を分ける生成（`CAUSES`）も行う |
+| [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する。別のジョブで、描き直しだけを外した生成（`GEOMETRY_ONLY`）、描き直しの直しが戻る原因を分ける生成（`CAUSES`）、その直しを保つ生成（`LASTING`）も行う |
 | [some.py](some.py) | 毎ステップ描く生成の、ステップごとの誤差を測る 59 視点 |
 | [estimates.py](estimates.py) | 各歩で見えていた行き先（全部の歩の推定）のファイル |
 | [pictures.py](pictures.py) | 主の生成が描いた映像の動画。サーバーにだけ置く |
@@ -36,6 +36,7 @@
 | [curve_tables.py](curve_tables.py) | `curves.py` の値の集計と、登録した判定。CPU だけ |
 | [curve_details.py](curve_details.py) | 同じ値の内訳（重みを掛けた成分、学習に使った視点との差、隣どうしの重みの差、`s` ごと）。判定はしない。CPU だけ |
 | [cause_tables.py](cause_tables.py) | `CAUSES` の生成の集計と、登録した判定。CPU だけ |
+| [lasting_tables.py](lasting_tables.py) | `LASTING` の生成の集計と、登録した選び方・採用の線。CPU だけ |
 | [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
 | [start.py](start.py) | 無学習のネットワークでの、接触と飛行の各損失。CPU だけ |
 | [weights.py](weights.py) | 上の 2 つの結果から、損失の重みを決める規則 |
@@ -140,6 +141,7 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 geometry RUN_ID E
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 halfway RUN_ID UPDATES SHA256 --after RUN_ID  # 途中の重み
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 curves RUN_ID --after RUN_ID  # 5,000 更新ごとの重み 10 個
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 causes RUN_ID --after RUN_ID  # 描き直しの直しが戻る原因
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 lasting RUN_ID --after RUN_ID  # 描き直しの直しを保つ
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            # 短い通し確認
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b train 256G [--resume RUN_ID] [--after RUN_ID]
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID main|all [--after RUN_ID]
@@ -288,7 +290,7 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 | `runs/<run ID>/estimates/<生成>/<集合>/<視点>.npz` | 全部の歩の推定 `x̂₁` と最後の `x₁`。先頭の軸が歩。1 つの生成で 1.6 GB。形は [estimates.py](estimates.py) |
 | `runs/<run ID>/pictures/<集合>/<視点>/step-04.mp4`（08・12 も） | `geometry` だけ。主の生成が描いた映像（768×448）を、`EVALUATION` の誤差で選んだ最大 30 視点で。**選手が写るので、Drive や公開の場所に置かない** |
 
-### 5,000 更新ごとの重みの曲線
+### 描き直しの直しが戻る原因と、直しを保つ生成
 
 `submit.sh … e035 causes` は、描き直しの直しが次のステップで戻る原因を分ける 4 つの生成をする。生成の中身と判定の決まりは
 [E035](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#後から足した評価-描き直しの直しが戻る原因)。
@@ -296,6 +298,27 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 - 全視点の 3 つは、`summary.json` の `result` と、生成ごとの `views.json`。1 度に読む組が終わるたびに書くので、途中で切れても前の組は残る。
 - 毎ステップ描く生成は 59 視点だけで、`steps-16-draw-every/views.jsonl` に 1 視点ずつ書く。予定した視点は `summary.json` の `some`。行が足りなければ、途中で切れている。
 - 集計は `python -m src.tasks.mono_scene_fm.selfcorrect.cause_tables --run … --geometry … --causes … --output …`。3 つの評価の出力だけを読む。
+
+`submit.sh … e035 lasting` は、描き直しを読んだ後の直しを保つ 4 つの生成をする。重みは同じで、描き直しは主と同じ 3 回。中身・選び方・採用の線は
+[E035](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#後から足した評価-読んだ後の直しを保つ)。
+
+| 名前 | する事（[sampler.py](sampler.py)） |
+|---|---|
+| `steps-16-draw-every-4-carried` | 読むステップを、描いた映像なしでも流す。球と骨盤の位置の差を、次に読むまでの出力と最後の出力に足す。状態・投影・描く映像には入れない |
+| `steps-16-draw-every-4-held-drawn` | 描いた映像を次に描くまで毎ステップ読む。投影も描いた時の推定のまま |
+| `steps-16-draw-every-4-held-moving` | 同じで、投影は今の推定と、描いた時からのずれ |
+| `steps-4-draw-every` | 4 ステップ。1・2・3 の後に描き、2・3・4 で読む |
+
+- 1 視点を 1 度読んで 4 つを続けて流し、001 の val が終わると `views.json` を書いてから 006 へ進む。
+- `carried` の `views.json` の `before` は、足す前の経路。主と同じ計算なので、表はこれを主として使い、`--geometry` の主と同じかも確かめる。
+- 全部のステップの推定は、サーバーの `runs/<run ID>/estimates/` に残る（1 つの生成で 1.6 GB、`steps-4` は 0.5 GB）。`carried` の足す前の推定は、その中の `before/`。
+
+```bash
+python -m src.tasks.mono_scene_fm.selfcorrect.lasting_tables --lasting DIR/result-files \
+    --geometry DIR_OF_GEOMETRY/result-files --output OUT   # 001 だけ終わったジョブは --partial を足す
+```
+
+### 5,000 更新ごとの重みの曲線
 
 `submit.sh … e035 curves` は、残してある 10 個の重みを同じ視点で測る。学習はせず、数だけを残す。測る物と判定の決まりは
 [E035.md](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#検証の損失が上がった原因の調査) に登録した。

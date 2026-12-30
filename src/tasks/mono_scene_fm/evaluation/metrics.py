@@ -160,6 +160,18 @@ def acceleration(
     }
 
 
+def shake(e: Example, motion: Motion, valid: np.ndarray) -> float | None:
+    """Mean length in px of the second difference in time of the 22 joints in the image.
+
+    Only where all three times have a pose and the joint is before the camera.
+    """
+    points, front = e.camera().project(motion.relative + motion.pelvis[..., None, :])
+    seen = front & valid[..., None]
+    keep = seen[:-2] & seen[1:-1] & seen[2:]
+    second = np.diff(np.where(seen[..., None], points, 0.0), n=2, axis=0)
+    return avg(np.linalg.norm(second[keep], axis=-1))
+
+
 def step_errors(pred: np.ndarray, truth: np.ndarray, valid: np.ndarray) -> np.ndarray:
     """Errors of the change to the next frame, where both frames are valid."""
     keep = valid[:-1] & valid[1:]

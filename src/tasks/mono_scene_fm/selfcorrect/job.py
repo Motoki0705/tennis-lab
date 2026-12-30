@@ -117,6 +117,7 @@ from .score import (
     CAUSES,
     EVERY,
     GEOMETRY_ONLY,
+    LASTING,
     REGISTERED,
     Sampler,
     generate,
@@ -737,14 +738,15 @@ def evaluation(
     the evaluation that ``geometry`` is compared with, see ``visual``. ``beside`` is the
     run of that evaluation. Of its views to look at, the drawn frames stay as well.
     ``causes`` are those of ``CAUSES``, and then ``EVERY`` for the views of ``some``. What
-    one of them has made is among the outputs before the next one begins.
+    one of them has made is among the outputs before the next one begins. ``lasting`` are
+    those of ``LASTING``.
 
     ``run`` was one of ``began_in``: of the condition itself, or of several with it
     among them. ``at`` takes its weights after fewer updates, with their digest.
 
-    With ``geometry`` and ``at``, the estimates of every step stay. What is among the
-    outputs goes to Drive before the job gives the GPU back. The estimates would take
-    minutes, and the drawn frames show the players. Both stay in the directory of the
+    With ``geometry``, ``lasting`` and ``at``, the estimates of every step stay. What is
+    among the outputs goes to Drive before the job gives the GPU back. The estimates would
+    take minutes, and the drawn frames show the players. Both stay in the directory of the
     run on the server."""
     from ..scripts.flow import fetch_from, gpu_device, run_directory
 
@@ -806,8 +808,14 @@ def evaluation(
         main=scope.samplers[:1],
         all=scope.samplers,
         geometry=(REGISTERED, GEOMETRY_ONLY),
+        lasting=LASTING,
     )[which]
-    seen = run_directory() / ESTIMATES if beside or at else None
+    if which == "lasting":
+        # The generations of match_001 are complete, and can be read, long before the end.
+        info |= dict(planned=[s.name for s in samplers], result={})
+        save_json(info, output / SUMMARY)
+    keep = beside or at or which == "lasting"
+    seen = run_directory() / ESTIMATES if keep else None
     info["result"] = generate(network, stats, sets, parts, body, output, samplers, seen)
     info["seconds"] = time.monotonic() - start
     save_json(info, output / SUMMARY)
@@ -977,9 +985,10 @@ def main() -> None:
     evaluate.add_argument("run", metavar="RUN_ID")
     evaluate.add_argument(
         "samplers",
-        choices=("main", "all", "geometry", "causes"),
+        choices=("main", "all", "geometry", "causes", "lasting"),
         help="the registered sampler alone, or also other steps and drawings, or that "
-        "without its drawings, or those that ask where the gain of a drawing goes",
+        "without its drawings, or those that ask where the gain of a drawing goes, or "
+        "those that try to keep it",
     )
     evaluate.add_argument(
         "--beside",
