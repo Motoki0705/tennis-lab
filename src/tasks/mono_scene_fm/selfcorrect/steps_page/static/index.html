@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>生成の歩ごとの推定</title>
+<meta name="claude:search" content="An interactive viewer for a 3D tennis reconstruction model that builds a scene in 16 steps. Pick a view, move the step slider and the time slider, and see the estimate of every step drawn over the video and on a 3D court. Below, close-ups show how the ball and the players move from step to step, and line charts show the error of every step.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<p id="trial" hidden><strong>試しのデータ</strong><span>作り物の数値と軌跡。モデルの結果ではない。</span></p>
+<header>
+  <h1>生成の 16 歩が、それぞれ見ている行き先</h1>
+  <p>どの歩も、その時点の最終状態の推定 x̂₁ を持つ。1 歩目は映像だけから答えた値で、直接回帰に近い。</p>
+</header>
+
+<main>
+  <section id="ends" aria-labelledby="ends-title">
+    <h2 id="ends-title">1 歩目と最後の誤差</h2>
+    <p class="key">
+      <span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="4.5" class="open"/></svg>1 歩目</span>
+      <span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5"/></svg>最後</span>
+      <span>左ほど良い。</span>
+      <span class="halfway">20,000 更新は、001 では選んだ分だけ良く出る。</span>
+    </p>
+    <div id="compare"></div>
+  </section>
+
+  <div id="explore">
+    <section aria-labelledby="see-title">
+      <h2 id="see-title">推定を、映像とコートで見る</h2>
+      <nav id="views" aria-label="視点"></nav>
+      <div id="layers">
+        <fieldset id="toggles"><legend>重ねる物</legend></fieldset>
+        <fieldset id="focus"><legend>見る所</legend></fieldset>
+        <fieldset id="films"><legend>映像</legend></fieldset>
+      </div>
+      <div id="stage">
+        <figure>
+          <div id="film">
+            <video id="video" muted playsinline preload="auto"></video>
+            <canvas id="overlay" role="img" aria-label="映像に重ねた球と骨格"></canvas>
+          </div>
+          <figcaption id="film-note"></figcaption>
+        </figure>
+        <figure>
+          <div id="court-frame">
+            <canvas id="court" role="img" aria-label="3D のコート。ドラッグで回る"></canvas>
+          </div>
+          <figcaption>
+            <span id="sides" role="group" aria-label="コートを見る向き"></span>
+            <span>ドラッグで回る</span>
+          </figcaption>
+        </figure>
+        <p id="status" role="status"></p>
+      </div>
+    </section>
+
+    <div id="sliders" role="group" aria-label="歩と時刻">
+      <div class="slider">
+        <button id="walk" type="button">歩を送る</button>
+        <div class="track">
+          <input id="step" type="range" min="1" max="16" step="1" value="1" aria-label="歩">
+          <div id="step-ticks" aria-hidden="true"></div>
+        </div>
+        <output id="step-now" for="step"></output>
+      </div>
+      <div class="slider">
+        <button id="play" type="button">再生</button>
+        <div class="track">
+          <input id="time" type="range" min="0" max="1" step="1" value="0" aria-label="時刻">
+          <div id="time-marks" aria-hidden="true"></div>
+        </div>
+        <output id="time-now" for="time"></output>
+      </div>
+    </div>
+
+    <div id="why">
+      <p id="reasons"></p>
+      <p id="times"></p>
+    </div>
+
+    <section aria-labelledby="trails-title">
+      <h2 id="trails-title">止めた時刻での、1 → 16 歩の動き</h2>
+      <p class="key">
+        <span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="4.5" class="open"/></svg>1 歩目</span>
+        <span><svg width="14" height="14" viewBox="0 0 14 14"><path d="M7 1 13 7 7 13 1 7z"/></svg><span class="read-steps"></span> 歩目（描き直しを読む）</span>
+        <span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5"/></svg>16 歩目</span>
+        <span><svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 2 12 12M12 2 2 12" class="line"/></svg>正解</span>
+        <span><svg width="22" height="14" viewBox="0 0 22 14"><path d="M1 7H21" class="ray"/></svg>カメラからの奥行き</span>
+      </p>
+      <div id="trails"></div>
+    </section>
+
+    <section aria-labelledby="errors-title">
+      <h2 id="errors-title">歩ごとの誤差</h2>
+      <p class="key legend"><span class="halfway">20,000 更新は、001 では選んだ分だけ良く出る。</span></p>
+      <div id="errors" class="charts three"></div>
+      <p class="small">縦軸は 0 から始まらない。図を押すとその歩へ動く。</p>
+      <details>
+        <summary>描き直しあり − Geometry だけ の差（95% 区間）</summary>
+        <p class="small">0 より下なら、描き直しを読む方が良い。区間は、クリップの対応をとった差のばらつき。</p>
+        <div id="difference" class="charts three"></div>
+      </details>
+      <details>
+        <summary>映像に投影した誤差（px）</summary>
+        <div id="projected" class="charts three"></div>
+      </details>
+    </section>
+  </div>
+
+  <fieldset id="scope"><legend>下の図の範囲</legend></fieldset>
+
+  <section aria-labelledby="moves-title">
+    <h2 id="moves-title">修正の量</h2>
+    <p class="key legend"></p>
+    <p class="small">各歩の値は、前の歩の推定からその歩の推定への動き。</p>
+    <div id="moves" class="charts"></div>
+  </section>
+
+  <section aria-labelledby="natural-title">
+    <h2 id="natural-title">動きの自然さ</h2>
+    <p class="key legend"></p>
+    <div id="natural" class="charts"></div>
+    <details id="more">
+      <summary>奥行きとその直交に分けた値など</summary>
+      <div id="rest" class="charts"></div>
+    </details>
+  </section>
+
+  <section aria-labelledby="numbers-title">
+    <h2 id="numbers-title">数値の表</h2>
+    <p><label for="measure">値</label> <select id="measure"></select></p>
+    <div id="table" class="scroll" tabindex="0" role="region" aria-label="歩ごとの値"></div>
+    <p class="small">全体は、クリップの中で平均してからクリップで平均した値。［ ］はクリップ単位の 95% 区間。x₁ は生成の最後の状態で、16 歩目の推定と同じ。</p>
+    <p id="missing" class="small" hidden></p>
+  </section>
+
+  <section id="notes" aria-labelledby="notes-title">
+    <h2 id="notes-title">読み方</h2>
+    <ul>
+      <li>match_001 も match_006 も、学習に使っていない場面。ただし 006 は、同じ日・同じカメラ配置の映像が学習にある。</li>
+      <li class="halfway">20,000 更新は、001 の検証の損失を見て選んだ途中の重み。その検証の 44 視点は、ここの 001 と同じ。001 では選んだ分だけ良く出る。</li>
+      <li>1 歩目が悪くても、直接回帰が駄目とは言えない。直接回帰のために学習したモデルではない。</li>
+      <li>視点は、主の生成の誤差の順位だけで決めた。球と選手は正解のある時刻だけを描き、補正も平滑化もしていない。</li>
+    </ul>
+    <dl id="labels"></dl>
+  </section>
+</main>
+<div id="tip" hidden></div>
+<script type="module" src="page.js"></script>
+</body>
+</html>
