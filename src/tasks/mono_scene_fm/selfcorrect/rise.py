@@ -21,14 +21,13 @@ from ..evaluation.common import over_rallies
 from ..evaluation.metrics import PRIMARY
 from ..evaluation.report import aggregate
 from ..features.inputs import Row
-from .steps import COUNT, ERRORS, MAIN, MEASURES, ON_THE_WAY, SPLIT
+from .steps import COUNT, ERRORS, MAIN, MEASURES, ON_THE_WAY, SHAPE, SIGHT, SPLIT
 from .summary import ABSENT, TITLES, grid, number, plain
 
 PLACES = {"last": COUNT - 1, "first": 0}
 HEADS = dict(last="最後の推定（採点した予測）", first="1 歩目の推定（映像だけから）")
 WITHOUT = 3  # clips, those that got worse the most
 LITTLE = 2.0  # percent of the error of the pose
-SHAPE = "mpjpe_mm/of_the_shape"
 PLACED = "ball", "pelvis"
 
 
@@ -103,13 +102,14 @@ def judged(sets: Mapping[str, Row]) -> list[Row]:
     return [
         dict(
             guess="(b) の後半: 体型の、MPJPE への影響は小さい",
-            found=f"体型の分の増え方は、20,000 の MPJPE の {share:+.2f}%（{LITTLE:g}% 未満なら合う）",
+            found=f"001 の値。体型の分の増え方は、20,000 の MPJPE の {share:+.2f}%（{LITTLE:g}% 未満なら合う）",
             right=share < LITTLE,
         ),
         dict(
             guess="(c) 残りは奥行きの誤差",
-            found="、".join(
-                f"{ERRORS[f'{name}_m'].title}は奥行き {change(a)} m・直交 {change(b)} m（奥行き − 直交 {change(more[name])} m）"
+            found="001 の値。"
+            + "、".join(
+                f"{ERRORS[f'{name}_m'].title}は視線方向 {change(a)} m・直交方向 {change(b)} m（視線 − 直交 {change(more[name])} m）"
                 for name, (a, b) in depth.items()
             ),
             right=all(worse(a) and a["mean"] > b["mean"] for a, b in depth.values()),
@@ -122,7 +122,7 @@ def judged(sets: Mapping[str, Row]) -> list[Row]:
         ),
         dict(
             guess="(e) の一部: 1 歩目の推定は悪くなっていない",
-            found=f"増えたと言えるもの: {'、'.join(failed) or 'なし'}（球・骨盤・MPJPE）",
+            found=f"001 の値。増えたと言えるもの: {'、'.join(failed) or 'なし'}（球・骨盤・MPJPE）",
             right=not failed,
         ),
     ]
@@ -137,6 +137,11 @@ def markdown(result: Row) -> str:
         "",
         "20,000 は、001 val の検証の損失を見て選んだ。001 では、選んだ分だけ 20,000 が良く出うる。"
         "主の値は 50,000 のまま変えない。",
+        "",
+        "50,000 の値は、描き直しだけを外すジョブの中でもう一度した主の生成のもの（`steps.md` と同じ）。"
+        "主の値として報告するのは、先の評価のジョブの値（`visual.md`）。",
+        "",
+        SIGHT,
         "",
         "## 仮説と結果",
         "",
@@ -188,7 +193,9 @@ def markdown(result: Row) -> str:
 def _line(key: str, gap: Row) -> list[str]:
     measure, clips = MEASURES[key], gap["rallies"]
     digits = measure.digits
-    share = 100 * gap["mean"] / gap["before"] if gap["before"] else None
+    share = None
+    if gap["before"] and key != SHAPE:
+        share = 100 * gap["mean"] / gap["before"]
     return [
         measure.head,
         plain(gap["before"], digits),

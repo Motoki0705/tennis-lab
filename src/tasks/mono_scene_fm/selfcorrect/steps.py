@@ -53,14 +53,21 @@ from .score import REGISTERED, Sampler
 from .tables import shake
 
 # Mean distances between two scenes of a view that have to be the same: of the ball, of
-# the pelvis, and of the 22 joints around it.
+# the pelvis, and of the 22 joints around it. ``ACROSS`` is for the same generation in two
+# jobs: other rounding in BF16 alone moves it by up to 18 mm, 11 mm and 0.6 mm.
 LIMITS = dict(ball_m=0.005, pelvis_m=0.005, mpjpe_mm=0.5)
+ACROSS = dict(ball_m=0.05, pelvis_m=0.05, mpjpe_mm=2.0)
 FAR = 0.01  # metres. The direction of a shorter move is noise
 MAIN, GEOMETRY, ON_THE_WAY = "main", "geometry", "halfway"
 ONE = Sampler(1, "every-4")  # its only step sees what the first of any other one sees
 COUNT = REGISTERED.steps + 1
 DRAWN = drawing_steps(REGISTERED.steps, REGISTERED.drawings)
 Vector: TypeAlias = NDArray[np.float64]
+SIGHT = (
+    "視線方向は、カメラの中心から教師の位置への向きで測った奥行き。この向きに動いても、画像の上の"
+    "位置は変わらない。直交方向は、それを除いた残り。**`visual.json` と events の表の `ball_depth_m` は、"
+    "カメラの光軸の向きの大きさで、`steps.json`・`rise.json` の `ball_depth_m`（視線方向）とは別の値。**"
+)
 
 
 class Measure(NamedTuple):
@@ -78,7 +85,11 @@ class Measure(NamedTuple):
 def _moves() -> dict[str, Measure]:
     found: dict[str, Measure] = {}
     for place, name in (("ball", "球"), ("pelvis", "骨盤")):
-        for part, title in (("", ""), ("_depth", "の奥行き"), ("_across", "の直交")):
+        for part, title in (
+            ("", ""),
+            ("_depth", "の視線方向"),
+            ("_across", "の直交方向"),
+        ):
             key, whose = f"{place}{part}", f"{name}{title}"
             found |= {
                 f"move_{key}_m": Measure(f"{whose}の動き", "m", 3, None, "move"),
@@ -125,24 +136,28 @@ NATURAL = {
     "smpl22_accel_mm": Measure("22関節の加速度の誤差", "mm/フレーム²", 1),
     "shake_px": Measure("画像の上の体の揺れ", "px", 2, None),
 }
-# What an error is made of. The depth is along the line of sight to the teacher.
+# The error of the pose less that with the shape of the teacher. It may be 0 or negative,
+# so no share of it means anything.
+SHAPE = "mpjpe_mm/of_the_shape"
+# What an error is made of. The depth is along the line of sight to the teacher, and not
+# along the axis of the camera as the ``ball_depth_m`` of the tables.
 SPLIT = {
-    "ball_depth_m": Measure("球の奥行きの誤差", "m", 3),
-    "ball_across_m": Measure("球の直交の誤差", "m", 3),
-    "pelvis_depth_m": Measure("骨盤の奥行きの誤差", "m", 3),
-    "pelvis_across_m": Measure("骨盤の直交の誤差", "m", 3),
+    "ball_depth_m": Measure("球の視線方向の誤差", "m", 3),
+    "ball_across_m": Measure("球の直交方向の誤差", "m", 3),
+    "pelvis_depth_m": Measure("骨盤の視線方向の誤差", "m", 3),
+    "pelvis_across_m": Measure("骨盤の直交方向の誤差", "m", 3),
     **{
         f"{key}/{side}": Measure(f"{name}の選手の{title}", "m", 3)
         for side, name in (("near", "手前"), ("far", "奥"))
         for key, title in (
             ("pelvis_m", "骨盤の誤差"),
-            ("pelvis_depth_m", "骨盤の奥行きの誤差"),
-            ("pelvis_across_m", "骨盤の直交の誤差"),
+            ("pelvis_depth_m", "骨盤の視線方向の誤差"),
+            ("pelvis_across_m", "骨盤の直交方向の誤差"),
         )
     },
     "mpjpe_mm/teacher_shape": Measure("教師の体型を入れた MPJPE", "mm", 1),
     "mpjpe_mm/mean_shape": Measure("学習の平均の体型を入れた MPJPE", "mm", 1),
-    "mpjpe_mm/of_the_shape": Measure("MPJPE のうち体型の分", "mm", 2),
+    SHAPE: Measure("MPJPE のうち体型の分", "mm", 2),
     "shape_error": Measure("体型の誤差（正規化した二乗平均）", "", 2),
 }
 MEASURES = ERRORS | NATURAL | SPLIT | _moves()
@@ -166,13 +181,24 @@ def between(a: Motion, b: Motion, who: Sequence[int]) -> dict[str, float]:
     )
 
 
-def require_same(found: Sequence[Row], what: str) -> Row:
-    """Within ``LIMITS``. Also refuses what is no number."""
-    wrong = [r for r in found if any(not r[k] <= limit for k, limit in LIMITS.items())]
+def same_bits(a: Scene, b: Scene) -> bool:
+    return all(p.equal(q) for p, q in zip(a, b, strict=True))
+
+
+def require_same(
+    found: Sequence[Row], what: str, limits: Mapping[str, float] = LIMITS
+) -> Row:
+    """Within ``limits``. Also refuses what is no number. Says which view is the furthest."""
+    wrong = [r for r in found if any(not r[k] <= limit for k, limit in limits.items())]
     if wrong or not found:
         raise ValueError(f"{what}: not those of the evaluation: {wrong}")
-    largest = {k: max(r[k] for r in found) for k in LIMITS}
-    return dict(compared=len(found), limits=LIMITS, largest=largest)
+    furthest = {k: max(found, key=lambda r: float(r[k])) for k in limits}
+    return dict(
+        compared=len(found),
+        limits=dict(limits),
+        largest={k: r[k] for k, r in furthest.items()},
+        largest_in={k: r["view"] for k, r in furthest.items()},
+    )
 
 
 # One view
@@ -286,9 +312,7 @@ def of_the_shape(
     return {
         "mpjpe_mm/teacher_shape": theirs,
         "mpjpe_mm/mean_shape": error(mean.mean.static),
-        "mpjpe_mm/of_the_shape": None
-        if own is None or theirs is None
-        else own - theirs,
+        SHAPE: None if own is None or theirs is None else own - theirs,
         # As the loss has it. The mean of the training data gets about 1.
         "shape_error": float(weighted(wrong, weights)) if weights.any() else None,
     }
@@ -398,7 +422,7 @@ def of_view(row: Row, part: str, reader: Reader) -> Row:
         seen, scored = estimates.load(steps), load_prediction(path, row["frames"])
         if seen.slots != slots or len(seen.scenes) != COUNT:
             raise ValueError(f"{path}: other players or steps than in the estimates")
-        if not all(a.equal(b) for a, b in zip(seen.scenes[-1], scored, strict=True)):
+        if not same_bits(seen.scenes[-1], scored):
             raise ValueError(f"{path}: the estimates are not of this prediction")
         scenes[name] = seen.scenes
     found = {
@@ -407,7 +431,7 @@ def of_view(row: Row, part: str, reader: Reader) -> Row:
     }
     main, geometry = ([body(x) for x in scenes[name]] for name in (MAIN, GEOMETRY))
     one = Generation(reader.run, reader.run, ONE).files(part, row["file"])[0]
-    alone = body(load_prediction(one, row["frames"]))
+    alone = load_prediction(one, row["frames"])
     return dict(
         file=row["file"],
         set=part,
@@ -417,6 +441,9 @@ def of_view(row: Row, part: str, reader: Reader) -> Row:
         scores={name: result for name, (result, _) in found.items()},
         teacher=found[MAIN][1] | AS_THE_TEACHER,
         apart=[between(a, b, who) for a, b in zip(main, geometry, strict=True)],
-        first=[between(main[0], alone, who)],
+        first=[
+            between(main[0], body(alone), who)
+            | dict(same_bits=same_bits(scenes[MAIN][0], alone))
+        ],
         last=[between(body(x[-2]), body(x[-1]), who) for x in scenes.values()],
     )

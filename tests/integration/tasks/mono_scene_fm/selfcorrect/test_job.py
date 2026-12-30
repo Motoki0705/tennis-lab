@@ -770,12 +770,12 @@ def compare_without_drawings(host, tmp_path):
     """The other jobs of the same training, and the tables of them all."""
     trained = job.finished
 
-    def longer(*arguments):
+    def longer(*arguments, more=1.0):
         """After 30 updates a drawing still changes next to nothing."""
         network, stats, saved = trained(*arguments)
         rng = torch.Generator().manual_seed(5)
         for p in network.parameters():
-            p.add_(torch.randn(p.shape, generator=rng) * 0.05)
+            p.add_(torch.randn(p.shape, generator=rng) * 0.05 * more)
         return network, stats, saved
 
     host.patch.setattr(job, "finished", longer)
@@ -810,12 +810,18 @@ def compare_without_drawings(host, tmp_path):
     assert result["repeated"]["same_bits"] and result["repeated"]["compared"] == 5
     assert result["before_any_drawing"]["same"]
     assert result["before_any_drawing"]["compared"] == 5 * 4
-    names = [NAME, GEOMETRY_ONLY.name, OTHER.name]
+    names = [NAME, GEOMETRY_ONLY.name, OTHER.name, visual.AGAIN]
     assert [*result["labels"]] == names
     for part in ("match_001", "match_006"):
         found = result["sets"][part]
         assert found["scores"].keys() == set(names)
-        gain = found["differences"]["scores"][f"{NAME} minus {GEOMETRY_ONLY.name}"]
+        assert found["scores"][NAME] == found["scores"][visual.AGAIN]
+        assert found["differences"]["scores"].keys() == {
+            visual.TOGETHER,
+            f"{NAME} minus {OTHER.name}",
+            f"{NAME} minus {visual.AGAIN}",
+        }
+        gain = found["differences"]["scores"][visual.TOGETHER]
         rows = result["steps"][part]
         assert [s["step"] for s in rows if s["drawing_read"]] == [5, 9, 13]
         gaps = {
@@ -828,16 +834,54 @@ def compare_without_drawings(host, tmp_path):
         for key, its in gaps.items():
             assert its[-1] == pytest.approx(gain[key]["mean"], abs=1e-3)
         assert gain["id_switches"]["mean"] is not None
-    assert result["job"]["compared"] == 3 * 2 * 6
+    assert result["job"]["compared"] == 4 * 2 * 6
     text = (tmp_path / "compared/visual.md").read_text()
     assert "ビット単位で同じ" in text and "Geometry だけ（Visual なし）" in text
+    assert "3 指標 × 2 試合" in text and "予想（結果の前に決めた）が当たったか" in text
     steps_of_the_generations(result, tmp_path / "compared")
     again(functools.partial(call, **seen), tmp_path / "compared", "visual.json")
     refuse_other_estimates(call, seen, tmp_path)
     refuse_another_generation(call, geometry, tmp_path)
+    rounded = functools.partial(longer, more=1.0001)
+    host.patch.setattr(job, "finished", rounded)
+    again_with_other_rounding(host, call, first, result, seen, tmp_path)
     host.patch.setattr(job, "finished", trained)
     beside_the_weights_on_the_way(host, call, result, seen, tmp_path)
     host.patch.setattr(scope, "OTHERS", (OTHER,))
+
+
+def again_with_other_rounding(host, call, first, exact, seen, tmp_path):
+    """The same generation in the later job, but not to the last bit."""
+    geometry = host.start(
+        "20261229T000006Z-00ab", "evaluate", NAME, RUN, "geometry", "--beside", first
+    )
+    more = seen | dict(estimates=geometry.parent / "estimates")
+    result = call("rounded", geometry=geometry, **more)
+    found = result["repeated"]
+    assert not found["same_bits"] and 0 < found["largest"]["ball_m"] < 0.05
+    files = {v["view"]: v for v in found["views"]}
+    assert files[found["largest_in"]["ball_m"]]["ball_m"] == found["largest"]["ball_m"]
+    # Within a job there is no such difference before a drawing.
+    assert result["before_any_drawing"]["same"]
+    for part, its in result["sets"].items():
+        scores, before = its["scores"], exact["sets"][part]["scores"]
+        assert scores[NAME] == before[NAME] != scores[visual.AGAIN]
+        gain = its["differences"]["scores"][visual.TOGETHER]
+        for key in PRIMARY:
+            a, b = (scores[r][key]["mean"] for r in (visual.AGAIN, GEOMETRY_ONLY.name))
+            assert gain[key]["mean"] == pytest.approx(a - b, abs=1e-9)
+        if part in result["steps"]:
+            last = result["steps"][part][-1]["main_minus_geometry_only"]
+            assert last["ball_m"]["mean"] == pytest.approx(
+                gain["ball_m"]["mean"], abs=1e-6
+            )
+    checks = read(tmp_path / "rounded/steps.json")["checks"]
+    assert not checks["one_step"]["same_bits"]
+    assert checks["one_step"]["limits"] == found["limits"] != steps.LIMITS
+    for name in ("visual.md", "steps.md"):
+        text = (tmp_path / "rounded" / name).read_text()
+        assert "ビット単位では同じでない" in text and "許す差の中" in text
+    assert found["largest_in"]["ball_m"].removesuffix(".npz") in text
 
 
 def scorable_events(host, tmp_path):
@@ -1024,12 +1068,12 @@ def comparer(host, scored, geometry, tmp_path):
         options = dict(
             run=scored,
             geometry=geometry,
-            **more,
             root=host.world.root / "v1",
             frames=host.world.root / "nfs" / film.VERSION,
             contacts=tmp_path / "contacts.json",
             output=tmp_path / name,
         )
+        options |= more
         named = {k.replace("_", "-"): str(v) for k, v in options.items()}
         arguments = [x for k, v in named.items() for x in (f"--{k}", v)]
         host.patch.setattr("sys.argv", ["visual", *arguments])
@@ -1046,18 +1090,15 @@ def refuse_another_generation(call, geometry, tmp_path):
     good = file.read_bytes()
     with np.load(file) as arrays:
         scene = dict(arrays)
-    for name, key, by, passes in (
-        ("near", "ball_3d", 0.004, True),
-        ("ball", "ball_3d", 0.006, False),
-        ("pelvis", "player_position", 0.006, False),
+    for key, by, message in (
+        # Not too far away, but the job has scored something else.
+        ("ball_3d", 0.04, "Other errors than those of the job"),
+        ("ball_3d", 0.06, "registered sampler again: not those"),
+        ("player_position", 0.06, "registered sampler again: not those"),
     ):
         moved = scene[key] + np.array([by, 0, 0], np.float32)
         np.savez(file, **scene | {key: moved})
-        if passes:
-            assert not call(name)["repeated"]["same_bits"]
-            assert "差の最大は" in (tmp_path / name / "visual.md").read_text()
-            continue
-        with pytest.raises(ValueError, match="registered sampler again: not those"):
+        with pytest.raises(ValueError, match=message):
             call("refused")
     file.write_bytes(good)
 
