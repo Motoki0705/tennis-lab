@@ -25,11 +25,10 @@ from ..features.inputs import Row
 from ..generate_dataset.dataset import publish
 from ..training.data import Example
 from ..visualization.replay import replay
-from .config import NAME, SMOKE
 from .data import Views
 from .scope import scope_of
 from .summary import SHOWN, grid, shown
-from .tables import finished, read_runs
+from .tables import condition_of, finished, read_runs
 
 
 def chosen(result: Row) -> dict[str, list[Row]]:
@@ -93,7 +92,7 @@ def main() -> None:
     torch.set_num_threads(1)
     inputs = args.inputs or args.root / "inputs"
     videos = AllMatchInputs(inputs, args.videos)
-    scope = scope_of(SMOKE if result["smoke"] else NAME)
+    scope = scope_of(condition_of(args.run, result["smoke"]))
     data = scope.views(args.root, videos, args.frames)
     run = read_runs(args.run, data, scope)[0][0]
     rows = {r["file"]: r for rows in data.scored_rows().values() for r in rows}

@@ -1,8 +1,10 @@
-"""The scores of E035, from the predictions that ``score`` saved. CPU only.
+"""The scores of E035 or a condition of E036, from the predictions that ``score`` saved.
+CPU only. RUN says itself which of them it is.
 
 The tables, their sets, strata, intervals and failures are those of ``allmatch.tables``.
 Beside the registered sampler stand the other ones: they started from the same noise, so
 each has its differences over the same clips. None of them replaces the registered one.
+E035 needs all of them. A condition of E036 may have the registered one alone.
 
 ``--reference`` puts E005 and E029 beside them on match_001, as in ``allmatch.tables``.
 ``shown`` in the result names the views that ``movies`` draws, by the rule that E035.md
@@ -50,7 +52,7 @@ from ..evaluation.metrics import Metrics, avg, reprojection
 from ..features.inputs import Row
 from ..generate_dataset.dataset import publish
 from ..training.data import Example
-from .config import NAME, SMOKE
+from .config import NAME, SMOKE, Config
 from .data import MODEL_INPUTS, Views
 from .scope import Scope, scope_of
 from .score import REGISTERED, SEED
@@ -76,6 +78,15 @@ NOTES = tables.NOTES | dict(
     steps=(
         "steps は、各歩で推定した最終状態の誤差。学習では同じ時刻の予測を戻し、生成では1歩前の予測を戻す。"
     ),
+)
+ALONE = f"{REGISTERED.name} だけを生成した。結果を見る前に固定した主の設定で、ほかの歩数と頻度の値はない。"
+WITHOUT_DRAWINGS = dict(
+    inputs=(
+        "モデルの入力は、映像、シングルスかダブルスか、自分の途中の予測の投影。予測は描画せず、映像として読み返さない。"
+        "外部の2D検出は読まない。カメラの校正は、自分の予測を投影するためだけに使い、採点と同じ校正である。"
+        "予測は補正も平滑化もせずに採点する。"
+    ),
+    samplers=f"16歩で、4歩ごとに変位の基準を取り直し、何も描かない。{ALONE}",
 )
 REFERENCE_NOTE = (
     "E005 と E029 は参考。同じ教師・同じ時刻で採点したが、どちらも match_001 だけを旧教師と旧校正で学習し、"
@@ -237,6 +248,25 @@ def to_show(rows: Iterable[Row], main: str) -> dict[str, list[Row]]:
     return result
 
 
+def condition_of(directory: Path, smoke: bool) -> str:
+    """Whose run it is. ``read_runs`` compares the settings with those of this condition,
+    so the trial is refused where nobody asked for it, and so is the run in its place."""
+    summary = json_object((directory / "summary.json").read_bytes(), "summary")
+    name = SMOKE if smoke else summary["config"]["name"]
+    return str(NAME if name == SMOKE and not smoke else name)
+
+
+def notes_of(cfg: Config, runs: int) -> dict[str, str]:
+    """What the readers of a run have to know, which has ``runs`` samplers."""
+    notes = dict(NOTES)
+    if runs == 1:
+        notes["samplers"] = ALONE
+    if not cfg.visual:
+        notes |= WITHOUT_DRAWINGS
+        del notes["drawing_only"]
+    return notes
+
+
 def read_runs(
     directory: Path, data: Views, scope: Scope, updates: int | None = None
 ) -> tuple[list[Run], Row, Row]:
@@ -265,6 +295,8 @@ def read_runs(
     ):
         raise ValueError(f"{directory}: other settings, versions or weights")
     samplers = scope.samplers
+    if cfg.name not in (NAME, SMOKE) and len(summary["result"]) == 1:
+        samplers = (REGISTERED,)
     if set(summary["result"]) != {s.name for s in samplers}:
         raise ValueError(f"{directory}: expected every registered sampler")
     source = dict(
@@ -313,7 +345,7 @@ def main() -> None:
     args = parser.parse_args()
     torch.set_num_threads(1)
     references, earlier = tables.open_references(parser, args)
-    scope = scope_of(SMOKE if args.smoke else NAME)
+    scope = scope_of(condition_of(args.run, args.smoke))
     source = AllMatchInputs(args.inputs or args.root / "inputs")
     data = scope.views(args.root, source, args.frames)
     contacts = Contacts(args.contacts, source)
@@ -321,7 +353,7 @@ def main() -> None:
     main_run = runs[0].name
     notes: Mapping[str, str] = {
         **(dict(smoke=SMOKE_NOTE) if args.smoke else {}),
-        **NOTES,
+        **notes_of(scope.cfg, len(runs)),
         **(dict(reference=REFERENCE_NOTE) if earlier else {}),
     }
     body, body_sha256 = Body.load(args.ckpt, torch.device("cpu"))

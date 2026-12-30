@@ -259,19 +259,24 @@ def of_set(name: str, result: Row) -> list[str]:
                 for run, title in made
             ),
         ),
-        "差（主 − 相手。負なら主が良い）:",
-        "",
-        *grid(
-            heads("相手", ERRORS),
-            (
-                [
-                    title,
-                    *cells(differences[f"{main} minus {run}"], ERRORS, sign=True),
-                ]
-                for run, title in made
-                if run != main
+    ]
+    if others:
+        text += [
+            "差（主 − 相手。負なら主が良い）:",
+            "",
+            *grid(
+                heads("相手", ERRORS),
+                (
+                    [
+                        title,
+                        *cells(differences[f"{main} minus {run}"], ERRORS, sign=True),
+                    ]
+                    for run, title in made
+                    if run != main
+                ),
             ),
-        ),
+        ]
+    text += [
         "### 主の生成の、歩ごとの推定",
         "",
         *grid(
