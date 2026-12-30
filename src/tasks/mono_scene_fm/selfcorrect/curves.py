@@ -159,23 +159,27 @@ def chosen(data: Views) -> dict[str, list[Row]]:
     return scored | {name: taught(train, counts) for name, counts in TAUGHT.items()}
 
 
+def in_turns(rows: Sequence[Row]) -> list[Row]:
+    """The views of a match. Every clip gives one before any gives its next, and
+    neighbours give those of different cameras."""
+    clips: dict[str, list[Row]] = defaultdict(list)
+    for row in rows:
+        clips[row["clip"]].append(row)
+    return [
+        views[(number + turn) % len(views)]
+        for turn in range(max(map(len, clips.values())))
+        for number, views in enumerate(clips.values())
+        if turn < len(views)
+    ]
+
+
 def mixed(sets: Mapping[str, Sequence[Row]]) -> list[tuple[str, Row]]:
     """All views, so that any first part of them is fair. The matches of a set go on side
-    by side, each at the pace that ends with the others. Within one, every clip gives a
-    view before one gives the next, and neighbours give those of different cameras."""
+    by side, each at the pace that ends with the others."""
     placed = []
     for name, rows in sets.items():
         for match in dict.fromkeys(r["match"] for r in rows):
-            clips: dict[str, list[Row]] = defaultdict(list)
-            for row in rows:
-                if row["match"] == match:
-                    clips[row["clip"]].append(row)
-            turns = [
-                views[(number + turn) % len(views)]
-                for turn in range(max(map(len, clips.values())))
-                for number, views in enumerate(clips.values())
-                if turn < len(views)
-            ]
+            turns = in_turns([r for r in rows if r["match"] == match])
             placed += [((i + 0.5) / len(turns), name, r) for i, r in enumerate(turns)]
     return [(name, row) for _, name, row in sorted(placed, key=lambda x: x[0])]
 

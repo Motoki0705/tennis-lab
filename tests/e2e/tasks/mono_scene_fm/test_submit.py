@@ -30,6 +30,7 @@ STAGES = [
 
 RUN, OTHER = "20261230T010203Z-ab12", "20261230T010204Z-ab12"
 SHA = "0123456789abcdef" * 4
+ALSO = ("geometry", "halfway", "curves", "causes")  # evaluations of E035
 CONDITIONS = {
     "e036-b train 256G": "--mem 256G --mem-later 40G@90m train e036-b",
     f"e036-a train 288G --after {RUN}": f"--mem 288G --after {RUN} train e036-a",
@@ -52,6 +53,10 @@ CONDITIONS = {
     ),
     f"e035 curves {RUN} --after {OTHER}": (
         f"--mem 64G --wall-minutes 75 --after {OTHER} curves e035-selfcorrect {RUN}"
+    ),
+    f"e035 causes {RUN} --after {OTHER}": (
+        f"--mem 64G --wall-minutes 120 --after {OTHER} "
+        f"evaluate e035-selfcorrect {RUN} causes"
     ),
     f"e036-ae train 256G --after {RUN}": (
         f"--mem 256G --mem-later 40G@90m --after {RUN} train e036-ae"
@@ -86,7 +91,7 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
     for option, value in zip(expected[:where:2], expected[1:where:2], strict=True):
         assert command[command.index(option) + 1] == value
     name, purpose = stage.split()[:2]
-    kind = "evaluate" if purpose in ("geometry", "halfway", "curves") else purpose
+    kind = "evaluate" if purpose in ALSO else purpose
     outputs = f"outputs/mono_scene_fm/{kind}/{name}-{purpose}"
     assert command[command.index("--outputs") + 1] == outputs
     assert ("--mem-later" in command) == (purpose == "train")
@@ -111,6 +116,8 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
         f"e035 curves {RUN}",
         f"e035 curves {RUN} {OTHER}",
         f"e035 curves {RUN} --after",
+        f"e035 causes {RUN}",
+        f"e035 causes {RUN} {OTHER}",
         f"e036-b evaluate {RUN}",
         f"e036-b evaluate {RUN} main --resume {OTHER}",
         "e036-b evaluate 256G main",

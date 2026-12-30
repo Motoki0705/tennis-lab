@@ -8,14 +8,21 @@ between two drawings. Nothing here chooses among them, and nothing corrects a sc
 their displacements stay as they are, and the attention to a drawing is never called.
 ``none`` is something else. It has no displacements either.
 
+``CAUSES`` are for the question why the gain of a drawing is lost in the next step. With
+``last``, only the end of step 15 is drawn, for step 16, and the displacements start where
+those of ``GEOMETRY_ONLY`` do. ``written`` puts the estimate of a step that has read a
+drawing into the state, see ``sampler``, and without the drawings it does so after the same
+steps.
+
 Every sampler leaves its scenes, and for each view the errors, the seconds and the memory.
-These two also have the errors of the estimate of each of their steps. A network that
+Those in ``WITH_STEPS`` also have the errors of the estimate of each of their steps. A network that
 learns the contacts leaves what its last step said of them in ``events``, unscored.
 The estimates themselves can stay too, see ``estimates``.
 """
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import closing
@@ -41,7 +48,7 @@ from .objective import Clip, clip_of
 from .order import Step
 from .run import Parts
 from .sampler import Sample, in_slots, sample
-from .schedule import Frequency, drawing_steps
+from .schedule import Frequency, drawing_steps, every
 
 SEED = 0
 SHOWN = (*PRIMARY, "ball_px", "pelvis_px", "smpl22_px")
@@ -52,16 +59,31 @@ class Sampler(NamedTuple):
     drawings: Frequency
     # Off: nothing is drawn, and ``drawings`` only sets where the displacements start.
     visual: bool = True
+    written: bool = False
 
     @property
     def name(self) -> str:
-        if not self.visual:
-            return f"steps-{self.steps}-geometry-only-{self.drawings}"
-        return f"steps-{self.steps}-draw-{self.drawings}"
+        kind = "draw" if self.visual else "geometry-only"
+        end = "-written" if self.written else ""
+        return f"steps-{self.steps}-{kind}-{self.drawings}{end}"
+
+    @property
+    def starts(self) -> tuple[int, ...]:
+        """Where the displacements start, beside the steps that are drawn."""
+        return every(self.steps, 4) if self.drawings == "last" else ()
 
 
 REGISTERED = Sampler(16, "every-4")
 GEOMETRY_ONLY = REGISTERED._replace(visual=False)
+# In the order to run them. Those of a group share one read of the views, and a group is
+# complete before the next one begins.
+CAUSES = (
+    (Sampler(16, "last"), GEOMETRY_ONLY._replace(written=True)),
+    (REGISTERED._replace(written=True),),
+)
+WITH_STEPS = (REGISTERED, GEOMETRY_ONLY, *(s for group in CAUSES for s in group))
+EVERY = Sampler(16, "every")
+SOME = "views.jsonl"
 # One of the two changes at a time.
 OTHERS = (
     *(Sampler(steps, "every-4") for steps in (1, 2, 4, 8, 32)),
@@ -115,6 +137,8 @@ def run_sampler(
         parts.redraw,
         None if frames is None else lambda: frames,
         visual=sampler.visual,
+        starts=sampler.starts,
+        written=sampler.written,
     )
     # The scene is on the CPU, so the GPU has finished.
     row: Row = dict(seconds=time.monotonic() - start, calls=dict(found.calls))
@@ -181,6 +205,40 @@ def films_of(
         yield from films
 
 
+def saved(
+    e: Example,
+    truth: Motion,
+    found: Sample,
+    made: Row,
+    stats: Statistics,
+    body: Body,
+    place: Path,
+    with_steps: bool,
+    seen: Path | None = None,
+) -> Row:
+    """The scene goes to ``place``, and all estimates to ``seen`` if that is given."""
+    slots = e.player_slots or (True,) * 4
+    scene = scene_of(found.scene, stats, slots)
+    np.savez(place / f"predictions/{e.name}.npz", **scene.arrays())
+    if found.events is not None:
+        save_events(place / f"events/{e.name}.npz", found.events, slots)
+    row = dict(
+        clip=e.row["clip"],
+        camera=e.row["camera"],
+        frames=e.frames,
+        players=sum(slots),
+        **made,
+        metrics=shown(e, truth, scene, body),
+    )
+    if with_steps:
+        steps = [scene_of(x, stats, slots) for x in found.estimates]
+        row["steps"] = by_step(e, truth, found, steps, body)
+        if seen is not None:
+            seen.mkdir(parents=True, exist_ok=True)
+            estimates.save(seen / f"{e.name}.npz", steps, scene, slots)
+    return row
+
+
 def generate(
     network: SceneNetwork,
     stats: Statistics,
@@ -207,34 +265,24 @@ def generate(
         visual = network.cfg.visual and any(s.visual for s in samplers)
         with closing(films_of(examples, parts, visual)) as films:
             for e, frames in zip(examples, films, strict=True):
-                slots = e.player_slots or (True,) * 4
                 clip = clip_of(e.loaded(), stats, device)
                 truth = body(e.target())
                 for sampler in samplers:
                     found, row = run_sampler(
                         sampler, network, clip, e.frames, frames, parts
                     )
-                    scene = scene_of(found.scene, stats, slots)
-                    path = places[sampler] / f"predictions/{e.name}.npz"
-                    np.savez(path, **scene.arrays())
-                    if found.events is not None:
-                        path = places[sampler] / f"events/{e.name}.npz"
-                        save_events(path, found.events, slots)
-                    row = dict(
-                        clip=e.row["clip"],
-                        camera=e.row["camera"],
-                        frames=e.frames,
-                        players=sum(slots),
-                        **row,
-                        metrics=shown(e, truth, scene, body),
+                    kept = seen / sampler.name / part if seen else None
+                    row = saved(
+                        e,
+                        truth,
+                        found,
+                        row,
+                        stats,
+                        body,
+                        places[sampler],
+                        sampler in WITH_STEPS,
+                        kept,
                     )
-                    if sampler in (REGISTERED, GEOMETRY_ONLY):
-                        steps = [scene_of(x, stats, slots) for x in found.estimates]
-                        row["steps"] = by_step(e, truth, found, steps, body)
-                        if seen is not None:
-                            path = seen / sampler.name / part / f"{e.name}.npz"
-                            path.parent.mkdir(parents=True, exist_ok=True)
-                            estimates.save(path, steps, scene, slots)
                     rows[sampler].append(row)
                     print(sampler.name, e.name, f"{row['seconds']:.2f} s", flush=True)
         for sampler in samplers:
@@ -242,3 +290,35 @@ def generate(
             result[sampler.name][part] = means(rows[sampler])
         save_json(result, output / "samplers.json")
     return result
+
+
+def generate_some(
+    network: SceneNetwork,
+    stats: Statistics,
+    views: Sequence[tuple[str, Example]],
+    parts: Parts,
+    body: Body,
+    output: Path,
+    sampler: Sampler,
+) -> None:
+    """One sampler for chosen views, each with its set, and with the errors of all steps.
+    What a view gives is written before the next one begins, so a job that ends early
+    leaves the first of them. Nothing is averaged here."""
+    device = next(network.parameters()).device
+    place = output / sampler.name
+    for part in {part for part, _ in views}:
+        (place / part / "predictions").mkdir(parents=True)
+    visual = network.cfg.visual and sampler.visual
+    with (
+        (place / SOME).open("x") as file,
+        closing(films_of([e for _, e in views], parts, visual)) as films,
+    ):
+        for (part, e), frames in zip(views, films, strict=True):
+            clip = clip_of(e.loaded(), stats, device)
+            found, row = run_sampler(sampler, network, clip, e.frames, frames, parts)
+            truth = body(e.target())
+            row = saved(e, truth, found, row, stats, body, place / part, True)
+            row = dict(set=part, view=e.row["file"], **row)
+            file.write(json.dumps(row, allow_nan=False) + "\n")
+            file.flush()
+            print(sampler.name, e.name, f"{row['seconds']:.2f} s", flush=True)
