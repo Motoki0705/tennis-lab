@@ -282,6 +282,35 @@ def test_other_losses_than_those_of_the_log_stop_before_any_view(weights, tmp_pa
         run("absent", {10: found[0], 20: found[1]})
 
 
+def test_only_the_parts_that_rounding_moves_may_be_further_from_the_log(
+    weights, tmp_path
+):
+    (_, own, _) = as_logged(weights, [view(1), view(2)], STATS, PARTS, CPU)
+    log = log_of(tmp_path / "log", {20: own})
+    looser = {"second/ball", "first/projection_ball", "second/projection_ball"}
+    assert looser | {"total", "first/total", "second/total"} <= own.keys()
+
+    def check(name, factor):
+        return curves.against_the_log({20: own | {name: own[name] * factor}}, log)
+
+    parts = [k for k, v in own.items() if abs(v) * curves.LIMIT > curves.LEAST]
+    assert looser < {*parts}
+    for name in parts:
+        assert check(name, 1.004)["passed"], name
+        assert check(name, 1.006)["passed"] == (name in looser), name
+        assert check(name, 0.98)["passed"] == (name in looser), name
+        assert not check(name, 1.04)["passed"], name
+    # All of it is written down: the values, what was allowed, and the worst share.
+    found = check("second/ball", 1.02)
+    row = found["updates"]["20"]
+    assert found["limit"]["relative_of"].keys() == looser
+    assert row["allowed"].keys() == row["found"].keys() == row["logged"].keys()
+    assert row["allowed"]["second/ball"] == pytest.approx(0.03 * own["second/ball"])
+    assert row["allowed"]["total"] == pytest.approx(0.005 * own["total"])
+    assert row["worst"] == "second/ball"
+    assert found["share_of_the_limit"] == pytest.approx(2 / 3)
+
+
 IDENTITY = dict(version="v")
 
 
