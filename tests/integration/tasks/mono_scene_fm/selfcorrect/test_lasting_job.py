@@ -223,6 +223,8 @@ def refuse_other_generations(host, tmp_path, compare, usual, lasting, own, choic
             ValueError, match="not the generations of|expected steps-16"
         ):
             compare("refused", *scored)
+    with pytest.raises(ValueError, match="e036-d: given twice"):
+        compare("refused", own, own)
     with pytest.raises(ValueError, match="A alone"):
         compare("refused", a)
     with pytest.raises(SystemExit):

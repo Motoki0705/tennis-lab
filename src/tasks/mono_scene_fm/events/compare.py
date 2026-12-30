@@ -401,16 +401,16 @@ def main() -> None:
         parser.error("--chosen, --main and --runs belong together")
     source = AllMatchInputs(args.inputs or args.root / "inputs")
     data = scope_of(NAME).views(args.root, source, args.frames)
-    names = {d: condition_of(d, smoke=False) for d in args.runs}
+    names = [condition_of(directory, smoke=False) for directory in args.runs]
     generation, verdict_sha256 = None, None
     if args.chosen:
         generation, verdict_sha256 = chosen.adopted(
-            args.chosen, {name: d for d, name in names.items()}
+            args.chosen, dict(zip(names, args.runs, strict=True))
         )
-        if not {*names.values()} - {chosen.ALONE}:
+        if not {*names} - {chosen.ALONE}:
             raise ValueError("A alone has no chosen generation")
     runs, errors = [], {}
-    for directory, name in names.items():
+    for directory, name in zip(args.runs, names, strict=True):
         its = None if name == chosen.ALONE else generation
         (run, *_), _, found = read_runs(directory, data, scope_of(name), chosen=its)
         if run.name in errors:
