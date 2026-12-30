@@ -9,7 +9,15 @@ import numpy as np
 import pytest
 
 from src.tasks.mono_scene_fm.events import compare, report, scores
-from src.tasks.mono_scene_fm.events.compare import heard, left_out, thresholds, whole
+from src.tasks.mono_scene_fm.events.compare import (
+    averaged,
+    compared,
+    heard,
+    left_out,
+    not_compared,
+    thresholds,
+    whole,
+)
 from src.tasks.mono_scene_fm.events.detections import THRESHOLDS
 from src.tasks.mono_scene_fm.events.scores import PARTS
 from src.tasks.mono_scene_fm.events.sources import KINDS
@@ -124,3 +132,63 @@ def test_the_teacher_stands_only_beside_the_same_shots() -> None:
         for _, key, _ in group.columns:
             if key in ("reach_m", "hitter_is_nearest", "others_m", "others_in_reach"):
                 assert not group.teacher
+
+
+A, B, C, D, E = compare.LETTERS
+
+
+def test_every_difference_is_measured_or_has_its_reason() -> None:
+    assert [*compared([C, D, A, "e005-vjepa-fm"])] == ["C − A", "D − C"]
+    assert compared([A, C, D, E])["C − A"] == (C, A)
+    for given in ([], [C], [C, D], [A, C, D, E]):
+        measured, lacking = compared(given), not_compared(given)
+        assert {*measured, *lacking} == {*report.SEEN}
+        assert not measured.keys() & lacking.keys()
+        # B was never trained, whatever else is missing.
+        for pair in ("B − A", "C − B"):
+            assert lacking[pair]["untrained"] == ["B"]
+            assert "B は学習していないので測れない" in report.lacks(lacking[pair])
+    lacking = not_compared([C, D])
+    assert lacking["E − D"] == dict(untrained=[], not_given=["E"])
+    assert "A の評価を渡していない" in report.lacks(lacking["C − A"])
+    assert [f"{a} − {b}" for a, b in compare.PAIRS] == [*report.SEEN]
+
+
+def test_a_run_of_what_was_not_trained_is_refused() -> None:
+    with pytest.raises(ValueError, match="B: a run of what was not trained"):
+        not_compared([B, C])
+
+
+def errors(x: float) -> dict[str, float]:
+    keys = [key for _, key, _ in report.GROUPS[0].columns]
+    return dict.fromkeys(keys, x)
+
+
+def test_c_minus_a_is_that_of_the_same_clips() -> None:
+    """C is better by 1 on the first clip and by 3 on the second one. The first one has
+    two views, which count as one clip."""
+    a = {("one", "cam0"): 5.0, ("one", "cam1"): 7.0, ("two", "cam0"): 20.0}
+    c = {("one", "cam0"): 6.0, ("one", "cam1"): 4.0, ("two", "cam0"): 17.0}
+    rows = {
+        run: [dict(clip=k[0], camera=k[1], metrics=errors(x)) for k, x in own.items()]
+        for run, own in {A: a, C: c}.items()
+    }
+    found = averaged(rows, "metrics")
+    assert [*found["differences"]] == ["C − A"]
+    value = found["differences"]["C − A"]["ball_m"]
+    assert value["mean"] == pytest.approx(-2)
+    assert value["ci95"] == pytest.approx([-3, -1])
+
+    lacking = not_compared(rows)
+    text = report.values(
+        report.GROUPS[0], dict(main=found), 2, compare.LETTERS, lacking
+    )
+    lines = {line.split("|")[1].strip(): line for line in text if line.startswith("|")}
+    assert "-2.000 [-3.000, -1.000]" in lines["C − A"]
+    for pair in ("B − A", "C − B"):
+        (line,) = (v for k, v in lines.items() if k.startswith(pair))
+        assert "測れない" in line and not re.search(r"\d", line)
+    # What was only not given is named once, at the top.
+    assert not any(k.startswith(("D − C", "E − D")) for k in lines)
+    top = "\n".join(report.pairs(lacking))
+    assert "| C − A |" in top and "D の評価を渡していない" in top

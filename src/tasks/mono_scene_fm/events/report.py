@@ -1,5 +1,6 @@
 """``compare.json`` as Markdown: for every group of measures the values and the
-differences of neighbours, each with its 95% interval over the clips. And one picture."""
+differences of two conditions, each with its 95% interval over the clips. And one picture.
+"""
 
 from __future__ import annotations
 
@@ -15,7 +16,15 @@ import numpy as np
 
 from ..allmatch.tables import FAILURES_IN
 from ..features.inputs import Row
-from ..selfcorrect.summary import ERRORS, IN_THE_IMAGE, MOTION, Column, grid, number
+from ..selfcorrect.summary import (
+    ABSENT,
+    ERRORS,
+    IN_THE_IMAGE,
+    MOTION,
+    Column,
+    grid,
+    number,
+)
 from .detections import SURE
 from .scores import DEPTHS, DRAG, DRAG_OF, HEIGHTS, RADIUS, REACH, STRIDE
 from .sources import KINDS
@@ -309,7 +318,7 @@ GROUPS = (
     ),
 )
 NOTES = (
-    "A・B・C・D・E は E036 の条件で、C は E035。隣り合う条件の差は、同じクリップを組にした差の平均。区間が 0 をまたげば「差は見えない」と読み、効果がないとは読まない。",
+    "A・B・C・D・E は E036 の条件で、C は E035。条件の差は、同じクリップを組にした差の平均。区間が 0 をまたげば「差は見えない」と読み、効果がないとは読まない。",
     "◆ の付いた値は、その条件に足した損失と同じ計算（抗力か差分の幅だけが違う物と、損失の残差どうしの差も含む）。◆D・E は手の届く距離（Reach）、◆E は物理の損失。その条件が直接下げるように学習した量なので、良くなっても、それだけでは 3D が正しくなった証拠にならない。",
     "◆ のない値を先に読む。位置・骨盤・MPJPE は、A〜E が同じ損失で学習した。◆ のうち、速度・加速度・バウンドの高さの誤差は教師との差なので、下がれば教師には近づいている。",
     "◆ がなくても、足した損失の影響を直接受ける値がある。D・E の Reach からは、手首と球の距離、教師の距離との差、打った人の手首が一番近い打球の割合。E の速度の損失からは、jerk と打点の速度変化。E の反発の損失からは、バウンドの速度変化。",
@@ -321,14 +330,45 @@ NOTES = (
 )
 
 
+# What the first one of a pair has and the second one has not.
+SEEN = {
+    "B − A": "描き直した映像を読み返す効果",
+    "C − B": "元の映像との差も渡す効果",
+    "C − A": "描き直した映像と、元の映像との差の特徴を合わせた効果。B があれば測れた上の 2 つの差の和で、どちらの効果かは分けられない",
+    "D − C": "いつ・誰が打ったかと、手の届く距離を一緒に学ぶ効果",
+    "E − D": "飛行と接触を物理で縛る効果",
+}
+
+
+def lacks(pair: Row) -> str:
+    """Why there is no such difference."""
+    if pair["untrained"]:
+        return f"{'・'.join(pair['untrained'])} は学習していないので測れない"
+    return f"{'・'.join(pair['not_given'])} の評価を渡していないので、ここにはない"
+
+
+def pairs(lacking: Mapping[str, Row]) -> list[str]:
+    """All differences that E036 names, whether they are here or not."""
+    rows = (
+        [pair, what, lacks(lacking[pair]) if pair in lacking else "下の表にある"]
+        for pair, what in SEEN.items()
+    )
+    return ["## 条件の差", "", *grid(["差", "見る物", "値"], rows)]
+
+
 def title(run: str, letters: Mapping[str, str]) -> str:
     return f"{letters[run]}（{run}）" if run in letters else run
 
 
 def values(
-    group: Group, found: Row, clips: int, letters: Mapping[str, str]
+    group: Group,
+    found: Row,
+    clips: int,
+    letters: Mapping[str, str],
+    lacking: Mapping[str, Row],
 ) -> list[str]:
-    """The values of every run and of the teacher, then the differences."""
+    """The values of every run and of the teacher, then the differences. Those that can
+    never be had have a line of their own beside the main errors."""
     if not found[group.part]["scores"]:
         return []
     text = [f"### {group.title}", ""]
@@ -336,11 +376,13 @@ def values(
         text += [
             "1 クリップ抜き: それぞれのクリップを、ほかのクリップで選んだしきい値で数えた値。**こちらを読む。**",
             "",
-            *tables_of(group, found["said_left_out"], clips, letters),
+            *tables_of(group, found["said_left_out"], clips, letters, {}),
             "参考: 同じ 001 の全部で選んだしきい値での値。選んだ分だけ良く出る。",
             "",
         ]
-    text += tables_of(group, found[group.part], clips, letters)
+    never = {pair: row for pair, row in lacking.items() if row["untrained"]}
+    own = never if group is GROUPS[0] else {}
+    text += tables_of(group, found[group.part], clips, letters, own)
     if group.part == "around":
         # The summands of an error are of all times. What counts is how many are theirs.
         counts = "、".join(
@@ -352,7 +394,11 @@ def values(
 
 
 def tables_of(
-    group: Group, part: Row, clips: int, letters: Mapping[str, str]
+    group: Group,
+    part: Row,
+    clips: int,
+    letters: Mapping[str, str],
+    never: Mapping[str, Row],
 ) -> list[str]:
     heads = [head + MARKS.get(key, "") for head, key, _ in group.columns]
 
@@ -376,15 +422,20 @@ def tables_of(
             ]
         )
     text: list[str] = grid(["条件", *heads], rows)
-    if part["differences"]:
-        text += grid(
-            ["差", *heads],
-            ([pair, *cells(row, True)] for pair, row in part["differences"].items()),
-        )
-    return text
+    apart = part["differences"]
+    differences = [
+        [pair, *cells(apart[pair], True)]
+        if pair in apart
+        else [f"{pair}（{lacks(never[pair])}）", *[ABSENT] * len(heads)]
+        for pair in SEEN
+        if pair in apart or pair in never
+    ]
+    return text + (grid(["差", *heads], differences) if differences else [])
 
 
-def of_set(name: str, found: Row, letters: Mapping[str, str]) -> list[str]:
+def of_set(
+    name: str, found: Row, letters: Mapping[str, str], lacking: Mapping[str, Row]
+) -> list[str]:
     kinds, recorded = found["contacts"]["kinds"], found["contacts"]["recorded_as"]
     text = [
         f"## {name}",
@@ -396,7 +447,7 @@ def of_set(name: str, found: Row, letters: Mapping[str, str]) -> list[str]:
     ]
     for group in GROUPS:
         if name in FAILURES_IN or group.halves:
-            text += values(group, found, found["clips"], letters)
+            text += values(group, found, found["clips"], letters, lacking)
     return text
 
 
@@ -451,7 +502,8 @@ def hands(path: Path, runs: Mapping[str, Sequence[Row]]) -> None:
 
 
 def markdown(result: Row) -> str:
-    text = ["# 条件の比較", "", *(f"- {note}" for note in NOTES), ""]
+    lacking = result["not_compared"]
+    text = ["# 条件の比較", "", *(f"- {note}" for note in NOTES), "", *pairs(lacking)]
     if "job" in result:
         job = result["job"]
         text += [
@@ -475,5 +527,5 @@ def markdown(result: Row) -> str:
             "",
         ]
     for name, found in result["sets"].items():
-        text += of_set(name, found, result["letters"])
+        text += of_set(name, found, result["letters"], lacking)
     return "\n".join(text)

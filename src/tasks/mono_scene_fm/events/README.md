@@ -17,7 +17,7 @@
 | [tables.py](tables.py) | 全部の量の表、外した理由、両端の値、ヒストグラム |
 | [scores.py](scores.py) | 採点。1つの視点の予測について、飛行中・接触の近く・接触の前後の球と、打った人の手を測る。数値の定義と定数はここだけにある |
 | [detections.py](detections.py) | 採点。モデルが出した接触と打った人を、イベント表と突き合わせる |
-| [compare.py](compare.py)・[report.py](report.py) | 条件 A〜E を並べ、隣り合う条件の差と区間を出す／それを読む文書にする |
+| [compare.py](compare.py)・[report.py](report.py) | 条件 A〜E を並べ、[E036 の比べ方](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md#b-の取りやめ)の差と区間を出す／それを読む文書にする |
 
 ## イベント表
 
@@ -166,7 +166,7 @@ python -m src.tasks.mono_scene_fm.events.compare --runs A/result-files B/result-
   [--reference E005 E029 --data data --skeletons … --balls … --weights nets.pt]
 ```
 
-- どの条件かは、評価の `summary.json` から決まる。ある条件だけでも動き、隣がそろった所の差が出る（B−A・C−B・D−C・E−D）。`VERSIONS` などは [selfcorrect の採点](../selfcorrect/README.md#採点と動画)と同じ。
+- どの条件かは、評価の `summary.json` から決まる。ある条件だけでも動き、両方がそろった差（C−A・D−C・E−D）が出る。出ない差は、理由と一緒に「条件の差」の表に残る。B は学習していないので、B−A と C−B は測れない。`VERSIONS` などは [selfcorrect の採点](../selfcorrect/README.md#採点と動画)と同じ。
 - 読むのは主の生成（16歩・4歩ごと）だけ。主の指標は、その採点と同じ関数で計算し、評価のジョブが GPU で採点した値と合わなければ止まる。
 - `OUT/compare.md` に、測り方の説明と表がある。`hands.png` は、001 の打球ごとの、球から打った人の手とほかの選手の手までの距離。全部の値は `compare.json`、視点と接触ごとの値は `views.json`、検出の数え方の元は `said.json`。
 - 全条件を、同じ接触・同じ時刻・同じ定数で測る。定数（許容帯・抗力・半径・差分の幅）は[学習の統計で決めた値](../../../../knowledge/research/4891-qwen4-fm/experiments/E036-values.md)で、成績を見て変えない。
