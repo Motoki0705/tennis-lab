@@ -130,6 +130,17 @@ def path_of(carried: Generation) -> Generation:
     return Generation(REGISTERED, views)
 
 
+def generations(
+    directory: Path, parts: list[str]
+) -> tuple[Generation, dict[Sampler, Generation]]:
+    """The registered one, and those of ``LASTING``."""
+    made = {s: read(directory, s, parts) for s in LASTING}
+    return path_of(made[CARRIED]), {
+        s: Generation(s, {p: with_all(rows) for p, rows in g.views.items()})
+        for s, g in made.items()
+    }
+
+
 # The rules of E035.md
 
 
@@ -233,16 +244,11 @@ def summarize(lasting: Path, geometry: Path, *, partial: bool) -> Row:
         raise ValueError(f"{lasting}: only {parts or 'nothing'} is complete: --partial?")
 
     earlier = read(geometry, REGISTERED, parts)
-    made = {s: read(lasting, s, parts) for s in LASTING}
+    main, made = generations(lasting, parts)
     if any(
         g.views[p].keys() != earlier.views[p].keys() for g in made.values() for p in parts
     ):
         raise ValueError(f"{lasting}: other views than in {geometry}")
-    main = path_of(made[CARRIED])
-    made = {
-        s: Generation(s, {p: with_all(rows) for p, rows in g.views.items()})
-        for s, g in made.items()
-    }
     # The first drawing is read in step 5, and the first step sees nothing before it.
     whole = range(1, REGISTERED.steps + 1)
     checks = dict(

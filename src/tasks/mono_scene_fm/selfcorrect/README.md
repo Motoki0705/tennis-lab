@@ -37,6 +37,7 @@
 | [curve_details.py](curve_details.py) | 同じ値の内訳（重みを掛けた成分、学習に使った視点との差、隣どうしの重みの差、`s` ごと）。判定はしない。CPU だけ |
 | [cause_tables.py](cause_tables.py) | `CAUSES` の生成の集計と、登録した判定。CPU だけ |
 | [lasting_tables.py](lasting_tables.py) | `LASTING` の生成の集計と、登録した選び方・採用の線。CPU だけ |
+| [local.py](local.py) | `LASTING` を、手元の 16 GB の GPU で、001 の val の 9 視点だけ。先に見るための値で、選ぶのには使わない |
 | [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
 | [start.py](start.py) | 無学習のネットワークでの、接触と飛行の各損失。CPU だけ |
 | [weights.py](weights.py) | 上の 2 つの結果から、損失の重みを決める規則 |
@@ -317,6 +318,10 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 python -m src.tasks.mono_scene_fm.selfcorrect.lasting_tables --lasting DIR/result-files \
     --geometry DIR_OF_GEOMETRY/result-files --output OUT   # 001 だけ終わったジョブは --partial を足す
 ```
+
+A100 が空かない時は、`python -m src.tasks.mono_scene_fm.selfcorrect.local` が、手元の GPU で 9 視点を先に流す（training queue から）。
+要る物は、サーバーと同じ版の torch（重みがこれに結び付いている）、CUDA 版の nvdiffrast、入力と教師、映像と特徴の版の `manifest.json` と `version.json`、動画、学習の終わった重み、エンコーダ。
+表は出力の `local.md`。
 
 ### 5,000 更新ごとの重みの曲線
 

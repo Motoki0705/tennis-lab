@@ -125,6 +125,7 @@ from .score import (
 )
 from .some import planned as some_views
 from .stored import LIMIT, compare
+from .supply import OpenFilm
 from .timing import USUAL, WORST, plan_of, players_of, work
 
 # The largest update, with the encoder, the body, the frames and two grids beside it, and
@@ -225,11 +226,19 @@ def open_parts(
     def film(rows: Sequence[Row]) -> Film:
         return Film(frames, rows, disk, device)
 
-    fk = LimbFK(checkpoints).to(device)
     if not visual:
+        fk = LimbFK(checkpoints).to(device)
         return Parts(fk, nothing_is_drawn, film, nothing_is_drawn)
+    return parts_from(checkpoints, shared() / "qwen4-4891/cache", film, device)
+
+
+def parts_from(
+    checkpoints: Path, cache: Path, film: OpenFilm, device: torch.device
+) -> Parts:
+    """``cache`` has the encoder and its code."""
+    fk = LimbFK(checkpoints).to(device)
     config = backbone("vjepab")
-    encoder, _ = encoders.load(config, shared() / "qwen4-4891/cache")
+    encoder, _ = encoders.load(config, cache)
     bodies = Bodies(checkpoints).to(device)
     faces, vertices = bodies.faces, len(bodies.model.v_template)
     real = drawing.Redraw(
