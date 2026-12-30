@@ -11,7 +11,7 @@ from torch import Tensor
 from src.tasks.mono_scene_fm.models.feedback import LimbFK
 from src.tasks.mono_scene_fm.models.state import Scene, Statistics
 from src.tasks.mono_scene_fm.models.transformer import PlayerSlots
-from src.tasks.mono_scene_fm.selfcorrect.config import Config, load
+from src.tasks.mono_scene_fm.selfcorrect.config import CONDITIONS, NAME, Config, load
 from src.tasks.mono_scene_fm.selfcorrect.geometry import Camera, PhysicalScene
 from src.tasks.mono_scene_fm.selfcorrect.network import SceneNetwork
 from src.tasks.mono_scene_fm.selfcorrect.schedule import Draw, Kind
@@ -29,16 +29,26 @@ CENTRE = np.array([0.0, -20.0, 3.0])
 PLACES = np.array([[-3.0, -9, 0.9], [2, -7, 0.9], [-2, 8, 0.9], [3, 10, 0.9]])
 
 
-def tiny(**changes: object) -> Config:
-    cfg = load()
+def decided(cfg: Config, table_sha256: str = "0" * 64) -> Config:
+    """As if the values had been chosen, so that a training may begin."""
+    changes: dict[str, object] = {}
+    if cfg.events is not None:
+        chosen = dict(decided=True, table_sha256=table_sha256)
+        changes["events"] = cfg.events.model_copy(update=chosen)
+    if cfg.physics is not None:
+        changes["physics"] = cfg.physics.model_copy(update=dict(decided=True))
+    return cfg.model_copy(update=changes)
+
+
+def tiny(condition: str = NAME, **changes: object) -> Config:
+    cfg = load(CONDITIONS[condition])
     spec = cfg.features.model_copy(update=dict(dim=CHANNELS, grid=GRID))
     small = dict(
         features=spec, width=16, heads=2, layers=6, ffn_width=24, warmup_updates=2
     )
     values = cfg.model_dump() | small | dict(updates=20) | changes
     values["features"] = values["features"].model_dump()
-    result: Config = Config.model_validate(values)
-    return result
+    return decided(Config.model_validate(values))
 
 
 class Sticks(LimbFK):
@@ -72,6 +82,8 @@ def teacher(frames: int, slots: PlayerSlots, seed: int = 0) -> dict[str, np.ndar
     labels = dict(
         ball_3d=ball,
         ball_weight=np.arange(frames) % 4 != 3,
+        ball_in_play=np.ones(frames),
+        cam0_frame=2 * np.arange(frames),
         player_position=PLACES + rng.normal(0, 0.1, (frames, 4, 3)),
         root_6d=turn + rng.normal(0, 0.05, (frames, 4, 6)),
         body_6d=turn + rng.normal(0, 0.05, (frames, 4, 21, 6)),
@@ -92,7 +104,7 @@ def example(
 ) -> Example:
     rng = torch.Generator().manual_seed(seed + 100)
     features = torch.randn((frames + 1) // 2, *GRID, CHANNELS, generator=rng)
-    table = dict(frame=np.arange(frames), K=K, R=R, t=-R @ CENTRE)
+    table = dict(frame=np.arange(frames), K=K, R=R, t=-R @ CENTRE, half_turn=False)
     return Example(
         dict(clip=name, camera="cam0", split=split),
         table,

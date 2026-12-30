@@ -184,7 +184,7 @@ def test_a_part_is_finished_on_the_shared_disk_and_continues(
 
     def extract() -> Any:
         return run.extract(
-            source, source.rows, root, config, identity, None, None, "all", shared=True
+            source, source.rows, root, config, identity, None, None, "all"
         )
 
     with pytest.raises(RuntimeError, match="ends here"):

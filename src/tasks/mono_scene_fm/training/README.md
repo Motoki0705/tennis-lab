@@ -322,7 +322,7 @@ host 配置の[先読み](prefetch.py) は mmap 上の次例を別スレッド�
 CUDA 時はページ固定。5120次元で約3.4 GiB、DINOv3 で約5.4 GiB/プロセス。OS のページキャッシュは別。
 キャッシュなしで待ちを隠すにはそれぞれ約5.0、3.6 GiB/s以上必要。2×2連結も転送量は同じ。
 `feature_bytes` と `prefetch_wait_seconds` を毎更新記録し、待ちを `seconds` に含める。
-初回の全件 SHA 照合は別。版別に投入して同じファイルのページキャッシュを共有する。
+初回の全件 SHA 照合は別で、[合計 150 MB/s まで](#meiji-ia-での段階実行)。版別に投入して同じファイルのページキャッシュを共有する。
 
 ### グループの特徴配置
 
@@ -399,11 +399,13 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=''
 | サーバー上の場所 | 用途 |
 |---|---|
 | `/hpc_share/$USER/data/4891-match001-v1/` | B と同じ入力表・動画 |
-| `/var/tmp/$USER/mono_scene_fm_features/<特徴版>/` | S2、probe または全件の作業用コピー |
+| `/hpc_share/$USER/data/mono_scene_fm_features/<特徴版>/` | S2、probe または全件の特徴。ほかのディスクには写さない |
 | `/hpc_share/$USER/data/mono_scene_fm/<教師版>/teacher/` | `manifest.json` と NPZ。入力と同様に版別に転送し照合する |
 | `/hpc_share/$USER/ckpt/body_models/smplx/SMPLX_NEUTRAL.npz` と `/hpc_share/$USER/ckpt/body_models/gvhmr/` | 評価・動画用。許諾済みの [SMPL 資産](../../../submodules/README.md#smpl補助資産の取得) を用意する |
 
-E005 の正本は `/hpc_share` に置き、使う版だけを `/var/tmp` に用意する。
+特徴は `/hpc_share` から直接読む。初回の照合は [disk.py](disk.py) を通り、ファイルを分けて並べて読み、合計 150 MB/s を超えない。
+その後は OS のページキャッシュから読む。キャッシュから消えた分は、使う時に 1 本ずつ読み直す。
+照合の時間の見込みは 126 GB で 14 分。上限は 1 つのプロセスの中の合計なので、自分で特徴を照合する子（host 配置の学習・計時と `evaluate-group`）は並べない（`PARALLEL` は 1 だけ）。
 
 ### E003〜E005・E007・E008
 
@@ -414,7 +416,7 @@ pinned は本番と同じ転送経路で4更新後に同期し、先頭の転送
 子の準備完了を待つ各回の上限は300秒で、超過した並列数は計測失敗とする。
 サーバーの `runs/<run-id>/result-files/summary.json` で `results` の実測総更新数/秒、
 `predicted_train_updates_per_second` と1本比 `speedup`、メモリを見て総時間が縮む場合だけ並列数を増やす。
-`train-group` は上限600分、`evaluate-group` は240分。各1ジョブ内で同時1〜3本を指定する。
+`train-group` は上限600分、`evaluate-group` は240分。gpu・pinned 配置の学習と計時は、1ジョブ内で同時1〜3本を指定する。host 配置と `evaluate-group` は1本ずつ。
 `submit_fm.sh` は並列数が2以上、または親も CUDA を使う gpu・pinned 配置なら `--gpu-mode shared` を付ける。
 他ジョブとの排他は維持する。共有時に GPU の `compute_mode` が `Default` 以外または取得失敗なら子を起動しない。
 gpu 配置では IPC 用に `expandable_segments:False` を指定する。

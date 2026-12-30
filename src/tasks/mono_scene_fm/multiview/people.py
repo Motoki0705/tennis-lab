@@ -293,7 +293,7 @@ def recover(
 ) -> None:
     """HMR2 for all clips, then GVHMR, so that one model is resident at a time."""
     videos.verify(selections)
-    with publish(output) as pending:
+    with publish(output, shared=True) as pending:
         hmr2 = HMR2FeaturesModule(runtime.people)
         gvhmr = GVHMRModule(runtime.people)
         specs = {**hmr2.model_specs(), **gvhmr.model_specs()}

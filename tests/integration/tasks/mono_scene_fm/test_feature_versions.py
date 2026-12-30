@@ -1,5 +1,6 @@
-"""Exercise partial publication, transfer, resumption and the actual FM reader."""
+"""Exercise partial publication on NFS, resumption and the actual FM reader."""
 
+import errno
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -14,8 +15,10 @@ from src.tasks.mono_scene_fm.features import run, smoke
 from src.tasks.mono_scene_fm.features.backbones import backbone, select_rows
 from src.tasks.mono_scene_fm.features.inputs import Row, VideoInputs
 from src.tasks.mono_scene_fm.features.store import example_key
-from src.tasks.mono_scene_fm.features.transfer import copy_features, verify_features
+from src.tasks.mono_scene_fm.features.transfer import verify_features
+from src.tasks.mono_scene_fm.generate_dataset import dataset
 from src.tasks.mono_scene_fm.training.features import Stream
+from src.utils.atomic_rename import AtomicPublicationUnavailableError
 
 
 class Inputs(VideoInputs):
@@ -44,7 +47,7 @@ class Inputs(VideoInputs):
         return np.arange(3, dtype=np.uint8)
 
 
-def test_probe_resume_and_restore(
+def test_probe_resume_and_read_on_nfs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = Inputs()
@@ -55,9 +58,7 @@ def test_probe_resume_and_restore(
         frozen=dict(trainable=0, training_modules=0),
         model_files_sha256="a" * 64,
     )
-    root = tmp_path / "xfs" / cfg.spec.version
-    share = tmp_path / "nfs" / root.name
-    restored = tmp_path / "restore" / root.name
+    root = tmp_path / "nfs" / cfg.spec.version
     subset = select_rows(source.rows, "subset")
     assert [r["clip"] for r in subset if r["camera"] == "cam0"] == [
         f"clip_{i:03d}" for i in (0, 11, 22, 33, 44, 47, 50, 53)
@@ -72,17 +73,17 @@ def test_probe_resume_and_restore(
     def measured(fn: Callable[[], torch.Tensor]) -> tuple[torch.Tensor, Row]:
         return fn(), dict(seconds=1.0, peak_allocated=2, peak_reserved=3)
 
+    def refuse(source: Path, destination: Path, *, flags: int) -> None:
+        raise AtomicPublicationUnavailableError(errno.EINVAL, "no such rename")
+
+    monkeypatch.setattr(dataset, "renameat2", refuse)
     monkeypatch.setenv("LSB_JOBID", "123")
     monkeypatch.setattr(run, "generate", generate)
     monkeypatch.setattr(smoke, "timed", measured)
     probe = run.extract(source, subset, root, cfg, identity, None, None, "subset")
     assert len(probe["examples"]) == 32
     assert not (root / "manifest.json").exists()
-    assert copy_features(source, root, share, "subset", probe["version_sha256"]) == 32
-    assert (
-        copy_features(source, share, restored, "subset", probe["version_sha256"]) == 32
-    )
-    reader = Stream(source, restored, cfg.spec, True)
+    reader = Stream(source, root, cfg.spec, True)
     row = subset[0]
     desc = reader.verify(row, source.read(row))
     assert desc.open()[:, 0, 0, 1].tolist() == [0, 2]
@@ -90,25 +91,25 @@ def test_probe_resume_and_restore(
         run.extract(
             source,
             subset,
-            restored,
+            root,
             cfg,
             dict(identity, chunk=99),
             None,
             None,
             "subset",
         )
-    full = run.extract(source, source.rows, restored, cfg, identity, None, None, "all")
+    full = run.extract(source, source.rows, root, cfg, identity, None, None, "all")
     assert desc.open()[:, 0, 0, 1].tolist() == [0, 2]  # including unchanged inode/mtime
     assert len(source.decoded) == len(set(source.decoded)) == 220
     assert full["version_sha256"] == probe["version_sha256"]
     digest = full["manifest_sha256"]
-    assert copy_features(source, restored, share, "all", digest) == 220
-    verify_features(source, share, digest)
-    reader = Stream(source, share, cfg.spec, False)
+    verify_features(source, root, digest)
+    reader = Stream(source, root, cfg.spec, False)
     assert reader.manifest_sha == digest
     path = reader.verify(row, source.read(row)).path
+    assert reader.disk.bytes == path.stat().st_size  # all of it, within the limit
     path.write_bytes(bytes(path.stat().st_size))
     with pytest.raises(ValueError, match="SHA-256"):
-        copy_features(source, restored, share, "all", digest)
+        verify_features(source, root, digest)
     with pytest.raises(ValueError, match="SHA-256"):
         reader.verify(row, source.read(row))

@@ -1,26 +1,35 @@
-"""The scores of E035, from the predictions that ``score`` saved. CPU only.
+"""The scores of E035 or a condition of E036, from the predictions that ``score`` saved.
+CPU only. RUN says itself which of them it is.
 
 The tables, their sets, strata, intervals and failures are those of ``allmatch.tables``.
 Beside the registered sampler stand the other ones: they started from the same noise, so
 each has its differences over the same clips. None of them replaces the registered one.
+E035 needs all of them. A condition of E036 may have the registered one alone.
 
 ``--reference`` puts E005 and E029 beside them on match_001, as in ``allmatch.tables``.
 ``shown`` in the result names the views that ``movies`` draws, by the rule that E035.md
 fixed before the first score. ``--smoke`` reads the predictions of the trial, which mean
 nothing, and says so in the result. Nothing else takes them.
+
+The job has scored the same predictions on the GPU. Without the same errors nothing is
+written. An OUTPUT that is already there stays if the same files made it, and stops the
+call if not.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Iterable, Mapping
+import math
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
 import torch
 
 from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_object
+from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.io import save_json
 
 from ..allmatch import tables
@@ -32,6 +41,7 @@ from ..allmatch.tables import (
     Run,
     by_error,
     file_of,
+    label,
     predicted,
     require_views,
     score_view,
@@ -42,10 +52,11 @@ from ..evaluation.metrics import Metrics, avg, reprojection
 from ..features.inputs import Row
 from ..generate_dataset.dataset import publish
 from ..training.data import Example
-from .config import NAME, SMOKE
+from .config import NAME, SMOKE, Config
 from .data import MODEL_INPUTS, Views
 from .scope import Scope, scope_of
 from .score import REGISTERED, SEED
+from .score import SHOWN as MEASURED
 from .summary import markdown
 
 NOTES = tables.NOTES | dict(
@@ -68,6 +79,15 @@ NOTES = tables.NOTES | dict(
         "steps は、各歩で推定した最終状態の誤差。学習では同じ時刻の予測を戻し、生成では1歩前の予測を戻す。"
     ),
 )
+ALONE = f"{REGISTERED.name} だけを生成した。結果を見る前に固定した主の設定で、ほかの歩数と頻度の値はない。"
+WITHOUT_DRAWINGS = dict(
+    inputs=(
+        "モデルの入力は、映像、シングルスかダブルスか、自分の途中の予測の投影。予測は描画せず、映像として読み返さない。"
+        "外部の2D検出は読まない。カメラの校正は、自分の予測を投影するためだけに使い、採点と同じ校正である。"
+        "予測は補正も平滑化もせずに採点する。"
+    ),
+    samplers=f"16歩で、4歩ごとに変位の基準を取り直し、何も描かない。{ALONE}",
+)
 REFERENCE_NOTE = (
     "E005 と E029 は参考。同じ教師・同じ時刻で採点したが、どちらも match_001 だけを旧教師と旧校正で学習し、"
     "映像の特徴は V-JEPA 2.1 の ViT-G（E035 は ViT-B）。E005 の入力は映像だけ。E029 は選手と球の2D検出と"
@@ -75,6 +95,20 @@ REFERENCE_NOTE = (
     "1視点あたりの学習の回数も違う（E005・E029 は約170回、E035 は反転を別に数えず約78回）。"
     "差には、データ・教師・校正・特徴・構成・回数の違いが全部入り、どれの効果かは分けられない。"
     "E005 と E029 の生成の時間とメモリは記録がない。"
+)
+AGREE = 1e-5  # relative, with the errors of the job
+PACKAGE = Path(__file__).parents[1]
+CODE = tuple(  # what makes the numbers and their text
+    PACKAGE / name
+    for name in (
+        "selfcorrect/tables.py",
+        "selfcorrect/summary.py",
+        "allmatch/tables.py",
+        "evaluation/common.py",
+        "evaluation/compare.py",
+        "evaluation/metrics.py",
+        "evaluation/report.py",
+    )
 )
 SMOKE_NOTE = "通し確認の予測。80更新の重みなので、どの数値にも意味はない。"
 
@@ -92,23 +126,111 @@ def shake(e: Example, motion: Motion, valid: np.ndarray) -> float | None:
     return found
 
 
-def in_the_image(e: Example, truth: Motion, prediction: Motion) -> Metrics:
+def left_out(
+    camera: PinholeCamera, pred: np.ndarray, truth: np.ndarray, valid: np.ndarray
+) -> Row:
+    """The points that have no error in px: one behind the camera has no place in the
+    image, and ``reprojection`` drops it."""
+    _, front = camera.project(pred)
+    _, seen = camera.project(truth)
+    return dict(
+        points=int(valid.sum()),
+        behind=int((valid & seen & ~front).sum()),
+        teacher_behind=int((valid & ~seen).sum()),
+    )
+
+
+def in_the_image(
+    e: Example, truth: Motion, prediction: Motion
+) -> tuple[Metrics, dict[str, Row]]:
     """What the tables of E034 leave out. ``prediction`` has the teacher's order."""
     valid = e.teacher["player_smpl_valid"]
     ball = e.teacher["ball_weight"] > 0
     joints = [m.relative + m.pelvis[..., None, :] for m in (prediction, truth)]
     every = np.broadcast_to(valid[..., None], joints[0].shape[:-1])
     camera = e.camera()
-    return dict(
-        ball_px=reprojection(camera, prediction.ball, truth.ball, ball, "ball")[
-            "ball_px"
-        ],
-        smpl22_px=reprojection(camera, joints[0], joints[1], every, "smpl22")[
-            "smpl22_px"
-        ],
+    places = dict(
+        ball=(prediction.ball, truth.ball, ball),
+        pelvis=(prediction.pelvis, truth.pelvis, valid),
+        smpl22=(*joints, every),
+    )
+    metrics = dict(
+        ball_px=reprojection(camera, *places["ball"], "ball")["ball_px"],
+        smpl22_px=reprojection(camera, *places["smpl22"], "smpl22")["smpl22_px"],
         shake_px=shake(e, prediction, valid),
         shake_teacher_px=shake(e, truth, valid),
     )
+    located = e.teacher["player_pelvis_weight"] > 0
+    return metrics, dict(
+        projected={name: left_out(camera, *place) for name, place in places.items()},
+        pelvis_times=dict(
+            posed=int(valid.sum()), only_located=int((located & ~valid).sum())
+        ),
+    )
+
+
+def summed(rows: Iterable[Row]) -> Row:
+    """Whole numbers over the views."""
+    total: dict[str, int] = defaultdict(int)
+    for row in rows:
+        for key, value in row.items():
+            total[key] += value
+    return dict(total)
+
+
+def counts(rows: Sequence[Row], main: str) -> Row:
+    """``projected`` is of every run. ``pelvis_times`` are those of the teacher."""
+    runs: dict[str, list[Row]] = defaultdict(list)
+    for row in rows:
+        runs[label(row["condition"], row["stage"])].append(row)
+    projected: Row = {
+        name: {
+            place: summed(r["projected"][place] for r in own)
+            for place in own[0]["projected"]
+        }
+        for name, own in runs.items()
+    }
+    for places in projected.values():
+        for found in places.values():
+            found["behind_fraction"] = (
+                found["behind"] / found["points"] if found["points"] else None
+            )
+    times = summed(r["pelvis_times"] for r in runs[main])
+    return dict(projected=projected, pelvis_times=times)
+
+
+def against_the_job(sets: Row, errors: Row) -> Row:
+    """The errors of the job have to come back from its predictions."""
+    gaps: list[Row] = []
+    for run, its in errors.items():
+        for part in FAILURES_IN:
+            for metric in MEASURED:
+                a, b = sets[part]["scores"][run][metric]["mean"], its[part][metric]
+                gap = 0.0
+                if a is None or b is None:
+                    gap = 0.0 if a is b else math.inf
+                elif a != b:
+                    gap = abs(a - b) / max(abs(a), abs(b))
+                gaps.append(dict(run=run, set=part, metric=metric, relative=gap))
+    apart = [g for g in gaps if not g["relative"] <= AGREE]  # also what is no number
+    if apart:
+        raise ValueError(f"Other errors than those of the job: {apart}")
+    largest = max(gaps, key=lambda g: float(g["relative"]))
+    return dict(limit=AGREE, compared=len(gaps), largest=largest)
+
+
+def finished(output: Path, name: str, identity: Row) -> bool:
+    """Whether an earlier call made ``output`` from the same files. ``publish`` leaves no
+    half of one. Anything else there has to be moved away by hand."""
+    if not output.exists():
+        return False
+    found = json_object((output / name).read_bytes(), name)
+    known = json.loads(json.dumps(identity))
+    other = [key for key, value in known.items() if found.get(key) != value]
+    if other:
+        raise ValueError(f"{output} is there, with other {', '.join(other)}")
+    print(f"{output} is there, made from the same files", flush=True)
+    return True
 
 
 def to_show(rows: Iterable[Row], main: str) -> dict[str, list[Row]]:
@@ -126,10 +248,34 @@ def to_show(rows: Iterable[Row], main: str) -> dict[str, list[Row]]:
     return result
 
 
-def read_runs(directory: Path, data: Views, scope: Scope) -> tuple[list[Run], Row]:
-    """One for each sampler, the registered one first, and what each of them cost."""
+def condition_of(directory: Path, smoke: bool) -> str:
+    """Whose run it is. ``read_runs`` compares the settings with those of this condition,
+    so the trial is refused where nobody asked for it, and so is the run in its place."""
+    summary = json_object((directory / "summary.json").read_bytes(), "summary")
+    name = SMOKE if smoke else summary["config"]["name"]
+    return str(NAME if name == SMOKE and not smoke else name)
+
+
+def notes_of(cfg: Config, runs: int) -> dict[str, str]:
+    """What the readers of a run have to know, which has ``runs`` samplers."""
+    notes = dict(NOTES)
+    if runs == 1:
+        notes["samplers"] = ALONE
+    if not cfg.visual:
+        notes |= WITHOUT_DRAWINGS
+        del notes["drawing_only"]
+    return notes
+
+
+def read_runs(
+    directory: Path, data: Views, scope: Scope, updates: int | None = None
+) -> tuple[list[Run], Row, Row]:
+    """One for each sampler, the registered one first, what each of them cost, and the
+    errors that the job found. The weights are those after all updates, or ``updates``."""
     cfg = scope.cfg
     summary = json_object((directory / "summary.json").read_bytes(), "summary")
+    # The first evaluations did not name them, and could only take the last weights.
+    done = summary.get("updates", cfg.total)
     dataset = summary["dataset"]
     expected = dict(
         inputs_sha256=data.source.manifest_sha,
@@ -141,13 +287,16 @@ def read_runs(directory: Path, data: Views, scope: Scope) -> tuple[list[Run], Ro
     )
     versions = {cfg.features.version, cfg.flipped}
     if (
-        summary["config"] != cfg.model_dump(mode="json")
+        summary["config"] != cfg.record()
         or any(dataset.get(k) != v for k, v in expected.items())
         or dataset["features"].keys() != versions
         or summary["generation_weights"] != f"ema {cfg.scored_ema}"
+        or done != (updates or cfg.total)
     ):
         raise ValueError(f"{directory}: other settings, versions or weights")
     samplers = scope.samplers
+    if cfg.name not in (NAME, SMOKE) and len(summary["result"]) == 1:
+        samplers = (REGISTERED,)
     if set(summary["result"]) != {s.name for s in samplers}:
         raise ValueError(f"{directory}: expected every registered sampler")
     source = dict(
@@ -155,7 +304,7 @@ def read_runs(directory: Path, data: Views, scope: Scope) -> tuple[list[Run], Ro
         checkpoint=summary["source_sha256"],
         training_commit=summary["training_commit"],
         evaluation_commit=summary["commit"],
-        updates=cfg.total,
+        updates=done,
         config=summary["config"],
         features=dataset["features"],
     )
@@ -167,13 +316,19 @@ def read_runs(directory: Path, data: Views, scope: Scope) -> tuple[list[Run], Ro
         name = cfg.name if sampler == REGISTERED else sampler.name
         how = dict(sampler=sampler.name, steps=sampler.steps, drawings=sampler.drawings)
         runs.append(Run(name, cfg.seed, root, source | how))
-    return runs, {
-        run.name: {
+    results = {run.name: summary["result"][run.source["sampler"]] for run in runs}
+    cost = {
+        name: {
             part: {k: v for k, v in found.items() if k != "errors"}
-            for part, found in summary["result"][run.source["sampler"]].items()
+            for part, found in parts.items()
         }
-        for run in runs
+        for name, parts in results.items()
     }
+    errors = {
+        name: {part: found["errors"] for part, found in parts.items()}
+        for name, parts in results.items()
+    }
+    return runs, cost, errors
 
 
 def main() -> None:
@@ -190,19 +345,40 @@ def main() -> None:
     args = parser.parse_args()
     torch.set_num_threads(1)
     references, earlier = tables.open_references(parser, args)
-    scope = scope_of(SMOKE if args.smoke else NAME)
+    scope = scope_of(condition_of(args.run, args.smoke))
     source = AllMatchInputs(args.inputs or args.root / "inputs")
     data = scope.views(args.root, source, args.frames)
     contacts = Contacts(args.contacts, source)
-    runs, cost = read_runs(args.run, data, scope)
+    runs, cost, errors = read_runs(args.run, data, scope)
     main_run = runs[0].name
     notes: Mapping[str, str] = {
         **(dict(smoke=SMOKE_NOTE) if args.smoke else {}),
-        **NOTES,
+        **notes_of(scope.cfg, len(runs)),
         **(dict(reference=REFERENCE_NOTE) if earlier else {}),
     }
     body, body_sha256 = Body.load(args.ckpt, torch.device("cpu"))
     views = {r["file"]: r for rows in data.scored_rows().values() for r in rows}
+    identity = dict(
+        smoke=args.smoke,
+        main=main_run,
+        generation_seed=SEED,
+        replicates=REPLICATES,
+        bootstrap_seed=BOOTSTRAP_SEED,
+        runs={r.name: r.source for r in (*runs, *earlier)},
+        predictions_sha256={
+            r.name: {f: file_sha256(r.prediction(v)) for f, v in views.items()}
+            for r in runs
+        },
+        inputs_sha256=source.manifest_sha,
+        teacher_sha256=data.teacher.sha256,
+        contacts_sha256=contacts.sha256,
+        body_sha256=body_sha256,
+        code_sha256={str(p.relative_to(PACKAGE)): file_sha256(p) for p in CODE},
+        cost=cost,
+        **tables.reference_records(references, earlier),
+    )
+    if finished(args.output, "tables.json", identity):
+        return
     rows: list[Row] = []
     cover: dict[str, Row] = {}
     with publish(args.output) as directory:
@@ -214,29 +390,13 @@ def main() -> None:
             rows.extend(found)
             print(file, flush=True)
         records = data.teacher.records
-        result = dict(
-            smoke=args.smoke,
-            main=main_run,
-            generation_seed=SEED,
-            replicates=REPLICATES,
-            bootstrap_seed=BOOTSTRAP_SEED,
-            runs={r.name: r.source for r in (*runs, *earlier)},
-            predictions_sha256={
-                r.name: {f: file_sha256(r.prediction(v)) for f, v in views.items()}
-                for r in runs
-            },
-            inputs_sha256=source.manifest_sha,
-            teacher_sha256=data.teacher.sha256,
-            contacts_sha256=contacts.sha256,
-            body_sha256=body_sha256,
-            code_sha256=file_sha256(Path(__file__)),
-            cost=cost,
-            **tables.reference_records(references, earlier),
-            **tables.report(rows, cover, views, records, main_run, notes),
-        )
-        for name in FAILURES_IN:
+        result = identity | tables.report(rows, cover, views, records, main_run, notes)
+        for name, found in result["sets"].items():
             own = [r for r in rows if name in tables.sets_of(views[file_of(r)])]
-            result["sets"][name]["shown"] = to_show(own, main_run)
+            found |= counts(own, main_run)
+            if name in FAILURES_IN:
+                found["shown"] = to_show(own, main_run)
+        result["job"] = against_the_job(result["sets"], errors)
         save_json(rows, directory / "views.json")
         save_json(result, directory / "tables.json")
         text = markdown(result)

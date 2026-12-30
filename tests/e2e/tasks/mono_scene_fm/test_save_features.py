@@ -31,10 +31,9 @@ def test_invalid_save_arguments(args: list[str]) -> None:
     [
         (0, "", 1, 0),
         (2, "", 1, 0),
-        (1, "copy-features", 17, 1),
-        (1, "verify-features", 17, 2),
-        (1, "upload", 17, 3),
-        (1, "", 0, 3),
+        (1, "verify-features", 17, 1),
+        (1, "upload", 17, 2),
+        (1, "", 0, 2),
     ],
 )
 def test_save_features_job(
@@ -60,7 +59,6 @@ def test_save_features_job(
         path.write_text("#!/bin/bash\nset -eu\n" + script)
         path.chmod(0o700)
 
-    stub("hostname", "[[ $1 == -s ]] && echo node")
     stub("bsub", 'printf "%s\\n" "$@" > args\ncat > job')
     stub(
         "git",
@@ -105,7 +103,7 @@ if [[ -n $FAIL && $* == *"$FAIL"* ]]; then exit 17; fi""",
     assert run(ENTRY, "submit", VERSION).returncode == 0
     options = (tmp_path / "args").read_text().splitlines()
     assert options == [
-        *f"-q cpu -n 1 -m node -J save-{VERSION} -o".split(),
+        *f"-q cpu -n 1 -J save-{VERSION} -o".split(),
         f"{root}/save-{VERSION}.%J.log",
     ]
     assert shlex.split(plan.stdout.split("<<", 1)[0]) == ["bsub", *options]
@@ -127,7 +125,7 @@ if [[ -n $FAIL && $* == *"$FAIL"* ]]; then exit 17; fi""",
     env["REV"] = "2" * 40
     result = run(job)
     assert result.returncode == status, result.stderr
-    assert not list(tmp_path.glob("save-features.*"))
+    assert not list(tmp_path.rglob("save-features.*"))
     if not calls:
         assert f"found {count}" in result.stderr
         assert not (tmp_path / "calls").exists()
@@ -135,11 +133,13 @@ if [[ -n $FAIL && $* == *"$FAIL"* ]]; then exit 17; fi""",
     share = f"/hpc_share/worker/data/mono_scene_fm_features/{VERSION}"
     transfer = "-m src.tasks.mono_scene_fm.features.transfer --data /hpc_share/worker/data/4891-match001-v1"
     made = (tmp_path / "calls").read_text().splitlines()
-    assert made == [
-        f"{transfer} copy-features all /var/tmp/worker/mono_scene_fm_features/{VERSION} {share} {SHA}",
-        f"{transfer} verify-features {share} {SHA}",
-        f"{DRIVE} upload {share} outputs/mono_scene_fm/features/{VERSION}",
-    ][:calls]
+    assert (
+        made
+        == [
+            f"{transfer} verify-features {share} {SHA}",
+            f"{DRIVE} upload {share} outputs/mono_scene_fm/features/{VERSION}",
+        ][:calls]
+    )
 
 
 def test_the_drive_tool_knows_the_options(monkeypatch: pytest.MonkeyPatch) -> None:

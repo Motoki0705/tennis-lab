@@ -72,6 +72,7 @@ def test_the_trial_differs_from_the_run_in_these_values_alone():
     a, b = (s.cfg.model_dump() for s in (run, trial))
     assert {k for k in a if a[k] != b[k]} == {
         "name",
+        "draws_of",
         "updates",
         "warmup_updates",
         "checkpoint_every",
@@ -79,7 +80,9 @@ def test_the_trial_differs_from_the_run_in_these_values_alone():
     }
     assert run.cfg.total == 50_000 and run.archive is RcloneArtifactStore
     assert run.samplers[0] == trial.samplers[0]
-    with pytest.raises(ValueError, match="Expected e035-selfcorrect or"):
+    with pytest.raises(
+        ValueError, match="Expected e035-selfcorrect, e036-a, .*, e036-e, e035-smoke"
+    ):
         scope_of("e034-allmatch-video")
 
 

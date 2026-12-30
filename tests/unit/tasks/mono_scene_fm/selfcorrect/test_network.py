@@ -42,6 +42,10 @@ def geometry_of(net: SceneNetwork, draws: int = 1, players: int = 4) -> torch.Te
     return net.geometry(seen)
 
 
+def velocity(net: SceneNetwork, *args: object, **extra: object) -> Scene:
+    return net(*args, **extra).velocity
+
+
 def close(x: Scene, y: Scene, atol: float = 1e-5) -> bool:
     return all(torch.allclose(a, b, atol=atol) for a, b in zip(x, y, strict=True))
 
@@ -53,7 +57,9 @@ def test_a_new_network_predicts_zero_whatever_it_sees():
     state, s = state_of(2), torch.tensor([0.0, 0.6])
     drawn = net.drawn(video, video.features * 2)
     for extra in ({}, dict(geometry=geometry_of(net, 2), redrawn={1: drawn})):
-        assert not any(x.any() for x in net(state, s, video, DOUBLES, **extra))
+        assert not any(
+            x.any() for x in velocity(net, state, s, video, DOUBLES, **extra)
+        )
     # Every gate is closed, so a block hands on what it gets.
     layer, x = net.layers[1], torch.randn(2, FRAMES * 5 + 4, 16)
     phase, query = net._times(FRAMES, 5, 4)
@@ -68,9 +74,12 @@ def test_draws_of_a_batch_do_not_see_each_other(net):
     s = torch.tensor([0.0, 0.3, 0.9])
     geometry = geometry_of(net, 3)
     drawn = net.drawn(video, video.features.flip(0))
-    together = net(state, s, video, DOUBLES, geometry=geometry, redrawn={1: drawn})
+    together = velocity(
+        net, state, s, video, DOUBLES, geometry=geometry, redrawn={1: drawn}
+    )
     for i in range(3):
-        alone = net(
+        alone = velocity(
+            net,
             Scene(*(x[i : i + 1] for x in state)),
             s[i : i + 1],
             video,
@@ -83,10 +92,12 @@ def test_draws_of_a_batch_do_not_see_each_other(net):
 
 def test_every_kind_of_feedback_changes_its_draw(net):
     video, state, s = video_of(net), state_of(1), torch.tensor([0.4])
-    plain = net(state, s, video, DOUBLES)
-    seen = net(state, s, video, DOUBLES, geometry=geometry_of(net))
+    plain = velocity(net, state, s, video, DOUBLES)
+    seen = velocity(net, state, s, video, DOUBLES, geometry=geometry_of(net))
     drawn = net.drawn(video, video.features * 1.5)
-    both = net(state, s, video, DOUBLES, geometry=geometry_of(net), redrawn={0: drawn})
+    both = velocity(
+        net, state, s, video, DOUBLES, geometry=geometry_of(net), redrawn={0: drawn}
+    )
     assert not close(plain, seen) and not close(seen, both)
     # The drawing is read beside the original, also where it changed nothing.
     same = net.drawn(video, video.features)
@@ -123,9 +134,11 @@ def test_drawings_are_read_in_layers_2_4_and_6_only(net, monkeypatch):
 
     monkeypatch.setattr(module.Block, "look", look)
     video, state, s = video_of(net), state_of(2), torch.tensor([0.4, 0.5])
-    net(state, s, video, DOUBLES)
+    velocity(net, state, s, video, DOUBLES)
     assert calls == []
-    net(state, s, video, DOUBLES, redrawn={1: net.drawn(video, video.features)})
+    velocity(
+        net, state, s, video, DOUBLES, redrawn={1: net.drawn(video, video.features)}
+    )
     assert calls == [net.layers[i] for i in (1, 3, 5)]
 
 
@@ -151,7 +164,10 @@ def test_position_in_the_image_and_within_the_two_frames_matter(net):
     state, s = state_of(1), torch.tensor([0.4])
     video = video_of(net)
     mirrored = net.video(video.features.flip(2))  # the same cells at other places
-    assert not close(net(state, s, video, DOUBLES), net(state, s, mirrored, DOUBLES))
+    assert not close(
+        velocity(net, state, s, video, DOUBLES),
+        velocity(net, state, s, mirrored, DOUBLES),
+    )
     # The offset within a grid: first frame, second frame, and the last one alone.
     _, query = net._times(5, 5, 4)
     offset = net.offset
@@ -164,25 +180,27 @@ def test_position_in_the_image_and_within_the_two_frames_matter(net):
     [(SINGLES, 2), ((True, False, True, True), 3), (DOUBLES, 4)],
 )
 def test_two_three_and_four_players(net, slots, players):
-    out = net(state_of(2, players), torch.tensor([0.0, 0.5]), video_of(net), slots)
+    out = velocity(
+        net, state_of(2, players), torch.tensor([0.0, 0.5]), video_of(net), slots
+    )
     assert out.players.shape == (2, FRAMES, players, 135)
     assert out.static.shape == (2, players, 11) and out.ball.shape == (2, FRAMES, 3)
     with pytest.raises(ValueError, match="different clips"):
-        net(state_of(1, 1), torch.tensor([0.0]), video_of(net), slots)
+        velocity(net, state_of(1, 1), torch.tensor([0.0]), video_of(net), slots)
 
 
 def test_players_share_their_weights_and_differ_by_name(net):
     """Two players trade places, state and name: the prediction trades places too."""
     video, state, s = video_of(net), state_of(1, 2), torch.tensor([0.4])
-    out = net(state, s, video, (True, False, True, False))
+    out = velocity(net, state, s, video, (True, False, True, False))
     swap = [1, 0]
     traded = Scene(state.ball, state.players[:, :, swap], state.static[:, swap])
-    kept_names = net(traded, s, video, (True, False, True, False))
+    kept_names = velocity(net, traded, s, video, (True, False, True, False))
     assert not torch.allclose(kept_names.players[:, :, swap], out.players, atol=1e-4)
     with torch.no_grad():
         side = net.side.clone()
         net.side.copy_(side.flip(0))
-        renamed = net(traded, s, video, (True, False, True, False))
+        renamed = velocity(net, traded, s, video, (True, False, True, False))
         net.side.copy_(side)
     torch.testing.assert_close(
         renamed.players[:, :, swap], out.players, atol=1e-5, rtol=0
@@ -195,14 +213,20 @@ def test_dropout_and_stochastic_depth_only_when_asked(net):
     everything = ((1.0,) * 4,) * 6
     nothing = ((0.0,) * 4,) * 6
     assert net.training  # the mode of the module changes nothing here
-    assert close(net(state, s, video, DOUBLES), net(state, s, video, DOUBLES), 0)
-    a, b = (net(state, s, video, DOUBLES, kept=[everything]) for _ in range(2))
+    assert close(
+        velocity(net, state, s, video, DOUBLES),
+        velocity(net, state, s, video, DOUBLES),
+        0,
+    )
+    a, b = (
+        velocity(net, state, s, video, DOUBLES, kept=[everything]) for _ in range(2)
+    )
     assert not close(a, b)
     # Without any residual the output does not depend on the video.
     other = video_of(net, seed=9)
     assert close(
-        net(state, s, video, DOUBLES, kept=[nothing]),
-        net(state, s, other, DOUBLES, kept=[nothing]),
+        velocity(net, state, s, video, DOUBLES, kept=[nothing]),
+        velocity(net, state, s, other, DOUBLES, kept=[nothing]),
         0,
     )
 
@@ -210,7 +234,8 @@ def test_dropout_and_stochastic_depth_only_when_asked(net):
 def test_a_residual_that_is_left_out_leaves_no_gradient_behind_the_drawing(net):
     video, state, s = video_of(net), state_of(1), torch.tensor([0.4])
     kept = [[1.0, 0.0, 1.0, 1.0]] * 6
-    out = net(
+    out = velocity(
+        net,
         state,
         s,
         video,
@@ -227,7 +252,7 @@ def test_a_residual_that_is_left_out_leaves_no_gradient_behind_the_drawing(net):
 
 def test_the_empty_frame_after_an_odd_clip_leaves_finite_gradients(net):
     video, state = video_of(net), state_of(1)
-    out = net(state, torch.tensor([0.2]), video, DOUBLES)
+    out = velocity(net, state, torch.tensor([0.2]), video, DOUBLES)
     assert all(x.isfinite().all() for x in out)
     total = sum(x.square().sum() for x in out)
     net.zero_grad()

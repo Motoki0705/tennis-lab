@@ -18,7 +18,7 @@ from src.tennis_scene.analytics.ingest.input_files import file_sha256
 
 from ..configuration.flow import FlowConfig
 from ..features.inputs import Row
-from ..features.paths import feature_directory
+from ..features.paths import shared_feature_directory
 from ..training.data import Dataset, VerifiedDataset, VerifiedExample
 from ..training.features import Stream
 from ..web.data import feature_identity, same_backbone
@@ -78,11 +78,13 @@ def verify_meiji(
     source = MeijiInputs(root / "inputs")
     stream = Stream(
         source,
-        feature_directory(FEATURES),
+        shared_feature_directory(FEATURES),
         spec.model_copy(update=dict(version=FEATURES)),
         smoke=False,
     )
-    same_backbone(stream.identity, feature_identity(feature_directory(spec.version)))
+    same_backbone(
+        stream.identity, feature_identity(shared_feature_directory(spec.version))
+    )
 
     def digest(name: str) -> str:
         return str(file_sha256(root / name / "manifest.json"))

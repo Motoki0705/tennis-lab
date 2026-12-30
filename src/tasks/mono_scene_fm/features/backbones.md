@@ -25,10 +25,9 @@ BF16 本体の十進 GB。最大は `clip_035` の **1 視点**（1,056 枚）�
 - 手元 CPU 1 スレッド、温かいファイルキャッシュで 176 MB の DINOv3 相当を 5 回読み、中央値は
   mmap 開始 0.44 ms、全要素のコピー 104 ms（1.69 GB/s）、SHA-256 を含めて 234 ms（0.75 GB/s）。
   サーバーでは標準出力の `verify_gb_per_s` で SHA とヘッダー検査の速度を確認する。
-- XFS の空きを毎回確認する。まず Qwen4 の控えを検証し、4B、27B と順に抽出・学習する。
+- `/hpc_share` の空きを毎回確認する。まず Qwen4 の控えを検証し、4B、27B と順に抽出・学習する。
   E005 は 3 種の 32 例（計 199.88 GB）を測り、既存 Qwen4 も同じ probe で比較する。
-  その後は選外の部分版、学習済みの版の順に、控えが照合済みのものだけリードがローカルから退避できる。
-  上位 2 つを 1 版ずつ完成させる。前回の空き 586 GB なら DA3 の全例は単独で扱う。
+  上位 2 つを 1 版ずつ完成させる。
   DINOv3 と V-JEPA の連結を行う場合は 370.58 GB。DA3 との連結には格子の調整が必要。
 
 ## A100 での実行
@@ -109,7 +108,7 @@ bash "$s/submit.sh" submit e026 vjepa   # 再開は末尾に前回の run ID
 ```
 
 重み・分割・実行環境などの識別情報が試合の版と違えば、最初の1本の前に停止する（commit の違いは許す）。
-学習時にも同じ照合をする。試合の版がローカル XFS に必要。Drive への控えは対象外なので、消えたら抽出し直す。
+学習時にも同じ照合をする。試合の版も同じ場所に必要。Drive への控えは対象外なので、消えたら抽出し直す。
 
 ## smoke の読み方
 
@@ -132,30 +131,13 @@ bash "$s/submit.sh" submit e026 vjepa   # 再開は末尾に前回の run ID
 
 ## 保存、控え、復元
 
-例ごとに `features.safetensors`、`meta.json`、`meta.sha256` をローカル XFS に排他的に公開する。
+例ごとに `features.safetensors`、`meta.json`、`meta.sha256` を `/hpc_share` に排他的に公開する。
 読み込みを 1 例先行し、直前の保存と検証を別スレッドで行う。版、入力、SHA、shape が異なれば停止する。
-`/var/tmp` は 30 日間利用がないと消えうるため、GPU 解放後に同じホストから正本を `/hpc_share` に移し、
-全例確定後は [Drive 回収](README.md#特徴を回収する) と照合を終えてから本番学習に進む。
+`/hpc_share`（NFS）は、既にある名前を上書きしない改名（`renameat2`）に対応していない。そこで、ファイルは排他的リンクで、ディレクトリは
+普通の改名（中身のあるディレクトリは置き換えない）で名前を付ける（[publish](../generate_dataset/dataset.py) の `shared`）。
 
-```bash
-# 抽出ホストの CPU ジョブ。stage と digest は該当 run の summary.json に合わせる
-version=m001-dinov3-l-v1
-stage=subset  # subset と extremes は version_sha256、all は manifest_sha256
-data="/hpc_share/$USER/data/4891-match001-v1"
-xfs=$(python -m src.tasks.mono_scene_fm.features.paths "$version")
-share="/hpc_share/$USER/data/mono_scene_fm_features/$version"
-transfer=(python -m src.tasks.mono_scene_fm.features.transfer --data "$data")
-"${transfer[@]}" copy-features "$stage" "$xfs" "$share" "$digest"
-# all 確定後。Drive 配列は Qwen4 の手順を参照
-if [[ $stage == all ]]; then
-    "${transfer[@]}" verify-features "$share" "$digest"
-    "${drive[@]}" upload "$share" "data/mono_scene_fm_features/$version"
-fi
-```
-
-復元は `copy-features` の `"$xfs" "$share"` を逆順にする。部分版は同じ段階の指定で転送する。
-コピーは既存ファイルを照合し、未作成ファイルだけを一時ファイルから排他的リンクで追加する。
-全件 manifest は最後に置く。NFS への抽出先切替や自動削除は行わない。
+全例の確定後は [Drive への控え](README.md#特徴を回収する)と照合を終えてから本番学習に進む。
+復元は、Drive から同じ場所に `download` し、`features.transfer verify-features` で全例を照合する。
 
 ## ローカル RTX 5060 Ti で 4B のみ確認する
 

@@ -10,10 +10,15 @@ import pytest
 import torch
 
 from src.tasks.mono_scene_fm.models.state import Scene
-from src.tasks.mono_scene_fm.selfcorrect import job, score
+from src.tasks.mono_scene_fm.selfcorrect import estimates, job, pictures, score
 from src.tasks.mono_scene_fm.selfcorrect.config import load
 from src.tasks.mono_scene_fm.selfcorrect.network import SceneNetwork
-from src.tasks.mono_scene_fm.selfcorrect.score import REGISTERED, Sampler, generate
+from src.tasks.mono_scene_fm.selfcorrect.score import (
+    GEOMETRY_ONLY,
+    REGISTERED,
+    Sampler,
+    generate,
+)
 from src.tasks.mono_scene_fm.training.disk import SharedDisk
 from tests.support.tasks.mono_scene_fm.no_gpu import GPU, pretended_gpu
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
@@ -99,7 +104,13 @@ def server(monkeypatch):
     monkeypatch.setenv("USER", "someone")
 
 
-def test_every_part_of_the_generation_is_on_the_gpu(server, monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    "samplers",
+    [(REGISTERED, Sampler(8, "middle"), Sampler(1, "every-4")), (GEOMETRY_ONLY,)],
+)
+def test_every_part_of_the_generation_is_on_the_gpu(
+    samplers, server, monkeypatch, tmp_path
+):
     scenes = []
 
     def arrays(scene):
@@ -114,9 +125,13 @@ def test_every_part_of_the_generation_is_on_the_gpu(server, monkeypatch, tmp_pat
         arrays(scene)
         return dict.fromkeys(score.SHOWN, 1.0)
 
+    def save(path, steps, end, slots):
+        for scene in (*steps, end):
+            arrays(scene)
+
+    monkeypatch.setattr(score.estimates, "save", save)
     monkeypatch.setattr(Scene, "arrays", arrays)
     monkeypatch.setattr(score, "shown", shown)
-    samplers = (REGISTERED, Sampler(8, "middle"), Sampler(1, "every-4"))
     with pretended_gpu():
         parts = job.open_parts(dict(frames=dict(version="v")), GPU, SharedDisk())
         with torch.device(GPU):
@@ -124,13 +139,83 @@ def test_every_part_of_the_generation_is_on_the_gpu(server, monkeypatch, tmp_pat
         views = [view("clip_000", 88, DOUBLES), view("clip_001", 65, SINGLES)]
         stats = statistics_of(views[0]).to(GPU)
         found = generate(
-            network, stats, dict(val=views), parts, lambda _: None, tmp_path, samplers
+            network,
+            stats,
+            dict(val=views),
+            parts,
+            lambda _: None,
+            tmp_path,
+            samplers,
+            tmp_path / "seen",
         )
     assert {name: part["val"]["views"] for name, part in found.items()} == {
         s.name: 2 for s in samplers
     }
-    # The end of every sampler, and every step of the registered one: twice, for 2 views.
-    assert len(scenes) == 2 * (2 * len(samplers) + REGISTERED.steps)
+    # The end of every sampler, and every step of the first one: twice, for 2 views. The
+    # estimates that stay have the end as well.
+    assert len(scenes) == 2 * (2 * len(samplers) + 2 * REGISTERED.steps + 1)
+
+
+def test_the_drawn_estimates_are_drawn_again_on_the_gpu(server, monkeypatch, tmp_path):
+    movies = []
+
+    def write(frames, path, crf):
+        movies.append((path, len(frames)))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
+    monkeypatch.setattr(pictures, "save_video_rgb", write)
+
+    views = [view("clip_000", 88, DOUBLES), view("clip_001", 65, SINGLES)]
+    (tmp_path / "seen/val").mkdir(parents=True)
+    for e in views:
+        scene = e.target()
+        path = tmp_path / f"seen/val/{e.name}.npz"
+        estimates.save(path, [scene] * 16, scene, e.player_slots)
+    with pretended_gpu():
+        parts = job.open_parts(dict(frames=dict(version="v")), GPU, SharedDisk())
+        real = job.frames_only(GPU)
+
+        def draw(*arguments):
+            drawn = real(*arguments)
+            assert drawn.device == GPU and drawn.shape[1:] == (448, 768, 3)
+            # No tensor gives its numbers to numpy here.
+            on_the_cpu = SimpleNamespace(numpy=lambda: range(len(drawn)))
+            return SimpleNamespace(cpu=lambda: on_the_cpu)
+
+        found = pictures.draw_again(
+            dict(val=views),
+            parts,
+            draw,
+            GPU,
+            tmp_path / "seen",
+            tmp_path / "movies",
+        )
+    assert [v["frames"] for v in found.values()] == [88, 65]
+    assert [frames for _, frames in movies] == [88] * 3 + [65] * 3
+    names = [{path.name for path, _ in own} for own in (movies[:3], movies[3:])]
+    assert names == [{f"step-{k:02d}.mp4" for k in (4, 8, 12)}] * 2
+
+
+def test_a_condition_without_drawings_loads_neither_encoder_nor_renderer(
+    server, monkeypatch
+):
+    for owner, name in (
+        (job, "Bodies"),
+        (job.encoders, "load"),
+        (job.raster, "CudaRasterizer"),
+    ):
+        monkeypatch.setattr(owner, name, lambda *_: pytest.fail("loaded"))
+    identity = dict(frames=dict(version="v"))
+    parts = job.open_parts(identity, CPU, SharedDisk(), False)
+    assert isinstance(parts.fk, Sticks) and parts.film([]).rows == []
+    nothing = torch.empty(0)
+    with pytest.raises(RuntimeError, match="draws no estimate"):
+        parts.encode(nothing)
+    with pytest.raises(RuntimeError, match="draws no estimate"):
+        parts.redraw(None, None, nothing, DOUBLES)
+    with pytest.raises(ValueError, match="not those of the dataset"):
+        job.open_parts(dict(frames=dict(version="w")), CPU, SharedDisk(), False)
 
 
 def test_the_pretended_gpu_refuses_what_a_real_one_does():

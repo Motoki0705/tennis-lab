@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# E035: train [--resume RUN_ID], evaluate RUN_ID, or smoke. See selfcorrect/job.py.
+# E035 and E036: train NAME [--resume RUN_ID], evaluate NAME RUN_ID main|all, evaluate
+# NAME RUN_ID geometry --beside RUN_ID, or smoke. See selfcorrect/job.py.
 set -euo pipefail
 umask 077
 : "${LSB_JOBID:?}" "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}"

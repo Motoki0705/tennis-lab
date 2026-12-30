@@ -47,4 +47,5 @@ A100 には training queue がないため、`scripts/meiji_ia.py submit` で投
 - `meiji_ia.py` の gpu キューのジョブの外で指定すると、何も始めずに停止します。
 - 段の期限、プロセス数（`--gpu-processes`）、失敗の記録、完了した段の再利用は、training queue を使う場合と同じです。段の出力はジョブのログに入ります。
 - ジョブが途中で終わったら、同じコマンドをもう一度投入します。完了していない GPU の段は、最初からやり直します。
-- 出力先は `/var/tmp` に置きます。`/hpc_share` は、途中の成果物を入れ替えるときに使う `renameat2` に対応していません。
+- 出力先は `/hpc_share/$USER` の下に置きます。`/var/tmp` と `/tmp` には置きません（[サーバーの決まり](../../../.agents/skills/tennis-meiji-ia/SKILL.md#守ること)）。
+  `/hpc_share` の上で最後まで構築できるかは、まだ確かめていません（これまでの手順は `/var/tmp` を使っていました）。最初は短い試合で試します。

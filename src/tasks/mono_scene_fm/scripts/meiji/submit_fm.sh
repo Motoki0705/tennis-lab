@@ -6,6 +6,7 @@ usage() {
     echo 'usage: bash submit_fm.sh plan|submit s3|s3time|s4|train|evaluate|visualize|probe FEATURES TEACHER CONFIG [RUN_ID [CLIP-CAMERA ...]]
        bash submit_fm.sh plan|submit train-group|time-group TEACHER PARALLEL --feature-placement gpu|pinned|host NAME[@RUN_ID] ...
        bash submit_fm.sh plan|submit evaluate-group TEACHER PARALLEL [--web-val] [--meiji-val] NAME@RUN_ID ...
+       PARALLEL is 1 with host and with evaluate-group: their processes read for themselves
        allmatch-v1 only, before NAME: --read-limit MB_PER_SECOND from the shared disk (150)' >&2
     exit 2
 }
@@ -41,6 +42,8 @@ elif [[ $1 == *-group ]]; then
         names=("${names[@]:2}")
     fi
     [[ ${#names[@]} -ge 1 ]] || usage
+    # The limit of training/disk.py holds for one process.
+    [[ $placement != host || $3 == 1 ]] || usage
     # The producer needs a CUDA context for IPC or host registration.
     if [[ $3 != 1 || $placement != host ]]; then gpu_mode=(--gpu-mode shared); fi
     if [[ $placement == gpu ]]; then expandable=False; fi

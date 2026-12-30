@@ -21,6 +21,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import torch
@@ -89,8 +90,8 @@ NOTES = dict(
         "近い並びがクリップの途中で替わった回数（2人分で数える）は names にある。"
     ),
     contacts=(
-        "打点・バウンドの出どころは、match_001 が人の確認を経た注釈、match_006 の前半が球の3Dからの計算、"
-        "追加の14クリップが AI の注釈。集合の間で比べない。"
+        "打点・バウンドの出どころは、match_001 と match_006 の追加の14クリップが AI の注釈、match_006 の"
+        "前半が球の3Dからの計算。どれも、人が時刻を確かめた記録はない。集合の間で比べない。"
     ),
     rallies=(
         "区間は、クリップごとに視点を平均し、クリップを1万回再抽出した平均の 2.5〜97.5%。学習 seed や"
@@ -118,9 +119,13 @@ class Run:
         return path
 
 
+class ContactTimes(Protocol):
+    def arrays(self, clip: str) -> Arrays: ...
+
+
 # The stages of a run for one view. Its predictions are fixed before the labels are read.
 Fixed = tuple[Run, dict[str, Motion]]
-More = Callable[[Example, Motion, Motion], Metrics]
+More = Callable[[Example, Motion, Motion], tuple[Metrics, Row]]
 
 
 class References:
@@ -357,11 +362,12 @@ def score_view(
     row: Row,
     fixed: Sequence[Fixed],
     data: AllMatch,
-    contacts: Contacts,
+    contacts: ContactTimes,
     body: Body,
     more: More | None = None,
 ) -> tuple[list[Row], Row]:
-    """``more`` adds measures. It gets the prediction in the order of the teacher."""
+    """``more`` adds measures, and what else to keep of the view. It gets the prediction
+    in the order of the teacher."""
     if row["split"] != "val":
         raise ValueError("Only views that train nothing are scored")
     table = data.source.read(row)
@@ -374,7 +380,9 @@ def score_view(
             found = measure(e, truth, motion, groups=True)
             ordered = motion.ordered(found["order"])
             if more is not None:
-                found["metrics"] |= more(e, truth, ordered)
+                measures, kept = more(e, truth, ordered)
+                found["metrics"] |= measures
+                found |= kept
             rows.append(
                 dict(
                     teacher_sha256=data.teacher.sha256,

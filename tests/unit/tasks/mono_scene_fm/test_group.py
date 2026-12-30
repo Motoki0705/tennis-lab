@@ -609,7 +609,9 @@ def test_mixed_group_shares_pose_and_skips_visual_files_for_m(monkeypatch):
     monkeypatch.setattr(placement, "verify_dataset", verify)
     monkeypatch.setattr(placement, "VideoInputs", Mock())
     monkeypatch.setattr(placement, "resident_storage", grids)
-    monkeypatch.setattr(placement, "feature_directory", Mock(return_value=Path("q4")))
+    monkeypatch.setattr(
+        placement, "shared_feature_directory", Mock(return_value=Path("q4"))
+    )
     monkeypatch.setattr(flow, "gpu_device", lambda: torch.device("cpu"))
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda device: (4096, 8192))
     _, items = placement.prepare_group(
@@ -664,7 +666,7 @@ def test_pinned_only_charges_visual_runs_in_a_mixed_group(monkeypatch):
     allocate = Mock(return_value=nullcontext((Mock(elements=123), 0.1)))
     budget = Mock(return_value={"shared_bytes": 4096})
     verify = Mock(side_effect=[skeleton, visual])
-    monkeypatch.setattr(placement, "feature_directory", directory)
+    monkeypatch.setattr(placement, "shared_feature_directory", directory)
     monkeypatch.setattr(placement, "VideoInputs", Mock())
     monkeypatch.setattr(placement, "verify_dataset", verify)
     monkeypatch.setattr(placement, "share_train", allocate)
@@ -814,7 +816,7 @@ def test_the_job_asks_for_the_memory_that_pinned_features_may_use() -> None:
         return done.stdout
 
     name = "e031-vjepa-meiji-a"
-    where = ("match001-v1", "3", "--feature-placement")
+    where = ("match001-v1", "1", "--feature-placement")
     for stage, minutes in (("train-group", 600), ("time-group", 45)):
         found = plan(stage, *where, "pinned", name)
         assert f"--mem 256G --wall-minutes {minutes} " in found

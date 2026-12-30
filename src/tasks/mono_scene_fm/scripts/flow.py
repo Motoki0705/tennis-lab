@@ -41,7 +41,7 @@ from ..evaluation.probe import probe
 from ..evaluation.report import evaluate
 from ..evaluation.web import evaluate_web
 from ..features.inputs import Row, VideoInputs
-from ..features.paths import feature_directory
+from ..features.paths import shared_feature_directory
 from ..inference.euler import generate
 from ..models.feedback import clipped_ray_centres, clipped_ray_points
 from ..multiview.data import load_meiji, mix_meiji
@@ -220,11 +220,11 @@ def _run(
         if smoke or timing:
             parser.error("Use a production stage for experiments")
         cfg = experiments()[args.config]
-        directories = tuple(feature_directory(f.version) for f in cfg.features)
+        directories = tuple(shared_feature_directory(f.version) for f in cfg.features)
     else:
         raw = (CONFIGS / f"{args.config}.json").read_bytes()
         cfg = timing_config(raw) if timing else FlowConfig.model_validate_json(raw)
-        directories = (feature_directory(args.features),)
+        directories = (shared_feature_directory(args.features),)
     if smoke != (cfg.purpose == "smoke"):
         raise ValueError("Incompatible config purpose")
     device = gpu_device()

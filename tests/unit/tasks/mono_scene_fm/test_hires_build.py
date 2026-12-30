@@ -141,7 +141,7 @@ def test_pinned_training_and_host_evaluation_use_the_same_dp(
     monkeypatch.setattr(flow, "gpu_device", lambda: torch.device("cpu"))
     monkeypatch.setattr(placement, "VideoInputs", lambda _: inputs)
     monkeypatch.setattr(placement, "verify_dataset", verify)
-    monkeypatch.setattr(placement, "feature_directory", lambda _: tmp_path)
+    monkeypatch.setattr(placement, "shared_feature_directory", lambda _: tmp_path)
     monkeypatch.setattr(placement, "budget", lambda *_: {})
     monkeypatch.setattr(placement, "share_train", lambda *_: nullcontext((region, 0.0)))
     monkeypatch.setattr(placement, "register", lambda *_: nullcontext(0.0))

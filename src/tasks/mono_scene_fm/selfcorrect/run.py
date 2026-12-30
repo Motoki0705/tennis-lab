@@ -3,12 +3,16 @@
 A restart writes to a fresh run. It takes up the weights, both optimizers, the averages
 and the random numbers where the checkpoint left them, and the rest follows from the
 configuration and the number of the update.
+
+Conditions with the same updates may train side by side: each of them ends as it would
+alone, and what they need is read once.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
@@ -27,12 +31,13 @@ from ..training.data import Dataset, Example, statistics
 from ..training.disk import reading
 from ..training.ending import Outlook
 from ..training.runner import numbers, same_statistics
-from ..training.saving import LAST, save_checkpoint, send, send_or_warn
-from .config import Config
+from ..training.saving import LAST, LOG, Saver, send
+from .config import Config, leading
+from .contacts import EventTable
 from .network import SceneNetwork
 from .objective import Redraw, described, losses
 from .order import Step, steps
-from .schedule import Draw, draws
+from .schedule import Draw, draws, under
 from .supply import Film, OpenFilm, Order, supply
 from .updater import Updater
 
@@ -47,6 +52,7 @@ class Parts:
     redraw: Redraw
     film: OpenFilm
     encode: Callable[[Tensor], Tensor]  # what ``redraw`` does with the drawn frames
+    events: EventTable | None = None  # for the conditions that learn the contacts
 
 
 def dropout_state(device: torch.device) -> Tensor:
@@ -66,7 +72,7 @@ def read(path: Path, cfg: Config, identity: Row, device: torch.device) -> Row:
     """A checkpoint of this configuration and these data, on the CPU."""
     saved: Row = torch.load(path, map_location="cpu", weights_only=True)
     expected = dict(
-        config=cfg.model_dump(mode="json"),
+        config=cfg.record(),
         dataset=identity,
         torch=str(torch.__version__),
         device=device.type,
@@ -94,12 +100,18 @@ def saved_statistics(saved: Row) -> Statistics:
 
 
 def finished(
-    path: Path, cfg: Config, identity: Row, device: torch.device, decay: float
+    path: Path,
+    cfg: Config,
+    identity: Row,
+    device: torch.device,
+    decay: float,
+    updates: int | None = None,
 ) -> tuple[SceneNetwork, Statistics, Row]:
-    """The averaged network of a run that has made all of its updates."""
+    """The averaged network of a run that has made all of its updates, or ``updates``."""
     saved = read(path, cfg, identity, device)
-    if saved["step"] != cfg.total:
-        raise ValueError(f"Update {saved['step']} of {cfg.total}: not finished")
+    expected = updates or cfg.total
+    if saved["step"] != expected:
+        raise ValueError(f"Update {saved['step']}, not {expected}: not finished")
     network = SceneNetwork(cfg)
     network.load_state_dict(saved["averages"][str(decay)], strict=True)
     network.to(device).requires_grad_(False)
@@ -109,182 +121,267 @@ def finished(
 def watched(cfg: Config, name: str) -> list[Draw]:
     """The same times at every validation. Without a drawing no frames are read."""
     return [
-        d._replace(kind="projected") if d.kind == "redrawn" else d
+        d if d.kind == "alone" else d._replace(kind="projected")
         for d in draws(cfg, f"validation:{name}")
     ]
 
 
+class Learner:
+    """A network in training, with all that its updates change.
+
+    Dropout draws from the one generator of the process. The networks that train side by
+    side use it in turns, and each goes on where its own last turn has ended.
+    """
+
+    def __init__(self, cfg: Config, data: Dataset, device: torch.device, parts: Parts):
+        """Everything that the seed of the run fixes before its first update."""
+        torch.manual_seed(cfg.seed)
+        self.stats = data.stats or statistics(data.train)
+        network = SceneNetwork(cfg).to(device)
+        rng = torch.Generator(device=device).manual_seed(cfg.seed)
+        self.updater = Updater(
+            network,
+            parts.fk.to(device),
+            self.stats.to(device),
+            rng,
+            parts.redraw,
+            parts.events,
+        )
+        self.cfg, self.device = cfg, device
+        self.dropout = dropout_state(device)
+        self.pictures = 0  # updates that changed the weights behind a drawing
+
+    @contextmanager
+    def turn(self) -> Iterator[Updater]:
+        set_dropout_state(self.dropout, self.device)
+        yield self.updater
+        self.dropout = dropout_state(self.device)
+
+    def go_on(self, saved: Row) -> None:
+        if not same_statistics(saved_statistics(saved), self.stats):
+            raise ValueError("The checkpoint and the dataset have different statistics")
+        updater = self.updater
+        updater.network.load_state_dict(saved["model"], strict=True)
+        updater.optimizer.load_state_dict(saved["optimizer"])
+        updater.averages.load_state_dict(saved["averages"])
+        updater.rng.set_state(saved["rng"])
+        updater.done = saved["step"]
+        self.dropout = saved["dropout_rng"]
+        self.pictures = saved["updates_with_drawing"]
+
+    def state(self) -> Row:
+        updater = self.updater
+        return dict(
+            step=updater.done,
+            model=updater.network.state_dict(),
+            optimizer=updater.optimizer.state_dict(),
+            averages=updater.averages.state_dict(),
+            rng=updater.rng.get_state(),
+            dropout_rng=self.dropout,
+            mean=tuple(x.cpu() for x in self.stats.mean),
+            std=tuple(x.cpu() for x in self.stats.std),
+            updates_with_drawing=self.pictures,
+        )
+
+
 def monitor(
-    network: SceneNetwork,
-    stats: Statistics,
-    examples: Iterable[Example],
-    device: torch.device,
-    parts: Parts,
-) -> dict[str, float]:
+    learners: Sequence[Learner], examples: Iterable[Example]
+) -> list[dict[str, float]]:
     """The losses of the live weights, at fixed times and noise. Chooses nothing."""
-    rng = torch.Generator(device=device).manual_seed(network.cfg.seed)
-    rows = []
+    found: list[list[dict[str, Tensor]]] = [[] for _ in learners]
+    generators = [
+        torch.Generator(device=x.device).manual_seed(x.cfg.seed) for x in learners
+    ]
     with torch.no_grad():
         for example in examples:
-            found = losses(
-                network,
-                parts.fk,
-                example.loaded(),
-                stats,
-                watched(network.cfg, example.name),
-                rng,
-                parts.redraw,
-                None,
-                regularized=False,
+            loaded = example.loaded()
+            for learner, rng, rows in zip(learners, generators, found, strict=True):
+                with learner.turn() as updater:
+                    result = losses(
+                        updater.network,
+                        updater.fk,
+                        loaded,
+                        updater.stats,
+                        watched(learner.cfg, example.name),
+                        rng,
+                        updater.redraw,
+                        None,
+                        None if updater.events is None else updater.events.of(example),
+                        regularized=False,
+                    )
+                rows.append(described(result))
+    means = []
+    for rows in found:
+        # A view may have drawn four times without feedback, and then has no second loss.
+        names = sorted({key for row in rows for key in row})
+        means.append(
+            numbers(
+                {n: torch.stack([r[n] for r in rows if n in r]).mean() for n in names}
             )
-            rows.append(described(found))
-    # A view may have drawn four times without feedback, and then has no second loss.
-    names = sorted({key for row in rows for key in row})
-    means = {n: torch.stack([r[n] for r in rows if n in r]).mean() for n in names}
-    result: dict[str, float] = numbers(means)
-    return result
+        )
+    return means
 
 
-def updates(updater: Updater, data: Dataset, order: Order, film: Film) -> Iterator[Row]:
-    for item in supply(data, order, film, updater.rng.device):
-        if item.step.done != updater.done:
-            raise RuntimeError(f"Update {updater.done + 1} got that of {item.step}")
+def updates(
+    learners: Sequence[Learner], data: Dataset, order: Order, film: Film
+) -> Iterator[list[Row]]:
+    """Every update by each of ``learners`` in turn, from one read of its view. ``order``
+    is that of the first one, see ``leading``. The row of each has the whole wait."""
+    for item in supply(data, order, film, learners[0].device):
         frames = item.frames
 
         def picture(frames: Tensor | None = frames) -> Tensor:
             assert frames is not None
             return frames
 
-        row = updater.step(item.example, picture, plan=item.step.draws)
         waited = sum(item.row[key] for key in WAITS)
-        yield row | item.row | dict(seconds=row["seconds"] + waited)
+        rows = []
+        for learner in learners:
+            with learner.turn() as updater:
+                if item.step.done != updater.done:
+                    raise RuntimeError(
+                        f"Update {updater.done + 1} got that of {item.step}"
+                    )
+                plan = under(learner.cfg, item.step.draws)
+                row = updater.step(item.example, picture, plan=plan)
+            # They need not wait on the GPU while others make their update.
+            updater.optimizer.zero_grad()
+            learner.pictures += row["redrawn"]
+            row["updates_with_drawing"] = learner.pictures
+            rows.append(row | item.row | dict(seconds=row["seconds"] + waited))
+        yield rows
 
 
-def begin(
-    cfg: Config, data: Dataset, device: torch.device, parts: Parts
-) -> tuple[Updater, Statistics]:
-    """Everything that the seed of the run fixes before its first update."""
-    torch.manual_seed(cfg.seed)
-    stats = data.stats or statistics(data.train)
-    network = SceneNetwork(cfg).to(device)
-    rng = torch.Generator(device=device).manual_seed(cfg.seed)
-    fk = parts.fk.to(device)
-    return Updater(network, fk, stats.to(device), rng, parts.redraw), stats
+@dataclass(frozen=True)
+class Condition:
+    """One of the trainings of a process. Most often it is the only one."""
+
+    cfg: Config
+    parts: Parts
+    place: str = ""  # the directory of its files among the outputs
+    resume: Path | None = None
 
 
-def go_on(updater: Updater, saved: Row) -> None:
-    device = updater.rng.device
-    updater.network.load_state_dict(saved["model"], strict=True)
-    updater.optimizer.load_state_dict(saved["optimizer"])
-    updater.averages.load_state_dict(saved["averages"])
-    updater.rng.set_state(saved["rng"])
-    set_dropout_state(saved["dropout_rng"], device)
-    updater.done = saved["step"]
+def ready(
+    conditions: Sequence[Condition], data: Dataset, commit: str, device: torch.device
+) -> list[Learner]:
+    """At their first update, or all at the one after their checkpoints."""
+    learners = []
+    for c in conditions:
+        learner = Learner(c.cfg, data, device, c.parts)
+        if c.resume is not None:
+            learner.go_on(resumable(c.resume, c.cfg, data.identity, commit, device))
+        learners.append(learner)
+    require_same_update([(x.cfg, x.updater.done) for x in learners])
+    return learners
+
+
+def require_same_update(found: Sequence[tuple[Config, int]]) -> None:
+    if len({done for _, done in found}) != 1:
+        text = ", ".join(f"{cfg.name} after {done}" for cfg, done in found)
+        raise ValueError(f"They go on together or not at all: {text} updates")
 
 
 def train(
-    cfg: Config,
+    conditions: Sequence[Condition],
     data: Dataset,
     store: ArtifactStore,
     commit: str,
     device: torch.device,
-    resume: Path | None = None,
-    *,
-    parts: Parts,
-) -> Row:
+    saving: Callable[..., Saver] = Saver,
+) -> list[Row]:
+    """Each of ``conditions`` as if it were alone, bit for bit, and with files of its own.
+
+    They share what is read for an update, and the wait for it. Only the check before the
+    training has another way of ``saving``.
+    """
     if not data.train or not data.val or len(data.train) % 2:
         raise ValueError("Expected the views, the mirrored ones and a validation")
     count = len(data.train) // 2
-    root = store.local_root
-    (root / LAST.parent).mkdir(parents=True, exist_ok=False)
-    updater, stats = begin(cfg, data, device, parts)
-    pictures = 0  # updates that changed the weights behind a drawing
-    if resume is not None:
-        saved = resumable(resume, cfg, data.identity, commit, device)
-        if not same_statistics(saved_statistics(saved), stats):
-            raise ValueError("The checkpoint and the dataset have different statistics")
-        go_on(updater, saved)
-        pictures = saved["updates_with_drawing"]
-        del saved
-    start = updater.done
-    provenance = dict(
-        config=cfg.model_dump(mode="json"),
-        commit=commit,
-        dataset=data.identity,
-        torch=str(torch.__version__),
-        device=device.type,
-    )
-    progress = None if data.staging is None else data.staging.disk.progress
-    send(
-        store,
-        [save_json(dict(**provenance, start=start), root / "config.json")],
-        progress,
-    )
-    log = root / "logs/version_0/metrics.jsonl"
+    cfg = leading([c.cfg for c in conditions])
+    roots = [store.local_root / c.place for c in conditions]
+    for root in roots:
+        (root / LAST.parent).mkdir(parents=True, exist_ok=False)
+    learners = ready(conditions, data, commit, device)
+    start = learners[0].updater.done
+
+    def provenance(learner: Learner) -> Row:
+        return dict(
+            config=learner.cfg.record(),
+            commit=commit,
+            dataset=data.identity,
+            torch=str(torch.__version__),
+            device=device.type,
+        )
+
+    def beside(learner: Learner) -> list[str]:
+        return [other.cfg.name for other in learners if other is not learner]
+
+    disk = None if data.staging is None else data.staging.disk
+    settings = [
+        save_json(
+            dict(**provenance(learner), start=start, beside=beside(learner)),
+            root / "config.json",
+        )
+        for learner, root in zip(learners, roots, strict=True)
+    ]
+    send(store, settings, None if disk is None else disk.progress)
+    saver = saving(store, roots, cfg.checkpoint_every, disk)
 
     def order() -> Iterator[Step]:
         return islice(steps(cfg, count, start), cfg.total - start)
 
-    film = parts.film([e.row for e in data.train[:count]])
+    film = conditions[0].parts.film([e.row for e in data.train[:count]])
     totals = dict.fromkeys(("feature_bytes", *WAITS), 0.0)
     from_disk: list[Row] = []
-    unsent: list[Row] = []
     outlook = None if data.ends is None else Outlook(start, cfg.total, data.ends)
-    for row in updates(updater, data, order, film):
-        step, last = row["step"], row["step"] == cfg.total
-        pictures += row["redrawn"]
-        row["updates_with_drawing"] = pictures
-        for key in totals:
-            totals[key] += row[key]
-        if "disk_bytes" in row:
-            from_disk.append({k: v for k, v in row.items() if k.startswith("disk_")})
-        validate = step % cfg.validate_every == 0 or last
-        save = step % cfg.checkpoint_every == 0 or last
-        if validate:
-            row["val"] = monitor(
-                updater.network, updater.stats, data.val, device, parts
-            )
-        if unsent and unsent[-1]["step"] == step - 1:
-            row["checkpoint_not_sent"] = unsent[-1]
-        if outlook is not None and (expected := outlook.after(step)):
-            row["outlook"] = expected
-        line = json.dumps(row, allow_nan=False)
-        with log.open("a") as f:
-            print(line, file=f)
-        if step <= 10 or validate or save:
-            print(line, flush=True)
-        if save:
-            state = dict(
-                **provenance,
-                step=step,
-                model=updater.network.state_dict(),
-                optimizer=updater.optimizer.state_dict(),
-                averages=updater.averages.state_dict(),
-                rng=updater.rng.get_state(),
-                dropout_rng=dropout_state(device),
-                mean=tuple(x.cpu() for x in stats.mean),
-                std=tuple(x.cpu() for x in stats.std),
-                updates_with_drawing=pictures,
-            )
-            files = (
-                log,
-                *save_checkpoint(root, state, cfg.checkpoint_every, last=last),
-            )
-            if last:
-                send(store, files, progress)
-            elif failure := send_or_warn(store, files, step, progress):
-                unsent.append(failure)
-    return dict(
-        final=row,
-        updates_with_drawing=pictures,
-        checkpoints_not_sent=unsent,
+    with saver:
+        for rows in updates(learners, data, order, film):
+            first = rows[0]  # what was read is the same in all of them
+            step, last = first["step"], first["step"] == cfg.total
+            for key in totals:
+                totals[key] += first[key]
+            if "disk_bytes" in first:
+                from_disk.append(
+                    {k: v for k, v in first.items() if k.startswith("disk_")}
+                )
+            validate = step % cfg.validate_every == 0 or last
+            save = step % cfg.checkpoint_every == 0 or last
+            if validate:
+                for row, found in zip(rows, monitor(learners, data.val), strict=True):
+                    row["val"] = found
+            news = saver.news()
+            if outlook is not None and (expected := outlook.after(step)):
+                news["outlook"] = expected
+            for learner, root, row in zip(learners, roots, rows, strict=True):
+                row |= news
+                line = json.dumps(row, allow_nan=False)
+                with (root / LOG).open("a") as f:
+                    print(line, file=f)
+                if step <= 10 or validate or save:
+                    name = f"{learner.cfg.name}: " if len(learners) > 1 else ""
+                    print(name + line, flush=True)
+            if save:
+                saver.save([provenance(x) | x.state() for x in learners], last=last)
+    shared = dict(
+        checkpoints_not_sent=saver.unsent,
+        checkpoints_stopped_seconds=saver.stopped_seconds,
         film=dict(film.totals),
         **totals,
         **(
-            dict(disk=reading(from_disk), all_reads=data.staging.disk.totals())
-            if data.staging is not None
+            dict(disk=reading(from_disk), all_reads=disk.totals())
+            if disk is not None
             else {}
         ),
-        parameters=sum(p.numel() for p in updater.network.parameters()),
-        checkpoint_sha256=file_sha256(root / LAST),
     )
+    return [
+        dict(
+            final=row,
+            updates_with_drawing=learner.pictures,
+            **shared,
+            beside=beside(learner),
+            parameters=sum(p.numel() for p in learner.updater.network.parameters()),
+            checkpoint_sha256=file_sha256(root / LAST),
+        )
+        for row, learner, root in zip(rows, learners, roots, strict=True)
+    ]

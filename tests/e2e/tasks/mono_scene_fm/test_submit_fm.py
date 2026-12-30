@@ -32,10 +32,9 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
             "train-group match001-v1 3 --feature-placement gpu e003a e003b e003d e003e e003f",
             True,
         ),
-        ("evaluate-group match001-v1 2 e003a@20261222T015100Z-00ff", True),
+        ("evaluate-group match001-v1 1 e003a@20261222T015100Z-00ff", False),
         ("train-group match001-v1 1 --feature-placement gpu e010d-fm", True),
         ("evaluate-group match001-v1 1 e010d-fm@20261223T015100Z-00ff", False),
-        ("time-group match001-v1 2 --feature-placement host e003c", True),
         ("time-group match001-v1 3 --feature-placement gpu e003c", True),
         ("train-group match001-v1 1 --feature-placement gpu e003c", True),
         ("time-group match001-v1 1 --feature-placement host e003c", False),
@@ -73,19 +72,19 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
         ("train-group match001-v1 1 --feature-placement gpu e013-4b-fm", True),
         ("train-group match001-v1 1 --feature-placement pinned e013-vjepa-fm", True),
         (
-            "evaluate-group match001-v1 3 e013b-fm-43@20261223T015100Z-00ff "
+            "evaluate-group match001-v1 1 e013b-fm-43@20261223T015100Z-00ff "
             "e013c-fm-43@20261223T015100Z-00ff e013-4b-fm@20261223T025100Z-00aa "
             "e013-vjepa-fm@20261223T035100Z-00bb",
-            True,
+            False,
         ),
         (
             "train-group match001-v1 3 --feature-placement gpu e014-fm e014-fm-43 e014-diffusion",
             True,
         ),
         (
-            "evaluate-group match001-v1 3 e014-fm@20261223T015100Z-00ff "
+            "evaluate-group match001-v1 1 e014-fm@20261223T015100Z-00ff "
             "e014-fm-43@20261223T015100Z-00ff e014-diffusion@20261223T015100Z-00ff",
-            True,
+            False,
         ),
         (
             "train-group match001-v1 3 --feature-placement pinned "
@@ -143,9 +142,9 @@ ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit_fm.sh"
             False,
         ),
         (
-            "evaluate-group match001-v1 2 --web-val "
+            "evaluate-group match001-v1 1 --web-val "
             "e013-vjepa-fm@20261223T015100Z-00ff e026-vjepa-web@20261225T015100Z-00ff",
-            True,
+            False,
         ),
         (
             "evaluate-group match001-v1 1 --web-val "
@@ -187,6 +186,11 @@ def test_sharing_includes_the_gpu_feature_producer(
         "time-group match001-v1 1 --feature-placement typo e003c",
         "evaluate-group match001-v1 2 --feature-placement gpu e003c@20261222T015100Z-00ff",
         "evaluate-group match001-v1 2 --web-val",
+        # Each of their processes reads the shared disk, whose limit is that of one.
+        "evaluate-group match001-v1 2 e003a@20261222T015100Z-00ff",
+        "evaluate-group match001-v1 3 --meiji-val e003a@20261222T015100Z-00ff",
+        "time-group match001-v1 2 --feature-placement host e003c",
+        "train-group match001-v1 3 --feature-placement host e003a e003b e003d",
     ],
 )
 def test_invalid_feature_placement_is_rejected_before_submission(

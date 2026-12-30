@@ -13,7 +13,7 @@ from src.tennis_scene.analytics.ingest.input_files import json_object
 
 from ..configuration.flow import FeatureSpec, FlowConfig
 from ..features.inputs import Row
-from ..features.paths import feature_directory
+from ..features.paths import shared_feature_directory
 from ..generate_dataset.inputs import Arrays
 from ..training.data import Dataset
 from ..training.features import GridFile, Stream
@@ -107,8 +107,8 @@ def load_web(cfg: FlowConfig, split: str) -> VerifiedWeb:
     data = Path("/hpc_share") / os.environ["USER"] / "data/mono_scene_fm"
     return verify_web(
         WebInputs(data / VERSION),
-        feature_directory(FEATURES),
-        feature_directory(spec.version),
+        shared_feature_directory(FEATURES),
+        shared_feature_directory(spec.version),
         spec,
         split,
     )

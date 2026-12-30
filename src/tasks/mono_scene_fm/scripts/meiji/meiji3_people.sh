@@ -28,6 +28,6 @@ case "$1" in
         stage people observe --output "$out/observations" "${videos[@]}" --trial
         ;;
     people) stage people observe --output "$out/observations" "${videos[@]}" ;;
-    bodies) through_local_disk bodies people recover --players "$data/players" "${videos[@]}" ;;
-    fills) through_local_disk drawn fill_poses --boxes "$data/fill-boxes" "${videos[@]}" ;;
+    bodies) stage people recover --players "$data/players" "${videos[@]}" --output "$out/bodies" ;;
+    fills) stage fill_poses --boxes "$data/fill-boxes" "${videos[@]}" --output "$out/drawn" ;;
 esac

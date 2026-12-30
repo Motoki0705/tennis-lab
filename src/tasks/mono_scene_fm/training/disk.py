@@ -5,9 +5,10 @@ Every read checks the SHA-256 of the whole file before the grid is used. There i
 other copy to turn to: a file that is missing, short or changed ends the run and is named.
 
 The disk is NFS and serves others too. A process reads not more than a set number of bytes
-in a second, and keeps none of them in the page cache. A single reader waits for the server
-most of the time, so many of them read small parts of the files side by side. A read that
-NFS answers with an error is repeated, of the same file, and counted.
+in a second, and keeps none of them in the page cache, except for a file that it maps
+afterwards. A single reader waits for the server most of the time, so many of them read
+small parts of the files side by side. A read that NFS answers with an error is repeated,
+of the same file, and counted.
 """
 
 from __future__ import annotations
@@ -26,14 +27,16 @@ from dataclasses import dataclass
 from hashlib import sha256
 from math import prod
 from pathlib import Path
-from typing import Any, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 import torch
 from torch import Tensor
 
 from ..features.inputs import Row
 from .ending import Progress
-from .features import FeatureFile
+
+if TYPE_CHECKING:  # it reads through this module
+    from .features import FeatureFile
 
 CHUNK = 8 * 2**20  # of one read
 BUFFERS = 3  # of a training process, each as large as the largest grid on disk
@@ -59,7 +62,7 @@ class Part(NamedTuple):
     repeated: int
 
 
-def _read(path: Path, view: memoryview, offset: int) -> None:
+def _read(path: Path, view: memoryview, offset: int, keep: bool = False) -> None:
     # A descriptor of its own: the kernel reads ahead for each of them.
     fd = os.open(path, os.O_RDONLY)
     try:
@@ -70,7 +73,8 @@ def _read(path: Path, view: memoryview, offset: int) -> None:
                 raise ValueError(f"{path}: the file ends early")
             view, offset = view[count:], offset + count
         # An epoch does not fit into the page cache, and others need the room.
-        os.posix_fadvise(fd, first, size, os.POSIX_FADV_DONTNEED)
+        if not keep:
+            os.posix_fadvise(fd, first, size, os.POSIX_FADV_DONTNEED)
     finally:
         os.close(fd)
 
@@ -159,16 +163,23 @@ class SharedDisk:
             return self._busy + now
 
     def fill(
-        self, path: Path, view: memoryview, offset: int, *, urgent: bool = False
+        self,
+        path: Path,
+        view: memoryview,
+        offset: int,
+        *,
+        urgent: bool = False,
+        keep: bool = False,
     ) -> Part:
-        """Fill ``view`` from the file. The caller checks what it got."""
+        """Fill ``view`` from the file. The caller checks what it got. ``keep`` leaves the
+        bytes in the page cache, for a file that is mapped afterwards."""
         held, repeated = 0.0, 0
         with self._turn(urgent), self._on_its_way():
             begin = time.monotonic()
             for pause in (*PAUSES, None):
                 held += self._hold(len(view))
                 try:
-                    _read(path, view, offset)
+                    _read(path, view, offset, keep)
                     break
                 except OSError as exc:
                     if pause is None or exc.errno not in TRANSIENT:
@@ -222,6 +233,30 @@ class DiskGrid:
     def refuse(self, digest: str) -> None:
         if digest != self.file.sha256:
             raise ValueError(f"{self.file.path}: SHA-256 mismatch")
+
+
+def digest(path: Path, disk: SharedDisk) -> str:
+    """SHA-256 of a file of any kind, whose bytes stay in the page cache."""
+    size, whole = path.stat().st_size, sha256()
+
+    def part(start: int) -> bytearray:
+        data = bytearray(min(CHUNK, size - start))
+        disk.fill(path, memoryview(data), start, keep=True)
+        return data
+
+    with ThreadPoolExecutor(disk.readers, thread_name_prefix="fm-digest") as pool:
+        waiting: deque[Future[bytearray]] = deque()
+        try:
+            for start in range(0, size, CHUNK):
+                if len(waiting) == disk.readers:
+                    whole.update(waiting.popleft().result())
+                waiting.append(pool.submit(part, start))
+            for later in waiting:
+                whole.update(later.result())
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+    return whole.hexdigest()
 
 
 def _bytes(values: Tensor) -> memoryview:

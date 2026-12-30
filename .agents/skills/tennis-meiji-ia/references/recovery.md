@@ -17,7 +17,7 @@ SSH に届かないときは Drive の記録が返る。
 1. 元の run が終わったことを `status <run_id>` で確かめる。
 2. [tennis-drive](../../tennis-drive/SKILL.md) で、最後に保存できた checkpoint と設定を選ぶ。
 3. 元と同じ入力に `--resume-of <元の run_id>` を加えて投入する。ジョブの中では `drive.py download …` で
-   checkpoint を `$TENNIS_MEIJI_IA_INPUT_DIR/ckpt/resume/` に取得し、`paths.checkpoint_root` を
-   `$TENNIS_MEIJI_IA_INPUT_DIR/ckpt`、`run.resume` をその下の相対パスにする。
+   checkpoint を `/hpc_share` の上の `${TENNIS_MEIJI_IA_OUTPUT_DIR%/*}/ckpt/resume/` に取得し、`paths.checkpoint_root` をその `ckpt`、
+   `run.resume` をその下の相対パスにする。ほかの重みも使うなら、同じ `ckpt` の下に置く。学習が終わったら消す。
 
 作業ルートごと消えた場合は、記録の `git.commit` を `bootstrap --commit` に渡して環境を作ってから投入する。

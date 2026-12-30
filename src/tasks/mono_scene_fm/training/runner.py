@@ -551,7 +551,7 @@ def train(
             )
             files = (
                 log,
-                *save_checkpoint(root, state, cfg.checkpoint_every, last=last),
+                *save_checkpoint({root: state}, cfg.checkpoint_every, last=last),
             )
             if last:
                 send(store, files, progress)

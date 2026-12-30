@@ -7,13 +7,19 @@ import pytest
 
 from src.tasks.mono_scene_fm.evaluation.body import Motion
 from src.tasks.mono_scene_fm.selfcorrect.config import load
-from src.tasks.mono_scene_fm.selfcorrect.summary import number, shown, swaps
+from src.tasks.mono_scene_fm.selfcorrect.score import SHOWN
+from src.tasks.mono_scene_fm.selfcorrect.summary import dropped, number, shown, swaps
 from src.tasks.mono_scene_fm.selfcorrect.tables import (
+    AGREE,
     REFERENCE_NOTE,
+    against_the_job,
+    counts,
+    finished,
     in_the_image,
     shake,
     to_show,
 )
+from src.utils.io import save_json
 from tests.support.tasks.mono_scene_fm.selfcorrect import CENTRE, K, example
 
 FRAMES, DEPTH, FOCAL = 9, 12.0, K[0, 0]
@@ -41,6 +47,7 @@ def view(valid=None):
     e.teacher["player_smpl_valid"] = (
         np.ones((FRAMES, 4), bool) if valid is None else valid
     )
+    e.teacher["player_pelvis_weight"] = np.ones((FRAMES, 4), np.float32)
     e.teacher["ball_weight"] = np.arange(FRAMES) != 2
     return e
 
@@ -75,7 +82,7 @@ def test_errors_are_those_of_the_projections_at_scored_times():
     e, truth = view(), still()
     ball = truth.ball + [0.02, 0, 0]
     ball[2] += [5, 0, 0]  # the teacher has no ball there
-    found = in_the_image(e, truth, moved(replace(truth, ball=ball), [0, 0, 0.03]))
+    found, _ = in_the_image(e, truth, moved(replace(truth, ball=ball), [0, 0, 0.03]))
     assert found == pytest.approx(
         dict(
             ball_px=0.02 * FOCAL / DEPTH,
@@ -85,6 +92,103 @@ def test_errors_are_those_of_the_projections_at_scored_times():
         ),
         abs=1e-9,
     )
+
+
+def row(prediction, e, name="run", stage="raw"):
+    _, kept = in_the_image(e, still(), prediction)
+    return dict(condition=name, stage=stage, **kept)
+
+
+def test_a_point_behind_the_camera_is_counted_since_it_has_no_error():
+    valid: np.ndarray = np.ones((FRAMES, 4), bool)
+    valid[0] = False
+    e = view(valid)
+    e.teacher["player_pelvis_weight"][0, 3] = 0  # neither a pose nor a place
+    ball = still().ball
+    ball[[2, 5, 6]] -= [0, 2 * DEPTH, 0]  # the first one has no label
+    behind = np.zeros((FRAMES, 4, 1))
+    behind[[0, 7], 1] = 1  # the first one has no pose
+    bad = moved(replace(still(), ball=ball), behind * [0, -2 * DEPTH, 0])
+    metrics, _ = in_the_image(e, still(), bad)
+    # The rest of the points are right, so the error in px does not show the bad ones.
+    assert metrics["ball_px"] == pytest.approx(0, abs=1e-9)
+    assert metrics["smpl22_px"] == pytest.approx(0, abs=1e-9)
+
+    # Two views of one run, and another run that has none.
+    rows = [row(bad, e), row(still(), e), row(still(), e, "other", "post2")]
+    found = counts(rows, "run")
+    assert found["pelvis_times"] == dict(posed=2 * 32, only_located=2 * 3)
+    assert found["projected"] == {
+        "run": dict(
+            ball=dict(points=16, behind=2, teacher_behind=0, behind_fraction=2 / 16),
+            pelvis=dict(points=64, behind=1, teacher_behind=0, behind_fraction=1 / 64),
+            smpl22=dict(
+                points=64 * 22, behind=22, teacher_behind=0, behind_fraction=1 / 64
+            ),
+        ),
+        "other after post2": dict(
+            ball=dict(points=8, behind=0, teacher_behind=0, behind_fraction=0),
+            pelvis=dict(points=32, behind=0, teacher_behind=0, behind_fraction=0),
+            smpl22=dict(points=32 * 22, behind=0, teacher_behind=0, behind_fraction=0),
+        ),
+    }
+    text = "\n".join(dropped(found["projected"], ["run", "other after post2"]))
+    assert "| run | 2 / 16（12%） | 1 / 64（1.6%） | 22 / 1,408（1.6%） |" in text
+    assert "**外した点があるので、run の px は実際より良く見える。**" in text
+    clean = "\n".join(dropped(found["projected"], ["other after post2"]))
+    assert "0 / 32 |" in clean and "良く見える" not in clean and "教師" not in clean
+
+
+def test_a_teacher_behind_the_camera_is_not_blamed_on_the_prediction():
+    ball = still().ball
+    ball[3] -= [0, 2 * DEPTH, 0]
+    truth = replace(still(), ball=ball)
+    _, kept = in_the_image(view(), truth, truth)
+    assert kept["projected"]["ball"] == dict(points=8, behind=0, teacher_behind=1)
+    found = counts([dict(condition="run", stage="raw", **kept)], "run")
+    text = "\n".join(dropped(found["projected"], ["run"]))
+    assert "どの条件でも外した数: 球 1、骨盤 0、22関節 0。" in text
+    assert "良く見える" not in text
+
+
+def means(value):
+    return {metric: dict(mean=value) for metric in SHOWN}
+
+
+def test_the_errors_have_to_be_those_that_the_job_found() -> None:
+    names, parts = ("run", "steps-1"), ("match_001", "match_006")
+    sets = {p: dict(scores={n: means(2.0) for n in names}) for p in parts}
+    errors: dict[str, dict[str, dict[str, float | None]]] = {
+        n: {p: dict.fromkeys(SHOWN, 2.0) for p in parts} for n in names
+    }
+    assert against_the_job(sets, errors)["compared"] == 2 * 2 * 6
+    errors["steps-1"]["match_006"]["ball_px"] = 2.0 * (1 + 0.9 * AGREE)
+    sets["match_001"]["scores"]["run"]["mpjpe_mm"]["mean"] = None
+    errors["run"]["match_001"]["mpjpe_mm"] = None  # no label for either
+    largest = against_the_job(sets, errors)["largest"]
+    assert largest.pop("relative") == pytest.approx(0.9 * AGREE, rel=1e-3)
+    assert largest == dict(run="steps-1", set="match_006", metric="ball_px")
+    for wrong in (2.0 * (1 + 1.1 * AGREE), None, float("nan"), 0.0):
+        errors["steps-1"]["match_006"]["ball_px"] = wrong
+        with pytest.raises(ValueError, match="'steps-1', 'set': 'match_006'"):
+            against_the_job(sets, errors)
+    del errors["steps-1"]["match_006"]
+    with pytest.raises(KeyError, match="match_006"):
+        against_the_job(sets, errors)
+
+
+def test_a_finished_output_serves_only_the_files_that_made_it(tmp_path):
+    output, made = tmp_path / "out", dict(smoke=False, sha={"a.npz": "1"}, runs=("x",))
+    assert not finished(output, "tables.json", made)
+    output.mkdir()
+    with pytest.raises(FileNotFoundError):  # not one of ours
+        finished(output, "tables.json", made)
+    save_json(made | dict(sets={}), output / "tables.json")
+    assert finished(output, "tables.json", made)
+    with pytest.raises(ValueError, match="with other sha$"):
+        finished(output, "tables.json", made | dict(sha={"a.npz": "2"}))
+    with pytest.raises(ValueError, match="with other smoke, code$"):
+        finished(output, "tables.json", made | dict(smoke=True, code="3"))
 
 
 def scored(errors, name="run"):

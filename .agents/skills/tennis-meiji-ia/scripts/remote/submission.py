@@ -146,6 +146,16 @@ def drive_bytes(root, path):
         raise Refused("inputs_missing", f"cannot read the size of {path} on Drive") from exc
 
 
+def reservation(memory, later):
+    """Return the memory that LSF keeps for a job, in the syntax of ``rusage``.
+
+    The last amount has no duration, so it holds until the job ends.
+    """
+    if later is None:
+        return f"mem={memory}"
+    return f"mem=({memory} {later['mb']}):duration=({later['after_minutes']}):decay=(0)"
+
+
 def submit(root, args):
     checkout = root / "checkout"
     digest = require_compatible(root, args.commit, args.fetch)
@@ -173,7 +183,8 @@ def submit(root, args):
         "git": {"commit": args.commit, "branch": branch, "uv_lock_sha256": digest},
         "command": args.command, "resume_of": args.resume_of, "after": args.after,
         "resources": {
-            "queue": args.queue, "cpus": args.cpus, "memory_mb": args.mem, "wall_minutes": args.wall_minutes,
+            "queue": args.queue, "cpus": args.cpus, "memory_mb": args.mem, "memory_later": args.mem_later,
+            "wall_minutes": args.wall_minutes,
             "gpu_mode": args.gpu_mode if gpu else None, "gpu_wait_seconds": args.gpu_wait if gpu else None,
         },
         "drive_record": f"operations/meiji-ia/{args.session}/{run.name}",
@@ -200,7 +211,7 @@ def submit(root, args):
                 "bash", control / "launch.sh", "lsf_job.py", root, run.name))
             status["lsf_job_id"] = queue_job(
                 "-q", args.queue, *allocation,
-                "-n", str(args.cpus), "-R", f"span[hosts=1] rusage[mem={args.mem}]",
+                "-n", str(args.cpus), "-R", f"span[hosts=1] rusage[{reservation(args.mem, args.mem_later)}]",
                 "-J", "tl-" + run.name, "-o", str(record / "lsf.%J.out"), "-e", str(record / "lsf.%J.err"),
                 "-Ep", finish_command(run), *wall, *condition, job,
             )
@@ -236,6 +247,13 @@ def _quantity(pattern, scales):
 _memory = _quantity(r"([1-9][0-9]*)([MG])", {"M": 1, "G": 1024})
 
 
+def _later(value):
+    amount, separator, minutes = value.partition("@")
+    if not separator:
+        raise argparse.ArgumentTypeError("use MEM@TIME, such as 40G@90m")
+    return {"mb": _memory(amount), "after_minutes": _quantity(r"([1-9][0-9]*)([mh])", {"m": 1, "h": 60})(minutes)}
+
+
 def _drive_path(value, prefixes, min_parts):
     parts = value.split("/")
     if (len(parts) < min_parts or parts[0] not in prefixes
@@ -263,6 +281,9 @@ def add_arguments(parser):
     parser.add_argument("--queue", choices=("gpu", "cpu"), default="gpu")
     parser.add_argument("--wall-minutes", type=positive, help="LSF run time limit")
     parser.add_argument("--mem", type=_memory, help="memory to reserve (default: 64G on gpu, 8G on cpu)")
+    parser.add_argument("--mem-later", type=_later, metavar="MEM@TIME",
+                        help="reserve only MEM once the job has run for TIME, such as 40G@90m: for a job that "
+                             "has taken its memory by then, so that LSF does not count it twice")
     parser.add_argument("--cpus", type=int, choices=range(1, 17), default=1,
                         help="slots; the gpu queue can only start jobs with 1 (default: 1)")
     parser.add_argument("--outputs", type=lambda value: _drive_path(value, {"outputs"}, 4),
@@ -287,6 +308,11 @@ def finish_arguments(parser, args):
         parser.error("provide a command after --")
     args.command = args.command[1:]
     args.mem = args.mem or _memory(QUEUE_MEMORY[args.queue])
+    later = args.mem_later
+    if later and later["mb"] >= args.mem:
+        parser.error("--mem-later must be less memory than --mem")
+    if later and args.wall_minutes and later["after_minutes"] >= args.wall_minutes:
+        parser.error("--mem-later must begin before the job ends")
     inputs = sorted(args.input)
     for i, path in enumerate(inputs[1:], 1):
         if any(path == previous or path.startswith(previous + "/") for previous in inputs[:i]):

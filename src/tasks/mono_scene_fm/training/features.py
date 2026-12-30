@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,7 @@ from ..features.inputs import MODEL, REVISION, Inputs, Row
 from ..features.runtime import MODEL_SHA
 from ..features.store import check_example, example_key, metadata
 from ..generate_dataset.inputs import Arrays
+from .disk import SharedDisk, digest
 
 
 def file_identity(path: Path) -> tuple[int, int, int, int]:
@@ -68,6 +70,7 @@ class Stream:
         self.inputs_sha = source.manifest_sha
         self.root = root
         self.smoke = smoke
+        self.disk = SharedDisk()  # for ``verify``, one file after the other
         path = root / "version.json"
         version = json_object(path.read_bytes(), "features")
         identity = self.identity = version["identity"]
@@ -199,14 +202,17 @@ class Stream:
         return FeatureFile(path, tuple(expected["shape"]), meta["sha256"])
 
     def verify(self, row: Row, table: Arrays) -> GridFile:
+        """Read the whole grid, within the limit of the shared disk. What maps it later
+        finds it in the page cache, as long as it stays there."""
         key = example_key(row)
         stamp = file_identity(self.root / key / "features.safetensors")
         if self.spec.kind != "lm":
             found = self.find(row, table)
-            FileRef(found.path, found.sha256).verify()
+            if digest(found.path, self.disk) != found.sha256:
+                raise ValueError(f"{found.path}: SHA-256 mismatch")
             return GridFile(found.path, found.shape, stamp)
         expected = self._expected(row, table)
-        record = check_example(self.root, expected)
+        record = check_example(self.root, expected, partial(digest, disk=self.disk))
         if not self.smoke and self.records[key] != record:
             raise ValueError(f"{key}: feature record mismatch")
         self.checked[key] = record["meta_sha256"]

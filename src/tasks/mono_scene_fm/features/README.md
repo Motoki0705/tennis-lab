@@ -21,7 +21,7 @@ train 176 例と val 44 例で構成し、教師と test を開かない。
   区切り、各 336 個の video pad、全長、`mm_token_type_ids==2` との一致を検査する。
   総長は `20 + 338T + Σ 時刻文字列のトークン数`。表示秒が重なっても位置は統合しない。
 - [prefill.py](prefill.py) で最終 mixer の `last_hidden_state` から映像位置を時系列・行・列順に抜く。
-  [store.py](store.py) は `/var/tmp/$USER/mono_scene_fm_features/<版>/<clip>-<camera>/`
+  [store.py](store.py) は `/hpc_share/$USER/data/mono_scene_fm_features/<版>/<clip>-<camera>/`
   に `features.safetensors`（キー `features`、BF16 `[T,14,24,2048]`）、
   `meta.json` と `meta.sha256` をまとめて未使用の名前に公開する。
   37,176 パッチ群でテンソル本体は 47.65 GiB。
@@ -172,7 +172,7 @@ bash "$entry" submit s0 "$version" 1024
 
 | 順序 | 上限（分） | 確認内容 |
 |---|---:|---|
-| `s0` | 30 | 全入力の SHA、保存先の排他的 rename、A100、Torch 2.15、Transformers 5.27.1、FLA・conv の実装、33 shard を含む固定版 SHA、凍結と配置 |
+| `s0` | 30 | 全入力の SHA、保存先に公開できるか、A100、Torch 2.15、Transformers 5.27.1、FLA・conv の実装、33 shard を含む固定版 SHA、凍結と配置 |
 | `s1` | 45 | 最短 cam0 の先頭 64 枚。一括・分割の差、QSA の一致率、秒とメモリ。許容差は未設定のため実測値をリードが確認する |
 | `s1diag` | 60 | S1 の差の診断。下記の一括・分割と対照実験を 1 ジョブで行う。原因が判明するまで S2 以降を保留する |
 | `s2` | 90 | 最短 `clip_057` と最長 `clip_035` の cam0 全長。トークン数、メモリ、所要秒、2 例の保存・再読込 |
@@ -239,16 +239,17 @@ PLE は dilation 3 のため通常も参照実装になる。`different_conv` �
 
 ### 特徴を回収する
 
-特徴は抽出ホストのローカル XFS に保存し、30 日間アクセスがないと削除されることがある。
-全例が確定したら同じホストから Drive へ転送し、照合を終えてから本番学習に進む。
-抽出ホストの checkout ルートで `bash src/tasks/mono_scene_fm/scripts/meiji/save_features.sh plan "$version"` を確認し、`plan` を `submit` に替える。
-CPU ジョブが `/hpc_share/$USER/data/mono_scene_fm_features/<版>` と Drive の `outputs/mono_scene_fm/features/<版>` に控えて照合する。以下は旧保存先の手動例。
+特徴の置き場所は `/hpc_share/$USER/data/mono_scene_fm_features/<版>` だけで、抽出も学習もここを直接使う。
+`/var/tmp` と `/tmp` には写さない（[サーバーの決まり](../../../../.agents/skills/tennis-meiji-ia/SKILL.md#守ること)）。
+全例が確定したら Drive に控え、照合を終えてから本番学習に進む。
+サーバーの checkout ルートで `bash src/tasks/mono_scene_fm/scripts/meiji/save_features.sh plan "$version"` を確認し、`plan` を `submit` に替える。
+CPU ジョブが全例を照合し、Drive の `outputs/mono_scene_fm/features/<版>` に送る。以下は手動の例。
 
 `all` の `summary.json` にある `manifest_sha256` を両側の `digest` に設定する。
 Drive の転送は GPU を解放してから行う。入力時と同じ側ごとの環境変数・`drive` 配列を使う。
 
 ```bash
-# meiji-ia の抽出ホスト上の CPU ジョブ内
+# meiji-ia の CPU ジョブ内
 version=m001-qwen4-v1
 features=$(python -m src.tasks.mono_scene_fm.features.paths "$version")
 python -m src.tasks.mono_scene_fm.features.transfer --data "$data" verify-features "$features" "$digest"

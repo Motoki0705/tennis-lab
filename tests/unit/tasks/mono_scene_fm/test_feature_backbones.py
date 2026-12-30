@@ -214,9 +214,17 @@ def test_extraction_plan_no_submission(tmp_path: Path) -> None:
         assert plan.rstrip().endswith(job) and f"--wall-minutes {minutes} " in plan
     run = "20261229T010203Z-ab12"
     for arguments, job, purpose in [
-        (["train"], "e035_run.sh train", "train"),
-        (["train", run], f"e035_run.sh train --resume {run}", "train"),
-        (["evaluate", run], f"e035_run.sh evaluate {run}", "evaluate"),
+        (["train"], "e035_run.sh train e035-selfcorrect", "train"),
+        (
+            ["train", run],
+            f"e035_run.sh train e035-selfcorrect --resume {run}",
+            "train",
+        ),
+        (
+            ["evaluate", run],
+            f"e035_run.sh evaluate e035-selfcorrect {run} all",
+            "evaluate",
+        ),
     ]:
         plan = subprocess.check_output(
             ["bash", str(entry), "plan", "e035", *arguments], text=True
@@ -224,7 +232,8 @@ def test_extraction_plan_no_submission(tmp_path: Path) -> None:
         assert plan.rstrip().endswith(job)
         assert f"--outputs outputs/mono_scene_fm/{purpose}/e035-{purpose} " in plan
         # The run and the process that holds its grids share the GPU, for two days.
-        shared = "--mem 256G --wall-minutes 2880 " in plan and "-mode shared " in plan
+        memory = "--mem 256G --mem-later 40G@90m --wall-minutes 2880 "
+        shared = memory in plan and "-mode shared " in plan
         assert shared == (purpose == "train")
         assert ("--resume-of" in plan) == (arguments == ["train", run])
     plan = subprocess.check_output(
@@ -238,12 +247,14 @@ def test_extraction_plan_no_submission(tmp_path: Path) -> None:
     record = tmp_path / "runs" / run / "record/status.json"
     record.parent.mkdir(parents=True)
     for trained, code, said in (
-        (None, 0, "The job itself compares the commits"),
+        (None, 0, "The job itself looks for it"),
         (commit, 0, ""),
         ("a" * 40, 1, "Go on from a checkout of that commit"),
     ):
         if trained is not None:
-            record.write_text(json.dumps(dict(git=dict(commit=trained))))
+            outputs = f"outputs/mono_scene_fm/train/e035-train/{run}"
+            doc = dict(git=dict(commit=trained), outputs=dict(drive_path=outputs))
+            record.write_text(json.dumps(doc))
         done = subprocess.run(
             ["bash", str(entry), "plan", "e035", "train", run],
             env=os.environ | dict(TENNIS_MEIJI_IA_ROOT=str(tmp_path)),

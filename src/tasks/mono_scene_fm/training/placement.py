@@ -20,7 +20,7 @@ from ..ball.store import VERSION
 from ..configuration.experiments import experiments
 from ..configuration.flow import FeatureSpec
 from ..features.inputs import Row, VideoInputs
-from ..features.paths import feature_directory
+from ..features.paths import shared_feature_directory
 from ..multiview.data import load_meiji, mix_meiji
 from ..web.data import VerifiedWeb, load_web
 from .data import Dataset, VerifiedDataset, verify_dataset
@@ -245,7 +245,7 @@ def prepare_group(
         else:
             data = verify_dataset(
                 source,
-                tuple(feature_directory(f.version) for f in key),
+                tuple(shared_feature_directory(f.version) for f in key),
                 root / "mono_scene_fm" / teacher / "teacher",
                 smoke=timing and placement == "host",
                 specs=key,

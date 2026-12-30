@@ -2,6 +2,7 @@
 
 import argparse
 import importlib
+import json
 import os
 import shlex
 import subprocess
@@ -25,6 +26,147 @@ STAGES = [
     "allmatch people match_003-4of4",
     "allmatch people-trial match_003-clip_020",
 ]
+
+
+RUN, OTHER = "20261230T010203Z-ab12", "20261230T010204Z-ab12"
+SHA = "0123456789abcdef" * 4
+CONDITIONS = {
+    "e036-b train 256G": "--mem 256G --mem-later 40G@90m train e036-b",
+    f"e036-a train 288G --after {RUN}": f"--mem 288G --after {RUN} train e036-a",
+    f"e036-b train 256G --resume {RUN} --after {OTHER}": (
+        f"--resume-of {RUN} --after {OTHER} train e036-b --resume {RUN}"
+    ),
+    f"e036-a evaluate {RUN} main": f"--mem 96G evaluate e036-a {RUN} main",
+    "e036-d train 256G": "--mem 256G --mem-later 40G@90m train e036-d",
+    f"e036-e evaluate {RUN} all": f"--mem 96G evaluate e036-e {RUN} all",
+    f"e036-b evaluate {RUN} all --after {OTHER}": (
+        f"--after {OTHER} evaluate e036-b {RUN} all"
+    ),
+    f"e035 geometry {RUN} {OTHER}": (
+        f"--mem 64G --wall-minutes 90 --after {OTHER} "
+        f"evaluate e035-selfcorrect {RUN} geometry --beside {OTHER}"
+    ),
+    f"e035 halfway {RUN} 20000 {SHA} --after {OTHER}": (
+        f"--mem 64G --wall-minutes 90 --after {OTHER} "
+        f"evaluate e035-selfcorrect {RUN} main --at 20000 {SHA}"
+    ),
+    f"e036-ae train 256G --after {RUN}": (
+        f"--mem 256G --mem-later 40G@90m --after {RUN} train e036-ae"
+    ),
+    f"e036-ae train 256G --resume {RUN}": (
+        f"--resume-of {RUN} train e036-ae --resume {RUN}"
+    ),
+    f"e036-e train 256G --resume {RUN} --trained-in e036-ae": (
+        f"--resume-of {RUN} train e036-e --resume {RUN} --trained-in e036-ae"
+    ),
+    f"e036-a train 288G --trained-in e036-ae --after {OTHER} --resume {RUN}": (
+        f"--mem 288G --resume-of {RUN} --after {OTHER} "
+        f"train e036-a --resume {RUN} --trained-in e036-ae"
+    ),
+    f"e036-a evaluate {RUN} main --trained-in e036-ae --after {RUN}": (
+        f"--after {RUN} evaluate e036-a {RUN} main --trained-in e036-ae"
+    ),
+}
+STAGES += CONDITIONS
+
+
+@pytest.mark.parametrize("stage", CONDITIONS)
+def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -> None:
+    plan = subprocess.check_output(
+        ["bash", ENTRY, "plan", *stage.split()], cwd=REPO, text=True, timeout=5
+    )
+    command, expected = shlex.split(plan), CONDITIONS[stage].split()
+    where = next(i for i, x in enumerate(expected) if x in ("train", "evaluate"))
+    assert command[command.index("--") :][-len(expected[where:]) :] == expected[where:]
+    for option, value in zip(expected[:where:2], expected[1:where:2], strict=True):
+        assert command[command.index(option) + 1] == value
+    name, purpose = stage.split()[:2]
+    kind = "evaluate" if purpose in ("geometry", "halfway") else purpose
+    outputs = f"outputs/mono_scene_fm/{kind}/{name}-{purpose}"
+    assert command[command.index("--outputs") + 1] == outputs
+    assert ("--mem-later" in command) == (purpose == "train")
+
+
+@pytest.mark.parametrize(
+    "stage",
+    [
+        "e036-b train",
+        "e036-b train 300G",
+        "e036-c train 256G",  # that is E035
+        "e036-b train 256G --after",
+        "e036-b train 256G --after yesterday",
+        f"e036-b train 256G --resume {RUN} --resume {OTHER}",
+        "e035 geometry",
+        f"e035 geometry {RUN}",
+        f"e035 geometry {RUN} --after {OTHER}",
+        f"e035 halfway {RUN} 20000 {SHA}",
+        f"e035 halfway {RUN} 20000 {SHA[1:]} --after {OTHER}",
+        f"e035 halfway {RUN} {SHA} 20000 --after {OTHER}",
+        f"e035 evaluate {RUN} --after {OTHER}",
+        f"e036-b evaluate {RUN}",
+        f"e036-b evaluate {RUN} main --resume {OTHER}",
+        "e036-b evaluate 256G main",
+        f"e036-a evaluate {RUN} all",  # it has the registered sampler alone
+        f"e036-ae evaluate {RUN} main",  # each of the two by itself
+        f"e036-b evaluate {RUN} main --trained-in e036-ae",
+        f"e036-e evaluate {RUN} main --trained-in e036-e",
+        "e036-a train 256G --trained-in e036-ae",  # from which run?
+        f"e036-b train 256G --resume {RUN} --trained-in e036-ae",
+        f"e036-ae train 256G --resume {RUN} --trained-in e036-ae",
+        f"e036-e train 256G --resume {RUN} --trained-in e036-a",
+    ],
+)
+def test_no_condition_starts_from_an_incomplete_line(stage: str) -> None:
+    done = subprocess.run(
+        ["bash", ENTRY, "plan", *stage.split()],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    assert done.returncode == 2 and not done.stdout
+
+
+def test_a_job_that_would_not_find_its_checkpoint_is_not_submitted(
+    tmp_path: Path,
+) -> None:
+    """The record of the earlier run says what it trained, also while that run waits."""
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True)
+    record = tmp_path / "runs" / RUN / "record/status.json"
+    record.parent.mkdir(parents=True)
+    pair, alone = "e036-ae-train", "e036-a-train"
+    alone_from_pair = f"train 256G --resume {RUN} --trained-in e036-ae"
+    for stage, trained, at, message in (
+        (f"e035 geometry {RUN} {OTHER}", "e035-train", "a" * 40, None),
+        (f"e035 geometry {RUN} {OTHER}", alone, commit, "not a e035-train"),
+        (f"e036-a evaluate {RUN} main", alone, "a" * 40, None),
+        (f"e036-a evaluate {RUN} main", pair, commit, f"not a {alone}"),
+        (f"e036-a evaluate {RUN} main --trained-in e036-ae", pair, "a" * 40, None),
+        (f"e036-a evaluate {RUN} main --trained-in e036-ae", alone, commit, pair),
+        (f"e036-ae train 256G --resume {RUN}", pair, commit, None),
+        (f"e036-ae train 256G --resume {RUN}", pair, "a" * 40, "ran at aaaa"),
+        # One of the two goes on by itself, if that is what it asks for.
+        (f"e036-e train 256G --resume {RUN}", pair, commit, "not a e036-e-train"),
+        (f"e036-e {alone_from_pair}", pair, commit, None),
+        (f"e036-e {alone_from_pair}", pair, "a" * 40, "ran at aaaa"),
+        (f"e036-a {alone_from_pair}", alone, commit, f"not a {pair}"),
+    ):
+        outputs = f"outputs/mono_scene_fm/train/{trained}/{RUN}"
+        doc = dict(git=dict(commit=at.strip()), outputs=dict(drive_path=outputs))
+        record.write_text(json.dumps(doc))
+        done = subprocess.run(
+            ["bash", ENTRY, "plan", *stage.split()],
+            cwd=REPO,
+            env=os.environ | dict(TENNIS_MEIJI_IA_ROOT=str(tmp_path)),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        assert done.returncode == (message is not None), (stage, done.stderr)
+        assert bool(done.stdout) == (message is None)
+        assert message in done.stderr if message else not done.stderr
 
 
 @pytest.mark.parametrize("stage", STAGES)

@@ -35,28 +35,53 @@ def private_bytes(workers: int, staging: int = 0) -> int:
 
 
 def check_capacity(
-    size: int, workers: int, available: int, staging: int = 0
+    size: int,
+    workers: int,
+    available: int,
+    staging: int = 0,
+    job: int = JOB_BYTES,
+    beside: int = 0,
 ) -> dict[str, int]:
-    """Charge shared pages once, plus what every process holds for itself."""
-    private = private_bytes(workers, staging)
+    """Charge shared pages once, plus what every process holds for itself.
+
+    ``job`` is what the job has reserved, and ``beside`` what this kind of run holds
+    in addition to the budget of every process.
+    """
+    private = private_bytes(workers, staging) + beside
     required = size + private
-    if required > min(JOB_BYTES, available):
+    if required > min(job, available):
         raise MemoryError(
             f"pinned needs {required} bytes of RAM: {size} shared and {private} "
-            f"private ({JOB_BYTES} job limit, {available} available)"
+            f"private ({job} job limit, {available} available)"
         )
     return dict(
         shared_bytes=size,
         ram_required_bytes=required,
-        job_limit_bytes=JOB_BYTES,
+        job_limit_bytes=job,
         ram_available_bytes=available,
         **({"staging_bytes": staging * workers} if staging else {}),
+        **({"beside_bytes": beside} if beside else {}),
     )
 
 
-def budget(sizes: list[int], workers: int, staging: int = 0) -> dict[str, int]:
+def budget(
+    sizes: list[int],
+    workers: int,
+    staging: int = 0,
+    job: int = JOB_BYTES,
+    beside: int = 0,
+) -> dict[str, int]:
     shared = sum(mapped_bytes(size) for size in sizes)
-    return check_capacity(shared, workers, ram_available(), staging)
+    return check_capacity(shared, workers, ram_available(), staging, job, beside)
+
+
+def require_left(spare: int) -> None:
+    """While the shared pages are filled: ``spare`` bytes for what comes after them."""
+    if (free := ram_available()) < spare:
+        raise MemoryError(
+            f"{free} bytes of RAM are left beside the grids, and this job needs "
+            f"{spare} more: others took what was free before"
+        )
 
 
 def anonymous_file() -> BinaryIO:
