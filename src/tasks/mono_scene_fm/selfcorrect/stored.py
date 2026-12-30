@@ -20,13 +20,10 @@ from .data import FLIPPED, Grids, Views
 from .order import Step
 from .run import Parts
 
-# Of the relative L2 difference of a token, the largest of a view. Set before anything
-# was compared: a bit more than twice what the rounding to BF16 gives.
-LIMIT = 0.01
-
 
 def difference(found: Tensor, stored: Tensor) -> Row:
-    """``passed`` with the same bits, or with no token further away than ``LIMIT``."""
+    """Whether every bit is the same. If not, the relative L2 difference of the tokens says
+    how far away they are."""
     if found.shape != stored.shape or not found.dtype == stored.dtype == torch.bfloat16:
         raise ValueError(f"{found.shape} {found.dtype}, stored {stored.shape}")
     same = torch.equal(found.view(torch.int16), stored.view(torch.int16))
@@ -37,7 +34,6 @@ def difference(found: Tensor, stored: Tensor) -> Row:
         same_bits=same,
         largest_relative_difference=largest if math.isfinite(largest) else None,
         median_relative_difference=median if math.isfinite(median) else None,
-        passed=same or largest <= LIMIT,
     )
 
 

@@ -172,3 +172,10 @@ GMM・2D Refinerとそれに依存するcontext / confidence / court-side比較�
 続けて、写しをやめたコードでも別のプロセスで動かし、違いを見つけられることを確かめる。どちらかが外れれば終了コードは 1 で、
 先に終わった方の結果は JSON に残る。
 `--small` は CPU の小さい網で、入口の確認だけに使う。
+
+## エンコーダーの回転位置の表
+
+`python -m tests.benchmarks.mono_scene_fm_rotation --allmatch <videos/ のある所> --cache <エンコーダーのある所> --output <JSON>` は、
+[回転位置の表を使い回す注意](../../src/tasks/mono_scene_fm/redraw/README.md#呼び方)が、公式の注意とビット単位で同じ特徴を出すかを GPU で確かめ、
+時間も比べる。手元にある学習の視点とその反転を、学習と同じ `Redraw.encode` に通す。32 時刻と 1 時刻の窓では、全部の層の出力も比べる。
+1 ビットでも違えば終了コードは 1。GPU は 9 GB ほど使う。

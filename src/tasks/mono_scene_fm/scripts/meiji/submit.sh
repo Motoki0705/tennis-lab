@@ -9,6 +9,7 @@ after=()
 source_run=  # whose checkpoint the job needs, and the directory of such trainings
 source_training=
 trained_in=()  # --trained-in TRAINING, if that training had other conditions, too
+checked_by=  # a run whose check speaks for this training, too
 gpu_mode=()
 run_id='^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$'
 # A training of selfcorrect/job.py: the parent holds the grids, and its child trains on them
@@ -16,7 +17,8 @@ run_id='^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{4}$'
 training() {
     purpose=train; minutes=2880; script=e035_run.sh
     gpu_mode=(--gpu-mode shared); later=(--mem-later 40G@90m)
-    args=(train "$1" ${prior:+--resume "$prior"} "${trained_in[@]}")
+    args=(train "$1" ${prior:+--resume "$prior"} "${trained_in[@]}"
+        ${checked_by:+--checked-by "$checked_by"})
 }
 if [[ ${2:-} =~ ^(e021|e027)$ ]]; then
     [[ $# -ge 3 && $# -le 4 && $1 =~ ^(plan|submit)$ && $3 == pilot ]] || exit 2
@@ -115,14 +117,15 @@ elif [[ ${2:-} == e035 ]]; then
     experiment="e035-$3"
 elif [[ ${2:-} =~ ^e036-([abde]|ae)$ ]]; then
     # submit.sh plan|submit e036-a|b|d|e|ae train MEMORY [--after RUN_ID]
-    #     [--resume RUN_ID [--trained-in e036-ae]]
+    #     [--resume RUN_ID [--trained-in e036-ae] | --checked-by RUN_ID]
     # submit.sh plan|submit e036-a|b|d|e evaluate RUN_ID main|all [--trained-in e036-ae]
     #     [--after RUN_ID]
     # e036-ae trains A and E in one job. Each has a directory in its outputs. With
     # --trained-in it is evaluated by itself, or goes on alone if the other one broke down.
     # MEMORY is that of the job while it takes the grids. More of it leaves fewer of them
     # on the shared disk and changes nothing else. --after waits in LSF until that run has
-    # completed, and never starts if it fails.
+    # completed, and never starts if it fails. --checked-by leaves out what the check of
+    # that run has shown for both, see earlier_check in selfcorrect/job.py.
     [[ $1 =~ ^(plan|submit)$ && $# -ge 4 ]] || exit 2
     options=("${@:5}")
     if [[ $3 == evaluate ]]; then options=("${@:6}"); fi
@@ -132,6 +135,9 @@ elif [[ ${2:-} =~ ^e036-([abde]|ae)$ ]]; then
         case "${options[0]}" in
             --resume) [[ $3 == train && -z $prior ]] || exit 2; prior=${options[1]} ;;
             --after) [[ ${#after[@]} == 0 ]] || exit 2; after=(--after "${options[1]}") ;;
+            --checked-by)
+                [[ $2 != e036-ae && $3 == train && -z $checked_by ]] || exit 2
+                checked_by=${options[1]} ;;
             --trained-in)
                 [[ $2 =~ ^e036-[ae]$ && ${#trained_in[@]} == 0 &&
                    ${options[1]:-} == e036-ae ]] || exit 2
@@ -141,6 +147,7 @@ elif [[ ${2:-} =~ ^e036-([abde]|ae)$ ]]; then
         options=("${options[@]:2}")
     done
     [[ $3 == evaluate || -n $prior || ${#trained_in[@]} == 0 ]] || exit 2
+    [[ -z $prior || -z $checked_by ]] || exit 2
     case "$3" in
         train) memory=$4; [[ $memory =~ ^(256|288)G$ ]] || exit 2; training "$2" ;;
         evaluate) [[ $4 =~ $run_id && ${5:-} =~ ^(main|all)$ && $2 != e036-ae ]] || exit 2
@@ -236,6 +243,24 @@ print(doc["git"]["commit"], doc["outputs"]["drive_path"], sep="\n")' "$record")
         fi
     else
         echo "No record of $source_run here. The job itself looks for it, before it reads the grids" >&2
+    fi
+fi
+if [[ -n $checked_by ]]; then
+    earlier="$TENNIS_MEIJI_IA_ROOT/runs/$checked_by"
+    if [[ $1 == submit || -d $earlier ]]; then
+        # The job looks at more than this, but only when its turn has come.
+        trained=$(python3 -c '
+import json, sys
+report, record = (json.load(open(path)) for path in sys.argv[1:])
+if not report["passed"] or report.get("recovery", {}).get("failed") is not False:
+    sys.exit("No whole check that has passed: " + sys.argv[1])
+print(record["git"]["commit"])' "$earlier/result-files/check.json" "$earlier/record/status.json")
+        git merge-base --is-ancestor "$trained" "$commit" || {
+            echo "$checked_by ran at $trained, and $commit has not come from there" >&2
+            exit 1
+        }
+    else
+        echo "No $checked_by here. The job itself looks for it, before it reads the grids" >&2
     fi
 fi
 # The gpu queue has one job slot per host. A job of more CPUs never starts.

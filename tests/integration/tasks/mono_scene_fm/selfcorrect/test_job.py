@@ -85,7 +85,7 @@ class Extraction:
     """The encoder that made the stored grids: it knows them by the frames of a view."""
 
     def __init__(self, stored):
-        self.scale = 1.0
+        self.scale, self.bits = 1.0, 0
         self.grids: dict[tuple[int, int, int], torch.Tensor] = {}
         for frames, grid in stored:
             key = self.key(frames)
@@ -97,7 +97,9 @@ class Extraction:
         return len(frames), int(frames[0, 0, 0, 0]), int(frames[0, 0, -1, 0])
 
     def __call__(self, frames):
-        return (self.grids[self.key(frames)].float() * self.scale).bfloat16()
+        grid = (self.grids[self.key(frames)].float() * self.scale).bfloat16()
+        grid.view(-1).view(torch.int16)[-1] ^= self.bits
+        return grid
 
 
 def config(condition=NAME, **changes):
@@ -990,6 +992,95 @@ def test_the_speed_is_that_of_files_that_nothing_has_read(host, monkeypatch):
         reading.measure(cfg, data, ram, set(names), Watched(), CPU)
 
 
+def commit_of(output, commit="abc"):
+    """As the supervisor writes it in the record of a job."""
+    path = output.parent / "record/status.json"
+    save_json(read(path) | dict(git=dict(commit=commit)), path)
+
+
+def test_a_run_relies_on_the_check_of_one_with_other_losses(host, monkeypatch):
+    """It leaves out the time and the restart, says so, and trains in the same way."""
+    monkeypatch.setattr(job, "came_from", lambda commit: commit == "abc")
+    whole = host.start(RUN, "train", "e036-d")
+    commit_of(whole)
+    monkeypatch.setattr(job, "check_recovery", lambda *_: pytest.fail("restarted"))
+    output = host.start(OTHER_RUN, "train", "e036-e", "--checked-by", RUN)
+    first, report = (read(path / check.REPORT) for path in (whole, output))
+    assert report["passed"] and all(r["same_bits"] for r in report["stored_features"])
+    relied = report["checked_by"]
+    assert (relied["run"], relied["condition"]) == (RUN, "e036-d")
+    assert relied["commit"] == "abc" and "['name', 'physics'] alone" in relied["reason"]
+    assert relied["left_out"] == ["the timed updates", "the restart"]
+    assert report["recovery"] == dict(left_out=relied["reason"], failures=[])
+    # The largest views were tried here, each of them twice, and the time is the other's.
+    timing, tried = report["timing"], lines(output / check.ROWS)
+    assert timing["measured_by"] == RUN and len(tried) == timing["updates"] == 8
+    names = [[r["name"] for r in t["timing"]["longest"]] for t in (first, report)]
+    assert names[0] == names[1] == [row["name"] for row in tried]
+    for key in job.TIMES:
+        assert timing[key] == first["timing"][key] > 0
+
+    monkeypatch.setattr(job, "check_first", lambda *_: dict(passed=True))
+    plain = host.start("20261229T000002Z-00ab", "train", "e036-e")
+    a, b = (torch.load(d / LAST, weights_only=True) for d in (output, plain))
+    for key in ("model", "averages", *GENERATORS, "optimizer"):
+        assert_same(a[key], b[key])
+
+
+@pytest.mark.parametrize(
+    ("name", "harm", "message"),
+    [
+        ("e036-e", "features", "has not passed the whole check"),
+        ("e036-e", "failed", "has not passed the whole check"),
+        ("e036-e", "relied", "has not passed the whole check"),
+        ("e036-e", "seed", r"differs in \['seed'\]"),
+        ("e036-e", "commit", "ran at def, which this commit has not come from"),
+        ("e036-e", "missing", "No such file"),
+        ("e036-b", None, "differs in .*'events'"),
+    ],
+)
+def test_no_run_relies_on_another_check_than_that(
+    name, harm, message, host, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(job, "came_from", lambda commit: commit == "abc")
+    monkeypatch.setattr(job, "place", lambda *_, **__: pytest.fail("read"))
+    if harm != "missing":
+        cfg = job.configured("e036-d")[0].model_dump(mode="json")
+        report = dict(
+            passed=harm != "failed",
+            config=cfg | (dict(seed=7) if harm == "seed" else {}),
+            recovery=dict(failures=[])
+            | (dict(failed=False) if harm != "relied" else {}),
+            timing=dict.fromkeys(job.TIMES, 1.0),
+        )
+        if harm == "features":
+            report = dict(passed=True, reasons=[], stored_features=[])
+        for part in ("record", "result-files"):
+            (tmp_path / "runs" / RUN / part).mkdir(parents=True)
+        save_json(report, tmp_path / "runs" / RUN / "result-files" / check.REPORT)
+        commit = "def" if harm == "commit" else "abc"
+        save_json(
+            dict(git=dict(commit=commit)),
+            tmp_path / "runs" / RUN / "record/status.json",
+        )
+    with pytest.raises(SystemExit, match=f"no check to rely on: .*{message}"):
+        host.start(OTHER_RUN, "train", name, "--checked-by", RUN)
+    output = tmp_path / "runs" / OTHER_RUN / "result-files"
+    assert read(output / "failed.json")["failed"] and "failed.json" in host.published
+
+
+def test_a_pair_and_a_run_that_goes_on_rely_on_no_other_check(host):
+    with pytest.raises(SystemExit):
+        host.start(RUN, "train", PAIR, "--checked-by", OTHER_RUN)
+    with pytest.raises(SystemExit):
+        arguments = "train", "e036-e", "--checked-by", OTHER_RUN, "--resume", RUN
+        host.start("20261229T000002Z-00ab", *arguments)
+
+
+def test_a_commit_has_come_from_those_before_it():
+    assert job.came_from(job.commit()) and not job.came_from("a" * 40)
+
+
 def test_the_check_leaves_no_trace_in_the_run(host, monkeypatch):
     checked = host.start(RUN, "train", NAME)
     monkeypatch.setattr(job, "check_first", lambda *_: dict(passed=True))
@@ -1054,7 +1145,7 @@ def test_another_commit_does_not_go_on_and_reads_no_grids(host, monkeypatch, tmp
 
 
 @pytest.mark.parametrize("arguments", [[], ["--resume", RUN]])
-@pytest.mark.parametrize("harm", ["mirrored", "values", "crash"])
+@pytest.mark.parametrize("harm", ["mirrored", "values", "bit", "crash"])
 def test_other_features_than_the_stored_ones_stop_every_job(
     harm, arguments, host, monkeypatch, tmp_path
 ):
@@ -1073,6 +1164,8 @@ def test_other_features_than_the_stored_ones_stop_every_job(
         monkeypatch.setattr(host.module, "Film", Turned)
     elif harm == "values":
         host.extraction.scale = 1.02
+    elif harm == "bit":
+        host.extraction.bits = 1
     else:
         monkeypatch.setattr(job, "compare", Mock(side_effect=MemoryError("too large")))
     message = "too large" if harm == "crash" else "stored features: match_002-clip_005"
@@ -1083,9 +1176,10 @@ def test_other_features_than_the_stored_ones_stop_every_job(
     assert not report["passed"]
     assert {check.REPORT, "failed.json"} <= set(host.published)
     if harm != "crash":
-        assert [r["passed"] for r in report["stored_features"]] == [False] * 4
+        assert [r["same_bits"] for r in report["stored_features"]] == [False] * 4
         found = report["stored_features"][0]["largest_relative_difference"]
-        assert found > 1 if harm == "mirrored" else 0.01 < found < 0.03
+        low, high = dict(mirrored=(1, 99), values=(0.01, 0.03), bit=(0, 0.01))[harm]
+        assert low < found < high
 
 
 @pytest.mark.parametrize(

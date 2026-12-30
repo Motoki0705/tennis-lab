@@ -129,6 +129,7 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 train            
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 evaluate RUN_ID
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            # 短い通し確認
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b train 256G [--resume RUN_ID] [--after RUN_ID]
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-e train 256G --checked-by RUN_ID [--after RUN_ID]
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID main|all [--after RUN_ID]
 ```
 
@@ -141,8 +142,13 @@ A・D・E も B と同じ書き方。`main` は 16 歩・4 歩ごとの描画だ
 `check.json` に理由を残して終わる。採点は評価の出力を手元に取ってから[行う](#採点と動画)。
 
 `train` は特徴をまとめて読む前に、再開かどうかによらず、描画の経路で作った無加工の映像の特徴を保存した特徴と比べる
-（[stored.py](stored.py)）。その前に、checkpoint を置く空きを確かめ、足りなければ止める。検査の再開と学習は、1 条件あたり最大 4 つ（10 GB）を同時に置く。視点ごとの差は `check.json` の `stored_features` に残る。視点の選び方と許容差、再開の決まりは
+（[stored.py](stored.py)）。1 ビットでも違えば止まる。別のエンコーダーに切り替えて続けることはしない。その前に、checkpoint を置く空きを確かめ、足りなければ止める。検査の再開と学習は、1 条件あたり最大 4 つ（10 GB）を同時に置く。視点ごとの差は `check.json` の `stored_features` に残る。視点の選び方と、再開の決まりは
 [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#学習の前の検査)にある。
+
+`--checked-by RUN_ID` は、その run の検査が通った項目のうち、時間の測定（288 更新）と再開を省く。使えるのは、その run が検査を全部自分で通り、
+設定の違いが飛行の損失（`physics`）だけで、今の commit がその run の commit から続いている時だけ。どれかが外れれば、特徴を読む前に止まる。
+特徴の照合、最大の視点でのメモリと非有限値、検証 1 回は省かない。頼った run・commit・省いた項目・理由は `check.json` の `checked_by` に、時間を測った run は
+`timing.measured_by` に残る。`e036-ae` では、2 つ並べた時の時間とメモリをほかの run が確かめていないので使えない。
 
 途中の保存は、重みなどの写しを RAM に取る間だけ学習を止め、書き込み・SHA-256・Drive への送信は更新と並行して行う
 （[saving.py](../training/saving.py) の `Saver`）。前の保存が終わっていなければ、終わるまで待つ。最後の保存は、送り終わるまで待つ。

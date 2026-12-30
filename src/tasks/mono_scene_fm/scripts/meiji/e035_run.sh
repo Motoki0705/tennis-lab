@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# E035 and E036: train NAME [--resume RUN_ID], evaluate NAME RUN_ID main|all, or smoke.
+# E035 and E036: train NAME [--resume RUN_ID | --checked-by RUN_ID], evaluate NAME RUN_ID
+# main|all, or smoke.
 # See selfcorrect/job.py.
 set -euo pipefail
 umask 077

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from src.tasks.mono_scene_fm.features.rotation import SharedAttention
 from src.tasks.mono_scene_fm.redraw.raster import TorchRasterizer
 from src.tasks.mono_scene_fm.redraw.scene import DrawnScene
 from src.tasks.mono_scene_fm.selfcorrect import job
@@ -46,6 +47,20 @@ class Joints(torch.nn.Module):
 
 class Means(torch.nn.Module):
     """One value per 2 x 16 x 16 patch."""
+
+    def __init__(self):
+        super().__init__()
+        attention = torch.nn.Module()
+        attention.__dict__.update(  # as the released one is made
+            n_registers=0,
+            has_cls_first=False,
+            interpolate_rope=True,
+            is_causal=False,
+            use_sdpa=True,
+            proj_drop_prob=0.0,
+        )
+        self.blocks = torch.nn.ModuleList([torch.nn.Module()])
+        self.blocks[0].attn = attention
 
     def forward(self, x):
         step = min(2, x.shape[2])
@@ -108,6 +123,7 @@ def test_the_redraw_of_a_job_is_the_drawn_and_encoded_video(parts, slots):
 
     # The same by hand: draw every value under its own name, then encode.
     real = parts.made.encode.__self__
+    assert isinstance(real.encoder.blocks[0].attn, SharedAttention)
     by_name = DrawnScene(
         ball=now.ball,
         pelvis=now.pelvis,

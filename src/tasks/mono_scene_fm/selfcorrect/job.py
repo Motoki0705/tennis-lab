@@ -4,7 +4,8 @@ To train, this process reads the grids once and holds them for its children. The
 child tries the real thing with a throwaway network, see ``allmatch.job``. The run starts
 in the second one, and only if the first one has found nothing against it.
 
-``smoke`` does both with few views, see ``scope``.
+``smoke`` does both with few views, see ``scope``. With ``--checked-by``, the check leaves
+out what another run has passed that differs in its losses alone, see ``earlier_check``.
 
 A training may hold several conditions, see ``config.TOGETHER``. All of them pass the
 check, start and go on together, and each has a directory of its own among the outputs,
@@ -42,6 +43,7 @@ from src.utils.io import save_json
 from ..allmatch.data import load_scored
 from ..allmatch.inputs import AllMatchInputs
 from ..allmatch.job import (
+    MEMORY,
     REPORT,
     UPDATES,
     Kind,
@@ -58,6 +60,7 @@ from ..features import encoders
 from ..features.backbones import backbone
 from ..features.inputs import Row
 from ..features.paths import shared_feature_directory
+from ..features.rotation import share_rotations
 from ..models.feedback import LimbFK
 from ..models.transformer import PlayerSlots
 from ..redraw import raster
@@ -112,7 +115,7 @@ from .run import (
 from .schedule import Draw
 from .scope import BUFFERS, Scope, compared, largest, scope_of
 from .score import generate
-from .stored import LIMIT, compare
+from .stored import compare
 from .timing import USUAL, WORST, plan_of, players_of, work
 
 # The largest update, with the encoder, the body, the frames and two grids beside it, and
@@ -128,6 +131,10 @@ CHECKPOINTS = 4
 SAVING_RUNS = 3  # of the check: the two whole ones, and the one that it stops
 BACKENDS = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]
 SUMMARY = "summary.json"
+# Where two conditions may differ so that the check of one also speaks for the other. The
+# losses of the flight have no weights, so a checkpoint holds the same things.
+LOSSES = {"name", "physics"}
+TIMES = "update_seconds", "validation_seconds", "validations", "train_hours"
 PEAKS = "peak_allocated", "peak_reserved"
 DRAWN = (
     "step",
@@ -216,6 +223,7 @@ def open_parts(
         return Parts(fk, nothing_is_drawn, film, nothing_is_drawn)
     config = backbone("vjepab")
     encoder, _ = encoders.load(config, shared() / "qwen4-4891/cache")
+    share_rotations(encoder)
     bodies = Bodies(checkpoints).to(device)
     faces, vertices = bodies.faces, len(bodies.model.v_template)
     real = drawing.Redraw(
@@ -338,10 +346,47 @@ def as_one(rows: Sequence[Row]) -> Row:
     return first | peaks | dict(seconds=seconds, beside=others)
 
 
+def earlier_check(output: Path, run: str, cfg: Config) -> Row:
+    """What the check of ``run`` says about ``cfg``: the time, and that it can go on again.
+
+    ``run`` has to have passed all of it by itself, on this server, at a commit that this
+    one has come from.
+    """
+    files = output.parents[1] / run
+    report = json_object((files / output.name / REPORT).read_bytes(), "check")
+    recovery = report.get("recovery", {})
+    if not report["passed"] or recovery.get("failed") is not False:
+        raise ValueError(f"{run} has not passed the whole check by itself")
+    own, theirs = cfg.model_dump(mode="json"), report["config"]
+    if own.keys() != theirs.keys():
+        raise ValueError(f"{run} has other settings than {cfg.name}")
+    differs = {key for key in own if own[key] != theirs[key]}
+    if differs - LOSSES:
+        raise ValueError(f"{run} differs in {sorted(differs - LOSSES)}")
+    record = json_object((files / "record/status.json").read_bytes(), "job")
+    trained = record["git"]["commit"]
+    if not came_from(trained):
+        raise ValueError(f"{run} ran at {trained}, which this commit has not come from")
+    return dict(
+        run=run,
+        condition=theirs["name"],
+        commit=trained,
+        left_out=["the timed updates", "the restart"],
+        reason=f"{run} has passed them. It differs in {sorted(differs)} alone",
+        timing={key: report["timing"][key] for key in TIMES},
+    )
+
+
 def attempt(
-    conditions: Sequence[Condition], data: Dataset, device: torch.device
+    conditions: Sequence[Condition],
+    data: Dataset,
+    device: torch.device,
+    earlier: Row | None = None,
 ) -> tuple[Row, list[Row]]:
-    """The time that the run needs, and every update of the throwaway networks."""
+    """The time that the run needs, and every update of the throwaway networks.
+
+    With the time of an ``earlier`` check, these are the largest ones alone.
+    """
     count, disk = len(data.train) // 2, disk_of(data)
     cfg = leading([c.cfg for c in conditions])
     learners = [Learner(c.cfg, data, device, c.parts) for c in conditions]
@@ -359,14 +404,27 @@ def attempt(
                 read_bytes=disk.bytes, read_busy_seconds=disk.busy_seconds()
             )
 
+    def finite() -> bool:
+        return all(weights_finite(x.updater.network) for x in learners)
+
+    largest = hardest(cfg, data.train[:count])
+    if earlier is not None:
+        rows = list(advance([*largest, *largest]))
+        if not finite():
+            raise FloatingPointError("Weights non-finite after the largest updates")
+        monitor(learners, data.val)  # with the losses that the other run did not have
+        tried = [{k: row[k] for k in MEMORY if k in row} for row in rows]
+        own = dict(updates=len(rows), longest=tried, measured_by=earlier["run"])
+        return earlier["timing"] | own, rows
+
     first = list(islice(steps(cfg, count), UPDATES))
     timing, rows = time_the_run(
         cfg,
         data,
         advance,
-        hardest(cfg, data.train[:count]),
+        largest,
         first.__getitem__,
-        lambda: all(weights_finite(x.updater.network) for x in learners),
+        finite,
         lambda: monitor(learners, data.val),
         functools.partial(estimate, cfg, data, sizes),
     )
@@ -455,7 +513,7 @@ def recover(
     return found | dict(failed=bool(reasons), failures=reasons, checkpoints=checkpoints)
 
 
-def kind(training: str) -> Kind:
+def kind(training: str, earlier: Row | None = None) -> Kind:
     """For the process of the check. It loads the encoder once."""
     made: list[Condition] = []
 
@@ -464,13 +522,18 @@ def kind(training: str) -> Kind:
             made.extend(to_train(training, data, device))
         return made
 
+    def restart(_: Config, data: Dataset, device: torch.device, temp: Path) -> Row:
+        if earlier is not None:
+            return dict(left_out=earlier["reason"], failures=[])
+        return recover(conditions(data, device), data, device, temp)
+
     # The settings that the check itself reads are the same for all of the conditions.
     return Kind(
         lambda name, data: leading(configured(name)),
-        lambda cfg, data, device: attempt(conditions(data, device), data, device),
-        lambda cfg, data, device, directory: recover(
-            conditions(data, device), data, device, directory
+        lambda cfg, data, device: attempt(
+            conditions(data, device), data, device, earlier
         ),
+        restart,
     )
 
 
@@ -485,7 +548,6 @@ def compare_stored(output: Path, name: str, disk: SharedDisk) -> None:
             dict(
                 passed=not reasons,
                 reasons=reasons,
-                stored_features_limit=LIMIT,
                 stored_features=found,
             ),
             output / REPORT,
@@ -505,10 +567,10 @@ def compare_stored(output: Path, name: str, disk: SharedDisk) -> None:
         raise
     save(
         [
-            f"stored features: {row['name']}, flipped={row['flipped']}: "
-            f"{row['largest_relative_difference']}, and the limit is {LIMIT}"
+            f"stored features: {row['name']}, flipped={row['flipped']}: other bits, "
+            f"by up to {row['largest_relative_difference']} of a token"
             for row in found
-            if not row["passed"]
+            if not row["same_bits"]
         ]
     )
 
@@ -516,6 +578,11 @@ def compare_stored(output: Path, name: str, disk: SharedDisk) -> None:
 def commit() -> str:
     found = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True)
     return str(found.strip())
+
+
+def came_from(earlier: str) -> bool:
+    command = ["git", "merge-base", "--is-ancestor", earlier, "HEAD"]
+    return subprocess.run(command).returncode == 0
 
 
 def about(
@@ -584,10 +651,12 @@ def training(
     name: str,
     resume: str | None,
     began_in: str,
+    checked_by: str | None,
     resources: ExitStack,
 ) -> None:
     """To go on from the run ``resume``, which was one of ``began_in``: of ``name`` itself,
-    or of several conditions with this one among them."""
+    or of several conditions with this one among them. ``checked_by`` is another run, for
+    ``earlier_check``."""
     from ..scripts.flow import fetch_from, gpu_device, run_directory
 
     cfgs, scope = configured(name), scope_of(conditions_of(name)[0])
@@ -624,6 +693,13 @@ def training(
         if (events := events_of(each, data.identity(grids))) is not None:
             train_rows, val_rows = data.original_rows()
             events.require([*train_rows, *val_rows])
+    earlier = None
+    if checked_by is not None:
+        try:
+            earlier = earlier_check(output, checked_by, cfg)
+        except (OSError, ValueError) as exc:
+            end(f"{name} did not start: no check to rely on: {why(exc)}")
+        print(f"Checked before: {json.dumps(earlier)}", flush=True)
     checkpoints = []
     if resume is not None:
         temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
@@ -677,7 +753,9 @@ def training(
     # A run that goes on has passed the rest of the check already.
     if resume is None:
         known = {k: v for k, v in report.items() if k.startswith("stored_")}
-        own_kind = functools.partial(kind, name)
+        if earlier is not None:
+            known["checked_by"] = earlier
+        own_kind = functools.partial(kind, name, earlier)
         check = check_first(name, output, prepared, own_kind, known)
         if not check["passed"]:
             end(f"{name} did not start: {'; '.join(check['reasons'])}")
@@ -766,7 +844,7 @@ def trial(output: Path) -> None:
     go before that.
     """
     with ExitStack() as resources:
-        training(output, SMOKE, None, SMOKE, resources)
+        training(output, SMOKE, None, SMOKE, None, resources)
     stages: dict[Callable[..., None], tuple[Any, ...]] = {
         reading_speed: (output,),
         evaluation: (output / "evaluation", SMOKE, output.parent.name, None, SMOKE),
@@ -793,7 +871,13 @@ def main() -> None:
     stages = parser.add_subparsers(dest="stage", required=True)
     begin_or_go_on = stages.add_parser("train")
     begin_or_go_on.add_argument("name", choices=(*CONDITIONS, *TOGETHER))
-    begin_or_go_on.add_argument("--resume", metavar="RUN_ID")
+    how = begin_or_go_on.add_mutually_exclusive_group()
+    how.add_argument("--resume", metavar="RUN_ID")
+    how.add_argument(
+        "--checked-by",
+        metavar="RUN_ID",
+        help="a run that differs in its losses alone and has passed the whole check",
+    )
     evaluate = stages.add_parser("evaluate")
     evaluate.add_argument("name", choices=CONDITIONS)
     evaluate.add_argument("run", metavar="RUN_ID")
@@ -821,7 +905,11 @@ def main() -> None:
         if args.stage == "train":
             if args.trained_in and args.resume is None:
                 parser.error("--trained-in needs --resume")
-            training(output, args.name, args.resume, began_in, resources)
+            if args.checked_by and args.name in TOGETHER:
+                parser.error("Nothing has checked the time and the memory of a pair")
+            training(
+                output, args.name, args.resume, began_in, args.checked_by, resources
+            )
         else:
             count = 1 if args.samplers == "main" else None
             if count is None and len(scope_of(args.name).samplers) == 1:

@@ -1,9 +1,9 @@
-"""When the features of the training count as the stored ones."""
+"""Whether the features of the training are the stored ones, and else how far away."""
 
 import pytest
 import torch
 
-from src.tasks.mono_scene_fm.selfcorrect.stored import LIMIT, difference
+from src.tasks.mono_scene_fm.selfcorrect.stored import difference
 
 
 @pytest.fixture
@@ -17,37 +17,36 @@ def test_the_same_bits_pass_and_say_so(grid):
         same_bits=True,
         largest_relative_difference=0.0,
         median_relative_difference=0.0,
-        passed=True,
     )
 
 
-def test_one_token_alone_decides(grid):
-    """The length of its difference against its own length, not against the others."""
-    grid[1, 0, 2] *= 0.125  # exact in BF16, as are the changes below
-    for part, passed in ((1 / 128, True), (1 / 64, False)):
-        other = grid.clone()
-        token = torch.zeros(768)
-        token[5] = float(grid[1, 0, 2].float().norm()) * part
-        other[1, 0, 2] = grid[1, 0, 2]
-        other[1, 0, 2, 5] = 0
-        base = grid.clone()
-        base[1, 0, 2, 5] = 0
-        other[1, 0, 2, 5] = token[5]
-        found = difference(other, base)
-        assert found["largest_relative_difference"] == pytest.approx(part, rel=0.02)
-        assert found["median_relative_difference"] == 0 and not found["same_bits"]
-        assert found["passed"] is passed
-    assert 1 / 128 < LIMIT == 0.01 < 1 / 64
+def test_a_single_bit_is_a_difference_of_its_token(grid):
+    """The length of it against that of its own token, not against the others."""
+    token = grid[1, 0, 2]
+    token *= 0.125  # exact in BF16
+    other = grid.clone()
+    other[1, 0, 2, 5] = torch.nextafter(token[5], torch.tensor(9.0).bfloat16())
+    found = difference(other, grid)
+    step = float(other[1, 0, 2, 5]) - float(token[5])
+    assert not found["same_bits"] and found["median_relative_difference"] == 0
+    assert found["largest_relative_difference"] == pytest.approx(
+        step / float(token.float().norm())
+    )
 
 
-def test_rounding_passes_and_values_that_are_no_numbers_do_not(grid):
-    exact = grid.float()
-    noise = 1 + 2**-9 * torch.sign(torch.randn(exact.shape))
-    assert difference((exact * noise).bfloat16(), grid)["passed"]
+def test_a_zero_with_another_sign_is_not_the_same(grid):
+    grid[0, 0, 0, 0] = 0
+    other = grid.clone()
+    other[0, 0, 0, 0] = -0.0
+    found = difference(other, grid)
+    assert not found["same_bits"] and found["largest_relative_difference"] == 0
+
+
+def test_values_that_are_no_numbers_have_no_distance(grid):
     broken = grid.clone()
     broken[0, 0, 0, 0] = float("nan")
     found = difference(broken, grid)
-    assert not found["passed"] and found["largest_relative_difference"] is None
+    assert not found["same_bits"] and found["largest_relative_difference"] is None
 
 
 def test_another_shape_or_type_stops(grid):

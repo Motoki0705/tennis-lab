@@ -82,11 +82,14 @@ def main() -> None:
     )
 
     def encode(name: str, frames: Tensor) -> tuple[Tensor, float]:
+        # Neither of the two finds more of the memory in use than the other.
+        torch.cuda.empty_cache()
         torch.cuda.synchronize()
         start = time.perf_counter()
         grid = both[name].encode(frames)
         torch.cuda.synchronize()
-        return grid, time.perf_counter() - start
+        seconds = time.perf_counter() - start
+        return grid.cpu(), seconds
 
     with sdpa_kernel(BACKENDS):
         for name in bench.rows:

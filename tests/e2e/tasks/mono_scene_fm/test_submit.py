@@ -41,6 +41,9 @@ CONDITIONS = {
     f"e036-b evaluate {RUN} all --after {OTHER}": (
         f"--after {OTHER} evaluate e036-b {RUN} all"
     ),
+    f"e036-e train 256G --checked-by {RUN} --after {RUN}": (
+        f"--mem 256G --after {RUN} train e036-e --checked-by {RUN}"
+    ),
     f"e036-ae train 256G --after {RUN}": (
         f"--mem 256G --mem-later 40G@90m --after {RUN} train e036-ae"
     ),
@@ -94,6 +97,10 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
         f"e036-b evaluate {RUN} main --trained-in e036-ae",
         f"e036-e evaluate {RUN} main --trained-in e036-e",
         "e036-a train 256G --trained-in e036-ae",  # from which run?
+        "e036-e train 256G --checked-by",
+        f"e036-e train 256G --checked-by {RUN} --resume {OTHER}",  # needs no check
+        f"e036-ae train 256G --checked-by {RUN}",  # nothing has tried the pair
+        f"e036-e evaluate {RUN} main --checked-by {OTHER}",
         f"e036-b train 256G --resume {RUN} --trained-in e036-ae",
         f"e036-ae train 256G --resume {RUN} --trained-in e036-ae",
         f"e036-e train 256G --resume {RUN} --trained-in e036-a",
@@ -146,6 +153,40 @@ def test_a_job_that_would_not_find_its_checkpoint_is_not_submitted(
             check=False,
         )
         assert done.returncode == (message is not None), (stage, done.stderr)
+        assert bool(done.stdout) == (message is None)
+        assert message in done.stderr if message else not done.stderr
+
+
+def test_a_training_relies_on_a_whole_check_of_its_own_past(tmp_path: Path) -> None:
+    def commit(name: str) -> str:
+        command = ["git", "rev-parse", name]
+        return subprocess.check_output(command, cwd=REPO, text=True).strip()
+
+    run = tmp_path / "runs" / RUN
+    for part in ("record", "result-files"):
+        (run / part).mkdir(parents=True)
+    whole = dict(passed=True, recovery=dict(failed=False))
+    here, no_commit = commit("HEAD"), "a" * 40
+    for report, at, message in (
+        (whole, here, None),
+        (whole, no_commit, f"ran at {no_commit}"),
+        (whole | dict(passed=False), here, "No whole check"),
+        (dict(passed=True), here, "No whole check"),  # the features alone, so far
+        # It has relied on another one.
+        (whole | dict(recovery=dict(failures=[])), here, "No whole check"),
+    ):
+        (run / "result-files/check.json").write_text(json.dumps(report))
+        (run / "record/status.json").write_text(json.dumps(dict(git=dict(commit=at))))
+        done = subprocess.run(
+            ["bash", ENTRY, "plan", "e036-e", "train", "256G", "--checked-by", RUN],
+            cwd=REPO,
+            env=os.environ | dict(TENNIS_MEIJI_IA_ROOT=str(tmp_path)),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        assert (done.returncode == 0) == (message is None), (report, done.stderr)
         assert bool(done.stdout) == (message is None)
         assert message in done.stderr if message else not done.stderr
 

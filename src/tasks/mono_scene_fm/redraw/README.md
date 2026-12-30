@@ -19,6 +19,10 @@ redraw = Redraw(backbone("vjepab"), encoder, bodies, rasterizer)
 grid = redraw(DrawnScene.of(scene, slots), Camera(K, R, t), frames, slots)
 ```
 
+学習と評価のジョブは、エンコーダーを読んだ後に `share_rotations(encoder)`（[rotation.py](../features/rotation.py)）を呼ぶ。公式の注意は、
+映像の形だけで決まる回転位置の表を、窓ごと・層ごとに 6 回作り直す。それを 1 つだけ作って全部の層で使う。公式のコードは書き換えない。
+出力は公式の注意とビット単位で同じ（[GPU での比べ方](../../../../tests/benchmarks/README.md#エンコーダーの回転位置の表)）。
+
 `frames` は元の映像 `[T,448,768,3]`（uint8、GPU）で、書き換えない。返り値は BF16 の
 `[ceil(T/2),28,48,768]`（GPU、勾配なし）。窓・前処理・精度は保存した特徴と同じ関数を通る。
 
