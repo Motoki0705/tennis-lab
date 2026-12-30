@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # E035 and E036: train NAME [--resume RUN_ID], evaluate NAME RUN_ID main|all, evaluate
-# NAME RUN_ID geometry --beside RUN_ID, or smoke. See selfcorrect/job.py.
+# NAME RUN_ID geometry --beside RUN_ID, curves NAME RUN_ID, or smoke. See
+# selfcorrect/job.py.
 set -euo pipefail
 umask 077
 : "${LSB_JOBID:?}" "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}"
-[[ ${LSB_QUEUE:-} == gpu && ${1:-} =~ ^(train|evaluate|smoke)$ ]] || exit 2
+[[ ${LSB_QUEUE:-} == gpu && ${1:-} =~ ^(train|evaluate|curves|smoke)$ ]] || exit 2
 root=${TENNIS_MEIJI_IA_ROOT:?}
 drawing="$root/cache/nvdiffrast-0.4.0"
 (cd "$drawing" && sha256sum --quiet -c installed.sha256)

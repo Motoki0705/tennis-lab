@@ -1,0 +1,57 @@
+{
+ "training": "20261228T224446Z-4578",
+ "commit": "6e9aca7caf61686bc5386c117f47a33c22270d40",
+ "log_sha256": "9ba63e25fd28a9fdfc0d9e00579128be2405b720103381a43c6eabac038a3894",
+ "weights": [
+  {
+   "updates": 5000,
+   "sha256": "0fab4586c89f92728ce133236cff84b9637cfebeac6fac6b4a004a910114eff0",
+   "taken_from": "2a9bffefd3c4c8c532d134d1b11e8143dd4198acf612527a923f1a04bca06971"
+  },
+  {
+   "updates": 10000,
+   "sha256": "44d3b77ec43bc00955390a45764839441236fa3ef6c43a9b75f4ae4252f776d2",
+   "taken_from": "507e0144b91571527869892b0f150d1112e77bd9b88080fe01f17d8fc8525951"
+  },
+  {
+   "updates": 15000,
+   "sha256": "f10b554b9934283841ec39641277bb8392e238299f28250580b48c8011e8c2cd",
+   "taken_from": "6b92b6bc78d31459922b40ad01a2068ae1bf06d10fdf8290577cc66b1e35c3af"
+  },
+  {
+   "updates": 20000,
+   "sha256": "b171490057ba1255394c8421240ceaf91bb919589b94c7f3a2a700eb51b82af3",
+   "taken_from": null
+  },
+  {
+   "updates": 25000,
+   "sha256": "a198d2c0115a028b2b21fbfe9513fdb6ebd58e45f9286a1a4a030f015230d20a",
+   "taken_from": "e525867d0ced6b023814f664af5d728a53e57a2afcf0e91e560a8227628c2820"
+  },
+  {
+   "updates": 30000,
+   "sha256": "acf30631ae1922de2014b8d78ab72d1e658db074a6a99d4530b90733c2acc08a",
+   "taken_from": "eb1c97ae625ee30b3979be77a5d3462c3e8b8568a90a4313eca797995dbb6c37"
+  },
+  {
+   "updates": 35000,
+   "sha256": "5c53943f344e6392278edcd263aa3e2f61c4b79d41ef8435eb0f35ded5e920e6",
+   "taken_from": "1f11532bbf180f01e2b38fe8066f481ddeaff7b060ec28f6c8d294a97b2af132"
+  },
+  {
+   "updates": 40000,
+   "sha256": "b8c8d63eb46e1c0eeb07bd8fef08f18adbef94807640ee50f47900c8e370efcc",
+   "taken_from": null
+  },
+  {
+   "updates": 45000,
+   "sha256": "4c042b22a3ca5d204da1a97ac1734eabfbebf9caa57dca39383fd09f45363604",
+   "taken_from": null
+  },
+  {
+   "updates": 50000,
+   "sha256": "1fa7c68ecdad2399d78ae10245cbb8e37fd6fbe9a47a17592b0354a3f1a9d89e",
+   "taken_from": null
+  }
+ ]
+}

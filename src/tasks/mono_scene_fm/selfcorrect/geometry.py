@@ -49,7 +49,7 @@ class PhysicalScene(NamedTuple):
     scale: Tensor  # P
 
 
-def joints(fk: LimbFK, scene: Scene) -> Tensor:
+def around_pelvis(fk: LimbFK, scene: Scene) -> Tensor:
     """[N,F,P,22,3] of N scenes, which ``fk`` sees as more players of one scene."""
     draws, _, players, _ = scene.players.shape
     merged = Scene(
@@ -57,8 +57,13 @@ def joints(fk: LimbFK, scene: Scene) -> Tensor:
         scene.players.transpose(0, 1).flatten(1, 2),
         scene.static.flatten(0, 1),
     )
-    relative = fk.relative(merged).unflatten(1, (draws, players)).transpose(0, 1)
-    return relative + scene.players[..., None, :3]
+    result: Tensor = fk.relative(merged).unflatten(1, (draws, players)).transpose(0, 1)
+    return result
+
+
+def joints(fk: LimbFK, scene: Scene) -> Tensor:
+    """The same joints on the court."""
+    return around_pelvis(fk, scene) + scene.players[..., None, :3]
 
 
 def project(camera: Camera, xyz: Tensor) -> tuple[Tensor, Tensor, Tensor]:
