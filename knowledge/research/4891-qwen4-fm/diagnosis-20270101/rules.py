@@ -11,6 +11,8 @@ registered sampler, and has to give the path that the local run 20261231-1 left 
                  of 8 frames along the video
 
 ``ab2`` and ``ema`` give out x + u / K at the end, and project the plain x_hat.
+
+    late, spread, last   euler, but drawn after steps 13, 14, 15; 5, 10, 15; or 15 only
 """
 
 from __future__ import annotations
@@ -47,6 +49,8 @@ from src.tasks.mono_scene_fm.training.data import Example
 
 K, DRAWN, SEED = 16, (4, 8, 12), 0
 RULES = ("ab2", "ema", "anchor", "anchor-slow")
+# With the update of ``euler``, other steps after which it draws.
+SCHEDULES = {"late": (13, 14, 15), "spread": (5, 10, 15), "last": (15,)}
 
 
 def slowly(x: Tensor, sigma: float = 8.0) -> Tensor:
@@ -73,7 +77,7 @@ def placed(ahead: Scene, anchor: Scene, slow: bool) -> Scene:
 
 @torch.no_grad()
 def sample(network, fk, clip, frames: int, redraw, pictures: Tensor, rule: str):
-    """As ``selfcorrect.sampler.sample`` with drawings after steps 4, 8 and 12."""
+    """As ``selfcorrect.sampler.sample``, by default drawn after steps 4, 8 and 12."""
     device = clip.features.device
     rng = torch.Generator(device=device).manual_seed(SEED)
     autocast = torch.autocast(device.type, torch.bfloat16)
@@ -112,7 +116,7 @@ def sample(network, fk, clip, frames: int, redraw, pictures: Tensor, rule: str):
         seen_all.append(Scene(*(x[0].cpu() for x in seen)))
         if k < K:
             now = points(fk, clip.camera, seen)
-        if k in DRAWN:
+        if k in SCHEDULES.get(rule, DRAWN):
             drawn = now
             scene = physical(Scene(*(x[0] for x in seen)))
             picture = redraw(scene, clip.camera, pictures, clip.slots)
@@ -137,6 +141,9 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--checks", type=int, default=2, help="views with euler as well"
+    )
+    parser.add_argument(
+        "--rules", nargs="+", choices=(*RULES, *SCHEDULES), default=list(RULES)
     )
     args = parser.parse_args()
     start, device, cfg = time.monotonic(), torch.device("cuda:0"), load()
@@ -166,7 +173,7 @@ def main() -> None:
             player_slots=view.slots,
         )
         clip, truth = clip_of(e.loaded(), stats, device), body(e.target())
-        for rule in (*RULES, *(("euler",) if i < args.checks else ())):
+        for rule in (*args.rules, *(("euler",) if i < args.checks else ())):
             torch.cuda.synchronize()
             began = time.monotonic()
             raw, seen, end = sample(
