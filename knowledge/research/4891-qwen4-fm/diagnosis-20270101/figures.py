@@ -246,7 +246,62 @@ def rules() -> None:
     save(fig, "6-rules", "同じ重み・16回の予測（P3だけ4回）・描画3回での、更新則の比較（001 valの9視点）")
 
 
+def failures() -> None:
+    """The registered worst views: the error along the video, with contacts and hidden players."""
+    from common import CACHE
+
+    shown = (("match_001-clip_002-cam1", "ball", "001 clip_002 cam1：球が最悪の視点"),
+             ("match_006-clip_035-cam2", "ball", "006 clip_035 cam2：球が最悪の視点"),
+             ("match_001-clip_002-cam2", "pelvis", "001 clip_002 cam2：骨盤が最悪の視点"),
+             ("match_006-clip_031-cam1", "pelvis", "006 clip_031 cam1：骨盤が最悪の視点"))
+    fig, axes = plt.subplots(4, 1, figsize=(13, 11.5), layout="constrained")
+    for ax, (view, thing, title) in zip(axes, shown, strict=True):
+        z = dict(np.load(CACHE / f"{view}.npz"))
+        t = z["seconds"] - z["seconds"][0]
+        use = z["ball_use"] if thing == "ball" else z["posed"]
+        for g, step, color, name, lw in (("geometry", 16, ORANGE, "Geometryだけ", 1.4), ("main", 16, BLUE, "主（最後の出力）", 1.8), ("main", 12, AQUA, "主（13ステップ目）", 1.2)):
+            e = 100 * np.linalg.norm(z[f"{thing}_{g}"][step].astype(float) - z[thing], axis=-1)
+            e = np.where(use, e, np.nan)
+            if thing == "pelvis":
+                e = np.nanmax(np.where(use.any(1)[:, None], e, 0), axis=1)
+            ax.plot(t, e, color=color, lw=lw, label=name)
+        top = ax.get_ylim()[1]
+        for s, k in zip(z["contact_seconds"] - z["seconds"][0], z["contact_kind"], strict=True):
+            ax.scatter(s, -0.05 * top, marker="v^s"[int(k)], s=34, color=INK, clip_on=False, zorder=5)
+        if thing == "ball":
+            hidden = z["ball_behind"] | z["ball_outside"]
+            what = "球が選手の後ろ・画面の外"
+        else:
+            hidden = (np.where(z["posed"], z["covered"], 0) >= 0.3).any(1)
+            what = "選手が3割以上隠れる"
+        ax.fill_between(t, 0, 1, where=hidden, transform=ax.get_xaxis_transform(), color="#f2a600", alpha=0.25, lw=0, label=what)
+        ax.set_ylim(-0.1 * top, top)
+        ax.set_xlim(t[0], t[-1])
+        ax.set_title(f"{title}（{'球' if thing == 'ball' else '4人の中で最大の骨盤'}の誤差 cm）")
+        ax.legend(fontsize=9, loc="upper right", ncols=4)
+    axes[-1].set_xlabel("秒。下の印は接触：▼打球　▲バウンド　■ネット")
+    save(fig, "7-failures", "失敗は打球の瞬間ではなく、飛行や区間が丸ごとずれる形で起きる")
+
+
+def training() -> None:
+    """20,000 updates beside 50,000."""
+    r = read("transfer.json")
+    fig, axes = plt.subplots(1, 4, figsize=(14, 3.9), layout="constrained")
+    steps = np.arange(1, 17)
+    for ax, (part, thing) in zip(axes, [(p, t) for t in ("pelvis", "ball") for p in SETS], strict=True):
+        m = r[part]["means"]
+        for g, color, name in (("halfway", SOFT, "20,000 更新"), ("main", BLUE, "50,000 更新")):
+            ax.plot(steps, [100 * m[f"{thing}/{g}/{i}"][0] for i in steps], color=color, lw=2, marker="o", ms=4, label=name)
+        for k in READ:
+            ax.axvspan(k - 0.4, k + 0.4, color="#cce3fd", alpha=0.55, lw=0)
+        ax.set_title(f"{'骨盤' if thing == 'pelvis' else '球'} {part[-3:]} cm")
+        ax.set_xticks([1, 5, 9, 13, 16])
+    axes[0].legend(fontsize=9.5)
+    fig.supxlabel("生成のステップ（水色＝描いた映像を読む。縦軸は0から始まらない）", fontsize=10, color=SOFT)
+    save(fig, "8-training", "学習を続けると線全体が下がるが、「次で戻る」形は20,000更新でも同じ")
+
+
 if __name__ == "__main__":
     HERE.mkdir(exist_ok=True)
-    for name in sys.argv[1:] or ("curves", "kept", "parts", "balance", "where"):
+    for name in sys.argv[1:] or ("curves", "kept", "parts", "balance", "where", "failures", "training"):
         globals()[name]()
