@@ -11,8 +11,7 @@ export PYTHONPATH="$PWD:$PWD/$D" PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1
 "$PY" -m src.tasks.mono_scene_fm.events.compare \
     --runs "$R/issue-4891-events/mono_scene_fm/evaluate/e035-selfcorrect/20261229T085339Z-5631/result-files" \
            "$OUT/evaluate/e036-d/$RUN/result-files" \
-    --root "$R/issue-4891-carry/mono_scene_fm/local/versions" \
-    --inputs "$R/issue-4891-carry/mono_scene_fm/local/inputs/inputs" \
+    --root "$R/issue-4891-carry/mono_scene_fm/local/inputs" \
     --frames "$R/issue-4891-selfcorrect/mono_scene_fm/versions/allmatch-frames-768-v1" \
     --events "$R/issue-4891-events/table/v3/allmatch-events-v1.json" \
     --ckpt /home/kamimura/projects/tennis-lab/ckpt \
