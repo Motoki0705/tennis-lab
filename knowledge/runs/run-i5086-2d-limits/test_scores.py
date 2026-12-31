@@ -14,7 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 
 from labels import BallVideo, PlayerBox  # noqa: E402
-from score_ball import run_summary, runs, summary, tally  # noqa: E402
+from score_ball import resting, run_summary, runs, summary, tally  # noqa: E402
 from score_people import matched, miss_runs  # noqa: E402
 
 NAN = float("nan")
@@ -54,6 +54,15 @@ def test_miss_runs_stop_where_the_ball_is_not_scored() -> None:
     visible = np.array([1, 1, 1, 1, 0, 1], bool)
     assert runs(missed & visible, visible) == [2, 1, 1]
     assert run_summary([2, 1, 1])["max_frames"] == 2
+
+
+def test_only_a_ball_that_stays_put_counts_as_resting() -> None:
+    time = np.arange(-30, 31)
+    toss = np.stack([np.zeros(61), 0.05 * time**2], 1)  # 頂点では遅いが、前後 0.25 秒では動いている
+    assert not resting(toss).any()
+    assert resting(np.full((61, 2), 5.0)).all()
+    gone = np.full((61, 2), NAN)
+    assert not resting(gone).any()
 
 
 def test_one_prediction_is_not_shared_by_two_people() -> None:

@@ -78,6 +78,19 @@ def run_summary(lengths: list[int]) -> dict[str, float]:
             "share_of_misses_in_runs_over_0.25s": float(values[values > 0.25 * FPS].sum() / values.sum())}  # fmt: skip
 
 
+def resting(xy: np.ndarray, reach: int = 15, extent: float = 4.0) -> np.ndarray:
+    """前後 15 コマ（0.25 秒）の間、動きが 4 px 以内に収まる球（ポイント後に止まった球など）。
+
+    結果を見た後に加えた感度確認用の区分で、主表には使わない。
+    """
+    still = np.zeros(len(xy), bool)
+    for index in range(len(xy)):
+        near = xy[max(index - reach, 0) : index + reach + 1]
+        near = near[np.isfinite(near[:, 0])]
+        still[index] = np.isfinite(xy[index, 0]) and len(near) >= reach and bool((np.ptp(near, axis=0) <= extent).all())
+    return still
+
+
 def settings_table(root: Path, truth: dict[str, BallVideo]) -> list[dict[str, Any]]:
     """条件を変えた結果。どの条件も同じ 10 コマおきの正解で比べる。"""
     names = {
@@ -109,23 +122,36 @@ def settings_table(root: Path, truth: dict[str, BallVideo]) -> list[dict[str, An
     return rows
 
 
+def official_f1(entry: dict[str, float]) -> float:
+    """WASB の公開評価と同じ数え方の F1。違う場所への予測は誤検出に数え、見逃しには数えない。"""
+    errors = entry["wrong_place"] + entry["false_out"] + entry["silent"]
+    return 2 * entry["hit"] / (2 * entry["hit"] + errors)
+
+
 def tracknet_table(root: Path, data: Path) -> list[dict[str, Any]]:
-    """学習映像と同じデータセットのテスト（game8–10）。座標は 1280x720。"""
+    """学習映像と同じデータセットのテスト。座標は 1280x720。
+
+    WASB・TrackNet V2 の重みは game1–7、TOTNet の重みは game1–8 で学習している（公式設定）。
+    3 モデルを比べるのは、どの重みの学習にも入っていない game9–10。game8–10 は公表値との照合に使う。
+    """
     rows = []
-    for model in MODELS:
-        for output in ("every1", "every3"):
-            parts: dict[float, list[dict[str, np.ndarray]]] = {4.0: [], 10.0: []}
-            for path in sorted(path for game in ("game8", "game9", "game10") for path in (data / "annotations" / game).glob("*.csv")):
-                key = f"tracknet+{path.parent.name}+{path.stem}"
-                found = load(root, "tracknet", model, "in288_src720_stride1_every1", key, output)
-                if found is None:
-                    continue
-                truth = tracknet_truth(path, len(found))
-                for tolerance, group in parts.items():
-                    group.append(tally(found, truth, np.ones(len(found), bool), tolerance))
-            if parts[4.0]:
-                rows.append({"model": model, "output": output, "clips": len(parts[4.0]),
-                             "at_4px": summary(parts[4.0]), "at_10px": summary(parts[10.0])})  # fmt: skip
+    for games in (("game9", "game10"), ("game8", "game9", "game10")):
+        paths = sorted(path for game in games for path in (data / "annotations" / game).glob("*.csv"))
+        for model in MODELS:
+            for output in ("every1", "every3"):
+                parts: dict[float, list[dict[str, np.ndarray]]] = {4.0: [], 10.0: []}
+                for path in paths:
+                    key = f"tracknet+{path.parent.name}+{path.stem}"
+                    found = load(root, "tracknet", model, "in288_src720_stride1_every1", key, output)
+                    if found is None:
+                        continue
+                    truth = tracknet_truth(path, len(found))
+                    for tolerance, group in parts.items():
+                        group.append(tally(found, truth, np.ones(len(found), bool), tolerance))
+                if parts[4.0]:
+                    main = summary(parts[4.0])
+                    rows.append({"games": "+".join(games), "model": model, "output": output, "clips": len(parts[4.0]), "clips_expected": len(paths),
+                                 "at_4px": main, "at_10px": summary(parts[10.0]), "official_f1_4px": official_f1(main)})  # fmt: skip
     return rows
 
 
@@ -165,6 +191,10 @@ def main() -> None:
                     entry[side] = summary(parts, [video.side == side for video in videos])
                 if tolerance == MAIN:
                     entry["original_labels_only"] = summary(parts, [video.original | (video.state != "visible") for video in videos])
+                    moving = [~resting(video.xy) for video in videos]
+                    entry["without_resting_ball"] = {
+                        side: summary(parts, [mask & ((side == "all") | (video.side == side)) for mask, video in zip(moving, videos, strict=True)])
+                        for side in ("all", "near", "far")}  # fmt: skip
                     entry["by_video"] = {key: {name: summary([part], None if name == "all" else [video.side == name])["recall"]
                                                for name in ("all", "near", "far")}
                                          for (key, video), part in zip(truth.items(), parts, strict=True)}  # fmt: skip
@@ -197,7 +227,7 @@ def main() -> None:
     for row in result["settings"]:
         print(row["setting"], row["model"], "全体", show(row["all"]), "手前", show(row["near"]), "奥", show(row["far"]), f"適合率 {row['all']['precision']:.3f}")
     for row in result["tracknet_test"]:
-        print("TrackNet test", row["model"], row["output"], row["clips"], "4px", show(row["at_4px"]), f"P {row['at_4px']['precision']:.3f}", "10px", show(row["at_10px"]))
+        print("TrackNet test", row["games"], row["model"], row["output"], f"{row['clips']}/{row['clips_expected']} 公式F1 {100 * row['official_f1_4px']:.1f}", "4px", show(row["at_4px"]), f"P {row['at_4px']['precision']:.3f}", "10px", show(row["at_10px"]))
 
 
 if __name__ == "__main__":
