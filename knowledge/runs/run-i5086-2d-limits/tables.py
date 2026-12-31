@@ -62,7 +62,10 @@ def main() -> None:
              pct(run["share_of_misses_in_runs_over_0.25s"])] for model, block in ball["models"].items() for side, run in block["every1_6px"]["miss_runs"].items()]  # fmt: skip
     print("\n### 連続した見逃しの長さ（コマ）\n\n" + table(["モデル", "側", "区間数", "中央値", "90%点", "最長", "0.25秒を超える区間に含まれる見逃しの割合（%）"], rows))
     rows = [[row["setting"], BALL[row["model"]], *(cell(row[side]) for side in ("all", "near", "far")), pct(row["all"]["precision"])] for row in ball["settings"]]
-    print("\n### 解像度・コマ間隔（10コマおき942球で採点）\n\n" + table(["条件", "モデル", "全体", "手前側", "奥側", "適合率"], rows))
+    print("\n### 解像度・コマ間隔（10コマおき942球で採点。WASBは主表と違い、前のコマからの絞り込みなし）\n\n" + table(["条件", "モデル", "全体", "手前側", "奥側", "適合率"], rows))
+    short = [row for row in ball["tracknet_test"] if row["clips"] != row["clips_expected"]]
+    if short:
+        raise ValueError(f"TrackNet test is incomplete: {[(row['games'], row['model'], row['clips']) for row in short]}")
     rows = [[row["games"], BALL[row["model"]], {"every1": "1", "every3": "3"}[row["output"]], pct(row["at_4px"]["recall"]), pct(row["at_4px"]["precision"]),
              pct(row["official_f1_4px"])] for row in ball["tracknet_test"] if not (row["model"] == "totnet" and row["games"].startswith("game8"))]  # fmt: skip
     print("\n### TrackNetのテスト映像（720pで4画素以内）\n\n" + table(["映像", "モデル", "窓の間隔", "検出率", "適合率", "公式の数え方のF1"], rows))

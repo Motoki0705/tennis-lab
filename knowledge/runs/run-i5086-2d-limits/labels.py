@@ -17,12 +17,20 @@ DATASET = "archive/tennis-recordings/processed/meiji_3cam/dataset"
 SIDE_GAP = 10  # 1 視点だけの球は、前後このコマ数以内で分かった位置から側を決める
 OVERLAP = 0.10  # 選手の枠の面積のうち、ほかの人の枠と重なる割合
 # 頭と胴が画面の外にあり、手足だけが映る区間（目視）。採点しない。
+# 名前のない枠のうち、人ではなくベンチと選手をまとめて囲んだもの（目視）。ほかの名前のない枠は、選手の後ろに立つ人。
+NOT_A_PERSON = {("video_002/clip_013", 1): range(74, 77)}
+# 選手の後ろに立つ人の枠が、2 人をまとめて囲んだ検出になっている区間（両端のコマは本人だけの枠）。
+# 後ろの人は動いていないので、両端の枠から補間する（目視で確認）。
+MERGED = {("video_001/clip_001", 1): (1028, 1067)}
 LIMBS_ONLY = {("video_000/clip_007", 2, "B"): (176, 213), ("video_001/clip_001", 2, "B"): (168, 319)}
 
 
 @dataclass(frozen=True)
 class BallVideo:
-    """1 本の映像の球。state: visible / out_of_frame / excluded。side: near / far / unknown。"""
+    """1 本の映像の球。state: visible / out_of_frame / excluded。side: near / far / unknown。
+
+    out_of_frame は、ほかの視点と前後の軌跡から求めた球の位置が画面の外にあるコマ。
+    """
 
     state: np.ndarray
     xy: np.ndarray
@@ -97,7 +105,7 @@ def intersection(box: np.ndarray, others: np.ndarray) -> np.ndarray:
 
 
 def player_labels(mirror: Path) -> tuple[list[PlayerBox], dict[tuple[str, int], np.ndarray]]:
-    """選手の枠と、同じコマの選手以外の枠（どちらも人物の名前が付いたものだけ）。"""
+    """選手の枠と、同じコマの選手以外の人の枠（名前のない人も含む）。"""
     dataset = mirror / DATASET
     supplement = json.loads((ANNOTATIONS / "player_supplement.json").read_text())
     players: list[PlayerBox] = []
@@ -122,11 +130,27 @@ def player_labels(mirror: Path) -> tuple[list[PlayerBox], dict[tuple[str, int], 
             others: dict[int, dict[str, np.ndarray]] = {}
             labels = record["cameras"][f"cam{index}"]
             for frame, person, box in zip(labels["frames"], labels["person"], labels["boxes_xyxy"], strict=True):
-                if person is None or roles[person] == "player":
+                if person is None:
+                    if frame in NOT_A_PERSON.get((clip, index), ()):
+                        continue
+                    person = f"unnamed-{sum(name_.startswith('unnamed') for name_ in others.get(frame, {}))}"
+                elif roles[person] == "player":
                     continue
                 value, previous = np.array(box, float), others.setdefault(frame, {}).get(person)
                 if previous is None or np.prod(value[2:] - value[:2]) > np.prod(previous[2:] - previous[:2]):
                     others[frame][person] = value
+            if (clip, index) in MERGED:
+                first, last = MERGED[clip, index]
+                ends = []
+                for frame in (first, last):
+                    close = [box for name_, box in others[frame].items() if name_ == "X1" or name_.startswith("unnamed")]
+                    if len(close) != 1:
+                        raise ValueError(f"{key} frame {frame}: expected one box of the person behind the player")
+                    ends.append(close[0])
+                for frame in range(first + 1, last):
+                    share = (frame - first) / (last - first)
+                    others[frame] = {name_: box for name_, box in others[frame].items() if not name_.startswith("unnamed")}
+                    others[frame]["X1"] = ends[0] + share * (ends[1] - ends[0])
             for frame, found in others.items():
                 bystanders[key, frame] = np.stack(list(found.values()))
             for person, found in boxes.items():

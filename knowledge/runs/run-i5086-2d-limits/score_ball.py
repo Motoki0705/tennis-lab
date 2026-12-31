@@ -1,7 +1,9 @@
 """球検出の採点。
 
 検出率 = 中心が許容距離以内の予測 / 目視できる球の全数（違う場所への予測も未検出に数える）。
-適合率 = 中心が許容距離以内の予測 / 採点するコマの予測の全数。画面の外に出たと確認したコマの予測は誤検出。
+適合率 = 中心が許容距離以内の予測 / 採点するコマの予測の全数。
+ほかの視点と前後の軌跡から球が画面の外にあると求めたコマの予測は誤検出。
+採点するのは、このラリーの球。隣のコートの球を検出した場合も、違う場所への予測になる。
 隠れている・判断できない・プレー外のコマは、検出率にも適合率にも使わない。
 """
 
@@ -24,13 +26,10 @@ FPS = 59.94
 
 
 def load(root: Path, source: str, model: str, setting: str, key: str, output: str = "every1") -> np.ndarray | None:
-    path = root / source / model / f"{setting}{SUFFIX[model]}" / f"{key}.npz"
-    if not path.is_file():
-        return None
-    data = np.load(path)
+    data = np.load(root / source / model / f"{setting}{SUFFIX[model]}" / f"{key}.npz")
     rows = np.full((int(data["num_frames"]), 3), np.nan)
-    if output not in data:
-        return None
+    if output not in data and model == "totnet" and output == "every3":
+        return None  # TOTNet は対象コマごとに 1 回だけ推論するため、3 コマおきの窓がない
     values = data[output]
     if "frames" in data and len(values) != len(rows):
         rows[data["frames"]] = values
@@ -91,6 +90,15 @@ def resting(xy: np.ndarray, reach: int = 15, extent: float = 4.0) -> np.ndarray:
     return still
 
 
+def downscale_shift(model: str, height: int) -> float:
+    """縦 height に縮めてから入力した条件だけに出る座標のずれ（1080p の画素）を戻す量。
+
+    縮小は画素の中心を、WASB・TrackNet V2 の公式の前処理は画素の角をそろえるため、縮めるほど予測が左上へずれる。
+    縦 720（主条件）を基準にし、主条件の値は変えない。TOTNet の前処理は中心をそろえるので、ずれは条件によらない。
+    """
+    return 0.0 if model == "totnet" else 0.5 * (1080 / height - 1080 / 720)
+
+
 def settings_table(root: Path, truth: dict[str, BallVideo]) -> list[dict[str, Any]]:
     """条件を変えた結果。どの条件も同じ 10 コマおきの正解で比べる。"""
     names = {
@@ -108,13 +116,12 @@ def settings_table(root: Path, truth: dict[str, BallVideo]) -> list[dict[str, An
     for label, setting in names.items():
         for model in MODELS:
             found = {key: load(root, "meiji", model, setting, key) for key in truth}
-            if any(value is None for value in found.values()):
-                continue
+            shift = downscale_shift(model, int(setting.split("_src")[1].split("_")[0]))
             parts, sides = [], []
             for key, video in truth.items():
                 use = np.zeros(len(video.state), bool)
                 use[::10] = True
-                parts.append(tally(found[key], video, use, MAIN))
+                parts.append(tally(found[key] + [shift, shift, 0], video, use, MAIN))
                 sides.append(video.side)
             rows.append({"setting": label, "model": model, "all": summary(parts),
                          "near": summary(parts, [side == "near" for side in sides]),

@@ -14,7 +14,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 
 from labels import BallVideo, PlayerBox  # noqa: E402
-from score_ball import resting, run_summary, runs, summary, tally  # noqa: E402
+from score_ball import (  # noqa: E402
+    downscale_shift,
+    resting,
+    run_summary,
+    runs,
+    summary,
+    tally,
+)
 from score_people import matched, miss_runs  # noqa: E402
 
 NAN = float("nan")
@@ -63,6 +70,16 @@ def test_only_a_ball_that_stays_put_counts_as_resting() -> None:
     assert resting(np.full((61, 2), 5.0)).all()
     gone = np.full((61, 2), NAN)
     assert not resting(gone).any()
+
+
+@pytest.mark.parametrize("height", [144, 216, 360, 720, 1080])
+def test_downscaled_input_gets_the_same_offset_as_the_main_condition(height: int) -> None:
+    position = 700.0  # 1080p の画素
+    small = (position + 0.5) * height / 1080 - 0.5  # 縮小は画素の中心をそろえる
+    restored = small * 1080 / height + downscale_shift("wasb", height)  # 前処理と戻しは角をそろえる
+    main = ((position + 0.5) * 720 / 1080 - 0.5) * 1080 / 720
+    assert restored == pytest.approx(main)
+    assert downscale_shift("totnet", height) == 0
 
 
 def test_one_prediction_is_not_shared_by_two_people() -> None:

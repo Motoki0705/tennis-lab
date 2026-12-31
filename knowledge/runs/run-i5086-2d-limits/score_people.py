@@ -1,6 +1,6 @@
 """選手検出の採点。
 
-正解の枠と予測を IoU 0.5 以上で一対一に対応させる。同じコマの選手以外の人（名前が付いた枠）も対応の相手に含め、
+正解の枠と予測を IoU 0.5 以上で一対一に対応させる。同じコマの選手以外の人（名前のない人も含む）も対応の相手に含め、
 1 つの予測が重なった 2 人の両方に数えられないようにする。検出率は選手の枠だけで数える。
 コートの位置による選手候補の絞り込みと、追跡より前の、検出器の出力そのものを採点する。
 """
@@ -105,10 +105,7 @@ def main() -> None:
     result: dict[str, Any] = {"iou": 0.5, "threshold": MAIN, "overlap_definition": OVERLAP, "models": {}}
     keys = sorted({player.key for player in players})
     for model in MODELS:
-        try:
-            found = {key: load(args.predictions, args.mirror, model, key) for key in keys}
-        except FileNotFoundError:
-            continue
+        found = {key: load(args.predictions, args.mirror, model, key) for key in keys}
         block: dict[str, Any] = {"by_threshold": {}}
         for threshold in THRESHOLDS:
             if model == "dino-saved" and threshold < 0.30:

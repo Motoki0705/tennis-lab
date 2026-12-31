@@ -29,14 +29,15 @@ def main() -> None:
     players, _ = player_labels(args.mirror)
     hits = np.load(args.hits)["hits"]
     found = {(p.key, p.person[-1], p.frame): (bool(hit), p) for p, hit in zip(players, hits, strict=True)}
-    tracks: dict[tuple[str, str, str], list[tuple[int, int | None]]] = defaultdict(list)
+    sides = {(p.key, p.person[-1]): p.side for p in players}
+    tracks: dict[tuple[str, str], list[tuple[int, int | None]]] = defaultdict(list)
     with gzip.open(args.mirror / TRACKS, "rt") as file:
         for row in map(json.loads, file):
             if row["role"] == "player":
                 key = f"{row['clip'].replace('/', '+')}+{row['camera']}"
-                tracks[key, row["person"], row["near_far"]].append((row["frame"], row["track_id"]))
+                tracks[key, row["person"]].append((row["frame"], row["track_id"]))
     cases = []
-    for (key, person, side), rows in sorted(tracks.items()):
+    for (key, person), rows in sorted(tracks.items()):
         previous: tuple[int, int] | None = None
         unassigned = 0
         for frame, track in sorted(rows):
@@ -45,7 +46,7 @@ def main() -> None:
                 continue
             if previous is not None and (frame > previous[0] + 1 or track != previous[1]):
                 between = [found[key, person, f] for f in range(previous[0] + 1, frame) if (key, person, f) in found]
-                cases.append({"video": key, "person": person, "side": side, "last_frame": previous[0], "next_frame": frame,
+                cases.append({"video": key, "person": person, "side": sides[key, person], "last_frame": previous[0], "next_frame": frame,
                               "gap_frames": frame - previous[0] - 1, "unassigned_frames": unassigned, "id_before": previous[1], "id_after": track,
                               "id_changed": track != previous[1], "labelled_frames": len(between),
                               "detector_missed": sum(not hit for hit, _ in between),
