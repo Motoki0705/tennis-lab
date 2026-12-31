@@ -25,18 +25,20 @@ OLD = {
     "P2b held, moving": "steps-16-draw-every-4-held-moving/match_001",
     "P3 4 steps": "steps-4-draw-every/match_001",
 }
-RULES = ("ab2", "ema", "anchor", "anchor-slow", "euler")
+RULES = ("ab2", "ema", "anchor", "anchor-slow", "late", "spread", "last", "euler")
 
 
 def main() -> None:
     torch.set_num_threads(2)
-    run = MAIN / "issue-4891-cd-diagnosis/mono_scene_fm/local" / sys.argv[1]
+    local = MAIN / "issue-4891-cd-diagnosis/mono_scene_fm/local"
     data = Views(INPUTS, AllMatchInputs(INPUTS / "inputs"), frames=FRAMES)
     body, _ = Body.load(CKPT, torch.device("cpu"))
     rows = {r["file"]: r for rs in data.scored_rows().values() for r in rs}
     places = {"main": BEFORE / "steps-16-draw-every-4-carried/match_001/before"}
     places |= {n: BEFORE / p for n, p in OLD.items()}
-    places |= {n: run / "estimates" / n / "used" for n in RULES}
+    for run in sys.argv[1:]:  # ``euler`` is that of the last one that has it
+        made_by = {n: local / run / "estimates" / n / "used" for n in RULES}
+        places |= {n: p for n, p in made_by.items() if p.exists()}
     table: dict[str, dict] = {}
     same = []
     for path in sorted(places["main"].glob("*.npz")):

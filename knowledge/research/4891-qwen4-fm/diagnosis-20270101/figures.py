@@ -446,6 +446,9 @@ def rules() -> None:
         ("ema", "速度の指数平均 β=0.5", 1),
         ("anchor", "行き先を固定", 1),
         ("anchor-slow", "行き先の遅い成分だけ固定", 1),
+        ("last", "描くのは最後の1回だけ", 1),
+        ("spread", "描く位置を 5・10・15 に", 1),
+        ("late", "描く位置を 13・14・15 に", 1),
         ("P1 carried", "P1 差を出力に足す", 0),
         ("P1, slow part", "P1 遅い成分だけ足す", 0),
         ("P2a held", "P2a 絵を持ち続ける", 0),
@@ -459,7 +462,7 @@ def rules() -> None:
         ("joints_accel_mm/main", "関節の揺れ、主の何倍"),
         ("ball_accel_mm/main", "球の揺れ、主の何倍"),
     )
-    fig, axes = plt.subplots(1, 5, figsize=(14, 4.6), sharey=True, layout="constrained")
+    fig, axes = plt.subplots(1, 5, figsize=(14, 5.6), sharey=True, layout="constrained")
     for ax, (key, title) in zip(axes, panels, strict=True):
         ax.axvline(1 if key.endswith("/main") else 0, color=INK, lw=1)
         for i, (n, _, new) in enumerate(names):
@@ -480,7 +483,7 @@ def rules() -> None:
     save(
         fig,
         "6-rules",
-        "同じ重み・16回の予測（P3だけ4回）・描画3回での、更新則の比較（001 valの9視点）",
+        "同じ重みで、更新則・描く位置・絵の持ち方だけを変えた時（001 valの9視点）",
     )
 
 
@@ -751,14 +754,15 @@ def cost() -> None:
 
 
 def follow() -> None:
-    """The network's own prediction, while the state and the projection are held corrected."""
+    """The network's own prediction, while the state and the projection are held corrected.
+    The step right after a reading has the inputs of ``euler`` and says nothing."""
     r = read("follow.json")["anchor-slow"]
     fig, ax = plt.subplots(figsize=(8.5, 4.2), layout="constrained")
     for thing, color, name in (("pelvis", BLUE, "骨盤"), ("ball", ORANGE, "球")):
         for a, k in enumerate(READ):
-            y = [100 * r[f"{thing}/{k}+{j}"] for j in (1, 2, 3)]
+            y = [100 * r[f"{thing}/{k}+{j}"] for j in (2, 3)]
             ax.plot(
-                [4 * a + j for j in (1, 2, 3)],
+                [4 * a + j for j in (2, 3)],
                 y,
                 color=color,
                 lw=2,
@@ -770,8 +774,8 @@ def follow() -> None:
     ax.axhline(100, color=SOFT, lw=0.8, ls=":")
     ax.set_ylim(-25, 110)
     ax.set_xticks(
-        [4 * a + j for a in range(3) for j in (1, 2, 3)],
-        [str(k + j) for k in READ for j in (1, 2, 3)],
+        [4 * a + j for a in range(3) for j in (2, 3)],
+        [str(k + j) for k in READ for j in (2, 3)],
     )
     ax.set_xlabel("ステップ（5・9・13で読んだ直しに、状態と投影を固定し続けている）")
     ax.set_ylabel("ネットワーク自身の予測がついてきた割合 %")
