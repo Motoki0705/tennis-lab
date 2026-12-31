@@ -1,6 +1,6 @@
 """One small file per view with every step of the three generations. CPU only.
 
-    python collect.py I N    # the I-th of N shares of the views
+python collect.py I N    # the I-th of N shares of the views
 """
 
 from __future__ import annotations
@@ -39,7 +39,9 @@ def shapes(e: Example, joints: np.ndarray, ball: np.ndarray) -> dict[str, np.nda
             if a == b:
                 continue
             both = np.clip(
-                np.minimum(high[:, a], high[:, b]) - np.maximum(low[:, a], low[:, b]), 0, None
+                np.minimum(high[:, a], high[:, b]) - np.maximum(low[:, a], low[:, b]),
+                0,
+                None,
             ).prod(-1)
             share = np.nan_to_num(both / area[:, a]) * (depth[:, b] < depth[:, a])
             covered[:, a] = np.maximum(covered[:, a], share)
@@ -49,8 +51,13 @@ def shapes(e: Example, joints: np.ndarray, ball: np.ndarray) -> dict[str, np.nda
     behind = (inside & (depth < far[:, None])).any(1)
     outside = ~seen | (spot < 0).any(-1) | (spot >= [768, 448]).any(-1)
     return dict(
-        covered=covered, ball_px=spot, ball_depth=far, ball_behind=behind,
-        ball_on_player=inside.any(1), ball_outside=outside, pelvis_px=px[:, :, 0],
+        covered=covered,
+        ball_px=spot,
+        ball_depth=far,
+        ball_behind=behind,
+        ball_on_player=inside.any(1),
+        ball_outside=outside,
+        pelvis_px=px[:, :, 0],
     )
 
 
@@ -97,16 +104,29 @@ def main() -> None:
         joints = truth.relative + truth.pelvis[..., None, :]
         goal_tmp = goal.with_suffix(".tmp.npz")
         np.savez(
-            goal_tmp, part=part, clip=row["clip"], camera=row["camera"], slots=slots,
-            ball=truth.ball, pelvis=truth.pelvis, wrist=truth.relative[:, :, WRISTS],
-            ball_use=e.teacher["ball_weight"] > 0, posed=posed,
-            seconds=around.seconds, flight=around.flight, free=around.free,
-            nearest=around.nearest, between=around.between,
+            goal_tmp,
+            part=part,
+            clip=row["clip"],
+            camera=row["camera"],
+            slots=slots,
+            ball=truth.ball,
+            pelvis=truth.pelvis,
+            wrist=truth.relative[:, :, WRISTS],
+            ball_use=e.teacher["ball_weight"] > 0,
+            posed=posed,
+            seconds=around.seconds,
+            flight=around.flight,
+            free=around.free,
+            nearest=around.nearest,
+            between=around.between,
             **{f"near_{k}": v for k, v in around.near.items()},
             contact_seconds=np.array([c.seconds for c in known.contacts]),
             contact_kind=np.array([c.kind for c in known.contacts]),
-            center=camera.center, rotation=camera.rotation, translation=camera.translation,
-            **shapes(e, joints, truth.ball), **found,
+            center=camera.center,
+            rotation=camera.rotation,
+            translation=camera.translation,
+            **shapes(e, joints, truth.ball),
+            **found,
         )
         goal_tmp.rename(goal)
     print("done", share, flush=True)

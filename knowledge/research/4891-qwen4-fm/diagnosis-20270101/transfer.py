@@ -16,7 +16,7 @@ from collections import defaultdict
 from multiprocessing import Pool
 
 import numpy as np
-from common import FIRST, K, OUT, READ, SETS, STEPS, boot, views
+from common import FIRST, OUT, READ, SETS, STEPS, K, boot, views
 from scipy.ndimage import gaussian_filter1d
 
 SMOOTH = (3, 8, 15)
@@ -39,7 +39,9 @@ def norm(x: np.ndarray) -> np.ndarray:
 def slow(x: np.ndarray, use: np.ndarray, sigma: float) -> np.ndarray:
     """Along the first axis, from the used times only."""
     w = gaussian_filter1d(use.astype(float), sigma, axis=0, mode="constant")
-    y = gaussian_filter1d(np.where(use[..., None], x, 0), sigma, axis=0, mode="constant")
+    y = gaussian_filter1d(
+        np.where(use[..., None], x, 0), sigma, axis=0, mode="constant"
+    )
     return y / np.maximum(w, 1e-6)[..., None]
 
 
@@ -51,7 +53,12 @@ def accel(x: np.ndarray, t: np.ndarray, use: np.ndarray) -> float:
 
 def one(path) -> dict:
     z = dict(np.load(path))
-    row = dict(file=path.name, part=str(z["part"]), clip=str(z["clip"]), camera=str(z["camera"]))
+    row = dict(
+        file=path.name,
+        part=str(z["part"]),
+        clip=str(z["clip"]),
+        camera=str(z["camera"]),
+    )
     out: dict[str, float] = {}
     counts: dict[str, int] = {}
 
@@ -66,7 +73,10 @@ def one(path) -> dict:
     )
     for thing, (truth, use) in things.items():
         truth = truth.astype(np.float64)
-        gens = {g: z[f"{thing}_{g}"].astype(np.float64) for g in ("main", "geometry", "halfway")}
+        gens = {
+            g: z[f"{thing}_{g}"].astype(np.float64)
+            for g in ("main", "geometry", "halfway")
+        }
         error = {g: norm(x - truth) for g, x in gens.items()}
         for g, e in error.items():
             for i in range(K + 1):
@@ -95,7 +105,10 @@ def one(path) -> dict:
             for i in range(K - 2):
                 a, b = step[i][use], step[i + 1][use]
                 far = (norm(a) > 0.01) & (norm(b) > 0.01)
-                add(f"{thing}/{g}/turn/{i + 2}", (a * b).sum(-1)[far] / (norm(a) * norm(b))[far])
+                add(
+                    f"{thing}/{g}/turn/{i + 2}",
+                    (a * b).sum(-1)[far] / (norm(a) * norm(b))[far],
+                )
                 add(f"{thing}/{g}/jump/{i + 2}", norm(a) / (1 - (i + 1) / K))
         # How fast a correction changes in time, and what its slow part is worth at the end.
         end = gens["main"][K]
@@ -114,7 +127,9 @@ def one(path) -> dict:
             choices[f"carried_slow{sigma}"] = end + part
             for k in READ:
                 d = moved[k - 1]
-                out[f"{thing}/slow{sigma}/{k}"] = float(np.square(slow(d, use, sigma)[use]).sum())
+                out[f"{thing}/slow{sigma}/{k}"] = float(
+                    np.square(slow(d, use, sigma)[use]).sum()
+                )
         for name, x in choices.items():
             add(f"{thing}/end/{name}", norm(x - truth)[use])
             out[f"{thing}/accel/{name}"] = accel(x, truth, use)
@@ -122,13 +137,18 @@ def one(path) -> dict:
         if thing == "ball":
             seen = use & z["free"]
             where = dict(
-                all=use, flight=seen,
-                shot=use & near_hit, bounce=use & z["near_bounce"], net=use & z["near_net"],
+                all=use,
+                flight=seen,
+                shot=use & near_hit,
+                bounce=use & z["near_bounce"],
+                net=use & z["near_net"],
                 behind_player=use & z["ball_behind"],
                 clear=use & ~z["ball_on_player"] & ~z["ball_outside"],
                 outside=use & z["ball_outside"],
-                low=use & (truth[:, 2] < 1), high=use & (truth[:, 2] >= 2),
-                far=use & (z["ball_depth"] >= 23), close=use & (z["ball_depth"] < 16),
+                low=use & (truth[:, 2] < 1),
+                high=use & (truth[:, 2] >= 2),
+                far=use & (z["ball_depth"] >= 23),
+                close=use & (z["ball_depth"] < 16),
             )
         else:
             covered = z["covered"]
@@ -139,16 +159,24 @@ def one(path) -> dict:
                     if a != b:
                         gap = norm(px[:, a] - px[:, b])
                         both = z["posed"][:, a] & z["posed"][:, b]
-                        apart[:, a] = np.where(both, np.minimum(apart[:, a], gap), apart[:, a])
+                        apart[:, a] = np.where(
+                            both, np.minimum(apart[:, a], gap), apart[:, a]
+                        )
             sides = np.zeros_like(use)
             sides[:, :2] = True
             speed = np.zeros(use.shape)
             speed[1:] = 30 * norm(np.diff(truth, axis=0))
             where = dict(
-                all=use, near=use & sides, far=use & ~sides,
-                covered=use & (covered >= 0.3), clear=use & (covered == 0),
-                crossing=use & (apart < 40), apart=use & (apart >= 100),
-                at_shot=use & near_hit[:, None], fast=use & (speed >= 3), still=use & (speed < 1),
+                all=use,
+                near=use & sides,
+                far=use & ~sides,
+                covered=use & (covered >= 0.3),
+                clear=use & (covered == 0),
+                crossing=use & (apart < 40),
+                apart=use & (apart >= 100),
+                at_shot=use & near_hit[:, None],
+                fast=use & (speed >= 3),
+                still=use & (speed < 1),
             )
         for name, here in where.items():
             for g in ("main", "geometry"):
@@ -182,7 +210,9 @@ def ratio(rows: list[dict], top: str, below: str) -> tuple[float, float, float]:
     rng = np.random.default_rng(42)
     draw = rng.integers(0, len(clips), (10_000, len(clips)))
     again = x[draw].sum(1) / y[draw].sum(1)
-    return float(x.sum() / y.sum()), *(float(v) for v in np.percentile(again, [2.5, 97.5]))
+    return float(x.sum() / y.sum()), *(
+        float(v) for v in np.percentile(again, [2.5, 97.5])
+    )
 
 
 def sets_of(rows: list[dict]) -> dict[str, list[dict]]:
@@ -200,7 +230,11 @@ def main() -> None:
     result = {}
     for part, some in sets_of(rows).items():
         names = sorted({n for r in some for n in r["values"]})
-        means = {n: boot(by_clip(some, n)) for n in names if "/size/" not in n and "/dot/" not in n}
+        means = {
+            n: boot(by_clip(some, n))
+            for n in names
+            if "/size/" not in n and "/dot/" not in n
+        }
         kept = {}
         for thing in ("ball", "pelvis", "pose"):
             for name in ("all", "depth", "across") if thing != "pose" else ("all",):
@@ -208,14 +242,26 @@ def main() -> None:
                     for j in range(1, 5):
                         top = f"{thing}/dot/{name}/{k}/{j}"
                         if any(top in r["values"] for r in some):
-                            kept[f"{thing}/{name}/{k}/{j}"] = ratio(some, top, f"{thing}/size/{name}/{k}")
+                            kept[f"{thing}/{name}/{k}/{j}"] = ratio(
+                                some, top, f"{thing}/size/{name}/{k}"
+                            )
         shares = {
             f"{t}/slow{s}/{k}": ratio(some, f"{t}/slow{s}/{k}", f"{t}/size/all/{k}")
-            for t in ("ball", "pelvis") for s in SMOOTH for k in READ
+            for t in ("ball", "pelvis")
+            for s in SMOOTH
+            for k in READ
         }
-        counts = {n: sum(r["counts"].get(n, 0) for r in some) for n in names if "/where/" in n}
-        result[part] = dict(views=len(some), clips=len({r["clip"] for r in some}),
-                            means=means, kept=kept, slow=shares, counts=counts)
+        counts = {
+            n: sum(r["counts"].get(n, 0) for r in some) for n in names if "/where/" in n
+        }
+        result[part] = dict(
+            views=len(some),
+            clips=len({r["clip"] for r in some}),
+            means=means,
+            kept=kept,
+            slow=shares,
+            counts=counts,
+        )
     (OUT / "transfer.json").write_text(json.dumps(result))
     old = json.loads(STEPS.read_text())["sets"]
     for part in SETS:

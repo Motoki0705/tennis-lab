@@ -21,7 +21,8 @@ INPUTS = MAIN / "issue-4891-carry/mono_scene_fm/local/inputs"
 FRAMES = MAIN / "issue-4891-selfcorrect/mono_scene_fm/versions/allmatch-frames-768-v1"
 EVENTS = MAIN / "issue-4891-events/table/v3/allmatch-events-v1.json"
 STEPS = (
-    MAIN / "issue-4891-selfcorrect/mono_scene_fm/analyze/e035-visual-20261230/steps.json"
+    MAIN
+    / "issue-4891-selfcorrect/mono_scene_fm/analyze/e035-visual-20261230/steps.json"
 )
 CKPT = Path("/home/kamimura/projects/tennis-lab/ckpt")
 OUT = MAIN / "issue-4891-cd-diagnosis/mono_scene_fm/analyze/cd-diagnosis"
@@ -37,7 +38,9 @@ def views(part: str | None = None) -> list[Path]:
     return [p for p in found if part is None or str(np.load(p)["part"]) == part]
 
 
-def boot(values: dict[str, float] | list[float], n: int = 10_000) -> tuple[float, float, float]:
+def boot(
+    values: dict[str, float] | list[float], n: int = 10_000
+) -> tuple[float, float, float]:
     """The mean over clips and its 95% interval, clips drawn again."""
     x = np.array(list(values.values()) if isinstance(values, dict) else values, float)
     x = x[np.isfinite(x)]
