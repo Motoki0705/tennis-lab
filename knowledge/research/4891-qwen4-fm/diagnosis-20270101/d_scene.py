@@ -20,6 +20,8 @@ from pathlib import Path
 import numpy as np
 import torch
 from common import CKPT, EVALUATE, EVENTS, FRAMES, INPUTS, boot
+from figures import AQUA, BLUE, INK, ORANGE, SOFT, save
+from matplotlib import pyplot as plt
 
 from src.tasks.mono_scene_fm.allmatch.inputs import AllMatchInputs
 from src.tasks.mono_scene_fm.evaluation.body import Body
@@ -301,6 +303,83 @@ def report(views: list[dict]) -> dict:
     return out
 
 
+def together(views: list[dict], kind: str) -> np.ndarray:
+    """[contacts, 3]: how late D said it, and where the paths of D and C turn. ms. Only
+    found contacts of which the teacher has the ball, and no turn beyond three frames."""
+    rows = [
+        (r["late"], r["turn_D"], r["turn_C"])
+        for v in views
+        for r in v["true"]
+        if r["kind"] == kind and r["state"] == "found" and r["labelled"]
+    ]
+    x = np.array(rows, float)
+    return x[(np.abs(x) <= 100).all(1)]
+
+
+def picture(views: list[dict]) -> dict:
+    out = {}
+    fig, axes = plt.subplots(
+        1, 3, figsize=(13, 4.3), layout="constrained", width_ratios=(1, 1, 1.1)
+    )
+    parts = {
+        n: [v for v in views if v["part"] == n] for n in ("match_001", "match_006")
+    }
+    for ax, (part, some) in zip(axes, parts.items(), strict=False):
+        for kind, color, name in (
+            ("shot", BLUE, "打球"),
+            ("bounce", ORANGE, "バウンド"),
+        ):
+            x = together(some, kind)
+            r = [float(np.corrcoef(x[:, 0], x[:, i])[0, 1]) for i in (1, 2)]
+            out[f"{part}/{kind}"] = dict(n=len(x), with_turn_D=r[0], with_turn_C=r[1])
+            print(part, kind, out[f"{part}/{kind}"])
+            ax.scatter(
+                x[:, 1], x[:, 0], s=16, color=color, alpha=0.55, lw=0,
+                label=f"{name}（{len(x)}、相関 {r[0]:.2f}）",
+            )  # fmt: skip
+        ax.plot([-75, 75], [-75, 75], color=INK, lw=1, alpha=0.5)
+        ax.set_xlim(-80, 80)
+        ax.set_ylim(-80, 80)
+        ax.set_xlabel("D の 3D で、球の軌道が折れる時刻のずれ ms")
+        ax.set_title("001 val" if part == "match_001" else "006")
+        ax.legend(fontsize=9, loc="upper left", handletextpad=0.2)
+    axes[0].set_ylabel("D が言った時刻のずれ ms")
+    ax, ticks = axes[2], []
+    for i, (part, kind, name) in enumerate(
+        (p, k, f"{a} {b}")
+        for p, a in (("match_001", "001"), ("match_006", "006"))
+        for k, b in (("shot", "打球"), ("bounce", "バウンド"))
+    ):
+        ticks.append(name)
+        for found, color, dy in ((True, AQUA, 0.17), (False, SOFT, -0.17)):
+            v = boot(
+                by_clip(
+                    parts[part],
+                    "ball_D",
+                    lambda r, k=kind, f=found: (
+                        r["kind"] == k and (r["state"] == "found") == f
+                    ),
+                )
+            )
+            out[f"{part}/{kind}/ball_cm/{'found' if found else 'missed'}"] = v
+            ax.plot(v[1:], [-i + dy] * 2, color=color, lw=2, alpha=0.5)
+            ax.scatter(
+                v[0], -i + dy, s=44, color=color, zorder=3,
+                label=("当てた接触" if found else "見逃した接触") if i == 0 else None,
+            )  # fmt: skip
+    ax.set_yticks([-i for i in range(4)], ticks)
+    ax.set_xlim(left=0)
+    ax.grid(axis="y", visible=False)
+    ax.set_xlabel("その時刻の、D の 3D の球の誤差 cm")
+    ax.legend(fontsize=9, loc="lower right")
+    save(
+        fig,
+        "16-said-and-scene",
+        "D のイベント出力と D の 3D は、同じ所で同じ向きに外れる",
+    )
+    return out
+
+
 def main() -> None:
     place, d = Path(sys.argv[1]), Path(sys.argv[2])
     c = Path(sys.argv[3]) if len(sys.argv) > 3 else EVALUATE
@@ -308,7 +387,7 @@ def main() -> None:
     jobs = [(p, r) for p, rows in views.scored_rows().items() for r in rows]
     with Pool(8, begin, (place, d, c)) as pool:
         found = pool.map(one, jobs, chunksize=2)
-    result = dict(sets=report(found), views=found)
+    result = dict(sets=report(found), together=picture(found), views=found)
     (place.parent / "d-scene.json").write_text(json.dumps(result))
 
 

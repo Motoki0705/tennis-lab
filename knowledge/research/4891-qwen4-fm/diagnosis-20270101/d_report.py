@@ -56,13 +56,16 @@ def text(v: tuple[float, float, float], digits: int = 2) -> str:
     )
 
 
-def totals(said: dict, at: dict, name: str) -> dict:
-    """TP, FP and FN, summed over all views."""
+def totals(said: dict, at: dict, without: dict, name: str) -> dict:
+    """TP, FP and FN, summed over all views. As for F1, the threshold of a clip of
+    match_001 is the one that the other clips choose (``without``)."""
     out = {}
     for kind, _ in KINDS:
         for n in (1, 2):
             rows = [
-                r[f"{kind}/{at[kind]}"] for f, r in said[D].items() if belongs(f, name)
+                r[f"{kind}/{without.get(f.rsplit('-', 1)[0], at)[kind]}"]
+                for f, r in said[D].items()
+                if belongs(f, name)
             ]
             tp, found, true = (
                 sum(r[k] for r in rows) for k in (f"pairs_{n}", f"found_{n}", "true")
@@ -83,7 +86,7 @@ def main() -> None:
     place = Path(sys.argv[1])
     d = json.loads((place / "compare.json").read_text())
     said = json.loads((place / "said.json").read_text())
-    at = d["thresholds"][D]
+    at, without = d["thresholds"][D], d["thresholds_left_out"][D]
     print("thresholds", at)
     for name, title in SETS.items():
         s = d["sets"][name]
@@ -123,21 +126,22 @@ def main() -> None:
                         )
                     },
                 )
-        print("TP/FP/FN", totals(said, at, name))
+        print("TP/FP/FN", totals(said, at, without, name))
     differences(d)
-    contacts(d, said, at)
+    contacts(d, said, at, without)
 
 
 def differences(d: dict) -> None:
-    fig, axes = plt.subplots(1, 5, figsize=(14, 3.6), sharey=True, layout="constrained")
+    fig, axes = plt.subplots(2, 3, figsize=(12, 6.4), sharey=True, layout="constrained")
     panels = [
         ("main", *MAIN[0]),
         ("main", *MAIN[1]),
         ("main", *MAIN[2]),
+        ("main", *MAIN[3]),
         ("around", *AROUND[0]),
-        ("around", "reach_wrong_m", "手首と球の距離の\n教師との差 cm", 100),
+        ("around", "reach_wrong_m", "手首と球の距離の、教師との差 cm", 100),
     ]
-    for ax, (part, key, what, k) in zip(axes, panels, strict=True):
+    for ax, (part, key, what, k) in zip(axes.flat, panels, strict=True):
         ax.axvline(0, color=INK, lw=1)
         for i, name in enumerate(SETS):
             v = of(d["sets"][name][part]["differences"][PAIR].get(key), k)
@@ -155,7 +159,7 @@ def differences(d: dict) -> None:
         ax.set_title(what, fontsize=11)
         ax.set_ylim(-3.5, 0.6)
         ax.grid(axis="y", visible=False)
-    axes[0].set_yticks([0, -1, -2, -3], list(SETS.values()))
+    axes[0, 0].set_yticks([0, -1, -2, -3], list(SETS.values()))
     fig.supxlabel(
         "D − C。左ほど D が良い。横線はクリップの再抽出95%区間", fontsize=10, color=SOFT
     )
@@ -164,12 +168,12 @@ def differences(d: dict) -> None:
     )
 
 
-def contacts(d: dict, said: dict, at: dict) -> None:
+def contacts(d: dict, said: dict, at: dict, without: dict) -> None:
     fig, axes = plt.subplots(
         1, 3, figsize=(14, 4.2), layout="constrained", width_ratios=(1.2, 1.2, 1)
     )
     for ax, name in zip(axes[:2], ("match_001", "match_006"), strict=True):
-        t = totals(said, at, name)
+        t = totals(said, at, without, name)
         for i, (kind, _) in enumerate(KINDS):
             row, left = t[f"{kind}/2"], 0
             whole = sum(row.values())
@@ -184,7 +188,7 @@ def contacts(d: dict, said: dict, at: dict) -> None:
                     edgecolor="white",
                     lw=2,
                 )
-                if share > 5:
+                if share > 4:
                     ax.text(
                         left + share / 2,
                         -i,

@@ -176,7 +176,8 @@ def main() -> None:
     if d:
         counted["said by D"] = json.loads((place / "said.json").read_text())[D]
     names = sorted({s for r in views.values() for s in sets_of(r)})
-    result = {}
+    result: dict = {}
+    kept: dict = {}
     for run, own in counted.items():
         at, without = thresholds(own, views), left_out(own, views)
         print(f"\n## {run}: thresholds {at}")
@@ -187,6 +188,7 @@ def main() -> None:
                 choice = without
             kinds = of_kinds(own, files, views, choice)
             s = T.scores(kinds)
+            kept[name, run] = kinds
             total = {
                 k: dict(
                     tp=int(
@@ -217,6 +219,26 @@ def main() -> None:
                 f"hit+who {s['hit_f1_2']['mean']:.3f} hitter {s['hitter']['mean']:.3f}",
                 f"off ms {s['off_ms/shot']['mean']:.0f}/{s['off_ms/bounce']['mean']:.0f}",
                 {k: tuple(v.values()) for k, v in total.items()},
+            )
+    # The same clips, so the interval is that of the difference.
+    for a, b in (("said by D", f"scene of {C}"), ("said by D", f"scene of {D}"),
+                 (f"scene of {D}", f"scene of {C}")):  # fmt: skip
+        if not {a, b} <= counted.keys():
+            continue
+        print(f"\n## {a} − {b}")
+        for name in names:
+            s = result[name][f"{a} − {b}"] = T.scores(kept[name, a], kept[name, b])
+            print(
+                f"{name:26}",
+                *(
+                    f"{k} {s[k]['mean']:+.3f} {np.round(s[k]['ci95'], 3)}"
+                    for k in (
+                        *(f"f1_{n}/{kind}" for n in (2, 1) for kind in KINDS),
+                        "hit_f1_2",
+                        "off_ms/shot",
+                        "off_ms/bounce",
+                    )
+                ),
             )
     picture(result, list(counted))
     (place.parent / "scene-events.json").write_text(json.dumps(result))
