@@ -31,7 +31,9 @@ def one(path) -> dict:
             x, y = m[k - 2][use], d[k - 1][use]
             out[f"{thing}/dot/{k}"] = float((x * y).sum())
             out[f"{thing}/size/{k}"] = float(np.square(x).sum())
-            out[f"{thing}/state_cm/{k}"] = float(100 * norm(x).mean()) if len(x) else np.nan
+            out[f"{thing}/state_cm/{k}"] = (
+                float(100 * norm(x).mean()) if len(x) else np.nan
+            )
         for k in READ:
             x, y = m[k - 1][use], d[k - 1][use]  # right after the read step
             out[f"{thing}/written/{k}"] = float((x * y).sum())
@@ -48,7 +50,7 @@ def main() -> None:
     with Pool(10) as pool:
         rows = pool.map(one, views(), chunksize=4)
     saved = torch.load(LIGHT, map_location="cpu", weights_only=False, mmap=True)
-    stats = saved["statistics"] if "statistics" in saved else None
+    stats = saved.get("statistics")
     print("keys", list(saved)[:20])
     result: dict = {}
     for part, some in sets_of(rows).items():

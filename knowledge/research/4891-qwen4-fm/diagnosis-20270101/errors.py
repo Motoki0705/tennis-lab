@@ -25,10 +25,18 @@ def one(path) -> dict:
     truth = z["ball"].astype(np.float64)
     line = truth - z["center"]
     line /= norm(line)[:, None]
-    for g, step in (("main", 16), ("main13", 12), ("geometry", 16), ("halfway", 16), ("first", 0)):
+    for g, step in (
+        ("main", 16),
+        ("main13", 12),
+        ("geometry", 16),
+        ("halfway", 16),
+        ("first", 0),
+    ):
         source = dict(main13="main", first="main").get(g, g)
         wrong = z[f"ball_{source}"][step].astype(np.float64) - truth
-        parts = dict.fromkeys(("all", "shift", "tilt", "rest", "depth", "shift_depth", "rest_depth"), 0.0)
+        parts = dict.fromkeys(
+            ("all", "shift", "tilt", "rest", "depth", "shift_depth", "rest_depth"), 0.0
+        )
         gravity, size = [], []
         for f in np.unique(z["flight"][z["flight"] >= 0]):
             here = use & (z["flight"] == f)
@@ -41,7 +49,12 @@ def one(path) -> dict:
             rest = e - shift - tilt
             way = line[here]
             along = (e * way).sum(-1)
-            for name, x in (("all", e), ("shift", shift), ("tilt", tilt), ("rest", rest)):
+            for name, x in (
+                ("all", e),
+                ("shift", shift),
+                ("tilt", tilt),
+                ("rest", rest),
+            ):
                 parts[name] += float(np.square(x).sum())
             parts["depth"] += float(np.square(along).sum())
             parts["shift_depth"] += float(len(e) * np.square(along.mean()))
@@ -54,10 +67,20 @@ def one(path) -> dict:
         out[f"{g}/shift_cm"] = float(100 * np.mean(size)) if size else np.nan
         posed = z["posed"]
         e = z[f"pelvis_{source}"][step].astype(np.float64) - z["pelvis"]
-        mean = np.stack([e[:, p][posed[:, p]].mean(0) if posed[:, p].any() else np.zeros(3) for p in range(4)])
+        mean = np.stack(
+            [
+                e[:, p][posed[:, p]].mean(0) if posed[:, p].any() else np.zeros(3)
+                for p in range(4)
+            ]
+        )
         rest = e - mean
         easy = slow(rest, posed, 15.0)
-        for name, x in (("all", e), ("shift", np.broadcast_to(mean, e.shape)), ("slow", easy), ("rest", rest - easy)):
+        for name, x in (
+            ("all", e),
+            ("shift", np.broadcast_to(mean, e.shape)),
+            ("slow", easy),
+            ("rest", rest - easy),
+        ):
             out[f"{g}/pelvis_{name}"] = float(np.square(x[posed]).sum())
     return dict(part=str(z["part"]), clip=str(z["clip"]), values=out)
 
@@ -72,7 +95,9 @@ def main() -> None:
             for name in ("shift", "tilt", "rest", "depth", "shift_depth", "rest_depth"):
                 r[f"{g}/{name}"] = ratio(some, f"{g}/{name}", f"{g}/all")
             for name in ("shift", "slow", "rest"):
-                r[f"{g}/pelvis_{name}"] = ratio(some, f"{g}/pelvis_{name}", f"{g}/pelvis_all")
+                r[f"{g}/pelvis_{name}"] = ratio(
+                    some, f"{g}/pelvis_{name}", f"{g}/pelvis_all"
+                )
             for name in ("gravity_mps2", "shift_cm"):
                 r[f"{g}/{name}"] = boot(by_clip(some, f"{g}/{name}"))
         result[part] = r

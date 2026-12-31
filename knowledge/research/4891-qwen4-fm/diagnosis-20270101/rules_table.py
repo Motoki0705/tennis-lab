@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
 
 import numpy as np
 import torch
-from common import CACHE, CKPT, FRAMES, INPUTS, MAIN, OUT, K, boot
+from common import CACHE, CKPT, FRAMES, INPUTS, MAIN, OUT, boot
 from peaks import peaks
 from transfer import accel, norm, slow
 
@@ -44,7 +43,11 @@ def main() -> None:
         row = rows[path.name]
         t = data.source.read(row)
         e = Example(row, t, data.teacher.read(row, t), (), player_slots=occupied(row))
-        truth, posed, use = body.skeleton(e.target()), e.teacher["player_smpl_valid"], e.teacher["ball_weight"] > 0
+        truth, posed, use = (
+            body.skeleton(e.target()),
+            e.teacher["player_smpl_valid"],
+            e.teacher["ball_weight"] > 0,
+        )
         z = dict(np.load(CACHE / path.name))
         scenes = {}
         for name, place in places.items():
@@ -52,20 +55,35 @@ def main() -> None:
                 continue
             seen = estimates.load(place / path.name).scenes
             curve = []
-            for i, scene in enumerate(seen):
+            for scene in seen:
                 m = body.skeleton(scene)
-                order, _ = correspondence(m.pelvis, truth.pelvis, posed, present_slots(e))
+                order, _ = correspondence(
+                    m.pelvis, truth.pelvis, posed, present_slots(e)
+                )
                 m = m.ordered(order)
                 curve.append(
-                    (100 * norm(m.ball - truth.ball)[use].mean(), 100 * norm(m.pelvis - truth.pelvis)[posed].mean())
+                    (
+                        100 * norm(m.ball - truth.ball)[use].mean(),
+                        100 * norm(m.pelvis - truth.pelvis)[posed].mean(),
+                    )
                 )
             scenes[name] = (seen, m, curve)
         base = scenes["main"][1]
         if "euler" in scenes:
             a, b = (scenes[n][0] for n in ("euler", "main"))
             same.append(
-                dict(view=path.stem, bits=all(p.equal(q) for x, y in zip(a, b, strict=True) for p, q in zip(x, y, strict=True)),
-                     largest_m=max(float((x.players[..., :3] - y.players[..., :3]).abs().max()) for x, y in zip(a, b, strict=True)))
+                dict(
+                    view=path.stem,
+                    bits=all(
+                        p.equal(q)
+                        for x, y in zip(a, b, strict=True)
+                        for p, q in zip(x, y, strict=True)
+                    ),
+                    largest_m=max(
+                        float((x.players[..., :3] - y.players[..., :3]).abs().max())
+                        for x, y in zip(a, b, strict=True)
+                    ),
+                )
             )
         made = {n: (m.ball, m.pelvis, m.relative, c) for n, (_, m, c) in scenes.items()}
         # The slow part of what P1 adds, without any new generation.
@@ -74,20 +92,32 @@ def main() -> None:
         made["P1, slow part"] = (
             base.ball + slow(p1.ball - base.ball, every, 8.0),
             base.pelvis + slow(p1.pelvis - base.pelvis, np.ones_like(posed), 8.0),
-            base.relative, [],
+            base.relative,
+            [],
         )
         right = peaks(truth.ball.astype(np.float64), z, use)
         for name, (ball, pelvis, relative, curve) in made.items():
-            joints, theirs = relative + pelvis[..., None, :], truth.relative + truth.pelvis[..., None, :]
+            joints, theirs = (
+                relative + pelvis[..., None, :],
+                truth.relative + truth.pelvis[..., None, :],
+            )
             keep = posed[:-2] & posed[1:-1] & posed[2:]
-            second = np.diff(joints.astype(float), 2, axis=0) - np.diff(theirs.astype(float), 2, axis=0)
+            second = np.diff(joints.astype(float), 2, axis=0) - np.diff(
+                theirs.astype(float), 2, axis=0
+            )
             mine = peaks(ball.astype(np.float64), z, use)
             table.setdefault(name, {})[path.stem] = dict(
                 ball_cm=float(100 * norm(ball - truth.ball)[use].mean()),
                 pelvis_cm=float(100 * norm(pelvis - truth.pelvis)[posed].mean()),
-                mpjpe_mm=float(1000 * norm(relative - truth.relative).mean(-1)[posed].mean()),
+                mpjpe_mm=float(
+                    1000 * norm(relative - truth.relative).mean(-1)[posed].mean()
+                ),
                 joints_accel_mm=float(1000 * norm(second)[keep].mean()),
-                ball_accel_mm=accel(ball.astype(np.float64), truth.ball.astype(np.float64), use & z["free"]),
+                ball_accel_mm=accel(
+                    ball.astype(np.float64),
+                    truth.ball.astype(np.float64),
+                    use & z["free"],
+                ),
                 peak_ratio=float(np.mean(np.divide(mine, right))) if right else np.nan,
                 curve=[[float(v) for v in c] for c in curve],
             )
@@ -97,19 +127,43 @@ def main() -> None:
     for name, by_view in table.items():
         views = sorted(set(by_view) & set(base))
         line = dict(views=len(views))
-        for key in ("ball_cm", "pelvis_cm", "mpjpe_mm", "joints_accel_mm", "ball_accel_mm", "peak_ratio"):
+        for key in (
+            "ball_cm",
+            "pelvis_cm",
+            "mpjpe_mm",
+            "joints_accel_mm",
+            "ball_accel_mm",
+            "peak_ratio",
+        ):
             line[key] = boot([by_view[v][key] for v in views])
             if key.endswith("accel_mm"):
-                line[f"{key}/main"] = boot([by_view[v][key] / base[v][key] for v in views])
+                line[f"{key}/main"] = boot(
+                    [by_view[v][key] / base[v][key] for v in views]
+                )
             else:
-                line[f"{key}-main"] = boot([by_view[v][key] - base[v][key] for v in views])
+                line[f"{key}-main"] = boot(
+                    [by_view[v][key] - base[v][key] for v in views]
+                )
         out["rows"][name] = line
         curves = [by_view[v]["curve"] for v in views]
         if curves[0]:
             out["curves"][name] = np.mean(curves, 0).tolist()
-        f = lambda k: "{:.2f} [{:.2f}, {:.2f}]".format(*line[k])  # noqa: E731
-        print(f"{name:18}{len(views)}", "ball", f("ball_cm-main"), "pelvis", f("pelvis_cm-main"), "mpjpe", f("mpjpe_mm-main"),
-              "joints x", f("joints_accel_mm/main"), "ball x", f("ball_accel_mm/main"), "peak", round(line["peak_ratio"][0], 3))
+        f = lambda k, line=line: "{:.2f} [{:.2f}, {:.2f}]".format(*line[k])  # noqa: E731
+        print(
+            f"{name:18}{len(views)}",
+            "ball",
+            f("ball_cm-main"),
+            "pelvis",
+            f("pelvis_cm-main"),
+            "mpjpe",
+            f("mpjpe_mm-main"),
+            "joints x",
+            f("joints_accel_mm/main"),
+            "ball x",
+            f("ball_accel_mm/main"),
+            "peak",
+            round(line["peak_ratio"][0], 3),
+        )
     (OUT / "rules.json").write_text(json.dumps(out))
 
 

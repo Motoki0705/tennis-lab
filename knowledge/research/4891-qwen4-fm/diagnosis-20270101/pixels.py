@@ -25,13 +25,18 @@ def main() -> None:
         c = x @ z["rotation"].T + z["translation"]
         ray, px = c[..., :2] / c[..., 2:], z["pelvis_px"]
         fit = [np.polyfit(ray[use][:, i], px[use][:, i], 1) for i in range(2)]
-        left = max(np.abs(np.polyval(f, ray[use][:, i]) - px[use][:, i]).max() for i, f in enumerate(fit))
+        left = max(
+            np.abs(np.polyval(f, ray[use][:, i]) - px[use][:, i]).max()
+            for i, f in enumerate(fit)
+        )
         if left > 0.5:
             raise ValueError(f"{path}: not a pinhole camera, {left:.2f} px")
 
         def shown(y, fit=fit, z=z):
             c = y @ z["rotation"].T + z["translation"]
-            return np.stack([np.polyval(f, c[..., i] / c[..., 2]) for i, f in enumerate(fit)], -1)
+            return np.stack(
+                [np.polyval(f, c[..., i] / c[..., 2]) for i, f in enumerate(fit)], -1
+            )
 
         flat = x - z["center"]
         flat[..., 2] = 0
@@ -49,7 +54,13 @@ def main() -> None:
         out[part] = []
         for i, (a, b) in enumerate(BINS):
             m, e = np.concatenate(found[part][i]), np.concatenate(wrong[part][i])
-            row = dict(from_m=a, to_m=b, n=len(m), px_per_metre=float(np.median(m)), error_px=float(np.median(e)))
+            row = dict(
+                from_m=a,
+                to_m=b,
+                n=len(m),
+                px_per_metre=float(np.median(m)),
+                error_px=float(np.median(e)),
+            )
             out[part].append(row)
             print(part, row, f"1 px = {100 / row['px_per_metre']:.0f} cm")
     (OUT / "pixels.json").write_text(json.dumps(out))

@@ -12,7 +12,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 import numpy as np
-from common import CACHE, ESTIMATES, EVALUATE, OUT, SETS, K, boot, views
+from common import ESTIMATES, EVALUATE, OUT, SETS, K, boot, views
 from transfer import accel, by_clip, norm, sets_of
 
 SAMPLERS = {
@@ -57,13 +57,19 @@ def one(path: Path) -> dict:
         out[f"ball_accel/{name}"] = accel(ball, truth, use & z["free"])
         mine = peaks(ball, z, use)
         for i, (a, b) in enumerate(zip(mine, right, strict=True)):
-            shots.append(dict(name=name, clip=str(z["clip"]), shot=i, mine=a, teacher=b))
+            shots.append(
+                dict(name=name, clip=str(z["clip"]), shot=i, mine=a, teacher=b)
+            )
         if right:
             out[f"peak_ratio/{name}"] = float(np.mean(np.divide(mine, right)))
             out[f"peak_wrong/{name}"] = float(np.abs(np.subtract(mine, right)).mean())
         if pelvis is not None:
-            out[f"pelvis/{name}"] = float(100 * norm(pelvis - z["pelvis"])[posed].mean())
-            out[f"pelvis_accel/{name}"] = accel(pelvis.astype(np.float64), z["pelvis"], posed)
+            out[f"pelvis/{name}"] = float(
+                100 * norm(pelvis - z["pelvis"])[posed].mean()
+            )
+            out[f"pelvis_accel/{name}"] = accel(
+                pelvis.astype(np.float64), z["pelvis"], posed
+            )
 
     for name, folder in SAMPLERS.items():
         with np.load(EVALUATE / folder / part / "predictions" / path.name) as p:
@@ -73,7 +79,10 @@ def one(path: Path) -> dict:
                 pair = pelvis[:, a : a + 2]
                 keep = posed[:, a : a + 2]
                 if z["slots"][a : a + 2].all():
-                    d = [norm(q - z["pelvis"][:, a : a + 2])[keep].sum() for q in (pair, pair[:, ::-1])]
+                    d = [
+                        norm(q - z["pelvis"][:, a : a + 2])[keep].sum()
+                        for q in (pair, pair[:, ::-1])
+                    ]
                     if d[1] < d[0]:
                         pelvis[:, a : a + 2] = pair[:, ::-1].copy()
             add(name, p["ball_3d"], pelvis)
@@ -94,9 +103,34 @@ def main() -> None:
     (OUT / "peaks.json").write_text(json.dumps(result))
     for part in SETS:
         r = result[part]
-        print(part, "shots x views:", len([s for s in r["shots"] if s["name"] == "16 (C)"]))
-        for n in (*SAMPLERS, "geometry@17", "halfway@17", "main@5", "main@9", "main@13", "main@17"):
-            print(f"{n:12}", " ".join(f"{q} {r[f'{q}/{n}'][0]:.2f}[{r[f'{q}/{n}'][1]:.2f},{r[f'{q}/{n}'][2]:.2f}]" for q in ("ball", "pelvis", "ball_accel", "pelvis_accel", "peak_ratio", "peak_wrong")))
+        print(
+            part,
+            "shots x views:",
+            len([s for s in r["shots"] if s["name"] == "16 (C)"]),
+        )
+        for n in (
+            *SAMPLERS,
+            "geometry@17",
+            "halfway@17",
+            "main@5",
+            "main@9",
+            "main@13",
+            "main@17",
+        ):
+            print(
+                f"{n:12}",
+                " ".join(
+                    f"{q} {r[f'{q}/{n}'][0]:.2f}[{r[f'{q}/{n}'][1]:.2f},{r[f'{q}/{n}'][2]:.2f}]"
+                    for q in (
+                        "ball",
+                        "pelvis",
+                        "ball_accel",
+                        "pelvis_accel",
+                        "peak_ratio",
+                        "peak_wrong",
+                    )
+                ),
+            )
 
 
 if __name__ == "__main__":

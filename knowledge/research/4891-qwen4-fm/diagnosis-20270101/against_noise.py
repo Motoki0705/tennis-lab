@@ -62,8 +62,19 @@ def main() -> None:
                 for k in READ:
                     noise = boot(by_clip(some, f"{thing}/{name}/{k}"))[0]
                     left = kept[name][part][f"{thing}_m"]
-                    result.append(dict(set=part, thing=thing, path=name, step=k, signal=noise, kept=left))
-    (OUT / "against-noise.json").write_text(json.dumps(dict(std={k: v.tolist() for k, v in std.items()}, rows=result)))
+                    result.append(
+                        dict(
+                            set=part,
+                            thing=thing,
+                            path=name,
+                            step=k,
+                            signal=noise,
+                            kept=left,
+                        )
+                    )
+    (OUT / "against-noise.json").write_text(
+        json.dumps(dict(std={k: v.tolist() for k, v in std.items()}, rows=result))
+    )
     print({k: v.round(2) for k, v in std.items()})
     print(json.dumps(result[0]["kept"])[:600])
     for r in result:
