@@ -1,0 +1,79 @@
+"""採点の数え方を、手で数えられる小さな例で確かめる。
+
+実行: PYTHONPATH=$PWD .venv/bin/python -m pytest knowledge/runs/run-i5086-2d-limits/test_scores.py
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from labels import BallVideo, PlayerBox  # noqa: E402
+from score_ball import run_summary, runs, summary, tally  # noqa: E402
+from score_people import matched, miss_runs  # noqa: E402
+
+NAN = float("nan")
+
+
+def ball(states: list[str], xy: list[tuple[float, float]]) -> BallVideo:
+    count = len(states)
+    return BallVideo(np.array(states, object), np.array(xy, float), np.full(count, "near"), np.full(count, 3.0), np.ones(count, bool))
+
+
+def test_ball_counts_separate_silent_wrong_place_and_out_of_frame() -> None:
+    truth = ball(["visible"] * 4 + ["out_of_frame"] * 2 + ["excluded"], [(100, 100)] * 4 + [(NAN, NAN)] * 3)
+    prediction = np.array([
+        [106, 100, 1],  # ちょうど 6 px: 検出
+        [106.1, 100, 1],  # わずかに外: 違う場所
+        [NAN, NAN, NAN],  # 出力なし
+        [100, 100, 1],  # 検出
+        [5, 5, 1],  # 画面外なのに出力: 誤検出
+        [NAN, NAN, NAN],  # 画面外で出力なし: 数えない
+        [100, 100, 1],  # 採点しないコマ
+    ])  # fmt: skip
+    result = summary([tally(prediction, truth, np.ones(7, bool), 6.0)])
+    assert (result["hit"], result["wrong_place"], result["silent"], result["false_out"]) == (2, 1, 1, 1)
+    assert result["recall"] == pytest.approx(2 / 4)
+    assert result["precision"] == pytest.approx(2 / 4)
+    assert result["f1"] == pytest.approx(0.5)
+
+
+def test_unused_frames_do_not_enter_any_count() -> None:
+    truth = ball(["visible", "out_of_frame"], [(0, 0), (NAN, NAN)])
+    result = summary([tally(np.array([[0, 0, 1], [9, 9, 1.0]]), truth, np.zeros(2, bool), 6.0)])
+    assert result["visible"] == result["predictions"] == 0
+
+
+def test_miss_runs_stop_where_the_ball_is_not_scored() -> None:
+    missed = np.array([1, 1, 0, 1, 1, 1], bool)
+    visible = np.array([1, 1, 1, 1, 0, 1], bool)
+    assert runs(missed & visible, visible) == [2, 1, 1]
+    assert run_summary([2, 1, 1])["max_frames"] == 2
+
+
+def test_one_prediction_is_not_shared_by_two_people() -> None:
+    truth = np.array([[0, 0, 10, 10], [2, 0, 12, 10.0]])
+    quality = matched(truth, np.array([[0, 0, 10, 10.0]]))
+    assert quality.tolist() == [1.0, 0.0]
+    assert matched(truth, np.zeros((0, 4))).tolist() == [0.0, 0.0]
+
+
+def test_matching_maximises_the_total_and_needs_half_overlap() -> None:
+    truth = np.array([[0, 0, 10, 10], [50, 0, 60, 10.0]])
+    found = np.array([[50, 0, 60, 10], [0, 0, 10, 5], [0, 0, 10, 4.9]])
+    quality = matched(truth, found)
+    assert quality[0] == pytest.approx(0.5) and quality[1] == pytest.approx(1.0)
+    assert matched(truth[:1], found[2:])[0] == 0
+
+
+def test_player_miss_runs_split_at_unlabelled_frames() -> None:
+    frames = [0, 1, 2, 4, 5]
+    players = [PlayerBox("k", frame, "A", np.array([0, 0, 1, 1.0]), "far", 0.0, True, False) for frame in frames]
+    result = miss_runs(players, np.array([True, False, False, False, True]), np.ones(5, bool))
+    assert (result["runs"], result["max_frames"]) == (2, 2)
+    assert result["longest"][0] == (2, "k", "A", 1)
