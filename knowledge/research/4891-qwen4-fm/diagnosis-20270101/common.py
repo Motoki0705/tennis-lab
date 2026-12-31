@@ -28,7 +28,8 @@ CKPT = Path("/home/kamimura/projects/tennis-lab/ckpt")
 OUT = MAIN / "issue-4891-cd-diagnosis/mono_scene_fm/analyze/cd-diagnosis"
 CACHE = OUT / "cache"
 SETS = ("match_001", "match_006")
-FIRST = "match_006-"  # the 23 clips of 006 whose contacts come from the 3D ball
+FIRST = "match_006-"  # the 14 added clips of 006; video_002-* are the first 23, whose
+# contacts were found in the 3D ball (their times were read again in the video)
 K = 16
 READ = (5, 9, 13)
 
