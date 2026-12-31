@@ -160,7 +160,7 @@ def differences(d: dict) -> None:
         "D − C。左ほど D が良い。横線はクリップの再抽出95%区間", fontsize=10, color=SOFT
     )
     save(
-        fig, "10-d-minus-c", "イベント・打者・届く距離の学習を足すと、3D はどう変わるか"
+        fig, "12-d-minus-c", "イベント・打者・届く距離の学習を足すと、3D はどう変わるか"
     )
 
 
@@ -239,7 +239,7 @@ def contacts(d: dict, said: dict, at: dict) -> None:
     ax.legend(fontsize=9.5, loc="lower left")
     ax.set_title("D のイベント出力")
     HERE.mkdir(exist_ok=True)
-    save(fig, "11-d-events", "D は接触の時刻と打者をどこまで当てるか")
+    save(fig, "13-d-events", "D は接触の時刻と打者をどこまで当てるか")
 
 
 if __name__ == "__main__":

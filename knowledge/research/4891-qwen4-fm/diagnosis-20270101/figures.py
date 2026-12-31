@@ -473,7 +473,7 @@ def rules() -> None:
         ax.grid(axis="y", visible=False)
     axes[0].set_yticks([-i for i in range(len(names))], [t for _, t, _ in names])
     fig.supxlabel(
-        "主（Euler）との差。骨盤・球・MPJPE は左ほど良い。青＝今夜の4つ、灰＝12月31日の結果と、その計算し直し。横線は9視点の95%区間",
+        "主（Euler）との差。骨盤・球・MPJPE は左ほど良い。青＝今夜、灰＝12月31日の結果と、その計算し直し。横線は9視点の95%区間",
         fontsize=10,
         color=SOFT,
     )
@@ -679,6 +679,106 @@ def capture() -> None:
     )
 
 
+def cost() -> None:
+    """Where the time goes, and what a drawing buys. LSF 4976, and G1 of 4983."""
+    c = read("cost.json")
+    fig, axes = plt.subplots(
+        1, 3, figsize=(14, 4.4), layout="constrained", width_ratios=(0.75, 1, 1)
+    )
+    ax = axes[0]
+    fit = {k: np.mean([c["fit"][p][k] for p in SETS]) for k in ("step", "drawing")}
+    parts = (
+        ("予測 16 回", 16 * fit["step"], BLUE),
+        ("描画と読み直し 3 回", 3 * fit["drawing"], ORANGE),
+    )
+    for i, (_, v, color) in enumerate(parts):
+        ax.barh(-i, v, color=color, height=0.55)
+        ax.text(v + 0.4, -i, f"{v:.1f} ms", va="center", fontsize=11)
+    ax.set_yticks([0, -1], [n for n, *_ in parts])
+    ax.set_xlim(0, 28)
+    ax.set_ylim(-1.6, 0.6)
+    ax.set_xlabel("映像1フレームあたり（A100）")
+    ax.set_title("主の生成の時間")
+    ax.grid(axis="y", visible=False)
+    last = {"match_001": (67.3, 41.9), "match_006": (44.1, 29.6)}  # E035, G1
+    for ax, key, name, at in (
+        (axes[1], "pelvis_cm", "骨盤", 1),
+        (axes[2], "ball_cm", "球", 0),
+    ):
+        for p, color in zip(SETS, (BLUE, ORANGE), strict=True):
+            rows = {r["name"]: r for r in c["samplers"]}
+            pick = (
+                "steps-16-draw-none",
+                "steps-16-draw-every-4",
+                "steps-16-draw-every",
+            )
+            xy = [(rows[n]["drawings"], rows[n][p][key]) for n in pick]
+            ax.plot(
+                *zip(*xy, strict=True),
+                color=color,
+                lw=2,
+                marker="o",
+                ms=7,
+                label=f"{p[-3:]}：16ステップ",
+            )
+            two = rows["steps-2-draw-every-4"][p][key]
+            ax.scatter(
+                0,
+                two,
+                s=60,
+                marker="D",
+                color="white",
+                edgecolor=color,
+                lw=2,
+                zorder=4,
+                label=f"{p[-3:]}：2ステップ、描画なし",
+            )
+            ax.scatter(
+                1,
+                last[p][at],
+                s=80,
+                marker="^",
+                color=color,
+                zorder=4,
+                label=f"{p[-3:]}：最後だけ描く（G1）",
+            )
+        ax.set_xticks([0, 1, 3, 15])
+        ax.set_xlabel("描画の回数（ほぼ時間に比例）")
+        ax.set_title(f"{name}の誤差 cm")
+    axes[1].set_ylim(23, 58)
+    axes[1].legend(fontsize=9, loc="upper right", ncols=2)
+    save(fig, "10-cost", "時間の97%は描画。同じ計算量とは、同じ描画の回数のこと")
+
+
+def follow() -> None:
+    """The network's own prediction, while the state and the projection are held corrected."""
+    r = read("follow.json")["anchor-slow"]
+    fig, ax = plt.subplots(figsize=(8.5, 4.2), layout="constrained")
+    for thing, color, name in (("pelvis", BLUE, "骨盤"), ("ball", ORANGE, "球")):
+        for a, k in enumerate(READ):
+            y = [100 * r[f"{thing}/{k}+{j}"] for j in (1, 2, 3)]
+            ax.plot(
+                [4 * a + j for j in (1, 2, 3)],
+                y,
+                color=color,
+                lw=2,
+                marker="o",
+                ms=6,
+                label=name if a == 0 else None,
+            )
+    ax.axhline(0, color=INK, lw=1)
+    ax.axhline(100, color=SOFT, lw=0.8, ls=":")
+    ax.set_ylim(-25, 110)
+    ax.set_xticks(
+        [4 * a + j for a in range(3) for j in (1, 2, 3)],
+        [str(k + j) for k in READ for j in (1, 2, 3)],
+    )
+    ax.set_xlabel("ステップ（5・9・13で読んだ直しに、状態と投影を固定し続けている）")
+    ax.set_ylabel("ネットワーク自身の予測がついてきた割合 %")
+    ax.legend(fontsize=10, loc="upper left")
+    save(fig, "11-follow", "前半は、直した位置を与え続けても、予測はついてこない")
+
+
 if __name__ == "__main__":
     HERE.mkdir(exist_ok=True)
     for name in sys.argv[1:] or (
@@ -690,5 +790,8 @@ if __name__ == "__main__":
         "failures",
         "training",
         "capture",
+        "cost",
+        "follow",
+        "rules",
     ):
         globals()[name]()
