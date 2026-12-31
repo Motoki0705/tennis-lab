@@ -119,9 +119,6 @@ def main() -> None:
                 y = own["steps"][:K]
                 ax.plot(range(1, K + 1), y, color=color, lw=2, label=letter)
                 ax.scatter(READ, [y[k - 1] for k in READ], s=52, color=color, zorder=3)
-                ax.annotate(
-                    letter, (K, y[-1]), xytext=(8, -4), textcoords="offset points"
-                )
             for k in READ:
                 ax.axvline(k, color=ORANGE, lw=1, ls=":", alpha=0.7)
             ax.set_title(f"{'001 val' if part == 'match_001' else '006'}：{name}")
@@ -129,7 +126,7 @@ def main() -> None:
     for ax in axes[1]:
         ax.set_xlabel("ステップ（点線と丸＝描いた映像を読んだ 5・9・13）")
     axes[0, 0].legend(fontsize=9.5)
-    save(fig, "14-d-steps", "D でも、読んだ直しは次のステップで消えるか")
+    save(fig, "14-d-steps", "D でも、読んだ直しは次のステップでほとんど戻る")
     (OUT / "d-steps.json").write_text(json.dumps(result))
 
 
