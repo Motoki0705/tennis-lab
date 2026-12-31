@@ -1,0 +1,370 @@
+{
+ "cameras": {
+  "game1": {
+   "height_m": 8.6342922067117,
+   "behind_baseline_m": 21.14130994782024,
+   "side_m": 0.08538448302859337,
+   "focal_over_width": 1.4359772464340959,
+   "horizontal_view_deg": 38.39571663822062,
+   "ball_px_at_512_near_baseline": 2.194419294236279,
+   "ball_px_at_512_near_service": 1.778596864944585,
+   "ball_px_at_512_net": 1.4565512375840093,
+   "ball_px_at_512_far_service": 1.2332500529184456,
+   "ball_px_at_512_far_baseline": 1.0900310086695748,
+   "down_deg": 16.89925515914803,
+   "rmse_px": 0.045910983335223,
+   "line_error_px": 0.299954139725981,
+   "line_points": 537
+  },
+  "game2": {
+   "height_m": 12.104034882774508,
+   "behind_baseline_m": 28.628533559759823,
+   "side_m": 0.019960871409828912,
+   "focal_over_width": 1.9996192295653228,
+   "horizontal_view_deg": 28.077621159094512,
+   "ball_px_at_512_near_baseline": 2.237074194061445,
+   "ball_px_at_512_near_service": 1.9120449416601346,
+   "ball_px_at_512_net": 1.6348838262629695,
+   "ball_px_at_512_far_service": 1.4279018368923955,
+   "ball_px_at_512_far_baseline": 1.2881351273674526,
+   "down_deg": 18.140277349754772,
+   "rmse_px": 0.22816439757458967,
+   "line_error_px": 0.48958911511444936,
+   "line_points": 516
+  },
+  "game3": {
+   "height_m": 7.7837833909044,
+   "behind_baseline_m": 17.760130676611873,
+   "side_m": -0.0035981766104043514,
+   "focal_over_width": 1.2574817821511624,
+   "horizontal_view_deg": 43.367523304086,
+   "ball_px_at_512_near_baseline": 2.2731529191755757,
+   "ball_px_at_512_near_service": 1.7817953296296216,
+   "ball_px_at_512_net": 1.422913904120613,
+   "ball_px_at_512_far_service": 1.1843644037994754,
+   "ball_px_at_512_far_baseline": 1.03557317269058,
+   "down_deg": 17.43093026576654,
+   "rmse_px": 0.2125659475789654,
+   "line_error_px": 0.26575250137579326,
+   "line_points": 535
+  },
+  "game4": {
+   "height_m": 3.685142835158207,
+   "behind_baseline_m": 8.779569851676639,
+   "side_m": 0.07807908434450285,
+   "focal_over_width": 0.806784390320327,
+   "horizontal_view_deg": 63.576655260269284,
+   "ball_px_at_512_near_baseline": 3.014834656650126,
+   "ball_px_at_512_near_service": 1.9223041131417093,
+   "ball_px_at_512_net": 1.3510356594585415,
+   "ball_px_at_512_far_service": 1.0415182777236054,
+   "ball_px_at_512_far_baseline": 0.8705851814581023,
+   "down_deg": 17.97146030733683,
+   "rmse_px": 0.4504680881160151,
+   "line_error_px": 0.7463214627395806,
+   "line_points": 357
+  },
+  "game5": {
+   "height_m": 5.348931642953734,
+   "behind_baseline_m": 10.344926291889601,
+   "side_m": 0.12110336058941348,
+   "focal_over_width": 0.8927504591833679,
+   "horizontal_view_deg": 58.503490255250284,
+   "ball_px_at_512_near_baseline": 2.731766550431916,
+   "ball_px_at_512_near_service": 1.8720479261701797,
+   "ball_px_at_512_net": 1.3692454560727483,
+   "ball_px_at_512_far_service": 1.0793493015338913,
+   "ball_px_at_512_far_baseline": 0.913579909557451,
+   "down_deg": 20.164611193204465,
+   "rmse_px": 0.9468172668459722,
+   "line_error_px": 0.5026930728529551,
+   "line_points": 442
+  },
+  "game6": {
+   "height_m": 9.184764222518071,
+   "behind_baseline_m": 20.70244354448831,
+   "side_m": -0.14012050450985214,
+   "focal_over_width": 1.3569309065766473,
+   "horizontal_view_deg": 40.45552502436766,
+   "ball_px_at_512_near_baseline": 2.099885322753157,
+   "ball_px_at_512_near_service": 1.6968460432348025,
+   "ball_px_at_512_net": 1.3863663816572998,
+   "ball_px_at_512_far_service": 1.171932538675334,
+   "ball_px_at_512_far_baseline": 1.0347643437554697,
+   "down_deg": 16.273819080474322,
+   "rmse_px": 0.13437438344575012,
+   "line_error_px": 0.2777831625539151,
+   "line_points": 513
+  },
+  "game7": {
+   "height_m": 10.844496272428847,
+   "behind_baseline_m": 30.250784522195318,
+   "side_m": 0.09771884378467381,
+   "focal_over_width": 2.187208469329163,
+   "horizontal_view_deg": 25.753320909584545,
+   "ball_px_at_512_near_baseline": 2.359744288322952,
+   "ball_px_at_512_near_service": 2.0243728145867457,
+   "ball_px_at_512_net": 1.7364211548992503,
+   "ball_px_at_512_far_service": 1.520186210784562,
+   "ball_px_at_512_far_baseline": 1.3735894376793754,
+   "down_deg": 16.1885216998553,
+   "rmse_px": 0.2526228591675966,
+   "line_error_px": 0.4934088853530457,
+   "line_points": 532
+  },
+  "game8": {
+   "height_m": 11.001129978821295,
+   "behind_baseline_m": 32.207051468994536,
+   "side_m": -0.004401497299574662,
+   "focal_over_width": 1.9883127573980173,
+   "horizontal_view_deg": 28.230918111320836,
+   "ball_px_at_512_near_baseline": 2.025972396059953,
+   "ball_px_at_512_near_service": 1.7493120209529311,
+   "ball_px_at_512_net": 1.508889944330756,
+   "ball_px_at_512_far_service": 1.326568872257644,
+   "ball_px_at_512_far_baseline": 1.2020855069501082,
+   "down_deg": 13.89645063263848,
+   "rmse_px": 0.05642520486086924,
+   "line_error_px": 0.4904845074231099,
+   "line_points": 491
+  },
+  "game9": {
+   "height_m": 9.993245719669742,
+   "behind_baseline_m": 20.45982879691787,
+   "side_m": -0.02393022742310783,
+   "focal_over_width": 1.3924338586898668,
+   "horizontal_view_deg": 39.50475008835929,
+   "ball_px_at_512_near_baseline": 2.1442748645402396,
+   "ball_px_at_512_near_service": 1.7395553916614919,
+   "ball_px_at_512_net": 1.4255960134516132,
+   "ball_px_at_512_far_service": 1.207638371009243,
+   "ball_px_at_512_far_baseline": 1.0677328389717273,
+   "down_deg": 19.108872485394937,
+   "rmse_px": 0.40426347501084436,
+   "line_error_px": 0.25266858390310204,
+   "line_points": 535
+  },
+  "game10": {
+   "height_m": 11.056580756867364,
+   "behind_baseline_m": 24.003588662569328,
+   "side_m": -0.28894697181975765,
+   "focal_over_width": 1.5419070731400553,
+   "horizontal_view_deg": 35.933036344934266,
+   "ball_px_at_512_near_baseline": 2.0372677804068973,
+   "ball_px_at_512_near_service": 1.6976178780535764,
+   "ball_px_at_512_net": 1.4211596139856888,
+   "ball_px_at_512_far_service": 1.22213420079993,
+   "ball_px_at_512_far_baseline": 1.0911694197912742,
+   "down_deg": 18.72171138833665,
+   "rmse_px": 0.12951728637128473,
+   "line_error_px": 0.32369426741488305,
+   "line_points": 538
+  },
+  "video_000/clip_000 cam0": {
+   "height_m": 2.7847186529045875,
+   "behind_baseline_m": 6.3813184681543955,
+   "side_m": 8.220209646780814,
+   "focal_over_width": 0.29665082145756466,
+   "horizontal_view_deg": 118.63854866231816,
+   "ball_px_at_512_near_baseline": 1.0541861626239561,
+   "ball_px_at_512_near_service": 0.7231329737096162,
+   "ball_px_at_512_net": 0.5292156904083982,
+   "ball_px_at_512_far_service": 0.41730898935268645,
+   "ball_px_at_512_far_baseline": 0.35328468725885076,
+   "down_deg": 21.06180790580224
+  },
+  "video_000/clip_000 cam1": {
+   "height_m": 2.6989176647956916,
+   "behind_baseline_m": 6.34914495682966,
+   "side_m": -7.000400171822066,
+   "focal_over_width": 0.5439314849620775,
+   "horizontal_view_deg": 85.18051825291056,
+   "ball_px_at_512_near_baseline": 2.0027373122051078,
+   "ball_px_at_512_near_service": 1.349177943793882,
+   "ball_px_at_512_net": 0.9771189337651305,
+   "ball_px_at_512_far_service": 0.765906931623521,
+   "ball_px_at_512_far_baseline": 0.6461964006271163,
+   "down_deg": 6.90526215165339
+  },
+  "video_000/clip_000 cam2": {
+   "height_m": 2.7494586916447203,
+   "behind_baseline_m": 7.291556743094427,
+   "side_m": -0.25159582681995063,
+   "focal_over_width": 0.5719433318810372,
+   "horizontal_view_deg": 82.32071937897159,
+   "ball_px_at_512_near_baseline": 2.622193687347611,
+   "ball_px_at_512_near_service": 1.5275195291167267,
+   "ball_px_at_512_net": 1.0271759872225656,
+   "ball_px_at_512_far_service": 0.7737363546642533,
+   "ball_px_at_512_far_baseline": 0.6386813801866899,
+   "down_deg": 11.97783918150334
+  },
+  "video_000/clip_007 cam0": {
+   "height_m": 2.6342001172506078,
+   "behind_baseline_m": 6.126411375159725,
+   "side_m": 8.346073011132646,
+   "focal_over_width": 0.3012180876371638,
+   "horizontal_view_deg": 117.8674390643367,
+   "ball_px_at_512_near_baseline": 1.081847247944078,
+   "ball_px_at_512_near_service": 0.7415344266634439,
+   "ball_px_at_512_net": 0.5424372121188088,
+   "ball_px_at_512_far_service": 0.4276231517928049,
+   "ball_px_at_512_far_baseline": 0.3619624170624105,
+   "down_deg": 20.4254294118464
+  },
+  "video_000/clip_007 cam1": {
+   "height_m": 2.8386812653216498,
+   "behind_baseline_m": 6.472444483435799,
+   "side_m": -6.984898472151445,
+   "focal_over_width": 0.5405427185887791,
+   "horizontal_view_deg": 85.53742061727236,
+   "ball_px_at_512_near_baseline": 1.9668587925590273,
+   "ball_px_at_512_near_service": 1.3299375875567878,
+   "ball_px_at_512_net": 0.965228853252804,
+   "ball_px_at_512_far_service": 0.7574997307554449,
+   "ball_px_at_512_far_baseline": 0.6395405299918527,
+   "down_deg": 7.452909684888348
+  },
+  "video_000/clip_007 cam2": {
+   "height_m": 2.7581169501749945,
+   "behind_baseline_m": 7.003409209783387,
+   "side_m": -0.3054987799688315,
+   "focal_over_width": 0.5488916175199366,
+   "horizontal_view_deg": 84.66244726876641,
+   "ball_px_at_512_near_baseline": 2.613478545488386,
+   "ball_px_at_512_near_service": 1.499454038013594,
+   "ball_px_at_512_net": 1.0013921347589294,
+   "ball_px_at_512_far_service": 0.7517043789627903,
+   "ball_px_at_512_far_baseline": 0.6193531248318018,
+   "down_deg": 12.474781858837941
+  },
+  "video_001/clip_001 cam0": {
+   "height_m": 2.85977155481429,
+   "behind_baseline_m": 6.439498586541594,
+   "side_m": 8.344097938108177,
+   "focal_over_width": 0.29508900790659176,
+   "horizontal_view_deg": 118.90365973147158,
+   "ball_px_at_512_near_baseline": 1.0318366596305242,
+   "ball_px_at_512_near_service": 0.7129867588273933,
+   "ball_px_at_512_net": 0.5240388276797795,
+   "ball_px_at_512_far_service": 0.4142569849014969,
+   "ball_px_at_512_far_baseline": 0.3512018446108303,
+   "down_deg": 21.333912700354045
+  },
+  "video_001/clip_001 cam1": {
+   "height_m": 2.9696915129649333,
+   "behind_baseline_m": 6.814109211093859,
+   "side_m": -7.0317675195030205,
+   "focal_over_width": 0.5438467781881098,
+   "horizontal_view_deg": 85.18941016171776,
+   "ball_px_at_512_near_baseline": 1.9143574288091685,
+   "ball_px_at_512_near_service": 1.3071849745296809,
+   "ball_px_at_512_net": 0.9540958259918704,
+   "ball_px_at_512_far_service": 0.7511890420202368,
+   "ball_px_at_512_far_baseline": 0.6353817365669946,
+   "down_deg": 7.760688209140703
+  },
+  "video_001/clip_001 cam2": {
+   "height_m": 2.770331951307794,
+   "behind_baseline_m": 6.962248658036698,
+   "side_m": -0.23431529276616345,
+   "focal_over_width": 0.5463743830272778,
+   "horizontal_view_deg": 84.92472509562687,
+   "ball_px_at_512_near_baseline": 2.614895811631594,
+   "ball_px_at_512_near_service": 1.497487931318641,
+   "ball_px_at_512_net": 0.9992514915028236,
+   "ball_px_at_512_far_service": 0.7497864286875587,
+   "ball_px_at_512_far_baseline": 0.6176371003506094,
+   "down_deg": 12.635762595767702
+  },
+  "video_002/clip_013 cam0": {
+   "height_m": 3.060949817334832,
+   "behind_baseline_m": 7.330998514292235,
+   "side_m": 8.484012028199178,
+   "focal_over_width": 0.31050151171274104,
+   "horizontal_view_deg": 116.31918793792077,
+   "ball_px_at_512_near_baseline": 1.0070501924802617,
+   "ball_px_at_512_near_service": 0.7076160495844116,
+   "ball_px_at_512_net": 0.5253510904802638,
+   "ball_px_at_512_far_service": 0.41774895706377646,
+   "ball_px_at_512_far_baseline": 0.3553687103324973,
+   "down_deg": 20.892208746204233
+  },
+  "video_002/clip_013 cam1": {
+   "height_m": 3.069473481851088,
+   "behind_baseline_m": 7.130447921266411,
+   "side_m": -7.032973675582885,
+   "focal_over_width": 0.5479324257832741,
+   "horizontal_view_deg": 84.76223314983109,
+   "ball_px_at_512_near_baseline": 1.8781130625725355,
+   "ball_px_at_512_near_service": 1.2913189051909313,
+   "ball_px_at_512_net": 0.9463271652989866,
+   "ball_px_at_512_far_service": 0.7468081703914067,
+   "ball_px_at_512_far_baseline": 0.6325171958185358,
+   "down_deg": 7.990550692110225
+  },
+  "video_002/clip_013 cam2": {
+   "height_m": 2.7902938018972088,
+   "behind_baseline_m": 6.92566440633462,
+   "side_m": -0.28126230932157587,
+   "focal_over_width": 0.5436063752545651,
+   "horizontal_view_deg": 85.21465411231647,
+   "ball_px_at_512_near_baseline": 2.6129364862613147,
+   "ball_px_at_512_near_service": 1.494007543521099,
+   "ball_px_at_512_net": 0.996228997245872,
+   "ball_px_at_512_far_service": 0.7472557643536859,
+   "ball_px_at_512_far_baseline": 0.6154378739182024,
+   "down_deg": 12.821878136414906
+  }
+ },
+ "meiji_ball_px_at_512_p5_p50_p95": {
+  "all": {
+   "near": [
+    0.59,
+    1.26,
+    2.79
+   ],
+   "far": [
+    0.36,
+    0.65,
+    0.97
+   ]
+  },
+  "cam0": {
+   "near": [
+    0.53,
+    0.77,
+    1.32
+   ],
+   "far": [
+    0.33,
+    0.42,
+    0.54
+   ]
+  },
+  "cam1": {
+   "near": [
+    1.02,
+    1.52,
+    2.13
+   ],
+   "far": [
+    0.61,
+    0.76,
+    0.98
+   ]
+  },
+  "cam2": {
+   "near": [
+    1.0,
+    1.58,
+    3.4
+   ],
+   "far": [
+    0.61,
+    0.72,
+    0.98
+   ]
+  }
+ }
+}

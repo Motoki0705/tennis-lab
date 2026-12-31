@@ -1,0 +1,1270 @@
+{
+ "counts": {
+  "all": {
+   "kept": 19664,
+   "undetected": 226,
+   "untracked": 67,
+   "rejected": 835
+  },
+  "near": {
+   "kept": 10084,
+   "undetected": 0,
+   "untracked": 27,
+   "rejected": 190
+  },
+  "far": {
+   "kept": 9580,
+   "undetected": 226,
+   "untracked": 40,
+   "rejected": 645
+  }
+ },
+ "foot_region_of_lost": {
+  "undetected": {
+   "inside": 198,
+   "outside": 28
+  },
+  "untracked": {
+   "inside": 63,
+   "outside": 4
+  },
+  "rejected": {
+   "outside": 44,
+   "inside": 791
+  }
+ },
+ "runs": [
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 1064,
+   "last": 1299,
+   "inside": 236,
+   "frames": 236
+  },
+  {
+   "video": "video_001+clip_001+cam2",
+   "person": "B",
+   "side": "near",
+   "stage": "rejected",
+   "first": 2,
+   "last": 167,
+   "inside": 166,
+   "frames": 166
+  },
+  {
+   "video": "video_000+clip_007+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 490,
+   "last": 651,
+   "inside": 155,
+   "frames": 162
+  },
+  {
+   "video": "video_000+clip_007+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "rejected",
+   "first": 2,
+   "last": 70,
+   "inside": 69,
+   "frames": 69
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 963,
+   "last": 1018,
+   "inside": 56,
+   "frames": 56
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 734,
+   "last": 776,
+   "inside": 43,
+   "frames": 43
+  },
+  {
+   "video": "video_002+clip_013+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 2,
+   "last": 34,
+   "inside": 15,
+   "frames": 33
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 504,
+   "last": 524,
+   "inside": 21,
+   "frames": 21
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 675,
+   "last": 693,
+   "inside": 19,
+   "frames": 19
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 1038,
+   "last": 1053,
+   "inside": 16,
+   "frames": 16
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "A",
+   "side": "near",
+   "stage": "rejected",
+   "first": 1003,
+   "last": 1016,
+   "inside": 14,
+   "frames": 14
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 699,
+   "last": 710,
+   "inside": 12,
+   "frames": 12
+  },
+  {
+   "video": "video_000+clip_000+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 750,
+   "last": 761,
+   "inside": 0,
+   "frames": 12
+  },
+  {
+   "video": "video_000+clip_007+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "rejected",
+   "first": 87,
+   "last": 96,
+   "inside": 10,
+   "frames": 10
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 281,
+   "last": 289,
+   "inside": 9,
+   "frames": 9
+  },
+  {
+   "video": "video_000+clip_007+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 474,
+   "last": 482,
+   "inside": 9,
+   "frames": 9
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 171,
+   "last": 178,
+   "inside": 0,
+   "frames": 8
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 486,
+   "last": 493,
+   "inside": 8,
+   "frames": 8
+  },
+  {
+   "video": "video_000+clip_007+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "rejected",
+   "first": 79,
+   "last": 85,
+   "inside": 7,
+   "frames": 7
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 756,
+   "last": 762,
+   "inside": 7,
+   "frames": 7
+  },
+  {
+   "video": "video_002+clip_013+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 111,
+   "last": 117,
+   "inside": 7,
+   "frames": 7
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 1019,
+   "last": 1024,
+   "inside": 6,
+   "frames": 6
+  },
+  {
+   "video": "video_001+clip_001+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "rejected",
+   "first": 573,
+   "last": 578,
+   "inside": 6,
+   "frames": 6
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 1027,
+   "last": 1031,
+   "inside": 5,
+   "frames": 5
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 1058,
+   "last": 1062,
+   "inside": 5,
+   "frames": 5
+  },
+  {
+   "video": "video_001+clip_001+cam2",
+   "person": "B",
+   "side": "near",
+   "stage": "rejected",
+   "first": 321,
+   "last": 325,
+   "inside": 5,
+   "frames": 5
+  },
+  {
+   "video": "video_001+clip_001+cam2",
+   "person": "B",
+   "side": "near",
+   "stage": "rejected",
+   "first": 488,
+   "last": 492,
+   "inside": 0,
+   "frames": 5
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 526,
+   "last": 529,
+   "inside": 4,
+   "frames": 4
+  },
+  {
+   "video": "video_000+clip_007+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 453,
+   "last": 456,
+   "inside": 0,
+   "frames": 4
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 817,
+   "last": 820,
+   "inside": 4,
+   "frames": 4
+  },
+  {
+   "video": "video_002+clip_013+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 182,
+   "last": 185,
+   "inside": 4,
+   "frames": 4
+  },
+  {
+   "video": "video_002+clip_013+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 187,
+   "last": 190,
+   "inside": 4,
+   "frames": 4
+  },
+  {
+   "video": "video_002+clip_013+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 252,
+   "last": 255,
+   "inside": 4,
+   "frames": 4
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 168,
+   "last": 170,
+   "inside": 0,
+   "frames": 3
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 179,
+   "last": 181,
+   "inside": 0,
+   "frames": 3
+  },
+  {
+   "video": "video_000+clip_007+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 465,
+   "last": 467,
+   "inside": 3,
+   "frames": 3
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 763,
+   "last": 765,
+   "inside": 3,
+   "frames": 3
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 771,
+   "last": 773,
+   "inside": 3,
+   "frames": 3
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 1033,
+   "last": 1035,
+   "inside": 3,
+   "frames": 3
+  },
+  {
+   "video": "video_001+clip_001+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "rejected",
+   "first": 568,
+   "last": 570,
+   "inside": 3,
+   "frames": 3
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "A",
+   "side": "near",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 383,
+   "last": 384,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 678,
+   "last": 679,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 777,
+   "last": 778,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 835,
+   "last": 836,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 839,
+   "last": 840,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam1",
+   "person": "A",
+   "side": "near",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 741,
+   "last": 742,
+   "inside": 0,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "untracked",
+   "first": 925,
+   "last": 926,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam2",
+   "person": "B",
+   "side": "near",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "A",
+   "side": "near",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 165,
+   "last": 166,
+   "inside": 0,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 183,
+   "last": 184,
+   "inside": 0,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 497,
+   "last": 498,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_007+cam1",
+   "person": "A",
+   "side": "near",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_007+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_007+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 448,
+   "last": 449,
+   "inside": 1,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_007+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 450,
+   "last": 451,
+   "inside": 0,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_007+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 472,
+   "last": 473,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_007+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_007+cam2",
+   "person": "B",
+   "side": "near",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "A",
+   "side": "near",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 188,
+   "last": 189,
+   "inside": 0,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 768,
+   "last": 769,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "A",
+   "side": "near",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 836,
+   "last": 837,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 838,
+   "last": 839,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 1025,
+   "last": 1026,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 1036,
+   "last": 1037,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 1054,
+   "last": 1055,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 1056,
+   "last": 1057,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_001+clip_001+cam2",
+   "person": "B",
+   "side": "near",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_002+clip_013+cam0",
+   "person": "A",
+   "side": "near",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_002+clip_013+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_002+clip_013+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 149,
+   "last": 150,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_002+clip_013+cam1",
+   "person": "A",
+   "side": "near",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_002+clip_013+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_002+clip_013+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 78,
+   "last": 79,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_002+clip_013+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_002+clip_013+cam2",
+   "person": "B",
+   "side": "near",
+   "stage": "untracked",
+   "first": 0,
+   "last": 1,
+   "inside": 2,
+   "frames": 2
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 266,
+   "last": 266,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 291,
+   "last": 291,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 713,
+   "last": 713,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 731,
+   "last": 731,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_000+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 816,
+   "last": 816,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_000+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 735,
+   "last": 735,
+   "inside": 0,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_000+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "undetected",
+   "first": 36,
+   "last": 36,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 152,
+   "last": 152,
+   "inside": 0,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 167,
+   "last": 167,
+   "inside": 0,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 182,
+   "last": 182,
+   "inside": 0,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_007+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 495,
+   "last": 495,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_007+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 459,
+   "last": 459,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_007+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 463,
+   "last": 463,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_007+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 471,
+   "last": 471,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_000+clip_007+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "undetected",
+   "first": 86,
+   "last": 86,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "A",
+   "side": "near",
+   "stage": "untracked",
+   "first": 1002,
+   "last": 1002,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 716,
+   "last": 716,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_001+clip_001+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 721,
+   "last": 721,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "A",
+   "side": "near",
+   "stage": "untracked",
+   "first": 79,
+   "last": 79,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 841,
+   "last": 841,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 861,
+   "last": 861,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 1032,
+   "last": 1032,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "untracked",
+   "first": 1063,
+   "last": 1063,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_001+clip_001+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "untracked",
+   "first": 567,
+   "last": 567,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_001+clip_001+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "untracked",
+   "first": 1112,
+   "last": 1112,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_001+clip_001+cam2",
+   "person": "B",
+   "side": "near",
+   "stage": "untracked",
+   "first": 320,
+   "last": 320,
+   "inside": 0,
+   "frames": 1
+  },
+  {
+   "video": "video_002+clip_013+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 99,
+   "last": 99,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_002+clip_013+cam0",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 230,
+   "last": 230,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_002+clip_013+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 81,
+   "last": 81,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_002+clip_013+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "undetected",
+   "first": 193,
+   "last": 193,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_002+clip_013+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 206,
+   "last": 206,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_002+clip_013+cam1",
+   "person": "B",
+   "side": "far",
+   "stage": "rejected",
+   "first": 211,
+   "last": 211,
+   "inside": 1,
+   "frames": 1
+  },
+  {
+   "video": "video_002+clip_013+cam2",
+   "person": "A",
+   "side": "far",
+   "stage": "untracked",
+   "first": 158,
+   "last": 158,
+   "inside": 1,
+   "frames": 1
+  }
+ ],
+ "admitted_nonplayers": [
+  {
+   "video": "video_001+clip_001+cam1",
+   "frame": 963,
+   "box_xyxy": [
+    510.1,
+    444.2,
+    539.2,
+    504.9
+   ]
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "frame": 964,
+   "box_xyxy": [
+    510.1,
+    444.1,
+    538.5,
+    504.5
+   ]
+  },
+  {
+   "video": "video_001+clip_001+cam1",
+   "frame": 965,
+   "box_xyxy": [
+    510.1,
+    444.1,
+    537.4,
+    503.7
+   ]
+  }
+ ]
+}
