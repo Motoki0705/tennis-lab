@@ -259,11 +259,14 @@ def failures() -> None:
         z = dict(np.load(CACHE / f"{view}.npz"))
         t = z["seconds"] - z["seconds"][0]
         use = z["ball_use"] if thing == "ball" else z["posed"]
+        if thing == "pelvis":  # the one player with the largest mean error
+            each = np.linalg.norm(z["pelvis_main"][16].astype(float) - z["pelvis"], axis=-1)
+            player = int(np.argmax([each[:, p][use[:, p]].mean() if use[:, p].any() else 0 for p in range(4)]))
         for g, step, color, name, lw in (("geometry", 16, ORANGE, "Geometryだけ", 1.4), ("main", 16, BLUE, "主（最後の出力）", 1.8), ("main", 12, AQUA, "主（13ステップ目）", 1.2)):
             e = 100 * np.linalg.norm(z[f"{thing}_{g}"][step].astype(float) - z[thing], axis=-1)
             e = np.where(use, e, np.nan)
             if thing == "pelvis":
-                e = np.nanmax(np.where(use.any(1)[:, None], e, 0), axis=1)
+                e = e[:, player]
             ax.plot(t, e, color=color, lw=lw, label=name)
         top = ax.get_ylim()[1]
         for s, k in zip(z["contact_seconds"] - z["seconds"][0], z["contact_kind"], strict=True):
@@ -272,15 +275,15 @@ def failures() -> None:
             hidden = z["ball_behind"] | z["ball_outside"]
             what = "球が選手の後ろ・画面の外"
         else:
-            hidden = (np.where(z["posed"], z["covered"], 0) >= 0.3).any(1)
-            what = "選手が3割以上隠れる"
+            hidden = z["posed"][:, player] & (z["covered"][:, player] >= 0.3)
+            what = "この選手が3割以上隠れる"
         ax.fill_between(t, 0, 1, where=hidden, transform=ax.get_xaxis_transform(), color="#f2a600", alpha=0.25, lw=0, label=what)
-        ax.set_ylim(-0.1 * top, top)
+        ax.set_ylim(-0.1 * top, 1.18 * top)
         ax.set_xlim(t[0], t[-1])
-        ax.set_title(f"{title}（{'球' if thing == 'ball' else '4人の中で最大の骨盤'}の誤差 cm）")
+        ax.set_title(f"{title}（{'球' if thing == 'ball' else '奥の選手1人の骨盤'}の誤差 cm）")
         ax.legend(fontsize=9, loc="upper right", ncols=4)
     axes[-1].set_xlabel("秒。下の印は接触：▼打球　▲バウンド　■ネット")
-    save(fig, "7-failures", "失敗は打球の瞬間ではなく、飛行や区間が丸ごとずれる形で起きる")
+    save(fig, "7-failures", "大きな失敗は、飛行の間じゅう、または数秒続く。描いた映像を読んでもほぼ変わらない")
 
 
 def training() -> None:
@@ -301,7 +304,47 @@ def training() -> None:
     save(fig, "8-training", "学習を続けると線全体が下がるが、「次で戻る」形は20,000更新でも同じ")
 
 
+def capture() -> None:
+    """How much one reading takes away, by the size of the error; and a pixel in metres."""
+    c, px = read("capture.json"), read("pixels.json")
+    names = ("〜10", "10〜20", "20〜40", "40〜80", "80〜160", "160〜")
+    fig, axes = plt.subplots(1, 3, figsize=(14, 4.4), layout="constrained", width_ratios=(1.1, 1.1, 0.8))
+    ax = axes[0]
+    for thing, color, name in (("pelvis", BLUE, "骨盤"), ("ball", ORANGE, "球")):
+        for part, style in zip(SETS, ("-", (0, (3, 2))), strict=True):
+            r = [c["sets"][part][f"{thing}/{i}"] for i in range(6)]
+            ax.plot(range(6), [v["without"] - v["with"] if v["n"] >= 150 else np.nan for v in r], color=color, ls=style, lw=2, marker="o", ms=5, label=f"{name} {part[-3:]}")
+    ax.set_ylim(0, 12)
+    ax.set_title("1回読んで減る誤差 cm")
+    ax.legend(fontsize=9.5, ncols=2, loc="upper left")
+    ax = axes[1]
+    for thing, color, name in (("pelvis", BLUE, "骨盤"), ("ball", ORANGE, "球")):
+        for way, style, what in (("across", "-", "視線に垂直"), ("depth", (0, (3, 2)), "奥行き")):
+            y = [100 * c["sets"]["match_001"][f"{thing}/{i}"][way][0] for i in range(6)]
+            ax.plot(range(6), y, color=color, ls=style, lw=2, marker="o", ms=5, label=f"{name}・{what}")
+    ax.set_ylim(0, 60)
+    ax.set_title("直した割合 %（001）")
+    ax.legend(fontsize=9.5, ncols=2, loc="upper right")
+    for ax in axes[:2]:
+        ax.set_xticks(range(6), names, fontsize=9.5)
+        ax.set_xlabel("読まない時の誤差 cm（13ステップ目）")
+    ax = axes[2]
+    rows = [("手前 〜16 m", 0), ("中間 16〜23 m", 1), ("奥 23 m〜", 2)]
+    for i, (_, b) in enumerate(rows):
+        for part, color, dy in zip(SETS, (BLUE, ORANGE), (0.2, -0.2), strict=True):
+            v = 100 / px[part][b]["px_per_metre"]
+            ax.barh(-i + dy, v, color=color, height=0.36, label=part[-3:] if i == 0 else None)
+            ax.text(v + 3, -i + dy, f"{v:.0f}", va="center", fontsize=10)
+    ax.set_yticks([0, -1, -2], [n for n, _ in rows])
+    ax.set_xlim(0, 145)
+    ax.grid(axis="y", visible=False)
+    ax.legend(fontsize=9.5, loc="upper right")
+    ax.set_title("画像の1 pxは、奥行き何cmか")
+    ax.set_xlabel("入力 768×448 px。地面に沿って遠ざかる時")
+    save(fig, "9-capture", "描いた映像が直せるのは大きさによらず数cm。奥行きの大きなずれには届かない")
+
+
 if __name__ == "__main__":
     HERE.mkdir(exist_ok=True)
-    for name in sys.argv[1:] or ("curves", "kept", "parts", "balance", "where", "failures", "training"):
+    for name in sys.argv[1:] or ("curves", "kept", "parts", "balance", "where", "failures", "training", "capture"):
         globals()[name]()
