@@ -47,7 +47,7 @@ def main() -> None:
     frames: dict[tuple[str, int], list[int]] = defaultdict(list)
     for index, player in enumerate(players):
         frames[player.key, player.frame].append(index)
-    loaded, stages, lost = {}, [""] * len(players), []
+    loaded, stages, lost, admitted = {}, [""] * len(players), [], []
     for (key, frame), members in frames.items():
         if key not in loaded:
             video, clip, camera = key.split("+")
@@ -62,7 +62,10 @@ def main() -> None:
         if (key, frame) in bystanders:
             truth = np.concatenate((truth, bystanders[key, frame]))
         tracked = matched(truth, boxes[observed[:, frame], frame]) > 0
-        kept = matched(truth, boxes[observed[:, frame] & (group[:, frame] >= 0), frame]) > 0
+        chosen = np.flatnonzero(observed[:, frame] & (group[:, frame] >= 0))
+        kept = matched(truth, boxes[chosen, frame]) > 0
+        for box in truth[len(members) :][kept[len(members) :]]:
+            admitted.append({"video": key, "frame": frame, "box_xyxy": box.round(1).tolist()})
         for position, index in enumerate(members):
             stage = "kept" if kept[position] else "rejected" if tracked[position] else "untracked" if detected[index] else "undetected"
             stages[index] = stage
@@ -77,8 +80,9 @@ def main() -> None:
               for side in ("all", "near", "far")}  # fmt: skip
     region = {stage: Counter("inside" if row[5] else "outside" for row in lost if row[4] == stage) for stage in order[1:]}
     runs = runs_of(lost)
-    args.output.write_text(json.dumps({"counts": counts, "foot_region_of_lost": region, "runs": runs}, ensure_ascii=False, indent=1))
+    args.output.write_text(json.dumps({"counts": counts, "foot_region_of_lost": region, "runs": runs, "admitted_nonplayers": admitted}, ensure_ascii=False, indent=1))
     print(json.dumps(counts), json.dumps(region))
+    print("抽出後に残った非選手", len(admitted), admitted[:6])
     for stage in order[1:]:
         for run in [run for run in runs if run["stage"] == stage][:8]:
             print(run)
