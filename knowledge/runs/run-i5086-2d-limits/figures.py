@@ -48,8 +48,8 @@ def by_diameter(result: dict, folder: Path) -> None:
 
 
 def by_resolution(result: dict, folder: Path) -> None:
-    order = [("入力前に縦 144 へ縮小", "144"), ("入力前に縦 216 へ縮小", "216"), ("入力前に縦 360 へ縮小", "360"), ("元のまま（基準）", "720"),
-             ("モデル入力 縦 432", "432"), ("モデル入力 縦 576", "576"), ("モデル入力 縦 720", "720")]  # fmt: skip
+    order = [("入力前に縦 144 へ縮小", "映像\n144"), ("入力前に縦 216 へ縮小", "映像\n216"), ("入力前に縦 360 へ縮小", "映像\n360"), ("元のまま（基準）", "基準"),
+             ("モデル入力 縦 432", "入力\n432"), ("モデル入力 縦 576", "入力\n576"), ("モデル入力 縦 720", "入力\n720")]  # fmt: skip
     rows = {(row["setting"], row["model"]): row for row in result["settings"]}
     if any((setting, model) not in rows for setting, _ in order for model in MODELS):
         print("解像度の図: 結果がまだそろっていない")
@@ -66,7 +66,7 @@ def by_resolution(result: dict, folder: Path) -> None:
         axis.set_ylim(0, 100)
     axes[0].set_ylabel("検出率（%）")
     axes[0].legend(frameon=False, loc="upper left")
-    figure.supxlabel("実線: 映像の縦画素数を減らしてから入力（入力は縦288のまま）　破線: 入力の縦画素数を増やす（映像は縦720）", fontsize=8, y=-0.06)
+    figure.supxlabel("基準は映像が縦720、モデル入力が縦288。実線: 映像を先に縮小（入力は縦288のまま）　破線: モデル入力を拡大（映像は縦720のまま）", fontsize=8, y=-0.1)
     save(figure, folder, "ball_by_resolution")
 
 

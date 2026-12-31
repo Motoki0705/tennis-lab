@@ -1,0 +1,2859 @@
+{
+ "iou": 0.3,
+ "truth": "reconstruction",
+ "threshold": 0.3,
+ "overlap_definition": 0.1,
+ "models": {
+  "yolov8x-640": {
+   "by_threshold": {
+    "0.05": {
+     "all": {
+      "hit": 18403,
+      "total": 20712,
+      "recall": 0.8885187331015836
+     },
+     "near": {
+      "hit": 10211,
+      "total": 10221,
+      "recall": 0.9990216221504745
+     },
+     "far": {
+      "hit": 8192,
+      "total": 10491,
+      "recall": 0.7808597845772567
+     },
+     "overlap": {
+      "hit": 184,
+      "total": 218,
+      "recall": 0.8440366972477065
+     },
+     "including_limbs_only": {
+      "hit": 18538,
+      "total": 20918,
+      "recall": 0.886222392198107
+     },
+     "measured_only": {
+      "hit": 16758,
+      "total": 18293,
+      "recall": 0.9160881211392335
+     },
+     "interpolated_only": {
+      "hit": 1645,
+      "total": 2419,
+      "recall": 0.6800330715171559
+     },
+     "boxes_per_frame": 4.273567820036222
+    },
+    "0.10": {
+     "all": {
+      "hit": 17883,
+      "total": 20712,
+      "recall": 0.8634125144843569
+     },
+     "near": {
+      "hit": 10210,
+      "total": 10221,
+      "recall": 0.998923784365522
+     },
+     "far": {
+      "hit": 7673,
+      "total": 10491,
+      "recall": 0.7313888094557239
+     },
+     "overlap": {
+      "hit": 173,
+      "total": 218,
+      "recall": 0.7935779816513762
+     },
+     "including_limbs_only": {
+      "hit": 18016,
+      "total": 20918,
+      "recall": 0.8612678076297925
+     },
+     "measured_only": {
+      "hit": 16303,
+      "total": 18293,
+      "recall": 0.8912152189362051
+     },
+     "interpolated_only": {
+      "hit": 1580,
+      "total": 2419,
+      "recall": 0.6531624638280281
+     },
+     "boxes_per_frame": 3.4957582689924696
+    },
+    "0.20": {
+     "all": {
+      "hit": 17445,
+      "total": 20712,
+      "recall": 0.8422653534183082
+     },
+     "near": {
+      "hit": 10204,
+      "total": 10221,
+      "recall": 0.9983367576558067
+     },
+     "far": {
+      "hit": 7241,
+      "total": 10491,
+      "recall": 0.6902106567534076
+     },
+     "overlap": {
+      "hit": 155,
+      "total": 218,
+      "recall": 0.7110091743119266
+     },
+     "including_limbs_only": {
+      "hit": 17573,
+      "total": 20918,
+      "recall": 0.84008987474902
+     },
+     "measured_only": {
+      "hit": 15929,
+      "total": 18293,
+      "recall": 0.870770239982507
+     },
+     "interpolated_only": {
+      "hit": 1516,
+      "total": 2419,
+      "recall": 0.6267052501033485
+     },
+     "boxes_per_frame": 2.8752263845200647
+    },
+    "0.25": {
+     "all": {
+      "hit": 17250,
+      "total": 20712,
+      "recall": 0.8328505214368482
+     },
+     "near": {
+      "hit": 10201,
+      "total": 10221,
+      "recall": 0.998043244300949
+     },
+     "far": {
+      "hit": 7049,
+      "total": 10491,
+      "recall": 0.6719092555523782
+     },
+     "overlap": {
+      "hit": 150,
+      "total": 218,
+      "recall": 0.6880733944954128
+     },
+     "including_limbs_only": {
+      "hit": 17377,
+      "total": 20918,
+      "recall": 0.8307199541065111
+     },
+     "measured_only": {
+      "hit": 15753,
+      "total": 18293,
+      "recall": 0.8611490734160608
+     },
+     "interpolated_only": {
+      "hit": 1497,
+      "total": 2419,
+      "recall": 0.6188507647788343
+     },
+     "boxes_per_frame": 2.7467352969211705
+    },
+    "0.30": {
+     "all": {
+      "hit": 17060,
+      "total": 20712,
+      "recall": 0.8236770954036308
+     },
+     "near": {
+      "hit": 10191,
+      "total": 10221,
+      "recall": 0.9970648664514236
+     },
+     "far": {
+      "hit": 6869,
+      "total": 10491,
+      "recall": 0.6547516919264131
+     },
+     "overlap": {
+      "hit": 145,
+      "total": 218,
+      "recall": 0.6651376146788991
+     },
+     "including_limbs_only": {
+      "hit": 17187,
+      "total": 20918,
+      "recall": 0.8216368677693853
+     },
+     "measured_only": {
+      "hit": 15583,
+      "total": 18293,
+      "recall": 0.8518559011643798
+     },
+     "interpolated_only": {
+      "hit": 1477,
+      "total": 2419,
+      "recall": 0.6105828854898718
+     },
+     "boxes_per_frame": 2.6466495091030406
+    },
+    "0.40": {
+     "all": {
+      "hit": 16618,
+      "total": 20712,
+      "recall": 0.802336809578988
+     },
+     "near": {
+      "hit": 10134,
+      "total": 10221,
+      "recall": 0.9914881127091283
+     },
+     "far": {
+      "hit": 6484,
+      "total": 10491,
+      "recall": 0.6180535697264322
+     },
+     "overlap": {
+      "hit": 129,
+      "total": 218,
+      "recall": 0.591743119266055
+     },
+     "including_limbs_only": {
+      "hit": 16743,
+      "total": 20918,
+      "recall": 0.8004111291710488
+     },
+     "measured_only": {
+      "hit": 15174,
+      "total": 18293,
+      "recall": 0.8294976220412179
+     },
+     "interpolated_only": {
+      "hit": 1444,
+      "total": 2419,
+      "recall": 0.5969408846630839
+     },
+     "boxes_per_frame": 2.494328472023639
+    },
+    "0.50": {
+     "all": {
+      "hit": 16113,
+      "total": 20712,
+      "recall": 0.777954808806489
+     },
+     "near": {
+      "hit": 10088,
+      "total": 10221,
+      "recall": 0.986987574601311
+     },
+     "far": {
+      "hit": 6025,
+      "total": 10491,
+      "recall": 0.5743017824802211
+     },
+     "overlap": {
+      "hit": 102,
+      "total": 218,
+      "recall": 0.46788990825688076
+     },
+     "including_limbs_only": {
+      "hit": 16229,
+      "total": 20918,
+      "recall": 0.7758389903432451
+     },
+     "measured_only": {
+      "hit": 14708,
+      "total": 18293,
+      "recall": 0.8040233969277866
+     },
+     "interpolated_only": {
+      "hit": 1405,
+      "total": 2419,
+      "recall": 0.5808185200496073
+     },
+     "boxes_per_frame": 2.3441997902964444
+    },
+    "0.60": {
+     "all": {
+      "hit": 15491,
+      "total": 20712,
+      "recall": 0.747923908845114
+     },
+     "near": {
+      "hit": 10017,
+      "total": 10221,
+      "recall": 0.98004109186968
+     },
+     "far": {
+      "hit": 5474,
+      "total": 10491,
+      "recall": 0.5217805738251835
+     },
+     "overlap": {
+      "hit": 79,
+      "total": 218,
+      "recall": 0.3623853211009174
+     },
+     "including_limbs_only": {
+      "hit": 15599,
+      "total": 20918,
+      "recall": 0.745721388278038
+     },
+     "measured_only": {
+      "hit": 14147,
+      "total": 18293,
+      "recall": 0.7733559284972393
+     },
+     "interpolated_only": {
+      "hit": 1344,
+      "total": 2419,
+      "recall": 0.555601488218272
+     },
+     "boxes_per_frame": 2.1929272709941854
+    },
+    "0.70": {
+     "all": {
+      "hit": 13672,
+      "total": 20712,
+      "recall": 0.660100424874469
+     },
+     "near": {
+      "hit": 9816,
+      "total": 10221,
+      "recall": 0.9603756970942178
+     },
+     "far": {
+      "hit": 3856,
+      "total": 10491,
+      "recall": 0.3675531407873415
+     },
+     "overlap": {
+      "hit": 47,
+      "total": 218,
+      "recall": 0.21559633027522937
+     },
+     "including_limbs_only": {
+      "hit": 13759,
+      "total": 20918,
+      "recall": 0.6577588679606081
+     },
+     "measured_only": {
+      "hit": 12552,
+      "total": 18293,
+      "recall": 0.6861641064888209
+     },
+     "interpolated_only": {
+      "hit": 1120,
+      "total": 2419,
+      "recall": 0.46300124018189337
+     },
+     "boxes_per_frame": 1.862072252406825
+    }
+   },
+   "by_height": [
+    {
+     "from": 0,
+     "to": 40,
+     "near": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     },
+     "far": {
+      "hit": 313,
+      "total": 3325,
+      "recall": 0.09413533834586466
+     }
+    },
+    {
+     "from": 40,
+     "to": 50,
+     "near": {
+      "hit": 37,
+      "total": 41,
+      "recall": 0.9024390243902439
+     },
+     "far": {
+      "hit": 871,
+      "total": 1068,
+      "recall": 0.8155430711610487
+     }
+    },
+    {
+     "from": 50,
+     "to": 60,
+     "near": {
+      "hit": 110,
+      "total": 118,
+      "recall": 0.9322033898305084
+     },
+     "far": {
+      "hit": 4098,
+      "total": 4438,
+      "recall": 0.9233889139251915
+     }
+    },
+    {
+     "from": 60,
+     "to": 80,
+     "near": {
+      "hit": 547,
+      "total": 551,
+      "recall": 0.9927404718693285
+     },
+     "far": {
+      "hit": 1580,
+      "total": 1653,
+      "recall": 0.955837870538415
+     }
+    },
+    {
+     "from": 80,
+     "to": 120,
+     "near": {
+      "hit": 2954,
+      "total": 2958,
+      "recall": 0.9986477349560514
+     },
+     "far": {
+      "hit": 7,
+      "total": 7,
+      "recall": 1.0
+     }
+    },
+    {
+     "from": 120,
+     "to": 200,
+     "near": {
+      "hit": 2337,
+      "total": 2337,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    {
+     "from": 200,
+     "to": 2000,
+     "near": {
+      "hit": 4206,
+      "total": 4216,
+      "recall": 0.9976280834914611
+     },
+     "far": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    }
+   ],
+   "by_video": {
+    "video_000+clip_000+cam0": {
+     "near": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 242,
+      "total": 1010,
+      "recall": 0.2396039603960396
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_000+cam1": {
+     "near": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 907,
+      "total": 1010,
+      "recall": 0.898019801980198
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_000+cam2": {
+     "near": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 973,
+      "total": 1010,
+      "recall": 0.9633663366336633
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_007+cam0": {
+     "near": {
+      "hit": 652,
+      "total": 652,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 0,
+      "total": 652,
+      "recall": 0.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_007+cam1": {
+     "near": {
+      "hit": 652,
+      "total": 652,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 621,
+      "total": 652,
+      "recall": 0.9524539877300614
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_007+cam2": {
+     "near": {
+      "hit": 598,
+      "total": 598,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 636,
+      "total": 652,
+      "recall": 0.9754601226993865
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_001+clip_001+cam0": {
+     "near": {
+      "hit": 1280,
+      "total": 1300,
+      "recall": 0.9846153846153847
+     },
+     "far": {
+      "hit": 100,
+      "total": 1300,
+      "recall": 0.07692307692307693
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 15,
+      "recall": 0.0
+     }
+    },
+    "video_001+clip_001+cam1": {
+     "near": {
+      "hit": 1300,
+      "total": 1300,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1189,
+      "total": 1300,
+      "recall": 0.9146153846153846
+     },
+     "overlap": {
+      "hit": 145,
+      "total": 203,
+      "recall": 0.7142857142857143
+     }
+    },
+    "video_001+clip_001+cam2": {
+     "near": {
+      "hit": 1074,
+      "total": 1084,
+      "recall": 0.9907749077490775
+     },
+     "far": {
+      "hit": 1132,
+      "total": 1300,
+      "recall": 0.8707692307692307
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_002+clip_013+cam0": {
+     "near": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 62,
+      "total": 535,
+      "recall": 0.11588785046728972
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_002+clip_013+cam1": {
+     "near": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 474,
+      "total": 535,
+      "recall": 0.8859813084112149
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_002+clip_013+cam2": {
+     "near": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 533,
+      "total": 535,
+      "recall": 0.9962616822429906
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    }
+   },
+   "miss_runs": {
+    "near": {
+     "runs": 14,
+     "median_frames": 1.0,
+     "max_frames": 10,
+     "max_seconds": 0.16683350016683351,
+     "longest": [
+      [
+       10,
+       "video_001+clip_001+cam2",
+       "B",
+       479
+      ],
+      [
+       3,
+       "video_001+clip_001+cam0",
+       "A",
+       1248
+      ],
+      [
+       3,
+       "video_001+clip_001+cam0",
+       "A",
+       1139
+      ],
+      [
+       2,
+       "video_001+clip_001+cam0",
+       "A",
+       1239
+      ],
+      [
+       2,
+       "video_001+clip_001+cam0",
+       "A",
+       1236
+      ],
+      [
+       2,
+       "video_001+clip_001+cam0",
+       "A",
+       1156
+      ],
+      [
+       1,
+       "video_001+clip_001+cam0",
+       "A",
+       1253
+      ],
+      [
+       1,
+       "video_001+clip_001+cam0",
+       "A",
+       1242
+      ]
+     ]
+    },
+    "far": {
+     "runs": 144,
+     "median_frames": 3.0,
+     "max_frames": 1173,
+     "max_seconds": 19.56956956956957,
+     "longest": [
+      [
+       1173,
+       "video_001+clip_001+cam0",
+       "B",
+       0
+      ],
+      [
+       652,
+       "video_000+clip_007+cam0",
+       "B",
+       0
+      ],
+      [
+       261,
+       "video_002+clip_013+cam0",
+       "B",
+       111
+      ],
+      [
+       198,
+       "video_000+clip_000+cam0",
+       "B",
+       665
+      ],
+      [
+       191,
+       "video_000+clip_000+cam0",
+       "B",
+       253
+      ],
+      [
+       70,
+       "video_000+clip_000+cam0",
+       "B",
+       82
+      ],
+      [
+       67,
+       "video_002+clip_013+cam0",
+       "B",
+       0
+      ],
+      [
+       60,
+       "video_000+clip_000+cam0",
+       "B",
+       525
+      ]
+     ]
+    }
+   },
+   "mean_iou_of_hits": 0.7727431254266243
+  },
+  "yolov8x-1280": {
+   "by_threshold": {
+    "0.05": {
+     "all": {
+      "hit": 20524,
+      "total": 20712,
+      "recall": 0.9909231363460795
+     },
+     "near": {
+      "hit": 10212,
+      "total": 10221,
+      "recall": 0.9991194599354271
+     },
+     "far": {
+      "hit": 10312,
+      "total": 10491,
+      "recall": 0.9829377561719569
+     },
+     "overlap": {
+      "hit": 206,
+      "total": 218,
+      "recall": 0.944954128440367
+     },
+     "including_limbs_only": {
+      "hit": 20667,
+      "total": 20918,
+      "recall": 0.988000764891481
+     },
+     "measured_only": {
+      "hit": 18174,
+      "total": 18293,
+      "recall": 0.9934947794238234
+     },
+     "interpolated_only": {
+      "hit": 2350,
+      "total": 2419,
+      "recall": 0.9714758164530798
+     },
+     "boxes_per_frame": 4.3252311505099605
+    },
+    "0.10": {
+     "all": {
+      "hit": 20472,
+      "total": 20712,
+      "recall": 0.9884125144843569
+     },
+     "near": {
+      "hit": 10212,
+      "total": 10221,
+      "recall": 0.9991194599354271
+     },
+     "far": {
+      "hit": 10260,
+      "total": 10491,
+      "recall": 0.9779811266800115
+     },
+     "overlap": {
+      "hit": 198,
+      "total": 218,
+      "recall": 0.908256880733945
+     },
+     "including_limbs_only": {
+      "hit": 20614,
+      "total": 20918,
+      "recall": 0.9854670618605985
+     },
+     "measured_only": {
+      "hit": 18130,
+      "total": 18293,
+      "recall": 0.9910894877822117
+     },
+     "interpolated_only": {
+      "hit": 2342,
+      "total": 2419,
+      "recall": 0.9681686647374949
+     },
+     "boxes_per_frame": 3.9112572681345914
+    },
+    "0.20": {
+     "all": {
+      "hit": 20350,
+      "total": 20712,
+      "recall": 0.9825222093472383
+     },
+     "near": {
+      "hit": 10212,
+      "total": 10221,
+      "recall": 0.9991194599354271
+     },
+     "far": {
+      "hit": 10138,
+      "total": 10491,
+      "recall": 0.9663521113335239
+     },
+     "overlap": {
+      "hit": 193,
+      "total": 218,
+      "recall": 0.8853211009174312
+     },
+     "including_limbs_only": {
+      "hit": 20487,
+      "total": 20918,
+      "recall": 0.9793957357299933
+     },
+     "measured_only": {
+      "hit": 18031,
+      "total": 18293,
+      "recall": 0.9856775815885858
+     },
+     "interpolated_only": {
+      "hit": 2319,
+      "total": 2419,
+      "recall": 0.9586606035551881
+     },
+     "boxes_per_frame": 3.600800686302545
+    },
+    "0.25": {
+     "all": {
+      "hit": 20287,
+      "total": 20712,
+      "recall": 0.979480494399382
+     },
+     "near": {
+      "hit": 10212,
+      "total": 10221,
+      "recall": 0.9991194599354271
+     },
+     "far": {
+      "hit": 10075,
+      "total": 10491,
+      "recall": 0.9603469640644362
+     },
+     "overlap": {
+      "hit": 190,
+      "total": 218,
+      "recall": 0.8715596330275229
+     },
+     "including_limbs_only": {
+      "hit": 20424,
+      "total": 20918,
+      "recall": 0.9763839755234726
+     },
+     "measured_only": {
+      "hit": 17988,
+      "total": 18293,
+      "recall": 0.9833269556661018
+     },
+     "interpolated_only": {
+      "hit": 2299,
+      "total": 2419,
+      "recall": 0.9503927242662257
+     },
+     "boxes_per_frame": 3.490992279096368
+    },
+    "0.30": {
+     "all": {
+      "hit": 20213,
+      "total": 20712,
+      "recall": 0.975907686365392
+     },
+     "near": {
+      "hit": 10212,
+      "total": 10221,
+      "recall": 0.9991194599354271
+     },
+     "far": {
+      "hit": 10001,
+      "total": 10491,
+      "recall": 0.953293299018206
+     },
+     "overlap": {
+      "hit": 182,
+      "total": 218,
+      "recall": 0.8348623853211009
+     },
+     "including_limbs_only": {
+      "hit": 20348,
+      "total": 20918,
+      "recall": 0.9727507409886222
+     },
+     "measured_only": {
+      "hit": 17944,
+      "total": 18293,
+      "recall": 0.9809216640244902
+     },
+     "interpolated_only": {
+      "hit": 2269,
+      "total": 2419,
+      "recall": 0.9379909053327822
+     },
+     "boxes_per_frame": 3.388428176532266
+    },
+    "0.40": {
+     "all": {
+      "hit": 19990,
+      "total": 20712,
+      "recall": 0.9651409810737737
+     },
+     "near": {
+      "hit": 10212,
+      "total": 10221,
+      "recall": 0.9991194599354271
+     },
+     "far": {
+      "hit": 9778,
+      "total": 10491,
+      "recall": 0.9320369840815937
+     },
+     "overlap": {
+      "hit": 174,
+      "total": 218,
+      "recall": 0.7981651376146789
+     },
+     "including_limbs_only": {
+      "hit": 20125,
+      "total": 20918,
+      "recall": 0.9620900659718903
+     },
+     "measured_only": {
+      "hit": 17778,
+      "total": 18293,
+      "recall": 0.9718471546493194
+     },
+     "interpolated_only": {
+      "hit": 2212,
+      "total": 2419,
+      "recall": 0.9144274493592394
+     },
+     "boxes_per_frame": 3.2186636164331333
+    },
+    "0.50": {
+     "all": {
+      "hit": 19615,
+      "total": 20712,
+      "recall": 0.9470355349555813
+     },
+     "near": {
+      "hit": 10203,
+      "total": 10221,
+      "recall": 0.9982389198708541
+     },
+     "far": {
+      "hit": 9412,
+      "total": 10491,
+      "recall": 0.8971499380421314
+     },
+     "overlap": {
+      "hit": 162,
+      "total": 218,
+      "recall": 0.7431192660550459
+     },
+     "including_limbs_only": {
+      "hit": 19746,
+      "total": 20918,
+      "recall": 0.9439716990152022
+     },
+     "measured_only": {
+      "hit": 17499,
+      "total": 18293,
+      "recall": 0.9565954190127371
+     },
+     "interpolated_only": {
+      "hit": 2116,
+      "total": 2419,
+      "recall": 0.87474162877222
+     },
+     "boxes_per_frame": 3.0390811171480316
+    },
+    "0.60": {
+     "all": {
+      "hit": 18910,
+      "total": 20712,
+      "recall": 0.9129972962533797
+     },
+     "near": {
+      "hit": 10184,
+      "total": 10221,
+      "recall": 0.9963800019567557
+     },
+     "far": {
+      "hit": 8726,
+      "total": 10491,
+      "recall": 0.8317605566676198
+     },
+     "overlap": {
+      "hit": 148,
+      "total": 218,
+      "recall": 0.6788990825688074
+     },
+     "including_limbs_only": {
+      "hit": 19035,
+      "total": 20918,
+      "recall": 0.9099818338273258
+     },
+     "measured_only": {
+      "hit": 16981,
+      "total": 18293,
+      "recall": 0.9282785765046739
+     },
+     "interpolated_only": {
+      "hit": 1929,
+      "total": 2419,
+      "recall": 0.7974369574204216
+     },
+     "boxes_per_frame": 2.8206081403107426
+    },
+    "0.70": {
+     "all": {
+      "hit": 17242,
+      "total": 20712,
+      "recall": 0.8324642719196601
+     },
+     "near": {
+      "hit": 10129,
+      "total": 10221,
+      "recall": 0.9909989237843655
+     },
+     "far": {
+      "hit": 7113,
+      "total": 10491,
+      "recall": 0.6780097226193881
+     },
+     "overlap": {
+      "hit": 93,
+      "total": 218,
+      "recall": 0.42660550458715596
+     },
+     "including_limbs_only": {
+      "hit": 17356,
+      "total": 20918,
+      "recall": 0.8297160340376709
+     },
+     "measured_only": {
+      "hit": 15742,
+      "total": 18293,
+      "recall": 0.8605477505056579
+     },
+     "interpolated_only": {
+      "hit": 1500,
+      "total": 2419,
+      "recall": 0.6200909466721786
+     },
+     "boxes_per_frame": 2.5019540558574014
+    }
+   },
+   "by_height": [
+    {
+     "from": 0,
+     "to": 40,
+     "near": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     },
+     "far": {
+      "hit": 2871,
+      "total": 3325,
+      "recall": 0.8634586466165414
+     }
+    },
+    {
+     "from": 40,
+     "to": 50,
+     "near": {
+      "hit": 41,
+      "total": 41,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1048,
+      "total": 1068,
+      "recall": 0.9812734082397003
+     }
+    },
+    {
+     "from": 50,
+     "to": 60,
+     "near": {
+      "hit": 118,
+      "total": 118,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 4425,
+      "total": 4438,
+      "recall": 0.9970707525912573
+     }
+    },
+    {
+     "from": 60,
+     "to": 80,
+     "near": {
+      "hit": 551,
+      "total": 551,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1650,
+      "total": 1653,
+      "recall": 0.9981851179673321
+     }
+    },
+    {
+     "from": 80,
+     "to": 120,
+     "near": {
+      "hit": 2958,
+      "total": 2958,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 7,
+      "total": 7,
+      "recall": 1.0
+     }
+    },
+    {
+     "from": 120,
+     "to": 200,
+     "near": {
+      "hit": 2337,
+      "total": 2337,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    {
+     "from": 200,
+     "to": 2000,
+     "near": {
+      "hit": 4207,
+      "total": 4216,
+      "recall": 0.997865275142315
+     },
+     "far": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    }
+   ],
+   "by_video": {
+    "video_000+clip_000+cam0": {
+     "near": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 831,
+      "total": 1010,
+      "recall": 0.8227722772277227
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_000+cam1": {
+     "near": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_000+cam2": {
+     "near": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_007+cam0": {
+     "near": {
+      "hit": 652,
+      "total": 652,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 542,
+      "total": 652,
+      "recall": 0.8312883435582822
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_007+cam1": {
+     "near": {
+      "hit": 652,
+      "total": 652,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 649,
+      "total": 652,
+      "recall": 0.995398773006135
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_007+cam2": {
+     "near": {
+      "hit": 598,
+      "total": 598,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 652,
+      "total": 652,
+      "recall": 1.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_001+clip_001+cam0": {
+     "near": {
+      "hit": 1300,
+      "total": 1300,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1150,
+      "total": 1300,
+      "recall": 0.8846153846153846
+     },
+     "overlap": {
+      "hit": 1,
+      "total": 15,
+      "recall": 0.06666666666666667
+     }
+    },
+    "video_001+clip_001+cam1": {
+     "near": {
+      "hit": 1300,
+      "total": 1300,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1276,
+      "total": 1300,
+      "recall": 0.9815384615384616
+     },
+     "overlap": {
+      "hit": 181,
+      "total": 203,
+      "recall": 0.8916256157635468
+     }
+    },
+    "video_001+clip_001+cam2": {
+     "near": {
+      "hit": 1075,
+      "total": 1084,
+      "recall": 0.9916974169741697
+     },
+     "far": {
+      "hit": 1297,
+      "total": 1300,
+      "recall": 0.9976923076923077
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_002+clip_013+cam0": {
+     "near": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 520,
+      "total": 535,
+      "recall": 0.9719626168224299
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_002+clip_013+cam1": {
+     "near": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 529,
+      "total": 535,
+      "recall": 0.9887850467289719
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_002+clip_013+cam2": {
+     "near": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    }
+   },
+   "miss_runs": {
+    "near": {
+     "runs": 1,
+     "median_frames": 9.0,
+     "max_frames": 9,
+     "max_seconds": 0.15015015015015015,
+     "longest": [
+      [
+       9,
+       "video_001+clip_001+cam2",
+       "B",
+       480
+      ]
+     ]
+    },
+    "far": {
+     "runs": 82,
+     "median_frames": 2.5,
+     "max_frames": 64,
+     "max_seconds": 1.0677344010677345,
+     "longest": [
+      [
+       64,
+       "video_000+clip_000+cam0",
+       "B",
+       733
+      ],
+      [
+       38,
+       "video_000+clip_007+cam0",
+       "B",
+       497
+      ],
+      [
+       29,
+       "video_000+clip_000+cam0",
+       "B",
+       683
+      ],
+      [
+       25,
+       "video_001+clip_001+cam0",
+       "B",
+       751
+      ],
+      [
+       25,
+       "video_000+clip_000+cam0",
+       "B",
+       836
+      ],
+      [
+       19,
+       "video_001+clip_001+cam0",
+       "B",
+       677
+      ],
+      [
+       17,
+       "video_001+clip_001+cam0",
+       "B",
+       633
+      ],
+      [
+       17,
+       "video_000+clip_000+cam0",
+       "B",
+       713
+      ]
+     ]
+    }
+   },
+   "mean_iou_of_hits": 0.7829416285395456
+  },
+  "dino-saved": {
+   "by_threshold": {
+    "0.30": {
+     "all": {
+      "hit": 20488,
+      "total": 20712,
+      "recall": 0.9891850135187331
+     },
+     "near": {
+      "hit": 10214,
+      "total": 10221,
+      "recall": 0.9993151355053321
+     },
+     "far": {
+      "hit": 10274,
+      "total": 10491,
+      "recall": 0.9793156038509199
+     },
+     "overlap": {
+      "hit": 177,
+      "total": 218,
+      "recall": 0.8119266055045872
+     },
+     "including_limbs_only": {
+      "hit": 20613,
+      "total": 20918,
+      "recall": 0.9854192561430347
+     },
+     "measured_only": {
+      "hit": 18173,
+      "total": 18293,
+      "recall": 0.9934401137046958
+     },
+     "interpolated_only": {
+      "hit": 2315,
+      "total": 2419,
+      "recall": 0.9570070276973957
+     },
+     "boxes_per_frame": 3.8634067295777332
+    },
+    "0.40": {
+     "all": {
+      "hit": 20163,
+      "total": 20712,
+      "recall": 0.9734936268829664
+     },
+     "near": {
+      "hit": 10209,
+      "total": 10221,
+      "recall": 0.9988259465805694
+     },
+     "far": {
+      "hit": 9954,
+      "total": 10491,
+      "recall": 0.9488132685158708
+     },
+     "overlap": {
+      "hit": 159,
+      "total": 218,
+      "recall": 0.7293577981651376
+     },
+     "including_limbs_only": {
+      "hit": 20244,
+      "total": 20918,
+      "recall": 0.9677789463619849
+     },
+     "measured_only": {
+      "hit": 17964,
+      "total": 18293,
+      "recall": 0.982014978407041
+     },
+     "interpolated_only": {
+      "hit": 2199,
+      "total": 2419,
+      "recall": 0.9090533278214138
+     },
+     "boxes_per_frame": 3.567152797636069
+    },
+    "0.50": {
+     "all": {
+      "hit": 19343,
+      "total": 20712,
+      "recall": 0.9339030513711858
+     },
+     "near": {
+      "hit": 10199,
+      "total": 10221,
+      "recall": 0.997847568731044
+     },
+     "far": {
+      "hit": 9144,
+      "total": 10491,
+      "recall": 0.8716042321990277
+     },
+     "overlap": {
+      "hit": 152,
+      "total": 218,
+      "recall": 0.6972477064220184
+     },
+     "including_limbs_only": {
+      "hit": 19420,
+      "total": 20918,
+      "recall": 0.9283870350893967
+     },
+     "measured_only": {
+      "hit": 17478,
+      "total": 18293,
+      "recall": 0.9554474389110589
+     },
+     "interpolated_only": {
+      "hit": 1865,
+      "total": 2419,
+      "recall": 0.7709797436957421
+     },
+     "boxes_per_frame": 3.1852063673625013
+    },
+    "0.60": {
+     "all": {
+      "hit": 18249,
+      "total": 20712,
+      "recall": 0.8810834298957126
+     },
+     "near": {
+      "hit": 10180,
+      "total": 10221,
+      "recall": 0.9959886508169455
+     },
+     "far": {
+      "hit": 8069,
+      "total": 10491,
+      "recall": 0.7691354494328472
+     },
+     "overlap": {
+      "hit": 141,
+      "total": 218,
+      "recall": 0.6467889908256881
+     },
+     "including_limbs_only": {
+      "hit": 18320,
+      "total": 20918,
+      "recall": 0.875800745769194
+     },
+     "measured_only": {
+      "hit": 16656,
+      "total": 18293,
+      "recall": 0.910512217788225
+     },
+     "interpolated_only": {
+      "hit": 1593,
+      "total": 2419,
+      "recall": 0.6585365853658537
+     },
+     "boxes_per_frame": 2.869602516442665
+    },
+    "0.70": {
+     "all": {
+      "hit": 16773,
+      "total": 20712,
+      "recall": 0.8098203939745076
+     },
+     "near": {
+      "hit": 10147,
+      "total": 10221,
+      "recall": 0.9927600039135114
+     },
+     "far": {
+      "hit": 6626,
+      "total": 10491,
+      "recall": 0.6315889810313602
+     },
+     "overlap": {
+      "hit": 120,
+      "total": 218,
+      "recall": 0.5504587155963303
+     },
+     "including_limbs_only": {
+      "hit": 16829,
+      "total": 20918,
+      "recall": 0.8045224208815375
+     },
+     "measured_only": {
+      "hit": 15419,
+      "total": 18293,
+      "recall": 0.8428907232274641
+     },
+     "interpolated_only": {
+      "hit": 1354,
+      "total": 2419,
+      "recall": 0.5597354278627532
+     },
+     "boxes_per_frame": 2.470307882947288
+    }
+   },
+   "by_height": [
+    {
+     "from": 0,
+     "to": 40,
+     "near": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     },
+     "far": {
+      "hit": 3164,
+      "total": 3325,
+      "recall": 0.9515789473684211
+     }
+    },
+    {
+     "from": 40,
+     "to": 50,
+     "near": {
+      "hit": 41,
+      "total": 41,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1026,
+      "total": 1068,
+      "recall": 0.9606741573033708
+     }
+    },
+    {
+     "from": 50,
+     "to": 60,
+     "near": {
+      "hit": 118,
+      "total": 118,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 4425,
+      "total": 4438,
+      "recall": 0.9970707525912573
+     }
+    },
+    {
+     "from": 60,
+     "to": 80,
+     "near": {
+      "hit": 551,
+      "total": 551,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1652,
+      "total": 1653,
+      "recall": 0.999395039322444
+     }
+    },
+    {
+     "from": 80,
+     "to": 120,
+     "near": {
+      "hit": 2958,
+      "total": 2958,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 7,
+      "total": 7,
+      "recall": 1.0
+     }
+    },
+    {
+     "from": 120,
+     "to": 200,
+     "near": {
+      "hit": 2337,
+      "total": 2337,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    {
+     "from": 200,
+     "to": 2000,
+     "near": {
+      "hit": 4209,
+      "total": 4216,
+      "recall": 0.9983396584440227
+     },
+     "far": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    }
+   ],
+   "by_video": {
+    "video_000+clip_000+cam0": {
+     "near": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 933,
+      "total": 1010,
+      "recall": 0.9237623762376238
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_000+cam1": {
+     "near": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 995,
+      "total": 1010,
+      "recall": 0.9851485148514851
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_000+cam2": {
+     "near": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_007+cam0": {
+     "near": {
+      "hit": 652,
+      "total": 652,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 612,
+      "total": 652,
+      "recall": 0.9386503067484663
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_007+cam1": {
+     "near": {
+      "hit": 652,
+      "total": 652,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 652,
+      "total": 652,
+      "recall": 1.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_007+cam2": {
+     "near": {
+      "hit": 598,
+      "total": 598,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 651,
+      "total": 652,
+      "recall": 0.9984662576687117
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_001+clip_001+cam0": {
+     "near": {
+      "hit": 1300,
+      "total": 1300,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1266,
+      "total": 1300,
+      "recall": 0.9738461538461538
+     },
+     "overlap": {
+      "hit": 9,
+      "total": 15,
+      "recall": 0.6
+     }
+    },
+    "video_001+clip_001+cam1": {
+     "near": {
+      "hit": 1300,
+      "total": 1300,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1264,
+      "total": 1300,
+      "recall": 0.9723076923076923
+     },
+     "overlap": {
+      "hit": 168,
+      "total": 203,
+      "recall": 0.8275862068965517
+     }
+    },
+    "video_001+clip_001+cam2": {
+     "near": {
+      "hit": 1077,
+      "total": 1084,
+      "recall": 0.9935424354243543
+     },
+     "far": {
+      "hit": 1300,
+      "total": 1300,
+      "recall": 1.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_002+clip_013+cam0": {
+     "near": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 525,
+      "total": 535,
+      "recall": 0.9813084112149533
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_002+clip_013+cam1": {
+     "near": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 531,
+      "total": 535,
+      "recall": 0.9925233644859813
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_002+clip_013+cam2": {
+     "near": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    }
+   },
+   "miss_runs": {
+    "near": {
+     "runs": 3,
+     "median_frames": 1.0,
+     "max_frames": 5,
+     "max_seconds": 0.08341675008341676,
+     "longest": [
+      [
+       5,
+       "video_001+clip_001+cam2",
+       "B",
+       488
+      ],
+      [
+       1,
+       "video_001+clip_001+cam2",
+       "B",
+       486
+      ],
+      [
+       1,
+       "video_001+clip_001+cam2",
+       "B",
+       481
+      ]
+     ]
+    },
+    "far": {
+     "runs": 43,
+     "median_frames": 2.0,
+     "max_frames": 43,
+     "max_seconds": 0.7173840507173841,
+     "longest": [
+      [
+       43,
+       "video_000+clip_000+cam0",
+       "B",
+       734
+      ],
+      [
+       21,
+       "video_000+clip_007+cam0",
+       "B",
+       504
+      ],
+      [
+       19,
+       "video_001+clip_001+cam0",
+       "B",
+       675
+      ],
+      [
+       14,
+       "video_001+clip_001+cam1",
+       "B",
+       1040
+      ],
+      [
+       12,
+       "video_000+clip_000+cam1",
+       "B",
+       750
+      ],
+      [
+       12,
+       "video_000+clip_000+cam0",
+       "B",
+       699
+      ],
+      [
+       9,
+       "video_000+clip_000+cam0",
+       "B",
+       281
+      ],
+      [
+       8,
+       "video_000+clip_007+cam0",
+       "B",
+       486
+      ]
+     ]
+    }
+   },
+   "mean_iou_of_hits": 0.7746237451270345
+  },
+  "rfdetr-l": {
+   "by_threshold": {
+    "0.05": {
+     "all": {
+      "hit": 20678,
+      "total": 20712,
+      "recall": 0.9983584395519506
+     },
+     "near": {
+      "hit": 10216,
+      "total": 10221,
+      "recall": 0.9995108110752372
+     },
+     "far": {
+      "hit": 10462,
+      "total": 10491,
+      "recall": 0.9972357258602612
+     },
+     "overlap": {
+      "hit": 205,
+      "total": 218,
+      "recall": 0.9403669724770642
+     },
+     "including_limbs_only": {
+      "hit": 20821,
+      "total": 20918,
+      "recall": 0.9953628453963094
+     },
+     "measured_only": {
+      "hit": 18271,
+      "total": 18293,
+      "recall": 0.9987973541791942
+     },
+     "interpolated_only": {
+      "hit": 2407,
+      "total": 2419,
+      "recall": 0.9950392724266226
+     },
+     "boxes_per_frame": 28.49575826899247
+    },
+    "0.10": {
+     "all": {
+      "hit": 20596,
+      "total": 20712,
+      "recall": 0.9943993820007725
+     },
+     "near": {
+      "hit": 10215,
+      "total": 10221,
+      "recall": 0.9994129732902847
+     },
+     "far": {
+      "hit": 10381,
+      "total": 10491,
+      "recall": 0.9895148222285769
+     },
+     "overlap": {
+      "hit": 199,
+      "total": 218,
+      "recall": 0.9128440366972477
+     },
+     "including_limbs_only": {
+      "hit": 20736,
+      "total": 20918,
+      "recall": 0.9912993594033847
+     },
+     "measured_only": {
+      "hit": 18205,
+      "total": 18293,
+      "recall": 0.995189416716777
+     },
+     "interpolated_only": {
+      "hit": 2391,
+      "total": 2419,
+      "recall": 0.9884249689954526
+     },
+     "boxes_per_frame": 9.656181488895244
+    },
+    "0.20": {
+     "all": {
+      "hit": 20209,
+      "total": 20712,
+      "recall": 0.975714561606798
+     },
+     "near": {
+      "hit": 10215,
+      "total": 10221,
+      "recall": 0.9994129732902847
+     },
+     "far": {
+      "hit": 9994,
+      "total": 10491,
+      "recall": 0.9526260604327519
+     },
+     "overlap": {
+      "hit": 193,
+      "total": 218,
+      "recall": 0.8853211009174312
+     },
+     "including_limbs_only": {
+      "hit": 20347,
+      "total": 20918,
+      "recall": 0.9727029352710584
+     },
+     "measured_only": {
+      "hit": 17969,
+      "total": 18293,
+      "recall": 0.9822883070026787
+     },
+     "interpolated_only": {
+      "hit": 2240,
+      "total": 2419,
+      "recall": 0.9260024803637867
+     },
+     "boxes_per_frame": 4.258507291964541
+    },
+    "0.25": {
+     "all": {
+      "hit": 20022,
+      "total": 20712,
+      "recall": 0.9666859791425261
+     },
+     "near": {
+      "hit": 10215,
+      "total": 10221,
+      "recall": 0.9994129732902847
+     },
+     "far": {
+      "hit": 9807,
+      "total": 10491,
+      "recall": 0.9348012582213325
+     },
+     "overlap": {
+      "hit": 189,
+      "total": 218,
+      "recall": 0.8669724770642202
+     },
+     "including_limbs_only": {
+      "hit": 20160,
+      "total": 20918,
+      "recall": 0.963763266086624
+     },
+     "measured_only": {
+      "hit": 17850,
+      "total": 18293,
+      "recall": 0.9757830864265019
+     },
+     "interpolated_only": {
+      "hit": 2172,
+      "total": 2419,
+      "recall": 0.8978916907813146
+     },
+     "boxes_per_frame": 3.6620913163664093
+    },
+    "0.30": {
+     "all": {
+      "hit": 19708,
+      "total": 20712,
+      "recall": 0.951525685592893
+     },
+     "near": {
+      "hit": 10215,
+      "total": 10221,
+      "recall": 0.9994129732902847
+     },
+     "far": {
+      "hit": 9493,
+      "total": 10491,
+      "recall": 0.9048708416738157
+     },
+     "overlap": {
+      "hit": 182,
+      "total": 218,
+      "recall": 0.8348623853211009
+     },
+     "including_limbs_only": {
+      "hit": 19843,
+      "total": 20918,
+      "recall": 0.9486088536188928
+     },
+     "measured_only": {
+      "hit": 17624,
+      "total": 18293,
+      "recall": 0.963428633903679
+     },
+     "interpolated_only": {
+      "hit": 2084,
+      "total": 2419,
+      "recall": 0.8615130219098801
+     },
+     "boxes_per_frame": 3.3465827852444954
+    },
+    "0.40": {
+     "all": {
+      "hit": 19058,
+      "total": 20712,
+      "recall": 0.9201429123213596
+     },
+     "near": {
+      "hit": 10208,
+      "total": 10221,
+      "recall": 0.9987281087956169
+     },
+     "far": {
+      "hit": 8850,
+      "total": 10491,
+      "recall": 0.8435802116099513
+     },
+     "overlap": {
+      "hit": 176,
+      "total": 218,
+      "recall": 0.8073394495412844
+     },
+     "including_limbs_only": {
+      "hit": 19177,
+      "total": 20918,
+      "recall": 0.9167702457213883
+     },
+     "measured_only": {
+      "hit": 17217,
+      "total": 18293,
+      "recall": 0.9411796862187722
+     },
+     "interpolated_only": {
+      "hit": 1841,
+      "total": 2419,
+      "recall": 0.7610582885489872
+     },
+     "boxes_per_frame": 2.999428081212468
+    },
+    "0.50": {
+     "all": {
+      "hit": 18174,
+      "total": 20712,
+      "recall": 0.8774623406720742
+     },
+     "near": {
+      "hit": 10192,
+      "total": 10221,
+      "recall": 0.9971627042363761
+     },
+     "far": {
+      "hit": 7982,
+      "total": 10491,
+      "recall": 0.7608426270136307
+     },
+     "overlap": {
+      "hit": 171,
+      "total": 218,
+      "recall": 0.7844036697247706
+     },
+     "including_limbs_only": {
+      "hit": 18261,
+      "total": 20918,
+      "recall": 0.8729802084329286
+     },
+     "measured_only": {
+      "hit": 16568,
+      "total": 18293,
+      "recall": 0.905701634505002
+     },
+     "interpolated_only": {
+      "hit": 1606,
+      "total": 2419,
+      "recall": 0.6639107069036793
+     },
+     "boxes_per_frame": 2.7532170431798684
+    },
+    "0.60": {
+     "all": {
+      "hit": 17152,
+      "total": 20712,
+      "recall": 0.8281189648512939
+     },
+     "near": {
+      "hit": 10151,
+      "total": 10221,
+      "recall": 0.9931513550533216
+     },
+     "far": {
+      "hit": 7001,
+      "total": 10491,
+      "recall": 0.6673339052521209
+     },
+     "overlap": {
+      "hit": 164,
+      "total": 218,
+      "recall": 0.7522935779816514
+     },
+     "including_limbs_only": {
+      "hit": 17226,
+      "total": 20918,
+      "recall": 0.8235012907543742
+     },
+     "measured_only": {
+      "hit": 15662,
+      "total": 18293,
+      "recall": 0.8561744929754551
+     },
+     "interpolated_only": {
+      "hit": 1490,
+      "total": 2419,
+      "recall": 0.6159570070276974
+     },
+     "boxes_per_frame": 2.5425602897721857
+    },
+    "0.70": {
+     "all": {
+      "hit": 15584,
+      "total": 20712,
+      "recall": 0.7524140594824257
+     },
+     "near": {
+      "hit": 9991,
+      "total": 10221,
+      "recall": 0.9774973094609138
+     },
+     "far": {
+      "hit": 5593,
+      "total": 10491,
+      "recall": 0.5331236297779048
+     },
+     "overlap": {
+      "hit": 129,
+      "total": 218,
+      "recall": 0.591743119266055
+     },
+     "including_limbs_only": {
+      "hit": 15655,
+      "total": 20918,
+      "recall": 0.748398508461612
+     },
+     "measured_only": {
+      "hit": 14215,
+      "total": 18293,
+      "recall": 0.7770731973979118
+     },
+     "interpolated_only": {
+      "hit": 1369,
+      "total": 2419,
+      "recall": 0.565936337329475
+     },
+     "boxes_per_frame": 2.204556286340673
+    }
+   },
+   "by_height": [
+    {
+     "from": 0,
+     "to": 40,
+     "near": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     },
+     "far": {
+      "hit": 2373,
+      "total": 3325,
+      "recall": 0.7136842105263158
+     }
+    },
+    {
+     "from": 40,
+     "to": 50,
+     "near": {
+      "hit": 41,
+      "total": 41,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1041,
+      "total": 1068,
+      "recall": 0.9747191011235955
+     }
+    },
+    {
+     "from": 50,
+     "to": 60,
+     "near": {
+      "hit": 114,
+      "total": 118,
+      "recall": 0.9661016949152542
+     },
+     "far": {
+      "hit": 4419,
+      "total": 4438,
+      "recall": 0.9957187922487607
+     }
+    },
+    {
+     "from": 60,
+     "to": 80,
+     "near": {
+      "hit": 551,
+      "total": 551,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1653,
+      "total": 1653,
+      "recall": 1.0
+     }
+    },
+    {
+     "from": 80,
+     "to": 120,
+     "near": {
+      "hit": 2958,
+      "total": 2958,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 7,
+      "total": 7,
+      "recall": 1.0
+     }
+    },
+    {
+     "from": 120,
+     "to": 200,
+     "near": {
+      "hit": 2337,
+      "total": 2337,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    {
+     "from": 200,
+     "to": 2000,
+     "near": {
+      "hit": 4214,
+      "total": 4216,
+      "recall": 0.9995256166982922
+     },
+     "far": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    }
+   ],
+   "by_video": {
+    "video_000+clip_000+cam0": {
+     "near": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 903,
+      "total": 1010,
+      "recall": 0.8940594059405941
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_000+cam1": {
+     "near": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1007,
+      "total": 1010,
+      "recall": 0.997029702970297
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_000+cam2": {
+     "near": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1010,
+      "total": 1010,
+      "recall": 1.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_007+cam0": {
+     "near": {
+      "hit": 652,
+      "total": 652,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 508,
+      "total": 652,
+      "recall": 0.7791411042944786
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_007+cam1": {
+     "near": {
+      "hit": 652,
+      "total": 652,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 652,
+      "total": 652,
+      "recall": 1.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_000+clip_007+cam2": {
+     "near": {
+      "hit": 598,
+      "total": 598,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 652,
+      "total": 652,
+      "recall": 1.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_001+clip_001+cam0": {
+     "near": {
+      "hit": 1296,
+      "total": 1300,
+      "recall": 0.9969230769230769
+     },
+     "far": {
+      "hit": 677,
+      "total": 1300,
+      "recall": 0.5207692307692308
+     },
+     "overlap": {
+      "hit": 6,
+      "total": 15,
+      "recall": 0.4
+     }
+    },
+    "video_001+clip_001+cam1": {
+     "near": {
+      "hit": 1300,
+      "total": 1300,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 1269,
+      "total": 1300,
+      "recall": 0.9761538461538461
+     },
+     "overlap": {
+      "hit": 176,
+      "total": 203,
+      "recall": 0.8669950738916257
+     }
+    },
+    "video_001+clip_001+cam2": {
+     "near": {
+      "hit": 1082,
+      "total": 1084,
+      "recall": 0.9981549815498155
+     },
+     "far": {
+      "hit": 1299,
+      "total": 1300,
+      "recall": 0.9992307692307693
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_002+clip_013+cam0": {
+     "near": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 456,
+      "total": 535,
+      "recall": 0.8523364485981308
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_002+clip_013+cam1": {
+     "near": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 525,
+      "total": 535,
+      "recall": 0.9813084112149533
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    },
+    "video_002+clip_013+cam2": {
+     "near": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "far": {
+      "hit": 535,
+      "total": 535,
+      "recall": 1.0
+     },
+     "overlap": {
+      "hit": 0,
+      "total": 0,
+      "recall": NaN
+     }
+    }
+   },
+   "miss_runs": {
+    "near": {
+     "runs": 3,
+     "median_frames": 2.0,
+     "max_frames": 3,
+     "max_seconds": 0.05005005005005005,
+     "longest": [
+      [
+       3,
+       "video_001+clip_001+cam0",
+       "A",
+       1128
+      ],
+      [
+       2,
+       "video_001+clip_001+cam2",
+       "B",
+       483
+      ],
+      [
+       1,
+       "video_001+clip_001+cam0",
+       "A",
+       1141
+      ]
+     ]
+    },
+    "far": {
+     "runs": 97,
+     "median_frames": 4.0,
+     "max_frames": 169,
+     "max_seconds": 2.8194861528194863,
+     "longest": [
+      [
+       169,
+       "video_001+clip_001+cam0",
+       "B",
+       0
+      ],
+      [
+       126,
+       "video_001+clip_001+cam0",
+       "B",
+       570
+      ],
+      [
+       57,
+       "video_000+clip_007+cam0",
+       "B",
+       525
+      ],
+      [
+       52,
+       "video_001+clip_001+cam0",
+       "B",
+       274
+      ],
+      [
+       43,
+       "video_001+clip_001+cam0",
+       "B",
+       910
+      ],
+      [
+       41,
+       "video_002+clip_013+cam0",
+       "B",
+       103
+      ],
+      [
+       36,
+       "video_001+clip_001+cam0",
+       "B",
+       702
+      ],
+      [
+       31,
+       "video_001+clip_001+cam0",
+       "B",
+       170
+      ]
+     ]
+    }
+   },
+   "mean_iou_of_hits": 0.7564279434237948
+  }
+ },
+ "labels_as_detections": {
+  "all": {
+   "hit": 20707,
+   "total": 20712,
+   "recall": 0.9997585940517575
+  },
+  "near": {
+   "hit": 10216,
+   "total": 10221,
+   "recall": 0.9995108110752372
+  },
+  "far": {
+   "hit": 10491,
+   "total": 10491,
+   "recall": 1.0
+  },
+  "overlap": {
+   "hit": 218,
+   "total": 218,
+   "recall": 1.0
+  },
+  "including_limbs_only": {
+   "hit": 20829,
+   "total": 20857,
+   "recall": 0.9986575250515415
+  },
+  "measured_only": {
+   "hit": 18293,
+   "total": 18293,
+   "recall": 1.0
+  },
+  "interpolated_only": {
+   "hit": 2414,
+   "total": 2419,
+   "recall": 0.9979330301777594
+  }
+ }
+}
