@@ -9,6 +9,7 @@ import argparse
 import json
 import time
 from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 
 import cv2
@@ -29,9 +30,12 @@ Detector = Callable[[list[np.ndarray]], list[tuple[np.ndarray, np.ndarray]]]
 def build(name: str, root: Path, floor: float) -> tuple[Detector, dict[str, object]]:
     if name.startswith("yolov8x"):
         from ultralytics import YOLO
+        from ultralytics.utils import nms
 
+        # 既定の NMS は時間切れになると、バッチの残りの画像を「検出なし」で返す。結果が処理速度で変わらないよう外す。
+        nms.non_max_suppression = partial(nms.non_max_suppression, max_time_img=3600.0)
         size = int(name.split("-")[1])
-        settings = {"imgsz": size, "nms_iou": 0.7, "precision": "fp32"}
+        settings = {"imgsz": size, "nms_iou": 0.7, "nms_time_limit": "none", "precision": "fp32"}
         model = YOLO(root / "ckpt/yolo/yolov8x.pt")
 
         def yolo(images: list[np.ndarray]) -> list[tuple[np.ndarray, np.ndarray]]:
