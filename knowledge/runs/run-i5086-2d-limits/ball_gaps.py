@@ -1,6 +1,7 @@
 """球の注釈が欠けたコマの予想位置を出し、目視用の拡大シートを作る。
 
-予想は (1) ほかの視点で球が見えていれば三角測量の投影、(2) なければ 2D 軌跡の線形補間。
+予想は (1) ほかの 2 視点で球が見えていれば三角測量の投影に、前後のコマで測ったずれ（校正の誤差）を
+足した位置、(2) なければ 2D 軌跡の線形補間。
 左に元画像、右に前後のコマの中央値（背景）との差を並べ、差の頂点を候補として丸で示す。
 候補は評価するモデルの出力を使わずに作る。採否は目視で決める。
 """
@@ -14,28 +15,49 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from geometry import CLIPS, ball_rows
+from geometry import CLIPS, ball_rows, cameras_of, project
 
-HALF, ZOOM, COLUMNS, ROWS = 32, 3, 4, 7  # 64x64 画素を 3 倍で表示
+from src.utils.geometry.triangulation import PinholeCamera, triangulate_multiview
+
+HALF, ZOOM, COLUMNS, ROWS = 24, 3, 5, 8  # 48x48 画素を 3 倍で表示
+SEARCH = 10  # 候補を探す半径（1080p の画素）
+STRONG = 4.0  # 差の頂点がこれ以上なら、規則としては「見える」
 BACKGROUND = (-16, -12, -8, -5, 5, 8, 12, 16)  # 背景に使うコマの差
 
 
-def find_gaps(mirror: Path, geometry: Path) -> list[dict]:
+def from_other_views(uv: np.ndarray, cameras: list[PinholeCamera], camera: int) -> np.ndarray:
+    """この視点の注釈を使わず、ほかの 2 視点だけから求めた画像上の位置。"""
+    others = [index for index in range(len(cameras)) if index != camera]
+    seen = np.isfinite(uv[:, others, 0])
+    result = triangulate_multiview(
+        np.nan_to_num(uv[:, others]), seen.astype(float), np.stack([cameras[index].matrix for index in others])
+    )
+    return project(np.where(result.valid[:, None], result.points, np.nan), cameras[camera])[0]
+
+
+def find_gaps(mirror: Path) -> list[dict]:
     gaps = []
     for clip, count in CLIPS.items():
-        data = np.load(geometry / f"{clip.replace('/', '+')}.npz")
+        cameras = cameras_of(mirror, clip)
+        rows = [ball_rows(mirror, clip, camera) for camera in range(3)]
+        uv = np.full((count, 3, 2), np.nan)
         for camera in range(3):
-            rows = ball_rows(mirror, clip, camera)
-            known = np.array([row["point"]["kind"] == "observed" for row in rows])
-            uv = np.array([row["point"]["xy_native"] if ok else (np.nan, np.nan) for row, ok in zip(rows, known, strict=True)])
-            frames = np.arange(count)
-            line = np.stack([np.interp(frames, frames[known], uv[known, axis]) for axis in range(2)], 1)
+            for row in rows[camera]:
+                if row["point"]["kind"] == "observed":
+                    uv[row["frame_index"], camera] = row["point"]["xy_native"]
+        frames = np.arange(count)
+        for camera in range(3):
+            known = np.isfinite(uv[:, camera, 0])
+            line = np.stack([np.interp(frames, frames[known], uv[known, camera, axis]) for axis in range(2)], 1)
+            predicted = from_other_views(uv, cameras, camera)
+            shift = uv[:, camera] - predicted
+            measured = np.flatnonzero(np.isfinite(shift[:, 0]))
             for frame in frames[~known]:
                 nearest = int(np.abs(frames[known] - frame).min())
-                projected = data["projected"][frame, camera]
-                source = "other_views" if np.isfinite(projected[0]) else "interpolated"
-                center = projected if source == "other_views" else line[frame]
-                gaps.append({"clip": clip, "camera": camera, "frame": int(frame), "kind": rows[frame]["point"]["kind"],
+                near = measured[np.argsort(np.abs(measured - frame))[:7]]
+                source = "other_views" if np.isfinite(predicted[frame, 0]) else "interpolated"
+                center = predicted[frame] + np.median(shift[near], 0) if source == "other_views" else line[frame]
+                gaps.append({"clip": clip, "camera": camera, "frame": int(frame), "kind": rows[camera][frame]["point"]["kind"],
                              "source": source, "center": [float(center[0]), float(center[1])], "nearest_known": nearest,
                              "inside": bool(0 <= center[0] < 1920 and 0 <= center[1] < 1080)})  # fmt: skip
     return gaps
@@ -67,7 +89,9 @@ def candidate(image: np.ndarray, background: np.ndarray) -> tuple[np.ndarray, tu
     """背景との差の地図、頂点の重心（切り出し内の画素）、周囲の揺れに対する頂点の高さ。"""
     difference = np.abs(image.astype(np.float32) - background.astype(np.float32)).max(2)
     smooth = cv2.GaussianBlur(difference, (0, 0), 1.0)
-    y, x = np.unravel_index(int(smooth.argmax()), smooth.shape)
+    grid = np.mgrid[: smooth.shape[0], : smooth.shape[1]] - HALF
+    near = np.where(np.hypot(*grid) <= SEARCH, smooth, -1)
+    y, x = np.unravel_index(int(near.argmax()), smooth.shape)
     top, left = max(y - 6, 0), max(x - 6, 0)
     patch = smooth[top : y + 7, left : x + 7]
     count, labels = cv2.connectedComponents((patch > 0.5 * smooth[y, x]).astype(np.uint8))
@@ -81,11 +105,10 @@ def candidate(image: np.ndarray, background: np.ndarray) -> tuple[np.ndarray, tu
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mirror", type=Path, required=True)
-    parser.add_argument("--geometry", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    gaps = find_gaps(args.mirror, args.geometry)
+    gaps = find_gaps(args.mirror)
     media = args.mirror / "archive/tennis-recordings/processed/meiji_3cam/dataset/videos"
     # 全視点で長く見失った区間は予想位置が当てにならないため、別に映像全体で確認する。
     for gap in gaps:
@@ -116,13 +139,13 @@ def main() -> None:
             contrast = np.clip(smooth / max(float(smooth.max()), 12) * 255, 0, 255).astype(np.uint8)
             change = cv2.cvtColor(cv2.resize(contrast, (size, size), interpolation=cv2.INTER_CUBIC), cv2.COLOR_GRAY2BGR)
             spot = (int((x + 0.5) * ZOOM), int((y + 0.5) * ZOOM))
-            cv2.circle(change, spot, 18, (0, 200, 255), 1, cv2.LINE_AA)
+            cv2.circle(change, spot, 15, (0, 220, 0) if strength >= STRONG else (60, 60, 255), 1, cv2.LINE_AA)
             for axis_x, axis_y in ((spot[0], 0), (0, spot[1])):  # 元画像側は縁の目盛りだけで位置を示す
                 cv2.rectangle(tile, (axis_x - 2, axis_y - 2), (axis_x + 2, axis_y + 7), (0, 255, 255), -1)
             sheet[top : top + size, left : left + size] = tile
             sheet[top : top + size, left + size : left + 2 * size] = change
             mark = "" if gap["source"] == "other_views" else " ~"
-            label = f"#{number} {gap['clip'][6:9]}/{gap['clip'][-3:]} cam{gap['camera']} f{gap['frame']} s{strength:.0f}{mark}"
+            label = f"#{number} {gap['clip'][8]}/{gap['clip'][-2:]} c{gap['camera']} f{gap['frame']} s{strength:.0f}{mark}"
             cv2.putText(sheet, label, (left + 2, top - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 1, cv2.LINE_AA)
         cv2.imwrite(str(args.output / f"sheet_{start // page:03d}.png"), sheet)
     (args.output / "gaps.json").write_text(json.dumps(gaps))
