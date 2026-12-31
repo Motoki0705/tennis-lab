@@ -10,10 +10,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from labels import BallVideo, PlayerBox  # noqa: E402
+from labels import BallVideo, PlayerBox, reconstructed_players  # noqa: E402
+from pseudo_boxes import bridged, refit  # noqa: E402
 from score_ball import (  # noqa: E402
     downscale_shift,
     resting,
@@ -103,3 +105,50 @@ def test_player_miss_runs_split_at_unlabelled_frames() -> None:
     result = miss_runs(players, np.array([True, False, False, False, True]), np.ones(5, bool))
     assert (result["runs"], result["max_frames"]) == (2, 2)
     assert result["longest"][0] == (2, "k", "A", 1)
+
+
+def test_the_overlap_limit_can_be_changed() -> None:
+    truth, found = np.array([[0, 0, 10, 10.0]]), np.array([[0, 0, 10, 4.0]])
+    assert matched(truth, found).tolist() == [0]
+    assert matched(truth, found, 0.3) == pytest.approx([0.4])
+
+
+def test_refit_recovers_a_known_pose_and_ignores_missing_joints() -> None:
+    rng = np.random.default_rng(0)
+    source = rng.normal(size=(5, 17, 3))
+    turns = Rotation.from_euler("zyx", rng.uniform(-2, 2, (5, 3))).as_matrix()
+    shift = rng.normal(size=(5, 1, 3)) * 10
+    target = 1.1 * np.einsum("tij,tvj->tvi", turns, source) + shift
+    valid = np.ones((5, 17), bool)
+    valid[1, :9], target[1, :9] = False, 99.0  # 残り 8 関節: 合わせられる
+    valid[2, :10] = False  # 残り 7 関節: 合わせない
+    source[3] = 0.0  # 身体が復元されていないコマ
+    scale, rotation, centers, usable = refit(source, target, valid)
+    assert usable.tolist() == [True, True, False, False, True]
+    assert scale == pytest.approx(1.1)
+    placed = scale * np.einsum("tij,tvj->tvi", rotation, source - centers[:, :1]) + centers[:, 1:]
+    for frame in (0, 1, 4):
+        assert placed[frame][valid[frame]] == pytest.approx(target[frame][valid[frame]])
+
+
+def test_boxes_without_a_body_come_from_the_neighbours() -> None:
+    boxes = np.array([[[0, 0, 10, 10], [500, 500, 500, 500], [4, 0, 14, 10]]], float)
+    result = bridged(boxes, np.array([True, False, True]))
+    assert result[0].tolist() == [[0, 0, 10, 10], [2, 0, 12, 10], [4, 0, 14, 10]]
+
+
+def test_reconstructed_boxes_keep_names_and_skip_mostly_hidden_players(tmp_path: Path) -> None:
+    key = "video_000+clip_000+cam0"
+    near, far = np.array([100, 100, 200, 300.0]), np.array([500, 50, 520, 100.0])
+    boxes = np.stack([np.stack([far, far, far]), np.stack([near, near, [100, 100, 140, 300]])])[:, None].repeat(3, 1)
+    full = np.stack([np.stack([far, far, far]), np.stack([near, near, near])])[:, None].repeat(3, 1)
+    measured = np.ones((2, 3, 3), bool)
+    measured[1, 0, 1] = False
+    np.savez(tmp_path / "video_000+clip_000.npz", boxes=boxes, full=full, measured=measured)
+    players = [PlayerBox(key, frame, person, box + 3, side, 0.0, True, False)
+               for frame in range(2) for person, box, side in (("A", near, "near"), ("B", far, "far"))]  # fmt: skip
+    result = {(p.person, p.frame): p for p in reconstructed_players(tmp_path, players, {(key, 0): np.array([[150, 100, 250, 300.0]])})}
+    assert len(result) == 6 and result["A", 0].side == "near" and result["B", 2].side == "far"
+    assert result["A", 0].box == pytest.approx(near) and result["A", 0].overlap == pytest.approx(0.5)
+    assert [result["A", frame].original for frame in range(3)] == [True, False, True]
+    assert [result["A", frame].limbs_only for frame in range(3)] == [False, False, True]

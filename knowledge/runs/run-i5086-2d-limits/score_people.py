@@ -3,6 +3,7 @@
 正解の枠と予測を IoU 0.5 以上で一対一に対応させる。同じコマの選手以外の人（名前のない人も含む）も対応の相手に含め、
 1 つの予測が重なった 2 人の両方に数えられないようにする。検出率は選手の枠だけで数える。
 コートの位置による選手候補の絞り込みと、追跡より前の、検出器の出力そのものを採点する。
+--reconstruction を付けると、選手の正解に 3D の身体を投影した枠を使う（主条件）。付けないと、既存の注釈の枠を使う。
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from labels import OVERLAP, PlayerBox, player_labels
+from labels import OVERLAP, PlayerBox, player_labels, reconstructed_players
 from scipy.optimize import linear_sum_assignment
 
 MODELS = {"yolov8x-640": "YOLOv8x（640）", "yolov8x-1280": "YOLOv8x（1280）", "dino-saved": "DINO", "rfdetr-l": "RF-DETR-L"}
@@ -43,12 +44,12 @@ def iou(left: np.ndarray, right: np.ndarray) -> np.ndarray:
     return shared / np.maximum(areas[0][:, None] + areas[1][None] - shared, 1e-9)
 
 
-def matched(truth: np.ndarray, found: np.ndarray) -> np.ndarray:
+def matched(truth: np.ndarray, found: np.ndarray, limit: float = 0.5) -> np.ndarray:
     """正解の枠ごとに、対応した予測の IoU（なければ 0）。"""
     result = np.zeros(len(truth))
     if len(found):
         overlap = iou(truth, found)
-        overlap[overlap < 0.5] = 0
+        overlap[overlap < limit] = 0
         rows, columns = linear_sum_assignment(-overlap)
         result[rows] = overlap[rows, columns]
     return result
@@ -86,8 +87,13 @@ def main() -> None:
     parser.add_argument("--mirror", type=Path, required=True)
     parser.add_argument("--predictions", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--reconstruction", type=Path, help="pseudo_boxes.py の出力")
+    parser.add_argument("--iou", type=float, default=0.5)
     args = parser.parse_args()
     players, bystanders = player_labels(args.mirror)
+    labelled = {(player.key, player.person, player.frame): player.box for player in players}
+    if args.reconstruction:
+        players = reconstructed_players(args.reconstruction, players, bystanders)
     frames: dict[tuple[str, int], list[int]] = defaultdict(list)
     for index, player in enumerate(players):
         frames[player.key, player.frame].append(index)
@@ -98,11 +104,12 @@ def main() -> None:
         "far": use & np.array([player.side == "far" for player in players]),
         "overlap": use & np.array([player.overlap >= OVERLAP for player in players]),
         "including_limbs_only": np.ones(len(players), bool),
-        "original_labels_only": use & np.array([player.original for player in players]),
-        "supplement_only": use & np.array([not player.original for player in players]),
     }
+    names = ("measured_only", "interpolated_only") if args.reconstruction else ("original_labels_only", "supplement_only")
+    for name, wanted in zip(names, (True, False), strict=True):
+        masks[name] = use & np.array([player.original == wanted for player in players])
     heights = np.array([player.box[3] - player.box[1] for player in players])
-    result: dict[str, Any] = {"iou": 0.5, "threshold": MAIN, "overlap_definition": OVERLAP, "models": {}}
+    result: dict[str, Any] = {"iou": args.iou, "truth": "reconstruction" if args.reconstruction else "labels", "threshold": MAIN, "overlap_definition": OVERLAP, "models": {}}
     keys = sorted({player.key for player in players})
     for model in MODELS:
         found = {key: load(args.predictions, args.mirror, model, key) for key in keys}
@@ -118,7 +125,7 @@ def main() -> None:
                 truth = np.stack([players[index].box for index in members])
                 if (key, frame) in bystanders:
                     truth = np.concatenate((truth, bystanders[key, frame]))
-                quality[members] = matched(truth, kept)[: len(members)]
+                quality[members] = matched(truth, kept, args.iou)[: len(members)]
             hits = quality > 0
             entry: dict[str, Any] = {name: recall(hits, mask) for name, mask in masks.items()}
             entry["boxes_per_frame"] = sum(int((scores >= threshold).sum()) for _, _, scores in found.values()) / len(frames)
@@ -131,8 +138,14 @@ def main() -> None:
                                            for name in ("near", "far", "overlap")} for key in keys}  # fmt: skip
                 block["miss_runs"] = {side: miss_runs(players, hits, masks[side]) for side in ("near", "far")}
                 block["mean_iou_of_hits"] = float(quality[use & hits].mean())
-                np.savez_compressed(args.output.with_name(f"player_hits_{model}.npz"), hits=hits)
+                np.savez_compressed(args.output.with_name(f"{args.output.stem}_hits_{model}.npz"), hits=hits)
         result["models"][model] = block
+    if args.reconstruction:  # 注釈の枠を「検出」とみなした値。3D の枠の誤差だけで下がる分が分かる。
+        boxes = [labelled.get((player.key, player.person, player.frame)) for player in players]
+        agreed = np.array([box is not None and iou(player.box[None], box[None])[0, 0] >= args.iou for player, box in zip(players, boxes, strict=True)])
+        both = np.array([box is not None for box in boxes])
+        result["labels_as_detections"] = {name: recall(agreed, mask & both) for name, mask in masks.items()}
+        print("注釈の枠", {name: round(entry["recall"], 4) for name, entry in result["labels_as_detections"].items()}, "注釈がないコマ", int((use & ~both).sum()))
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=1))
     for model, block in result["models"].items():
         for threshold, entry in block["by_threshold"].items():

@@ -39,7 +39,7 @@ def runs_of(rows: list[tuple]) -> list[dict]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mirror", type=Path, required=True)
-    parser.add_argument("--hits", type=Path, required=True, help="score_people.py の player_hits_dino-saved.npz")
+    parser.add_argument("--hits", type=Path, required=True, help="score_people.py（注釈の枠）の people_labels_hits_dino-saved.npz")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     players, bystanders = player_labels(args.mirror)

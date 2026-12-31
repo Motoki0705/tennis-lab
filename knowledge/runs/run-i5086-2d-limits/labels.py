@@ -22,6 +22,7 @@ NOT_A_PERSON = {("video_002/clip_013", 1): range(74, 77)}
 # 選手の後ろに立つ人の枠が、2 人をまとめて囲んだ検出になっている区間（両端のコマは本人だけの枠）。
 # 後ろの人は動いていないので、両端の枠から補間する（目視で確認）。
 MERGED = {("video_001/clip_001", 1): (1028, 1067)}
+VISIBLE = 0.50  # 3D から作った枠のうち、画面の中にある面積の割合。これより小さいコマは採点しない
 LIMBS_ONLY = {("video_000/clip_007", 2, "B"): (176, 213), ("video_001/clip_001", 2, "B"): (168, 319)}
 
 
@@ -97,6 +98,7 @@ class PlayerBox:
     overlap: float
     original: bool
     limbs_only: bool
+    """original は、既存の注釈の枠（3D から作った枠では、姿勢をそのコマで測定したもの）。limbs_only は採点しない枠。"""
 
 
 def intersection(box: np.ndarray, others: np.ndarray) -> np.ndarray:
@@ -167,3 +169,35 @@ def player_labels(mirror: Path) -> tuple[list[PlayerBox], dict[tuple[str, int], 
                     players.append(PlayerBox(key, frame, person, box, side, shared, (person, frame) not in added,
                                              limbs[0] <= frame <= limbs[1]))  # fmt: skip
     return players, bystanders
+
+
+def reconstructed_players(folder: Path, players: list[PlayerBox], bystanders: dict[tuple[str, int], np.ndarray]) -> list[PlayerBox]:
+    """3D の身体を投影した枠（pseudo_boxes.py）を正解にする。選手の名前と手前・奥だけを既存の注釈から取る。"""
+    known: dict[tuple[str, str], list[PlayerBox]] = {}
+    for player in players:
+        known.setdefault((player.key, player.person), []).append(player)
+    result = []
+    for key in sorted({player.key for player in players}):
+        clip, camera = key.rsplit("+cam", 1)
+        with np.load(folder / f"{clip}.npz") as file:
+            boxes, full, measured = (file[name][:, int(camera)].astype(float if name != "measured" else bool) for name in ("boxes", "full", "measured"))
+        areas = [np.clip(value[..., 2:] - value[..., :2], 0, None).prod(-1) for value in (boxes, full)]
+        people = sorted(person for name, person in known if name == key)
+        if len(people) != 2:
+            raise ValueError(f"{key}: expected two players, found {people}")
+        frames = {person: np.array([player.frame for player in known[key, person]]) for person in people}
+        middles = {person: np.stack([(player.box[:2] + player.box[2:]) / 2 for player in known[key, person]]) for person in people}
+        apart = np.array([[np.median(np.hypot(*((boxes[row, frames[person], :2] + boxes[row, frames[person], 2:]) / 2 - middles[person]).T))
+                           for person in people] for row in range(2)])  # fmt: skip
+        order = [0, 1] if apart[0, 0] + apart[1, 1] < apart[0, 1] + apart[1, 0] else [1, 0]
+        if max(apart[0, order[0]], apart[1, order[1]]) > 20:
+            raise ValueError(f"{key}: the 3D players are not the labelled ones: {apart}")
+        for row, person in enumerate(people[index] for index in order):
+            for frame in range(boxes.shape[1]):
+                box, area = boxes[row, frame], areas[0][row, frame]
+                if area <= 0:
+                    continue
+                rivals = np.concatenate([boxes[1 - row, frame][None], bystanders.get((key, frame), np.empty((0, 4)))])
+                result.append(PlayerBox(key, frame, person, box, known[key, person][0].side, float(intersection(box, rivals).max() / area),
+                                        bool(measured[row, frame]), bool(area < VISIBLE * areas[1][row, frame])))  # fmt: skip
+    return result

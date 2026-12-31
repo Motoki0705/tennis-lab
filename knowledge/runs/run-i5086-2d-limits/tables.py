@@ -29,7 +29,9 @@ def main() -> None:
     parser.add_argument("--results", type=Path, required=True)
     args = parser.parse_args()
     ball: dict[str, Any] = json.loads((args.results / "score_ball.json").read_text())
-    people: dict[str, Any] = json.loads((args.results / "score_people.json").read_text())
+    people, loose, labels = (json.loads((args.results / f"{name}.json").read_text()) for name in ("people_3d", "people_3d_iou30", "people_labels"))
+    if (people["truth"], people["iou"], loose["truth"], loose["iou"], labels["truth"], labels["iou"]) != ("reconstruction", 0.5, "reconstruction", 0.3, "labels", 0.5):
+        raise ValueError("The player scores were made with other conditions")
     cameras: dict[str, Any] = json.loads((args.results / "cameras.json").read_text())
 
     def ball_rows(output: str) -> list[list[str]]:
@@ -71,13 +73,20 @@ def main() -> None:
     print("\n### TrackNetのテスト映像（720pで4画素以内）\n\n" + table(["映像", "モデル", "窓の間隔", "検出率", "適合率", "公式の数え方のF1"], rows))
 
     rows = [[name, *(cell(people["models"][model]["by_threshold"]["0.30"][part]) for part in ("all", "near", "far", "overlap"))] for model, name in PEOPLE.items()]
-    print("\n### 選手検出（しきい値0.30、IoU 0.5以上）\n\n" + table(["モデル", "検出率（全体）", "手前側", "奥側", "選手が重なる場面"], rows))
+    print("\n### 選手検出（主条件: 正解は3Dの身体を投影した枠、しきい値0.30、IoU 0.5以上）\n\n" + table(["モデル", "検出率（全体）", "手前側", "奥側", "選手が重なる場面"], rows))
     rows = [[name, threshold, *(cell(entry[part]) for part in ("all", "near", "far", "overlap")), f"{entry['boxes_per_frame']:.1f}"]
             for model, name in PEOPLE.items() for threshold, entry in people["models"][model]["by_threshold"].items() if threshold in ("0.10", "0.25", "0.30", "0.50")]  # fmt: skip
     print("\n### 選手検出のしきい値を変えた場合\n\n" + table(["モデル", "しきい値", "全体", "手前側", "奥側", "重なり", "人物枠/コマ"], rows))
-    rows = [[name, *(cell(people["models"][model]["by_threshold"]["0.30"][part]) for part in ("original_labels_only", "supplement_only", "including_limbs_only")),
-             f"{people['models'][model]['mean_iou_of_hits']:.3f}"] for model, name in PEOPLE.items()]  # fmt: skip
-    print("\n### 選手検出の正解の内訳\n\n" + table(["モデル", "元の枠", "補完した枠", "手足だけの枠も含む", "対応した枠の平均IoU"], rows))
+    header = ["モデル", "検出率（全体）", "手前側", "奥側", "選手が重なる場面"]
+    parts = ("all", "near", "far", "overlap")
+    ceiling = [["（参考）既存の注釈の枠", *(cell(people["labels_as_detections"][part]) for part in parts)]]
+    print("\n### 選手検出の正解の誤差（3Dの枠に対する、既存の注釈の枠の一致率。IoU 0.5以上）\n\n" + table(header, ceiling))
+    for title, scores in (("3Dの枠、IoU 0.3以上", loose), ("既存の注釈の枠を正解にした場合、IoU 0.5以上", labels)):
+        rows = [[name, *(cell(scores["models"][model]["by_threshold"]["0.30"][part]) for part in parts)] for model, name in PEOPLE.items()]
+        print(f"\n### 選手検出の感度: {title}\n\n" + table(header, rows))
+    rows = [[name, *(cell(people["models"][model]["by_threshold"]["0.30"][part]) for part in ("measured_only", "interpolated_only", "including_limbs_only")),
+             *(cell(labels["models"][model]["by_threshold"]["0.30"][part]) for part in ("original_labels_only", "supplement_only"))] for model, name in PEOPLE.items()]  # fmt: skip
+    print("\n### 選手検出の正解の内訳\n\n" + table(["モデル", "3D: 姿勢を測定したコマ", "3D: 姿勢を補間したコマ", "3D: 画面から半分以上出たコマも含む", "注釈: DINO由来の枠", "注釈: 目視で補った枠"], rows))
     keys = [f"{h['from']}–{h['to'] if h['to'] < 2000 else ''}" for h in people["models"]["rfdetr-l"]["by_height"]]
     rows = [[name, *(cell(h["far"]) for h in people["models"][model]["by_height"][:4])] for model, name in PEOPLE.items()]
     print("\n### 奥側の選手の枠の高さ（1080pの画素）別の検出率\n\n" + table(["モデル", *keys[:4]], rows))
