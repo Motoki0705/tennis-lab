@@ -334,8 +334,10 @@ def main() -> None:
     with ProcessPoolExecutor(6) as pool:
         waiting = list(videos)
         window = []
-        while waiting or window:  # 先読みは 6 映像まで（メモリを抑える）
-            while waiting and len(window) < 6:
+        # 先読みする映像の数。入力が大きいと 1 映像が数 GB になるので、高さ 288 で 6、576 で 2、720 で 1。
+        ahead = max(1, round(6 * (288 / args.input_height) ** 2))
+        while waiting or window:
+            while waiting and len(window) < ahead:
                 key, path = waiting.pop(0)
                 window.append(
                     (
