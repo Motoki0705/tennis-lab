@@ -1,0 +1,145 @@
+"""採点に使う正解。既存の注釈に、目視で補った分だけを足す。"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from geometry import BALL_DIAMETER_M, CLIPS, ball_rows, cameras_of
+from player_gaps import player_boxes
+
+from src.utils.geometry.triangulation import triangulate_multiview
+
+ANNOTATIONS = Path(__file__).parent / "annotations"
+DATASET = "archive/tennis-recordings/processed/meiji_3cam/dataset"
+SIDE_GAP = 10  # 1 視点だけの球は、前後このコマ数以内で分かった位置から側を決める
+OVERLAP = 0.10  # 選手の枠の面積のうち、ほかの人の枠と重なる割合
+# 頭と胴が画面の外にあり、手足だけが映る区間（目視）。採点しない。
+LIMBS_ONLY = {("video_000/clip_007", 2, "B"): (176, 213), ("video_001/clip_001", 2, "B"): (168, 319)}
+
+
+@dataclass(frozen=True)
+class BallVideo:
+    """1 本の映像の球。state: visible / out_of_frame / excluded。side: near / far / unknown。"""
+
+    state: np.ndarray
+    xy: np.ndarray
+    side: np.ndarray
+    diameter_px: np.ndarray
+    original: np.ndarray
+
+
+def ball_labels(mirror: Path) -> dict[str, BallVideo]:
+    supplement = json.loads((ANNOTATIONS / "ball_supplement.json").read_text())
+    result = {}
+    for clip, count in CLIPS.items():
+        cameras = cameras_of(mirror, clip)
+        uv = np.full((count, 3, 2), np.nan)
+        state = np.full((count, 3), "excluded", dtype=object)
+        original = np.zeros((count, 3), bool)
+        for camera in range(3):
+            for row in ball_rows(mirror, clip, camera):
+                if row["point"]["kind"] == "observed":
+                    uv[row["frame_index"], camera] = row["point"]["xy_native"]
+                    state[row["frame_index"], camera] = "visible"
+                    original[row["frame_index"], camera] = True
+        for row in supplement:
+            if row["clip"] != clip:
+                continue
+            frame, camera = row["frame"], int(row["camera"][3])
+            if original[frame, camera]:
+                raise ValueError(f"{clip} cam{camera} frame {frame}: supplement would replace a label")
+            if row["decision"] == "visible":
+                uv[frame, camera], state[frame, camera] = row["xy"], "visible"
+            elif row["decision"] == "out_of_frame":
+                state[frame, camera] = "out_of_frame"
+        seen = np.isfinite(uv[..., 0])
+        solved = triangulate_multiview(
+            np.nan_to_num(uv), seen.astype(float), np.stack([camera.matrix for camera in cameras])
+        )
+        points = np.where(solved.valid[:, None], solved.points, np.nan)
+        frames, known = np.arange(count), np.flatnonzero(np.isfinite(points[:, 0]))
+        distance = np.abs(frames[:, None] - known[None]).min(1)
+        filled = np.stack([np.interp(frames, known, points[known, axis]) for axis in range(3)], 1)
+        filled[distance > SIDE_GAP] = np.nan
+        for index, camera in enumerate(cameras):
+            depth = (filled @ camera.rotation.T + camera.translation)[:, 2]
+            same = np.sign(filled[:, 1]) == np.sign(camera.center[1])
+            side = np.where(np.isfinite(filled[:, 1]), np.where(same, "near", "far"), "unknown")
+            key = f"{clip.replace('/', '+')}+cam{index}"
+            result[key] = BallVideo(
+                state[:, index],
+                uv[:, index],
+                side,
+                np.where(depth > 0, camera.intrinsic[0, 0] * BALL_DIAMETER_M / depth, np.nan),
+                original[:, index],
+            )
+    return result
+
+
+@dataclass(frozen=True)
+class PlayerBox:
+    key: str
+    frame: int
+    person: str
+    box: np.ndarray
+    side: str
+    overlap: float
+    original: bool
+    limbs_only: bool
+
+
+def intersection(box: np.ndarray, others: np.ndarray) -> np.ndarray:
+    low, high = np.maximum(box[:2], others[:, :2]), np.minimum(box[2:], others[:, 2:])
+    return np.clip(high - low, 0, None).prod(1)
+
+
+def player_labels(mirror: Path) -> tuple[list[PlayerBox], dict[tuple[str, int], np.ndarray]]:
+    """選手の枠と、同じコマの選手以外の枠（どちらも人物の名前が付いたものだけ）。"""
+    dataset = mirror / DATASET
+    supplement = json.loads((ANNOTATIONS / "player_supplement.json").read_text())
+    players: list[PlayerBox] = []
+    bystanders: dict[tuple[str, int], np.ndarray] = {}
+    for clip in CLIPS:
+        cameras = cameras_of(mirror, clip)
+        video, name = clip.split("/")
+        record = json.loads((dataset / "videos" / video / "clips" / name / "annotations/player_association/labels.json").read_text())
+        roles = {person["person_id"]: person["role"] for person in record["people"]}
+        for index, camera in enumerate(cameras):
+            key = f"{clip.replace('/', '+')}+cam{index}"
+            boxes = {person: dict(found) for person, found in player_boxes(dataset, clip, f"cam{index}").items()}
+            added = {
+                (row["person"], row["frame"]): np.array(row["box_xyxy"])
+                for row in supplement
+                if row["clip"] == clip and row["camera"] == f"cam{index}" and row["box_xyxy"] is not None
+            }
+            for (person, frame), box in added.items():
+                if frame in boxes[person]:
+                    raise ValueError(f"{key} frame {frame}: supplement would replace a box")
+                boxes[person][frame] = box
+            others: dict[int, dict[str, np.ndarray]] = {}
+            labels = record["cameras"][f"cam{index}"]
+            for frame, person, box in zip(labels["frames"], labels["person"], labels["boxes_xyxy"], strict=True):
+                if person is None or roles[person] == "player":
+                    continue
+                value, previous = np.array(box, float), others.setdefault(frame, {}).get(person)
+                if previous is None or np.prod(value[2:] - value[:2]) > np.prod(previous[2:] - previous[:2]):
+                    others[frame][person] = value
+            for frame, found in others.items():
+                bystanders[key, frame] = np.stack(list(found.values()))
+            for person, found in boxes.items():
+                feet = np.array([[(box[0] + box[2]) / 2, box[3]] for box in found.values()])
+                ground, valid = camera.backproject_to_plane(feet)
+                same = np.sign(ground[valid, 1]) == np.sign(camera.center[1])
+                side = "near" if same.mean() > 0.5 else "far"
+                limbs = LIMBS_ONLY.get((clip, index, person[-1]), (1, 0))
+                for frame, box in found.items():
+                    rivals = [rival[frame] for name_, rival in boxes.items() if name_ != person and frame in rival]
+                    rivals += list(others.get(frame, {}).values())
+                    area = float(np.prod(box[2:] - box[:2]))
+                    shared = float(intersection(box, np.stack(rivals)).max()) / area if rivals else 0.0
+                    players.append(PlayerBox(key, frame, person, box, side, shared, (person, frame) not in added,
+                                             limbs[0] <= frame <= limbs[1]))  # fmt: skip
+    return players, bystanders

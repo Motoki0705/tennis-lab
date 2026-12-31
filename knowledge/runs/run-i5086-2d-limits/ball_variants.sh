@@ -8,6 +8,7 @@ run() {  # 入力の高さ、WASB/TrackNetV2 の窓数、TOTNet の窓数、残�
   .venv/bin/python knowledge/runs/run-i5086-2d-limits/predict_ball.py "${common[@]}" --models tracknetv2 wasb --batch "$batch" "$@"
   .venv/bin/python knowledge/runs/run-i5086-2d-limits/predict_ball.py "${common[@]}" --models totnet --half --totnet-batch "$totnet" "$@"
 }
+run 288 8 4                                              # 基準（軌跡による絞り込みなし）
 run 288 8 4 --stride 2                                   # 学習映像と同じ約30 fps の間隔
 for source in 144 216 360 1080; do run 288 8 4 --source-height "$source"; done
 run 432 2 2
