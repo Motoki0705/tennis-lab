@@ -1,0 +1,683 @@
+{
+ "version": "meiji-2d-val-v1",
+ "setups": {
+  "S1": "ダブルス・強い日陰（match_001、4台）",
+  "S2": "ダブルス・逆光と木の影（match_002・003、4台）",
+  "S3": "シングルス・晴れ（match_004〜007、3台）",
+  "S4": "1対2・夕方（match_008、3台。clip_000 は1対1）"
+ },
+ "clips": [
+  {
+   "clip": "match_001/clip_001",
+   "setup": "S1",
+   "num_frames": 561,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "200921df6f780821098d514eea70a2f12d7da9ffcd650cc68441cced6b8ec29b",
+    "cam1": "2d0f829f4311d0f586d0e7f35adc821eadabbd8f908c4062a544b8a6b061beb2",
+    "cam2": "4349b4daa2e89bf2f53de95d1642bfb2c593c09323b513402602cb7b443af5e4",
+    "cam3": "c36459423e3ab66bb8d8170221943a94a65b929bb191410922485362c22a307c"
+   },
+   "ball": {
+    "source": "match",
+    "sha256": "87fc964dea339d2f1cf5c36f9cc0994c78cc6df063aba1b823ea12a1f5420585"
+   }
+  },
+  {
+   "clip": "match_001/clip_007",
+   "setup": "S1",
+   "num_frames": 401,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "54a80f1e0bd6fab77d580459bcd4b12d42fe2132eb4de2ee27f090983bc3f0ba",
+    "cam1": "3f5309422524672af13f0ccecfb992e9589435e9479047d355b3b5f00a4ba1fd",
+    "cam2": "82ca0669a36597c05d270c5d7094e7baf2521a205ab7a99d5cdc93c80e6b5b6c",
+    "cam3": "18a538ea3bae61fe82af3fe1721d6f75907ab69ef48885e9fc7286d3267f9eac"
+   },
+   "ball": {
+    "source": "match",
+    "sha256": "f609c0cd53f5d98791520a4971cff176a53073bdabe47289ef0ec3eed97b5125"
+   }
+  },
+  {
+   "clip": "match_001/clip_010",
+   "setup": "S1",
+   "num_frames": 545,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "115cf3a69a2065c97fc652d4a20e2fa35627399cd42cefddfd84d1ee6ab009f4",
+    "cam1": "96379c3780fd0052fcd8b1d53d5bc066f1cc18ae5ff4a93dcc675e14f61d1b34",
+    "cam2": "34f68c15f1fb6c3419a4f039021fdfa29c305218901d4f1d29920ad42782e4df",
+    "cam3": "83d71aa24fcc0a40097f65f7534240f28a0c1afef337587b822c751d6b93067a"
+   },
+   "ball": {
+    "source": "match",
+    "sha256": "6d7fde454ce798fd986498a2213ca5f6674ff32c5d442178dade2d435b4c26bc"
+   }
+  },
+  {
+   "clip": "match_001/clip_031",
+   "setup": "S1",
+   "num_frames": 321,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "d91e09861d9a903990f8e068c92f1b08ac0cb0c54de43170be6f597e050ce99f",
+    "cam1": "d9ae9e657f3684d07a7dbadb21522814716f4cebecb3dea95e4c6d90db6627fa",
+    "cam2": "026d580826c1e00f8d2f95c985d13395935a697ed694e6c3ccddf2e04542f862",
+    "cam3": "b48776b0deae5c4811d674c69d8e518626070dd75ce132f0512258ac21e44529"
+   },
+   "ball": {
+    "source": "match",
+    "sha256": "15327bb953edcceae4a2abf59916179e44c1beac4c464d0ccff44d9b4478426f"
+   }
+  },
+  {
+   "clip": "match_001/clip_041",
+   "setup": "S1",
+   "num_frames": 781,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "40120d2edb75399d65373d3956eee82fbe0c5fc1571952f5e1743c74bc8ef8e4",
+    "cam1": "7b6cde9bef3192a5f4fd80925576ef6d7cf033cedfd08418bd946d1b294dc339",
+    "cam2": "17a8b973d435c9b232054d80f34b07def9d715319f2e48a8f07b28e37f83a2f0",
+    "cam3": "5cc49e1832cb2a10613797a31b6be82c708b5d566c6d681cf6d003a48e111a4f"
+   },
+   "ball": {
+    "source": "match",
+    "sha256": "354b6cfad7115a79cb16789e55bc9d7d087729922563b6618e4582b3d2c1ed50"
+   }
+  },
+  {
+   "clip": "match_001/clip_044",
+   "setup": "S1",
+   "num_frames": 616,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "f9a66c5b1d4383571554322e50902dd6c39515a7a4cee5265f9145ea7b62a5f5",
+    "cam1": "7f8cf07a79d63aa706979a89744d4a18ca6fcb1519a577f0756be5b1037de71d",
+    "cam2": "5ebb840ca261d15f888faeb66c28a005055c13688296405bf2a96445a9d19bb1",
+    "cam3": "c6643eeeb488cf81098498fb3d55a70b7f062ba0e94ea538c26ae6efd76fca2a"
+   },
+   "ball": {
+    "source": "match",
+    "sha256": "464dfdaadb445e8c4512a16823aa9ec45619194b66128ecc19cc27a888de962e"
+   }
+  },
+  {
+   "clip": "match_001/clip_049",
+   "setup": "S1",
+   "num_frames": 1120,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "83a033178683e78c0088cfe93405b089488665a00a734875e2ab5c444de1ef45",
+    "cam1": "80ffa6027d1030d1caa6c4f04f232c78fbf3d238f8333462f30005e34127b80e",
+    "cam2": "86aa313bb4af79537681f8bddada9aa58aa0fb92222f7e1ac6792b4ebdaa4341",
+    "cam3": "967c9ff308d74e38871b10b69d536bc2707409bff79ddb96b0c99d3f8f7eed43"
+   },
+   "ball": {
+    "source": "match",
+    "sha256": "3c9518b7856d8afb40ee389e0bdd782609709450a5cbac4991cbe5910b537b21"
+   }
+  },
+  {
+   "clip": "match_001/clip_067",
+   "setup": "S1",
+   "num_frames": 543,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "1410d56fec1be8e556cd1929852b05a392193a7389342d049bb4b224a3e7d011",
+    "cam1": "bd94d1a24faa07012f038961ca89b508305e56ae1bcb17c5be455945046f5645",
+    "cam2": "a778786f6d2f136947f4e1dc2a8b451a7733fdcfb54cf85cda9b574f165aa0b9",
+    "cam3": "43e3b252dc9b2c4023110923c2ff46741fb17e23e194ae50bdd332154740a685"
+   },
+   "ball": {
+    "source": "match",
+    "sha256": "56d0f3b6b69a05f77cad4b0b299c616c49915fff82b179b44f07fcca3e39b4ad"
+   }
+  },
+  {
+   "clip": "match_002/clip_005",
+   "setup": "S2",
+   "num_frames": 662,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "1331c324b555df0079af8cf469da07bbbf760b279774d1b82b52dae7524f8140",
+    "cam1": "ae793a8fe3982dd0b9475df6239c686eff669346ba4065232e3b8bdded2a5725",
+    "cam2": "904aa05e7cd444050a9aa65b4263ef8110f942986d681e623d91ec213f243fa6",
+    "cam3": "bcd3cf3333f10dc070942d823c85b7a5a6a5217d752cfb973b28a73a8f0c539e"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "84cac3742370cc914029b1724b33e97600770b17954355669f1382cf8de1bd74"
+   }
+  },
+  {
+   "clip": "match_002/clip_006",
+   "setup": "S2",
+   "num_frames": 1480,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "1d10cd7e62c9a3d86da2d2fcdcb6b5490abd075df6c83ecb9657c0a4dbacb7eb",
+    "cam1": "6622587fc3b8d637dc9dc6edd77b77a7cd4e2bfa201bcae2aeccd0e1f5484211",
+    "cam2": "d2962bfd802cb396a93dcc939f2418602861fc619f1350c2a915383001461944",
+    "cam3": "59b6d0ff34b0e7ed0f0dc4cd393798e2f71f9948e46762d35284e522ebfc7c19"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "0d62382469200350fd3aca593cdb1c43a1784e653dfbd956a02054d660d903de"
+   }
+  },
+  {
+   "clip": "match_002/clip_019",
+   "setup": "S2",
+   "num_frames": 2040,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "1ef14a25d78861dfcea47f673c481ba13623ca76a9a145b985cfa10072a724e1",
+    "cam1": "25d8882856d9a49f18140fa86cf40c3ac656bf752e3cd8a999020cce3677bb34",
+    "cam2": "e7c5c83b05325fa8bafdb9a7224c1a51d5a81df0e70882e7f74f0112ceb90e13",
+    "cam3": "6e5bac520ff132914439af3cbc561fbd76c603f91db67702203294ddba4e1c9f"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "ab76a0a1c24f68ef3a8b7311811d5e33960ab5db8da1e24b8d587504c0aaef1f"
+   }
+  },
+  {
+   "clip": "match_002/clip_021",
+   "setup": "S2",
+   "num_frames": 1233,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "30fbb72dc4d3d31191c2772a4d8098b8e33cac4be5c38d30f8a204b4f9e21787",
+    "cam1": "d4a82d5cb6f3d44a4bcfe4a5a397c3f3f27aade1ff584a2ac53eb1f35bf5cd16",
+    "cam2": "9550e6a04fdec044b2d94969333ec61e27bc6672ac594c5528dbe54ebd420100",
+    "cam3": "3e7a17b0f58ffb2987101850c663788fc0180794b06bc5fb85c3433b3d0cf575"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "986386e2155f3dd27e71a0a6bd57781852d8c13e28bc410dfd004e055e736a05"
+   }
+  },
+  {
+   "clip": "match_003/clip_008",
+   "setup": "S2",
+   "num_frames": 1305,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "2beaacf6f50fbfb59101452bf01995a4db47cd1598d4e2bf63534b9362871aa3",
+    "cam1": "90f6a15bd5afa445644edb9e75ea8fe2506ea197fe21c49750a572e89c906653",
+    "cam2": "16d96329707d2c869da62ee0bcc83f5f90991b2dc9e2963ae5a717bb02654898",
+    "cam3": "3cd812f38d8ebb1458980bfcbaacbdfa48da4a4781f19bdd4bdd1452e7bcfe38"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "34f5f589b52f15d99743ed8616c8890351a0bf6ba72c4b2c8719e29c5a0fea2f"
+   }
+  },
+  {
+   "clip": "match_003/clip_017",
+   "setup": "S2",
+   "num_frames": 955,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "71828b0d4602db5f2ad8e5f6fc46bf8c42a20f5968070141803db48e07f0ab95",
+    "cam1": "9bcd0e83019ca48e26d23e8aa35f883283951d14cc509231ea764b5d9827c9cd",
+    "cam2": "39fe5fe597e53eae2e5260ddb9af1aabb9dde5e0548b4825c24daa908dcdb6da",
+    "cam3": "c7a9bcf1bc793b10f7349c197c21d1629fb60f9b1b7b07324fa8de57a28d4996"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "74df0df3a6fd3240924486e219732ba4b87318b23f405b92f261159e9a095564"
+   }
+  },
+  {
+   "clip": "match_003/clip_028",
+   "setup": "S2",
+   "num_frames": 1513,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "5a7fc84e1739d1a06f36778a9dda893b5bf03047fdada930f6d01f31e92b3e91",
+    "cam1": "9d092ef81a69466d1bf17488824d544d06337eb34dd4fa4b42c0a32bf578a49f",
+    "cam2": "3dbfeb59a6373e466b33e54c872f7c3efb68761e7abd72b71deb4f06fcb98ad0",
+    "cam3": "2fe5627860cdb2eac3b7da88843fcd995a130b73764e0162fcb9ba09ea26ba48"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "be1b3e8003823bd2b9e6ece8b7addfcebfb32f169b5f366c15c4242281b13614"
+   }
+  },
+  {
+   "clip": "match_003/clip_045",
+   "setup": "S2",
+   "num_frames": 1189,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+   ],
+   "media_sha256": {
+    "cam0": "767a5c91805197238934ae26a4cdec303b2130ae01949f39ace70ce03e2dbf60",
+    "cam1": "01980270b16b3093ac8f60a923c3b20b5858ad138fe156dcd78312e2796009e1",
+    "cam2": "c9027b339ccfc741aad5d2eba4d25dc7f7397b9f6788cd0f9fb092b3559f0ed7",
+    "cam3": "feaf1a8cd851415292e29a48ea2659a2245bb09c2d20afd46f732dc43b0e497d"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "17298de90eaf8a59041ceb42b1bc0cef7571f5cde767c5337b657200cdf509b1"
+   }
+  },
+  {
+   "clip": "match_004/clip_001",
+   "setup": "S3",
+   "num_frames": 1017,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "5e05347429432f2e9f9bdfd419c186cee91ca63bd152e203d8967da3848e3011",
+    "cam1": "0ec61d24452dcb1fb69898176fcdfdd6e97794c098a91948c91ca515da667f86",
+    "cam2": "43e4f9ce93339cf2b3cefe65b623c808922e4293d23dc6adbe60da9e0a4e5c1d"
+   },
+   "ball": {
+    "source": "match",
+    "sha256": "8d5b483f8dad9f629f8689da400482c4c1df5fa2d9e0130e490f664ff1ab8652"
+   }
+  },
+  {
+   "clip": "match_004/clip_007",
+   "setup": "S3",
+   "num_frames": 652,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "9a3398b7df42416e84090f740bee010bded8dbfe049570ef8a2f4125ef822e3f",
+    "cam1": "2390fa8d1bc2fef94357005bb15f04e6ad884fb42bd10007154518b2595f239b",
+    "cam2": "eee12c2755e46a1ae63011762ad3fa2aef6c9e71af28bdcf6ae4077008dee045"
+   },
+   "ball": {
+    "source": "match",
+    "sha256": "5db5e757b33cc436c0de247b390e0eb61c8cf4f4553ed64cd8a759b6b882b049"
+   }
+  },
+  {
+   "clip": "match_005/clip_001",
+   "setup": "S3",
+   "num_frames": 1300,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "752dd2631d67fd5ad8990b52cd07385e3e54133145ce15f1123b2d1e2f1fba96",
+    "cam1": "34373e09a5308f78d7bcdd8cf543ce328bc01051b4029dea5fbf819bc4480c58",
+    "cam2": "88d022ed721b8c2cf7a467b23fd55fa27eab02808826cb5fbd36f8d3979b388a"
+   },
+   "ball": {
+    "source": "match",
+    "sha256": "de8aa40dd87a491c8ff70ded40a9a374fb5dffdfaeba13d6e661152f63ee3951"
+   }
+  },
+  {
+   "clip": "match_005/clip_018",
+   "setup": "S3",
+   "num_frames": 1591,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "402ac14b7c03b3a251640ae771d85467f5055fd0b22656fc4c44a4055567f653",
+    "cam1": "19aadbf899d2dfcf8522fc871f80ae95dd244ac87670a5da2b85a40a702f6d88",
+    "cam2": "42ebdedd3bb0ddd43f31d8777012d525e86a278180c03bff9c28392fa447629e"
+   },
+   "ball": {
+    "source": "match",
+    "sha256": "ad61691e499338c23bf69f5641cb1a2d4580e29e1e0f108513220ff7fe8569c1"
+   }
+  },
+  {
+   "clip": "match_006/clip_025",
+   "setup": "S3",
+   "num_frames": 695,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "c4e69caa6ed0ae5026276f8cd0b9487ef217b447d83a37d7e32b4c28759de33c",
+    "cam1": "6507d0f6d2a9d734dfe2f229a4a49dc66b013bfa813852129fe93e881b6cab82",
+    "cam2": "977efa7a47a6196154757e6324620de54da8dfb8e45b75d72eb03b9e119af7da"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "0d68fbda2465804c3372f5e0cd1febf7551f98816fae27e48dc557df51d817cc"
+   }
+  },
+  {
+   "clip": "match_006/clip_029",
+   "setup": "S3",
+   "num_frames": 1211,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "7ca59eab095533a735acde913cc11d038a0a4c9c912d55332cd80587ac169d29",
+    "cam1": "02a1a72caf6d09295aa7a19b1e249cefe0922dad8b270127b1161420f98f8f82",
+    "cam2": "fb59f43aedfd2588d46e84ca41d76a28bb6be881ec1a0bc1577b17f3dba14c7e"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "2acb8b36a4c7e641ac06dff9b407866de51566a9a55ecf74f82196f4c59dc682"
+   }
+  },
+  {
+   "clip": "match_007/clip_010",
+   "setup": "S3",
+   "num_frames": 1005,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "6bd7f4d52547be823b4276cfc68568ff2b80920c702b26d6f97249023d3aed15",
+    "cam1": "a2bb08fe74f2843a14556cacd3ae8f0d3f739d1041ce824679c8162794ae1eec",
+    "cam2": "b48c7ccbedead27454ea15b06430fdacbdc582d303143d9bef64609737a14f8c"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "0e5f354752239cb5b0957862fd5cf5ad4d6d405291d1e7f2ede1b632761dc403"
+   }
+  },
+  {
+   "clip": "match_007/clip_018",
+   "setup": "S3",
+   "num_frames": 1925,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "a772614cb5c2082a1dedf615bc70947b08bc715a75944cdecfa946cb852001e9",
+    "cam1": "be8a8a197df7aea1d75f2c54e781ec0eb489094c85bd7605dbecd333089c2d37",
+    "cam2": "0e91d933bc60d7caf70df2ad776eaa29a0fab44eddc4f57cf0314b13c375fefa"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "33c15d51b897facf1140d24be9690f2328345c72a6a68093d2efbe68d14fa2d2"
+   }
+  },
+  {
+   "clip": "match_008/clip_000",
+   "setup": "S4",
+   "num_frames": 948,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "181a172bd71eeb9cbed23dc2a2febc774041f6dbb9aa0c44b31e56e3a25bcd5c",
+    "cam1": "7310dabec8921ed3247e65549931681a3fb38b1e6fdcd7727b347b380ad1b212",
+    "cam2": "a648b4db1eef14460466801802c0d4cd9808369c1cce16a5a200a26bce26c7bf"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "3dcf3a5442ff50ca8c2e16d56b80aebaee3b33aafcef1e428458b84e2f2704da"
+   }
+  },
+  {
+   "clip": "match_008/clip_002",
+   "setup": "S4",
+   "num_frames": 637,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "b8714c84701c55e3e7c7f2ada3e1879a270040d0ebf29c448082ffee1b847c4c",
+    "cam1": "31e8a291003d57c97f21261ee6c036250b41f4c31e25bf7e1584becbd3c7dba5",
+    "cam2": "edcecb41e1eeb4420524bc5804a922ccfd090ee8b5fa525ff87737531a9913ea"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "11601215e50cd5f905045980029e765c9a7a5542c706163862c5a6bc1737876e"
+   }
+  },
+  {
+   "clip": "match_008/clip_003",
+   "setup": "S4",
+   "num_frames": 730,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "e4f867696be6dda94e1cb8a57ca6bbf0127060c8b77d474defe2eabfa5de3475",
+    "cam1": "77a520bf28545ca6296e0bd040db7b504d3024547af10e05371d7336c641a084",
+    "cam2": "49b9bc8976520514f0fc484d69987e3ede2056468f34da5db4a31af2637a0e56"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "29c7bdf02135cfcb2c47fa94120240a34dabba8b7991ebc52db066b301cd52cc"
+   }
+  },
+  {
+   "clip": "match_008/clip_006",
+   "setup": "S4",
+   "num_frames": 1403,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "25f75b939304a94879e604f1341d9eb9758c0805463bcbbbda4238eaf3ab57b7",
+    "cam1": "54d6dcbfd75d3745d835437d47364779ce5341af8c81b2de34472614a55085e8",
+    "cam2": "09d994de68a69f4e8bf63dc4cb72aca21fd42e721d414cc1b261b675a46fb086"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "05dcc17a565a21b3e19bcddea15428aff7c625c8312dde4671e3063fb0f7dced"
+   }
+  },
+  {
+   "clip": "match_008/clip_010",
+   "setup": "S4",
+   "num_frames": 544,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "1bdab584c2cce30ec9933ac14898e339c70642f59aa4b5c2eb5061eb6b5877a0",
+    "cam1": "5c824e1dd3e34a8461433bde2c53f13d2222413e02967040e659b3a0ab2b2b13",
+    "cam2": "1f8f12d28c9204af99aef2c5041782defe8dff0a12e2f1ca523d5b06a46d8443"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "5aad27b92c5cdd975ac697c387ae5d31d854850ff758c021d1155bbd41dd0b1c"
+   }
+  },
+  {
+   "clip": "match_008/clip_012",
+   "setup": "S4",
+   "num_frames": 636,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "c464a00c6fba339a96f207983c3f4d85427e2b3f740381246bcf9cf19fd4cbab",
+    "cam1": "9f7918dd951f9bea881cec87199ebf1ef9d46c89ccd07f8d2ce5b6e78ee1bcd3",
+    "cam2": "70bd265fe7fdee8339e908619a61795fc166d27194d48656f700a31862d4e3ef"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "8ec359a41b73aa21b51d333dda0b3bf06c27e776d729ea0171ec3891e53a9e61"
+   }
+  },
+  {
+   "clip": "match_008/clip_015",
+   "setup": "S4",
+   "num_frames": 614,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "8ce1b0effae63d89ece06bab46a307da087b8cebdc7b4d9dcef4260a5df52c5c",
+    "cam1": "b987ccf331ac8cc2cb53d3ddd36ed89fd19c96a3be54c83363c3158d57efcfbf",
+    "cam2": "ef22c74f1cd2f15ee55f89e769b98724d55c63ff7183060178a79aee223979e1"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "9468a44b3deeb6f5d80c92a16972efab191cc8d4e9a91910fecc5716f7f12161"
+   }
+  },
+  {
+   "clip": "match_008/clip_017",
+   "setup": "S4",
+   "num_frames": 4506,
+   "fps": 59.94005994005994,
+   "cameras": [
+    "cam0",
+    "cam1",
+    "cam2"
+   ],
+   "media_sha256": {
+    "cam0": "2ec43705778a9667fa3e613a27a7f6ddfd9e9b512e9591b3fe9fe2e102815dbe",
+    "cam1": "f64539ad96959c6b9af4c09bec40774d133426c3fc8b78c90c62a5c5131d8d59",
+    "cam2": "c3578753d676f8d03b542bbeafc55a9b87a69d595d2d14ccb0d2d25477469977"
+   },
+   "ball": {
+    "source": "import",
+    "sha256": "5370aefbda0056038f3e1df6fb0245efb93d43aa34525eb51b0106dffd8254a4"
+   }
+  }
+ ]
+}

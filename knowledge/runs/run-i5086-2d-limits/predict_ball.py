@@ -39,6 +39,15 @@ def meiji_videos(root: Path) -> list[tuple[str, Path]]:
     return videos
 
 
+def listed_videos(matches: Path, manifest: Path) -> list[tuple[str, Path]]:
+    """検証セットの一覧（run-i5086-validation-set/validation_set.json）にある映像。"""
+    return [
+        (f"{row['clip'].replace('/', '+')}+{camera}", matches / row["clip"].replace("/", "/clips/") / f"media/{camera}.mp4")
+        for row in json.loads(manifest.read_text())["clips"]
+        for camera in row["cameras"]
+    ]
+
+
 def tracknet_clips(root: Path, games: tuple[str, ...]) -> list[tuple[str, Path]]:
     clips = [
         json.loads(line) for line in (root / "clips.jsonl").read_text().splitlines()
@@ -146,6 +155,16 @@ def build(
         state = {key.removeprefix("module."): value for key, value in state.items()}
     model.load_state_dict(state, strict=True)
     return model.to(device).eval()
+
+
+def load_engine(name: str, folder: Path):
+    """engines.py の TensorRT エンジンを、元のモデルと同じ呼び方にする。"""
+    from engines import Engine
+
+    engine = Engine(folder / name)
+    if name == "totnet":
+        return (lambda pixels: engine(pixels)["logits"].softmax(-1)), engine.batch
+    return (lambda pixels: {0: engine(pixels)["logits"]}), engine.batch
 
 
 def blobs(heatmap: np.ndarray, *, weighted: bool) -> list[tuple[float, float, float]]:
@@ -277,7 +296,8 @@ def predict(model, name, frames, ratio, *, batch, stride, every, device, half):
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", nargs="+", default=["tracknetv2", "wasb", "totnet"])
-    parser.add_argument("--source", choices=("meiji", "tracknet"), required=True)
+    parser.add_argument("--source", choices=("meiji", "tracknet", "matches"), required=True)
+    parser.add_argument("--videos", type=Path, help="source=matches の映像の一覧")
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--external", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -300,6 +320,7 @@ def main() -> None:
         help="TOTNet の窓数（1 窓で約 2 GB 以上使う）",
     )
     parser.add_argument("--half", action="store_true", help="FP16 autocast で推論する")
+    parser.add_argument("--engines", type=Path, help="TensorRT エンジンの親フォルダ（engines.py）。バッチ数もエンジンに合わせる")
     args = parser.parse_args()
     torch.backends.cudnn.benchmark = True
     # 専用メモリを超えると共有メモリに落ちて極端に遅くなるため、超える前に失敗させる。
@@ -308,18 +329,26 @@ def main() -> None:
     size = (args.input_height, args.input_height * 16 // 9)
     if size[0] % 8 or size[1] % 8:
         raise ValueError(f"input size must be a multiple of 8: {size}")
-    videos = (
-        meiji_videos(args.data)
-        if args.source == "meiji"
-        else tracknet_clips(args.data, ("game8", "game9", "game10"))
-    )
+    if args.source == "matches":
+        videos = listed_videos(args.data, args.videos)
+    elif args.source == "meiji":
+        videos = meiji_videos(args.data)
+    else:
+        videos = tracknet_clips(args.data, ("game8", "game9", "game10"))
     videos = videos[: args.limit]
     variant = f"in{args.input_height}_src{args.source_height or 720}_stride{args.stride}_every{args.every}"
-    variant += "_fp16" if args.half else ""
+    variant += "_trt16" if args.engines else "_fp16" if args.half else ""
     styles = tuple(
         sorted({"totnet" if name == "totnet" else "wasb" for name in args.models})
     )
-    models = {name: build(name, args.external, size, device) for name in args.models}
+    if args.engines and (size != (288, 512) or args.half):
+        raise ValueError("the engines are made for an input of 288x512")
+    batch_of = {name: args.totnet_batch if name == "totnet" else args.batch for name in args.models}
+    if args.engines:
+        loaded = {name: load_engine(name, args.engines) for name in args.models}
+        models, batch_of = ({name: pair[index] for name, pair in loaded.items()} for index in (0, 1))
+    else:
+        models = {name: build(name, args.external, size, device) for name in args.models}
     folder = args.output / args.source
     info = {
         name: {
@@ -331,11 +360,17 @@ def main() -> None:
         }
         for name in args.models
     }
+    if args.source == "matches":  # 中断したときは、保存済みの映像を飛ばして続ける
+        done = {key for key, _ in videos if all((folder / name / variant / f"{key}.npz").exists() for name in args.models)}
+        print(f"{len(done)} of {len(videos)} videos already predicted", flush=True)
+        videos = [video for video in videos if video[0] not in done]
     with ProcessPoolExecutor(6) as pool:
         waiting = list(videos)
         window = []
         # 先読みする映像の数。入力が大きいと 1 映像が数 GB になるので、高さ 288 で 6、576 で 2、720 で 1。
         ahead = max(1, round(6 * (288 / args.input_height) ** 2))
+        if args.source == "matches":  # 1 映像が最長 4,506 コマあるので、先読みは 2 本まで
+            ahead = min(ahead, 2)
         while waiting or window:
             while waiting and len(window) < ahead:
                 key, path = waiting.pop(0)
@@ -353,13 +388,12 @@ def main() -> None:
                 frames = inputs["totnet" if name == "totnet" else "wasb"]
                 torch.cuda.reset_peak_memory_stats()
                 tick = time.time()
-                batch = args.totnet_batch if name == "totnet" else args.batch
                 rows = predict(
                     model,
                     name,
                     frames,
                     ratio,
-                    batch=batch,
+                    batch=batch_of[name],
                     stride=args.stride,
                     every=args.every,
                     device=device,
@@ -374,9 +408,8 @@ def main() -> None:
                 )
                 target = folder / name / variant
                 target.mkdir(parents=True, exist_ok=True)
-                np.savez_compressed(
-                    target / f"{key}.npz", num_frames=len(frames), **rows
-                )
+                np.savez_compressed(target / f"{key}.part.npz", num_frames=len(frames), **rows)
+                (target / f"{key}.part.npz").rename(target / f"{key}.npz")
                 (target / "run.json").write_text(json.dumps(record, indent=1))
     for record in info.values():
         print(json.dumps(record), flush=True)
