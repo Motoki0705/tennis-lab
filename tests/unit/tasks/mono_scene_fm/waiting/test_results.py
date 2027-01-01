@@ -16,6 +16,7 @@ from src.tasks.mono_scene_fm.waiting.results import (
     largest,
     spread_hours,
     stored,
+    through,
     window_report,
 )
 
@@ -117,6 +118,24 @@ def test_the_decoding_is_told_for_a_gb_of_bf16():
     rows = [dict(name="a", decode_seconds=0.1), dict(name="b", decode_seconds=0.2)]
     assert decode_seconds_per_gb(rows, dict(a=10**9, b=2 * 10**9)) == pytest.approx(0.1)
     assert stored(VIEWS[0], CFG, "Q1") == VIEWS[0].feature_bytes * 17 / 32
+
+
+def test_a_line_goes_through_the_work_and_not_the_waits():
+    def row(frames, drawn, work, wait):
+        seconds = dict(seconds=work + 3 * wait, prefetch_wait_seconds=2 * wait)
+        return dict(frames=frames, redrawn=drawn, film_wait_seconds=wait) | seconds
+
+    rows = [row(100, False, 0.3, 1.0), row(300, False, 0.5, 0.0)]
+    # The two turns of 300 frames are apart by 0.2 s, and the line is between them.
+    rows += [row(100, True, 2.0, 0.5), row(300, True, 3.9, 0), row(300, True, 4.1, 2)]
+    found = through(rows, COSTS)
+    assert found["plain"] == pytest.approx(
+        dict(seconds=0.2, seconds_per_frame=0.001, updates=2)
+    )
+    assert found["draws"] == pytest.approx(
+        dict(seconds=1.0, seconds_per_frame=0.01, updates=3)
+    )
+    assert found["copy_seconds_per_gb"] == COSTS["copy_seconds_per_gb"]
 
 
 def test_the_hours_take_the_measured_conversion_and_decoding(monkeypatch):

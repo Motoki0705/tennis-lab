@@ -55,6 +55,7 @@ WINDOW = dict(
     forecast=dict(seconds=1.0, wait_seconds=0.5),
     replayed=dict(wait_seconds=0.625),
 )
+LINE = dict(seconds=0.1, seconds_per_frame=0.002, updates=9)
 CONVERSION = dict(
     workers=8,
     written=dict(
@@ -117,6 +118,8 @@ def test_what_was_left_out_is_named():
             scheme="Q1",
             windows={"fm usual": dict(BF16=WINDOW, Q1=WINDOW)},
             hours=hours,
+            hours_of_timing=hours | dict(heavy=HOURS | dict(bf16=30.0)),
+            lines_of_timing=dict(plain=LINE, draws=LINE),
             spread_hours=1.184,
         ),
     )
@@ -124,4 +127,6 @@ def test_what_was_left_out_is_named():
     assert "| fm usual | 50.0 | 30.0 | 3.0 | 9.0 |" in found
     # 360 GB in an hour.
     assert "3,600 秒（1.00 時間）、読みと書きの合計で 100 MB/s" in found
+    assert "描かない更新は 0.1000 ＋ 0.002000 × 時刻数" in found
+    assert "| BF16 | 20.00 | 20.00 | 30.00 |" in found
     assert "ばらつきは 1.18 時間。" in found

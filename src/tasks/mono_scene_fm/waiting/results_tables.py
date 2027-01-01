@@ -140,6 +140,16 @@ def hours_rows(hours: Row) -> list[list[str]]:
     ]
 
 
+def lines_text(lines: Row) -> str:
+    return "、".join(
+        f"{name} {line['seconds']:.4f} ＋ {line['seconds_per_frame']:.6f} × 時刻数"
+        for name, line in (
+            ("描かない更新は", lines["plain"]),
+            ("描く更新は", lines["draws"]),
+        )
+    )
+
+
 def text(windows: Mapping[str, Row], summary: Row, conversion: Row, report: Row) -> str:
     pairs = [
         (name, kind, [t for t in found["turns"] if t["kind"] == kind and "all" in t])
@@ -234,6 +244,12 @@ def text(windows: Mapping[str, Row], summary: Row, conversion: Row, report: Row)
             f"{hours['convert_hours']:.2f} 時間、検証・保存・最後の評価 "
             f"{hours['common_hours']:.2f} 時間。",
             table(["Rollout の重さ", *STAGES.values()], hours_rows(hours)),
+            "モデルの計算の秒は、旧 C の 1 次式。計時した更新に引き直した 1 次式"
+            f"（{lines_text(report['lines_of_timing'])}）では、次になる。",
+            table(
+                ["Rollout の重さ", *STAGES.values()],
+                hours_rows(report["hours_of_timing"]),
+            ),
             f"ばらつきは {report['spread_hours']:.2f} 時間。",
         ]
     )

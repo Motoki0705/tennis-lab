@@ -9,7 +9,8 @@ rate of the disk from the measurement, so that only the waits are left to compar
 
 The hours are those of ``plan`` with the measured rate, filling, conversion and decoding.
 The line for the seconds of an update stays that of the 50,000 updates of E035, and the
-ratio of the measured updates to it is in the report. ``heaviest`` is how much heavier
+ratio of the measured updates to it is in the report. ``hours_of_timing`` has the same
+hours with a line through the measured updates. ``heaviest`` is how much heavier
 the network of a next run may be: how many times those seconds its own work may take, in
 all stages and before what the rollout adds, until the codes save less than ``LINE``.
 """
@@ -152,6 +153,22 @@ def window_report(
             replayed=simulated(own, part, on_disk, busy, costs, median(rates)),
         )
     return report
+
+
+def through(rows: Sequence[Row], costs: Row) -> Row:
+    """``costs`` with lines through these updates, of both kinds and all turns."""
+    found = dict(costs)
+    for key, drawn in (("plain", False), ("draws", True)):
+        part = [row for row in rows if row["redrawn"] == drawn]
+        seconds = [
+            row["seconds"] - row["prefetch_wait_seconds"] - row["film_wait_seconds"]
+            for row in part
+        ]
+        slope, start = np.polyfit([row["frames"] for row in part], seconds, 1)
+        found[key] = dict(
+            seconds=float(start), seconds_per_frame=float(slope), updates=len(part)
+        )
+    return found
 
 
 def decode_seconds_per_gb(rows: Sequence[Row], sizes: dict[str, int]) -> float:
@@ -346,16 +363,18 @@ def main() -> None:
         for w in report["windows"].values()
         for turn in w[BF16]["turns"]
     )
-    report["hours"] = hours(
-        views,
-        order,
-        costs,
-        cfg,
-        scheme,
-        decode_seconds_per_gb(coded, {v.name: v.feature_bytes for v in views}),
-        rate,
-        conversion,
-    )
+    decode = decode_seconds_per_gb(coded, {v.name: v.feature_bytes for v in views})
+    everything = [
+        row
+        for w in rows.values()
+        for turns in w.values()
+        for turn in turns.values()
+        for row in turn
+    ]
+    own = through(everything, costs)
+    for name, lines in (("hours", costs), ("hours_of_timing", own)):
+        report[name] = hours(views, order, lines, cfg, scheme, decode, rate, conversion)
+    report["lines_of_timing"] = {key: own[key] for key in ("plain", "draws")}
     report["spread_hours"] = spread_hours(report["windows"])
     save_json(report, args.output)
     print(json.dumps(report, indent=1))
