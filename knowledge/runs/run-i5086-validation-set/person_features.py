@@ -30,8 +30,8 @@ from src.utils.models.tensorrt_artifacts import EngineBundle
 from src.utils.video.prefetch import prefetched
 
 ENCODER, DIMENSION, FLOOR, CHUNK = "clipreid_vitb16_market1501", 1280, 0.30, 64
-HEAD = {"in_channels": 1280, "out_channels": 17, "num_deconv_layers": 2, "num_deconv_filters": [256, 256], "num_deconv_kernels": [4, 4],
-        "final_conv_kernel": 1, "num_conv_layers": 0, "num_conv_kernels": []}  # fmt: skip
+HEAD = {"in_channels": 1280, "out_channels": 17, "num_deconv_layers": 2, "num_deconv_filters": (256, 256), "num_deconv_kernels": (4, 4),
+        "final_conv_kernel": 1, "num_conv_layers": 0, "num_conv_kernels": ()}  # fmt: skip
 
 
 def usable(boxes: np.ndarray, config: FeatureConfig) -> np.ndarray:

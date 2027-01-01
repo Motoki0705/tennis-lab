@@ -148,7 +148,7 @@ def main() -> None:
         entry["by_setup"] = {setup: total([count for count, name in zip(counts, setups, strict=True) if name == setup]) for setup in sorted(set(setups))}
         result["conditions"][condition] = entry
         print(condition, *(f"{name} {100 * value['value']:.2f} [{100 * value['low']:.2f}, {100 * value['high']:.2f}]" for name, value in entry["rates"].items()), entry["counts"])
-    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    args.output.write_text(json.dumps(result, ensure_ascii=False))
 
 
 if __name__ == "__main__":

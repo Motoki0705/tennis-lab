@@ -122,7 +122,9 @@ def main() -> None:
     with ProcessPoolExecutor(8) as pool:
         parts = list(pool.map(work, clips))
     setups = [row["setup"] for row in clips]
-    result: dict[str, Any] = {"clips": {row["clip"]: part["counts"] for row, part in zip(clips, parts, strict=True)}, "models": {}}
+    result: dict[str, Any] = {"clips": {}, "models": {}}
+    for row, part in zip(clips, parts, strict=True):  # 球径・身長別の内訳は全体の集計だけに残す
+        result["clips"][row["clip"]] = {model: {name: value for name, value in count.items() if not any(letter.isdigit() for letter in name)} for model, count in part["counts"].items()}
     for condition in parts[0]["counts"]:
         counts = [part["counts"][condition] for part in parts]
         if args.task == "ball":
@@ -138,7 +140,7 @@ def main() -> None:
         result["miss_runs"] = {model: {side: run_summary([value for part in parts for value in part["lengths"][model][side]]) for side in SIDES} for model in BALL}
     else:
         result["frames"] = {setup: total([part["frames"] for part, name in zip(parts, setups, strict=True) if name == setup]) for setup in sorted(set(setups))}
-    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    args.output.write_text(json.dumps(result, ensure_ascii=False))
     for condition, entry in result["models"].items():
         shown = ("all", "near", "far", "precision", "f1") if args.task == "ball" else ("all", "near", "far", "overlap")
         print(condition, *(f"{name} {100 * entry['rates'][name]['value']:.1f} [{100 * entry['rates'][name]['low']:.1f}, {100 * entry['rates'][name]['high']:.1f}]" for name in shown))
