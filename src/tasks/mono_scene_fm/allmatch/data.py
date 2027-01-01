@@ -155,7 +155,7 @@ class View:
         on_device: bool = False,
     ) -> VerifiedExample:
         """With ``disk`` its grid stays there. Else a storage already holds it."""
-        named = GridFile(file.path, file.shape, file_identity(file.path))
+        named = GridFile(file.path, file.shape, file_identity(file.path), file.packed)
         return VerifiedExample(
             self.row, self.table, self.labels, (named,), self.slots, disk, on_device
         )

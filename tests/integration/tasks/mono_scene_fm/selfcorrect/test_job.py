@@ -22,6 +22,7 @@ from safetensors.torch import load_file
 from src.tasks.mono_scene_fm.allmatch import job as check
 from src.tasks.mono_scene_fm.allmatch import placement
 from src.tasks.mono_scene_fm.allmatch.inputs import AllMatchInputs
+from src.tasks.mono_scene_fm.compression.restored import restored
 from src.tasks.mono_scene_fm.evaluation.metrics import PRIMARY
 from src.tasks.mono_scene_fm.evaluation.postprocess import load_prediction
 from src.tasks.mono_scene_fm.events import compare
@@ -36,9 +37,11 @@ from src.tasks.mono_scene_fm.selfcorrect import (
     estimates,
     job,
     movies,
+    packed,
     reading,
     scope,
     steps,
+    supply,
     tables,
     visual,
 )
@@ -431,6 +434,59 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
 
     compare_without_drawings(host, tmp_path)
     tabulate(host, scored, tmp_path, main)
+
+
+def test_a_training_from_codes_and_its_scores(host, tmp_path, monkeypatch):
+    """The codes are made from the versions, and every update gets what they give back."""
+    root, output = tmp_path / "codes", tmp_path / "conversion"
+    output.mkdir()
+    monkeypatch.setattr(packed, "cache_directory", lambda scheme: root / scheme)
+    monkeypatch.setattr(packed, "load", config)
+    monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(output))
+    where = ["--allmatch", str(host.world.root / "v1"), "--workers", "2"]
+    monkeypatch.setattr("sys.argv", ["packed", "Q2", *where])
+    packed.main()
+    made = read(output / "conversion.json")
+    rows, _ = Views(host.world.root / "v1", host.world.source).training_rows()
+    assert made["files"] == made["written"]["files"] == len(rows)
+
+    bf16, grids = {}, host.world.root / "nfs"
+    for row in rows:
+        version = FLIPPED if is_mirrored(row) else PLAIN
+        path = grids / version / example_key(row) / "features.safetensors"
+        bf16[example_key(row), is_mirrored(row)] = load_file(path)["features"]
+    seen = []
+    real = supply.pinned_prefetch
+
+    def watched(examples, *arguments):
+        for found in real(examples, *arguments):
+            sample, _, _, size, info = found
+            grid = bf16[sample.name, is_mirrored(sample.row)]
+            assert torch.equal(sample.features, restored("Q2", grid))
+            assert size == grid.nbytes * 17 / 32 and "decode_seconds" in info
+            seen.append("disk_bytes" in info)
+            yield found
+
+    monkeypatch.setattr(supply, "pinned_prefetch", watched)
+    monkeypatch.setattr(job, "check_first", lambda *_: dict(passed=True))
+    # The codes of 102 patches take the room of 54, and some have to stay on the disk.
+    room = pinned.private_bytes(1) + 50 * small.PATCH + job.BESIDE_THE_GRIDS
+    memory = room + placement.HEADROOM
+    monkeypatch.setattr(job, "job_memory", lambda: (memory, math.inf))
+    host.settings[0] = config(grids="Q2")
+    trained = host.start(RUN, "train", NAME)
+    assert len(seen) == 30 and set(seen) == {True, False}
+    summary = read(trained / "summary.json")
+    told = summary["dataset"]["features"]["packed"]
+    assert told == dict(scheme="Q2", manifest_sha256=made["manifest_sha256"])
+    # A checkpoint says that it comes from codes, and scores read the BF16 grids.
+    host.to_drive(trained)
+    host.settings[0] = config()
+    with pytest.raises(ValueError):
+        host.start("20261229T000002Z-00ab", "evaluate", NAME, RUN, "main")
+    host.settings[0] = config(grids="Q2")
+    scored = host.start(OTHER_RUN, "evaluate", NAME, RUN, "main")
+    assert read(scored / "summary.json")["result"]
 
 
 @pytest.mark.parametrize("name", ["e036-a", "e036-b", "e036-d", "e036-e"])

@@ -3,6 +3,7 @@
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -109,7 +110,7 @@ def test_pinned_training_and_host_evaluation_use_the_same_dp(
     digest = build(inputs, tmp_path / "val", tmp_path / "train", tmp_path / DP_VERSION)
     monkeypatch.setattr(store_module, "DP_SHA", digest)
     grid = torch.ones(8, dtype=torch.bfloat16)
-    file = SimpleNamespace(shape=(8,), open=lambda: grid)
+    file: Any = SimpleNamespace(shape=(8,), elements=8, packed=None, open=lambda: grid)
 
     def verify(
         source,

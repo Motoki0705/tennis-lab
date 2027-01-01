@@ -13,6 +13,7 @@ from typing import TypeAlias
 import torch
 from torch import Tensor
 
+from ..compression.packed import Packed
 from ..features.inputs import Row
 from ..models.transformer import FeatureGrid
 from .data import Example
@@ -78,7 +79,8 @@ def pinned_prefetch(
 
     Examples with a ``disk`` grid pass through ``staging``. If the disk is late, only the
     copy of that example starts late: nothing is taken from elsewhere or in another order.
-    Those ``on_device`` are used where they are.
+    Those ``on_device`` are used where they are. Codes are copied as they are, and decoded
+    after it on the same stream, beside the update before. The bytes are those copied.
     """
     order = iter(indices)
     first = next(order, None)
@@ -89,15 +91,22 @@ def pinned_prefetch(
         raise ValueError("Grids on disk need the staging buffers of this process")
     stay = [isinstance(e, Example) and e.on_device for e in examples]
     sources = []
-    for example, stays, on_disk in zip(examples, stay, grids, strict=True):
+    codes = [e.codes if isinstance(e, Example) else None for e in examples]
+    packed = [e.packed if isinstance(e, Example) else None for e in examples]
+    for example, stays, on_disk, held, kind in zip(
+        examples, stay, grids, codes, packed, strict=True
+    ):
         grid = example.features
-        place = device.type if stays else "cpu" if on_disk is None else "meta"
+        elsewhere = on_disk is not None or held is not None
+        place = device.type if stays else "meta" if elsewhere else "cpu"
         if (
             not isinstance(grid, Tensor)
             or grid.device.type != place
             or grid.dtype != torch.bfloat16
         ):
             raise ValueError(f"Expected a single shared BF16 grid per example, {place}")
+        if kind is not None and (stays or not elsewhere):
+            raise ValueError("Codes wait in RAM or on disk, and nowhere else")
         sources.append(grid)
 
     # Allocate on the compute stream. Keep both slots alive on the copy stream
@@ -117,28 +126,52 @@ def pinned_prefetch(
         dtype=torch.bfloat16,
         device=device,
     )
+    # One is enough: the codes of the next grid come after these have been decoded.
+    room = torch.empty(
+        max((kind.elements for kind in packed if kind is not None), default=0),
+        dtype=torch.bfloat16,
+        device=device,
+    )
     copy = torch.cuda.Stream(device=device) if device.type == "cuda" else None
     if copy is not None:
         copy.wait_stream(torch.cuda.current_stream(device))
         slots.record_stream(copy)
+        room.record_stream(copy)
 
-    def transfer(src: Tensor, dst: Tensor) -> Callable[[], float]:
+    def transfer(
+        src: Tensor, dst: Tensor, kind: Packed | None
+    ) -> Callable[[], tuple[float, Row]]:
+        first = dst if kind is None else room[: kind.elements]
+
+        def decode() -> None:
+            if kind is not None:
+                kind.decode(first, dst)
+
+        def told(copied: float, decoded: float) -> tuple[float, Row]:
+            return copied, {} if kind is None else dict(decode_seconds=decoded)
+
         if copy is None:
             tic = time.monotonic()
-            dst.copy_(src)
-            elapsed = time.monotonic() - tic
-            return lambda: elapsed
+            first.copy_(src)
+            toc = time.monotonic()
+            decode()
+            found = told(toc - tic, time.monotonic() - toc)
+            return lambda: found
 
-        begin = torch.cuda.Event(enable_timing=True)
-        done = torch.cuda.Event(enable_timing=True)
+        begin, there, done = (torch.cuda.Event(enable_timing=True) for _ in range(3))
         with torch.cuda.stream(copy):
             begin.record()
-            dst.copy_(src, non_blocking=True)
+            first.copy_(src, non_blocking=True)
+            there.record()
+            decode()
             done.record()
 
-        def finish() -> float:
+        def finish() -> tuple[float, Row]:
             done.synchronize()
-            return float(begin.elapsed_time(done)) / 1000
+            return told(
+                float(begin.elapsed_time(there)) / 1000,
+                float(there.elapsed_time(done)) / 1000,
+            )
 
         return finish
 
@@ -146,27 +179,26 @@ def pinned_prefetch(
         step: tuple[int, Read | None], slot: int
     ) -> tuple[Sample, Callable[[], tuple[float, Row]]]:
         index, read = step
-        src = sources[index]
+        src, held, kind = sources[index], codes[index], packed[index]
         if stay[index]:
             return examples[index], lambda: (0.0, {})
         dst = slots[slot, : src.numel()].view_as(src)
         sample = replace(examples[index], features=dst)
         if read is None:
-            finish = transfer(src, dst)
-            return sample, lambda: (finish(), {})
+            return sample, transfer(src if held is None else held, dst, kind)
         assert ahead is not None
         reader = ahead
         early = reader.receive(read) if read.check.done() else None
-        started = None if early is None else transfer(early[0], dst)
+        started = None if early is None else transfer(early[0], dst, kind)
 
         def arrive() -> tuple[float, Row]:
             if early is not None and started is not None:
-                seconds, info = started(), early[1]
+                (seconds, more), info = started(), early[1]
             else:
                 staged, info = reader.receive(read)
-                seconds = transfer(staged, dst)()
+                seconds, more = transfer(staged, dst, kind)()
             reader.release(read)
-            return seconds, info
+            return seconds, info | more
 
         return sample, arrive
 
@@ -188,5 +220,10 @@ def pinned_prefetch(
             if later is not None:
                 pending = enqueue(later, (turn + 1) % 2)
             assert isinstance(sample.features, Tensor)
-            moved = not (isinstance(sample, Example) and sample.on_device)
-            yield sample, waited, seconds, moved * sample.features.nbytes, info
+            size = sample.features.nbytes
+            if isinstance(sample, Example):
+                if sample.on_device:
+                    size = 0
+                elif sample.packed is not None:
+                    size = sample.packed.elements * sample.features.itemsize
+            yield sample, waited, seconds, size, info

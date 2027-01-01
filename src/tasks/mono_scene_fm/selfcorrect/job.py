@@ -97,6 +97,7 @@ from .geometry import Camera, PhysicalScene
 from .network import SceneNetwork
 from .objective import Redraw
 from .order import Step, steps
+from .packed import open_grids
 from .pictures import draw_again, to_look_at
 from .reading import measure
 from .run import (
@@ -633,7 +634,7 @@ def training(
     resources.enter_context(guard(disk.progress, tell_stuck(disk)))
     data = scope.views(versions())
     data.require_all()
-    grids = Grids(data, cfg)
+    grids = open_grids(data, cfg)
 
     def end(reason: str, check: Row | None = None, **found: object) -> None:
         """``check`` replaces the report of a check that had found nothing by then."""
@@ -771,7 +772,7 @@ def evaluation(
     shown = to_look_at(runs / beside / output.name, run) if beside else set()
     some = some_views(data.scored_rows()) if which == "causes" else []
     early = on_the_way(run, *at) if at else None
-    grids = Grids(data, cfg)
+    grids = open_grids(data, cfg)
     sets = {
         part: load_scored(data, grids, part, disk).open().val
         for part in data.scored_rows()
@@ -871,7 +872,7 @@ def curves(output: Path, name: str, run: str, resources: ExitStack) -> None:
     data = scope.views(versions())
     data.require_all()
     sets = over_updates.chosen(data)
-    grids = Grids(data, cfg)
+    grids = open_grids(data, cfg)
     identity = data.identity(grids)
     temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
 

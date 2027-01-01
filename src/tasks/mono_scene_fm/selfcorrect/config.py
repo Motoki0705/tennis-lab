@@ -115,6 +115,9 @@ class Config(Strict):
     physics: PhysicsSettings | None  # losses of the flight
     features: FeatureSpec
     flipped: str  # the version with the features of the mirrored training views
+    # How the training views are on disk and in RAM: as they are, or as codes of E037.
+    # The network gets BF16 from each, and the views that are scored always are BF16.
+    grids: Literal["BF16", "Q1", "Q2"]
 
     width: PositiveInt
     heads: PositiveInt
@@ -208,7 +211,14 @@ class Config(Strict):
 
 def without_conditions(name: str) -> dict[str, Any]:
     """The settings of E035 for everything that came after it."""
-    return dict(draws_of=name, visual=True, difference=True, events=None, physics=None)
+    return dict(
+        draws_of=name,
+        visual=True,
+        difference=True,
+        events=None,
+        physics=None,
+        grids="BF16",
+    )
 
 
 def conditions_of(training: str) -> tuple[str, ...]:
@@ -221,7 +231,7 @@ def leading(cfgs: Sequence[Config]) -> Config:
     they take the same views in the same order, with the same draws, and need no other
     frames than it does."""
     first = cfgs[0]
-    own = {"name", *without_conditions("")} - {"draws_of"}
+    own = {"name", *without_conditions("")} - {"draws_of", "grids"}
     expected = first.model_dump(exclude=own)
     for cfg in cfgs[1:]:
         found = cfg.model_dump(exclude=own)

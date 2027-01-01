@@ -83,6 +83,7 @@ def test_a_condition_changes_its_axis_and_nothing_else():
         difference=True,
         events=None,
         physics=None,
+        grids="BF16",
         # JSON has lists where the settings have tuples.
         **{k: values[C][k] for k in ("features", "redraw_layers", "ema_decays")},
     )
