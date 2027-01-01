@@ -1,0 +1,46 @@
+{
+  "updates": 50000,
+  "views": 640,
+  "with_mirrored": 1280,
+  "bytes_of_all_features": 469019787264,
+  "bytes_of_all_updates": 18324632567808,
+  "updates_that_draw": 23928,
+  "compared": [
+    "step",
+    "name",
+    "flipped",
+    "frames",
+    "feature_bytes",
+    "draws"
+  ],
+  "logs": [
+    {
+      "condition": "e035-selfcorrect",
+      "seed": 42,
+      "log_sha256": "9ba63e25fd28a9fdfc0d9e00579128be2405b720103381a43c6eabac038a3894",
+      "log_agrees_with_updates": [
+        1,
+        50000
+      ],
+      "only_made_again": null
+    },
+    {
+      "condition": "e036-d",
+      "seed": 42,
+      "log_sha256": "51ef60f5cefcd1cd6261773c623628ed7e89471fb816bf0a639328521d7d9a28",
+      "log_agrees_with_updates": [
+        1,
+        3000
+      ],
+      "only_made_again": [
+        3001,
+        50000
+      ]
+    }
+  ],
+  "sha256": {
+    "views.csv": "2d876bd22e00e879c398ceaf6bdb4819e4d2fcc609e8d24bdab459c42c5d8790",
+    "order.csv.gz": "b0c50395e446656baa700eb1d4f1e74ecc4e6b88c2d1cd3279bcda184ad41d44",
+    "order.csv.gz, unpacked": "93c3d59886af696861c6aff8659afeb484a93d43aaf601f48d2b07756064ba55"
+  }
+}

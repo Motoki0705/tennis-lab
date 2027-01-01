@@ -13,6 +13,7 @@ match_001〜007 を1つにまとめた単眼入力・特徴の抽出・学習・
 予測した場面を映像へ描き直して読み返す部品と、左右反転（E035）は [redraw](redraw/README.md)。
 自分の予測を映像と見比べて直す FM 本体（E035）は [selfcorrect](selfcorrect/README.md)。
 打球・バウンド・ネット接触の時刻と打球者（比較の条件 D・E）は [events](events/README.md)。
+更新順の照合と、特徴の読み出しを待つ時間の計算（#5089）は [waiting](waiting/)。結果は [feature-cache](../../../knowledge/research/4891-qwen4-fm/feature-cache/README.md)。
 
 ## CPU での生成
 
