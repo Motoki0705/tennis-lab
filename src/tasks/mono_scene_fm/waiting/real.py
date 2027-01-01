@@ -8,8 +8,8 @@ network and its updates are those of the whole run. The weights are thrown away.
 Every turn begins with empty buffers, like a window of ``windows``. No grid that was read
 stays in the page cache, and the speed of the later turns shows whether that is so.
 
-``--trial`` goes the same way in a few minutes, with the shortest views of three clips and
-with codes that it makes of them beside its outputs, and deletes.
+``--trial`` goes the same way in a few minutes, with the shortest views of three
+recordings and with codes that it makes of them beside its outputs, and deletes.
 """
 
 from __future__ import annotations
@@ -34,12 +34,14 @@ from torch.nn.attention import sdpa_kernel
 from src.utils.io import save_json
 
 from ..allmatch.data import Features, dataset
+from ..allmatch.inputs import recording_of
 from ..allmatch.job import job_end, job_memory, tell_stuck
 from ..allmatch.placement import Loading, staging_bytes
 from ..compression.cache import build
 from ..compression.packed import Packed
 from ..compression.speed import lossy
 from ..features.inputs import Row
+from ..models.state import Statistics
 from ..selfcorrect.config import Config, load
 from ..selfcorrect.data import Views
 from ..selfcorrect.job import (
@@ -107,14 +109,14 @@ class Plan(NamedTuple):
     mb_per_s: float = MB_PER_S
 
 
-# The six grids have 91 MB each. Three of them stay in this room, or five as codes.
+# The six grids have 91, 111 and 140 MB. Two of them stay in this room, or four as codes.
 TRIAL = Plan(
     (
         Window("undrawn", 5, 6, False, 1),
         Window("drawn", 15, 6, True, 1),
         Window("too long", 25, 6, True, 10_000),
     ),
-    room=280e6,
+    room=300e6,
     repeats=2,
     warm=2,
     filling=2,
@@ -125,11 +127,12 @@ TRIAL_VIEWS = 3
 
 class TrialViews(Views):
     def original_rows(self) -> tuple[list[Row], list[Row]]:
-        """The shortest ones, each of another clip."""
+        """The shortest ones, each of another recording. Some have two players, others
+        four."""
         train, val = super().original_rows()
         train.sort(key=lambda row: (row["frames"], row["file"]), reverse=True)
-        clips = {row["clip"]: row for row in train}  # the shortest one comes last
-        return sorted(clips.values(), key=lambda row: row["frames"])[:TRIAL_VIEWS], val
+        last = {recording_of(row["clip"]): row for row in train}  # the shortest
+        return sorted(last.values(), key=lambda row: row["frames"])[:TRIAL_VIEWS], val
 
 
 def trial_codes(
@@ -176,6 +179,7 @@ def prepare(
     window: Window,
     sources: dict[str, Features],
     data: Views,
+    stats: Statistics,
     cfg: Config,
     disk: SharedDisk,
     device: torch.device,
@@ -194,7 +198,6 @@ def prepare(
     chosen = sorted({step.view for step in order} | {longest})
     indices = [i + half for half in (0, count) for i in chosen]
     views = [data.view(rows[i]) for i in indices]
-    stats = data.statistics(views)
 
     frames = [row["frames"] for row in rows]
     runs = {kind: whole_run(cfg, frames, kind, plan.room) for kind in sources}
@@ -419,8 +422,11 @@ def main() -> None:
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
     device, cfg, ends = gpu_device(), load(), job_end() - SPARE_SECONDS
     disk = SharedDisk(plan.mb_per_s)
-    data = (TrialViews if args.trial else Views)(versions())
-    data.require_all()
+    # The network is that of the whole run, whichever views are timed.
+    whole = Views(versions())
+    whole.require_all()
+    stats = whole.statistics([whole.view(row) for row in whole.training_rows()[0]])
+    data = TrialViews(versions()) if args.trial else whole
     codes = None
     if args.trial:
         codes = output.parent / "trial-codes"
@@ -449,7 +455,7 @@ def main() -> None:
             start = time.monotonic()
             with ExitStack() as resources:
                 prepared, order, info = prepare(
-                    plan, window, sources, data, cfg, disk, device, resources
+                    plan, window, sources, data, stats, cfg, disk, device, resources
                 )
                 about.update(info, prepared_seconds=time.monotonic() - start)
                 print(json.dumps({window.name: about}), flush=True)

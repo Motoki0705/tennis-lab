@@ -57,6 +57,7 @@ from src.tasks.mono_scene_fm.selfcorrect.score import (
 )
 from src.tasks.mono_scene_fm.selfcorrect.updater import Updater
 from src.tasks.mono_scene_fm.training import ending, pinned, recovery, saving
+from src.tasks.mono_scene_fm.training.runner import same_statistics
 from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
 from src.tasks.mono_scene_fm.training.snapshot import BEHIND
 from src.tasks.mono_scene_fm.waiting import real
@@ -542,7 +543,18 @@ def test_windows_of_the_run_are_timed_with_both_kinds_of_grids(
 ):
     _, bf16 = convert(host, "Q1", tmp_path)
     output = tmp_path / "timing"
+    learner, stats = real.Learner, []
+
+    def learns(cfg, data, *arguments):
+        stats.append(data.stats)
+        return learner(cfg, data, *arguments)
+
+    monkeypatch.setattr(real, "Learner", learns)
     seen = time_windows(host, output, monkeypatch)
+    # Those of all views that train, and not of the views of a window.
+    views = real.Views(job.versions())
+    whole = views.statistics([views.view(row) for row in views.training_rows()[0]])
+    assert len(stats) == 2 and all(same_statistics(found, whole) for found in stats)
     keys = list(bf16)  # the views as they are, and then mirrored
     coded = {key: restored("Q1", grid) for key, grid in bf16.items()}
     size = {"BF16": 1.0, "Q1": 17 / 32}
