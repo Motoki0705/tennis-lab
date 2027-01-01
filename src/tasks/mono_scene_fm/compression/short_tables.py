@@ -133,9 +133,16 @@ class Trained:
             for r in looks
         ]
 
-    def log(self) -> Row:
-        """The training on the stored features beside that of E035."""
+    def log(self, scheme: str) -> Row:
+        """The training on the stored features beside that of E035. It is the same one, so
+        their distance is what the GPU changes by itself. That of the scheme to the stored
+        features is measured the same way."""
         found = [r["of_the_log"] for r in self.rows[BASE] if "of_the_log" in r]
+        totals = (
+            [r["train"]["total"] for r in self.rows[label][: len(found)]]
+            for label in (BASE, scheme)
+        )
+        apart = [abs(c - a) / abs(a) for a, c in zip(*totals, strict=True)]
         looks = lines(self.directory / LOSSES)
         before = [r for r in looks if "of_the_log" in r]
         return dict(
@@ -143,6 +150,9 @@ class Trained:
             same_bits=sum(r["same_bits"] for r in found),
             largest_relative=max(r["relative"] for r in found),
             first_relative=found[0]["relative"],
+            same_loss=sum(r["relative"] == 0 for r in found),
+            median_relative=float(np.median([r["relative"] for r in found])),
+            scheme=dict(largest=max(apart), median=float(np.median(apart))),
             val_same=[r["losses"][BASE] == r["of_the_log"] for r in before],
         )
 
@@ -204,7 +214,7 @@ def of_a_segment(directory: Path, planned: Row, scheme: str, complete: bool) -> 
         losses=its.losses(),
         val=lines(directory / planned["name"] / LOSSES),
         weights=its.weights(),
-        log=its.log(),
+        log=its.log(scheme),
     )
 
 
@@ -361,6 +371,9 @@ def of_the_log(segment: Row) -> str:
         f"- 旧 C の記録との照合: (a) の {log['updates']} 更新のうち、損失と勾配の全部の桁が"
         f"同じ物は {log['same_bits']}。損失の差は、最初の更新で相対 "
         f"{log['first_relative']:.1e}、最大 {log['largest_relative']:.1e}。{val}"
+        f"損失の合計が全部の桁で同じ更新は {log['same_loss']}。差の中央値は "
+        f"{log['median_relative']:.1e}。同じ数え方で、(c)−(a) は中央値 "
+        f"{log['scheme']['median']:.1e}、最大 {log['scheme']['largest']:.1e}。"
     )
 
 

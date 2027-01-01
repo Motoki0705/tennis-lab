@@ -207,6 +207,13 @@ def the_tables_read_it(start, output, folder):
     with pytest.raises(ValueError, match="11 views of 11 clips"):
         short_tables.summarize(whole)
     start.patch.setitem(fixed_tables.SIZES, "match_001", (11, 11))
+    path = whole / "visual" / "Qf" / short.METRICS
+    rows = lines(path)
+    for i, (row, usual) in enumerate(
+        zip(rows, lines(whole / "visual" / "Q0" / short.METRICS), strict=True)
+    ):
+        row["train"]["total"] = usual["train"]["total"] * (1.01 if i else 1.02)
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
     result = short_tables.summarize(whole)
     for planned in SEGMENTS:
         segment = result["segments"][planned.name]
@@ -215,6 +222,10 @@ def the_tables_read_it(start, output, folder):
         assert its["Qf"]["ball_m"]["mean"] == pytest.approx(0.0225)
         log = segment["log"]
         assert log["same_bits"] == log["updates"] == (8 if planned.start else 1)
+        assert log["same_loss"] == log["updates"] and log["median_relative"] == 0
+        # Of the last segment alone, see above. In the other only the first one counts.
+        its = 0.01 if planned.start else 0
+        assert log["scheme"] == pytest.approx(dict(largest=2 * its, median=its))
         assert log["val_same"] == ([True] if planned.start else [])
         for parts in segment["losses"].values():
             assert parts[0]["updates"][0] == planned.start + 1
