@@ -351,8 +351,10 @@ def generate_some(
     body: Body,
     output: Path,
     sampler: Sampler,
+    with_steps: bool = True,
 ) -> None:
-    """One sampler for chosen views, each with its set, and with the errors of all steps.
+    """One sampler for chosen views, each with its set, and with the errors of all steps
+    unless ``with_steps`` is off: on one core they take longer than some generations.
     What a view gives is written before the next one begins, so a job that ends early
     leaves the first of them. Nothing is averaged here."""
     device = next(network.parameters()).device
@@ -368,7 +370,7 @@ def generate_some(
             clip = clip_of(e.loaded(), stats, device)
             found, row = run_sampler(sampler, network, clip, e.frames, frames, parts)
             truth = body(e.target())
-            row = saved(e, truth, found, row, stats, body, place / part, True)
+            row = saved(e, truth, found, row, stats, body, place / part, with_steps)
             row = dict(set=part, view=e.row["file"], **row)
             file.write(json.dumps(row, allow_nan=False) + "\n")
             file.flush()

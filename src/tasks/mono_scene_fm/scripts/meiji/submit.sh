@@ -207,18 +207,28 @@ elif [[ ${2:-} == e037 ]]; then
     # gives them back, see compression/fixed.py. PREDICTIONS and ESTIMATES are the two
     # evaluations of it that the stored features have to make again. Qc needs a copy of
     # steps.safetensors of the small comparison where --steps says.
-    [[ $1 =~ ^(plan|submit)$ && ${3:-} == fixed && $# -ge 7 &&
-       $4 =~ $run_id && $5 =~ $run_id && $6 =~ $run_id ]] || exit 2
-    for name in "${@:7}"; do [[ $name =~ ^[A-Z][A-Za-z0-9-]*$ ]] || exit 2; done
-    issue=5089; purpose=evaluate; minutes=110; memory=64G
-    source_run=$4; source_training=e035-train
+    # submit.sh plan|submit e037 short RUN_ID NAME [MB_PER_S]
+    # Three short trainings side by side, one of them with the features of NAME, from the
+    # first weights and from those of RUN_ID after 40,000 updates, see compression/short.py.
+    # MB_PER_S is for all reads of the job, if others read at the same time.
+    [[ $1 =~ ^(plan|submit)$ && ${4:-} =~ $run_id ]] || exit 2
+    issue=5089; purpose=evaluate; source_run=$4; source_training=e035-train
     prior=
     script=e035_run.sh
-    args=(fixed "$4" "${@:7}" --predictions "$5" --estimates "$6")
-    if [[ " ${*:7} " == *" Qc "* ]]; then
+    case "${3:-}" in
+        fixed) [[ $# -ge 7 && $5 =~ $run_id && $6 =~ $run_id ]] || exit 2
+            names=("${@:7}"); minutes=110; memory=64G
+            args=(fixed "$4" "${names[@]}" --predictions "$5" --estimates "$6") ;;
+        short) [[ $# -ge 5 && $# -le 6 && ${6:-150} =~ ^([1-9][0-9]|1[0-4][0-9]|150)$ ]] || exit 2
+            names=("$5"); minutes=150; memory=160G
+            args=(short "$4" "$5" --mb-per-s "${6:-150}") ;;
+        *) exit 2 ;;
+    esac
+    for name in "${names[@]}"; do [[ $name =~ ^[A-Z][A-Za-z0-9-]*$ ]] || exit 2; done
+    if [[ $3 == fixed && " ${names[*]} " == *" Qc "* ]]; then
         args+=(--steps "${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$USER/qwen4-4891}/cache/e037-steps.safetensors")
     fi
-    experiment=e037-fixed
+    experiment="e037-$3"
 elif [[ ${2:-} == match ]]; then
     # submit.sh plan|submit match people MATCH undecided-split
     # submit.sh plan|submit match drawn MATCH MODEL [undecided-split]

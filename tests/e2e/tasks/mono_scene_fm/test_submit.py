@@ -97,7 +97,8 @@ CONDITIONS = {
 STAGES += CONDITIONS
 THIRD = "20261230T010205Z-ab12"
 DECODED = f"e037 fixed {RUN} {OTHER} {THIRD}"
-STAGES += [f"{DECODED} Q1", f"{DECODED} Q1 Qc QL-zstd1-bytes-channel"]
+SHORT = f"e037 short {RUN} Q2"
+STAGES += [f"{DECODED} Q1", f"{DECODED} Q1 Qc QL-zstd1-bytes-channel", SHORT]
 
 
 @pytest.mark.parametrize("stage", CONDITIONS)
@@ -242,18 +243,19 @@ def test_decoded_features_reach_the_finished_network(tmp_path: Path) -> None:
     python.parent.mkdir(parents=True)
     python.write_text('#!/usr/bin/env bash\necho "$*"\n')
     python.chmod(0o755)
-    for names, steps in (("Q1 QL-lz4-bytes-token", ""), ("Q1 Qc", " --steps")):
-        command = shlex.split(plan(f"{DECODED} {names}").stdout)
+
+    def started(stage: str, memory: str, minutes: str) -> str:
+        """What the job calls Python with."""
+        command = shlex.split(plan(stage).stdout)
         for option, value in (
             ("--issue", "5089"),
-            ("--mem", "64G"),
-            ("--wall-minutes", "110"),
-            ("--outputs", "outputs/mono_scene_fm/evaluate/e037-fixed"),
+            ("--mem", memory),
+            ("--wall-minutes", minutes),
+            ("--outputs", f"outputs/mono_scene_fm/evaluate/e037-{stage.split()[1]}"),
         ):
             assert command[command.index(option) + 1] == value
-        inner = command[command.index("--") + 3 :]
-        shown = subprocess.check_output(
-            inner,
+        return subprocess.check_output(
+            command[command.index("--") + 3 :],
             cwd=REPO,
             env=os.environ
             | dict(
@@ -264,6 +266,9 @@ def test_decoded_features_reach_the_finished_network(tmp_path: Path) -> None:
             ),
             text=True,
         )
+
+    for names, steps in (("Q1 QL-lz4-bytes-token", ""), ("Q1 Qc", " --steps")):
+        shown = started(f"{DECODED} {names}", "64G", "110")
         expected = (
             f"-u -m src.tasks.mono_scene_fm.compression.fixed {RUN} {names} "
             f"--predictions {OTHER} --estimates {THIRD}{steps}"
@@ -271,6 +276,11 @@ def test_decoded_features_reach_the_finished_network(tmp_path: Path) -> None:
         assert shown.startswith(expected)
         file = f"{tmp_path}/cache/e037-steps.safetensors"
         assert shown.removeprefix(expected).strip() == (file if steps else "")
+    for given, limit in (("", "150"), (" 90", "90")):
+        assert started(SHORT + given, "160G", "150").strip() == (
+            f"-u -m src.tasks.mono_scene_fm.compression.short {RUN} Q2 "
+            f"--mb-per-s {limit}"
+        )
     for line in (
         "e037",
         f"e037 fixed {RUN} {OTHER} {THIRD}",
@@ -278,6 +288,11 @@ def test_decoded_features_reach_the_finished_network(tmp_path: Path) -> None:
         f"{DECODED} Q1;ls",
         f"{DECODED} --steps",
         f"e037 train {RUN} {OTHER} {THIRD} Q1",
+        f"e037 short {RUN}",
+        "e037 short Q2",
+        f"{SHORT} 151",
+        f"{SHORT} 90 Q1",
+        f"{SHORT};ls",
     ):
         done = plan(line)
         assert done.returncode == 2 and not done.stdout, line

@@ -15,6 +15,8 @@ ViT-B の特徴（BF16 `[T,28,48,768]`）を小さくする方式の比較。候
 | [fixed.py](fixed.py) | **固定した旧 C の評価（A100 のジョブ）。** 001 の val を 1 度だけ読み、方式ごとに同じ初期ノイズで生成する。元の特徴（Q0）は 2 回流し、旧 C の保存済みの結果とも比べる |
 | [probes.py](probes.py) | その中の、各層の注意の出力の差と、描き直しの差 `F′−F` の変わり方 |
 | [fixed_tables.py](fixed_tables.py) | その結果を、E037 の採用の線と並べる（CPU だけ） |
+| [short.py](short.py) | **短い学習の比較（A100 のジョブ）。** BF16・抽選の seed だけ違う BF16・1 つの方式を、同じ例・同じ初期重みで同時に学習し、区間ごとに 001 の val で評価する |
+| [short_tables.py](short_tables.py) | その結果を、E037 の短い学習の線と並べる（CPU だけ） |
 
 非有限値、FP16 に入らない刻み、知らない方式の名前、壊れたファイルは、どれも例外で止まる。元の BF16 は読むだけ。
 
@@ -29,3 +31,18 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e037 fixed 学習のRU
 - 予測のRUN・推定のRUN は、同じ重みの前の評価（LSF 4976 と 4979）。同じ生成になるはずの Q0 がこれと離れたら、最初の視点で止まる。
 - 全部のステップの推定は、サーバーのジョブのフォルダーの `estimates/方式/生成/match_001/` に残る。ほかは Drive へ送る。
 - Qc を使う時は、`steps.safetensors` をサーバーの `cache/e037-steps.safetensors` に置く（中身は SHA-256 で確かめる）。
+
+## 短い学習の比較
+
+```bash
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e037 short 学習のRUN 方式 [読みの上限MB/s]
+.venv/bin/python -m src.tasks.mono_scene_fm.compression.short_tables ジョブのresult-files --output 新しいフォルダー
+```
+
+区間・判定の決め方は [E037](../../../../knowledge/research/4891-qwen4-fm/experiments/E037.md#短い学習の細部)。
+
+- **更新は旧 C の学習と同じコード**（`selfcorrect/run.py` の `updates`）。3 本の違いは、`Learner` の `reads`（読む特徴）と `plan`（抽選）だけ。方式の復号は、更新のたびに GPU で行う。変換したファイルと、その読み込みは使わない。
+- **元になる物**: 旧 C の 40,000 更新目の重み（`kept-checkpoints/`）と、旧 C の `metrics.jsonl`。どちらも SHA-256 で確かめる。(a) の最初の更新が旧 C の記録と合わなければ止まる。
+- 読みの上限は、ジョブの全部の読みの合計。既定は 150 MB/s。
+- 区間 1 → 保存 → 評価 → 区間 2 の順。判定に使う生成を、参考の生成（方式で学習した重みで BF16 を読む）より先に終える。途中で止まっても、終わった区間は `short_tables` で読める。
+- 出る物: `区間/本/metrics.jsonl`（更新ごとの学習の損失・勾配・重みの離れ方）、`区間/val.jsonl`（001 の val の損失、生の重み）、`区間/本/生成/`（予測と誤差）。区間の終わりの EMA の重みは、サーバーのジョブのフォルダーの `weights/` に残る。

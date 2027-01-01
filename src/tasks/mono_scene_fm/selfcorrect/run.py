@@ -157,6 +157,14 @@ class Learner:
         yield self.updater
         self.dropout = dropout_state(self.device)
 
+    def reads(self, example: Example) -> Example:
+        """What its network gets of the view that was read for an update."""
+        return example
+
+    def plan(self, step: Step) -> list[Draw]:
+        found: list[Draw] = under(self.cfg, step.draws)
+        return found
+
     def go_on(self, saved: Row) -> None:
         if not same_statistics(saved_statistics(saved), self.stats):
             raise ValueError("The checkpoint and the dataset have different statistics")
@@ -200,7 +208,7 @@ def monitor(
                     result = losses(
                         updater.network,
                         updater.fk,
-                        loaded,
+                        learner.reads(loaded),
                         updater.stats,
                         watched(learner.cfg, example.name),
                         rng,
@@ -243,8 +251,8 @@ def updates(
                     raise RuntimeError(
                         f"Update {updater.done + 1} got that of {item.step}"
                     )
-                plan = under(learner.cfg, item.step.draws)
-                row = updater.step(item.example, picture, plan=plan)
+                example, plan = learner.reads(item.example), learner.plan(item.step)
+                row = updater.step(example, picture, plan=plan)
             # They need not wait on the GPU while others make their update.
             updater.optimizer.zero_grad()
             learner.pictures += row["redrawn"]
