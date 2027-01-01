@@ -16,9 +16,16 @@ import cv2
 import numpy as np
 import torch
 from predict_ball import listed_videos, meiji_videos
+from torchvision.transforms import functional
 
+from src.submodules.models.dino.architecture import (
+    DINO_IMAGE_MEAN,
+    DINO_IMAGE_STD,
+    dino_resized_shape,
+)
 from src.submodules.models.dino.person_detector import (
     DinoPersonDetector,
+    DinoPreparedFrame,
     PersonDetectionRequest,
 )
 from src.submodules.models.rfdetr.person_detector import RFDetrPersonDetector
@@ -112,9 +119,22 @@ def build(name: str, root: Path, floor: float, engines: Path | None) -> tuple[De
     else:
         raise ValueError(name)
 
+    def on_gpu(image: np.ndarray) -> DinoPreparedFrame:
+        """DINO の preprocess_frame と同じ計算を GPU で行う（CPU では縮小が推論より遅いため）。"""
+        pixels = torch.from_numpy(image).cuda().flip(-1).permute(2, 0, 1).float().div_(255.0)
+        height, width = image.shape[:2]
+        shape = dino_resized_shape(height, width, short_side=800, max_long_side=1333)
+        pixels = functional.resize(pixels, list(shape), antialias=True)
+        return DinoPreparedFrame(functional.normalize(pixels, mean=list(DINO_IMAGE_MEAN), std=list(DINO_IMAGE_STD)), (height, width))
+
     def detect(images: list[np.ndarray]) -> list[tuple[np.ndarray, np.ndarray]]:
+        if engines and isinstance(detector, DinoPersonDetector):
+            detector.load()
+            pairs = [images[first : first + 2] for first in range(0, len(images), 2)]
+            found = [item for pair in pairs for item in detector.predict_prepared_batch([on_gpu(image) for image in pair])]
+            return [(item.boxes_xyxy, item.scores) for item in found]
         requests = [PersonDetectionRequest(image) for image in images]
-        results = detector.predict_batch(requests, batch_size=(2 if name == "dino-swinl" else 1) if engines else len(requests))
+        results = detector.predict_batch(requests, batch_size=1 if engines else len(requests))
         return [(item.boxes_xyxy, item.scores) for item in results]
 
     return detect, settings

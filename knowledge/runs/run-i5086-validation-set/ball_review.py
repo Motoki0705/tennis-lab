@@ -31,6 +31,7 @@ BACKGROUND = (-16, -12, -8, -5, 5, 8, 12, 16)
 REACH = 8  # 3D がないとき、注釈のあるコマからこのコマ数以内なら 2D の線形補間で予想する
 HIDDEN = {"estimated", "occlusion_estimated"}  # 映像を見た人が「隠れている」とした状態（match_001 の estimated は除く）
 HIDDEN_SHARE, CONTROL_SHARE = 0.10, 0.05
+AUDIT = 10
 PATH_LIMIT = 4.0  # 前後の点から予想した位置とこれ以上離れる判断は採用しない（球径がこれより大きければ球径）
 
 
@@ -118,6 +119,8 @@ def candidate(image: np.ndarray, background: np.ndarray) -> tuple[np.ndarray, tu
 
 def tile_pair(item: dict, pair: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
     smooth, (x, y) = candidate(*pair)
+    if item["kind"] == "audit":  # 注釈の位置そのものに印を付ける
+        x, y = (item["center"][axis] - int(round(item["center"][axis])) + item["half"] for axis in range(2))
     half, scale = item["half"], TILE / (2 * item["half"])
     corner = [int(round(value)) - half for value in item["center"]]
     item["candidate"] = [corner[0] + x, corner[1] + y]
@@ -133,11 +136,23 @@ def tile_pair(item: dict, pair: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
     return np.hstack([left, right])
 
 
+def sampled(task: tuple[Path, Path, Path, dict]) -> list[dict]:
+    """注釈で見えている球から、クリップごとに AUDIT 個を無作為に選ぶ（注釈の正しさの抜き取り確認）。"""
+    matches, imported, reconstruction, row = task
+    random = np.random.default_rng([5087, sum(map(ord, row["clip"]))])
+    found = labels(matches, imported, reconstruction, row)
+    pool = [(camera, int(frame)) for camera, one in found.items() for frame in np.flatnonzero(one.state == "observed")]
+    picks = sorted(pool[index] for index in random.permutation(len(pool))[:AUDIT])
+    return [{"clip": row["clip"], "camera": camera, "frame": frame, "kind": "audit", "center": found[camera].xy[frame].tolist(),
+             "half": int(np.ceil(max(24, 2.5 * np.nan_to_num(found[camera].diameter_px[frame], nan=8))))} for camera, frame in picks]  # fmt: skip
+
+
 def sheets(args: argparse.Namespace) -> None:
     args.output.mkdir(parents=True, exist_ok=True)
     clips = json.loads(args.manifest.read_text())["clips"]
+    source = sampled if args.action == "audit" else wanted
     with ProcessPoolExecutor(args.workers) as pool:
-        items = [item for part in pool.map(wanted, [(args.matches, args.imported, args.reconstruction, row) for row in clips]) for item in part]
+        items = [item for part in pool.map(source, [(args.matches, args.imported, args.reconstruction, row) for row in clips]) for item in part]
         groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
         for item in items:
             groups[item["clip"], item["camera"]].append(item)
@@ -220,7 +235,7 @@ def collect(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("sheets", "collect"))
+    parser.add_argument("action", choices=("sheets", "collect", "audit"))
     parser.add_argument("--manifest", type=Path, default=Path(__file__).with_name("validation_set.json"))
     for name in ("matches", "imported", "reconstruction", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
@@ -228,7 +243,7 @@ def main() -> None:
     parser.add_argument("--supplement", type=Path, help="collect で書く補完ファイル")
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
-    sheets(args) if args.action == "sheets" else collect(args)
+    collect(args) if args.action == "collect" else sheets(args)
 
 
 if __name__ == "__main__":

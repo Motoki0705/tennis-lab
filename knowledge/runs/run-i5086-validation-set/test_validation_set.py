@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from ball_review import candidate, numbers  # noqa: E402
 from ball_truth import nearest_filled  # noqa: E402
+from failures import changes, padded, shares  # noqa: E402
 from player_truth import EDGE, View, gaps  # noqa: E402
 from score_tracking import grouped, identity_counts, match  # noqa: E402
 from summaries import draws, f1, ratio, report  # noqa: E402
@@ -99,3 +100,20 @@ def test_projection_through_the_lens_is_undone_for_the_feet() -> None:
     moved = without_lens(box, np.ones((1, 1), bool), view)[0, 0]
     assert ((moved[0] + moved[2]) / 2, moved[3]) == pytest.approx(tuple(flat), abs=0.01)
     assert camera.backproject_to_plane(np.array([[(moved[0] + moved[2]) / 2, moved[3]]], float))[0][0, :2] == pytest.approx((5.0, -8.0), abs=0.01)
+
+
+def test_changes_separate_lost_frames_from_frames_without_truth() -> None:
+    partner = np.array([4, 4, -1, -1, 5, 5, -1, 5])
+    scored = np.array([1, 1, 1, 1, 1, 1, 0, 1], bool)  # 6 は正解がないコマ
+    seen = np.array([1, 1, 0, 1, 1, 1, 0, 1], bool)
+    found = changes(partner, scored, seen, np.zeros(8))
+    assert len(found) == 1
+    assert (found[0]["last_frame"], found[0]["next_frame"], found[0]["id_changed"], found[0]["scored_between"], found[0]["detector_missed"]) == (1, 4, True, 2, 1)
+
+
+def test_padded_detections_and_overlap_share() -> None:
+    boxes, strong = padded(np.array([0, 2, 2, 3]), np.arange(12.0).reshape(3, 4), np.array([0.9, 0.2, 0.3]))
+    assert strong.tolist() == [[True, False, True], [False, False, False]]
+    assert boxes[0, 2].tolist() == [8, 9, 10, 11]
+    pair = np.array([[[0, 0, 10, 10]], [[5, 0, 25, 10]]], float)
+    assert shares(pair, np.ones((2, 1), bool))[:, 0].tolist() == [0.5, 0.25]
