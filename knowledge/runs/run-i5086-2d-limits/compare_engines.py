@@ -15,16 +15,16 @@ from labels import (
     reconstructed_players,
 )
 from score_ball import MAIN, tally
-from score_people import matched
+from score_people import SAVED_DINO, matched
 
 
-def people_recall(folder: Path, names: list[str], players: list[PlayerBox]) -> str:
+def people_recall(files: dict[str, Path], players: list[PlayerBox]) -> str:
     """同じ映像の選手の正解（3D から作った枠、IoU 0.5、信頼度 0.30）に対する検出率。"""
     members: dict[tuple[str, int], list[np.ndarray]] = {}
     for player in players:
-        if player.key in names and not player.limbs_only:
+        if player.key in files and not player.limbs_only:
             members.setdefault((player.key, player.frame), []).append(player.box)
-    found = {name: rows(folder / f"{name}.npz") for name in names}
+    found = {name: rows(path) for name, path in files.items()}
     hits = [matched(np.stack(truth), found[key][frame][found[key][frame][:, 4] >= 0.30][:, :4]) > 0 for (key, frame), truth in members.items()]
     return f"{100 * np.concatenate(hits).mean():.2f}%"
 
@@ -33,6 +33,12 @@ def ball_recall(points: dict[str, np.ndarray], truth: dict[str, BallVideo]) -> s
     parts = [tally(value, truth[key], np.ones(len(value), bool), MAIN) for key, value in points.items()]
     hit, given = (sum(int(part[name].sum()) for part in parts) for name in ("hit", "visible"))
     return f"{100 * hit / given:.2f}%"
+
+
+def saved_dino(mirror: Path, name: str) -> Path:
+    """#964 が保存した、全コマの DINO（FP32、0.30 以上）の検出。"""
+    video, clip, camera = name.split("+")
+    return mirror / SAVED_DINO / video / clip / f"{camera}.npz"
 
 
 def rows(path: Path) -> list[np.ndarray]:
@@ -58,13 +64,11 @@ def main() -> None:
     balls = ball_labels(args.mirror)
     for folder in sorted(path.parent for path in (args.engines / "people").glob("*_trt16/run.json")):
         name = folder.name.removesuffix("_trt16")
-        reference = args.reference / "people" / name
-        step = 1
-        if not reference.exists():
-            reference, step = args.reference / "people" / name.replace("every1", "every10"), 10
+        names = [path.stem for path in sorted(folder.glob("*.npz"))]
+        before = {key: saved_dino(args.mirror, key) if name.startswith("dino") else args.reference / "people" / name / f"{key}.npz" for key in names}
         iou, moved, score, lost, added, total = [], [], [], 0, 0, 0
         for path in sorted(folder.glob("*.npz")):
-            new, old = rows(path)[::step], rows(reference / path.name)
+            new, old = rows(path), rows(before[path.stem])
             for mine, his in zip(new, old, strict=True):
                 strong, mine_strong = his[his[:, 4] >= 0.30], mine[mine[:, 4] >= 0.30]
                 total += len(strong)
@@ -79,8 +83,7 @@ def main() -> None:
                     moved.append(np.abs(mine[best, :4] - box[:4]).max())
                     score.append(abs(mine[best, 4] - box[4]))
         run = json.loads((folder / "run.json").read_text())
-        names = [path.stem for path in sorted(folder.glob("*.npz"))]
-        both = [people_recall(path, names, players) for path in (reference, folder)] if step == 1 else ["10コマおきのみ", people_recall(folder, names, players)]
+        both = [people_recall(files, players) for files in (before, {key: folder / f"{key}.npz" for key in names})]
         print(f"{name}: 検出率 {both[0]} → {both[1]}、{total} 枠 欠落 {lost} 追加 {added} IoU 5%点 {np.percentile(iou, 5):.4f} 座標差 95%点 {np.percentile(moved, 95):.3f} px "
               f"score差 95%点 {np.percentile(score, 95):.4f} 推論 {1000 * run['inference_seconds'] / run['frames']:.1f} ms/コマ")  # fmt: skip
     for folder in sorted(path.parent for path in (args.engines / "predictions/meiji").glob("*/*_trt16/run.json")):

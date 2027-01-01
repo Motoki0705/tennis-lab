@@ -105,6 +105,7 @@ def main() -> None:
     parser.add_argument("--root", type=Path, required=True, help="ckpt と third_party がある repo root")
     parser.add_argument("--pose-engine", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--wait-minutes", type=float, default=0.0, help="検出と並行して動かすとき、次の映像の検出を待つ上限")
     args = parser.parse_args()
     cv2.setNumThreads(2)
     extractor = Extractor(args.root, args.pose_engine)
@@ -115,6 +116,9 @@ def main() -> None:
         target = args.output / f"{name}.npz"
         if target.exists():
             continue
+        limit = time.monotonic() + 60 * args.wait_minutes
+        while not (args.detections / f"{name}.npz").exists() and time.monotonic() < limit:
+            time.sleep(5)
         start = time.perf_counter()
         with np.load(args.detections / f"{name}.npz") as file:
             offsets, boxes, scores = file["offsets"], file["boxes"].astype(np.float32), file["scores"].astype(np.float32)
