@@ -23,13 +23,21 @@
 | [job.py](job.py) | 学習と評価のジョブ。学習の前に、使い捨てのモデルで時間・メモリ・再開を確かめる |
 | [scope.py](scope.py) | ジョブの規模。本番の値と、[短い通し確認](#短い通し確認)の値 |
 | [reading.py](reading.py) | 通し確認の最後の、読み出しの速さ |
-| [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する。別のジョブで、描き直しだけを外した生成（`GEOMETRY_ONLY`）も行う |
+| [score.py](score.py) | 評価の生成。視点を 1 度読み、9 通りの歩数と描画の頻度で生成する。別のジョブで、描き直しだけを外した生成（`GEOMETRY_ONLY`）、描き直しの直しが戻る原因を分ける生成（`CAUSES`）、その直しを保つ生成（`LASTING`）も行う |
+| [some.py](some.py) | 毎ステップ描く生成の、ステップごとの誤差を測る 59 視点 |
 | [estimates.py](estimates.py) | 各歩で見えていた行き先（全部の歩の推定）のファイル |
 | [pictures.py](pictures.py) | 主の生成が描いた映像の動画。サーバーにだけ置く |
 | [tables.py](tables.py) | 保存した予測の採点。CPU だけ |
 | [summary.py](summary.py) | 採点の結果を、人が比べる表（`tables.md`）にする |
 | [visual.py](visual.py) | 描き直しだけを外した生成と、主の生成の比較。CPU だけ |
 | [movies.py](movies.py) | 採点が選んだ視点の動画。元の映像の上と、3D のコート。CPU だけ |
+| [curves.py](curves.py) | 1 本の学習の途中の重みを、同じ視点・同じノイズで測る（生成の誤差、損失の内訳、`x̂₁` の誤差） |
+| [errors.py](errors.py) | 多くの場面の誤差を GPU でまとめて出す。値は採点（CPU）と同じ |
+| [curve_tables.py](curve_tables.py) | `curves.py` の値の集計と、登録した判定。CPU だけ |
+| [curve_details.py](curve_details.py) | 同じ値の内訳（重みを掛けた成分、学習に使った視点との差、隣どうしの重みの差、`s` ごと）。判定はしない。CPU だけ |
+| [cause_tables.py](cause_tables.py) | `CAUSES` の生成の集計と、登録した判定。CPU だけ |
+| [lasting_tables.py](lasting_tables.py) | `LASTING` の生成の集計と、登録した選び方・採用の線。CPU だけ |
+| [local.py](local.py) | `LASTING` を、手元の 16 GB の GPU で、001 の val の 9 視点だけ。先に見るための値で、選ぶのには使わない |
 | [gradients.py](gradients.py) | 接触と飛行の各損失が、共有の重みをどれだけ強く引くかの表 |
 | [start.py](start.py) | 無学習のネットワークでの、接触と飛行の各損失。CPU だけ |
 | [weights.py](weights.py) | 上の 2 つの結果から、損失の重みを決める規則 |
@@ -132,12 +140,16 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 train            
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 evaluate RUN_ID
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 geometry RUN_ID EVALUATION                  # EVALUATION は evaluate の run
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 halfway RUN_ID UPDATES SHA256 --after RUN_ID  # 途中の重み
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 curves RUN_ID --after RUN_ID  # 5,000 更新ごとの重み 10 個
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 causes RUN_ID --after RUN_ID  # 描き直しの直しが戻る原因
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 lasting RUN_ID --after RUN_ID  # 描き直しの直しを保つ
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e035 smoke            # 短い通し確認
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b train 256G [--resume RUN_ID] [--after RUN_ID]
 bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-b evaluate RUN_ID main|all [--after RUN_ID]
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e036-d evaluate RUN_ID chosen GENERATION [--after RUN_ID]  # D・E だけ
 ```
 
-A・D・E も B と同じ書き方。`main` は 16 歩・4 歩ごとの描画だけ、`all` は 9 通り。A は描画しないので `main` だけ。`--after` は、その run が成功で終わってから始める。
+A・D・E も B と同じ書き方。`main` は 16 歩・4 歩ごとの描画だけ、`all` は 9 通り。A は描画しないので `main` だけ。`chosen` は [C で選んだ生成](#選んだ生成を-de-にも当てる)の 1 通りだけ。`--after` は、その run が成功で終わってから始める。
 `256G` は、特徴を置く時に予約するメモリ。多いほど、更新のたびにディスクから読む特徴が減る。ほかの結果は変わらない。
 特徴は開始から数分でメモリを取り終えるので、予約は 90 分後に 40 GiB へ減り、ほかの人のジョブが始められるようになる。
 間に合わない時と、読む間に空きが足りなくなった時は、ジョブを止める。
@@ -245,6 +257,8 @@ python -m src.tasks.mono_scene_fm.selfcorrect.movies --tables OUT --run DIR/resu
 - 動画にする視点は `tables` が決める。選び方は [E035 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#動画で見る視点)。`movies` は、採点した予測と同じファイルか、映像の画素がモデルの見たものと同じかを確かめてから描く。
 - 通し確認の予測は `--smoke` を付けた時だけ読み、結果にそう書く。付けなければ拒否する。
 
+**種類の違う GPU の結果は、同じ seed でも別のノイズから生成した物。** CUDA の乱数の並びが GPU の並列数で変わるため。誤差を比べるのは、同じ種類の GPU どうしだけにする（[確かめた記録](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#追記31-日-1-時台-手元の-9-視点の結果とサーバーとの違いの原因)）。
+
 ### 描き直しだけを外した生成と、途中の重みとの比較
 
 `submit.sh … e035 geometry` は、主の生成から描画と、描いた映像を読む Cross Attention だけを外す。投影した点と変位は主と同じに渡す。
@@ -273,12 +287,70 @@ python -m src.tasks.mono_scene_fm.selfcorrect.visual --run DIR/result-files --ge
 「Geometry だけ」との差は、いつも同じジョブの中でもう一度した主と取る。主の値は `--run` のもの。
 2 つのジョブの重みが違う時、もう一度した主の予測か、同じジョブの中で最初の描画より前の歩の誤差が[許す差](steps.py)（ジョブをまたぐ時は `ACROSS`、中は `LIMITS`）を超えて違う時は、何も書かずに止まる。ビット単位で同じだったかは、必ず表に出る。
 
-どちらのジョブも、サーバーの run のフォルダにだけ残す物がある。`result-files` に置くと、Drive へ送る間も GPU を持ち続けるため。
+評価のジョブには、サーバーの run のフォルダにだけ残す物がある。`result-files` に置くと、Drive へ送る間も GPU を持ち続けるため。
 
 | 場所 | 中身 |
 |---|---|
-| `runs/<run ID>/estimates/<生成>/<集合>/<視点>.npz` | 全部の歩の推定 `x̂₁` と最後の `x₁`。先頭の軸が歩。1 つの生成で 1.6 GB。形は [estimates.py](estimates.py) |
+| `runs/<run ID>/estimates/<生成>/<集合>/<視点>.npz` | 主・`geometry`・`causes`・`lasting`・`chosen` の生成の、全部の歩の推定 `x̂₁` と最後の `x₁`。どの条件の評価でも残る。先頭の軸が歩。1 つの生成で 1.6 GB。形は [estimates.py](estimates.py) |
 | `runs/<run ID>/pictures/<集合>/<視点>/step-04.mp4`（08・12 も） | `geometry` だけ。主の生成が描いた映像（768×448）を、`EVALUATION` の誤差で選んだ最大 30 視点で。**選手が写るので、Drive や公開の場所に置かない** |
+
+### 描き直しの直しが戻る原因と、直しを保つ生成
+
+`submit.sh … e035 causes` は、描き直しの直しが次のステップで戻る原因を分ける 4 つの生成をする。生成の中身と判定の決まりは
+[E035](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#後から足した評価-描き直しの直しが戻る原因)。
+
+- 全視点の 3 つは、`summary.json` の `result` と、生成ごとの `views.json`。1 度に読む組が終わるたびに書くので、途中で切れても前の組は残る。
+- 毎ステップ描く生成は 59 視点だけで、`steps-16-draw-every/views.jsonl` に 1 視点ずつ書く。予定した視点は `summary.json` の `some`。行が足りなければ、途中で切れている。
+- 集計は `python -m src.tasks.mono_scene_fm.selfcorrect.cause_tables --run … --geometry … --causes … --output …`。3 つの評価の出力だけを読む。
+
+`submit.sh … e035 lasting` は、描き直しを読んだ後の直しを保つ 4 つの生成をする。重みは同じで、描き直しは主と同じ 3 回。中身・選び方・採用の線は
+[E035](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#後から足した評価-読んだ後の直しを保つ)。
+
+| 名前 | する事（[sampler.py](sampler.py)） |
+|---|---|
+| `steps-16-draw-every-4-carried` | 読むステップを、描いた映像なしでも流す。球と骨盤の位置の差を、次に読むまでの出力と最後の出力に足す。状態・投影・描く映像には入れない |
+| `steps-16-draw-every-4-held-drawn` | 描いた映像を次に描くまで毎ステップ読む。投影も描いた時の推定のまま |
+| `steps-16-draw-every-4-held-moving` | 同じで、投影は今の推定と、描いた時からのずれ |
+| `steps-4-draw-every` | 4 ステップ。1・2・3 の後に描き、2・3・4 で読む |
+
+- 1 視点を 1 度読んで 4 つを続けて流し、001 の val が終わると `views.json` を書いてから 006 へ進む。
+- `carried` の `views.json` の `before` は、足す前の経路。主と同じ計算なので、表はこれを主として使い、`--geometry` の主と同じかも確かめる。
+- 全部のステップの推定は、サーバーの `runs/<run ID>/estimates/` に残る（1 つの生成で 1.6 GB、`steps-4` は 0.5 GB）。`carried` の足す前の推定は、その中の `before/`。
+
+```bash
+python -m src.tasks.mono_scene_fm.selfcorrect.lasting_tables --lasting DIR/result-files \
+    --geometry DIR_OF_GEOMETRY/result-files --output OUT   # 001 だけ終わったジョブは --partial を足す
+```
+
+#### 選んだ生成を D・E にも当てる
+
+`submit.sh … e036-d evaluate RUN_ID chosen GENERATION`（E を A と一緒に学習した時は `--trained-in e036-ae` も）は、上の表の 1 つだけを生成する。
+どれを当てるかの決まりは [E036 の登録](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md#c-で選んだ生成を-de-にも当てる)。
+
+- D と E だけが受ける。描かない A と、4 つに入っていない名前は、投入の前に断る。C は `lasting` で 4 つとも作る。
+- `carried` なら、足す前の経路（主と同じ計算）の誤差も `views.json` の `before` に出る。
+- 主の採点（上の `tables`）はこの出力を読まずに止まる。並べるのは [events の採点](../events/README.md#選んだ生成の採点)だけ。
+
+A100 が空かない時は、`python -m src.tasks.mono_scene_fm.selfcorrect.local` が、手元の GPU で 9 視点を先に流す（training queue から）。
+要る物は、サーバーと同じ版の torch（重みがこれに結び付いている）、CUDA 版の nvdiffrast、入力と教師、映像と特徴の版の `manifest.json` と `version.json`、動画、学習の終わった重み、エンコーダ。
+表は出力の `local.md`。
+
+### 5,000 更新ごとの重みの曲線
+
+`submit.sh … e035 curves` は、残してある 10 個の重みを同じ視点で測る。学習はせず、数だけを残す。測る物と判定の決まりは
+[E035.md](../../../../knowledge/research/4891-qwen4-fm/experiments/E035.md#検証の損失が上がった原因の調査) に登録した。
+
+- 重みの更新数と SHA-256 は [e035-curves.json](../configs/e035-curves.json)。どれか 1 つでも無いか違えば、何も測らずに止まる。
+- 始めに、学習の検証と同じ計算をして `metrics.jsonl` の値と比べる（`check.json`）。許す差を超えたら止まる。
+- `views.jsonl` は 1 視点 1 行で、10 個の重みの値が全部入る。1 視点ごとに書くので、途中で止まっても使える。
+
+```bash
+.venv/bin/python -m src.tasks.mono_scene_fm.selfcorrect.curve_tables RUN/result-files OUT \
+    --geometry DIR_OF_GEOMETRY/result-files  # 途中で止まったジョブは --partial を足す
+.venv/bin/python -m src.tasks.mono_scene_fm.selfcorrect.curve_details RUN/result-files DETAILS
+```
+
+`--geometry` を渡すと、最後の重みの生成が「Geometry だけ」の評価と同じかを確かめ、違えば何も書かない。
 
 ## 計時
 

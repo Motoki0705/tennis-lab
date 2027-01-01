@@ -17,7 +17,8 @@
 | [tables.py](tables.py) | 全部の量の表、外した理由、両端の値、ヒストグラム |
 | [scores.py](scores.py) | 採点。1つの視点の予測について、飛行中・接触の近く・接触の前後の球と、打った人の手を測る。数値の定義と定数はここだけにある |
 | [detections.py](detections.py) | 採点。モデルが出した接触と打った人を、イベント表と突き合わせる |
-| [compare.py](compare.py)・[report.py](report.py) | 条件 A〜E を並べ、隣り合う条件の差と区間を出す／それを読む文書にする |
+| [chosen.py](chosen.py) | 採点。C で選んだ生成を当てた時に、並べてよい物と、読む人への注意 |
+| [compare.py](compare.py)・[report.py](report.py) | 条件 A〜E を並べ、[E036 の比べ方](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md#b-の取りやめ)の差と区間を出す／それを読む文書にする |
 
 ## イベント表
 
@@ -166,9 +167,24 @@ python -m src.tasks.mono_scene_fm.events.compare --runs A/result-files B/result-
   [--reference E005 E029 --data data --skeletons … --balls … --weights nets.pt]
 ```
 
-- どの条件かは、評価の `summary.json` から決まる。ある条件だけでも動き、隣がそろった所の差が出る（B−A・C−B・D−C・E−D）。`VERSIONS` などは [selfcorrect の採点](../selfcorrect/README.md#採点と動画)と同じ。
-- 読むのは主の生成（16歩・4歩ごと）だけ。主の指標は、その採点と同じ関数で計算し、評価のジョブが GPU で採点した値と合わなければ止まる。
+- どの条件かは、評価の `summary.json` から決まる。ある条件だけでも動き、両方がそろった差（C−A・D−C・E−D）が出る。出ない差は、理由と一緒に「条件の差」の表に残る。B は学習していないので、B−A と C−B は測れない。`VERSIONS` などは [selfcorrect の採点](../selfcorrect/README.md#採点と動画)と同じ。
+- 読むのは主の生成（16歩・4歩ごと）だけ（[選んだ生成](#選んだ生成の採点)は別の表）。主の指標は、その採点と同じ関数で計算し、評価のジョブが GPU で採点した値と合わなければ止まる。
 - `OUT/compare.md` に、測り方の説明と表がある。`hands.png` は、001 の打球ごとの、球から打った人の手とほかの選手の手までの距離。全部の値は `compare.json`、視点と接触ごとの値は `views.json`、検出の数え方の元は `said.json`。
 - 全条件を、同じ接触・同じ時刻・同じ定数で測る。定数（許容帯・抗力・半径・差分の幅）は[学習の統計で決めた値](../../../../knowledge/research/4891-qwen4-fm/experiments/E036-values.md)で、成績を見て変えない。
 - 検出のしきい値だけは、D・E の学習の後に、条件と種類ごとに 001 の val で決まる。規則は `detections.best_threshold`。006 では選ばない。001 の表は、1クリップ抜きで選んだしきい値での値を先に、全部で選んだ値を参考に出す。
 - 連続値は、視点をクリップの中で平均し、クリップを等しい重みで平均する。検出は、クリップごとに視点を平均した数を足してから割る。
+
+### 選んだ生成の採点
+
+[C で選んだ生成を D・E にも当てる時](../../../../knowledge/research/4891-qwen4-fm/experiments/E036.md#c-で選んだ生成を-de-にも当てる)だけ使う。主の比較を先に、同じ版のコードで作る。
+
+```bash
+python -m src.tasks.mono_scene_fm.selfcorrect.lasting_tables --lasting C_LASTING/result-files --geometry C_GEOMETRY/result-files --output CHOICE
+python -m src.tasks.mono_scene_fm.events.compare --runs A/result-files C_LASTING/result-files D_CHOSEN/result-files E_CHOSEN/result-files \
+  --root VERSIONS --inputs INPUTS --frames FRAMES --events "$TABLE" --chosen CHOICE --main MAIN --output OUT
+```
+
+- どの生成を読むかは、`CHOICE/lasting.json` の採用された 1 つで決まる。採用なしなら止まる。C の評価は、選ぶのに使った物と同じでなければ止まる。
+- `MAIN` は、同じ重みの主の比較（`--chosen` なしの `OUT`）。`compare.md` の始めに、主と選んだ生成の 3 指標を必ず並べる。重み・入力・採点のコードが違えば止まる。
+- 違う生成どうしは並べない。例外は A で、主の生成のまま並べ、表にそう書く。
+- 検出のしきい値は、選んだ生成の出力に同じ規則をもう一度当てて決める。

@@ -92,9 +92,13 @@ elif [[ ${2:-} == e035 ]]; then
     # submit.sh plan|submit e035 train [RUN_ID to go on with] | evaluate RUN_ID | smoke
     # submit.sh plan|submit e035 geometry RUN_ID EVALUATION
     # submit.sh plan|submit e035 halfway RUN_ID UPDATES SHA256 --after RUN_ID
+    # submit.sh plan|submit e035 curves|causes|lasting RUN_ID --after RUN_ID
     # geometry is an evaluation with the projected points and without the drawings. It
     # waits for EVALUATION, that of the same weights with all samplers, and leaves more
-    # of the views to look at in it. halfway takes the weights after fewer updates.
+    # of the views to look at in it. halfway takes the weights after fewer updates, and
+    # curves all that were kept of the training RUN_ID, see selfcorrect/curves.py. causes
+    # asks where the gain of a drawing goes, and lasting tries to keep it, see CAUSES and
+    # LASTING in selfcorrect/score.py.
     [[ $1 =~ ^(plan|submit)$ ]] || exit 2
     if [[ ${3:-} == geometry ]]; then
         [[ $# == 5 && $4 =~ $run_id && $5 =~ $run_id ]] || exit 2
@@ -103,6 +107,9 @@ elif [[ ${2:-} == e035 ]]; then
         [[ $# == 8 && $4 =~ $run_id && $5 =~ ^[1-9][0-9]*$ && $6 =~ ^[0-9a-f]{64}$ &&
            $7 == --after && $8 =~ $run_id ]] || exit 2
         after=(--after "$8")
+    elif [[ ${3:-} =~ ^(curves|causes|lasting)$ ]]; then
+        [[ $# == 6 && $4 =~ $run_id && $5 == --after && $6 =~ $run_id ]] || exit 2
+        after=(--after "$6")
     elif [[ $# == 4 ]]; then
         [[ $3 =~ ^(train|evaluate)$ && $4 =~ $run_id ]] || exit 2
     else
@@ -125,6 +132,15 @@ elif [[ ${2:-} == e035 ]]; then
         halfway) purpose=evaluate; minutes=90; memory=64G
             source_run=$4; source_training=e035-train
             script=e035_run.sh; args=(evaluate e035-selfcorrect "$4" main --at "$5" "$6") ;;
+        curves) purpose=evaluate; minutes=75; memory=64G
+            source_run=$4; source_training=e035-train
+            script=e035_run.sh; args=(curves e035-selfcorrect "$4") ;;
+        causes) purpose=evaluate; minutes=120; memory=64G
+            source_run=$4; source_training=e035-train
+            script=e035_run.sh; args=(evaluate e035-selfcorrect "$4" causes) ;;
+        lasting) purpose=evaluate; minutes=150; memory=64G
+            source_run=$4; source_training=e035-train
+            script=e035_run.sh; args=(evaluate e035-selfcorrect "$4" lasting) ;;
         timing) minutes=90; script=e035_timing.sh; args=(timing) ;;
         windows|film) minutes=20; script=e035_timing.sh; args=("$3") ;;
         vjepab) minutes=180; script=feature_env.sh; args=(all vjepab allmatch) ;;
@@ -137,14 +153,24 @@ elif [[ ${2:-} =~ ^e036-([abde]|ae)$ ]]; then
     #     [--resume RUN_ID [--trained-in e036-ae]]
     # submit.sh plan|submit e036-a|b|d|e evaluate RUN_ID main|all [--trained-in e036-ae]
     #     [--after RUN_ID]
+    # submit.sh plan|submit e036-d|e evaluate RUN_ID chosen GENERATION
+    #     [--trained-in e036-ae] [--after RUN_ID]
     # e036-ae trains A and E in one job. Each has a directory in its outputs. With
     # --trained-in it is evaluated by itself, or goes on alone if the other one broke down.
     # MEMORY is that of the job while it takes the grids. More of it leaves fewer of them
     # on the shared disk and changes nothing else. --after waits in LSF until that run has
     # completed, and never starts if it fails.
+    # GENERATION is the one of LASTING in selfcorrect/score.py that was chosen with E035,
+    # see E036.md. A draws nothing and has none of them.
     [[ $1 =~ ^(plan|submit)$ && $# -ge 4 ]] || exit 2
     options=("${@:5}")
     if [[ $3 == evaluate ]]; then options=("${@:6}"); fi
+    generation=
+    if [[ $3 == evaluate && ${5:-} == chosen ]]; then
+        generation=${6:-}; options=("${@:7}")
+        [[ $2 =~ ^e036-[de]$ && $generation =~ ^steps-(16-draw-every-4-(carried|held-drawn|held-moving)|4-draw-every)$ ]] || {
+            echo "Only D and E take one, and by its name: '$2' '$generation'" >&2; exit 2; }
+    fi
     prior=
     while [[ ${#options[@]} -gt 0 ]]; do
         [[ ${options[0]} == --trained-in || ${options[1]:-} =~ $run_id ]] || exit 2
@@ -162,15 +188,18 @@ elif [[ ${2:-} =~ ^e036-([abde]|ae)$ ]]; then
     [[ $3 == evaluate || -n $prior || ${#trained_in[@]} == 0 ]] || exit 2
     case "$3" in
         train) memory=$4; [[ $memory =~ ^(256|288)G$ ]] || exit 2; training "$2" ;;
-        evaluate) [[ $4 =~ $run_id && ${5:-} =~ ^(main|all)$ && $2 != e036-ae ]] || exit 2
+        evaluate) [[ $4 =~ $run_id && ${5:-} =~ ^(main|all|chosen)$ && $2 != e036-ae ]] || exit 2
             # Nothing is drawn in A, so there are no other intervals to draw at.
             [[ $2 != e036-a || $5 == main ]] || exit 2
             purpose=evaluate; minutes=600; memory=96G
             source_run=$4; source_training="${trained_in[1]:-$2}-train"
-            script=e035_run.sh; args=(evaluate "$2" "$4" "$5" "${trained_in[@]}") ;;
+            if [[ -n $generation ]]; then minutes=90; memory=64G; fi
+            script=e035_run.sh
+            args=(evaluate "$2" "$4" "$5" ${generation:+--generation "$generation"}
+                "${trained_in[@]}") ;;
         *) exit 2 ;;
     esac
-    experiment="$2-$3"
+    experiment="$2-$3${generation:+-chosen}"
 elif [[ ${2:-} == match ]]; then
     # submit.sh plan|submit match people MATCH undecided-split
     # submit.sh plan|submit match drawn MATCH MODEL [undecided-split]
