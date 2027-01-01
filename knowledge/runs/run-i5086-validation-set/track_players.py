@@ -122,6 +122,21 @@ def best(ids: np.ndarray, dwell: np.ndarray, scores: np.ndarray, config: Linking
     return enough[np.lexsort((ids[enough], -scores[enough]))[: config.max_candidates]]
 
 
+def camera_tracks(ids: np.ndarray, boxes: np.ndarray, origins: np.ndarray, frames: list[DetectionFeatures], view: View) -> CameraTracks:
+    """連結と選別に渡す軌跡。足元はレンズの歪みを除いた位置、外観は元の枠から標本した特徴。"""
+    observed = origins >= 0
+    vectors = np.concatenate([frame.embeddings for frame in frames])
+    usable = np.concatenate([frame.appearance_valid for frame in frames])
+    place = np.full(int(max((int(frame.rows.max()) for frame in frames if len(frame.rows)), default=-1)) + 2, -1)
+    place[np.concatenate([frame.rows for frame in frames])] = np.arange(len(vectors))
+    appearance = []
+    for row, sample in enumerate(sample_tracks(boxes, observed, SIZE, CropSamplingConfig())):
+        rows = place[origins[row, sample.frames]]
+        kept = usable[rows]
+        appearance.append(TrackAppearance(sample.frames[kept], vectors[rows[kept]] if kept.any() else np.empty((0, 0), np.float32)))
+    return CameraTracks(view.camera, SIZE, ids, without_lens(boxes, observed, view), observed, tuple(appearance))
+
+
 def select(ids: np.ndarray, boxes: np.ndarray, origins: np.ndarray, frames: list[DetectionFeatures], view: View, fps: float,
            config: LinkingConfig = LINKING) -> dict[str, np.ndarray]:  # fmt: skip
     """選び方ごとの採用マスク [P,T] と、連結後の軌跡の元の行 group [G,T]。数え方は run-i2634 の selection.py と同じ。"""
@@ -139,16 +154,7 @@ def select(ids: np.ndarray, boxes: np.ndarray, origins: np.ndarray, frames: list
     for name, chosen in (("image_2d", best(ids, dwell, scores, config, count)), ("court_raw_dwell", best(ids, stay, stay.astype(float), config, count))):
         masks[name] = np.zeros_like(observed)
         masks[name][chosen] = observed[chosen]
-    vectors = np.concatenate([frame.embeddings for frame in frames])
-    usable = np.concatenate([frame.appearance_valid for frame in frames])
-    place = np.full(int(max((int(frame.rows.max()) for frame in frames if len(frame.rows)), default=-1)) + 2, -1)
-    place[np.concatenate([frame.rows for frame in frames])] = np.arange(len(vectors))
-    appearance = []
-    for row, sample in enumerate(sample_tracks(boxes, observed, SIZE, CropSamplingConfig())):
-        rows = place[origins[row, sample.frames]]
-        kept = usable[rows]
-        appearance.append(TrackAppearance(sample.frames[kept], vectors[rows[kept]] if kept.any() else np.empty((0, 0), np.float32)))
-    tracks = CameraTracks(view.camera, SIZE, ids, flat, observed, tuple(appearance))
+    tracks = camera_tracks(ids, boxes, origins, frames, view)
     masks["court_standard"], diagnostic = select_linked_candidates(tracks, fps, config, FootpointConfig())
     return {**masks, "group": linked_timeline(tracks, diagnostic)[1]}
 

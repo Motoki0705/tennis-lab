@@ -56,7 +56,21 @@ Issue本文に、採点の前（2027-01-01）に書いた。
 | RF-DETR-L | 94.09 → 94.04 | 14.0 ms |
 | DINO（Swin-L） | 97.57 → 97.61 | 150.7 ms |
 
-時間は、ほかのGPU処理と同時に動かしたときの値を含むので、速さの比較には使わない。姿勢とCLIP-ReIDの特徴は、#964 が保存したFP32の特徴と3映像で比べた（[check_features.py](check_features.py)）。関節の位置の差は95%点で0.03画素以内、特徴のコサイン類似度は下位0.1%でも0.9999を上回る。CHECK_RESULT
+時間は、ほかのGPU処理と同時に動かしたときの値を含むので、速さの比較には使わない。姿勢とCLIP-ReIDの特徴は、#964 が保存したFP32の特徴と3映像で比べた（[check_features.py](check_features.py)）。関節の位置の差は95%点で0.03画素以内、特徴のコサイン類似度は下位0.1%でも0.9999を上回る。この特徴で4つの追跡方式を動かすと、8,464の検出のうち、軌跡の分かれ方が変わったのは BoT-SORT＋Pose で7、Deep OC-SORT＋Pose で3、StrongSORT++の2条件で0だった。
+
+## 結果の要点
+
+全ての値は [results/tables.md](results/tables.md)、条件どうしの差の区間は [results/differences.md](results/differences.md)。
+
+- **ボール**　奥側の検出率は TrackNet V2 14.3%、WASB 26.2%、TOTNet 34.2%。奥の見逃しの57–78%は、0.25秒を超えて続く区間にある。外れた予測は、WASBでは隣のコートなど別の球が多く（48例中33例）、TOTNetでは画面の同じ場所に出続けるものが多い（[results/wrong_outputs.json](results/wrong_outputs.json)）。
+- **選手検出**　奥側は90.3–97.7%。選手どうしが重なる場面では、どのモデルも75–87%に下がる。
+- **選手Tracking**　IDF1は StrongSORT++ の2条件が約93%で、ほかの2方式より約9ポイント高い。連結後は差が1.7–3.0ポイントに縮まる。姿勢を加えた効果は見られない（−0.03ポイント、区間 −0.66–+0.50）。前回の4クリップで見えた2.5ポイントの向上は再現しなかった。
+- **選手抽出**　画像上の選別からコート内の滞在時間に替えると、非選手の誤採用が160,245件から20件に減り、再現率も2.7ポイント上がる。軌跡の連結を加えると、再現率は1.2ポイント下がる（前回は1.0ポイント上がっていた）。
+- **連結で下がる理由**　連結の規則は、先に軌跡を足元の跳び（0.25秒の窓で3 m）で切る。選手の軌跡を切った187か所のうち167か所は、前後とも同じ選手だった。カメラが低いので、奥のベースラインでは足元の縦1画素のずれが0.30–0.38 mに当たり、ネットやほかの選手で足が隠れるだけで大きな跳びになる。切れた断片が滞在率25%に届かないと、選手が落ちる（[selection_losses.py](selection_losses.py)）。
+
+`selection_losses.json` の合計（16,476）が `failures.json` の「選別で外れた」（16,435）より少し多いのは、後者が、連結した組ごとに1コマ1枠へまとめた後で数えるため。
+
+`wrong_outputs.py` と `missed_players.py` は、目視に使った画像も書き出す。画像には人が写るので、ここには置かない。
 
 ## 再現
 
@@ -78,6 +92,10 @@ bash $old/people.sh $MATCHES $ROOT $OLD_OUT ../i5086-validation-set/people 'yolo
 .venv/bin/python $run/score_detection.py people --players $OUT/player_truth --people $OUT/people --output $run/results/people.json
 .venv/bin/python $run/score_tracking.py --players $OUT/player_truth --tracks $OUT/tracks --output $run/results/tracking.json
 .venv/bin/python $run/failures.py --matches $MATCHES --reconstruction $E028 --players $OUT/player_truth --people $OUT/people --tracks $OUT/tracks --output $run/results/failures.json
+.venv/bin/python $run/selection_losses.py --matches $MATCHES --reconstruction $E028 --players $OUT/player_truth --features $OUT/features --tracks $OUT/tracks --output $run/results/selection_losses.json
+.venv/bin/python $run/missed_players.py --matches $MATCHES --players $OUT/player_truth --people $OUT/people --output $run/results/missed_players.json --sheet $OUT/missed_players.jpg
+.venv/bin/python $run/wrong_outputs.py --matches $MATCHES --imported $IMPORT --reconstruction $E028 --ball $OUT/predictions/matches --output $OUT/wrong_outputs
+.venv/bin/python $run/differences.py --results $run/results
 .venv/bin/python $run/cameras.py --matches $MATCHES --reconstruction $E028 --output $run/results/cameras.json
 .venv/bin/python $run/result_tables.py --results $run/results > $run/results/tables.md
 .venv/bin/python $run/result_figures.py --results $run/results

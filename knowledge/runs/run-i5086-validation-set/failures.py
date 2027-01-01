@@ -25,6 +25,7 @@ from src.tasks.person_tracking.court_linking import exclusive_region
 
 STAGES = ("kept", "undetected", "untracked", "rejected")
 OVERLAP = 0.10
+LISTED = 15  # ID が変わらない途切れは、このコマ数以上だけを一覧に残す
 
 
 def padded(offsets: np.ndarray, boxes: np.ndarray, scores: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -64,6 +65,13 @@ def changes(partner: np.ndarray, scored: np.ndarray, seen: np.ndarray, overlap: 
     return result
 
 
+def origin(partner: np.ndarray, player: int, last: int, frame: int) -> str:
+    """変わった後の ID が、それまでに誰のものだったか（other 別の選手 / own 本人の以前の ID / fresh 新しい ID）。"""
+    track = partner[player, frame]
+    before = partner[:, : last + 1] == track
+    return "other" if np.delete(before, player, 0).any() else "own" if before[player].any() else "fresh"
+
+
 def clip_failures(args: argparse.Namespace, row: dict) -> dict[str, Any]:
     with np.load(args.players / f"{row['clip'].replace('/', '+')}.npz") as file:
         boxes, full, gap, near = (file[name] for name in ("boxes", "full", "gap", "near"))
@@ -97,6 +105,8 @@ def clip_failures(args: argparse.Namespace, row: dict) -> dict[str, Any]:
         overlap = shares(truth, here)
         for player in range(len(truth)):
             for case in changes(partner[player], scored[player], seen[player], overlap[player]):
+                if case["id_changed"]:
+                    case["new_id"] = origin(partner, player, case["last_frame"], case["next_frame"])
                 cases.append({"video": name, "setup": row["setup"], "player": player, "side": "near" if near[player, index] else "far", **case})
     return {"counts": counts, "cases": cases}
 
@@ -120,7 +130,12 @@ def main() -> None:
     result = {"stages": {"all": total([part["counts"] for part in parts]),
                          **{setup: total([part["counts"] for part, row in zip(parts, clips, strict=True) if row["setup"] == setup]) for setup in setups}},
               "id_changes": summary([case for case in cases if case["id_changed"]]), "breaks": summary([case for case in cases if case["scored_between"]]), "cases": cases}  # fmt: skip
-    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    breaks = [case["scored_between"] for case in cases if case["scored_between"]]
+    result["id_changes"] |= {f"new_id_{kind}": sum(case.get("new_id") == kind for case in cases) for kind in ("other", "own", "fresh")}
+    result["breaks"] |= {"median_frames": float(np.median(breaks)), "p90_frames": float(np.percentile(breaks, 90)), "max_frames": max(breaks), "frames": sum(breaks),
+                         "detector_missed_frames": sum(case["detector_missed"] for case in cases if case["scored_between"])}  # fmt: skip
+    result["cases"] = [case for case in cases if case["id_changed"] or case["scored_between"] >= LISTED]  # 集計は全件、一覧は長いものだけ
+    args.output.write_text(json.dumps(result, ensure_ascii=False))
     print(json.dumps({key: value for key, value in result.items() if key != "cases"}, ensure_ascii=False, indent=1))
 
 

@@ -15,9 +15,11 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from ball_review import candidate, numbers  # noqa: E402
 from ball_truth import nearest_filled  # noqa: E402
-from failures import changes, padded, shares  # noqa: E402
+from failures import changes, origin, padded, shares  # noqa: E402
 from player_truth import EDGE, View, gaps  # noqa: E402
+from score_detection import filled  # noqa: E402
 from score_tracking import grouped, identity_counts, match  # noqa: E402
+from selection_losses import jumps  # noqa: E402
 from summaries import draws, f1, ratio, report  # noqa: E402
 from track_players import without_lens  # noqa: E402
 
@@ -117,3 +119,21 @@ def test_padded_detections_and_overlap_share() -> None:
     assert boxes[0, 2].tolist() == [8, 9, 10, 11]
     pair = np.array([[[0, 0, 10, 10]], [[5, 0, 25, 10]]], float)
     assert shares(pair, np.ones((2, 1), bool))[:, 0].tolist() == [0.5, 0.25]
+
+
+def test_groups_without_truth_are_left_out() -> None:
+    counts = [{"all_hit": 1, "all_total": 2, "far_200_hit": 0, "far_200_total": 0}, {"all_hit": 0, "all_total": 3, "far_200_hit": 0, "far_200_total": 0}]
+    assert filled(counts, "_total") == ["all"]
+
+
+def test_the_origin_of_a_changed_identity() -> None:
+    partner = np.array([[1, 1, 2, 2, 1, 3], [2, 2, 1, -1, -1, -1]])
+    assert origin(partner, 0, 1, 2) == "other"
+    assert origin(partner[:1], 0, 3, 4) == "own"
+    assert origin(partner, 0, 4, 5) == "fresh"
+
+
+def test_cuts_are_split_by_the_player_on_both_sides() -> None:
+    partner = np.array([[0] * 20 + [0] * 20 + [-1] * 20, [-1] * 40 + [0] * 20])
+    fragments = [{"row": 0, "start": 0, "end": 20}, {"row": 0, "start": 20, "end": 40}, {"row": 0, "start": 40, "end": 60}, {"row": 1, "start": 0, "end": 9}, {"row": 1, "start": 9, "end": 60}]
+    assert jumps(fragments, partner, 59.94) == {"cut_same_player": 1, "cut_other_player": 1, "cut_unknown": 0}

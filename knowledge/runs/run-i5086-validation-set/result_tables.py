@@ -35,7 +35,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, required=True)
     args = parser.parse_args()
-    ball, people, tracking = (json.loads((args.results / f"{name}.json").read_text()) for name in ("ball", "people", "tracking"))
+    ball, people, tracking, failures, losses = (json.loads((args.results / f"{name}.json").read_text()) for name in ("ball", "people", "tracking", "failures", "selection_losses"))
     print("かっこ内は、設置の中でクリップを選び直したブートストラップの95%区間。単位は%（件数・回数を除く）。")
 
     main_ball = {model: ball["models"][f"{model} every1 6px"] for model in BALL}
@@ -100,6 +100,22 @@ def main() -> None:
     table("コート校正と選手抽出", ["選手の選び方", "適合率", "再現率", "採用した選手枠", "誤採用した非選手枠", "判定しない採用枠"], rows)
     for key, label in (("precision", "適合率"), ("recall", "再現率")):
         table(f"選手抽出・設置別（{label}）", ["選手の選び方", *SETUPS], [[name, *setups(conditions[f"select {choice}"]["rates"][key], 2)] for choice, name in CHOICES.items()])
+
+    stages, sides = failures["stages"], ("near", "far")
+    names = {"kept": "採用された", "undetected": "検出がない", "untracked": "追跡されない", "rejected": "選別で外れた"}
+    table("選手の枠が失われた段階（StrongSORT++＋Pose、コート内の滞在時間＋軌跡の連結）", ["段階", "手前側", "奥側", *SETUPS],
+          [[label, *(f"{stages['all'][f'{key}_{side}']:,}" for side in sides), *(f"{sum(stages[setup][f'{key}_{side}'] for side in sides):,}" for setup in SETUPS)] for key, label in names.items()])  # fmt: skip
+    names = {"short_track": "軌跡の全体が25%に届かない", "after_jump": "足元の跳びで切られ、断片が25%に届かない", "after_gap": "1秒超の空きで切られ、断片が25%に届かない",
+             "ambiguous": "つなぐ相手が曖昧な1秒未満の断片", "cap": "7番目以降"}  # fmt: skip
+    table("選別で外れた枠の理由", ["理由", "手前側", "奥側", *SETUPS],
+          [[label, *(f"{losses['all'][f'{key}_{side}']:,}" for side in sides), *(f"{sum(losses[setup][f'{key}_{side}'] for side in sides):,}" for setup in SETUPS)] for key, label in names.items()])  # fmt: skip
+    cut = losses["all"]
+    print(f"\n足元の跳びで切った箇所（選手の軌跡）: 前後が同じ選手 {cut['cut_same_player']}、違う選手 {cut['cut_other_player']}、片側の選手が分からない {cut['cut_unknown']}。")
+    change, lost = failures["id_changes"], failures["breaks"]
+    print(f"ID の変化 {change['cases']} 回: 奥側 {change['far']}、ほかの選手と重なる {change['players_overlap']}、検出漏れを伴う {change['with_detector_miss']}。"
+          f"変わった先は、別の選手の ID {change['new_id_other']}、本人の以前の ID {change['new_id_own']}、新しい ID {change['new_id_fresh']}。")  # fmt: skip
+    print(f"途切れ {lost['cases']:,} 回（計 {lost['frames']:,} コマ、中央値 {lost['median_frames']:g} コマ、最長 {lost['max_frames']} コマ）: 奥側 {lost['far']}、検出漏れを伴う {lost['with_detector_miss']}、"
+          f"大半が検出漏れ {lost['mostly_detector_miss']}、検出漏れのコマ {lost['detector_missed_frames']:,}。")  # fmt: skip
 
 
 if __name__ == "__main__":
