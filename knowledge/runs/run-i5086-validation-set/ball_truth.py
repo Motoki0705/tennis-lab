@@ -90,7 +90,7 @@ def labels(matches: Path, imported: Path, reconstruction: Path, row: dict) -> di
     return result
 
 
-def final_truth(matches: Path, imported: Path, reconstruction: Path, row: dict, supplement: dict[tuple[str, str], list[dict]]) -> dict[str, BallVideo]:
+def final_truth(matches: Path, imported: Path, reconstruction: Path, row: dict, supplement: dict[str, dict[str, list[list[float]]]]) -> dict[str, BallVideo]:
     """採点に使う正解。見えている球は、注釈の observed と、目視で補った点。
 
     画面の外は、注釈の out_of_frame と、ポイント中で 3D の球の投影が画面の外にあるコマ。それ以外は採点しない。
@@ -101,11 +101,10 @@ def final_truth(matches: Path, imported: Path, reconstruction: Path, row: dict, 
         xy = np.full_like(found.xy, np.nan)
         seen = np.isin(found.state, list(VISIBLE))
         state[seen], xy[seen] = "visible", found.xy[seen]
-        for item in supplement.get((row["clip"], camera), []):
-            if seen[item["frame"]]:
-                raise ValueError(f"{row['clip']}/{camera} frame {item['frame']}: the supplement would replace a label")
-            if item["decision"] == "visible":
-                state[item["frame"]], xy[item["frame"]] = "visible", item["xy"]
+        for frame, *place in supplement.get(row["clip"], {}).get(camera, []):
+            if seen[int(frame)]:
+                raise ValueError(f"{row['clip']}/{camera} frame {frame}: the supplement would replace a label")
+            state[int(frame)], xy[int(frame)] = "visible", place
         known = np.isfinite(found.expected[:, 0])
         inside = (found.expected >= 0).all(1) & (found.expected < (1920, 1080)).all(1)
         away = np.isin(found.state, list(OUTSIDE)) | (known & ~inside & ~np.isin(found.state, list(IDLE)))
@@ -114,8 +113,6 @@ def final_truth(matches: Path, imported: Path, reconstruction: Path, row: dict, 
     return result
 
 
-def read_supplement(path: Path) -> dict[tuple[str, str], list[dict]]:
-    result: dict[tuple[str, str], list[dict]] = {}
-    for item in json.loads(path.read_text()):
-        result.setdefault((item["clip"], item["camera"]), []).append(item)
-    return result
+def read_supplement(path: Path) -> dict[str, dict[str, list[list[float]]]]:
+    """クリップとカメラごとの、目視で補った球 [コマ, x, y]。"""
+    return json.loads(path.read_text())["points"]

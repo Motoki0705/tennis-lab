@@ -213,6 +213,7 @@ def collect(args: argparse.Namespace) -> None:
             known[item["clip"], item["camera"]][item["frame"]] = np.array(item["xy"])
     control: Counter[str] = Counter()
     errors, rows = [], []
+    points_kept: dict[str, dict[str, list[list[float]]]] = {}
     for item in items:
         points = known[item["clip"], item["camera"]]
         if item["kind"] in ("shown", "empty"):
@@ -225,12 +226,16 @@ def collect(args: argparse.Namespace) -> None:
             error = path_error(item["frame"], points)
             if error is not None and error > max(PATH_LIMIT, item["half"] / 2.5):
                 decision, item["xy"] = "off_path", None
-        rows.append({"clip": item["clip"], "camera": item["camera"], "frame": item["frame"], "state": item["kind"], "decision": decision,
-                     "xy": item["xy"] and [round(value, 1) for value in item["xy"]]})  # fmt: skip
-    args.supplement.write_text("[\n" + ",\n".join(json.dumps(row) for row in rows) + "\n]\n")
+        rows.append((item["kind"], decision))
+        if item["xy"]:
+            points_kept.setdefault(item["clip"], {}).setdefault(item["camera"], []).append([item["frame"], *(round(value, 1) for value in item["xy"])])
+    counts = {state: dict(Counter(decision for kind, decision in rows if kind == state)) for state in sorted({kind for kind, _ in rows})}
+    record = {"reviewed": counts, "control_tiles": dict(control), "control_error_px_median_p95": np.percentile(errors, [50, 95]).round(2).tolist()}
+    lines = [f' "{clip}": {{' + ", ".join(f'"{camera}": {json.dumps(sorted(found))}' for camera, found in sorted(cameras.items())) + "}" for clip, cameras in sorted(points_kept.items())]
+    args.supplement.write_text('{"review": ' + json.dumps(record, ensure_ascii=False) + ',\n"points": {\n' + ",\n".join(lines) + "\n}}\n")
     print("混ぜたコマ:", dict(control), "位置の差 px 中央/95%", np.percentile(errors, [50, 95]).round(2))
-    for state, count in sorted(Counter((row["state"], row["decision"]) for row in rows).items()):
-        print(*state, count)
+    for state, count in counts.items():
+        print(state, count)
 
 
 def main() -> None:
