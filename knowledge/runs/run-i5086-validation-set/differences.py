@@ -18,6 +18,9 @@ PAIRS: dict[str, tuple[str, str, str, Rate]] = {
     "Deep OC-SORT＋Pose → StrongSORT++＋Pose（連結後IDF1）": ("tracking", "deep_ocsort_pose linked", "strongsort_pp_pose linked", IDF1),
     "画像上の選別 → コート内の滞在時間（再現率）": ("tracking", "select image_2d", "select court_raw_dwell", ratio("kept", "players")),
     "コート内の滞在時間 → 連結を加える（再現率）": ("tracking", "select court_raw_dwell", "select court_standard", ratio("kept", "players")),
+    "連結から、跳びで切る処理を除く（再現率）": ("tracking", "select court_standard", "select no_jump_cut", ratio("kept", "players")),
+    "コート内の滞在時間 → 跳びで切らない連結（再現率）": ("tracking", "select court_raw_dwell", "select no_jump_cut", ratio("kept", "players")),
+    "連結から、つなぐ処理を除く（再現率）": ("tracking", "select court_standard", "select no_links", ratio("kept", "players")),
     "YOLOv8x 640 → 1280（奥側の検出率）": ("people", "yolov8x-640", "yolov8x-1280", ratio("far_hit", "far_total")),
     "YOLOv8x 1280 → DINO（奥側の検出率）": ("people", "yolov8x-1280", "dino-swinl", ratio("far_hit", "far_total")),
     "YOLOv8x 1280 → DINO（重なる場面の検出率）": ("people", "yolov8x-1280", "dino-swinl", ratio("overlap_hit", "overlap_total")),
@@ -35,6 +38,8 @@ def main() -> None:
     clips = json.loads(args.manifest.read_text())["clips"]
     weights = draws([row["setup"] for row in clips])
     sources = {name: json.loads((args.results / f"{name}.json").read_text())["clips"] for name in ("ball", "people", "tracking")}
+    for clip, variants in json.loads((args.results / "selection_losses.json").read_text())["clips"].items():
+        sources["tracking"][clip] |= variants
     lines = ["| 比べた条件 | 差（ポイント） | 95%区間 |", "|---|---:|---:|"]
     for label, (source, before, after, rate) in PAIRS.items():
         values = []

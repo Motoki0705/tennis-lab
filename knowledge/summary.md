@@ -72,11 +72,11 @@
 ## 人物（player_detection・person_tracking・player_association）
 
 - **現行**: 2D検出はCOCO事前学習のDINO（personクラス、全画面、閾値.30）で全人物の候補を出し、選手かどうかはコート座標での滞在で判定します（#964のユーザー判断）。追跡はStrongSORT++＋pose/CLIPで、重複boxの統合は既定でoffです（[run 11](nodes/person_tracking/000013-run-i964-default-merge-r11-20260930.md)）。camera間の対応は、box下端の足元距離とCLIP-ReIDの外観をMILPで統合し、無ラベルclipで再較正した候補Aを既定にしました（[run 14](nodes/player_association/000005-run-i964-recalibration-fit-r14-20261001.md)、[run 16](nodes/player_association/000006-run-i964-unseen-r16-20261001.md)）。
-- **選手選別**　全試合形式でダブルス幅・滞在25%を既定にしました。meiji_4cam全69件の再生で、3D選手フレームは13,218件増え、停止は14→11件。32クリップ（ダブルスを含む）では、非選手の誤採用は1枠、選手の再現率は94.03%。連結は足元の跳びで同じ選手の軌跡を切り、連結なしより再現率が1.17ポイント低い。[選別の比較](nodes/person_tracking/000014-run-i2440-player-selection.md)・[32クリップの評価](nodes/ball_detection/000103-run-i5086-validation-set.md)
+- **選手選別**　全試合形式でダブルス幅・滞在25%を既定にしました。meiji_4cam全69件の再生で、3D選手フレームは13,218件増え、停止は14→11件。32クリップ（ダブルスを含む。正解は3Dの身体の投影）では、誤採用は1枠、再現率は94.03%。足元の跳びで切る処理を止めると95.83%（誤採用165枠）。[選別の比較](nodes/person_tracking/000014-run-i2440-player-selection.md)・[32クリップの評価](nodes/ball_detection/000103-run-i5086-validation-set.md)
 - **根拠と限界**: 追跡方式は指標ごとに優位が入れ替わり、一律の勝者はありません（[run 10](nodes/person_tracking/000012-run-i964-tracker-hybrids-r10-20260930.md)）。予約した未見3clipの一回採点はpair F1 .720（3clip中2clipで決定）で、side欠測のclipも母数に残しています。AFLinkの重みは、利用条件が一次資料で未確認のまま使っています（[LICENSES.md](../LICENSES.md)）。
 - **同一追跡での選手選別**　Meiji 3cam予約3本で、画像2Dからシングルス幅のコート座標選別へ替えると選手precision 63.25→100%、group IDF1 74.98→99.71%。全件pair F1は77.35→99.43%で、対応が成立した共通2本では99.42→99.30%でした。選手観測でコート向きを決める4cam 69本では、画像2Dは全件が向き判定で停止し、シングルス幅の標準選別は55本で三角測量まで完了しました。 [固定入力の比較](nodes/person_tracking/000015-run-i2634-player-selection-ablation.md)
 - **検出・統合姿勢の置換候補**　速度はRF-DETR-L PT16/TRT16、精度と速度はECDet-L/X O365 PT16、高Recallのオフライン候補はCo-DINO Swin-L PT16です。ECPoseは欠測込みOKSが低下し、時系列2モデルの標準設定は精度・速度のParetoで劣後しました。実BBoxで2D姿勢・選手ID・3D品質を確認します。 [Co-DINO](nodes/player_detection/000012-run-meiji-codetr-dinov3-detection.md) · [時系列と単フレームの比較](nodes/player_detection/000013-run-meiji-temporal-detr-detection.md)
-- **次の実験**: clip_000の全pipelineでの品質確認と、連結の切断条件（0.25秒で3 m）の見直し。#937で学習した選手検出器は、明示的なcheckpoint指定のときだけ使います。
+- **次の実験**: clip_000の全pipelineでの品質確認と、足元の跳びで軌跡を切る条件の見直し。#937で学習した選手検出器は、明示的なcheckpoint指定のときだけ使います。
 - **後続の方針**　既存経路での再構成は #2460 のパイロットまでとし、#2445 の3D軌跡による選手選別は新経路の #2470 に統合します。[担当親の方針](https://github.com/Motoki0705/tennis-lab/issues/1739#issuecomment-7184189944)
 
 ## コートside（court_side）

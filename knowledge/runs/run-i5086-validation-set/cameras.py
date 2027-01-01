@@ -1,4 +1,5 @@
-"""検証セットのカメラ条件（高さ、ベースラインからの距離、水平画角）と、球が高さ 1 m にあるときの見かけの直径。設置とカメラごとの範囲を出す。"""
+"""検証セットのカメラ条件（高さ、ベースラインからの距離、水平画角）と、球が高さ 1 m にあるときの見かけの直径、
+ベースラインの足元が縦に 1 画素ずれたときのコート上の距離（中央、コート幅の中の最小と最大）。設置とカメラごとの範囲を出す。"""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import numpy as np
 from ball_truth import BALL_DIAMETER_M
 from player_truth import View, sources
 
-BASE = 11.885
+BASE, HALF_WIDTH = 11.885, 5.485  # ベースラインと、ダブルスのコートの半分の幅（m）
 WIDTH, HEIGHT, INPUT = 1920, 1080, 512
 
 
@@ -35,6 +36,10 @@ def condition(view: View) -> dict[str, float]:
         across = view.camera.rotation[0] * BALL_DIAMETER_M / 2
         edges = view.filmed(np.stack([ball - across, ball + across])[None], np.array([0]))[0]
         result[f"{name}_ball_px_at_512"] = np.linalg.norm(edges[1] - edges[0]) * INPUT / WIDTH
+        across_court = np.stack([np.linspace(-HALF_WIDTH, HALF_WIDTH, 21), np.full(21, y * facing), np.zeros(21)], 1)
+        pixels = view.camera.project(across_court)[0]
+        metres = np.linalg.norm(view.camera.backproject_to_plane(pixels + [0, 1])[0][:, :2] - across_court[:, :2], axis=1)
+        result |= {f"{name}_baseline_m_per_px": metres[10], f"{name}_baseline_m_per_px_least": metres.min(), f"{name}_baseline_m_per_px_most": metres.max()}
     return {name: float(value) for name, value in result.items()}
 
 

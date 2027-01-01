@@ -136,4 +136,6 @@ def test_the_origin_of_a_changed_identity() -> None:
 def test_cuts_are_split_by_the_player_on_both_sides() -> None:
     partner = np.array([[0] * 20 + [0] * 20 + [-1] * 20, [-1] * 40 + [0] * 20])
     fragments = [{"row": 0, "start": 0, "end": 20}, {"row": 0, "start": 20, "end": 40}, {"row": 0, "start": 40, "end": 60}, {"row": 1, "start": 0, "end": 9}, {"row": 1, "start": 9, "end": 60}]
-    assert jumps(fragments, partner, 59.94) == {"cut_same_player": 1, "cut_other_player": 1, "cut_unknown": 0}
+    counts, same = jumps(fragments, partner, 59.94)
+    assert counts == {"cut_same_player": 1, "cut_other_player": 1, "cut_unknown": 0}
+    assert same == [(0, 0, 20)]
