@@ -20,14 +20,17 @@ def test_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "sys.argv",
         f"speed {tmp_path}/grid.safetensors --steps {tmp_path}/steps.safetensors "
-        f"--output {output} --device cpu --lossless {name}".split(),
+        f"--output {output} --device cpu --lossy Q1 Qf --lossless {name}".split(),
     )
     speed.main()
     found = json.loads(output.read_text())
-    assert found["bf16_bytes"] == 2 * 4 * 8 * 768 * 2 and len(found["lossy"]) == 16
+    assert found["bf16_bytes"] == 2 * 4 * 8 * 768 * 2 and list(found["lossy"]) == [
+        "Q1",
+        "Qf",
+    ]
     rows = [x for row in found["lossy"].values() for x in row.values()]
     rows += found["lossless"][name].values()
-    assert len(rows) == 2 * 16 + 1 + len(speed.THREADS) + 1
+    assert len(rows) == 2 * 2 + 1 + len(speed.THREADS) + 1
     for row in rows:
         middle = sorted(row["seconds"])[1]
         assert len(row["seconds"]) == 3

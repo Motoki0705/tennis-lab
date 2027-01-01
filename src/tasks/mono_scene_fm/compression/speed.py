@@ -1,7 +1,7 @@
 """How fast the schemes of E037 are on one device, from bytes in RAM to BF16 on the device.
 
 python -m src.tasks.mono_scene_fm.compression.speed GRID --steps STEPS --output FILE \
-    --device cuda --lossless QL-zstd1-bytes-channel
+    --device cuda --lossy Q1 Q2 --lossless QL-zstd1-bytes-channel
 
 The CPU unpacks the lossless ones with some threads, and the device joins their bytes.
 Every number is a median of ``REPEATS`` after one that does not count. On a GPU the grid is
@@ -63,10 +63,11 @@ def apart(found: Tensor, expected: Tensor) -> Row:
     )
 
 
-def lossy(grid: Tensor, steps: Tensor, device: torch.device) -> Row:
+def lossy(grid: Tensor, steps: Tensor, names: list[str], device: torch.device) -> Row:
     found: Row = {}
-    there = grid.to(device)
-    for name, scheme in schemes(steps).items():
+    there, known = grid.to(device), schemes(steps)
+    for name in names:
+        scheme = known[name]
         encode = partial(scheme.encode, there)
         row: Row = dict(encode=timed(encode, grid.nbytes, device))
         parts = scheme.encode(grid)
@@ -111,6 +112,7 @@ def main() -> None:
     parser.add_argument("--steps", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--device", type=torch.device, required=True)
+    parser.add_argument("--lossy", nargs="+", default=[])
     parser.add_argument("--lossless", nargs="+", choices=sorted(orders()), default=[])
     args = parser.parse_args()
     device: torch.device = args.device
@@ -122,7 +124,7 @@ def main() -> None:
         device=torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu",
         versions=dict(torch=torch.__version__, pyarrow=pa.__version__),
         torch_threads=torch.get_num_threads(),
-        lossy=lossy(grid, load_file(args.steps)["steps"], device),
+        lossy=lossy(grid, load_file(args.steps)["steps"], args.lossy, device),
         lossless=lossless(grid, args.lossless, device),
     )
     if device.type == "cuda":
