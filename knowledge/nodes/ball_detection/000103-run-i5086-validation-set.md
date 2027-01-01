@@ -45,7 +45,7 @@ artifacts:
   manifest: knowledge/runs/run-i5086-validation-set/validation_set.json
   output_dir: /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/issue-5086-2d-limits/ball_detection/evaluate/i5086-validation-set
 repro:
-  commit: 570e08bf311c14f6eead86f1bfb948ec9c9365b4
+  commit: bba2002f5dceff15e5c0ce1ecd99cc26afef2d38
   branch: research/5086-validation-set
   command: knowledge/runs/run-i5086-validation-set/README.md の「再現」
 parents: []
