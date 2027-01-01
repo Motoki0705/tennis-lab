@@ -1,6 +1,6 @@
 # E037 の値: 短い学習の比較（Q1）
 
-2027-01-01 21:29〜23:55。読み方は [E037](E037.md#短い学習1-月-1-日-21-時台から-23-時台)。この下の表は次の命令が出した物で、手で直していない。`RESULTS` は run `20270101T122902Z-7f2e` の `result-files`（`summary.json` の SHA-256 は `c8602bc32970c7c21a3a8ee94546a4dd9006d40bce007bd91849be6d6d6c05ad`）。
+2027-01-01 21:29〜23:55。読み方は [E037](E037.md#短い学習1-月-1-日-21-時台から-23-時台)。この下の表は次の命令が出した物で、手で直していない。`RESULTS` は run `20270101T122902Z-7f2e` の `result-files`（`summary.json` の SHA-256 は `c8602bc32970c7c21a3a8ee94546a4dd9006d40bce007bd91849be6d6d6c05ad`）。「旧 C の記録との照合」のうち、差の中央値と、同じ数え方の (c)−(a) は、結果の後に足した参考（`18856cc82`）。合否には使っていない。
 
 ```bash
 python -m src.tasks.mono_scene_fm.compression.short_tables RESULTS --output DIRECTORY

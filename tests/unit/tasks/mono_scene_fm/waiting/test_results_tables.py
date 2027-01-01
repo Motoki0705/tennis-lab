@@ -48,6 +48,7 @@ HOURS: dict[str, Any] = dict(
     codes_then_bf16=22.0,
     saved=dict(codes=0.25, codes_then_bf16=-0.1),
     heaviest=2.123,
+    last_stage=dict(bf16=8.0, Q1=7.0),
 )
 WINDOW = dict(
     compute_seconds=0.3,
@@ -93,10 +94,11 @@ def test_what_the_threads_did_adds_up_to_the_whole():
 
 def test_hours_say_what_is_saved_and_what_is_lost():
     hours = dict(light=HOURS, middle=HOURS, heavy=HOURS | dict(heaviest=None))
-    bf16, codes, back, limit = hours_rows(hours)
+    bf16, codes, back, limit, last = hours_rows(hours, "Q1")
     assert bf16[1:] == ["20.00"] * 3 and codes[1:] == ["15.00（-25.0%）"] * 3
     assert back[1:] == ["22.00（+10.0%）"] * 3
     assert limit[1:] == ["2.1 倍", "2.1 倍", "なし"]
+    assert last[1:] == ["8.00／7.00（-12.5%）"] * 3
 
 
 def test_what_was_left_out_is_named():
@@ -120,6 +122,7 @@ def test_what_was_left_out_is_named():
             hours=hours,
             hours_of_timing=hours | dict(heavy=HOURS | dict(bf16=30.0)),
             lines_of_timing=dict(plain=LINE, draws=LINE),
+            references=[dict(mb_per_s=150.0, room_of_bf16=290e9, hours=hours)],
             spread_hours=1.184,
         ),
     )
@@ -129,4 +132,5 @@ def test_what_was_left_out_is_named():
     assert "3,600 秒（1.00 時間）、読みと書きの合計で 100 MB/s" in found
     assert "描かない更新は 0.1000 ＋ 0.002000 × 時刻数" in found
     assert "| BF16 | 20.00 | 20.00 | 30.00 |" in found
+    assert "| 150 MB/s | 290.0 GB | -25.0%、2.1 倍 |" in found
     assert "ばらつきは 1.18 時間。" in found

@@ -10,6 +10,8 @@ python -m src.tasks.mono_scene_fm.compression.fixed_tables RESULTS --output DIRE
 
 001 の val、11 クリップ・44 視点。[ ] は、クリップ単位の対応つき 95% 区間（1 万回）。正は、誤差が増えた、または改善が減った。
 
+「全部のステップの完成予測の差」の 2 つの表は、001 の結果の後に足した参考（`cfc74a807`）。合否には使っていない。
+
 ## 照合
 
 - 旧 C の保存済みの結果と、全部のステップの推定がビット一致: steps-16-draw-every-4 44/44、steps-16-geometry-only-every-4 44/44。予測のファイルとは 44/44。

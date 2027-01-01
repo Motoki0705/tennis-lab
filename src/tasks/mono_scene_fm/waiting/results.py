@@ -10,7 +10,8 @@ rate of the disk from the measurement, so that only the waits are left to compar
 The hours are those of ``plan`` with the measured rate, filling, conversion and decoding.
 The line for the seconds of an update stays that of the 50,000 updates of E035, and the
 ratio of the measured updates to it is in the report. ``hours_of_timing`` has the same
-hours with a line through the measured updates. ``heaviest`` is how much heavier
+hours with a line through the measured updates, and ``references`` has them for other
+rates of the disk and with more room for BF16 alone. ``heaviest`` is how much heavier
 the network of a next run may be: how many times those seconds its own work may take, in
 all stages and before what the rollout adds, until the codes save less than ``LINE``.
 """
@@ -21,6 +22,7 @@ import argparse
 import json
 from collections import defaultdict
 from collections.abc import Callable, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from statistics import median
 
@@ -31,6 +33,7 @@ from src.utils.io import load_json, save_json
 from ..compression.packed import Packed
 from ..features.inputs import Row
 from ..selfcorrect.config import Config, load
+from ..training.disk import MB_PER_S
 from ..training.features import elements
 from .order import Update, View, read
 from .plan import STAGES, Case, Extra, line, place, run, stage, total
@@ -45,6 +48,7 @@ STANDS_FOR = {"fm usual": 40_000, "ft usual": 10_000}
 # The rollout makes an update this much longer, and this share of the last ones draws.
 CHOICES = dict(light=(1.0, 0.25), middle=(1.5, 0.5), heavy=(3.0, 1.0))
 LINE = 0.05  # of the hours with BF16, which the codes have to save
+MORE_ROOM = 290e9  # bytes, the most that ``plan`` has for the grids
 
 
 def stored(view: View, cfg: Config, kind: str) -> int:
@@ -256,8 +260,10 @@ def hours(
     decode: float,
     rate: float,
     conversion: Row,
+    room: float = ROOM,
 ) -> Row:
-    """Of 50,000 updates, with the whole conversion in one run."""
+    """Of 50,000 updates, with the whole conversion in one run. ``room`` is that of BF16:
+    the codes always have ``ROOM``."""
     sizes = {
         kind: [float(stored(view, cfg, kind)) for view in views] * 2
         for kind in (BF16, scheme)
@@ -265,11 +271,13 @@ def hours(
     # ``plan`` has its own name for the grids as they are now.
     sizes["bf16"] = sizes.pop(BF16)
     extras = {scheme: Extra(decode=decode)}
-    rows = {
-        kind: run(
-            views, order, costs, sizes, extras, Case(kind, "fixed", ROOM / 1e9, rate)
-        )
+    cases = {
+        kind: Case(kind, "fixed", (room if kind == "bf16" else ROOM) / 1e9, rate)
         for kind in sizes
+    }
+    rows = {
+        kind: run(views, order, costs, sizes, extras, case)
+        for kind, case in cases.items()
     }
     rows[scheme]["convert_hours"] = conversion["written"]["wall_seconds"] / 3600
     found: Row = dict(
@@ -287,7 +295,7 @@ def hours(
                 costs,
                 sizes[kind],
                 extras.get(kind, Extra()),
-                Case(kind, "fixed", ROOM / 1e9, rate),
+                cases[kind],
                 times,
                 share,
             )
@@ -314,6 +322,10 @@ def hours(
             bf16=before,
             **ways,
             saved={way: 1 - after / before for way, after in ways.items()},
+            last_stage={
+                kind: row["stages"][f"visual x{times:g} {share:g}"]["hours"]
+                for kind, row in rows.items()
+            },
             heaviest=largest(saved),
         )
     return found
@@ -325,6 +337,7 @@ def main() -> None:
     parser.add_argument("--conversion", type=Path, required=True)
     parser.add_argument("--order", type=Path, required=True, help="of ``order``")
     parser.add_argument("--replay", type=Path, required=True, help="of ``replay``")
+    parser.add_argument("--processes", type=int, default=3)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     views, order = read(args.order)
@@ -358,11 +371,12 @@ def main() -> None:
                 cfg,
             )
     coded = [r for w in rows.values() for turn in w[scheme].values() for r in turn]
-    rate = median(
+    rates = [
         turn["read_mb_per_s"]
         for w in report["windows"].values()
         for turn in w[BF16]["turns"]
-    )
+    ]
+    rate = median(rates)
     decode = decode_seconds_per_gb(coded, {v.name: v.feature_bytes for v in views})
     everything = [
         row
@@ -372,8 +386,23 @@ def main() -> None:
         for row in turn
     ]
     own = through(everything, costs)
-    for name, lines in (("hours", costs), ("hours_of_timing", own)):
-        report[name] = hours(views, order, lines, cfg, scheme, decode, rate, conversion)
+    ways = [(costs, rate, ROOM), (own, rate, ROOM)]
+    ways += [(costs, min(rates), ROOM), (costs, MB_PER_S, ROOM)]
+    ways += [(costs, rate, MORE_ROOM), (costs, MB_PER_S, MORE_ROOM)]
+    with ProcessPoolExecutor(args.processes) as pool:
+        made = [
+            pool.submit(
+                hours, views, order, lines, cfg, scheme, decode, speed, conversion, room
+            )
+            for lines, speed, room in ways
+        ]
+        report["hours"], report["hours_of_timing"], *others = (
+            one.result() for one in made
+        )
+    report["references"] = [
+        dict(mb_per_s=speed, room_of_bf16=room, hours=found)
+        for (_, speed, room), found in zip(ways[2:], others, strict=True)
+    ]
     report["lines_of_timing"] = {key: own[key] for key in ("plain", "draws")}
     report["spread_hours"] = spread_hours(report["windows"])
     save_json(report, args.output)

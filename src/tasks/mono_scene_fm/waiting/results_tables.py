@@ -122,7 +122,7 @@ def conversion_rows(found: Row) -> list[list[str]]:
     return [[k, f"{s:,.0f}", f"{100 * s / whole:.1f}%"] for k, s in parts.items()]
 
 
-def hours_rows(hours: Row) -> list[list[str]]:
+def hours_rows(hours: Row, scheme: str) -> list[list[str]]:
     def line(title: str, text: Callable[[Row], str]) -> list[str]:
         return [title, *(text(hours[name]) for name in STAGES)]
 
@@ -132,11 +132,31 @@ def hours_rows(hours: Row) -> list[list[str]]:
     def limit(row: Row) -> str:
         return "なし" if row["heaviest"] is None else f"{row['heaviest']:.1f} 倍"
 
+    def last(row: Row) -> str:
+        old, new = (row["last_stage"][kind] for kind in ("bf16", scheme))
+        return f"{old:.2f}／{new:.2f}（{100 * (new / old - 1):+.1f}%）"
+
     return [
         line("BF16", lambda row: f"{row['bf16']:.2f}"),
         line("最後まで符号", way("codes")),
         line("後半 10,000 更新を BF16 に戻す", way("codes_then_bf16")),
         line("損益の分かれ目（モデルの計算の重さ）", limit),
+        line("参考: 最後の 10,000 更新だけ、BF16／符号", last),
+    ]
+
+
+def reference_rows(references: Sequence[Row]) -> list[list[str]]:
+    def text(row: Row) -> str:
+        saved, limit = -100 * row["saved"]["codes"], row["heaviest"]
+        return f"{saved:+.1f}%、{'なし' if limit is None else f'{limit:.1f} 倍'}"
+
+    return [
+        [
+            f"{found['mb_per_s']:.0f} MB/s",
+            f"{found['room_of_bf16'] / 1e9:.1f} GB",
+            *(text(found["hours"][name]) for name in STAGES),
+        ]
+        for found in references
     ]
 
 
@@ -243,14 +263,24 @@ def text(windows: Mapping[str, Row], summary: Row, conversion: Row, report: Row)
             f"MB/s、復号 {1000 * hours['decode_seconds_per_gb']:.1f} ミリ秒/GB、変換 "
             f"{hours['convert_hours']:.2f} 時間、検証・保存・最後の評価 "
             f"{hours['common_hours']:.2f} 時間。",
-            table(["Rollout の重さ", *STAGES.values()], hours_rows(hours)),
-            "モデルの計算の秒は、旧 C の 1 次式。計時した更新に引き直した 1 次式"
+            table(
+                ["Rollout の重さ", *STAGES.values()],
+                hours_rows(hours, report["scheme"]),
+            ),
+            f"ばらつきは {report['spread_hours']:.2f} 時間。",
+            "### 結果の後に足した参考",
+            "判定に使った値は上の表だけ。モデルの計算の秒は、旧 C の 1 次式。計時した更新に引き直した 1 次式"
             f"（{lines_text(report['lines_of_timing'])}）では、次になる。",
             table(
                 ["Rollout の重さ", *STAGES.values()],
-                hours_rows(report["hours_of_timing"]),
+                hours_rows(report["hours_of_timing"], report["scheme"]),
             ),
-            f"ばらつきは {report['spread_hours']:.2f} 時間。",
+            "読みの速さか、BF16 の枠だけを替えた時の、最後まで符号にする案の差と"
+            "損益の分かれ目。符号の枠は替えない。計算の秒は旧 C の 1 次式。",
+            table(
+                ["読み", "BF16 の枠", *STAGES.values()],
+                reference_rows(report["references"]),
+            ),
         ]
     )
 

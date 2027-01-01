@@ -19,6 +19,8 @@ from ..features.inputs import Row
 from ..generate_dataset.dataset import publish
 from .schemes import Parts, Scheme
 
+# Raise it with any change of what the codes of Q1 mean, too. Q1 has no constants whose
+# SHA-256 would differ, so nothing else tells its old files from new ones.
 FORMAT = "mono-scene-fm-grid-v1"
 
 

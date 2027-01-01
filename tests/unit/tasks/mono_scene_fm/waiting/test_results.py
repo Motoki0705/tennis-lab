@@ -139,10 +139,11 @@ def test_a_line_goes_through_the_work_and_not_the_waits():
 
 
 def test_the_hours_take_the_measured_conversion_and_decoding(monkeypatch):
-    seen = {}
+    seen, rooms = {}, {}
 
     def run(views, order, costs, sizes, extras, case):
         seen[case.method] = sizes[case.method], extras.get(case.method), case.rate
+        rooms[case.method] = case.room
         # An hour for everything, and ten in BF16.
         size = 10.0 if case.method == "bf16" else 1.0
         names = ("fm", *(f"rollout x{t:g}" for t in (1, 1.5, 3)))
@@ -155,6 +156,7 @@ def test_the_hours_take_the_measured_conversion_and_decoding(monkeypatch):
 
     def heavier(views, order, costs, sizes, extra, case, times, share):
         assert sizes == seen[case.method][0] and case.rate == 131.0
+        assert case.room == rooms[case.method]
         assert extra == (Extra() if case.method == "bf16" else Extra(0.03))
         return lambda factor: 40.0 if case.method == "bf16" else 4 * factor
 
@@ -175,9 +177,14 @@ def test_the_hours_take_the_measured_conversion_and_decoding(monkeypatch):
     assert found["middle"]["codes"] == pytest.approx(common + 2 + 4)
     assert found["middle"]["codes_then_bf16"] == pytest.approx(common + 2 + 3 + 20)
     assert found["middle"]["saved"]["codes"] == pytest.approx(34 / (common + 40))
+    assert found["middle"]["last_stage"] == dict(bf16=10.0, Q1=1.0)
+    assert set(rooms.values()) == {results.ROOM / 1e9}
     # The codes may take 95% of the hours of BF16, with the conversion and the rest.
     most = (0.95 * (common + 40) - common - 2) / 4
     assert found["middle"]["heaviest"] == pytest.approx(most, abs=0.01)
+    # More room is for BF16 alone.
+    hours(VIEWS, ORDER, COSTS, CFG, "Q1", 0.03, 131.0, conversion, 290e9)
+    assert rooms == dict(bf16=290.0, Q1=results.ROOM / 1e9)
 
 
 def test_only_the_work_of_the_network_becomes_heavier(monkeypatch):
