@@ -27,26 +27,34 @@ from .schemes import schemes
 
 # The bytes of this one pass every way in which ``Lossless`` puts them together.
 WITHOUT_LOSS = "QL-zstd1-exponent-channel-change"
+NEAR = 0.01
 
 
 def on_both(
     name: str, grid: Tensor, device: torch.device, steps: Tensor | None = None
 ) -> Row:
     """``grid`` is on the CPU, where the scheme runs first. The differences are those of
-    what comes out on ``device``."""
+    what comes out on ``device``, and the loss is that of the scheme itself."""
     here = restored(name, grid, steps)
     there = restored(name, grid.to(device), steps).cpu()
     a, b = (x.view(torch.int16) for x in (there, here))
-    between, loss = (
-        compared(x, y)["relative"] for x, y in ((there, here), (here, grid))
-    )
+    between, loss = (compared(*x) for x in ((there, here), (here, grid)))
+    squares = [float(x["mse"].sum(dtype="f8")) for x in (between, loss)]
     return dict(
         same_bits=torch.equal(a, b),
         different_numbers=float((a != b).double().mean()),
-        largest_relative_difference=float(between.max()),
-        # The same of the scheme itself, to see whether that is much.
-        largest_relative_loss=float(loss.max()),
+        largest_relative_difference=float(between["relative"].max()),
+        largest_relative_loss=float(loss["relative"].max()),
+        # Of the whole grid. A scheme without a loss has none to compare with.
+        difference_over_loss=(squares[0] / squares[1]) ** 0.5 if squares[1] else None,
     )
+
+
+def require_near(name: str, found: Row) -> None:
+    """Other bits are no error, as long as they are little beside the loss."""
+    share = found["difference_over_loss"]
+    if not found["same_bits"] and (share is None or not share <= NEAR):
+        raise ValueError(f"{name}: the GPU and the CPU do not agree: {found}")
 
 
 def main(arguments: Sequence[str] | None = None) -> None:
@@ -71,7 +79,7 @@ def main(arguments: Sequence[str] | None = None) -> None:
     save_json(dict(gpu=gpu, torch=str(torch.__version__), grids=found), args.output)
     for grid, rows in found.items():
         for name, row in rows.items():
-            print(grid, name, *(f"{v:.3g}" for v in row.values()))
+            print(grid, name, *(v if v is None else f"{v:.3g}" for v in row.values()))
 
 
 if __name__ == "__main__":

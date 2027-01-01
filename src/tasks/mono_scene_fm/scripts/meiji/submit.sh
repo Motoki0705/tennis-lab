@@ -3,6 +3,7 @@
 set -euo pipefail
 umask 077
 purpose=generate
+issue=4891
 memory=192G
 later=()
 after=()
@@ -200,6 +201,24 @@ elif [[ ${2:-} =~ ^e036-([abde]|ae)$ ]]; then
         *) exit 2 ;;
     esac
     experiment="$2-$3${generation:+-chosen}"
+elif [[ ${2:-} == e037 ]]; then
+    # submit.sh plan|submit e037 fixed RUN_ID PREDICTIONS ESTIMATES NAME...
+    # The finished network of the training RUN_ID with the features as each scheme NAME
+    # gives them back, see compression/fixed.py. PREDICTIONS and ESTIMATES are the two
+    # evaluations of it that the stored features have to make again. Qc needs a copy of
+    # steps.safetensors of the small comparison where --steps says.
+    [[ $1 =~ ^(plan|submit)$ && ${3:-} == fixed && $# -ge 7 &&
+       $4 =~ $run_id && $5 =~ $run_id && $6 =~ $run_id ]] || exit 2
+    for name in "${@:7}"; do [[ $name =~ ^[A-Z][A-Za-z0-9-]*$ ]] || exit 2; done
+    issue=5089; purpose=evaluate; minutes=110; memory=64G
+    source_run=$4; source_training=e035-train
+    prior=
+    script=e035_run.sh
+    args=(fixed "$4" "${@:7}" --predictions "$5" --estimates "$6")
+    if [[ " ${*:7} " == *" Qc "* ]]; then
+        args+=(--steps "${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$USER/qwen4-4891}/cache/e037-steps.safetensors")
+    fi
+    experiment=e037-fixed
 elif [[ ${2:-} == match ]]; then
     # submit.sh plan|submit match people MATCH undecided-split
     # submit.sh plan|submit match drawn MATCH MODEL [undecided-split]
@@ -288,7 +307,7 @@ print(doc["git"]["commit"], doc["outputs"]["drive_path"], sep="\n")' "$record")
 fi
 # The gpu queue has one job slot per host. A job of more CPUs never starts.
 command=(bash "$remote/submit.sh"
-    --session mono-fm-4891 --issue 4891 --provider codex --commit "$commit"
+    --session mono-fm-4891 --issue "$issue" --provider codex --commit "$commit"
     --cpus 1 --gpu-wait 15m --mem "$memory" "${later[@]}" --wall-minutes "$minutes" "${resume[@]}"
     "${after[@]}" "${gpu_mode[@]}" --outputs "outputs/mono_scene_fm/$purpose/$experiment"
     -- bash "$remote/run_with_outputs.sh" bash "src/tasks/mono_scene_fm/scripts/meiji/$script" "${args[@]}")

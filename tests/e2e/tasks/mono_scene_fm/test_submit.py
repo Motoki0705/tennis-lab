@@ -1,6 +1,7 @@
 """The gpu queue of the server has one job slot per host. Only render the plan."""
 
 import argparse
+import hashlib
 import importlib
 import json
 import os
@@ -94,6 +95,9 @@ CONDITIONS = {
     ),
 }
 STAGES += CONDITIONS
+THIRD = "20261230T010205Z-ab12"
+DECODED = f"e037 fixed {RUN} {OTHER} {THIRD}"
+STAGES += [f"{DECODED} Q1", f"{DECODED} Q1 Qc QL-zstd1-bytes-channel"]
 
 
 @pytest.mark.parametrize("stage", CONDITIONS)
@@ -214,6 +218,69 @@ def test_a_job_that_would_not_find_its_checkpoint_is_not_submitted(
         assert done.returncode == (message is not None), (stage, done.stderr)
         assert bool(done.stdout) == (message is None)
         assert message in done.stderr if message else not done.stderr
+
+
+def test_decoded_features_reach_the_finished_network(tmp_path: Path) -> None:
+    """From the line to submit to the arguments of Python, and no other line."""
+
+    def plan(stage: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", ENTRY, "plan", *stage.split()],
+            cwd=REPO,
+            env=os.environ | dict(TENNIS_MEIJI_IA_ROOT=str(tmp_path)),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+
+    installed = tmp_path / "cache/nvdiffrast-0.4.0/installed.sha256"
+    installed.parent.mkdir(parents=True)
+    installed.write_text(f"{hashlib.sha256(b'').hexdigest()}  empty\n")
+    (installed.parent / "empty").touch()
+    python = tmp_path / "venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.write_text('#!/usr/bin/env bash\necho "$*"\n')
+    python.chmod(0o755)
+    for names, steps in (("Q1 QL-lz4-bytes-token", ""), ("Q1 Qc", " --steps")):
+        command = shlex.split(plan(f"{DECODED} {names}").stdout)
+        for option, value in (
+            ("--issue", "5089"),
+            ("--mem", "64G"),
+            ("--wall-minutes", "110"),
+            ("--outputs", "outputs/mono_scene_fm/evaluate/e037-fixed"),
+        ):
+            assert command[command.index(option) + 1] == value
+        inner = command[command.index("--") + 3 :]
+        shown = subprocess.check_output(
+            inner,
+            cwd=REPO,
+            env=os.environ
+            | dict(
+                TENNIS_MEIJI_IA_ROOT=str(tmp_path),
+                TENNIS_MEIJI_IA_OUTPUT_DIR=str(tmp_path),
+                LSB_JOBID="1",
+                LSB_QUEUE="gpu",
+            ),
+            text=True,
+        )
+        expected = (
+            f"-u -m src.tasks.mono_scene_fm.compression.fixed {RUN} {names} "
+            f"--predictions {OTHER} --estimates {THIRD}{steps}"
+        )
+        assert shown.startswith(expected)
+        file = f"{tmp_path}/cache/e037-steps.safetensors"
+        assert shown.removeprefix(expected).strip() == (file if steps else "")
+    for line in (
+        "e037",
+        f"e037 fixed {RUN} {OTHER} {THIRD}",
+        f"e037 fixed {RUN} {OTHER} Q1",
+        f"{DECODED} Q1;ls",
+        f"{DECODED} --steps",
+        f"e037 train {RUN} {OTHER} {THIRD} Q1",
+    ):
+        done = plan(line)
+        assert done.returncode == 2 and not done.stdout, line
 
 
 @pytest.mark.parametrize("stage", STAGES)
