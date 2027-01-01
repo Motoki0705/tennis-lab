@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from collections import Counter
 from pathlib import Path
 
 import cv2
@@ -50,7 +51,11 @@ def main() -> None:
                   "same_valid": bool((np.concatenate([item.appearance_valid for item in new]) == data["appearance_valid"]).all())}  # fmt: skip
         for method in TRACKERS:
             one, two = (follow(frames, method, 59.94005994005994, args.output / "old", aflink) for frames in (old, new))
-            result[method] = {"tracks": [len(one[0]), len(two[0])], "identical": len(one[0]) == len(two[0]) and bool((one[2] == two[2]).all())}
+            # 検出ごとの軌跡 ID の組で比べる。同じ ID の並びでなくても、同じ検出がまとまっていれば一致と数える
+            owners = [{int(row): track for track in range(len(found[0])) for row in found[2][track][found[2][track] >= 0]} for found in (one, two)]
+            pairs = Counter((owners[0].get(row), owners[1].get(row)) for row in owners[0].keys() | owners[1].keys())
+            best = Counter({left: max(count for (a, _), count in pairs.items() if a == left) for left in {a for a, _ in pairs}})
+            result[method] = {"tracks": [len(one[0]), len(two[0])], "boxes": sum(pairs.values()), "boxes_in_another_track": sum(pairs.values()) - sum(best.values())}
         print(json.dumps(result, ensure_ascii=False), flush=True)
 
 
