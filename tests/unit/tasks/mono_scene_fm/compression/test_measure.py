@@ -26,7 +26,11 @@ from src.tasks.mono_scene_fm.compression.schemes import (
     Scheme,
     channels,
 )
-from src.tasks.mono_scene_fm.compression.tables import region_error, share
+from src.tasks.mono_scene_fm.compression.tables import (
+    region_error,
+    share,
+    write_sizes,
+)
 
 
 def test_errors_of_a_token() -> None:
@@ -100,3 +104,21 @@ def test_a_file_for_every_scheme(tmp_path: Path) -> None:
     assert row["schemes"]["Qc"]["beyond"] == 0
     with pytest.raises(ValueError, match="not the same bits"):
         measure(grid, "0", where, {"QL": Broken()}, tmp_path)
+
+
+def test_sizes_of_all_files(tmp_path: Path) -> None:
+    """3 + 2 grids have taken 50 bytes, so a grid takes 10."""
+    measured = [
+        dict(frames=5, schemes=dict(Q1=dict(bytes=31))),
+        dict(frames=4, schemes=dict(Q1=dict(bytes=19))),
+    ]
+    views = tmp_path / "views.csv"
+    views.write_text("name,frames,feature_bytes\na-cam0,7,0\nb-cam1,2,0\n")
+    write_sizes(measured, views, tmp_path / "sizes")
+    assert (tmp_path / "sizes" / "Q1.csv").read_text().split() == [
+        "name,mirrored,bytes",
+        "a-cam0,0,40",
+        "b-cam1,0,10",
+        "a-cam0,1,40",
+        "b-cam1,1,10",
+    ]

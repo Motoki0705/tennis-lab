@@ -1,10 +1,11 @@
-"""How fast the grids of E037 come back: from the bytes in RAM to BF16 on a device.
+"""How fast the schemes of E037 are on one device, from bytes in RAM to BF16 on the device.
 
 python -m src.tasks.mono_scene_fm.compression.speed GRID --steps STEPS --output FILE \
     --device cuda --lossless QL-zstd1-bytes-channel
 
-The CPU unpacks the lossless ones with some threads. Everything else happens on the device.
-Every number is a median of ``REPEATS`` after one that does not count.
+The CPU unpacks the lossless ones with some threads, and the device joins their bytes.
+Every number is a median of ``REPEATS`` after one that does not count. On a GPU the grid is
+also compared with the one that the CPU decodes.
 """
 
 from __future__ import annotations
@@ -14,26 +15,28 @@ import os
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from statistics import median
 
 import pyarrow as pa  # type: ignore[import-untyped]
 import torch
 from safetensors.torch import load_file
+from torch import Tensor
 
 from src.utils.io import save_json
 
 from ..features.inputs import Row
-from .lossless import Lossless, orders
+from .lossless import orders
 from .measure import read
-from .schemes import schemes
+from .schemes import Parts, schemes
 
 REPEATS = 3
 THREADS = (1, 2, 4, 6)
 
 
-def timed(function: Callable[[], object], device: torch.device) -> Row:
-    """GB/s are of BF16, and are added later."""
+def timed(function: Callable[[], object], size: int, device: torch.device) -> Row:
+    """``size`` is that of the BF16 grid, whatever the function reads or writes."""
     seconds = []
     for _ in range(REPEATS + 1):
         if device.type == "cuda":
@@ -43,7 +46,63 @@ def timed(function: Callable[[], object], device: torch.device) -> Row:
         if device.type == "cuda":
             torch.cuda.synchronize(device)
         seconds.append(time.monotonic() - begin)
-    return dict(seconds=median(seconds[1:]), all_seconds=seconds[1:])
+    middle = median(seconds[1:])
+    return dict(seconds=seconds[1:], gb_per_second=size / middle / 1e9)
+
+
+def moved(parts: Parts, device: torch.device) -> Parts:
+    return {name: value.to(device) for name, value in parts.items()}
+
+
+def apart(found: Tensor, expected: Tensor) -> Row:
+    """Two decoded grids on the CPU."""
+    a, b = found.float(), expected.float()
+    return dict(
+        share_of_numbers=float((a != b).double().mean()),
+        largest_relative=float(((a - b).norm(dim=-1) / b.norm(dim=-1)).max()),
+    )
+
+
+def lossy(grid: Tensor, steps: Tensor, device: torch.device) -> Row:
+    found: Row = {}
+    there = grid.to(device)
+    for name, scheme in schemes(steps).items():
+        encode = partial(scheme.encode, there)
+        row: Row = dict(encode=timed(encode, grid.nbytes, device))
+        parts = scheme.encode(grid)
+        on_device = moved(parts, device)
+        row["decode"] = timed(partial(scheme.decode, on_device), grid.nbytes, device)
+        if device.type == "cuda":
+            pinned = {k: v.pin_memory() for k, v in parts.items()}
+            row["copy"] = timed(partial(moved, pinned, device), grid.nbytes, device)
+            row["beside_cpu"] = apart(
+                scheme.decode(on_device).cpu(), scheme.decode(parts)
+            )
+        found[name] = row
+        print(f"{name:10s} {row['decode']['gb_per_second']:8.2f} GB/s", flush=True)
+    return found
+
+
+def lossless(grid: Tensor, names: list[str], device: torch.device) -> Row:
+    found: Row = {}
+    cpu, size = torch.device("cpu"), grid.nbytes
+    for name in names:
+        scheme = orders()[name]
+        row: Row = dict(encode=timed(partial(scheme.encode, grid), size, cpu))
+        parts = scheme.encode(grid)
+        out = torch.empty(size, dtype=torch.uint8, pin_memory=device.type == "cuda")
+        for threads in THREADS:
+            with ThreadPoolExecutor(threads) as pool:
+                function = partial(scheme.unpack, parts, out, pool)
+                row[f"unpack_{threads}"] = timed(function, size, cpu)
+        join = partial(scheme.join, out.to(device), tuple(grid.shape))
+        row["join"] = timed(join, size, device)
+        if not torch.equal(join().cpu().view(torch.int16), grid.view(torch.int16)):
+            raise ValueError(f"{name}: not the same bits")
+        found[name] = row
+        speeds = (row[f"unpack_{n}"]["gb_per_second"] for n in THREADS)
+        print(name, *(f"{x:.2f}" for x in speeds), "GB/s", flush=True)
+    return found
 
 
 def main() -> None:
@@ -55,66 +114,21 @@ def main() -> None:
     parser.add_argument("--lossless", nargs="+", choices=sorted(orders()), default=[])
     args = parser.parse_args()
     device: torch.device = args.device
-    on_gpu = device.type == "cuda"
-    grid = read(args.grid).contiguous()
-    shape, size = tuple(grid.shape), grid.nbytes
-    everything = dict(schemes(load_file(args.steps)["steps"])) if on_gpu else {}
-    found: Row = {}
-
-    def note(name: str, row: Row) -> None:
-        row["gb_per_second"] = size / row["seconds"] / 1e9
-        found[name] = row
-        print(f"{name:40s} {row['gb_per_second']:8.2f} GB/s", flush=True)
-
-    if on_gpu:
-        pinned = grid.pin_memory()
-        note("Q0 to the device", timed(lambda: pinned.to(device), device))
-    for name, scheme in everything.items():
-        parts = {k: v.pin_memory() for k, v in scheme.encode(grid).items()}
-        note(
-            f"{name} to the device",
-            timed(lambda p=parts: [v.to(device) for v in p.values()], device),  # type: ignore[misc]
-        )
-        there = {k: v.to(device) for k, v in parts.items()}
-        torch.cuda.reset_peak_memory_stats(device)
-        before = torch.cuda.memory_allocated(device)
-        row = timed(lambda s=scheme, p=there: s.decode(p), device)  # type: ignore[misc]
-        row["peak_bytes"] = torch.cuda.max_memory_allocated(device) - before
-        note(name, row)
-    for name in args.lossless:
-        scheme = orders()[name]
-        parts = scheme.encode(grid)
-        out = torch.empty(size, dtype=torch.uint8, pin_memory=on_gpu)
-        for threads in THREADS:
-            with ThreadPoolExecutor(threads) as pool:
-                function = _unpack(scheme, parts, out, pool)
-                note(f"{name}, {threads} threads", timed(function, torch.device("cpu")))
-        there_bytes = out.to(device)
-        note(
-            f"{name}, join",
-            timed(lambda s=scheme, b=there_bytes: s.join(b, shape), device),  # type: ignore[misc]
-        )
-    save_json(
-        dict(
-            grid=args.grid.stem,
-            bf16_bytes=size,
-            device=torch.cuda.get_device_name(device) if on_gpu else "cpu",
-            load_average=os.getloadavg(),
-            versions=dict(torch=torch.__version__, pyarrow=pa.__version__),
-            torch_threads=torch.get_num_threads(),
-            rows=found,
-        ),
-        args.output,
+    grid = read(args.grid).clone(memory_format=torch.contiguous_format)
+    begin = os.getloadavg()
+    found: Row = dict(
+        grid=args.grid.stem,
+        bf16_bytes=grid.nbytes,
+        device=torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu",
+        versions=dict(torch=torch.__version__, pyarrow=pa.__version__),
+        torch_threads=torch.get_num_threads(),
+        lossy=lossy(grid, load_file(args.steps)["steps"], device),
+        lossless=lossless(grid, args.lossless, device),
     )
-
-
-def _unpack(
-    scheme: Lossless,
-    parts: dict[str, torch.Tensor],
-    out: torch.Tensor,
-    pool: ThreadPoolExecutor,
-) -> Callable[[], object]:
-    return lambda: scheme.unpack(parts, out, pool)
+    if device.type == "cuda":
+        pinned = grid.pin_memory()
+        found["copy_of_bf16"] = timed(partial(pinned.to, device), grid.nbytes, device)
+    save_json(found | dict(load_average=[begin, os.getloadavg()]), args.output)
 
 
 if __name__ == "__main__":

@@ -1,14 +1,17 @@
 """The results of ``measure`` as tables, and what the rule of E037 lets through.
 
-python -m src.tasks.mono_scene_fm.compression.tables RESULTS > tables.md
+python -m src.tasks.mono_scene_fm.compression.tables RESULTS [--views CSV --sizes OUT] \
+    > tables.md
 
 An error is taken within each view first. The mean is over the 18 views of 18 clips. The
-mirrored views and the long one are only in the table of the pairs.
+mirrored views and the long one are only in the table of the pairs. ``--sizes`` writes what
+all files of the training would take, in proportion to their grids, for ``waiting.plan``.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -248,15 +251,41 @@ def lossless(views: list[Row]) -> str:
     )
 
 
+def write_sizes(measured: list[Row], views: Path, output: Path) -> None:
+    """One file for each scheme. ``views`` has the name and the frames of 640 views, and a
+    mirrored one is as large. A grid is of two frames, and the last one may lack one."""
+    with views.open(newline="") as file:
+        grids = [(r["name"], (int(r["frames"]) + 1) // 2) for r in csv.DictReader(file)]
+    total = sum((v["frames"] + 1) // 2 for v in measured)
+    output.mkdir(parents=True, exist_ok=True)
+    for scheme in measured[0]["schemes"]:
+        of_one = sum(v["schemes"][scheme]["bytes"] for v in measured) / total
+        with (output / f"{scheme}.csv").open("w", newline="") as file:
+            writer = csv.writer(file, lineterminator="\n")
+            writer.writerow(("name", "mirrored", "bytes"))
+            writer.writerows(
+                (name, mirrored, round(n * of_one))
+                for mirrored in (0, 1)
+                for name, n in grids
+            )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("results", type=Path)
-    root: Path = parser.parse_args().results
+    parser.add_argument("--views", type=Path)
+    parser.add_argument("--sizes", type=Path)
+    args = parser.parse_args()
+    root: Path = args.results
     views, stored = (read(root / "lossy", x) for x in (LOCAL, STORED))
     print("## 非可逆\n\n" + lossy(views))
     print("\n### チャネル\n\n" + channels(views))
     print("\n### 反転と長い視点\n\n" + pairs(views, stored, ("Q1", "Q1-P", "Q2", "Qf")))
-    print("\n## 可逆\n\n" + lossless(read(root / "lossless", (*LOCAL, *STORED))))
+    exact = read(root / "lossless", (*LOCAL, *STORED))
+    print("\n## 可逆\n\n" + lossless(exact))
+    if args.sizes:
+        write_sizes(views + stored, args.views, args.sizes)
+        write_sizes(exact, args.views, args.sizes)
 
 
 if __name__ == "__main__":
