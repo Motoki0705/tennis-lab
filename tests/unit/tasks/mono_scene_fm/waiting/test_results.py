@@ -12,6 +12,7 @@ from src.tasks.mono_scene_fm.waiting.real import BF16, Window
 from src.tasks.mono_scene_fm.waiting.results import (
     decode_seconds_per_gb,
     hours,
+    spread_hours,
     stored,
     window_report,
 )
@@ -141,7 +142,22 @@ def test_the_hours_take_the_measured_conversion_and_decoding(monkeypatch):
     )
     assert seen["bf16"] == ([v.feature_bytes for v in VIEWS] * 2, None, 131.0)
     # Four parts each, 2 h for the conversion, and at the end two parts in BF16.
-    assert found["middle"]["bf16"] == 40
-    assert found["middle"]["codes"] == 2 + 4
-    assert found["middle"]["codes_then_bf16"] == 2 + 3 + 20
-    assert found["middle"]["saved"]["codes"] == pytest.approx(1 - 6 / 40)
+    # Validations and the last evaluation take the same of all: 4,158 s and 1,958 s.
+    common = 6116 / 3600
+    assert found["middle"]["bf16"] == pytest.approx(common + 40)
+    assert found["middle"]["codes"] == pytest.approx(common + 2 + 4)
+    assert found["middle"]["codes_then_bf16"] == pytest.approx(common + 2 + 3 + 20)
+    assert found["middle"]["saved"]["codes"] == pytest.approx(34 / (common + 40))
+
+
+def test_the_turns_are_apart_by_hours_of_a_whole_run():
+    def kind(*seconds):
+        return dict(turns=[dict(all_seconds=s) for s in seconds])
+
+    windows = {
+        "fm usual": dict(a=kind(1.5, 1.41, 1.59), b=kind(0.4, 0.4, 0.4)),
+        "ft usual": dict(a=kind(2.0, 2.0, 2.0), b=kind(2.0, 2.36, 2.1)),
+    }
+    # 0.18 s of 40,000 updates and 0.36 s of 10,000.
+    assert spread_hours(windows) == pytest.approx(2 + 1)
+    assert spread_hours({"fm usual": windows["fm usual"]}) is None

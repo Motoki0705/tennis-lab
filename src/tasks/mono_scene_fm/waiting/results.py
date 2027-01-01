@@ -34,6 +34,11 @@ from .plan import Case, Extra, line, run, total
 from .real import BF16, ROOM, ROWS, WINDOWS, Window
 from .replay import KNOWN_RATE, replay
 
+# Of E036-D, in any of the kinds: what its training took beside the updates, which are
+# the validations and the checkpoints, and the evaluation after it.
+COMMON_HOURS = (110_708 - 50_000 * 2.131 + 1_958) / 3600
+# The updates of a run for which a window stands. None of the windows has a rollout.
+STANDS_FOR = {"fm usual": 40_000, "ft usual": 10_000}
 # The rollout makes an update this much longer, and this share of the last ones draws.
 CHOICES = dict(light=(1.0, 0.25), middle=(1.5, 0.5), heavy=(3.0, 1.0))
 
@@ -152,6 +157,21 @@ def decode_seconds_per_gb(rows: Sequence[Row], sizes: dict[str, int]) -> float:
     return 1e9 * float(seconds) / sum(sizes[row["name"]] for row in rows)
 
 
+def spread_hours(windows: Row) -> float | None:
+    """How far the turns are apart, the kind for which it is more, as if all updates of a
+    run were. None if a window is missing."""
+    if not STANDS_FOR.keys() <= windows.keys():
+        return None
+    found = 0.0
+    for name, updates in STANDS_FOR.items():
+        apart = []
+        for kind in windows[name].values():
+            seconds = [turn["all_seconds"] for turn in kind["turns"]]
+            apart.append(max(seconds) - min(seconds))
+        found += updates * max(apart) / 3600
+    return found
+
+
 def hours(
     views: Sequence[View],
     order: Sequence[Update],
@@ -178,16 +198,18 @@ def hours(
     }
     rows[scheme]["convert_hours"] = conversion["written"]["wall_seconds"] / 3600
     found: Row = dict(
+        common_hours=COMMON_HOURS,
         mb_per_s=rate,
         decode_seconds_per_gb=decode,
         fill_hours={kind: row["fill_hours"] for kind, row in rows.items()},
         convert_hours=rows[scheme]["convert_hours"],
     )
     for name, (times, share) in CHOICES.items():
-        before = total(rows["bf16"], times, share)
+        before = COMMON_HOURS + total(rows["bf16"], times, share)
         ways = dict(
-            codes=total(rows[scheme], times, share),
-            codes_then_bf16=total(rows[scheme], times, share, back=rows["bf16"]),
+            codes=COMMON_HOURS + total(rows[scheme], times, share),
+            codes_then_bf16=COMMON_HOURS
+            + total(rows[scheme], times, share, back=rows["bf16"]),
         )
         found[name] = dict(
             bf16=before,
@@ -251,6 +273,7 @@ def main() -> None:
         rate,
         conversion,
     )
+    report["spread_hours"] = spread_hours(report["windows"])
     save_json(report, args.output)
     print(json.dumps(report, indent=1))
 
