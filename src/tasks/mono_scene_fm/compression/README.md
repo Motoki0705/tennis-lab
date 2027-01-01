@@ -33,8 +33,8 @@ bash src/tasks/mono_scene_fm/scripts/meiji/packed_grids.sh 8
 - 置き場は `/hpc_share/$USER/main-4891/cache/mono-grids-<方式>-v1`。読みと書きの合計を 150 MB/s までに抑え、書いた分もページキャッシュに残さない。
 - 1 例ごとに、元のファイルと符号の SHA-256、読み・照合・符号化・書きの秒を `meta.json` に残す。
 - 書いた後の読み直しはしない。符号は、RAM に置く時も更新の前に読む時も、毎回 SHA-256 を照合する。
-- 学習は設定の `grids`（`BF16`・`Q1`）で選ぶ。符号は RAM・バッファ・GPU への転送まで符号のまま先読みし、更新の直前に、更新と同じストリームで BF16 に戻す。転送用のストリームで前の更新と並べて復号すると、その更新が復号の時間より大きく延びる。
-- 学習と同じ更新で BF16 と比べて計るのは [waiting/real.py](../waiting/real.py)、その結果を計算と並べるのは [waiting/results.py](../waiting/results.py)。ジョブは `scripts/meiji/packed_timing.sh`。
+- 学習は設定の `grids`（`BF16`・`Q1`）で選ぶ。Q1 に決めた理由と限界は [E037](../../../../knowledge/research/4891-qwen4-fm/experiments/E037.md#判定)。符号は RAM・バッファ・GPU への転送まで符号のまま先読みし、更新の直前に、更新と同じストリームで BF16 に戻す。転送用のストリームで前の更新と並べて復号すると、その更新が復号の時間より大きく延びる。
+- 学習と同じ更新で BF16 と比べて計るのは [waiting/real.py](../waiting/real.py)、その結果を計算と並べるのは [waiting/results.py](../waiting/results.py)、表にするのは [waiting/results_tables.py](../waiting/results_tables.py)。ジョブは `scripts/meiji/packed_timing.sh`。
 - 方式・定数・元の版の manifest・元のファイルの SHA-256 のどれかが違えば止まる。BF16 に切り替えて続けることはない。checkpoint も、どの符号で学習したかを持つ。
 
 非有限値、FP16 に入らない刻み、知らない方式の名前、壊れたファイルは、どれも例外で止まる。元の BF16 は読むだけ。
