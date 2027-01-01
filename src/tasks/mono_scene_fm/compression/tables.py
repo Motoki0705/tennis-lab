@@ -1,14 +1,17 @@
 """The results of ``measure`` as tables, and what the rule of E037 lets through.
 
-python -m src.tasks.mono_scene_fm.compression.tables RESULTS > tables.md
+python -m src.tasks.mono_scene_fm.compression.tables RESULTS [--views CSV --sizes OUT] \
+    > tables.md
 
 An error is taken within each view first. The mean is over the 18 views of 18 clips. The
-mirrored views and the long one are only in the table of the pairs.
+mirrored views and the long one are only in the table of the pairs. ``--sizes`` writes what
+all files of the training would take, in proportion to their grids, for ``waiting.plan``.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -20,6 +23,7 @@ from .measure import LOCAL, STORED
 from .regions import REGIONS
 
 TOTAL_GB = 469.02  # of all 1,280 views in BF16
+UPDATE_GB = 0.366  # of the one view that an update reads, on average
 NAMES = dict(
     all="全体",
     ball="球",
@@ -248,15 +252,119 @@ def lossless(views: list[Row]) -> str:
     )
 
 
+def beyond(views: list[Row]) -> str:
+    """Of Qc, whose steps are from other clips."""
+    found = [
+        (v["schemes"]["Qc"]["beyond"], v["bf16_bytes"] // 2, v["view"]) for v in views
+    ]
+    most = max(found, key=lambda x: x[0] / x[1])
+    return (
+        f"Qc ではみ出した要素: {sum(x[0] for x in found)} 個／{sum(x[1] for x in found):,} 個。"
+        f"一番多い視点は {most[2]} の {100 * most[0] / most[1]:.6f}%。"
+    )
+
+
+def speeds(gpu: Row, cpu: Row) -> str:
+    """Medians. The seconds are for ``UPDATE_GB`` in BF16."""
+
+    def rate(row: Row) -> str:
+        return f"{row['gb_per_second']:.2f}"
+
+    decoded = table(
+        [
+            "方式",
+            "GPU 符号化 GB/s",
+            "GPU 復号 GB/s",
+            "366 MB の復号、秒",
+            "3 回、ミリ秒",
+            "GPU への転送 GB/s",
+            "CPU の復号と違う値",
+        ],
+        [
+            [
+                name,
+                rate(r["encode"]),
+                rate(r["decode"]),
+                f"{UPDATE_GB / r['decode']['gb_per_second']:.4f}",
+                "／".join(f"{1000 * s:.1f}" for s in r["decode"]["seconds"]),
+                rate(r["copy"]),
+                f"{100 * r['beside_cpu']['share_of_numbers']:.3f}%",
+            ]
+            for name, r in gpu["lossy"].items()
+        ],
+    )
+    threads = [
+        k for k in next(iter(cpu["lossless"].values())) if k.startswith("unpack")
+    ]
+    unpacked = table(
+        [
+            "並べ方",
+            "CPU 符号化 GB/s",
+            *(f"復号、{k.split('_')[1]} スレッド" for k in threads),
+            "CPU での並べ直し",
+        ],
+        [
+            [name, *(rate(r[k]) for k in ("encode", *threads, "join"))]
+            for name, r in cpu["lossless"].items()
+        ],
+    )
+    both = table(
+        ["方式", "CPU 符号化 GB/s", "CPU 復号 GB/s"],
+        [[n, rate(r["encode"]), rate(r["decode"])] for n, r in cpu["lossy"].items()],
+    )
+    join = ", ".join(f"{n} {rate(r['join'])}" for n, r in gpu["lossless"].items())
+    return "\n\n".join(
+        (
+            f"{gpu['device']}、{gpu['grid']}（BF16 で {gpu['bf16_bytes'] / 1e6:.0f} MB）。"
+            f"BF16 のままの転送は {rate(gpu['copy_of_bf16'])} GB/s、"
+            f"可逆の並べ直しは {join} GB/s。",
+            decoded,
+            f"CPU（torch {cpu['torch_threads']} スレッド、load average "
+            f"{cpu['load_average'][0][0]:.1f}〜{cpu['load_average'][1][0]:.1f}）。",
+            unpacked,
+            both,
+        )
+    )
+
+
+def write_sizes(measured: list[Row], views: Path, output: Path) -> None:
+    """One file for each scheme. ``views`` has the name and the frames of 640 views, and a
+    mirrored one is as large. A grid is of two frames, and the last one may lack one."""
+    with views.open(newline="") as file:
+        grids = [(r["name"], (int(r["frames"]) + 1) // 2) for r in csv.DictReader(file)]
+    total = sum((v["frames"] + 1) // 2 for v in measured)
+    output.mkdir(parents=True, exist_ok=True)
+    for scheme in measured[0]["schemes"]:
+        of_one = sum(v["schemes"][scheme]["bytes"] for v in measured) / total
+        with (output / f"{scheme}.csv").open("w", newline="") as file:
+            writer = csv.writer(file, lineterminator="\n")
+            writer.writerow(("name", "mirrored", "bytes"))
+            writer.writerows(
+                (name, mirrored, round(n * of_one))
+                for mirrored in (0, 1)
+                for name, n in grids
+            )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("results", type=Path)
-    root: Path = parser.parse_args().results
+    parser.add_argument("--views", type=Path)
+    parser.add_argument("--sizes", type=Path)
+    args = parser.parse_args()
+    root: Path = args.results
     views, stored = (read(root / "lossy", x) for x in (LOCAL, STORED))
     print("## 非可逆\n\n" + lossy(views))
     print("\n### チャネル\n\n" + channels(views))
+    print("\n" + beyond(views + stored))
     print("\n### 反転と長い視点\n\n" + pairs(views, stored, ("Q1", "Q1-P", "Q2", "Qf")))
-    print("\n## 可逆\n\n" + lossless(read(root / "lossless", (*LOCAL, *STORED))))
+    exact = read(root / "lossless", (*LOCAL, *STORED))
+    print("\n## 可逆\n\n" + lossless(exact))
+    on = (json.loads((root / f"speed-{d}.json").read_text()) for d in ("cuda", "cpu"))
+    print("\n## 速さ\n\n" + speeds(*on))
+    if args.sizes:
+        write_sizes(views + stored, args.views, args.sizes)
+        write_sizes(exact, args.views, args.sizes)
 
 
 if __name__ == "__main__":
