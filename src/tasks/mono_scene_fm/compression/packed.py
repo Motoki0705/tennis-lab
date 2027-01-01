@@ -35,6 +35,10 @@ class Packed:
             start = stop
         return found
 
+    def names(self) -> list[str]:
+        """The parts, in the order of their bytes."""
+        return [*self._places()]
+
     @property
     def elements(self) -> int:
         """BF16 numbers that take the same room."""
