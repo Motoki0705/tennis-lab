@@ -109,6 +109,16 @@ class Made:
         pairs = zip(blind, rows, strict=True)
         return by_clip(rows, [less(at(when)(b), at(when)(r)) for b, r in pairs])
 
+    def differences_by_step(self, label: str, visual: bool) -> Row:
+        """Of every estimate on the way, paired by clip."""
+        numbers = [step["step"] for step in self.rows[BASE, visual][0]["steps"]]
+        return {
+            str(k): over_rallies(
+                *(self.errors(x, k, visual)["clips"] for x in (label, BASE))
+            )
+            for k in numbers
+        }
+
     def worst(self, label: str, key: str) -> list[Row]:
         """The views with the largest growth of an error."""
         pairs = zip(self.rows[label, True], self.rows[BASE, True], strict=True)
@@ -217,6 +227,10 @@ def summarize(directory: Path) -> Row:
         lost = over_rallies(gain["clips"], own["clips"])
         row |= dict(
             differences=differences,
+            differences_by_step={
+                sampler.name: made.differences_by_step(label, sampler.visual)
+                for sampler in (REGISTERED, GEOMETRY_ONLY)
+            },
             gain_12_to_13_lost=lost,
             gain_over_none_lost={
                 str(k): over_rallies(stored[k]["clips"], v["clips"])
@@ -337,6 +351,16 @@ def of_the_errors(labels: Row) -> list[str]:
     return grid(heads, rows)
 
 
+def of_the_steps(labels: Row, others: Sequence[str], sampler: str) -> list[str]:
+    found = [labels[name]["differences_by_step"][sampler] for name in others]
+    heads = [f"{n}、{TITLES[k]} {UNITS[k][0]}" for n in others for k in LINES]
+    rows = [
+        [step, *(cell(its[step][k], k) for its in found for k in LINES)]
+        for step in found[0]
+    ]
+    return grid(["ステップ", *heads], rows)
+
+
 def of_the_drawings(labels: Row, others: Sequence[str], key: str) -> list[str]:
     rows = [
         [name, *(plain(100 * r["gain_over_none"][str(k)][key], 2) for k in WHEN)]
@@ -423,6 +447,16 @@ def markdown(result: Row) -> str:
         "## 誤差",
         "",
         *of_the_errors(labels),
+        "## 全部のステップの完成予測の差",
+        "",
+        "方式 − Q0。描き直した映像は 5・9・13 ステップ目が読む。",
+        "",
+        "### 登録の生成（4 ステップごとに描く）",
+        "",
+        *of_the_steps(labels, probed, REGISTERED.name),
+        "### 描かない生成",
+        "",
+        *of_the_steps(labels, probed, GEOMETRY_ONLY.name),
         "## Visual ありが、なしより良い量 cm",
         "",
         "5・9・13 は読んだ直後、6・10・14 は次のステップ。",

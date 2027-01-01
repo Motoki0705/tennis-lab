@@ -182,6 +182,11 @@ def the_tables_read_it(start, output, tmp_path):
     assert after["13"]["pelvis_m"]["mean"] == pytest.approx(0.0075)
     assert after["14"]["pelvis_m"]["mean"] == after["5"]["pelvis_m"]["mean"] == 0
     assert after["end"]["ball_m"]["mean"] == pytest.approx(0.0025)
+    steps = labels["Q1"]["differences_by_step"]
+    assert [*steps[REGISTERED.name]] == [str(k + 1) for k in range(16)]
+    found = {k: v["pelvis_m"]["mean"] for k, v in steps[REGISTERED.name].items()}
+    assert found.pop("13") == pytest.approx(0.0075) and not any(found.values())
+    assert not any(c["pelvis_m"]["mean"] for c in steps[GEOMETRY_ONLY.name].values())
     worst = labels["Q1"]["worst"]["ball_m"]
     assert [w["view"] for w in worst] == [f"{c}-{camera}" for c in names[:5:-1]]
     assert worst[0]["difference"] == pytest.approx(0.004)
