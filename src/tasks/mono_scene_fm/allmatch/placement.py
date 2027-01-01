@@ -17,7 +17,6 @@ from collections import Counter
 from collections.abc import Sequence
 from contextlib import ExitStack
 from dataclasses import replace
-from math import prod
 from pathlib import Path
 
 import torch
@@ -216,7 +215,7 @@ def place(
     rows, watched = data.training_rows()
     views = [data.view(row) for row in [*rows, *watched]]
     found = [features.find(v.row, v.table) for v in views]
-    sizes = [prod(item.file.shape) for item in found]
+    sizes = [item.file.elements for item in found]
     train, val = range(len(rows)), range(len(rows), len(views))
 
     largest_val = max(sizes[i] for i in val)
@@ -261,7 +260,9 @@ def place(
     loaded = time.monotonic()
     there, resident = {*on_disk, *val}, {*on_gpu}
     examples = [
-        view.example(item.file, grids[i] if i in there else None, on_device=i in resident)
+        view.example(
+            item.file, grids[i] if i in there else None, on_device=i in resident
+        )
         for i, (view, item) in enumerate(zip(views, found, strict=True))
     ]
     summary: Row = dict(

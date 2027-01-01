@@ -294,6 +294,7 @@ class Features:
     """Stands in for the video features, which need the GPU."""
 
     identity = "vjepa"
+    packed = None  # as of a file of BF16
 
     def __init__(self, source: object, root: object, spec: Any, smoke: bool) -> None:
         self.spec = spec

@@ -83,6 +83,7 @@ def test_a_condition_changes_its_axis_and_nothing_else():
         difference=True,
         events=None,
         physics=None,
+        grids="BF16",
         # JSON has lists where the settings have tuples.
         **{k: values[C][k] for k in ("features", "redraw_layers", "ema_decays")},
     )
@@ -91,6 +92,12 @@ def test_a_condition_changes_its_axis_and_nothing_else():
     assert values[A] == values[B] | dict(name=A, visual=False)
     with pytest.raises(ValueError, match="needs the drawing"):
         tiny(visual=False)
+
+
+def test_a_training_reads_bf16_or_the_codes_that_were_chosen():
+    assert [tiny(grids=name).grids for name in ("BF16", "Q1")] == ["BF16", "Q1"]
+    with pytest.raises(ValueError, match="grids"):
+        tiny(grids="Q2")
 
 
 def test_d_adds_the_contacts_to_c_and_e_the_flight_to_d():

@@ -157,6 +157,14 @@ class Learner:
         yield self.updater
         self.dropout = dropout_state(self.device)
 
+    def reads(self, example: Example) -> Example:
+        """What its network gets of the view that was read for an update."""
+        return example
+
+    def plan(self, step: Step) -> list[Draw]:
+        found: list[Draw] = under(self.cfg, step.draws)
+        return found
+
     def go_on(self, saved: Row) -> None:
         if not same_statistics(saved_statistics(saved), self.stats):
             raise ValueError("The checkpoint and the dataset have different statistics")
@@ -200,7 +208,7 @@ def monitor(
                     result = losses(
                         updater.network,
                         updater.fk,
-                        loaded,
+                        learner.reads(loaded),
                         updater.stats,
                         watched(learner.cfg, example.name),
                         rng,
@@ -210,16 +218,17 @@ def monitor(
                         regularized=False,
                     )
                 rows.append(described(result))
-    means = []
-    for rows in found:
-        # A view may have drawn four times without feedback, and then has no second loss.
-        names = sorted({key for row in rows for key in row})
-        means.append(
-            numbers(
-                {n: torch.stack([r[n] for r in rows if n in r]).mean() for n in names}
-            )
-        )
-    return means
+    return [means_of(rows) for rows in found]
+
+
+def means_of(rows: Sequence[dict[str, Tensor]]) -> dict[str, float]:
+    """Over the views. One may have drawn four times without feedback, and then has no
+    second loss."""
+    names = sorted({key for row in rows for key in row})
+    result: dict[str, float] = numbers(
+        {n: torch.stack([r[n] for r in rows if n in r]).mean() for n in names}
+    )
+    return result
 
 
 def updates(
@@ -242,8 +251,8 @@ def updates(
                     raise RuntimeError(
                         f"Update {updater.done + 1} got that of {item.step}"
                     )
-                plan = under(learner.cfg, item.step.draws)
-                row = updater.step(item.example, picture, plan=plan)
+                example, plan = learner.reads(item.example), learner.plan(item.step)
+                row = updater.step(example, picture, plan=plan)
             # They need not wait on the GPU while others make their update.
             updater.optimizer.zero_grad()
             learner.pictures += row["redrawn"]

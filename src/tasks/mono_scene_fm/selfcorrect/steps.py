@@ -37,6 +37,7 @@ from ..evaluation.metrics import (
     distance,
     present_slots,
     reprojection,
+    shake,
 )
 from ..evaluation.postprocess import load_prediction
 from ..events.scores import score_contacts
@@ -50,7 +51,6 @@ from .contacts import EventTable
 from .data import Views
 from .schedule import drawing_steps
 from .score import REGISTERED, Sampler
-from .tables import shake
 
 # Mean distances between two scenes of a view that have to be the same: of the ball, of
 # the pelvis, and of the 22 joints around it. ``ACROSS`` is for the same generation in two
@@ -258,7 +258,7 @@ def of_the_errors(e: Example, truth: Motion, seen: Motion) -> Metrics:
     """The errors of the tables, and the two parts of those of a place."""
     ball, posed = e.teacher["ball_weight"] > 0, e.teacher["player_smpl_valid"]
     every = np.broadcast_to(posed[..., None], seen.relative.shape[:-1])
-    joints = [m.relative + m.pelvis[..., None, :] for m in (seen, truth)]
+    mine, theirs = (m.relative + m.pelvis[..., None, :] for m in (seen, truth))
     camera = e.camera()
     pelvis = distance(seen.pelvis, truth.pelvis)
     found = dict(
@@ -267,10 +267,10 @@ def of_the_errors(e: Example, truth: Motion, seen: Motion) -> Metrics:
         mpjpe_mm=avg((distance(seen.relative, truth.relative).mean(-1) * 1000)[posed]),
         shake_px=shake(e, seen, posed),
         shake_teacher_px=shake(e, truth, posed),
-        **acceleration(*joints, posed, "smpl22"),
+        **acceleration(mine, theirs, posed, "smpl22"),
         **reprojection(camera, seen.ball, truth.ball, ball, "ball"),
         **reprojection(camera, seen.pelvis, truth.pelvis, posed, "pelvis"),
-        **reprojection(camera, *joints, every, "smpl22"),
+        **reprojection(camera, mine, theirs, every, "smpl22"),
     )
     sides = player_sides(posed)
     found |= {f"pelvis_m/{side}": avg(pelvis[keep]) for side, keep in sides.items()}

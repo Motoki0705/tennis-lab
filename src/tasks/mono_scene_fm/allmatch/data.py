@@ -155,7 +155,7 @@ class View:
         on_device: bool = False,
     ) -> VerifiedExample:
         """With ``disk`` its grid stays there. Else a storage already holds it."""
-        named = GridFile(file.path, file.shape, file_identity(file.path))
+        named = GridFile(file.path, file.shape, file_identity(file.path), file.packed)
         return VerifiedExample(
             self.row, self.table, self.labels, (named,), self.slots, disk, on_device
         )
@@ -238,7 +238,14 @@ def load_scored(
 
     Every grid stays on the shared disk, and is checked when it is read for its scores.
     """
-    views = [data.view(row) for row in data.scored_rows()[name]]
+    return load_views(data, features, data.scored_rows()[name], disk)
+
+
+def load_views(
+    data: AllMatch, features: Features, rows: Sequence[Row], disk: SharedDisk
+) -> VerifiedDataset:
+    """Any of the views, as ``load_scored`` has its own."""
+    views = [data.view(row) for row in rows]
     files = [features.find(v.row, v.table).file for v in views]
     grids = each(lambda file: inspect(file, disk), files)
     examples = [v.example(g.file, g) for v, g in zip(views, grids, strict=True)]

@@ -25,7 +25,6 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
-from math import prod
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
@@ -199,6 +198,19 @@ class SharedDisk:
         self.progress.beat()
         return Part(begin, end, held, repeated)
 
+    def write(self, path: Path, data: memoryview) -> None:
+        """A new file, within the same limit. None of it stays in the page cache, so what
+        reads it afterwards reads the disk."""
+        with path.open("xb") as file:
+            for start in range(0, len(data), CHUNK):
+                part = data[start : start + CHUNK]
+                self._hold(len(part))
+                file.write(part)
+                self.progress.beat()
+            file.flush()
+            os.fsync(file.fileno())
+            os.posix_fadvise(file.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
     def totals(self) -> Row:
         """What this process has read so far, and the limits."""
         return dict(
@@ -220,7 +232,7 @@ class DiskGrid:
 
     @property
     def elements(self) -> int:
-        return prod(self.file.shape)
+        return self.file.elements
 
     @property
     def nbytes(self) -> int:
@@ -264,8 +276,9 @@ def _bytes(values: Tensor) -> memoryview:
 
 
 def inspect(file: FeatureFile, disk: SharedDisk) -> DiskGrid:
-    """Cheap, and enough to find a missing or cut file. The grid has to be all of it."""
-    path, size = file.path, prod(file.shape) * torch.bfloat16.itemsize
+    """Cheap, and enough to find a missing or cut file. The grid has to be all of it, and
+    codes have to be those of the scheme and of the grid that the reader expects."""
+    path, size = file.path, file.elements * torch.bfloat16.itemsize
     start = bytearray(8)
     disk.fill(path, memoryview(start), 0)
     length = int.from_bytes(start, "little")
@@ -274,10 +287,16 @@ def inspect(file: FeatureFile, disk: SharedDisk) -> DiskGrid:
     text = bytearray(length)
     disk.fill(path, memoryview(text), 8)
     header = json.loads(text)
-    header.pop("__metadata__", None)
-    layout = dict(dtype="BF16", shape=list(file.shape), data_offsets=[0, size])
-    if header != {"features": layout} or path.stat().st_size != 8 + length + size:
-        raise ValueError(f"{path}: expected one BF16 grid {list(file.shape)}")
+    what = f"one BF16 grid {list(file.shape)}"
+    if file.packed is None:
+        header.pop("__metadata__", None)
+        layout = dict(dtype="BF16", shape=list(file.shape), data_offsets=[0, size])
+        expected = {"features": layout}
+    else:
+        expected = file.packed.header()
+        what = f"{expected}, not {header}"
+    if header != expected or path.stat().st_size != 8 + length + size:
+        raise ValueError(f"{path}: expected {what}")
     return DiskGrid(file, bytes(start + text), disk)
 
 
@@ -307,29 +326,37 @@ def _check(
 
 
 def read(grid: DiskGrid) -> Tensor:
-    """The grid in a buffer of its own, for a single use of it."""
+    """The grid in a buffer of its own, for a single use of it. Codes are decoded."""
     values = torch.empty(grid.elements, dtype=torch.bfloat16)
     load(grid, values)
+    if grid.file.packed is not None:
+        out = torch.empty(grid.file.shape, dtype=torch.bfloat16)
+        return grid.file.packed.decode(values, out)
     return values.view(grid.file.shape)
 
 
-def load(grid: DiskGrid, out: Tensor) -> None:
-    """One read into ``out`` on any device. After an error, nothing there may be used."""
+def load(grid: DiskGrid, out: Tensor) -> float:
+    """One read into ``out`` on any device, of the grid or of its codes. After an error,
+    nothing there may be used. Returns the seconds that the check took."""
     if out.device.type != "cpu":
-        out.copy_(read(grid).view_as(out))
-        return
+        values = torch.empty(grid.elements, dtype=torch.bfloat16)
+        seconds = load(grid, values)
+        out.copy_(values.view_as(out))
+        return seconds
     view = _bytes(out)
     with ThreadPoolExecutor(grid.disk.readers, thread_name_prefix="fm-disk") as pool:
         try:
-            _check(grid, view, _start(grid, view, pool))
+            return _check(grid, view, _start(grid, view, pool))[0]
         except BaseException:
             pool.shutdown(wait=False, cancel_futures=True)
             raise
 
 
-def each(function: Callable[..., T], *columns: Iterable[Any]) -> list[T]:
+def each(
+    function: Callable[..., T], *columns: Iterable[Any], files: int = FILES
+) -> list[T]:
     """For a few files at a time. The first failure keeps the remaining ones unread."""
-    with ThreadPoolExecutor(FILES, thread_name_prefix="fm-load") as pool:
+    with ThreadPoolExecutor(files, thread_name_prefix="fm-load") as pool:
         jobs = [pool.submit(function, *items) for items in zip(*columns, strict=True)]
         try:
             return [job.result() for job in jobs]
@@ -356,7 +383,7 @@ class Staging:
 
 @dataclass(frozen=True)
 class Read:
-    """One grid on its way into a buffer."""
+    """One grid, or its codes, on the way into a buffer."""
 
     slot: Tensor
     grid: DiskGrid
@@ -370,7 +397,9 @@ class Read:
         """
         hashed, end = self.check.result()
         parts = [part.result() for part in self.parts]
-        view = self.slot[: self.grid.elements].view(self.grid.file.shape)
+        view = self.slot[: self.grid.elements]
+        if self.grid.file.packed is None:
+            view = view.view(self.grid.file.shape)
         held = sum(part.held for part in parts)
         spent = sum(part.end - part.begin for part in parts)
         info = dict(

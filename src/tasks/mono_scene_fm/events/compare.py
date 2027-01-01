@@ -2,8 +2,10 @@
 and at them, the hands of the hitters, and what the networks say of the contacts.
 
 A RUN is the output of an evaluation. It says itself which condition it is, and only its
-registered sampler is read. The difference of two neighbours in ``PAIRS`` is that of the
-same clips, with an interval over the clips. Runs that are missing leave their rows out.
+registered sampler is read. With ``--chosen``, it is the generation that was chosen with C
+instead, see ``chosen``. The difference of the two in one of ``PAIRS`` is that of the
+same clips, with an interval over the clips. Every other pair is named with the reason why
+it has none: a condition was never trained, or its run is not among RUNS.
 
 The main errors are those of ``selfcorrect.tables`` and are compared with the errors that
 the job found on the GPU. What is new here is in ``scores`` and ``detections``. Near a
@@ -22,8 +24,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from src.tennis_scene.analytics.ingest.input_files import file_sha256
-from src.utils.io import save_json
+from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_object
+from src.utils.io import load_json, save_json
 
 from ..allmatch import tables
 from ..allmatch.inputs import AllMatchInputs
@@ -48,6 +50,7 @@ from ..generate_dataset.inputs import Arrays
 from ..selfcorrect.config import NAME
 from ..selfcorrect.contacts import EventTable
 from ..selfcorrect.scope import scope_of
+from ..selfcorrect.summary import ERRORS
 from ..selfcorrect.tables import (
     against_the_job,
     condition_of,
@@ -57,25 +60,29 @@ from ..selfcorrect.tables import (
     summed,
 )
 from ..training.data import Example
-from . import detections, scores
+from . import chosen, detections, scores
 from .detections import THRESHOLDS, best_threshold
 from .report import hands, markdown
 from .scores import known_in, score_contacts
 from .sources import KINDS
 
 LETTERS = {"e036-a": "A", "e036-b": "B", NAME: "C", "e036-d": "D", "e036-e": "E"}
-PAIRS = (("B", "A"), ("C", "B"), ("D", "C"), ("E", "D"))  # the first minus the second
+# The first minus the second. C − A is the sum of the two before it, see E036.md.
+PAIRS = (("B", "A"), ("C", "B"), ("C", "A"), ("D", "C"), ("E", "D"))
+UNTRAINED = ("B",)  # its training was called off before the first update, see E036.md
 CHOSEN_ON = FAILURES_IN[0]  # the thresholds. match_006 chooses nothing
 PACKAGE = Path(__file__).parents[1]
 CODE = tuple(
     PACKAGE / name
     for name in (
+        "events/chosen.py",
         "events/compare.py",
         "events/detections.py",
         "events/measure.py",
         "events/report.py",
         "events/scores.py",
         "selfcorrect/contacts.py",
+        "selfcorrect/lasting_tables.py",
         "selfcorrect/physics.py",
         "selfcorrect/tables.py",
         "allmatch/tables.py",
@@ -187,11 +194,27 @@ def by_run(rows: Iterable[Row]) -> dict[str, list[Row]]:
     return found
 
 
-def neighbours(names: Iterable[str]) -> dict[str, tuple[str, str]]:
+def compared(names: Iterable[str]) -> dict[str, tuple[str, str]]:
     """The pairs of which both are there, by what the difference is called."""
     here = {LETTERS[n]: n for n in names if n in LETTERS}
     return {
         f"{a} − {b}": (here[a], here[b]) for a, b in PAIRS if a in here and b in here
+    }
+
+
+def not_compared(names: Iterable[str]) -> dict[str, Row]:
+    """All other pairs, and the letters of what they lack: ``untrained`` can never be
+    had, ``not_given`` was only left out of this call."""
+    here = {LETTERS[n] for n in names if n in LETTERS}
+    if wrong := here & {*UNTRAINED}:
+        raise ValueError(f"{', '.join(sorted(wrong))}: a run of what was not trained")
+    return {
+        f"{a} − {b}": dict(
+            untrained=[x for x in (a, b) if x in UNTRAINED],
+            not_given=[x for x in (a, b) if x not in here and x not in UNTRAINED],
+        )
+        for a, b in PAIRS
+        if not {a, b} <= here
     }
 
 
@@ -203,7 +226,7 @@ def averaged(rows: Mapping[str, list[Row]], field: str) -> Row:
         scores={name: tables.over_clips(own) for name, own in clips.items()},
         differences={
             name: over_rallies(clips[a], clips[b])
-            for name, (a, b) in neighbours(clips).items()
+            for name, (a, b) in compared(clips).items()
         },
     )
 
@@ -229,7 +252,7 @@ def heard(
         scores={run: detections.scores(found) for run, found in runs.items()},
         differences={
             pair: detections.scores(runs[a], runs[b])
-            for pair, (a, b) in neighbours(runs).items()
+            for pair, (a, b) in compared(runs).items()
         },
     )
 
@@ -283,6 +306,54 @@ def whole(rows: Iterable[Row]) -> None:
             raise ValueError(f"{file_of(row)}: the parts are not the error of the ball")
 
 
+def beside_main(
+    rows: Sequence[Row], views: Mapping[str, Row], main: Row, before: Sequence[Row]
+) -> Row:
+    """The main errors of the chosen generation and of the registered one, by match, and
+    the differences over the same clips. ``before`` are the rows of the comparison
+    ``main``, which may have other conditions, too."""
+    result = {}
+    keys = [key for _, key, _ in ERRORS]
+    for part in FAILURES_IN:
+        now, then = (
+            by_run(r for r in its if part in sets_of(views[file_of(r)]))
+            for its in (rows, before)
+        )
+        now = {name: own for name, own in now.items() if name in LETTERS}
+        then = {name: then[name] for name in now}
+        new, old = (averaged(its, "metrics") for its in (now, then))
+        known = main["sets"][part]["main"]["scores"]
+        if any(old["scores"][n][k] != known[n][k] for n in now for k in keys):
+            raise ValueError("the main comparison is not that of its views")
+        scored: Row = {}
+        for name, own in now.items():
+            scored[name] = dict(main=old["scores"][name])
+            if name != chosen.ALONE:
+                scored[name] |= dict(
+                    chosen=new["scores"][name],
+                    gain=over_rallies(
+                        *(aggregate(x)["clips"] for x in (own, then[name]))
+                    ),
+                )
+        pairs = {
+            pair: dict(main=old["differences"][pair], chosen=gap)
+            for pair, gap in new["differences"].items()
+        }
+
+        def errors(table: Row) -> Row:
+            return {
+                name: {k: {key: cell[key] for key in keys} for k, cell in sides.items()}
+                for name, sides in table.items()
+            }
+
+        result[part] = dict(
+            clips=len({r["clip"] for own in now.values() for r in own}),
+            scores=errors(scored),
+            differences=errors(pairs),
+        )
+    return result
+
+
 def settings() -> Row:
     """What a reader needs to make the same numbers."""
     return dict(
@@ -311,23 +382,43 @@ def main() -> None:
     parser.add_argument("--events", type=Path, required=True, help="the event table")
     parser.add_argument("--ckpt", type=Path, default=Path("ckpt"))
     tables.add_references(parser)
+    parser.add_argument(
+        "--chosen", type=Path, help="the output of lasting_tables, which chose for C"
+    )
+    parser.add_argument(
+        "--main",
+        type=Path,
+        help="with --chosen: the output of this comparison without it, of the same runs' "
+        "weights",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     torch.set_num_threads(1)
     references, earlier = tables.open_references(parser, args)
     if not args.runs and not earlier:
         parser.error("nothing to score")
+    if (args.chosen is None) != (args.main is None) or (args.chosen and not args.runs):
+        parser.error("--chosen, --main and --runs belong together")
     source = AllMatchInputs(args.inputs or args.root / "inputs")
     data = scope_of(NAME).views(args.root, source, args.frames)
+    names = [condition_of(directory, smoke=False) for directory in args.runs]
+    generation, verdict_sha256 = None, None
+    if args.chosen:
+        generation, verdict_sha256 = chosen.adopted(
+            args.chosen, dict(zip(names, args.runs, strict=True))
+        )
+        if not {*names} - {chosen.ALONE}:
+            raise ValueError("A alone has no chosen generation")
     runs, errors = [], {}
-    for directory in args.runs:
-        scope = scope_of(condition_of(directory, smoke=False))
-        (run, *_), _, found = read_runs(directory, data, scope)
+    for directory, name in zip(args.runs, names, strict=True):
+        its = None if name == chosen.ALONE else generation
+        (run, *_), _, found = read_runs(directory, data, scope_of(name), chosen=its)
         if run.name in errors:
             raise ValueError(f"{run.name}: given twice")
         runs.append(run)
         errors[run.name] = found[run.name]
     runs.sort(key=lambda r: LETTERS[r.name])
+    lacking = not_compared(r.name for r in runs)
     digest = file_sha256(args.events)
     clips = EventTable(args.events, digest, source.manifest_sha).clips
     body, body_sha256 = Body.load(args.ckpt, torch.device("cpu"))
@@ -358,6 +449,16 @@ def main() -> None:
         code_sha256={str(p.relative_to(PACKAGE)): file_sha256(p) for p in CODE},
         **tables.reference_records(references, earlier),
     )
+    if generation:
+        main_sha256 = file_sha256(args.main / "compare.json")
+        before = json_object((args.main / "compare.json").read_bytes(), "the main one")
+        # As the file holds it.
+        chosen.require_same_weights(before, runs, json.loads(json.dumps(identity)))
+        identity["chosen"] = dict(
+            generation=generation.name,
+            verdict_sha256=verdict_sha256,
+            main_sha256=main_sha256,
+        )
     if finished(args.output, "compare.json", identity):
         return
 
@@ -388,6 +489,7 @@ def main() -> None:
         }
         result = json.loads(json.dumps(identity)) | dict(
             letters=LETTERS,
+            not_compared=lacking,
             thresholds=at,
             thresholds_left_out=without,
             sets=sets,
@@ -398,16 +500,17 @@ def main() -> None:
                 for part, found in sets.items()
             }
             result["job"] = against_the_job(scored, errors)
+        if generation:
+            result["beside_main"] = beside_main(
+                rows, views, before, load_json(args.main / "views.json")
+            )
         save_json(rows, directory / "views.json")
         save_json(counted, directory / "said.json")
         save_json(result, directory / "compare.json")
-        chosen = by_run(r for r in rows if CHOSEN_ON in sets_of(views[file_of(r)]))
+        own = by_run(r for r in rows if CHOSEN_ON in sets_of(views[file_of(r)]))
         hands(
             directory / "hands.png",
-            {
-                run: [c for r in own for c in r["contacts"]]
-                for run, own in chosen.items()
-            },
+            {run: [c for r in its for c in r["contacts"]] for run, its in own.items()},
         )
         text = markdown(result)
         (directory / "compare.md").write_text(text)

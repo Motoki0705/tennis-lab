@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import partial
+from math import prod
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,7 @@ from src.tennis_scene.analytics.ingest.input_files import (
     sha256_value,
 )
 
+from ..compression.packed import Packed
 from ..configuration.flow import FeatureSpec
 from ..features.inputs import MODEL, REVISION, Inputs, Row
 from ..features.runtime import MODEL_SHA
@@ -31,6 +33,11 @@ def file_identity(path: Path) -> tuple[int, int, int, int]:
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
+def elements(shape: tuple[int, ...], packed: Packed | None) -> int:
+    """BF16 numbers that the grid is, or that take the room of its codes."""
+    return prod(shape) if packed is None else packed.elements
+
+
 @dataclass(frozen=True)
 class GridFile:
     """A verified mmap descriptor, never a huge pickled CPU tensor."""
@@ -38,6 +45,12 @@ class GridFile:
     path: Path
     shape: tuple[int, ...]
     stamp: tuple[int, int, int, int]
+    # If the file has codes: ``shape`` is that of the grid.
+    packed: Packed | None = None
+
+    @property
+    def elements(self) -> int:
+        return elements(self.shape, self.packed)
 
     def open(self) -> Tensor:
         grid = load_file(self.path, device="cpu", backend="mmap")["features"]
@@ -57,6 +70,11 @@ class FeatureFile:
     path: Path
     shape: tuple[int, ...]
     sha256: str
+    packed: Packed | None = None  # as in ``GridFile``
+
+    @property
+    def elements(self) -> int:
+        return elements(self.shape, self.packed)
 
 
 class Stream:

@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from src.tasks.mono_scene_fm.evaluation.body import Motion
+from src.tasks.mono_scene_fm.evaluation.metrics import shake
 from src.tasks.mono_scene_fm.selfcorrect.config import load
 from src.tasks.mono_scene_fm.selfcorrect.score import SHOWN
 from src.tasks.mono_scene_fm.selfcorrect.summary import dropped, number, shown, swaps
@@ -16,7 +17,6 @@ from src.tasks.mono_scene_fm.selfcorrect.tables import (
     counts,
     finished,
     in_the_image,
-    shake,
     to_show,
 )
 from src.utils.io import save_json

@@ -1,0 +1,804 @@
+{
+  "scheme": "Q1",
+  "windows": {
+    "fm usual": {
+      "BF16": {
+        "turns": [
+          {
+            "repeat": 0,
+            "read_mb_per_s": 134.57022346250127,
+            "all_seconds": 1.39648626240436,
+            "all_wait_seconds": 1.0420841886871495,
+            "all_decode_seconds": 0.0,
+            "all_compute_seconds": 0.35440207371721044,
+            "steady_seconds": 1.3846950468400285,
+            "steady_wait_seconds": 1.029189756566969,
+            "steady_decode_seconds": 0.0,
+            "steady_compute_seconds": 0.35550529027305955
+          },
+          {
+            "repeat": 1,
+            "read_mb_per_s": 127.02396718466217,
+            "all_seconds": 1.4790859278757125,
+            "all_wait_seconds": 1.125335468892008,
+            "all_decode_seconds": 0.0,
+            "all_compute_seconds": 0.35375045898370444,
+            "steady_seconds": 1.4607652350380602,
+            "steady_wait_seconds": 1.1059704098514178,
+            "steady_decode_seconds": 0.0,
+            "steady_compute_seconds": 0.3547948251866425
+          },
+          {
+            "repeat": 2,
+            "read_mb_per_s": 128.1915135512462,
+            "all_seconds": 1.4656517806160263,
+            "all_wait_seconds": 1.111876919111237,
+            "all_decode_seconds": 0.0,
+            "all_compute_seconds": 0.35377486150478943,
+            "steady_seconds": 1.450274362283138,
+            "steady_wait_seconds": 1.095330226289419,
+            "steady_decode_seconds": 0.0,
+            "steady_compute_seconds": 0.3549441359937191
+          }
+        ],
+        "seconds": 1.4130204960587434,
+        "compute_seconds": 0.3526251587178558,
+        "decode_seconds": 0.0,
+        "compute_by_line": 0.3728838130699579,
+        "forecast": {
+          "mb_per_s": 128.0,
+          "seconds": 1.4703881695342043,
+          "wait_seconds": 1.0975043564642464,
+          "film_wait_seconds": 0.0
+        },
+        "replayed": {
+          "mb_per_s": 128.1915135512462,
+          "seconds": 1.4675917519246982,
+          "wait_seconds": 1.1149665932068424,
+          "film_wait_seconds": 0.0
+        }
+      },
+      "Q1": {
+        "turns": [
+          {
+            "repeat": 0,
+            "read_mb_per_s": 131.20668137732318,
+            "all_seconds": 0.3584265014482662,
+            "all_wait_seconds": 0.0046958491392433644,
+            "all_decode_seconds": 0.003876190024893731,
+            "all_compute_seconds": 0.3498544622841291,
+            "steady_seconds": 0.3545662822408809,
+            "steady_wait_seconds": 8.909546821895573e-05,
+            "steady_decode_seconds": 0.0038873348876626956,
+            "steady_compute_seconds": 0.3505898518849992
+          },
+          {
+            "repeat": 1,
+            "read_mb_per_s": 131.58665253826896,
+            "all_seconds": 0.3562899993755855,
+            "all_wait_seconds": 0.004795259090606123,
+            "all_decode_seconds": 0.0038748575653880834,
+            "all_compute_seconds": 0.34761988271959127,
+            "steady_seconds": 0.3521197363190974,
+            "steady_wait_seconds": 8.691906308134397e-05,
+            "steady_decode_seconds": 0.0038866330145133866,
+            "steady_compute_seconds": 0.3481461842415027
+          },
+          {
+            "repeat": 2,
+            "read_mb_per_s": 127.60053151284787,
+            "all_seconds": 0.356306648675818,
+            "all_wait_seconds": 0.004942904533818364,
+            "all_decode_seconds": 0.003878420612309128,
+            "all_compute_seconds": 0.3474853235296905,
+            "steady_seconds": 0.3520281947269622,
+            "steady_wait_seconds": 8.755632314003177e-05,
+            "steady_decode_seconds": 0.0038904489354333943,
+            "steady_compute_seconds": 0.3480501894683888
+          }
+        ],
+        "seconds": 0.35651947220321745,
+        "compute_seconds": 0.3478332917345688,
+        "decode_seconds": 0.003871713294647634,
+        "compute_by_line": 0.3728838130699579,
+        "forecast": {
+          "mb_per_s": 128.0,
+          "seconds": 0.37733021055270344,
+          "wait_seconds": 0.004446397482745562,
+          "film_wait_seconds": 0.0
+        },
+        "replayed": {
+          "mb_per_s": 131.20668137732318,
+          "seconds": 0.3560870238386053,
+          "wait_seconds": 0.004382018809388892,
+          "film_wait_seconds": 0.0
+        }
+      }
+    },
+    "ft usual": {
+      "BF16": {
+        "turns": [
+          {
+            "repeat": 0,
+            "read_mb_per_s": 130.87412866974606,
+            "all_seconds": 2.114103528787382,
+            "all_wait_seconds": 0.07449071889277548,
+            "all_decode_seconds": 0.0,
+            "all_compute_seconds": 2.0396128098946065,
+            "steady_seconds": 1.9579223909275607,
+            "steady_wait_seconds": 0.05590154025703668,
+            "steady_decode_seconds": 0.0,
+            "steady_compute_seconds": 1.9020208506705238
+          },
+          {
+            "repeat": 1,
+            "read_mb_per_s": 118.06953500779849,
+            "all_seconds": 2.209512586030178,
+            "all_wait_seconds": 0.17521934505396833,
+            "all_decode_seconds": 0.0,
+            "all_compute_seconds": 2.0342932409762096,
+            "steady_seconds": 2.0752680713869633,
+            "steady_wait_seconds": 0.17853048178832978,
+            "steady_decode_seconds": 0.0,
+            "steady_compute_seconds": 1.8967375895986334
+          },
+          {
+            "repeat": 2,
+            "read_mb_per_s": 127.86780466807043,
+            "all_seconds": 2.1527179241529666,
+            "all_wait_seconds": 0.11885513253898049,
+            "all_decode_seconds": 0.0,
+            "all_compute_seconds": 2.033862791613986,
+            "steady_seconds": 2.008781204605475,
+            "steady_wait_seconds": 0.11003130426630378,
+            "steady_decode_seconds": 0.0,
+            "steady_compute_seconds": 1.8987499003391712
+          }
+        ],
+        "seconds": 2.130879508207242,
+        "compute_seconds": 2.0343270413499948,
+        "decode_seconds": 0.0,
+        "compute_by_line": 2.0252720481380884,
+        "forecast": {
+          "mb_per_s": 128.0,
+          "seconds": 2.1388033503008055,
+          "wait_seconds": 0.11353130216271717,
+          "film_wait_seconds": 0.028855771071794878
+        },
+        "replayed": {
+          "mb_per_s": 127.86780466807043,
+          "seconds": 2.11826283077128,
+          "wait_seconds": 0.08393578942128531,
+          "film_wait_seconds": 0.02886440509982974
+        }
+      },
+      "Q1": {
+        "turns": [
+          {
+            "repeat": 0,
+            "read_mb_per_s": 125.64138758505163,
+            "all_seconds": 2.0741969313200874,
+            "all_wait_seconds": 0.04269128807354718,
+            "all_decode_seconds": 0.0038607039915708203,
+            "all_compute_seconds": 2.0276449392549694,
+            "steady_seconds": 1.9096056343521923,
+            "steady_wait_seconds": 0.013000233671627939,
+            "steady_decode_seconds": 0.0037901537911966443,
+            "steady_compute_seconds": 1.8928152468893678
+          },
+          {
+            "repeat": 1,
+            "read_mb_per_s": 127.7971622694203,
+            "all_seconds": 2.068742000171915,
+            "all_wait_seconds": 0.037590120810394485,
+            "all_decode_seconds": 0.0038605362370920677,
+            "all_compute_seconds": 2.027291343124428,
+            "steady_seconds": 1.909222370032221,
+            "steady_wait_seconds": 0.013015815461985767,
+            "steady_decode_seconds": 0.003788170861080289,
+            "steady_compute_seconds": 1.892418383709155
+          },
+          {
+            "repeat": 2,
+            "read_mb_per_s": 129.75557946306648,
+            "all_seconds": 2.0658058653508005,
+            "all_wait_seconds": 0.037343561020679775,
+            "all_decode_seconds": 0.003861373259375493,
+            "all_compute_seconds": 2.024600931070745,
+            "steady_seconds": 1.906378366998397,
+            "steady_wait_seconds": 0.013001815052703022,
+            "steady_decode_seconds": 0.0037875778600573538,
+            "steady_compute_seconds": 1.8895889740856364
+          }
+        ],
+        "seconds": 2.0682618608232586,
+        "compute_seconds": 2.02682555563127,
+        "decode_seconds": 0.0038580931218651433,
+        "compute_by_line": 2.0252720481380884,
+        "forecast": {
+          "mb_per_s": 128.0,
+          "seconds": 2.0543166008131872,
+          "wait_seconds": 0.02904455267509889,
+          "film_wait_seconds": 0.028936108301202298
+        },
+        "replayed": {
+          "mb_per_s": 127.7971622694203,
+          "seconds": 2.0597414566218633,
+          "wait_seconds": 0.029057807868728087,
+          "film_wait_seconds": 0.028949363494831494
+        }
+      }
+    },
+    "fm longest wait": {
+      "BF16": {
+        "turns": [
+          {
+            "repeat": 0,
+            "read_mb_per_s": 132.2836134277644,
+            "all_seconds": 1.5408545469748787,
+            "all_wait_seconds": 1.1873454383923672,
+            "all_decode_seconds": 0.0,
+            "all_compute_seconds": 0.35350910858251156,
+            "steady_seconds": 1.5465099724113114,
+            "steady_wait_seconds": 1.1890516330901948,
+            "steady_decode_seconds": 0.0,
+            "steady_compute_seconds": 0.3574583393211166
+          },
+          {
+            "repeat": 1,
+            "read_mb_per_s": 127.26090960254086,
+            "all_seconds": 1.6016782565927132,
+            "all_wait_seconds": 1.2507191602070815,
+            "all_decode_seconds": 0.0,
+            "all_compute_seconds": 0.3509590963856317,
+            "steady_seconds": 1.635926627065055,
+            "steady_wait_seconds": 1.2814921845940666,
+            "steady_decode_seconds": 0.0,
+            "steady_compute_seconds": 0.3544344424709885
+          },
+          {
+            "repeat": 2,
+            "read_mb_per_s": 132.79748006592936,
+            "all_seconds": 1.5348695228388534,
+            "all_wait_seconds": 1.182738588040229,
+            "all_decode_seconds": 0.0,
+            "all_compute_seconds": 0.35213093479862434,
+            "steady_seconds": 1.5534343952752856,
+            "steady_wait_seconds": 1.1975637800086083,
+            "steady_decode_seconds": 0.0,
+            "steady_compute_seconds": 0.3558706152666774
+          }
+        ],
+        "seconds": 1.5175712425331584,
+        "compute_seconds": 0.3522681131004356,
+        "decode_seconds": 0.0,
+        "compute_by_line": 0.36554190668974906,
+        "forecast": {
+          "mb_per_s": 128.0,
+          "seconds": 1.5949758828022005,
+          "wait_seconds": 1.2294339761124513,
+          "film_wait_seconds": 0.0
+        },
+        "replayed": {
+          "mb_per_s": 132.2836134277644,
+          "seconds": 1.5430743890554637,
+          "wait_seconds": 1.1908062759550282,
+          "film_wait_seconds": 0.0
+        }
+      },
+      "Q1": {
+        "turns": [
+          {
+            "repeat": 0,
+            "read_mb_per_s": 135.3117076877449,
+            "all_seconds": 0.3446762885921635,
+            "all_wait_seconds": 0.000150720220990479,
+            "all_decode_seconds": 0.003768437737599015,
+            "all_compute_seconds": 0.340757130633574,
+            "steady_seconds": 0.34738512012797096,
+            "steady_wait_seconds": 0.00010026788028577963,
+            "steady_decode_seconds": 0.0038165935082361104,
+            "steady_compute_seconds": 0.3434682587394491
+          },
+          {
+            "repeat": 1,
+            "read_mb_per_s": 132.30680384479365,
+            "all_seconds": 0.34553501828573646,
+            "all_wait_seconds": 0.0001284417905844748,
+            "all_decode_seconds": 0.00376866530161351,
+            "all_compute_seconds": 0.3416379111935385,
+            "steady_seconds": 0.34830746263162127,
+            "steady_wait_seconds": 9.61555659564005e-05,
+            "steady_decode_seconds": 0.0038160480481262008,
+            "steady_compute_seconds": 0.3443952590175387
+          },
+          {
+            "repeat": 2,
+            "read_mb_per_s": 109.87932593411723,
+            "all_seconds": 0.34770370431011544,
+            "all_wait_seconds": 0.00013851612573489546,
+            "all_decode_seconds": 0.003780271157156676,
+            "all_compute_seconds": 0.34378491702722386,
+            "steady_seconds": 0.35041815043530533,
+            "steady_wait_seconds": 0.00010759601266019874,
+            "steady_decode_seconds": 0.0038277740228093333,
+            "steady_compute_seconds": 0.34648278039983577
+          }
+        ],
+        "seconds": 0.34480238195741547,
+        "compute_seconds": 0.34090137426508593,
+        "decode_seconds": 0.00376835425151512,
+        "compute_by_line": 0.36554190668974906,
+        "forecast": {
+          "mb_per_s": 128.0,
+          "seconds": 0.36557321861477177,
+          "wait_seconds": 3.131192502270211e-05,
+          "film_wait_seconds": 0.0
+        },
+        "replayed": {
+          "mb_per_s": 132.30680384479365,
+          "seconds": 0.34470104044162375,
+          "wait_seconds": 3.131192502270211e-05,
+          "film_wait_seconds": 0.0
+        }
+      }
+    },
+    "fm most bytes": {
+      "BF16": {
+        "turns": [
+          {
+            "repeat": 0,
+            "read_mb_per_s": 124.30575325571698,
+            "all_seconds": 1.4630899170902558,
+            "all_wait_seconds": 1.0868658813694492,
+            "all_decode_seconds": 0.0,
+            "all_compute_seconds": 0.3762240357208066,
+            "steady_seconds": 1.5055524866976258,
+            "steady_wait_seconds": 1.140149686146631,
+            "steady_decode_seconds": 0.0,
+            "steady_compute_seconds": 0.3654028005509948
+          },
+          {
+            "repeat": 1,
+            "read_mb_per_s": 124.84735068682278,
+            "all_seconds": 1.4567957626283168,
+            "all_wait_seconds": 1.0824915786227212,
+            "all_decode_seconds": 0.0,
+            "all_compute_seconds": 0.37430418400559573,
+            "steady_seconds": 1.508961120664349,
+            "steady_wait_seconds": 1.1455601731755047,
+            "steady_decode_seconds": 0.0,
+            "steady_compute_seconds": 0.3634009474888444
+          },
+          {
+            "repeat": 2,
+            "read_mb_per_s": 128.07041639477683,
+            "all_seconds": 1.4201215897477233,
+            "all_wait_seconds": 1.0467392077553086,
+            "all_decode_seconds": 0.0,
+            "all_compute_seconds": 0.3733823819924146,
+            "steady_seconds": 1.4630361010682666,
+            "steady_wait_seconds": 1.1006178620711176,
+            "steady_decode_seconds": 0.0,
+            "steady_compute_seconds": 0.362418238997149
+          }
+        ],
+        "seconds": 1.4301274420227856,
+        "compute_seconds": 0.37637282443232833,
+        "decode_seconds": 0.0,
+        "compute_by_line": 0.3906061502864111,
+        "forecast": {
+          "mb_per_s": 128.0,
+          "seconds": 1.4227273009333719,
+          "wait_seconds": 1.0321211506469607,
+          "film_wait_seconds": 0.0
+        },
+        "replayed": {
+          "mb_per_s": 124.84735068682278,
+          "seconds": 1.4586814837357063,
+          "wait_seconds": 1.082308659303378,
+          "film_wait_seconds": 0.0
+        }
+      },
+      "Q1": {
+        "turns": [
+          {
+            "repeat": 0,
+            "read_mb_per_s": 120.86414755836154,
+            "all_seconds": 0.3737293595285155,
+            "all_wait_seconds": 0.00017212691018357872,
+            "all_decode_seconds": 0.0041258547944016755,
+            "all_compute_seconds": 0.3694313778239302,
+            "steady_seconds": 0.3630066831777286,
+            "steady_wait_seconds": 8.405810739431116e-05,
+            "steady_decode_seconds": 0.003970353856372336,
+            "steady_compute_seconds": 0.35895227121396195
+          },
+          {
+            "repeat": 1,
+            "read_mb_per_s": 120.45151263986423,
+            "all_seconds": 0.37332786282058805,
+            "all_wait_seconds": 0.00017015484627336264,
+            "all_decode_seconds": 0.004129613724071533,
+            "all_compute_seconds": 0.36902809425024313,
+            "steady_seconds": 0.3624463964279534,
+            "steady_wait_seconds": 8.166382968839672e-05,
+            "steady_decode_seconds": 0.003971968720563584,
+            "steady_compute_seconds": 0.3583927638777014
+          },
+          {
+            "repeat": 2,
+            "read_mb_per_s": 113.55152408156886,
+            "all_seconds": 0.37264661877881733,
+            "all_wait_seconds": 0.00017211611149832605,
+            "all_decode_seconds": 0.004127725146245212,
+            "all_compute_seconds": 0.3683467775210738,
+            "steady_seconds": 0.3620524432639488,
+            "steady_wait_seconds": 8.522250896526707e-05,
+            "steady_decode_seconds": 0.003973800911464625,
+            "steady_compute_seconds": 0.3579934198435189
+          }
+        ],
+        "seconds": 0.3726381954480894,
+        "compute_seconds": 0.36834540332434695,
+        "decode_seconds": 0.0041219232138246294,
+        "compute_by_line": 0.3906061502864111,
+        "forecast": {
+          "mb_per_s": 128.0,
+          "seconds": 0.39069564465367457,
+          "wait_seconds": 8.949436726346775e-05,
+          "film_wait_seconds": 0.0
+        },
+        "replayed": {
+          "mb_per_s": 120.45151263986423,
+          "seconds": 0.37255682090543507,
+          "wait_seconds": 8.949436726346775e-05,
+          "film_wait_seconds": 0.0
+        }
+      }
+    }
+  },
+  "hours": {
+    "common_hours": 1.698888888888893,
+    "mb_per_s": 127.96911053142364,
+    "decode_seconds_per_gb": 0.010682446896752266,
+    "fill_hours": {
+      "Q1": 0.49801618324408464,
+      "bf16": 0.49820214812186786
+    },
+    "convert_hours": 1.6416658961239996,
+    "light": {
+      "bf16": 22.994049808537707,
+      "codes": 11.519829870354087,
+      "codes_then_bf16": 13.098668046521587,
+      "saved": {
+        "codes": 0.4990082231588119,
+        "codes_then_bf16": 0.4303453216989187
+      },
+      "last_stage": {
+        "Q1": 3.4658579258803655,
+        "bf16": 4.546493953925998
+      },
+      "heaviest": 3.21484375
+    },
+    "middle": {
+      "bf16": 24.841153322403795,
+      "codes": 15.455576086395949,
+      "codes_then_bf16": 15.988278583210297,
+      "saved": {
+        "codes": 0.37782373121714763,
+        "codes_then_bf16": 0.35637937676626497
+      },
+      "last_stage": {
+        "Q1": 6.359042933439222,
+        "bf16": 6.393543282131701
+      },
+      "heaviest": 2.599609375
+    },
+    "heavy": {
+      "bf16": 31.219241221184294,
+      "codes": 24.993265428772972,
+      "codes_then_bf16": 25.481282314436395,
+      "saved": {
+        "codes": 0.19942751805852954,
+        "codes_then_bf16": 0.18379559151022284
+      },
+      "last_stage": {
+        "Q1": 12.768974952550854,
+        "bf16": 12.758789690092408
+      },
+      "heaviest": 2.122802734375
+    }
+  },
+  "hours_of_timing": {
+    "common_hours": 1.698888888888893,
+    "mb_per_s": 127.96911053142364,
+    "decode_seconds_per_gb": 0.010682446896752266,
+    "fill_hours": {
+      "Q1": 0.49801618324408464,
+      "bf16": 0.49820214812186786
+    },
+    "convert_hours": 1.6416658961239996,
+    "light": {
+      "bf16": 22.972782508187418,
+      "codes": 11.270047573775164,
+      "codes_then_bf16": 12.839499820946736,
+      "saved": {
+        "codes": 0.509417391221174,
+        "codes_then_bf16": 0.4410994916975868
+      },
+      "last_stage": {
+        "Q1": 3.4539946703811513,
+        "bf16": 4.5252447694308575
+      },
+      "heaviest": 3.4071044921875
+    },
+    "middle": {
+      "bf16": 24.830009445251736,
+      "codes": 15.158349615061864,
+      "codes_then_bf16": 15.679708777339767,
+      "saved": {
+        "codes": 0.38951494768921213,
+        "codes_then_bf16": 0.36851780858511873
+      },
+      "last_stage": {
+        "Q1": 6.359263452462481,
+        "bf16": 6.382420466618518
+      },
+      "heaviest": 2.75341796875
+    },
+    "heavy": {
+      "bf16": 31.204213143130115,
+      "codes": 24.508261577835924,
+      "codes_then_bf16": 24.996206360925452,
+      "saved": {
+        "codes": 0.2145848554033597,
+        "codes_then_bf16": 0.19894771112250942
+      },
+      "last_stage": {
+        "Q1": 12.759906823398323,
+        "bf16": 12.749649458365985
+      },
+      "heaviest": 2.245849609375
+    }
+  },
+  "references": [
+    {
+      "mb_per_s": 118.06953500779849,
+      "room_of_bf16": 229520000000.0,
+      "hours": {
+        "common_hours": 1.698888888888893,
+        "mb_per_s": 118.06953500779849,
+        "decode_seconds_per_gb": 0.010682446896752266,
+        "fill_hours": {
+          "Q1": 0.5397724992801114,
+          "bf16": 0.5399740564387673
+        },
+        "convert_hours": 1.6416658961239996,
+        "light": {
+          "bf16": 24.72796734752098,
+          "codes": 11.561659625564092,
+          "codes_then_bf16": 13.511889338174665,
+          "saved": {
+            "codes": 0.5324460169702073,
+            "codes_then_bf16": 0.45357864848809526
+          },
+          "last_stage": {
+            "Q1": 3.46588346105889,
+            "bf16": 4.8761391172306965
+          },
+          "heaviest": 3.5224609375
+        },
+        "middle": {
+          "bf16": 26.30127520135638,
+          "codes": 15.49735315378115,
+          "codes_then_bf16": 16.12766988363598,
+          "saved": {
+            "codes": 0.41077559794583884,
+            "codes_then_bf16": 0.38681034435911066
+          },
+          "last_stage": {
+            "Q1": 6.359050111989685,
+            "bf16": 6.449392785405749
+          },
+          "heaviest": 2.861083984375
+        },
+        "heavy": {
+          "bf16": 32.614833738013786,
+          "codes": 25.03505893444982,
+          "codes_then_bf16": 25.564977788440924,
+          "saved": {
+            "codes": 0.23240268107604856,
+            "codes_then_bf16": 0.21615489461643322
+          },
+          "last_stage": {
+            "Q1": 12.768998569392963,
+            "bf16": 12.7589433669453
+          },
+          "heaviest": 2.3765869140625
+        }
+      }
+    },
+    {
+      "mb_per_s": 150.0,
+      "room_of_bf16": 229520000000.0,
+      "hours": {
+        "common_hours": 1.698888888888893,
+        "mb_per_s": 150.0,
+        "decode_seconds_per_gb": 0.010682446896752266,
+        "fill_hours": {
+          "Q1": 0.4248712533333333,
+          "bf16": 0.42502990506666666
+        },
+        "convert_hours": 1.6416658961239996,
+        "light": {
+          "bf16": 20.033359504250107,
+          "codes": 11.446591868694304,
+          "codes_then_bf16": 12.451489301322477,
+          "saved": {
+            "codes": 0.42862344849020995,
+            "codes_then_bf16": 0.37846224450368027
+          },
+          "last_stage": {
+            "Q1": 3.4658131956689684,
+            "bf16": 4.045680723230475
+          },
+          "heaviest": 2.6688232421875
+        },
+        "middle": {
+          "bf16": 22.3454172880858,
+          "codes": 15.382394806152481,
+          "codes_then_bf16": 15.80607867391971,
+          "saved": {
+            "codes": 0.3116085232226067,
+            "codes_then_bf16": 0.2926478628641568
+          },
+          "last_stage": {
+            "Q1": 6.359030358705137,
+            "bf16": 6.357684321405701
+          },
+          "heaviest": 2.13818359375
+        },
+        "heavy": {
+          "bf16": 28.838463828860586,
+          "codes": 24.920084148529504,
+          "codes_then_bf16": 25.334702251461064,
+          "saved": {
+            "codes": 0.1358733843655603,
+            "codes_then_bf16": 0.12149612400273113
+          },
+          "last_stage": {
+            "Q1": 12.76896237781677,
+            "bf16": 12.75855057568166
+          },
+          "heaviest": 1.6767578125
+        }
+      }
+    },
+    {
+      "mb_per_s": 127.96911053142364,
+      "room_of_bf16": 290000000000.0,
+      "hours": {
+        "common_hours": 1.698888888888893,
+        "mb_per_s": 127.96911053142364,
+        "decode_seconds_per_gb": 0.010682446896752266,
+        "fill_hours": {
+          "Q1": 0.49801618324408464,
+          "bf16": 0.6287808598954152
+        },
+        "convert_hours": 1.6416658961239996,
+        "light": {
+          "bf16": 18.29878726052253,
+          "codes": 11.519829870354087,
+          "codes_then_bf16": 12.4902371241415,
+          "saved": {
+            "codes": 0.3704593803761653,
+            "codes_then_bf16": 0.31742814721455836
+          },
+          "last_stage": {
+            "Q1": 3.4658579258803655,
+            "bf16": 3.8074843197723616
+          },
+          "heaviest": 2.3150634765625
+        },
+        "middle": {
+          "bf16": 20.841933955299194,
+          "codes": 15.455576086395949,
+          "codes_then_bf16": 16.075680693504648,
+          "saved": {
+            "codes": 0.2584384865845777,
+            "codes_then_bf16": 0.22868574826198873
+          },
+          "last_stage": {
+            "Q1": 6.359042933439222,
+            "bf16": 6.350366680652506
+          },
+          "heaviest": 1.8536376953125
+        },
+        "heavy": {
+          "bf16": 27.66066931716153,
+          "codes": 24.993265428772972,
+          "codes_then_bf16": 25.611704321866807,
+          "saved": {
+            "codes": 0.09643309269937372,
+            "codes_then_bf16": 0.07407503310209074
+          },
+          "last_stage": {
+            "Q1": 12.768974952550854,
+            "bf16": 12.758632985749275
+          },
+          "heaviest": 1.415283203125
+        }
+      }
+    },
+    {
+      "mb_per_s": 150.0,
+      "room_of_bf16": 290000000000.0,
+      "hours": {
+        "common_hours": 1.698888888888893,
+        "mb_per_s": 150.0,
+        "decode_seconds_per_gb": 0.010682446896752266,
+        "fill_hours": {
+          "Q1": 0.4248712533333333,
+          "bf16": 0.5364301824
+        },
+        "convert_hours": 1.6416658961239996,
+        "light": {
+          "bf16": 16.211052998571887,
+          "codes": 11.446591868694304,
+          "codes_then_bf16": 12.115734688484691,
+          "saved": {
+            "codes": 0.2939020142798441,
+            "codes_then_bf16": 0.2526250645438006
+          },
+          "last_stage": {
+            "Q1": 3.4658131956689684,
+            "bf16": 3.598525833059357
+          },
+          "heaviest": 1.907470703125
+        },
+        "middle": {
+          "bf16": 18.96145530566808,
+          "codes": 15.382394806152481,
+          "codes_then_bf16": 15.908394595744534,
+          "saved": {
+            "codes": 0.18875452552662042,
+            "codes_then_bf16": 0.1610140498557041
+          },
+          "last_stage": {
+            "Q1": 6.359030358705137,
+            "bf16": 6.348599965897192
+          },
+          "heaviest": 1.507568359375
+        },
+        "heavy": {
+          "bf16": 26.468804346115757,
+          "codes": 24.920084148529504,
+          "codes_then_bf16": 25.44608393812175,
+          "saved": {
+            "codes": 0.05851115061090861,
+            "codes_then_bf16": 0.038638708217437534
+          },
+          "last_stage": {
+            "Q1": 12.76896237781677,
+            "bf16": 12.758531985009014
+          },
+          "heaviest": 1.076904296875
+        }
+      }
+    }
+  ],
+  "lines_of_timing": {
+    "plain": {
+      "seconds": 0.0964203754769744,
+      "seconds_per_frame": 0.0007266846231008541,
+      "updates": 3966
+    },
+    "draws": {
+      "seconds": 0.873118960089481,
+      "seconds_per_frame": 0.008374762096458445,
+      "updates": 354
+    }
+  },
+  "spread_hours": 1.1827992198005726
+}

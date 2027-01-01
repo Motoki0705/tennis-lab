@@ -17,6 +17,7 @@ from src.tennis_scene.analytics.ingest.input_files import (
 from src.utils.geometry.triangulation import PinholeCamera
 
 from ..ball.store import DP_SHA, BallStore, manifest_sha
+from ..compression.packed import Packed
 from ..configuration.flow import FeatureSpec, FlowConfig
 from ..features.inputs import INPUT_SHA, Row, VideoInputs
 from ..features.store import example_key
@@ -59,6 +60,9 @@ class Example:
     # The grid stays on the shared disk, and ``features`` has its shape but no values.
     disk: DiskGrid | None = None
     on_device: bool = False  # ``features`` are where the model is, beside other grids
+    # The grid is held as codes. Those in RAM are here, and ``features`` has no values.
+    packed: Packed | None = None
+    codes: torch.Tensor | None = None
 
     @property
     def name(self) -> str:
@@ -377,12 +381,15 @@ class VerifiedExample:
 
     def open(self, resident: torch.Tensor | None = None) -> Example:
         features: FeatureGrid
-        if resident is not None:
+        # No stream at all is a training from poses or the ball alone.
+        packed = self.files[0].packed if self.files else None
+        if resident is not None and packed is None:
             features = resident.view(self.files[0].shape)
-        elif self.disk is not None:
-            # Any use of its values is an error, so none can be read past the checks.
+        elif resident is not None or self.disk is not None:
+            # Any use of its values is an error, so none can be read past the checks, and
+            # no codes can be taken for a grid.
             features = torch.empty(
-                self.disk.file.shape, dtype=torch.bfloat16, device="meta"
+                self.files[0].shape, dtype=torch.bfloat16, device="meta"
             )
         else:
             grids = tuple(file.open() for file in self.files)
@@ -395,6 +402,8 @@ class VerifiedExample:
             player_slots=self.player_slots,
             disk=self.disk,
             on_device=self.on_device,
+            packed=packed,
+            codes=None if packed is None else resident,
         )
 
 
@@ -427,7 +436,7 @@ class VerifiedDataset:
         if not self.train or any(len(e.files) != 1 for e in self.train):
             raise ValueError("Resident training requires a single stream")
         return [
-            torch.Size(e.files[0].shape).numel()
+            e.files[0].elements
             for e in self.train
             if e.disk is None and e.on_device == on_device
         ]

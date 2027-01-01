@@ -1,6 +1,7 @@
 """The gpu queue of the server has one job slot per host. Only render the plan."""
 
 import argparse
+import hashlib
 import importlib
 import json
 import os
@@ -9,6 +10,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
+from src.tasks.mono_scene_fm.selfcorrect.score import LASTING, REGISTERED
 
 REPO = Path(__file__).resolve().parents[4]
 ENTRY = "src/tasks/mono_scene_fm/scripts/meiji/submit.sh"
@@ -30,6 +33,8 @@ STAGES = [
 
 RUN, OTHER = "20261230T010203Z-ab12", "20261230T010204Z-ab12"
 SHA = "0123456789abcdef" * 4
+KEPT = [s.name for s in LASTING]  # generations that E035 can choose for D and E
+ALSO = ("geometry", "halfway", "curves", "causes", "lasting")  # evaluations of E035
 CONDITIONS = {
     "e036-b train 256G": "--mem 256G --mem-later 40G@90m train e036-b",
     f"e036-a train 288G --after {RUN}": f"--mem 288G --after {RUN} train e036-a",
@@ -50,6 +55,17 @@ CONDITIONS = {
         f"--mem 64G --wall-minutes 90 --after {OTHER} "
         f"evaluate e035-selfcorrect {RUN} main --at 20000 {SHA}"
     ),
+    f"e035 curves {RUN} --after {OTHER}": (
+        f"--mem 64G --wall-minutes 75 --after {OTHER} curves e035-selfcorrect {RUN}"
+    ),
+    f"e035 causes {RUN} --after {OTHER}": (
+        f"--mem 64G --wall-minutes 120 --after {OTHER} "
+        f"evaluate e035-selfcorrect {RUN} causes"
+    ),
+    f"e035 lasting {RUN} --after {OTHER}": (
+        f"--mem 64G --wall-minutes 150 --after {OTHER} "
+        f"evaluate e035-selfcorrect {RUN} lasting"
+    ),
     f"e036-ae train 256G --after {RUN}": (
         f"--mem 256G --mem-later 40G@90m --after {RUN} train e036-ae"
     ),
@@ -66,8 +82,25 @@ CONDITIONS = {
     f"e036-a evaluate {RUN} main --trained-in e036-ae --after {RUN}": (
         f"--after {RUN} evaluate e036-a {RUN} main --trained-in e036-ae"
     ),
+    **{
+        f"e036-d evaluate {RUN} chosen {name} --after {OTHER}": (
+            f"--mem 64G --wall-minutes 90 --after {OTHER} "
+            f"evaluate e036-d {RUN} chosen --generation {name}"
+        )
+        for name in KEPT
+    },
+    f"e036-e evaluate {RUN} chosen {KEPT[1]} --trained-in e036-ae": (
+        f"--mem 64G --wall-minutes 90 "
+        f"evaluate e036-e {RUN} chosen --generation {KEPT[1]} --trained-in e036-ae"
+    ),
 }
 STAGES += CONDITIONS
+THIRD = "20261230T010205Z-ab12"
+DECODED = f"e037 fixed {RUN} {OTHER} {THIRD}"
+SHORT = f"e037 short {RUN} Q2"
+HELD_OUT = f"e037 held-out {RUN} {OTHER} {THIRD}"
+STAGES += [f"{DECODED} Q1", f"{DECODED} Q1 Qc QL-zstd1-bytes-channel", SHORT]
+STAGES += [f"{HELD_OUT} Q1"]
 
 
 @pytest.mark.parametrize("stage", CONDITIONS)
@@ -76,13 +109,16 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
         ["bash", ENTRY, "plan", *stage.split()], cwd=REPO, text=True, timeout=5
     )
     command, expected = shlex.split(plan), CONDITIONS[stage].split()
-    where = next(i for i, x in enumerate(expected) if x in ("train", "evaluate"))
+    where = next(
+        i for i, x in enumerate(expected) if x in ("train", "evaluate", "curves")
+    )
     assert command[command.index("--") :][-len(expected[where:]) :] == expected[where:]
     for option, value in zip(expected[:where:2], expected[1:where:2], strict=True):
         assert command[command.index(option) + 1] == value
     name, purpose = stage.split()[:2]
-    kind = "evaluate" if purpose in ("geometry", "halfway") else purpose
+    kind = "evaluate" if purpose in ALSO else purpose
     outputs = f"outputs/mono_scene_fm/{kind}/{name}-{purpose}"
+    outputs += "-chosen" * (" chosen " in stage)
     assert command[command.index("--outputs") + 1] == outputs
     assert ("--mem-later" in command) == (purpose == "train")
 
@@ -103,10 +139,28 @@ def test_a_condition_gets_its_memory_its_place_in_line_and_its_run(stage: str) -
         f"e035 halfway {RUN} 20000 {SHA[1:]} --after {OTHER}",
         f"e035 halfway {RUN} {SHA} 20000 --after {OTHER}",
         f"e035 evaluate {RUN} --after {OTHER}",
+        f"e035 curves {RUN}",
+        f"e035 curves {RUN} {OTHER}",
+        f"e035 curves {RUN} --after",
+        f"e035 causes {RUN}",
+        f"e035 causes {RUN} {OTHER}",
+        f"e035 lasting {RUN}",
         f"e036-b evaluate {RUN}",
         f"e036-b evaluate {RUN} main --resume {OTHER}",
         "e036-b evaluate 256G main",
         f"e036-a evaluate {RUN} all",  # it has the registered sampler alone
+        f"e036-a evaluate {RUN} chosen {KEPT[1]}",
+        f"e036-a evaluate {RUN} chosen {KEPT[1]} --trained-in e036-ae",
+        f"e036-b evaluate {RUN} chosen {KEPT[1]}",  # it was never trained
+        f"e036-ae evaluate {RUN} chosen {KEPT[1]}",
+        f"e036-d evaluate {RUN} chosen",
+        f"e036-d evaluate {RUN} chosen --after {OTHER}",
+        f"e036-d evaluate {RUN} chosen {REGISTERED.name}",
+        f"e036-d evaluate {RUN} chosen steps-16-geometry-only-every-4",
+        f"e036-d evaluate {RUN} chosen {KEPT[1]} {KEPT[2]}",
+        f"e036-d evaluate {RUN} main {KEPT[1]}",
+        f"e036-d train 256G chosen {KEPT[1]}",
+        f"e035 evaluate {RUN} chosen {KEPT[1]}",  # C has them from lasting
         f"e036-ae evaluate {RUN} main",  # each of the two by itself
         f"e036-b evaluate {RUN} main --trained-in e036-ae",
         f"e036-e evaluate {RUN} main --trained-in e036-e",
@@ -167,6 +221,91 @@ def test_a_job_that_would_not_find_its_checkpoint_is_not_submitted(
         assert done.returncode == (message is not None), (stage, done.stderr)
         assert bool(done.stdout) == (message is None)
         assert message in done.stderr if message else not done.stderr
+
+
+def test_decoded_features_reach_the_finished_network(tmp_path: Path) -> None:
+    """From the line to submit to the arguments of Python, and no other line."""
+
+    def plan(stage: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", ENTRY, "plan", *stage.split()],
+            cwd=REPO,
+            env=os.environ | dict(TENNIS_MEIJI_IA_ROOT=str(tmp_path)),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+
+    installed = tmp_path / "cache/nvdiffrast-0.4.0/installed.sha256"
+    installed.parent.mkdir(parents=True)
+    installed.write_text(f"{hashlib.sha256(b'').hexdigest()}  empty\n")
+    (installed.parent / "empty").touch()
+    python = tmp_path / "venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.write_text('#!/usr/bin/env bash\necho "$*"\n')
+    python.chmod(0o755)
+
+    def started(stage: str, memory: str, minutes: str) -> str:
+        """What the job calls Python with."""
+        command = shlex.split(plan(stage).stdout)
+        for option, value in (
+            ("--issue", "5089"),
+            ("--mem", memory),
+            ("--wall-minutes", minutes),
+            ("--outputs", f"outputs/mono_scene_fm/evaluate/e037-{stage.split()[1]}"),
+        ):
+            assert command[command.index(option) + 1] == value
+        return subprocess.check_output(
+            command[command.index("--") + 3 :],
+            cwd=REPO,
+            env=os.environ
+            | dict(
+                TENNIS_MEIJI_IA_ROOT=str(tmp_path),
+                TENNIS_MEIJI_IA_OUTPUT_DIR=str(tmp_path),
+                LSB_JOBID="1",
+                LSB_QUEUE="gpu",
+            ),
+            text=True,
+        )
+
+    for names, steps in (("Q1 QL-lz4-bytes-token", ""), ("Q1 Qc", " --steps")):
+        shown = started(f"{DECODED} {names}", "64G", "110")
+        expected = (
+            f"-u -m src.tasks.mono_scene_fm.compression.fixed {RUN} {names} "
+            f"--predictions {OTHER} --estimates {THIRD}{steps}"
+        )
+        assert shown.startswith(expected)
+        file = f"{tmp_path}/cache/e037-steps.safetensors"
+        assert shown.removeprefix(expected).strip() == (file if steps else "")
+    assert started(f"{HELD_OUT} Q1", "64G", "45").strip() == (
+        f"-u -m src.tasks.mono_scene_fm.compression.fixed {RUN} Q1 "
+        f"--predictions {OTHER} --estimates {THIRD} --held-out"
+    )
+    for given, limit in (("", "150"), (" 90", "90")):
+        assert started(SHORT + given, "160G", "175").strip() == (
+            f"-u -m src.tasks.mono_scene_fm.compression.short {RUN} Q2 "
+            f"--mb-per-s {limit}"
+        )
+    for line in (
+        "e037",
+        f"e037 fixed {RUN} {OTHER} {THIRD}",
+        HELD_OUT,
+        f"{HELD_OUT} Q1 Q2",
+        f"{HELD_OUT} Qc",
+        f"e037 held-out {RUN} {OTHER} Q1",
+        f"e037 fixed {RUN} {OTHER} Q1",
+        f"{DECODED} Q1;ls",
+        f"{DECODED} --steps",
+        f"e037 train {RUN} {OTHER} {THIRD} Q1",
+        f"e037 short {RUN}",
+        "e037 short Q2",
+        f"{SHORT} 151",
+        f"{SHORT} 90 Q1",
+        f"{SHORT};ls",
+    ):
+        done = plan(line)
+        assert done.returncode == 2 and not done.stdout, line
 
 
 @pytest.mark.parametrize("stage", STAGES)

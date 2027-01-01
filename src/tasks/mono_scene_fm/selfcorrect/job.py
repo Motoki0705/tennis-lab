@@ -39,7 +39,7 @@ from src.tennis_scene.analytics.ingest.input_files import file_sha256, json_obje
 from src.utils.artifact_store import ArtifactStore
 from src.utils.io import save_json
 
-from ..allmatch.data import load_scored
+from ..allmatch.data import load_scored, load_views
 from ..allmatch.inputs import AllMatchInputs
 from ..allmatch.job import (
     REPORT,
@@ -66,7 +66,7 @@ from ..redraw.body import Bodies
 from ..redraw.film import VERSION as FRAMES
 from ..redraw.film import Film, Frames
 from ..training.data import Dataset, Example
-from ..training.disk import SharedDisk
+from ..training.disk import SharedDisk, digest
 from ..training.ending import RECORD_SECONDS, end_failed, guard, publish
 from ..training.pinned import GB
 from ..training.placement import PreparedData, spawn_and_join
@@ -78,9 +78,10 @@ from ..training.recovery import (
     short_settings,
 )
 from ..training.runner import weights_finite
-from ..training.saving import LAST
+from ..training.saving import LAST, LOG
 from ..training.snapshot import Watched, failures
 from ..training.usage import watch
+from . import curves as over_updates
 from .config import (
     CONDITIONS,
     NAME,
@@ -96,6 +97,7 @@ from .geometry import Camera, PhysicalScene
 from .network import SceneNetwork
 from .objective import Redraw
 from .order import Step, steps
+from .packed import open_grids
 from .pictures import draw_again, to_look_at
 from .reading import measure
 from .run import (
@@ -112,8 +114,19 @@ from .run import (
 )
 from .schedule import Draw
 from .scope import BUFFERS, Scope, compared, largest, scope_of
-from .score import GEOMETRY_ONLY, REGISTERED, generate
+from .score import (
+    CAUSES,
+    EVERY,
+    GEOMETRY_ONLY,
+    LASTING,
+    REGISTERED,
+    Sampler,
+    generate,
+    generate_some,
+)
+from .some import planned as some_views
 from .stored import LIMIT, compare
+from .supply import OpenFilm
 from .timing import USUAL, WORST, plan_of, players_of, work
 
 # The largest update, with the encoder, the body, the frames and two grids beside it, and
@@ -214,11 +227,19 @@ def open_parts(
     def film(rows: Sequence[Row]) -> Film:
         return Film(frames, rows, disk, device)
 
-    fk = LimbFK(checkpoints).to(device)
     if not visual:
+        fk = LimbFK(checkpoints).to(device)
         return Parts(fk, nothing_is_drawn, film, nothing_is_drawn)
+    return parts_from(checkpoints, shared() / "qwen4-4891/cache", film, device)
+
+
+def parts_from(
+    checkpoints: Path, cache: Path, film: OpenFilm, device: torch.device
+) -> Parts:
+    """``cache`` has the encoder and its code."""
+    fk = LimbFK(checkpoints).to(device)
     config = backbone("vjepab")
-    encoder, _ = encoders.load(config, shared() / "qwen4-4891/cache")
+    encoder, _ = encoders.load(config, cache)
     bodies = Bodies(checkpoints).to(device)
     faces, vertices = bodies.faces, len(bodies.model.v_template)
     real = drawing.Redraw(
@@ -613,7 +634,7 @@ def training(
     resources.enter_context(guard(disk.progress, tell_stuck(disk)))
     data = scope.views(versions())
     data.require_all()
-    grids = Grids(data, cfg)
+    grids = open_grids(data, cfg)
 
     def end(reason: str, check: Row | None = None, **found: object) -> None:
         """``check`` replaces the report of a check that had found nothing by then."""
@@ -700,9 +721,13 @@ def training(
         end(f"{name} ended early", returncode=code)
 
 
-def on_the_way(run: str, updates: int, sha256: str) -> Path:
+def kept_at(run: str, updates: int) -> Path:
     """A checkpoint that ``run`` has replaced since. It was brought back by hand."""
-    path = versions().parent / "kept-checkpoints" / run / f"step-{updates}.ckpt"
+    return versions().parent / "kept-checkpoints" / run / f"step-{updates}.ckpt"
+
+
+def on_the_way(run: str, updates: int, sha256: str) -> Path:
+    path = kept_at(run, updates)
     if (found := file_sha256(path)) != sha256:
         raise ValueError(f"{path.name}: {found}, not {sha256}")
     return path
@@ -717,19 +742,22 @@ def evaluation(
     resources: ExitStack,
     beside: str | None = None,
     at: tuple[int, str] | None = None,
+    generation: str | None = None,
 ) -> None:
     """``which`` samplers: the first one of the scope (``main``), ``all`` of them, or
     ``geometry``: ``GEOMETRY_ONLY`` and the first one again. That has to come out as in
     the evaluation that ``geometry`` is compared with, see ``visual``. ``beside`` is the
     run of that evaluation. Of its views to look at, the drawn frames stay as well.
+    ``causes`` are those of ``CAUSES``, and then ``EVERY`` for the views of ``some``. What
+    one of them has made is among the outputs before the next one begins. ``lasting`` are
+    those of ``LASTING``, and ``chosen`` is the one of them with the name ``generation``.
 
     ``run`` was one of ``began_in``: of the condition itself, or of several with it
     among them. ``at`` takes its weights after fewer updates, with their digest.
 
-    With ``geometry`` and ``at``, the estimates of every step stay. What is among the
-    outputs goes to Drive before the job gives the GPU back. The estimates would take
-    minutes, and the drawn frames show the players. Both stay in the directory of the
-    run on the server."""
+    The estimates of every step stay, see ``score``. What is among the outputs goes to
+    Drive before the job gives the GPU back. The estimates would take minutes, and the
+    drawn frames show the players. Both stay in the directory of the run on the server."""
     from ..scripts.flow import fetch_from, gpu_device, run_directory
 
     start, device, scope = time.monotonic(), gpu_device(), scope_of(name)
@@ -742,8 +770,9 @@ def evaluation(
     # What is missing or wrong here should not wait for the grids.
     runs = run_directory().parent
     shown = to_look_at(runs / beside / output.name, run) if beside else set()
+    some = some_views(data.scored_rows()) if which == "causes" else []
     early = on_the_way(run, *at) if at else None
-    grids = Grids(data, cfg)
+    grids = open_grids(data, cfg)
     sets = {
         part: load_scored(data, grids, part, disk).open().val
         for part in data.scored_rows()
@@ -772,16 +801,35 @@ def evaluation(
     )
     print(json.dumps(info), flush=True)
     parts = open_parts(identity, device, disk, cfg.visual)
-    samplers = dict(
+    if which == "causes":
+        info |= dict(planned=[s.name for group in CAUSES for s in group], result={})
+        info["some"] = dict(sampler=EVERY.name, views=[file for _, file in some])
+        for group in CAUSES:
+            info["result"] |= generate(network, stats, sets, parts, body, output, group)
+            save_json(info["result"], output / "samplers.json")
+            info["seconds"] = time.monotonic() - start
+            save_json(info, output / SUMMARY)
+        views = {e.row["file"]: e for own in sets.values() for e in own}
+        chosen = [(part, views[file]) for part, file in some]
+        generate_some(network, stats, chosen, parts, body, output, EVERY)
+        save_json(info | dict(seconds=time.monotonic() - start), output / SUMMARY)
+        return
+    samplers: tuple[Sampler, ...] = dict(
         main=scope.samplers[:1],
         all=scope.samplers,
         geometry=(REGISTERED, GEOMETRY_ONLY),
+        lasting=LASTING,
+        chosen=tuple(s for s in LASTING if s.name == generation),
     )[which]
-    seen = run_directory() / ESTIMATES if beside or at else None
+    if which in ("lasting", "chosen"):
+        # The generations of match_001 are complete, and can be read, long before the end.
+        info |= dict(planned=[s.name for s in samplers], result={})
+        save_json(info, output / SUMMARY)
+    seen = run_directory() / ESTIMATES
     info["result"] = generate(network, stats, sets, parts, body, output, samplers, seen)
     info["seconds"] = time.monotonic() - start
     save_json(info, output / SUMMARY)
-    if beside and seen:  # The scores are complete, whatever happens to the movies.
+    if beside:  # The scores are complete, whatever happens to the movies.
         few = {k: [e for e in v if e.row["file"] in shown] for k, v in sets.items()}
         drawn = draw_again(
             few,
@@ -792,6 +840,92 @@ def evaluation(
             run_directory() / PICTURES,
         )
         save_json(drawn, output / f"{PICTURES}.json")
+
+
+def curves(output: Path, name: str, run: str, resources: ExitStack) -> None:
+    """Why the validation of ``run`` got worse, from its weights on the way and its last
+    ones, see ``curves``. Leaves numbers only."""
+    from ..scripts.flow import fetch_from, gpu_device, run_directory
+
+    start, device, scope = time.monotonic(), gpu_device(), scope_of(name)
+    cfg, plan = scope.cfg, over_updates.planned()
+    if (run, name) != (plan.training, NAME):
+        raise ValueError(f"The kept weights are those of {plan.training}, {NAME}")
+    disk = SharedDisk()
+    resources.enter_context(guard(disk.progress, tell_stuck(disk)))
+    resources.enter_context(sdpa_kernel(BACKENDS))
+    usage = resources.enter_context(watch(device))
+    trained = run_directory().parent / run / output.name
+    commit_then = json_object((trained / "config.json").read_bytes(), "config")[
+        "commit"
+    ]
+    log_sha256 = file_sha256(trained / LOG)
+    if (commit_then, log_sha256) != (plan.commit, plan.log_sha256):
+        raise ValueError(f"{run} has another commit or log: {commit_then} {log_sha256}")
+    absent = [
+        str(w.updates)
+        for w in plan.weights
+        if w.updates != cfg.total and not kept_at(run, w.updates).is_file()
+    ]
+    if absent:
+        raise FileNotFoundError(f"No weights of {run} after {', '.join(absent)}")
+    data = scope.views(versions())
+    data.require_all()
+    sets = over_updates.chosen(data)
+    grids = open_grids(data, cfg)
+    identity = data.identity(grids)
+    temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
+
+    def files() -> Iterator[tuple[over_updates.Kept, Path]]:
+        for kept in plan.weights:
+            if kept.updates == cfg.total:
+                path = fetch_from(
+                    Path(temp), run, trained_in(name), None, disk.progress
+                )
+            else:
+                path = kept_at(run, kept.updates)
+            if (found := digest(path, disk)) != kept.sha256:
+                raise ValueError(f"{path.name}: {found}, not {kept.sha256}")
+            yield kept, path
+
+    weights, stats = over_updates.load_weights(
+        files(), plan.commit, cfg, identity, device
+    )
+    examples = {
+        e.row["file"]: e
+        for rows in sets.values()
+        for e in load_views(data, grids, rows, disk).open().val
+    }
+    order = over_updates.mixed(sets)
+    info = about("curves", cfg, identity, run, name) | dict(
+        plan=json_object(over_updates.PLAN.read_bytes(), "plan"),
+        training_commit=plan.commit,
+        averaged_weights=f"ema {cfg.scored_ema}",
+        views={k: [r["file"] for r in rows] for k, rows in sets.items()},
+        order=[row["file"] for _, row in order],
+    )
+    save_json(info, output / "about.json")
+    print(json.dumps({k: len(rows) for k, rows in sets.items()}), flush=True)
+    prepared = time.monotonic() - start
+    _, watchers = data.original_rows()
+    took = over_updates.measure(
+        [examples[row["file"]] for row in watchers],
+        [(part, examples[row["file"]]) for part, row in order],
+        weights,
+        stats,
+        open_parts(identity, device, disk, visual=False),
+        trained / LOG,
+        output,
+        device,
+    )
+    info |= dict(
+        prepared_seconds=prepared,
+        **took,
+        seconds=time.monotonic() - start,
+        memory=dict(usage),
+        disk=disk.totals(),
+    )
+    save_json(info, output / SUMMARY)
 
 
 def reading_speed(output: Path, resources: ExitStack) -> None:
@@ -861,9 +995,15 @@ def main() -> None:
     evaluate.add_argument("run", metavar="RUN_ID")
     evaluate.add_argument(
         "samplers",
-        choices=("main", "all", "geometry"),
+        choices=("main", "all", "geometry", "causes", "lasting", "chosen"),
         help="the registered sampler alone, or also other steps and drawings, or that "
-        "without its drawings",
+        "without its drawings, or those that ask where the gain of a drawing goes, or "
+        "those that try to keep it, or the one of these that E035 has chosen",
+    )
+    evaluate.add_argument(
+        "--generation",
+        choices=[s.name for s in LASTING],
+        help="with chosen: which one. The rule for it is in E036.md",
     )
     evaluate.add_argument(
         "--beside",
@@ -882,11 +1022,18 @@ def main() -> None:
             choices=TOGETHER,
             help="the training of RUN_ID, if it had other conditions beside this one",
         )
+    get_worse = stages.add_parser("curves", help="see curves.py")
+    get_worse.add_argument("name", choices=CONDITIONS)
+    get_worse.add_argument("run", metavar="RUN_ID")
     stages.add_parser("smoke")
     args = parser.parse_args()
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
     if args.stage == "smoke":
         trial(output)
+        return
+    if args.stage == "curves":
+        with ExitStack() as resources:
+            curves(output, args.name, args.run, resources)
         return
     began_in = args.trained_in or args.name
     if args.trained_in and args.name not in conditions_of(began_in):
@@ -903,10 +1050,22 @@ def main() -> None:
                 parser.error("geometry and --beside belong together")
             if args.at and args.samplers != "main":
                 parser.error("--at goes with main")
+            if (args.samplers == "chosen") != (args.generation is not None):
+                parser.error("chosen and --generation belong together")
+            if args.samplers == "chosen" and args.name == NAME:
+                parser.error(f"{NAME} makes all of them at once, with lasting")
             at = (int(args.at[0]), args.at[1]) if args.at else None
             which = args.samplers
             evaluation(
-                output, args.name, args.run, which, began_in, resources, args.beside, at
+                output,
+                args.name,
+                args.run,
+                which,
+                began_in,
+                resources,
+                args.beside,
+                at,
+                args.generation,
             )
 
 
