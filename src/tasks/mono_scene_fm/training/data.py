@@ -381,7 +381,8 @@ class VerifiedExample:
 
     def open(self, resident: torch.Tensor | None = None) -> Example:
         features: FeatureGrid
-        packed = self.files[0].packed
+        # No stream at all is a training from poses or the ball alone.
+        packed = self.files[0].packed if self.files else None
         if resident is not None and packed is None:
             features = resident.view(self.files[0].shape)
         elif resident is not None or self.disk is not None:
