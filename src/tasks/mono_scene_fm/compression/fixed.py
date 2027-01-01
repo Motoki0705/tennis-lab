@@ -172,11 +172,11 @@ def apart(name: str, mine: Path, other: Path, body: Body) -> Row:
     a, b = estimates.load(mine), estimates.load(other)
     if a.slots != b.slots or len(a.scenes) != len(b.scenes):
         raise ValueError(f"{other}: other players or steps")
-    ends = (body.skeleton(x.scenes[-1]) for x in (a, b))
+    own, others = (body.skeleton(x.scenes[-1]) for x in (a, b))
     return dict(
         view=name,
         same_bits=all(same_bits(x, y) for x, y in zip(a.scenes, b.scenes, strict=True)),
-        **between(*ends, np.flatnonzero(a.slots).tolist()),
+        **between(own, others, np.flatnonzero(a.slots).tolist()),
     )
 
 

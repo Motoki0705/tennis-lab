@@ -2,6 +2,7 @@
 
 import copy
 import shutil
+from typing import Any
 
 import numpy as np
 import pytest
@@ -51,7 +52,7 @@ def start(changed):
     host.start(RUN, "train", NAME)
     host.start(MAIN, "evaluate", NAME, RUN, "main")
     host.start(GEOMETRY, "evaluate", NAME, RUN, "geometry", "--beside", MAIN)
-    for module, values in {
+    replaced: dict[Any, dict[str, Any]] = {
         fixed: dict(
             restored=decoded,
             gpu_device=lambda: torch.device("cpu"),
@@ -62,7 +63,8 @@ def start(changed):
         devices: dict(restored=decoded),
         # The grids of this world have two rows and three columns.
         regions: dict(GRID=(2, 3), CELL=256, FAR=1),
-    }.items():
+    }
+    for module, values in replaced.items():
         for name, value in values.items():
             host.patch.setattr(module, name, value)
 
