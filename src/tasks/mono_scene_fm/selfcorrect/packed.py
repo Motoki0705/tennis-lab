@@ -2,7 +2,7 @@
 
 ``main`` makes the codes, without a GPU:
 
-    python -m src.tasks.mono_scene_fm.selfcorrect.packed Q2 --allmatch ROOT --workers 8
+    python -m src.tasks.mono_scene_fm.selfcorrect.packed --allmatch ROOT --workers 8
 """
 
 from __future__ import annotations
@@ -23,6 +23,8 @@ from ..generate_dataset.inputs import Arrays
 from ..training.disk import MB_PER_S, SharedDisk
 from .config import Config, load
 from .data import Grids, Views, original
+
+SCHEME = "Q1"  # of ``grids`` in the settings, beside BF16
 
 
 def cache_directory(scheme: str) -> Path:
@@ -61,7 +63,6 @@ def open_grids(data: Views, cfg: Config, root: Path | None = None) -> Features:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scheme", choices=("Q1", "Q2"))
     parser.add_argument("--allmatch", type=Path, required=True)
     parser.add_argument("--workers", type=int, required=True)
     parser.add_argument("--mb-per-s", type=float, default=MB_PER_S)
@@ -72,8 +73,8 @@ def main() -> None:
     rows, _ = data.training_rows()
     files = [grids.find(r, data.source.read(original(r))).file for r in rows]
     report = build(
-        cache_directory(args.scheme),
-        args.scheme,
+        cache_directory(SCHEME),
+        SCHEME,
         grids.identity(),
         data.source.manifest_sha,
         files,

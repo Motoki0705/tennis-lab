@@ -115,9 +115,10 @@ class Config(Strict):
     physics: PhysicsSettings | None  # losses of the flight
     features: FeatureSpec
     flipped: str  # the version with the features of the mirrored training views
-    # How the training views are on disk and in RAM: as they are, or as codes of E037.
+    # How the training views are on disk and in RAM: as they are, or as the codes that
+    # E037 has chosen.
     # The network gets BF16 from each, and the views that are scored always are BF16.
-    grids: Literal["BF16", "Q1", "Q2"]
+    grids: Literal["BF16", "Q1"]
 
     width: PositiveInt
     heads: PositiveInt

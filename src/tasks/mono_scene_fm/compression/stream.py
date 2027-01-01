@@ -130,7 +130,7 @@ def main() -> None:
             compute, load = work(size, length_of_update(length), device)
             loads[f"{name}, {length} steps"] = load
             grid = whole[:length].to(device)
-            for scheme in ("BF16", "Q1", "Q2"):
+            for scheme in ("BF16", "Q1"):
                 found = updates(grid, scheme, compute)
                 row = dict(beside=name, mb=grid.nbytes / 1e6, scheme=scheme)
                 rows.append(row | found)

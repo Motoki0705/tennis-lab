@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # #5089: real updates from the BF16 grids and from the codes that packed_grids.sh has made,
 # in turns. GPU queue, and no other job that reads the grids beside it.
-#   packed_timing.sh Q1|Q2 [--repeats N] [--only WINDOW...]    See waiting/real.py.
+#   packed_timing.sh [--trial]    See waiting/real.py.
 set -euo pipefail
 umask 077
 : "${LSB_JOBID:?}" "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}"
-[[ ${LSB_QUEUE:-} == gpu && ${1:-} =~ ^Q[12]$ ]] || exit 2
+[[ ${LSB_QUEUE:-} == gpu ]] || exit 2
 root=${TENNIS_MEIJI_IA_ROOT:?}
 drawing="$root/cache/nvdiffrast-0.4.0"
 (cd "$drawing" && sha256sum --quiet -c installed.sha256)

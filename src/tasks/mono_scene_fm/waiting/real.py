@@ -53,7 +53,7 @@ from ..selfcorrect.job import (
     versions,
 )
 from ..selfcorrect.order import Step, steps
-from ..selfcorrect.packed import open_grids
+from ..selfcorrect.packed import SCHEME, open_grids
 from ..selfcorrect.run import WAITS, Learner, updates
 from ..selfcorrect.scope import BUFFERS
 from ..training.data import Dataset
@@ -135,14 +135,12 @@ class TrialViews(Views):
         return sorted(last.values(), key=lambda row: row["frames"])[:TRIAL_VIEWS], val
 
 
-def trial_codes(
-    data: Views, cfg: Config, scheme: str, root: Path, disk: SharedDisk
-) -> None:
+def trial_codes(data: Views, cfg: Config, root: Path, disk: SharedDisk) -> None:
     """As ``selfcorrect.packed`` makes those of all views."""
     grids, (rows, _) = open_grids(data, cfg), data.training_rows()
     views = [data.view(row) for row in rows]
     files = [grids.find(view.row, view.table).file for view in views]
-    build(root, scheme, grids.identity(), data.source.manifest_sha, files, disk, 1)
+    build(root, SCHEME, grids.identity(), data.source.manifest_sha, files, disk, 1)
 
 
 def undrawn(step: Step) -> Step:
@@ -301,12 +299,12 @@ def figures(rows: Sequence[Row]) -> Row:
 
 
 def decoding(data: Dataset, device: torch.device) -> Row:
-    """Both schemes with nothing beside them, for a grid of a usual size."""
+    """With nothing beside it, for a grid of a usual size."""
     held = [e.features for e in data.train if e.disk is None]
     grids = [grid for grid in held if isinstance(grid, Tensor)]
     mean = sum(grid.numel() for grid in grids) / len(grids)
     grid = min(grids, key=lambda grid: abs(grid.numel() - mean))
-    found = lossy(grid, torch.ones(grid.shape[-1]), ["Q1", "Q2"], device)
+    found = lossy(grid, torch.ones(grid.shape[-1]), [SCHEME], device)
     return dict(bytes=grid.nbytes, schemes=found)
 
 
@@ -415,7 +413,6 @@ def main() -> None:
     from ..scripts.flow import gpu_device
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scheme", choices=("Q1", "Q2"), help="beside BF16")
     parser.add_argument("--trial", action="store_true")
     args = parser.parse_args()
     plan = TRIAL if args.trial else Plan()
@@ -430,11 +427,11 @@ def main() -> None:
     codes = None
     if args.trial:
         codes = output.parent / "trial-codes"
-        trial_codes(data, cfg, args.scheme, codes, disk)
+        trial_codes(data, cfg, codes, disk)
     # Before the grids are read: the codes are all there, and those of these grids.
     sources = {
         kind: open_grids(data, cfg.model_copy(update=dict(grids=kind)), codes)
-        for kind in (BF16, args.scheme)
+        for kind in (BF16, SCHEME)
     }
     summary: Row = dict(
         commit=commit(),

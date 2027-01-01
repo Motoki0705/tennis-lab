@@ -81,7 +81,7 @@ def test_the_trial_goes_the_whole_way(host, tmp_path, monkeypatch):
     output = tmp_path / "run/result-files"
     output.mkdir(parents=True)
     monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(output))
-    monkeypatch.setattr("sys.argv", ["real", "Q1", "--trial"])
+    monkeypatch.setattr("sys.argv", ["real", "--trial"])
 
     def spawn(target, *args):
         nfs = host.world.root / "nfs"
@@ -122,8 +122,7 @@ def test_the_trial_goes_the_whole_way(host, tmp_path, monkeypatch):
     turns = json.loads((output / "drawn.json").read_text())["turns"]
     assert [t["kind"] for t in turns] == ["BF16", "Q1", "Q1", "BF16"]
     assert json.loads((output / "decoding.json").read_text())["schemes"].keys() == {
-        "Q1",
-        "Q2",
+        "Q1"
     }
     # The codes were there for the trial alone.
     assert [path.name for path in output.parent.iterdir()] == [output.name]

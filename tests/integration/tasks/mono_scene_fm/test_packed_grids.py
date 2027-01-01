@@ -24,9 +24,9 @@ SOURCES = {"v1": dict(manifest_sha256="a")}
 
 @pytest.mark.cuda
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
-@pytest.mark.parametrize("scheme", ["Q1", "Q2"])
-def test_every_update_gets_the_bits_of_the_cpu(scheme, tmp_path):
+def test_every_update_gets_the_bits_of_the_cpu(tmp_path):
     """While other work keeps the GPU busy, as an update does."""
+    scheme = "Q1"
     device = torch.device("cuda:0")
     torch.cuda.init()
     rng = torch.Generator().manual_seed(1)

@@ -15,10 +15,11 @@ from safetensors.torch import save_file
 from torch import Tensor
 
 from src.tasks.mono_scene_fm.allmatch.placement import split
-from src.tasks.mono_scene_fm.compression import cache
+from src.tasks.mono_scene_fm.compression import cache, packed
 from src.tasks.mono_scene_fm.compression.cache import FILE, Cache, build, key_of
 from src.tasks.mono_scene_fm.compression.packed import Packed
 from src.tasks.mono_scene_fm.compression.restored import restored
+from src.tasks.mono_scene_fm.compression.schemes import schemes
 from src.tasks.mono_scene_fm.training import disk
 from src.tasks.mono_scene_fm.training.data import Example, VerifiedExample
 from src.tasks.mono_scene_fm.training.disk import (
@@ -80,11 +81,20 @@ def example(file: FeatureFile, name: int, **options: Any) -> VerifiedExample:
     )
 
 
-@pytest.mark.parametrize("scheme", ["Q1", "Q2"])
+def make_others(root: Path, files: Sequence[FeatureFile]) -> Any:
+    """Codes of Q2, which no training can have."""
+    found = schemes(torch.ones(768))["Q2"]
+    with pytest.MonkeyPatch.context() as patch:
+        for module in (cache, packed):
+            patch.setattr(module, "kept", lambda name: found)
+        return make(root, "Q2", files)
+
+
 def test_an_update_gets_what_the_scheme_gives_back(
-    scheme: str, grids: tuple[list[FeatureFile], list[Tensor]], tmp_path: Path
+    grids: tuple[list[FeatureFile], list[Tensor]], tmp_path: Path
 ) -> None:
     """Of every place that a grid can be in, beside grids that are BF16 as before."""
+    scheme = "Q1"
     files, values = grids
     before = [f.path.read_bytes() for f in files]
     report = make(tmp_path / "codes", scheme, files)
@@ -149,12 +159,12 @@ def test_an_update_gets_what_the_scheme_gives_back(
 def test_codes_are_planned_by_the_room_that_they_take() -> None:
     """Twice as many fit beside the same buffers, for 8.5 bits and not 16."""
     shape = (1000, 28, 48, 768)
-    codes = Packed("Q2", shape, INPUTS)
+    codes = Packed("Q1", shape, INPUTS)
     assert 2 * codes.elements == 1000 * 28 * 48 * 24 * (32 + 2)
     bf16 = FeatureFile(Path("x"), shape, "")
-    packed = FeatureFile(Path("x"), shape, "", codes)
+    coded = FeatureFile(Path("x"), shape, "", codes)
     kept = [
-        len(split([f.elements] * 300, bf16.elements, gpu=0)[1]) for f in (bf16, packed)
+        len(split([f.elements] * 300, bf16.elements, gpu=0)[1]) for f in (bf16, coded)
     ]
     # 250 GB less 12 for the processes, 3 buffers, and one of BF16.
     size = 1000 * 28 * 48 * 768 * 2
@@ -167,20 +177,20 @@ def test_it_goes_on_where_it_ended(
 ) -> None:
     files, _ = grids
     root = tmp_path / "codes"
-    whole = make(tmp_path / "whole", "Q2", files)
+    whole = make(tmp_path / "whole", "Q1", files)
     damaged = files[2].path.read_bytes()
     files[2].path.write_bytes(damaged[:-1] + bytes([damaged[-1] ^ 1]))
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
-        make(root, "Q2", files, workers=1)
+        make(root, "Q1", files, workers=1)
     with pytest.raises(FileNotFoundError):
-        Cache(root, "Q2", SOURCES, INPUTS)
+        Cache(root, "Q1", SOURCES, INPUTS)
     # The longest ones come first: 17 is there, and 5 has failed. Of the others, one may
     # have begun before the end.
     left = [f for f in files if not (root / key_of(f)).exists()]
     assert files[0] not in left and files[2] in left and len(left) >= 3
     stamp = file_identity(root / key_of(files[0]) / FILE)
     files[2].path.write_bytes(damaged)
-    report = make(root, "Q2", files)
+    report = make(root, "Q1", files)
     assert file_identity(root / key_of(files[0]) / FILE) == stamp
     assert (report["files"], report["written"]["files"]) == (5, len(left))
     assert report["written"]["source_bytes"] == 2 * sum(f.elements for f in left)
@@ -189,11 +199,11 @@ def test_it_goes_on_where_it_ended(
         name = f"{key_of(file)}/{FILE}"
         assert (root / name).read_bytes() == (tmp_path / "whole" / name).read_bytes()
     # And once more, with nothing left to do.
-    again = make(root, "Q2", files)
+    again = make(root, "Q1", files)
     assert again["written"]["files"] == 0
     assert again["manifest_sha256"] == report["manifest_sha256"]
     with pytest.raises(ValueError, match="Incompatible feature version"):
-        make(root, "Q1", files)
+        make_others(root, files)
 
 
 def rewrite(path: Path, change: Callable[[bytes], bytes]) -> None:
@@ -204,21 +214,22 @@ def test_codes_that_are_not_right_stop(
     grids: tuple[list[FeatureFile], list[Tensor]], tmp_path: Path
 ) -> None:
     files, _ = grids
-    root, other = tmp_path / "Q2", tmp_path / "Q1"
-    make(root, "Q2", files)
-    make(other, "Q1", files)
+    root, other = tmp_path / "Q1", tmp_path / "Q2"
+    make(root, "Q1", files)
+    make_others(other, files)
     reads = SharedDisk(FAST)
     with pytest.raises(ValueError, match="not Q1 of these features"):
-        Cache(root, "Q1", SOURCES, INPUTS)
+        Cache(other, "Q1", SOURCES, INPUTS)
     newer = SOURCES | {"flip-v1": dict(manifest_sha256="c")}
-    with pytest.raises(ValueError, match="not Q2 of these features"):
-        Cache(root, "Q2", newer, INPUTS)
-    with pytest.raises(ValueError, match="not Q2 of these features"):
-        Cache(root, "Q2", SOURCES, "1" * 64)
-    with pytest.raises(ValueError, match="Q3-32 is not a scheme for a training"):
-        Cache(root, "Q3-32", SOURCES, INPUTS)
+    with pytest.raises(ValueError, match="not Q1 of these features"):
+        Cache(root, "Q1", newer, INPUTS)
+    with pytest.raises(ValueError, match="not Q1 of these features"):
+        Cache(root, "Q1", SOURCES, "1" * 64)
+    for name in ("Q2", "Q3-32"):
+        with pytest.raises(ValueError, match=f"{name} is not the scheme for a"):
+            Cache(other, name, SOURCES, INPUTS)
 
-    found = Cache(root, "Q2", SOURCES, INPUTS)
+    found = Cache(root, "Q1", SOURCES, INPUTS)
     changed = FeatureFile(files[0].path, files[0].shape, "1" * 64)
     with pytest.raises(ValueError, match="no codes of"):
         found.find(changed)
@@ -227,7 +238,7 @@ def test_codes_that_are_not_right_stop(
     # Both schemes have parts of the same size, so the header has to tell.
     shutil.copy(other / key_of(files[0]) / FILE, path)
     assert len(path.read_bytes()) == len(good)
-    with pytest.raises(ValueError, match="expected .*Q2.*, not .*Q1"):
+    with pytest.raises(ValueError, match="expected .*Q1.*, not .*Q2"):
         inspect(found.find(files[0]), reads)
     path.write_bytes(good[:-1])
     with pytest.raises(ValueError, match="expected"):
@@ -256,9 +267,9 @@ def test_codes_without_room_on_the_disk_are_not_begun(
     usage = type("usage", (), dict(free=30 * 2 * 3 * 64 * 17 // 16 - 1))
     monkeypatch.setattr(cache.shutil, "disk_usage", lambda _: usage)  # type: ignore[attr-defined]
     with pytest.raises(OSError, match="to write"):
-        make(tmp_path / "codes", "Q2", files)
+        make(tmp_path / "codes", "Q1", files)
     usage.free += 1  # type: ignore[attr-defined]
-    make(tmp_path / "codes", "Q2", files)
+    make(tmp_path / "codes", "Q1", files)
 
 
 def test_reads_and_writes_have_one_limit(tmp_path: Path) -> None:

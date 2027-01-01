@@ -94,6 +94,12 @@ def test_a_condition_changes_its_axis_and_nothing_else():
         tiny(visual=False)
 
 
+def test_a_training_reads_bf16_or_the_codes_that_were_chosen():
+    assert [tiny(grids=name).grids for name in ("BF16", "Q1")] == ["BF16", "Q1"]
+    with pytest.raises(ValueError, match="grids"):
+        tiny(grids="Q2")
+
+
 def test_d_adds_the_contacts_to_c_and_e_the_flight_to_d():
     values = {name: load(CONDITIONS[name]).model_dump() for name in (C, D, E)}
     c, d, e = (values[name] for name in (C, D, E))

@@ -389,11 +389,10 @@ class PerChannel:
 
 @cache
 def kept(name: str) -> Grouped:
-    """Those that the rule of E037 lets into a training."""
-    coders = {"Q1": lambda: Even(), "Q2": lambda: Even(rotation=hadamard(GROUP))}
-    if name not in coders:
-        raise ValueError(f"{name} is not a scheme for a training: {[*coders]}")
-    return Grouped(channels(GROUP), coders[name]())
+    """The one that E037 has chosen for trainings. Files and checkpoints name it."""
+    if name != "Q1":
+        raise ValueError(f"{name} is not the scheme for a training, which is Q1")
+    return Grouped(channels(GROUP), Even())
 
 
 def schemes(steps: Tensor, width: int = 768) -> dict[str, Scheme]:
@@ -407,7 +406,7 @@ def schemes(steps: Tensor, width: int = 768) -> dict[str, Scheme]:
         "Q1-P": Grouped(PATCHES, even),
         "Qc": PerChannel(steps),
         "Qf": PerChannel(),
-        "Q2": kept("Q2"),
+        "Q2": Grouped(wide, mixed),
         "Q3-32": Grouped(wide, fitted),
         "Q3-768": Grouped(channels(width), Fitted(width)),
         "Q3-u-32": Grouped(wide, Even(rotation=random_rotation(GROUP))),

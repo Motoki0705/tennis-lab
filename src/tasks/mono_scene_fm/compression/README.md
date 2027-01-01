@@ -27,13 +27,13 @@ ViT-B の特徴（BF16 `[T,28,48,768]`）を小さくする方式の比較。候
 
 ```bash
 # cpu キュー。--cpus 8 --mem 32G。469 GB を読んで 249 GB を書く。同じコマンドで続きから進む
-bash src/tasks/mono_scene_fm/scripts/meiji/packed_grids.sh Q1 8
+bash src/tasks/mono_scene_fm/scripts/meiji/packed_grids.sh 8
 ```
 
 - 置き場は `/hpc_share/$USER/main-4891/cache/mono-grids-<方式>-v1`。読みと書きの合計を 150 MB/s までに抑え、書いた分もページキャッシュに残さない。
 - 1 例ごとに、元のファイルと符号の SHA-256、読み・照合・符号化・書きの秒を `meta.json` に残す。
 - 書いた後の読み直しはしない。符号は、RAM に置く時も更新の前に読む時も、毎回 SHA-256 を照合する。
-- 学習は設定の `grids`（`BF16`・`Q1`・`Q2`）で選ぶ。符号は RAM・バッファ・GPU への転送まで符号のまま先読みし、更新の直前に、更新と同じストリームで BF16 に戻す。転送用のストリームで前の更新と並べて復号すると、その更新が復号の時間より大きく延びる。
+- 学習は設定の `grids`（`BF16`・`Q1`）で選ぶ。符号は RAM・バッファ・GPU への転送まで符号のまま先読みし、更新の直前に、更新と同じストリームで BF16 に戻す。転送用のストリームで前の更新と並べて復号すると、その更新が復号の時間より大きく延びる。
 - 学習と同じ更新で BF16 と比べて計るのは [waiting/real.py](../waiting/real.py)、その結果を計算と並べるのは [waiting/results.py](../waiting/results.py)。ジョブは `scripts/meiji/packed_timing.sh`。
 - 方式・定数・元の版の manifest・元のファイルの SHA-256 のどれかが違えば止まる。BF16 に切り替えて続けることはない。checkpoint も、どの符号で学習したかを持つ。
 

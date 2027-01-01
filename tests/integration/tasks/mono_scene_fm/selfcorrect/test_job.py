@@ -441,7 +441,7 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
     tabulate(host, scored, tmp_path, main)
 
 
-def convert(host, scheme, tmp_path):
+def convert(host, tmp_path):
     """The codes of all training views. Returns the report and the BF16 grids."""
     root, output, patch = tmp_path / "codes", tmp_path / "conversion", host.patch
     output.mkdir()
@@ -449,7 +449,7 @@ def convert(host, scheme, tmp_path):
     patch.setattr(packed, "load", config)
     patch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(output))
     where = ["--allmatch", str(host.world.root / "v1"), "--workers", "2"]
-    patch.setattr("sys.argv", ["packed", scheme, *where])
+    patch.setattr("sys.argv", ["packed", *where])
     packed.main()
     rows, _ = Views(host.world.root / "v1", host.world.source).training_rows()
     bf16, grids = {}, host.world.root / "nfs"
@@ -462,7 +462,7 @@ def convert(host, scheme, tmp_path):
 
 def test_a_training_from_codes_and_its_scores(host, tmp_path, monkeypatch):
     """The codes are made from the versions, and every update gets what they give back."""
-    made, bf16 = convert(host, "Q2", tmp_path)
+    made, bf16 = convert(host, tmp_path)
     assert made["files"] == made["written"]["files"] == len(bf16)
     seen = []
     real = supply.pinned_prefetch
@@ -471,7 +471,7 @@ def test_a_training_from_codes_and_its_scores(host, tmp_path, monkeypatch):
         for found in real(examples, *arguments):
             sample, _, _, size, info = found
             grid = bf16[sample.name, is_mirrored(sample.row)]
-            assert torch.equal(sample.features, restored("Q2", grid))
+            assert torch.equal(sample.features, restored("Q1", grid))
             assert size == grid.nbytes * 17 / 32 and "decode_seconds" in info
             seen.append("disk_bytes" in info)
             yield found
@@ -482,18 +482,18 @@ def test_a_training_from_codes_and_its_scores(host, tmp_path, monkeypatch):
     room = pinned.private_bytes(1) + 50 * small.PATCH + job.BESIDE_THE_GRIDS
     memory = room + placement.HEADROOM
     monkeypatch.setattr(job, "job_memory", lambda: (memory, math.inf))
-    host.settings[0] = config(grids="Q2")
+    host.settings[0] = config(grids="Q1")
     trained = host.start(RUN, "train", NAME)
     assert len(seen) == 30 and set(seen) == {True, False}
     summary = read(trained / "summary.json")
     told = summary["dataset"]["features"]["packed"]
-    assert told == dict(scheme="Q2", manifest_sha256=made["manifest_sha256"])
+    assert told == dict(scheme="Q1", manifest_sha256=made["manifest_sha256"])
     # A checkpoint says that it comes from codes, and scores read the BF16 grids.
     host.to_drive(trained)
     host.settings[0] = config()
     with pytest.raises(ValueError):
         host.start("20261229T000002Z-00ab", "evaluate", NAME, RUN, "main")
-    host.settings[0] = config(grids="Q2")
+    host.settings[0] = config(grids="Q1")
     scored = host.start(OTHER_RUN, "evaluate", NAME, RUN, "main")
     assert read(scored / "summary.json")["result"]
 
@@ -533,7 +533,7 @@ def time_windows(host, output, monkeypatch, *, job_seconds=3600.0):
 
     with monkeypatch.context() as patch:
         patch.setattr(supply, "pinned_prefetch", watched)
-        patch.setattr("sys.argv", ["real", "Q1"])
+        patch.setattr("sys.argv", ["real"])
         real.main()
     return seen
 
@@ -541,7 +541,7 @@ def time_windows(host, output, monkeypatch, *, job_seconds=3600.0):
 def test_windows_of_the_run_are_timed_with_both_kinds_of_grids(
     host, tmp_path, monkeypatch
 ):
-    _, bf16 = convert(host, "Q1", tmp_path)
+    _, bf16 = convert(host, tmp_path)
     output = tmp_path / "timing"
     learner, stats = real.Learner, []
 
@@ -616,15 +616,15 @@ def test_windows_of_the_run_are_timed_with_both_kinds_of_grids(
 def test_no_window_is_timed_from_codes_that_are_not_right(
     host, tmp_path, monkeypatch, fault
 ):
-    convert(host, "Q1", tmp_path)
+    convert(host, tmp_path)
     codes = tmp_path / "codes/Q1"
     if fault == "unfinished":
         (codes / "manifest.json").unlink()
     elif fault == "another scheme":
-        shutil.rmtree(codes)
-        shutil.rmtree(tmp_path / "conversion")
-        convert(host, "Q2", tmp_path)
-        (tmp_path / "codes/Q2").rename(codes)
+        told = read(codes / "manifest.json")
+        told["identity"]["scheme"] = "Q2"
+        (codes / "manifest.json").chmod(0o600)
+        (codes / "manifest.json").write_text(json.dumps(told))
     else:
         for path in codes.rglob("grid.safetensors"):
             data = bytearray(path.read_bytes())
@@ -637,7 +637,7 @@ def test_no_window_is_timed_from_codes_that_are_not_right(
 
 
 def test_a_window_without_time_is_left_out(host, tmp_path, monkeypatch):
-    convert(host, "Q1", tmp_path)
+    convert(host, tmp_path)
     assert not time_windows(host, tmp_path / "timing", monkeypatch, job_seconds=30)
     windows = read(tmp_path / "timing/summary.json")["windows"]
     assert [w["left_out"] for w in windows.values()] == ["no time"] * 2
