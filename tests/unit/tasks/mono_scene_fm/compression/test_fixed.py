@@ -5,7 +5,9 @@ import torch
 
 from src.tasks.mono_scene_fm.compression import fixed_tables
 from src.tasks.mono_scene_fm.compression.fixed import Plan, steps_from
-from src.tasks.mono_scene_fm.compression.fixed_tables import CLIPS, LINES, PLACES
+from src.tasks.mono_scene_fm.compression.fixed_tables import LINES, PLACES
+
+CLIPS = 11
 
 
 def test_a_plan_has_the_stored_features_twice_and_no_lossless_generation() -> None:
@@ -14,6 +16,18 @@ def test_a_plan_has_the_stored_features_twice_and_no_lossless_generation() -> No
     assert [*plan.generated][:2] == ["Q0", "Q0-again"]
     assert plan.lossless == ["QL-zstd1-bytes-channel"]
     assert "Qc" in Plan(["Qc"], torch.ones(768)).generated
+
+
+def test_match_006_is_for_the_one_scheme_that_was_chosen() -> None:
+    plan = Plan(["Q1"], part="match_006")
+    assert plan.generated == {"Q0": "Q0", "Q1": "Q1"} and plan.watched == "Q1"
+    runs = [(x, first) for x in ("Q0", "Q1") for first in (True, False)]
+    assert [plan.runs(*x) for x in runs] == [True, False, True, True]
+    usual = Plan(["Q1"])
+    assert usual.watched == "Q0" and all(usual.runs(*x) for x in runs)
+    for names in (["Q1", "Q2"], ["QL-zstd1-bytes-channel"], []):
+        with pytest.raises(ValueError, match="the one scheme that was chosen"):
+            Plan(names, part="match_006")
 
 
 @pytest.mark.parametrize(
@@ -52,17 +66,17 @@ def test_the_upper_end_of_every_interval_decides() -> None:
         0.005,
         0.5,
     )
-    decided = fixed_tables.decided(cells(errors), cells(gains))
+    decided = fixed_tables.decided(cells(errors), cells(gains), CLIPS)
     assert decided["passed"] and len(decided["lines"]) == 5
     for key in errors:
         worse = errors | {key: errors[key] * 1.001}
-        found = fixed_tables.decided(cells(worse), cells(gains))
+        found = fixed_tables.decided(cells(worse), cells(gains), CLIPS)
         assert not found["passed"]
         assert [k for k, v in found["lines"].items() if not v["passed"]] == [
             f"error/{key}"
         ]
     for key in gains:
-        found = fixed_tables.decided(cells(errors), cells(gains | {key: 0.0041}))
+        found = fixed_tables.decided(cells(errors), cells(gains | {key: 0.0041}), CLIPS)
         assert not found["passed"] and not found["lines"][f"gain/{key}"]["passed"]
     with pytest.raises(ValueError, match="over all clips"):
-        fixed_tables.decided(cells(errors, CLIPS - 1), cells(gains))
+        fixed_tables.decided(cells(errors, CLIPS - 1), cells(gains), CLIPS)

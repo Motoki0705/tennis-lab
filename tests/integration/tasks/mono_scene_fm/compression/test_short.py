@@ -206,7 +206,7 @@ def the_tables_read_it(start, output, folder):
     whole = eleven_clips(output, folder)
     with pytest.raises(ValueError, match="11 views of 11 clips"):
         short_tables.summarize(whole)
-    start.patch.setattr(fixed_tables, "VIEWS", 11)
+    start.patch.setitem(fixed_tables.SIZES, "match_001", (11, 11))
     result = short_tables.summarize(whole)
     for planned in SEGMENTS:
         segment = result["segments"][planned.name]

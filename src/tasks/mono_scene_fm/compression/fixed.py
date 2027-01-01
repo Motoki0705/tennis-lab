@@ -18,8 +18,13 @@ complete are a fair part at any time. The first of every clip are probed, see ``
 and the change of the drawings is measured in all of them. The estimates stay in the
 directory of the run. ``fixed_tables`` compares the rest. Nothing is chosen here.
 
+With ``--held-out`` the views are those of match_006, for a report on the one scheme that
+was chosen before. Only this scheme is generated. Beside it stand the errors that the
+earlier job has left, so ``Q0`` is made again for the first view alone, and has to give the
+same bits there. The probes then look at the generation of the scheme.
+
 python -m src.tasks.mono_scene_fm.compression.fixed TRAINING NAME... \
-    --predictions RUN_ID --estimates RUN_ID [--steps FILE]
+    --predictions RUN_ID --estimates RUN_ID [--steps FILE] [--held-out]
 """
 
 from __future__ import annotations
@@ -53,7 +58,7 @@ from ..features.store import example_key
 from ..models.state import Statistics
 from ..scripts.flow import fetch_from, gpu_device, run_directory
 from ..selfcorrect import estimates, job
-from ..selfcorrect.cause_tables import VAL
+from ..selfcorrect.cause_tables import HELD_OUT, VAL
 from ..selfcorrect.config import NAME
 from ..selfcorrect.contacts import EventTable
 from ..selfcorrect.curves import in_turns
@@ -99,7 +104,9 @@ def equal(a: Tensor, b: Tensor) -> bool:
 class Plan:
     """What the names ask for. A wrong one stops here, before anything is read."""
 
-    def __init__(self, names: Sequence[str], steps: Tensor | None = None):
+    def __init__(
+        self, names: Sequence[str], steps: Tensor | None = None, part: str = VAL
+    ):
         if len(set(names)) != len(names) or BASE in names:
             raise ValueError(f"Every scheme once, and {BASE} comes by itself: {names}")
         self.steps = steps
@@ -109,11 +116,24 @@ class Plan:
         self.others = [name for name in names if name not in orders()]
         if len(self.others) > MOST:
             raise ValueError(f"At most {MOST} schemes with a loss: {self.others}")
+        self.part = part
+        if part == HELD_OUT and not len(self.others) == len(names) == 1:
+            raise ValueError(f"{part} is for the one scheme that was chosen: {names}")
 
     @property
     def generated(self) -> dict[str, str]:
         """The scheme of every label, in the order to run them."""
-        return {BASE: BASE, AGAIN: BASE} | {name: name for name in self.others}
+        again = {} if self.part == HELD_OUT else {AGAIN: BASE}
+        return {BASE: BASE} | again | {name: name for name in self.others}
+
+    @property
+    def watched(self) -> str:
+        """The generation that the probes look at, which every view has."""
+        return self.others[0] if self.part == HELD_OUT else BASE
+
+    def runs(self, label: str, first: bool) -> bool:
+        """In the first view, or in another one."""
+        return first or self.part != HELD_OUT or label != BASE
 
 
 def steps_from(path: Path) -> Tensor:
@@ -124,16 +144,17 @@ def steps_from(path: Path) -> Tensor:
 class Earlier:
     """What two jobs have left of the same generations."""
 
-    def __init__(self, runs: Path, predictions: str, its_estimates: str):
+    def __init__(self, runs: Path, predictions: str, its_estimates: str, part: str):
         self.predictions = runs / predictions / "result-files"
         self.estimates = runs / its_estimates / job.ESTIMATES
+        self.part = part
 
     def prediction(self, name: str) -> Path:
-        place: Path = self.predictions / REGISTERED.name / VAL / "predictions"
+        place: Path = self.predictions / REGISTERED.name / self.part / "predictions"
         return place / f"{name}.npz"
 
     def seen(self, sampler: Sampler, name: str) -> Path:
-        place: Path = self.estimates / sampler.name / VAL
+        place: Path = self.estimates / sampler.name / self.part
         return place / f"{name}.npz"
 
     def require(self, names: Sequence[str]) -> None:
@@ -185,7 +206,7 @@ class Bench:
         frames: Tensor,
     ) -> Seen:
         """The scenes, their errors and the estimates of one generation."""
-        place = self.output / label / sampler.name / VAL
+        place = self.output / label / sampler.name / self.plan.part
         (place / "predictions").mkdir(parents=True, exist_ok=True)
         kept = self.file(label, sampler, e.name).parent
         with watched(self.network, self.parts) as (parts, seen):
@@ -199,7 +220,7 @@ class Bench:
         return seen
 
     def file(self, label: str, sampler: Sampler, name: str) -> Path:
-        place: Path = self.seen / label / sampler.name / VAL
+        place: Path = self.seen / label / sampler.name / self.plan.part
         return place / f"{name}.npz"
 
     def beside_earlier(self, sampler: Sampler, name: str, frames: int) -> Row:
@@ -209,6 +230,10 @@ class Bench:
             other = load_prediction(self.earlier.prediction(name), frames)
             row["same_prediction"] = same_bits(estimates.load(mine).scenes[-1], other)
         require_same([row], "The stored features", ACROSS)
+        if self.plan.part == HELD_OUT and not (
+            row["same_bits"] and row.get("same_prediction", True)
+        ):
+            raise ValueError(f"The earlier errors are not those of this job: {row}")
         return row
 
     def on_the_cpu(self, grid: Tensor, device: torch.device) -> None:
@@ -225,7 +250,8 @@ class Bench:
         loaded, device = e.loaded(), self.body.device
         grid = loaded.features
         assert isinstance(grid, Tensor)
-        if not self.probes:
+        first = not self.probes
+        if first:
             self.on_the_cpu(grid[:COMPARED], device)
         clip, stored = clip_of(loaded, self.stats, device), grid.to(device)
         for name in self.plan.lossless:
@@ -236,17 +262,17 @@ class Bench:
         for label, name in self.plan.generated.items():
             found = restored(name, stored, self.plan.steps).to(clip.features.dtype)
             clips[label] = clip._replace(features=found)
-            for sampler in SAMPLERS:
+            for sampler in SAMPLERS if self.plan.runs(label, first) else ():
                 seen = self.generated(label, sampler, clips[label], e, truth, frames)
                 if label == BASE:
                     # Another model or input should not go on for long.
                     its = self.beside_earlier(sampler, e.name, e.frames)
                     earlier[sampler.name] = its
-                    if sampler == REGISTERED:
-                        usual = seen
+                if label == self.plan.watched and sampler == REGISTERED:
+                    usual = seen
                 if label == AGAIN:
-                    mine, first = (self.file(x, sampler, e.name) for x in (AGAIN, BASE))
-                    again[sampler.name] = apart(e.name, mine, first, self.body)
+                    mine, other = (self.file(x, sampler, e.name) for x in (AGAIN, BASE))
+                    again[sampler.name] = apart(e.name, mine, other, self.body)
         where = regions(e, truth, self.contacts.of(e))
         features = {k: v.features for k, v in clips.items() if k != AGAIN}
         row: Row = dict(view=e.name, clip=e.row["clip"], earlier=earlier, again=again)
@@ -282,10 +308,11 @@ def run(
     data = scope.views(job.versions())
     data.require_all()
     rows = in_turns(
-        sorted(data.scored_rows()[VAL], key=lambda r: (r["clip"], r["camera"]))
+        sorted(data.scored_rows()[plan.part], key=lambda r: (r["clip"], r["camera"]))
     )
-    earlier = Earlier(run_directory().parent, predictions, its_estimates)
-    earlier.require([example_key(r) for r in rows])
+    earlier = Earlier(run_directory().parent, predictions, its_estimates, plan.part)
+    names = [example_key(r) for r in rows]
+    earlier.require([x for i, x in enumerate(names) if plan.runs(BASE, i == 0)])
     grids = Grids(data, cfg)
     examples = load_views(data, grids, rows, disk).open().val
     identity = data.identity(grids)
@@ -303,11 +330,13 @@ def run(
     network, stats, its = finished(checkpoint, cfg, identity, device, cfg.scored_ema)
     body, body_sha256 = Body.load(job.shared() / "ckpt", device)
     info = job.about("fixed", cfg, identity, training, NAME) | dict(
+        part=plan.part,
         source_sha256=file_sha256(checkpoint),
         training_commit=its["commit"],
         generation_weights=f"ema {cfg.scored_ema}",
         body_sha256=body_sha256,
         generated=plan.generated,
+        watched=plan.watched,
         lossless=plan.lossless,
         samplers=[s.name for s in SAMPLERS],
         predictions=predictions,
@@ -335,8 +364,13 @@ def main() -> None:
     for name in ("predictions", "estimates"):
         parser.add_argument(f"--{name}", required=True, metavar="RUN_ID")
     parser.add_argument("--steps", type=Path, help="the file for Qc")
+    parser.add_argument("--held-out", action="store_true", help=f"{HELD_OUT} instead")
     args = parser.parse_args()
-    plan = Plan(args.schemes, None if args.steps is None else steps_from(args.steps))
+    plan = Plan(
+        args.schemes,
+        None if args.steps is None else steps_from(args.steps),
+        HELD_OUT if args.held_out else VAL,
+    )
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
     with ExitStack() as resources:
         run(output, args.training, plan, args.predictions, args.estimates, resources)

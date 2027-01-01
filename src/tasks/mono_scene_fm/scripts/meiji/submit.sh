@@ -207,6 +207,8 @@ elif [[ ${2:-} == e037 ]]; then
     # gives them back, see compression/fixed.py. PREDICTIONS and ESTIMATES are the two
     # evaluations of it that the stored features have to make again. Qc needs a copy of
     # steps.safetensors of the small comparison where --steps says.
+    # submit.sh plan|submit e037 held-out RUN_ID PREDICTIONS ESTIMATES NAME
+    # The same on match_006 for the one scheme that was chosen, to report and not to choose.
     # submit.sh plan|submit e037 short RUN_ID NAME [MB_PER_S]
     # Three short trainings side by side, one of them with the features of NAME, from the
     # first weights and from those of RUN_ID after 40,000 updates, see compression/short.py.
@@ -219,6 +221,9 @@ elif [[ ${2:-} == e037 ]]; then
         fixed) [[ $# -ge 7 && $5 =~ $run_id && $6 =~ $run_id ]] || exit 2
             names=("${@:7}"); minutes=110; memory=64G
             args=(fixed "$4" "${names[@]}" --predictions "$5" --estimates "$6") ;;
+        held-out) [[ $# -eq 7 && $5 =~ $run_id && $6 =~ $run_id && $7 != Qc ]] || exit 2
+            names=("$7"); minutes=45; memory=64G
+            args=(fixed "$4" "$7" --predictions "$5" --estimates "$6" --held-out) ;;
         short) [[ $# -ge 5 && $# -le 6 && ${6:-150} =~ ^([1-9][0-9]|1[0-4][0-9]|150)$ ]] || exit 2
             names=("$5"); minutes=175; memory=160G
             args=(short "$4" "$5" --mb-per-s "${6:-150}") ;;

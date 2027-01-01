@@ -28,6 +28,7 @@ from src.utils.io import load_json, save_json
 from ..evaluation.common import over_rallies
 from ..evaluation.compare import BOOTSTRAP_SEED, REPLICATES
 from ..features.inputs import Row
+from ..selfcorrect.cause_tables import VAL
 from ..selfcorrect.job import SUMMARY
 from ..selfcorrect.score import GEOMETRY_ONLY, SHOWN
 from . import fixed_tables as fixed
@@ -73,7 +74,7 @@ class Trained:
         rows = lines(self.directory / label / sampler / VIEWS)
         names = [name_of(r) for r in rows]
         clips = {r["clip"] for r in rows}
-        if (len(set(names)), len(clips)) != (fixed.VIEWS, fixed.CLIPS):
+        if (len(set(names)), len(clips)) != fixed.SIZES[VAL]:
             raise ValueError(f"{label}: {len(rows)} views of {len(clips)} clips")
         return by_clip(rows, [r["metrics"] for r in rows])
 
@@ -151,7 +152,7 @@ def decided(seed: Row, scheme: Row) -> Row:
     found = {}
     for key, line in LINES.items():
         for its in (seed[key], scheme[key]):
-            if its["ci95"] is None or its["rallies"] != fixed.CLIPS:
+            if its["ci95"] is None or its["rallies"] != fixed.SIZES[VAL][1]:
                 raise ValueError("A line needs the interval over all clips")
         limit = max(abs(x) for x in seed[key]["ci95"])
         mean, high = scheme[key]["mean"], scheme[key]["ci95"][1]

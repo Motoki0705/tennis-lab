@@ -6,13 +6,12 @@ import numpy as np
 import pytest
 
 from src.tasks.mono_scene_fm.compression import short, short_tables
-from src.tasks.mono_scene_fm.compression.fixed_tables import CLIPS
 from src.tasks.mono_scene_fm.compression.short import SEGMENTS, planned
 from src.tasks.mono_scene_fm.selfcorrect.config import load
 from src.tasks.mono_scene_fm.selfcorrect.order import steps
 from src.tasks.mono_scene_fm.selfcorrect.schedule import draws_a_picture, of_update
 
-VIEWS = 640
+VIEWS, CLIPS = 640, 11
 BASIC, VISUAL = SEGMENTS
 CFG = load()
 COUNT = CFG.draws

@@ -98,7 +98,9 @@ STAGES += CONDITIONS
 THIRD = "20261230T010205Z-ab12"
 DECODED = f"e037 fixed {RUN} {OTHER} {THIRD}"
 SHORT = f"e037 short {RUN} Q2"
+HELD_OUT = f"e037 held-out {RUN} {OTHER} {THIRD}"
 STAGES += [f"{DECODED} Q1", f"{DECODED} Q1 Qc QL-zstd1-bytes-channel", SHORT]
+STAGES += [f"{HELD_OUT} Q1"]
 
 
 @pytest.mark.parametrize("stage", CONDITIONS)
@@ -276,6 +278,10 @@ def test_decoded_features_reach_the_finished_network(tmp_path: Path) -> None:
         assert shown.startswith(expected)
         file = f"{tmp_path}/cache/e037-steps.safetensors"
         assert shown.removeprefix(expected).strip() == (file if steps else "")
+    assert started(f"{HELD_OUT} Q1", "64G", "45").strip() == (
+        f"-u -m src.tasks.mono_scene_fm.compression.fixed {RUN} Q1 "
+        f"--predictions {OTHER} --estimates {THIRD} --held-out"
+    )
     for given, limit in (("", "150"), (" 90", "90")):
         assert started(SHORT + given, "160G", "175").strip() == (
             f"-u -m src.tasks.mono_scene_fm.compression.short {RUN} Q2 "
@@ -284,6 +290,10 @@ def test_decoded_features_reach_the_finished_network(tmp_path: Path) -> None:
     for line in (
         "e037",
         f"e037 fixed {RUN} {OTHER} {THIRD}",
+        HELD_OUT,
+        f"{HELD_OUT} Q1 Q2",
+        f"{HELD_OUT} Qc",
+        f"e037 held-out {RUN} {OTHER} Q1",
         f"e037 fixed {RUN} {OTHER} Q1",
         f"{DECODED} Q1;ls",
         f"{DECODED} --steps",

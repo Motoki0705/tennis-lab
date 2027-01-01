@@ -162,7 +162,7 @@ def the_tables_read_it(start, output, tmp_path):
 
     with pytest.raises(ValueError, match="Expected 44 views of 11 clips"):
         fixed_tables.summarize(whole)
-    start.patch.setattr(fixed_tables, "VIEWS", 11)
+    start.patch.setitem(fixed_tables.SIZES, "match_001", (11, 11))
     result = fixed_tables.summarize(whole)
     labels = result["labels"]
     assert labels["Q0-again"]["lines"]["passed"]
@@ -193,6 +193,135 @@ def the_tables_read_it(start, output, tmp_path):
     assert result["checks"]["same_prediction"] == result["checks"]["views"] == 11
     text = fixed_tables.markdown(result)
     assert "| Q1 |" in text and "不合格" in text and "注意の出力の差" in text
+
+
+def rows_in(folder, part="match_006"):
+    return load_json(folder / part / "views.json")
+
+
+def without_clock(row):
+    return {k: v for k, v in row.items() if k not in ("seconds", "peak_allocated")}
+
+
+def test_match_006_stands_beside_the_stored_errors(start, tmp_path):
+    output = start.run("Qf", "--held-out")
+    stored = start.runs / GEOMETRY / "result-files"
+    summary = load_json(output / "summary.json")
+    assert summary["part"] == "match_006" and summary["watched"] == "Qf"
+    assert summary["generated"] == dict(Q0="Q0", Qf="Qf")
+    assert not [*output.rglob("match_001*")]  # and never both in one table
+    probes = load_json(output / "probes.json")
+    assert len(probes) == 4 and [bool(p["earlier"]) for p in probes] == [True] + 3 * [
+        False
+    ]
+    assert all(r["same_bits"] for r in probes[0]["earlier"].values())
+    assert not any(p["again"] for p in probes)
+    assert all(p["change"].keys() == {"Qf"} for p in probes)
+    assert ["attention" in p for p in probes] == [True, True, False, False]
+    for sampler in SAMPLERS:
+        its = rows_in(output / "Qf" / sampler.name)
+        assert [f"{r['clip']}-{r['camera']}" for r in its] == [
+            p["view"] for p in probes
+        ]
+        # The stored features have one view here, and the same errors as before.
+        (again,) = rows_in(output / "Q0" / sampler.name)
+        (before,) = (
+            r
+            for r in rows_in(stored / sampler.name)
+            if (r["clip"], r["camera"]) == (again["clip"], again["camera"])
+        )
+        assert without_clock(again) == without_clock(before)
+        assert before["metrics"] != its[0]["metrics"]
+    job_and_stored = more_clips(output, stored, tmp_path)
+    the_report_reads_them(start, *job_and_stored)
+
+    # Within the limits of other rounding, but no longer what the stored errors are of.
+    place = start.runs / GEOMETRY / "estimates" / REGISTERED.name / "match_006"
+    path = place / f"{probes[0]['view']}.npz"
+    with np.load(path) as found:
+        arrays = dict(found)
+    np.savez(path, **arrays | dict(ball_3d=arrays["ball_3d"] + 1e-4))
+    with pytest.raises(ValueError, match="are not those of this job"):
+        start.run("Qf", "--held-out", number=1)
+
+
+def more_clips(output, stored, tmp_path):
+    """Three of the first part and two that were added, each from one of this world."""
+    clips = {f"video_002-clip_{i:03d}": "video_002-clip_000" for i in range(3)}
+    clips |= {f"match_006-clip_{24 + i:03d}": "match_006-clip_024" for i in range(2)}
+    folders = [tmp_path / "job", tmp_path / "stored"]
+    for source, folder in zip((output, stored), folders, strict=True):
+        shutil.copytree(source, folder)
+    first = load_json(output / "probes.json")[0]["clip"]
+
+    def repeated(rows):
+        rows = [r for r in rows if r.get("camera", r.get("view", "")[-4:]) == "cam0"]
+        return [
+            copy.deepcopy(r)
+            | dict(clip=new)
+            | (dict(view=f"{new}-cam0") if "view" in r else {})
+            for new, old in clips.items()
+            for r in rows
+            if r["clip"] == old
+        ]
+
+    probes = repeated(load_json(output / "probes.json"))
+    probes.sort(key=lambda p: p["clip"] != first)
+    order = [p["clip"] for p in probes]
+    assert len(order) == 5 and probes[0]["earlier"]
+    for probe in probes[1:]:
+        probe["earlier"] = {}
+    save_json(probes, folders[0] / "probes.json")
+    for sampler in SAMPLERS:
+        rows = repeated(rows_in(stored / sampler.name))
+        save_json(rows, folders[1] / sampler.name / "match_006/views.json")
+        mine = {r["clip"]: copy.deepcopy(r) for r in rows}
+        for i, clip in enumerate(order):
+            mine[clip]["metrics"]["ball_m"] += 0.001 * (i + 1)
+            # It is further off than the line in the added clips alone.
+            if clip.startswith("match_006"):
+                mine[clip]["metrics"]["pelvis_m"] += 0.02 + 0.001 * i
+        save_json(
+            [mine[c] for c in order],
+            folders[0] / "Qf" / sampler.name / "match_006/views.json",
+        )
+    return folders
+
+
+def the_report_reads_them(start, whole, stored):
+    with pytest.raises(ValueError, match="belong to a job on match_006"):
+        fixed_tables.summarize(whole)
+    with pytest.raises(ValueError, match="Expected 111 views of 37 clips"):
+        fixed_tables.summarize(whole, stored)
+    start.patch.setitem(fixed_tables.SIZES, "match_006", (5, 5))
+    result = fixed_tables.summarize(whole, stored)
+    its = result["labels"]["Qf"]
+    assert its["differences"]["ball_m"]["mean"] == pytest.approx(0.003)
+    first, added = result["parts"].values()
+    assert (first["views"], added["views"]) == (3, 2)
+    assert first["differences"]["pelvis_m"]["mean"] == 0
+    assert first["lines"]["error/pelvis_m"]["within"]
+    assert not added["lines"]["error/pelvis_m"]["within"]
+    # The lines stand there, and decide nothing.
+    assert "passed" not in str(result)
+    text = fixed_tables.markdown(result)
+    assert "報告だけ" in text and "| 5/5 |" in text and "| 4/5 |" in text
+    assert "合格" not in text and "001 の val" not in text
+    assert "Qf の描き直しに固定" in text
+
+    path = stored / "summary.json"
+    summary = load_json(path)
+    save_json(summary | dict(source_sha256="0" * 64), path)
+    with pytest.raises(ValueError, match="another source_sha256"):
+        fixed_tables.summarize(whole, stored)
+    save_json(summary, path)
+    path = stored / REGISTERED.name / "match_006/views.json"
+    rows = load_json(path)
+    for row in rows:
+        row["steps"][3]["metrics"]["ball_m"] += 1e-9
+    save_json(rows, path)
+    with pytest.raises(ValueError, match="other errors of"):
+        fixed_tables.summarize(whole, stored)
 
 
 def another_model_or_another_gpu_stops(start):

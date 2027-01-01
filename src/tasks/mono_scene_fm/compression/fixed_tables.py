@@ -1,11 +1,18 @@
 """What decoded features cost the finished network, beside the lines of E037. CPU only.
 
-python -m src.tasks.mono_scene_fm.compression.fixed_tables JOB --output DIRECTORY
+python -m src.tasks.mono_scene_fm.compression.fixed_tables JOB --output DIRECTORY \
+    [--stored RESULTS]
 
 ``JOB`` has the results of ``fixed``. Views are averaged within their clip, and then the
 clips. The differences are paired by clip, and their intervals draw the clips again, as in
 E036. A positive difference is an error that has grown, or a gain that has shrunk. ``Q0``
 once more stands beside the schemes, and has no part in any decision.
+
+A job on match_006 has the chosen scheme alone. ``RESULTS`` are then those of the earlier
+evaluation, with the errors for ``Q0``. They have to be of the same weights and inputs, and
+the same numbers for the view that the job has made again. The lines stand beside these
+differences too, but they decide nothing here. The two parts of match_006 are also shown
+apart, as in E036.
 """
 
 from __future__ import annotations
@@ -19,20 +26,34 @@ import numpy as np
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.io import load_json, save_json
 
+from ..allmatch.inputs import RECORDINGS, recording_of
+from ..allmatch.tables import ADDED, FIRST
 from ..evaluation.common import over_rallies
 from ..evaluation.compare import BOOTSTRAP_SEED, REPLICATES
 from ..evaluation.metrics import Metrics
 from ..evaluation.report import aggregate
 from ..features.inputs import Row
 from ..selfcorrect import summary as layout
-from ..selfcorrect.cause_tables import VAL
+from ..selfcorrect.cause_tables import HELD_OUT, VAL
 from ..selfcorrect.job import SUMMARY
 from ..selfcorrect.score import GEOMETRY_ONLY, REGISTERED, SHOWN
 from .fixed import BASE, DEVICES, DRAWING, PROBES
 from .fixed import VIEWS as FILE
 from .probes import REGIONS, STILL, VIDEO
 
-VIEWS, CLIPS = 44, 11
+# Views and clips.
+SIZES = {VAL: (44, 11), HELD_OUT: (111, 37)}
+PARTS = {FIRST: "前半 23 本", ADDED: "追加 14 本"}
+# What the earlier evaluation and the job have to share.
+SAME = (
+    "source_sha256",
+    "training_commit",
+    "generation_weights",
+    "body_sha256",
+    "config",
+    "dataset",
+)
+CLOCK = "seconds", "peak_allocated"  # of a row, and not of its scene
 # The upper end of the interval may not be above these.
 LINES = dict(ball_m=0.005, pelvis_m=0.005, mpjpe_mm=0.5)
 LINE_OF_THE_GAIN = 0.004  # metres, of what a drawing improves from step 12 to 13
@@ -81,18 +102,19 @@ def by_clip(rows: Sequence[Row], values: Sequence[Metrics]) -> Row:
 class Made:
     """Both generations of every label, view by view in the same order."""
 
-    def __init__(self, directory: Path, labels: Sequence[str]):
-        self.rows: dict[tuple[str, bool], list[Row]] = {}
-        for label in labels:
-            for sampler in (REGISTERED, GEOMETRY_ONLY):
-                rows = load_json(directory / label / sampler.name / VAL / FILE)
-                self.rows[label, sampler.visual] = rows
-        names = [[name_of(r) for r in rows] for rows in self.rows.values()]
-        clips = {r["clip"] for r in self.rows[BASE, True]}
+    def __init__(self, rows: dict[tuple[str, bool], list[Row]], size: tuple[int, int]):
+        self.rows = rows
+        names = [[name_of(r) for r in its] for its in rows.values()]
+        self.clips = {r["clip"] for r in rows[BASE, True]}
         if any(x != names[0] for x in names) or len(set(names[0])) != len(names[0]):
             raise ValueError("The generations have other views")
-        if (len(names[0]), len(clips)) != (VIEWS, CLIPS):
-            raise ValueError(f"Expected {VIEWS} views of {CLIPS} clips: {names[0]}")
+        if (len(names[0]), len(self.clips)) != size:
+            views, clips = size
+            raise ValueError(f"Expected {views} views of {clips} clips: {names[0]}")
+
+    def among(self, clips: set[str]) -> Made:
+        rows = {k: [r for r in v if r["clip"] in clips] for k, v in self.rows.items()}
+        return Made(rows, (len(rows[BASE, True]), len(clips)))
 
     def errors(self, label: str, when: int | str = "end", visual: bool = True) -> Row:
         rows = self.rows[label, visual]
@@ -138,14 +160,50 @@ def name_of(row: Row) -> str:
     return f"{row['clip']}-{row['camera']}"
 
 
-def decided(differences: Row, lost: Row) -> Row:
+def made_by(directory: Path, labels: Sequence[str], part: str) -> Made:
+    rows = {
+        (label, sampler.visual): load_json(
+            directory / label / sampler.name / part / FILE
+        )
+        for label in labels
+        for sampler in (REGISTERED, GEOMETRY_ONLY)
+    }
+    return Made(rows, SIZES[part])
+
+
+def beside_stored(directory: Path, summary: Row, stored: Path) -> Made:
+    """The scheme of a job on match_006, and for ``BASE`` what is ``stored``."""
+    earlier, part = load_json(stored / SUMMARY), summary["part"]
+    if other := [key for key in SAME if summary[key] != earlier[key]]:
+        raise ValueError(f"{stored}: another {', '.join(other)}")
+    (label,) = (x for x in summary["generated"] if x != BASE)
+    rows = {}
+    for sampler in (REGISTERED, GEOMETRY_ONLY):
+        its = load_json(directory / label / sampler.name / part / FILE)
+        found = load_json(stored / sampler.name / part / FILE)
+        by_name = {name_of(r): r for r in found}
+        if by_name.keys() != {name_of(r) for r in its} or len(found) != len(its):
+            raise ValueError(f"{stored}: other views")
+        rows[BASE, sampler.visual] = [by_name[name_of(r)] for r in its]
+        rows[label, sampler.visual] = its
+        (again,) = load_json(directory / BASE / sampler.name / part / FILE)
+        scored = (
+            {k: v for k, v in r.items() if k not in CLOCK}
+            for r in (again, by_name[name_of(again)])
+        )
+        if next(scored) != next(scored):
+            raise ValueError(f"{stored}: other errors of {name_of(again)}")
+    return Made(rows, SIZES[part])
+
+
+def decided(differences: Row, lost: Row, clips: int) -> Row:
     """By the lines of E037 alone. Without an interval there is no decision."""
     found = {
         **{f"error/{k}": (differences[k], line) for k, line in LINES.items()},
         **{f"gain/{k}": (lost[k], LINE_OF_THE_GAIN) for k in PLACES},
     }
     if any(
-        cell["ci95"] is None or cell["rallies"] != CLIPS for cell, _ in found.values()
+        cell["ci95"] is None or cell["rallies"] != clips for cell, _ in found.values()
     ):
         raise ValueError("A line needs the interval over all clips")
     lines = {
@@ -200,60 +258,100 @@ def of_changes(probes: Sequence[Row], label: str) -> Row:
     return result
 
 
-def summarize(directory: Path) -> Row:
-    summary = load_json(directory / SUMMARY)
+def means_of(made: Made, label: str) -> Row:
+    return dict(
+        errors={k: made.errors(label)["mean"][k] for k in SHOWN},
+        gain_12_to_13=made.gain_of_the_drawing(label)["mean"],
+    )
+
+
+def beside_the_lines(made: Made, label: str, part: str) -> Row:
+    """The differences that have a line, and whether it holds. In match_006 that is no
+    decision, and it does not get the name of one."""
+    differences = over_rallies(made.errors(label)["clips"], made.errors(BASE)["clips"])
+    lost = over_rallies(
+        *(made.gain_of_the_drawing(x)["clips"] for x in (BASE, label)),
+    )
+    lines = decided(differences, lost, len(made.clips))
+    if part == HELD_OUT:
+        lines = {
+            k: dict(high=v["high"], line=v["line"], within=v["passed"])
+            for k, v in lines["lines"].items()
+        }
+    return dict(differences=differences, gain_12_to_13_lost=lost, lines=lines)
+
+
+def of_its_parts(made: Made, label: str) -> Row:
+    """The two parts of match_006."""
+    found = {}
+    for name in PARTS:
+        clips = {
+            c for c in made.clips if (recording_of(c) in RECORDINGS) == (name == FIRST)
+        }
+        its = made.among(clips)
+        found[name] = dict(
+            views=len(its.rows[BASE, True]),
+            clips=sorted(clips),
+            labels={x: means_of(its, x) for x in (BASE, label)},
+            **beside_the_lines(its, label, HELD_OUT),
+        )
+    return found
+
+
+def summarize(directory: Path, stored: Path | None = None) -> Row:
+    # The job of LSF 4987 had no other part, and did not say so.
+    summary = dict(part=VAL, watched=BASE) | load_json(directory / SUMMARY)
     if "seconds" not in summary:
         raise ValueError(f"{directory}: the job has not finished")
     probes, labels = load_json(directory / PROBES), [*summary["generated"]]
-    made = Made(directory, labels)
+    part = summary["part"]
+    if (stored is not None) != (part == HELD_OUT):
+        raise ValueError(f"The stored errors belong to a job on {HELD_OUT} alone")
+    if stored is None:
+        made = made_by(directory, labels, part)
+    else:
+        made = beside_stored(directory, summary, stored)
     rows = made.rows[BASE, True]
     if [p["view"] for p in probes] != [name_of(r) for r in rows]:
         raise ValueError("The probes have other views")
-    stored = {when: made.gain_over_none(BASE, when) for when in WHEN}
-    gain = made.gain_of_the_drawing(BASE)
+    usual = {when: made.gain_over_none(BASE, when) for when in WHEN}
     result: Row = {}
     for label in labels:
-        its = made.errors(label)
-        own = made.gain_of_the_drawing(label)
         over_none = {when: made.gain_over_none(label, when) for when in WHEN}
-        result[label] = row = dict(
-            errors={k: its["mean"][k] for k in SHOWN},
-            gain_12_to_13=own["mean"],
+        result[label] = row = means_of(made, label) | dict(
             gain_over_none={str(k): v["mean"] for k, v in over_none.items()},
         )
         if label == BASE:
             continue
-        differences = over_rallies(its["clips"], made.errors(BASE)["clips"])
-        lost = over_rallies(gain["clips"], own["clips"])
-        row |= dict(
-            differences=differences,
+        row |= beside_the_lines(made, label, part) | dict(
             differences_by_step={
                 sampler.name: made.differences_by_step(label, sampler.visual)
                 for sampler in (REGISTERED, GEOMETRY_ONLY)
             },
-            gain_12_to_13_lost=lost,
             gain_over_none_lost={
-                str(k): over_rallies(stored[k]["clips"], v["clips"])
+                str(k): over_rallies(usual[k]["clips"], v["clips"])
                 for k, v in over_none.items()
             },
-            lines=decided(differences, lost),
             worst={key: made.worst(label, key) for key in LINES},
         )
         if label in probes[0]["change"]:
             row["change"] = of_changes(probes, label)
             row["attention"] = means(probes, "attention", label)
+    compared = probes if stored is None else probes[:1]  # where ``BASE`` was made
     checks = dict(
-        views=len(probes),
+        views=len(compared),
         # The bits of all estimates, by generation.
-        earlier={k: same(probes, "earlier", k) for k in probes[0]["earlier"]},
+        earlier={k: same(compared, "earlier", k) for k in probes[0]["earlier"]},
         same_prediction=sum(
-            p["earlier"][REGISTERED.name]["same_prediction"] for p in probes
+            p["earlier"][REGISTERED.name]["same_prediction"] for p in compared
         ),
-        again={k: same(probes, "again", k) for k in probes[0]["again"]},
+        again={k: same(compared, "again", k) for k in probes[0]["again"]},
         probed=sum("attention" in p for p in probes),
         devices=load_json(directory / DEVICES),
     )
-    return dict(
+    found = dict(
+        part=part,
+        watched=summary["watched"],
         job={
             k: summary[k] for k in ("commit", "job", "source_sha256", "gpu", "seconds")
         },
@@ -263,6 +361,13 @@ def summarize(directory: Path) -> Row:
         checks=checks,
         labels=result,
     )
+    if stored is not None:
+        (label,) = (x for x in labels if x != BASE)
+        found |= dict(
+            stored_summary_sha256=file_sha256(stored / SUMMARY),
+            parts=of_its_parts(made, label),
+        )
+    return found
 
 
 def same(probes: Sequence[Row], part: str, sampler: str) -> Row:
@@ -292,6 +397,19 @@ def plain(x: float | None, digits: int = 3) -> str:
     return "–" if x is None else f"{x:.{digits}f}"
 
 
+def of_the_devices(checks: Row) -> list[str]:
+    lines = []
+    for name, r in checks["devices"].items():
+        found = "ビット一致"
+        if not r["same_bits"]:
+            found = (
+                f"違う値の割合 {r['different_numbers']:.2e}、"
+                f"差は方式の誤差の {r['difference_over_loss']:.2e} 倍"
+            )
+        lines.append(f"- {name} を GPU と CPU で復号: {found}。")
+    return lines
+
+
 def of_the_checks(result: Row) -> list[str]:
     checks = result["checks"]
 
@@ -308,18 +426,28 @@ def of_the_checks(result: Row) -> list[str]:
         f"- Q0 をもう 1 回流した物とビット一致: {bits('again')}。",
         f"- 可逆でビット一致: {lossless}。",
     ]
-    for name, r in checks["devices"].items():
-        found = "ビット一致"
-        if not r["same_bits"]:
-            found = (
-                f"違う値の割合 {r['different_numbers']:.2e}、"
-                f"差は方式の誤差の {r['difference_over_loss']:.2e} 倍"
-            )
-        lines.append(f"- {name} を GPU と CPU で復号: {found}。")
-    return [*lines, ""]
+    return [*lines, *of_the_devices(checks), ""]
 
 
-def of_the_lines(labels: Row, others: Sequence[str]) -> list[str]:
+def of_the_stored(result: Row) -> list[str]:
+    """The job stops and the scoring refuses, if the one view is not the same."""
+    return [
+        f"- {BASE} の値は、旧 C の保存済みの結果。重み・設定・入力の版は、このジョブと同じ。",
+        f"- {BASE} は始めの 1 視点だけ流し直した。両方の生成の全部のステップの推定がビット一致で、"
+        "誤差の値も全部同じ。",
+        *of_the_devices(result["checks"]),
+        "",
+    ]
+
+
+def of_the_lines(
+    labels: Row, others: Sequence[str], head: str = "候補 − Q0", last: str = "全部"
+) -> list[str]:
+    def said(lines: Row) -> str:
+        if "passed" in lines:
+            return "合格" if lines["passed"] else "不合格"
+        return f"{sum(v['within'] for v in lines.values())}/{len(lines)}"
+
     heads = [
         f"{TITLES[k]} {UNITS[k][0]}（線 {UNITS[k][1] * v:+g}）"
         for k, v in LINES.items()
@@ -331,11 +459,11 @@ def of_the_lines(labels: Row, others: Sequence[str]) -> list[str]:
             name,
             *(cell(labels[name]["differences"][k], k) for k in LINES),
             *(cell(labels[name]["gain_12_to_13_lost"][k], k) for k in PLACES),
-            "合格" if labels[name]["lines"]["passed"] else "不合格",
+            said(labels[name]["lines"]),
         ]
         for name in others
     ]
-    return grid(["候補 − Q0", *heads, "全部"], rows)
+    return grid([head, *heads, last], rows)
 
 
 def of_the_errors(labels: Row) -> list[str]:
@@ -426,11 +554,10 @@ def of_the_worst(labels: Row, others: Sequence[str]) -> list[str]:
     return grid(["方式、指標", *(str(i + 1) for i in range(WORST))], rows)
 
 
-def markdown(result: Row) -> str:
+def beginning(result: Row, others: Sequence[str]) -> list[str]:
+    """Up to the errors: what was compared, and the lines."""
     labels = result["labels"]
-    others = [name for name in labels if name != BASE]
-    probed = [name for name in others if "change" in labels[name]]
-    lines = [
+    return [
         "# 固定した旧 C で、特徴だけを符号化・復号した値に替えた時の差",
         "",
         "001 の val、11 クリップ・44 視点。[ ] は、クリップ単位の対応つき 95% 区間（1 万回）。"
@@ -447,6 +574,50 @@ def markdown(result: Row) -> str:
         "## 誤差",
         "",
         *of_the_errors(labels),
+    ]
+
+
+def of_the_held_out(result: Row, others: Sequence[str]) -> list[str]:
+    """As ``beginning``, with the parts of match_006 and without a decision."""
+    (label,), labels, parts = others, result["labels"], result["parts"]
+    views, clips = SIZES[HELD_OUT]
+    named = {f"全部 {clips} 本・{views} 視点": labels[label]} | {
+        f"{title}・{parts[name]['views']} 視点": parts[name]
+        for name, title in PARTS.items()
+    }
+    errors = {f"{name}、全部": labels[name] for name in labels} | {
+        f"{name}、{title}": parts[part]["labels"][name]
+        for part, title in PARTS.items()
+        for name in labels
+    }
+    return [
+        f"# 006 での報告: 固定した旧 C で、特徴だけを {label} で符号化・復号した値に替えた時の差",
+        "",
+        f"**報告だけ。** 方式を {label} に決めた後に流した。採用の判断には使わず、001 と平均しない。"
+        f"006 の {clips} クリップ・{views} 視点。[ ] は、クリップ単位の対応つき 95% 区間（1 万回）。"
+        "正は、誤差が増えた、または改善が減った。",
+        "",
+        "## 照合",
+        "",
+        *of_the_stored(result),
+        "## E037 の線と並べる",
+        "",
+        "線は 001 で方式を決めるために決めた物。ここでは大きさを読む目安で、合否ではない。",
+        "",
+        *of_the_lines(named, [*named], f"{label} − {BASE}", "上端が線以下"),
+        "## 誤差",
+        "",
+        *of_the_errors(errors),
+    ]
+
+
+def markdown(result: Row) -> str:
+    labels, watched = result["labels"], result["watched"]
+    others = [name for name in labels if name != BASE]
+    probed = [name for name in others if "change" in labels[name]]
+    first = of_the_held_out if result["part"] == HELD_OUT else beginning
+    lines = [
+        *first(result, others),
         "## 全部のステップの完成予測の差",
         "",
         "方式 − Q0。描き直した映像は 5・9・13 ステップ目が読む。",
@@ -464,14 +635,14 @@ def markdown(result: Row) -> str:
         *(line for key in PLACES for line in of_the_drawings(labels, others, key)),
         "## 描き直しの差 F′−F",
         "",
-        "F′ は Q0 の描き直しに固定。視点の中の値を、3 回の描き直しとクリップで平均。"
+        f"F′ は {watched} の描き直しに固定。視点の中の値を、3 回の描き直しとクリップで平均。"
         f"「外した割合」は、描き直しで F の長さの {STILL:.0%} も動いていないトークンで、"
         "相対誤差と cos に入れない。",
         "",
         *of_the_differences(labels, probed),
         "## 注意の出力の差（相対 L2）",
         "",
-        f"{result['checks']['probed']} 視点。ネットワークへの入力を Q0 の生成の途中に固定し、"
+        f"{result['checks']['probed']} 視点。ネットワークへの入力を {watched} の生成の途中に固定し、"
         "5・9・13 ステップ目を平均。「通し」は前の層の差も入り、「層だけ」はその層の問いを Q0 に固定。",
         "",
         *(x for n in probed for x in of_the_attentions(labels[n]["attention"], n)),
@@ -491,8 +662,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job", type=Path)
     parser.add_argument("--output", type=Path, required=True, help="a new directory")
+    parser.add_argument(
+        "--stored", type=Path, help=f"the earlier errors of {BASE}, for {HELD_OUT}"
+    )
     args = parser.parse_args()
-    result = summarize(args.job)
+    result = summarize(args.job, args.stored)
     text = markdown(result)
     args.output.mkdir(parents=True)
     save_json(result, args.output / "fixed.json")

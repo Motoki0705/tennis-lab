@@ -30,6 +30,13 @@ bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e037 fixed 学習のRU
 - Q0 は自動で入る。非可逆は 2 つまで。可逆は生成せず、全部の視点でビットの一致だけを見る。
 - 予測のRUN・推定のRUN は、同じ重みの前の評価（LSF 4976 と 4979）。同じ生成になるはずの Q0 がこれと離れたら、最初の視点で止まる。
 - 全部のステップの推定は、サーバーのジョブのフォルダーの `estimates/方式/生成/match_001/` に残る。ほかは Drive へ送る。
+- **006 での報告**は、決めた 1 つの方式だけを流す。Q0 は始めの 1 視点だけ流し直し、保存済みの推定とビット一致でなければ止まる。採点には、その推定のRUN の `result-files`（両方の生成の `match_006/views.json` と `summary.json`）が要る。001 の線は並べるだけで、合否は出さない。
+
+```bash
+bash src/tasks/mono_scene_fm/scripts/meiji/submit.sh plan e037 held-out 学習のRUN 予測のRUN 推定のRUN 方式
+.venv/bin/python -m src.tasks.mono_scene_fm.compression.fixed_tables ジョブのresult-files --stored 推定のRUNのresult-files --output 新しいフォルダー
+```
+
 - Qc を使う時は、`steps.safetensors` をサーバーの `cache/e037-steps.safetensors` に置く（中身は SHA-256 で確かめる）。
 
 ## 短い学習の比較
