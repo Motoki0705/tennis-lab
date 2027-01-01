@@ -7,11 +7,13 @@ import pytest
 from src.tasks.mono_scene_fm.selfcorrect.config import load
 from src.tasks.mono_scene_fm.waiting import results
 from src.tasks.mono_scene_fm.waiting.order import Update, View
-from src.tasks.mono_scene_fm.waiting.plan import Extra
+from src.tasks.mono_scene_fm.waiting.plan import Case, Extra
 from src.tasks.mono_scene_fm.waiting.real import BF16, Window
 from src.tasks.mono_scene_fm.waiting.results import (
     decode_seconds_per_gb,
+    heavier,
     hours,
+    largest,
     spread_hours,
     stored,
     window_report,
@@ -132,7 +134,13 @@ def test_the_hours_take_the_measured_conversion_and_decoding(monkeypatch):
             stages={n: dict(hours=size) for n in names},
         )
 
+    def heavier(views, order, costs, sizes, extra, case, times, share):
+        assert sizes == seen[case.method][0] and case.rate == 131.0
+        assert extra == (Extra() if case.method == "bf16" else Extra(0.03))
+        return lambda factor: 40.0 if case.method == "bf16" else 4 * factor
+
     monkeypatch.setattr(results, "run", run)
+    monkeypatch.setattr(results, "heavier", heavier)
     conversion = dict(written=dict(wall_seconds=7200.0))
     found = hours(VIEWS, ORDER, COSTS, CFG, "Q1", 0.03, 131.0, conversion)
     assert seen["Q1"] == (
@@ -148,6 +156,31 @@ def test_the_hours_take_the_measured_conversion_and_decoding(monkeypatch):
     assert found["middle"]["codes"] == pytest.approx(common + 2 + 4)
     assert found["middle"]["codes_then_bf16"] == pytest.approx(common + 2 + 3 + 20)
     assert found["middle"]["saved"]["codes"] == pytest.approx(34 / (common + 40))
+    # The codes may take 95% of the hours of BF16, with the conversion and the rest.
+    most = (0.95 * (common + 40) - common - 2) / 4
+    assert found["middle"]["heaviest"] == pytest.approx(most, abs=0.01)
+
+
+def test_only_the_work_of_the_network_becomes_heavier(monkeypatch):
+    stages = dict(fm=(0, 2), rollout=(2, 3), visual=(3, 4))
+    monkeypatch.setattr(results, "STAGES", stages)
+    sizes = [float(v.feature_bytes) for v in VIEWS] * 2
+    case = Case("bf16", "fixed", 10.0, 100.0)  # all of them are in RAM
+    whole = heavier(VIEWS, ORDER, COSTS, sizes, Extra(0.5), case, 1.5, 1.0)
+    # 0.7 and 0.9 s, and with the rollout half more. The last one draws for 300 s.
+    decode = 0.5 * 600 * STEP / 1e9
+    fill = 600 * STEP / 1e8
+    once = 0.9 + 0.7 + 1.5 * 0.9 + 300 + 0.5 * 0.7
+    twice = 2 * (0.9 + 0.7) + 3 * 0.9 + 300 + 2 * 0.7
+    assert whole(1.0) * 3600 == pytest.approx(once + decode + fill)
+    assert whole(2.0) * 3600 == pytest.approx(twice + decode + fill)
+
+
+def test_the_largest_factor_that_saves_enough():
+    assert largest(lambda factor: 0.35 - 0.1 * factor) == pytest.approx(3, abs=0.01)
+    assert largest(lambda factor: 0.04 / factor) is None
+    with pytest.raises(ValueError, match="with 64.0 times"):
+        largest(lambda factor: 0.5)
 
 
 def test_the_turns_are_apart_by_hours_of_a_whole_run():

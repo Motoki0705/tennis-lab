@@ -9,7 +9,9 @@ rate of the disk from the measurement, so that only the waits are left to compar
 
 The hours are those of ``plan`` with the measured rate, filling, conversion and decoding.
 The line for the seconds of an update stays that of the 50,000 updates of E035, and the
-ratio of the measured updates to it is in the report.
+ratio of the measured updates to it is in the report. ``heaviest`` is how much heavier
+the network of a next run may be: how many times those seconds its own work may take, in
+all stages and before what the rollout adds, until the codes save less than ``LINE``.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from statistics import median
 
@@ -30,7 +32,7 @@ from ..features.inputs import Row
 from ..selfcorrect.config import Config, load
 from ..training.features import elements
 from .order import Update, View, read
-from .plan import Case, Extra, line, run, total
+from .plan import STAGES, Case, Extra, line, place, run, stage, total
 from .real import BF16, ROOM, ROWS, WINDOWS, Window
 from .replay import KNOWN_RATE, replay
 
@@ -41,6 +43,7 @@ COMMON_HOURS = (110_708 - 50_000 * 2.131 + 1_958) / 3600
 STANDS_FOR = {"fm usual": 40_000, "ft usual": 10_000}
 # The rollout makes an update this much longer, and this share of the last ones draws.
 CHOICES = dict(light=(1.0, 0.25), middle=(1.5, 0.5), heavy=(3.0, 1.0))
+LINE = 0.05  # of the hours with BF16, which the codes have to save
 
 
 def stored(view: View, cfg: Config, kind: str) -> int:
@@ -172,6 +175,61 @@ def spread_hours(windows: Row) -> float | None:
     return found
 
 
+def heavier(
+    views: Sequence[View],
+    order: Sequence[Update],
+    costs: Row,
+    sizes: Sequence[float],
+    extra: Extra,
+    case: Case,
+    times: float,
+    share: float,
+) -> Callable[[float], float]:
+    """Hours as ``total`` has them, without the conversion, if the work of the network
+    takes so many times as long. Drawing does not."""
+    count = len(views)
+    filled, hits, ahead = place(
+        case, [u.view + count * u.mirrored for u in order], sizes
+    )
+    parts = (("fm", 1.0, 0.0), ("rollout", times, 0.0), ("visual", times, share))
+
+    def whole(factor: float) -> float:
+        found: float = filled / (3.6e9 * case.rate)
+        for name, more, drawn in parts:
+            first, last = STAGES[name]
+            row, _ = stage(
+                views,
+                order[first:last],
+                sizes,
+                hits[first:last],
+                costs,
+                case.rate,
+                ahead,
+                extra,
+                factor * more,
+                drawn,
+                first,
+            )
+            found += row["hours"]
+        return found
+
+    return whole
+
+
+def largest(saved: Callable[[float], float], most: float = 64.0) -> float | None:
+    """The factor, to 0.01, from which on ``saved`` is less than ``LINE``. None if it is
+    so without any. The waits that are saved only become shorter with more work."""
+    low, high = 1.0, most
+    if saved(low) < LINE:
+        return None
+    if saved(high) >= LINE:
+        raise ValueError(f"The codes save enough with {most} times the work, too")
+    while high - low > 0.01:
+        middle = (low + high) / 2
+        low, high = (middle, high) if saved(middle) >= LINE else (low, middle)
+    return low
+
+
 def hours(
     views: Sequence[View],
     order: Sequence[Update],
@@ -205,6 +263,30 @@ def hours(
         convert_hours=rows[scheme]["convert_hours"],
     )
     for name, (times, share) in CHOICES.items():
+        old, new = (
+            heavier(
+                views,
+                order,
+                costs,
+                sizes[kind],
+                extras.get(kind, Extra()),
+                Case(kind, "fixed", ROOM / 1e9, rate),
+                times,
+                share,
+            )
+            for kind in ("bf16", scheme)
+        )
+
+        def saved(
+            factor: float,
+            old: Callable[[float], float] = old,
+            new: Callable[[float], float] = new,
+        ) -> float:
+            convert: float = found["convert_hours"]
+            return 1 - (COMMON_HOURS + convert + new(factor)) / (
+                COMMON_HOURS + old(factor)
+            )
+
         before = COMMON_HOURS + total(rows["bf16"], times, share)
         ways = dict(
             codes=COMMON_HOURS + total(rows[scheme], times, share),
@@ -215,6 +297,7 @@ def hours(
             bf16=before,
             **ways,
             saved={way: 1 - after / before for way, after in ways.items()},
+            heaviest=largest(saved),
         )
     return found
 
