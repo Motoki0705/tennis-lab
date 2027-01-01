@@ -14,6 +14,7 @@ match_001〜007 を1つにまとめた単眼入力・特徴の抽出・学習・
 特徴キャッシュを小さくする方式の比較（E037）は [compression](compression/README.md)。
 自分の予測を映像と見比べて直す FM 本体（E035）は [selfcorrect](selfcorrect/README.md)。
 打球・バウンド・ネット接触の時刻と打球者（比較の条件 D・E）は [events](events/README.md)。
+更新順の照合と、特徴の読み出しを待つ時間の計算（#5089）は [waiting](waiting/)。計算の代表の区間を BF16 と符号で実際に更新して計るのは [real.py](waiting/real.py)（重みは捨てる）。結果は [feature-cache](../../../knowledge/research/4891-qwen4-fm/feature-cache/README.md)。
 
 ## CPU での生成
 

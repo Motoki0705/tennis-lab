@@ -121,10 +121,18 @@ class Even:
 
     def __init__(self, bits: int = 8, rotation: Tensor | None = None):
         self.bits, self.top, self.rotation = bits, 2 ** (bits - 1) - 1, rotation
+        self._there: dict[torch.device, Tensor] = {}
+
+    def _rotation(self, device: torch.device) -> Tensor:
+        """Moved there once: a copy from here waits for all copies before it."""
+        assert self.rotation is not None
+        if device not in self._there:
+            self._there[device] = self.rotation.to(device)
+        return self._there[device]
 
     def encode(self, group: Tensor) -> tuple[Tensor, Tensor]:
         if self.rotation is not None:
-            group = group @ self.rotation.to(group.device)
+            group = group @ self._rotation(group.device)
         step = short(group.abs().amax(-1, keepdim=True) / self.top)
         # FP16 may have made the step a little smaller.
         codes = divide(group, step.float()).round().clamp(-self.top, self.top)
@@ -133,7 +141,7 @@ class Even:
     def decode(self, codes: Tensor, number: Tensor) -> Tensor:
         group: Tensor = (codes.float() - self.top) * number.float()
         if self.rotation is not None:
-            group = group @ self.rotation.to(group.device).mT
+            group = group @ self._rotation(group.device).mT
         return group
 
 
@@ -214,10 +222,16 @@ def _by_grids(grid: Tensor, encode: Callable[[Tensor], Parts]) -> Parts:
     return {name: torch.cat([part[name] for part in found]) for name in found[0]}
 
 
-def _into_bf16(parts: Parts, decode: Callable[[Parts], Tensor]) -> Tensor:
+def _into_bf16(
+    parts: Parts, decode: Callable[[Parts], Tensor], out: Tensor | None = None
+) -> Tensor:
     pieces = zip(*(v.split(AT_ONCE) for v in parts.values()), strict=True)
-    found = [decode(dict(zip(parts, p, strict=True))) for p in pieces]
-    return torch.cat([x.to(torch.bfloat16) for x in found])
+    found = (decode(dict(zip(parts, p, strict=True))) for p in pieces)
+    if out is None:
+        return torch.cat([x.to(torch.bfloat16) for x in found])
+    for place, x in zip(out.split(AT_ONCE), found, strict=True):
+        place.copy_(x)
+    return out
 
 
 class Grouped:
@@ -243,8 +257,16 @@ class Grouped:
             codes = repack(codes, 8, self.coder.bits)
         return self.groups.join(self.coder.decode(codes, parts["number"][..., None]))
 
-    def decode(self, parts: Parts) -> Tensor:
-        return _into_bf16(parts, self._decode)
+    def decode(self, parts: Parts, out: Tensor | None = None) -> Tensor:
+        """Into ``out``, if there is a place for the grid already."""
+        return _into_bf16(parts, self._decode, out)
+
+    def layout(self, shape: Sequence[int]) -> dict[str, tuple[torch.dtype, torch.Size]]:
+        """The types and shapes of the parts, for a grid of this shape."""
+        if self.coder.bits != 8:
+            raise ValueError("Expected a byte for every number")
+        groups = self.groups.split(torch.empty(tuple(shape), device="meta")).shape
+        return dict(number=(torch.float16, groups[:-1]), codes=(torch.uint8, groups))
 
 
 class Best:
@@ -365,18 +387,27 @@ class PerChannel:
         return _into_bf16(dict(codes=parts["codes"]), lambda p: p["codes"] * steps)
 
 
+@cache
+def kept(name: str) -> Grouped:
+    """Those that the rule of E037 lets into a training."""
+    coders = {"Q1": lambda: Even(), "Q2": lambda: Even(rotation=hadamard(GROUP))}
+    if name not in coders:
+        raise ValueError(f"{name} is not a scheme for a training: {[*coders]}")
+    return Grouped(channels(GROUP), coders[name]())
+
+
 def schemes(steps: Tensor, width: int = 768) -> dict[str, Scheme]:
     """Those of E037 with a loss, by their names there. ``steps`` are for Qc."""
     wide = channels(GROUP)
     even, mixed = Even(), Even(rotation=hadamard(GROUP))
     fitted = Fitted(GROUP)
     return {
-        "Q1": Grouped(wide, even),
+        "Q1": kept("Q1"),
         "Q1-G64": Grouped(channels(2 * GROUP), even),
         "Q1-P": Grouped(PATCHES, even),
         "Qc": PerChannel(steps),
         "Qf": PerChannel(),
-        "Q2": Grouped(wide, mixed),
+        "Q2": kept("Q2"),
         "Q3-32": Grouped(wide, fitted),
         "Q3-768": Grouped(channels(width), Fitted(width)),
         "Q3-u-32": Grouped(wide, Even(rotation=random_rotation(GROUP))),

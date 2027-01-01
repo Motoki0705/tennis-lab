@@ -10,6 +10,7 @@ import math
 import shutil
 import sys
 from contextlib import ExitStack
+from itertools import islice
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -22,6 +23,7 @@ from safetensors.torch import load_file
 from src.tasks.mono_scene_fm.allmatch import job as check
 from src.tasks.mono_scene_fm.allmatch import placement
 from src.tasks.mono_scene_fm.allmatch.inputs import AllMatchInputs
+from src.tasks.mono_scene_fm.compression.restored import restored
 from src.tasks.mono_scene_fm.evaluation.metrics import PRIMARY
 from src.tasks.mono_scene_fm.evaluation.postprocess import load_prediction
 from src.tasks.mono_scene_fm.events import compare
@@ -36,14 +38,17 @@ from src.tasks.mono_scene_fm.selfcorrect import (
     estimates,
     job,
     movies,
+    packed,
     reading,
     scope,
     steps,
+    supply,
     tables,
     visual,
 )
 from src.tasks.mono_scene_fm.selfcorrect.config import NAME, PATH
 from src.tasks.mono_scene_fm.selfcorrect.data import Views, is_mirrored
+from src.tasks.mono_scene_fm.selfcorrect.order import steps as steps_of
 from src.tasks.mono_scene_fm.selfcorrect.run import Parts
 from src.tasks.mono_scene_fm.selfcorrect.score import (
     GEOMETRY_ONLY,
@@ -54,6 +59,8 @@ from src.tasks.mono_scene_fm.selfcorrect.updater import Updater
 from src.tasks.mono_scene_fm.training import ending, pinned, recovery, saving
 from src.tasks.mono_scene_fm.training.saving import LAST, RECOVERY
 from src.tasks.mono_scene_fm.training.snapshot import BEHIND
+from src.tasks.mono_scene_fm.waiting import real
+from src.tasks.mono_scene_fm.waiting.simulate import fixed
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.artifact_store import LocalArtifactStore, RcloneArtifactStore
 from src.utils.io import save_json
@@ -431,6 +438,197 @@ def test_the_run_is_checked_trained_and_scored(host, tmp_path):
 
     compare_without_drawings(host, tmp_path)
     tabulate(host, scored, tmp_path, main)
+
+
+def convert(host, scheme, tmp_path):
+    """The codes of all training views. Returns the report and the BF16 grids."""
+    root, output, patch = tmp_path / "codes", tmp_path / "conversion", host.patch
+    output.mkdir()
+    patch.setattr(packed, "cache_directory", lambda scheme: root / scheme)
+    patch.setattr(packed, "load", config)
+    patch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(output))
+    where = ["--allmatch", str(host.world.root / "v1"), "--workers", "2"]
+    patch.setattr("sys.argv", ["packed", scheme, *where])
+    packed.main()
+    rows, _ = Views(host.world.root / "v1", host.world.source).training_rows()
+    bf16, grids = {}, host.world.root / "nfs"
+    for row in rows:
+        version = FLIPPED if is_mirrored(row) else PLAIN
+        path = grids / version / example_key(row) / "features.safetensors"
+        bf16[example_key(row), is_mirrored(row)] = load_file(path)["features"]
+    return read(output / "conversion.json"), bf16
+
+
+def test_a_training_from_codes_and_its_scores(host, tmp_path, monkeypatch):
+    """The codes are made from the versions, and every update gets what they give back."""
+    made, bf16 = convert(host, "Q2", tmp_path)
+    assert made["files"] == made["written"]["files"] == len(bf16)
+    seen = []
+    real = supply.pinned_prefetch
+
+    def watched(examples, *arguments):
+        for found in real(examples, *arguments):
+            sample, _, _, size, info = found
+            grid = bf16[sample.name, is_mirrored(sample.row)]
+            assert torch.equal(sample.features, restored("Q2", grid))
+            assert size == grid.nbytes * 17 / 32 and "decode_seconds" in info
+            seen.append("disk_bytes" in info)
+            yield found
+
+    monkeypatch.setattr(supply, "pinned_prefetch", watched)
+    monkeypatch.setattr(job, "check_first", lambda *_: dict(passed=True))
+    # The codes of 102 patches take the room of 54, and some have to stay on the disk.
+    room = pinned.private_bytes(1) + 50 * small.PATCH + job.BESIDE_THE_GRIDS
+    memory = room + placement.HEADROOM
+    monkeypatch.setattr(job, "job_memory", lambda: (memory, math.inf))
+    host.settings[0] = config(grids="Q2")
+    trained = host.start(RUN, "train", NAME)
+    assert len(seen) == 30 and set(seen) == {True, False}
+    summary = read(trained / "summary.json")
+    told = summary["dataset"]["features"]["packed"]
+    assert told == dict(scheme="Q2", manifest_sha256=made["manifest_sha256"])
+    # A checkpoint says that it comes from codes, and scores read the BF16 grids.
+    host.to_drive(trained)
+    host.settings[0] = config()
+    with pytest.raises(ValueError):
+        host.start("20261229T000002Z-00ab", "evaluate", NAME, RUN, "main")
+    host.settings[0] = config(grids="Q2")
+    scored = host.start(OTHER_RUN, "evaluate", NAME, RUN, "main")
+    assert read(scored / "summary.json")["result"]
+
+
+def time_windows(host, output, monkeypatch, *, job_seconds=3600.0):
+    """``waiting.real`` on two windows of the small run. Returns the grids of all updates
+    in their order: the name, whether it is mirrored, its bits and where it was."""
+    output.mkdir()
+    windows = (
+        real.Window("usual", 5, 6, False, 1),
+        real.Window("drawn", 15, 6, True, 1),
+    )
+    # The room is for 40 of the 102 patches of all grids.
+    plan = real.Plan(windows, 40 * small.PATCH, 2, 2, 2, 1e6)
+    for name, value in dict(
+        Plan=lambda: plan,
+        load=config,
+        versions=job.versions,
+        open_parts=job.open_parts,
+        SharedDisk=job.SharedDisk,
+        spawn_and_join=in_this_process,
+        commit=job.commit,
+        job_memory=lambda: (pinned.JOB_BYTES, math.inf),
+        job_end=lambda: real.time.time() + job_seconds + real.SPARE_SECONDS,
+    ).items():
+        monkeypatch.setattr(real, name, value)
+    monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(output))
+    seen = []
+    prefetch = supply.pinned_prefetch
+
+    def watched(examples, *arguments):
+        for found in prefetch(examples, *arguments):
+            sample, info = found[0], found[4]
+            key = sample.name, is_mirrored(sample.row)
+            seen.append((*key, sample.features.clone(), "disk_bytes" in info))
+            yield found
+
+    with monkeypatch.context() as patch:
+        patch.setattr(supply, "pinned_prefetch", watched)
+        patch.setattr("sys.argv", ["real", "Q1"])
+        real.main()
+    return seen
+
+
+def test_windows_of_the_run_are_timed_with_both_kinds_of_grids(
+    host, tmp_path, monkeypatch
+):
+    _, bf16 = convert(host, "Q1", tmp_path)
+    output = tmp_path / "timing"
+    seen = time_windows(host, output, monkeypatch)
+    keys = list(bf16)  # the views as they are, and then mirrored
+    coded = {key: restored("Q1", grid) for key, grid in bf16.items()}
+    size = {"BF16": 1.0, "Q1": 17 / 32}
+    kept = {
+        kind: {
+            keys[i]
+            for i in fixed([bf16[k].nbytes * share for k in keys], 40 * small.PATCH)
+        }
+        for kind, share in size.items()
+    }
+    assert 0 < len(kept["BF16"]) < len(kept["Q1"]) < len(keys)
+
+    rows = lines(output / real.ROWS)
+    # Both warm up once, and then take turns.
+    turns = [("BF16", 0), ("Q1", 0), ("Q1", 1), ("BF16", 1)]
+    at = 0
+    for window, first in (("usual", 5), ("drawn", 15)):
+        order = list(islice(steps_of(config(), len(keys) // 2, first - 3), 8))
+        wanted = [keys[s.view + len(keys) // 2 * s.mirrored] for s in order]
+        parts = [("BF16", wanted[:2]), ("Q1", wanted[:2])]
+        parts += [(kind, wanted[2:]) for kind, _ in turns]
+        for kind, part in parts:
+            for key, (name, flipped, grid, on_disk) in zip(
+                part, seen[at:], strict=False
+            ):
+                assert (name, flipped) == key
+                assert torch.equal(grid, (bf16 if kind == "BF16" else coded)[key])
+                assert on_disk == (key not in kept[kind])
+            at += len(part)
+
+        mine = [row for row in rows if row["window"] == window]
+        assert [(r["kind"], r["repeat"], r["number"]) for r in mine] == [
+            (*turn, first + i) for turn in turns for i in range(6)
+        ]
+        drawn = [window == "drawn" and s.redrawn for s in order[2:]]
+        assert [r["redrawn"] for r in mine] == 4 * drawn
+        found = read(output / f"{window}.json")["turns"]
+        assert [(t["kind"], t["repeat"]) for t in found] == turns
+        for turn in found:
+            sizes = [size[turn["kind"]] * bf16[key].nbytes for key in wanted[2:]]
+            there = [key in kept[turn["kind"]] for key in wanted[2:]]
+            read_ = sum(n for n, hit in zip(sizes, there, strict=True) if not hit)
+            every = turn["all"]
+            assert every["found_in_ram"]["updates"] == sum(there) / 6
+            assert every["read_mb_per_update"] == pytest.approx(read_ / 6e6)
+            assert every["moved_mb_per_update"] == pytest.approx(sum(sizes) / 6e6)
+            assert (every["decode_seconds"]["mean"] > 0) == (turn["kind"] == "Q1")
+            shares = (f"{k}_seconds" for k in ("wait", "decode", "compute"))
+            assert sum(every[k]["mean"] for k in shares) == pytest.approx(
+                every["seconds"]["mean"]
+            )
+            assert turn["steady"]["updates"] == 4
+    assert at == len(seen) and any(r["redrawn"] for r in rows)
+    summary = read(output / "summary.json")
+    assert all(w["returncode"] == 0 for w in summary["windows"].values())
+
+
+@pytest.mark.parametrize("fault", ["unfinished", "another scheme", "a changed file"])
+def test_no_window_is_timed_from_codes_that_are_not_right(
+    host, tmp_path, monkeypatch, fault
+):
+    convert(host, "Q1", tmp_path)
+    codes = tmp_path / "codes/Q1"
+    if fault == "unfinished":
+        (codes / "manifest.json").unlink()
+    elif fault == "another scheme":
+        shutil.rmtree(codes)
+        shutil.rmtree(tmp_path / "conversion")
+        convert(host, "Q2", tmp_path)
+        (tmp_path / "codes/Q2").rename(codes)
+    else:
+        for path in codes.rglob("grid.safetensors"):
+            data = bytearray(path.read_bytes())
+            data[-1] ^= 1
+            path.chmod(0o600)
+            path.write_bytes(data)
+    with pytest.raises((FileNotFoundError, ValueError)):
+        time_windows(host, tmp_path / "timing", monkeypatch)
+    assert not list((tmp_path / "timing").iterdir())
+
+
+def test_a_window_without_time_is_left_out(host, tmp_path, monkeypatch):
+    convert(host, "Q1", tmp_path)
+    assert not time_windows(host, tmp_path / "timing", monkeypatch, job_seconds=30)
+    windows = read(tmp_path / "timing/summary.json")["windows"]
+    assert [w["left_out"] for w in windows.values()] == ["no time"] * 2
 
 
 @pytest.mark.parametrize("name", ["e036-a", "e036-b", "e036-d", "e036-e"])

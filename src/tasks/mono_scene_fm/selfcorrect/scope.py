@@ -15,12 +15,13 @@ import numpy as np
 
 from src.utils.artifact_store import RcloneArtifactStore
 
+from ..allmatch.data import Features
 from ..allmatch.inputs import occupied
 from ..features.inputs import Row
 from ..training.pinned import GB
 from ..training.saving import LAST
 from .config import CONDITIONS, SMOKE, Config, load
-from .data import Grids, Views
+from .data import Views
 from .objective import RECOMPUTE_FROM
 from .score import OTHERS, REGISTERED, Sampler
 
@@ -96,7 +97,7 @@ class FewViews(Views):
         first, second = super().scored_rows().items()
         return {first[0]: ends_of(first[1])[-1:], second[0]: ends_of(second[1])}
 
-    def identity(self, features: Grids) -> Row:
+    def identity(self, features: Features) -> Row:
         """Nothing that trains or scores on all views takes a checkpoint of these."""
         return super().identity(features) | dict(smoke=True)
 

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import torch
 
-from ..allmatch.data import AllMatch, Located, View
+from ..allmatch.data import AllMatch, Features, Located, View
 from ..allmatch.inputs import VERSION, AllMatchInputs
 from ..features.inputs import Inputs, Row
 from ..features.paths import shared_feature_directory
@@ -86,7 +86,7 @@ class Views(AllMatch):
             ]
         )
 
-    def identity(self, features: Grids) -> Row:
+    def identity(self, features: Features) -> Row:
         return dict(
             allmatch_version=VERSION,
             inputs_sha256=self.source.manifest_sha,
