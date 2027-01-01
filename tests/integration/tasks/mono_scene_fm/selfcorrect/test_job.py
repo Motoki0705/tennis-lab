@@ -505,12 +505,10 @@ def time_windows(host, output, monkeypatch, *, job_seconds=3600.0):
         real.Window("usual", 5, 6, False, 1),
         real.Window("drawn", 15, 6, True, 1),
     )
+    # The room is for 40 of the 102 patches of all grids.
+    plan = real.Plan(windows, 40 * small.PATCH, 2, 2, 2, 1e6)
     for name, value in dict(
-        WINDOWS=windows,
-        WARM=2,
-        FILLING=2,
-        # Of the 102 patches of all grids.
-        ROOM=40 * small.PATCH,
+        Plan=lambda: plan,
         load=config,
         versions=job.versions,
         open_parts=job.open_parts,
@@ -534,7 +532,7 @@ def time_windows(host, output, monkeypatch, *, job_seconds=3600.0):
 
     with monkeypatch.context() as patch:
         patch.setattr(supply, "pinned_prefetch", watched)
-        patch.setattr("sys.argv", ["real", "Q1", "--repeats", "2"])
+        patch.setattr("sys.argv", ["real", "Q1"])
         real.main()
     return seen
 

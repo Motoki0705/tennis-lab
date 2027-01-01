@@ -7,6 +7,9 @@ network and its updates are those of the whole run. The weights are thrown away.
 
 Every turn begins with empty buffers, like a window of ``windows``. No grid that was read
 stays in the page cache, and the speed of the later turns shows whether that is so.
+
+``--trial`` goes the same way in a few minutes, with the shortest views of three clips and
+with codes that it makes of them beside its outputs, and deletes.
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack
@@ -32,6 +36,7 @@ from src.utils.io import save_json
 from ..allmatch.data import Features, dataset
 from ..allmatch.job import job_end, job_memory, tell_stuck
 from ..allmatch.placement import Loading, staging_bytes
+from ..compression.cache import build
 from ..compression.packed import Packed
 from ..compression.speed import lossy
 from ..features.inputs import Row
@@ -50,7 +55,14 @@ from ..selfcorrect.packed import open_grids
 from ..selfcorrect.run import WAITS, Learner, updates
 from ..selfcorrect.scope import BUFFERS
 from ..training.data import Dataset
-from ..training.disk import DiskGrid, SharedDisk, each, inspect, reading
+from ..training.disk import (
+    MB_PER_S,
+    DiskGrid,
+    SharedDisk,
+    each,
+    inspect,
+    reading,
+)
 from ..training.ending import guard
 from ..training.features import elements
 from ..training.pinned import budget, share
@@ -60,9 +72,6 @@ from .simulate import fixed
 
 BF16 = "BF16"
 ROOM = 229.52e9  # bytes of grids. In BF16 they are those that the run of E035 held
-WARM = 8  # updates before the window, which count for nothing
-FILLING = 20  # of a turn. The updates after them are also counted by themselves
-REPEATS = 3
 SPARE_SECONDS = 240  # for the end of the job
 ROWS = "updates.jsonl"
 
@@ -89,6 +98,50 @@ WINDOWS = (
 )
 
 
+class Plan(NamedTuple):
+    windows: tuple[Window, ...] = WINDOWS
+    room: float = ROOM
+    repeats: int = 3
+    warm: int = 8  # updates before a window, which count for nothing
+    filling: int = 20  # of a turn. Those after them are also counted by themselves
+    mb_per_s: float = MB_PER_S
+
+
+# The six grids have 91 MB each. Three of them stay in this room, or five as codes.
+TRIAL = Plan(
+    (
+        Window("undrawn", 5, 6, False, 1),
+        Window("drawn", 15, 6, True, 1),
+        Window("too long", 25, 6, True, 10_000),
+    ),
+    room=280e6,
+    repeats=2,
+    warm=2,
+    filling=2,
+    mb_per_s=30.0,
+)
+TRIAL_VIEWS = 3
+
+
+class TrialViews(Views):
+    def original_rows(self) -> tuple[list[Row], list[Row]]:
+        """The shortest ones, each of another clip."""
+        train, val = super().original_rows()
+        train.sort(key=lambda row: (row["frames"], row["file"]), reverse=True)
+        clips = {row["clip"]: row for row in train}  # the shortest one comes last
+        return sorted(clips.values(), key=lambda row: row["frames"])[:TRIAL_VIEWS], val
+
+
+def trial_codes(
+    data: Views, cfg: Config, scheme: str, root: Path, disk: SharedDisk
+) -> None:
+    """As ``selfcorrect.packed`` makes those of all views."""
+    grids, (rows, _) = open_grids(data, cfg), data.training_rows()
+    views = [data.view(row) for row in rows]
+    files = [grids.find(view.row, view.table).file for view in views]
+    build(root, scheme, grids.identity(), data.source.manifest_sha, files, disk, 1)
+
+
 def undrawn(step: Step) -> Step:
     """Draws that would see a drawing see the projection alone."""
     return step._replace(
@@ -99,8 +152,8 @@ def undrawn(step: Step) -> Step:
     )
 
 
-def whole_run(cfg: Config, frames: Sequence[int], kind: str) -> Row:
-    """What a training on views of these lengths holds in ``ROOM``, as the simulation has
+def whole_run(cfg: Config, frames: Sequence[int], kind: str, room: float = ROOM) -> Row:
+    """What a training on views of these lengths holds in ``room``, as the simulation has
     it, and the elements of a buffer for the others."""
 
     def size(frames: int) -> int:
@@ -110,7 +163,7 @@ def whole_run(cfg: Config, frames: Sequence[int], kind: str) -> Row:
         return found
 
     sizes = [size(n) for n in frames]
-    resident = fixed([2 * n for n in sizes], ROOM)
+    resident = fixed([2 * n for n in sizes], room)
     return dict(
         resident=resident,
         bytes=2 * sum(sizes[i] for i in resident),
@@ -119,6 +172,7 @@ def whole_run(cfg: Config, frames: Sequence[int], kind: str) -> Row:
 
 
 def prepare(
+    plan: Plan,
     window: Window,
     sources: dict[str, Features],
     data: Views,
@@ -130,9 +184,8 @@ def prepare(
     """The grids of each kind where the whole run has them, and the updates."""
     rows, _ = data.training_rows()
     count = len(rows) // 2
-    order = list(
-        islice(steps(cfg, count, window.first - 1 - WARM), WARM + window.updates)
-    )
+    begin = window.first - 1 - plan.warm
+    order = list(islice(steps(cfg, count, begin), plan.warm + window.updates))
     if not window.draws:
         order = [undrawn(step) for step in order]
     needed = {step.view + count * step.mirrored for step in order}
@@ -143,7 +196,8 @@ def prepare(
     views = [data.view(rows[i]) for i in indices]
     stats = data.statistics(views)
 
-    runs = {kind: whole_run(cfg, [r["frames"] for r in rows], kind) for kind in sources}
+    frames = [row["frames"] for row in rows]
+    runs = {kind: whole_run(cfg, frames, kind, plan.room) for kind in sources}
     heads: dict[str, list[DiskGrid]] = {}
     in_ram: dict[str, list[int]] = {}  # positions among ``indices``
     for kind, features in sources.items():
@@ -254,20 +308,20 @@ def decoding(data: Dataset, device: torch.device) -> Row:
 
 
 def turns(
-    learner: Learner,
+    plan: Plan,
     sets: dict[str, Dataset],
     order: Sequence[Step],
     advance: Callable[[Dataset, Sequence[Step]], Iterator[Row]],
-    repeats: int,
+    device: torch.device,
     ends: float,
 ) -> Iterator[tuple[Row, list[Row]]]:
-    """Each kind ``repeats`` times over the same updates, and the rows of each time."""
-    disk, device = disk_of(sets[BF16]), learner.device
+    """The updates of a window with each kind in turns, and the rows of each time."""
+    disk = disk_of(sets[BF16])
     for data in sets.values():
-        for _ in advance(data, order[:WARM]):
+        for _ in advance(data, order[: plan.warm]):
             pass
     longest = 0.0
-    for repeat in range(repeats):
+    for repeat in range(plan.repeats):
         # Neither kind always comes first.
         for kind in list(sets)[:: 1 if repeat % 2 == 0 else -1]:
             about: Row = dict(kind=kind, repeat=repeat)
@@ -277,7 +331,7 @@ def turns(
             if device.type == "cuda":
                 torch.cuda.reset_peak_memory_stats(device)
             begin, size, busy = time.monotonic(), disk.bytes, disk.busy_seconds()
-            rows = list(advance(sets[kind], order[WARM:]))
+            rows = list(advance(sets[kind], order[plan.warm :]))
             seconds = time.monotonic() - begin
             longest = max(longest, seconds)
             size, busy = disk.bytes - size, disk.busy_seconds() - busy
@@ -288,17 +342,17 @@ def turns(
                 peak_allocated=max(row.get("peak_allocated", 0) for row in rows),
                 peak_reserved=max(row.get("peak_reserved", 0) for row in rows),
                 all=figures(rows),
-                steady=figures(rows[FILLING:]),
+                steady=figures(rows[plan.filling :]),
             )
             yield about, rows
 
 
 def run(
     output: Path,
+    plan: Plan,
     window: Window,
     order: Sequence[Step],
     prepared: dict[str, PreparedData],
-    repeats: int,
     ends: float,
 ) -> None:
     """The process of one window. What it has measured stays if a later turn fails."""
@@ -328,7 +382,7 @@ def run(
                 yield {k: v for k, v in row.items() if k not in ("draws", "train")}
 
         found: list[Row] = []
-        for about, rows in turns(learner, sets, order, advance, repeats, ends):
+        for about, rows in turns(plan, sets, order, advance, device, ends):
             with (output / ROWS).open("a") as file:
                 for number, row in enumerate(rows, window.first):
                     row = dict(
@@ -359,20 +413,26 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scheme", choices=("Q1", "Q2"), help="beside BF16")
-    parser.add_argument("--repeats", type=int, default=REPEATS)
-    parser.add_argument("--only", nargs="+", choices=[w.name for w in WINDOWS])
+    parser.add_argument("--trial", action="store_true")
     args = parser.parse_args()
+    plan = TRIAL if args.trial else Plan()
     output = Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"])
     device, cfg, ends = gpu_device(), load(), job_end() - SPARE_SECONDS
-    data, disk = Views(versions()), SharedDisk()
+    disk = SharedDisk(plan.mb_per_s)
+    data = (TrialViews if args.trial else Views)(versions())
     data.require_all()
-    # Before anything is read: the codes are all there, and those of these grids.
+    codes = None
+    if args.trial:
+        codes = output.parent / "trial-codes"
+        trial_codes(data, cfg, args.scheme, codes, disk)
+    # Before the grids are read: the codes are all there, and those of these grids.
     sources = {
-        kind: open_grids(data, cfg.model_copy(update=dict(grids=kind)))
+        kind: open_grids(data, cfg.model_copy(update=dict(grids=kind)), codes)
         for kind in (BF16, args.scheme)
     }
     summary: Row = dict(
         commit=commit(),
+        trial=args.trial,
         config=cfg.record(),
         features={kind: features.identity() for kind, features in sources.items()},
         windows={},
@@ -380,9 +440,7 @@ def main() -> None:
     failed = []
     with ExitStack() as stack:
         stack.enter_context(guard(disk.progress, tell_stuck(disk)))
-        for window in WINDOWS:
-            if args.only and window.name not in args.only:
-                continue
+        for window in plan.windows:
             about: Row = window._asdict()
             summary["windows"][window.name] = about
             if time.time() + 60 * window.minutes > ends:
@@ -391,18 +449,18 @@ def main() -> None:
             start = time.monotonic()
             with ExitStack() as resources:
                 prepared, order, info = prepare(
-                    window, sources, data, cfg, disk, device, resources
+                    plan, window, sources, data, cfg, disk, device, resources
                 )
                 about.update(info, prepared_seconds=time.monotonic() - start)
                 print(json.dumps({window.name: about}), flush=True)
-                code = spawn_and_join(
-                    run, output, window, order, prepared, args.repeats, ends
-                )
+                code = spawn_and_join(run, output, plan, window, order, prepared, ends)
             about.update(returncode=code, seconds=time.monotonic() - start)
             if code:
                 failed.append(window.name)
             save_json(summary, output / "summary.json")
     save_json(summary, output / "summary.json")
+    if codes is not None:
+        shutil.rmtree(codes)
     if failed:
         raise SystemExit(f"These windows broke down: {failed}")
 
