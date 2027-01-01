@@ -51,7 +51,7 @@ def main() -> None:
                 rows.append([label, BALL[model], *(value(entry["rates"][name]) for name in ("all", "near", "far", "precision", "f1"))])
     rows += [["元の注釈だけ（補完なし）", BALL[model], value(entry["rates"]["labelled"]), "", "", "", ""] for model, entry in main_ball.items()]
     table("ボール検出・条件を変えた場合", ["条件", "モデル", "全体", "手前側", "奥側", "適合率", "F1"], rows)
-    bins = sorted({float(name.split("_")[1]) for name in main_ball["wasb"]["rates"] if name.startswith("far_")})
+    bins = sorted({float(name.split("_")[1]) for name in main_ball["wasb"]["counts"] if name.startswith("far_") and name not in ("far_hit", "far_visible")})
     rows = []
     for index, low in enumerate(bins):
         keys = [f"{side}_{low:g}" for side in ("near", "far")]

@@ -31,6 +31,11 @@ def name_of(row: dict, camera: str) -> str:
     return f"{row['clip'].replace('/', '+')}+{camera}"
 
 
+def filled(counts: list[dict[str, int]], ending: str) -> list[str]:
+    """正解が 1 つでもある区分。正解のない区分の割合は決まらないので、0% と書かずに出力しない。"""
+    return [name.removesuffix(ending) for name in counts[0] if name.endswith(ending) and sum(count[name] for count in counts)]
+
+
 def ball_clip(args: argparse.Namespace, supplement: dict, row: dict) -> dict[str, Any]:
     """1 クリップの件数と、見逃しが続いた長さ。"""
     truth = final_truth(args.matches, args.imported, args.reconstruction, row, supplement)
@@ -128,12 +133,10 @@ def main() -> None:
     for condition in parts[0]["counts"]:
         counts = [part["counts"][condition] for part in parts]
         if args.task == "ball":
-            groups = [name.removesuffix("_hit") for name in counts[0] if name.endswith("_hit")]
-            rates = {name: ratio(f"{name}_hit", f"{name}_visible") for name in groups}
+            rates = {name: ratio(f"{name}_hit", f"{name}_visible") for name in filled(counts, "_visible")}
             rates |= {"precision": ratio("all_hit", "given"), "f1": f1("all_hit", "all_visible", "given")}
         else:
-            groups = [name.removesuffix("_hit") for name in counts[0] if name.endswith("_hit")]
-            rates = {name: ratio(f"{name}_hit", f"{name}_total") for name in groups}
+            rates = {name: ratio(f"{name}_hit", f"{name}_total") for name in filled(counts, "_total")}
         result["models"][condition] = {"counts": total(counts), "rates": report(counts, setups, rates)}
     if args.task == "ball":
         result["states"] = {setup: total([part["states"] for part, name in zip(parts, setups, strict=True) if name == setup]) for setup in sorted(set(setups))}

@@ -26,7 +26,7 @@ def by_diameter(result: dict, folder: Path) -> None:
     figure, axes = plt.subplots(1, len(BALL), figsize=(7.2, 2.5), sharey=True)
     for axis, (model, name) in zip(axes, BALL.items(), strict=True):
         entry = result["models"][f"{model} every1 6px"]
-        bins = sorted(float(key.split("_")[1]) for key in entry["rates"] if key.startswith("far_"))
+        bins = sorted(float(key.split("_")[1]) for key in entry["counts"] if key.startswith("far_") and key.endswith("_visible") and key != "far_visible")
         labels = [f"{low * SCALE:.1f}–{high * SCALE:.1f}" for low, high in zip(bins, bins[1:], strict=False)] + [f"{bins[-1] * SCALE:.1f}以上"]
         for side, color, label, marker in SIDES:
             shown = [index for index, low in enumerate(bins) if entry["counts"][f"{side}_{low:g}_visible"] >= LEAST]
@@ -42,7 +42,7 @@ def by_diameter(result: dict, folder: Path) -> None:
     save(figure, folder, "ball_by_diameter")
 
 
-def by_setup(result: dict, names: dict[str, str], suffix: str, folder: Path, output: str) -> None:
+def by_setup(result: dict, names: dict[str, str], suffix: str, folder: Path, output: str, lowest: int = 0) -> None:
     figure, axes = plt.subplots(1, len(names), figsize=(7.2, 2.3), sharey=True)
     for axis, (model, name) in zip(axes, names.items(), strict=True):
         rates = result["models"][model + suffix]["rates"]
@@ -52,7 +52,9 @@ def by_setup(result: dict, names: dict[str, str], suffix: str, folder: Path, out
         axis.set_title(name, fontsize=10)
         axis.set_xticks(range(4), SETUPS)
         axis.set_xlim(-0.5, 3.5)
-        axis.set_ylim(0, 100)
+        axis.set_ylim(lowest, 100)
+        if min(rates[side]["by_setup"][setup] for side, *_ in SIDES for setup in SETUPS) * 100 < lowest:
+            raise ValueError(f"{output}: a value lies below the axis")
     axes[0].set_ylabel("検出率（%）")
     figure.legend(*axes[0].get_legend_handles_labels(), frameon=False, loc="upper right", bbox_to_anchor=(0.9, 1.1), ncols=2, handletextpad=0.2, columnspacing=1)
     figure.supxlabel(CONDITIONS, fontsize=8.5, y=-0.08)
@@ -67,7 +69,7 @@ def main() -> None:
     ball, people = (json.loads((args.results / f"{name}.json").read_text()) for name in ("ball", "people"))
     by_diameter(ball, args.results)
     by_setup(ball, BALL, " every1 6px", args.results, "ball_by_setup")
-    by_setup(people, PEOPLE, "", args.results, "people_by_setup")
+    by_setup(people, PEOPLE, "", args.results, "people_by_setup", lowest=80)
 
 
 if __name__ == "__main__":

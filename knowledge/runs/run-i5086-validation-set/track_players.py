@@ -15,8 +15,8 @@ import json
 import subprocess
 import sys
 from collections.abc import Callable
-from concurrent.futures import ProcessPoolExecutor
 from functools import partial
+from multiprocessing import Pool
 from pathlib import Path
 from typing import Any
 
@@ -207,9 +207,12 @@ def main() -> None:
         check(args)
         return
     jobs = [(row, index) for row in json.loads(args.manifest.read_text())["clips"] for index in range(len(row["cameras"]))]
-    jobs = [job for job in jobs if (args.features / f"{job[0]['clip'].replace('/', '+')}+{job[0]['cameras'][job[1]]}.npz").exists()]
-    with ProcessPoolExecutor(args.workers, max_tasks_per_child=4) as pool:
-        for line in pool.map(partial(run, args), jobs):
+    absent = [job for job in jobs if not (args.features / f"{job[0]['clip'].replace('/', '+')}+{job[0]['cameras'][job[1]]}.npz").exists()]
+    jobs = sorted((job for job in jobs if job not in absent), key=lambda job: -job[0]["num_frames"])  # 長いものから始めて、待ち時間を減らす
+    print(f"{len(jobs)} videos, {len(absent)} without features", flush=True)
+    # ProcessPoolExecutor は max_tasks_per_child を使うと、入れ替えのときに止まることがある（実際に止まった）
+    with Pool(args.workers, maxtasksperchild=4) as pool:
+        for line in pool.imap(partial(run, args), jobs, chunksize=1):
             print(line, flush=True)
 
 
