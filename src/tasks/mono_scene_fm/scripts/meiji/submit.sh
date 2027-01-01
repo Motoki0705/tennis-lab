@@ -220,7 +220,7 @@ elif [[ ${2:-} == e037 ]]; then
             names=("${@:7}"); minutes=110; memory=64G
             args=(fixed "$4" "${names[@]}" --predictions "$5" --estimates "$6") ;;
         short) [[ $# -ge 5 && $# -le 6 && ${6:-150} =~ ^([1-9][0-9]|1[0-4][0-9]|150)$ ]] || exit 2
-            names=("$5"); minutes=150; memory=160G
+            names=("$5"); minutes=175; memory=160G
             args=(short "$4" "$5" --mb-per-s "${6:-150}") ;;
         *) exit 2 ;;
     esac

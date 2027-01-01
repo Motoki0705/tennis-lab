@@ -13,6 +13,10 @@ updates, with its next views and its next draws. So ``Q0`` is E035 there, and ev
 its updates stands beside the log of that run. The first update of a segment has to agree
 with the log, or the job stops.
 
+Before all that, the job makes two updates of ``visual`` and throws them away: its first
+one, which has to agree with the log, and its longest one with a drawing, which takes the
+most memory. What does not fit together then ends the job within minutes.
+
 A segment is trained, its weights are saved and then scored, before the next one begins.
 What only informs is scored last, so that a job that ends early may still decide.
 The scores are those of a short average of the weights, ``EMA``. Nothing is chosen here:
@@ -94,6 +98,7 @@ LOOK_EVERY = 10  # updates between two looks at how far the weights are apart
 SHOW_EVERY = 50
 SEED, START = f"{BASE}-seed", f"{BASE}-start"
 METRICS, LOSSES, VIEWS = "metrics.jsonl", "val.jsonl", "views.jsonl"
+REHEARSAL = "rehearsal.jsonl"
 SAVED = "weights"  # beside the outputs
 
 
@@ -264,7 +269,8 @@ def decoded(
 
 @dataclass
 class Trial:
-    """What the segments share. ``val`` is in RAM and in the order of E035."""
+    """What the segments share. ``val`` is in the order of E035, and in RAM before the
+    first of them."""
 
     scheme: str
     cfg: Config
@@ -312,6 +318,33 @@ class Trial:
                 (self.scheme, self.scheme),
             )
         ]
+
+    def rehearse(self, segment: Segment) -> None:
+        """Its first update, and its longest one that draws in ``BASE`` and the scheme.
+
+        Each training makes both. Only the first one is an update of E035: the other has
+        not had those between them. Nothing of it stays but its rows."""
+        order = planned(self.cfg, len(self.data.train) // 2, segment)
+        drawing = [
+            s
+            for s in order[1:]
+            if any(d.kind == "redrawn" for d in s.draws[: self.cfg.draws])
+        ]
+        longest = max(drawing, key=lambda s: self.data.train[s.view].frames)
+        both = [order[0], longest._replace(done=segment.start + 1)]
+        (old,) = self.logged(segment.start, 1)
+        with ExitStack() as resources:
+            # With the buffers of the whole segment, as they will be.
+            data = self.dataset(segment, order, resources)
+            learners = self.trainees(segment, data)
+            for rows in updates(learners, data, lambda: both, self.film):
+                first = rows[0]["step"] == segment.start + 1
+                if first:
+                    rows[0]["of_the_log"] = beside_the_log(rows[0], old)
+                for learner, row in zip(learners, rows, strict=True):
+                    append(self.output / REHEARSAL, dict(label=learner.label) | row)
+                if first:
+                    require_the_log(rows[0]["of_the_log"])
 
     def train(self, segment: Segment, place: Path) -> dict[str, dict[str, Tensor]]:
         """The averages of the weights of each training, and where ``visual`` began."""
@@ -449,12 +482,7 @@ def run(
     trial = Trial(
         scheme=scheme,
         cfg=cfg,
-        data=Dataset(
-            train,
-            in_ram(views[len(rows) :], device, resources),
-            identity,
-            stats=stats,
-        ),
+        data=Dataset(train, views[len(rows) :], identity, stats=stats),
         film=parts.film([e.row for e in train[: len(train) // 2]]),
         parts=parts,
         body=body,
@@ -465,6 +493,12 @@ def run(
         device=device,
         output=output,
     )
+    begin = time.monotonic()
+    trial.rehearse(SEGMENTS[-1])
+    info["rehearsal"] = dict(seconds=time.monotonic() - begin, memory=dict(usage))
+    save_json_atomic(info, output / job.SUMMARY)
+    print(f"rehearsal: {info['rehearsal']}", flush=True)
+    trial.data = replace(trial.data, val=in_ram(trial.data.val, device, resources))
     for segment in SEGMENTS:
         begin = time.monotonic()
         place = output / segment.name

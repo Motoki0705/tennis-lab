@@ -277,7 +277,7 @@ def test_decoded_features_reach_the_finished_network(tmp_path: Path) -> None:
         file = f"{tmp_path}/cache/e037-steps.safetensors"
         assert shown.removeprefix(expected).strip() == (file if steps else "")
     for given, limit in (("", "150"), (" 90", "90")):
-        assert started(SHORT + given, "160G", "150").strip() == (
+        assert started(SHORT + given, "160G", "175").strip() == (
             f"-u -m src.tasks.mono_scene_fm.compression.short {RUN} Q2 "
             f"--mb-per-s {limit}"
         )

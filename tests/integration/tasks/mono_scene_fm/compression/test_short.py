@@ -89,11 +89,12 @@ def updates(output, segment, label):
 
 
 def its_own(row):
-    """Without what depends on the clock and on the place among the three."""
+    """Without what depends on the clock, and without who and where it was."""
     return {
         k: v
         for k, v in row.items()
-        if "seconds" not in k and k not in ("weights_apart", "weights_moved")
+        if "seconds" not in k
+        and k not in ("weights_apart", "weights_moved", "label", "disk_reads_ahead")
     } | dict(of_the_log=None)
 
 
@@ -138,6 +139,19 @@ def test_the_same_features_train_the_same_weights(start):
             assert found == scores(output, segment.name, "Q1", sampler)
             assert found == scores(output, segment.name, "Q1-on-Q0", sampler)
             assert found != scores(output, segment.name, "Q0-seed", sampler)
+
+    # Before them, all three have tried the first update of the last segment, and the
+    # longest one that draws.
+    tried = lines(output / short.REHEARSAL)
+    assert [(r["label"], r["step"]) for r in tried] == [
+        (x, UPDATES + i) for i in (1, 2) for x in ("Q0", "Q0-seed", "Q1")
+    ]
+    assert its_own(tried[0]) == its_own(updates(output, "visual", "Q0")[0])
+    assert tried[0]["of_the_log"]["same_bits"]
+    assert tried[3]["redrawn"] and tried[5]["redrawn"]
+    drawn = [r["frames"] for r in log[UPDATES + 1 : UPDATES + 8] if r["redrawn"]]
+    assert tried[3]["frames"] == max(drawn) and "of_the_log" not in tried[3]
+    assert summary["rehearsal"]["seconds"] > 0 and summary["rehearsal"]["memory"]
 
     basic, visual = (updates(output, s.name, "Q0") for s in SEGMENTS)
     # The first four views of the run, and then none but these, in its order.
@@ -274,15 +288,26 @@ def test_what_does_not_go_on_from_the_run_stops(start):
     with pytest.raises(SystemExit):
         start.run("Q1", 2, "--mb-per-s", "151")
 
-    # The first update has to be that of the run.
+    # The first update has to be that of the run. Nothing is trained before the one of
+    # the last segment was tried.
     path = start.trained / LOG
     text = path.read_text()
+    rows = text.splitlines()
+    rows[UPDATES] = rows[UPDATES].replace('"total": ', '"total": 1', 1)
+    path.write_text("\n".join(rows) + "\n")
+    start.patch.setattr(short, "LOG_SHA256", file_sha256(path))
+    with pytest.raises(ValueError, match="The first update is not that of E035"):
+        start.run("Q1", 6)
+    output = start.runs / "20270107T000000Z-00ab" / "result-files"
+    assert len(lines(output / short.REHEARSAL)) == 3
+    assert not (output / "basic").exists()
     path.write_text(text.replace('"total": ', '"total": 1', 1))
     with pytest.raises(ValueError, match="SHA-256"):
         start.run("Q1", 3)
     start.patch.setattr(short, "LOG_SHA256", file_sha256(path))
     with pytest.raises(ValueError, match="The first update is not that of E035"):
         start.run("Q1", 4)
+    assert (start.runs / "20270105T000000Z-00ab" / "result-files" / "basic").exists()
     path.write_text(text)
     start.patch.setattr(short, "LOG_SHA256", file_sha256(path))
     start.patch.setattr(short, "WEIGHTS_SHA256", "0" * 64)
