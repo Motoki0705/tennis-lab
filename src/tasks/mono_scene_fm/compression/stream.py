@@ -1,13 +1,12 @@
-"""What the decoding costs an update, on the way that a training has: ``pinned_prefetch``
-copies and decodes the next grid on a stream of its own while the GPU computes.
+"""What codes cost an update, on the way that a training has: ``pinned_prefetch`` copies
+those of the next grid beside an update, and decodes them between the two.
 
     python -m src.tasks.mono_scene_fm.compression.stream GRID --output FILE
 
 GRID is a BF16 file of at least ``max(LENGTHS)`` steps. In place of an update are products
 of matrices that take as long as an update that draws nothing, in long or in short
-kernels, or nothing at all. The seconds between two events of a stream hold what other
-streams do in between, so those of a decoding grow with the kernels beside it. What counts
-is how much longer the updates take than with BF16.
+kernels, or nothing at all. What counts is how much longer the updates take than with
+BF16, and not the seconds of the decoding alone.
 """
 
 from __future__ import annotations
@@ -26,7 +25,6 @@ from src.utils.io import save_json
 from ..features.inputs import Row
 from ..training.data import Example
 from ..training.prefetch import pinned_prefetch
-from . import schemes
 from .measure import read
 from .packed import Packed
 from .restored import restored
@@ -35,7 +33,6 @@ from .schemes import kept
 LENGTHS = (45, 145, 528)  # steps of 2.06 MB and of two frames
 WORK = {"nothing": 0, "short kernels": 1024, "long kernels": 4096}  # matrices
 Compute = Callable[[], None]
-PIECES = (16, 64)  # grids that are decoded at once
 TURNS, FIRST = 12, 2  # updates, and how many of them do not count
 
 
@@ -84,14 +81,15 @@ def example(grid: Tensor, scheme: str) -> Example:
     return Example(row, {}, {}, empty, packed=packed, codes=flat(packed, grid))
 
 
-def updates(grid: Tensor, scheme: str, pieces: int, compute: Compute) -> Row:
-    schemes.AT_ONCE = pieces
+def updates(grid: Tensor, scheme: str, compute: Compute) -> Row:
     expected = grid if scheme == "BF16" else restored(scheme, grid)
     given = example(grid, scheme)
+    begin = torch.cuda.memory_allocated(grid.device)
     torch.cuda.reset_peak_memory_stats(grid.device)
     marks, waits, copies, decodes, same = [time.monotonic()], [], [], [], True
     steps = pinned_prefetch([given], [0] * TURNS, grid.device)
     for turn, (sample, waited, copied, _, info) in enumerate(steps):
+        held = torch.cuda.memory_allocated(grid.device) - begin
         compute()
         marks.append(time.monotonic())
         waits.append(waited)
@@ -111,7 +109,9 @@ def updates(grid: Tensor, scheme: str, pieces: int, compute: Compute) -> Row:
         copy_seconds=median(copies[FIRST:]),
         decode_seconds=median(decodes[FIRST:]),
         same_bits=same,
-        peak_allocated=torch.cuda.max_memory_allocated(grid.device),
+        # What the way to the GPU takes: while an update runs, and at most.
+        held_bytes=held,
+        peak_bytes=torch.cuda.max_memory_allocated(grid.device) - begin,
     )
 
 
@@ -125,17 +125,14 @@ def main() -> None:
     if len(whole) < max(LENGTHS):
         raise ValueError(f"{args.grid}: {len(whole)} steps, {max(LENGTHS)} needed")
     rows, loads = [], {}
-    cases = [("BF16", 16)] + [(s, n) for s in ("Q1", "Q2") for n in PIECES]
     for name, size in WORK.items():
         for length in LENGTHS:
             compute, load = work(size, length_of_update(length), device)
             loads[f"{name}, {length} steps"] = load
             grid = whole[:length].to(device)
-            for scheme, pieces in cases:
-                found = updates(grid, scheme, pieces, compute)
-                row = dict(
-                    beside=name, mb=grid.nbytes / 1e6, scheme=scheme, pieces=pieces
-                )
+            for scheme in ("BF16", "Q1", "Q2"):
+                found = updates(grid, scheme, compute)
+                row = dict(beside=name, mb=grid.nbytes / 1e6, scheme=scheme)
                 rows.append(row | found)
                 shown = {k: round(float(v), 4) for k, v in found.items()}
                 print(*row.values(), shown, flush=True)

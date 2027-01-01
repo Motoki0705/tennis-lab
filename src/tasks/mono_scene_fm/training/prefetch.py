@@ -80,7 +80,9 @@ def pinned_prefetch(
     Examples with a ``disk`` grid pass through ``staging``. If the disk is late, only the
     copy of that example starts late: nothing is taken from elsewhere or in another order.
     Those ``on_device`` are used where they are. Codes are copied as they are, and decoded
-    after it on the same stream, beside the update before. The bytes are those copied.
+    right before their update, on its stream. Beside the update before, on the stream of
+    the copies, a decoding of 14 ms made that update seconds longer. The wait for a grid
+    includes its decoding, and the bytes are those copied.
     """
     order = iter(indices)
     first = next(order, None)
@@ -116,8 +118,8 @@ def pinned_prefetch(
             2,
             max(
                 (
-                    s.numel()
-                    for s, stays in zip(sources, stay, strict=True)
+                    s.numel() if kind is None else kind.elements
+                    for s, kind, stays in zip(sources, packed, stay, strict=True)
                     if not stays
                 ),
                 default=0,
@@ -126,9 +128,12 @@ def pinned_prefetch(
         dtype=torch.bfloat16,
         device=device,
     )
-    # One is enough: the codes of the next grid come after these have been decoded.
-    room = torch.empty(
-        max((kind.elements for kind in packed if kind is not None), default=0),
+    # One is enough: an update is over before the next grid is decoded.
+    decoded = torch.empty(
+        max(
+            (s.numel() for s, kind in zip(sources, packed, strict=True) if kind),
+            default=0,
+        ),
         dtype=torch.bfloat16,
         device=device,
     )
@@ -136,44 +141,33 @@ def pinned_prefetch(
     if copy is not None:
         copy.wait_stream(torch.cuda.current_stream(device))
         slots.record_stream(copy)
-        room.record_stream(copy)
 
-    def transfer(
-        src: Tensor, dst: Tensor, kind: Packed | None
-    ) -> Callable[[], tuple[float, Row]]:
-        first = dst if kind is None else room[: kind.elements]
-
-        def decode() -> None:
-            if kind is not None:
-                kind.decode(first, dst)
-
-        def told(copied: float, decoded: float) -> tuple[float, Row]:
-            return copied, {} if kind is None else dict(decode_seconds=decoded)
-
+    def transfer(src: Tensor, dst: Tensor) -> Callable[[], float]:
         if copy is None:
             tic = time.monotonic()
-            first.copy_(src)
-            toc = time.monotonic()
-            decode()
-            found = told(toc - tic, time.monotonic() - toc)
-            return lambda: found
+            dst.copy_(src)
+            elapsed = time.monotonic() - tic
+            return lambda: elapsed
 
-        begin, there, done = (torch.cuda.Event(enable_timing=True) for _ in range(3))
+        begin = torch.cuda.Event(enable_timing=True)
+        done = torch.cuda.Event(enable_timing=True)
         with torch.cuda.stream(copy):
             begin.record()
-            first.copy_(src, non_blocking=True)
-            there.record()
-            decode()
+            dst.copy_(src, non_blocking=True)
             done.record()
 
-        def finish() -> tuple[float, Row]:
+        def finish() -> float:
             done.synchronize()
-            return told(
-                float(begin.elapsed_time(there)) / 1000,
-                float(there.elapsed_time(done)) / 1000,
-            )
+            return float(begin.elapsed_time(done)) / 1000
 
         return finish
+
+    def decode(kind: Packed, codes: Tensor, out: Tensor) -> Row:
+        start = time.monotonic()
+        kind.decode(codes, out)
+        if device.type == "cuda":
+            torch.cuda.current_stream(device).synchronize()
+        return dict(decode_seconds=time.monotonic() - start)
 
     def enqueue(
         step: tuple[int, Read | None], slot: int
@@ -182,23 +176,32 @@ def pinned_prefetch(
         src, held, kind = sources[index], codes[index], packed[index]
         if stay[index]:
             return examples[index], lambda: (0.0, {})
-        dst = slots[slot, : src.numel()].view_as(src)
-        sample = replace(examples[index], features=dst)
+        if kind is None:
+            grid = dst = slots[slot, : src.numel()].view_as(src)
+        else:
+            dst = slots[slot, : kind.elements]
+            grid = decoded[: src.numel()].view_as(src)
+        sample = replace(examples[index], features=grid)
+
+        def there(seconds: float, info: Row) -> tuple[float, Row]:
+            return seconds, info if kind is None else info | decode(kind, dst, grid)
+
         if read is None:
-            return sample, transfer(src if held is None else held, dst, kind)
+            finish = transfer(src if held is None else held, dst)
+            return sample, lambda: there(finish(), {})
         assert ahead is not None
         reader = ahead
         early = reader.receive(read) if read.check.done() else None
-        started = None if early is None else transfer(early[0], dst, kind)
+        started = None if early is None else transfer(early[0], dst)
 
         def arrive() -> tuple[float, Row]:
             if early is not None and started is not None:
-                (seconds, more), info = started(), early[1]
+                seconds, info = started(), early[1]
             else:
                 staged, info = reader.receive(read)
-                seconds, more = transfer(staged, dst, kind)()
+                seconds = transfer(staged, dst)()
             reader.release(read)
-            return seconds, info | more
+            return there(seconds, info)
 
         return sample, arrive
 
