@@ -1,0 +1,338 @@
+{
+  "room_gb": 229.52,
+  "mb_per_s": 128.0,
+  "rollout": 1.5,
+  "draws": 0.5,
+  "windows": {
+    "fm": {
+      "longest wait, bf16": {
+        "updates": [
+          440,
+          939
+        ],
+        "mean_frames": 340.948,
+        "long_updates": 14,
+        "feature_mb_per_update": 352.398606336,
+        "bf16": {
+          "resident_gb": 73.475555328,
+          "read_mb_per_update": 205.44749568,
+          "wait_seconds": 1.2395094869789969,
+          "alone": {
+            "seconds_per_update": 1.6058488663749497,
+            "wait_seconds": 1.240114902007319
+          }
+        },
+        "int8-g32": {
+          "resident_gb": 85.239124992,
+          "read_mb_per_update": 16.733509632,
+          "wait_seconds": 0.0,
+          "alone": {
+            "seconds_per_update": 0.366025228014244,
+            "wait_seconds": 0.00029126364661318714
+          }
+        }
+      },
+      "most read, int8-g32": {
+        "updates": [
+          12522,
+          13021
+        ],
+        "mean_frames": 344.672,
+        "long_updates": 23,
+        "feature_mb_per_update": 356.242489344,
+        "bf16": {
+          "resident_gb": 84.35073024,
+          "read_mb_per_update": 183.032414208,
+          "wait_seconds": 1.061321606665355,
+          "alone": {
+            "seconds_per_update": 1.4304099907343075,
+            "wait_seconds": 1.062007284603876
+          }
+        },
+        "int8-g32": {
+          "resident_gb": 80.551812096,
+          "read_mb_per_update": 20.506171392000002,
+          "wait_seconds": 0.0,
+          "alone": {
+            "seconds_per_update": 0.36992781013043174,
+            "wait_seconds": 0.001525104
+          }
+        }
+      },
+      "most bytes": {
+        "updates": [
+          16446,
+          16945
+        ],
+        "mean_frames": 371.898,
+        "long_updates": 23,
+        "feature_mb_per_update": 384.35114188800003,
+        "bf16": {
+          "resident_gb": 89.788317696,
+          "read_mb_per_update": 182.5947648,
+          "wait_seconds": 1.0400717818834164,
+          "alone": {
+            "seconds_per_update": 1.4284504964493365,
+            "wait_seconds": 1.0405367368188987
+          }
+        },
+        "int8-g32": {
+          "resident_gb": 85.552782336,
+          "read_mb_per_update": 14.30102016,
+          "wait_seconds": 0.0,
+          "alone": {
+            "seconds_per_update": 0.38791375963043784,
+            "wait_seconds": 0.0
+          }
+        }
+      },
+      "usual": {
+        "updates": [
+          1453,
+          1952
+        ],
+        "mean_frames": 354.17,
+        "long_updates": 19,
+        "feature_mb_per_update": 366.027669504,
+        "bf16": {
+          "resident_gb": 89.404342272,
+          "read_mb_per_update": 187.21898496,
+          "wait_seconds": 1.0855723431039779,
+          "alone": {
+            "seconds_per_update": 1.4631820717156871,
+            "wait_seconds": 1.0879727841504852
+          }
+        },
+        "int8-g32": {
+          "resident_gb": 89.54039808,
+          "read_mb_per_update": 15.371403264,
+          "wait_seconds": 0.0,
+          "alone": {
+            "seconds_per_update": 0.3752092875652022,
+            "wait_seconds": 0.0
+          }
+        }
+      }
+    },
+    "rollout": {
+      "longest wait, bf16": {
+        "updates": [
+          39344,
+          39843
+        ],
+        "mean_frames": 330.204,
+        "long_updates": 12,
+        "feature_mb_per_update": 341.255061504,
+        "bf16": {
+          "resident_gb": 57.996804096,
+          "read_mb_per_update": 204.04371456,
+          "wait_seconds": 1.0569172886492306,
+          "alone": {
+            "seconds_per_update": 1.5948319503909134,
+            "wait_seconds": 1.0577802633049087
+          }
+        },
+        "int8-g32": {
+          "resident_gb": 73.094224896,
+          "read_mb_per_update": 15.9570432,
+          "wait_seconds": 0.0,
+          "alone": {
+            "seconds_per_update": 0.5370516870860047,
+            "wait_seconds": 0.0
+          }
+        }
+      },
+      "most read, int8-g32": {
+        "updates": [
+          20059,
+          20558
+        ],
+        "mean_frames": 347.294,
+        "long_updates": 16,
+        "feature_mb_per_update": 358.95508992000003,
+        "bf16": {
+          "resident_gb": 84.790444032,
+          "read_mb_per_update": 184.18434048,
+          "wait_seconds": 0.8835863794982655,
+          "alone": {
+            "seconds_per_update": 1.4396418922020848,
+            "wait_seconds": 0.8842193149202134
+          }
+        },
+        "int8-g32": {
+          "resident_gb": 82.212221952,
+          "read_mb_per_update": 18.913757184,
+          "wait_seconds": 0.0,
+          "alone": {
+            "seconds_per_update": 0.5554225772818712,
+            "wait_seconds": 0.0
+          }
+        }
+      },
+      "most bytes": {
+        "updates": [
+          36161,
+          36660
+        ],
+        "mean_frames": 374.006,
+        "long_updates": 24,
+        "feature_mb_per_update": 386.52700262400003,
+        "bf16": {
+          "resident_gb": 104.047017984,
+          "read_mb_per_update": 178.432966656,
+          "wait_seconds": 0.8123307414173323,
+          "alone": {
+            "seconds_per_update": 1.3981100051295972,
+            "wait_seconds": 0.813973371738189
+          }
+        },
+        "int8-g32": {
+          "resident_gb": 94.768386048,
+          "read_mb_per_update": 15.805698048,
+          "wait_seconds": 0.0,
+          "alone": {
+            "seconds_per_update": 0.5841366333914082,
+            "wait_seconds": 0.0
+          }
+        }
+      },
+      "usual": {
+        "updates": [
+          35204,
+          35703
+        ],
+        "mean_frames": 354.76,
+        "long_updates": 26,
+        "feature_mb_per_update": 366.638727168,
+        "bf16": {
+          "resident_gb": 89.850249216,
+          "read_mb_per_update": 186.938228736,
+          "wait_seconds": 0.8960620895032043,
+          "alone": {
+            "seconds_per_update": 1.4616403715624215,
+            "wait_seconds": 0.8981922198977333
+          }
+        },
+        "int8-g32": {
+          "resident_gb": 89.684066304,
+          "read_mb_per_update": 15.4086912,
+          "wait_seconds": 0.0,
+          "alone": {
+            "seconds_per_update": 0.5634481516646882,
+            "wait_seconds": 0.0
+          }
+        }
+      }
+    },
+    "visual": {
+      "longest wait, bf16": {
+        "updates": [
+          43186,
+          43685
+        ],
+        "mean_frames": 354.058,
+        "long_updates": 21,
+        "feature_mb_per_update": 365.907935232,
+        "bf16": {
+          "resident_gb": 82.757025792,
+          "read_mb_per_update": 184.675663872,
+          "wait_seconds": 0.08008592480367224,
+          "alone": {
+            "seconds_per_update": 2.2609339620523388,
+            "wait_seconds": 0.0834583781643751
+          }
+        },
+        "int8-g32": {
+          "resident_gb": 81.269056512,
+          "read_mb_per_update": 17.051553792,
+          "wait_seconds": 0.01617284894025215,
+          "alone": {
+            "seconds_per_update": 2.1947253284219745,
+            "wait_seconds": 0.01724974453401078
+          }
+        }
+      },
+      "most read, int8-g32": {
+        "updates": [
+          40714,
+          41213
+        ],
+        "mean_frames": 354.624,
+        "long_updates": 20,
+        "feature_mb_per_update": 366.49009151999996,
+        "bf16": {
+          "resident_gb": 87.04475136,
+          "read_mb_per_update": 175.790555136,
+          "wait_seconds": 0.029194069229745764,
+          "alone": {
+            "seconds_per_update": 2.3344437635555817,
+            "wait_seconds": 0.042082485613330514
+          }
+        },
+        "int8-g32": {
+          "resident_gb": 80.62967808,
+          "read_mb_per_update": 18.470688768,
+          "wait_seconds": 0.017331319711767264,
+          "alone": {
+            "seconds_per_update": 2.311205447841516,
+            "wait_seconds": 0.018844169899264806
+          }
+        }
+      },
+      "most bytes": {
+        "updates": [
+          42589,
+          43088
+        ],
+        "mean_frames": 370.902,
+        "long_updates": 26,
+        "feature_mb_per_update": 383.298306048,
+        "bf16": {
+          "resident_gb": 100.73161728,
+          "read_mb_per_update": 181.835071488,
+          "wait_seconds": 0.01984712205645701,
+          "alone": {
+            "seconds_per_update": 2.593436763533135,
+            "wait_seconds": 0.03626686972272479
+          }
+        },
+        "int8-g32": {
+          "resident_gb": 94.732194816,
+          "read_mb_per_update": 14.162835456,
+          "wait_seconds": 0.01984712205645701,
+          "alone": {
+            "seconds_per_update": 2.5779434672574757,
+            "wait_seconds": 0.020773573447065905
+          }
+        }
+      },
+      "usual": {
+        "updates": [
+          40120,
+          40619
+        ],
+        "mean_frames": 355.116,
+        "long_updates": 19,
+        "feature_mb_per_update": 366.99792998400005,
+        "bf16": {
+          "resident_gb": 89.854377984,
+          "read_mb_per_update": 187.289174016,
+          "wait_seconds": 0.035575891634569985,
+          "alone": {
+            "seconds_per_update": 2.4333663089615087,
+            "wait_seconds": 0.03920086320612258
+          }
+        },
+        "int8-g32": {
+          "resident_gb": 89.753158656,
+          "read_mb_per_update": 15.461332992,
+          "wait_seconds": 0.018380281367341184,
+          "alone": {
+            "seconds_per_update": 2.4134041521155094,
+            "wait_seconds": 0.019238706360122967
+          }
+        }
+      }
+    }
+  }
+}
