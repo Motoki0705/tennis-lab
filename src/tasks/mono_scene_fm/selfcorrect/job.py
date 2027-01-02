@@ -623,6 +623,7 @@ def training(
     name, cfgs, scope = study.name, study.cfgs(), study.scopes()[0]
     cfg = leading(cfgs)
     for each in cfgs:
+        each.require_decided()
         print(f"{each.name}: {each.total} updates", flush=True)  # else nothing is read
     device, start, ends = gpu_device(), time.monotonic(), job_end()
     disk = SharedDisk()

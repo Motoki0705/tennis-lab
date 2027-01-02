@@ -7,7 +7,10 @@ import torch
 
 from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.rollout import objective, terms
+from src.tasks.mono_scene_fm.rollout.calibration import Calibration
+from src.tasks.mono_scene_fm.rollout.gradients import LOOKS, at_the_start, measure
 from src.tasks.mono_scene_fm.rollout.timing import CASES
+from src.tasks.mono_scene_fm.rollout.weights import settings, weights
 from src.tasks.mono_scene_fm.selfcorrect.objective import noise
 from src.tasks.mono_scene_fm.training.saving import LOG
 from src.utils.io import read_jsonl
@@ -15,12 +18,20 @@ from tests.support.tasks.mono_scene_fm.rollout import (
     MarkedRenderer,
     decided,
     draw,
+    film,
     lively,
     one_update,
     small_run,
+    tables,
     tiny,
 )
-from tests.support.tasks.mono_scene_fm.selfcorrect import CPU, gradients
+from tests.support.tasks.mono_scene_fm.selfcorrect import (
+    CPU,
+    Sticks,
+    example,
+    gradients,
+    statistics_of,
+)
 
 pytestmark = [
     pytest.mark.cuda,
@@ -106,3 +117,25 @@ def test_a_restart_goes_on_like_the_run(tmp_path):
         for key in ("step", "name", "flipped", "draws", "calls", "learning_rate"):
             assert a[key] == b[key]
         assert b["train"]["total"] == pytest.approx(a["train"]["total"], rel=SAME)
+
+
+def test_the_measurement_behind_the_weights_of_the_losses():
+    """As after the pilot, in the short numbers of the training."""
+    view, fk, cfg = example(40), Sticks().to(GPU), tiny()
+    stats, network = statistics_of(view).to(GPU), lively(cfg).to(GPU)
+    found = {}
+    for name in ("run", "drawn"):
+        look, known = LOOKS[name], Calibration(cfg.log_variance)
+        frames = film(view.frames).to(GPU) if look.drawn else None
+        found[name] = measure(
+            *(network, fk, stats, [(view, frames)], tables(), look),
+            *(MarkedRenderer(), lambda row: None, known),
+        )
+        report = known.report()
+        assert {(r["part"], r["kind"]) for r in report} == {
+            (part, kind) for part in ("ball", "joints") for kind in ("image", "depth")
+        }
+        assert all(r["error"] > 0 and r["predicted"] > 0 for r in report)
+    start = at_the_start(cfg, fk, stats, [view], tables(), GPU)
+    chosen = settings(weights(found["run"], start))
+    assert 0 < chosen["nll_weight"] < 10

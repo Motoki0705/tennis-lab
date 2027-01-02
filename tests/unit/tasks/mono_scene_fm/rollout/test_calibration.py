@@ -86,3 +86,7 @@ def test_the_errors_are_those_of_the_likelihood():
             steps = ("basic", "rollout_1", "rollout_2")
             points = sum(found[part, kind, x]["points"] for x in steps)
             assert found[part, kind, "all"]["points"] == points
+            alone = {r["step"]: r for r in found[part, kind, "all"]["steps"]}
+            assert alone.keys() == {9, 13, 14}
+            assert alone[9]["nll"] == found[part, kind, "basic"]["nll"]
+            assert alone[9]["fifths"] == found[part, kind, "basic"]["fifths"]

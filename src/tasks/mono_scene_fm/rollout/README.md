@@ -68,12 +68,21 @@
 | 段 | 中身 | 残る物 |
 |---|---|---|
 | `check` | 計時と、少ない視点での学習・再開の確認 | `timing/`・`check.json`。重みは消す |
-| `pilot [--resume RUN]` | 本学習の序盤だけの短い学習（[e038-pilot.json](../configs/e038-pilot.json)）と、続けて `gradients` | 途中の重みは実行フォルダの `kept/` |
+| `pilot [--resume RUN]` | 本学習の序盤だけの短い学習（[e038-pilot.json](../configs/e038-pilot.json)）と、続けて `gradients` | checkpoint と記録。2,500 更新ごとの重みを `kept/` に |
 | `gradients RUN` | `pilot` の重みで、勾配の比・係数・分散の当たり具合を測る | `gradients/gradients.json` と、例ごとの行 |
-| `train [--resume RUN]` | 本学習 | checkpoint と記録 |
+| `train [--resume RUN]` | 本学習。`undecided` が残っていれば、何も読まずに止まる | checkpoint と記録。20,000・40,000・50,000 更新の重みを `kept/` に |
 
-`pilot` の重みは設定が違うので、本学習はそこから始められない。係数は `gradients.json` の `settings` を人が
-`e038.json` へ写し、`undecided` から名前を消す。自動では入らない。
+- **置き場。** checkpoint と記録は、Drive の `outputs/mono_scene_fm/train/e038-pilot-train/RUN/` と `e038-rollout-train/RUN/` へ送る。
+  そこに残るのは新しい 2 つと最後だけ。節目の重みは、サーバーの実行フォルダ（`runs/RUN/kept/`）だけにあり、
+  `meiji_ia.py fetch RUN kept/step-40000.ckpt --to DIR` で手元へ写す。
+- **再開。** 同じ commit の checkout から `submit.sh submit e038 train --resume RUN`。commit・設定・データのどれかが違えば止まる。
+  節目の重みも、前の実行フォルダから引き継ぐ。
+- **`pilot` の重みは設定が違うので、本学習はそこから始められない。** 係数は、`gradients.json` を見てから次で写す。自動では入らない。
+
+```bash
+python -m src.tasks.mono_scene_fm.rollout.weights gradients.json           # 表を見るだけ
+python -m src.tasks.mono_scene_fm.rollout.weights gradients.json --write   # e038.json に書き、undecided を空にする
+```
 
 ## 評価
 

@@ -5,6 +5,7 @@ from functools import partial
 from pathlib import Path
 
 import pytest
+import torch
 
 from src.tasks.mono_scene_fm.allmatch import job as check
 from src.tasks.mono_scene_fm.allmatch import placement
@@ -15,6 +16,7 @@ from src.tasks.mono_scene_fm.rollout.foot_teacher import VERSION
 from src.tasks.mono_scene_fm.rollout.tables import Tables
 from src.tasks.mono_scene_fm.selfcorrect.run import read as reading
 from src.tasks.mono_scene_fm.training import pinned
+from src.tasks.mono_scene_fm.training.saving import LAST
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.io import save_json
 from tests.integration.tasks.mono_scene_fm import test_allmatch_training as small
@@ -29,7 +31,7 @@ from tests.integration.tasks.mono_scene_fm.selfcorrect.test_job import (
     read,
     world,
 )
-from tests.support.tasks.mono_scene_fm.rollout import StickSoles, tiny
+from tests.support.tasks.mono_scene_fm.rollout import StickSoles, decided, tiny
 from tests.support.tasks.mono_scene_fm.selfcorrect import CPU
 
 __all__ = ["host", "world"]  # the fixtures
@@ -147,8 +149,8 @@ def test_the_pilot_gives_the_weights_and_keeps_its_own_to_itself(server, monkeyp
     assert report["source_run"] == RUN
     measured = [(m["look"], m["step"]) for m in report["measured"]]
     assert measured == [
-        *(("settled", 5), ("settled", 10)),
         *(("run", 20), ("settled", 20), ("basic", 20), ("drawn", 20)),
+        *(("settled", 5), ("settled", 10)),
     ]
     for look, step in measured:
         rows = lines(output / f"gradients/{look}-{step}.jsonl")
@@ -157,7 +159,6 @@ def test_the_pilot_gives_the_weights_and_keeps_its_own_to_itself(server, monkeyp
         )
     assert {m["averaged_weights"] for m in report["measured"]} == {"ema 0.999"}
     last = lines(output / "gradients/run-20.jsonl")
-    assert report["settings"].keys() == set(cfg.undecided) or not cfg.undecided
     assert report["settings"]["nll_weight"] == report["weights"]["nll"]["weight"] > 0
     assert report["weights"]["nll"]["draws"] == len(last) == 2 * cfg.draws
     assert {v["name"] for v in report["views"]} == {r["name"] for r in last}
@@ -197,9 +198,43 @@ def test_a_pilot_that_goes_on_has_the_checkpoints_of_its_first_part(
     monkeypatch.setattr(job.job, "training", lambda *a: asked.append(a[1:3]))
     monkeypatch.setattr(job, "measured", lambda *a: asked.append(a))
     job.pilot(output, RUN)
-    (trained, resumed), measured = asked
-    assert (trained.name, resumed) == (PILOT, RUN)
+    (training, resumed), measured = asked
+    assert (training.name, resumed) == (PILOT, RUN)
     assert measured == (output, output.parent.name)
     assert [
         study.kept_file(output.parent, step).read_text() for step in (2500, 5000)
     ] == ["2500", "5000"]
+
+
+def test_the_run_goes_on_from_the_files_of_another_job(server, monkeypatch):
+    """Its rollouts begin to rise at update 10, and it draws from 21 on. There it stops."""
+    cfg = decided(server.cfg).model_copy(
+        update=dict(
+            events=server.cfg.events,
+            feet=server.cfg.feet,
+            updates=30,
+            rollout_rise=(10, 20),
+            visual_after=20,
+        )
+    )
+    monkeypatch.setattr(study, "load", lambda name=NAME: cfg)
+    whole = server.begin(RUN, "train")
+    last = torch.load(whole / LAST, weights_only=True)
+    steps = (10, 20, 30)
+    assert all(study.kept_file(whole.parent, step).is_file() for step in steps)
+    earlier.stopped_at(20, whole)
+    study.kept_file(whole.parent, 30).unlink()
+    other = server.begin("20270102T010203Z-ab12", "train", "--resume", RUN)
+    earlier.assert_same(torch.load(other / LAST, weights_only=True), last)
+    assert all(study.kept_file(other.parent, step).is_file() for step in steps)
+    summary = read(other / "summary.json")
+    assert summary["experiment"] == NAME and summary["source_run"] == RUN
+
+
+def test_the_run_waits_for_its_weights(server, monkeypatch):
+    still_open = server.cfg.model_copy(update=dict(undecided=("nll_weight",)))
+    monkeypatch.setattr(study, "load", lambda name=NAME: still_open)
+    # Before it reads anything of the grids, which takes an hour on the server.
+    monkeypatch.setattr(job.job, "open_grids", lambda *_: pytest.fail("read"))
+    with pytest.raises(ValueError, match="not decided: nll_weight"):
+        server.begin(RUN, "train")

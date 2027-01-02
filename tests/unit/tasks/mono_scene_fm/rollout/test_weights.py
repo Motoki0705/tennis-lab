@@ -1,15 +1,21 @@
 """From measured gradients to the weights of the losses of E038."""
 
+import json
+
 import pytest
 
-from src.tasks.mono_scene_fm.rollout.config import load
+from src.tasks.mono_scene_fm.rollout import weights as rule
+from src.tasks.mono_scene_fm.rollout.config import NAME, PATHS, PILOT, load
+from src.tasks.mono_scene_fm.rollout.study import kept_steps
 from src.tasks.mono_scene_fm.rollout.weights import (
     GROUPS,
     LIMITS,
+    as_text,
     by_loss,
     settings,
     weights,
 )
+from src.utils.io import load_json, save_json
 
 NAMES = [name for group in GROUPS for name in group]
 
@@ -58,15 +64,77 @@ def test_no_weight_is_above_its_limit():
     assert weights(rows, dict(nll=1.0))["player_slide"]["weight"] == 1.0
 
 
-def test_the_settings_are_those_that_are_not_decided_yet():
-    found = {name: dict(weight=0.5) for name in ("nll", *NAMES)}
-    found["tte"] = dict(weight=0.25)
-    named = settings(found)
+@pytest.fixture
+def files(tmp_path, monkeypatch):
+    """The settings with open weights, and a measurement with them."""
+    for name, path in dict(PATHS).items():
+        config = load_json(path)
+        if name == NAME:
+            config["undecided"] = list(settings(dict.fromkeys(("nll", *NAMES), ONE)))
+        (tmp_path / path.name).write_text(as_text(config))
+        monkeypatch.setitem(PATHS, name, tmp_path / path.name)
+    rows = [row(**dict.fromkeys((*NAMES, "nll"), 1.0)) for _ in range(20)]
+    found = weights(rows, dict.fromkeys((*NAMES, "nll"), 1.0))
+    found["tte"]["weight"] = 0.02
+    report = dict(config=load(PILOT).record(), weights=found, settings=settings(found))
+    save_json(report, tmp_path / "gradients.json")
+    return tmp_path
+
+
+ONE = dict(weight=1.0)
+
+
+def test_the_run_gets_the_weights_and_may_begin(files, monkeypatch, capsys):
+    path, arguments = PATHS[NAME], ["weights", str(files / "gradients.json")]
+    before, text = load().record(), path.read_text()
+    monkeypatch.setattr("sys.argv", arguments)
+    rule.main()
+    assert path.read_text() == text
+    assert "| nll | 0.05 | 20/20 | 1 | 1 | 目標 | 0.05 |" in capsys.readouterr().out
+    monkeypatch.setattr("sys.argv", [*arguments, "--write"])
+    rule.main()
     cfg = load()
-    assert named.keys() == set(cfg.undecided)
-    assert named["player_weights"].keys() == cfg.player_weights.model_dump().keys()
+    cfg.require_decided()
+    assert cfg.nll_weight == 0.05 and cfg.events.event_weight == 0.04
     # It counts within the loss of the contacts.
-    assert named["events.tte_weight"] == 0.5 and named["events.event_weight"] == 0.5
+    assert cfg.events.tte_weight == 0.5
+    assert cfg.feet.state_weight == cfg.physics.dynamics_weight == 0.04
+    assert set(cfg.player_weights.model_dump().values()) == {0.04}
+    # Nothing else has changed, and the file is as people write it.
+    after = cfg.record()
+    for record in (before, after):
+        del record["undecided"], record["nll_weight"], record["player_weights"]
+        for part in ("events", "physics", "feet"):
+            record[part] = {
+                k: v for k, v in record[part].items() if not k.endswith("_weight")
+            }
+    assert before == after
+    assert "\n  \"rollout_rise\": [20000, 40000],\n" in path.read_text()
+    # A second time there is nothing left to decide.
+    with pytest.raises(ValueError, match="other settings"):
+        rule.main()
+
+
+def test_weights_of_another_measurement_are_refused(files, monkeypatch):
+    path = files / "gradients.json"
+    report = json.loads(path.read_text())
+    monkeypatch.setattr("sys.argv", ["weights", str(path), "--write"])
+    text = PATHS[NAME].read_text()
+    for harm in (
+        dict(config=report["config"] | dict(seed=1)),
+        dict(settings=report["settings"] | dict(nll_weight=None)),
+        dict(settings={"nll_weight": 1.0}),
+    ):
+        save_json(report | harm, path)
+        with pytest.raises(ValueError):
+            rule.main()
+        assert PATHS[NAME].read_text() == text
+
+
+def test_which_checkpoints_stay():
+    """Of the run those where its draws begin to change, and the last one."""
+    assert kept_steps(load().record()) == [20_000, 40_000, 50_000]
+    assert kept_steps(load(PILOT).record()) == [2500, 5000, 7500, 10_000]
 
 
 def test_measurements_are_compared_where_a_loss_is_active():

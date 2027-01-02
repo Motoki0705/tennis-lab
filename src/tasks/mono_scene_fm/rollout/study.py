@@ -39,8 +39,25 @@ KEPT = "kept"  # the directory beside the outputs of a run
 
 
 def kept_file(run: Path, step: int) -> Path:
-    """Of the pilot in the directory ``run``, after so many updates."""
+    """Of the run in the directory ``run``, after so many updates."""
     return run / KEPT / f"step-{step}.ckpt"
+
+
+def kept_steps(cfg: Row) -> list[int]:
+    """The checkpoints that stay: all of the pilot, and of the run those where its draws
+    begin to change, and its last one."""
+    saved = range(cfg["checkpoint_every"], cfg["updates"] + 1, cfg["checkpoint_every"])
+    if cfg["name"] == PILOT:
+        return list(saved)
+    wanted = {*cfg["rollout_rise"], cfg["visual_after"], cfg["updates"]}
+    return [step for step in saved if step in wanted]
+
+
+def carry(before: Path, run: Path) -> None:
+    """To the run that goes on from the run ``before``."""
+    (run / KEPT).mkdir()
+    for path in (before / KEPT).glob("*"):
+        os.link(path, run / KEPT / path.name)
 
 
 def trial() -> Config:
@@ -60,11 +77,14 @@ def trial() -> Config:
 
 
 class Keeping(Saver):
-    """Every checkpoint stays on the server, also after the next ones have replaced it."""
+    """Those of ``kept_steps`` stay on the server, also after the next ones have replaced
+    them in the outputs and on Drive."""
 
     def _write(self, states: Sequence[Row], *, last: bool) -> list[Path]:
         written: list[Path] = super()._write(states, last=last)
         (state,) = states
+        if state["step"] not in kept_steps(state["config"]):
+            return written
         kept = kept_file(self.store.local_root.parent, state["step"])
         kept.parent.mkdir(exist_ok=True)
         kept.unlink(missing_ok=True)  # a restart may make an update once more
@@ -81,9 +101,9 @@ class Study(study.Study):
         if name not in (*PATHS, TRIAL):
             raise ValueError(f"Expected a training of {NAME}, not {name}")
         super().__init__(name)
-        if name == PILOT:
+        if name != TRIAL:
             (cfg,) = self.cfgs()
-            self.saving, self.kept = Keeping, cfg.total // cfg.checkpoint_every
+            self.saving, self.kept = Keeping, len(kept_steps(cfg.record()))
 
     def scopes(self) -> list[Scope[Config]]:
         if self.name == TRIAL:
