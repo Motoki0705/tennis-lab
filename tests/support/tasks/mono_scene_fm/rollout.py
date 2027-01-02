@@ -73,7 +73,7 @@ def decided(cfg: Config, table_sha256: str = "0" * 64) -> Config:
     """As if the values had been chosen, so that a training may begin."""
     events = cfg.events.model_copy(update=dict(table_sha256=table_sha256))
     feet = cfg.feet.model_copy(update=dict(table_sha256=table_sha256))
-    return cfg.model_copy(update=dict(undecided={}, events=events, feet=feet))
+    return cfg.model_copy(update=dict(undecided=(), events=events, feet=feet))
 
 
 def lively(cfg: Config | None = None, seed: int = 3) -> SceneNetwork:

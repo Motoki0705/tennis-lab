@@ -77,12 +77,11 @@ def test_no_training_begins_with_open_values(tmp_path):
     for name in (
         *("nll_weight", "events.event_weight", "physics.floor_weight"),
         *("feet.state_weight", "player_weights", "events.reach_weight"),
-        "feet.table_sha256",
     ):
-        assert any(name in names for names in cfg.undecided.values())
+        assert name in cfg.undecided
     parts = Parts(Sticks(), None, lambda rows: None, lambda x: x)
     root = tmp_path / "run"
-    with pytest.raises(ValueError, match="no table of the feet has been chosen"):
+    with pytest.raises(ValueError, match="cannot train, not decided: nll_weight"):
         train(
             [Condition(cfg, parts, learner=Learner)],
             Dataset([], [], {}),
@@ -92,18 +91,14 @@ def test_no_training_begins_with_open_values(tmp_path):
         )
     assert not root.exists()
     decided(tiny()).require_decided()
-    still_open = decided(tiny()).model_copy(update=dict(undecided=cfg.undecided))
-    with pytest.raises(ValueError, match="cannot train, not decided: weights_of"):
-        still_open.require_decided()
 
 
 @pytest.mark.parametrize(
     "changes, message",
     [
-        (dict(undecided={"weights_of_losses": ("nll_wait",)}), "setting: nll_wait"),
-        (dict(undecided={"weights_of_losses": ("events.x",)}), "events.x"),
-        (dict(undecided={"weights_of_losses": ("visual", "visual")}), "twice"),
-        (dict(undecided={"6_more": ("visual",)}), "undecided"),
+        (dict(undecided=("nll_wait",)), "setting: nll_wait"),
+        (dict(undecided=("events.x",)), "events.x"),
+        (dict(undecided=("visual", "visual")), "twice"),
         (dict(heads=8), "Expected 12 heads"),
         (dict(rollout_rise=(8, 8)), "begin and stay"),
         (dict(visual_after=20), "drawings at some time after it"),

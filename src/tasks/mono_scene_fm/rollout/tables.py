@@ -8,8 +8,6 @@ from typing import NamedTuple
 
 from torch import nn
 
-from src.tennis_scene.analytics.ingest.input_files import file_sha256
-
 from ..features.inputs import Row
 from ..models.feedback import LimbFK
 from ..selfcorrect.contacts import EventTable
@@ -47,11 +45,9 @@ def open_tables(
     checkpoints: Path,
     fk: LimbFK,
 ) -> Tables:
-    """``fk`` is on the device of the run. While no table of the feet has been chosen, any
-    may be measured with. Its SHA-256 is that of ``Tables.feet``, and nothing trains."""
-    digest = cfg.feet.table_sha256 or str(file_sha256(feet))
+    """Of the versions that the settings name. ``fk`` is on the device of the run."""
     return Tables(
         EventTable(contacts, cfg.contacts_sha256, inputs_sha256),
-        FootTable(feet, digest, inputs_sha256),
+        FootTable(feet, cfg.feet.table_sha256, inputs_sha256),
         Soles(checkpoints, fk).to(next(fk.buffers()).device),
     )

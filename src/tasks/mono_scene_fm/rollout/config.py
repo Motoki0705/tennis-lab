@@ -28,13 +28,12 @@ from .rope import BOUND
 
 NAME = "e038-rollout"
 PATH = CONFIGS / "e038.json"
-Question = Literal["weights_of_losses", "states_of_the_feet"]
 
 
 class FootSettings(Strict):
     """Of the head that says how each foot stands."""
 
-    table_sha256: str | None  # of ``foot_teacher.VERSION``
+    table_sha256: str  # of ``foot_teacher.VERSION``
     state_weight: NonNegativeFloat
 
 
@@ -50,8 +49,7 @@ class PlayerWeights(Strict):
 
 class Config(Common):
     name: Literal["e038-rollout"]
-    # Dotted names of what is in ``record`` and not chosen, by what is still asked.
-    undecided: dict[Question, tuple[str, ...]]
+    undecided: tuple[str, ...]  # dotted names of what is in ``record`` and not chosen
     events: ContactSettings
     physics: PhysicsSettings
     feet: FootSettings
@@ -90,14 +88,13 @@ class Config(Common):
 
     def model_post_init(self, context: object) -> None:
         super().model_post_init(context)
-        names = [name for found in self.undecided.values() for name in found]
-        for name in names:
+        for name in self.undecided:
             part: Any = self.record()
             for key in name.split("."):
                 if not isinstance(part, dict) or key not in part:
                     raise ValueError(f"Undecided, but no setting: {name}")
                 part = part[key]
-        if len(set(names)) != len(names):
+        if len(set(self.undecided)) != len(self.undecided):
             raise ValueError("Undecided twice")
         if self.heads != 2 * BOUND or (self.width // self.heads) % 8:
             raise ValueError(f"Expected {2 * BOUND} heads of a multiple of 8")
@@ -130,10 +127,8 @@ class Config(Common):
 
     def require_decided(self) -> None:
         super().require_decided()
-        if self.feet.table_sha256 is None:
-            raise ValueError(f"{self.name}: no table of the feet has been chosen")
         if self.undecided:
-            found = "; ".join(f"{q}: {', '.join(n)}" for q, n in self.undecided.items())
+            found = ", ".join(self.undecided)
             raise ValueError(f"{self.name} cannot train, not decided: {found}")
 
 

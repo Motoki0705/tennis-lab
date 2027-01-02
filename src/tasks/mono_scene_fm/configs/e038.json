@@ -1,22 +1,19 @@
 {
   "name": "e038-rollout",
-  "undecided": {
-    "weights_of_losses": [
-      "nll_weight",
-      "events.event_weight",
-      "events.tte_weight",
-      "events.hitter_weight",
-      "events.reach_weight",
-      "physics.velocity_weight",
-      "physics.dynamics_weight",
-      "physics.bounce_weight",
-      "physics.contact_weight",
-      "physics.floor_weight",
-      "feet.state_weight",
-      "player_weights"
-    ],
-    "states_of_the_feet": ["feet.table_sha256"]
-  },
+  "undecided": [
+    "nll_weight",
+    "events.event_weight",
+    "events.tte_weight",
+    "events.hitter_weight",
+    "events.reach_weight",
+    "physics.velocity_weight",
+    "physics.dynamics_weight",
+    "physics.bounce_weight",
+    "physics.contact_weight",
+    "physics.floor_weight",
+    "feet.state_weight",
+    "player_weights"
+  ],
   "seed": 42,
   "draws_of": "e038-rollout",
   "features": {
@@ -98,7 +95,7 @@
     "floor_weight": 10.0
   },
   "feet": {
-    "table_sha256": null,
+    "table_sha256": "5ca5f26e94c19c530634f16cec1aa2e757aa9220e18463184554348496e304f2",
     "state_weight": 0.01
   },
   "players": {
