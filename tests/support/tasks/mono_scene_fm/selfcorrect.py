@@ -7,6 +7,7 @@ from collections.abc import Sequence
 import numpy as np
 import torch
 from torch import Tensor
+from torch.utils._python_dispatch import _disable_current_modes
 
 from src.tasks.mono_scene_fm.evaluation.body import Motion
 from src.tasks.mono_scene_fm.models.feedback import LimbFK
@@ -109,8 +110,9 @@ def teacher(frames: int, slots: PlayerSlots, seed: int = 0) -> dict[str, np.ndar
         player_kp_3d=np.zeros((frames, 4, 17, 3)),
     )
     found = {k: np.asarray(v, np.float32) for k, v in labels.items()}
-    body = joints(Sticks(), Scene(*(x[None] for x in Scene.from_arrays(found))))[0]
-    found["player_kp_3d"][:, :, 9:11] = body[:, :, 20:22].numpy()
+    with _disable_current_modes():  # with values on a pretended GPU, too
+        body = joints(Sticks(), Scene(*(x[None] for x in Scene.from_arrays(found))))
+        found["player_kp_3d"][:, :, 9:11] = body[0, :, :, 20:22].numpy()
     return found | dict(player_kp_3d_vis=found["player_kp_3d_vis"] > 0)
 
 

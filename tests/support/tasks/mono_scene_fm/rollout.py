@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Generator, Iterable, Iterator, Sequence
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -91,9 +92,11 @@ class StickSoles(nn.Module):
     """Between two joints of each leg of ``Sticks``."""
 
     def forward(self, scene: Scene) -> Tensor:
-        body = joints(Sticks(), Scene(*(x[None] for x in scene)))[0]
+        device = scene.ball.device
+        body = joints(Sticks().to(device), Scene(*(x[None] for x in scene)))[0]
         heel, toe = body[:, :, [7, 8], None], body[:, :, [10, 11], None]
-        found: Tensor = heel + torch.linspace(0, 1, K)[:, None] * (toe - heel)
+        along = torch.linspace(0, 1, K, device=device)[:, None]
+        found: Tensor = heel + along * (toe - heel)
         return found
 
 
@@ -140,7 +143,9 @@ class MarkedRenderer(Renderer):
         assert marks is not None
         marks.check(scene.ball, scene.pelvis.shape[1])
         self.marks.append(marks)
-        return super().__call__(scene, camera, frames, slots)
+        scene, camera = (type(x)(*(v.cpu() for v in x)) for x in (scene, camera))
+        found = super().__call__(scene, camera, frames.cpu(), slots)
+        return found.to(frames.device)
 
 
 def one_update(
@@ -151,18 +156,19 @@ def one_update(
     key: str | None = None,
     seed: int = 0,
     redraw: MarkedRenderer | None = None,
+    device: torch.device = CPU,
     **changes: Any,
 ) -> Losses:
     view = view or example(7)
     return losses(
         network,
-        Sticks(),
+        Sticks().to(device),
         view,
-        statistics_of(view),
+        statistics_of(view).to(device),
         draws,
-        torch.Generator(CPU).manual_seed(seed),
+        torch.Generator(device).manual_seed(seed),
         redraw or MarkedRenderer(),
-        film(view.frames),
+        film(view.frames).to(device),
         tables(),
         key=key,
         **changes,
@@ -184,12 +190,12 @@ def views(
 class Film:
     """The frames of the views, and nothing to read them from."""
 
-    def __init__(self, rows: Sequence[dict[str, Any]]):
-        self.lengths = [r["times"] for r in rows]
+    def __init__(self, rows: Sequence[dict[str, Any]], device: torch.device = CPU):
+        self.lengths, self.device = [r["times"] for r in rows], device
         self.totals: dict[str, float] = {}
 
     def __call__(self, order: Iterator[Step], /) -> Generator[Tensor]:
-        return (film(self.lengths[step.view]) for step in order)
+        return (film(self.lengths[step.view]).to(self.device) for step in order)
 
 
 def small_run(
@@ -198,6 +204,7 @@ def small_run(
     renderer: MarkedRenderer,
     *,
     resume: Path | None = None,
+    device: torch.device = CPU,
 ) -> dict[str, Any]:
     """A whole training of ``cfg`` on two views and their mirror images."""
     data = Dataset(
@@ -211,9 +218,10 @@ def small_run(
     def encoded(x: Tensor) -> Tensor:
         raise AssertionError("encoded")
 
-    parts = Parts(Sticks(), renderer, Film, encoded, tables())
+    opened = partial(Film, device=device)
+    parts = Parts(Sticks().to(device), renderer, opened, encoded, tables())
     condition = Condition(cfg, parts, resume=resume, learner=Learner)
-    (result,) = train([condition], data, LocalArtifactStore(root), "0" * 40, CPU)
+    (result,) = train([condition], data, LocalArtifactStore(root), "0" * 40, device)
     return result
 
 

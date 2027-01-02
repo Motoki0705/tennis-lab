@@ -8,7 +8,6 @@ import torch
 from src.tasks.mono_scene_fm.rollout import timing
 from src.tasks.mono_scene_fm.rollout.timing import CASES, PARTS, WAYS, time_updates
 from src.tasks.mono_scene_fm.selfcorrect.objective import RECOMPUTE_FROM
-from src.tasks.mono_scene_fm.selfcorrect.timing import RandomGrids
 from tests.support.tasks.mono_scene_fm.rollout import (
     MarkedRenderer,
     draw,
@@ -141,7 +140,7 @@ def test_what_does_not_fit_is_a_result(monkeypatch):
         Sticks(),
         statistics_of(view),
         tables(),
-        RandomGrids(cfg, 5, CPU),
+        timing.Random(cfg, 5, CPU),
         CPU,
         rows.append,
     )

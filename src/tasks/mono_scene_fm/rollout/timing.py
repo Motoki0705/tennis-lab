@@ -16,6 +16,7 @@ values, so each of them can take the place of the other without another training
 from __future__ import annotations
 
 import argparse
+import functools
 import gc
 import json
 import time
@@ -26,7 +27,7 @@ from itertools import islice
 from pathlib import Path
 from statistics import fmean, median
 from types import MethodType
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 import torch
@@ -54,7 +55,7 @@ from ..training.data import Example, statistics
 from .config import Config, little, load
 from .gradients import pulls
 from .network import Block, SceneNetwork
-from .objective import losses
+from .objective import Redraw, losses
 from .rope import BOUND, GridAttention, Keys, Look
 from .sampler import sample
 from .schedule import Draw, Kind, of_update, scored
@@ -226,6 +227,34 @@ def work(cfg: Config, frames: float, plan: Sequence[Draw]) -> list[float]:
     ]
 
 
+class Supply(Protocol):
+    """Where a trial gets what is not in the labels of a view, and what draws into it."""
+
+    redraw: Redraw
+
+    def of(self, example: Example) -> Example:
+        """With its features on the device."""
+
+    def frames(self, example: Example) -> Tensor:
+        """Of its video, asked for if an estimate is drawn."""
+
+
+class Random:
+    """Features and drawings of the right size, and no frames."""
+
+    def __init__(self, cfg: Config, frames: int, device: torch.device):
+        self.grids = RandomGrids(cfg, frames, device)
+        self.redraw = self.grids
+
+    def of(self, example: Example) -> Example:
+        found: Example = self.grids.of(example)
+        return found
+
+    def frames(self, example: Example) -> Tensor:
+        found: Tensor = self.grids.nothing
+        return found
+
+
 class Trial:
     """A throwaway network that updates as in the run, in the part of it with drawings."""
 
@@ -235,19 +264,19 @@ class Trial:
         fk: LimbFK,
         stats: Statistics,
         tables: Tables,
-        grids: RandomGrids,
+        supply: Supply,
         device: torch.device,
         save: Callable[[Row], None],
     ):
         torch.manual_seed(cfg.seed)
-        self.cfg, self.grids, self.device, self.save = cfg, grids, device, save
+        self.cfg, self.supply, self.device, self.save = cfg, supply, device, save
         self.network = SceneNetwork(cfg).to(device)
         self.updater = Updater(
             self.network,
             fk,
             stats.to(device),
             torch.Generator(device=device).manual_seed(cfg.seed),
-            grids,
+            supply.redraw,
             tables,
             cfg.visual_after,
         )
@@ -268,8 +297,8 @@ class Trial:
         clock = Clock(self.device, PARTS)
         try:
             found = self.updater.step(
-                self.grids.of(example),
-                lambda: self.grids.nothing,
+                self.supply.of(example),
+                lambda: self.supply.frames(example),
                 plan=plan,
                 mark=clock,
             )
@@ -308,17 +337,17 @@ def pulls_of(
     measurement works, what it takes, and no weight of a loss.
     """
     cfg = trial.cfg
-    example = trial.grids.of(example)
+    supply = trial.supply
     start = time.monotonic()
     found = losses(
         trial.network,
         fk,
-        example,
+        supply.of(example),
         trial.updater.stats,
         plan_of(cfg, case, 1),
         torch.Generator(device=trial.device).manual_seed(cfg.seed),
-        trial.grids,
-        trial.grids.nothing,
+        supply.redraw,
+        supply.frames(example) if CASES[case][-1] else None,
         tables,
         key=None,
         recompute_from=0,
@@ -372,7 +401,7 @@ def time_sampler(
     """Sixteen steps, twice for each view and set of drawings. The second one counts."""
     device, cuda = trial.device, trial.device.type == "cuda"
     for view in views:
-        clip = clip_of(trial.grids.of(view), stats, device)
+        clip = clip_of(trial.supply.of(view), stats, device)
         for drawing in DRAWINGS:
             taken = []
             for _ in range(2):
@@ -388,8 +417,8 @@ def time_sampler(
                     0,
                     drawing=drawing,
                     starts=(),
-                    redraw=trial.grids,
-                    film=lambda: trial.grids.nothing,
+                    redraw=trial.supply.redraw,
+                    film=functools.partial(trial.supply.frames, view),
                 )
                 taken.append(time.monotonic() - start)
             yield dict(
@@ -420,8 +449,9 @@ def time_updates(
     # 1,140 times with four players take more than the longest view, 1,178 with two.
     largest = max(views, key=lambda e: e.frames * (1 + players_of(e)))
     lengths = [e.frames for e in views]
-    grids = RandomGrids(cfg, max(lengths), device)
-    trial = Trial(cfg, fk, stats, tables, grids, device, save)
+    trial = Trial(
+        cfg, fk, stats, tables, Random(cfg, max(lengths), device), device, save
+    )
     plans: list[Sequence[Draw]] = []
 
     def update(view: Example, plan: Sequence[Draw], way: str, **about: Any) -> None:
