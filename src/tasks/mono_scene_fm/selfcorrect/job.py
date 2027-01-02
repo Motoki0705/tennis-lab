@@ -66,7 +66,7 @@ from ..redraw.body import Bodies
 from ..redraw.film import VERSION as FRAMES
 from ..redraw.film import Film, Frames
 from ..redraw.marks import Marks
-from ..training.data import Dataset, Example
+from ..training.data import Dataset
 from ..training.disk import SharedDisk, digest
 from ..training.ending import RECORD_SECONDS, end_failed, guard, publish
 from ..training.pinned import GB
@@ -88,23 +88,22 @@ from .config import (
     NAME,
     SMOKE,
     TOGETHER,
+    Common,
     Config,
     conditions_of,
+    draws_estimates,
     leading,
 )
-from .contacts import EventTable, all_views
 from .data import Grids
 from .geometry import Camera, PhysicalScene
-from .network import SceneNetwork
 from .objective import Redraw
-from .order import Step, steps
+from .order import Step
 from .packed import open_grids
 from .pictures import draw_again, to_look_at
 from .reading import measure
 from .run import (
     WAITS,
     Condition,
-    Learner,
     Parts,
     finished,
     monitor,
@@ -113,8 +112,7 @@ from .run import (
     train,
     updates,
 )
-from .schedule import Draw
-from .scope import BUFFERS, Scope, compared, largest, scope_of
+from .scope import BUFFERS, Scope, compared, scope_of
 from .score import (
     CAUSES,
     EVERY,
@@ -127,8 +125,8 @@ from .score import (
 )
 from .some import planned as some_views
 from .stored import LIMIT, compare
+from .study import Study
 from .supply import OpenFilm
-from .timing import USUAL, WORST, plan_of, players_of, work
 
 # The largest update, with the encoder, the body, the frames and two grids beside it, and
 # the weights, averages and optimizer state of another condition (2.3 GB).
@@ -159,29 +157,16 @@ DRAWN = (
 )
 
 
-def trained_in(name: str) -> str:
-    """The directory of the outputs of such trainings, see ``submit.sh``."""
-    return "e035-train" if name in (NAME, SMOKE) else f"{name}-train"
-
-
-def places(training: str) -> dict[str, str]:
-    """Where the outputs of a training have the files of each of its conditions."""
-    return {
-        name: name if training in TOGETHER else "" for name in conditions_of(training)
-    }
-
-
-def configured(training: str) -> list[Config]:
-    """The settings of its conditions. The first one leads, see ``config.leading``."""
-    return [scope_of(name).cfg for name in conditions_of(training)]
-
-
-def checkpoint_bytes(cfg: Config) -> int:
-    """At most: the weights, their averages, and two states of an optimizer for each."""
-    with torch.device("meta"):
-        network = SceneNetwork(cfg)
-    size: int = sum(p.numel() * p.element_size() for p in network.parameters())
-    return (1 + len(cfg.ema_decays) + 2) * size
+def checkpoint_bytes(study: Study) -> int:
+    """At most, of all its conditions: the weights, their averages, and two states of an
+    optimizer for each."""
+    size = 0
+    for cfg in study.cfgs():
+        with torch.device("meta"):
+            network = study.network(cfg)
+        own = sum(p.numel() * p.element_size() for p in network.parameters())
+        size += (1 + len(cfg.ema_decays) + 2) * own
+    return size
 
 
 def shared() -> Path:
@@ -267,33 +252,28 @@ def frames_only(device: torch.device) -> Redraw:
     return drawn_by(real.draw)
 
 
-def events_of(cfg: Config, identity: Row) -> EventTable | None:
-    """For the conditions that learn the contacts: the version that their settings name."""
-    if cfg.events is None:
-        return None
-    if cfg.events.table_sha256 is None:
-        raise ValueError(f"{cfg.name}: no table of the contacts has been chosen")
-    path = versions() / "events.json"
-    return EventTable(path, cfg.events.table_sha256, identity["inputs_sha256"])
-
-
 def to_train(
-    training: str, data: Dataset, device: torch.device, resume: Sequence[Path] = ()
+    study: Study, data: Dataset, device: torch.device, resume: Sequence[Path] = ()
 ) -> list[Condition]:
     """The conditions, with the encoder in memory once. ``resume`` has a checkpoint of
     every one of them, or none."""
-    cfgs = configured(training)
-    parts = open_parts(data.identity, device, disk_of(data), leading(cfgs).visual)
+    cfgs = study.cfgs()
+    visual = draws_estimates(leading(cfgs))
+    parts = open_parts(data.identity, device, disk_of(data), visual)
     blind = replace(parts, redraw=nothing_is_drawn, encode=nothing_is_drawn)
     found = []
     for i, cfg in enumerate(cfgs):
-        if (events := events_of(cfg, data.identity)) is not None:
+        targets = study.targets(cfg, data.identity, versions())
+        if targets is not None:
             for part, views in dict(train=data.train, val=data.val).items():
-                counts = all_views(events, views, cfg)
-                print(f"Contacts of {part}: {json.dumps(counts)}", flush=True)
-        own = replace(parts if cfg.visual else blind, events=events)
-        where = places(training)[cfg.name]
-        found.append(Condition(cfg, own, where, resume[i] if resume else None))
+                counts = study.counts(targets, views, cfg)
+                print(f"Targets of {part}: {json.dumps(counts)}", flush=True)
+            targets = study.taught(targets, shared() / "ckpt", parts.fk)
+        own = replace(parts if draws_estimates(cfg) else blind, events=targets)
+        where = study.places()[cfg.name]
+        found.append(
+            Condition(cfg, own, where, resume[i] if resume else None, study.learner)
+        )
     return found
 
 
@@ -304,28 +284,20 @@ def disk_of(data: Dataset) -> SharedDisk:
     return disk
 
 
-def hardest(cfg: Config, views: Sequence[Example]) -> list[Step]:
-    """The largest updates, with all draws redrawn and with a usual mix of them."""
-    found = largest([(e.frames, players_of(e)) for e in views])
-    return [
-        Step(0, view, mirrored, plan_of(cfg, kinds))
-        for view in found
-        for mirrored, kinds in ((False, WORST), (True, USUAL))
-    ]
-
-
 def estimate(
-    cfg: Config,
+    study: Study,
+    cfg: Common,
+    order: Callable[[], Iterable[Step]],
     data: Dataset,
     films: Sequence[int],
     rows: Sequence[Row],
     seconds: float,
 ) -> Row:
-    """Mean seconds of an update of the run, from its first ones.
+    """Mean seconds of an update of the run, from some of them.
 
     These have other lengths and another share of drawings than all updates of the run,
-    which are known. So their seconds are fitted by ``timing.work``, for which every kind
-    of draw and the length count, and the fit is asked for all updates.
+    which are known from its ``order``. So their seconds are fitted by ``Study.work``, for
+    which every kind of draw and the length count, and the fit is asked for all updates.
 
     The reads go on beside the updates. If their bytes need longer at the speed that was
     measured, they decide. ``films`` are the stored bytes of the frames of every view.
@@ -333,16 +305,16 @@ def estimate(
     count = len(data.train) // 2
     x, y = [], []
     for row in rows:
-        plan = [Draw(d["s"], d["kind"], (), ()) for d in row["draws"]]
-        x.append(work(cfg, row["frames"], plan))
+        plan = [study.logged(draw) for draw in row["draws"]]
+        x.append(study.work(cfg, row["frames"], plan))
         y.append(row["seconds"])
     fitted = np.linalg.lstsq(np.array(x), np.array(y), rcond=None)[0]
     between = (seconds - sum(y)) / len(y)  # updates: the log of the check
 
     total, size, redrawn = np.zeros(len(fitted)), 0, 0
-    for step in islice(steps(cfg, count), cfg.total):
+    for step in islice(order(), cfg.total):
         example = data.train[step.view + count * step.mirrored]
-        total += work(cfg, example.frames, step.draws)
+        total += study.work(cfg, example.frames, step.draws)
         size += 0 if example.disk is None else example.disk.nbytes
         size += films[step.view] * step.redrawn
         redrawn += step.redrawn
@@ -378,13 +350,19 @@ def as_one(rows: Sequence[Row]) -> Row:
     return first | peaks | dict(seconds=seconds, beside=others)
 
 
+def spread(order: Callable[[int], Iterable[Step]], total: int) -> list[Step]:
+    """As many updates as the check makes, from the whole run at even distances."""
+    count = min(UPDATES, total)
+    return [next(iter(order(i * total // count))) for i in range(count)]
+
+
 def attempt(
-    conditions: Sequence[Condition], data: Dataset, device: torch.device
+    study: Study, conditions: Sequence[Condition], data: Dataset, device: torch.device
 ) -> tuple[Row, list[Row]]:
     """The time that the run needs, and every update of the throwaway networks."""
     count, disk = len(data.train) // 2, disk_of(data)
     cfg = leading([c.cfg for c in conditions])
-    learners = [Learner(c.cfg, data, device, c.parts) for c in conditions]
+    learners = [c.learner(c.cfg, data, device, c.parts) for c in conditions]
     film = conditions[0].parts.film([e.row for e in data.train[:count]])
     if not isinstance(film, Film):
         raise TypeError("The estimate needs the stored sizes of the frames")
@@ -399,16 +377,23 @@ def attempt(
                 read_bytes=disk.bytes, read_busy_seconds=disk.busy_seconds()
             )
 
-    first = list(islice(steps(cfg, count), UPDATES))
+    order = functools.partial(learners[0].order, count)
+    chosen = (
+        spread(order, cfg.total)
+        if study.changes
+        else list(islice(order(0), UPDATES))
+    )
     timing, rows = time_the_run(
         cfg,
         data,
         advance,
-        hardest(cfg, data.train[:count]),
-        first.__getitem__,
+        study.hardest(cfg, data.train[:count]),
+        chosen.__getitem__,
         lambda: all(weights_finite(x.updater.network) for x in learners),
         lambda: monitor(learners, data.val),
-        functools.partial(estimate, cfg, data, sizes),
+        functools.partial(
+            estimate, study, cfg, functools.partial(order, 0), data, sizes
+        ),
     )
     waited = sum(row["film_wait_seconds"] for row in rows)
     return timing | dict(film=dict(film.totals, wait_seconds=waited)), rows
@@ -445,6 +430,7 @@ def measured_state(run: Run) -> dict[str, list[Tensor]]:
 
 
 def recover(
+    study: Study,
     conditions: Sequence[Condition],
     data: Dataset,
     device: torch.device,
@@ -456,7 +442,7 @@ def recover(
     """
     count = len(data.train) // 2
     mirrored = {e.name: e for e in data.train[count:]}
-    changes = short_settings()
+    changes = short_settings() | study.shortened
     checkpoints: list[Row] = []
 
     def short(
@@ -495,26 +481,28 @@ def recover(
     return found | dict(failed=bool(reasons), failures=reasons, checkpoints=checkpoints)
 
 
-def kind(training: str) -> Kind:
+def kind(study: Study) -> Kind:
     """For the process of the check. It loads the encoder once."""
     made: list[Condition] = []
 
     def conditions(data: Dataset, device: torch.device) -> list[Condition]:
         if not made:
-            made.extend(to_train(training, data, device))
+            made.extend(to_train(study, data, device))
         return made
 
     # The settings that the check itself reads are the same for all of the conditions.
     return Kind(
-        lambda name, data: leading(configured(name)),
-        lambda cfg, data, device: attempt(conditions(data, device), data, device),
+        lambda name, data: leading(study.cfgs()),
+        lambda cfg, data, device: attempt(
+            study, conditions(data, device), data, device
+        ),
         lambda cfg, data, device, directory: recover(
-            conditions(data, device), data, device, directory
+            study, conditions(data, device), data, device, directory
         ),
     )
 
 
-def compare_stored(output: Path, name: str, disk: SharedDisk) -> None:
+def compare_stored(output: Path, study: Study, disk: SharedDisk) -> None:
     """A process of its own, so that its encoder leaves the GPU. See ``stored``."""
     from ..scripts.flow import gpu_device
 
@@ -533,7 +521,7 @@ def compare_stored(output: Path, name: str, disk: SharedDisk) -> None:
 
     save(["the comparison with the stored features did not reach its end"])
     try:
-        device, scope = gpu_device(), scope_of(name)
+        device, scope = gpu_device(), study.scopes()[0]
         data = scope.views(versions())
         grids = Grids(data, scope.cfg)
         rows = compared(data.original_rows()[0], scope.compare_longest)
@@ -559,7 +547,7 @@ def commit() -> str:
 
 
 def about(
-    stage: str, cfg: Config, identity: Row, run: str | None, began_in: str
+    stage: str, cfg: Common, identity: Row, run: str | None, began_in: str
 ) -> Row:
     """``run`` was one of ``began_in``, if this one needs a checkpoint."""
     return dict(
@@ -580,7 +568,7 @@ def about(
 def run_the_training(
     output: Path,
     prepared: PreparedData,
-    name: str,
+    study: Study,
     resume: str | None,
     began_in: str,
     checkpoints: Sequence[Path],
@@ -589,7 +577,7 @@ def run_the_training(
     from ..scripts.flow import gpu_device, store
 
     start, device = time.monotonic(), gpu_device()
-    cfgs, scope = configured(name), scope_of(conditions_of(name)[0])
+    cfgs, scope = study.cfgs(), study.scopes()[0]
     with ExitStack() as stack:
         data, placement = stack.enter_context(prepared.worker(device))
         stack.enter_context(sdpa_kernel(BACKENDS))
@@ -603,8 +591,10 @@ def run_the_training(
             print(json.dumps(info), flush=True)
         remote = os.environ["TENNIS_MEIJI_IA_DRIVE_OUTPUT_ROOT"]
         archive = store(output, remote, scope.archive)
-        conditions = to_train(name, data, device, checkpoints)
-        results = train(conditions, data, archive, found[0]["commit"], device)
+        conditions = to_train(study, data, device, checkpoints)
+        results = train(
+            conditions, data, archive, found[0]["commit"], device, study.saving
+        )
         shared = dict(memory=dict(usage), seconds=time.monotonic() - start)
         for info, c, result in zip(found, conditions, results, strict=True):
             save_json(info | dict(result=result, **shared), output / c.place / SUMMARY)
@@ -614,23 +604,23 @@ def why(exc: Exception) -> str:
     return "".join(traceback.format_exception_only(exc)).strip()
 
 
-def planned(scope: Scope, memory: int) -> int:
+def planned(scope: Scope[Any], memory: int) -> int:
     ram: int = memory - HEADROOM if scope.ram is None else scope.ram
     return ram
 
 
 def training(
     output: Path,
-    name: str,
+    study: Study,
     resume: str | None,
-    began_in: str,
+    began_in: Study,
     resources: ExitStack,
 ) -> None:
-    """To go on from the run ``resume``, which was one of ``began_in``: of ``name`` itself,
-    or of several conditions with this one among them."""
+    """To go on from the run ``resume``, which was one of ``began_in``: of ``study``
+    itself, or of several conditions with this one among them."""
     from ..scripts.flow import fetch_from, gpu_device, run_directory
 
-    cfgs, scope = configured(name), scope_of(conditions_of(name)[0])
+    name, cfgs, scope = study.name, study.cfgs(), study.scopes()[0]
     cfg = leading(cfgs)
     for each in cfgs:
         print(f"{each.name}: {each.total} updates", flush=True)  # else nothing is read
@@ -654,23 +644,24 @@ def training(
         end_failed(records, reason, RECORD_SECONDS)
 
     # What can stop the job comes before it reads the grids, which takes half an hour.
-    needed = CHECKPOINTS * sum(map(checkpoint_bytes, cfgs))
+    needed = CHECKPOINTS * checkpoint_bytes(study)
     free = shutil.disk_usage(run_directory()).free
     room = f"{needed / 1e9:.1f} GB for checkpoints, {free / 1e9:.1f} GB are free"
     print(room, flush=True)
     if free < needed:
         end(f"{name} did not start: it needs {room}")
     for each in cfgs:
-        if (events := events_of(each, data.identity(grids))) is not None:
+        targets = study.targets(each, data.identity(grids), versions())
+        if targets is not None:
             train_rows, val_rows = data.original_rows()
-            events.require([*train_rows, *val_rows])
+            targets.require([*train_rows, *val_rows])
     checkpoints = []
     if resume is not None:
         temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
-        began = places(began_in)
+        began = began_in.places()
         for own in (began[each.name] for each in cfgs):
             path = fetch_from(
-                Path(temp) / own, resume, trained_in(began_in), own, disk.progress
+                Path(temp) / own, resume, began_in.outputs(), own, disk.progress
             )
             print(f"Checkpoint: {path}", flush=True)
             checkpoints.append(path)
@@ -682,7 +673,7 @@ def training(
             require_same_update(list(zip(cfgs, done, strict=True)))
         except ValueError as exc:
             end(f"{name} did not go on: {exc}")
-    code = spawn_and_join(compare_stored, output, conditions_of(name)[0], disk)
+    code = spawn_and_join(compare_stored, output, study, disk)
     report: Row = dict(passed=False, reasons=["the comparison did not begin"])
     if (output / REPORT).exists():
         report = json_object((output / REPORT).read_bytes(), "check")
@@ -717,12 +708,18 @@ def training(
     # A run that goes on has passed the rest of the check already.
     if resume is None:
         known = {k: v for k, v in report.items() if k.startswith("stored_")}
-        own_kind = functools.partial(kind, name)
+        own_kind = functools.partial(kind, study)
         check = check_first(name, output, prepared, own_kind, known)
         if not check["passed"]:
             end(f"{name} did not start: {'; '.join(check['reasons'])}")
     if code := spawn_and_join(
-        run_the_training, output, prepared, name, resume, began_in, checkpoints
+        run_the_training,
+        output,
+        prepared,
+        study,
+        resume,
+        began_in.name,
+        checkpoints,
     ):
         end(f"{name} ended early", returncode=code)
 
@@ -785,9 +782,10 @@ def evaluation(
     }
     identity = data.identity(grids)
     temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
-    place = places(began_in)[name]
+    training = Study(began_in)
+    place = training.places()[name]
     checkpoint = early or fetch_from(
-        Path(temp), run, trained_in(began_in), place, disk.progress
+        Path(temp), run, training.outputs(), place, disk.progress
     )
     network, stats, saved = finished(
         checkpoint, cfg, identity, device, cfg.scored_ema, at[0] if at else None
@@ -886,7 +884,7 @@ def curves(output: Path, name: str, run: str, resources: ExitStack) -> None:
         for kept in plan.weights:
             if kept.updates == cfg.total:
                 path = fetch_from(
-                    Path(temp), run, trained_in(name), None, disk.progress
+                    Path(temp), run, Study(name).outputs(), None, disk.progress
                 )
             else:
                 path = kept_at(run, kept.updates)
@@ -968,7 +966,7 @@ def trial(output: Path) -> None:
     go before that.
     """
     with ExitStack() as resources:
-        training(output, SMOKE, None, SMOKE, resources)
+        training(output, Study(SMOKE), None, Study(SMOKE), resources)
     stages: dict[Callable[..., None], tuple[Any, ...]] = {
         reading_speed: (output,),
         evaluation: (output / "evaluation", SMOKE, output.parent.name, "all", SMOKE),
@@ -1048,7 +1046,8 @@ def main() -> None:
         if args.stage == "train":
             if args.trained_in and args.resume is None:
                 parser.error("--trained-in needs --resume")
-            training(output, args.name, args.resume, began_in, resources)
+            study = Study(args.name)
+            training(output, study, args.resume, Study(began_in), resources)
         else:
             if args.samplers != "main" and not scope_of(args.name).cfg.visual:
                 parser.error(f"{args.name} draws nothing: main is all that there is")

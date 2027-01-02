@@ -76,6 +76,7 @@ from ..selfcorrect.score import (
     saved,
 )
 from ..selfcorrect.steps import ACROSS, between, require_same, same_bits
+from ..selfcorrect.study import Study
 from ..training.data import Example
 from ..training.disk import SharedDisk
 from ..training.ending import guard
@@ -316,15 +317,16 @@ def run(
     grids = Grids(data, cfg)
     examples = load_views(data, grids, rows, disk).open().val
     identity = data.identity(grids)
-    contacts = job.events_of(job.scope_of(WITH_CONTACTS).cfg, identity)
+    learned = job.scope_of(WITH_CONTACTS).cfg
+    contacts = Study(WITH_CONTACTS).targets(learned, identity, job.versions())
     assert contacts is not None
     contacts.require(rows)
     temp = resources.enter_context(TemporaryDirectory(dir=run_directory()))
     checkpoint = fetch_from(
         Path(temp),
         training,
-        job.trained_in(NAME),
-        job.places(NAME)[NAME],
+        Study(NAME).outputs(),
+        Study(NAME).places()[NAME],
         disk.progress,
     )
     network, stats, its = finished(checkpoint, cfg, identity, device, cfg.scored_ema)

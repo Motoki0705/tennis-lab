@@ -55,6 +55,7 @@ from src.tasks.mono_scene_fm.selfcorrect.score import (
     REGISTERED,
     Sampler,
 )
+from src.tasks.mono_scene_fm.selfcorrect.study import Study
 from src.tasks.mono_scene_fm.selfcorrect.updater import Updater
 from src.tasks.mono_scene_fm.training import ending, pinned, recovery, saving
 from src.tasks.mono_scene_fm.training.runner import same_statistics
@@ -778,7 +779,7 @@ def test_two_conditions_side_by_side_leave_the_outputs_of_two_runs(host, monkeyp
     # The space that the job asked for at its start is what it has used, and no more.
     files, size = map(max, zip(*kept, strict=True))
     assert files == 2 * job.CHECKPOINTS
-    needed = job.CHECKPOINTS * sum(map(job.checkpoint_bytes, job.configured(PAIR)))
+    needed = job.CHECKPOINTS * job.checkpoint_bytes(Study(PAIR))
     assert 0.7 * needed < size < needed
     report = read(output / check.REPORT)
     assert report["passed"] and report["config"]["name"] == "e036-e"
@@ -914,7 +915,7 @@ def test_only_a_condition_of_the_pair_goes_on_from_it(line, host):
 def test_a_job_without_room_for_its_checkpoints_reads_nothing(
     resume, host, monkeypatch
 ):
-    needed = job.CHECKPOINTS * job.checkpoint_bytes(job.configured("e036-e")[0])
+    needed = job.CHECKPOINTS * job.checkpoint_bytes(Study("e036-e"))
     asked = []
 
     def usage(path):
