@@ -24,7 +24,7 @@ import torch
 from torch import Tensor
 
 from ..evaluation.body import Body, Motion
-from ..evaluation.metrics import score
+from ..evaluation.metrics import Metrics, score
 from ..events import detections
 from ..events.detections import THRESHOLDS
 from ..events.from_scene import read_scene
@@ -80,9 +80,9 @@ def in_order(kept: Kept, order: np.ndarray) -> Kept:
     )
 
 
-def of_nodes(fk: LimbFK, kept: Kept, truth: Truth) -> tuple[list[Counts], np.ndarray]:
+def of_nodes(fk: LimbFK, kept: Kept, truth: Truth) -> tuple[list[Metrics], np.ndarray]:
     """The errors of every step, and the order of its players."""
-    rows: list[Counts] = []
+    rows: list[Metrics] = []
     orders = []
     for begin in range(0, len(kept.ball), AT_ONCE):
         some = range(begin, min(begin + AT_ONCE, len(kept.ball)))
@@ -267,14 +267,11 @@ class Scorer:
         v = self.data.view(row)
         return Example(v.row, v.table, v.labels, torch.empty(0), player_slots=v.slots)
 
-    def __call__(
-        self, place: Path, part: str, row: Row, reported: Collection[str]
-    ) -> Row:
-        """All of a view. ``reported`` are the conditions that have to say more."""
+    def read(self, place: Path, part: str, row: Row) -> tuple[Row, Kept]:
         if row["split"] != "val":
             raise ValueError("Only views that train nothing are scored")
-        record, kept = load(place, part, row["file"])
-        return self.score(part, self.example(row), record, kept, reported)
+        found: tuple[Row, Kept] = load(place, part, row["file"])
+        return found
 
     @torch.no_grad()
     def score(

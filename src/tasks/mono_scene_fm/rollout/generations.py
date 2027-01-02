@@ -21,7 +21,7 @@ import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 import torch
@@ -145,7 +145,7 @@ class Kept(NamedTuple):
         )
 
 
-def written(path: Path, arrays: Mapping[str, np.ndarray]) -> Path:
+def written(path: Path, arrays: Mapping[str, Any]) -> Path:
     """The whole file or none."""
     partial = path.with_suffix(".partial")
     with partial.open("wb") as file:
