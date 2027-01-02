@@ -167,7 +167,7 @@ def open_features(
         path = FileRef.from_manifest(root, dict(path=row["file"], sha256=row["sha256"])).path
         files.append(FeatureFile(
             path, row["sha256"], shape, _tensor_offset(path, shape),
-            None if records is None else _check_version(path, records.get(row["file"])),
+            None if records is None else check_version(path, records.get(row["file"])),
         ))
     return tuple(files)
 
@@ -186,15 +186,18 @@ def verify_split(
     verifier = SharedFileVerification({ref.path: ref.sha256 for ref in paths.values()})
     files = {}
     for count, (name, ref) in enumerate(paths.items(), 1):
-        files[name] = _stored_version(verifier.verify(ref.path))
+        files[name] = stored_version(verifier.verify(ref.path))
         if progress is not None:
             progress(count, len(paths))
     return dict(schema=VERIFICATION_SCHEMA, version=pins.version,
                 manifest_sha256=pins.manifest_sha256, split=split, files=files)
 
 
-def _stored_version(version: FileVersion) -> list[int]:
-    """The device number is left out: it changes when the data disk is attached again."""
+def stored_version(version: FileVersion) -> list[int]:
+    """What a verification record keeps of a hashed file.
+
+    The device number is left out: it changes when the data disk is attached again.
+    """
     stored: list[int] = list(version[1:])
     return stored
 
@@ -207,8 +210,9 @@ def _verified_files(path: Path, pins: FeaturePins) -> dict[str, list[int]]:
     return files
 
 
-def _check_version(path: Path, stored: list[int] | None) -> FileVersion:
+def check_version(path: Path, stored: list[int] | None) -> FileVersion:
+    """The file must still be the one that the verification record describes."""
     version = file_version(path)
-    if stored is None or _stored_version(version) != stored:
+    if stored is None or stored_version(version) != stored:
         raise ValueError(f"{path}: changed after its verification, or never verified")
     return version

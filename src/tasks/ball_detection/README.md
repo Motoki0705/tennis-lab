@@ -32,7 +32,7 @@ SHA検査・既存ファイルの扱い・再現手順は[重み取得CLI](../..
 | `checkpoints/` | schema別の保存・読込・encoder転送・再現性の照合 |
 | [training/](training/README.md) | 長系列のDPT・query、ConvNeXt heatmap、共通runtime |
 | `evaluation/` | 学習中/単独評価で共通の採点、重複排除、clean/stress |
-| [vjepa/](vjepa/README.md) | 保存済みの凍結 V-JEPA 特徴を読む小さなデコーダの学習と推論 |
+| [vjepa/](vjepa/README.md) | 保存済みの凍結 V-JEPA 特徴を読む小さなデコーダと、CNN の特徴に V-JEPA を足す比較の学習・推論 |
 | `inference/` | scene向け公開predictorとtrajectory gate |
 | [annotation/](annotation/README.md) | 新規clipの事前推論・注釈レビュー・累積教師公開 |
 | [visualization/](visualization/README.md) | WebUI・描画・GIF・教師/拡張preview |
@@ -48,8 +48,8 @@ SHA検査・既存ファイルの扱い・再現手順は[重み取得CLI](../..
 |---|---|
 | `generate_dataset` | TrackNet・Meiji・外部ラケットスポーツ4件の生成、Web への公開 |
 | `prepare_data` | 長系列の共通packと評価窓を準備 |
-| `train` | `--stage convnext_heatmap\|temporal\|vjepa`。temporalはarchitectureとphaseも明示 |
-| `evaluate` | `--mode heatmap\|manifest\|temporal\|top_point\|vjepa`。保存checkpointで採点。manifestはConvNeXtの複数checkpoint比較、top_pointは[1コマ1点の方式比較](evaluation/top_point/README.md)、vjepaはその形式での予測の書き出し |
+| `train` | `--stage convnext_heatmap\|temporal\|vjepa\|vjepa_fusion`。temporalはarchitectureとphaseも明示 |
+| `evaluate` | `--mode heatmap\|manifest\|temporal\|top_point\|vjepa\|vjepa_fusion`。保存checkpointで採点。manifestはConvNeXtの複数checkpoint比較、top_pointは[1コマ1点の方式比較](evaluation/top_point/README.md)、vjepaとvjepa_fusionはその形式での予測の書き出し |
 | `review` | `--mode dataset\|inference`でWebUIを起動 |
 | `visualize` | checkpointのclip推論をGIFへ描画（overlayはMP4も出力） |
 | `visualize_temporal_heatmaps` | heatmap評価の同じclip区間のowner予測を複数のT/アーキテクチャで横に並べてMP4へ出力 |

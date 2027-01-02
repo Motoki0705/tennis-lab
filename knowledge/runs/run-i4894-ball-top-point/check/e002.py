@@ -120,48 +120,23 @@ def combinations(table: c.Table) -> None:
 
 
 def higher_score(table: c.Table) -> None:
-    """Choosing without the answer: keep the detector with the higher score. The scores are not calibrated."""
-    def rate(a: str, b: str) -> c.Array:
-        def value(key: c.Key) -> float:
-            use = table.views[key].observed
-            first = table.detectors[a].raw[key]["score"][use] >= table.detectors[b].raw[key]["score"][use]
-            error = np.where(first, table.detectors[a].error[key], table.detectors[b].error[key])
-            return float((error <= c.FOUND).mean())
-
-        return table._clip_means(value)
-
     best = c.mean_runs([table.rate(n, c.METRICS["within_64px"]) for n in X3D])
     print("\n# higher score wins")
     for name, runs in {
         "e003 + e002": list(product(X3D, VJEPA)), "e003 + i935": [(a, "i935") for a in X3D], "e003 s42 + s43": [X3D],
     }.items():
-        chosen = c.mean_runs([rate(a, b) for a, b in runs])
+        chosen = c.mean_runs([table.higher_score(a, b) for a, b in runs])
         print(f"{name:16s} 64 px {c.show(chosen)} | over e003 {c.show(chosen - best)}")
 
 
 def audited(table: c.Table, audit: Path, decision: Path) -> None:
-    """The points confirmed by eye in #2741. Some were marked while looking at i935 candidates."""
-    references = c.load(audit / "audit-reference-manifest.json")["references"]
-    index: dict[c.Key, list[int]] = {}
-    truth: dict[c.Key, list[list[float]]] = {}
-    for clip in table.clips:
-        entry = references[f"video_000/{clip}"]
-        assert c.digest(audit / entry["path"]) == entry["sha256"]
-        for row in c.load(audit / entry["path"])["rows"]:
-            key = clip, row["camera_id"]
-            if row["state"] == "visible" and row["frame_index"] in table.views[key].frame:
-                index.setdefault(key, []).append(int(np.searchsorted(table.views[key].frame, row["frame_index"])))
-                truth.setdefault(key, []).append(row["center_px"])
-    print("\n# points confirmed by eye:", sum(map(len, index.values())), "in", len({k[0] for k in index}), "clips")
+    points = c.load_audit(audit, table)
+    print("\n# points confirmed by eye:", sum(len(v[0]) for v in points.values()), "in", len({k[0] for k in points}), "clips")
     check = c.Comparison()
     for radius, metric in ((64, "within_64px"), (20, "within_20px")):
         value = {}
-        for name, detector in table.detectors.items():
-            rates: dict[str, list[float]] = {}
-            for key, frames in index.items():
-                distance = np.hypot(*(detector.raw[key]["xy"][frames] - np.array(truth[key])).T)
-                rates.setdefault(key[0], []).append(float((distance <= radius).mean()))
-            value[name] = np.array([np.mean(rates[clip]) for clip in table.clips if clip in rates])
+        for name in table.detectors:
+            value[name] = table.audited(name, points, radius)
             if name[:3] == "e00":
                 report = c.load(decision / f"{name}-report.json")["visual_audit"]["overall"]
                 check(f"audit {name} {metric}", value[name], report["clip_mean"][metric])

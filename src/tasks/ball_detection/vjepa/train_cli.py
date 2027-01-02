@@ -7,15 +7,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import subprocess
 from collections.abc import Sequence
 from dataclasses import asdict, fields
 from pathlib import Path
 
 import torch
 
-from src.tasks.ball_detection.checkpoints.provenance import git_commit
 from src.tasks.ball_detection.evaluation.top_point.cases import (
     MATCH_001,
     Pins,
@@ -24,6 +21,7 @@ from src.tasks.ball_detection.evaluation.top_point.cases import (
 from src.tasks.ball_detection.vjepa.command_paths import (
     declared_paths,
     new_output,
+    run_provenance,
 )
 from src.tasks.ball_detection.vjepa.decoder import UPSCALE
 from src.tasks.ball_detection.vjepa.features import (
@@ -42,7 +40,6 @@ from src.utils.configuration import (
     PathRole,
 )
 from src.utils.io import write_json_atomic
-from src.utils.paths import PROJECT_ROOT
 
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="ball_detection.train_vjepa_decoder",
@@ -82,16 +79,6 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _provenance(dataset: Pins) -> dict[str, object]:
-    status = subprocess.check_output(
-        ["git", "-C", str(PROJECT_ROOT), "status", "--porcelain", "--", "src"], text=True
-    )
-    return dict(
-        dataset_digest=dataset.dataset_digest, timeline_sha256=dataset.timeline_sha256,
-        commit=git_commit(), uncommitted_source=bool(status), run_id=os.environ.get("TENNIS_RUN_ID"),
-    )
-
-
 def main(
     arguments: Sequence[str] | None = None, *, pins: Pins = MATCH_001,
     feature_pins: FeaturePins = M001_VJEPA,
@@ -118,7 +105,7 @@ def main(
     result = train_decoder(
         files, [pair_targets(case, heatmap) for case in cases], config, pins=feature_pins,
         output=paths["output"], device=torch.device(args.device),
-        provenance=dict(_provenance(pins), inputs={k: str(v) for k, v in paths.items() if k != "output"}),
+        provenance=dict(run_provenance(pins), inputs={k: str(v) for k, v in paths.items() if k != "output"}),
         stop_after_update=args.stop_after_update if args.command == "trial" else None,
     )
     print(json.dumps(dict(result, config=asdict(config))), flush=True)
